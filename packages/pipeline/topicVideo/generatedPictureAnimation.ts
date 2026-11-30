@@ -8,7 +8,7 @@ import { reportError } from "@carlnotes/server/monitoring"
 import sharp from "sharp"
 import { loadOrGenerateAnimation } from "./generatedAnimationStorage"
 import { isGeneratedChapterImageAllowed } from "./generatedChapterImages"
-import { recordPictureAnimationCost, recordPlatformTopicVideoSpend } from "./topicVideoRows"
+import { recordTopicVideoSpend } from "./topicVideoRows"
 import type { VideoSegmentImage } from "./videoParts"
 import { checkVideoSceneOutput } from "./videoSceneOutput"
 import type { VideoScenePlan } from "./videoScenePlan"
@@ -88,14 +88,13 @@ export async function applyGeneratedPictureAnimation(options: {
 						onSubmit: () => {
 							wasSubmitted = true
 						},
-						recordCost: allowance.platformPays
-							? (dollars) =>
-									recordPlatformTopicVideoSpend({
-										podcastEpisodeId: plan.episode,
-										kind: "topicVideoAnimation",
-										dollars,
-									})
-							: (dollars) => recordPictureAnimationCost(plan.episode, dollars),
+						recordCost: (dollars) =>
+							recordTopicVideoSpend({
+								podcastEpisodeId: plan.episode,
+								ownerId: allowance.platformPays ? null : ownerId,
+								kind: "topicVideoAnimation",
+								dollars,
+							}),
 					})
 					return await screenGeneratedAnimation(generated.video, directory, plan.episode, plan.position, signal)
 				} catch (error) {

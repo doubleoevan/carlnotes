@@ -43,8 +43,8 @@ test("loadDailySpend sums the day's scan, chat, podcast episode, and film costs 
 		topic_image_renders: [["0"]],
 		// a discussion's cost counts with the podcast episodes'
 		topic_post_discussions: [["0.5"]],
-		// the paid calls with no row of their own: twenty cents that bill users, and thirty that are the platform's
-		spends: [["0.2", "0.3"]],
+		// other user calls, platform calls, and a dollar for an owner-billed film
+		spends: [["0.2", "0.3", "1"]],
 	}
 	const sentQueries = stubConnectionPool(({ text }) => {
 		const table = Object.keys(rowsByTable).find((name) => text.includes(`"${name}"`))
@@ -57,19 +57,19 @@ test("loadDailySpend sums the day's scan, chat, podcast episode, and film costs 
 	expect(await loadDailySpend(now)).toEqual({
 		scanDollars: 1.5,
 		chatDollars: 0.25,
-		podcastEpisodeDollars: 3,
+		podcastEpisodeDollars: 4,
 		personalSourcesDollars: 0.15,
 		topicImageDollars: 0,
 		otherDollars: 0.2,
 		platformDollars: 0.3,
-		totalDollars: 5.4,
+		totalDollars: 6.4,
 		newUserCount: 7,
 	})
 
 	// every read starts at midnight UTC, which the driver sends as its ISO text
 	expect(sentQueries).toHaveLength(9)
 	for (const sentQuery of sentQueries) {
-		expect(sentQuery.values).toEqual(["2026-10-11T00:00:00.000Z"])
+		expect(sentQuery.values).toContain("2026-10-11T00:00:00.000Z")
 	}
 })
 

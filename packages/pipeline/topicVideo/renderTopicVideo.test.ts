@@ -2,7 +2,6 @@
 // owner's spend, a podcast episode missing its inputs gets a failed row once, a film at the current render version is
 // skipped, and a ready film below it is rendered again and swapped while it stays ready. a save and a swap each clear
 // the topic's visitor pages
-
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { existsSync } from "node:fs"
 import { dirname } from "node:path"
@@ -13,22 +12,21 @@ import {
 	toTableUpdates,
 } from "@carlnotes/db/connectionPoolStub"
 import * as monthlyBudgetCutoffs from "@carlnotes/db/monthlyBudgetCutoffs"
-import * as podcastFeedCache from "@carlnotes/db/podcastFeedCache"
 import * as storage from "@carlnotes/db/store"
 import * as visitorPageCaches from "@carlnotes/db/visitorPageCaches"
 import * as ffmpeg from "@carlnotes/models/ffmpeg"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import { renderTopicVideo } from "./renderTopicVideo"
+import {
+	RENDERABLE_PODCAST_EPISODE_ROW,
+	stubRenderReads,
+	stubRenderSteps,
+	toFilmStateRow,
+} from "./renderTopicVideoTestFixtures"
 import * as topicVideoImage from "./topicVideoImage"
-import * as topicVideoInputs from "./topicVideoInputs"
 import * as topicVideoRows from "./topicVideoRows"
 import { TOPIC_VIDEO_RENDER_VERSION } from "./topicVideoRows"
-import * as videoCaptions from "./videoCaptions"
-import * as videoChapterImages from "./videoChapterImages"
 import * as videoFilm from "./videoFilm"
-import * as videoHotTakes from "./videoHotTakes"
-import * as videoImageParts from "./videoImageParts"
-import * as videoParts from "./videoParts"
 
 // a published podcast episode's row, in the column order the film's read selects: topic, owner, status, title,
 // season, number, audio key, script, its image hash, its topic's name, and its topic's image hash
@@ -98,111 +96,6 @@ test("an unpublished podcast episode is skipped", async () => {
 	expect(toFilmRowWrite(sentQueries)).toBeUndefined()
 })
 
-// a published podcast episode with its audio and a script, in the column order the film's read selects, with its
-// film's own image last
-const RENDERABLE_PODCAST_EPISODE_ROW = [
-	"topic-1",
-	"owner-1",
-	"published",
-	"Agents that review code",
-	2026,
-	14,
-	"episodes/episode-1/audio.mp3",
-	{ coldOpen: [], segments: [], signOff: [] },
-	null,
-	"AI Agents",
-	null,
-	"image-1",
-]
-
-// one chapter's row, in the column order the chapters' read selects
-const CHAPTER_ROW = [0, "Chapter 0", "https://example.com/0", 10, 50, "resource-0", false]
-
-// a film row as the render reads it before it starts: its status and its render version
-const toFilmStateRow = (status: string, renderVersion: number): unknown[] => [status, renderVersion]
-
-// the five keys of the film that plays, as the swap reads them under the row's lock
-const REPLACED_FILM_ROW = [
-	"episodes/episode-1/video/intro-image-1.mp4",
-	"episodes/episode-1/video/chapters.mp4",
-	"episodes/episode-1/video/sign-off-image-1.mp4",
-	"episodes/episode-1/video/film-image-1.mp4",
-	"episodes/episode-1/video/captions.vtt",
-]
-
-// answer the render's reads: the podcast episode, its film row if it has one, the keys the swap reads, its chapters,
-// the status that a failed render reads to learn whether its podcast episode was removed, and the row a film's update
-// returns
-function stubRenderReads(filmStateRow: unknown[] | null, podcastEpisodeStatus = "published"): SentQuery[] {
-	return stubConnectionPool(({ text }) => {
-		if (text.includes('from "episodes" inner join "topics"')) {
-			return [RENDERABLE_PODCAST_EPISODE_ROW]
-		}
-		if (text.startsWith('select "status" from "episodes"')) {
-			return [[podcastEpisodeStatus]]
-		}
-
-		// the film row as the render reads it before it starts
-		if (text.startsWith('select "status", "render_version"')) {
-			return filmStateRow ? [filmStateRow] : []
-		}
-
-		// the swap's read of the files the row plays
-		if (text.includes("for no key update")) {
-			return [REPLACED_FILM_ROW]
-		}
-
-		// the chapters, and the id a film row's update returns
-		if (text.includes('from "episode_chapters"')) {
-			return [CHAPTER_ROW]
-		}
-		return text.startsWith('update "topic_videos"') ? [["film-1"]] : []
-	})
-}
-
-// stub every step that reads storage, runs ffmpeg, or generates an image, so a render writes its rows and nothing else.
-// returns the upload's spy, which records each key, and the spy of the delete that a failure runs
-function stubRenderSteps(): { upload: ReturnType<typeof spyOn>; deleteObjects: ReturnType<typeof spyOn> } {
-	// the audio, the timeline's inputs, and the captions
-	spyOn(storage, "downloadPodcastEpisodeFile").mockResolvedValue(undefined)
-	spyOn(ffmpeg, "probeDurationSeconds").mockResolvedValue(60)
-	spyOn(videoCaptions, "detectPauseSeconds").mockResolvedValue([])
-	spyOn(videoHotTakes, "loadHotTakesStartSeconds").mockResolvedValue(new Map())
-	spyOn(topicVideoInputs, "toVideoCaptionChapters").mockReturnValue([])
-
-	// the film's image, the parts, and the joined film
-	spyOn(topicVideoImage, "generateTopicVideoImage").mockResolvedValue(null)
-	spyOn(topicVideoInputs, "loadShownImageStill").mockResolvedValue({
-		stillPng: new Uint8Array([7]),
-		zoomLimit: 2,
-		isPodcastCard: false,
-	})
-	spyOn(videoImageParts, "renderVideoImageParts").mockResolvedValue({ introPath: "/work/intro.mp4", signOffPath: null })
-	spyOn(videoChapterImages, "prepareChapterImages").mockResolvedValue({
-		chapterImages: new Map(),
-		podcastCardImages: [],
-		firstChapterImages: [],
-		newlyGeneratedChapterImageCount: 5,
-	})
-	spyOn(videoParts, "renderVideoChaptersPart").mockResolvedValue("/work/chapters.mp4")
-	spyOn(videoFilm, "writeVideoFilm").mockResolvedValue(undefined)
-
-	// each upload records its key, and the feeds' cache is dropped
-	const upload = spyOn(topicVideoRows, "uploadTopicVideoFile").mockImplementation(
-		async ({ filePath, key, uploadedKeys }) => {
-			if (!filePath) {
-				return null
-			}
-			uploadedKeys.push(key)
-			return key
-		},
-	)
-	spyOn(podcastFeedCache, "deletePodcastFeedCache").mockResolvedValue(undefined)
-	spyOn(storage, "listStoredObjectKeys").mockResolvedValue([])
-	const deleteObjects = spyOn(storage, "deleteStoredObjects").mockResolvedValue(undefined)
-	return { upload, deleteObjects }
-}
-
 test("a ready film at the current render version is skipped", async () => {
 	const sentQueries = stubRenderReads(toFilmStateRow("ready", TOPIC_VIDEO_RENDER_VERSION))
 	const { upload } = stubRenderSteps()
@@ -250,11 +143,13 @@ test("a platform-billed render records its minutes as the platform's spend, and 
 	expect(platformSpends[0]?.values).toEqual(expect.arrayContaining(["topicVideoRender", 0.001, "episode-1"]))
 	expect(platformSpends[0]?.values).not.toContain("owner-1")
 
-	// an owner's render adds its minute to the film's row and records no spends row
+	// the owner's first render bills its minute to the same owner and episode exactly once
 	const ownerQueries = stubRenderReads(null)
 	await renderTopicVideo({ podcastEpisodeId: "episode-1" })
 	expect(toTableUpdates(ownerQueries, "topic_videos")[0]?.values).toContain("0.001000")
-	expect(ownerQueries.some((sentQuery) => sentQuery.text.startsWith('insert into "spends"'))).toBe(false)
+	const ownerSpends = ownerQueries.filter(({ text }) => text.startsWith('insert into "spends"'))
+	expect(ownerSpends).toHaveLength(1)
+	expect(ownerSpends[0]?.values).toEqual(expect.arrayContaining(["topicVideoRender", 0.001, "owner-1", "episode-1"]))
 })
 
 // a ready film below the current version is rendered again while its row stays ready, then its files are swapped

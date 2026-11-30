@@ -6,7 +6,8 @@ import type { TopicImageOrigin } from "@carlnotes/contracts/enums"
 import { type DbTransaction, db } from "@carlnotes/db"
 import { podcastEpisodes, topicVideos } from "@carlnotes/db/schema/podcast"
 import { topics } from "@carlnotes/db/schema/topics"
-import { deleteStoredObjects, recordPendingObjectDeletions, uploadAttachment } from "@carlnotes/db/store"
+import { saveTopicVideoWithSpend } from "@carlnotes/db/spends"
+import { clearPendingObjectDeletions, recordPendingObjectDeletions, uploadAttachment } from "@carlnotes/db/store"
 import {
 	toTopicVideoImageKey,
 	toTopicVideoImageLargeOriginalKey,
@@ -16,10 +17,11 @@ import { loadOrProvisionUserLiteLLMKey } from "@carlnotes/models/litellm"
 import { topicImageCostDollars, topicImageRegenerateModel } from "@carlnotes/models/topicImageModel"
 import { reportError } from "@carlnotes/server/monitoring"
 import { runWithRetries } from "@carlnotes/server/retry"
-import { and, eq, isNull, sql } from "drizzle-orm"
+import { eq, isNull } from "drizzle-orm"
 import { clearReplacedImageCopies, loadPodcastEpisodeImageSceneInput } from "../podcast/podcastEpisodeImageRenders"
 import {
 	deleteDrawnImage,
+	type RenderedTopicImageOriginal,
 	renderTopicImageOriginal,
 	TopicImageRenderFailure,
 	toDrawnImageKey,
@@ -75,10 +77,12 @@ export async function generateTopicVideoImage({
 		.innerJoin(podcastEpisodes, eq(podcastEpisodes.id, topicVideos.podcastEpisodeId))
 		.where(eq(topicVideos.podcastEpisodeId, podcastEpisodeId))
 
-	// a film that has an image, or a podcast episode with no title, has nothing to generate
-	const isNewlyGenerated = Boolean(topicVideo?.imageHash)
-	const sceneInput = isNewlyGenerated ? null : await loadPodcastEpisodeImageSceneInput(podcastEpisodeId)
-	if (!topicVideo || !sceneInput) {
+	// only a film missing its image needs the episode's scene
+	if (!topicVideo || topicVideo.imageHash) {
+		return null
+	}
+	const sceneInput = await loadPodcastEpisodeImageSceneInput(podcastEpisodeId)
+	if (!sceneInput) {
 		return null
 	}
 
@@ -90,34 +94,49 @@ export async function generateTopicVideoImage({
 	const drawnImageKey = toDrawnImageKey("topic-video", podcastEpisodeId)
 	const original = await generateTopicVideoImageOriginal({ sceneInput, model, litellmApiKey, drawnImageKey })
 
-	// the files, then the image's hash on the film row with the cost. a film that got its image meanwhile keeps it
+	// store the poster before publishing its hash
 	const imageHash = await storeTopicVideoImage(podcastEpisodeId, original)
-	// the platform's image is a row of its own, and the film row's cost takes an owner's image alone
 	const { drawSize } = TOPIC_VIDEO_IMAGE_FORMAT
 	const dollars = topicImageCostDollars(model, drawSize)
 	if (isPlatformBilled) {
 		await recordPlatformTopicVideoSpend({ podcastEpisodeId, kind: "topicVideoImage", dollars })
 	}
 
-	// the image's hash on the film row, with an owner's cost. a film that got its image meanwhile keeps it
-	const imageCostDollars = isPlatformBilled ? 0 : dollars
-	const updatedRows = await db
-		.update(topicVideos)
-		.set({
-			imageHash,
-			imageOrigin: "generated",
-			cost: sql`${topicVideos.cost} + ${imageCostDollars.toFixed(6)}`,
-		})
-		.where(and(eq(topicVideos.podcastEpisodeId, podcastEpisodeId), isNull(topicVideos.imageHash)))
-		.returning({ id: topicVideos.id })
+	// publish and bill only the first image
+	const objectKeys = toTopicVideoImageObjectKeys(podcastEpisodeId, imageHash)
+	const saved = await db.transaction(async (transaction) => {
+		const published = await saveTopicVideoWithSpend(
+			{
+				podcastEpisodeId,
+				ownerId: topicVideo.ownerId,
+				kind: "topicVideoImage",
+				dollars: isPlatformBilled ? 0 : dollars,
+				costIncurredAt: original.costIncurredAt,
+				columns: { imageHash, imageOrigin: "generated" },
+				where: isNull(topicVideos.imageHash),
+			},
+			transaction,
+		)
+		if (published) {
+			await clearPendingObjectDeletions(objectKeys, transaction)
+			return true
+		}
 
-	// the film has its image either way, so the kept bytes go. no row changed, so this image generation's files go too
+		// a competing publisher may have used the same cached draw and the same poster keys
+		const [film] = await transaction
+			.select({ imageHash: topicVideos.imageHash })
+			.from(topicVideos)
+			.where(eq(topicVideos.podcastEpisodeId, podcastEpisodeId))
+			.for("no key update")
+		if (film?.imageHash !== imageHash) {
+			await recordReplacedImageDeletions(transaction, objectKeys)
+		}
+		return false
+	})
+
+	// a published poster releases the private draw
 	await deleteDrawnImage(drawnImageKey)
-	if (updatedRows.length === 0) {
-		await deleteStoredObjects(toTopicVideoImageObjectKeys(podcastEpisodeId, imageHash))
-		return null
-	}
-	return imageHash
+	return saved ? imageHash : null
 }
 
 // what one image generation reads: the scene's words, the framing its scene takes, which is the film image's if none is
@@ -136,28 +155,23 @@ type GenerateImageOriginalOptions = {
  * Draws an image in the film house style in a format, from a scene written in a framing over the given words. A spent
  * budget and a rejection are final, and anything else gets a second attempt before it throws.
  */
-export function generateTopicVideoImageOriginal(
-	generateImageOriginalOptions: GenerateImageOriginalOptions,
-): Promise<TopicImageOriginal> {
-	return runWithRetries({
-		attempts: DRAW_ATTEMPTS,
-		delayMs: DRAW_RETRY_DELAY_MS,
-		runAttempt: () => generateImageOriginal(generateImageOriginalOptions),
-		isRetryable: (error) => !(error instanceof TopicImageRenderFailure) || error.outcome === "retryable",
-	})
-}
-
-// write the scene in the framing, and generate it in the film house style in the format
-async function generateImageOriginal({
+export function generateTopicVideoImageOriginal({
 	sceneInput,
 	framing = TOPIC_VIDEO_IMAGE_FRAMING,
 	format = TOPIC_VIDEO_IMAGE_FORMAT,
 	model,
 	litellmApiKey,
 	drawnImageKey,
-}: GenerateImageOriginalOptions): Promise<TopicImageOriginal> {
-	const scene = await writeTopicImageScene({ ...sceneInput, framing, litellmApiKey })
-	return renderTopicImageOriginal({ scene, isHouseStyle: true, model, format, litellmApiKey, drawnImageKey })
+}: GenerateImageOriginalOptions): Promise<RenderedTopicImageOriginal> {
+	// a paid scene is written only for an attempt that needs a fresh draw
+	const scene = (): Promise<string> => writeTopicImageScene({ ...sceneInput, framing, litellmApiKey })
+	return runWithRetries({
+		attempts: DRAW_ATTEMPTS,
+		delayMs: DRAW_RETRY_DELAY_MS,
+		runAttempt: () =>
+			renderTopicImageOriginal({ scene, isHouseStyle: true, model, format, litellmApiKey, drawnImageKey }),
+		isRetryable: (error) => !(error instanceof TopicImageRenderFailure) || error.outcome === "retryable",
+	})
 }
 
 /**
@@ -243,6 +257,7 @@ export async function publishTopicVideoImage({
 			.update(topicVideos)
 			.set({ imageHash, imageOrigin: origin, imagePrompt })
 			.where(eq(topicVideos.id, topicVideoId))
+		await clearPendingObjectDeletions(toTopicVideoImageObjectKeys(podcastEpisodeId, imageHash), transaction)
 
 		// the replaced image goes after the grace, unless the same bytes came back under the same hash
 		if (topicVideo?.previousHash && topicVideo.previousHash !== imageHash) {

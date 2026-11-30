@@ -23,6 +23,8 @@ the `spends` table, and SHALL never include a row with no user, which is the pla
 override SHALL have no cutoffs. An admin with an override SHALL have the cutoffs of their plan, since the override is a
 deliberate limit.
 
+The owner's Podcast Episode spend SHALL include each new film charge once in the UTC month it was incurred. Film costs accumulated before release SHALL count once in the film's creation month.
+
 #### Scenario: A plus user's spoken questions pause at 40 percent
 - **GIVEN** a plus user with no daily Topics whose spend this month is $5.99 of a $15 budget
 - **WHEN** their spend reaches $6.00
@@ -37,6 +39,19 @@ deliberate limit.
 - **GIVEN** a plus user whose films the backfill re-rendered this month on the platform's bill
 - **WHEN** any cutoff is checked
 - **THEN** the re-renders' cost is not in the user's spend
+
+#### Scenario: A November rebuild of an October film
+
+- **GIVEN** an October film cost its owner $4 before release and November starts with no spend
+- **WHEN** the owner pays $1 to rebuild it on November 12 UTC
+- **THEN** the November cutoff sum includes $1 of Podcast Episode spend, and the film displays $5
+
+#### Scenario: A film made earlier in the release month counts once
+
+- **GIVEN** a November 2 film cost its owner $4 before the November 10 release
+- **WHEN** the owner pays $1 for a chapter image on November 12 UTC
+- **THEN** the November cutoff sum includes $5 of Podcast Episode spend for the film
+- **AND** an untouched $3 film from November 3 still contributes $3 without a historical spend row
 
 ### Requirement: Spoken questions pause at the spoken questions cutoff
 Past the spoken questions cutoff, the transcription route SHALL reject a recording with a 402 and the error `spoken
@@ -302,10 +317,7 @@ another user's account SHALL show the plan with no plan button.
 
 ### Requirement: A paid call with no row of its own is recorded in the spends table
 
-A `spends` table SHALL hold each paid call that no other row records: a kind, a nullable user, a nullable Topic and
-Podcast Episode, a cost, and the time the cost was incurred. A row with a user SHALL bill that user: a url
-attachment's fetch, a url Source's screen fetch, and a source suggestion's search. A row with no user SHALL be the
-platform's: what a film costs the platform, the topic memory backfill's model calls, and text moderation.
+Each paid call without its own cost row SHALL have a `spends` row with kind, cost, time incurred and nullable user, Topic and Podcast Episode. A user row SHALL bill its user for URL attachment fetches, URL Source screen fetches and source suggestion searches. Each owner-billed film charge SHALL have a row naming its owner and Podcast Episode and count once as Podcast Episode spend. A null user SHALL identify platform costs for films, topic memory backfill and text moderation.
 
 #### Scenario: A url attachment's fetch is the user's spend
 
@@ -319,7 +331,7 @@ platform's: what a film costs the platform, the topic memory backfill's model ca
 
 #### Scenario: A user's spend row cannot be written
 
-- **WHEN** a user's paid call runs and its `spends` row cannot be written
+- **WHEN** a user's paid call with no cost row of its own runs and its `spends` row cannot be written
 - **THEN** the failed write is reported, and the call's result still reaches the caller
 
 ### Requirement: A url fetch and a source suggestion search check the budget first

@@ -3,20 +3,19 @@
 // that records its pending deletion first, and what a render's minutes cost
 
 import type { UncheckedImageSubjectKind } from "@carlnotes/contracts/enums"
-import { type DbHandle, db } from "@carlnotes/db"
+import { type DbHandle, type DbTransaction, db } from "@carlnotes/db"
 import { podcastEpisodes, topicVideos } from "@carlnotes/db/schema/podcast"
-import type { SpendKind } from "@carlnotes/db/schema/spends"
-import { recordSpend } from "@carlnotes/db/spends"
+import type { TopicVideoSpendKind } from "@carlnotes/db/schema/spends"
+import { recordSpend, saveTopicVideoWithSpend } from "@carlnotes/db/spends"
 import { clearStatusReads } from "@carlnotes/db/statusReadCaches"
 import {
-	clearPendingObjectDeletion,
+	clearPendingObjectDeletions,
 	recordPendingObjectDeletionBeforeUpload,
 	uploadPodcastEpisodeFile,
 } from "@carlnotes/db/store"
 import { TOPIC_VIDEO_DOLLARS_PER_MINUTE } from "@carlnotes/models/budget"
 import { reportError } from "@carlnotes/server/monitoring"
-import { and, eq, inArray, lt, ne, sql } from "drizzle-orm"
-import type { PgUpdateSetSource } from "drizzle-orm/pg-core"
+import { and, eq, inArray, lt, ne, type SQL } from "drizzle-orm"
 import { recordReplacedImageDeletions } from "../topicImages/topicImageRenders"
 import { checkTopicVideoImage, checkVideoSceneSources, type VideoSceneSource } from "./topicVideoImageCheck"
 
@@ -169,6 +168,8 @@ type SaveTopicVideoReadyOptions = {
 	durationSeconds: number
 	imageHash: string
 	costDollars: number
+	ownerId: string
+	costIncurredAt: Date
 }
 
 /**
@@ -176,10 +177,8 @@ type SaveTopicVideoReadyOptions = {
  * image's, and clears the uploads' pending deletions with it, then clears the film's status copy. A film removed
  * meanwhile keeps its files pending deletion.
  */
-export async function saveTopicVideoReady({
-	podcastEpisodeId,
-	...renderedFilm
-}: SaveTopicVideoReadyOptions): Promise<void> {
+export async function saveTopicVideoReady(renderedFilm: SaveTopicVideoReadyOptions): Promise<void> {
+	const { podcastEpisodeId } = renderedFilm
 	await db.transaction(async (transaction) => {
 		if (renderedFilm.renderVersion === 4 && renderedFilm.topicId) {
 			await checkVideoSceneSources(transaction, podcastEpisodeId, renderedFilm.sceneSources ?? [])
@@ -191,19 +190,13 @@ export async function saveTopicVideoReady({
 		}
 		renderedFilm.signal?.throwIfAborted()
 		// mark the row ready, if it still exists
-		const readyRows = await transaction
-			.update(topicVideos)
-			.set({ status: "ready", ...toRenderedFilmColumns(renderedFilm) })
-			.where(and(eq(topicVideos.podcastEpisodeId, podcastEpisodeId), eq(topicVideos.status, "rendering")))
-			.returning({ id: topicVideos.id })
-		if (readyRows.length === 0) {
+		const saved = await saveRenderedFilm(transaction, { ...renderedFilm, where: eq(topicVideos.status, "rendering") })
+		if (!saved) {
 			return
 		}
 
 		// the stored keys now belong to the row
-		for (const storedKey of toFilmStoredKeys(renderedFilm.objectKeys)) {
-			await clearPendingObjectDeletion(storedKey, transaction)
-		}
+		await clearPendingObjectDeletions(toFilmStoredKeys(renderedFilm.objectKeys), transaction)
 		renderedFilm.signal?.throwIfAborted()
 	})
 	await clearStatusReads("topicVideo", podcastEpisodeId)
@@ -213,10 +206,8 @@ export async function saveTopicVideoReady({
  * Publishes a complete replacement for a ready film below the target render version. The old files stay available
  * through the deletion grace period. A competing publication or deletion leaves the unused uploads pending cleanup.
  */
-export async function publishTopicVideoReplacement({
-	podcastEpisodeId,
-	...renderedFilm
-}: SaveTopicVideoReadyOptions): Promise<void> {
+export async function publishTopicVideoReplacement(renderedFilm: SaveTopicVideoReadyOptions): Promise<void> {
+	const { podcastEpisodeId } = renderedFilm
 	await db.transaction(async (transaction) => {
 		// read the files the row plays now and lock the row, if it is still ready below the current render version
 		if (renderedFilm.renderVersion === 4 && renderedFilm.topicId) {
@@ -228,7 +219,6 @@ export async function publishTopicVideoReplacement({
 			})
 		}
 		const isRerenderable = and(
-			eq(topicVideos.podcastEpisodeId, podcastEpisodeId),
 			eq(topicVideos.status, "ready"),
 			lt(topicVideos.renderVersion, renderedFilm.renderVersion ?? TOPIC_VIDEO_RENDER_VERSION),
 		)
@@ -241,7 +231,7 @@ export async function publishTopicVideoReplacement({
 				captionsKey: topicVideos.captionsKey,
 			})
 			.from(topicVideos)
-			.where(isRerenderable)
+			.where(and(eq(topicVideos.podcastEpisodeId, podcastEpisodeId), isRerenderable))
 			.for("no key update")
 
 		// another render may have published a replacement while these files were uploading
@@ -251,11 +241,12 @@ export async function publishTopicVideoReplacement({
 
 		renderedFilm.signal?.throwIfAborted()
 		// publish all replacement files together
-		await transaction.update(topicVideos).set(toRenderedFilmColumns(renderedFilm)).where(isRerenderable)
-		const storedKeys = toFilmStoredKeys(renderedFilm.objectKeys)
-		for (const storedKey of storedKeys) {
-			await clearPendingObjectDeletion(storedKey, transaction)
+		const saved = await saveRenderedFilm(transaction, { ...renderedFilm, where: isRerenderable })
+		if (!saved) {
+			return
 		}
+		const storedKeys = toFilmStoredKeys(renderedFilm.objectKeys)
+		await clearPendingObjectDeletions(storedKeys, transaction)
 
 		// the files the row played until now go after the grace
 		const replacedKeys = toFilmStoredKeys(replacedFilm).filter((replacedKey) => !storedKeys.includes(replacedKey))
@@ -264,26 +255,43 @@ export async function publishTopicVideoReplacement({
 	})
 }
 
-// the columns a finished render writes: the keys, the size and length, the image the intro and sign-off were drawn
-// from, the current render version with no failed one, and the render's cost added to what the film cost so far
-function toRenderedFilmColumns({
-	renderVersion = TOPIC_VIDEO_RENDER_VERSION,
-	objectKeys,
-	byteSize,
-	durationSeconds,
-	imageHash,
-	costDollars,
-}: Omit<SaveTopicVideoReadyOptions, "podcastEpisodeId">): PgUpdateSetSource<typeof topicVideos> {
-	return {
-		error: null,
-		...objectKeys,
+// publish the rendered files and bill the owner's render minutes in the same write as the ready transition
+function saveRenderedFilm(
+	transaction: DbTransaction,
+	{
+		podcastEpisodeId,
+		ownerId,
+		costIncurredAt,
+		costDollars,
+		where,
+		renderVersion = TOPIC_VIDEO_RENDER_VERSION,
+		objectKeys,
 		byteSize,
-		durationSeconds: Math.round(durationSeconds),
-		renderedImageHash: imageHash,
-		renderVersion,
-		failedRenderVersion: null,
-		cost: sql`${topicVideos.cost} + ${costDollars.toFixed(6)}`,
-	}
+		durationSeconds,
+		imageHash,
+	}: SaveTopicVideoReadyOptions & { where?: SQL },
+): Promise<boolean> {
+	return saveTopicVideoWithSpend(
+		{
+			podcastEpisodeId,
+			ownerId,
+			costIncurredAt,
+			dollars: costDollars,
+			kind: "topicVideoRender",
+			where,
+			columns: {
+				status: "ready",
+				error: null,
+				...objectKeys,
+				byteSize,
+				durationSeconds: Math.round(durationSeconds),
+				renderedImageHash: imageHash,
+				renderVersion,
+				failedRenderVersion: null,
+			},
+		},
+		transaction,
+	)
 }
 
 // a film's stored keys, without the parts the timeline had no frames for
@@ -331,7 +339,7 @@ export function toTopicVideoCostDollars(renderedSeconds: number): number {
 }
 
 // the film, what the platform paid for, and what it cost
-type PlatformTopicVideoSpend = { podcastEpisodeId: string; kind: SpendKind; dollars: number }
+type TopicVideoSpend = { podcastEpisodeId: string; kind: TopicVideoSpendKind; dollars: number; costIncurredAt?: Date }
 
 /**
  * Records a cost of a film that the platform paid for: a platform-billed render's minutes, images, and animation plan,
@@ -342,20 +350,22 @@ export async function recordPlatformTopicVideoSpend({
 	podcastEpisodeId,
 	kind,
 	dollars,
-}: PlatformTopicVideoSpend): Promise<void> {
+}: TopicVideoSpend): Promise<void> {
 	await recordSpend({ kind, dollars, podcastEpisodeId }).catch((error: unknown) =>
 		reportError(error, "topic-video", { podcastEpisodeId, step: "platform-spend", kind }),
 	)
 }
 
 /**
- * Adds one settled planner call to the episode's existing film spend.
+ * Records a settled chapter image or animation charge for its payer.
  */
-export async function recordPictureAnimationCost(podcastEpisodeId: string, dollars: number): Promise<void> {
-	if (dollars > 0) {
-		await db
-			.update(topicVideos)
-			.set({ cost: sql`${topicVideos.cost} + ${dollars.toFixed(6)}` })
-			.where(eq(topicVideos.podcastEpisodeId, podcastEpisodeId))
+export async function recordTopicVideoSpend({
+	ownerId,
+	...spend
+}: TopicVideoSpend & { ownerId: string | null }): Promise<void> {
+	if (ownerId === null) {
+		await recordPlatformTopicVideoSpend(spend)
+	} else {
+		await saveTopicVideoWithSpend({ ...spend, ownerId })
 	}
 }

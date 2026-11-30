@@ -19,6 +19,7 @@ import {
 	loadTopicVideoRenderState,
 	publishTopicVideoReplacement,
 	recordPlatformTopicVideoSpend,
+	recordTopicVideoSpend,
 	saveImageTopicVideosRendering,
 	saveQueuedTopicVideoRendering,
 	saveTopicVideoReady,
@@ -39,7 +40,9 @@ const RERENDERED_FILM = {
 	byteSize: 1000,
 	durationSeconds: 60.4,
 	imageHash: "image-1",
-	costDollars: 0,
+	costDollars: 0.125,
+	ownerId: "owner-1",
+	costIncurredAt: new Date("2026-11-12T23:59:59Z"),
 }
 
 // put the pool and every spy back after each test
@@ -123,6 +126,21 @@ test("a ready film's write clears the film's status copy", async () => {
 	expect(toTableUpdates(sentQueries, "topic_videos")[0]?.values).toContain("ready")
 	expect(clearStatusReadsSpy).toHaveBeenCalledWith("topicVideo", "episode-1")
 })
+
+test.each(["topicVideoAnimation", "topicVideoAnimationPlan"] as const)(
+	"a settled owner %s charge bills its episode once",
+	async (kind) => {
+		// one real charge, followed by a zero-cost call on the same film
+		const sentQueries = stubConnectionPool(({ text }) => (text.startsWith("update") ? [["film-1"]] : []))
+		const spend = { kind, ownerId: "owner-1", podcastEpisodeId: "episode-1", dollars: 0.09123456 }
+		await recordTopicVideoSpend(spend)
+		await recordTopicVideoSpend({ ...spend, dollars: 0 })
+		expect(toTableUpdates(sentQueries, "topic_videos")).toHaveLength(1)
+		expect(
+			sentQueries.filter(({ text }) => text.startsWith('insert into "spends"')).map(({ values }) => values),
+		).toEqual([expect.arrayContaining([kind, "owner-1", "episode-1", 0.091235])])
+	},
+)
 
 test("the failure mark keeps a ready film ready and records the failed render version", async () => {
 	// the update that records the failed version finds a ready film
@@ -240,7 +258,12 @@ test("a swap takes the new keys and schedules the files the row played for delet
 		"episodes/episode-1/video/film-image-1.mp4",
 		"episodes/episode-1/video/captions.vtt",
 	]
-	const sentQueries = stubConnectionPool(({ text }) => (text.includes("for no key update") ? [replacedFilmRow] : []))
+	const sentQueries = stubConnectionPool(({ text }) => {
+		if (text.includes("for no key update")) {
+			return [replacedFilmRow]
+		}
+		return text.startsWith('update "topic_videos"') ? [["film-1"]] : []
+	})
 	await publishTopicVideoReplacement(RERENDERED_FILM)
 
 	// the read and the update apply only to a ready film below the current render version
@@ -250,12 +273,25 @@ test("a swap takes the new keys and schedules the files the row played for delet
 	expect(swapUpdate?.text).toContain('"render_version" < $')
 	expect(swapUpdate?.values).toContain("episodes/episode-1/video/chapters-v2.mp4")
 	expect(swapUpdate?.values).toContain(60)
+	const spends = sentQueries.filter(({ text }) => text.startsWith('insert into "spends"'))
+	expect(spends).toHaveLength(1)
+	expect(spends[0]?.values).toEqual(
+		expect.arrayContaining([
+			"topicVideoRender",
+			"owner-1",
+			"episode-1",
+			0.125,
+			RERENDERED_FILM.costIncurredAt.toISOString(),
+		]),
+	)
 
 	// the new keys leave the pending deletions, and the replaced keys join them
 	const pendingDeletionWrites = toPendingDeletionWrites(sentQueries)
 	const pendingDeletionDeletes = pendingDeletionWrites.filter((sentQuery) => sentQuery.text.startsWith("delete"))
 	const pendingDeletionInserts = pendingDeletionWrites.filter((sentQuery) => sentQuery.text.startsWith("insert"))
-	expect(pendingDeletionDeletes).toHaveLength(4)
+	expect(pendingDeletionDeletes.map(({ values }) => values)).toEqual([
+		Object.values(RERENDERED_FILM.objectKeys).filter(Boolean),
+	])
 	expect(pendingDeletionInserts).toHaveLength(1)
 	expect(pendingDeletionInserts[0]?.values).toContain("episodes/episode-1/video/chapters.mp4")
 	expect(pendingDeletionInserts[0]?.values).toContain("episodes/episode-1/video/film-image-1.mp4")
@@ -265,5 +301,6 @@ test("a swap that finds no ready film below the version changes nothing", async 
 	const sentQueries = stubConnectionPool(() => [])
 	await publishTopicVideoReplacement(RERENDERED_FILM)
 	expect(toTableUpdates(sentQueries, "topic_videos")).toEqual([])
+	expect(sentQueries.some(({ text }) => text.startsWith('insert into "spends"'))).toBe(false)
 	expect(toPendingDeletionWrites(sentQueries)).toEqual([])
 })

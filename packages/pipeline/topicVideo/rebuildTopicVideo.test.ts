@@ -271,6 +271,7 @@ test("a rebuild swaps only a film that still has the chapters part it read", asy
 	expect(swapUpdate?.text).toContain('"rendered_image_hash" = $')
 	expect(swapUpdate?.text).toContain('"chapters_key" = $')
 	expect(swapUpdate?.values).toContain("chapters-v2.mp4")
+	expect(sentQueries.some(({ text }) => text.startsWith('insert into "spends"'))).toBe(false)
 	expect(sentQueries.some((sentQuery) => sentQuery.text.includes('"pending_object_deletions"'))).toBe(false)
 })
 
@@ -300,6 +301,7 @@ test.each(["matching", "replaced", "changed-poster", "legacy"] as const)(
 		const current = scenario === "replaced" ? replacement : picture
 		const sceneSources = [{ position: 0, resourceId: "resource", resourceImageKeys: [] }]
 		const segments: VideoSegment[] = [{ kind: "chapter", position: 0, startSeconds: 0, frameCount: 120 }]
+		segments.push({ kind: "sign-off", startSeconds: 5, frameCount: 24 })
 		if (scenario === "changed-poster") {
 			segments.push({ kind: "hot-takes", position: 0, startSeconds: 5, frameCount: 240 })
 		}
@@ -405,6 +407,9 @@ test.each(["matching", "replaced", "changed-poster", "legacy"] as const)(
 		expect(publication?.values).toContain("ready")
 		expect(publication?.values).toContain(chaptersKey)
 		expect(publication?.values).toContain("old.mp4")
+		const spends = queries.filter(({ text }) => text.startsWith('insert into "spends"'))
+		expect(spends).toHaveLength(1)
+		expect(spends[0]?.values).toEqual(expect.arrayContaining(["topicVideoRender", "owner-1", episode, 0.000017]))
 
 		// a matching plan reads the stored chapters and renders nothing
 		const downloadedKeys = downloads.mock.calls.map(([file]) => file.key)

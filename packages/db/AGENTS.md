@@ -101,6 +101,7 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
   a resource the current embedding model embedded. The api and the worker both apply them. `isScanRunning` and
   `isSourcePending` write their status into the SQL, so the sweep's and the reaper's reads keep the partial indexes
   `scans_running_started_idx` and `sources_pending_topic_idx` under a prepared statement's generic plan too.
+- `attachmentKeys.ts` names files attached to Topics, private chats, and chat rooms. `store.ts` exports those keys.
 - `store.ts` is object storage, through Bun's built-in S3 client that the `S3_*` settings select: the uploads, the
   reads, the object keys, and `deleteStoredObject`. It deletes through the bucket and clears the key's row in
   `pending_object_deletions`, and a failed delete writes its failure to that row with the next try pushed back. A write
@@ -188,10 +189,12 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
 - `recordedSpend.ts` — the recorded spend. `monthlySpendDollars` reads a user's spend for the month on scans, chat
   turns, and podcast episodes, once per request through the request memo. `loadSpendSince` sums eight tables for one
   user, for one plan's users who are not admins (`toPlanUserIdQuery`), or for every user, and `toSpendCents` adds a
-  recorded spend's kinds in cents. The eighth table is `spends` (`schema/spends.ts`), the paid calls that no other row
-  records: a row with a user bills that user's month as `otherDollars`, and a row with no user is the platform's own
-  cost, `platformDollars`, which only the sum across every user includes, so no user's budget and no plan's cutoff
-  reads it. `spends.ts` holds `recordSpend`, the one write of such a row, dated when the cost was incurred.
+  recorded spend's kinds in cents. Owner-billed film rows in `spends` count as `podcastEpisodeDollars` by the UTC
+  time incurred. The pre-release film cost, `topic_videos.cost - topic_videos.cost_in_spend_rows`, counts by film creation
+  time. Other user-billed rows count as `otherDollars`. Rows with no user count as `platformDollars` in the all-user sum.
+- `spends.ts` — `recordSpend` writes a dated charge. `saveTopicVideoWithSpend` records the Podcast Episode owner,
+  episode, kind, amount and date in the transaction that adds that amount to both film cost columns. The full
+  `topic_videos.cost` serves display and the Reaper's zero-cost check.
 - `inviteLimits.ts` — the daily invite limit. `toAccountSignalWeight` is the age and reputation factor that the invite
   limit and a Finding's reaction signal share.
 - `socialLimits.ts` — `countSocialWriteToday`, the flat daily count of an account's reaction saves and comment posts and

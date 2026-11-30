@@ -10,7 +10,7 @@ import { applyGeneratedPictureAnimation } from "./generatedPictureAnimation"
 import { acceptLocalPictureAnimation, FILM_LOCAL_ANIMATION_LIMIT } from "./pictureAnimation"
 import { planPictureAnimation } from "./planPictureAnimation"
 import { loadReviewedAnimation } from "./reviewedAnimation"
-import { recordPictureAnimationCost, recordPlatformTopicVideoSpend } from "./topicVideoRows"
+import { recordTopicVideoSpend } from "./topicVideoRows"
 import { type RunOutsideSlot, runWithoutSlot } from "./topicVideoSlot"
 import type { VideoCaptionCue } from "./videoCaptions"
 import { loadPodcastCardStillPng, toVideoStillPng } from "./videoFrames"
@@ -63,8 +63,7 @@ export async function renderVideoScene({
 		const chapterCaptions = captions.filter(
 			(cue) => cue.startSeconds >= startSeconds && Math.round(cue.startSeconds * VIDEO_FRAMES_PER_SECOND) < endFrame,
 		)
-		const bundle = fileURLToPath(new URL("./videoEncode.ts", import.meta.url))
-		const renderBuild = await videoSceneBuild(bundle)
+		const renderBuild = await videoSceneBuild()
 		const input = {
 			videoSceneImages,
 			renderBuild,
@@ -104,10 +103,13 @@ export async function renderVideoScene({
 
 						// ask the planner outside the render's slot, and keep the montage if it fails
 						try {
-							const recordCost = animationBilling.isPlatformBilled
-								? (dollars: number) =>
-										recordPlatformTopicVideoSpend({ podcastEpisodeId, kind: "topicVideoAnimationPlan", dollars })
-								: (dollars: number) => recordPictureAnimationCost(podcastEpisodeId, dollars)
+							const recordCost = (dollars: number): Promise<void> =>
+								recordTopicVideoSpend({
+									podcastEpisodeId,
+									ownerId: animationBilling.isPlatformBilled ? null : animationBilling.ownerId,
+									kind: "topicVideoAnimationPlan",
+									dollars,
+								})
 							return await runOutsideSlot(() =>
 								planPictureAnimation(candidates, { ...animationBilling, recordCost }, signal),
 							)
@@ -214,29 +216,30 @@ async function prepareVideoSceneImages(input: VideoSegmentImage[], directory: st
 	return { images, videoSceneImages }
 }
 
-// Hash the montage, animation lookup and encoder together so a retry uses the appropriate plan.
-async function videoSceneBuild(bundle: string): Promise<string> {
+/** Identifies the renderer whose saved animation plans this worker can replay. */
+export async function videoSceneBuild(): Promise<string> {
 	const paths = [
-		bundle,
-		...[
-			"./videoParts.ts",
-			"./videoShots.ts",
-			"./videoH264.ts",
-			"./reviewedAnimation.ts",
-			"./pictureAnimation.ts",
-			"./generatedPictureAnimation.ts",
-			"./planPictureAnimation.ts",
-			"./pictureAnimationChoices.ts",
-			"../../models/prompts/plan-picture-animation.md",
-			"../package.json",
-		].map((path) => fileURLToPath(new URL(path, import.meta.url))),
-	]
+		"./videoEncode.ts",
+		"./videoParts.ts",
+		"./videoShots.ts",
+		"./videoH264.ts",
+		"./reviewedAnimation.ts",
+		"./pictureAnimation.ts",
+		"./generatedPictureAnimation.ts",
+		"./planPictureAnimation.ts",
+		"./pictureAnimationChoices.ts",
+		"../../models/prompts/plan-picture-animation.md",
+		"../package.json",
+	].map((path) => fileURLToPath(new URL(path, import.meta.url)))
 	const rendererFileHashes = await Promise.all(paths.map(async (path) => sha256Hash(await Bun.file(path).bytes())))
 	return toVideoSceneBuildHash(sha256Hash(rendererFileHashes.join("/")))
 }
 
-/** Two builds render identical frames across the scene-image rename. Both reuse the same saved selections. */
+/** Preserves saved selections across source changes that produce identical frames. */
 export function toVideoSceneBuildHash(fileHash: string): string {
+	if (fileHash === "d85c69fe1168db3e7e8fe39c0044957341594586d523a7bfe59b20c1e51883a8") {
+		return "bc35731dab1550e02a3b9d560aa35b7d654663a709539c69d03c267ed339812e"
+	}
 	return fileHash === "aff8b4e73f4e1b688a572c3e6c131978644c6f442f8178863cb46b7cf36ad7aa"
 		? "e14d44279057bdf0fafc7725276fae9d37277a2d0dfad6dee9c5efc04254b4ae"
 		: fileHash

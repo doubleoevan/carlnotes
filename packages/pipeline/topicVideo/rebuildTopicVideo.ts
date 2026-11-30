@@ -1,6 +1,5 @@
 // rebuild a film for a changed or withdrawn image. use approved stored pictures for the bookends and any chapters
 // that need new frames, and keep the published narration and captions
-
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -8,8 +7,9 @@ import { db } from "@carlnotes/db"
 import { isMonthlyBudgetCutoffPassed } from "@carlnotes/db/monthlyBudgetCutoffs"
 import { deletePodcastFeedCache } from "@carlnotes/db/podcastFeedCache"
 import { topicVideos } from "@carlnotes/db/schema/podcast"
+import { saveTopicVideoWithSpend } from "@carlnotes/db/spends"
 import { clearStatusReads } from "@carlnotes/db/statusReadCaches"
-import { clearPendingObjectDeletion, downloadPodcastEpisodeFile } from "@carlnotes/db/store"
+import { clearPendingObjectDeletions } from "@carlnotes/db/store"
 import {
 	toTopicVideoChaptersKey,
 	toTopicVideoImagePartKey,
@@ -17,26 +17,18 @@ import {
 } from "@carlnotes/db/topicVideoKeys"
 import { clearVisitorPagesOfTopic } from "@carlnotes/db/visitorPageCaches"
 import { trackEvent } from "@carlnotes/server/analytics"
-import { and, eq, sql } from "drizzle-orm"
+import { and, eq } from "drizzle-orm"
 import { recordReplacedImageDeletions } from "../topicImages/topicImageRenders"
-import { rebuildVideoChapters } from "./rebuildVideoChapters"
-import { loadPodcastCardAnimationPath } from "./reviewedAnimation"
-import { checkTopicVideoImage, checkVideoSceneSources, type VideoSceneSource } from "./topicVideoImageCheck"
+import { type ReadyTopicVideo, type RebuiltFilm, rebuildFilmFiles } from "./rebuildFilmFiles"
+import { checkTopicVideoImage, checkVideoSceneSources } from "./topicVideoImageCheck"
 import {
-	loadShownImageStill,
 	loadTopicVideoPodcastEpisode,
-	loadVideoChapterRows,
 	type RenderableTopicVideoPodcastEpisode,
 	type TopicVideoPodcastEpisode,
 } from "./topicVideoInputs"
 import { toTopicVideoCostDollars, uploadTopicVideoFile } from "./topicVideoRows"
 import { withTopicVideoRebuildSlot } from "./topicVideoSlot"
-import { loadVideoAudio } from "./videoAudio"
-import { prepareChapterImages } from "./videoChapterImages"
-import { rewriteVideoFilm } from "./videoFilm"
-import { renderVideoImageParts } from "./videoImageParts"
 import { withVideoRenderResourceLimits } from "./videoRenderResourceLimits"
-import { toSegmentSeconds } from "./videoTimeline"
 
 // what a rebuild did. it rendered the new intro and sign-off, or skipped a podcast episode that is not published, a
 // film that is not ready, a film that plays while an upload that would be its image is unchecked, a film that already
@@ -47,19 +39,6 @@ export type RebuildTopicVideoResult =
 			outcome: "skipped"
 			reason: "unpublished" | "not-ready" | "unchecked" | "current" | "spend-cutoff" | "superseded"
 	  }
-
-// the stored keys of a ready film, or of a film marked rendering that still has its files, the image hash it was
-// rendered from, and the render version it was rendered at
-type ReadyTopicVideo = {
-	status: "ready" | "rendering"
-	// the parts and the joined film
-	introKey: string | null
-	chaptersKey: string
-	signOffKey: string | null
-	filmKey: string
-	renderedImageHash: string
-	renderVersion: number
-}
 
 /**
  * Rebuilds a ready film for the image it shows now, its own or else its podcast episode's, swaps the keys in one
@@ -237,102 +216,6 @@ async function loadReadyTopicVideo(podcastEpisodeId: string): Promise<ReadyTopic
 	return { ...topicVideo, status, chaptersKey, filmKey, renderedImageHash }
 }
 
-// the rebuilt intro, sign-off, and film on disk, and the film seconds rendered again
-type RebuiltFilm = {
-	sceneSources?: VideoSceneSource[]
-	chapters: { path: string; scenePlansHash?: string }
-	introPath: string | null
-	signOffPath: string | null
-	filmPath: string
-	renderedSeconds: number
-}
-
-// the podcast episode, its ready film, the temp folder, and the signal that stops the ffmpeg runs
-type RebuildFilmFilesOptions = {
-	topicVideoPodcastEpisode: RenderableTopicVideoPodcastEpisode
-	readyTopicVideo: ReadyTopicVideo
-	workDirectory: string
-	signal?: AbortSignal
-}
-
-// render the intro and the sign-off for the current image, and join them with the stored chapters part
-async function rebuildFilmFiles({
-	topicVideoPodcastEpisode,
-	readyTopicVideo,
-	workDirectory,
-	signal,
-}: RebuildFilmFilesOptions): Promise<RebuiltFilm> {
-	// the render's own timeline and caption times, from the audio and the chapters
-	const { podcastEpisodeId, ownerId } = topicVideoPodcastEpisode
-	const videoChapterRows = await loadVideoChapterRows(podcastEpisodeId)
-	const { segments, captionCues } = await loadVideoAudio({
-		topicVideoPodcastEpisode,
-		videoChapterRows,
-		workDirectory,
-		signal,
-	})
-	const captionStartSeconds = captionCues.map((cue) => cue.startSeconds)
-
-	// the chapters' images that the render stored, for the intro and the sign-off to cut through, with none generated
-	const shownImageStill = await loadShownImageStill(topicVideoPodcastEpisode)
-	const podcastCardAnimationPath =
-		readyTopicVideo.renderVersion === 4 ? await loadPodcastCardAnimationPath() : undefined
-	const preparedChapterImages = await prepareChapterImages({
-		requiresPublicSceneSources: readyTopicVideo.renderVersion === 4,
-		priorVersion: readyTopicVideo.renderVersion,
-		podcastCardAnimationPath,
-		podcastEpisodeId,
-		ownerId,
-		isPlatformBilled: false,
-		isChapterImageGenerationSkipped: true,
-		videoChapterRows,
-		segments,
-		shownImageStill,
-		signal,
-	})
-
-	// use verified chapters or encode them again with the currently approved poster and picture sources
-	const { firstChapterImages, sceneSources } = preparedChapterImages
-	const chapters = await rebuildVideoChapters({
-		podcastEpisodeId,
-		ownerId,
-		workDirectory,
-		renderVersion: readyTopicVideo.renderVersion,
-		chaptersKey: readyTopicVideo.chaptersKey,
-		segments,
-		captionCues,
-		preparedChapterImages,
-		shownImageStill,
-		signal,
-	})
-
-	// copy only narration and captions from the previously published film
-	const chaptersPath = chapters.path
-	const currentFilmPath = join(workDirectory, "current.mp4")
-	await downloadPodcastEpisodeFile({ key: readyTopicVideo.filmKey, filePath: currentFilmPath, signal })
-	// the new intro and sign-off, joined with the chapters by stream copy
-	const imageParts = await renderVideoImageParts({
-		podcastCardAnimationPath,
-		podcastEpisodeId,
-		workDirectory,
-		segments,
-		shownImageStill,
-		chapterImages: firstChapterImages,
-		introText: topicVideoPodcastEpisode.introText,
-		signOffText: topicVideoPodcastEpisode.signOffText,
-		captionStartSeconds,
-		signal,
-	})
-	const filmPath = join(workDirectory, "film.mp4")
-	await rewriteVideoFilm({ workDirectory, ...imageParts, chaptersPath, currentFilmPath, filmPath, signal })
-
-	// a poster rebuild bills the bookends, including when older chapter artwork requires replacement
-	const imagePartFrameCount = segments
-		.filter((segment) => segment.kind === "intro" || segment.kind === "sign-off")
-		.reduce((frameCount, segment) => frameCount + segment.frameCount, 0)
-	return { ...imageParts, sceneSources, chapters, filmPath, renderedSeconds: toSegmentSeconds(imagePartFrameCount) }
-}
-
 // the podcast episode, its film before the rebuild, the rebuilt files, and the keys uploaded so far
 type SaveRebuiltFilmOptions = {
 	signal: AbortSignal
@@ -351,7 +234,8 @@ async function saveRebuiltFilm({
 	uploadedKeys,
 }: SaveRebuiltFilmOptions): Promise<boolean> {
 	// the new files are keyed by the current image's hash and the render version the film was rendered at
-	const { podcastEpisodeId, imageHash } = topicVideoPodcastEpisode
+	const { podcastEpisodeId, ownerId, imageHash } = topicVideoPodcastEpisode
+	const costIncurredAt = new Date()
 	const { renderVersion } = readyTopicVideo
 	const attempt = crypto.randomUUID()
 	const uploadImagePart = (filePath: string | null, part: "intro" | "sign-off" | "film"): Promise<string | null> =>
@@ -391,7 +275,6 @@ async function saveRebuiltFilm({
 	// rendered again meanwhile keeps its new files pending deletion. a film marked rendering is ready again
 	const costDollars = toTopicVideoCostDollars(rebuiltFilm.renderedSeconds)
 	const isFilmAsRead = and(
-		eq(topicVideos.podcastEpisodeId, podcastEpisodeId),
 		eq(topicVideos.renderedImageHash, readyTopicVideo.renderedImageHash),
 		eq(topicVideos.chaptersKey, readyTopicVideo.chaptersKey),
 		eq(topicVideos.filmKey, readyTopicVideo.filmKey),
@@ -403,26 +286,30 @@ async function saveRebuiltFilm({
 			await checkVideoSceneSources(transaction, podcastEpisodeId, rebuiltFilm.sceneSources)
 		}
 		signal.throwIfAborted()
-		const updatedRows = await transaction
-			.update(topicVideos)
-			.set({
-				...newKeys,
-				chaptersKey,
-				status: "ready",
-				renderedImageHash: imageHash,
-				byteSize: Bun.file(rebuiltFilm.filmPath).size,
-				cost: sql`${topicVideos.cost} + ${costDollars.toFixed(6)}`,
-			})
-			.where(isFilmAsRead)
-			.returning({ id: topicVideos.id })
-		if (updatedRows.length === 0) {
+		const saved = await saveTopicVideoWithSpend(
+			{
+				podcastEpisodeId,
+				ownerId,
+				kind: "topicVideoRender",
+				dollars: costDollars,
+				costIncurredAt,
+				where: isFilmAsRead,
+				columns: {
+					...newKeys,
+					chaptersKey,
+					status: "ready",
+					renderedImageHash: imageHash,
+					byteSize: Bun.file(rebuiltFilm.filmPath).size,
+				},
+			},
+			transaction,
+		)
+		if (!saved) {
 			return false
 		}
 
 		// the new keys belong to the row, and the replaced files go after the grace
-		for (const uploadedKey of uploadedKeys) {
-			await clearPendingObjectDeletion(uploadedKey, transaction)
-		}
+		await clearPendingObjectDeletions(uploadedKeys, transaction)
 		const { introKey, signOffKey, filmKey } = readyTopicVideo
 		const replacedPartKeys = [
 			introKey,

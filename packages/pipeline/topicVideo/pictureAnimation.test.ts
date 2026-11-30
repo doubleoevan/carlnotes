@@ -15,7 +15,7 @@ import {
 	pictureAnimationFilters,
 } from "./pictureAnimation"
 import { pictureAnimationChoices } from "./pictureAnimationChoices"
-import { toVideoSceneBuildHash } from "./renderVideoScene"
+import { toVideoSceneBuildHash, videoSceneBuild } from "./renderVideoScene"
 import * as filmLock from "./topicVideoLock"
 import { encodeVideoShot } from "./videoEncode"
 import { toLowerThirdPng, toVideoStillPng } from "./videoFrames"
@@ -43,6 +43,10 @@ const input = {
 	videoSceneImages,
 }
 const expected = planVideoScenes(input)
+
+test("dating the animation charge reuses the published renderer's saved plans", async () => {
+	expect(await videoSceneBuild()).toBe("bc35731dab1550e02a3b9d560aa35b7d654663a709539c69d03c267ed339812e")
+})
 
 test("an existing animation selection survives the renderer rename for a retry and a competing film render", () => {
 	// These are the two source fingerprints from before and after the scene image rename.

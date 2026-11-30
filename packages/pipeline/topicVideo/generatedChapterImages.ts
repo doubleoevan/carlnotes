@@ -5,7 +5,7 @@
 // image out
 
 import { db } from "@carlnotes/db"
-import { podcastEpisodeChapters, topicVideos } from "@carlnotes/db/schema/podcast"
+import { podcastEpisodeChapters } from "@carlnotes/db/schema/podcast"
 import { findings, resources } from "@carlnotes/db/schema/scans"
 import {
 	attachmentExists,
@@ -26,14 +26,14 @@ import { topicImageCostDollars, topicImageModel } from "@carlnotes/models/topicI
 import { runWithConcurrency } from "@carlnotes/server/concurrency"
 import { toDataUrl } from "@carlnotes/server/dataUrl"
 import { reportError } from "@carlnotes/server/monitoring"
-import { and, eq, inArray, sql } from "drizzle-orm"
+import { and, eq, inArray } from "drizzle-orm"
 import type { TopicImageSceneInput } from "../topicImages/writeTopicImageScene"
 import {
 	GENERATED_CHAPTER_IMAGE_FORMAT,
 	generateTopicVideoImageOriginal,
 	TOPIC_VIDEO_IMAGE_FRAMING,
 } from "./topicVideoImage"
-import { recordPlatformTopicVideoSpend } from "./topicVideoRows"
+import { recordTopicVideoSpend } from "./topicVideoRows"
 
 // how many chapter images are generated at once
 const CHAPTER_IMAGE_GENERATION_CONCURRENCY = 4
@@ -154,6 +154,7 @@ export async function deleteOlderStyleGeneratedChapterImages({
 // key is given
 type ChapterImageGeneration = GeneratedChapterImageRef & {
 	podcastEpisodeId: string
+	ownerId: string
 	signal?: AbortSignal
 	isChapterImageGenerationSkipped: boolean
 	// what the image generation reads and bills
@@ -217,7 +218,7 @@ async function loadChapterImageGenerations({
 		}
 		const framingIndex = generatedChapterImageRef.imageNumber % GENERATED_CHAPTER_IMAGE_FRAMINGS.length
 		const framing = GENERATED_CHAPTER_IMAGE_FRAMINGS[framingIndex] ?? TOPIC_VIDEO_IMAGE_FRAMING
-		const billing = { podcastEpisodeId, isPlatformBilled, signal }
+		const billing = { podcastEpisodeId, ownerId, isPlatformBilled, signal }
 		return [
 			{
 				...generatedChapterImageRef,
@@ -304,25 +305,31 @@ async function loadOrGenerateChapterImage(
 
 // generate one image, bill it, and keep its jpeg under the unchecked key, which is never served. returns the jpeg
 async function generateUncheckedChapterImage(
-	{ podcastEpisodeId, sceneInput, framing, model, loadLitellmApiKey, isPlatformBilled }: ChapterImageGeneration,
+	{
+		podcastEpisodeId,
+		ownerId,
+		sceneInput,
+		framing,
+		model,
+		loadLitellmApiKey,
+		isPlatformBilled,
+	}: ChapterImageGeneration,
 	uncheckedKey: string,
 ): Promise<Uint8Array> {
 	// generate the image
 	const format = GENERATED_CHAPTER_IMAGE_FORMAT
 	const imageGeneration = { sceneInput, framing, format, model, litellmApiKey: await loadLitellmApiKey() }
-	const { jpegBytes } = await generateTopicVideoImageOriginal(imageGeneration)
+	const { jpegBytes, costIncurredAt } = await generateTopicVideoImageOriginal(imageGeneration)
 
 	// add the image generation's cost to the film row, or record it as the platform's if the platform pays
 	const dollars = topicImageCostDollars(model)
-	if (isPlatformBilled) {
-		await recordPlatformTopicVideoSpend({ podcastEpisodeId, kind: "topicVideoChapterImage", dollars })
-	} else {
-		// the owner's image adds to what the film cost them
-		await db
-			.update(topicVideos)
-			.set({ cost: sql`${topicVideos.cost} + ${dollars.toFixed(6)}` })
-			.where(eq(topicVideos.podcastEpisodeId, podcastEpisodeId))
-	}
+	await recordTopicVideoSpend({
+		podcastEpisodeId,
+		ownerId: isPlatformBilled ? null : ownerId,
+		kind: "topicVideoChapterImage",
+		dollars,
+		costIncurredAt,
+	})
 
 	// keep the paid image before its check, so a check that fails to run costs no second image generation
 	await uploadAttachment(uncheckedKey, jpegBytes, "image/jpeg")

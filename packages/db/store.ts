@@ -11,6 +11,8 @@ import { and, eq, gt, inArray, like, sql } from "drizzle-orm"
 import { type DbHandle, db } from "./index"
 import { pendingObjectDeletions } from "./schema/storage"
 
+export { MAX_KEY_FILENAME_CHARS, toAttachmentKey, toChatAttachmentKey, toChatRoomAttachmentKey } from "./attachmentKeys"
+
 // how many keys one insert records, and how many objects are deleted at once
 const PENDING_OBJECT_DELETION_BATCH_SIZE = 500
 const OBJECT_DELETE_CONCURRENCY = 10
@@ -205,19 +207,6 @@ async function savePendingObjectDeletionOutcome(objectKey: string, deleteError: 
 		.where(eq(pendingObjectDeletions.objectKey, objectKey))
 }
 
-// how long a filename may run inside an object key, so a very long name cannot dominate the path
-export const MAX_KEY_FILENAME_CHARS = 200
-
-// the object key for an attachment, namespaced by topic and attachment id so keys never collide
-export function toAttachmentKey(topicId: string, attachmentId: string, filename: string): string {
-	// sanitize the untrusted filename into one safe key segment anything but letters, digits
-	const safeFilename = filename
-		.replace(/[^a-z0-9.]+/gi, "-")
-		.slice(0, MAX_KEY_FILENAME_CHARS)
-		.replace(/^\.*$/, "file")
-	return `topics/${topicId}/attachments/${attachmentId}/${safeFilename}`
-}
-
 // whether a stored object exists
 export async function attachmentExists(attachmentKey: string): Promise<boolean> {
 	return bucket().exists(attachmentKey)
@@ -246,35 +235,17 @@ export async function getAttachmentBytes(attachmentKey: string): Promise<Uint8Ar
 	return new Uint8Array(await bucket().file(attachmentKey).arrayBuffer())
 }
 
-// sanitize an untrusted filename into one safe key segment before it joins an object key
-function toSafeFilename(filename: string): string {
-	return filename
-		.replace(/[^a-z0-9.]+/gi, "-")
-		.slice(0, 200)
-		.replace(/^\.*$/, "file")
-}
-
-// the object key for a chat attachment, namespaced by the user who sent it as well as by the topic.
-export function toChatAttachmentKey(
-	userId: string,
-	topicId: string,
-	chatAttachmentId: string,
-	filename: string,
-): string {
-	return `topics/${topicId}/chat-attachments/${userId}/${chatAttachmentId}/${toSafeFilename(filename)}`
-}
-
-// the object key for a chat room's shared attachment, namespaced by the topic whose chat room holds it
-export function toChatRoomAttachmentKey(topicId: string, roomAttachmentId: string, filename: string): string {
-	return `topics/${topicId}/room-attachments/${roomAttachmentId}/${toSafeFilename(filename)}`
-}
-
 /** Opens a sized poster in one GET. Only a missing object permits the original poster as a fallback. */
 export async function openStoredImage(objectKey: string): Promise<ReadableStream<Uint8Array> | null> {
+	return (await openStoredObject(objectKey))?.body ?? null
+}
+
+/** Reads an object's headers and bytes from the same version in storage. */
+export async function openStoredObject(objectKey: string): Promise<Response | null> {
 	const url = bucket().file(objectKey).presign({ method: "GET", expiresIn: 60 })
 	const response = await fetch(url, { redirect: "error" })
 	if (response.ok && response.body) {
-		return response.body
+		return response
 	}
 	await response.body?.cancel()
 	if (response.status === 404) {

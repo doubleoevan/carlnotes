@@ -67,7 +67,7 @@ test("only the Finding's title and public relevance explanation reach the scene 
 
 	// the image is generated in the film house style at the film's size, on the same key
 	expect(renderOriginal.mock.calls[0]?.[0]).toMatchObject({
-		scene: "A harbor at dusk.",
+		scene: expect.any(Function),
 		isHouseStyle: true,
 		litellmApiKey: "sk-owner",
 		format: { stylePromptName: "topic-video-image-style", aspectRatio: "16:9" },
@@ -125,6 +125,13 @@ test("a generated image is checked, stored under its chapter's numbered key, and
 	expect(costUpdates[0]?.text).toContain('"cost" = "topic_videos"."cost" + $1')
 	expect(Number(costUpdates[0]?.values[0])).toBeGreaterThan(0)
 	expect(costUpdates[0]?.values).toContain("episode-1")
+	const spends = sentQueries.filter(({ text }) => text.startsWith('insert into "spends"'))
+	expect(spends).toHaveLength(2)
+	for (const spend of spends) {
+		expect(spend.values).toEqual(
+			expect.arrayContaining(["topicVideoChapterImage", "owner-1", "episode-1", Number(costUpdates[0]?.values[0])]),
+		)
+	}
 })
 
 test("a second attempt reuses the stored image and generates nothing", async () => {

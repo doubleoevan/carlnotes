@@ -42,6 +42,7 @@ function spyImageRender(renderRow: Partial<TopicImageRenderRow>): ReturnType<typ
 
 	// the image model returns an original at the film's frame size
 	return spyOn(topicImageOriginals, "renderTopicImageOriginal").mockResolvedValue({
+		costIncurredAt: new Date("2026-11-12T23:59:59Z"),
 		jpegBytes: new Uint8Array([1, 2, 3]),
 		width: 1280,
 		height: 720,

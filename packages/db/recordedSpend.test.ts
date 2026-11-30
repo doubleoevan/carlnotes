@@ -1,5 +1,6 @@
 // recorded spend tests: the month's spend and its per-request read, the platform's own spend, and the user, plan, and
 // film filters of each sum
+import { Database } from "bun:sqlite"
 import { expect, test } from "bun:test"
 import { sql } from "drizzle-orm"
 import { PLUS_USER_ACCESS_ROW, restoreConnectionPool, stubConnectionPool } from "./connectionPoolStub"
@@ -8,6 +9,83 @@ import { isMonthlyBudgetCutoffPassed } from "./monthlyBudgetCutoffs"
 import { type SpendQueryRows, withSpendQueryRows } from "./quotaTestFixtures"
 import { loadSpendSince, monthlySpendDollars, toSpendCents } from "./recordedSpend"
 import { runWithRequestMemo } from "./requestMemo"
+import { saveTopicVideoWithSpend } from "./spends"
+
+// execute the film and dated spend queries against rows on both sides of release and midnight UTC
+test("owner film charges count once in the month and UTC day paid, including a rebuild of last month's film", async () => {
+	using fixtures = new Database(":memory:")
+	fixtures.exec(`
+		create table users (id text, plan text, role text);
+		create table episodes (id text, owner_id text);
+		create table topic_videos (id integer primary key, episode_id text, created_at text, updated_at text, cost numeric, cost_in_spend_rows numeric);
+		create table spends (id text, kind text, user_id text, topic_id text, podcast_episode_id text, created_at text, cost numeric);
+		insert into users values ('owner', 'free', 'user'), ('paid', 'plus', 'user'), ('admin', 'free', 'admin');
+		insert into episodes values ('october','owner'), ('untouched','owner'), ('release','owner'), ('new','owner');
+		insert into topic_videos (episode_id,created_at,cost,cost_in_spend_rows) values
+			('october','2026-10-20T12:00:00.000Z',4,0),
+			('untouched','2026-11-11T12:00:00.000Z',3,0),
+			('release','2026-11-12T10:00:00.000Z',5,1),
+			('new','2026-11-13T00:00:00.000Z',0.5,0.5);
+		insert into spends (kind,user_id,created_at,cost) values
+			('topicVideoChapterImage','owner','2026-11-12T20:00:00.000Z',1),
+			('topicVideoRender','owner','2026-11-13T00:01:00.000Z',0.5),
+			('topicVideoAnimation','paid','2026-11-13T01:00:00.000Z',8),
+			('topicVideoAnimationPlan','admin','2026-11-13T01:00:00.000Z',6),
+			('topicVideoAnimation',null,'2026-11-13T01:00:00.000Z',0.75),
+			('urlAttachmentFetch','owner','2026-11-13T01:00:00.000Z',0.25);
+	`)
+
+	// use the production SQL and its numbered bindings for the film writes and the two sums under test
+	stubConnectionPool(({ text, values }) => {
+		if (!text.includes('"topic_videos"') && !text.includes('"spends"')) {
+			return [["0"]]
+		}
+		const bindings = Object.fromEntries(
+			values.map((value, index) => [`$${index + 1}`, value === null ? null : String(value)]),
+		)
+		return fixtures.query(text).values(bindings) ?? []
+	})
+	try {
+		// rebuild the old film, then charge its image a second later in the next UTC day
+		const film = { ownerId: "owner", podcastEpisodeId: "october" }
+		await saveTopicVideoWithSpend({
+			...film,
+			kind: "topicVideoRender",
+			dollars: 1,
+			costIncurredAt: new Date("2026-11-12T23:59:59Z"),
+		})
+		await saveTopicVideoWithSpend({
+			...film,
+			kind: "topicVideoImage",
+			dollars: 2,
+			costIncurredAt: new Date("2026-11-13T00:00:00Z"),
+		})
+		expect(
+			fixtures.query("select cost, cost_in_spend_rows from topic_videos where episode_id='october'").values(),
+		).toEqual([[7, 3]])
+
+		// check the pre-release October film cost, the ship month, and the two sides of midnight
+		for (const [start, filmCostDollars] of [
+			["2026-10-01", 15.5],
+			["2026-11-01", 11.5],
+			["2026-11-12", 8.5],
+			["2026-11-13", 2.5],
+		] as const) {
+			const spend = await loadSpendSince({ since: new Date(start), userId: "owner" })
+			expect(spend).toMatchObject({ podcastEpisodeDollars: filmCostDollars, otherDollars: 0.25, platformDollars: 0 })
+		}
+
+		// include the paid and admin film charges and the platform's animation only in the all-user read
+		const since = new Date("2026-11-13")
+		const free = await loadSpendSince({ since, billedPlan: "free" })
+		expect(free).toMatchObject({ podcastEpisodeDollars: 2.5, otherDollars: 0.25, platformDollars: 0 })
+		const all = await loadSpendSince({ since })
+		expect(all).toMatchObject({ podcastEpisodeDollars: 16.5, otherDollars: 0.25, platformDollars: 0.75 })
+		expect(toSpendCents(all)).toBe(1750)
+	} finally {
+		restoreConnectionPool()
+	}
+})
 
 // podcast episode cost and topic image render cost count in the month's spend beside scans and chat
 test("monthly spend sums scans, chat, episodes, and topic image renders", async () => {

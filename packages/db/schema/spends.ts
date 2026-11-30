@@ -1,5 +1,4 @@
-// the paid calls that no other row records. a row with a user bills that user, and a row with no user is the platform's
-// own cost, which no user's budget and no plan's cutoff ever reads
+// dated costs for paid calls and film work, billed to a user or to the platform
 
 import { sql } from "drizzle-orm"
 import { check, doublePrecision, index, pgTable, text, timestamp } from "drizzle-orm/pg-core"
@@ -8,19 +7,22 @@ import { podcastEpisodes } from "./podcast"
 import { topics } from "./topics"
 import { users } from "./users"
 
-// what a spend paid for. the first three bill the user who asked: a url attachment's page fetch, a url Source's
-// screening fetch, and a source suggestion's search. the others are the platform's: a platform-billed film's render
-// minutes, generated chapter images, own image, animated picture, and animation plan, the topic memory backfill's model
-// calls, and a text's moderation
-const SPEND_KINDS = [
-	"urlAttachmentFetch",
-	"sourceScreenFetch",
-	"sourceSuggestionSearch",
+// film charges can bill the Podcast Episode owner or the platform
+export const TOPIC_VIDEO_SPEND_KINDS = [
 	"topicVideoRender",
 	"topicVideoChapterImage",
 	"topicVideoImage",
 	"topicVideoAnimation",
 	"topicVideoAnimationPlan",
+] as const
+export type TopicVideoSpendKind = (typeof TOPIC_VIDEO_SPEND_KINDS)[number]
+
+// include the other user-billed calls and the platform's backfill and moderation calls
+const SPEND_KINDS = [
+	"urlAttachmentFetch",
+	"sourceScreenFetch",
+	"sourceSuggestionSearch",
+	...TOPIC_VIDEO_SPEND_KINDS,
 	"topicMemoryBackfill",
 	"textModeration",
 ] as const

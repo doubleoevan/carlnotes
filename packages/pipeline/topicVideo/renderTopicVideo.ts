@@ -155,6 +155,8 @@ async function renderFilm({
 			),
 		)
 		signal?.throwIfAborted()
+		// upload and publication can finish on the next UTC day
+		const costIncurredAt = new Date()
 		const objectKeys = await uploadFilmFiles({
 			topicVideoPodcastEpisode,
 			renderedFilm,
@@ -166,6 +168,7 @@ async function renderFilm({
 		signal.throwIfAborted()
 		// mark the row ready with its cost, or swap a film rendered again for the one that plays
 		const byteSize = Bun.file(renderedFilm.filmPath).size
+		const renderCostDollars = toTopicVideoCostDollars(renderedFilm.durationSeconds)
 		const renderedRow = {
 			signal,
 			renderVersion,
@@ -176,14 +179,15 @@ async function renderFilm({
 			byteSize,
 			durationSeconds: renderedFilm.durationSeconds,
 			imageHash: topicVideoPodcastEpisode.imageHash,
-			costDollars: isPlatformBilled ? 0 : toTopicVideoCostDollars(renderedFilm.durationSeconds),
+			costDollars: isPlatformBilled ? 0 : renderCostDollars,
+			ownerId: topicVideoPodcastEpisode.ownerId,
+			costIncurredAt,
 		}
 		await (isRerender ? publishTopicVideoReplacement(renderedRow) : saveTopicVideoReady(renderedRow))
 
 		// the platform's render minutes go in a row of their own, dated today, and the film row's cost stays as it is
 		if (isPlatformBilled) {
-			const dollars = toTopicVideoCostDollars(renderedFilm.durationSeconds)
-			await recordPlatformTopicVideoSpend({ podcastEpisodeId, kind: "topicVideoRender", dollars })
+			await recordPlatformTopicVideoSpend({ podcastEpisodeId, kind: "topicVideoRender", dollars: renderCostDollars })
 		}
 
 		// the saved row plays the uploaded files, so a failure after the save deletes none of them

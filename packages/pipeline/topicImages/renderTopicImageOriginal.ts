@@ -4,9 +4,8 @@
 import { DAY_MS } from "@carlnotes/contracts/time"
 import { db } from "@carlnotes/db"
 import {
-	attachmentExists,
 	deleteStoredObjects,
-	getAttachmentBytes,
+	openStoredObject,
 	recordPendingObjectDeletions,
 	uploadAttachment,
 } from "@carlnotes/db/store"
@@ -52,13 +51,15 @@ export function toDrawnImageKey(subjectKind: DrawnImageSubjectKind, subjectId: s
 // the topic image's if none is given, the key the render bills, or the master key if no key is given, and the key the
 // drawn bytes are kept under, if the caller's retry should draw nothing
 export type RenderTopicImageOriginalOptions = {
-	scene: string
+	scene: string | (() => Promise<string>)
 	isHouseStyle: boolean
 	model: string
 	format?: TopicImageFormat
 	litellmApiKey?: string
 	drawnImageKey?: string
 }
+
+export type RenderedTopicImageOriginal = TopicImageOriginal & { costIncurredAt: Date }
 
 /**
  * Draws an image from the scene, followed by the format's house style if asked, and returns its original in the
@@ -73,15 +74,24 @@ export async function renderTopicImageOriginal({
 	format = TOPIC_IMAGE_FORMAT,
 	litellmApiKey,
 	drawnImageKey,
-}: RenderTopicImageOriginalOptions): Promise<TopicImageOriginal> {
+}: RenderTopicImageOriginalOptions): Promise<RenderedTopicImageOriginal> {
 	// the bytes that an earlier attempt drew and kept are the image, so a retry pays for no second draw
-	if (drawnImageKey && (await attachmentExists(drawnImageKey))) {
-		return toTopicImageOriginal(await getAttachmentBytes(drawnImageKey), format)
+	const cached = drawnImageKey ? await openStoredObject(drawnImageKey) : null
+	if (cached) {
+		// older draws carry only the storage service's last-modified date
+		const bytes = new Uint8Array(await cached.arrayBuffer())
+		const chargeTime = cached.headers.get("content-type")?.match(/;\s*cost-incurred-at=(\d+)/i)?.[1]
+		const costIncurredAt = new Date(chargeTime ? Number(chargeTime) : (cached.headers.get("last-modified") ?? ""))
+		if (Number.isNaN(costIncurredAt.getTime())) {
+			throw new Error("Stored draw has no charge date")
+		}
+		return { ...(await toTopicImageOriginal(bytes, format)), costIncurredAt }
 	}
 
-	// draw the image
+	// write a paid scene only when its image still needs to be drawn
+	const sceneText = typeof scene === "string" ? scene : await scene()
 	const renderResult = await renderTopicImage({
-		prompt: isHouseStyle ? await toTopicImagePrompt(scene, format.stylePromptName) : scene,
+		prompt: isHouseStyle ? await toTopicImagePrompt(sceneText, format.stylePromptName) : sceneText,
 		model,
 		aspectRatio: format.aspectRatio,
 		drawSize: format.drawSize,
@@ -92,11 +102,12 @@ export async function renderTopicImageOriginal({
 	}
 
 	// keep the drawn bytes once they have made an original, so bytes that cannot be read are never kept
+	const costIncurredAt = new Date()
 	const original = await toTopicImageOriginal(renderResult.imageBytes, format)
 	if (drawnImageKey) {
-		await keepDrawnImage(drawnImageKey, renderResult.imageBytes)
+		await keepDrawnImage({ drawnImageKey, imageBytes: renderResult.imageBytes, costIncurredAt })
 	}
-	return original
+	return { ...original, costIncurredAt }
 }
 
 /**
@@ -108,12 +119,25 @@ export async function deleteDrawnImage(drawnImageKey: string): Promise<void> {
 
 // keep a draw's bytes under their key, with a pending deletion recorded first, so bytes that nothing deletes still go
 // in time. a failed keep is reported, and the draw stands
-async function keepDrawnImage(drawnImageKey: string, imageBytes: Uint8Array): Promise<void> {
+async function keepDrawnImage({
+	drawnImageKey,
+	imageBytes,
+	costIncurredAt,
+}: {
+	drawnImageKey: string
+	imageBytes: Uint8Array
+	costIncurredAt: Date
+}): Promise<void> {
 	try {
 		// the pending deletion first, then the bytes
 		const nextTryAt = new Date(Date.now() + DRAWN_IMAGE_LIFETIME_MS)
 		await recordPendingObjectDeletions({ handle: db, objectKeys: [drawnImageKey], nextTryAt })
-		await uploadAttachment(drawnImageKey, imageBytes, "application/octet-stream")
+		// the charge time travels with these bytes even when another worker writes the same key
+		await uploadAttachment(
+			drawnImageKey,
+			imageBytes,
+			`application/octet-stream; cost-incurred-at=${costIncurredAt.getTime()}`,
+		)
 	} catch (error) {
 		reportError(error, "topic-image", { step: "keep-drawn-image" })
 	}

@@ -313,8 +313,8 @@ it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carl
   then renders, uploads, and bills a film, writing a failed row for missing inputs. A recorded podcast episode's film
   renders in full whatever its owner's spend. Its owner was under the podcast episodes cutoff when the podcast episode
   was planned. A ready film below the current render version renders again under versioned keys while it keeps playing,
-  and one guarded update swaps it in. `rebuildTopicVideo.ts` renders the intro and sign-off for a new image and retains
-  the published narration and captions. `rebuildVideoChapters.ts` copies verified chapters or uses the full chapter
+  and one guarded update swaps it in. `rebuildTopicVideo.ts` publishes a rebuilt film. `rebuildFilmFiles.ts` renders the
+  intro and sign-off for its new image and retains the published narration and captions. `rebuildVideoChapters.ts` copies verified chapters or uses the full chapter
   encoder with the approved pictures and cached animation. It also rebuilds a film marked rendering that still has its
   files, whatever its owner spent, and marks it ready. A film draws no unchecked upload: `loadTopicVideoPodcastEpisode`
   shows the next checked image in the film's order, and the rebuild skips a film that plays while an unchecked upload
@@ -501,7 +501,10 @@ that listing, so `encodeVideoShots`, which every segment's encode goes through, 
 encoding it, and stores each shot it encodes with a deletion date two days out. A rebuild keeps no shots.
 `deleteStoredVideoShots` in `topicVideoFailures.ts` deletes them once the film is saved, once its render fails for good,
 and once its podcast episode is removed. `renderTopicVideo` ends as skipped if its podcast episode stopped being
-published while it rendered. A platform-billed render leaves the film row's cost as it is and records what the platform
+published while it rendered. Each owner-billed render, bookend rebuild, image, or animation charge writes a dated
+Podcast Episode spend row in the same transaction as the film cost increment. A cached draw stores `costIncurredAt`
+in the `cost-incurred-at` parameter of its Content-Type header. A retry reads the date with the bytes. Older draws use Last-Modified.
+A platform-billed render leaves the film row's cost as it is and records what the platform
 paid through `recordPlatformTopicVideoSpend` in `topicVideoRows.ts`: the render's minutes, each generated chapter image,
 the film's own image, and each animation plan. A Free owner's first animated picture of the month is recorded the same
 way. The publication of the replacement film rechecks the public Finding association and fetched images. Each new

@@ -218,8 +218,9 @@ export const topicVideos = pgTable(
 		// house style and an upload
 		imageOrigin: topicImageOrigin("image_origin"),
 		imagePrompt: text("image_prompt"),
-		// what the render and every rebuild cost in dollars
+		// all owner-billed film costs, and the portion also recorded in dated spend rows
 		cost: numeric("cost", { precision: 12, scale: 6 }).notNull().default("0"),
+		costInSpendRows: numeric("cost_in_spend_rows", { precision: 12, scale: 6 }).notNull().default("0"),
 		// an admin can feature this film in the home's Featured films and set its order
 		homeOrder: integer("home_order"),
 		// the Topic's owner can feature this film in their Café's Featured Films and set its order

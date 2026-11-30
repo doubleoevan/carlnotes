@@ -8,12 +8,16 @@ import * as storage from "@carlnotes/db/store"
 import * as litellm from "@carlnotes/models/litellm"
 import * as moderation from "@carlnotes/models/moderation"
 import * as monitoring from "@carlnotes/server/monitoring"
-import * as topicImageOriginals from "../topicImages/renderTopicImageOriginal"
-import type { TopicImageOriginal } from "../topicImages/topicImageFiles"
-import * as topicImageScenes from "../topicImages/writeTopicImageScene"
+import type * as topicImageOriginals from "../topicImages/renderTopicImageOriginal"
+import { stubTopicVideoImageDraw } from "./topicVideoImageTestFixtures"
 
 // a generated original, and the jpeg an earlier render stored
-export const ORIGINAL: TopicImageOriginal = { jpegBytes: new Uint8Array([1, 2, 3]), width: 1280, height: 720 }
+export const ORIGINAL: topicImageOriginals.RenderedTopicImageOriginal = {
+	jpegBytes: new Uint8Array([1, 2, 3]),
+	width: 1280,
+	height: 720,
+	costIncurredAt: new Date("2026-11-12T23:59:59Z"),
+}
 export const STORED_JPEG = new Uint8Array([4, 5, 6])
 
 // the film's podcast episode and its owner, who pays
@@ -44,8 +48,7 @@ export type ChapterImageGenerationSpies = {
  */
 export function stubChapterImageGenerations(): ChapterImageGenerationSpies {
 	// a scene, its generated original, and a moderation pass
-	const writeScene = spyOn(topicImageScenes, "writeTopicImageScene").mockResolvedValue("A harbor at dusk.")
-	const renderOriginal = spyOn(topicImageOriginals, "renderTopicImageOriginal").mockResolvedValue(ORIGINAL)
+	const { writeScene, renderOriginal } = stubTopicVideoImageDraw(ORIGINAL)
 	const classifyImage = spyOn(moderation, "classifyImage").mockResolvedValue({
 		outcome: "classified",
 		verdict: { isViolation: false, category: null },
@@ -98,9 +101,9 @@ export function stubChapterImageGenerations(): ChapterImageGenerationSpies {
  */
 export function stubChapterReads(): SentQuery[] {
 	return stubConnectionPool(({ text, values }) => {
-		// a write returns nothing
+		// a paid draw updates the episode's film before recording the corresponding spend
 		if (!text.startsWith("select")) {
-			return []
+			return text.startsWith('update "topic_videos"') ? [["film-1"]] : []
 		}
 
 		// the read returns one row for each position it names

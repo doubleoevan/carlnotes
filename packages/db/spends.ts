@@ -1,8 +1,10 @@
-// the write of a paid call that no other row records. a row with a user bills that user's month, and a row with no user
-// is the platform's own cost, which only the day's total across every user reads
+// dated spend rows and the paired writes for owner-billed film costs
 
-import { db } from "./index"
-import { type SpendKind, spends } from "./schema/spends"
+import { and, eq, type SQL, sql } from "drizzle-orm"
+import type { PgUpdateSetSource } from "drizzle-orm/pg-core"
+import { type DbHandle, type DbTransaction, db } from "./index"
+import { topicVideos } from "./schema/podcast"
+import { type SpendKind, spends, type TopicVideoSpendKind } from "./schema/spends"
 
 // what the call paid for, its cost, the user it bills, or none for the platform, and the Topic and the podcast episode
 // it was made for, if it had one
@@ -12,19 +14,74 @@ export type RecordSpendOptions = {
 	userId?: string | null
 	topicId?: string | null
 	podcastEpisodeId?: string | null
+	costIncurredAt?: Date
 }
 
 /**
  * Records a paid call's cost at the time it was incurred. A cost of zero records nothing.
  */
-export async function recordSpend({
-	kind,
-	dollars,
-	userId = null,
-	topicId = null,
-	podcastEpisodeId = null,
-}: RecordSpendOptions): Promise<void> {
+export async function recordSpend(
+	{ kind, dollars, userId = null, topicId = null, podcastEpisodeId = null, costIncurredAt }: RecordSpendOptions,
+	handle: DbHandle = db,
+): Promise<void> {
 	if (dollars > 0) {
-		await db.insert(spends).values({ kind, cost: dollars, userId, topicId, podcastEpisodeId })
+		await handle
+			.insert(spends)
+			.values({ kind, cost: dollars, userId, topicId, podcastEpisodeId, createdAt: costIncurredAt })
 	}
+}
+
+type SaveTopicVideoWithSpendOptions = {
+	podcastEpisodeId: string
+	ownerId: string
+	kind: TopicVideoSpendKind
+	dollars: number
+	costIncurredAt?: Date
+	columns?: Omit<PgUpdateSetSource<typeof topicVideos>, "cost" | "costInSpendRows">
+	where?: SQL
+}
+
+/**
+ * Saves a film update and its dated owner charge together, returning whether the film matched.
+ */
+export async function saveTopicVideoWithSpend(
+	{
+		podcastEpisodeId,
+		ownerId,
+		kind,
+		dollars,
+		costIncurredAt = new Date(),
+		columns,
+		where,
+	}: SaveTopicVideoWithSpendOptions,
+	transaction?: DbTransaction,
+): Promise<boolean> {
+	// round once to the precision stored on the film
+	const amount = dollars.toFixed(6)
+	const cost = Number(amount)
+	if (!Number.isFinite(cost) || cost < 0) {
+		throw new Error("Invalid owner-billed film cost")
+	}
+	if (!columns && cost === 0) {
+		return false
+	}
+
+	// record only charges applied by the guarded update, inside the same transaction
+	const save = async (handle: DbTransaction): Promise<boolean> => {
+		const [film] = await handle
+			.update(topicVideos)
+			.set({
+				...columns,
+				cost: sql`${topicVideos.cost} + ${amount}`,
+				costInSpendRows: sql`${topicVideos.costInSpendRows} + ${amount}`,
+			})
+			.where(and(eq(topicVideos.podcastEpisodeId, podcastEpisodeId), where))
+			.returning({ id: topicVideos.id })
+		if (!film) {
+			return false
+		}
+		await recordSpend({ kind, dollars: cost, userId: ownerId, podcastEpisodeId, costIncurredAt }, handle)
+		return true
+	}
+	return transaction ? save(transaction) : db.transaction(save)
 }

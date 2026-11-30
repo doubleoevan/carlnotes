@@ -8,10 +8,7 @@ new Topics' first Scans under a dispatch limit without ever skipping one, and cl
 
 ### Requirement: Free-plan spend is the UTC day's spend billed to free users
 
-The free-plan spend SHALL be the spend recorded since midnight UTC that bills a user whose plan is free and who is not
-an admin. It SHALL sum every kind of spend that the day's spend report sums and that bills a user, read by each user's
-current plan and role, a user's own rows in the `spends` table among them. A `spends` row with no user is the
-platform's, and SHALL NOT count toward it. A paid user's or an admin's spend SHALL NOT count toward it.
+Free-plan spend SHALL sum each user-billed cost in the day's spend report since midnight UTC, including `spends` rows, for users whose current plan is free and whose current role is not admin. Rows with no user SHALL count only as platform spend. An eligible owner's film charge SHALL count once as Podcast Episode spend on the UTC day incurred. Pre-release film cost SHALL count on the film's UTC creation day.
 
 #### Scenario: A paid user's spend does not count
 
@@ -42,6 +39,18 @@ platform's, and SHALL NOT count toward it. A paid user's or an admin's spend SHA
 - **GIVEN** a free user whose url attachment's fetch was recorded today
 - **WHEN** the free-plan spend is read
 - **THEN** it includes that fetch's cost
+
+#### Scenario: Charges on the same film fall on different UTC days
+
+- **GIVEN** a free, non-admin owner's October film incurs a $1 rebuild on November 12 at 23:59 UTC and a $2 film image on November 13 at 00:00 UTC
+- **WHEN** the free-plan spend is read just after midnight on November 13
+- **THEN** this film contributes $2 to the day, and both charges contribute $3 to the owner's November spend
+
+#### Scenario: A film made on release day contributes both portions once
+
+- **GIVEN** a free, non-admin owner's film cost $4 before release and a $1 rebuild is billed after release on the same UTC day
+- **WHEN** the free-plan spend is read later that day
+- **THEN** the film contributes $5
 
 ### Requirement: Each daily spend cutoff is passed at its dollar amount
 

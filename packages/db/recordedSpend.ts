@@ -9,21 +9,20 @@ import { chatTurns } from "./schema/chat"
 import { personalSourcesSummarySpends } from "./schema/personalSources"
 import { podcastEpisodes, topicVideos } from "./schema/podcast"
 import { scans } from "./schema/scans"
-import { spends } from "./schema/spends"
+import { spends, TOPIC_VIDEO_SPEND_KINDS } from "./schema/spends"
 import { topicImageRenders } from "./schema/topicImages"
 import { topicPostDiscussions } from "./schema/topicPosts"
 import { users } from "./schema/users"
 
-// a recorded spend in dollars, split into scans, chat, and podcast episodes, which include Topic Post Discussions. the
-// paid calls with no row of their own are split in two: the ones that bill a user, and the platform's own, which only a
-// sum across every user includes
+// recorded dollars by kind. Podcast Episodes include owner-billed films and Topic Post Discussions.
+// only the sum across every user includes calls billed to the platform
 export type RecordedSpend = {
 	scanDollars: number
 	chatDollars: number
 	podcastEpisodeDollars: number
 	personalSourcesDollars: number
 	topicImageDollars: number
-	// the spends table's rows that bill a user, and its rows with no user
+	// other paid calls billed to a user, and every call billed to the platform
 	otherDollars: number
 	platformDollars: number
 }
@@ -65,6 +64,9 @@ export async function loadSpendSince({ since, userId, billedPlan }: LoadSpendSin
 			.from(table)
 			.where(and(toBilledUserFilter(userColumn), gte(timeColumn, since)))
 
+	// classify a dated film charge by kind even if its Podcast Episode has since been deleted
+	const isFilmSpend = inArray(spends.kind, TOPIC_VIDEO_SPEND_KINDS)
+
 	// sum each table's cost since the start time for the billed users
 	const [
 		[scanSpendRow],
@@ -74,7 +76,7 @@ export async function loadSpendSince({ since, userId, billedPlan }: LoadSpendSin
 		[topicImageSpendRow],
 		[topicPostDiscussionSpendRow],
 		[topicVideoSpendRow],
-		[otherSpendRow],
+		[spendTotalsRow],
 	] = await Promise.all([
 		sumCostSince({ table: scans, userColumn: scans.ownerId, timeColumn: scans.startedAt }),
 		sumCostSince({ table: chatTurns, userColumn: chatTurns.userId, timeColumn: chatTurns.createdAt }),
@@ -100,19 +102,18 @@ export async function loadSpendSince({ since, userId, billedPlan }: LoadSpendSin
 			userColumn: topicPostDiscussions.userId,
 			timeColumn: topicPostDiscussions.createdAt,
 		}),
-		// the films bill their podcast episode's owner.
-		// ponytail: a rebuild's cost counts in the month the film was made, a cost row per render if that drifts
+		// subtract the cost in spend rows to get the pre-release film cost
 		db
-			.select({ dollars: sql<string>`coalesce(sum(${topicVideos.cost}), 0)` })
+			.select({ dollars: sql<string>`coalesce(sum(${topicVideos.cost} - ${topicVideos.costInSpendRows}), 0)` })
 			.from(topicVideos)
 			.innerJoin(podcastEpisodes, eq(podcastEpisodes.id, topicVideos.podcastEpisodeId))
 			.where(and(toBilledUserFilter(podcastEpisodes.ownerId), gte(topicVideos.createdAt, since))),
-		// the paid calls with no row of their own. a row with no user is the platform's, which a user's sum and a plan's
-		// sum both leave out, because neither filter matches a null user
+		// split dated rows between the owner's other calls, the platform, and the owner's films
 		db
 			.select({
-				userDollars: sql<string>`coalesce(sum(${spends.cost}) filter (where ${spends.userId} is not null), 0)`,
+				userDollars: sql<string>`coalesce(sum(${spends.cost}) filter (where ${spends.userId} is not null and not (${isFilmSpend})), 0)`,
 				platformDollars: sql<string>`coalesce(sum(${spends.cost}) filter (where ${spends.userId} is null), 0)`,
+				filmCostDollars: sql<string>`coalesce(sum(${spends.cost}) filter (where ${spends.userId} is not null and ${isFilmSpend}), 0)`,
 			})
 			.from(spends)
 			.where(and(toBilledUserFilter(spends.userId), gte(spends.createdAt, since))),
@@ -123,15 +124,16 @@ export async function loadSpendSince({ since, userId, billedPlan }: LoadSpendSin
 	const podcastEpisodeDollars =
 		Number(podcastEpisodeSpendRow?.dollars ?? 0) +
 		Number(topicPostDiscussionSpendRow?.dollars ?? 0) +
-		Number(topicVideoSpendRow?.dollars ?? 0)
+		Number(topicVideoSpendRow?.dollars ?? 0) +
+		Number(spendTotalsRow?.filmCostDollars ?? 0)
 	return {
 		scanDollars: Number(scanSpendRow?.dollars ?? 0),
 		chatDollars: Number(chatSpendRow?.dollars ?? 0),
 		podcastEpisodeDollars,
 		personalSourcesDollars: Number(personalSourcesSpendRow?.dollars ?? 0),
 		topicImageDollars: Number(topicImageSpendRow?.dollars ?? 0),
-		otherDollars: Number(otherSpendRow?.userDollars ?? 0),
-		platformDollars: Number(otherSpendRow?.platformDollars ?? 0),
+		otherDollars: Number(spendTotalsRow?.userDollars ?? 0),
+		platformDollars: Number(spendTotalsRow?.platformDollars ?? 0),
 	}
 }
 
