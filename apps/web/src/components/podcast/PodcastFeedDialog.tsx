@@ -8,7 +8,7 @@ import {
 import { usePodcastFeed } from "@carlnotes/core/hooks/usePodcastFeed"
 import { toPodcastAppLink } from "@carlnotes/core/lib/podcastFeed"
 import { Copy, Mic } from "lucide-react"
-import { ConfirmDialog } from "@/components/common/ConfirmDialog"
+import { ConfirmDialog } from "@/components/common/pageDialogs"
 import { Button } from "@/components/primitives/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/primitives/dialog"
 import { useBrowserValue } from "@/hooks/useBrowserValue"

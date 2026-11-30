@@ -23,9 +23,7 @@ const ELEMENTS: TopicImageElements = {
 		) : (
 			<span className={`relative block animate-pulse motion-reduce:animate-none ${className}`}>{children}</span>
 		),
-	Image: ({ url, url2x, alt, fallback }) => (
-		<TopicImageFile url={url} url2x={url2x} alt={alt} className={topicImageClasses.image} fallback={fallback} />
-	),
+	Image: TopicImageFile,
 	Placeholder: ({ size }) => (
 		<span className={`flex ${topicImageClasses.placeholder}`}>
 			<span className="aspect-square" style={{ height: `${topicImagePlaceholderMugHeights[size] * 100}%` }}>
@@ -37,7 +35,7 @@ const ELEMENTS: TopicImageElements = {
 
 // the img, with its urls resolved against the connected site in an embedded host, or the fallback once a file of the
 // url fails to load
-function TopicImageFile({ url, url2x, alt, className, fallback }: TopicImageFileProps) {
+function TopicImageFile({ url, url2x, alt, className, fallback, priority }: TopicImageFileProps) {
 	const siteUrl = useSiteAssetUrl(url)
 	const siteUrl2x = useSiteAssetUrl(url2x)
 	const [failedUrl, setFailedUrl] = useState<string | null>(null)
@@ -49,7 +47,9 @@ function TopicImageFile({ url, url2x, alt, className, fallback }: TopicImageFile
 			src={siteUrl}
 			srcSet={`${siteUrl} 1x, ${siteUrl2x} 2x`}
 			alt={alt}
-			loading="lazy"
+			loading={priority ? "eager" : "lazy"}
+			fetchPriority={priority ? "high" : undefined}
+			decoding="async"
 			className={className}
 			onError={() => setFailedUrl(url)}
 		/>

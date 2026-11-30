@@ -9,7 +9,7 @@ import { Toaster } from "@/components/primitives/sonner"
 import { HERO_DARK, HERO_LIGHT, THEME_COLOR_META_NAME } from "@/hooks/useTheme"
 import { toAppStoreBannerMeta } from "@/lib/appStoreBanner"
 import { hasSessionCookie } from "@/lib/sessionCookie"
-import { captureVisit } from "@/lib/visitAnalytics"
+import { captureVisit, startVisitAnalytics } from "@/lib/visitAnalytics"
 import "@/globals.css"
 
 // the site-wide description, the default for a page with no head of its own
@@ -115,6 +115,7 @@ function VisitAnalytics(): null {
 	const { pathname } = useLocation()
 	// biome-ignore lint/correctness/useExhaustiveDependencies: the path is the signal to report, not a value read here
 	useEffect(() => {
+		void startVisitAnalytics()
 		captureVisit()
 	}, [pathname])
 	return null

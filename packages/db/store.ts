@@ -269,6 +269,20 @@ export function toChatRoomAttachmentKey(topicId: string, roomAttachmentId: strin
 	return `topics/${topicId}/room-attachments/${roomAttachmentId}/${toSafeFilename(filename)}`
 }
 
+/** Opens a sized poster in one GET. Only a missing object permits the original poster as a fallback. */
+export async function openStoredImage(objectKey: string): Promise<ReadableStream<Uint8Array> | null> {
+	const url = bucket().file(objectKey).presign({ method: "GET", expiresIn: 60 })
+	const response = await fetch(url, { redirect: "error" })
+	if (response.ok && response.body) {
+		return response.body
+	}
+	await response.body?.cancel()
+	if (response.status === 404) {
+		return null
+	}
+	throw new Error(`Image storage returned HTTP ${response.status}`)
+}
+
 /**
  * Returns the object key for a version of a public Dashboard's share image.
  */

@@ -77,7 +77,7 @@ export function SearchPage() {
 		)
 
 	return (
-		<main className={PAGE_CLASS}>
+		<main className={cn(PAGE_CLASS, "has-[>div:last-child>[data-slot=pagination]:last-child]:pb-4")}>
 			{/* the Tags picker to the left and the New Topic button to the right. a tag change opens the search's first page
 			    with it */}
 			<TagsAndNewTopicRow

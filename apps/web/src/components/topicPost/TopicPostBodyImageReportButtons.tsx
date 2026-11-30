@@ -3,7 +3,7 @@ import { toReportImageLabel } from "@carlnotes/core/lib/socialLabels"
 import type { TopicPostBodyImageReport } from "@carlnotes/core/lib/topicPosts"
 import { Flag } from "lucide-react"
 import { type RefObject, useEffect, useState } from "react"
-import { ReportIssueDialog } from "@/components/common/ReportIssueDialog"
+import { ReportIssueDialog } from "@/components/common/pageDialogs"
 import { Button } from "@/components/primitives/button"
 
 // one body image's button: what its report names and where it sits, from the body's top right corner

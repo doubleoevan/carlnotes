@@ -15,7 +15,7 @@ import {
 	WEB_AVATAR_HEADER_ELEMENTS,
 	WEB_AVATAR_HEADER_SKELETON_ELEMENTS,
 } from "@/components/common/avatarHeaderElements"
-import { ConfirmDialog } from "@/components/common/ConfirmDialog"
+import { ConfirmDialog } from "@/components/common/pageDialogs"
 import { UpdateCountBadge } from "@/components/common/UpdateCountBadge"
 import { PageSkeleton } from "@/components/layout/PageSkeleton"
 import { Accordion } from "@/components/primitives/accordion"

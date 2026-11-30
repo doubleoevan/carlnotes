@@ -93,13 +93,14 @@ export async function loadTopicPostHtmlWithoutReportedImages(
 	{ topicPost }: Pick<TopicPostRow, "topicPost">,
 ): Promise<string> {
 	// a visitor, the author, and a body with no image have nothing hidden
-	const imageIds = toTopicPostBodyImageIds(topicPost.html, topicPost.id)
+	const sanitized = sanitizeTopicPostHtml(topicPost.html, topicPost.id)
+	const imageIds = toTopicPostBodyImageIds(sanitized, topicPost.id)
 	if (!userId || userId === topicPost.authorUserId || imageIds.length === 0) {
-		return topicPost.html
+		return sanitized
 	}
 
 	// each reported image comes out of the body
-	let html = topicPost.html
+	let html = sanitized
 	for (const reportedImageId of await loadReportedTopicPostBodyImageIds(userId, topicPost.id)) {
 		html = sanitizeTopicPostHtml(html, topicPost.id, { removedImageId: reportedImageId })
 	}

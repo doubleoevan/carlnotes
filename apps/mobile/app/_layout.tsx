@@ -4,7 +4,6 @@ import "../global.css"
 import { configureApiClient } from "@carlnotes/client/apiClient"
 import { authClient } from "@carlnotes/client/authClient"
 import { configureVoiceClient } from "@carlnotes/client/voiceClient"
-import { isAdminRole } from "@carlnotes/contracts/enums"
 import { toTolerantResponseSchema } from "@carlnotes/contracts/tolerantReads"
 import { useCommentMentionsLoad } from "@carlnotes/core/hooks/useCommentMentionsLoad"
 import { reloadChatRooms, useUpdateBadges } from "@carlnotes/core/hooks/useUpdateBadges"
@@ -142,7 +141,7 @@ function RootLayout() {
 			void logOutStoreUser().catch((error) => console.error("store log out failed", error))
 		}
 	}, [chatAccountId])
-	useUpdateBadges(chatAccountId, isAdminRole(session?.user.role), reloadChatRooms)
+	useUpdateBadges(chatAccountId, reloadChatRooms)
 	const isReady = isThemeReady && (isFontLoaded || Boolean(fontLoadError)) && !isSessionPending
 
 	// attach monitoring after the guarded navigator has mounted

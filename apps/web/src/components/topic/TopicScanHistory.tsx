@@ -11,8 +11,8 @@ import { useState } from "react"
 import { toast } from "sonner"
 import { CoffeeLoading } from "@/components/branding/CoffeeLoading"
 import { NoteIcon } from "@/components/branding/NoteIcon"
-import { ConfirmDialog } from "@/components/common/ConfirmDialog"
 import { Pagination } from "@/components/common/Pagination"
+import { ConfirmDialog } from "@/components/common/pageDialogs"
 import type { SourceRemoval } from "@/components/common/SourceResultsChart"
 import { ThinkingLine } from "@/components/common/ThinkingLine"
 import { PodcastEpisodeNumberPill } from "@/components/podcast/PodcastEpisodePill"
@@ -34,7 +34,7 @@ import {
 	SECTION_LABEL_CLASS,
 } from "@/lib/styleClasses"
 import { CollapsibleSection } from "./CollapsibleSection"
-import { TopicMemoriesDialog } from "./TopicMemoriesDialog"
+import { TopicJournalButton } from "./TopicJournalButton"
 import { TopicScanFailure } from "./TopicScanFailure"
 import { type AllowedScanNoteUrls, TopicScanRecap, toNotesMarkdown } from "./TopicScanRecap"
 
@@ -106,7 +106,7 @@ export function TopicScanHistory({
 			title="Brew diary"
 			canWrapHeader
 			titleAside={
-				<TopicMemoriesDialog
+				<TopicJournalButton
 					topicId={topic.id}
 					entryCount={scanPages.loadedPage.totalCount}
 					topicMemoryCount={topicMemoryCount}

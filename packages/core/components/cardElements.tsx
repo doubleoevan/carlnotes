@@ -8,7 +8,7 @@ import type { ComponentType, ReactNode } from "react"
 export type CardElements = {
 	Card: ComponentType<{ path: string; label: string; className: string; onOpen?: () => void; children: ReactNode }>
 	// isPending pulses the empty frame of an image still to be drawn
-	Image: ComponentType<{ image: TopicImageUrls | null; name: string; isPending?: boolean }>
+	Image: ComponentType<{ image: TopicImageUrls | null; name: string; isPending?: boolean; priority?: boolean }>
 	Row: ComponentType<{ className: string; children: ReactNode }>
 	Reactions: ComponentType<{ count: number }>
 }

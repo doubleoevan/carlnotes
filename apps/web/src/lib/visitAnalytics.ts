@@ -8,16 +8,51 @@ import {
 	toPlayerVisitEvent,
 	toReportedEvent as toReportedVisitEvent,
 } from "@carlnotes/contracts/visitAnalytics"
-import posthog, { type CaptureResult } from "posthog-js"
+import type { CaptureResult, PostHog } from "posthog-js"
+
+let client: PostHog | undefined
+let starting: Promise<void> | undefined
+const queued: { event: string; properties: AnalyticsEventProperties; timestamp: Date }[] = []
+
+function sendVisit(event: string, properties?: AnalyticsEventProperties): void {
+	if (!import.meta.env.VITE_POSTHOG_KEY) {
+		return
+	}
+	if (client) {
+		client.capture(event, properties)
+	} else {
+		const queuedProperties: AnalyticsEventProperties = { ...properties }
+		if (typeof window !== "undefined") {
+			queuedProperties.$pathname = window.location.pathname
+		}
+		queued.push({ event, properties: queuedProperties, timestamp: new Date() })
+	}
+}
 
 /**
  * Starts the visit analytics, or does nothing if no key is set, which is the self-host path.
  */
-export function startVisitAnalytics(): void {
+export function startVisitAnalytics(): Promise<void> {
 	const projectKey = import.meta.env.VITE_POSTHOG_KEY
 	if (!projectKey) {
-		return
+		return Promise.resolve()
 	}
+	starting ??= import("posthog-js")
+		.then(({ default: posthog }) => {
+			initializeVisitAnalytics(posthog, projectKey)
+			client = posthog
+			for (const { event, properties, timestamp } of queued.splice(0)) {
+				posthog.capture(event, properties, { timestamp })
+			}
+		})
+		.catch(() => {
+			queued.length = 0
+			starting = undefined
+		})
+	return starting
+}
+
+function initializeVisitAnalytics(posthog: PostHog, projectKey: string): void {
 	posthog.init(projectKey, {
 		api_host: import.meta.env.VITE_POSTHOG_HOST,
 		// every event posthog sends passes through here, including the page leave it captures on its own
@@ -53,20 +88,17 @@ export function startVisitAnalytics(): void {
  * Reports one page view. The path it reports is rewritten with every other event's.
  */
 export function captureVisit(): void {
-	if (!import.meta.env.VITE_POSTHOG_KEY) {
-		return
-	}
-	posthog.capture("$pageview")
+	sendVisit(
+		"$pageview",
+		typeof window === "undefined" ? undefined : { $current_url: window.location.origin + window.location.pathname },
+	)
 }
 
 /**
  * Reports one visit event by name. A no-op if VITE_POSTHOG_KEY is not set.
  */
 export function captureVisitEvent(event: VisitAnalyticsEvent, properties: AnalyticsEventProperties = {}): void {
-	if (!import.meta.env.VITE_POSTHOG_KEY) {
-		return
-	}
-	posthog.capture(event, properties)
+	sendVisit(event, properties)
 }
 
 /**

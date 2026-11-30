@@ -20,12 +20,12 @@ const HOME_PAGE_FILES = ["apps/web/src/pages/HomePage.tsx", "apps/mobile/app/(ta
 
 // the home's card sections in the order both homes show them, each by its title
 const HOME_SECTION_TITLES = [
-	["homeTopics", "Featured topics"],
-	["homeTopicPodcastEpisodeVideos", "Featured films"],
+	["homeTopics", "Staff pick topics"],
+	["homeTopicPodcastEpisodeVideos", "Staff pick films"],
 	["newestTopicPodcastEpisodeVideos", "New films this week"],
-	["homePodcastEpisodes", "Featured podcasts"],
+	["homePodcastEpisodes", "Staff pick podcasts"],
 	["newestPodcastEpisodes", "New podcasts this week"],
-	["homeTopicPosts", "Featured posts"],
+	["homeTopicPosts", "Staff pick posts"],
 	["newestTopicPosts", "New posts this week"],
 	["yourTopics", "Your topics"],
 ] as const
@@ -133,11 +133,16 @@ describe("a profile page", () => {
 })
 
 describe("a team page", () => {
-	test("has a profile's card sections, under the same titles in the same order", () => {
+	test("lists the team’s House pick titles in order", () => {
 		// the titles of a page's card sections in their order
 		const toSectionTitles = (sections: Record<string, { title: string }>): string[] =>
 			Object.values(sections).map((section) => section.title)
-		expect(toSectionTitles(TEAM_SECTIONS)).toEqual(toSectionTitles(PROFILE_SECTIONS))
+		expect(toSectionTitles(TEAM_SECTIONS)).toEqual([
+			"House pick topics",
+			"House pick films",
+			"House pick podcasts",
+			"House pick posts",
+		])
 	})
 
 	test("writes each card section once on both apps, in that order", async () => {

@@ -48,6 +48,13 @@ Follow the /opsx:verify workflow: check the implementation against the
 change's artifacts in `openspec/changes/<name>/`. Report any drift between
 spec and implementation, and stop if drift is found.
 
+For each changed browser-loading scenario, record its built-app test, the action or viewport, the expected
+request or element state, and the observed result. Exercise each entry point independently. Cover the first
+populated section when earlier sections are empty, each supported intent before activation, and responsive
+image breakpoints at multiple pixel densities. Measure the rendered image slot as well as the selected URL.
+For a reported regression, run the same assertion against the old and fixed builds and record both outcomes.
+A skipped scenario or an untested entry point stays open in the verification report.
+
 ## 4. Mechanical gates
 
 Run: bash scripts/preflight.sh

@@ -2,6 +2,8 @@
 // own image and that image's larger original, each chapter's generated images with the two keys that hold each one's
 // check, and the shots a render keeps until it ends
 
+import { topicImageSizes } from "@carlnotes/contracts/enums"
+import { TOPIC_IMAGE_DENSITIES, toTopicImageFileName } from "@carlnotes/contracts/topicImages"
 import { toStoredObjectKeys } from "./store"
 
 // a podcast episode film's parts that are drawn from its image, so each image gets its own key
@@ -78,6 +80,14 @@ function toRenderVersionSuffix(renderVersion: number): string {
  */
 export function toTopicVideoImageKey(podcastEpisodeId: string, imageHash: string): string {
 	return `episodes/${podcastEpisodeId}/video/image-${imageHash}.jpg`
+}
+
+/** Returns the six card files that belong to this exact poster revision. */
+export function toTopicVideoImageSizeKeys(podcastEpisodeId: string, imageHash: string): string[] {
+	const prefix = toTopicVideoImageKey(podcastEpisodeId, imageHash).slice(0, -4)
+	return topicImageSizes.flatMap((size) =>
+		TOPIC_IMAGE_DENSITIES.map((density) => `${prefix}/${toTopicImageFileName(size, density)}`),
+	)
 }
 
 /**
@@ -225,6 +235,7 @@ export function toTopicVideoKeys(topicVideo: TopicVideoKeyColumns): string[] {
 			? [
 					toTopicVideoImageKey(podcastEpisodeId, imageHash),
 					toTopicVideoImageLargeOriginalKey(podcastEpisodeId, imageHash),
+					...toTopicVideoImageSizeKeys(podcastEpisodeId, imageHash),
 				]
 			: []
 

@@ -5,11 +5,12 @@ import {
 } from "@carlnotes/core/components/PodcastEpisodePlayButton"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { Pause, Play } from "lucide-react"
+import { canPrepareMediaFromSummary, preconnectMedia } from "@/lib/preconnectMedia"
 import { PLAY_BUTTON_CLASS } from "@/lib/styleClasses"
 import { PodcastEpisodeTooltip } from "./PodcastEpisodeDetails"
 
 const elements: PodcastEpisodePlayButtonElements = {
-	Button: ({ children, label, onPress, onHover, className, size }) => (
+	Button: ({ children, label, isLoading, onPress, onHover, className, size }) => (
 		<button
 			type="button"
 			aria-label={label}
@@ -17,8 +18,20 @@ const elements: PodcastEpisodePlayButtonElements = {
 				event.stopPropagation()
 				onPress()
 			}}
-			onMouseEnter={onHover}
-			className={cn("shrink-0 hover:opacity-75", className)}
+			aria-busy={isLoading || undefined}
+			onFocus={() => {
+				preconnectMedia()
+				onHover?.()
+			}}
+			onTouchStart={() => {
+				preconnectMedia()
+				onHover?.()
+			}}
+			onMouseEnter={() => {
+				preconnectMedia()
+				onHover?.()
+			}}
+			className={cn("shrink-0 hover:opacity-75", isLoading && "animate-pulse", className)}
 		>
 			<span
 				className={cn(
@@ -64,6 +77,7 @@ export function PodcastEpisodePlayButton({
 	return (
 		<SharedPodcastEpisodePlayButton
 			podcastEpisode={podcastEpisode}
+			canPrepareMedia={canPrepareMediaFromSummary}
 			className={className}
 			label={label}
 			isPlaying={isPlaying}

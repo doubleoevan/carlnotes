@@ -71,11 +71,14 @@ type TopicHeaderImageProps = Pick<TopicImageProps, "image" | "name"> & {
  */
 export function TopicHeaderImage({ image, name, isPending, editLabel, onEdit }: TopicHeaderImageProps) {
 	if (!onEdit) {
-		const topicImage = <TopicImage image={image} size="page" name={name} className={HEADER_TOPIC_IMAGE_CLASS} />
+		const topicImage = (
+			<TopicImage priority image={image} size="page" name={name} className={HEADER_TOPIC_IMAGE_CLASS} />
+		)
 		return isPending ? <SkeletonPulse>{topicImage}</SkeletonPulse> : topicImage
 	}
 	return (
 		<TopicImageButton
+			priority
 			image={image}
 			size="page"
 			name={name}

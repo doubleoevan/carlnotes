@@ -10,7 +10,11 @@ import { db } from "@carlnotes/db"
 import { podcastEpisodes, topicVideos } from "@carlnotes/db/schema/podcast"
 import { topics } from "@carlnotes/db/schema/topics"
 import { attachmentExists } from "@carlnotes/db/store"
-import { toTopicVideoChapterImageKey, toTopicVideoImageKey } from "@carlnotes/db/topicVideoKeys"
+import {
+	toTopicVideoChapterImageKey,
+	toTopicVideoImageKey,
+	toTopicVideoImageSizeKeys,
+} from "@carlnotes/db/topicVideoKeys"
 import { topicImageRegenerateModel } from "@carlnotes/models/topicImageModel"
 import { startTopicImageRender } from "@carlnotes/pipeline/topicImages/topicImageRenders"
 import { storeTopicVideoImage, TOPIC_VIDEO_IMAGE_FORMAT } from "@carlnotes/pipeline/topicVideo/topicVideoImage"
@@ -48,11 +52,13 @@ function toTopicVideoTopicQuery() {
 
 // the film image routes. their url path must not change, because the film feed and pages already shared link to it
 export const topicVideoImagesRoute = new Hono<AppEnv>()
-	// the poster, at the film's current image hash alone, to anyone who may see its topic
+	// the original or sized poster at a hash the caller can read
 	.get("/topic-podcast-episode-video-images/:podcastEpisodeId/:hash/:file", async (context) => {
-		// the file the url names, which is a poster's one file name or nothing
+		// accept only the original JPEG or a supported WebP size
 		const { podcastEpisodeId, hash, file } = context.req.param()
-		const isPosterFile = file === TOPIC_VIDEO_POSTER_FILE_NAME
+		const posterKey = toTopicVideoImageKey(podcastEpisodeId, hash)
+		const sizeKey = toTopicVideoImageSizeKeys(podcastEpisodeId, hash).find((key) => key.endsWith(`/${file}`))
+		const isPosterFile = file === TOPIC_VIDEO_POSTER_FILE_NAME || Boolean(sizeKey)
 
 		// the film's own image, with its topic
 		const [topicVideoTopic] = isPosterFile
@@ -67,9 +73,11 @@ export const topicVideoImagesRoute = new Hono<AppEnv>()
 		// the film's current image goes to anyone who may see its topic, and an unchecked upload of the signed-in user
 		// goes to them alone. any other hash is not found
 		const { topic, imageHash } = topicVideoTopic
-		const objectKey = toTopicVideoImageKey(podcastEpisodeId, hash)
+		const imageFile = sizeKey
+			? { topic, objectKey: sizeKey, fallbackJpegKey: posterKey }
+			: { topic, objectKey: posterKey, contentType: "image/jpeg" }
 		return serveCurrentOrUncheckedImageFile(context, {
-			imageFile: { topic, objectKey, contentType: "image/jpeg" },
+			imageFile,
 			hash,
 			currentImageHash: imageHash,
 			uncheckedImageSubject: { subjectKind: "topicPodcastEpisodeVideoImage", subjectId: podcastEpisodeId },

@@ -19,11 +19,10 @@ type FetchHomeOptions = Pick<HomeQuery, "newestFilmsPage" | "newestPodcastEpisod
 /**
  * Fetches the home payload, rejecting a failed read. The read holds one page of each of the week's new sections.
  */
-export async function fetchHome({
-	newestFilmsPage,
-	newestPodcastEpisodesPage,
-	newestTopicPostsPage,
-}: FetchHomeOptions = {}): Promise<HomeResponse> {
+export async function fetchHome(
+	{ newestFilmsPage, newestPodcastEpisodesPage, newestTopicPostsPage }: FetchHomeOptions = {},
+	signal?: AbortSignal,
+): Promise<HomeResponse> {
 	// the pages the read names, each left out if it is the first
 	const query = {
 		paged: "1" as const,
@@ -31,7 +30,7 @@ export async function fetchHome({
 		newestPodcastEpisodesPage: toPageQuery(newestPodcastEpisodesPage),
 		newestTopicPostsPage: toPageQuery(newestTopicPostsPage),
 	}
-	return readPageResponse(homeResponse, apiClient().api.home.$get({ query }), "home")
+	return readPageResponse(homeResponse, apiClient().api.home.$get({ query }, { init: { signal } }), "home")
 }
 
 /**

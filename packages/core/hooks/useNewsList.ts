@@ -14,6 +14,7 @@ import { type NewsPageLoader, useNews } from "./useNews"
 type UseNewsListOptions = {
 	profileUserId: string | null
 	userId: string | null
+	viewerKey?: string
 	// the first page of the first window's news, if it is already read, and that window, the week unless named
 	firstPage?: NewsResponse
 	firstWindow?: NewsWindow
@@ -52,6 +53,7 @@ type NewsList = {
 export function useNewsList({
 	profileUserId,
 	userId,
+	viewerKey,
 	firstPage,
 	firstWindow = DEFAULT_NEWS_WINDOW,
 	audience = "user",
@@ -74,6 +76,7 @@ export function useNewsList({
 	const newsPageRead = {
 		profileUserId,
 		userId,
+		viewerKey,
 		window,
 		page: pageNumber,
 		audience,

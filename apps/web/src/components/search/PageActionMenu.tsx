@@ -2,14 +2,25 @@ import { isImageReportSubjectKind } from "@carlnotes/contracts/reports"
 import { PageActionMenu as SharedPageActionMenu } from "@carlnotes/core/components/PageActionMenu"
 import { useSubjectReportFlag } from "@carlnotes/core/hooks/useSubjectReport"
 import { toCarlNotesMcpServer } from "@carlnotes/core/lib/installDeeplinks"
+import { HOME_RANK_OPTION_LABELS, PROFILE_RANK_OPTION_LABELS } from "@carlnotes/core/lib/rankDialog"
+import { TOPIC_POST_LABELS } from "@carlnotes/core/lib/topicPosts"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { Bot, EllipsisVertical, Flag, Plus } from "lucide-react"
 import { useState } from "react"
-import { AddToAiDialog } from "@/components/common/AddToAiDialog"
-import { ReportIssueDialog } from "@/components/common/ReportIssueDialog.tsx"
+import {
+	AddToAiDialog,
+	preloadAddToAiDialog,
+	preloadConfirmDialog,
+	preloadHomeTopicPostRankDialog,
+	preloadProfileRankDialog,
+	preloadRankDialog,
+	preloadReportIssueDialog,
+	preloadShareTopic,
+	ReportIssueDialog,
+} from "@/components/common/pageDialogs"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/primitives/popover"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/primitives/tooltip"
-import { useNewTopicDialog } from "@/components/topic/TopicEditorChoiceDialog"
+import { preloadEditTopicModal, useNewTopicDialog } from "@/components/topic/TopicEditorChoiceDialog"
 import { useOrigin } from "@/hooks/useBrowserValue"
 import { ACTIVE_ICON_CLASS, MENU_OPTION_CLASS, SEARCH_BAR_ICON_CLASS } from "@/lib/styleClasses"
 import { type PageActionOption, type PageActions, usePageActions } from "@/stores/pageActionsStore"
@@ -33,7 +44,16 @@ export function PageActionMenu() {
 	const label = `${pageActions.page} actions`
 	return (
 		<>
-			<Popover open={isOpen} onOpenChange={setIsOpen}>
+			<Popover
+				open={isOpen}
+				onOpenChange={(open) => {
+					setIsOpen(open)
+					if (!open) {
+						return
+					}
+					preloadPageDialogs(pageActions)
+				}}
+			>
 				<Tooltip>
 					{/* the span keeps the tooltip and the popover from both controlling the trigger's state */}
 					<TooltipTrigger asChild>
@@ -101,4 +121,32 @@ function PageAction({ label, Icon, isActive, isDisabled, disabledReason, onSelec
 			</TooltipContent>
 		</Tooltip>
 	)
+}
+
+// Warm only options the current page exposes when its menu opens.
+function preloadPageDialogs(pageActions: PageActions): void {
+	preloadAddToAiDialog()
+	if (pageActions.report) {
+		preloadReportIssueDialog()
+	}
+	if (!pageActions.hasNewTopicButton) {
+		preloadEditTopicModal()
+	}
+	if (pageActions.page === "Post") {
+		if (pageActions.options?.some((option) => option.label === TOPIC_POST_LABELS.share)) {
+			preloadShareTopic()
+		}
+		if (pageActions.options?.some((option) => option.label === TOPIC_POST_LABELS.delete)) {
+			preloadConfirmDialog()
+		}
+	}
+	for (const option of pageActions.options ?? []) {
+		if (option.label === HOME_RANK_OPTION_LABELS.posts) {
+			preloadHomeTopicPostRankDialog()
+		} else if (Object.values(HOME_RANK_OPTION_LABELS).includes(option.label)) {
+			preloadRankDialog()
+		} else if (Object.values(PROFILE_RANK_OPTION_LABELS).includes(option.label)) {
+			preloadProfileRankDialog()
+		}
+	}
 }

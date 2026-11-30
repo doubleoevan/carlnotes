@@ -19,8 +19,10 @@ export const CARD_ELEMENTS: CardElements & { Heading: FunctionComponent<{ childr
 			{children}
 		</AnchorLink>
 	),
-	Image: ({ image, name, isPending }) => {
-		const topicImage = <TopicImage image={image} size="page" name={name} className="rounded-b-none" />
+	Image: ({ image, name, isPending, priority }) => {
+		const topicImage = (
+			<TopicImage image={image} size="page" name={name} priority={priority} className="rounded-b-none" />
+		)
 		return isPending ? <SkeletonPulse>{topicImage}</SkeletonPulse> : topicImage
 	},
 	Heading: ({ children }) => (

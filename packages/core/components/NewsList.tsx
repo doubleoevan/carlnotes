@@ -72,6 +72,7 @@ type NewsListProps = {
 	// null for the signed-in user's own news on the home
 	profileUserId: string | null
 	userId: string | null
+	viewerKey?: string
 	// carl's line for the day, which shows above the rows
 	recap?: string | null
 	// the profile's audience, and for an admin on someone else's profile, the select's change of the whole page's

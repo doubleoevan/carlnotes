@@ -1,3 +1,4 @@
+import { readBadgeCache } from "@carlnotes/db/badgeCache"
 // the invitations a user received: the recipient check, the pending ones, and accepting or declining one from the
 // page it renders on
 
@@ -8,7 +9,7 @@ import { invites } from "@carlnotes/db/schema/invites"
 import { trackEvent } from "@carlnotes/server/analytics"
 import { eq } from "drizzle-orm"
 import { Hono } from "hono"
-import { loadInvitedTopicSubscriptions } from "../activity"
+import { loadPendingTopicInviteRows } from "../activity"
 import { type AnalyticsProperties, type AppEnv, currentUser, toAnalyticsProperties } from "../currentUser"
 import {
 	acceptTeamInvite,
@@ -91,6 +92,34 @@ export async function declineInvite(
 	return true
 }
 
+/** Returns the pending invitations shown in the account's badges. */
+export async function loadTopicInviteBadges(userId: string, version?: string): Promise<TopicInviteBadge[]> {
+	const result = await readBadgeCache(
+		"topicInvites",
+		userId,
+		async () => {
+			const { subscriptions: invitedRows, expiresAt } = await loadPendingTopicInviteRows(userId)
+			// shape each row as a badge
+			const topicInviteBadges: TopicInviteBadge[] = invitedRows.flatMap((invitedRow) =>
+				invitedRow.inviteId
+					? [
+							{
+								inviteId: invitedRow.inviteId,
+								topicId: invitedRow.topicId,
+								topicName: invitedRow.name,
+								inviterUsername: invitedRow.owner.username,
+							},
+						]
+					: [],
+			)
+			return { topicInviteBadges, expiresAt }
+		},
+		version,
+		(value) => value.expiresAt,
+	)
+	return result.topicInviteBadges
+}
+
 // the received-invite routes: the topic invitations waiting for the user, and accepting or declining one
 export const receivedInvitesRoute = new Hono<AppEnv>()
 	// the topic invitations waiting for this user's answer
@@ -99,21 +128,7 @@ export const receivedInvitesRoute = new Hono<AppEnv>()
 		if (!user) {
 			return context.json({ error: "unauthorized" }, 401)
 		}
-		const invitedRows = await loadInvitedTopicSubscriptions(user.id)
-		// shape each row as a badge
-		const topicInviteBadges: TopicInviteBadge[] = invitedRows.flatMap((invitedRow) =>
-			invitedRow.inviteId
-				? [
-						{
-							inviteId: invitedRow.inviteId,
-							topicId: invitedRow.topicId,
-							topicName: invitedRow.name,
-							inviterUsername: invitedRow.owner.username,
-						},
-					]
-				: [],
-		)
-		return context.json(topicInviteBadges)
+		return context.json(await loadTopicInviteBadges(user.id))
 	})
 	.post("/invites/:id/accept", async (context) => {
 		// reject a signed-out visitor

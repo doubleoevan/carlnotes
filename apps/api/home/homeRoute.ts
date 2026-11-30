@@ -3,6 +3,7 @@
 
 import { CARDS_PAGE_SIZE, cardsPageQuery } from "@carlnotes/contracts/cardPages"
 import { type HomeResponse, homeQuery, type YourTopicsPage } from "@carlnotes/contracts/home"
+import { HOME_VIEWER_HEADER, toHomeViewerKey } from "@carlnotes/contracts/pageReadRequests"
 import type { TopicPostCard } from "@carlnotes/contracts/topicPosts"
 import { db } from "@carlnotes/db"
 import { loadUserAccess } from "@carlnotes/db/quotas"
@@ -28,6 +29,7 @@ export const homeRoute = new Hono<AppEnv>()
 	// takes one page of each of the week's new sections
 	.get("/home", renderedCacheHeaders, zValidator("query", homeQuery), async (context) => {
 		const userId = currentUser(context)
+		context.header(HOME_VIEWER_HEADER, toHomeViewerKey(userId))
 		const { newsWindow, ...pageQuery } = context.req.valid("query")
 		if (!userId) {
 			return context.json(toPagedHome(await readVisitorHome(), pageQuery))

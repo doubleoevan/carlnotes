@@ -22,7 +22,7 @@ const TOPIC_VIDEO_SECTION: CardSection<PodcastEpisodeCard> = {
 
 // each app's card section pieces with the page's own collapsible section, then the film card and the filming line
 export type TopicVideoSectionElements = CardsSectionElements & {
-	FilmCard: ComponentType<{ podcastEpisodeCard: PodcastEpisodeCard }>
+	FilmCard: ComponentType<{ priority: boolean; podcastEpisodeCard: PodcastEpisodeCard }>
 	RenderingLine: ComponentType<PodcastEpisodeProgressLine>
 }
 
@@ -81,7 +81,9 @@ export function TopicVideoSection({
 			section={TOPIC_VIDEO_SECTION}
 			rows={topicPodcastEpisodeVideoCards}
 			action={renderingLine}
-			renderCard={(podcastEpisodeCard) => <FilmCard podcastEpisodeCard={podcastEpisodeCard} />}
+			renderCard={(podcastEpisodeCard, index) => (
+				<FilmCard priority={index === 0} podcastEpisodeCard={podcastEpisodeCard} />
+			)}
 			elements={elements}
 		/>
 	)

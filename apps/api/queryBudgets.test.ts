@@ -2,9 +2,15 @@
 // cache hit request's query count stays at or under the route's maximum. the topic page, its related topics, its scan
 // history pages, and a profile stay inside theirs, and a visitor's topic page and home send no query on a warm copy
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
+import { badgesResponse } from "@carlnotes/contracts/badges"
+import * as badgeCache from "@carlnotes/db/badgeCache"
 import { restoreConnectionPool, type SentQuery } from "@carlnotes/db/connectionPoolStub"
 import * as redis from "@carlnotes/db/redis"
 import { TOPIC_MEMORY_EMBEDDING_MODEL } from "@carlnotes/db/schema/topicMemories"
+import { Hono } from "hono"
+import * as authorization from "./authorization"
+import { badgesRoute } from "./badges"
+import type { AppEnv } from "./currentUser"
 import { toTestPageHead } from "./pageReadTestFixtures"
 import { toPublishedPodcastEpisodeRow } from "./podcast/podcastEpisodeTestFixtures"
 import {
@@ -16,11 +22,12 @@ import {
 	TOPIC_ROW,
 	toBudgetQueryRows,
 } from "./queryBudgetsTestFixtures"
+import * as adminReports from "./report/adminReports"
 import * as pageHead from "./share/pageHead"
 
 // the most queries a request may send: a Redis hit serves the mention count, the topic poll, and the feed's topic
 // section ids without their reads
-const MAX_MENTION_COUNT_CACHE_HIT_QUERIES = 0
+const MAX_MENTION_COUNT_CACHE_HIT_QUERIES = 1
 const MAX_TOPIC_POLL_CACHE_HIT_QUERIES = 0
 const MAX_TOPIC_FEED_CACHE_HIT_QUERIES = 8
 
@@ -62,13 +69,13 @@ afterEach(() => {
 	mock.restore()
 })
 
-// the mention count is one read on a miss and none on a hit
+// A warm mention count reads only the current Postgres badge version.
 test("the mention count's cache hit request stays inside its maximum", async () => {
 	const cacheMissRequest = await requestAsUser("/api/rooms/mention-count", "user-1")
 	const cacheHitRequest = await requestAsUser("/api/rooms/mention-count", "user-1")
 	expect(cacheMissRequest.response.status).toBe(200)
 	expect(cacheMissRequest.queryCount).toBeGreaterThan(MAX_MENTION_COUNT_CACHE_HIT_QUERIES)
-	expect(cacheHitRequest.queryCount).toBeLessThanOrEqual(MAX_MENTION_COUNT_CACHE_HIT_QUERIES)
+	expect(cacheHitRequest.queryCount).toBe(MAX_MENTION_COUNT_CACHE_HIT_QUERIES)
 })
 
 // a topic poll reads the page on a miss and nothing on a hit
@@ -323,4 +330,53 @@ test("a bypassed cache fails the mention count's maximum", async () => {
 
 	// the second request sent the read again
 	expect(secondRequest.queryCount).toBeGreaterThan(MAX_MENTION_COUNT_CACHE_HIT_QUERIES)
+})
+
+test("the combined badge read agrees with the existing routes and a warm read only reads its indexed badge version", async () => {
+	const visitor = await requestAsUser("/api/badges", null)
+	expect(visitor.response.status).toBe(401)
+	const first = await requestAsUser("/api/badges", "user-1")
+	expect(first.response.status).toBe(200)
+	expect(first.queryCount).toBeLessThanOrEqual(15)
+	const combined = badgesResponse.parse(await first.response.json())
+	expect(combined.reports).toBeUndefined()
+
+	// Each subresponse has the same content and shape as its released route.
+	for (const [key, route] of Object.entries({
+		chat: "/api/rooms/mention-count",
+		notes: "/api/note-badges",
+		topicInvites: "/api/invites/topics/pending",
+		mentions: "/api/comment-mentions/unseen",
+	}) as [keyof typeof combined, string][]) {
+		const individual = await requestAsUser(route, "user-1")
+		expect(await individual.response.json()).toEqual(combined[key])
+		if (key === "chat") {
+			expect(individual.queryCount).toBe(1)
+		}
+	}
+	const warm = await requestAsUser("/api/badges", "user-1")
+	expect(warm.queryCount).toBe(1)
+	expect(warm.response.headers.get("Cache-Control")).toContain("private")
+})
+
+test("the badges route reads reports only for an admin with the console permission", async () => {
+	const app = new Hono<AppEnv>()
+		.use(async (context, next) => {
+			context.set("user", { id: "admin-1", role: "admin" } as NonNullable<AppEnv["Variables"]["user"]>)
+			await next()
+		})
+		.route("/", badgesRoute)
+	const version = spyOn(badgeCache, "readBadgeVersion").mockResolvedValue("before-grant")
+	const permission = spyOn(authorization, "isAllowed").mockResolvedValue(false)
+	const reports = spyOn(adminReports, "countOpenReports").mockResolvedValue(7)
+
+	expect(await (await app.request("/badges")).json()).not.toHaveProperty("reports")
+	expect(reports).not.toHaveBeenCalled()
+	version.mockResolvedValue("after-grant")
+	permission.mockResolvedValue(true)
+	expect(await (await app.request("/badges")).json()).toMatchObject({ reports: { openReportCount: 7 } })
+	expect(permission).toHaveBeenCalledWith("admin-1", "admin:console")
+	expect(await (await app.request("/badges")).json()).toMatchObject({ reports: { openReportCount: 7 } })
+	expect(permission).toHaveBeenCalledTimes(2)
+	expect(reports).toHaveBeenCalledTimes(1)
 })

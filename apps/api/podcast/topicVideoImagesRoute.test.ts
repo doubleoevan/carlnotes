@@ -275,10 +275,10 @@ test("an unchecked poster is served to its uploader alone, with private headers"
 	)
 	const uncheckedPosterPath = "/topic-podcast-episode-video-images/episode-1/hash-unchecked/poster.jpg"
 
-	// the uploader reads the unchecked file, in the browser alone and never from the edge
+	// Only the uploader can read the unchecked file, and the response forbids caching.
 	const uploaderResponse = await ownerApp.request(uncheckedPosterPath)
 	expect(uploaderResponse.status).toBe(200)
-	expect(uploaderResponse.headers.get("cache-control")).toBe("private, max-age=31536000, immutable")
+	expect(uploaderResponse.headers.get("cache-control")).toBe("private, no-store")
 	expect(uploaderResponse.headers.get("cdn-cache-control")).toBeNull()
 	expect(uploaderResponse.headers.get("cache-tag")).toBeNull()
 
@@ -339,7 +339,7 @@ test("a chapter's generated image serves as a jpeg, and a chapter or a film with
 	expect((await topicVideoImagesRoute.request(chapterImagePath)).status).toBe(404)
 })
 
-test("a private topic's chapter image goes to a session the view gate grants, in the browser alone", async () => {
+test("a private topic's chapter image goes to a session the view gate grants, with caching disabled", async () => {
 	stubTopicVideoReads({ topicRow: PRIVATE_TOPIC_ROW })
 	spyOn(storage, "attachmentExists").mockResolvedValue(true)
 	spyOn(storage, "attachmentStream").mockImplementation(() => new Response("jpeg").body as ReadableStream)
@@ -351,6 +351,35 @@ test("a private topic's chapter image goes to a session the view gate grants, in
 	isAllowedSpy.mockResolvedValue(true)
 	const response = await ownerApp.request(chapterImagePath)
 	expect(response.status).toBe(200)
-	expect(response.headers.get("Cache-Control")).toBe("private, max-age=60")
+	expect(response.headers.get("Cache-Control")).toBe("private, no-store")
 	expect(isAllowedSpy).toHaveBeenLastCalledWith("owner-1", "topic:view", expect.objectContaining({ id: "topic-1" }))
+})
+
+test("a film size serves WebP, falls back to its own poster and checks access before probing storage", async () => {
+	const path = "/topic-podcast-episode-video-images/episode-1/hash-current/page@2x.webp"
+	stubTopicVideoReads()
+	const open = spyOn(storage, "openStoredImage").mockImplementation(async () => new Response("WebP").body!)
+	const stream = spyOn(storage, "attachmentStream").mockImplementation(
+		() => new Response("fixture").body as ReadableStream,
+	)
+
+	// A present size is immutable and a missing size can be requested again after the backfill.
+	const sized = await topicVideoImagesRoute.request(path)
+	expect(sized.status).toBe(200)
+	expect(sized.headers.get("content-type")).toBe("image/webp")
+	expect(stream).not.toHaveBeenCalled()
+	expect(open).toHaveBeenCalledTimes(1)
+	expect(open).toHaveBeenCalledWith("episodes/episode-1/video/image-hash-current/page@2x.webp")
+	open.mockResolvedValue(null)
+	const fallback = await topicVideoImagesRoute.request(path)
+	expect(fallback.headers.get("content-type")).toBe("image/jpeg")
+	expect(fallback.headers.get("cache-control")).not.toContain("immutable")
+	expect(stream).toHaveBeenLastCalledWith("episodes/episode-1/video/image-hash-current.jpg")
+
+	// A missing current version, or a private Topic viewed by a visitor, discloses no file.
+	expect((await topicVideoImagesRoute.request(path.replace("hash-current", "old"))).status).toBe(404)
+	stubTopicVideoReads({ topicRow: PRIVATE_TOPIC_ROW })
+	open.mockClear()
+	expect((await topicVideoImagesRoute.request(path)).status).toBe(404)
+	expect(open).not.toHaveBeenCalled()
 })

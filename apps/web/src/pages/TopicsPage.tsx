@@ -9,7 +9,7 @@ import { TagsAndNewTopicRow } from "@/components/topic/TagsAndNewTopicRow"
 import { TopicFeedSkeleton } from "@/components/topic/TopicFeedSkeleton"
 import { TopicSection } from "@/components/topic/TopicSection"
 import { PAGE_CLASS } from "@/lib/styleClasses"
-import { useTopicFeed } from "@/providers/TopicFeedProvider"
+import { useTopicFeedReader } from "@/providers/TopicFeedProvider"
 import { openNewTopicChat, useRegisterChatContext } from "@/stores/chatPanelStore"
 import { useRegisterPageActions } from "@/stores/pageActionsStore"
 
@@ -33,7 +33,7 @@ export function TopicsPage() {
 		reheat,
 		reheatKey,
 		isReheating,
-	} = useTopicFeed()
+	} = useTopicFeedReader()
 	// the section the user opened, or null while none has been opened and the default still applies
 	const [openedSection, setOpenedSection] = useState<string | null>(null)
 

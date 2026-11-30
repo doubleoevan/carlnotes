@@ -16,7 +16,12 @@ const UNTRACED_PATH_PREFIXES = ["/assets/", "/docs", "/screenshots/"]
 const TRACED_ROOT_FILES = new Set(["/sitemap.xml", "/feed.xml", "/llms.txt", "/llms-full.txt"])
 
 // the badge polls every open tab sends, the most frequent requests and the least varied
-const BADGE_POLL_PATHS = new Set(["/api/rooms/mention-count", "/api/note-badges", "/api/invites/topics/pending"])
+const BADGE_POLL_PATHS = new Set([
+	"/api/badges",
+	"/api/rooms/mention-count",
+	"/api/note-badges",
+	"/api/invites/topics/pending",
+])
 
 // how many times less often a badge poll is traced than any other request
 const BADGE_POLL_SAMPLE_DIVISOR = 10

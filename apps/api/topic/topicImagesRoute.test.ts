@@ -89,12 +89,12 @@ test("a private topic's file is not found without a session, and private in the 
 	const refused = await topicImagesRoute.request(`/topic-images/topic-1/${HASH}/page.webp`)
 	expect(refused.status).toBe(404)
 
-	// a session the view gate grants gets the file, cached by the browser alone
+	// a session the view gate grants gets the file with storage disabled
 	spyOn(currentUserModule, "currentUser").mockReturnValue("owner-1")
 	spyOn(authorization, "isAllowed").mockResolvedValue(true)
 	const served = await topicImagesRoute.request(`/topic-images/topic-1/${HASH}/page.webp`)
 	expect(served.status).toBe(200)
-	expect(served.headers.get("cache-control")).toBe("private, max-age=31536000, immutable")
+	expect(served.headers.get("cache-control")).toBe("private, no-store")
 	expect(served.headers.get("cache-tag")).toBeNull()
 })
 
@@ -107,7 +107,7 @@ test("a private topic's file goes to a request signed for its path with no sessi
 	const imagePath = `/api/topic-images/topic-1/${HASH}/page.webp`
 	const served = await app.request(toSignedGatedImagePaths({ value: imagePath, isSubjectSigned: () => true }))
 	expect(served.status).toBe(200)
-	expect(served.headers.get("cache-control")).toBe("private, max-age=31536000, immutable")
+	expect(served.headers.get("cache-control")).toBe("private, no-store")
 	expect(served.headers.get("cache-tag")).toBeNull()
 
 	// a signature for another file of the topic opens nothing
@@ -211,11 +211,11 @@ test("an unchecked file is served to its uploader alone, with private headers", 
 	const currentUserSpy = spyOn(currentUserModule, "currentUser").mockReturnValue("reader-1")
 	expect((await topicImagesRoute.request(uncheckedFilePath)).status).toBe(404)
 
-	// the uploader reads the unchecked file in the browser alone, and never from the edge, on a public topic too
+	// Only the uploader can read the unchecked file, and the response forbids caching.
 	currentUserSpy.mockReturnValue("owner-1")
 	const uploaderResponse = await topicImagesRoute.request(uncheckedFilePath)
 	expect(uploaderResponse.status).toBe(200)
-	expect(uploaderResponse.headers.get("cache-control")).toBe("private, max-age=31536000, immutable")
+	expect(uploaderResponse.headers.get("cache-control")).toBe("private, no-store")
 	expect(uploaderResponse.headers.get("cdn-cache-control")).toBeNull()
 	expect(uploaderResponse.headers.get("cache-tag")).toBeNull()
 })

@@ -238,10 +238,17 @@ export async function loadMonthlySpend(userId: string): Promise<MonthlySpend> {
  * Loads the topic invitations waiting for the user's answer, shaped as the subscription rows they will become.
  */
 export async function loadInvitedTopicSubscriptions(userId: string): Promise<SubscriptionRowFields[]> {
+	return (await loadPendingTopicInviteRows(userId)).subscriptions
+}
+
+/** The earliest pending invite expiry bounds the cache, including invites hidden by a newer one. */
+export async function loadPendingTopicInviteRows(
+	userId: string,
+): Promise<{ subscriptions: SubscriptionRowFields[]; expiresAt: number | null }> {
 	// the user's address, which an email invitation matches
 	const userEmail = await loadUserEmail(userId)
 	if (!userEmail) {
-		return []
+		return { subscriptions: [], expiresAt: null }
 	}
 
 	// the pending invitations, each with the topic it opens and the owner who sent it
@@ -266,6 +273,7 @@ export async function loadInvitedTopicSubscriptions(userId: string): Promise<Sub
 			visibility: topics.visibility,
 			imageHash: topics.imageHash,
 			invitedAt: invites.invitedAt,
+			expiresAt: invites.expiresAt,
 		})
 		.from(invites)
 		.innerJoin(topics, eq(topics.id, invites.topicId))
@@ -285,19 +293,23 @@ export async function loadInvitedTopicSubscriptions(userId: string): Promise<Sub
 		newestByTopic.set(row.topicId, row)
 	}
 
-	// an invitation is a subscription that is not active yet. it has no email preference until it is
-	return [...newestByTopic.values()].toReversed().map((scanRow) => ({
-		topicId: scanRow.topicId,
-		name: scanRow.name,
-		imageHash: scanRow.imageHash,
-		owner: withAvatarVersion(scanRow.owner),
-		team: toTeamIdentity(scanRow.team),
-		visibility: scanRow.visibility,
-		subscribedAt: scanRow.invitedAt,
+	// show pending invites beside subscriptions until the user responds
+	const subscriptions = [...newestByTopic.values()].toReversed().map((inviteRow) => ({
+		topicId: inviteRow.topicId,
+		name: inviteRow.name,
+		imageHash: inviteRow.imageHash,
+		owner: withAvatarVersion(inviteRow.owner),
+		team: toTeamIdentity(inviteRow.team),
+		visibility: inviteRow.visibility,
+		subscribedAt: inviteRow.invitedAt,
 		isActive: false,
 		isEmailEnabled: false,
-		inviteId: scanRow.inviteId,
+		inviteId: inviteRow.inviteId,
 	}))
+	const expiresAt = invitedRows.reduce<number | null>((earliest, row) => {
+		return row.expiresAt ? Math.min(earliest ?? Infinity, row.expiresAt.getTime()) : earliest
+	}, null)
+	return { subscriptions, expiresAt }
 }
 
 /**

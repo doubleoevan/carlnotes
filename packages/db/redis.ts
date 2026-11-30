@@ -56,8 +56,9 @@ const subscribedChannelsByClient = new WeakMap<RedisConnectionClient, Set<string
 // a cached read's key, how long a loaded value is stored, how to load the value, and whether a loaded value is stored.
 // every loaded value is stored unless isStorable says otherwise
 export type CacheJsonOptions<Value> = {
+	version?: string
 	key: string
-	ttlMs: number
+	ttlMs: number | ((value: Value) => number)
 	load: () => Promise<Value>
 	isStorable?: (loadedValue: Value) => boolean
 }
@@ -124,17 +125,28 @@ const runningLoadByKey = new Map<string, Promise<unknown>>()
  * unless isStorable rejects it. A failed read loads the value and stores nothing.
  * Concurrent callers of one key in this process share one load.
  */
-export async function cacheJson<Value>({ key, ttlMs, load, isStorable }: CacheJsonOptions<Value>): Promise<Value> {
+export async function cacheJson<Value>({
+	key,
+	version,
+	ttlMs,
+	load,
+	isStorable,
+}: CacheJsonOptions<Value>): Promise<Value> {
 	// read the stored value and load without storing if the read fails or the value does not parse
 	const cacheRead = await runWithRedis("get", async (client) => {
 		const storedJson = await client.get(key)
-		return {
-			isStored: storedJson !== null,
-			storedValue: storedJson === null ? null : (JSON.parse(storedJson) as Value),
+		if (storedJson === null) {
+			return { isStored: false }
 		}
+		const stored = JSON.parse(storedJson)
+		if (version !== undefined) {
+			return { isStored: stored?.__cacheVersion === version, storedValue: stored?.value as Value }
+		}
+		return { isStored: true, storedValue: stored as Value }
 	})
+	const loadKey = version === undefined ? key : JSON.stringify([key, version])
 	if (cacheRead === null) {
-		return loadOnce(key, load)
+		return loadOnce(loadKey, load)
 	}
 
 	// count a stored value as a hit, for the minute and for the request, and return the stored value
@@ -149,10 +161,15 @@ export async function cacheJson<Value>({ key, ttlMs, load, isStorable }: CacheJs
 	countCacheRead({ isHit: false, key })
 
 	// load and store a storable value for the time to live
-	return loadOnce(key, async () => {
+	return loadOnce(loadKey, async () => {
 		const loadedValue = await load()
-		if (!isStorable || isStorable(loadedValue)) {
-			await saveRedisJson({ key, value: loadedValue, ttlMs })
+		const lifetime = typeof ttlMs === "function" ? ttlMs(loadedValue) : ttlMs
+		if (lifetime > 0 && (!isStorable || isStorable(loadedValue))) {
+			await saveRedisJson({
+				key,
+				value: version === undefined ? loadedValue : { __cacheVersion: version, value: loadedValue },
+				ttlMs: lifetime,
+			})
 		}
 		return loadedValue
 	})

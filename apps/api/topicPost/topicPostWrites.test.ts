@@ -96,5 +96,8 @@ test("a deleted post clears the cached unseen Comment Mentions of the users its 
 	const mentionReadIndex = queryTexts.findIndex((text) => text.includes('from "comment_mentions"'))
 	expect(sentQueries[mentionReadIndex]?.values).toEqual(["post-1"])
 	expect(mentionReadIndex).toBeLessThan(queryTexts.findIndex((text) => text.startsWith('delete from "topic_posts"')))
-	expect(deleteRedisKeysSpy).toHaveBeenCalledWith("unseen-comment-mentions:user-ava")
+	expect(deleteRedisKeysSpy).toHaveBeenCalledWith(
+		"unseen-comment-mentions:user-ava",
+		"versioned-unseen-comment-mentions:user-ava",
+	)
 })

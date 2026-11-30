@@ -171,10 +171,10 @@ test("an unchecked file is served to its uploader alone, with private headers", 
 	const currentUserSpy = spyOn(currentUserModule, "currentUser").mockReturnValue("reader-1")
 	expect((await podcastEpisodeImagesRoute.request(uncheckedFilePath)).status).toBe(404)
 
-	// the uploader reads the unchecked file in the browser alone, and never from the edge
+	// Only the uploader can read the unchecked file, and the response forbids caching.
 	currentUserSpy.mockReturnValue("owner-1")
 	const uploaderResponse = await podcastEpisodeImagesRoute.request(uncheckedFilePath)
 	expect(uploaderResponse.status).toBe(200)
-	expect(uploaderResponse.headers.get("cache-control")).toBe("private, max-age=31536000, immutable")
+	expect(uploaderResponse.headers.get("cache-control")).toBe("private, no-store")
 	expect(uploaderResponse.headers.get("cache-tag")).toBeNull()
 })

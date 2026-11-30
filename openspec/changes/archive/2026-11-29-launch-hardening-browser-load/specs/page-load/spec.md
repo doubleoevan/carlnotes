@@ -43,13 +43,13 @@ the visitor's face in the server's HTML, as before.
 ### Requirement: The home's reads start at mount if the session cookie is set
 
 If the page request brought a session cookie, the home's reads SHALL start as the home mounts, without waiting for
-the session read: the home read, the news, and the day's opener. Each SHALL be sent once: the session read's return
-SHALL NOT send any of them again.
+the session read. The home, news and daily recap SHALL load once, using a stable user key through session
+resolution. A sign-out or change of account SHALL isolate cached data and late responses from the next session.
 
 #### Scenario: The home's reads start beside the session read
 
 - **WHEN** a signed-in user loads `/`
-- **THEN** the home read and the opener read are sent before the session read returns, the news arrives in the home
+- **THEN** the home read and the recap read are sent before the session read returns, the news arrives in the home
   read or in a read of its own sent beside it, and none is sent again once the session read returns
 
 #### Scenario: A stale cookie's early reads end in the visitor's home
@@ -57,6 +57,11 @@ SHALL NOT send any of them again.
 - **WHEN** a browser with a stale session cookie loads `/`
 - **THEN** the home read returns the visitor's home, and the page shows the visitor's face with no error once the
   session read returns no session
+
+#### Scenario: An early read finishes after an account change
+
+- **WHEN** one user's home read returns after another user has signed in
+- **THEN** the second user's home shows only the second user's data
 
 ### Requirement: A signed-in load paints a pending shell from the HTML
 
@@ -76,10 +81,10 @@ display time: the page SHALL replace it as soon as the page renders.
 
 ### Requirement: The first images load eagerly at high priority and the rest lazily
 
-The header image of a topic page, a podcast episode page, and a Topic Post's page, the film player's poster on a
-topic page, the first three cards of the home's first card section, and a Topic Post's first body image SHALL load
-eagerly at high fetch priority. Every other Topic, Podcast Episode, Topic Post, film, and body image, and every
-avatar, SHALL load lazily and decode off the main thread.
+The header image on a Topic, Podcast Episode or Topic Post page SHALL load eagerly at high fetch priority. The same
+priority SHALL apply to the Topic's first film card image, the Podcast Episode's inline player poster, the first
+three cards of the home's first section and the first Topic Post body image. Other card and body images and avatars
+SHALL load lazily and decode asynchronously.
 
 #### Scenario: A topic page's header image loads first
 
@@ -90,13 +95,18 @@ avatar, SHALL load lazily and decode off the main thread.
 #### Scenario: The home's fourth card is lazy
 
 - **WHEN** a visitor opens the home
-- **THEN** the images of the first three cards of the first card section load eagerly at high priority, and the image
+- **THEN** the images of the first three cards of the first open card section with rows load eagerly at high priority, and the image
   of the fourth card and of every later card loads lazily
 
 #### Scenario: A phone's topic page with a film
 
-- **WHEN** a phone opens a topic page whose latest Podcast Episode has a ready film
-- **THEN** the film player's poster loads eagerly at high priority
+- **WHEN** a phone opens a Topic page with ready films
+- **THEN** the first film card image loads eagerly at high priority and subsequent film card images load lazily
+
+#### Scenario: A Podcast Episode has an inline film player
+
+- **WHEN** a visitor opens a Podcast Episode page with a ready film
+- **THEN** the player shows its sized poster at high priority and requests no film bytes before a press
 
 #### Scenario: A lazy image is decoded off the main thread
 
@@ -105,10 +115,10 @@ avatar, SHALL load lazily and decode off the main thread.
 
 ### Requirement: A dialog or a panel loads on intent and opens without a wait
 
-The Edit topic dialog, the rank dialogs, the Video dialog with its film player, both chat panels, the Add to AI
-dialog, and the Report issue dialog SHALL NOT be in a page's first scripts. Each SHALL start loading on hover, focus,
-or touch start of the control that leads to it, or as the menu that offers it opens, so a press opens it without a
-wait. A page that shows a film section SHALL still load the film player with the page.
+The Edit topic and rank dialogs, the Topic Post's share, image and confirm dialogs, the Video dialog and its player,
+the Journal, both chat panels, Add to AI and Report issue SHALL load on hover, focus or touch start of their control,
+or when their action menu opens. Their code SHALL stay out of the initial scripts on pages that only offer the
+control. A Podcast Episode page with an inline player SHALL still load that player with the page.
 
 #### Scenario: A page load fetches no dialog script
 
@@ -135,6 +145,18 @@ wait. A page that shows a film section SHALL still load the film player with the
 
 - **WHEN** a user hovers the chat pill and never opens a chat
 - **THEN** the panel's script loads, and the Markdown renderer of its messages does not
+
+#### Scenario: The Journal opens after a button preload
+
+- **WHEN** a user focuses the Journal button and then opens it
+- **THEN** focus starts loading the Journal dialog and opening it reuses the same import
+
+#### Scenario: A new-topic chat offers its first suggestion
+
+- **GIVEN** an eligible user with room for another Topic and an empty new-topic chat
+- **WHEN** the user hovers the chat pill and opens the conversation
+- **THEN** the private panel loads the suggested-reply hook and button, and the existing conversation load enables
+  the local example with no additional request. Later suggestions arrive with their chat turn.
 
 ### Requirement: Chart, map, and highlighter code loads only on the pages that use it
 
@@ -168,6 +190,12 @@ the page's first events are captured.
 
 - **WHEN** a topic page sends `visit_topic_viewed` before analytics has started
 - **THEN** the event is sent after the first page view, once analytics starts
+
+#### Scenario: A user accepts a suggested reply before analytics starts
+
+- **WHEN** a page view, showing a suggestion and accepting it into the composer all occur before analytics starts
+- **THEN** analytics sends the page view, `chat_suggested_reply_shown` and `chat_suggested_reply_accepted` once each,
+  in that order, with no reply text
 
 #### Scenario: The entry script holds no analytics library
 
@@ -224,9 +252,9 @@ audio route or counted film route, so no play and no place is counted for a pers
 #### Scenario: The film section opens on its poster
 
 - **WHEN** a topic page opens its film section on load
-- **THEN** the section shows the film's poster, and no film bytes are requested
+- **THEN** the section shows the film card artwork and requests no film bytes
 
-### Requirement: A play control's intent opens a connection to storage and fetches nothing
+### Requirement: A play control's intent opens a storage connection before requesting media
 
 On hover, focus, or touch start of a play control the page SHALL open a connection to the storage origin that serves
 the audio and the film, so a press plays sooner. The page SHALL learn that origin from one small public read on the

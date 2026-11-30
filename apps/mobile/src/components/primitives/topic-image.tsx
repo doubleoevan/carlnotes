@@ -53,7 +53,7 @@ function TopicImagePlaceholder({ size }: { size: TopicImageSize }) {
 
 // the file at 2x in the contract's image box, or the fallback once the file fails to load. an unchecked image's file,
 // at a path only its uploader's session reads, loads with the stored session cookie and is never stored
-function TopicImageFile({ url2x, alt, fallback }: TopicImageFileProps) {
+function TopicImageFile({ url2x, alt, fallback, priority }: TopicImageFileProps) {
 	const imageProps = useApiImageProps(url2x)
 	const [failedUrl, setFailedUrl] = useState<string | null>(null)
 	if (failedUrl === url2x) {
@@ -66,6 +66,7 @@ function TopicImageFile({ url2x, alt, fallback }: TopicImageFileProps) {
 					{...imageProps}
 					accessibilityLabel={alt}
 					contentFit="cover"
+					priority={priority ? "high" : "normal"}
 					style={{ flex: 1 }}
 					onError={() => setFailedUrl(url2x)}
 				/>

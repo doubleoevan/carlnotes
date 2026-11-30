@@ -8,7 +8,7 @@ import {
 	toTestTopicResponse,
 } from "@carlnotes/contracts/topicFeedTestFixtures"
 import type { TopicFeedResponse } from "@carlnotes/contracts/topics"
-import { useTopicFeedState } from "@carlnotes/core/hooks/useTopicFeedState"
+import { topicFeedQueryOptions, useTopicFeedState } from "@carlnotes/core/hooks/useTopicFeedState"
 import { usePageTopicFeedHandlers, useTopicFindingActions } from "@carlnotes/core/hooks/useTopicFindingActions"
 import { applySearchFindingChanges, type TopicFindingChange } from "@carlnotes/core/lib/topicFindingChanges"
 import { onlineManager } from "@tanstack/react-query"
@@ -367,3 +367,27 @@ function stubRequests(request: (url: string) => Promise<Response>): void {
 	configureApiClient({ apiBaseUrl: "https://test.example", showError: () => undefined })
 	globalThis.fetch = ((input: RequestInfo | URL) => request(String(input))) as typeof fetch
 }
+
+test("a disabled reader stays idle through reheat and reuses a fresh intent prefetch on mount", async () => {
+	let reads = 0
+	stubRequests(async () => {
+		reads++
+		return Response.json(toTestTopicFeedResponse())
+	})
+	// Re-render the hook with the same inputs before a reader subscribes.
+	const hook = () => useTopicFeedState({ userId: "reader", isEnabled: false })
+	const harness = await renderTestHook(hook)
+	cleanups.push(harness.close)
+	const first = harness.read()
+	await harness.render(hook)
+	expect(harness.read()).toBe(first)
+	await act(async () => harness.read().reheat())
+	expect(harness.read().reheatKey).toBe(1)
+	expect(reads).toBe(0)
+
+	// A hover and a subsequent mount share one account-scoped query.
+	await harness.client.prefetchQuery(topicFeedQueryOptions("reader"))
+	await harness.render(() => useTopicFeedState({ userId: "reader", isEnabled: true }))
+	await waitForHook(() => harness.read().topicFeed !== null)
+	expect(reads).toBe(1)
+})

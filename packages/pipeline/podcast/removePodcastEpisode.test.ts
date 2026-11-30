@@ -36,7 +36,9 @@ test("a removed Podcast Episode clears the cached reads of the users its comment
 	expect(mentionReadIndex).toBeLessThan(commentDeleteIndex)
 	expect(deleteRedisKeysSpy).toHaveBeenCalledWith(
 		"unseen-comment-mentions:user-ava",
+		"versioned-unseen-comment-mentions:user-ava",
 		"unseen-comment-mentions:user-ben",
+		"versioned-unseen-comment-mentions:user-ben",
 	)
 })
 

@@ -7,7 +7,7 @@ import {
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
 import { expect, fn, mocked, screen, waitFor } from "storybook/test"
 import { PHONE_VIEWPORT_GLOBALS } from "../../../.storybook/viewports"
-import { TopicMemoriesDialog } from "./TopicMemoriesDialog"
+import { TopicJournalButton as TopicMemoriesDialog } from "./TopicJournalButton"
 import { TopicScanHistory } from "./TopicScanHistory"
 
 const meta = {

@@ -15,15 +15,15 @@ nothing, since the Sentry quota is shared across environments. Default PII colle
 With tracing on, each request the api or the web service serves SHALL be sampled for a transaction, as the
 `performance-telemetry` capability names and measures it. The health checks, the built assets, the docs site, and the
 static files at the site root SHALL be sampled at zero, so the platform's polling spends no quota. The badge polls,
-`/api/rooms/mention-count`, `/api/note-badges`, and `/api/invites/topics/pending`, SHALL be sampled at a tenth of the
-configured rate, since they are the most frequent requests and the least varied. Every other request SHALL be sampled
-at the configured rate.
+`/api/badges`, `/api/rooms/mention-count`, `/api/note-badges`, and `/api/invites/topics/pending`, SHALL be sampled at a
+tenth of the configured rate, since they are the most frequent requests and the least varied. Every other request SHALL
+be sampled at the configured rate.
 
 #### Scenario: An error carries its environment
 
 - **WHEN** the worker reports an error while running with `DOPPLER_ENVIRONMENT=prd`
-- **THEN** the Sentry event is tagged with that environment, and a `dev` run sends nothing, so the shared quota is
-  spent on production alone
+- **THEN** the Sentry event is tagged with that environment, and a `dev` run sends nothing, so the shared quota is spent
+  on production alone
 
 #### Scenario: Traces are sampled, not complete
 
@@ -37,7 +37,7 @@ at the configured rate.
 
 #### Scenario: A badge poll is sampled at a tenth of the rate
 
-- **WHEN** the rate is 0.1 and open tabs poll `/api/rooms/mention-count`
+- **WHEN** the rate is 0.1 and open tabs poll `/api/badges`
 - **THEN** one poll in a hundred is traced, while one feed request in ten is
 
 #### Scenario: The web service reports like the api
@@ -45,6 +45,11 @@ at the configured rate.
 - **WHEN** a page render fails on the `web` service while it runs with `DOPPLER_ENVIRONMENT=prd`
 - **THEN** the Sentry event is tagged with that environment, and the service's page renders are sampled at the
   configured rate
+
+#### Scenario: A shipped build's badge polls keep the tenth
+
+- **WHEN** the rate is 0.1 and a shipped mobile build polls `/api/rooms/mention-count`
+- **THEN** one poll in a hundred is traced
 
 ### Requirement: Context-doc and source content are redacted before any Sentry send
 

@@ -7,7 +7,11 @@ import { type DbTransaction, db } from "@carlnotes/db"
 import { podcastEpisodes, topicVideos } from "@carlnotes/db/schema/podcast"
 import { topics } from "@carlnotes/db/schema/topics"
 import { deleteStoredObjects, recordPendingObjectDeletions, uploadAttachment } from "@carlnotes/db/store"
-import { toTopicVideoImageKey, toTopicVideoImageLargeOriginalKey } from "@carlnotes/db/topicVideoKeys"
+import {
+	toTopicVideoImageKey,
+	toTopicVideoImageLargeOriginalKey,
+	toTopicVideoImageSizeKeys,
+} from "@carlnotes/db/topicVideoKeys"
 import { loadOrProvisionUserLiteLLMKey } from "@carlnotes/models/litellm"
 import { topicImageCostDollars, topicImageRegenerateModel } from "@carlnotes/models/topicImageModel"
 import { reportError } from "@carlnotes/server/monitoring"
@@ -23,6 +27,7 @@ import {
 import { type TopicImageFormat, type TopicImageOriginal, toTopicImageHash } from "../topicImages/topicImageFiles"
 import { recordReplacedImageDeletions, succeedTopicImageRender } from "../topicImages/topicImageRenders"
 import { type TopicImageSceneInput, writeTopicImageScene } from "../topicImages/writeTopicImageScene"
+import { fillTopicVideoImageSizes } from "./topicVideoImageSizes"
 import { recordPlatformTopicVideoSpend } from "./topicVideoRows"
 import { startTopicVideoRebuild } from "./topicVideoWorkflowClient"
 import { VIDEO_HEIGHT, VIDEO_WIDTH } from "./videoFrames"
@@ -329,16 +334,21 @@ export async function storeTopicVideoImage(podcastEpisodeId: string, original: T
 	if (original.largeOriginalJpegBytes) {
 		await uploadAttachment(imageOriginalKey, original.largeOriginalJpegBytes, "image/jpeg")
 	}
+	await fillTopicVideoImageSizes(podcastEpisodeId, imageHash, original.jpegBytes)
 	return imageHash
 }
 
 /**
- * Returns the keys of a film image's two files: the jpeg at the film's size, then its larger original.
+ * Returns the keys of a film poster, its larger original and every responsive copy.
  */
-export function toTopicVideoImageObjectKeys(podcastEpisodeId: string, imageHash: string): [string, string] {
+export function toTopicVideoImageObjectKeys(
+	podcastEpisodeId: string,
+	imageHash: string,
+): [string, string, ...string[]] {
 	return [
 		toTopicVideoImageKey(podcastEpisodeId, imageHash),
 		toTopicVideoImageLargeOriginalKey(podcastEpisodeId, imageHash),
+		...toTopicVideoImageSizeKeys(podcastEpisodeId, imageHash),
 	]
 }
 

@@ -26,6 +26,7 @@ export type ApiClientSettings = {
 	showMessage?: (message: string) => void
 	headers?: (request?: ApiRequestContext) => Record<string, string> | Promise<Record<string, string>>
 	credentials?: RequestCredentials
+	beginRead?: (input: RequestInfo | URL) => ((response: Response) => Promise<boolean>) | undefined
 	onUnauthorized?: () => void
 	// what a write rejected for the Terms does: the app opens its acceptance dialog and says how it closed. an
 	// accepted dialog sends the write again, and a dismissed one returns the rejection to the caller
@@ -232,6 +233,7 @@ function toConfiguredApiClient(settings: ApiClientSettings): ApiClient {
 async function fetchWithSettings(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
 	// await the configured headers only if an app configured them
 	const settings = apiClientSettings
+	const acceptResponse = (init.method ?? "GET").toUpperCase() === "GET" ? settings.beginRead?.(input) : undefined
 	const headers = new Headers(init.headers)
 	const configuredHeaders = settings.headers ? await settings.headers({ credentials: init.credentials }) : {}
 	for (const [name, value] of Object.entries(configuredHeaders)) {
@@ -243,7 +245,20 @@ async function fetchWithSettings(input: RequestInfo | URL, init: RequestInit = {
 	// a call aborted while its headers were read never leaves the client
 	init.signal?.throwIfAborted()
 	const credentials = settings.credentials ?? init.credentials
-	return fetchAndHandleRejections(input, { ...init, headers, credentials })
+	const options = { ...init, headers, credentials }
+	const response = await fetchAndHandleRejections(input, options)
+	if (!acceptResponse || !response.ok || (await acceptResponse(response))) {
+		return response
+	}
+
+	// The session cookie changed between reads. Retry once and discard any remaining mismatch.
+	await response.body?.cancel()
+	const retry = await fetchAndHandleRejections(input, { ...options, cache: "no-store" })
+	if (retry.ok && !(await acceptResponse(retry))) {
+		await retry.body?.cancel()
+		throw new Error("The account changed during the read")
+	}
+	return retry
 }
 
 // fetch a request, report a 401 and a 426 to the app, and send a write rejected for the Terms again once they are

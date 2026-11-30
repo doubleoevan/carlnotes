@@ -72,7 +72,7 @@ export const TwoPages: Story = {
 		// the page shows its six cards, the two off the page are hidden, and the page buttons sit under them
 		await expect(canvas.getAllByRole("link", { name: /^Open Topic/ })).toHaveLength(CARDS_PAGE_SIZE)
 		await expect(canvas.getAllByRole("link", { name: /^Open Topic/, hidden: true })).toHaveLength(8)
-		await expect(canvas.getByRole("navigation", { name: "Featured Topics pages" })).toBeInTheDocument()
+		await expect(canvas.getByRole("navigation", { name: "Signature topics pages" })).toBeInTheDocument()
 	},
 }
 
@@ -80,7 +80,7 @@ export const TwoPages: Story = {
 export const Empty: Story = {
 	args: { rows: [] },
 	play: async ({ canvas }) => {
-		await expect(canvas.queryByText("Featured Topics")).toBeNull()
+		await expect(canvas.queryByText("Signature topics")).toBeNull()
 	},
 }
 

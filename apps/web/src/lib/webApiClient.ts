@@ -1,5 +1,8 @@
 // how the web app configures the shared api client: where its requests go, and how a client error reaches the user
+
 import { type ApiClientSettings, configureApiClient } from "@carlnotes/client/apiClient"
+import { authClient } from "@carlnotes/client/authClient"
+import { HOME_SESSION_READ_PATHS, HOME_VIEWER_HEADER, toHomeViewerKey } from "@carlnotes/contracts/pageReadRequests"
 import { requestTermsAcceptance } from "@carlnotes/core/stores/termsAcceptanceStore"
 import { toast } from "sonner"
 
@@ -36,5 +39,54 @@ export function configureWebApiClient(): void {
 	// only a server render reads the setting. the test is on window and not a createIsomorphicFn, because the MCP views'
 	// bundle is built without the compiler that removes a server side, and would run it in the browser
 	const apiBaseUrl = typeof window === "undefined" ? toServerApiBaseUrl(process.env.API_ORIGIN) : ""
-	configureApiClient(toWebApiClientSettings(apiBaseUrl))
+	configureApiClient({
+		...toWebApiClientSettings(apiBaseUrl),
+		beginRead: typeof window === "undefined" ? undefined : beginHomeRead,
+	})
+}
+
+type HomeSession = { isPending: boolean; data?: { user: { id: string } } | null }
+
+// Bind the response, including a retry, to the account that started the query.
+function beginHomeRead(input: RequestInfo | URL): ((response: Response) => Promise<boolean>) | undefined {
+	const url = new URL(input instanceof Request ? input.url : input.toString(), window.location.origin)
+	if (!HOME_SESSION_READ_PATHS.some((path) => path === url.pathname)) {
+		return
+	}
+	return bindHomeSessionIdentity(readHomeSessionIdentity)
+}
+
+/** A retry may refresh the data only while its original query still belongs to the same account. */
+export function bindHomeSessionIdentity(
+	readSessionIdentity: () => Promise<string | undefined>,
+): (response: Response) => Promise<boolean> {
+	const initialSessionIdentity = readSessionIdentity()
+	return async (response) => {
+		const [initial, current] = await Promise.all([initialSessionIdentity, readSessionIdentity()])
+		if (initial !== current || initial === undefined) {
+			await response.body?.cancel()
+			throw new DOMException("The account changed during the read", "AbortError")
+		}
+		return response.headers.get(HOME_VIEWER_HEADER) === initial
+	}
+}
+
+async function readHomeSessionIdentity(): Promise<string | undefined> {
+	const atom = authClient().$store.atoms.session
+	if (!atom) {
+		return undefined
+	}
+	let state = atom.get() as HomeSession
+	if (state.isPending) {
+		state = await new Promise<HomeSession>((resolve) => {
+			const unsubscribe = atom.listen((value: unknown) => {
+				const next = value as HomeSession
+				if (!next.isPending) {
+					unsubscribe()
+					resolve(next)
+				}
+			})
+		})
+	}
+	return toHomeViewerKey(state.data?.user.id ?? null)
 }

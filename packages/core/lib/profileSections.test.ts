@@ -116,7 +116,7 @@ test("the films dialog holds twelve featured items, the featured films first, an
 
 test("only the person's own action menu offers the featured items, Featured films right before Featured podcasts", () => {
 	const ownOptionLabels = toProfileRankedNouns(true).map((rankedNoun) => PROFILE_RANK_OPTION_LABELS[rankedNoun])
-	expect(ownOptionLabels).toEqual(["Featured topics", "Featured films", "Featured podcasts", "Featured posts"])
+	expect(ownOptionLabels).toEqual(["Signature topics", "Signature films", "Signature podcasts", "Signature posts"])
 	expect(toProfileRankedNouns(false)).toEqual([])
 })
 
@@ -145,7 +145,7 @@ test("a profile's card sections end with the Topic Posts, with no second Topic P
 		"profilePodcastEpisodes",
 		"profileTopicPosts",
 	])
-	expect(PROFILE_SECTIONS.profileTopicPosts.title).toBe("Featured Posts")
+	expect(PROFILE_SECTIONS.profileTopicPosts.title).toBe("Signature posts")
 })
 
 test("the posts dialog has no limit and words itself for posts, on a profile and on the home", () => {
@@ -155,5 +155,5 @@ test("the posts dialog has no limit and words itself for posts, on a profile and
 	// the profile's words and the home's
 	expect(toProfileRankDialogLabels("posts")).toMatchObject({ title: "Featured posts", addLabel: "Add a post" })
 	expect(toHomeRankDialogLabels("posts")).toMatchObject({ title: "Home posts", emptyText: "No home posts." })
-	expect(HOME_RANK_OPTION_LABELS.posts).toBe("Home posts")
+	expect(HOME_RANK_OPTION_LABELS.posts).toBe("Staff pick posts")
 })

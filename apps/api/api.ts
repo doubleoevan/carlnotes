@@ -4,7 +4,6 @@ import { signupGatePayload } from "@carlnotes/contracts/payloads"
 import { topicFeedQuery } from "@carlnotes/contracts/routeShapes"
 import { GATE_COOKIE_NAME } from "@carlnotes/contracts/signupGate"
 import { toDeviceProperties } from "@carlnotes/contracts/userAgent"
-import { cacheJson } from "@carlnotes/db/redis"
 import { appUrl } from "@carlnotes/server/appUrl"
 import { zValidator } from "@hono/zod-validator"
 import { isAPIError } from "better-auth/api"
@@ -17,13 +16,13 @@ import { adminBlocksRoute } from "./adminBlocks"
 import { appSignupGateRoute } from "./appSignupGate"
 import { auth, MCP_RESOURCE_URL } from "./auth"
 import { AVATAR_UPLOAD_PATH, avatarsRoute, TEAM_AVATAR_UPLOAD_PATH } from "./avatarsRoute"
+import { badgesRoute, loadChatMentionCount } from "./badges"
 import { billingRoute } from "./billingRoute"
 import { defaultBodyLimit } from "./bodyLimit"
 import { chatAttachmentsRoute } from "./chat/attachments"
-import { toUnseenChatMentionCountKey } from "./chat/mentions"
 import { NEW_TOPIC_CHAT_PATH, privateChatRoute, TEAM_CHAT_PATH, TOPIC_CHAT_PATH } from "./chat/privateChat"
 import { chatRoomRoute, TEAM_ROOM_PATH, TOPIC_ROOM_PATH } from "./chat/roomRoute"
-import { countUnseenChatMentions, loadChatRooms } from "./chat/rooms"
+import { loadChatRooms } from "./chat/rooms"
 import { VOICE_TRANSCRIPTION_PATH, voiceRoute } from "./chat/voiceRoute"
 import { countsRoute } from "./counts/countsRoute"
 import { type AppEnv, currentUser } from "./currentUser"
@@ -107,9 +106,6 @@ const PASSWORD_RESET_REQUEST_PATH = "/request-password-reset"
 
 // the mcp plugin's authorize endpoint. it shows the consent page only when the request sends prompt=consent
 const MCP_AUTHORIZE_PATH = "/oauth2/authorize"
-
-// how long the unseen chat mention count is served from Redis
-const UNSEEN_CHAT_MENTION_COUNT_TTL_MS = 10_000
 
 // the base path that every api route comes after
 const API_BASE_PATH = "/api"
@@ -235,14 +231,7 @@ export const apiRoute = new Hono<AppEnv>()
 	// the unseen chat mention count alone, from one indexed select that Redis caches briefly
 	.get("/rooms/mention-count", async (context) => {
 		const userId = currentUser(context)
-		const unseenChatMentionCount = userId
-			? await cacheJson({
-					key: toUnseenChatMentionCountKey(userId),
-					ttlMs: UNSEEN_CHAT_MENTION_COUNT_TTL_MS,
-					load: () => countUnseenChatMentions(userId),
-				})
-			: 0
-		return context.json({ count: unseenChatMentionCount })
+		return context.json({ count: userId ? await loadChatMentionCount(userId) : 0 })
 	})
 	// public: a signed-out visitor gets home and popular, just no "yours"
 	.get(
@@ -262,6 +251,7 @@ export const apiRoute = new Hono<AppEnv>()
 	.route("/", topicMemoriesRoute)
 	.route("/", topicImagesRoute)
 	.route("/", podcastEpisodeImagesRoute)
+	.route("/", badgesRoute)
 	// the home catalog and its ordering share the API origin
 	.route("/", homeRoute)
 	.route("/", podcastEpisodeHomeOrderRoute)

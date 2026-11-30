@@ -114,7 +114,10 @@ test("a seen mark clears the user's cached read and reports each Comment by its 
 		analyticsProperties: ANALYTICS_PROPERTIES,
 	})
 	expect(seenCount).toBe(2)
-	expect(deleteRedisKeysSpy).toHaveBeenCalledWith("unseen-comment-mentions:user-ava")
+	expect(deleteRedisKeysSpy).toHaveBeenCalledWith(
+		"unseen-comment-mentions:user-ava",
+		"versioned-unseen-comment-mentions:user-ava",
+	)
 
 	// one event for each, with ids and no username or text
 	expect(trackEventSpy.mock.calls).toEqual([

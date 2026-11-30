@@ -2,14 +2,16 @@
 import { afterEach, expect, test } from "bun:test"
 import { FREE_USER_ACCESS_ROW, restoreConnectionPool, type SentQuery, stubConnectionPool } from "./connectionPoolStub"
 import { loadNoteBadges, toUnreadEdits } from "./noteBadges"
+import { restoreRedisClient, stubRedisClient } from "./redisClientStub"
 
 // the times the rules are compared against
 const EARLIER = new Date("2026-08-30T10:00:00Z")
 const LATER = new Date("2026-08-30T11:00:00Z")
 
-// put the connection pool back after each test
+// Restore the readers after each test.
 afterEach(() => {
 	restoreConnectionPool()
+	restoreRedisClient()
 })
 
 // a note nobody has edited has nothing to view
@@ -68,6 +70,8 @@ function toBadgeQueryRows(sentQuery: SentQuery): unknown[] {
 
 // a teammate's edit after the read is one unread edit, and their comments since the read count one by one
 test("a note edited and commented on by a teammate badges both counts", async () => {
+	// An empty cache exercises the note and comment queries on every run.
+	stubRedisClient()
 	const sentQueries = stubConnectionPool(toBadgeQueryRows)
 	expect(await loadNoteBadges("u1")).toEqual([
 		{

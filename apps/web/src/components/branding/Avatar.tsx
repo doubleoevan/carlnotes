@@ -27,7 +27,14 @@ export function Avatar({
 	return (
 		<span className={cn(AVATAR_CLASS, "size-8", className)}>
 			{siteImageUrl && imageUrl !== brokenImageUrl ? (
-				<img src={siteImageUrl} alt="" onError={() => setBrokenImageUrl(imageUrl)} className="size-full object-cover" />
+				<img
+					loading="lazy"
+					decoding="async"
+					src={siteImageUrl}
+					alt=""
+					onError={() => setBrokenImageUrl(imageUrl)}
+					className="size-full object-cover"
+				/>
 			) : (
 				<AvatarInitials ownerId={ownerId} name={name} />
 			)}

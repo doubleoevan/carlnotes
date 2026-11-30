@@ -1,18 +1,28 @@
+import { fetchPodcastEpisode } from "@carlnotes/client/podcastEpisodeClient"
+import type { PodcastEpisode } from "@carlnotes/contracts/podcast"
 // the web's button that opens a podcast episode's film: a film card's play button over the card's image, a row's Video
 // pill, or the play button over the film's poster, and the Video dialog its press opens
+import { toTopicVideoImageUrls } from "@carlnotes/contracts/topicImages"
 import { IDLE_PODCAST_EPISODE_PILL_CLASS } from "@carlnotes/core/components/PodcastEpisodePill"
 import {
 	type PodcastEpisodeVideoButtonElements,
 	type PodcastEpisodeVideoButtonProps,
 	PodcastEpisodeVideoButton as SharedPodcastEpisodeVideoButton,
 } from "@carlnotes/core/components/PodcastEpisodeVideoButton"
+import {
+	cancelPreparedPodcastEpisode,
+	preparePodcastEpisodeSource,
+} from "@carlnotes/core/stores/podcastEpisodePreparation"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { Clapperboard, Play } from "lucide-react"
 import type { ComponentProps } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
+import { canPrepareMediaFromSummary, preconnectMedia } from "@/lib/preconnectMedia"
 import { CARD_GLOW_CLASS, PLAY_BUTTON_CLASS } from "@/lib/styleClasses"
 import { captureFilmVisitEvent } from "@/lib/visitAnalytics"
+import { prepareTopicVideoElement } from "@/stores/topicVideoElement"
 import { PodcastEpisodePlayButton } from "./PodcastEpisodePlayButton"
-import { TopicVideoDialog } from "./TopicVideoDialog"
+import { preloadTopicVideoDialog, TopicVideoDialog } from "./ReturnedTopicVideoDialog"
 
 const ELEMENTS: PodcastEpisodeVideoButtonElements = { Button: VideoButton }
 
@@ -47,12 +57,67 @@ function VideoButton({
 	onPress,
 	onDialogClose,
 }: ComponentProps<PodcastEpisodeVideoButtonElements["Button"]>) {
+	const [pressedRead, setPressedRead] = useState<Promise<PodcastEpisode | null>>()
+	const pending = useRef<{ episodeId: string; controller: AbortController; press?: symbol } | undefined>(undefined)
+	const releasePending = useCallback(() => {
+		const request = pending.current
+		if (!request) {
+			return
+		}
+		pending.current = undefined
+		request.controller.abort()
+		if (request.press) {
+			cancelPreparedPodcastEpisode(request.episodeId, request.press)
+		}
+	}, [])
+	useEffect(() => {
+		const episodeId = podcastEpisode.id
+		return () => {
+			if (pending.current?.episodeId === episodeId) {
+				releasePending()
+			}
+		}
+	}, [podcastEpisode.id, releasePending])
+	const handlePress = () => {
+		if (
+			canPrepareMediaFromSummary &&
+			shouldPlayOnLoad &&
+			podcastEpisode.video?.videoUrl === `/api/episodes/${podcastEpisode.id}/video.mp4`
+		) {
+			prepareTopicVideoElement()
+			const press = preparePodcastEpisodeSource(podcastEpisode.id, "video", podcastEpisode.video.videoUrl)
+			pending.current?.controller.abort()
+			const controller = new AbortController()
+			pending.current = { episodeId: podcastEpisode.id, controller, press }
+			setPressedRead(
+				fetchPodcastEpisode(podcastEpisode.id, { signal: controller.signal })
+					.catch(() => null)
+					.then((episode) => {
+						if (!episode?.video && pending.current?.controller === controller) {
+							releasePending()
+						}
+						return episode
+					}),
+			)
+		}
+		onPress()
+	}
+	const handleClose = () => {
+		releasePending()
+		setPressedRead(undefined)
+		onDialogClose()
+	}
+	const prefetch = () => {
+		preconnectMedia()
+		preloadTopicVideoDialog()
+	}
 	const dialog = isDialogOpen && (
 		<TopicVideoDialog
 			podcastEpisodeId={podcastEpisode.id}
 			title={dialogTitle}
 			shouldPlayOnLoad={shouldPlayOnLoad}
-			onClose={onDialogClose}
+			pressedRead={pressedRead}
+			onClose={handleClose}
 		/>
 	)
 
@@ -60,7 +125,14 @@ function VideoButton({
 	if (size === "pill") {
 		return (
 			<>
-				<button type="button" onClick={onPress} className={IDLE_PODCAST_EPISODE_PILL_CLASS}>
+				<button
+					type="button"
+					onFocus={prefetch}
+					onMouseEnter={prefetch}
+					onTouchStart={prefetch}
+					onClick={handlePress}
+					className={IDLE_PODCAST_EPISODE_PILL_CLASS}
+				>
 					<Clapperboard className="size-3" strokeWidth={2.5} />
 					{label}
 				</button>
@@ -75,15 +147,32 @@ function VideoButton({
 		return (
 			<>
 				<button
+					onMouseEnter={prefetch}
+					onFocus={prefetch}
+					onTouchStart={prefetch}
 					type="button"
 					aria-label={label}
-					onClick={onPress}
+					onClick={handlePress}
 					className={cn(
 						"group relative grid aspect-video w-30 shrink-0 cursor-pointer place-items-center overflow-hidden rounded-xs bg-hero",
 						CARD_GLOW_CLASS,
 					)}
 				>
-					{posterUrl && <img src={posterUrl} alt="" className="absolute inset-0 size-full object-contain" />}
+					{posterUrl && (
+						<img
+							src={toTopicVideoImageUrls(posterUrl).list.url}
+							srcSet={
+								toTopicVideoImageUrls(posterUrl).list.url +
+								" 1x, " +
+								toTopicVideoImageUrls(posterUrl).list.url2x +
+								" 2x"
+							}
+							loading="lazy"
+							decoding="async"
+							alt=""
+							className="absolute inset-0 size-full object-contain"
+						/>
+					)}
 					<span className={cn(PLAY_BUTTON_CLASS, "relative size-9 group-hover:bg-primary/90")}>
 						<Play className="size-4 fill-current" />
 					</span>
@@ -100,11 +189,12 @@ function VideoButton({
 		<>
 			<div className="pointer-events-none absolute inset-x-0 top-0 grid aspect-[3/2] place-items-center">
 				<PodcastEpisodePlayButton
+					onMouseEnter={prefetch}
 					podcastEpisode={podcastEpisode}
 					size="lg"
 					label={label}
 					isPlaying={false}
-					onPress={onPress}
+					onPress={handlePress}
 					className={TOPIC_VIDEO_CARD_PLAY_BUTTON_CLASS}
 				/>
 			</div>

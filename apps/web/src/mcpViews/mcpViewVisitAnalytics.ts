@@ -3,7 +3,7 @@
 // @/lib/visitAnalytics
 import type * as visitAnalytics from "@/lib/visitAnalytics"
 
-export const startVisitAnalytics: typeof visitAnalytics.startVisitAnalytics = () => {}
+export const startVisitAnalytics: typeof visitAnalytics.startVisitAnalytics = async () => {}
 export const toReportedEvent: typeof visitAnalytics.toReportedEvent = (capturedEvent) => capturedEvent
 export const captureVisit: typeof visitAnalytics.captureVisit = () => {}
 export const captureVisitEvent: typeof visitAnalytics.captureVisitEvent = () => {}

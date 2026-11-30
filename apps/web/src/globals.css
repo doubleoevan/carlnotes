@@ -9,6 +9,34 @@
 /* only a browser with JavaScript */
 @custom-variant scripted (&:is(.scripted *));
 
+/* The open section already pads the area below its last pager. The next heading shares that space. */
+.scripted
+	[data-slot="accordion-item"]:has(
+		> [data-slot="accordion-content"][data-state="open"] > div > [data-slot="pagination"]:last-child
+	)
+	+ [data-slot="accordion-item"],
+.scripted
+	[data-slot="accordion"]:has(
+		> :last-child > [data-slot="accordion-content"][data-state="open"] > div > [data-slot="pagination"]:last-child
+	)
+	+ [data-slot="accordion"]
+	> [data-slot="accordion-item"]:first-child {
+	> h3,
+	> div:first-child > h3 {
+		> [data-slot="accordion-trigger"] {
+			padding-block-start: 0;
+		}
+	}
+}
+
+.scripted
+	[data-slot="table-card"]:has(
+		> [data-slot="table-pagination"]:last-child,
+		> :last-child > [data-slot="table-pagination"]:last-child
+	) {
+	@apply pb-2;
+}
+
 /* only devices that actually hover */
 @custom-variant can-hover (@media (hover: hover));
 

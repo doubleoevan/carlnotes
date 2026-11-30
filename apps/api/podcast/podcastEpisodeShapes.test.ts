@@ -108,6 +108,8 @@ test("a summary of each topic's latest podcast episode counts its chapters in on
 	expect([...latestPodcastEpisodeSummaryByTopic.keys()]).toEqual(["public-topic"])
 	expect(latestPodcastEpisodeSummaryByTopic.get("public-topic")).toEqual({
 		id: "public-episode",
+		audioUrl: "/api/episodes/public-episode/audio.mp3",
+		video: null,
 		title: "Episode of public-topic",
 		description: "Burrs.",
 		season: 2026,

@@ -6,6 +6,7 @@ import type { CommentMentionsSeenPayload, UnseenCommentMention } from "@carlnote
 import { toCommentPath, toSocialTargetPath, toTopicPostPath } from "@carlnotes/contracts/seo"
 import { type CommentMention, toCommentFirstLine, toMentionedUsernames } from "@carlnotes/contracts/socialText"
 import { type DbHandle, db } from "@carlnotes/db"
+import { readBadgeVersion } from "@carlnotes/db/badgeCache"
 import { toVisibleAuthorFilter } from "@carlnotes/db/contentFilters"
 import { cacheJson } from "@carlnotes/db/redis"
 import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
@@ -31,9 +32,10 @@ const MAX_UNSEEN_COMMENT_MENTIONS = 100
 /**
  * Loads a user's unseen Comment Mentions, newest first, from the cached read or from one query on a miss.
  */
-export function loadUnseenCommentMentions(userId: string): Promise<UnseenCommentMention[]> {
+export async function loadUnseenCommentMentions(userId: string, version?: string): Promise<UnseenCommentMention[]> {
 	return cacheJson({
 		key: toUnseenCommentMentionsKey(userId),
+		version: version ?? (await readBadgeVersion(userId)),
 		ttlMs: UNSEEN_COMMENT_MENTIONS_TTL_MS,
 		load: () => readUnseenCommentMentions(userId),
 	})

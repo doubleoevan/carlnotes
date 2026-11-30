@@ -1,11 +1,11 @@
-import { fetchTopicInviteBadges, sendAcceptInvite, sendDeclineInvite } from "@carlnotes/client/activityClient"
+import { sendAcceptInvite, sendDeclineInvite } from "@carlnotes/client/activityClient"
 import { sendDeleteSubscription, sendSubscriptionEmail, sendTopicSubscription } from "@carlnotes/client/topicClient"
 import type { SubscriptionRow } from "@carlnotes/contracts/activity"
 import {
 	TopicSubscriptionsTable as SharedTopicSubscriptionsTable,
 	type TopicSubscriptionsTableElements,
 } from "@carlnotes/core/components/TopicSubscriptionsTable"
-import { setTopicInviteBadges } from "@carlnotes/core/stores/topicInviteStore"
+import { refreshTopicInviteBadges } from "@carlnotes/core/stores/topicInviteStore"
 import { toast } from "sonner"
 import { UserProfileLink } from "@/components/common/UserProfileLink"
 import { Switch } from "@/components/primitives/switch"
@@ -30,18 +30,11 @@ export function TopicSubscriptionsTable({
 	// an admin reading another user's page sees disabled controls and no delete button
 	isReadOnly?: boolean
 }) {
-	// re-read the waiting invites
-	const updateTopicInviteBadges = (): void => {
-		fetchTopicInviteBadges()
-			.then(setTopicInviteBadges)
-			.catch(() => {})
-	}
-
 	// flip a subscription's active state on the server, or accept a pending invite
 	async function handleActiveChange(row: SubscriptionRow, isActive: boolean): Promise<void> {
 		if (row.inviteId) {
 			await sendAcceptInvite(row.inviteId)
-			updateTopicInviteBadges()
+			refreshTopicInviteBadges()
 			toast(`You are subscribed.\n${NEXT_SCAN_DISCLAIMER}`)
 			onReloadPage()
 			return
@@ -65,7 +58,7 @@ export function TopicSubscriptionsTable({
 	async function handleDelete(row: SubscriptionRow): Promise<void> {
 		if (row.inviteId) {
 			await sendDeclineInvite(row.inviteId)
-			updateTopicInviteBadges()
+			refreshTopicInviteBadges()
 		} else {
 			await sendDeleteSubscription(row.topicId)
 		}

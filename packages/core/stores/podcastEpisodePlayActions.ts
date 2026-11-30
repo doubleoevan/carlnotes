@@ -5,6 +5,7 @@ import { PODCAST_EPISODE_LOAD_FAILED_TEXT } from "../lib/podcastEpisodeCopy"
 import { toChapterAtPosition } from "../lib/podcastEpisodePlayback"
 import { toPlayerChapterPosition } from "./podcastEpisodePlayerState"
 import * as playerStore from "./podcastEpisodePlayerStore"
+import { cancelPreparedPodcastEpisode, preparePodcastEpisodeSource } from "./podcastEpisodePreparation"
 
 /**
  * Toggles the current chapter or plays another from its start.
@@ -37,17 +38,20 @@ export function togglePodcastEpisodeFindingPlayback(podcastEpisode: PodcastEpiso
 /**
  * Toggles a loaded episode or fetches and plays the requested one.
  */
-export async function togglePodcastEpisodePlayback(podcastEpisodeId: string): Promise<void> {
+export async function togglePodcastEpisodePlayback(podcastEpisodeId: string, audioUrl?: string | null): Promise<void> {
 	// toggle the podcast episode that is already loaded
 	if (playerStore.toLoadedPodcastEpisode()?.id === podcastEpisodeId) {
 		playerStore.togglePlayback()
 		return
 	}
-	// reject a fetch superseded by a later player action
+	// The browser starts the file immediately, and a read that loses its race cannot start an old episode.
+	const press = preparePodcastEpisodeSource(podcastEpisodeId, "audio", audioUrl)
 	const version = playerStore.retirePodcastEpisodeRequests()
 	const podcastEpisode = await fetchPlayablePodcastEpisode(podcastEpisodeId)
 	if (podcastEpisode && playerStore.isPodcastEpisodeRequestCurrent(version)) {
 		await playerStore.playPodcastEpisode(podcastEpisode)
+	} else if (press) {
+		cancelPreparedPodcastEpisode(podcastEpisodeId, press)
 	}
 }
 

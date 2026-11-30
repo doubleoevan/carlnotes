@@ -1,12 +1,13 @@
 import type { PodcastEpisodeSummary } from "@carlnotes/contracts/podcast"
 import type { ComponentType, ReactNode } from "react"
 import { togglePodcastEpisodePlayback } from "../stores/podcastEpisodePlayActions"
-import { useIsPodcastEpisodePlaying } from "../stores/podcastEpisodePlayerStore"
+import { useIsPodcastEpisodePlaying, usePodcastEpisodePlayer } from "../stores/podcastEpisodePlayerStore"
 
 export type PodcastEpisodePlayButtonElements = {
 	Button: ComponentType<{
 		children: ReactNode
 		label: string
+		isLoading?: boolean
 		onPress: () => void
 		onHover?: () => void
 		className?: string
@@ -21,6 +22,7 @@ export type PodcastEpisodePlayButtonElements = {
  */
 export function PodcastEpisodePlayButton({
 	podcastEpisode,
+	canPrepareMedia = false,
 	elements: { Button, Icon, Tooltip },
 	size = "sm",
 	className,
@@ -30,6 +32,7 @@ export function PodcastEpisodePlayButton({
 	onPress,
 }: {
 	podcastEpisode: PodcastEpisodeSummary
+	canPrepareMedia?: boolean
 	elements: PodcastEpisodePlayButtonElements
 	size?: "sm" | "default" | "lg"
 	className?: string
@@ -41,6 +44,8 @@ export function PodcastEpisodePlayButton({
 	onPress?: () => void
 }) {
 	const isPodcastEpisodePlaying = useIsPodcastEpisodePlaying(podcastEpisode.id)
+	const { preparingEpisodeId } = usePodcastEpisodePlayer()
+	const isLoading = preparingEpisodeId === podcastEpisode.id
 	const isPlaying = shownIsPlaying ?? isPodcastEpisodePlaying
 
 	// a numbered episode is named by its number, and a recording with none by its title
@@ -49,8 +54,13 @@ export function PodcastEpisodePlayButton({
 	return (
 		<Tooltip podcastEpisode={podcastEpisode}>
 			<Button
-				label={label ?? `${isPlaying ? "Pause" : "Play"} ${recordingName}`}
-				onPress={onPress ?? (() => void togglePodcastEpisodePlayback(podcastEpisode.id))}
+				isLoading={isLoading}
+				label={isLoading ? "Loading podcast episode" : (label ?? `${isPlaying ? "Pause" : "Play"} ${recordingName}`)}
+				onPress={
+					onPress ??
+					(() =>
+						void togglePodcastEpisodePlayback(podcastEpisode.id, canPrepareMedia ? podcastEpisode.audioUrl : undefined))
+				}
 				onHover={onHover}
 				className={className}
 				size={size}

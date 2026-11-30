@@ -68,10 +68,11 @@ export function TopicHeaderImage({ image, name, isPending, editLabel, onEdit }: 
 	const pendingImageClass = isPending && PENDING_IMAGE_CLASS
 	if (!onEdit) {
 		const imageClass = cn(HEADER_IMAGE_CLASS, TOPIC_IMAGE_FRAME_CLASS, pendingImageClass)
-		return <TopicImage image={image} size="page" name={name} className={imageClass} />
+		return <TopicImage priority image={image} size="page" name={name} className={imageClass} />
 	}
 	return (
 		<TopicImageButton
+			priority
 			image={image}
 			size="page"
 			name={name}

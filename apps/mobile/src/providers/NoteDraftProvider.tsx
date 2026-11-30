@@ -1,4 +1,3 @@
-import { useNoteBadges } from "@carlnotes/core/hooks/useNoteBadges"
 import { focusManager, onlineManager } from "@tanstack/react-query"
 import { useEffect } from "react"
 import { activateNoteDraftAccount, useNoteDraftStore } from "@/noteDraftStorage"
@@ -7,7 +6,6 @@ import { activateNoteDraftAccount, useNoteDraftStore } from "@/noteDraftStorage"
  * Connects account-owned draft recovery to native foreground and network events.
  */
 export function NoteDraftProvider({ userId }: { userId: string | null }) {
-	useNoteBadges(userId)
 	const store = useNoteDraftStore()
 	useEffect(() => {
 		void activateNoteDraftAccount(userId)

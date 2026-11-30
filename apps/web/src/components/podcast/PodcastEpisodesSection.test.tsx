@@ -24,7 +24,7 @@ function toPodcastEpisodeSummary(episodeNumber: number): PodcastEpisodeSummary {
 // the start of the classes of a card that ends at its last row, and the class that keeps a paginated card's space
 // with JavaScript, neither of which the markup escapes
 const ONE_PAGE_CARD_MARKER = "overflow-hidden pb-0"
-const SCRIPTED_PAGINATION_CARD_MARKER = "scripted:pb-4"
+const SCRIPTED_PAGINATION_CARD_MARKER = "scripted:overflow-visible"
 
 test("sixty episodes render the first fifty rows, five visible with JavaScript", async () => {
 	const podcastEpisodes = Array.from({ length: 60 }, (_, i) => toPodcastEpisodeSummary(i + 1))

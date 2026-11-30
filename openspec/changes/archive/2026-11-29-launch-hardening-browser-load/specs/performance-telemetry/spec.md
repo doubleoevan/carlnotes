@@ -3,8 +3,8 @@
 ### Requirement: A cached route has a query budget
 
 Each cached route SHALL have a test that requests it twice against a stubbed pool and a fake Redis and asserts the
-second request's statement count stays at or under the route's budget: `GET /api/rooms/mention-count` and `GET
-/api/topics/:id?poll=1`, which read through the Redis cache, `GET /api/topic-feed` for a visitor, whose section order
+second request's statement count stays at or under the route's budget: `GET /api/rooms/mention-count` checks one
+indexed badge version, `GET /api/topics/:id?poll=1` reads through the Redis cache, `GET /api/topic-feed` for a visitor, whose section order
 reads through the Redis cache, `GET /api/topics/:id`, whose user access and topic role read once through the request
 memo, each page read for a visitor, whose second request sends no statement, and the film, discussion, and Scan status
 reads, whose second request sends none. A change that bypasses a cached read SHALL fail its route's budget test. `GET
@@ -50,7 +50,7 @@ for a visitor's layout, the session read.
 #### Scenario: A warm badges read stays inside its budget
 
 - **WHEN** the budget test requests `GET /api/badges` twice with no write in between
-- **THEN** the second request's statement count is at or under the route's budget
+- **THEN** the warm request issues exactly one indexed read of the current badge versions and no other SQL, including for an admin
 
 #### Scenario: A fourth layout request fails the budget
 

@@ -5,13 +5,11 @@ import { toTopicPageEditablePodcastEpisodes, toTopicVideoEditableImage } from "@
 import { type FeaturedOrderMove, toHomeRankDialogLabels } from "@carlnotes/core/lib/rankDialog"
 import { REQUEST_FAILED_TEXT } from "@carlnotes/core/lib/sessionCopy"
 import { toast } from "sonner"
-import { ProfileRankDialog, RankDialog } from "@/components/common/RankDialog"
+import { EditImageDialog, ProfileRankDialog, RankDialog, ShareTopic } from "@/components/common/pageDialogs"
 import { EditPodcastEpisodeDialog } from "@/components/podcast/EditPodcastEpisodeDialog"
-import { ShareTopic } from "@/components/share/ShareTopic"
 import { AddTopicToTeamDialog } from "@/components/team/AddTopicToTeamDialog"
+import { EditTopicModal } from "@/components/topic/TopicEditorChoiceDialog"
 import { DeleteTopicDialog } from "./DeleteTopicDialog"
-import { EditImageDialog } from "./EditImageDialog"
-import { EditTopicModal } from "./EditTopicModal"
 import { TopicEditorChoiceDialog } from "./TopicEditorChoiceDialog"
 
 // the topic page's dialogs, one open at a time

@@ -110,13 +110,13 @@ test("a visitor's home shows the headline, how it works, and the home topic and 
 	expect(homePageHtml).toContain("How it works")
 })
 
-test("a visitor's home shows Featured posts with its card, and no section that holds no card", async () => {
+test("a visitor's home shows Staff pick posts with its card, and no section that holds no card", async () => {
 	const homePageHtml = await renderHomePage()
-	expect(homePageHtml).toContain("Featured posts")
+	expect(homePageHtml).toContain("Staff pick posts")
 	expect(homePageHtml).toContain('href="/topics/topic-1/espresso-machines/posts/post-1/dialing-in-a-new-grinder"')
 
 	// the payload holds no podcast episode, so neither podcast section shows
-	expect(homePageHtml).not.toContain("Featured podcasts")
+	expect(homePageHtml).not.toContain("Staff pick podcasts")
 	expect(homePageHtml).not.toContain("New podcasts this week")
 
 	// a week with no new film and no new post shows neither of their sections
@@ -133,12 +133,12 @@ test("a visitor's home shows its sections in order, each week's new cards right 
 
 	// each section's title, where the html writes it as a section's button
 	const sectionTitles = [
-		"Featured topics",
-		"Featured films",
+		"Staff pick topics",
+		"Staff pick films",
 		"New films this week",
-		"Featured podcasts",
+		"Staff pick podcasts",
 		"New podcasts this week",
-		"Featured posts",
+		"Staff pick posts",
 		"New posts this week",
 	]
 	const titleIndexes = sectionTitles.map((sectionTitle) => homePageHtml.indexOf(`>${sectionTitle}<`))

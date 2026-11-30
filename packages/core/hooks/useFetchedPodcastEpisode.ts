@@ -8,7 +8,10 @@ export type FetchedPodcastEpisodeState = { podcastEpisode: PodcastEpisode | null
 /**
  * Fetches a podcast episode by id for a surface that has only its summary, such as the Video dialog.
  */
-export function useFetchedPodcastEpisode(podcastEpisodeId: string): FetchedPodcastEpisodeState {
+export function useFetchedPodcastEpisode(
+	podcastEpisodeId: string,
+	pressedRead?: Promise<PodcastEpisode | null>,
+): FetchedPodcastEpisodeState {
 	// the fetch for the current id, kept under that id so a changed id never shows the previous podcast episode
 	const [fetchedState, setFetchedState] = useState<FetchedPodcastEpisodeState & { podcastEpisodeId: string }>({
 		podcastEpisodeId,
@@ -19,7 +22,7 @@ export function useFetchedPodcastEpisode(podcastEpisodeId: string): FetchedPodca
 	// fetch the podcast episode, and drop a result that settles after the fetch is aborted
 	useEffect(() => {
 		const controller = new AbortController()
-		void fetchPodcastEpisode(podcastEpisodeId, { signal: controller.signal })
+		void (pressedRead ?? fetchPodcastEpisode(podcastEpisodeId, { signal: controller.signal }))
 			.catch(() => null)
 			// keep only the current fetch's result
 			.then((podcastEpisode) => {
@@ -28,7 +31,7 @@ export function useFetchedPodcastEpisode(podcastEpisodeId: string): FetchedPodca
 				}
 			})
 		return () => controller.abort()
-	}, [podcastEpisodeId])
+	}, [podcastEpisodeId, pressedRead])
 
 	// nothing until the current id's fetch settles
 	if (fetchedState.podcastEpisodeId !== podcastEpisodeId) {

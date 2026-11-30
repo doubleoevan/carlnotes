@@ -193,7 +193,8 @@ dark band along the bottom. The lower third's espresso plate SHALL keep the titl
 - **WHEN** the worker draws the film image
 - **THEN** the topic image's scene writer SHALL write its scene, and an image model that draws at that size SHALL draw it from a film house
 style prompt. It SHALL be stored under the film's folder as that original and as a 1280 by 720 copy, which the poster
-shows. Its cost SHALL add to the film's cost.
+shows, and in the `page`, `list`, and `thumbnail` sizes, which a smaller frame loads in its place. Its cost SHALL add
+to the film's cost.
 
 #### Scenario: A new film opens on its own image
 
@@ -252,7 +253,8 @@ limit, the one the Topic, Podcast Episode, and Topic Post images share. An uploa
 #### Scenario: An upload is cropped to the frame
 
 - **WHEN** an editor uploads a tall PNG as a film's image
-- **THEN** its center is stored at 1280 by 720 with the origin `uploaded`, and the month's count does not change
+- **THEN** its center is stored at 1280 by 720 with the origin `uploaded`, its three sizes are derived from it, and the
+  month's count does not change
 
 #### Scenario: Someone who may not edit is turned away
 
@@ -1321,3 +1323,92 @@ concurrency setting SHALL stay above 0 on the main queue group, because 0 there 
 
 - **WHEN** a Podcast Episode publishes on a main worker whose film concurrency is 0
 - **THEN** no film workflow is started for it
+
+### Requirement: A film's image is stored in page, list, and thumbnail sizes
+
+Every write that sets a film's own image, its first draw, a regeneration, and an upload, SHALL also derive the
+`page`, `list`, and `thumbnail` sizes from it at 16:9, each at 1x and 2x: 384 by 216, 120 by 68, and 48 by 27 at 1x.
+The six files SHALL be stored in the film's folder under the image's content hash, served at that hash to whoever may
+see the film's Topic, replaced with the image, and deleted with it. The 1280 by 720 copy SHALL stay.
+
+#### Scenario: A new film image stores its sizes
+
+- **WHEN** a film's own image is drawn, regenerated, or uploaded
+- **THEN** object storage holds its original, its 1280 by 720 copy, and six sized files under the image's content hash
+
+#### Scenario: The sizes keep the film's shape
+
+- **WHEN** a film image's sizes are derived
+- **THEN** `page` is 384 by 216 and 768 by 432, `list` is 120 by 68 and 240 by 136, and `thumbnail` is 48 by 27 and
+  96 by 54, and none is drawn at the Topic image's 3:2
+
+#### Scenario: A replaced image's sizes go with it
+
+- **WHEN** an editor uploads a new image for a film
+- **THEN** the new image's sizes are stored with it, and the replaced image's sized files are deleted after the same
+  grace as its 1280 by 720 copy
+
+#### Scenario: A removed film's sizes are deleted
+
+- **WHEN** a Topic's owner removes a Podcast Episode that has a film
+- **THEN** the film image's sized files are deleted with the film's own image, and their urls no longer serve
+
+#### Scenario: A released app keeps the poster
+
+- **WHEN** a mobile build released before the sizes requests a film's poster
+- **THEN** the 1280 by 720 copy is served at the same url as before
+
+### Requirement: A missing size serves the original poster
+
+A request for an authorized size that is absent from storage SHALL return the original 1280 by 720 JPEG. A public
+fallback SHALL have a short cache lifetime. A public, stored size at a versioned URL SHALL be immutable. Private
+and uploader-only responses SHALL use `Cache-Control: private, no-store` for either file.
+
+#### Scenario: A public Topic’s poster is available before its sizes
+
+- **WHEN** a card requests a missing size at the current public image hash
+- **THEN** the response serves the original JPEG with a short cache lifetime, and the same URL serves the WebP once stored
+
+#### Scenario: A stored public size is immutable
+
+- **WHEN** a request names a stored size at the current public image hash
+- **THEN** the response serves the WebP with immutable public cache headers
+
+#### Scenario: Private and unchecked images require fresh authorization
+
+- **WHEN** an authorized reader opens a private poster or its uploader opens an unchecked poster
+- **THEN** both the sized file and its fallback use `Cache-Control: private, no-store`
+
+#### Scenario: An unrecognized hash is not found
+
+- **WHEN** the requested hash matches neither the current image nor an unchecked image the requester may read
+- **THEN** the response is 404
+
+### Requirement: A backfill derives the sizes of every film that has its own image
+
+A one-off backfill SHALL derive the three sizes for every film that has an image of its own, from the film's stored
+image. It SHALL call no model, render no film, and leave every film's render version as it is. It SHALL skip a film
+with no image of its own, and running it again SHALL leave a film that already has its sizes as it is.
+
+#### Scenario: An existing film gets its sizes
+
+- **GIVEN** a film whose own image was stored before the sizes shipped
+- **WHEN** the backfill runs
+- **THEN** the film image's six sized files are stored under its content hash, and its cards load the `page` size
+
+#### Scenario: The backfill resumes with some sizes already present
+
+- **GIVEN** a current film image with four of its six sizes in storage
+- **WHEN** the backfill runs twice
+- **THEN** the first pass writes the two missing sizes and the second writes zero files. The stored originals,
+  poster and existing sized files keep their contents.
+
+#### Scenario: No film is rendered again
+
+- **WHEN** the backfill runs
+- **THEN** no film's render version changes, no re-render starts, and no image model is called
+
+#### Scenario: A film without its own image is skipped
+
+- **WHEN** the backfill reaches a film that shows its Podcast Episode's image
+- **THEN** it stores nothing for that film

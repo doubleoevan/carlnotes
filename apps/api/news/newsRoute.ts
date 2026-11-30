@@ -1,6 +1,7 @@
 // the routes that read the news: the signed-in user's own, and a profile's as anyone may read it
 
 import { newsQuery, profileNewsQuery } from "@carlnotes/contracts/news"
+import { HOME_VIEWER_HEADER, toHomeViewerKey } from "@carlnotes/contracts/pageReadRequests"
 import { db } from "@carlnotes/db"
 import { users } from "@carlnotes/db/schema/users"
 import { zValidator } from "@hono/zod-validator"
@@ -23,6 +24,7 @@ export const newsRoute = new Hono<AppEnv>()
 	.get("/news", socialReadRateLimiter, zValidator("query", newsQuery), async (context) => {
 		// a user's own news needs an account
 		const userId = currentUser(context)
+		context.header(HOME_VIEWER_HEADER, toHomeViewerKey(userId))
 		if (!userId) {
 			return context.json({ error: "Sign in to read your news." }, 401)
 		}

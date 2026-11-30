@@ -520,3 +520,10 @@ its add and update checks in `topicMemoryUpdateSmokeChecks.ts`, and its claim re
 `topicMemoryRepairSmokeChecks.ts`.
 
 Web search reserves a Scan in `ingest/scanSearchResult.ts` before contacting paid providers. Ingest retries reuse its public Resources and cost. Review releases the cached payload after Temporal accepts the result.
+
+## Film poster sizes
+
+`topicVideo/topicVideoImageSizes.ts` fills six 16:9 WebP files from a film's existing poster. The page size is
+384 × 216, the list size 120 × 68 and the thumbnail 48 × 27. Each has a double-density copy. Poster creation,
+regeneration and upload use the same writer. `bun run films:backfill-image-sizes` fills missing copies, skips
+complete sets and preserves the film's render version.

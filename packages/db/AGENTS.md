@@ -420,3 +420,10 @@ Topic memory subject aliases are private to a Topic. `schema/topicMemories.ts` s
 on one line. A thumbs-down with no note rejects every statement of the fact that the Journal groups with the rated one.
 A Journal page item carries the caller's own rating and note from the statement they rated, with that statement's id, so
 a newer statement of the fact never hides them, and a correction on any statement marks the item and reaches the prompt.
+
+## Layout badge caches and film keys
+
+`badgeCache.ts` reads the account and shared badge versions by primary key, plus the reports version for an admin.
+Postgres changes the versions in the same transaction as access or content changes. Redis stores the results.
+
+The film cleanup keys include each poster's page, list and thumbnail WebPs at both densities.

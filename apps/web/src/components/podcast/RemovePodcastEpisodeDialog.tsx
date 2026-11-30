@@ -5,7 +5,7 @@ import {
 } from "@carlnotes/core/components/RemovePodcastEpisodeDialog"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { Trash2 } from "lucide-react"
-import { ConfirmDialog } from "@/components/common/ConfirmDialog"
+import { ConfirmDialog } from "@/components/common/pageDialogs"
 
 /**
  * Adapts shared episode removal to the browser's confirmation dialog.

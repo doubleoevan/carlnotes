@@ -2,18 +2,18 @@
 
 ### Requirement: Carl's hero image loads at the width it shows
 
-The visitor face's hero image SHALL be a webp offered at two widths, so a phone loads the narrower file and a wide
-screen the wider one. The home SHALL request no png for it.
+The visitor hero SHALL offer 320 px and 640 px WebP candidates and advertise its rendered width at each layout
+breakpoint. The browser SHALL select by rendered width and device pixel ratio. The home SHALL request no PNG for it.
 
-#### Scenario: A phone loads the narrower file
+#### Scenario: The same phone viewport at two densities
 
-- **WHEN** a visitor opens `/` on a phone
-- **THEN** the hero image loads the narrower webp, and no png is requested for it
+- **WHEN** a visitor opens a cold home page at 375 CSS px with the hero about 148 CSS px wide
+- **THEN** the browser selects 320 px at 2× and 640 px at 3×
 
-#### Scenario: A wide screen loads the wider file
+#### Scenario: The same desktop viewport at two densities
 
-- **WHEN** a visitor opens `/` on a screen 1280 pixels wide
-- **THEN** the hero image loads the wider webp
+- **WHEN** a visitor opens a cold home page at 1280 CSS px with the hero about 243 CSS px wide
+- **THEN** the browser selects 320 px at 1× and 640 px at 2×
 
 ## MODIFIED Requirements
 

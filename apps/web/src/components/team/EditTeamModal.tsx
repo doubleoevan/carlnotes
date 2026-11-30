@@ -14,7 +14,7 @@ import { type PendingInvite, TeamInviteFields } from "@/components/invite/TeamIn
 import { Button } from "@/components/primitives/button"
 import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@/components/primitives/dialog"
 import { createTeamForInviteLink, saveTeam } from "@/components/team/saveTeam"
-import { EditTopicModal } from "@/components/topic/EditTopicModal"
+import { EditTopicModal } from "@/components/topic/TopicEditorChoiceDialog"
 import { useObjectUrl } from "@/hooks/useObjectUrl"
 import { TEAM_FIELD_ELEMENTS } from "./TeamFields"
 

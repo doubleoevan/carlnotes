@@ -1,26 +1,26 @@
-import { fetchTopicInviteBadges } from "@carlnotes/client/activityClient"
-import { fetchChatMentionCount, fetchChatRooms } from "@carlnotes/client/chatRoomClient"
-import { fetchOpenReportCount } from "@carlnotes/client/reportClient"
+import { fetchBadges } from "@carlnotes/client/badgeClient"
+import { fetchChatRooms } from "@carlnotes/client/chatRoomClient"
 import { useEffect } from "react"
 import { isFocusedAndOnline, subscribeToFocusAndOnline } from "../lib/focusAndOnline"
 import { startUpdateBadgePoll } from "../lib/updateBadgePoll"
 import { toCurrentChatAccountGuard } from "../stores/chatConversationStore"
 import { markChatRoomsLoadFailed, setChatRooms } from "../stores/chatRoomStore"
+import { beginCommentMentionsRead, setCommentMentions } from "../stores/commentMentionStore"
+import { resetNoteBadges } from "../stores/noteBadgeStore"
 import { setOpenReportCount } from "../stores/openReportStore"
-import { setTopicInviteBadges } from "../stores/topicInviteStore"
+import { beginTopicInviteBadgeRead, setTopicInviteBadges } from "../stores/topicInviteStore"
+import { beginNoteBadgeRead } from "./useNoteBadges"
 
 /**
  * Polls the chat mention count, the waiting topic invitations, and an admin's open report count for the signed-in
  * account, using Query's browser or native foreground and connectivity adapters, and reloads the chat rooms when the
  * mention count changes.
  */
-export function useUpdateBadges(
-	userId: string | null | undefined,
-	isAdmin: boolean,
-	reloadChatRooms: () => void,
-): void {
+export function useUpdateBadges(userId: string | null | undefined, reloadChatRooms: () => void): void {
 	useEffect(() => {
-		// clear the previous account's invite badges and open report count
+		// Reset every account-owned list before starting the new account's poll.
+		resetNoteBadges(userId ?? null)
+		setCommentMentions([])
 		setTopicInviteBadges([])
 		setOpenReportCount(0)
 		if (!userId) {
@@ -30,14 +30,21 @@ export function useUpdateBadges(
 			isActive: isFocusedAndOnline,
 			subscribe: subscribeToFocusAndOnline,
 			isCurrentAccount: toCurrentChatAccountGuard(),
-			fetchChatMentionCount,
-			fetchTopicInviteBadges,
-			fetchOpenReportCount: isAdmin ? fetchOpenReportCount : undefined,
+			fetchBadges,
 			onChatMentionCountChange: reloadChatRooms,
-			onTopicInviteBadges: setTopicInviteBadges,
-			onOpenReportCount: setOpenReportCount,
+			beginBadgesRead: () => {
+				const applyNotes = beginNoteBadgeRead(userId)
+				const applyMentions = beginCommentMentionsRead()
+				const applyInvites = beginTopicInviteBadgeRead()
+				return (badges) => {
+					applyNotes(badges.notes.badges)
+					applyMentions(badges.mentions.commentMentions)
+					applyInvites(badges.topicInvites)
+					setOpenReportCount(badges.reports?.openReportCount ?? 0)
+				}
+			},
 		})
-	}, [userId, isAdmin, reloadChatRooms])
+	}, [userId, reloadChatRooms])
 }
 
 /**

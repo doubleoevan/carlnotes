@@ -1,3 +1,4 @@
+import type { PodcastEpisode } from "@carlnotes/contracts/podcast"
 import {
 	TopicVideoDialog as SharedTopicVideoDialog,
 	type TopicVideoDialogElements,
@@ -30,6 +31,7 @@ const elements: TopicVideoDialogElements = {
 export function TopicVideoDialog(props: {
 	podcastEpisodeId: string
 	title: string
+	pressedRead?: Promise<PodcastEpisode | null>
 	shouldPlayOnLoad?: boolean
 	onClose: () => void
 }) {

@@ -40,7 +40,7 @@ type PagedCardsSectionProps<Row> = {
 	section: CardSection<Row>
 	rows: Row[]
 	action?: ReactNode
-	renderCard: (row: Row) => ReactNode
+	renderCard: (row: Row, visibleIndex: number | null) => ReactNode
 	elements: CardsSectionElements
 }
 
@@ -96,7 +96,7 @@ function CardsSection<Row>({
 			<Grid>
 				{rows.map((row, index) => (
 					<Cell key={section.toRowKey(row)} isOnPage={isOnPage(index)}>
-						{renderCard(row)}
+						{renderCard(row, isOnPage(index) ? (isPagedOnServer ? index : index - pageStartIndex) : null)}
 					</Cell>
 				))}
 			</Grid>

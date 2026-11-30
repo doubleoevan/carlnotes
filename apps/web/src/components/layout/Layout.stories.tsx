@@ -1,7 +1,6 @@
+import { fetchBadges } from "@carlnotes/client/badgeClient"
 // the app shell every page renders in: the header, the search bar, the routed page, the footer, and the chat pill
-import { fetchTopicInviteBadges } from "@carlnotes/client/activityClient"
-import { fetchChatMentionCount, fetchChatRooms } from "@carlnotes/client/chatRoomClient"
-import { fetchNoteBadges } from "@carlnotes/client/noteClient"
+import { fetchChatRooms } from "@carlnotes/client/chatRoomClient"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
 import { createRootRoute, createRoute } from "@tanstack/react-router"
 import { mocked } from "storybook/test"
@@ -14,9 +13,12 @@ import { Layout } from "./Layout"
 // the chat panel's badge poll for a signed-in user, with nothing waiting
 function mockEmptyBadgePoll(): void {
 	mocked(fetchChatRooms).mockResolvedValue([])
-	mocked(fetchChatMentionCount).mockResolvedValue(0)
-	mocked(fetchNoteBadges).mockResolvedValue([])
-	mocked(fetchTopicInviteBadges).mockResolvedValue([])
+	mocked(fetchBadges).mockResolvedValue({
+		chat: { count: 0 },
+		topicInvites: [],
+		notes: { badges: [] },
+		mentions: { commentMentions: [] },
+	})
 }
 
 // the routes as the app nests them: the shell's layout route, with the home page as its index route in the outlet

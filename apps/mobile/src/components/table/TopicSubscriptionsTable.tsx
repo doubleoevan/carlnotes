@@ -5,6 +5,7 @@ import {
 	TopicSubscriptionsTable as SharedTopicSubscriptionsTable,
 	type TopicSubscriptionsTableElements,
 } from "@carlnotes/core/components/TopicSubscriptionsTable"
+import { refreshTopicInviteBadges } from "@carlnotes/core/stores/topicInviteStore"
 import { X } from "lucide-react-native"
 import { View } from "react-native"
 import { PreferenceSwitch } from "@/components/common/PreferenceSwitch"
@@ -39,6 +40,7 @@ export function TopicSubscriptionsTable({
 			if (acceptedInvite.status !== "joined") {
 				throw new Error("That invite couldn't be accepted. Try again.")
 			}
+			refreshTopicInviteBadges()
 		} else {
 			await sendTopicSubscription(row.topicId, isActive)
 		}
@@ -54,7 +56,13 @@ export function TopicSubscriptionsTable({
 				onActiveChange={(row, isActive) => void mutation.run(() => handleActiveChange(row, isActive))}
 				onEmailChange={(row, isEnabled) => void mutation.run(() => sendSubscriptionEmail(row.topicId, isEnabled))}
 				onDelete={(row) =>
-					mutation.run(() => (row.inviteId ? sendDeclineInvite(row.inviteId) : sendDeleteSubscription(row.topicId)))
+					mutation.run(async () => {
+						if (!row.inviteId) {
+							return sendDeleteSubscription(row.topicId)
+						}
+						await sendDeclineInvite(row.inviteId)
+						refreshTopicInviteBadges()
+					})
 				}
 				elements={TOPIC_SUBSCRIPTIONS_TABLE_ELEMENTS}
 			/>

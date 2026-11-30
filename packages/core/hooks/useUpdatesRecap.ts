@@ -13,7 +13,7 @@ const UPDATES_RECAP_CACHE_MS = 60 * 60_000
 export function useUpdatesRecap(userId: string | null): string | null {
 	const { data: recap } = useQuery({
 		queryKey: [UPDATES_RECAP_QUERY_KEY, userId],
-		queryFn: fetchUpdatesRecap,
+		queryFn: ({ signal }) => fetchUpdatesRecap(signal),
 		enabled: userId !== null,
 		retry: false,
 		staleTime: Number.POSITIVE_INFINITY,

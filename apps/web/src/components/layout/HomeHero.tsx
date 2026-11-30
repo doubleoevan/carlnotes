@@ -27,7 +27,7 @@ export function HomeHero({ onHomeClick }: { onHomeClick: ReturnType<typeof toLin
 	const returnPath = useLocation({ select: (location) => location.pathname + location.searchStr })
 	return (
 		<div className="grid grid-cols-[min(47%,11.5rem)_minmax(0,1fr)] gap-x-3 pt-1 pb-6 md:gap-x-4 min-[460px]:grid-cols-[8rem_minmax(0,1fr)] min-[704px]:grid-cols-[6.25rem_minmax(0,1fr)] md:grid-cols-[20rem_minmax(0,1fr)] md:pt-3 lg:grid-cols-[16rem_minmax(0,1fr)]">
-			{/* align the illustration with the search bar's icon and let it extend behind the bar */}
+			{/* The source sizes follow the grid tracks minus the link inset. The fluid track also excludes the header gutters. */}
 			<AnchorLink
 				href="/"
 				onClick={onHomeClick}
@@ -35,7 +35,10 @@ export function HomeHero({ onHomeClick }: { onHomeClick: ReturnType<typeof toLin
 				className="relative -mb-2 ml-[calc(0.75rem+1px)] md:-mb-4"
 			>
 				<img
-					src="/carl-hero.png"
+					src="/carl-hero.webp"
+					srcSet="/carl-hero-small.webp 320w, /carl-hero.webp 640w"
+					sizes="(min-width: 64rem) calc(15.25rem - 1px), (min-width: 48rem) calc(19.25rem - 1px), (min-width: 704px) calc(5.5rem - 1px), (min-width: 460px) calc(7.25rem - 1px), min(calc(47vw - 1.69rem - 1px), calc(10.75rem - 1px))"
+					fetchPriority="high"
 					width={HERO_IMAGE_SIZE.width}
 					height={HERO_IMAGE_SIZE.height}
 					alt={HERO_IMAGE_ALT}

@@ -1,13 +1,15 @@
-import { afterEach, expect, mock, spyOn, test } from "bun:test"
+import { afterEach, expect, mock, test } from "bun:test"
 import { configureApiClient } from "@carlnotes/client/apiClient"
 import type { NoteBadge } from "@carlnotes/contracts/notes"
-import { recordNoteRead, useNoteBadges, useNoteRead } from "@carlnotes/core/hooks/useNoteBadges"
+import { recordNoteRead, useNoteRead } from "@carlnotes/core/hooks/useNoteBadges"
+import { useUpdateBadges } from "@carlnotes/core/hooks/useUpdateBadges"
 import { resetNoteBadges, setNoteBadges, toAllNoteCount } from "@carlnotes/core/stores/noteBadgeStore"
 import { focusManager, onlineManager } from "@tanstack/react-query"
 import { act } from "react"
 import { renderTestHook, waitForHook } from "@/lib/hookTestHarness"
 
 // replace transport only; account fencing, suppression and lifecycle subscriptions remain real
+const reloadRooms = () => {}
 const originalFetch = globalThis.fetch
 const cleanups: (() => Promise<void>)[] = []
 const BADGE: NoteBadge = {
@@ -39,9 +41,16 @@ test("initial, foreground and reconnect polls retain confirmed counts on failure
 	let isFailing = false
 	globalThis.fetch = (async () => {
 		calls++
-		return isFailing ? Response.json({}, { status: 503 }) : Response.json({ badges: [BADGE] })
+		return isFailing
+			? Response.json({}, { status: 503 })
+			: Response.json({
+					chat: { count: 0 },
+					topicInvites: [],
+					notes: { badges: [BADGE] },
+					mentions: { commentMentions: [] },
+				})
 	}) as unknown as typeof fetch
-	const harness = await renderTestHook(() => useNoteBadges(account))
+	const harness = await renderTestHook(() => useUpdateBadges(account, reloadRooms))
 	cleanups.push(harness.close)
 	await waitForHook(() => toAllNoteCount() === 3)
 	isFailing = true
@@ -111,37 +120,24 @@ test("an old account's late read and badge response cannot populate the replacem
 	expect(toAllNoteCount()).toBe(0)
 })
 
-test("counts refresh every 45 seconds and unsubscribe after unmount", async () => {
+test("unmounting stops the shared poll from refreshing on reconnect", async () => {
 	configureApiClient({ apiBaseUrl: "https://notes.test", showError: () => {} })
 	let calls = 0
-	let refresh: (() => void) | undefined
-	let timer: ReturnType<typeof setInterval> | undefined
-	const setIntervalOriginal = globalThis.setInterval
-	const interval = spyOn(globalThis, "setInterval").mockImplementation(((callback: () => void, delay?: number) => {
-		refresh = callback as () => void
-		timer = setIntervalOriginal(callback, delay)
-		return timer
-	}) as typeof setInterval)
-	const clear = spyOn(globalThis, "clearInterval")
 	globalThis.fetch = (async () => {
-		calls += 1
-		return Response.json({ badges: [BADGE] })
+		calls++
+		return Response.json({
+			chat: { count: 0 },
+			topicInvites: [],
+			notes: { badges: [BADGE] },
+			mentions: { commentMentions: [] },
+		})
 	}) as unknown as typeof fetch
-	const harness = await renderTestHook(() => useNoteBadges("one"))
+	const harness = await renderTestHook(() => useUpdateBadges("one", reloadRooms))
 	await waitForHook(() => calls === 1)
-	expect(interval.mock.calls[0]?.[1]).toBe(45_000)
-	await act(async () => {
-		refresh?.()
-	})
-	expect(calls).toBe(2)
 	await harness.close()
-	expect(clear).toHaveBeenCalledWith(timer)
 	await act(async () => {
-		refresh?.()
 		focusManager.setFocused(false)
 		focusManager.setFocused(true)
-		onlineManager.setOnline(false)
-		onlineManager.setOnline(true)
 	})
-	expect(calls).toBe(2)
+	expect(calls).toBe(1)
 })

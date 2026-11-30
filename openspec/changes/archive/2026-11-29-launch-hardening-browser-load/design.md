@@ -1,20 +1,18 @@
 # Design
 
-This is Part C of the launch hardening work, what the browser loads. The split into four changes, the places where a
-person's experience would change, every finding from the closing read, and every stale claim are listed once, in
-`launch-hardening`'s design under "Read this first". This change ships last, after `launch-hardening-page-reads`,
-whose page reads and status reads it builds on.
+Part C covers what the browser loads. Launch safety (`952560aa`), launch hardening (`3f95386b`), the shared page
+reads (`8166b048`) and suggested replies in private chat (`2490222c`) are on `main`.
 
 ## Context
 
-See proposal.md for why. What shapes the approach:
+Appendix A records the November 13 build at `32d3dded`. Its measurements predate the current page reads, film cards
+and suggested replies.
 
-- A signed-in layout sends 8 requests and 74 queries at load, the 698 KB feed twice, then 3 requests every 45
-  seconds. A visitor's every page fetches a 600 KB feed it never shows (A.17, restated in the appendix here).
-- Every page loads 1,675,317 bytes of script (571,416 gzip) before its own chunk. `posthog-js` is about half of the
-  725 KB entry. Making every dialog lazy takes 5.7% off the home (A.19).
-- Lighthouse on a throttled phone, before: home 64, topic 54, Topic Post 66. The topic page's largest paint is the
-  film player's poster, inside a section that starts at opacity 0.
+- At that revision the layout sent 8 requests and 74 queries for a user and fetched a 600 KB Feed for a visitor
+  with no Feed reader. Every page loaded 1,675,317 bytes of script before its own chunk (571,416 bytes gzip).
+- The November 13 Lighthouse medians were 64 for home, 54 for the Topic and 66 for the Topic Post. The Topic's
+  largest paint was then an inline player poster. On `b38f1203`, `TopicVideoSection` renders a grid of film cards.
+  The Podcast Episode page still renders its player. Record the actual largest paint for each new baseline run.
 - A play counts when the audio or film route is fetched, and that route reads the listener's place. Nothing here may
   fetch it before a press or put a stored file's url where a client could skip it.
 - Parts of this change reach the mobile app in its next build. Every shipped build keeps working: six badge routes,
@@ -56,37 +54,37 @@ See proposal.md for why. What shapes the approach:
 - **Chose:** `GET /api/badges` returns the chat mention count, the pending topic invites, the note badges, the unseen
   Comment Mentions, and for an admin the open report count, each in the shape its own route returns. One poll reads
   it every 45 seconds on the web and on mobile. The six routes a shipped build reads stay. The note badges and the
-  pending invites are cached per user and cleared by each write (finding R18), as the Comment Mentions already are.
+  pending invites are cached per user. A write changes the Postgres version used by the next poll.
   The rooms stay their own read, on the first count and on a changed one. Team statuses load only with a session.
 - **Why:** one route alone saves two requests and little else: the note badges' four queries and the invites' two
   would stay, and ten thousand open tabs are about 1,800 queries a second.
-- **What would tip it:** a living spec says the client "SHALL never read [Comment Mentions] on a timer". The request
-  asks for every count in one poll, and the read behind it is a five-minute cache that every writer clears, so the
-  spec is modified. If that rule was deliberate for a reason the spec does not give, leave the Comment Mentions out
-  of the poll and keep their read on a path change.
+- **Rejected:** refreshing Comment Mentions only on navigation would leave the count stale on an open page. The
+  shared poll can read the existing five-minute cache that writers clear. The first badges response supplies the
+  count. Later navigation and the user's own Comment still refresh it immediately.
 
 ### D3. The cookie flag picks the face before the session answers
 
 - **Chose:** the header's links and menu and the home's first section read `useIsSignedInBeforeSession`, the root
-  loader's cookie flag. The home, news, and opener reads start at mount if the flag is set. The layout route gets a
+  loader's cookie flag. The home, news, and recap reads start at mount if the flag is set. The layout route gets a
   pending component with no minimum time, so a signed-in load paints the shell from the html. A stale cookie falls
   back to the visitor's face once the session resolves to nothing, without an error.
 - **Why:** the home read takes the user from the cookie, so the browser needs no user id to start it.
+  The early reads use one stable user key through session resolution. Sign-out and account changes clear or
+  isolate that user's cached data and prevent late responses from populating another user's home.
 - **Rejected:** reading the session on the server to render a signed-in page (a per-user render and an auth read in
   front of every signed-in load).
 
 ### D4. Images load by priority, and the film image gets sizes of its own
 
-- **Chose:** `TopicImage` takes a priority: the page's header image, the film player's poster, the home's first
-  three cards, and a Topic Post's first body image load eagerly at high priority, and everything else is lazy and
-  decoded off the main thread, avatars included. The film image gets its own 16:9 size table under the topic
-  image's three names: page 384 by 216, list 120 by 68, thumbnail 48 by 27, each also at twice that. A backfill
-  draws them from the stored image with no render version bump, and a film not yet backfilled falls back to the
-  poster. The server-rendered header and the film poster leave the hydrate-in animation.
-- **Why:** a film card loads a 1280 by 720 poster to show 310 pixels. The film is 16:9 and the topic image box is
-  3:2, so the topic's own table would letterbox the thumbnail and the player.
-- **The pixel values are a design choice** and easy to change. The mechanism is not: the keys, the route, the url
-  function, and the backfill.
+- **Chose:** load the page's header image, the first Topic film card image, an embedded film player's poster, the
+  first three cards in the home's first section and a Topic Post's first body image eagerly at high priority.
+  Other images load lazily and decode asynchronously, including avatars. The film uses three 16:9 sizes at 1x and
+  2x. At 1x they are page 384 by 216, list 120 by 68 and thumbnail 48 by 27. A backfill
+  fills missing sizes from the stored image. `storeTopicVideoImage` writes the same six files on a first draw,
+  regeneration and upload. A missing size falls back to the existing poster. The Topic header and first film card
+  image are visible from first paint. The film's render version stays the same.
+- **Why:** a film card can load a 1280 by 720 poster to show 310 pixels.
+- **Rejected:** using the 3:2 Topic image sizes would letterbox the 16:9 film artwork.
 
 ### D5. A Topic Post's body is the same html on the server and in the browser
 
@@ -104,12 +102,16 @@ See proposal.md for why. What shapes the approach:
 ### D6. A dialog or a panel loads on intent, and analytics after hydration
 
 - **Chose:** the Edit topic dialog, the rank dialogs, the Topic Post page's share, image, and confirm dialogs, the
-  Video dialog with the film player, both chat panels, the Add to AI dialog, and the Report issue dialog become
-  lazy imports behind a named loader that hover, focus, or
-  touch start also calls. `posthog-js` is imported after hydration, with page views and events queued until it
-  starts, so the first page view is still captured. The router preloads on intent.
+  Video dialog with the film player, the Journal, both chat panels, the Add to AI dialog, and the Report issue
+  dialog load on hover, focus, or touch start. The film button and `ReturnedTopicVideoDialog` share one loader.
+  The Journal button preloads `TopicMemoriesDialog`. The private panel carries its suggested-reply hook and button.
+  After the conversation's existing permission and quota checks, an empty new-topic chat can show its local example.
+  Later suggestions arrive with a turn. Neither path needs a request for the suggestion.
+- The router preloads on intent. After hydration, `posthog-js` sends queued page views and events in their original
+  order, including `chat_suggested_reply_shown` and `chat_suggested_reply_accepted`. Those events exclude reply text.
 - **Why:** moving only the analytics call would change when it starts and leave about 374 KB in the entry.
-- **A chat panel preloads on intent; its messages' 553 KB Markdown chunk still loads when a chat opens.**
+- **Rejected:** loading the chat composer or message renderer with the layout makes every page pay for private chat.
+  Intent loads the panel. Opening the conversation loads the Markdown renderer.
 
 ### D7. A press sets the source inside the gesture
 
@@ -117,8 +119,7 @@ See proposal.md for why. What shapes the approach:
   route paths the full podcast episode already returns. A press sets the loading state and the media element's
   source in its handler, and reads the full podcast episode beside it for chapters and saved progress. A source that
   is already set is never assigned again, because that would fetch the counted route twice. On hover or intent of a
-  play control the page opens a connection to the storage origin, which it learns from one small public read, and
-  fetches nothing.
+  play control the page opens a connection to the storage origin, which it learns from one small public read. Media loads on press.
 - **Why:** sound today waits for a read, then a redirect, then storage. The paths are a pure function of the id, and
   a summary that names them still sends the press through the route that counts the play and reads its place.
 - **Rejected:** a stored file's url in the summary (the request forbids it, and it would skip the count), and a path
@@ -139,9 +140,18 @@ See proposal.md for why. What shapes the approach:
 
 ## Migration Plan
 
-Ship the code. Run the film image backfill, which draws the three sizes for each film with an image of its own. The
-Lighthouse runs and the chunk tables are taken again with the commands and scripts in the appendix, unchanged, and
-kept beside the "before" ones in `logs/launch-hardening/research/lighthouse/`.
+Before task 1.1, build clean `main` with the shipped suggested replies and record its commit. Capture the layout's
+requests, route chunk sizes and three Lighthouse runs each for home, a Topic and a Topic Post. Run the same command
+and routes on the completed change. Record both sets of medians and their largest paint elements alongside Appendix A.
+Keep the reports for both builds in `logs/launch-hardening/research/lighthouse/`.
+
+For each route's initial script size, start with its entry, layout and route chunks. Follow static imports and
+count each file once. Record raw bytes and gzip bytes, and list chunks loaded on interaction separately. Keep the
+measurement scripts with the reports so both builds use the same calculation.
+
+After deploy, backfill missing film image sizes from storage. Dev already has 756 sized images for 126 films from
+the previous pass. Keep them. Verify that rerunning the backfill skips complete sets, and test a partial set with
+a fixture. The backfill does not render films or call an image model.
 
 ## Open Questions
 
@@ -174,18 +184,18 @@ Every poll, measured where a count is given:
 
 | Poll | Reads | Interval | Mounts for | Pauses hidden | Limit | Queries a poll |
 |---|---|---|---|---|---|---|
-| Film render, podcast episode page | the whole podcast episode page | 30 s | every viewer | yes | 4 h a mount | visitor 26 (22 warm), signed in 31; 97 KB |
-| Film render, topic page | `topics/:id?poll=1` | 30 s | every viewer | yes | 4 h a mount | visitor 18 on a miss, 0 on a hit; signed in 31, and every poll misses; 210 KB |
-| Topic Post Discussion | the whole Topic Post page with its comment thread | 15 s | every viewer | yes | 45 min a mount | visitor 10, signed in 17 |
-| Scan | `topics/:id?poll=1` | 3 s, 10 s after 30 s, 30 s after 2 min | every viewer, visitors too | yes | none | as the topic row above |
-| Linked podcast episode `?episode=` | `/api/episodes/:id` | 5 s | every viewer who opens such a url | web no, mobile yes | none | visitor 3, signed in 7 |
-| Counts | `/api/counts/...` | 60 s | every viewer | yes | none | 1 without credentials (the edge shares it 30 s), 4 with a cookie |
-| Note badges | `/api/note-badges` | 45 s | signed in | skips a tick | none | 5 |
-| Update badges | the mention count, the pending invites, and for an admin the report count | 45 s | signed in | yes | none | 1 to 2, and 3 |
+| Film render, podcast episode page | the whole podcast episode page | 30 s | everyone on the page | yes | 4 h a mount | visitor 26 (22 warm), user 31, 97 KB |
+| Film render, topic page | `topics/:id?poll=1` | 30 s | everyone on the page | yes | 4 h a mount | visitor 18 on a miss, 0 on a hit, user 31 with every poll a miss, 210 KB |
+| Topic Post Discussion | the whole Topic Post page with its comment thread | 15 s | everyone on the page | yes | 45 min a mount | visitor 10, user 17 |
+| Scan | `topics/:id?poll=1` | 3 s, 10 s after 30 s, 30 s after 2 min | everyone on the page | yes | none | as the topic row above |
+| Linked podcast episode `?episode=` | `/api/episodes/:id` | 5 s | everyone on the page who opens this URL | web no, mobile yes | none | visitor 3, user 7 |
+| Counts | `/api/counts/...` | 60 s | everyone on the page | yes | none | 1 for a visitor (the edge shares it 30 s), 4 with a cookie |
+| Note badges | `/api/note-badges` | 45 s | users | skips a tick | none | 5 |
+| Update badges | the mention count, the pending invites, and for an admin the report count | 45 s | users | yes | none | 1 to 2, and 3 |
 | Topic image render | `/api/topic-image-renders/:id` | 3 s | the editor who started it | no | 20 min | not measured |
 
 The topic poll is read through a two-second Redis cache keyed by user, or one key for every visitor
-(`apps/api/topic/topicsRoute.ts:31,124-127`). A signed-in viewer's fastest interval is 3 seconds, so one viewer in
+(`apps/api/topic/topicsRoute.ts:31,124-127`). A user's fastest interval is 3 seconds, so one user in
 one tab never hits their own key: every poll is a full load of 31 queries and 210 KB. On the web the scan poll also
 runs while a podcast episode records, and for 90 seconds after a scan succeeds with no podcast episode yet
 (`apps/web/src/components/topic/TopicScanButton.tsx:26,29-48,79-82`).
@@ -241,7 +251,7 @@ Facts the design rests on:
 
 Found outside the items:
 
-- **High under a wave: a signed-in viewer's scan poll never hits its cache.** Two hundred followers watching a
+- **High under a wave: a user's scan poll never hits its cache.** Two hundred followers watching a
   topic's morning scan send about 2,000 queries a second for its first 30 seconds, then 62 a minute each for as long
   as the scan and its podcast episode run. The MCP view's `read_scan_status` already reads the scan row's status,
   counts, and `pickedUpAt` alone (`apps/api/mcp/scanResults.ts:140-146`).
@@ -367,3 +377,87 @@ Found outside the items:
   drawn 346 px wide.
 - **Low:** the dehydrated loader data is 175,957 B of the home document and 226,352 B of the topic's, beside the same
   content as markup. `TopicPostPage` statically imports five dialogs.
+
+## November 29 implementation measurements
+
+The baseline was a clean build of `b38f120340f9` on `origin/main` with suggested replies. The baseline used Bun 1.4.3. The implementation used the repository pin, Bun 1.4.4. Both used the same dev pages, Chrome 158, Lighthouse 13.6.0, mobile emulation and simulated network throttling. We ran A.19 three times per URL and checked for an HTTP 200 document on every run. The episode’s counted media endpoints and PostHog traffic were blocked in both runs. Raw JSON, HTML, browser traces and measurement scripts are under `logs/launch-hardening/research/lighthouse/`.
+
+| Dev page | Before score | After score | Before median LCP | After median LCP | Largest paint before → after |
+|---|---:|---:|---:|---:|---|
+| Home | 60 | 65 | 23.33 s | 15.01 s | Topic card image (3/3) → Topic card image (3/3) |
+| Keeping Up with the Chens | 44 | 42 | 22.76 s | 18.01 s | Film poster (3/3) → Film poster (3/3) |
+| Why the Chens Keep Winning Breakfast | 71 | 91 | 22.13 s | 2.84 s | Article paragraph (3/3) → Article paragraph (3/3) |
+
+The Topic's median Largest Contentful Paint improved by 4.75 seconds. Its median Lighthouse score fell two points. Cumulative Layout Shift rose from 0.365 to 0.474. In the second run, the largest shift moved the podcast section and accounted for 0.470 of that score. The first run recorded zero shift in both builds. These are local lab measurements.
+
+### Cold layout and playback
+
+| Browser observation at 375 × 812 | Before | After |
+|---|---:|---:|
+| Visitor on Privacy | 2 requests | 1 session request |
+| Signed-in user on Privacy | 8 requests | 3 requests for session, badges and rooms |
+| Feed requests on those loads, visitor / user | 1 / 2 | 0 / 0 |
+| Suggested-reply requests on those loads | 0 | 0 |
+
+The signed-in badge poll made one request after 45 seconds. A stale session cookie returned the visitor home. The account-switch test exercised a late response. One cold signed-in render started home, news and recap before the session resolved and reused those reads after sign-in.
+
+At 375 CSS px and 2×, Chrome loaded the 320 px hero. The hero uses its rendered width and the screen density at every breakpoint. At double pixel density the lead Topic film card and the Podcast Episode player both selected `page@2x.webp` at high priority. The Topic Post body measured 887.25 CSS pixels high with JavaScript disabled and after hydration. Dev already held every poster size. Two full passes each found 126 films, wrote zero files and reported zero failures. A partial-set fixture exercised writing the missing size.
+
+Signed-in playback checks used a synthetic account and local sample media. Chrome requested the counted audio or video file once on press while episode details were delayed. On a Pixel 10a Android emulator the home film and podcast cards opened their players and fetched their respective files. New Topic and the chat pill both opened. Tapping the suggested reply and swiping right each filled the native composer, as did Right Arrow on web. The network capture recorded zero chat sends. The phone check used a 375 px browser and the native check used one Android emulator.
+
+### Initial JavaScript by route
+
+Each column counts unique browser files in the built router manifest for the entry, layout and route. Both builds used the same script. Walking the final bundle’s static imports found no unlisted dependency on any of the 27 routes below. Login and sign-up use the shared entry. The pending layout reuses the Feed skeleton so these pages skip the live news components and note controls. Byte counts exclude source maps. Gzip uses level 9 on each file independently. A route parameter names a URL segment. The layout row is the shared cost before a page adds its own code.
+
+All 27 manifest entries had smaller gzipped JavaScript totals. The shared layout fell from 575,144 to 369,687 bytes, a 35.7% reduction. The login page fell from 370,709 to 264,768 bytes. These measurements count JavaScript only.
+
+| Route | Before files | Before bytes | Before gzip | After files | After bytes | After gzip |
+|---|---:|---:|---:|---:|---:|---:|
+| `__root__` | 33 | 1,065,566 | 350,531 | 39 | 735,510 | 241,173 |
+| `/_layout` | 86 | 1,702,908 | 575,144 | 95 | 1,068,658 | 369,687 |
+| `/login` | 48 | 1,109,298 | 370,709 | 54 | 789,641 | 264,768 |
+| `/reset-password` | 43 | 1,091,689 | 362,240 | 49 | 772,028 | 256,265 |
+| `/signup` | 49 | 1,112,196 | 372,174 | 55 | 792,539 | 266,232 |
+| `/_layout/plans` | 91 | 1,714,061 | 580,084 | 111 | 1,097,918 | 382,013 |
+| `/_layout/privacy` | 88 | 1,810,386 | 613,926 | 100 | 1,178,767 | 409,644 |
+| `/_layout/search` | 102 | 1,856,683 | 627,897 | 135 | 1,405,747 | 490,288 |
+| `/_layout/terms` | 88 | 1,791,038 | 607,762 | 98 | 1,156,957 | 402,594 |
+| `/invite/$token` | 37 | 1,085,829 | 359,180 | 43 | 766,168 | 253,212 |
+| `/_layout/` | 112 | 1,885,391 | 639,860 | 139 | 1,422,398 | 496,893 |
+| `/_layout/_signedIn/account` | 115 | 1,916,771 | 649,838 | 150 | 1,470,130 | 513,610 |
+| `/_layout/_signedIn/activity` | 109 | 1,885,276 | 638,447 | 147 | 1,443,748 | 504,236 |
+| `/_layout/_signedIn/admin` | 95 | 1,783,504 | 600,722 | 128 | 1,354,823 | 469,706 |
+| `/_layout/profiles/$userId` | 128 | 1,961,356 | 667,386 | 177 | 1,550,965 | 544,939 |
+| `/_layout/teams/$teamId` | 125 | 1,948,227 | 663,035 | 174 | 1,544,937 | 543,207 |
+| `/_layout/topics/$topicId` | 121 | 2,001,503 | 678,794 | 171 | 1,585,085 | 556,924 |
+| `/_layout/topics/` | 101 | 1,848,318 | 625,301 | 134 | 1,396,777 | 487,407 |
+| `/_layout/_signedIn/mcp/consent` | 87 | 1,705,772 | 576,578 | 96 | 1,071,522 | 371,121 |
+| `/_layout/teams/$teamId_/specials` | 95 | 1,741,221 | 590,059 | 111 | 1,139,838 | 396,294 |
+| `/_layout/topics/$topicId_/$topicSlug` | 121 | 2,001,503 | 678,794 | 171 | 1,585,085 | 556,924 |
+| `/_layout/_signedIn/teams/` | 115 | 1,910,696 | 648,954 | 163 | 1,505,643 | 528,262 |
+| `/_layout/profiles/$userId_/specials/podcasts` | 95 | 1,741,227 | 590,065 | 111 | 1,139,844 | 396,300 |
+| `/_layout/profiles/$userId_/specials/topics` | 95 | 1,741,213 | 590,057 | 111 | 1,139,830 | 396,292 |
+| `/_layout/topics/$topicId_/$topicSlug_/posts/$topicPostId` | 118 | 1,907,868 | 647,859 | 148 | 1,517,737 | 538,251 |
+| `/_layout/topics/$topicId_/$topicSlug_/episodes/$season/$episodeNumber` | 117 | 1,942,055 | 656,939 | 164 | 1,524,201 | 533,687 |
+| `/_layout/topics/$topicId_/$topicSlug_/posts/$topicPostId_/$postSlug` | 118 | 1,907,868 | 647,859 | 148 | 1,517,737 | 538,251 |
+
+### Code loaded on interaction
+
+Hovering New Topic fetched the editor once. Opening the form reused it. The built layout, home, Topic and Topic Post loaded none of the editor dialogs, player dialog, Journal, private chat or room chat chunks before interaction. The film card and picture-in-picture return use the same dialog import. The private-chat chunk contains the composer’s suggestion behavior. The two chat panels’ static imports contain neither the chart library nor the Topic Post highlighter.
+
+The Dashboard page dynamically imports the three chart components and the map loads its outline renderer on demand. The Topic Post page dynamically imports code colors when the stored body names a language. The analytics-key test queued a page view and the suggestion events and checked their send order. In a separate SDK-enabled bundle with a test key, the PostHog module and web-vitals code both split out of the analytics entry. The local Lighthouse builds used the same default analytics configuration.
+
+### Responsive images and inline Play verification
+
+At 375 CSS px the hero measured 148 CSS px. Chrome selected the 320 px WebP at 2× and the 640 px WebP at 3×.
+At 1280 CSS px it measured 243 CSS px. Chrome selected 320 px at 1× and 640 px at 2×. The built-browser
+regression measures the slot on both sides of every grid breakpoint. Each case opens in a fresh browser context.
+
+In a home with eight film cards and no featured Topics, the first three images requested high priority.
+The other five stayed lazy. Closing the first section moved priority to the first three cards of the next section.
+The Podcast Episode page’s inline Play control warmed one storage origin on hover or focus, without reading
+audio or film bytes. iPhone Safari and Android Chrome also passed the focus and touch checks.
+
+### Badge access across Redis outages
+
+Postgres changes badge versions in the same transaction as a membership, visibility or content change. Each warm poll reads the relevant primary keys in one query. Redis holds results under that version, so reconnecting with an old copy cannot restore a revoked badge. Report activity changes a separate version used by admins.

@@ -46,6 +46,8 @@ export type UseTopicFindingActionsOptions = {
 type TopicFindingWrite = Exclude<TopicFindingChange, { kind: "reactions" }>
 type SendFindingChangeOptions = { change: TopicFindingWrite; shouldThrowOnError: boolean }
 type CommitFindingChangeOptions = { queryClient: QueryClient; userId: string | null; change: TopicFindingChange }
+const NO_PENDING_CHANGES: TopicFindingChange[] = []
+
 export type TopicFindingActions = { handlers: TopicFeedHandlers; pendingChanges: TopicFindingChange[] }
 
 /**
@@ -108,7 +110,8 @@ export function useTopicFindingActions({
 		filters: { mutationKey, status: "pending" },
 		select: (pendingMutation) => pendingMutation.state.variables as TopicFindingChange,
 	})
-	return { handlers, pendingChanges: shouldUpdateOptimistically ? pendingChanges : [] }
+	const presentedChanges = shouldUpdateOptimistically ? pendingChanges : NO_PENDING_CHANGES
+	return useMemo(() => ({ handlers, pendingChanges: presentedChanges }), [handlers, presentedChanges])
 }
 
 /**

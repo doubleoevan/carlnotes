@@ -32,8 +32,8 @@ export function notifyNewsWrite(): void {
 /**
  * Fetches one page of the signed-in user's own news. A failed read throws an error.
  */
-export async function fetchNews(query: NewsPageQuery): Promise<NewsResponse> {
-	const response = await apiClient().api.news.$get({ query: toNewsQuery(query) })
+export async function fetchNews(query: NewsPageQuery, signal?: AbortSignal): Promise<NewsResponse> {
+	const response = await apiClient().api.news.$get({ query: toNewsQuery(query) }, { init: { signal } })
 	if (!response.ok) {
 		throw new Error(`news read failed: ${response.status}`)
 	}

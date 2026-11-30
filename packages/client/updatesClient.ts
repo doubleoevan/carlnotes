@@ -4,8 +4,8 @@ import { apiClient, readApiResponse } from "./apiClient"
 /**
  * Fetches the day's recap, or null without one. The read marks no Finding read.
  */
-export async function fetchUpdatesRecap(): Promise<string | null> {
-	const response = await apiClient().api.updates.recap.$get()
+export async function fetchUpdatesRecap(signal?: AbortSignal): Promise<string | null> {
+	const response = await apiClient().api.updates.recap.$get({}, { init: { signal } })
 
 	// throw an error if the request fails
 	if (!response.ok) {

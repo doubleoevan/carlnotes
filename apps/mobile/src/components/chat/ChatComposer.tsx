@@ -5,9 +5,16 @@ import { CHAT_QUESTION_PLACEHOLDER, SUGGESTED_REPLY_COPY } from "@carlnotes/core
 import { cn } from "@carlnotes/nightshift/classNames"
 import { colors } from "@carlnotes/nightshift/colors"
 import { ArrowRightToLine, ArrowUp, Square } from "lucide-react-native"
-import { type ComponentRef, type ReactNode, type Ref, useMemo, useRef, useState } from "react"
-import { Dimensions, Platform, ScrollView, TextInput, type TextInputProps, View } from "react-native"
-import { GestureDetector, type PanGesture, usePanGesture } from "react-native-gesture-handler"
+import { type ComponentRef, type ReactNode, type Ref, useCallback, useRef, useState } from "react"
+import {
+	Dimensions,
+	type GestureResponderEvent,
+	Platform,
+	ScrollView,
+	TextInput,
+	type TextInputProps,
+	View,
+} from "react-native"
 import Animated, { FadeIn } from "react-native-reanimated"
 import { Button } from "@/components/primitives/button"
 import { Icon } from "@/components/primitives/icon"
@@ -111,36 +118,49 @@ function ComposerBox({
 	// the native input grows with its draft, or with its placeholder while empty, and stretches to fill the box if
 	// the keyboard leaves the box less room. a suggestion shows on one line over the empty box instead of the placeholder
 	const colorMode = useColorMode()
-	const shownSuggestedReply = value === "" ? suggestedReply : null
-	const suggestedReplySwipe = useSuggestedReplySwipe({ value, suggestedReply, onAcceptSuggestedReply })
+	const shownSuggestedReply = isSuggestedReplySwipeEnabled({ value, suggestedReply }) ? suggestedReply : null
+	const nativeInput = useRef<ComponentRef<typeof TextInput>>(null)
+	const attachInput = useCallback(
+		(input: ComponentRef<typeof TextInput> | null) => {
+			nativeInput.current = input
+			if (typeof inputRef === "function") {
+				inputRef(input)
+			} else if (inputRef) {
+				inputRef.current = input
+			}
+		},
+		[inputRef],
+	)
 	return (
 		<View className="min-h-16 shrink flex-row items-end gap-2 rounded-xl border border-border bg-bubble p-2">
 			{attachmentActions && <View className="flex-row items-center">{attachmentActions}</View>}
-			<GestureDetector gesture={suggestedReplySwipe}>
-				<View className="flex-1 self-stretch">
-					<TextInput
-						ref={inputRef}
-						{...inputProps}
-						accessibilityLabel="Message"
-						testID="chat-message"
-						value={value}
-						onChangeText={onChange}
-						multiline
-						maxLength={maxLength}
-						editable={!isDisabled && !isStreaming}
-						placeholder={shownSuggestedReply ? "" : placeholder}
-						placeholderTextColor={colors.mutedForeground[colorMode]}
-						className="flex-1 font-sans text-sm text-foreground"
-						style={{
-							alignSelf: "stretch",
-							minHeight: 44,
-							maxHeight: 120,
-							textAlignVertical: "top",
-						}}
-					/>
-					<SuggestedReplyLine suggestedReply={shownSuggestedReply} />
-				</View>
-			</GestureDetector>
+			<View className="flex-1 self-stretch">
+				<TextInput
+					ref={attachInput}
+					{...inputProps}
+					accessibilityLabel="Message"
+					testID="chat-message"
+					value={value}
+					onChangeText={onChange}
+					multiline
+					maxLength={maxLength}
+					editable={!isDisabled && !isStreaming}
+					placeholder={shownSuggestedReply ? "" : placeholder}
+					placeholderTextColor={colors.mutedForeground[colorMode]}
+					className="flex-1 font-sans text-sm text-foreground"
+					style={{
+						alignSelf: "stretch",
+						minHeight: 44,
+						maxHeight: 120,
+						textAlignVertical: "top",
+					}}
+				/>
+				<SuggestedReplyLine
+					suggestedReply={shownSuggestedReply}
+					onFocus={() => nativeInput.current?.focus()}
+					onAccept={() => onAcceptSuggestedReply?.("swipe")}
+				/>
+			</View>
 			{/* the suggestion's accept button */}
 			{shownSuggestedReply && onAcceptSuggestedReply && (
 				<Button
@@ -188,18 +208,72 @@ function SendButton({
 
 // the suggestion as the empty box's one-line placeholder, cut with an ellipsis and hidden from a screen reader, which
 // hears it on the accept button. reduced motion shows it with no fade
-function SuggestedReplyLine({ suggestedReply }: { suggestedReply: string | null }) {
+function SuggestedReplyLine({
+	suggestedReply,
+	onFocus,
+	onAccept,
+}: {
+	suggestedReply: string | null
+	onFocus: () => void
+	onAccept: () => void
+}) {
 	const isReduceMotionEnabled = useIsReduceMotionEnabled()
+	const start = useRef<{ x: number; y: number } | null>(null)
+	function startTouch(event: GestureResponderEvent): void {
+		const { pageX, pageY } = event.nativeEvent
+		start.current = isSuggestedReplySwipeStart({
+			startX: pageX,
+			screenWidth: Dimensions.get("window").width,
+			platform: Platform.OS,
+		})
+			? { x: pageX, y: pageY }
+			: null
+	}
+	function finishTouch(event: GestureResponderEvent): void {
+		const point = start.current
+		start.current = null
+		if (!point) {
+			return
+		}
+		const { pageX, pageY } = event.nativeEvent
+		const dx = pageX - point.x,
+			dy = pageY - point.y
+		const [minY, maxY] = SUGGESTED_REPLY_SWIPE_OFFSETS.failOffsetY
+		if (dy < minY || dy > maxY) {
+			return
+		}
+		if (dx >= SUGGESTED_REPLY_SWIPE_OFFSETS.activeOffsetX) {
+			onAccept()
+		} else if (Math.abs(dx) < SUGGESTED_REPLY_SWIPE_OFFSETS.activeOffsetX) {
+			onFocus()
+		}
+	}
+
 	if (!suggestedReply) {
 		return null
 	}
 	return (
 		<Animated.View
 			entering={isReduceMotionEnabled ? undefined : FadeIn}
-			pointerEvents="none"
+			onStartShouldSetResponder={() => true}
+			onResponderGrant={startTouch}
+			onResponderMove={(event) => {
+				if (!start.current) {
+					return
+				}
+				const dy = event.nativeEvent.pageY - start.current.y
+				const [min, max] = SUGGESTED_REPLY_SWIPE_OFFSETS.failOffsetY
+				if (dy < min || dy > max) {
+					start.current = null
+				}
+			}}
+			onResponderRelease={finishTouch}
+			onResponderTerminate={() => {
+				start.current = null
+			}}
 			accessibilityElementsHidden
 			importantForAccessibility="no-hide-descendants"
-			className="absolute inset-x-0 top-0"
+			className="absolute inset-0"
 			style={{ paddingTop: Platform.OS === "ios" ? 13 : 12 }}
 		>
 			<Text numberOfLines={1} className="font-sans text-sm text-muted-foreground">
@@ -207,41 +281,4 @@ function SuggestedReplyLine({ suggestedReply }: { suggestedReply: string | null 
 			</Text>
 		</Animated.View>
 	)
-}
-
-// the box's draft, its suggestion, and the accept the swipe calls
-type UseSuggestedReplySwipeOptions = Pick<ComposerBoxProps, "value" | "onAcceptSuggestedReply"> & {
-	suggestedReply: string | null
-}
-
-// a swipe right across the empty box accepts its suggestion. a vertical drag scrolls instead, text in the box
-// turns it off, and on Android a start at either edge belongs to the back gesture
-function useSuggestedReplySwipe({
-	value,
-	suggestedReply,
-	onAcceptSuggestedReply,
-}: UseSuggestedReplySwipeOptions): PanGesture {
-	// the latest accept and the swipe's start, read through refs, so the config changes only when the swipe turns on or off
-	const swipeStartXRef = useRef(0)
-	const onAcceptSuggestedReplyRef = useRef(onAcceptSuggestedReply)
-	onAcceptSuggestedReplyRef.current = onAcceptSuggestedReply
-	const isSwipeEnabled = onAcceptSuggestedReply !== undefined && isSuggestedReplySwipeEnabled({ value, suggestedReply })
-	const swipeConfig = useMemo(
-		() => ({
-			...SUGGESTED_REPLY_SWIPE_OFFSETS,
-			enabled: isSwipeEnabled,
-			runOnJS: true,
-			onBegin: (event: { absoluteX: number }) => {
-				swipeStartXRef.current = event.absoluteX
-			},
-			onActivate: () => {
-				const screenWidth = Dimensions.get("window").width
-				if (isSuggestedReplySwipeStart({ startX: swipeStartXRef.current, screenWidth, platform: Platform.OS })) {
-					onAcceptSuggestedReplyRef.current?.("swipe")
-				}
-			},
-		}),
-		[isSwipeEnabled],
-	)
-	return usePanGesture(swipeConfig)
 }

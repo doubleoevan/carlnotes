@@ -2,9 +2,10 @@
 // with an unchecked upload passed over,
 // the first image generation in the film house style, a film that already has its image, a replaced image's rebuild,
 // and an uploaded image's removal
-import { afterEach, expect, mock, spyOn, test } from "bun:test"
+import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
 import { restoreConnectionPool, type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import * as storage from "@carlnotes/db/store"
+import { toTopicVideoImageSizeKeys } from "@carlnotes/db/topicVideoKeys"
 import * as visitorPageCaches from "@carlnotes/db/visitorPageCaches"
 import * as litellm from "@carlnotes/models/litellm"
 import * as edgePurge from "@carlnotes/server/edgePurge"
@@ -25,11 +26,21 @@ import * as topicVideoWorkflowClient from "./topicVideoWorkflowClient"
 import * as videoFrames from "./videoFrames"
 
 // an original at the film's frame size, and the key its hash names under the film's folder
-const ORIGINAL: TopicImageOriginal = { jpegBytes: new Uint8Array([1, 2, 3]), width: 1280, height: 720 }
+const ORIGINAL: TopicImageOriginal = {
+	jpegBytes: await sharp({ create: { width: 1280, height: 720, channels: 3, background: "#d6ae87" } })
+		.jpeg()
+		.toBuffer(),
+	width: 1280,
+	height: 720,
+}
 const ORIGINAL_HASH = toTopicImageHash(ORIGINAL.jpegBytes)
 const ORIGINAL_KEY = `episodes/episode-1/video/image-${ORIGINAL_HASH}.jpg`
 
 // put the pool and every spy back after each test
+beforeEach(() => {
+	spyOn(storage, "listStoredObjectKeys").mockResolvedValue([])
+})
+
 afterEach(() => {
 	restoreConnectionPool()
 	mock.restore()
@@ -202,7 +213,7 @@ test("a first image generation writes a wide scene, generates it in the film hou
 	expect(topicVideoRowUpdate?.values).toContain("0.101000")
 })
 
-test("a generated image with a larger original stores both files, and one without stores the jpeg alone", async () => {
+test("a generated image with a larger original stores all six sizes with or without a large original", async () => {
 	// an image generation whose original is larger than the film's frame
 	const { renderOriginal, upload } = spyImageGeneration()
 	const largeOriginalJpegBytes = new Uint8Array([9, 9, 9])
@@ -219,7 +230,7 @@ test("a generated image with a larger original stores both files, and one withou
 	upload.mockClear()
 	renderOriginal.mockResolvedValue(ORIGINAL)
 	await generateTopicVideoImage({ podcastEpisodeId: "episode-1" })
-	expect(upload).toHaveBeenCalledTimes(1)
+	expect(upload).toHaveBeenCalledTimes(7)
 })
 
 test("a large render or upload keeps a larger original at the film's shape, and a small one keeps none", async () => {
@@ -293,6 +304,7 @@ test("a replaced image stores the new file, schedules the old one for deletion, 
 	expect(pendingDeletions.mock.calls[0]?.[0].objectKeys).toEqual([
 		"episodes/episode-1/video/image-hash-old.jpg",
 		"episodes/episode-1/video/image-hash-old-original.jpg",
+		...toTopicVideoImageSizeKeys("episode-1", "hash-old"),
 	])
 	expect(rebuild).toHaveBeenCalledWith("episode-1")
 })
@@ -319,7 +331,11 @@ test("a regenerated or uploaded image with a larger original stores both files",
 		costDollars: 0.101,
 	})
 	const originalKey = `episodes/episode-1/video/image-${ORIGINAL_HASH}-original.jpg`
-	expect(upload.mock.calls.map((uploadCall) => uploadCall[0])).toEqual([ORIGINAL_KEY, originalKey])
+	expect(upload.mock.calls.map((uploadCall) => uploadCall[0])).toEqual([
+		ORIGINAL_KEY,
+		originalKey,
+		...toTopicVideoImageSizeKeys("episode-1", ORIGINAL_HASH),
+	])
 })
 
 test("removing a film's uploaded image clears its hash, records its files as pending deletions, and returns the film's id", async () => {
@@ -342,6 +358,7 @@ test("removing a film's uploaded image clears its hash, records its files as pen
 	expect(toPendingObjectDeletionInsert(sentQueries)?.values).toEqual([
 		"episodes/episode-1/video/image-hash-upload.jpg",
 		"episodes/episode-1/video/image-hash-upload-original.jpg",
+		...toTopicVideoImageSizeKeys("episode-1", "hash-upload"),
 	])
 
 	// the topic's visitor pages leave the cache, and the public topic's image files leave the edge

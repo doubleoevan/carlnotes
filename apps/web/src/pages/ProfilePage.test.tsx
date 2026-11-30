@@ -123,7 +123,7 @@ const toFilmPodcastEpisodeCard = (id: string, title: string): ProfilePodcastEpis
 
 // films lead the podcasts, a film card has the film's play button alone, and a podcast card whose episode has a film
 // has play alone
-test("Featured Films sits right before Featured Podcasts, and a profile with no film shows no film section", async () => {
+test("Signature films sits right before Signature podcasts, and a profile with no film shows no film section", async () => {
 	// a profile with one film and one podcast episode, and the same profile with no film
 	const profile: ProfileResponse = {
 		...emptyProfile,
@@ -139,8 +139,8 @@ test("Featured Films sits right before Featured Podcasts, and a profile with no 
 	const html = await toSectionsHtml(profile)
 
 	// the film section's title, its count, and its card come before the podcast section's
-	const filmSectionIndex = html.indexOf("Featured Films")
-	const podcastSectionIndex = html.indexOf("Featured Podcasts")
+	const filmSectionIndex = html.indexOf("Signature films")
+	const podcastSectionIndex = html.indexOf("Signature podcasts")
 	expect(filmSectionIndex).toBeGreaterThan(-1)
 	expect(podcastSectionIndex).toBeGreaterThan(filmSectionIndex)
 	const filmSectionHtml = html.slice(filmSectionIndex, podcastSectionIndex)
@@ -155,12 +155,12 @@ test("Featured Films sits right before Featured Podcasts, and a profile with no 
 
 	// a profile with no film shows no film section
 	const htmlWithoutFilms = await toSectionsHtml({ ...profile, profileTopicPodcastEpisodeVideos: [] })
-	expect(htmlWithoutFilms).not.toContain("Featured Films")
-	expect(htmlWithoutFilms).toContain("Featured Podcasts")
+	expect(htmlWithoutFilms).not.toContain("Signature films")
+	expect(htmlWithoutFilms).toContain("Signature podcasts")
 })
 
 // every published Topic Post is a card of the one Topic Posts section, whose count is the whole number
-test("Featured Posts lists every Topic Post with the whole count, and the page has no second Topic Post section", async () => {
+test("Signature posts lists every Topic Post with the whole count, and the page has no second Topic Post section", async () => {
 	// fourteen posts, more than one page of the section shows and more than a person once featured
 	const profileTopicPosts: ProfileTopicPostCard[] = Array.from({ length: 14 }, (_, i) => ({
 		id: `post-${i + 1}`,
@@ -188,7 +188,7 @@ test("Featured Posts lists every Topic Post with the whole count, and the page h
 	)
 
 	// the section's title, its count of every post, and every card, a card off the first page included
-	expect(html).toContain("Featured Posts")
+	expect(html).toContain("Signature posts")
 	expect(html).toContain("14 posts")
 	expect(
 		html.match(/href="\/topics\/topic-1\/home-espresso\/posts\/post-\d+\/card-post-\d+"/g)?.length,
@@ -196,5 +196,5 @@ test("Featured Posts lists every Topic Post with the whole count, and the page h
 	expect(html).not.toContain("Open Mic")
 
 	// the section sits right before the topics table
-	expect(html.indexOf("Featured Posts")).toBeLessThan(html.indexOf("All Topics"))
+	expect(html.indexOf("Signature posts")).toBeLessThan(html.indexOf("All Topics"))
 })

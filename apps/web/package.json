@@ -11,6 +11,7 @@
 		"build:storybook": "storybook build --output-dir dist/nightshift"
 	},
 	"dependencies": {
+		"htmlparser2": "10.1.0",
 		"@carlnotes/client": "workspace:*",
 		"@carlnotes/contracts": "workspace:*",
 		"@carlnotes/core": "workspace:*",

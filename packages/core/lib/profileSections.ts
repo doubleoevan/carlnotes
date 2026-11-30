@@ -23,10 +23,6 @@ import type { TopicPostCard } from "@carlnotes/contracts/topicPosts"
 import type { ServerCardPages } from "../hooks/useServerPagedCards"
 import {
 	type CardSection,
-	FEATURED_FILMS_TITLE,
-	FEATURED_PODCASTS_TITLE,
-	FEATURED_POSTS_TITLE,
-	FEATURED_TOPICS_TITLE,
 	PODCAST_EPISODE_CARD_SECTION,
 	TOPIC_CARD_SECTION,
 	TOPIC_POST_CARD_SECTION,
@@ -34,25 +30,31 @@ import {
 	TOPIC_VIDEO_CARD_SECTION,
 	toCardsPageRows,
 } from "./cardSections"
-import { type FeaturedOrderMove, type RankedItem, type RankedNoun, toTopicPostRankedItem } from "./rankDialog"
+import {
+	type FeaturedOrderMove,
+	PROFILE_RANK_OPTION_LABELS,
+	type RankedItem,
+	type RankedNoun,
+	toTopicPostRankedItem,
+} from "./rankDialog"
 
 // the person's topics, featured first, their films, featured first, right before their podcast episodes, featured first,
 // and every one of their published Topic Posts, featured first
 export const PROFILE_SECTIONS = {
-	profileTopics: { value: "profile-topics", title: FEATURED_TOPICS_TITLE, ...TOPIC_CARD_SECTION },
+	profileTopics: { value: "profile-topics", title: PROFILE_RANK_OPTION_LABELS.topics, ...TOPIC_CARD_SECTION },
 	profileTopicPodcastEpisodeVideos: {
 		value: "profile-topic-videos",
-		title: FEATURED_FILMS_TITLE,
+		title: PROFILE_RANK_OPTION_LABELS.films,
 		...TOPIC_VIDEO_CARD_SECTION,
 	},
 	profilePodcastEpisodes: {
 		value: "profile-podcast-episodes",
-		title: FEATURED_PODCASTS_TITLE,
+		title: PROFILE_RANK_OPTION_LABELS.podcasts,
 		...PODCAST_EPISODE_CARD_SECTION,
 	},
 	profileTopicPosts: {
 		value: "profile-order-topic-posts",
-		title: FEATURED_POSTS_TITLE,
+		title: PROFILE_RANK_OPTION_LABELS.posts,
 		pageSearchKey: TOPIC_POSTS_PAGE_SEARCH_KEY,
 		...TOPIC_POST_CARD_SECTION,
 	},

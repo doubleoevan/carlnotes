@@ -2,6 +2,7 @@
 import type { NoteBadge } from "@carlnotes/contracts/notes"
 import { and, count, eq, gt, inArray, isNotNull, isNull, ne, or, type SQL, type SQLWrapper, sql } from "drizzle-orm"
 import { union } from "drizzle-orm/pg-core"
+import { readBadgeCache } from "./badgeCache"
 import { toNotUserBlockedAuthorFilter } from "./contentFilters"
 import { db } from "./index"
 import { noteComments, noteReads, notes } from "./schema/notes"
@@ -12,8 +13,15 @@ import { topics } from "./schema/topics"
 /**
  * Every unread edit and comment count the signed-in user has. One entry per note that holds something.
  */
-export async function loadNoteBadges(userId: string | null): Promise<NoteBadge[]> {
-	return userId ? loadPageNoteBadges(userId, await loadBadgedPages(userId)) : []
+export async function loadNoteBadges(userId: string | null, version?: string): Promise<NoteBadge[]> {
+	return userId
+		? readBadgeCache(
+				"noteBadges",
+				userId,
+				async () => loadPageNoteBadges(userId, await loadBadgedPages(userId)),
+				version,
+			)
+		: []
 }
 
 // the note badges on a user's pages

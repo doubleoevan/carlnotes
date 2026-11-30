@@ -157,7 +157,10 @@ Mobile SHALL show separate unread edit/comment information on note rows and the 
 
 ### Requirement: Badge refresh belongs to the active account
 
-Both clients SHALL refresh note badges for the current account and clear old-account badge state on session exit or replacement. Mobile SHALL refresh on foregrounding, reconnection, and the active polling interval. Failed refreshes SHALL retain the last confirmed counts. Late responses from an earlier account SHALL never populate the current account's badges.
+Both clients SHALL refresh note badges through the shared badge poll and immediately after recording the user's own
+read. Note badges SHALL have no separate timer. Mobile SHALL refresh on foregrounding, reconnection, and each active
+polling interval. Failed reads SHALL retain confirmed counts. A session exit or replacement SHALL clear the old
+account's badges and discard its late responses.
 
 #### Scenario: A user changes accounts during a poll
 
@@ -173,3 +176,8 @@ Both clients SHALL refresh note badges for the current account and clear old-acc
 
 - **WHEN** another user edits or comments after the read record was accepted
 - **THEN** the next refresh can show those changes and an old local suppression does not hide them indefinitely
+
+#### Scenario: The note badges ride the badges poll
+
+- **WHEN** the badges poll runs in a signed-in tab or in the foregrounded app
+- **THEN** the note badges refresh from the badges read, and no separate note badges request is sent on a timer

@@ -2,7 +2,7 @@ import { useSubjectReportFlag } from "@carlnotes/core/hooks/useSubjectReport"
 import { toReportImageLabel } from "@carlnotes/core/lib/socialLabels"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { Flag } from "lucide-react"
-import { ReportIssueDialog } from "@/components/common/ReportIssueDialog.tsx"
+import { ReportIssueDialog } from "@/components/common/lazyReportIssueDialog"
 import { ACTIVE_ICON_CLASS, MENU_DIVIDER_CLASS } from "@/lib/styleClasses"
 import { SHARE_OPTION_CLASS } from "./ShareOptions"
 

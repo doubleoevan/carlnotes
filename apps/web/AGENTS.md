@@ -645,3 +645,27 @@ the shared tag to a link, and `ChatTurnBlock` shows it under a question asked fr
 
 `src/components/topic/TopicMemoriesDialog.tsx` adds Journal to the Brew diary. It renders the shared Journal
 in the Nightshift dialog, with phone-width interaction stories for rating, read-only access, and the empty state.
+
+## Browser load and playback
+
+A visitor's layout reads the session. A signed-in layout reads the session, rooms and `GET /api/badges`. The badges
+refresh every 45 seconds in the foreground. A Feed reader registers while mounted. Intent on Topics or New Topic
+preloads the same account's Feed query. The session-cookie hint starts the signed-in home, news and recap reads
+while the session resolves. A changed account gets a separate query key.
+
+The pending layout uses the Feed skeleton. The router includes this component in its shared entry, so its imports also reach login. The phone-width browser test checks that login skips the Topic recap and note controls.
+
+A dialog shares one import between its intent handler and its first render. The Journal, chat pill, page action menu
+and New Topic button own those imports. A topic video card shares its player-dialog loader with the return from
+picture-in-picture. The Topic Post reader builds allowed elements from sanitized stored HTML on both renders.
+Only editing loads the editor package. Only a colored code block loads the highlighter.
+
+The browser preconnects to the media storage origin on play intent. A press starts the counted audio or video file
+and reads the full episode beside it. The player keeps the same element and source when details arrive. In an MCP
+view the detail read supplies the host's tokenized URL. The topic video poster uses the page-size WebP and the smaller
+video thumbnail uses the list size. The built-browser suite compares the hero’s declared and rendered widths across
+breakpoints and densities, checks image priority when each home section leads, and tests card and inline Play intent
+independently. Run it against the locally served production build with
+`BROWSER_LOAD_TEST_ORIGIN=http://localhost:3000 bun test apps/web/src/routes/-browserLoad.test.ts`.
+
+The profile page uses `useProfileTeamStatuses` to keep team names scoped to the signed-in account and the profile being viewed.

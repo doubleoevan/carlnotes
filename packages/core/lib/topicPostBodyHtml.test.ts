@@ -10,6 +10,7 @@ import {
 	toHtmlWithKeptAttributes,
 	toSiteBodyImageHtml,
 	toStoredSizeImageHtml,
+	toTopicPostDisplayHtml,
 	toTopicPostReaderHtml,
 	toWidthLimitedImageHtml,
 } from "./topicPostBodyHtml"
@@ -112,4 +113,24 @@ test("a save puts back each image's stored size at its path, signed or not, and 
 	expect(toStoredSizeImageHtml(editedHtml, sizes)).toBe(
 		`<img src="https://carlnotes.com${path}?signature=s" width="1920" height="1280" /><img src="/c.webp" width="9" height="9" />`,
 	)
+})
+
+test("the editor's read-only ordered list and checkbox elements survive the server transform", () => {
+	// Reference markup captured from the installed EnrichedText web reader for this stored document.
+	const body =
+		'<ol><li>One</li><li><b>Two</b></li></ol><ul data-type="checkbox"><li checked="true">Checked</li><li>Open</li></ul>'
+	expect(toTopicPostDisplayHtml(body)).toBe(
+		'<ol style="--et-ol-digits: 1;"><li><p>One</p></li><li><p><b>Two</b></p></li></ol><ul data-type="checkbox"><li><input type="checkbox" checked="" aria-label="Checked" /><label>Checked</label></li><li><input type="checkbox" aria-label="Open" /><label>Open</label></li></ul>',
+	)
+})
+
+test("a blockquote inside a list item keeps its block markup", () => {
+	const html = "<ul><li>Preface<blockquote>Quoted text</blockquote></li></ul>"
+	expect(toTopicPostDisplayHtml(html)).toBe(html)
+})
+
+test("ordered lists count their own children when a nested list needs two digits", () => {
+	const nested = `<ol>${"<li>Child</li>".repeat(10)}</ol>`
+	const html = toTopicPostDisplayHtml(`<ol><li>Parent${nested}</li></ol>`)
+	expect(html).toContain('<ol style="--et-ol-digits: 1;"><li><p>Parent</p><ol style="--et-ol-digits: 2;">')
 })

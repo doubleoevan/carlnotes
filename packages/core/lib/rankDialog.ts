@@ -71,16 +71,16 @@ function toAddLabel(noun: RankedNoun): string {
 
 // the action menu options that open the admin's rank dialogs for the home's featured items
 export const HOME_RANK_OPTION_LABELS: Record<RankedNoun, string> = {
-	topics: "Home topics",
-	films: "Home films",
-	podcasts: "Home podcasts",
-	posts: "Home posts",
+	topics: "Staff pick topics",
+	films: "Staff pick films",
+	podcasts: "Staff pick podcasts",
+	posts: "Staff pick posts",
 }
 
 // the action menu options that open a person's rank dialogs for their own profile's featured items
 export const PROFILE_RANK_OPTION_LABELS: Record<RankedNoun, string> = {
-	topics: "Featured topics",
-	films: "Featured films",
-	podcasts: "Featured podcasts",
-	posts: "Featured posts",
+	topics: "Signature topics",
+	films: "Signature films",
+	podcasts: "Signature podcasts",
+	posts: "Signature posts",
 }

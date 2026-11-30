@@ -29,7 +29,8 @@ script runs or the page scrolls, so a crawler that renders without scrolling and
 An entrance animation that plays on load from the HTML is allowed, and content the browser renders can stay hidden until
 it scrolls into view. The sign-in, sign-up, and password reset pages, and every route behind sign-in, SHALL NOT render
 on the server, and their pages render in the browser. A request that brings a session cookie SHALL render every route in
-the browser.
+the browser. The HTML for that request SHALL hold the layout route's pending component, which has no minimum display
+time, as the `page-load` capability states.
 
 A server-rendered route SHALL read its data in a loader that calls the api over http, at the base url the app gives the
 typed client. On the server that base url SHALL be the value of `API_ORIGIN` if it is set, and the loopback address
@@ -61,7 +62,8 @@ that the server already read.
 #### Scenario: A signed-in user's request renders in the browser
 
 - **WHEN** a request for a public route brings a session cookie
-- **THEN** the server sends the application shell and the page renders in the browser
+- **THEN** the server sends the application shell with the layout's pending component in its body, and the page renders
+  in the browser
 
 #### Scenario: A value import across the boundary is rejected
 
@@ -98,3 +100,25 @@ A route that requires a session SHALL redirect a signed-out visitor to sign in w
 
 - **WHEN** a visitor redirected from a route signs in
 - **THEN** they arrive at the path they originally asked for
+
+### Requirement: A link preloads its route on intent
+
+The router SHALL preload a link's route on intent: a hover, a focus, or a touch start of a link SHALL load that
+route's scripts and run its loader, so a click renders without waiting for a script. A preload SHALL count no view. A
+public route's loader returns at once in the browser, so its preload SHALL send no request to the api.
+
+#### Scenario: A hover loads the route's scripts
+
+- **WHEN** a visitor moves the pointer onto a link to a topic page and then clicks it
+- **THEN** the route's scripts were requested on the hover, and the click renders the page without waiting for one
+
+#### Scenario: A preload counts no view
+
+- **WHEN** a visitor hovers a link to a topic page and never clicks it
+- **THEN** no view is counted, and no page read is sent
+
+#### Scenario: A hover on a route whose loader reads
+
+- **WHEN** a user hovers a link to a route behind sign-in, or the menu's link to the team Dashboard route
+- **THEN** the first reads the session the page already holds, the second reads the user's teams, and neither
+  navigates

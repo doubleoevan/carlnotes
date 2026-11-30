@@ -633,3 +633,5 @@ rule that a published post of a public topic can be featured, which both apps' p
 
 `components/TopicMemoriesDialog.tsx` composes the Journal rows and controls. `hooks/useTopicMemories.ts` loads one
 viewer-specific page at a time and keeps correction drafts through failed saves.
+
+`stores/podcastEpisodePreparation.ts` tracks which Play press owns a prepared media source while episode details load.

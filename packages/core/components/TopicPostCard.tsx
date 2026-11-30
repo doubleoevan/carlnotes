@@ -21,7 +21,7 @@ export type TopicPostCardElements = CardElements & {
 }
 
 // the Topic Post and what opening the card reports
-export type TopicPostCardProps = { topicPost: TopicPostCardFields; onOpen?: () => void }
+export type TopicPostCardProps = { topicPost: TopicPostCardFields; priority?: boolean; onOpen?: () => void }
 
 /**
  * Draws a Topic Post card from the shared fields. The whole card opens the Topic Post, or the editor on its author's
@@ -29,6 +29,7 @@ export type TopicPostCardProps = { topicPost: TopicPostCardFields; onOpen?: () =
  */
 export function TopicPostCard({
 	topicPost,
+	priority,
 	onOpen,
 	elements: { Card, Image, Title, Info, Byline, Reactions, Details, DraftMark, Row },
 }: TopicPostCardProps & { elements: TopicPostCardElements }) {
@@ -36,7 +37,7 @@ export function TopicPostCard({
 	const label = `Open ${title}`
 	return (
 		<Card path={topicPost.path} label={label} className={cardClasses.root} onOpen={onOpen}>
-			<Image image={topicPost.image} name={title} isPending={!topicPost.image} />
+			<Image priority={priority} image={topicPost.image} name={title} isPending={!topicPost.image} />
 			<Row className={cardClasses.body}>
 				{/* the title, with the info popup right after it */}
 				<Title

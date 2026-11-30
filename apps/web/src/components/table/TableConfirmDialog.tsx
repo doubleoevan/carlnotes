@@ -1,6 +1,6 @@
 import type { ConfirmationProps } from "@carlnotes/core/lib/tableElements"
 import { AnchorLink } from "@/components/common/AnchorLink"
-import { ConfirmDialog } from "@/components/common/ConfirmDialog"
+import { ConfirmDialog } from "@/components/common/pageDialogs"
 
 /**
  * A table's delete confirmation in the confirm dialog, with its target linked to its page or else in bold.

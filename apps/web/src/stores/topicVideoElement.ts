@@ -263,3 +263,8 @@ function loadFilmCaptions(target: HTMLTrackElement, source?: string): () => void
 		track.remove()
 	}
 }
+
+/** Creates the persistent video element on a play press so its adapter can start the counted file. */
+export function prepareTopicVideoElement(): void {
+	toVideoElements()
+}

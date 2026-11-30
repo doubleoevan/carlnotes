@@ -26,6 +26,7 @@ export type PodcastEpisodeCardElements = CardElements & {
 // `videoSurface` names the section that its play button reports
 export type PodcastEpisodeCardProps = {
 	podcastEpisodeCard: PodcastEpisodeCardFields
+	priority?: boolean
 	onOpen?: () => void
 	variant?: PodcastEpisodeFormat
 	videoSurface?: TopicVideoDialogSurface
@@ -38,6 +39,7 @@ export type PodcastEpisodeCardProps = {
  */
 export function PodcastEpisodeCard({
 	podcastEpisodeCard: { podcastEpisode, topic, reactionCount },
+	priority,
 	onOpen,
 	variant = "audio",
 	videoSurface = "home-videos",
@@ -52,7 +54,7 @@ export function PodcastEpisodeCard({
 	const image = videoPosterUrl ? toTopicVideoImageUrls(videoPosterUrl) : (podcastEpisode.image ?? topic.image)
 	return (
 		<Card path={path} label={label} className={cardClasses.root} onOpen={onOpen}>
-			<Image image={image} name={podcastEpisode.title ?? topic.name} />
+			<Image priority={priority} image={image} name={podcastEpisode.title ?? topic.name} />
 			<Row className={cardClasses.body}>
 				{/* the title, with the audio's play control beside it on a podcast card */}
 				<Row className="flex-row items-center gap-3">

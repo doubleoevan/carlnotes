@@ -35,6 +35,8 @@
 				"scripts/backfill-topic-images.ts",
 				"scripts/backfill-podcast-episode-images.ts",
 				"scripts/backfill-topic-videos.ts",
+				// films:backfill-image-sizes runs this under Doppler.
+				"scripts/backfill-topic-video-image-sizes.ts",
 				// the eval:* scripts and smoke:eval
 				"evals/attachment-summaries/attachmentSummariesEval.ts",
 				"evals/personal-sources-context/personalSourcesContextEval.ts",

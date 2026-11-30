@@ -1,6 +1,6 @@
 import type { ConfirmationCopy } from "@carlnotes/core/lib/confirmationCopy"
 import { type ReactNode, useState } from "react"
-import { ConfirmDialog } from "@/components/common/ConfirmDialog"
+import { ConfirmDialog } from "@/components/common/pageDialogs"
 
 /**
  * Asks before an action runs. `confirm` opens the dialog, and the caller renders `confirmDialog`.

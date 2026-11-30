@@ -23,8 +23,13 @@ type TopicVideoSectionProps = {
 // line at the size of the film count
 const TOPIC_VIDEO_SECTION_ELEMENTS: Omit<TopicVideoSectionElements, "Section"> = {
 	...CARDS_SECTION_ELEMENTS,
-	FilmCard: ({ podcastEpisodeCard }) => (
-		<PodcastEpisodeCard podcastEpisodeCard={podcastEpisodeCard} variant="video" videoSurface="topic-videos" />
+	FilmCard: ({ podcastEpisodeCard, priority }) => (
+		<PodcastEpisodeCard
+			priority={priority}
+			podcastEpisodeCard={podcastEpisodeCard}
+			variant="video"
+			videoSurface="topic-videos"
+		/>
 	),
 	RenderingLine: (progressLine) => (
 		<PodcastEpisodeProgressLine {...progressLine} className="text-muted-foreground text-sm font-semibold" />

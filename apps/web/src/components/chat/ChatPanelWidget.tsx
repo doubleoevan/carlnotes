@@ -119,10 +119,19 @@ export function ChatPanelWidget({
 /**
  * Renders the shared chat launcher in the browser portal.
  */
-export function ChatPill({ onOpenChat, chatMentions }: { onOpenChat: () => void; chatMentions: ChatMention[] }) {
+export function ChatPill({
+	onOpenChat,
+	chatMentions,
+	onIntent,
+}: {
+	onIntent?: () => void
+	onOpenChat: () => void
+	chatMentions: ChatMention[]
+}) {
 	return (
 		<BodyPortal>
 			<SharedChatPill
+				onIntent={onIntent}
 				onOpenChat={onOpenChat}
 				chatMentions={chatMentions}
 				elements={CHAT_PILL_ELEMENTS}
@@ -140,13 +149,16 @@ export function ChatPill({ onOpenChat, chatMentions }: { onOpenChat: () => void;
 
 // keep the browser's portal position, player clearance, and hover effects in its button adapter
 const CHAT_PILL_ELEMENTS: ChatPillElements = {
-	Button: function ChatPillButton({ children, onOpenChat, label }) {
+	Button: function ChatPillButton({ children, onOpenChat, onIntent, label }) {
 		const isPodcastPlayerShown = useIsPodcastPlayerShown()
 		return (
 			<button
 				type="button"
 				aria-label={label}
 				onClick={onOpenChat}
+				onMouseEnter={onIntent}
+				onFocus={onIntent}
+				onTouchStart={onIntent}
 				className={cn(
 					"bg-primary text-primary-foreground font-display fixed right-3 z-50 flex items-center gap-2 rounded-full py-2.5 pr-4 pl-3 text-sm transition-transform hover:scale-105",
 					isPodcastPlayerShown ? "bottom-[calc(6rem+env(safe-area-inset-bottom))]" : "bottom-safe",

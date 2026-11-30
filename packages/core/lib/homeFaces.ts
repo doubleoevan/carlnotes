@@ -20,6 +20,7 @@ import {
 	toCardsPageRows,
 	toZeroBasedPage,
 } from "./cardSections"
+import { HOME_RANK_OPTION_LABELS } from "./rankDialog"
 
 // the url search keys that name the page of each of the week's new sections on the web
 export const HOME_NEWEST_PAGE_SEARCH_KEYS = {
@@ -32,10 +33,10 @@ export const HOME_NEWEST_PAGE_SEARCH_KEYS = {
 // before the podcasts, the posts right after them, and each week's new cards right after their home cards. the server
 // pages each week's new section, and the web names its page in the url under the section's page search key
 export const HOME_SECTIONS = {
-	homeTopics: { value: "home-topics", title: "Featured topics", ...TOPIC_CARD_SECTION },
+	homeTopics: { value: "home-topics", title: HOME_RANK_OPTION_LABELS.topics, ...TOPIC_CARD_SECTION },
 	homeTopicPodcastEpisodeVideos: {
 		value: "home-topic-videos",
-		title: "Featured films",
+		title: HOME_RANK_OPTION_LABELS.films,
 		...TOPIC_VIDEO_CARD_SECTION,
 	},
 	newestTopicPodcastEpisodeVideos: {
@@ -46,7 +47,7 @@ export const HOME_SECTIONS = {
 	},
 	homePodcastEpisodes: {
 		value: "home-podcast-episodes",
-		title: "Featured podcasts",
+		title: HOME_RANK_OPTION_LABELS.podcasts,
 		...PODCAST_EPISODE_CARD_SECTION,
 	},
 	newestPodcastEpisodes: {
@@ -55,7 +56,7 @@ export const HOME_SECTIONS = {
 		pageSearchKey: HOME_NEWEST_PAGE_SEARCH_KEYS.podcastEpisodes,
 		...PODCAST_EPISODE_CARD_SECTION,
 	},
-	homeTopicPosts: { value: "home-topic-posts", title: "Featured posts", ...TOPIC_POST_CARD_SECTION },
+	homeTopicPosts: { value: "home-topic-posts", title: HOME_RANK_OPTION_LABELS.posts, ...TOPIC_POST_CARD_SECTION },
 	newestTopicPosts: {
 		value: "newest-topic-posts",
 		title: "New posts this week",

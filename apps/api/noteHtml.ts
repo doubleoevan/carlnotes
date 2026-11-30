@@ -1,12 +1,13 @@
 // the body sanitizers: a note's keeps the editor's own tag set and nothing else, and a Topic Post's adds its own body
 // images, a code block's language, and a block's alignment. each runs on every save before the write
+
 import {
 	fromTopicPostBodyImagePath,
 	isTopicPostAlign,
 	TOPIC_POST_BODY_IMAGE_ALT_MAX_CHARS,
 	TOPIC_POST_BODY_IMAGE_MAX_SIDE,
 } from "@carlnotes/contracts/topicPostBodyImages"
-import { isStoredCodeBlockLanguage } from "@carlnotes/contracts/topicPosts"
+import { isStoredCodeBlockLanguage, MAX_TOPIC_POST_HTML_DEPTH } from "@carlnotes/contracts/topicPosts"
 import { appUrl } from "@carlnotes/server/appUrl"
 import sanitizeHtml from "sanitize-html"
 
@@ -86,6 +87,7 @@ export function sanitizeTopicPostHtml(
 	{ removedImageId }: SanitizeTopicPostHtmlOptions = {},
 ): string {
 	return toSanitizedBody(html, {
+		nestingLimit: MAX_TOPIC_POST_HTML_DEPTH,
 		allowedTags: [...NOTE_ALLOWED_TAGS, "img"],
 		allowedAttributes: {
 			...TOPIC_POST_ALIGNED_ATTRIBUTES,

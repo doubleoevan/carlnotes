@@ -77,3 +77,12 @@ test("each page's load in the browser, which hydration runs, sends no request", 
 	}
 	expect(requestedPaths).toEqual([])
 })
+
+test("preloading public pages leaves API reads to the page that opens", async () => {
+	Object.assign(globalThis, { window: globalThis })
+	const { router } = await loadRouter("/privacy")
+	for (const to of [PAGE_PATHS.topic, PAGE_PATHS.profile, PAGE_PATHS.topicPost]) {
+		await router.preloadRoute({ to })
+	}
+	expect(requestedPaths).toEqual([])
+})

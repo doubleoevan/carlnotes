@@ -1,9 +1,9 @@
 import { authClient } from "@carlnotes/client/authClient"
-import { useNoteBadges } from "@carlnotes/core/hooks/useNoteBadges"
-import { type TopicFeedState, useTopicFeedState } from "@carlnotes/core/hooks/useTopicFeedState"
+import { type TopicFeedState, topicFeedQueryOptions, useTopicFeedState } from "@carlnotes/core/hooks/useTopicFeedState"
 import type { TopicFeedHandlers } from "@carlnotes/core/hooks/useTopicFindingActions"
-import { useLocation, useMatch } from "@tanstack/react-router"
-import { createContext, type ReactNode, useContext, useEffect } from "react"
+import { useQueryClient } from "@tanstack/react-query"
+import { getRouteApi, useLocation, useMatch } from "@tanstack/react-router"
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from "react"
 
 export type { TopicFeedHandlers } from "@carlnotes/core/hooks/useTopicFindingActions"
 export { usePageTopicFeedHandlers } from "@carlnotes/core/hooks/useTopicFindingActions"
@@ -11,7 +11,8 @@ export { usePageTopicFeedHandlers } from "@carlnotes/core/hooks/useTopicFindingA
 export type { ResourceKind } from "@carlnotes/core/lib/topicFeed"
 
 // the web adds only the current route's feed availability
-type TopicFeedValue = TopicFeedState & { hasTopicFeed: boolean }
+type TopicFeedValue = TopicFeedState & { hasTopicFeed: boolean; registerReader: () => () => void }
+const rootRoute = getRouteApi("__root__")
 const TopicFeedContext = createContext<TopicFeedValue | null>(null)
 
 /**
@@ -30,6 +31,14 @@ export function useTopicFeed(): TopicFeedValue {
 		throw new Error("useTopicFeed must be used inside a <TopicFeedProvider>")
 	}
 	return contextValue
+}
+
+/** Enables the feed while this component uses its data. Actions and filters can subscribe without a read. */
+export function useTopicFeedReader(): TopicFeedValue {
+	const feed = useTopicFeed()
+	const { registerReader } = feed
+	useEffect(() => registerReader(), [registerReader])
+	return feed
 }
 
 /**
@@ -57,12 +66,44 @@ export function useIsSignedIn(): boolean {
 // supply session, loader hydration, and navigation to the universal hook
 function useWebTopicFeedState(): TopicFeedValue {
 	// read the web-only inputs
-	const { data: session } = authClient().useSession()
-	useNoteBadges(session?.user.id)
+	const { data: session, isPending } = authClient().useSession()
+	const userId = session?.user.id ?? null
+	const hasSessionCookie = Boolean(rootRoute.useLoaderData())
+	const isSessionKnown = !hasSessionCookie || !isPending
+	const queryClient = useQueryClient()
+	const [readerCount, setReaderCount] = useState(0)
+	const registerReader = useCallback(() => {
+		setReaderCount((count) => count + 1)
+		return () => setReaderCount((count) => count - 1)
+	}, [])
+
+	// Topics links can come from a navigation menu or the page itself. Preload under the resolved account.
+	useEffect(() => {
+		if (!isSessionKnown) {
+			return
+		}
+		const preload = (event: Event): void => {
+			if (
+				event.target instanceof Element &&
+				event.target.closest('a[href="/topics"],a[href="/topics/"],[data-prefetch-topic-feed]')
+			) {
+				void queryClient.prefetchQuery(topicFeedQueryOptions(userId))
+			}
+		}
+		document.addEventListener("pointerover", preload)
+		document.addEventListener("focusin", preload)
+		document.addEventListener("touchstart", preload, { passive: true })
+		return () => {
+			document.removeEventListener("pointerover", preload)
+			document.removeEventListener("focusin", preload)
+			document.removeEventListener("touchstart", preload)
+		}
+	}, [queryClient, userId, isSessionKnown])
 	const loadedTopicFeed = useMatch({ from: "/_layout/topics/", shouldThrow: false })?.loaderData
 	const { pathname } = useLocation()
 	const topicFeedState = useTopicFeedState({
-		userId: session?.user.id ?? null,
+		userId,
+		isEnabled: readerCount > 0 && isSessionKnown,
 		visitorInitialData: loadedTopicFeed ?? undefined,
 	})
 	const { resetFilters } = topicFeedState
@@ -72,5 +113,9 @@ function useWebTopicFeedState(): TopicFeedValue {
 	useEffect(() => {
 		resetFilters()
 	}, [pathname, resetFilters])
-	return { ...topicFeedState, hasTopicFeed: pathname === "/topics" || pathname.startsWith("/topics/") }
+	const hasTopicFeed = pathname === "/topics" || pathname.startsWith("/topics/")
+	return useMemo(
+		() => ({ ...topicFeedState, hasTopicFeed, registerReader }),
+		[topicFeedState, hasTopicFeed, registerReader],
+	)
 }

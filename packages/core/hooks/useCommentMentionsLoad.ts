@@ -1,17 +1,14 @@
-import { useEffect } from "react"
-import { loadCommentMentions, setCommentMentions } from "../stores/commentMentionStore"
+import { useEffect, useRef } from "react"
+import { loadCommentMentions } from "../stores/commentMentionStore"
 
-/**
- * Reads the signed-in user's unseen Comment Mentions as each page or screen loads, and never on a timer. A visitor,
- * and an account that signed out, holds none.
- */
+/** The first poll supplies the current page. Later navigation refreshes mentions immediately. */
 export function useCommentMentionsLoad(userId: string | null | undefined, pageKey: string): void {
-	// biome-ignore lint/correctness/useExhaustiveDependencies: the page's key is why the read runs again
+	const previous = useRef<{ userId: string | null | undefined; pageKey: string } | null>(null)
 	useEffect(() => {
-		if (!userId) {
-			setCommentMentions([])
-			return
+		const last = previous.current
+		previous.current = { userId, pageKey }
+		if (userId && last?.userId === userId && last.pageKey !== pageKey) {
+			void loadCommentMentions()
 		}
-		void loadCommentMentions()
 	}, [userId, pageKey])
 }

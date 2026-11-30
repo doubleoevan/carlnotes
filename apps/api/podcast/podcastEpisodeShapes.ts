@@ -232,6 +232,8 @@ function toPodcastEpisodeSummary({
 		image: podcastEpisodeRow.imageHash
 			? toPodcastEpisodeImageUrls(podcastEpisodeRow.id, podcastEpisodeRow.imageHash)
 			: null,
+		audioUrl: isPublishedPodcastEpisode(podcastEpisodeRow) ? `/api/episodes/${podcastEpisodeRow.id}/audio.mp3` : null,
+		video: toTopicVideo(podcastEpisodeRow.id, readyTopicVideo),
 		hasVideo: Boolean(readyTopicVideo),
 		videoPosterUrl: videoImageHash ? toTopicVideoPosterUrl(podcastEpisodeRow.id, videoImageHash) : null,
 	}

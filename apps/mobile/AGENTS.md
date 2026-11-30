@@ -507,3 +507,9 @@ link.
 
 `src/components/topic/TopicMemoriesDialog.tsx` adds Journal to the Brew diary. It renders the shared Journal
 in the focus-restoring `Sheet` with the Nightshift `topic-memories-list` and a keyboard-aware feedback field.
+
+## Layout badge poll
+
+The signed-in foreground layout calls `GET /api/badges` once on mount and every 45 seconds. A change to the chat
+mention count refreshes rooms. Reading a note or opening a new path can refresh the affected badge independently.
+The Feed keeps its mobile startup behavior. The Topic image adapter maps first-paint priority to Expo Image.

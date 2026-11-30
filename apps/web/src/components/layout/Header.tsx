@@ -40,7 +40,7 @@ export function Header() {
 	const { isDark, toggleTheme } = useTheme()
 	// drives the menu items in both the desktop menu and the mobile menu
 	const { data: session } = authClient().useSession()
-	const isSignedIn = Boolean(session)
+	const isSignedIn = useIsSignedInBeforeSession()
 	// the admin link renders only for admins
 	const isAdmin = isAdminRole(session?.user.role)
 	// the headline shimmers on every route change. keying the wrapper by pathname remounts it to replay
@@ -51,8 +51,7 @@ export function Header() {
 	const logoLink = useLogoLink(pathname, handleHomeClick)
 
 	// the hero pitches the app to a visitor. it only shows on the home page to visitors
-	const isSignedInBeforeSession = useIsSignedInBeforeSession()
-	const isHeroShown = !isSignedInBeforeSession && pathname === "/"
+	const isHeroShown = !isSignedIn && pathname === "/"
 	// the video on making a topic, which the header's button and either menu open in one dialog, and where it was opened from
 	const [topicTutorialVideoOpener, setTopicTutorialVideoOpener] = useState<TopicTutorialVideoOpener | null>(null)
 	return (
@@ -83,7 +82,7 @@ export function Header() {
 					<div className={cn("flex flex-wrap items-center gap-1", NARROW_SCREEN_HIDDEN_CLASS)}>
 						<ThemeToggle isDark={isDark} onToggle={toggleTheme} />
 						{/* topics and plans move into the user menu once signed in */}
-						{!session && (
+						{!isSignedIn && (
 							<>
 								<AnchorLink
 									href="/topics"
@@ -110,6 +109,8 @@ export function Header() {
 								isAdmin={isAdmin}
 								onPlayTopicTutorialVideo={setTopicTutorialVideoOpener}
 							/>
+						) : isSignedIn ? (
+							<span aria-hidden="true" className="size-8 rounded-full bg-muted" />
 						) : (
 							<>
 								{/* the sign-in link, which crawlers do not follow */}

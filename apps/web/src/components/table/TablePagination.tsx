@@ -97,7 +97,9 @@ export function TablePagination(pagination: PaginationState) {
 // DOM semantics and browser selection stay in the web adapter
 const TABLE_PAGINATION_ELEMENTS: TablePaginationElements = {
 	Root: ({ children }) => (
-		<div className="text-muted-foreground mt-2 flex items-center justify-between text-xs">{children}</div>
+		<div data-slot="table-pagination" className="text-muted-foreground mt-2 flex items-center justify-between text-xs">
+			{children}
+		</div>
 	),
 	// biome-ignore lint/a11y/noLabelWithoutControl: the shared component supplies its select inside these children
 	Rows: ({ children }) => <label className="flex items-center gap-1.5">{children}</label>,

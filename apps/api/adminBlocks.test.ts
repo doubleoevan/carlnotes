@@ -49,8 +49,18 @@ test("an admin block and its clear each clear the cached reads of the users the 
 	await setAdminBlock("user-2", "admin-1")
 	await setAdminBlock("user-2", null)
 	expect(deleteRedisKeysSpy.mock.calls).toEqual([
-		["unseen-comment-mentions:user-ava", "unseen-comment-mentions:user-ben"],
-		["unseen-comment-mentions:user-ava", "unseen-comment-mentions:user-ben"],
+		[
+			"unseen-comment-mentions:user-ava",
+			"versioned-unseen-comment-mentions:user-ava",
+			"unseen-comment-mentions:user-ben",
+			"versioned-unseen-comment-mentions:user-ben",
+		],
+		[
+			"unseen-comment-mentions:user-ava",
+			"versioned-unseen-comment-mentions:user-ava",
+			"unseen-comment-mentions:user-ben",
+			"versioned-unseen-comment-mentions:user-ben",
+		],
 	])
 })
 

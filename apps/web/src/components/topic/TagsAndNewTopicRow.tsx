@@ -7,7 +7,7 @@ import { Button } from "@/components/primitives/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/primitives/tooltip"
 import { HIGHLIGHTED_PAGE_BUTTON_CLASS, PAGE_BUTTON_ROW_CLASS } from "@/lib/styleClasses"
 import { toSeePlansToastAction } from "@/lib/toastActions"
-import { useTopicFeed } from "@/providers/TopicFeedProvider"
+import { useTopicFeedReader } from "@/providers/TopicFeedProvider"
 import { TagPicker } from "./TagPicker"
 import { useNewTopicDialog } from "./TopicEditorChoiceDialog"
 
@@ -18,7 +18,7 @@ import { useNewTopicDialog } from "./TopicEditorChoiceDialog"
  */
 export function TagsAndNewTopicRow({ tags, onTagsChange }: { tags: string[]; onTagsChange: (tags: string[]) => void }) {
 	// the tags across the feed, the plan's topic quota, and the dialog a created topic reloads the feed behind
-	const { topicFeed, knownTags, reloadTopicFeed } = useTopicFeed()
+	const { topicFeed, knownTags, reloadTopicFeed } = useTopicFeedReader()
 	const { data: session } = authClient().useSession()
 	const { openNewTopicDialog, newTopicDialog } = useNewTopicDialog(() => void reloadTopicFeed())
 	return (
@@ -68,6 +68,7 @@ function NewTopicButton({
 				<Button
 					onClick={isAtLimit ? () => toast(limitLine, { action: toSeePlansToastAction(navigate) }) : onNewTopic}
 					disabled={isSignedIn && remainingTopics === null}
+					data-prefetch-topic-feed=""
 					className={HIGHLIGHTED_PAGE_BUTTON_CLASS}
 				>
 					<Plus className="size-4" />

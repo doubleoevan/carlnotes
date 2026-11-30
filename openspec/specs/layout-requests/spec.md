@@ -1,9 +1,10 @@
-## Purpose
+# layout-requests Specification
 
+## Purpose
 What a layout fetches at load and on a timer, for a user and for a visitor: the session read, one badges read, the
 rooms read, and the Feed only where a reader of it mounts.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: A signed-in layout sends three requests at load
 
@@ -21,6 +22,11 @@ Mentions read of its own. A page's own reads and its view POST are not the layou
 
 - **WHEN** an admin opens the same page
 - **THEN** the same three requests are sent, and the open report count arrives in the badges read
+
+#### Scenario: Suggested replies add no layout request
+
+- **WHEN** a user or a visitor cold-loads a page with the private chat panel closed
+- **THEN** the layout sends three requests for the user or one for the visitor, including zero for suggested replies
 
 #### Scenario: A page with a reader adds its own Feed read
 
@@ -150,31 +156,37 @@ only if a later badges read's chat mention count differs from the one before.
 
 ### Requirement: The note badges and the pending invites are cached per user
 
-The reads behind the note badges and the pending topic invites SHALL be cached on the server per user, as the unseen
-Comment Mentions are. Every write that changes a user's note badges or pending invites SHALL clear that user's cached
-entry, so no badge shows a count that a write already changed. While Redis is unreachable each read SHALL run its
-queries.
+The server SHALL cache note badges and pending Topic invitations per account. A write that changes access or badge
+contents SHALL change the badge version in the same Postgres transaction. A warm poll SHALL make one indexed
+Postgres version read and no other database query. If Redis is unreachable, the read SHALL load current data
+from Postgres. On reconnect, earlier versions in Redis SHALL remain unreachable.
 
-#### Scenario: A second read runs no note or invite query
+#### Scenario: A second poll reads only the version
 
-- **WHEN** a user's badges are read twice with no note or invite write in between
-- **THEN** the second read runs no query for the note badges or the pending invites
+- **WHEN** a reader polls again with warm entries and no intervening change
+- **THEN** Postgres reads only the indexed badge version, once for the entire poll
+
+#### Scenario: Access is revoked during a Redis outage
+
+- **GIVEN** Redis contains a team member’s private badge
+- **WHEN** their membership is revoked while Redis is unavailable, and Redis reconnects with its old keys
+- **THEN** the first subsequent poll omits the badge and later warm polls perform just the one version read
 
 #### Scenario: A teammate's edit shows at the next read
 
 - **GIVEN** a user whose note badges are cached
 - **WHEN** another user edits or comments on a note that user may see
-- **THEN** the user's cached entry is cleared, and their next badges read counts the change
+- **THEN** the next poll reads the new version and returns the updated count
 
 #### Scenario: A read on one device clears the other's badges
 
 - **WHEN** a user opens an unread note in the mobile app while their web tab is open
-- **THEN** the read record clears their cached note badges, and the web tab's next badges read shows the note read
+- **THEN** the read record changes their badge version, and the web tab’s next poll shows the note as read
 
-#### Scenario: An invite write clears the cached invites
+#### Scenario: An invite write changes the badge version
 
 - **WHEN** a user is sent a topic invite, accepts or declines one, or its sender deletes it
-- **THEN** the user's cached pending invites are cleared, and their next read holds the invites as they now stand
+- **THEN** the next poll reads the new version and returns the current pending invites
 
 #### Scenario: Redis is unreachable
 

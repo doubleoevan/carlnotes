@@ -3,7 +3,7 @@ import { fetchTopicPostPageRead } from "@carlnotes/client/pageReadClient"
 import { deleteTopicPost } from "@carlnotes/client/topicPostClient"
 import { isAdminRole } from "@carlnotes/contracts/enums"
 import { toTopicPath } from "@carlnotes/contracts/seo"
-import { type TopicPostResponse, toBodyParagraphs } from "@carlnotes/contracts/topicPosts"
+import type { TopicPostResponse } from "@carlnotes/contracts/topicPosts"
 import {
 	TopicPostPage as SharedTopicPostPage,
 	type TopicPostBodyProps,
@@ -36,23 +36,25 @@ import { NotebookPen, Pencil, Share, Trash2 } from "lucide-react"
 import { lazy, Suspense, useCallback, useEffect, useState } from "react"
 import { toast } from "sonner"
 import { AnchorLink } from "@/components/common/AnchorLink"
-import { ConfirmDialog } from "@/components/common/ConfirmDialog"
 import { DetailsLine } from "@/components/common/DetailsLine"
-import { ProfileRankDialog } from "@/components/common/RankDialog"
+import {
+	ConfirmDialog,
+	EditImageDialog,
+	HomeTopicPostRankDialog,
+	ProfileRankDialog,
+	ShareTopic,
+} from "@/components/common/pageDialogs"
 import { UserProfileLink } from "@/components/common/UserProfileLink"
 import { ViewerCountLine } from "@/components/common/ViewerCountLine"
 import { PageSkeleton } from "@/components/layout/PageSkeleton"
-import { NOTE_BODY_CLASS, NOTE_BODY_STYLE } from "@/components/note/noteStyle"
-import { ShareTopic } from "@/components/share/ShareTopic"
 import { CommentMentionBadge } from "@/components/social/CommentMentionBadge"
 import { ReactionRow } from "@/components/social/ReactionRow"
 import { SocialSection } from "@/components/social/SocialSection"
-import { EditImageDialog } from "@/components/topic/EditImageDialog"
 import { TopicHeaderImage } from "@/components/topic/TopicImageButton"
-import { HomeTopicPostRankDialog } from "@/components/topicPost/HomeTopicPostRankDialog"
 import { TOPIC_POST_DISCUSSION_CARD_ELEMENTS } from "@/components/topicPost/TopicPostDiscussionCard"
 import { TopicPostInfo } from "@/components/topicPost/TopicPostInfo"
-import { useIsMounted, useLoadInBrowser } from "@/hooks/useBrowserValue"
+import { TopicPostReader } from "@/components/topicPost/TopicPostReader"
+import { useLoadInBrowser } from "@/hooks/useBrowserValue"
 import { usePageTitle } from "@/hooks/usePageTitle"
 import { PLAIN_TOPIC_HEADER_GRID_CLASS, TOPIC_HEADER_AREA_CLASSES } from "@/lib/pageHeaderClasses"
 import { PAGE_CLASS } from "@/lib/styleClasses"
@@ -61,9 +63,6 @@ import { type PageActionOption, useRegisterPageActions } from "@/stores/pageActi
 // the editor and the reader load with the editor package, in the browser alone
 const TopicPostEditor = lazy(() =>
 	import("@/components/topicPost/TopicPostEditor").then((editorModule) => ({ default: editorModule.TopicPostEditor })),
-)
-const TopicPostReader = lazy(() =>
-	import("@/components/topicPost/TopicPostReader").then((readerModule) => ({ default: readerModule.TopicPostReader })),
 )
 
 // the line shown while the Topic Post's editor is on its way
@@ -361,31 +360,11 @@ function useRegisterTopicPostPageActions({
 	)
 }
 
-// the body on a page card. the server and the first browser render show its text as plain paragraphs at the rich
-// text's line spacing, and the rich text display replaces them once it loads in the browser
-function TopicPostBody({ html, bodyImageReports, onBodyImageReportClosed }: TopicPostBodyProps) {
-	const isMounted = useIsMounted()
-	const plainBody = (
-		<div className={cn(NOTE_BODY_CLASS, "space-y-3")} style={NOTE_BODY_STYLE}>
-			{toBodyParagraphs(html).map((paragraph, i) => (
-				// biome-ignore lint/suspicious/noArrayIndexKey: the paragraphs of one body never reorder
-				<p key={i}>{paragraph}</p>
-			))}
-		</div>
-	)
+// The full reader is present in the server HTML, including its image dimensions.
+function TopicPostBody(props: TopicPostBodyProps) {
 	return (
 		<article className="bg-card my-4 rounded-lg border py-4 shadow-raised sm:py-6">
-			{isMounted ? (
-				<Suspense fallback={plainBody}>
-					<TopicPostReader
-						html={html}
-						bodyImageReports={bodyImageReports}
-						onBodyImageReportClosed={onBodyImageReportClosed}
-					/>
-				</Suspense>
-			) : (
-				plainBody
-			)}
+			<TopicPostReader {...props} />
 		</article>
 	)
 }

@@ -331,6 +331,7 @@ export function clearPodcastEpisodePlayer(): void {
 	resetPodcastEpisodePlaybackStart()
 	updatePodcastEpisodePlayerState({
 		podcastEpisode: null,
+		preparingEpisodeId: null,
 		format: "audio",
 		isPlaying: false,
 		isLoading: false,

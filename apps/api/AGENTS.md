@@ -863,3 +863,19 @@ page's text and pagination metadata.
 
 Run `bun test ./apps/api/topic/findingRating.smoke.ts` against disposable test Postgres to check private Finding rating
 notes.
+
+## Layout reads and film files
+
+`badges.ts` serves `GET /api/badges` from the signed-in session. Its chat, invitation, note and Comment Mention results
+match the individual reads used by released apps. Only an authorized admin receives the open report count.
+`GET /api/media/storage-origin` returns the origin a browser can preconnect to before a play. The counted episode
+route still handles the file request on press.
+
+The film image route checks access before probing for a page, list or thumbnail WebP. A missing size serves the
+current JPEG. Public fallbacks have a short cache lifetime. Private and uploader-only responses use
+`private, no-store`, including the uploader’s unchecked poster at every size.
+
+The combined badges route shares one indexed Postgres version read across its caches. To test a Redis outage, point
+`DATABASE_URL` and `BADGE_TEST_DATABASE_URL` at the same migrated, disposable localhost database and run
+`bun --no-env-file test apps/api/badgeRecovery.test.ts` with Docker available. It signs in two test accounts and
+pauses its own Redis container while revoking membership.

@@ -34,28 +34,31 @@ see the film's Topic, replaced with the image, and deleted with it. The 1280 by 
 - **WHEN** a mobile build released before the sizes requests a film's poster
 - **THEN** the 1280 by 720 copy is served at the same url as before
 
-### Requirement: A missing size serves the 1280 by 720 copy under a short cache
+### Requirement: A missing size serves the original poster
 
-A request for a size of a film's current image whose file is not stored SHALL be served the image's 1280 by 720 copy
-with a short cache lifetime, never an immutable one, so a film that has not been backfilled still shows its image and
-loads the sized file once it is stored. A stored size SHALL be served with the headers the poster has.
+A request for an authorized size that is absent from storage SHALL return the original 1280 by 720 JPEG. A public
+fallback SHALL have a short cache lifetime. A public, stored size at a versioned URL SHALL be immutable. Private
+and uploader-only responses SHALL use `Cache-Control: private, no-store` for either file.
 
-#### Scenario: A film not yet backfilled falls back to the poster
+#### Scenario: A public Topic’s poster is available before its sizes
 
-- **GIVEN** a film whose own image was stored before the sizes shipped
-- **WHEN** a card requests that image's `page` size
-- **THEN** the 1280 by 720 copy is served with a short cache lifetime, and the same url serves the `page` file once
-  the backfill has stored it
+- **WHEN** a card requests a missing size at the current public image hash
+- **THEN** the response serves the original JPEG with a short cache lifetime, and the same URL serves the WebP once stored
 
-#### Scenario: A stored size is served as the poster is
+#### Scenario: A stored public size is immutable
 
-- **WHEN** a request names a stored size at the film's current image hash
-- **THEN** the file is served with the immutable headers the poster has for that Topic's visibility
+- **WHEN** a request names a stored size at the current public image hash
+- **THEN** the response serves the WebP with immutable public cache headers
 
-#### Scenario: A stale hash is not found
+#### Scenario: Private and unchecked images require fresh authorization
 
-- **WHEN** a request names a size at a hash that is not the film's current image hash
-- **THEN** the response is not found
+- **WHEN** an authorized reader opens a private poster or its uploader opens an unchecked poster
+- **THEN** both the sized file and its fallback use `Cache-Control: private, no-store`
+
+#### Scenario: An unrecognized hash is not found
+
+- **WHEN** the requested hash matches neither the current image nor an unchecked image the requester may read
+- **THEN** the response is 404
 
 ### Requirement: A backfill derives the sizes of every film that has its own image
 
@@ -68,6 +71,13 @@ with no image of its own, and running it again SHALL leave a film that already h
 - **GIVEN** a film whose own image was stored before the sizes shipped
 - **WHEN** the backfill runs
 - **THEN** the film image's six sized files are stored under its content hash, and its cards load the `page` size
+
+#### Scenario: The backfill resumes with some sizes already present
+
+- **GIVEN** a current film image with four of its six sizes in storage
+- **WHEN** the backfill runs twice
+- **THEN** the first pass writes the two missing sizes and the second writes zero files. The stored originals,
+  poster and existing sized files keep their contents.
 
 #### Scenario: No film is rendered again
 

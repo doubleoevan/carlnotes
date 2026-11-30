@@ -10,7 +10,12 @@ configureWebApiClient()
  * Creates the router from the generated route tree, with the error a route shows when it fails.
  */
 export function getRouter() {
-	return createRouter({ routeTree, scrollRestoration: true, defaultErrorComponent: RouteErrorPage })
+	return createRouter({
+		routeTree,
+		scrollRestoration: true,
+		defaultPreload: "intent",
+		defaultErrorComponent: RouteErrorPage,
+	})
 }
 
 // the router's types for every Link and navigate. a path that no route serves fails to compile

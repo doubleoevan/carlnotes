@@ -1,7 +1,7 @@
 import { CLEAR_CHAT_COPY } from "@carlnotes/core/lib/chatCopy"
 // the clear confirmation both chat panels open from their ... menu
 import { toast } from "sonner"
-import { ConfirmDialog } from "@/components/common/ConfirmDialog"
+import { ConfirmDialog } from "@/components/common/pageDialogs"
 
 /**
  * The confirmation standing between the Clear chat row and an emptied conversation. What clearing

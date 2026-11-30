@@ -1,4 +1,5 @@
 import type { PodcastEpisode } from "@carlnotes/contracts/podcast"
+import { toTopicVideoImageUrls } from "@carlnotes/contracts/topicImages"
 import {
 	type PodcastEpisodePlayButtonElements,
 	PodcastEpisodePlayButton as SharedPodcastEpisodePlayButton,
@@ -15,6 +16,7 @@ import { cn } from "@carlnotes/nightshift/classNames"
 import { Captions, CaptionsOff, Maximize, Pause, PictureInPicture2, Play, Volume2, VolumeX } from "lucide-react"
 import { useEffect, useLayoutEffect, useRef } from "react"
 import { IconButton } from "@/components/common/IconButton"
+import { preconnectMedia } from "@/lib/preconnectMedia"
 import { FILM_CARD_CLASS, PLAY_BUTTON_CLASS, PLAYBACK_CONTROL_BUTTON_CLASS } from "@/lib/styleClasses"
 import { usePodcastEpisodePlayer } from "@/stores/podcastEpisodePlayerStore"
 import {
@@ -44,6 +46,9 @@ const playButtonElements: PodcastEpisodePlayButtonElements = {
 		<button
 			type="button"
 			aria-label={label}
+			onMouseEnter={preconnectMedia}
+			onFocus={preconnectMedia}
+			onTouchStart={preconnectMedia}
 			onClick={onPress}
 			className="group absolute inset-0 grid cursor-pointer place-items-center rounded-lg"
 		>
@@ -189,7 +194,17 @@ function TopicVideoSurface({
 	return (
 		<div ref={frameRef} className="relative aspect-video w-full overflow-hidden rounded-lg bg-hero">
 			{/* the poster, which the film element covers once its film draws */}
-			{posterUrl && <img src={posterUrl} alt="" className="absolute inset-0 size-full object-contain" />}
+			{posterUrl && (
+				<img
+					src={toTopicVideoImageUrls(posterUrl).page.url}
+					srcSet={`${toTopicVideoImageUrls(posterUrl).page.url} 1x, ${toTopicVideoImageUrls(posterUrl).page.url2x} 2x`}
+					loading="eager"
+					fetchPriority="high"
+					decoding="async"
+					alt=""
+					className="absolute inset-0 size-full object-contain"
+				/>
+			)}
 		</div>
 	)
 }

@@ -1,6 +1,7 @@
 // an element the server renders is never hidden, so a page's content shows before any script runs or any scroll
 import { expect, test } from "bun:test"
 import { renderToStaticMarkup } from "react-dom/server"
+import { HydrateSection } from "@/components/topic/HydrateSection"
 import { useRevealClassName } from "./useRevealClassName"
 
 // a section that takes the class the hook returns
@@ -20,4 +21,12 @@ test("a server-rendered element is shown before any script runs", () => {
 	expect(shownHtml).toBe("<div>Carl&#x27;s notes</div>")
 	expect(animatedHtml).toContain('class="animate-hydrate"')
 	expect(animatedHtml).not.toContain("opacity-0")
+})
+
+test("the Topic header and film section are already fully visible in the server HTML", () => {
+	for (const index of [0, 1]) {
+		const html = renderToStaticMarkup(<HydrateSection index={index}>poster</HydrateSection>)
+		expect(html).not.toContain("animate-hydrate")
+		expect(html).not.toContain('class="opacity-0')
+	}
 })

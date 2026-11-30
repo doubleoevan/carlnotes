@@ -8,11 +8,12 @@ import { CARD_LINK_BOX_CLASS, PENDING_IMAGE_CLASS } from "@/lib/styleClasses"
 
 export const CARD_ELEMENTS: CardElements = {
 	Card: ({ className, children }) => <div className={cn(className, CARD_LINK_BOX_CLASS)}>{children}</div>,
-	Image: ({ image, name, isPending }) => (
+	Image: ({ image, name, isPending, priority }) => (
 		<TopicImage
 			image={image}
 			size="page"
 			name={name}
+			priority={priority}
 			className={cn("rounded-b-none", isPending && PENDING_IMAGE_CLASS)}
 		/>
 	),

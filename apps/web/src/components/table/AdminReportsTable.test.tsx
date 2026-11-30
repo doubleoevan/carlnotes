@@ -3,7 +3,11 @@
 // Regenerate
 import { expect, test } from "bun:test"
 import type { AdminReport } from "@carlnotes/contracts/reports"
-import { toPodcastEpisodeImageUrls, toTopicVideoPosterUrl } from "@carlnotes/contracts/topicImages"
+import {
+	toPodcastEpisodeImageUrls,
+	toTopicVideoImageUrls,
+	toTopicVideoPosterUrl,
+} from "@carlnotes/contracts/topicImages"
 import { renderWithRouter } from "@/components/chat/renderWithRouter"
 import { AdminReportsTable } from "./AdminReportsTable"
 
@@ -93,7 +97,7 @@ test("a podcast episode shows its image and its film's poster and offers Regener
 
 	// both images at the list size, and Regenerate in Remove's place
 	expect(rowHtml).toContain(`src="${subjectImage.list.url}"`)
-	expect(rowHtml).toContain(`src="${topicVideoPosterUrl}"`)
+	expect(rowHtml).toContain(`src="${toTopicVideoImageUrls(topicVideoPosterUrl).list.url}"`)
 	expect(buttonLabels).toEqual(["Regenerate", "Block", "Clear"])
 })
 

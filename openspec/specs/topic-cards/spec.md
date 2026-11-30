@@ -8,9 +8,15 @@ views through platform adapters, so every place a Topic shows its image draws it
 
 ### Requirement: One image component picks the file for its size
 
-A shared `TopicImage` component SHALL take a Topic's image urls and a `TopicImageSize` and draw the 1x and 2x files for
-that size, with the placeholder ground until the file loads and when no image exists. The web SHALL offer both
-densities, the mobile app SHALL load the 2x file on every device, and no copy of the component SHALL exist per app.
+Both apps SHALL use one shared `TopicImage` with the Topic's image URLs and `TopicImageSize`. It SHALL show the
+placeholder while loading or when no image exists. Web SHALL offer 1x and 2x files. Mobile SHALL load the 2x file.
+The `page-load` capability specifies which images receive priority.
+
+#### Scenario: Image loading follows the priority option
+
+- **WHEN** a card requests priority
+- **THEN** web loads the image eagerly at high fetch priority and mobile loads it at high priority
+- **AND** without priority, web loads lazily and decodes off the main thread
 
 #### Scenario: A retina browser gets the 2x file
 
@@ -21,6 +27,16 @@ densities, the mobile app SHALL load the 2x file on every device, and no copy of
 
 - **WHEN** a Topic's image has not rendered
 - **THEN** the component draws the placeholder ground at the size's aspect box
+
+#### Scenario: A priority image loads eagerly
+
+- **WHEN** a page draws its header image with the priority option
+- **THEN** the web's image loads eagerly at high fetch priority, and the mobile app's image loads at high priority
+
+#### Scenario: An image without the option is lazy
+
+- **WHEN** a card below the first row draws its image without the option
+- **THEN** the web's image loads lazily with asynchronous decoding
 
 ### Requirement: One Topic card and one Podcast Episode card render everywhere
 

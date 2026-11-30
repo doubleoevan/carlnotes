@@ -38,3 +38,6 @@ export const NoImageList: Story = { args: { image: null, size: "list" } }
 
 // the coffee mug at the thumbnail size
 export const NoImageThumbnail: Story = { args: { image: null, size: "thumbnail" } }
+
+// A lead image is requested at the high priority of a page header or its first card.
+export const Priority: Story = { ...Page, args: { ...Page.args, priority: true } }

@@ -6,17 +6,19 @@ import { deleteRedisKeys } from "./redis"
 import { commentMentions, comments } from "./schema/social"
 
 /**
- * Returns the Redis key that a user's unseen Comment Mentions are cached under.
+ * The versioned reader stores its envelope separately from the plain arrays read by deployed servers.
  */
-export function toUnseenCommentMentionsKey(userId: string): string {
-	return `unseen-comment-mentions:${userId}`
+export function toUnseenCommentMentionsKey(userId: string, versioned = true): string {
+	return versioned ? `versioned-unseen-comment-mentions:${userId}` : `unseen-comment-mentions:${userId}`
 }
 
 /**
  * Deletes the cached unseen Comment Mentions of each user, after a write that changes what their read returns.
  */
 export async function clearUnseenCommentMentions(userIds: (string | null)[]): Promise<void> {
-	const cacheKeys = [...new Set(userIds)].flatMap((userId) => (userId ? [toUnseenCommentMentionsKey(userId)] : []))
+	const cacheKeys = [...new Set(userIds)].flatMap((userId) =>
+		userId ? [toUnseenCommentMentionsKey(userId, false), toUnseenCommentMentionsKey(userId)] : [],
+	)
 	await deleteRedisKeys(...cacheKeys)
 }
 

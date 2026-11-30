@@ -22,19 +22,22 @@ import {
 } from "@carlnotes/core/lib/homeFaces"
 import { HOME_RANK_OPTION_LABELS } from "@carlnotes/core/lib/rankDialog"
 import { cn } from "@carlnotes/nightshift/classNames"
+import { useQuery } from "@tanstack/react-query"
 import { getRouteApi } from "@tanstack/react-router"
 import { NotebookPen } from "lucide-react"
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { AccordionSection } from "@/components/common/AccordionSection"
 import { CardsRowSkeleton, PagedCardsSection } from "@/components/common/CardsSection"
+import { HomeTopicPostRankDialog } from "@/components/common/pageDialogs"
 import { HomeHeadline } from "@/components/layout/HomeHeadline"
 import { PodcastEpisodeCard } from "@/components/podcast/PodcastEpisodeCard"
 import { Accordion } from "@/components/primitives/accordion"
 import { NewsList } from "@/components/social/NewsList"
 import { TopicCard } from "@/components/topic/TopicCard"
 import { NewTopicButton, useNewTopicDialog } from "@/components/topic/TopicEditorChoiceDialog"
-import { HomeTopicPostRankDialog } from "@/components/topicPost/HomeTopicPostRankDialog"
 import { TopicPostCard } from "@/components/topicPost/TopicPostCard"
+import { useHomeSessionKey } from "@/hooks/useHomeSessionKey"
+import { useIsSignedInBeforeSession } from "@/hooks/useIsSignedInBeforeSession"
 import { FLUSH_FIRST_SECTION_CLASS, PAGE_CLASS } from "@/lib/styleClasses"
 import { captureVisitEvent } from "@/lib/visitAnalytics"
 import { useTopicFeed } from "@/providers/TopicFeedProvider"
@@ -46,6 +49,24 @@ const homeRoute = getRouteApi("/_layout/")
 
 // the home's card sections, all open at first
 const HOME_SECTION_VALUES = Object.values(HOME_SECTIONS).map((homeSection) => homeSection.value)
+
+// The first three cards of the first open, populated section share the browser's initial image priority.
+function firstVisibleCardSection(home: HomeResponse | undefined | null, open: string[], isSignedIn: boolean) {
+	if (!home) {
+		return undefined
+	}
+	for (const key of Object.keys(HOME_SECTIONS) as (keyof typeof HOME_SECTIONS)[]) {
+		const rows = key === "yourTopics" ? (isSignedIn ? home.yourTopics?.topics : []) : home[key]
+		if (rows?.length && open.includes(HOME_SECTIONS[key].value)) {
+			return HOME_SECTIONS[key].value
+		}
+	}
+	return undefined
+}
+
+function isLeadingCard(firstSection: string | undefined, section: string, index: number | null) {
+	return firstSection === section && index !== null && index < 3
+}
 
 // the classes of the accordion of card sections, loaded or loading: the gap under the news, and a first title with no
 // top padding
@@ -62,37 +83,14 @@ const HOW_IT_WORKS_GRID_CLASS = "grid grid-cols-1 gap-4 md:grid-cols-3"
 export function HomePage() {
 	// whether a user is signed in or a visitor is browsing
 	const { data: session, isPending: isSessionPending } = authClient().useSession()
-	const isSignedIn = Boolean(session)
+	const isSignedIn = useIsSignedInBeforeSession()
+	const userId = session?.user.id ?? null
 	const face = isSignedIn ? "user" : "visitor"
-
-	// a visitor's payload from the server, and a user's read in the browser once their session is known. every read
-	// pages the week's new sections at the pages the url named when the page opened
-	const serverHome = homeRoute.useLoaderData()
-	const [home, setHome] = useState<HomeResponse | null>(serverHome)
-	const hasServerHome = serverHome !== null
-	const homeSearch = homeRoute.useSearch()
-	const [homePageOptions] = useState(() => toHomePageOptions(homeSearch))
-	const { reheatKey } = useTopicFeed()
-	useEffect(() => {
-		// a visitor keeps the server's payload until the home logo's reheat
-		if (isSessionPending || (!isSignedIn && hasServerHome && reheatKey === 0)) {
-			return
-		}
-		let isCurrent = true
-		fetchHome(homePageOptions)
-			.then((loadedHome) => isCurrent && setHome(loadedHome))
-			.catch(() => isCurrent && setHome((currentHome) => currentHome ?? EMPTY_HOME))
-		return () => {
-			isCurrent = false
-		}
-	}, [isSessionPending, isSignedIn, hasServerHome, reheatKey, homePageOptions])
-
-	// read the home again after an admin's change to its featured posts. a failed read keeps the cards shown
-	const handleReloadHome = useCallback((): void => {
-		fetchHome(homePageOptions)
-			.then(setHome)
-			.catch((error) => console.error("home reload failed", error))
-	}, [homePageOptions])
+	const homeKey = useHomeSessionKey(isSignedIn, userId)
+	const { home, refetch } = useHomeRead(isSignedIn, isSessionPending, homeKey)
+	const handleReloadHome = useCallback(() => {
+		void refetch()
+	}, [refetch])
 
 	// the home view, reported once the face is known
 	useEffect(() => {
@@ -114,6 +112,8 @@ export function HomePage() {
 	// the New Topic button beside the headline, which sends a visitor to sign up first, and the pages of the week's new
 	// sections
 	const { openNewTopicDialog, newTopicDialog } = useNewTopicDialog()
+	const [openSections, setOpenSections] = useState(HOME_SECTION_VALUES)
+	const firstSection = firstVisibleCardSection(home, openSections, isSignedIn)
 	const newestCardPages = home ? toHomeNewestCardPages(home) : null
 	return (
 		<main className={PAGE_CLASS}>
@@ -124,51 +124,66 @@ export function HomePage() {
 				<HomeHeadline />
 				<NewTopicButton onNewTopic={openNewTopicDialog} />
 			</div>
-			{isSignedIn ? <NewsSection userId={session?.user.id ?? null} /> : <HowItWorksSection />}
+			{isSignedIn ? <NewsSection key={homeKey} userId={userId} homeKey={homeKey} /> : <HowItWorksSection />}
 			{/* the card sections in one accordion like the Topics page's, all open at first, or their loading state until a
 			    user's read lands. the first header drops its top padding, so the gap under the news equals the gap over it */}
 			{home ? (
-				<Accordion type="multiple" defaultValue={HOME_SECTION_VALUES} className={HOME_ACCORDION_CLASS}>
+				<Accordion
+					type="multiple"
+					value={openSections}
+					onValueChange={setOpenSections}
+					className={HOME_ACCORDION_CLASS}
+				>
 					<PagedCardsSection
 						section={HOME_SECTIONS.homeTopics}
 						rows={home.homeTopics}
-						renderCard={(topic) => (
+						renderCard={(topic, index) => (
 							<TopicCard
 								topic={topic}
+								priority={isLeadingCard(firstSection, HOME_SECTIONS.homeTopics.value, index)}
 								onOpen={() => captureVisitEvent("home_card_open", { kind: "topic", id: topic.id })}
 							/>
 						)}
 					/>
 					{/* the home's and the newest films, right before the home's podcasts, each hidden while it has none */}
 					<HomePodcastEpisodesSection
+						firstSection={firstSection}
 						section={HOME_SECTIONS.homeTopicPodcastEpisodeVideos}
 						podcastEpisodes={home.homeTopicPodcastEpisodeVideos ?? []}
 						videoSurface="home-videos"
 					/>
 					<HomePodcastEpisodesSection
+						firstSection={firstSection}
 						section={HOME_SECTIONS.newestTopicPodcastEpisodeVideos}
 						podcastEpisodes={home.newestTopicPodcastEpisodeVideos ?? []}
 						serverPages={newestCardPages?.films}
 						videoSurface="newest-videos"
 					/>
 					<HomePodcastEpisodesSection
+						firstSection={firstSection}
 						section={HOME_SECTIONS.homePodcastEpisodes}
 						podcastEpisodes={home.homePodcastEpisodes}
 					/>
 					{/* the week's new podcasts, hidden while the week has none */}
 					<HomePodcastEpisodesSection
+						firstSection={firstSection}
 						section={HOME_SECTIONS.newestPodcastEpisodes}
 						podcastEpisodes={home.newestPodcastEpisodes}
 						serverPages={newestCardPages?.podcastEpisodes}
 					/>
 					{/* the home's Topic Posts and then the week's new ones, each hidden while it has none */}
-					<HomeTopicPostsSection section={HOME_SECTIONS.homeTopicPosts} topicPosts={home.homeTopicPosts} />
 					<HomeTopicPostsSection
+						firstSection={firstSection}
+						section={HOME_SECTIONS.homeTopicPosts}
+						topicPosts={home.homeTopicPosts}
+					/>
+					<HomeTopicPostsSection
+						firstSection={firstSection}
 						section={HOME_SECTIONS.newestTopicPosts}
 						topicPosts={home.newestTopicPosts ?? []}
 						serverPages={newestCardPages?.topicPosts}
 					/>
-					{isSignedIn && <YourTopicsSection yourTopics={home.yourTopics ?? null} />}
+					{isSignedIn && <YourTopicsSection firstSection={firstSection} yourTopics={home.yourTopics ?? null} />}
 				</Accordion>
 			) : (
 				<HomeSkeleton />
@@ -201,10 +216,12 @@ function HomeSkeleton() {
 // play button reports it. a section the server pages takes its pages, and any other section holds every card
 function HomePodcastEpisodesSection({
 	section,
+	firstSection,
 	podcastEpisodes,
 	serverPages,
 	videoSurface,
 }: {
+	firstSection: string | undefined
 	section: CardSection<PodcastEpisodeCardFields>
 	podcastEpisodes: PodcastEpisodeCardFields[]
 	serverPages?: ServerCardPages<PodcastEpisodeCardFields>
@@ -215,8 +232,9 @@ function HomePodcastEpisodesSection({
 			section={section}
 			rows={podcastEpisodes}
 			serverPages={serverPages}
-			renderCard={(podcastEpisodeCard) => (
+			renderCard={(podcastEpisodeCard, index) => (
 				<PodcastEpisodeCard
+					priority={isLeadingCard(firstSection, section.value, index)}
 					podcastEpisodeCard={podcastEpisodeCard}
 					variant={videoSurface ? "video" : "audio"}
 					videoSurface={videoSurface}
@@ -236,9 +254,11 @@ function HomePodcastEpisodesSection({
 // other section holds every card
 function HomeTopicPostsSection({
 	section,
+	firstSection,
 	topicPosts,
 	serverPages,
 }: {
+	firstSection: string | undefined
 	section: CardSection<TopicPostCardFields>
 	topicPosts: TopicPostCardFields[]
 	serverPages?: ServerCardPages<TopicPostCardFields>
@@ -248,8 +268,9 @@ function HomeTopicPostsSection({
 			section={section}
 			rows={topicPosts}
 			serverPages={serverPages}
-			renderCard={(topicPost) => (
+			renderCard={(topicPost, index) => (
 				<TopicPostCard
+					priority={isLeadingCard(firstSection, section.value, index)}
 					topicPost={topicPost}
 					onOpen={() => captureVisitEvent("home_card_open", { kind: "topicPost", id: topicPost.id })}
 				/>
@@ -281,18 +302,24 @@ function HowItWorksSection() {
 }
 
 // a user's Brews News card under the headline: carl's recap for the day, then their news with its window picker
-function NewsSection({ userId }: { userId: string | null }) {
-	const recap = useUpdatesRecap(userId)
+function NewsSection({ userId, homeKey }: { userId: string | null; homeKey: string }) {
+	const recap = useUpdatesRecap(homeKey)
 	return (
 		<div className="mt-3">
-			<NewsList profileUserId={null} userId={userId} recap={recap} />
+			<NewsList viewerKey={homeKey} profileUserId={null} userId={userId} recap={recap} />
 		</div>
 	)
 }
 
 // a user's own topics as cards five to a page, or the New Topic button with no count for a user with none once the
 // read lands
-function YourTopicsSection({ yourTopics }: { yourTopics: YourTopicsPage | null }) {
+function YourTopicsSection({
+	yourTopics,
+	firstSection,
+}: {
+	firstSection: string | undefined
+	yourTopics: YourTopicsPage | null
+}) {
 	const { value, title } = HOME_SECTIONS.yourTopics
 	if (!yourTopics) {
 		return null
@@ -309,7 +336,34 @@ function YourTopicsSection({ yourTopics }: { yourTopics: YourTopicsPage | null }
 			section={HOME_SECTIONS.yourTopics}
 			rows={yourTopics.topics}
 			serverPages={toYourTopicsCardPages(yourTopics)}
-			renderCard={(topic) => <TopicCard topic={topic} />}
+			renderCard={(topic, index) => <TopicCard topic={topic} priority={isLeadingCard(firstSection, value, index)} />}
 		/>
 	)
+}
+
+// A signed-in read can start while the session resolves under the same query key.
+function useHomeRead(isSignedIn: boolean, isSessionPending: boolean, homeKey: string) {
+	const serverHome = homeRoute.useLoaderData()
+	const homeSearch = homeRoute.useSearch()
+	const [homePageOptions] = useState(() => toHomePageOptions(homeSearch))
+	const { reheatKey } = useTopicFeed()
+	const lastReheat = useRef(reheatKey)
+
+	// Keep requests issued before the session arrives in the same query. A different account gets a fresh key.
+	const { data, isError, refetch } = useQuery({
+		queryKey: ["home", homeKey, homePageOptions],
+		queryFn: ({ signal }) => fetchHome(homePageOptions, signal),
+		initialData: !isSignedIn && !reheatKey ? (serverHome ?? undefined) : undefined,
+		enabled: isSignedIn || !isSessionPending,
+		staleTime: Infinity,
+		retry: false,
+	})
+	useEffect(() => {
+		if (lastReheat.current !== reheatKey) {
+			lastReheat.current = reheatKey
+			void refetch()
+		}
+	}, [reheatKey, refetch])
+	const home = data ?? (isError ? EMPTY_HOME : null)
+	return { home, refetch }
 }

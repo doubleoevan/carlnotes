@@ -3,7 +3,7 @@ import type { ComponentType, ReactNode } from "react"
 import { toUpdateLabel } from "../lib/updateCounts"
 
 export type ChatPillElements = {
-	Button: ComponentType<{ children: ReactNode; onOpenChat: () => void; label: string }>
+	Button: ComponentType<{ children: ReactNode; onOpenChat: () => void; onIntent?: () => void; label: string }>
 	Label: ComponentType<{ children: ReactNode }>
 	CoffeeCup: ComponentType
 }
@@ -13,11 +13,13 @@ export type ChatPillElements = {
  */
 export function ChatPill({
 	onOpenChat,
+	onIntent,
 	chatMentions,
 	badge,
 	elements: { Button, Label, CoffeeCup },
 }: {
 	onOpenChat: () => void
+	onIntent?: () => void
 	// the unread chat mentions, which the pill's own name reads after its name, and each platform's badge for them
 	chatMentions: ChatMention[]
 	badge?: ReactNode
@@ -25,7 +27,7 @@ export function ChatPill({
 }) {
 	const badgeLabel = toUpdateLabel({ chatMentions, noteBadges: [], invites: [] })
 	return (
-		<Button onOpenChat={onOpenChat} label={badgeLabel ? `${CHAT_NAME}, ${badgeLabel}` : CHAT_NAME}>
+		<Button onIntent={onIntent} onOpenChat={onOpenChat} label={badgeLabel ? `${CHAT_NAME}, ${badgeLabel}` : CHAT_NAME}>
 			<CoffeeCup />
 			<Label>{CHAT_NAME}</Label>
 			{badge}

@@ -14,6 +14,13 @@ export const TOPIC_IMAGE_PIXELS: Record<TopicImageSize, { width: number; height:
 	thumbnail: { width: 48, height: 32 },
 }
 
+// A film keeps its widescreen framing in cards, lists and thumbnails.
+export const TOPIC_VIDEO_IMAGE_PIXELS: typeof TOPIC_IMAGE_PIXELS = {
+	page: { width: 384, height: 216 },
+	list: { width: 120, height: 68 },
+	thumbnail: { width: 48, height: 27 },
+}
+
 // the densities every size is derived at
 export const TOPIC_IMAGE_DENSITIES = [1, 2] as const
 export type TopicImageDensity = (typeof TOPIC_IMAGE_DENSITIES)[number]
@@ -139,9 +146,14 @@ export function toTopicVideoChapterImageUrl(podcastEpisodeId: string, position: 
 }
 
 /**
- * Returns a film's poster as an image's urls, its one file at every size, for an image block or a card that shows it.
+ * Returns a film's poster as an image's urls, its responsive files when the poster names a stored film, for an image block or a card that shows it.
  */
 export function toTopicVideoImageUrls(posterUrl: string): TopicImageUrls {
+	// Only an unsigned poster URL matching the image route has responsive variants.
+	const match = /^(.*\/api\/topic-podcast-episode-video-images\/[^/?#]+\/[^/?#]+)\/poster\.jpg$/.exec(posterUrl)
+	if (match?.[1]) {
+		return toImageUrls(match[1])
+	}
 	return Object.fromEntries(
 		topicImageSizes.map((size) => [size, { url: posterUrl, url2x: posterUrl }]),
 	) as TopicImageUrls

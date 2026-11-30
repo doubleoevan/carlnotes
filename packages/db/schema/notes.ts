@@ -1,6 +1,6 @@
 // the note tables: notes, their comments, and when a user last opened one
 import { sql } from "drizzle-orm"
-import { check, index, integer, pgTable, primaryKey, text, timestamp } from "drizzle-orm/pg-core"
+import { check, index, integer, pgTable, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core"
 import { noteVisibility, primaryId, timestamps } from "./columns"
 import { teams } from "./teams"
 import { topics } from "./topics"
@@ -73,3 +73,9 @@ export const noteReads = pgTable(
 	// one row per note and user, plus the by-user index
 	(table) => [primaryKey({ columns: [table.noteId, table.userId] }), index("note_reads_user_id_idx").on(table.userId)],
 )
+
+// Postgres changes the version in the same transaction that changes badge access or content.
+export const badgeVersions = pgTable("badge_versions", {
+	scope: text("scope").primaryKey(),
+	version: uuid("version").defaultRandom().notNull(),
+})

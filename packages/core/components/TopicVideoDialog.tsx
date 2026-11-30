@@ -21,6 +21,7 @@ export type TopicVideoDialogElements = {
 type TopicVideoDialogProps = {
 	podcastEpisodeId: string
 	title: string
+	pressedRead?: Promise<PodcastEpisode | null>
 	shouldPlayOnLoad?: boolean
 	onClose: () => void
 	elements: TopicVideoDialogElements
@@ -34,10 +35,11 @@ export function TopicVideoDialog({
 	podcastEpisodeId,
 	title,
 	shouldPlayOnLoad = false,
+	pressedRead,
 	onClose,
 	elements: { Frame, Player, Loading, Failure },
 }: TopicVideoDialogProps) {
-	const { podcastEpisode, isFailed } = useFetchedPodcastEpisode(podcastEpisodeId)
+	const { podcastEpisode, isFailed } = useFetchedPodcastEpisode(podcastEpisodeId, pressedRead)
 
 	// play the film once it loads, for a dialog that a play press opened. a platform that refuses a play this long
 	// after the press leaves the film on its poster, with its play button

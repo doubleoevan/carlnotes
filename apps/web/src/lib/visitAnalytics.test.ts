@@ -128,8 +128,11 @@ test("an event with no url or path is returned unchanged", () => {
 })
 
 // a film event sends only the ids and short codes its type names, and nothing without a key
-test("a film visit event sends only its ids, and nothing without a PostHog key", () => {
+test("a film visit event sends only its ids, and nothing without a PostHog key", async () => {
 	// no key sends nothing
+	const { startVisitAnalytics, captureVisit, captureVisitEvent } = await import("./visitAnalytics")
+	const init = spyOn(posthog, "init").mockImplementation(() => posthog)
+	const register = spyOn(posthog, "register").mockImplementation(() => {})
 	const capture = spyOn(posthog, "capture").mockReturnValue(undefined)
 	const previousKey = Bun.env.VITE_POSTHOG_KEY
 	Bun.env.VITE_POSTHOG_KEY = ""
@@ -140,10 +143,26 @@ test("a film visit event sends only its ids, and nothing without a PostHog key",
 	Bun.env.VITE_POSTHOG_KEY = "test-key"
 	try {
 		captureFilmVisitEvent("visit_episode_video_section_toggled", { topicId: "topic-1", isOpen: false })
-		expect(capture.mock.calls).toEqual([["visit_episode_video_section_toggled", { topicId: "topic-1", isOpen: false }]])
+		captureVisit()
+		captureVisitEvent("chat_suggested_reply_shown", { source: "local" })
+		captureVisitEvent("chat_suggested_reply_accepted", { source: "local" })
+		expect(capture).not.toHaveBeenCalled()
+		await startVisitAnalytics()
+		expect(capture.mock.calls.map(([name]) => name)).toEqual([
+			"visit_episode_video_section_toggled",
+			"$pageview",
+			"chat_suggested_reply_shown",
+			"chat_suggested_reply_accepted",
+		])
+		expect(capture.mock.calls.slice(-2).map(([, properties]) => properties)).toEqual([
+			{ source: "local" },
+			{ source: "local" },
+		])
 	} finally {
 		// restore the key and the spy
 		Bun.env.VITE_POSTHOG_KEY = previousKey
 		capture.mockRestore()
+		init.mockRestore()
+		register.mockRestore()
 	}
 })

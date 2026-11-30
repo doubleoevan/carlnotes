@@ -31,8 +31,13 @@ const TOPIC_VIDEO_SECTION_ELEMENTS: Omit<TopicVideoSectionElements, "Section"> =
 			<Pagination label={label} pageNumber={pageNumber} pageCount={pageCount} onOpenPage={onOpenPage} />
 		</View>
 	),
-	FilmCard: ({ podcastEpisodeCard }) => (
-		<PodcastEpisodeCard podcastEpisodeCard={podcastEpisodeCard} variant="video" videoSurface="topic-videos" />
+	FilmCard: ({ podcastEpisodeCard, priority }) => (
+		<PodcastEpisodeCard
+			priority={priority}
+			podcastEpisodeCard={podcastEpisodeCard}
+			variant="video"
+			videoSurface="topic-videos"
+		/>
 	),
 	RenderingLine: (progressLine) => (
 		<PodcastEpisodeProgressLine {...progressLine} className="text-sm font-semibold text-muted-foreground" />

@@ -65,6 +65,9 @@ test("toTopicVideoKeys lists the film's own image and its original", () => {
 		"film",
 		"episodes/episode-1/video/image-abc.jpg",
 		"episodes/episode-1/video/image-abc-original.jpg",
+		...["page", "page@2x", "list", "list@2x", "thumbnail", "thumbnail@2x"].map(
+			(name) => `episodes/episode-1/video/image-abc/${name}.webp`,
+		),
 	])
 	expect(toTopicVideoImageKey("episode-1", "abc")).toBe("episodes/episode-1/video/image-abc.jpg")
 	expect(toTopicVideoImageLargeOriginalKey("episode-1", "abc")).toBe("episodes/episode-1/video/image-abc-original.jpg")

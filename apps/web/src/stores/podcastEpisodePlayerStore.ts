@@ -90,10 +90,22 @@ export function bindPodcastEpisodeMediaElement({ mediaElement, toSourceUrl }: Bi
 
 	// the source operations on the element
 	const adapter: TopicVideoAdapter = {
+		prepare: (url) => {
+			// A press starts buffering while the episode detail request is in flight.
+			mediaElement.preload = "auto"
+			loadId = -1
+			if (mediaElement.getAttribute("src") !== url || mediaElement.error) {
+				mediaElement.src = url
+			}
+		},
+		hasSource: (episode) => !mediaElement.error && mediaElement.getAttribute("src") === toSourceUrl(episode),
 		load: (options) => {
 			// point the element at the loaded podcast episode, its position, and its speed
 			loadId = options.loadId
-			mediaElement.src = toSourceUrl(options.podcastEpisode) ?? ""
+			const url = toSourceUrl(options.podcastEpisode) ?? ""
+			if (mediaElement.getAttribute("src") !== url || mediaElement.error) {
+				mediaElement.src = url
+			}
 			mediaElement.currentTime = options.positionSeconds
 			mediaElement.playbackRate = options.playbackRate
 		},

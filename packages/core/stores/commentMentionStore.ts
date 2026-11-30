@@ -9,6 +9,7 @@ import { toStoreListeners } from "./storeListeners"
 const SEEN_COMMENT_MAX_COUNT = 100
 
 // what the last read returned, newest first
+let readVersion = 0
 let commentMentions: UnseenCommentMention[] = []
 const { publish, useStoreVersion } = toStoreListeners()
 
@@ -16,10 +17,21 @@ const { publish, useStoreVersion } = toStoreListeners()
  * Replaces the unseen mentions with what a read returned, and publishes only a changed list.
  */
 export function setCommentMentions(updatedCommentMentions: UnseenCommentMention[]): void {
+	readVersion++
 	const isUnchanged = toCommentMentionsKey(updatedCommentMentions) === toCommentMentionsKey(commentMentions)
 	commentMentions = updatedCommentMentions
 	if (!isUnchanged) {
 		publish()
+	}
+}
+
+/** An earlier read cannot restore mentions after a newer read, seen mark or account change. */
+export function beginCommentMentionsRead(): (mentions: UnseenCommentMention[]) => void {
+	const version = ++readVersion
+	return (mentions) => {
+		if (version === readVersion) {
+			setCommentMentions(mentions)
+		}
 	}
 }
 
@@ -33,8 +45,9 @@ function toCommentMentionsKey(listedCommentMentions: UnseenCommentMention[]): st
  * read keeps the last list.
  */
 export async function loadCommentMentions(): Promise<void> {
+	const apply = beginCommentMentionsRead()
 	try {
-		setCommentMentions(await fetchUnseenCommentMentions())
+		apply(await fetchUnseenCommentMentions())
 	} catch {
 		// the badges keep what the last read returned
 	}

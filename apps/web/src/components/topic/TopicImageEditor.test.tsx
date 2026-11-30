@@ -3,7 +3,7 @@
 // regenerate starts. an unchecked upload shows at its urls marked as an unchecked image's, and a published one at its
 // plain urls
 import { afterEach, expect, test } from "bun:test"
-import { toTopicImageUrls, toTopicVideoPosterUrl } from "@carlnotes/contracts/topicImages"
+import { toTopicImageUrls, toTopicVideoImageUrls, toTopicVideoPosterUrl } from "@carlnotes/contracts/topicImages"
 import { toUncheckedImagePath } from "@carlnotes/contracts/uncheckedImages"
 import {
 	type EditableImage,
@@ -133,7 +133,7 @@ test("a film's unchecked upload shows the line under the film's poster", async (
 	await pressButton(harness, "Upload an image")
 	await waitForHook(() => isUncheckedLineShown(harness))
 	expect(harness.container.querySelector("[data-image-url]")?.getAttribute("data-image-url")).toBe(
-		toUncheckedImagePath(posterUrl),
+		toUncheckedImagePath(toTopicVideoImageUrls(posterUrl).page.url),
 	)
 })
 

@@ -114,6 +114,7 @@
 		"podcast-episode-images:backfill": "doppler run -- bun scripts/backfill-podcast-episode-images.ts",
 		"topic-memories:backfill": "bun scripts/backfill-topic-memories.ts",
 		"topic-memories:repair-dev": "bun scripts/repair-topic-memory-claims.ts",
+		"films:backfill-image-sizes": "doppler run -- bun scripts/backfill-topic-video-image-sizes.ts",
 		"films:backfill": "doppler run -- bun scripts/backfill-topic-videos.ts",
 		"db:migrate": "doppler run -- bun apps/worker/runMonitoredJob.ts migrate -- bun packages/db/migrate.ts",
 		"db:seed": "doppler run -- bun apps/api/seed.ts",

@@ -61,6 +61,7 @@ capability the app will never need, with the reason, or `deferred` for one an ac
 
 | Capability | Status | Reason or prompt |
 | --- | --- | --- |
+| `mediaStorageClient.fetchMediaStorageOrigin` | web-only | A browser play control can append a preconnect link on intent. The native player owns its media connection. |
 | `personalSourcesClient.sendImportConversations` | web-only | Conversation exports are parsed and explicitly selected in a browser worker. iOS and Android explain the web import and read the resulting entries through the shared Personal sources components. |
 | `authClient.passSignupGate` | web-only | The web's Turnstile gate. The app attests its install through its own signup gate instead |
 | `billingClient.fetchAdminConsole` | web-only | Admin stays on the web, opened from the menu as an explicit web handoff |
@@ -134,7 +135,7 @@ name.
 | `BrandIcon` | platform difference | Web draws every brand logo and the YouTube play button as DOM svg. Mobile only draws the YouTube play button with react-native-svg at the font scale. |
 | `ChatAttachmentChips` | not yet shared | Both render the same removable chips with a thumbnail or icon, name, and text length. Web adds a hover tooltip and mobile adds a hit slop. |
 | `ChatBudgetNotice` | not yet shared | Both show the spent budget line and the plans link. Mobile hides the link unless the store sells a plan and uses `PlansLink`. |
-| `ChatComposer` | platform difference | Web builds a textarea form with Enter to send, paste and file drop, and popover file lists. Mobile builds a native `TextInput` box that stays above the keyboard. Both show the suggested reply from core's `useSuggestedReply` as a one-line overlay over the empty box, with the Nightshift `Button` that fills it and the wording in `SUGGESTED_REPLY_COPY`. Web fills on Right Arrow and announces through a polite live region. Mobile fills on a swipe right across the empty box through `react-native-gesture-handler`, and announces through `AccessibilityInfo`. |
+| `ChatComposer` | platform difference | Web builds a textarea form with Enter to send, paste and file drop, and popover file lists. Mobile builds a native `TextInput` box that stays above the keyboard. Both show the suggested reply from core's `useSuggestedReply` as a one-line overlay over the empty box, with the Nightshift `Button` that accepts it and the wording in `SUGGESTED_REPLY_COPY`. Web accepts it on Right Arrow and announces through a polite live region. Mobile accepts a right swipe across the suggestion overlay using native touch responder events, and announces through `AccessibilityInfo`. |
 | `ChatComposerAttachments` | platform API | Both put the paperclip and the kept files button beside the composer. Web picks files through a hidden file input and lists the kept files in a popover with download links. Mobile picks from the photo library, the camera, and Files, and lists the kept files in a native sheet. |
 | `ChatMarkdown` | platform difference | Web renders replies with Streamdown and DOM links. Mobile renders with react-native-enriched-markdown and turns tables into labeled cards. |
 | `ChatMessageParts` | platform API | Web plays clips in a video element and copies with the browser clipboard. Mobile copies through `CopyMarkdownButton` and shows link previews with a native `YoutubePlayer`. |
@@ -380,3 +381,9 @@ has a React Native Storybook story; the device comparison runs on the rebuilt de
 | The map with its pins and with none | `Dashboard/PlaceMap` (`Pins`, `NoPins`) | not yet, stories only |
 | A point's sheet from a bar, a slice, a word, a trend day, and a place | none, opened from a chart | not yet |
 | Team Dashboard's team dropdown, and a non-member's summary strip alone | none, the screen is a route | not yet |
+
+## Layout requests and media intent
+
+Both apps read the signed-in layout badges from `GET /api/badges` in one foreground poll. The web browser opens an
+anonymous storage connection on play intent. The native player manages its own connection and reads the episode
+before playback.

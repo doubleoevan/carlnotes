@@ -7,6 +7,7 @@ export type PodcastEpisodePlayerState = {
 	// where playback stands
 	isPlaying: boolean
 	isLoading: boolean
+	preparingEpisodeId?: string | null
 	positionSeconds: number
 	playbackRate: number
 	errorMessage: string | null
@@ -22,6 +23,8 @@ export type LoadPodcastEpisodeAudioOptions = {
 
 // the operations each app supplies for its single audio player
 export type PodcastEpisodeAudioAdapter = {
+	prepare?: (url: string) => void
+	hasSource?: (episode: PodcastEpisode) => boolean
 	load: (options: LoadPodcastEpisodeAudioOptions) => void | Promise<void>
 	play: () => void | Promise<void>
 	pause: () => void
@@ -40,7 +43,7 @@ export type PodcastEpisodeAudioAdapter = {
 // the source operations that a film player supplies. the app-wide hooks stay on the audio adapter
 export type TopicVideoAdapter = Pick<
 	PodcastEpisodeAudioAdapter,
-	"load" | "play" | "pause" | "seek" | "setPlaybackRate" | "unload" | "updateMetadata"
+	"prepare" | "hasSource" | "load" | "play" | "pause" | "seek" | "setPlaybackRate" | "unload" | "updateMetadata"
 >
 
 // status events belong to the load that produced them

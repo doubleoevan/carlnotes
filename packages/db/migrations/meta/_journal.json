@@ -1345,6 +1345,13 @@
       "when": 1795449795348,
       "tag": "0191_thick_mongu",
       "breakpoints": true
+    },
+    {
+      "idx": 192,
+      "version": "7",
+      "when": 1796008284350,
+      "tag": "0192_badge_versions",
+      "breakpoints": true
     }
   ]
 }

@@ -15,13 +15,14 @@ export type TopicCardElements = CardElements & {
 }
 
 // the topic and what opening the card reports
-export type TopicCardProps = { topic: TopicCardFields; onOpen?: () => void }
+export type TopicCardProps = { topic: TopicCardFields; priority?: boolean; onOpen?: () => void }
 
 /**
  * Draws a topic card from the shared fields. The image is the page size, the whole card opens the topic.
  */
 export function TopicCard({
 	topic,
+	priority,
 	onOpen,
 	elements: { Card, Image, Name, Byline, Tag, Reactions, Row },
 }: TopicCardProps & { elements: TopicCardElements }) {
@@ -30,7 +31,7 @@ export function TopicCard({
 	const reactions = topic.reactionCount > 0 ? <Reactions count={topic.reactionCount} /> : null
 	return (
 		<Card path={topic.path} label={`Open ${topic.name}`} className={cardClasses.root} onOpen={onOpen}>
-			<Image image={topic.image} name={topic.name} />
+			<Image priority={priority} image={topic.image} name={topic.name} />
 			<Row className={cardClasses.body}>
 				<Name path={topic.path} label={`Open ${topic.name}`} onOpen={onOpen}>
 					{topic.name}

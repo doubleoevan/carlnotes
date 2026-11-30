@@ -1,5 +1,6 @@
 // the routes the day's recap is read from: the signed-in home's own, and a person's as an admin reads it
 
+import { HOME_VIEWER_HEADER, toHomeViewerKey } from "@carlnotes/contracts/pageReadRequests"
 import { Hono } from "hono"
 import { isAllowed } from "../authorization"
 import { type AppEnv, currentUser } from "../currentUser"
@@ -14,6 +15,7 @@ export const updatesRoute = new Hono<AppEnv>()
 	.get("/updates/recap", toolCallerRateLimiter, async (context) => {
 		// the recap is written for an account
 		const userId = currentUser(context)
+		context.header(HOME_VIEWER_HEADER, toHomeViewerKey(userId))
 		if (!userId) {
 			return context.json({ error: "Sign in to read your updates." }, 401)
 		}

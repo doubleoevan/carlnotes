@@ -102,7 +102,10 @@ test.each([["comment", "comments"]] as const)("removing a reported %s deletes it
 	expect(sentQueries.some((sentQuery) => sentQuery.text.startsWith('update "users"'))).toBe(false)
 
 	// the mentioned user's next read counts without the deleted comment
-	expect(deleteRedisKeysSpy).toHaveBeenCalledWith("unseen-comment-mentions:user-ava")
+	expect(deleteRedisKeysSpy).toHaveBeenCalledWith(
+		"unseen-comment-mentions:user-ava",
+		"versioned-unseen-comment-mentions:user-ava",
+	)
 })
 
 // Reset avatar returns the user to the generated avatar, deletes the stored upload, and purges the avatar's tag

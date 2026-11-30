@@ -18,7 +18,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/primitives/switch"
 import { TopicVisibility } from "@/components/table/OwnerTopicsTable"
 import { STANDALONE_LINK_CLASS } from "@/lib/styleClasses"
-import { useTopicFeed } from "@/providers/TopicFeedProvider"
+import { useTopicFeedReader } from "@/providers/TopicFeedProvider"
 import { hasDailySlotLeft, PromptSourceUrls, ScheduleFields, SourceLimitNote } from "./EditTopicFields"
 import { MISSING_FIELD_NOTES, saveTopic, showSaveError } from "./saveTopic"
 import { TagPicker } from "./TagPicker"
@@ -62,7 +62,7 @@ export function EditTopicModal({
 	// sends the user to the plans page when a daily schedule is at the plan's limit
 	const navigate = useNavigate()
 	// every tag across the loaded feed seeds the tag picker, and the topicFeed has the daily slots left
-	const { knownTags, topicFeed } = useTopicFeed()
+	const { knownTags, topicFeed } = useTopicFeedReader()
 	// the editable fields and the topic's team
 	const fields = useTopicFields(topic, isMakingTopicPublic)
 	const topicTeam = useTopicTeamChoice(topic, initialTeam)

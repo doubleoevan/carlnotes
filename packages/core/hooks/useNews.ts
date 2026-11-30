@@ -21,6 +21,7 @@ export type NewsPageLoader = (newsPageQuery: NewsPageQuery) => Promise<NewsRespo
 type UseNewsOptions = {
 	profileUserId: string | null
 	userId: string | null
+	viewerKey?: string
 	window: NewsWindow
 	page: number
 	// the audience a profile shows to, the user audience unless an admin chose the visitor audience
@@ -39,6 +40,7 @@ type UseNewsOptions = {
 export function useNews({
 	profileUserId,
 	userId,
+	viewerKey,
 	window,
 	page,
 	audience = "user",
@@ -50,14 +52,14 @@ export function useNews({
 	const toQueryKey = (pageNumber: number): unknown[] => [
 		NEWS_QUERY_KEY,
 		profileUserId,
-		userId,
+		viewerKey ?? userId,
 		window,
 		pageNumber,
 		audience,
 	]
 	return useQuery({
 		queryKey: toQueryKey(page),
-		queryFn: () => {
+		queryFn: ({ signal }) => {
 			// the window's first page, if it is read, fixed the window's rows
 			const cursor = queryClient.getQueryData<NewsResponse>(toQueryKey(1))?.cursor
 			const query = { window, page, cursor }
@@ -66,14 +68,19 @@ export function useNews({
 			if (loadNewsPage) {
 				return loadNewsPage(query)
 			}
-			return profileUserId ? fetchProfileNews(profileUserId, { ...query, audience }) : fetchNews(query)
+			return profileUserId ? fetchProfileNews(profileUserId, { ...query, audience }) : fetchNews(query, signal)
 		},
-		enabled: profileUserId !== null || userId !== null,
+		enabled: profileUserId !== null || userId !== null || viewerKey !== undefined,
 		// the page already read is the first window's first one, for the user audience
 		initialData: window === firstWindow && page === 1 && audience === "user" ? firstPage : undefined,
 		// keep the last page's rows while the next loads, but never another window's or another audience's
 		placeholderData: (previousNewsPage, previousQuery) =>
-			previousQuery?.queryKey[3] === window && previousQuery.queryKey[5] === audience ? previousNewsPage : undefined,
+			previousQuery?.queryKey[1] === profileUserId &&
+			previousQuery?.queryKey[2] === (viewerKey ?? userId) &&
+			previousQuery?.queryKey[3] === window &&
+			previousQuery.queryKey[5] === audience
+				? previousNewsPage
+				: undefined,
 		staleTime: NEWS_STALE_MS,
 	})
 }

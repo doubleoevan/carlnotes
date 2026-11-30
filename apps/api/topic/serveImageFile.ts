@@ -1,19 +1,14 @@
 // the response that serves one file of a topic's, a podcast episode's, a Topic Post's, or a film's image, gated by the
 // topic's visibility, and the check that lets an unchecked image's files go to its uploader alone
 
-import { attachmentStream } from "@carlnotes/db/store"
+import { attachmentStream, openStoredImage } from "@carlnotes/db/store"
 import { loadUncheckedImageForUploader, type UncheckedImageSubject } from "@carlnotes/db/uncheckedImages"
 import { toTopicImageCacheTag } from "@carlnotes/server/edgePurge"
 import type { Context } from "hono"
 import { stream } from "hono/streaming"
 import { isAllowed } from "../authorization"
 import { type AppEnv, currentUser } from "../currentUser"
-import {
-	LATEST_PRIVATE_IMAGE_HEADERS,
-	PRIVATE_IMAGE_HEADERS,
-	toVersionedImageHeaders,
-	UNVERSIONED_CACHE_CONTROL,
-} from "../edgeCache"
+import { PRIVATE_NO_STORE_CACHE_CONTROL, toVersionedImageHeaders, UNVERSIONED_CACHE_CONTROL } from "../edgeCache"
 import { isValidGatedImageSignature } from "../signedImagePaths"
 import type { NamedTopic } from "./permissions"
 
@@ -26,12 +21,13 @@ export type ServeImageFileOptions = {
 	contentType?: string
 	isUrlVersioned?: boolean
 	checkedReadAccess?: "public" | "private"
+	fallbackJpegKey?: string
 }
 
 // a file of the image a url names by its hash: the file to serve, the hash the url names, the hash of the subject's
 // current image, and the subject whose unchecked image the hash may name
 export type ServeCurrentOrUncheckedImageFileOptions = {
-	imageFile: Pick<ServeImageFileOptions, "topic" | "objectKey" | "contentType">
+	imageFile: Pick<ServeImageFileOptions, "topic" | "objectKey" | "contentType" | "fallbackJpegKey">
 	hash: string
 	currentImageHash: string | null | undefined
 	uncheckedImageSubject: UncheckedImageSubject
@@ -60,12 +56,19 @@ export async function serveCurrentOrUncheckedImageFile(
 
 /**
  * Serves one image file under its topic's visibility: a public topic's file immutable at the edge under the topic's
- * tag, a non-public topic's file in the browser alone to a session the view gate grants or a request signed for its
+ * tag, a non-public topic's file without caching to a session the view gate grants or a request signed for its
  * path, and 404 otherwise. A file at a url that keeps naming it through its changes is cached briefly instead.
  */
 export async function serveImageFile(
 	context: Context<AppEnv>,
-	{ topic, objectKey, contentType = "image/webp", isUrlVersioned = true, checkedReadAccess }: ServeImageFileOptions,
+	{
+		topic,
+		objectKey,
+		contentType = "image/webp",
+		isUrlVersioned = true,
+		checkedReadAccess,
+		fallbackJpegKey,
+	}: ServeImageFileOptions,
 ): Promise<Response> {
 	// a non-public topic's file goes to a session the view gate grants or a request signed for its path, such as an MCP
 	// view's, and never to the edge
@@ -74,12 +77,19 @@ export async function serveImageFile(
 		return context.json({ error: "not found" }, 404)
 	}
 
-	// a public file is immutable at the edge under the topic's tag, and a private one in the browser alone. a url
-	// that names no version is cached for an hour, or for a minute in the browser alone
+	// Check visibility before opening the object. Only a public fallback may be cached.
+	const sizedImage = fallbackJpegKey ? await openStoredImage(objectKey) : null
+	if (fallbackJpegKey && !sizedImage) {
+		objectKey = fallbackJpegKey
+		contentType = "image/jpeg"
+		isUrlVersioned = false
+	}
+
+	// The browser must check the current account again for gated and uploader-only pixels.
 	const publicCacheHeaders = isUrlVersioned
 		? toVersionedImageHeaders(true)
 		: { "Cache-Control": UNVERSIONED_CACHE_CONTROL }
-	const privateCacheHeaders = isUrlVersioned ? PRIVATE_IMAGE_HEADERS : LATEST_PRIVATE_IMAGE_HEADERS
+	const privateCacheHeaders = { "Cache-Control": PRIVATE_NO_STORE_CACHE_CONTROL }
 
 	// set the headers of the topic's visibility, with the topic's tag on a public file
 	const headers = isPublic
@@ -91,7 +101,7 @@ export async function serveImageFile(
 
 	// the file's bytes stream from object storage in its content type
 	context.header("Content-Type", contentType)
-	return stream(context, (responseStream) => responseStream.pipe(attachmentStream(objectKey)))
+	return stream(context, (responseStream) => responseStream.pipe(sizedImage ?? attachmentStream(objectKey)))
 }
 
 // whether a request may read a non-public topic's file: it is signed for its path, or its session may view the topic

@@ -18,6 +18,7 @@ export default defineConfig(({ mode }) => {
 	const isDashboardMcpView = mode === DASHBOARD_MCP_VIEW_MODE
 	return {
 		plugins: [react(), tailwindcss()],
+		define: { "import.meta.env.CARLNOTES_MCP_VIEW": "true" },
 		resolve: {
 			// the MCP view's auth client, its visit analytics, voice detector, and Topic Post editor, which do nothing, its
 			// way out to a url, its chat Markdown and HEIC decoder, the empty dashboard MCP view outside the dashboard mode,

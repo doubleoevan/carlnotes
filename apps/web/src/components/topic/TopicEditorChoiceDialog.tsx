@@ -3,15 +3,19 @@ import type { TopicDraftTeam } from "@carlnotes/contracts/topicPayloads"
 import { TopicEditorChoice, type TopicEditorChoiceElements } from "@carlnotes/core/components/TopicEditorChoice"
 import { useNavigate } from "@tanstack/react-router"
 import { Plus } from "lucide-react"
-import { type ComponentProps, type ReactNode, useState } from "react"
+import { type ComponentProps, type ReactNode, useEffect, useState } from "react"
 import { CoffeeCup } from "@/components/branding/CoffeeCup"
 import { Button } from "@/components/primitives/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "@/components/primitives/dialog"
 import { toSignupNavigation } from "@/components/session/signupPrompts"
+import { lazyDialog } from "@/lib/lazyDialog"
 import { HIGHLIGHTED_PAGE_BUTTON_CLASS } from "@/lib/styleClasses"
 import { isWideScreen } from "@/lib/utils"
 import { openNewTopicChat, setChatId, setChatPanelState, startEditingTopic } from "@/stores/chatPanelStore"
-import { EditTopicModal } from "./EditTopicModal"
+
+export const { Dialog: EditTopicModal, preload: preloadEditTopicModal } = lazyDialog(
+	async () => (await import("./EditTopicModal")).EditTopicModal,
+)
 
 /**
  * The dialog that asks whether to use the form or Carl, editing the topic whose id it has or making a new one without.
@@ -28,6 +32,7 @@ export function TopicEditorChoiceDialog({
 	onChooseTopicForm: () => void
 	onClose: () => void
 }) {
+	useEffect(preloadEditTopicModal, [])
 	const isEditingTopic = topicId !== undefined
 	// the chat choice opens the panel on the chat and closes the dialog
 	const handleChooseChat = (): void => {
@@ -137,7 +142,14 @@ export function useNewTopicDialog(onTopicCreated?: () => void): {
  */
 export function NewTopicButton({ onNewTopic }: { onNewTopic: () => void }) {
 	return (
-		<Button className={HIGHLIGHTED_PAGE_BUTTON_CLASS} onClick={onNewTopic}>
+		<Button
+			data-prefetch-topic-feed=""
+			onMouseEnter={preloadEditTopicModal}
+			onFocus={preloadEditTopicModal}
+			onTouchStart={preloadEditTopicModal}
+			className={HIGHLIGHTED_PAGE_BUTTON_CLASS}
+			onClick={onNewTopic}
+		>
 			<Plus className="size-4" />
 			New Topic
 		</Button>

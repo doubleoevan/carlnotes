@@ -2,7 +2,7 @@ import { fetchTopicFeed } from "@carlnotes/client/topicClient"
 import { resourceKinds as allResourceKinds } from "@carlnotes/contracts/enums"
 import type { TagMatchMode, TopicFindingFilter, TopicFindingSort } from "@carlnotes/contracts/findings"
 import type { TopicFeedResponse } from "@carlnotes/contracts/topics"
-import { onlineManager, useQuery } from "@tanstack/react-query"
+import { onlineManager, queryOptions, useQuery, useQueryClient } from "@tanstack/react-query"
 import { type Dispatch, type SetStateAction, useCallback, useMemo, useState } from "react"
 import { filterTopicFeed, type ResourceKind, toggleTopicResourceKind } from "../lib/topicFeed"
 import { applyTopicFeedChanges, type TopicFindingChange } from "../lib/topicFindingChanges"
@@ -11,6 +11,7 @@ import { type TopicFeedHandlers, useTopicFindingActions } from "./useTopicFindin
 // the app supplies identity and optional visitor hydration
 export type UseTopicFeedStateOptions = {
 	userId: string | null
+	isEnabled?: boolean
 	visitorInitialData?: TopicFeedResponse
 	shouldUpdateOptimistically?: boolean
 }
@@ -50,19 +51,27 @@ export type TopicFeedState = TopicFeedFilters & {
 export function useTopicFeedState({
 	userId,
 	visitorInitialData,
+	isEnabled: enabledByReader,
 	shouldUpdateOptimistically = false,
 }: UseTopicFeedStateOptions): TopicFeedState {
 	// seed only the visitor's identity, keeping its first browser render fresh
+	const isEnabled = enabledByReader ?? true
 	const initialData = userId === null ? visitorInitialData : undefined
+	const queryClient = useQueryClient()
 	const query = useQuery({
-		queryKey: ["topic-feed", userId],
+		...topicFeedQueryOptions(userId),
+		enabled: isEnabled,
 		initialData,
-		staleTime: initialData ? 60_000 : 0,
-		queryFn: loadTopicFeed,
+		...(initialData ? { staleTime: 60_000 } : enabledByReader === undefined ? { staleTime: 0 } : {}),
 	})
+	// When the last reader unmounts, a write or reheat can mark the feed stale for its next reader.
+	const invalidateFeed = useCallback(
+		() => queryClient.invalidateQueries({ queryKey: topicFeedQueryOptions(userId).queryKey, refetchType: "none" }),
+		[queryClient, userId],
+	)
 	const filters = useTopicFeedFilters()
 	const actions = useTopicFindingActions({ userId, shouldUpdateOptimistically })
-	const refresh = useTopicFeedRefresh(query.refetch)
+	const refresh = useTopicFeedRefresh(query.refetch, isEnabled, invalidateFeed)
 
 	// apply tentative changes before selecting or ordering findings
 	const presentedTopicFeed = useMemo(
@@ -77,17 +86,20 @@ export function useTopicFeedState({
 		const topics = query.data?.sections.flatMap((section) => section.topics) ?? []
 		return [...new Set(topics.flatMap((topic) => topic.tags))].sort()
 	}, [query.data])
-	return {
-		...filters,
-		...actions,
-		...refresh,
-		topicFeed,
-		knownTags,
-		isLoading: query.isPending,
-		isFetching: query.isFetching,
-		isError: query.isError,
-		error: query.error,
-	}
+	return useMemo(
+		() => ({
+			...filters,
+			...actions,
+			...refresh,
+			topicFeed,
+			knownTags,
+			isLoading: query.isPending,
+			isFetching: query.isFetching,
+			isError: query.isError,
+			error: query.error,
+		}),
+		[filters, actions, refresh, topicFeed, knownTags, query.isPending, query.isFetching, query.isError, query.error],
+	)
 }
 
 /**
@@ -136,6 +148,11 @@ export function useTopicFeedFilters(): TopicFeedFilters {
 	)
 }
 
+/** The same identity and short freshness window serve intent prefetches and mounted readers. */
+export function topicFeedQueryOptions(userId: string | null) {
+	return queryOptions({ queryKey: ["topic-feed", userId], staleTime: 5_000, queryFn: loadTopicFeed })
+}
+
 // log a failed read before Query records its error
 async function loadTopicFeed(): Promise<TopicFeedResponse> {
 	try {
@@ -149,14 +166,19 @@ async function loadTopicFeed(): Promise<TopicFeedResponse> {
 // advance the refresh generation only when every requested read succeeds
 function useTopicFeedRefresh(
 	refetch: () => Promise<{ isSuccess: boolean }>,
+	isEnabled: boolean,
+	invalidate: () => Promise<void>,
 ): Pick<TopicFeedState, "reloadTopicFeed" | "reheat" | "reheatKey" | "isReheating"> {
 	// report offline immediately instead of awaiting a paused query
 	const [reheatKey, setReheatKey] = useState(0)
 	const [isReheating, setIsReheating] = useState(false)
-	const reloadTopicFeed = useCallback(
-		async (): Promise<boolean> => onlineManager.isOnline() && (await refetch()).isSuccess,
-		[refetch],
-	)
+	const reloadTopicFeed = useCallback(async (): Promise<boolean> => {
+		if (!isEnabled) {
+			await invalidate()
+			return true
+		}
+		return onlineManager.isOnline() && (await refetch()).isSuccess
+	}, [refetch, isEnabled, invalidate])
 	const reheat = useCallback(
 		async (reloadAdditionalPage?: () => Promise<boolean>): Promise<void> => {
 			if (!onlineManager.isOnline()) {
@@ -176,5 +198,8 @@ function useTopicFeedRefresh(
 		},
 		[reloadTopicFeed],
 	)
-	return { reheatKey, isReheating, reheat, reloadTopicFeed }
+	return useMemo(
+		() => ({ reheatKey, isReheating, reheat, reloadTopicFeed }),
+		[reheatKey, isReheating, reheat, reloadTopicFeed],
+	)
 }

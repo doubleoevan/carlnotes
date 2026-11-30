@@ -4,6 +4,7 @@
 import { z } from "zod"
 import { activityResponse } from "./activity"
 import type { ApiRouteContract } from "./apiRouteContracts"
+import { badgesResponse } from "./badges"
 import { inviteAcceptResponse } from "./invites"
 import { profileTopicPostsQuery } from "./pageReads"
 import {
@@ -32,6 +33,7 @@ import { topicPostCardsPage } from "./topicPosts"
 
 // the entries, in client module order
 export const accountRouteContracts: Record<string, ApiRouteContract> = {
+	"badgeClient.fetchBadges": { method: "GET", path: "/api/badges", response: badgesResponse },
 	// activity
 	"activityClient.fetchActivity": {
 		method: "GET",

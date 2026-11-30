@@ -222,3 +222,94 @@ function toCodeBlockLanguages(
 		language !== undefined ? language : matchedIndexes.has(i) ? null : (previousCodeBlocks[i]?.language ?? null),
 	)
 }
+
+// The API sanitizes the stored document before attaching signatures to its image URLs.
+type ReaderList = { tag: string; opening: number; items: number; checkbox: boolean }
+type ReaderItem = { start: number; checked: boolean; checkbox: boolean }
+
+/** Gives a web reader the same image boxes, list rows and checkbox labels before and after hydration. */
+export function toTopicPostDisplayHtml(html: string): string {
+	const parts: string[] = []
+	const lists: ReaderList[] = []
+	const items: ReaderItem[] = []
+	let imageNumber = 0
+	for (const token of html.split(/(<\/?(?:ol|ul|li)\b[^>]*>|<img\b[^>]*>)/g)) {
+		const list = lists.at(-1)
+		if (/^<img\b/.test(token)) {
+			const loading = imageNumber++ === 0 ? ' loading="eager" fetchpriority="high"' : ' loading="lazy"'
+			parts.push(token.replace("<img", `<img decoding="async"${loading}`))
+		} else if (/^<(ol|ul)\b/.test(token)) {
+			lists.push({
+				tag: token.slice(1, 3),
+				opening: parts.length,
+				items: 0,
+				checkbox: toAttribute(token, "data-type") === "checkbox",
+			})
+			parts.push(token)
+		} else if (/^<li\b/.test(token) && list) {
+			startReaderListItem(token, list, parts, items)
+		} else if (token === "</li>") {
+			finishReaderListItem(parts, items.pop())
+			parts.push(token)
+		} else {
+			closeReaderList(token, lists, parts)
+			parts.push(token)
+		}
+	}
+	return parts.join("")
+}
+
+// Keep the current item's position so nested list content can be wrapped independently.
+function startReaderListItem(token: string, list: ReaderList, parts: string[], items: ReaderItem[]): void {
+	list.items++
+	parts.push("<li>")
+	items.push({
+		start: parts.length,
+		checked: /\schecked(?:=|\s|>)/.test(token) && !token.includes('checked="false"'),
+		checkbox: list.checkbox,
+	})
+}
+
+// A checkbox has a label and a read-only control. Regular items keep nested lists outside the text paragraph.
+function finishReaderListItem(parts: string[], item: ReaderItem | undefined): void {
+	if (!item) {
+		return
+	}
+	const body = parts.splice(item.start).join("")
+	if (item.checkbox) {
+		const label = body.replace(/^<p>([\s\S]*)<\/p>$/, "$1")
+		const name = toBlockText(label).replaceAll('"', "&quot;").replaceAll("<", "&lt;")
+		parts.push(
+			'<input type="checkbox" ' +
+				(item.checked ? 'checked="" ' : "") +
+				'aria-label="' +
+				name +
+				'" /><label>' +
+				label +
+				"</label>",
+		)
+	} else {
+		const nested = body.search(/<(?:ul|ol)\b/)
+		const inline = nested < 0 ? body : body.slice(0, nested)
+		parts.push(
+			inline && !/<(?:p|blockquote|h[1-6]|codeblock)\b/.test(inline) ? `<p>${inline}</p>` : inline,
+			nested < 0 ? "" : body.slice(nested),
+		)
+	}
+}
+
+// Only a matching closing tag finalizes a list, after its direct children have been counted.
+function closeReaderList(token: string, lists: ReaderList[], parts: string[]): void {
+	const list = lists.at(-1)
+	if (!list || token !== `</${list.tag}>`) {
+		return
+	}
+	lists.pop()
+	if (list.tag === "ol") {
+		const digits = String(Math.max(1, list.items)).length
+		const opening = parts[list.opening] ?? "<ol>"
+		parts[list.opening] = opening.includes('style="')
+			? opening.replace('style="', `style="--et-ol-digits: ${digits}; `)
+			: opening.replace(">", ` style="--et-ol-digits: ${digits};">`)
+	}
+}

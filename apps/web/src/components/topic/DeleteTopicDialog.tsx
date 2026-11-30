@@ -1,8 +1,9 @@
 import { sendDeleteTopic } from "@carlnotes/client/topicClient"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { toTopicScanCount } from "@carlnotes/core/lib/topicScanPages"
+import { useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
-import { ConfirmDialog } from "@/components/common/ConfirmDialog"
+import { ConfirmDialog } from "@/components/common/pageDialogs"
 
 /**
  * The Delete Topic confirmation dialog
@@ -16,6 +17,7 @@ export function DeleteTopicDialog({
 	onClose: () => void
 	onTopicDeleted: () => Promise<void>
 }) {
+	const queries = useQueryClient()
 	// delete the topic, then let the parent refresh the feed and navigate home. a failed delete keeps the dialog open
 	// and says so in a toast
 	const handleDelete = async (): Promise<void> => {
@@ -26,6 +28,7 @@ export function DeleteTopicDialog({
 			toast.error("That topic didn't get deleted. Try again.")
 			return
 		}
+		await queries.invalidateQueries({ queryKey: ["home"] })
 		await onTopicDeleted()
 	}
 	return (

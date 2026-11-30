@@ -120,6 +120,7 @@ export function Pagination({
 	const isShownWithoutScript = isPagedOnServer || (rowCount !== undefined && rowCount > NO_SCRIPT_ROW_LIMIT)
 	return (
 		<nav
+			data-slot="pagination"
 			aria-label={ariaLabel}
 			className={cn("justify-center pt-2", isShownWithoutScript ? "flex" : "hidden scripted:flex", className)}
 		>

@@ -421,10 +421,10 @@ for the recipient when it sent, so the count changes when a push arrives as well
 
 ### Requirement: Badge polling runs only in the foreground and online
 
-The chat mention count and the waiting topic invitations SHALL be read by one shared poll every 45 seconds while the
-app is in the foreground and online, at once on return to the foreground or on reconnect, one request per source in
-flight, and never from the background. The room list SHALL reload when the mention count changes. A response from a
-previous account SHALL be dropped, and sign-out SHALL clear the counts.
+While the app is online and in the foreground, one shared poll SHALL request chat mentions, pending Topic invites,
+note badges, and unseen Comment Mentions every 45 seconds. It SHALL run immediately on foregrounding or reconnection,
+allow one request at a time, and pause in the background. A changed chat mention count SHALL refresh the room list.
+An account change SHALL discard the previous account's response. Signing out SHALL clear the counts.
 
 #### Scenario: The app goes to the background
 
@@ -440,6 +440,11 @@ previous account SHALL be dropped, and sign-out SHALL clear the counts.
 
 - **WHEN** a reader opens the mobile module guide
 - **THEN** it states how many requests a signed-in, focused Topic screen sends per minute and which polls send them
+
+#### Scenario: A poll is one request
+
+- **WHEN** the poll runs in the foregrounded app
+- **THEN** it sends one badges request, and no request per count
 
 ### Requirement: Composers take attachments under the web's limits
 

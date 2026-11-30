@@ -3,7 +3,7 @@
 
 import { isMonthlyBudgetCutoffPassed } from "@carlnotes/db/monthlyBudgetCutoffs"
 import { takeRateLimitSlot } from "@carlnotes/db/redisRateLimits"
-import { attachmentStream } from "@carlnotes/db/store"
+import { attachmentStream, toPodcastEpisodeFileUrl } from "@carlnotes/db/store"
 import { toShownImage } from "@carlnotes/pipeline/topicVideo/topicVideoInputs"
 import { startTopicVideoRebuild } from "@carlnotes/pipeline/topicVideo/topicVideoWorkflowClient"
 import { reportError } from "@carlnotes/server/monitoring"
@@ -29,6 +29,15 @@ const STALE_FILM_CHECK_MS = 60_000
 
 // the podcast episode film routes
 export const topicVideosRoute = new Hono<AppEnv>()
+	.get("/media/storage-origin", (context) => {
+		// Only the origin of the storage redirect leaves the server. No object or play is read.
+		context.header("Cache-Control", "public, max-age=3600")
+		try {
+			return context.json({ origin: new URL(toPodcastEpisodeFileUrl("origin-check")).origin })
+		} catch {
+			return context.json({ origin: null })
+		}
+	})
 	// the stable film url. hono runs this route for a HEAD too and drops the body
 	.get("/episodes/:id/video.mp4", async (context) => {
 		// read the listener, the podcast episode, and its ready film

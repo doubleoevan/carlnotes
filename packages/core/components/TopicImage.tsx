@@ -8,7 +8,14 @@ import type { ComponentType, ReactNode } from "react"
 
 // the files one size has, which the platform's image element loads at its own density, and what it shows in their
 // place if a file fails to load
-export type TopicImageFileProps = { url: string; url2x: string; alt: string; className: string; fallback: ReactNode }
+export type TopicImageFileProps = {
+	url: string
+	url2x: string
+	alt: string
+	className: string
+	fallback: ReactNode
+	priority?: boolean
+}
 
 // the platform's box, image, and placeholder elements. the box has the contract's classes and the accessible
 // name, and the placeholder is the coffee mug a box with no file shows at the size
@@ -24,6 +31,7 @@ export type TopicImageProps = {
 	image: TopicImageUrls | null
 	size: TopicImageSize
 	name: string
+	priority?: boolean
 	className?: string
 }
 
@@ -36,6 +44,7 @@ export function TopicImage({
 	image,
 	size,
 	name,
+	priority,
 	className,
 	elements: { Box, Image, Placeholder },
 }: TopicImageProps & {
@@ -48,6 +57,7 @@ export function TopicImage({
 		<Box className={cn(topicImageBoxVariants({ size }), className)} label={files ? `Image of ${name}` : ""}>
 			{files ? (
 				<Image
+					priority={priority}
 					url={files.url}
 					url2x={files.url2x}
 					alt={`Image of ${name}`}

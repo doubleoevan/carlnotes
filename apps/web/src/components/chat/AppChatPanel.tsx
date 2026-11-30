@@ -1,7 +1,6 @@
 import { authClient } from "@carlnotes/client/authClient"
 import { fetchChatRooms } from "@carlnotes/client/chatRoomClient"
 import type { ChatRoom } from "@carlnotes/contracts/chat"
-import { isAdminRole } from "@carlnotes/contracts/enums"
 import { toTeamPath, toTopicPath } from "@carlnotes/contracts/seo"
 import { useCommentMentionsLoad } from "@carlnotes/core/hooks/useCommentMentionsLoad"
 import { useUpdateBadges } from "@carlnotes/core/hooks/useUpdateBadges"
@@ -22,7 +21,7 @@ import {
 } from "@carlnotes/core/stores/chatRoomStore"
 import { useChatTopicPost } from "@carlnotes/core/stores/topicPostChatStore"
 import { useLocation, useNavigate } from "@tanstack/react-router"
-import { useCallback, useEffect, useState } from "react"
+import { lazy, Suspense, useCallback, useEffect, useState } from "react"
 import { Button } from "@/components/primitives/button"
 import { toSignupNavigation } from "@/components/session/signupPrompts"
 import { JoinTeamButton } from "@/components/team/JoinTeamButton"
@@ -43,8 +42,11 @@ import {
 import { ChatCallToActionPanel } from "./ChatCallToActionPanel"
 import type { ChatRoomOption } from "./ChatOptionsMenu"
 import { ChatLoadingPanel, ChatPill } from "./ChatPanelWidget"
-import { ChatRoomPanel } from "./ChatRoomPanel"
-import { PrivateChatPanel } from "./PrivateChatPanel"
+
+const loadChatRoomPanel = () => import("./ChatRoomPanel").then((module) => ({ default: module.ChatRoomPanel }))
+const ChatRoomPanel = lazy(loadChatRoomPanel)
+const loadPrivateChatPanel = () => import("./PrivateChatPanel").then((module) => ({ default: module.PrivateChatPanel }))
+const PrivateChatPanel = lazy(loadPrivateChatPanel)
 
 /**
  * The chat menu's dropdown options, one option for each chat room the user can open plus an option to join the page's team.
@@ -197,7 +199,7 @@ export function AppChatPanel() {
 
 	// poll the chat mention count, the topic invitation badges, and an admin's open report count while the tab is visible
 	// and online
-	useUpdateBadges(userId, isAdminRole(session?.user.role), updateChatRooms)
+	useUpdateBadges(userId, updateChatRooms)
 
 	// read the user's unseen Comment Mentions as each page loads, and never on a timer
 	const pathname = useLocation({ select: (location) => location.pathname })
@@ -243,7 +245,15 @@ export function AppChatPanel() {
 
 	// only show the button if the chat is collapsed
 	if (panelState === "collapsed") {
-		return <ChatPill onOpenChat={openPanel} chatMentions={chatMentions} />
+		return (
+			<ChatPill
+				onIntent={() => {
+					void (chatId?.kind === "room" ? loadChatRoomPanel() : loadPrivateChatPanel()).catch(() => undefined)
+				}}
+				onOpenChat={openPanel}
+				chatMentions={chatMentions}
+			/>
+		)
 	}
 
 	// the private chat opens on the Topic Post or the topic this page shows, or on a team if this page or the open
@@ -257,17 +267,19 @@ export function AppChatPanel() {
 	const chatRoomChoices = toChatRoomOptions(chatRooms, chatId, pageContext)
 	if (chatId?.kind === "private") {
 		return (
-			<PrivateChatPanel
-				key={`${userId}:private:${chatId.topicId ?? chatId.teamId ?? "new-topic"}`}
-				page={toPrivateChatPage(chatId, chatTopicPost)}
-				chatName={toPrivateChatName(chatId, chatRooms, pageContext)}
-				chatLabel={toPrivateChatIdLabel(chatId, privateChatSubjectSources)}
-				panelState={panelState}
-				onPanelState={setChatPanelState}
-				chatRoomOptions={chatRoomChoices}
-				onOpenMenu={updateChatRooms}
-				onNewTopicChat={openNewTopicChat}
-			/>
+			<Suspense fallback={<ChatLoadingPanel isEnlarged={panelState === "enlarged"} onPanelState={setChatPanelState} />}>
+				<PrivateChatPanel
+					key={`${userId}:private:${chatId.topicId ?? chatId.teamId ?? "new-topic"}`}
+					page={toPrivateChatPage(chatId, chatTopicPost)}
+					chatName={toPrivateChatName(chatId, chatRooms, pageContext)}
+					chatLabel={toPrivateChatIdLabel(chatId, privateChatSubjectSources)}
+					panelState={panelState}
+					onPanelState={setChatPanelState}
+					chatRoomOptions={chatRoomChoices}
+					onOpenMenu={updateChatRooms}
+					onNewTopicChat={openNewTopicChat}
+				/>
+			</Suspense>
 		)
 	}
 	if (chatId?.kind === "room") {
@@ -275,33 +287,35 @@ export function AppChatPanel() {
 			(chatRoom) => chatRoom.teamId === chatId.teamId && chatRoom.topicId === chatId.topicId,
 		)
 		return (
-			<ChatRoomPanel
-				key={`${userId}:${chatId.topicId ?? "team"}:${chatId.teamId}`}
-				topicId={chatId.topicId}
-				contextName={openChatRoom?.name ?? pageContext?.name ?? "this team"}
-				teamId={chatId.teamId}
-				chatRoomMenu={{
-					chatRoomOptions: chatRoomChoices,
-					onPrivateChat: openPrivateChat,
-					privateChatLabel,
-					onNewTopicChat: openNewTopicChat,
-					onOpenChatRoomMenu: updateChatRooms,
-				}}
-				panelState={panelState}
-				onPanelState={setChatPanelState}
-				onOpenChatRoom={updateChatRooms}
-				joinButton={
-					openChatRoom || !pageContext?.joinTeam ? undefined : (
-						<JoinTeamButton
-							teamId={pageContext.joinTeam.teamId}
-							teamName={pageContext.joinTeam.name}
-							hasJoinRequest={pageContext.joinTeam.hasRequestedToJoin}
-							isSignedIn={Boolean(session)}
-							onChangeRequest={updateChatRooms}
-						/>
-					)
-				}
-			/>
+			<Suspense fallback={<ChatLoadingPanel isEnlarged={panelState === "enlarged"} onPanelState={setChatPanelState} />}>
+				<ChatRoomPanel
+					key={`${userId}:${chatId.topicId ?? "team"}:${chatId.teamId}`}
+					topicId={chatId.topicId}
+					contextName={openChatRoom?.name ?? pageContext?.name ?? "this team"}
+					teamId={chatId.teamId}
+					chatRoomMenu={{
+						chatRoomOptions: chatRoomChoices,
+						onPrivateChat: openPrivateChat,
+						privateChatLabel,
+						onNewTopicChat: openNewTopicChat,
+						onOpenChatRoomMenu: updateChatRooms,
+					}}
+					panelState={panelState}
+					onPanelState={setChatPanelState}
+					onOpenChatRoom={updateChatRooms}
+					joinButton={
+						openChatRoom || !pageContext?.joinTeam ? undefined : (
+							<JoinTeamButton
+								teamId={pageContext.joinTeam.teamId}
+								teamName={pageContext.joinTeam.name}
+								hasJoinRequest={pageContext.joinTeam.hasRequestedToJoin}
+								isSignedIn={Boolean(session)}
+								onChangeRequest={updateChatRooms}
+							/>
+						)
+					}
+				/>
+			</Suspense>
 		)
 	}
 

@@ -1,0 +1,63 @@
+/* The read-only article uses the same Nightshift type roles and indents as the editor. */
+.topic-post-reader {
+	display: flow-root;
+	overflow-wrap: anywhere;
+}
+.topic-post-reader p {
+	min-height: 1lh;
+}
+.topic-post-reader h1 {
+	font-size: var(--text-2xl);
+	font-weight: 700;
+}
+.topic-post-reader h2 {
+	font-size: var(--text-lg);
+	font-weight: 700;
+}
+.topic-post-reader h3 {
+	font-size: var(--text-base);
+	font-weight: 700;
+}
+.topic-post-reader a {
+	color: var(--color-link);
+	text-decoration: underline;
+}
+.topic-post-reader blockquote {
+	border-inline-start: 4px solid var(--color-border);
+	color: var(--color-muted-foreground);
+	padding-inline-start: 16px;
+}
+.topic-post-reader .topic-post-code-block {
+	display: block;
+	white-space: pre-wrap;
+	border-radius: var(--radius-md);
+}
+.topic-post-reader code,
+.topic-post-reader .topic-post-code-block {
+	background: var(--color-muted);
+	font-family: var(--font-mono);
+}
+.topic-post-reader ul,
+.topic-post-reader ol {
+	padding-inline-start: 1.5rem;
+}
+.topic-post-reader ul {
+	list-style-type: disc;
+}
+.topic-post-reader ol {
+	list-style-type: decimal;
+	padding-inline-start: calc(1rem + var(--et-ol-digits, 1) * 1ch);
+}
+.topic-post-reader ul[data-type="checkbox"] {
+	padding-inline-start: 0;
+	list-style: none;
+}
+.topic-post-reader ul[data-type="checkbox"] > li {
+	display: flex;
+	align-items: baseline;
+	margin-inline-start: 8px;
+	gap: 10px;
+}
+.topic-post-reader img.error {
+	background: var(--color-muted);
+}

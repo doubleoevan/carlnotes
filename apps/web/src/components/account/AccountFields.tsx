@@ -3,7 +3,7 @@ import { UncheckedAvatarLine, type UncheckedAvatarLineElements } from "@carlnote
 import type { UserBlocksElements } from "@carlnotes/core/components/UserBlocksSection"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { Check, Info } from "lucide-react"
-import { ConfirmDialog } from "@/components/common/ConfirmDialog"
+import { ConfirmDialog } from "@/components/common/pageDialogs"
 import { UserProfileLink } from "@/components/common/UserProfileLink"
 import { Button } from "@/components/primitives/button"
 import { Input } from "@/components/primitives/input"

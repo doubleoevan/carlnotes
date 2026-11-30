@@ -29,6 +29,7 @@ import {
 	togglePlayback,
 	toPodcastEpisodePlayerState,
 } from "./podcastEpisodePlayerStore"
+import { cancelPreparedPodcastEpisode, preparePodcastEpisodeSource } from "./podcastEpisodePreparation"
 
 let unregisterAdapter = (): void => {}
 let unregisterVideoAdapter = (): void => {}
@@ -500,4 +501,21 @@ test("a speed press before the film is loaded starts the film at the next speed"
 	cycleTopicVideoPlaybackRate(FILM_PODCAST_EPISODE)
 	expect(film.adapter.setPlaybackRate).toHaveBeenCalledWith(toNextPlaybackRate(nextPlaybackRate))
 	expect(film.adapter.load).toHaveBeenCalledTimes(1)
+})
+
+test("closing the older of two film presses only releases its own preparation", () => {
+	const { adapter } = toVideoFixture()
+	adapter.prepare = mock(() => {})
+	const first = preparePodcastEpisodeSource("episode-1", "video", "/film")
+	const second = preparePodcastEpisodeSource("episode-1", "video", "/film")
+	expect(adapter.prepare).toHaveBeenCalledTimes(1)
+	expect(first).toBeDefined()
+	expect(second).toBeDefined()
+	if (!first || !second) {
+		throw new Error("Film did not prepare")
+	}
+	cancelPreparedPodcastEpisode("episode-1", first)
+	expect(toPodcastEpisodePlayerState().preparingEpisodeId).toBe("episode-1")
+	cancelPreparedPodcastEpisode("episode-1", second)
+	expect(toPodcastEpisodePlayerState().preparingEpisodeId).toBeNull()
 })

@@ -9,9 +9,8 @@ import { readFakeBuffer, runFakeViewerCountCommand, toFakeStoredValue } from "./
 /**
  * Swaps the store's clients for in-memory fakes that share one map of stored values, and returns the map.
  */
-export function stubRedisClient(): Map<string, string> {
-	// build every client over one shared map
-	const storedValueByKey = new Map<string, string>()
+export function stubRedisClient(storedValueByKey = new Map<string, string>()): Map<string, string> {
+	// Reconnecting tests reuse the original keyspace.
 	setRedisClientBuilder(() => toFakeRedisClient(storedValueByKey))
 	return storedValueByKey
 }

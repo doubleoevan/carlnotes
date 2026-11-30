@@ -1,6 +1,5 @@
 import { authClient } from "@carlnotes/client/authClient"
 import { fetchProfilePageRead } from "@carlnotes/client/pageReadClient"
-import { fetchProfileTeamStatuses } from "@carlnotes/client/profileClient"
 import { fetchAddableTopics } from "@carlnotes/client/topicClient"
 import { type ProfileResponse, toProfilePageTitle } from "@carlnotes/contracts/profilePage"
 import type { ProfileAudience, ProfileTeamStatus } from "@carlnotes/contracts/profiles"
@@ -29,7 +28,7 @@ import { toast } from "sonner"
 import { EditProfileModal } from "@/components/account/EditProfileModal"
 import { ProfileHeader } from "@/components/account/ProfileHeader"
 import { ProfileSections } from "@/components/account/ProfileSections"
-import { RankDialog } from "@/components/common/RankDialog"
+import { RankDialog } from "@/components/common/pageDialogs"
 import { ViewerCountLine } from "@/components/common/ViewerCountLine"
 import { PageSkeleton } from "@/components/layout/PageSkeleton"
 import { toSignupNavigation } from "@/components/session/signupPrompts"
@@ -38,6 +37,7 @@ import { InviteUserToTeamButton } from "@/components/team/InviteUserToTeamButton
 import { NewTopicButton, useNewTopicDialog } from "@/components/topic/TopicEditorChoiceDialog"
 import { useLoadInBrowser } from "@/hooks/useBrowserValue"
 import { usePageTitle } from "@/hooks/usePageTitle"
+import { useProfileTeamStatuses } from "@/hooks/useProfileTeamStatuses"
 import {
 	PAGE_BUTTON_ROW_CLASS,
 	PAGE_CLASS,
@@ -162,14 +162,7 @@ export function ProfilePage() {
 		}
 	}, [readLatestProfile, profileAudience.audience])
 
-	// load the user's teams, each with the profile user's status there
-	const [profileTeamStatuses, setProfileTeamStatuses] = useState<ProfileTeamStatus[] | null>(null)
-	const handleLoadProfileTeamStatuses = useCallback((): void => {
-		fetchProfileTeamStatuses(userId)
-			.then(setProfileTeamStatuses)
-			.catch(() => setProfileTeamStatuses([]))
-	}, [userId])
-	useEffect(() => handleLoadProfileTeamStatuses(), [handleLoadProfileTeamStatuses])
+	const { profileTeamStatuses, handleLoadProfileTeamStatuses } = useProfileTeamStatuses(session?.user.id, userId)
 
 	// the teams shared with this profile for the chat context
 	useRegisterChatContext(

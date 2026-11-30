@@ -1,7 +1,8 @@
 // where a server render reads the api, and what the web app's api client settings leave unset
 import { expect, spyOn, test } from "bun:test"
 import { apiClient, configureApiClient, fetchApi } from "@carlnotes/client/apiClient"
-import { toServerApiBaseUrl, toWebApiClientSettings } from "./webApiClient"
+import { HOME_VIEWER_HEADER } from "@carlnotes/contracts/pageReadRequests"
+import { bindHomeSessionIdentity, toServerApiBaseUrl, toWebApiClientSettings } from "./webApiClient"
 
 test("a server render reads its own process unless API_ORIGIN names another origin", () => {
 	// unset or empty, the render reads the api of its own process
@@ -66,3 +67,13 @@ const FORWARDING_HEADER_NAMES = [
 	"forwarded",
 	"cf-connecting-ip",
 ]
+
+test("a second account's news cannot refill the first account's query on a retry", async () => {
+	let sessionIdentity = "user:first"
+	const check = bindHomeSessionIdentity(async () => sessionIdentity)
+	const response = () => new Response("private fixture", { headers: { [HOME_VIEWER_HEADER]: "user:second" } })
+	expect(await check(response())).toBe(false)
+	sessionIdentity = "user:second"
+	await expect(check(response())).rejects.toThrow("The account changed")
+	expect(await bindHomeSessionIdentity(async () => sessionIdentity)(response())).toBe(true)
+})

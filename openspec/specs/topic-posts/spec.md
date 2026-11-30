@@ -810,11 +810,16 @@ image the body held SHALL be queued for deletion once the post saves without it.
 
 ### Requirement: Body images show wherever the post is read
 
-A Topic Post's page, its MCP view, and the mobile app's Topic Post screen SHALL show the body's images where the body
-holds them, each on its own line with the text around it above and below, as the editors show it too. Each SHALL be
-no wider than the reading column and SHALL keep its shape. Its alt text SHALL be the
-author's, or the post's title if the author wrote none. The MCP view SHALL load them from our own site, and its content
-security policy SHALL allow no other origin for them.
+The Topic Post page, MCP view, and mobile screen SHALL follow the editor's image layout. Each image SHALL appear on its
+own line, preserve its aspect ratio, and fit the reading column. Alt text SHALL use the author's text or, when absent,
+the post title. The MCP view SHALL serve images from our site and restrict image origins to that site in its content
+security policy.
+
+#### Scenario: The web page reserves space and prioritizes the first body image
+
+- **WHEN** the web page renders a post with body images
+- **THEN** each image uses the column-sized copy with its stored width and height, reserving space before loading
+- **AND** the first loads eagerly at high priority and the rest load lazily and decode off the main thread
 
 #### Scenario: An image sits on its own line
 
@@ -835,6 +840,17 @@ security policy SHALL allow no other origin for them.
 
 - **WHEN** the topic post MCP view opens a post whose body holds an image
 - **THEN** the image loads from our own site and the view's content security policy names no new origin
+
+#### Scenario: Nothing moves as an image loads
+
+- **WHEN** a reader opens a post whose body holds three images on a slow connection
+- **THEN** each image's box has its final size before its file arrives, and the text and the comment thread below
+  never move as the images load
+
+#### Scenario: The first image loads first
+
+- **WHEN** a reader opens a post whose body holds three images
+- **THEN** the first is requested eagerly at high priority, and the second and the third load lazily
 
 ### Requirement: A body image has its post's visibility
 
@@ -1058,3 +1074,58 @@ alone, and SHALL NOT select the post's body.
 - **WHEN** a visitor's view of a Topic Post with a 500 KiB body is counted, and its counts are read
 - **THEN** neither request selects the body, and a post the caller may not read still counts no view and returns no
   counts
+
+### Requirement: A Topic Post's body is the same html on the server and in the browser
+
+The post's page SHALL render the stored body through one transform on the server and in the browser, so the server's
+HTML holds the body as a reader sees it, with its headings, lists, images, and code blocks. The browser SHALL NOT swap
+the article after the page loads, and reading a post SHALL load no editor package. The editor SHALL keep loading its
+package as an author opens it.
+
+#### Scenario: The server's HTML holds the whole body
+
+- **WHEN** a request with no session fetches a public Topic's post whose body holds a heading, a list, an image, and
+  a code block
+- **THEN** the HTML's article holds each of them, the image with its stored width and height
+
+#### Scenario: The body is styled before any script runs
+
+- **WHEN** a browser without JavaScript opens a public Topic's post
+- **THEN** the body's headings, lists, images, and code blocks show in the reader's own style
+
+#### Scenario: Hydration swaps nothing
+
+- **WHEN** a visitor's browser hydrates a server-rendered post's page
+- **THEN** the article's markup and its height are unchanged, and the comment thread below it does not move
+
+#### Scenario: A reader loads no editor package
+
+- **WHEN** a reader opens a post's page
+- **THEN** no script of the editor package is requested
+
+#### Scenario: An author's editor still loads its package
+
+- **WHEN** the post's author opens its editor
+- **THEN** the editor package loads then
+
+#### Scenario: The transform matches the editor package's reader
+
+- **WHEN** the transform's test renders its stored bodies
+- **THEN** each output matches what the editor package's reader renders for that body
+
+### Requirement: A stored body is sanitized again as it is read
+
+The api SHALL pass a Topic Post's stored html through its own sanitizer again as it reads the post for a reader,
+because the post's page no longer runs the editor package's sanitizer. Markup outside the body's tag set SHALL never
+reach a reader, whichever write stored it. A body that a save stored SHALL lose nothing as it is read.
+
+#### Scenario: Markup that reached storage is dropped on read
+
+- **GIVEN** a stored body that holds a script tag and an `onerror` attribute, written by a path other than a save
+- **WHEN** a reader opens the post
+- **THEN** the page's HTML holds neither
+
+#### Scenario: A saved body loses nothing
+
+- **WHEN** a reader opens a post whose body a save stored with body images, a code block's language, and an alignment
+- **THEN** the page shows every image, the code block in its language, and the alignment

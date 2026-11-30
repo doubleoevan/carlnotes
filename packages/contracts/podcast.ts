@@ -22,9 +22,22 @@ const podcastEpisodeChapter = z.object({
 
 export type PodcastEpisodeChapter = z.infer<typeof podcastEpisodeChapter>
 
+// a podcast episode's film: its stable video url, its captions url, and the url of its own image for the poster,
+// which is null until the film has one and optional, so a released app reads a film without it
+const topicVideo = z.object({
+	videoUrl: z.string(),
+	captionsUrl: z.string(),
+	posterUrl: z.string().nullable().optional(),
+})
+
+export type TopicVideo = z.infer<typeof topicVideo>
+
 // a published podcast episode as a table row, its play button, and its tooltip show it: its page, title, and
 // description, its season, number, length, and publish time, and how many chapters it has
 export const podcastEpisodeSummary = z.object({
+	// Released builds may omit the counted playback paths.
+	audioUrl: z.string().nullable().optional(),
+	video: topicVideo.nullable().optional(),
 	id: z.string(),
 	title: z.string().nullable(),
 	description: z.string().nullable(),
@@ -88,16 +101,6 @@ export function isPublishedPodcastEpisode<T extends { season: number | null; epi
 ): podcastEpisode is T & PublishedPodcastEpisodeNumbers {
 	return podcastEpisode.season !== null && podcastEpisode.episodeNumber !== null
 }
-
-// a podcast episode's film: its stable video url, its captions url, and the url of its own image for the poster,
-// which is null until the film has one and optional, so a released app reads a film without it
-const topicVideo = z.object({
-	videoUrl: z.string(),
-	captionsUrl: z.string(),
-	posterUrl: z.string().nullable().optional(),
-})
-
-export type TopicVideo = z.infer<typeof topicVideo>
 
 // the formats a podcast episode plays in
 export const podcastEpisodeFormats = ["audio", "video"] as const
@@ -223,3 +226,6 @@ export const topicVideoFile = z.object({
 	expiresAt: z.iso.datetime(),
 })
 export type TopicVideoFile = z.infer<typeof topicVideoFile>
+
+/** The origin a browser can connect to before playback. */
+export const mediaStorageOriginResponse = z.object({ origin: z.url().nullable() })

@@ -293,9 +293,9 @@ test("an unchecked file is served to its uploader alone, with private headers", 
 	expect(loadUncheckedImageSpy).not.toHaveBeenCalled()
 	expect((await toSignedInApp(topicPostImagesRoute, "reader-1").request(uncheckedFilePath)).status).toBe(404)
 
-	// the uploader reads the unchecked file in the browser alone, and never from the edge, on a public Topic too
+	// Only the uploader can read the unchecked file, and the response forbids caching.
 	const uploaderResponse = await toSignedInApp(topicPostImagesRoute, "member-1").request(uncheckedFilePath)
 	expect(uploaderResponse.status).toBe(200)
-	expect(uploaderResponse.headers.get("cache-control")).toBe("private, max-age=31536000, immutable")
+	expect(uploaderResponse.headers.get("cache-control")).toBe("private, no-store")
 	expect(uploaderResponse.headers.get("cache-tag")).toBeNull()
 })

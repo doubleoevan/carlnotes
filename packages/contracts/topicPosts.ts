@@ -13,6 +13,9 @@ import { MINUTE_MS } from "./time"
 import { imageRegenerationQuota, topicImageUrls } from "./topicImages"
 import { topicCounts } from "./viewerCounts"
 
+/** Maximum formatting depth preserved by the Topic Post editor and reader. */
+export const MAX_TOPIC_POST_HTML_DEPTH = 64
+
 // the wait from a Topic Post's publish to its first discussion, which reads the text the author settled on in the
 // first edits
 export const TOPIC_POST_DISCUSSION_WAIT_MS = 15 * MINUTE_MS

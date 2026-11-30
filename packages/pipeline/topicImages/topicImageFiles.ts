@@ -124,20 +124,28 @@ async function toCoverJpeg(
 }
 
 /**
- * Returns the six derived files of an original: each size at 1x and 2x, as webp.
+ * Returns the requested sizes and densities of the original as WebP files.
  */
-export async function toTopicImageFiles(originalJpeg: Uint8Array): Promise<TopicImageFile[]> {
+export async function toTopicImageFiles(
+	originalJpeg: Uint8Array,
+	pixels = TOPIC_IMAGE_PIXELS,
+	onlyFiles?: ReadonlySet<string>,
+): Promise<TopicImageFile[]> {
 	const derivedFiles: TopicImageFile[] = []
 	for (const size of topicImageSizes) {
 		for (const density of TOPIC_IMAGE_DENSITIES) {
 			// each file is the original resized to the size's pixels times the density
-			const { width, height } = TOPIC_IMAGE_PIXELS[size]
+			const fileName = toTopicImageFileName(size, density)
+			if (onlyFiles && !onlyFiles.has(fileName)) {
+				continue
+			}
+			const { width, height } = pixels[size]
 			const bytes = await sharp(originalJpeg)
 				.resize(width * density, height * density, { fit: "cover" })
 				.webp({ quality: DERIVED_WEBP_QUALITY })
 				.toBuffer()
 			// the file is named by its size and density
-			derivedFiles.push({ fileName: toTopicImageFileName(size, density), bytes: new Uint8Array(bytes), size, density })
+			derivedFiles.push({ fileName, bytes: new Uint8Array(bytes), size, density })
 		}
 	}
 	return derivedFiles

@@ -96,7 +96,7 @@ export const ONE_PAGE_TABLE_CARD_CLASS = "overflow-hidden pb-0 [&_tbody>tr:last-
 
 // the card of a table whose pagination shows only with JavaScript. without JavaScript, the card ends at the last row
 // as a one-page table's does
-export const SCRIPTED_PAGINATION_TABLE_CARD_CLASS = `${ONE_PAGE_TABLE_CARD_CLASS} scripted:overflow-visible scripted:pb-4 scripted:[&_tbody>tr:last-child>*]:border-b`
+export const SCRIPTED_PAGINATION_TABLE_CARD_CLASS = `${ONE_PAGE_TABLE_CARD_CLASS} scripted:overflow-visible scripted:[&_tbody>tr:last-child>*]:border-b`
 
 /**
  * The wrapper that scrolls a table sideways. It sits inside the card, and the card's padding and

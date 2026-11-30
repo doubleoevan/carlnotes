@@ -38,10 +38,10 @@ export const TOPIC_POST_CARD_SECTION = { noun: "post", toRowKey: (topicPost: Top
 export const TOPIC_POSTS_PAGE_SEARCH_KEY = "posts"
 
 // the titles of the four card sections a profile and a team share
-export const FEATURED_TOPICS_TITLE = "Featured Topics"
-export const FEATURED_FILMS_TITLE = "Featured Films"
-export const FEATURED_PODCASTS_TITLE = "Featured Podcasts"
-export const FEATURED_POSTS_TITLE = "Featured Posts"
+const FEATURED_TOPICS_TITLE = "House pick topics"
+const FEATURED_FILMS_TITLE = "House pick films"
+const FEATURED_PODCASTS_TITLE = "House pick podcasts"
+const FEATURED_POSTS_TITLE = "House pick posts"
 
 // a team's topics as cards, and the films, right before the podcast episodes, and the Topic Posts of those topics as
 // cards

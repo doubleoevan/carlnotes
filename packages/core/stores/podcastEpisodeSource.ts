@@ -125,7 +125,9 @@ export async function loadPodcastEpisodeSource({
 }: LoadPodcastEpisodeSourceOptions): Promise<void> {
 	// retire the earlier source's events before releasing it
 	const currentLoadId = retirePodcastEpisodeLoad()
-	adapter.unload()
+	if (!adapter.hasSource?.(podcastEpisode)) {
+		adapter.unload()
+	}
 	// show the podcast episode loading at the requested second
 	const positionSeconds = toPodcastEpisodeSeekSeconds({
 		positionSeconds: requestedSeconds,
@@ -133,6 +135,7 @@ export async function loadPodcastEpisodeSource({
 	})
 	updatePodcastEpisodePlayerState({
 		podcastEpisode: { ...podcastEpisode, isCompleted: false },
+		preparingEpisodeId: null,
 		positionSeconds,
 		isPlaying: false,
 		isLoading: true,
