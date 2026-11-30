@@ -12,6 +12,7 @@ delete Bun.env.LITELLM_BASE_URL
 delete Bun.env.POSTHOG_API_KEY
 
 const { connectionPool, db } = await import("@carlnotes/db")
+const { readRequestCounts, runWithQueryCount } = await import("@carlnotes/db/queryTracing")
 const { reports } = await import("@carlnotes/db/schema/reports")
 const { findings, resources, scans } = await import("@carlnotes/db/schema/scans")
 const { commentMentions, comments, reactions } = await import("@carlnotes/db/schema/social")
@@ -484,16 +485,23 @@ async function checkCommentMentions(): Promise<void> {
 		!(await loadUnseenCommentIds(userIds.follower)).includes(mentioningCommentId),
 	)
 
-	// a second read returns the cached list, whatever the rows say now
+	// read the same mentions again while the owner's badge version is current
+	await runWithQueryCount(undefined, async () => {
+		const cachedIds = await loadUnseenCommentIds(userIds.owner)
+		check(
+			"an unchanged mention list hits the cache",
+			cachedIds.includes(mentioningCommentId) && readRequestCounts().cacheHitCount === 1,
+		)
+	})
+
+	// mark the mention seen directly in Postgres to exercise the badge version change without a Redis delete
 	const ownerMentionFilter = and(
 		eq(commentMentions.commentId, mentioningCommentId),
 		eq(commentMentions.mentionedUserId, userIds.owner),
 	)
 	await db.update(commentMentions).set({ seenAt: new Date() }).where(ownerMentionFilter)
-	check("a second read comes from the cache", (await loadUnseenCommentIds(userIds.owner)).includes(mentioningCommentId))
-	await clearUnseenCommentMentions([userIds.owner])
 	check(
-		"a cleared cache reads the rows again",
+		"a seen mark invalidates the cached mention list",
 		!(await loadUnseenCommentIds(userIds.owner)).includes(mentioningCommentId),
 	)
 

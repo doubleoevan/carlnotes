@@ -42,8 +42,9 @@ Selection was checked by hand with `bun run visual:select -- --base <commit>^ --
   summary.
 - `capture/` — the web capture step, `bun run visual:web`. `webImageCaptures.ts` builds the component browser and
   captures the selected stories on four capture pages at once, or `UI_TESTS_CAPTURE_CONCURRENCY` pages, for at most 30
-  minutes or `UI_TESTS_CAPTURE_MINUTES`, recording any image capture left after that as an error. `webImageCaptures.ts`
-  then writes the image capture manifest and the platform's report that `compareImageCaptures.ts` builds.
+  minutes locally. CI sets `UI_TESTS_CAPTURE_MINUTES` to 45 for the full catalog. Any image capture left when time
+  runs out is an error. `webImageCaptures.ts` then writes the image capture manifest and the platform's report
+  that `compareImageCaptures.ts` builds.
   `capturePage.ts` opens one story at a size and a theme, waits for Storybook to finish it, and takes images until two
   match. `capturePageScripts.ts` runs in each page: the seeded randomness, the story events gathered into a render
   result, the render check, and the clip measure. `captureServer.ts` serves the built component browser at

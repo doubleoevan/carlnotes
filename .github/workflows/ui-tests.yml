@@ -67,7 +67,7 @@ jobs:
     needs: select
     if: needs.select.outputs.web != 'none'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -95,6 +95,8 @@ jobs:
           path: ui-tests/output
       # a changed, error, or unstable image capture fails this step, and the upload below still runs
       - run: bun run visual:web
+        env:
+          UI_TESTS_CAPTURE_MINUTES: 45
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

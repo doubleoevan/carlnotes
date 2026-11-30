@@ -33,10 +33,10 @@ type Story = StoryObj<typeof meta>
 
 // a public topic's own dialog posts the topic's page, and offers its rss feed
 export const Topic: Story = {
-	play: async ({ canvasElement }) => {
-		const dialog = within(canvasElement.ownerDocument.body)
+	play: async () => {
+		// wait for the heading and the separately loaded share options
 		await findVisibleByRole("heading", { name: "Share topic" })
-		await expect(dialog.getByRole("button", { name: "Copy RSS" })).toBeVisible()
+		await findVisibleByRole("button", { name: "Copy RSS" })
 	},
 }
 
@@ -48,7 +48,7 @@ export const TopicPost: Story = {
 		await findVisibleByRole("heading", { name: "Share post" })
 
 		// the platform link names the post's path and title, and the topic's own options are absent
-		const blueskyLink = dialog.getByRole("link", { name: "Bluesky" })
+		const blueskyLink = await findVisibleByRole("link", { name: "Bluesky" })
 		await expect(blueskyLink.getAttribute("href")).toContain(encodeURIComponent(STORY_TOPIC_POST.path))
 		await expect(blueskyLink.getAttribute("href")).toContain(encodeURIComponent(STORY_TOPIC_POST.title))
 		await expect(dialog.queryByRole("button", { name: "Copy RSS" })).toBeNull()
@@ -62,10 +62,11 @@ export const InviteTopicPost: Story = {
 	play: async ({ canvasElement }) => {
 		const dialog = within(canvasElement.ownerDocument.body)
 		await findVisibleByRole("heading", { name: "Share post" })
+		const inviteButton = await findVisibleByRole("button", { name: /invite link/ })
 		await expect(dialog.queryByRole("link", { name: "Bluesky" })).toBeNull()
 
 		// the invite option creates the topic's link for this post
-		await dialog.getByRole("button", { name: /invite link/ }).click()
+		inviteButton.click()
 		await expect(mocked(sendCreateTopicInvite)).toHaveBeenCalledWith(STORY_TOPIC.id, "share-sheet", STORY_TOPIC_POST.id)
 	},
 }

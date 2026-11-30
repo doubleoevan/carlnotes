@@ -48,9 +48,7 @@ type CaptureQueueOptions = {
 	captureDeadlineMs: number
 }
 
-// how many capture pages run at once, and the minutes that they take image captures for, without a setting
-// that says otherwise. the 30 minutes leave room in the web job's 45-minute timeout to build the image and the
-// component browser and write the report
+// the default number of capture pages and the time they have after the component browser builds
 const DEFAULT_CAPTURE_CONCURRENCY = 4
 const DEFAULT_CAPTURE_MINUTES = 30
 

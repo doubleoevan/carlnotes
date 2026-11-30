@@ -117,9 +117,9 @@ assertPlan(
 	"a scan on resources_title_or_url_lower_trgm",
 )
 
-// the episode search's text match reads both trigram indexes in one bitmap scan
+// search for one rare trigram so matching by title or description costs less than scanning the published episodes
 const podcastEpisodeTextPlan = await readPlan(
-	() => toTextMatchQuery({ query: "agent", viewFilter: toPodcastEpisodeViewFilter(null), limit: SEARCH_KIND_LIMIT }),
+	() => toTextMatchQuery({ query: "qzx", viewFilter: toPodcastEpisodeViewFilter(null), limit: SEARCH_KIND_LIMIT }),
 	["enable_seqscan", "enable_indexscan"],
 )
 assertPlan(
