@@ -40,8 +40,15 @@ type PlannerSwitch = "enable_seqscan" | "enable_indexscan" | "enable_sort"
 
 // the plan lines of a query, read inside one transaction with the planner switches turned off. a query built for a
 // transaction gets that transaction, and the transaction has the iterative index scans a ranked read runs with
-async function readPlan(toQuery: (handle: DbHandle) => unknown, plannerSwitches: PlannerSwitch[]): Promise<string> {
+async function readPlan(
+	toQuery: (handle: DbHandle) => unknown,
+	plannerSwitches: PlannerSwitch[],
+	prepareTables?: (handle: DbHandle) => Promise<void>,
+): Promise<string> {
 	return runWithIterativeIndexScan(async (transaction) => {
+		// build any fixture in the connection that will plan the query
+		await prepareTables?.(transaction)
+
 		// the switches stay off for this transaction alone
 		for (const plannerSwitch of plannerSwitches) {
 			await transaction.execute(sql.raw(`set local ${plannerSwitch} = off`))
@@ -51,6 +58,24 @@ async function readPlan(toQuery: (handle: DbHandle) => unknown, plannerSwitches:
 		const { rows } = await transaction.execute(sql`explain ${toQuery(transaction) as never}`)
 		return rows.map((row) => String(row["QUERY PLAN"])).join("\n")
 	})
+}
+
+// give the full episode search a published catalog with one title match and one description match
+async function prepareEpisodeSearchCatalog(handle: DbHandle): Promise<void> {
+	// copy the deployed column defaults and indexes. Postgres drops the temporary table when the transaction ends
+	await handle.execute(sql`create temporary table episodes
+		(like public.episodes including defaults including indexes) on commit drop`)
+
+	// make the publication index cover the whole catalog while each trigram index selects one episode
+	await handle.execute(sql`insert into pg_temp.episodes (id, topic_id, owner_id, status, title, description, published_at)
+		select n::text, ${topicIds[0]}, 'plan-check-owner', 'published',
+			case when n = 1 then 'agent' else 'episode ' || n end,
+			case when n = 2 then 'agent' else 'description ' || n end, now()
+		from generate_series(1, 10000) as n`)
+
+	// build the GIN indexes from the loaded rows so the plan measures indexed matches after the bulk insert
+	await handle.execute(sql`reindex table pg_temp.episodes`)
+	await handle.execute(sql`analyze pg_temp.episodes`)
 }
 
 // fail the smoke with the plan if it is not the expected one
@@ -117,17 +142,19 @@ assertPlan(
 	"a scan on resources_title_or_url_lower_trgm",
 )
 
-// search for one rare trigram so matching by title or description costs less than scanning the published episodes
+// plan the production query with the deployed indexes and a known distribution of text matches
 const podcastEpisodeTextPlan = await readPlan(
-	() => toTextMatchQuery({ query: "qzx", viewFilter: toPodcastEpisodeViewFilter(null), limit: SEARCH_KIND_LIMIT }),
+	() => toTextMatchQuery({ query: "agent", viewFilter: toPodcastEpisodeViewFilter(null), limit: SEARCH_KIND_LIMIT }),
 	["enable_seqscan", "enable_indexscan"],
+	prepareEpisodeSearchCatalog,
 )
+// Postgres gives the copied indexes new names. each index scan must use its own text match as its index condition
 assertPlan(
 	"episode text search",
 	podcastEpisodeTextPlan,
-	podcastEpisodeTextPlan.includes("episodes_title_lower_trgm") &&
-		podcastEpisodeTextPlan.includes("episodes_description_lower_trgm"),
-	"scans on episodes_title_lower_trgm and episodes_description_lower_trgm",
+	podcastEpisodeTextPlan.includes("Index Cond: (lower(title) ~~") &&
+		podcastEpisodeTextPlan.includes("Index Cond: (lower(description) ~~"),
+	"index scans on the lowercased title and description",
 )
 
 // a real topic's vector and a real podcast episode's vector for the related reads to rank against
