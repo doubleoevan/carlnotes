@@ -5,9 +5,11 @@ import { db } from "@carlnotes/db"
 import { podcastEpisodeChapters, podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import { filteredFindings, findings, resources, scans } from "@carlnotes/db/schema/scans"
 import { sources, topics } from "@carlnotes/db/schema/topics"
+import { buildTopicScanContext } from "@carlnotes/pipeline/attach"
 import { loadResourcesToReview } from "@carlnotes/pipeline/review/filter"
+import { toReviewContextHash } from "@carlnotes/pipeline/review/topicContext"
 import { loadScan } from "@carlnotes/pipeline/scan"
-import { and, desc, eq, inArray } from "drizzle-orm"
+import { and, desc, eq, inArray, isNotNull } from "drizzle-orm"
 import { finishScan, type IngestStageResult, ingestForScan, reviewForScan } from "./workflows/runTopicScanActivities"
 
 // a topic context that matches the smoke's feed
@@ -21,25 +23,27 @@ export const TOPIC_CONTEXT =
 export async function checkFilteredFindings(topicId: string, ownerId: string): Promise<boolean> {
 	console.log("\n=== 2. the pages that the limit removed ===")
 
-	// the first scan filled the topic and removed the rest, each leaving a filtered finding
-	const firstFindings = await db
+	// track the findings that completed review. a snippet scored after a failed fetch can be reviewed again
+	const reviewedFindings = await db
 		.select({ id: findings.id, scanId: findings.scanId })
 		.from(findings)
-		.where(eq(findings.topicId, topicId))
+		.where(and(eq(findings.topicId, topicId), isNotNull(findings.reviewedContextHash)))
 	const filteredPagesAfterFirstScan = await loadFilteredPages(topicId)
-	console.log(`after scan 1: ${firstFindings.length} findings, ${filteredPagesAfterFirstScan.length} filtered findings`)
+	console.log(
+		`after scan 1: ${reviewedFindings.length} completed reviews, ${filteredPagesAfterFirstScan.length} filtered findings`,
+	)
 
-	// an unchanged prompt scores none of them, and leaves every finding that survives its filter as scan 1 wrote it
+	// rescan with the same prompt and count the filtered pages it scored again
 	const unchangedPromptScan = await scanAgain(topicId, ownerId)
 	const filteredIdsAfterFirstScan = new Set(filteredPagesAfterFirstScan.map((filteredPage) => filteredPage.resourceId))
 	const rescoredFilteredIds = unchangedPromptScan.scoredResourceIds.filter((id) => filteredIdsAfterFirstScan.has(id))
 
-	// the findings of scan 1 that the second filter kept, each beside the scan that last reviewed it
+	// compare the scan id of each completed review that survived the filter
+	const firstScanIdByFindingId = new Map(reviewedFindings.map((finding) => [finding.id, finding.scanId]))
 	const survivingFindings = await db
 		.select({ id: findings.id, scanId: findings.scanId })
 		.from(findings)
-		.where(inArray(findings.id, firstFindings.map((firstFinding) => firstFinding.id).concat("none")))
-	const firstScanIdByFindingId = new Map(firstFindings.map((firstFinding) => [firstFinding.id, firstFinding.scanId]))
+		.where(inArray(findings.id, [...firstScanIdByFindingId.keys()]))
 	const isEverySurvivorUntouched = survivingFindings.every(
 		(survivingFinding) => firstScanIdByFindingId.get(survivingFinding.id) === survivingFinding.scanId,
 	)
@@ -93,7 +97,7 @@ export async function checkFilteredFindings(topicId: string, ownerId: string): P
 	const results: [string, boolean][] = [
 		["the first scan left a filtered finding for the pages its limit removed", filteredPagesAfterFirstScan.length >= 3],
 		["an unchanged prompt scores no page that the limit removed", rescoredFilteredIds.length === 0],
-		["an unchanged prompt leaves every surviving finding alone", isEverySurvivorUntouched],
+		["an unchanged prompt leaves completed reviews alone", isEverySurvivorUntouched],
 		[
 			"changed content, a url Source, and a rated chapter each send their page back, and no other removed page",
 			scoredFilteredIds.join() === changedIds.toSorted().join(),
@@ -119,15 +123,22 @@ export async function checkFilteredFindings(topicId: string, ownerId: string): P
 export async function checkReviewAgain(topicId: string, ownerId: string): Promise<boolean> {
 	console.log("\n=== 3. reviewing again ===")
 
-	// read the findings the earlier scans wrote, and rate one to prove a re-score leaves it alone
+	// read the findings and the context their completed reviews should match
+	const originalHash = toReviewContextHash(await buildTopicScanContext({ topicId, purpose: "review" }))
 	const firstFindings = await db
-		.select({ id: findings.id, scanId: findings.scanId, reviewedContextHash: findings.reviewedContextHash })
+		.select({
+			id: findings.id,
+			resourceId: findings.resourceId,
+			scanId: findings.scanId,
+			reviewedContextHash: findings.reviewedContextHash,
+		})
 		.from(findings)
 		.where(eq(findings.topicId, topicId))
-	// the first finding takes a rating and views, which the re-score must leave alone
-	const ratedFinding = firstFindings[0]
+
+	// give a fully reviewed finding a rating and views to preserve through the prompt edit
+	const ratedFinding = firstFindings.find((finding) => finding.reviewedContextHash === originalHash)
 	if (!ratedFinding) {
-		console.log("FAIL  the earlier scans wrote no finding to review again")
+		console.log("FAIL  the earlier scans wrote no finding with the original context hash")
 		return false
 	}
 	await db.update(findings).set({ rating: "up", viewCount: 3 }).where(eq(findings.id, ratedFinding.id))
@@ -139,22 +150,13 @@ export async function checkReviewAgain(topicId: string, ownerId: string): Promis
 		return row?.scanId === scanId
 	}
 
-	// ask the selector what a scan with nothing discovered would review. a bookmarked or rated finding
-	// outlives the feed it came from
-	const resourcesToReview = await loadResourcesToReview({
+	// a snippet scored after a failed fetch must be eligible again even before the prompt changes
+	const retryResources = await loadResourcesToReview({
 		topicId,
 		discoveredResources: [],
-		topicContextHash: "a-context-nothing-was-reviewed-against",
+		topicContextHash: originalHash,
 	})
-	const resourceIdsToReview = new Set(resourcesToReview.map((resource) => resource.id))
-	// the rated finding's resource, which the resources to review must include
-	const [ratedResource] = await db
-		.select({ id: resources.id })
-		.from(findings)
-		.innerJoin(resources, eq(findings.resourceId, resources.id))
-		.where(eq(findings.id, ratedFinding.id))
-	const isRatedResourceToReview = ratedResource !== undefined && resourceIdsToReview.has(ratedResource.id)
-	console.log(`  the rated finding's resource is still to review with nothing discovered: ${isRatedResourceToReview}`)
+	const retryResourceIds = new Set(retryResources.map((resource) => resource.id))
 
 	// an edited prompt asks a different question, so every surviving finding is reviewed again, and so are the pages
 	// that the limit removed, whose filtered findings hold no longer
@@ -165,6 +167,15 @@ export async function checkReviewAgain(topicId: string, ownerId: string): Promis
 		.update(topics)
 		.set({ prompt: `${TOPIC_CONTEXT} Focus on evaluation and testing above all.` })
 		.where(eq(topics.id, topicId))
+
+	// an edited prompt selects the rated finding even when the scan discovers no pages
+	const editedHash = toReviewContextHash(await buildTopicScanContext({ topicId, purpose: "review" }))
+	const resourcesToReview = await loadResourcesToReview({
+		topicId,
+		discoveredResources: [],
+		topicContextHash: editedHash,
+	})
+	const isRatedResourceToReview = resourcesToReview.some((resource) => resource.id === ratedFinding.resourceId)
 
 	// the scan after the edit, and how many of the pages it scored were removed before it
 	const editedPromptScan = await scanAgain(topicId, ownerId)
@@ -187,8 +198,12 @@ export async function checkReviewAgain(topicId: string, ownerId: string): Promis
 
 	const results: [string, boolean][] = [
 		[
-			"every finding holds the hash it was reviewed against",
-			firstFindings.every((row) => row.reviewedContextHash !== null),
+			"each finding holds the original context hash or is waiting for another review",
+			firstFindings.every((finding) =>
+				finding.reviewedContextHash === null
+					? retryResourceIds.has(finding.resourceId)
+					: finding.reviewedContextHash === originalHash,
+			),
 		],
 		["an edited prompt reviews a surviving finding again", isReviewedAgain],
 		["an edited prompt sends pages that the limit removed back to the model", rescoredFilteredCount > 0],
@@ -198,7 +213,7 @@ export async function checkReviewAgain(topicId: string, ownerId: string): Promis
 		["the view count survived", ratedFindingAfterEdit?.viewCount === 3],
 		[
 			"the finding reviewed again has a new hash",
-			ratedFindingAfterEdit?.reviewedContextHash !== ratedFinding.reviewedContextHash,
+			editedHash !== originalHash && ratedFindingAfterEdit?.reviewedContextHash === editedHash,
 		],
 	]
 	let isTestPassing = true

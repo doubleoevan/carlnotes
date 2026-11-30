@@ -7,6 +7,7 @@ import {
 } from "@carlnotes/core/lib/podcastEpisodeStories"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
 import { expect, within } from "storybook/test"
+import { findVisibleByRole } from "../../../.storybook/play"
 import { PodcastEpisodePlayerCard } from "./PodcastEpisodePlayerCard"
 
 const meta: Meta<typeof PodcastEpisodePlayerCard> = {
@@ -49,8 +50,8 @@ export const ChapterSourcePreview: Story = {
 		const chapterSegmentBounds = chapterSegment.getBoundingClientRect()
 		await userEvent.pointer({ target: seekInput, coords: { clientX: chapterSegmentBounds.x + 1 } })
 
-		// enter the portalled preview and check that its title links to the chapter's source
-		const preview = await within(document.body).findByRole("dialog", { name: "Chapter source" })
+		// wait for the preview to fade in before moving the pointer from the seek bar to the source link
+		const preview = await findVisibleByRole("dialog", { name: "Chapter source" })
 		const sourceLink = within(preview).getByRole("link", { name: /Coffee chapter 1.*opens in a new tab/ })
 		await userEvent.pointer({ target: sourceLink })
 		await expect(sourceLink).toBeVisible()
