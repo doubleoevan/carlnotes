@@ -1,5 +1,6 @@
 // the chat room switcher, a row under the title that opens the chat room list
-import type { ChatMention } from "@carlnotes/contracts/chat"
+import type { ChatMention, ChatRoom } from "@carlnotes/contracts/chat"
+import type { TeamIdentity } from "@carlnotes/contracts/teamIdentity"
 import { NEW_TOPIC_CHAT_COPY, toPrivateChatLabel } from "@carlnotes/core/lib/chatCopy"
 import { useAllChatMentions } from "@carlnotes/core/stores/chatRoomStore"
 import { ChevronDown, Plus, Trash2 } from "lucide-react"
@@ -10,6 +11,7 @@ import { CountBadge } from "@/components/common/CountBadge"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/primitives/popover"
 import { MENU_OPTION_CLASS } from "@/lib/styleClasses"
 import { ChatRoomMenuRow } from "./ChatRoomMenuRow"
+import { ChatRoomTooltip } from "./ChatRoomTooltip"
 
 /** A chat room the panel can switch to: a team's own conversation, or one about a topic it holds. */
 export type ChatRoomOption = {
@@ -18,15 +20,16 @@ export type ChatRoomOption = {
 	pageHref: string
 	isActive: boolean
 	// the team the chat room belongs to, shown as its avatar
-	team: { teamId: string; name: string; avatarVersion: string | null }
+	team: TeamIdentity
 	// whether to highlight the chat room option because it belongs to the current page's team or topic
 	isHighlighted?: boolean
 	// a team's own chat room, marked with the team icon
-	isTeamRoom?: boolean
+	isTeamChatRoom?: boolean
 	// the chat mentions for the badge and tooltip
 	chatMentions?: ChatMention[]
 	// the chat room members shown in the tooltip
-	chatRoomMembers?: { userId: string; username: string; avatarVersion: string | null }[]
+	chatRoomMembers?: ChatRoom["chatRoomMembers"]
+	hiddenMemberCount?: number
 	onSelect: () => void
 }
 
@@ -61,10 +64,9 @@ export function hasChatOptions(menu: ChatOptionsMenuProps): boolean {
 	return Boolean(menu.onPrivateChat || menu.onNewTopicChat || menu.onClear || menu.chatRoomOptions?.length)
 }
 
-// the avatar and name the trigger shows for the chat room currently open, whether a team chat room or the private chat
+// the conversation name to show while chat rooms load, or the label for a private chat
 export type CurrentChatRoomOption = {
 	name: string
-	team?: { teamId: string; name: string; avatarVersion: string | null }
 	isPrivate?: boolean
 }
 
@@ -78,7 +80,8 @@ export function ChatOptionsMenu({
 	clearLabel,
 	onOpenChatRoomMenu,
 	currentChatRoom,
-}: ChatOptionsMenuProps & { currentChatRoom?: CurrentChatRoomOption }) {
+	isEnlarged,
+}: ChatOptionsMenuProps & { currentChatRoom?: CurrentChatRoomOption; isEnlarged?: boolean }) {
 	const [isOpen, setIsOpen] = useState(false)
 	// selecting a chat option closes the menu and runs the callback
 	const handleSelectChatOption = (onSelectChatOption: () => void): void => {
@@ -102,30 +105,39 @@ export function ChatOptionsMenu({
 		return null
 	}
 
+	// use the selected chat room option for both the chat panel header and its menu row
+	const selectedChatRoom = chatRoomOptions?.find((chatRoom) => chatRoom.isActive)
+	const currentChatName = selectedChatRoom?.name ?? currentChatRoom?.name
+
 	return (
 		<Popover open={isOpen} onOpenChange={handleOpenMenuChange}>
 			{/* the row names the open chat room and doubles as the trigger. its background fills edge to edge,
 			    its content inset to match the title above it */}
-			<PopoverTrigger asChild>
-				<button
-					type="button"
-					className="bg-primary/15 hover:bg-accent flex min-h-11 w-full items-center gap-2 px-3 py-2.5 text-left text-sm sm:min-h-10"
-				>
-					{currentChatRoom?.team ? (
-						<TeamAvatar team={currentChatRoom.team} className="size-5 shrink-0" />
-					) : currentChatRoom?.isPrivate ? (
-						<HostAvatar speaker="host" className="size-5 shrink-0" />
-					) : null}
-					{/* a long name ends in an ellipsis on its one line, and the title shows it whole */}
-					<span className="min-w-0 flex-1 truncate font-medium" title={currentChatRoom?.name}>
-						{currentChatRoom?.name ?? "Select a chat"}
-					</span>
-					{chatMentions.length > 0 && (
-						<CountBadge count={chatMentions.length} className="h-5 min-w-5 shrink-0 text-xs" />
-					)}
-					<ChevronDown className="text-muted-foreground size-3.5 shrink-0" />
-				</button>
-			</PopoverTrigger>
+			<ChatRoomTooltip chatRoom={selectedChatRoom} isPanelEnlarged={isEnlarged} disabled={isOpen}>
+				<PopoverTrigger asChild>
+					<button
+						type="button"
+						className="bg-primary/15 hover:bg-accent flex min-h-11 w-full items-center gap-2 px-3 py-2.5 text-left text-sm sm:min-h-10"
+					>
+						{selectedChatRoom ? (
+							<TeamAvatar team={selectedChatRoom.team} className="size-5 shrink-0" />
+						) : currentChatRoom?.isPrivate ? (
+							<HostAvatar speaker="host" className="size-5 shrink-0" />
+						) : null}
+						{/* the tooltip shows the chat room's full name. a private chat uses its title */}
+						<span
+							className="min-w-0 flex-1 truncate font-medium"
+							title={selectedChatRoom ? undefined : currentChatName}
+						>
+							{currentChatName ?? "Select a chat"}
+						</span>
+						{chatMentions.length > 0 && (
+							<CountBadge count={chatMentions.length} className="h-5 min-w-5 shrink-0 text-xs" />
+						)}
+						<ChevronDown className="text-muted-foreground size-3.5 shrink-0" />
+					</button>
+				</PopoverTrigger>
+			</ChatRoomTooltip>
 			{/* a chat room row holds a topic name and needs more width than the fixed rows */}
 			<PopoverContent align="end" className={chatRoomOptions?.length ? "w-72" : "w-44"} bodyClassName="p-1">
 				{/* the private chat goes first if it's available */}
@@ -149,7 +161,7 @@ export function ChatOptionsMenu({
 				{chatRoomOptions?.map((chatRoomOption) => (
 					<ChatRoomMenuRow
 						key={chatRoomOption.key}
-						room={chatRoomOption}
+						chatRoom={chatRoomOption}
 						onSelect={() => handleSelectChatOption(chatRoomOption.onSelect)}
 					/>
 				))}

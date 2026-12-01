@@ -109,7 +109,7 @@ function RoomStory({ state: chatRoomState, hasTopicDraft = false }: { state: Cha
 			userId="story-reader"
 			name="Coffee Club"
 			canModerate
-			memberUsernames={["reader", "friend"]}
+			mentionableUsernames={["reader", "friend"]}
 			onDelete={async () => {}}
 			onAttachmentDelete={() => {}}
 			onClear={async () => false}

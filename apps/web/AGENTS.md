@@ -97,6 +97,8 @@ the browser bundle and renders pages through the server build, behind its own ro
   starts a table at ten rows a page unless it asks for another size, and its `ScriptedTablePagination` shows a paged
   table's pagination only with JavaScript.
 - `components/chat/` — the chat panel, both composers, the chat message lists, and the hooks behind them.
+  `ChatRoomTooltip.tsx` shows the chat room's page link and members in the chat panel header and the chat room picker.
+  Readers outside the team see its publicly listed members and a count of members who keep their team membership private.
   `ChatComposerAttachments.tsx` holds the composer's paperclip, `ChatAttachButton`, and its kept files button.
   `ChatComposer.tsx` shows the private chat's suggested reply as the empty box's placeholder, kept to one line, through
   `useComposerSuggestedReply.ts` over the shared `useSuggestedReply`. Right Arrow alone in an empty box fills it with the

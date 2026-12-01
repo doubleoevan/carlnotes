@@ -34,7 +34,7 @@ export function ChatCallToActionPanel({
 		<ChatPanelWidget
 			isEnlarged={isEnlarged}
 			onPanelState={onPanelState}
-			isRoom
+			isChatRoom
 			currentChatRoom={currentChatRoom}
 			chatRoomMenu={chatRoomMenu}
 		>

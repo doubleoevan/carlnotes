@@ -287,6 +287,11 @@ boundary is crossed exactly once, where a string is written for a user to read. 
 and never let `follow` reach an identifier: a codebase that says both has two names for one thing and no way to tell
 which a given `follower_count` means.
 
+## Chat room naming
+
+Write **chat room** in prose and use the full noun in identifiers, including local variables and props.
+Use `chatRoom`, `chatRooms`, and `selectedChatRoom` for chat room values. Use `ChatRoom` in types and component names.
+
 ## Coffee Talk and brew are branding: code, comments, and agent docs say chat and scan
 Client-facing copy, the docs, release notes, the prompt markdown, and the tool descriptions and results Carl repeats say
 **Coffee Talk**, **brew**, and **steeping**. Every identifier, comment, AGENTS.md, skill, and OpenSpec change says

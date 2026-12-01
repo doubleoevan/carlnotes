@@ -47,21 +47,23 @@ export function useUpdateBadges(userId: string | null | undefined, reloadChatRoo
 	}, [userId, reloadChatRooms])
 }
 
-/**
- * Reloads the chat rooms into the shared store for the current account, records a failed read there, and leaves the
- * store alone for a replaced account.
- */
-export async function reloadChatRooms(): Promise<void> {
+let chatRoomListReadVersion = 0
+
+/** Returns whether this chat room list read settled for the current account before a newer read replaced it. */
+export async function reloadChatRooms(): Promise<boolean> {
+	// a menu refresh can finish after a subsequent join or leave has already reloaded the list
 	const isCurrentAccount = toCurrentChatAccountGuard()
-	try {
-		const chatRooms = await fetchChatRooms()
-		if (isCurrentAccount()) {
-			setChatRooms(chatRooms)
-		}
-	} catch {
-		// the rooms shown stay
-		if (isCurrentAccount()) {
-			markChatRoomsLoadFailed()
-		}
+	const version = ++chatRoomListReadVersion
+	const chatRooms = await fetchChatRooms().catch(() => null)
+	if (!isCurrentAccount() || version !== chatRoomListReadVersion) {
+		return false
 	}
+
+	// only the newest read can change membership. a failed refresh keeps the last confirmed chat rooms
+	if (chatRooms === null) {
+		markChatRoomsLoadFailed()
+	} else {
+		setChatRooms(chatRooms)
+	}
+	return true
 }

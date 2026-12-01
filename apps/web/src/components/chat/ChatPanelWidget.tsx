@@ -65,7 +65,7 @@ const CHAT_PANEL_ELEVATION_CLASS =
 export function ChatPanelWidget({
 	isEnlarged,
 	onPanelState,
-	isRoom,
+	isChatRoom,
 	currentChatRoom,
 	chatRoomMenu,
 	children,
@@ -73,7 +73,7 @@ export function ChatPanelWidget({
 	isEnlarged: boolean
 	onPanelState: (nextPanelState: ChatPanelState) => void
 	// a chat room shows the pair of mugs while a private chat only shows one mug
-	isRoom?: boolean
+	isChatRoom?: boolean
 	// the chat room that the chat rooms menu highlights as open
 	currentChatRoom?: CurrentChatRoomOption
 	// the chat rooms menu only shows if the menu has options
@@ -106,7 +106,7 @@ export function ChatPanelWidget({
 				<ChatPanelHeader
 					isEnlarged={isEnlarged}
 					onPanelState={onPanelState}
-					isRoom={isRoom}
+					isChatRoom={isChatRoom}
 					currentChatRoom={currentChatRoom}
 					chatRoomMenu={chatRoomMenu}
 				/>
@@ -174,10 +174,10 @@ const CHAT_PILL_ELEMENTS: ChatPillElements = {
 }
 
 // the chat panel title display with coffee cups
-function ChatPanelTitle({ isRoom }: { isRoom?: boolean }) {
+function ChatPanelTitle({ isChatRoom }: { isChatRoom?: boolean }) {
 	return (
 		<span className="flex flex-1 items-center gap-2">
-			{isRoom ? (
+			{isChatRoom ? (
 				<CoffeeMugs className="h-4 w-auto shrink-0 -translate-y-1" />
 			) : (
 				<CoffeeMug className="size-5 shrink-0" />
@@ -191,14 +191,14 @@ function ChatPanelTitle({ isRoom }: { isRoom?: boolean }) {
 function ChatPanelHeader({
 	isEnlarged,
 	onPanelState,
-	isRoom,
+	isChatRoom,
 	currentChatRoom,
 	chatRoomMenu,
 }: Omit<React.ComponentProps<typeof ChatPanelWidget>, "children">) {
 	return (
 		<header className="flex shrink-0 flex-col border-b">
 			<div className="flex items-center gap-2 px-3 py-2.5">
-				<ChatPanelTitle isRoom={isRoom} />
+				<ChatPanelTitle isChatRoom={isChatRoom} />
 				{/* the buttons are grouped to the right */}
 				<div className="flex items-center">
 					{/* the size toggle reads as an "expand" and "collapse" pair. a phone is always full screen.
@@ -241,7 +241,7 @@ function ChatPanelHeader({
 			{/* the chat room switcher row names what is open and lists the other chat rooms to switch to */}
 			{chatRoomMenu && hasChatOptions(chatRoomMenu) && (
 				<div className="border-t">
-					<ChatOptionsMenu {...chatRoomMenu} currentChatRoom={currentChatRoom} />
+					<ChatOptionsMenu {...chatRoomMenu} currentChatRoom={currentChatRoom} isEnlarged={isEnlarged} />
 				</div>
 			)}
 		</header>

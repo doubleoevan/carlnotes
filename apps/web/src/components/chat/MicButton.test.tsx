@@ -23,7 +23,7 @@ function renderChatComposer(overrides: Partial<TopicChat>): Promise<string> {
 function renderChatRoomComposer(isVoiceChatConfigured: boolean): Promise<string> {
 	return renderWithRouter(
 		<ChatRoomComposer
-			memberUsernames={["ana"]}
+			mentionableUsernames={["ana"]}
 			reply={{ replyTo: null, isAutoReply: false, replyChatMessages: [], selectChatMessage: () => {}, clear: () => {} }}
 			voiceChatPage={isVoiceChatConfigured ? { kind: "room", topicId: "topic-1", teamId: "team-1" } : null}
 			onPostChatMessage={async () => true}

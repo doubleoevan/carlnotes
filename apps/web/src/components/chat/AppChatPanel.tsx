@@ -1,9 +1,8 @@
 import { authClient } from "@carlnotes/client/authClient"
-import { fetchChatRooms } from "@carlnotes/client/chatRoomClient"
 import type { ChatRoom } from "@carlnotes/contracts/chat"
 import { toTeamPath, toTopicPath } from "@carlnotes/contracts/seo"
 import { useCommentMentionsLoad } from "@carlnotes/core/hooks/useCommentMentionsLoad"
-import { useUpdateBadges } from "@carlnotes/core/hooks/useUpdateBadges"
+import { reloadChatRooms, useUpdateBadges } from "@carlnotes/core/hooks/useUpdateBadges"
 import {
 	toChatRoomMenuOrder,
 	toPrivateChatId,
@@ -12,7 +11,7 @@ import {
 	toPrivateChatPage,
 } from "@carlnotes/core/lib/chatConversations"
 import { VISITOR_CHAT_COPY } from "@carlnotes/core/lib/chatCopy"
-import { activateChatAccount, toCurrentChatAccountGuard } from "@carlnotes/core/stores/chatConversationStore"
+import { activateChatAccount } from "@carlnotes/core/stores/chatConversationStore"
 import {
 	setChatRooms,
 	toFirstChatMention,
@@ -68,7 +67,7 @@ function toChatRoomOptions(
 			avatarVersion: chatRoomOption.teamAvatarVersion,
 		},
 		isHighlighted: isPageChatRoom(chatRoomOption, pageContext),
-		isTeamRoom: chatRoomOption.topicId === null,
+		isTeamChatRoom: chatRoomOption.topicId === null,
 		isActive: isSameChat(chatId, {
 			kind: "room",
 			teamId: chatRoomOption.teamId,
@@ -90,7 +89,7 @@ function toChatRoomOptions(
 
 	// add the join team option, which opens the join panel, if the page's team has no chat room in the list
 	const joinTeam = pageContext?.joinTeam
-	if (!joinTeam || chatRoomOptions.some((room) => room.teamId === joinTeam.teamId)) {
+	if (!joinTeam || chatRoomOptions.some((chatRoom) => chatRoom.teamId === joinTeam.teamId)) {
 		return toChatRoomMenuOrder(chatRoomChoices)
 	}
 	const joinChatId: ChatId = {
@@ -143,24 +142,12 @@ function useChatRoomsLoad(userId: string | undefined): { hasLoadedChatRooms: boo
 			setHasLoadedChatRooms(true)
 			return
 		}
-		// ignore rooms returned for a replaced account
-		const isCurrentChatAccount = toCurrentChatAccountGuard()
-		fetchChatRooms()
-			.then((chatRooms) => {
-				if (isCurrentChatAccount()) {
-					setChatRooms(chatRooms)
-				}
-			})
-			.catch(() => {
-				if (isCurrentChatAccount()) {
-					setChatRooms([])
-				}
-			})
-			.finally(() => {
-				if (isCurrentChatAccount()) {
-					setHasLoadedChatRooms(true)
-				}
-			})
+		// only the latest read for this account can finish loading the switcher
+		void reloadChatRooms().then((isCurrentRead) => {
+			if (isCurrentRead) {
+				setHasLoadedChatRooms(true)
+			}
+		})
 	}, [userId])
 	useEffect(() => {
 		// a user change starts the list over. the badge poll's first read loads a user's rooms, so only a visitor's
@@ -286,10 +273,12 @@ export function AppChatPanel() {
 		const openChatRoom = chatRooms.find(
 			(chatRoom) => chatRoom.teamId === chatId.teamId && chatRoom.topicId === chatId.topicId,
 		)
+		// discard the previous roster and transcript when the reader joins or leaves the team
+		const isTeamMember = Boolean(openChatRoom)
 		return (
 			<Suspense fallback={<ChatLoadingPanel isEnlarged={panelState === "enlarged"} onPanelState={setChatPanelState} />}>
 				<ChatRoomPanel
-					key={`${userId}:${chatId.topicId ?? "team"}:${chatId.teamId}`}
+					key={`${userId}:${chatId.topicId ?? "team"}:${chatId.teamId}:${isTeamMember}`}
 					topicId={chatId.topicId}
 					contextName={openChatRoom?.name ?? pageContext?.name ?? "this team"}
 					teamId={chatId.teamId}

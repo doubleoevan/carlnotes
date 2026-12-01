@@ -7,8 +7,8 @@ import type { ChatRoomMessage } from "@carlnotes/contracts/chat"
 import type { TeamPageResponse } from "@carlnotes/contracts/teams"
 import { useChatRoomListBubbleProps } from "@carlnotes/core/components/ChatRoomMessageList"
 import { type ChatRoomState, useChatRoom } from "@carlnotes/core/hooks/useChatRoom"
+import { useChatRoomMembers } from "@carlnotes/core/hooks/useChatRoomMembers"
 import { useEditableTopicDraft } from "@carlnotes/core/hooks/useEditableTopicDraft"
-import { useRoomMembers } from "@carlnotes/core/hooks/useRoomMembers"
 import { type ChatRoomReply, useRoomReply } from "@carlnotes/core/hooks/useRoomReply"
 import { toEmptyChatRoomCopy, toReportedChatMessageLabel } from "@carlnotes/core/lib/chatCopy"
 import { CHAT_ROOM_REJECTION_COPY } from "@carlnotes/core/lib/chatRejectionCopy"
@@ -59,7 +59,7 @@ export function ChatRoomPanel({
 		useStream: useChatRoomStream,
 		onNotice: showChatNotice,
 	})
-	const { memberUsernames, isTeamLeader } = useRoomMembers(teamId, userId, loadedTeam)
+	const { mentionableUsernames, isTeamLeader } = useChatRoomMembers(teamId, userId, loadedTeam)
 	const chatRoomReply = useRoomReply(chatRoom, userId)
 	const editableTopicDraft = useEditableTopicDraft(topicId)
 
@@ -113,7 +113,7 @@ export function ChatRoomPanel({
 			userId={userId}
 			name={chatName}
 			canModerate={isTeamLeader || isAdmin}
-			memberUsernames={memberUsernames}
+			mentionableUsernames={mentionableUsernames}
 			onDelete={handleDeleteChatMessage}
 			onAttachmentDelete={handleAttachmentDelete}
 			onClear={handleClearChatRoom}
@@ -133,7 +133,7 @@ export function ChatRoomContent({
 	userId,
 	name: chatName,
 	canModerate,
-	memberUsernames,
+	mentionableUsernames,
 	onDelete: onDeleteChatMessage,
 	onAttachmentDelete,
 	onClear,
@@ -146,7 +146,7 @@ export function ChatRoomContent({
 	userId: string
 	name: string
 	canModerate: boolean
-	memberUsernames: string[]
+	mentionableUsernames: string[]
 	onDelete: (chatMessageId: number) => Promise<void>
 	onAttachmentDelete: (attachmentId: string) => void
 	onClear: () => Promise<boolean>
@@ -272,7 +272,7 @@ export function ChatRoomContent({
 			{/* composer */}
 			<ChatRoomComposer
 				reply={chatRoomReply}
-				memberUsernames={memberUsernames}
+				mentionableUsernames={mentionableUsernames}
 				voiceChatPage={chatRoom.voiceChatPage}
 				onPost={chatRoom.postChatMessage}
 				onBudgetRejected={chatRoom.showBudgetRejection}

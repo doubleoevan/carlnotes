@@ -3,11 +3,14 @@ import { configureApiClient } from "@carlnotes/client/apiClient"
 import type { ChatRoomMessagePage } from "@carlnotes/contracts/chat"
 import type { TeamPageResponse } from "@carlnotes/contracts/teams"
 import { type ChatRoomState, FIRST_ITEM_INDEX_START, useChatRoom } from "@carlnotes/core/hooks/useChatRoom"
-import { useRoomMembers } from "@carlnotes/core/hooks/useRoomMembers"
+import { useChatRoomMembers } from "@carlnotes/core/hooks/useChatRoomMembers"
 import { useRoomReply } from "@carlnotes/core/hooks/useRoomReply"
+import { reloadChatRooms } from "@carlnotes/core/hooks/useUpdateBadges"
 import type { ChatRoomHandlers } from "@carlnotes/core/lib/chatRoomStream"
 import { toStoryRoomMessage } from "@carlnotes/core/lib/chatStoryFixtures"
+import { UPDATE_STORY_TOPIC_CHAT_ROOM } from "@carlnotes/core/lib/updateCountStoryFixtures"
 import { activateChatAccount, setChatId, toTopicEdit } from "@carlnotes/core/stores/chatConversationStore"
+import { toChatRooms } from "@carlnotes/core/stores/chatRoomStore"
 import { act } from "react"
 import { type HookTestHarness, renderTestHook, waitForHook } from "@/lib/hookTestHarness"
 
@@ -23,7 +26,23 @@ afterEach(async () => {
 	configureApiClient({ apiBaseUrl: "", showError: () => {} })
 })
 
-test("room members reuse the loaded Team but fetch when a different room is selected", async () => {
+test("a late chat room list cannot restore a membership after a newer read removed it", async () => {
+	// hold the list from before the leave while a newer request confirms no remaining chat rooms
+	activateChatAccount("reader")
+	const earlierResponse = Promise.withResolvers<Response>()
+	let readCount = 0
+	globalThis.fetch = (async () =>
+		++readCount === 1 ? earlierResponse.promise : Response.json({ rooms: [] })) as unknown as typeof fetch
+	const earlierRead = reloadChatRooms()
+	expect(await reloadChatRooms()).toBe(true)
+
+	// the older list arrives last and cannot restore the departed team's chat room or member list
+	earlierResponse.resolve(Response.json({ rooms: [UPDATE_STORY_TOPIC_CHAT_ROOM] }))
+	expect(await earlierRead).toBe(false)
+	expect(toChatRooms()).toEqual([])
+})
+
+test("chat room members reuse the loaded team and refresh when another chat room is selected", async () => {
 	// supply the already loaded Team membership
 	const loadedTeam: TeamPageResponse = {
 		teamId: "team",
@@ -56,18 +75,28 @@ test("room members reuse the loaded Team but fetch when a different room is sele
 	let teamId = "team"
 	globalThis.fetch = (async () => {
 		fetchCount += 1
-		return Response.json({ ...loadedTeam, teamId: "other", role: "member", members: [] })
+		return Response.json({ ...loadedTeam, teamId: "other", role: null, members: [], hiddenMemberCount: 1 })
 	}) as unknown as typeof fetch
-	const chatRoomHarness = await renderTestHook(() => useRoomMembers(teamId, "me", loadedTeam))
+	const chatRoomHarness = await renderTestHook(() => useChatRoomMembers(teamId, "me", loadedTeam))
 	// close the mounted hook after the test
 	cleanups.push(chatRoomHarness.close)
-	expect(chatRoomHarness.read()).toEqual({ memberUsernames: ["friend"], isTeamLeader: true })
+	expect(chatRoomHarness.read()).toEqual({
+		chatRoomMembers: loadedTeam.members,
+		hiddenMemberCount: 0,
+		mentionableUsernames: ["friend"],
+		isTeamLeader: true,
+	})
 	expect(fetchCount).toBe(0)
-	// change rooms and require fresh membership
+	// switch chat rooms and require fresh membership
 	teamId = "other"
 	await chatRoomHarness.render()
-	await waitForHook(() => fetchCount === 1 && !chatRoomHarness.read().isTeamLeader)
-	expect(chatRoomHarness.read().memberUsernames).toEqual([])
+	await waitForHook(() => fetchCount === 1 && chatRoomHarness.read().hiddenMemberCount === 1)
+	expect(chatRoomHarness.read()).toEqual({
+		chatRoomMembers: [],
+		hiddenMemberCount: 1,
+		mentionableUsernames: [],
+		isTeamLeader: false,
+	})
 })
 
 test("room pages and live replays keep ordering, distinct rows, and web virtual indices", async () => {

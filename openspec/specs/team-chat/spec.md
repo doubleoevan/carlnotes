@@ -268,9 +268,22 @@ already arrives latest first. A viewer on no team SHALL be offered the way to st
 of an empty menu.
 
 The menu SHALL list its rooms in alphabetical order, with the private chat row ahead of all of them,
-so a name is found where its spelling says it will be. The title bar SHALL name the conversation on
-screen in a tooltip over "Coffee Talk", behind the same avatar its menu row shows, since the bar
-itself never says which one is open.
+so a name is found where its spelling says it will be. The chat panel header SHALL show the selected chat room's full name as a link in a tooltip over the chat room switcher.
+The tooltip SHALL show the names and avatars of active team members visible to the reader. For readers outside the team,
+it SHALL also count members who keep their team membership private. A topic chat room SHALL name its holding team
+when the team's name differs from the topic's. The tooltip SHALL open to the left of a docked panel and below a full-width panel.
+
+#### Scenario: A reader inspects the selected chat room
+
+- **WHEN** a reader hovers or focuses the selected chat room's name in the chat panel header
+- **THEN** the tooltip shows the page link and visible members while the chat room picker stays closed
+- **AND** Left Arrow focuses the link, Escape returns focus to the chat room name, and activating the header button opens the picker
+
+#### Scenario: A reader inspects a team they can join
+
+- **WHEN** a reader opens the selected chat room's tooltip for a team they can join
+- **THEN** it shows the active members visible on that team's page and counts members who keep their team membership private
+- **AND** it shows the count even when every member keeps their team membership private
 
 #### Scenario: The panel keeps its room across pages
 

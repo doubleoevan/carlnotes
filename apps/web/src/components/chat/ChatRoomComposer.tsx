@@ -60,14 +60,14 @@ export function DisabledRoomComposer({ placeholder }: { placeholder?: string }) 
  * The placeholder shows the reply target's chat mention.
  */
 export function ChatRoomComposer({
-	memberUsernames,
+	mentionableUsernames,
 	reply,
 	voiceChatPage,
 	onPostChatMessage,
 	onBudgetRejected,
 }: {
 	// the current members the autocomplete suggests after Carl, never the current user or a departed member
-	memberUsernames: string[]
+	mentionableUsernames: string[]
 	// which chat message this composer answers
 	reply: ChatRoomReply
 	// the page the mic names, null while voice is off and the mic never renders
@@ -149,7 +149,7 @@ export function ChatRoomComposer({
 
 	// the @ autocomplete owns the typed prefix, the highlighted username, and the keys while its list is open
 	const chatMessageBoxRef = useRef<HTMLTextAreaElement>(null)
-	const autocomplete = useMentionAutocomplete({ memberUsernames, chatMessage, setChatMessage, chatMessageBoxRef })
+	const autocomplete = useMentionAutocomplete({ mentionableUsernames, chatMessage, setChatMessage, chatMessageBoxRef })
 
 	// focus the chat message box when a reply target is picked, and always on a wide-screen
 	// biome-ignore lint/correctness/useExhaustiveDependencies: the target changing is the trigger, not the flag
@@ -173,7 +173,7 @@ export function ChatRoomComposer({
 	}, [chatMessage])
 
 	// who the chat message is sent to, updated as the chat message is typed
-	const { hasMention, replyUser } = toReplyUser({ chatMessage, memberUsernames, replyTo, isAutoReply })
+	const { hasMention, replyUser } = toReplyUser({ chatMessage, mentionableUsernames, replyTo, isAutoReply })
 	const replyUserLabel = toMentionLabel(replyUser)
 
 	// selecting a user replies to their latest chat message.
@@ -186,13 +186,13 @@ export function ChatRoomComposer({
 				toChangedMentionChatMessage(
 					chatMessage,
 					selectedUser === "all" ? ALL_USERNAME : CARL_USERNAME,
-					memberUsernames,
+					mentionableUsernames,
 				),
 			)
 			chatMessageBoxRef.current?.focus()
 			return
 		}
-		setChatMessage(toChatMessage(chatMessage, memberUsernames))
+		setChatMessage(toChatMessage(chatMessage, mentionableUsernames))
 		reply.selectChatMessage(selectedUser.chatMessage)
 		chatMessageBoxRef.current?.focus()
 	}

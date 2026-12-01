@@ -18,17 +18,17 @@ type MentionAutocomplete = {
 
 /** Owns the @ autocomplete behind the chat message box: the typed prefix, the highlighted username, and its keys. */
 export function useMentionAutocomplete(options: {
-	memberUsernames: string[]
+	mentionableUsernames: string[]
 	chatMessage: string
 	setChatMessage: (chatMessage: string) => void
 	chatMessageBoxRef: React.RefObject<HTMLTextAreaElement | null>
 }): MentionAutocomplete {
-	const { memberUsernames, chatMessage, setChatMessage, chatMessageBoxRef } = options
+	const { mentionableUsernames, chatMessage, setChatMessage, chatMessageBoxRef } = options
 	const [mentionQuery, setMentionQuery] = useState<string | null>(null)
 	const [highlightMentionIndex, setHighlightMentionIndex] = useState(0)
 
 	// carl is suggested first, then the chat members, narrowed by the typed prefix
-	const usernameSuggestions = mentionQuery === null ? [] : toChatMentionSuggestions(mentionQuery, memberUsernames)
+	const usernameSuggestions = mentionQuery === null ? [] : toChatMentionSuggestions(mentionQuery, mentionableUsernames)
 
 	// each keystroke re-reads the token behind the caret to suggest the users to mention
 	const readMentionQuery = (chatMessageStart: string): void => {

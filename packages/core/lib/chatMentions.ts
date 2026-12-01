@@ -5,10 +5,10 @@ import { PODCAST_EPISODE_SPEAKER_NAMES } from "@carlnotes/contracts/podcastEpiso
 const ACTIVE_CHAT_MENTION_PATTERN = /(^|[^\w@.-])@([\w-]*)$/
 
 /**
- * Returns matching room usernames with Carl's username first.
+ * Returns matching chat room usernames with Carl's username first.
  */
-export function toChatMentionSuggestions(mentionQuery: string, memberUsernames: string[]): string[] {
-	return [CARL_USERNAME, ...memberUsernames.filter((username) => username.toLowerCase() !== CARL_USERNAME)].filter(
+export function toChatMentionSuggestions(mentionQuery: string, mentionableUsernames: string[]): string[] {
+	return [CARL_USERNAME, ...mentionableUsernames.filter((username) => username.toLowerCase() !== CARL_USERNAME)].filter(
 		(username) => username.toLowerCase().startsWith(mentionQuery.toLowerCase()),
 	)
 }
@@ -50,20 +50,24 @@ export function toMentionLabel(username: string): string {
 /**
  * Swaps the current chat mention for the selected chat mention if there is one.
  */
-export function toChangedMentionChatMessage(chatMessage: string, username: string, memberUsernames: string[]): string {
-	return `@${username} ${toChatMessage(chatMessage, memberUsernames)}`
+export function toChangedMentionChatMessage(
+	chatMessage: string,
+	username: string,
+	mentionableUsernames: string[],
+): string {
+	return `@${username} ${toChatMessage(chatMessage, mentionableUsernames)}`
 }
 
 /**
  * Returns the chat message without its leading chat mention.
  */
-export function toChatMessage(chatMessage: string, memberUsernames: string[]): string {
-	// match the leading mention against the room's usernames
+export function toChatMessage(chatMessage: string, mentionableUsernames: string[]): string {
+	// match the leading mention against the chat room's usernames
 	const currentMentions = chatMessage.match(/^@([\w-]+)\s*/)
 	const chatUsernames = [
 		CARL_USERNAME,
 		ALL_USERNAME,
-		...memberUsernames.map((memberUsername) => memberUsername.toLowerCase()),
+		...mentionableUsernames.map((memberUsername) => memberUsername.toLowerCase()),
 	]
 	if (currentMentions && chatUsernames.includes((currentMentions[1] ?? "").toLowerCase())) {
 		return chatMessage.slice(currentMentions[0].length)

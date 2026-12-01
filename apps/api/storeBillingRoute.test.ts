@@ -2,7 +2,7 @@
 // deliveries, a transfer, an unknown user, the Authorization check, and a RevenueCat failure. the store sync with the
 // provider conflict rule and sandbox purchases. the store and web checkouts, and the stale store row that the account
 // page re-reads
-import { afterEach, beforeEach, expect, mock, test } from "bun:test"
+import { afterEach, beforeEach, expect, mock, setSystemTime, test } from "bun:test"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import { restoreRedisClient, stubRedisClient } from "@carlnotes/db/redisClientStub"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
@@ -11,6 +11,7 @@ import { billingRoute } from "./billingRoute"
 import { deleteRevenueCatCustomer } from "./storeBilling"
 import {
 	LAST_MONTH,
+	NOW_MS,
 	PLUS_MONTHLY,
 	postRevenueCatEvent,
 	postStoreSync,
@@ -30,11 +31,14 @@ const restoreEnvSettings = saveEnvSettings([
 	"STRIPE_SECRET_KEY",
 ])
 beforeEach(() => {
+	// evaluate the test subscriptions on the date their active and expired periods describe
+	setSystemTime(NOW_MS)
 	stubRedisClient()
 })
 
-// put the settings, the pool, the Redis client, and the spies back
+// put the clock, the settings, the pool, the Redis client, and the spies back
 afterEach(() => {
+	setSystemTime()
 	restoreEnvSettings()
 	restoreConnectionPool()
 	restoreRedisClient()

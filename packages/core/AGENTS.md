@@ -236,7 +236,7 @@ earlier pages, and virtual list indices. The room hook reconciles pending Carl r
 against recovered history and ignores model replies older than the pending question. `lib/chatRoomMessages` deduplicates
 and orders rows without dropping loaded metadata. `hooks/useChatRoomStream` binds React lifetime to the controller
 in `lib/chatRoomStream`: monotonic cursor, backoff, heartbeat recovery, and retired-connection guards. Apps supply
-transport and activity; core imports neither EventSource nor AppState. `useRoomMembers`, `useRoomReply`,
+transport and activity; core imports neither EventSource nor AppState. `useChatRoomMembers`, `useRoomReply`,
 `lib/chatMentions`, and `lib/chatRoomReplies` share member/reply/caret rules. `useLinkPreviewRefresh` and
 `useChatRoomLinkPreviews` bound polling to six attempts and retire delayed reads. `lib/chatLinkPreviews` and
 `lib/chatMessages` hold portable link/message helpers. Existing `chatRoomStore` owns mention acknowledgement.

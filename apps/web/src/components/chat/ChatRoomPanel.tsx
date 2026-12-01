@@ -4,14 +4,14 @@ import { CLEAR_CHAT_COPY } from "@carlnotes/core/lib/chatCopy"
 import { authClient } from "@carlnotes/client/authClient"
 import { sendChatMentionsViewed, sendClearChatRoom } from "@carlnotes/client/chatRoomClient"
 import { isAdminRole } from "@carlnotes/contracts/enums"
-import { useRoomMembers } from "@carlnotes/core/hooks/useRoomMembers"
+import { useChatRoomMembers } from "@carlnotes/core/hooks/useChatRoomMembers"
 import { markChatRoomOpened } from "@carlnotes/core/stores/chatRoomStore"
 import { X } from "lucide-react"
 import { lazy, Suspense, useEffect, useState } from "react"
 import { type ChatPanelState, clearProposedTopicEdit } from "@/stores/chatPanelStore"
 import { ChatBudgetNotice } from "./ChatBudgetNotice"
 import { ChatCallToActionPanel } from "./ChatCallToActionPanel"
-import type { ChatRoomMenu, CurrentChatRoomOption } from "./ChatOptionsMenu"
+import type { ChatRoomMenu } from "./ChatOptionsMenu"
 import { ChatMessagesLoading, ChatPanelWidget } from "./ChatPanelWidget"
 import { ChatRoomComposer, DisabledRoomComposer } from "./ChatRoomComposer"
 import { ClearChatDialog } from "./ClearChatDialog"
@@ -57,7 +57,10 @@ export function ChatRoomPanel({
 	const [isClearChatOpen, setIsClearChatOpen] = useState(false)
 	const { data: session } = authClient().useSession()
 	const chatRoom = useChatRoom({ topicId, teamId, userId: session?.user.id })
-	const { memberUsernames, isTeamLeader } = useRoomMembers(teamId, session?.user.id)
+	const { mentionableUsernames, isTeamLeader, chatRoomMembers, hiddenMemberCount } = useChatRoomMembers(
+		teamId,
+		session?.user.id,
+	)
 	// read the topic this chat room may edit
 	const editableTopicDraft = useEditableTopicDraft(topicId)
 
@@ -80,12 +83,12 @@ export function ChatRoomPanel({
 	// "open" and "enlarged" render the same panel, sized by the flag
 	const isPanelEnlarged = panelState === "enlarged"
 
-	// the open chat room the switcher row names, taken from this chat room's own menu row
-	const currentChatRoom = chatRoomMenu.chatRoomOptions?.find((chatRoomOption) => chatRoomOption.isActive)
-	const currentRoom: CurrentChatRoomOption = {
-		name: currentChatRoom?.name ?? contextName,
-		team: currentChatRoom?.team,
-	}
+	// a chat room offered through Join team gets the members the reader can see on that team's page
+	const chatRoomOptions = chatRoomMenu.chatRoomOptions?.map((chatRoom) =>
+		chatRoom.team.teamId === teamId && chatRoom.chatRoomMembers === undefined
+			? { ...chatRoom, chatRoomMembers, hiddenMemberCount }
+			: chatRoom,
+	)
 
 	// a chat room the user does not have access to gets a call to action button instead
 	if (chatRoom.isRejected) {
@@ -93,8 +96,8 @@ export function ChatRoomPanel({
 			<ChatCallToActionPanel
 				isEnlarged={isPanelEnlarged}
 				onPanelState={onPanelState}
-				currentChatRoom={currentRoom}
-				chatRoomMenu={chatRoomMenu}
+				currentChatRoom={{ name: contextName }}
+				chatRoomMenu={{ ...chatRoomMenu, chatRoomOptions }}
 				actionLine="Join this team to start the conversation"
 			>
 				{joinButton}
@@ -108,10 +111,11 @@ export function ChatRoomPanel({
 		<ChatPanelWidget
 			isEnlarged={isPanelEnlarged}
 			onPanelState={onPanelState}
-			isRoom
-			currentChatRoom={currentRoom}
+			isChatRoom
+			currentChatRoom={{ name: contextName }}
 			chatRoomMenu={{
 				...chatRoomMenu,
+				chatRoomOptions,
 				onClear: isClearable ? () => setIsClearChatOpen(true) : undefined,
 				clearLabel: `Clear ${contextName} chat`,
 			}}
@@ -161,7 +165,7 @@ export function ChatRoomPanel({
 			)}
 			{chatRoom.isLoaded ? (
 				<ChatRoomComposer
-					memberUsernames={memberUsernames}
+					mentionableUsernames={mentionableUsernames}
 					reply={reply}
 					voiceChatPage={chatRoom.voiceChatPage}
 					onBudgetRejected={chatRoom.showBudgetRejection}

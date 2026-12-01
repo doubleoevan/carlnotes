@@ -76,7 +76,7 @@ shared `assets/`, also used by mobile.
 `useTopicChat` injects voice, new-topic, attachment, and podcast effects into the core hook. `useChatRoom` injects
 browser streaming and spoken-answer effects. `useChatRoomStream` supplies browser EventSource to the shared lifecycle
 controller. `useEditableTopicDraft`, `useRoomReply`, `useLinkPreviewRefresh`, and `chatHistoryTurns` retain compatible
-imports over core. Member loading is core `useRoomMembers`; mention and reply rules are core
+imports over core. Member loading is core `useChatRoomMembers`; mention and reply rules are core
 `chatMentions`/`chatRoomReplies`. Keep these wrappers thin. `chatPanelStore` retains panel dimensions, open state, and
 browser effects while core `chatConversationStore` owns account/conversation selection and proposals.
 

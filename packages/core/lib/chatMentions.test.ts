@@ -26,7 +26,7 @@ test("mention suggestions respect boundaries, case, and the native caret", () =>
 test("reply targeting keeps the web's default and explicit selection rules", () => {
 	const base = {
 		chatMessage: "@carl the question",
-		memberUsernames: ["reader"],
+		mentionableUsernames: ["reader"],
 		replyTo: toStoryRoomMessage(),
 		isAutoReply: false,
 	}
@@ -39,7 +39,7 @@ test("reply targeting keeps the web's default and explicit selection rules", () 
 test("switching a message reply to everyone preserves the draft body", () => {
 	const chatMessage = toChangedMentionChatMessage("@reader keep this question", "all", ["reader"])
 	expect(chatMessage).toBe("@all keep this question")
-	expect(toReplyUser({ chatMessage, memberUsernames: ["reader"], replyTo: null, isAutoReply: false })).toEqual({
+	expect(toReplyUser({ chatMessage, mentionableUsernames: ["reader"], replyTo: null, isAutoReply: false })).toEqual({
 		hasMention: true,
 		replyUser: "all",
 	})

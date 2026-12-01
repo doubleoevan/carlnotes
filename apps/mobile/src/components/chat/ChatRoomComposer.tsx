@@ -28,13 +28,13 @@ import { useLeaveVoiceRecordingOnBlur, useVoiceRecording } from "./useVoiceRecor
  */
 export function ChatRoomComposer({
 	reply,
-	memberUsernames,
+	mentionableUsernames,
 	voiceChatPage,
 	onPost,
 	onBudgetRejected,
 }: {
 	reply: ChatRoomReply
-	memberUsernames: string[]
+	mentionableUsernames: string[]
 	// the page that the mic names, null while voice is off and the mic never renders
 	voiceChatPage: VoiceChatPage | null
 	onPost: ChatRoomState["postChatMessage"]
@@ -77,10 +77,10 @@ export function ChatRoomComposer({
 
 	// derive member suggestions and the recipient from the same rules as web
 	const mentionQuery = toActiveChatMention(chatMessage.slice(0, caretPosition))
-	const mentionSuggestions = mentionQuery === null ? [] : toChatMentionSuggestions(mentionQuery, memberUsernames)
+	const mentionSuggestions = mentionQuery === null ? [] : toChatMentionSuggestions(mentionQuery, mentionableUsernames)
 	const replyTarget = toReplyUser({
 		chatMessage: chatMessage,
-		memberUsernames,
+		mentionableUsernames,
 		replyTo: reply.replyTo,
 		isAutoReply: reply.isAutoReply,
 	})
@@ -120,14 +120,14 @@ export function ChatRoomComposer({
 		if (selectedReplyValue === "all" || selectedReplyValue === "carl") {
 			// apply the selected mention
 			reply.clear()
-			setChatMessage(toChangedMentionChatMessage(chatMessage, selectedReplyValue, memberUsernames))
+			setChatMessage(toChangedMentionChatMessage(chatMessage, selectedReplyValue, mentionableUsernames))
 		} else {
 			// select a message to reply to
 			const selectedReplyChatMessage = reply.replyChatMessages.find(
 				(replyChatMessage) => String(replyChatMessage.chatMessage.id) === selectedReplyValue,
 			)
 			if (selectedReplyChatMessage) {
-				setChatMessage(toChatMessage(chatMessage, memberUsernames))
+				setChatMessage(toChatMessage(chatMessage, mentionableUsernames))
 				reply.selectChatMessage(selectedReplyChatMessage.chatMessage)
 			}
 		}

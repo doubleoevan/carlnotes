@@ -4,7 +4,7 @@ import { ALL_USERNAME, CARL_USERNAME, isModelChatMessage, toChatMentions } from 
 // the draft, the members it may mention, the reply chat message selected, and whether that reply was auto-selected
 type ToReplyUserOptions = {
 	chatMessage: string
-	memberUsernames: string[]
+	mentionableUsernames: string[]
 	replyTo: ChatRoomMessage | null
 	isAutoReply: boolean
 }
@@ -12,12 +12,12 @@ type ToReplyUserOptions = {
 /**
  * Returns the reply recipient from the selected message and chat mentions.
  */
-export function toReplyUser({ chatMessage, memberUsernames, replyTo, isAutoReply }: ToReplyUserOptions): {
+export function toReplyUser({ chatMessage, mentionableUsernames, replyTo, isAutoReply }: ToReplyUserOptions): {
 	hasMention: boolean
 	replyUser: string
 } {
 	// prefer an explicit mention over an automatic reply
-	const mentionedUser = toChatMentions(chatMessage, [CARL_USERNAME, ALL_USERNAME, ...memberUsernames])[0] ?? null
+	const mentionedUser = toChatMentions(chatMessage, [CARL_USERNAME, ALL_USERNAME, ...mentionableUsernames])[0] ?? null
 	const hasMention = mentionedUser !== null && (replyTo === null || isAutoReply)
 	if (hasMention) {
 		return { hasMention, replyUser: mentionedUser }
