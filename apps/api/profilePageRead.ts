@@ -4,7 +4,7 @@ import { toCardsPage } from "@carlnotes/contracts/cardPages"
 import { type ProfilePageRead, profilePageReadQuery, profileTopicPostsQuery } from "@carlnotes/contracts/pageReads"
 import type { ProfileUserState } from "@carlnotes/contracts/pageUserStates"
 import type { ProfileResponse, ProfileTopicPostCard } from "@carlnotes/contracts/profilePage"
-import { loadProfileReader } from "@carlnotes/db/profileReader"
+import { loadProfileReadAccess } from "@carlnotes/db/profileReadAccess"
 import { readVisitorPage, toVisitorProfilePageKey } from "@carlnotes/db/visitorPageCaches"
 import { zValidator } from "@hono/zod-validator"
 import { Hono } from "hono"
@@ -12,7 +12,7 @@ import { loadUserAvatarRow } from "./avatars"
 import { toTopicPostCardsPage } from "./cardPages"
 import { type AppEnv, currentProfileAudienceUser, currentUser } from "./currentUser"
 import { renderedPageReadCacheHeaders } from "./edgeCache"
-import { readPageReadNews } from "./pageReadNews"
+import { loadFirstTopicUpdatesPage } from "./loadFirstTopicUpdatesPage"
 import { loadProfileTopicPostCards } from "./profileCards"
 import { loadProfile } from "./profiles"
 import { loadProfilePageHeadFromProfile } from "./share/pageHead"
@@ -115,7 +115,7 @@ export async function readProfilePageRead({
 	if (!audienceUserId) {
 		return buildProfilePageRead({ profileUserId, userId: null })
 	}
-	if ((await loadProfileReader(profileUserId, audienceUserId)) !== "visitor") {
+	if ((await loadProfileReadAccess(profileUserId, audienceUserId)) !== "public") {
 		return buildProfilePageRead({ profileUserId, userId: audienceUserId })
 	}
 
@@ -125,7 +125,7 @@ export async function readProfilePageRead({
 		return null
 	}
 	const [news, userState] = await Promise.all([
-		readPageReadNews({ profileUserId, userId: audienceUserId }),
+		loadFirstTopicUpdatesPage({ profileUserId, userId: audienceUserId }),
 		loadProfileUserState({ userId: audienceUserId, profile: visitorPageRead.profile }),
 	])
 	return { ...visitorPageRead, news, profileTopicUpdates: news, userState }
@@ -166,7 +166,7 @@ async function buildProfilePageRead({
 }: BuildProfilePageReadOptions): Promise<ProfilePageRead | null> {
 	const [profile, news] = await Promise.all([
 		loadProfile(profileUserId, userId, { includesOwnTopics: true }),
-		readPageReadNews({ profileUserId, userId }),
+		loadFirstTopicUpdatesPage({ profileUserId, userId }),
 	])
 	return profile
 		? { head: await loadProfilePageHeadFromProfile(profile), profile, news, profileTopicUpdates: news, userState: null }

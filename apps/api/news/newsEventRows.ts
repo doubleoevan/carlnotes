@@ -3,7 +3,6 @@
 
 import { db, isFindingShown } from "@carlnotes/db"
 import { toActivatedAfterFilter, toActivatedScanFilter, toVisibleAuthorFilter } from "@carlnotes/db/contentFilters"
-import type { NewsGroup, NewsTopicIds } from "@carlnotes/db/newsTopics"
 import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import { findings, resources, scans } from "@carlnotes/db/schema/scans"
 import { comments, reactions } from "@carlnotes/db/schema/social"
@@ -11,6 +10,7 @@ import { topicPosts } from "@carlnotes/db/schema/topicPosts"
 import { topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
 import { toTopicAccessFilter } from "@carlnotes/db/topicPermissions"
+import type { TopicIdsByUpdatesGroup, TopicUpdatesGroup } from "@carlnotes/db/topicUpdatesGroups"
 import {
 	and,
 	asc,
@@ -51,8 +51,8 @@ const commentAuthors = alias(users, "comment_authors")
 // one group's read: its place in the news, every group's Topic ids, whose news it is, who reads it, the window, and
 // the page
 export type LoadNewsEventRowsOptions = {
-	group: NewsGroup
-	topicIds: NewsTopicIds
+	group: TopicUpdatesGroup
+	topicIds: TopicIdsByUpdatesGroup
 	profileUserId: string | null
 	readerUserId: string | null
 	// the window's two ends, and the page inside the group

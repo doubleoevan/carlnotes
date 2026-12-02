@@ -10,25 +10,25 @@ import {
 	toRunId,
 	userIds,
 } from "./newsSmokeFixtures"
-import { readNews } from "./readNews"
+import { readTopicUpdates } from "./readTopicUpdates"
 
 type SmokeCheck = (label: string, passed: boolean, detail?: unknown) => void
 
 // A Team reads every event kind from its held Topics. A film is selected by publication time.
 export async function checkTeamReel(check: SmokeCheck): Promise<void> {
 	const target = { teamId: toRunId("team-shown"), userId: userIds.person }
-	const before = await readNews({ ...target, window: "week", page: 1 })
+	const before = await readTopicUpdates({ ...target, window: "week", page: 1 })
 	check("team without a ready film has no reel", before?.hasRecentUpdatesVideo === false)
 	await seedReel()
 	const { loadRecentUpdatesVideoChapters } = await import("@carlnotes/db/recentUpdatesVideoChapters")
 	for (const window of ["week", "day", "hour"] as const) {
-		const first = await readNews({ ...target, window, page: 1 })
+		const first = await readTopicUpdates({ ...target, window, page: 1 })
 		check("team has a playable " + window, !!first?.hasRecentUpdatesVideo && !!first.recentUpdatesVideoAnchor)
 		check(
 			"only held Topics appear",
 			!!first?.newsEvents.every((event) => [topicIds.team, topicIds.ownPublic].includes(event.topicId)),
 		)
-		const second = await readNews({ ...target, window, page: 2, cursor: first?.cursor })
+		const second = await readTopicUpdates({ ...target, window, page: 2, cursor: first?.cursor })
 		check(
 			"next page retains the original window",
 			!!first?.recentUpdatesVideoAnchor && second?.recentUpdatesVideoAnchor === first.recentUpdatesVideoAnchor,
@@ -50,8 +50,8 @@ export async function checkTeamReel(check: SmokeCheck): Promise<void> {
 export async function checkTeamVisibility(check: SmokeCheck): Promise<void> {
 	const target = { teamId: toRunId("team-shown"), window: "week" as const, page: 1, pageSize: 150 }
 	await seedTeamUpdates()
-	const member = await readNews({ ...target, userId: userIds.person })
-	const visitor = await readNews({ ...target, userId: null })
+	const member = await readTopicUpdates({ ...target, userId: userIds.person })
+	const visitor = await readTopicUpdates({ ...target, userId: null })
 	const kinds = new Set(member?.newsEvents.map((event) => event.kind))
 	check("Team lists all five kinds", kinds.size === 5)
 	check(
@@ -76,8 +76,8 @@ export async function checkTeamVisibility(check: SmokeCheck): Promise<void> {
 	)
 	check("both reactions directly on the Finding survive", findingReactions?.length === 2)
 	await revokeTeamReelShare()
-	const lost = await readNews({ ...target, userId: userIds.person })
-	const oldWindow = await readNews({ ...target, userId: userIds.person, page: 2, cursor: member?.cursor })
+	const lost = await readTopicUpdates({ ...target, userId: userIds.person })
+	const oldWindow = await readTopicUpdates({ ...target, userId: userIds.person, page: 2, cursor: member?.cursor })
 	check(
 		"an old Team cursor loses Play after the share ends",
 		oldWindow?.hasRecentUpdatesVideo === false && oldWindow.recentUpdatesVideoAnchor === undefined,
@@ -89,12 +89,12 @@ export async function checkTeamVisibility(check: SmokeCheck): Promise<void> {
 	await makeReelTeamPrivate()
 	check(
 		"a pending or unrelated reader cannot open private Team updates",
-		(await readNews({ ...target, userId: userIds.firstReactor })) === null,
+		(await readTopicUpdates({ ...target, userId: userIds.firstReactor })) === null,
 	)
-	check("a visitor cannot open private Team updates", (await readNews({ ...target, userId: null })) === null)
+	check("a visitor cannot open private Team updates", (await readTopicUpdates({ ...target, userId: null })) === null)
 	check(
 		"an active member still opens the private Team",
-		(await readNews({ ...target, userId: userIds.person })) !== null,
+		(await readTopicUpdates({ ...target, userId: userIds.person })) !== null,
 	)
 }
 
@@ -135,8 +135,8 @@ export async function checkReelPlans(check: SmokeCheck): Promise<void> {
 	const { recentUpdatesVideoExistenceQuery } = await import("@carlnotes/db/recentUpdatesVideoChapters")
 	const { runWithQueryCount, readRequestCounts } = await import("@carlnotes/db/queryTracing")
 	for (const [label, ids] of [
-		["no match", [topicIds.followed]],
-		["late match", [topicIds.followed, topicIds.ownPublic]],
+		["no match", [topicIds.subscribed]],
+		["late match", [topicIds.subscribed, topicIds.ownPublic]],
 		["busy week", Object.values(topicIds)],
 	] as const) {
 		const statement = recentUpdatesVideoExistenceQuery({
@@ -163,9 +163,14 @@ export async function checkReelPlans(check: SmokeCheck): Promise<void> {
 		check("existence stops at one for " + label, plan.Plan["Node Type"] === "Limit" && plan.Plan["Actual Rows"] <= 1)
 	}
 	await runWithQueryCount(undefined, async () => {
-		const result = await readNews({ teamId: toRunId("team-shown"), userId: userIds.person, window: "week", page: 1 })
+		const result = await readTopicUpdates({
+			teamId: toRunId("team-shown"),
+			userId: userIds.person,
+			window: "week",
+			page: 1,
+		})
 		const first = readRequestCounts().queryCount
-		await readNews({
+		await readTopicUpdates({
 			teamId: toRunId("team-shown"),
 			userId: userIds.person,
 			window: "week",

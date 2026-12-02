@@ -25,7 +25,7 @@ import { isAllowed } from "../authorization"
 import type { AnalyticsProperties } from "../currentUser"
 import { clearTopicPostPages } from "../edgeCache"
 import { toObjectionableCategory } from "../moderation"
-import { clearOwnNews } from "../news/newsCaches"
+import { clearOwnTopicUpdates } from "../news/topicUpdatesCaches"
 import { loadMentionedUsers, replaceCommentMentions, saveCommentMentions } from "./commentMentions"
 import { loadComment, loadCommentCounts } from "./commentRows"
 import { toSocialEventProperties } from "./reactions"
@@ -126,7 +126,7 @@ export async function postComment({
 
 	// each mentioned user's next read counts the new mention, and the author's next read of their news shows the comment
 	await clearUnseenCommentMentions(mentions.map((mention) => mention.userId))
-	await clearOwnNews(userId)
+	await clearOwnTopicUpdates(userId)
 
 	// an editor's comment is shared with the podcast if it is top-level or the post asks, and the Topic has a free shared
 	// comment slot. a comment on a Topic Post is shared only if the post asks
@@ -280,7 +280,7 @@ export async function deleteComment({
 	// delete it, clear the user's own news, and record the event. a deleted comment frees the shared comment slot it was
 	// shared in
 	await deleteCommentThread(commentId)
-	await clearOwnNews(userId)
+	await clearOwnTopicUpdates(userId)
 	trackEvent(
 		"social_hot_take_delete",
 		userId,

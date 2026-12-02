@@ -13,7 +13,7 @@ import {
 	toDashboardReadAccess,
 	toDefaultDashboardSelection,
 } from "@carlnotes/contracts/dashboards"
-import { NEWS_TITLE } from "@carlnotes/contracts/topicUpdates"
+import { TOPIC_UPDATES_TITLE } from "@carlnotes/contracts/topicUpdates"
 import { type ComponentType, type ReactNode, useEffect, useState } from "react"
 import { useDashboardSnapshot } from "../hooks/useDashboardSnapshot"
 import {
@@ -235,7 +235,7 @@ function DashboardChartSection({
 		)
 	const controls = (
 		<>
-			{chartName === "bar" && <UpdatesTitle>{NEWS_TITLE}</UpdatesTitle>}
+			{chartName === "bar" && <UpdatesTitle>{TOPIC_UPDATES_TITLE}</UpdatesTitle>}
 			{choiceControl}
 			{chartName === "trend" && (
 				<Select label="Trend range" value={rangeDays} choices={DASHBOARD_RANGE_CHOICES} onChange={onRangeDaysChange} />

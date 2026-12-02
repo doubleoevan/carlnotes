@@ -1,5 +1,5 @@
 // what a film section shows for a podcast episode: the film player, the card that says the film is rendering, or
-// nothing, and a podcast episode's Video pill
+// nothing, and a podcast episode's film button
 import type { PodcastEpisode, PodcastEpisodeSummary } from "@carlnotes/contracts/podcast"
 import type { TopicVideoDialogSurface } from "@carlnotes/contracts/visitAnalytics"
 import type { PodcastEpisodeVideoButtonProps } from "../components/PodcastEpisodeVideoButton"
@@ -21,7 +21,7 @@ export function toTopicVideoDisplay(
 }
 
 /**
- * Returns the Video button of a podcast episode with a ready film, as a pill beside its play pill, or null for a
+ * Returns the film button of a podcast episode with a ready film, as a pill beside its play pill, or null for a
  * podcast episode with no film.
  */
 export function toPodcastEpisodeVideoPill(
@@ -31,5 +31,5 @@ export function toPodcastEpisodeVideoPill(
 	if (!podcastEpisode || (!podcastEpisode.hasVideo && !podcastEpisode.video)) {
 		return null
 	}
-	return { podcastEpisode, label: "Video", surface, size: "pill" }
+	return { podcastEpisode, label: "Open film", surface, size: "pill" }
 }

@@ -1,9 +1,9 @@
 import {
-	type SearchResultRowElements,
-	type SearchResultRowProps,
-	SearchResultRowSkeletonBody,
-	SearchResultRow as SharedSearchResultRow,
-} from "@carlnotes/core/components/SearchResultRow"
+	TitleAndDetailsRow as SharedTitleAndDetailsRow,
+	type TitleAndDetailsRowElements,
+	type TitleAndDetailsRowProps,
+	TitleAndDetailsRowSkeletonBody,
+} from "@carlnotes/core/components/TitleAndDetailsRow"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { Pressable, View } from "react-native"
 import { Text } from "@/components/primitives/text"
@@ -11,7 +11,7 @@ import { useFontScaledSize } from "@/hooks/useFontScaledSize"
 import { SKELETON_SHAPE_CLASS } from "@/sectionClasses"
 
 // native keeps its font-scaled rank and existing list spacing
-const elements: SearchResultRowElements = {
+const elements: TitleAndDetailsRowElements = {
 	// a row with a press opens something from anywhere on it but its own links, which take their own presses
 	Row: ({ children, className, onPress }) => {
 		const rowClassName = cn("min-h-16 flex-row items-start gap-2.5 py-3", className)
@@ -49,8 +49,8 @@ const elements: SearchResultRowElements = {
 /**
  * Adapts the shared search-result composition to native controls.
  */
-export function SearchResultRow(props: SearchResultRowProps) {
-	return <SharedSearchResultRow {...props} elements={elements} />
+export function TitleAndDetailsRow(props: TitleAndDetailsRowProps) {
+	return <SharedTitleAndDetailsRow {...props} elements={elements} />
 }
 
 const skeletonElements = {
@@ -59,7 +59,7 @@ const skeletonElements = {
 }
 
 /** The loading rows shared by search and Topic updates. */
-export function SearchResultRowsSkeleton({ rowCount }: { rowCount: number }) {
+export function TitleAndDetailsRowsSkeleton({ rowCount }: { rowCount: number }) {
 	return (
 		<View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
 			{Array.from({ length: rowCount }, (_, index) => (
@@ -74,7 +74,7 @@ export function SearchResultRowsSkeleton({ rowCount }: { rowCount: number }) {
 					{/* the rank */}
 					<View className={cn(SKELETON_SHAPE_CLASS, "mt-1 size-3")} />
 					<View className="min-w-0 flex-1 gap-0.5">
-						<SearchResultRowSkeletonBody {...skeletonElements} />
+						<TitleAndDetailsRowSkeletonBody {...skeletonElements} />
 					</View>
 				</View>
 			))}

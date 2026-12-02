@@ -93,7 +93,7 @@ A first Play SHALL prepare the pair once for the requesting user, target, select
 - **WHEN** a user loses access to a Topic named in a cached intro
 - **THEN** a later open excludes that Topic and cannot retrieve the old intro through its previous reference
 
-#### Scenario: A public visitor follows an active team member
+#### Scenario: A visitor opens the same public Team after a member
 
 - **WHEN** a member generates a team intro naming an invite Topic and a visitor opens that public Team afterward
 - **THEN** the visitor’s clip list and bookends contain public Topics only and the member’s cached recording is inaccessible

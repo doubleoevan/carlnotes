@@ -9,14 +9,14 @@ import { generateText } from "ai"
 
 // the most Topic names and titles one prompt holds, and the characters each keeps
 const MAX_RECAP_TOPIC_NAMES = 6
-const MAX_RECAP_FINDING_TITLES = 6
+const MAX_RECAP_SUBJECT_TITLES = 6
 const MAX_RECAP_LINE_CHARS = 200
 
 // the output limit leaves room for reasoning, which the model bills as output
 const MAX_RECAP_OUTPUT_TOKENS = 1024
 
 // the most one recap can cost: the prompt's instructions, its lines at about two characters a token, and the output
-const MAX_RECAP_INPUT_TOKENS = 1024 + ((MAX_RECAP_TOPIC_NAMES + MAX_RECAP_FINDING_TITLES) * MAX_RECAP_LINE_CHARS) / 2
+const MAX_RECAP_INPUT_TOKENS = 1024 + ((MAX_RECAP_TOPIC_NAMES + MAX_RECAP_SUBJECT_TITLES) * MAX_RECAP_LINE_CHARS) / 2
 export const MAX_UPDATES_RECAP_DOLLARS = premiumModelCost({
 	inputTokens: MAX_RECAP_INPUT_TOKENS,
 	outputTokens: MAX_RECAP_OUTPUT_TOKENS,
@@ -26,12 +26,12 @@ export const MAX_UPDATES_RECAP_DOLLARS = premiumModelCost({
 const RECAP_TIMEOUT_MS = 20_000
 
 // what the recap is written from
-type UpdatesRecapInput = { topicNames: string[]; findingTitles: string[] }
+type UpdatesRecapInput = { topicNames: string[]; subjectTitles: string[] }
 
 /**
  * Builds the recap prompt, with the Topic names and titles fenced as untrusted and limited in count and length.
  */
-export async function buildUpdatesRecapPrompt({ topicNames, findingTitles }: UpdatesRecapInput): Promise<BuiltPrompt> {
+export async function buildUpdatesRecapPrompt({ topicNames, subjectTitles }: UpdatesRecapInput): Promise<BuiltPrompt> {
 	const [{ template, registryPrompt }, carlWrittenVoiceBlock] = await Promise.all([
 		fetchPromptTemplate("updates-recap"),
 		loadPromptFragment("carl-written-voice"),
@@ -40,7 +40,7 @@ export async function buildUpdatesRecapPrompt({ topicNames, findingTitles }: Upd
 		template,
 		{
 			topicNames: toPromptLines(topicNames, MAX_RECAP_TOPIC_NAMES),
-			findingTitles: toPromptLines(findingTitles, MAX_RECAP_FINDING_TITLES),
+			subjectTitles: toPromptLines(subjectTitles, MAX_RECAP_SUBJECT_TITLES),
 		},
 		{ maxChars: String(UPDATES_RECAP_MAX_CHARS), carlWrittenVoiceBlock },
 	)

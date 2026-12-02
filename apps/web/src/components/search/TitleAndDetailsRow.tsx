@@ -1,9 +1,9 @@
 import {
-	type SearchResultRowElements,
-	type SearchResultRowProps,
-	SearchResultRowSkeletonBody,
-	SearchResultRow as SharedSearchResultRow,
-} from "@carlnotes/core/components/SearchResultRow"
+	TitleAndDetailsRow as SharedTitleAndDetailsRow,
+	type TitleAndDetailsRowElements,
+	type TitleAndDetailsRowProps,
+	TitleAndDetailsRowSkeletonBody,
+} from "@carlnotes/core/components/TitleAndDetailsRow"
 import { cn } from "@carlnotes/nightshift/classNames"
 import {
 	DASHED_ROW_CLASS,
@@ -14,7 +14,7 @@ import {
 } from "@/lib/styleClasses"
 
 // a row keeps its rank slot, and a selectable row replaces the rank with one checkbox
-const elements: SearchResultRowElements = {
+const elements: TitleAndDetailsRowElements = {
 	Row: ({ children, className, onPress }) => (
 		// biome-ignore lint/a11y/useKeyWithClickEvents: the button the row holds for what the press opens is the keyboard path
 		// biome-ignore lint/a11y/noStaticElementInteractions: a pointer shortcut to that button
@@ -54,8 +54,8 @@ const elements: SearchResultRowElements = {
 /**
  * Adapts the shared result row to the site's standard search layout.
  */
-export function SearchResultRow(props: SearchResultRowProps) {
-	return <SharedSearchResultRow {...props} elements={elements} />
+export function TitleAndDetailsRow(props: TitleAndDetailsRowProps) {
+	return <SharedTitleAndDetailsRow {...props} elements={elements} />
 }
 
 const skeletonElements = {
@@ -64,7 +64,7 @@ const skeletonElements = {
 }
 
 /** The loading rows shared by search and Topic updates. */
-export function SearchResultRowsSkeleton({ rowCount }: { rowCount: number }) {
+export function TitleAndDetailsRowsSkeleton({ rowCount }: { rowCount: number }) {
 	return (
 		<div aria-hidden="true">
 			{Array.from({ length: rowCount }, (_, index) => (
@@ -75,7 +75,7 @@ export function SearchResultRowsSkeleton({ rowCount }: { rowCount: number }) {
 						<div className={cn(SKELETON_SHAPE_CLASS, "size-3")} />
 					</div>
 					<div className="min-w-0 flex-1 py-3 pr-3 pl-9">
-						<SearchResultRowSkeletonBody {...skeletonElements} />
+						<TitleAndDetailsRowSkeletonBody {...skeletonElements} />
 					</div>
 				</div>
 			))}

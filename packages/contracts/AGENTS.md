@@ -209,9 +209,9 @@ of image that can be unchecked. `uncheckedImages.ts` is the mark on an unchecked
 path whose parsed query has `unchecked=1`. `topicImages.ts` has `toUncheckedTopicImageUrls`, and the four image uploads'
 responses take an optional `isImageUnchecked`.
 
-`news.ts` holds the news: the `newsWindows` a read covers with their labels and lengths, `NEWS_PAGE_SIZE`, the
-`newsQuery` a read takes, a `NewsEvent` and its kinds, the `topicUpdatesResponse` of one page, and the title, the failed line,
-and each window's empty line. `commentMentions.ts` holds a signed-in user's unseen Comment Mentions, the payload that
+`topicUpdates.ts` defines each Topic updates window, its label and duration, and the page size.
+`topicUpdatesQuery` selects a numbered page. Its `topicUpdatesResponse` contains News Events and their playable Podcast Episodes.
+The same module holds the Brews News title and its empty and error messages. `commentMentions.ts` holds a signed-in user's unseen Comment Mentions, the payload that
 marks them seen, and the places a mention badge sits. `topicVideoWork.ts` holds the task queues, the
 workflow names, and the workflow ids of a film's render, its rebuild, and the film backfill, with the backfill's
 summary, for the worker, its workflows, and the Temporal client. `podcastEpisodeWork.ts` holds the same for a podcast

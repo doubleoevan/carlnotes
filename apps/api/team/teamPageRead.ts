@@ -7,7 +7,7 @@ import { loadTeamPageAccess, type TeamPageAccess } from "@carlnotes/db/teamPageA
 import { readVisitorPage, toVisitorTeamPageKey } from "@carlnotes/db/visitorPageCaches"
 import { reportError } from "@carlnotes/server/monitoring"
 import { loadTeamChatMentions } from "../chat/mentions"
-import { readNews } from "../news/readNews"
+import { readTopicUpdates } from "../news/readTopicUpdates"
 import { toTeamPageHeadFromPage } from "../share/pageHead"
 import { loadTopicsUserState } from "../topic/topicsUserState"
 import { overlayUncheckedTeamAvatar } from "../uncheckedImageOverlays"
@@ -38,7 +38,7 @@ async function readTeamWithUpdates(options: ReadTeamPageReadOptions, result: Tea
 	// read the current Team membership and reader blocks after resolving any shared visitor copy
 	try {
 		const teamTopicUpdates = result.team.topics.length
-			? await readNews({ teamId: options.teamId, userId: options.userId, window: "week", page: 1 })
+			? await readTopicUpdates({ teamId: options.teamId, userId: options.userId, window: "week", page: 1 })
 			: { newsEvents: [], podcastEpisodes: [], cursor: "", total: 0, hasRecentUpdatesVideo: false }
 		return { ...result, team: { ...result.team, teamTopicUpdates } }
 	} catch (error) {

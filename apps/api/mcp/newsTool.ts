@@ -4,11 +4,11 @@
 
 import { MCP_NEWS_PAGE_SIZE } from "@carlnotes/contracts/mcpViews"
 import { SITE_URL } from "@carlnotes/contracts/site"
-import { DEFAULT_NEWS_WINDOW, type NewsEvent, newsWindows } from "@carlnotes/contracts/topicUpdates"
+import { DEFAULT_TOPIC_UPDATES_WINDOW, type NewsEvent, topicUpdatesWindows } from "@carlnotes/contracts/topicUpdates"
 import { toUntrustedFence, UNTRUSTED_DATA_TAG } from "@carlnotes/models/prompts/write"
 import { z } from "zod"
 import { parseJsonCursor, toJsonCursor } from "../cursors"
-import { readNews } from "../news/readNews"
+import { readTopicUpdates } from "../news/readTopicUpdates"
 import { loadUnseenCommentMentions } from "../social/commentMentions"
 import { loadNewsMcpViewData, toMcpViewMeta } from "./mcpViewData"
 import { CONNECT_ACCOUNT_TEXT, toFencedNullable, toFencedUsername } from "./results"
@@ -36,7 +36,7 @@ export function registerNewsTool({ mcpServer, toolCaller }: RegisterToolsOptions
 				"Read the connected account's CarlNotes Brews News: who mentioned them in a hot take, then what happened on their own topics, their teams' topics, and the topics they follow, over the last week, day, or hour: new podcast episodes, Open Mic posts, hot takes, reactions, and findings. It marks nothing as read or seen. Use it when the user asks Carl for Brews News, what happened this week, or who mentioned me.",
 			inputSchema: z.object({
 				window: z
-					.enum(newsWindows)
+					.enum(topicUpdatesWindows)
 					.optional()
 					.describe("How far back to read: week, day, or hour. Leave it out for week."),
 				cursor: z.string().optional().describe("The cursor a previous page returned."),
@@ -44,7 +44,7 @@ export function registerNewsTool({ mcpServer, toolCaller }: RegisterToolsOptions
 			annotations: { title: "Read Brews News", readOnlyHint: true },
 			_meta: toMcpViewToolMeta("news"),
 		},
-		async ({ window = DEFAULT_NEWS_WINDOW, cursor }) => {
+		async ({ window = DEFAULT_TOPIC_UPDATES_WINDOW, cursor }) => {
 			if (toolCaller.kind !== "user") {
 				return toTextResult(CONNECT_ACCOUNT_TEXT)
 			}
@@ -59,7 +59,7 @@ export function registerNewsTool({ mcpServer, toolCaller }: RegisterToolsOptions
 			// the page of the news, and on a first page the unseen mentions, which stay unseen
 			const { userId } = toolCaller
 			const [newsPage, commentMentions] = await Promise.all([
-				readNews({
+				readTopicUpdates({
 					profileUserId: userId,
 					userId,
 					window,

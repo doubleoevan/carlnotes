@@ -1,18 +1,18 @@
 // what a row of the news says, what its play button plays, and which row has the Video button
 import { expect, test } from "bun:test"
 import { toCommentFirstLine } from "@carlnotes/contracts/socialText"
-import { type NewsEvent, toEmptyNewsText } from "@carlnotes/contracts/topicUpdates"
+import { type NewsEvent, toEmptyTopicUpdatesText } from "@carlnotes/contracts/topicUpdates"
 import {
 	toNewsEventDetailsTexts,
 	toNewsEventPodcastEpisode,
 	toNewsEventText,
 	toPublishedTopicUpdate,
 } from "./newsEvents"
-import { toNewsStoryPage } from "./newsStories"
 import { PODCAST_STORY_EPISODE, PODCAST_STORY_FILM_EPISODE } from "./podcastEpisodeStories"
+import { toTopicUpdatesStoryPage } from "./topicUpdatesStories"
 
 // the story's first rows, which hold one row of each kind
-const STORY_ROWS = toNewsStoryPage(1).newsEvents
+const STORY_ROWS = toTopicUpdatesStoryPage(1).newsEvents
 
 // the story's row of a kind
 const toStoryRow = (kind: NewsEvent["kind"]): NewsEvent => {
@@ -86,7 +86,7 @@ test("published episodes retain their film and report the list that opened it", 
 })
 
 test("the news's words: an empty window and a Comment's first line", () => {
-	expect(toEmptyNewsText("hour")).toBe("A quiet hour. Carl kept the kettle on.")
+	expect(toEmptyTopicUpdatesText("hour")).toBe("A quiet hour. Carl kept the kettle on.")
 	expect(toCommentFirstLine("first line\nsecond line")).toBe("first line")
 	expect(toCommentFirstLine("a".repeat(200))).toHaveLength(140)
 })

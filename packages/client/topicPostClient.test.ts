@@ -12,7 +12,7 @@ import {
 	sendTopicPostHomeOrder,
 	sendTopicPostProfileOrder,
 } from "./topicPostClient"
-import { addNewsWriteListener } from "./topicUpdatesClient"
+import { addTopicUpdatesWriteListener } from "./topicUpdatesClient"
 
 // put the real fetch back after each test
 const realFetch = globalThis.fetch
@@ -84,9 +84,9 @@ test("the home's Topic Posts read as the featured rows and the rows an admin may
 
 test("a deleted post reads the user's news again, and a failed delete does not", async () => {
 	// count the news writes while the listener is added
-	let newsWriteCount = 0
-	const removeListener = addNewsWriteListener(() => {
-		newsWriteCount += 1
+	let topicUpdatesWriteCount = 0
+	const removeListener = addTopicUpdatesWriteListener(() => {
+		topicUpdatesWriteCount += 1
 	})
 	stubFetch(Response.json({ error: "not found" }, { status: 404 }))
 	await deleteTopicPost("post-1")
@@ -96,5 +96,5 @@ test("a deleted post reads the user's news again, and a failed delete does not",
 	// a removed listener runs no more
 	removeListener()
 	await deleteTopicPost("post-1")
-	expect(newsWriteCount).toBe(1)
+	expect(topicUpdatesWriteCount).toBe(1)
 })

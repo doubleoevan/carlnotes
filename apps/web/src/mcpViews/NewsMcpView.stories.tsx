@@ -2,7 +2,7 @@
 // pages. a window and a page past the tool result call the tool through the host. a story has no host
 import { MCP_VIEW_META_KEY, type McpViewNews } from "@carlnotes/contracts/mcpViews"
 import { COMMENT_MENTION_STORIES } from "@carlnotes/core/lib/commentMentionStories"
-import { toNewsStoryPage } from "@carlnotes/core/lib/newsStories"
+import { toTopicUpdatesStoryPage } from "@carlnotes/core/lib/topicUpdatesStories"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
 import { expect } from "storybook/test"
 import { VISITOR_TOOL_RESULT } from "../../.storybook/fixtures/mcpViews"
@@ -14,7 +14,10 @@ import { NewsMcpView } from "./NewsMcpView"
 const NEWS_STORY: McpViewNews = {
 	window: "week",
 	commentMentions: COMMENT_MENTION_STORIES,
-	newsPage: { ...toNewsStoryPage(1), newsEvents: [1, 2, 3, 4].flatMap((page) => toNewsStoryPage(page).newsEvents) },
+	newsPage: {
+		...toTopicUpdatesStoryPage(1),
+		newsEvents: [1, 2, 3, 4].flatMap((page) => toTopicUpdatesStoryPage(page).newsEvents),
+	},
 	nextCursor: "story-cursor",
 }
 

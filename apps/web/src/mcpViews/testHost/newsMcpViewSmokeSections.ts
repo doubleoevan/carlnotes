@@ -1,7 +1,7 @@
 // the news MCP view through the test host: the mentions and the rows, a Topic Post row's info popup, a window change,
 // and a page past the tool result
 import { expect, test } from "bun:test"
-import { toEmptyNewsText } from "@carlnotes/contracts/topicUpdates"
+import { toEmptyTopicUpdatesText } from "@carlnotes/contracts/topicUpdates"
 import {
 	NEWS_NEXT_CURSOR,
 	NEWS_RESULT,
@@ -69,7 +69,7 @@ test("a window change calls read_news with the window and shows that result", as
 
 		// the day reads through the tool, and shows what it returned
 		await frame.getByRole("button", { name: "Day" }).click()
-		await frame.getByText(toEmptyNewsText("day")).waitFor()
+		await frame.getByText(toEmptyTopicUpdatesText("day")).waitFor()
 		expect(toolCalls).toEqual([{ name: "read_news", arguments: { window: "day" } }])
 
 		// the week shows again from the result the view opened on, with no tool call

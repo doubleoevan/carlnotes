@@ -4,7 +4,7 @@ import {
 	type RecentUpdatesVideoChapter,
 	type RecentUpdatesVideoQuery,
 	type RecentUpdatesVideoResponse,
-	toRecentUpdatesVideoCut,
+	toRecentUpdatesVideoChapterCount,
 } from "@carlnotes/contracts/recentUpdatesVideo"
 import type { PlaybackSegment } from "../components/PodcastEpisodeSeekBar"
 
@@ -51,13 +51,13 @@ export function toChapterPlaylist(query: RecentUpdatesVideoQuery, reel: RecentUp
 		}
 	})
 
-	// Both speech durations count against the first cut. The sign-off ends playback.
-	const cut = toRecentUpdatesVideoCut(
+	// Include both bookends in the ten-minute chapter budget.
+	const chapterCount = toRecentUpdatesVideoChapterCount(
 		reel.chapters,
 		(reel.intro?.durationSeconds ?? 0) + (reel.outro?.durationSeconds ?? 0),
 	)
 	addBookend("intro", reel.intro)
-	items.push(...chapters.slice(0, cut))
+	items.push(...chapters.slice(0, chapterCount))
 	addBookend("outro", reel.outro)
 	return items
 }

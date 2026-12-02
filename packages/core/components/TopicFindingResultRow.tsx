@@ -8,7 +8,7 @@ import type { TopicImageProps } from "./TopicImage"
 export type TopicFindingResultRowProps = Pick<FindingSearchRow, "finding" | "topic"> & {
 	rank: number
 	occurredAt: string
-	latestPodcastEpisode?: PodcastEpisode | null
+	podcastEpisode?: PodcastEpisode | null
 	topicFeedHandlers: TopicFeedHandlers
 	isLast?: boolean
 	isPending?: boolean

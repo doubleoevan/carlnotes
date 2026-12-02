@@ -1,4 +1,4 @@
-// the button that opens a podcast episode's film: a film card's play button over the card's image, a row's Video pill,
+// the button that opens a podcast episode's film: a film card's play button over the card's image, a row's film button,
 // or the play button over the film's poster in a topic's info, and the Video dialog its press opens. a film card's
 // press plays the film
 import type { PodcastEpisodeSummary } from "@carlnotes/contracts/podcast"
@@ -34,7 +34,7 @@ export type PodcastEpisodeVideoButtonElements = {
 // the podcast episode, the button's label and size, and the section that its press reports
 export type PodcastEpisodeVideoButtonProps = {
 	podcastEpisode: PodcastEpisodeSummary
-	label: "Video" | "Play film" | `Play film from chapter ${number}`
+	label: "Open film" | "Play film" | `Play film from chapter ${number}`
 	startSeconds?: number
 	pillText?: string
 	surface: TopicVideoDialogSurface
@@ -65,7 +65,7 @@ export function PodcastEpisodeVideoButton({
 	return (
 		<Button
 			isPlaying={isPlaying}
-			label={size === "pill" ? `${pillText}, ${label === "Video" ? "Open film" : label}` : label}
+			label={size === "pill" ? `${pillText}, ${label}` : label}
 			pillText={pillText}
 			size={size}
 			posterUrl={posterUrl}

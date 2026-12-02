@@ -8,7 +8,7 @@ import { SEARCH_MIN_CHARS, type UserSearchRow } from "@carlnotes/contracts/searc
 import { toNormalizedUsername } from "@carlnotes/contracts/usernames"
 import { type DbHandle, db } from "@carlnotes/db"
 import { toNotUserBlockedAuthorFilter } from "@carlnotes/db/contentFilters"
-import { loadProfileReader } from "@carlnotes/db/profileReader"
+import { loadProfileReadAccess } from "@carlnotes/db/profileReadAccess"
 import { subscriptions, topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
 import { zValidator } from "@hono/zod-validator"
@@ -98,9 +98,9 @@ export async function loadProfile(
 ): Promise<ProfileResponse | null> {
 	// the person, who reads the profile, and whether the signed-in reader has blocked the person
 	const isOwnProfile = userId === profileUserId
-	const [user, profileReader, isUserBlocked] = await Promise.all([
+	const [user, profileReadAccess, isUserBlocked] = await Promise.all([
 		loadUserAvatarRow(profileUserId),
-		loadProfileReader(profileUserId, userId),
+		loadProfileReadAccess(profileUserId, userId),
 		userId !== null && !isOwnProfile && hasUserBlock(userId, profileUserId),
 	])
 	if (!user) {
@@ -110,7 +110,7 @@ export async function loadProfile(
 	// the topics of the person's cards, and of their table. on their own profile the table lists every topic they own
 	// or a team of theirs holds. for anyone else it lists the cards' topics. the table lists them oldest first
 	const [topicRows, ownTableTopicRows] = await Promise.all([
-		loadProfileTopicRows({ profileUserId: user.id, profileReader }),
+		loadProfileTopicRows({ profileUserId: user.id, profileReadAccess }),
 		isOwnProfile ? loadProfileTableTopicRows(user.id) : null,
 	])
 	const oldestFirstTopicRows = (ownTableTopicRows ?? topicRows).toSorted(
@@ -142,7 +142,7 @@ export async function loadProfile(
 		joinedAt: user.createdAt.toISOString(),
 		subscriberCount,
 		viewerCount: user.profileViewerCount,
-		includesNonPublicTopics: profileReader !== "visitor",
+		includesNonPublicTopics: profileReadAccess !== "public",
 		isBlocked: isUserBlocked,
 		topics: profileTopics,
 		ownTopics,

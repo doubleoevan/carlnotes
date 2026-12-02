@@ -10,7 +10,7 @@ import * as dailySpendCutoffs from "@carlnotes/db/dailySpendCutoffs"
 import { DEFAULT_SPEND_CONTROL_SETTINGS } from "@carlnotes/db/dailySpendCutoffTestFixtures"
 import { restoreRedisClient, stubRedisClient } from "@carlnotes/db/redisClientStub"
 import { topics } from "@carlnotes/db/schema/topics"
-import * as newsCaches from "../news/newsCaches"
+import * as topicUpdatesCaches from "../news/topicUpdatesCaches"
 import { toSignedInApp } from "../testSession"
 import * as homeCardIds from "./homeCardIds"
 import { homeRoute } from "./homeRoute"
@@ -177,7 +177,7 @@ test("a signed-in home holds the user's first news page of the window it names, 
 	stubRedisClient()
 	stubConnectionPool()
 	const news = { newsEvents: [], podcastEpisodes: [], total: 0, cursor: "home-news" } satisfies TopicUpdatesResponse
-	const readCachedNewsSpy = spyOn(newsCaches, "readCachedNews").mockResolvedValue(news)
+	const readCachedTopicUpdatesSpy = spyOn(topicUpdatesCaches, "readCachedTopicUpdates").mockResolvedValue(news)
 
 	// the window the home names, read as the user's own news
 	const homeWithNews = (await (
@@ -185,7 +185,7 @@ test("a signed-in home holds the user's first news page of the window it names, 
 	).json()) as HomeResponse
 	expect(homeWithNews.news).toEqual(news)
 	expect(homeWithNews.homeTopicUpdates).toEqual(news)
-	expect(readCachedNewsSpy.mock.calls[0]?.[0]).toEqual({
+	expect(readCachedTopicUpdatesSpy.mock.calls[0]?.[0]).toEqual({
 		place: "home",
 		profileUserId: "user-1",
 		userId: "user-1",
@@ -196,5 +196,5 @@ test("a signed-in home holds the user's first news page of the window it names, 
 	// no window, no news read
 	const homeWithoutNews = (await (await toSignedInApp(homeRoute, "user-1").request("/home")).json()) as HomeResponse
 	expect(homeWithoutNews.news).toBeUndefined()
-	expect(readCachedNewsSpy).toHaveBeenCalledTimes(1)
+	expect(readCachedTopicUpdatesSpy).toHaveBeenCalledTimes(1)
 })

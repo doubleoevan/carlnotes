@@ -13,7 +13,7 @@ import { toChapterIndexAt, toNextPlaybackRate } from "../lib/podcastEpisodePlayb
 import type { PodcastEpisodeBylineTopic } from "./PodcastEpisodeByline"
 import { TopicVideoPlayback, type TopicVideoPlayerElements, type TopicVideoSurfaceControls } from "./TopicVideoPlayer"
 
-export type RecentUpdatesVideoPress = {
+export type RecentUpdatesVideoRequest = {
 	query: RecentUpdatesVideoQuery
 	userId: string | null
 	controller: AbortController
@@ -51,12 +51,12 @@ export type RecentUpdatesVideoPlayerElements = Pick<
 	Loading: ComponentType
 }
 
-/** Shows the press's pending, playable, or recoverable state inside the ordinary film dialog. */
+/** Shows the request's pending, playable, or recoverable state inside the ordinary film dialog. */
 export function RecentUpdatesVideoPlayer({
-	press,
+	videoRequest,
 	elements,
 }: {
-	press: RecentUpdatesVideoPress
+	videoRequest: RecentUpdatesVideoRequest
 	elements: RecentUpdatesVideoPlayerElements
 }) {
 	const [result, setResult] = useState<RecentUpdatesVideoResponse | null>(null)
@@ -66,7 +66,7 @@ export function RecentUpdatesVideoPlayer({
 	useEffect(() => {
 		let disposed = false
 		let timer: ReturnType<typeof setTimeout> | undefined
-		const signal = press.controller.signal
+		const signal = videoRequest.controller.signal
 		async function observe(read: Promise<RecentUpdatesVideoResponse>) {
 			try {
 				const next = await read
@@ -74,7 +74,7 @@ export function RecentUpdatesVideoPlayer({
 					return
 				}
 				if (next.status === "pending") {
-					timer = setTimeout(() => void observe(fetchRecentUpdatesVideo(press.query, false, signal)), 1500)
+					timer = setTimeout(() => void observe(fetchRecentUpdatesVideo(videoRequest.query, false, signal)), 1500)
 				} else {
 					setResult(next)
 				}
@@ -84,12 +84,12 @@ export function RecentUpdatesVideoPlayer({
 				}
 			}
 		}
-		void observe(attempt ? fetchRecentUpdatesVideo(press.query, true, signal) : press.read)
+		void observe(attempt ? fetchRecentUpdatesVideo(videoRequest.query, true, signal) : videoRequest.read)
 		return () => {
 			disposed = true
 			clearTimeout(timer)
 		}
-	}, [press, attempt])
+	}, [videoRequest, attempt])
 
 	// A speech failure returns playable chapters. Only a failed selection needs a retry.
 	if (failed) {
@@ -110,9 +110,9 @@ export function RecentUpdatesVideoPlayer({
 		return <Loading />
 	}
 	if (!result.chapters.length) {
-		return <Text className="text-sm text-muted-foreground">There are no playable chapters in this window.</Text>
+		return <Text className="text-sm text-muted-foreground">No film chapters for this period.</Text>
 	}
-	return <ChapterPlaylist press={press} reel={result} elements={elements} />
+	return <ChapterPlaylistPlayer videoRequest={videoRequest} reel={result} elements={elements} />
 }
 
 /** Preload the next chapter, or the intro for replay, once the outgoing frame is free. */
@@ -121,16 +121,16 @@ function toPlaylistSlots(index: number, count: number, heldIndex: number | null,
 	return isPresented || spare === index || spare >= count ? [index] : [index, spare]
 }
 
-function ChapterPlaylist({
-	press,
+function ChapterPlaylistPlayer({
+	videoRequest,
 	reel,
 	elements,
 }: {
-	press: RecentUpdatesVideoPress
+	videoRequest: RecentUpdatesVideoRequest
 	reel: RecentUpdatesVideoResponse
 	elements: RecentUpdatesVideoPlayerElements
 }) {
-	const items = useMemo(() => toChapterPlaylist(press.query, reel), [press.query, reel])
+	const items = useMemo(() => toChapterPlaylist(videoRequest.query, reel), [videoRequest.query, reel])
 	const { Group, Text, Feedback, Slot, SeekBar, EpisodeLink, Byline } = elements
 	const [index, setIndex] = useState(0)
 	// Fullscreen and picture-in-picture belong to the presented view until the reader returns.
@@ -139,7 +139,7 @@ function ChapterPlaylist({
 	const [readyId, setReadyId] = useState<string | null>(null)
 	const [previousIndex, setPreviousIndex] = useState<number | null>(null)
 	const [playing, setPlaying] = useState(true)
-	const [position, setPosition] = useState(0)
+	const [itemPositionSeconds, setItemPositionSeconds] = useState(0)
 	const [rate, setRate] = useState(1)
 	const [muted, setMuted] = useState(false)
 	const { shown: captions, toggle: toggleCaptions } = useTopicVideoCaptions()
@@ -155,14 +155,14 @@ function ChapterPlaylist({
 	const item = items[index]!
 	const activeId = useRef<string | null>(item.id)
 	const scrubbed = useRef(false)
-	const started = useRef(new Set<string>())
-	const consumed = useRef(new Set<string>())
-	// The owning press aborts when the dialog closes, including in Strict Mode.
+	const startedChapterIds = useRef(new Set<string>())
+	const consumedFindingIds = useRef(new Set<string>())
+	// The request aborts when the dialog closes, including in Strict Mode.
 	const limit = items.length
 	const segments = useMemo(() => toChapterPlaylistSegments(items), [items])
-	const shouldReportPlayback = !press.fixtureMediaPath
+	const shouldReportPlayback = !videoRequest.fixtureMediaPath
 	const chapter = item.chapter
-	const duration = item.endSeconds - item.startSeconds
+	const itemDurationSeconds = item.endSeconds - item.startSeconds
 	const blocked = activeId.current !== item.id
 	function move(target: number, offset = 0, resume = true) {
 		const next = items[target]
@@ -177,7 +177,7 @@ function ChapterPlaylist({
 		}
 		setIndex(target)
 		setReadyId(null)
-		setPosition(offset)
+		setItemPositionSeconds(offset)
 		setEnded(false)
 		setFailed(false)
 		setSeek({ id: next.id, seconds: next.startSeconds + offset })
@@ -190,28 +190,28 @@ function ChapterPlaylist({
 		if (
 			shouldReportPlayback &&
 			!scrubbed.current &&
-			press.userId &&
+			videoRequest.userId &&
 			chapter &&
-			!consumed.current.has(chapter.findingId)
+			!consumedFindingIds.current.has(chapter.findingId)
 		) {
-			consumed.current.add(chapter.findingId)
+			consumedFindingIds.current.add(chapter.findingId)
 			void sendTopicFindingConsumed({ findingId: chapter.findingId, isConsumed: true, cause: "playback" })
 		}
 		if (index + 1 < limit) {
 			move(index + 1, 0, playing)
 		} else {
 			activeId.current = null
-			setPosition(duration)
+			setItemPositionSeconds(itemDurationSeconds)
 			setPlaying(false)
 			setEnded(true)
 		}
 	}
 	// Seeking and skipping both use the whole reel clock, including the host recordings.
-	const reelDuration = segments.at(-1)!.endSeconds
-	const reelPosition = segments[index]!.startSeconds + Math.min(position, duration)
+	const playlistDurationSeconds = segments.at(-1)!.endSeconds
+	const playlistPositionSeconds = segments[index]!.startSeconds + Math.min(itemPositionSeconds, itemDurationSeconds)
 	function seekTo(seconds: number) {
-		const nextPosition = Math.max(0, Math.min(seconds, reelDuration))
-		if (ended && nextPosition === reelDuration) {
+		const nextPosition = Math.max(0, Math.min(seconds, playlistDurationSeconds))
+		if (ended && nextPosition === playlistDurationSeconds) {
 			return
 		}
 		const target = toChapterIndexAt(segments, nextPosition)
@@ -221,11 +221,11 @@ function ChapterPlaylist({
 			scrubbed.current = true
 			setEnded(false)
 			setSeek({ id: item.id, seconds: toChapterSourceTime(item, offset) })
-			setPosition(offset)
+			setItemPositionSeconds(offset)
 		} else {
 			move(target, offset, playing)
 		}
-		if (nextPosition === reelDuration) {
+		if (nextPosition === playlistDurationSeconds) {
 			activeId.current = null
 			setEnded(true)
 			setPlaying(false)
@@ -236,10 +236,10 @@ function ChapterPlaylist({
 	const holding = !isPresented && !ended && previousIndex !== null && readyId !== item.id
 	const slots = toPlaylistSlots(index, limit, holding ? previousIndex : null, ended, isPresented)
 	const timeline = {
-		id: press.query.anchor,
+		id: videoRequest.query.anchor,
 		segments,
-		durationSeconds: reelDuration,
-		positionSeconds: reelPosition,
+		durationSeconds: playlistDurationSeconds,
+		positionSeconds: playlistPositionSeconds,
 		onSeek: seekTo,
 	}
 	return (
@@ -251,12 +251,12 @@ function ChapterPlaylist({
 						{slots.map((i) => {
 							const media = items[i]!
 							const active = i === index
-							const current = () => active && activeId.current === media.id && !press.controller.signal.aborted
+							const current = () => active && activeId.current === media.id && !videoRequest.controller.signal.aborted
 							return (
 								<Slot
 									key={active ? activeSlot : 1 - activeSlot}
 									item={media}
-									fixtureMediaPath={press.fixtureMediaPath}
+									fixtureMediaPath={videoRequest.fixtureMediaPath}
 									active={active}
 									visible={active ? !holding : holding}
 									playing={active && playing && !ended}
@@ -271,16 +271,21 @@ function ChapterPlaylist({
 									}}
 									onTime={(seconds) => {
 										if (current() && playing) {
-											setPosition(Math.max(0, seconds - item.startSeconds))
+											setItemPositionSeconds(Math.max(0, seconds - item.startSeconds))
 											if (seconds >= item.endSeconds) {
 												finish()
 											}
 										}
 									}}
 									onStarted={() => {
-										if (current() && shouldReportPlayback && chapter && !started.current.has(chapter.chapterId)) {
-											started.current.add(chapter.chapterId)
-											void sendRecentUpdatesVideoPlayed(press.query, chapter.chapterId).catch(() => {})
+										if (
+											current() &&
+											shouldReportPlayback &&
+											chapter &&
+											!startedChapterIds.current.has(chapter.chapterId)
+										) {
+											startedChapterIds.current.add(chapter.chapterId)
+											void sendRecentUpdatesVideoPlayed(videoRequest.query, chapter.chapterId).catch(() => {})
 										}
 									}}
 									onEnded={() => {
@@ -301,7 +306,7 @@ function ChapterPlaylist({
 									}}
 									onControls={setControls}
 									onPresentationChange={(open) => {
-										if (current() || (active && ended && !open && !press.controller.signal.aborted)) {
+										if (current() || (active && ended && !open && !videoRequest.controller.signal.aborted)) {
 											setIsPresented(open)
 											setPreviousIndex(null)
 										}
@@ -323,7 +328,7 @@ function ChapterPlaylist({
 				seekBar={<SeekBar timeline={timeline} />}
 				playbackRate={rate}
 				onSpeedPress={() => setRate(toNextPlaybackRate(rate))}
-				onSkip={(offset) => seekTo(reelPosition + offset)}
+				onSkip={(offset) => seekTo(playlistPositionSeconds + offset)}
 				captions={captions}
 				onToggleCaptions={toggleCaptions}
 				muted={muted}

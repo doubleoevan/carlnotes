@@ -14,7 +14,7 @@ import { and, count, eq, inArray, not, notInArray } from "drizzle-orm"
 import { isAdminRole, isLeaderRole } from "../authorization"
 import type { AnalyticsProperties } from "../currentUser"
 import { clearTeamMemberPages } from "../edgeCache"
-import { clearOwnNews } from "../news/newsCaches"
+import { clearOwnTopicUpdates } from "../news/topicUpdatesCaches"
 import { deletePodcastFeedToken } from "../podcast/podcastFeedTokens"
 import { updateTopicSubscriberCount } from "../topic/subscriberCounts"
 
@@ -236,7 +236,7 @@ export async function removeTeamMember(
 	await db.transaction((transaction) => removeTeamMemberInTransaction(transaction, teamId, removeUserId))
 	await Promise.all([
 		clearUnseenCommentMentions([removeUserId]),
-		clearOwnNews(removeUserId),
+		clearOwnTopicUpdates(removeUserId),
 		clearTeamMemberPages({ teamId, userId: removeUserId }),
 	])
 	return "removed"

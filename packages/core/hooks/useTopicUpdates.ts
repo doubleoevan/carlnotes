@@ -1,12 +1,12 @@
 import {
-	addNewsWriteListener,
+	addTopicUpdatesWriteListener,
 	fetchHomeTopicUpdates,
 	fetchProfileTopicUpdates,
 	fetchTeamTopicUpdates,
 } from "@carlnotes/client/topicUpdatesClient"
 import type { ProfileAudience } from "@carlnotes/contracts/profiles"
 import {
-	DEFAULT_NEWS_WINDOW,
+	DEFAULT_TOPIC_UPDATES_WINDOW,
 	type TopicUpdatesPageQuery,
 	type TopicUpdatesResponse,
 	type TopicUpdatesWindow,
@@ -14,9 +14,9 @@ import {
 import { type QueryClient, type UseQueryResult, useQuery } from "@tanstack/react-query"
 import { useEffect } from "react"
 
-// the query key a news page is cached under, and how long a page stays fresh
-const NEWS_QUERY_KEY = "news"
-const NEWS_STALE_MS = 60_000
+// The existing cache key and freshness period for a Topic updates page.
+const TOPIC_UPDATES_QUERY_KEY = "news"
+const TOPIC_UPDATES_STALE_MS = 60_000
 
 /**
  * A read of one page of the news in place of the api's, such as an MCP view's tool call.
@@ -29,7 +29,7 @@ type UseTopicUpdatesOptions = {
 	profileUserId: string | null
 	teamId?: string
 	userId: string | null
-	viewerKey?: string
+	sessionCacheKey?: string
 	window: TopicUpdatesWindow
 	page: number
 	// an explicit visitor audience requests the public profile
@@ -49,28 +49,28 @@ export function useTopicUpdates({
 	profileUserId,
 	teamId,
 	userId,
-	viewerKey,
+	sessionCacheKey,
 	window,
 	page,
 	audience = "user",
 	firstPage,
-	firstWindow = DEFAULT_NEWS_WINDOW,
+	firstWindow = DEFAULT_TOPIC_UPDATES_WINDOW,
 	loadTopicUpdatesPage,
 }: UseTopicUpdatesOptions): UseQueryResult<TopicUpdatesResponse> {
 	// Keep the first page's cache key compatible with server-provided pages and the native reading cache.
 	const toQueryKey = (pageNumber: number, cursor?: string): unknown[] => [
-		NEWS_QUERY_KEY,
+		TOPIC_UPDATES_QUERY_KEY,
 		profileUserId,
-		viewerKey ?? userId,
+		sessionCacheKey ?? userId,
 		window,
 		pageNumber,
 		audience,
 		...(pageNumber > 1 ? [teamId, cursor] : teamId ? [teamId] : []),
 	]
-	const enabled = Boolean(teamId) || profileUserId !== null || userId !== null || viewerKey !== undefined
+	const enabled = Boolean(teamId) || profileUserId !== null || userId !== null || sessionCacheKey !== undefined
 	const options = {
 		meta: { userId: profileUserId && audience === "visitor" ? null : userId },
-		staleTime: NEWS_STALE_MS,
+		staleTime: TOPIC_UPDATES_STALE_MS,
 	}
 	function readPage(
 		pageNumber: number,
@@ -110,7 +110,7 @@ export function useTopicUpdates({
 		placeholderData: (previousPage, previousQuery) =>
 			previousPage?.cursor === cursor &&
 			previousQuery?.queryKey[1] === profileUserId &&
-			previousQuery?.queryKey[2] === (viewerKey ?? userId) &&
+			previousQuery?.queryKey[2] === (sessionCacheKey ?? userId) &&
 			previousQuery?.queryKey[3] === window &&
 			previousQuery.queryKey[5] === audience &&
 			previousQuery.queryKey[6] === teamId
@@ -127,7 +127,8 @@ export function useTopicUpdates({
  */
 export function useTopicUpdatesWriteInvalidation(queryClient: QueryClient): void {
 	useEffect(
-		() => addNewsWriteListener(() => void queryClient.invalidateQueries({ queryKey: [NEWS_QUERY_KEY] })),
+		() =>
+			addTopicUpdatesWriteListener(() => void queryClient.invalidateQueries({ queryKey: [TOPIC_UPDATES_QUERY_KEY] })),
 		[queryClient],
 	)
 }

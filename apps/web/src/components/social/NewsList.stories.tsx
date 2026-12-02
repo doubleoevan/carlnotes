@@ -5,14 +5,14 @@ import { toApiUrl } from "@carlnotes/client/apiClient"
 import { fetchPodcastEpisode } from "@carlnotes/client/podcastEpisodeClient"
 import { fetchTopicPost } from "@carlnotes/client/topicPostClient"
 import { fetchHomeTopicUpdates, fetchProfileTopicUpdates } from "@carlnotes/client/topicUpdatesClient"
-import {
-	EMPTY_NEWS_STORY,
-	prepareTopicUpdatesStoryReel,
-	TOPIC_UPDATES_REEL_STORY_PAGE,
-	toNewsStoryPage,
-} from "@carlnotes/core/lib/newsStories"
 import { PODCAST_STORY_FILM_EPISODE } from "@carlnotes/core/lib/podcastEpisodeStories"
 import { TOPIC_POST_DISCUSSION_STORY } from "@carlnotes/core/lib/topicPostStories"
+import {
+	EMPTY_TOPIC_UPDATES_STORY_PAGE,
+	prepareRecentUpdatesVideoStory,
+	TOPIC_UPDATES_STORY_PAGE_WITH_VIDEO,
+	toTopicUpdatesStoryPage,
+} from "@carlnotes/core/lib/topicUpdatesStories"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
 import { expect, mocked, within } from "storybook/test"
 import { findVisibleByText } from "../../../.storybook/play"
@@ -29,7 +29,7 @@ const meta = {
 	// the week reads the story's pages, and every other window reads as empty, so no story reaches the api
 	beforeEach: () => {
 		const toStoryNews = async ({ window, page }: { window: string; page: number }) =>
-			window === "week" ? toNewsStoryPage(page) : EMPTY_NEWS_STORY
+			window === "week" ? toTopicUpdatesStoryPage(page) : EMPTY_TOPIC_UPDATES_STORY_PAGE
 		mocked(fetchHomeTopicUpdates).mockImplementation(toStoryNews)
 		mocked(fetchProfileTopicUpdates).mockImplementation((_profileUserId, query) => toStoryNews(query))
 		mocked(fetchTopicPost).mockResolvedValue(TOPIC_POST_DISCUSSION_STORY)
@@ -70,7 +70,7 @@ export const FullWeek: Story = {
 export const WithFilm: Story = {
 	beforeEach: () => {
 		mocked(fetchHomeTopicUpdates).mockImplementation(async ({ page }) =>
-			toNewsStoryPage(page, PODCAST_STORY_FILM_EPISODE),
+			toTopicUpdatesStoryPage(page, PODCAST_STORY_FILM_EPISODE),
 		)
 		mocked(fetchPodcastEpisode).mockResolvedValue(PODCAST_STORY_FILM_EPISODE)
 	},
@@ -115,8 +115,8 @@ export const AdminView: Story = {
 	args: {
 		profileUserId: "user-evan",
 		userId: "user-laura",
-		firstPage: TOPIC_UPDATES_REEL_STORY_PAGE,
-		prepareReel: prepareTopicUpdatesStoryReel,
+		firstPage: TOPIC_UPDATES_STORY_PAGE_WITH_VIDEO,
+		prepareRecentUpdatesVideo: prepareRecentUpdatesVideoStory,
 	},
 	parameters: { session: "admin" },
 	beforeEach: () => {
@@ -155,7 +155,7 @@ export const Team: Story = {
 	},
 	args: {
 		teamId: "story-team",
-		prepareReel: prepareTopicUpdatesStoryReel,
-		firstPage: TOPIC_UPDATES_REEL_STORY_PAGE,
+		prepareRecentUpdatesVideo: prepareRecentUpdatesVideoStory,
+		firstPage: TOPIC_UPDATES_STORY_PAGE_WITH_VIDEO,
 	},
 }

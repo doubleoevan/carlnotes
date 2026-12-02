@@ -1,24 +1,24 @@
 import type { RecentUpdatesVideoQuery, RecentUpdatesVideoResponse } from "@carlnotes/contracts/recentUpdatesVideo"
-import type { RecentUpdatesVideoPress } from "../components/RecentUpdatesVideoPlayer"
+import type { RecentUpdatesVideoRequest } from "../components/RecentUpdatesVideoPlayer"
 // the pages of a news list in the web and mobile stories
 
 import type { PodcastEpisode } from "@carlnotes/contracts/podcast"
 import { toTestTopicFinding } from "@carlnotes/contracts/topicFeedTestFixtures"
-import { NEWS_PAGE_SIZE, type NewsEvent, type TopicUpdatesResponse } from "@carlnotes/contracts/topicUpdates"
+import { type NewsEvent, TOPIC_UPDATES_PAGE_SIZE, type TopicUpdatesResponse } from "@carlnotes/contracts/topicUpdates"
 import { PODCAST_STORY_EPISODE, PODCAST_STORY_FILM_EPISODE } from "./podcastEpisodeStories"
 import { STORY_TOPIC_IMAGE } from "./storyFixtures"
 
 // how many rows the story's week holds, enough for seven pages
-const NEWS_STORY_ROW_COUNT = 32
+const STORY_ROW_COUNT = 32
 
 // when the story's newest row happened
-const NEWS_STORY_NEWEST_AT = Date.parse("2026-11-09T12:00:00Z")
+const STORY_NEWEST_AT = Date.parse("2026-11-09T12:00:00Z")
 
 // the Topic every story row belongs to
-const NEWS_STORY_TOPIC = { topicId: "topic-espresso", topicName: "Home espresso" }
+const STORY_TOPIC = { topicId: "topic-espresso", topicName: "Home espresso" }
 
 // what a row says of nobody and nothing, which each kind's row fills in
-const NEWS_STORY_ROW_DEFAULTS = {
+const STORY_ROW_DEFAULTS = {
 	findingId: null,
 	podcastEpisodeId: null,
 	topicPostId: null,
@@ -33,9 +33,9 @@ const NEWS_STORY_ROW_DEFAULTS = {
 
 // one row of each kind, which the story's week repeats. the Podcast Episode's row plays the story's episode, and the
 // Finding's row is the one its first chapter narrates
-const NEWS_STORY_KIND_ROWS: Omit<NewsEvent, "id" | "occurredAt" | "topicId" | "topicName" | "image">[] = [
+const STORY_KIND_ROWS: Omit<NewsEvent, "id" | "occurredAt" | "topicId" | "topicName" | "image">[] = [
 	{
-		...NEWS_STORY_ROW_DEFAULTS,
+		...STORY_ROW_DEFAULTS,
 		kind: "podcastEpisode",
 		path: "/topics/topic-espresso/home-espresso/episodes/2026/4",
 		podcastEpisodeId: PODCAST_STORY_EPISODE.id,
@@ -43,21 +43,21 @@ const NEWS_STORY_KIND_ROWS: Omit<NewsEvent, "id" | "occurredAt" | "topicId" | "t
 		title: "Grinders, scales, and the pour",
 	},
 	{
-		...NEWS_STORY_ROW_DEFAULTS,
+		...STORY_ROW_DEFAULTS,
 		kind: "comment",
 		path: "/topics/topic-espresso/home-espresso?comment=comment-1",
 		actor: { userId: "user-roastfan", username: "RoastFan" },
 		text: "https://example.com/burrs says flat burrs win, and I am not sure it holds for light roasts",
 	},
 	{
-		...NEWS_STORY_ROW_DEFAULTS,
+		...STORY_ROW_DEFAULTS,
 		kind: "reaction",
 		path: "/topics/topic-espresso/home-espresso?comment=comment-2",
 		reactionCount: 12,
 		commentAuthor: { userId: "user-evan", username: "Evan" },
 	},
 	{
-		...NEWS_STORY_ROW_DEFAULTS,
+		...STORY_ROW_DEFAULTS,
 		kind: "finding",
 		path: "/topics/topic-espresso/home-espresso?finding=coffee-0",
 		findingId: PODCAST_STORY_EPISODE.chapters[0]?.findingId ?? null,
@@ -65,8 +65,8 @@ const NEWS_STORY_KIND_ROWS: Omit<NewsEvent, "id" | "occurredAt" | "topicId" | "t
 		findingDetails: {
 			finding: toTestTopicFinding({ findingId: "coffee-0", title: "Why pressure profiling changes espresso" }),
 			topic: {
-				id: NEWS_STORY_TOPIC.topicId,
-				name: NEWS_STORY_TOPIC.topicName,
+				id: STORY_TOPIC.topicId,
+				name: STORY_TOPIC.topicName,
 				prompt: "Home espresso",
 				image: STORY_TOPIC_IMAGE,
 				visibility: "public",
@@ -76,7 +76,7 @@ const NEWS_STORY_KIND_ROWS: Omit<NewsEvent, "id" | "occurredAt" | "topicId" | "t
 		},
 	},
 	{
-		...NEWS_STORY_ROW_DEFAULTS,
+		...STORY_ROW_DEFAULTS,
 		kind: "topicPost",
 		path: "/topics/topic-espresso/home-espresso/posts/post-1/why-i-weigh-every-shot",
 		topicPostId: "post-1",
@@ -86,14 +86,14 @@ const NEWS_STORY_KIND_ROWS: Omit<NewsEvent, "id" | "occurredAt" | "topicId" | "t
 ]
 
 // the week's rows, each an hour older than the one before it. a Finding's row has no image, so its kind's icon shows
-const NEWS_STORY_EVENTS: NewsEvent[] = Array.from({ length: NEWS_STORY_ROW_COUNT }, (_, i) => {
-	const kindRow = NEWS_STORY_KIND_ROWS[i % NEWS_STORY_KIND_ROWS.length] as (typeof NEWS_STORY_KIND_ROWS)[number]
+const STORY_NEWS_EVENTS: NewsEvent[] = Array.from({ length: STORY_ROW_COUNT }, (_, i) => {
+	const kindRow = STORY_KIND_ROWS[i % STORY_KIND_ROWS.length] as (typeof STORY_KIND_ROWS)[number]
 	return {
 		...kindRow,
-		...NEWS_STORY_TOPIC,
+		...STORY_TOPIC,
 		image: kindRow.kind === "finding" ? null : STORY_TOPIC_IMAGE,
 		id: `story-row-${i}`,
-		occurredAt: new Date(NEWS_STORY_NEWEST_AT - i * 60 * 60_000).toISOString(),
+		occurredAt: new Date(STORY_NEWEST_AT - i * 60 * 60_000).toISOString(),
 	}
 })
 
@@ -101,15 +101,15 @@ const NEWS_STORY_EVENTS: NewsEvent[] = Array.from({ length: NEWS_STORY_ROW_COUNT
  * Returns one page of the story's week of 32 rows, with the episode its Podcast Episode and Finding rows play, which
  * is the story's episode unless one with a film is given.
  */
-export function toNewsStoryPage(
+export function toTopicUpdatesStoryPage(
 	pageNumber: number,
 	podcastEpisode: PodcastEpisode = PODCAST_STORY_EPISODE,
 ): TopicUpdatesResponse {
-	const pageStart = (pageNumber - 1) * NEWS_PAGE_SIZE
+	const pageStart = (pageNumber - 1) * TOPIC_UPDATES_PAGE_SIZE
 	return {
-		newsEvents: NEWS_STORY_EVENTS.slice(pageStart, pageStart + NEWS_PAGE_SIZE),
+		newsEvents: STORY_NEWS_EVENTS.slice(pageStart, pageStart + TOPIC_UPDATES_PAGE_SIZE),
 		podcastEpisodes: [podcastEpisode],
-		total: NEWS_STORY_ROW_COUNT,
+		total: STORY_ROW_COUNT,
 		cursor: "story-cursor",
 	}
 }
@@ -117,7 +117,7 @@ export function toNewsStoryPage(
 /**
  * A window with no News Event.
  */
-export const EMPTY_NEWS_STORY: TopicUpdatesResponse = {
+export const EMPTY_TOPIC_UPDATES_STORY_PAGE: TopicUpdatesResponse = {
 	newsEvents: [],
 	podcastEpisodes: [],
 	total: 0,
@@ -125,16 +125,16 @@ export const EMPTY_NEWS_STORY: TopicUpdatesResponse = {
 }
 
 // the selected week qualifies for the same reel on a profile and a Team page
-export const TOPIC_UPDATES_REEL_STORY_PAGE: TopicUpdatesResponse = {
-	...toNewsStoryPage(1, PODCAST_STORY_FILM_EPISODE),
+export const TOPIC_UPDATES_STORY_PAGE_WITH_VIDEO: TopicUpdatesResponse = {
+	...toTopicUpdatesStoryPage(1, PODCAST_STORY_FILM_EPISODE),
 	hasRecentUpdatesVideo: true,
 	recentUpdatesVideoAnchor: "story-window",
 }
 
 // A short film already shipped with Nightshift supplies the real media for these player stories.
-export function toReelStoryPress(
+export function toRecentUpdatesVideoStoryRequest(
 	state: "ready" | "cold" | "clipsOnly" | "empty" | "pending" | "failed" | "durationLimit",
-): RecentUpdatesVideoPress {
+): RecentUpdatesVideoRequest {
 	const chapter = {
 		topicId: "coffee",
 		topicName: "Coffee",
@@ -193,9 +193,9 @@ export function toReelStoryPress(
 }
 
 /** Starts the same Team header interaction with bundled Nightshift media. */
-export function prepareTopicUpdatesStoryReel(
+export function prepareRecentUpdatesVideoStory(
 	query: RecentUpdatesVideoQuery,
 	userId: string | null,
-): RecentUpdatesVideoPress {
-	return { ...toReelStoryPress("cold"), query, userId }
+): RecentUpdatesVideoRequest {
+	return { ...toRecentUpdatesVideoStoryRequest("cold"), query, userId }
 }

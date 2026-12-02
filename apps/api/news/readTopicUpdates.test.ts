@@ -3,11 +3,17 @@
 import { expect, spyOn, test } from "bun:test"
 import * as authorization from "@carlnotes/db/authorization"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
-import { toNewsTopicIds } from "@carlnotes/db/newsTopics"
+import { toTopicIdsByUpdatesGroup } from "@carlnotes/db/topicUpdatesGroups"
 import { parseJsonCursor, toJsonCursor } from "../cursors"
 import type { NewsEventRow } from "./newsEventRows"
-import { toNewsPodcastEpisodeIds } from "./newsPodcastEpisodes"
-import { loadNewsEventRowsFrom, newsCursor, readNews, toFirstNewsPage, toNewsEvent } from "./readNews"
+import {
+	loadNewsEventRowsFrom,
+	readTopicUpdates,
+	toFirstTopicUpdatesPage,
+	toNewsEvent,
+	topicUpdatesCursor,
+} from "./readTopicUpdates"
+import { toPodcastEpisodeLookupIds } from "./topicUpdatesPodcastEpisodes"
 
 // a row of one group, counted with the others of its group
 const toGroupRows = (group: string, rowCount: number, total: number): { id: string; total: number }[] =>
@@ -82,34 +88,34 @@ test("a Podcast Episode's row includes its listeners, and every other row none",
 })
 
 test("a page plays its Podcast Episode rows' own episodes and the latest of its Finding rows' Topics", () => {
-	const newsPodcastEpisodeIds = toNewsPodcastEpisodeIds([
+	const podcastEpisodeLookupIds = toPodcastEpisodeLookupIds([
 		{ kind: "podcastEpisode", topicId: "topic-1", podcastEpisodeId: "episode-1" },
 		{ kind: "podcastEpisode", topicId: "topic-1", podcastEpisodeId: "episode-1" },
 		{ kind: "finding", topicId: "topic-2", podcastEpisodeId: null },
 		// a Comment on a Podcast Episode plays nothing, so its episode is not loaded
 		{ kind: "comment", topicId: "topic-3", podcastEpisodeId: "episode-3" },
 	])
-	expect(newsPodcastEpisodeIds).toEqual({ podcastEpisodeIds: ["episode-1"], findingTopicIds: ["topic-2"] })
+	expect(podcastEpisodeLookupIds).toEqual({ podcastEpisodeIds: ["episode-1"], findingTopicIds: ["topic-2"] })
 })
 
 test("a Topic stays in the first group that holds it", () => {
-	expect(toNewsTopicIds(["own", "both"], ["both", "team", "team"], ["own", "team", "followed"])).toEqual({
+	expect(toTopicIdsByUpdatesGroup(["own", "both"], ["both", "team", "team"], ["own", "team", "subscribed"])).toEqual({
 		own: ["own", "both"],
 		team: ["team"],
-		followed: ["followed"],
+		subscribed: ["subscribed"],
 	})
 })
 
 test("the first page takes the groups in order and counts each one", () => {
-	const firstNewsPage = toFirstNewsPage([toGroupRows("own", 3, 3), toGroupRows("team", 5, 31), []])
-	expect(firstNewsPage.newsEventRows).toHaveLength(5)
-	expect(firstNewsPage.newsEventRows.at(2)?.id).toBe("own-2")
-	expect(firstNewsPage.newsEventRows.at(3)?.id).toBe("team-0")
-	expect(firstNewsPage.groupTotals).toEqual([3, 31, 0])
+	const firstTopicUpdatesPage = toFirstTopicUpdatesPage([toGroupRows("own", 3, 3), toGroupRows("team", 5, 31), []])
+	expect(firstTopicUpdatesPage.newsEventRows).toHaveLength(5)
+	expect(firstTopicUpdatesPage.newsEventRows.at(2)?.id).toBe("own-2")
+	expect(firstTopicUpdatesPage.newsEventRows.at(3)?.id).toBe("team-0")
+	expect(firstTopicUpdatesPage.groupTotals).toEqual([3, 31, 0])
 })
 
 test("a later page reads on from its offset, across a group's end", async () => {
-	// 3 own rows, 9 team rows, and 6 followed rows, read at the third page of five
+	// 3 own rows, 9 team rows, and 6 subscribed rows, read at the third page of five
 	const groupReads: [string, number, number][] = []
 	const newsEventRows = await loadNewsEventRowsFrom({ offset: 10, groupTotals: [3, 9, 6] }, async (...groupRead) => {
 		groupReads.push(groupRead)
@@ -118,37 +124,37 @@ test("a later page reads on from its offset, across a group's end", async () => 
 	})
 	expect(groupReads).toEqual([
 		["team", 7, 5],
-		["followed", 0, 3],
+		["subscribed", 0, 3],
 	])
 	expect(newsEventRows.map((newsEventRow) => newsEventRow.id)).toEqual([
 		"team-0",
 		"team-1",
-		"followed-0",
-		"followed-1",
-		"followed-2",
+		"subscribed-0",
+		"subscribed-1",
+		"subscribed-2",
 	])
 })
 
 test("a cursor reads back as it was written, and other text is no cursor", () => {
 	const groupTotals: [number, number, number] = [12, 31, 5]
 	const pageCursor = { window: "day" as const, until: 1_794_000_000_000, groupTotals }
-	expect(parseJsonCursor(newsCursor, toJsonCursor(pageCursor))).toEqual(pageCursor)
-	expect(parseJsonCursor(newsCursor, "not a cursor")).toBeNull()
-	expect(parseJsonCursor(newsCursor, Buffer.from('{"window":"year"}').toString("base64url"))).toBeNull()
+	expect(parseJsonCursor(topicUpdatesCursor, toJsonCursor(pageCursor))).toEqual(pageCursor)
+	expect(parseJsonCursor(topicUpdatesCursor, "not a cursor")).toBeNull()
+	expect(parseJsonCursor(topicUpdatesCursor, Buffer.from('{"window":"year"}').toString("base64url"))).toBeNull()
 })
 
 test("a cursor whose time is later than a day from now, or past the last date, is no cursor", async () => {
 	// a time a first read could have fixed is a cursor, and a time past tomorrow is not
 	const groupTotals: [number, number, number] = [1, 0, 0]
 	const toCursorText = (until: number): string => toJsonCursor({ window: "week", until, groupTotals })
-	expect(parseJsonCursor(newsCursor, toCursorText(Date.now()))).not.toBeNull()
-	expect(parseJsonCursor(newsCursor, toCursorText(Date.now() + 2 * 24 * 60 * 60 * 1000))).toBeNull()
-	expect(parseJsonCursor(newsCursor, toCursorText(9_000_000_000_000_000))).toBeNull()
+	expect(parseJsonCursor(topicUpdatesCursor, toCursorText(Date.now()))).not.toBeNull()
+	expect(parseJsonCursor(topicUpdatesCursor, toCursorText(Date.now() + 2 * 24 * 60 * 60 * 1000))).toBeNull()
+	expect(parseJsonCursor(topicUpdatesCursor, toCursorText(9_000_000_000_000_000))).toBeNull()
 
 	// the read returns null for it before it reads anything, as it does for text that is no cursor
 	const sentQueries = stubConnectionPool(() => [])
-	const newsRead = { profileUserId: "user-1", userId: null, window: "week" as const, page: 2 }
-	expect(await readNews({ ...newsRead, cursor: toCursorText(9_000_000_000_000_000) })).toBeNull()
+	const topicUpdatesRead = { profileUserId: "user-1", userId: null, window: "week" as const, page: 2 }
+	expect(await readTopicUpdates({ ...topicUpdatesRead, cursor: toCursorText(9_000_000_000_000_000) })).toBeNull()
 	expect(sentQueries).toEqual([])
 	restoreConnectionPool()
 })
@@ -210,16 +216,16 @@ test("the reactions on one Comment are a row of their own beside the Comment's",
 	expect(toNewsEvent(toNewsEventRow({ ...reactedComment, kind: "comment", body: "hi" })).id).toBe("comment:comment-1")
 })
 
-test("an admin reads someone's news as the person does, followed Topics included, but no unconverted private Topic, and anyone else does not", async () => {
+test("an admin reads someone's news as the person does, subscribed Topics included, but no unconverted private Topic, and anyone else does not", async () => {
 	const isAllowedSpy = spyOn(authorization, "isAllowed").mockResolvedValueOnce(true).mockResolvedValueOnce(false)
-	const newsRead = { profileUserId: "user-1", window: "week" as const, page: 1 }
+	const topicUpdatesRead = { profileUserId: "user-1", window: "week" as const, page: 1 }
 
 	// the admin's read reads the Topics the person follows
-	const isFollowedTopicRead = ({ text }: { text: string }): boolean =>
+	const isSubscribedTopicRead = ({ text }: { text: string }): boolean =>
 		text.startsWith('select "topics"."id" from "subscriptions"')
 	const adminQueries = stubConnectionPool(() => [])
-	await readNews({ ...newsRead, userId: "admin-1" })
-	expect(adminQueries.some(isFollowedTopicRead)).toBe(true)
+	await readTopicUpdates({ ...topicUpdatesRead, userId: "admin-1" })
+	expect(adminQueries.some(isSubscribedTopicRead)).toBe(true)
 
 	// but not the person's own private Topic whose Personal sources text is not converted
 	expect(
@@ -231,8 +237,8 @@ test("an admin reads someone's news as the person does, followed Topics included
 
 	// another user's read does not
 	const userQueries = stubConnectionPool(() => [])
-	await readNews({ ...newsRead, userId: "user-2" })
-	expect(userQueries.some(isFollowedTopicRead)).toBe(false)
+	await readTopicUpdates({ ...topicUpdatesRead, userId: "user-2" })
+	expect(userQueries.some(isSubscribedTopicRead)).toBe(false)
 	restoreConnectionPool()
 	expect(isAllowedSpy).toHaveBeenCalledWith("admin-1", "admin:console")
 	isAllowedSpy.mockRestore()
@@ -242,22 +248,22 @@ test("a read with a cursor takes the totals from it and sends no count of the wi
 	// a later page of the own group, read with the cursor of a week that holds 12 own rows
 	const sentQueries = stubConnectionPool(() => [])
 	const cursor = toJsonCursor({ window: "week", until: Date.now(), groupTotals: [12, 0, 0] })
-	const newsRead = { profileUserId: "user-1", userId: null, window: "week" as const }
-	const news = await readNews({ ...newsRead, page: 2, cursor })
+	const topicUpdatesRead = { profileUserId: "user-1", userId: null, window: "week" as const }
+	const news = await readTopicUpdates({ ...topicUpdatesRead, page: 2, cursor })
 	expect(news?.total).toBe(12)
 	expect(sentQueries.some(({ text }) => text.includes("news_events"))).toBe(true)
 	expect(sentQueries.some(({ text }) => text.includes("count(*) over ()"))).toBe(false)
 
 	// a first read counts the window
 	const firstReadQueries = stubConnectionPool(() => [])
-	await readNews({ ...newsRead, page: 1 })
+	await readTopicUpdates({ ...topicUpdatesRead, page: 1 })
 	expect(firstReadQueries.some(({ text }) => text.includes("count(*) over ()"))).toBe(true)
 	restoreConnectionPool()
 })
 
 test("the own group reads its Comments, reactions, and Topic Posts from candidate ids that start at the person", async () => {
 	const sentQueries = stubConnectionPool(() => [])
-	await readNews({ profileUserId: "user-1", userId: null, window: "week", page: 1 })
+	await readTopicUpdates({ profileUserId: "user-1", userId: null, window: "week", page: 1 })
 	restoreConnectionPool()
 
 	// each arm keeps its filter and gains the candidate reads from the person's Comments and Topic Posts

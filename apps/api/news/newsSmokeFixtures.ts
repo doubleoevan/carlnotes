@@ -21,7 +21,7 @@ export const toRunId = (name: string): string => `${runId}-${name}`
 export const userIds = {
 	person: toRunId("person"),
 	teammate: toRunId("teammate"),
-	followedOwner: toRunId("followed-owner"),
+	subscribedTopicOwner: toRunId("followed-owner"),
 	// the two people who react, the two sides of the user blocks, and the two readers from outside
 	firstReactor: toRunId("reactor-1"),
 	secondReactor: toRunId("reactor-2"),
@@ -37,7 +37,7 @@ export const topicIds = {
 	ownPrivate: toRunId("own-private"),
 	team: toRunId("team"),
 	hiddenTeam: toRunId("hidden-team"),
-	followed: toRunId("followed"),
+	subscribed: toRunId("followed"),
 	invite: toRunId("invite"),
 	// two Topics of someone else that the person neither holds nor follows
 	otherPublic: toRunId("other-public"),
@@ -92,16 +92,16 @@ export async function seedPeopleAndTopics(): Promise<void> {
 			name: "hidden",
 			visibility: "public",
 		},
-		{ id: topicIds.followed, ownerId: userIds.followedOwner, name: "followed", visibility: "public" },
-		{ id: topicIds.invite, ownerId: userIds.followedOwner, name: "invite", visibility: "invite" },
-		{ id: topicIds.otherPublic, ownerId: userIds.followedOwner, name: "other public", visibility: "public" },
-		{ id: topicIds.otherPrivate, ownerId: userIds.followedOwner, name: "other private", visibility: "private" },
+		{ id: topicIds.subscribed, ownerId: userIds.subscribedTopicOwner, name: "followed", visibility: "public" },
+		{ id: topicIds.invite, ownerId: userIds.subscribedTopicOwner, name: "invite", visibility: "invite" },
+		{ id: topicIds.otherPublic, ownerId: userIds.subscribedTopicOwner, name: "other public", visibility: "public" },
+		{ id: topicIds.otherPrivate, ownerId: userIds.subscribedTopicOwner, name: "other private", visibility: "private" },
 	])
 	await db.insert(teamTopics).values({ teamId: teamIds.shown, topicId: topicIds.ownPublic })
 
 	// the person follows two Topics, the invite one since two hours ago, and is in a user block each way
 	await db.insert(subscriptions).values([
-		{ topicId: topicIds.followed, subscriberUserId: userIds.person },
+		{ topicId: topicIds.subscribed, subscriberUserId: userIds.person },
 		{ topicId: topicIds.invite, subscriberUserId: userIds.person, createdAt: toMinutesAgo(120) },
 	])
 	await db.insert(userBlocks).values([
@@ -124,7 +124,7 @@ async function seedFinding(
 		.insert(scans)
 		.values({
 			topicId,
-			ownerId: userIds.followedOwner,
+			ownerId: userIds.subscribedTopicOwner,
 			status: "succeeded",
 			startedAt: toMinutesAgo(options.scanMinutesAgo ?? minutesAgo),
 		})
@@ -213,11 +213,11 @@ export async function seedOwnEvents(): Promise<void> {
 	}
 
 	// the person's Comment on a Topic they follow, five days old, with a reply and three reactions inside the hour
-	const personCommentId = await seedComment("person-comment", userIds.person, topicIds.followed, 5 * 24 * 60)
-	await seedComment("reply", userIds.teammate, topicIds.followed, 20, { parentCommentId: personCommentId })
-	await seedReaction(userIds.firstReactor, topicIds.followed, 30, { commentId: personCommentId })
-	await seedReaction(userIds.secondReactor, topicIds.followed, 10, { commentId: personCommentId })
-	await seedReaction(userIds.blocked, topicIds.followed, 5, { commentId: personCommentId })
+	const personCommentId = await seedComment("person-comment", userIds.person, topicIds.subscribed, 5 * 24 * 60)
+	await seedComment("reply", userIds.teammate, topicIds.subscribed, 20, { parentCommentId: personCommentId })
+	await seedReaction(userIds.firstReactor, topicIds.subscribed, 30, { commentId: personCommentId })
+	await seedReaction(userIds.secondReactor, topicIds.subscribed, 10, { commentId: personCommentId })
+	await seedReaction(userIds.blocked, topicIds.subscribed, 5, { commentId: personCommentId })
 }
 
 // the person's published Topic Posts: one with its own image on a public Topic they neither hold nor follow, one on
@@ -233,7 +233,7 @@ export async function seedPersonTopicPosts(): Promise<void> {
 			imageHash: "posthash",
 			publishedAt: toMinutesAgo(35),
 		},
-		{ ...personPost, id: toRunId("followed-post"), topicId: topicIds.followed, publishedAt: toMinutesAgo(34) },
+		{ ...personPost, id: toRunId("followed-post"), topicId: topicIds.subscribed, publishedAt: toMinutesAgo(34) },
 		{ ...personPost, id: toRunId("closed-post"), topicId: topicIds.otherPrivate, publishedAt: toMinutesAgo(33) },
 	])
 
@@ -251,23 +251,23 @@ export async function seedPersonTopicPosts(): Promise<void> {
 }
 
 // what happened on the Topics of the person's Teams and on the Topics they follow
-export async function seedTeamAndFollowedEvents(): Promise<void> {
+export async function seedTeamAndSubscribedEvents(): Promise<void> {
 	await seedComment("team-comment", userIds.teammate, topicIds.team, 15)
 	await seedFinding("hidden-team-finding", topicIds.hiddenTeam, 25)
 
 	// a Finding with two reactions, and Comments by the two people in a user block with the person
-	const followedFindingId = await seedFinding("followed-finding", topicIds.followed, 3)
-	await seedReaction(userIds.firstReactor, topicIds.followed, 2, { findingId: followedFindingId })
-	await seedReaction(userIds.secondReactor, topicIds.followed, 1, { findingId: followedFindingId })
-	await seedComment("blocked-comment", userIds.blocked, topicIds.followed, 8)
-	await seedComment("blocker-comment", userIds.blocker, topicIds.followed, 9)
+	const subscribedFindingId = await seedFinding("followed-finding", topicIds.subscribed, 3)
+	await seedReaction(userIds.firstReactor, topicIds.subscribed, 2, { findingId: subscribedFindingId })
+	await seedReaction(userIds.secondReactor, topicIds.subscribed, 1, { findingId: subscribedFindingId })
+	await seedComment("blocked-comment", userIds.blocked, topicIds.subscribed, 8)
+	await seedComment("blocker-comment", userIds.blocker, topicIds.subscribed, 9)
 
 	// a Finding rated thumbs down, with a Comment and a reaction on it
-	const ratedDownFindingId = await seedFinding("rated-down-finding", topicIds.followed, 12, { rating: "down" })
-	await seedComment("rated-down-comment", userIds.firstReactor, topicIds.followed, 11, {
+	const ratedDownFindingId = await seedFinding("rated-down-finding", topicIds.subscribed, 12, { rating: "down" })
+	await seedComment("rated-down-comment", userIds.firstReactor, topicIds.subscribed, 11, {
 		findingId: ratedDownFindingId,
 	})
-	await seedReaction(userIds.secondReactor, topicIds.followed, 11, { findingId: ratedDownFindingId })
+	await seedReaction(userIds.secondReactor, topicIds.subscribed, 11, { findingId: ratedDownFindingId })
 
 	// the invite Topic's Findings from a Scan before the person's activation and from one after it
 	await seedFinding("early-invite-finding", topicIds.invite, 60, { scanMinutesAgo: 300 })

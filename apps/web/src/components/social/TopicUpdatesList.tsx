@@ -1,4 +1,4 @@
-import { NEWS_PAGE_SIZE, type NewsEvent, type NewsEventKind } from "@carlnotes/contracts/topicUpdates"
+import { type NewsEvent, type NewsEventKind, TOPIC_UPDATES_PAGE_SIZE } from "@carlnotes/contracts/topicUpdates"
 import type { TopicPostInfoElements } from "@carlnotes/core/components/TopicPostInfo"
 import {
 	TopicUpdatesList as SharedTopicUpdatesList,
@@ -19,11 +19,12 @@ import { WordByWordText } from "@/components/common/WordByWordText"
 import { FindingChapterPill } from "@/components/podcast/PodcastEpisodePill"
 import { Button } from "@/components/primitives/button"
 import { PublishedResultRow, ResultTitleLink } from "@/components/search/PublishedResultRow"
-import { SearchResultRow, SearchResultRowsSkeleton } from "@/components/search/SearchResultRow"
+import { TitleAndDetailsRow, TitleAndDetailsRowsSkeleton } from "@/components/search/TitleAndDetailsRow"
 import { TopicFindingResultRow } from "@/components/search/TopicFindingResultRow"
 import { TopicImageLink } from "@/components/topic/TopicImageLink"
 import { TopicNotePopover } from "@/components/topic/TopicNotePopover"
 import { TopicPostInfoButton } from "@/components/topicPost/TopicPostInfo"
+import { useIsHydrating } from "@/hooks/useBrowserValue"
 import {
 	EXPANDER_CARET_CLASS,
 	NEWS_HEADING_ROW_CLASS,
@@ -49,9 +50,9 @@ export const TOPIC_UPDATES_SKELETON_ELEMENTS: TopicUpdatesSkeletonElements = {
 	Shape: ({ className }) => <div className={cn(SKELETON_SHAPE_CLASS, className)} />,
 }
 
-export const NEWS_LIST_ELEMENTS: TopicUpdatesListElements = {
+export const TOPIC_UPDATES_LIST_ELEMENTS: TopicUpdatesListElements = {
 	Card: ({ children }) => <section className={cn(RESOURCE_LIST_CARD_CLASS, "p-5")}>{children}</section>,
-	ReelDialog: TopicVideoDialog,
+	RecentUpdatesVideoDialog: TopicVideoDialog,
 	playButton: PODCAST_EPISODE_PLAY_BUTTON_ELEMENTS,
 	preloadDialog: preloadTopicVideoDialog,
 	Heading: ({ picker, play, isExpanded, onToggle, children }) => (
@@ -84,7 +85,10 @@ export const NEWS_LIST_ELEMENTS: TopicUpdatesListElements = {
 			{picker}
 		</div>
 	),
-	RecapLoading: () => <TopicUpdatesRecapSkeleton {...TOPIC_UPDATES_SKELETON_ELEMENTS} />,
+	RecapSkeleton: function RecapSkeleton() {
+		// Show the placeholder once the browser can fetch Carl's note.
+		return useIsHydrating() ? null : <TopicUpdatesRecapSkeleton {...TOPIC_UPDATES_SKELETON_ELEMENTS} />
+	},
 	Recap: ({ children }) => (
 		<p className="font-display antialiased leading-relaxed tracking-wide mb-4">
 			<WordByWordText>{children}</WordByWordText>
@@ -120,9 +124,9 @@ export const NEWS_LIST_ELEMENTS: TopicUpdatesListElements = {
 			)}
 		</div>
 	),
-	Loading: () => (
+	RowsSkeleton: () => (
 		<div className="-mx-3">
-			<SearchResultRowsSkeleton rowCount={NEWS_PAGE_SIZE} />
+			<TitleAndDetailsRowsSkeleton rowCount={TOPIC_UPDATES_PAGE_SIZE} />
 		</div>
 	),
 	Pagination: ({ label, pageNumber, pageCount, onOpenPage }) => (
@@ -143,7 +147,9 @@ export const NEWS_LIST_ELEMENTS: TopicUpdatesListElements = {
 export function TopicUpdatesList(
 	props: Omit<ComponentProps<typeof SharedTopicUpdatesList>, "elements" | "captureVisitEvent">,
 ) {
-	return <SharedTopicUpdatesList {...props} captureVisitEvent={captureVisitEvent} elements={NEWS_LIST_ELEMENTS} />
+	return (
+		<SharedTopicUpdatesList {...props} captureVisitEvent={captureVisitEvent} elements={TOPIC_UPDATES_LIST_ELEMENTS} />
+	)
 }
 
 /**
@@ -178,7 +184,7 @@ export function NewsEventRow({
 				{...newsEvent.findingDetails}
 				occurredAt={newsEvent.occurredAt}
 				rank={rank}
-				latestPodcastEpisode={podcastEpisode}
+				podcastEpisode={podcastEpisode}
 				topicFeedHandlers={findingActions.handlers}
 			/>
 		)
@@ -200,7 +206,7 @@ export function NewsEventRow({
 		return <PublishedResultRow {...publication} rank={rank} label={text} onPress={onPress} titleAside={titleAside} />
 	}
 	return (
-		<SearchResultRow
+		<TitleAndDetailsRow
 			rank={rank}
 			onPress={onPress}
 			titleAside={titleAside}

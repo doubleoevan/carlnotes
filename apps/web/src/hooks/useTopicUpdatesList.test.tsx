@@ -4,7 +4,7 @@ import { afterEach, expect, test } from "bun:test"
 import { configureApiClient } from "@carlnotes/client/apiClient"
 import type { AnalyticsEventProperties } from "@carlnotes/contracts/analyticsEvents"
 import { useTopicUpdatesList } from "@carlnotes/core/hooks/useTopicUpdatesList"
-import { toNewsStoryPage } from "@carlnotes/core/lib/newsStories"
+import { toTopicUpdatesStoryPage } from "@carlnotes/core/lib/topicUpdatesStories"
 import { act } from "react"
 import { renderTestHook, waitForHook } from "@/lib/hookTestHarness"
 
@@ -31,7 +31,7 @@ async function renderTopicUpdatesList(profileUserId: string | null): Promise<{
 	globalThis.fetch = ((input: RequestInfo | URL) => {
 		requestUrls.push(String(input))
 		const pageNumber = Number(new URL(String(input)).searchParams.get("page"))
-		return Promise.resolve(Response.json(toNewsStoryPage(pageNumber)))
+		return Promise.resolve(Response.json(toTopicUpdatesStoryPage(pageNumber)))
 	}) as typeof fetch
 
 	// the list as a signed-in user reads it
@@ -99,7 +99,7 @@ test("refreshing the first page opens the window beyond its previous cursor", as
 test("a refreshed first page gives every subsequent page the new cursor while preserving navigation", async () => {
 	// Hold the second page of the refreshed list so its loading state can be checked.
 	let firstCursor = "original"
-	const secondPage = Promise.withResolvers<ReturnType<typeof toNewsStoryPage>>()
+	const secondPage = Promise.withResolvers<ReturnType<typeof toTopicUpdatesStoryPage>>()
 	const requested: [number, string | undefined][] = []
 	const harness = await renderTestHook(() =>
 		useTopicUpdatesList({
@@ -110,7 +110,7 @@ test("a refreshed first page gives every subsequent page the new cursor while pr
 				requested.push([page, cursor])
 				return page === 2 && cursor === "refreshed"
 					? secondPage.promise
-					: { ...toNewsStoryPage(page), cursor: cursor ?? firstCursor }
+					: { ...toTopicUpdatesStoryPage(page), cursor: cursor ?? firstCursor }
 			},
 		}),
 	)
@@ -138,7 +138,7 @@ test("a refreshed first page gives every subsequent page the new cursor while pr
 		[3, "refreshed"],
 		[2, "refreshed"],
 	])
-	await act(async () => secondPage.resolve({ ...toNewsStoryPage(2), cursor: "refreshed" }))
+	await act(async () => secondPage.resolve({ ...toTopicUpdatesStoryPage(2), cursor: "refreshed" }))
 	await waitForHook(() => harness.read().topicUpdatesPage?.newsEvents[0]?.id === "story-row-5")
 })
 
@@ -191,7 +191,7 @@ test("no event holds text", async () => {
 })
 
 test("a late Team window cannot restore its Play button over the selected window", async () => {
-	const week = { ...toNewsStoryPage(1), hasRecentUpdatesVideo: true, recentUpdatesVideoAnchor: "week-anchor" }
+	const week = { ...toTopicUpdatesStoryPage(1), hasRecentUpdatesVideo: true, recentUpdatesVideoAnchor: "week-anchor" }
 	const day = Promise.withResolvers<typeof week>()
 	const hour = { ...week, hasRecentUpdatesVideo: false, recentUpdatesVideoAnchor: undefined }
 	const harness = await renderTestHook(() =>

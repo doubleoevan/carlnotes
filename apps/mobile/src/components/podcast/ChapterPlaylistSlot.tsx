@@ -1,5 +1,5 @@
 import { toApiUrl } from "@carlnotes/client/apiClient"
-import { fetchRecentUpdatesVideoSource } from "@carlnotes/client/recentUpdatesVideoClient"
+import { fetchRecentUpdatesVideoMediaUrl } from "@carlnotes/client/recentUpdatesVideoClient"
 import type { ChapterPlaylistSlotProps } from "@carlnotes/core/components/RecentUpdatesVideoPlayer"
 import { Image } from "expo-image"
 import { isPictureInPictureSupported, useVideoPlayer, VideoView } from "expo-video"
@@ -41,7 +41,7 @@ export function ChapterPlaylistSlot(props: ChapterPlaylistSlotProps) {
 			controller.signal.throwIfAborted()
 			const url = fixtureMediaPath
 				? toApiUrl(fixtureMediaPath(item.url))
-				: await fetchRecentUpdatesVideoSource(item.url, controller.signal)
+				: await fetchRecentUpdatesVideoMediaUrl(item.url, controller.signal)
 			controller.signal.throwIfAborted()
 			sourceId.current = item.id
 			await replaceTopicVideoSource(player, { uri: url }, controller.signal)

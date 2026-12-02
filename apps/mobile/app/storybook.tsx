@@ -5,8 +5,8 @@ import type { InitialSelection } from "@storybook/react-native"
 import { useLocalSearchParams } from "expo-router"
 import { lazy, Suspense, useEffect, useMemo } from "react"
 import { restoreTheme } from "@/theme"
+import { createFocusedStorybook } from "../.rnstorybook/focusedStorybook"
 import { NIGHTSHIFT_STORYBOOK_THEME, NightshiftStorybookUI } from "../.rnstorybook/manager"
-import { createReelStorybook } from "../.rnstorybook/reelStorybook"
 import { createTopicMemoriesStorybook } from "../.rnstorybook/topicMemoriesStorybook"
 
 export default function StorybookScreen() {
@@ -17,7 +17,7 @@ export default function StorybookScreen() {
 		if (topicMemoryStoryId) {
 			return createTopicMemoriesStorybook(`topic-topicmemoriesdialog--${topicMemoryStoryId}`)
 		}
-		const selected = story ? createReelStorybook(story, theme) : null
+		const selected = story ? createFocusedStorybook(story, theme) : null
 		if (selected) {
 			return selected
 		}

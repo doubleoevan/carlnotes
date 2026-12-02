@@ -105,7 +105,7 @@ export const VideoDialog: Story = {
 export const ProfileWithFilm: Story = {
 	args: { podcastEpisodeCard: FILM_PODCAST_EPISODE_CARD },
 	play: async ({ canvas }) => {
-		await expect(canvas.queryByRole("button", { name: "Video" })).not.toBeInTheDocument()
+		await expect(canvas.queryByRole("button", { name: /(?:Open|Play) film$/ })).not.toBeInTheDocument()
 	},
 }
 
@@ -114,6 +114,6 @@ export const ProfileFilmCard: Story = {
 	args: { podcastEpisodeCard: FILM_PODCAST_EPISODE_CARD, variant: "video", videoSurface: "profile-videos" },
 	play: async ({ canvas }) => {
 		await expect(canvas.getByRole("button", { name: "Play film" })).toBeInTheDocument()
-		await expect(canvas.queryByRole("button", { name: "Video" })).toBeNull()
+		await expect(canvas.queryByRole("button", { name: /Open film$/ })).toBeNull()
 	},
 }

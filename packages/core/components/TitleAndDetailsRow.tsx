@@ -3,7 +3,7 @@ import type { ComponentType, ReactNode } from "react"
 // platform adapters keep native controls outside the shared row composition. a row with a press opens something from
 // anywhere on it but its own links and buttons
 type RowSlot = ComponentType<{ children: ReactNode }>
-export type SearchResultRowElements = {
+export type TitleAndDetailsRowElements = {
 	Row: ComponentType<{ children: ReactNode; className?: string; onPress?: () => void }>
 	Rank: RowSlot
 	Body: ComponentType<{ children: ReactNode; hasRank: boolean }>
@@ -12,7 +12,7 @@ export type SearchResultRowElements = {
 	Title: ComponentType<{ children: ReactNode; aside?: ReactNode }>
 	Details: RowSlot
 }
-export type SearchResultRowProps = {
+export type TitleAndDetailsRowProps = {
 	className?: string
 	rank?: ReactNode
 	leading?: ReactNode
@@ -25,9 +25,9 @@ export type SearchResultRowProps = {
 }
 
 /**
- * Shares a search row's optional leading control, title with the control beside it, metadata, and trailing action.
+ * Shares a result row's optional leading control, title with the control beside it, metadata, and trailing action.
  */
-export function SearchResultRow({
+export function TitleAndDetailsRow({
 	className,
 	rank,
 	leading,
@@ -37,7 +37,7 @@ export function SearchResultRow({
 	action,
 	onPress,
 	elements: { Row, Rank, Body, Content, Title, Details },
-}: SearchResultRowProps & { elements: SearchResultRowElements }) {
+}: TitleAndDetailsRowProps & { elements: TitleAndDetailsRowElements }) {
 	return (
 		<Row className={className} onPress={onPress}>
 			{/* an optional rank precedes the shared row body */}
@@ -55,7 +55,7 @@ export function SearchResultRow({
 }
 
 /** Reserves the title and thumbnail line of a Finding at the same breakpoints in either list. */
-export function SearchResultRowSkeletonBody({
+export function TitleAndDetailsRowSkeletonBody({
 	Block,
 	Shape,
 }: {

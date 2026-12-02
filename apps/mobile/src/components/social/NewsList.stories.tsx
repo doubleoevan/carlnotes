@@ -1,11 +1,11 @@
 import type { TopicUpdatesResponse } from "@carlnotes/contracts/topicUpdates"
-import {
-	EMPTY_NEWS_STORY,
-	prepareTopicUpdatesStoryReel,
-	TOPIC_UPDATES_REEL_STORY_PAGE,
-	toNewsStoryPage,
-} from "@carlnotes/core/lib/newsStories"
 import { PODCAST_STORY_FILM_EPISODE } from "@carlnotes/core/lib/podcastEpisodeStories"
+import {
+	EMPTY_TOPIC_UPDATES_STORY_PAGE,
+	prepareRecentUpdatesVideoStory,
+	TOPIC_UPDATES_STORY_PAGE_WITH_VIDEO,
+	toTopicUpdatesStoryPage,
+} from "@carlnotes/core/lib/topicUpdatesStories"
 import type { Meta, StoryObj } from "@storybook/react-native"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { TopicUpdatesList } from "./TopicUpdatesList"
@@ -38,7 +38,7 @@ const meta: Meta<typeof TopicUpdatesList> = {
 				client={toStoryQueryClient(
 					args.profileUserId ?? null,
 					args.userId ?? "",
-					args.firstPage ?? (parameters.newsPage as TopicUpdatesResponse | undefined) ?? toNewsStoryPage(1),
+					args.firstPage ?? (parameters.newsPage as TopicUpdatesResponse | undefined) ?? toTopicUpdatesStoryPage(1),
 					args.teamId,
 				)}
 			>
@@ -55,11 +55,14 @@ export const FullWeek: Story = {}
 
 // a Podcast Episode with a film shows the Video pill beside its play pill, which opens the Video sheet
 export const WithFilm: Story = {
-	parameters: { webReference: "social-newslist--with-film", newsPage: toNewsStoryPage(1, PODCAST_STORY_FILM_EPISODE) },
+	parameters: {
+		webReference: "social-newslist--with-film",
+		newsPage: toTopicUpdatesStoryPage(1, PODCAST_STORY_FILM_EPISODE),
+	},
 }
 
 // a week with no row shows its empty line and no page buttons
-export const QuietWeek: Story = { parameters: { newsPage: EMPTY_NEWS_STORY } }
+export const QuietWeek: Story = { parameters: { newsPage: EMPTY_TOPIC_UPDATES_STORY_PAGE } }
 
 // a profile reader sees Carl's note and the Comment author's name
 export const Profile: Story = { args: { profileUserId: "user-evan", userId: "user-roastfan" } }
@@ -69,8 +72,8 @@ export const AdminView: Story = {
 	args: {
 		profileUserId: "user-evan",
 		userId: "user-laura",
-		firstPage: TOPIC_UPDATES_REEL_STORY_PAGE,
-		prepareReel: prepareTopicUpdatesStoryReel,
+		firstPage: TOPIC_UPDATES_STORY_PAGE_WITH_VIDEO,
+		prepareRecentUpdatesVideo: prepareRecentUpdatesVideoStory,
 	},
 }
 
@@ -78,7 +81,7 @@ export const AdminView: Story = {
 export const Team: Story = {
 	args: {
 		teamId: "story-team",
-		prepareReel: prepareTopicUpdatesStoryReel,
-		firstPage: TOPIC_UPDATES_REEL_STORY_PAGE,
+		prepareRecentUpdatesVideo: prepareRecentUpdatesVideoStory,
+		firstPage: TOPIC_UPDATES_STORY_PAGE_WITH_VIDEO,
 	},
 }

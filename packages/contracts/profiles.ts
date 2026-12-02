@@ -7,8 +7,7 @@ import { teamIdentity } from "./teamIdentity"
 import { displayEnum } from "./tolerantReads"
 import { imageRegenerationQuota } from "./topicImages"
 
-// the two audiences an admin shows someone else's profile to. user reads it as the signed-in admin, which is the
-// person's whole profile, and visitor reads it as a visitor
+// A profile request uses the current reader's access by default. A client may explicitly request the public view.
 const profileAudiences = ["user", "visitor"] as const
 
 export type ProfileAudience = (typeof profileAudiences)[number]

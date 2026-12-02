@@ -49,7 +49,7 @@ test("a visitor with no public speech key gets clips even when the worker has a 
 		key: "key",
 		names: ["Coffee"],
 		chapters: [],
-		reader: null,
+		readerUserId: null,
 	})
 	const record = spyOn(speech, "recordSpeech").mockRejectedValue(new Error("unexpected speech call"))
 
@@ -86,7 +86,7 @@ test("an initially live reel that expires during authorization cannot claim a pa
 	})
 	spyOn(playlist, "loadRecentUpdatesVideo").mockImplementation(async () => {
 		setSystemTime(expiresAt)
-		return { key: "key", names: ["Coffee"], chapters: [], reader: null }
+		return { key: "key", names: ["Coffee"], chapters: [], readerUserId: null }
 	})
 	spyOn(daily, "loadDailySpendCutoffState").mockResolvedValue({
 		status: "loaded",
@@ -202,7 +202,7 @@ test("two workers claim one paid bookend and recover its upload without another 
 	// A membership or share revoked while the job waited cannot result in a paid call.
 	expect(await recordRecentUpdatesVideoBookend(request)).toBe(false)
 	expect(recorded).not.toHaveBeenCalled()
-	access.mockResolvedValue({ key: "key", reader: "payer", names: ["Coffee"], chapters: [] })
+	access.mockResolvedValue({ key: "key", readerUserId: "payer", names: ["Coffee"], chapters: [] })
 	const attempts = await Promise.allSettled([
 		recordRecentUpdatesVideoBookend(request),
 		recordRecentUpdatesVideoBookend(request),
@@ -318,7 +318,7 @@ test.each(["expired", "deleted"])(
 			key: "key",
 			names: ["Coffee"],
 			chapters: [],
-			reader: null,
+			readerUserId: null,
 		})
 		spyOn(daily, "loadDailySpendCutoffState").mockResolvedValue({
 			status: "loaded",

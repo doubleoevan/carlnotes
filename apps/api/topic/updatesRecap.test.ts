@@ -104,7 +104,7 @@ test("the recap bills the user's own key, from the Topic names and titles, and r
 	await loadUpdatesRecap({ userId: "user-1", topicId: null, loadUpdatesFindings: async () => UPDATES_FINDINGS })
 	expect(writeSpy).toHaveBeenCalledWith({
 		topicNames: ["Espresso"],
-		findingTitles: ["Dialing in"],
+		subjectTitles: ["Dialing in"],
 		litellmApiKey: "user-key",
 	})
 	expect(spendReservations.reserveUserSpend).toHaveBeenCalledWith({

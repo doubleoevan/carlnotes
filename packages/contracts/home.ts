@@ -8,7 +8,7 @@ import type { ReactionSummary } from "./social"
 import { teamIdentity } from "./teamIdentity"
 import { topicImageUrls } from "./topicImages"
 import { topicPostCard } from "./topicPosts"
-import { newsWindows, topicUpdatesResponse } from "./topicUpdates"
+import { topicUpdatesResponse, topicUpdatesWindows } from "./topicUpdates"
 
 // how many home topics, podcast episodes, and Topic Posts the home shows, and how many days back its new podcast
 // episodes and its new Topic Posts reach
@@ -59,7 +59,7 @@ export type PodcastEpisodeCardsPage = z.infer<typeof podcastEpisodeCardsPage>
 // the home read's query: the window of the first news page a signed-in home asks for in the same read, and whether
 // the read pages the week's new sections, with the zero-based page of each it holds
 export const homeQuery = z.object({
-	newsWindow: z.enum(newsWindows).optional(),
+	newsWindow: z.enum(topicUpdatesWindows).optional(),
 	...pagedQuery.shape,
 	newestFilmsPage: optionalCardsPageNumber,
 	newestPodcastEpisodesPage: optionalCardsPageNumber,

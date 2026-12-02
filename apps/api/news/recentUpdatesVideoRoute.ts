@@ -4,10 +4,10 @@ import {
 	type RecentUpdatesVideoQuery,
 	type RecentUpdatesVideoResponse,
 	recentUpdatesVideoQuery,
-	toRecentUpdatesVideoCut,
+	toRecentUpdatesVideoChapterCount,
 } from "@carlnotes/contracts/recentUpdatesVideo"
 import { DAY_MS } from "@carlnotes/contracts/time"
-import { NEWS_WINDOW_MILLISECONDS } from "@carlnotes/contracts/topicUpdates"
+import { TOPIC_UPDATES_WINDOW_MILLISECONDS } from "@carlnotes/contracts/topicUpdates"
 import { db } from "@carlnotes/db"
 import { loadRecentUpdatesVideo, loadRecentUpdatesVideoChapter } from "@carlnotes/db/recentUpdatesVideo"
 import { RECENT_UPDATES_VIDEO_RECORDING_KINDS, recentUpdatesVideoRecordings } from "@carlnotes/db/schema/podcast"
@@ -43,7 +43,7 @@ export const recentUpdatesVideoRoute = new Hono<AppEnv>()
 		socialReadRateLimiter,
 		zValidator("json", recentUpdatesVideoQuery),
 		async (context) => {
-			const response = await readReel(context, context.req.valid("json"), true)
+			const response = await readRecentUpdatesVideo(context, context.req.valid("json"), true)
 			return response ? context.json(response) : context.json({ error: "This updates window has expired." }, 404)
 		},
 	)
@@ -52,7 +52,7 @@ export const recentUpdatesVideoRoute = new Hono<AppEnv>()
 		socialReadRateLimiter,
 		zValidator("query", recentUpdatesVideoQuery),
 		async (context) => {
-			const response = await readReel(context, context.req.valid("query"), false)
+			const response = await readRecentUpdatesVideo(context, context.req.valid("query"), false)
 			return response ? context.json(response) : context.json({ error: "This updates window has expired." }, 404)
 		},
 	)
@@ -93,7 +93,7 @@ export const recentUpdatesVideoRoute = new Hono<AppEnv>()
 
 		// bookends are bound to the current complete playlist and to the requesting payer
 		if (part === "audio") {
-			const reel = await loadReel(context, query)
+			const reel = await loadRecentUpdatesVideoWithBookends(context, query)
 			if (!reel?.bookends.some((bookend) => bookend.id === id)) {
 				return context.notFound()
 			}
@@ -139,37 +139,37 @@ export const recentUpdatesVideoRoute = new Hono<AppEnv>()
 	})
 
 // Resolve the bookend keys from the playlist this reader can currently open.
-async function loadReel(context: AppContext, query: RecentUpdatesVideoQuery) {
-	const payer = currentUser(context)
-	const reel = await loadRecentUpdatesVideo(payer, query)
+async function loadRecentUpdatesVideoWithBookends(context: AppContext, query: RecentUpdatesVideoQuery) {
+	const payerUserId = currentUser(context)
+	const reel = await loadRecentUpdatesVideo(payerUserId, query)
 	if (!reel) {
 		return null
 	}
-	const { key, names, chapters, reader } = reel
+	const { key, names, chapters, readerUserId } = reel
 	const bookends = RECENT_UPDATES_VIDEO_RECORDING_KINDS.map((kind) => ({
 		kind,
 		id: `${key}-${kind}`,
 		turns: toRecentUpdatesVideoTurns(query.window, names, kind),
 	}))
-	return { chapters, key, bookends, payer, reader }
+	return { chapters, key, bookends, payerUserId, readerUserId }
 }
 
-async function readReel(
+async function readRecentUpdatesVideo(
 	context: AppContext,
 	query: RecentUpdatesVideoQuery,
 	prepare: boolean,
 ): Promise<RecentUpdatesVideoResponse | null> {
 	context.header("Cache-Control", PRIVATE_NO_STORE_CACHE_CONTROL)
-	const reel = await loadReel(context, query)
+	const reel = await loadRecentUpdatesVideoWithBookends(context, query)
 	if (!reel) {
 		return null
 	}
-	const { bookends, key, payer, reader, chapters } = reel
+	const { bookends, key, payerUserId, readerUserId, chapters } = reel
 	const base = { chapters: [], intro: null, outro: null }
 	if (!chapters.length) {
 		return { ...base, status: "empty" }
 	}
-	const clipsOnly = () => playableResponse(chapters, reader, null, null)
+	const clipsOnly = () => playableResponse(chapters, readerUserId, null, null)
 
 	// only ready audio from both hosts' bookends is offered for playback
 	const ids = bookends.map((item) => item.id)
@@ -192,7 +192,7 @@ async function readReel(
 			: null
 	})
 	if (intro && outro) {
-		return playableResponse(chapters, reader, intro, outro)
+		return playableResponse(chapters, readerUserId, intro, outro)
 	}
 	const workflowId = `recent-updates-video-${key}`
 	try {
@@ -210,15 +210,15 @@ async function readReel(
 		const needsSpeech = ids.some(
 			(id) => !rows.some((row) => row.id === id && (row.status === "ready" || row.status === "recorded")),
 		)
-		if (needsSpeech && !(await canStartSpeech(context, payer))) {
+		if (needsSpeech && !(await canStartSpeech(context, payerUserId))) {
 			return clipsOnly()
 		}
 
 		// resume only missing or cutoff bookends and coalesce concurrent presses under one workflow ID
-		const expiresAt = new Date(Date.now() + NEWS_WINDOW_MILLISECONDS[query.window] + DAY_MS)
+		const expiresAt = new Date(Date.now() + TOPIC_UPDATES_WINDOW_MILLISECONDS[query.window] + DAY_MS)
 		await db
 			.insert(recentUpdatesVideoRecordings)
-			.values(bookends.map(({ kind, id }) => ({ id, kind, userId: payer, expiresAt })))
+			.values(bookends.map(({ kind, id }) => ({ id, kind, userId: payerUserId, expiresAt })))
 			.onConflictDoNothing()
 		await db
 			.update(recentUpdatesVideoRecordings)
@@ -240,27 +240,30 @@ async function readReel(
 // Only chapters within the ten-minute program need a byline or a place in the player's response.
 async function playableResponse(
 	chapters: RecentUpdatesVideoResponse["chapters"],
-	reader: string | null,
+	readerUserId: string | null,
 	intro: RecentUpdatesVideoResponse["intro"],
 	outro: RecentUpdatesVideoResponse["outro"],
 ): Promise<RecentUpdatesVideoResponse> {
-	const cut = toRecentUpdatesVideoCut(chapters, (intro?.durationSeconds ?? 0) + (outro?.durationSeconds ?? 0))
-	const selected = chapters.slice(0, cut)
-	const topicOwners = await loadTopicOwners([...new Set(selected.map((chapter) => chapter.topicId))], reader)
+	const chapterCount = toRecentUpdatesVideoChapterCount(
+		chapters,
+		(intro?.durationSeconds ?? 0) + (outro?.durationSeconds ?? 0),
+	)
+	const selected = chapters.slice(0, chapterCount)
+	const topicOwners = await loadTopicOwners([...new Set(selected.map((chapter) => chapter.topicId))], readerUserId)
 	return {
 		status: intro && outro ? "ready" : "clipsOnly",
 		intro,
 		outro,
 		chapters: selected.map((chapter) => {
-			const byline = topicOwners.get(chapter.topicId)
-			return { ...chapter, owner: byline?.owner ?? null, teamLink: byline?.team ?? null }
+			const topicOwner = topicOwners.get(chapter.topicId)
+			return { ...chapter, owner: topicOwner?.owner ?? null, teamLink: topicOwner?.team ?? null }
 		}),
 	}
 }
 
-async function canStartSpeech(context: AppContext, payer: string | null): Promise<boolean> {
+async function canStartSpeech(context: AppContext, payerUserId: string | null): Promise<boolean> {
 	return (
-		(await isRecentUpdatesVideoSpeechAllowed(payer)) &&
-		(await countSpeechRateLimitHit({ userId: payer, clientAddress: resolveClientAddress(context.req.raw) }))
+		(await isRecentUpdatesVideoSpeechAllowed(payerUserId)) &&
+		(await countSpeechRateLimitHit({ userId: payerUserId, clientAddress: resolveClientAddress(context.req.raw) }))
 	)
 }

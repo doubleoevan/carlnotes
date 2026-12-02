@@ -65,7 +65,7 @@ function stubReel() {
 			: [],
 	)
 	const access = spyOn(scope, "loadTopicUpdatesScope").mockResolvedValue({
-		topicIds: { team: ["coffee"], own: [], followed: [] },
+		topicIds: { team: ["coffee"], own: [], subscribed: [] },
 		readerUserId: null,
 	})
 	const chapters = spyOn(eligible, "loadRecentUpdatesVideoChapters").mockResolvedValue([row])

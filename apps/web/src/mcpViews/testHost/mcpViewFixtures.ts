@@ -28,8 +28,8 @@ import {
 import type { Updates } from "@carlnotes/contracts/updates"
 import { COMMENT_MENTION_STORIES } from "@carlnotes/core/lib/commentMentionStories"
 import { STORY_PODCAST_DASHBOARD, STORY_TOPIC_DASHBOARD } from "@carlnotes/core/lib/dashboardStories"
-import { EMPTY_NEWS_STORY, toNewsStoryPage } from "@carlnotes/core/lib/newsStories"
 import { TOPIC_POST_CARD_STORY, TOPIC_POST_DISCUSSION_STORY } from "@carlnotes/core/lib/topicPostStories"
+import { EMPTY_TOPIC_UPDATES_STORY_PAGE, toTopicUpdatesStoryPage } from "@carlnotes/core/lib/topicUpdatesStories"
 import { type McpViewToolResult, TEST_SITE_URL } from "./mcpViewTestHost"
 
 // how many bytes the silent podcast episode's audio has
@@ -249,7 +249,7 @@ export const UPDATES_MCP_VIEW_DATA: McpViewData = { ...USER_MCP_VIEW_DATA, updat
 
 // the story week's News Events on the given pages of the list, five to a page
 function toStoryNewsEvents(pageNumbers: number[]): McpViewNews["newsPage"]["newsEvents"] {
-	return pageNumbers.flatMap((pageNumber) => toNewsStoryPage(pageNumber).newsEvents)
+	return pageNumbers.flatMap((pageNumber) => toTopicUpdatesStoryPage(pageNumber).newsEvents)
 }
 
 // the cursor the week's first read_news result returns for its next page
@@ -260,13 +260,13 @@ export const NEWS_NEXT_CURSOR = "news-cursor-2"
 export const NEWS_RESULT: McpViewNews = {
 	window: "week",
 	commentMentions: COMMENT_MENTION_STORIES,
-	newsPage: { ...toNewsStoryPage(1), newsEvents: toStoryNewsEvents([1, 2, 3, 4]) },
+	newsPage: { ...toTopicUpdatesStoryPage(1), newsEvents: toStoryNewsEvents([1, 2, 3, 4]) },
 	nextCursor: NEWS_NEXT_CURSOR,
 }
 export const SECOND_NEWS_RESULT: McpViewNews = {
 	...NEWS_RESULT,
 	commentMentions: [],
-	newsPage: { ...toNewsStoryPage(1), newsEvents: toStoryNewsEvents([5, 6, 7]) },
+	newsPage: { ...toTopicUpdatesStoryPage(1), newsEvents: toStoryNewsEvents([5, 6, 7]) },
 	nextCursor: null,
 }
 
@@ -274,7 +274,7 @@ export const SECOND_NEWS_RESULT: McpViewNews = {
 export const QUIET_DAY_NEWS_RESULT: McpViewNews = {
 	window: "day",
 	commentMentions: [],
-	newsPage: EMPTY_NEWS_STORY,
+	newsPage: EMPTY_TOPIC_UPDATES_STORY_PAGE,
 	nextCursor: null,
 }
 

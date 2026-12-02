@@ -1,4 +1,4 @@
-// the button that opens a film: the play button over a film card's image and a news row's Video pill
+// the button that opens a film: the play button over a film card's image and a Topic updates row’s film button
 import { fetchPodcastEpisode } from "@carlnotes/client/podcastEpisodeClient"
 import { PODCAST_STORY_FILM_EPISODE } from "@carlnotes/core/lib/podcastEpisodeStories"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
@@ -8,8 +8,8 @@ import { PodcastEpisodeVideoButton } from "./PodcastEpisodeVideoButton"
 const meta = {
 	title: "Podcast/PodcastEpisodeVideoButton",
 	component: PodcastEpisodeVideoButton,
-	args: { podcastEpisode: PODCAST_STORY_FILM_EPISODE, label: "Video", surface: "home-news" },
-	// a press opens the Video dialog on the story's film, so no story reaches the api
+	args: { podcastEpisode: PODCAST_STORY_FILM_EPISODE, label: "Open film", surface: "home-news" },
+	// a press opens the film dialog on the story's film, so no story reaches the api
 	beforeEach: () => {
 		mocked(fetchPodcastEpisode).mockResolvedValue(PODCAST_STORY_FILM_EPISODE)
 	},
@@ -18,7 +18,7 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-// a film card's round play button, the film player's own, which opens the Video dialog and plays the film. it centers
+// a film card's round play button, the film player's own, which opens the film dialog and plays the film. it centers
 // in the 3:2 frame of a card's image, which the muted box shows here
 export const Card: Story = {
 	args: { label: "Play film", surface: "home-videos" },

@@ -21,7 +21,7 @@ export function TopicUpdatesListSkeleton({
 	Shape,
 	elements,
 }: Pick<TopicUpdatesSkeletonElements, "Shape"> & { elements: TopicUpdatesListElements }) {
-	const { Card, RecapLoading, Loading } = elements
+	const { Card, RecapSkeleton, RowsSkeleton } = elements
 	return (
 		<Card>
 			<TopicUpdatesHeading
@@ -32,8 +32,8 @@ export function TopicUpdatesListSkeleton({
 				isExpanded
 				onToggle={ignorePress}
 			/>
-			<RecapLoading />
-			<Loading />
+			<RecapSkeleton />
+			<RowsSkeleton />
 		</Card>
 	)
 }

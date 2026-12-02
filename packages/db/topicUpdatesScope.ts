@@ -3,16 +3,16 @@
 import { and } from "drizzle-orm"
 import { db } from "./index"
 import { toTeamTopicFilter } from "./memberTeamTopics"
-import { loadNewsTopicIds, type NewsTopicIds } from "./newsTopics"
-import { loadProfileReader } from "./profileReader"
+import { loadProfileReadAccess } from "./profileReadAccess"
 import { topics } from "./schema/topics"
 import { loadTeamPageAccess } from "./teamPageAccess"
 import { toTopicViewFilter } from "./topicPermissions"
+import { loadTopicIdsByUpdatesGroup, type TopicIdsByUpdatesGroup } from "./topicUpdatesGroups"
 
 export type TopicUpdatesTarget =
 	| { profileUserId: string; teamId?: never; place?: "home" }
 	| { teamId: string; profileUserId?: never; place?: never }
-type TopicUpdatesScope = { topicIds: NewsTopicIds; readerUserId: string | null }
+type TopicUpdatesScope = { topicIds: TopicIdsByUpdatesGroup; readerUserId: string | null }
 
 /** Resolves the target's held Topics under the reader's current membership and permissions. */
 export async function loadTopicUpdatesScope(
@@ -31,12 +31,12 @@ export async function loadTopicUpdatesScope(
 			.where(
 				and(toTeamTopicFilter({ teamIds: [target.teamId], isPublicOnly: !access.role }), toTopicViewFilter(userId)),
 			)
-		return { topicIds: { own: [], team: rows.map(({ id }) => id), followed: [] }, readerUserId: userId }
+		return { topicIds: { own: [], team: rows.map(({ id }) => id), subscribed: [] }, readerUserId: userId }
 	}
 
-	// a person's own, team and followed groups retain their profile audience
+	// a person's own, team and subscribed groups retain their profile audience
 	const profileUserId = target.profileUserId
-	const profileReader = await loadProfileReader(profileUserId, userId)
-	const topicIds = await loadNewsTopicIds({ profileUserId, profileReader })
-	return { topicIds, readerUserId: profileReader === "visitor" ? userId : profileUserId }
+	const profileReadAccess = await loadProfileReadAccess(profileUserId, userId)
+	const topicIds = await loadTopicIdsByUpdatesGroup({ profileUserId, profileReadAccess })
+	return { topicIds, readerUserId: profileReadAccess === "public" ? userId : profileUserId }
 }

@@ -27,7 +27,7 @@ const recentUpdatesVideoChapter = z.object({
 })
 export type RecentUpdatesVideoChapter = z.infer<typeof recentUpdatesVideoChapter>
 
-/** Selects the newest eligible narration of each Finding and groups chapters by the most recently published Topic. */
+/** Selects the newest eligible narration of each Finding and orders Topic groups by their newest selected Podcast Episode. */
 export function toRecentUpdatesVideoChapters(chapters: RecentUpdatesVideoChapter[]): RecentUpdatesVideoChapter[] {
 	// ISO publication times sort on the UTC clock and stable IDs settle simultaneous publication
 	const newestFirst = chapters
@@ -73,8 +73,11 @@ export function toRecentUpdatesVideoTopicNames(chapters: RecentUpdatesVideoChapt
 		.map(({ name }) => name)
 }
 
-/** Returns the first continuation position, allowing the first complete chapter even when it exceeds ten minutes. */
-export function toRecentUpdatesVideoCut(chapters: RecentUpdatesVideoChapter[], bookendSeconds: number): number {
+/** Counts chapters that fit with both bookends in ten minutes, always including the first available chapter. */
+export function toRecentUpdatesVideoChapterCount(
+	chapters: RecentUpdatesVideoChapter[],
+	bookendSeconds: number,
+): number {
 	let seconds = bookendSeconds
 	for (const [index, chapter] of chapters.entries()) {
 		seconds += chapter.endSeconds - chapter.startSeconds
@@ -96,7 +99,7 @@ export const recentUpdatesVideoQuery = z.object({
 export type RecentUpdatesVideoQuery = z.infer<typeof recentUpdatesVideoQuery>
 
 // the signed HTTPS source the player receives for a film chapter or a spoken bookend
-export const recentUpdatesVideoSource = topicVideoFile
+export const recentUpdatesVideoMediaResponse = topicVideoFile
 	.pick({ videoUrl: true })
 	.or(podcastEpisodeAudio.pick({ audioUrl: true }))
 

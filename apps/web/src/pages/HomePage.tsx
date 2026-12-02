@@ -323,7 +323,13 @@ function NewsSection({
 	const recap = useUpdatesRecap(homeKey)
 	return (
 		<div className="mt-3">
-			<TopicUpdatesList firstPage={firstPage} viewerKey={homeKey} profileUserId={null} userId={userId} recap={recap} />
+			<TopicUpdatesList
+				firstPage={firstPage}
+				sessionCacheKey={homeKey}
+				profileUserId={null}
+				userId={userId}
+				recap={recap}
+			/>
 		</div>
 	)
 }

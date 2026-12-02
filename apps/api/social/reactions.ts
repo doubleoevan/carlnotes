@@ -6,7 +6,7 @@ import { countSocialWriteToday } from "@carlnotes/db/socialLimits"
 import { trackEvent } from "@carlnotes/server/analytics"
 import { and, eq, isNotNull } from "drizzle-orm"
 import type { AnalyticsProperties } from "../currentUser"
-import { clearOwnNews } from "../news/newsCaches"
+import { clearOwnTopicUpdates } from "../news/topicUpdatesCaches"
 import { loadReactionSummary } from "./reactionRows"
 import { toReactionTargetColumn, toSocialTargetValues } from "./socialTargetColumns"
 import { type ResolvedSocialTarget, resolvePostableSocialTarget } from "./socialTargets"
@@ -48,7 +48,7 @@ export async function saveReaction({
 	if (reactionType === null) {
 		const deletedRows = await db.delete(reactions).where(ownReactionFilter).returning({ id: reactions.id })
 		if (deletedRows.length > 0) {
-			await clearOwnNews(userId)
+			await clearOwnTopicUpdates(userId)
 			trackEvent("social_reaction_delete", userId, eventProperties)
 		}
 		return { status: "saved", summary: await loadReactionSummary(userId, target) }
@@ -79,7 +79,7 @@ export async function saveReaction({
 			targetWhere: isNotNull(targetColumn),
 			set: { reactionType, updatedAt: now },
 		})
-	await clearOwnNews(userId)
+	await clearOwnTopicUpdates(userId)
 	trackEvent(`social_${toSocialEventTarget(target.kind)}_react`, userId, eventProperties)
 	return { status: "saved", summary: await loadReactionSummary(userId, target) }
 }

@@ -8,9 +8,9 @@ import { restoreRedisClient, stubRedisClient } from "@carlnotes/db/redisClientSt
 import * as redisRateLimits from "@carlnotes/db/redisRateLimits"
 import { toSignedInApp } from "../testSession"
 import * as recap from "../topic/updatesRecap"
-import { clearOwnNews } from "./newsCaches"
 import { newsRoute } from "./newsRoute"
-import * as news from "./readNews"
+import * as news from "./readTopicUpdates"
+import { clearOwnTopicUpdates } from "./topicUpdatesCaches"
 
 // the page every read here returns
 const NEWS_RESULT: TopicUpdatesResponse = { newsEvents: [], podcastEpisodes: [], total: 45, cursor: "window" }
@@ -28,14 +28,14 @@ afterEach(() => {
 })
 
 test("a user's own news needs a session", async () => {
-	const readSpy = spyOn(news, "readNews").mockResolvedValue(NEWS_RESULT)
+	const readSpy = spyOn(news, "readTopicUpdates").mockResolvedValue(NEWS_RESULT)
 	const response = await newsRoute.request("/news")
 	expect(response.status).toBe(401)
 	expect(readSpy).not.toHaveBeenCalled()
 })
 
 test("a read that names no window reads the user's week", async () => {
-	const readSpy = spyOn(news, "readNews").mockResolvedValue(NEWS_RESULT)
+	const readSpy = spyOn(news, "readTopicUpdates").mockResolvedValue(NEWS_RESULT)
 	const response = await toSignedInApp(newsRoute, "news-user-1").request("/news")
 	expect(response.status).toBe(200)
 	expect(await response.json()).toEqual(NEWS_RESULT)
@@ -48,27 +48,27 @@ test("a read that names no window reads the user's week", async () => {
 })
 
 test("a read passes its window, its page, and its cursor on", async () => {
-	const readSpy = spyOn(news, "readNews").mockResolvedValue(NEWS_RESULT)
+	const readSpy = spyOn(news, "readTopicUpdates").mockResolvedValue(NEWS_RESULT)
 	await toSignedInApp(newsRoute, "news-user-2").request("/news?window=hour&page=3&cursor=abc")
 	expect(readSpy.mock.calls[0]?.[0]).toMatchObject({ window: "hour", page: 3, cursor: "abc" })
 })
 
 test("a window the picker does not offer is invalid input", async () => {
-	const readSpy = spyOn(news, "readNews").mockResolvedValue(NEWS_RESULT)
+	const readSpy = spyOn(news, "readTopicUpdates").mockResolvedValue(NEWS_RESULT)
 	const response = await toSignedInApp(newsRoute, "news-user-3").request("/news?window=month")
 	expect(response.status).toBe(400)
 	expect(readSpy).not.toHaveBeenCalled()
 })
 
 test("a cursor the window did not return is invalid input", async () => {
-	spyOn(news, "readNews").mockResolvedValue(null)
+	spyOn(news, "readTopicUpdates").mockResolvedValue(null)
 	const response = await toSignedInApp(newsRoute, "news-user-4").request("/news?cursor=abc")
 	expect(response.status).toBe(400)
 })
 
 test("a visitor reads a profile's news as a visitor", async () => {
 	stubConnectionPool(() => [["profile-user-1"]])
-	const readSpy = spyOn(news, "readNews").mockResolvedValue(NEWS_RESULT)
+	const readSpy = spyOn(news, "readTopicUpdates").mockResolvedValue(NEWS_RESULT)
 	const response = await newsRoute.request("/profiles/profile-user-1/news?window=day")
 	expect(response.status).toBe(200)
 	expect(readSpy.mock.calls[0]?.[0]).toEqual({
@@ -81,14 +81,14 @@ test("a visitor reads a profile's news as a visitor", async () => {
 
 test("a session reads another person's news under its own id", async () => {
 	stubConnectionPool(() => [["profile-user-1"]])
-	const readSpy = spyOn(news, "readNews").mockResolvedValue(NEWS_RESULT)
+	const readSpy = spyOn(news, "readTopicUpdates").mockResolvedValue(NEWS_RESULT)
 	await toSignedInApp(newsRoute, "news-user-5").request("/profiles/profile-user-1/news")
 	expect(readSpy.mock.calls[0]?.[0]).toMatchObject({ profileUserId: "profile-user-1", userId: "news-user-5" })
 })
 
 test("a session in the visitor audience reads a profile's news as a visitor, from the visitor's cache", async () => {
 	stubConnectionPool(() => [["profile-user-1"]])
-	const readSpy = spyOn(news, "readNews").mockResolvedValue(NEWS_RESULT)
+	const readSpy = spyOn(news, "readTopicUpdates").mockResolvedValue(NEWS_RESULT)
 	const cacheSpy = spyOn(redis, "cacheJson")
 	await toSignedInApp(newsRoute, "news-admin-1").request("/profiles/profile-user-1/news?audience=visitor")
 	expect(readSpy.mock.calls[0]?.[0]).toEqual({ profileUserId: "profile-user-1", userId: null, window: "week", page: 1 })
@@ -97,7 +97,7 @@ test("a session in the visitor audience reads a profile's news as a visitor, fro
 
 test("an unknown profile audience is invalid input", async () => {
 	stubConnectionPool(() => [["profile-user-1"]])
-	const readSpy = spyOn(news, "readNews").mockResolvedValue(NEWS_RESULT)
+	const readSpy = spyOn(news, "readTopicUpdates").mockResolvedValue(NEWS_RESULT)
 	const response = await newsRoute.request("/profiles/profile-user-1/news?audience=owner")
 	expect(response.status).toBe(400)
 	expect(readSpy).not.toHaveBeenCalled()
@@ -105,7 +105,7 @@ test("an unknown profile audience is invalid input", async () => {
 
 test("a visitor's first page is cached by the profile and the window for a minute", async () => {
 	stubConnectionPool(() => [["profile-user-1"]])
-	spyOn(news, "readNews").mockResolvedValue(NEWS_RESULT)
+	spyOn(news, "readTopicUpdates").mockResolvedValue(NEWS_RESULT)
 	const cacheSpy = spyOn(redis, "cacheJson")
 	await newsRoute.request("/profiles/profile-user-1/news?window=day")
 	expect(cacheSpy.mock.calls[0]?.[0]).toMatchObject({ key: "visitor-news:profile-user-1:day", ttlMs: 60_000 })
@@ -117,7 +117,7 @@ test("a visitor's first page is cached by the profile and the window for a minut
 
 test("a cached first page returns to the next visitor with no read of the news", async () => {
 	stubConnectionPool(() => [["profile-user-1"]])
-	const readSpy = spyOn(news, "readNews").mockResolvedValue(NEWS_RESULT)
+	const readSpy = spyOn(news, "readTopicUpdates").mockResolvedValue(NEWS_RESULT)
 	await newsRoute.request("/profiles/profile-user-1/news")
 	const response = await newsRoute.request("/profiles/profile-user-1/news")
 	expect(await response.json()).toEqual(NEWS_RESULT)
@@ -126,7 +126,7 @@ test("a cached first page returns to the next visitor with no read of the news",
 
 test("another user's read, a later page, and a read with a cursor are never cached", async () => {
 	stubConnectionPool(() => [["profile-user-1"]])
-	const readSpy = spyOn(news, "readNews").mockResolvedValue(NEWS_RESULT)
+	const readSpy = spyOn(news, "readTopicUpdates").mockResolvedValue(NEWS_RESULT)
 	const cacheSpy = spyOn(redis, "cacheJson")
 
 	// another user's read of the profile, and the person's own later page and read with a cursor
@@ -143,7 +143,7 @@ test("another user's read, a later page, and a read with a cursor are never cach
 
 test("a person's own first page is cached by the person and the window for a minute, on both routes", async () => {
 	stubConnectionPool(() => [["profile-user-1"]])
-	const readSpy = spyOn(news, "readNews").mockResolvedValue(NEWS_RESULT)
+	const readSpy = spyOn(news, "readTopicUpdates").mockResolvedValue(NEWS_RESULT)
 	const cacheSpy = spyOn(redis, "cacheJson")
 	const app = toSignedInApp(newsRoute, "profile-user-1")
 	await app.request("/news?window=day")
@@ -159,13 +159,13 @@ test("a person's own comment shows on their next read, and another reader never 
 	// the person's first page before and after their comment, from a read that sees the comment once it is posted
 	stubConnectionPool(() => [["profile-user-1"]])
 	const commentNews: TopicUpdatesResponse = { ...NEWS_RESULT, total: 46 }
-	const readSpy = spyOn(news, "readNews").mockResolvedValue(NEWS_RESULT)
+	const readSpy = spyOn(news, "readTopicUpdates").mockResolvedValue(NEWS_RESULT)
 	const personApp = toSignedInApp(newsRoute, "profile-user-1")
 	await personApp.request("/news")
 
 	// the comment's write clears the person's copy, so the next read reads the comment
 	readSpy.mockResolvedValue(commentNews)
-	await clearOwnNews("profile-user-1")
+	await clearOwnTopicUpdates("profile-user-1")
 	expect(await (await personApp.request("/news")).json()).toEqual(commentNews)
 
 	// another reader of the person's profile reads for themselves, never from the person's copy
@@ -177,7 +177,7 @@ test("a person's own comment shows on their next read, and another reader never 
 
 test("a profile nobody has reads as missing", async () => {
 	stubConnectionPool(() => [])
-	const readSpy = spyOn(news, "readNews").mockResolvedValue(NEWS_RESULT)
+	const readSpy = spyOn(news, "readTopicUpdates").mockResolvedValue(NEWS_RESULT)
 	const response = await newsRoute.request("/profiles/nobody/news")
 	expect(response.status).toBe(404)
 	expect(readSpy).not.toHaveBeenCalled()
@@ -190,7 +190,7 @@ test("the 121st read inside a minute is rejected as rate limited", async () => {
 		hitCount += 1
 		return { count: hitCount, resetAt: Date.now() + 60_000 }
 	})
-	const readSpy = spyOn(news, "readNews").mockResolvedValue(NEWS_RESULT)
+	const readSpy = spyOn(news, "readTopicUpdates").mockResolvedValue(NEWS_RESULT)
 
 	// the 120th read passes and the 121st is rejected before it reads
 	const app = toSignedInApp(newsRoute, "news-user-6")
@@ -203,7 +203,7 @@ test("the 121st read inside a minute is rejected as rate limited", async () => {
 test("a Team, home and profile expose the same window-wide reel fields through their typed reads", async () => {
 	stubConnectionPool(() => [["person"]])
 	const result = { ...NEWS_RESULT, hasRecentUpdatesVideo: true, recentUpdatesVideoAnchor: "signed-window" }
-	const read = spyOn(news, "readNews").mockResolvedValue(result)
+	const read = spyOn(news, "readTopicUpdates").mockResolvedValue(result)
 	const app = toSignedInApp(newsRoute, "person")
 	for (const path of ["/home/topic-updates", "/profiles/person/topic-updates", "/teams/team/topic-updates"]) {
 		const response = await app.request(path + "?window=hour")
@@ -225,7 +225,7 @@ test.each(["profile", "team"] as const)(
 		let memberCanRead = true
 
 		// The note receives only the fields on the authorized news page and shares no cache across audiences.
-		const read = spyOn(news, "readNews").mockImplementation(async ({ userId }) => ({
+		const read = spyOn(news, "readTopicUpdates").mockImplementation(async ({ userId }) => ({
 			...NEWS_RESULT,
 			newsEvents: [
 				{
@@ -239,7 +239,7 @@ test.each(["profile", "team"] as const)(
 		expect(await (await app.request(path)).json()).toEqual({ recap: "Member topic" })
 		expect(write).toHaveBeenCalledTimes(2)
 		expect(read).toHaveBeenCalledWith({ ...target, userId: "member", window: "day", page: 1 })
-		expect(write).toHaveBeenCalledWith(null, { topicNames: ["Public topic"], findingTitles: ["Visible title"] })
+		expect(write).toHaveBeenCalledWith(null, { topicNames: ["Public topic"], subjectTitles: ["Visible title"] })
 
 		// Revisiting after losing access rechecks the source before returning any stored text.
 		memberCanRead = false

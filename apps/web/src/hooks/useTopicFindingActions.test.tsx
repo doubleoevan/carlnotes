@@ -5,8 +5,8 @@ import { toTestTopicFeedResponse } from "@carlnotes/contracts/topicFeedTestFixtu
 import type { TopicFeedResponse } from "@carlnotes/contracts/topics"
 import type { TopicUpdatesResponse } from "@carlnotes/contracts/topicUpdates"
 import { usePageTopicFeedHandlers, useTopicFindingActions } from "@carlnotes/core/hooks/useTopicFindingActions"
-import { toNewsStoryPage } from "@carlnotes/core/lib/newsStories"
 import { applyTopicFeedChanges, type TopicFindingChange } from "@carlnotes/core/lib/topicFindingChanges"
+import { toTopicUpdatesStoryPage } from "@carlnotes/core/lib/topicUpdatesStories"
 import { act } from "react"
 import { renderTestHook, waitForHook } from "@/lib/hookTestHarness"
 
@@ -99,7 +99,7 @@ test("a stale news read cannot undo a confirmed bookmark or change another reade
 	cleanups.push(harness.close)
 	configureApiClient({ apiBaseUrl: "https://test.example", showError: () => {} })
 	spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 204 }))
-	const page = toNewsStoryPage(1)
+	const page = toTopicUpdatesStoryPage(1)
 	const alice = ["news", "profile", "alice"]
 	const bob = ["news", "profile", "bob"]
 	const stale = Promise.withResolvers<TopicUpdatesResponse>()

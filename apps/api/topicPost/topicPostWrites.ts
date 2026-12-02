@@ -9,7 +9,7 @@ import { clearUnseenCommentMentions, loadTopicPostMentionedUserIds } from "@carl
 import { addViewer } from "@carlnotes/db/viewerCounts"
 import { toUserViewerElement } from "@carlnotes/server/viewerElements"
 import { and, eq, isNull, sql } from "drizzle-orm"
-import { clearOwnNews } from "../news/newsCaches"
+import { clearOwnTopicUpdates } from "../news/topicUpdatesCaches"
 import { settleTopicPostBodyImages } from "./topicPostBodyImages"
 import { loadTopicPostObjectKeys } from "./topicPostObjectKeys"
 import type { TopicPostRow } from "./topicPosts"
@@ -98,7 +98,7 @@ export async function publishTopicPost(topicPostId: string, version: number): Pr
 	// published it
 	if (publishedRow) {
 		void addViewer({ kind: "topicPost", id: topicPostId }, toUserViewerElement(publishedRow.authorUserId))
-		await clearOwnNews(publishedRow.authorUserId)
+		await clearOwnTopicUpdates(publishedRow.authorUserId)
 	}
 	return publishedRow !== undefined
 }
@@ -141,5 +141,5 @@ export async function deleteTopicPost(topicPostId: string): Promise<void> {
 
 	// the deleted Comments' mentions leave each mentioned user's cached read, and the post leaves its author's own news
 	await clearUnseenCommentMentions(mentionedUserIds)
-	await Promise.all(deletedRows.map((deletedRow) => clearOwnNews(deletedRow.authorUserId)))
+	await Promise.all(deletedRows.map((deletedRow) => clearOwnTopicUpdates(deletedRow.authorUserId)))
 }

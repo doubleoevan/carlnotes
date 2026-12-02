@@ -11,7 +11,7 @@ import type {
 import type { TopicPostCard } from "@carlnotes/contracts/topicPosts"
 import { db } from "@carlnotes/db"
 import { toMemberTeamIdsQuery, toTeamTopicFilter } from "@carlnotes/db/memberTeamTopics"
-import { type ProfileReader, toOwnTopicFilter } from "@carlnotes/db/profileReader"
+import { type ProfileReadAccess, toOwnTopicFilter } from "@carlnotes/db/profileReadAccess"
 import { podcastEpisodes, topicVideos } from "@carlnotes/db/schema/podcast"
 import { topicPosts } from "@carlnotes/db/schema/topicPosts"
 import { topics } from "@carlnotes/db/schema/topics"
@@ -26,7 +26,7 @@ import { loadProfileOrderTopicPostRows, toTopicPostCards } from "./topicPost/top
 const PODCAST_EPISODE_CANDIDATE_LIMIT = 500
 
 // whose profile it is, and who reads it
-type LoadProfileTopicRowsOptions = { profileUserId: string; profileReader: ProfileReader }
+type LoadProfileTopicRowsOptions = { profileUserId: string; profileReadAccess: ProfileReadAccess }
 
 // the topics that the profile's cards show, in the profile's order, whose profile it is, and who reads them
 type LoadProfileCardsOptions = {
@@ -229,14 +229,14 @@ function toOwnFeaturePosition(topicRow: typeof topics.$inferSelect, profileUserI
  */
 export function loadProfileTopicRows({
 	profileUserId,
-	profileReader,
+	profileReadAccess,
 }: LoadProfileTopicRowsOptions): Promise<(typeof topics.$inferSelect)[]> {
-	const isPublicOnly = profileReader === "visitor"
+	const isPublicOnly = profileReadAccess === "public"
 	const ledTeamIds = toMemberTeamIdsQuery({ profileUserId, isLeaderOnly: true, isPublicOnly })
 	return loadTopicRowsInProfileOrder({
 		profileUserId,
 		topicFilter: or(
-			toOwnTopicFilter(profileUserId, profileReader),
+			toOwnTopicFilter(profileUserId, profileReadAccess),
 			toTeamTopicFilter({ teamIds: ledTeamIds, isPublicOnly }),
 		),
 	})

@@ -1,5 +1,4 @@
-// the news read: one numbered page of a person's News Events inside a window, the own group first, then their Teams'
-// Topics, then the Topics they follow
+// One page of Topic updates, ordered by the target's own, Team and subscribed groups.
 
 import { toCommentPath, toSocialTargetPath, toTopicPostPath } from "@carlnotes/contracts/seo"
 import { toCommentFirstLine } from "@carlnotes/contracts/socialText"
@@ -10,28 +9,28 @@ import {
 	toTopicPostImageUrls,
 } from "@carlnotes/contracts/topicImages"
 import {
-	NEWS_PAGE_SIZE,
-	NEWS_WINDOW_MILLISECONDS,
 	type NewsEvent,
-	newsWindows,
+	TOPIC_UPDATES_PAGE_SIZE,
+	TOPIC_UPDATES_WINDOW_MILLISECONDS,
 	type TopicUpdatesResponse,
 	type TopicUpdatesWindow,
+	topicUpdatesWindows,
 } from "@carlnotes/contracts/topicUpdates"
-import { type NewsGroup, newsGroups } from "@carlnotes/db/newsTopics"
 import { hasRecentUpdatesVideo } from "@carlnotes/db/recentUpdatesVideoChapters"
 import { toRecentUpdatesVideoAnchor } from "@carlnotes/db/recentUpdatesVideoWindow"
+import { type TopicUpdatesGroup, topicUpdatesGroups } from "@carlnotes/db/topicUpdatesGroups"
 import { loadTopicUpdatesScope, type TopicUpdatesTarget } from "@carlnotes/db/topicUpdatesScope"
 import { z } from "zod"
 import { parseJsonCursor, toJsonCursor } from "../cursors"
 import { loadTopicUpdateFindings } from "../search/findingSearch"
 import { loadNewsEventRows, type NewsEventRow } from "./newsEventRows"
-import { loadNewsPodcastEpisodes } from "./newsPodcastEpisodes"
+import { loadTopicUpdatesPodcastEpisodes } from "./topicUpdatesPodcastEpisodes"
 
 // a window as its first read fixed it: the window, the time that read happened at, and each group's row count. a later
 // page passes it back, so every page of the window reads the same rows. a time later than a day from now is no
 // cursor, which keeps the time inside the dates the database stores
-export const newsCursor = z.object({
-	window: z.enum(newsWindows),
+export const topicUpdatesCursor = z.object({
+	window: z.enum(topicUpdatesWindows),
 	until: z
 		.number()
 		.int()
@@ -47,10 +46,10 @@ export const newsCursor = z.object({
 	]),
 })
 
-type NewsCursor = z.infer<typeof newsCursor>
+type TopicUpdatesCursor = z.infer<typeof topicUpdatesCursor>
 
-// whose news it is, who reads it, the window, the page, and the cursor an earlier page of the window returned
-export type ReadNewsOptions = TopicUpdatesTarget & {
+// The target, reader and window for one page of Topic updates.
+export type ReadTopicUpdatesOptions = TopicUpdatesTarget & {
 	userId: string | null
 	window: TopicUpdatesWindow
 	page: number
@@ -60,20 +59,19 @@ export type ReadNewsOptions = TopicUpdatesTarget & {
 }
 
 /**
- * Reads one numbered page of a person's news, or returns null if the cursor is not one a page of this window returned.
- * The window ends at its first read, so a later page never repeats or skips a row that arrived in between. An admin
- * reads the news as the person reads it.
+ * Reads one page of Topic updates for the target. An invalid cursor returns null.
+ * The first read fixes the window's end so later pages use the same publication window.
  */
-export async function readNews({
+export async function readTopicUpdates({
 	userId,
 	window,
 	page,
 	cursor,
-	pageSize = NEWS_PAGE_SIZE,
+	pageSize = TOPIC_UPDATES_PAGE_SIZE,
 	...target
-}: ReadNewsOptions): Promise<TopicUpdatesResponse | null> {
+}: ReadTopicUpdatesOptions): Promise<TopicUpdatesResponse | null> {
 	// a cursor continues its own window
-	const windowCursor = cursor ? parseJsonCursor(newsCursor, cursor) : null
+	const windowCursor = cursor ? parseJsonCursor(topicUpdatesCursor, cursor) : null
 	if (cursor && windowCursor?.window !== window) {
 		return null
 	}
@@ -89,28 +87,31 @@ export async function readNews({
 	}
 	const { topicIds, readerUserId } = access
 	const until = new Date(windowCursor?.until ?? Date.now())
-	const since = new Date(until.getTime() - NEWS_WINDOW_MILLISECONDS[window])
+	const since = new Date(until.getTime() - TOPIC_UPDATES_WINDOW_MILLISECONDS[window])
 	const groupRead = { topicIds, profileUserId: target.profileUserId ?? null, readerUserId, since, until }
-	const readGroup = (group: NewsGroup, offset: number, limit: number, isWindowCounted: boolean) =>
+	const readGroup = (group: TopicUpdatesGroup, offset: number, limit: number, isWindowCounted: boolean) =>
 		target.teamId && group !== "team"
 			? Promise.resolve([])
 			: loadNewsEventRows({ ...groupRead, group, offset, limit, isWindowCounted })
 
 	// one group's rows from an offset, counted only if the read has no totals yet
-	const loadGroupRows = (group: NewsGroup, offset: number, limit: number): Promise<NewsEventRow[]> =>
+	const loadGroupRows = (group: TopicUpdatesGroup, offset: number, limit: number): Promise<NewsEventRow[]> =>
 		readGroup(group, offset, limit, false)
 
 	// a read with no cursor reads every group from its start, which counts each group. a read with a cursor takes the
 	// totals from it and counts nothing
-	const firstNewsPage = windowCursor
+	const firstTopicUpdatesPage = windowCursor
 		? null
-		: toFirstNewsPage(await Promise.all(newsGroups.map((group) => readGroup(group, 0, pageSize, true))), pageSize)
-	const groupTotals = windowCursor?.groupTotals ?? firstNewsPage?.groupTotals ?? [0, 0, 0]
+		: toFirstTopicUpdatesPage(
+				await Promise.all(topicUpdatesGroups.map((group) => readGroup(group, 0, pageSize, true))),
+				pageSize,
+			)
+	const groupTotals = windowCursor?.groupTotals ?? firstTopicUpdatesPage?.groupTotals ?? [0, 0, 0]
 
 	// the first page is those first rows, and any other page reads from its offset
 	const newsEventRows =
-		firstNewsPage && page === 1
-			? firstNewsPage.newsEventRows
+		firstTopicUpdatesPage && page === 1
+			? firstTopicUpdatesPage.newsEventRows
 			: await loadNewsEventRowsFrom({ offset: (page - 1) * pageSize, groupTotals, pageSize }, loadGroupRows)
 	// recheck availability on a fresh window, including cursors issued before availability was recorded
 	const [findingRows, podcastEpisodes, playable] = await Promise.all([
@@ -118,7 +119,7 @@ export async function readNews({
 			newsEventRows.flatMap((row) => (row.kind === "finding" && row.findingId ? [row.findingId] : [])),
 			userId,
 		),
-		loadNewsPodcastEpisodes(newsEventRows, userId),
+		loadTopicUpdatesPodcastEpisodes(newsEventRows, userId),
 		(target.teamId ? undefined : windowCursor?.v) ??
 			hasRecentUpdatesVideo({ topicIds: Object.values(topicIds).flat(), userId, since, until }),
 	])
@@ -148,14 +149,14 @@ export async function readNews({
 /**
  * Returns the first page from each group's first rows in the groups' order, with each group's row count.
  */
-export function toFirstNewsPage<Row extends { total: number }>(
+export function toFirstTopicUpdatesPage<Row extends { total: number }>(
 	groupRows: Row[][],
-	pageSize = NEWS_PAGE_SIZE,
-): { newsEventRows: Row[]; groupTotals: NewsCursor["groupTotals"] } {
-	const [ownRows = [], teamRows = [], followedRows = []] = groupRows
+	pageSize = TOPIC_UPDATES_PAGE_SIZE,
+): { newsEventRows: Row[]; groupTotals: TopicUpdatesCursor["groupTotals"] } {
+	const [ownRows = [], teamRows = [], subscribedRows = []] = groupRows
 	return {
-		newsEventRows: [...ownRows, ...teamRows, ...followedRows].slice(0, pageSize),
-		groupTotals: [ownRows[0]?.total ?? 0, teamRows[0]?.total ?? 0, followedRows[0]?.total ?? 0],
+		newsEventRows: [...ownRows, ...teamRows, ...subscribedRows].slice(0, pageSize),
+		groupTotals: [ownRows[0]?.total ?? 0, teamRows[0]?.total ?? 0, subscribedRows[0]?.total ?? 0],
 	}
 }
 
@@ -166,15 +167,15 @@ export async function loadNewsEventRowsFrom<Row>(
 	{
 		offset,
 		groupTotals,
-		pageSize = NEWS_PAGE_SIZE,
-	}: { offset: number; groupTotals: NewsCursor["groupTotals"]; pageSize?: number },
-	loadGroupRows: (group: NewsGroup, offset: number, limit: number) => Promise<Row[]>,
+		pageSize = TOPIC_UPDATES_PAGE_SIZE,
+	}: { offset: number; groupTotals: TopicUpdatesCursor["groupTotals"]; pageSize?: number },
+	loadGroupRows: (group: TopicUpdatesGroup, offset: number, limit: number) => Promise<Row[]>,
 ): Promise<Row[]> {
 	const newsEventRows: Row[] = []
 	let groupStart = 0
 
 	// read each group the page reaches, from where the page starts inside it
-	for (const [groupIndex, group] of newsGroups.entries()) {
+	for (const [groupIndex, group] of topicUpdatesGroups.entries()) {
 		const groupTotal = groupTotals[groupIndex] ?? 0
 		const groupOffset = Math.max(0, offset - groupStart)
 		// skip a group the earlier pages finished, and stop reading once the page is full
@@ -237,7 +238,7 @@ export function toNewsEvent(newsEventRow: Omit<NewsEventRow, "total">): NewsEven
 
 // Only a fresh first page can sign a window that has a playable chapter.
 function toWindowAnchor(
-	cursor: NewsCursor | null,
+	cursor: TopicUpdatesCursor | null,
 	playable: boolean,
 	target: TopicUpdatesTarget,
 	userId: string | null,

@@ -36,7 +36,7 @@ import {
 } from "./apiClient"
 
 import { showFailedWrite } from "./clientWrite"
-import { notifyNewsWrite } from "./topicUpdatesClient"
+import { notifyTopicUpdatesWrite } from "./topicUpdatesClient"
 
 // create an invite link for a topic, or for a Topic Post of it, which the link opens once it is accepted. "limited" is
 // the daily invite limit
@@ -291,7 +291,7 @@ export async function sendTopicSubscription(topicId: string, isSubscribed: boole
 		action: "update topic subscription",
 	})
 	if (isSaved) {
-		notifyNewsWrite()
+		notifyTopicUpdatesWrite()
 	}
 }
 
@@ -302,7 +302,7 @@ export async function sendDeleteSubscription(topicId: string): Promise<void> {
 		action: "delete topic subscription",
 	})
 	if (isSaved) {
-		notifyNewsWrite()
+		notifyTopicUpdatesWrite()
 	}
 }
 

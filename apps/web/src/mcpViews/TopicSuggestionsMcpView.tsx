@@ -13,7 +13,7 @@ import { CoffeeLoading } from "@/components/branding/CoffeeLoading"
 import { BackButton } from "@/components/common/BackButton"
 import { Pagination } from "@/components/common/Pagination"
 import { Button } from "@/components/primitives/button"
-import { SearchResultRow } from "@/components/search/SearchResultRow"
+import { TitleAndDetailsRow } from "@/components/search/TitleAndDetailsRow"
 import { TopicSearchResultDetails } from "@/components/search/TopicSearchResultDetails"
 import { TagPill } from "@/components/topic/TagPicker"
 import { TopicMcpView } from "./TopicMcpView"
@@ -218,7 +218,7 @@ function EditableTopicRow({
 }) {
 	const checkboxId = useId()
 	return (
-		<SearchResultRow
+		<TitleAndDetailsRow
 			leading={
 				<label htmlFor={checkboxId} className="-m-3.5 -mt-3 grid size-11 shrink-0 place-items-center">
 					<input

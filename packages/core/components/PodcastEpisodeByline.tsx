@@ -7,16 +7,16 @@ export type PodcastEpisodeBylineTopic = Pick<TopicDetails, "id" | "name" | "owne
 /** The recording credit used in the episode header and the reel. */
 export function PodcastEpisodeByline({
 	topic,
-	Credit,
+	TopicOwnerCredit,
 	TopicLink,
 }: {
 	topic: PodcastEpisodeBylineTopic
-	Credit: ComponentType<{ topic: PodcastEpisodeBylineTopic; label: string }>
+	TopicOwnerCredit: ComponentType<{ topic: PodcastEpisodeBylineTopic; label: string }>
 	TopicLink: ComponentType<{ prefix: string; href: string; name: string }>
 }) {
 	return (
 		<>
-			<Credit topic={topic} label="Recorded by" />
+			<TopicOwnerCredit topic={topic} label="Recorded by" />
 			<TopicLink
 				prefix={topic.teamLink || topic.owner ? "for " : "Coffee Break podcast for "}
 				href={toTopicPath(topic)}

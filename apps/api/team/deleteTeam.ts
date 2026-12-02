@@ -11,7 +11,7 @@ import { and, eq } from "drizzle-orm"
 import { isLeaderRole } from "../authorization"
 import { deleteChatRoomAttachmentRows } from "../chat/roomAttachments"
 import { clearPages, toTeamAvatarCacheTag } from "../edgeCache"
-import { clearOwnNews } from "../news/newsCaches"
+import { clearOwnTopicUpdates } from "../news/topicUpdatesCaches"
 import { loadUsername } from "../usernames"
 import { deactivateTeamTopicSubscriptions, removeTeamMemberInTransaction, toTeamRole } from "./members"
 
@@ -62,7 +62,7 @@ export async function deleteTeam(userId: string, teamId: string): Promise<Delete
 
 	// delete the team's stored objects once the row is gone, clear the caller's own news that showed the team's topics
 	// and the team's page copy, and purge it from the edge
-	await Promise.all([deleteStoredObjects(deletedTeamObjectKeys), clearOwnNews(userId)])
+	await Promise.all([deleteStoredObjects(deletedTeamObjectKeys), clearOwnTopicUpdates(userId)])
 	await purgeDeletedTeamAtEdge(teamId)
 	return { status: "deleted" }
 }
@@ -107,7 +107,7 @@ async function updateTeamLeader(userId: string, teamId: string): Promise<DeleteT
 	}
 
 	// the caller left the team, so clear their cached comment mentions and their own news that showed the team's topics
-	await Promise.all([clearUnseenCommentMentions([userId]), clearOwnNews(userId)])
+	await Promise.all([clearUnseenCommentMentions([userId]), clearOwnTopicUpdates(userId)])
 	return { status: "handedOver", newLeaderUsername: (await loadUsername(newLeaderId)) ?? "" }
 }
 

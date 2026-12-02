@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test"
 import {
 	type RecentUpdatesVideoChapter,
+	toRecentUpdatesVideoChapterCount,
 	toRecentUpdatesVideoChapters,
-	toRecentUpdatesVideoCut,
 	toRecentUpdatesVideoTopicNames,
 } from "@carlnotes/contracts/recentUpdatesVideo"
 import { toChapterPlaylist, toChapterSourceTime } from "./chapterPlaylistPlayer"
@@ -35,9 +35,9 @@ test("the newest playable narration wins and Topic IDs and chapter positions set
 test("a ten-minute cut includes both hosts and keeps a whole oversized first chapter", () => {
 	const full = { ...chapter, endSeconds: 650 }
 	const last = { ...chapter, chapterId: "last", endSeconds: 61 }
-	expect(toRecentUpdatesVideoCut([full, last], 10)).toBe(1)
-	expect(toRecentUpdatesVideoCut([full, last], 0)).toBe(2)
-	expect(toRecentUpdatesVideoCut([{ ...chapter, endSeconds: 760 }, last], 10)).toBe(1)
+	expect(toRecentUpdatesVideoChapterCount([full, last], 10)).toBe(1)
+	expect(toRecentUpdatesVideoChapterCount([full, last], 0)).toBe(2)
+	expect(toRecentUpdatesVideoChapterCount([{ ...chapter, endSeconds: 760 }, last], 10)).toBe(1)
 	const items = toChapterPlaylist(query, {
 		status: "ready",
 		chapters: [full, last],

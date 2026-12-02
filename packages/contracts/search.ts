@@ -253,8 +253,8 @@ const findingSearchRow = searchRowFields.extend({
 
 export type FindingSearchRow = z.infer<typeof findingSearchRow>
 
-/** The age both search and Topic updates display for a Finding, including rows from earlier servers. */
-export function toFindingKeptAt(row: FindingSearchRow): string {
+/** The date used to show a Finding's age. Older search results can supply only the Resource or fetch date. */
+export function toFindingDisplayDate(row: FindingSearchRow): string {
 	return row.keptAt ?? row.date ?? row.finding.fetchedAt
 }
 

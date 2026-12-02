@@ -1,6 +1,6 @@
 import { toAvatarImagePath, toTeamAvatarImagePath } from "@carlnotes/contracts/avatars"
 import type { FindingSearchRow, SearchResultsPage, SearchRow } from "@carlnotes/contracts/search"
-import { toFindingKeptAt } from "@carlnotes/contracts/search"
+import { toFindingDisplayDate } from "@carlnotes/contracts/search"
 import { toCountLabel } from "@carlnotes/contracts/text"
 import type { TopicImageUrls } from "@carlnotes/contracts/topicImages"
 import { toPublishedResultDetails } from "@carlnotes/core/components/PublishedResultRow"
@@ -18,7 +18,7 @@ import { TopicImageLink } from "@/components/topic/TopicImageLink"
 import { TopicNotePopover } from "@/components/topic/TopicNotePopover"
 import { TopicPostInfo } from "@/components/topicPost/TopicPostInfo"
 import { PublishedResultRow, ResultTitleLink } from "./PublishedResultRow"
-import { SearchResultRow } from "./SearchResultRow"
+import { TitleAndDetailsRow } from "./TitleAndDetailsRow"
 import { TopicFindingResultRow } from "./TopicFindingResultRow"
 import { TopicSearchResultDetails } from "./TopicSearchResultDetails"
 
@@ -44,10 +44,10 @@ export function SearchResultsList({ pages, state }: { pages: SearchResultsPage[]
 							key={searchRow.id}
 							finding={searchRow.finding}
 							topic={searchRow.topic}
-							occurredAt={toFindingKeptAt(searchRow)}
+							occurredAt={toFindingDisplayDate(searchRow)}
 							rank={rank}
 							isLast={isLast}
-							latestPodcastEpisode={page.podcastEpisodes.find((episode) => episode.topicId === searchRow.topic.id)}
+							podcastEpisode={page.podcastEpisodes.find((episode) => episode.topicId === searchRow.topic.id)}
 							topicFeedHandlers={state.handlers}
 							isPending={state.pendingChanges.some((change) => change.findingId === searchRow.id)}
 						/>
@@ -94,7 +94,7 @@ function LinkedSearchResultRow({
 		)
 	}
 	return (
-		<SearchResultRow
+		<TitleAndDetailsRow
 			rank={rank}
 			onPress={onPress}
 			titleAside={titleAside}

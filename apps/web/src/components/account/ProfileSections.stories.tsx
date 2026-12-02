@@ -3,7 +3,7 @@
 import { fetchProfileTopicUpdates } from "@carlnotes/client/topicUpdatesClient"
 import { TEST_OWN_PROFILE_TOPICS } from "@carlnotes/contracts/activityTestFixtures"
 import { toTestProfile } from "@carlnotes/contracts/profileTestFixtures"
-import { EMPTY_NEWS_STORY } from "@carlnotes/core/lib/newsStories"
+import { EMPTY_TOPIC_UPDATES_STORY_PAGE } from "@carlnotes/core/lib/topicUpdatesStories"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
 import { fn, mocked } from "storybook/test"
 import { ProfileSections } from "./ProfileSections"
@@ -18,7 +18,7 @@ const meta = {
 	},
 	// the news reads as empty, so no story reaches the api
 	beforeEach: () => {
-		mocked(fetchProfileTopicUpdates).mockResolvedValue(EMPTY_NEWS_STORY)
+		mocked(fetchProfileTopicUpdates).mockResolvedValue(EMPTY_TOPIC_UPDATES_STORY_PAGE)
 	},
 } satisfies Meta<typeof ProfileSections>
 export default meta

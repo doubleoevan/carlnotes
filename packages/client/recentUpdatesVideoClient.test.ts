@@ -1,6 +1,6 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { configureApiClient } from "./apiClient"
-import { fetchRecentUpdatesVideoSource, sendRecentUpdatesVideoPlayed } from "./recentUpdatesVideoClient"
+import { fetchRecentUpdatesVideoMediaUrl, sendRecentUpdatesVideoPlayed } from "./recentUpdatesVideoClient"
 
 afterEach(() => {
 	mock.restore()
@@ -27,7 +27,7 @@ test("the reel accepts a signed audio or film URL and rejects a malformed media 
 	const transport = spyOn(globalThis, "fetch")
 	for (const body of [{ videoUrl: url }, { audioUrl: url }]) {
 		transport.mockResolvedValueOnce(Response.json(body))
-		expect(await fetchRecentUpdatesVideoSource("/api/media", signal)).toBe(url)
+		expect(await fetchRecentUpdatesVideoMediaUrl("/api/media", signal)).toBe(url)
 	}
 
 	// Both kinds of media require a signed HTTPS URL.
@@ -37,6 +37,6 @@ test("the reel accepts a signed audio or film URL and rejects a malformed media 
 		{ audioUrl: "http://storage.example/speech" },
 	]) {
 		transport.mockResolvedValueOnce(Response.json(body))
-		await expect(fetchRecentUpdatesVideoSource("/api/media", signal)).rejects.toThrow()
+		await expect(fetchRecentUpdatesVideoMediaUrl("/api/media", signal)).rejects.toThrow()
 	}
 })

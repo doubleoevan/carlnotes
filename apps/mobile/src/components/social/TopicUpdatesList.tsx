@@ -1,4 +1,4 @@
-import { NEWS_PAGE_SIZE, type NewsEvent, type NewsEventKind } from "@carlnotes/contracts/topicUpdates"
+import { type NewsEvent, type NewsEventKind, TOPIC_UPDATES_PAGE_SIZE } from "@carlnotes/contracts/topicUpdates"
 import {
 	TopicUpdatesList as SharedTopicUpdatesList,
 	type TopicUpdatesListElements,
@@ -41,7 +41,7 @@ import { Button } from "@/components/primitives/button"
 import { Icon } from "@/components/primitives/icon"
 import { Text } from "@/components/primitives/text"
 import { PublishedResultRow, ResultTitleLink } from "@/components/search/PublishedResultRow"
-import { SearchResultRow, SearchResultRowsSkeleton } from "@/components/search/SearchResultRow"
+import { TitleAndDetailsRow, TitleAndDetailsRowsSkeleton } from "@/components/search/TitleAndDetailsRow"
 import { TopicFindingResultRow } from "@/components/search/TopicFindingResultRow"
 import { TopicImageLink } from "@/components/topic/TopicImageLink"
 import { TopicNotePopover } from "@/components/topic/TopicNotePopover"
@@ -71,11 +71,11 @@ export const TOPIC_UPDATES_SKELETON_ELEMENTS: TopicUpdatesSkeletonElements = {
 	Shape: ({ className }) => <View className={cn(SKELETON_SHAPE_CLASS, className)} />,
 }
 
-export const NEWS_LIST_ELEMENTS: TopicUpdatesListElements = {
+export const TOPIC_UPDATES_LIST_ELEMENTS: TopicUpdatesListElements = {
 	Card: ({ children }) => (
 		<View className="self-stretch rounded-lg border border-separator bg-card p-5 shadow-raised">{children}</View>
 	),
-	ReelDialog: TopicVideoDialog,
+	RecentUpdatesVideoDialog: TopicVideoDialog,
 	playButton: {
 		...PODCAST_EPISODE_PLAY_BUTTON_ELEMENTS,
 		Button: function ReelPlayButton(props) {
@@ -109,7 +109,7 @@ export const NEWS_LIST_ELEMENTS: TopicUpdatesListElements = {
 			{picker}
 		</View>
 	),
-	RecapLoading: () => <TopicUpdatesRecapSkeleton {...TOPIC_UPDATES_SKELETON_ELEMENTS} />,
+	RecapSkeleton: () => <TopicUpdatesRecapSkeleton {...TOPIC_UPDATES_SKELETON_ELEMENTS} />,
 	Recap: ({ children }) => (
 		<Text accessibilityLabel={children} className="mb-4 font-display font-normal leading-relaxed tracking-wide">
 			<WordByWordText>{children}</WordByWordText>
@@ -144,9 +144,9 @@ export const NEWS_LIST_ELEMENTS: TopicUpdatesListElements = {
 		</View>
 	),
 	// the rows pulse on their own. the card around them is already loaded
-	Loading: () => (
+	RowsSkeleton: () => (
 		<SkeletonPulse>
-			<SearchResultRowsSkeleton rowCount={NEWS_PAGE_SIZE} />
+			<TitleAndDetailsRowsSkeleton rowCount={TOPIC_UPDATES_PAGE_SIZE} />
 		</SkeletonPulse>
 	),
 	Pagination: ({ label, pageNumber, pageCount, onOpenPage }) => (
@@ -166,9 +166,9 @@ export function TopicUpdatesList(
 	const triggerRef = useRef<ComponentRef<typeof View>>(null)
 	const elements = useMemo<TopicUpdatesListElements>(
 		() => ({
-			...NEWS_LIST_ELEMENTS,
+			...TOPIC_UPDATES_LIST_ELEMENTS,
 			// biome-ignore lint/correctness/noComponentHookFactories: the sheet retains the opening control in the shell
-			ReelDialog: (props) => <TopicVideoDialog {...props} triggerRef={triggerRef} />,
+			RecentUpdatesVideoDialog: (props) => <TopicVideoDialog {...props} triggerRef={triggerRef} />,
 		}),
 		[],
 	)
@@ -205,7 +205,7 @@ function NewsEventRow({
 				occurredAt={newsEvent.occurredAt}
 				rank={rank}
 				isLast={isLast}
-				latestPodcastEpisode={podcastEpisode}
+				podcastEpisode={podcastEpisode}
 				topicFeedHandlers={findingActions.handlers}
 				isPending={findingActions.pendingChanges.some((change) => change.findingId === newsEvent.findingId)}
 			/>
@@ -237,7 +237,7 @@ function NewsEventRow({
 		)
 	}
 	return (
-		<SearchResultRow
+		<TitleAndDetailsRow
 			rank={rank}
 			className={cn(!isLast && "border-b border-dashed border-separator-strong")}
 			onPress={onPress}

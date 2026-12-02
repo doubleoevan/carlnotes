@@ -23,7 +23,7 @@ import {
 	sharedCommentsResponse,
 } from "@carlnotes/contracts/social"
 import { type ApiResponse, apiClient, readApiErrorMessage, readApiResponse } from "./apiClient"
-import { notifyNewsWrite } from "./topicUpdatesClient"
+import { notifyTopicUpdatesWrite } from "./topicUpdatesClient"
 
 // why a write changed nothing: the comment is past its edit time, or the write failed, with Carl's words if the text
 // was rejected or the Terms are waiting
@@ -82,7 +82,7 @@ export async function saveReaction(saveReactionPayload: SaveReactionPayload): Pr
 		}
 
 		// the user's news reads again, and the summary as it stands now
-		notifyNewsWrite()
+		notifyTopicUpdatesWrite()
 		return { status: "saved", summary: (await readApiResponse(reactionSummaryResponse, response)).summary }
 	} catch {
 		return UNSENT_WRITE_FAILURE
@@ -131,7 +131,7 @@ export async function postComment(postCommentPayload: PostCommentPayload): Promi
 		apiClient().api.comments.$post({ json: postCommentPayload }),
 	)
 	if (commentWriteResult.status === "saved") {
-		notifyNewsWrite()
+		notifyTopicUpdatesWrite()
 	}
 	return commentWriteResult
 }
@@ -158,7 +158,7 @@ export async function deleteComment(commentId: string): Promise<DeleteCommentRes
 		}
 
 		// the delete went through, so the news reads again
-		notifyNewsWrite()
+		notifyTopicUpdatesWrite()
 		return await readApiResponse(deleteCommentResponse, response)
 	} catch {
 		return false

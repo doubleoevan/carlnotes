@@ -5,7 +5,7 @@ import type { McpViewData } from "@carlnotes/contracts/mcpViews"
 import { toProfilePageTitle } from "@carlnotes/contracts/profilePage"
 import { toTestProfile } from "@carlnotes/contracts/profileTestFixtures"
 import { toProfilePath, toTeamPath } from "@carlnotes/contracts/seo"
-import { toNewsStoryPage } from "@carlnotes/core/lib/newsStories"
+import { toTopicUpdatesStoryPage } from "@carlnotes/core/lib/topicUpdatesStories"
 import { toMcpViewToolResult, USER_MCP_VIEW_DATA, VISITOR_MCP_VIEW_DATA } from "./mcpViewFixtures"
 import { waitForRecord, withMcpView } from "./mcpViewTestHarness"
 import { type McpViewToolResult, TEST_SITE_URL } from "./mcpViewTestHost"
@@ -21,7 +21,7 @@ const PROFILE_TITLE = toProfilePageTitle(PROFILE.username)
 export function toProfileToolResult({ isOwnProfile = false }: { isOwnProfile?: boolean } = {}): McpViewToolResult {
 	const mcpViewData: McpViewData = isOwnProfile ? USER_MCP_VIEW_DATA : VISITOR_MCP_VIEW_DATA
 	return toMcpViewToolResult({
-		mcpViewData: { ...mcpViewData, profile: { profile: PROFILE, newsPage: toNewsStoryPage(1), isOwnProfile } },
+		mcpViewData: { ...mcpViewData, profile: { profile: PROFILE, newsPage: toTopicUpdatesStoryPage(1), isOwnProfile } },
 	})
 }
 

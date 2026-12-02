@@ -9,7 +9,7 @@ import {
 } from "@carlnotes/contracts/podcastEpisodeTestFixtures"
 import type { ProfilePodcastEpisodeCard, ProfileResponse } from "@carlnotes/contracts/profilePage"
 import { UNTRUSTED_DATA_TAG } from "@carlnotes/models/prompts/write"
-import * as readNews from "../news/readNews"
+import * as readTopicUpdates from "../news/readTopicUpdates"
 import * as profilePageRead from "../profilePageRead"
 import * as profiles from "../profiles"
 import * as mcpViewData from "./mcpViewData"
@@ -46,7 +46,7 @@ const PUBLIC_PROFILE = {
 
 // the profile, an empty week of news, and the MCP view's reads of the caller and the news
 function stubProfile(): ReturnType<typeof spyOn> {
-	spyOn(readNews, "readNews").mockResolvedValue({ newsEvents: [] } as never)
+	spyOn(readTopicUpdates, "readTopicUpdates").mockResolvedValue({ newsEvents: [] } as never)
 	spyOn(mcpViewData, "loadMcpViewSession").mockResolvedValue(null)
 	spyOn(mcpViewData, "loadMcpViewCardPodcastEpisodes").mockResolvedValue([])
 	spyOn(mcpViewData, "loadNewsMcpViewData").mockImplementation(async (_toolCaller, news) => ({

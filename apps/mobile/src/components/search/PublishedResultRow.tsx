@@ -13,11 +13,11 @@ import { toTouchTargetHitSlop } from "@/components/primitives/button"
 import { Icon } from "@/components/primitives/icon"
 import { Text } from "@/components/primitives/text"
 import { TopicImageLink } from "@/components/topic/TopicImageLink"
-import { SearchResultRow } from "./SearchResultRow"
 import { SearchRowTopicLink } from "./SearchRowTopicLink"
+import { TitleAndDetailsRow } from "./TitleAndDetailsRow"
 
 const elements = {
-	Row: SearchResultRow,
+	Row: TitleAndDetailsRow,
 	TitleLink: ResultTitleLink,
 	TopicImageLink,
 	DotSeparatedTexts,
@@ -27,7 +27,7 @@ const elements = {
 	KindIcon: ({ kind }) => (
 		<Icon as={kind === "podcastEpisode" ? Mic : PenLine} className="size-4 text-muted-foreground" />
 	),
-} satisfies PublishedResultDetailsElements & { Row: typeof SearchResultRow; TitleLink: typeof ResultTitleLink }
+} satisfies PublishedResultDetailsElements & { Row: typeof TitleAndDetailsRow; TitleLink: typeof ResultTitleLink }
 
 /** Uses the Topic updates title styling for every linked result. */
 export function ResultTitleLink({ path, title, accessibleLabel }: ResultTitleProps) {

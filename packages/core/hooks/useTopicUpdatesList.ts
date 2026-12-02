@@ -1,9 +1,9 @@
 import type { AnalyticsEventProperties, VisitAnalyticsEvent } from "@carlnotes/contracts/analyticsEvents"
 import type { ProfileAudience } from "@carlnotes/contracts/profiles"
 import {
-	DEFAULT_NEWS_WINDOW,
-	NEWS_PAGE_SIZE,
-	type NewsPlace,
+	DEFAULT_TOPIC_UPDATES_WINDOW,
+	TOPIC_UPDATES_PAGE_SIZE,
+	type TopicUpdatesPlace,
 	type TopicUpdatesResponse,
 	type TopicUpdatesWindow,
 } from "@carlnotes/contracts/topicUpdates"
@@ -15,7 +15,7 @@ type UseTopicUpdatesListOptions = {
 	profileUserId: string | null
 	teamId?: string
 	userId: string | null
-	viewerKey?: string
+	sessionCacheKey?: string
 	// the first page of the first window's news, if it is already read, and that window, the week unless named
 	firstPage?: TopicUpdatesResponse
 	firstWindow?: TopicUpdatesWindow
@@ -30,7 +30,7 @@ type UseTopicUpdatesListOptions = {
 // page buttons do
 type TopicUpdatesList = {
 	// where the list shows: the home, or a profile
-	place: NewsPlace
+	place: TopicUpdatesPlace
 	window: TopicUpdatesWindow
 	// the page shown, from one, and how many pages the window holds
 	pageNumber: number
@@ -56,9 +56,9 @@ export function useTopicUpdatesList({
 	profileUserId,
 	teamId,
 	userId,
-	viewerKey,
+	sessionCacheKey,
 	firstPage,
-	firstWindow = DEFAULT_NEWS_WINDOW,
+	firstWindow = DEFAULT_TOPIC_UPDATES_WINDOW,
 	audience = "user",
 	loadTopicUpdatesPage,
 	captureVisitEvent,
@@ -68,7 +68,7 @@ export function useTopicUpdatesList({
 	const [isExpanded, setIsExpanded] = useState(true)
 
 	// a different list or reader starts at the first page of an open list
-	const scope = JSON.stringify([profileUserId, teamId, viewerKey ?? userId, audience])
+	const scope = JSON.stringify([profileUserId, teamId, sessionCacheKey ?? userId, audience])
 	const [previousScope, setPreviousScope] = useState(scope)
 	if (scope !== previousScope) {
 		setPreviousScope(scope)
@@ -81,7 +81,7 @@ export function useTopicUpdatesList({
 		teamId,
 		profileUserId,
 		userId,
-		viewerKey,
+		sessionCacheKey,
 		window,
 		page: pageNumber,
 		audience,
@@ -93,13 +93,13 @@ export function useTopicUpdatesList({
 	const topicUpdatesPage = topicUpdatesQuery.data
 
 	// what the list's events report: where it shows, and whose profile
-	const place: NewsPlace = teamId ? "team" : profileUserId ? "profile" : "home"
+	const place: TopicUpdatesPlace = teamId ? "team" : profileUserId ? "profile" : "home"
 	const eventProperties = { place, ...(profileUserId ? { profileUserId } : {}) }
 	return {
 		place,
 		window,
 		pageNumber,
-		pageCount: Math.max(1, Math.ceil((topicUpdatesPage?.total ?? 0) / NEWS_PAGE_SIZE)),
+		pageCount: Math.max(1, Math.ceil((topicUpdatesPage?.total ?? 0) / TOPIC_UPDATES_PAGE_SIZE)),
 		topicUpdatesPage,
 		hasRecentUpdatesVideo: topicUpdatesPage?.hasRecentUpdatesVideo === true,
 		hasFailed: topicUpdatesQuery.isError,

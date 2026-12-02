@@ -12,11 +12,11 @@ import { DotSeparatedTexts } from "@/components/common/DotSeparatedTexts"
 import { PodcastEpisodeNumberPill } from "@/components/podcast/PodcastEpisodePill"
 import { PodcastEpisodeVideoButton } from "@/components/podcast/PodcastEpisodeVideoButton"
 import { TopicImageLink } from "@/components/topic/TopicImageLink"
-import { SearchResultRow } from "./SearchResultRow"
 import { SearchRowTopicDetail } from "./SearchRowTopicDetail"
+import { TitleAndDetailsRow } from "./TitleAndDetailsRow"
 
 const elements = {
-	Row: SearchResultRow,
+	Row: TitleAndDetailsRow,
 	TitleLink: ResultTitleLink,
 	TopicImageLink,
 	DotSeparatedTexts,
@@ -27,7 +27,7 @@ const elements = {
 		const Icon = kind === "podcastEpisode" ? Mic : PenLine
 		return <Icon className="size-[18px] shrink-0" aria-label={kind === "podcastEpisode" ? "Podcast episode" : "Post"} />
 	},
-} satisfies PublishedResultDetailsElements & { Row: typeof SearchResultRow; TitleLink: typeof ResultTitleLink }
+} satisfies PublishedResultDetailsElements & { Row: typeof TitleAndDetailsRow; TitleLink: typeof ResultTitleLink }
 
 /** Adapts the shared metadata line to the platform's existing Topic link and playback buttons. */
 export function PublishedResultDetails(props: PublishedResultDetailsProps) {

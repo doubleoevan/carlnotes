@@ -1,5 +1,5 @@
 import type { SearchResultsPage } from "@carlnotes/contracts/search"
-import { toFindingKeptAt } from "@carlnotes/contracts/search"
+import { toFindingDisplayDate } from "@carlnotes/contracts/search"
 import { toPublishedResultDetails } from "@carlnotes/core/components/PublishedResultRow"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { type ComponentProps, type ReactNode, useState } from "react"
@@ -9,8 +9,8 @@ import { TopicPostInfoButton } from "@/components/topicPost/TopicPostInfo"
 import { RESOURCE_LIST_CARD_CLASS } from "@/lib/styleClasses"
 import type { TopicFeedHandlers } from "@/providers/TopicFeedProvider"
 import { PublishedResultRow, ResultTitleLink } from "./PublishedResultRow"
-import { SearchResultRow, SearchResultRowsSkeleton } from "./SearchResultRow"
 import { type LinkedSearchRow, SearchRowLine } from "./SearchRowParts"
+import { TitleAndDetailsRow, TitleAndDetailsRowsSkeleton } from "./TitleAndDetailsRow"
 import { TopicFindingResultRow } from "./TopicFindingResultRow"
 
 // how the page row opens a page: links the caller renders, or buttons that call it back
@@ -56,9 +56,9 @@ export function SearchResultsList({
 								key={`${searchRow.kind}-${searchRow.id}`}
 								finding={searchRow.finding}
 								topic={searchRow.topic}
-								occurredAt={toFindingKeptAt(searchRow)}
+								occurredAt={toFindingDisplayDate(searchRow)}
 								rank={firstRank + index}
-								latestPodcastEpisode={searchPage.podcastEpisodes.find(
+								podcastEpisode={searchPage.podcastEpisodes.find(
 									(podcastEpisode) => podcastEpisode.topicId === searchRow.topic.id,
 								)}
 								topicFeedHandlers={topicFeedHandlers}
@@ -95,7 +95,7 @@ export function toSearchPageRowCount(searchPage: SearchResultsPage, pageNumber: 
 export function SearchResultsSkeleton({ rowCount }: { rowCount: number }) {
 	return (
 		<div aria-hidden="true" className={cn(RESOURCE_LIST_CARD_CLASS, "p-1")}>
-			<SearchResultRowsSkeleton rowCount={rowCount} />
+			<TitleAndDetailsRowsSkeleton rowCount={rowCount} />
 		</div>
 	)
 }
@@ -149,7 +149,7 @@ function LinkedSearchResultRow({ searchRow, rank }: { searchRow: LinkedSearchRow
 		)
 	}
 	return (
-		<SearchResultRow
+		<TitleAndDetailsRow
 			rank={rank}
 			onPress={onPress}
 			titleAside={titleAside}

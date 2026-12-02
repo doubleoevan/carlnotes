@@ -11,8 +11,14 @@ import { useTopicFeedActions } from "@/providers/TopicFeedProvider"
 const elements: TopicFindingResultRowElements = {
 	TopicImage,
 	DotSeparatedTexts,
-	TopicResource: ({ topic, ...props }) => (
-		<TopicResource {...props} topic={topic} isRatable={topic.canRate} isBookmarkable={topic.canBookmark} />
+	TopicResource: ({ topic, podcastEpisode, ...props }) => (
+		<TopicResource
+			{...props}
+			topic={topic}
+			latestPodcastEpisode={podcastEpisode}
+			isRatable={topic.canRate}
+			isBookmarkable={topic.canBookmark}
+		/>
 	),
 }
 

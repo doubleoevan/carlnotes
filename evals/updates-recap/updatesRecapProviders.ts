@@ -5,7 +5,7 @@ import type { ApiProvider, CallApiContextParams, ProviderResponse } from "prompt
 import type { UpdatesRecapCase } from "./updatesRecapCases"
 
 // the variables that a case gives the writer
-export type UpdatesRecapVariables = Pick<UpdatesRecapCase, "topicNames" | "findingTitles">
+export type UpdatesRecapVariables = Pick<UpdatesRecapCase, "topicNames" | "subjectTitles">
 
 // the writer under test. its output is the recap
 export const updatesRecapWriter: ApiProvider = {
@@ -16,6 +16,6 @@ export const updatesRecapWriter: ApiProvider = {
 // write one case's recap through the app's own writer
 async function writeCaseRecap(_renderedPrompt: string, context?: CallApiContextParams): Promise<ProviderResponse> {
 	const updatesRecapVariables = context?.vars as UpdatesRecapVariables
-	const { topicNames, findingTitles } = updatesRecapVariables
-	return { output: await writeUpdatesRecap({ topicNames, findingTitles }) }
+	const { topicNames, subjectTitles } = updatesRecapVariables
+	return { output: await writeUpdatesRecap({ topicNames, subjectTitles }) }
 }

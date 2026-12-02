@@ -1,7 +1,11 @@
 import type { McpViewProfile } from "@carlnotes/contracts/mcpViews"
 import type { ProfileResponse } from "@carlnotes/contracts/profilePage"
 import { toProfilePath, toTeamPath } from "@carlnotes/contracts/seo"
-import { DEFAULT_NEWS_WINDOW, NEWS_PAGE_SIZE, type TopicUpdatesResponse } from "@carlnotes/contracts/topicUpdates"
+import {
+	DEFAULT_TOPIC_UPDATES_WINDOW,
+	TOPIC_UPDATES_PAGE_SIZE,
+	type TopicUpdatesResponse,
+} from "@carlnotes/contracts/topicUpdates"
 import { ProfileHeader, type ProfileHeaderElements } from "@carlnotes/core/components/ProfileHeader"
 import { ProfileSections, type ProfileSectionsElements } from "@carlnotes/core/components/ProfileSections"
 import {
@@ -21,7 +25,7 @@ import { captureVisitEvent } from "@/lib/visitAnalytics"
 import { MCP_VIEW_TOPICS_TABLE_ELEMENTS, McpViewSiteLink } from "./mcpViewElements"
 import { useMcpViewData } from "./mcpViewHost"
 import { MCP_VIEW_PAGE_CARD_ELEMENTS } from "./mcpViewPageCardElements"
-import { MCP_VIEW_NEWS_LIST_ELEMENTS } from "./NewsMcpView"
+import { MCP_VIEW_TOPIC_UPDATES_LIST_ELEMENTS } from "./NewsMcpView"
 
 /**
  * The profile MCP view: a person's Café as the profile page shows it, with the shared header, the week's news from
@@ -92,12 +96,12 @@ function McpViewProfileTopicUpdatesList({
 				profileUserId={profile.userId}
 				userId={userId}
 				firstPage={newsPage}
-				firstWindow={DEFAULT_NEWS_WINDOW}
+				firstWindow={DEFAULT_TOPIC_UPDATES_WINDOW}
 				loadTopicUpdatesPage={async () => newsPage}
 				captureVisitEvent={captureVisitEvent}
-				elements={MCP_VIEW_PROFILE_NEWS_LIST_ELEMENTS}
+				elements={MCP_VIEW_PROFILE_TOPIC_UPDATES_LIST_ELEMENTS}
 			/>
-			{newsPage.total > NEWS_PAGE_SIZE && (
+			{newsPage.total > TOPIC_UPDATES_PAGE_SIZE && (
 				<McpViewSiteLink href={toProfilePath(profile.userId)}>See all on CarlNotes</McpViewSiteLink>
 			)}
 		</>
@@ -136,8 +140,8 @@ const MCP_VIEW_PROFILE_HEADER_ELEMENTS: ProfileHeaderElements = {
 }
 
 // the MCP view's news rows, with no window picker and no page buttons
-const MCP_VIEW_PROFILE_NEWS_LIST_ELEMENTS: TopicUpdatesListElements = {
-	...MCP_VIEW_NEWS_LIST_ELEMENTS,
+const MCP_VIEW_PROFILE_TOPIC_UPDATES_LIST_ELEMENTS: TopicUpdatesListElements = {
+	...MCP_VIEW_TOPIC_UPDATES_LIST_ELEMENTS,
 	WindowPicker: () => null,
 	Pagination: () => null,
 }

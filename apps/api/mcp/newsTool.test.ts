@@ -4,7 +4,7 @@ import type { UnseenCommentMention } from "@carlnotes/contracts/commentMentions"
 import { MCP_VIEW_META_KEY, type McpViewData } from "@carlnotes/contracts/mcpViews"
 import type { NewsEvent, TopicUpdatesResponse } from "@carlnotes/contracts/topicUpdates"
 import { UNTRUSTED_DATA_TAG } from "@carlnotes/models/prompts/write"
-import * as readNewsModule from "../news/readNews"
+import * as readTopicUpdatesModule from "../news/readTopicUpdates"
 import * as commentMentions from "../social/commentMentions"
 import * as mcpViewDataModule from "./mcpViewData"
 import { CONNECT_ACCOUNT_TEXT } from "./results"
@@ -68,20 +68,20 @@ function toNewsHandler(...registeredToolOptions: Parameters<typeof toRegisteredT
 }
 
 test("a visitor reads that an account is needed, and no news is read", async () => {
-	const readNewsSpy = spyOn(readNewsModule, "readNews").mockResolvedValue(NEWS_PAGE)
+	const readTopicUpdatesSpy = spyOn(readTopicUpdatesModule, "readTopicUpdates").mockResolvedValue(NEWS_PAGE)
 	expect(toResultText(await toNewsHandler(VISITOR)({}))).toBe(CONNECT_ACCOUNT_TEXT)
-	expect(readNewsSpy).not.toHaveBeenCalled()
+	expect(readTopicUpdatesSpy).not.toHaveBeenCalled()
 })
 
 test("a user's first page lists the unseen mentions, then the week's first rows, fenced, and marks none seen", async () => {
-	const readNewsSpy = spyOn(readNewsModule, "readNews").mockResolvedValue(NEWS_PAGE)
+	const readTopicUpdatesSpy = spyOn(readTopicUpdatesModule, "readTopicUpdates").mockResolvedValue(NEWS_PAGE)
 	spyOn(commentMentions, "loadUnseenCommentMentions").mockResolvedValue([COMMENT_MENTION])
 	const saveSeenSpy = spyOn(commentMentions, "saveSeenCommentMentions")
 	const mcpViewDataSpy = stubNewsMcpViewData()
 	const toolResult = await toNewsHandler(USER)({})
 
 	// the week's own news of the account, twenty to a page
-	expect(readNewsSpy).toHaveBeenCalledWith({
+	expect(readTopicUpdatesSpy).toHaveBeenCalledWith({
 		profileUserId: "user-1",
 		userId: "user-1",
 		window: "week",
@@ -122,7 +122,7 @@ test("a user's first page lists the unseen mentions, then the week's first rows,
 })
 
 test("a cursor continues its window at the next page with no mentions, and text that is no cursor is refused", async () => {
-	const readNewsSpy = spyOn(readNewsModule, "readNews").mockResolvedValue(NEWS_PAGE)
+	const readTopicUpdatesSpy = spyOn(readTopicUpdatesModule, "readTopicUpdates").mockResolvedValue(NEWS_PAGE)
 	const mentionsSpy = spyOn(commentMentions, "loadUnseenCommentMentions").mockResolvedValue([COMMENT_MENTION])
 	stubNewsMcpViewData()
 	const firstResult = await toNewsHandler(USER)({ window: "hour" })
@@ -131,7 +131,7 @@ test("a cursor continues its window at the next page with no mentions, and text 
 	// the second page reads the same window from its cursor, and reads no mention again
 	mentionsSpy.mockClear()
 	const secondResult = await toNewsHandler(USER)({ window: "hour", cursor: nextCursor })
-	expect(readNewsSpy).toHaveBeenLastCalledWith(
+	expect(readTopicUpdatesSpy).toHaveBeenLastCalledWith(
 		expect.objectContaining({ window: "hour", page: 2, cursor: "window-cursor" }),
 	)
 	expect(mentionsSpy).not.toHaveBeenCalled()
@@ -139,6 +139,6 @@ test("a cursor continues its window at the next page with no mentions, and text 
 
 	// a cursor of another shape is an error, and so is one its window does not accept
 	expect((await toNewsHandler(USER)({ cursor: "not-a-cursor" })).isError).toBe(true)
-	readNewsSpy.mockResolvedValue(null)
+	readTopicUpdatesSpy.mockResolvedValue(null)
 	expect((await toNewsHandler(USER)({ window: "day", cursor: nextCursor })).isError).toBe(true)
 })

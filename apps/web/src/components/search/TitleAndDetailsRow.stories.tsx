@@ -1,22 +1,22 @@
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
 import { Coffee } from "lucide-react"
-import { SearchResultRow } from "./SearchResultRow"
+import { TitleAndDetailsRow } from "./TitleAndDetailsRow"
 import { TopicSearchResultDetails } from "./TopicSearchResultDetails"
 
 const meta = {
 	title: "Search/SearchResultRow",
-	component: SearchResultRowStory,
+	component: TitleAndDetailsRowStory,
 	args: { rank: 1, selected: false },
-} satisfies Meta<typeof SearchResultRowStory>
+} satisfies Meta<typeof TitleAndDetailsRowStory>
 export default meta
 type Story = StoryObj<typeof meta>
 export const Ranked: Story = {}
 export const Selected: Story = { args: { rank: undefined, selected: true } }
 
 // The story builds its checkbox and badge from serializable selection controls.
-function SearchResultRowStory({ rank, selected }: { rank?: number; selected?: boolean }) {
+function TitleAndDetailsRowStory({ rank, selected }: { rank?: number; selected?: boolean }) {
 	return (
-		<SearchResultRow
+		<TitleAndDetailsRow
 			rank={rank}
 			leading={
 				selected && (

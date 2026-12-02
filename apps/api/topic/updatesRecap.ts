@@ -45,11 +45,12 @@ export function loadUpdatesRecap({
 		// with no Finding to write from, only the day's stored recap returns, and no model call runs
 		load: async () => {
 			const updatesFindings = await loadUpdatesFindings()
+			const topicFindingTitles = updatesFindings.flatMap((finding) => finding.title ?? [])
 			const recap =
 				updatesFindings.length > 0
 					? await writeRecapWithinBudget(userId, {
 							topicNames: updatesFindings.map((finding) => finding.topicName),
-							findingTitles: updatesFindings.flatMap((finding) => finding.title ?? []),
+							subjectTitles: topicFindingTitles,
 						})
 					: null
 
@@ -76,7 +77,7 @@ function toUpdatesRecapKey(userId: string, topicId: string | null): string {
 // reserve the recap's largest cost, then write it on the user's own key. a spent budget or a failed call returns null
 export async function writeRecapWithinBudget(
 	userId: string | null,
-	subjects: { topicNames: string[]; findingTitles: string[] },
+	subjects: { topicNames: string[]; subjectTitles: string[] },
 ): Promise<string | null> {
 	try {
 		// Visitors share the budgeted public key. A missing key leaves the list available.

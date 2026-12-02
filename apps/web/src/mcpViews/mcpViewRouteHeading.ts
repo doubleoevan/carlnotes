@@ -1,7 +1,7 @@
 // what the fullscreen brand bar names for a route: its title, and the same page on the site
 import type { McpSearchPage, McpViewData } from "@carlnotes/contracts/mcpViews"
 import { toTopicPath } from "@carlnotes/contracts/seo"
-import { NEWS_TITLE } from "@carlnotes/contracts/topicUpdates"
+import { TOPIC_UPDATES_TITLE } from "@carlnotes/contracts/topicUpdates"
 import { UPDATES_TITLE } from "@carlnotes/contracts/updates"
 import { toTopicPostTitle } from "@carlnotes/core/lib/topicPosts"
 import {
@@ -35,7 +35,7 @@ export function toMcpViewRouteHeading({
 
 	// link the news route to the home, which shows the user's news
 	if (pathname === NEWS_ROUTE_PATH) {
-		return mcpViewData.news ? { title: NEWS_TITLE, href: "/" } : null
+		return mcpViewData.news ? { title: TOPIC_UPDATES_TITLE, href: "/" } : null
 	}
 	// link the search route to its search url and the updates route to the updates page
 	if (pathname === "/search") {

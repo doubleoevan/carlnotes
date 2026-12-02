@@ -84,9 +84,9 @@ the in-place section fixtures. Personal sources stay outside the fetched Source 
   chart that shows it, `useDashboardPage.ts`, a Dashboard page's access, default snapshot, subject, title, and team
   dropdown, which the web page and the mobile app's screen share, `useTeams.ts`, the signed-in user's teams and team
   invites read once per account, `useTopicPostView.ts`, a Topic Post page's view sent once its published Topic Post
-  loads, `useTopicUpdates.ts`, one page of a window of the signed-in user's news or of a profile's, `useTopicUpdatesList.ts`, a
-  news list's window, page, and open state, which a change of the profile's audience resets, `useUpdatesRecap.ts`,
-  the day's recap above the user's own news and the person's recap for an admin on their profile;
+  loads, `useTopicUpdates.ts`, one page of Topic updates for Home, a profile or a Team, and `useTopicUpdatesList.ts`,
+  the list's window, page and open state. A change of profile, Team, session or audience reopens the first page.
+  `useUpdatesRecap.ts` reads the signed-in user's daily Home recap and the selected window's recap on a profile or Team.
   `useServerPagedCards.ts`, a card section the server pages six cards at a time: the page read's page, every page a
   visible page button opens read ahead, and the page shown kept until the page asked for loads, which the home's Your
   topics and new sections and a topic's, a profile's, and a team's Topic Posts share. A section with shorter pages
@@ -495,7 +495,7 @@ adapters and paired stories. Topic and Finding details reuse it without importin
 `personalSourcesConversationStories.ts` supplies fictional platform examples, including unknown destinations and local
 agents without a conversation URL. Both component browsers use the same gallery and expanded-item examples.
 
-`components/SearchResultRow.tsx` shares the rank/leading/title with the control beside it/metadata/action composition
+`components/TitleAndDetailsRow.tsx` shares the rank/leading/title with the control beside it/metadata/action composition
 used by both search lists and the MCP picker. `TopicSearchResultDetails.tsx` shares Topic count formatting and the
 published podcast pill; apps supply controls and platform typography.
 

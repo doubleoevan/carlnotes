@@ -12,24 +12,24 @@ import { updatesRecapResponse } from "@carlnotes/contracts/updates"
 import { apiClient, readApiResponse } from "./apiClient"
 
 // what runs after each of the signed-in user's own writes that their news shows
-const newsWriteListeners = new Set<() => void>()
+const topicUpdatesWriteListeners = new Set<() => void>()
 
 /**
  * Adds what runs after each of the user's own writes that their news shows: a Comment, a reaction, a Topic Post's
  * publish or delete, and a follow or unfollow. Returns the function that removes it.
  */
-export function addNewsWriteListener(listener: () => void): () => void {
-	newsWriteListeners.add(listener)
+export function addTopicUpdatesWriteListener(listener: () => void): () => void {
+	topicUpdatesWriteListeners.add(listener)
 	return () => {
-		newsWriteListeners.delete(listener)
+		topicUpdatesWriteListeners.delete(listener)
 	}
 }
 
 /**
  * Runs every news write listener, after one of the user's own writes that their news shows.
  */
-export function notifyNewsWrite(): void {
-	for (const listener of newsWriteListeners) {
+export function notifyTopicUpdatesWrite(): void {
+	for (const listener of topicUpdatesWriteListeners) {
 		listener()
 	}
 }

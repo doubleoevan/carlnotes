@@ -29,8 +29,8 @@ afterEach(() => {
 
 test("a visitor's tiles take public topics of the person and of public teams that show the membership", async () => {
 	const sentQueries = stubConnectionPool(() => [])
-	await loadProfileTopicRows({ profileUserId: "user-1", profileReader: "visitor" })
-	await loadProfileTopicRows({ profileUserId: "user-1", profileReader: "person" })
+	await loadProfileTopicRows({ profileUserId: "user-1", profileReadAccess: "public" })
+	await loadProfileTopicRows({ profileUserId: "user-1", profileReadAccess: "person" })
 
 	// both reads take the topics the person owns, and the ones that teams they lead own or have shared in
 	for (const sentQuery of sentQueries) {
@@ -57,7 +57,7 @@ test("a visitor's tiles take public topics of the person and of public teams tha
 
 test("an admin's tiles take the person's own private topic only once its Personal sources text is converted", async () => {
 	const sentQueries = stubConnectionPool(() => [])
-	await loadProfileTopicRows({ profileUserId: "user-1", profileReader: "admin" })
+	await loadProfileTopicRows({ profileUserId: "user-1", profileReadAccess: "admin" })
 
 	// the person's own topics, every one but an unconverted private one, and every team's as the person reads them
 	expect(sentQueries[0]?.text).toContain(
@@ -80,7 +80,7 @@ test("the person's own table takes every topic of every team they are an active 
 
 test("topics read the person's own featured items first in their order, then most viewed, most followed, and newest", async () => {
 	const sentQueries = stubConnectionPool(() => [])
-	await loadProfileTopicRows({ profileUserId: "user-1", profileReader: "visitor" })
+	await loadProfileTopicRows({ profileUserId: "user-1", profileReadAccess: "public" })
 
 	// a featured position counts only on a topic the person owns, so a team topic its owner features does not lead
 	const ownFeaturePosition = 'case when "topics"."owner_id" = $14 then "topics"."profile_order" end'
@@ -235,9 +235,9 @@ function stubProfileFilms(): void {
 
 test("a visitor sees a person's films on public topics alone, and the person sees every film", async () => {
 	stubProfileFilms()
-	const visitorTopicRows = await loadProfileTopicRows({ profileUserId: "user-1", profileReader: "visitor" })
+	const visitorTopicRows = await loadProfileTopicRows({ profileUserId: "user-1", profileReadAccess: "public" })
 	const visitorCards = await loadProfileCards({ topicRows: visitorTopicRows, profileUserId: "user-1", userId: null })
-	const ownTopicRows = await loadProfileTopicRows({ profileUserId: "user-1", profileReader: "person" })
+	const ownTopicRows = await loadProfileTopicRows({ profileUserId: "user-1", profileReadAccess: "person" })
 	const ownCards = await loadProfileCards({ topicRows: ownTopicRows, profileUserId: "user-1", userId: "user-1" })
 
 	// the visitor's section holds the public topic's film alone

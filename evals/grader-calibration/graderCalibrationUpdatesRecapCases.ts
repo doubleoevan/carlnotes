@@ -9,7 +9,7 @@ const UPDATES_RECAP_EVAL: CalibratedEval = {
 	evalRubrics: updatesRecapRubrics,
 	material: {
 		topicNames: ["Home espresso", "Rooftop beekeeping"],
-		findingTitles: ["Why light roasts need a finer grind than you think", "Varroa counts after a warm autumn"],
+		subjectTitles: ["Why light roasts need a finer grind than you think", "Varroa counts after a warm autumn"],
 	} satisfies UpdatesRecapVariables,
 }
 

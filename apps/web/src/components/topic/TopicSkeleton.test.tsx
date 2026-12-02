@@ -49,7 +49,7 @@ test("a team's loading state holds its four card sections over its three tables"
 		const card = html.slice(html.indexOf("<section"), html.indexOf("</section>"))
 		expect(card).toContain("Brews News")
 		expect(card).toContain("Brews News window")
-		expect(card).toContain("w-2/3")
+		expect(card).not.toContain("w-2/3")
 		expect(html.indexOf("</section>")).toBeLessThan(html.indexOf('data-slot="accordion-item"'))
 	}
 	expect(teamHtml.match(/data-slot="accordion-item"/g)).toHaveLength(7)

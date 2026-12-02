@@ -10,7 +10,7 @@ import { playTopicVideo, subscribeToTopicVideoPlay, unloadPodcastEpisode } from 
 import {
 	RecentUpdatesVideoPlayer,
 	type RecentUpdatesVideoPlayerElements,
-	type RecentUpdatesVideoPress,
+	type RecentUpdatesVideoRequest,
 } from "./RecentUpdatesVideoPlayer"
 
 // each app's frame, film player, and load states
@@ -33,9 +33,9 @@ export type TopicVideoDialogInput =
 			shouldPlayOnLoad?: boolean
 			startSeconds?: number
 			onClose: () => void
-			press?: never
+			videoRequest?: never
 	  }
-	| { press: RecentUpdatesVideoPress; title: string; onClose: () => void }
+	| { videoRequest: RecentUpdatesVideoRequest; title: string; onClose: () => void }
 
 /**
  * Composes the Video dialog: the player once the podcast episode loads with its film, the loading state, or the
@@ -44,16 +44,16 @@ export type TopicVideoDialogInput =
 export function TopicVideoDialog(props: TopicVideoDialogInput & { elements: TopicVideoDialogElements }) {
 	const { Frame, playlist, Player } = props.elements
 	const [playingEpisode, setPlayingEpisode] = useState<PodcastEpisode | null>(null)
-	const press = props.press
+	const videoRequest = props.videoRequest
 	const requestedId = "podcastEpisodeId" in props ? props.podcastEpisodeId : null
 	// Adopt the already-playing film without fetching, seeking or starting it again.
 	useEffect(
 		() =>
 			subscribeToTopicVideoPlay((episode) => {
-				press?.controller.abort()
+				videoRequest?.controller.abort()
 				setPlayingEpisode((current) => (current || episode.id !== requestedId ? episode : null))
 			}),
-		[press, requestedId],
+		[videoRequest, requestedId],
 	)
 	if (playingEpisode) {
 		return (
@@ -62,10 +62,10 @@ export function TopicVideoDialog(props: TopicVideoDialogInput & { elements: Topi
 			</Frame>
 		)
 	}
-	if (props.press && playlist) {
+	if (props.videoRequest && playlist) {
 		return (
 			<Frame title={props.title} onClose={props.onClose}>
-				<RecentUpdatesVideoPlayer press={props.press} elements={playlist} />
+				<RecentUpdatesVideoPlayer videoRequest={props.videoRequest} elements={playlist} />
 			</Frame>
 		)
 	}

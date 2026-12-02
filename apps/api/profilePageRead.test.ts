@@ -4,11 +4,11 @@
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
 import type { ProfileResponse } from "@carlnotes/contracts/profilePage"
 import type { TopicUpdatesResponse } from "@carlnotes/contracts/topicUpdates"
-import * as profileReader from "@carlnotes/db/profileReader"
+import * as profileReadAccess from "@carlnotes/db/profileReadAccess"
 import { restoreRedisClient, stubRedisClient } from "@carlnotes/db/redisClientStub"
 import { toVisitorProfilePageKey } from "@carlnotes/db/visitorPageCaches"
 import * as monitoring from "@carlnotes/server/monitoring"
-import * as newsCaches from "./news/newsCaches"
+import * as topicUpdatesCaches from "./news/topicUpdatesCaches"
 import { toTestPageHead } from "./pageReadTestFixtures"
 import { profilePageReadRoute, readProfilePageRead } from "./profilePageRead"
 import * as profiles from "./profiles"
@@ -41,7 +41,7 @@ afterEach(() => {
 
 test("a failed news read still returns the profile, with no news, and leaves no copy", async () => {
 	// the news read fails, and its failure is reported
-	spyOn(newsCaches, "readCachedNews").mockRejectedValue(new Error("news is down"))
+	spyOn(topicUpdatesCaches, "readCachedTopicUpdates").mockRejectedValue(new Error("news is down"))
 	const reportErrorSpy = spyOn(monitoring, "reportError").mockImplementation(() => {})
 
 	// the profile and its head return without news, and nothing is stored
@@ -62,7 +62,7 @@ test("a failed news read still returns the profile, with no news, and leaves no 
 })
 
 test("a visitor's read fills the copy, and the next visitor's read loads nothing", async () => {
-	spyOn(newsCaches, "readCachedNews").mockResolvedValue(NEWS)
+	spyOn(topicUpdatesCaches, "readCachedTopicUpdates").mockResolvedValue(NEWS)
 	const visitorOptions = { profileUserId: "person-1", sessionUserId: null, audienceUserId: null }
 	expect((await readProfilePageRead(visitorOptions))?.news).toEqual(NEWS)
 	expect(storedValueByKey.has(toVisitorProfilePageKey("person-1"))).toBe(true)
@@ -71,15 +71,15 @@ test("a visitor's read fills the copy, and the next visitor's read loads nothing
 })
 
 test("an admin reading as the visitor audience is built for that audience and fills no copy", async () => {
-	spyOn(newsCaches, "readCachedNews").mockResolvedValue(NEWS)
+	spyOn(topicUpdatesCaches, "readCachedTopicUpdates").mockResolvedValue(NEWS)
 	await readProfilePageRead({ profileUserId: "person-1", sessionUserId: "admin-1", audienceUserId: null })
 	expect(loadProfileSpy.mock.calls[0]?.[1]).toBeNull()
 	expect(storedValueByKey.has(toVisitorProfilePageKey("person-1"))).toBe(false)
 })
 
 test("the person's own read is built as them and fills no copy", async () => {
-	spyOn(newsCaches, "readCachedNews").mockResolvedValue(NEWS)
-	spyOn(profileReader, "loadProfileReader").mockResolvedValue("person")
+	spyOn(topicUpdatesCaches, "readCachedTopicUpdates").mockResolvedValue(NEWS)
+	spyOn(profileReadAccess, "loadProfileReadAccess").mockResolvedValue("person")
 	const profilePageRead = await readProfilePageRead({
 		profileUserId: "person-1",
 		sessionUserId: "person-1",
@@ -92,8 +92,8 @@ test("the person's own read is built as them and fills no copy", async () => {
 
 test("a signed-in reader of someone else's profile shares the copy with their own news and part", async () => {
 	// the reader reads as a visitor would, blocked the person, and follows one topic
-	const readCachedNewsSpy = spyOn(newsCaches, "readCachedNews").mockResolvedValue(NEWS)
-	spyOn(profileReader, "loadProfileReader").mockResolvedValue("visitor")
+	const readCachedTopicUpdatesSpy = spyOn(topicUpdatesCaches, "readCachedTopicUpdates").mockResolvedValue(NEWS)
+	spyOn(profileReadAccess, "loadProfileReadAccess").mockResolvedValue("public")
 	spyOn(userBlocks, "loadUserBlocksBetween").mockResolvedValue({
 		blockedUserIds: new Set(["person-1"]),
 		userBlockUserIds: new Set(["person-1"]),
@@ -116,7 +116,11 @@ test("a signed-in reader of someone else's profile shares the copy with their ow
 	// the next reader's read loads the profile no more, and the news is each reader's own
 	await readProfilePageRead(readerOptions)
 	expect(loadProfileSpy).toHaveBeenCalledTimes(1)
-	expect(readCachedNewsSpy.mock.calls.map(([newsRead]) => newsRead.userId)).toEqual([null, "reader-1", "reader-1"])
+	expect(readCachedTopicUpdatesSpy.mock.calls.map(([topicUpdatesRead]) => topicUpdatesRead.userId)).toEqual([
+		null,
+		"reader-1",
+		"reader-1",
+	])
 })
 
 // a profile with eight Topic Posts: one full page of six and a second page of two
@@ -136,7 +140,7 @@ async function readProfileRoute(path: string, userId?: string): Promise<ProfileR
 }
 
 test("a profile read that asks for no pages holds every Topic Post, and a paged read holds the page it names", async () => {
-	spyOn(newsCaches, "readCachedNews").mockResolvedValue(NEWS)
+	spyOn(topicUpdatesCaches, "readCachedTopicUpdates").mockResolvedValue(NEWS)
 	loadProfileSpy.mockResolvedValue(PROFILE_WITH_TOPIC_POSTS)
 
 	// the whole list, as a released app reads it
@@ -152,8 +156,8 @@ test("a profile read that asks for no pages holds every Topic Post, and a paged 
 })
 
 test("the person's own paged read holds every Topic Post, because their rank dialog ranks them all", async () => {
-	spyOn(newsCaches, "readCachedNews").mockResolvedValue(NEWS)
-	spyOn(profileReader, "loadProfileReader").mockResolvedValue("person")
+	spyOn(topicUpdatesCaches, "readCachedTopicUpdates").mockResolvedValue(NEWS)
+	spyOn(profileReadAccess, "loadProfileReadAccess").mockResolvedValue("person")
 	loadProfileSpy.mockResolvedValue(PROFILE_WITH_TOPIC_POSTS)
 	const ownProfile = await readProfileRoute("/profiles/person-1/page?paged=1", "person-1")
 	expect(ownProfile.profileTopicPosts).toHaveLength(8)
@@ -161,7 +165,7 @@ test("the person's own paged read holds every Topic Post, because their rank dia
 })
 
 test("a visitor's later page of a profile's Topic Posts is cut from the profile's copy", async () => {
-	spyOn(newsCaches, "readCachedNews").mockResolvedValue(NEWS)
+	spyOn(topicUpdatesCaches, "readCachedTopicUpdates").mockResolvedValue(NEWS)
 	loadProfileSpy.mockResolvedValue(PROFILE_WITH_TOPIC_POSTS)
 	const response = await profilePageReadRoute.request("/profiles/person-1/topic-posts?page=1")
 	expect(await response.json()).toEqual({ topicPosts: [{ id: "post-7" }, { id: "post-8" }], totalCount: 8 })

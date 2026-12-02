@@ -7,7 +7,7 @@ import { AnchorLink } from "@/components/common/AnchorLink"
 import { Text } from "@/components/primitives/text"
 import { TopicByline } from "@/components/topic/TopicByline"
 
-function Credit(props: { topic: PodcastEpisodeBylineTopic; label: string }) {
+function TopicOwnerCredit(props: { topic: PodcastEpisodeBylineTopic; label: string }) {
 	return <TopicByline {...props} isPage />
 }
 function TopicLink({ prefix, href, name }: { prefix: string; href: string; name: string }) {
@@ -25,7 +25,7 @@ function TopicLink({ prefix, href, name }: { prefix: string; href: string; name:
 export function PodcastEpisodeByline({ topic }: { topic: PodcastEpisodeBylineTopic }) {
 	return (
 		<View className="min-w-0 shrink flex-row flex-wrap items-center gap-x-1">
-			<SharedPodcastEpisodeByline topic={topic} Credit={Credit} TopicLink={TopicLink} />
+			<SharedPodcastEpisodeByline topic={topic} TopicOwnerCredit={TopicOwnerCredit} TopicLink={TopicLink} />
 		</View>
 	)
 }

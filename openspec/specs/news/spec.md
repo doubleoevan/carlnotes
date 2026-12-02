@@ -39,11 +39,12 @@ row.
 - **WHEN** two users react to a Finding on a user's Topic inside the window
 - **THEN** the news holds two rows, each linking to that Finding
 
-### Requirement: The news orders own things, then teams' things, then followed Topics
+### Requirement: Home and profile Topic updates order the person's own events, their Teams' events, then followed Topics
 
-The news SHALL hold three groups in this order. The own group is the events on the Topics the person owns, on their
+Home and profile Topic updates SHALL hold three groups in this order. The own group is the events on the Topics the person owns, on their
 Topic Posts, and on their Comments. The team group is the events on the Topics their active Teams hold. The followed
 group is the events on the Topics they subscribe to. An event SHALL show once, in the first group it fits.
+A Team page SHALL list events on the visible Topics that Team owns or holds through a share.
 
 #### Scenario: An older own event leads a newer followed one
 
@@ -286,11 +287,9 @@ with no link made from its text. The row's title SHALL link to the Comment on it
 
 ### Requirement: The news is read in numbered pages of five under a rate limit
 
-A news read SHALL return one numbered page of five rows, the window's total, the Podcast Episodes its rows play, and the
-window's cursor. A read of another page that passes the cursor back SHALL read the window as its first read fixed it,
-SHALL take the window's total from the cursor, and SHALL NOT count the window again, so only a read with no cursor
-counts it. Reads SHALL be limited to 120 a minute for a signed-in user, or for an address for a visitor, and a read past
-the limit SHALL be rejected.
+A news read SHALL return one numbered page of up to five rows, the Podcast Episodes they play, the window's total and
+its cursor. A read with a cursor SHALL use the original window and total. Only a read without a cursor SHALL count the
+window. Each signed-in user or visitor address MAY make up to 120 reads per minute. The server SHALL reject further reads.
 
 #### Scenario: A window is paged
 

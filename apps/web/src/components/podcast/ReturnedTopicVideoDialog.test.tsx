@@ -83,10 +83,10 @@ test("the Video dialog and its film player reach the layout through a dynamic im
 
 test("reel preloads, seeks, stale clips and skips only report the active chapter’s actual playback", async () => {
 	const { RecentUpdatesVideoPlayer } = await import("@carlnotes/core/components/RecentUpdatesVideoPlayer")
-	const { toReelStoryPress } = await import("@carlnotes/core/lib/newsStories")
+	const { toRecentUpdatesVideoStoryRequest } = await import("@carlnotes/core/lib/topicUpdatesStories")
 	const { renderTestHook } = await import("@/lib/hookTestHarness")
-	const story = toReelStoryPress("ready")
-	const press = {
+	const story = toRecentUpdatesVideoStoryRequest("ready")
+	const videoRequest = {
 		...story,
 		fixtureMediaPath: undefined,
 		userId: "reader",
@@ -133,8 +133,8 @@ test("reel preloads, seeks, stale clips and skips only report the active chapter
 		EpisodeLink: ({ href, children }) => <a href={href}>{children}</a>,
 	}
 	const harness = await renderTestHook(
-		() => press,
-		(p) => <RecentUpdatesVideoPlayer press={p} elements={elements} />,
+		() => videoRequest,
+		(p) => <RecentUpdatesVideoPlayer videoRequest={p} elements={elements} />,
 	)
 	const plays = spyOn(playlistClient, "sendRecentUpdatesVideoPlayed").mockResolvedValue(undefined)
 	const consumed = spyOn(findingClient, "sendTopicFindingConsumed").mockResolvedValue(undefined)
@@ -224,7 +224,7 @@ test("reel preloads, seeks, stale clips and skips only report the active chapter
 		await act(async () => seek?.(25))
 		const beforeClose = harness.container.querySelector('[data-chapter="story-chapter"][data-active="true"]')
 		expect(beforeClose).not.toBeNull()
-		press.controller.abort()
+		videoRequest.controller.abort()
 		await act(async () => slots.get("story-chapter")!.onEnded())
 		expect(harness.container.querySelector('[data-active="true"]')).toBe(beforeClose)
 		expect(slots.get("story-chapter")?.seek?.seconds).toBe(6)

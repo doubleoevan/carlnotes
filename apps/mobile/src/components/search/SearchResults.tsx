@@ -20,8 +20,8 @@ import { TopicFindingListCard } from "@/components/topic/TopicFindingList"
 import { TopicHomeActions } from "@/components/topic/TopicHomeActions"
 import { useIsScreenActive } from "@/hooks/useIsScreenActive"
 import { toTypeRoleStyle } from "@/typeRoleStyles"
-import { SearchResultRowsSkeleton } from "./SearchResultRow"
 import { SearchResultsList } from "./SearchResultsList"
+import { TitleAndDetailsRowsSkeleton } from "./TitleAndDetailsRow"
 
 /**
  * Searches the existing API and opens native Topic, Team, Profile, and Finding destinations.
@@ -164,7 +164,7 @@ export function SearchStatus({
 			>
 				<TopicFindingListCard>
 					<SkeletonPulse>
-						<SearchResultRowsSkeleton rowCount={DEFAULT_PAGE_SIZE} />
+						<TitleAndDetailsRowsSkeleton rowCount={DEFAULT_PAGE_SIZE} />
 					</SkeletonPulse>
 				</TopicFindingListCard>
 			</View>

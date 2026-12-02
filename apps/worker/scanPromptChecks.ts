@@ -69,7 +69,7 @@ export async function writeSamplePrompts(): Promise<[string, boolean][]> {
 	})
 	const updatesRecapResult = await buildUpdatesRecapPrompt({
 		topicNames: ["Coffee"],
-		findingTitles: ["Sample"],
+		subjectTitles: ["Sample"],
 	})
 	const dashboardParagraphResult = await buildDashboardParagraphPrompt({
 		summary: { dashboardKind: "topicDashboard", topicCount: 1, findingCount: 2, topicPostCount: 0, viewerCount: 3 },

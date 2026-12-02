@@ -105,6 +105,9 @@ test("the server render holds the first page of the week's news and every Topic 
 		</QueryClientProvider>,
 	)
 
+	// the crawler gets the rows immediately, without a placeholder for a note that needs JavaScript
+	expect(html).not.toContain("mb-4 flex flex-col gap-2 py-1.5")
+
 	// each of the five rows, and each of the fourteen cards, a card off the first page included
 	for (let newsEventNumber = 1; newsEventNumber <= 5; newsEventNumber++) {
 		expect(html).toContain(`News finding ${newsEventNumber}`)

@@ -7,7 +7,7 @@ import type { ComponentType, ReactNode } from "react"
 import { toTimeAgoLabel } from "../lib/chatMessages"
 import { toPodcastEpisodeVideoPill } from "../lib/topicVideoDisplay"
 import type { PodcastEpisodeVideoButtonProps } from "./PodcastEpisodeVideoButton"
-import type { SearchResultRowProps } from "./SearchResultRow"
+import type { TitleAndDetailsRowProps } from "./TitleAndDetailsRow"
 import type { TopicImageLinkProps } from "./TopicImageLink"
 
 export type PublishedResultDetailsProps = {
@@ -76,7 +76,7 @@ export function toPublishedResultDetails(row: PublishedSearchRow): PublishedResu
 }
 
 export type PublishedResultRowProps = PublishedResultDetailsProps &
-	Pick<SearchResultRowProps, "rank" | "onPress" | "titleAside" | "className"> & {
+	Pick<TitleAndDetailsRowProps, "rank" | "onPress" | "titleAside" | "className"> & {
 		label?: string
 		accessibleLabel?: string
 	}
@@ -94,7 +94,7 @@ export function PublishedResultRow({
 	...details
 }: PublishedResultRowProps & {
 	elements: PublishedResultDetailsElements & {
-		Row: ComponentType<SearchResultRowProps>
+		Row: ComponentType<TitleAndDetailsRowProps>
 		TitleLink: ComponentType<ResultTitleProps>
 	}
 }) {

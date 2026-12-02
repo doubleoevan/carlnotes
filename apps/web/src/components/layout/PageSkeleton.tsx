@@ -9,7 +9,7 @@ import { cn } from "@carlnotes/nightshift/classNames"
 import { AccordionSection } from "@/components/common/AccordionSection"
 import { CardsRowSkeleton } from "@/components/common/CardsSection"
 import { Accordion } from "@/components/primitives/accordion"
-import { NEWS_LIST_ELEMENTS, TOPIC_UPDATES_SKELETON_ELEMENTS } from "@/components/social/TopicUpdatesList"
+import { TOPIC_UPDATES_LIST_ELEMENTS, TOPIC_UPDATES_SKELETON_ELEMENTS } from "@/components/social/TopicUpdatesList"
 import { HEADER_TOPIC_IMAGE_CLASS, TOPIC_HEADER_AREA_CLASSES } from "@/lib/pageHeaderClasses"
 import { CARD_CLASS, FLUSH_FIRST_SECTION_CLASS, PAGE_BUTTON_ROW_CLASS, SKELETON_SHAPE_CLASS } from "@/lib/styleClasses"
 
@@ -53,7 +53,7 @@ const PAGE_SKELETON_ELEMENTS: PageSkeletonElements = {
 		</Accordion>
 	),
 	Card: ({ className, children }) => <div className={cn(CARD_CLASS, "flex flex-col", className)}>{children}</div>,
-	News: () => <TopicUpdatesListSkeleton {...TOPIC_UPDATES_SKELETON_ELEMENTS} elements={NEWS_LIST_ELEMENTS} />,
+	News: () => <TopicUpdatesListSkeleton {...TOPIC_UPDATES_SKELETON_ELEMENTS} elements={TOPIC_UPDATES_LIST_ELEMENTS} />,
 	CardsRow: CardsRowSkeleton,
 	// the header image's frame in the topic header's image area
 	HeaderImage: () => (

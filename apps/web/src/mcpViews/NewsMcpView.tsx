@@ -1,5 +1,9 @@
 import { MCP_NEWS_PAGE_SIZE, type McpViewNews } from "@carlnotes/contracts/mcpViews"
-import { NEWS_PAGE_SIZE, type TopicUpdatesResponse, type TopicUpdatesWindow } from "@carlnotes/contracts/topicUpdates"
+import {
+	TOPIC_UPDATES_PAGE_SIZE,
+	type TopicUpdatesResponse,
+	type TopicUpdatesWindow,
+} from "@carlnotes/contracts/topicUpdates"
 import { CommentMentionList, type CommentMentionListElements } from "@carlnotes/core/components/CommentMentionList"
 import {
 	TopicUpdatesList,
@@ -12,7 +16,7 @@ import { setCommentMentions } from "@carlnotes/core/stores/commentMentionStore"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { useEffect, useRef } from "react"
 import { COMMENT_MENTION_LIST_ELEMENTS } from "@/components/social/CommentMentionList"
-import { NEWS_LIST_ELEMENTS, NewsEventRow } from "@/components/social/TopicUpdatesList"
+import { NewsEventRow, TOPIC_UPDATES_LIST_ELEMENTS } from "@/components/social/TopicUpdatesList"
 import { RESOURCE_LIST_CARD_CLASS } from "@/lib/styleClasses"
 import { captureVisitEvent } from "@/lib/visitAnalytics"
 import { MCP_VIEW_TOPIC_POST_INFO_ELEMENTS } from "./mcpViewElements"
@@ -45,7 +49,7 @@ export function NewsMcpView({ news }: { news: McpViewNews }) {
 	// read the window's tool results up to the one that holds the page, each from the cursor of the one before it
 	const loadTopicUpdatesPage: TopicUpdatesPageLoader = async ({ window, page }) => {
 		const toolPages = toolPagesRef.current.get(window) ?? []
-		const toolPageIndex = Math.floor(((page - 1) * NEWS_PAGE_SIZE) / MCP_NEWS_PAGE_SIZE)
+		const toolPageIndex = Math.floor(((page - 1) * TOPIC_UPDATES_PAGE_SIZE) / MCP_NEWS_PAGE_SIZE)
 		let toolPage = toolPages[toolPageIndex]
 		while (!toolPage) {
 			toolPage = await readNewsToolPage(window, toolPages.at(-1)?.nextCursor)
@@ -72,7 +76,7 @@ export function NewsMcpView({ news }: { news: McpViewNews }) {
 				firstWindow={news.window}
 				loadTopicUpdatesPage={loadTopicUpdatesPage}
 				captureVisitEvent={captureVisitEvent}
-				elements={MCP_VIEW_NEWS_LIST_ELEMENTS}
+				elements={MCP_VIEW_TOPIC_UPDATES_LIST_ELEMENTS}
 			/>
 		</>
 	)
@@ -92,7 +96,10 @@ function McpViewNewsEventRow(props: TopicUpdatesListRowProps) {
 }
 
 // the web's elements of the list, with the MCP view's row
-export const MCP_VIEW_NEWS_LIST_ELEMENTS: TopicUpdatesListElements = { ...NEWS_LIST_ELEMENTS, Row: McpViewNewsEventRow }
+export const MCP_VIEW_TOPIC_UPDATES_LIST_ELEMENTS: TopicUpdatesListElements = {
+	...TOPIC_UPDATES_LIST_ELEMENTS,
+	Row: McpViewNewsEventRow,
+}
 
 // the web's elements of the mentions list, with no action that marks a mention seen and no line for an empty list
 const MCP_VIEW_COMMENT_MENTION_LIST_ELEMENTS: CommentMentionListElements = {
@@ -120,6 +127,6 @@ async function readNewsToolPage(window: TopicUpdatesWindow, cursor: string | nul
 
 // one page of the list out of the tool result that holds it
 function toTopicUpdatesListPage({ newsPage }: McpViewNews, page: number): TopicUpdatesResponse {
-	const firstRowIndex = ((page - 1) * NEWS_PAGE_SIZE) % MCP_NEWS_PAGE_SIZE
-	return { ...newsPage, newsEvents: newsPage.newsEvents.slice(firstRowIndex, firstRowIndex + NEWS_PAGE_SIZE) }
+	const firstRowIndex = ((page - 1) * TOPIC_UPDATES_PAGE_SIZE) % MCP_NEWS_PAGE_SIZE
+	return { ...newsPage, newsEvents: newsPage.newsEvents.slice(firstRowIndex, firstRowIndex + TOPIC_UPDATES_PAGE_SIZE) }
 }

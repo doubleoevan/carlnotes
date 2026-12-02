@@ -12,18 +12,18 @@ import { loadPodcastEpisodes } from "../podcast/podcastEpisodeShapes"
 import type { NewsEventRow } from "./newsEventRows"
 
 // what the loader reads of a row: its kind, its Topic, and the Podcast Episode it is about
-type NewsPodcastEpisodeRow = Pick<NewsEventRow, "kind" | "topicId" | "podcastEpisodeId">
+type NewsEventEpisodeFields = Pick<NewsEventRow, "kind" | "topicId" | "podcastEpisodeId">
 
 /**
  * Loads the Podcast Episodes a page's rows play, each once, with its chapters and the reader's progress. The read
  * that returned the rows already left out what the reader may not open.
  */
-export async function loadNewsPodcastEpisodes(
-	newsEventRows: NewsPodcastEpisodeRow[],
+export async function loadTopicUpdatesPodcastEpisodes(
+	newsEventRows: NewsEventEpisodeFields[],
 	userId: string | null,
 ): Promise<PodcastEpisode[]> {
 	// the Podcast Episodes of the page's Podcast Episode rows, and the Topics of its Finding rows
-	const { podcastEpisodeIds, findingTopicIds } = toNewsPodcastEpisodeIds(newsEventRows)
+	const { podcastEpisodeIds, findingTopicIds } = toPodcastEpisodeLookupIds(newsEventRows)
 	const topicIds = [...new Set(newsEventRows.map((newsEventRow) => newsEventRow.topicId))]
 	if (podcastEpisodeIds.length === 0 && findingTopicIds.length === 0) {
 		return []
@@ -65,7 +65,7 @@ export async function loadNewsPodcastEpisodes(
  * Returns the ids of the Podcast Episodes a page's Podcast Episode rows are about, and of the Topics of its Finding
  * rows, each once.
  */
-export function toNewsPodcastEpisodeIds(newsEventRows: NewsPodcastEpisodeRow[]): {
+export function toPodcastEpisodeLookupIds(newsEventRows: NewsEventEpisodeFields[]): {
 	podcastEpisodeIds: string[]
 	findingTopicIds: string[]
 } {

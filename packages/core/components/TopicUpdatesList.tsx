@@ -4,16 +4,16 @@ import type { PodcastEpisode } from "@carlnotes/contracts/podcast"
 import type { ProfileAudience } from "@carlnotes/contracts/profiles"
 import type { RecentUpdatesVideoQuery } from "@carlnotes/contracts/recentUpdatesVideo"
 import {
-	NEWS_FAILED_TEXT,
-	NEWS_PAGE_SIZE,
-	NEWS_TITLE,
-	NEWS_WINDOW_LABELS,
 	type NewsEvent,
-	type NewsPlace,
-	newsWindows,
+	TOPIC_UPDATES_FAILED_TEXT,
+	TOPIC_UPDATES_PAGE_SIZE,
+	TOPIC_UPDATES_TITLE,
+	TOPIC_UPDATES_WINDOW_LABELS,
+	type TopicUpdatesPlace,
 	type TopicUpdatesResponse,
 	type TopicUpdatesWindow,
-	toEmptyNewsText,
+	toEmptyTopicUpdatesText,
+	topicUpdatesWindows,
 } from "@carlnotes/contracts/topicUpdates"
 import type { ComponentType, ReactNode } from "react"
 import { type TopicFindingActions, useTopicFindingActions } from "../hooks/useTopicFindingActions"
@@ -31,7 +31,7 @@ import { applyFindingChanges } from "../lib/topicFindingChanges"
 import { pausePodcastEpisode } from "../stores/podcastEpisodePlayerStore"
 import type { PodcastEpisodePlayButtonElements } from "./PodcastEpisodePlayButton"
 import type { PublishedResultDetailsProps } from "./PublishedResultRow"
-import type { RecentUpdatesVideoPress } from "./RecentUpdatesVideoPlayer"
+import type { RecentUpdatesVideoRequest } from "./RecentUpdatesVideoPlayer"
 import { useTopicVideoDialog } from "./TopicVideoDialogProvider"
 
 // one row as the platform draws it: the News Event, its number in the window, its title, the line under the title,
@@ -55,7 +55,11 @@ export type TopicUpdatesListRowProps = {
 export type TopicUpdatesListElements = {
 	Card: ComponentType<{ children: ReactNode }>
 	playButton?: PodcastEpisodePlayButtonElements
-	ReelDialog?: ComponentType<{ press: RecentUpdatesVideoPress; title: string; onClose: () => void }>
+	RecentUpdatesVideoDialog?: ComponentType<{
+		videoRequest: RecentUpdatesVideoRequest
+		title: string
+		onClose: () => void
+	}>
 	preloadDialog?: () => void
 	Heading: ComponentType<{
 		play?: ReactNode
@@ -64,14 +68,14 @@ export type TopicUpdatesListElements = {
 		onToggle: () => void
 		children: ReactNode
 	}>
-	RecapLoading: ComponentType
+	RecapSkeleton: ComponentType
 	Recap: ComponentType<{ children: string }>
 	WindowPicker: ComponentType<{ label: string; children: ReactNode }>
 	WindowOption: ComponentType<{ isSelected: boolean; onSelect: () => void; children: ReactNode }>
 	List: ComponentType<{ children: ReactNode }>
 	Row: ComponentType<TopicUpdatesListRowProps>
 	Notice: ComponentType<{ onRetry?: () => void; children: ReactNode }>
-	Loading: ComponentType
+	RowsSkeleton: ComponentType
 	Pagination: ComponentType<{
 		label: string
 		pageNumber: number
@@ -87,7 +91,7 @@ type TopicUpdatesListProps = {
 	profileUserId: string | null
 	teamId?: string
 	userId: string | null
-	viewerKey?: string
+	sessionCacheKey?: string
 	// carl's line for the day, which shows above the rows
 	recap?: string | null
 	// the audience used for profile reads
@@ -97,7 +101,7 @@ type TopicUpdatesListProps = {
 	firstWindow?: TopicUpdatesWindow
 	// the read of a page in place of the api's, such as an MCP view's tool call
 	loadTopicUpdatesPage?: TopicUpdatesPageLoader
-	prepareReel?: (query: RecentUpdatesVideoQuery, userId: string | null) => RecentUpdatesVideoPress
+	prepareRecentUpdatesVideo?: (query: RecentUpdatesVideoQuery, userId: string | null) => RecentUpdatesVideoRequest
 	captureVisitEvent: (event: VisitAnalyticsEvent, properties: AnalyticsEventProperties) => void
 	elements: TopicUpdatesListElements
 }
@@ -108,7 +112,7 @@ type TopicUpdatesListProps = {
  */
 export function TopicUpdatesList({
 	recap,
-	prepareReel = prepareRecentUpdatesVideo,
+	prepareRecentUpdatesVideo = startRecentUpdatesVideoRequest,
 	elements,
 	...topicUpdatesListOptions
 }: TopicUpdatesListProps) {
@@ -128,7 +132,7 @@ export function TopicUpdatesList({
 					audience: topicUpdatesListOptions.audience ?? "user",
 				}
 			: null
-	const { ReelDialog, playButton } = elements
+	const { RecentUpdatesVideoDialog, playButton } = elements
 	const allowed = topicUpdatesList.hasRecentUpdatesVideo && !topicUpdatesListOptions.loadTopicUpdatesPage
 	return (
 		<>
@@ -140,7 +144,7 @@ export function TopicUpdatesList({
 					play={
 						allowed &&
 						query &&
-						ReelDialog &&
+						RecentUpdatesVideoDialog &&
 						playButton && (
 							<playButton.Button
 								label="Play Brews News reel"
@@ -148,10 +152,12 @@ export function TopicUpdatesList({
 								size="sm"
 								onPress={() => {
 									elements.preloadDialog?.()
-									const press = prepareReel(query, userId)
+									const videoRequest = prepareRecentUpdatesVideo(query, userId)
 									open({
-										render: (onClose) => <ReelDialog title="Brews News reel" press={press} onClose={onClose} />,
-										release: () => press.controller.abort(),
+										render: (onClose) => (
+											<RecentUpdatesVideoDialog title="Brews News reel" videoRequest={videoRequest} onClose={onClose} />
+										),
+										release: () => videoRequest.controller.abort(),
 									})
 								}}
 							>
@@ -178,7 +184,7 @@ export function TopicUpdatesList({
 					/>
 				)}
 				{topicUpdatesList.isExpanded && (
-					<NewsRows
+					<TopicUpdatesRows
 						topicUpdatesPage={topicUpdatesList.topicUpdatesPage}
 						place={topicUpdatesList.place}
 						window={topicUpdatesList.window}
@@ -194,7 +200,7 @@ export function TopicUpdatesList({
 			{/* the page buttons under the card, for an open list whose window holds more than one page */}
 			{topicUpdatesList.isExpanded && topicUpdatesList.pageCount > 1 && (
 				<Pagination
-					label={`${NEWS_TITLE} pages`}
+					label={`${TOPIC_UPDATES_TITLE} pages`}
 					pageNumber={topicUpdatesList.pageNumber}
 					pageCount={topicUpdatesList.pageCount}
 					onOpenPage={topicUpdatesList.openPage}
@@ -215,12 +221,12 @@ function TopicUpdatesNote({
 	usesPageRead,
 	page,
 	hasFailed,
-	elements: { Recap, RecapLoading },
+	elements: { Recap, RecapSkeleton },
 }: {
 	recap?: string | null
 	targetId: string | null
 	userId: string | null
-	place: NewsPlace
+	place: TopicUpdatesPlace
 	window: TopicUpdatesWindow
 	audience: ProfileAudience
 	usesPageRead: boolean
@@ -237,7 +243,7 @@ function TopicUpdatesNote({
 	if (note) {
 		return <Recap>{note}</Recap>
 	}
-	return needsNote && !hasFailed && (!page || query.isFetching) ? <RecapLoading /> : null
+	return needsNote && !hasFailed && (!page || query.isFetching) ? <RecapSkeleton /> : null
 }
 
 /** The loading and loaded cards place their title, play action and periods in the same header. */
@@ -262,24 +268,24 @@ export function TopicUpdatesHeading({
 			isExpanded={isExpanded}
 			onToggle={onToggle}
 			picker={
-				<WindowPicker label={`${NEWS_TITLE} window`}>
-					{newsWindows.map((newsWindow) => (
+				<WindowPicker label={`${TOPIC_UPDATES_TITLE} window`}>
+					{topicUpdatesWindows.map((newsWindow) => (
 						<WindowOption key={newsWindow} isSelected={newsWindow === window} onSelect={() => onSelect(newsWindow)}>
-							{NEWS_WINDOW_LABELS[newsWindow]}
+							{TOPIC_UPDATES_WINDOW_LABELS[newsWindow]}
 						</WindowOption>
 					))}
 				</WindowPicker>
 			}
 		>
-			{NEWS_TITLE}
+			{TOPIC_UPDATES_TITLE}
 		</Heading>
 	)
 }
 
 // the page read, where the list shows, the window, the page's number, who reads it, and what a retry does
-type NewsRowsProps = {
+type TopicUpdatesRowsProps = {
 	topicUpdatesPage: TopicUpdatesResponse | undefined
-	place: NewsPlace
+	place: TopicUpdatesPlace
 	window: TopicUpdatesWindow
 	pageNumber: number
 	readerUserId: string | null
@@ -289,7 +295,7 @@ type NewsRowsProps = {
 }
 
 // the page's rows, or the line a failed, loading, or empty window shows
-function NewsRows({
+function TopicUpdatesRows({
 	topicUpdatesPage,
 	place,
 	window,
@@ -297,21 +303,21 @@ function NewsRows({
 	readerUserId,
 	hasFailed,
 	onRetry,
-	elements: { List, Row, Notice, Loading },
-}: NewsRowsProps) {
+	elements: { List, Row, Notice, RowsSkeleton },
+}: TopicUpdatesRowsProps) {
 	const findingActions = useTopicFindingActions({ userId: readerUserId, shouldUpdateOptimistically: true })
 	// a window that failed offers a retry, and one still loading shows the platform's placeholder
 	if (!topicUpdatesPage) {
-		return hasFailed ? <Notice onRetry={onRetry}>{NEWS_FAILED_TEXT}</Notice> : <Loading />
+		return hasFailed ? <Notice onRetry={onRetry}>{TOPIC_UPDATES_FAILED_TEXT}</Notice> : <RowsSkeleton />
 	}
 
 	// a window with no News Event shows one line
 	if (topicUpdatesPage.total === 0) {
-		return <Notice>{toEmptyNewsText(window)}</Notice>
+		return <Notice>{toEmptyTopicUpdatesText(window)}</Notice>
 	}
 
 	// each row numbered across the window's pages, as the search results number theirs
-	const firstRank = (pageNumber - 1) * NEWS_PAGE_SIZE + 1
+	const firstRank = (pageNumber - 1) * TOPIC_UPDATES_PAGE_SIZE + 1
 	const now = Date.now()
 	return (
 		<List>
@@ -349,7 +355,10 @@ function NewsRows({
 }
 
 // A press starts preparation while the player dialog loads.
-function prepareRecentUpdatesVideo(query: RecentUpdatesVideoQuery, userId: string | null): RecentUpdatesVideoPress {
+function startRecentUpdatesVideoRequest(
+	query: RecentUpdatesVideoQuery,
+	userId: string | null,
+): RecentUpdatesVideoRequest {
 	pausePodcastEpisode()
 	const controller = new AbortController()
 	const read = fetchRecentUpdatesVideo(query, true, controller.signal)

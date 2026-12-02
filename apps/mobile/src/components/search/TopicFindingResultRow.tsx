@@ -10,7 +10,9 @@ import { TopicResource } from "@/components/topic/TopicResource"
 const elements: TopicFindingResultRowElements = {
 	TopicImage,
 	DotSeparatedTexts,
-	TopicResource: ({ rank, ...props }) => <TopicResource {...props} topicFindingRank={rank} />,
+	TopicResource: ({ rank, podcastEpisode, ...props }) => (
+		<TopicResource {...props} topicFindingRank={rank} latestPodcastEpisode={podcastEpisode} />
+	),
 }
 
 /** Reuses the native Finding sheet and its accessible title trigger. */

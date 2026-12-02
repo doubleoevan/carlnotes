@@ -1,8 +1,8 @@
 // A Play press prepares the reel. Polls and media reads only observe its authorized window.
 import {
 	type RecentUpdatesVideoQuery,
+	recentUpdatesVideoMediaResponse,
 	recentUpdatesVideoResponse,
-	recentUpdatesVideoSource,
 } from "@carlnotes/contracts/recentUpdatesVideo"
 import { fetchApi, readApiResponse } from "./apiClient"
 
@@ -27,12 +27,12 @@ export async function fetchRecentUpdatesVideo(query: RecentUpdatesVideoQuery, pr
 }
 
 /** Resolves an authorized storage URL without forwarding CarlNotes credentials to the storage origin. */
-export async function fetchRecentUpdatesVideoSource(path: string, signal: AbortSignal) {
+export async function fetchRecentUpdatesVideoMediaUrl(path: string, signal: AbortSignal) {
 	const response = await fetchApi(path, { headers: { Accept: "application/json" }, signal })
 	if (!response.ok) {
 		throw new Error("This recording is unavailable")
 	}
-	const file = await readApiResponse(recentUpdatesVideoSource, response)
+	const file = await readApiResponse(recentUpdatesVideoMediaResponse, response)
 	return "videoUrl" in file ? file.videoUrl : file.audioUrl
 }
 

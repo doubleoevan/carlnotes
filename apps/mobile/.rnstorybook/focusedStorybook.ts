@@ -20,7 +20,7 @@ const files = [
 	{ prefix: "team-teamsections", name: "TeamSections", directory: "team", stories: teamStories },
 ]
 
-export function createReelStorybook(storyId: string, theme: string | undefined) {
+export function createFocusedStorybook(storyId: string, theme: string | undefined) {
 	const file = files.find((file) => storyId.startsWith(`${file.prefix}--`))
 	if (!file) {
 		return null

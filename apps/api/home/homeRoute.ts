@@ -16,7 +16,7 @@ import { Hono } from "hono"
 import { toPodcastEpisodeCardsPage, toTopicPostCardsPage } from "../cardPages"
 import { type AppEnv, currentUser } from "../currentUser"
 import { renderedCacheHeaders } from "../edgeCache"
-import { readPageReadNews } from "../pageReadNews"
+import { loadFirstTopicUpdatesPage } from "../loadFirstTopicUpdatesPage"
 import { activeSubscriptionTopicIdQuery } from "../topic/feeds"
 import { loadHomeCardIds } from "./homeCardIds"
 import { toPagedHome } from "./homeNewestPages"
@@ -38,7 +38,9 @@ export const homeRoute = new Hono<AppEnv>()
 		// a user's home built for them, with their news beside it if the query names a window
 		const [homeResponse, news] = await Promise.all([
 			traceRequestStage("home.build", () => loadHome(userId)),
-			newsWindow ? readPageReadNews({ profileUserId: userId, userId, place: "home", window: newsWindow }) : undefined,
+			newsWindow
+				? loadFirstTopicUpdatesPage({ profileUserId: userId, userId, place: "home", window: newsWindow })
+				: undefined,
 		])
 		const pagedHomeResponse = toPagedHome(homeResponse, pageQuery)
 		return context.json(news === undefined ? pagedHomeResponse : { ...pagedHomeResponse, news, homeTopicUpdates: news })

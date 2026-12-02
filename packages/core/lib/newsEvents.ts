@@ -3,7 +3,7 @@
 
 import type { PodcastEpisode } from "@carlnotes/contracts/podcast"
 import { toCountLabel } from "@carlnotes/contracts/text"
-import type { NewsEvent, NewsPlace } from "@carlnotes/contracts/topicUpdates"
+import type { NewsEvent, TopicUpdatesPlace } from "@carlnotes/contracts/topicUpdates"
 import type { TopicVideoDialogSurface } from "@carlnotes/contracts/visitAnalytics"
 import type { PublishedResultDetailsProps } from "../components/PublishedResultRow"
 import { toTimeAgoLabel } from "./chatMessages"
@@ -80,11 +80,14 @@ export function toNewsEventPodcastEpisode(
 	// the Podcast Episode with a chapter that narrates the row's Finding
 	const isFindingChapter = (chapter: PodcastEpisode["chapters"][number]): boolean =>
 		chapter.findingId === newsEvent.findingId
-	return podcastEpisodes.find((podcastEpisode) => podcastEpisode.chapters.some(isFindingChapter)) ?? null
+	const narratingPodcastEpisode = podcastEpisodes.find((podcastEpisode) =>
+		podcastEpisode.chapters.some(isFindingChapter),
+	)
+	return narratingPodcastEpisode ?? null
 }
 
 // the section that a row's Video button reports, by where the news shows
-const NEWS_VIDEO_SURFACES: Record<NewsPlace, TopicVideoDialogSurface> = {
+const TOPIC_UPDATES_VIDEO_SURFACES: Record<TopicUpdatesPlace, TopicVideoDialogSurface> = {
 	home: "home-news",
 	profile: "profile-news",
 	team: "team-news",
@@ -94,7 +97,7 @@ const NEWS_VIDEO_SURFACES: Record<NewsPlace, TopicVideoDialogSurface> = {
 export function toPublishedTopicUpdate(
 	newsEvent: NewsEvent,
 	podcastEpisode: PodcastEpisode | null,
-	place: NewsPlace,
+	place: TopicUpdatesPlace,
 ): PublishedResultDetailsProps | null {
 	if (newsEvent.kind !== "podcastEpisode" && newsEvent.kind !== "topicPost") {
 		return null
@@ -108,6 +111,6 @@ export function toPublishedTopicUpdate(
 		occurredAt: newsEvent.occurredAt,
 		listenerCount: newsEvent.listenerCount,
 		podcastEpisode,
-		videoSurface: NEWS_VIDEO_SURFACES[place],
+		videoSurface: TOPIC_UPDATES_VIDEO_SURFACES[place],
 	}
 }

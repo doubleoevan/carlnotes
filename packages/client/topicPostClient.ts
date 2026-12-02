@@ -30,7 +30,7 @@ import {
 	readPageResponse,
 } from "./apiClient"
 import type { UploadedTopicImage } from "./topicImageClient"
-import { notifyNewsWrite } from "./topicUpdatesClient"
+import { notifyTopicUpdatesWrite } from "./topicUpdatesClient"
 
 /**
  * Fetches one zero-based page of a Topic's Topic Posts as the user may see them, rejecting a failed read.
@@ -108,7 +108,7 @@ export async function publishTopicPost(topicPostId: string): Promise<TopicPostWr
 		apiClient().api["topic-posts"][":id"].publish.$post({ param: { id: topicPostId } }),
 	)
 	if (topicPostWriteResult.status === "saved") {
-		notifyNewsWrite()
+		notifyTopicUpdatesWrite()
 	}
 	return topicPostWriteResult
 }
@@ -123,7 +123,7 @@ export async function deleteTopicPost(topicPostId: string): Promise<boolean> {
 
 		// a deleted post tells the news to read again
 		if (response.ok) {
-			notifyNewsWrite()
+			notifyTopicUpdatesWrite()
 		}
 		return response.ok
 	} catch {

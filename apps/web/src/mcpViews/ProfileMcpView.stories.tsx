@@ -3,7 +3,7 @@
 import { MCP_VIEW_META_KEY, type McpViewData, type McpViewProfile } from "@carlnotes/contracts/mcpViews"
 import { toProfilePageTitle } from "@carlnotes/contracts/profilePage"
 import { toTestProfile } from "@carlnotes/contracts/profileTestFixtures"
-import { toNewsStoryPage } from "@carlnotes/core/lib/newsStories"
+import { toTopicUpdatesStoryPage } from "@carlnotes/core/lib/topicUpdatesStories"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
 import { expect } from "storybook/test"
 import { setMcpViewData } from "./mcpViewHost"
@@ -29,7 +29,11 @@ const OWN_MCP_VIEW_DATA: McpViewData = {
 }
 
 // a person's Café with two public topics, two teams, and the week's first page of news, which has more pages after it
-const PROFILE_STORY: McpViewProfile = { profile: toTestProfile(), newsPage: toNewsStoryPage(1), isOwnProfile: false }
+const PROFILE_STORY: McpViewProfile = {
+	profile: toTestProfile(),
+	newsPage: toTopicUpdatesStoryPage(1),
+	isOwnProfile: false,
+}
 
 const meta = {
 	title: "MCP Apps/MCP views/ProfileMcpView",

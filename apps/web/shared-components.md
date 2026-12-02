@@ -115,7 +115,7 @@ The Personal sources editor has no forwarding setup. Only empty Personal sources
 
 Personal sources conversation links say “Open shared conversation in {platform}”, with the destination platform mark before the launch icon. Nightshift’s `Topic/TopicPersonalSourcesSection` includes `ConversationPlatforms` and individual platform examples. A missing conversation URL renders no link; an unrecognized destination uses the generic chat mark.
 
-`components/search/SearchResultRow.tsx` adapts the core row for search and MCP selection. `TopicSearchResultDetails.tsx` adapts shared viewer/follower metadata and the existing podcast pill. Both have paired native stories; MCP replaces the rank/kind with a checkbox.
+`components/search/TitleAndDetailsRow.tsx` adapts the core row for search and MCP selection. `TopicSearchResultDetails.tsx` adapts shared viewer/follower metadata and the existing podcast pill. Both have paired native stories; MCP replaces the rank/kind with a checkbox.
 
 
 Entity icons use Lucide Coffee for Topics, Mic for Podcast Episodes, and Globe for Findings. The web search kind map, native search rows, Finding summaries, Podcast Episode pills, chapter tags, and podcast feed actions follow this convention. Media-type icons remain specific to files, video, or audio when describing a Source or attachment.

@@ -85,8 +85,8 @@ test("a member's read, and a read that asks for no shared copy, are built for th
 
 test("a Team's updates failure leaves its visible page usable", async () => {
 	stubTeamPageAccess({})
-	const news = await import("../news/readNews")
-	spyOn(news, "readNews").mockRejectedValue(new Error("updates offline"))
+	const news = await import("../news/readTopicUpdates")
+	spyOn(news, "readTopicUpdates").mockRejectedValue(new Error("updates offline"))
 	loadTeamPageSpy.mockResolvedValue({
 		status: "visible",
 		team: { ...TEAM_PAGE, topics: [{ topicId: "topic" }], isPublic: true },

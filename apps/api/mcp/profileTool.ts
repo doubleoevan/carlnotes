@@ -2,9 +2,9 @@
 // the week's news
 
 import type { ProfileResponse } from "@carlnotes/contracts/profilePage"
-import { DEFAULT_NEWS_WINDOW, type TopicUpdatesResponse } from "@carlnotes/contracts/topicUpdates"
+import { DEFAULT_TOPIC_UPDATES_WINDOW, type TopicUpdatesResponse } from "@carlnotes/contracts/topicUpdates"
 import { z } from "zod"
-import { readPageReadNews } from "../pageReadNews"
+import { loadFirstTopicUpdatesPage } from "../loadFirstTopicUpdatesPage"
 import { readProfilePageRead } from "../profilePageRead"
 import { loadProfile } from "../profiles"
 import { loadMcpViewCardPodcastEpisodes, loadMcpViewSession, loadNewsMcpViewData, toMcpViewMeta } from "./mcpViewData"
@@ -54,7 +54,7 @@ export function registerProfileTool({ mcpServer, toolCaller, routeTopicId }: Reg
 			const [{ session, podcastEpisodes, news }, profilePodcastEpisodes] = await Promise.all([
 				newsPage
 					? loadNewsMcpViewData(toolCaller, {
-							window: DEFAULT_NEWS_WINDOW,
+							window: DEFAULT_TOPIC_UPDATES_WINDOW,
 							commentMentions: [],
 							newsPage,
 							nextCursor: null,
@@ -93,7 +93,7 @@ async function readToolProfile(profileUserId: string, userId: string | null): Pr
 	// a user's from the profile's loader and the news caches, together
 	const [profile, newsPage] = await Promise.all([
 		loadProfile(profileUserId, userId),
-		readPageReadNews({ profileUserId, userId }),
+		loadFirstTopicUpdatesPage({ profileUserId, userId }),
 	])
 	return { profile, newsPage }
 }

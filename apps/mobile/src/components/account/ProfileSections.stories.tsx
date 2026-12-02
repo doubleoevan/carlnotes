@@ -1,6 +1,6 @@
 import { TEST_OWN_PROFILE_TOPICS } from "@carlnotes/contracts/activityTestFixtures"
 import { toTestProfile } from "@carlnotes/contracts/profileTestFixtures"
-import { EMPTY_NEWS_STORY } from "@carlnotes/core/lib/newsStories"
+import { EMPTY_TOPIC_UPDATES_STORY_PAGE } from "@carlnotes/core/lib/topicUpdatesStories"
 import type { Meta, StoryObj } from "@storybook/react-native"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { ProfileSections } from "./ProfileSections"
@@ -8,7 +8,7 @@ import { ProfileSections } from "./ProfileSections"
 // a query client whose news for the profile reads as empty, so no story reaches the api
 function toStoryQueryClient(profileUserId: string): QueryClient {
 	const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } })
-	queryClient.setQueryData(["news", profileUserId, null, "week", 1], EMPTY_NEWS_STORY)
+	queryClient.setQueryData(["news", profileUserId, null, "week", 1], EMPTY_TOPIC_UPDATES_STORY_PAGE)
 	return queryClient
 }
 

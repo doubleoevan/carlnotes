@@ -450,7 +450,7 @@ Edit Topic has no Personal sources setup section. Only empty Personal sources co
 
 Personal sources conversation links say “Open shared conversation in {platform}”, with the destination platform mark before the launch icon. Nightshift’s `Topic/TopicPersonalSourcesSection` includes `ConversationPlatforms` and individual platform examples. A missing conversation URL renders no link; an unrecognized destination uses the generic chat mark.
 
-`components/search/SearchResultRow.tsx` and `TopicSearchResultDetails.tsx` adapt the same core row composition and count/podcast formatting used by web search and the MCP picker, retaining native navigation, font-scaled ranks, and separators. Both have on-device stories.
+`components/search/TitleAndDetailsRow.tsx` and `TopicSearchResultDetails.tsx` adapt the same core row composition and count/podcast formatting used by web search and the MCP picker, retaining native navigation, font-scaled ranks, and separators. Both have on-device stories.
 
 
 Entity icons use Lucide Coffee for Topics, Mic for Podcast Episodes, NotebookPen for Topic Posts, and Globe for Findings. The web search kind map, native search rows, Finding summaries, Podcast Episode pills, chapter tags, and podcast feed actions follow this convention. Media-type icons remain specific to files, video, or audio when describing a Source or attachment.
@@ -520,8 +520,8 @@ The Feed keeps its mobile startup behavior. The Topic image adapter maps first-p
 
 `components/podcast/ChapterPlaylistSlot.tsx` adapts the shared reel player to two Expo video views with embedded captions. A development Nightshift link may select a story by its catalog ID, for example `carlnotes://storybook?story=podcast-topicvideodialog--reel-clips-only`.
 
-Direct Nightshift links for the reel, chapter button, user menu and Team updates use `.rnstorybook/reelStorybook.ts`. The selected story and theme travel in the `/storybook` query.
+Direct Nightshift links for the reel, chapter button, user menu and Team updates use `.rnstorybook/focusedStorybook.ts`. The selected story and theme travel in the `/storybook` query.
 
 `src/useTopicVideoPlayer.ts` shares one Expo film player between the episode page and the open film sheet as navigation moves its view.
 
-Search and Brews News render Findings with the same `TopicFindingResultRow` and load their lists with `SearchResultRowsSkeleton`. Episodes and Topic Posts share the complete `PublishedResultRow` with Topic updates. The thumbnail and title of a Finding open its Topic Finding popup. The film and audio pills have independent actions.
+Search and Brews News render Findings with the same `TopicFindingResultRow` and load their lists with `TitleAndDetailsRowsSkeleton`. Episodes and Topic Posts share the complete `PublishedResultRow` with Topic updates. The thumbnail and title of a Finding open its Topic Finding popup. The film and audio pills have independent actions.

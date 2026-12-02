@@ -133,9 +133,9 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   teams' on a profile and those of the team's topics on a team. It also reads the person's own All Topics table, their
   topics and those of every team they are on. A visitor sees a team's topics only through a public team that shows the
   person's membership, and a private topic another member owns stays out until its Personal sources text is converted.
-  `packages/db/memberTeamTopics.ts` holds that membership query and topic filter, which `packages/db/newsTopics.ts` shares.
-  `packages/db/profileReader.ts` decides who reads a profile, the person, an admin, or a visitor, and filters the person's own
-  topics for each: an admin reads all but a private topic whose Personal sources text is not converted.
+  `packages/db/memberTeamTopics.ts` holds that membership query and topic filter, which `packages/db/topicUpdatesGroups.ts` shares.
+  `packages/db/profileReadAccess.ts` distinguishes the profile owner's access, an admin's access and the public view.
+  An admin reads all of the person's own Topics except a private Topic whose Personal sources text is not converted.
   `topic/topicOwners.ts` reads each table row's owner and team for the Owner column. On a profile only the person's own
   featured items count. Each featured row leads, then one podcast episode and one Topic Post of each other topic. A
   profile lists every Topic Post of its person after the featured items, newest first, in `profileTopicPosts`, and an
@@ -177,7 +177,7 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   `PageHead`, which the page reads return, and `GET /api/invites/:token/head`, the one head route left.
   `share/pageHeadBuilders.ts` builds each head from a page's preview with no read of its own.
 - The page reads, one request per page with its head: `profilePageRead.ts` (`GET /api/profiles/:userId/page`, with the
-  first news page through `pageReadNews.ts`, which returns null on its own failure), `topic/topicPageRead.ts` (`GET
+  first news page through `loadFirstTopicUpdatesPage.ts`, which returns null on its own failure), `topic/topicPageRead.ts` (`GET
   /api/topics/:id/page`), `podcast/podcastEpisodePageRead.ts` (`GET
   /api/topics/:id/episodes/:season/:episodeNumber/page`), `topicPost/topicPostPageRead.ts` (`GET
   /api/topic-posts/:id/page`), `team/teamPageRead.ts` (`GET /api/teams/:id/page`), and `dashboard/dashboardPageRead.ts`
@@ -312,22 +312,19 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   home's caches and purges its author's profile page). `topicPostsRoute.test.ts` and `topicPostEditsRoute.test.ts`, the
   published edits, share the draft and the stubbed reads and writes in `topicPostsRouteTestFixtures.ts`.
 - `topic/findingsRoute.ts` serves Finding previews, ratings, bookmarks, views and feedback. Search and Brews News use the same Finding read and permissions for their popup rows.
-- `news/` — a person's news: `newsRoute.ts` (`GET /api/news`, the signed-in user's own, and `GET
-  /api/profiles/:userId/news`, a profile's as anyone may read it, or as a visitor with the optional
-  `audience=visitor` query, both under the social read limit), `newsCaches.ts` (the news caches: a window's first page of a
-  profile that every visitor shares for 60 seconds under `visitor-news:`, and a person's own first page of each window
-  for 60 seconds under `own-news:`, never read by another reader, which `clearOwnNews` deletes in one delete after the
-  person's own Comment, reaction, Topic Post publish or delete, and follow or unfollow), `readNews.ts` (one numbered
-  page of a window, whose first read fixes the window's end and each group's row count in the cursor that a later page
-  passes back, so a read with a cursor counts nothing, read whole by the person and an admin), `packages/db/newsTopics.ts` (the
-  Topic ids of the three groups in order: the person's own Topics, their Teams' Topics, and the Topics they follow, each
-  Topic in the first group that holds it, narrowed for anyone else to the person's public rows), `newsEventRows.ts` (one
-  group's Podcast Episodes, Topic Posts, Comments, reactions, and Findings inside the window, newest first. the own
-  group's Comments, reactions, and Topic Posts keep their filter and read only the candidate ids that index reads inside
-  the window find from the person's Topics, Topic Posts, and Comments, which `newsCandidateIds.ts` reads),
-  `newsEventColumns.ts` (the one set of columns every kind of row selects, so the six reads union together), and
-  `newsPodcastEpisodes.ts` (the Podcast Episodes that a page's rows play). `bun run smoke:news` runs `news.smoke.ts` and the Team visibility, chapter selection and query plan checks in `recentUpdatesVideoSmoke.ts`
-  against the dev database over the people, Teams, Topics, and events that `newsSmokeFixtures.ts` seeds.
+- `news/` serves Topic updates for Home, profiles and Teams. `newsRoute.ts` also serves the released `GET /api/news`
+  and `GET /api/profiles/:userId/news` routes. A profile accepts `audience=visitor` for a public preview.
+  `topicUpdatesCaches.ts` caches the first page of each window for 60 seconds. Visitors share a profile's
+  `visitor-news:` entry. A person's own page uses `own-news:` on their profile and `home-topic-updates:` on Home.
+  `clearOwnTopicUpdates` clears those entries after a Comment, reaction, Topic Post publish or delete, or subscription change.
+  `readTopicUpdates.ts` reads one page. Its first read fixes the window's end and each group's row count in the cursor.
+  `packages/db/topicUpdatesGroups.ts` groups accessible Topics by ownership, Team membership, then subscription.
+  Each Topic belongs to the first group that contains it. `newsEventRows.ts` reads the group's Podcast Episodes,
+  Topic Posts, Comments, reactions and Findings newest first. `newsCandidateIds.ts` finds candidates for the own
+  group's Comments, reactions and Topic Posts. `newsEventColumns.ts` supplies the columns for the combined rows.
+  `topicUpdatesPodcastEpisodes.ts` reads the Podcast Episodes those rows play. `bun run smoke:news` uses the dev database and
+  the records from `newsSmokeFixtures.ts`. It checks the rows in `news.smoke.ts` and Team visibility, playable
+  chapters and query plans in `recentUpdatesVideoSmoke.ts`.
 - `status/` — the status reads a page's poll sends in place of its page: `statusReadsRoute.ts`
   (`GET /api/status/episodes/:id/topic-video`, a film's status, `GET /api/status/topic-posts/:id/discussion`, a Topic
   Post's newest discussion status, and `GET /api/status/topics/:id/scan`, a Topic's latest Scan with its found and kept
@@ -798,7 +795,7 @@ Topic Posts beyond `topicPost/topicPostsRoute.ts`: `topicPost/topicPostResponse.
 holds its Topic's image and its newest discussion's time for the post's info popup. `topicPost/topicPostViewerCounts.ts`
 counts a view of a Topic Post's page, into its viewer count and the day's daily counts, for a sender who may read the
 Topic Post, and reads its viewer count for the page. `news/newsEventRows.ts` reads a person's own published Topic Posts
-into the own group of their news, on any Topic the reader may open, and `news/readNews.ts` gives a published Topic
+into the own group of their news, on any Topic the reader may open, and `news/readTopicUpdates.ts` gives a published Topic
 Post's row the post's id and the post's own image. `topicPost/topicPostImagesRoute.ts` serves one file of a Topic Post's
 image at the post's current hash to whoever may see its topic, and takes an editor's regenerate and upload, for the
 post's author and whoever holds `topicPost:editImage` on its topic. A regenerate counts against the same monthly quota

@@ -1,4 +1,4 @@
-// the news: the News Events on a person's Topics inside a window of time, read in pages
+// Topic updates list a window's News Events in pages on Home, profiles and Teams.
 import { z } from "zod"
 import { reactionTypes } from "./enums"
 import { findingSearchTopic, topicFinding } from "./findings"
@@ -6,36 +6,40 @@ import { podcastEpisode } from "./podcast"
 import { profileQuery } from "./profiles"
 import { topicImageUrls } from "./topicImages"
 
-// the windows a news read covers, measured back from the request, in the order the picker offers them
-export const newsWindows = ["week", "day", "hour"] as const
+// The Topic updates windows in picker order.
+export const topicUpdatesWindows = ["week", "day", "hour"] as const
 
-export type TopicUpdatesWindow = (typeof newsWindows)[number]
+export type TopicUpdatesWindow = (typeof topicUpdatesWindows)[number]
 export type TopicUpdatesPageQuery = { window: TopicUpdatesWindow; page: number; cursor?: string }
 
 // the window of a read that names none
-export const DEFAULT_NEWS_WINDOW: TopicUpdatesWindow = "week"
+export const DEFAULT_TOPIC_UPDATES_WINDOW: TopicUpdatesWindow = "week"
 
 // how far back each window reaches, in milliseconds
-export const NEWS_WINDOW_MILLISECONDS: Record<TopicUpdatesWindow, number> = {
+export const TOPIC_UPDATES_WINDOW_MILLISECONDS: Record<TopicUpdatesWindow, number> = {
 	week: 7 * 24 * 60 * 60_000,
 	day: 24 * 60 * 60_000,
 	hour: 60 * 60_000,
 }
 
 // each window as the picker names it
-export const NEWS_WINDOW_LABELS: Record<TopicUpdatesWindow, string> = { week: "Week", day: "Day", hour: "Hour" }
+export const TOPIC_UPDATES_WINDOW_LABELS: Record<TopicUpdatesWindow, string> = {
+	week: "Week",
+	day: "Day",
+	hour: "Hour",
+}
 
-// the news's title on the signed-in home and on a profile page
-export const NEWS_TITLE = "Brews News"
+// The title shown on Home, profiles and Teams.
+export const TOPIC_UPDATES_TITLE = "Brews News"
 
-// how many rows one page of the news holds
-export const NEWS_PAGE_SIZE = 5
+// The number of News Events on each page.
+export const TOPIC_UPDATES_PAGE_SIZE = 5
 
 // what a list that failed to load reads as
-export const NEWS_FAILED_TEXT = "Carl couldn't get the news. He'll try again if you ask."
+export const TOPIC_UPDATES_FAILED_TEXT = "Carl couldn't get the news. He'll try again if you ask."
 
-// where a news list shows, which its events report
-export type NewsPlace = "home" | "profile" | "team"
+// The surface that opened the Topic updates list.
+export type TopicUpdatesPlace = "home" | "profile" | "team"
 
 // the kinds of News Event, in the order that rows of one time read
 export const newsEventKinds = ["podcastEpisode", "topicPost", "comment", "reaction", "finding"] as const
@@ -94,12 +98,12 @@ export const topicUpdatesResponse = z.object({
 export type TopicUpdatesResponse = z.infer<typeof topicUpdatesResponse>
 
 // the most pages a news read opens, far past what a week of one person's Topics holds
-const NEWS_MAX_PAGE = 10_000
+const TOPIC_UPDATES_MAX_PAGE = 10_000
 
 // a news read's query: the window, the page, and the cursor an earlier page of the window returned
-export const newsQuery = z.object({
-	window: z.enum(newsWindows).default(DEFAULT_NEWS_WINDOW),
-	page: z.coerce.number().int().min(1).max(NEWS_MAX_PAGE).default(1),
+export const topicUpdatesQuery = z.object({
+	window: z.enum(topicUpdatesWindows).default(DEFAULT_TOPIC_UPDATES_WINDOW),
+	page: z.coerce.number().int().min(1).max(TOPIC_UPDATES_MAX_PAGE).default(1),
 	cursor: z.string().max(512).optional(),
 })
 
@@ -107,16 +111,16 @@ export const newsQuery = z.object({
 export const topicUpdatesRecapQuery = profileQuery.extend({
 	place: z.enum(["profile", "team"]),
 	targetId: z.string().min(1).max(128),
-	window: z.enum(newsWindows),
+	window: z.enum(topicUpdatesWindows),
 })
 export type TopicUpdatesRecapQuery = z.infer<typeof topicUpdatesRecapQuery>
 
-// a profile's news read's query, which also names the profile's audience
-export const profileNewsQuery = newsQuery.extend(profileQuery.shape)
+// A profile's Topic updates query also names its audience.
+export const profileTopicUpdatesQuery = topicUpdatesQuery.extend(profileQuery.shape)
 
 /**
  * Returns what a window with no News Event reads as.
  */
-export function toEmptyNewsText(window: TopicUpdatesWindow): string {
+export function toEmptyTopicUpdatesText(window: TopicUpdatesWindow): string {
 	return `A quiet ${window}. Carl kept the kettle on.`
 }

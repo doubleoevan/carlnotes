@@ -5,7 +5,7 @@
 // the profile's Team Topics share the news's membership rule, so a profile check runs on the same rows
 // run it with: bun run smoke:news. needs Doppler secrets
 
-import { NEWS_PAGE_SIZE, type NewsEvent, type TopicUpdatesWindow } from "@carlnotes/contracts/topicUpdates"
+import { type NewsEvent, TOPIC_UPDATES_PAGE_SIZE, type TopicUpdatesWindow } from "@carlnotes/contracts/topicUpdates"
 
 import { checkReelBoundaries, checkReelPlans, checkTeamReel, checkTeamVisibility } from "./recentUpdatesVideoSmoke"
 
@@ -18,7 +18,7 @@ const {
 	seedOwnEvents,
 	seedPeopleAndTopics,
 	seedPersonTopicPosts,
-	seedTeamAndFollowedEvents,
+	seedTeamAndSubscribedEvents,
 	toMinutesAgo,
 	toRunId,
 	topicIds,
@@ -26,7 +26,7 @@ const {
 } = await import("./newsSmokeFixtures")
 
 // the reads under test
-const { readNews } = await import("./readNews")
+const { readTopicUpdates } = await import("./readTopicUpdates")
 const { loadProfileTopicRows } = await import("../profileCards")
 const { profilesRoute } = await import("../profiles")
 const { Hono } = await import("hono")
@@ -51,7 +51,7 @@ async function readEveryPage(
 
 	// read each numbered page with the first page's cursor, until every row is read
 	do {
-		const newsPage = await readNews({ profileUserId: userIds.person, userId, window, page, cursor })
+		const newsPage = await readTopicUpdates({ profileUserId: userIds.person, userId, window, page, cursor })
 		if (!newsPage) {
 			throw new Error("the news read rejected its own cursor")
 		}
@@ -67,13 +67,18 @@ async function readEveryPage(
 
 // the ids of the Podcast Episodes the hour's pages of the person's own news play
 async function readEveryPodcastEpisodeId(): Promise<Set<string>> {
-	const firstPage = await readNews({ profileUserId: userIds.person, userId: userIds.person, window: "hour", page: 1 })
-	const pageCount = Math.ceil((firstPage?.total ?? 0) / NEWS_PAGE_SIZE)
+	const firstPage = await readTopicUpdates({
+		profileUserId: userIds.person,
+		userId: userIds.person,
+		window: "hour",
+		page: 1,
+	})
+	const pageCount = Math.ceil((firstPage?.total ?? 0) / TOPIC_UPDATES_PAGE_SIZE)
 	const podcastEpisodeIds = new Set<string>()
 
 	// each page returns the episodes its own rows play
 	for (let page = 1; page <= pageCount; page++) {
-		const newsPage = await readNews({
+		const newsPage = await readTopicUpdates({
 			profileUserId: userIds.person,
 			userId: userIds.person,
 			window: "hour",
@@ -99,7 +104,7 @@ async function checkPersonNews(): Promise<void> {
 	// the pages: five rows each until the last, every row once, and the total on each
 	check(
 		"the week is read in pages of five",
-		week.pageSizes.slice(0, -1).every((pageSize) => pageSize === NEWS_PAGE_SIZE),
+		week.pageSizes.slice(0, -1).every((pageSize) => pageSize === TOPIC_UPDATES_PAGE_SIZE),
 		week.pageSizes,
 	)
 	check("the week's total counts every row", week.total === week.newsEvents.length, [week.total, weekIds.length])
@@ -118,7 +123,7 @@ async function checkPersonNews(): Promise<void> {
 		!hour.newsEvents.some((newsEvent) => newsEvent.id === toEventId("comment", "own-comment")),
 	)
 
-	// the groups: own things, then the Teams' Topics, then the followed Topics
+	// Topic updates read the own, Team and subscribed groups in order.
 	check(
 		"an older own Comment leads a newer followed Finding",
 		toPosition("comment", "own-comment") < toPosition("finding", "followed-finding"),
@@ -254,18 +259,18 @@ async function checkProfileNews(): Promise<void> {
 
 	// a page past the first read with no cursor returns the same rows as one read with the first page's cursor
 	const visitorRead = { profileUserId: userIds.person, userId: null }
-	const weekPage = await readNews({ ...visitorRead, window: "week", page: 1 })
-	const secondPage = await readNews({ ...visitorRead, window: "week", page: 2, cursor: weekPage?.cursor })
-	const secondPageWithNoCursor = await readNews({ ...visitorRead, window: "week", page: 2 })
+	const weekPage = await readTopicUpdates({ ...visitorRead, window: "week", page: 1 })
+	const secondPage = await readTopicUpdates({ ...visitorRead, window: "week", page: 2, cursor: weekPage?.cursor })
+	const secondPageWithNoCursor = await readTopicUpdates({ ...visitorRead, window: "week", page: 2 })
 	check(
 		"a second page reads the same rows with or without the first page's cursor",
 		secondPage?.newsEvents.map((newsEvent) => newsEvent.id).join() ===
 			secondPageWithNoCursor?.newsEvents.map((newsEvent) => newsEvent.id).join() &&
-			(secondPage?.newsEvents.length ?? 0) === NEWS_PAGE_SIZE,
+			(secondPage?.newsEvents.length ?? 0) === TOPIC_UPDATES_PAGE_SIZE,
 	)
 
 	// a cursor of another window is rejected
-	const dayPage = await readNews({ ...visitorRead, window: "day", page: 1, cursor: weekPage?.cursor ?? "" })
+	const dayPage = await readTopicUpdates({ ...visitorRead, window: "day", page: 1, cursor: weekPage?.cursor ?? "" })
 	check("a cursor of another window is rejected", dayPage === null)
 
 	// the play buttons: the tied Podcast Episode's row returns its own episode
@@ -283,9 +288,9 @@ async function checkProfileNews(): Promise<void> {
 
 async function checkProfileTeamTopics(): Promise<void> {
 	// the profile's Topics as a visitor and as the person read them
-	const toProfileTopicIdSet = async (profileReader: "person" | "visitor"): Promise<Set<string>> =>
-		new Set((await loadProfileTopicRows({ profileUserId: userIds.person, profileReader })).map((topic) => topic.id))
-	const visitorProfileTopicIds = await toProfileTopicIdSet("visitor")
+	const toProfileTopicIdSet = async (profileReadAccess: "person" | "public"): Promise<Set<string>> =>
+		new Set((await loadProfileTopicRows({ profileUserId: userIds.person, profileReadAccess })).map((topic) => topic.id))
+	const visitorProfileTopicIds = await toProfileTopicIdSet("public")
 	const personProfileTopicIds = await toProfileTopicIdSet("person")
 	check("a visitor's profile holds the shown Team's Topic", visitorProfileTopicIds.has(topicIds.team))
 	check("a visitor's profile leaves out the hidden membership's Team", !visitorProfileTopicIds.has(topicIds.hiddenTeam))
@@ -329,7 +334,7 @@ try {
 	await seedPeopleAndTopics()
 	await seedOwnEvents()
 	await seedPersonTopicPosts()
-	await seedTeamAndFollowedEvents()
+	await seedTeamAndSubscribedEvents()
 
 	// the news, the profile, and an admin's two audiences of a profile
 	await checkPersonNews()

@@ -10,7 +10,7 @@ import { View } from "react-native"
 import { AccordionSection } from "@/components/common/AccordionSection"
 import { CardsRowSkeleton } from "@/components/common/CardsSection"
 import { SkeletonPulse } from "@/components/common/SkeletonPulse"
-import { NEWS_LIST_ELEMENTS, TOPIC_UPDATES_SKELETON_ELEMENTS } from "@/components/social/TopicUpdatesList"
+import { TOPIC_UPDATES_LIST_ELEMENTS, TOPIC_UPDATES_SKELETON_ELEMENTS } from "@/components/social/TopicUpdatesList"
 import { TableCard } from "@/components/table/TableCard"
 import { CollapsibleSectionSkeleton } from "@/components/topic/CollapsibleSectionSkeleton"
 import { AVATAR_HEADER_BUTTON_ROW_CLASS } from "@/pageButtonClasses"
@@ -71,7 +71,7 @@ const PAGE_SKELETON_ELEMENTS: PageSkeletonElements = {
 	// a profile's news follows its header 8 points closer than the shared layout's margin
 	News: () => (
 		<View className="-mt-2">
-			<TopicUpdatesListSkeleton {...TOPIC_UPDATES_SKELETON_ELEMENTS} elements={NEWS_LIST_ELEMENTS} />
+			<TopicUpdatesListSkeleton {...TOPIC_UPDATES_SKELETON_ELEMENTS} elements={TOPIC_UPDATES_LIST_ELEMENTS} />
 		</View>
 	),
 	CardsRow: CardsRowSkeleton,
