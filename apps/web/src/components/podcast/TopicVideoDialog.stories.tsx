@@ -4,6 +4,7 @@ import { toReelStoryPress } from "@carlnotes/core/lib/newsStories"
 import { PODCAST_STORY_FILM_EPISODE, PodcastEpisodeStory } from "@carlnotes/core/lib/podcastEpisodeStories"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
 import { expect, fn, mocked, waitFor, within } from "storybook/test"
+import { findVisibleByRole } from "../../../.storybook/play"
 import { TopicVideoDialog } from "./TopicVideoDialog"
 
 // The ordinary episode stories share these args. Reel variants supply their press in render.
@@ -93,7 +94,7 @@ export const ColdReel: Story = {
 
 export const ReelPreparing: Story = {
 	play: async () => {
-		const dialog = await within(document.body).findByRole("dialog")
+		const dialog = await findVisibleByRole("dialog")
 		await expect(within(dialog).getByText("Steeping…")).toBeVisible()
 		await expect(dialog.scrollWidth).toBe(dialog.clientWidth)
 	},

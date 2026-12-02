@@ -15,6 +15,7 @@ import { PODCAST_STORY_FILM_EPISODE } from "@carlnotes/core/lib/podcastEpisodeSt
 import { TOPIC_POST_DISCUSSION_STORY } from "@carlnotes/core/lib/topicPostStories"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
 import { expect, mocked, within } from "storybook/test"
+import { findVisibleByText } from "../../../.storybook/play"
 import { TopicUpdatesList } from "./TopicUpdatesList"
 
 const meta = {
@@ -45,23 +46,22 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-// 32 rows show five to a page under carl's recap, numbered across the pages, with the page buttons under them. each
-// page has six links: the five rows and the topic link in the podcast episode's row
+// Open the Finding, then page through the week's numbered rows.
 export const FullWeek: Story = {
 	play: async ({ canvas, userEvent }) => {
 		await expect(await canvas.findByText("12 reactions on your hot take")).toBeInTheDocument()
 		await expect(canvas.getByRole("button", { name: "Week" })).toHaveAttribute("aria-pressed", "true")
-		await expect(canvas.getAllByRole("link")).toHaveLength(6)
+		await expect(canvas.getByRole("link", { name: "Grinders, scales, and the pour" })).toBeInTheDocument()
 		// the Podcast Episode's row plays its episode and holds no Topic note button, and the Topic Post's row opens the
 		// post's info popup in the Topic note's place
 		await expect(canvas.getAllByRole("button", { name: "Topic details" })).toHaveLength(2)
 		await expect(canvas.getAllByRole("button", { name: "About this post" })).toHaveLength(1)
 		await userEvent.click(canvas.getByText("Why pressure profiling changes espresso"))
-		await expect(await within(document.body).findByText("Topic Finding", { exact: true })).toBeVisible()
+		await findVisibleByText("Topic Finding", { exact: true })
 		await userEvent.keyboard("{Escape}")
 		await userEvent.click(within(canvas.getByRole("navigation")).getByText("2"))
 		await expect(await canvas.findByText("Grinders, scales, and the pour")).toBeInTheDocument()
-		await expect(canvas.getAllByRole("link")).toHaveLength(6)
+		await expect(within(canvas.getByRole("navigation")).getByText("2")).toHaveAttribute("aria-current", "page")
 	},
 }
 

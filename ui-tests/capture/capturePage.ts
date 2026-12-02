@@ -57,6 +57,18 @@ export async function prepareCaptureContext(context: BrowserContext, serverOrigi
 	// seed randomness and gather Storybook's story events in every document that the context opens
 	await context.addInitScript(seedRandomness, RANDOM_SEED)
 	await context.addInitScript(installStoryEventHooks)
+	// Hold native media at the frame the story starts or seeks to. Its controls still receive real play events.
+	await context.addInitScript(() => {
+		const holdFrame = (event: Event): void => {
+			const media = event.target
+			if (media instanceof HTMLMediaElement && !media.paused && media.playbackRate !== 0) {
+				media.playbackRate = 0
+			}
+		}
+		// A player may restore its chosen speed after the first frame loads.
+		document.addEventListener("playing", holdFrame, true)
+		document.addEventListener("ratechange", holdFrame, true)
+	})
 }
 
 /**
