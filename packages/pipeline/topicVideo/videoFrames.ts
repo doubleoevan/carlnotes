@@ -101,40 +101,49 @@ export async function toVideoStillPng(
 		.toBuffer()
 }
 
-// the podcast card's still, composed on the first load and kept for the process. its png is about 14 MB
-let podcastCardStillPng: Promise<Uint8Array> | null = null
+// Each process keeps just the sizes it serves. Film renders need extra pixels for the zoom.
+type PodcastCardStillSize = "filmRender" | "player"
+const podcastCardStills: Partial<Record<PodcastCardStillSize, Promise<Uint8Array>>> = {}
 
 /**
  * Returns Carl and Vienna's podcast card as a still that covers the frame, for a chapter whose Finding has no image
- * that can be shown: the square illustration's full width, cut to a 16:9 band. The still is composed once for the
- * process, and every call returns the same bytes.
+ * that can be shown. The player shows the same 16:9 crop at the film's display size.
  */
 export function loadPodcastCardStillPng(): Promise<Uint8Array> {
-	// compose the still on the first call, and compose it again on the next call if the compose fails
-	podcastCardStillPng ??= composePodcastCardStillPng().catch((error: unknown) => {
-		podcastCardStillPng = null
+	return loadPodcastCardPng("filmRender")
+}
+
+/** Returns the display-sized poster for the reel's opening and closing shots. */
+export function loadPodcastCardPosterPng(): Promise<Uint8Array> {
+	return loadPodcastCardPng("player")
+}
+
+function loadPodcastCardPng(size: PodcastCardStillSize): Promise<Uint8Array> {
+	// Concurrent callers share the first compose. A failed compose can be retried.
+	podcastCardStills[size] ??= composePodcastCardStillPng(size).catch((error: unknown) => {
+		delete podcastCardStills[size]
 		throw error
 	})
-	return podcastCardStillPng
+	return podcastCardStills[size]
 }
 
 // compose the podcast card's still from the illustration
-async function composePodcastCardStillPng(): Promise<Uint8Array> {
+async function composePodcastCardStillPng(size: PodcastCardStillSize): Promise<Uint8Array> {
 	// read the illustration and its width
 	const illustrationBytes = await Bun.file(PODCAST_CARD_ILLUSTRATION_URL).bytes()
 	const { width = 0 } = await sharp(illustrationBytes).metadata()
 
 	// cut the band at the film's shape, and compose it as any other still
-	const bandBytes = await sharp(illustrationBytes)
-		.extract({
-			left: 0,
-			top: Math.round(width * PODCAST_CARD_BAND_TOP_RATIO),
-			width,
-			height: Math.round((width * VIDEO_HEIGHT) / VIDEO_WIDTH),
-		})
-		.png()
-		.toBuffer()
-	return toVideoStillPng(bandBytes)
+	const band = sharp(illustrationBytes).extract({
+		left: 0,
+		top: Math.round(width * PODCAST_CARD_BAND_TOP_RATIO),
+		width,
+		height: Math.round((width * VIDEO_HEIGHT) / VIDEO_WIDTH),
+	})
+	if (size === "player") {
+		return band.resize(VIDEO_WIDTH, VIDEO_HEIGHT).png({ palette: true }).toBuffer()
+	}
+	return toVideoStillPng(await band.png().toBuffer())
 }
 
 // the lower third's two lines: the title, and the detail under it

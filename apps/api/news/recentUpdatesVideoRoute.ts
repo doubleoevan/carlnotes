@@ -18,7 +18,7 @@ import {
 	toRecentUpdatesVideoTurns,
 } from "@carlnotes/pipeline/podcast/recentUpdatesVideoRecording"
 import { isWorkflowRunning, startWorkflowOnce } from "@carlnotes/pipeline/temporalClient"
-import { loadPodcastCardStillPng } from "@carlnotes/pipeline/topicVideo/videoFrames"
+import { loadPodcastCardPosterPng } from "@carlnotes/pipeline/topicVideo/videoFrames"
 import { reportError } from "@carlnotes/server/monitoring"
 import { zValidator } from "@hono/zod-validator"
 import { and, eq, gt, inArray } from "drizzle-orm"
@@ -34,7 +34,7 @@ import { resolveClientAddress } from "../trustedProxies"
 
 export const recentUpdatesVideoRoute = new Hono<AppEnv>()
 	.get("/recent-updates-video/hosts.png", async () => {
-		return new Response(new Uint8Array(await loadPodcastCardStillPng()).buffer, {
+		return new Response(new Uint8Array(await loadPodcastCardPosterPng()).buffer, {
 			headers: { "Content-Type": "image/png", "Cache-Control": "public, max-age=86400" },
 		})
 	})

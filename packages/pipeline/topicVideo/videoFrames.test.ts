@@ -5,7 +5,13 @@ import { expect, test } from "bun:test"
 import { mkdir } from "node:fs/promises"
 import { join } from "node:path"
 import sharp from "sharp"
-import { loadPodcastCardStillPng, toLowerThirdPng, toVideoStillFit, toVideoStillPng } from "./videoFrames"
+import {
+	loadPodcastCardPosterPng,
+	loadPodcastCardStillPng,
+	toLowerThirdPng,
+	toVideoStillFit,
+	toVideoStillPng,
+} from "./videoFrames"
 
 // the folder to write the frames to for a look, if one is set
 const VIDEO_FRAMES_OUTPUT = Bun.env.VIDEO_FRAMES_OUTPUT
@@ -59,6 +65,12 @@ test("two loads of the podcast card return the same still, composed once", async
 	expect(secondStill).toBe(firstStill)
 	const { width, height } = await sharp(firstStill).metadata()
 	expect({ width, height }).toEqual({ width: 5120, height: 2880 })
+
+	// The reel downloads the display-sized crop and shares it across requests.
+	const playerStill = await loadPodcastCardPosterPng()
+	expect(await loadPodcastCardPosterPng()).toBe(playerStill)
+	expect(await sharp(playerStill).metadata()).toMatchObject({ width: 1280, height: 720, format: "png" })
+	expect(playerStill.byteLength).toBeLessThan(1024 * 1024)
 })
 
 // bytes that are not an image throw an error, which the render answers with the podcast card
