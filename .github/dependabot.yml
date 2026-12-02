@@ -14,6 +14,7 @@ updates:
     # the packages that the root package.json's patchedDependencies patches, each at one version. an update to another
     # version installs without the patch
     ignore:
+      - dependency-name: eas-cli
       - dependency-name: expo-audio
       - dependency-name: markdown-to-jsx
       - dependency-name: react-native-enriched-html

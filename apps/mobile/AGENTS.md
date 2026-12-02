@@ -151,6 +151,10 @@ and the package boundary check fails anything else, a type-only import of `@carl
 
 ## Commands
 
+Run EAS CLI on Node 22 or later. The workspace pins tar 8 for EAS. The
+`patches/eas-cli@27.7.2.patch` patch adapts template extraction, build archive permissions and uploaded iOS
+metadata to tar 8. Check those paths when updating EAS CLI.
+
 - `bun run dev:mobile` — the Expo dev server under Doppler's dev config, with the expo-mcp server on, from the repo
   root. In a development build connected to it, `carlnotes:///storybook` opens the component browser.
 - `maestro test apps/mobile/.maestro` — open the Journal's Owner, ReadOnly, and Empty Nightshift stories in an iOS

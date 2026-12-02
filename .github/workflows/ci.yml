@@ -29,6 +29,12 @@ jobs:
           persist-credentials: false
       # install the exact Bun the Dockerfile pins and the locked dependencies
       - uses: ./.github/actions/setup-bun
+      # The reel and episode tests encode audio and film with the same tools as the worker.
+      - name: Install ffmpeg
+        run: |
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y --no-install-recommends ffmpeg
+        timeout-minutes: 10
       # the exact gate the .githooks/pre-push hook runs, so local and CI cannot diverge
       - run: bash scripts/preflight.sh
       # publish the test coverage that the gate wrote. an upload failure or a Codecov outage never blocks a push

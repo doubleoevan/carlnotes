@@ -170,9 +170,15 @@
 		"protobufjs"
 	],
 	"overrides": {
-		"dompurify": "3.4.17"
+		"cross-spawn@7": "7.1.2",
+		"dompurify": "3.4.17",
+		"eas-cli>tar": "8.0.2",
+		"engine.io@6": "6.6.13",
+		"ws@7": "7.5.14",
+		"ws@8": "8.23.1"
 	},
 	"patchedDependencies": {
+		"eas-cli@27.7.2": "patches/eas-cli@27.7.2.patch",
 		"expo-audio@58.0.11": "patches/expo-audio@58.0.11.patch",
 		"markdown-to-jsx@9.10.4": "patches/markdown-to-jsx@9.10.4.patch",
 		"react-native-enriched-html@1.1.1": "patches/react-native-enriched-html@1.1.1.patch",
