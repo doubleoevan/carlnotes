@@ -34,6 +34,7 @@ import { receivedInvitesRoute } from "./invite/receivedInvites"
 import { userInvitesRoute } from "./invite/userInvites"
 import { mcpClientsRoute } from "./mcp/server"
 import { newsRoute } from "./news/newsRoute"
+import { recentUpdatesVideoRoute } from "./news/recentUpdatesVideoRoute"
 import { noteCommentsRoute } from "./note/noteComments"
 import { NOTE_BODY_PATH, notesRoute } from "./note/notes"
 import { aiAgentAccountsRoute } from "./personalSources/aiAgentAccountsRoute"
@@ -76,7 +77,7 @@ import { statusReadsRoute } from "./status/statusReadsRoute"
 import { teamsRoute } from "./team/teamsRoute"
 import { termsAcceptanceRoute } from "./termsAcceptance"
 import { TOPIC_ATTACHMENT_UPLOAD_PATH, topicAttachmentsRoute } from "./topic/attachments"
-import { findingsRoute } from "./topic/findings"
+import { findingsRoute } from "./topic/findingsRoute"
 import { homeOrderRoute } from "./topic/homeOrder"
 import { scansRoute } from "./topic/scans"
 import { subscriptionsRoute } from "./topic/subscriptions"
@@ -275,6 +276,7 @@ export const apiRoute = new Hono<AppEnv>()
 	.route("/", updatesRoute)
 	// the news: the user's own, and a profile's
 	.route("/", newsRoute)
+	.route("/", recentUpdatesVideoRoute)
 	// the podcast episode routes, then the podcast feed and cover routes
 	.route("/", podcastEpisodesRoute)
 	.route("/", topicVideosRoute)

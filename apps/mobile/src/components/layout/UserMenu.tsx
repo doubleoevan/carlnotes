@@ -21,10 +21,10 @@ import { MenuLink } from "./MenuLink"
 import { ThemeMenu } from "./ThemeMenu"
 
 /**
- * Matches the web hamburger's appearance controls, destinations, and account groups.
+ * Matches the web user menu’s appearance controls, destinations, and account groups.
  */
 export function UserMenu() {
-	// return focus to the hamburger when either sheet closes
+	// return focus to the user menu button when either sheet closes
 	const [isOpen, setIsOpen] = useState(false)
 	const [isTutorialOpen, setIsTutorialOpen] = useState(false)
 	const triggerRef = useRef<ComponentRef<typeof View>>(null)
@@ -110,7 +110,7 @@ function UserMenuItems({ onClose, onPlayTutorial }: { onClose: () => void; onPla
 	)
 }
 
-const USER_MENU_ELEMENTS: UserMenuElements = {
+export const USER_MENU_ELEMENTS: UserMenuElements = {
 	Link: MenuLink,
 	Action: ({ label, onSelect, isDisabled }) => (
 		<Button

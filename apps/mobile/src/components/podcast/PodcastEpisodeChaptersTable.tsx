@@ -14,6 +14,7 @@ import { Icon } from "@/components/primitives/icon"
 import { Text } from "@/components/primitives/text"
 import { DataTable } from "@/components/table/DataTable"
 import { useTopicResourceInfo } from "@/providers/TopicResourceInfoProvider"
+import { PodcastEpisodeVideoButton } from "./PodcastEpisodeVideoButton"
 
 /**
  * Adapts the shared chapter columns to the existing table and Finding sheet at tablet width.
@@ -46,20 +47,30 @@ export function PodcastEpisodeChaptersTable({
 // keep chapter playback separate from opening its Finding
 function ChapterTitle({ podcastEpisode, chapter }: { podcastEpisode: PodcastEpisode; chapter: PodcastEpisodeChapter }) {
 	const isCurrent = usePlayerChapterPosition(podcastEpisode.id) === chapter.position
-	const { isPlaying } = usePodcastEpisodePlayer()
-	const isChapterPlaying = isCurrent && isPlaying
+	const { isPlaying, format } = usePodcastEpisodePlayer()
+	const isCurrentAudio = isCurrent && format === "audio"
+	const isChapterPlaying = isCurrentAudio && isPlaying
 	return (
 		<View className="flex-row items-center gap-3">
+			{podcastEpisode.video && (
+				<PodcastEpisodeVideoButton
+					podcastEpisode={podcastEpisode}
+					label={`Play film from chapter ${chapter.position + 1}`}
+					surface="chapter"
+					size="chapter"
+					startSeconds={chapter.startSeconds}
+				/>
+			)}
 			<Button
 				size="icon"
-				variant={isCurrent ? "default" : "secondary"}
+				variant={isCurrentAudio ? "default" : "secondary"}
 				className="rounded-full"
 				accessibilityLabel={`${isChapterPlaying ? "Pause" : "Play"} chapter ${chapter.position + 1}`}
 				onPress={() => void togglePodcastEpisodeChapterPlayback(podcastEpisode, chapter)}
 			>
 				<Icon
 					as={isChapterPlaying ? Pause : Play}
-					className={cn("size-4", !isCurrent && "text-link")}
+					className={cn("size-4", !isCurrentAudio && "text-link")}
 					fill="currentColor"
 				/>
 			</Button>

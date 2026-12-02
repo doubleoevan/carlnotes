@@ -29,8 +29,8 @@ import {
 	readApiResponse,
 	readPageResponse,
 } from "./apiClient"
-import { notifyNewsWrite } from "./newsClient"
 import type { UploadedTopicImage } from "./topicImageClient"
+import { notifyNewsWrite } from "./topicUpdatesClient"
 
 /**
  * Fetches one zero-based page of a Topic's Topic Posts as the user may see them, rejecting a failed read.

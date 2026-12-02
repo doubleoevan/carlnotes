@@ -3,6 +3,7 @@
 // ones the user may listen to through their account
 import { NO_SCRIPT_ROW_LIMIT } from "@carlnotes/contracts/seo"
 import { type DbHandle, db, isPublicAndShown } from "@carlnotes/db"
+import { toPodcastEpisodeAccessFilter, toPodcastEpisodeViewFilter } from "@carlnotes/db/podcastEpisodeFilters"
 import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import { EMBED_MODEL_NAME } from "@carlnotes/db/schema/scans"
 import { topics } from "@carlnotes/db/schema/topics"
@@ -19,8 +20,6 @@ import {
 	type PodcastEpisodeTopic,
 	podcastEpisodeColumns,
 	toListenableTopicPodcastEpisodeFilter,
-	toPodcastEpisodeAccessFilter,
-	toPodcastEpisodeViewFilter,
 } from "./podcastEpisodeRows"
 import type { PodcastEpisodeRowTopic } from "./podcastEpisodeShapes"
 

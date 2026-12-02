@@ -10,10 +10,12 @@ import {
 
 export { useIsFindingChapterPlaying } from "@carlnotes/core/components/PodcastEpisodePill"
 
-import { Mic, Pause, Play } from "lucide-react"
+import { Mic } from "lucide-react"
 import { PodcastEpisodeTooltip } from "./PodcastEpisodeDetails"
+import { PodcastEpisodeVideoButton } from "./PodcastEpisodeVideoButton"
 
 const elements: PodcastEpisodePillElements = {
+	VideoButton: PodcastEpisodeVideoButton,
 	Button: ({ children, label, onPress, className }) => (
 		<button
 			type="button"
@@ -27,15 +29,10 @@ const elements: PodcastEpisodePillElements = {
 			{children}
 		</button>
 	),
-	Body: ({ text, isPlaying }) => (
+	Body: ({ text }) => (
 		<>
 			<Mic className="size-3" strokeWidth={2.5} />
 			{text}
-			{isPlaying ? (
-				<Pause className="size-2.5 fill-current" strokeWidth={2.5} />
-			) : (
-				<Play className="size-2.5 fill-current" strokeWidth={2.5} />
-			)}
 		</>
 	),
 	Tooltip: PodcastEpisodeTooltip,

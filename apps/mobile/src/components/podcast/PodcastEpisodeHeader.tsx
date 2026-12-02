@@ -1,19 +1,17 @@
 // the podcast episode page's header: the Subscribe button beside the new topic button, then the episode's own image
 // beside its title, with the description and the byline under it
+
 import type { PodcastEpisodePageResponse } from "@carlnotes/contracts/podcastEpisodePage"
-import { toTopicPath } from "@carlnotes/contracts/seo"
 import { EDIT_IMAGE_DIALOG_TITLES } from "@carlnotes/core/lib/topicImageEditor"
 import { usePageCommentMentions } from "@carlnotes/core/stores/commentMentionStore"
 import { Rss } from "lucide-react-native"
 import type { ComponentRef, RefObject } from "react"
 import { View } from "react-native"
-import { AnchorLink } from "@/components/common/AnchorLink"
 import { Button } from "@/components/primitives/button"
 import { Icon } from "@/components/primitives/icon"
 import { Text } from "@/components/primitives/text"
 import { CommentMentionBadge } from "@/components/social/CommentMentionBadge"
 import { ReactionRow } from "@/components/social/ReactionRow"
-import { TopicByline } from "@/components/topic/TopicByline"
 import { NewTopicButton } from "@/components/topic/TopicHomeActions"
 import { TopicHeaderImage } from "@/components/topic/TopicImageButton"
 import {
@@ -22,6 +20,7 @@ import {
 	PLAIN_PAGE_BUTTON_ICON_CLASS,
 	PLAIN_PAGE_BUTTON_TEXT_CLASS,
 } from "@/pageButtonClasses"
+import { PodcastEpisodeByline } from "./PodcastEpisodeByline"
 
 /**
  * Draws the podcast episode screen's header: the title beside the image, and the description and the byline under it
@@ -84,15 +83,7 @@ export function PodcastEpisodeHeader({
 			{podcastEpisode.description && <Text className="mt-1.5 text-sm">{podcastEpisode.description}</Text>}
 			{/* the byline, the topic's name, and the podcast episode's reactions on one line */}
 			<View className="mt-1.5 flex-row flex-wrap items-center gap-x-3">
-				<View className="min-w-0 shrink flex-row flex-wrap items-center gap-x-1">
-					<TopicByline topic={topic} label="Recorded by" isPage />
-					<Text className="text-sm text-muted-foreground">
-						{topic.teamLink || topic.owner ? "for " : "Coffee Break podcast for "}
-						<AnchorLink asChild href={toTopicPath(topic)} accessibilityLabel={`Open ${topic.name}`}>
-							<Text className="text-sm text-link">{topic.name}</Text>
-						</AnchorLink>
-					</Text>
-				</View>
+				<PodcastEpisodeByline topic={topic} />
 				<ReactionRow
 					target={{ kind: "podcastEpisode", id: podcastEpisode.id }}
 					summary={reactions}

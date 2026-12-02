@@ -1,22 +1,31 @@
-import type { NewsResponse } from "@carlnotes/contracts/news"
-import { EMPTY_NEWS_STORY, toNewsStoryPage } from "@carlnotes/core/lib/newsStories"
+import type { TopicUpdatesResponse } from "@carlnotes/contracts/topicUpdates"
+import {
+	EMPTY_NEWS_STORY,
+	prepareTopicUpdatesStoryReel,
+	TOPIC_UPDATES_REEL_STORY_PAGE,
+	toNewsStoryPage,
+} from "@carlnotes/core/lib/newsStories"
 import { PODCAST_STORY_FILM_EPISODE } from "@carlnotes/core/lib/podcastEpisodeStories"
 import type { Meta, StoryObj } from "@storybook/react-native"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { NewsList } from "./NewsList"
+import { TopicUpdatesList } from "./TopicUpdatesList"
 
 // a query client that already holds the week's first page of a list, so no story reaches the api
-function toStoryQueryClient(profileUserId: string | null, userId: string, newsPage: NewsResponse): QueryClient {
+function toStoryQueryClient(
+	profileUserId: string | null,
+	userId: string,
+	newsPage: TopicUpdatesResponse,
+	teamId?: string,
+): QueryClient {
 	const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } })
-	queryClient.setQueryData(["news", profileUserId, userId, "week", 1, "user"], newsPage)
+	queryClient.setQueryData(["news", profileUserId, userId, "week", 1, "user", ...(teamId ? [teamId] : [])], newsPage)
 	return queryClient
 }
 
-// the web card's full week, its row with a film, its empty line, a profile's rows as another reader, and an admin's
-// of someone's news
-const meta: Meta<typeof NewsList> = {
+// the same full week, film, empty window and profile reads as the web stories
+const meta: Meta<typeof TopicUpdatesList> = {
 	title: "Social/NewsList",
-	component: NewsList,
+	component: TopicUpdatesList,
 	args: {
 		profileUserId: null,
 		userId: "user-evan",
@@ -29,7 +38,8 @@ const meta: Meta<typeof NewsList> = {
 				client={toStoryQueryClient(
 					args.profileUserId ?? null,
 					args.userId ?? "",
-					(parameters.newsPage as NewsResponse | undefined) ?? toNewsStoryPage(1),
+					args.firstPage ?? (parameters.newsPage as TopicUpdatesResponse | undefined) ?? toNewsStoryPage(1),
+					args.teamId,
 				)}
 			>
 				<Story />
@@ -51,11 +61,24 @@ export const WithFilm: Story = {
 // a week with no row shows its empty line and no page buttons
 export const QuietWeek: Story = { parameters: { newsPage: EMPTY_NEWS_STORY } }
 
-// a profile's news as another reader: no recap, and a row names the Comment's author
-export const Profile: Story = { args: { profileUserId: "user-evan", userId: "user-roastfan", recap: null } }
+// a profile reader sees Carl's note and the Comment author's name
+export const Profile: Story = { args: { profileUserId: "user-evan", userId: "user-roastfan" } }
 
-// an admin reads someone else's profile as the person does, with the person's recap and the highlighted
-// select that changes the whole page's audience
+// an admin sees the person's recap above the rows
 export const AdminView: Story = {
-	args: { profileUserId: "user-evan", userId: "user-laura", audience: "user", onAudienceChange: () => {} },
+	args: {
+		profileUserId: "user-evan",
+		userId: "user-laura",
+		firstPage: TOPIC_UPDATES_REEL_STORY_PAGE,
+		prepareReel: prepareTopicUpdatesStoryReel,
+	},
+}
+
+// A Team uses the same heading, window picker and numbered list as a profile.
+export const Team: Story = {
+	args: {
+		teamId: "story-team",
+		prepareReel: prepareTopicUpdatesStoryReel,
+		firstPage: TOPIC_UPDATES_REEL_STORY_PAGE,
+	},
 }

@@ -1,12 +1,12 @@
 // the news read's pure parts: each Topic in its first group, the first page and its counts, a later page across the
 // groups, the cursor, a row as the news shows it, and an admin's read of someone's news
 import { expect, spyOn, test } from "bun:test"
+import * as authorization from "@carlnotes/db/authorization"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
-import * as authorization from "../authorization"
+import { toNewsTopicIds } from "@carlnotes/db/newsTopics"
 import { parseJsonCursor, toJsonCursor } from "../cursors"
 import type { NewsEventRow } from "./newsEventRows"
 import { toNewsPodcastEpisodeIds } from "./newsPodcastEpisodes"
-import { toNewsTopicIds } from "./newsTopics"
 import { loadNewsEventRowsFrom, newsCursor, readNews, toFirstNewsPage, toNewsEvent } from "./readNews"
 
 // a row of one group, counted with the others of its group

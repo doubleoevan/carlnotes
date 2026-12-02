@@ -28,7 +28,7 @@ export function toPodcastEpisodeVideoPill(
 	podcastEpisode: PodcastEpisodeSummary | null | undefined,
 	surface: TopicVideoDialogSurface,
 ): PodcastEpisodeVideoButtonProps | null {
-	if (!podcastEpisode?.hasVideo) {
+	if (!podcastEpisode || (!podcastEpisode.hasVideo && !podcastEpisode.video)) {
 		return null
 	}
 	return { podcastEpisode, label: "Video", surface, size: "pill" }

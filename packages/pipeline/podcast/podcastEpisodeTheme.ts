@@ -1,5 +1,6 @@
 // the Coffee Break theme: the intro and outro clips cut from the theme song, and how each mixes under the talk
 import { fileURLToPath } from "node:url"
+import type { PodcastEpisodeMusicBounds } from "@carlnotes/contracts/podcast"
 import { WAV_HEADER_BYTES } from "@carlnotes/models/speech"
 import type { ChapterTime } from "./podcastEpisodeAudio"
 
@@ -36,7 +37,11 @@ export type ThemeClips = { intro: ThemeClip | null; outro: ThemeClip | null }
 type ThemeMixOptions = { themeClips: ThemeClips; speechSeconds: number; loudnessFilter: string }
 
 // the episode's chapter times and its length once the theme is mixed in
-type ThemedEpisodeTimes = { chapterTimes: ChapterTime[]; durationSeconds: number }
+type ThemedEpisodeTimes = {
+	chapterTimes: ChapterTime[]
+	durationSeconds: number
+	musicBounds: PodcastEpisodeMusicBounds
+}
 
 // the ffmpeg inputs after the talk's, and the filter graph that mixes the clips under the talk
 type ThemeMix = { inputArguments: string[]; filterGraph: string }
@@ -63,9 +68,11 @@ export function toThemedEpisodeTimes(chapterTimes: ChapterTime[], themeClips: Th
 	// the episode ends at the last word, the outro's end, or the intro's end, whichever comes last
 	const speechSeconds = chapterTimes.at(-1)?.endSeconds ?? 0
 	const lastWordSeconds = leadSeconds + speechSeconds
-	const outroEndSeconds = themeClips.outro ? toOutroStartSeconds(lastWordSeconds) + themeClips.outro.seconds : 0
+	const closingMusicStartSeconds = themeClips.outro ? toOutroStartSeconds(lastWordSeconds) : null
+	const outroEndSeconds = (closingMusicStartSeconds ?? 0) + (themeClips.outro?.seconds ?? 0)
 	const durationSeconds = Math.max(lastWordSeconds, outroEndSeconds, themeClips.intro?.seconds ?? 0)
-	return { chapterTimes: shiftedChapterTimes, durationSeconds }
+	const musicBounds = { openingMusicEndSeconds: themeClips.intro?.seconds ?? null, closingMusicStartSeconds }
+	return { chapterTimes: shiftedChapterTimes, durationSeconds, musicBounds }
 }
 
 /**

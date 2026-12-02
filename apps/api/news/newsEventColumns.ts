@@ -1,8 +1,8 @@
 // the one set of columns every kind of news row selects, in one order and under one set of names, so the six reads
 // union together
 
-import { type NewsEventKind, newsEventKinds } from "@carlnotes/contracts/news"
 import type { ReactionType } from "@carlnotes/contracts/social"
+import { type NewsEventKind, newsEventKinds } from "@carlnotes/contracts/topicUpdates"
 import { comments } from "@carlnotes/db/schema/social"
 import { topics } from "@carlnotes/db/schema/topics"
 import { type SQLWrapper, sql } from "drizzle-orm"

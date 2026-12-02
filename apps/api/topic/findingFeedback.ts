@@ -179,6 +179,7 @@ export async function setConsumed(
 	findingId: string,
 	isConsumed: boolean,
 	analyticsProperties: AnalyticsProperties,
+	cause?: "playback",
 ): Promise<boolean> {
 	// reject a finding the user may not see
 	if (!(await isTopicFindingVisible(userId, findingId))) {
@@ -187,7 +188,7 @@ export async function setConsumed(
 
 	// a consumption goes through the one write that stores consumptions
 	if (isConsumed) {
-		await setFindingsConsumed(userId, [findingId], analyticsProperties)
+		await setFindingsConsumed(userId, [findingId], analyticsProperties, cause)
 		return true
 	}
 	await saveTopicFindingConsumed(userId, findingId, false)
@@ -205,8 +206,22 @@ export async function setFindingsConsumed(
 	userId: string,
 	findingIds: string[],
 	analyticsProperties: AnalyticsProperties,
+	cause?: "playback",
 ): Promise<void> {
 	if (findingIds.length === 0) {
+		return
+	}
+
+	// Watching a chapter consumes its Finding once. Only an explicit dismissal writes a view.
+	if (cause === "playback") {
+		const inserted = await db
+			.insert(consumptions)
+			.values(findingIds.map((findingId) => ({ userId, findingId })))
+			.onConflictDoNothing()
+			.returning({ findingId: consumptions.findingId })
+		if (inserted.length) {
+			trackEvent("finding_read", userId, { ...analyticsProperties, findingCount: inserted.length, cause })
+		}
 		return
 	}
 

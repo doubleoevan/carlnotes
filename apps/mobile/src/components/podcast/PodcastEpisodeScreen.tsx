@@ -49,7 +49,7 @@ import { EditImageDialog } from "@/components/topic/EditImageDialog"
 import { EditTopicModal } from "@/components/topic/EditTopicModal"
 import { TopicEditorChoiceSheet } from "@/components/topic/TopicEditorChoiceSheet"
 import { TopicGateNotice } from "@/components/topic/TopicGateNotice"
-import { useIsScreenActive } from "@/hooks/useIsScreenActive"
+import { useScreenActivity } from "@/hooks/useIsScreenActive"
 import { toTypeRoleStyle } from "@/typeRoleStyles"
 import { EditPodcastEpisodeDialog } from "./EditPodcastEpisodeDialog"
 import { PodcastEpisodeChaptersTable } from "./PodcastEpisodeChaptersTable"
@@ -188,13 +188,13 @@ function EpisodeContent({
 	// read the film's status while the film renders and the screen is active, and the page once it leaves rendering
 	const topicVideoDisplay = toTopicVideoDisplay(podcastEpisode)
 	const isVideoRendering = topicVideoDisplay === "rendering"
-	const isScreenActive = useIsScreenActive()
+	const { isFocused, isActive } = useScreenActivity()
 	useTopicVideoRenderingPoll({
 		podcastEpisodeId: podcastEpisode.id,
 		isTopicPublic: topic.visibility === "public",
 		isVideoRendering,
 		onPoll: onReload,
-		isEnabled: isScreenActive,
+		isEnabled: isActive,
 	})
 	return (
 		<PageScreen
@@ -228,7 +228,7 @@ function EpisodeContent({
 						{isVideoRendering ? (
 							<UnpublishedPodcastEpisodeCard podcastEpisode={podcastEpisode} isVideoRendering />
 						) : (
-							<TopicVideoPlayer podcastEpisode={podcastEpisode} isCard />
+							<TopicVideoPlayer podcastEpisode={podcastEpisode} isCard isPageFocused={isFocused} />
 						)}
 					</CollapsibleSection>
 				</SectionAnchor>

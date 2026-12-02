@@ -1,7 +1,8 @@
 // read_profile: a person's profile page as the caller may see it, the caller's own by default, with its first page of
 // the week's news
-import { DEFAULT_NEWS_WINDOW, type NewsResponse } from "@carlnotes/contracts/news"
+
 import type { ProfileResponse } from "@carlnotes/contracts/profilePage"
+import { DEFAULT_NEWS_WINDOW, type TopicUpdatesResponse } from "@carlnotes/contracts/topicUpdates"
 import { z } from "zod"
 import { readPageReadNews } from "../pageReadNews"
 import { readProfilePageRead } from "../profilePageRead"
@@ -79,7 +80,7 @@ export function registerProfileTool({ mcpServer, toolCaller, routeTopicId }: Reg
 }
 
 // a profile as a tool caller may see it, and the first page of its week's news, null where either is missing
-type ToolProfile = { profile: ProfileResponse | null; newsPage: NewsResponse | null }
+type ToolProfile = { profile: ProfileResponse | null; newsPage: TopicUpdatesResponse | null }
 
 // a visitor reads the profile page read's copy. a user reads the profile's loader and the news caches
 async function readToolProfile(profileUserId: string, userId: string | null): Promise<ToolProfile> {

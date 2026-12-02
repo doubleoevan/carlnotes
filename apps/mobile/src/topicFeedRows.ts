@@ -1,6 +1,10 @@
 import type { TopicFinding } from "@carlnotes/contracts/findings"
 import type { TopicDetails, TopicFeedResponse, TopicSectionKey } from "@carlnotes/contracts/topics"
-import { EMPTY_FILTERED_FINDINGS, EMPTY_TOPIC_FINDINGS } from "@carlnotes/core/lib/topicFeedLabels"
+import {
+	EMPTY_FILTERED_FINDINGS,
+	EMPTY_TOPIC_FINDINGS,
+	toTopicsPageSections,
+} from "@carlnotes/core/lib/topicFeedLabels"
 
 // one recycled list contains headings, finding cards, empty lines, a new topic line, and expansion buttons
 export type TopicFeedRow = { key: string } & (
@@ -38,7 +42,7 @@ export type TopicFindingRow = {
  */
 export function toTopicFeedRows({ topicFeed, openSection, expandedTopicKeys }: ToTopicFeedRowsOptions): TopicFeedRow[] {
 	const rows: TopicFeedRow[] = []
-	for (const section of topicFeed.sections) {
+	for (const section of toTopicsPageSections(topicFeed.sections)) {
 		// keep every section reachable while only one is expanded
 		rows.push({
 			key: section.key,

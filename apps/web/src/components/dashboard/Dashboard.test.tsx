@@ -41,6 +41,7 @@ const ELEMENTS: DashboardElements = {
 			<p>Loading</p>
 		</div>
 	),
+	UpdatesTitle: ({ children }) => <h3>{children}</h3>,
 	Paragraph: ({ children }) => <p data-paragraph>{children}</p>,
 	ParagraphShape: () => <p data-paragraph-shape />,
 	Select: ({ label, value, choices, onChange }) => (
@@ -84,6 +85,10 @@ test("each control sends its event with the Dashboard's properties and its choic
 			"trend",
 			"map",
 		])
+		// Only Popular includes the Brews News heading beside its item selector.
+		const titles = [...container.querySelectorAll("h3")]
+		expect(titles.map((title) => title.textContent)).toEqual(["Brews News"])
+		expect(titles[0]?.nextElementSibling?.getAttribute("aria-label")).toBe("Popular items")
 		// Carl's paragraph shows once, in the bar chart's card
 		const paragraphs = [...container.querySelectorAll("[data-paragraph]")]
 		expect(paragraphs.map((paragraph) => paragraph.closest("[data-section]")?.getAttribute("data-section"))).toEqual([

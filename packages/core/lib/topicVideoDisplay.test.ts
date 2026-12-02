@@ -2,7 +2,7 @@
 // for a failed or missing film
 import { expect, test } from "bun:test"
 import { toPodcastEpisodeFixture } from "@carlnotes/contracts/podcastEpisodeTestFixtures"
-import { toTopicVideoDisplay } from "./topicVideoDisplay"
+import { toPodcastEpisodeVideoPill, toTopicVideoDisplay } from "./topicVideoDisplay"
 
 // a ready film's urls
 const video = { videoUrl: "/api/episodes/episode-1/video.mp4", captionsUrl: "/api/episodes/episode-1/captions.vtt" }
@@ -22,4 +22,16 @@ test("a ready film shows its player while it renders again, and an older api's p
 	// a ready film comes first, and a podcast episode with neither field has no film
 	expect(toTopicVideoDisplay({ video, isVideoRendering: true })).toBe("player")
 	expect(toTopicVideoDisplay({})).toBeNull()
+})
+
+test("search and Topic updates offer the same film from an episode summary or a full episode", () => {
+	for (const surface of ["search", "home-news", "profile-news", "team-news"] as const) {
+		expect(toPodcastEpisodeVideoPill({ ...readyFilmPodcastEpisode, hasVideo: undefined }, surface)?.surface).toBe(
+			surface,
+		)
+		expect(
+			toPodcastEpisodeVideoPill({ ...readyFilmPodcastEpisode, video: undefined, hasVideo: true }, surface)?.surface,
+		).toBe(surface)
+		expect(toPodcastEpisodeVideoPill(filmlessPodcastEpisode, surface)).toBeNull()
+	}
 })

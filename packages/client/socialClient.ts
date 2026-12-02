@@ -23,7 +23,7 @@ import {
 	sharedCommentsResponse,
 } from "@carlnotes/contracts/social"
 import { type ApiResponse, apiClient, readApiErrorMessage, readApiResponse } from "./apiClient"
-import { notifyNewsWrite } from "./newsClient"
+import { notifyNewsWrite } from "./topicUpdatesClient"
 
 // why a write changed nothing: the comment is past its edit time, or the write failed, with Carl's words if the text
 // was rejected or the Terms are waiting

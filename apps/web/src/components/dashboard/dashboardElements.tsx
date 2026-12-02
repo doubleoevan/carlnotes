@@ -1,5 +1,6 @@
 // the web's elements for the shared Dashboard: the Activity page's accordion of sections with every one open,
 // table cards around the charts, and the small select and the radio buttons at each card's top right
+
 import type { DashboardElements } from "@carlnotes/core/components/Dashboard"
 import type { TeamDropdownElements } from "@carlnotes/core/components/TeamDropdown"
 import {
@@ -8,9 +9,11 @@ import {
 	dashboardChartNames,
 } from "@carlnotes/core/lib/dashboardCharts"
 import { cn } from "@carlnotes/nightshift/classNames"
+import { Coffee } from "lucide-react"
 import { createContext, type ReactNode, use, useId } from "react"
 import { TeamAvatar } from "@/components/branding/TeamAvatar"
 import { AccordionSection } from "@/components/common/AccordionSection"
+import { WordByWordText } from "@/components/common/WordByWordText"
 import { Accordion } from "@/components/primitives/accordion"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/primitives/select"
 import { TableCard } from "@/components/table/TableCard"
@@ -84,8 +87,16 @@ const WEB_DASHBOARD_ELEMENTS: Omit<DashboardElements, keyof DashboardChartRender
 	),
 
 	// Carl's paragraph in the bar chart's card in the display font, as if in his hand, and its placeholder of three lines hidden from assistive technology
+	UpdatesTitle: ({ children }) => (
+		<h3 className="flex min-w-0 flex-1 items-center gap-1 font-display text-base sm:gap-2 sm:text-xl">
+			<Coffee aria-hidden="true" className="size-5 shrink-0" />
+			{children}
+		</h3>
+	),
 	Paragraph: ({ children }) => (
-		<p className="font-display antialiased leading-relaxed tracking-wide mt-3">{children}</p>
+		<p className="font-display antialiased leading-relaxed tracking-wide mt-3">
+			<WordByWordText>{children}</WordByWordText>
+		</p>
 	),
 	ParagraphShape: () => (
 		<div aria-hidden="true" className="mt-3">

@@ -3,6 +3,7 @@
 import type { Place } from "@carlnotes/contracts/dashboards"
 import type { PodcastEpisodeListenPayload } from "@carlnotes/contracts/payloads"
 import { db } from "@carlnotes/db"
+import { toPodcastEpisodeViewFilter } from "@carlnotes/db/podcastEpisodeFilters"
 import { loadUserAccess } from "@carlnotes/db/quotas"
 import { podcastEpisodeListens, podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import { subscriptions, topics } from "@carlnotes/db/schema/topics"
@@ -14,7 +15,6 @@ import {
 	type AccessiblePodcastEpisode,
 	loadAccessiblePodcastEpisode,
 	toPodcastEpisodeAnalyticsProperties,
-	toPodcastEpisodeViewFilter,
 } from "./podcastEpisodeRows"
 
 // what a listener's player reported, with the listener, the podcast episode and its topic, the request's analytics

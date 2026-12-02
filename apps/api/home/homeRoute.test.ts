@@ -3,8 +3,8 @@
 // were read give an empty list, and a user's own topics stay under the featured-only switch and an admin block
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
 import type { HomeResponse, PodcastEpisodeCard } from "@carlnotes/contracts/home"
-import type { NewsResponse } from "@carlnotes/contracts/news"
 import type { TopicPostCard } from "@carlnotes/contracts/topicPosts"
+import type { TopicUpdatesResponse } from "@carlnotes/contracts/topicUpdates"
 import { restoreConnectionPool, stubConnectionPool, toTableRow } from "@carlnotes/db/connectionPoolStub"
 import * as dailySpendCutoffs from "@carlnotes/db/dailySpendCutoffs"
 import { DEFAULT_SPEND_CONTROL_SETTINGS } from "@carlnotes/db/dailySpendCutoffTestFixtures"
@@ -176,7 +176,7 @@ test("a user's Your topics stays as it is with the featured-only switch on and t
 test("a signed-in home holds the user's first news page of the window it names, and none if it names none", async () => {
 	stubRedisClient()
 	stubConnectionPool()
-	const news = { newsEvents: [], podcastEpisodes: [], total: 0, cursor: null } as unknown as NewsResponse
+	const news = { newsEvents: [], podcastEpisodes: [], total: 0, cursor: "home-news" } satisfies TopicUpdatesResponse
 	const readCachedNewsSpy = spyOn(newsCaches, "readCachedNews").mockResolvedValue(news)
 
 	// the window the home names, read as the user's own news
@@ -184,7 +184,9 @@ test("a signed-in home holds the user's first news page of the window it names, 
 		await toSignedInApp(homeRoute, "user-1").request("/home?newsWindow=day")
 	).json()) as HomeResponse
 	expect(homeWithNews.news).toEqual(news)
+	expect(homeWithNews.homeTopicUpdates).toEqual(news)
 	expect(readCachedNewsSpy.mock.calls[0]?.[0]).toEqual({
+		place: "home",
 		profileUserId: "user-1",
 		userId: "user-1",
 		window: "day",

@@ -1,9 +1,9 @@
 // profile page tests: the empty topics and teams sections on someone else's profile, the server render's news rows
 // and cards, the film section right before the podcast section, and the one Topic Posts section with every post
 import { expect, test } from "bun:test"
-import type { NewsResponse } from "@carlnotes/contracts/news"
 import { toPodcastEpisodeSummaryFixture } from "@carlnotes/contracts/podcastEpisodeTestFixtures"
 import type { ProfilePodcastEpisodeCard, ProfileResponse, ProfileTopicPostCard } from "@carlnotes/contracts/profilePage"
+import type { TopicUpdatesResponse } from "@carlnotes/contracts/topicUpdates"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { ProfileSections } from "@/components/account/ProfileSections"
 import { renderWithRouter } from "@/components/chat/renderWithRouter"
@@ -50,7 +50,7 @@ test("someone else's profile with no topics says so, as it does for no teams", a
 })
 
 // a Topic's new Finding as a news row, by its number
-const toNewsEvent = (newsEventNumber: number): NewsResponse["newsEvents"][number] => ({
+const toNewsEvent = (newsEventNumber: number): TopicUpdatesResponse["newsEvents"][number] => ({
 	id: `news-${newsEventNumber}`,
 	kind: "finding",
 	occurredAt: "2026-11-09T12:00:00.000Z",
@@ -88,7 +88,7 @@ test("the server render holds the first page of the week's news and every Topic 
 	}))
 
 	// the first page the server read: five rows of a window that holds seven
-	const firstNewsPage: NewsResponse = {
+	const firstNewsPage: TopicUpdatesResponse = {
 		newsEvents: Array.from({ length: 5 }, (_, i) => toNewsEvent(i + 1)),
 		podcastEpisodes: [],
 		total: 7,

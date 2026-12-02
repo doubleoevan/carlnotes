@@ -1,5 +1,6 @@
-import { fetchProfileUpdatesRecap, fetchUpdatesRecap } from "@carlnotes/client/updatesClient"
-import type { ProfileAudience } from "@carlnotes/contracts/profiles"
+import { fetchTopicUpdatesRecap } from "@carlnotes/client/topicUpdatesClient"
+import { fetchUpdatesRecap } from "@carlnotes/client/updatesClient"
+import type { TopicUpdatesRecapQuery } from "@carlnotes/contracts/topicUpdates"
 import { useQuery } from "@tanstack/react-query"
 
 // the query key the day's recap is cached under, and how long back navigation still finds it
@@ -22,38 +23,13 @@ export function useUpdatesRecap(userId: string | null): string | null {
 	return recap ?? null
 }
 
-// whose profile it is, who reads it, whether the reader sees the person's topics that are not public, and the page's
-// audience
-type UseProfileUpdatesRecapOptions = {
-	profileUserId: string
-	userId: string | null
-	includesNonPublicTopics: boolean
-	audience?: ProfileAudience
-}
-
-/**
- * Reads the recap a profile's news shows. The person reads their own day's recap. An admin in the user audience
- * reads the recap the person's home shows today, and anyone else none.
- */
-export function useProfileUpdatesRecap({
-	profileUserId,
-	userId,
-	includesNonPublicTopics,
-	audience = "user",
-}: UseProfileUpdatesRecapOptions): string | null {
-	// only the person and an admin in the user audience see the person's topics that are not public
-	const isOwnProfile = userId === profileUserId
-	const isAdminView = includesNonPublicTopics && !isOwnProfile && audience === "user"
-	const ownRecap = useUpdatesRecap(isOwnProfile ? userId : null)
-
-	// an admin's read of the person's recap
-	const { data: profileRecap } = useQuery({
-		queryKey: [UPDATES_RECAP_QUERY_KEY, "profile", profileUserId],
-		queryFn: () => fetchProfileUpdatesRecap(profileUserId),
-		enabled: isAdminView,
+/** Keeps the note and its loading state with the page, audience, reader and window that requested it. */
+export function useTopicUpdatesRecap(query: TopicUpdatesRecapQuery | null, userId: string | null) {
+	return useQuery({
+		queryKey: [UPDATES_RECAP_QUERY_KEY, query, userId],
+		queryFn: ({ signal }) => (query ? fetchTopicUpdatesRecap(query, signal) : null),
+		enabled: query !== null,
 		retry: false,
-		staleTime: Number.POSITIVE_INFINITY,
-		gcTime: UPDATES_RECAP_CACHE_MS,
+		staleTime: 60_000,
 	})
-	return isAdminView ? (profileRecap ?? null) : ownRecap
 }

@@ -5,6 +5,12 @@ import type { PodcastEpisodeChapterScript, PodcastEpisodeTurn } from "./payloads
 import { displayEnum } from "./tolerantReads"
 import { topicImageUrls } from "./topicImages"
 
+// the two music boundaries on the episode clock, each null when that theme was absent
+export type PodcastEpisodeMusicBounds = {
+	openingMusicEndSeconds: number | null
+	closingMusicStartSeconds: number | null
+}
+
 // one chapter of a podcast episode, in the shape that the player shows
 const podcastEpisodeChapter = z.object({
 	position: z.number(),

@@ -1,12 +1,19 @@
+import { toApiUrl } from "@carlnotes/client/apiClient"
 import { fetchPodcastEpisode } from "@carlnotes/client/podcastEpisodeClient"
+import { toReelStoryPress } from "@carlnotes/core/lib/newsStories"
 import { PODCAST_STORY_FILM_EPISODE, PodcastEpisodeStory } from "@carlnotes/core/lib/podcastEpisodeStories"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
 import { expect, fn, mocked, waitFor, within } from "storybook/test"
 import { TopicVideoDialog } from "./TopicVideoDialog"
 
+// The ordinary episode stories share these args. Reel variants supply their press in render.
+function EpisodeDialog(props: { podcastEpisodeId: string; title: string; onClose: () => void }) {
+	return <TopicVideoDialog {...props} />
+}
+
 const meta = {
 	title: "Podcast/TopicVideoDialog",
-	component: TopicVideoDialog,
+	component: EpisodeDialog,
 	args: {
 		podcastEpisodeId: PODCAST_STORY_FILM_EPISODE.id,
 		title: PODCAST_STORY_FILM_EPISODE.title ?? "",
@@ -20,7 +27,7 @@ const meta = {
 			</PodcastEpisodeStory>
 		),
 	],
-} satisfies Meta<typeof TopicVideoDialog>
+} satisfies Meta<typeof EpisodeDialog>
 export default meta
 type Story = StoryObj<typeof meta>
 
@@ -63,4 +70,74 @@ export const Failed: Story = {
 	beforeEach: () => {
 		mocked(fetchPodcastEpisode).mockResolvedValue(null)
 	},
+}
+
+// Redirect fixture media to the files delivered with Nightshift, including when it runs under /nightshift/.
+function mapReelMedia() {
+	mocked(toApiUrl).mockImplementation((path) => path)
+}
+
+export const ReelReady: Story = {
+	beforeEach: mapReelMedia,
+	render: (args) => (
+		<TopicVideoDialog title="Brews News reel" press={toReelStoryPress("ready")} onClose={args.onClose} />
+	),
+}
+
+export const ColdReel: Story = {
+	beforeEach: mapReelMedia,
+	render: (args) => (
+		<TopicVideoDialog title="Brews News reel" press={toReelStoryPress("cold")} onClose={args.onClose} />
+	),
+}
+
+export const ReelPreparing: Story = {
+	play: async () => {
+		const dialog = await within(document.body).findByRole("dialog")
+		await expect(within(dialog).getByText("Steeping…")).toBeVisible()
+		await expect(dialog.scrollWidth).toBe(dialog.clientWidth)
+	},
+	beforeEach: mapReelMedia,
+	render: (args) => (
+		<TopicVideoDialog title="Brews News reel" press={toReelStoryPress("pending")} onClose={args.onClose} />
+	),
+}
+
+export const ReelClipsOnly: Story = {
+	beforeEach: mapReelMedia,
+	play: async () => {
+		// The fixture's [0, 4] cue intersects this [1, 3] chapter. Its later cue falls outside the cut.
+		const dialog = await within(document.body).findByRole("dialog")
+		await waitFor(
+			() => {
+				const cues = dialog.querySelector("video")?.textTracks[0]?.cues
+				expect(Array.from(cues ?? []).map((cue) => [cue.startTime, cue.endTime])).toEqual([[1, 3]])
+			},
+			{ timeout: 5000 },
+		)
+	},
+	render: (args) => (
+		<TopicVideoDialog title="Brews News reel" press={toReelStoryPress("clipsOnly")} onClose={args.onClose} />
+	),
+}
+
+export const ReelEmpty: Story = {
+	beforeEach: mapReelMedia,
+	render: (args) => (
+		<TopicVideoDialog title="Brews News reel" press={toReelStoryPress("empty")} onClose={args.onClose} />
+	),
+}
+
+export const ReelFailed: Story = {
+	beforeEach: mapReelMedia,
+	render: (args) => (
+		<TopicVideoDialog title="Brews News reel" press={toReelStoryPress("failed")} onClose={args.onClose} />
+	),
+}
+
+export const DurationLimit: Story = {
+	beforeEach: mapReelMedia,
+	render: (args) => (
+		<TopicVideoDialog title="Brews News reel" press={toReelStoryPress("durationLimit")} onClose={args.onClose} />
+	),
 }

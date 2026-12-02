@@ -1,5 +1,6 @@
 // the root layout: the stylesheet, the auth and api clients, the fonts behind the splash screen, the providers, and
 // the guards over the screens
+import { TopicVideoDialogProvider } from "@carlnotes/core/components/TopicVideoDialogProvider"
 import "../global.css"
 import { configureApiClient } from "@carlnotes/client/apiClient"
 import { authClient } from "@carlnotes/client/authClient"
@@ -142,7 +143,14 @@ function RootLayout() {
 		}
 	}, [chatAccountId])
 	useUpdateBadges(chatAccountId, reloadChatRooms)
-	const isReady = isThemeReady && (isFontLoaded || Boolean(fontLoadError)) && !isSessionPending
+	// Gate the initial screen on the first session read. A foreground refresh must keep the navigator and film mounted.
+	const [hasLoadedSession, setHasLoadedSession] = useState(!isSessionPending)
+	useEffect(() => {
+		if (!isSessionPending) {
+			setHasLoadedSession(true)
+		}
+	}, [isSessionPending])
+	const isReady = isThemeReady && (isFontLoaded || Boolean(fontLoadError)) && hasLoadedSession
 
 	// attach monitoring after the guarded navigator has mounted
 	useEffect(() => {
@@ -198,62 +206,64 @@ function RootLayout() {
 				{/* keep sheet content inside the account's query and search contexts */}
 				<BottomSheetModalProvider>
 					<TopicResourceInfoProvider userId={userId}>
-						<ScreenViewRecorder />
-						<AppIconBadge userId={chatAccountId} />
-						{/* the phone's push registration for this session, and opening a tapped push */}
-						<PushNotifications userId={userId} />
-						{/* the Terms acceptance a signed-in user owes once, on whichever screen the session loads */}
-						{isSignedIn && <TermsAcceptanceSheet />}
-						{/* the notification explanation a first follow or room visit opens */}
-						{isSignedIn && <PushPermissionSheet />}
-						{/* the podcast episode's player and the hosts' spoken answer player for this account */}
-						{!isSessionRetired && (
-							<>
-								<PodcastEpisodeAudio userId={userId} />
-								<SpokenAnswerAudio userId={userId} />
-							</>
-						)}
-						{/* allow public reading while keeping account screens and chat behind sign-in */}
-						<KeyboardAvoidingView style={{ flex: 1 }} enabled={isPodcastPlayerShown} behavior="padding">
-							<View style={{ flex: 1 }}>
-								<Stack screenOptions={{ headerShown: false }}>
-									<Stack.Protected guard={!isSessionRetired}>
-										<Stack.Screen name="(tabs)" />
-										<Stack.Screen name="profiles/[userId]" />
-										<Stack.Screen name="teams/[teamId]" />
-										<Stack.Screen name="topics/[topicId]" />
-										<Stack.Screen name="topics/[topicId]/episodes/[season]/[episodeNumber]" />
-										<Stack.Screen name="topics/[topicId]/notes/[noteId]" />
-										<Stack.Screen name="teams/[teamId]/notes/[noteId]" />
-										<Stack.Screen name="profiles/[userId]/specials/topics" />
-										<Stack.Screen name="profiles/[userId]/specials/podcasts" />
-										<Stack.Screen name="teams/[teamId]/specials" />
-										<Stack.Screen name="plans" />
-										<Stack.Screen name="invite/[token]" />
-									</Stack.Protected>
-									<Stack.Protected guard={isSignedIn}>
-										<Stack.Screen name="chat" />
-										<Stack.Screen name="account" />
-										<Stack.Screen name="activity" />
-										<Stack.Screen name="teams/index" />
-										<Stack.Screen name="teams/[teamId]/chat" />
-										<Stack.Screen name="teams/specials" />
-										<Stack.Screen name="topics/[topicId]/chat" />
-									</Stack.Protected>
-									<Stack.Protected guard={!isSignedIn}>
-										<Stack.Screen name="sign-in" />
-										<Stack.Screen name="sign-up" />
-									</Stack.Protected>
+						<TopicVideoDialogProvider viewerId={userId}>
+							<ScreenViewRecorder />
+							<AppIconBadge userId={chatAccountId} />
+							{/* the phone's push registration for this session, and opening a tapped push */}
+							<PushNotifications userId={userId} />
+							{/* the Terms acceptance a signed-in user owes once, on whichever screen the session loads */}
+							{isSignedIn && <TermsAcceptanceSheet />}
+							{/* the notification explanation a first follow or room visit opens */}
+							{isSignedIn && <PushPermissionSheet />}
+							{/* the podcast episode's player and the hosts' spoken answer player for this account */}
+							{!isSessionRetired && (
+								<>
+									<PodcastEpisodeAudio userId={userId} />
+									<SpokenAnswerAudio userId={userId} />
+								</>
+							)}
+							{/* allow public reading while keeping account screens and chat behind sign-in */}
+							<KeyboardAvoidingView style={{ flex: 1 }} enabled={isPodcastPlayerShown} behavior="padding">
+								<View style={{ flex: 1 }}>
+									<Stack screenOptions={{ headerShown: false }}>
+										<Stack.Protected guard={!isSessionRetired}>
+											<Stack.Screen name="(tabs)" />
+											<Stack.Screen name="profiles/[userId]" />
+											<Stack.Screen name="teams/[teamId]" />
+											<Stack.Screen name="topics/[topicId]" />
+											<Stack.Screen name="topics/[topicId]/episodes/[season]/[episodeNumber]" />
+											<Stack.Screen name="topics/[topicId]/notes/[noteId]" />
+											<Stack.Screen name="teams/[teamId]/notes/[noteId]" />
+											<Stack.Screen name="profiles/[userId]/specials/topics" />
+											<Stack.Screen name="profiles/[userId]/specials/podcasts" />
+											<Stack.Screen name="teams/[teamId]/specials" />
+											<Stack.Screen name="plans" />
+											<Stack.Screen name="invite/[token]" />
+										</Stack.Protected>
+										<Stack.Protected guard={isSignedIn}>
+											<Stack.Screen name="chat" />
+											<Stack.Screen name="account" />
+											<Stack.Screen name="activity" />
+											<Stack.Screen name="teams/index" />
+											<Stack.Screen name="teams/[teamId]/chat" />
+											<Stack.Screen name="teams/specials" />
+											<Stack.Screen name="topics/[topicId]/chat" />
+										</Stack.Protected>
+										<Stack.Protected guard={!isSignedIn}>
+											<Stack.Screen name="sign-in" />
+											<Stack.Screen name="sign-up" />
+										</Stack.Protected>
 
-									{/* the component browser, in a development build only */}
-									<Stack.Protected guard={__DEV__}>
-										<Stack.Screen name="storybook" />
-									</Stack.Protected>
-								</Stack>
-								{!isSessionRetired && <AppChatPanel />}
-							</View>
-							{!isSessionRetired && <PodcastPlayer />}
-						</KeyboardAvoidingView>
+										{/* the component browser, in a development build only */}
+										<Stack.Protected guard={__DEV__}>
+											<Stack.Screen name="storybook" />
+										</Stack.Protected>
+									</Stack>
+									{!isSessionRetired && <AppChatPanel />}
+								</View>
+								{!isSessionRetired && <PodcastPlayer />}
+							</KeyboardAvoidingView>
+						</TopicVideoDialogProvider>
 					</TopicResourceInfoProvider>
 				</BottomSheetModalProvider>
 				{/* anchor dropdowns above both screens and the modal provider's sheets */}

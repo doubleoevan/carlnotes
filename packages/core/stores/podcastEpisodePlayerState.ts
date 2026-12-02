@@ -1,4 +1,4 @@
-import type { PodcastEpisode, PodcastEpisodeChapter } from "@carlnotes/contracts/podcast"
+import type { PodcastEpisode, PodcastEpisodeChapter, PodcastEpisodeFormat } from "@carlnotes/contracts/podcast"
 import type { PodcastEpisodePlayerState } from "../lib/podcastEpisodeAudio"
 import { toChapterIndexAt } from "../lib/podcastEpisodePlayback"
 import { toStoreListeners } from "./storeListeners"
@@ -94,9 +94,19 @@ export function useIsPodcastPlayerShown(): boolean {
 /**
  * Reports whether the named episode is playing.
  */
-export function useIsPodcastEpisodePlaying(podcastEpisodeId: string | undefined): boolean {
+export function useIsPodcastEpisodePlaying(
+	podcastEpisodeId: string | undefined,
+	format?: PodcastEpisodeFormat,
+	chapterStartSeconds?: number,
+): boolean {
 	useStoreVersion()
-	return playerState.isPlaying && podcastEpisodeId !== undefined && playerState.podcastEpisode?.id === podcastEpisodeId
+	return (
+		playerState.isPlaying &&
+		podcastEpisodeId !== undefined &&
+		playerState.podcastEpisode?.id === podcastEpisodeId &&
+		(format === undefined || playerState.format === format) &&
+		(chapterStartSeconds === undefined || toPlayerChapter()?.startSeconds === chapterStartSeconds)
+	)
 }
 
 /**

@@ -1,16 +1,23 @@
 // the Video dialog: the film player for a podcast episode, on its poster until a press plays it. a dialog that a play
 // press opened plays the film once it loads. closing it pauses the film, and the docked player continues it as audio
 import type { PodcastEpisode } from "@carlnotes/contracts/podcast"
-import { type ComponentType, type ReactNode, useEffect } from "react"
+import { type ComponentType, type ReactNode, useEffect, useState } from "react"
 import { useFetchedPodcastEpisode } from "../hooks/useFetchedPodcastEpisode"
 import { PODCAST_EPISODE_LOAD_FAILED_TEXT } from "../lib/podcastEpisodeCopy"
 import { toPodcastEpisodePlayerState } from "../stores/podcastEpisodePlayerState"
-import { playTopicVideo, unloadPodcastEpisode } from "../stores/podcastEpisodePlayerStore"
+import { playTopicVideo, subscribeToTopicVideoPlay, unloadPodcastEpisode } from "../stores/podcastEpisodePlayerStore"
+
+import {
+	RecentUpdatesVideoPlayer,
+	type RecentUpdatesVideoPlayerElements,
+	type RecentUpdatesVideoPress,
+} from "./RecentUpdatesVideoPlayer"
 
 // each app's frame, film player, and load states
 export type TopicVideoDialogElements = {
 	// the platform's dialog or sheet, titled, with its close
 	Frame: ComponentType<{ title: string; onClose: () => void; children: ReactNode }>
+	playlist?: RecentUpdatesVideoPlayerElements
 	Player: ComponentType<{ podcastEpisode: PodcastEpisode }>
 	Loading: ComponentType
 	Failure: ComponentType<{ children: string }>
@@ -18,27 +25,65 @@ export type TopicVideoDialogElements = {
 
 // the podcast episode to show, its title for the heading, whether the film plays once it loads, the close, and the
 // app's elements
-type TopicVideoDialogProps = {
-	podcastEpisodeId: string
-	title: string
-	pressedRead?: Promise<PodcastEpisode | null>
-	shouldPlayOnLoad?: boolean
-	onClose: () => void
-	elements: TopicVideoDialogElements
-}
+export type TopicVideoDialogInput =
+	| {
+			podcastEpisodeId: string
+			title: string
+			pressedRead?: Promise<PodcastEpisode | null>
+			shouldPlayOnLoad?: boolean
+			startSeconds?: number
+			onClose: () => void
+			press?: never
+	  }
+	| { press: RecentUpdatesVideoPress; title: string; onClose: () => void }
 
 /**
  * Composes the Video dialog: the player once the podcast episode loads with its film, the loading state, or the
  * failure line.
  */
-export function TopicVideoDialog({
+export function TopicVideoDialog(props: TopicVideoDialogInput & { elements: TopicVideoDialogElements }) {
+	const { Frame, playlist, Player } = props.elements
+	const [playingEpisode, setPlayingEpisode] = useState<PodcastEpisode | null>(null)
+	const press = props.press
+	const requestedId = "podcastEpisodeId" in props ? props.podcastEpisodeId : null
+	// Adopt the already-playing film without fetching, seeking or starting it again.
+	useEffect(
+		() =>
+			subscribeToTopicVideoPlay((episode) => {
+				press?.controller.abort()
+				setPlayingEpisode((current) => (current || episode.id !== requestedId ? episode : null))
+			}),
+		[press, requestedId],
+	)
+	if (playingEpisode) {
+		return (
+			<Frame title={playingEpisode.title ?? "Coffee Break film"} onClose={props.onClose}>
+				<Player podcastEpisode={playingEpisode} />
+			</Frame>
+		)
+	}
+	if (props.press && playlist) {
+		return (
+			<Frame title={props.title} onClose={props.onClose}>
+				<RecentUpdatesVideoPlayer press={props.press} elements={playlist} />
+			</Frame>
+		)
+	}
+	if (!("podcastEpisodeId" in props)) {
+		return null
+	}
+	return <EpisodeDialog {...props} />
+}
+
+function EpisodeDialog({
 	podcastEpisodeId,
 	title,
 	shouldPlayOnLoad = false,
+	startSeconds,
 	pressedRead,
 	onClose,
 	elements: { Frame, Player, Loading, Failure },
-}: TopicVideoDialogProps) {
+}: Extract<TopicVideoDialogInput, { podcastEpisodeId: string }> & { elements: TopicVideoDialogElements }) {
 	const { podcastEpisode, isFailed } = useFetchedPodcastEpisode(podcastEpisodeId, pressedRead)
 
 	// play the film once it loads, for a dialog that a play press opened. a platform that refuses a play this long
@@ -48,12 +93,12 @@ export function TopicVideoDialog({
 		if (!playedPodcastEpisode) {
 			return
 		}
-		void playTopicVideo(playedPodcastEpisode).then((isPlaying) => {
+		void playTopicVideo(playedPodcastEpisode, startSeconds).then((isPlaying) => {
 			if (!isPlaying && toPodcastEpisodePlayerState().errorMessage) {
 				unloadPodcastEpisode(playedPodcastEpisode.id)
 			}
 		})
-	}, [playedPodcastEpisode])
+	}, [playedPodcastEpisode, startSeconds])
 	return (
 		<Frame title={title} onClose={onClose}>
 			{podcastEpisode?.video ? (

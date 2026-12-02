@@ -116,8 +116,8 @@ function toInviteFindingRow(findingId: string): unknown[] {
 	const findingColumns = [findingId, "scan-1", `resource-${findingId}`, `https://example.com/${findingId}`]
 	const resourceColumns = ["read", `Orbit ${findingId}`, "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"]
 	const noteColumns = [0.9, "Why it matters", 0, null, null, null]
-	const topicColumns = ["topic-1", "Orbit", "Orbit news", "owner-1", "invite", null]
-	return [...findingColumns, ...resourceColumns, ...noteColumns, ...topicColumns]
+	const topicColumns = ["topic-1", "Orbit", "Orbit news", "owner-1", "invite", null, "orbit-image"]
+	return [...findingColumns, ...resourceColumns, ...noteColumns, ...topicColumns, "2026-01-05T00:00:00Z"]
 }
 
 test("an invite subscriber's finding read keeps only the scans after their subscription activated", async () => {
@@ -132,6 +132,8 @@ test("an invite subscriber's finding read keeps only the scans after their subsc
 
 	// the finding, linked to its topic, with its notes, and no rating or bookmark for a non-member
 	expect(findingSearchRows.map((findingSearchRow) => findingSearchRow.id)).toEqual(["after"])
+	expect(findingSearchRows[0]?.topic.image?.thumbnail.url).toContain("orbit-image")
+	expect(findingSearchRows[0]?.keptAt).toBe("2026-01-05T00:00:00.000Z")
 	expect(findingSearchRows[0]?.path).toBe("/topics/topic-1/orbit")
 	expect(findingSearchRows[0]?.finding).toMatchObject({ relevanceExplanation: "Why it matters", isBookmarked: false })
 	expect(findingSearchRows[0]?.topic).toMatchObject({ prompt: "Orbit news", canRate: false, canBookmark: false })

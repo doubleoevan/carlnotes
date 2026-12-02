@@ -326,6 +326,7 @@ async function savePodcastEpisodeAsPublished({
 				audioKey: encodedPodcastEpisode.audioKey,
 				audioByteSize: encodedPodcastEpisode.audioByteSize,
 				durationSeconds: encodedPodcastEpisode.durationSeconds,
+				musicBounds: encodedPodcastEpisode.musicBounds,
 				publishedAt,
 			})
 			.where(and(eq(podcastEpisodes.id, podcastEpisodeId), eq(podcastEpisodes.status, "recording")))

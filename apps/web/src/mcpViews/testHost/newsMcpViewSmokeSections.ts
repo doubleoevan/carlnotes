@@ -1,7 +1,7 @@
 // the news MCP view through the test host: the mentions and the rows, a Topic Post row's info popup, a window change,
 // and a page past the tool result
 import { expect, test } from "bun:test"
-import { toEmptyNewsText } from "@carlnotes/contracts/news"
+import { toEmptyNewsText } from "@carlnotes/contracts/topicUpdates"
 import {
 	NEWS_NEXT_CURSOR,
 	NEWS_RESULT,

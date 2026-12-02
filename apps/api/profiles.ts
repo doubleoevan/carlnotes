@@ -8,6 +8,7 @@ import { SEARCH_MIN_CHARS, type UserSearchRow } from "@carlnotes/contracts/searc
 import { toNormalizedUsername } from "@carlnotes/contracts/usernames"
 import { type DbHandle, db } from "@carlnotes/db"
 import { toNotUserBlockedAuthorFilter } from "@carlnotes/db/contentFilters"
+import { loadProfileReader } from "@carlnotes/db/profileReader"
 import { subscriptions, topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
 import { zValidator } from "@hono/zod-validator"
@@ -22,7 +23,6 @@ import {
 	loadProfileTopicPostCards,
 	loadProfileTopicRows,
 } from "./profileCards"
-import { loadProfileReader } from "./profileReader"
 import { loadProfileTeamStatuses, loadPublicTeams, loadTeamSummaries } from "./team/helpers"
 import { toTopicTableRows } from "./topic/topicTableRows"
 import { hasUserBlock } from "./userBlocks"

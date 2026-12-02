@@ -43,7 +43,7 @@ export function PodcastEpisodePlayButton({
 	onHover?: () => void
 	onPress?: () => void
 }) {
-	const isPodcastEpisodePlaying = useIsPodcastEpisodePlaying(podcastEpisode.id)
+	const isPodcastEpisodePlaying = useIsPodcastEpisodePlaying(podcastEpisode.id, "audio")
 	const { preparingEpisodeId } = usePodcastEpisodePlayer()
 	const isLoading = preparingEpisodeId === podcastEpisode.id
 	const isPlaying = shownIsPlaying ?? isPodcastEpisodePlaying

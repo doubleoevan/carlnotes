@@ -20,7 +20,8 @@ export const COLLAPSIBLE_SECTION_TITLE_ROW_CLASS = "min-h-12 flex-row items-cent
 /**
  * The news card's heading row: its title at the left and its window picker at the right, which wraps under the title.
  */
-export const NEWS_HEADING_ROW_CLASS = "flex-row flex-wrap items-center justify-between gap-x-3 gap-y-2"
+export const NEWS_HEADING_ROW_CLASS =
+	"flex-col items-start gap-x-3 gap-y-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between"
 
 /**
  * A screen's counts line under its last section: the counts centered and spaced apart, wrapping onto a second line, at

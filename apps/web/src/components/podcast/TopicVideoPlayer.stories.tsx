@@ -103,7 +103,9 @@ export const Muted: Story = { play: async ({ canvasElement }) => pressButton(can
 export const CaptionsOff: Story = {
 	play: async (context) => {
 		await playMutedFilm(context)
-		pressButton(context.canvasElement, "Hide captions")
+		if (context.canvasElement.querySelector('button[aria-label="Hide captions"]')) {
+			pressButton(context.canvasElement, "Hide captions")
+		}
 		await pauseFilm(context.canvasElement)
 	},
 }

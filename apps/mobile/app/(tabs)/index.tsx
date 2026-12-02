@@ -34,7 +34,7 @@ import { HomeHero } from "@/components/layout/HomeHero"
 import { PodcastEpisodeCard } from "@/components/podcast/PodcastEpisodeCard"
 import { Card, CardBody } from "@/components/primitives/card"
 import { Text } from "@/components/primitives/text"
-import { NewsList } from "@/components/social/NewsList"
+import { TopicUpdatesList } from "@/components/social/TopicUpdatesList"
 import { TopicCard } from "@/components/topic/TopicCard"
 import { NewTopicButton } from "@/components/topic/TopicHomeActions"
 import { TopicPostCard } from "@/components/topicPost/TopicPostCard"
@@ -84,7 +84,14 @@ export default function HomeScreen() {
 						<HomeHeadline />
 						<NewTopicButton />
 					</View>
-					{isSignedIn ? <NewsSection userId={session?.user.id ?? null} /> : <HowItWorksSection />}
+					{isSignedIn ? (
+						<NewsSection
+							firstPage={home?.homeTopicUpdates ?? home?.news ?? undefined}
+							userId={session?.user.id ?? null}
+						/>
+					) : (
+						<HowItWorksSection />
+					)}
 					{/* the card sections, like the Topics tab's, or the notice when the home read failed */}
 					{homeQuery.isError ? (
 						<LoadFailedNotice
@@ -275,11 +282,17 @@ function HowItWorksSection() {
 }
 
 // a user's Brews News card under the headline: carl's recap for the day, then their news with its window picker
-function NewsSection({ userId }: { userId: string | null }) {
+function NewsSection({
+	firstPage,
+	userId,
+}: {
+	firstPage?: NonNullable<HomeResponse["homeTopicUpdates"]>
+	userId: string | null
+}) {
 	const recap = useUpdatesRecap(userId)
 	return (
 		<View className="mx-4 mt-6">
-			<NewsList profileUserId={null} userId={userId} recap={recap} />
+			<TopicUpdatesList firstPage={firstPage} profileUserId={null} userId={userId} recap={recap} />
 		</View>
 	)
 }

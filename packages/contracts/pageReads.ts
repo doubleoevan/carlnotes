@@ -2,7 +2,6 @@
 import { z } from "zod"
 import { cardsPageQuery, optionalCardsPageNumber, pagedQuery } from "./cardPages"
 import { dashboardResponse } from "./dashboards"
-import { newsResponse } from "./news"
 import { pageHead } from "./pageHead"
 import { profileUserState, topicPostUserState } from "./pageUserStates"
 import { podcastEpisodePageResponse } from "./podcastEpisodePage"
@@ -10,13 +9,15 @@ import { profileResponse } from "./profilePage"
 import { profileQuery } from "./profiles"
 import { topicPostResponse } from "./topicPosts"
 import { topicGateResponse, topicResponse } from "./topics"
+import { topicUpdatesResponse } from "./topicUpdates"
 
 // a profile's page read: the head, the profile, the first page of the week's news, null if the news read failed, and
 // the user state for a signed-in reader who shares the visitors' copy, null for anyone else
 export const profilePageRead = z.object({
 	head: pageHead,
 	profile: profileResponse,
-	news: newsResponse.nullable(),
+	profileTopicUpdates: topicUpdatesResponse.nullable().optional(),
+	news: topicUpdatesResponse.nullable(),
 	userState: profileUserState.nullable(),
 })
 

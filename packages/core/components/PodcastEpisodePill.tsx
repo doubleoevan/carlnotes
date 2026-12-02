@@ -6,11 +6,13 @@ import {
 	togglePlayback,
 	useIsPodcastEpisodePlaying,
 	usePlayerChapter,
-	usePlayerChapterPosition,
 	usePodcastEpisodePlayer,
 } from "../stores/podcastEpisodePlayerStore"
 
+import type { PodcastEpisodeVideoButtonProps } from "./PodcastEpisodeVideoButton"
+
 export type PodcastEpisodePillElements = {
+	VideoButton: ComponentType<PodcastEpisodeVideoButtonProps>
 	Button: ComponentType<{
 		children: ReactNode
 		label: string
@@ -18,7 +20,7 @@ export type PodcastEpisodePillElements = {
 		className: string
 		isHighlighted: boolean
 	}>
-	Body: ComponentType<{ text: string; isPlaying: boolean }>
+	Body: ComponentType<{ text: string }>
 	Tooltip: ComponentType<{ children: ReactNode; podcastEpisode: PodcastEpisodeSummary }>
 }
 export type FindingChapterPillProps = {
@@ -35,9 +37,11 @@ const HIGHLIGHTED_PILL_CLASS = "bg-primary text-primary-foreground border-transp
 const IDLE_PILL_CLASS = "border-separator-strong bg-muted text-link"
 
 /**
- * The classes of a pill that is not playing, which the Video button beside a play pill is drawn with.
+ * Returns the shared playback pill style for either format.
  */
-export const IDLE_PODCAST_EPISODE_PILL_CLASS = cn(PILL_CLASS, IDLE_PILL_CLASS)
+export function toPodcastEpisodePillClass(isPlaying: boolean, className?: string): string {
+	return cn(PILL_CLASS, isPlaying ? HIGHLIGHTED_PILL_CLASS : IDLE_PILL_CLASS, className)
+}
 
 /**
  * Composes a chapter pill with the shared toggle behavior and current chapter highlighting.
@@ -46,29 +50,40 @@ export function PodcastEpisodeChapterPill({
 	podcastEpisode,
 	chapter,
 	className,
-	elements: { Button, Body },
+	elements: { Button, Body, VideoButton },
 }: {
 	podcastEpisode: PodcastEpisode
 	chapter: PodcastEpisodeChapter
 	className?: string
 	elements: PodcastEpisodePillElements
 }) {
-	const { isPlaying } = usePodcastEpisodePlayer()
-	const isChapterPlaying = usePlayerChapterPosition(podcastEpisode.id) === chapter.position && isPlaying
+	const isChapterPlaying = useIsPodcastEpisodePlaying(podcastEpisode.id, "audio", chapter.startSeconds)
 
 	// the pill's text and its playback action. the accessible name starts with the text, so a voice command that says
 	// the text finds the pill
 	const pillText = `E${podcastEpisode.episodeNumber} · ch ${chapter.position + 1}`
 	const actionText = `${isChapterPlaying ? "pause" : "play"} episode ${podcastEpisode.episodeNumber}, chapter ${chapter.position + 1}`
 	return (
-		<Button
-			label={`${pillText}, ${actionText}`}
-			onPress={() => togglePodcastEpisodeChapterPlayback(podcastEpisode, chapter)}
-			isHighlighted={isChapterPlaying}
-			className={cn(PILL_CLASS, isChapterPlaying ? HIGHLIGHTED_PILL_CLASS : IDLE_PILL_CLASS, className)}
-		>
-			<Body text={pillText} isPlaying={isChapterPlaying} />
-		</Button>
+		<>
+			{(podcastEpisode.video || podcastEpisode.hasVideo) && (
+				<VideoButton
+					podcastEpisode={podcastEpisode}
+					label={`Play film from chapter ${chapter.position + 1}`}
+					pillText={pillText}
+					size="pill"
+					surface="chapter"
+					startSeconds={chapter.startSeconds}
+				/>
+			)}
+			<Button
+				label={`${pillText}, ${actionText}`}
+				onPress={() => togglePodcastEpisodeChapterPlayback(podcastEpisode, chapter)}
+				isHighlighted={isChapterPlaying}
+				className={toPodcastEpisodePillClass(isChapterPlaying, className)}
+			>
+				<Body text={pillText} />
+			</Button>
+		</>
 	)
 }
 
@@ -84,7 +99,7 @@ export function PodcastEpisodeNumberPill({
 	className?: string
 	elements: PodcastEpisodePillElements
 }) {
-	const isPlaying = useIsPodcastEpisodePlaying(podcastEpisode.id)
+	const isPlaying = useIsPodcastEpisodePlaying(podcastEpisode.id, "audio")
 
 	// the pill's text and its playback action. the accessible name starts with the text, as the chapter pill's does
 	const pillText = `E${podcastEpisode.episodeNumber}`
@@ -95,9 +110,9 @@ export function PodcastEpisodeNumberPill({
 				label={`${pillText}, ${actionText}`}
 				onPress={() => void togglePodcastEpisodePlayback(podcastEpisode.id)}
 				isHighlighted={isPlaying}
-				className={cn(PILL_CLASS, isPlaying ? HIGHLIGHTED_PILL_CLASS : IDLE_PILL_CLASS, className)}
+				className={toPodcastEpisodePillClass(isPlaying, className)}
 			>
-				<Body text={pillText} isPlaying={isPlaying} />
+				<Body text={pillText} />
 			</Button>
 		</Tooltip>
 	)

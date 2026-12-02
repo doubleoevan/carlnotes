@@ -27,3 +27,6 @@ export const Card: Story = {
 
 // the pill beside a news row's play pill
 export const Pill: Story = { args: { size: "pill", surface: "home-news" } }
+
+// A chapter press plays the film from the existing chapter's start.
+export const Chapter: Story = { args: { size: "chapter", label: "Play film from chapter 2", startSeconds: 2 } }

@@ -1,5 +1,5 @@
-import { useNewsWriteInvalidation } from "@carlnotes/core/hooks/useNews"
 import { type TopicFeedState, useTopicFeedState } from "@carlnotes/core/hooks/useTopicFeedState"
+import { useTopicUpdatesWriteInvalidation } from "@carlnotes/core/hooks/useTopicUpdates"
 import AsyncStorage from "@react-native-async-storage/async-storage"
 import { focusManager, onlineManager, QueryClientProvider } from "@tanstack/react-query"
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client"
@@ -98,7 +98,7 @@ function AccountTopicFeedProvider({ userId, children }: { userId: string; childr
 		}
 	}, [queryCache])
 	// the account's own writes read its news again
-	useNewsWriteInvalidation(queryCache.client)
+	useTopicUpdatesWriteInvalidation(queryCache.client)
 	return (
 		<PersistQueryClientProvider client={queryCache.client} persistOptions={queryCache.persistOptions}>
 			<SearchBarProvider>

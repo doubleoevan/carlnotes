@@ -4,16 +4,20 @@
 import type { PodcastEpisodeSummary } from "@carlnotes/contracts/podcast"
 import { TOPIC_VIDEO_NAME } from "@carlnotes/contracts/podcastEpisodes"
 import type { FilmVisitEvents, TopicVideoDialogSurface } from "@carlnotes/contracts/visitAnalytics"
-import { type ComponentType, useState } from "react"
+import type { ComponentType } from "react"
+
+import { useIsPodcastEpisodePlaying } from "../stores/podcastEpisodePlayerState"
 
 // the button's sizes: a film card's play button centered over the card's image, a pill beside a row's play pill, or a
 // play button over the film's poster
-type PodcastEpisodeVideoButtonSize = "card" | "pill" | "thumbnail"
+type PodcastEpisodeVideoButtonSize = "card" | "pill" | "thumbnail" | "chapter"
 
 // each app's button, which draws the Video dialog beside it while the dialog is open
 export type PodcastEpisodeVideoButtonElements = {
 	Button: ComponentType<{
+		isPlaying: boolean
 		label: string
+		pillText: string
 		size: PodcastEpisodeVideoButtonSize
 		// the film's poster under a thumbnail's play button, null with none
 		posterUrl: string | null
@@ -21,17 +25,18 @@ export type PodcastEpisodeVideoButtonElements = {
 		// once it loads
 		podcastEpisode: PodcastEpisodeSummary
 		dialogTitle: string
+		startSeconds?: number
 		shouldPlayOnLoad: boolean
-		isDialogOpen: boolean
 		onPress: () => void
-		onDialogClose: () => void
 	}>
 }
 
 // the podcast episode, the button's label and size, and the section that its press reports
 export type PodcastEpisodeVideoButtonProps = {
 	podcastEpisode: PodcastEpisodeSummary
-	label: "Video" | "Play film"
+	label: "Video" | "Play film" | `Play film from chapter ${number}`
+	startSeconds?: number
+	pillText?: string
 	surface: TopicVideoDialogSurface
 	size?: PodcastEpisodeVideoButtonSize
 	// the film's poster, which only the thumbnail size draws
@@ -45,8 +50,10 @@ export type PodcastEpisodeVideoButtonProps = {
 export function PodcastEpisodeVideoButton({
 	podcastEpisode,
 	label,
+	pillText = podcastEpisode.episodeNumber == null ? TOPIC_VIDEO_NAME : `E${podcastEpisode.episodeNumber}`,
 	surface,
 	size = "card",
+	startSeconds,
 	posterUrl = null,
 	onOpened,
 	elements: { Button },
@@ -54,21 +61,21 @@ export function PodcastEpisodeVideoButton({
 	onOpened: (properties: FilmVisitEvents["visit_episode_video_dialog_opened"]) => void
 	elements: PodcastEpisodeVideoButtonElements
 }) {
-	const [isDialogOpen, setIsDialogOpen] = useState(false)
+	const isPlaying = useIsPodcastEpisodePlaying(podcastEpisode.id, "video", startSeconds)
 	return (
 		<Button
-			label={label}
+			isPlaying={isPlaying}
+			label={size === "pill" ? `${pillText}, ${label === "Video" ? "Open film" : label}` : label}
+			pillText={pillText}
 			size={size}
 			posterUrl={posterUrl}
 			podcastEpisode={podcastEpisode}
 			dialogTitle={podcastEpisode.title ?? TOPIC_VIDEO_NAME}
-			shouldPlayOnLoad={size === "card"}
-			isDialogOpen={isDialogOpen}
+			startSeconds={startSeconds}
+			shouldPlayOnLoad={size === "card" || startSeconds !== undefined}
 			onPress={() => {
-				setIsDialogOpen(true)
 				onOpened({ podcastEpisodeId: podcastEpisode.id, surface })
 			}}
-			onDialogClose={() => setIsDialogOpen(false)}
 		/>
 	)
 }

@@ -7,7 +7,7 @@ import { restoreRedisClient, stubRedisClient } from "@carlnotes/db/redisClientSt
 import * as findingFeedback from "./findingFeedback"
 import { countVisitorFindingView } from "./findingFeedback"
 import * as findingPermissions from "./findingPermissions"
-import { findingsRoute } from "./findings"
+import { findingsRoute } from "./findingsRoute"
 
 // a browser's and a crawler's same-origin requests, each with its address
 const BROWSER_HEADERS = {

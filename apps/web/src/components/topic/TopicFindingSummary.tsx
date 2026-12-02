@@ -16,6 +16,7 @@ import { ROW_METADATA_LINE_CLASS } from "@/lib/styleClasses"
 // the finding, and the children that come after the age on the metadata line
 type TopicFindingSummaryProps = {
 	resource: TopicFinding
+	metadata?: React.ReactNode
 	className?: string
 	children?: React.ReactNode
 }
@@ -34,18 +35,18 @@ export function toTopicFindingTitleClass(isConsumed: boolean): string {
  * A topic finding as its row shows it, with its title, favicon, host, and age.
  * It renders inside a Popover, whose trigger is its title, and inside an element with the group class.
  */
-export function TopicFindingSummary({ resource, className, children }: TopicFindingSummaryProps) {
+export function TopicFindingSummary({ resource, className, children, metadata }: TopicFindingSummaryProps) {
 	const titleClass = cn("max-w-full truncate text-left text-sm", toTopicFindingTitleClass(resource.isConsumed))
 	return (
 		<div className={cn("min-w-0", className)}>
 			{/* the title opens the note, and links out in a browser without JavaScript */}
-			<div className="truncate text-sm">
+			<div className={cn("text-sm", !metadata && "truncate")}>
 				<PopoverTrigger asChild>
 					<AnchorLink
 						href={resource.url}
 						isUserContent
 						onClick={(event) => event.preventDefault()}
-						className={titleClass}
+						className={cn(titleClass, metadata && "line-clamp-2 whitespace-normal")}
 					>
 						{resource.title ?? resource.url}
 					</AnchorLink>
@@ -53,7 +54,7 @@ export function TopicFindingSummary({ resource, className, children }: TopicFind
 			</div>
 			{/* the metadata line, then the children */}
 			<div className={ROW_METADATA_LINE_CLASS}>
-				<ResourceMetadata resource={resource} />
+				{metadata ?? <ResourceMetadata resource={resource} />}
 				{children}
 			</div>
 		</div>

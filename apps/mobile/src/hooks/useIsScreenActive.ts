@@ -6,6 +6,11 @@ import { AppState } from "react-native"
  * Tracks whether the screen is focused and the app is active.
  */
 export function useIsScreenActive(): boolean {
+	return useScreenActivity().isActive
+}
+
+/** Separates route focus from foreground activity so native fullscreen and floating films can keep their view. */
+export function useScreenActivity(): { isFocused: boolean; isActive: boolean } {
 	// track route focus
 	const [isFocused, setIsFocused] = useState(false)
 	useFocusEffect(
@@ -22,5 +27,5 @@ export function useIsScreenActive(): boolean {
 		)
 		return () => appStateSubscription.remove()
 	}, [])
-	return isFocused && isForeground
+	return { isFocused, isActive: isFocused && isForeground }
 }

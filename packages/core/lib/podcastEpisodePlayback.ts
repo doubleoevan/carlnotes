@@ -21,7 +21,10 @@ export const SKIP_FORWARD_SECONDS = 30
 /**
  * Returns the index of the chapter playing at a position, or -1 if the podcast episode has no chapters.
  */
-export function toChapterIndexAt(chapters: PodcastEpisodeChapter[], positionSeconds: number): number {
+export function toChapterIndexAt(
+	chapters: Pick<PodcastEpisodeChapter, "startSeconds">[],
+	positionSeconds: number,
+): number {
 	const chapterIndex = chapters.findLastIndex((chapter) => chapter.startSeconds <= positionSeconds)
 	return chapters.length > 0 ? Math.max(chapterIndex, 0) : -1
 }

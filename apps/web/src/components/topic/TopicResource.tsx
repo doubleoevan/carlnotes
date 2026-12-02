@@ -29,6 +29,7 @@ type TopicResourceProps = {
 	latestPodcastEpisode?: PodcastEpisode | null
 	className?: string
 	// what follows the age on the metadata line, such as the search's link to the finding's topic
+	metadata?: ReactNode
 	children?: ReactNode
 	// whether the bookmark mark sits on the metadata line after the age instead of in the rank's slot
 	isBookmarkOnLine?: boolean
@@ -47,6 +48,7 @@ export function TopicResource({
 	topic,
 	latestPodcastEpisode,
 	className,
+	metadata,
 	children,
 	isBookmarkOnLine = false,
 }: TopicResourceProps) {
@@ -106,7 +108,7 @@ export function TopicResource({
 					/>
 				)}
 				{/* the left padding clears the rank slot, and the right padding is the row's own inset */}
-				<TopicFindingSummary resource={resource} className="flex-1 py-3 pr-3 pl-9">
+				<TopicFindingSummary resource={resource} metadata={metadata} className="flex-1 py-3 pr-3 pl-9">
 					{/* the children after the age, such as the finding's topic, then the bookmark mark, if it sits on the line,
 					    then the pill of the podcast episode chapter that narrates this finding */}
 					{children}

@@ -3,12 +3,12 @@
 // run it with: bun run smoke:search-plans
 
 import { type DbHandle, db, runWithIterativeIndexScan } from "@carlnotes/db"
+import { toPodcastEpisodeViewFilter } from "@carlnotes/db/podcastEpisodeFilters"
 import { EMBED_DIMENSIONS } from "@carlnotes/db/schema/scans"
 import { topics } from "@carlnotes/db/schema/topics"
 import { podcastEpisodeVectors, topicVectors } from "@carlnotes/db/schema/vectors"
 import { toRankTopicFindingsQuery } from "@carlnotes/pipeline/chat/retrieve"
 import { sql } from "drizzle-orm"
-import { toPodcastEpisodeViewFilter } from "./podcast/podcastEpisodeRows"
 import {
 	isPublicAndShownPodcastEpisodeVector,
 	toMeaningMatchQuery,

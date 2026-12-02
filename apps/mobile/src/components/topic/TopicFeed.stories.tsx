@@ -32,6 +32,7 @@ type Story = StoryObj<typeof meta>
 // own, empty, followed, and repeated-topic sections
 export const Yours: Story = {}
 export const Visitor: Story = {
+	name: "Visitor · Popular topics and Staff pick topics",
 	args: {
 		topicFeed: {
 			...toTestTopicFeedResponse([]),

@@ -133,8 +133,8 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   teams' on a profile and those of the team's topics on a team. It also reads the person's own All Topics table, their
   topics and those of every team they are on. A visitor sees a team's topics only through a public team that shows the
   person's membership, and a private topic another member owns stays out until its Personal sources text is converted.
-  `team/memberTeamTopics.ts` holds that membership query and topic filter, which `news/newsTopics.ts` shares.
-  `profileReader.ts` decides who reads a profile, the person, an admin, or a visitor, and filters the person's own
+  `packages/db/memberTeamTopics.ts` holds that membership query and topic filter, which `packages/db/newsTopics.ts` shares.
+  `packages/db/profileReader.ts` decides who reads a profile, the person, an admin, or a visitor, and filters the person's own
   topics for each: an admin reads all but a private topic whose Personal sources text is not converted.
   `topic/topicOwners.ts` reads each table row's owner and team for the Owner column. On a profile only the person's own
   featured items count. Each featured row leads, then one podcast episode and one Topic Post of each other topic. A
@@ -145,7 +145,7 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   a ready film's, each for the topic's owner, and `PATCH /api/topic-posts/:id/profile-order` for a published Topic
   Post's author on a public topic. `team/defaultTeam.ts` reads a user's default team, the Team of their oldest leader
   membership, which a public or invite topic goes on when it is created or made public, unless a team already holds it.
-  `team/teamPage.ts` reads a team's page, and `team/teamPageAccess.ts` reads who the page opens for, apart from the page
+  `team/teamPage.ts` reads a team's page, and `packages/db/teamPageAccess.ts` reads who the page opens for, apart from the page
   so the viewer counts load it without the cards. The page's cards are those of the topics the reader may open:
   `loadTeamCards` for the topics, their podcast episodes, and every published Topic Post of them from one read of the
   posts, the featured ones first and then the rest newest first, and the page's own read for their films, by the
@@ -311,21 +311,22 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   the delete, which releases the post's home order and its profile order first. A published post's delete clears the
   home's caches and purges its author's profile page). `topicPostsRoute.test.ts` and `topicPostEditsRoute.test.ts`, the
   published edits, share the draft and the stubbed reads and writes in `topicPostsRouteTestFixtures.ts`.
+- `topic/findingsRoute.ts` serves Finding previews, ratings, bookmarks, views and feedback. Search and Brews News use the same Finding read and permissions for their popup rows.
 - `news/` — a person's news: `newsRoute.ts` (`GET /api/news`, the signed-in user's own, and `GET
-  /api/profiles/:userId/news`, a profile's as anyone may read it, or as a visitor with the `audience=visitor` that an
-  admin's select sends, both under the social read limit), `newsCaches.ts` (the news caches: a window's first page of a
+  /api/profiles/:userId/news`, a profile's as anyone may read it, or as a visitor with the optional
+  `audience=visitor` query, both under the social read limit), `newsCaches.ts` (the news caches: a window's first page of a
   profile that every visitor shares for 60 seconds under `visitor-news:`, and a person's own first page of each window
   for 60 seconds under `own-news:`, never read by another reader, which `clearOwnNews` deletes in one delete after the
   person's own Comment, reaction, Topic Post publish or delete, and follow or unfollow), `readNews.ts` (one numbered
   page of a window, whose first read fixes the window's end and each group's row count in the cursor that a later page
-  passes back, so a read with a cursor counts nothing, read whole by the person and an admin), `newsTopics.ts` (the
+  passes back, so a read with a cursor counts nothing, read whole by the person and an admin), `packages/db/newsTopics.ts` (the
   Topic ids of the three groups in order: the person's own Topics, their Teams' Topics, and the Topics they follow, each
   Topic in the first group that holds it, narrowed for anyone else to the person's public rows), `newsEventRows.ts` (one
   group's Podcast Episodes, Topic Posts, Comments, reactions, and Findings inside the window, newest first. the own
   group's Comments, reactions, and Topic Posts keep their filter and read only the candidate ids that index reads inside
   the window find from the person's Topics, Topic Posts, and Comments, which `newsCandidateIds.ts` reads),
   `newsEventColumns.ts` (the one set of columns every kind of row selects, so the six reads union together), and
-  `newsPodcastEpisodes.ts` (the Podcast Episodes that a page's rows play). `bun run smoke:news` runs `news.smoke.ts`
+  `newsPodcastEpisodes.ts` (the Podcast Episodes that a page's rows play). `bun run smoke:news` runs `news.smoke.ts` and the Team visibility, chapter selection and query plan checks in `recentUpdatesVideoSmoke.ts`
   against the dev database over the people, Teams, Topics, and events that `newsSmokeFixtures.ts` seeds.
 - `status/` — the status reads a page's poll sends in place of its page: `statusReadsRoute.ts`
   (`GET /api/status/episodes/:id/topic-video`, a film's status, `GET /api/status/topic-posts/:id/discussion`, a Topic
@@ -879,3 +880,7 @@ The combined badges route shares one indexed Postgres version read across its ca
 `DATABASE_URL` and `BADGE_TEST_DATABASE_URL` at the same migrated, disposable localhost database and run
 `bun --no-env-file test apps/api/badgeRecovery.test.ts` with Docker available. It signs in two test accounts and
 pauses its own Redis container while revoking membership.
+
+The signed-in home, profile and Team each expose a `topic-updates` route. In `news/`, `recentUpdatesVideoRoute.ts` checks the signed window for a Play press, job status, chapter starts, captions and private media. A pending response carries the job status. Once playback is available, the response includes the chapters and their recording credits up to the ten-minute cut. The API and recording worker share the authorized chapter selection in `packages/db/recentUpdatesVideo.ts`.
+
+The profile and Team note at `GET /api/topic-updates/recap` reads the visible first page of the selected window before reusing a note for its reader and subjects.

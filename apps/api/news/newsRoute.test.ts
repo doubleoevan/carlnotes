@@ -1,18 +1,19 @@
 // the news routes: a session for the user's own news, the window and the cursor, a profile's news for anyone, the
 // visitor audience, a visitor's cached first page, a person's own cached first page and its clear, and the read limit
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
-import type { NewsResponse } from "@carlnotes/contracts/news"
+import type { TopicUpdatesResponse } from "@carlnotes/contracts/topicUpdates"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import * as redis from "@carlnotes/db/redis"
 import { restoreRedisClient, stubRedisClient } from "@carlnotes/db/redisClientStub"
 import * as redisRateLimits from "@carlnotes/db/redisRateLimits"
 import { toSignedInApp } from "../testSession"
+import * as recap from "../topic/updatesRecap"
 import { clearOwnNews } from "./newsCaches"
 import { newsRoute } from "./newsRoute"
 import * as news from "./readNews"
 
 // the page every read here returns
-const NEWS_RESULT: NewsResponse = { newsEvents: [], podcastEpisodes: [], total: 45, cursor: "window" }
+const NEWS_RESULT: TopicUpdatesResponse = { newsEvents: [], podcastEpisodes: [], total: 45, cursor: "window" }
 
 // each test reads through its own empty Redis
 beforeEach(() => {
@@ -94,7 +95,7 @@ test("a session in the visitor audience reads a profile's news as a visitor, fro
 	expect(cacheSpy.mock.calls[0]?.[0].key).toBe("visitor-news:profile-user-1:week")
 })
 
-test("a audience the select does not offer is invalid input", async () => {
+test("an unknown profile audience is invalid input", async () => {
 	stubConnectionPool(() => [["profile-user-1"]])
 	const readSpy = spyOn(news, "readNews").mockResolvedValue(NEWS_RESULT)
 	const response = await newsRoute.request("/profiles/profile-user-1/news?audience=owner")
@@ -157,7 +158,7 @@ test("a person's own first page is cached by the person and the window for a min
 test("a person's own comment shows on their next read, and another reader never reads their copy", async () => {
 	// the person's first page before and after their comment, from a read that sees the comment once it is posted
 	stubConnectionPool(() => [["profile-user-1"]])
-	const commentNews: NewsResponse = { ...NEWS_RESULT, total: 46 }
+	const commentNews: TopicUpdatesResponse = { ...NEWS_RESULT, total: 46 }
 	const readSpy = spyOn(news, "readNews").mockResolvedValue(NEWS_RESULT)
 	const personApp = toSignedInApp(newsRoute, "profile-user-1")
 	await personApp.request("/news")
@@ -198,3 +199,55 @@ test("the 121st read inside a minute is rejected as rate limited", async () => {
 	expect(rejectedResponse.status).toBe(429)
 	expect(readSpy).toHaveBeenCalledTimes(1)
 })
+
+test("a Team, home and profile expose the same window-wide reel fields through their typed reads", async () => {
+	stubConnectionPool(() => [["person"]])
+	const result = { ...NEWS_RESULT, hasRecentUpdatesVideo: true, recentUpdatesVideoAnchor: "signed-window" }
+	const read = spyOn(news, "readNews").mockResolvedValue(result)
+	const app = toSignedInApp(newsRoute, "person")
+	for (const path of ["/home/topic-updates", "/profiles/person/topic-updates", "/teams/team/topic-updates"]) {
+		const response = await app.request(path + "?window=hour")
+		expect(response.status).toBe(200)
+		expect(await response.json()).toEqual(result)
+	}
+	expect(read.mock.calls.at(-1)?.[0]).toMatchObject({ teamId: "team", userId: "person", window: "hour" })
+})
+
+test.each(["profile", "team"] as const)(
+	"the %s recap uses the reader's visible updates, and a visibility change invalidates it",
+	async (place) => {
+		const target = place === "profile" ? { profileUserId: "target" } : { teamId: "target" }
+		const app = toSignedInApp(newsRoute, "member")
+		const path = `/topic-updates/recap?place=${place}&targetId=target&window=day`
+		const write = spyOn(recap, "writeRecapWithinBudget").mockImplementation(async (_, subjects) =>
+			subjects.topicNames.join(", "),
+		)
+		let memberCanRead = true
+
+		// The note receives only the fields on the authorized news page and shares no cache across audiences.
+		const read = spyOn(news, "readNews").mockImplementation(async ({ userId }) => ({
+			...NEWS_RESULT,
+			newsEvents: [
+				{
+					topicName: userId && memberCanRead ? "Member topic" : "Public topic",
+					title: "Visible title",
+				} as TopicUpdatesResponse["newsEvents"][number],
+			],
+		}))
+		expect(await (await newsRoute.request(path)).json()).toEqual({ recap: "Public topic" })
+		expect(await (await app.request(path)).json()).toEqual({ recap: "Member topic" })
+		expect(await (await app.request(path)).json()).toEqual({ recap: "Member topic" })
+		expect(write).toHaveBeenCalledTimes(2)
+		expect(read).toHaveBeenCalledWith({ ...target, userId: "member", window: "day", page: 1 })
+		expect(write).toHaveBeenCalledWith(null, { topicNames: ["Public topic"], findingTitles: ["Visible title"] })
+
+		// Revisiting after losing access rechecks the source before returning any stored text.
+		memberCanRead = false
+		expect(await (await app.request(path)).json()).toEqual({ recap: "Public topic" })
+		read.mockResolvedValue(null)
+		expect((await app.request(path)).status).toBe(404)
+		read.mockResolvedValue(NEWS_RESULT)
+		expect(await (await app.request(path)).json()).toEqual({ recap: null })
+		expect(write).toHaveBeenCalledTimes(3)
+	},
+)

@@ -8,7 +8,6 @@ import type { DashboardKind, DashboardResponse } from "./dashboards"
 import type { TopicFinding } from "./findings"
 import type { TopicCard } from "./home"
 import type { McpScanStatus } from "./mcpScanStatus"
-import type { NewsResponse, NewsWindow } from "./news"
 import type { NoteResponse, NotesResponse } from "./notes"
 import type { PersonalSourcesSendResult } from "./personalSources"
 import type { PodcastEpisode, PodcastEpisodeSummary } from "./podcast"
@@ -22,6 +21,7 @@ import type { TopicMemory } from "./topicMemories"
 import type { TopicDraft } from "./topicPayloads"
 import type { TopicPostCard, TopicPostResponse } from "./topicPosts"
 import type { RelatedTopicsResponse, TopicSectionKey } from "./topics"
+import type { TopicUpdatesResponse, TopicUpdatesWindow } from "./topicUpdates"
 import type { Updates } from "./updates"
 
 // the MCP views, and each one's ui resource
@@ -66,9 +66,9 @@ export const MCP_NEWS_PAGE_SIZE = 20
 // what the news MCP view reads of a read_news result: the window, the caller's unseen Comment Mentions on a first
 // page, the page of News Events in the site's shape, and the cursor of the next page, null on the last
 export type McpViewNews = {
-	window: NewsWindow
+	window: TopicUpdatesWindow
 	commentMentions: UnseenCommentMention[]
-	newsPage: NewsResponse
+	newsPage: TopicUpdatesResponse
 	nextCursor: string | null
 }
 
@@ -161,7 +161,7 @@ export type McpViewTeam = {
 // what the profile MCP view reads of a read_profile result: the profile, and the first page of its news
 export type McpViewProfile = {
 	profile: ProfileResponse
-	newsPage: NewsResponse | null
+	newsPage: TopicUpdatesResponse | null
 	// whether the profile is the caller's own, which shows the owner's topics and teams
 	isOwnProfile: boolean
 }

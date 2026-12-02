@@ -1,17 +1,18 @@
 // the app's button that opens a podcast episode's film: a film card's play button over the card's image, a row's Video
 // pill, or the play button over the film's poster, and the Video sheet its press opens
-import { IDLE_PODCAST_EPISODE_PILL_CLASS } from "@carlnotes/core/components/PodcastEpisodePill"
+import { toPodcastEpisodePillClass } from "@carlnotes/core/components/PodcastEpisodePill"
 import {
 	type PodcastEpisodeVideoButtonElements,
 	type PodcastEpisodeVideoButtonProps,
 	PodcastEpisodeVideoButton as SharedPodcastEpisodeVideoButton,
 } from "@carlnotes/core/components/PodcastEpisodeVideoButton"
+import { useTopicVideoDialog } from "@carlnotes/core/components/TopicVideoDialogProvider"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { Image } from "expo-image"
 import { Clapperboard, Play } from "lucide-react-native"
 import { type ComponentProps, type ComponentRef, useRef } from "react"
 import { type GestureResponderEvent, Pressable, View } from "react-native"
-import { toTouchTargetHitSlop } from "@/components/primitives/button"
+import { Button, toTouchTargetHitSlop } from "@/components/primitives/button"
 import { Icon } from "@/components/primitives/icon"
 import { Text, TextClassContext } from "@/components/primitives/text"
 import { useApiImageProps } from "@/hooks/useApiImageProps"
@@ -37,38 +38,62 @@ export function PodcastEpisodeVideoButton(props: PodcastEpisodeVideoButtonProps)
 
 // the app's button, with the Video sheet while it is open. the sheet returns focus to the button
 function VideoButton({
+	isPlaying,
 	label,
+	pillText,
 	size,
 	posterUrl,
 	podcastEpisode,
 	dialogTitle,
 	shouldPlayOnLoad,
-	isDialogOpen,
+	startSeconds,
 	onPress,
-	onDialogClose,
 }: ComponentProps<PodcastEpisodeVideoButtonElements["Button"]>) {
 	// the button the sheet returns focus to, the poster's source, and the poster's glow
 	const buttonRef = useRef<ComponentRef<typeof View>>(null)
 	const posterImageProps = useApiImageProps(posterUrl)
 	const cardGlow = useCardGlow(podcastEpisode.id)
 
-	// the press stops at the button, so it never opens the card or the row it sits on
+	const { open, dialog } = useTopicVideoDialog()
+	const openFilm = () => {
+		onPress()
+		open({
+			render: (onClose) => (
+				<TopicVideoDialog
+					podcastEpisodeId={podcastEpisode.id}
+					title={dialogTitle}
+					shouldPlayOnLoad={shouldPlayOnLoad}
+					startSeconds={startSeconds}
+					triggerRef={buttonRef}
+					onClose={onClose}
+				/>
+			),
+		})
+	}
 	const handlePress = (event: GestureResponderEvent): void => {
 		event.stopPropagation()
-		onPress()
+		openFilm()
 	}
-	const dialog = isDialogOpen && (
-		<TopicVideoDialog
-			podcastEpisodeId={podcastEpisode.id}
-			title={dialogTitle}
-			shouldPlayOnLoad={shouldPlayOnLoad}
-			triggerRef={buttonRef}
-			onClose={onDialogClose}
-		/>
-	)
 
 	// the film's poster at 16:9 under the film player's round play button. the whole poster takes the press and glows
 	// like a card while pressed. its url is an api path. an unchecked poster loads with the session and is never stored
+	if (size === "chapter") {
+		return (
+			<>
+				<Button
+					ref={buttonRef}
+					size="icon"
+					variant={isPlaying ? "default" : "secondary"}
+					className="rounded-full"
+					accessibilityLabel={label}
+					onPress={handlePress}
+				>
+					<Icon as={Clapperboard} className={cn("size-4", !isPlaying && "text-link")} />
+				</Button>
+				{dialog}
+			</>
+		)
+	}
 	if (size === "thumbnail") {
 		return (
 			<>
@@ -107,17 +132,17 @@ function VideoButton({
 			    image around it opens the page. it shows play at all times, and the view around it is what the sheet
 			    returns focus to */}
 			{size === "pill" ? (
-				<TextClassContext.Provider value="text-link">
+				<TextClassContext.Provider value={isPlaying ? "text-primary-foreground" : "text-link"}>
 					<Pressable
 						ref={buttonRef}
 						accessibilityRole="button"
 						accessibilityLabel={label}
 						hitSlop={toTouchTargetHitSlop(24)}
-						className={`${IDLE_PODCAST_EPISODE_PILL_CLASS} shrink-0 flex-row active:opacity-75`}
+						className={`${toPodcastEpisodePillClass(isPlaying)} shrink-0 flex-row active:opacity-75`}
 						onPress={handlePress}
 					>
 						<Icon as={Clapperboard} className="size-3" strokeWidth={2.5} />
-						<Text className="text-xs font-semibold">{label}</Text>
+						<Text className="text-xs font-semibold">{pillText}</Text>
 					</Pressable>
 				</TextClassContext.Provider>
 			) : (
@@ -128,7 +153,7 @@ function VideoButton({
 							size="lg"
 							label={label}
 							isPlaying={false}
-							onPress={onPress}
+							onPress={openFilm}
 						/>
 					</View>
 				</View>

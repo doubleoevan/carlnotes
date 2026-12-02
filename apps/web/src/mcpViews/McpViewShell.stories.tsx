@@ -155,7 +155,7 @@ export const PlayerWithFilm: Story = {
 export const PlayerWithFilmInFrame: Story = {
 	play: async ({ canvas }) => {
 		await showPodcastPlayer({ ...PODCAST_STORY_FILM_EPISODE, pagePath: "/topics/topic-1/coffee/episodes/2026/7" })
-		await expect(await canvas.findByRole("button", { name: "Hide captions" })).toBeVisible()
+		await expect(await canvas.findByRole("button", { name: "Show captions" })).toBeVisible()
 		await expect(canvas.queryByRole("button", { name: "Fullscreen" })).toBeNull()
 		await expect(canvas.queryByRole("link", { name: "Watch on CarlNotes" })).toBeNull()
 	},

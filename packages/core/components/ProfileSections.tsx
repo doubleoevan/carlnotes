@@ -19,7 +19,7 @@ export function ProfileSections({
 	profile,
 	isOwnProfile,
 	audience,
-	newsList,
+	topicUpdatesList,
 	renderOwnerTopicsTable,
 	topicsTable,
 	teamsTable,
@@ -38,7 +38,7 @@ export function ProfileSections({
 	isOwnProfile: boolean
 	// the audience the page shows to, which a later page of the Topic Posts is read for
 	audience?: ProfileAudience
-	newsList: ReactNode
+	topicUpdatesList: ReactNode
 	renderOwnerTopicsTable: (ownTopics: OwnerTopic[]) => ReactNode
 	// the topics a visitor may read, which show while the profile has any
 	topicsTable: ReactNode
@@ -57,7 +57,7 @@ export function ProfileSections({
 	return (
 		<>
 			{/* the person's news, which they read whole and anyone else reads as its public rows */}
-			{newsList}
+			{topicUpdatesList}
 			<SectionsGroup>
 				{/* the films come right before the podcast episodes, and the Topic Posts section lists every published
 				    one */}

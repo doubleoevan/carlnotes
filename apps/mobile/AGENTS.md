@@ -363,7 +363,7 @@ image, which the Topics row and the topic screen share. `components/topic/TopicC
 `components/podcast/PodcastEpisodeCard.tsx` adapt the shared cards over `components/common/cardElements.tsx`, the card
 box, topic image, and text row the two cards share, matching the web's `cardElements`. `components/podcast/PodcastEpisodeVideoButton.tsx` adapts the shared button that opens a film,
 with the Video sheet its press opens: a film card's round play button, `PodcastEpisodePlayButton` centered over the
-card's image, and the Video pill beside the play pill on a `components/social/NewsList.tsx` row whose Podcast Episode
+card's image, and the Video pill beside the play pill on a `components/social/TopicUpdatesList.tsx` row whose Podcast Episode
 has a film. Its thumbnail size is the play button over the film's poster in `components/topic/TopicInfo.tsx`, whose
 sheet shows the latest film's section, core's `TopicVideoInfoSection`, right above the podcast's, and
 whose Video sheet opens over the Topic roast sheet. `components/podcast/TopicVideoPlayer.tsx` adapts
@@ -402,7 +402,7 @@ and their labels, as both those screens' menus offer them. `components/podcast/P
 podcast episode screen's header and
 `components/podcast/PodcastEpisodeSkeleton.tsx` its loading state, the web's files of the same names, and `components/branding/NoteIconButton.tsx` the note tile as the button that opens a
 Topic roast sheet or a Topic Post's info sheet.
-`SearchRowTopicLink` in `components/search/SearchResultsList.tsx` opens a search row's or a news row's Topic without
+`SearchRowTopicLink` in `components/search/SearchRowTopicLink.tsx` opens a search row's or a news row's Topic without
 opening the surrounding finding sheet, the web's `SearchRowTopicLink`. `src/topicImageClasses.ts` holds the classes of
 a topic image in a header row, a Topics row, and the Topic roast sheet, matching the web's topic images at phone
 width. `src/hooks/useCardGlow.ts` holds the glow while a finger is on a card, a topic image link, a film poster, or a
@@ -459,7 +459,7 @@ Personal sources conversation metadata links the complete date, platform icon, a
 
 Topic Posts: `src/components/topicPost/` holds the app's adapters of the shared `TopicPostCard`, `TopicPostInfo`
 (a sheet in the popover's place, which reads its post by id once it opens, under the notebook-pen tile that
-`src/components/social/NewsList.tsx` draws on a published Topic Post's row. The web splits that tile into its own
+`src/components/social/TopicUpdatesList.tsx` draws on a published Topic Post's row. The web splits that tile into its own
 `TopicPostInfoButton`, which a sheet needs no second frame for. Its
 Share and the screen's Share open `src/components/share/ShareTopic.tsx` with the post as its `topicPost`, which shares
 the post in the topic's place, and whose invite link opens the post), `TopicPostsSection`, and
@@ -513,3 +513,11 @@ in the focus-restoring `Sheet` with the Nightshift `topic-memories-list` and a k
 The signed-in foreground layout calls `GET /api/badges` once on mount and every 45 seconds. A change to the chat
 mention count refreshes rooms. Reading a note or opening a new path can refresh the affected badge independently.
 The Feed keeps its mobile startup behavior. The Topic image adapter maps first-paint priority to Expo Image.
+
+`components/podcast/ChapterPlaylistSlot.tsx` adapts the shared reel player to two Expo video views with embedded captions. A development Nightshift link may select a story by its catalog ID, for example `carlnotes://storybook?story=podcast-topicvideodialog--reel-clips-only`.
+
+Direct Nightshift links for the reel, chapter button, user menu and Team updates use `.rnstorybook/reelStorybook.ts`. The selected story and theme travel in the `/storybook` query.
+
+`src/useTopicVideoPlayer.ts` shares one Expo film player between the episode page and the open film sheet as navigation moves its view.
+
+Search and Brews News render Findings with the same `TopicFindingResultRow` and load their lists with `SearchResultRowsSkeleton`. Episodes and Topic Posts share the complete `PublishedResultRow` with Topic updates. The thumbnail and title of a Finding open its Topic Finding popup. The film and audio pills have independent actions.

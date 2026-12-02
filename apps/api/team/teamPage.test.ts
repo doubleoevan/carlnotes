@@ -4,13 +4,13 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { restoreConnectionPool, type SentQuery, stubConnectionPool, toTableRow } from "@carlnotes/db/connectionPoolStub"
 import { topics } from "@carlnotes/db/schema/topics"
+import * as teamPageAccess from "@carlnotes/db/teamPageAccess"
 import * as mentions from "../chat/mentions"
 import * as topicCards from "../home/topicCards"
 import * as topicTableRows from "../topic/topicTableRows"
 import type { TopicPostRow } from "../topicPost/topicPosts"
 import * as topicPosts from "../topicPost/topicPosts"
 import { loadTeamPage } from "./teamPage"
-import * as teamPageAccess from "./teamPageAccess"
 
 // put the connection pool and the spies back after each test
 afterEach(() => {

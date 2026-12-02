@@ -1,6 +1,7 @@
 // the site search's invented results: one row of every kind, and a page of them
 import type { PodcastEpisode } from "@carlnotes/contracts/podcast"
 import type { SearchResultsPage, SearchRow } from "@carlnotes/contracts/search"
+import { STORY_TOPIC_IMAGE } from "@carlnotes/core/lib/storyFixtures"
 import { STORY_USER } from "../fixtures"
 import { LATEST_PODCAST_EPISODE_FIXTURE } from "./podcastEpisodes"
 import { STORY_TEAMS } from "./teams"
@@ -104,6 +105,7 @@ export const SEARCH_ROW_FIXTURES: SearchRow[] = [
 			id: "topic-home-espresso",
 			name: "Home espresso",
 			prompt: "Home espresso gear and technique",
+			image: STORY_TOPIC_IMAGE,
 			visibility: "public",
 			canRate: false,
 			canBookmark: false,

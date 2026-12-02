@@ -17,6 +17,7 @@ export async function fetchUpdatesRecap(signal?: AbortSignal): Promise<string | 
 /**
  * Fetches the recap the person's home shows today, written for the person if the day has none, or null without one.
  * Only an admin may read it.
+ * @public The released mobile client reads this route.
  */
 export async function fetchProfileUpdatesRecap(userId: string): Promise<string | null> {
 	const response = await apiClient().api.profiles[":userId"].recap.$get({ param: { userId } })

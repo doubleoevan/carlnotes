@@ -5,15 +5,25 @@ import {
 } from "@carlnotes/core/components/PodcastEpisodePlayButton"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { Pause, Play } from "lucide-react-native"
+import type { ComponentProps, ComponentRef, Ref } from "react"
 import { Pressable } from "react-native"
 import { toTouchTargetHitSlop } from "@/components/primitives/button"
 import { Icon } from "@/components/primitives/icon"
 
 const PLAY_BUTTON_CLASSES = { sm: "size-6 min-h-6 p-0", default: "size-11 p-0", lg: "size-14 p-0" }
 const PLAY_ICON_CLASSES = { sm: "size-3", default: "size-4", lg: "size-7" }
-const elements: PodcastEpisodePlayButtonElements = {
-	Button: ({ children, label, onPress, size, className }) => (
+// The news header can return accessibility focus to the same play button after its sheet closes.
+export function PodcastEpisodePlayControl({
+	children,
+	label,
+	onPress,
+	size,
+	className,
+	ref,
+}: ComponentProps<PodcastEpisodePlayButtonElements["Button"]> & { ref?: Ref<ComponentRef<typeof Pressable>> }) {
+	return (
 		<Pressable
+			ref={ref}
 			accessibilityRole="button"
 			accessibilityLabel={label}
 			onPress={(event) => {
@@ -29,7 +39,10 @@ const elements: PodcastEpisodePlayButtonElements = {
 		>
 			{children}
 		</Pressable>
-	),
+	)
+}
+export const PODCAST_EPISODE_PLAY_BUTTON_ELEMENTS: PodcastEpisodePlayButtonElements = {
+	Button: PodcastEpisodePlayControl,
 	Icon: ({ isPlaying, size }) => (
 		<Icon
 			as={isPlaying ? Pause : Play}
@@ -62,7 +75,7 @@ export function PodcastEpisodePlayButton({
 			label={label}
 			isPlaying={isPlaying}
 			size={size}
-			elements={elements}
+			elements={PODCAST_EPISODE_PLAY_BUTTON_ELEMENTS}
 			onPress={onPress}
 		/>
 	)

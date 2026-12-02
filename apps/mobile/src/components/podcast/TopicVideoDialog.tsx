@@ -1,17 +1,38 @@
 import {
 	TopicVideoDialog as SharedTopicVideoDialog,
 	type TopicVideoDialogElements,
+	type TopicVideoDialogInput,
 } from "@carlnotes/core/components/TopicVideoDialog"
 import { type ComponentRef, type RefObject, useMemo } from "react"
 import type { View } from "react-native"
 import { CoffeeLoading } from "@/components/branding/CoffeeLoading"
+import { AnchorLink } from "@/components/common/AnchorLink"
 import { Sheet } from "@/components/common/Sheet"
+import { Button } from "@/components/primitives/button"
 import { Text } from "@/components/primitives/text"
-import { TopicVideoPlayer } from "./TopicVideoPlayer"
+import { ChapterPlaylistSlot } from "./ChapterPlaylistSlot"
+import { PodcastEpisodeByline } from "./PodcastEpisodeByline"
+import { TOPIC_VIDEO_PLAYER_ELEMENTS, TopicVideoPlayer } from "./TopicVideoPlayer"
 
 const elements: Omit<TopicVideoDialogElements, "Frame"> = {
+	playlist: {
+		...TOPIC_VIDEO_PLAYER_ELEMENTS,
+		Slot: ChapterPlaylistSlot,
+		Loading: () => <CoffeeLoading className="aspect-video w-full min-h-0 text-base" />,
+		Action: ({ label, onPress, disabled }) => (
+			<Button variant="outline" size="sm" accessibilityLabel={label} disabled={disabled} onPress={onPress}>
+				<Text>{label}</Text>
+			</Button>
+		),
+		Byline: PodcastEpisodeByline,
+		EpisodeLink: ({ href, children }) => (
+			<AnchorLink href={href} accessibilityLabel={children}>
+				<Text className="font-display text-lg leading-tight text-link">{children}</Text>
+			</AnchorLink>
+		),
+	},
 	Player: TopicVideoPlayer,
-	Loading: () => <CoffeeLoading className="aspect-video text-base" />,
+	Loading: () => <CoffeeLoading className="aspect-video w-full min-h-0 text-base" />,
 	Failure: ({ children }) => (
 		<Text accessibilityRole="alert" className="text-sm text-destructive">
 			{children}
@@ -25,11 +46,7 @@ const elements: Omit<TopicVideoDialogElements, "Frame"> = {
 export function TopicVideoDialog({
 	triggerRef,
 	...props
-}: {
-	podcastEpisodeId: string
-	title: string
-	shouldPlayOnLoad?: boolean
-	onClose: () => void
+}: TopicVideoDialogInput & {
 	triggerRef?: RefObject<ComponentRef<typeof View> | null>
 }) {
 	// keep the frame renderer stable while the podcast episode loads

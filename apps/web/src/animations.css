@@ -370,3 +370,10 @@
 		display: block !important;
 	}
 }
+
+/* Keep the complete note readable with reduced motion or scripting disabled. */
+@media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
+	.pending-note-words {
+		opacity: 0;
+	}
+}

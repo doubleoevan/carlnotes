@@ -36,7 +36,7 @@ import {
 } from "./apiClient"
 
 import { showFailedWrite } from "./clientWrite"
-import { notifyNewsWrite } from "./newsClient"
+import { notifyNewsWrite } from "./topicUpdatesClient"
 
 // create an invite link for a topic, or for a Topic Post of it, which the link opens once it is accepted. "limited" is
 // the daily invite limit

@@ -9,6 +9,8 @@ import { type SpendKind, spends, type TopicVideoSpendKind } from "./schema/spend
 // what the call paid for, its cost, the user it bills, or none for the platform, and the Topic and the podcast episode
 // it was made for, if it had one
 export type RecordSpendOptions = {
+	// one paid call can keep its id when a worker retries an uncertain database commit
+	id?: string
 	kind: SpendKind
 	dollars: number
 	userId?: string | null
@@ -21,13 +23,14 @@ export type RecordSpendOptions = {
  * Records a paid call's cost at the time it was incurred. A cost of zero records nothing.
  */
 export async function recordSpend(
-	{ kind, dollars, userId = null, topicId = null, podcastEpisodeId = null, costIncurredAt }: RecordSpendOptions,
+	{ id, kind, dollars, userId = null, topicId = null, podcastEpisodeId = null, costIncurredAt }: RecordSpendOptions,
 	handle: DbHandle = db,
 ): Promise<void> {
 	if (dollars > 0) {
-		await handle
+		const insert = handle
 			.insert(spends)
-			.values({ kind, cost: dollars, userId, topicId, podcastEpisodeId, createdAt: costIncurredAt })
+			.values({ id, kind, cost: dollars, userId, topicId, podcastEpisodeId, createdAt: costIncurredAt })
+		await (id ? insert.onConflictDoNothing({ target: spends.id }) : insert)
 	}
 }
 

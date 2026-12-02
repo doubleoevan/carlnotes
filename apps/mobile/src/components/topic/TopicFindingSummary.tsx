@@ -26,6 +26,7 @@ type TopicFindingSummaryProps = {
 	topicFindingRank?: number | null
 	latestPodcastEpisode?: PodcastEpisode | null
 	isBookmarkOnLine?: boolean
+	metadata?: ReactNode
 	children?: ReactNode
 	triggerRef: RefObject<ComponentRef<typeof View> | null>
 	isInfoOpen: boolean
@@ -39,6 +40,7 @@ export function TopicFindingSummary({
 	resource,
 	topicFindingRank = 1,
 	latestPodcastEpisode,
+	metadata,
 	isBookmarkOnLine,
 	children,
 	triggerRef,
@@ -86,12 +88,13 @@ export function TopicFindingSummary({
 					<Text
 						style={toTypeRoleStyle(resource.isConsumed ? "body" : "label")}
 						className={cn("text-card-foreground", resource.isConsumed && "text-muted-foreground")}
-						numberOfLines={1}
+						numberOfLines={metadata ? 2 : 1}
 					>
 						{title}
 					</Text>
 				</Pressable>
 				<ResourceMetadata
+					metadata={metadata}
 					resource={resource}
 					latestPodcastEpisode={latestPodcastEpisode}
 					isBookmarkOnLine={isBookmarkOnLine}
@@ -110,13 +113,14 @@ export function TopicFindingSummary({
 export function ResourceMetadata({
 	resource,
 	latestPodcastEpisode,
+	metadata,
 	isBookmarkOnLine,
 	children,
-}: Pick<TopicFindingSummaryProps, "resource" | "latestPodcastEpisode" | "isBookmarkOnLine" | "children">) {
+}: Pick<TopicFindingSummaryProps, "resource" | "latestPodcastEpisode" | "isBookmarkOnLine" | "metadata" | "children">) {
 	return (
 		<View className="gap-1">
 			<View className="flex-row flex-wrap items-center gap-1.5">
-				<SharedResourceMetadata resource={resource} components={RESOURCE_METADATA_COMPONENTS} />
+				{metadata ?? <SharedResourceMetadata resource={resource} components={RESOURCE_METADATA_COMPONENTS} />}
 				{children}
 				<FindingChapterPill podcastEpisode={latestPodcastEpisode} findingId={resource.findingId} />
 				{isBookmarkOnLine && resource.isBookmarked ? (

@@ -6,6 +6,9 @@ import type { PodcastEpisodeListenPayload } from "@carlnotes/contracts/payloads"
 import type { PodcastEpisode } from "@carlnotes/contracts/podcast"
 import { toDiscussionTopicPostId } from "@carlnotes/contracts/topicPosts"
 
+import { toPodcastEpisodePlayerState } from "./podcastEpisodePlayerState"
+import { toPodcastEpisodeAudioAdapter } from "./podcastEpisodeSource"
+
 // how often a playing podcast episode saves the user's progress
 const LISTEN_SAVE_INTERVAL_MS = 30_000
 
@@ -54,7 +57,7 @@ export function isUserSignedIn(): boolean {
  * Saves a signed-in user's progress in a podcast episode, with whether playback just started or just finished.
  * A playback start is saved once per load.
  */
-export function savePodcastEpisodeListen({
+function savePodcastEpisodeListen({
 	podcastEpisode,
 	positionSeconds,
 	listen = {},
@@ -96,4 +99,16 @@ export function isPodcastEpisodeListenDue(): boolean {
  */
 export function resetPodcastEpisodePlaybackStart(): void {
 	hasSavedPlaybackStart = false
+}
+
+/**
+ * Saves the current episode's progress and the platform checkpoint.
+ */
+export function savePodcastEpisodeProgress(listen?: SavePodcastEpisodeListenOptions["listen"]): void {
+	// save network progress and the app checkpoint for the same selected episode
+	const { podcastEpisode, positionSeconds } = toPodcastEpisodePlayerState()
+	if (podcastEpisode) {
+		savePodcastEpisodeListen({ podcastEpisode, positionSeconds, listen })
+		toPodcastEpisodeAudioAdapter()?.onCheckpoint?.(toPodcastEpisodePlayerState())
+	}
 }

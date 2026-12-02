@@ -530,3 +530,5 @@ Web search reserves a Scan in `ingest/scanSearchResult.ts` before contacting pai
 384 × 216, the list size 120 × 68 and the thumbnail 48 × 27. Each has a double-density copy. Poster creation,
 regeneration and upload use the same writer. `bun run films:backfill-image-sizes` fills missing copies, skips
 complete sets and preserves the film's render version.
+
+`podcast/recentUpdatesVideoRecording.ts` claims and records the Carl and Vienna intro and outro for a Brews News reel. It saves the paid result and its spend together before mixing the short theme and uploading the private recording.

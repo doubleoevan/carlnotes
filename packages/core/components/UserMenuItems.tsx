@@ -5,6 +5,7 @@ import type { ComponentType, ReactNode } from "react"
 
 // the same destination labels double as stable icon names in both platform adapters
 type UserMenuIcon =
+	| "Home"
 	| "Topics"
 	| "Café"
 	| "Teams"
@@ -67,7 +68,6 @@ export function UserMenuItems({
 	const { Link, Action, Divider } = elements
 	// each destination with the row whose badge it shows. the profile page reads as the user's own Café
 	const destinations: UserMenuDestination[] = [
-		{ label: "Topics", href: "/topics", badgeLabel: null },
 		{ label: "Café", text: toProfilePageTitle(username), href: toProfilePath(userId), badgeLabel: "Profile" },
 		{ label: "Teams", href: "/teams", badgeLabel: "Teams" },
 		{ label: "Activity", href: "/activity", badgeLabel: "Activity" },
@@ -84,6 +84,10 @@ export function UserMenuItems({
 	}))
 	return (
 		<>
+			{/* main pages */}
+			<Link label="Home" href="/" isSelected={pathname === "/"} onSelect={onNavigate} />
+			<Link label="Topics" href="/topics" isSelected={pathname === "/topics"} onSelect={onNavigate} />
+			<Divider />
 			{/* account destinations and their optional live counts */}
 			{destinations.map(({ label, text, href, badgeLabel }) => (
 				<Link key={label} label={label} text={text} href={href} isSelected={pathname === href} onSelect={onNavigate}>

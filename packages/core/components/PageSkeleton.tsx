@@ -93,8 +93,8 @@ export function PageSkeleton({ elements, ...props }: PageSkeletonProps & { eleme
 			{hasIdentity && <IdentitySkeleton elements={elements} hasWrappedSummary={kind === "profile"} />}
 			{/* a profile's news comes first, and its sections follow the news as a team's follow its header */}
 			<Stack className={kind === "profile" ? "mt-4" : kind === "team" ? "mt-2" : undefined}>
-				{kind === "profile" && <News />}
-				<Stack className={kind === "profile" ? "mt-4" : undefined}>
+				{hasIdentity && <News />}
+				<Stack className={hasIdentity ? "mt-4" : undefined}>
 					{PAGE_CARD_SECTIONS[kind].map((sectionKey) => (
 						<CardsSectionSkeleton key={sectionKey} elements={elements} isFlush={kind === "profile"} />
 					))}

@@ -1,5 +1,5 @@
 // the chapter source link and image shown over a podcast or film seek bar
-import type { PodcastEpisodeChapter } from "@carlnotes/contracts/podcast"
+import type { PlaybackChapter } from "@carlnotes/core/components/PodcastEpisodeSeekBar"
 import { useFindingLinkPreview } from "@carlnotes/core/hooks/useFindingLinkPreview"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { ExternalLink } from "lucide-react"
@@ -20,7 +20,9 @@ const PODCAST_CARD_BAND_CLASS = "object-[50%_42.67%]"
 
 type PodcastEpisodeChapterPreviewProps = {
 	podcastEpisodeId: string
-	chapter: PodcastEpisodeChapter
+	episodeNumber?: number | null
+	pagePath?: string | null
+	chapter: PlaybackChapter
 	chapterSegmentRef: RefObject<Element | null>
 	hasVideo: boolean
 	shouldFocusSource?: boolean
@@ -35,6 +37,8 @@ type PodcastEpisodeChapterPreviewProps = {
  */
 export function PodcastEpisodeChapterPreview({
 	podcastEpisodeId,
+	episodeNumber,
+	pagePath,
 	chapter,
 	chapterSegmentRef,
 	hasVideo,
@@ -90,6 +94,15 @@ export function PodcastEpisodeChapterPreview({
 					<span className="sr-only"> (opens in a new tab)</span>
 				</AnchorLink>
 				<ChapterImage key={chapter.position} chapterImages={chapterImages} isLoading={isLoading} />
+				{pagePath && episodeNumber != null && (
+					<AnchorLink
+						href={pagePath}
+						onClick={onDismiss}
+						className="w-fit rounded-sm hover:underline focus-visible:underline"
+					>
+						{`Episode ${episodeNumber} · Chapter ${chapter.position + 1}`}
+					</AnchorLink>
+				)}
 			</PopoverContent>
 		</Popover>
 	)

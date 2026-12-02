@@ -1,9 +1,11 @@
 // the film player that the topic video section, the podcast episode page, and the Video dialog show: the film's frame
 // with the play button over it, the seek bar split by chapter, the playback controls, and the captions, mute,
 // picture-in-picture, and fullscreen controls. a page shows it in a card, and the Video dialog in its own frame
+
 import type { PodcastEpisode } from "@carlnotes/contracts/podcast"
 import { toDotSeparatedText } from "@carlnotes/contracts/text"
 import { type ComponentType, type ReactNode, useState } from "react"
+import { useTopicVideoCaptions } from "../hooks/useTopicVideoCaptions"
 import { toPodcastEpisodeDayDurationAndChapterLabels } from "../lib/labels"
 import { toPodcastEpisodePosterUrl } from "../lib/podcastEpisodePlayback"
 import {
@@ -15,6 +17,7 @@ import {
 	usePodcastEpisodePlayer,
 } from "../stores/podcastEpisodePlayerStore"
 import type { PodcastEpisodeSeekBarProps } from "./PodcastEpisodeSeekBar"
+import { useCanShowTopicVideo } from "./TopicVideoDialogProvider"
 
 // what the film's frame can do on its platform. a null control is hidden
 export type TopicVideoSurfaceControls = {
@@ -38,17 +41,19 @@ export type TopicVideoPlayerElements = {
 	Surface: ComponentType<{
 		podcastEpisode: PodcastEpisode
 		posterUrl: string | null
+		isFilmLoaded: boolean
 		isCaptionsShown: boolean
 		isMuted: boolean
 		onSurfaceControls: (surfaceControls: TopicVideoSurfaceControls) => void
 	}>
 	// the play button over the frame. it fills the frame, and its round button hides while the film plays
-	PlayButton: ComponentType<{ podcastEpisode: PodcastEpisode; isPlaying: boolean; onPress: () => void }>
+	PlayButton: ComponentType<{ label: string; isPlaying: boolean; onPress: () => void }>
 	// the skips and the speed, which show before the film is loaded
 	Controls: ComponentType<{ playbackRate: number; onSkip: (skipSeconds: number) => void; onSpeedPress: () => void }>
 	SeekBar: ComponentType<PodcastEpisodeSeekBarProps>
 	ControlButton: ComponentType<{
 		control: TopicVideoControl
+		disabled?: boolean
 		label: string
 		isPressed?: boolean
 		onPress: () => void
@@ -57,7 +62,6 @@ export type TopicVideoPlayerElements = {
 }
 
 // whether captions show and whether the film's sound is off. each choice lasts for the session, across every film
-let isCaptionsShownForSession = true
 let isMutedForSession = false
 
 // the platform controls before the frame reports its own
@@ -70,6 +74,7 @@ const NO_SURFACE_CONTROLS: TopicVideoSurfaceControls = {
 export type TopicVideoPlayerProps = {
 	podcastEpisode: PodcastEpisode
 	isCard?: boolean
+	isPageFocused?: boolean
 	cardFooter?: ReactNode
 }
 
@@ -79,22 +84,19 @@ export type TopicVideoPlayerProps = {
 export function TopicVideoPlayer({
 	podcastEpisode,
 	isCard = false,
+	isPageFocused = true,
 	cardFooter,
-	elements: { Group, Card, Title, Text, Surface, PlayButton, Controls, SeekBar, ControlButton, Feedback },
+	elements,
 }: TopicVideoPlayerProps & { elements: TopicVideoPlayerElements }) {
+	const { Group, Card, Title, Text, Surface, SeekBar, Feedback } = elements
 	// whether this podcast episode is loaded, whether it is loaded as the film, and the controls the frame supports
 	const player = usePodcastEpisodePlayer()
-	const isLoaded = player.podcastEpisode?.id === podcastEpisode.id
+	const canShow = useCanShowTopicVideo() && isPageFocused
+	const isLoaded = canShow && player.podcastEpisode?.id === podcastEpisode.id
 	const isFilmLoaded = isLoaded && player.format === "video"
 	const [surfaceControls, setSurfaceControls] = useState(NO_SURFACE_CONTROLS)
-	const [isCaptionsShown, setIsCaptionsShown] = useState(isCaptionsShownForSession)
+	const { shown: isCaptionsShown, toggle: toggleCaptions } = useTopicVideoCaptions()
 	const [isMuted, setIsMuted] = useState(isMutedForSession)
-
-	// show or hide the captions for this film and every film after it in the session
-	const toggleCaptions = (): void => {
-		isCaptionsShownForSession = !isCaptionsShown
-		setIsCaptionsShown(isCaptionsShownForSession)
-	}
 
 	// turn the film's sound off or on for this film and every film after it in the session
 	const toggleMuted = (): void => {
@@ -104,71 +106,53 @@ export function TopicVideoPlayer({
 
 	// the film's frame, the seek bar, the control row, and what the page shows under them
 	const topicVideoPlayer = (
-		<>
-			{/* the film's frame. a press plays the film, and a press on a playing film pauses it */}
-			<Group className="relative">
+		<TopicVideoPlayback
+			elements={elements}
+			surface={
 				<Surface
 					podcastEpisode={podcastEpisode}
 					posterUrl={toPodcastEpisodePosterUrl(podcastEpisode)}
+					isFilmLoaded={isFilmLoaded}
 					isCaptionsShown={isCaptionsShown}
 					isMuted={isMuted}
 					onSurfaceControls={setSurfaceControls}
 				/>
-				<PlayButton
-					podcastEpisode={podcastEpisode}
-					isPlaying={isFilmLoaded && player.isPlaying}
-					onPress={() => {
-						if (isFilmLoaded) {
-							togglePlayback()
-						} else {
-							void playTopicVideo(podcastEpisode)
-						}
-					}}
-				/>
-			</Group>
-			{/* playback feedback, and the one position the film and the audio share */}
-			{isFilmLoaded && <Feedback isLoading={player.isLoading} errorMessage={player.errorMessage} />}
-			{isLoaded ? (
-				<LoadedFilmSeekBar podcastEpisode={podcastEpisode} SeekBar={SeekBar} />
-			) : (
-				<SeekBar
-					podcastEpisode={podcastEpisode}
-					positionSeconds={podcastEpisode.progressSeconds}
-					isPodcastEpisodeLoaded={false}
-					format="video"
-				/>
-			)}
-			{/* the skips and speed, where a press starts a film that is not loaded, and the film's own controls. the two
-			    groups sit at the row's ends, and on a narrow screen the film's own controls wrap under the others at the left */}
-			<Group className="flex flex-row flex-wrap items-center justify-between gap-1.5">
-				<Group className="flex flex-row items-center gap-1.5">
-					<Controls
-						playbackRate={player.playbackRate}
-						onSkip={(skipSeconds) => skipTopicVideoBy(podcastEpisode, skipSeconds)}
-						onSpeedPress={() => cycleTopicVideoPlaybackRate(podcastEpisode)}
+			}
+			isPlaying={isFilmLoaded && player.isPlaying}
+			label={
+				canShow && player.preparingEpisodeId === podcastEpisode.id
+					? "Loading podcast episode"
+					: `${isFilmLoaded && player.isPlaying ? "Pause" : "Play"} ${podcastEpisode.episodeNumber === null ? podcastEpisode.title : `episode ${podcastEpisode.episodeNumber}`}`
+			}
+			onTogglePlayback={() => {
+				if (isFilmLoaded) {
+					togglePlayback()
+				} else {
+					void playTopicVideo(podcastEpisode)
+				}
+			}}
+			feedback={isFilmLoaded && <Feedback isLoading={player.isLoading} errorMessage={player.errorMessage} />}
+			seekBar={
+				isLoaded ? (
+					<LoadedFilmSeekBar podcastEpisode={podcastEpisode} SeekBar={SeekBar} />
+				) : (
+					<SeekBar
+						podcastEpisode={podcastEpisode}
+						positionSeconds={podcastEpisode.progressSeconds}
+						isPodcastEpisodeLoaded={false}
+						format="video"
 					/>
-				</Group>
-				<Group className="flex flex-row items-center gap-1.5">
-					<ControlButton
-						control="captions"
-						label={isCaptionsShown ? "Hide captions" : "Show captions"}
-						isPressed={isCaptionsShown}
-						onPress={toggleCaptions}
-					/>
-					<ControlButton control="mute" label={isMuted ? "Unmute" : "Mute"} isPressed={isMuted} onPress={toggleMuted} />
-					{surfaceControls.enterPictureInPicture && (
-						<ControlButton
-							control="pictureInPicture"
-							label="Picture in picture"
-							onPress={surfaceControls.enterPictureInPicture}
-						/>
-					)}
-					{surfaceControls.enterFullscreen && (
-						<ControlButton control="fullscreen" label="Fullscreen" onPress={surfaceControls.enterFullscreen} />
-					)}
-				</Group>
-			</Group>
-		</>
+				)
+			}
+			playbackRate={player.playbackRate}
+			onSkip={(seconds) => skipTopicVideoBy(podcastEpisode, seconds)}
+			onSpeedPress={() => cycleTopicVideoPlaybackRate(podcastEpisode)}
+			captions={isCaptionsShown}
+			onToggleCaptions={toggleCaptions}
+			muted={isMuted}
+			onToggleMuted={toggleMuted}
+			surfaceControls={surfaceControls}
+		/>
 	)
 
 	// a page's card, or the column inside the Video dialog's own frame
@@ -190,6 +174,78 @@ export function TopicVideoPlayer({
 		)
 	}
 	return <Group className="flex flex-col gap-3">{topicVideoPlayer}</Group>
+}
+
+// One film frame, seek bar and control row for both an episode and an ordered reel.
+type TopicVideoPlaybackProps = {
+	elements: Pick<TopicVideoPlayerElements, "Group" | "PlayButton" | "Controls" | "ControlButton">
+	surface: ReactNode
+	feedback: ReactNode
+	seekBar: ReactNode
+	label: string
+	isPlaying: boolean
+	onTogglePlayback: () => void
+	playbackRate: number
+	onSkip: (seconds: number) => void
+	onSpeedPress: () => void
+	captions: boolean
+	onToggleCaptions: () => void
+	muted: boolean
+	onToggleMuted: () => void
+	surfaceControls: TopicVideoSurfaceControls
+}
+
+export function TopicVideoPlayback({
+	elements: { Group, PlayButton, Controls, ControlButton },
+	surface,
+	feedback,
+	seekBar,
+	label,
+	isPlaying,
+	onTogglePlayback,
+	playbackRate,
+	onSkip,
+	onSpeedPress,
+	captions,
+	onToggleCaptions,
+	muted,
+	onToggleMuted,
+	surfaceControls,
+}: TopicVideoPlaybackProps) {
+	return (
+		<>
+			<Group className="relative">
+				{surface}
+				<PlayButton label={label} isPlaying={isPlaying} onPress={onTogglePlayback} />
+			</Group>
+			{feedback}
+			{seekBar}
+			<Group className="flex flex-row flex-wrap items-center justify-between gap-1.5">
+				<Group className="flex flex-row items-center gap-1.5">
+					<Controls playbackRate={playbackRate} onSkip={onSkip} onSpeedPress={onSpeedPress} />
+				</Group>
+				<Group className="flex flex-row items-center gap-1.5">
+					<ControlButton
+						control="captions"
+						label={captions ? "Hide captions" : "Show captions"}
+						isPressed={captions}
+						onPress={onToggleCaptions}
+					/>
+					<ControlButton control="mute" label={muted ? "Unmute" : "Mute"} isPressed={muted} onPress={onToggleMuted} />
+					{surfaceControls.enterPictureInPicture && (
+						<ControlButton
+							control="pictureInPicture"
+							label="Picture in picture"
+							onPress={surfaceControls.enterPictureInPicture}
+						/>
+					)}
+					{surfaceControls.enterFullscreen && (
+						<ControlButton control="fullscreen" label="Fullscreen" onPress={surfaceControls.enterFullscreen} />
+					)}
+				</Group>
+			</Group>
+		</>
+	)
 }
 
 // isolate frequent position updates from the film's controls

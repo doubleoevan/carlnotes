@@ -3,8 +3,8 @@
 // view
 
 import { MCP_NEWS_PAGE_SIZE } from "@carlnotes/contracts/mcpViews"
-import { DEFAULT_NEWS_WINDOW, type NewsEvent, newsWindows } from "@carlnotes/contracts/news"
 import { SITE_URL } from "@carlnotes/contracts/site"
+import { DEFAULT_NEWS_WINDOW, type NewsEvent, newsWindows } from "@carlnotes/contracts/topicUpdates"
 import { toUntrustedFence, UNTRUSTED_DATA_TAG } from "@carlnotes/models/prompts/write"
 import { z } from "zod"
 import { parseJsonCursor, toJsonCursor } from "../cursors"

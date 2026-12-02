@@ -210,7 +210,7 @@ path whose parsed query has `unchecked=1`. `topicImages.ts` has `toUncheckedTopi
 responses take an optional `isImageUnchecked`.
 
 `news.ts` holds the news: the `newsWindows` a read covers with their labels and lengths, `NEWS_PAGE_SIZE`, the
-`newsQuery` a read takes, a `NewsEvent` and its kinds, the `newsResponse` of one page, and the title, the failed line,
+`newsQuery` a read takes, a `NewsEvent` and its kinds, the `topicUpdatesResponse` of one page, and the title, the failed line,
 and each window's empty line. `commentMentions.ts` holds a signed-in user's unseen Comment Mentions, the payload that
 marks them seen, and the places a mention badge sits. `topicVideoWork.ts` holds the task queues, the
 workflow names, and the workflow ids of a film's render, its rebuild, and the film backfill, with the backfill's
@@ -231,3 +231,5 @@ the `read_dashboard` tool's `dashboardKind` value for each Dashboard kind.
 
 `topicMemories.ts` defines the paginated Journal and feedback contracts. `topicMemoryWork.ts` holds the worker queue
 and deterministic similarity, cleanup, pin, and recency policy.
+
+`topicUpdates.ts` defines read-only home, profile and Team updates. `recentUpdatesVideo.ts` defines the reel’s authorized window, ordered chapters and host bookends.

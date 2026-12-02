@@ -1,9 +1,10 @@
+import { z } from "zod"
+import { recentUpdatesVideoQuery, recentUpdatesVideoResponse, recentUpdatesVideoSource } from "./recentUpdatesVideo"
 // the social routes the app reaches: reactions, comment threads, the news, Topic Posts, the mention suggestions, and
 // the open report count
 
 import type { ApiRouteContract } from "./apiRouteContracts"
 import { commentMentionsSeenPayload, unseenCommentMentionsResponse } from "./commentMentions"
-import { newsQuery, newsResponse, profileNewsQuery } from "./news"
 import { adminReportCountResponse } from "./reports"
 import { idParam, multipartFile, okResponse, userIdParam } from "./routeShapes"
 import {
@@ -36,9 +37,37 @@ import {
 	topicPostsQuery,
 	topicPostsResponse,
 } from "./topicPosts"
+import { newsQuery, profileNewsQuery, topicUpdatesRecapQuery, topicUpdatesResponse } from "./topicUpdates"
+import { updatesRecapResponse } from "./updates"
 
 // the social and report clients' routes, keyed as the client parity check names them
 export const socialRouteContracts: Record<string, ApiRouteContract> = {
+	"recentUpdatesVideoClient.fetchRecentUpdatesVideo#prepare": {
+		method: "POST",
+		path: "/api/recent-updates-video",
+		body: { json: recentUpdatesVideoQuery },
+		response: recentUpdatesVideoResponse,
+	},
+	"recentUpdatesVideoClient.fetchRecentUpdatesVideo#poll": {
+		method: "GET",
+		path: "/api/recent-updates-video",
+		query: recentUpdatesVideoQuery,
+		response: recentUpdatesVideoResponse,
+	},
+	"recentUpdatesVideoClient.fetchRecentUpdatesVideoSource": {
+		method: "GET",
+		path: "/api/recent-updates-video/media/:id/:part",
+		params: z.object({ id: z.string(), part: z.enum(["film", "audio"]) }),
+		query: recentUpdatesVideoQuery,
+		response: recentUpdatesVideoSource,
+	},
+	"recentUpdatesVideoClient.sendRecentUpdatesVideoPlayed": {
+		method: "POST",
+		path: "/api/recent-updates-video/media/:id/played",
+		params: idParam,
+		body: { json: recentUpdatesVideoQuery },
+		response: okResponse,
+	},
 	// the open report count on an admin's badges
 	"reportClient.fetchOpenReportCount": {
 		method: "GET",
@@ -84,13 +113,39 @@ export const socialRouteContracts: Record<string, ApiRouteContract> = {
 		response: okResponse,
 	},
 	// the news: the user's own, and a profile's
-	"newsClient.fetchNews": { method: "GET", path: "/api/news", query: newsQuery, response: newsResponse },
+	"newsClient.fetchNews": { method: "GET", path: "/api/news", query: newsQuery, response: topicUpdatesResponse },
 	"newsClient.fetchProfileNews": {
 		method: "GET",
 		path: "/api/profiles/:userId/news",
 		params: userIdParam,
 		query: profileNewsQuery,
-		response: newsResponse,
+		response: topicUpdatesResponse,
+	},
+	"topicUpdatesClient.fetchHomeTopicUpdates": {
+		method: "GET",
+		path: "/api/home/topic-updates",
+		query: newsQuery,
+		response: topicUpdatesResponse,
+	},
+	"topicUpdatesClient.fetchProfileTopicUpdates": {
+		method: "GET",
+		path: "/api/profiles/:userId/topic-updates",
+		params: userIdParam,
+		query: profileNewsQuery,
+		response: topicUpdatesResponse,
+	},
+	"topicUpdatesClient.fetchTopicUpdatesRecap": {
+		method: "GET",
+		path: "/api/topic-updates/recap",
+		query: topicUpdatesRecapQuery,
+		response: updatesRecapResponse,
+	},
+	"topicUpdatesClient.fetchTeamTopicUpdates": {
+		method: "GET",
+		path: "/api/teams/:teamId/topic-updates",
+		params: z.object({ teamId: z.string() }),
+		query: newsQuery,
+		response: topicUpdatesResponse,
 	},
 	// a Topic's Topic Posts, one post's read, and its author's writes
 	"topicPostClient.createTopicPostDraft": {

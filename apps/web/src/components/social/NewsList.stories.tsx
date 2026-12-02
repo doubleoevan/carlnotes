@@ -1,20 +1,25 @@
+import { toApiUrl } from "@carlnotes/client/apiClient"
 // the news list: a full week in numbered pages, a Podcast Episode with a film, a quiet hour, a closed list, a profile's
-// rows as another reader, and an admin's two audiences of someone's profile
+// rows as another reader, and an admin reading another person's profile
 
-import { fetchNews, fetchProfileNews } from "@carlnotes/client/newsClient"
 import { fetchPodcastEpisode } from "@carlnotes/client/podcastEpisodeClient"
 import { fetchTopicPost } from "@carlnotes/client/topicPostClient"
-import { PROFILE_AUDIENCE_LABELS } from "@carlnotes/contracts/profiles"
-import { EMPTY_NEWS_STORY, toNewsStoryPage } from "@carlnotes/core/lib/newsStories"
+import { fetchHomeTopicUpdates, fetchProfileTopicUpdates } from "@carlnotes/client/topicUpdatesClient"
+import {
+	EMPTY_NEWS_STORY,
+	prepareTopicUpdatesStoryReel,
+	TOPIC_UPDATES_REEL_STORY_PAGE,
+	toNewsStoryPage,
+} from "@carlnotes/core/lib/newsStories"
 import { PODCAST_STORY_FILM_EPISODE } from "@carlnotes/core/lib/podcastEpisodeStories"
 import { TOPIC_POST_DISCUSSION_STORY } from "@carlnotes/core/lib/topicPostStories"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
-import { expect, fn, mocked, within } from "storybook/test"
-import { NewsList } from "./NewsList"
+import { expect, mocked, within } from "storybook/test"
+import { TopicUpdatesList } from "./TopicUpdatesList"
 
 const meta = {
 	title: "Social/NewsList",
-	component: NewsList,
+	component: TopicUpdatesList,
 	args: {
 		profileUserId: null,
 		userId: "user-evan",
@@ -24,8 +29,8 @@ const meta = {
 	beforeEach: () => {
 		const toStoryNews = async ({ window, page }: { window: string; page: number }) =>
 			window === "week" ? toNewsStoryPage(page) : EMPTY_NEWS_STORY
-		mocked(fetchNews).mockImplementation(toStoryNews)
-		mocked(fetchProfileNews).mockImplementation((_profileUserId, query) => toStoryNews(query))
+		mocked(fetchHomeTopicUpdates).mockImplementation(toStoryNews)
+		mocked(fetchProfileTopicUpdates).mockImplementation((_profileUserId, query) => toStoryNews(query))
 		mocked(fetchTopicPost).mockResolvedValue(TOPIC_POST_DISCUSSION_STORY)
 	},
 	decorators: [
@@ -35,7 +40,7 @@ const meta = {
 			</div>
 		),
 	],
-} satisfies Meta<typeof NewsList>
+} satisfies Meta<typeof TopicUpdatesList>
 
 export default meta
 type Story = StoryObj<typeof meta>
@@ -49,8 +54,11 @@ export const FullWeek: Story = {
 		await expect(canvas.getAllByRole("link")).toHaveLength(6)
 		// the Podcast Episode's row plays its episode and holds no Topic note button, and the Topic Post's row opens the
 		// post's info popup in the Topic note's place
-		await expect(canvas.getAllByRole("button", { name: "Topic details" })).toHaveLength(3)
+		await expect(canvas.getAllByRole("button", { name: "Topic details" })).toHaveLength(2)
 		await expect(canvas.getAllByRole("button", { name: "About this post" })).toHaveLength(1)
+		await userEvent.click(canvas.getByText("Why pressure profiling changes espresso"))
+		await expect(await within(document.body).findByText("Topic Finding", { exact: true })).toBeVisible()
+		await userEvent.keyboard("{Escape}")
 		await userEvent.click(within(canvas.getByRole("navigation")).getByText("2"))
 		await expect(await canvas.findByText("Grinders, scales, and the pour")).toBeInTheDocument()
 		await expect(canvas.getAllByRole("link")).toHaveLength(6)
@@ -61,11 +69,13 @@ export const FullWeek: Story = {
 // poster
 export const WithFilm: Story = {
 	beforeEach: () => {
-		mocked(fetchNews).mockImplementation(async ({ page }) => toNewsStoryPage(page, PODCAST_STORY_FILM_EPISODE))
+		mocked(fetchHomeTopicUpdates).mockImplementation(async ({ page }) =>
+			toNewsStoryPage(page, PODCAST_STORY_FILM_EPISODE),
+		)
 		mocked(fetchPodcastEpisode).mockResolvedValue(PODCAST_STORY_FILM_EPISODE)
 	},
 	play: async ({ canvas, userEvent }) => {
-		await userEvent.click(await canvas.findByRole("button", { name: "Video" }))
+		await userEvent.click(await canvas.findByRole("button", { name: /E\d+, Open film/ }))
 		await expect(await within(document.body).findByRole("dialog")).toBeInTheDocument()
 	},
 }
@@ -91,48 +101,61 @@ export const Closed: Story = {
 	},
 }
 
-// a profile's news as another reader: no recap, and a row names the Comment's author
+// a profile reader sees Carl's note and the Comment author's name
 export const Profile: Story = {
-	args: { profileUserId: "user-evan", userId: "user-roastfan", recap: null },
+	args: { profileUserId: "user-evan", userId: "user-roastfan" },
 	play: async ({ canvas }) => {
 		await expect(await canvas.findByText("12 reactions on Evan's hot take")).toBeInTheDocument()
 		await expect(canvas.getByRole("heading", { name: "Brews News" })).toBeInTheDocument()
 	},
 }
 
-// an admin reads someone else's profile as the person does, with the person's recap, and the highlighted
-// select changes the whole page's audience
+// an admin sees the person's recap and the same window controls as every other reader
 export const AdminView: Story = {
-	args: { profileUserId: "user-evan", userId: "user-laura", audience: "user", onAudienceChange: fn() },
-	parameters: { session: "admin" },
-	play: async ({ args, canvas, userEvent }) => {
-		const audienceSelect = await canvas.findByRole("combobox", { name: "Profile view" })
-		await expect(audienceSelect).toHaveTextContent(PROFILE_AUDIENCE_LABELS.user)
-		await expect(canvas.getByText(/Espresso had a loud week/)).toBeInTheDocument()
-
-		// choosing the visitor audience asks the page to change its audience
-		await userEvent.click(audienceSelect)
-		await userEvent.click(await within(document.body).findByRole("option", { name: PROFILE_AUDIENCE_LABELS.visitor }))
-		await expect(args.onAudienceChange).toHaveBeenCalledWith("visitor")
-	},
-}
-
-// the visitor audience an admin chose: the news a visitor reads, with no recap
-export const AdminVisitorView: Story = {
 	args: {
 		profileUserId: "user-evan",
 		userId: "user-laura",
-		recap: null,
-		audience: "visitor",
-		onAudienceChange: fn(),
+		firstPage: TOPIC_UPDATES_REEL_STORY_PAGE,
+		prepareReel: prepareTopicUpdatesStoryReel,
 	},
 	parameters: { session: "admin" },
+	beforeEach: () => {
+		mocked(toApiUrl).mockImplementation((path) => path)
+	},
 	play: async ({ canvas }) => {
-		const audienceSelect = await canvas.findByRole("combobox", { name: "Profile view" })
-		await expect(audienceSelect).toHaveTextContent(PROFILE_AUDIENCE_LABELS.visitor)
-		await expect(mocked(fetchProfileNews)).toHaveBeenCalledWith(
-			"user-evan",
-			expect.objectContaining({ audience: "visitor" }),
-		)
+		await expect(await canvas.findByText(/Espresso had a loud week/)).toBeInTheDocument()
+		await expect(canvas.queryByRole("combobox")).not.toBeInTheDocument()
+		await expect(canvas.getByRole("button", { name: "Play Brews News reel" })).toBeVisible()
+		await expect(canvas.getByRole("button", { name: "Week" })).toHaveAttribute("aria-pressed", "true")
+	},
+}
+
+// A Team uses the same heading, window picker and numbered list as a profile.
+export const Team: Story = {
+	beforeEach: () => {
+		mocked(toApiUrl).mockImplementation((path) => path)
+	},
+	play: async ({ canvas }) => {
+		// Keep the three periods together below the title on phones and at the right edge on desktop.
+		const picker = await canvas.findByRole("group", { name: "Brews News window" })
+		const heading = canvas.getByRole("heading", { name: "Brews News" }).getBoundingClientRect()
+		const play = canvas.getByRole("button", { name: "Play Brews News reel" }).getBoundingClientRect()
+		const periods = within(picker)
+			.getAllByRole("button")
+			.map((button) => button.getBoundingClientRect())
+		await expect(periods.every((period) => period.top === periods[0]?.top)).toBe(true)
+		const bounds = picker.getBoundingClientRect()
+		if (window.matchMedia("(min-width: 40rem)").matches) {
+			await expect(bounds.left).toBeGreaterThan(play.right)
+			await expect(bounds.right).toBeCloseTo(picker.parentElement?.getBoundingClientRect().right ?? 0, 0)
+		} else {
+			await expect(bounds.top).toBeGreaterThanOrEqual(Math.max(play.bottom, heading.bottom))
+			await expect(bounds.left).toBeCloseTo(heading.left, 0)
+		}
+	},
+	args: {
+		teamId: "story-team",
+		prepareReel: prepareTopicUpdatesStoryReel,
+		firstPage: TOPIC_UPDATES_REEL_STORY_PAGE,
 	},
 }

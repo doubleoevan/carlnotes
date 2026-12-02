@@ -57,6 +57,8 @@ export type TopicVideoDialogSurface =
 	| "topic-videos"
 	| "home-news"
 	| "profile-news"
+	| "team-news"
+	| "chapter"
 	// the play button over the film's poster in a topic's info
 	| "topic-info"
 	// the Video button on a podcast episode's search result

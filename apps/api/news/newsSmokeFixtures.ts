@@ -2,7 +2,7 @@
 // the cleanup
 
 import { db } from "@carlnotes/db"
-import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
+import { podcastEpisodeChapters, podcastEpisodes, topicVideos } from "@carlnotes/db/schema/podcast"
 import { findings, resources, scans } from "@carlnotes/db/schema/scans"
 import { comments, reactions } from "@carlnotes/db/schema/social"
 import { teamMembers, teams } from "@carlnotes/db/schema/teams"
@@ -11,7 +11,7 @@ import { topicPosts } from "@carlnotes/db/schema/topicPosts"
 import { subscriptions, topics } from "@carlnotes/db/schema/topics"
 import { userBlocks } from "@carlnotes/db/schema/userBlocks"
 import { users } from "@carlnotes/db/schema/users"
-import { inArray, like } from "drizzle-orm"
+import { and, eq, inArray, like } from "drizzle-orm"
 
 // the ids of this run's rows, which a parallel run never shares
 const runId = `news-smoke-${Date.now()}-${Math.random().toString(36).slice(2)}`
@@ -75,6 +75,7 @@ export async function seedPeopleAndTopics(): Promise<void> {
 	await db.insert(teamMembers).values([
 		{ teamId: teamIds.shown, userId: userIds.person, role: "leader" },
 		{ teamId: teamIds.shown, userId: userIds.teammate, role: "leader" },
+		{ teamId: teamIds.shown, userId: userIds.firstReactor, role: "member", isActive: false },
 		{ teamId: teamIds.hidden, userId: userIds.person, role: "leader", isMemberVisible: false },
 		{ teamId: teamIds.hidden, userId: userIds.teammate, role: "leader" },
 	])
@@ -274,9 +275,103 @@ export async function seedTeamAndFollowedEvents(): Promise<void> {
 }
 
 // delete the run's Topics, Teams, resources, and users, which takes every other row with them
+export async function seedReel(): Promise<void> {
+	const podcastEpisodeId = toRunId("tied-episode")
+	// The opening theme swallows the short first chapter. The final word survives deletion of its Finding.
+	await db.insert(podcastEpisodeChapters).values(
+		[
+			{ id: toRunId("chapter-short"), findingId: toRunId("extra-finding-0"), startSeconds: 40, endSeconds: 55 },
+			{ id: toRunId("chapter-narrated"), findingId: toRunId("tied-finding"), startSeconds: 55, endSeconds: 145 },
+			{ id: toRunId("chapter-filtered"), findingId: null, startSeconds: 145, endSeconds: 150 },
+		].map((row, position) => ({
+			...row,
+			podcastEpisodeId,
+			position,
+			resourceId: row.findingId ?? toRunId("tied-finding"),
+			title: "Burr grinding",
+			sourceUrl: "https://carlnotes.test/coffee",
+		})),
+	)
+	await db
+		.insert(topicVideos)
+		.values({ podcastEpisodeId, status: "ready", filmKey: toRunId("film"), durationSeconds: 190 })
+}
+
+// These rows are added after the personal assertions so the shared fixture can also exercise a standalone Team.
+export async function seedTeamUpdates(): Promise<void> {
+	await db.insert(topicPosts).values({
+		authorUserId: userIds.person,
+		id: toRunId("team-post"),
+		title: "A Team post",
+		topicId: topicIds.ownPublic,
+		publishedAt: toMinutesAgo(10),
+	})
+	const commentId = await seedComment("reel-comment", userIds.teammate, topicIds.ownPublic, 12)
+	await seedReaction(userIds.firstReactor, topicIds.ownPublic, 8, { commentId })
+	await seedReaction(userIds.secondReactor, topicIds.ownPublic, 7, { commentId })
+	await seedReaction(userIds.blocked, topicIds.ownPublic, 6, { commentId })
+	await seedReaction(userIds.firstReactor, topicIds.ownPublic, 5, { findingId: toRunId("tied-finding") })
+	await seedReaction(userIds.secondReactor, topicIds.ownPublic, 4, { findingId: toRunId("tied-finding") })
+}
+
+export async function revokeTeamReelShare(): Promise<void> {
+	await db
+		.delete(teamTopics)
+		.where(and(eq(teamTopics.teamId, teamIds.shown), eq(teamTopics.topicId, topicIds.ownPublic)))
+}
+
+export async function makeReelTeamPrivate(): Promise<void> {
+	await db.update(teams).set({ isPublic: false }).where(eq(teams.id, teamIds.shown))
+}
+
 export async function cleanUp(): Promise<void> {
 	await db.delete(topics).where(inArray(topics.id, Object.values(topicIds)))
 	await db.delete(teams).where(inArray(teams.id, Object.values(teamIds)))
 	await db.delete(resources).where(like(resources.id, `${runId}-%`))
 	await db.delete(users).where(like(users.id, `${runId}-%`))
+}
+
+// Seed positive and excluded ranges after the paginated news assertions. Every row belongs to this run.
+export async function seedReelBoundaries(until: Date, since: Date): Promise<void> {
+	const cases = [
+		{ name: "upper", publishedAt: until },
+		{ name: "lower", publishedAt: since },
+		{ name: "after", publishedAt: new Date(until.getTime() + 1) },
+		{ name: "removed", publishedAt: until },
+		{ name: "filtered", publishedAt: until },
+		{ name: "invite-before-joining", publishedAt: toMinutesAgo(121) },
+		{ name: "invite-after-joining", publishedAt: toMinutesAgo(30) },
+	]
+	for (const [index, item] of cases.entries()) {
+		const topicId = item.name.startsWith("invite") ? topicIds.invite : topicIds.team
+		const findingId = await seedFinding(
+			"finding-" + item.name,
+			topicId,
+			item.name.startsWith("invite") ? 35 : 8 * 24 * 60,
+			item.name === "filtered" ? { rating: "down" } : {},
+		)
+		const id = toRunId("bounds-" + item.name)
+		await db.insert(podcastEpisodes).values({
+			id,
+			topicId,
+			ownerId: userIds.teammate,
+			status: item.name === "removed" ? "removed" : "published",
+			season: 2026,
+			episodeNumber: 100 + index,
+			publishedAt: item.publishedAt,
+			musicBounds: { openingMusicEndSeconds: null, closingMusicStartSeconds: null },
+		})
+		await db.insert(topicVideos).values({ podcastEpisodeId: id, status: "ready", filmKey: id, durationSeconds: 100 })
+		await db.insert(podcastEpisodeChapters).values({
+			id,
+			position: 0,
+			podcastEpisodeId: id,
+			resourceId: findingId,
+			findingId,
+			title: "Burr grinding",
+			sourceUrl: "https://carlnotes.test/coffee",
+			startSeconds: 4,
+			endSeconds: 7,
+		})
+	}
 }

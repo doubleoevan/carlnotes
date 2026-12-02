@@ -7,7 +7,7 @@ Let signed-in users read their Topic Feeds and act on Findings on iOS and Androi
 
 ### Requirement: Home shows the existing Feed sections
 
-The Topics tab SHALL read the same API as web and show Yours, Subscribed, Featured, and Popular using the web's section
+The Topics tab SHALL read the same API as web and show Yours, Subscribed, Popular topics, and Staff pick topics using the web's section
 labels and delivered Topic order. Each Topic SHALL show its name, unread count, and delivered Findings under the shared
 sort. The list SHALL support variable card heights and long feeds without rendering every Finding at once.
 
@@ -37,6 +37,11 @@ sort. The list SHALL support variable card heights and long feeds without render
 
 - **WHEN** a user scrolls a Feed with many variable-height cards
 - **THEN** offscreen Finding cards are recycled without carrying another Topic's control state or Finding image
+
+#### Scenario: Staff pick topics follows Popular topics
+
+- **WHEN** the Topics tab renders both public sections
+- **THEN** “Popular topics” immediately precedes “Staff pick topics” in visual and accessibility order, and their Topics retain the same ranking as the web directory
 
 ### Requirement: The Topic note opens from the web's notebook icon
 

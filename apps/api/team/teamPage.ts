@@ -6,12 +6,12 @@ import { teamMembers } from "@carlnotes/db/schema/teams"
 import { teamTopics } from "@carlnotes/db/schema/teamTopics"
 import { topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
+import { loadTeamPageAccess, type TeamPageAccess } from "@carlnotes/db/teamPageAccess"
 import { eq, inArray, or, sql } from "drizzle-orm"
 import { isLeaderRole } from "../authorization"
 import { loadTeamChatMentions } from "../chat/mentions"
 import { loadTeamCards } from "../profileCards"
 import { toTopicTableRows } from "../topic/topicTableRows"
-import { loadTeamPageAccess, type TeamPageAccess } from "./teamPageAccess"
 
 // a team page as one user may see it: the whole page, the gate a private team shows a non-member, or no team at all
 export type TeamPageResult =

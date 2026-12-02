@@ -13,6 +13,7 @@ import {
 	toDashboardReadAccess,
 	toDefaultDashboardSelection,
 } from "@carlnotes/contracts/dashboards"
+import { NEWS_TITLE } from "@carlnotes/contracts/topicUpdates"
 import { type ComponentType, type ReactNode, useEffect, useState } from "react"
 import { useDashboardSnapshot } from "../hooks/useDashboardSnapshot"
 import {
@@ -39,6 +40,7 @@ export type DashboardElements = DashboardChartRenderers & {
 	Card: ComponentType<{ controls: ReactNode; paragraph?: ReactNode; children: ReactNode }>
 	EmptyCard: ComponentType<{ controls: ReactNode; paragraph?: ReactNode; height: number; children: string }>
 	LoadingCard: ComponentType<{ controls: ReactNode; paragraph?: ReactNode }>
+	UpdatesTitle: ComponentType<{ children: string }>
 	Paragraph: ComponentType<{ children: string }>
 	ParagraphShape: ComponentType
 	Select: ComponentType<DashboardSelectProps>
@@ -199,7 +201,7 @@ function DashboardChartSection({
 }: DashboardChartSectionProps) {
 	// the Dashboard's props and the app's elements
 	const { dashboardKind, subjectId, hasFullAccess, initialDashboard, isInitialDashboardFull, elements } = dashboardProps
-	const { Section, Select, LoadingCard } = elements
+	const { Section, Select, LoadingCard, UpdatesTitle } = elements
 
 	// the selection's snapshot, starting from the server's read if it is the default selection
 	const isDefaultSelection = selection === toDefaultDashboardSelection(dashboardKind)
@@ -231,15 +233,15 @@ function DashboardChartSection({
 				onChange={(value) => onSelectionChange(value as DashboardChartSelection)}
 			/>
 		)
-	const controls =
-		chartName === "trend" ? (
-			<>
-				{choiceControl}
+	const controls = (
+		<>
+			{chartName === "bar" && <UpdatesTitle>{NEWS_TITLE}</UpdatesTitle>}
+			{choiceControl}
+			{chartName === "trend" && (
 				<Select label="Trend range" value={rangeDays} choices={DASHBOARD_RANGE_CHOICES} onChange={onRangeDaysChange} />
-			</>
-		) : (
-			choiceControl
-		)
+			)}
+		</>
+	)
 
 	// the chart in its card, a loading card while the selection reads, keyed by the selection so its state starts fresh
 	return (

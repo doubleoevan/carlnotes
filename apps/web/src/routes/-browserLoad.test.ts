@@ -183,7 +183,10 @@ describe.skipIf(!origin)("built layout on a phone-width browser", () => {
 				await page.goto("/privacy", { waitUntil: "networkidle" })
 				expect([...reads].sort()).toEqual([...LAYOUT_READ_REQUESTS[signedIn ? "user" : "visitor"]].sort())
 				reads.length = 0
+				// A previous networkidle event can resolve before the scheduled badge fetch reaches the browser.
+				const nextPoll = signedIn ? page.waitForResponse("**/api/badges", { timeout: 5000 }) : undefined
 				await page.clock.fastForward(45_010)
+				await nextPoll
 				await page.waitForLoadState("networkidle")
 				expect(reads).toEqual(signedIn ? ["/api/badges"] : [])
 			} finally {
@@ -218,14 +221,14 @@ describe.skipIf(!origin)("built layout on a phone-width browser", () => {
 						.getEntriesByType("resource")
 						.some((entry) => new URL(entry.name).pathname === "/api/updates/recap"),
 				)
-				for (const path of ["/api/home", "/api/news", "/api/updates/recap"]) {
+				for (const path of ["/api/home", "/api/home/topic-updates", "/api/updates/recap"]) {
 					expect(reads).toContain(path)
 				}
 				expect(await page.getByRole("heading", { name: "How it works" }).count()).toBe(0)
 				pending.resolve(result)
 				await page.waitForLoadState("networkidle")
 				if (result) {
-					for (const path of ["/api/home", "/api/news", "/api/updates/recap"]) {
+					for (const path of ["/api/home", "/api/home/topic-updates", "/api/updates/recap"]) {
 						expect(reads.filter((read) => read === path)).toHaveLength(1)
 					}
 				} else {

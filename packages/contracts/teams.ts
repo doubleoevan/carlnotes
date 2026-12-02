@@ -10,6 +10,7 @@ import { profileIdentity, topic } from "./profiles"
 import { teamIdentity } from "./teamIdentity"
 import { displayEnum } from "./tolerantReads"
 import { topicPostCard } from "./topicPosts"
+import { topicUpdatesResponse } from "./topicUpdates"
 
 // the fields every teams page row shows, shared by memberships and received invitations
 const teamRowFields = teamIdentity.extend({
@@ -58,6 +59,7 @@ export type TeamMember = z.infer<typeof teamMember>
 
 // the team page payload
 export const teamPageResponse = teamIdentity.extend({
+	teamTopicUpdates: topicUpdatesResponse.nullable().optional(),
 	description: z.string().nullable(),
 	isPublic: z.boolean(),
 	// the version of the avatar this leader uploaded, shown to them alone until its image moderation can run. absent

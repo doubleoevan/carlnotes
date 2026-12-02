@@ -2,7 +2,6 @@
 // delete reads the user's news again, and a discussion's regenerate returns its recording or throws the api's words
 import { afterEach, expect, test } from "bun:test"
 import { stubFailingFetch, stubFetch } from "./fetchTestFixtures"
-import { addNewsWriteListener } from "./newsClient"
 import {
 	deleteTopicPost,
 	fetchHomeTopicPosts,
@@ -13,6 +12,7 @@ import {
 	sendTopicPostHomeOrder,
 	sendTopicPostProfileOrder,
 } from "./topicPostClient"
+import { addNewsWriteListener } from "./topicUpdatesClient"
 
 // put the real fetch back after each test
 const realFetch = globalThis.fetch

@@ -84,10 +84,9 @@ the in-place section fixtures. Personal sources stay outside the fetched Source 
   chart that shows it, `useDashboardPage.ts`, a Dashboard page's access, default snapshot, subject, title, and team
   dropdown, which the web page and the mobile app's screen share, `useTeams.ts`, the signed-in user's teams and team
   invites read once per account, `useTopicPostView.ts`, a Topic Post page's view sent once its published Topic Post
-  loads, `useNews.ts`, one page of a window of the signed-in user's news or of a profile's, `useNewsList.ts`, a
+  loads, `useTopicUpdates.ts`, one page of a window of the signed-in user's news or of a profile's, `useTopicUpdatesList.ts`, a
   news list's window, page, and open state, which a change of the profile's audience resets, `useUpdatesRecap.ts`,
-  the day's recap above the user's own news, and the person's recap for an admin on their profile, and
-  `useProfileAudience.ts`, the audience an admin shows someone else's profile to, the user or a visitor;
+  the day's recap above the user's own news and the person's recap for an admin on their profile;
   `useServerPagedCards.ts`, a card section the server pages six cards at a time: the page read's page, every page a
   visible page button opens read ahead, and the page shown kept until the page asked for loads, which the home's Your
   topics and new sections and a topic's, a profile's, and a team's Topic Posts share. A section with shorter pages
@@ -449,8 +448,8 @@ Podcast presentation is shared as actual React composition under `components/`: 
 `PodcastEpisodesCard`, `PodcastEpisodeRemovalProvider` for immediate removal from the season list, and
 `PodcastEpisodeChapterTag`. `PodcastEpisodeVideoButton` is the button that opens the Video dialog and reports its section: a film card's play button on `PodcastEpisodeCard`'s video variant, the card's last
 child, which each app's `PodcastEpisodePlayButton` draws centered over the card's image under the label Play film, whose
-dialog plays the film once it loads, and a Video pill beside the play pill on a `NewsList` row whose Podcast Episode has
-a film, which `lib/newsEvents`' `toNewsEventVideoButton` decides. A film card shows the film's own image from the
+dialog plays the film once it loads, and a Video pill beside the play pill on a `TopicUpdatesList` row whose Podcast Episode has
+a film, which the shared `PublishedResultRow` determines from the episode. A film card shows the film's own image from the
 summary's `videoPosterUrl`, and only the title in its title row. Its thumbnail size is a play button over the film's
 poster, which `lib/podcastEpisodePlayback`'s `toPodcastEpisodePosterUrl` returns for it and for the film player.
 `TopicVideoInfoSection` is the film's section of a Topic's info, only for a latest Podcast Episode with a
@@ -635,3 +634,13 @@ rule that a published post of a public topic can be featured, which both apps' p
 viewer-specific page at a time and keeps correction drafts through failed saves.
 
 `stores/podcastEpisodePreparation.ts` tracks which Play press owns a prepared media source while episode details load.
+
+`lib/chapterPlaylistPlayer.ts` selects the ordered film ranges up to the closing bookend. Inside the existing film dialog, `components/RecentUpdatesVideoPlayer.tsx` coordinates two media slots and maps the shared segmented seek bar to each source clock and counts actual chapter starts.
+
+`TopicUpdatesListSkeleton` uses the loaded list heading, Carl’s note placeholder and the list rows. `TopicVideoDialogProvider` holds the current film or reel above page navigation and releases it on close or account change.
+
+`components/WordByWordText.tsx` reveals the words in a Topic updates recap or Dashboard paragraph. The web and mobile text adapters reserve the rest of the line and respect reduced motion.
+
+`components/PodcastEpisodeByline.tsx` supplies the episode recording credit for the episode header and the active chapter in a reel.
+
+`stores/podcastEpisodePlaybackSource.ts` starts, switches and seeks the episode’s audio or film. Both formats report progress through `podcastEpisodeListenStore.ts`. Their player tests use `podcastEpisodePlayerTestFixtures.ts`.

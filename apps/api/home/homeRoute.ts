@@ -38,10 +38,10 @@ export const homeRoute = new Hono<AppEnv>()
 		// a user's home built for them, with their news beside it if the query names a window
 		const [homeResponse, news] = await Promise.all([
 			traceRequestStage("home.build", () => loadHome(userId)),
-			newsWindow ? readPageReadNews({ profileUserId: userId, userId, window: newsWindow }) : undefined,
+			newsWindow ? readPageReadNews({ profileUserId: userId, userId, place: "home", window: newsWindow }) : undefined,
 		])
 		const pagedHomeResponse = toPagedHome(homeResponse, pageQuery)
-		return context.json(news === undefined ? pagedHomeResponse : { ...pagedHomeResponse, news })
+		return context.json(news === undefined ? pagedHomeResponse : { ...pagedHomeResponse, news, homeTopicUpdates: news })
 	})
 	// public: one later page of each of the week's new sections, from the home's copy, because those lists are the same
 	// for every reader. first the week's new films

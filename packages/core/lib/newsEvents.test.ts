@@ -1,12 +1,12 @@
 // what a row of the news says, what its play button plays, and which row has the Video button
 import { expect, test } from "bun:test"
-import { type NewsEvent, toEmptyNewsText } from "@carlnotes/contracts/news"
 import { toCommentFirstLine } from "@carlnotes/contracts/socialText"
+import { type NewsEvent, toEmptyNewsText } from "@carlnotes/contracts/topicUpdates"
 import {
 	toNewsEventDetailsTexts,
 	toNewsEventPodcastEpisode,
 	toNewsEventText,
-	toNewsEventVideoButton,
+	toPublishedTopicUpdate,
 } from "./newsEvents"
 import { toNewsStoryPage } from "./newsStories"
 import { PODCAST_STORY_EPISODE, PODCAST_STORY_FILM_EPISODE } from "./podcastEpisodeStories"
@@ -74,36 +74,15 @@ test("a Podcast Episode's row plays its own episode, and a Finding's row the epi
 	expect(toNewsEventPodcastEpisode(toStoryRow("comment"), podcastEpisodes)).toBeNull()
 })
 
-test("only a Podcast Episode's row with a film has the Video button, which reports where the news shows", () => {
-	// the home's news shows the button as a pill and reports the home's news
-	const podcastEpisodeRow = toStoryRow("podcastEpisode")
-	const homeVideoButton = toNewsEventVideoButton({
-		newsEvent: podcastEpisodeRow,
+test("published episodes retain their film and report the list that opened it", () => {
+	const event = toStoryRow("podcastEpisode")
+	expect(toPublishedTopicUpdate(event, PODCAST_STORY_FILM_EPISODE, "home")).toMatchObject({
+		kind: "podcastEpisode",
 		podcastEpisode: PODCAST_STORY_FILM_EPISODE,
-		place: "home",
+		videoSurface: "home-news",
 	})
-	expect(homeVideoButton).toEqual({
-		podcastEpisode: PODCAST_STORY_FILM_EPISODE,
-		label: "Video",
-		surface: "home-news",
-		size: "pill",
-	})
-
-	// a profile's news reports its own section
-	const profileVideoButton = toNewsEventVideoButton({
-		newsEvent: podcastEpisodeRow,
-		podcastEpisode: PODCAST_STORY_FILM_EPISODE,
-		place: "profile",
-	})
-	expect(profileVideoButton?.surface).toBe("profile-news")
-
-	// a Podcast Episode with no film, a row with no Podcast Episode, and a Finding's row have none
-	const filmOptions = { podcastEpisode: PODCAST_STORY_FILM_EPISODE, place: "home" as const }
-	expect(toNewsEventVideoButton({ ...filmOptions, newsEvent: podcastEpisodeRow, podcastEpisode: null })).toBeNull()
-	expect(toNewsEventVideoButton({ ...filmOptions, newsEvent: toStoryRow("finding") })).toBeNull()
-	expect(
-		toNewsEventVideoButton({ ...filmOptions, newsEvent: podcastEpisodeRow, podcastEpisode: PODCAST_STORY_EPISODE }),
-	).toBeNull()
+	expect(toPublishedTopicUpdate(event, PODCAST_STORY_EPISODE, "profile")?.videoSurface).toBe("profile-news")
+	expect(toPublishedTopicUpdate(toStoryRow("finding"), PODCAST_STORY_FILM_EPISODE, "team")).toBeNull()
 })
 
 test("the news's words: an empty window and a Comment's first line", () => {

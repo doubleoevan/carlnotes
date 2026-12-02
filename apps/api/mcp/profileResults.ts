@@ -1,9 +1,10 @@
 // what read_profile returns: the profile page as the caller may see it, its news, cards, topic table, and teams, each
 // list limited to its share of the result, with what people wrote fenced as untrusted
-import type { NewsResponse } from "@carlnotes/contracts/news"
+
 import type { ProfilePodcastEpisodeCard, ProfileResponse } from "@carlnotes/contracts/profilePage"
 import { toProfilePath, toTeamPath } from "@carlnotes/contracts/seo"
 import { SITE_URL } from "@carlnotes/contracts/site"
+import type { TopicUpdatesResponse } from "@carlnotes/contracts/topicUpdates"
 import { toUntrustedFence } from "@carlnotes/models/prompts/write"
 import { toFencedNewsEvent } from "./newsTool"
 import {
@@ -53,7 +54,7 @@ type McpProfile = {
  * Returns a profile as the model reads it: the header, the week's news, the featured topics, films, podcast episodes,
  * and Topic Posts, and the topic table and teams, each limited, with every name and title fenced.
  */
-export function toMcpProfile(profile: ProfileResponse, newsPage: NewsResponse | null): McpProfile {
+export function toMcpProfile(profile: ProfileResponse, newsPage: TopicUpdatesResponse | null): McpProfile {
 	// the names, titles, and lines are someone's words
 	const toFencedText = toUntrustedFence()
 	const toSection = <Item>(items: Item[]): McpSection<Item> => toMcpSection(items, PROFILE_SECTION_MAX_CHARS)

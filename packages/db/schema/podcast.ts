@@ -1,5 +1,5 @@
 // the podcast tables: episodes, chapters, listens, feed tokens, films, and the film section's saved state
-import type { PodcastEpisodeScript } from "@carlnotes/contracts/podcast"
+import type { PodcastEpisodeMusicBounds, PodcastEpisodeScript } from "@carlnotes/contracts/podcast"
 import { sql } from "drizzle-orm"
 import {
 	boolean,
@@ -13,7 +13,15 @@ import {
 	timestamp,
 	uniqueIndex,
 } from "drizzle-orm/pg-core"
-import { podcastEpisodeStatus, primaryId, rating, timestamps, topicImageOrigin, topicVideoStatus } from "./columns"
+import {
+	bytea,
+	podcastEpisodeStatus,
+	primaryId,
+	rating,
+	timestamps,
+	topicImageOrigin,
+	topicVideoStatus,
+} from "./columns"
 import { findings, resources, scans } from "./scans"
 import { topics } from "./topics"
 import { users } from "./users"
@@ -47,6 +55,8 @@ export const podcastEpisodes = pgTable(
 		audioKey: text("audio_key"),
 		audioByteSize: integer("audio_byte_size"),
 		durationSeconds: integer("duration_seconds"),
+		// null for an older recording whose mix predates the saved music bounds
+		musicBounds: jsonb("music_bounds").$type<PodcastEpisodeMusicBounds>(),
 		// the unique people who played or downloaded the podcast episode, all time
 		listenerCount: integer("listener_count").notNull().default(0),
 		// an admin can feature this podcast episode on the home page and set its order. the column kept its old name
@@ -291,4 +301,25 @@ export const topicVideoAnimationUses = pgTable(
 		index("topic_video_animation_uses_plan_allowance_idx").on(table.ownerId, table.month, table.usesPlanAllowance),
 		index("topic_video_motion_uses_episode_idx").on(table.episodeId),
 	],
+)
+
+// the two recordings in playback order, each billed under its own spend kind
+export const RECENT_UPDATES_VIDEO_RECORDING_KINDS = ["recentUpdatesVideoIntro", "recentUpdatesVideoOutro"] as const
+
+// a reel bookend's paid call and its private mixed audio, reusable across devices
+export const recentUpdatesVideoRecordings = pgTable(
+	"recent_updates_video_recordings",
+	{
+		id: text("id").primaryKey(),
+		userId: text("user_id").references(() => users.id, { onDelete: "cascade" }),
+		kind: text("kind", { enum: RECENT_UPDATES_VIDEO_RECORDING_KINDS }).notNull(),
+		// only a queued recording may start a speech call
+		status: text("status", { enum: ["queued", "recording", "recorded", "ready", "failed", "cutoff"] })
+			.notNull()
+			.default("queued"),
+		speech: bytea("speech"),
+		durationSeconds: real("duration_seconds"),
+		expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+	},
+	(table) => [index("recent_updates_video_recordings_expiry_idx").on(table.expiresAt)],
 )

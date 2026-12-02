@@ -227,7 +227,7 @@ the browser bundle and renders pages through the server build, behind its own ro
   alphabetical order.
 - `components/search/` — the header's search bar, its Filters menu, its typeahead rows, and `SearchResultsList.tsx`,
   the numbered result rows, their skeleton, and the page row that the search page and the search MCP view render, over
-  the row pieces in `SearchRowParts.tsx`. A Topic Post's row shows its image, its title, and `Post · age · Topic`, and
+  the row pieces in `SearchRowParts.tsx`. A Topic Post's row shows its image, its title, Topic name, and age, and
   `toSearchRowTitleAside` in `SearchResultsList.tsx` returns the control beside each kind's title.
   Every kind of match comes from one site search, `GET /api/search`, sent once typing pauses. `searchBarChoices.ts`
   holds what Enter opens, the search page the bar's text opens, and a list after a toggle, `searchFindingChanges.ts`
@@ -325,7 +325,7 @@ the browser bundle and renders pages through the server build, behind its own ro
   thread's view event. `SocialSection.tsx` holds the thread in the Topic page's, the Podcast Episode page's, and the
   finding popover's collapsible Hot takes card, with the week's count beside its title and the shared count at the
   card's top right. `topic/TopicPageHeader.tsx`, `pages/PodcastEpisodePage.tsx`, and `topic/TopicResourceInfo.tsx` place
-  the reaction row in their headers. `NewsList.tsx` adapts core's `NewsList` as the news card of the signed-in home
+  the reaction row in their headers. `TopicUpdatesList.tsx` adapts core's `TopicUpdatesList` as the news card of the signed-in home
   and of a profile. `CommentMentionBadge.tsx` adapts core's mention badge, a count whose press opens
   `CommentMentionList.tsx` in a popover, with `CommentMentionMenuRow`, the user menu's Mentions row. It sits right
   after the title of the podcast episode page and of the Topic Post page, and on a comment section's title.
@@ -568,7 +568,7 @@ as `TOPIC_IMAGE_FRAME_CLASS`. `components/common/cardElements.tsx` is `CARD_ELEM
 text row the two cards share, over core's `CardElements`, with a story beside it.
 `components/podcast/PodcastEpisodeVideoButton.tsx` adapts the shared button that opens a film, with the Video dialog
 its press opens: a film card's round play button, `PodcastEpisodePlayButton` centered over the card's image, and the
-Video pill beside the play pill on a `components/social/NewsList.tsx` row whose Podcast Episode has a film. The news
+Video pill beside the play pill on a `components/social/TopicUpdatesList.tsx` row whose Podcast Episode has a film. The news
 MCP view's row shows none. Its thumbnail size is the play button over the film's poster in
 `components/topic/TopicInfo.tsx`, whose popover shows the latest film's section, core's
 `TopicVideoInfoSection`, right above the podcast's.
@@ -609,7 +609,7 @@ Featured Podcasts, and its Featured Posts lists every post of its topics.
 
 Topic Posts: `components/topicPost/` holds the web adapters of the shared `TopicPostCard`, `TopicPostInfo` (the
 info popover, which reads its post by id once it opens, and `TopicPostInfoButton`, the same popover under the
-notebook-pen tile for a row, which `components/social/NewsList.tsx` draws on a published Topic Post's row. Its Share
+notebook-pen tile for a row, which `components/social/TopicUpdatesList.tsx` draws on a published Topic Post's row. Its Share
 and the page's Share open `components/share/ShareTopic.tsx` with the post as its `topicPost`, which shares the post's
 page, title, and card in the topic's place, and whose invite option creates a link that opens the post),
 `TopicPostsSection` (the Topic Posts section on the topic page, whose button creates a draft), and
@@ -671,3 +671,7 @@ independently. Run it against the locally served production build with
 `BROWSER_LOAD_TEST_ORIGIN=http://localhost:3000 bun test apps/web/src/routes/-browserLoad.test.ts`.
 
 The profile page uses `useProfileTeamStatuses` to keep team names scoped to the signed-in account and the profile being viewed.
+
+`src/components/podcast/ChapterPlaylistSlot.tsx` adapts the shared reel player to inline video elements. One plays while the next seeks to its first frame. The reel shares the existing film dialog, playback controls and NewsList stories.
+
+Search and Brews News render Findings with the same `TopicFindingResultRow` and load their lists with `SearchResultRowsSkeleton`. Episodes and Topic Posts share the complete `PublishedResultRow` with Topic updates. The thumbnail and title of a Finding open its Topic Finding popup. The film and audio pills have independent actions.

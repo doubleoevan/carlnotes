@@ -309,7 +309,8 @@ export const PAGE_BUTTON_ROW_CLASS = "mt-1 mb-4 flex flex-wrap items-start justi
  * The news card's heading row: its title at the left and its window picker at the right, which wraps under the title
  * on a phone.
  */
-export const NEWS_HEADING_ROW_CLASS = "flex flex-wrap items-center justify-between gap-x-4 gap-y-2"
+export const NEWS_HEADING_ROW_CLASS =
+	"flex flex-col items-start gap-x-4 gap-y-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between"
 
 /**
  * A highlighted select's trigger: the primary fill, as a page's highlighted button, with its chevron in the text over

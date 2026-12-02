@@ -1,3 +1,4 @@
+import { authClient } from "@carlnotes/client/authClient"
 import { sendRemoveTopicFromTeam } from "@carlnotes/client/teamClient"
 import { isLeaderRole } from "@carlnotes/contracts/enums"
 import type { TeamPageResponse } from "@carlnotes/contracts/teams"
@@ -5,6 +6,7 @@ import { TeamSections as SharedTeamSections, type TeamSectionsElements } from "@
 import { TEAM_TOPICS_TOOLTIP } from "@carlnotes/core/lib/cardSections"
 import type { ReactNode } from "react"
 import { PAGE_SECTIONS_ELEMENTS } from "@/components/common/pageSectionsElements"
+import { TopicUpdatesList } from "@/components/social/TopicUpdatesList"
 import { TableCard } from "@/components/table/TableCard"
 import { TeamMembersTable } from "@/components/table/TeamMembersTable"
 import { TopicsTable } from "@/components/table/TopicsTable"
@@ -22,10 +24,22 @@ export function TeamSections({
 	notesSection: ReactNode
 	onChanged: () => void
 }) {
+	const { data: session } = authClient().useSession()
 	const isTeamLeader = isLeaderRole(teamPage.role)
 	return (
 		<SharedTeamSections
 			teamPage={teamPage}
+			topicUpdatesList={
+				(teamPage.isPublic || teamPage.role) && (
+					<TopicUpdatesList
+						key={teamPage.teamId}
+						profileUserId={null}
+						teamId={teamPage.teamId}
+						userId={session?.user.id ?? null}
+						firstPage={teamPage.teamTopicUpdates ?? undefined}
+					/>
+				)
+			}
 			membersTable={
 				<TableCard className="mb-2">
 					<TeamMembersTable

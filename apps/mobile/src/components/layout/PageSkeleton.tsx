@@ -4,16 +4,17 @@ import {
 	PageSkeleton as SharedPageSkeleton,
 	TableSkeleton as SharedTableSkeleton,
 } from "@carlnotes/core/components/PageSkeleton"
+import { TopicUpdatesListSkeleton } from "@carlnotes/core/components/TopicUpdatesListSkeleton"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { View } from "react-native"
 import { AccordionSection } from "@/components/common/AccordionSection"
 import { CardsRowSkeleton } from "@/components/common/CardsSection"
 import { SkeletonPulse } from "@/components/common/SkeletonPulse"
-import { NEWS_LIST_ELEMENTS } from "@/components/social/NewsList"
+import { NEWS_LIST_ELEMENTS, TOPIC_UPDATES_SKELETON_ELEMENTS } from "@/components/social/TopicUpdatesList"
 import { TableCard } from "@/components/table/TableCard"
 import { CollapsibleSectionSkeleton } from "@/components/topic/CollapsibleSectionSkeleton"
 import { AVATAR_HEADER_BUTTON_ROW_CLASS } from "@/pageButtonClasses"
-import { NEWS_HEADING_ROW_CLASS, SKELETON_SHAPE_CLASS } from "@/sectionClasses"
+import { SKELETON_SHAPE_CLASS } from "@/sectionClasses"
 import { HEADER_TOPIC_IMAGE_CLASS } from "@/topicImageClasses"
 
 /**
@@ -30,35 +31,8 @@ export function TableSkeleton() {
 	return <SharedTableSkeleton elements={PAGE_SKELETON_ELEMENTS} />
 }
 
-// one placeholder for each of the news card's three window choices
-const WINDOW_OPTION_KEYS = ["week", "day", "hour"]
-
 // a placeholder section never opens or closes
 function handleToggle(): void {}
-
-// the news card before the screen knows whose news it shows: the news list's own card, its heading row with the
-// title and the window choices, and the list's own loading rows
-function NewsListSkeleton() {
-	const { Card, Loading } = NEWS_LIST_ELEMENTS
-	return (
-		<Card>
-			<View className={cn(NEWS_HEADING_ROW_CLASS, "mb-4")}>
-				{/* the caret and the title at the title's touch height */}
-				<View className="min-h-11 flex-row items-center gap-2">
-					<View className={cn(SKELETON_SHAPE_CLASS, "size-4")} />
-					<View className={cn(SKELETON_SHAPE_CLASS, "h-5 w-36")} />
-				</View>
-				{/* the window choices */}
-				<View className="flex-row items-center gap-1">
-					{WINDOW_OPTION_KEYS.map((windowOptionKey) => (
-						<View key={windowOptionKey} className={cn(SKELETON_SHAPE_CLASS, "h-8 w-14 rounded-md")} />
-					))}
-				</View>
-			</View>
-			<Loading />
-		</Card>
-	)
-}
 
 // announce one loading state, hide its placeholders from assistive technology, and lay each part out in the classes
 // and components its loaded screen uses
@@ -71,7 +45,7 @@ const PAGE_SKELETON_ELEMENTS: PageSkeletonElements = {
 			accessibilityLabel={label}
 			accessibilityState={{ busy: true }}
 		>
-			<View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+			<View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
 				<SkeletonPulse>{children}</SkeletonPulse>
 			</View>
 		</View>
@@ -97,7 +71,7 @@ const PAGE_SKELETON_ELEMENTS: PageSkeletonElements = {
 	// a profile's news follows its header 8 points closer than the shared layout's margin
 	News: () => (
 		<View className="-mt-2">
-			<NewsListSkeleton />
+			<TopicUpdatesListSkeleton {...TOPIC_UPDATES_SKELETON_ELEMENTS} elements={NEWS_LIST_ELEMENTS} />
 		</View>
 	),
 	CardsRow: CardsRowSkeleton,

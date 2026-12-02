@@ -1,5 +1,6 @@
 import type { SearchResultsPage } from "@carlnotes/contracts/search"
 import { toTestTopicFinding } from "@carlnotes/contracts/topicFeedTestFixtures"
+import { STORY_TOPIC_IMAGE } from "@carlnotes/core/lib/storyFixtures"
 import type { Meta, StoryObj } from "@storybook/react-native"
 import { ScrollView } from "react-native"
 import { STORY_TOPIC_FEED_HANDLERS } from "@/components/topic/topicFeedStories"
@@ -26,7 +27,14 @@ export const STORY_SEARCH_RESULTS_PAGE: SearchResultsPage = {
 			...row,
 			kind: "finding",
 			finding: toTestTopicFinding({ findingId: row.id, title: row.name }),
-			topic: { ...topic, prompt: "Find better coffee", visibility: "public", canRate: true, canBookmark: true },
+			topic: {
+				...topic,
+				image: STORY_TOPIC_IMAGE,
+				prompt: "Find better coffee",
+				visibility: "public",
+				canRate: true,
+				canBookmark: true,
+			},
 		},
 		{ ...row, id: topic.id, name: topic.name, kind: "topic", topic, subscriberCount: 12, isSubscribed: false },
 		{ ...row, id: "episode-1", kind: "podcastEpisode", topic, podcastEpisode: STORY_PODCAST_EPISODE },

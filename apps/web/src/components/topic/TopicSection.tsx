@@ -1,6 +1,6 @@
 import { toCountLabel } from "@carlnotes/contracts/text"
 import type { TopicFeedResponse } from "@carlnotes/contracts/topics"
-import { TOPIC_SECTION_TITLES } from "@carlnotes/core/lib/topicFeedLabels"
+import { TOPICS_PAGE_SECTION_TITLES } from "@carlnotes/core/lib/topicFeedLabels"
 import { getRouteApi, Link } from "@tanstack/react-router"
 import type { MouseEvent } from "react"
 import { AccordionSection } from "@/components/common/AccordionSection"
@@ -19,7 +19,7 @@ const topicsRoute = getRouteApi("/_layout/topics/")
 type TopicSectionProps = { section: TopicFeedResponse["sections"][number]; onNewTopicChat: () => void }
 
 /**
- * A collapsible section of topics: "Your topics", "Your followed topics", "Featured topics", or "Popular topics"
+ * A collapsible section of topics: "Your topics", "Your followed topics", "Popular topics", or "Staff pick topics"
  */
 export function TopicSection({ section, onNewTopicChat }: TopicSectionProps) {
 	// the topics the section renders: the page the url names, and the first NO_SCRIPT_ROW_LIMIT topics for a reader without JavaScript.
@@ -31,7 +31,7 @@ export function TopicSection({ section, onNewTopicChat }: TopicSectionProps) {
 		// a closed section is rendered in the HTML but hidden, so a crawler reaches its topics and its page links
 		<AccordionSection
 			value={section.key}
-			title={TOPIC_SECTION_TITLES[section.key]}
+			title={TOPICS_PAGE_SECTION_TITLES[section.key]}
 			countLabel={toCountLabel(section.topics.length, "topic")}
 			isContentKept
 			onTriggerClick={scrollTriggerToTop}
@@ -45,7 +45,7 @@ export function TopicSection({ section, onNewTopicChat }: TopicSectionProps) {
 			{/* the links to the section's pages, with the same space above as below */}
 			{pageCount > 1 && (
 				<Pagination
-					ariaLabel={`${TOPIC_SECTION_TITLES[section.key]} pages`}
+					ariaLabel={`${TOPICS_PAGE_SECTION_TITLES[section.key]} pages`}
 					className="pt-4 pb-2"
 					pageNumber={pageNumber}
 					pageCount={pageCount}

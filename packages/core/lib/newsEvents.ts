@@ -1,13 +1,13 @@
 // what a row of the news says, when it happened, what its play button plays, and the Video button of a row whose
 // Podcast Episode has a film
-import type { NewsEvent, NewsPlace } from "@carlnotes/contracts/news"
+
 import type { PodcastEpisode } from "@carlnotes/contracts/podcast"
 import { toCountLabel } from "@carlnotes/contracts/text"
+import type { NewsEvent, NewsPlace } from "@carlnotes/contracts/topicUpdates"
 import type { TopicVideoDialogSurface } from "@carlnotes/contracts/visitAnalytics"
-import type { PodcastEpisodeVideoButtonProps } from "../components/PodcastEpisodeVideoButton"
+import type { PublishedResultDetailsProps } from "../components/PublishedResultRow"
 import { toTimeAgoLabel } from "./chatMessages"
 import { CARL_NAME } from "./socialLabels"
-import { toPodcastEpisodeVideoPill } from "./topicVideoDisplay"
 
 /**
  * Returns a News Event's line. The reactions on the reader's own Comment read as theirs.
@@ -87,25 +87,27 @@ export function toNewsEventPodcastEpisode(
 const NEWS_VIDEO_SURFACES: Record<NewsPlace, TopicVideoDialogSurface> = {
 	home: "home-news",
 	profile: "profile-news",
+	team: "team-news",
 }
 
-// the row, the Podcast Episode its play button plays, and where the news shows
-type ToNewsEventVideoButtonOptions = {
-	newsEvent: Pick<NewsEvent, "kind">
-	podcastEpisode: PodcastEpisode | null
-	place: NewsPlace
-}
-
-/**
- * Returns the Video button of a Podcast Episode's row whose Podcast Episode has a film, as a pill beside the row's play
- * pill, or null for every other row.
- */
-export function toNewsEventVideoButton({
-	newsEvent,
-	podcastEpisode,
-	place,
-}: ToNewsEventVideoButtonOptions): PodcastEpisodeVideoButtonProps | null {
-	return newsEvent.kind === "podcastEpisode"
-		? toPodcastEpisodeVideoPill(podcastEpisode, NEWS_VIDEO_SURFACES[place])
-		: null
+/** Presents the published record with the same row data that search supplies. */
+export function toPublishedTopicUpdate(
+	newsEvent: NewsEvent,
+	podcastEpisode: PodcastEpisode | null,
+	place: NewsPlace,
+): PublishedResultDetailsProps | null {
+	if (newsEvent.kind !== "podcastEpisode" && newsEvent.kind !== "topicPost") {
+		return null
+	}
+	return {
+		kind: newsEvent.kind,
+		title: newsEvent.title ?? newsEvent.topicName,
+		path: newsEvent.path,
+		image: newsEvent.image,
+		topic: { id: newsEvent.topicId, name: newsEvent.topicName },
+		occurredAt: newsEvent.occurredAt,
+		listenerCount: newsEvent.listenerCount,
+		podcastEpisode,
+		videoSurface: NEWS_VIDEO_SURFACES[place],
+	}
 }

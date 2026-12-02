@@ -3,6 +3,7 @@
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import type { PodcastEpisodeMusicBounds } from "@carlnotes/contracts/podcast"
 import { db } from "@carlnotes/db"
 import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import {
@@ -50,6 +51,8 @@ export type EncodedPodcastEpisode = {
 	audioByteSize: number
 	durationSeconds: number
 	chapterTimes: ChapterTime[]
+	// older workflow histories may replay the encoded audio without these times
+	musicBounds?: PodcastEpisodeMusicBounds
 }
 
 // a speech call that recorded no audio, and whether another attempt can help
@@ -152,12 +155,13 @@ export async function encodePodcastEpisode(
 		await uploadPodcastEpisodeFile({ key: audioKey, filePath: audioPath, contentType: "audio/mpeg", signal })
 
 		// the chapters' times shifted by the intro's lead, and the Podcast Episode's length with the outro's tail
-		const { chapterTimes, durationSeconds } = toThemedEpisodeTimes(speechChapterTimes, themeClips)
+		const { chapterTimes, durationSeconds, musicBounds } = toThemedEpisodeTimes(speechChapterTimes, themeClips)
 		return {
 			audioKey,
 			audioByteSize: Bun.file(audioPath).size,
 			durationSeconds: Math.round(durationSeconds),
 			chapterTimes,
+			musicBounds,
 		}
 	} finally {
 		await rm(temporaryDirectory, { recursive: true, force: true })

@@ -1,6 +1,7 @@
 // the wide-screen user menu: the signed-in user's avatar, badged with waiting updates, opening a dropdown of their pages
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
-import { fn } from "storybook/test"
+import { expect, fn } from "storybook/test"
+import { MENU_DIVIDER_CLASS } from "@/lib/styleClasses"
 import { STORY_ADMIN, STORY_USER } from "../../../.storybook/fixtures"
 import { seedWaitingUpdates } from "../../../.storybook/fixtures/waitingUpdates"
 import { toOwnFrameDocs } from "../../../.storybook/parameters"
@@ -53,6 +54,11 @@ export const Open: Story = {
 	play: async (context) => {
 		// the dropdown fades in, so each Dashboard row is visible once the fade ends
 		await openUserMenu(context)
+		const home = await findVisibleByRole("link", { name: "Home" })
+		const topics = await findVisibleByRole("link", { name: "Topics" })
+		await expect(home).toHaveAttribute("href", "/")
+		await expect(home.nextElementSibling).toBe(topics)
+		await expect(topics.nextElementSibling?.className).toBe(MENU_DIVIDER_CLASS)
 		for (const dashboardPageName of ["Topic Specials", "Podcast Specials", "Team Specials"]) {
 			await findVisibleByRole("link", { name: dashboardPageName })
 		}

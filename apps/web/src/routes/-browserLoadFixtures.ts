@@ -126,7 +126,7 @@ export const data: Record<string, unknown> = {
 	"/api/topic-feed": toTestTopicFeedResponse(),
 	"/api/home": { ...EMPTY_HOME, homePodcastEpisodes: [card], homeTopicPodcastEpisodeVideos: [card] },
 	"/api/updates/recap": { recap: null },
-	"/api/news": { newsEvents: [], podcastEpisodes: [], total: 0, cursor: "qa" },
+	"/api/home/topic-updates": { newsEvents: [], podcastEpisodes: [], total: 0, cursor: "qa" },
 	"/api/chat/new-topic": {
 		chatTurns: [],
 		canChat: true,

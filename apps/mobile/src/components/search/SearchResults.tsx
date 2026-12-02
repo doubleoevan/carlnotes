@@ -1,5 +1,6 @@
 import { authClient } from "@carlnotes/client/authClient"
 import { searchSite } from "@carlnotes/client/searchClient"
+import { DEFAULT_PAGE_SIZE } from "@carlnotes/contracts/pagination"
 import { SEARCH_MIN_CHARS, type SearchResultsPage, searchRequestPayload } from "@carlnotes/contracts/search"
 import { toCountLabel } from "@carlnotes/contracts/text"
 import { useTopicFindingActions } from "@carlnotes/core/hooks/useTopicFindingActions"
@@ -7,17 +8,19 @@ import { type InfiniteData, type UseQueryResult, useQuery } from "@tanstack/reac
 import { Search } from "lucide-react-native"
 import { type ComponentRef, useEffect, useRef, useState } from "react"
 import { ScrollView, View } from "react-native"
-import { CoffeeLoading } from "@/components/branding/CoffeeLoading"
 import { Pagination } from "@/components/common/Pagination"
+import { SkeletonPulse } from "@/components/common/SkeletonPulse"
 import { Footer } from "@/components/layout/Footer"
 import { Button } from "@/components/primitives/button"
 import { Icon } from "@/components/primitives/icon"
 import { Text } from "@/components/primitives/text"
 import { EmptyListCard } from "@/components/table/TableCard"
 import type { TopicFeedControlsProps } from "@/components/topic/TopicFeedControls"
+import { TopicFindingListCard } from "@/components/topic/TopicFindingList"
 import { TopicHomeActions } from "@/components/topic/TopicHomeActions"
 import { useIsScreenActive } from "@/hooks/useIsScreenActive"
 import { toTypeRoleStyle } from "@/typeRoleStyles"
+import { SearchResultRowsSkeleton } from "./SearchResultRow"
 import { SearchResultsList } from "./SearchResultsList"
 
 /**
@@ -55,7 +58,7 @@ export function SearchResults({
 				</Text>
 			</View>
 			{/* search status and results */}
-			<View className="px-4">
+			<View className={query.isFetching && !query.data ? undefined : "px-4"}>
 				<SearchStatus
 					isSearching={query.isFetching && !query.data}
 					hasError={query.isError}
@@ -151,7 +154,21 @@ export function SearchStatus({
 	onRetry: () => void
 }) {
 	if (isSearching) {
-		return <CoffeeLoading label="Loading your search results" className="justify-start gap-3 py-6" />
+		return (
+			<View
+				accessible
+				accessibilityRole="progressbar"
+				accessibilityLabel="Searching…"
+				accessibilityLiveRegion="polite"
+				accessibilityState={{ busy: true }}
+			>
+				<TopicFindingListCard>
+					<SkeletonPulse>
+						<SearchResultRowsSkeleton rowCount={DEFAULT_PAGE_SIZE} />
+					</SkeletonPulse>
+				</TopicFindingListCard>
+			</View>
+		)
 	}
 	if (hasError) {
 		return (

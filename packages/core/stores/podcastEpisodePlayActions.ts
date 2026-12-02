@@ -16,10 +16,10 @@ export function togglePodcastEpisodeChapterPlayback(
 ): void {
 	// toggle the current chapter and start any other chapter
 	const isPlayerChapter = toPlayerChapterPosition(podcastEpisode.id) === chapter.position
-	if (isPlayerChapter) {
+	if (isPlayerChapter && playerStore.toPodcastEpisodePlayerState().format === "audio") {
 		playerStore.togglePlayback()
 	} else {
-		void playerStore.playPodcastEpisode(podcastEpisode, chapter.startSeconds)
+		void playerStore.playPodcastEpisodeAudio(podcastEpisode, chapter.startSeconds)
 	}
 }
 
@@ -40,8 +40,13 @@ export function togglePodcastEpisodeFindingPlayback(podcastEpisode: PodcastEpiso
  */
 export async function togglePodcastEpisodePlayback(podcastEpisodeId: string, audioUrl?: string | null): Promise<void> {
 	// toggle the podcast episode that is already loaded
-	if (playerStore.toLoadedPodcastEpisode()?.id === podcastEpisodeId) {
-		playerStore.togglePlayback()
+	const { podcastEpisode: loadedEpisode, format } = playerStore.toPodcastEpisodePlayerState()
+	if (loadedEpisode?.id === podcastEpisodeId) {
+		if (format === "video") {
+			await playerStore.playPodcastEpisodeAudio(loadedEpisode)
+		} else {
+			playerStore.togglePlayback()
+		}
 		return
 	}
 	// The browser starts the file immediately, and a read that loses its race cannot start an old episode.

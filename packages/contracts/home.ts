@@ -2,13 +2,13 @@
 // cards, and the card shapes both apps draw
 import { z } from "zod"
 import { cardsPagePosition, optionalCardsPageNumber, pagedQuery } from "./cardPages"
-import { newsResponse, newsWindows } from "./news"
 import { podcastEpisodeSummary } from "./podcast"
 import { profileIdentity } from "./profiles"
 import type { ReactionSummary } from "./social"
 import { teamIdentity } from "./teamIdentity"
 import { topicImageUrls } from "./topicImages"
 import { topicPostCard } from "./topicPosts"
+import { newsWindows, topicUpdatesResponse } from "./topicUpdates"
 
 // how many home topics, podcast episodes, and Topic Posts the home shows, and how many days back its new podcast
 // episodes and its new Topic Posts reach
@@ -82,7 +82,8 @@ export const homeResponse = z.object({
 	newestTopicPosts: z.array(topicPostCard).optional(),
 	yourTopics: yourTopicsPage.nullable(),
 	// the first page of a user's news, if the request asked for it, and null if its read failed. absent otherwise
-	news: newsResponse.nullable().optional(),
+	homeTopicUpdates: topicUpdatesResponse.nullable().optional(),
+	news: topicUpdatesResponse.nullable().optional(),
 	// which page each of the week's new lists holds, if the request asked for pages. absent otherwise
 	newestPages: z
 		.object({ films: cardsPagePosition, podcastEpisodes: cardsPagePosition, topicPosts: cardsPagePosition })

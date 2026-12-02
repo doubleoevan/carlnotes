@@ -82,6 +82,21 @@ test("owner film charges count once in the month and UTC day paid, including a r
 		const all = await loadSpendSince({ since })
 		expect(all).toMatchObject({ podcastEpisodeDollars: 16.5, otherDollars: 0.25, platformDollars: 0.75 })
 		expect(toSpendCents(all)).toBe(1750)
+
+		// Two bookends can straddle midnight. Members pay for their own speech; visitor speech belongs to the platform.
+		fixtures.exec(`insert into spends (kind,user_id,created_at,cost) values
+			('recentUpdatesVideoIntro','owner','2026-11-13T23:59:59Z',0.12),
+			('recentUpdatesVideoOutro','owner','2026-11-14T00:00:00Z',0.08),
+			('recentUpdatesVideoIntro',null,'2026-11-14T00:00:01Z',0.17),
+			('recentUpdatesVideoOutro','admin','2026-11-14T00:00:02Z',0.05)`)
+		const nextDay = new Date("2026-11-14")
+		expect(await loadSpendSince({ since: nextDay, billedPlan: "free" })).toMatchObject({
+			podcastEpisodeDollars: 0.08,
+			platformDollars: 0,
+		})
+		const nextDayAll = await loadSpendSince({ since: nextDay })
+		expect(nextDayAll.podcastEpisodeDollars).toBeCloseTo(0.13)
+		expect(nextDayAll.platformDollars).toBeCloseTo(0.17)
 	} finally {
 		restoreConnectionPool()
 	}

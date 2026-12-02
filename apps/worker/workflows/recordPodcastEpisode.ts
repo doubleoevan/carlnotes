@@ -42,6 +42,7 @@ import type * as podcastEpisodeActivities from "./recordPodcastEpisodeActivities
 import { podcastEpisodeOutlineSettledSignal } from "./sendScanEmail"
 
 // the Topic Post Discussion's recording runs on this same queue, and one bundle holds both workflows
+export { recordRecentUpdatesVideoWorkflow } from "./recordRecentUpdatesVideo"
 export { recordTopicPostDiscussionWorkflow } from "./recordTopicPostDiscussion"
 
 // the patch that starts the film after the image, which recordings already running before it skip on replay. the patch id

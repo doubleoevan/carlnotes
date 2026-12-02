@@ -255,7 +255,7 @@ test("finding feedback and views are written and displayed, never read into rank
 	// the viewer count seed reads opens only to count the people a topic page shows as its viewers
 	expect(readers.sort()).toEqual([
 		"apps/api/topic/findingFeedback.ts",
-		"apps/api/topic/findings.ts",
+		"apps/api/topic/findingsRoute.ts",
 		"apps/worker/viewerCountSeeds.ts",
 	])
 })

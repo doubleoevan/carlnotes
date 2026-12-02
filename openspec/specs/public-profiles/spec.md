@@ -542,34 +542,6 @@ columns.
 - **WHEN** an admin who is not a member opens the Café of a person whose private Team holds a Topic
 - **THEN** the row's Owner column shows the Topic's owner
 
-### Requirement: An admin switches someone else's profile between the user view and the visitor view
-
-An admin on someone else's profile SHALL see a select in the news card, highlighted in the primary color, between
-"User view" and "Visitor view" on the web and in the mobile app. The select SHALL change the whole page to what the
-person sees or what a visitor sees, and another profile SHALL open in the user view. A read in the visitor audience
-SHALL return what a visitor reads to any reader.
-
-#### Scenario: An admin starts in the user view
-
-- **WHEN** an admin opens someone else's profile
-- **THEN** the select shows "User view", and the Café and the table show the person's private Topics, except one whose
-  Personal sources text is not converted
-
-#### Scenario: An admin switches to the visitor view
-
-- **WHEN** the admin chooses "Visitor view"
-- **THEN** the Café, the table, and the news show only what a visitor sees, and the news shows no recap
-
-#### Scenario: Another profile starts in the user view
-
-- **WHEN** the admin, in the visitor view, opens another person's profile
-- **THEN** that profile opens in the user view
-
-#### Scenario: No select for anyone else
-
-- **WHEN** the person opens their own profile, or a user who is not an admin opens someone else's
-- **THEN** the news card shows no view select
-
 ### Requirement: A Café's featured items stay the owner's
 
 A featured item SHALL count only on a Topic the person owns. The person's own featured items lead the tiles in their
@@ -625,3 +597,17 @@ where it sent each after the one before it.
 
 - **WHEN** `GET /api/activity` loads for a person with Topics
 - **THEN** its independent reads run together, and the response holds what it held before
+
+### Requirement: The profile uses the current reader’s access
+
+Web and mobile SHALL open the person’s profile with the current reader’s access. Brews News SHALL omit the audience dropdown and offer Week, Day and Hour.
+
+#### Scenario: An admin opens another person’s profile
+
+- **WHEN** an admin opens another person’s profile
+- **THEN** Brews News shows the updates and recap the admin may read, with the period picker and no audience dropdown
+
+#### Scenario: A visitor reads the profile
+
+- **WHEN** a visitor opens the profile or a client requests the visitor audience
+- **THEN** the profile and Brews News show only content visible to a visitor

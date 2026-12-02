@@ -1,8 +1,7 @@
 // the updates list: the unread Findings a signed-in user should read next, trimmed to a reading budget
 import { z } from "zod"
-import { topicFinding } from "./findings"
+import { findingSearchTopic, topicFinding } from "./findings"
 import { podcastEpisode } from "./podcast"
-import { findingSearchTopic } from "./search"
 
 // the reading budgets a list can hold, in minutes, in the order a menu offers them
 export const UPDATES_MINUTES = [5, 15, 30] as const

@@ -23,6 +23,11 @@ const meta: Meta<typeof SearchResultsStory> = {
 export default meta
 type Story = StoryObj<typeof meta>
 export const Default: Story = {}
+export const Loading: Story = {
+	render: () => (
+		<SearchStatus isSearching hasError={false} hasQuery hasRows={false} searchText="coffee" onRetry={() => {}} />
+	),
+}
 // a refetch that failed keeps the last results on screen below its error line
 export const RefreshFailed: Story = { render: () => <RefreshFailedStory /> }
 

@@ -79,3 +79,10 @@ test("a visitor's web link to an account screen is remembered as its path", () =
 	expect(path).toBe("/sign-in")
 	expect(rememberedPath).toBe("/activity")
 })
+
+test("a native Nightshift link keeps its selected story and theme", () => {
+	const path = "/storybook?story=podcast-topicvideodialog--duration-limit&theme=dark"
+	for (const link of [`carlnotes:/${path}`, `carlnotes://${path}`]) {
+		expect(toLinkedPath({ link, hasSession: false, rememberReturnPath: () => {} })).toBe(path)
+	}
+})

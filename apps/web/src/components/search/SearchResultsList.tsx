@@ -1,17 +1,17 @@
-import type { PodcastEpisode } from "@carlnotes/contracts/podcast"
-import type { FindingSearchRow, SearchResultsPage } from "@carlnotes/contracts/search"
+import type { SearchResultsPage } from "@carlnotes/contracts/search"
+import { toFindingKeptAt } from "@carlnotes/contracts/search"
+import { toPublishedResultDetails } from "@carlnotes/core/components/PublishedResultRow"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { type ComponentProps, type ReactNode, useState } from "react"
-import { AnchorLink } from "@/components/common/AnchorLink"
 import { Pagination } from "@/components/common/Pagination"
-import { ResourceSkeleton } from "@/components/topic/TopicFeedSkeleton"
 import { TopicNotePopover } from "@/components/topic/TopicNotePopover"
-import { TopicResource } from "@/components/topic/TopicResource"
 import { TopicPostInfoButton } from "@/components/topicPost/TopicPostInfo"
 import { RESOURCE_LIST_CARD_CLASS } from "@/lib/styleClasses"
 import type { TopicFeedHandlers } from "@/providers/TopicFeedProvider"
-import { SearchResultRow } from "./SearchResultRow"
-import { type LinkedSearchRow, SearchRowLine, SearchRowTopicLink } from "./SearchRowParts"
+import { PublishedResultRow, ResultTitleLink } from "./PublishedResultRow"
+import { SearchResultRow, SearchResultRowsSkeleton } from "./SearchResultRow"
+import { type LinkedSearchRow, SearchRowLine } from "./SearchRowParts"
+import { TopicFindingResultRow } from "./TopicFindingResultRow"
 
 // how the page row opens a page: links the caller renders, or buttons that call it back
 type SearchPagination =
@@ -52,9 +52,11 @@ export function SearchResultsList({
 				<div className={cn(RESOURCE_LIST_CARD_CLASS, "p-1")}>
 					{searchPage.rows.map((searchRow, index) =>
 						searchRow.kind === "finding" ? (
-							<SearchFindingRow
+							<TopicFindingResultRow
 								key={`${searchRow.kind}-${searchRow.id}`}
-								findingSearchRow={searchRow}
+								finding={searchRow.finding}
+								topic={searchRow.topic}
+								occurredAt={toFindingKeptAt(searchRow)}
 								rank={firstRank + index}
 								latestPodcastEpisode={searchPage.podcastEpisodes.find(
 									(podcastEpisode) => podcastEpisode.topicId === searchRow.topic.id,
@@ -93,10 +95,7 @@ export function toSearchPageRowCount(searchPage: SearchResultsPage, pageNumber: 
 export function SearchResultsSkeleton({ rowCount }: { rowCount: number }) {
 	return (
 		<div aria-hidden="true" className={cn(RESOURCE_LIST_CARD_CLASS, "p-1")}>
-			{Array.from({ length: rowCount }, (_, index) => (
-				// biome-ignore lint/suspicious/noArrayIndexKey: the skeleton rows are identical and never reorder
-				<ResourceSkeleton key={index} />
-			))}
+			<SearchResultRowsSkeleton rowCount={rowCount} />
 		</div>
 	)
 }
@@ -131,62 +130,31 @@ export function SearchPageRow({
 	)
 }
 
-// a finding's row: the feed's own, with the pill of the chapter that narrates it and its topic after its age. the
-// topic's link stops its click, so following it never also opens the note
-function SearchFindingRow({
-	findingSearchRow,
-	rank,
-	latestPodcastEpisode,
-	topicFeedHandlers,
-}: {
-	findingSearchRow: FindingSearchRow
-	rank: number
-	// the finding's topic's latest podcast episode, whose chapters put a pill on the finding if one narrates it
-	latestPodcastEpisode: PodcastEpisode | undefined
-	topicFeedHandlers?: TopicFeedHandlers
-}) {
-	const { finding, topic } = findingSearchRow
-	return (
-		<TopicResource
-			resource={finding}
-			rank={rank}
-			isRatable={topic.canRate}
-			isBookmarkable={topic.canBookmark}
-			topicFeedHandlers={topicFeedHandlers}
-			topic={topic}
-			latestPodcastEpisode={latestPodcastEpisode}
-			isBookmarkOnLine
-		>
-			{/* the dot stays with the topic's name when the line wraps, and the margin evens the line's gap with a space */}
-			<span className="-ml-0.5">
-				·{" "}
-				<span onClickCapture={(event) => event.stopPropagation()}>
-					<SearchRowTopicLink topic={topic} />
-				</span>
-			</span>
-		</TopicResource>
-	)
-}
-
 // a row with its own link, icon, and metadata in the shared layout. a click on a topic's row, anywhere but its title
 // and its image, opens the topic's note, and one on a Topic Post's row opens the post's popup
 function LinkedSearchResultRow({ searchRow, rank }: { searchRow: LinkedSearchRow; rank: number }) {
 	const [isPopupOpen, setIsPopupOpen] = useState(false)
 	const hasPopup = searchRow.kind === "topic" || searchRow.kind === "topicPost"
+	const onPress = hasPopup ? () => setIsPopupOpen(true) : undefined
+	const titleAside = toSearchRowTitleAside(searchRow, { isOpen: isPopupOpen, onOpenChange: setIsPopupOpen })
+	if (searchRow.kind === "podcastEpisode" || searchRow.kind === "topicPost") {
+		return (
+			<PublishedResultRow
+				{...toPublishedResultDetails(searchRow)}
+				videoSurface="search"
+				rank={rank}
+				onPress={onPress}
+				titleAside={titleAside}
+			/>
+		)
+	}
 	return (
 		<SearchResultRow
 			rank={rank}
-			onPress={hasPopup ? () => setIsPopupOpen(true) : undefined}
-			titleAside={toSearchRowTitleAside(searchRow, { isOpen: isPopupOpen, onOpenChange: setIsPopupOpen })}
-			title={
-				<AnchorLink
-					href={searchRow.path}
-					className="text-foreground max-w-full truncate text-left text-sm font-semibold hover:underline"
-				>
-					{searchRow.name}
-				</AnchorLink>
-			}
-			details={<SearchRowLine searchRow={searchRow} isVideoShown />}
+			onPress={onPress}
+			titleAside={titleAside}
+			title={<ResultTitleLink path={searchRow.path} title={searchRow.name} />}
+			details={<SearchRowLine searchRow={searchRow} />}
 		/>
 	)
 }

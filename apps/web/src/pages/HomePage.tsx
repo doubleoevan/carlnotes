@@ -32,7 +32,7 @@ import { HomeTopicPostRankDialog } from "@/components/common/pageDialogs"
 import { HomeHeadline } from "@/components/layout/HomeHeadline"
 import { PodcastEpisodeCard } from "@/components/podcast/PodcastEpisodeCard"
 import { Accordion } from "@/components/primitives/accordion"
-import { NewsList } from "@/components/social/NewsList"
+import { TopicUpdatesList } from "@/components/social/TopicUpdatesList"
 import { TopicCard } from "@/components/topic/TopicCard"
 import { NewTopicButton, useNewTopicDialog } from "@/components/topic/TopicEditorChoiceDialog"
 import { TopicPostCard } from "@/components/topicPost/TopicPostCard"
@@ -124,7 +124,16 @@ export function HomePage() {
 				<HomeHeadline />
 				<NewTopicButton onNewTopic={openNewTopicDialog} />
 			</div>
-			{isSignedIn ? <NewsSection key={homeKey} userId={userId} homeKey={homeKey} /> : <HowItWorksSection />}
+			{isSignedIn ? (
+				<NewsSection
+					firstPage={home?.homeTopicUpdates ?? home?.news ?? undefined}
+					key={homeKey}
+					userId={userId}
+					homeKey={homeKey}
+				/>
+			) : (
+				<HowItWorksSection />
+			)}
 			{/* the card sections in one accordion like the Topics page's, all open at first, or their loading state until a
 			    user's read lands. the first header drops its top padding, so the gap under the news equals the gap over it */}
 			{home ? (
@@ -302,11 +311,19 @@ function HowItWorksSection() {
 }
 
 // a user's Brews News card under the headline: carl's recap for the day, then their news with its window picker
-function NewsSection({ userId, homeKey }: { userId: string | null; homeKey: string }) {
+function NewsSection({
+	firstPage,
+	userId,
+	homeKey,
+}: {
+	firstPage?: NonNullable<HomeResponse["homeTopicUpdates"]>
+	userId: string | null
+	homeKey: string
+}) {
 	const recap = useUpdatesRecap(homeKey)
 	return (
 		<div className="mt-3">
-			<NewsList viewerKey={homeKey} profileUserId={null} userId={userId} recap={recap} />
+			<TopicUpdatesList firstPage={firstPage} viewerKey={homeKey} profileUserId={null} userId={userId} recap={recap} />
 		</div>
 	)
 }

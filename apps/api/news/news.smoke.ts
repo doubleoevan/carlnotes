@@ -5,7 +5,9 @@
 // the profile's Team Topics share the news's membership rule, so a profile check runs on the same rows
 // run it with: bun run smoke:news. needs Doppler secrets
 
-import { NEWS_PAGE_SIZE, type NewsEvent, type NewsWindow } from "@carlnotes/contracts/news"
+import { NEWS_PAGE_SIZE, type NewsEvent, type TopicUpdatesWindow } from "@carlnotes/contracts/topicUpdates"
+
+import { checkReelBoundaries, checkReelPlans, checkTeamReel, checkTeamVisibility } from "./recentUpdatesVideoSmoke"
 
 // the run's connection pool
 const { connectionPool } = await import("@carlnotes/db")
@@ -39,7 +41,7 @@ function check(label: string, isTestPassing: boolean, detail?: unknown): void {
 // every row of a reader's window of the person's news, read page by page, with each page's size and the total
 async function readEveryPage(
 	userId: string | null,
-	window: NewsWindow,
+	window: TopicUpdatesWindow,
 ): Promise<{ newsEvents: NewsEvent[]; pageSizes: number[]; total: number }> {
 	const newsEvents: NewsEvent[] = []
 	const pageSizes: number[] = []
@@ -334,6 +336,10 @@ try {
 	await checkProfileNews()
 	await checkProfileTeamTopics()
 	await checkAdminProfileAudiences()
+	await checkTeamReel(check)
+	await checkReelPlans(check)
+	await checkTeamVisibility(check)
+	await checkReelBoundaries(check)
 } finally {
 	// undo the run's rows whether a check threw or not
 	await cleanUp()

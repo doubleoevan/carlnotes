@@ -7,7 +7,18 @@ import { toSessionProfileIdentity } from "@carlnotes/contracts/profiles"
 import { SITE_URL } from "@carlnotes/contracts/site"
 import type { UserMenuLinkProps } from "@carlnotes/core/components/UserMenuItems"
 import { cn } from "@carlnotes/nightshift/classNames"
-import { Activity, BookOpen, Coffee, Columns3Cog, LogIn, ShieldUser, User, UserPlus, Users } from "lucide-react-native"
+import {
+	Activity,
+	BookOpen,
+	Coffee,
+	Columns3Cog,
+	Home,
+	LogIn,
+	ShieldUser,
+	User,
+	UserPlus,
+	Users,
+} from "lucide-react-native"
 import { View } from "react-native"
 import { Avatar } from "@/components/branding/Avatar"
 import { AnchorLink } from "@/components/common/AnchorLink"
@@ -17,6 +28,7 @@ import { Text } from "@/components/primitives/text"
 
 // preserve native routing, hosted docs/Admin, and the web's exact icon choices
 const MENU_ICONS = {
+	Home,
 	Topics: Coffee,
 	Teams: Users,
 	Activity,

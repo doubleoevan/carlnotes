@@ -144,6 +144,10 @@ test("each Topics page render shows the feed its own request read", async () => 
 	topicFeedResponse = toTopicFeedResponse({ homeTopics: [toFeedTopic({ id: TOPIC_ID, name: "Raccoon behavior" })] })
 	const secondTopicsPageHtml = await renderTopicsPage()
 	expect(secondTopicsPageHtml).toContain("Raccoon behavior")
+	expect(secondTopicsPageHtml.indexOf(">Popular topics<")).toBeGreaterThan(-1)
+	expect(secondTopicsPageHtml.indexOf(">Staff pick topics<")).toBeGreaterThan(
+		secondTopicsPageHtml.indexOf(">Popular topics<"),
+	)
 	expect(secondTopicsPageHtml).not.toContain("Espresso machines")
 })
 
@@ -180,7 +184,7 @@ test("a home topics page past the last shows the last page with links to every p
 	expect(toTopicViewClass("Topic 12")).not.toContain("scripted:hidden")
 
 	// the section's page links go to the plain Topics page url, then page 2, then the current page 3
-	const paginationStart = topicsPageHtml.indexOf('aria-label="Featured topics pages"')
+	const paginationStart = topicsPageHtml.indexOf('aria-label="Staff pick topics pages"')
 	const paginationHtml = topicsPageHtml.slice(paginationStart, topicsPageHtml.indexOf("</nav>", paginationStart))
 	expect(paginationHtml).toContain('href="/topics"')
 	expect(paginationHtml).toContain('href="/topics?home=2"')

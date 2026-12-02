@@ -1,6 +1,6 @@
 // the header's phone-only hamburger menu: the theme, then a visitor's links or the signed-in user's pages
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
-import { fn } from "storybook/test"
+import { expect, fn } from "storybook/test"
 import { STORY_ADMIN, STORY_USER } from "../../../.storybook/fixtures"
 import { seedWaitingUpdates } from "../../../.storybook/fixtures/waitingUpdates"
 import { findVisibleByRole } from "../../../.storybook/play"
@@ -56,6 +56,13 @@ export const Visitor: Story = {}
 export const User: Story = {
 	args: { isSignedIn: true, userId: STORY_USER.userId },
 	parameters: { session: "user" },
+	play: async (context) => {
+		await meta.play(context)
+		const home = await findVisibleByRole("link", { name: "Home" })
+		const topics = await findVisibleByRole("link", { name: "Topics" })
+		await expect(home.nextElementSibling).toBe(topics)
+		await expect(home).toHaveAttribute("href", "/")
+	},
 }
 
 // an admin's menu, which adds the admin console above sign out

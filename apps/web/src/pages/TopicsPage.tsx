@@ -1,5 +1,6 @@
 import { authClient } from "@carlnotes/client/authClient"
 import { isUserTopicFeedEmpty, toSectionTopicCount } from "@carlnotes/core/lib/topicFeed"
+import { toTopicsPageSections } from "@carlnotes/core/lib/topicFeedLabels"
 import { useNavigate } from "@tanstack/react-router"
 import { Coffee } from "lucide-react"
 import { useState } from "react"
@@ -101,7 +102,7 @@ export function TopicsPage() {
 						onValueChange={setOpenedSection}
 						className="[&>*:first-child_[data-slot=accordion-trigger]]:pt-0"
 					>
-						{topicFeed.sections.map((section) => (
+						{toTopicsPageSections(topicFeed.sections).map((section) => (
 							<TopicSection key={section.key} section={section} onNewTopicChat={handleNewTopicChat} />
 						))}
 					</Accordion>

@@ -16,6 +16,7 @@ export type SpendReservationKind =
 	| "suggestedReply"
 	| "transcription"
 	| "speech"
+	| "recentUpdatesVideo"
 	// the calls outside the chat
 	| "personalSourcesContext"
 	| "updatesRecap"
@@ -32,6 +33,7 @@ const RESERVATION_MS_BY_KIND: Record<SpendReservationKind, number> = {
 	suggestedReply: 60 * 1000,
 	transcription: 6 * 60 * 1000,
 	speech: 6 * 60 * 1000,
+	recentUpdatesVideo: 6 * 60 * 1000,
 }
 
 // a script that removes the expired reservations, sums the open ones, and adds the new one if the open ones are below

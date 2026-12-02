@@ -10,6 +10,8 @@ import type {
 } from "@carlnotes/contracts/profilePage"
 import type { TopicPostCard } from "@carlnotes/contracts/topicPosts"
 import { db } from "@carlnotes/db"
+import { toMemberTeamIdsQuery, toTeamTopicFilter } from "@carlnotes/db/memberTeamTopics"
+import { type ProfileReader, toOwnTopicFilter } from "@carlnotes/db/profileReader"
 import { podcastEpisodes, topicVideos } from "@carlnotes/db/schema/podcast"
 import { topicPosts } from "@carlnotes/db/schema/topicPosts"
 import { topics } from "@carlnotes/db/schema/topics"
@@ -17,8 +19,6 @@ import { and, asc, desc, eq, inArray, isNotNull, or, type SQL, sql } from "drizz
 import type { AnyPgColumn } from "drizzle-orm/pg-core"
 import { isReadyFilmOfPodcastEpisode } from "./home/homeCardIds"
 import { loadPodcastEpisodeCards, toPodcastEpisodeCardList, toTopicCards } from "./home/topicCards"
-import { type ProfileReader, toOwnTopicFilter } from "./profileReader"
-import { toMemberTeamIdsQuery, toTeamTopicFilter } from "./team/memberTeamTopics"
 import { loadProfileOrderTopicPostRows, toTopicPostCards } from "./topicPost/topicPosts"
 
 // how many of a person's published podcast episodes the read takes before keeping the featured ones and one per topic

@@ -1,10 +1,17 @@
 import {
 	type SearchResultRowElements,
 	type SearchResultRowProps,
+	SearchResultRowSkeletonBody,
 	SearchResultRow as SharedSearchResultRow,
 } from "@carlnotes/core/components/SearchResultRow"
 import { cn } from "@carlnotes/nightshift/classNames"
-import { DASHED_ROW_CLASS, LIST_ROW_HOVER_CLASS, RANK_SLOT_CLASS, ROW_METADATA_LINE_CLASS } from "@/lib/styleClasses"
+import {
+	DASHED_ROW_CLASS,
+	LIST_ROW_HOVER_CLASS,
+	RANK_SLOT_CLASS,
+	ROW_METADATA_LINE_CLASS,
+	SKELETON_SHAPE_CLASS,
+} from "@/lib/styleClasses"
 
 // a row keeps its rank slot, and a selectable row replaces the rank with one checkbox
 const elements: SearchResultRowElements = {
@@ -49,4 +56,29 @@ const elements: SearchResultRowElements = {
  */
 export function SearchResultRow(props: SearchResultRowProps) {
 	return <SharedSearchResultRow {...props} elements={elements} />
+}
+
+const skeletonElements = {
+	Block: (props: import("react").ComponentProps<"div">) => <div {...props} />,
+	Shape: ({ className }: { className: string }) => <div className={cn(SKELETON_SHAPE_CLASS, className)} />,
+}
+
+/** The loading rows shared by search and Topic updates. */
+export function SearchResultRowsSkeleton({ rowCount }: { rowCount: number }) {
+	return (
+		<div aria-hidden="true">
+			{Array.from({ length: rowCount }, (_, index) => (
+				// biome-ignore lint/suspicious/noArrayIndexKey: identical placeholders have no persistent identity
+				<div key={index} className={cn(DASHED_ROW_CLASS, "flex")}>
+					{/* the rank slot the real row keeps for its number */}
+					<div className={RANK_SLOT_CLASS}>
+						<div className={cn(SKELETON_SHAPE_CLASS, "size-3")} />
+					</div>
+					<div className="min-w-0 flex-1 py-3 pr-3 pl-9">
+						<SearchResultRowSkeletonBody {...skeletonElements} />
+					</div>
+				</div>
+			))}
+		</div>
+	)
 }

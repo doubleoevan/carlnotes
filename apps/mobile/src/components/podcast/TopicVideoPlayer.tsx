@@ -1,8 +1,5 @@
 import type { PodcastEpisode } from "@carlnotes/contracts/podcast"
-import {
-	type PodcastEpisodePlayButtonElements,
-	PodcastEpisodePlayButton as SharedPodcastEpisodePlayButton,
-} from "@carlnotes/core/components/PodcastEpisodePlayButton"
+import type { PodcastEpisodePlayButtonElements } from "@carlnotes/core/components/PodcastEpisodePlayButton"
 import {
 	TopicVideoPlayer as SharedTopicVideoPlayer,
 	type TopicVideoControl,
@@ -10,13 +7,9 @@ import {
 	type TopicVideoPlayerProps,
 	type TopicVideoSurfaceControls,
 } from "@carlnotes/core/components/TopicVideoPlayer"
-import {
-	registerTopicVideoAdapter,
-	reportPodcastEpisodeAudioEvent,
-	usePodcastEpisodePlayer,
-} from "@carlnotes/core/stores/podcastEpisodePlayerStore"
+import { playTopicVideo } from "@carlnotes/core/stores/podcastEpisodePlayerStore"
 import { Image } from "expo-image"
-import { isPictureInPictureSupported, useVideoPlayer, VideoView } from "expo-video"
+import { isPictureInPictureSupported, VideoView } from "expo-video"
 import { Captions, CaptionsOff, Maximize, PictureInPicture2, Play, Volume2, VolumeX } from "lucide-react-native"
 import { useEffect, useRef, useState } from "react"
 import { Pressable, View } from "react-native"
@@ -24,7 +17,7 @@ import { Button } from "@/components/primitives/button"
 import { Icon } from "@/components/primitives/icon"
 import { Text } from "@/components/primitives/text"
 import { useApiImageProps } from "@/hooks/useApiImageProps"
-import { toTopicVideoAdapter } from "@/topicVideoAdapter"
+import { useTopicVideoPlayer } from "@/useTopicVideoPlayer"
 import {
 	MOBILE_PLAYBACK_CONTROL_BUTTON_CLASS,
 	PlaybackSpeedButton,
@@ -62,7 +55,7 @@ const playButtonElements: PodcastEpisodePlayButtonElements = {
 	Tooltip: ({ children }) => children,
 }
 
-const elements: TopicVideoPlayerElements = {
+export const TOPIC_VIDEO_PLAYER_ELEMENTS: TopicVideoPlayerElements = {
 	Group: ({ children, className }) => <View className={className}>{children}</View>,
 	Card: ({ children }) => (
 		<View className="gap-3 rounded-lg border border-separator bg-card p-5 shadow-raised">{children}</View>
@@ -74,14 +67,10 @@ const elements: TopicVideoPlayerElements = {
 	),
 	Text: ({ children, className }) => <Text className={className}>{children}</Text>,
 	Surface: TopicVideoSurface,
-	PlayButton: ({ podcastEpisode, isPlaying, onPress }) => (
-		<SharedPodcastEpisodePlayButton
-			podcastEpisode={podcastEpisode}
-			size="lg"
-			isPlaying={isPlaying}
-			onPress={onPress}
-			elements={playButtonElements}
-		/>
+	PlayButton: ({ label, isPlaying, onPress }) => (
+		<playButtonElements.Button label={label} size="lg" onPress={onPress}>
+			<playButtonElements.Icon isPlaying={isPlaying} size="lg" />
+		</playButtonElements.Button>
 	),
 	Controls: ({ playbackRate, onSkip, onSpeedPress }) => (
 		<>
@@ -90,7 +79,7 @@ const elements: TopicVideoPlayerElements = {
 		</>
 	),
 	SeekBar: PodcastEpisodeSeekBar,
-	ControlButton: ({ control, label, isPressed, onPress }) => {
+	ControlButton: ({ control, label, isPressed, disabled, onPress }) => {
 		// hidden captions show the struck-through icon, and a muted film the crossed speaker
 		const isCaptionsHidden = control === "captions" && !isPressed
 		const isMuted = control === "mute" && isPressed
@@ -100,6 +89,7 @@ const elements: TopicVideoPlayerElements = {
 				variant="ghost"
 				size="icon"
 				className={MOBILE_PLAYBACK_CONTROL_BUTTON_CLASS}
+				disabled={disabled}
 				accessibilityLabel={label}
 				accessibilityState={isPressed === undefined ? undefined : { selected: isPressed }}
 				onPress={onPress}
@@ -125,7 +115,7 @@ const elements: TopicVideoPlayerElements = {
  * picture-in-picture.
  */
 export function TopicVideoPlayer(props: TopicVideoPlayerProps) {
-	return <SharedTopicVideoPlayer {...props} elements={elements} />
+	return <SharedTopicVideoPlayer {...props} elements={TOPIC_VIDEO_PLAYER_ELEMENTS} />
 }
 
 // the Expo film view: the poster until the film's first frame, the captions track, the film's sound, and native
@@ -133,56 +123,73 @@ export function TopicVideoPlayer(props: TopicVideoPlayerProps) {
 function TopicVideoSurface({
 	podcastEpisode,
 	posterUrl,
+	isFilmLoaded,
 	isCaptionsShown,
 	isMuted,
 	onSurfaceControls,
 }: {
 	podcastEpisode: PodcastEpisode
 	posterUrl: string | null
+	isFilmLoaded: boolean
 	isCaptionsShown: boolean
 	isMuted: boolean
 	onSurfaceControls: (surfaceControls: TopicVideoSurfaceControls) => void
 }) {
-	// one Expo film player for this frame, playing on with the phone locked and showing on the lock screen
-	const player = useVideoPlayer(null, (videoPlayer) => {
-		videoPlayer.staysActiveInBackground = true
-		videoPlayer.showNowPlayingNotification = true
-		videoPlayer.timeUpdateEventInterval = 0.5
-	})
+	const player = useTopicVideoPlayer()
 
-	// drive the player from the shared player while mounted, and report the controls this phone supports
+	// Keep a poster press with this surface until the selected film draws its first native frame.
 	const videoViewRef = useRef<VideoView>(null)
+	const requestedPresentation = useRef<((view: VideoView) => Promise<void>) | null>(null)
+	const [hasFirstFrame, setHasFirstFrame] = useState(false)
 	useEffect(() => {
+		const present = (enter: (view: VideoView) => Promise<void>) => {
+			const view = videoViewRef.current
+			if (view && hasFirstFrame) {
+				void enter(view)
+				return
+			}
+			// An attached view is already loading. An idle poster starts the episode just as its play button does.
+			requestedPresentation.current = enter
+			if (!view) {
+				void playTopicVideo(podcastEpisode).then((played) => {
+					if (!played && requestedPresentation.current === enter) {
+						requestedPresentation.current = null
+					}
+				})
+			}
+		}
 		onSurfaceControls({
-			enterFullscreen: () => void videoViewRef.current?.enterFullscreen(),
+			enterFullscreen: () => present((view) => view.enterFullscreen()),
 			enterPictureInPicture: isPictureInPictureSupported()
-				? () => void videoViewRef.current?.startPictureInPicture()
+				? () => present((view) => view.startPictureInPicture())
 				: null,
 		})
-		return registerTopicVideoAdapter(toTopicVideoAdapter({ player, onEvent: reportPodcastEpisodeAudioEvent }))
-	}, [player, onSurfaceControls])
+	}, [hasFirstFrame, onSurfaceControls, podcastEpisode])
 
 	// turn the film's sound off or on
 	useEffect(() => {
-		player.muted = isMuted
-	}, [player, isMuted])
+		if (player && isFilmLoaded) {
+			player.muted = isMuted
+		}
+	}, [player, isMuted, isFilmLoaded])
 
 	// show or hide the film's built-in captions now, and again once a newly loaded film lists its tracks
 	useEffect(() => {
+		if (!player || !isFilmLoaded) {
+			return
+		}
 		const applyCaptions = (): void => {
 			player.subtitleTrack = isCaptionsShown ? (player.availableSubtitleTracks[0] ?? null) : null
 		}
 		applyCaptions()
 		const subscription = player.addListener("availableSubtitleTracksChange", applyCaptions)
 		return () => subscription.remove()
-	}, [player, isCaptionsShown])
+	}, [player, isCaptionsShown, isFilmLoaded])
 
 	// show the poster until this film draws its first frame, and again once it unloads
-	const sharedPlayer = usePodcastEpisodePlayer()
-	const isFilmLoaded = sharedPlayer.podcastEpisode?.id === podcastEpisode.id && sharedPlayer.format === "video"
-	const [hasFirstFrame, setHasFirstFrame] = useState(false)
 	useEffect(() => {
 		if (!isFilmLoaded) {
+			requestedPresentation.current = null
 			setHasFirstFrame(false)
 		}
 	}, [isFilmLoaded])
@@ -193,18 +200,28 @@ function TopicVideoSurface({
 	const posterImageProps = useApiImageProps(posterUrl)
 	return (
 		<View className="aspect-video w-full overflow-hidden rounded-lg bg-hero">
-			<VideoView
-				ref={videoViewRef}
-				player={player}
-				nativeControls={isFullscreen}
-				contentFit="contain"
-				allowsPictureInPicture
-				onFirstFrameRender={() => setHasFirstFrame(true)}
-				onFullscreenEnter={() => setIsFullscreen(true)}
-				onFullscreenExit={() => setIsFullscreen(false)}
-				accessibilityLabel={podcastEpisode.title ? `Film of ${podcastEpisode.title}` : "Film"}
-				style={{ width: "100%", height: "100%" }}
-			/>
+			{player && isFilmLoaded && (
+				<VideoView
+					ref={videoViewRef}
+					player={player}
+					nativeControls={isFullscreen}
+					contentFit="contain"
+					allowsPictureInPicture
+					onFirstFrameRender={() => {
+						// Complete only this view's most recent press, once.
+						setHasFirstFrame(true)
+						const enter = requestedPresentation.current
+						requestedPresentation.current = null
+						if (enter && videoViewRef.current) {
+							void enter(videoViewRef.current)
+						}
+					}}
+					onFullscreenEnter={() => setIsFullscreen(true)}
+					onFullscreenExit={() => setIsFullscreen(false)}
+					accessibilityLabel={podcastEpisode.title ? `Film of ${podcastEpisode.title}` : "Film"}
+					style={{ width: "100%", height: "100%" }}
+				/>
+			)}
 			{/* the poster over the view until the film's first frame. its url is an api path */}
 			{posterImageProps && !(isFilmLoaded && hasFirstFrame) && (
 				<Image

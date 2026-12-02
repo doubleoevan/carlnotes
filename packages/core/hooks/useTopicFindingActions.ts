@@ -11,16 +11,19 @@ import {
 import type { SearchResultsPage } from "@carlnotes/contracts/search"
 import type { ReactionSummary } from "@carlnotes/contracts/social"
 import type { TopicFeedResponse } from "@carlnotes/contracts/topics"
+import type { TopicUpdatesResponse } from "@carlnotes/contracts/topicUpdates"
 import {
 	type InfiniteData,
 	onlineManager,
 	type QueryClient,
+	type QueryFilters,
 	useMutation,
 	useMutationState,
 	useQueryClient,
 } from "@tanstack/react-query"
 import { useCallback, useMemo, useRef } from "react"
 import {
+	applyFindingChange,
 	applyPodcastEpisodePageChanges,
 	applySearchFindingChanges,
 	applyTopicFeedChanges,
@@ -190,23 +193,44 @@ async function sendFindingChange({ change, shouldThrowOnError }: SendFindingChan
 // the query roots of every cached read that holds a finding
 const FINDING_QUERY_ROOTS = ["topic-feed", "topic-page", "site-search", "podcast-episode-page"]
 
+// News keys start with the profile. Their metadata names the reader whose marks the page holds.
+function readerNewsQueries(userId: string | null): QueryFilters {
+	return { queryKey: ["news"], predicate: (query) => query.meta?.userId === userId }
+}
+
 // save acknowledged fields before reconciling, keeping a failed read from undoing the write
 function commitFindingChange({ queryClient, userId, change }: CommitFindingChangeOptions): void {
 	// cancel older reads before saving the acknowledged change
-	const findingQueryKeys = FINDING_QUERY_ROOTS.map((queryRoot) => [queryRoot, userId])
-	for (const queryKey of findingQueryKeys) {
-		void queryClient.cancelQueries({ queryKey })
+	const findingQueries: QueryFilters[] = FINDING_QUERY_ROOTS.map((queryRoot) => ({ queryKey: [queryRoot, userId] }))
+	findingQueries.push(readerNewsQueries(userId))
+	for (const filters of findingQueries) {
+		void queryClient.cancelQueries(filters)
 	}
 	writeFindingChange({ queryClient, userId, change })
 
 	// reconcile active reads without delaying settlement of the action
-	for (const queryKey of findingQueryKeys) {
-		void queryClient.invalidateQueries({ queryKey })
+	for (const filters of findingQueries) {
+		void queryClient.invalidateQueries(filters)
 	}
 }
 
 // write a finding's change into every cached read that holds the finding
 function writeFindingChange({ queryClient, userId, change }: CommitFindingChangeOptions): void {
+	// News pages use the profile and audience in their keys. Only update this reader’s cached marks.
+	queryClient.setQueriesData<TopicUpdatesResponse>(readerNewsQueries(userId), (page) => {
+		if (!page?.newsEvents.some((event) => event.findingDetails?.finding.findingId === change.findingId)) {
+			return page
+		}
+		return {
+			...page,
+			newsEvents: page.newsEvents.map((event) => {
+				const details = event.findingDetails
+				return details?.finding.findingId === change.findingId
+					? { ...event, findingDetails: { ...details, finding: applyFindingChange(details.finding, change) } }
+					: event
+			}),
+		}
+	})
 	queryClient.setQueriesData<TopicFeedResponse>(
 		{ queryKey: ["topic-feed", userId] },
 		(topicFeed) => applyTopicFeedChanges(topicFeed ?? null, [change]) ?? undefined,

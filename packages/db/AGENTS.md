@@ -430,3 +430,7 @@ a newer statement of the fact never hides them, and a correction on any statemen
 Postgres changes the versions in the same transaction as access or content changes. Redis stores the results.
 
 The film cleanup keys include each poster's page, list and thumbnail WebPs at both densities.
+
+Published episodes keep their opening music end and closing music start in `episodes.music_bounds`. The podcast schema’s `recent_updates_video_recordings` rows hold each claimed intro or outro, its transient paid speech and its expiry. The two recording kinds in `recordedSpend.ts` charge the listener’s podcast budget or the platform for a visitor.
+
+The API and recording worker read the same audience through `topicUpdatesScope.ts`, `newsTopics.ts`, `profileReader.ts`, `memberTeamTopics.ts` and `teamPageAccess.ts`. The same `podcastEpisodeFilters.ts` governs episode reads and playable chapters. `recentUpdatesVideoChapters.ts` reads eligibility and music-free ranges. Film, caption and chapter-start requests look up the requested chapter's Finding and check its newest eligible narration. `recentUpdatesVideoWindow.ts` signs the reader’s selected window. `recentUpdatesVideo.ts` selects the full playlist and its recording key for a Play press or a spoken bookend.

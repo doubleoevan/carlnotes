@@ -103,3 +103,12 @@ test("an open past the count rate limit marks the finding read and counts no vie
 	expect(queryTexts.some((queryText) => queryText.startsWith('insert into "finding_views"'))).toBe(false)
 	expect(queryTexts.some((queryText) => queryText.startsWith('insert into "consumptions"'))).toBe(true)
 })
+
+test("playback consumes a Finding without recording a dismissal or a page open", async () => {
+	const { setFindingsConsumed } = await import("./findingFeedback")
+	const queries = stubConnectionPool(() => [])
+	await setFindingsConsumed(OWNER_ID, ["finding-1"], TEST_ANALYTICS_PROPERTIES, "playback")
+	expect(queries.map((query) => query.text).length).toBe(1)
+	expect(queries[0]?.text).toContain('insert into "consumptions"')
+	expect(queries[0]?.text).toContain("on conflict do nothing")
+})

@@ -4,8 +4,10 @@
 import type { PodcastEpisode } from "@carlnotes/contracts/podcast"
 import type { FindingSearchRow, FindingSearchTopic, SearchRow } from "@carlnotes/contracts/search"
 import { toTopicPath } from "@carlnotes/contracts/seo"
+import { toTopicImageUrlsOrNull } from "@carlnotes/contracts/topicImages"
 import { db, isFindingShown } from "@carlnotes/db"
 import { toActivatedScanFilter } from "@carlnotes/db/contentFilters"
+import { loadUserAccess } from "@carlnotes/db/quotas"
 import { bookmarks, consumptions, findings, resources, scans } from "@carlnotes/db/schema/scans"
 import { topics } from "@carlnotes/db/schema/topics"
 import { and, eq, inArray, like, type SQL, sql } from "drizzle-orm"
@@ -48,14 +50,42 @@ export async function searchFindings(searchFindingsOptions: SearchFindingsOption
 	}
 
 	// the matching findings
-	const findingRows = await toFindingSearchQuery(searchFindingsOptions)
+	return readFindingRows(searchFindingsOptions.userId, toFindingSearchQuery(searchFindingsOptions))
+}
+
+/** Reads the displayed Findings together, applying the same access and action permissions as search. */
+export async function loadTopicUpdateFindings(
+	findingIds: string[],
+	userId: string | null,
+): Promise<FindingSearchRow[]> {
+	if (!findingIds.length) {
+		return []
+	}
+	const isAdmin = userId ? (await loadUserAccess(userId)).isAdmin : false
+	return readFindingRows(
+		userId,
+		toFindingQuery({
+			userId,
+			isAdmin,
+			limit: findingIds.length,
+			match: inArray(findings.id, findingIds),
+		}),
+	)
+}
+
+// Search and Brews News present the same Finding and the current reader's permissions.
+async function readFindingRows(
+	userId: string | null,
+	query: ReturnType<typeof toFindingQuery>,
+): Promise<FindingSearchRow[]> {
+	const findingRows = await query
 	if (findingRows.length === 0) {
 		return []
 	}
 
 	// whether the user may rate and bookmark each topic's findings, read for every topic at once
 	const findingPermissionsByTopicId = await loadTopicFindingPermissions(
-		searchFindingsOptions.userId,
+		userId,
 		findingRows.map((findingRow) => findingRow.topic),
 	)
 
@@ -66,9 +96,13 @@ export async function searchFindings(searchFindingsOptions: SearchFindingsOption
 		name: findingRow.title ?? findingRow.url,
 		path: toTopicPath(findingRow.topic),
 		date: findingRow.resourceCreatedAt.toISOString(),
+		keptAt: findingRow.keptAt.toISOString(),
 		count: findingRow.viewCount,
 		finding: toTopicFinding(findingRow),
-		topic: toFindingSearchTopic(findingRow.topic, findingPermissionsByTopicId),
+		topic: {
+			...toFindingSearchTopic(findingRow.topic, findingPermissionsByTopicId),
+			image: toTopicImageUrlsOrNull(findingRow.topic.id, findingRow.topic.imageHash),
+		},
 	}))
 }
 
@@ -117,18 +151,20 @@ export async function loadFindingTopicPodcastEpisodes(
  * topics the user may open, shorter titles first.
  */
 // biome-ignore lint/nursery/useExplicitReturnType: drizzle's select builder type is generated, and naming it here would break on an upgrade
-export function toFindingSearchQuery({
+export function toFindingSearchQuery({ query, ...options }: SearchFindingsOptions) {
+	const titleOrUrl = sql`lower(coalesce(${resources.title}, ${resources.url}))`
+	return toFindingQuery({ ...options, match: like(titleOrUrl, toContainsLikePattern(query)) })
+}
+
+// biome-ignore lint/nursery/useExplicitReturnType: the query builder owns its generated result type
+function toFindingQuery({
 	userId,
 	isAdmin,
-	query,
 	limit,
 	topicTagFilter,
 	findingFilter = isFindingShown,
-}: SearchFindingsOptions) {
-	// the title, else the url, as the trigram index holds it, matched with the typed characters escaped
-	const titleOrUrl = sql`lower(coalesce(${resources.title}, ${resources.url}))`
-	const isTitleOrUrlMatch = like(titleOrUrl, toContainsLikePattern(query))
-
+	match,
+}: Omit<SearchFindingsOptions, "query"> & { match: SQL }) {
 	// each matched resource's findings as the topic feed reads them, their topics, and the scans that last reviewed them
 	const findingQuery = db
 		.select({
@@ -143,7 +179,9 @@ export function toFindingSearchQuery({
 				ownerId: topics.ownerId,
 				visibility: topics.visibility,
 				teamId: topics.teamId,
+				imageHash: topics.imageHash,
 			},
+			keptAt: findings.createdAt,
 		})
 		.from(resources)
 		.innerJoin(findings, eq(findings.resourceId, resources.id))
@@ -162,7 +200,7 @@ export function toFindingSearchQuery({
 	// an invite topic's findings start at the user's subscription's activation
 	const topicViewFilter = isAdmin ? undefined : toTopicViewFilter(userId)
 	return markedQuery
-		.where(and(isTitleOrUrlMatch, findingFilter, topicViewFilter, topicTagFilter, toActivatedScanFilter(userId)))
-		.orderBy(sql`length(${titleOrUrl})`, findings.id)
+		.where(and(match, findingFilter, topicViewFilter, topicTagFilter, toActivatedScanFilter(userId)))
+		.orderBy(sql`length(coalesce(${resources.title}, ${resources.url}))`, findings.id)
 		.limit(limit)
 }

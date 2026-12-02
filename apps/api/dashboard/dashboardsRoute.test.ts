@@ -5,8 +5,8 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { restoreConnectionPool, type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import { restoreRedisClient, stubRedisClient } from "@carlnotes/db/redisClientStub"
+import * as teamPageAccess from "@carlnotes/db/teamPageAccess"
 import * as preview from "../share/preview"
-import * as teamPageAccess from "../team/teamPageAccess"
 import { toSignedInApp } from "../testSession"
 import { dashboardsRoute } from "./dashboardsRoute"
 

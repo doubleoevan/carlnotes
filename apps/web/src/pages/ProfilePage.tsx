@@ -2,8 +2,7 @@ import { authClient } from "@carlnotes/client/authClient"
 import { fetchProfilePageRead } from "@carlnotes/client/pageReadClient"
 import { fetchAddableTopics } from "@carlnotes/client/topicClient"
 import { type ProfileResponse, toProfilePageTitle } from "@carlnotes/contracts/profilePage"
-import type { ProfileAudience, ProfileTeamStatus } from "@carlnotes/contracts/profiles"
-import { useProfileAudience } from "@carlnotes/core/hooks/useProfileAudience"
+import type { ProfileTeamStatus } from "@carlnotes/contracts/profiles"
 import { toTopicPostsPageOptions } from "@carlnotes/core/lib/cardSections"
 import { toProfileChatContext } from "@carlnotes/core/lib/chatConversations"
 import { toProfileWithUserState } from "@carlnotes/core/lib/pageUserStates"
@@ -119,48 +118,30 @@ export function ProfilePage() {
 	// a user on their own profile manages their topics in the owner topics table
 	const isOwnProfile = Boolean(session) && session?.user.id === profile?.userId
 
-	// read the profile's page read for an audience, with the user state merged into the shared copy and the page of the
+	// read the profile for the current reader, with the user state merged into the shared copy and the page of the
 	// Topic Posts that the url names. a read that a later read replaced returns undefined, so it never shows
 	const profileReadRef = useRef(0)
-	const readLatestProfile = useCallback(
-		async (audience?: ProfileAudience): Promise<ProfileResponse | null | undefined> => {
-			profileReadRef.current += 1
-			const profileRead = profileReadRef.current
-			const profilePageRead = await fetchProfilePageRead(
-				userId,
-				audience,
-				toTopicPostsPageOptions(topicPostsPageNumber),
-			)
-			if (profileRead !== profileReadRef.current) {
-				return undefined
-			}
-			if (profilePageRead?.news) {
-				setFirstNewsPage({ profileUserId: userId, newsPage: profilePageRead.news })
-			}
-			return toProfileWithUserState(profilePageRead)
-		},
-		[userId, topicPostsPageNumber],
-	)
+	const readLatestProfile = useCallback(async (): Promise<ProfileResponse | null | undefined> => {
+		profileReadRef.current += 1
+		const profileRead = profileReadRef.current
+		const profilePageRead = await fetchProfilePageRead(userId, undefined, toTopicPostsPageOptions(topicPostsPageNumber))
+		if (profileRead !== profileReadRef.current) {
+			return undefined
+		}
+		const profileTopicUpdates = profilePageRead?.profileTopicUpdates ?? profilePageRead?.news
+		if (profileTopicUpdates) {
+			setFirstNewsPage({ profileUserId: userId, newsPage: profileTopicUpdates })
+		}
+		return toProfileWithUserState(profilePageRead)
+	}, [userId, topicPostsPageNumber])
 
-	// the audience the page shows to, which an admin on someone else's profile switches to the visitor audience. the
-	// profile is read again for the chosen audience, and the last audience's profile stays on screen until then
-	const profileAudience = useProfileAudience({
-		profileUserId: userId,
-		isOwnProfile,
-		onAudienceChange: (audience) => {
-			readLatestProfile(audience)
-				.then((fetchedProfile) => fetchedProfile && setProfile(fetchedProfile))
-				.catch(() => toast.error(REQUEST_FAILED_TEXT))
-		},
-	})
-
-	// reload the profile after a change to its teams or topics, for the page's audience
+	// reload the profile after a change to its teams or topics
 	const handleReloadProfile = useCallback(async (): Promise<void> => {
-		const fetchedProfile = await readLatestProfile(profileAudience.audience)
+		const fetchedProfile = await readLatestProfile()
 		if (fetchedProfile !== undefined) {
 			setProfile(fetchedProfile)
 		}
-	}, [readLatestProfile, profileAudience.audience])
+	}, [readLatestProfile])
 
 	const { profileTeamStatuses, handleLoadProfileTeamStatuses } = useProfileTeamStatuses(session?.user.id, userId)
 
@@ -309,8 +290,6 @@ export function ProfilePage() {
 			<ProfileSections
 				profile={profile}
 				isOwnProfile={isOwnProfile}
-				audience={profileAudience.audience}
-				onAudienceChange={profileAudience.changeAudience}
 				onReloadProfile={handleReloadProfile}
 				firstNewsPage={firstNewsPage?.profileUserId === profile.userId ? firstNewsPage.newsPage : undefined}
 			/>

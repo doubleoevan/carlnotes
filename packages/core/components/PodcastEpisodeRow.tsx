@@ -43,7 +43,7 @@ export function PodcastEpisodeRow({
 	elements: { Row, Group, Play, Title, Metadata, Remove },
 }: PodcastEpisodeRowProps & { elements: PodcastEpisodeRowElements }) {
 	// combine playback state with the row metadata
-	const isPlaying = useIsPodcastEpisodePlaying(podcastEpisode.id)
+	const isPlaying = useIsPodcastEpisodePlaying(podcastEpisode.id, "audio")
 	const details = [
 		...toPodcastEpisodeDayAndDurationLabels(podcastEpisode),
 		...(isLatestPodcastEpisode ? ["latest"] : []),

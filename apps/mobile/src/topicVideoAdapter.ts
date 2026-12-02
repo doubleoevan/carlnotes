@@ -35,12 +35,10 @@ export function toTopicVideoAdapter({
 	let currentLoad: LoadPodcastEpisodeAudioOptions | undefined
 	let sourceExpiresAt = 0
 	let subscriptions: { remove: () => void }[] = []
-	let cancelReadiness: (() => void) | undefined
 
 	// revoke pending work and the old source's events
 	const unload = (): void => {
 		request?.abort()
-		cancelReadiness?.()
 		for (const subscription of subscriptions) {
 			subscription.remove()
 		}
@@ -63,10 +61,7 @@ export function toTopicVideoAdapter({
 			const videoFile = await resolveVideo(options.podcastEpisode.id, controller.signal)
 			controller.signal.throwIfAborted()
 			sourceExpiresAt = Date.parse(videoFile.expiresAt)
-			const readiness = toVideoReadiness(player, controller.signal)
-			cancelReadiness = readiness.cancel
-			await player.replaceAsync(toVideoSource(videoFile.videoUrl, options))
-			await readiness.ready
+			await replaceTopicVideoSource(player, toVideoSource(videoFile.videoUrl, options), controller.signal)
 			controller.signal.throwIfAborted()
 
 			// restore the position and the speed, then forward the film's events under this load
@@ -158,6 +153,27 @@ function subscribeToVideoEvents({ player, options, onEvent }: SubscribeToVideoEv
 			}
 		}),
 	]
+}
+
+/** Installs an Expo source and waits until a seek can reach the requested frame. */
+export async function replaceTopicVideoSource(
+	player: TopicVideoPlayerSource,
+	source: VideoSource,
+	signal: AbortSignal,
+): Promise<void> {
+	// Subscribe before replacement so a source that becomes ready immediately still reports its status.
+	const readiness = toVideoReadiness(player, signal)
+	const replacement = Promise.resolve().then(() => {
+		signal.throwIfAborted()
+		return player.replaceAsync(source)
+	})
+	try {
+		await Promise.all([replacement, readiness.ready])
+	} finally {
+		// Retire the listener on error and let an uncancellable native replacement finish before another can start.
+		readiness.cancel()
+		await replacement
+	}
 }
 
 // wait for the next source to be ready, bounded so an unavailable film always leaves a retry path

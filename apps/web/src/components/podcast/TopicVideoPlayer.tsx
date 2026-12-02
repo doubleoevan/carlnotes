@@ -1,9 +1,7 @@
 import type { PodcastEpisode } from "@carlnotes/contracts/podcast"
 import { toTopicVideoImageUrls } from "@carlnotes/contracts/topicImages"
-import {
-	type PodcastEpisodePlayButtonElements,
-	PodcastEpisodePlayButton as SharedPodcastEpisodePlayButton,
-} from "@carlnotes/core/components/PodcastEpisodePlayButton"
+import type { PodcastEpisodePlayButtonElements } from "@carlnotes/core/components/PodcastEpisodePlayButton"
+import { useCanShowTopicVideo } from "@carlnotes/core/components/TopicVideoDialogProvider"
 import {
 	TopicVideoPlayer as SharedTopicVideoPlayer,
 	type TopicVideoControl,
@@ -18,12 +16,12 @@ import { useEffect, useLayoutEffect, useRef } from "react"
 import { IconButton } from "@/components/common/IconButton"
 import { preconnectMedia } from "@/lib/preconnectMedia"
 import { FILM_CARD_CLASS, PLAY_BUTTON_CLASS, PLAYBACK_CONTROL_BUTTON_CLASS } from "@/lib/styleClasses"
-import { usePodcastEpisodePlayer } from "@/stores/podcastEpisodePlayerStore"
 import {
 	enterTopicVideoFullscreen,
 	enterTopicVideoPictureInPicture,
 	hideTopicVideoElement,
 	muteTopicVideo,
+	prepareTopicVideoElement,
 	showTopicVideoCaptions,
 	showTopicVideoElement,
 	toTopicVideoSupport,
@@ -79,14 +77,10 @@ export const TOPIC_VIDEO_PLAYER_ELEMENTS: TopicVideoPlayerElements = {
 	Title: ({ children, className }) => <h4 className={className}>{children}</h4>,
 	Text: ({ children, className }) => <p className={className}>{children}</p>,
 	Surface: TopicVideoSurface,
-	PlayButton: ({ podcastEpisode, isPlaying, onPress }) => (
-		<SharedPodcastEpisodePlayButton
-			podcastEpisode={podcastEpisode}
-			size="lg"
-			isPlaying={isPlaying}
-			onPress={onPress}
-			elements={playButtonElements}
-		/>
+	PlayButton: ({ label, isPlaying, onPress }) => (
+		<playButtonElements.Button label={label} size="lg" onPress={onPress}>
+			<playButtonElements.Icon isPlaying={isPlaying} size="lg" />
+		</playButtonElements.Button>
 	),
 	Controls: ({ playbackRate, onSkip, onSpeedPress }) => (
 		<>
@@ -95,14 +89,20 @@ export const TOPIC_VIDEO_PLAYER_ELEMENTS: TopicVideoPlayerElements = {
 		</>
 	),
 	SeekBar: PodcastEpisodeSeekBar,
-	ControlButton: ({ control, label, isPressed, onPress }) => {
+	ControlButton: ({ control, label, isPressed, disabled, onPress }) => {
 		// hidden captions show the struck-through icon, and a muted film the crossed speaker
 		const isCaptionsHidden = control === "captions" && !isPressed
 		const isMuted = control === "mute" && isPressed
 		const pressedStateIcon = isCaptionsHidden ? CaptionsOff : isMuted ? VolumeX : null
 		const ControlIcon = pressedStateIcon ?? CONTROL_ICONS[control]
 		return (
-			<IconButton tooltip={label} isPressed={isPressed} onClick={onPress} className={PLAYBACK_CONTROL_BUTTON_CLASS}>
+			<IconButton
+				isDisabled={disabled}
+				tooltip={label}
+				isPressed={isPressed}
+				onClick={onPress}
+				className={PLAYBACK_CONTROL_BUTTON_CLASS}
+			>
 				<ControlIcon className="size-4.5" />
 			</IconButton>
 		)
@@ -132,12 +132,14 @@ export function TopicVideoPlayer(props: TopicVideoPlayerProps) {
 function TopicVideoSurface({
 	podcastEpisode,
 	posterUrl,
+	isFilmLoaded,
 	isCaptionsShown,
 	isMuted,
 	onSurfaceControls,
 }: {
 	podcastEpisode: PodcastEpisode
 	posterUrl: string | null
+	isFilmLoaded: boolean
 	isCaptionsShown: boolean
 	isMuted: boolean
 	onSurfaceControls: (surfaceControls: TopicVideoSurfaceControls) => void
@@ -146,22 +148,25 @@ function TopicVideoSurface({
 	// plays on once the frame goes away, and any other pauses there. the layout effect's cleanup moves the element
 	// to its host before React takes the frame out of the document, so the element never leaves the document
 	const frameRef = useRef<HTMLDivElement>(null)
-	const player = usePodcastEpisodePlayer()
-	const isFilmLoaded = player.podcastEpisode?.id === podcastEpisode.id && player.format === "video"
+	useLayoutEffect(prepareTopicVideoElement, [])
+	const canShow = useCanShowTopicVideo()
 	useLayoutEffect(() => {
 		const frameElement = frameRef.current
 		if (!isFilmLoaded || !frameElement) {
 			return
 		}
-		showTopicVideoElement(frameElement)
+		showTopicVideoElement(frameElement, podcastEpisode.id)
 		return () => hideTopicVideoElement(frameElement, podcastEpisode.id)
 	}, [isFilmLoaded, podcastEpisode.id])
 
 	// apply the session's captions and sound choices to the film element
 	useEffect(() => {
+		if (!isFilmLoaded) {
+			return
+		}
 		showTopicVideoCaptions(isCaptionsShown)
 		muteTopicVideo(isMuted)
-	}, [isCaptionsShown, isMuted])
+	}, [isFilmLoaded, isCaptionsShown, isMuted])
 
 	// report the controls this browser supports. each starts this film if it is not the one loaded, and shows the
 	// film element in this frame before it acts
@@ -171,8 +176,8 @@ function TopicVideoSurface({
 			if (loadedPodcastEpisode?.id !== podcastEpisode.id || format !== "video") {
 				void playTopicVideo(podcastEpisode)
 			}
-			if (frameRef.current) {
-				showTopicVideoElement(frameRef.current)
+			if (canShow && frameRef.current) {
+				showTopicVideoElement(frameRef.current, podcastEpisode.id)
 			}
 		}
 		const enterFullscreen = (): void => {
@@ -190,7 +195,7 @@ function TopicVideoSurface({
 			enterFullscreen: hasFullscreen ? enterFullscreen : null,
 			enterPictureInPicture: hasPictureInPicture ? enterPictureInPicture : null,
 		})
-	}, [podcastEpisode, onSurfaceControls])
+	}, [canShow, podcastEpisode, onSurfaceControls])
 	return (
 		<div ref={frameRef} className="relative aspect-video w-full overflow-hidden rounded-lg bg-hero">
 			{/* the poster, which the film element covers once its film draws */}

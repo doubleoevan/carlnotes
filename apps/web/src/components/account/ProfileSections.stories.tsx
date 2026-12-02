@@ -1,6 +1,6 @@
 // a profile's sections: another person's public topics and teams, their profile with no public topics or teams, and
 // the user's own profile with their topics, with a team topic another member owns, and with none
-import { fetchProfileNews } from "@carlnotes/client/newsClient"
+import { fetchProfileTopicUpdates } from "@carlnotes/client/topicUpdatesClient"
 import { TEST_OWN_PROFILE_TOPICS } from "@carlnotes/contracts/activityTestFixtures"
 import { toTestProfile } from "@carlnotes/contracts/profileTestFixtures"
 import { EMPTY_NEWS_STORY } from "@carlnotes/core/lib/newsStories"
@@ -18,7 +18,7 @@ const meta = {
 	},
 	// the news reads as empty, so no story reaches the api
 	beforeEach: () => {
-		mocked(fetchProfileNews).mockResolvedValue(EMPTY_NEWS_STORY)
+		mocked(fetchProfileTopicUpdates).mockResolvedValue(EMPTY_NEWS_STORY)
 	},
 } satisfies Meta<typeof ProfileSections>
 export default meta

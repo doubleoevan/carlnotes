@@ -1,9 +1,10 @@
 // the topic finding contract: the review about one resource under a topic, with the user's consumed and bookmarked states
 import { z } from "zod"
-import { ratings, resourceKinds } from "./enums"
+import { ratings, resourceKinds, visibilities } from "./enums"
 import { profileIdentity } from "./profiles"
 import { reactionSummary } from "./social"
 import { displayEnum } from "./tolerantReads"
+import { topicImageUrls } from "./topicImages"
 
 // a topic finding. the AI review about one Resource under a Topic, plus the user's consumed and bookmarked state
 export const topicFinding = z.object({
@@ -54,3 +55,17 @@ export type TopicFindingFilter = (typeof TOPIC_FINDING_FILTERS)[number]
 export const TAG_MATCH_MODES = ["any", "all", "none", "off"] as const
 
 export type TagMatchMode = (typeof TAG_MATCH_MODES)[number]
+
+// a finding row's topic: its name and prompt, which the finding's note copies, its visibility, and whether the caller
+// may rate and bookmark its findings
+export const findingSearchTopic = z.object({
+	image: topicImageUrls.nullable().optional(),
+	id: z.string(),
+	name: z.string(),
+	prompt: z.string(),
+	visibility: z.enum(visibilities),
+	canRate: z.boolean(),
+	canBookmark: z.boolean(),
+})
+
+export type FindingSearchTopic = z.infer<typeof findingSearchTopic>

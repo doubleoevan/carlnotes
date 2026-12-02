@@ -68,14 +68,6 @@ export function toAgeLabel(dateString: string | null): string {
 }
 
 /**
- * Adds ago to a relative date while keeping today and a missing date unchanged.
- */
-export function toAgoLabel(date: string | null): string {
-	const age = toAgeLabel(date)
-	return age && age !== "today" ? `${age} ago` : age
-}
-
-/**
  * The milliseconds between a scan's start and finish. Null while it has no finish time yet.
  */
 export function durationMsBetween(startedAt: string, finishedAt: string | null): number | null {

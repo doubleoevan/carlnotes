@@ -4,7 +4,7 @@ import {
 	type TopicFindingFilter,
 	type TopicFindingSort,
 } from "@carlnotes/contracts/findings"
-import type { TopicSectionKey } from "@carlnotes/contracts/topics"
+import type { TopicFeedResponse, TopicSectionKey } from "@carlnotes/contracts/topics"
 
 // the feed's section titles and empty states
 export const TOPIC_SECTION_TITLES: Record<TopicSectionKey, string> = {
@@ -14,6 +14,22 @@ export const TOPIC_SECTION_TITLES: Record<TopicSectionKey, string> = {
 	popular: "Popular topics",
 	unknown: "More topics",
 }
+// the Topics directory shows the staff's picks directly after the popular Topics
+export const TOPICS_PAGE_SECTION_TITLES = { ...TOPIC_SECTION_TITLES, home: "Staff pick topics" }
+
+/** Returns the directory sections in their display order, preserving the ranked Topics within each. */
+export function toTopicsPageSections(sections: TopicFeedResponse["sections"]): TopicFeedResponse["sections"] {
+	const staffPicks = sections.find((section) => section.key === "home")
+	if (!staffPicks || !sections.some((section) => section.key === "popular")) {
+		return sections
+	}
+
+	// insert the staff picks just after the popular section
+	return sections
+		.filter((section) => section !== staffPicks)
+		.flatMap((section) => (section.key === "popular" ? [section, staffPicks] : [section]))
+}
+
 export const EMPTY_TOPIC_SECTION = "Give Carl a topic. You know the one."
 export const EMPTY_FILTERED_FINDINGS = "Nothing new worth your time yet. Carl has standards."
 export const EMPTY_TOPIC_FINDINGS = "Carl's getting started. The raccoon put a pot on..."

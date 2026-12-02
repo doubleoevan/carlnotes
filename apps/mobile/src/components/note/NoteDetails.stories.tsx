@@ -21,12 +21,17 @@ export const Reader: Story = {}
 export const Owner: Story = {
 	args: {
 		note: TEST_NOTES[0] ?? { name: "Tasting Note", owner: null },
-		visibility: (
-			<NoteVisibilitySelect
-				visibilities={["private", "team", "public"]}
-				visibility="private"
-				onNoteVisibilityChange={() => undefined}
-			/>
-		),
 	},
+	render: (args) => (
+		<NoteDetails
+			{...args}
+			visibility={
+				<NoteVisibilitySelect
+					visibilities={["private", "team", "public"]}
+					visibility="private"
+					onNoteVisibilityChange={() => undefined}
+				/>
+			}
+		/>
+	),
 }

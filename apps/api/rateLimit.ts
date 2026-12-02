@@ -330,9 +330,11 @@ export const countNoteBodySaveRateLimitHit = toRateLimitHitCounter(
 )
 
 // the speech limiter, keyed by the user else the address, over the spoken parts of a reply
+const speechRateLimitStore = toRateLimitStore("rate-limit:speech")
+export const countSpeechRateLimitHit = toRateLimitHitCounter(speechRateLimitStore, SPEECH_RATE_LIMIT)
 export const speechRateLimiter = toRateLimiter({
 	limit: SPEECH_RATE_LIMIT,
-	store: toRateLimitStore("rate-limit:speech"),
+	store: speechRateLimitStore,
 })
 
 // the spoken events limiter, keyed by the user else the address, over the analytics events of a spoken question

@@ -8,13 +8,13 @@ TBD - created by archiving change add-feed-homepage. Update Purpose after archiv
 ### Requirement: The homepage renders the Feed from the committed design export
 The Topics page at `/topics` SHALL implement the committed design export at `apps/docs/design/homepage.html`: the dark
 hero band with Carl's headline, the overlapping search field (visual for now), and the collapsible Topic sections **Your
-topics**, **Featured**, and **Popular**. Display type SHALL use Architects Daughter and body type SHALL use Karla. The
+topics**, **Popular topics**, and **Staff pick topics**. Display type SHALL use Architects Daughter and body type SHALL use Karla. The
 export is the source of truth for layout and interaction; the shipped theming and ambient background have since evolved
 past it. The home route `/` renders the home page instead, which the `home-page` capability describes.
 
 #### Scenario: Homepage shows the hero and topic sections
 - **WHEN** the Topics page loads against the seeded dev data
-- **THEN** it renders the hero band with the headline and the Your topics / Featured / Popular sections, each
+- **THEN** it renders the hero band with the headline and the Your topics / Popular topics / Staff pick topics sections, each
   collapsible
 
 ### Requirement: A Topic shows its identity, tags, new count, and info popover
@@ -163,8 +163,7 @@ The search bar's Filters menu SHALL offer the All, Unread, and Bookmarked views 
 
 ### Requirement: The homepage opens the section that has something in it
 For a signed-in user the Topics page SHALL open the "Your topics" section first, except when the user owns no Topic and
-follows at least one, when it SHALL open "Your followed topics" instead. A visitor SHALL still see the featured Topics
-first. A closed section SHALL be in the html and SHALL show without JavaScript, so a reader who cannot open it still
+follows at least one, when it SHALL open "Your followed topics" instead. A visitor SHALL see “Popular topics” directly above “Staff pick topics”, with “Staff pick topics” initially expanded. A closed section SHALL be in the html and SHALL show without JavaScript, so a reader who cannot open it still
 reads it, and SHALL hide with JavaScript until opened.
 
 #### Scenario: A follower who owns nothing lands on what they follow
@@ -177,8 +176,13 @@ reads it, and SHALL hide with JavaScript until opened.
 
 #### Scenario: A closed section shows without JavaScript
 - **WHEN** a client with no JavaScript loads a visitor's Topics page
-- **THEN** the Popular section's topics are shown under the open Featured section, and a browser with JavaScript sees
-  them only once the section is opened
+- **THEN** the Popular topics rows appear above the Staff pick topics rows, and both sections are readable without JavaScript
+- **AND** with JavaScript the Popular topics rows appear when the visitor expands that section
+
+#### Scenario: The directory shows the staff selection below popular Topics
+
+- **WHEN** a user or visitor opens the Topics directory
+- **THEN** “Popular topics” appears immediately above “Staff pick topics”, and the latter shows the Topics in the admin’s chosen order
 
 ### Requirement: Resources are read/watch/listen rows limited to five with an expander
 Each Topic SHALL list its Findings' Resources as rows, each with the Resource title, an ⓘ control, and source + age
@@ -281,9 +285,7 @@ chat or a finding plays the same way and links the same way, with the app's own 
 
 ### Requirement: The directory lives on the Topics page
 
-Everything this capability says of the homepage SHALL hold for the Topics page at `/topics`: the Tags and New Topic
-row, the sections, the sort and view menus, the paging, and the opening rules. The user menu SHALL list Topics, and
-`/` SHALL be the home page the `home-page` capability describes.
+The Topics page at `/topics` SHALL keep the homepage’s Tags and New Topic row, sections, sort and view menus, paging and opening rules. On web and mobile, the signed-in user menu SHALL show Home, Topics and, when available, Specials, followed by the existing divider. Home SHALL open `/` with the Lucide Home icon and use the same icon size, active state, gap and padding as Topics.
 
 #### Scenario: The directory moved whole
 
@@ -294,6 +296,23 @@ row, the sections, the sort and view menus, the paging, and the opening rules. T
 
 - **WHEN** a signed-in user opens the user menu
 - **THEN** a Topics entry opens `/topics`
+
+#### Scenario: Home is selected only at the signed-in home
+
+- **WHEN** a signed-in user opens the menu at `/`
+- **THEN** Home has the same selected treatment Topics receives at `/topics`, and Topics is unselected
+
+#### Scenario: Home opens from Topics
+
+- **WHEN** a signed-in user on the Topics page selects Home from the user menu on desktop web, narrow web or the mobile app
+- **THEN** the menu closes and the signed-in home opens
+
+#### Scenario: The user menu reserves a position for Specials
+
+- **WHEN** a signed-in user opens the user menu at 375 pixels or desktop width in either theme
+- **THEN** Home sits directly above Topics and its icon size, gap, row height and focus treatment match Topics
+- **AND** before Specials ships the divider follows Topics with no empty row
+- **AND** when Specials is available the order is Home, Topics, Specials, divider
 
 ### Requirement: A Topic row carries its image
 

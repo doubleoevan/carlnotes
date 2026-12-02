@@ -17,6 +17,7 @@ import { PLAY_BUTTON_CLASS, PLAY_BUTTON_MUTED_CLASS } from "@/lib/styleClasses"
 import { TABLE_CLASS, TABLE_HEAD_CLASS, TABLE_SCROLL_CLASS, TABLE_WIDE_FIRST_COLUMN_CLASS } from "@/lib/tableClasses"
 import { usePlayerChapterPosition, usePodcastEpisodePlayer } from "@/stores/podcastEpisodePlayerStore"
 import { type ChapterTopicFeed, ChapterTopicFindingNote } from "./PodcastEpisodeChapters"
+import { PodcastEpisodeVideoButton } from "./PodcastEpisodeVideoButton"
 
 // a chapter's source link, in muted text
 const CHAPTER_SOURCE_CLASS =
@@ -34,7 +35,7 @@ export function PodcastEpisodeChaptersTable({ podcastEpisode, chapterTopicFeed }
 	const { renderedRows, pagination } = usePagination(chapters)
 
 	// the position of the chapter that the player is at, if this podcast episode is the loaded one
-	const { isPlaying } = usePodcastEpisodePlayer()
+	const { isPlaying, format } = usePodcastEpisodePlayer()
 	const playerChapterPosition = usePlayerChapterPosition(podcastEpisode.id)
 
 	// how long the chapters run in total, and how many hosts their sources come from
@@ -63,8 +64,8 @@ export function PodcastEpisodeChaptersTable({ podcastEpisode, chapterTopicFeed }
 								topicFinding={chapterTopicFeed.topicFindings.find(
 									(topicFinding) => topicFinding.findingId === chapter.findingId,
 								)}
-								isPlayerChapter={chapter.position === playerChapterPosition}
-								isChapterPlaying={chapter.position === playerChapterPosition && isPlaying}
+								isPlayerChapter={format === "audio" && chapter.position === playerChapterPosition}
+								isChapterPlaying={format === "audio" && chapter.position === playerChapterPosition && isPlaying}
 								onTogglePlayback={() => togglePodcastEpisodeChapterPlayback(podcastEpisode, chapter)}
 								podcastEpisode={podcastEpisode}
 								chapterTopicFeed={chapterTopicFeed}
@@ -119,6 +120,15 @@ function PodcastEpisodeChapterRow({
 		<>
 			<td className={cn(TABLE_WIDE_FIRST_COLUMN_CLASS, "py-2 pr-4 font-semibold")}>
 				<div className="flex items-center gap-3">
+					{podcastEpisode.video && (
+						<PodcastEpisodeVideoButton
+							podcastEpisode={podcastEpisode}
+							label={`Play film from chapter ${chapter.position + 1}`}
+							surface="chapter"
+							size="chapter"
+							startSeconds={chapter.startSeconds}
+						/>
+					)}
 					{/* the play button, in the primary color on the player's chapter. the button keeps its click from the row */}
 					<button
 						type="button"

@@ -60,15 +60,22 @@ test("toThemedEpisodeTimes shifts the chapters by the lead and adds the outro's 
 	const themedEpisodeTimes = toThemedEpisodeTimes(chapterTimes, BOTH_THEME_CLIPS)
 	expect(themedEpisodeTimes.chapterTimes.map((chapterTime) => chapterTime.startSeconds)).toEqual([40, 195, 338])
 	expect(themedEpisodeTimes.durationSeconds).toBe(520)
+	expect(themedEpisodeTimes.musicBounds).toEqual({ openingMusicEndSeconds: 60, closingMusicStartSeconds: 460 })
 
 	// no clip: the times are the talk's own
-	expect(toThemedEpisodeTimes(chapterTimes, NO_THEME_CLIPS)).toEqual({ chapterTimes, durationSeconds: 440 })
+	expect(toThemedEpisodeTimes(chapterTimes, NO_THEME_CLIPS)).toEqual({
+		chapterTimes,
+		durationSeconds: 440,
+		musicBounds: { openingMusicEndSeconds: null, closingMusicStartSeconds: null },
+	})
 
 	// one clip: the intro shifts without a tail, and the outro adds a tail without a shift
 	const introOnly = toThemedEpisodeTimes(chapterTimes, { ...NO_THEME_CLIPS, intro: BOTH_THEME_CLIPS.intro })
 	const outroOnly = toThemedEpisodeTimes(chapterTimes, { ...NO_THEME_CLIPS, outro: BOTH_THEME_CLIPS.outro })
 	expect([introOnly.chapterTimes[0]?.startSeconds, introOnly.durationSeconds]).toEqual([40, 480])
 	expect([outroOnly.chapterTimes[0]?.startSeconds, outroOnly.durationSeconds]).toEqual([0, 480])
+	expect(introOnly.musicBounds).toEqual({ openingMusicEndSeconds: 60, closingMusicStartSeconds: null })
+	expect(outroOnly.musicBounds).toEqual({ openingMusicEndSeconds: null, closingMusicStartSeconds: 420 })
 })
 
 // with neither clip, the join runs the arguments that the join ran before the theme music

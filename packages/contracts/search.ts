@@ -1,8 +1,14 @@
 // the site search contracts: the request the search bar, the search page's url, and the mcp search tool share, the
 // rows it returns, and the query limits
 import { z } from "zod"
-import { resourceKinds, visibilities } from "./enums"
-import { TAG_MATCH_MODES, TOPIC_FINDING_FILTERS, TOPIC_FINDING_SORTS, topicFinding } from "./findings"
+import { resourceKinds } from "./enums"
+import {
+	findingSearchTopic,
+	TAG_MATCH_MODES,
+	TOPIC_FINDING_FILTERS,
+	TOPIC_FINDING_SORTS,
+	topicFinding,
+} from "./findings"
 import { DEFAULT_PAGE_SIZE, PAGE_SIZES } from "./pagination"
 import { podcastEpisode, podcastEpisodeSummary } from "./podcast"
 import { profileIdentity } from "./profiles"
@@ -236,28 +242,21 @@ const topicPostSearchRow = searchRowFields.extend({
 
 export type TopicPostSearchRow = z.infer<typeof topicPostSearchRow>
 
-// a finding row's topic: its name and prompt, which the finding's note copies, its visibility, and whether the caller
-// may rate and bookmark its findings
-export const findingSearchTopic = z.object({
-	id: z.string(),
-	name: z.string(),
-	prompt: z.string(),
-	visibility: z.enum(visibilities),
-	canRate: z.boolean(),
-	canBookmark: z.boolean(),
-})
-
-export type FindingSearchTopic = z.infer<typeof findingSearchTopic>
-
 // a finding row: the finding as its topic's feed shows it, with the caller's marks, and its topic, whose page is the
 // row's path
 const findingSearchRow = searchRowFields.extend({
 	kind: z.literal("finding"),
 	finding: topicFinding,
 	topic: findingSearchTopic,
+	keptAt: z.string().optional(),
 })
 
 export type FindingSearchRow = z.infer<typeof findingSearchRow>
+
+/** The age both search and Topic updates display for a Finding, including rows from earlier servers. */
+export function toFindingKeptAt(row: FindingSearchRow): string {
+	return row.keptAt ?? row.date ?? row.finding.fetchedAt
+}
 
 // a team row, in the shape its avatar and link read, with how many topics it holds and how many members it has
 const teamSearchRow = searchRowFields.extend({
@@ -309,3 +308,5 @@ export const SEARCH_ROW_RESULT_KINDS: Record<SearchRow["kind"], SearchResultKind
 	team: "teams",
 	user: "users",
 }
+
+export type { FindingSearchTopic } from "./findings"

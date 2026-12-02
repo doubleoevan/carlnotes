@@ -3,14 +3,16 @@
 import type { TeamUserState } from "@carlnotes/contracts/pageUserStates"
 import type { TeamPageResponse } from "@carlnotes/contracts/teams"
 import type { TopicPostCard } from "@carlnotes/contracts/topicPosts"
+import { loadTeamPageAccess, type TeamPageAccess } from "@carlnotes/db/teamPageAccess"
 import { readVisitorPage, toVisitorTeamPageKey } from "@carlnotes/db/visitorPageCaches"
+import { reportError } from "@carlnotes/server/monitoring"
 import { loadTeamChatMentions } from "../chat/mentions"
+import { readNews } from "../news/readNews"
 import { toTeamPageHeadFromPage } from "../share/pageHead"
 import { loadTopicsUserState } from "../topic/topicsUserState"
 import { overlayUncheckedTeamAvatar } from "../uncheckedImageOverlays"
 import { loadUserBlocksBetween } from "../userBlocks"
 import { loadTeamPage, type TeamPageResult } from "./teamPage"
-import { loadTeamPageAccess, type TeamPageAccess } from "./teamPageAccess"
 
 // the user, null for a visitor, the team, and whether the read asks for the visitors' copy with the user's own part
 type ReadTeamPageReadOptions = { userId: string | null; teamId: string; isUserStateAsked?: boolean }
@@ -21,7 +23,31 @@ type ReadTeamPageReadOptions = { userId: string | null; teamId: string; isUserSt
  * non-member of a public team with no pending invite who asks for it, with their own part beside it. Any other user's
  * read is built for them, with a leader's unchecked avatar, and never stored.
  */
-export async function readTeamPageRead({
+export async function readTeamPageRead(options: ReadTeamPageReadOptions): Promise<TeamPageResult> {
+	if (!options.userId) {
+		return readVisitorTeamPageRead(options.teamId)
+	}
+	return readTeamWithUpdates(options, await readTeamPageWithoutUpdates(options))
+}
+
+async function readTeamWithUpdates(options: ReadTeamPageReadOptions, result: TeamPageResult): Promise<TeamPageResult> {
+	if (result.status !== "visible" || (!result.team.isPublic && !result.team.role)) {
+		return result
+	}
+
+	// read the current Team membership and reader blocks after resolving any shared visitor copy
+	try {
+		const teamTopicUpdates = result.team.topics.length
+			? await readNews({ teamId: options.teamId, userId: options.userId, window: "week", page: 1 })
+			: { newsEvents: [], podcastEpisodes: [], cursor: "", total: 0, hasRecentUpdatesVideo: false }
+		return { ...result, team: { ...result.team, teamTopicUpdates } }
+	} catch (error) {
+		reportError(error, "api-route", { teamId: options.teamId })
+		return { ...result, team: { ...result.team, teamTopicUpdates: null } }
+	}
+}
+
+async function readTeamPageWithoutUpdates({
 	userId,
 	teamId,
 	isUserStateAsked = false,
@@ -93,8 +119,8 @@ function readVisitorTeamPageRead(teamId: string): Promise<TeamPageResult> {
 	return readVisitorPage({
 		key: toVisitorTeamPageKey(teamId),
 		pageKind: "team",
-		load: () => buildTeamPageRead({ userId: null, teamId }),
-		isShared: (teamPageResult) => teamPageResult.status === "visible",
+		load: async () => readTeamWithUpdates({ userId: null, teamId }, await buildTeamPageRead({ userId: null, teamId })),
+		isShared: (teamPageResult) => teamPageResult.status === "visible" && teamPageResult.team.teamTopicUpdates !== null,
 	})
 }
 

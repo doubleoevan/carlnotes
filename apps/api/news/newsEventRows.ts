@@ -3,6 +3,7 @@
 
 import { db, isFindingShown } from "@carlnotes/db"
 import { toActivatedAfterFilter, toActivatedScanFilter, toVisibleAuthorFilter } from "@carlnotes/db/contentFilters"
+import type { NewsGroup, NewsTopicIds } from "@carlnotes/db/newsTopics"
 import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import { findings, resources, scans } from "@carlnotes/db/schema/scans"
 import { comments, reactions } from "@carlnotes/db/schema/social"
@@ -41,7 +42,6 @@ import {
 	toWindowFilter,
 } from "./newsCandidateIds"
 import { toNewsEventColumns } from "./newsEventColumns"
-import type { NewsGroup, NewsTopicIds } from "./newsTopics"
 
 // who wrote, posted, or reacted, the Comment a reply answers or a reaction is on, and that Comment's author
 const actors = alias(users, "actors")
@@ -53,7 +53,7 @@ const commentAuthors = alias(users, "comment_authors")
 export type LoadNewsEventRowsOptions = {
 	group: NewsGroup
 	topicIds: NewsTopicIds
-	profileUserId: string
+	profileUserId: string | null
 	readerUserId: string | null
 	// the window's two ends, and the page inside the group
 	since: Date
@@ -146,6 +146,9 @@ function toGroupScopeFilter(
 	options: LoadNewsEventRowsOptions,
 ): SQL | undefined {
 	const groupTopicFilter = toGroupTopicFilter(topicIdColumn, options)
+	if (!options.profileUserId) {
+		return groupTopicFilter
+	}
 	if (options.group !== "own") {
 		return and(groupTopicFilter, sql`(${isOnPersonTarget}) is not true`)
 	}
@@ -203,7 +206,7 @@ function toPodcastEpisodeRows(options: LoadNewsEventRowsOptions) {
 // own posts on any Topic the reader may open, and a later group leaves those out
 // biome-ignore lint/nursery/useExplicitReturnType: the union needs the query's generated type
 function toTopicPostRows(options: LoadNewsEventRowsOptions) {
-	const isPersonPost = eq(topicPosts.authorUserId, options.profileUserId)
+	const isPersonPost = eq(topicPosts.authorUserId, sql`${options.profileUserId}`)
 	return db
 		.select(
 			toNewsEventColumns({
@@ -236,8 +239,8 @@ function toTopicPostRows(options: LoadNewsEventRowsOptions) {
 function toCommentRows(options: LoadNewsEventRowsOptions) {
 	// a reply to the person's Comment and a Comment on their Topic Post belong to the own group
 	const isOnPersonTarget = or(
-		eq(targetComments.authorUserId, options.profileUserId),
-		eq(topicPosts.authorUserId, options.profileUserId),
+		eq(targetComments.authorUserId, sql`${options.profileUserId}`),
+		eq(topicPosts.authorUserId, sql`${options.profileUserId}`),
 	)
 	return withSocialTargetJoins(
 		db
@@ -273,7 +276,7 @@ function toCommentRows(options: LoadNewsEventRowsOptions) {
 // biome-ignore lint/nursery/useExplicitReturnType: the union needs the query's generated type
 function toReactionRows(options: LoadNewsEventRowsOptions) {
 	// a reaction on the person's Topic Post belongs to the own group
-	const isOnPersonTarget = eq(topicPosts.authorUserId, options.profileUserId)
+	const isOnPersonTarget = eq(topicPosts.authorUserId, sql`${options.profileUserId}`)
 	return withSocialTargetJoins(
 		db
 			.select(
@@ -330,7 +333,7 @@ function toCommentReactionRows(options: LoadNewsEventRowsOptions) {
 		.as("comment_reaction_counts")
 
 	// reactions on the person's Comment belong to the own group
-	const isOnPersonTarget = eq(targetComments.authorUserId, options.profileUserId)
+	const isOnPersonTarget = eq(targetComments.authorUserId, sql`${options.profileUserId}`)
 	return withSocialTargetJoins(
 		db
 			.select(

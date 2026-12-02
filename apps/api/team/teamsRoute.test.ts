@@ -3,14 +3,14 @@
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
 import type { TeamPageResponse } from "@carlnotes/contracts/teams"
 import { restoreRedisClient, stubRedisClient } from "@carlnotes/db/redisClientStub"
+import type { TeamPageAccess } from "@carlnotes/db/teamPageAccess"
+import * as teamPageAccess from "@carlnotes/db/teamPageAccess"
 import * as uncheckedImagesDb from "@carlnotes/db/uncheckedImages"
 import { toVisitorTeamPageKey } from "@carlnotes/db/visitorPageCaches"
 import { toTestPageHead } from "../pageReadTestFixtures"
 import * as pageHead from "../share/pageHead"
 import { toSignedInApp } from "../testSession"
 import * as teamPage from "./teamPage"
-import type { TeamPageAccess } from "./teamPageAccess"
-import * as teamPageAccess from "./teamPageAccess"
 import { teamsRoute } from "./teamsRoute"
 
 // the team page's head, which these tests do not build from rows, and what each reader is to the public team

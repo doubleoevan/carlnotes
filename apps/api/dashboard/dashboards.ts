@@ -23,8 +23,8 @@ import {
 	toDashboardSummaryRowFilter,
 } from "@carlnotes/db/dashboardSnapshotRows"
 import { dashboardSnapshots } from "@carlnotes/db/schema/dashboards"
+import { loadTeamPageAccess } from "@carlnotes/db/teamPageAccess"
 import { loadUserAvatarRow, toProfileIdentity } from "../avatars"
-import { loadTeamPageAccess } from "../team/teamPageAccess"
 
 // how much a user or visitor may read of a Dashboard, and whose Dashboard it is
 export type DashboardAccess = { readAccess: DashboardReadAccess; subject: DashboardSubjectIdentity }

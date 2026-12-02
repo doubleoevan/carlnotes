@@ -26,7 +26,7 @@ export const Route = createFileRoute("/_layout/profiles/$userId")({
 		return {
 			head: profilePageRead?.head,
 			profile: toProfileWithUserState(profilePageRead),
-			newsPage: profilePageRead?.news ?? null,
+			newsPage: profilePageRead?.profileTopicUpdates ?? profilePageRead?.news ?? null,
 		}
 	},
 	head: ({ loaderData }) => toHeadTags(loaderData?.head),

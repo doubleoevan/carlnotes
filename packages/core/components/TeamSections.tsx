@@ -16,6 +16,7 @@ export type TeamSectionsElements = PageSectionsElements & {
  */
 export function TeamSections({
 	teamPage,
+	topicUpdatesList,
 	membersTable,
 	topicsTable,
 	notesSection,
@@ -31,6 +32,7 @@ export function TeamSections({
 	},
 }: {
 	teamPage: TeamPageResponse
+	topicUpdatesList?: ReactNode
 	membersTable: ReactNode
 	// the team's topics table, which shows while the team has any
 	topicsTable: ReactNode
@@ -42,6 +44,7 @@ export function TeamSections({
 	const memberCount = teamPage.members.filter((member) => member.isActive).length + hiddenMemberCount
 	return (
 		<>
+			{topicUpdatesList}
 			<SectionsGroup>
 				{/* the films sit right before the podcast episodes */}
 				<PagedCardsSection

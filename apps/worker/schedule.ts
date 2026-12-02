@@ -1,3 +1,4 @@
+import { deleteExpiredRecentUpdatesVideoRecordings } from "@carlnotes/pipeline/podcast/recentUpdatesVideoRecording"
 // scans every Topic scheduled by its frequency and emails its new Findings to subscribers
 
 import { toLastCompletedUtcDay } from "@carlnotes/contracts/time"
@@ -122,6 +123,11 @@ type SweepStage = {
 const SWEEP_STAGES: SweepStage[] = [
 	{ name: "scheduled scans", reportedStage: "scheduled-scan", run: () => runScheduledTopicScans() },
 	{ name: "viewer counts", reportedStage: "database", run: () => syncViewerCounts() },
+	{
+		name: "expired reel recordings",
+		reportedStage: "object-storage",
+		run: () => deleteExpiredRecentUpdatesVideoRecordings(),
+	},
 	{ name: "object deletions", reportedStage: "object-storage", run: () => retryPendingObjectDeletions() },
 	{ name: "unchecked images", reportedStage: "unchecked-image", run: () => checkUncheckedImages() },
 	{ name: "report reminders", reportedStage: "email", run: () => remindOpenReports() },

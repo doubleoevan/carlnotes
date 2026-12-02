@@ -1,6 +1,8 @@
+import { authClient } from "@carlnotes/client/authClient"
 import { SITE_TITLE } from "@carlnotes/contracts/seo"
 import { SITE_URL } from "@carlnotes/contracts/site"
-import { useNewsWriteInvalidation } from "@carlnotes/core/hooks/useNews"
+import { TopicVideoDialogProvider } from "@carlnotes/core/components/TopicVideoDialogProvider"
+import { useTopicUpdatesWriteInvalidation } from "@carlnotes/core/hooks/useTopicUpdates"
 import { DARK_CLASS_SCRIPT } from "@carlnotes/nightshift/theme"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { createRootRoute, HeadContent, Outlet, Scripts, useLocation } from "@tanstack/react-router"
@@ -93,17 +95,20 @@ function RootShell({ children }: { children: ReactNode }) {
 
 // the routed page inside the query client every page shares, beside the visit analytics and the toast host
 function RootComponent() {
+	const { data: session } = authClient().useSession()
 	// create one query client for each server request and each page load in the browser, with no focus re-fetch and no
 	// automatic retry
 	const [queryClient] = useState(
 		() => new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false, retry: false } } }),
 	)
 	// the user's own writes read their news again
-	useNewsWriteInvalidation(queryClient)
+	useTopicUpdatesWriteInvalidation(queryClient)
 	return (
 		<QueryClientProvider client={queryClient}>
 			<VisitAnalytics />
-			<Outlet />
+			<TopicVideoDialogProvider viewerId={session?.user.id ?? null}>
+				<Outlet />
+			</TopicVideoDialogProvider>
 			{/* the toast host for every route */}
 			<Toaster />
 		</QueryClientProvider>

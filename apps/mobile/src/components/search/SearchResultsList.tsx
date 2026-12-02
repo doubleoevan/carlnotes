@@ -1,30 +1,25 @@
 import { toAvatarImagePath, toTeamAvatarImagePath } from "@carlnotes/contracts/avatars"
-import type { PodcastEpisodeSummary } from "@carlnotes/contracts/podcast"
 import type { FindingSearchRow, SearchResultsPage, SearchRow } from "@carlnotes/contracts/search"
-import { SITE_URL } from "@carlnotes/contracts/site"
+import { toFindingKeptAt } from "@carlnotes/contracts/search"
 import { toCountLabel } from "@carlnotes/contracts/text"
 import type { TopicImageUrls } from "@carlnotes/contracts/topicImages"
+import { toPublishedResultDetails } from "@carlnotes/core/components/PublishedResultRow"
 import type { TopicFindingActions } from "@carlnotes/core/hooks/useTopicFindingActions"
-import { toAgoLabel } from "@carlnotes/core/lib/labels"
 import { applySearchFindingChanges } from "@carlnotes/core/lib/topicFindingChanges"
-import { toPodcastEpisodeVideoPill } from "@carlnotes/core/lib/topicVideoDisplay"
 import { cn } from "@carlnotes/nightshift/classNames"
-import { Coffee, type LucideIcon, Mic, NotebookPen } from "lucide-react-native"
-import { type ComponentProps, type ReactNode, useState } from "react"
+import { Coffee, type LucideIcon } from "lucide-react-native"
+import { type ReactNode, useState } from "react"
 import { Avatar } from "@/components/branding/Avatar"
-import { AnchorLink } from "@/components/common/AnchorLink"
 import { DotSeparatedTexts } from "@/components/common/DotSeparatedTexts"
-import { PodcastEpisodeNumberPill } from "@/components/podcast/PodcastEpisodePill"
-import { PodcastEpisodeVideoButton } from "@/components/podcast/PodcastEpisodeVideoButton"
-import { toTouchTargetHitSlop } from "@/components/primitives/button"
 import { Icon } from "@/components/primitives/icon"
 import { Text } from "@/components/primitives/text"
 import { TopicFindingListCard } from "@/components/topic/TopicFindingList"
 import { TopicImageLink } from "@/components/topic/TopicImageLink"
 import { TopicNotePopover } from "@/components/topic/TopicNotePopover"
-import { TopicResource } from "@/components/topic/TopicResource"
 import { TopicPostInfo } from "@/components/topicPost/TopicPostInfo"
+import { PublishedResultRow, ResultTitleLink } from "./PublishedResultRow"
 import { SearchResultRow } from "./SearchResultRow"
+import { TopicFindingResultRow } from "./TopicFindingResultRow"
 import { TopicSearchResultDetails } from "./TopicSearchResultDetails"
 
 // findings share the feed's row. every other result links to its own page
@@ -45,19 +40,17 @@ export function SearchResultsList({ pages, state }: { pages: SearchResultsPage[]
 					const rank = (page.page - 1) * page.pageSize + index + 1
 					const isLast = page === lastPage && index === page.rows.length - 1
 					return searchRow.kind === "finding" ? (
-						<TopicResource
-							key={`${searchRow.kind}:${searchRow.id}`}
-							resource={searchRow.finding}
+						<TopicFindingResultRow
+							key={searchRow.id}
+							finding={searchRow.finding}
 							topic={searchRow.topic}
-							topicFindingRank={rank}
-							isBookmarkOnLine
+							occurredAt={toFindingKeptAt(searchRow)}
+							rank={rank}
 							isLast={isLast}
 							latestPodcastEpisode={page.podcastEpisodes.find((episode) => episode.topicId === searchRow.topic.id)}
 							topicFeedHandlers={state.handlers}
-							isPending={state.pendingChanges.some((change) => change.findingId === searchRow.finding.findingId)}
-						>
-							<SearchRowTopicLink topic={searchRow.topic} />
-						</TopicResource>
+							isPending={state.pendingChanges.some((change) => change.findingId === searchRow.id)}
+						/>
 					) : (
 						<LinkedSearchResultRow
 							key={`${searchRow.kind}:${searchRow.id}`}
@@ -86,34 +79,30 @@ function LinkedSearchResultRow({
 	// row opens the post's popup
 	const [isPopupOpen, setIsPopupOpen] = useState(false)
 	const hasPopup = searchRow.kind === "topic" || searchRow.kind === "topicPost"
+	const onPress = hasPopup ? () => setIsPopupOpen(true) : undefined
+	const titleAside = toSearchRowTitleAside(searchRow, { isOpen: isPopupOpen, onOpenChange: setIsPopupOpen })
+	if (searchRow.kind === "podcastEpisode" || searchRow.kind === "topicPost") {
+		return (
+			<PublishedResultRow
+				{...toPublishedResultDetails(searchRow)}
+				videoSurface="search"
+				rank={rank}
+				onPress={onPress}
+				titleAside={titleAside}
+				className={cn(!isLast && "border-b border-dashed border-separator-strong")}
+			/>
+		)
+	}
 	return (
 		<SearchResultRow
 			rank={rank}
+			onPress={onPress}
+			titleAside={titleAside}
 			className={cn(!isLast && "border-b border-dashed border-separator-strong")}
-			onPress={hasPopup ? () => setIsPopupOpen(true) : undefined}
-			titleAside={toSearchRowTitleAside(searchRow, { isOpen: isPopupOpen, onOpenChange: setIsPopupOpen })}
-			title={
-				<AnchorLink
-					href={toSearchRowHref(searchRow)}
-					accessibilityLabel={`Open ${searchRow.name}`}
-					hitSlop={toTouchTargetHitSlop(20)}
-				>
-					<Text numberOfLines={1} className="text-sm font-semibold text-card-foreground">
-						{searchRow.name}
-					</Text>
-				</AnchorLink>
-			}
+			title={<ResultTitleLink path={searchRow.path} title={searchRow.name} />}
 			details={<SearchRowLine searchRow={searchRow} />}
 		/>
 	)
-}
-
-// a row's page: a topic's screen, and for every other kind its site url, which the link opens in the app if the app
-// has that screen
-function toSearchRowHref(searchRow: LinkedSearchRow): ComponentProps<typeof AnchorLink>["href"] {
-	return searchRow.kind === "topic"
-		? { pathname: "/topics/[topicId]", params: { topicId: searchRow.topic.id } }
-		: `${SITE_URL}${searchRow.path}`
 }
 
 // the control right after a row's title: the button that opens a topic's note, the one that opens a Topic Post's
@@ -140,7 +129,7 @@ function toSearchRowTitleAside(
 }
 
 // a row's line: its icon where a finding's favicon goes, then its details
-function SearchRowLine({ searchRow }: { searchRow: LinkedSearchRow }) {
+function SearchRowLine({ searchRow }: { searchRow: OtherSearchRow }) {
 	return (
 		<>
 			<SearchRowIcon searchRow={searchRow} />
@@ -150,7 +139,9 @@ function SearchRowLine({ searchRow }: { searchRow: LinkedSearchRow }) {
 }
 
 // reuse the app's avatar fallback and the web's kind icons
-function SearchRowIcon({ searchRow }: { searchRow: LinkedSearchRow }) {
+type OtherSearchRow = Exclude<LinkedSearchRow, { kind: "podcastEpisode" | "topicPost" }>
+
+function SearchRowIcon({ searchRow }: { searchRow: OtherSearchRow }) {
 	if (searchRow.kind === "team") {
 		return (
 			<Avatar
@@ -178,13 +169,7 @@ function SearchRowIcon({ searchRow }: { searchRow: LinkedSearchRow }) {
 		)
 	}
 	// a topic's image, a podcast episode's own, and a Topic Post's own or its topic's until its own is drawn
-	if (searchRow.kind === "topic") {
-		return <SearchRowImage searchRow={searchRow} image={searchRow.topic.image} KindIcon={Coffee} />
-	}
-	if (searchRow.kind === "podcastEpisode") {
-		return <SearchRowImage searchRow={searchRow} image={searchRow.podcastEpisode.image} KindIcon={Mic} />
-	}
-	return <SearchRowImage searchRow={searchRow} image={searchRow.topicPost.image} KindIcon={NotebookPen} />
+	return <SearchRowImage searchRow={searchRow} image={searchRow.topic.image} KindIcon={Coffee} />
 }
 
 // a row's image, which opens the row's page as its title does, or its kind's icon for a row with no image
@@ -204,7 +189,7 @@ function SearchRowImage({
 }
 
 // match each kind's web metadata and reuse the same episode pill as findings
-function SearchRowDetails({ searchRow }: { searchRow: LinkedSearchRow }) {
+function SearchRowDetails({ searchRow }: { searchRow: OtherSearchRow }) {
 	switch (searchRow.kind) {
 		case "topic":
 			return (
@@ -213,23 +198,6 @@ function SearchRowDetails({ searchRow }: { searchRow: LinkedSearchRow }) {
 					subscriberCount={searchRow.subscriberCount}
 					latestPodcastEpisode={searchRow.topic.latestPodcastEpisode}
 				/>
-			)
-		case "podcastEpisode":
-			return (
-				<>
-					<DotSeparatedTexts
-						texts={["Podcast", toAgoLabel(searchRow.date), toCountLabel(searchRow.count ?? 0, "listener")]}
-					/>
-					<SearchRowTopicLink topic={searchRow.topic} />
-					<PodcastEpisodePills podcastEpisode={searchRow.podcastEpisode} />
-				</>
-			)
-		case "topicPost":
-			return (
-				<>
-					<DotSeparatedTexts texts={["Post", toAgoLabel(searchRow.date)]} />
-					<SearchRowTopicLink topic={searchRow.topic} />
-				</>
 			)
 		case "team":
 			return (
@@ -240,34 +208,4 @@ function SearchRowDetails({ searchRow }: { searchRow: LinkedSearchRow }) {
 		case "user":
 			return <Text className="text-xs text-muted-foreground">Café</Text>
 	}
-}
-
-// a podcast episode's film's Video pill, then its play pill, which wraps first, as on a news row
-function PodcastEpisodePills({ podcastEpisode }: { podcastEpisode: PodcastEpisodeSummary }) {
-	const videoPill = toPodcastEpisodeVideoPill(podcastEpisode, "search")
-	return (
-		<>
-			{videoPill && <PodcastEpisodeVideoButton {...videoPill} />}
-			<PodcastEpisodeNumberPill podcastEpisode={podcastEpisode} />
-		</>
-	)
-}
-
-// let attribution open its Topic without opening the surrounding finding sheet
-export function SearchRowTopicLink({ topic }: { topic: { id: string; name: string } }) {
-	return (
-		<AnchorLink
-			href={{ pathname: "/topics/[topicId]", params: { topicId: topic.id } }}
-			accessibilityLabel={`Open topic ${topic.name}`}
-			onPress={(event) => event.stopPropagation()}
-			hitSlop={toTouchTargetHitSlop(20)}
-			className="-ml-0.5 py-0.5"
-		>
-			{/* the dot stays with the topic's name when the line wraps, and the margin evens the line's gap with a space */}
-			<Text className="text-xs text-muted-foreground">
-				{"· "}
-				{topic.name}
-			</Text>
-		</AnchorLink>
-	)
 }

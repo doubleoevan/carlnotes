@@ -1,7 +1,7 @@
 // what the fullscreen brand bar names for a route: its title, and the same page on the site
 import type { McpSearchPage, McpViewData } from "@carlnotes/contracts/mcpViews"
-import { NEWS_TITLE } from "@carlnotes/contracts/news"
 import { toTopicPath } from "@carlnotes/contracts/seo"
+import { NEWS_TITLE } from "@carlnotes/contracts/topicUpdates"
 import { UPDATES_TITLE } from "@carlnotes/contracts/updates"
 import { toTopicPostTitle } from "@carlnotes/core/lib/topicPosts"
 import {

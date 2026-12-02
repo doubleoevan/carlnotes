@@ -1,0 +1,90 @@
+// The film clocks remain absolute while the reel seek control is relative to its current range.
+import {
+	type RecentUpdatesVideoBookend,
+	type RecentUpdatesVideoChapter,
+	type RecentUpdatesVideoQuery,
+	type RecentUpdatesVideoResponse,
+	toRecentUpdatesVideoCut,
+} from "@carlnotes/contracts/recentUpdatesVideo"
+import type { PlaybackSegment } from "../components/PodcastEpisodeSeekBar"
+
+export type ChapterPlaylistItem = {
+	id: string
+	url: string
+	captionsUrl: string | null
+	text: string
+	kind: "intro" | "outro" | "chapter"
+	startSeconds: number
+	endSeconds: number
+	chapter: RecentUpdatesVideoChapter | null
+}
+
+/** Closes the reel after the selected whole chapters and the sign-off. */
+export function toChapterPlaylist(query: RecentUpdatesVideoQuery, reel: RecentUpdatesVideoResponse) {
+	const items: ChapterPlaylistItem[] = []
+	const addBookend = (kind: "intro" | "outro", bookend: RecentUpdatesVideoBookend | null) => {
+		if (bookend) {
+			items.push({
+				id: kind,
+				kind,
+				url: bookend.url,
+				captionsUrl: null,
+				startSeconds: 0,
+				endSeconds: bookend.durationSeconds,
+				text: bookend.text,
+				chapter: null,
+			})
+		}
+	}
+	const queryString = new URLSearchParams(query).toString()
+	const chapters = reel.chapters.map((chapter): ChapterPlaylistItem => {
+		const path = `/api/recent-updates-video/media/${encodeURIComponent(chapter.chapterId)}`
+		return {
+			id: chapter.chapterId,
+			kind: "chapter",
+			chapter,
+			url: `${path}/film?${queryString}`,
+			captionsUrl: `${path}/captions?${queryString}`,
+			text: chapter.title,
+			startSeconds: chapter.startSeconds,
+			endSeconds: chapter.endSeconds,
+		}
+	})
+
+	// Both speech durations count against the first cut. The sign-off ends playback.
+	const cut = toRecentUpdatesVideoCut(
+		reel.chapters,
+		(reel.intro?.durationSeconds ?? 0) + (reel.outro?.durationSeconds ?? 0),
+	)
+	addBookend("intro", reel.intro)
+	items.push(...chapters.slice(0, cut))
+	addBookend("outro", reel.outro)
+	return items
+}
+
+/** Maps a range-relative seek to the source clock and clamps it at both ends. */
+export function toChapterSourceTime(item: ChapterPlaylistItem, seconds: number) {
+	return Math.max(item.startSeconds, Math.min(item.endSeconds, item.startSeconds + seconds))
+}
+
+/** Places source chapters on the reel clock, retaining the original position for their previews. */
+export function toChapterPlaylistSegments(items: ChapterPlaylistItem[]): PlaybackSegment[] {
+	let start = 0
+	return items.map(({ chapter, startSeconds, endSeconds }) => {
+		const segmentStart = start
+		start += endSeconds - startSeconds
+		return {
+			startSeconds: segmentStart,
+			endSeconds: start,
+			source: chapter?.sourceUrl
+				? {
+						podcastEpisodeId: chapter.podcastEpisodeId,
+						episodeNumber: chapter.episodeNumber ?? null,
+						pagePath: chapter.pagePath ?? null,
+						hasVideo: true,
+						chapter: { ...chapter, sourceUrl: chapter.sourceUrl, faviconPath: null },
+					}
+				: null,
+		}
+	})
+}

@@ -1,6 +1,7 @@
 // the app's elements for the shared Dashboard: the Activity screen's open-by-default sections, table cards
 // around the charts, the choice select and the radio buttons at each card's top right, and a bottom sheet for a tapped
 // point with its page's button
+
 import { toTeamAvatarImagePath } from "@carlnotes/contracts/avatars"
 import type { DashboardElements } from "@carlnotes/core/components/Dashboard"
 import {
@@ -10,6 +11,7 @@ import {
 import type { TeamDropdownElements } from "@carlnotes/core/components/TeamDropdown"
 import { DASHBOARD_CHART_PLACEHOLDER_HEIGHT } from "@carlnotes/core/lib/dashboardCharts"
 import { cn } from "@carlnotes/nightshift/classNames"
+import { Coffee } from "lucide-react-native"
 import { Children, type ReactNode } from "react"
 import { Pressable, View } from "react-native"
 import { Avatar } from "@/components/branding/Avatar"
@@ -17,7 +19,9 @@ import { ChoiceSelect } from "@/components/common/ChoiceSelect"
 import { ScrollBox } from "@/components/common/ScrollBox"
 import { Sheet } from "@/components/common/Sheet"
 import { SkeletonPulse } from "@/components/common/SkeletonPulse"
+import { WordByWordText } from "@/components/common/WordByWordText"
 import { Button, toTouchTargetHitSlop } from "@/components/primitives/button"
+import { Icon } from "@/components/primitives/icon"
 import { Text } from "@/components/primitives/text"
 import { TableCard } from "@/components/table/TableCard"
 import { CollapsibleSection } from "@/components/topic/CollapsibleSection"
@@ -81,8 +85,18 @@ export const MOBILE_DASHBOARD_ELEMENTS: DashboardElements = {
 	),
 
 	// Carl's paragraph in the bar chart's card in the display font, as if in his hand, and its placeholder of three lines hidden from assistive technology
+	UpdatesTitle: ({ children }) => (
+		<View className="min-w-0 flex-1 flex-row items-center gap-1 sm:gap-2">
+			<Icon as={Coffee} className="size-5 text-foreground" />
+			<Text accessibilityRole="header" className="shrink font-display text-base sm:text-xl">
+				{children}
+			</Text>
+		</View>
+	),
 	Paragraph: ({ children }) => (
-		<Text className="mt-3 font-display font-normal leading-relaxed tracking-wide">{children}</Text>
+		<Text accessibilityLabel={children} className="mt-3 font-display font-normal leading-relaxed tracking-wide">
+			<WordByWordText>{children}</WordByWordText>
+		</Text>
 	),
 	ParagraphShape: () => (
 		<SkeletonPulse>

@@ -42,14 +42,14 @@ test.each([
 
 			// the film player in the frame, with no picture-in-picture, fullscreen, or link to the page
 			if (isFilmInFrame) {
-				await frame.getByRole("button", { name: "Hide captions" }).waitFor()
+				await frame.getByRole("button", { name: "Show captions" }).waitFor()
 				expect(await frame.getByRole("button", { name: "Picture in picture" }).count()).toBe(0)
 				expect(await frame.getByRole("button", { name: "Fullscreen" }).count()).toBe(0)
 				expect(await frame.getByRole("link", { name: "Watch on CarlNotes" }).count()).toBe(0)
 			} else {
 				// the link to the film player on the podcast episode's page, and no film player in the frame
 				await frame.getByRole("link", { name: "Watch on CarlNotes" }).waitFor()
-				expect(await frame.getByRole("button", { name: "Hide captions" }).count()).toBe(0)
+				expect(await frame.getByRole("button", { name: "Show captions" }).count()).toBe(0)
 			}
 		})
 	},
@@ -78,6 +78,7 @@ test("a film in the opaque frame reads and preserves the timestamp of a signed c
 		)
 		const play = frame.getByRole("button", { name: `Play episode ${episode.episodeNumber}`, exact: true })
 		await play.first().click()
+		await frame.getByRole("button", { name: "Show captions" }).click()
 		await frame.getByRole("button", { name: "Hide captions" }).waitFor()
 		await play.last().click()
 		const cue = await frame

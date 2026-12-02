@@ -25,7 +25,7 @@ type TopicVideoElements = { videoElement: WebkitVideoElement; hostElement: HTMLD
 
 // the elements, created on first use in the browser, and whether the film's captions show
 let videoElements: TopicVideoElements | null = null
-let isCaptionsShown = true
+let isCaptionsShown = false
 
 // the podcast episode whose returned film the layout shows in the Video dialog, or null
 let returnedPodcastEpisode: ReturnedPodcastEpisode | null = null
@@ -49,11 +49,28 @@ export function clearReturnedTopicVideo(): void {
 	}
 }
 
-/**
- * Shows the film element in a film player's frame.
- */
-export function showTopicVideoElement(frameElement: HTMLElement): void {
-	frameElement.append(toVideoElements().videoElement)
+// A returned picture-in-picture dialog and an inline player can both be mounted for the same episode.
+const filmFrames = new Map<HTMLElement, string>()
+
+function moveFilm(video: HTMLVideoElement, frame: HTMLElement) {
+	if (video.parentElement === frame) {
+		return
+	}
+	// A state-preserving DOM move keeps the decoder running during navigation in supporting browsers.
+	if (frame.moveBefore && frame.isConnected && video.isConnected) {
+		frame.moveBefore(video, null)
+	} else {
+		frame.append(video)
+	}
+}
+
+/** Displays the shared video in the front dialog whenever both surfaces request the same film. */
+export function showTopicVideoElement(frame: HTMLElement, podcastEpisodeId: string): void {
+	filmFrames.set(frame, podcastEpisodeId)
+	const front = [...filmFrames].find(
+		([element, id]) => id === podcastEpisodeId && element.isConnected && element.closest("[data-topic-video-dialog]"),
+	)
+	moveFilm(toVideoElements().videoElement, front?.[0] ?? frame)
 }
 
 /**
@@ -61,12 +78,18 @@ export function showTopicVideoElement(frameElement: HTMLElement): void {
  * away plays on, and any other pauses for the audio.
  */
 export function hideTopicVideoElement(frameElement: HTMLElement, podcastEpisodeId: string): void {
+	filmFrames.delete(frameElement)
 	const { videoElement, hostElement } = toVideoElements()
 	if (videoElement.parentElement !== frameElement) {
 		return
 	}
 	// move the element to its host. a film in picture-in-picture, or another podcast episode's film, is left as it is
-	hostElement.append(videoElement)
+	const replacement = [...filmFrames].find(([frame, id]) => frame.isConnected && id === podcastEpisodeId)
+	if (replacement) {
+		showTopicVideoElement(replacement[0], podcastEpisodeId)
+		return
+	}
+	moveFilm(videoElement, hostElement)
 	const isInPictureInPicture = document.pictureInPictureElement === videoElement
 	if (isInPictureInPicture || toLoadedPodcastEpisode()?.id !== podcastEpisodeId) {
 		return
@@ -111,7 +134,11 @@ export function toTopicVideoSupport(): { hasFullscreen: boolean; hasPictureInPic
  * Shows the film on the whole screen, with the browser's own controls.
  */
 export function enterTopicVideoFullscreen(): void {
-	const { videoElement } = toVideoElements()
+	enterFilmElementFullscreen(toVideoElements().videoElement)
+}
+
+/** Opens the displayed film through the platform's supported fullscreen API. */
+export function enterFilmElementFullscreen(videoElement: WebkitVideoElement): void {
 	if (typeof videoElement.requestFullscreen === "function") {
 		void videoElement.requestFullscreen().catch(() => {})
 		return
@@ -144,7 +171,6 @@ function toVideoElements(): TopicVideoElements {
 	captionsTrackElement.kind = "captions"
 	captionsTrackElement.srclang = "en"
 	captionsTrackElement.label = "English"
-	captionsTrackElement.default = true
 	videoElement.append(captionsTrackElement)
 
 	// the host, out of sight and out of the accessibility tree, at a size that keeps the film playing

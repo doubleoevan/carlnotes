@@ -37,7 +37,7 @@ export async function fetchTopicFindingLinkPreview(findingId: string): Promise<C
 // a finding write may reject after reporting its failure
 type FindingWriteOptions = { findingId: string; shouldThrowOnError?: boolean }
 export type SendTopicFindingRatingOptions = FindingWriteOptions & { rating: "up" | "down" | null; note?: string }
-export type SendTopicFindingConsumedOptions = FindingWriteOptions & { isConsumed: boolean }
+export type SendTopicFindingConsumedOptions = FindingWriteOptions & { isConsumed: boolean; cause?: "playback" }
 export type SendTopicFindingBookmarkOptions = FindingWriteOptions & { isBookmarked: boolean }
 export type SendTopicFindingOpenedOptions = FindingWriteOptions
 
@@ -75,10 +75,14 @@ export async function fetchTopicFindingRatingNote(findingId: string, signal?: Ab
 export async function sendTopicFindingConsumed({
 	findingId,
 	isConsumed,
+	cause,
 	shouldThrowOnError,
 }: SendTopicFindingConsumedOptions): Promise<void> {
 	await showFailedWrite({
-		request: apiClient().api["topic-findings"][":id"].consume.$post({ param: { id: findingId }, json: { isConsumed } }),
+		request: apiClient().api["topic-findings"][":id"].consume.$post({
+			param: { id: findingId },
+			json: { isConsumed, cause },
+		}),
 		action: "mark topic finding consumed",
 		shouldThrowOnError,
 	})

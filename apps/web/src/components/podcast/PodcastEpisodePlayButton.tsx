@@ -9,7 +9,7 @@ import { canPrepareMediaFromSummary, preconnectMedia } from "@/lib/preconnectMed
 import { PLAY_BUTTON_CLASS } from "@/lib/styleClasses"
 import { PodcastEpisodeTooltip } from "./PodcastEpisodeDetails"
 
-const elements: PodcastEpisodePlayButtonElements = {
+export const PODCAST_EPISODE_PLAY_BUTTON_ELEMENTS: PodcastEpisodePlayButtonElements = {
 	Button: ({ children, label, isLoading, onPress, onHover, className, size }) => (
 		<button
 			type="button"
@@ -84,7 +84,7 @@ export function PodcastEpisodePlayButton({
 			size={size}
 			onHover={onMouseEnter}
 			onPress={onPress}
-			elements={elements}
+			elements={PODCAST_EPISODE_PLAY_BUTTON_ELEMENTS}
 		/>
 	)
 }

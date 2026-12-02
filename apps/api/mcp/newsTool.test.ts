@@ -2,7 +2,7 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import type { UnseenCommentMention } from "@carlnotes/contracts/commentMentions"
 import { MCP_VIEW_META_KEY, type McpViewData } from "@carlnotes/contracts/mcpViews"
-import type { NewsEvent, NewsResponse } from "@carlnotes/contracts/news"
+import type { NewsEvent, TopicUpdatesResponse } from "@carlnotes/contracts/topicUpdates"
 import { UNTRUSTED_DATA_TAG } from "@carlnotes/models/prompts/write"
 import * as readNewsModule from "../news/readNews"
 import * as commentMentions from "../social/commentMentions"
@@ -40,7 +40,12 @@ const NEWS_EVENT = {
 } as NewsEvent
 
 // a window that holds 45 rows, read 20 at a time
-const NEWS_PAGE: NewsResponse = { newsEvents: [NEWS_EVENT], podcastEpisodes: [], total: 45, cursor: "window-cursor" }
+const NEWS_PAGE: TopicUpdatesResponse = {
+	newsEvents: [NEWS_EVENT],
+	podcastEpisodes: [],
+	total: 45,
+	cursor: "window-cursor",
+}
 
 // an unseen mention of the user on that Topic
 const COMMENT_MENTION = {

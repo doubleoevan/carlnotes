@@ -1078,6 +1078,15 @@ Check for:
      parameter of the `set_topic_image` MCP tool (removed: a call with no `image_url` names the topic page, where
      Regenerate runs)
 
+   - `apps/api/news/newsTopics.ts`, `apps/api/profileReader.ts`, `apps/api/team/memberTeamTopics.ts` and
+     `apps/api/team/teamPageAccess.ts` moved to `packages/db/` with the same filenames.
+   - `apps/mobile/src/components/social/NewsList.tsx`, `apps/web/src/components/social/NewsList.tsx` and
+     `packages/core/components/NewsList.tsx` became `TopicUpdatesList.tsx` in each directory.
+     `packages/contracts/news.ts`, `packages/core/hooks/useNews.ts`, `packages/core/hooks/useNewsList.ts` and
+     `apps/web/src/hooks/useNewsList.test.tsx` became `topicUpdates.ts`, `useTopicUpdates.ts`,
+     `useTopicUpdatesList.ts` and `useTopicUpdatesList.test.tsx`. The profile determines its reader's audience
+     without the former `packages/core/hooks/useProfileAudience.ts` hook.
+
 5. **Cross-harness enforcement parity**: `.claude/settings.json` hooks and
    `.opencode/plugin/guardrails.mjs` must gate the same operations with the
    same scripts. Compare the tool/event coverage of each adapter against the

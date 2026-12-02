@@ -1,8 +1,10 @@
-import type { PodcastEpisodeChapter } from "@carlnotes/contracts/podcast"
 import {
+	type PlaybackSegment,
+	type PlaybackTimeline,
 	type PodcastEpisodeSeekBarElements,
 	type PodcastEpisodeSeekBarProps,
 	PodcastEpisodeSeekBar as SharedPodcastEpisodeSeekBar,
+	toPlaybackTimeline,
 } from "@carlnotes/core/components/PodcastEpisodeSeekBar"
 import { toChapterIndexAt } from "@carlnotes/core/lib/podcastEpisodePlayback"
 import { type PointerEvent, type KeyboardEvent as ReactKeyboardEvent, useEffect, useRef, useState } from "react"
@@ -47,7 +49,7 @@ const elements: PodcastEpisodeSeekBarElements = {
 }
 
 // a chapter and its live seek bar segment, which anchors the preview through layout changes
-type ChapterSegment = { chapter: PodcastEpisodeChapter; chapterSegmentRef: { current: Element } }
+type ChapterSegment = { source: NonNullable<PlaybackSegment["source"]>; chapterSegmentRef: { current: Element } }
 type ShownChapterSegment = ChapterSegment & { seekInput?: HTMLInputElement }
 
 /**
@@ -55,12 +57,13 @@ type ShownChapterSegment = ChapterSegment & { seekInput?: HTMLInputElement }
  */
 export function PodcastEpisodeSeekBar(props: PodcastEpisodeSeekBarProps) {
 	// reset pending and visible previews when a player switches to another episode
-	return <PodcastEpisodeSeekBarFrame key={props.podcastEpisode.id} {...props} />
+	const timeline = toPlaybackTimeline(props)
+	return <PodcastEpisodeSeekBarFrame key={timeline.id} timeline={timeline} />
 }
 
-function PodcastEpisodeSeekBarFrame(props: PodcastEpisodeSeekBarProps) {
+function PodcastEpisodeSeekBarFrame({ timeline }: { timeline: PlaybackTimeline }) {
 	// the range input covers the segments, so the frame matches the pointer's position to a chapter
-	const { podcastEpisode, format } = props
+	const { segments } = timeline
 	const [shownChapterSegment, setShownChapterSegment] = useState<ShownChapterSegment | null>(null)
 	const restingChapterSegmentRef = useRef<ChapterSegment | null>(null)
 	const openTimeoutRef = useRef<number | undefined>(undefined)
@@ -108,7 +111,7 @@ function PodcastEpisodeSeekBarFrame(props: PodcastEpisodeSeekBarProps) {
 		) {
 			return
 		}
-		const chapterSegment = toChapterSegmentAt(event, podcastEpisode.chapters)
+		const chapterSegment = toChapterSegmentAt(event, segments)
 		if (!chapterSegment) {
 			scheduleChapterPreviewDismissal()
 			return
@@ -117,7 +120,7 @@ function PodcastEpisodeSeekBarFrame(props: PodcastEpisodeSeekBarProps) {
 		// switch an open preview to the new chapter immediately
 		keepChapterPreviewOpen()
 		if (shownChapterSegment) {
-			if (shownChapterSegment.chapter.position !== chapterSegment.chapter.position) {
+			if (shownChapterSegment.chapterSegmentRef.current !== chapterSegment.chapterSegmentRef.current) {
 				setShownChapterSegment(chapterSegment)
 			}
 			return
@@ -139,17 +142,17 @@ function PodcastEpisodeSeekBarFrame(props: PodcastEpisodeSeekBarProps) {
 		}
 
 		// use the same chapter selection as playback and position the preview by its segment
-		const chapterIndex = toChapterIndexAt(podcastEpisode.chapters, Number(seekInput.value))
-		const chapter = podcastEpisode.chapters[chapterIndex]
+		const chapterIndex = toChapterIndexAt(segments, Number(seekInput.value))
+		const source = segments[chapterIndex]?.source
 		const segment = event.currentTarget.querySelectorAll(CHAPTER_SEGMENT_SELECTOR)[chapterIndex]
-		if (!chapter || !segment) {
+		if (!source || !segment) {
 			return
 		}
 
 		// cancel pending pointer work and move focus to the source link in the preview
 		event.preventDefault()
 		dismissChapterPreview()
-		setShownChapterSegment({ chapter, chapterSegmentRef: { current: segment }, seekInput })
+		setShownChapterSegment({ source, chapterSegmentRef: { current: segment }, seekInput })
 	}
 
 	// return to the seek input when Escape dismisses a keyboard-opened preview
@@ -170,15 +173,13 @@ function PodcastEpisodeSeekBarFrame(props: PodcastEpisodeSeekBarProps) {
 			onPointerLeave={scheduleChapterPreviewDismissal}
 			onKeyDown={handleSeekKeyDown}
 		>
-			<SharedPodcastEpisodeSeekBar {...props} elements={elements} />
+			<SharedPodcastEpisodeSeekBar timeline={timeline} elements={elements} />
 			{/* remount an open preview when switching from hover to keyboard focus */}
 			{shownChapterSegment && (
 				<PodcastEpisodeChapterPreview
 					key={shownChapterSegment.seekInput ? "keyboard" : "pointer"}
-					podcastEpisodeId={podcastEpisode.id}
-					chapter={shownChapterSegment.chapter}
+					{...shownChapterSegment.source}
 					chapterSegmentRef={shownChapterSegment.chapterSegmentRef}
-					hasVideo={format === "video" || podcastEpisode.hasVideo === true || Boolean(podcastEpisode.video)}
 					shouldFocusSource={Boolean(shownChapterSegment.seekInput)}
 					onPointerEnter={keepChapterPreviewOpen}
 					onPointerLeave={scheduleChapterPreviewDismissal}
@@ -193,7 +194,7 @@ function PodcastEpisodeSeekBarFrame(props: PodcastEpisodeSeekBarProps) {
 // the chapter and live segment under the pointer, or null off the seek control
 function toChapterSegmentAt(
 	event: PointerEvent<HTMLFieldSetElement>,
-	chapters: PodcastEpisodeChapter[],
+	segmentsData: PlaybackSegment[],
 ): ChapterSegment | null {
 	// the time labels beside the seek control have no chapter
 	if (!(event.target instanceof HTMLInputElement)) {
@@ -203,9 +204,9 @@ function toChapterSegmentAt(
 	// the first segment that ends at or after the pointer, so the gap before a segment is the segment's own
 	const segments = event.currentTarget.querySelectorAll(CHAPTER_SEGMENT_SELECTOR)
 	for (const [index, segment] of segments.entries()) {
-		const chapter = chapters[index]
-		if (chapter && event.clientX <= segment.getBoundingClientRect().right) {
-			return { chapter, chapterSegmentRef: { current: segment } }
+		const source = segmentsData[index]?.source
+		if (event.clientX <= segment.getBoundingClientRect().right) {
+			return source ? { source, chapterSegmentRef: { current: segment } } : null
 		}
 	}
 	return null

@@ -1,7 +1,11 @@
+import type { RecentUpdatesVideoQuery, RecentUpdatesVideoResponse } from "@carlnotes/contracts/recentUpdatesVideo"
+import type { RecentUpdatesVideoPress } from "../components/RecentUpdatesVideoPlayer"
 // the pages of a news list in the web and mobile stories
-import { NEWS_PAGE_SIZE, type NewsEvent, type NewsResponse } from "@carlnotes/contracts/news"
+
 import type { PodcastEpisode } from "@carlnotes/contracts/podcast"
-import { PODCAST_STORY_EPISODE } from "./podcastEpisodeStories"
+import { toTestTopicFinding } from "@carlnotes/contracts/topicFeedTestFixtures"
+import { NEWS_PAGE_SIZE, type NewsEvent, type TopicUpdatesResponse } from "@carlnotes/contracts/topicUpdates"
+import { PODCAST_STORY_EPISODE, PODCAST_STORY_FILM_EPISODE } from "./podcastEpisodeStories"
 import { STORY_TOPIC_IMAGE } from "./storyFixtures"
 
 // how many rows the story's week holds, enough for seven pages
@@ -58,6 +62,18 @@ const NEWS_STORY_KIND_ROWS: Omit<NewsEvent, "id" | "occurredAt" | "topicId" | "t
 		path: "/topics/topic-espresso/home-espresso?finding=coffee-0",
 		findingId: PODCAST_STORY_EPISODE.chapters[0]?.findingId ?? null,
 		title: "Why pressure profiling changes espresso",
+		findingDetails: {
+			finding: toTestTopicFinding({ findingId: "coffee-0", title: "Why pressure profiling changes espresso" }),
+			topic: {
+				id: NEWS_STORY_TOPIC.topicId,
+				name: NEWS_STORY_TOPIC.topicName,
+				prompt: "Home espresso",
+				image: STORY_TOPIC_IMAGE,
+				visibility: "public",
+				canRate: false,
+				canBookmark: false,
+			},
+		},
 	},
 	{
 		...NEWS_STORY_ROW_DEFAULTS,
@@ -88,7 +104,7 @@ const NEWS_STORY_EVENTS: NewsEvent[] = Array.from({ length: NEWS_STORY_ROW_COUNT
 export function toNewsStoryPage(
 	pageNumber: number,
 	podcastEpisode: PodcastEpisode = PODCAST_STORY_EPISODE,
-): NewsResponse {
+): TopicUpdatesResponse {
 	const pageStart = (pageNumber - 1) * NEWS_PAGE_SIZE
 	return {
 		newsEvents: NEWS_STORY_EVENTS.slice(pageStart, pageStart + NEWS_PAGE_SIZE),
@@ -101,4 +117,85 @@ export function toNewsStoryPage(
 /**
  * A window with no News Event.
  */
-export const EMPTY_NEWS_STORY: NewsResponse = { newsEvents: [], podcastEpisodes: [], total: 0, cursor: "story-cursor" }
+export const EMPTY_NEWS_STORY: TopicUpdatesResponse = {
+	newsEvents: [],
+	podcastEpisodes: [],
+	total: 0,
+	cursor: "story-cursor",
+}
+
+// the selected week qualifies for the same reel on a profile and a Team page
+export const TOPIC_UPDATES_REEL_STORY_PAGE: TopicUpdatesResponse = {
+	...toNewsStoryPage(1, PODCAST_STORY_FILM_EPISODE),
+	hasRecentUpdatesVideo: true,
+	recentUpdatesVideoAnchor: "story-window",
+}
+
+// A short film already shipped with Nightshift supplies the real media for these player stories.
+export function toReelStoryPress(
+	state: "ready" | "cold" | "clipsOnly" | "empty" | "pending" | "failed" | "durationLimit",
+): RecentUpdatesVideoPress {
+	const chapter = {
+		topicId: "coffee",
+		topicName: "Coffee",
+		chapterId: "story-chapter",
+		sourceUrl: "https://example.com/coffee-harvest",
+		episodeNumber: 5,
+		pagePath: "/topics/coffee/coffee/episodes/1/5",
+		title: "The coffee harvest",
+		episodeTitle: "Coffee at harvest time",
+		teamLink: { teamId: "story-team", name: "Coffee Crew", avatarVersion: null },
+		findingId: "story-finding",
+		podcastEpisodeId: "story-episode",
+		position: 0,
+		publishedAt: "2026-11-01T12:00:00Z",
+		filmRevision: "story",
+		startSeconds: 1,
+		endSeconds: 3,
+	}
+	const bookend = { url: "/stories/topic-video.mp4", durationSeconds: 2, text: "Welcome to Brews News." }
+	const hasSpeech = state === "ready" || state === "cold"
+	const response: RecentUpdatesVideoResponse = {
+		status: hasSpeech ? "ready" : state === "empty" ? "empty" : "clipsOnly",
+		intro: hasSpeech ? bookend : null,
+		outro: hasSpeech ? { ...bookend, text: "Thanks for watching." } : null,
+		chapters:
+			state === "empty"
+				? []
+				: state === "durationLimit"
+					? [
+							chapter,
+							{ ...chapter, chapterId: "story-next", title: "The next harvest", findingId: "next", endSeconds: 610 },
+						]
+					: [chapter],
+	}
+	const read =
+		state === "cold"
+			? new Promise<RecentUpdatesVideoResponse>((resolve) => setTimeout(() => resolve(response), 2500))
+			: state === "pending"
+				? new Promise<RecentUpdatesVideoResponse>(() => {})
+				: state === "failed"
+					? Promise.reject<RecentUpdatesVideoResponse>(new Error("Story read failed"))
+					: Promise.resolve(response)
+	void read.catch(() => {})
+	return {
+		query: { place: "team", targetId: "story-team", audience: "user", window: "week", anchor: "story-window" },
+		userId: null,
+		controller: new AbortController(),
+		fixtureMediaPath: (path) =>
+			path.includes("hosts.png")
+				? "/podcast-cover-recording.jpg"
+				: path.includes("captions")
+					? "/stories/topic-video.vtt"
+					: "/stories/topic-video.mp4",
+		read,
+	}
+}
+
+/** Starts the same Team header interaction with bundled Nightshift media. */
+export function prepareTopicUpdatesStoryReel(
+	query: RecentUpdatesVideoQuery,
+	userId: string | null,
+): RecentUpdatesVideoPress {
+	return { ...toReelStoryPress("cold"), query, userId }
+}

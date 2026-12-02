@@ -99,7 +99,8 @@ test("the menu's Dashboard section holds exactly the three Dashboard page links 
 			onSignOut={() => {}}
 		/>,
 	)
-	const dashboardSection = html.split("<hr/>")[1]
+	const [mainPages, , dashboardSection] = html.split("<hr/>")
+	expect(mainPages).toBe('<a href="/">Home</a><a href="/topics">Topics</a>')
 	expect(dashboardSection).toBe(
 		'<a href="/profiles/reader/specials/topics">Topic Specials</a>' +
 			'<a href="/profiles/reader/specials/podcasts" aria-current="page">Podcast Specials</a>' +

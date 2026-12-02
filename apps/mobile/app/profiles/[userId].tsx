@@ -1,8 +1,6 @@
 import { showClientError } from "@carlnotes/client/apiClient"
 import { authClient } from "@carlnotes/client/authClient"
 import { fetchProfilePageRead } from "@carlnotes/client/pageReadClient"
-import type { ProfileAudience } from "@carlnotes/contracts/profiles"
-import { useProfileAudience } from "@carlnotes/core/hooks/useProfileAudience"
 import { toTopicPostsPageOptions } from "@carlnotes/core/lib/cardSections"
 import { toProfileWithUserState } from "@carlnotes/core/lib/pageUserStates"
 import { sendProfileViewOnce } from "@carlnotes/core/lib/pageViews"
@@ -65,14 +63,12 @@ export default function ProfileScreen() {
 	const [rankedNoun, setRankedNoun] = useState<RankedNoun | null>(null)
 	const isOwnProfile = session?.user.id === userId
 
-	// the audience the page shows to, which an admin on someone else's profile switches to the visitor audience. the
-	// person's profile for the last audience stays on screen while the next one loads
-	const profileAudience = useProfileAudience({ profileUserId: userId, isOwnProfile })
+	// keep each reader’s authorized copy of the profile separate
 	const query = useQuery({
-		queryKey: ["profile", session?.user.id, userId, profileAudience.audience],
+		queryKey: ["profile", session?.user.id, userId],
 		queryFn: async () => {
 			// the page read with the user state merged into the shared copy, and the first page of the Topic Posts
-			const profilePageRead = await fetchProfilePageRead(userId, profileAudience.audience, toTopicPostsPageOptions())
+			const profilePageRead = await fetchProfilePageRead(userId, undefined, toTopicPostsPageOptions())
 			return (
 				profilePageRead && {
 					...profilePageRead,
@@ -80,8 +76,6 @@ export default function ProfileScreen() {
 				}
 			)
 		},
-		placeholderData: (previousProfilePageRead) =>
-			previousProfilePageRead?.profile.userId === userId ? previousProfilePageRead : undefined,
 	})
 	const profile = query.data?.profile
 
@@ -184,13 +178,7 @@ export default function ProfileScreen() {
 			// the loading state draws both buttons' placeholders, so the row waits for the profile
 			topicButton={query.isPending ? undefined : <NewTopicButton />}
 		>
-			<ProfileContent
-				query={query}
-				isOwnProfile={isOwnProfile}
-				audience={profileAudience.audience}
-				onAudienceChange={profileAudience.changeAudience}
-				onReload={handleReload}
-			/>
+			<ProfileContent query={query} isOwnProfile={isOwnProfile} onReload={handleReload} />
 			{isEditing && (
 				<Sheet title="Edit Café" onClose={() => setIsEditing(false)}>
 					<ProfileFields onUsernameChanged={handleReload} />
@@ -215,14 +203,10 @@ export default function ProfileScreen() {
 function ProfileContent({
 	query,
 	isOwnProfile,
-	audience,
-	onAudienceChange,
 	onReload,
 }: {
 	query: ReturnType<typeof useQuery<Awaited<ReturnType<typeof fetchProfilePageRead>>>>
 	isOwnProfile: boolean
-	audience: ProfileAudience
-	onAudienceChange?: (audience: ProfileAudience) => void
 	onReload: () => void
 }) {
 	const profile = query.data?.profile
@@ -241,10 +225,8 @@ function ProfileContent({
 		<>
 			<ProfileSections
 				profile={profile}
-				firstNewsPage={query.data?.news ?? undefined}
+				firstNewsPage={query.data?.profileTopicUpdates ?? query.data?.news ?? undefined}
 				isOwnProfile={isOwnProfile}
-				audience={audience}
-				onAudienceChange={onAudienceChange}
 				onReload={onReload}
 			/>
 			{/* the profile's visitors, read while this profile is the active route */}

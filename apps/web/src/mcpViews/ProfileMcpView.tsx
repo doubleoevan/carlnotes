@@ -1,8 +1,7 @@
 import type { McpViewProfile } from "@carlnotes/contracts/mcpViews"
-import { DEFAULT_NEWS_WINDOW, NEWS_PAGE_SIZE, type NewsResponse } from "@carlnotes/contracts/news"
 import type { ProfileResponse } from "@carlnotes/contracts/profilePage"
 import { toProfilePath, toTeamPath } from "@carlnotes/contracts/seo"
-import { NewsList, type NewsListElements } from "@carlnotes/core/components/NewsList"
+import { DEFAULT_NEWS_WINDOW, NEWS_PAGE_SIZE, type TopicUpdatesResponse } from "@carlnotes/contracts/topicUpdates"
 import { ProfileHeader, type ProfileHeaderElements } from "@carlnotes/core/components/ProfileHeader"
 import { ProfileSections, type ProfileSectionsElements } from "@carlnotes/core/components/ProfileSections"
 import {
@@ -10,6 +9,7 @@ import {
 	type TeamsMembershipTableElements,
 } from "@carlnotes/core/components/TeamsMembershipTable"
 import { TopicsTable } from "@carlnotes/core/components/TopicsTable"
+import { TopicUpdatesList, type TopicUpdatesListElements } from "@carlnotes/core/components/TopicUpdatesList"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { PROFILE_HEADER_ELEMENTS } from "@/components/account/ProfileHeader"
 import { PROFILE_SECTIONS_ELEMENTS } from "@/components/account/ProfileSections"
@@ -48,9 +48,9 @@ export function ProfileMcpView({ mcpViewProfile }: { mcpViewProfile: McpViewProf
 				<ProfileSections
 					profile={profile}
 					isOwnProfile={false}
-					newsList={
+					topicUpdatesList={
 						newsPage && (
-							<McpViewProfileNewsList profile={profile} newsPage={newsPage} userId={session?.userId ?? null} />
+							<McpViewProfileTopicUpdatesList profile={profile} newsPage={newsPage} userId={session?.userId ?? null} />
 						)
 					}
 					renderOwnerTopicsTable={() => null}
@@ -77,23 +77,23 @@ export function ProfileMcpView({ mcpViewProfile }: { mcpViewProfile: McpViewProf
 
 // the news from the tool's first page, and where the page buttons would be, a link to the later pages on the profile
 // page. the list reads that page again in place of the api
-function McpViewProfileNewsList({
+function McpViewProfileTopicUpdatesList({
 	profile,
 	newsPage,
 	userId,
 }: {
 	profile: ProfileResponse
-	newsPage: NewsResponse
+	newsPage: TopicUpdatesResponse
 	userId: string | null
 }) {
 	return (
 		<>
-			<NewsList
+			<TopicUpdatesList
 				profileUserId={profile.userId}
 				userId={userId}
 				firstPage={newsPage}
 				firstWindow={DEFAULT_NEWS_WINDOW}
-				loadNewsPage={async () => newsPage}
+				loadTopicUpdatesPage={async () => newsPage}
 				captureVisitEvent={captureVisitEvent}
 				elements={MCP_VIEW_PROFILE_NEWS_LIST_ELEMENTS}
 			/>
@@ -136,7 +136,7 @@ const MCP_VIEW_PROFILE_HEADER_ELEMENTS: ProfileHeaderElements = {
 }
 
 // the MCP view's news rows, with no window picker and no page buttons
-const MCP_VIEW_PROFILE_NEWS_LIST_ELEMENTS: NewsListElements = {
+const MCP_VIEW_PROFILE_NEWS_LIST_ELEMENTS: TopicUpdatesListElements = {
 	...MCP_VIEW_NEWS_LIST_ELEMENTS,
 	WindowPicker: () => null,
 	Pagination: () => null,

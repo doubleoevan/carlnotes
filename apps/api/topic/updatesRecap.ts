@@ -3,7 +3,7 @@
 import { toUtcDay, withTimeLimit } from "@carlnotes/contracts/time"
 import type { UpdatesFinding } from "@carlnotes/contracts/updates"
 import { cacheJson, saveRedisJsonIfAbsent } from "@carlnotes/db/redis"
-import { loadOrProvisionUserLiteLLMKey } from "@carlnotes/models/litellm"
+import { loadOrProvisionUserLiteLLMKey, loadUserOrPublicLiteLLMKey } from "@carlnotes/models/litellm"
 import { isBudgetRejection } from "@carlnotes/models/models"
 import { reserveUserSpend } from "@carlnotes/models/spendReservations"
 import { MAX_UPDATES_RECAP_DOLLARS, writeUpdatesRecap } from "@carlnotes/pipeline/updatesRecap"
@@ -45,7 +45,13 @@ export function loadUpdatesRecap({
 		// with no Finding to write from, only the day's stored recap returns, and no model call runs
 		load: async () => {
 			const updatesFindings = await loadUpdatesFindings()
-			const recap = updatesFindings.length > 0 ? await writeRecapWithinBudget(userId, updatesFindings) : null
+			const recap =
+				updatesFindings.length > 0
+					? await writeRecapWithinBudget(userId, {
+							topicNames: updatesFindings.map((finding) => finding.topicName),
+							findingTitles: updatesFindings.flatMap((finding) => finding.title ?? []),
+						})
+					: null
 
 			// no recap stores its marker for a minute, unless a recap is stored by then
 			if (recap === null) {
@@ -68,32 +74,31 @@ function toUpdatesRecapKey(userId: string, topicId: string | null): string {
 }
 
 // reserve the recap's largest cost, then write it on the user's own key. a spent budget or a failed call returns null
-async function writeRecapWithinBudget(userId: string, updatesFindings: UpdatesFinding[]): Promise<string | null> {
-	// report anything but a spent budget
+export async function writeRecapWithinBudget(
+	userId: string | null,
+	subjects: { topicNames: string[]; findingTitles: string[] },
+): Promise<string | null> {
 	try {
-		const reservation = await reserveUserSpend({
-			userId,
-			kind: "updatesRecap",
-			maxDollars: MAX_UPDATES_RECAP_DOLLARS,
-		})
+		// Visitors share the budgeted public key. A missing key leaves the list available.
+		if (!userId) {
+			const litellmApiKey = await loadUserOrPublicLiteLLMKey(null)
+			return litellmApiKey ? await writeUpdatesRecap({ ...subjects, litellmApiKey }) : null
+		}
+
+		// A signed-in reader pays for a fresh note with their own reservation.
+		const reservation = await reserveUserSpend({ userId, kind: "updatesRecap", maxDollars: MAX_UPDATES_RECAP_DOLLARS })
 		if (reservation === "rejected") {
 			return null
 		}
-
-		// write from the Topic names and the titles, and release the reservation after a success or a failure
 		try {
-			return await writeUpdatesRecap({
-				topicNames: updatesFindings.map((finding) => finding.topicName),
-				findingTitles: updatesFindings.flatMap((finding) => finding.title ?? []),
-				litellmApiKey: await loadOrProvisionUserLiteLLMKey(userId),
-			})
+			return await writeUpdatesRecap({ ...subjects, litellmApiKey: await loadOrProvisionUserLiteLLMKey(userId) })
 		} finally {
 			await reservation.release()
 		}
 	} catch (error) {
 		// a spent budget returns no recap, and any other error is reported too
 		if (!isBudgetRejection(error)) {
-			reportError(error, "updates", { userId })
+			reportError(error, "updates", { userId: userId ?? "visitor" })
 		}
 		return null
 	}

@@ -45,7 +45,10 @@ function toOwnTopicReads(
 
 // the ids of the person's own Comments and of their own Topic Posts
 function toPersonCommentIds({ profileUserId }: LoadNewsEventRowsOptions): SQLWrapper {
-	return db.select({ id: personComments.id }).from(personComments).where(eq(personComments.authorUserId, profileUserId))
+	return db
+		.select({ id: personComments.id })
+		.from(personComments)
+		.where(eq(personComments.authorUserId, sql`${profileUserId}`))
 }
 
 // the ids of the person's own Topic Posts
@@ -53,7 +56,7 @@ function toPersonTopicPostIds({ profileUserId }: LoadNewsEventRowsOptions): SQLW
 	return db
 		.select({ id: personTopicPosts.id })
 		.from(personTopicPosts)
-		.where(eq(personTopicPosts.authorUserId, profileUserId))
+		.where(eq(personTopicPosts.authorUserId, sql`${profileUserId}`))
 }
 
 // the Topic Posts published in the window by the person and on the own group's Topics
@@ -64,7 +67,7 @@ export function toTopicPostCandidateIdReads(options: LoadNewsEventRowsOptions): 
 			.from(candidateTopicPosts)
 			.where(and(filter, toWindowFilter(candidateTopicPosts.publishedAt, options)))
 	return [
-		toIdRead(eq(candidateTopicPosts.authorUserId, options.profileUserId)),
+		toIdRead(eq(candidateTopicPosts.authorUserId, sql`${options.profileUserId}`)),
 		...toOwnTopicReads(options, (ownTopicIds) => toIdRead(inArray(candidateTopicPosts.topicId, ownTopicIds))),
 	]
 }

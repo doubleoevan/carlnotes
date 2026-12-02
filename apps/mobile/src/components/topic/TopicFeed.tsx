@@ -1,7 +1,7 @@
 import { toCountLabel } from "@carlnotes/contracts/text"
 import type { TopicFeedResponse, TopicSectionKey } from "@carlnotes/contracts/topics"
 import type { TopicFeedState } from "@carlnotes/core/hooks/useTopicFeedState"
-import { TOPIC_SECTION_TITLES } from "@carlnotes/core/lib/topicFeedLabels"
+import { TOPICS_PAGE_SECTION_TITLES } from "@carlnotes/core/lib/topicFeedLabels"
 import { FlashList } from "@shopify/flash-list"
 import { type ReactElement, useMemo, useState } from "react"
 import { AccordionSection } from "@/components/common/AccordionSection"
@@ -79,7 +79,7 @@ function FeedRow({
 		case "section":
 			return (
 				<AccordionSection
-					title={TOPIC_SECTION_TITLES[row.sectionKey]}
+					title={TOPICS_PAGE_SECTION_TITLES[row.sectionKey]}
 					countLabel={toCountLabel(row.topicCount, "topic")}
 					isExpanded={row.isExpanded}
 					onToggle={() => onSectionPress(row.sectionKey)}

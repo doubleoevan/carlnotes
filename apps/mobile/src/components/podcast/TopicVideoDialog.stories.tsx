@@ -1,11 +1,17 @@
+import { toReelStoryPress } from "@carlnotes/core/lib/newsStories"
 import { PODCAST_STORY_FILM_EPISODE, PodcastEpisodeStory } from "@carlnotes/core/lib/podcastEpisodeStories"
 import type { Meta, StoryObj } from "@storybook/react-native"
 import { TopicVideoDialog } from "./TopicVideoDialog"
 
 // the sheet reads the podcast episode from the configured api, so a fixture id shows the failure line
-const meta: Meta<typeof TopicVideoDialog> = {
+// The ordinary episode stories share these args. Reel variants supply their press in render.
+function EpisodeDialog(props: { podcastEpisodeId: string; title: string; onClose: () => void }) {
+	return <TopicVideoDialog {...props} />
+}
+
+const meta: Meta<typeof EpisodeDialog> = {
 	title: "Podcast/TopicVideoDialog",
-	component: TopicVideoDialog,
+	component: EpisodeDialog,
 	args: {
 		podcastEpisodeId: PODCAST_STORY_FILM_EPISODE.id,
 		title: PODCAST_STORY_FILM_EPISODE.title ?? "",
@@ -24,3 +30,45 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const Open: Story = {}
+
+export const ReelReady: Story = {
+	render: (args) => (
+		<TopicVideoDialog title="Brews News reel" press={toReelStoryPress("ready")} onClose={args.onClose} />
+	),
+}
+
+export const ColdReel: Story = {
+	render: (args) => (
+		<TopicVideoDialog title="Brews News reel" press={toReelStoryPress("cold")} onClose={args.onClose} />
+	),
+}
+
+export const ReelPreparing: Story = {
+	render: (args) => (
+		<TopicVideoDialog title="Brews News reel" press={toReelStoryPress("pending")} onClose={args.onClose} />
+	),
+}
+
+export const ReelClipsOnly: Story = {
+	render: (args) => (
+		<TopicVideoDialog title="Brews News reel" press={toReelStoryPress("clipsOnly")} onClose={args.onClose} />
+	),
+}
+
+export const ReelEmpty: Story = {
+	render: (args) => (
+		<TopicVideoDialog title="Brews News reel" press={toReelStoryPress("empty")} onClose={args.onClose} />
+	),
+}
+
+export const ReelFailed: Story = {
+	render: (args) => (
+		<TopicVideoDialog title="Brews News reel" press={toReelStoryPress("failed")} onClose={args.onClose} />
+	),
+}
+
+export const DurationLimit: Story = {
+	render: (args) => (
+		<TopicVideoDialog title="Brews News reel" press={toReelStoryPress("durationLimit")} onClose={args.onClose} />
+	),
+}

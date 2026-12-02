@@ -3,7 +3,7 @@
 import { sql } from "drizzle-orm"
 import { check, doublePrecision, index, pgTable, text, timestamp } from "drizzle-orm/pg-core"
 import { primaryId } from "./columns"
-import { podcastEpisodes } from "./podcast"
+import { podcastEpisodes, RECENT_UPDATES_VIDEO_RECORDING_KINDS } from "./podcast"
 import { topics } from "./topics"
 import { users } from "./users"
 
@@ -23,6 +23,7 @@ const SPEND_KINDS = [
 	"sourceScreenFetch",
 	"sourceSuggestionSearch",
 	...TOPIC_VIDEO_SPEND_KINDS,
+	...RECENT_UPDATES_VIDEO_RECORDING_KINDS,
 	"topicMemoryBackfill",
 	"textModeration",
 ] as const

@@ -2,6 +2,7 @@
 // the app's form of the web's redirect to login with the page to return to, or the browser for a listed path with no
 // native route
 
+import { MOBILE_APP_SCHEME_ORIGIN } from "@carlnotes/contracts/mobileApp"
 import { isSiteUrl, SITE_URL } from "@carlnotes/contracts/site"
 import { hasNativeRoute, toPlatformPath } from "./platformPath"
 
@@ -69,6 +70,11 @@ export function toLinkedPath({
 	const path = toLinkedPathWithQuery(link)
 	if (isWebLink && !hasNativeRoute(path)) {
 		return `${OPEN_WEB_PATH}?url=${encodeURIComponent(link)}`
+	}
+
+	// Pass a Nightshift link as a router path on both warm and cold development-client opens.
+	if (link.startsWith(MOBILE_APP_SCHEME_ORIGIN) && path.split("?")[0] === "/storybook") {
+		return path
 	}
 
 	// a user's link, and a visitor's link to a public page, open at their path

@@ -55,7 +55,7 @@ export const findingRatingPayload = ratingPayload.extend({
 export const findingRatingNoteResponse = z.object({ note: z.string().nullable() })
 
 // the consumed mutation body. true marks the topic finding consumed for the current user and false unmarks it
-export const consumedPayload = z.object({ isConsumed: z.boolean() })
+export const consumedPayload = z.object({ isConsumed: z.boolean(), cause: z.literal("playback").optional() })
 
 // the bookmark mutation body. true sets the topic finding bookmark for the current user and false clears it
 export const bookmarkPayload = z.object({ isBookmarked: z.boolean() })

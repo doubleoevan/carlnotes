@@ -3,6 +3,8 @@
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
 import type { TeamPageResponse } from "@carlnotes/contracts/teams"
 import { restoreRedisClient, stubRedisClient } from "@carlnotes/db/redisClientStub"
+import type { TeamPageAccess } from "@carlnotes/db/teamPageAccess"
+import * as teamPageAccess from "@carlnotes/db/teamPageAccess"
 import { toVisitorTeamPageKey } from "@carlnotes/db/visitorPageCaches"
 import * as chatMentions from "../chat/mentions"
 import { toTestPageHead } from "../pageReadTestFixtures"
@@ -11,8 +13,6 @@ import * as topicsUserStates from "../topic/topicsUserState"
 import * as uncheckedImageOverlays from "../uncheckedImageOverlays"
 import * as userBlocks from "../userBlocks"
 import * as teamPage from "./teamPage"
-import type { TeamPageAccess } from "./teamPageAccess"
-import * as teamPageAccess from "./teamPageAccess"
 import { readTeamPageRead } from "./teamPageRead"
 
 // a public team's page as the visitors' copy holds it
@@ -81,4 +81,16 @@ test("a member's read, and a read that asks for no shared copy, are built for th
 	await readTeamPageRead({ userId: "reader-1", teamId: "team-1" })
 	expect(loadTeamPageSpy.mock.calls.map(([userId]: [string | null]) => userId)).toEqual(["member-1", "reader-1"])
 	expect(storedValueByKey.has(toVisitorTeamPageKey("team-1"))).toBe(false)
+})
+
+test("a Team's updates failure leaves its visible page usable", async () => {
+	stubTeamPageAccess({})
+	const news = await import("../news/readNews")
+	spyOn(news, "readNews").mockRejectedValue(new Error("updates offline"))
+	loadTeamPageSpy.mockResolvedValue({
+		status: "visible",
+		team: { ...TEAM_PAGE, topics: [{ topicId: "topic" }], isPublic: true },
+	})
+	const page = await readTeamPageRead({ teamId: "team-1", userId: null })
+	expect(page.status === "visible" && page.team.teamTopicUpdates).toBeNull()
 })

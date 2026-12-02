@@ -1,3 +1,7 @@
+import {
+	type RecentUpdatesVideoRecordingInput,
+	recordRecentUpdatesVideoBookend,
+} from "@carlnotes/pipeline/podcast/recentUpdatesVideoRecording"
 // the activities that record a Scan's Podcast Episode.
 // a script or speech failure that another attempt cannot fix is marked non-retryable
 
@@ -21,6 +25,7 @@ import { runWithHeartbeat } from "../activityHeartbeat"
 // the plan, the publish, and the failure are exported as they are. each throws only on an unexpected error
 export { planPodcastEpisode } from "@carlnotes/pipeline/podcast/planPodcastEpisode"
 export { failPodcastEpisode, publishPodcastEpisode } from "@carlnotes/pipeline/podcast/publishPodcastEpisode"
+export { settleInterruptedBookend } from "@carlnotes/pipeline/podcast/recentUpdatesVideoRecording"
 
 /**
  * Joins the recorded chapters into the podcast episode's audio and stores it, heartbeating every 30 seconds, and stops
@@ -160,4 +165,11 @@ export async function isTopicPodcastEpisodeVideoEnabled(): Promise<boolean> {
 /** Records the admitted render version in workflow history, so a retry survives a rollout or rollback. */
 export async function selectNewTopicVideoRenderVersion(): Promise<TopicVideoRenderVersion | false> {
 	return (await isTopicPodcastEpisodeVideoEnabled()) ? newTopicVideoRenderVersion() : false
+}
+
+/** Heartbeats while the worker records and encodes one reel bookend. */
+export function recordRecentUpdatesVideoBookendActivity(
+	input: RecentUpdatesVideoRecordingInput,
+): ReturnType<typeof recordRecentUpdatesVideoBookend> {
+	return runWithHeartbeat((signal) => recordRecentUpdatesVideoBookend(input, signal))
 }

@@ -1,12 +1,14 @@
 import {
 	type SearchResultRowElements,
 	type SearchResultRowProps,
+	SearchResultRowSkeletonBody,
 	SearchResultRow as SharedSearchResultRow,
 } from "@carlnotes/core/components/SearchResultRow"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { Pressable, View } from "react-native"
 import { Text } from "@/components/primitives/text"
 import { useFontScaledSize } from "@/hooks/useFontScaledSize"
+import { SKELETON_SHAPE_CLASS } from "@/sectionClasses"
 
 // native keeps its font-scaled rank and existing list spacing
 const elements: SearchResultRowElements = {
@@ -49,4 +51,33 @@ const elements: SearchResultRowElements = {
  */
 export function SearchResultRow(props: SearchResultRowProps) {
 	return <SharedSearchResultRow {...props} elements={elements} />
+}
+
+const skeletonElements = {
+	Block: View,
+	Shape: ({ className }: { className: string }) => <View className={cn(SKELETON_SHAPE_CLASS, className)} />,
+}
+
+/** The loading rows shared by search and Topic updates. */
+export function SearchResultRowsSkeleton({ rowCount }: { rowCount: number }) {
+	return (
+		<View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+			{Array.from({ length: rowCount }, (_, index) => (
+				<View
+					// biome-ignore lint/suspicious/noArrayIndexKey: identical placeholders have no persistent identity
+					key={index}
+					className={cn(
+						"min-h-16 flex-row items-start gap-2.5 py-3",
+						index > 0 && "border-t border-dashed border-separator-strong",
+					)}
+				>
+					{/* the rank */}
+					<View className={cn(SKELETON_SHAPE_CLASS, "mt-1 size-3")} />
+					<View className="min-w-0 flex-1 gap-0.5">
+						<SearchResultRowSkeletonBody {...skeletonElements} />
+					</View>
+				</View>
+			))}
+		</View>
+	)
 }

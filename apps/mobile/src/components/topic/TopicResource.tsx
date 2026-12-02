@@ -22,6 +22,7 @@ export type TopicResourceProps = {
 	) &
 		Partial<Pick<TopicDetails, "owner" | "teamLink" | "image">>
 	latestPodcastEpisode?: PodcastEpisode | null
+	metadata?: ReactNode
 	children?: ReactNode
 	isBookmarkOnLine?: boolean
 	topicFeedHandlers: TopicFeedHandlers

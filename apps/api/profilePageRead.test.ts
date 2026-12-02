@@ -2,15 +2,15 @@
 // the copy, the person's read and an admin's visitor audience are built for the reader and fill nothing, and anyone
 // else shares the copy with their own news and part
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
-import type { NewsResponse } from "@carlnotes/contracts/news"
 import type { ProfileResponse } from "@carlnotes/contracts/profilePage"
+import type { TopicUpdatesResponse } from "@carlnotes/contracts/topicUpdates"
+import * as profileReader from "@carlnotes/db/profileReader"
 import { restoreRedisClient, stubRedisClient } from "@carlnotes/db/redisClientStub"
 import { toVisitorProfilePageKey } from "@carlnotes/db/visitorPageCaches"
 import * as monitoring from "@carlnotes/server/monitoring"
 import * as newsCaches from "./news/newsCaches"
 import { toTestPageHead } from "./pageReadTestFixtures"
 import { profilePageReadRoute, readProfilePageRead } from "./profilePageRead"
-import * as profileReader from "./profileReader"
 import * as profiles from "./profiles"
 import * as pageHead from "./share/pageHead"
 import { toSignedInApp } from "./testSession"
@@ -19,7 +19,7 @@ import * as userBlocks from "./userBlocks"
 
 // the profile the loader returns, and an empty first news page
 const PROFILE = { userId: "person-1", username: "carl" } as ProfileResponse
-const NEWS = { newsEvents: [], hasMore: false } as unknown as NewsResponse
+const NEWS = { newsEvents: [], hasMore: false } as unknown as TopicUpdatesResponse
 
 // the fake Redis map each test starts with, and the profile loader's spy
 let storedValueByKey: Map<string, string>
@@ -50,7 +50,13 @@ test("a failed news read still returns the profile, with no news, and leaves no 
 		sessionUserId: null,
 		audienceUserId: null,
 	})
-	expect(profilePageRead).toEqual({ head: toTestPageHead("carl"), profile: PROFILE, news: null, userState: null })
+	expect(profilePageRead).toEqual({
+		head: toTestPageHead("carl"),
+		profile: PROFILE,
+		news: null,
+		profileTopicUpdates: null,
+		userState: null,
+	})
 	expect(reportErrorSpy).toHaveBeenCalledTimes(1)
 	expect(storedValueByKey.has(toVisitorProfilePageKey("person-1"))).toBe(false)
 })

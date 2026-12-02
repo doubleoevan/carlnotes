@@ -4,6 +4,7 @@ import { toCardsPage } from "@carlnotes/contracts/cardPages"
 import { type ProfilePageRead, profilePageReadQuery, profileTopicPostsQuery } from "@carlnotes/contracts/pageReads"
 import type { ProfileUserState } from "@carlnotes/contracts/pageUserStates"
 import type { ProfileResponse, ProfileTopicPostCard } from "@carlnotes/contracts/profilePage"
+import { loadProfileReader } from "@carlnotes/db/profileReader"
 import { readVisitorPage, toVisitorProfilePageKey } from "@carlnotes/db/visitorPageCaches"
 import { zValidator } from "@hono/zod-validator"
 import { Hono } from "hono"
@@ -13,7 +14,6 @@ import { type AppEnv, currentProfileAudienceUser, currentUser } from "./currentU
 import { renderedPageReadCacheHeaders } from "./edgeCache"
 import { readPageReadNews } from "./pageReadNews"
 import { loadProfileTopicPostCards } from "./profileCards"
-import { loadProfileReader } from "./profileReader"
 import { loadProfile } from "./profiles"
 import { loadProfilePageHeadFromProfile } from "./share/pageHead"
 import { loadTopicsUserState } from "./topic/topicsUserState"
@@ -128,7 +128,7 @@ export async function readProfilePageRead({
 		readPageReadNews({ profileUserId, userId: audienceUserId }),
 		loadProfileUserState({ userId: audienceUserId, profile: visitorPageRead.profile }),
 	])
-	return { ...visitorPageRead, news, userState }
+	return { ...visitorPageRead, news, profileTopicUpdates: news, userState }
 }
 
 // a visitor's page read of a profile, from its copy, which a read whose news failed never fills
@@ -168,5 +168,7 @@ async function buildProfilePageRead({
 		loadProfile(profileUserId, userId, { includesOwnTopics: true }),
 		readPageReadNews({ profileUserId, userId }),
 	])
-	return profile ? { head: await loadProfilePageHeadFromProfile(profile), profile, news, userState: null } : null
+	return profile
+		? { head: await loadProfilePageHeadFromProfile(profile), profile, news, profileTopicUpdates: news, userState: null }
+		: null
 }

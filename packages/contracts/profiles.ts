@@ -9,15 +9,9 @@ import { imageRegenerationQuota } from "./topicImages"
 
 // the two audiences an admin shows someone else's profile to. user reads it as the signed-in admin, which is the
 // person's whole profile, and visitor reads it as a visitor
-export const profileAudiences = ["user", "visitor"] as const
+const profileAudiences = ["user", "visitor"] as const
 
 export type ProfileAudience = (typeof profileAudiences)[number]
-
-// each audience as the admin's select names it
-export const PROFILE_AUDIENCE_LABELS: Record<ProfileAudience, string> = {
-	user: "User view",
-	visitor: "Visitor view",
-}
 
 // a profile read's query, which reads as the signed-in user unless it names the visitor audience
 export const profileQuery = z.object({ audience: z.enum(profileAudiences).default("user") })

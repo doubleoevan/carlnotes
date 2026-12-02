@@ -65,7 +65,7 @@ export const HOME_SECTIONS = {
 	},
 	yourTopics: { value: "your-topics", title: "Your topics", ...TOPIC_CARD_SECTION },
 } satisfies Record<
-	Exclude<keyof HomeResponse, "news" | "newestPages">,
+	Exclude<keyof HomeResponse, "news" | "homeTopicUpdates" | "newestPages">,
 	CardSection<TopicCard> | CardSection<PodcastEpisodeCard> | CardSection<TopicPostCard>
 >
 

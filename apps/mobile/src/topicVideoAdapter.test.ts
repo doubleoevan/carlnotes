@@ -1,7 +1,7 @@
 import { expect, mock, test } from "bun:test"
 import { toPodcastEpisodeFixture } from "@carlnotes/contracts/podcastEpisodeTestFixtures"
 import type { LoadPodcastEpisodeAudioOptions, PodcastEpisodeAudioEvent } from "@carlnotes/core/lib/podcastEpisodeAudio"
-import { type TopicVideoPlayerSource, toTopicVideoAdapter } from "./topicVideoAdapter"
+import { replaceTopicVideoSource, type TopicVideoPlayerSource, toTopicVideoAdapter } from "./topicVideoAdapter"
 
 // a fake expo-video player whose source turns ready on replace, and the call that sends an event to its listeners
 function toVideoPlayerFixture(): {
@@ -40,6 +40,40 @@ function toVideoPlayerFixture(): {
 function toLoad(): LoadPodcastEpisodeAudioOptions {
 	return { podcastEpisode: toPodcastEpisodeFixture(), positionSeconds: 45, playbackRate: 1.5, loadId: 1 }
 }
+
+test("a replaced source waits for the native ready event before a chapter can seek", async () => {
+	// Accept the source before the native player can seek into it.
+	const { player, emit } = toVideoPlayerFixture()
+	player.replaceAsync = mock(async () => {})
+	const seek = mock(() => {})
+	const replaced = replaceTopicVideoSource(player, { uri: "chapter.mp4" }, new AbortController().signal).then(seek)
+	await Bun.sleep(0)
+	expect(seek).not.toHaveBeenCalled()
+
+	// Native readiness releases the chapter seek.
+	emit("statusChange", { status: "readyToPlay" })
+	await replaced
+	expect(seek).toHaveBeenCalledTimes(1)
+})
+
+test("an aborted replacement releases the next chapter only after native replacement settles", async () => {
+	// Keep the first native replacement running after the user skips.
+	const { player } = toVideoPlayerFixture()
+	const native = Promise.withResolvers<void>()
+	player.replaceAsync = mock(() => native.promise)
+	const controller = new AbortController()
+	const next = mock(() => {})
+	const skipped = replaceTopicVideoSource(player, { uri: "skipped.mp4" }, controller.signal).catch(next)
+	await Bun.sleep(0)
+	controller.abort()
+	await Bun.sleep(0)
+	expect(next).not.toHaveBeenCalled()
+
+	// Only now may the slot install the latest chapter on that player.
+	native.resolve()
+	await skipped
+	expect(next).toHaveBeenCalledTimes(1)
+})
 
 test("the film adapter installs the authorized url with lock screen metadata at the saved second and speed", async () => {
 	// an adapter on a fake player, recording its events

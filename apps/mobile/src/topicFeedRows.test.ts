@@ -15,7 +15,7 @@ test("visitors open Home topics and receive no account-owned feed sections", () 
 	]
 	const rows = toTopicFeedRows({ topicFeed: feed, openSection: toInitialTopicSection(feed) })
 	expect(toInitialTopicSection(feed)).toBe("home")
-	expect(rows.filter((row) => row.kind === "section").map((row) => row.sectionKey)).toEqual(["home", "popular"])
+	expect(rows.filter((row) => row.kind === "section").map((row) => row.sectionKey)).toEqual(["popular", "home"])
 	expect(rows.some((row) => row.kind === "topic")).toBe(true)
 })
 

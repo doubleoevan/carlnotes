@@ -1,9 +1,11 @@
+import { authClient } from "@carlnotes/client/authClient"
 import { isLeaderRole } from "@carlnotes/contracts/enums"
 import type { TeamPageResponse } from "@carlnotes/contracts/teams"
 import { TeamSections as SharedTeamSections, type TeamSectionsElements } from "@carlnotes/core/components/TeamSections"
 import type { ReactNode } from "react"
 import { PAGE_SECTIONS_ELEMENTS } from "@/components/common/pageSectionsElements"
 import { Text } from "@/components/primitives/text"
+import { TopicUpdatesList } from "@/components/social/TopicUpdatesList"
 import { TeamMembersTable } from "@/components/table/TeamMembersTable"
 import { TopicsTable } from "@/components/table/TopicsTable"
 import { usePageMutation } from "@/hooks/usePageMutation"
@@ -23,12 +25,24 @@ export function TeamSections({
 	onReload: () => void
 }) {
 	const { teamId } = teamPage
+	const { data: session } = authClient().useSession()
 	const isTeamLeader = isLeaderRole(teamPage.role)
 	const mutation = usePageMutation(onReload)
 	return (
 		<>
 			<SharedTeamSections
 				teamPage={teamPage}
+				topicUpdatesList={
+					(teamPage.isPublic || teamPage.role) && (
+						<TopicUpdatesList
+							key={teamPage.teamId}
+							profileUserId={null}
+							teamId={teamPage.teamId}
+							userId={session?.user.id ?? null}
+							firstPage={teamPage.teamTopicUpdates ?? undefined}
+						/>
+					)
+				}
 				membersTable={
 					<TeamMembersTable
 						teamId={teamId}

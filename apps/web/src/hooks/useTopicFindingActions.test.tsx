@@ -1,9 +1,11 @@
-import { afterEach, expect, test } from "bun:test"
+import { afterEach, expect, spyOn, test } from "bun:test"
 import { configureApiClient } from "@carlnotes/client/apiClient"
 import type { ReactionSummary } from "@carlnotes/contracts/social"
 import { toTestTopicFeedResponse } from "@carlnotes/contracts/topicFeedTestFixtures"
 import type { TopicFeedResponse } from "@carlnotes/contracts/topics"
+import type { TopicUpdatesResponse } from "@carlnotes/contracts/topicUpdates"
 import { usePageTopicFeedHandlers, useTopicFindingActions } from "@carlnotes/core/hooks/useTopicFindingActions"
+import { toNewsStoryPage } from "@carlnotes/core/lib/newsStories"
 import { applyTopicFeedChanges, type TopicFindingChange } from "@carlnotes/core/lib/topicFindingChanges"
 import { act } from "react"
 import { renderTestHook, waitForHook } from "@/lib/hookTestHarness"
@@ -88,6 +90,36 @@ test("an acknowledged write survives an older response that ignores query cancel
 	expect(
 		harness.client.getQueryData<TopicFeedResponse>(queryKey)?.sections[0]?.topics[0]?.findings[0]?.isBookmarked,
 	).toBe(true)
+})
+
+test("a stale news read cannot undo a confirmed bookmark or change another reader's marks", async () => {
+	const harness = await renderTestHook(() =>
+		useTopicFindingActions({ userId: "alice", shouldUpdateOptimistically: true }),
+	)
+	cleanups.push(harness.close)
+	configureApiClient({ apiBaseUrl: "https://test.example", showError: () => {} })
+	spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 204 }))
+	const page = toNewsStoryPage(1)
+	const alice = ["news", "profile", "alice"]
+	const bob = ["news", "profile", "bob"]
+	const stale = Promise.withResolvers<TopicUpdatesResponse>()
+
+	// Only Alice's pending news read should be cancelled and invalidated by her write.
+	await harness.client.fetchQuery({ queryKey: bob, meta: { userId: "bob" }, queryFn: () => page })
+	harness.client.setQueryData(alice, page)
+	const pending = harness.client
+		.fetchQuery({ queryKey: alice, meta: { userId: "alice" }, queryFn: () => stale.promise })
+		.catch(() => null)
+	await act(async () => harness.read().handlers.bookmarkTopicFinding("coffee-0", true))
+	await waitForHook(() => harness.client.getQueryState(alice)?.isInvalidated === true)
+	stale.resolve(page)
+	await pending
+	const bookmark = (key: string[]) =>
+		harness.client.getQueryData<TopicUpdatesResponse>(key)?.newsEvents.find((row) => row.findingDetails)?.findingDetails
+			?.finding.isBookmarked
+	expect(bookmark(alice)).toBe(true)
+	expect(bookmark(bob)).toBe(false)
+	expect(harness.client.getQueryState(bob)?.isInvalidated).toBe(false)
 })
 
 // the summary a reaction's save returned

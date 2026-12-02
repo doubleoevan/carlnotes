@@ -7,7 +7,7 @@ import { startOfUtcMonth } from "./quotas"
 import { memoizeInRequest } from "./requestMemo"
 import { chatTurns } from "./schema/chat"
 import { personalSourcesSummarySpends } from "./schema/personalSources"
-import { podcastEpisodes, topicVideos } from "./schema/podcast"
+import { podcastEpisodes, RECENT_UPDATES_VIDEO_RECORDING_KINDS, topicVideos } from "./schema/podcast"
 import { scans } from "./schema/scans"
 import { spends, TOPIC_VIDEO_SPEND_KINDS } from "./schema/spends"
 import { topicImageRenders } from "./schema/topicImages"
@@ -64,8 +64,11 @@ export async function loadSpendSince({ since, userId, billedPlan }: LoadSpendSin
 			.from(table)
 			.where(and(toBilledUserFilter(userColumn), gte(timeColumn, since)))
 
-	// classify a dated film charge by kind even if its Podcast Episode has since been deleted
-	const isFilmSpend = inArray(spends.kind, TOPIC_VIDEO_SPEND_KINDS)
+	// count film and reel charges by kind, including charges whose episode has been deleted
+	const isPodcastEpisodeSpend = inArray(spends.kind, [
+		...TOPIC_VIDEO_SPEND_KINDS,
+		...RECENT_UPDATES_VIDEO_RECORDING_KINDS,
+	])
 
 	// sum each table's cost since the start time for the billed users
 	const [
@@ -111,9 +114,9 @@ export async function loadSpendSince({ since, userId, billedPlan }: LoadSpendSin
 		// split dated rows between the owner's other calls, the platform, and the owner's films
 		db
 			.select({
-				userDollars: sql<string>`coalesce(sum(${spends.cost}) filter (where ${spends.userId} is not null and not (${isFilmSpend})), 0)`,
+				userDollars: sql<string>`coalesce(sum(${spends.cost}) filter (where ${spends.userId} is not null and not (${isPodcastEpisodeSpend})), 0)`,
 				platformDollars: sql<string>`coalesce(sum(${spends.cost}) filter (where ${spends.userId} is null), 0)`,
-				filmCostDollars: sql<string>`coalesce(sum(${spends.cost}) filter (where ${spends.userId} is not null and ${isFilmSpend}), 0)`,
+				datedPodcastEpisodeCostDollars: sql<string>`coalesce(sum(${spends.cost}) filter (where ${spends.userId} is not null and ${isPodcastEpisodeSpend}), 0)`,
 			})
 			.from(spends)
 			.where(and(toBilledUserFilter(spends.userId), gte(spends.createdAt, since))),
@@ -125,7 +128,7 @@ export async function loadSpendSince({ since, userId, billedPlan }: LoadSpendSin
 		Number(podcastEpisodeSpendRow?.dollars ?? 0) +
 		Number(topicPostDiscussionSpendRow?.dollars ?? 0) +
 		Number(topicVideoSpendRow?.dollars ?? 0) +
-		Number(spendTotalsRow?.filmCostDollars ?? 0)
+		Number(spendTotalsRow?.datedPodcastEpisodeCostDollars ?? 0)
 	return {
 		scanDollars: Number(scanSpendRow?.dollars ?? 0),
 		chatDollars: Number(chatSpendRow?.dollars ?? 0),

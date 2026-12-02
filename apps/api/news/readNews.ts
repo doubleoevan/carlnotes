@@ -1,14 +1,6 @@
 // the news read: one numbered page of a person's News Events inside a window, the own group first, then their Teams'
 // Topics, then the Topics they follow
 
-import {
-	NEWS_PAGE_SIZE,
-	NEWS_WINDOW_MILLISECONDS,
-	type NewsEvent,
-	type NewsResponse,
-	type NewsWindow,
-	newsWindows,
-} from "@carlnotes/contracts/news"
 import { toCommentPath, toSocialTargetPath, toTopicPostPath } from "@carlnotes/contracts/seo"
 import { toCommentFirstLine } from "@carlnotes/contracts/socialText"
 import { DAY_MS } from "@carlnotes/contracts/time"
@@ -17,12 +9,23 @@ import {
 	toTopicImageUrlsOrNull,
 	toTopicPostImageUrls,
 } from "@carlnotes/contracts/topicImages"
+import {
+	NEWS_PAGE_SIZE,
+	NEWS_WINDOW_MILLISECONDS,
+	type NewsEvent,
+	newsWindows,
+	type TopicUpdatesResponse,
+	type TopicUpdatesWindow,
+} from "@carlnotes/contracts/topicUpdates"
+import { type NewsGroup, newsGroups } from "@carlnotes/db/newsTopics"
+import { hasRecentUpdatesVideo } from "@carlnotes/db/recentUpdatesVideoChapters"
+import { toRecentUpdatesVideoAnchor } from "@carlnotes/db/recentUpdatesVideoWindow"
+import { loadTopicUpdatesScope, type TopicUpdatesTarget } from "@carlnotes/db/topicUpdatesScope"
 import { z } from "zod"
 import { parseJsonCursor, toJsonCursor } from "../cursors"
-import { loadProfileReader } from "../profileReader"
+import { loadTopicUpdateFindings } from "../search/findingSearch"
 import { loadNewsEventRows, type NewsEventRow } from "./newsEventRows"
 import { loadNewsPodcastEpisodes } from "./newsPodcastEpisodes"
-import { loadNewsTopicIds, type NewsGroup, newsGroups } from "./newsTopics"
 
 // a window as its first read fixed it: the window, the time that read happened at, and each group's row count. a later
 // page passes it back, so every page of the window reads the same rows. a time later than a day from now is no
@@ -34,6 +37,9 @@ export const newsCursor = z.object({
 		.int()
 		.positive()
 		.refine((until) => until <= Date.now() + DAY_MS),
+	v: z.boolean().optional(),
+	s: z.string().optional(),
+	a: z.string().optional(),
 	groupTotals: z.tuple([
 		z.number().int().nonnegative(),
 		z.number().int().nonnegative(),
@@ -44,10 +50,9 @@ export const newsCursor = z.object({
 type NewsCursor = z.infer<typeof newsCursor>
 
 // whose news it is, who reads it, the window, the page, and the cursor an earlier page of the window returned
-export type ReadNewsOptions = {
-	profileUserId: string
+export type ReadNewsOptions = TopicUpdatesTarget & {
 	userId: string | null
-	window: NewsWindow
+	window: TopicUpdatesWindow
 	page: number
 	cursor?: string
 	// how many rows a page holds, which every page of one window keeps
@@ -60,13 +65,13 @@ export type ReadNewsOptions = {
  * reads the news as the person reads it.
  */
 export async function readNews({
-	profileUserId,
 	userId,
 	window,
 	page,
 	cursor,
 	pageSize = NEWS_PAGE_SIZE,
-}: ReadNewsOptions): Promise<NewsResponse | null> {
+	...target
+}: ReadNewsOptions): Promise<TopicUpdatesResponse | null> {
 	// a cursor continues its own window
 	const windowCursor = cursor ? parseJsonCursor(newsCursor, cursor) : null
 	if (cursor && windowCursor?.window !== window) {
@@ -74,29 +79,32 @@ export async function readNews({
 	}
 
 	// the window's two ends, and the groups' Topics as the reader may open them. an admin reads as the person
-	const profileReader = await loadProfileReader(profileUserId, userId)
-	const readerUserId = profileReader === "visitor" ? userId : profileUserId
+	const scope = topicUpdatesCursorScope(target, userId)
+	if (windowCursor?.s && windowCursor.s !== scope) {
+		return null
+	}
+	const access = await loadTopicUpdatesScope(target, userId)
+	if (!access) {
+		return null
+	}
+	const { topicIds, readerUserId } = access
 	const until = new Date(windowCursor?.until ?? Date.now())
 	const since = new Date(until.getTime() - NEWS_WINDOW_MILLISECONDS[window])
-	const topicIds = await loadNewsTopicIds({ profileUserId, profileReader })
-	const groupRead = { topicIds, profileUserId, readerUserId, since, until }
+	const groupRead = { topicIds, profileUserId: target.profileUserId ?? null, readerUserId, since, until }
+	const readGroup = (group: NewsGroup, offset: number, limit: number, isWindowCounted: boolean) =>
+		target.teamId && group !== "team"
+			? Promise.resolve([])
+			: loadNewsEventRows({ ...groupRead, group, offset, limit, isWindowCounted })
 
 	// one group's rows from an offset, counted only if the read has no totals yet
 	const loadGroupRows = (group: NewsGroup, offset: number, limit: number): Promise<NewsEventRow[]> =>
-		loadNewsEventRows({ ...groupRead, group, offset, limit, isWindowCounted: false })
+		readGroup(group, offset, limit, false)
 
 	// a read with no cursor reads every group from its start, which counts each group. a read with a cursor takes the
 	// totals from it and counts nothing
 	const firstNewsPage = windowCursor
 		? null
-		: toFirstNewsPage(
-				await Promise.all(
-					newsGroups.map((group) =>
-						loadNewsEventRows({ ...groupRead, group, offset: 0, limit: pageSize, isWindowCounted: true }),
-					),
-				),
-				pageSize,
-			)
+		: toFirstNewsPage(await Promise.all(newsGroups.map((group) => readGroup(group, 0, pageSize, true))), pageSize)
 	const groupTotals = windowCursor?.groupTotals ?? firstNewsPage?.groupTotals ?? [0, 0, 0]
 
 	// the first page is those first rows, and any other page reads from its offset
@@ -104,11 +112,36 @@ export async function readNews({
 		firstNewsPage && page === 1
 			? firstNewsPage.newsEventRows
 			: await loadNewsEventRowsFrom({ offset: (page - 1) * pageSize, groupTotals, pageSize }, loadGroupRows)
+	// recheck availability on a fresh window, including cursors issued before availability was recorded
+	const [findingRows, podcastEpisodes, playable] = await Promise.all([
+		loadTopicUpdateFindings(
+			newsEventRows.flatMap((row) => (row.kind === "finding" && row.findingId ? [row.findingId] : [])),
+			userId,
+		),
+		loadNewsPodcastEpisodes(newsEventRows, userId),
+		(target.teamId ? undefined : windowCursor?.v) ??
+			hasRecentUpdatesVideo({ topicIds: Object.values(topicIds).flat(), userId, since, until }),
+	])
+	const anchor = toWindowAnchor(windowCursor, playable, target, userId, window, until)
+
 	return {
-		newsEvents: newsEventRows.map(toNewsEvent),
-		podcastEpisodes: await loadNewsPodcastEpisodes(newsEventRows, userId),
+		recentUpdatesVideoAnchor: anchor,
+		hasRecentUpdatesVideo: playable,
+		newsEvents: newsEventRows.map((row) => {
+			const event = toNewsEvent(row)
+			const details = row.kind === "finding" && findingRows.find((item) => item.id === row.findingId)
+			return details ? { ...event, findingDetails: { finding: details.finding, topic: details.topic } } : event
+		}),
+		podcastEpisodes,
 		total: groupTotals.reduce((groupTotalSum, groupTotal) => groupTotalSum + groupTotal, 0),
-		cursor: toJsonCursor({ window, until: until.getTime(), groupTotals }),
+		cursor: toJsonCursor({
+			window,
+			until: until.getTime(),
+			groupTotals,
+			s: scope,
+			a: anchor?.split(".")[1],
+			v: playable,
+		}),
 	}
 }
 
@@ -200,4 +233,33 @@ export function toNewsEvent(newsEventRow: Omit<NewsEventRow, "total">): NewsEven
 				? { userId: commentAuthorUserId, username: commentAuthorUsername }
 				: null,
 	}
+}
+
+// Only a fresh first page can sign a window that has a playable chapter.
+function toWindowAnchor(
+	cursor: NewsCursor | null,
+	playable: boolean,
+	target: TopicUpdatesTarget,
+	userId: string | null,
+	window: TopicUpdatesWindow,
+	until: Date,
+): string | undefined {
+	if (cursor) {
+		return playable && cursor.a ? [cursor.until, cursor.a].join(".") : undefined
+	}
+	return playable ? toRecentUpdatesVideoAnchor({ target, userId, window, until: until.getTime() }) : undefined
+}
+
+// Bind a cursor to the same updates reader across pages.
+function topicUpdatesCursorScope(target: TopicUpdatesTarget, userId: string | null): string {
+	return new Bun.CryptoHasher("sha256")
+		.update(
+			JSON.stringify([
+				target.place ?? (target.teamId ? "team" : "profile"),
+				target.teamId ?? target.profileUserId,
+				userId,
+			]),
+		)
+		.digest("base64url")
+		.slice(0, 22)
 }

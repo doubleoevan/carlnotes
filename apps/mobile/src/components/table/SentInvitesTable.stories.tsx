@@ -13,7 +13,7 @@ const meta = {
 		inviteRows: [
 			{
 				inviteId: "invite-vienna",
-				target: <Text className="text-sm text-link">Reading group</Text>,
+				target: "Reading group",
 				targetName: "Reading group",
 				invitee: { userId: "user-vienna", username: "vienna", avatarSource: null, avatarVersion: null },
 				inviteeEmail: null,
@@ -22,7 +22,7 @@ const meta = {
 			},
 			{
 				inviteId: "invite-robin",
-				target: <Text className="text-sm text-link">Reading group</Text>,
+				target: "Reading group",
 				targetName: "Reading group",
 				invitee: null,
 				inviteeEmail: "robin@example.com",
@@ -36,4 +36,14 @@ const meta = {
 } satisfies Meta<typeof SentInvitesTable>
 export default meta
 type Story = StoryObj<typeof meta>
-export const TeamInvitations: Story = {}
+export const TeamInvitations: Story = {
+	render: (args) => (
+		<SentInvitesTable
+			{...args}
+			inviteRows={args.inviteRows.map((row) => ({
+				...row,
+				target: <Text className="text-sm text-link">{row.targetName}</Text>,
+			}))}
+		/>
+	),
+}
