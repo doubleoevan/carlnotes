@@ -86,12 +86,18 @@
 	}
 }
 
+/* keep the loading text at full contrast between passes of the highlight */
+.coffee-loading {
+	--shimmer-base: var(--foreground);
+	--shimmer-highlight: var(--link);
+}
+
 .shimmer-text {
 	background-image: linear-gradient(
 		100deg,
-		var(--muted-foreground) 35%,
-		var(--foreground) 50%,
-		var(--muted-foreground) 65%
+		var(--shimmer-base, var(--muted-foreground)) 35%,
+		var(--shimmer-highlight, var(--foreground)) 50%,
+		var(--shimmer-base, var(--muted-foreground)) 65%
 	);
 	background-size: 200% auto;
 	background-clip: text;
@@ -310,9 +316,11 @@
 		opacity: 0.5;
 	}
 	/* do animate a loading mug, which stops on its own when its work completes */
-	.coffee-loading .coffee-mug-steam {
-		animation: coffee-mug-steam 2.4s ease-in-out infinite;
-		opacity: 1;
+	@media (prefers-reduced-motion: no-preference) {
+		.coffee-loading .coffee-mug-steam {
+			animation: coffee-mug-steam 2.4s ease-in-out infinite;
+			opacity: 1;
+		}
 	}
 }
 
@@ -342,11 +350,11 @@
 		animation: none;
 		opacity: 0;
 	}
-	/* drop the sweep and show plain muted text, since the gradient needs the animation to read right */
+	/* keep the resting text color without the sweep */
 	.shimmer-text {
 		animation: none;
 		background-image: none;
-		color: var(--muted-foreground);
+		color: var(--shimmer-base, var(--muted-foreground));
 	}
 	/* no sweep for the headline: show its full-color heading with no dim start */
 	.shimmer-reveal-base {

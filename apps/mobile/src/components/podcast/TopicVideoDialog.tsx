@@ -18,7 +18,7 @@ const elements: Omit<TopicVideoDialogElements, "Frame"> = {
 	playlist: {
 		...TOPIC_VIDEO_PLAYER_ELEMENTS,
 		Slot: ChapterPlaylistSlot,
-		Loading: () => <CoffeeLoading className="aspect-video w-full min-h-0 text-base" />,
+		Loading: () => <CoffeeLoading className="aspect-video w-full min-h-0" />,
 		Action: ({ label, onPress, disabled }) => (
 			<Button variant="outline" size="sm" accessibilityLabel={label} disabled={disabled} onPress={onPress}>
 				<Text>{label}</Text>
@@ -32,7 +32,7 @@ const elements: Omit<TopicVideoDialogElements, "Frame"> = {
 		),
 	},
 	Player: TopicVideoPlayer,
-	Loading: () => <CoffeeLoading className="aspect-video w-full min-h-0 text-base" />,
+	Loading: () => <CoffeeLoading className="aspect-video w-full min-h-0" />,
 	Failure: ({ children }) => (
 		<Text accessibilityRole="alert" className="text-sm text-destructive">
 			{children}

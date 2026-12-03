@@ -102,9 +102,9 @@ const WEB_DASHBOARD_ELEMENTS: Omit<DashboardElements, keyof DashboardChartRender
 		</h3>
 	),
 	Paragraph: ({ children }) => (
-		<p className="font-display antialiased leading-relaxed tracking-wide mt-3">
+		<div className="mt-3">
 			<WordByWordText>{children}</WordByWordText>
-		</p>
+		</div>
 	),
 	ParagraphShape: () => <div aria-hidden="true" className="pending-summary-note dashboard-note-space mt-3" />,
 

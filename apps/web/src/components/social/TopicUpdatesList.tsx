@@ -22,12 +22,10 @@ import { TopicImageLink } from "@/components/topic/TopicImageLink"
 import { TopicNotePopover } from "@/components/topic/TopicNotePopover"
 import { TopicPostInfoButton } from "@/components/topicPost/TopicPostInfo"
 
-import { useScrollRegionTabStop } from "@/hooks/useScrollRegionTabStop"
 import {
 	EXPANDER_CARET_CLASS,
 	NEWS_HEADING_ROW_CLASS,
 	RESOURCE_LIST_CARD_CLASS,
-	SCROLL_REGION_FOCUS_CLASS,
 	SKELETON_SHAPE_CLASS,
 } from "@/lib/styleClasses"
 import { captureVisitEvent } from "@/lib/visitAnalytics"
@@ -85,21 +83,11 @@ export const TOPIC_UPDATES_LIST_ELEMENTS: TopicUpdatesListElements = {
 		</div>
 	),
 	RecapSkeleton: () => <div aria-hidden="true" className="pending-summary-note news-note-space mb-4" />,
-	Recap: function Recap({ children, wasPending }) {
-		const { ref, tabIndex } = useScrollRegionTabStop<HTMLParagraphElement>()
-		return (
-			<p
-				ref={ref}
-				tabIndex={tabIndex}
-				className={cn(
-					"font-display antialiased leading-relaxed tracking-wide mb-4",
-					wasPending && ["news-note-space", SCROLL_REGION_FOCUS_CLASS],
-				)}
-			>
-				<WordByWordText>{children}</WordByWordText>
-			</p>
-		)
-	},
+	Recap: ({ children, shouldReserveSpace }) => (
+		<div className="mb-4">
+			<WordByWordText shouldReserveSpace={shouldReserveSpace}>{children}</WordByWordText>
+		</div>
+	),
 	WindowPicker: ({ label, children }) => (
 		// a window's press chooses the window, which opens a closed list, and never closes an open one
 		// biome-ignore lint/a11y/useSemanticElements: a fieldset draws its own border and legend, and the group only names its three buttons

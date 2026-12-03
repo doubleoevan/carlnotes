@@ -1,13 +1,18 @@
 /* Reserve the recap before hydration. At larger type sizes the whole note remains available to scroll. */
 @media (scripting: enabled) {
+	.news-note,
 	.news-note-space {
-		block-size: 4.875rem;
-		overflow: auto;
+		--note-height: 4.875rem;
+		max-block-size: var(--note-height);
 		overflow-wrap: anywhere;
 	}
+	.news-note-space {
+		block-size: var(--note-height);
+	}
 	@media (max-width: 48rem) {
+		.news-note,
 		.news-note-space {
-			block-size: 8.125rem;
+			--note-height: 8.125rem;
 		}
 	}
 }

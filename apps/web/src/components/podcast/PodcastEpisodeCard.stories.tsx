@@ -4,10 +4,9 @@ import { fetchPodcastEpisode } from "@carlnotes/client/podcastEpisodeClient"
 import type { PodcastEpisodeCard as PodcastEpisodeCardFields } from "@carlnotes/contracts/home"
 import { PODCAST_STORY_FILM_EPISODE } from "@carlnotes/core/lib/podcastEpisodeStories"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
-import { expect, mocked, within } from "storybook/test"
+import { expect, mocked, screen, waitFor, within } from "storybook/test"
 import { LATEST_PODCAST_EPISODE_FIXTURE } from "../../../.storybook/fixtures/podcastEpisodes"
 import { SAMPLE_TOPIC_IMAGE } from "../../../.storybook/fixtures/topics"
-import { findVisibleByRole } from "../../../.storybook/play"
 import { PodcastEpisodeCard } from "./PodcastEpisodeCard"
 
 // a published episode of a topic with an image
@@ -92,12 +91,21 @@ export const VideoDialog: Story = {
 		mocked(fetchPodcastEpisode).mockResolvedValue(PODCAST_STORY_FILM_EPISODE)
 	},
 	play: async ({ canvas, userEvent }) => {
-		// the dialog fades in over the card
+		// wait for the player in the visible dialog, including the lazy import and opening transition
 		await canvas.getByRole("button", { name: "Play film" }).click()
-		const dialog = await findVisibleByRole("dialog")
+		const pause = await waitFor(
+			async () => {
+				// query the current controls on each attempt while the film loads
+				const dialog = screen.getByRole("dialog")
+				const button = within(dialog).getByRole("button", { name: /^Pause/ })
+				await expect(button).toBeVisible()
+				return button
+			},
+			{ timeout: 5000 },
+		)
 
 		// the film plays in the dialog, so pause it on its frame for the image capture
-		await userEvent.click(await within(dialog).findByRole("button", { name: /^Pause/ }))
+		await userEvent.click(pause)
 	},
 }
 

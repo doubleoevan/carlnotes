@@ -98,9 +98,9 @@ export const MOBILE_DASHBOARD_ELEMENTS: DashboardElements = {
 		</View>
 	),
 	Paragraph: ({ children }) => (
-		<Text accessibilityLabel={children} className="mt-3 font-display font-normal leading-relaxed tracking-wide">
+		<View className="mt-3">
 			<WordByWordText>{children}</WordByWordText>
-		</Text>
+		</View>
 	),
 	ParagraphShape: () => (
 		<SkeletonPulse>

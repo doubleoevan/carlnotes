@@ -7,7 +7,15 @@ import { useIsReduceMotionEnabled } from "@/hooks/useIsReduceMotionEnabled"
 /**
  * Moves a foreground-only highlight across text, respecting reduced motion.
  */
-export function ShimmerText({ children, className }: { children: ReactNode; className?: string }) {
+export function ShimmerText({
+	children,
+	className,
+	isHighlighted = false,
+}: {
+	children: ReactNode
+	className?: string
+	isHighlighted?: boolean
+}) {
 	// measure the real text so its decorative copy wraps at exactly the same width
 	const [width, setWidth] = useState(0)
 	const progress = useRef(new Animated.Value(0)).current
@@ -54,7 +62,7 @@ export function ShimmerText({ children, className }: { children: ReactNode; clas
 		<View className="min-w-0 shrink overflow-hidden">
 			{/* readable text, including the static reduced-motion state */}
 			<Text
-				className={cn("text-sm text-muted-foreground", className)}
+				className={cn("text-sm", isHighlighted ? "text-foreground" : "text-muted-foreground", className)}
 				onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
 			>
 				{children}
@@ -77,7 +85,9 @@ export function ShimmerText({ children, className }: { children: ReactNode; clas
 					}}
 				>
 					<Animated.View style={{ width, transform: [{ translateX: Animated.multiply(translateX, -1) }] }}>
-						<Text className={cn("text-sm", className, "text-foreground")}>{children}</Text>
+						<Text className={cn("text-sm", className, isHighlighted ? "text-link" : "text-foreground")}>
+							{children}
+						</Text>
 					</Animated.View>
 				</Animated.View>
 			)}

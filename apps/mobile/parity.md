@@ -145,7 +145,7 @@ name.
 | `ChatRoomComposer` | platform difference | Both use the shared reply rules. Web handles autocomplete keys, paste, and file drop in a textarea. Mobile tracks the native caret and uses a `ChoiceSelect` reply picker. |
 | `ChatRoomPanel` | platform difference | Web fills the docked chat panel with lazy loaded messages and a clear dialog. Mobile renders a native virtualized message list with a report sheet and a push permission offer. |
 | `CoffeeCup` | not yet shared | Both draw the shared Nightshift cup paths. Web uses DOM svg with CSS steam animation. Mobile uses react-native-svg with still steam at the font scale. An svg element adapter could hold that difference. |
-| `CoffeeLoading` | platform difference | Web shows the animated coffee mug beside the loading line. Mobile shows the native `ActivityIndicator` spinner beside a label. |
+| `CoffeeLoading` | platform difference | Both apps show the mug beside “Steeping…” with a highlighted shimmer. Web uses CSS and mobile uses native animation. Custom mobile labels keep the native `ActivityIndicator`. |
 | `CoffeeMug` | platform difference | Web draws the mug as DOM svg with CSS steam animation. Mobile stacks react-native-svg layers and animates each steam wisp with the native `Animated` driver. |
 | `CollapsibleSection` | not yet shared | Both render an open by default titled section with a note right after the title and the aside and count at the far right, all beside the toggle. Web uses the Accordion primitive and mobile uses a `Pressable` with state. |
 | `ConfirmDialog` | platform difference | Web renders a modal dialog with cancel and confirm buttons that wait on the action. Mobile shows the native destructive `Alert` and renders nothing. |

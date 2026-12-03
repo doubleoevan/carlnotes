@@ -11,6 +11,10 @@ import { STORY_TOPIC_IMAGE } from "./storyFixtures"
 // how many rows the story's week holds, enough for seven pages
 const STORY_ROW_COUNT = 32
 
+// a recap that needs scrolling even on the wide card
+export const LONG_TOPIC_UPDATES_RECAP =
+	"The same bag of coffee tasted like peaches in one kitchen and burnt toast in another. Two readers traded recipes, then tried swapping just the water. The softer water brought the peaches back. Meanwhile, the grinder discussion took a turn when someone posted a slow-motion film of a single bean passing through the burrs. Watch the last few seconds for the chip that bounces right back out."
+
 // when the story's newest row happened
 const STORY_NEWEST_AT = Date.parse("2026-11-09T12:00:00Z")
 

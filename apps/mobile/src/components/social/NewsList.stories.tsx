@@ -2,6 +2,7 @@ import type { TopicUpdatesResponse } from "@carlnotes/contracts/topicUpdates"
 import { PODCAST_STORY_FILM_EPISODE } from "@carlnotes/core/lib/podcastEpisodeStories"
 import {
 	EMPTY_TOPIC_UPDATES_STORY_PAGE,
+	LONG_TOPIC_UPDATES_RECAP,
 	prepareRecentUpdatesVideoStory,
 	TOPIC_UPDATES_STORY_PAGE_WITH_VIDEO,
 	toTopicUpdatesStoryPage,
@@ -49,6 +50,8 @@ const meta: Meta<typeof TopicUpdatesList> = {
 }
 export default meta
 type Story = StoryObj<typeof meta>
+
+export const LongRecap: Story = { args: { recap: LONG_TOPIC_UPDATES_RECAP } }
 
 // 32 rows show five to a page under carl's recap, with the page buttons under them
 export const FullWeek: Story = {}

@@ -111,9 +111,9 @@ export const TOPIC_UPDATES_LIST_ELEMENTS: TopicUpdatesListElements = {
 	),
 	RecapSkeleton: () => <TopicUpdatesRecapSkeleton {...TOPIC_UPDATES_SKELETON_ELEMENTS} />,
 	Recap: ({ children }) => (
-		<Text accessibilityLabel={children} className="mb-4 font-display font-normal leading-relaxed tracking-wide">
+		<View className="mb-4">
 			<WordByWordText>{children}</WordByWordText>
-		</Text>
+		</View>
 	),
 	WindowPicker: ({ label, children }) => (
 		<View accessibilityLabel={label} className="flex-row items-center gap-1">

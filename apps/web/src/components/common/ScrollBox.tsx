@@ -16,12 +16,14 @@ export function ScrollBox({
 	children,
 	copyMarkdown,
 	scrollToTopOn,
+	shouldShowBorderOnOverflow = false,
 	className,
 	boxClassName,
 }: {
 	children: React.ReactNode
 	copyMarkdown?: string
 	scrollToTopOn?: unknown
+	shouldShowBorderOnOverflow?: boolean
 	// the scrolling element's own classes, for a caller that bounds its height
 	className?: string
 	// the bordered box's classes, for a caller that lets the box shrink
@@ -36,11 +38,30 @@ export function ScrollBox({
 		scrollBoxRef.current?.scrollTo({ top: 0 })
 	}, [scrollToTopOn])
 	return (
-		<div className={cn("group border-primary/50 relative rounded-md border", boxClassName)}>
+		<div
+			className={cn(
+				"group relative rounded-md",
+				shouldShowBorderOnOverflow ? "-mx-2" : "border border-primary/50",
+				boxClassName,
+			)}
+		>
+			{/* draw the frame outside the measured text so it cannot create its own overflow */}
+			{shouldShowBorderOnOverflow && tabIndex === 0 && (
+				<div
+					aria-hidden="true"
+					className="pointer-events-none absolute inset-x-0 -inset-y-1 rounded-md border border-primary/50"
+				/>
+			)}
 			<div
 				ref={scrollBoxRef}
 				tabIndex={tabIndex}
-				className={cn("max-h-72 overflow-y-auto p-2", HIGHLIGHT_SCROLLBAR_CLASS, SCROLL_REGION_FOCUS_CLASS, className)}
+				className={cn(
+					"overflow-y-auto",
+					shouldShowBorderOnOverflow ? "px-2" : "max-h-72 p-2",
+					HIGHLIGHT_SCROLLBAR_CLASS,
+					SCROLL_REGION_FOCUS_CLASS,
+					className,
+				)}
 			>
 				{children}
 			</div>

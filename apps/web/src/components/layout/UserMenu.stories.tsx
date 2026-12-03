@@ -56,9 +56,12 @@ export const Open: Story = {
 		await openUserMenu(context)
 		const home = await findVisibleByRole("link", { name: "Home" })
 		const topics = await findVisibleByRole("link", { name: "Topics" })
+		const specials = await findVisibleByRole("link", { name: "Specials" })
 		await expect(home).toHaveAttribute("href", "/")
 		await expect(home.nextElementSibling).toBe(topics)
-		await expect(topics.nextElementSibling?.className).toBe(MENU_DIVIDER_CLASS)
+		await expect(topics.nextElementSibling).toBe(specials)
+		await expect(specials).toHaveAttribute("href", "/specials")
+		await expect(specials.nextElementSibling?.className).toBe(MENU_DIVIDER_CLASS)
 		for (const dashboardPageName of ["Topic Specials", "Podcast Specials", "Team Specials"]) {
 			await findVisibleByRole("link", { name: dashboardPageName })
 		}

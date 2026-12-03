@@ -1,3 +1,4 @@
+import { cn } from "@carlnotes/nightshift/classNames"
 import { type ComponentRef, type ReactNode, useEffect, useRef, useState } from "react"
 import { Animated, type ScrollView as NativeScrollView, View } from "react-native"
 import { NativeViewGestureHandler, ScrollView } from "react-native-gesture-handler"
@@ -14,12 +15,14 @@ export function ScrollBox({
 	children,
 	copyMarkdown,
 	scrollToTopOn,
+	shouldShowBorderOnOverflow = false,
 	actions,
 	maxHeight = 288,
 }: {
 	children: ReactNode
 	copyMarkdown?: string
 	scrollToTopOn?: unknown
+	shouldShowBorderOnOverflow?: boolean
 	actions?: ReactNode
 	// the web's max-h-72 by default, or a caller's phone-width limit
 	maxHeight?: number
@@ -29,6 +32,7 @@ export function ScrollBox({
 	const scrollY = useRef(new Animated.Value(0)).current
 	const [viewportHeight, setViewportHeight] = useState(0)
 	const [contentHeight, setContentHeight] = useState(0)
+	const hasOverflow = viewportHeight > 0 && contentHeight > viewportHeight + 1
 
 	// reset when the caller opens different notes in the same box
 	// biome-ignore lint/correctness/useExhaustiveDependencies: the value triggers the reset through the ref
@@ -37,18 +41,29 @@ export function ScrollBox({
 		scrollY.setValue(0)
 	}, [scrollToTopOn, scrollY])
 	return (
-		<View className="relative shrink rounded-md border border-primary/50">
-			<NativeViewGestureHandler disallowInterruption>
+		<View
+			className={cn("relative shrink rounded-md", shouldShowBorderOnOverflow ? "-mx-2" : "border border-primary/50")}
+		>
+			{/* keep the frame outside the measurement and leave short notes to the page scroll */}
+			{shouldShowBorderOnOverflow && hasOverflow && (
+				<View pointerEvents="none" className="absolute inset-x-0 -inset-y-1 rounded-md border border-primary/50" />
+			)}
+			<NativeViewGestureHandler disallowInterruption={!shouldShowBorderOnOverflow || hasOverflow}>
 				<AnimatedScrollView
 					ref={scrollRef}
 					style={{ maxHeight }}
+					scrollEnabled={!shouldShowBorderOnOverflow || hasOverflow}
 					nestedScrollEnabled
 					showsVerticalScrollIndicator={false}
 					onLayout={(event) => setViewportHeight(event.nativeEvent.layout.height)}
 					onContentSizeChange={(_, height) => setContentHeight(height)}
 					onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: true })}
 					scrollEventThrottle={16}
-					contentContainerStyle={{ padding: 8, paddingRight: copyMarkdown && !actions ? 36 : 8 }}
+					contentContainerStyle={{
+						paddingVertical: shouldShowBorderOnOverflow ? 0 : 8,
+						paddingLeft: 8,
+						paddingRight: copyMarkdown && !actions ? 36 : 8,
+					}}
 				>
 					{children}
 				</AnimatedScrollView>

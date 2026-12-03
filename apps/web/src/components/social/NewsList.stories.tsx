@@ -9,6 +9,7 @@ import { PODCAST_STORY_FILM_EPISODE } from "@carlnotes/core/lib/podcastEpisodeSt
 import { TOPIC_POST_DISCUSSION_STORY } from "@carlnotes/core/lib/topicPostStories"
 import {
 	EMPTY_TOPIC_UPDATES_STORY_PAGE,
+	LONG_TOPIC_UPDATES_RECAP,
 	prepareRecentUpdatesVideoStory,
 	TOPIC_UPDATES_STORY_PAGE_WITH_VIDEO,
 	toTopicUpdatesStoryPage,
@@ -45,6 +46,8 @@ const meta = {
 
 export default meta
 type Story = StoryObj<typeof meta>
+
+export const LongRecap: Story = { args: { recap: LONG_TOPIC_UPDATES_RECAP } }
 
 // Open the Finding, then page through the week's numbered rows.
 export const FullWeek: Story = {

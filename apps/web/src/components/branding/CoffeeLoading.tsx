@@ -9,12 +9,12 @@ export function CoffeeLoading({ className }: { className?: string }) {
 	return (
 		<div
 			className={cn(
-				"coffee-loading text-muted-foreground font-display flex min-h-[50dvh] items-center justify-center gap-2 text-lg",
+				"coffee-loading text-foreground font-display flex min-h-[50dvh] items-center justify-center gap-2 text-lg/8",
 				className,
 			)}
 		>
-			<CoffeeMug className="size-5" />
-			Steeping…
+			<CoffeeMug className="size-[max(1.25rem,1lh)] shrink-0" />
+			<span className="shimmer-text relative top-0.5">Steeping…</span>
 		</div>
 	)
 }

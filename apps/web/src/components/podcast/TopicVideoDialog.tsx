@@ -23,7 +23,7 @@ const elements: TopicVideoDialogElements = {
 	playlist: {
 		...TOPIC_VIDEO_PLAYER_ELEMENTS,
 		Slot: ChapterPlaylistSlot,
-		Loading: () => <CoffeeLoading className="aspect-video w-full min-h-0 text-base" />,
+		Loading: () => <CoffeeLoading className="aspect-video w-full min-h-0" />,
 		Action: ({ label, onPress, disabled }) => (
 			<Button variant="outline" size="sm" aria-label={label} disabled={disabled} onClick={onPress}>
 				{label}
@@ -37,7 +37,7 @@ const elements: TopicVideoDialogElements = {
 		),
 	},
 	Player: TopicVideoPlayer,
-	Loading: () => <CoffeeLoading className="aspect-video w-full min-h-0 text-base" />,
+	Loading: () => <CoffeeLoading className="aspect-video w-full min-h-0" />,
 	Failure: ({ children }) => (
 		<p role="alert" className="text-sm text-destructive">
 			{children}

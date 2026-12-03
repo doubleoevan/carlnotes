@@ -190,16 +190,26 @@ describe.skipIf(Bun.env.PLATFORM_DASHBOARD_BROWSER_TEST !== "1")("public routes 
 				await requested.promise
 				expect(await top()).toBe(before)
 				note.resolve()
-				await p.locator("p.news-note-space").waitFor()
-				expect(await p.locator("p.news-note-space").textContent()).toBe(recap)
+				const summary = p.locator(".news-note")
+				await summary.waitFor()
+				expect(await summary.textContent()).toBe(recap)
 				expect(await top()).toBe(before)
 
-				// A reader who enlarges the text can focus the overflowing recap and scroll it with the keyboard.
-				await p.addStyleTag({ content: "p.news-note-space { max-width: 12ch; }" })
-				const scrollableRecap = p.locator('p.news-note-space[tabindex="0"]')
+				// only an overflowing note gets a frame and a keyboard stop
+				const frame = p.locator('[aria-hidden="true"]:has(+ .news-note)')
+				const style = await p.addStyleTag({ content: ".news-note { max-width: 12ch; }" })
+				const scrollableRecap = p.locator('.news-note[tabindex="0"]')
 				await scrollableRecap.focus({ timeout: 3000 })
+				expect(await frame.isVisible()).toBe(true)
+				expect(await summary.evaluate((element) => element.classList.contains("scrollbar-highlight"))).toBe(true)
 				await p.keyboard.press("End")
-				await p.waitForFunction(() => (document.querySelector("p.news-note-space")?.scrollTop ?? 0) > 0)
+				await p.waitForFunction(() => (document.querySelector(".news-note")?.scrollTop ?? 0) > 0)
+				expect(await top()).toBe(before)
+
+				// allow the whole note to fit again without changing the space above the first row
+				await style.evaluate((element) => element.parentNode?.removeChild(element))
+				await frame.waitFor({ state: "detached", timeout: 3000 })
+				expect(await summary.getAttribute("tabindex")).toBeNull()
 				expect(await top()).toBe(before)
 			} finally {
 				scripts.resolve()

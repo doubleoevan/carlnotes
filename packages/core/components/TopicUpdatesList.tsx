@@ -69,7 +69,7 @@ export type TopicUpdatesListElements = {
 		children: ReactNode
 	}>
 	RecapSkeleton: ComponentType
-	Recap: ComponentType<{ children: string; wasPending?: boolean }>
+	Recap: ComponentType<{ children: string; shouldReserveSpace?: boolean }>
 	WindowPicker: ComponentType<{ label: string; children: ReactNode }>
 	WindowOption: ComponentType<{ isSelected: boolean; onSelect: () => void; children: ReactNode }>
 	List: ComponentType<{ children: ReactNode }>
@@ -241,7 +241,7 @@ function TopicUpdatesNote({
 	)
 	const note = recap ?? query.data
 	if (note) {
-		return <Recap wasPending={needsNote}>{note}</Recap>
+		return <Recap shouldReserveSpace={needsNote}>{note}</Recap>
 	}
 	return needsNote && !hasFailed && (!page || (page.total > 0 && query.isPending)) ? <RecapSkeleton /> : null
 }
