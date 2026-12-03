@@ -65,7 +65,8 @@ export function PlaceMap({ data, playFormat, seriesColors, onPointFocus }: Dashb
 	// the map's width and its region's longitude span, which give its zoom, and the view the switch picked
 	const [mapWidth, setMapWidth] = useState(WORLD_TILE_SIZE)
 	const [region, setRegion] = useState(STARTING_REGION)
-	const zoom = toZoom(region.longitudeDelta, mapWidth)
+	const shouldShowPlaceList = Platform.OS === "android" && Constants.expoConfig?.extra?.isGoogleMapsOnAndroid === false
+	const zoom = shouldShowPlaceList ? null : toZoom(region.longitudeDelta, mapWidth)
 	const [mapType, setMapType] = useState<MapType>("standard")
 
 	// a zoom button halves or doubles the region's span around its center
@@ -79,6 +80,25 @@ export function PlaceMap({ data, playFormat, seriesColors, onPointFocus }: Dashb
 
 	// the pins at the zoom, each at its size
 	const mapPins = useMemo(() => toDashboardMapPins(data, zoom), [data, zoom])
+
+	// Android's map SDK cannot mount without its build-time key. Each place still opens its detail sheet.
+	if (shouldShowPlaceList) {
+		if (mapPins.length === 0) {
+			return <Text className="text-center text-lg text-muted-foreground">No places to show yet.</Text>
+		}
+		return (
+			<View className="gap-2">
+				{mapPins.map(({ key, point }) => {
+					const label = [point.title, ...toDashboardCountLines(point.counts, playFormat, "visit")].join(" · ")
+					return (
+						<Button key={key} accessibilityLabel={label} variant="outline" onPress={() => onPointFocus(point)}>
+							<Text>{label}</Text>
+						</Button>
+					)
+				})}
+			</View>
+		)
+	}
 
 	// the map in the app's color mode, keyed by it so Google restyles, starting where the reader left it
 	return (

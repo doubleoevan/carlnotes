@@ -1,6 +1,7 @@
 import { authClient } from "@carlnotes/client/authClient"
 import { toSessionAvatarVersion } from "@carlnotes/contracts/avatars"
 import { isAdminRole } from "@carlnotes/contracts/enums"
+import { toPlatformDashboardWindow } from "@carlnotes/contracts/platformDashboard"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { useLocation } from "@tanstack/react-router"
 import { useState } from "react"
@@ -90,6 +91,16 @@ export function Header() {
 									className={menuLinkClassName(pathname, "/topics")}
 								>
 									Topics
+								</AnchorLink>
+								<AnchorLink
+									href="/specials"
+									aria-current={toPlatformDashboardWindow(pathname) ? "page" : undefined}
+									className={menuLinkClassName(
+										toPlatformDashboardWindow(pathname) ? "/specials" : pathname,
+										"/specials",
+									)}
+								>
+									Specials
 								</AnchorLink>
 								<AnchorLink
 									href="/plans"

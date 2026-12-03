@@ -24,7 +24,7 @@ import {
 import { lazy, Suspense, useMemo, useState } from "react"
 import { useColorMode } from "@/hooks/useColorMode"
 import { useIsVisible } from "@/hooks/useIsVisible"
-import { SKELETON_SHAPE_CLASS } from "@/lib/styleClasses"
+import { ChartPlaceholder } from "./dashboardElements"
 import { POINT_DETAIL_ELEMENTS } from "./pointDetailElements"
 
 // the outline map's code, loaded only for a site without Google Maps
@@ -72,7 +72,7 @@ const MAP_FILL_STYLE = { width: "100%", height: "100%" }
 
 // the map's box as a loading shape
 function MapPlaceholder() {
-	return <div className={SKELETON_SHAPE_CLASS} style={DASHBOARD_MAP_BOX} />
+	return <ChartPlaceholder chartName="map" />
 }
 
 // the Google map with its settings, both set

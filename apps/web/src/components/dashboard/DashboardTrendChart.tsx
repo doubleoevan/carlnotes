@@ -33,6 +33,7 @@ type PinnedDay = { trend: DashboardTrend; dayPoint: DashboardPoint; nearestLineK
  */
 export function DashboardTrendChart({
 	data,
+	showPointMarkers = false,
 	playFormat,
 	seriesColors,
 	onItemPress,
@@ -47,7 +48,7 @@ export function DashboardTrendChart({
 	const option = useMemo(
 		(): EChartsCoreOption => ({
 			grid: { left: 8, right: 16, top: 16, bottom: 8, outerBoundsMode: "same", outerBoundsContain: "axisLabel" },
-			xAxis: { type: "category", data: data.days.map(toDashboardDayLabel), boundaryGap: false },
+			xAxis: { type: "category", data: data.days.map(toDashboardDayLabel), boundaryGap: showPointMarkers },
 			yAxis: { type: "value", minInterval: 1 },
 			tooltip: {
 				trigger: "axis",
@@ -67,7 +68,7 @@ export function DashboardTrendChart({
 					type: "line",
 					name: line.title,
 					data: line.counts,
-					showSymbol: false,
+					showSymbol: showPointMarkers,
 					symbolSize: 8,
 					lineStyle: { width: 2, color },
 					itemStyle: { color },
@@ -75,7 +76,7 @@ export function DashboardTrendChart({
 				}
 			}),
 		}),
-		[data, playFormat, seriesColors],
+		[data, playFormat, seriesColors, showPointMarkers],
 	)
 
 	// a hover highlights the line nearest the pointer, a click pins its day, and leaving the chart clears the highlight

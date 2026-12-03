@@ -7,7 +7,6 @@ import { type DbTransaction, db, isUniqueViolation } from "@carlnotes/db"
 import { assertPersonalSourcesConverted, lockPersonalSourcesTopic } from "@carlnotes/db/personalSourcesLocks"
 import { deletePodcastFeedCache } from "@carlnotes/db/podcastFeedCache"
 import { podcastEpisodeChapters, podcastEpisodes } from "@carlnotes/db/schema/podcast"
-import { findings } from "@carlnotes/db/schema/scans"
 import { topics } from "@carlnotes/db/schema/topics"
 import { releasePodcastEpisodeSharedComments } from "@carlnotes/db/sharedComments"
 import { clearStatusReads } from "@carlnotes/db/statusReadCaches"
@@ -18,11 +17,13 @@ import { tracePodcastEpisodeRecording } from "@carlnotes/models/telemetry"
 import { appBaseUrl } from "@carlnotes/server/appUrl"
 import { reportError } from "@carlnotes/server/monitoring"
 import { runWithRetries } from "@carlnotes/server/retry"
-import { and, eq, inArray, max, ne } from "drizzle-orm"
+import { and, eq, max, ne } from "drizzle-orm"
+import { rebuildPlatformDashboard } from "../dashboardRebuild"
 import { notifyIndexNow } from "../indexNow"
 import { savePodcastEpisodeVector } from "../meanVectors"
 import type { PlannedFinding } from "./planPodcastEpisode"
 import type { EncodedPodcastEpisode } from "./podcastEpisodeAudio"
+import { toPodcastEpisodeChapterRows } from "./podcastEpisodeChapterRows"
 import { toChapterTurns, toRecordedPodcastEpisodeScript } from "./podcastEpisodeScript"
 import { markPodcastEpisodesRemoved, toPodcastEpisodeAudioKeys } from "./removePodcastEpisode"
 
@@ -44,12 +45,12 @@ export type PublishPodcastEpisodeOptions = {
 type FailPodcastEpisodeOptions = { podcastEpisodeId: string; reason: string }
 
 // what one publish attempt writes. the Topic, the Podcast Episode, the script of its recorded chapters,
-// its chapter rows, its stored audio, and the publish time
+// its planned Findings, its stored audio, and the publish time
 type SavePodcastEpisodeAsPublishedOptions = {
 	topicId: string
 	podcastEpisodeId: string
 	podcastEpisodeScript: PodcastEpisodeScript
-	podcastEpisodeChapterRows: (typeof podcastEpisodeChapters.$inferInsert)[]
+	plannedFindings: PlannedFinding[]
 	encodedPodcastEpisode: EncodedPodcastEpisode
 	publishedAt: Date
 	// whether the Podcast Episode is short, which replaces the Topic's earlier short ones
@@ -60,7 +61,12 @@ type SavePodcastEpisodeAsPublishedOptions = {
 
 // what a saved publish took. its episode number, the audio keys the publish deletes: the recorded chapters'
 // audio and the replaced short Podcast Episodes' audio, and the users that the replaced ones' comments mentioned
-type SavedPodcastEpisode = { podcastEpisodeNumber: number; audioKeysToDelete: string[]; mentionedUserIds: string[] }
+type SavedPodcastEpisode = {
+	hasReplacedEpisodes: boolean
+	podcastEpisodeNumber: number
+	audioKeysToDelete: string[]
+	mentionedUserIds: string[]
+}
 
 // the Topic whose short Podcast Episodes a publish replaces, and the published Podcast Episode that stays
 type ReplaceShortPodcastEpisodesOptions = { transaction: DbTransaction; topicId: string; podcastEpisodeId: string }
@@ -116,18 +122,12 @@ export async function publishPodcastEpisode({
 
 	// save the Podcast Episode as published. if another publish of the Topic just took the episode number,
 	// the unique index rejects the save and the next attempt takes the next episode number
-	const podcastEpisodeChapterRows = await toPodcastEpisodeChapterRows({
-		podcastEpisodeId,
-		podcastEpisodeScript: recordedScript,
-		plannedFindings,
-		encodedPodcastEpisode,
-	})
 	const publishedAt = new Date()
 	const savePodcastEpisodeAsPublishedOptions = {
 		topicId: podcastEpisode.topicId,
 		podcastEpisodeId,
 		podcastEpisodeScript: recordedScript,
-		podcastEpisodeChapterRows,
+		plannedFindings,
 		encodedPodcastEpisode,
 		publishedAt,
 		isShort: podcastEpisode.isShort,
@@ -156,6 +156,7 @@ export async function publishPodcastEpisode({
 	// the short Podcast Episodes that this one replaced, now that the publish has committed. clear the cached unseen
 	// Comment Mentions that the replaced ones' comments held
 	const { podcastEpisodeNumber, audioKeysToDelete, mentionedUserIds } = savedPodcastEpisode
+	await rebuildPlatformDashboard(savedPodcastEpisode.hasReplacedEpisodes)
 	await deleteStoredObjects(audioKeysToDelete)
 	await clearUnseenCommentMentions(mentionedUserIds)
 
@@ -243,48 +244,6 @@ async function deleteStoppedRecordingAudio(status: string | undefined, recordedA
 	}
 }
 
-// the chapter rows of a publish. each script chapter with its Finding's Resource and source url, and its times
-async function toPodcastEpisodeChapterRows({
-	podcastEpisodeId,
-	podcastEpisodeScript,
-	plannedFindings,
-	encodedPodcastEpisode,
-}: Pick<PublishPodcastEpisodeOptions, "podcastEpisodeId" | "plannedFindings" | "encodedPodcastEpisode"> & {
-	podcastEpisodeScript: PodcastEpisodeScript
-}): Promise<(typeof podcastEpisodeChapters.$inferInsert)[]> {
-	// the script's chapters in order
-	const scriptChapters = podcastEpisodeScript.segments.flatMap((segment) => segment.chapters)
-
-	// find which planned Findings are still stored.
-	// a chapter of a Finding that a later Scan filtered out keeps only its Resource
-	const plannedFindingIds = plannedFindings.map((plannedFinding) => plannedFinding.findingId)
-	const keptFindingRows = await db
-		.select({ id: findings.id })
-		.from(findings)
-		.where(inArray(findings.id, plannedFindingIds))
-	const keptFindingIds = new Set(keptFindingRows.map((keptFindingRow) => keptFindingRow.id))
-
-	return scriptChapters.flatMap((scriptChapter, position) => {
-		// a chapter needs the Finding that it was planned from and the times that its audio plays at
-		const plannedFinding = plannedFindings.find(({ findingId }) => findingId === scriptChapter.findingId)
-		const chapterTime = encodedPodcastEpisode.chapterTimes[position]
-		if (!plannedFinding || !chapterTime) {
-			return []
-		}
-		return [
-			{
-				podcastEpisodeId,
-				position,
-				findingId: keptFindingIds.has(plannedFinding.findingId) ? plannedFinding.findingId : null,
-				resourceId: plannedFinding.resourceId,
-				title: scriptChapter.title,
-				sourceUrl: plannedFinding.sourceUrl,
-				...chapterTime,
-			},
-		]
-	})
-}
-
 // write the published row and its chapters in one transaction, with the replaced short Podcast Episodes removed.
 // return the episode number that the Podcast Episode took and the Podcast Episodes that it replaced, or null for a row
 // that is no longer recording, which writes nothing. the season is the publish time's UTC year, and the episode number
@@ -293,7 +252,7 @@ async function savePodcastEpisodeAsPublished({
 	topicId,
 	podcastEpisodeId,
 	podcastEpisodeScript,
-	podcastEpisodeChapterRows,
+	plannedFindings,
 	encodedPodcastEpisode,
 	publishedAt,
 	isShort,
@@ -335,7 +294,14 @@ async function savePodcastEpisodeAsPublished({
 			return null
 		}
 
-		// write the chapters if there are any
+		// Check the planned Findings again on each attempt, under the transaction that writes the chapters.
+		const podcastEpisodeChapterRows = await toPodcastEpisodeChapterRows({
+			transaction,
+			podcastEpisodeId,
+			podcastEpisodeScript,
+			plannedFindings,
+			encodedPodcastEpisode,
+		})
 		if (podcastEpisodeChapterRows.length > 0) {
 			await transaction.insert(podcastEpisodeChapters).values(podcastEpisodeChapterRows)
 		}
@@ -354,7 +320,12 @@ async function savePodcastEpisodeAsPublished({
 		)
 		const audioKeysToDelete = [...recordedChapterKeys, ...replacedObjectKeys]
 		await recordPendingObjectDeletions({ handle: transaction, objectKeys: audioKeysToDelete })
-		return { podcastEpisodeNumber, audioKeysToDelete, mentionedUserIds }
+		return {
+			hasReplacedEpisodes: replacedObjectKeys.length > 0,
+			podcastEpisodeNumber,
+			audioKeysToDelete,
+			mentionedUserIds,
+		}
 	})
 }
 

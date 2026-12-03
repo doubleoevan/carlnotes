@@ -1,5 +1,6 @@
 import { authClient } from "@carlnotes/client/authClient"
 import { isAdminRole } from "@carlnotes/contracts/enums"
+import { toPlatformDashboardWindow } from "@carlnotes/contracts/platformDashboard"
 import { toSessionProfileIdentity } from "@carlnotes/contracts/profiles"
 import { UserMenuItems as SharedUserMenuItems, type UserMenuElements } from "@carlnotes/core/components/UserMenuItems"
 import { useAllUpdateBadges, useUserMenuUpdateBadges } from "@carlnotes/core/hooks/useUpdateCounts"
@@ -86,6 +87,12 @@ function UserMenuItems({ onClose, onPlayTutorial }: { onClose: () => void; onPla
 			<>
 				<USER_MENU_ELEMENTS.Action label="Brew with Carl" onSelect={onPlayTutorial} />
 				<USER_MENU_ELEMENTS.Link label="Topics" href="/topics" isSelected={pathname === "/topics"} onSelect={onClose} />
+				<USER_MENU_ELEMENTS.Link
+					label="Specials"
+					href="/specials"
+					isSelected={!!toPlatformDashboardWindow(pathname)}
+					onSelect={onClose}
+				/>
 				<USER_MENU_ELEMENTS.Link label="What CarlNotes Is" href="/docs" isSelected={false} onSelect={onClose} />
 				<MenuDivider />
 				<MenuLink label="Log in" href="/sign-in" isSelected={false} onSelect={onClose} />

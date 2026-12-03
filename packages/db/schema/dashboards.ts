@@ -1,5 +1,11 @@
 // the dashboard snapshots: each Dashboard's data for one selection and one access level, built nightly
-import { date, jsonb, pgTable, text, uniqueIndex } from "drizzle-orm/pg-core"
+import type { DashboardSeries } from "@carlnotes/contracts/dashboards"
+import {
+	type PlatformDashboardSelection,
+	type PlatformDashboardSummary,
+	platformDashboardWindows,
+} from "@carlnotes/contracts/platformDashboard"
+import { date, integer, jsonb, pgTable, primaryKey, text, uniqueIndex } from "drizzle-orm/pg-core"
 import { dashboardAccessLevel, dashboardKind, primaryId, timestamps } from "./columns"
 
 // one Dashboard's data for one selection and one access level. the summary selection holds the strip, Carl's
@@ -33,4 +39,27 @@ export const dashboardSnapshots = pgTable(
 			table.accessLevel,
 		),
 	],
+)
+
+// Withdrawing a window clears its data and advances its durable generation.
+export const platformDashboardSnapshots = pgTable("platform_dashboard_snapshots", {
+	window: text("window", { enum: platformDashboardWindows }).primaryKey(),
+	generation: integer("generation").notNull().default(0),
+	day: date("day"),
+	contentHash: text("content_hash"),
+	summary: jsonb("summary").$type<PlatformDashboardSummary>(),
+	series: jsonb("series").$type<Record<PlatformDashboardSelection, DashboardSeries>>(),
+	paragraphInputHash: text("paragraph_input_hash"),
+	paragraph: text("paragraph"),
+})
+
+// A withdrawal advances the generation even when the subject has no snapshots yet.
+export const dashboardSnapshotGenerations = pgTable(
+	"dashboard_snapshot_generations",
+	{
+		dashboardKind: dashboardKind("dashboard_kind").notNull(),
+		subjectId: text("subject_id").notNull(),
+		generation: integer("generation").notNull().default(1),
+	},
+	(table) => [primaryKey({ columns: [table.dashboardKind, table.subjectId] })],
 )

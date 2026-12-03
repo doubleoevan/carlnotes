@@ -1,0 +1,40 @@
+/* Reserve the recap before hydration. At larger type sizes the whole note remains available to scroll. */
+@media (scripting: enabled) {
+	.news-note-space {
+		block-size: 4.875rem;
+		overflow: auto;
+		overflow-wrap: anywhere;
+	}
+	@media (max-width: 48rem) {
+		.news-note-space {
+			block-size: 8.125rem;
+		}
+	}
+}
+.dashboard-note-space {
+	block-size: 4.875rem;
+}
+.pending-summary-note::before,
+.pending-summary-note::after {
+	content: "";
+	display: block;
+	height: 0.875rem;
+	margin-block: 0.375rem 0.5rem;
+	border-radius: var(--radius-sm);
+	background-color: color-mix(in oklab, var(--muted-foreground) 20%, transparent);
+}
+.pending-summary-note::after {
+	width: 66.6667%;
+}
+.dashboard-note-space::before {
+	width: 100%;
+	box-shadow: 0 1.625rem color-mix(in oklab, var(--muted-foreground) 20%, transparent);
+}
+.dashboard-note-space::after {
+	margin-block-start: 2.375rem;
+}
+@media (scripting: none) {
+	.pending-summary-note {
+		display: none;
+	}
+}

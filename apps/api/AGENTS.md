@@ -881,3 +881,6 @@ pauses its own Redis container while revoking membership.
 The signed-in home, profile and Team each expose a `topic-updates` route. In `news/`, `recentUpdatesVideoRoute.ts` checks the signed window for a Play press, job status, chapter starts, captions and private media. A pending response carries the job status. Once playback is available, the response includes the chapters and their recording credits up to the ten-minute cut. The API and recording worker share the authorized chapter selection in `packages/db/recentUpdatesVideo.ts`.
 
 The profile and Team note at `GET /api/topic-updates/recap` reads the visible first page of the selected window before reusing a note for its reader and subjects.
+
+`dashboard/platformDashboardRoute.ts` serves `/api/platform-dashboard/:window/page` and `/api/platform-dashboard/:window/:selection`. Both read the public snapshot for Week or Day. The page read returns the paragraph, head, and Topics series together. `edgeCache.ts` tags both public paths and their reads by window.
+`team/userTeams.ts` creates the default Team for a new account.

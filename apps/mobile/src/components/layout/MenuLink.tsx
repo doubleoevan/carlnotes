@@ -30,6 +30,7 @@ import { Text } from "@/components/primitives/text"
 const MENU_ICONS = {
 	Home,
 	Topics: Coffee,
+	Specials: DASHBOARD_PAGE_ICONS.topicDashboard,
 	Teams: Users,
 	Activity,
 	Account: User,

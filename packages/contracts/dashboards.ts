@@ -159,7 +159,7 @@ const dashboardPin = z.object({
 export type DashboardPin = z.infer<typeof dashboardPin>
 
 // every chart's data for one selection: the top ten bars, the pie, the trend per range, the words, and the pins
-const dashboardSeries = z.object({
+export const dashboardSeries = z.object({
 	bars: z.array(dashboardBar),
 	slices: z.array(dashboardSlice),
 	trends: z.record(z.string(), dashboardTrend),

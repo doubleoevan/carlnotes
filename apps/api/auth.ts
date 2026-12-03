@@ -42,7 +42,7 @@ import {
 } from "./authHooks"
 import { userBudgetCents } from "./authorization"
 import { verifyGateToken } from "./signupGate"
-import { saveDefaultUserTeam } from "./team/teams"
+import { saveDefaultUserTeam } from "./team/userTeams"
 import { authIpAddressOptions } from "./trustedProxies"
 import { saveDefaultUsername, toAssignedUsername, toFreeUsernames } from "./usernames"
 

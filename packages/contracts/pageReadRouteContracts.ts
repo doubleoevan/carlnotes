@@ -1,5 +1,6 @@
 // the page read routes the app reaches: a profile's, a topic's, a podcast episode's, and a Topic Post's, each with its
 // head and its first screen
+
 import type { ApiRouteContract } from "./apiRouteContracts"
 import {
 	podcastEpisodePageRead,
@@ -8,10 +9,17 @@ import {
 	topicPageRead,
 	topicPostPageRead,
 } from "./pageReads"
+import { platformDashboardPageRead, platformDashboardParam } from "./platformDashboard"
 import { idParam, podcastEpisodePageParam, topicPageReadQuery, userIdParam } from "./routeShapes"
 
 // the entries, in client function order
 export const pageReadRouteContracts: Record<string, ApiRouteContract> = {
+	"pageReadClient.fetchPlatformDashboardPage": {
+		method: "GET",
+		path: "/api/platform-dashboard/:window/page",
+		params: platformDashboardParam,
+		response: platformDashboardPageRead,
+	},
 	"pageReadClient.fetchProfilePageRead": {
 		method: "GET",
 		path: "/api/profiles/:userId/page",

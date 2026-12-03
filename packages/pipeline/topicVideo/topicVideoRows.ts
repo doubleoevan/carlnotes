@@ -16,6 +16,7 @@ import {
 import { TOPIC_VIDEO_DOLLARS_PER_MINUTE } from "@carlnotes/models/budget"
 import { reportError } from "@carlnotes/server/monitoring"
 import { and, eq, inArray, lt, ne, type SQL } from "drizzle-orm"
+import { rebuildPlatformDashboard } from "../dashboardRebuild"
 import { recordReplacedImageDeletions } from "../topicImages/topicImageRenders"
 import { checkTopicVideoImage, checkVideoSceneSources, type VideoSceneSource } from "./topicVideoImageCheck"
 
@@ -199,6 +200,7 @@ export async function saveTopicVideoReady(renderedFilm: SaveTopicVideoReadyOptio
 		await clearPendingObjectDeletions(toFilmStoredKeys(renderedFilm.objectKeys), transaction)
 		renderedFilm.signal?.throwIfAborted()
 	})
+	await rebuildPlatformDashboard(false)
 	await clearStatusReads("topicVideo", podcastEpisodeId)
 }
 

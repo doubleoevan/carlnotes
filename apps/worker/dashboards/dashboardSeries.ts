@@ -38,6 +38,7 @@ type ToDashboardSeriesOptions = {
 	itemCounts: DashboardItemCounts[]
 	isFindingSelection: boolean
 	lastCompletedDay: string
+	ranges?: readonly number[]
 }
 
 // the key and the title of the slice and the line that hold every finding past the top ten
@@ -58,6 +59,7 @@ export function toDashboardSeries({
 	itemCounts,
 	isFindingSelection,
 	lastCompletedDay,
+	ranges = dashboardRangeDays,
 }: ToDashboardSeriesOptions): DashboardSeries {
 	const countedItems = itemCounts
 		.filter(({ count }) => count > 0)
@@ -73,7 +75,7 @@ export function toDashboardSeries({
 		bars,
 		slices: toSlices(shownItems, foldedItems),
 		trends: Object.fromEntries(
-			dashboardRangeDays.map((rangeDays) => [
+			ranges.map((rangeDays) => [
 				String(rangeDays),
 				toTrend({ shownItems, foldedItems, points: toRangePoints(lastCompletedDay, rangeDays) }),
 			]),

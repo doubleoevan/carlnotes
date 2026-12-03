@@ -144,6 +144,7 @@ function CafeMenuIcon({ className }: { className?: string }) {
 const MENU_ICONS = {
 	Home,
 	Topics: Coffee,
+	Specials: DASHBOARD_PAGE_ICONS.topicDashboard,
 	Café: CafeMenuIcon,
 	Teams: Users,
 	Activity,

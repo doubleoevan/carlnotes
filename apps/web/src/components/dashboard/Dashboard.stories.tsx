@@ -49,7 +49,7 @@ export const TopicDashboard: Story = {
 	},
 }
 
-/** Podcast Dashboard, whose charts switch between Podcasts, Films, and Both. */
+/** Podcast Dashboard, whose charts switch between Podcast episodes, Films, and Both. */
 export const PodcastDashboard: Story = {
 	args: { dashboardKind: "podcastDashboard", initialDashboard: STORY_PODCAST_DASHBOARD },
 	play: async ({ canvasElement }) => {

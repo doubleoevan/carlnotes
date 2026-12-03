@@ -12,6 +12,7 @@ export type DashboardParagraphCase = {
 	summary: DashboardSummary
 	lastPeriodCount: number
 	priorPeriodCount: number
+	rankedTitle?: string
 	places: DashboardParagraphCasePlace[]
 	rubric?: string
 }
@@ -27,6 +28,7 @@ export const DASHBOARD_PARAGRAPH_CASES: DashboardParagraphCase[] = [
 			topicPostCount: 3,
 			viewerCount: 1840,
 		},
+		rankedTitle: "Coffee Beyond Earth",
 		lastPeriodCount: 420,
 		priorPeriodCount: 260,
 		places: [
@@ -46,6 +48,7 @@ export const DASHBOARD_PARAGRAPH_CASES: DashboardParagraphCase[] = [
 			podcastPlayCount: 900,
 			filmPlayCount: 140,
 		},
+		rankedTitle: "Night Train",
 		lastPeriodCount: 70,
 		priorPeriodCount: 110,
 		places: [{ country: "GB" }, { country: "CA" }],
@@ -63,6 +66,7 @@ export const DASHBOARD_PARAGRAPH_CASES: DashboardParagraphCase[] = [
 	},
 	{
 		description: "a team page names its members and at most three places",
+		rankedTitle: "The Midnight Coffee Club",
 		summary: {
 			dashboardKind: "teamDashboard",
 			topicCount: 9,

@@ -10,12 +10,12 @@ import {
 	type DashboardSlice,
 	type DashboardTrend,
 	type DashboardWord,
+	dashboardPlayFormats,
 	dashboardRangeDays,
-	type ViewItemKind,
 } from "@carlnotes/contracts/dashboards"
+import { platformDashboardSelections } from "@carlnotes/contracts/platformDashboard"
 import { toCountLabel, toDotSeparatedText } from "@carlnotes/contracts/text"
-import { VIEWER_COUNT_LABEL } from "@carlnotes/contracts/viewerCounts"
-import type { ComponentType, ReactElement } from "react"
+import type { ComponentType, ReactElement, ReactNode } from "react"
 import { type DashboardCount, sumDashboardCounts } from "./dashboardCounts"
 import { toMonthDayLabel } from "./labels"
 
@@ -29,7 +29,7 @@ export const DASHBOARD_CHART_TITLES: Record<DashboardChartName, string> = {
 	pie: "Slices",
 	wordCloud: "Poetry",
 	trend: "Performance",
-	map: VIEWER_COUNT_LABEL,
+	map: "Locations",
 }
 
 // the emoji after a chart's section title, which assistive tech skips
@@ -62,27 +62,30 @@ export const DASHBOARD_PIE_RADII = { inner: 45, outer: 80 }
 // one choice of a chart's control or the team dropdown, with the team's avatar beside a team's name
 export type DashboardChoice<Value extends string> = { value: Value; label: string; icon?: ReactElement }
 
-// the props of each app's select: its accessible label, the chosen value, the choices, what choosing one does, and
-// whether it is highlighted in the primary color
+// The window picker uses a plain trigger, the Team picker a highlighted one, and chart pickers the default.
 export type DashboardSelectProps = {
 	label: string
 	value: string
 	choices: DashboardChoice<string>[]
 	onChange: (value: string) => void
-	isHighlighted?: boolean
+	triggerVariant?: "highlighted" | "plain"
 }
 
-// the item kinds a Topic or Team Dashboard chart switches between, and the formats a Podcast Dashboard chart does
-const VIEW_ITEM_KIND_CHOICES: DashboardChoice<ViewItemKind>[] = [
-	{ value: "finding", label: "Findings" },
-	{ value: "topic", label: "Topics" },
-	{ value: "topicPost", label: "Posts" },
-]
-const PLAY_FORMAT_CHOICES: DashboardChoice<DashboardPlayFormat>[] = [
-	{ value: "audio", label: "Podcasts" },
-	{ value: "video", label: "Films" },
-	{ value: "both", label: "Both" },
-]
+// All Specials pages use the same labels, with each page's own choices and order.
+const selectionLabels: Record<DashboardChartSelection, string> = {
+	topic: "Topics",
+	finding: "Findings",
+	topicPost: "Posts",
+	video: "Films",
+	audio: "Podcast episodes",
+	both: "Both",
+}
+function toDashboardChoice(value: DashboardChartSelection): DashboardChoice<DashboardChartSelection> {
+	return { value, label: selectionLabels[value] }
+}
+const VIEW_ITEM_KIND_CHOICES = (["finding", "topic", "topicPost"] as const).map(toDashboardChoice)
+const PLAY_FORMAT_CHOICES = dashboardPlayFormats.map(toDashboardChoice)
+export const PLATFORM_DASHBOARD_CHOICES = platformDashboardSelections.map(toDashboardChoice)
 
 // the trend's range choices
 export const DASHBOARD_RANGE_CHOICES: DashboardChoice<string>[] = dashboardRangeDays.map((rangeDays) => ({
@@ -114,6 +117,8 @@ type DashboardTrendDayLine = Omit<DashboardItemLine, "line" | "color"> & { color
 // turn, opening an item's page, and the point a tap focuses
 export type DashboardChartProps<Data> = {
 	data: Data
+	rankedLinks?: ReactNode
+	showPointMarkers?: boolean
 	playFormat: DashboardPlayFormat | null
 	seriesColors: string[]
 	onItemPress: (path: string) => void

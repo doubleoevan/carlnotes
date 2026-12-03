@@ -1,6 +1,6 @@
 // the team every account gets: how it is named
 import { expect, test } from "bun:test"
-import { toUserTeamName } from "./teams"
+import { toUserTeamName } from "./userTeams"
 
 // the name reads as the person's own team
 test("a user's team is named for them", () => {

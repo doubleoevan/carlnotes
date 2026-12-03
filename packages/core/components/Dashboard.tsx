@@ -39,7 +39,12 @@ export type DashboardElements = DashboardChartRenderers & {
 	Section: ComponentType<{ value: DashboardChartName; title: string; titleEmoji?: string; children: ReactNode }>
 	Card: ComponentType<{ controls: ReactNode; paragraph?: ReactNode; children: ReactNode }>
 	EmptyCard: ComponentType<{ controls: ReactNode; paragraph?: ReactNode; height: number; children: string }>
-	LoadingCard: ComponentType<{ controls: ReactNode; paragraph?: ReactNode }>
+	LoadingCard: ComponentType<{
+		chartName: DashboardChartName
+		isSingleDay?: boolean
+		controls: ReactNode
+		paragraph?: ReactNode
+	}>
 	UpdatesTitle: ComponentType<{ children: string }>
 	Paragraph: ComponentType<{ children: string }>
 	ParagraphShape: ComponentType
@@ -251,7 +256,7 @@ function DashboardChartSection({
 			titleEmoji={DASHBOARD_CHART_TITLE_EMOJIS[chartName]}
 		>
 			{isLoading ? (
-				<LoadingCard controls={controls} paragraph={paragraph} />
+				<LoadingCard chartName={chartName} controls={controls} paragraph={paragraph} />
 			) : (
 				<DashboardChart
 					key={selection}
@@ -263,6 +268,7 @@ function DashboardChartSection({
 					controls={controls}
 					paragraph={paragraph}
 					dashboardProps={dashboardProps}
+					emptyText={dashboardKind === "podcastDashboard" ? "No plays yet." : "No visitors yet."}
 					onPointFocus={onPointFocus}
 				/>
 			)}
@@ -280,13 +286,19 @@ type DashboardChartProps = {
 	playFormat: DashboardPlayFormat | null
 	controls: ReactNode
 	paragraph?: ReactNode
-	dashboardProps: DashboardProps
+	emptyText: string
+	rankedLinks?: ReactNode
+	showPointMarkers?: boolean
+	dashboardProps: Pick<DashboardProps, "elements" | "seriesColors" | "onItemPress">
 	onPointFocus: (focusedPoint: FocusedPoint) => void
 }
 
 // one chart drawn by the app's renderer in its card, or its empty card at the chart's height in place of the card. the
 // map draws even with no pins, and a failed read shows its failure in the empty card for every chart
-function DashboardChart({
+export function DashboardChart({
+	emptyText,
+	rankedLinks,
+	showPointMarkers,
 	chartName,
 	series,
 	hasFailed,
@@ -299,7 +311,7 @@ function DashboardChart({
 }: DashboardChartProps) {
 	// the app's elements, and the failure line in place of any chart whose read failed, at the placeholder's height for
 	// the map
-	const { dashboardKind, seriesColors, onItemPress, elements } = dashboardProps
+	const { seriesColors, onItemPress, elements } = dashboardProps
 	const { BarChart, PieChart, WordCloud, TrendChart, PlaceMap, Card, EmptyCard } = elements
 	if (hasFailed) {
 		const height = chartName === "map" ? DASHBOARD_CHART_PLACEHOLDER_HEIGHT : DASHBOARD_CHART_HEIGHTS[chartName]
@@ -322,7 +334,7 @@ function DashboardChart({
 	if (chartName !== "map" && (!series || isChartEmpty(chartName, series, rangeDays))) {
 		return (
 			<EmptyCard controls={controls} paragraph={paragraph} height={DASHBOARD_CHART_HEIGHTS[chartName]}>
-				{dashboardKind === "podcastDashboard" ? "No plays yet." : "No visitors yet."}
+				{emptyText}
 			</EmptyCard>
 		)
 	}
@@ -330,10 +342,10 @@ function DashboardChart({
 	// each chart in its card
 	const trend = series?.trends[rangeDays]
 	const charts: Record<DashboardChartName, ReactNode> = {
-		bar: series && <BarChart data={series.bars} {...chartProps} />,
+		bar: series && <BarChart rankedLinks={rankedLinks} data={series.bars} {...chartProps} />,
 		pie: series && <PieChart data={series.slices} {...chartProps} />,
 		wordCloud: series && <WordCloud data={series.words} {...chartProps} />,
-		trend: trend && <TrendChart data={trend} {...chartProps} />,
+		trend: trend && <TrendChart showPointMarkers={showPointMarkers} data={trend} {...chartProps} />,
 		map: <PlaceMap data={series?.pins ?? []} {...chartProps} />,
 	}
 	return (

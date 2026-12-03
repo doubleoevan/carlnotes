@@ -1,3 +1,4 @@
+import type { DashboardSelectProps } from "@carlnotes/core/lib/dashboardCharts"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { Check, ChevronDown, type LucideIcon } from "lucide-react-native"
 import { type ComponentRef, isValidElement, type ReactElement, useRef, useState } from "react"
@@ -7,6 +8,7 @@ import { Button } from "@/components/primitives/button"
 import { Icon } from "@/components/primitives/icon"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/primitives/select"
 import { Text } from "@/components/primitives/text"
+import { PLAIN_PAGE_BUTTON_CLASS, PLAIN_PAGE_BUTTON_TEXT_CLASS } from "@/pageButtonClasses"
 import { Sheet } from "./Sheet"
 
 /**
@@ -19,7 +21,7 @@ export function ChoiceSelect({
 	isDisabled,
 	presentation = "dropdown",
 	numberOfLines,
-	isHighlighted,
+	triggerVariant,
 	isTriggerIconShown = true,
 	onChange,
 	onOpen,
@@ -38,8 +40,8 @@ export function ChoiceSelect({
 	isDisabled?: boolean
 	presentation?: "dropdown" | "sheet"
 	numberOfLines?: number
-	// whether the dropdown's trigger takes the primary fill, as a page's highlighted button
-	isHighlighted?: boolean
+	// Page controls use the plain or highlighted button fill. Other dropdowns use the standard field.
+	triggerVariant?: DashboardSelectProps["triggerVariant"]
 	// whether the trigger shows the selected choice's icon beside its label, or the label alone
 	isTriggerIconShown?: boolean
 	onChange: (value: string) => void
@@ -120,14 +122,24 @@ export function ChoiceSelect({
 		>
 			<SelectTrigger
 				accessibilityLabel={label}
-				className={cn("min-w-0 px-2", isHighlighted && "border-transparent bg-primary")}
-				iconClassName={isHighlighted ? "text-primary-foreground" : undefined}
+				className={cn(
+					"min-w-0 px-2",
+					triggerVariant === "plain" && PLAIN_PAGE_BUTTON_CLASS,
+					triggerVariant === "highlighted" && "border-transparent bg-primary",
+				)}
+				iconClassName={triggerVariant === "highlighted" ? "text-primary-foreground" : undefined}
 				onLayout={(event) => setTriggerWidth(event.nativeEvent.layout.width)}
 			>
 				{selectedOption && triggerIcon ? (
 					<ChoiceLabel {...selectedOption} numberOfLines={numberOfLines ?? selectedOption.numberOfLines} />
 				) : (
-					<SelectValue placeholder={label} className={isHighlighted ? "text-primary-foreground" : undefined} />
+					<SelectValue
+						placeholder={label}
+						className={cn(
+							triggerVariant === "plain" && PLAIN_PAGE_BUTTON_TEXT_CLASS,
+							triggerVariant === "highlighted" && "text-primary-foreground",
+						)}
+					/>
 				)}
 			</SelectTrigger>
 			<SelectContent

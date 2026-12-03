@@ -1,13 +1,17 @@
 // the web's elements for the shared Dashboard: the Activity page's accordion of sections with every one open,
 // table cards around the charts, and the small select and the radio buttons at each card's top right
 
+import { DASHBOARD_TOP_ITEM_COUNT } from "@carlnotes/contracts/dashboards"
 import type { DashboardElements } from "@carlnotes/core/components/Dashboard"
 import type { TeamDropdownElements } from "@carlnotes/core/components/TeamDropdown"
+import { toDashboardBarChartHeight, toDashboardChartSkeleton } from "@carlnotes/core/lib/dashboardChartSkeleton"
 import {
-	DASHBOARD_CHART_PLACEHOLDER_HEIGHT,
+	DASHBOARD_CHART_HEIGHTS,
+	type DashboardChartName,
 	type DashboardChartRenderers,
 	dashboardChartNames,
 } from "@carlnotes/core/lib/dashboardCharts"
+import { DASHBOARD_MAP_BOX } from "@carlnotes/core/lib/dashboardMapPins"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { Coffee } from "lucide-react"
 import { createContext, type ReactNode, use, useId } from "react"
@@ -17,7 +21,11 @@ import { WordByWordText } from "@/components/common/WordByWordText"
 import { Accordion } from "@/components/primitives/accordion"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/primitives/select"
 import { TableCard } from "@/components/table/TableCard"
-import { HIGHLIGHTED_SELECT_CLASS, SECTIONS_UNDER_AVATAR_HEADER_CLASS, SKELETON_SHAPE_CLASS } from "@/lib/styleClasses"
+import {
+	HIGHLIGHTED_SELECT_CLASS,
+	PLAIN_PAGE_BUTTON_CLASS,
+	SECTIONS_UNDER_AVATAR_HEADER_CLASS,
+} from "@/lib/styleClasses"
 
 /**
  * Returns the web's Dashboard elements with a chart renderer set.
@@ -76,12 +84,12 @@ const WEB_DASHBOARD_ELEMENTS: Omit<DashboardElements, keyof DashboardChartRender
 			</p>
 		</TableCard>
 	),
-	LoadingCard: ({ controls, paragraph }) => (
+	LoadingCard: ({ chartName, isSingleDay, controls, paragraph }) => (
 		<TableCard className="mb-2">
 			<CardControls>{controls}</CardControls>
 			{paragraph}
 			<div className="mt-3">
-				<ChartPlaceholder />
+				<ChartPlaceholder chartName={chartName} isSingleDay={isSingleDay} />
 			</div>
 		</TableCard>
 	),
@@ -98,21 +106,20 @@ const WEB_DASHBOARD_ELEMENTS: Omit<DashboardElements, keyof DashboardChartRender
 			<WordByWordText>{children}</WordByWordText>
 		</p>
 	),
-	ParagraphShape: () => (
-		<div aria-hidden="true" className="mt-3">
-			{PARAGRAPH_SHAPE_LINE_CLASSES.map((lineClass) => (
-				<div key={lineClass} className="flex h-[1.625rem] items-center">
-					<span className={cn(SKELETON_SHAPE_CLASS, "h-4", lineClass)} />
-				</div>
-			))}
-		</div>
-	),
+	ParagraphShape: () => <div aria-hidden="true" className="pending-summary-note dashboard-note-space mt-3" />,
 
 	// the small select at a card's top right, named for assistive tech, and the team dropdown highlighted in the primary
 	// color. a choice's icon shows in the list, and the button shows the chosen label alone
-	Select: ({ label, value, choices, onChange, isHighlighted }) => (
+	Select: ({ label, value, choices, onChange, triggerVariant }) => (
 		<Select value={value} onValueChange={onChange}>
-			<SelectTrigger size="sm" aria-label={label} className={isHighlighted ? HIGHLIGHTED_SELECT_CLASS : undefined}>
+			<SelectTrigger
+				size={triggerVariant === "plain" ? "default" : "sm"}
+				aria-label={label}
+				className={cn(
+					triggerVariant === "plain" && [PLAIN_PAGE_BUTTON_CLASS, "border-border hover:bg-card"],
+					triggerVariant === "highlighted" && HIGHLIGHTED_SELECT_CLASS,
+				)}
+			>
 				<SelectValue>{choices.find((choice) => choice.value === value)?.label}</SelectValue>
 			</SelectTrigger>
 			<SelectContent>
@@ -126,7 +133,7 @@ const WEB_DASHBOARD_ELEMENTS: Omit<DashboardElements, keyof DashboardChartRender
 		</Select>
 	),
 
-	// a podcast chart's Podcasts, Films, and Both as one row of radio buttons, the chosen one highlighted
+	// a podcast chart's Podcast episodes, Films, and Both as one row of radio buttons, the chosen one highlighted
 	RadioGroup: { Group: RadioButtonGroup, Option: RadioButton },
 }
 
@@ -137,7 +144,6 @@ export const WEB_TEAM_DROPDOWN_ELEMENTS: TeamDropdownElements = {
 }
 
 // the widths of the paragraph placeholder's lines, the last one short like a paragraph's end
-const PARAGRAPH_SHAPE_LINE_CLASSES = ["w-full", "w-11/12", "w-2/3"]
 
 // a card's controls, at its top right
 function CardControls({ children }: { children: ReactNode }) {
@@ -183,6 +189,57 @@ function RadioButton({ label, isSelected, onSelect }: { label: string; isSelecte
 /**
  * Shows a chart's placeholder while its code or its selection loads.
  */
-export function ChartPlaceholder() {
-	return <div className={SKELETON_SHAPE_CLASS} style={{ height: DASHBOARD_CHART_PLACEHOLDER_HEIGHT }} />
+export function ChartPlaceholder({
+	chartName,
+	barCount = DASHBOARD_TOP_ITEM_COUNT,
+	isSingleDay,
+	rankedLinks,
+}: {
+	chartName: DashboardChartName
+	barCount?: number
+	isSingleDay?: boolean
+	rankedLinks?: ReactNode
+}) {
+	// Reserve the final plot's footprint while the request or chart bundle loads.
+	const outline = toDashboardChartSkeleton(chartName, barCount, isSingleDay)
+	const style =
+		chartName === "map"
+			? DASHBOARD_MAP_BOX
+			: { height: chartName === "bar" ? toDashboardBarChartHeight(barCount) : DASHBOARD_CHART_HEIGHTS[chartName] }
+	return (
+		<>
+			{/* the chart outline for a browser that can draw the interactive chart */}
+			<div
+				data-chart-skeleton={chartName}
+				aria-hidden="true"
+				className="hidden text-muted-foreground/20 scripted:block motion-safe:animate-pulse"
+				style={style}
+			>
+				<svg
+					aria-hidden="true"
+					width="100%"
+					height="100%"
+					viewBox={outline.viewBox}
+					preserveAspectRatio={outline.preserveAspectRatio}
+				>
+					<path
+						d={outline.path}
+						strokeWidth={outline.strokeWidth}
+						stroke="currentColor"
+						strokeLinecap="round"
+						strokeLinejoin="round"
+						fill={outline.strokeWidth ? "none" : "currentColor"}
+					/>
+				</svg>
+			</div>
+			{/* the initial HTML keeps the linked rankings available without scripting */}
+			{rankedLinks ? (
+				<div className="scripted:hidden">{rankedLinks}</div>
+			) : (
+				<noscript>
+					<p className="text-sm text-muted-foreground">This chart requires JavaScript.</p>
+				</noscript>
+			)}
+		</>
+	)
 }

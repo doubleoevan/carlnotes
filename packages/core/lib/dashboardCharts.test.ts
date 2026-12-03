@@ -2,6 +2,9 @@
 // lines, and the series colors
 import { expect, test } from "bun:test"
 import {
+	DASHBOARD_CHART_TITLES,
+	PLATFORM_DASHBOARD_CHOICES,
+	toDashboardChoices,
 	toDashboardCountColors,
 	toDashboardCountLines,
 	toDashboardDayLabel,
@@ -11,6 +14,26 @@ import {
 	toDashboardWordCountLines,
 	toDashboardWordPoint,
 } from "./dashboardCharts"
+
+test("all Specials pages label the map Locations and share the Posts and Podcast episodes choices", () => {
+	// The public picker combines the item and media choices available on the subject pages.
+	expect(DASHBOARD_CHART_TITLES.map).toBe("Locations")
+	expect(PLATFORM_DASHBOARD_CHOICES.map(({ label }) => label)).toEqual([
+		"Topics",
+		"Findings",
+		"Posts",
+		"Films",
+		"Podcast episodes",
+	])
+	for (const kind of ["topicDashboard", "teamDashboard"] as const) {
+		expect(toDashboardChoices(kind).map(({ label }) => label)).toEqual(["Findings", "Topics", "Posts"])
+	}
+	expect(toDashboardChoices("podcastDashboard").map(({ label }) => label)).toEqual([
+		"Podcast episodes",
+		"Films",
+		"Both",
+	])
+})
 
 test("a trend day lists each line with a count that day, most first, keeping its color and Other's missing page, then its total", () => {
 	const trend = {

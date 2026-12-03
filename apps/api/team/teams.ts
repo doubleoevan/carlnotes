@@ -1,4 +1,3 @@
-import { toUsernameWithDigits } from "@carlnotes/contracts/usernames"
 import { type DbTransaction, db, isUniqueViolation } from "@carlnotes/db"
 import { canCreateTeamToday, loadUserAccess } from "@carlnotes/db/quotas"
 import { teamMembers, teams } from "@carlnotes/db/schema/teams"
@@ -6,8 +5,12 @@ import { teamTopics } from "@carlnotes/db/schema/teamTopics"
 import { subscriptions, topics } from "@carlnotes/db/schema/topics"
 import { clearUnseenCommentMentions, loadTopicMentionedUserIds } from "@carlnotes/db/unseenCommentMentions"
 import { clearVisitorPagesOfTopic, clearVisitorTeamPages } from "@carlnotes/db/visitorPageCaches"
-import { rebuildTopicDashboards, rebuildTopicDashboardsById } from "@carlnotes/pipeline/dashboardRebuild"
-import { and, eq, inArray, isNull, notInArray, sql } from "drizzle-orm"
+import {
+	rebuildDashboardsByTopicId,
+	rebuildPlatformDashboard,
+	rebuildTopicDashboardsById,
+} from "@carlnotes/pipeline/dashboardRebuild"
+import { and, eq, inArray, isNull, notInArray } from "drizzle-orm"
 import { isLeaderRole } from "../authorization"
 import { clearPages } from "../edgeCache"
 import { deletePodcastFeedToken } from "../podcast/podcastFeedTokens"
@@ -58,56 +61,6 @@ export async function createTeam(
 	await clearVisitorPagesOfTopic(...payload.topicIds)
 	await rebuildTopicDashboardsById(...payload.topicIds)
 	return { status: "created", teamId }
-}
-
-// the team every account gets, named after the person who holds it
-export function toUserTeamName(username: string): string {
-	return `Team ${username}`
-}
-
-/**
- * Create a default user team named after them, with them leading it. A user who already leads one keeps it.
- * Returns the team's id, or null if the name could not be settled.
- */
-export async function saveDefaultUserTeam(userId: string, username: string): Promise<string | null> {
-	const teamName = toUserTeamName(username)
-
-	// the team this user already leads by that name
-	const [existingTeam] = await db
-		.select({ teamId: teams.id })
-		.from(teams)
-		.innerJoin(teamMembers, eq(teamMembers.teamId, teams.id))
-		.where(
-			and(
-				sql`lower(${teams.name}) = lower(${teamName})`,
-				eq(teamMembers.userId, userId),
-				eq(teamMembers.role, "leader"),
-			),
-		)
-	if (existingTeam) {
-		return existingTeam.teamId
-	}
-
-	// the plain name first, then a digits variant for the rare case where someone else already holds it
-	return (await insertUserTeam(userId, teamName)) ?? (await insertUserTeam(userId, toUsernameWithDigits(teamName)))
-}
-
-// one attempt to add a team and its leader row, returning null if the name is already taken
-async function insertUserTeam(userId: string, teamName: string): Promise<string | null> {
-	const teamId = crypto.randomUUID()
-	try {
-		await db.transaction(async (transaction) => {
-			await transaction.insert(teams).values({ id: teamId, name: teamName })
-			await transaction.insert(teamMembers).values({ teamId, userId, role: "leader" })
-		})
-	} catch (error) {
-		// the case-insensitive unique index reports a name someone else already holds
-		if (isUniqueViolation(error)) {
-			return null
-		}
-		throw error
-	}
-	return teamId
 }
 
 /**
@@ -347,8 +300,12 @@ export async function removeTopicFromTeam(userId: string, teamId: string, topicI
 		clearVisitorPagesOfTopic(topicId),
 		clearVisitorTeamPages(teamId),
 		loadTopicMentionedUserIds(topicId).then(clearUnseenCommentMentions),
-		rebuildTopicDashboards({ ownerId: topic?.ownerId ?? userId, teamId }),
-		rebuildTopicDashboardsById(topicId),
+		rebuildDashboardsByTopicId({
+			topicIds: [topicId],
+			previousTopics: [{ ownerId: topic?.ownerId ?? userId, teamId }],
+			shouldDeleteSnapshots: true,
+			platformChanged: topic?.teamId === teamId,
+		}),
 	])
 	return true
 }
@@ -387,6 +344,9 @@ export async function updateTeam(
 	await clearVisitorTeamPages(teamId)
 	const isRenamed = payload.name !== undefined && payload.name !== storedTeam?.name
 	const isVisibilityChanged = payload.isPublic !== undefined && payload.isPublic !== storedTeam?.isPublic
+	if (isVisibilityChanged) {
+		await rebuildPlatformDashboard(!payload.isPublic)
+	}
 	if (isRenamed || isVisibilityChanged) {
 		await clearPages({
 			teamIds: isVisibilityChanged ? [teamId] : [],

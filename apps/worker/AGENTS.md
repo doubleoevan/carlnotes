@@ -375,3 +375,6 @@ For a new version 4 film, the video model can animate one eligible public Findin
 The Scan smoke test renders its model prompt samples through `scanPromptChecks.ts`.
 
 `workflows/recordRecentUpdatesVideo.ts` runs the two bookends on the episode-recording queue. Each activity resumes the paid recording after an upload or mix failure. If the database cannot save the speech, Temporal retains the known charge and retries its spend write with the original ID and time. If a worker dies before reporting the provider's result, the replacement closes the claim and the reel plays clips alone. The provider's cost for that interruption is unknown. The scheduled sweep deletes expired recording rows.
+
+`dashboards/platformDashboard.ts` builds Week and Day from fourteen completed UTC days of public views and accepted plays. `workflows/buildDashboardSnapshots.ts` also registers `buildPlatformDashboardWorkflow` on the Dashboard queue. Nightly builds may write a paragraph per window. Rebuild signals coalesce, refresh the counts and five chart series, and clear a paragraph whose inputs changed.
+The platform build retries a superseded nightly read and writes and purges only changed windows.

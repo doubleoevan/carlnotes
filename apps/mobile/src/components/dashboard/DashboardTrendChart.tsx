@@ -15,7 +15,7 @@ import { Karla_400Regular } from "@expo-google-fonts/karla"
 import { useFont } from "@shopify/react-native-skia"
 import { useRef } from "react"
 import { type GestureResponderEvent, Pressable, useWindowDimensions, View } from "react-native"
-import { CartesianChart, Line } from "victory-native"
+import { CartesianChart, Line, Scatter } from "victory-native"
 import { useColorMode } from "@/theme"
 
 // the day scale Victory reports for the trend's plot area
@@ -27,6 +27,7 @@ type ChartScale = { (value: number): number; invert: (pixel: number) => number }
  */
 export function DashboardTrendChart({
 	data,
+	showPointMarkers = false,
 	playFormat,
 	seriesColors,
 	onPointFocus,
@@ -82,13 +83,15 @@ export function DashboardTrendChart({
 				<CartesianChart
 					data={dayRows}
 					xKey="dayIndex"
+					domain={showPointMarkers ? { x: [-1, 1] } : undefined}
 					yKeys={shownLines.map(({ yKey }) => yKey)}
 					padding={{ top: 16, right: 16, bottom: 8, left: 8 }}
 					xAxis={{
 						font,
 						labelColor: axisLabel.color,
 						lineColor: axisLine.lineStyle.color,
-						tickCount: 4,
+						tickCount: showPointMarkers ? 1 : 4,
+						tickValues: showPointMarkers ? [0] : undefined,
 						formatXLabel: (dayIndex) => toDashboardDayLabel(data.days[Number(dayIndex)] ?? ""),
 					}}
 					yAxis={[
@@ -104,9 +107,13 @@ export function DashboardTrendChart({
 					}}
 				>
 					{({ points }) =>
-						shownLines.map(({ yKey, color }) => (
-							<Line key={yKey} points={points[yKey] ?? []} color={color} strokeWidth={2} curveType="linear" />
-						))
+						shownLines.map(({ yKey, color }) =>
+							showPointMarkers ? (
+								<Scatter key={yKey} points={points[yKey] ?? []} color={color} radius={4} />
+							) : (
+								<Line key={yKey} points={points[yKey] ?? []} color={color} strokeWidth={2} curveType="linear" />
+							),
+						)
 					}
 				</CartesianChart>
 			)}

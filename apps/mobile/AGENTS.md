@@ -352,7 +352,7 @@ opens, and `components/common/avatarHeaderElements.tsx` for core's `AvatarHeader
 `teams/specials.tsx`, and the user menu share. `DashboardBarChart.tsx` draws the top ten as native rows,
 `DashboardPieChart.tsx` the pie and `DashboardTrendChart.tsx` the trend with Victory Native on Skia,
 `DashboardWordCloud.tsx` the word cloud with react-native-svg, and `PlaceMap.tsx` the map with react-native-maps, on
-Google Maps on Android and on iOS if the build has `GOOGLE_MAPS_IOS_API_KEY`, else Apple Maps. Each has a story beside
+Google Maps on Android and on iOS if the build has `GOOGLE_MAPS_IOS_API_KEY`, else Apple Maps. An Android build without its Maps key shows tappable places with their counts and detail sheets. Each has a story beside
 it. `components/common/DetailsLine.tsx` adapts core's details
 line, a wrapping row of small muted text: the counts under a topic's byline and reactions, a Topic Post's date,
 reading time, and comment count under its byline's row, the profile's and the team screen's summary line, and the
@@ -525,3 +525,5 @@ Direct Nightshift links for the reel, chapter button, user menu and Team updates
 `src/useTopicVideoPlayer.ts` shares one Expo film player between the episode page and the open film sheet as navigation moves its view.
 
 Search and Brews News render Findings with the same `TopicFindingResultRow` and load their lists with `TitleAndDetailsRowsSkeleton`. Episodes and Topic Posts share the complete `PublishedResultRow` with Topic updates. The thumbnail and title of a Finding open its Topic Finding popup. The film and audio pills have independent actions.
+
+`app/specials/index.tsx` and `app/specials/day.tsx` open `src/components/dashboard/PlatformDashboardScreen.tsx`. The Weekly or Daily dropdown uses the solid, neutral page-button style and forms the first word of the heading. It shares the web chart choices and uses the existing native Dashboard renderers, detail sheet and pull-to-refresh. `PlatformDashboardScreen.stories.tsx` provides both windows for the on-device component browser. The Day trend draws a single point for each counted series.

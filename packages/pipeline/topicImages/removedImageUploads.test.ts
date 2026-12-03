@@ -3,6 +3,7 @@
 // removal still draws the image again on the platform's budget
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import * as dashboardRebuild from "../dashboardRebuild"
 import * as podcastEpisodeImageRenders from "../podcast/podcastEpisodeImageRenders"
 import * as topicPostImageRenders from "../topicPosts/topicPostImageRenders"
 import * as topicVideoImage from "../topicVideo/topicVideoImage"
@@ -44,6 +45,7 @@ test("a removal marks each ready film drawn from the upload rendering before the
 	const sentQueries = stubConnectionPool(({ text }) =>
 		text.startsWith('update "topic_videos"') ? [["episode-1"], ["episode-2"]] : [],
 	)
+	const withdraw = spyOn(dashboardRebuild, "rebuildPlatformDashboard").mockResolvedValue()
 	const rebuildSpy = spyOn(topicVideoWorkflowClient, "startTopicVideoRebuild").mockResolvedValue(undefined)
 
 	// the removal of the upload keeps how many statements were sent before it ran
@@ -67,6 +69,7 @@ test("a removal marks each ready film drawn from the upload rendering before the
 	spyOn(topicPostImageRenders, "removeTopicPostImageUpload").mockResolvedValue(true)
 	await removeImageUpload({ subjectKind: "topicPostImage", subjectId: "post-1" }, "upload-hash")
 	expect(sentQueries).toHaveLength(1)
+	expect(withdraw.mock.calls).toEqual([[true]])
 })
 
 // an admin's Regenerate keeps its render

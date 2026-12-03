@@ -14,11 +14,12 @@ import { db } from "@carlnotes/db"
 import { type PlaceColumns, toDailyCountPlace } from "@carlnotes/db/dailyCountPlaces"
 import { toConvertedPersonalSourcesFilter } from "@carlnotes/db/personalSourcesAuthority"
 import { dailyPlayCounts, dailyViewCounts } from "@carlnotes/db/schema/dailyCounts"
-import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
+import { podcastEpisodes, topicVideos } from "@carlnotes/db/schema/podcast"
 import { findings, resources } from "@carlnotes/db/schema/scans"
+import { teams } from "@carlnotes/db/schema/teams"
 import { topicPosts } from "@carlnotes/db/schema/topicPosts"
 import { topics } from "@carlnotes/db/schema/topics"
-import { and, between, eq, inArray, isNotNull, ne, or, type SQL } from "drizzle-orm"
+import { and, between, eq, exists, inArray, isNotNull, isNull, ne, or, type SQL } from "drizzle-orm"
 
 // the longest title a chart shows
 const TITLE_MAX_LENGTH = 120
@@ -40,14 +41,29 @@ export type DashboardDailyCountRow = {
 }
 
 // the subject, and the window's first and last completed days
-type LoadDailyCountRowsOptions = { subject: DashboardSubject; firstDay: string; lastDay: string }
+type LoadDailyCountRowsOptions = { subject: DashboardSubject | "platform"; firstDay: string; lastDay: string }
 
 /**
  * Returns the subject's topics as a filter. A person's Dashboard reads every topic they own, on a team or not. A team's
  * Dashboard reads the team's topics and leaves out a private topic whose legacy Personal sources text is not converted
  * yet, as the topic view rule does for members.
  */
-export function toSubjectTopicFilter(subject: DashboardSubject): SQL | undefined {
+export function toSubjectTopicFilter(subject: DashboardSubject | "platform"): SQL | undefined {
+	// Only the owning Team controls public eligibility. A holding Team neither grants access nor duplicates views.
+	if (subject === "platform") {
+		return and(
+			eq(topics.visibility, "public"),
+			or(
+				isNull(topics.teamId),
+				exists(
+					db
+						.select({ id: teams.id })
+						.from(teams)
+						.where(and(eq(teams.id, topics.teamId), eq(teams.isPublic, true))),
+				),
+			),
+		)
+	}
 	return subject.dashboardKind === "teamDashboard"
 		? and(
 				eq(topics.teamId, subject.subjectId),
@@ -177,6 +193,20 @@ export async function loadDailyPlayCountRows(
 				inArray(dailyPlayCounts.format, [...formats]),
 				between(dailyPlayCounts.day, firstDay, lastDay),
 				eq(podcastEpisodes.status, "published"),
+				subject === "platform" && playFormat === "video"
+					? exists(
+							db
+								.select({ id: topicVideos.id })
+								.from(topicVideos)
+								.where(
+									and(
+										eq(topicVideos.podcastEpisodeId, podcastEpisodes.id),
+										eq(topicVideos.status, "ready"),
+										isNotNull(topicVideos.filmKey),
+									),
+								),
+						)
+					: undefined,
 				toSubjectTopicFilter(subject),
 			),
 		)

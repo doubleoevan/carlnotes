@@ -3,17 +3,22 @@
 // point with its page's button
 
 import { toTeamAvatarImagePath } from "@carlnotes/contracts/avatars"
+import { DASHBOARD_TOP_ITEM_COUNT } from "@carlnotes/contracts/dashboards"
 import type { DashboardElements } from "@carlnotes/core/components/Dashboard"
 import {
 	DashboardPointDetail,
 	type DashboardPointDetailElements,
 } from "@carlnotes/core/components/DashboardPointDetail"
 import type { TeamDropdownElements } from "@carlnotes/core/components/TeamDropdown"
-import { DASHBOARD_CHART_PLACEHOLDER_HEIGHT } from "@carlnotes/core/lib/dashboardCharts"
+import { toDashboardChartSkeleton } from "@carlnotes/core/lib/dashboardChartSkeleton"
+import { DASHBOARD_CHART_HEIGHTS, type DashboardChartName } from "@carlnotes/core/lib/dashboardCharts"
+import { DASHBOARD_MAP_BOX } from "@carlnotes/core/lib/dashboardMapPins"
 import { cn } from "@carlnotes/nightshift/classNames"
+import { colors } from "@carlnotes/nightshift/colors"
 import { Coffee } from "lucide-react-native"
 import { Children, type ReactNode } from "react"
 import { Pressable, View } from "react-native"
+import Svg, { Path } from "react-native-svg"
 import { Avatar } from "@/components/branding/Avatar"
 import { ChoiceSelect } from "@/components/common/ChoiceSelect"
 import { ScrollBox } from "@/components/common/ScrollBox"
@@ -26,6 +31,7 @@ import { Text } from "@/components/primitives/text"
 import { TableCard } from "@/components/table/TableCard"
 import { CollapsibleSection } from "@/components/topic/CollapsibleSection"
 import { SKELETON_SHAPE_CLASS } from "@/sectionClasses"
+import { useColorMode } from "@/theme"
 import { DashboardBarChart } from "./DashboardBarChart"
 import { DashboardPieChart } from "./DashboardPieChart"
 import { DashboardTrendChart } from "./DashboardTrendChart"
@@ -76,11 +82,9 @@ export const MOBILE_DASHBOARD_ELEMENTS: DashboardElements = {
 			</View>
 		</ChartCard>
 	),
-	LoadingCard: ({ controls, paragraph }) => (
+	LoadingCard: ({ chartName, isSingleDay, controls, paragraph }) => (
 		<ChartCard controls={controls} paragraph={paragraph}>
-			<SkeletonPulse>
-				<View className={SKELETON_SHAPE_CLASS} style={{ height: DASHBOARD_CHART_PLACEHOLDER_HEIGHT }} />
-			</SkeletonPulse>
+			<ChartSkeleton chartName={chartName} isSingleDay={isSingleDay} />
 		</ChartCard>
 	),
 
@@ -112,18 +116,18 @@ export const MOBILE_DASHBOARD_ELEMENTS: DashboardElements = {
 
 	// the choice select at a card's top right, and the team dropdown highlighted in the primary color. a choice's icon
 	// shows in the list, and the button shows the chosen label alone
-	Select: ({ label, value, choices, onChange, isHighlighted }) => (
+	Select: ({ label, value, choices, onChange, triggerVariant }) => (
 		<ChoiceSelect
 			label={label}
 			value={value}
 			options={choices}
-			isHighlighted={isHighlighted}
+			triggerVariant={triggerVariant}
 			isTriggerIconShown={false}
 			onChange={onChange}
 		/>
 	),
 
-	// a podcast chart's Podcasts, Films, and Both as one row of radio buttons, the chosen one highlighted
+	// a podcast chart's Podcast episodes, Films, and Both as one row of radio buttons, the chosen one highlighted
 	RadioGroup: {
 		Group: ({ label, children }) => (
 			<View
@@ -251,5 +255,40 @@ function ChartCard({
 			{paragraph}
 			<View className="mt-3">{children}</View>
 		</TableCard>
+	)
+}
+
+function ChartSkeleton({ chartName, isSingleDay }: { chartName: DashboardChartName; isSingleDay?: boolean }) {
+	// Native Popular has 44-point touch rows separated by a four-point gap.
+	const height =
+		chartName === "bar"
+			? DASHBOARD_TOP_ITEM_COUNT * 48 - 4
+			: chartName === "map"
+				? undefined
+				: DASHBOARD_CHART_HEIGHTS[chartName]
+	const style = chartName === "map" ? DASHBOARD_MAP_BOX : { height }
+	const outline = toDashboardChartSkeleton(chartName, DASHBOARD_TOP_ITEM_COUNT, isSingleDay)
+	const color = colors.mutedForeground[useColorMode()]
+	return (
+		<SkeletonPulse>
+			<View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={style}>
+				<Svg
+					width="100%"
+					height="100%"
+					viewBox={outline.viewBox}
+					preserveAspectRatio={outline.preserveAspectRatio}
+					opacity={0.2}
+				>
+					<Path
+						d={outline.path}
+						strokeWidth={outline.strokeWidth}
+						stroke={color}
+						strokeLinecap="round"
+						strokeLinejoin="round"
+						fill={outline.strokeWidth ? "none" : color}
+					/>
+				</Svg>
+			</View>
+		</SkeletonPulse>
 	)
 }

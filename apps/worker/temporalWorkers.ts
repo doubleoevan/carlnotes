@@ -16,11 +16,11 @@ import {
 	TOPIC_VIDEO_TASK_QUEUE,
 	TOPIC_VIDEO_WRITE_TASK_QUEUE,
 } from "@carlnotes/contracts/topicVideoWork"
+import { DASHBOARD_TASK_QUEUE } from "@carlnotes/pipeline/dashboardWorkflowClient"
 import { PUSH_TASK_QUEUE } from "@carlnotes/pipeline/pushWorkflows"
 import { SCAN_TASK_QUEUE, SCHEDULED_SCAN_TASK_QUEUE } from "@carlnotes/pipeline/scanWorkflowClient"
 import {
 	ATTACHMENT_TASK_QUEUE,
-	DASHBOARD_TASK_QUEUE,
 	SOURCE_TASK_QUEUE,
 	TOPIC_IMAGE_TASK_QUEUE,
 	TOPIC_POST_TASK_QUEUE,

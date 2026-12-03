@@ -12,10 +12,14 @@ export type DashboardSummaryStripElements = { DetailsLine: ComponentType<Details
  */
 export function DashboardSummaryStrip({
 	summary,
+	details,
 	elements: { DetailsLine },
-}: {
-	summary: DashboardSummary
+}: ({ summary: DashboardSummary; details?: never } | { details: string[]; summary?: never }) & {
 	elements: DashboardSummaryStripElements
 }) {
-	return <DetailsLine details={toDashboardSummaryCounts(summary).map(({ count, noun }) => toCountLabel(count, noun))} />
+	return (
+		<DetailsLine
+			details={details ?? toDashboardSummaryCounts(summary).map(({ count, noun }) => toCountLabel(count, noun))}
+		/>
+	)
 }

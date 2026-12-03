@@ -5,6 +5,7 @@
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
 import { restoreConnectionPool, type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import { readDashboardSnapshotGeneration } from "@carlnotes/db/dashboardSnapshotRows"
+import * as platformSnapshots from "@carlnotes/db/platformDashboardSnapshots"
 import { restoreRedisClient, stubRedisClient, stubUnreachableRedisClient } from "@carlnotes/db/redisClientStub"
 import * as edgePurge from "@carlnotes/server/edgePurge"
 import * as monitoring from "@carlnotes/server/monitoring"
@@ -13,7 +14,7 @@ import {
 	rebuildTopicDashboardsAfterPublication,
 	rebuildTopicDashboardsById,
 } from "./dashboardRebuild"
-import * as temporalClient from "./temporalClient"
+import * as dashboardWorkflows from "./dashboardWorkflowClient"
 
 // the Dashboards of topic-1, which user-1 owns on team-1
 const TOPIC_DASHBOARD_SUBJECTS = [
@@ -36,7 +37,17 @@ afterEach(() => {
 
 // stub the pool with topic-1's owner and team, and return each query sent
 function stubTopicRead(): SentQuery[] {
-	return stubConnectionPool(({ text }) => (text.includes('from "topics"') ? [["user-1", "team-1"]] : []))
+	const generations = new Map<string, number>()
+	return stubConnectionPool(({ text, values }) => {
+		const key = JSON.stringify(values.slice(0, 2))
+		if (text.startsWith('insert into "dashboard_snapshot_generations"')) {
+			generations.set(key, (generations.get(key) ?? 0) + 1)
+		}
+		if (text.includes('from "dashboard_snapshot_generations"')) {
+			return [[generations.get(key) ?? 0]]
+		}
+		return text.includes('from "topics"') ? [["user-1", "team-1"]] : []
+	})
 }
 
 // the queries that read or write a Dashboard's snapshots
@@ -58,7 +69,7 @@ function toSortedJson(values: unknown[]): string[] {
 test("a personal topic's change deletes, purges, and rebuilds its owner's Topic and Podcast Dashboards", async () => {
 	const sentQueries = stubConnectionPool()
 	const purgeSpy = spyOn(edgePurge, "purgeEdgeCacheTagAfterDeletion").mockResolvedValue()
-	const startSpy = spyOn(temporalClient, "startDashboardRebuildWorkflow").mockResolvedValue()
+	const startSpy = spyOn(dashboardWorkflows, "startDashboardRebuildWorkflow").mockResolvedValue()
 	await rebuildTopicDashboards({ ownerId: "user-1", teamId: null }, { ownerId: "user-1", teamId: null })
 
 	// each Dashboard once: its snapshots deleted, its tag purged, and its rebuild started
@@ -82,7 +93,7 @@ test("a personal topic's change deletes, purges, and rebuilds its owner's Topic 
 test("a team topic's change rebuilds its Team Dashboard and its owner's, and a failed start fails nothing", async () => {
 	stubConnectionPool()
 	spyOn(edgePurge, "purgeEdgeCacheTagAfterDeletion").mockResolvedValue()
-	const startSpy = spyOn(temporalClient, "startDashboardRebuildWorkflow").mockRejectedValue(new Error("down"))
+	const startSpy = spyOn(dashboardWorkflows, "startDashboardRebuildWorkflow").mockRejectedValue(new Error("down"))
 	await rebuildTopicDashboards({ ownerId: "user-1", teamId: "team-1" })
 	expect(toSortedJson(startSpy.mock.calls.map(([subject]) => subject))).toEqual(toSortedJson(TOPIC_DASHBOARD_SUBJECTS))
 })
@@ -90,7 +101,7 @@ test("a team topic's change rebuilds its Team Dashboard and its owner's, and a f
 test("a change that takes an item out of a topic deletes its Dashboards' snapshots at once, by the topic's id", async () => {
 	const sentQueries = stubTopicRead()
 	spyOn(edgePurge, "purgeEdgeCacheTagAfterDeletion").mockResolvedValue()
-	const startSpy = spyOn(temporalClient, "startDashboardRebuildWorkflow").mockResolvedValue()
+	const startSpy = spyOn(dashboardWorkflows, "startDashboardRebuildWorkflow").mockResolvedValue()
 	await rebuildTopicDashboardsById("topic-1")
 
 	// the team's and the owner's Dashboards each have their snapshots deleted and their rebuild started
@@ -103,7 +114,7 @@ test("a change that takes an item out of a topic deletes its Dashboards' snapsho
 test("a publication starts the rebuilds and leaves the snapshots, share images, and edge copies in place", async () => {
 	const sentQueries = stubTopicRead()
 	const purgeSpy = spyOn(edgePurge, "purgeEdgeCacheTagAfterDeletion").mockResolvedValue()
-	const startSpy = spyOn(temporalClient, "startDashboardRebuildWorkflow").mockResolvedValue()
+	const startSpy = spyOn(dashboardWorkflows, "startDashboardRebuildWorkflow").mockResolvedValue()
 	await rebuildTopicDashboardsAfterPublication("topic-1")
 
 	// nothing reads, writes, or deletes a snapshot, no share image is recorded for deletion, and no tag is purged
@@ -115,13 +126,27 @@ test("a publication starts the rebuilds and leaves the snapshots, share images, 
 	expect(toSortedJson(startSpy.mock.calls.map(([subject]) => subject))).toEqual(toSortedJson(TOPIC_DASHBOARD_SUBJECTS))
 })
 
+test("a failed platform invalidation still lets a publication rebuild all three subject Dashboards", async () => {
+	// The publication committed before the platform read failed.
+	stubTopicRead()
+	const failure = new Error("platform snapshots unavailable")
+	spyOn(platformSnapshots, "invalidatePlatformDashboardSnapshots").mockRejectedValue(failure)
+	const report = spyOn(monitoring, "reportError").mockImplementation(() => {})
+	const rebuild = spyOn(dashboardWorkflows, "startDashboardRebuildWorkflow").mockResolvedValue()
+
+	// The caller sees success and monitoring records the failed platform step.
+	await rebuildTopicDashboardsAfterPublication("topic-1")
+	expect(report).toHaveBeenCalledWith(failure, "dashboard", { dashboardKind: "platformDashboard" })
+	expect(toSortedJson(rebuild.mock.calls.map(([subject]) => subject))).toEqual(toSortedJson(TOPIC_DASHBOARD_SUBJECTS))
+})
+
 test("a publication starts a new snapshot generation for each Dashboard before its rebuild starts", async () => {
 	// each Dashboard's generation as its rebuild starts, with none started before the publication
 	stubTopicRead()
 	const [teamDashboardSubject] = TOPIC_DASHBOARD_SUBJECTS as [{ dashboardKind: "teamDashboard"; subjectId: string }]
-	expect(await readDashboardSnapshotGeneration(teamDashboardSubject)).toBe("")
-	const startedGenerations: (string | null)[] = []
-	spyOn(temporalClient, "startDashboardRebuildWorkflow").mockImplementation(async (subject) => {
+	expect(await readDashboardSnapshotGeneration(teamDashboardSubject)).toBe(0)
+	const startedGenerations: number[] = []
+	spyOn(dashboardWorkflows, "startDashboardRebuildWorkflow").mockImplementation(async (subject) => {
 		startedGenerations.push(await readDashboardSnapshotGeneration(subject))
 	})
 	await rebuildTopicDashboardsAfterPublication("topic-1")
@@ -136,7 +161,7 @@ test("a publication with Redis unreachable leaves the last snapshots, and a rebu
 	stubUnreachableRedisClient()
 	spyOn(console, "error").mockImplementation(() => {})
 	const sentQueries = stubTopicRead()
-	const startSpy = spyOn(temporalClient, "startDashboardRebuildWorkflow").mockRejectedValue(new Error("down"))
+	const startSpy = spyOn(dashboardWorkflows, "startDashboardRebuildWorkflow").mockRejectedValue(new Error("down"))
 	const reportErrorSpy = spyOn(monitoring, "reportError").mockImplementation(() => {})
 	await rebuildTopicDashboardsAfterPublication("topic-1")
 
@@ -151,12 +176,12 @@ test("a publication with Redis unreachable leaves the last snapshots, and a rebu
 })
 
 test("a topic made private with Redis unreachable still deletes its owner's snapshots at once", async () => {
-	// Redis down, so no snapshot generation starts, with the failed connection's log quiet
+	// Database generations still advance while the cache is unavailable.
 	stubUnreachableRedisClient()
 	spyOn(console, "error").mockImplementation(() => {})
 	const sentQueries = stubConnectionPool()
 	spyOn(edgePurge, "purgeEdgeCacheTagAfterDeletion").mockResolvedValue()
-	spyOn(temporalClient, "startDashboardRebuildWorkflow").mockResolvedValue()
+	spyOn(dashboardWorkflows, "startDashboardRebuildWorkflow").mockResolvedValue()
 	await rebuildTopicDashboards({ ownerId: "user-1", teamId: null })
 
 	// both of the owner's Dashboards lose their snapshots before any rebuild writes

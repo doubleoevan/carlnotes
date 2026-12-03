@@ -56,6 +56,7 @@ test("nearby places share one pin with their visits summed, sized by their peopl
 	// zoomed in each place has its own pin, sized by the square root of its people's share, with no box, so a click
 	// opens its detail
 	const placePins = toDashboardMapPins(pins, 7)
+	expect(toDashboardMapPins(pins, null)).toEqual(placePins)
 	expect(placePins.map(({ point, size, label, zoomBounds }) => [point.title, size, label, zoomBounds])).toEqual([
 		["Paris, France", 44, "15", null],
 		["France", 34, "4", null],

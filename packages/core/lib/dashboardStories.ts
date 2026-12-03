@@ -7,6 +7,13 @@ import type {
 	DashboardSeries,
 	DashboardTrend,
 } from "@carlnotes/contracts/dashboards"
+import {
+	type PlatformDashboardPageRead,
+	type PlatformDashboardWindow,
+	toPlatformDashboardFallback,
+	toPlatformDashboardHeading,
+	toPlatformDashboardPath,
+} from "@carlnotes/contracts/platformDashboard"
 import { toUtcDay } from "@carlnotes/contracts/time"
 
 /**
@@ -274,4 +281,40 @@ export const STORY_PODCAST_DASHBOARD: DashboardResponse = {
 			items: pin.items.map((item) => ({ ...item, ...toStoryPlaySplit(item.count) })),
 		})),
 	},
+}
+
+/** A public platform window with the subject stories' titles, colors and locations for side-by-side comparisons. */
+export function toStoryPlatformDashboard(window: PlatformDashboardWindow): PlatformDashboardPageRead {
+	const days = window === "day" ? 1 : 7
+	const summary = { visitorCount: 412, filmPlayCount: 35, podcastPlayCount: 61 }
+	const paragraph = toPlatformDashboardFallback(window, summary)
+	const canonicalUrl = `https://carlnotes.com${toPlatformDashboardPath(window)}`
+	const trend = toStoryTrend(STORY_DASHBOARD_BARS)
+	const series = {
+		...STORY_TOPIC_SERIES,
+		trends: {
+			[days]: {
+				...trend,
+				days: trend.days.slice(-days),
+				lines: trend.lines.map((line) => ({ ...line, counts: line.counts.slice(-days) })),
+			},
+		},
+	}
+	return {
+		version: `story-${window}`,
+		summary,
+		paragraph,
+		series,
+		head: {
+			title: toPlatformDashboardHeading(window),
+			cardTitle: toPlatformDashboardHeading(window),
+			description: paragraph,
+			canonicalUrl,
+			cardUrl: canonicalUrl,
+			imageUrl: "",
+			isIndexed: true,
+			feedUrl: null,
+			jsonLd: null,
+		},
+	}
 }

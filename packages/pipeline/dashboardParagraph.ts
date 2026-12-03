@@ -1,17 +1,15 @@
-// carl's paragraph above a Dashboard's charts, written nightly on the platform's key from the summary strip's counts,
-// the last 30 days against the 30 before, and the cities and countries of the map's pins
+// Carl's nightly paragraph uses counts, trends, ranked titles and audience places visible at this access level.
 
-import { toCountryName } from "@carlnotes/contracts/countryNames"
 import {
 	DASHBOARD_PAGE_NAMES,
 	DASHBOARD_PARAGRAPH_MAX_CHARS,
 	type DashboardKind,
-	type DashboardPin,
 	type DashboardSeries,
 	type DashboardSubject,
 	type DashboardSummary,
 	type DashboardSummaryCountKey,
 	toDashboardSummaryCounts,
+	toDefaultDashboardSelection,
 } from "@carlnotes/contracts/dashboards"
 import { toOneLineText } from "@carlnotes/contracts/text"
 import { DAY_MS } from "@carlnotes/contracts/time"
@@ -22,6 +20,7 @@ import { type BuiltPrompt, fetchPromptTemplate, promptTelemetry } from "@carlnot
 import { loadPromptFragment } from "@carlnotes/models/prompts/fragment"
 import { writePrompt } from "@carlnotes/models/prompts/write"
 import { generateText } from "ai"
+import { toDashboardPlaceNames, toDashboardRankedFacts } from "./dashboardParagraphFacts"
 
 // the paragraph is four short sentences at most. the cheap model's reasoning counts toward the limit and can take up to
 // about 1,700 tokens at low effort, so the limit leaves room for both
@@ -44,8 +43,7 @@ const DASHBOARD_PARAGRAPH_DAILY_LIMIT = 6
 // how long the paragraph's model call may take before it aborts
 const PARAGRAPH_TIMEOUT_MS = 30_000
 
-// how many places the paragraph is given, and how many days each period counts
-const MAX_PARAGRAPH_PLACES = 3
+// how many days each comparison period counts
 const PERIOD_DAYS = 30
 
 // what each page's audience came to
@@ -75,27 +73,26 @@ export type DashboardParagraphInput = { summary: DashboardSummary; series: Dashb
 type DashboardParagraphAllowance = "taken" | "dashboardLimitReached" | "platformLimitReached"
 
 /**
- * Builds the paragraph prompt from counts and place names alone. Every value is the app's own.
+ * Builds the paragraph prompt from the counts, ranked titles and places visible at this access level.
  */
 export async function buildDashboardParagraphPrompt({
 	summary,
 	series,
 }: DashboardParagraphInput): Promise<BuiltPrompt> {
-	// the template, and the numbers and places it is written from
+	// the template and the facts it is written from
 	const [{ template, registryPrompt }, carlWrittenVoiceBlock] = await Promise.all([
 		fetchPromptTemplate("write-dashboard-paragraph"),
 		loadPromptFragment("carl-written-voice"),
 	])
-	const { numberLines, placeLines } = toDashboardParagraphLines({ summary, series })
+	const { numberLines, placeLines, rankedFacts } = toDashboardParagraphLines({ summary, series })
 	const prompt = writePrompt(
 		template,
-		{},
+		{ rankedFactsBlock: rankedFacts.join("\n"), placesBlock: placeLines.join("\n") },
 		{
 			pageName: DASHBOARD_PAGE_NAMES[summary.dashboardKind],
 			audienceSubject: AUDIENCE_SUBJECTS[summary.dashboardKind],
 			maxChars: String(DASHBOARD_PARAGRAPH_MAX_CHARS),
 			numbersBlock: numberLines.join("\n"),
-			placesBlock: placeLines.join("\n"),
 			carlWrittenVoiceBlock,
 		},
 	)
@@ -105,15 +102,18 @@ export async function buildDashboardParagraphPrompt({
 }
 
 /**
- * Returns the lines of numbers and the lines of places, most people first, that a paragraph is written from.
+ * Returns counts, ranked titles and aggregate audience places for the paragraph.
  */
 export function toDashboardParagraphLines({ summary, series }: DashboardParagraphInput): {
 	numberLines: string[]
 	placeLines: string[]
+	rankedFacts: string[]
 } {
-	const placeNames = toPlaceNames(series)
+	// Use the same selection that readers see when they open the page.
+	const placeNames = toDashboardPlaceNames(series)
 	return {
 		numberLines: toNumberLines(summary, series),
+		rankedFacts: toDashboardRankedFacts(toDefaultDashboardSelection(summary.dashboardKind), series),
 		placeLines: placeNames.length > 0 ? placeNames.map((placeName) => `- ${placeName}`) : ["- none known"],
 	}
 }
@@ -124,7 +124,7 @@ export function toDashboardParagraphLines({ summary, series }: DashboardParagrap
  */
 export async function takeDashboardParagraphAllowance(
 	day: string,
-	{ dashboardKind, subjectId }: DashboardSubject,
+	{ dashboardKind, subjectId }: DashboardSubject | { dashboardKind: "platformDashboard"; subjectId: "platform" },
 ): Promise<DashboardParagraphAllowance> {
 	// the Dashboard's own allowance
 	const isWithinDashboardLimit = await countRateLimitHit({
@@ -149,7 +149,11 @@ export async function takeDashboardParagraphAllowance(
  * Writes one paragraph within the paragraph limit on the platform's key. Throws an error on an empty result.
  */
 export async function writeDashboardParagraph(input: DashboardParagraphInput): Promise<string> {
-	const paragraphPrompt = await buildDashboardParagraphPrompt(input)
+	return generateDashboardParagraph(await buildDashboardParagraphPrompt(input))
+}
+
+/** Runs a built Dashboard prompt within the shared model and token limits. */
+export async function generateDashboardParagraph(paragraphPrompt: BuiltPrompt): Promise<string> {
 	const { text } = await generateText({
 		model: cheapModel(),
 		prompt: paragraphPrompt.prompt,
@@ -200,34 +204,4 @@ function sumTrendDays(series: DashboardSeries | null): number[] {
 // counts summed
 function sumCounts(counts: number[]): number {
 	return counts.reduce((sum, count) => sum + count, 0)
-}
-
-// the places of the map's pins, the most people first: a city with its region and country, or a country alone for a
-// pin with no city. a city's postal codes count as one place
-function toPlaceNames(series: DashboardSeries | null): string[] {
-	// each place's people, summed over its pins
-	const peopleByPlaceName = new Map<string, number>()
-	for (const pin of series?.pins ?? []) {
-		const placeName = toPlaceName(pin)
-		if (placeName) {
-			peopleByPlaceName.set(placeName, (peopleByPlaceName.get(placeName) ?? 0) + pin.peopleCount)
-		}
-	}
-
-	// the places with the most people first, up to the paragraph's limit
-	return [...peopleByPlaceName]
-		.sort((first, second) => second[1] - first[1])
-		.map(([placeName]) => placeName)
-		.slice(0, MAX_PARAGRAPH_PLACES)
-}
-
-// a pin's place in English, as "City, Region, Country", leaving out a region that repeats the city, or null for a
-// country code with no name
-function toPlaceName({ city, region, country }: DashboardPin): string | null {
-	const countryName = toCountryName(country)
-	if (!countryName) {
-		return null
-	}
-	const regionName = region === city ? null : region
-	return [city, regionName, countryName].filter(Boolean).join(", ")
 }

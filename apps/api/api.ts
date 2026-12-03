@@ -27,6 +27,7 @@ import { VOICE_TRANSCRIPTION_PATH, voiceRoute } from "./chat/voiceRoute"
 import { countsRoute } from "./counts/countsRoute"
 import { type AppEnv, currentUser } from "./currentUser"
 import { dashboardsRoute } from "./dashboard/dashboardsRoute"
+import { platformDashboardRoute } from "./dashboard/platformDashboardRoute"
 import { renderedCacheHeaders } from "./edgeCache"
 import { homeRoute } from "./home/homeRoute"
 import { invitesRoute, toInviteTarget } from "./invite/invites"
@@ -266,6 +267,7 @@ export const apiRoute = new Hono<AppEnv>()
 	.route("/", statusReadsRoute)
 	// the Dashboard pages' snapshots and share images
 	.route("/", dashboardsRoute)
+	.route("/", platformDashboardRoute)
 	// the flag content route
 	.route("/", flagContentRoute)
 	// the topic finding routes

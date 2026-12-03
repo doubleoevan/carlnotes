@@ -133,7 +133,8 @@ it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carl
   a Scan and the open places a Scan fills, `filteredFindings.ts` the row a removed Finding leaves and whether it still
   holds, `track.ts` what became of each Resource, `summarize.ts` the scan report, and `index.ts` the stage over them,
   with `reviewTestFixtures.ts` beside their tests). `filterTopicFindings` writes a `filtered_findings` row for each
-  Finding it removes, in the transaction that deletes it. `loadResourcesToReview` skips a rediscovered page whose row
+  Finding it removes, in the transaction that deletes it. After a removal commits, the filter requests a rebuild
+  of the affected Dashboards, including both public windows. `loadResourcesToReview` skips a rediscovered page whose row
   still holds: the same Topic context hash, the same content hash, at least the bonus that the Scan requires, and no
   chapter rating that waits for the page's next Finding. A url Source's own page is read whatever its row says. A filtered
   page that ranks inside `max_results` among the Topic's Findings, by `findingIdsToFilter` with the filtered page as the
@@ -169,10 +170,10 @@ it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carl
   topic scan email in a UTC month links their Topic Dashboard, and the accepted batch stamps the month in
   `users.dashboard_link_month`, so their later emails that month leave the line out.
 - `dashboardParagraph.ts` writes Carl's nightly paragraph above a Dashboard's charts on the platform's key, from the
-  summary counts, the last 30 days against the 30 before, and the map's country names, with no title reaching the
-  model. `dashboardShareImage.ts` draws a public Dashboard's share image: its bar chart through ECharts' server-side
+  summary counts, the last 30 days against the 30 before, ranked titles and aggregate audience places visible at
+  that access level. `dashboardShareImage.ts` draws a public Dashboard's share image: its bar chart through ECharts' server-side
   svg renderer in the Nightshift chart theme, rasterized by resvg at 1200 by 630. `dashboardRebuild.ts` rebuilds the
-  Dashboards a change touches, and `temporalClient.ts` starts each rebuild. A change that takes an item out of view
+  Dashboards a change touches, and `dashboardWorkflowClient.ts` starts each rebuild. A change that takes an item out of view
   (a topic's visibility, team, or deletion, a deleted Topic Post, a removed podcast episode) deletes the Dashboards'
   snapshots at once and purges their edge copies. A Topic Post's publication
   (`rebuildTopicDashboardsAfterPublication`) leaves them until its rebuild writes new ones, and starts a new snapshot
@@ -532,3 +533,9 @@ regeneration and upload use the same writer. `bun run films:backfill-image-sizes
 complete sets and preserves the film's render version.
 
 `podcast/recentUpdatesVideoRecording.ts` claims and records the Carl and Vienna intro and outro for a Brews News reel. It saves the paid result and its spend together before mixing the short theme and uploading the private recording.
+
+`platformDashboardParagraph.ts` selects counts, gains, ranked titles and audience places for the platform Dashboard.
+`dashboardParagraphFacts.ts` supplies titles and places to all four Dashboard notes at the snapshot’s access level.
+Both writers share the model call and allowances in `dashboardParagraph.ts`. The transaction that removes public
+access withdraws both windows. `dashboardRebuild.ts` purges the cached copies and signals a coalesced rebuild.
+`dashboardWorkflowClient.ts` starts the nightly and signaled Dashboard workflows. `podcast/podcastEpisodeChapterRows.ts` builds the chapter rows for a published episode.

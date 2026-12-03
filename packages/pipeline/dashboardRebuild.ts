@@ -5,6 +5,7 @@
 // generation starts, so a build that loaded before the change skips its write, and a rebuild starts for each
 // Dashboard, or builds again if one is running
 import type { DashboardSubject } from "@carlnotes/contracts/dashboards"
+import type { PlatformDashboardWindow } from "@carlnotes/contracts/platformDashboard"
 import { toLastCompletedUtcDay } from "@carlnotes/contracts/time"
 import { db } from "@carlnotes/db"
 import {
@@ -13,13 +14,19 @@ import {
 	toPersonalDashboardSubjects,
 	toUniqueDashboardSubjects,
 } from "@carlnotes/db/dashboardSnapshotRows"
+import { invalidatePlatformDashboardSnapshots } from "@carlnotes/db/platformDashboardSnapshots"
+import { deleteRedisKeys } from "@carlnotes/db/redis"
 import { topics } from "@carlnotes/db/schema/topics"
 import { deleteStoredObjects } from "@carlnotes/db/store"
-import { clearVisitorDashboardPages } from "@carlnotes/db/visitorPageCaches"
-import { purgeEdgeCacheTagAfterDeletion, toDashboardCacheTag } from "@carlnotes/server/edgePurge"
+import { clearVisitorDashboardPages, toVisitorPlatformDashboardPageKey } from "@carlnotes/db/visitorPageCaches"
+import {
+	purgeEdgeCacheTagAfterDeletion,
+	toDashboardCacheTag,
+	toPlatformDashboardCacheTag,
+} from "@carlnotes/server/edgePurge"
 import { reportError } from "@carlnotes/server/monitoring"
 import { inArray } from "drizzle-orm"
-import { startDashboardRebuildWorkflow } from "./temporalClient"
+import { startDashboardRebuildWorkflow, startPlatformDashboardWorkflow } from "./dashboardWorkflowClient"
 
 // a topic's owner and team, which name its Dashboards
 type DashboardTopic = { ownerId: string; teamId: string | null }
@@ -29,7 +36,10 @@ type DashboardTopic = { ownerId: string; teamId: string | null }
  * team topic's Team Dashboard. Their snapshots leave at once.
  */
 export async function rebuildTopicDashboards(...dashboardTopics: DashboardTopic[]): Promise<void> {
-	await rebuildDashboards({ dashboardTopics, shouldDeleteSnapshots: true })
+	await Promise.all([
+		rebuildPlatformDashboard(true),
+		rebuildDashboards({ dashboardTopics, shouldDeleteSnapshots: true }),
+	])
 }
 
 /**
@@ -50,17 +60,27 @@ export async function rebuildTopicDashboardsAfterPublication(topicId: string): P
 }
 
 // the topics whose Dashboards to rebuild, by id, and whether the Dashboards' snapshots leave at once
-type RebuildDashboardsByTopicIdOptions = { topicIds: string[]; shouldDeleteSnapshots: boolean }
+type RebuildDashboardsByTopicIdOptions = {
+	topicIds: string[]
+	shouldDeleteSnapshots: boolean
+	previousTopics?: DashboardTopic[]
+	platformChanged?: boolean
+}
 
 // rebuild the Dashboards of the topics as they are now, and their owners' own
-async function rebuildDashboardsByTopicId({
+export async function rebuildDashboardsByTopicId({
 	topicIds,
 	shouldDeleteSnapshots,
+	previousTopics = [],
+	platformChanged = true,
 }: RebuildDashboardsByTopicIdOptions): Promise<void> {
 	if (topicIds.length === 0) {
 		return
 	}
 
+	if (platformChanged) {
+		await rebuildPlatformDashboard(shouldDeleteSnapshots)
+	}
 	// each topic's owner and team now, reporting a failed read without failing the change that asked for the rebuild
 	try {
 		const topicRows = await db
@@ -69,7 +89,11 @@ async function rebuildDashboardsByTopicId({
 			.where(inArray(topics.id, topicIds))
 
 		// the Dashboards of the topics as they are, and their owners' own
-		const dashboardTopics = [...topicRows, ...topicRows.map(({ ownerId }) => ({ ownerId, teamId: null }))]
+		const dashboardTopics = [
+			...previousTopics,
+			...topicRows,
+			...topicRows.map(({ ownerId }) => ({ ownerId, teamId: null })),
+		]
 		await rebuildDashboards({ dashboardTopics, shouldDeleteSnapshots })
 	} catch (error) {
 		reportError(error, "dashboard", { topicIds: topicIds.join(",") })
@@ -98,7 +122,7 @@ async function rebuildDashboards({ dashboardTopics, shouldDeleteSnapshots }: Reb
 				if (shouldDeleteSnapshots) {
 					await deleteDashboardSnapshots(subject)
 				} else {
-					await startDashboardSnapshotGeneration(subject)
+					await db.transaction((transaction) => startDashboardSnapshotGeneration(transaction, subject))
 				}
 
 				// the rebuild reads the new generation, so its own write goes through
@@ -118,4 +142,30 @@ async function deleteDashboardSnapshots(subject: DashboardSubject): Promise<void
 	await deleteStoredObjects(imageKeys)
 	await clearVisitorDashboardPages(subject)
 	await purgeEdgeCacheTagAfterDeletion(toDashboardCacheTag(subject))
+}
+
+/** Purges withdrawn windows and schedules one rebuild for both periods. */
+export async function rebuildPlatformDashboard(withdraw: boolean): Promise<void> {
+	const reportFailure = (error: unknown) => reportError(error, "dashboard", { dashboardKind: "platformDashboard" })
+	try {
+		// The source transaction already withdrew any content that lost public visibility.
+		const windows = await invalidatePlatformDashboardSnapshots(withdraw)
+		if (!windows.length) {
+			return
+		}
+		// A failed cache purge must still let the worker rebuild the windows.
+		const withdrawn = windows.filter((row) => row.withdrawn).map((row) => row.window)
+		if (withdrawn.length) {
+			await purgePlatformDashboardWindows(withdrawn).catch(reportFailure)
+		}
+		await startPlatformDashboardWorkflow(toLastCompletedUtcDay(), false)
+	} catch (error) {
+		reportFailure(error)
+	}
+}
+
+/** Drops each changed window's public origin and edge copies after its transaction commits. */
+export async function purgePlatformDashboardWindows(windows: PlatformDashboardWindow[]): Promise<void> {
+	await deleteRedisKeys(...windows.map(toVisitorPlatformDashboardPageKey))
+	await purgeEdgeCacheTagAfterDeletion(...windows.map(toPlatformDashboardCacheTag))
 }

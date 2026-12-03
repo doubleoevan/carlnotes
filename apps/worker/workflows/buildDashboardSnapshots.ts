@@ -103,8 +103,7 @@ async function rebuildDashboard(subject: DashboardSubject, lastDay: string): Pro
 	} while (isRebuildRequested)
 }
 
-// write the changed summaries' paragraphs and draw their share images, a batch at a time. a failed batch is logged and
-// skipped, and its summaries keep their last paragraph and image
+// Write paragraphs and draw share images in batches. Log a failed batch so the others can finish.
 async function finishChangedSummaries(changedSummaries: ChangedDashboardSummary[], lastDay: string): Promise<void> {
 	for (const batchSummaries of toChunks(changedSummaries, BATCH_SIZE)) {
 		await runBatchActivity("paragraph", () =>
@@ -125,4 +124,41 @@ async function runBatchActivity(batchName: string, runActivity: () => Promise<un
 		}
 		log.warn(`a dashboard ${batchName} batch failed`, { error: String(error) })
 	}
+}
+
+/** Builds the two platform windows nightly or when visibility and publication changes request a rebuild. */
+export async function buildPlatformDashboardWorkflow({
+	lastDay,
+	nightly,
+}: {
+	lastDay: string
+	nightly: boolean
+}): Promise<void> {
+	const { buildPlatformDashboardActivity } = proxyActivities<typeof activities>({
+		startToCloseTimeout: BUILD_TIMEOUT_MS,
+		retry: { maximumAttempts: ATTEMPTS },
+	})
+	const { writePlatformDashboardParagraphActivity } = proxyActivities<typeof activities>({
+		startToCloseTimeout: BUILD_TIMEOUT_MS,
+		retry: { maximumAttempts: 1 },
+	})
+	let requested = false
+	setHandler(rebuildRequested, (day) => {
+		if (day > lastDay) {
+			lastDay = day
+		}
+		requested = true
+	})
+	do {
+		requested = false
+		const jobs = await buildPlatformDashboardActivity(lastDay, nightly)
+		if (nightly) {
+			for (const job of jobs) {
+				await runBatchActivity("platform Dashboard paragraph", () => writePlatformDashboardParagraphActivity(job))
+			}
+		}
+		if (requested && workflowInfo().continueAsNewSuggested) {
+			return continueAsNew<typeof buildPlatformDashboardWorkflow>({ lastDay, nightly: false })
+		}
+	} while (requested)
 }

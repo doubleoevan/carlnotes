@@ -75,6 +75,7 @@ const expoConfig: ExpoConfig = {
 		},
 		// whether the iOS build has the Google Maps SDK. without its key the Dashboard map draws on Apple Maps
 		isGoogleMapsOnIos: Boolean(process.env.GOOGLE_MAPS_IOS_API_KEY),
+		isGoogleMapsOnAndroid: Boolean(process.env.GOOGLE_MAPS_ANDROID_API_KEY),
 	},
 	plugins: [
 		"expo-router",

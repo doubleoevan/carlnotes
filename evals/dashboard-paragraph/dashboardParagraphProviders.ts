@@ -1,7 +1,12 @@
 // the dashboard paragraph eval's promptfoo provider, which runs the paragraph writer under test
 
 import type { DashboardSeries } from "@carlnotes/contracts/dashboards"
+import type { PlatformDashboardSummary, PlatformDashboardWindow } from "@carlnotes/contracts/platformDashboard"
 import { writeDashboardParagraph } from "@carlnotes/pipeline/dashboardParagraph"
+import {
+	toPlatformDashboardFacts,
+	writePlatformDashboardParagraph,
+} from "@carlnotes/pipeline/platformDashboardParagraph"
 import type { ApiProvider, CallApiContextParams, ProviderResponse } from "promptfoo"
 import type { DashboardParagraphCase } from "./dashboardParagraphCases"
 
@@ -16,6 +21,18 @@ export const dashboardParagraphWriter: ApiProvider = {
 
 // write one case's paragraph through the app's own writer
 async function writeCaseParagraph(_renderedPrompt: string, context?: CallApiContextParams): Promise<ProviderResponse> {
+	if (context?.vars?.window) {
+		const { window, current, previous, topicSeries } = context.vars as {
+			window: PlatformDashboardWindow
+			current: PlatformDashboardSummary
+			previous: PlatformDashboardSummary
+			topicSeries?: DashboardSeries
+		}
+		const facts = toPlatformDashboardFacts(window, current, previous, topicSeries ? { topic: topicSeries } : undefined)
+		return {
+			output: (await writePlatformDashboardParagraph(window, facts)) ?? "",
+		}
+	}
 	const dashboardParagraphVariables = context?.vars as DashboardParagraphVariables
 	const { summary, ...seriesVariables } = dashboardParagraphVariables
 	return { output: await writeDashboardParagraph({ summary, series: toCaseSeries(seriesVariables) }) }
@@ -29,6 +46,7 @@ export function toCaseSeries({
 	lastPeriodCount,
 	priorPeriodCount,
 	places,
+	rankedTitle,
 }: Omit<DashboardParagraphVariables, "summary">): DashboardSeries {
 	const counts = Array.from({ length: 60 }, (_, i) => (i === 29 ? priorPeriodCount : i === 59 ? lastPeriodCount : 0))
 	const pins = places.map(({ country, region, city }, i) => ({
@@ -43,7 +61,7 @@ export function toCaseSeries({
 		items: [],
 	}))
 	return {
-		bars: [],
+		bars: rankedTitle ? [{ itemId: "item-1", path: "/fictional", title: rankedTitle, count: 35 }] : [],
 		slices: [],
 		trends: {
 			"90": {

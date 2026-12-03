@@ -104,3 +104,5 @@ restoring encrypted rows. Chat's compatibility wrapper retains its keyless-devel
 address classification lives in `@carlnotes/contracts/networkAddress`; `publicFetch.ts` still pins DNS and redirects.
 
 `monitoringRedaction.ts` re-exports the universal redaction from contracts. `withRequestTelemetry` puts device descriptions on a request-specific Sentry isolation scope when monitoring is enabled, including unsampled errors. Concurrent requests retain separate tags.
+
+`edgePurge.ts` names each public platform Dashboard window’s cache tag. A rebuild purges the affected window at both the origin and the edge.

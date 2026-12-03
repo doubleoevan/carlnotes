@@ -1,6 +1,7 @@
 // the web's bar chart for a Dashboard page, drawn by ECharts. a hover shows the bar's detail in the tooltip, and a click
 // on a bar or its label opens its item's page
 import type { DashboardBar } from "@carlnotes/contracts/dashboards"
+import { toDashboardBarChartHeight } from "@carlnotes/core/lib/dashboardChartSkeleton"
 import {
 	DASHBOARD_CHART_IMAGE_LABELS,
 	type DashboardChartProps,
@@ -14,9 +15,6 @@ import { useColorMode } from "@/hooks/useColorMode"
 import { toPointTooltipHtml } from "./chartTooltipHtml"
 import { EChart, type EChartEventHandler } from "./EChart"
 import { PlacedTitleTooltip } from "./PlacedTitleTooltip"
-
-// the bar chart's height per bar
-const BAR_HEIGHT = 32
 
 // the longest a bar's label runs before it is cut
 const BAR_LABEL_WIDTH = 160
@@ -143,7 +141,7 @@ export function DashboardBarChart({
 			{/* the chart */}
 			<EChart
 				option={option}
-				height={data.length * BAR_HEIGHT + 24}
+				height={toDashboardBarChartHeight(data.length)}
 				label={DASHBOARD_CHART_IMAGE_LABELS.bar}
 				events={events}
 			/>

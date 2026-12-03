@@ -2,9 +2,9 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { restoreConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import * as jobLease from "@carlnotes/db/jobLease"
+import * as dashboardWorkflows from "@carlnotes/pipeline/dashboardWorkflowClient"
 import * as firecrawlCredit from "@carlnotes/pipeline/firecrawlCredit"
 import * as reelRecordings from "@carlnotes/pipeline/podcast/recentUpdatesVideoRecording"
-import * as temporalClient from "@carlnotes/pipeline/temporalClient"
 import * as uncheckedImageChecks from "@carlnotes/pipeline/uncheckedImageChecks"
 import * as monitoring from "@carlnotes/server/monitoring"
 import * as dailySpend from "./dailySpend"
@@ -51,7 +51,7 @@ test("a sweep whose leased stage throws still saves the daily counts and reports
 
 	// the emails throw too, and the two stages after them are recorded
 	spyOn(notificationsEmails, "sendNotificationsEmails").mockRejectedValue(new Error("the email read failed"))
-	spyOn(temporalClient, "startDashboardSnapshotsWorkflow").mockImplementation(recordStage("dashboard build"))
+	spyOn(dashboardWorkflows, "startDashboardSnapshotsWorkflow").mockImplementation(recordStage("dashboard build"))
 	spyOn(dailySpend, "reportDailySpend").mockImplementation(recordStage("daily spend"))
 	spyOn(firecrawlCredit, "reportFirecrawlCreditSpent").mockImplementation(recordStage("firecrawl credit"))
 	const reportErrorSpy = spyOn(monitoring, "reportError").mockImplementation(() => {})

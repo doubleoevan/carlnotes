@@ -24,7 +24,7 @@ import { loadReleases, toReleasePath } from "./releases"
 import { cacheForTtl } from "./ttlCache"
 
 // the pages the sitemap always lists
-const STATIC_ROUTES = ["/", "/plans", "/terms", "/privacy"]
+const STATIC_ROUTES = ["/", "/specials", "/specials/day", "/plans", "/terms", "/privacy"]
 
 // how many topics llms.txt lists, and how many podcast episodes
 const LLMS_TOPIC_LIMIT = 50

@@ -1,5 +1,6 @@
 // the api client for a Dashboard page's snapshot: the summary strip, Carl's paragraph, the share image, and one chart
 // selection's series
+
 import {
 	type DashboardChartSelection,
 	type DashboardKind,
@@ -9,6 +10,11 @@ import {
 	dashboardResponse,
 	toDashboardQuery,
 } from "@carlnotes/contracts/dashboards"
+import {
+	type PlatformDashboardSelection,
+	type PlatformDashboardWindow,
+	platformDashboardSeriesRead,
+} from "@carlnotes/contracts/platformDashboard"
 import { apiClient, readApiResponse, toReadRequestInit } from "./apiClient"
 
 // the Dashboard, the chart selection, whether the user may read the full snapshot, and the read's abort signal
@@ -55,4 +61,20 @@ export async function fetchDashboardMapSettings(): Promise<DashboardMapSettings>
 		.api.dashboards["map-settings"].$get()
 		.catch(() => null)
 	return response?.ok ? readApiResponse(dashboardMapSettings, response) : { apiKey: null, mapId: null }
+}
+
+/** Reads the published platform Dashboard series for this selection. */
+export async function fetchPlatformDashboardSeries(
+	window: PlatformDashboardWindow,
+	selection: PlatformDashboardSelection,
+	signal?: AbortSignal,
+) {
+	const response = await apiClient().api["platform-dashboard"][":window"][":selection"].$get(
+		{ param: { window, selection } },
+		{ init: { signal } },
+	)
+	if (!response.ok) {
+		throw new Error(`Platform Dashboard read failed: ${response.status}`)
+	}
+	return readApiResponse(platformDashboardSeriesRead, response)
 }

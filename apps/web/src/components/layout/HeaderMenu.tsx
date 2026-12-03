@@ -1,11 +1,13 @@
 // the header's mobile-only hamburger menu
 
+import { toPlatformDashboardWindow } from "@carlnotes/contracts/platformDashboard"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { useLocation } from "@tanstack/react-router"
 import { Coffee, Columns3Cog, LogIn, Menu, Moon, Sun, UserPlus } from "lucide-react"
 import { useState } from "react"
 import { AnchorLink } from "@/components/common/AnchorLink"
 import { MenuTriggerUpdateCountBadge } from "@/components/common/UpdateCountBadge"
+import { DASHBOARD_PAGE_ICONS } from "@/components/dashboard/dashboardPageIcons"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/primitives/popover"
 import { signOutAndReload } from "@/components/session/signOut"
 import { type TopicTutorialVideoOpener, TopicTutorialVideoOption } from "@/components/topic/TopicTutorialVideoDialog"
@@ -15,9 +17,10 @@ import { UserMenuItems } from "./UserMenu"
 
 // the size the count pills shrink to in the hamburger menu's corner
 const MENU_BADGE_CLASS = "h-4 min-w-4 text-[0.625rem]"
+const SpecialsIcon = DASHBOARD_PAGE_ICONS.topicDashboard
 
 /**
- * The mobile-only hamburger menu: the theme toggle, then the video, topics, plans, and sign-in for a visitor, or the
+ * The mobile-only hamburger menu: the theme toggle, then the video, Topics, Specials, Plans, and sign-in for a visitor, or the
  * user menu items for a signed-in user. Its trigger is hidden without JavaScript, where the header keeps its links.
  */
 export function HeaderMenu({
@@ -92,6 +95,15 @@ export function HeaderMenu({
 						>
 							<Coffee className="size-4" />
 							Topics
+						</AnchorLink>
+						<AnchorLink
+							href="/specials"
+							onClick={closeMenu}
+							aria-current={toPlatformDashboardWindow(pathname) ? "page" : undefined}
+							className={cn(MENU_OPTION_CLASS, !!toPlatformDashboardWindow(pathname) && MENU_OPTION_SELECTED_CLASS)}
+						>
+							<SpecialsIcon className="size-4" />
+							Specials
 						</AnchorLink>
 						<AnchorLink
 							href="/plans"

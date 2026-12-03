@@ -57,6 +57,12 @@ export const HOME_PAGE_CACHE_TAG = "home"
 /**
  * Returns the tag a Dashboard's public snapshots are cached under at the edge.
  */
+export function toPlatformDashboardCacheTag(
+	window: import("@carlnotes/contracts/platformDashboard").PlatformDashboardWindow,
+): string {
+	return `dashboard:platformDashboard:${window}`
+}
+
 export function toDashboardCacheTag({ dashboardKind, subjectId }: DashboardSubject): string {
 	return `dashboard:${dashboardKind}:${subjectId}`
 }

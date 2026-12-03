@@ -1,4 +1,5 @@
 // the api client for the page reads: one read per page that holds the page's head and its first screen
+
 import type { DashboardSubject } from "@carlnotes/contracts/dashboards"
 import {
 	type DashboardPageRead,
@@ -12,6 +13,7 @@ import {
 	topicPageRead,
 	topicPostPageRead,
 } from "@carlnotes/contracts/pageReads"
+import { type PlatformDashboardWindow, platformDashboardPageRead } from "@carlnotes/contracts/platformDashboard"
 import type { ProfileAudience } from "@carlnotes/contracts/profiles"
 import type { z } from "zod"
 import { type ApiResponse, apiClient, readApiResponse } from "./apiClient"
@@ -107,4 +109,16 @@ async function readPageRead<Schema extends z.ZodType>(
 		throw new Error(`the page read responded ${response.status}`)
 	}
 	return readApiResponse(schema, response)
+}
+
+/** Reads the published platform Dashboard page for this window. */
+export async function fetchPlatformDashboardPage(window: PlatformDashboardWindow, signal?: AbortSignal) {
+	const response = await apiClient().api["platform-dashboard"][":window"].page.$get(
+		{ param: { window } },
+		{ init: { signal } },
+	)
+	if (!response.ok) {
+		throw new Error(`Platform Dashboard read failed: ${response.status}`)
+	}
+	return readApiResponse(platformDashboardPageRead, response)
 }

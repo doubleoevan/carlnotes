@@ -99,10 +99,14 @@ test("a private topic counts in the full snapshot only, and an all-public kind w
 
 test("a build whose snapshots are deleted while its daily counts load writes nothing", async () => {
 	// a delete starts a new snapshot generation while the daily counts load
-	const storedValueByKey = stubRedisClient()
+	stubRedisClient()
+	let generation = 0
 	const sentQueries = stubConnectionPool((sentQuery) => {
 		if (sentQuery.text.includes('from "daily_view_counts" inner join "topics"')) {
-			storedValueByKey.set("dashboard-snapshot-generation:topicDashboard:user-1", "generation-after-delete")
+			generation++
+		}
+		if (sentQuery.text.includes('from "dashboard_snapshot_generations"')) {
+			return [[generation]]
 		}
 		return toBuildRows(sentQuery)
 	})
@@ -182,20 +186,44 @@ test("a rebuild writes each changed snapshot over its saved row, and leaves its 
 	const sentQueries = stubConnectionPool((sentQuery) => toBuildRows(sentQuery, savedRows))
 	expect(await buildDashboardSnapshots(SUBJECT, LAST_DAY)).toEqual(["public", "full"])
 
-	// each saved row takes its new day, body, and hash in place, with its paragraph and share image as they were
+	// each saved row takes its new day, body, and hash in place, with the paragraph cleared on changed summaries
 	const snapshotWrites = sentQueries.filter(({ text }) => text.startsWith('insert into "dashboard_snapshots"'))
 	expect(snapshotWrites).toHaveLength(savedRows.length)
-	for (const { text } of snapshotWrites) {
+	for (const { text, values } of snapshotWrites) {
 		// the columns the write sets on a saved row
 		const [, updatedColumnsText = ""] = text.split(" do update set ")
 		expect(text).toContain('on conflict ("dashboard_kind","subject_id","selection","access_level") do update set')
 		expect(updatedColumnsText).toContain('"body" = ')
-		expect(updatedColumnsText).not.toContain('"paragraph"')
+		expect(updatedColumnsText.includes('"paragraph"')).toBe(values.includes("summary"))
 		expect(updatedColumnsText).not.toContain('"image_key"')
 	}
 
 	// no row is deleted, so no read between the two builds finds the Dashboard empty
 	expect(sentQueries.filter(({ text }) => text.startsWith('delete from "dashboard_snapshots"'))).toEqual([])
+})
+
+test("a private title change with identical counts invalidates only the full summary", async () => {
+	stubRedisClient()
+	const first = stubConnectionPool((query) => toBuildRows(query))
+	await buildDashboardSnapshots(SUBJECT, LAST_DAY)
+	const saved = toWrittenSnapshots(first).map(({ key, contentHash }) => [
+		key,
+		...key.split(":"),
+		contentHash,
+		LAST_DAY,
+		true,
+	])
+
+	// Replace only the private Topic's title in the daily rows.
+	stubConnectionPool((query) => {
+		if (query.text.includes('from "daily_view_counts" inner join "topics"')) {
+			const privateTopic = toTopicViewRow("topic-private", "private", ["u:c"])
+			privateTopic[13] = "Renamed private Topic"
+			return [toTopicViewRow("topic-public", "public", ["u:a", "u:b"]), privateTopic]
+		}
+		return toBuildRows(query, saved)
+	})
+	expect(await buildDashboardSnapshots(SUBJECT, LAST_DAY)).toEqual(["full"])
 })
 
 test.each([true, false])("a paragraph is saved only to the snapshot used as input", async (isCurrentSnapshot) => {

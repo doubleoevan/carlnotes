@@ -13,7 +13,11 @@ type StoryTheme = "light" | "dark"
 const preview: Preview = {
 	decorators: [
 		(Story, { globals, parameters }) => (
-			<StoryFrame theme={toStoryTheme(globals)} isOnCard={parameters.surface === "card"}>
+			<StoryFrame
+				theme={toStoryTheme(globals)}
+				isOnCard={parameters.surface === "card"}
+				fullScreen={parameters.layout === "fullscreen"}
+			>
 				<Story />
 			</StoryFrame>
 		),
@@ -39,10 +43,23 @@ export function toStoryTheme(globals: { backgrounds?: { value?: string } }): Sto
 }
 
 // a story in the toggle's theme, on the page fill or a card's
-function StoryFrame({ theme, isOnCard, children }: { theme: StoryTheme; isOnCard: boolean; children: ReactNode }) {
+function StoryFrame({
+	theme,
+	isOnCard,
+	children,
+	fullScreen,
+}: {
+	theme: StoryTheme
+	isOnCard: boolean
+	children: ReactNode
+	fullScreen: boolean
+}) {
 	// switch the theme the utilities read
 	useEffect(() => {
 		Uniwind.setTheme(theme)
 	}, [theme])
+	if (fullScreen) {
+		return <View className="flex-1 bg-background">{children}</View>
+	}
 	return <View className={`flex-1 items-start gap-3 p-4 ${isOnCard ? "bg-card" : "bg-background"}`}>{children}</View>
 }

@@ -69,7 +69,7 @@ export type TopicUpdatesListElements = {
 		children: ReactNode
 	}>
 	RecapSkeleton: ComponentType
-	Recap: ComponentType<{ children: string }>
+	Recap: ComponentType<{ children: string; wasPending?: boolean }>
 	WindowPicker: ComponentType<{ label: string; children: ReactNode }>
 	WindowOption: ComponentType<{ isSelected: boolean; onSelect: () => void; children: ReactNode }>
 	List: ComponentType<{ children: ReactNode }>
@@ -241,9 +241,9 @@ function TopicUpdatesNote({
 	)
 	const note = recap ?? query.data
 	if (note) {
-		return <Recap>{note}</Recap>
+		return <Recap wasPending={needsNote}>{note}</Recap>
 	}
-	return needsNote && !hasFailed && (!page || query.isFetching) ? <RecapSkeleton /> : null
+	return needsNote && !hasFailed && (!page || (page.total > 0 && query.isPending)) ? <RecapSkeleton /> : null
 }
 
 /** The loading and loaded cards place their title, play action and periods in the same header. */

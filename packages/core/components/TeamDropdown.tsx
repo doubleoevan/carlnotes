@@ -46,5 +46,13 @@ export function TeamDropdown({
 		label: team.name,
 		icon: <TeamAvatar team={team} />,
 	}))
-	return <Select label="Team" value={currentTeam.teamId} choices={choices} onChange={onTeamChange} isHighlighted />
+	return (
+		<Select
+			label="Team"
+			value={currentTeam.teamId}
+			choices={choices}
+			onChange={onTeamChange}
+			triggerVariant="highlighted"
+		/>
+	)
 }

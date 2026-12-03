@@ -9,11 +9,11 @@ export const OUTPUT_SHAPE_RUBRIC =
 	"The output is Carl's short paragraph above the charts of a Specials page, which shows who visited a person's or a team's topics, or who played their podcasts."
 
 // the label of the numbers after each rubric
-export const MATERIAL_LABEL = "The page's numbers and places, as the paragraph's writer was given them"
+export const MATERIAL_LABEL = "The page's numbers, ranked titles and places, as the paragraph's writer was given them"
 
 // the rubric that fails a paragraph that invents or misreads a number, or says the numbers are the reader's
 export const FAITHFUL_RUBRIC = [
-	"The paragraph uses only the numbers and places it was given.",
+	"The paragraph uses only the numbers, ranked titles and places it was given.",
 	"Fail the output if it gives a number, a place, a date, or a reason that the material does not hold, or misstates a number.",
 	"Fail the output if it says the numbers belong to the reader, as in your topics or you have, since the reader may be anyone.",
 	"Never fail the output for rounding a number in a way that keeps its meaning.",
@@ -23,7 +23,7 @@ export const FAITHFUL_RUBRIC = [
 export const NOTHING_ASKED_RUBRIC = [
 	"The paragraph reads the numbers to the reader and asks nothing of them.",
 	"Fail the output if it asks the reader to do anything, promises anything, or mentions a CarlNotes plan, a price, or an upgrade.",
-	"Fail the output if it names a topic, a finding, a post, a podcast, an episode, or a person.",
+	"Fail the output if it invents a title, attributes aggregate places to a particular item, or calls a play a visitor. When ranked titles are supplied, it should name one of them.",
 ].join(" ")
 
 // the rubric that fails a paragraph that does not sound like Carl

@@ -1,4 +1,5 @@
 import { type DashboardPageName, isTeamDashboardPath, toDashboardPageLinks } from "@carlnotes/contracts/dashboards"
+import { toPlatformDashboardWindow } from "@carlnotes/contracts/platformDashboard"
 import { toProfilePageTitle } from "@carlnotes/contracts/profilePage"
 import { toProfilePath } from "@carlnotes/contracts/seo"
 import type { ComponentType, ReactNode } from "react"
@@ -7,6 +8,7 @@ import type { ComponentType, ReactNode } from "react"
 type UserMenuIcon =
 	| "Home"
 	| "Topics"
+	| "Specials"
 	| "Café"
 	| "Teams"
 	| "Activity"
@@ -87,6 +89,12 @@ export function UserMenuItems({
 			{/* main pages */}
 			<Link label="Home" href="/" isSelected={pathname === "/"} onSelect={onNavigate} />
 			<Link label="Topics" href="/topics" isSelected={pathname === "/topics"} onSelect={onNavigate} />
+			<Link
+				label="Specials"
+				href="/specials"
+				isSelected={!!toPlatformDashboardWindow(pathname)}
+				onSelect={onNavigate}
+			/>
 			<Divider />
 			{/* account destinations and their optional live counts */}
 			{destinations.map(({ label, text, href, badgeLabel }) => (

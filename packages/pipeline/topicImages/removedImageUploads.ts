@@ -10,6 +10,7 @@ import { topics } from "@carlnotes/db/schema/topics"
 import { topicImageModel, topicImageRegenerateModel } from "@carlnotes/models/topicImageModel"
 import { reportError } from "@carlnotes/server/monitoring"
 import { and, eq, ne } from "drizzle-orm"
+import { rebuildPlatformDashboard } from "../dashboardRebuild"
 import { removePodcastEpisodeImageUpload } from "../podcast/podcastEpisodeImageRenders"
 import { removeTopicPostImageUpload } from "../topicPosts/topicPostImageRenders"
 import { removeTopicVideoImageUpload } from "../topicVideo/topicVideoImage"
@@ -122,6 +123,9 @@ export async function removeImageUpload(
 		...uncheckedImageSubject,
 		imageHash,
 	})
+	if (podcastEpisodeIds.length) {
+		await rebuildPlatformDashboard(true)
+	}
 	await removeSubjectImageUpload(uncheckedImageSubject)
 
 	// rebuild each of those films. a failed start is reported, and the film stays marked rendering

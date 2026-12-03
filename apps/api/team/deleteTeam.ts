@@ -7,6 +7,7 @@ import { chatRoomAttachments } from "@carlnotes/db/schema/chat"
 import { teamMembers, teams } from "@carlnotes/db/schema/teams"
 import { deleteStoredObjects, recordPendingObjectDeletions } from "@carlnotes/db/store"
 import { clearUnseenCommentMentions } from "@carlnotes/db/unseenCommentMentions"
+import { rebuildPlatformDashboard } from "@carlnotes/pipeline/dashboardRebuild"
 import { and, eq } from "drizzle-orm"
 import { isLeaderRole } from "../authorization"
 import { deleteChatRoomAttachmentRows } from "../chat/roomAttachments"
@@ -63,6 +64,7 @@ export async function deleteTeam(userId: string, teamId: string): Promise<Delete
 	// delete the team's stored objects once the row is gone, clear the caller's own news that showed the team's topics
 	// and the team's page copy, and purge it from the edge
 	await Promise.all([deleteStoredObjects(deletedTeamObjectKeys), clearOwnTopicUpdates(userId)])
+	await rebuildPlatformDashboard(true)
 	await purgeDeletedTeamAtEdge(teamId)
 	return { status: "deleted" }
 }

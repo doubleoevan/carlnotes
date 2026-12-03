@@ -105,7 +105,10 @@ export function NewTopicDialog({
 /**
  * Returns the new topic dialog and the call that opens the dialog.
  */
-export function useNewTopicDialog(onTopicCreated?: () => void): {
+export function useNewTopicDialog(
+	onTopicCreated?: () => void,
+	signupReturnPath?: string,
+): {
 	openNewTopicDialog: () => void
 	newTopicDialog: ReactNode
 } {
@@ -120,7 +123,7 @@ export function useNewTopicDialog(onTopicCreated?: () => void): {
 			setIsNewTopicDialogOpen(true)
 			return
 		}
-		void navigate(toSignupNavigation("new-topic"))
+		void navigate(toSignupNavigation("new-topic", signupReturnPath))
 	}
 
 	// a created topic closes the dialog, opens the topic's page, and runs onTopicCreated

@@ -8,6 +8,8 @@ export type AppLinkPath = {
 }
 
 const APP_LINK_PATHS: readonly AppLinkPath[] = [
+	{ applePathComponent: "/specials", androidDataFilter: { path: "/specials" } },
+	{ applePathComponent: "/specials/day", androidDataFilter: { path: "/specials/day" } },
 	{ applePathComponent: "/", androidDataFilter: { path: "/" } },
 	{ applePathComponent: "/topics/*", androidDataFilter: { pathPrefix: "/topics/" } },
 	{ applePathComponent: "/teams", androidDataFilter: { path: "/teams" } },
@@ -23,6 +25,8 @@ const APP_LINK_PATHS: readonly AppLinkPath[] = [
 // sample urls that the listed paths match
 export const APP_LINK_SAMPLE_PATHS: readonly string[] = [
 	"/",
+	"/specials",
+	"/specials/day",
 	"/topics/topic-1/coffee-slug?season=2",
 	"/topics/topic-1/coffee-slug/episodes/2026/7",
 	"/topics/topic-1/notes/note-1",

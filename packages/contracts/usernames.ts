@@ -33,6 +33,7 @@ export const RESERVED_USERNAMES = new Set([
 	"resetpassword",
 	"api",
 	"topics",
+	"specials",
 	"teams",
 	"activity",
 	"account",

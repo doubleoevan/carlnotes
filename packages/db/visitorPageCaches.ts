@@ -229,3 +229,10 @@ function toVisitorPagesOfTopic(topicId: string, topicPageRow: TopicPageRow | und
 	]
 	return { pageKeys, profileUserIds, teamIds }
 }
+
+/** Each platform Dashboard window has its own visitor copy. */
+export function toVisitorPlatformDashboardPageKey(
+	window: import("@carlnotes/contracts/platformDashboard").PlatformDashboardWindow,
+): string {
+	return `${VISITOR_PAGE_KEY_PREFIX}:platformDashboard:${window}`
+}

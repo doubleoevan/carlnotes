@@ -106,7 +106,12 @@ test("a recording row publishes through an update that names the recording statu
 	const chaptersIndex = queryTexts.findIndex((text) => text.startsWith('insert into "episode_chapters"'))
 	expect(queryTexts[publishIndex]).toMatch(/where \("episodes"\."id" = \$\d+ and "episodes"\."status" = \$\d+\)/)
 	expect(sentQueries[publishIndex]?.values).toContain("recording")
-	expect(chaptersIndex).toBeGreaterThan(publishIndex)
+	// A Scan cannot delete a referenced Finding between the lookup and the chapter insert.
+	const findingLockIndex = queryTexts.findIndex(
+		(text) => text.includes('from "findings"') && text.includes("for key share"),
+	)
+	expect(findingLockIndex).toBeGreaterThan(publishIndex)
+	expect(chaptersIndex).toBeGreaterThan(findingLockIndex)
 
 	// the published chapter's temporary audio goes, and the finished file stays
 	expect(deletedKeys).toEqual([store.toPodcastEpisodeChapterKey("episode-1", 0)])

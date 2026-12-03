@@ -2,6 +2,7 @@
 // run the eval with: bun run eval:dashboard-paragraph
 
 import { DASHBOARD_PARAGRAPH_MAX_CHARS } from "@carlnotes/contracts/dashboards"
+import { toPlatformDashboardHeading } from "@carlnotes/contracts/platformDashboard"
 import { cheapModel } from "@carlnotes/models/models"
 import { toDashboardParagraphLines } from "@carlnotes/pipeline/dashboardParagraph"
 import type { Assertion, GradingResult, TestCase } from "promptfoo"
@@ -36,7 +37,39 @@ await runEval({
 	grader: toRubricGrader(GRADER_MODEL),
 	gatePassRate: 0.9,
 	defaultAssertions: DETERMINISTIC_ASSERTIONS,
-	testCases: DASHBOARD_PARAGRAPH_CASES.map(toTestCase),
+	testCases: [
+		...DASHBOARD_PARAGRAPH_CASES.map(toTestCase),
+		...(["week", "day"] as const).map((window) => ({
+			description: `${toPlatformDashboardHeading(window)} with ${window === "week" ? "more" : "fewer"} visitors`,
+			vars: {
+				window,
+				current: { visitorCount: 12, filmPlayCount: 3, podcastPlayCount: 5 },
+				previous: { visitorCount: window === "week" ? 10 : 15, filmPlayCount: 3, podcastPlayCount: 5 },
+			},
+			assert: [
+				{ type: "contains" as const, value: window === "week" ? "2 more visitors" : "Yesterday" },
+				{ type: "not-contains" as const, value: "fewer" },
+			],
+		})),
+		{
+			description: "Daily Specials with a ranked Topic and an aggregate audience place",
+			vars: {
+				window: "day",
+				current: { visitorCount: 45, filmPlayCount: 0, podcastPlayCount: 0 },
+				previous: { visitorCount: 45, filmPlayCount: 0, podcastPlayCount: 0 },
+				topicSeries: toCaseSeries({
+					rankedTitle: "Night Trains of Europe",
+					places: [{ city: "Berlin", region: "Berlin", country: "DE" }],
+					lastPeriodCount: 45,
+					priorPeriodCount: 45,
+				}),
+			},
+			assert: [
+				{ type: "contains", value: "Night Trains of Europe" },
+				{ type: "contains", value: "Topic visitors came from Berlin" },
+			],
+		},
+	],
 	toCaseLine: (output) => output,
 })
 
@@ -44,7 +77,10 @@ await runEval({
 // against the lines that the writer was given
 function toTestCase({ description, rubric, ...variables }: DashboardParagraphCase): TestCase {
 	const { summary, ...seriesVariables } = variables
-	const { numberLines, placeLines } = toDashboardParagraphLines({ summary, series: toCaseSeries(seriesVariables) })
+	const { numberLines, placeLines, rankedFacts } = toDashboardParagraphLines({
+		summary,
+		series: toCaseSeries(seriesVariables),
+	})
 	return {
 		description,
 		vars: variables,
@@ -52,12 +88,12 @@ function toTestCase({ description, rubric, ...variables }: DashboardParagraphCas
 			outputShapeRubric: OUTPUT_SHAPE_RUBRIC,
 			caseRubrics: [
 				{ metric: "uses only the numbers given", rubric: FAITHFUL_RUBRIC },
-				{ metric: "asks for nothing and names no item", rubric: NOTHING_ASKED_RUBRIC },
+				{ metric: "asks for nothing and uses supplied titles", rubric: NOTHING_ASKED_RUBRIC },
 				{ metric: "sounds like Carl", rubric: VOICE_RUBRIC },
 				...(rubric ? [{ metric: description, rubric }] : []),
 			],
 			materialLabel: MATERIAL_LABEL,
-			material: { numbers: numberLines, placesMostPeopleFirst: placeLines },
+			material: { numbers: numberLines, placesMostPeopleFirst: placeLines, rankedFacts },
 		}),
 	}
 }

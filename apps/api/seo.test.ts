@@ -141,6 +141,8 @@ test("the sitemap leaves the component browser out", async () => {
 		// a static route is listed, and the component browser is not
 		const sitemapXml = await toSitemapXml("https://carlnotes.com")
 		expect(sitemapXml).toContain("<loc>https://carlnotes.com/plans</loc>")
+		expect(sitemapXml).toContain("<loc>https://carlnotes.com/specials</loc>")
+		expect(sitemapXml).toContain("<loc>https://carlnotes.com/specials/day</loc>")
 		expect(sitemapXml).not.toContain("/nightshift")
 	} finally {
 		restoreConnectionPool()

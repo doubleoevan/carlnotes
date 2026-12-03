@@ -121,3 +121,5 @@ the three that the propose and split prompts splice.
 `current-day-context.md` distinguishes event dates from Scan dates and compares them against the current UTC day.
 
 `chapterPictureVideo.ts` sends one approved illustration through LiteLLM’s Gemini Interactions route with message redaction and provider storage disabled. `prompts/animate-chapter-picture.md` describes the motion selected for that illustration.
+
+`prompts/write-platform-dashboard-paragraph.md` guides Carl’s selection of verified public counts, rankings, gains, and aggregate places. The prompt is built by `packages/pipeline/platformDashboardParagraph.ts` and exercised in `evals/dashboard-paragraph/`.

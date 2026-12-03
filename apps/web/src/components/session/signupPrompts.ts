@@ -6,13 +6,16 @@ import type { SignupPromptCta } from "@carlnotes/core/lib/signupPrompts"
  * Returns the navigation to the signup page for an action a visitor tried, named by its call to action, with the
  * visitor's current page as the page to come back to after signup.
  */
-export function toSignupNavigation(signupPromptCta: SignupPromptCta): {
+export function toSignupNavigation(
+	signupPromptCta: SignupPromptCta,
+	nextPath?: string,
+): {
 	to: "/signup"
 	search: { cta: SignupPromptCta; next: string }
 } {
 	return {
 		to: "/signup",
-		search: { cta: signupPromptCta, next: `${window.location.pathname}${window.location.search}` },
+		search: { cta: signupPromptCta, next: nextPath ?? `${window.location.pathname}${window.location.search}` },
 	}
 }
 

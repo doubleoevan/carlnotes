@@ -7,16 +7,12 @@ import {
 	PERSONAL_DASHBOARD_KINDS,
 } from "@carlnotes/contracts/dashboards"
 import { and, eq, inArray, or, type SQL, sql } from "drizzle-orm"
-import type { DbTransaction } from "./index"
-import { runWithRedis } from "./redis"
-import { dashboardSnapshots } from "./schema/dashboards"
+import { type DbHandle, type DbTransaction, db } from "./index"
+import { dashboardSnapshotGenerations, dashboardSnapshots } from "./schema/dashboards"
 import { recordPendingObjectDeletions, toStoredObjectKeys } from "./store"
 
 // a snapshot row's selection and access level, which a read picks its rows by
 type DashboardSnapshotRowKey = { selection: string; accessLevel: DashboardAccessLevel }
-
-// how long a snapshot generation lasts after the delete that started it, far longer than any build
-const SNAPSHOT_GENERATION_SECONDS = 2 * 24 * 60 * 60
 
 /**
  * Returns the filter for one Dashboard's snapshot rows.
@@ -86,16 +82,13 @@ export async function deleteDashboardSnapshotRows(
 		return []
 	}
 
-	// lock in a consistent order when a change affects more than one Dashboard
+	// Take the write locks in the same order for every multi-Dashboard change.
 	const subjectsToLock = toUniqueDashboardSubjects(subjects).sort((first, second) =>
 		toSnapshotGenerationKey(first).localeCompare(toSnapshotGenerationKey(second)),
 	)
 	for (const subject of subjectsToLock) {
-		await lockDashboardSnapshots(handle, subject)
+		await startDashboardSnapshotGeneration(handle, subject)
 	}
-
-	// a build that loaded its daily counts before the delete skips its write after taking the lock
-	await Promise.all(subjectsToLock.map(startDashboardSnapshotGeneration))
 
 	// delete each Dashboard's snapshots, returning their share images' keys
 	const deletedRows = await handle
@@ -124,25 +117,36 @@ export function toUniqueDashboardSubjects(subjects: DashboardSubject[]): Dashboa
 	return [...subjectByKey.values()]
 }
 
-/**
- * Returns a Dashboard's snapshot generation, an empty string before its first one starts, or null if Redis could not
- * read it. A build writes only if the generation it read before loading its daily counts is still the current one.
- */
-export async function readDashboardSnapshotGeneration(subject: DashboardSubject): Promise<string | null> {
-	return runWithRedis(
-		"readDashboardSnapshotGeneration",
-		async (client) => (await client.get(toSnapshotGenerationKey(subject))) ?? "",
-	)
+/** Reads the durable version before building and again under the subject's write lock. */
+export async function readDashboardSnapshotGeneration(
+	subject: DashboardSubject,
+	handle: DbHandle = db,
+): Promise<number> {
+	const [row] = await handle
+		.select({ generation: dashboardSnapshotGenerations.generation })
+		.from(dashboardSnapshotGenerations)
+		.where(
+			and(
+				eq(dashboardSnapshotGenerations.dashboardKind, subject.dashboardKind),
+				eq(dashboardSnapshotGenerations.subjectId, subject.subjectId),
+			),
+		)
+	return row?.generation ?? 0
 }
 
-/**
- * Starts a new snapshot generation for a Dashboard, so a build that loaded its daily counts before it skips its write.
- * A generation Redis could not start leaves a running build's write unchecked.
- */
-export async function startDashboardSnapshotGeneration(subject: DashboardSubject): Promise<void> {
-	await runWithRedis("startDashboardSnapshotGeneration", (client) =>
-		client.set(toSnapshotGenerationKey(subject), crypto.randomUUID(), "EX", String(SNAPSHOT_GENERATION_SECONDS)),
-	)
+/** Serialize each publication and withdrawal with the worker's final generation check. */
+export async function startDashboardSnapshotGeneration(
+	handle: DbTransaction,
+	subject: DashboardSubject,
+): Promise<void> {
+	await lockDashboardSnapshots(handle, subject)
+	await handle
+		.insert(dashboardSnapshotGenerations)
+		.values(subject)
+		.onConflictDoUpdate({
+			target: [dashboardSnapshotGenerations.dashboardKind, dashboardSnapshotGenerations.subjectId],
+			set: { generation: sql`${dashboardSnapshotGenerations.generation} + 1` },
+		})
 }
 
 // the key of a Dashboard's snapshot generation

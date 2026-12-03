@@ -18,12 +18,14 @@ import { Route as LayoutSignedInRouteImport } from './routes/_layout/_signedIn'
 import { Route as LayoutPlansRouteImport } from './routes/_layout/plans'
 import { Route as LayoutPrivacyRouteImport } from './routes/_layout/privacy'
 import { Route as LayoutSearchRouteImport } from './routes/_layout/search'
+import { Route as LayoutSpecialsRouteImport } from './routes/_layout/specials'
 import { Route as LayoutTermsRouteImport } from './routes/_layout/terms'
 import { Route as InviteTokenRouteImport } from './routes/invite.$token'
 import { Route as LayoutSignedInAccountRouteImport } from './routes/_layout/_signedIn/account'
 import { Route as LayoutSignedInActivityRouteImport } from './routes/_layout/_signedIn/activity'
 import { Route as LayoutSignedInAdminRouteImport } from './routes/_layout/_signedIn/admin'
 import { Route as LayoutProfilesUserIdRouteImport } from './routes/_layout/profiles.$userId'
+import { Route as LayoutSpecialsDayRouteImport } from './routes/_layout/specials_.day'
 import { Route as LayoutTeamsTeamIdRouteImport } from './routes/_layout/teams.$teamId'
 import { Route as LayoutTopicsIndexRouteImport } from './routes/_layout/topics.index'
 import { Route as LayoutTopicsTopicIdRouteImport } from './routes/_layout/topics.$topicId'
@@ -81,6 +83,11 @@ const LayoutSearchRoute = LayoutSearchRouteImport.update({
   path: '/search',
   getParentRoute: () => LayoutRoute,
 } as any)
+const LayoutSpecialsRoute = LayoutSpecialsRouteImport.update({
+  id: '/specials',
+  path: '/specials',
+  getParentRoute: () => LayoutRoute,
+} as any)
 const LayoutTermsRoute = LayoutTermsRouteImport.update({
   id: '/terms',
   path: '/terms',
@@ -109,6 +116,11 @@ const LayoutSignedInAdminRoute = LayoutSignedInAdminRouteImport.update({
 const LayoutProfilesUserIdRoute = LayoutProfilesUserIdRouteImport.update({
   id: '/profiles/$userId',
   path: '/profiles/$userId',
+  getParentRoute: () => LayoutRoute,
+} as any)
+const LayoutSpecialsDayRoute = LayoutSpecialsDayRouteImport.update({
+  id: '/specials_/day',
+  path: '/specials/day',
   getParentRoute: () => LayoutRoute,
 } as any)
 const LayoutTeamsTeamIdRoute = LayoutTeamsTeamIdRouteImport.update({
@@ -195,12 +207,14 @@ export interface FileRoutesByFullPath {
   '/plans': typeof LayoutPlansRoute
   '/privacy': typeof LayoutPrivacyRoute
   '/search': typeof LayoutSearchRoute
+  '/specials': typeof LayoutSpecialsRoute
   '/terms': typeof LayoutTermsRoute
   '/invite/$token': typeof InviteTokenRoute
   '/account': typeof LayoutSignedInAccountRoute
   '/activity': typeof LayoutSignedInActivityRoute
   '/admin': typeof LayoutSignedInAdminRoute
   '/profiles/$userId': typeof LayoutProfilesUserIdRoute
+  '/specials/day': typeof LayoutSpecialsDayRoute
   '/teams/$teamId': typeof LayoutTeamsTeamIdRoute
   '/topics/$topicId': typeof LayoutTopicsTopicIdRoute
   '/topics/': typeof LayoutTopicsIndexRoute
@@ -223,12 +237,14 @@ export interface FileRoutesByTo {
   '/plans': typeof LayoutPlansRoute
   '/privacy': typeof LayoutPrivacyRoute
   '/search': typeof LayoutSearchRoute
+  '/specials': typeof LayoutSpecialsRoute
   '/terms': typeof LayoutTermsRoute
   '/invite/$token': typeof InviteTokenRoute
   '/account': typeof LayoutSignedInAccountRoute
   '/activity': typeof LayoutSignedInActivityRoute
   '/admin': typeof LayoutSignedInAdminRoute
   '/profiles/$userId': typeof LayoutProfilesUserIdRoute
+  '/specials/day': typeof LayoutSpecialsDayRoute
   '/teams/$teamId': typeof LayoutTeamsTeamIdRoute
   '/topics/$topicId': typeof LayoutTopicsTopicIdRoute
   '/topics': typeof LayoutTopicsIndexRoute
@@ -253,6 +269,7 @@ export interface FileRoutesById {
   '/_layout/plans': typeof LayoutPlansRoute
   '/_layout/privacy': typeof LayoutPrivacyRoute
   '/_layout/search': typeof LayoutSearchRoute
+  '/_layout/specials': typeof LayoutSpecialsRoute
   '/_layout/terms': typeof LayoutTermsRoute
   '/invite/$token': typeof InviteTokenRoute
   '/_layout/': typeof LayoutIndexRoute
@@ -260,6 +277,7 @@ export interface FileRoutesById {
   '/_layout/_signedIn/activity': typeof LayoutSignedInActivityRoute
   '/_layout/_signedIn/admin': typeof LayoutSignedInAdminRoute
   '/_layout/profiles/$userId': typeof LayoutProfilesUserIdRoute
+  '/_layout/specials_/day': typeof LayoutSpecialsDayRoute
   '/_layout/teams/$teamId': typeof LayoutTeamsTeamIdRoute
   '/_layout/topics/$topicId': typeof LayoutTopicsTopicIdRoute
   '/_layout/topics/': typeof LayoutTopicsIndexRoute
@@ -284,12 +302,14 @@ export interface FileRouteTypes {
     | '/plans'
     | '/privacy'
     | '/search'
+    | '/specials'
     | '/terms'
     | '/invite/$token'
     | '/account'
     | '/activity'
     | '/admin'
     | '/profiles/$userId'
+    | '/specials/day'
     | '/teams/$teamId'
     | '/topics/$topicId'
     | '/topics/'
@@ -312,12 +332,14 @@ export interface FileRouteTypes {
     | '/plans'
     | '/privacy'
     | '/search'
+    | '/specials'
     | '/terms'
     | '/invite/$token'
     | '/account'
     | '/activity'
     | '/admin'
     | '/profiles/$userId'
+    | '/specials/day'
     | '/teams/$teamId'
     | '/topics/$topicId'
     | '/topics'
@@ -341,6 +363,7 @@ export interface FileRouteTypes {
     | '/_layout/plans'
     | '/_layout/privacy'
     | '/_layout/search'
+    | '/_layout/specials'
     | '/_layout/terms'
     | '/invite/$token'
     | '/_layout/'
@@ -348,6 +371,7 @@ export interface FileRouteTypes {
     | '/_layout/_signedIn/activity'
     | '/_layout/_signedIn/admin'
     | '/_layout/profiles/$userId'
+    | '/_layout/specials_/day'
     | '/_layout/teams/$teamId'
     | '/_layout/topics/$topicId'
     | '/_layout/topics/'
@@ -436,6 +460,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LayoutSearchRouteImport
       parentRoute: typeof LayoutRoute
     }
+    '/_layout/specials': {
+      id: '/_layout/specials'
+      path: '/specials'
+      fullPath: '/specials'
+      preLoaderRoute: typeof LayoutSpecialsRouteImport
+      parentRoute: typeof LayoutRoute
+    }
     '/_layout/terms': {
       id: '/_layout/terms'
       path: '/terms'
@@ -476,6 +507,13 @@ declare module '@tanstack/react-router' {
       path: '/profiles/$userId'
       fullPath: '/profiles/$userId'
       preLoaderRoute: typeof LayoutProfilesUserIdRouteImport
+      parentRoute: typeof LayoutRoute
+    }
+    '/_layout/specials_/day': {
+      id: '/_layout/specials_/day'
+      path: '/specials/day'
+      fullPath: '/specials/day'
+      preLoaderRoute: typeof LayoutSpecialsDayRouteImport
       parentRoute: typeof LayoutRoute
     }
     '/_layout/teams/$teamId': {
@@ -599,9 +637,11 @@ interface LayoutRouteChildren {
   LayoutPlansRoute: typeof LayoutPlansRoute
   LayoutPrivacyRoute: typeof LayoutPrivacyRoute
   LayoutSearchRoute: typeof LayoutSearchRoute
+  LayoutSpecialsRoute: typeof LayoutSpecialsRoute
   LayoutTermsRoute: typeof LayoutTermsRoute
   LayoutIndexRoute: typeof LayoutIndexRoute
   LayoutProfilesUserIdRoute: typeof LayoutProfilesUserIdRoute
+  LayoutSpecialsDayRoute: typeof LayoutSpecialsDayRoute
   LayoutTeamsTeamIdRoute: typeof LayoutTeamsTeamIdRoute
   LayoutTopicsTopicIdRoute: typeof LayoutTopicsTopicIdRoute
   LayoutTopicsIndexRoute: typeof LayoutTopicsIndexRoute
@@ -619,9 +659,11 @@ const LayoutRouteChildren: LayoutRouteChildren = {
   LayoutPlansRoute: LayoutPlansRoute,
   LayoutPrivacyRoute: LayoutPrivacyRoute,
   LayoutSearchRoute: LayoutSearchRoute,
+  LayoutSpecialsRoute: LayoutSpecialsRoute,
   LayoutTermsRoute: LayoutTermsRoute,
   LayoutIndexRoute: LayoutIndexRoute,
   LayoutProfilesUserIdRoute: LayoutProfilesUserIdRoute,
+  LayoutSpecialsDayRoute: LayoutSpecialsDayRoute,
   LayoutTeamsTeamIdRoute: LayoutTeamsTeamIdRoute,
   LayoutTopicsTopicIdRoute: LayoutTopicsTopicIdRoute,
   LayoutTopicsIndexRoute: LayoutTopicsIndexRoute,

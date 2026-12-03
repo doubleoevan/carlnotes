@@ -1,7 +1,3 @@
-// the Temporal client that the api and the sweep use to start durable workflows
-
-import type { DashboardSubject } from "@carlnotes/contracts/dashboards"
-import { DASHBOARD_REBUILD_SIGNAL } from "@carlnotes/contracts/dashboardWork"
 import {
 	PERSONAL_SOURCES_CONTEXT_SIGNAL,
 	PERSONAL_SOURCES_EMAIL_TASK_QUEUE,
@@ -46,10 +42,6 @@ const TOPIC_IMAGE_WORKFLOW = "renderTopicImageWorkflow"
 const TOPIC_IMAGE_BACKFILL_WORKFLOW = "backfillTopicImagesWorkflow"
 const TOPIC_IMAGE_BACKFILL_WORKFLOW_ID = "topic-image-backfill"
 
-// the Dashboard build's queue and name
-export const DASHBOARD_TASK_QUEUE = "dashboard-snapshots"
-const DASHBOARD_WORKFLOW = "buildDashboardSnapshotsWorkflow"
-
 // how long a connect, a workflow start, a cancel, and a task queue description may each take before it fails
 const CLIENT_CALL_TIMEOUT_MS = 10_000
 
@@ -84,37 +76,6 @@ export async function startPersonalSourcesEmailWorkflow(confirmationId: string):
 	})
 }
 
-/**
- * Starts the nightly Dashboard build for the last completed UTC day. A build that ran or runs under that day's id is
- * not started again, and only a failed one is.
- */
-export async function startDashboardSnapshotsWorkflow(lastDay: string): Promise<void> {
-	await startWorkflowOnce({
-		workflow: DASHBOARD_WORKFLOW,
-		taskQueue: DASHBOARD_TASK_QUEUE,
-		workflowId: `dashboard-snapshots-${lastDay}`,
-		args: [{ lastDay }],
-		workflowIdReusePolicy: "ALLOW_DUPLICATE_FAILED_ONLY",
-	})
-}
-
-/**
- * Starts one Dashboard's rebuild, named by the Dashboard, or signals the rebuild already running to build again once
- * its current build ends.
- */
-export async function startDashboardRebuildWorkflow(subject: DashboardSubject, lastDay: string): Promise<void> {
-	const client = await getClient()
-	await withClientDeadline(client, () =>
-		client.workflow.signalWithStart(DASHBOARD_WORKFLOW, {
-			taskQueue: DASHBOARD_TASK_QUEUE,
-			workflowId: `dashboard-rebuild-${subject.dashboardKind}-${subject.subjectId}`,
-			args: [{ lastDay, subject }],
-			signal: DASHBOARD_REBUILD_SIGNAL,
-			signalArgs: [lastDay],
-		}),
-	)
-}
-
 // one workflow to start: its name, the queue it runs on, its id, the arguments it takes, and whether a closed workflow
 // under its id may run again
 type StartWorkflowOnceOptions = {
@@ -122,7 +83,7 @@ type StartWorkflowOnceOptions = {
 	taskQueue: string
 	workflowId: string
 	args: unknown[]
-	workflowIdReusePolicy?: "ALLOW_DUPLICATE_FAILED_ONLY"
+	workflowIdReusePolicy?: "ALLOW_DUPLICATE_FAILED_ONLY" | "REJECT_DUPLICATE"
 }
 
 /**

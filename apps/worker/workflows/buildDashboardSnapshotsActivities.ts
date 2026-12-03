@@ -94,8 +94,8 @@ type WriteDashboardParagraphsActivityInput = { changedSummaries: ChangedDashboar
 
 /**
  * Writes Carl's paragraph for each eligible summary within its Dashboard's allowance for the day, until the platform's
- * allowance is spent. A summary past either allowance, or whose paragraph fails, keeps its last paragraph. Returns how
- * many were written.
+ * allowance is spent. A changed summary waits for the next eligible run if the call fails or an allowance runs out.
+ * Returns the number written.
  */
 export async function writeDashboardParagraphsActivity({
 	changedSummaries,
@@ -296,3 +296,8 @@ async function loadDashboardParagraphInput(
 function toDashboardSnapshotVersionFilter({ id, contentHash }: DashboardSnapshotVersion): SQL {
 	return and(eq(dashboardSnapshots.id, id), eq(dashboardSnapshots.contentHash, contentHash)) as SQL
 }
+
+export {
+	buildPlatformDashboardActivity,
+	writePlatformDashboardParagraphActivity,
+} from "../dashboards/platformDashboard"

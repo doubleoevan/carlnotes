@@ -6,6 +6,7 @@ import { db } from "@carlnotes/db"
 import { findings, resources } from "@carlnotes/db/schema/scans"
 import { topics } from "@carlnotes/db/schema/topics"
 import { eq, inArray, isNotNull, sql } from "drizzle-orm"
+import { rebuildTopicDashboardsById } from "../dashboardRebuild"
 import { type FilteredResource, saveFilteredFindings } from "./filteredFindings"
 import { loadFindingIdsWithComments } from "./reactionSignals"
 import { loadBookmarkedFindingRows } from "./scoreExamplePages"
@@ -54,6 +55,8 @@ export async function filterTopicFindings(
 			await saveFilteredFindings(transaction, topicId, removedFindingRows)
 			await transaction.delete(findings).where(inArray(findings.id, [...filteredIdSet]))
 		})
+		// The deletion can withdraw both public windows. Rebuild from the committed set of Findings.
+		await rebuildTopicDashboardsById(topicId)
 	}
 
 	// return the urls of the Findings that remain, and how many were filtered out

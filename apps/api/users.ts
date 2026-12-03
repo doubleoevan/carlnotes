@@ -10,6 +10,7 @@ import { refreshSessionUser, revokeUserSessions } from "@carlnotes/db/sessions"
 import { deleteStoredObjects, recordPendingObjectDeletions } from "@carlnotes/db/store"
 import { deleteUncheckedImage } from "@carlnotes/db/uncheckedImages"
 import { deleteLiteLLMKey } from "@carlnotes/models/litellmProxy"
+import { rebuildPlatformDashboard } from "@carlnotes/pipeline/dashboardRebuild"
 import { trackEvent } from "@carlnotes/server/analytics"
 import { reportError } from "@carlnotes/server/monitoring"
 import { zValidator } from "@hono/zod-validator"
@@ -165,6 +166,7 @@ export async function deleteUser(
 	})
 
 	// delete the objects once the row is gone
+	await rebuildPlatformDashboard(true)
 	await deleteStoredObjects(objectKeys)
 
 	// delete a LiteLLM key that was stored while the account was closing.

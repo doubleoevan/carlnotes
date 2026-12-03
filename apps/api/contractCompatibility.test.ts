@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
 import { API_ROUTE_CONTRACTS } from "@carlnotes/contracts/apiRouteContracts"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import { restoreRedisClient, stubRedisClient } from "@carlnotes/db/redisClientStub"
-import * as temporalClient from "@carlnotes/pipeline/temporalClient"
+import * as dashboardWorkflows from "@carlnotes/pipeline/dashboardWorkflowClient"
 import { Ajv2020, type ValidateFunction } from "ajv/dist/2020"
 import { apiRoute } from "./api"
 import { CONTRACT_FIXTURES, type ContractFixture } from "./contractFixtures"
@@ -40,7 +40,7 @@ beforeEach(() => {
 	savedAuthSecret = Bun.env.BETTER_AUTH_SECRET
 	Bun.env.BETTER_AUTH_SECRET = "test-secret"
 	stubRedisClient()
-	spyOn(temporalClient, "startDashboardRebuildWorkflow").mockResolvedValue()
+	spyOn(dashboardWorkflows, "startDashboardRebuildWorkflow").mockResolvedValue()
 })
 
 // put back the secret, the pool, Redis, and the rebuild's start

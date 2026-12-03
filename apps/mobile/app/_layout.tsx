@@ -169,16 +169,17 @@ function RootLayout() {
 	// whether an outdated build is waiting on a store update
 	const appUpdateRequirement = useAppUpdateRequirement()
 
-	// restore a visitor's requested page after the signed-in route tree mounts
+	// The protected stack removes sign-in and sign-up on authentication. Wait for that navigation before replacing its destination.
+	const currentPath = usePathname()
 	useEffect(() => {
-		if (!session || !isReady || isSessionRetired) {
+		if (!session || !isReady || isSessionRetired || currentPath === "/sign-in" || currentPath === "/sign-up") {
 			return
 		}
 		const path = takeSessionReturnPath()
 		if (path) {
 			router.replace(path)
 		}
-	}, [session, isReady, isSessionRetired])
+	}, [session, isReady, isSessionRetired, currentPath])
 
 	// render nothing until then. no screen flashes a fallback font or the wrong side of the guard
 	if (!isReady) {
@@ -237,6 +238,8 @@ function RootLayout() {
 											<Stack.Screen name="profiles/[userId]/specials/topics" />
 											<Stack.Screen name="profiles/[userId]/specials/podcasts" />
 											<Stack.Screen name="teams/[teamId]/specials" />
+											<Stack.Screen name="specials/index" />
+											<Stack.Screen name="specials/day" />
 											<Stack.Screen name="plans" />
 											<Stack.Screen name="invite/[token]" />
 										</Stack.Protected>

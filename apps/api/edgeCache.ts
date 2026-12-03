@@ -1,5 +1,7 @@
 // how long the edge and the browser may cache a response, and the purge by tag that clears a response early
+
 import { type DashboardKind, type DashboardSubject, dashboardKinds } from "@carlnotes/contracts/dashboards"
+import { toPlatformDashboardWindow } from "@carlnotes/contracts/platformDashboard"
 import { deleteRedisKeys } from "@carlnotes/db/redis"
 import {
 	toVisitorDashboardPageKey,
@@ -11,6 +13,7 @@ import {
 	HOME_PAGE_CACHE_TAG,
 	purgeEdgeCacheTagAfterDeletion,
 	toDashboardCacheTag,
+	toPlatformDashboardCacheTag,
 	toProfilePageCacheTag,
 	toTeamPageCacheTag,
 	toTopicPageCacheTag,
@@ -68,8 +71,16 @@ export function setRenderedCacheHeaders(request: Request, response: Response, ro
 	// the browser always revalidates. the edge caches a copy under the rendered tag, and the home page and its payload
 	// under the home tag too
 	response.headers.set("Cache-Control", REVALIDATE_CACHE_CONTROL)
-	response.headers.set("CDN-Cache-Control", RENDERED_EDGE_CACHE_CONTROL)
-	response.headers.set("Cache-Tag", [RENDERED_CACHE_TAG, ...toPageCacheTags(request), ...routeCacheTags].join(","))
+	const pageTags = toPageCacheTags(request)
+	// A committed withdrawal must be visible even if its postcommit edge purge is interrupted.
+	const requiresCurrentWindow = pageTags.some(
+		(tag) => tag === toPlatformDashboardCacheTag("day") || tag === toPlatformDashboardCacheTag("week"),
+	)
+	response.headers.set(
+		"CDN-Cache-Control",
+		requiresCurrentWindow ? "max-age=0, must-revalidate" : RENDERED_EDGE_CACHE_CONTROL,
+	)
+	response.headers.set("Cache-Tag", [RENDERED_CACHE_TAG, ...pageTags, ...routeCacheTags].join(","))
 }
 
 // a profile page's path or its payloads', with the profile's user id
@@ -95,6 +106,12 @@ const TOPIC_PATH_PATTERN = /^\/(?:api\/)?topics\/([^/]+)(?:\/|$)/
 // its page and its page read, whose route adds its topic's
 function toPageCacheTags(request: Request): string[] {
 	const { pathname } = new URL(request.url)
+	const platformWindow =
+		toPlatformDashboardWindow(pathname) ??
+		/^\/api\/platform-dashboard\/(week|day)\/(?:page|topic|finding|topicPost|video|audio)$/.exec(pathname)?.[1]
+	if (platformWindow === "week" || platformWindow === "day") {
+		return [toPlatformDashboardCacheTag(platformWindow)]
+	}
 	if (pathname === "/" || pathname === "/api/home") {
 		return [HOME_PAGE_CACHE_TAG]
 	}

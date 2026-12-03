@@ -36,7 +36,7 @@ type Story = StoryObj<typeof meta>
 /** Topic Dashboard as a visitor reads it, with every chart section open and an item select at each card's top right. */
 export const TopicDashboard: Story = {}
 
-/** Podcast Dashboard, whose charts switch between Podcasts, Films, and Both. */
+/** Podcast Dashboard, whose charts switch between Podcast episodes, Films, and Both. */
 export const PodcastDashboard: Story = {
 	args: { dashboardKind: "podcastDashboard", initialDashboard: STORY_PODCAST_DASHBOARD },
 }

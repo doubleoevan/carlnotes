@@ -277,7 +277,7 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
   `unknown` for no place, and `toPlaceColumns` and `toDailyCountPlace` turn a place into a row's place columns and back.
 - `dashboardSnapshotRows.ts` — deletes whole Dashboards' snapshots, which a rebuild, a closed account, and a deleted
   team share, since a snapshot's subject has no foreign key. Each delete first starts a new snapshot generation in
-  Redis, and a build that read the old generation before it loaded the daily counts writes nothing. A publication's
+  Postgres, and a build that read the old generation before it loaded the daily counts writes nothing. A publication's
   rebuild starts a generation through `startDashboardSnapshotGeneration` with no delete.
 - `teamMembers.ts` — counts a team's active members, which the api and the worker share.
 - `redisFakeServer.ts` — the fake Redis server behind `redis.test.ts`, `redisRateLimits.test.ts`, and
@@ -434,3 +434,7 @@ The film cleanup keys include each poster's page, list and thumbnail WebPs at bo
 Published episodes keep their opening music end and closing music start in `episodes.music_bounds`. The podcast schema’s `recent_updates_video_recordings` rows hold each claimed intro or outro, its transient paid speech and its expiry. The two recording kinds in `recordedSpend.ts` charge the listener’s podcast budget or the platform for a visitor.
 
 The API and recording worker read the same audience through `topicUpdatesScope.ts`, `topicUpdatesGroups.ts`, `profileReadAccess.ts`, `memberTeamTopics.ts` and `teamPageAccess.ts`. The same `podcastEpisodeFilters.ts` governs episode reads and playable chapters. `recentUpdatesVideoChapters.ts` reads eligibility and music-free ranges. Film, caption and chapter-start requests look up the requested chapter's Finding and check its newest eligible narration. `recentUpdatesVideoWindow.ts` signs the reader’s selected window. `recentUpdatesVideo.ts` selects the full playlist and its recording key for a Play press or a spoken bookend.
+
+`schema/dashboards.ts` also declares `platform_dashboard_snapshots`. `platformDashboardSnapshots.ts` locks its two window rows in order, advances their generation on changes, and retains their date when withdrawing their public bodies. Platform Dashboard reads select just the requested series.
+
+Dashboard snapshot generations live in Postgres. The source-table withdrawal triggers clear both platform windows in the transaction that changes public eligibility.

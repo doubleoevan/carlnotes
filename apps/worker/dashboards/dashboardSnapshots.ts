@@ -5,7 +5,9 @@ import {
 	DASHBOARD_WINDOW_DAYS,
 	type DashboardAccessLevel,
 	type DashboardSelection,
+	type DashboardSeries,
 	type DashboardSubject,
+	toDefaultDashboardSelection,
 	viewItemKinds,
 } from "@carlnotes/contracts/dashboards"
 import { podcastEpisodeFormats } from "@carlnotes/contracts/podcast"
@@ -16,6 +18,7 @@ import {
 	toDashboardSnapshotFilter,
 } from "@carlnotes/db/dashboardSnapshotRows"
 import { dashboardSnapshots } from "@carlnotes/db/schema/dashboards"
+import { toDashboardParagraphLines } from "@carlnotes/pipeline/dashboardParagraph"
 import { inArray, sql } from "drizzle-orm"
 import { type DashboardDailyCountRow, loadDailyPlayCountRows, loadDailyViewCountRows } from "./dashboardDailyCountRows"
 import { type CountedItem, toCountedItems } from "./dashboardItemCounts"
@@ -23,7 +26,12 @@ import { toDashboardSeries, toRangeFirstDay } from "./dashboardSeries"
 import { loadDashboardSummaries } from "./dashboardSummaries"
 
 // one snapshot to write: its selection, its access level, and its body
-type BuiltSnapshot = { selection: DashboardSelection; accessLevel: DashboardAccessLevel; body: unknown }
+type BuiltSnapshot = {
+	selection: DashboardSelection
+	accessLevel: DashboardAccessLevel
+	body: unknown
+	contentHash?: string
+}
 
 /**
  * Builds and writes one Dashboard's snapshots for the window ending on the last completed day, deletes any snapshot
@@ -74,9 +82,29 @@ export async function buildDashboardSnapshots(
 	if (!summaries) {
 		throw new Error(`the ${subject.dashboardKind} ${subject.subjectId} viewer count failed`)
 	}
-	builtSnapshots.push(
-		...toLevelSnapshots({ selection: "summary", publicBody: summaries.public, fullBody: summaries.full }),
+	// A changed title or place invalidates the paragraph even if the summary counts still match.
+	const defaultSeries = builtSnapshots.filter(
+		({ selection }) => selection === toDefaultDashboardSelection(subject.dashboardKind),
 	)
+	const toSummarySnapshot = (accessLevel: DashboardAccessLevel) => {
+		const series =
+			defaultSeries.find((row) => row.accessLevel === accessLevel) ??
+			defaultSeries.find((row) => row.accessLevel === "public")
+		const summary = summaries[accessLevel]
+		const facts = toDashboardParagraphLines({ summary, series: (series?.body as DashboardSeries | undefined) ?? null })
+		return {
+			selection: "summary" as const,
+			accessLevel,
+			body: summary,
+			contentHash: toDashboardContentHash([summary, facts]),
+		}
+	}
+	const publicSummary = toSummarySnapshot("public")
+	const fullSummary = toSummarySnapshot("full")
+	builtSnapshots.push(publicSummary)
+	if (publicSummary.contentHash !== fullSummary.contentHash) {
+		builtSnapshots.push(fullSummary)
+	}
 	return writeDashboardSnapshots({ subject, lastDay, builtSnapshots, snapshotGeneration })
 }
 
@@ -116,7 +144,7 @@ type WriteDashboardSnapshotsOptions = {
 	subject: DashboardSubject
 	lastDay: string
 	builtSnapshots: BuiltSnapshot[]
-	snapshotGeneration: string | null
+	snapshotGeneration: number
 }
 
 // write the changed snapshots in one transaction, move the unchanged ones to the last day, delete the subject's
@@ -130,8 +158,8 @@ async function writeDashboardSnapshots({
 	return db.transaction(async (transaction) => {
 		// serialize with deletes and other builds, even before a Dashboard has its first snapshot
 		await lockDashboardSnapshots(transaction, subject)
-		const currentGeneration = await readDashboardSnapshotGeneration(subject)
-		if (snapshotGeneration !== null && currentGeneration !== null && currentGeneration !== snapshotGeneration) {
+		const currentGeneration = await readDashboardSnapshotGeneration(subject, transaction)
+		if (currentGeneration !== snapshotGeneration) {
 			return []
 		}
 
@@ -170,7 +198,7 @@ async function writeDashboardSnapshots({
 						dashboardSnapshots.selection,
 						dashboardSnapshots.accessLevel,
 					],
-					set: { day: lastDay, body, contentHash },
+					set: { day: lastDay, body, contentHash, ...(selection === "summary" ? { paragraph: null } : {}) },
 				})
 		}
 
@@ -189,6 +217,10 @@ async function writeDashboardSnapshots({
 
 		return summaryLevelsToRefresh
 	})
+}
+
+export function toDashboardContentHash(value: unknown): string {
+	return new Bun.CryptoHasher("sha256").update(JSON.stringify(value)).digest("hex")
 }
 
 // a saved snapshot and whether it already has a paragraph
@@ -223,7 +255,7 @@ function toSnapshotChanges({ builtSnapshots, savedSnapshots, lastDay }: ToSnapsh
 	}
 	for (const builtSnapshot of builtSnapshots) {
 		// the built snapshot's hash, and the saved snapshot of its selection and access level
-		const contentHash = new Bun.CryptoHasher("sha256").update(JSON.stringify(builtSnapshot.body)).digest("hex")
+		const contentHash = builtSnapshot.contentHash ?? toDashboardContentHash(builtSnapshot.body)
 		const snapshotKey = toSnapshotKey(builtSnapshot)
 		const savedSnapshot = savedSnapshotByKey.get(snapshotKey)
 		savedSnapshotByKey.delete(snapshotKey)

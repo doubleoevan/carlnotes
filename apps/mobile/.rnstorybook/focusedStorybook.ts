@@ -1,5 +1,7 @@
 // Direct QA links prepare one story file so Nightshift can show a film while the full catalog is still loading.
 import { type InitialSelection, start } from "@storybook/react-native"
+import * as dashboardStories from "@/components/dashboard/Dashboard.stories"
+import * as platformDashboardStories from "@/components/dashboard/PlatformDashboardScreen.stories"
 import * as menuStories from "@/components/layout/UserMenu.stories"
 import * as videoButtonStories from "@/components/podcast/PodcastEpisodeVideoButton.stories"
 import * as videoStories from "@/components/podcast/TopicVideoDialog.stories"
@@ -8,6 +10,13 @@ import * as teamStories from "@/components/team/TeamSections.stories"
 import * as preview from "./preview"
 
 const files = [
+	{
+		prefix: "dashboard-weekly-and-daily-specials",
+		name: "PlatformDashboardScreen",
+		directory: "dashboard",
+		stories: platformDashboardStories,
+	},
+	{ prefix: "dashboard-dashboard", name: "Dashboard", directory: "dashboard", stories: dashboardStories },
 	{ prefix: "podcast-topicvideodialog", name: "TopicVideoDialog", directory: "podcast", stories: videoStories },
 	{
 		prefix: "podcast-podcastepisodevideobutton",

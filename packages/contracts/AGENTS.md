@@ -233,3 +233,5 @@ the `read_dashboard` tool's `dashboardKind` value for each Dashboard kind.
 and deterministic similarity, cleanup, pin, and recency policy.
 
 `topicUpdates.ts` defines read-only home, profile and Team updates. `recentUpdatesVideo.ts` defines the reel’s authorized window, ordered chapters and host bookends.
+
+`platformDashboard.ts` defines the public Week and Day paths, UTC windows, chart choices, counts and page and series contracts. Both windows follow the existing Dashboard series format.

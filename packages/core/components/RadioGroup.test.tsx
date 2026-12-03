@@ -21,7 +21,7 @@ test("the chosen format is on, another option changes it, and the chosen one cha
 		label: "Format",
 		value: "both",
 		choices: [
-			{ value: "audio", label: "Podcasts" },
+			{ value: "audio", label: "Podcast episodes" },
 			{ value: "video", label: "Films" },
 			{ value: "both", label: "Both" },
 		],
@@ -30,7 +30,7 @@ test("the chosen format is on, another option changes it, and the chosen one cha
 	})
 	const options = toOptions(tree)
 	expect(options.map(({ props }) => [props.label, props.isSelected])).toEqual([
-		["Podcasts", false],
+		["Podcast episodes", false],
 		["Films", false],
 		["Both", true],
 	])

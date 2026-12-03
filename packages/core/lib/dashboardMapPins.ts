@@ -55,9 +55,9 @@ const NEARBY_CELL_OFFSETS = [-1, 0, 1].flatMap((offsetX) => [-1, 0, 1].map((offs
  * people against the most in one pin. A pin sits at its stored place, Cloudflare's coordinates or its country's center,
  * and a pin with no stored place is left out.
  */
-export function toDashboardMapPins(pins: DashboardPin[], zoom: number): DashboardMapPin[] {
+export function toDashboardMapPins(pins: DashboardPin[], zoom: number | null): DashboardMapPin[] {
 	// each pin at its place in pixels, largest first so the largest place leads its group
-	const worldSize = WORLD_TILE_SIZE * 2 ** zoom
+	const worldSize = WORLD_TILE_SIZE * 2 ** (zoom ?? 0)
 	const placedPins = pins
 		.flatMap((pin): PlacedPin[] => {
 			// a pin with no stored place is left out
@@ -68,8 +68,9 @@ export function toDashboardMapPins(pins: DashboardPin[], zoom: number): Dashboar
 		})
 		.sort((first, second) => second.pin.peopleCount - first.pin.peopleCount)
 
-	// each group's pin, sized by its people against the most in one group
-	const peopleGroups = toPlacedPinGroups(placedPins).map((group) => ({
+	// A place list has no zoom control, so each entry opens one place directly.
+	const groups = zoom === null ? placedPins.map((pin): PlacedPinGroup => [pin]) : toPlacedPinGroups(placedPins)
+	const peopleGroups = groups.map((group) => ({
 		group,
 		peopleCount: sumPeopleCounts(group.map(({ pin }) => pin)),
 	}))

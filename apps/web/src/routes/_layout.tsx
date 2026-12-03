@@ -1,4 +1,7 @@
-import { createFileRoute } from "@tanstack/react-router"
+import { toPlatformDashboardWindow } from "@carlnotes/contracts/platformDashboard"
+import { PlatformDashboardCharts } from "@carlnotes/core/components/PlatformDashboardCharts"
+import { createFileRoute, useLocation } from "@tanstack/react-router"
+import { PlatformDashboardLayout, platformDashboardElements } from "@/components/dashboard/PlatformDashboardLayout"
 import { Layout } from "@/components/layout/Layout"
 import { TopicFeedSkeleton } from "@/components/topic/TopicFeedSkeleton"
 import { hasSessionCookie } from "@/lib/sessionCookie"
@@ -28,6 +31,24 @@ function LayoutRoute() {
 
 // Only the public shell can appear in the HTML for a request with a session cookie.
 function LayoutPending() {
+	// A signed-in Specials visit starts with the same public header and chart cards as its pending page read.
+	const window = useLocation({ select: (location) => toPlatformDashboardWindow(location.pathname) })
+	if (window) {
+		return (
+			<div role="status" aria-busy="true" aria-label="Loading Specials" className="hidden scripted:block">
+				<div inert>
+					<PlatformDashboardLayout window={window} isPending>
+						<PlatformDashboardCharts
+							window={window}
+							elements={platformDashboardElements}
+							seriesColors={[]}
+							onItemPress={() => {}}
+						/>
+					</PlatformDashboardLayout>
+				</div>
+			</div>
+		)
+	}
 	return (
 		<main aria-label="Loading page" aria-busy="true" className="mx-auto max-w-7xl px-4">
 			<TopicFeedSkeleton />

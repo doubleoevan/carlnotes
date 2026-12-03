@@ -1,9 +1,9 @@
 import type { TopicFeedFilters } from "@carlnotes/core/hooks/useTopicFeedState"
-import { router, usePathname } from "expo-router"
+import { router, useLocalSearchParams, usePathname } from "expo-router"
 import { Check, Plus, X } from "lucide-react-native"
-import { type ComponentRef, useRef, useState } from "react"
+import { type ComponentRef, useEffect, useRef, useState } from "react"
 import { View } from "react-native"
-import { hasSession } from "@/authClient"
+import { hasSession, mobileAuthClient } from "@/authClient"
 import { Sheet } from "@/components/common/Sheet"
 import { Button } from "@/components/primitives/button"
 import { Icon } from "@/components/primitives/icon"
@@ -82,8 +82,8 @@ export function TopicHomeActions({ filters, knownTags }: { filters: TopicFeedFil
 /**
  * Opens the same New Topic choice from a page button or its action menu.
  */
-export function NewTopicButton() {
-	const { openNewTopicDialog, newTopicDialog } = useNewTopicDialog()
+export function NewTopicButton({ signupReturnPath }: { signupReturnPath?: string } = {}) {
+	const { openNewTopicDialog, newTopicDialog } = useNewTopicDialog(signupReturnPath)
 	return (
 		<>
 			<Button className={HIGHLIGHTED_PAGE_BUTTON_CLASS} accessibilityLabel="New Topic" onPress={openNewTopicDialog}>
@@ -98,15 +98,33 @@ export function NewTopicButton() {
 /**
  * Shares the New Topic choice, Topic creation, and feed refresh between native entry points.
  */
-export function useNewTopicDialog(): { openNewTopicDialog: () => void; newTopicDialog: React.ReactNode } {
+export function useNewTopicDialog(signupReturnPath?: string): {
+	openNewTopicDialog: () => void
+	newTopicDialog: React.ReactNode
+} {
 	const [isOpen, setIsOpen] = useState(false)
 	const topicFeed = useOptionalTopicFeed()
 	// a visitor is sent to sign-up with the web's new-topic prompt, and returns to this screen
 	const pathname = usePathname()
+	const { createTopic } = useLocalSearchParams<{ createTopic?: string }>()
+	const { data: session } = mobileAuthClient.useSession()
+	const hasConsumedCreateTopic = useRef(false)
+	useEffect(() => {
+		if (createTopic !== "1") {
+			hasConsumedCreateTopic.current = false
+			return
+		}
+		if (!signupReturnPath || !session || hasConsumedCreateTopic.current) {
+			return
+		}
+		hasConsumedCreateTopic.current = true
+		router.setParams({ createTopic: undefined })
+		setIsOpen(true)
+	}, [session, signupReturnPath, createTopic])
 	return {
 		openNewTopicDialog: () => {
 			if (!hasSession()) {
-				openSessionScreen({ screen: "/sign-up", returnPath: pathname, cta: "new-topic" })
+				openSessionScreen({ screen: "/sign-up", returnPath: signupReturnPath ?? pathname, cta: "new-topic" })
 				return
 			}
 			setIsOpen(true)

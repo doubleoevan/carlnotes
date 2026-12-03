@@ -70,3 +70,17 @@ test("hasNativeRoute is true for a native route path and false for any other", (
 		expect(hasNativeRoute(path)).toBe(false)
 	}
 })
+
+test("both Weekly and Daily Specials cold links retain their window and creation intent, and chart links retain their destination", () => {
+	for (const path of ["/specials", "/specials/day", "/specials/day?createTopic=1"]) {
+		expect(toPlatformPath("https://carlnotes.com" + path)).toBe(path)
+		expect(hasNativeRoute(path)).toBe(true)
+	}
+	expect(toPlatformPath("https://carlnotes.com/specials/")).toBe("/specials")
+	expect(toPlatformPath("https://carlnotes.com/specials/day/?createTopic=1#chart")).toBe(
+		"/specials/day?createTopic=1#chart",
+	)
+	expect(hasNativeRoute("/specials/hour")).toBe(false)
+	expect(toPlatformPath("/topics/t1/coffee?finding=f1")).toBe("/topics/t1?finding=f1")
+	expect(toPlatformPath("/topics/t1/coffee/episodes/2026/1?play=video")).toBe("/topics/t1/episodes/2026/1?play=video")
+})

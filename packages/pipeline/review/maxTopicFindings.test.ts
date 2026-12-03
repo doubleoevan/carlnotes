@@ -3,6 +3,7 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { restoreConnectionPool, type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import { resources } from "@carlnotes/db/schema/scans"
+import * as dashboardRebuild from "../dashboardRebuild"
 import type { FilteredResource } from "./filteredFindings"
 import { filterTopicFindings, findingIdsToFilter, loadFilteredResourcesInsideLimit } from "./maxTopicFindings"
 import * as reactionSignals from "./reactionSignals"
@@ -95,6 +96,7 @@ function stubTopicFindings(maxTopicFindings: number, topicFindingRows: unknown[]
 }
 
 test("the filter leaves a filtered finding for each Finding it removes, before it deletes them", async () => {
+	const rebuild = spyOn(dashboardRebuild, "rebuildTopicDashboardsById").mockResolvedValue()
 	// a Topic that keeps two of four Findings. the lowest was written before the hash and has no context hash
 	const sentQueries = stubTopicFindings(2, [
 		toTopicFindingRow("a", 0.9),
@@ -104,6 +106,7 @@ test("the filter leaves a filtered finding for each Finding it removes, before i
 	])
 	const filterResult = await filterTopicFindings("topic-1")
 	expect(filterResult.filteredFindingCount).toBe(2)
+	expect(rebuild.mock.calls).toEqual([["topic-1"]])
 	expect([...filterResult.keptFindingUrls]).toEqual(["https://example.com/a", "https://example.com/c"])
 
 	// the row holds the Topic, the Resource, the two hashes, the score, and the bonus, and no text
@@ -124,8 +127,11 @@ test("the filter leaves a filtered finding for each Finding it removes, before i
 })
 
 test("a Topic within its limit removes nothing and writes nothing", async () => {
+	// The existing Dashboard snapshots stay in place.
+	const rebuild = spyOn(dashboardRebuild, "rebuildTopicDashboardsById").mockResolvedValue()
 	const sentQueries = stubTopicFindings(5, [toTopicFindingRow("a", 0.9), toTopicFindingRow("b", 0.5)])
 	expect((await filterTopicFindings("topic-1")).filteredFindingCount).toBe(0)
+	expect(rebuild).not.toHaveBeenCalled()
 	expect(sentQueries.every((sentQuery) => sentQuery.text.startsWith("select"))).toBe(true)
 })
 

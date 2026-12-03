@@ -1,3 +1,4 @@
+import { toPlatformDashboardWindow } from "@carlnotes/contracts/platformDashboard"
 import { isSiteUrl, SITE_URL } from "@carlnotes/contracts/site"
 
 /**
@@ -32,6 +33,10 @@ export function toPlatformPath(href: string): string {
 	}
 
 	// the pages whose web path is their native path
+	const pathname = url.pathname.replace(/\/+$/, "")
+	if (toPlatformDashboardWindow(pathname)) {
+		return pathname + url.search + url.hash
+	}
 	if (/^\/(?:account|plans|activity|teams|profiles)(?:\/|$)/.test(url.pathname)) {
 		return `${url.pathname}${url.search}${url.hash}`
 	}
@@ -53,5 +58,5 @@ const NATIVE_ROUTE_PATTERNS = [
  */
 export function hasNativeRoute(path: string): boolean {
 	const pathname = (path.split(/[?#]/, 1)[0] ?? path).replace(/\/+$/, "") || "/"
-	return NATIVE_ROUTE_PATTERNS.some((pattern) => pattern.test(pathname))
+	return !!toPlatformDashboardWindow(pathname) || NATIVE_ROUTE_PATTERNS.some((pattern) => pattern.test(pathname))
 }

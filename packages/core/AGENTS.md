@@ -644,3 +644,8 @@ viewer-specific page at a time and keeps correction drafts through failed saves.
 `components/PodcastEpisodeByline.tsx` supplies the episode recording credit for the episode header and the active chapter in a reel.
 
 `stores/podcastEpisodePlaybackSource.ts` starts, switches and seeks the episode’s audio or film. Both formats report progress through `podcastEpisodeListenStore.ts`. Their player tests use `podcastEpisodePlayerTestFixtures.ts`.
+
+`hooks/usePlatformDashboard.tsx` composes the existing Dashboard chart cards on web and native. Each chart keeps its own item choice. Charts reading a selection in the same window share the versioned query.
+
+`lib/dashboardChartSkeleton.ts` defines the five loading outlines and the widths of the Weekly and Daily Specials counts for web and mobile.
+`components/PlatformDashboardCharts.tsx` renders the same chart cards for a loading shell and a published window.
