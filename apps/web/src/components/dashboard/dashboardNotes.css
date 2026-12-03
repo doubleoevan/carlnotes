@@ -1,18 +1,18 @@
-/* Reserve the recap before hydration. At larger type sizes the whole note remains available to scroll. */
+/* Profile and Team rows reserve two lines before hydration, or four where the recap wraps sooner. */
 @media (scripting: enabled) {
-	.news-note,
-	.news-note-space {
-		--note-height: 4.875rem;
-		max-block-size: var(--note-height);
+	.news-note {
+		max-block-size: 4.875rem;
 		overflow-wrap: anywhere;
 	}
 	.news-note-space {
-		block-size: var(--note-height);
+		block-size: 3.25rem;
 	}
 	@media (max-width: 48rem) {
-		.news-note,
+		.news-note {
+			max-block-size: 8.125rem;
+		}
 		.news-note-space {
-			--note-height: 8.125rem;
+			block-size: 6.5rem;
 		}
 	}
 }

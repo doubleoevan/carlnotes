@@ -159,8 +159,13 @@ describe.skipIf(Bun.env.PLATFORM_DASHBOARD_BROWSER_TEST !== "1")("public routes 
 		}
 	})
 
-	for (const width of [375, 1024]) {
-		test(`updates rows stay put across hydration and a delayed recap at ${width}px`, async () => {
+	for (const [path, width, lines] of [
+		[profilePath, 375, 4],
+		[teamPath, 375, 4],
+		[profilePath, 1024, 2],
+		[teamPath, 1024, 2],
+	] as const) {
+		test(`${path} rows stay put across hydration and a delayed recap at ${width}px`, async () => {
 			const context = await browser.newContext({ baseURL: origin, viewport: { width, height: 1000 } })
 			const scripts = Promise.withResolvers<void>(),
 				note = Promise.withResolvers<void>(),
@@ -176,7 +181,7 @@ describe.skipIf(Bun.env.PLATFORM_DASHBOARD_BROWSER_TEST !== "1")("public routes 
 					await route.fulfill({ json: { recap } })
 				})
 				const p = await context.newPage()
-				await p.goto(profilePath, { waitUntil: "commit" })
+				await p.goto(path, { waitUntil: "commit" })
 				const row = p.getByText(rowTitle, { exact: true }).first()
 				await row.waitFor()
 				await p.evaluate(async () => {
@@ -194,6 +199,12 @@ describe.skipIf(Bun.env.PLATFORM_DASHBOARD_BROWSER_TEST !== "1")("public routes 
 				await summary.waitFor()
 				expect(await summary.textContent()).toBe(recap)
 				expect(await top()).toBe(before)
+
+				// measure the reserved space in lines of the rendered recap
+				const lineHeight = await summary
+					.locator("p")
+					.evaluate((text) => Number.parseFloat(getComputedStyle(text).lineHeight))
+				expect((await summary.boundingBox())?.height).toBe(lines * lineHeight)
 
 				// only an overflowing note gets a frame and a keyboard stop
 				const frame = p.locator('[aria-hidden="true"]:has(+ .news-note)')
