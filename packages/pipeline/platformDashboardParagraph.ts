@@ -118,6 +118,13 @@ function isPlatformDashboardParagraphValid(paragraph: string, { rankedItems, num
 
 	// a number inside a title is never a visitor or play count
 	const prose = namedItems.reduce((text, { title }) => text.replaceAll(title, ""), paragraph)
+
+	// each title comes from one chart with its own unit
+	if (/\b(?:every|all|both|multiple) (?:\w+ )?(?:charts?|rankings?|lists?|categor(?:y|ies))\b/i.test(prose)) {
+		return false
+	}
+
+	// allow only the supplied counts and positive comparisons
 	const counts = new Set([...numbers, ...namedItems.map(({ count }) => count)].join(" ").match(/\d+(?:,\d{3})*/g))
 	const claims = prose.match(/\d+(?:,\d{3})*/g) ?? []
 	return (

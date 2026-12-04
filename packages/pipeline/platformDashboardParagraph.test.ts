@@ -68,6 +68,8 @@ test("Carl gets a public title and chart-wide places separately and keeps the ti
 		"I counted 8 visitors for Dr. Who.",
 		"Dr. Who? 1963 drew 8 visitors. I saw 1963 film plays.",
 		"Dr. Who? 1963 drew 18 visitors.",
+		"Dr. Who? 1963 drew 8 visitors and led every chart.",
+		"Dr. Who? 1963 topped all five categories with 8 visitors.",
 	]) {
 		generate.mockResolvedValue(reply)
 		expect(await writePlatformDashboardParagraph("day", facts)).toBeNull()
