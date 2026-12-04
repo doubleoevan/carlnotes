@@ -112,14 +112,14 @@ export function TopicsPage() {
 	)
 }
 
-// which section opens first: home topics for a visitor, else the user's own topics, else the ones they follow
+// open popular topics for visitors and personal or followed topics for signed-in readers
 function toDefaultOpenSection(
 	isSignedIn: boolean,
 	ownTopicCount: number | null,
 	followedTopicCount: number | null,
 ): string {
 	if (!isSignedIn) {
-		return "home"
+		return "popular"
 	}
 	return ownTopicCount === 0 && (followedTopicCount ?? 0) > 0 ? "subscribed" : "yours"
 }

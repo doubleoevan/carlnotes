@@ -192,8 +192,7 @@ test("a home topics page past the last shows the last page with links to every p
 	expect(currentPageLinkHtml).toContain('href="/topics?home=3"')
 })
 
-// a visitor's closed popular section stays in the html, so a crawler reaches its first page of topics and page links
-test("a closed popular section renders its first page and its page links", async () => {
+test("visitors start with Popular topics open and Staff pick topics collapsed", async () => {
 	// one home topic and seven popular topics, two pages of popular topics
 	const popularTopics = Array.from({ length: 7 }, (_, i) => {
 		const topicNumber = String(i + 1).padStart(2, "0")
@@ -212,13 +211,18 @@ test("a closed popular section renders its first page and its page links", async
 	}
 	expect(topicsPageHtml).toContain('href="/topics?popular=2"')
 
-	// the popular section's content is closed for a visitor, whose feed opens on the home topics section
-	const popularSectionHtml = topicsPageHtml.slice(topicsPageHtml.indexOf(">Popular topics<"))
+	// check each section against its own heading
+	const staffPicksStart = topicsPageHtml.indexOf(">Staff pick topics<")
+	const popularSectionHtml = topicsPageHtml.slice(topicsPageHtml.indexOf(">Popular topics<"), staffPicksStart)
 	const popularContentTag = popularSectionHtml.match(/<div[^>]*data-slot="accordion-content"[^>]*>/)?.[0]
-	expect(popularContentTag).toContain('data-state="closed"')
+	expect(popularContentTag).toContain('data-state="open"')
 
-	// the closed section hides only with JavaScript
-	expect(popularContentTag).toContain("scripted:data-[state=closed]:hidden")
+	// keep staff picks readable without JavaScript
+	const staffPicksHtml = topicsPageHtml.slice(staffPicksStart)
+	const staffPicksContentTag = staffPicksHtml.match(/<div[^>]*data-slot="accordion-content"[^>]*>/)?.[0]
+	expect(staffPicksContentTag).toContain('data-state="closed"')
+	expect(staffPicksContentTag).toContain("scripted:data-[state=closed]:hidden")
+	expect(staffPicksHtml).toContain("Espresso machines")
 })
 
 // a card's expander is a button with JavaScript and a link to the topic's page without it
