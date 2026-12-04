@@ -1,6 +1,4 @@
-// the cards a profile's and a team's card sections draw: the topics, their published podcast episodes, and a profile's
-// films, the featured ones first in their order and then the rest in the home's order, and every published Topic Post
-// of the person or of the team's topics, the featured ones first in their order and then the rest newest first
+// profiles and teams share the order of their topic, Topic Video, podcast episode, and Topic Post cards
 
 import type { PodcastEpisodeCard, TopicCard } from "@carlnotes/contracts/home"
 import type {
@@ -17,13 +15,15 @@ import { topicPosts } from "@carlnotes/db/schema/topicPosts"
 import { topics } from "@carlnotes/db/schema/topics"
 import { and, asc, desc, eq, inArray, isNotNull, or, type SQL, sql } from "drizzle-orm"
 import type { AnyPgColumn } from "drizzle-orm/pg-core"
-import { isReadyFilmOfPodcastEpisode } from "./home/homeCardIds"
+import { isReadyTopicVideoOfPodcastEpisode } from "./home/homeCardIds"
 import { loadPodcastEpisodeCards, toPodcastEpisodeCardList, toTopicCards } from "./home/topicCards"
 import { loadProfileOrderTopicPostRows, toTopicPostCards } from "./topicPost/topicPosts"
 
-// how many of a person's published podcast episodes the read takes before keeping the featured ones and one per topic
-// ponytail: limits a long-running podcast. rank one per topic in sql past it
+// how many published podcast episodes each section considers
 const PODCAST_EPISODE_CANDIDATE_LIMIT = 500
+
+// fill small Topic Video and podcast sections without dropping a featured pick or a topic's only card
+const PROFILE_SECTION_TARGET_CARD_COUNT = 12
 
 // whose profile it is, and who reads it
 type LoadProfileTopicRowsOptions = { profileUserId: string; profileReadAccess: ProfileReadAccess }
@@ -35,7 +35,7 @@ type LoadProfileCardsOptions = {
 	userId: string | null
 }
 
-// the cards of a profile's topic, film, and podcast episode sections, each with how many of its first cards are featured
+// the cards of a profile's topic, Topic Video, and podcast episode sections, each with how many of its first cards are featured
 type ProfileCards = {
 	profileTopics: ProfileTopicCard[]
 	pinnedTopicCount: number
@@ -46,7 +46,7 @@ type ProfileCards = {
 }
 
 /**
- * Loads the cards of a profile's topic, film, and podcast episode sections for the user or a visitor, from the
+ * Loads the cards of a profile's topic, Topic Video, and podcast episode sections for the user or a visitor, from the
  * person's topics that the reader sees, in the profile's order.
  */
 export async function loadProfileCards({
@@ -54,16 +54,19 @@ export async function loadProfileCards({
 	profileUserId,
 	userId,
 }: LoadProfileCardsOptions): Promise<ProfileCards> {
-	// the ids of the topics' podcast episodes and of their films that the sections show, read together. only the
+	// the ids of the topics' podcast episodes and of their Topic Videos that the sections show, read together. only the
 	// person's own featured items lead
 	const topicIds = topicRows.map((topicRow) => topicRow.id)
-	const [profilePodcastEpisodeIds, profileFilmIds] = await Promise.all([
+	const [profilePodcastEpisodeIds, profileTopicVideoIds] = await Promise.all([
 		loadProfilePodcastEpisodeIds(topicIds, profileUserId),
 		loadProfileTopicVideoIds(topicIds, profileUserId),
 	])
 
 	// the topics' cards, beside one read of the cards of both sections' podcast episodes, each podcast episode once
-	const sectionPodcastEpisodeIds = [...profileFilmIds.podcastEpisodeIds, ...profilePodcastEpisodeIds.podcastEpisodeIds]
+	const sectionPodcastEpisodeIds = [
+		...profileTopicVideoIds.podcastEpisodeIds,
+		...profilePodcastEpisodeIds.podcastEpisodeIds,
+	]
 	const [topicCards, podcastEpisodeCards] = await Promise.all([
 		toTopicCards(topicRows, userId),
 		loadPodcastEpisodeCards([...new Set(sectionPodcastEpisodeIds)]),
@@ -90,15 +93,15 @@ export async function loadProfileCards({
 			isOwned: ownedTopicIds.has(topicCard.id),
 		})),
 		pinnedTopicCount: topicRows.filter((topicRow) => toOwnFeaturePosition(topicRow, profileUserId) !== null).length,
-		// the film cards, right before the podcast episode cards
-		profileTopicPodcastEpisodeVideos: toProfilePodcastEpisodeCards(profileFilmIds.podcastEpisodeIds),
-		pinnedTopicPodcastEpisodeVideoCount: profileFilmIds.pinnedTopicPodcastEpisodeVideoCount,
+		// the Topic Video cards, right before the podcast episode cards
+		profileTopicPodcastEpisodeVideos: toProfilePodcastEpisodeCards(profileTopicVideoIds.podcastEpisodeIds),
+		pinnedTopicPodcastEpisodeVideoCount: profileTopicVideoIds.pinnedTopicPodcastEpisodeVideoCount,
 		profilePodcastEpisodes: toProfilePodcastEpisodeCards(profilePodcastEpisodeIds.podcastEpisodeIds),
 		pinnedPodcastEpisodeCount: profilePodcastEpisodeIds.pinnedPodcastEpisodeCount,
 	}
 }
 
-// the cards of a team's topic, podcast episode, film, and Topic Post sections
+// the cards of a team's topic, podcast episode, Topic Video, and Topic Post sections
 type TeamCards = {
 	topicCards: TopicCard[]
 	podcastEpisodeCards: PodcastEpisodeCard[]
@@ -107,9 +110,9 @@ type TeamCards = {
 }
 
 /**
- * Loads the cards of a team's topic, podcast episode, film, and Topic Post sections from its topic rows that the reader
+ * Loads the cards of a team's topic, podcast episode, Topic Video, and Topic Post sections from its topic rows that the reader
  * may open. The topics that their owners featured lead in their profile order, the newer first where two owners
- * featured at one position, and the rest follow in the home's trending order. The podcast episodes and the films of
+ * featured at one position, and the rest follow in the home's trending order. The podcast episodes and the Topic Videos of
  * those topics follow the same rule, both read as cards at once. Every published Topic Post of those topics is listed,
  * the ones that their authors featured first in their profile order, then the rest newest first.
  */
@@ -121,10 +124,10 @@ export async function loadTeamCards(
 		return { topicCards: [], podcastEpisodeCards: [], topicVideoCards: [], topicPostCards: [] }
 	}
 
-	// the topics' cards in their profile order, the ids of their podcast episodes and films, and their Topic Posts' cards
+	// the topics' cards in their profile order, the ids of their podcast episodes and Topic Videos, and their Topic Posts' cards
 	const profileOrderTopicRows = topicRows.toSorted(compareTeamTopicProfileOrder)
 	const topicIds = profileOrderTopicRows.map((topicRow) => topicRow.id)
-	const [topicCards, profilePodcastEpisodeIds, profileFilmIds, topicPostCards] = await Promise.all([
+	const [topicCards, profilePodcastEpisodeIds, profileTopicVideoIds, topicPostCards] = await Promise.all([
 		toTopicCards(profileOrderTopicRows, userId),
 		loadProfilePodcastEpisodeIds(topicIds),
 		loadProfileTopicVideoIds(topicIds),
@@ -133,14 +136,14 @@ export async function loadTeamCards(
 
 	// one read of both sections' podcast episodes as cards, each podcast episode once
 	const { podcastEpisodeIds } = profilePodcastEpisodeIds
-	const filmPodcastEpisodeIds = profileFilmIds.podcastEpisodeIds
+	const topicVideoPodcastEpisodeIds = profileTopicVideoIds.podcastEpisodeIds
 	const podcastEpisodeCards = await loadPodcastEpisodeCards([
-		...new Set([...podcastEpisodeIds, ...filmPodcastEpisodeIds]),
+		...new Set([...podcastEpisodeIds, ...topicVideoPodcastEpisodeIds]),
 	])
 	return {
 		topicCards,
 		podcastEpisodeCards: toPodcastEpisodeCardList(podcastEpisodeCards, podcastEpisodeIds),
-		topicVideoCards: toPodcastEpisodeCardList(podcastEpisodeCards, filmPodcastEpisodeIds),
+		topicVideoCards: toPodcastEpisodeCardList(podcastEpisodeCards, topicVideoPodcastEpisodeIds),
 		topicPostCards,
 	}
 }
@@ -276,9 +279,7 @@ function loadTopicRowsInProfileOrder({
 }
 
 /**
- * Loads the ids of the published podcast episodes of the topics that a profile or a team shows: the featured ones in
- * their order, the newest first among those at one position, then the most listened one of each topic with none shown
- * yet, newest first among ties. A profile passes its person, whose featured items alone count.
+ * Loads published podcast episodes for a profile or team. Only the profile owner's own picks count on a profile.
  */
 export async function loadProfilePodcastEpisodeIds(
 	topicIds: string[],
@@ -288,25 +289,17 @@ export async function loadProfilePodcastEpisodeIds(
 		return { podcastEpisodeIds: [], pinnedPodcastEpisodeCount: 0 }
 	}
 
-	// the topics' published podcast episodes, the featured ones first, then the most listened
-	const featurePosition = toFeaturePosition(podcastEpisodes.profileOrder, featureOwnerUserId)
-	const podcastEpisodeRows = await db
-		.select({ id: podcastEpisodes.id, topicId: podcastEpisodes.topicId, profileOrder: featurePosition })
-		.from(podcastEpisodes)
-		.innerJoin(topics, eq(topics.id, podcastEpisodes.topicId))
-		.where(toPublishedPodcastEpisodeFilter(topicIds))
-		.orderBy(...toProfilePodcastEpisodeOrder(featurePosition))
-		.limit(PODCAST_EPISODE_CANDIDATE_LIMIT)
-
-	// keep every featured one, then the first read of each other topic
-	const { rowIds, featuredCount } = toProfileSectionRowIds(podcastEpisodeRows)
+	// the podcast section includes episodes without a Topic Video
+	const { rowIds, featuredCount } = await loadProfileSectionRowIds({
+		topicIds,
+		featureOwnerUserId,
+		isTopicVideoSection: false,
+	})
 	return { podcastEpisodeIds: rowIds, pinnedPodcastEpisodeCount: featuredCount }
 }
 
 /**
- * Loads the ids of the published podcast episodes whose ready films a profile shows, from the topics that its reader
- * may open: the featured films in their order, then the most listened one of each topic with none shown yet, newest
- * first among ties. A profile passes its person, whose featured items alone count.
+ * Loads the published podcast episodes with ready Topic Videos for a profile or team, using the Topic Videos' own featured order.
  */
 export async function loadProfileTopicVideoIds(
 	topicIds: string[],
@@ -316,22 +309,48 @@ export async function loadProfileTopicVideoIds(
 		return { podcastEpisodeIds: [], pinnedTopicPodcastEpisodeVideoCount: 0 }
 	}
 
-	// on a profile, a film's featured position counts only on a topic that the person owns
-	const featurePosition = toFeaturePosition(topicVideos.profileOrder, featureOwnerUserId)
+	// the Topic Video section follows its own featured order
+	const { rowIds, featuredCount } = await loadProfileSectionRowIds({
+		topicIds,
+		featureOwnerUserId,
+		isTopicVideoSection: true,
+	})
+	return { podcastEpisodeIds: rowIds, pinnedTopicPodcastEpisodeVideoCount: featuredCount }
+}
 
-	// the topics' published podcast episodes that have a ready film, the featured films first, then the most listened
-	const filmRows = await db
+type LoadProfileSectionRowIdsOptions = {
+	topicIds: string[]
+	isTopicVideoSection: boolean
+	featureOwnerUserId?: string
+}
+
+type ProfileSectionRowIds = { rowIds: string[]; featuredCount: number }
+
+// both sections rank published episodes, with the ready Topic Video join only for Topic Videos
+async function loadProfileSectionRowIds({
+	topicIds,
+	isTopicVideoSection,
+	featureOwnerUserId,
+}: LoadProfileSectionRowIdsOptions): Promise<ProfileSectionRowIds> {
+	// on a profile only the person's own featured positions count
+	const featurePosition = toFeaturePosition(
+		isTopicVideoSection ? topicVideos.profileOrder : podcastEpisodes.profileOrder,
+		featureOwnerUserId,
+	)
+	const podcastEpisodeQuery = db
 		.select({ id: podcastEpisodes.id, topicId: podcastEpisodes.topicId, profileOrder: featurePosition })
 		.from(podcastEpisodes)
-		.innerJoin(topicVideos, isReadyFilmOfPodcastEpisode)
 		.innerJoin(topics, eq(topics.id, podcastEpisodes.topicId))
+	const sectionQuery = isTopicVideoSection
+		? podcastEpisodeQuery.innerJoin(topicVideos, isReadyTopicVideoOfPodcastEpisode)
+		: podcastEpisodeQuery
+
+	// rank each topic's leading card before applying the candidate limit
+	const profileSectionRows = await sectionQuery
 		.where(toPublishedPodcastEpisodeFilter(topicIds))
 		.orderBy(...toProfilePodcastEpisodeOrder(featurePosition))
 		.limit(PODCAST_EPISODE_CANDIDATE_LIMIT)
-
-	// keep every featured one, then the first read of each other topic
-	const { rowIds, featuredCount } = toProfileSectionRowIds(filmRows)
-	return { podcastEpisodeIds: rowIds, pinnedTopicPodcastEpisodeVideoCount: featuredCount }
+	return toProfileSectionRowIds(profileSectionRows)
 }
 
 // the filter for the published podcast episodes of some topics
@@ -343,7 +362,7 @@ function toPublishedPodcastEpisodeFilter(topicIds: string[]): SQL | undefined {
 	)
 }
 
-// a podcast episode's or a film's featured position, which on a profile counts only on a topic that the person owns
+// a podcast episode's or a Topic Video's featured position, which on a profile counts only on a topic that the person owns
 function toFeaturePosition(
 	profileOrderColumn: AnyPgColumn,
 	featureOwnerUserId: string | undefined,
@@ -353,36 +372,45 @@ function toFeaturePosition(
 		: sql<number | null>`${profileOrderColumn}`
 }
 
-// the profile order of podcast episodes by their own featured positions or by their films' featured positions: the
+// the profile order of podcast episodes by their own featured positions or by their Topic Videos' featured positions: the
 // featured ones by their position, then the most listened, newest first among ties
 function toProfilePodcastEpisodeOrder(profileOrderColumn: SQL): SQL[] {
+	// a long-running podcast must leave room for another topic's first episode
+	const episodeRankWithinTopic = sql`row_number() over (partition by ${podcastEpisodes.topicId}
+		order by ${profileOrderColumn} asc nulls last, ${podcastEpisodes.listenerCount} desc,
+		${podcastEpisodes.publishedAt} desc, ${podcastEpisodes.id})`
 	return [
 		sql`${profileOrderColumn} is null`,
 		asc(profileOrderColumn),
+		sql`case when ${profileOrderColumn} is null then ${episodeRankWithinTopic} > 1 end`,
 		sql`case when ${profileOrderColumn} is null then ${podcastEpisodes.listenerCount} end desc`,
 		desc(podcastEpisodes.publishedAt),
+		asc(podcastEpisodes.id),
 	]
 }
 
-// a published podcast episode or film of a topic, with its profile order if it is featured
+// a published podcast episode or Topic Video of a topic, with its profile order if it is featured
 type ProfileSectionRow = { id: string; topicId: string | null; profileOrder: number | null }
 
 /**
- * Returns the podcast episodes or the films a card section shows from rows in the section's order: every featured one,
- * then the first one read of each topic that has none shown yet.
+ * Keeps every featured pick and the highest-ranked card from each remaining topic. More cards from those topics
+ * fill a short section in the original ranking order.
  */
-export function toProfileSectionRowIds(profileSectionRows: ProfileSectionRow[]): {
-	rowIds: string[]
-	featuredCount: number
-} {
-	// the topics with a row shown, the ids kept, and how many of them are featured
+export function toProfileSectionRowIds(profileSectionRows: ProfileSectionRow[]): ProfileSectionRowIds {
+	// keep the ranked alternatives separate until every topic has had a turn
 	const shownTopicIds = new Set<string>()
 	const rowIds: string[] = []
+	const additionalPodcastEpisodeIds: string[] = []
 	let featuredCount = 0
 	for (const { id, topicId, profileOrder } of profileSectionRows) {
-		// a featured row always shows, and any other shows only as its topic's first
+		if (!topicId) {
+			continue
+		}
+
+		// a topic with a featured card already has a place in the section
 		const isFeatured = profileOrder !== null
-		if (!topicId || (!isFeatured && shownTopicIds.has(topicId))) {
+		if (!isFeatured && shownTopicIds.has(topicId)) {
+			additionalPodcastEpisodeIds.push(id)
 			continue
 		}
 
@@ -390,6 +418,11 @@ export function toProfileSectionRowIds(profileSectionRows: ProfileSectionRow[]):
 		shownTopicIds.add(topicId)
 		rowIds.push(id)
 		featuredCount += isFeatured ? 1 : 0
+	}
+
+	// a section with enough picks keeps its full list
+	if (rowIds.length < PROFILE_SECTION_TARGET_CARD_COUNT) {
+		rowIds.push(...additionalPodcastEpisodeIds.slice(0, PROFILE_SECTION_TARGET_CARD_COUNT - rowIds.length))
 	}
 	return { rowIds, featuredCount }
 }

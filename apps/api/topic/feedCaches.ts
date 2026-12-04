@@ -20,7 +20,7 @@ import {
 export const TOPIC_SECTION_IDS_KEY = "home-and-popular-topic-ids"
 
 // the Redis key every replica reads the ids of the home page's cards through
-export const HOME_CARD_IDS_KEY = "home-card-ids"
+export const HOME_CARD_IDS_KEY = "home-card-ids:v2"
 
 // the Redis key prefix the visitors' feed is served through, one key per view
 const VISITOR_TOPIC_FEED_KEY_PREFIX = "visitor-topic-feed"

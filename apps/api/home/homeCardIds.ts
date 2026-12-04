@@ -1,6 +1,6 @@
-// the ids of the home's cards: the home topics, films, podcast episodes, and Topic Posts, the featured ones first and
-// then the trending or newest ones to fill, and the week's new films, podcast episodes, and Topic Posts, from one
-// cached read every replica shares. an admin block takes its user's topics, their podcast episodes and films, and the
+// the ids of the home's cards: the home topics, Topic Videos, podcast episodes, and Topic Posts, the featured ones first and
+// then the trending or newest ones to fill, and the week's new Topic Videos, podcast episodes, and Topic Posts, from one
+// cached read every replica shares. an admin block takes its user's topics, their podcast episodes and Topic Videos, and the
 // Topic Posts the user wrote out of every list, and the featured-only switch leaves every list its featured rows alone
 
 import {
@@ -32,13 +32,13 @@ const TOPIC_POST_CANDIDATE_LIMIT = 60
 const NEW_PODCAST_EPISODE_LIMIT = 100
 const NEW_TOPIC_POST_LIMIT = 100
 
-// the home topic ids, the podcast episode ids of the home films and the newest films, the home and newest podcast
-// episode ids, and the home and newest Topic Post ids, each in the order the home shows them. the film lists and the
+// the home topic ids, the podcast episode ids of the home Topic Videos and the newest Topic Videos, the home and newest podcast
+// episode ids, and the home and newest Topic Post ids, each in the order the home shows them. the Topic Video lists and the
 // newest Topic Post ids are optional. ids cached before they were read have none
 export type HomeCardIds = {
 	homeTopicIds: string[]
-	homeFilmPodcastEpisodeIds?: string[]
-	newestFilmPodcastEpisodeIds?: string[]
+	homeTopicVideoPodcastEpisodeIds?: string[]
+	newestTopicVideoPodcastEpisodeIds?: string[]
 	homePodcastEpisodeIds: string[]
 	newestPodcastEpisodeIds: string[]
 	// the featured and newest Topic Posts, then the week's
@@ -51,7 +51,7 @@ export type HomeCardIds = {
  * public shown topics until twelve, the featured podcast episodes and then the most listened published ones of public
  * shown topics, one per topic, until twelve, the featured Topic Posts and then the newest published ones of public shown
  * topics, one per topic, until twelve, and the podcast episodes and the Topic Posts of public shown topics published
- * in the last week. The films follow the podcast episodes' rules, over the podcast episodes that have a ready film.
+ * in the last week. The Topic Videos follow the podcast episodes' rules, over the podcast episodes that have a ready Topic Video.
  * No list holds a row of a topic whose owner is under an admin block or a Topic Post whose author is, and every list
  * holds its featured rows alone while the featured-only switch is on.
  */
@@ -67,18 +67,18 @@ async function loadHomeCardIdsFromDatabase(): Promise<HomeCardIds> {
 	// the seven reads together, in the order the home shows their sections
 	const [
 		homeTopicIds,
-		homeFilmPodcastEpisodeIds,
-		newestFilmPodcastEpisodeIds,
+		homeTopicVideoPodcastEpisodeIds,
+		newestTopicVideoPodcastEpisodeIds,
 		homePodcastEpisodeIds,
 		newestPodcastEpisodeIds,
 		homeTopicPostIds,
 		newestTopicPostIds,
 	] = await Promise.all([
 		loadHomeTopicIds({ isFeaturedOnly }),
-		loadHomePodcastEpisodeIds({ isFilmRead: true, isFeaturedOnly }),
-		loadNewestPodcastEpisodeIds({ isFilmRead: true, isFeaturedOnly }),
-		loadHomePodcastEpisodeIds({ isFilmRead: false, isFeaturedOnly }),
-		loadNewestPodcastEpisodeIds({ isFilmRead: false, isFeaturedOnly }),
+		loadHomePodcastEpisodeIds({ isTopicVideoSection: true, isFeaturedOnly }),
+		loadNewestPodcastEpisodeIds({ isTopicVideoSection: true, isFeaturedOnly }),
+		loadHomePodcastEpisodeIds({ isTopicVideoSection: false, isFeaturedOnly }),
+		loadNewestPodcastEpisodeIds({ isTopicVideoSection: false, isFeaturedOnly }),
 		loadHomeTopicPostIds({ isFeaturedOnly }),
 		loadNewestTopicPostIds({ isFeaturedOnly }),
 	])
@@ -86,8 +86,8 @@ async function loadHomeCardIdsFromDatabase(): Promise<HomeCardIds> {
 	// each list under its name
 	return {
 		homeTopicIds,
-		homeFilmPodcastEpisodeIds,
-		newestFilmPodcastEpisodeIds,
+		homeTopicVideoPodcastEpisodeIds,
+		newestTopicVideoPodcastEpisodeIds,
 		homePodcastEpisodeIds,
 		newestPodcastEpisodeIds,
 		homeTopicPostIds,
@@ -127,9 +127,9 @@ function toFeaturedOnlyFilter({ homeOrderColumn, isFeaturedOnly }: ToFeaturedOnl
 	return isFeaturedOnly ? isNotNull(homeOrderColumn) : undefined
 }
 
-// whether a home read covers the podcast episodes that have a ready film, in their films' order, or all of them, and
+// whether a home read covers the podcast episodes that have a ready Topic Video, in their Topic Videos' order, or all of them, and
 // whether it takes the featured rows alone
-type HomePodcastEpisodeReadOptions = HomeReadOptions & { isFilmRead: boolean }
+type HomePodcastEpisodeReadOptions = HomeReadOptions & { isTopicVideoSection: boolean }
 
 // the published podcast episodes of the topics the home may list
 const isPublishedPodcastEpisodeOfListedTopic = and(
@@ -139,22 +139,22 @@ const isPublishedPodcastEpisodeOfListedTopic = and(
 )
 
 // the featured published podcast episodes of the topics the home may list in their order, then the most listened, newest
-// first among ties, one per topic. a film read takes the ones with a ready film, in their films' order, each named by
+// first among ties, one per topic. a Topic Video read takes the ones with a ready Topic Video, in their Topic Videos' order, each named by
 // its podcast episode's id. the featured rows and the ranked rows are two reads, so each sorts on its own column
 async function loadHomePodcastEpisodeIds({
-	isFilmRead,
+	isTopicVideoSection,
 	isFeaturedOnly,
 }: HomePodcastEpisodeReadOptions): Promise<string[]> {
 	// the featured podcast episodes in their order, and the ranked ones unless the read takes the featured ones alone
-	const homeOrderColumn = toPodcastEpisodeHomeOrderColumn(isFilmRead)
+	const homeOrderColumn = toPodcastEpisodeHomeOrderColumn(isTopicVideoSection)
 	const [featuredPodcastEpisodeRows, rankedPodcastEpisodeRows] = await Promise.all([
-		toHomePodcastEpisodeQuery(isFilmRead)
+		toHomePodcastEpisodeQuery(isTopicVideoSection)
 			.where(and(isPublishedPodcastEpisodeOfListedTopic, isNotNull(homeOrderColumn)))
 			.orderBy(asc(homeOrderColumn), ...PODCAST_EPISODE_RANK_ORDER)
 			.limit(PODCAST_EPISODE_CANDIDATE_LIMIT),
 		isFeaturedOnly
 			? []
-			: toHomePodcastEpisodeQuery(isFilmRead)
+			: toHomePodcastEpisodeQuery(isTopicVideoSection)
 					.where(and(isPublishedPodcastEpisodeOfListedTopic, isNull(homeOrderColumn)))
 					.orderBy(...PODCAST_EPISODE_RANK_ORDER)
 					.limit(PODCAST_EPISODE_CANDIDATE_LIMIT),
@@ -171,26 +171,28 @@ async function loadHomePodcastEpisodeIds({
 // the order the home ranks podcast episodes in: the most listened first, the newest first among ties
 const PODCAST_EPISODE_RANK_ORDER = [desc(podcastEpisodes.listenerCount), desc(podcastEpisodes.publishedAt)]
 
-// the column that holds a podcast episode's home order. a film read orders by the one on the film's own row
-function toPodcastEpisodeHomeOrderColumn(isFilmRead: boolean): AnyPgColumn {
-	return isFilmRead ? topicVideos.homeOrder : podcastEpisodes.homeOrder
+// the column that holds a podcast episode's home order. a Topic Video read orders by the one on the Topic Video's own row
+function toPodcastEpisodeHomeOrderColumn(isTopicVideoSection: boolean): AnyPgColumn {
+	return isTopicVideoSection ? topicVideos.homeOrder : podcastEpisodes.homeOrder
 }
 
-// the read of podcast episodes with their topics, joined to the ready films if the read is the films'
+// the read of podcast episodes with their topics, joined to the ready Topic Videos if the read is the Topic Videos'
 // biome-ignore lint/nursery/useExplicitReturnType: the query's type is drizzle's generated builder type
-function toHomePodcastEpisodeQuery(isFilmRead: boolean) {
+function toHomePodcastEpisodeQuery(isTopicVideoSection: boolean) {
 	const podcastEpisodeQuery = db
 		.select({ id: podcastEpisodes.id, topicId: podcastEpisodes.topicId })
 		.from(podcastEpisodes)
 		.innerJoin(topics, eq(topics.id, podcastEpisodes.topicId))
 		.$dynamic()
 
-	// a film read reaches a podcast episode only through its ready film
-	return isFilmRead ? podcastEpisodeQuery.innerJoin(topicVideos, isReadyFilmOfPodcastEpisode) : podcastEpisodeQuery
+	// a Topic Video read reaches a podcast episode only through its ready Topic Video
+	return isTopicVideoSection
+		? podcastEpisodeQuery.innerJoin(topicVideos, isReadyTopicVideoOfPodcastEpisode)
+		: podcastEpisodeQuery
 }
 
-// a film row that is ready and belongs to the podcast episode
-export const isReadyFilmOfPodcastEpisode = and(
+// a Topic Video row that is ready and belongs to the podcast episode
+export const isReadyTopicVideoOfPodcastEpisode = and(
 	eq(topicVideos.podcastEpisodeId, podcastEpisodes.id),
 	eq(topicVideos.status, "ready"),
 )
@@ -253,10 +255,10 @@ export function toFirstIdsPerTopic(rows: { id: string; topicId: string | null }[
 	return rowIds
 }
 
-// the podcast episodes of the topics the home may list that were published in the last week, newest first. a film read
-// takes the ones with a ready film, each named by its podcast episode's id
+// the podcast episodes of the topics the home may list that were published in the last week, newest first. a Topic Video read
+// takes the ones with a ready Topic Video, each named by its podcast episode's id
 async function loadNewestPodcastEpisodeIds({
-	isFilmRead,
+	isTopicVideoSection,
 	isFeaturedOnly,
 }: HomePodcastEpisodeReadOptions): Promise<string[]> {
 	// the week starts seven days back
@@ -264,9 +266,9 @@ async function loadNewestPodcastEpisodeIds({
 	const isPublishedThisWeek = gte(podcastEpisodes.publishedAt, publishedSince)
 
 	// the week's published podcast episodes the home may list
-	const homeOrderColumn = toPodcastEpisodeHomeOrderColumn(isFilmRead)
+	const homeOrderColumn = toPodcastEpisodeHomeOrderColumn(isTopicVideoSection)
 	const featuredOnlyFilter = toFeaturedOnlyFilter({ homeOrderColumn, isFeaturedOnly })
-	const podcastEpisodeRows = await toHomePodcastEpisodeQuery(isFilmRead)
+	const podcastEpisodeRows = await toHomePodcastEpisodeQuery(isTopicVideoSection)
 		.where(and(isPublishedPodcastEpisodeOfListedTopic, isPublishedThisWeek, featuredOnlyFilter))
 		.orderBy(desc(podcastEpisodes.publishedAt))
 		// ponytail: limits a burst week. page on the server past it

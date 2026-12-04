@@ -78,10 +78,10 @@ Carl changes nothing from a post's page. To edit the topic, ask him from the top
 ## Where posts show up
 
 - The **Open Mic** section of the topic's page, newest first. Your own drafts come first, and only you see them.
-- **Featured Posts** on the author's Café, right below Featured Podcasts. It lists every post the author published.
-- **Featured Posts** on the page of a team that holds the topic, and **Featured posts** on the home page. See
-  [Featuring a post](#featuring-a-post).
-- **New posts this week** on the home page, right below Featured posts: every post published on a public topic in the
+- **Signature posts** on the author's Café, right below **Signature podcasts**. It lists every post the author published.
+- **House pick posts** on the page of a team that holds the topic, and **Staff pick posts** on the home page. See
+  [Choosing posts](#choosing-posts).
+- **New posts this week** on the home page, right below **Staff pick posts**. It lists every post published on a public topic in the
   last seven days, newest first. The section shows only in a week that has a new post.
 - **Brews News**, when a topic you own, follow, or have through a team gets a new post.
 - **Search**, by a published post's title, its summary, or its text. A post on a private or invite topic shows only to
@@ -90,25 +90,25 @@ Carl changes nothing from a post's page. To edit the topic, ask him from the top
 
 Carl also reads a topic's published posts as context when he reviews findings in its next brew.
 
-## Featuring a post
+## Choosing posts
 
-Featured Posts shows only when it holds a post, and it pages six cards at a time.
+Each section appears when it has at least one post and shows six cards per page.
 
 - **Your Café.** The section lists every post you published. Open the actions menu on your own Café and choose
-  **Featured posts**. Add a post, move the rows into the order you want, and press **Save**. You can feature as many
-  of your published posts on public topics as you like. Your featured posts lead the section in your order. After
+  **Signature posts**. Add a post, move the rows into the order you want, and press **Save**. You can choose as many
+  of your published posts on public topics as you like. Your picks lead the section in your order. After
   them come all your other posts, newest first. A visitor sees your posts on public topics only.
 - **A post's own page.** Open the actions menu on one of your published posts on a public topic and choose
-  **Featured posts**. The same list opens with that post added at the end. Press a row to move the post there, then
+  **Signature posts**. The same list opens with that post added at the end. Press a row to move the post there, then
   press **Save**.
 - **A team's page.** The section lists every post published on the team's topics. A team has no list of its own.
-  Posts that their authors featured on their Cafés lead the section, and all the other posts follow, newest first.
+  Posts their authors chose for their Cafés come first. The rest follow, newest first.
   Someone who is not on the team sees the posts on its public topics only.
-- **The home page.** The section shows up to 12 posts from public topics, one per topic: the ones an admin featured
-  first, then the newest. An admin features a post from **Home posts**, in the actions menu of the home page or of
-  the post's own page, on the web.
+- **The home page.** The section shows up to 12 posts from public topics, one per topic. Staff picks come
+  first, followed by the newest posts. On the web, an admin chooses **Staff pick posts** from the actions menu
+  on the home page or the post's own page.
 
-A featured post leaves the list when it is deleted, or when its topic stops being public. A post on a private or
+A post leaves your picks if you delete it or its topic stops being public. A post on a private or
 invite topic shows only to the people who can open the topic, and nobody else sees its card.
 
 ## From an AI app

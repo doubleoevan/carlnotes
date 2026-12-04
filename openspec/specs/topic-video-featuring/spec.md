@@ -112,23 +112,23 @@ seven days, newest first, and only those.
 - **THEN** the home shows no New films this week section, and Featured films sits directly above Featured
   podcasts
 
-### Requirement: The Café shows Featured Films right before Featured Podcasts
+### Requirement: The Café shows Signature films right before Signature podcasts
 
-A person's Café SHALL show a collapsible Featured Films section right before Featured Podcasts. It SHALL list the
-person's featured films, then the rest of their films by Featured Podcasts' fallback rule, six a page, paging through
-all of their films, with every card in the server's HTML. Anyone but the person SHALL see films on public Topics only. A
+A person's Café SHALL show a collapsible Signature films section right before Signature podcasts. It SHALL list the
+person's featured films, then ready films by Signature podcasts' rule for representing Topics and filling to twelve,
+six a page, with every selected card in the server's HTML. Anyone but the person SHALL see films on public Topics only. A
 Café with no film SHALL show no section.
 
 #### Scenario: A visitor sees public films only
 
 - **GIVEN** a person with films on one public and one private Topic
 - **WHEN** a visitor opens their Café
-- **THEN** Featured Films holds only the public Topic's film
+- **THEN** Signature films holds only the public Topic's film
 
 #### Scenario: No film, no section
 
 - **WHEN** a person has no film
-- **THEN** their Café shows no Featured Films section
+- **THEN** their Café shows no Signature films section
 
 ### Requirement: The Café's owner features up to twelve films from its action menu
 
@@ -150,8 +150,14 @@ at most twelve, contiguous from one, and released if the Topic leaves the public
 
 A team page SHALL show a collapsible Featured Films section right before Featured Podcasts, on web and mobile. It SHALL
 list the ready films of the published Podcast Episodes of the Topics the reader may open: the films their owners
-featured on their Cafés first, then the most listened one of each other Topic, six a page with the whole count beside
-the title. A team SHALL hold no featured films of its own, and a team page with no film SHALL show no section.
+featured on their Cafés first, then one film from each remaining Topic. The section SHALL fill to twelve with additional
+ready films by episode listener count, newest first on ties. It SHALL show six a page with the whole count beside the
+title. A team SHALL hold no featured films of its own, and a team page with no film SHALL show no section.
+
+#### Scenario: One Topic has several ready films
+
+- **WHEN** a Team's only visible Topic has six ready films and two episodes whose films are still rendering
+- **THEN** the film section shows all six ready films once
 
 #### Scenario: A member sees every Topic's films
 

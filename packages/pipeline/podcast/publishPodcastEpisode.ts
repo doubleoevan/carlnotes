@@ -21,20 +21,20 @@ import { and, eq, max, ne } from "drizzle-orm"
 import { rebuildPlatformDashboard } from "../dashboardRebuild"
 import { notifyIndexNow } from "../indexNow"
 import { savePodcastEpisodeVector } from "../meanVectors"
-import type { PlannedFinding } from "./planPodcastEpisode"
 import type { EncodedPodcastEpisode } from "./podcastEpisodeAudio"
 import { toPodcastEpisodeChapterRows } from "./podcastEpisodeChapterRows"
+import type { SelectedPodcastEpisodeFinding } from "./podcastEpisodeFindings"
 import { toChapterTurns, toRecordedPodcastEpisodeScript } from "./podcastEpisodeScript"
 import { markPodcastEpisodesRemoved, toPodcastEpisodeAudioKeys } from "./removePodcastEpisode"
 
 // how many times a publish tries to take the next episode number, if another publish of the Topic takes that episode number first
 const PUBLISH_ATTEMPTS = 3
 
-// a publish. the Podcast Episode, its planned Findings, its stored audio, its speech tier,
+// a publish. the Podcast Episode, its selected Findings, its stored audio, its speech tier,
 // each recorded chapter's attempt count, and the script positions of the chapters that were recorded
 export type PublishPodcastEpisodeOptions = {
 	podcastEpisodeId: string
-	plannedFindings: PlannedFinding[]
+	plannedFindings: SelectedPodcastEpisodeFinding[]
 	encodedPodcastEpisode: EncodedPodcastEpisode
 	speechTier: string
 	chapterAttemptCounts: number[]
@@ -45,12 +45,12 @@ export type PublishPodcastEpisodeOptions = {
 type FailPodcastEpisodeOptions = { podcastEpisodeId: string; reason: string }
 
 // what one publish attempt writes. the Topic, the Podcast Episode, the script of its recorded chapters,
-// its planned Findings, its stored audio, and the publish time
+// its selected Findings, its stored audio, and the publish time
 type SavePodcastEpisodeAsPublishedOptions = {
 	topicId: string
 	podcastEpisodeId: string
 	podcastEpisodeScript: PodcastEpisodeScript
-	plannedFindings: PlannedFinding[]
+	plannedFindings: SelectedPodcastEpisodeFinding[]
 	encodedPodcastEpisode: EncodedPodcastEpisode
 	publishedAt: Date
 	// whether the Podcast Episode is short, which replaces the Topic's earlier short ones
@@ -294,7 +294,7 @@ async function savePodcastEpisodeAsPublished({
 			return null
 		}
 
-		// Check the planned Findings again on each attempt, under the transaction that writes the chapters.
+		// Check the selected Findings again on each attempt, under the transaction that writes the chapters.
 		const podcastEpisodeChapterRows = await toPodcastEpisodeChapterRows({
 			transaction,
 			podcastEpisodeId,

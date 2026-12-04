@@ -152,8 +152,20 @@ test("the posts dialog has no limit and words itself for posts, on a profile and
 	const profileRankDialogItems = toProfileRankDialogItems("posts", EMPTY_PROFILE_CARDS)
 	expect(profileRankDialogItems).toEqual({ featuredItems: [], candidateItems: [] })
 
-	// the profile's words and the home's
-	expect(toProfileRankDialogLabels("posts")).toMatchObject({ title: "Featured posts", addLabel: "Add a post" })
-	expect(toHomeRankDialogLabels("posts")).toMatchObject({ title: "Home posts", emptyText: "No home posts." })
-	expect(HOME_RANK_OPTION_LABELS.posts).toBe("Staff pick posts")
+	// a post keeps its section name through the dialog and the removal confirmation
+	const profile = toProfileRankDialogLabels("posts")
+	expect(profile.title).toBe(PROFILE_RANK_OPTION_LABELS.posts)
+	expect(profile.emptyText).toBe("No signature posts yet.")
+	expect(profile.addLabel).toBe("Add a post")
+	expect(profile.removeConfirmTitle).toBe("Remove from Signature posts?")
+	expect(profile.toRemoveLabel("Coffee")).toBe("Remove Coffee from Signature posts")
+	expect(profile.toRemoveConfirmText("Coffee")).toBe("Coffee will leave Signature posts.")
+
+	// the home dialog names the same section as the admin's menu
+	const home = toHomeRankDialogLabels("posts")
+	expect(home.title).toBe(HOME_RANK_OPTION_LABELS.posts)
+	expect(home.emptyText).toBe("No staff pick posts yet.")
+	expect(home.removeConfirmTitle).toBe("Remove from Staff pick posts?")
+	expect(home.toRemoveLabel("Coffee")).toBe("Remove Coffee from Staff pick posts")
+	expect(home.toRemoveConfirmText("Coffee")).toBe("Coffee will leave Staff pick posts.")
 })

@@ -1053,10 +1053,10 @@ list read SHALL hold a post's body. The server MAY read the whole list without b
 - **WHEN** the web reads the Topic's page
 - **THEN** the payload holds six Topic Post cards and a count of 30, and the section's title counts 30
 
-#### Scenario: A profile's Featured Posts keeps its whole count
+#### Scenario: A profile's Signature posts keeps its whole count
 
 - **WHEN** the web reads the profile of a person with fourteen published Topic Posts
-- **THEN** Featured Posts holds the first six cards, featured ones first, reads "14 posts", and requests each later page
+- **THEN** Signature posts holds the first six cards, featured ones first, reads "14 posts", and requests each later page
   from the server
 
 #### Scenario: A released app still gets every post

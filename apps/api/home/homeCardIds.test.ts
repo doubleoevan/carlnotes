@@ -1,5 +1,5 @@
-// home card id tests: the home shows one podcast episode, one film, and one Topic Post per topic, in the order read,
-// the reads behind the home films and the week's new Topic Posts, the cached ids' reload once they are cleared, the
+// home card id tests: the home shows one podcast episode, one Topic Video, and one Topic Post per topic, in the order read,
+// the reads behind the home Topic Videos and the week's new Topic Posts, the cached ids' reload once they are cleared, the
 // admin block that takes its user's rows out of every read, and the featured-only switch that leaves every read its
 // featured rows alone
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test"
@@ -72,18 +72,18 @@ describe("one row per topic", () => {
 })
 
 describe("the home films", () => {
-	// read the home card ids with no rows, and return the three film reads: the featured films, the ranked films, and
-	// the week's films
-	async function loadFilmQueries(): Promise<{ text: string; values: unknown[] }[]> {
+	// read the home card ids with no rows, and return the three Topic Video reads: the featured Topic Videos, the ranked Topic Videos, and
+	// the week's Topic Videos
+	async function loadTopicVideoQueries(): Promise<{ text: string; values: unknown[] }[]> {
 		const sentQueries = stubConnectionPool(() => [])
 		await loadHomeCardIds()
 		return sentQueries.filter(({ text }) => text.includes('"topic_videos"'))
 	}
 
 	test("read only ready films of published podcast episodes of public shown topics", async () => {
-		const filmQueries = await loadFilmQueries()
-		expect(filmQueries).toHaveLength(3)
-		for (const { text, values } of filmQueries) {
+		const topicVideoQueries = await loadTopicVideoQueries()
+		expect(topicVideoQueries).toHaveLength(3)
+		for (const { text, values } of topicVideoQueries) {
 			expect(text).toContain(
 				'inner join "topic_videos" on ("topic_videos"."episode_id" = "episodes"."id" and "topic_videos"."status" = $1)',
 			)
@@ -93,39 +93,41 @@ describe("the home films", () => {
 		}
 	})
 
-	test("Featured films reads the featured films in their order, and then the most listened in a read of their own", async () => {
-		const [featuredFilmQuery, rankedFilmQuery] = await loadFilmQueries()
-		expect(featuredFilmQuery?.text).toContain(
+	test("Staff pick films reads the featured films in their order, and then the most listened in a read of their own", async () => {
+		const [featuredTopicVideoQuery, rankedTopicVideoQuery] = await loadTopicVideoQueries()
+		expect(featuredTopicVideoQuery?.text).toContain(
 			'"topic_videos"."home_order" is not null) order by "topic_videos"."home_order" asc, "episodes"."listener_count" desc, "episodes"."published_at" desc',
 		)
-		expect(rankedFilmQuery?.text).toContain(
+		expect(rankedTopicVideoQuery?.text).toContain(
 			'"topic_videos"."home_order" is null) order by "episodes"."listener_count" desc, "episodes"."published_at" desc',
 		)
 	})
 
-	test("Featured films keeps the featured films first and one film per topic among the read's candidates", async () => {
-		// a featured film and a ranked film of one topic, and a ranked film of another
+	test("Staff pick films keeps the featured films first and one film per topic among the read's candidates", async () => {
+		// a featured Topic Video and a ranked Topic Video of one topic, and a ranked Topic Video of another
 		stubConnectionPool(({ text }) => {
 			if (!text.includes('"topic_videos"') || text.includes('"published_at" >= ')) {
 				return []
 			}
 			return text.includes('"home_order" is not null')
-				? [["featured-film", "topic-1"]]
+				? [["featured-video", "topic-1"]]
 				: [
-						["ranked-film-of-topic-1", "topic-1"],
-						["ranked-film", "topic-2"],
+						["ranked-video-of-topic-1", "topic-1"],
+						["ranked-video", "topic-2"],
 					]
 		})
-		expect((await loadHomeCardIds()).homeFilmPodcastEpisodeIds).toEqual(["featured-film", "ranked-film"])
+		expect((await loadHomeCardIds()).homeTopicVideoPodcastEpisodeIds).toEqual(["featured-video", "ranked-video"])
 	})
 
 	test("New films this week reads the past seven days, newest first", async () => {
-		const newestFilmQuery = (await loadFilmQueries())[2]
-		expect(newestFilmQuery?.text).toContain('"episodes"."published_at" >= ')
-		expect(newestFilmQuery?.text).toContain('order by "episodes"."published_at" desc')
+		const newestTopicVideoQuery = (await loadTopicVideoQueries())[2]
+		expect(newestTopicVideoQuery?.text).toContain('"episodes"."published_at" >= ')
+		expect(newestTopicVideoQuery?.text).toContain('order by "episodes"."published_at" desc')
 
 		// the window starts seven days back
-		const publishedSince = newestFilmQuery?.values.find((value) => typeof value === "string" && value.includes("T"))
+		const publishedSince = newestTopicVideoQuery?.values.find(
+			(value) => typeof value === "string" && value.includes("T"),
+		)
 		const windowDays = (Date.now() - new Date(String(publishedSince)).getTime()) / DAY_MS
 		expect(Math.round(windowDays)).toBe(NEW_PODCAST_EPISODE_DAYS)
 	})
@@ -189,7 +191,7 @@ function isHomeIdRead({ text }: SentQuery): boolean {
 }
 
 // read the home card ids with no rows, and return the id reads in the order the home shows their sections: seven, and
-// two more for the ranked films and podcast episodes unless the featured-only switch is on
+// two more for the ranked Topic Videos and podcast episodes unless the featured-only switch is on
 async function loadHomeIdReads(): Promise<SentQuery[]> {
 	const sentQueries = stubConnectionPool(() => [])
 	await loadHomeCardIds()
@@ -288,7 +290,7 @@ describe("the featured-only switch", () => {
 	}
 
 	test("is off with no settings row, and only the featured films and podcast episodes are read apart", async () => {
-		// the featured films and podcast episodes are reads of their own beside the ranked ones, and no other read is
+		// the featured Topic Videos and podcast episodes are reads of their own beside the ranked ones, and no other read is
 		// limited to its featured rows
 		const homeIdReads = await loadHomeIdReads()
 		expect(homeIdReads).toHaveLength(9)

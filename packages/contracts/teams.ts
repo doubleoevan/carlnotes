@@ -155,10 +155,10 @@ export const teamDeleteResponse = z.discriminatedUnion("status", [
 export type TeamDeleteResponse = z.infer<typeof teamDeleteResponse>
 
 /**
- * Returns a team page's title: the team's name, then Franchise.
+ * Returns the heading shown above a team's details.
  */
 export function toTeamPageTitle(teamName: string): string {
-	return `${teamName} Franchise`
+	return `${teamName} Coffeehouse`
 }
 
 /**

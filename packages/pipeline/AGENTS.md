@@ -205,8 +205,9 @@ it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carl
   second per project, receipts in chunks of 300, usually ready within 15 minutes and kept for 24 hours. The SDK retries
   a 429 itself.
 - `podcast/` — the steps of the worker's `recordPodcastEpisode` workflow. `planPodcastEpisode.ts` runs the checks that
-  stop a recording before it spends anything, inside one request memo, picks the Findings, and marks the podcast episode
-  short on a free Topic or past the billed user's full podcast episodes cutoff. It records nothing new while the spend
+  stop a recording before it spends anything, inside one request memo. It loads each Resource's last publication time
+  for `podcastEpisodeFindings.ts`, which selects the chapters and rotates previously narrated Findings. The planner
+  marks the episode short on a free Topic or past the billed user's full podcast episodes cutoff. It records nothing new while the spend
   control settings pause new podcast episodes. `podcastEpisodeSharedComments.ts` takes the comments shared with the
   podcast by reactions, runs the classification on them, and places each one in a chapter or the closing turns.
   `writePodcastEpisodeScript.ts` writes and saves the script. Each segment's prompt lists its chapters' shared comments,

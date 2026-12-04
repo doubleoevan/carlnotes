@@ -158,7 +158,7 @@ export const ProfilePosts: Story = {
 	},
 	parameters: { session: "user" },
 	play: async ({ userEvent, args }) => {
-		const dialog = within(await screen.findByRole("dialog", { name: "Featured posts" }))
+		const dialog = within(await screen.findByRole("dialog", { name: "Signature posts" }))
 		await expect(dialog.getByRole("combobox", { name: "Add a post" })).toBeInTheDocument()
 		await userEvent.click(dialog.getByRole("button", { name: "Save" }))
 		await expect(args.onSave).toHaveBeenCalledWith([{ id: "post-1", position: 1 }])
@@ -174,8 +174,8 @@ export const HomePosts: Story = {
 		candidateItems: [{ id: "post-2", label: "What a scale changes · Home espresso" }],
 	},
 	play: async () => {
-		const dialog = within(await screen.findByRole("dialog", { name: "Home posts" }))
-		await expect(dialog.getByText("No home posts.")).toBeInTheDocument()
+		const dialog = within(await screen.findByRole("dialog", { name: "Staff pick posts" }))
+		await expect(dialog.getByText("No staff pick posts yet.")).toBeInTheDocument()
 		await expect(dialog.getByRole("combobox", { name: "Add a post" })).toBeInTheDocument()
 	},
 }
@@ -193,7 +193,7 @@ export const HomePostsPage: Story = {
 		],
 	},
 	play: async ({ userEvent, args }) => {
-		const dialog = within(await screen.findByRole("dialog", { name: "Home posts" }))
+		const dialog = within(await screen.findByRole("dialog", { name: "Staff pick posts" }))
 		const pagePostRow = dialog.getByRole("button", { name: "2 What a scale changes · Home espresso" })
 		await expect(pagePostRow).toHaveAttribute("aria-pressed", "true")
 		await userEvent.click(dialog.getByRole("button", { name: "Save" }))
@@ -218,7 +218,7 @@ export const ProfilePostsPage: Story = {
 	},
 	parameters: { session: "user" },
 	play: async ({ userEvent, args }) => {
-		const dialog = within(await screen.findByRole("dialog", { name: "Featured posts" }))
+		const dialog = within(await screen.findByRole("dialog", { name: "Signature posts" }))
 		await userEvent.click(dialog.getByRole("button", { name: "1 Dialing in a new grinder · Home espresso" }))
 		await userEvent.click(dialog.getByRole("button", { name: "Save" }))
 		await expect(args.onSave).toHaveBeenCalledWith([

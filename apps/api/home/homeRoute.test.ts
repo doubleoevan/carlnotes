@@ -1,5 +1,5 @@
 // home route tests: the home's and the week's Topic Posts come from one read of their cards, each list in its ids'
-// order, the four film and podcast episode lists come from one read of theirs, ids cached before the week's posts
+// order, the four Topic Video and podcast episode lists come from one read of theirs, ids cached before the week's posts
 // were read give an empty list, and a user's own topics stay under the featured-only switch and an admin block
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
 import type { HomeResponse, PodcastEpisodeCard } from "@carlnotes/contracts/home"
@@ -83,8 +83,8 @@ test("the four film and podcast episode lists come from one read of their cards,
 	stubHomeReads([], [])
 	spyOn(homeCardIds, "loadHomeCardIds").mockResolvedValue({
 		homeTopicIds: [],
-		homeFilmPodcastEpisodeIds: ["episode-b", "episode-a"],
-		newestFilmPodcastEpisodeIds: ["episode-a"],
+		homeTopicVideoPodcastEpisodeIds: ["episode-b", "episode-a"],
+		newestTopicVideoPodcastEpisodeIds: ["episode-a"],
 		homePodcastEpisodeIds: ["episode-a", "episode-gone", "episode-c"],
 		newestPodcastEpisodeIds: ["episode-c", "episode-b"],
 		homeTopicPostIds: [],

@@ -84,7 +84,8 @@ test("toTeamPageHead writes the team's card and counts", () => {
 	expect(head.imageUrl).toStartWith("https://carlnotes.com/api/teams/tm1/preview.png?v=")
 	expect(head.canonicalUrl).toBe("https://carlnotes.com/teams/tm1")
 	expect(head.description).toBe("Raccoon Crew on CarlNotes. 1 member, 3 public topics.")
-	expect(head.cardTitle).toBe("Raccoon Crew — CarlNotes")
+	expect(head.title).toBe("Raccoon Crew Coffeehouse — CarlNotes")
+	expect(head.cardTitle).toBe(head.title)
 })
 
 // an invitation names its action. a team is joined and a topic is followed

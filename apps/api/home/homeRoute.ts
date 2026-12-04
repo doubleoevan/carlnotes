@@ -1,4 +1,4 @@
-// the home route: the home topics, films, podcast episodes, and Topic Posts as cards for everyone, and a user's own
+// the home route: the home topics, Topic Videos, podcast episodes, and Topic Posts as cards for everyone, and a user's own
 // and followed topics as cards
 
 import { CARDS_PAGE_SIZE, cardsPageQuery } from "@carlnotes/contracts/cardPages"
@@ -46,7 +46,7 @@ export const homeRoute = new Hono<AppEnv>()
 		return context.json(news === undefined ? pagedHomeResponse : { ...pagedHomeResponse, news, homeTopicUpdates: news })
 	})
 	// public: one later page of each of the week's new sections, from the home's copy, because those lists are the same
-	// for every reader. first the week's new films
+	// for every reader. first the week's new Topic Videos
 	.get("/home/newest-films", zValidator("query", cardsPageQuery), async (context) => {
 		const { newestTopicPodcastEpisodeVideos = [] } = await readVisitorHome()
 		return context.json(toPodcastEpisodeCardsPage(newestTopicPodcastEpisodeVideos, context.req.valid("query").page))
@@ -85,7 +85,7 @@ function readVisitorHome(): Promise<HomeResponse> {
  * home and newest Topic Posts as cards, and the first page of the user's own and followed topics as cards.
  */
 async function loadHome(userId: string | null): Promise<HomeResponse> {
-	// the ids from the shared cache, and the first page of the user's topics. ids cached before the films or the newest
+	// the ids from the shared cache, and the first page of the user's topics. ids cached before the Topic Videos or the newest
 	// Topic Posts were read have none
 	const [homeCardIds, yourTopicRowsPage] = await Promise.all([
 		loadHomeCardIds(),
@@ -93,13 +93,13 @@ async function loadHome(userId: string | null): Promise<HomeResponse> {
 	])
 	const { homeTopicPostIds = [], newestTopicPostIds = [] } = homeCardIds
 	const { homePodcastEpisodeIds, newestPodcastEpisodeIds } = homeCardIds
-	const { homeFilmPodcastEpisodeIds = [], newestFilmPodcastEpisodeIds = [] } = homeCardIds
+	const { homeTopicVideoPodcastEpisodeIds = [], newestTopicVideoPodcastEpisodeIds = [] } = homeCardIds
 
-	// every card together. the four film and podcast episode lists name each podcast episode once, and both Topic Post
+	// every card together. the four Topic Video and podcast episode lists name each podcast episode once, and both Topic Post
 	// lists each post once
 	const podcastEpisodeIdLists = [
-		homeFilmPodcastEpisodeIds,
-		newestFilmPodcastEpisodeIds,
+		homeTopicVideoPodcastEpisodeIds,
+		newestTopicVideoPodcastEpisodeIds,
 		homePodcastEpisodeIds,
 		newestPodcastEpisodeIds,
 	]
@@ -118,10 +118,10 @@ async function loadHome(userId: string | null): Promise<HomeResponse> {
 		topicPostIds.flatMap((topicPostId) => topicPostCardById.get(topicPostId) ?? [])
 	return {
 		homeTopics,
-		// each film and podcast episode list's cards in its ids' order. a podcast episode gone since the ids were cached
+		// each Topic Video and podcast episode list's cards in its ids' order. a podcast episode gone since the ids were cached
 		// has no card
-		homeTopicPodcastEpisodeVideos: toPodcastEpisodeCardList(podcastEpisodeCards, homeFilmPodcastEpisodeIds),
-		newestTopicPodcastEpisodeVideos: toPodcastEpisodeCardList(podcastEpisodeCards, newestFilmPodcastEpisodeIds),
+		homeTopicPodcastEpisodeVideos: toPodcastEpisodeCardList(podcastEpisodeCards, homeTopicVideoPodcastEpisodeIds),
+		newestTopicPodcastEpisodeVideos: toPodcastEpisodeCardList(podcastEpisodeCards, newestTopicVideoPodcastEpisodeIds),
 		homePodcastEpisodes: toPodcastEpisodeCardList(podcastEpisodeCards, homePodcastEpisodeIds),
 		newestPodcastEpisodes: toPodcastEpisodeCardList(podcastEpisodeCards, newestPodcastEpisodeIds),
 		homeTopicPosts: toTopicPostCardList(homeTopicPostIds),

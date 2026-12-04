@@ -15,9 +15,9 @@ import { teamsRoute } from "./teamsRoute"
 
 // the team page's head, which these tests do not build from rows, and what each reader is to the public team
 beforeEach(() => {
-	spyOn(pageHead, "toTeamPageHeadFromPage").mockReturnValue(toTestPageHead("Roasters Franchise"))
+	spyOn(pageHead, "toTeamPageHeadFromPage").mockReturnValue(toTestPageHead("Roasters Coffeehouse"))
 	spyOn(teamPageAccess, "loadTeamPageAccess").mockImplementation(async (userId) => ({
-		team: { id: "team-1", name: "Roasters Franchise", isPublic: true } as TeamPageAccess["team"],
+		team: { id: "team-1", name: "Roasters", isPublic: true } as TeamPageAccess["team"],
 		role: TEAM_ROLE_BY_USER_ID[userId ?? ""] ?? null,
 		hasRequestedToJoin: false,
 		isInvited: false,
@@ -105,7 +105,7 @@ test("a visitor's team page read is built once into the team's copy, and a user'
 	expect(loadTeamPageSpy).toHaveBeenCalledTimes(2)
 	expect(firstVisitorPage.team).toEqual(secondVisitorPage.team)
 	expect(firstVisitorPage.team.role).toBeNull()
-	expect(firstVisitorPage.team.head?.title).toBe("Roasters Franchise")
+	expect(firstVisitorPage.team.head?.title).toBe("Roasters Coffeehouse")
 	expect(firstVisitorPage.response.headers.get("cache-control")).toBe("private, no-cache")
 
 	// a private team's gate is returned and never stored

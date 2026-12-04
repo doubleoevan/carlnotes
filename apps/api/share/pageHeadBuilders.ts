@@ -6,6 +6,7 @@ import type { PageHead } from "@carlnotes/contracts/pageHead"
 import type { PublishedPodcastEpisodeNumbers } from "@carlnotes/contracts/podcast"
 import { toProfilePageTitle } from "@carlnotes/contracts/profilePage"
 import { toPageTitle, toPodcastEpisodePath, toTopicFeedPath, toTopicPath } from "@carlnotes/contracts/seo"
+import { toTeamPageTitle } from "@carlnotes/contracts/teams"
 import { toCountLabel } from "@carlnotes/contracts/text"
 import type { PodcastEpisodeRow } from "../podcast/podcastEpisodeRows"
 import { toPodcastEpisodeLd, toPodcastSeries } from "../podcast/podcastSeo"
@@ -149,7 +150,7 @@ export function toProfilePageHead(profilePreview: ProfilePreview, appUrl: string
  */
 export function toTeamPageHead(teamPreview: TeamPreview, appUrl: string): PageHead {
 	// the title and the team page's url
-	const title = toPageTitle(teamPreview.name)
+	const title = toPageTitle(toTeamPageTitle(teamPreview.name))
 	const pageUrl = `${appUrl}/teams/${teamPreview.teamId}`
 	return {
 		title,

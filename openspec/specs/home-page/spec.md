@@ -117,15 +117,15 @@ data. Code SHALL name them home, never featured, so the word stays free for a se
 
 ### Requirement: The home's sections keep one order, and a week's section hides while it is empty
 
-Both faces of `/` SHALL order their card sections: Featured topics, Featured films, New films this week, Featured
-podcasts, New podcasts this week, Featured posts, New posts this week, then Your topics for a user. New films this
+Both faces of `/` SHALL order their card sections: Staff pick topics, Staff pick films, New films this week, Staff pick
+podcasts, New podcasts this week, Staff pick posts, New posts this week, then Your topics for a user. New films this
 week, New podcasts this week, and New posts this week SHALL each list the last seven days alone and SHALL be absent
 while they hold no card.
 
-#### Scenario: New podcasts this week follows Featured podcasts
+#### Scenario: New podcasts this week follows Staff pick podcasts
 
 - **WHEN** a visitor opens a home page with a card in every section
-- **THEN** New podcasts this week sits directly below Featured podcasts and directly above Featured posts
+- **THEN** New podcasts this week sits directly below Staff pick podcasts and directly above Staff pick posts
 
 #### Scenario: An empty week shows no section
 
@@ -164,7 +164,7 @@ follow a block that is set or cleared on its next cache refresh. The items SHALL
 
 - **GIVEN** a Topic Post published this week on a public shown Topic
 - **WHEN** an admin sets an admin block on its author
-- **THEN** on the next cache refresh New posts this week and Featured posts no longer hold it
+- **THEN** on the next cache refresh New posts this week and Staff pick posts no longer hold it
 
 #### Scenario: The Topic still opens at its url
 
@@ -201,9 +201,9 @@ SHALL ever appear.
 - **WHEN** a featured Topic turns private
 - **THEN** it leaves the featured topics and the home page is purged at the edge
 
-### Requirement: The home shows Featured posts after the podcast sections
+### Requirement: The home shows Staff pick posts after the podcast sections
 
-Both faces of `/` SHALL show a "Featured posts" section directly below New podcasts this week, on the web and in the
+Both faces of `/` SHALL show a "Staff pick posts" section directly below New podcasts this week, on the web and in the
 mobile app, six cards a page: the Topic Posts an admin featured, in order, then the newest published Topic Posts of
 public shown Topics, one per Topic, until twelve. The section SHALL be absent while it holds no post. The home payload
 SHALL hold the cards as `homeTopicPosts`.
@@ -211,21 +211,21 @@ SHALL hold the cards as `homeTopicPosts`.
 #### Scenario: Nothing featured falls back to the newest posts
 
 - **WHEN** no Topic Post is featured, and two public shown Topics each hold published Topic Posts
-- **THEN** Featured posts holds two cards, the newest post of each Topic, the newer of the two first
+- **THEN** Staff pick posts holds two cards, the newest post of each Topic, the newer of the two first
 
 #### Scenario: A featured post leads
 
 - **WHEN** an admin featured one Topic Post at position one
-- **THEN** it leads Featured posts, ahead of the newest post of every other Topic
+- **THEN** it leads Staff pick posts, ahead of the newest post of every other Topic
 
 #### Scenario: No post shows no section
 
 - **WHEN** no public shown Topic holds a published Topic Post
-- **THEN** the home shows Featured podcasts followed by New podcasts this week, with no Featured posts after them
+- **THEN** the home shows Staff pick podcasts followed by New podcasts this week, with no Staff pick posts after them
 
-### Requirement: The home shows New posts this week after Featured posts
+### Requirement: The home shows New posts this week after Staff pick posts
 
-Both faces of `/` SHALL show a "New posts this week" section directly below Featured posts, on the web and in the
+Both faces of `/` SHALL show a "New posts this week" section directly below Staff pick posts, on the web and in the
 mobile app, six cards a page: the Topic Posts of public shown Topics published in the last seven days, newest first,
 featured or not. The home payload SHALL hold the cards as the optional `newestTopicPosts`, read from the home's cached
 ids with the other card ids.
@@ -239,7 +239,7 @@ ids with the other card ids.
 #### Scenario: A featured post shows in both sections
 
 - **WHEN** an admin featured a Topic Post that was published this week
-- **THEN** Featured posts and New posts this week each hold its card, from one read of the cards
+- **THEN** Staff pick posts and New posts this week each hold its card, from one read of the cards
 
 #### Scenario: A private Topic's post never shows
 
@@ -248,15 +248,15 @@ ids with the other card ids.
 
 ### Requirement: An admin features the home's Topic Posts from the home page
 
-The web home page's action menu SHALL offer "Home posts" to an admin alone, under the notebook-pen icon. It SHALL open
+The web home page's action menu SHALL offer "Staff pick posts" to an admin alone, under the notebook-pen icon. It SHALL open
 the rank dialog over the featured Topic Posts, with a picker of the newest published Topic Posts of public shown Topics.
 Only a published Topic Post of a public shown Topic SHALL hold a home order. A deleted Topic Post, and a Topic that
 stops being public, SHALL release it and close the gap. Each change SHALL purge the home at the edge.
 
 #### Scenario: An admin features a post
 
-- **WHEN** an admin opens "Home posts", adds a published Topic Post of a public shown Topic, and presses Save
-- **THEN** that Topic Post holds position one and leads the home's Featured posts
+- **WHEN** an admin opens "Staff pick posts", adds a published Topic Post of a public shown Topic, and presses Save
+- **THEN** that Topic Post holds position one and leads the home's Staff pick posts
 
 #### Scenario: Anyone else is refused
 
@@ -270,19 +270,19 @@ stops being public, SHALL release it and close the gap. Each change SHALL purge 
 
 ### Requirement: An admin features a Topic Post from the post's own page
 
-The web page of a published Topic Post of a public Topic SHALL offer "Home posts" in its action menu to an admin alone,
+The web page of a published Topic Post of a public Topic SHALL offer "Staff pick posts" in its action menu to an admin alone,
 under the notebook-pen icon. It SHALL open the home page's rank dialog over the featured Topic Posts, with the page's
 post offered a place at the end if it is not featured. The mobile app SHALL NOT offer it.
 
 #### Scenario: An admin features the post they are reading
 
-- **WHEN** an admin opens "Home posts" on a published Topic Post of a public shown Topic and presses Save
-- **THEN** that Topic Post holds the next home order and shows in the home's Featured posts
+- **WHEN** an admin opens "Staff pick posts" on a published Topic Post of a public shown Topic and presses Save
+- **THEN** that Topic Post holds the next home order and shows in the home's Staff pick posts
 
 #### Scenario: Anyone else sees no option
 
 - **WHEN** anyone but an admin opens a Topic Post page's action menu, or an admin opens a draft's
-- **THEN** it holds no "Home posts"
+- **THEN** it holds no "Staff pick posts"
 
 ### Requirement: A switch limits the home to its featured items
 
@@ -301,7 +301,7 @@ they are. The switch SHALL be off until an admin turns it on, and no copy SHALL 
 
 - **GIVEN** the featured-only switch is on
 - **WHEN** a new account publishes a Topic Post on its public shown Topic
-- **THEN** neither Featured posts nor New posts this week holds it, and the Topic Post still opens at its url
+- **THEN** neither Staff pick posts nor New posts this week holds it, and the Topic Post still opens at its url
 
 #### Scenario: A week's section with no featured item is absent
 

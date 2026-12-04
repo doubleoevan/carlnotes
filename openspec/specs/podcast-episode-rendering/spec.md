@@ -430,17 +430,19 @@ SHALL be retried with that reason. The last draft's repair SHALL drop such a tur
 - **WHEN** the last draft's goodbye repeats a fixed line beside a turn of its own
 - **THEN** the repeated turn is left out and the goodbye keeps its own turn
 
-### Requirement: A Podcast Episode picks its Findings by score, with a bonus for a like, a bookmark, and a url Source's page
+### Requirement: A Podcast Episode prioritizes unnarrated Findings and limits returning likes and bookmarks
 
-A Podcast Episode SHALL pick up to fifteen Findings by score with their bonuses, or up to five on a Topic whose owner is
-on the free plan and is not an admin, from the triggering Scan's new Findings and the Topic's other Findings that a user
-rated thumbs up or bookmarked, or whose page is one of the Topic's url Sources, narrated or not. A Finding SHALL get a
-score bonus of 0.2 for a bookmark, 0.2 for a thumbs up, and 0.2 if its page matches one of the Topic's url Sources by
-canonical url. The bonuses SHALL add up, and the score SHALL stay at 1 or below. On a tie a new Finding SHALL be picked
-first. The picked Findings SHALL be narrated with the Scan's new Findings first, then the others, each in relevance
-score order without the bonuses. Any place left SHALL go to the Topic's other Findings that no Podcast Episode of the
-Topic has narrated, in score order, then to the Topic's other narrated Findings, in score order. A Finding SHALL count
-as narrated by its Resource, so a Finding that was filtered out and found again later counts as narrated. The Findings
+A full Podcast Episode SHALL pick up to fifteen Findings and a short one up to five. Up to three previously narrated
+Findings with a thumbs up or bookmark MAY return in a full episode and one in a short episode. Those from the preceding
+episode SHALL sit out. The least recently narrated SHALL return first, with higher relevance breaking ties.
+
+Unnarrated Findings SHALL compete for every other place. A bookmark, a thumbs up and a canonical match to a URL Source
+SHALL each add 0.2 to the relevance score, up to 1. A tie SHALL favor the current Scan, then Topic Memory continuity.
+The selected unnarrated Findings SHALL lead, the current Scan's first, each group in original relevance order.
+Returning liked or bookmarked Findings SHALL follow. Only if places remain SHALL other previously narrated Findings
+fill them, least recently narrated first, with higher relevance breaking ties.
+
+A Finding SHALL count as narrated by its Resource, including when a Scan finds a filtered page again. The Findings
 of a Podcast Episode that its owner or an admin removed SHALL count as not narrated, and the Findings of a Podcast
 Episode that a free Topic's later Podcast Episode replaced SHALL count as narrated. A Finding that a user rated thumbs
 down SHALL never be narrated. If every one of the Topic's Findings that may be narrated counts as narrated, no Podcast
@@ -454,13 +456,19 @@ Episode SHALL be made and nothing SHALL be spent.
 - **THEN** the liked Finding on the url Source's page, at 0.6 with its bonuses, is picked in place of the fifteenth new
   Finding, and the bookmarked Finding, at a tie of 0.5 with its bonus, is left out
 
-#### Scenario: A Finding rated down is never narrated, and liked and bookmarked ones follow the new ones
+#### Scenario: Previously narrated likes and bookmarks share one limit
 
-- **GIVEN** a Topic with a new Finding rated thumbs down, a new unrated Finding, an older Finding never narrated, and
-  three narrated Findings, the best-scored one unrated, one rated thumbs up, and one bookmarked
-- **WHEN** its Podcast Episode is planned
-- **THEN** the Finding rated down is left out, and the order is the new unrated Finding, the liked and the bookmarked
-  narrated Findings, the older Finding, and the unrated narrated Finding
+- **GIVEN** fifteen unnarrated Findings and four older liked or bookmarked Findings absent from the preceding episode
+- **WHEN** the next episode is planned
+- **THEN** a full episode brings back the three least recently narrated after twelve unnarrated Findings
+- **AND** a short episode brings back one after four unnarrated Findings
+
+#### Scenario: The preceding episode's likes and bookmarks sit out even when there is room
+
+- **GIVEN** two unnarrated Findings and a preceding episode with a liked Finding, a bookmarked Finding and an unrated Finding
+- **WHEN** the next episode is planned
+- **THEN** the two unnarrated Findings lead and only the unrated Finding returns
+- **AND** a thumbs down excludes a Finding from every group
 
 #### Scenario: New Findings come first
 
@@ -470,9 +478,9 @@ Episode SHALL be made and nothing SHALL be spent.
 
 #### Scenario: Narrated Findings fill out a thin Scan's Podcast Episode
 
-- **GIVEN** a Scan with two new Findings on a Topic whose five other Findings were all narrated
-- **WHEN** its Podcast Episode is planned
-- **THEN** the two new Findings come first, followed by the five narrated ones in score order
+- **GIVEN** two new Findings and five previously narrated Findings without bookmarks or ratings
+- **WHEN** a full Podcast Episode is planned
+- **THEN** the two new Findings lead, followed by the five repeats in order of oldest last coverage
 
 #### Scenario: Nothing to say, no Podcast Episode
 

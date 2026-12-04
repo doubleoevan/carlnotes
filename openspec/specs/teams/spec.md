@@ -520,13 +520,13 @@ or New Topic for anyone else. The All Topics title SHALL hold no button.
 
 ### Requirement: The team page's summary line counts its podcast episodes and notes
 
-After its members and topics, the team page's summary line SHALL show how many podcast episodes its Featured
-Podcasts section lists and how many notes its Team notes section lists for the reader, each left out at zero, on the
+After its members and topics, the team page's summary line SHALL show how many podcast episodes its House pick
+podcasts section lists and how many notes its Team notes section lists for the reader, each left out at zero, on the
 web and in the mobile app. The note count SHALL join the line once the notes load.
 
 #### Scenario: The line counts the podcast episodes and the notes
 
-- **WHEN** a member opens a team page with three members, one topic, four Featured Podcasts cards, and two notes
+- **WHEN** a member opens a team page with three members, one topic, four House pick podcasts cards, and two notes
 - **THEN** the summary line reads "3 members · 1 topic · 4 podcast episodes · 2 notes"
 
 #### Scenario: A team with no note shows no note count
@@ -534,16 +534,16 @@ web and in the mobile app. The note count SHALL join the line once the notes loa
 - **WHEN** a visitor opens a public team's page that lists one podcast episode and no note the visitor may read
 - **THEN** the summary line ends with "1 podcast episode"
 
-### Requirement: The team page's header keeps its Franchise heading beside the avatar
+### Requirement: The team page's header keeps its Coffeehouse heading beside the avatar
 
 The team page SHALL draw the team's avatar as tall as a Topic's image on the Topics page. Its heading SHALL be the
-team's name followed by Franchise, beside the avatar at every width, with the counts and the description under it.
+team's name followed by Coffeehouse, beside the avatar at every width, with the counts and the description under it.
 The page's head title SHALL read the same heading. Identifiers, routes, and the url SHALL keep team.
 
-#### Scenario: The heading names the Franchise
+#### Scenario: The heading names the Coffeehouse
 
 - **WHEN** a visitor opens the public team Design Guild, which has four members, two public Topics, and a description
-- **THEN** the heading reads "Design Guild Franchise", with "4 members · 2 topics" and the description beside the avatar
+- **THEN** the heading reads "Design Guild Coffeehouse", with "4 members · 2 topics" and the description beside the avatar
 
 #### Scenario: A narrow screen drops the description first
 
@@ -622,21 +622,28 @@ leaves the Topic's Teams as they were, or adds only other Teams, SHALL show no s
 
 ### Requirement: The team page shows its Topics and their Podcast Episodes as cards
 
-Above its members, the team page SHALL show the Topics the reader may open as cards under Featured Topics, and those
-Topics' published Podcast Episodes under Featured Podcasts, as a Café does. The ones their owners featured SHALL lead by
-their profile order, the newer first where two share a position, and the rest SHALL follow in the home's fallback
-order. A section with no card SHALL be hidden.
+Above its members, the team page SHALL show the Topics the reader may open as cards under House pick topics, and those
+Topics' published Podcast Episodes under House pick podcasts, as a Café does. The ones their owners featured SHALL lead by
+their profile order, the newer first where two share a position. House pick topics SHALL follow the home's trending order
+after those picks. House pick podcasts SHALL keep one episode per remaining Topic and fill to twelve as on a Café.
+A section with no card SHALL be hidden.
+
+#### Scenario: Five Topics fill a Team's podcast section
+
+- **GIVEN** five visible Topics with at least twelve published Podcast Episodes between them and none featured
+- **WHEN** a reader opens the Team
+- **THEN** one episode from each Topic leads, followed by the next seven by listener count, newest first on ties
 
 #### Scenario: Two owners' featured items share one order
 
 - **WHEN** a team holds one member's Topic featured first on their Café and another member's Topic featured first on
   theirs
-- **THEN** both lead the Featured Topics cards, the newer Topic first, ahead of every Topic that no owner featured
+- **THEN** both lead the House pick topics cards, the newer Topic first, ahead of every Topic that no owner featured
 
 #### Scenario: A visitor sees the public Topics' cards alone
 
 - **WHEN** a visitor opens a public team that holds one public Topic and one private Topic
-- **THEN** Featured Topics shows the public Topic's card alone, and Featured Podcasts shows only its Podcast Episodes
+- **THEN** House pick topics shows the public Topic's card alone, and House pick podcasts shows only its Podcast Episodes
 
 #### Scenario: A pending invitee sees the public Topics' cards alone
 
@@ -645,8 +652,8 @@ order. A section with no card SHALL be hidden.
 
 ### Requirement: The team page shows its Topics' Topic Posts as cards
 
-Directly below Featured Podcasts, the team page SHALL show every published Topic Post of the Topics the reader may open
-as cards under Featured Posts, on the web and in the mobile app, six a page under the whole count. The ones their
+Directly below House pick podcasts, the team page SHALL show every published Topic Post of the Topics the reader may open
+as cards under House pick posts, on the web and in the mobile app, six a page under the whole count. The ones their
 authors featured on their Cafés SHALL lead by their profile order, the newer first where two share a position, and every
 other post SHALL follow, newest first. A team SHALL hold no featured items of its own, and a section with no card SHALL
 be hidden.
@@ -655,22 +662,22 @@ be hidden.
 
 - **WHEN** a team holds a Topic with two published Topic Posts, and the author of the older one featured it on their
   Café
-- **THEN** Featured Posts leads with the featured post, and the newer post of that Topic follows it
+- **THEN** House pick posts leads with the featured post, and the newer post of that Topic follows it
 
 #### Scenario: A team lists more than twelve posts
 
 - **WHEN** a member opens a team whose Topics hold fourteen published Topic Posts
-- **THEN** Featured Posts reads "14 posts" and pages through all fourteen, six a page
+- **THEN** House pick posts reads "14 posts" and pages through all fourteen, six a page
 
 #### Scenario: A visitor sees the public Topics' posts alone
 
 - **WHEN** a visitor opens a public team that holds a public Topic and a private Topic, each with a published Topic Post
-- **THEN** Featured Posts shows the public Topic's post alone
+- **THEN** House pick posts shows the public Topic's post alone
 
 #### Scenario: A team with no post shows no section
 
 - **WHEN** none of a team's Topics that the reader may open has a published Topic Post
-- **THEN** the team page shows no Featured Posts section, and its action menu holds no posts option
+- **THEN** the team page shows no House pick posts section, and its action menu holds no posts option
 
 ### Requirement: The team page read holds the team's head and its saved Visitors count
 

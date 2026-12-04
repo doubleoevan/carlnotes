@@ -39,6 +39,9 @@ export type RankDialogLabels = {
  * Returns the words of the admin's rank dialog for the home's featured topics, films, podcast episodes, or Topic Posts.
  */
 export function toHomeRankDialogLabels(noun: RankedNoun): RankDialogLabels {
+	if (noun === "posts") {
+		return toPostRankDialogLabels(HOME_RANK_OPTION_LABELS.posts)
+	}
 	return {
 		title: `Home ${noun}`,
 		emptyText: `No home ${noun}.`,
@@ -54,6 +57,9 @@ export function toHomeRankDialogLabels(noun: RankedNoun): RankDialogLabels {
  * own profile.
  */
 export function toProfileRankDialogLabels(noun: RankedNoun): RankDialogLabels {
+	if (noun === "posts") {
+		return toPostRankDialogLabels(PROFILE_RANK_OPTION_LABELS.posts)
+	}
 	return {
 		title: `Featured ${noun}`,
 		emptyText: `No featured ${noun} yet.`,
@@ -61,6 +67,18 @@ export function toProfileRankDialogLabels(noun: RankedNoun): RankDialogLabels {
 		removeConfirmTitle: `Remove from featured ${noun}?`,
 		toRemoveLabel: (itemLabel) => `Remove ${itemLabel} from your featured ${noun}`,
 		toRemoveConfirmText: (itemLabel) => `${itemLabel} will leave your featured ${noun}.`,
+	}
+}
+
+// keep the post section's name in the menu, dialog, and removal confirmation
+function toPostRankDialogLabels(title: string): RankDialogLabels {
+	return {
+		title,
+		emptyText: `No ${title.toLowerCase()} yet.`,
+		addLabel: toAddLabel("posts"),
+		removeConfirmTitle: `Remove from ${title}?`,
+		toRemoveLabel: (itemLabel) => `Remove ${itemLabel} from ${title}`,
+		toRemoveConfirmText: (itemLabel) => `${itemLabel} will leave ${title}.`,
 	}
 }
 

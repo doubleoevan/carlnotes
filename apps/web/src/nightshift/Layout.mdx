@@ -11,10 +11,10 @@ This page states the section order rules that every page follows, on the web and
 A podcast episode can have a film. Wherever a page shows films and podcasts, the film section sits right before the
 podcast section it pairs with, so the newer format leads. Five pages pair them today, six times:
 
-- Home: Featured films, then Featured podcasts
+- Home: Staff pick films, then Staff pick podcasts
 - Home: New films this week, then New podcasts this week
-- Café: Featured Films, then Featured Podcasts
-- Team: Featured Films, then Featured Podcasts
+- Café: Signature films, then Signature podcasts
+- Team: House pick films, then House pick podcasts
 - Topic: Coffee Break Cinema, then the podcast player
 - Podcast episode: Coffee Break Film, then Coffee Break podcast
 
@@ -28,21 +28,21 @@ A film section with no film is hidden, so a page without films reads as it did b
 
 ## The home's sections
 
-The home shows its card sections in one order: Featured topics, Featured films, New films this week, Featured
-podcasts, New podcasts this week, Featured posts, New posts this week, and Your topics for a user. Each week's new
+The home shows its card sections in one order: Staff pick topics, Staff pick films, New films this week, Staff pick
+podcasts, New podcasts this week, Staff pick posts, New posts this week, and Your topics for a user. Each week's new
 cards sit right after their featured cards. A "this week" section lists the last seven days alone, so it is absent in
 a week with nothing new. `sectionOrder.test.ts` fails if `HOME_SECTIONS` or either app's home leaves that order.
 
 ## The Café's Topic Posts
 
-The Café has one Topic Posts section, Featured Posts, the last of its card sections. It lists every post the person
+The Café has one Topic Posts section, Signature posts, the last of its card sections. It lists every post the person
 published that the reader may open: the featured ones in their order, then the rest newest first. Open Mic names the
 section of a topic's page alone.
 
 ## The team page's sections
 
-A team page has the Café's four card sections, under the same titles in the same order: Featured Topics, Featured
-Films, Featured Podcasts, and Featured Posts. A team has no featured items of its own. The cards are those of its topics that
-the reader may open, and the featured items their owners and authors set on their Cafés lead each section. Featured Posts lists
+A team page has the Café's four card sections, in the same order. They are House pick topics, House pick
+films, House pick podcasts, and House pick posts. A team has no featured items of its own. The cards are those of its topics that
+the reader may open, and the featured items their owners and authors set on their Cafés lead each section. House pick posts lists
 every published post of those topics, the featured ones first and then the rest newest first.
-`sectionOrder.test.ts` fails if `TEAM_SECTIONS` or either app's team page leaves the Café's titles or that order.
+`sectionOrder.test.ts` fails if `TEAM_SECTIONS` or either app's team page changes those titles or that order.

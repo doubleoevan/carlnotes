@@ -10,7 +10,7 @@ export async function toPodcastEpisodeChapterRows({
 	transaction,
 	podcastEpisodeId,
 	podcastEpisodeScript,
-	plannedFindings,
+	plannedFindings: selectedFindings,
 	encodedPodcastEpisode,
 }: Pick<PublishPodcastEpisodeOptions, "podcastEpisodeId" | "plannedFindings" | "encodedPodcastEpisode"> & {
 	transaction: DbTransaction
@@ -20,29 +20,29 @@ export async function toPodcastEpisodeChapterRows({
 	const scriptChapters = podcastEpisodeScript.segments.flatMap((segment) => segment.chapters)
 
 	// Hold surviving Findings through the chapter insert. A chapter already filtered out keeps its Resource.
-	const plannedFindingIds = plannedFindings.map((plannedFinding) => plannedFinding.findingId)
+	const selectedFindingIds = selectedFindings.map(({ findingId }) => findingId)
 	const keptFindingRows = await transaction
 		.select({ id: findings.id })
 		.from(findings)
-		.where(inArray(findings.id, plannedFindingIds))
+		.where(inArray(findings.id, selectedFindingIds))
 		.for("key share")
 	const keptFindingIds = new Set(keptFindingRows.map((keptFindingRow) => keptFindingRow.id))
 
 	return scriptChapters.flatMap((scriptChapter, position) => {
 		// a chapter needs the Finding that it was planned from and the times that its audio plays at
-		const plannedFinding = plannedFindings.find(({ findingId }) => findingId === scriptChapter.findingId)
+		const selectedFinding = selectedFindings.find(({ findingId }) => findingId === scriptChapter.findingId)
 		const chapterTime = encodedPodcastEpisode.chapterTimes[position]
-		if (!plannedFinding || !chapterTime) {
+		if (!selectedFinding || !chapterTime) {
 			return []
 		}
 		return [
 			{
 				podcastEpisodeId,
 				position,
-				findingId: keptFindingIds.has(plannedFinding.findingId) ? plannedFinding.findingId : null,
-				resourceId: plannedFinding.resourceId,
+				findingId: keptFindingIds.has(selectedFinding.findingId) ? selectedFinding.findingId : null,
+				resourceId: selectedFinding.resourceId,
 				title: scriptChapter.title,
-				sourceUrl: plannedFinding.sourceUrl,
+				sourceUrl: selectedFinding.sourceUrl,
 				...chapterTime,
 			},
 		]

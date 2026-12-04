@@ -1,7 +1,4 @@
-// profile cards tests: the person's own featured rows lead, a visitor reads public topics alone and no hidden membership,
-// the person's tiles and table take their teams' topics but another member's unconverted private one, each other topic
-// shows one film and one podcast episode, and a profile and a team list every published Topic Post from one read of the
-// posts
+// profile and team cards preserve visibility, featured order, topic variety, and the full list of published Topic Posts
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import { topics } from "@carlnotes/db/schema/topics"
@@ -139,23 +136,60 @@ test("a team's topics sort as the profile order's sql does: featured by position
 	])
 })
 
-test("with nothing featured, each topic shows its first podcast episode read", () => {
+test("each topic gets its first card before the remaining cards fill the section in rank order", () => {
+	// the second episode of the leading topic outranks the first episode of the other topic
 	const profileSectionRowIds = toProfileSectionRowIds([
 		{ id: "episode-a2", topicId: "topic-a", profileOrder: null },
-		{ id: "episode-b1", topicId: "topic-b", profileOrder: null },
 		{ id: "episode-a1", topicId: "topic-a", profileOrder: null },
+		{ id: "missing", topicId: null, profileOrder: null },
+		{ id: "episode-b1", topicId: "topic-b", profileOrder: null },
+		{ id: "episode-b2", topicId: "topic-b", profileOrder: null },
 	])
-	expect(profileSectionRowIds).toEqual({ rowIds: ["episode-a2", "episode-b1"], featuredCount: 0 })
+	expect(profileSectionRowIds).toEqual({
+		rowIds: ["episode-a2", "episode-b1", "episode-a1", "episode-b2"],
+		featuredCount: 0,
+	})
 })
 
-test("every featured podcast episode shows, two of one topic included, and that topic adds no other", () => {
+test("two featured cards from one topic lead, and its extra card fills a place without counting as featured", () => {
+	// featured picks retain their positions above the unfeatured topics
 	const profileSectionRowIds = toProfileSectionRowIds([
 		{ id: "episode-a1", topicId: "topic-a", profileOrder: 1 },
 		{ id: "episode-a2", topicId: "topic-a", profileOrder: 2 },
 		{ id: "episode-a3", topicId: "topic-a", profileOrder: null },
 		{ id: "episode-b1", topicId: "topic-b", profileOrder: null },
 	])
-	expect(profileSectionRowIds).toEqual({ rowIds: ["episode-a1", "episode-a2", "episode-b1"], featuredCount: 2 })
+	expect(profileSectionRowIds).toEqual({
+		rowIds: ["episode-a1", "episode-a2", "episode-b1", "episode-a3"],
+		featuredCount: 2,
+	})
+})
+
+test("a single topic fills twelve places and a shorter catalog shows every card once", () => {
+	// the same ranked list feeds either the Topic Video or the podcast section
+	const profileSectionRows = Array.from({ length: 15 }, (_, index) => ({
+		id: String(index),
+		topicId: "topic",
+		profileOrder: null,
+	}))
+	for (const episodeCount of [6, 12, 15]) {
+		expect(toProfileSectionRowIds(profileSectionRows.slice(0, episodeCount)).rowIds).toEqual(
+			profileSectionRows.slice(0, Math.min(12, episodeCount)).map(({ id }) => id),
+		)
+	}
+})
+
+test("more than twelve topics keep their leading cards and need no extra cards", () => {
+	// the last topic still gets its first card even when the first topic has another high-ranking card
+	const profileSectionRows = Array.from({ length: 13 }, (_, index) => ({
+		id: String(index),
+		topicId: String(index),
+		profileOrder: null,
+	}))
+	const additionalEpisodeRow = { id: "extra", topicId: "0", profileOrder: null }
+	expect(toProfileSectionRowIds(profileSectionRows.toSpliced(1, 0, additionalEpisodeRow)).rowIds).toEqual(
+		profileSectionRows.map(({ id }) => id),
+	)
 })
 
 test("a person with no topic reads no podcast episode", async () => {
@@ -164,8 +198,8 @@ test("a person with no topic reads no podcast episode", async () => {
 	expect(sentQueries).toHaveLength(0)
 })
 
-test("the films read takes the topics' published podcast episodes with a ready film, the featured films first", async () => {
-	// a person with no topic reads no film
+test("the Topic Video section lists ready videos of published podcast episodes, featured videos first", async () => {
+	// a person with no topic reads no Topic Video
 	const sentQueries = stubConnectionPool(() => [])
 	expect(await loadProfileTopicVideoIds([])).toEqual({
 		podcastEpisodeIds: [],
@@ -173,18 +207,21 @@ test("the films read takes the topics' published podcast episodes with a ready f
 	})
 	expect(sentQueries).toHaveLength(0)
 
-	// the read joins the ready films of the topics' published podcast episodes
+	// the read joins the ready Topic Videos of the topics' published podcast episodes
 	await loadProfileTopicVideoIds(["topic-a", "topic-b"])
-	const [filmRead] = sentQueries
-	expect(filmRead?.text).toContain(
+	const [topicVideoQuery] = sentQueries
+	expect(topicVideoQuery?.text).toContain(
 		'inner join "topic_videos" on ("topic_videos"."episode_id" = "episodes"."id" and "topic_videos"."status" = $1)',
 	)
-	expect(filmRead?.text).toContain('"episodes"."topic_id" in ($2, $3)')
-	expect(filmRead?.values.slice(0, 4)).toEqual(["ready", "topic-a", "topic-b", "published"])
+	expect(topicVideoQuery?.text).toContain('"episodes"."topic_id" in ($2, $3)')
+	expect(topicVideoQuery?.values.slice(0, 4)).toEqual(["ready", "topic-a", "topic-b", "published"])
 
-	// the featured films lead in their own order, then the most listened, newest first among ties
-	expect(filmRead?.text).toContain(
-		'order by "topic_videos"."profile_order" is null, "topic_videos"."profile_order" asc, case when "topic_videos"."profile_order" is null then "episodes"."listener_count" end desc, "episodes"."published_at" desc',
+	// every topic competes for a place before a prolific podcast can fill the candidate limit
+	expect(topicVideoQuery?.text).toContain(
+		'order by "topic_videos"."profile_order" is null, "topic_videos"."profile_order" asc, case when "topic_videos"."profile_order" is null then row_number() over (partition by "episodes"."topic_id"',
+	)
+	expect(topicVideoQuery?.text).toContain(
+		'> 1 end, case when "topic_videos"."profile_order" is null then "episodes"."listener_count" end desc, "episodes"."published_at" desc',
 	)
 })
 
@@ -194,9 +231,9 @@ function toTopicRowValues(id: string, visibility: "public" | "private"): unknown
 	return Object.keys(getTableColumns(topics)).map((columnKey) => topicValues[columnKey] ?? null)
 }
 
-// a person with a featured film on a public topic and a film on a private topic. a read that filters on visibility
-// gets the public topic alone, and the films read gets the films of the topics it names
-function stubProfileFilms(): void {
+// a person with a featured Topic Video on a public topic and a Topic Video on a private topic. a read that filters on visibility
+// gets the public topic alone, and the video query reads only the named topics
+function stubProfileTopicVideos(): void {
 	stubConnectionPool(({ text, values }) => {
 		// the person's topics
 		if (text.includes('from "topics"')) {
@@ -207,15 +244,15 @@ function stubProfileFilms(): void {
 			]
 		}
 
-		// the films of the topics the read names, and no podcast episode beside them
+		// the Topic Videos of the topics the read names, and no podcast episode beside them
 		if (!text.includes('inner join "topic_videos"')) {
 			return []
 		}
-		const filmRows = [
+		const topicVideoRows = [
 			["episode-public", "topic-public", 1],
 			["episode-private", "topic-private", null],
 		]
-		return filmRows.filter(([, topicId]) => values.includes(topicId))
+		return topicVideoRows.filter(([, topicId]) => values.includes(topicId))
 	})
 
 	// each topic's card by its id, and each podcast episode's card by its id and its topic's
@@ -233,22 +270,25 @@ function stubProfileFilms(): void {
 	)
 }
 
-test("a visitor sees a person's films on public topics alone, and the person sees every film", async () => {
-	stubProfileFilms()
+test("a visitor sees a person's Topic Videos on public topics alone, and the person sees every Topic Video", async () => {
+	stubProfileTopicVideos()
 	const visitorTopicRows = await loadProfileTopicRows({ profileUserId: "user-1", profileReadAccess: "public" })
 	const visitorCards = await loadProfileCards({ topicRows: visitorTopicRows, profileUserId: "user-1", userId: null })
 	const ownTopicRows = await loadProfileTopicRows({ profileUserId: "user-1", profileReadAccess: "person" })
 	const ownCards = await loadProfileCards({ topicRows: ownTopicRows, profileUserId: "user-1", userId: "user-1" })
 
-	// the visitor's section holds the public topic's film alone
-	expect(visitorCards.profileTopicPodcastEpisodeVideos.map((filmCard) => filmCard.podcastEpisode.id)).toEqual([
-		"episode-public",
-	])
+	// the visitor's section holds the public topic's Topic Video alone
+	expect(
+		visitorCards.profileTopicPodcastEpisodeVideos.map((topicVideoCard) => topicVideoCard.podcastEpisode.id),
+	).toEqual(["episode-public"])
 	expect(visitorCards.pinnedTopicPodcastEpisodeVideoCount).toBe(1)
 
-	// the person's holds both, the featured film first, each with whether its topic is public
+	// the person's holds both, the featured Topic Video first, each with whether its topic is public
 	expect(
-		ownCards.profileTopicPodcastEpisodeVideos.map((filmCard) => [filmCard.podcastEpisode.id, filmCard.isTopicPublic]),
+		ownCards.profileTopicPodcastEpisodeVideos.map((topicVideoCard) => [
+			topicVideoCard.podcastEpisode.id,
+			topicVideoCard.isTopicPublic,
+		]),
 	).toEqual([
 		["episode-public", true],
 		["episode-private", false],
@@ -257,16 +297,16 @@ test("a visitor sees a person's films on public topics alone, and the person see
 })
 
 test("a podcast episode in both sections is read once, and each section keeps its own order", async () => {
-	// the film read returns a featured film and another topic's, and the podcast episode read the same two the other way
-	stubProfileFilms()
+	// the Topic Video read returns a featured Topic Video and another topic's, and the podcast episode read the same two the other way
+	stubProfileTopicVideos()
 	restoreConnectionPool()
 	stubConnectionPool(({ text }) => {
-		const isFilmRead = text.includes('inner join "topic_videos"')
-		const filmRows = [
+		const isTopicVideoSection = text.includes('inner join "topic_videos"')
+		const topicVideoRows = [
 			["episode-public", "topic-public", 1],
 			["episode-private", "topic-private", null],
 		]
-		return text.includes('from "episodes"') ? (isFilmRead ? filmRows : filmRows.toReversed()) : []
+		return text.includes('from "episodes"') ? (isTopicVideoSection ? topicVideoRows : topicVideoRows.toReversed()) : []
 	})
 	const topicRows = [{ id: "topic-public", visibility: "public", profileOrder: null }] as never
 	const profileCards = await loadProfileCards({ topicRows, profileUserId: "user-1", userId: null })
@@ -275,7 +315,7 @@ test("a podcast episode in both sections is read once, and each section keeps it
 	expect(topicCards.loadPodcastEpisodeCards).toHaveBeenCalledTimes(1)
 	expect(topicCards.loadPodcastEpisodeCards).toHaveBeenCalledWith(["episode-public", "episode-private"])
 
-	// the films in the film read's order, and the podcast episodes in theirs
+	// the Topic Videos in the Topic Video read's order, and the podcast episodes in theirs
 	const toPodcastEpisodeIds = (podcastEpisodeCards: { podcastEpisode: { id: string } }[]): string[] =>
 		podcastEpisodeCards.map(({ podcastEpisode }) => podcastEpisode.id)
 	expect(toPodcastEpisodeIds(profileCards.profileTopicPodcastEpisodeVideos)).toEqual([

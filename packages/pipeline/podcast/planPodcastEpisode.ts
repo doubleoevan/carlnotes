@@ -14,46 +14,18 @@ import { findings, resources, scans } from "@carlnotes/db/schema/scans"
 import { topics } from "@carlnotes/db/schema/topics"
 import { clearStatusReads } from "@carlnotes/db/statusReadCaches"
 import { podcastEpisodeSpeechModel } from "@carlnotes/server/podcastEpisodeSettings"
-import { and, desc, eq, inArray, isNotNull } from "drizzle-orm"
+import { and, desc, eq, inArray, isNotNull, max } from "drizzle-orm"
 import { toCanonicalUrl } from "../ingest/normalize"
 import { loadUrlSourcePageUrls } from "../review/filter"
 import { loadBookmarkedFindingRows } from "../review/scoreExamplePages"
-import { clampScore } from "../review/scorePolicy"
 import { loadBackgroundTopicMemories } from "../topicMemoryPrompt"
-
-// the score bonus that a bookmark, a thumbs up, and a url Source's own page each give a Finding when picking a Podcast
-// Episode's Findings. the three add up, and the score stays at 1 or below
-const PODCAST_EPISODE_SCORE_BONUS = 0.2
-
-// a Finding planned for a Podcast Episode, with its Resource and its source url
-export type PlannedFinding = { findingId: string; resourceId: string; sourceUrl: string }
+import { type SelectedPodcastEpisodeFinding, toSelectedPodcastEpisodeFindings } from "./podcastEpisodeFindings"
 
 // the Podcast Episode that a Scan records. its row's id, and the Findings that it narrates in order
-export type PodcastEpisodePlan = { podcastEpisodeId: string; plannedFindings: PlannedFinding[] }
+export type PodcastEpisodePlan = { podcastEpisodeId: string; plannedFindings: SelectedPodcastEpisodeFinding[] }
 
 // the Scan that a Podcast Episode is planned for, its Topic, and the user that the Podcast Episode's calls bill
 export type PlanPodcastEpisodeOptions = { scanId: string; topicId: string; billedUserId: string }
-
-// one of a Topic's Findings, with the Scan that first found the Finding, which is null if that Scan was deleted, its
-// relevance score, a user's rating of the Finding, whether a user bookmarked the Finding, and whether its page is one of
-// the Topic's url Sources
-export type TopicFindingRow = PlannedFinding & {
-	foundScanId: string | null
-	relevanceScore: number
-	rating: (typeof findings.$inferSelect)["rating"]
-	isBookmarked: boolean
-	isUrlSourcePage: boolean
-}
-
-// the Topic's Findings best first, the Resources that a Podcast Episode already narrated,
-// the Scan whose Findings go first, and how many Findings the Podcast Episode narrates at most
-export type ToPlannedFindingsOptions = {
-	topicFindingRows: TopicFindingRow[]
-	narratedResourceIds: Set<string>
-	scanId: string
-	maxFindings: number
-	continuityFindingIds?: ReadonlySet<string>
-}
 
 /**
  * Decides whether a Scan records a Podcast Episode and creates the Podcast Episode's row if it does.
@@ -104,8 +76,8 @@ async function planPodcastEpisodeInMemo({
 	// a recording that already saved its script, as one that the reaper started again may have, narrates that script's
 	// Findings, because its stored chapters were recorded from that script
 	if (existingPodcastEpisode?.status === "recording" && existingPodcastEpisode.script) {
-		const plannedFindings = await loadScriptPlannedFindings(existingPodcastEpisode.script)
-		return { podcastEpisodeId: existingPodcastEpisode.id, plannedFindings }
+		const selectedFindings = await loadPodcastEpisodeScriptFindings(existingPodcastEpisode.script)
+		return { podcastEpisodeId: existingPodcastEpisode.id, plannedFindings: selectedFindings }
 	}
 
 	// whether this Podcast Episode is short, which narrates fewer Findings
@@ -117,8 +89,8 @@ async function planPodcastEpisodeInMemo({
 	const maxFindings = isShortPodcastEpisode ? SHORT_PODCAST_EPISODE_FINDINGS : FULL_PODCAST_EPISODE_FINDINGS
 
 	// skip a Scan that leaves nothing new to narrate
-	const plannedFindings = await loadPlannedFindings({ scanId, topic, maxFindings })
-	if (plannedFindings.length === 0) {
+	const selectedFindings = await loadSelectedPodcastEpisodeFindings({ scanId, topic, maxFindings })
+	if (selectedFindings.length === 0) {
 		return skipPodcastEpisode({ scanId, skipReason: "nothing new is left to narrate" })
 	}
 
@@ -126,7 +98,7 @@ async function planPodcastEpisodeInMemo({
 	// a published, failed, or removed row plans nothing
 	if (existingPodcastEpisode) {
 		const { id: podcastEpisodeId, status } = existingPodcastEpisode
-		return status === "recording" ? { podcastEpisodeId, plannedFindings } : null
+		return status === "recording" ? { podcastEpisodeId, plannedFindings: selectedFindings } : null
 	}
 
 	// record no new Podcast Episode while new podcast episodes are paused, whoever the Podcast Episode bills
@@ -167,7 +139,7 @@ async function planPodcastEpisodeInMemo({
 	if (!createdPodcastEpisode) {
 		throw new Error(`the episode row for scan ${scanId} was not created`)
 	}
-	return { podcastEpisodeId: createdPodcastEpisode.id, plannedFindings }
+	return { podcastEpisodeId: createdPodcastEpisode.id, plannedFindings: selectedFindings }
 }
 
 // the row that an earlier attempt created, the Topic's owner, and the user the Podcast Episode bills
@@ -244,78 +216,6 @@ async function hasPublishedPodcastEpisode(topicId: string): Promise<boolean> {
 	return publishedPodcastEpisode !== undefined
 }
 
-/**
- * Picks a Topic's Findings for a Podcast Episode by score with its bonuses, and orders the picked Findings with the Scan's own first.
- */
-export function toPlannedFindings({
-	topicFindingRows,
-	narratedResourceIds,
-	scanId,
-	maxFindings,
-	continuityFindingIds,
-}: ToPlannedFindingsOptions): PlannedFinding[] {
-	// leave out each Finding that a user rated thumbs down
-	const narratableFindingRows = topicFindingRows.filter((topicFindingRow) => topicFindingRow.rating !== "down")
-
-	// a Finding counts as narrated if a Podcast Episode already narrated its Resource
-	const isNarrated = (topicFindingRow: TopicFindingRow): boolean => narratedResourceIds.has(topicFindingRow.resourceId)
-	const unnarratedFindingRows = narratableFindingRows.filter((topicFindingRow) => !isNarrated(topicFindingRow))
-
-	// plan nothing if every Finding was already narrated
-	if (unnarratedFindingRows.length === 0) {
-		return []
-	}
-
-	// take the Findings this Scan first found that no Podcast Episode narrated. a Finding an earlier Scan found and this
-	// Scan re-scored is not the Scan's own. the rows arrive best first, so each group keeps its score order
-	const scanFindingRows = unnarratedFindingRows.filter((topicFindingRow) => topicFindingRow.foundScanId === scanId)
-
-	// split the Topic's other Findings into bonus Findings, unnarrated Findings with no bonus, and narrated Findings.
-	// a Finding has a bonus if a user liked or bookmarked the Finding, or if its page is a url Source's page
-	const hasScoreBonus = (topicFindingRow: TopicFindingRow): boolean =>
-		topicFindingRow.rating === "up" || topicFindingRow.isBookmarked || topicFindingRow.isUrlSourcePage
-	const scoreBonusFindingRows = narratableFindingRows.filter(
-		(topicFindingRow) => !scanFindingRows.includes(topicFindingRow) && hasScoreBonus(topicFindingRow),
-	)
-	const otherUnnarratedFindingRows = unnarratedFindingRows.filter(
-		(topicFindingRow) => topicFindingRow.foundScanId !== scanId && !hasScoreBonus(topicFindingRow),
-	)
-	const otherNarratedFindingRows = narratableFindingRows.filter(
-		(topicFindingRow) => isNarrated(topicFindingRow) && !hasScoreBonus(topicFindingRow),
-	)
-
-	// rank the Scan's own and the bonus Findings by score with their bonuses, and keep the best.
-	// the sort is stable, so the Scan's own come first on a tie
-	const rankedFindingRows = [...scanFindingRows, ...scoreBonusFindingRows].sort(
-		(firstFindingRow, secondFindingRow) =>
-			toScoreWithBonuses(secondFindingRow) - toScoreWithBonuses(firstFindingRow) ||
-			Number(Boolean(continuityFindingIds?.has(secondFindingRow.findingId))) -
-				Number(Boolean(continuityFindingIds?.has(firstFindingRow.findingId))),
-	)
-	const pickedFindingRows = new Set(rankedFindingRows.slice(0, maxFindings))
-	const isFindingPicked = (topicFindingRow: TopicFindingRow): boolean => pickedFindingRows.has(topicFindingRow)
-
-	// return the picked Findings with the Scan's own first, then fill the rest of the limit with the Topic's other Findings
-	return [
-		...scanFindingRows.filter(isFindingPicked),
-		...scoreBonusFindingRows.filter(isFindingPicked),
-		...otherUnnarratedFindingRows,
-		...otherNarratedFindingRows,
-	]
-		.slice(0, maxFindings)
-		.map(({ findingId, resourceId, sourceUrl }) => ({ findingId, resourceId, sourceUrl }))
-}
-
-// add a score bonus for each of a Finding's bookmark, thumbs up, and url Source page, keeping the score at 1 or below
-function toScoreWithBonuses(topicFindingRow: TopicFindingRow): number {
-	const bonusCount = [
-		topicFindingRow.isBookmarked,
-		topicFindingRow.rating === "up",
-		topicFindingRow.isUrlSourcePage,
-	].filter(Boolean).length
-	return clampScore(topicFindingRow.relevanceScore + bonusCount * PODCAST_EPISODE_SCORE_BONUS)
-}
-
 // whether the Topic has a short Podcast Episode that is still recording
 async function hasRecordingShortPodcastEpisode(topicId: string): Promise<boolean> {
 	const [recordingShortPodcastEpisode] = await db
@@ -334,7 +234,9 @@ async function hasRecordingShortPodcastEpisode(topicId: string): Promise<boolean
 
 // the Findings that a saved script narrates, in the script's order. a Finding that a later Scan filtered out is left
 // out, and its chapter publishes with no chapter row
-async function loadScriptPlannedFindings(podcastEpisodeScript: PodcastEpisodeScript): Promise<PlannedFinding[]> {
+async function loadPodcastEpisodeScriptFindings(
+	podcastEpisodeScript: PodcastEpisodeScript,
+): Promise<SelectedPodcastEpisodeFinding[]> {
 	const scriptFindingIds = podcastEpisodeScript.segments.flatMap((segment) =>
 		segment.chapters.map((chapter) => chapter.findingId),
 	)
@@ -355,7 +257,7 @@ function skipPodcastEpisode({ scanId, skipReason }: { scanId: string; skipReason
 }
 
 // load the Topic's Findings in narration order, with the narrated ones last, up to the Podcast Episode's limit
-async function loadPlannedFindings({
+async function loadSelectedPodcastEpisodeFindings({
 	scanId,
 	topic,
 	maxFindings,
@@ -363,16 +265,20 @@ async function loadPlannedFindings({
 	scanId: string
 	topic: typeof topics.$inferSelect
 	maxFindings: number
-}): Promise<PlannedFinding[]> {
+}): Promise<SelectedPodcastEpisodeFinding[]> {
 	// load the Resources that the Topic's Podcast Episodes narrated, the Findings that someone with access bookmarked,
 	// and the pages of the Topic's url Sources. a failed Podcast Episode and one that its owner removed have no
 	// chapters, and a replaced short Podcast Episode keeps its chapters
 	const [narratedChapterRows, bookmarkedFindingRows, urlSourcePageUrls, topicMemories] = await Promise.all([
 		db
-			.select({ resourceId: podcastEpisodeChapters.resourceId })
+			.select({
+				resourceId: podcastEpisodeChapters.resourceId,
+				lastNarratedAt: max(podcastEpisodes.publishedAt),
+			})
 			.from(podcastEpisodeChapters)
 			.innerJoin(podcastEpisodes, eq(podcastEpisodeChapters.podcastEpisodeId, podcastEpisodes.id))
-			.where(eq(podcastEpisodes.topicId, topic.id)),
+			.where(eq(podcastEpisodes.topicId, topic.id))
+			.groupBy(podcastEpisodeChapters.resourceId),
 		loadBookmarkedFindingRows(topic.id, topic),
 		loadUrlSourcePageUrls(topic.id),
 		loadBackgroundTopicMemories({ topicId: topic.id, isPublicOnly: true }),
@@ -403,7 +309,15 @@ async function loadPlannedFindings({
 	}))
 
 	// order the Findings, with the narrated ones last
-	const narratedResourceIds = new Set(narratedChapterRows.map((narratedChapterRow) => narratedChapterRow.resourceId))
+	const lastNarratedAtByResourceId = new Map(
+		narratedChapterRows.map(({ resourceId, lastNarratedAt }) => [resourceId, lastNarratedAt?.getTime() ?? 0]),
+	)
 	const continuityFindingIds = new Set(topicMemories.flatMap(({ findingIds }) => findingIds))
-	return toPlannedFindings({ topicFindingRows, narratedResourceIds, scanId, maxFindings, continuityFindingIds })
+	return toSelectedPodcastEpisodeFindings({
+		topicFindingRows,
+		lastNarratedAtByResourceId,
+		scanId,
+		maxFindings,
+		continuityFindingIds,
+	})
 }

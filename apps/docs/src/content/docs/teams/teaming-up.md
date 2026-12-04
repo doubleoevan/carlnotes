@@ -65,12 +65,11 @@ requests, add and remove topics, change the team's name and description, and tur
 
 ## The team page
 
-Every team has a page that lists its members and its topics. Leaders edit their team on this page.
+The heading shows the team's name followed by **Coffeehouse**. Leaders edit their team on this page.
 
-Above the members, the page shows the team's topics as cards in four sections, the same four a Café has: **Featured
-Topics**, **Featured Films**, **Featured Podcasts**, and **Featured Posts**. A team has no picks of its own. Whatever
-the topics' owners and the posts' authors featured on their Cafés leads each section. A section shows only when it
-has a card, and someone who is not on the team sees the cards of its public topics only.
+Above the members, four sections show cards from the team's topics. **House pick topics**, **House pick films**,
+**House pick podcasts**, and **House pick posts** each start with the picks that topic owners and post authors
+make on their Cafés. A section appears only when it has a card. Visitors see cards from public topics only.
 
 ![The Sunday Book Club team page: members with roles, the team's topics, and mention badges on
 the title, a topic, and the Coffee Talk pill](../../../assets/screenshots/teams-team-page.png)

@@ -16,8 +16,8 @@ and its tags](../../../assets/screenshots/topic-image-header.png)
 
 ## Where the images show
 
-- **The home page.** Its sections are cards with their images, in this order: Featured topics, Featured films, New
-  films this week, Featured podcasts, New podcasts this week, Featured posts, New posts this week, and Your topics
+- **The home page.** Its sections are cards with their images, in this order: Staff pick topics, Staff pick films, New
+  films this week, Staff pick podcasts, New podcasts this week, Staff pick posts, New posts this week, and Your topics
   once you sign in. Each "this week" section shows only in a week that has something new. Press a podcast card's play
   button to listen without leaving the page. The two post sections show [Open Mic posts](/docs/feed/open-mic/) the
   same way, each with its own image.

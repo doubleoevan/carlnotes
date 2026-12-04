@@ -8,19 +8,24 @@ page's three Featured sections. The pins follow the rules of the admin's home pi
 
 ### Requirement: The Featured sections page by six and keep every card in the HTML
 
-Each Featured section SHALL be a collapsible section of Topic cards or Podcast Episode cards, six a page, paging
-through all of the person's Topics or Podcast Episodes. The server's HTML SHALL hold every card, with the cards past
-the first page hidden only once the page's script runs. A section with no card SHALL be absent.
+Signature topics and Signature podcasts SHALL each show six cards per page in a collapsible section. The pager and
+server-rendered HTML SHALL include every visible Topic and every Podcast Episode selected for its section. Cards after
+the first six SHALL stay visible until the page's script runs. A section with no cards SHALL be absent.
 
 #### Scenario: A crawler reads every card
 
 - **WHEN** a request with no session fetches the profile of a person with fourteen public Topics
 - **THEN** the HTML holds fourteen Topic cards, and a reader with JavaScript sees six and a pager
 
+#### Scenario: Pagination covers only the selected episodes
+
+- **WHEN** one visible Topic has fourteen published Podcast Episodes and none are featured
+- **THEN** the HTML holds the twelve selected episode cards, and a reader with JavaScript sees two pages of six
+
 #### Scenario: A person with no podcast shows no section
 
 - **WHEN** none of a person's Topics has a published Podcast Episode
-- **THEN** the profile page shows no Featured Podcasts section
+- **THEN** the profile page shows no Signature podcasts section
 
 ### Requirement: Only a public Topic's owner sets its profile order
 
@@ -67,19 +72,19 @@ until its owner features it again.
 
 ### Requirement: The owner features from the profile page's action menu
 
-A person's own profile page SHALL offer "Featured topics" and "Featured podcasts" in its action menu, on the web and in
+A person's own profile page SHALL offer "Signature topics" and "Signature podcasts" in its action menu, on the web and in
 the mobile app. Each SHALL open a rank dialog that lists the featured rows in order and lets the owner place any of
 their public Topics, or those Topics' published Podcast Episodes, at a position. The X on a featured row SHALL ask
 before it drops the featured item. Nobody else SHALL see either option.
 
 #### Scenario: An owner features a Topic
 
-- **WHEN** an owner opens "Featured topics" and places one of their public Topics at position one
-- **THEN** that Topic leads the Featured Topics section, and the dialog shows it first
+- **WHEN** an owner opens "Signature topics" and places one of their public Topics at position one
+- **THEN** that Topic leads the Signature topics section, and the dialog shows it first
 
 #### Scenario: The first featured item saves
 
-- **WHEN** an owner with nothing featured opens "Featured podcasts", places one Podcast Episode, and presses Save
+- **WHEN** an owner with nothing featured opens "Signature podcasts", places one Podcast Episode, and presses Save
 - **THEN** that Podcast Episode holds position one, since Save is enabled whether or not a row moved
 
 #### Scenario: A drop asks first
@@ -90,24 +95,34 @@ before it drops the featured item. Nobody else SHALL see either option.
 #### Scenario: A visitor sees no feature option
 
 - **WHEN** anyone but the person opens the profile page's action menu
-- **THEN** it holds neither "Featured topics" nor "Featured podcasts"
+- **THEN** it holds neither "Signature topics" nor "Signature podcasts"
 
-### Requirement: Each Featured section lists the featured items first, then the rest by the home's rules
+### Requirement: Featured sections lead with the person's picks
 
-Featured Topics SHALL list the person's featured Topics in order, then their other Topics by the home's trending order.
-Featured Podcasts SHALL list their featured Podcast Episodes in order, then the published Podcast Episodes of their
-Topics by listener count, one per Topic. With nothing featured, each section SHALL be its fallback alone. A reader SHALL
-see only the Topics they may open, so anyone but the person sees public Topics only.
+Signature topics SHALL list the person's featured Topics in order, then their other Topics by the home's trending order.
+Signature podcasts SHALL show every featured Podcast Episode in order, then the most listened-to published Podcast
+Episode from each remaining Topic. If fewer than twelve cards appear, the section SHALL fill to twelve with remaining
+episodes by listener count, newest first on ties. A reader SHALL see only Topics they may open.
+
+#### Scenario: One Topic fills a short section
+
+- **WHEN** the only visible Topic has six published Podcast Episodes, two of them featured
+- **THEN** all six appear once, the featured two first in their chosen order, then the other four by listener count
+
+#### Scenario: Twelve is a fill target
+
+- **WHEN** thirteen visible Topics each have two published Podcast Episodes and none are featured
+- **THEN** the section shows the leading episode of all thirteen Topics
 
 #### Scenario: Nothing featured falls back to trending
 
 - **WHEN** a person with five public Topics and nothing featured is viewed by a visitor
-- **THEN** Featured Topics lists the five by viewer count, then follower count, then newest
+- **THEN** Signature topics lists the five by viewer count, then follower count, then newest
 
 #### Scenario: The person sees their private Topic's card
 
 - **WHEN** a person opens their own profile page
-- **THEN** Featured Topics also holds their private Topics, after the featured items, in the same order rule
+- **THEN** Signature topics also holds their private Topics, after the featured items, in the same order rule
 
 ### Requirement: A featured order change shows on the profile at once and is reported
 
@@ -147,9 +162,9 @@ release the order and close the gap. A change SHALL purge the author's profile p
 - **WHEN** the Topic of a Topic Post featured at position one on its author's profile turns private
 - **THEN** the post holds no profile order, and the author's post at position two moves to one
 
-### Requirement: The profile page shows Featured Posts after Featured Podcasts
+### Requirement: The profile page shows Signature posts after Signature podcasts
 
-The profile page SHALL show a collapsible "Featured Posts" section directly below Featured Podcasts, on the web and in
+The profile page SHALL show a collapsible "Signature posts" section directly below Signature podcasts, on the web and in
 the mobile app: the person's featured Topic Posts in order, then every other published Topic Post of theirs, newest
 first, six cards a page, counted whole in its title. The person SHALL see every post, and anyone else the posts of
 public Topics alone. A section with no card SHALL be absent, and the page SHALL show no other Topic Post section.
@@ -158,12 +173,12 @@ public Topics alone. A section with no card SHALL be absent, and the page SHALL 
 
 - **WHEN** a person with three published Topic Posts on one public Topic and one on another, and nothing featured, is
   viewed
-- **THEN** Featured Posts holds four cards, newest first, and its title counts four posts
+- **THEN** Signature posts holds four cards, newest first, and its title counts four posts
 
 #### Scenario: A featured post leads and the rest follow
 
 - **WHEN** a person features the oldest of their three Topic Posts on one public Topic
-- **THEN** Featured Posts leads with the featured post, then shows the other two, the newer first
+- **THEN** Signature posts leads with the featured post, then shows the other two, the newer first
 
 #### Scenario: A visitor sees public Topics' posts only
 
@@ -174,37 +189,37 @@ public Topics alone. A section with no card SHALL be absent, and the page SHALL 
 #### Scenario: A person with no post shows no section
 
 - **WHEN** a person has published no Topic Post that the reader may read
-- **THEN** the profile page shows no Featured Posts section
+- **THEN** the profile page shows no Signature posts section
 
 ### Requirement: The owner features posts from the profile page's action menu
 
-A person's own profile page SHALL offer "Featured posts" in its action menu beside "Featured topics" and "Featured
+A person's own profile page SHALL offer "Signature posts" in its action menu beside "Signature topics" and "Signature
 podcasts", under the notebook-pen icon, on the web and in the mobile app. It SHALL open the rank dialog over their
 featured Topic Posts, and its picker SHALL offer every published Topic Post of theirs on a public Topic, named by its
 title and its Topic. Nobody else SHALL see the option.
 
 #### Scenario: An author features a post
 
-- **WHEN** an author opens "Featured posts", adds one of their published Topic Posts, and presses Save
-- **THEN** that Topic Post leads the Featured Posts section, and the dialog shows it first
+- **WHEN** an author opens "Signature posts", adds one of their published Topic Posts, and presses Save
+- **THEN** that Topic Post leads the Signature posts section, and the dialog shows it first
 
 #### Scenario: A visitor sees no posts option
 
 - **WHEN** anyone but the person opens the profile page's action menu
-- **THEN** it holds no "Featured posts"
+- **THEN** it holds no "Signature posts"
 
 ### Requirement: The author features a post from the post's own page
 
-The page of a published Topic Post of a public Topic SHALL offer its author "Featured posts" in its action menu, under
+The page of a published Topic Post of a public Topic SHALL offer its author "Signature posts" in its action menu, under
 the notebook-pen icon, on the web and in the mobile app. It SHALL open the rank dialog over the author's featured Topic
 Posts, with the page's post offered a place at the end if it is not featured. Nobody else SHALL see the option.
 
 #### Scenario: An author features the post they are reading
 
-- **WHEN** an author opens "Featured posts" on their published Topic Post of a public Topic and presses Save
+- **WHEN** an author opens "Signature posts" on their published Topic Post of a public Topic and presses Save
 - **THEN** the dialog showed that post last with a check, and the post holds the next profile order
 
 #### Scenario: A draft's page has no option
 
 - **WHEN** an author opens the action menu on their draft, or on their Topic Post of a Topic that is not public
-- **THEN** it holds no "Featured posts"
+- **THEN** it holds no "Signature posts"

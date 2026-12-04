@@ -20,7 +20,7 @@ import {
 	generatePodcastEpisodeSegment,
 	writeCheckedScriptDraft,
 } from "./generatePodcastEpisodeScript"
-import type { PlannedFinding } from "./planPodcastEpisode"
+import type { SelectedPodcastEpisodeFinding } from "./podcastEpisodeFindings"
 import { type PodcastEpisodeOutline, toCheckedPodcastEpisodeOutline } from "./podcastEpisodeOutline"
 import {
 	type PodcastEpisodeFinding,
@@ -41,7 +41,7 @@ export type PodcastEpisodeScriptCallOptions = {
 	podcastEpisodeId: string
 	topicId: string
 	billedUserId: string
-	plannedFindings: PlannedFinding[]
+	plannedFindings: SelectedPodcastEpisodeFinding[]
 }
 
 // one segment's call. the outline, and the index of the segment to write
@@ -241,7 +241,7 @@ async function loadScriptInput({
 
 	// load the Findings' text, the billed user's key, and the shared comments that this Podcast Episode takes. the
 	// owner's switch leaves them all waiting
-	const findingIds = plannedFindings.map((plannedFinding) => plannedFinding.findingId)
+	const findingIds = plannedFindings.map(({ findingId }) => findingId)
 	const { isShort, isPodcastCommentsEnabled } = podcastEpisodeTopic
 	const [podcastEpisodeFindings, litellmApiKey, sharedComments] = await Promise.all([
 		loadPodcastEpisodeFindings(findingIds),

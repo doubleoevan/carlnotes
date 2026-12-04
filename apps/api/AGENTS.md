@@ -137,10 +137,10 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   `packages/db/profileReadAccess.ts` distinguishes the profile owner's access, an admin's access and the public view.
   An admin reads all of the person's own Topics except a private Topic whose Personal sources text is not converted.
   `topic/topicOwners.ts` reads each table row's owner and team for the Owner column. On a profile only the person's own
-  featured items count. Each featured row leads, then one podcast episode and one Topic Post of each other topic. A
-  profile lists every Topic Post of its person after the featured items, newest first, in `profileTopicPosts`, and an
-  author's featured Topic Posts have no limit. A profile also gets its films, the podcast episodes with a ready film, by
-  the same rule over the films' own featured items, right before its podcast episodes. `profileOrder.ts` is the four
+  featured items count. On profiles and teams, each film and podcast section keeps every featured pick, then one card
+  per remaining topic. If fewer than twelve cards qualify so far, more cards fill the section to twelve by listener
+  count, newest first on ties. A profile lists every Topic Post of its person after the featured items, newest first,
+  in `profileTopicPosts`, and an author's featured Topic Posts have no limit. `profileOrder.ts` is the four
   `profile-order` routes: a topic's, a podcast episode's, and `PATCH /api/podcast-episodes/:id/video/profile-order` for
   a ready film's, each for the topic's owner, and `PATCH /api/topic-posts/:id/profile-order` for a published Topic
   Post's author on a public topic. `team/defaultTeam.ts` reads a user's default team, the Team of their oldest leader
