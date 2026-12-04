@@ -29,7 +29,9 @@ const ELEMENTS: TopicImageEditorElements = {
 	),
 	// the image prompt beside Regenerate
 	PromptRow: ({ children }) => <div className="flex items-center gap-2">{children}</div>,
-	Line: ({ children }) => <p className="text-muted-foreground text-sm">{children}</p>,
+	Line: ({ children, isShimmering }) => (
+		<p className={cn("text-sm", isShimmering ? "shimmer-text self-start" : "text-muted-foreground")}>{children}</p>
+	),
 	// the image is the upload button, pulsing while a render runs. a film's image takes the film's 16:9 frame
 	Image: ({ aspectRatio, uploadLabel, isRendering, isDisabled, onUpload, className, ...topicImageProps }) => (
 		<TopicImageButton

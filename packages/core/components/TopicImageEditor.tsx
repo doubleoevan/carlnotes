@@ -75,7 +75,7 @@ type EditableImageAspectRatio = "3:2" | "16:9"
 export type TopicImageEditorElements = {
 	Layout: ComponentType<{ image: ReactNode; children: ReactNode }>
 	PromptRow: ComponentType<{ children: ReactNode }>
-	Line: ComponentType<{ children: string }>
+	Line: ComponentType<{ children: string; isShimmering?: boolean }>
 	Image: ComponentType<
 		TopicImageProps & {
 			aspectRatio: EditableImageAspectRatio
@@ -211,7 +211,7 @@ export function TopicImageEditor({
 				</PromptRow>
 			)}
 			{/* the render under way */}
-			{isRendering && <Line>{TOPIC_IMAGE_RENDERING_TEXT}</Line>}
+			{isRendering && <Line isShimmering>{TOPIC_IMAGE_RENDERING_TEXT}</Line>}
 			{/* the month's regeneration count. an admin has none */}
 			{regenerationQuota && <Line>{toRegenerationCountLabel(regenerationQuota)}</Line>}
 		</Layout>

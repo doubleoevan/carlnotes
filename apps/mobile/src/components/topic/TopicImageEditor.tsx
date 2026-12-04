@@ -11,6 +11,7 @@ import { type RefObject, useEffect, useRef } from "react"
 import { View } from "react-native"
 import { useFilePicker } from "@/components/common/FilePickerMenu"
 import { deletePickedFile, toReadablePickedFile } from "@/components/common/pickedFileCache"
+import { ShimmerText } from "@/components/common/ShimmerText"
 import { Button } from "@/components/primitives/button"
 import { Icon } from "@/components/primitives/icon"
 import { Text } from "@/components/primitives/text"
@@ -31,7 +32,14 @@ const ELEMENTS: TopicImageEditorElements = {
 	),
 	// the image prompt above Regenerate
 	PromptRow: ({ children }) => <View className="gap-2">{children}</View>,
-	Line: ({ children }) => <Text className="text-sm text-muted-foreground">{children}</Text>,
+	Line: ({ children, isShimmering }) =>
+		isShimmering ? (
+			<View className="self-start">
+				<ShimmerText>{children}</ShimmerText>
+			</View>
+		) : (
+			<Text className="text-sm text-muted-foreground">{children}</Text>
+		),
 	// the image is the upload button, pulsing while a render runs. a film's image takes the film's 16:9 frame
 	Image: ({ aspectRatio, uploadLabel, isRendering, isDisabled, onUpload, ...topicImageProps }) => (
 		<TopicImageButton

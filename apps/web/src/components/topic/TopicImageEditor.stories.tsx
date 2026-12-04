@@ -46,7 +46,10 @@ export const Default: Story = {
 		await userEvent.type(imagePromptInput, "a rainy harbor at dusk")
 		await canvas.getByRole("button", { name: "Regenerate" }).click()
 		await expect(mocked(sendTopicImageRegeneration)).toHaveBeenCalledWith("topic-1", "a rainy harbor at dusk")
-		await expect(await canvas.findByText("4 of 15 used this month")).toBeVisible()
+		const quotaLine = await canvas.findByText("4 of 15 used this month")
+		await expect(quotaLine).toBeVisible()
+		await expect(quotaLine).not.toHaveClass("shimmer-text")
+		await expect(canvas.getByText("Carl is dreaming…")).toHaveClass("shimmer-text", "text-sm")
 
 		// the new image is not in place while the render is pending
 		await expect(args.onImageChanged).not.toHaveBeenCalled()
