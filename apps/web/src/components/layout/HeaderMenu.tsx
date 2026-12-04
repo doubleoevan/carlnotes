@@ -3,7 +3,7 @@
 import { toPlatformDashboardWindow } from "@carlnotes/contracts/platformDashboard"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { useLocation } from "@tanstack/react-router"
-import { Coffee, Columns3Cog, LogIn, Menu, Moon, Sun, UserPlus } from "lucide-react"
+import { Coffee, Columns3Cog, Laptop, LogIn, Menu, Moon, Sun, UserPlus } from "lucide-react"
 import { useState } from "react"
 import { AnchorLink } from "@/components/common/AnchorLink"
 import { MenuTriggerUpdateCountBadge } from "@/components/common/UpdateCountBadge"
@@ -20,8 +20,8 @@ const MENU_BADGE_CLASS = "h-4 min-w-4 text-[0.625rem]"
 const SpecialsIcon = DASHBOARD_PAGE_ICONS.topicDashboard
 
 /**
- * The mobile-only hamburger menu: the theme toggle, then the video, Topics, Specials, Plans, and sign-in for a visitor, or the
- * user menu items for a signed-in user. Its trigger is hidden without JavaScript, where the header keeps its links.
+ * The mobile-only hamburger menu shows the theme toggle above visitor links or the signed-in user's menu items.
+ * Its trigger is hidden without JavaScript, where the header keeps its links.
  */
 export function HeaderMenu({
 	isDark,
@@ -87,6 +87,15 @@ export function HeaderMenu({
 					<>
 						{/* the video on making a topic, which plays in a dialog */}
 						<TopicTutorialVideoOption onSelect={handlePlayTopicTutorialVideo} />
+						<AnchorLink
+							href="/"
+							onClick={closeMenu}
+							aria-current={pathname === "/" ? "page" : undefined}
+							className={cn(MENU_OPTION_CLASS, pathname === "/" && MENU_OPTION_SELECTED_CLASS)}
+						>
+							<Laptop className="size-4" />
+							Home
+						</AnchorLink>
 						<AnchorLink
 							href="/topics"
 							onClick={closeMenu}

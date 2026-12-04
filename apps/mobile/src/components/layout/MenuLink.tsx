@@ -12,7 +12,7 @@ import {
 	BookOpen,
 	Coffee,
 	Columns3Cog,
-	Home,
+	Laptop,
 	LogIn,
 	ShieldUser,
 	User,
@@ -28,7 +28,7 @@ import { Text } from "@/components/primitives/text"
 
 // preserve native routing, hosted docs/Admin, and the web's exact icon choices
 const MENU_ICONS = {
-	Home,
+	Home: Laptop,
 	Topics: Coffee,
 	Specials: DASHBOARD_PAGE_ICONS.topicDashboard,
 	Teams: Users,

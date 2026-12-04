@@ -43,26 +43,25 @@ const meta = {
 	// every story opens the menu from the trigger, whose name starts with "Menu" and then lists any waiting updates
 	play: async ({ canvas, userEvent }) => {
 		await userEvent.click(canvas.getByRole("button", { name: /^Menu/ }))
+
+		// visitors and signed-in users both reach Home directly above Topics
+		const home = await findVisibleByRole("link", { name: "Home" })
+		const topics = await findVisibleByRole("link", { name: "Topics" })
+		await expect(home.nextElementSibling).toBe(topics)
+		await expect(home).toHaveAttribute("href", "/")
 	},
 } satisfies Meta<typeof HeaderMenu>
 
 export default meta
 type Story = StoryObj<typeof meta>
 
-// a visitor's menu: the theme, the video, the docs, plans, log in, and the sign-up call to action
+// a visitor's menu with Home above Topics and the sign-up call to action at the end
 export const Visitor: Story = {}
 
 // a signed-in user's menu: the theme, then their pages, plans, the video, the docs, and sign out
 export const User: Story = {
 	args: { isSignedIn: true, userId: STORY_USER.userId },
 	parameters: { session: "user" },
-	play: async (context) => {
-		await meta.play(context)
-		const home = await findVisibleByRole("link", { name: "Home" })
-		const topics = await findVisibleByRole("link", { name: "Topics" })
-		await expect(home.nextElementSibling).toBe(topics)
-		await expect(home).toHaveAttribute("href", "/")
-	},
 }
 
 // an admin's menu, which adds the admin console above sign out
