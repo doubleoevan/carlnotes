@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { DASHBOARD_REBUILD_SIGNAL } from "@carlnotes/contracts/dashboardWork"
 import { createWorkflowTestEnvironment, runWithTestWorkers } from "./workflowTestFixtures"
 
-test("platform rebuild signals coalesce at the newest day, and only the nightly run requests paragraphs", async () => {
+test("only the newest rebuild requests missing notes, and nightly builds also write them", async () => {
 	const environment = await createWorkflowTestEnvironment()
 	const taskQueue = "test-platform-dashboard"
 	const started = Promise.withResolvers<void>()
@@ -46,7 +46,10 @@ test("platform rebuild signals coalesce at the newest day, and only the nightly 
 				release.resolve()
 				await run.result()
 				expect(days).toEqual(["2026-11-01", "2026-11-03"])
-				expect(paragraphs).toEqual([])
+				expect(paragraphs).toEqual(["week", "day"])
+
+				// verify the nightly run independently
+				paragraphs.length = 0
 				await workflow.execute("buildPlatformDashboardWorkflow", {
 					taskQueue,
 					workflowId: "platform-dashboard-nightly",

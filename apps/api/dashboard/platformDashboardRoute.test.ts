@@ -31,6 +31,30 @@ test("empty windows have indexable self-canonical heads and a zero-count descrip
 	}
 })
 
+test("the page and its description name the current leading Topic until Carl’s note arrives", async () => {
+	// publish the public chart before the writer finishes
+	const summary = { visitorCount: 29, filmPlayCount: 12, podcastPlayCount: 51 }
+	const series = {
+		...EMPTY_PLATFORM_DASHBOARD_SERIES,
+		bars: [{ itemId: "a", path: "/topics/a", title: "Night Trains", count: 7 }],
+	}
+	let paragraph: string | null = null
+	stubRedisClient()
+	stubConnectionPool(({ text }) =>
+		text.includes(" -> ") ? [[summary, paragraph, "published", series]] : [["published", paragraph]],
+	)
+	const read = async () => (await app.request("/api/platform-dashboard/week/page")).json()
+	const pending = await read()
+	expect(pending.paragraph).toContain("Night Trains led the topics with 7 visitors.")
+	expect(pending.head.description).toBe(pending.paragraph)
+
+	// replace a cached fallback even when the chart version stays the same
+	paragraph = "I saw folks drop by from Berlin. Night Trains drew 7 visitors."
+	const ready = await read()
+	expect(ready.paragraph).toBe(paragraph)
+	expect(ready.head.description).toBe(paragraph)
+})
+
 test("platform page and selection responses use window-specific cache tags and a public projection", async () => {
 	const summary = { visitorCount: 12, filmPlayCount: 3, podcastPlayCount: 5 }
 	const series = {

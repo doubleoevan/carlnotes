@@ -29,8 +29,8 @@ export function toPlatformDashboardPage(
 	origin: string,
 ): PlatformDashboardPageRead {
 	const summary = row?.summary ?? EMPTY_PLATFORM_DASHBOARD_SUMMARY
-	const paragraph = row?.paragraph ?? toPlatformDashboardFallback(window, summary)
 	const series = row?.series ?? EMPTY_PLATFORM_DASHBOARD_SERIES
+	const paragraph = row?.paragraph ?? toPlatformDashboardFallback(window, summary, series.bars[0])
 	// Each window has a self-canonical URL and the same topic order as the HTML.
 	const canonicalUrl = origin + toPlatformDashboardPath(window)
 	const cardTitle = toPlatformDashboardHeading(window)
@@ -78,7 +78,7 @@ export const platformDashboardRoute = new Hono<AppEnv>()
 				}),
 				readPlatformDashboardRevision(window),
 			])
-			const resolved = revision.paragraph ?? toPlatformDashboardFallback(window, page.summary)
+			const resolved = revision.paragraph ?? toPlatformDashboardFallback(window, page.summary, page.series.bars[0])
 			if (page.version === revision.version && page.paragraph === resolved) {
 				return context.json(page)
 			}

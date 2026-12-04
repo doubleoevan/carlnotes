@@ -18,6 +18,7 @@ export async function lockPlatformDashboardSnapshots(transaction: DbTransaction)
 			day: snapshots.day,
 			contentHash: snapshots.contentHash,
 			paragraphInputHash: snapshots.paragraphInputHash,
+			hasParagraph: sql<boolean>`${snapshots.paragraph} is not null`,
 		})
 		.from(snapshots)
 		.orderBy(snapshots.window)

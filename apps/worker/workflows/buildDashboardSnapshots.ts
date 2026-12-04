@@ -5,11 +5,13 @@
 import { toChunks } from "@carlnotes/contracts/arrays"
 import type { DashboardSubject } from "@carlnotes/contracts/dashboards"
 import { DASHBOARD_REBUILD_SIGNAL } from "@carlnotes/contracts/dashboardWork"
+import type { PlatformDashboardPrompt } from "@carlnotes/pipeline/platformDashboardParagraph"
 import {
 	continueAsNew,
 	defineSignal,
 	isCancellation,
 	log,
+	patched,
 	proxyActivities,
 	setHandler,
 	workflowInfo,
@@ -126,13 +128,15 @@ async function runBatchActivity(batchName: string, runActivity: () => Promise<un
 	}
 }
 
-/** Builds the two platform windows nightly or when visibility and publication changes request a rebuild. */
+/** Builds both editions for a new day, a prompt change or a change to public content. */
 export async function buildPlatformDashboardWorkflow({
 	lastDay,
-	nightly,
+	nightly: isScheduledBuild,
+	prompt,
 }: {
 	lastDay: string
 	nightly: boolean
+	prompt?: PlatformDashboardPrompt
 }): Promise<void> {
 	const { buildPlatformDashboardActivity } = proxyActivities<typeof activities>({
 		startToCloseTimeout: BUILD_TIMEOUT_MS,
@@ -151,9 +155,13 @@ export async function buildPlatformDashboardWorkflow({
 	})
 	do {
 		requested = false
-		const jobs = await buildPlatformDashboardActivity(lastDay, nightly)
-		if (nightly) {
+		const jobs = await buildPlatformDashboardActivity(lastDay, isScheduledBuild, prompt)
+		// let a pending rebuild supply the newest facts before calling the model
+		if (isScheduledBuild || patched("platform-dashboard-rebuild-paragraphs")) {
 			for (const job of jobs) {
+				if (!isScheduledBuild && requested) {
+					break
+				}
 				await runBatchActivity("platform Dashboard paragraph", () => writePlatformDashboardParagraphActivity(job))
 			}
 		}

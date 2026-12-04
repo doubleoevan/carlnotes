@@ -47,7 +47,20 @@ await runEval({
 				previous: { visitorCount: window === "week" ? 10 : 15, filmPlayCount: 3, podcastPlayCount: 5 },
 			},
 			assert: [
-				{ type: "contains" as const, value: window === "week" ? "2 more visitors" : "Yesterday" },
+				...toRubricAssertions({
+					outputShapeRubric: OUTPUT_SHAPE_RUBRIC,
+					caseRubrics: [
+						{
+							metric: "uses the correct window and comparison",
+							rubric:
+								window === "week"
+									? "The note says there were 12 visitors over the last seven days, up by 2 from the previous week. Accept equivalent wording."
+									: "The note says there were 12 visitors yesterday. It makes no claim about how that compares with the day before.",
+						},
+					],
+					materialLabel: MATERIAL_LABEL,
+					material: { visitors: 12, filmPlays: 3, podcastPlays: 5, window, visitorGain: window === "week" ? 2 : null },
+				}),
 				{ type: "not-contains" as const, value: "fewer" },
 			],
 		})),
@@ -66,7 +79,9 @@ await runEval({
 			},
 			assert: [
 				{ type: "contains", value: "Night Trains of Europe" },
-				{ type: "contains", value: "Topic visitors came from Berlin" },
+				{ type: "contains", value: "Berlin" },
+				{ type: "contains", value: "35 visitors" },
+				{ type: "contains", value: "I " },
 			],
 		},
 	],
@@ -93,7 +108,11 @@ function toTestCase({ description, rubric, ...variables }: DashboardParagraphCas
 				...(rubric ? [{ metric: description, rubric }] : []),
 			],
 			materialLabel: MATERIAL_LABEL,
-			material: { numbers: numberLines, placesMostPeopleFirst: placeLines, rankedFacts },
+			material: {
+				numbers: numberLines,
+				placesMostPeopleFirst: placeLines,
+				rankedFactsMostVisitorsOrPlaysFirst: rankedFacts,
+			},
 		}),
 	}
 }

@@ -63,6 +63,7 @@ function captureBuild(db: Database) {
 			day: null,
 			contentHash: null,
 			paragraphInputHash: null,
+			hasParagraph: false,
 		})),
 	)
 	stubConnectionPool(({ text, values }) => {
@@ -119,6 +120,7 @@ test.each(["withdrawal", "newer day"])("a %s overtaking a build prevents both wr
 		generation: 1,
 		contentHash: null,
 		paragraphInputHash: null,
+		hasParagraph: false,
 	}))
 	locks.mockResolvedValueOnce(initial).mockResolvedValueOnce(
 		initial.map((row) => ({
@@ -140,6 +142,7 @@ test("a nightly build retries a withdrawal that overtakes its reads without purg
 		day: null,
 		contentHash: null,
 		paragraphInputHash: null,
+		hasParagraph: false,
 	}))
 	locks.mockResolvedValueOnce(rows).mockResolvedValueOnce(rows.map((row) => ({ ...row, generation: 2 })))
 	await expect(buildPlatformDashboardActivity(day, true)).rejects.toThrow("inputs changed")
@@ -147,23 +150,80 @@ test("a nightly build retries a withdrawal that overtakes its reads without purg
 	expect(rebuild.purgePlatformDashboardWindows).not.toHaveBeenCalled()
 })
 
-test("eligible paragraphs require budget and a matching generation even after a successful call", async () => {
-	const job = { window: "week" as const, day, generation: 4, paragraphInputHash: "hash", facts: ["The public total."] }
+test("platform notes bypass user allowances and still require a matching generation after the model responds", async () => {
+	const job = {
+		window: "week" as const,
+		day,
+		generation: 4,
+		paragraphInputHash: "hash",
+		facts: { numbers: ["1 visitor"], rankedItems: [], audience: null },
+		prompt: await writer.loadPlatformDashboardPrompt(),
+	}
 	const purge = spyOn(rebuild, "purgePlatformDashboardWindows").mockResolvedValue()
-	const allowance = spyOn(paragraph, "takeDashboardParagraphAllowance")
-		.mockResolvedValueOnce("platformLimitReached")
-		.mockResolvedValue("taken")
+	const allowance = spyOn(paragraph, "takeDashboardParagraphAllowance").mockResolvedValue("platformLimitReached")
 	const write = spyOn(writer, "writePlatformDashboardParagraph").mockResolvedValue("The public total.")
 	const queries = stubConnectionPool(({ text }) => (text.startsWith("select") ? [["week"]] : []))
 	await writePlatformDashboardParagraphActivity(job)
-	expect(write).not.toHaveBeenCalled()
-	await writePlatformDashboardParagraphActivity(job)
-	expect(allowance).toHaveBeenCalledTimes(2)
+	expect(write).toHaveBeenCalledTimes(1)
+	expect(allowance).not.toHaveBeenCalled()
 	const attempt = queries.find((query) => query.text.startsWith("update"))
 	expect(attempt?.values).toContain(4)
 	expect(attempt?.values).toContain("hash")
 	expect(attempt?.values).toContain(day)
 	expect(purge).not.toHaveBeenCalled()
+})
+
+test("a rebuild repairs a missing note and replaces one only when the public facts change", async () => {
+	// capture the inputs from the initial publication
+	using database = fixture()
+	const { locks } = captureBuild(database)
+	const jobs = await buildPlatformDashboardActivity(day, true)
+	const published = jobs.map(({ window, generation, paragraphInputHash }) => ({
+		window,
+		generation,
+		day,
+		contentHash: "published",
+		paragraphInputHash,
+		hasParagraph: window === "week",
+	}))
+
+	// restore the missing daily note without requesting another weekly note
+	locks.mockResolvedValue(published)
+	expect((await buildPlatformDashboardActivity(day)).map((job) => job.window)).toEqual(["day"])
+
+	// keep both notes through a publication with unchanged facts
+	locks.mockResolvedValue(published.map((row) => ({ ...row, hasParagraph: true })))
+	expect(await buildPlatformDashboardActivity(day)).toEqual([])
+
+	// a new prompt alone refreshes both notes
+	const prompt = await writer.loadPlatformDashboardPrompt()
+	const loadPrompt = spyOn(writer, "loadPlatformDashboardPrompt").mockResolvedValue({ ...prompt, hash: "new wording" })
+	expect((await buildPlatformDashboardActivity(day, true)).map((job) => job.window)).toEqual(["week", "day"])
+	loadPrompt.mockRestore()
+
+	// a changed public title needs a new note in each window
+	database.exec("UPDATE topics SET name = 'New title' WHERE name = 'Coffee'")
+	expect((await buildPlatformDashboardActivity(day)).map((job) => job.window)).toEqual(["week", "day"])
+})
+
+test("a successful rebuild attaches its note and purges only that edition", async () => {
+	// publish the current weekly note
+	const job = {
+		window: "week" as const,
+		day,
+		generation: 2,
+		paragraphInputHash: "current",
+		facts: { numbers: ["1 visitor"], rankedItems: [], audience: null },
+		prompt: await writer.loadPlatformDashboardPrompt(),
+	}
+	const purge = spyOn(rebuild, "purgePlatformDashboardWindows").mockResolvedValue()
+	spyOn(writer, "writePlatformDashboardParagraph").mockResolvedValue("I saw one visitor.")
+	const queries = stubConnectionPool(() => [["week"]])
+	await writePlatformDashboardParagraphActivity(job)
+
+	// purge only after the conditional write succeeded
+	expect(queries.at(-1)?.values).toContain("I saw one visitor.")
+	expect(purge).toHaveBeenCalledWith(["week"])
 })
 
 test("a platform-wide week projects one selection per response", async () => {
@@ -193,14 +253,20 @@ test("a platform-wide week projects one selection per response", async () => {
 	}
 })
 
-test("unchanged and timed-out paragraphs spend at most one allowance and never attach text", async () => {
-	const job = { window: "day" as const, day, generation: 1, paragraphInputHash: "same", facts: [] }
-	const allowance = spyOn(paragraph, "takeDashboardParagraphAllowance").mockResolvedValue("taken")
+test("existing notes skip generation and a timeout leaves the edition eligible for a later build", async () => {
+	const job = {
+		window: "day" as const,
+		day,
+		generation: 1,
+		paragraphInputHash: "same",
+		facts: { numbers: ["1 visitor"], rankedItems: [], audience: null },
+		prompt: await writer.loadPlatformDashboardPrompt(),
+	}
 	const write = spyOn(writer, "writePlatformDashboardParagraph").mockRejectedValue(new Error("model timeout"))
 	let hasParagraph = true
 	const queries = stubConnectionPool(({ text }) => (text.startsWith("select") && !hasParagraph ? [["day"]] : []))
 	await writePlatformDashboardParagraphActivity(job)
-	expect(allowance).not.toHaveBeenCalled()
+	expect(write).not.toHaveBeenCalled()
 	hasParagraph = false
 	await expect(writePlatformDashboardParagraphActivity(job)).rejects.toThrow("model timeout")
 	expect(write).toHaveBeenCalledTimes(1)

@@ -6,6 +6,7 @@ import { profileIdentity } from "./profiles"
 import { toProfilePath, toTeamPath } from "./seo"
 import { teamIdentity } from "./teamIdentity"
 import { toAlphabeticalTeams } from "./teams"
+import { toOneLineText } from "./text"
 import type { ViewerCountPage } from "./viewerCounts"
 
 export const dashboardKinds = ["topicDashboard", "podcastDashboard", "teamDashboard"] as const
@@ -113,6 +114,13 @@ const dashboardItemFields = { itemId: z.string(), title: z.string(), path: z.str
 // one bar: an item and its count over the window
 const dashboardBar = z.object({ ...dashboardItemFields, ...dashboardCountFields })
 export type DashboardBar = z.infer<typeof dashboardBar>
+
+/** Returns the readable title of a counted chart item that fits in Carl's note. */
+export function toDashboardParagraphTitle(bar: DashboardBar): string | null {
+	// keep the same title limit in the prompt and the public fallback
+	const title = toOneLineText(bar.title)
+	return bar.count > 0 && title && title.length <= 120 ? title : null
+}
 
 // one pie slice or trend line: an item, or Other with no path for the findings past the top ten
 const dashboardSeriesKeyFields = { key: z.string(), title: z.string(), path: z.string().nullable() }

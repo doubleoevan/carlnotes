@@ -1,5 +1,6 @@
 import type { DashboardSubject } from "@carlnotes/contracts/dashboards"
 import { DASHBOARD_REBUILD_SIGNAL } from "@carlnotes/contracts/dashboardWork"
+import { loadPlatformDashboardPrompt } from "./platformDashboardParagraph"
 import { getClient, startWorkflowOnce, withClientDeadline } from "./temporalClient"
 
 // the Dashboard build's queue and name
@@ -40,15 +41,17 @@ export async function startDashboardRebuildWorkflow(subject: DashboardSubject, l
 	)
 }
 
-/** Starts one nightly platform Dashboard build or coalesces changes into a running rebuild. */
-export async function startPlatformDashboardWorkflow(lastDay: string, nightly: boolean) {
+/** Starts one scheduled build per completed day and prompt, or coalesces publication changes. */
+export async function startPlatformDashboardWorkflow(lastDay: string, isScheduledBuild: boolean) {
 	const workflow = "buildPlatformDashboardWorkflow"
-	if (nightly) {
+	if (isScheduledBuild) {
+		// pick up new wording on the next sweep without repeating an unchanged edition
+		const prompt = await loadPlatformDashboardPrompt()
 		return startWorkflowOnce({
 			workflow,
 			taskQueue: DASHBOARD_TASK_QUEUE,
-			workflowId: `platform-dashboard-${lastDay}`,
-			args: [{ lastDay, nightly }],
+			workflowId: `platform-dashboard-${lastDay}-${prompt.hash}`,
+			args: [{ lastDay, nightly: true, prompt }],
 			workflowIdReusePolicy: "ALLOW_DUPLICATE_FAILED_ONLY",
 		})
 	}
@@ -57,7 +60,7 @@ export async function startPlatformDashboardWorkflow(lastDay: string, nightly: b
 		client.workflow.signalWithStart(workflow, {
 			taskQueue: DASHBOARD_TASK_QUEUE,
 			workflowId: "platform-dashboard-rebuild",
-			args: [{ lastDay, nightly }],
+			args: [{ lastDay, nightly: false }],
 			signal: DASHBOARD_REBUILD_SIGNAL,
 			signalArgs: [lastDay],
 		}),

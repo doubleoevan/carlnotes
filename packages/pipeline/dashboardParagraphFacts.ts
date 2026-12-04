@@ -3,9 +3,10 @@ import {
 	type DashboardChartSelection,
 	type DashboardPin,
 	type DashboardSeries,
+	toDashboardParagraphTitle,
 	toDashboardPlayFormat,
 } from "@carlnotes/contracts/dashboards"
-import { toCountLabel, toOneLineText } from "@carlnotes/contracts/text"
+import { toCountLabel } from "@carlnotes/contracts/text"
 
 const MAX_PARAGRAPH_PLACES = 3
 const itemLabels = {
@@ -23,12 +24,23 @@ export function toDashboardRankedFacts(
 	series: DashboardSeries | null,
 	limit = 2,
 ): string[] {
+	return toDashboardRankedItems(selection, series, limit).map(
+		({ label, title, count }) => `${label} “${title}” had ${count}.`,
+	)
+}
+
+/** Keeps each public title paired with the count and unit shown in its chart. */
+export function toDashboardRankedItems(
+	selection: DashboardChartSelection,
+	series: DashboardSeries | null,
+	limit: number,
+) {
+	// leave ids, links and empty or oversized titles out of Carl's inputs
 	const metric = toDashboardPlayFormat(selection) ? "play" : "visitor"
-	return (series?.bars ?? []).slice(0, limit).flatMap(({ title, count }) => {
-		const name = toOneLineText(title)
-		return name && name.length <= 120 && count > 0
-			? [`${itemLabels[selection]} “${name}” had ${toCountLabel(count, metric)}.`]
-			: []
+	return (series?.bars ?? []).slice(0, limit).flatMap((bar) => {
+		// keep only a title the note can show in full
+		const title = toDashboardParagraphTitle(bar)
+		return title ? [{ label: itemLabels[selection], title, count: toCountLabel(bar.count, metric) }] : []
 	})
 }
 

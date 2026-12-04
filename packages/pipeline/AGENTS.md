@@ -537,6 +537,6 @@ complete sets and preserves the film's render version.
 
 `platformDashboardParagraph.ts` selects counts, gains, ranked titles and audience places for the platform Dashboard.
 `dashboardParagraphFacts.ts` supplies titles and places to all four Dashboard notes at the snapshot’s access level.
-Both writers share the model call and allowances in `dashboardParagraph.ts`. The transaction that removes public
+Both writers share the model call in `dashboardParagraph.ts`. Only personal and Team Dashboards draw from its daily allowances. The transaction that removes public
 access withdraws both windows. `dashboardRebuild.ts` purges the cached copies and signals a coalesced rebuild.
 `dashboardWorkflowClient.ts` starts the nightly and signaled Dashboard workflows. `podcast/podcastEpisodeChapterRows.ts` builds the chapter rows for a published episode.

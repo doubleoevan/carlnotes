@@ -6,6 +6,8 @@ import * as edge from "@carlnotes/server/edgePurge"
 import * as monitoring from "@carlnotes/server/monitoring"
 import { rebuildPlatformDashboard } from "./dashboardRebuild"
 import * as dashboardWorkflows from "./dashboardWorkflowClient"
+import * as writer from "./platformDashboardParagraph"
+import * as temporal from "./temporalClient"
 
 afterEach(() => {
 	restoreConnectionPool()
@@ -52,3 +54,20 @@ test.each([true, false])(
 		}
 	},
 )
+
+test("the sweep starts a distinct platform build when the prompt changes on the same day", async () => {
+	// let Temporal deduplicate repeated sweeps with the same wording
+	const start = spyOn(temporal, "startWorkflowOnce").mockResolvedValue()
+	const prompt = await writer.loadPlatformDashboardPrompt()
+	const load = spyOn(writer, "loadPlatformDashboardPrompt").mockResolvedValue(prompt)
+	await dashboardWorkflows.startPlatformDashboardWorkflow("2026-12-03", true)
+	await dashboardWorkflows.startPlatformDashboardWorkflow("2026-12-03", true)
+	expect(start.mock.calls[0]?.[0].workflowId).toBe(start.mock.calls[1]?.[0].workflowId)
+
+	// pin the wording used to schedule both editions to this build
+	const changed = { ...prompt, hash: "changed", template: "New wording" }
+	load.mockResolvedValue(changed)
+	await dashboardWorkflows.startPlatformDashboardWorkflow("2026-12-03", true)
+	expect(start.mock.calls[2]?.[0].workflowId).not.toBe(start.mock.calls[0]?.[0].workflowId)
+	expect(start.mock.calls[2]?.[0].args).toEqual([{ lastDay: "2026-12-03", nightly: true, prompt: changed }])
+})

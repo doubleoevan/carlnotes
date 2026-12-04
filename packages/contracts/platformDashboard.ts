@@ -1,6 +1,6 @@
 // The public platform Dashboard counts completed UTC days. Each chart picks its own series in the same window.
 import { z } from "zod"
-import { dashboardSeries } from "./dashboards"
+import { type DashboardBar, dashboardSeries, toDashboardParagraphTitle } from "./dashboards"
 import { pageHead } from "./pageHead"
 import { toCountLabel } from "./text"
 import { DAY_MS, toUtcDay } from "./time"
@@ -96,7 +96,14 @@ export function toPlatformDashboardDetails({
 export function toPlatformDashboardFallback(
 	window: PlatformDashboardWindow,
 	summary: PlatformDashboardSummary,
+	leadingTopic?: DashboardBar,
 ): string {
+	// give readers a public title while the note is pending
 	const when = window === "week" ? "Over the last seven days" : "Yesterday"
-	return `${when}, ${toCountLabel(summary.visitorCount, "visitor")} stopped by. Films had ${toCountLabel(summary.filmPlayCount, "play")} and podcasts had ${summary.podcastPlayCount.toLocaleString()}.`
+	const visitors = `${when}, ${toCountLabel(summary.visitorCount, "visitor")} stopped by.`
+	const title = leadingTopic && toDashboardParagraphTitle(leadingTopic)
+	if (title && leadingTopic) {
+		return `${visitors} ${title} led the topics with ${toCountLabel(leadingTopic.count, "visitor")}.`
+	}
+	return `${visitors} Films had ${toCountLabel(summary.filmPlayCount, "play")} and podcasts had ${summary.podcastPlayCount.toLocaleString()}.`
 }

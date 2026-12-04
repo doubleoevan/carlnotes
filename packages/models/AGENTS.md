@@ -122,4 +122,4 @@ the three that the propose and split prompts splice.
 
 `chapterPictureVideo.ts` sends one approved illustration through LiteLLM’s Gemini Interactions route with message redaction and provider storage disabled. `prompts/animate-chapter-picture.md` describes the motion selected for that illustration.
 
-`prompts/write-platform-dashboard-paragraph.md` guides Carl’s selection of verified public counts, rankings, gains, and aggregate places. The prompt is built by `packages/pipeline/platformDashboardParagraph.ts` and exercised in `evals/dashboard-paragraph/`.
+`prompts/write-platform-dashboard-paragraph.md` asks Carl to describe public chart leaders, gains and audience locations in his own words. The prompt is built by `packages/pipeline/platformDashboardParagraph.ts` and exercised in `evals/dashboard-paragraph/`.

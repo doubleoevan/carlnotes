@@ -124,7 +124,7 @@ export function toDashboardParagraphLines({ summary, series }: DashboardParagrap
  */
 export async function takeDashboardParagraphAllowance(
 	day: string,
-	{ dashboardKind, subjectId }: DashboardSubject | { dashboardKind: "platformDashboard"; subjectId: "platform" },
+	{ dashboardKind, subjectId }: DashboardSubject,
 ): Promise<DashboardParagraphAllowance> {
 	// the Dashboard's own allowance
 	const isWithinDashboardLimit = await countRateLimitHit({

@@ -7,13 +7,13 @@ import {
 	platformDashboardWindows,
 	toPlatformDashboardWindowBounds,
 } from "@carlnotes/contracts/platformDashboard"
-import { toUtcDay } from "@carlnotes/contracts/time"
 import { type DbTransaction, db } from "@carlnotes/db"
 import { lockPlatformDashboardSnapshots } from "@carlnotes/db/platformDashboardSnapshots"
 import { platformDashboardSnapshots as snapshots } from "@carlnotes/db/schema/dashboards"
-import { takeDashboardParagraphAllowance } from "@carlnotes/pipeline/dashboardParagraph"
 import { purgePlatformDashboardWindows } from "@carlnotes/pipeline/dashboardRebuild"
 import {
+	loadPlatformDashboardPrompt,
+	type PlatformDashboardPrompt,
 	toPlatformDashboardFacts,
 	writePlatformDashboardParagraph,
 } from "@carlnotes/pipeline/platformDashboardParagraph"
@@ -29,7 +29,8 @@ type ParagraphJob = {
 	day: string
 	generation: number
 	paragraphInputHash: string
-	facts: string[]
+	facts: ReturnType<typeof toPlatformDashboardFacts>
+	prompt: PlatformDashboardPrompt
 }
 
 async function summarize(rows: PlatformDashboardRows, firstDay: string, lastDay: string) {
@@ -47,7 +48,12 @@ async function summarize(rows: PlatformDashboardRows, firstDay: string, lastDay:
 	}
 }
 
-async function buildWindow(rows: PlatformDashboardRows, window: PlatformDashboardWindow, day: string) {
+async function buildWindow(
+	rows: PlatformDashboardRows,
+	window: PlatformDashboardWindow,
+	day: string,
+	promptHash: string,
+) {
 	const bounds = toPlatformDashboardWindowBounds(window, day)
 	const [summary, previous] = await Promise.all([
 		summarize(rows, bounds.firstDay, day),
@@ -85,23 +91,23 @@ async function buildWindow(rows: PlatformDashboardRows, window: PlatformDashboar
 		summary,
 		series,
 		facts,
-		paragraphInputHash: toDashboardContentHash(facts),
+		paragraphInputHash: toDashboardContentHash([promptHash, facts]),
 		contentHash: toDashboardContentHash([day, summary, series]),
 	}
 }
 
 type LockedWindows = Awaited<ReturnType<typeof lockPlatformDashboardSnapshots>>
 
-// A newer nightly window wins. Superseded nightly reads retry so the winner can still receive its paragraph.
-function canPublish(before: LockedWindows, locked: LockedWindows, day: string, nightly: boolean): boolean {
+// retry a scheduled build when a publication changes its inputs
+function canPublish(before: LockedWindows, locked: LockedWindows, day: string, isScheduledBuild: boolean): boolean {
 	if (locked.some((row) => row.day && row.day > day)) {
 		return false
 	}
 	const isCurrent = locked.every(
 		(row) => before.find((other) => other.window === row.window)?.generation === row.generation,
 	)
-	if (!isCurrent && nightly) {
-		throw new Error("Platform Dashboard inputs changed during the nightly build")
+	if (!isCurrent && isScheduledBuild) {
+		throw new Error("Platform Dashboard inputs changed during the scheduled build")
 	}
 	return isCurrent
 }
@@ -124,7 +130,11 @@ async function saveChangedWindow(
 }
 
 /** Publishes both windows if the source generation still matches and no newer day has been published. */
-export async function buildPlatformDashboardActivity(day: string, nightly = false): Promise<ParagraphJob[]> {
+export async function buildPlatformDashboardActivity(
+	day: string,
+	isScheduledBuild = false,
+	scheduledPrompt?: PlatformDashboardPrompt,
+): Promise<ParagraphJob[]> {
 	const before = await db.transaction(lockPlatformDashboardSnapshots)
 	const options = {
 		subject: "platform" as const,
@@ -141,12 +151,16 @@ export async function buildPlatformDashboardActivity(day: string, nightly = fals
 			]),
 		),
 	) as PlatformDashboardRows
-	const windows = await Promise.all(platformDashboardWindows.map((window) => buildWindow(rows, window, day)))
+	// use one prompt for both editions, including when only the wording changed
+	const prompt = scheduledPrompt ?? (await loadPlatformDashboardPrompt())
+	const windows = await Promise.all(
+		platformDashboardWindows.map((window) => buildWindow(rows, window, day, prompt.hash)),
+	)
 	// Writers and withdrawals acquire the same locks, including on first publication.
 	const changedWindows: PlatformDashboardWindow[] = []
 	const jobs = await db.transaction(async (transaction) => {
 		const locked = await lockPlatformDashboardSnapshots(transaction)
-		if (!canPublish(before, locked, day, nightly)) {
+		if (!canPublish(before, locked, day, isScheduledBuild)) {
 			return []
 		}
 		const pending: ParagraphJob[] = []
@@ -158,13 +172,17 @@ export async function buildPlatformDashboardActivity(day: string, nightly = fals
 			if (await saveChangedWindow(transaction, prior, body)) {
 				changedWindows.push(body.window)
 			}
-			if (Object.values(body.summary).some((count) => count > 0)) {
+
+			// skip the writer when this edition already has a note for the same facts
+			const shouldWriteParagraph = !prior.hasParagraph || prior.paragraphInputHash !== body.paragraphInputHash
+			if (shouldWriteParagraph && Object.values(body.summary).some((count) => count > 0)) {
 				pending.push({
 					window: body.window,
 					day,
 					generation: prior.generation,
 					paragraphInputHash: body.paragraphInputHash,
 					facts,
+					prompt,
 				})
 			}
 		}
@@ -176,8 +194,14 @@ export async function buildPlatformDashboardActivity(day: string, nightly = fals
 	return jobs
 }
 
-/** A nightly call only attaches text to the version whose numbers it describes. */
+/** Attaches a missing note only to the public edition whose numbers it describes. */
 export async function writePlatformDashboardParagraphActivity(job: ParagraphJob) {
+	// leave jobs with the previous sentence list for a rebuild with structured facts
+	if (Array.isArray(job.facts)) {
+		return
+	}
+
+	// check the same publication before the model call and again after generation
 	const where = and(
 		eq(snapshots.window, job.window),
 		eq(snapshots.day, job.day),
@@ -185,17 +209,13 @@ export async function writePlatformDashboardParagraphActivity(job: ParagraphJob)
 		eq(snapshots.paragraphInputHash, job.paragraphInputHash),
 		isNull(snapshots.paragraph),
 	)
-	const [eligible] = await db.select({ window: snapshots.window }).from(snapshots).where(where)
-	if (
-		!eligible ||
-		(await takeDashboardParagraphAllowance(toUtcDay(new Date()), {
-			dashboardKind: "platformDashboard",
-			subjectId: "platform",
-		})) !== "taken"
-	) {
+	const [matchingEdition] = await db.select({ window: snapshots.window }).from(snapshots).where(where)
+	if (!matchingEdition) {
 		return
 	}
-	const paragraph = await writePlatformDashboardParagraph(job.window, job.facts)
+
+	// write the shared public edition on the platform key
+	const paragraph = await writePlatformDashboardParagraph(job.window, job.facts, job.prompt)
 	if (!paragraph) {
 		return
 	}
