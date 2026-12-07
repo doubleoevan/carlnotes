@@ -3,7 +3,8 @@ import { PLANS_PATH } from "@carlnotes/contracts/plans"
 import { SITE_URL } from "@carlnotes/contracts/site"
 import {
 	type NumberedTopicFindingListComponents,
-	NumberedTopicFindingList as SharedFindingList,
+	type NumberedTopicFindingListProps,
+	NumberedTopicFindingList as SharedTopicFindingList,
 } from "@carlnotes/core/components/NumberedTopicFindingList"
 import {
 	SafeNoteLink,
@@ -26,6 +27,7 @@ import { fontFamilies } from "@carlnotes/nightshift/typography"
 import { astToNative } from "markdown-to-jsx/native"
 import { View } from "react-native"
 import { useCSSVariable } from "uniwind"
+import { SpeechPlaybackButton } from "@/components/chat/SpeechPlaybackButton"
 import { AnchorLink } from "@/components/common/AnchorLink"
 import { ScrollBox } from "@/components/common/ScrollBox"
 import { type SourceRemoval, SourceResultsChart } from "@/components/common/SourceResultsChart"
@@ -76,7 +78,7 @@ export function TopicScanRecap({
 const SCAN_RECAP_COMPONENTS: TopicScanRecapComponents = {
 	ScrollBox,
 	SafeNoteText,
-	FindingList: NumberedTopicFindingList,
+	TopicFindingList: NumberedTopicFindingList,
 	SourceResultsChart,
 	Placeholder: ({ children }) => <Text className="text-sm">{children}</Text>,
 	Footer: ({ duration, costLabel }) => (
@@ -143,12 +145,12 @@ const NOTE_LINK_COMPONENTS: SafeNoteLinkComponents = {
 /**
  * Shows the scan's numbered Finding links, sources, and relevance explanations.
  */
-export function NumberedTopicFindingList({ findings }: { findings: TopicFinding[] }) {
-	return <SharedFindingList findings={findings} components={FINDING_LIST_COMPONENTS} />
+export function NumberedTopicFindingList(props: NumberedTopicFindingListProps) {
+	return <SharedTopicFindingList {...props} components={TOPIC_FINDING_LIST_COMPONENTS} />
 }
 
-// platform list elements keep the shared Finding composition readable and accessible
-const FINDING_LIST_COMPONENTS: NumberedTopicFindingListComponents = {
+// platform list elements keep the shared Topic Finding composition readable and accessible
+const TOPIC_FINDING_LIST_COMPONENTS: NumberedTopicFindingListComponents = {
 	List: ({ children }) => <View className="mt-3 gap-2.5">{children}</View>,
 	Row: ({ children }) => <View>{children}</View>,
 	Link: ({ href, title, children }) => (
@@ -156,7 +158,12 @@ const FINDING_LIST_COMPONENTS: NumberedTopicFindingListComponents = {
 			<Text className="text-sm text-link">{children}</Text>
 		</AnchorLink>
 	),
-	Source: ({ children }) => <Text className="text-xs text-muted-foreground">{children}</Text>,
+	Source: ({ children, topicFindingNotePlayback }) => (
+		<View className="flex-row items-center gap-1">
+			{children ? <Text className="shrink text-xs text-muted-foreground">{children}</Text> : null}
+			{topicFindingNotePlayback && <SpeechPlaybackButton {...topicFindingNotePlayback} />}
+		</View>
+	),
 	Explanation: ({ children }) => (
 		<Text selectable className="mt-0.5 text-sm leading-relaxed">
 			{children}

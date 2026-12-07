@@ -175,7 +175,21 @@ test("fetchSpokenAnswerAudio reads the audio through the configured reader", asy
 	}
 })
 
-// a 200 is the audio, and a failed status reads as its rejection, so the queue tells a spent budget from the rest
+test("a session change cancels a pending speech retry", async () => {
+	// abandon the request after it starts but before the next attempt
+	const speechAbortController = new AbortController()
+	const speechFetchResult = await withFetchResponses([toRetryNowResponse(), new Response("audio")], async () => {
+		const pendingSpeechRequest = fetchSpokenAnswerAudio(
+			{ page: TEST_TOPIC_VOICE_CHAT_PAGE, text: "Private." },
+			speechAbortController.signal,
+		)
+		speechAbortController.abort()
+		return pendingSpeechRequest
+	})
+	expect(speechFetchResult).toEqual({ result: "failed", fetchCount: 1 })
+})
+
+// the queue distinguishes access and budget rejections from failed audio
 test("fetchSpokenAnswerAudio returns the audio or the rejection", async () => {
 	const page = { kind: "room", topicId: null, teamId: "team-1" } as const
 	const spokenAnswerAudio = await withFetchResponse(

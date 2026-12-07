@@ -1,6 +1,7 @@
 import {
 	type NumberedTopicFindingListComponents,
-	NumberedTopicFindingList as SharedFindingList,
+	type NumberedTopicFindingListProps,
+	NumberedTopicFindingList as SharedTopicFindingList,
 } from "@carlnotes/core/components/NumberedTopicFindingList"
 import {
 	SafeNoteLink,
@@ -9,7 +10,6 @@ import {
 } from "@carlnotes/core/components/SafeNoteLink"
 // a scan recap is model-written from pages we don't control, so it renders through a limited Markdown subset
 
-import type { TopicFinding } from "@carlnotes/contracts/findings"
 import {
 	TopicScanRecap as SharedTopicScanRecap,
 	type TopicScanRecapComponents,
@@ -21,6 +21,7 @@ import { cn } from "@carlnotes/nightshift/classNames"
 import { astToJSX } from "markdown-to-jsx/react"
 import type * as React from "react"
 import { useLayoutEffect, useRef, useState } from "react"
+import { SpeechPlaybackButton } from "@/components/chat/SpeechPlaybackButton"
 import { AnchorLink } from "@/components/common/AnchorLink"
 import { ScrollBox } from "@/components/common/ScrollBox"
 import { SourceResultsChart } from "@/components/common/SourceResultsChart"
@@ -114,12 +115,12 @@ export function toNotesMarkdown(options: Parameters<typeof toSharedNotesMarkdown
 /**
  * The numbered topic finding list: rank, linked title, host, and relevance explanation.
  */
-export function NumberedTopicFindingList({ findings }: { findings: TopicFinding[] }) {
-	return <SharedFindingList findings={findings} components={FINDING_LIST_COMPONENTS} />
+export function NumberedTopicFindingList(props: NumberedTopicFindingListProps) {
+	return <SharedTopicFindingList {...props} components={TOPIC_FINDING_LIST_COMPONENTS} />
 }
 
-// platform list elements keep the shared Finding composition readable and accessible
-const FINDING_LIST_COMPONENTS: NumberedTopicFindingListComponents = {
+// platform list elements keep the shared Topic Finding composition readable and accessible
+const TOPIC_FINDING_LIST_COMPONENTS: NumberedTopicFindingListComponents = {
 	List: ({ children }) => <ol className="mt-3 space-y-2.5">{children}</ol>,
 	Row: ({ children }) => <li>{children}</li>,
 	Link: ({ href, children }) => (
@@ -127,7 +128,12 @@ const FINDING_LIST_COMPONENTS: NumberedTopicFindingListComponents = {
 			{children}
 		</AnchorLink>
 	),
-	Source: ({ children }) => <div className="text-muted-foreground text-xs">{children}</div>,
+	Source: ({ children, topicFindingNotePlayback }) => (
+		<div data-topic-finding-source className="text-muted-foreground flex items-center gap-1 text-xs">
+			{children}
+			{topicFindingNotePlayback && <SpeechPlaybackButton {...topicFindingNotePlayback} />}
+		</div>
+	),
 	Explanation: ({ children }) => <p className="mt-0.5">{children}</p>,
 }
 
@@ -148,7 +154,7 @@ export function TopicScanRecap(props: TopicScanRecapProps) {
 const SCAN_RECAP_COMPONENTS: TopicScanRecapComponents = {
 	ScrollBox,
 	SafeNoteText,
-	FindingList: NumberedTopicFindingList,
+	TopicFindingList: NumberedTopicFindingList,
 	SourceResultsChart,
 	Placeholder: ({ children }) => <p className="whitespace-pre-line">{children}</p>,
 	Footer: ({ duration, costLabel }) => (
@@ -178,14 +184,28 @@ export function TopicScanNote({
 	const [isOverflowing, setIsOverflowing] = useState(false)
 	const [isExpanded, setIsExpanded] = useState(false)
 
-	// measure the rendered output against the collapsed height
-	// biome-ignore lint/correctness/useExhaustiveDependencies: the note drives the rendered height we re-measure, not a value read here
+	// measure the unclipped content again when fonts, available width or speech controls change
+	// biome-ignore lint/correctness/useExhaustiveDependencies: remount the observer after expansion or a change of content
 	useLayoutEffect(() => {
-		const element = contentRef.current
-		if (element) {
-			setIsOverflowing(element.scrollHeight > COLLAPSED_MAX_HEIGHT + 4)
+		const noteContent = contentRef.current
+		if (!noteContent) {
+			return
 		}
-	}, [note])
+		const measureNote = (): void => {
+			const isNoteOverflowing = noteContent.scrollHeight > COLLAPSED_MAX_HEIGHT + 4
+			setIsOverflowing(isNoteOverflowing)
+
+			// keep visible links usable and prevent focus from scrolling a clipped result into view
+			const collapsedNoteBottom = noteContent.getBoundingClientRect().top + COLLAPSED_MAX_HEIGHT
+			for (const control of noteContent.querySelectorAll<HTMLElement>("a, [data-topic-finding-source]")) {
+				control.inert = isNoteOverflowing && control.getBoundingClientRect().bottom > collapsedNoteBottom
+			}
+		}
+		measureNote()
+		const noteResizeObserver = new ResizeObserver(measureNote)
+		noteResizeObserver.observe(noteContent)
+		return () => noteResizeObserver.disconnect()
+	}, [isExpanded, note, children])
 
 	return (
 		<div>
@@ -200,12 +220,13 @@ export function TopicScanNote({
 				<div className="relative">
 					{/* the note, clipped to the collapsed height while long and closed */}
 					<div
-						ref={contentRef}
 						className={cn(isOverflowing && "overflow-hidden")}
 						style={isOverflowing ? { maxHeight: COLLAPSED_MAX_HEIGHT } : undefined}
 					>
-						<SafeNoteText note={note} allowedUrls={allowedUrls} />
-						{children}
+						<div ref={contentRef}>
+							<SafeNoteText note={note} allowedUrls={allowedUrls} />
+							{children}
+						</div>
 					</div>
 					{/* a soft fade tells the user the note continues below the clip */}
 					{isOverflowing && (

@@ -95,7 +95,7 @@ export const LongContent: Story = {
 			{/* the recap and the numbered findings, in their own scroll box */}
 			<InfoSection label={`Carl's Top ${TOPIC_FINDINGS.length}`}>
 				<ScrollNote note={SCAN_NOTE}>
-					<NumberedTopicFindingList findings={TOPIC_FINDINGS} />
+					<NumberedTopicFindingList topicFindings={TOPIC_FINDINGS} />
 				</ScrollNote>
 			</InfoSection>
 		</TopicNotePanel>

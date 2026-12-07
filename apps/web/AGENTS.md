@@ -114,9 +114,9 @@ the browser bundle and renders pages through the server build, behind its own ro
   the page's podcast questions. A podcast player question records through `useVoiceRecording.ts` too, with no listen
   mode, ending on the voice activity detector. `sharedVoiceHooks.test.tsx` tests core's recording and listen mode
   hooks over a fake recorder. `PodcastEpisodeChapterTag.tsx` is the tag under a question asked from the podcast
-  player, which plays that chapter. `SpokenAnswerButton.tsx` is the play button beside the copy button in a host's
-  reply footer, and `SpokenAnswerAudio.tsx` the audio element that the hosts' spoken answers play through, which
-  `Layout` mounts beside the podcast's, and which registers the voice notices as toasts. Only a question asked from
+  player, which plays that chapter. `SpeechPlaybackButton.tsx` plays, pauses, resumes and replays a host reply, a Topic scan
+  note or a Topic finding note. `Layout` mounts `SpokenAnswerAudio.tsx` beside the podcast player.
+  It registers voice notices and clears the audio when the account changes. Only a question asked from
   the podcast player gets a `cohost` answer. Past the spoken questions cutoff, a mic opens the plans page, or toasts for
   a user on premium, through `useSpokenQuestionsPausedAction` in `spokenQuestionsPaused.ts`. `chatTurns.ts` re-exports
   core's turn helpers. `chatRoomTestFixtures.ts` and `chatMessagesTestFixtures.tsx` hold the chat fixtures the chat
@@ -572,6 +572,8 @@ Video pill beside the play pill on a `components/social/TopicUpdatesList.tsx` ro
 MCP view's row shows none. Its thumbnail size is the play button over the film's poster in
 `components/topic/TopicInfo.tsx`, whose popover shows the latest film's section, core's
 `TopicVideoInfoSection`, right above the podcast's.
+`components/topic/TopicScanNoteSection.tsx` shows the latest scan summary and ranked Topic finding notes in the Topic
+popup and card. Visitors can play public passages. The controls share a selection with the Topic Finding popup and offer Replay beside Pause.
 `components/topic/TopicImageEditor.tsx` adapts the editor's image block, with the browser's file input as its picker.
 `components/topic/TopicImageButton.tsx` is the image as a button with the camera overlay, and the page header's image,
 which is that button for an editor. `components/topic/TopicImageLink.tsx` adapts core's `TopicImageLink`, the image

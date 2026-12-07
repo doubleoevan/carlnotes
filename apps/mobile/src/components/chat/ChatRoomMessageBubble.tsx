@@ -16,7 +16,7 @@ import { ChatAuthor } from "./ChatAuthor"
 import { ChatMarkdown } from "./ChatMarkdown"
 import { ChatLinkPreviews, ChatMessageAction, CopyButton } from "./ChatMessageParts"
 import { ChatRoomAttachments } from "./ChatRoomAttachments"
-import { SpokenAnswerButton } from "./SpokenAnswerButton"
+import { SpeechPlaybackButton } from "./SpeechPlaybackButton"
 
 /**
  * Adapts the shared room message and its files to native controls.
@@ -87,7 +87,7 @@ const CHAT_ROOM_MESSAGE_ELEMENTS: ChatRoomMessageElements = {
 			<View className={cn("flex-row items-center gap-0.5", isOwnChatMessage && "flex-row-reverse")}>
 				<CopyButton text={chatMessage.content} />
 				{isModel && voiceChatPage && (
-					<SpokenAnswerButton
+					<SpeechPlaybackButton
 						spokenAnswerKey={toChatRoomSpokenAnswerKey(chatMessage.id)}
 						page={voiceChatPage}
 						text={chatMessage.content}

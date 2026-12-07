@@ -2,6 +2,7 @@
 import { z } from "zod"
 import { avatarSources, chatAttachmentKinds, podcastEpisodeSpeakers } from "./enums"
 import { profileIdentity } from "./profiles"
+import { SPOKEN_PART_PACKED_CHARS } from "./spokenText"
 import { displayEnum } from "./tolerantReads"
 import type { TopicDraft } from "./topicPayloads"
 
@@ -100,6 +101,23 @@ export const SPOKEN_QUESTIONS_PAUSED_ERROR = "spoken questions paused"
 
 // whether spoken questions are allowed, paused by the spoken questions cutoff, or stopped by a spent budget
 export const spokenQuestionsState = z.object({ status: z.enum(["allowed", "paused", "budget"]) })
+export const voiceChatConfiguration = z.object({ isVoiceChatConfigured: z.boolean() })
+
+// The route accepts only bounded Topic and Topic Finding identifiers.
+const publicTopicSpeechId = z
+	.string()
+	.min(1)
+	.max(128)
+	.regex(/^[A-Za-z0-9_-]+$/)
+export const publicTopicSpeechPayload = z.strictObject({
+	page: z.strictObject({
+		kind: z.literal("publicTopicNote"),
+		topicId: publicTopicSpeechId,
+		topicFindingId: publicTopicSpeechId.optional(),
+	}),
+	text: z.string().min(1).max(SPOKEN_PART_PACKED_CHARS),
+})
+export type PublicTopicSpeechPayload = z.infer<typeof publicTopicSpeechPayload>
 export type SpokenQuestionsState = z.infer<typeof spokenQuestionsState>
 
 // a transcribed recording's text

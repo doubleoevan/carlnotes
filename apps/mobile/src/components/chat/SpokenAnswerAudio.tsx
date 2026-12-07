@@ -1,4 +1,4 @@
-// the spoken answer player for the signed-in account, the voice notices, and the sweep of the voice's cache files at
+// the spoken answer player for visitors and signed-in accounts, the voice notices, and the sweep of the voice's cache files at
 // launch and when the account ends
 import { PLANS_PATH, PURCHASE_COPY } from "@carlnotes/contracts/plans"
 import { CHAT_REJECTION_COPY } from "@carlnotes/core/lib/chatRejectionCopy"
@@ -13,8 +13,7 @@ import { deleteVoiceCacheFiles, writeSpokenPartFile } from "@/voiceCacheFiles"
 import { showChatNotice } from "./chatNotice"
 
 /**
- * Owns the hosts' spoken answer player for one account, restarted for each user id. The account's end stops an answer,
- * drops its audio from memory, and deletes its files.
+ * Registers a player for each visitor or account and clears audio and files when the session changes.
  */
 export function SpokenAnswerAudio({ userId }: { userId: string | null }) {
 	// skip Storybook, and keep the latest purchase offers in a ref that the registered notices read when one shows
@@ -23,18 +22,14 @@ export function SpokenAnswerAudio({ userId }: { userId: string | null }) {
 	const canPurchaseRef = useRef(canPurchase)
 	canPurchaseRef.current = canPurchase
 
+	// biome-ignore lint/correctness/useExhaustiveDependencies: changing accounts must discard the previous audio and player
 	useEffect(() => {
 		if (isStorybook) {
 			return
 		}
 
-		// a crash's leftover files go at launch, and a signed-out app plays no answers
+		// Clear leftover files before registering the player for this visitor or account.
 		deleteVoiceCacheFiles()
-		if (!userId) {
-			return
-		}
-
-		// a second player beside the podcast's, which the spoken answer store drives
 		const player = createAudioPlayer(null, { updateInterval: 250 })
 		const spokenAnswerAudio = toSpokenAnswerPlayerAdapter({ player, writeSpokenPartFile })
 		const unregisterPlayer = registerSpokenAnswerPlayer(spokenAnswerAudio.adapter)

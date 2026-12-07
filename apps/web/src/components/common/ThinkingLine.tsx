@@ -13,7 +13,11 @@ export function ThinkingLine({ className }: Pick<ThinkingLineProps, "className">
 	return <SharedThinkingLine Text={ThinkingText} className={className} />
 }
 
-// keep the existing browser animation and inherited typography
+// the server and browser draw independently from the shuffled phrases. Keep the server's line during hydration
 function ThinkingText({ children, className }: ThinkingLineTextProps) {
-	return <span className={cn("shimmer-text", className)}>{children}</span>
+	return (
+		<span className={cn("shimmer-text", className)} suppressHydrationWarning>
+			{children}
+		</span>
+	)
 }

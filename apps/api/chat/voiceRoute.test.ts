@@ -10,12 +10,19 @@ import * as litellm from "@carlnotes/models/litellm"
 import * as speech from "@carlnotes/models/speech"
 import * as transcription from "@carlnotes/models/transcription"
 import { quietErrorReports } from "@carlnotes/server/monitoringTestFixtures"
+import * as voiceChat from "@carlnotes/server/voiceChat"
 import * as authorization from "../authorization"
 import { VOICE_RECORDING_BODY_LIMIT_BYTES } from "../bodyLimit"
 import { toJsonRequest } from "../testSession"
 import { SIGNUP_REQUIRED_ERROR } from "./chatTurnAuthorization"
 import * as voiceAuthorization from "./voiceAuthorization"
-import { SPOKEN_EVENTS_PATH, SPOKEN_QUESTIONS_PATH, VOICE_SPEECH_PATH, VOICE_TRANSCRIPTION_PATH } from "./voiceRoute"
+import {
+	SPOKEN_EVENTS_PATH,
+	SPOKEN_QUESTIONS_PATH,
+	VOICE_CHAT_CONFIGURATION_PATH,
+	VOICE_SPEECH_PATH,
+	VOICE_TRANSCRIPTION_PATH,
+} from "./voiceRoute"
 import {
 	allowVoicePage,
 	RECORDING_BYTES,
@@ -32,6 +39,20 @@ import {
 afterEach(() => {
 	mock.restore()
 	restoreRedisClient()
+})
+
+test("visitors and users can check voice availability without a speech call", async () => {
+	const app = toSignedInVoiceApp()
+	const isVoiceChatConfiguredSpy = spyOn(voiceChat, "isVoiceChatConfigured")
+	const recordSpokenAnswerSpy = spyOn(speech, "recordSpokenAnswer")
+	for (const isVoiceChatConfigured of [false, true]) {
+		isVoiceChatConfiguredSpy.mockReturnValue(isVoiceChatConfigured)
+		const visitorResponse = await toVisitorVoiceApp().request(VOICE_CHAT_CONFIGURATION_PATH)
+		expect(await visitorResponse.json()).toEqual({ isVoiceChatConfigured })
+		const response = await app.request(VOICE_CHAT_CONFIGURATION_PATH)
+		expect(await response.json()).toEqual({ isVoiceChatConfigured })
+	}
+	expect(recordSpokenAnswerSpy).not.toHaveBeenCalled()
 })
 
 // a visitor is rejected on every route with the chat's sign-up error, before a recording is ever read

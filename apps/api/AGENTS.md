@@ -522,7 +522,10 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   `topicDraftSmokeSections.ts` over `topicToolsSmokeFixtures.ts`, and stops the first scan of the topic it creates
   through `topic/firstScanSmoke.ts`.
 - [Reading and chat routes](reading-and-chat-routes.md) maps Topic saves, Findings, counts, Scan recaps, Feeds, chat
-  rooms, private chat and voice, Team access, search, and Topic Drafts to their handlers. `topic/topicIndexing.ts`
+  rooms, private chat and voice, Team access, search, and Topic Drafts to their handlers.
+  `chat/publicTopicSpeechRoute.ts` serves public Topic speech to visitors through `POST /api/chat/public-topic-speech`.
+  `chat/publicTopicSpeech.ts` verifies a published passage against the public Topic on every request.
+  Only newly generated speech uses the platform budget. Redis shares successful audio for an hour. `topic/topicIndexing.ts`
   updates Topic vectors and notifies IndexNow when a save changes a public URL.
 
 - `botAnalytics.ts` — the middleware that reports what a known crawler, unfurler, podcast app, or feed reader fetched,

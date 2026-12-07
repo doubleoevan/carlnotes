@@ -111,7 +111,12 @@ export function TopicResourceInfo({
 				</TopicFindingHeading>
 
 				{/* the link preview, Carl's notes, the topic with its byline, and the stats */}
-				<TopicFindingDetails resource={resource} topic={topic} podcastEpisode={podcastEpisode} />
+				<TopicFindingDetails
+					resource={resource}
+					topic={topic}
+					podcastEpisode={podcastEpisode}
+					isSignedIn={isSignedIn}
+				/>
 				{/* the bookmark, read, and rating buttons, only shown to a signed-in user */}
 				{isSignedIn && (
 					<TopicFindingControls

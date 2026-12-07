@@ -6,7 +6,7 @@ import { defineConfig } from "vite"
 import { voiceActivityAssetsPlugin } from "./voiceActivityAssetsPlugin"
 
 // the Hono dev server's origin, which the proxy below forwards to
-const API_ORIGIN = "http://localhost:3000"
+const API_ORIGIN = process.env.API_ORIGIN || "http://localhost:3000"
 
 /**
  * The Vite config for the UI.

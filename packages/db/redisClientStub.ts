@@ -97,17 +97,7 @@ function toFakeRedisClient(storedValueByKey: Map<string, string>): RedisConnecti
 				return spendReservationReply
 			}
 
-			// the slot script always takes the slot
-			const [script = "", , key = "", rateLimitWindowMs = "0"] = commandArguments
-			if (script.includes("'NX'")) {
-				return 0
-			}
-
-			// the decrement script lowers the key, and the increment script counts it
-			if (!script.includes("INCR")) {
-				return decrementKey(storedValueByKey, key)
-			}
-			return incrementKey(storedValueByKey, key, Number(rateLimitWindowMs))
+			return runFakeRateLimitScript(storedValueByKey, commandArguments)
 		},
 		async publish(): Promise<number> {
 			return 0
@@ -134,4 +124,28 @@ function decrementKey(storedValueByKey: Map<string, string>, key: string): numbe
 	}
 	storedValueByKey.set(key, String(Number(storedCount) - 1))
 	return Number(storedCount) - 1
+}
+
+// The public Topic speech lease and the rate limit scripts share the fake Redis keyspace.
+function runFakeRateLimitScript(
+	storedValueByKey: Map<string, string>,
+	commandArguments: string[],
+): number | [number, number] {
+	// Only the current public Topic speech lease holder can release its lease.
+	if (commandArguments[0]?.includes("redis.call('GET', KEYS[1]) == ARGV[1]")) {
+		const leaseKey = commandArguments[2] ?? ""
+		return storedValueByKey.get(leaseKey) === commandArguments[3] && storedValueByKey.delete(leaseKey) ? 1 : 0
+	}
+
+	// the slot script always takes the slot
+	const [script = "", , key = "", rateLimitWindowMs = "0"] = commandArguments
+	if (script.includes("'NX'")) {
+		return 0
+	}
+
+	// the decrement script lowers the key, and the increment script counts it
+	if (!script.includes("INCR")) {
+		return decrementKey(storedValueByKey, key)
+	}
+	return incrementKey(storedValueByKey, key, Number(rateLimitWindowMs))
 }

@@ -10,7 +10,13 @@ import {
 	TopicVideoInfoSection,
 	type TopicVideoInfoSectionElements,
 } from "@carlnotes/core/components/TopicVideoInfoSection"
-import { toNotesMarkdown } from "@carlnotes/core/lib/topicScanRecap"
+import { useTopicScanNotePlayback } from "@carlnotes/core/hooks/useTopicScanNotePlayback"
+import {
+	toNotesMarkdown,
+	toTopicFindingUrls,
+	toTopicScanNoteLabel,
+	toTopicScanNoteMarkdownOptions,
+} from "@carlnotes/core/lib/topicScanRecap"
 import { usePurchaseOffers } from "@carlnotes/core/stores/purchaseOffersStore"
 import { useRecyclingState } from "@shopify/flash-list"
 import { Globe, Lock, Mail } from "lucide-react-native"
@@ -18,6 +24,7 @@ import { type ComponentRef, type ReactNode, useRef, useState } from "react"
 import { type LayoutChangeEvent, Text, View } from "react-native"
 import { Avatar } from "@/components/branding/Avatar"
 import { NoteIconButton } from "@/components/branding/NoteIconButton"
+import { SpeechPlaybackButton } from "@/components/chat/SpeechPlaybackButton"
 import { AnchorLink } from "@/components/common/AnchorLink"
 import { ScrollBox } from "@/components/common/ScrollBox"
 import { Sheet, type SheetProps } from "@/components/common/Sheet"
@@ -132,7 +139,7 @@ export function TopicInfoContent({
 				</View>
 			)}
 			<TopicPrompt topic={topic} isCard={isCard} />
-			<TopicNotes topic={topic} isCard={isCard} />
+			<TopicScanNoteSection topic={topic} isCard={isCard} />
 			{topic.attachments.length > 0 ? (
 				<InfoSection label="Attachments">
 					{topic.attachments.map((attachment) => (
@@ -195,7 +202,7 @@ export function TopicVisibility({ visibility }: Pick<TopicDetails, "visibility">
 // show the latest episode's film and its row above the owner's complete prompt
 function TopicPrompt({ topic, isCard }: { topic: TopicDetails; isCard: boolean }) {
 	// the urls the prompt may link, and whether the film's section leads the podcast's
-	const allowedUrls = new Set(topic.findings.map((finding) => finding.url))
+	const allowedUrls = toTopicFindingUrls(topic)
 	const hasTopicVideo = Boolean(topic.latestPodcastEpisode?.video)
 	return (
 		<>
@@ -269,35 +276,38 @@ function TopicBarista({ topic, isCard }: { topic: TopicDetails; isCard: boolean 
 }
 
 // bound expanded notes and keep the page card's short preview above its toggle
-function TopicNotes({ topic, isCard }: { topic: TopicDetails; isCard: boolean }) {
+function TopicScanNoteSection({ topic, isCard }: { topic: TopicDetails; isCard: boolean }) {
 	// use one body for the short preview and the scrollbox
+	const { data: session } = authClient().useSession()
+	const { topicScanNotePlayback, topicSpeechPage } = useTopicScanNotePlayback(topic, Boolean(session))
 	const [isExpanded, setIsExpanded] = useState(false)
 	const [isOverflowing, setIsOverflowing] = useState(false)
 	const handleMeasure = (event: LayoutChangeEvent): void => setIsOverflowing(event.nativeEvent.layout.height > 136)
-	const allowedUrls = new Set(topic.findings.map((finding) => finding.url))
-	const copyMarkdown = toNotesMarkdown({
-		topicId: topic.id,
-		topicName: topic.name,
-		prompt: topic.prompt,
-		note: topic.scanSummary,
-		findings: topic.findings,
-		origin: SITE_URL,
-	})
+	const allowedUrls = toTopicFindingUrls(topic)
+	const copyMarkdown = toNotesMarkdown({ ...toTopicScanNoteMarkdownOptions(topic), origin: SITE_URL })
 	if (!topic.scanSummary && topic.findings.length === 0) {
 		return null
 	}
 	const notes = (
 		<>
 			{topic.scanSummary ? <SafeNoteText note={topic.scanSummary} allowedUrls={allowedUrls} /> : null}
-			<NumberedTopicFindingList findings={topic.findings} />
+			<NumberedTopicFindingList topicFindings={topic.findings} topicSpeechPage={topicSpeechPage} />
 		</>
 	)
 	return (
-		<InfoSection label={topic.findings.length > 0 ? `Carl's Top ${topic.findings.length}` : "Carl's Notes"}>
+		<InfoSection
+			label={toTopicScanNoteLabel(topic.findings.length)}
+			labelAction={topicScanNotePlayback && <SpeechPlaybackButton {...topicScanNotePlayback} />}
+		>
 			{/* the page preview expands into the same bounded note as the sheet */}
 			{isCard && !isExpanded ? (
 				<View className="overflow-hidden" style={{ maxHeight: 132 }}>
-					<View onLayout={handleMeasure} style={{ flexShrink: 0 }}>
+					<View
+						onLayout={handleMeasure}
+						style={{ flexShrink: 0 }}
+						accessibilityElementsHidden={isOverflowing}
+						importantForAccessibility={isOverflowing ? "no-hide-descendants" : "auto"}
+					>
 						{notes}
 					</View>
 				</View>

@@ -7,7 +7,6 @@ const POLL_MS = 60_000
 
 // the real timers, restored after the poll tests, and the ticks the stubbed setTimeout collects instead of running
 const realSetTimeout = globalThis.setTimeout
-const realClearTimeout = globalThis.clearTimeout
 const scheduledTicks: (() => void)[] = []
 
 // a page that starts visible, whose one visibility listener the test fires by hand
@@ -22,15 +21,20 @@ const fakeDocument = {
 
 // stub the timers and the document for one poll
 function stubPollGlobals(): void {
-	globalThis.setTimeout = ((tick: () => void) => scheduledTicks.push(tick)) as unknown as typeof setTimeout
-	globalThis.clearTimeout = (() => {}) as typeof clearTimeout
+	// other suites can schedule unrelated timers while a reload settles
+	globalThis.setTimeout = ((tick: () => void, delay?: number, ...args: unknown[]) => {
+		if (delay !== POLL_MS) {
+			return realSetTimeout(tick, delay, ...args)
+		}
+		scheduledTicks.push(tick)
+		return undefined
+	}) as typeof setTimeout
 	Object.assign(globalThis, { document: fakeDocument })
 }
 
 // remove the stubbed globals after each poll test
 afterEach(() => {
 	globalThis.setTimeout = realSetTimeout
-	globalThis.clearTimeout = realClearTimeout
 	scheduledTicks.length = 0
 	visibilityListener = null
 	fakeDocument.visibilityState = "visible"

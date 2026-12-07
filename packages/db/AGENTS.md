@@ -154,6 +154,7 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
   attempts, and the reconnect delay doubles from one second up to 30 seconds. If an operation returns null, the caller
   goes on without Redis. Sessions read Postgres, a cache calls its loader, and a Resend call goes out without a slot. A
   limiter counts the hit in this process's memory instead, so a caller stays bounded at the limit per replica.
+  `incrementSharedRateLimitWindow` returns null on failure so public speech cannot spend a separate allowance on each replica.
 - `viewerCounts.ts` — a topic's viewers and a podcast episode's listeners, one Redis HyperLogLog each, named by a
   `ViewerCountRef`. `addViewer` adds one person and lists the ref as changed if the counter grew, `readViewerEstimate`
   reads the estimate, `takeChangedViewerCountRefs` takes the changed set for the worker's sync, and

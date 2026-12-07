@@ -6,6 +6,7 @@ import {
 	countRateLimitHit,
 	decrementRateLimitWindow,
 	incrementRateLimitWindow,
+	incrementSharedRateLimitWindow,
 	takeRateLimitSlot,
 } from "./redisRateLimits"
 
@@ -33,6 +34,7 @@ test("incrementRateLimitWindow counts hits in Redis, in memory while Redis is do
 
 	// two hits count in memory while commands fail, starting a memory window of their own
 	fakeRedisServer.isCommandFailing = true
+	expect(await incrementSharedRateLimitWindow("w", 60_000)).toBeNull()
 	const firstMemoryRateLimitWindowHit = await incrementRateLimitWindow("w", 60_000)
 	expect(firstMemoryRateLimitWindowHit.count).toBe(1)
 	expect(firstMemoryRateLimitWindowHit.resetAt - Date.now()).toBeGreaterThan(59_000)

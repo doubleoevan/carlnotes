@@ -1,7 +1,8 @@
 // Topic Post Discussion route tests: the audio of a post its caller may read, who may regenerate and who is billed,
 // the month's limit, a recording already on its way, a flagged note, and the event with ids and no note
-import { afterEach, expect, mock, spyOn, test } from "bun:test"
+import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import { clearMemoryRateLimitWindows } from "@carlnotes/db/memoryRateLimitWindows"
 import * as quotas from "@carlnotes/db/quotas"
 import * as discussionRecordings from "@carlnotes/pipeline/topicPosts/topicPostDiscussions"
 import * as analytics from "@carlnotes/server/analytics"
@@ -13,6 +14,9 @@ import * as topicPostDiscussions from "./topicPostDiscussions"
 import { topicPostDiscussionsRoute } from "./topicPostDiscussionsRoute"
 import type { TopicPostRow } from "./topicPosts"
 import * as topicPosts from "./topicPosts"
+
+// other route suites use the same member IDs and can exhaust their shared rate limit
+beforeEach(clearMemoryRateLimitWindows)
 
 // put the pool and every spy back after each test
 afterEach(() => {

@@ -50,7 +50,8 @@ signs a value with HMAC-SHA256 for the signup gate, the release webhook, the uns
 and the viewer counts. `viewerElements.ts` turns a counted person into the element their count adds: `u:<userId>` for a
 user, and for a visitor a keyed hash of the address and the user agent through `hmac.ts`, never stored. `voiceChat.ts`
 reads the transcription model from `CHAT_TRANSCRIPTION_MODEL` and says whether voice chat is on, which needs that model
-and the podcast speech model. `podcastEpisodeSettings.ts` reads `PODCAST_SPEECH_MODEL`, which defaults to
+and the podcast speech model. `PUBLIC_TOPIC_SPEECH_DAILY_DOLLARS` defaults to 5 for new public Topic speech requests in a
+24-hour window. Zero permits cached Topic speech only. `podcastEpisodeSettings.ts` reads `PODCAST_SPEECH_MODEL`, which defaults to
 `gemini-3.8-flash-tts`, and Podcast Episodes are off if it is set empty. It also reads the film settings:
 `TOPIC_VIDEO_CONCURRENCY` and `TOPIC_VIDEO_BACKFILL_CONCURRENCY`, both 1 by default. The film concurrency is how many
 films a replica renders at once, and production's film service sets 2. A film concurrency of 0 turns films

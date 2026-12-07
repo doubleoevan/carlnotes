@@ -23,7 +23,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/primitives
 import { ChatAuthor } from "./ChatAuthor"
 import { ChatMarkdown } from "./ChatMarkdown"
 import { ChatVideo, CopyButton, toTimeAgoLabel } from "./ChatMessageParts"
-import { SpokenAnswerButton } from "./SpokenAnswerButton"
+import { SpeechPlaybackButton } from "./SpeechPlaybackButton"
 
 // the icon per attachment kind, with the paperclip for a kind this build does not know
 const ATTACHMENT_KIND_ICONS = {
@@ -169,7 +169,7 @@ function RoomFooter({
 			<div className={cn("flex items-center gap-0.5", isOwnChatMessage && "flex-row-reverse")}>
 				<CopyButton text={chatMessage.content} isTooltipBelow={isOwnChatMessage} />
 				{isModel && voiceChatPage && (
-					<SpokenAnswerButton
+					<SpeechPlaybackButton
 						spokenAnswerKey={toChatRoomSpokenAnswerKey(chatMessage.id)}
 						page={voiceChatPage}
 						text={chatMessage.content}

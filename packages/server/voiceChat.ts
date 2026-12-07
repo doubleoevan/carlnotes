@@ -18,3 +18,9 @@ export function chatTranscriptionModel(): string | null {
 export function isVoiceChatConfigured(): boolean {
 	return chatTranscriptionModel() !== null && podcastEpisodeSpeechModel() !== null
 }
+
+/** Caps new public Topic speech requests across all visitors. Zero allows cached playback only. */
+export function publicTopicSpeechDailyDollars(): number {
+	const dollars = Number(Bun.env.PUBLIC_TOPIC_SPEECH_DAILY_DOLLARS ?? 5)
+	return Number.isFinite(dollars) && dollars > 0 ? dollars : 0
+}

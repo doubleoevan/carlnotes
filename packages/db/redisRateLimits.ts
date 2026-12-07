@@ -35,17 +35,31 @@ export type TakeRateLimitSlotOptions = { key: string; slotMs: number }
  * A hit that Redis could not count is counted in this process's memory under the same key and window.
  */
 export async function incrementRateLimitWindow(key: string, rateLimitWindowMs: number): Promise<RateLimitWindowHit> {
-	// run the increment script, and count the hit in memory if the script fails or the script's reply is not two values
+	return (
+		(await incrementSharedRateLimitWindow(key, rateLimitWindowMs)) ??
+		incrementMemoryRateLimitWindow(key, rateLimitWindowMs)
+	)
+}
+
+/** A platform allowance must stay shared even when a replica loses its Redis connection. */
+export async function incrementSharedRateLimitWindow(
+	key: string,
+	rateLimitWindowMs: number,
+): Promise<RateLimitWindowHit | null> {
 	const scriptReply: unknown = await runWithRedis("incrementRateLimitWindow", (client) =>
 		client.send("EVAL", [INCREMENT_RATE_LIMIT_WINDOW_SCRIPT, "1", key, String(rateLimitWindowMs)]),
 	)
 	if (!Array.isArray(scriptReply) || scriptReply.length !== 2) {
-		return incrementMemoryRateLimitWindow(key, rateLimitWindowMs)
+		return null
 	}
 
 	// return the count and the reset time. the reply's numbers may arrive as integers or big integers
-	const [count, ttlMs] = scriptReply.map(Number)
-	return { count: count ?? 0, resetAt: Date.now() + Math.max(ttlMs ?? 0, 0) }
+	const count = Number(scriptReply[0])
+	const ttlMs = Number(scriptReply[1])
+	if (!Number.isSafeInteger(count) || count < 1 || !Number.isFinite(ttlMs) || ttlMs < 0) {
+		return null
+	}
+	return { count, resetAt: Date.now() + ttlMs }
 }
 
 /**

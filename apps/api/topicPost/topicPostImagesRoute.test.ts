@@ -2,9 +2,10 @@
 // an unchecked file to its uploader alone, who may regenerate, the month's limit, a too-large, a wrong-type, and a
 // flagged upload, and an upload shown to its uploader alone or published by its Topic's visibility if its check could
 // not run
-import { afterEach, expect, mock, spyOn, test } from "bun:test"
+import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
 import { toTopicPostImageUrls } from "@carlnotes/contracts/topicImages"
 import { restoreConnectionPool, type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import { clearMemoryRateLimitWindows } from "@carlnotes/db/memoryRateLimitWindows"
 import * as store from "@carlnotes/db/store"
 import * as uncheckedImagesDb from "@carlnotes/db/uncheckedImages"
 import * as moderationModels from "@carlnotes/models/moderation"
@@ -18,6 +19,9 @@ import { toJsonRequest, toSignedInApp } from "../testSession"
 import { topicPostImagesRoute } from "./topicPostImagesRoute"
 import type { TopicPostRow } from "./topicPosts"
 import * as topicPosts from "./topicPosts"
+
+// other route suites use the same member IDs and can exhaust their shared rate limit
+beforeEach(clearMemoryRateLimitWindows)
 
 // put the pool and every spy back after each test
 afterEach(() => {

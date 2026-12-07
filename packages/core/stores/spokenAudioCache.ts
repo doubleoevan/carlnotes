@@ -2,9 +2,9 @@
 // fetch already on its way, or from the speech route, within a size the least recently played spoken parts leave
 
 import type { ChatRejection } from "@carlnotes/client/chatClient"
-import { fetchSpokenAnswerAudio, type SpokenPartAudio } from "@carlnotes/client/voiceClient"
+import { fetchPublicTopicSpeech, fetchSpokenAnswerAudio, type SpokenPartAudio } from "@carlnotes/client/voiceClient"
 import type { PodcastEpisodeSpeaker } from "@carlnotes/contracts/enums"
-import type { VoiceChatPage } from "@carlnotes/contracts/payloads"
+import type { SpokenAnswerQueue } from "./spokenAnswerQueue"
 
 // the most audio the session's cache keeps by default, in bytes, before it drops its least recently played spoken
 // parts. the browser keeps a Blob's bytes outside the page's memory
@@ -17,12 +17,12 @@ const spokenAudioCache = new Map<string, SpokenPartAudio>()
 const pendingSpokenAudio = new Map<string, Promise<SpokenPartAudio | ChatRejection>>()
 let spokenAudioCacheBytes = 0
 
-// a count of the clears, so a fetch that returns after a sign-out never refills the cache
-let spokenAudioCacheClearCount = 0
+// a deliberate pause keeps these requests alive. Replacing the answer cancels them
+let speechAbortController = new AbortController()
 
 // the page a spoken part speaks on, the speaker whose voice speaks it, and the spoken parts it is one of, which a queue
 // holds
-type SpokenPartSource = { page: VoiceChatPage; speaker: PodcastEpisodeSpeaker; spokenParts: string[] }
+type SpokenPartSource = Pick<SpokenAnswerQueue, "page" | "speaker" | "spokenParts">
 
 /**
  * Sets the most audio the session's cache keeps, in bytes. A platform that holds the bytes in its own memory keeps
@@ -60,9 +60,13 @@ export function loadSpokenPartAudio(
 	}
 
 	// fetch the audio once, and cache it for the session if it came back before a clear
-	const clearCount = spokenAudioCacheClearCount
-	const fetchedAudio = fetchSpokenAnswerAudio({ page, text, speaker }).then((spokenPartAudio) => {
-		if (clearCount !== spokenAudioCacheClearCount) {
+	const { signal } = speechAbortController
+	const request =
+		page.kind === "publicTopicNote"
+			? fetchPublicTopicSpeech({ page, text }, signal)
+			: fetchSpokenAnswerAudio({ page, text, speaker }, signal)
+	const fetchedAudio = request.then((spokenPartAudio) => {
+		if (signal.aborted) {
 			return spokenPartAudio
 		}
 
@@ -89,10 +93,21 @@ function toSpokenAudioKey(speaker: PodcastEpisodeSpeaker, text: string): string 
  * spoken audio in memory.
  */
 export function clearSpokenAudioCache(): void {
-	spokenAudioCacheClearCount += 1
+	cancelPendingSpokenAudio()
 	spokenAudioCache.clear()
-	pendingSpokenAudio.clear()
 	spokenAudioCacheBytes = 0
+}
+
+/**
+ * Cancels pending playback and retry requests while preserving audio already cached for the session.
+ */
+export function cancelPendingSpokenAudio(): void {
+	if (pendingSpokenAudio.size === 0) {
+		return
+	}
+	speechAbortController.abort()
+	speechAbortController = new AbortController()
+	pendingSpokenAudio.clear()
 }
 
 // a spoken part's size in bytes, a Blob's or the native bytes'

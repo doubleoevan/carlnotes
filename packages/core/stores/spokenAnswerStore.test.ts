@@ -1,102 +1,131 @@
 // the spoken answer queue: what it does next, how a failed spoken part, a prefetch, and the audio cache behave, how its
 // end is announced, and how a stop keeps a streaming reply quiet
 import { afterEach, expect, test } from "bun:test"
-import type { SpokenPartAudio } from "@carlnotes/client/voiceClient"
 import type { VoiceChatPage } from "@carlnotes/contracts/payloads"
-import type { SpokenPartPlayCallbacks } from "../lib/spokenAnswerPlayer"
-import { type SpokenAnswerEnd, toNextSpokenPartAction } from "./spokenAnswerQueue"
+import { toNextSpokenPartAction } from "./spokenAnswerQueue"
 import {
 	appendSpokenAnswerPart,
 	clearSpokenAnswers,
 	completeSpokenAnswer,
-	registerSpokenAnswerPlayer,
+	pauseSpokenAnswer,
+	resumeSpokenAnswer,
 	speakSpokenAnswer,
 	stopSpokenAnswer,
 	stopSpokenAnswerKey,
-	subscribeToSpokenAnswerEnd,
 	toSpokenAnswerState,
 } from "./spokenAnswerStore"
+import {
+	collectSpokenAnswerEnds,
+	registerFakeSpokenAnswerPlayer,
+	reportLatestPlay,
+	resetSpokenAnswerTest,
+	stubSpeechRoute,
+} from "./spokenAnswerTestFixtures"
 import { flushSpokenAnswerQueue } from "./voiceTestFixtures"
 
 // the page every queue in these tests speaks on
 const page: VoiceChatPage = { kind: "room", topicId: null, teamId: "team-a" }
 
-// a fake player: the audio and the callbacks each play was given, each play's rejection, which a test calls to reject
-// that play, the lock screen titles it showed, and how many times it stopped
-type FakeSpokenAnswerPlayer = {
-	playedAudio: SpokenPartAudio[]
-	playCallbacks: SpokenPartPlayCallbacks[]
-	playRejections: ((error: Error) => void)[]
-	speakerTitles: string[]
-	stopCount: number
-}
+afterEach(resetSpokenAnswerTest)
 
-// the calls that undo a test's fake player and stubbed fetch
-const cleanups: (() => void)[] = []
-afterEach(() => {
-	clearSpokenAnswers()
-	for (const cleanup of cleanups.splice(0)) {
-		cleanup()
-	}
+test("pausing a stream preserves the current part and waits to fetch later words", async () => {
+	// start the first part and pause before the second arrives
+	const player = registerFakeSpokenAnswerPlayer()
+	const { fetchedTexts } = stubSpeechRoute({})
+	const spokenAnswerEnds = collectSpokenAnswerEnds()
+	appendSpokenAnswerPart({ spokenAnswerKey: "stream", page, text: "First." })
+	await flushSpokenAnswerQueue()
+	reportLatestPlay(player, "onPlaying")
+	pauseSpokenAnswer("stream")
+	appendSpokenAnswerPart({ spokenAnswerKey: "stream", page, text: "Second." })
+	completeSpokenAnswer("stream")
+	expect(toSpokenAnswerState("stream")).toBe("paused")
+	expect(player.pauseCount).toBe(1)
+	expect(fetchedTexts).toEqual(["First."])
+	expect(spokenAnswerEnds).toHaveLength(0)
+
+	// resume the existing audio and play the remaining words once
+	await resumeSpokenAnswer("stream")
+	expect(player.resumeCount).toBe(1)
+	expect(player.playedAudio).toHaveLength(1)
+	expect(toSpokenAnswerState("stream")).toBe("playing")
+	reportLatestPlay(player, "onEnded")
+	await flushSpokenAnswerQueue()
+	expect(fetchedTexts).toEqual(["First.", "Second."])
+	reportLatestPlay(player, "onEnded")
+	expect(spokenAnswerEnds).toEqual([{ spokenAnswerKey: "stream", isAutoPlayed: true, isPlayedToEnd: true }])
 })
 
-// register a fake player with the store. each play stays pending until the test rejects it
-function registerFakeSpokenAnswerPlayer(): FakeSpokenAnswerPlayer {
-	const fakeSpokenAnswerPlayer: FakeSpokenAnswerPlayer = {
-		playedAudio: [],
-		playCallbacks: [],
-		playRejections: [],
-		speakerTitles: [],
-		stopCount: 0,
-	}
-	cleanups.push(
-		registerSpokenAnswerPlayer({
-			unlock: () => {},
-			play: (audio, callbacks) => {
-				fakeSpokenAnswerPlayer.playedAudio.push(audio)
-				fakeSpokenAnswerPlayer.playCallbacks.push(callbacks)
-				return new Promise<void>((_, reject) => fakeSpokenAnswerPlayer.playRejections.push(reject))
-			},
-			showSpeaker: (metadata) => {
-				fakeSpokenAnswerPlayer.speakerTitles.push(metadata.title)
-			},
-			stop: () => {
-				fakeSpokenAnswerPlayer.stopCount += 1
-			},
-		}),
-	)
-	return fakeSpokenAnswerPlayer
-}
+test("pausing during a fetch holds the audio and resuming uses the same request", async () => {
+	// pause immediately, before the speech request settles
+	const player = registerFakeSpokenAnswerPlayer()
+	const { fetchedTexts } = stubSpeechRoute({})
+	speakSpokenAnswer({ spokenAnswerKey: "summary", page, spokenParts: ["One."] })
+	pauseSpokenAnswer("summary")
+	await flushSpokenAnswerQueue()
+	expect(player.playedAudio).toHaveLength(0)
+	expect(toSpokenAnswerState("summary")).toBe("paused")
 
-// report the latest play's start, end, or system pause, as the platform's player does
-function reportLatestPlay(fakeSpokenAnswerPlayer: FakeSpokenAnswerPlayer, report: keyof SpokenPartPlayCallbacks): void {
-	fakeSpokenAnswerPlayer.playCallbacks.at(-1)?.[report]()
-}
+	// start the buffered part without resuming the previous source
+	await resumeSpokenAnswer("summary")
+	await flushSpokenAnswerQueue()
+	expect(player.playedAudio).toHaveLength(1)
+	expect(player.resumeCount).toBe(0)
+	expect(fetchedTexts).toEqual(["One."])
+})
 
-// stub the speech route with a status per spoken part's text, 200 by default, and return the texts and the speakers it
-// was asked for. a 200 returns audio of the given size in bytes
-function stubSpeechRoute(
-	statusByText: Record<string, number>,
-	audioByteCount = 4,
-): { fetchedTexts: string[]; fetchedSpeakers: string[] } {
-	// the stub reads the spoken part's text and speaker from the body and returns its status
-	const fetchedTexts: string[] = []
-	const fetchedSpeakers: string[] = []
-	const originalFetch = globalThis.fetch
-	globalThis.fetch = (async (_url: string, init: RequestInit) => {
-		const { text, speaker } = JSON.parse(String(init.body)) as { text: string; speaker: string }
-		fetchedTexts.push(text)
-		fetchedSpeakers.push(speaker)
+test("a file write rejected while paused releases the selection", async () => {
+	// a failed write leaves no file for the native player to resume
+	const player = registerFakeSpokenAnswerPlayer()
+	stubSpeechRoute({})
+	speakSpokenAnswer({ spokenAnswerKey: "write", page, spokenParts: ["One."] })
+	await flushSpokenAnswerQueue()
+	pauseSpokenAnswer("write")
+	player.playRejections[0]?.(new Error("No space left"))
+	await flushSpokenAnswerQueue()
+	expect(toSpokenAnswerState("write")).toBe("idle")
+	await resumeSpokenAnswer("write")
+	expect(player.resumeCount).toBe(0)
+})
 
-		// a 200 returns the audio, and any other status returns no body
-		const status = statusByText[text] ?? 200
-		return status === 200 ? new Response(new Uint8Array(audioByteCount)) : new Response(null, { status })
-	}) as unknown as typeof fetch
-	cleanups.push(() => {
-		globalThis.fetch = originalFetch
-	})
-	return { fetchedTexts, fetchedSpeakers }
-}
+test("a denied prefetch ends the queue without repeating the request at the boundary", async () => {
+	const player = registerFakeSpokenAnswerPlayer()
+	const { fetchedTexts } = stubSpeechRoute({ "Denied.": 403 })
+	speakSpokenAnswer({ spokenAnswerKey: "private", page, spokenParts: ["First.", "Denied.", "Last."] })
+	await flushSpokenAnswerQueue()
+
+	// a late player event cannot start the rejected part
+	reportLatestPlay(player, "onPlaying")
+	await flushSpokenAnswerQueue()
+	expect(toSpokenAnswerState("private")).toBe("idle")
+	reportLatestPlay(player, "onEnded")
+	await flushSpokenAnswerQueue()
+	expect(fetchedTexts).toEqual(["First.", "Denied."])
+})
+
+test("a part ending at pause waits at the boundary and a replacement retires the paused answer", async () => {
+	// simulate the final playback event arriving after the pause
+	const player = registerFakeSpokenAnswerPlayer()
+	stubSpeechRoute({})
+	speakSpokenAnswer({ spokenAnswerKey: "summary", page, spokenParts: ["One.", "Two."] })
+	await flushSpokenAnswerQueue()
+	reportLatestPlay(player, "onPlaying")
+	pauseSpokenAnswer("summary")
+	reportLatestPlay(player, "onEnded")
+	await flushSpokenAnswerQueue()
+	expect(player.playedAudio).toHaveLength(1)
+	await resumeSpokenAnswer("summary")
+	await flushSpokenAnswerQueue()
+	expect(player.playedAudio).toHaveLength(2)
+
+	// a different selection wins even if the first control sends a late resume
+	pauseSpokenAnswer("summary")
+	speakSpokenAnswer({ spokenAnswerKey: "topic-finding-note", page, spokenParts: ["Topic finding note."] })
+	await resumeSpokenAnswer("summary")
+	expect(toSpokenAnswerState("summary")).toBe("idle")
+	expect(toSpokenAnswerState("topic-finding-note")).toBe("loading")
+	expect(player.resumeCount).toBe(0)
+})
 
 // the queue plays what is appended, waits while the stream may add more, and finishes once it is complete
 test("toNextSpokenPartAction plays, waits, or finishes", () => {
@@ -110,8 +139,7 @@ test("toNextSpokenPartAction plays, waits, or finishes", () => {
 test("subscribeToSpokenAnswerEnd tells a finished reply from a stopped one and a tapped one", async () => {
 	const fakeSpokenAnswerPlayer = registerFakeSpokenAnswerPlayer()
 	stubSpeechRoute({})
-	const spokenAnswerEnds: SpokenAnswerEnd[] = []
-	cleanups.push(subscribeToSpokenAnswerEnd((spokenAnswerEnd) => spokenAnswerEnds.push(spokenAnswerEnd)))
+	const spokenAnswerEnds = collectSpokenAnswerEnds()
 
 	// a one-spoken part reply the user plays by its button, which plays to its end
 	speakSpokenAnswer({ spokenAnswerKey: "tapped", page, spokenParts: ["All of it."] })
@@ -161,7 +189,7 @@ test("a failed spoken part is skipped and a spent budget stops the queue", async
 	reportLatestPlay(fakeSpokenAnswerPlayer, "onEnded")
 	await flushSpokenAnswerQueue()
 	expect(toSpokenAnswerState("skip")).toBe("idle")
-	expect(fetchedTexts).not.toContain("Skip four.")
+	expect(fetchedTexts).toEqual(["Skip one.", "Skip two.", "Skip three."])
 })
 
 // a spoken part appended while the one before it plays is fetched at once, so carl never waits a whole speech call
@@ -213,18 +241,16 @@ test("a spoken part in another host's voice is fetched with its speaker and cach
 	expect(fetchedSpeakers).toEqual(["host", "cohost"])
 })
 
-// a stop from the lock screen or headphones says so to the end listeners, and a tap's stop does not
-test("a lock screen pause is told apart from a tap's stop", async () => {
+test("a lock screen pause is reported separately from an application stop", async () => {
 	registerFakeSpokenAnswerPlayer()
 	stubSpeechRoute({})
-	const spokenAnswerEnds: SpokenAnswerEnd[] = []
-	cleanups.push(subscribeToSpokenAnswerEnd((spokenAnswerEnd) => spokenAnswerEnds.push(spokenAnswerEnd)))
+	const spokenAnswerEnds = collectSpokenAnswerEnds()
 
-	// one reply paused from the lock screen, then one stopped by a tap
+	// compare a system interruption with an application stop
 	speakSpokenAnswer({ spokenAnswerKey: "paused", page, spokenParts: ["Paused part."] })
 	await flushSpokenAnswerQueue()
 	stopSpokenAnswer({ isMediaSessionPause: true })
-	speakSpokenAnswer({ spokenAnswerKey: "tapped", page, spokenParts: ["Tapped part."] })
+	speakSpokenAnswer({ spokenAnswerKey: "stopped", page, spokenParts: ["Stopped part."] })
 	await flushSpokenAnswerQueue()
 	stopSpokenAnswer()
 	expect(spokenAnswerEnds.map((spokenAnswerEnd) => Boolean(spokenAnswerEnd.isMediaSessionPause))).toEqual([true, false])
@@ -308,8 +334,7 @@ test("appendSpokenAnswerPart stays quiet after a stop until the reply is played"
 test("a system pause ends the reply, and a replaced spoken part's report is ignored", async () => {
 	const fakeSpokenAnswerPlayer = registerFakeSpokenAnswerPlayer()
 	stubSpeechRoute({})
-	const spokenAnswerEnds: SpokenAnswerEnd[] = []
-	cleanups.push(subscribeToSpokenAnswerEnd((spokenAnswerEnd) => spokenAnswerEnds.push(spokenAnswerEnd)))
+	const spokenAnswerEnds = collectSpokenAnswerEnds()
 
 	// vienna's reply plays and names her, then a call pauses it
 	speakSpokenAnswer({ spokenAnswerKey: "called", page, speaker: "cohost", spokenParts: ["Called part."] })
@@ -337,6 +362,8 @@ test("clearSpokenAnswers stops the reply and empties the audio cache", async () 
 	const { fetchedTexts } = stubSpeechRoute({})
 	speakSpokenAnswer({ spokenAnswerKey: "signed-out", page, spokenParts: ["Private part."] })
 	await flushSpokenAnswerQueue()
+	pauseSpokenAnswer("signed-out")
+	expect(toSpokenAnswerState("signed-out")).toBe("paused")
 	const stopCountBeforeClear = fakeSpokenAnswerPlayer.stopCount
 	clearSpokenAnswers()
 	expect(toSpokenAnswerState("signed-out")).toBe("idle")

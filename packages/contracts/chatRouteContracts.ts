@@ -8,8 +8,10 @@ import {
 	chatRoomMessagePage,
 	chatRoomMessagePostResponse,
 	chatRoomsResponse,
+	publicTopicSpeechPayload,
 	spokenQuestionsState,
 	transcriptionResponse,
+	voiceChatConfiguration,
 } from "./chat"
 import {
 	chatRoomMessagePayload,
@@ -219,6 +221,16 @@ export const chatRouteContracts: Record<string, ApiRouteContract> = {
 	},
 
 	// voice, on any voice chat page. the speech route returns the spoken part's audio instead of json
+	"voiceClient.fetchVoiceChatConfiguration": {
+		method: "GET",
+		path: "/api/chat/voice-config",
+		response: voiceChatConfiguration,
+	},
+	"voiceClient.fetchPublicTopicSpeech": {
+		method: "POST",
+		path: "/api/chat/public-topic-speech",
+		body: { json: publicTopicSpeechPayload },
+	},
 	"voiceClient.fetchSpokenAnswerAudio": {
 		method: "POST",
 		path: "/api/chat/speech",

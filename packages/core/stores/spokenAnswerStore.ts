@@ -1,57 +1,52 @@
-// the hosts' spoken answers: the player the platform registers, the queue of one reply's spoken parts, and the
-// playing state the play buttons read. carl speaks every reply except one vienna gave to a question asked from the
-// podcast player
+// one active or paused passage across chat, Topic scan notes and Topic finding notes
 
+import type { SpokenPartAudio } from "@carlnotes/client/voiceClient"
 import { useSyncExternalStore } from "react"
 import type { SpokenAnswerPlayerAdapter } from "../lib/spokenAnswerPlayer"
 import { pausePodcastEpisode, refreshPodcastEpisodeMediaSession } from "./podcastEpisodePlayerStore"
 import {
 	type SpokenAnswerEnd,
+	type SpokenAnswerOptions,
 	type SpokenAnswerQueue,
 	type SpokenAnswerSpeaker,
 	type SpokenAnswerState,
 	toNextSpokenPartAction,
+	toSpokenAnswerQueue,
 	toSpokenAnswerSpeakerMetadata,
 } from "./spokenAnswerQueue"
-import { clearSpokenAudioCache, loadSpokenPartAudio } from "./spokenAudioCache"
+import { cancelPendingSpokenAudio, clearSpokenAudioCache, loadSpokenPartAudio } from "./spokenAudioCache"
 import { toEventListeners, toStoreListeners } from "./storeListeners"
 
-// the registered player, the queue that is loading or playing, and the store's listeners
+// the registered player, the current queue, and the store's listeners
 let spokenAnswerPlayer: SpokenAnswerPlayerAdapter | null = null
 let spokenAnswer: SpokenAnswerQueue | null = null
 const { publish, subscribe } = toStoreListeners()
 
-// the keys of the replies that were stopped, whose later spoken parts stay quiet until a play tap asks for them again
+// ignore late parts from stopped streams until explicit replay
 const stoppedSpokenAnswerKeys = new Set<string>()
 
 // whether a composer is recording or waiting for its transcript, which an auto-played reply reads
 let isRecordingActive = false
 
-// the listeners told how a reply ended
+// completion can reopen listen mode, while a pause cannot
 const spokenAnswerEndListeners = toEventListeners<SpokenAnswerEnd>()
 
 // a count of the spoken parts asked to play, so a player's report from an earlier spoken part is ignored
 let spokenPartPlayCount = 0
 
-/**
- * Returns a reply's spoken answer state and re-renders the component only when that reply's state changes.
- */
+/** Subscribes only to playback changes for this passage. */
 export function useSpokenAnswerState(spokenAnswerKey: string): SpokenAnswerState {
-	// the state's string is the snapshot, so a publish about another reply leaves this component as it is
+	// the primitive snapshot keeps other rows from rerendering
 	const getSpokenAnswerState = (): SpokenAnswerState => toSpokenAnswerState(spokenAnswerKey)
 	return useSyncExternalStore(subscribe, getSpokenAnswerState, getSpokenAnswerState)
 }
 
-/**
- * Returns a reply's spoken answer state, for a read outside React.
- */
+/** Reads playback state outside React. */
 export function toSpokenAnswerState(spokenAnswerKey: string): SpokenAnswerState {
 	return spokenAnswer?.spokenAnswerKey === spokenAnswerKey ? spokenAnswer.state : "idle"
 }
 
-/**
- * Registers the platform's spoken answer player, and returns the call that stops what it plays and removes it.
- */
+/** Registers one platform player and returns its cleanup. */
 export function registerSpokenAnswerPlayer(player: SpokenAnswerPlayerAdapter): () => void {
 	spokenAnswerPlayer = player
 
@@ -64,27 +59,19 @@ export function registerSpokenAnswerPlayer(player: SpokenAnswerPlayerAdapter): (
 	}
 }
 
-/**
- * Lets the player play carl's spoken parts later, after the tap's gesture has expired, called inside a tap. A play
- * the platform rejects later leaves the reply as text with its play button.
- */
+/** Uses the tap to unlock later browser audio. */
 export function unlockSpokenAnswer(): void {
 	spokenAnswerPlayer?.unlock()
 }
 
-/**
- * Stops any spoken answer and drops the session's spoken audio from memory, for a sign-out or an account switch.
- */
+/** Releases the previous account’s audio and pending requests. */
 export function clearSpokenAnswers(): void {
 	stopSpokenAnswer()
 	stoppedSpokenAnswerKeys.clear()
 	clearSpokenAudioCache()
 }
 
-/**
- * Speaks a whole reply from its start, replacing whatever was playing. Each spoken part's audio is fetched through
- * the speech route, cached for the session, and played in turn through the registered player.
- */
+/** Replaces the selection with a complete passage. */
 export function speakSpokenAnswer({
 	spokenAnswerKey,
 	page,
@@ -100,8 +87,7 @@ export function speakSpokenAnswer({
 	stopSpokenAnswer()
 	// a play tap on a stopped reply speaks it again
 	stoppedSpokenAnswerKeys.delete(spokenAnswerKey)
-	// a reply with nothing to speak, like a link or a code block alone, still reports once, and one played with no
-	// tap ends as finished
+	// a link-only reply still releases listen mode
 	if (spokenParts.length === 0) {
 		onFirstPlaying?.(null)
 		if (isAutoPlayed) {
@@ -110,7 +96,7 @@ export function speakSpokenAnswer({
 		return
 	}
 
-	// the whole reply is queued at once
+	// a complete passage has no more parts arriving from a stream
 	startSpokenAnswer({
 		spokenAnswerKey,
 		page,
@@ -123,10 +109,7 @@ export function speakSpokenAnswer({
 	})
 }
 
-/**
- * Appends a spoken part of a reply that is still streaming to its queue. The first spoken part starts the reply's
- * queue, and each later one plays after the spoken part before it.
- */
+/** Starts a streaming reply on its first part and queues the rest in order. */
 export function appendSpokenAnswerPart({
 	spokenAnswerKey,
 	page,
@@ -160,19 +143,16 @@ export function appendSpokenAnswerPart({
 		return
 	}
 
-	// append the spoken part, and play it now if the queue was waiting for it, or load it while the spoken part before it
-	// plays
+	// a stream can append during a pause without starting another request
 	spokenAnswer.spokenParts.push(text)
-	if (!spokenAnswer.isSpokenPartActive) {
+	if (spokenAnswer.spokenPartLoadState === "waiting") {
 		void playNextSpokenPart()
-	} else if (spokenAnswer.state === "playing" && toNextSpokenPartAction(spokenAnswer) === "play") {
-		void loadSpokenPartAudio(spokenAnswer, spokenAnswer.nextSpokenPartIndex)
+	} else {
+		prefetchNextSpokenPart(spokenAnswer)
 	}
 }
 
-/**
- * Marks a reply's queue complete, so it finishes after the last spoken part.
- */
+/** Lets the queue finish once the last part plays. */
 export function completeSpokenAnswer(spokenAnswerKey: string): void {
 	// a reply that queued nothing, like a code block alone, ends as finished unless it was stopped
 	if (spokenAnswer?.spokenAnswerKey !== spokenAnswerKey) {
@@ -184,28 +164,85 @@ export function completeSpokenAnswer(spokenAnswerKey: string): void {
 
 	// a queue waiting on the stream finishes now
 	spokenAnswer.isComplete = true
-	if (!spokenAnswer.isSpokenPartActive) {
+	if (spokenAnswer.spokenPartLoadState === "waiting") {
 		void playNextSpokenPart()
 	}
 }
 
-/**
- * Stops the spoken answer that is loading or playing, and shows the podcast episode on the lock screen again. A stop
- * from the lock screen or headphones says so to the end listeners.
- */
+/** Starts at the first part while preserving incoming chat text and any pending prefetch. */
+export function replaySpokenAnswer(spokenAnswerKey: string): void {
+	const queue = spokenAnswer
+	if (queue?.spokenAnswerKey !== spokenAnswerKey || queue.state !== "playing") {
+		return
+	}
+
+	// Retire the old callbacks before the player reports its stop.
+	spokenPartPlayCount += 1
+	spokenAnswerPlayer?.stop()
+	queue.spokenPartLoadState = "waiting"
+	queue.nextSpokenPartIndex = 0
+	void playNextSpokenPart()
+}
+
+/** Keeps the selected part and position until Resume. */
+export function pauseSpokenAnswer(spokenAnswerKey: string): void {
+	if (spokenAnswer?.spokenAnswerKey !== spokenAnswerKey || spokenAnswer.state === "paused") {
+		return
+	}
+
+	// mark the pause before the player can report another playback event
+	spokenAnswer.state = "paused"
+	if (spokenAnswer.spokenPartLoadState === "loaded") {
+		spokenAnswerPlayer?.pause()
+	}
+	publish()
+}
+
+/** Continues the paused part or starts the next one at a part boundary. */
+export async function resumeSpokenAnswer(spokenAnswerKey: string): Promise<void> {
+	// only the button for the paused answer can resume its audio
+	const queue = spokenAnswer
+	const player = spokenAnswerPlayer
+	if (!player || queue?.spokenAnswerKey !== spokenAnswerKey || queue.state !== "paused") {
+		return
+	}
+
+	// wait for the player to confirm playback before showing Pause again
+	pausePodcastEpisode()
+	queue.state = "loading"
+	publish()
+	if (queue.spokenPartLoadState === "waiting") {
+		void playNextSpokenPart()
+		return
+	}
+	if (queue.spokenPartLoadState === "fetching") {
+		return
+	}
+
+	// a rejected resume can only end this part of this answer
+	const playCount = spokenPartPlayCount
+	try {
+		await player.resume()
+	} catch {
+		if (spokenAnswer === queue && playCount === spokenPartPlayCount) {
+			stopSpokenAnswer()
+		}
+	}
+}
+
+/** Ends speech and restores the podcast’s lock screen controls. */
 export function stopSpokenAnswer({ isMediaSessionPause = false }: { isMediaSessionPause?: boolean } = {}): void {
 	if (!spokenAnswer) {
 		return
 	}
 	// remember the stopped reply, so the spoken parts its stream still sends stay quiet
-	stoppedSpokenAnswerKeys.add(spokenAnswer.spokenAnswerKey)
+	if (!spokenAnswer.isComplete) {
+		stoppedSpokenAnswerKeys.add(spokenAnswer.spokenAnswerKey)
+	}
 	endSpokenAnswer({ isPlayedToEnd: false, isMediaSessionPause })
 }
 
-/**
- * Stops one reply, whether or not its queue has started, so the spoken parts its stream still sends stay quiet. Another
- * reply that is playing goes on.
- */
+/** Silences one stream even if its first part has yet to arrive. */
 export function stopSpokenAnswerKey(spokenAnswerKey: string): void {
 	stoppedSpokenAnswerKeys.add(spokenAnswerKey)
 	if (spokenAnswer?.spokenAnswerKey === spokenAnswerKey) {
@@ -217,50 +254,60 @@ export function stopSpokenAnswerKey(spokenAnswerKey: string): void {
 	spokenAnswerEndListeners.announce({ spokenAnswerKey, isPlayedToEnd: false, isAutoPlayed: true })
 }
 
-/**
- * Sets whether a composer is recording or waiting for its transcript.
- */
+/** Tracks microphone input through transcription. */
 export function setIsVoiceRecordingActive(isActive: boolean): void {
 	isRecordingActive = isActive
 }
 
-/**
- * Returns whether a composer is recording or waiting for its transcript, which holds back an auto-played reply.
- */
+/** Holds back automatic playback during microphone capture and transcription. */
 export function isVoiceRecordingActive(): boolean {
 	return isRecordingActive
 }
 
-/**
- * Calls the listener each time a reply's queue ends, played to its end or stopped, and returns the unsubscribe.
- */
+/** Reports completion and interruption to listeners. */
 export function subscribeToSpokenAnswerEnd(listener: (spokenAnswerEnd: SpokenAnswerEnd) => void): () => void {
 	return spokenAnswerEndListeners.subscribe(listener)
 }
 
 // start a reply's queue, pause the podcast episode so carl never speaks over it, and play the first spoken part
-function startSpokenAnswer(
-	queue: Pick<
-		SpokenAnswerQueue,
-		| "spokenAnswerKey"
-		| "page"
-		| "speaker"
-		| "mediaSessionMetadata"
-		| "spokenParts"
-		| "isComplete"
-		| "isAutoPlayed"
-		| "onFirstPlaying"
-	>,
-): void {
-	spokenAnswer = { ...queue, nextSpokenPartIndex: 0, isSpokenPartActive: false, state: "loading", hasPlayed: false }
+function startSpokenAnswer(options: SpokenAnswerOptions): void {
+	spokenAnswer = toSpokenAnswerQueue(options)
 	pausePodcastEpisode()
 	void playNextSpokenPart()
+}
+
+// read the current state after an asynchronous load
+function isSpokenAnswerPaused(queue: SpokenAnswerQueue): boolean {
+	return queue.state === "paused"
+}
+
+// a budget or access rejection ends the selection even if it arrives during prefetch
+async function loadQueuedSpokenPart(
+	queue: SpokenAnswerQueue,
+	spokenPartIndex: number,
+): ReturnType<typeof loadSpokenPartAudio> {
+	const spokenPartAudio = await loadSpokenPartAudio(queue, spokenPartIndex)
+	if (
+		spokenAnswer === queue &&
+		typeof spokenPartAudio === "string" &&
+		(queue.page.kind === "publicTopicNote" || (spokenPartAudio !== "failed" && spokenPartAudio !== "rateLimited"))
+	) {
+		stopSpokenAnswer()
+	}
+	return spokenPartAudio
+}
+
+// prefetch only while the current part is audible
+function prefetchNextSpokenPart(queue: SpokenAnswerQueue): void {
+	if (queue.state === "playing" && toNextSpokenPartAction(queue) === "play") {
+		void loadQueuedSpokenPart(queue, queue.nextSpokenPartIndex)
+	}
 }
 
 // load and play the queue's next spoken part, wait for one still streaming, or finish the queue
 async function playNextSpokenPart(): Promise<void> {
 	const queue = spokenAnswer
-	if (!queue || !spokenAnswerPlayer) {
+	if (!queue || !spokenAnswerPlayer || queue.state === "paused") {
 		return
 	}
 
@@ -269,6 +316,9 @@ async function playNextSpokenPart(): Promise<void> {
 	if (nextSpokenPartAction !== "play") {
 		if (nextSpokenPartAction === "finish") {
 			endSpokenAnswer({ isPlayedToEnd: true })
+		} else {
+			queue.state = "loading"
+			publish()
 		}
 		return
 	}
@@ -276,10 +326,10 @@ async function playNextSpokenPart(): Promise<void> {
 	// load the spoken part's audio from the cache or the speech route
 	const spokenPartIndex = queue.nextSpokenPartIndex
 	queue.nextSpokenPartIndex += 1
-	queue.isSpokenPartActive = true
+	queue.spokenPartLoadState = "fetching"
 	queue.state = "loading"
 	publish()
-	const spokenPartAudio = await loadSpokenPartAudio(queue, spokenPartIndex)
+	const spokenPartAudio = await loadQueuedSpokenPart(queue, spokenPartIndex)
 
 	// the queue may have been stopped or replaced, or the player removed, while the audio loaded
 	const player = spokenAnswerPlayer
@@ -287,39 +337,49 @@ async function playNextSpokenPart(): Promise<void> {
 		return
 	}
 
-	// a spent budget stops the queue and leaves the text with its play button
-	if (spokenPartAudio === "budget") {
-		stopSpokenAnswer()
-		return
-	}
-
 	// any other spoken part the speech route did not speak is skipped, and the next one plays
 	if (typeof spokenPartAudio === "string") {
-		queue.isSpokenPartActive = false
+		queue.spokenPartLoadState = "waiting"
 		void playNextSpokenPart()
 		return
 	}
 
-	// play the spoken part. its reports count only while it is the queue's latest spoken part
+	// leave the fetched part in the session cache until the user resumes
+	if (isSpokenAnswerPaused(queue)) {
+		queue.spokenPartLoadState = "waiting"
+		queue.nextSpokenPartIndex = spokenPartIndex
+		return
+	}
+
+	await playLoadedSpokenPart(queue, player, spokenPartAudio)
+}
+
+// ignore late reports from a replaced queue or an earlier part
+async function playLoadedSpokenPart(
+	queue: SpokenAnswerQueue,
+	player: SpokenAnswerPlayerAdapter,
+	spokenPartAudio: SpokenPartAudio,
+): Promise<void> {
+	// a pause holds the same play count until this part ends
+	queue.spokenPartLoadState = "loaded"
 	spokenPartPlayCount += 1
 	const playCount = spokenPartPlayCount
 	const isCurrentSpokenPart = (): boolean => spokenAnswer === queue && playCount === spokenPartPlayCount
 	try {
 		await player.play(spokenPartAudio, {
-			onPlaying: () => isCurrentSpokenPart() && handleSpokenPartPlaying(queue),
+			onPlaying: () => isCurrentSpokenPart() && queue.state !== "paused" && handleSpokenPartPlaying(queue),
 			onEnded: () => isCurrentSpokenPart() && handleSpokenPartEnded(queue),
 			onSystemPause: () => isCurrentSpokenPart() && stopSpokenAnswer({ isMediaSessionPause: true }),
 		})
 	} catch {
-		// a play the platform rejects stops its own queue, never one that replaced it
-		if (spokenAnswer === queue) {
+		// a failed file write leaves no audio to resume, even if the user paused during the write
+		if (isCurrentSpokenPart()) {
 			stopSpokenAnswer()
 		}
 	}
 }
 
-// a spoken part started playing: show it, report the first one, name the host on the lock screen, and load the next
-// one
+// only the first playing event counts toward response time
 function handleSpokenPartPlaying(queue: SpokenAnswerQueue): void {
 	queue.state = "playing"
 	publish()
@@ -331,20 +391,18 @@ function handleSpokenPartPlaying(queue: SpokenAnswerQueue): void {
 	}
 	spokenAnswerPlayer?.showSpeaker(toSpokenAnswerSpeakerMetadata(queue))
 
-	// load the next spoken part while this one plays, so carl pauses between spoken parts no longer than he breathes
-	if (toNextSpokenPartAction(queue) === "play") {
-		void loadSpokenPartAudio(queue, queue.nextSpokenPartIndex)
-	}
+	prefetchNextSpokenPart(queue)
 }
 
 // a spoken part ended: play the next one, wait for it, or finish the queue
 function handleSpokenPartEnded(queue: SpokenAnswerQueue): void {
-	queue.isSpokenPartActive = false
+	// retire the part's callbacks while the next one waits for audio or a resume
+	spokenPartPlayCount += 1
+	queue.spokenPartLoadState = "waiting"
 	void playNextSpokenPart()
 }
 
-// drop the queue, report a queue that never played, tell the end listeners, and show the podcast episode on the lock
-// screen again
+// release the player before completion listeners can reopen the microphone
 function endSpokenAnswer({
 	isPlayedToEnd,
 	isMediaSessionPause = false,
@@ -355,6 +413,7 @@ function endSpokenAnswer({
 	// drop the queue and stop the player first, so a listener that reopens the mic finds nothing playing
 	const endedQueue = spokenAnswer
 	spokenAnswer = null
+	cancelPendingSpokenAudio()
 	spokenPartPlayCount += 1
 	spokenAnswerPlayer?.stop()
 	publish()

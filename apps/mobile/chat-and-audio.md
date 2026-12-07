@@ -189,8 +189,10 @@ the notice store. The app supplies the platform pieces:
   recording, which the hardware check reads to set `NATIVE_SILENCE_THRESHOLD_SETTINGS`.
 - `voiceAudioMode.ts` is the one audio mode the podcast player and the recorder share, with the microphone allowed only
   while a recording runs, so spoken answers and podcast episodes play on the playback category over Bluetooth.
-- `spokenAnswerAudio.ts` plays each spoken part from a `spoken-part-*` cache file, deletes it once the part ends or
-  stops, reads a system stop from `playing: false`, and names the host on the lock screen.
+- `spokenAnswerAudio.ts` plays a chat reply, Topic scan note or Topic finding note one part at a time.
+  Visitors can play public Topic scan notes and Topic finding notes. Replay restarts the passage from its first part.
+  Pause keeps the current `spoken-part-*` file and position for Resume. Completion, replacement and system
+  interruptions release the file.
 - `voiceCacheFiles.ts` writes those files and sweeps every `spoken-part-*` and `voice-recording-*` file. Each file, like
   each picked copy, is deleted through `cacheFiles.ts`'s `deleteCacheFile`.
 - `components/chat/SpokenAnswerAudio.tsx`, beside `PodcastEpisodeAudio` in the root layout and restarted for each user
@@ -204,9 +206,9 @@ the notice store. The app supplies the platform pieces:
 - `voiceSession.ts` is the voice's part of the session exit: a podcast question ends without resuming the podcast
   episode, recordings end and the answer stops at once, and an accepted sign-out drops the spoken audio from memory.
 - `components/chat/chatNotice.ts` is the chat's alert, the app's counterpart of the web's transient toast.
-- `components/chat/MicButton.tsx`, `RecordingBar.tsx`, and `SpokenAnswerButton.tsx` are the web's controls of the same
+- `components/chat/MicButton.tsx`, `RecordingBar.tsx`, and `SpeechPlaybackButton.tsx` are the web's controls of the same
   names. The mic takes `ChatComposer`'s send slot, the bar its recording bar slot, and the play button sits beside the
-  copy button in the `ChatTurnBlock` and `ChatRoomMessageBubble` footers. `SpokenAnswerControl` draws the play button
+  copy button in the `ChatTurnBlock` and `ChatRoomMessageBubble` footers. `SpeechPlaybackControl` draws the play button
   for a state, which its stories render. `voiceRecordingStoryFixtures.ts` is the stories' voice recording.
 - `components/podcast/PodcastEpisodeQuestionControls.tsx` is the web's podcast mic and stop. The dock's controls show
   the stop in the skips' place while a question runs and the mic beside it, the card's controls add the mic after the

@@ -113,6 +113,31 @@ test("a played part plays from its cache file and deletes it once it ends", asyn
 	expect(spokenAnswerAudio.deletedFileNames).toEqual([fileName])
 })
 
+test("a button pause retains the native source and file until the resumed part ends", async () => {
+	// hold playback even if the pause arrives during the file write
+	const audio = toFakeSpokenAnswerAudio()
+	const callbacks = toSpokenPartPlayCallbacks()
+	const loading = audio.adapter.play({ bytes: new Uint8Array([1]), type: "audio/mpeg" }, callbacks)
+	audio.adapter.pause()
+	await loading
+	expect(audio.player.play).not.toHaveBeenCalled()
+	await audio.adapter.resume()
+	audio.send({})
+
+	// a deliberate pause and a delayed status leave the same part loaded
+	audio.adapter.pause()
+	audio.send({ playing: false })
+	expect(callbacks.reports).toEqual(["playing"])
+	expect(audio.deletedFileNames).toEqual([])
+	await audio.adapter.resume()
+	audio.send({ playing: false })
+	audio.send({})
+	audio.send({ playing: false, didJustFinish: true })
+	expect(callbacks.reports).toEqual(["playing", "playing", "ended"])
+	expect(audio.player.replace).toHaveBeenCalledTimes(1)
+	expect(audio.deletedFileNames).toEqual(audio.writtenFileNames)
+})
+
 test("a system stop reports the pause, and the app's stop deletes the file and gives the lock screen back", async () => {
 	// a part the system pauses mid-part
 	const spokenAnswerAudio = toFakeSpokenAnswerAudio()

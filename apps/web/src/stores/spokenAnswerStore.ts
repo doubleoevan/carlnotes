@@ -18,6 +18,19 @@ export function registerSpokenAnswerAudio(audioElement: HTMLAudioElement): () =>
 	// are ignored
 	let spokenPartPlayCallbacks: SpokenPartPlayCallbacks | null = null
 	let spokenPartObjectUrl: string | null = null
+	let pauseCount = 0
+
+	// a tap can interrupt play() before the browser resolves its promise, even across a quick resume
+	const playCurrentPart = async (): Promise<void> => {
+		const pauseCountAtPlayStart = pauseCount
+		try {
+			await audioElement.play()
+		} catch (error) {
+			if (pauseCount === pauseCountAtPlayStart || !(error instanceof DOMException && error.name === "AbortError")) {
+				throw error
+			}
+		}
+	}
 
 	// free the blob url of the spoken part that played
 	const revokeSpokenPartObjectUrl = (): void => {
@@ -56,8 +69,14 @@ export function registerSpokenAnswerAudio(audioElement: HTMLAudioElement): () =>
 			spokenPartObjectUrl = URL.createObjectURL(spokenPartBlob)
 			spokenPartPlayCallbacks = callbacks
 			audioElement.src = spokenPartObjectUrl
-			return audioElement.play()
+			return playCurrentPart()
 		},
+		// retain the blob and the playback position across button taps
+		pause: () => {
+			pauseCount += 1
+			audioElement.pause()
+		},
+		resume: playCurrentPart,
 		// name the host on the lock screen, with its play and pause controls stopping the spoken answer
 		showSpeaker: (metadata) => {
 			if (!isMediaSessionAvailable()) {

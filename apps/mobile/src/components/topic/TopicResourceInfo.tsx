@@ -7,14 +7,17 @@ import { toPlainText } from "@carlnotes/contracts/spokenText"
 import { toOneLineText } from "@carlnotes/contracts/text"
 import { useFindingTopic } from "@carlnotes/core/hooks/useFindingTopic"
 import { useSubjectReportFlag } from "@carlnotes/core/hooks/useSubjectReport"
+import { useTopicFindingNotePlayback } from "@carlnotes/core/hooks/useTopicScanNotePlayback"
 import { toDateLabel } from "@carlnotes/core/lib/labels"
+import { EMPTY_TOPIC_FINDING_NOTE, TOPIC_NOTE_LABEL } from "@carlnotes/core/lib/topicFindingCopy"
 import { isFindingRatedDown } from "@carlnotes/core/lib/topicFindingFilters"
-import { toNotesMarkdown } from "@carlnotes/core/lib/topicScanRecap"
+import { toNotesMarkdown, toTopicFindingNoteMarkdownOptions } from "@carlnotes/core/lib/topicScanRecap"
 import { togglePodcastEpisodeFindingPlayback } from "@carlnotes/core/stores/podcastEpisodePlayActions"
 import { Bookmark, Check, Circle, ExternalLink, Flag } from "lucide-react-native"
 import { Text, View } from "react-native"
 import { toActiveIconProps } from "@/activeIconProps"
 import { CoffeeLoading } from "@/components/branding/CoffeeLoading"
+import { SpeechPlaybackButton } from "@/components/chat/SpeechPlaybackButton"
 import { AnchorLink } from "@/components/common/AnchorLink"
 import { ReportIssueDialog } from "@/components/common/ReportIssueDialog"
 import { ScrollBox } from "@/components/common/ScrollBox"
@@ -63,13 +66,7 @@ export function TopicResourceInfo(props: TopicResourceInfoProps) {
 		})
 		handleOpen()
 	}
-	const markdown = toNotesMarkdown({
-		topicId: topic.id,
-		topicName: topic.name,
-		prompt: topic.prompt,
-		note: `[${resource.title ?? resource.url}](${resource.url})\n\n${resource.relevanceExplanation}`,
-		origin: SITE_URL,
-	})
+	const markdown = toNotesMarkdown({ ...toTopicFindingNoteMarkdownOptions(topic, resource), origin: SITE_URL })
 	return (
 		<Sheet title="Topic Finding" triggerRef={triggerRef} onClose={onClose}>
 			{/* the source title and metadata */}
@@ -107,16 +104,14 @@ export function TopicResourceInfo(props: TopicResourceInfoProps) {
 			</View>
 			<FindingLinkPreview findingId={resource.findingId} linkPreview={props.linkPreview} onOpen={handleOpen} />
 			{/* keep actions in reach below the same bounded notes as the web */}
-			<Text style={toTypeRoleStyle("sectionLabel")} className="mb-1 text-muted-foreground">
-				{"Carl's notes"}
-			</Text>
+			<TopicFindingNoteLabel topicId={topic.id} topicFinding={resource} isSignedIn={isSignedIn} />
 			<ScrollBox
 				scrollToTopOn={resource.findingId}
 				copyMarkdown={markdown}
 				actions={<ShareMarkdownButton markdown={markdown} />}
 			>
 				<Text selectable style={toTypeRoleStyle("body")} className="text-popover-foreground">
-					{toPlainText(resource.relevanceExplanation) || "No notes yet."}
+					{toPlainText(resource.relevanceExplanation) || EMPTY_TOPIC_FINDING_NOTE}
 				</Text>
 			</ScrollBox>
 			{/* the topic the finding belongs to with its byline, then a divider */}
@@ -292,6 +287,27 @@ function FindingActions({ resource, topic, topicFeedHandlers, isPending }: Topic
 					Saving…
 				</Text>
 			) : null}
+		</View>
+	)
+}
+
+// keep playback separate from the title link and the copy and share actions
+function TopicFindingNoteLabel({
+	topicId,
+	topicFinding,
+	isSignedIn,
+}: {
+	topicId: string
+	topicFinding: TopicResourceInfoProps["resource"]
+	isSignedIn: boolean
+}) {
+	const topicFindingNotePlayback = useTopicFindingNotePlayback(topicId, topicFinding, isSignedIn)
+	return (
+		<View className="mb-1 flex-row items-center gap-1">
+			<Text style={toTypeRoleStyle("sectionLabel")} className="text-muted-foreground">
+				{TOPIC_NOTE_LABEL}
+			</Text>
+			{topicFindingNotePlayback && <SpeechPlaybackButton {...topicFindingNotePlayback} />}
 		</View>
 	)
 }

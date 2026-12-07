@@ -1,7 +1,4 @@
-// the voice routes: whether the user's spoken questions are allowed, paused, or stopped by a spent budget, a spoken
-// question's transcription, one spoken part of a reply as speech in the voice of the speaker who gave it, and the
-// spoken events. each but the first names its chat page in the request. a model call is checked under that page's chat
-// turn gate, and an event under the page's access alone
+// Chat requests use the signed-in page’s access and budget. Visitor speech verifies a published passage separately.
 
 import { SPOKEN_QUESTIONS_PAUSED_ERROR, type SpokenQuestionsState } from "@carlnotes/contracts/chat"
 import {
@@ -20,6 +17,7 @@ import { reserveUserSpend, type SpendReservationKind } from "@carlnotes/models/s
 import { MAX_TRANSCRIPTION_DOLLARS, transcodeRecording, transcribeRecording } from "@carlnotes/models/transcription"
 import { trackEvent } from "@carlnotes/server/analytics"
 import { reportError } from "@carlnotes/server/monitoring"
+import { isVoiceChatConfigured } from "@carlnotes/server/voiceChat"
 import { zValidator } from "@hono/zod-validator"
 import { type Context, Hono } from "hono"
 import { loadMonthlyBudgetCutoffStatus } from "../authorization"
@@ -30,13 +28,15 @@ import { toChatKind } from "./chatPages"
 import { type RecordChatSpendRowOptions, recordChatSpendRow, type VoiceSpendChatTurnKind } from "./chatSpendRows"
 import { toChatRejection } from "./chatTurnAuthorization"
 import { chatSignedOutRejection } from "./privateChat"
+import { publicTopicSpeechRoute } from "./publicTopicSpeechRoute"
 import {
 	authorizeVoiceChatPage,
 	authorizeVoiceChatPageAccess,
 	type VoiceChatPageAuthorization,
 } from "./voiceAuthorization"
 
-// the paths of the spoken questions, the transcription, the speech, and the spoken events routes, after the /api base
+// voice routes below the /api base
+export const VOICE_CHAT_CONFIGURATION_PATH = "/chat/voice-config"
 export const SPOKEN_QUESTIONS_PATH = "/chat/spoken-questions"
 export const VOICE_TRANSCRIPTION_PATH = "/chat/transcription"
 export const VOICE_SPEECH_PATH = "/chat/speech"
@@ -207,9 +207,11 @@ function toSpokenEventProperties(event: SpokenEventPayload["event"]): Record<str
 	}
 }
 
-// the voice routes. a visitor is rejected before any body is read, each model call's page answers as its chat turn
-// would, and an event's page answers by its access alone
+// Only published Topic speech and the configuration flag are available to visitors.
 export const voiceRoute = new Hono<AppEnv>()
+	.route("/", publicTopicSpeechRoute)
+	// let Topic summaries check voice availability without loading a private conversation
+	.get(VOICE_CHAT_CONFIGURATION_PATH, (context) => context.json({ isVoiceChatConfigured: isVoiceChatConfigured() }))
 	.get(SPOKEN_QUESTIONS_PATH, async (context) => {
 		// reject a signed-out visitor
 		const userId = currentUser(context)

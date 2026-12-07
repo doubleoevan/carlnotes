@@ -1,15 +1,19 @@
-// a topic finding's link preview, Carl's notes, the sender's private annotation, and the stats
+// a topic finding's link preview, the Topic finding note, the sender's private annotation, and the stats
 
 import type { TopicFinding } from "@carlnotes/contracts/findings"
 import type { PodcastEpisode } from "@carlnotes/contracts/podcast"
 import { toTopicPath } from "@carlnotes/contracts/seo"
 import { useFindingLinkPreview } from "@carlnotes/core/hooks/useFindingLinkPreview"
 import { type FindingTopicFields, useFindingTopic } from "@carlnotes/core/hooks/useFindingTopic"
+import { useTopicFindingNotePlayback } from "@carlnotes/core/hooks/useTopicScanNotePlayback"
 import { toDateLabel } from "@carlnotes/core/lib/labels"
+import { EMPTY_TOPIC_FINDING_NOTE, TOPIC_NOTE_LABEL } from "@carlnotes/core/lib/topicFindingCopy"
+import { toTopicFindingNoteMarkdownOptions } from "@carlnotes/core/lib/topicScanRecap"
 import { togglePodcastEpisodeFindingPlayback } from "@carlnotes/core/stores/podcastEpisodePlayActions"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { useContext } from "react"
 import { CoffeeLoading } from "@/components/branding/CoffeeLoading"
+import { SpeechPlaybackButton } from "@/components/chat/SpeechPlaybackButton"
 import { AnchorLink, LinkOpenerContext } from "@/components/common/AnchorLink"
 import { LinkPreviewCard } from "@/components/common/LinkPreviewCard"
 import { LinkPreviewLoading } from "@/components/common/LinkPreviewLoading"
@@ -23,40 +27,39 @@ import type { TopicResourceInfoTopic } from "./TopicResourceInfo"
 import { toNotesMarkdown } from "./TopicScanRecap"
 
 /**
- * A topic finding's link preview, Carl's notes in a scroll box, the sender's private annotation, its topic linked
+ * A topic finding's link preview, the Topic finding note in a scroll box, the sender's private annotation, its topic linked
  * with its image and byline, and its stats.
  * An embedded host's frame reaches no api of its own, so it shows no link preview.
  */
 export function TopicFindingDetails({
 	resource,
 	topic,
+	isSignedIn = false,
 	personalAnnotation,
 	podcastEpisode,
 }: {
 	resource: TopicFinding
 	topic: TopicResourceInfoTopic
+	isSignedIn?: boolean
 	// the sender's private annotation on this finding, only ever in an MCP view
 	personalAnnotation?: string
 	// the topic's latest podcast episode, whose play button follows the topic's name
 	podcastEpisode?: PodcastEpisode | null
 }) {
+	// the embedded host has no audio player
 	const isInHost = useContext(LinkOpenerContext) !== null
 	return (
 		<>
-			{/* the linked page's link preview card, right above Carl's notes */}
+			{/* the linked page's link preview card, right above the Topic finding note */}
 			{!isInHost && <FindingLinkPreview key={resource.findingId} findingId={resource.findingId} />}
 
 			{/* the AI explanation of why this resource is relevant, in a scroll box so a long note stays contained */}
-			<div className={cn(SECTION_LABEL_CLASS, "mb-1")}>{"Carl's notes"}</div>
-			<ScrollBox
-				copyMarkdown={toNotesMarkdown({
-					topicId: topic.id,
-					topicName: topic.name,
-					prompt: topic.prompt,
-					note: `[${resource.title ?? resource.url}](${resource.url})\n\n${resource.relevanceExplanation}`,
-				})}
-			>
-				<p>{resource.relevanceExplanation || "No notes yet."}</p>
+			<div className="mb-1 flex items-center gap-1">
+				<span className={SECTION_LABEL_CLASS}>{TOPIC_NOTE_LABEL}</span>
+				{!isInHost && <TopicFindingNotePlayback topicId={topic.id} topicFinding={resource} isSignedIn={isSignedIn} />}
+			</div>
+			<ScrollBox copyMarkdown={toNotesMarkdown(toTopicFindingNoteMarkdownOptions(topic, resource))}>
+				<p>{resource.relevanceExplanation || EMPTY_TOPIC_FINDING_NOTE}</p>
 			</ScrollBox>
 			{/* the sender's private annotation, which no other caller's result holds */}
 			{personalAnnotation && (
@@ -76,6 +79,20 @@ export function TopicFindingDetails({
 			<TopicFindingStats fetchedAt={resource.fetchedAt} viewCount={resource.viewCount} />
 		</>
 	)
+}
+
+// subscribe only while this popup is open
+function TopicFindingNotePlayback({
+	topicId,
+	topicFinding,
+	isSignedIn,
+}: {
+	topicId: string
+	topicFinding: TopicFinding
+	isSignedIn: boolean
+}) {
+	const topicFindingNotePlayback = useTopicFindingNotePlayback(topicId, topicFinding, isSignedIn)
+	return topicFindingNotePlayback && <SpeechPlaybackButton {...topicFindingNotePlayback} />
 }
 
 // the finding's topic over a divider. an embedded host shows the fields the caller passed, and a page reads the byline

@@ -1,9 +1,14 @@
 // the voice chat client: whether spoken questions are allowed, the transcription post, a spoken answer's audio, and the
 // spoken events. each uses fetch. a multipart body and a binary response do not fit the typed hono client
-import { SPOKEN_QUESTIONS_PAUSED_ERROR, type SpokenQuestionsState } from "@carlnotes/contracts/chat"
+import {
+	type PublicTopicSpeechPayload,
+	SPOKEN_QUESTIONS_PAUSED_ERROR,
+	type SpokenQuestionsState,
+	voiceChatConfiguration,
+} from "@carlnotes/contracts/chat"
 import type { ConversationChatTurnKind } from "@carlnotes/contracts/enums"
 import type { SpokenAnswerPayload, SpokenEventPayload, VoiceChatPage } from "@carlnotes/contracts/payloads"
-import { appendNativeFilePart, fetchApi, type NativeFilePart, readApiErrorMessage } from "./apiClient"
+import { appendNativeFilePart, fetchApi, type NativeFilePart, readApiErrorMessage, readPageResponse } from "./apiClient"
 import { type ChatPage, type ChatRejection, toChatRejection } from "./chatClient"
 
 // the longest wait before the one retry of a 503 or a network failure, and the wait if the response named none
@@ -103,6 +108,18 @@ export async function sendTranscription({
 }
 
 /**
+ * Reads the voice gate for views that have no chat conversation.
+ */
+export async function fetchVoiceChatConfiguration(): Promise<boolean> {
+	const configuration = await readPageResponse(
+		voiceChatConfiguration,
+		fetchApi("/api/chat/voice-config"),
+		"Voice configuration",
+	)
+	return configuration.isVoiceChatConfigured
+}
+
+/**
  * Returns whether the user's spoken questions are allowed, paused by the spoken questions cutoff, or stopped by a spent
  * budget, and allowed if the read fails.
  */
@@ -128,24 +145,41 @@ export function toRecordingFileName(mimeType: string): string {
  * Fetches the audio of one spoken part of carl's answer, read as the platform plays it, or the rejection a failed
  * status or a failed request means.
  */
-export async function fetchSpokenAnswerAudio({
-	page,
-	text,
-	speaker,
-}: SpokenAnswerPayload): Promise<SpokenPartAudio | ChatRejection> {
-	// a failed status is a rejection, and a request that never arrived is a failure
+export async function fetchSpokenAnswerAudio(
+	payload: SpokenAnswerPayload,
+	signal?: AbortSignal,
+): Promise<SpokenPartAudio | ChatRejection> {
+	return fetchSpeech("/api/chat/speech", payload, signal)
+}
+
+/** Requests a matching part of a public Topic scan note or Topic finding note. */
+export function fetchPublicTopicSpeech(
+	payload: PublicTopicSpeechPayload,
+	signal?: AbortSignal,
+): Promise<SpokenPartAudio | ChatRejection> {
+	return fetchSpeech("/api/chat/public-topic-speech", payload, signal)
+}
+
+// Both routes return the same audio format and allow one transient retry.
+async function fetchSpeech(
+	path: string,
+	payload: SpokenAnswerPayload | PublicTopicSpeechPayload,
+	signal?: AbortSignal,
+): Promise<SpokenPartAudio | ChatRejection> {
 	try {
-		const response = await fetchWithOneRetry("/api/chat/speech", {
+		const response = await fetchWithOneRetry(path, {
+			signal,
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ page, text, speaker }),
+			body: JSON.stringify(payload),
 		})
 		return response.ok
 			? await readSpokenPartAudio(response)
 			: toChatRejection(response.status, await readApiErrorMessage(response))
 	} catch (error) {
-		// the network's own failure
-		console.error("spoken answer audio failed", error)
+		if (!signal?.aborted) {
+			console.error("spoken answer audio failed", error)
+		}
 		return "failed"
 	}
 }
@@ -155,6 +189,7 @@ export async function fetchSpokenAnswerAudio({
 async function fetchWithOneRetry(path: string, init: RequestInit): Promise<Response> {
 	// the first attempt, with a network failure read as no response
 	const firstResponse = await fetchApi(path, init).catch((error: unknown) => {
+		init.signal?.throwIfAborted()
 		console.error("voice request failed, retrying", error)
 		return null
 	})
@@ -164,6 +199,8 @@ async function fetchWithOneRetry(path: string, init: RequestInit): Promise<Respo
 
 	// wait as long as the response asked, then try once more
 	await new Promise((resolve) => setTimeout(resolve, toRetryDelayMs(firstResponse)))
+	// a new session must never retry a previous user's speech request
+	init.signal?.throwIfAborted()
 	return fetchApi(path, init)
 }
 

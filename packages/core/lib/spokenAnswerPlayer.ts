@@ -24,6 +24,9 @@ export type SpokenAnswerPlayerAdapter = {
 	unlock: () => void
 	// play one spoken part's audio. a play the platform denies rejects
 	play: (spokenPartAudio: SpokenPartAudio, callbacks: SpokenPartPlayCallbacks) => Promise<void>
+	// keep the current audio and its position until play resumes or the queue stops
+	pause: () => void
+	resume: () => Promise<void>
 	// name the host on the lock screen while the spoken part plays
 	showSpeaker: (speakerMetadata: SpokenAnswerSpeakerMetadata) => void
 	// stop the spoken part, release its audio, and give the lock screen back

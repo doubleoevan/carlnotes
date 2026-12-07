@@ -187,13 +187,15 @@ the app's analytics adapter, which never receives the text, and hands the app th
 attachment state, the topic draft state, and the notice remain injected app extensions. `useVoiceRecording` is the recording's state machine from the mic tap to the transcript over the app's
 recorder adapter, with listen mode in `useListenMode`, which reopens the mic on the tap's session once Carl finishes his
 spoken answer, and `useChatRoomSpokenAnswer`, which `useChatRoom` calls, speaks Carl's reply to this device's spoken
-room message, once. `useSpokenAnswerButton` is the play button's state and its tap, and
-`usePodcastEpisodeQuestionButton` the podcast player mic's state and its tap. The `useVoiceRecording` and
+room message, once. `useSpeechPlaybackButton` handles Play, Pause, Resume and Replay for replies and Topic summaries.
+`useTopicScanNotePlayback` shares the voice setting and identifies the Topic scan note and each Topic finding note.
+`usePodcastEpisodeQuestionButton` handles the podcast player mic. The `useVoiceRecording` and
 `useListenMode` tests run in `apps/web/src/components/chat/sharedVoiceHooks.test.tsx` on the web's hook harness, with
 the notices they collect and the wait for the spoken answer queue in `stores/voiceTestFixtures.ts`. The poll tests in
 core and on the web share the read settle and the fake clock's advance by poll intervals in `lib/pollTestFixtures.ts`.
+`stores/spokenAnswerTestFixtures.ts` supplies the test player, speech responses and completion events.
 `useChatRoomSpokenAnswer.test.ts` sits beside its hook, and the button hooks are tested through each app's
-`SpokenAnswerButton` and `PodcastEpisodeQuestionControls` tests.
+`SpeechPlaybackButton` and `PodcastEpisodeQuestionControls` tests.
 `useEditableTopicDraft` reads authoritative settings and overlays proposed changes.
 `hooks/useChatAttachments` owns a draft's attachment list, the per-question and keep limits, room mode (nothing kept),
 and the kept-file delete. Each app supplies how it reads its own files and shows a line. `lib/chatAttachmentRules`

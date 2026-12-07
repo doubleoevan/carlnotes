@@ -3,13 +3,14 @@ import type { ComponentType, ReactNode } from "react"
 
 export type TopicInfoSectionProps = {
 	label: string
+	labelAction?: ReactNode
 	children: ReactNode
 	className?: string
 	isFirst?: boolean
 }
 export type TopicInfoSectionElements = {
 	Row: ComponentType<{ children: ReactNode; className: string }>
-	Label: ComponentType<{ children: ReactNode }>
+	Label: ComponentType<{ children: ReactNode; action?: ReactNode }>
 	Content: ComponentType<{ children: ReactNode }>
 }
 
@@ -18,6 +19,7 @@ export type TopicInfoSectionElements = {
  */
 export function TopicInfoSection({
 	label,
+	labelAction,
 	children,
 	className,
 	isFirst = false,
@@ -26,7 +28,7 @@ export function TopicInfoSection({
 	return (
 		<elements.Row className={cn("py-3 first:pt-0 last:pb-0", isFirst && "pt-0", className)}>
 			{/* the section label stays separate from its body */}
-			<elements.Label>{label}</elements.Label>
+			<elements.Label action={labelAction}>{label}</elements.Label>
 			<elements.Content>{children}</elements.Content>
 		</elements.Row>
 	)

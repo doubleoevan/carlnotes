@@ -1,5 +1,7 @@
+import { authClient } from "@carlnotes/client/authClient"
 import { PLANS_PATH, PURCHASE_COPY } from "@carlnotes/contracts/plans"
 import { CHAT_REJECTION_COPY } from "@carlnotes/core/lib/chatRejectionCopy"
+import { clearSpokenAnswers } from "@carlnotes/core/stores/spokenAnswerStore"
 import { registerVoiceNotices } from "@carlnotes/core/stores/voiceNoticeStore"
 import { useEffect, useRef } from "react"
 import { toast } from "sonner"
@@ -9,9 +11,21 @@ import { registerSpokenAnswerAudio } from "@/stores/spokenAnswerStore"
  * The audio element that the hosts' spoken answers play through, and the toasts that show the voice notices.
  */
 export function SpokenAnswerAudio() {
-	// register the audio element with the spoken answer store
+	// another tab may end the session while this page still holds a paused private reply
+	const { data: session } = authClient().useSession()
+	const userId = session?.user.id
 	const audioRef = useRef<HTMLAudioElement>(null)
-	useEffect(() => (audioRef.current ? registerSpokenAnswerAudio(audioRef.current) : undefined), [])
+	// biome-ignore lint/correctness/useExhaustiveDependencies: changing accounts must discard the previous audio and player
+	useEffect(() => {
+		if (!audioRef.current) {
+			return
+		}
+		const unregisterSpokenAnswerAudio = registerSpokenAnswerAudio(audioRef.current)
+		return () => {
+			clearSpokenAnswers()
+			unregisterSpokenAnswerAudio()
+		}
+	}, [userId])
 
 	// register the voice notices as toasts, and the spent budget's toast with the plans link
 	useEffect(

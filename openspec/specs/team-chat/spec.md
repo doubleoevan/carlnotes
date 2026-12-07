@@ -142,8 +142,8 @@ The Coffee talk panel SHALL keep its docked width, with the expand toggle as the
 column limited so a line of text stays in a comfortable reading range. A substantially wider docked panel was tried and
 rejected for covering too much of the page.
 
-No message SHALL show a mic mark, whether a member spoke it or Carl did. Every Carl message SHALL show a play button
-that speaks it from the start and becomes stop while it plays, through the same component in both rooms.
+No message SHALL show a mic mark, whether a member spoke it or Carl did. When voice is available, every Carl message SHALL use the same playback control in both rooms.
+The button SHALL offer Play before playback, Pause and Replay while speaking and Resume while paused.
 
 #### Scenario: Consecutive messages keep their author
 
@@ -170,6 +170,17 @@ that speaks it from the start and becomes stop while it plays, through the same 
 #### Scenario: A spoken exchange shows no mark
 - **WHEN** a spoken message and Carl's reply to it render
 - **THEN** neither shows a mic icon, and Carl's bubble shows play
+
+#### Scenario: Replay a room reply
+
+- **WHEN** a reader taps Replay beside Pause in either room
+- **THEN** Carl starts that message again from the beginning
+
+#### Scenario: Resume a room reply
+
+- **WHEN** a user plays Carl's reply in either room, pauses it and taps Resume
+- **THEN** Carl continues at the paused position and the user's own message has no playback button
+- **AND** the control stays beside Copy and never shows Stop
 
 ### Requirement: Shared files belong to the room
 

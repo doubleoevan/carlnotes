@@ -2,7 +2,8 @@ import type { TopicFinding } from "@carlnotes/contracts/findings"
 import { isBudgetError } from "@carlnotes/contracts/scanFailure"
 import type { ScanSourceResults } from "@carlnotes/contracts/scanSourceResults"
 import { toTopicPath } from "@carlnotes/contracts/seo"
-import type { TopicScan } from "@carlnotes/contracts/topics"
+import type { TopicDetails, TopicScan } from "@carlnotes/contracts/topics"
+import { TOPIC_NOTE_LABEL } from "./topicFindingCopy"
 
 // the fields a scan recap popover reads, shared by the topic page's scan history and the Activity subtable
 export type ScanRecapFields = {
@@ -69,4 +70,44 @@ export function toNotesMarkdown({
 			`${index + 1}. [${finding.title ?? finding.url}](${finding.url}) — ${finding.relevanceExplanation}`,
 	)
 	return [title, prompt, note, findingLines.join("\n")].filter(Boolean).join("\n\n")
+}
+
+/**
+ * Only URLs already present in the ranked Topic Findings may become links.
+ */
+export function toTopicFindingUrls(topic: Pick<TopicDetails, "findings">): ReadonlySet<string> {
+	return new Set(topic.findings.map((topicFinding) => topicFinding.url))
+}
+
+/**
+ * Names the section even if the scan kept no Topic Findings.
+ */
+export function toTopicScanNoteLabel(topicFindingCount: number): string {
+	return topicFindingCount > 0 ? `Carl's Top ${topicFindingCount}` : TOPIC_NOTE_LABEL
+}
+
+/** Includes the prompt and ranked Topic Findings when copying the entire scan note. */
+export function toTopicScanNoteMarkdownOptions(
+	topic: Pick<TopicDetails, "id" | "name" | "prompt" | "scanSummary" | "findings">,
+): Parameters<typeof toNotesMarkdown>[0] {
+	return {
+		topicId: topic.id,
+		topicName: topic.name,
+		prompt: topic.prompt,
+		note: topic.scanSummary,
+		findings: topic.findings,
+	}
+}
+
+/** Includes just the selected link and explanation beside the Topic prompt. */
+export function toTopicFindingNoteMarkdownOptions(
+	topic: Pick<TopicDetails, "id" | "name" | "prompt">,
+	topicFinding: TopicFinding,
+): Parameters<typeof toNotesMarkdown>[0] {
+	return {
+		topicId: topic.id,
+		topicName: topic.name,
+		prompt: topic.prompt,
+		note: `[${topicFinding.title ?? topicFinding.url}](${topicFinding.url})\n\n${topicFinding.relevanceExplanation}`,
+	}
 }

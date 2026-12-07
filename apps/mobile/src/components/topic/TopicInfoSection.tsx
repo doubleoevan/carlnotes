@@ -9,10 +9,13 @@ import { toTypeRoleStyle } from "@/typeRoleStyles"
 // native labels use the same Nightshift type role as the browser
 const ELEMENTS: TopicInfoSectionElements = {
 	Row: ({ children, className }) => <View className={className}>{children}</View>,
-	Label: ({ children }) => (
-		<Text style={toTypeRoleStyle("sectionLabel")} className="text-muted-foreground">
-			{children}
-		</Text>
+	Label: ({ children, action }) => (
+		<View className="flex-row items-center gap-1">
+			<Text style={toTypeRoleStyle("sectionLabel")} className="shrink text-muted-foreground">
+				{children}
+			</Text>
+			{action}
+		</View>
 	),
 	Content: ({ children }) => <View className="mt-1">{children}</View>,
 }

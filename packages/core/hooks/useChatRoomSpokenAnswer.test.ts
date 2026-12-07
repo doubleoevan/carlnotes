@@ -32,6 +32,8 @@ function stubVoiceRoutes(): VoiceRouteRecord {
 	cleanups.push(
 		registerSpokenAnswerPlayer({
 			unlock: () => {},
+			pause: () => {},
+			resume: async () => {},
 			play: (_audio, callbacks) => {
 				voiceRouteRecord.playedSpokenPartCount += 1
 				setTimeout(() => {

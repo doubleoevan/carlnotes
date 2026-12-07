@@ -28,7 +28,7 @@ import { ChatMarkdown } from "./ChatMarkdown"
 import { ChatVideo, CopyButton, ModelThinkingBubble, toTimeAgoLabel } from "./ChatMessageParts"
 import type { ChatTurn } from "./chatTurns"
 import { PodcastEpisodeChapterTag } from "./PodcastEpisodeChapterTag"
-import { SpokenAnswerButton } from "./SpokenAnswerButton"
+import { SpeechPlaybackButton } from "./SpeechPlaybackButton"
 import { TopicPostTag } from "./TopicPostTag"
 
 export type { ChatMessageAuthor } from "@carlnotes/core/components/ChatTurnBlock"
@@ -193,7 +193,7 @@ function AnswerFooter({
 			<div className="flex items-center gap-0.5">
 				<CopyButton text={chatTurn.answer} />
 				{voiceChatPage && (
-					<SpokenAnswerButton
+					<SpeechPlaybackButton
 						spokenAnswerKey={chatTurn.spokenAnswerKey}
 						page={voiceChatPage}
 						text={chatTurn.answer}

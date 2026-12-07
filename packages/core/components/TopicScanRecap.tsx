@@ -17,33 +17,33 @@ type ScanRecapFooterProps = { duration: string | null; costLabel: string | null 
 export type TopicScanRecapComponents = {
 	ScrollBox: ComponentType<{ children: ReactNode; copyMarkdown?: string }>
 	SafeNoteText: ComponentType<SafeNoteTextProps>
-	FindingList: ComponentType<{ findings: TopicFinding[] }>
+	TopicFindingList: ComponentType<{ topicFindings: TopicFinding[] }>
 	SourceResultsChart: ComponentType<SourceResultsChartProps>
 	Placeholder: ComponentType<{ children: ReactNode }>
 	Footer: ComponentType<ScanRecapFooterProps>
 }
 
 /**
- * Renders the diary note, Findings, Source footnotes, and permitted duration and cost in their shared order.
+ * Renders the diary note, Topic Findings, Source footnotes, and permitted duration and cost in their shared order.
  */
 export function TopicScanRecap({
 	scan,
 	allowedUrls,
-	findings,
+	findings: topicFindings,
 	copyMarkdown,
 	sourceRemoval,
-	components: { ScrollBox, SafeNoteText, FindingList, SourceResultsChart, Placeholder, Footer },
+	components: { ScrollBox, SafeNoteText, TopicFindingList, SourceResultsChart, Placeholder, Footer },
 }: TopicScanRecapProps & { components: TopicScanRecapComponents }) {
 	// show final spend only when the scan has settled and the api supplied it
 	const duration = toDurationLabel(durationMsBetween(scan.startedAt, scan.finishedAt))
 	const costLabel = scan.status !== "running" && scan.costDollars !== null ? toDollarLabel(scan.costDollars) : null
 	return (
 		<>
-			{/* bound the note and Findings together */}
+			{/* bound the note and Topic Findings together */}
 			{scan.scanSummary ? (
 				<ScrollBox copyMarkdown={copyMarkdown}>
 					<SafeNoteText note={scan.scanSummary} allowedUrls={allowedUrls} />
-					{findings && findings.length > 0 && <FindingList findings={findings} />}
+					{topicFindings && topicFindings.length > 0 && <TopicFindingList topicFindings={topicFindings} />}
 				</ScrollBox>
 			) : (
 				<Placeholder>{toScanRecapPlaceholder(scan)}</Placeholder>

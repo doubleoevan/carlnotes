@@ -89,6 +89,7 @@ export function toSpokenAnswerPlayerAdapter({ player, writeSpokenPartFile }: ToS
 	let spokenPartPlayCallbacks: SpokenPartPlayCallbacks | null = null
 	let spokenPartFile: SpokenPartFile | null = null
 	let hasStartedPlaying = false
+	let isPausedByUser = false
 	let spokenPartCount = 0
 	let playVersion = 0
 	let isLockScreenActive = false
@@ -104,7 +105,7 @@ export function toSpokenAnswerPlayerAdapter({ player, writeSpokenPartFile }: ToS
 	const statusSubscription = player.addListener("playbackStatusUpdate", (status: AudioStatus) => {
 		const callbacks = spokenPartPlayCallbacks
 		const statusEvent = callbacks ? toSpokenPartStatusEvent(status, hasStartedPlaying) : null
-		if (statusEvent === "playing") {
+		if (statusEvent === "playing" && !isPausedByUser) {
 			hasStartedPlaying = true
 			callbacks?.onPlaying()
 			return
@@ -119,7 +120,7 @@ export function toSpokenAnswerPlayerAdapter({ player, writeSpokenPartFile }: ToS
 		}
 
 		// a system stop reports the pause
-		if (statusEvent === "systemStop") {
+		if (statusEvent === "systemStop" && !isPausedByUser) {
 			spokenPartPlayCallbacks = null
 			callbacks?.onSystemPause()
 		}
@@ -148,6 +149,7 @@ export function toSpokenAnswerPlayerAdapter({ player, writeSpokenPartFile }: ToS
 		play: async (spokenPartAudio: SpokenPartAudio, callbacks) => {
 			playVersion += 1
 			const version = playVersion
+			isPausedByUser = false
 			spokenPartPlayCallbacks = null
 			deleteSpokenPartFile()
 
@@ -166,7 +168,22 @@ export function toSpokenAnswerPlayerAdapter({ player, writeSpokenPartFile }: ToS
 			hasStartedPlaying = false
 			spokenPartPlayCallbacks = callbacks
 			player.replace({ uri: file.uri })
-			player.play()
+			if (!isPausedByUser) {
+				player.play()
+			}
+		},
+		// keep the file loaded and distinguish button taps from system interruptions
+		pause: () => {
+			isPausedByUser = true
+			player.pause()
+		},
+		resume: async () => {
+			// wait for a fresh playing status before treating a pause as a system stop
+			hasStartedPlaying = false
+			isPausedByUser = false
+			if (spokenPartFile) {
+				player.play()
+			}
 		},
 		// name the host on the lock screen, with no skips. a rejected update leaves the answer playing
 		showSpeaker: (metadata) => {

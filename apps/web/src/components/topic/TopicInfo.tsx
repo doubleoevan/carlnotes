@@ -7,6 +7,7 @@ import {
 	TopicVideoInfoSection,
 	type TopicVideoInfoSectionElements,
 } from "@carlnotes/core/components/TopicVideoInfoSection"
+import { toTopicFindingUrls } from "@carlnotes/core/lib/topicScanRecap"
 import { toTopicSourceRows } from "@carlnotes/core/lib/topicSources"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { AudioLines, Diamond, Download, ExternalLink, Globe, Link, Lock, Mail, Plug, Puzzle, Rss } from "lucide-react"
@@ -27,14 +28,8 @@ import { TopicImageLink } from "./TopicImageLink"
 import { TopicInfoSection as InfoSection } from "./TopicInfoSection"
 import { TopicPersonalSourcesSection } from "./TopicPersonalSourcesSection"
 import { TopicScanFailure } from "./TopicScanFailure"
-import {
-	type AllowedScanNoteUrls,
-	NumberedTopicFindingList,
-	SafeNoteText,
-	ScrollNote,
-	TopicScanNote,
-	toNotesMarkdown,
-} from "./TopicScanRecap"
+import { TopicScanNoteSection } from "./TopicScanNoteSection"
+import { type AllowedScanNoteUrls, SafeNoteText } from "./TopicScanRecap"
 
 // each source's icon, keyed by the label the line renders. a default source is keyed by its own label instead of its kind
 const SOURCE_ICON: Record<string, SourceIcon> = {
@@ -91,17 +86,6 @@ export function TopicInfo(props: TopicInfoProps) {
 	// the topic, and whether anyone is signed in to react to it
 	const { topic } = props
 	const isSignedIn = useIsSignedIn()
-	// the topic scan's ranked topic findings list with the content offered to copy to the clipboard as Markdown for AI
-	const topicFindings = topic.findings.length > 0 ? <NumberedTopicFindingList findings={topic.findings} /> : null
-	// the latest scan's recap, empty if the scan wrote none
-	const scanNote = topic.scanSummary ?? ""
-	const notesMarkdown = toNotesMarkdown({
-		topicId: topic.id,
-		topicName: topic.name,
-		prompt: topic.prompt,
-		note: topic.scanSummary,
-		findings: topic.findings,
-	})
 	return (
 		<>
 			{/* the card gets its own header from the accordion wrapping it, so this title is popover-only */}
@@ -177,25 +161,11 @@ export function TopicInfo(props: TopicInfoProps) {
 				{/* the topic prompt, through the same sanitized subset the recap uses.
 				    a url the owner typed can only become a link if the scan kept it as a finding */}
 				<InfoSection label="Carl's Prompt">
-					<TopicPrompt prompt={topic.prompt} allowedUrls={toFindingUrls(topic)} />
+					<TopicPrompt prompt={topic.prompt} allowedUrls={toTopicFindingUrls(topic)} />
 				</InfoSection>
 
-				{/* recap of the latest scan through the sanitized subset, citing only the kept findings' own urls,
-				    with the numbered findings below it. a scan with an empty recap still lists the findings.
-				    the card clips with Read more up to a max height that scrolls */}
-				{(scanNote || topicFindings) && (
-					<InfoSection label={topic.findings.length > 0 ? `Carl's Top ${topic.findings.length}` : "Carl's Notes"}>
-						{props.isCard ? (
-							<TopicScanNote note={scanNote} allowedUrls={toFindingUrls(topic)} copyMarkdown={notesMarkdown}>
-								{topicFindings}
-							</TopicScanNote>
-						) : (
-							<ScrollNote note={scanNote} allowedUrls={toFindingUrls(topic)} copyMarkdown={notesMarkdown}>
-								{topicFindings}
-							</ScrollNote>
-						)}
-					</InfoSection>
-				)}
+				{/* the card keeps the opening control above the clipped Topic Findings */}
+				<TopicScanNoteSection topic={topic} isCard={Boolean(props.isCard)} isSignedIn={isSignedIn} />
 
 				{/* attachments, one per row. a url links out to its page, a file downloads for the owner */}
 				{topic.attachments.length > 0 && (
@@ -235,11 +205,6 @@ function FailedBrewSection({ scans }: { scans: TopicResponse["scans"] }) {
 			</p>
 		</InfoSection>
 	)
-}
-
-// the urls a recap may cite and render as real links. no other url can be injected
-function toFindingUrls(topic: TopicDetails): AllowedScanNoteUrls {
-	return new Set(topic.findings.map((finding) => finding.url))
 }
 
 // one attachment row

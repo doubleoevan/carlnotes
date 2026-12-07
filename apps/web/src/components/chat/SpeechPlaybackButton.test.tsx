@@ -1,11 +1,32 @@
-// render tests for carl's play button in the private chat and the chat room
+// render tests for speech playback in the private chat and the chat room
 import { expect, test } from "bun:test"
 import { TEST_TOPIC_VOICE_CHAT_PAGE } from "@carlnotes/client/voiceClientTestFixtures"
 import type { ChatRoomMessage } from "@carlnotes/contracts/chat"
+import { toSpeechPlaybackButtonLabel } from "@carlnotes/core/hooks/useSpeechPlaybackButton"
 import { ChatRoomMessages } from "./ChatRoomMessages"
 import { renderTestChatMessages } from "./chatMessagesTestFixtures"
 import { toTestChatRoomMessage, toTestChatRoomState, toTestChatTurn } from "./chatRoomTestFixtures"
 import { renderWithRouter } from "./renderWithRouter"
+
+test("speech controls distinguish chat messages, Topic scan summaries and Topic Finding explanations", () => {
+	// Only the accessible names include the title.
+	const topicScanNote = { kind: "topicScanNote", topicNoteTitle: "Coffee" } as const
+	const topicFindingNote = { kind: "topicFindingNote", topicNoteTitle: "Cold brew" } as const
+	for (const [state, action] of [
+		["idle", "Play"],
+		["loading", "Pause"],
+		["playing", "Pause"],
+		["paused", "Resume"],
+		["replay", "Replay"],
+	] as const) {
+		// Each playback action keeps its subject across state changes.
+		expect(toSpeechPlaybackButtonLabel(state)).toBe(`${action} message`)
+		expect(toSpeechPlaybackButtonLabel(state, topicScanNote, true)).toBe(`${action} summary`)
+		expect(toSpeechPlaybackButtonLabel(state, topicScanNote)).toBe(`${action} summary for Coffee`)
+		expect(toSpeechPlaybackButtonLabel(state, topicFindingNote, true)).toBe(`${action} explanation`)
+		expect(toSpeechPlaybackButtonLabel(state, topicFindingNote)).toBe(`${action} explanation for Cold brew`)
+	}
+})
 
 // the play button's accessible name
 const PLAY_BUTTON = 'aria-label="Play message"'
@@ -48,8 +69,8 @@ function renderChatRoomMessages(chatMessages: ChatRoomMessage[], isVoiceChatConf
 	)
 }
 
-// in a chat room the play button is carl's alone, and a member's message never has one
-test("the chat room shows the play button on carl's message alone", async () => {
+// in a chat room only the host reply has a play button, and a member's message never has one
+test("the chat room shows the play button only on the host reply", async () => {
 	const chatMessages = [
 		toTestChatRoomMessage({ id: 1, content: "@carl what is this", isSpoken: true }),
 		toTestChatRoomMessage({

@@ -13,7 +13,7 @@ import { ChatMarkdown } from "./ChatMarkdown"
 import { ChatLinkPreviews, ChatMessageAttachmentChips, CopyButton, ModelThinkingBubble } from "./ChatMessageParts"
 import { ChatRejectionNotice } from "./ChatRejectionNotice"
 import { PodcastEpisodeChapterTag } from "./PodcastEpisodeChapterTag"
-import { SpokenAnswerButton } from "./SpokenAnswerButton"
+import { SpeechPlaybackButton } from "./SpeechPlaybackButton"
 import { TopicPostTag } from "./TopicPostTag"
 
 /**
@@ -89,7 +89,7 @@ const CHAT_TURN_ELEMENTS: ChatTurnElements = {
 						<View className="flex-row items-center gap-0.5">
 							<CopyButton text={chatTurn.answer} />
 							{voiceChatPage && (
-								<SpokenAnswerButton
+								<SpeechPlaybackButton
 									spokenAnswerKey={chatTurn.spokenAnswerKey}
 									page={voiceChatPage}
 									text={chatTurn.answer}
