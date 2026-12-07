@@ -92,7 +92,10 @@ test("each pause is read by the activities that start new work", () => {
 		({ path }) => !SPEND_CONTROL_SETTINGS_PATH_PREFIXES.some((pathPrefix) => path.startsWith(pathPrefix)),
 	)
 	const toSettingReaderPaths = (settingName: string): string[] =>
-		sourceFiles.filter(({ text }) => text.includes(settingName)).map(({ path }) => path)
+		sourceFiles
+			.filter(({ text }) => text.includes(settingName))
+			.map(({ path }) => path)
+			.sort()
 
 	// the podcast plan and an Inspection read the pause on new podcast episodes, and the film switch and an Inspection's
 	// start the pause on new films

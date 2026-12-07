@@ -1,6 +1,7 @@
 // the news smoke's fixtures: the run's ids, the people, Teams, and Topics it seeds, what happened on them, and
 // the cleanup
 
+import { MINIMUM_SHOWN_FINDINGS } from "@carlnotes/contracts/enums"
 import { db } from "@carlnotes/db"
 import { podcastEpisodeChapters, podcastEpisodes, topicVideos } from "@carlnotes/db/schema/podcast"
 import { findings, resources, scans } from "@carlnotes/db/schema/scans"
@@ -252,6 +253,14 @@ export async function seedPersonTopicPosts(): Promise<void> {
 
 // what happened on the Topics of the person's Teams and on the Topics they follow
 export async function seedTeamAndSubscribedEvents(): Promise<void> {
+	// Both Team Topics qualify for public lists. Keep their older Findings outside every news window.
+	const eightDaysAgo = 8 * 24 * 60
+	for (let i = 0; i < MINIMUM_SHOWN_FINDINGS; i++) {
+		await seedFinding(`team-profile-${i}`, topicIds.team, eightDaysAgo)
+		await seedFinding(`hidden-team-profile-${i}`, topicIds.hiddenTeam, eightDaysAgo)
+	}
+
+	// Recent events on the shown and hidden Teams
 	await seedComment("team-comment", userIds.teammate, topicIds.team, 15)
 	await seedFinding("hidden-team-finding", topicIds.hiddenTeam, 25)
 
