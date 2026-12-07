@@ -12,8 +12,8 @@ import { cn } from "@carlnotes/nightshift/classNames"
 import { paginationClasses } from "@carlnotes/nightshift/pagination"
 import { ChevronLeft, ChevronRight } from "lucide-react"
 import { type RenderedRow, toRenderedRows } from "@/lib/renderedRows"
-import { TABLE_CONTROL_CLASS } from "@/lib/styleClasses"
 import { ONE_PAGE_TABLE_CARD_CLASS, SCRIPTED_PAGINATION_TABLE_CARD_CLASS } from "@/lib/tableClasses"
+import { TableSelect } from "./TableSelect"
 
 // the smallest page a table can be cut into. below this, the pagination controls are hidden
 export const SMALLEST_PAGE_SIZE = PAGE_SIZES[0]
@@ -106,17 +106,17 @@ const TABLE_PAGINATION_ELEMENTS: TablePaginationElements = {
 	Text: ({ children }) => <span>{children}</span>,
 	Pager: ({ children }) => <div className="flex items-center gap-1.5">{children}</div>,
 	Select: ({ value, options, onValueChange }) => (
-		<select
+		<TableSelect
 			value={value}
 			onChange={(event) => onValueChange(Number(event.target.value))}
-			className={cn(TABLE_CONTROL_CLASS, paginationClasses.idle.box, paginationClasses.idle.text)}
+			className={cn(paginationClasses.idle.box, paginationClasses.idle.text)}
 		>
 			{options.map((pageSize) => (
 				<option key={pageSize} value={pageSize}>
 					{pageSize}
 				</option>
 			))}
-		</select>
+		</TableSelect>
 	),
 	PageButton: ({ direction, label, isDisabled, onPress }) => {
 		const Arrow = direction === "previous" ? ChevronLeft : ChevronRight

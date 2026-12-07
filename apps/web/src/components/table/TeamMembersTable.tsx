@@ -8,10 +8,10 @@ import { memberSortValues } from "@carlnotes/core/lib/teamMembersTableColumns"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { toast } from "sonner"
 import { useConfirmDialog } from "@/hooks/useConfirmDialog"
-import { TABLE_CONTROL_CLASS } from "@/lib/styleClasses"
 import { TABLE_CLASS, TABLE_SCROLL_CLASS } from "@/lib/tableClasses"
 import { DATA_TABLE_ELEMENTS } from "./DataTable"
 import { TablePagination, usePaginatedRowSort } from "./TablePagination"
+import { TableSelect } from "./TableSelect"
 import { TooltipRemoveButton } from "./TooltipRemoveButton"
 import { TooltipSwitch } from "./TooltipSwitch"
 import { UserNameLink } from "./UserLinks"
@@ -93,19 +93,18 @@ const TEAM_MEMBERS_TABLE_ELEMENTS: TeamMembersTableElements = {
 	Text: ({ children }) => <span className="text-muted-foreground">{children}</span>,
 	MemberLink: ({ member }) => <UserNameLink user={member} />,
 	Select: ({ label, value, options, isDisabled, onChange }) => (
-		<select
+		<TableSelect
 			value={value}
 			onChange={(event) => onChange(event.target.value)}
 			aria-label={label}
 			disabled={isDisabled}
-			className={TABLE_CONTROL_CLASS}
 		>
 			{options.map((option) => (
 				<option key={option} value={option}>
 					{option}
 				</option>
 			))}
-		</select>
+		</TableSelect>
 	),
 	ActiveSwitch: ({ action, name, isChecked, isDisabled, onChange }) => (
 		<TooltipSwitch action={action} name={name} isChecked={isChecked} isDisabled={isDisabled} onChange={onChange} />

@@ -92,7 +92,8 @@ the browser bundle and renders pages through the server build, behind its own ro
   episode tables share. `OwnerTopicsTable.tsx` opens a topic row's scan costs from `TopicScansTable.tsx` and, in the
   admin console, its subscribers from `TopicSubscribersTable.tsx`, which reads them when it opens. `UserLinks.tsx` holds
   the links the user tables share: the avatar and username to the profile, and the email and plan to the activity and
-  account pages. `usePagination` in `TablePagination.tsx` wraps core's shared pagination hook with server-rendered row
+  account pages. `TableSelect.tsx` gives the native role, visibility, plan and page-size menus a consistent chevron inset.
+  `usePagination` in `TablePagination.tsx` wraps core's shared pagination hook with server-rendered row
   handling. `usePaginatedRowSort` adds the same server policy around core's shared sorting and page-reset hook. It
   starts a table at ten rows a page unless it asks for another size, and its `ScriptedTablePagination` shows a paged
   table's pagination only with JavaScript.

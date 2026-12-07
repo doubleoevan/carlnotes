@@ -24,12 +24,13 @@ import { TeamAvatar } from "@/components/branding/TeamAvatar"
 import { AnchorLink } from "@/components/common/AnchorLink"
 import { ConfirmDialog } from "@/components/common/pageDialogs"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/primitives/tooltip"
-import { ADMIN_NUMBER_INPUT_CLASS, STANDALONE_LINK_CLASS, TABLE_CONTROL_CLASS } from "@/lib/styleClasses"
+import { ADMIN_NUMBER_INPUT_CLASS, STANDALONE_LINK_CLASS } from "@/lib/styleClasses"
 import { SUBTABLE_CARD_CLASS, TABLE_CLASS, TABLE_HEAD_CLASS, TABLE_SCROLL_CLASS } from "@/lib/tableClasses"
 import { changeUserRole } from "@/lib/userRoleChange"
 import { TopicsSubtableRow } from "./OwnerTopicsTable"
 import { SubtableCountButton } from "./SubtableCountButton"
 import { TableCard } from "./TableCard"
+import { TableSelect } from "./TableSelect"
 import { UserAccountLink, UserEmailLink, UserNameLink } from "./UserLinks"
 
 // how many columns the users table has, which a subtable row spans to sit under all of them
@@ -170,30 +171,29 @@ export function UserRow({
 				</td>
 				<td className="py-2 pr-4">
 					{/* an admin cannot change their own role, so the platform always keeps at least one admin */}
-					<select
+					<TableSelect
 						value={user.role}
 						disabled={user.id === signedInUserId}
 						onChange={(event) => void handleRoleChange(event.target.value)}
 						aria-label={`${user.username}'s role`}
-						className={cn(TABLE_CONTROL_CLASS, "disabled:opacity-50")}
+						className="disabled:opacity-50"
 					>
 						<option value="user">user</option>
 						<option value="admin">admin</option>
-					</select>
+					</TableSelect>
 				</td>
 				<td className="py-2 pr-4">
-					<select
+					<TableSelect
 						value={user.plan}
 						onChange={(event) => void handlePlanChange(event.target.selectedIndex)}
 						aria-label={`${user.username}'s plan`}
-						className={TABLE_CONTROL_CLASS}
 					>
 						{plans.map((plan) => (
 							<option key={plan} value={plan}>
 								{plan}
 							</option>
 						))}
-					</select>
+					</TableSelect>
 				</td>
 				<td className="py-2 pr-4">{toDateLabel(user.createdAt)}</td>
 				{/* a user who has not signed in since the column was added has no date to show */}
