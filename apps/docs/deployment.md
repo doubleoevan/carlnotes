@@ -81,7 +81,8 @@ docker build --build-arg VITE_TURNSTILE_SITE_KEY=1x00000000000000000000AA -t car
 bun run smoke:image carlnotes-smoke:local
 ```
 
-`DATABASE_WS_PROXY` points the database driver at the proxy. Only the smoke test sets it, and production never does.
+`DATABASE_WS_PROXY` points the database driver at the proxy. The image smoke test and the separate Smoke workflow
+each use an isolated database and proxy. Production connects directly to Neon.
 
 ## Release jobs
 

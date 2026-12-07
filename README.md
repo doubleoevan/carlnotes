@@ -267,8 +267,13 @@ bun run reviewer:seed -- --environment prd # create or refresh the store reviewe
 ```
 
 The homepage needs `dev:ui` and `dev:api` running, or `bun run dev` for the whole stack, plus a seeded dev database
-(below). Every dev, db, and smoke script except `dev:email`, `dev:docs`, `dev:storybook`, and `db:generate` wraps itself
+(below). Every dev, db, and smoke script except `dev:email`, `dev:docs`, `dev:storybook`, `db:generate`, and `db:prepare:smoke` wraps itself
 in `doppler run`, so those scripts need a Doppler-configured machine.
+
+Each GitHub Actions Smoke run creates a fresh PostgreSQL database with pgvector. It runs `bun run db:prepare:smoke`
+with the job's `DATABASE_URL` and `DATABASE_WS_PROXY` to apply the commit's migrations and seed the Topics, Topic
+Findings and podcast episode vectors that chat and search need. The worker and tests use that same database.
+Local development still uses `bun run db:migrate`.
 
 For database migration and seeding, Apple sign-in, Resend receiving, push notifications, podcast and billing settings, use the [development services guide](apps/docs/development-services.md).
 

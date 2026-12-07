@@ -1,7 +1,7 @@
 name: Smoke
 
-# the whole smoke suite, against the dev database, the real source APIs, object storage, and the litellm,
-# temporal, and Redis containers this workflow starts. it writes real rows and spends real model credit, so it
+# Run the whole suite against this commit's schema, real source APIs and object storage, and local
+# LiteLLM, Temporal and Redis containers. The suite spends real model credit, so it
 # runs on each push to main or by hand, never on the pr path.
 # it needs a DOPPLER_TOKEN repository secret holding a dev-config service token.
 on:
@@ -9,7 +9,7 @@ on:
   push:
     branches: [main]
 
-# one smoke run at a time, since the runs share one dev database
+# Serialize runs that share provider quotas and object storage.
 concurrency:
   group: smoke
   cancel-in-progress: false
@@ -25,6 +25,25 @@ jobs:
     timeout-minutes: 45
     env:
       COMPOSE_FILE: docker-compose.yml:infra/litellm/docker-compose.ci.yml
+      # Only the proxy needs a host port. It resolves postgres on the job's private service network.
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/carlnotes_smoke?sslmode=disable
+      DATABASE_WS_PROXY: 127.0.0.1:15487/v1
+    services:
+      # Use the same pgvector and Neon proxy images as scripts/image-smoke.sh.
+      postgres:
+        image: pgvector/pgvector@sha256:ac08538c6f8b9904c33c8224c5e5706dbe760aca29db1d096972b4052c22a75d
+        env:
+          POSTGRES_DB: carlnotes_smoke
+          POSTGRES_PASSWORD: postgres
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d carlnotes_smoke"
+          --health-interval 2s --health-timeout 5s --health-retries 30
+      wsproxy:
+        image: ghcr.io/neondatabase/wsproxy@sha256:7f2e2149aa6a57ba382a140102fba44f5053f3e44389ccc18adcecf896054efb
+        env:
+          ALLOW_ADDR_REGEX: "^postgres:5432$"
+        ports:
+          - 127.0.0.1:15487:80
     steps:
       # persist-credentials false keeps the checkout token out of .git/config
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -38,16 +57,14 @@ jobs:
           sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update
           sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y --no-install-recommends ffmpeg
         timeout-minutes: 10
-      # the doppler cli injects the same dev secrets a local smoke run uses
+      # Keep the job database when Doppler supplies credentials for external services.
       - uses: dopplerhq/cli-action@4819d808ab99e5cde19a0637a16536a4038fad73 # v4.0.1
+      # A shared development database may already have migrations from another branch.
+      - run: bun run db:prepare:smoke
       # build before the remote checks so the browser can run even when a service check fails
       - name: Build the ui
         id: build-ui
-        run: doppler run -- bun run build:ui
-        env:
-          DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
-      # apply the commit's migrations to the dev database, so the suites run against the schema that the commit expects
-      - run: bun run db:migrate
+        run: doppler run --preserve-env=DATABASE_URL,DATABASE_WS_PROXY -- bun run build:ui
         env:
           DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
       # start the services the suites need: litellm for every model and embedding call, temporal for the
@@ -75,7 +92,7 @@ jobs:
       # the attachment suite needs a worker polling temporal's queues, not just the server behind them.
       # nohup keeps it running across the steps that follow, and its log is printed if it never polls
       - name: Start the temporal worker
-        run: nohup doppler run -- bun apps/worker/temporal.ts > temporal-worker.log 2>&1 &
+        run: nohup doppler run --preserve-env=DATABASE_URL,DATABASE_WS_PROXY -- bun apps/worker/temporal.ts > temporal-worker.log 2>&1 &
         env:
           DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
       # a worker that never polls would otherwise surface as an attachment stuck pending for 90 seconds
@@ -95,15 +112,14 @@ jobs:
           exit 1
         env:
           DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
-      # env after doppler run, since doppler injects its own value over anything the step sets
-      - run: doppler run -- bash scripts/smoke-coverage.sh
+      - run: doppler run --preserve-env=DATABASE_URL,DATABASE_WS_PROXY -- bash scripts/smoke-coverage.sh
         env:
           DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
       # the signup page in a browser, which the coverage runner leaves out: it needs the runner's Chrome. it runs even
       # after a failed suite, so a blocked challenge is never hidden by another failure
       - name: Check the signup challenge in a browser
         if: ${{ !cancelled() && steps.build-ui.outcome == 'success' }}
-        run: doppler run -- bun apps/api/signup.smoke.ts
+        run: doppler run --preserve-env=DATABASE_URL,DATABASE_WS_PROXY -- bun apps/api/signup.smoke.ts
         env:
           DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
       # the smoke coverage joins the unit coverage on Codecov under its own flag

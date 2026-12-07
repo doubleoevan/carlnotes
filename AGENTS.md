@@ -59,6 +59,8 @@ Packages, private `@carlnotes/<name>` workspaces that export source, in dependen
 
 Beside them at the root:
 
+- `scripts/prepare-smoke-database.ts` — `bun run db:prepare:smoke` migrates the Smoke workflow's isolated database
+  and seeds the Topic Findings and vectors used by chat and search checks.
 - `server.json` — the remote MCP Registry manifest for `com.carlnotes/carlnotes` at `https://carlnotes.com/mcp`.
   Validate it with the official `mcp-publisher validate server.json`. Namespace proof and publication stay manual.
 - `infra/` — the service configs the app runs beside: litellm, the Northflank pipelines, and the cloudflared

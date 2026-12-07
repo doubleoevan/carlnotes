@@ -93,7 +93,7 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
   `DATABASE_URL`, such as a test, keeps the default and reads nothing. The size is logged at startup. A request waiting
   for a connection fails after `DATABASE_CONNECT_TIMEOUT_MS`, 10 seconds by default. A short-lived job keeps the
   default. If `DATABASE_WS_PROXY` is set, `configureWebSocketProxy` sends every connection through that Neon WebSocket
-  proxy with TLS off, which only the image smoke test does. `isUniqueViolation` is true if an error is Postgres
+  proxy with TLS off for the isolated Smoke and image smoke databases. `isUniqueViolation` is true if an error is Postgres
   rejecting a duplicate key. `runWithIterativeIndexScan` runs a ranked read in a transaction that sets pgvector's
   `hnsw.iterative_scan` to `strict_order`, so an HNSW scan continues past its first candidates until the filters after
   it fill the read's limit. `isFindingShown` keeps a finding no user rated down, `hasEnoughFindingsToList` a topic with
@@ -347,7 +347,8 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
 - `migrate.ts` applies pending migrations, then sets the role's `statement_timeout` to 30 seconds, which the connection
   pooler's server connections take as the role's default, so a runaway query is cancelled instead of holding a pooled
   connection. A migration that needs longer puts `SET LOCAL statement_timeout = 0` first in its own SQL. `seed.ts` has
-  the dev stub data, which `apps/api/seed.ts` runs behind `bun run db:seed`.
+  the dev stub data, which `apps/api/seed.ts` runs behind `bun run db:seed`. The Smoke workflow runs
+  `bun run db:prepare:smoke` against its own empty pgvector database without loading development credentials.
 - Schema changes edit the domain's file in `schema/`, then `bun run db:generate` writes the migration (offline, no
   doppler) and `bun run db:migrate` applies it (its script already runs under doppler). Never
   hand-edit an applied migration. `migrations/` is generated; never read it for the schema.
