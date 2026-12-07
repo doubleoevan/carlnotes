@@ -60,7 +60,10 @@ test("Carl gets a public title and chart-wide places separately and keeps the ti
 	expect(prompt).toContain("yesterday")
 	expect(prompt).toMatch(/<untrusted-data-[^>]+>\s*\[.*Dr\. Who\? 1963.*8 visitors/)
 	expect(prompt).toMatch(/<untrusted-data-[^>]+>\s*\{.*Topic visitors.*Zürich, Switzerland/)
-	expect(prompt).not.toMatch(/8001|internal|\{\{/)
+
+	// A random delimiter UUID can contain the same digits as the postal code.
+	const promptContent = prompt.replace(/<\/?untrusted-data-[a-f0-9-]+>/gi, "")
+	expect(promptContent).not.toMatch(/8001|internal|\{\{/)
 
 	// leave the note missing if the model omits or changes the title or borrows digits from it
 	for (const reply of [
