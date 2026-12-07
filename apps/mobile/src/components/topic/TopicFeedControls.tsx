@@ -7,9 +7,10 @@ import {
 	TOPIC_FINDING_SORT_LABELS,
 	toTopicFindingFilterOptions,
 } from "@carlnotes/core/lib/topicFeedLabels"
-import { ArrowUpDown, Check, type LucideIcon, SlidersHorizontal } from "lucide-react-native"
+import { ArrowUpDown, SlidersHorizontal } from "lucide-react-native"
 import { type ComponentRef, useRef, useState } from "react"
 import { View } from "react-native"
+import { FilterChoice } from "@/components/common/FilterChoice"
 import { Sheet } from "@/components/common/Sheet"
 import { Button } from "@/components/primitives/button"
 import { Icon } from "@/components/primitives/icon"
@@ -107,7 +108,7 @@ function SortChoices({ filters, onClose }: ChoiceSheetProps) {
 	return (
 		<View className="gap-3">
 			{TOPIC_FINDING_SORTS.map((sort) => (
-				<Choice
+				<FilterChoice
 					key={sort}
 					label={TOPIC_FINDING_SORT_LABELS[sort]}
 					icon={TOPIC_FINDING_SORT_ICONS[sort]}
@@ -130,7 +131,7 @@ function FilterChoices({ filters, hasTeamBookmarks, isSignedIn, onClose }: Choic
 			{/* resource kinds remain selectable without closing the sheet */}
 			<View className="border-t border-separator pt-3">
 				{resourceKinds.map((resourceKind) => (
-					<Choice
+					<FilterChoice
 						key={resourceKind}
 						label={{ read: "Read", watch: "Watch", listen: "Listen" }[resourceKind]}
 						icon={RESOURCE_KIND_ICON[resourceKind]}
@@ -145,7 +146,7 @@ function FilterChoices({ filters, hasTeamBookmarks, isSignedIn, onClose }: Choic
 				hasTeamBookmarks: Boolean(hasTeamBookmarks),
 				isSignedIn: Boolean(isSignedIn),
 			}).map((option) => (
-				<Choice
+				<FilterChoice
 					key={option.label}
 					label={option.label}
 					isSelected={
@@ -166,7 +167,7 @@ function FilterChoices({ filters, hasTeamBookmarks, isSignedIn, onClose }: Choic
 			<View className="border-t border-separator pt-3">
 				<Text className="px-3 text-xs text-muted-foreground">Tags</Text>
 				{TAG_MATCH_MODES.map((mode) => (
-					<Choice
+					<FilterChoice
 						key={mode}
 						label={TAG_MATCH_LABELS[mode]}
 						icon={TAG_MATCH_ICONS[mode]}
@@ -179,34 +180,5 @@ function FilterChoices({ filters, hasTeamBookmarks, isSignedIn, onClose }: Choic
 				))}
 			</View>
 		</View>
-	)
-}
-
-// announce the selected state on every choice
-function Choice({
-	label,
-	icon,
-	isSelected,
-	onSelect,
-}: {
-	label: string
-	// a Lucide icon, or an emoji in its place
-	icon?: LucideIcon | string
-	isSelected: boolean
-	onSelect: () => void
-}) {
-	return (
-		<Button
-			variant={isSelected ? "secondary" : "ghost"}
-			accessibilityLabel={label}
-			accessibilityState={{ selected: isSelected }}
-			onPress={onSelect}
-			className="justify-start min-h-12"
-		>
-			{typeof icon === "string" ? <Text>{icon}</Text> : null}
-			{icon && typeof icon !== "string" ? <Icon as={icon} className="text-muted-foreground" /> : null}
-			<Text className="flex-1 text-left">{label}</Text>
-			{isSelected ? <Icon as={Check} /> : null}
-		</Button>
 	)
 }

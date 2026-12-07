@@ -1,0 +1,40 @@
+{
+	"modulePaths": null,
+	"plantedFindings": [
+		{
+			"filePath": "src/orders.ts",
+			"symbolName": "listOrdersWithCustomers",
+			"findingType": "nPlusOneQuery",
+			"fixEffort": "small",
+			"fingerprint": "01c442ca39d826496ab9fcf208ed0734457a59164124ad7938b037b78cf75ff0"
+		},
+		{
+			"filePath": "src/events.ts",
+			"symbolName": "exportEvents",
+			"findingType": "unboundedQuery",
+			"fixEffort": "medium",
+			"fingerprint": "f838d5710cac5926a0a04584cf865385cd569e90a3e9bd3e3d4df941df79948c"
+		},
+		{
+			"filePath": "src/emails.ts",
+			"symbolName": "renderOrderEmail",
+			"findingType": "synchronousIoOnHotPath",
+			"fixEffort": "small",
+			"fingerprint": "8206cb54f54579388b4f9034eaa36852969abb511b4f2b2929ebf5dfa16ae4af"
+		}
+	],
+	"cleanSymbols": [
+		{
+			"filePath": "src/orders.ts",
+			"symbolName": "loadCustomersByIds"
+		},
+		{
+			"filePath": "src/events.ts",
+			"symbolName": "listEventsPage"
+		},
+		{
+			"filePath": "src/receipts.ts",
+			"symbolName": "<module>"
+		}
+	]
+}

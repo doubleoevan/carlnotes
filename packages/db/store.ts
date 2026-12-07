@@ -124,25 +124,53 @@ export async function deleteStoredObject(objectKey: string): Promise<boolean> {
 	return deleteError === null
 }
 
+// a stored object as a listing returns it: its key, and when it was last written, if the listing says
+export type ListedStoredObject = { key: string; lastModified: Date | null }
+
 /**
  * Returns the keys of every stored object under a prefix.
  */
 export async function listStoredObjectKeys(keyPrefix: string): Promise<string[]> {
+	return (await listStoredObjects(keyPrefix)).map((storedObject) => storedObject.key)
+}
+
+/**
+ * Returns every stored object under a prefix with when it was last written.
+ */
+export async function listStoredObjects(keyPrefix: string): Promise<ListedStoredObject[]> {
 	// one page at a time, until the listing says there is no more
-	const objectKeys: string[] = []
+	const storedObjects: ListedStoredObject[] = []
 	let startAfter: string | undefined
 	while (true) {
-		// read one page of keys, and return everything read once the last page arrives
+		// read one page, and return everything read once the last page arrives
 		const page = await bucket().list({ prefix: keyPrefix, startAfter })
-		const pageKeys = (page.contents ?? []).map((storedObject) => storedObject.key)
-		objectKeys.push(...pageKeys)
-		if (!page.isTruncated || pageKeys.length === 0) {
-			return objectKeys
+		const pageObjects = (page.contents ?? []).map(({ key, lastModified }) => ({
+			key,
+			lastModified: lastModified ? new Date(lastModified) : null,
+		}))
+		storedObjects.push(...pageObjects)
+		if (!page.isTruncated || pageObjects.length === 0) {
+			return storedObjects
 		}
 
 		// continue after the page's last key
-		startAfter = pageKeys[pageKeys.length - 1]
+		startAfter = pageObjects.at(-1)?.key
 	}
+}
+
+/**
+ * Deletes stored objects that a listing found, a few at a time, with no pending row, because the next listing finds a
+ * failed one again. Returns the keys whose delete failed.
+ */
+export async function deleteListedStoredObjects(objectKeys: string[]): Promise<string[]> {
+	// each delete that fails is kept, and the others go on
+	const failedKeys: string[] = []
+	await runWithConcurrency(objectKeys, OBJECT_DELETE_CONCURRENCY, async (objectKey) => {
+		await bucket()
+			.delete(objectKey)
+			.catch(() => failedKeys.push(objectKey))
+	})
+	return failedKeys
 }
 
 /**
@@ -240,13 +268,37 @@ export async function openStoredImage(objectKey: string): Promise<ReadableStream
 	return (await openStoredObject(objectKey))?.body ?? null
 }
 
+/** Replaces the version just read. Concurrent changes and deletions win over a key rotation. */
+export async function replaceStoredObject(objectKey: string, bytes: Uint8Array, etag: string): Promise<boolean> {
+	const url = bucket().file(objectKey).presign({ method: "PUT", expiresIn: 60 })
+	const response = await fetch(url, {
+		method: "PUT",
+		headers: { "If-Match": etag, "Content-Type": "application/octet-stream" },
+		body: new Uint8Array(bytes),
+		redirect: "error",
+	})
+	await response.body?.cancel()
+
+	// A missing or different version must never be overwritten.
+	if ([404, 409, 412].includes(response.status)) {
+		return false
+	}
+	if (!response.ok) {
+		throw new Error(`Object replacement returned HTTP ${response.status}`)
+	}
+	return true
+}
+
 /** Reads an object's headers and bytes from the same version in storage. */
 export async function openStoredObject(objectKey: string): Promise<Response | null> {
+	// one read of the object through a short-lived signed url
 	const url = bucket().file(objectKey).presign({ method: "GET", expiresIn: 60 })
 	const response = await fetch(url, { redirect: "error" })
 	if (response.ok && response.body) {
 		return response
 	}
+
+	// a missing object is null, and any other failure throws an error
 	await response.body?.cancel()
 	if (response.status === 404) {
 		return null
@@ -331,6 +383,14 @@ export function toTopicPostDiscussionSpeechKey(topicPostId: string, discussionId
 // the object key for one chapter's audio, which exists only while its Podcast Episode is recording
 export function toPodcastEpisodeChapterKey(podcastEpisodeId: string, position: number): string {
 	return `episodes/${podcastEpisodeId}/chapters/${position}.wav`
+}
+
+/**
+ * Returns the object key of one speech clip of an inspection chapter, which exists only while its podcast episode is
+ * recording.
+ */
+export function toPodcastEpisodeChapterClipKey(podcastEpisodeId: string, position: number, clipIndex: number): string {
+	return `episodes/${podcastEpisodeId}/chapters/${position}-${clipIndex}.wav`
 }
 
 // a podcast episode object's key, the local file, and the file's content type

@@ -67,10 +67,11 @@ test("a missing subject's null is never stored", async () => {
 	expect(storedValueByKey.has(toStatusReadKey("scan", "topic-gone"))).toBe(false)
 })
 
-test("each lifetime is longer than its poll's first interval", () => {
-	for (const statusKind of Object.keys(STATUS_FIRST_POLL_MS) as (keyof typeof STATUS_FIRST_POLL_MS)[]) {
+test("each kept copy's lifetime is longer than its poll's first interval", () => {
+	for (const statusKind of Object.keys(STATUS_READ_TTL_MS) as (keyof typeof STATUS_READ_TTL_MS)[]) {
 		expect(STATUS_READ_TTL_MS[statusKind]).toBeGreaterThan(STATUS_FIRST_POLL_MS[statusKind])
 	}
+	expect(Object.keys(STATUS_READ_TTL_MS).sort()).toEqual(Object.keys(STATUS_FIRST_POLL_MS).sort())
 })
 
 test("a read while Redis is unreachable loads the row each time", async () => {

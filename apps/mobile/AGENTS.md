@@ -97,7 +97,8 @@ and the package boundary check fails anything else, a type-only import of `@carl
   wraps, so a screen's safe area goes through it. `LoadFailedNotice.tsx` says a read failed, with its retry button, in
   place of a blank screen. `session/` holds what the sign-in, sign-up, and settings screens share: `SessionScreen.tsx`
   (the frame with the logo, the mug beside the name in the `logo` type role, in the web's session column, 24rem wide at
-  most and centered both ways), `SessionTextInput.tsx` (the labeled field and the email and password fields over it),
+  most and centered both ways), `SessionTextInput.tsx` (the labeled field, drawn as the sheet's own text input inside a
+  `Sheet` so the sheet rises above the keyboard, and the email and password fields over it),
   `SessionLink.tsx` (a session text link through `common/AnchorLink.tsx`, also used by the logo and the footer line that
   replaces the current form, with stories for both prompts, narrow wrapping, and the footer-free frame),
   `SessionErrorText.tsx`, and `OAuthProviderIcons.tsx` (the Google and Apple icons from
@@ -383,6 +384,43 @@ the player's place. Core's `useTopicVideoRenderingPoll` reads the film's status 
 the podcast episode screen, and the Topic Post screen enable the film and discussion polls only while
 `useIsScreenActive` says the screen is focused and the app is active, and the scan button polls the Topic's scan status
 read (`GET /api/status/topics/:id/scan`) through core's `useTopicScanStatusPoll` with the web's rates.
+`components/inspection/NewInspectionDialog.tsx` adapts core's new inspection dialog in a sheet, with its kind dropdown
+in a `ChoiceSelect` and a swipe right on the empty url field filling in `https://github.com/`, through the chat's
+`suggestedReplySwipe.ts` start rule at a threshold of its own below the sheet's pan, and its elements draw the
+workspaces table, which the module picker draws too. `components/inspection/InspectionScheduleField.tsx` is the
+schedule field of the sheet and of an inspection Topic's edit sheet, through `ScheduleRow` in
+`components/topic/EditTopicFields.tsx`, the row with the device's time picker that the Scan schedule shares, and
+`components/topic/VisibilitySelect.tsx` the visibility select both share. `components/inspection/inspectionIcon.ts` is
+the Health Code Inspection icon as a Lucide icon, from Nightshift's paths.
+`components/inspection/InspectionRepositoryLine.tsx` holds the elements of the inspection Topic screen's
+repository line, which the header, a podcast episode's header, and the topic info sheet share, and
+`components/inspection/InspectionTopicSection.tsx` the elements of its pause and failure lines and its findings list,
+which sit under the podcast in the Topic findings' place. Its `InspectionTopicFindings` is the same list in the card
+alone, the Topics screen's `inspectionFindings` row under an inspection Topic.
+`components/inspection/InspectionReportCard.tsx` is the Inspection report button, which reads Report, in the top right
+corner of a graded inspection Topic's issues card, which opens core's report card in a sheet, each row with its score in
+a box. Its `InspectionReportCardInfoSection` shows the same rows in the topic info sheet, which ends on
+`TopicInfo.tsx`'s `TopicVisibilityCostRow`, the visibility with this month's cost at its right that the Clipboard card
+shows too. The topic screen reads the Inspection's stage through core's `useInspectionStatusPoll` while the screen is
+active.
+`components/inspection/inspectionFindingElements.tsx` is a finding's numbered row, which opens the finding's popup in
+a sheet, and the popup's elements, with the host's icon by the title, the Dismiss confirmation in a sheet pushed over
+it, and the rating drawn by the `RatingWithFeedback` primitive with no title. The findings' status multiselect opens a sheet of
+`components/common/FilterChoice.tsx` rows, the feed controls' choice row.
+`components/inspection/InspectionFindingPopup.tsx` is that popup for the finding a podcast chapter narrates, which
+the chapter list's and the chapter table's rows open, under core's heading of the kind's name and issue, as
+"Performance issue". `components/inspection/InspectionStartButton.tsx` is the Inspect
+button in Brew's place in the action bar, with the pause that stops a running Inspection, and `components/inspection/InspectionLog.tsx` is the Audit log with its
+Binder in the Brew diary's place. `components/common/DashedDividers.tsx` draws the dashed lines between the Audit
+log's rows and between the popup's sections. While an inspection Topic loads, `components/topic/TopicFeedStatus.tsx`
+shows the steeping mug in place of the skeleton if the Home feed's preview of the Topic names its inspection kind.
+`components/inspection/FixPromptDialog.tsx` adapts core's Fix Prompt dialog in a sheet in place of the web's dialog,
+and its `FixPromptPanel` is the Fix Prompt inside a finding's popup. `components/inspection/FixPromptButton.tsx` is the
+Fix prompt button that opens the dialog and gets focus back once the sheet closes, which
+`components/podcast/PodcastEpisodeTranscript.tsx` draws under each actionable chapter's heading for a reader who may
+read fix prompts. The same two files adapt the export of the Topics screen's issues list, `FixPromptExportButton` across
+from the status menu and `FixPromptExportDialog`, whose Share opens the share sheet with the prompt through `shareText`
+in `components/share/shareSheet.ts` in place of the web's Download.
 `components/topic/TopicNotePopover.tsx` adapts core's
 `TopicNotePopover`, a Topic's note in a sheet under the note icon of a search row and a news row, and
 `components/social/CommentMentionBadge.tsx` core's mention badge, a count whose press opens
@@ -401,6 +439,7 @@ screen's own image is a plain image.
 opens, and the Edit film sheet that the Edit film option opens from the action menu of the podcast episode screen and
 of the topic screen, and `components/podcast/EditPodcastEpisodeDialog.tsx` the Edit podcast sheet of both screens'
 menus, the web's dialogs of those names. `toEditOptions` in `components/search/pageActionOptions.ts` lists Edit topic,
+or Edit inspection in its place for an inspection Topic, which opens the edit sheet with its workspaces at the bottom,
 Edit film, and Edit podcast in the web's order, and the file also holds the Add topic to team and Share topic options
 and their labels, as both those screens' menus offer them. `components/podcast/PodcastEpisodeHeader.tsx` holds the
 podcast episode screen's header and

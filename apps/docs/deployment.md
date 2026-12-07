@@ -254,6 +254,25 @@ both, and the smoke suite runs on the new version before production does.
 Set `OPENAI_API_KEY` on the Northflank `litellm` service before deploying the app that calls the
 `image-moderation` alias. The app also uses `OPENAI_API_KEY` to enable image moderation.
 
+Set `CODE_INSPECTION_API_KEY`, the one dedicated Anthropic key for Health Code Inspections, on the
+Northflank `litellm` service, and in Doppler, before deploying the app that calls the `health-inspection-*` and
+`code-inspection-model` aliases. It
+is a setting of the LiteLLM service alone. Set no `ANTHROPIC_API_KEY` there: the image's entrypoint unsets it anyway, so
+LiteLLM has no other key to fall back to, and a missing `CODE_INSPECTION_API_KEY` fails every inspection call with a
+line that names it. The app and the worker never read an Anthropic key, and every call reaches Anthropic through the
+user's virtual key.
+
+No inspection model name is in code. `litellm-config.yaml` maps each alias to a model and sets its four per-token
+prices, which the app reads from the proxy's `/model/info` for spend reservations. To swap an inspection model, change
+the alias's `model` and its prices together and push. The path rule rebuilds and restarts the `litellm` service alone,
+with no app deploy, and the app reads the new prices within 5 minutes.
+
+Set `GITHUB_PUBLIC_TOKEN` in Doppler, in both the dev and the prd config, before deploying the app that creates
+inspection Topics. Health Code Inspections require it. It is a new fine-grained GitHub token with public repository read
+only and no permission granted, so it reads what an anonymous request reads and a private repository reads as not
+found. The app and the worker send it to `api.github.com` alone. It is apart from the release sync's `GITHUB_TOKEN`.
+Without it, every repository read fails and sends GitHub no request.
+
 ## Edge cache
 
 Cloudflare's cache rules, its bypass rule, and its zone settings live in the carlnotes.com zone, not in the repo. This
@@ -552,6 +571,10 @@ filled in by hand.
    - PostHog and Langfuse: the plan's monthly events and traces.
    - Resend: the plan's daily and monthly emails, and its requests a second. The app sends at most nine a second.
    - Fireworks, and Gemini speech and images: the spend limit and the requests a minute on each key.
+   - Anthropic: the organization's monthly spend limit and the input and output tokens a minute for each model
+     `litellm-config.yaml` maps a `health-inspection-*` or `code-inspection-model*` alias to, on the Limits page of the
+     Claude Console. One inspection's finding pass reads for hours on one key at `high` effort.
+   - GitHub: the REST api's rate limit on `GITHUB_PUBLIC_TOKEN`, 5,000 requests an hour, shared by every inspection.
    - Exa and Firecrawl: the plan's monthly searches and scrapes. A spent Firecrawl credit warns once an hour as
      `firecrawl-credit-spent`, and until it is topped up every new page is scored on its snippet and read again by
      the next Scan that finds it.
@@ -713,6 +736,8 @@ restarts inside one review fail that Scan.
 | `episode-encodes` | `temporal-worker` | 2, one for each of the replica's cores | `PODCAST_ENCODE_CONCURRENCY` |
 | `topic-memories` | `temporal-worker` | 2 | `TOPIC_MEMORY_CONCURRENCY` |
 | `dashboard-snapshots` | `temporal-worker` | 2 | fixed |
+| `inspections` | `temporal-worker` | 2 | fixed |
+| `inspection-writes` | `temporal-worker` | 8 | fixed |
 | `episode-video-writes` | `temporal-worker` | 8 | fixed |
 | `episode-videos` | `temporal-films` | 1, and 2 once `TOPIC_VIDEO_CONCURRENCY=2` is set | `TOPIC_VIDEO_CONCURRENCY` |
 | `episode-video-rebuilds` | `temporal-films` | 1 | fixed |
@@ -740,6 +765,14 @@ A person's first Scan and a Scan started by hand run on `topic-scans`, and the s
 its scheduled starts from the scheduled queue's backlog. A podcast episode's audio is joined on `episode-encodes`,
 where encodes that arrive together wait for a core. A container reports its host's cores, so the worker cannot count
 its own: if `temporal-worker` moves to a plan with another vCPU count, set `PODCAST_ENCODE_CONCURRENCY` to it.
+
+An Inspection's long steps run on `inspections`: a finding pass holds its slot for up to 8 hours an attempt, so a
+replica runs two passes at once and a third Inspection waits in the queue. Its stage writes, its comparison, and its
+email run on `inspection-writes`, so none waits behind a finding pass. A restart cuts a finding pass short, and the
+workflow schedules it again from its checkpoint without counting an attempt. An Inspection's podcast episode records
+as a child workflow on `inspections`, and its activities run on the podcast episode queues: its script and publish on
+`episode-recordings`, a scheduled Inspection's chapters on `episode-scheduled-chapters`, and its encode of up to 50
+minutes on `episode-encodes`.
 
 ### Switches, as a last resort
 
@@ -829,7 +862,8 @@ A restore also brings back what it should not, and leaves out what it cannot hol
 - **A user's LiteLLM key may be one the proxy has retired.** The app returns a stored key without asking the proxy
   (`packages/models/litellm.ts`), so those users' model calls fail until their keys are replaced.
 - **Stripe is mirrored by webhook alone.** Send again, from the Stripe dashboard, the events since the restore time.
-- **Encrypted rows need the same `CHAT_TEXT_KEY`.**
+- **Encrypted rows need the keys that encrypted them.** A restored row names its key, so `ENCRYPTION_KEYS` must still
+  hold every key that was in it at the restore time.
 
 ### Object storage
 
@@ -916,14 +950,35 @@ keep a copy of `LITELLM_SALT_KEY` with the two secrets below.
 
 Doppler holds two secrets that cannot be made again without losing data. Keep a copy of each outside Doppler.
 
-- **`CHAT_TEXT_KEY`** encrypts chat text and Personal sources content. Without the same key every encrypted row is
-  unreadable for good.
+- **`ENCRYPTION_KEYS`** encrypts chat text, Personal sources content, inspection text, podcast episode scripts,
+  inspection snapshots and checkpoints, and Temporal payloads. Each value names the key that encrypted it, and without
+  that key the row, object, or running workflow is unreadable for good. It replaced `CHAT_TEXT_KEY`, whose key is key
+  `1`. Keep a retired key in the ring and in the copy until no backup needs it.
 - **`BETTER_AUTH_SECRET`** signs session cookies, unsubscribe links, podcast cover keys, sign-up tokens, and the
   person hashes in the daily counts. A new secret signs everyone out, breaks every unsubscribe link already sent,
   and makes each person count as new in the daily counts.
 
 Cloudflare's rules, Northflank's cron schedules and service sizes, and the Sentry alerts live in no config file. The
 [Edge cache](#edge-cache) section, the Services table above, and the Deploy alerts section are their only record.
+
+### Rotating the encryption key
+
+`bun run encryption:rotate:prd` encrypts again, under the first key of `ENCRYPTION_KEYS`, every encrypted row and
+every inspection snapshot and checkpoint that another key encrypted or that was stored before they were encrypted. It
+is safe to stop and run again, and a second run reports zero. It skips the checkpoints of a running Inspection and
+prints how many, so run it again once those Inspections finish.
+
+1. Make a key with `openssl rand -base64 32`, and put it first under a new id, as `2:<new key>,1:<old key>`, in the
+   prd config and in the copy outside Doppler.
+2. Deploy, so every service encrypts under the new key while the old key still reads everything.
+3. Run `bun run encryption:rotate:prd` until it reports zero values and zero inspection objects.
+4. Keep the old key until all workflows that used it have finished and their histories have passed Temporal’s
+   retention period. Check any archived histories you still need to replay and backups in Neon’s restore window too.
+   Rotation leaves Temporal history unchanged. Remove the key only when those records no longer need it, then deploy again.
+
+The first deploy of `ENCRYPTION_KEYS` sets it to `1:<the CHAT_TEXT_KEY value>` in every config. After that deploy, run
+`bun run encryption:rotate:prd` once, which encrypts the snapshots and checkpoints stored before they were encrypted,
+then remove `CHAT_TEXT_KEY`.
 
 ### Animated film chapters
 

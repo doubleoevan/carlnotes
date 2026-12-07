@@ -1,5 +1,8 @@
 // the connection pool stub that the tests share, and the table row builder for the rows that the stub returns
-import { getTableColumns, type Table } from "drizzle-orm"
+
+import { decryptPrivateText, encryptPrivateText } from "@carlnotes/server/privateText"
+import { type Column, getTableColumns, is, type Table } from "drizzle-orm"
+import { PgCustomColumn } from "drizzle-orm/pg-core"
 import { connectionPool, db } from "./index"
 import { countRequestStatement } from "./queryTracing"
 
@@ -66,15 +69,62 @@ export function restoreConnectionPool(): void {
 }
 
 /**
- * Returns a row of the table in its column order, with the given columns filled in and every other column null.
+ * Returns a row of the table in its column order, with the given columns filled in as the database stores them, so an
+ * encrypted column holds ciphertext, and every other column null.
  */
 export function toTableRow(table: Table, columnValues: Record<string, unknown>): unknown[] {
-	return Object.keys(getTableColumns(table)).map((columnName) => columnValues[columnName] ?? null)
+	const columns = getTableColumns(table)
+	return Object.keys(columns).map((columnName) => toStoredValue(columns[columnName], columnValues[columnName]))
 }
 
 /**
- * Returns a row of a select's fields in their order, with the given fields filled in and every other field null.
+ * Returns a row of a select's fields in their order, with the given fields filled in as the database stores them, so a
+ * field of an encrypted column holds ciphertext, and every other field null.
  */
 export function toSelectionRow(selection: Record<string, unknown>, fieldValues: Record<string, unknown>): unknown[] {
-	return Object.keys(selection).map((fieldName) => fieldValues[fieldName] ?? null)
+	return Object.keys(selection).map((fieldName) => toStoredValue(selection[fieldName], fieldValues[fieldName]))
+}
+
+/**
+ * Returns text as an encryptedText column stores it, or null for null, for a row that a test builds by hand.
+ */
+export function toStoredText(plainText: string | null): string | null {
+	return plainText === null ? null : encryptPrivateText(plainText)
+}
+
+/**
+ * Returns a value as the driver reads an encryptedJson column back, or null for null, for a row that a test builds by
+ * hand.
+ */
+export function toStoredJson(value: unknown): string | null {
+	return value === null ? null : encryptPrivateText(JSON.stringify(value))
+}
+
+/**
+ * Returns a value that a test's query sent, decrypted if it is an encrypted column's: the text of an encryptedText
+ * value, and the parsed value of an encryptedJson one. Any other value is returned as it is.
+ */
+export function toPlainSentValue(value: unknown): unknown {
+	// an encryptedText value is the ciphertext itself
+	if (typeof value !== "string") {
+		return value
+	}
+	const plainText = decryptPrivateText(value)
+	if (plainText !== null) {
+		return plainText
+	}
+
+	// an encryptedJson value is the ciphertext as a json string
+	const storedText = value.startsWith('"') ? JSON.parse(value) : null
+	const plainJsonText = typeof storedText === "string" ? decryptPrivateText(storedText) : null
+	return plainJsonText === null ? value : JSON.parse(plainJsonText)
+}
+
+// a value as the database returns it for a field: a custom column's value goes through its own write, which
+// encrypts an encrypted column's value
+function toStoredValue(field: unknown, value: unknown): unknown {
+	if (value === undefined || value === null) {
+		return null
+	}
+	return is(field, PgCustomColumn) ? (field as Column).mapToDriverValue(value) : value
 }

@@ -8,6 +8,7 @@ const PUBLIC_TOPIC: ResolvedSocialTarget["topic"] = {
 	visibility: "public",
 	teamId: null,
 	name: "Coffee",
+	inspectionKind: null,
 }
 
 // a Finding on the public Topic

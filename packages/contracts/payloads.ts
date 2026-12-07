@@ -22,6 +22,7 @@ import {
 	conversationChatTurnKinds,
 	inviteAccesses,
 	noteVisibilities,
+	paidPlans,
 	plans,
 	podcastEpisodeSpeakers,
 	ratings,
@@ -32,6 +33,7 @@ import { inviteSources } from "./invites"
 import { NOTE_COMMENT_MAX_CHARS, NOTE_HTML_MAX_CHARS, NOTE_NAME_MAX_CHARS } from "./notes"
 import { podcastEpisodeFormats } from "./podcast"
 import { PODCAST_EPISODE_CHAPTER_POSITION_MAX } from "./podcastEpisodes"
+import { storePlans } from "./storeBilling"
 import { topicDraftPayload } from "./topicPayloads"
 
 // the shape that every chat attachment includes whatever its kind
@@ -93,17 +95,19 @@ export const findingFeedbackPayload = z.object({ feedback: feedbackText })
 // the signup-gate body. oauth never calls this endpoint, only the password path needs turnstile
 export const signupGatePayload = z.object({ turnstileToken: z.string() })
 
-// the checkout body. which paid plan and billing interval to subscribe to through Stripe Checkout
+// the checkout body. which paid plan and billing interval to subscribe to through Stripe Checkout, which sells every
+// paid plan
 export const checkoutPayload = z.object({
-	plan: z.enum(["plus", "premium"]),
+	plan: z.enum(paidPlans),
 	billingInterval: z.enum(["monthly", "yearly"]),
 })
+export type CheckoutPayload = z.infer<typeof checkoutPayload>
 
 // the store account's storefront country code, recorded with a store purchase and a sync, or null if the store has none
 const storefrontCountryCode = z.string().trim().max(3).nullable().optional()
 
 // the store purchase body the app sends as the store's purchase sheet opens: the plan, the interval, and the storefront
-export const storeCheckoutPayload = checkoutPayload.extend({ storefrontCountryCode })
+export const storeCheckoutPayload = checkoutPayload.extend({ plan: z.enum(storePlans), storefrontCountryCode })
 export type StoreCheckoutPayload = z.infer<typeof storeCheckoutPayload>
 
 // the store sync body the app sends after a purchase or a restore: the store account's storefront country code, which
@@ -424,11 +428,27 @@ export const podcastEpisodeTurnPayload = z.object({
 
 export type PodcastEpisodeTurn = z.infer<typeof podcastEpisodeTurnPayload>
 
-// one chapter of a podcast episode's script. the Finding that the chapter narrates, its title, and its turns
+// the kinds of an inspection podcast episode's chapters
+export const inspectionChapterKinds = ["architecture", "finding", "patterns"] as const
+export type InspectionChapterKind = (typeof inspectionChapterKinds)[number]
+
+// one part of an inspection chapter: how many of the chapter's turns it holds in order, and once the podcast episode
+// publishes, its start and end in the audio
+const podcastEpisodeChapterPartPayload = z.object({
+	turnCount: z.number().int().min(1),
+	startSeconds: z.number().optional(),
+	endSeconds: z.number().optional(),
+})
+
+// one chapter of a podcast episode's script. the Finding that the chapter narrates, null in an inspection podcast
+// episode, its title, and its turns. an inspection chapter also has its kind, its Inspection Finding, and its parts
 export const podcastEpisodeChapterScriptPayload = z.object({
-	findingId: z.string().min(1),
+	findingId: z.string().min(1).nullable(),
 	title: z.string().trim().min(1),
 	turns: z.array(podcastEpisodeTurnPayload).min(1),
+	chapterKind: z.enum(inspectionChapterKinds).optional(),
+	inspectionFindingId: z.string().min(1).optional(),
+	parts: z.array(podcastEpisodeChapterPartPayload).optional(),
 })
 
 export type PodcastEpisodeChapterScript = z.infer<typeof podcastEpisodeChapterScriptPayload>

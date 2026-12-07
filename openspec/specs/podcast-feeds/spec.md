@@ -12,8 +12,10 @@ namespaces. The channel SHALL include the Topic's name with "Coffee Break podcas
 as hosts, the Topic's prompt as its description, the show's cover, a category, and the language. Each item SHALL include
 the Podcast Episode's own cover, its title, description, season, episode number, duration, publish date, a GUID made
 from the Podcast Episode's id that never changes, an enclosure with the audio's url, byte size, and type, a Podcasting
-2.0 chapters file in which each chapter links to its Finding's source, and an HTML transcript built from the Podcast
-Episode's script.
+2.0 chapters file in which each chapter of a Podcast Episode of a Scan links to its Finding's source, and an HTML
+transcript built from the Podcast Episode's script. In the chapters file of an inspection podcast episode, a finding
+chapter SHALL link to the GitHub permalink of the lines that its code still shows, at the Inspection's commit SHA, which
+the inspection-podcast-episodes capability rules. A chapter that names no Inspection Finding SHALL have no url.
 
 #### Scenario: A feed validates
 
@@ -40,8 +42,15 @@ Episode's script.
 
 #### Scenario: Chapters link their sources
 
-- **WHEN** a podcast app fetches an item's chapters file
+- **WHEN** a podcast app fetches the chapters file of an item that is a Podcast Episode of a Scan
 - **THEN** each chapter has a start time, a title, and the url of its Finding's source
+
+#### Scenario: An inspection podcast episode's chapters link the code
+
+- **WHEN** a podcast app fetches the chapters file of an item that is an inspection podcast episode
+- **THEN** each finding chapter has a start time, a title, and the GitHub permalink of the lines that its code still
+  shows, at the Inspection's commit SHA
+- **AND** an architecture chapter, which names no Inspection Finding, has no url
 
 ### Requirement: Every show and every Podcast Episode has a cover drawn on the cover illustration
 

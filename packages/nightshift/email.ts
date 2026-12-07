@@ -1,4 +1,4 @@
-// the values an email reads: the Latte palette, the system font stack, and a type role's size in pixels. Gmail and
+// the values an email reads: the Latte palette, the system font stacks, and a type role's size in pixels. Gmail and
 // Outlook ignore CSS custom properties, so an email inlines these values
 import { latte } from "./colors"
 import { fontFamilies, type TypeRoleName, typeRoles } from "./typography"

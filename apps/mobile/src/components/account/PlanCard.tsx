@@ -4,8 +4,10 @@ import {
 	PlanCard as SharedPlanCard,
 } from "@carlnotes/core/components/PlanCard"
 import { cn } from "@carlnotes/nightshift/classNames"
+import type { Href } from "expo-router"
 import { Check } from "lucide-react-native"
 import { View } from "react-native"
+import { AnchorLink } from "@/components/common/AnchorLink"
 import { Button } from "@/components/primitives/button"
 import { Icon } from "@/components/primitives/icon"
 import { Text } from "@/components/primitives/text"
@@ -35,7 +37,7 @@ const PLAN_CARD_ELEMENTS: PlanCardElements = {
 		</View>
 	),
 	Title: ({ children }) => (
-		<Text accessibilityRole="header" className="font-display text-lg capitalize">
+		<Text accessibilityRole="header" className="font-display text-lg">
 			{children}
 		</Text>
 	),
@@ -69,5 +71,10 @@ const PLAN_CARD_ELEMENTS: PlanCardElements = {
 		>
 			<Text>{label}</Text>
 		</Button>
+	),
+	Note: ({ label, href }) => (
+		<AnchorLink href={href as Href} accessibilityLabel={label} className="mt-4 self-center">
+			<Text className="text-sm text-link">{label}</Text>
+		</AnchorLink>
 	),
 }

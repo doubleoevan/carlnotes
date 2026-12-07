@@ -16,12 +16,14 @@ const CREATE_NOTE_CARD_CLASS = cn(CARD_CLASS, "mb-2 block w-full text-left text-
 export function NotesList({
 	notesResponse,
 	pageType,
+	emptyText,
 	signUpHref,
 	onOpenNote,
 	onCreate,
 }: {
 	notesResponse: NotesResponse
 	pageType: NotePageRef["pageType"]
+	emptyText?: string
 	// the sign-up page a visitor.s create-note card opens, or null for a signed-in user
 	signUpHref: string | null
 	onOpenNote: (note: Note) => void
@@ -33,6 +35,7 @@ export function NotesList({
 		<SharedNotesList
 			notesResponse={notesResponse}
 			pageType={pageType}
+			emptyText={emptyText}
 			canCreate={canCreate || Boolean(signUpHref)}
 			renderTable={(notes) => <NotesTable notes={notes} onOpenNote={onOpenNote} />}
 			renderCreateNoteCard={(words) =>

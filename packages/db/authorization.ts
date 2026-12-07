@@ -1,8 +1,8 @@
 // the authorization gate
-import { dailyFrequencies } from "@carlnotes/contracts/enums"
 import {
 	ADMIN_QUOTA,
 	type BillingInterval,
+	canOwnInspectionTopics,
 	isOverageBillable,
 	type MonthlyBudgetCutoffKind,
 	type OverageBillingAccess,
@@ -11,7 +11,7 @@ import {
 	userBudgetCents,
 	userTopicLimit,
 } from "@carlnotes/contracts/plans"
-import { and, count, eq, inArray } from "drizzle-orm"
+import { count, eq } from "drizzle-orm"
 import { hasUserBlockBetween } from "./contentFilters"
 import { canRateTopic, canRateTopicMemories } from "./findingPermissions"
 import { type DbHandle, db } from "./index"
@@ -27,8 +27,10 @@ import {
 	loadTopicImageRegenerationQuota,
 	loadUserAccess,
 	scansToday,
+	toOwnedDailyTopicFilter,
 } from "./quotas"
 import { monthlySpendDollars, toSpendCents } from "./recordedSpend"
+import { topicRepositories } from "./schema/inspections"
 import { topics } from "./schema/topics"
 import { assertNever, canRequestTopicScan, canSeeTopic, toTopicEditRole } from "./topicPermissions"
 
@@ -71,6 +73,9 @@ export type Capability =
 	| "social:moderate"
 	// featuring a topic or one of its podcast episodes to its owner's profile
 	| "profile:setProfileOrder"
+	// creating an inspection Topic, starting a manual Inspection, reading a Fix Prompt, and marking an Inspection
+	// Finding fixed, dismissed, or restored
+	| InspectionCapability
 	// the admin console
 	| "admin:console"
 	| "admin:setRole"
@@ -128,6 +133,9 @@ export async function isAllowed(userId: string | null, capability: Capability, t
 	// everything else checks ownership, subscription, or plan
 	return decideTopicCapability(userId, capability, topic)
 }
+
+// the capabilities of inspection Topics
+type InspectionCapability = "inspection:create" | "inspection:start" | "fixPrompt:read" | "inspectionFinding:update"
 
 // the capabilities that the admin override does not apply to
 type OwnRuleCapability = "topic:rate" | "topicMemory:rate" | "scan:request" | "profile:setProfileOrder"
@@ -215,10 +223,69 @@ async function decideTopicCapability(
 		// a regeneration needs regenerations left in the owner's month
 		case "topicImage:regenerate":
 			return userId ? (await loadTopicImageRegenerationQuota(userId)).remaining > 0 : false
+		// the inspection capabilities
+		case "inspection:create":
+		case "inspection:start":
+		case "fixPrompt:read":
+		case "inspectionFinding:update":
+			return decideInspectionCapability(userId, capability, topic)
 		// a new capability fails to compile here
 		default:
 			return assertNever(capability)
 	}
+}
+
+// the inspection capabilities' decisions for a non-admin or a signed-out visitor
+async function decideInspectionCapability(
+	userId: string | null,
+	capability: InspectionCapability,
+	topic?: GatedTopic,
+): Promise<boolean> {
+	// creating an inspection Topic needs a plan that inspects a repository. no repository is counted, because the gate
+	// is asked before one is known, and the create refuses a repository past the limit itself
+	if (capability === "inspection:create") {
+		return userId ? hasInspectionPlan(userId) : false
+	}
+
+	// every other inspection capability needs the edit role on the Topic
+	if (!topic || (await toTopicEditRole(userId, topic)) === null) {
+		return false
+	}
+
+	// starting an Inspection also needs an owner whose plan inspects, while reading a Fix Prompt and updating a finding
+	// do not, so an owner who left the plan keeps both
+	return capability === "inspection:start" ? hasInspectionPlan(topic.ownerId) : true
+}
+
+/**
+ * Whether the user may own an inspection Topic: an admin, or a user whose plan has a repository limit above 0.
+ */
+export async function hasInspectionPlan(userId: string): Promise<boolean> {
+	return canOwnInspectionTopics(await loadUserAccess(userId))
+}
+
+/**
+ * Whether a user who is not an admin already inspects as many distinct repositories as their plan allows, none of them
+ * this one. The count reads the inspection Topics they own now, and one repository under two kinds counts once.
+ */
+export async function isOverRepositoryLimit(
+	userId: string,
+	githubRepositoryId: number,
+	handle: DbHandle = db,
+): Promise<boolean> {
+	// an admin is never over the limit
+	const { isAdmin, plan } = await loadUserAccess(userId, handle)
+	if (isAdmin) {
+		return false
+	}
+
+	// the distinct repositories of the user's inspection Topics
+	const inspectedRows = await handle
+		.selectDistinct({ githubRepositoryId: topicRepositories.githubRepositoryId })
+		.from(topicRepositories)
+		.where(eq(topicRepositories.ownerId, userId))
+	const isInspected = inspectedRows.some((inspectedRow) => inspectedRow.githubRepositoryId === githubRepositoryId)
+	return !isInspected && inspectedRows.length >= PLANS[plan].repositoryLimit
 }
 
 // whether a user who is not an admin may post a reaction or a comment on one of a topic's social targets
@@ -460,9 +527,6 @@ async function ownerTopicCount(userId: string, handle: DbHandle = db): Promise<n
 
 // how many topics the user has on a daily frequency
 async function dailyTopicCount(userId: string, handle: DbHandle = db): Promise<number> {
-	const [topicCountRow] = await handle
-		.select({ count: count() })
-		.from(topics)
-		.where(and(eq(topics.ownerId, userId), inArray(topics.frequency, [...dailyFrequencies])))
+	const [topicCountRow] = await handle.select({ count: count() }).from(topics).where(toOwnedDailyTopicFilter(userId))
 	return topicCountRow?.count ?? 0
 }

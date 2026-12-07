@@ -20,6 +20,7 @@ import { renderTestHook } from "@/lib/hookTestHarness"
 const PLAIN_ELEMENTS: TopicPostDiscussionCardElements = {
 	Card: ({ children }) => <section>{children}</section>,
 	Row: ({ children }) => <div>{children}</div>,
+	Controls: ({ children }) => <div>{children}</div>,
 	PlayButton: () => null,
 	Details: ({ title, detailsText }) => <p>{`${title} ${detailsText ?? ""}`}</p>,
 	Action: () => null,

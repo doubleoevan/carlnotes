@@ -4,6 +4,8 @@ import {
 	FREE_USER_ACCESS_ROW,
 	restoreConnectionPool,
 	stubConnectionPool,
+	toPlainSentValue,
+	toStoredText,
 	toTableRow,
 } from "@carlnotes/db/connectionPoolStub"
 import { canRateTopicMemories } from "@carlnotes/db/findingPermissions"
@@ -73,6 +75,7 @@ test("a visitor can read a public Topic's Journal with no rating controls", asyn
 		items: [],
 		pageCount: 0,
 		canRate: false,
+		isInspectionTopic: false,
 	})
 })
 
@@ -163,4 +166,155 @@ test("a rating with a note past the limit or with no rating field is rejected as
 		expect((await app.request(path, toJsonRequest(body, "PUT"))).status).toBe(400)
 	}
 	expect(queries).toEqual([])
+})
+
+// a public inspection Topic owned by owner-1, as the Journal's Topic read and the feedback write's lock read it
+const INSPECTION_TOPIC_ROW = ["topic-1", "owner-1", "public", null, "performance"]
+const INSPECTION_TOPIC = {
+	id: "topic-1",
+	ownerId: "owner-1",
+	visibility: "public",
+	inspectionKind: "performance",
+} as const
+
+test("an inspection Topic's Journal is its Binder's field notes, with no rating controls for a visitor", async () => {
+	// one active field note that a rater corrected, first written by an Inspection whose podcast episode is number 2
+	const queries = stubConnectionPool(({ text }) => {
+		if (text.startsWith('select "id", "owner_id", "visibility"')) {
+			return [INSPECTION_TOPIC_ROW]
+		}
+
+		// the field note and its count, and the owner's access
+		if (text.includes('"readable_field_notes"')) {
+			return text.includes("count(")
+				? [[1]]
+				: [
+						[
+							"field-note-1",
+							toStoredText("Jobs run through worker/jobs.ts."),
+							toStoredText("Jobs run through worker/queue.ts."),
+							"2026-12-02T00:00:00Z",
+							"2026-12-01T00:00:00Z",
+							2,
+							null,
+							null,
+						],
+					]
+		}
+		return text.includes('"budget_override_cents" from "users"') ? [FREE_USER_ACCESS_ROW] : []
+	})
+
+	// the corrected field note as a correction, which a visitor reads without rating controls
+	expect(await readTopicMemories({ topicId: "topic-1", userId: null, page: 1 })).toEqual({
+		items: [
+			{
+				id: "field-note-1",
+				kind: "correction",
+				text: "Jobs run through worker/jobs.ts.",
+				factDate: null,
+				person: null,
+				firstScanAt: "2026-12-01T00:00:00.000Z",
+				episodeNumber: 2,
+				rating: null,
+				note: null,
+			},
+		],
+		pageCount: 1,
+		canRate: false,
+		isInspectionTopic: true,
+	})
+
+	// only active field notes are read, and no topic memory is
+	const fieldNotesQuery = queries.find(({ text }) => text.includes('"readable_field_notes"'))
+	expect(fieldNotesQuery?.values).toEqual(expect.arrayContaining(["topic-1", "active"]))
+	expect(queries.some(({ text }) => text.includes('from "topic_memories"'))).toBe(false)
+})
+
+test("the owner's thumbs on a field note save to its feedback, and a bare thumbs-down rejects it", async () => {
+	// the owner's inspection Topic, with one active field note
+	const queries = stubConnectionPool(({ text }) => {
+		if (text.includes('from "topics"')) {
+			return text.startsWith('select "id", "owner_id", "visibility"')
+				? [INSPECTION_TOPIC_ROW]
+				: [toTableRow(topics, INSPECTION_TOPIC)]
+		}
+
+		// the field note's active row, and the owner's access
+		if (text.startsWith('select "id" from "inspection_field_notes"')) {
+			return [["field-note-1"]]
+		}
+		return text.includes('"budget_override_cents" from "users"') ? [["user", "enterprise", null]] : []
+	})
+
+	// a thumbs-up with a note, then a thumbs-down with no note
+	const app = toUserApp("owner-1")
+	for (const body of [{ rating: "up", note: "Right file." }, { rating: "down" }]) {
+		const response = await app.request("/topics/topic-1/journal/field-note-1/feedback", toJsonRequest(body, "PUT"))
+		expect(response.status).toBe(200)
+	}
+
+	// both thumbs save to the field note's feedback, never a topic memory's
+	const feedbackWrites = queries.filter(({ text }) => text.startsWith('insert into "inspection_field_note_feedback"'))
+	expect(feedbackWrites.map(({ values }) => values.slice(0, 4).map(toPlainSentValue))).toEqual([
+		["field-note-1", "owner-1", "up", "Right file."],
+		["field-note-1", "owner-1", "down", null],
+	])
+	expect(queries.some(({ text }) => text.includes('"topic_memory_feedback"'))).toBe(false)
+
+	// only the bare thumbs-down rejects the field note
+	const rejections = queries.filter(({ text }) => text.startsWith('update "inspection_field_notes"'))
+	expect(rejections).toHaveLength(1)
+	expect(rejections[0]?.values).toEqual(expect.arrayContaining(["rejected", "field-note-1"]))
+})
+
+test("a field note id that is not active on the Topic is not found and writes nothing", async () => {
+	// the owner's inspection Topic, with no active field note of that id
+	const queries = stubConnectionPool(({ text }) => {
+		if (text.includes('from "topics"')) {
+			return text.startsWith('select "id", "owner_id", "visibility"')
+				? [INSPECTION_TOPIC_ROW]
+				: [toTableRow(topics, INSPECTION_TOPIC)]
+		}
+		return text.includes('"budget_override_cents" from "users"') ? [["user", "enterprise", null]] : []
+	})
+
+	// the owner's thumb on the field note
+	const response = await toUserApp("owner-1").request(
+		"/topics/topic-1/journal/field-note-9/feedback",
+		toJsonRequest({ rating: "down" }, "PUT"),
+	)
+
+	// no rating is stored, and no field note changes
+	expect(response.status).toBe(404)
+	expect(queries.some(({ text }) => text.startsWith("insert"))).toBe(false)
+	expect(queries.some(({ text }) => text.startsWith("update"))).toBe(false)
+})
+
+test("the owner's cleared thumb deletes their field note feedback and leaves the field note active", async () => {
+	// the owner's inspection Topic, with one active field note
+	const queries = stubConnectionPool(({ text }) => {
+		if (text.includes('from "topics"')) {
+			return text.startsWith('select "id", "owner_id", "visibility"')
+				? [INSPECTION_TOPIC_ROW]
+				: [toTableRow(topics, INSPECTION_TOPIC)]
+		}
+
+		// the field note's active row, and the owner's access
+		if (text.startsWith('select "id" from "inspection_field_notes"')) {
+			return [["field-note-1"]]
+		}
+		return text.includes('"budget_override_cents" from "users"') ? [["user", "enterprise", null]] : []
+	})
+
+	// the owner's thumb on the field note
+	const response = await toUserApp("owner-1").request(
+		"/topics/topic-1/journal/field-note-1/feedback",
+		toJsonRequest({ rating: null }, "PUT"),
+	)
+
+	// the owner's row is deleted, and nothing is inserted or rejected
+	expect(response.status).toBe(200)
+	const deletes = queries.filter(({ text }) => text.startsWith('delete from "inspection_field_note_feedback"'))
+	expect(deletes.map(({ values }) => values)).toEqual([["field-note-1", "owner-1"]])
+	expect(queries.some(({ text }) => text.startsWith("insert") || text.startsWith("update"))).toBe(false)
 })

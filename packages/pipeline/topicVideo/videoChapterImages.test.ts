@@ -17,7 +17,7 @@ import {
 	stubChapterImageGenerations,
 	stubChapterReads,
 } from "./chapterImageTestFixtures"
-import type { ShownImageStill, VideoChapterRow } from "./topicVideoInputs"
+import type { ScanVideoChapterRow, ShownImageStill } from "./topicVideoInputs"
 import {
 	prepareChapterImages,
 	toFirstChapterImages,
@@ -72,7 +72,7 @@ afterEach(() => {
 })
 
 // a chapter row at a position, safe unless said otherwise, that narrates its own Resource
-function toVideoChapterRow(position: number, isUnsafe = false): VideoChapterRow {
+function toVideoChapterRow(position: number, isUnsafe = false): ScanVideoChapterRow {
 	return {
 		position,
 		title: `Chapter ${position}`,

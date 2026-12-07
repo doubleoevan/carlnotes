@@ -1,5 +1,6 @@
 import {
 	SPEND_METER_STORY_ACTIVITY,
+	SPEND_METER_STORY_INSPECTION_ACTIVITY,
 	SPEND_METER_STORY_NARROW_ACTIVITY,
 } from "@carlnotes/core/lib/spendMeterStoryFixtures"
 import type { Meta, StoryObj } from "@storybook/react-native"
@@ -34,3 +35,5 @@ export const NarrowLegend: Story = {
 		),
 	],
 }
+// an Enterprise month with inspection spend, whose two inspection cutoffs the reserve lowered to one dashed circle
+export const Inspections: Story = { args: { activity: SPEND_METER_STORY_INSPECTION_ACTIVITY } }

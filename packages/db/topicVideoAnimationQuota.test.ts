@@ -10,6 +10,7 @@ for (const [plan, limit] of [
 	["free", 1],
 	["plus", 3],
 	["premium", 7],
+	["enterprise", 7],
 ] as const) {
 	test(`${plan} reserves its last monthly shot and refuses another`, async () => {
 		// Start with one slot left. The inserted reservation counts even before the renderer finishes.

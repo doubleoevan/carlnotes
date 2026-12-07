@@ -6,20 +6,24 @@ import {
 	toTopicsPageSections,
 } from "@carlnotes/core/lib/topicFeedLabels"
 
-// one recycled list contains headings, finding cards, empty lines, a new topic line, and expansion buttons
+// one recycled list contains headings, finding cards, an inspection Topic's findings list, empty lines, a new topic
+// line, and expansion buttons
 export type TopicFeedRow = { key: string } & (
 	| { kind: "section"; sectionKey: TopicSectionKey; topicCount: number; isExpanded: boolean }
-	| { kind: "topic"; topic: TopicDetails }
+	| { kind: "topic"; topic: TopicDetails; isFirstInSection: boolean }
 	| { kind: "findings"; topic: TopicDetails; findingRows: TopicFindingRow[] }
+	// an inspection Topic's findings list, which reads its own findings
+	| { kind: "inspectionFindings"; topic: TopicDetails }
 	| { kind: "empty"; text: string }
 	| { kind: "newTopic" }
 	| { kind: "more"; topicKey: string; findingCount: number; isExpanded: boolean }
 )
 
-// one topic's rows within its section, with the topics the user expanded
+// one topic's rows within its section, whether it leads the section, and the topics the user expanded
 type ToTopicPreviewRowsOptions = {
 	topic: TopicDetails
 	sectionKey: TopicSectionKey
+	isFirstInSection: boolean
 	expandedTopicKeys?: ReadonlySet<string>
 }
 
@@ -61,8 +65,8 @@ export function toTopicFeedRows({ topicFeed, openSection, expandedTopicKeys }: T
 		if (section.topics.length === 0) {
 			rows.push({ key: `${section.key}:newTopic`, kind: "newTopic" })
 		}
-		for (const topic of section.topics) {
-			rows.push(...toTopicPreviewRows({ topic, sectionKey: section.key, expandedTopicKeys }))
+		for (const [i, topic] of section.topics.entries()) {
+			rows.push(...toTopicPreviewRows({ topic, sectionKey: section.key, isFirstInSection: i === 0, expandedTopicKeys }))
 		}
 	}
 
@@ -103,10 +107,23 @@ export function toTopicFindingRows(findings: TopicFinding[]): TopicFindingRow[] 
 }
 
 // show five findings until the user expands this topic in place
-function toTopicPreviewRows({ topic, sectionKey, expandedTopicKeys }: ToTopicPreviewRowsOptions): TopicFeedRow[] {
+function toTopicPreviewRows({
+	topic,
+	sectionKey,
+	isFirstInSection,
+	expandedTopicKeys,
+}: ToTopicPreviewRowsOptions): TopicFeedRow[] {
 	// include the section in every key when a topic occurs in more than one section
 	const prefix = `${sectionKey}:${topic.id}`
-	const rows: TopicFeedRow[] = [{ key: prefix, kind: "topic", topic }]
+	const rows: TopicFeedRow[] = [{ key: prefix, kind: "topic", topic, isFirstInSection }]
+
+	// an inspection Topic's findings list reads its own findings, with its own more toggle
+	if (topic.inspectionKind) {
+		rows.push({ key: `${prefix}:inspectionFindings`, kind: "inspectionFindings", topic })
+		return rows
+	}
+
+	// the first five findings until the user expands the topic
 	const isExpanded = expandedTopicKeys?.has(prefix) ?? false
 	const previewFindings = isExpanded ? topic.findings : topic.findings.slice(0, 5)
 

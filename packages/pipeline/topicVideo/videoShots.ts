@@ -118,7 +118,7 @@ export function toImagePartShots({ part, chapterImageCount, ...shotPlan }: ToIma
 /**
  * Returns how many frames a shot is on screen: its own frames, and the crossfade into the next shot if one follows.
  */
-export function toShotScreenFrameCount(shot: VideoShot, isLastShot: boolean): number {
+export function toShotScreenFrameCount(shot: Pick<VideoShot, "frameCount">, isLastShot: boolean): number {
 	return shot.frameCount + (isLastShot ? 0 : SHOT_CROSSFADE_FRAMES)
 }
 

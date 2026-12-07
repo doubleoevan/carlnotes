@@ -35,7 +35,7 @@ export const Visitor: Story = {
 	parameters: { session: "visitor" },
 	play: async ({ canvas }) => {
 		await expect(canvas.getByRole("heading", { level: 1, name: /Light roasts, ranked/ })).toBeVisible()
-		await expect(canvas.getByText("Coffee Break Discussion")).toBeVisible()
+		await expect(canvas.getByText("Coffee Break Recap")).toBeVisible()
 		await expect(canvas.queryByRole("button", { name: "Regenerate" })).toBeNull()
 	},
 }
@@ -51,6 +51,6 @@ export const WithoutDiscussion: Story = {
 	...SignedIn,
 	args: { topicPost: { ...TOPIC_POST_STORY, discussion: null } },
 	play: async ({ canvas }) => {
-		await expect(canvas.queryByText("Coffee Break Discussion")).toBeNull()
+		await expect(canvas.queryByText("Coffee Break Recap")).toBeNull()
 	},
 }

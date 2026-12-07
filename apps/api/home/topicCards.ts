@@ -85,6 +85,7 @@ function toTopicCardList(
 			path: toTopicPath(topicRow),
 			image: toTopicImageUrlsOrNull(topicRow.id, topicRow.imageHash),
 			tags: topicRow.tags,
+			inspectionKind: topicRow.inspectionKind,
 			owner: topicOwners.get(topicRow.id)?.owner ?? null,
 			teamLink: topicOwners.get(topicRow.id)?.team ?? null,
 			reactionCount: reactionSummary ? toReactionCount(reactionSummary) : 0,

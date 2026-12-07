@@ -1,10 +1,16 @@
 import { authClient } from "@carlnotes/client/authClient"
 import type { TopicDraftTeam } from "@carlnotes/contracts/topicPayloads"
 import { TopicEditorChoice, type TopicEditorChoiceElements } from "@carlnotes/core/components/TopicEditorChoice"
+import { canSessionCreateInspection } from "@carlnotes/core/lib/newInspection"
+import { cn } from "@carlnotes/nightshift/classNames"
+import { NOTE_TEXT_CLASS } from "@carlnotes/nightshift/noteText"
 import { useNavigate } from "@tanstack/react-router"
 import { Plus } from "lucide-react"
 import { type ComponentProps, type ReactNode, useEffect, useState } from "react"
 import { CoffeeCup } from "@/components/branding/CoffeeCup"
+import { WordByWordText } from "@/components/common/WordByWordText"
+import { InspectionIcon } from "@/components/inspection/inspectionIcon"
+import { openInspectionUpsell } from "@/components/inspection/inspectionUpsell"
 import { Button } from "@/components/primitives/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "@/components/primitives/dialog"
 import { toSignupNavigation } from "@/components/session/signupPrompts"
@@ -12,6 +18,11 @@ import { lazyDialog } from "@/lib/lazyDialog"
 import { HIGHLIGHTED_PAGE_BUTTON_CLASS } from "@/lib/styleClasses"
 import { isWideScreen } from "@/lib/utils"
 import { openNewTopicChat, setChatId, setChatPanelState, startEditingTopic } from "@/stores/chatPanelStore"
+
+// Load repository controls only after the reader chooses Inspection.
+const { Dialog: NewInspectionDialog } = lazyDialog(
+	async () => (await import("@/components/inspection/NewInspectionDialog")).NewInspectionDialog,
+)
 
 export const { Dialog: EditTopicModal, preload: preloadEditTopicModal } = lazyDialog(
 	async () => (await import("./EditTopicModal")).EditTopicModal,
@@ -24,12 +35,14 @@ export function TopicEditorChoiceDialog({
 	topicId,
 	initialTeam,
 	onChooseTopicForm,
+	onChooseInspection,
 	onClose,
 }: {
 	topicId?: string
 	// the team a new topic starts on, handed to the new-topic chat when carl is chosen
 	initialTeam?: TopicDraftTeam
 	onChooseTopicForm: () => void
+	onChooseInspection?: () => void
 	onClose: () => void
 }) {
 	useEffect(preloadEditTopicModal, [])
@@ -51,26 +64,39 @@ export function TopicEditorChoiceDialog({
 			isEditingTopic={isEditingTopic}
 			onChooseTopicForm={onChooseTopicForm}
 			onChooseChat={handleChooseChat}
+			onChooseInspection={onChooseInspection}
 			onClose={onClose}
 			elements={TOPIC_EDITOR_CHOICE_ELEMENTS}
 		/>
 	)
 }
 
-// the browser dialog, its outlined form button, and the chat button with Carl's cup
+// the browser dialog, its outlined inspection and form buttons, and the chat button with Carl's cup. the description,
+// in the Brews News recap's note style and written out a word at a time as the recap is, sits above the buttons, which share one row above a phone's width, the inspection button at the left. on a phone
+// each button has its own row, and the inspection button shows its full name
 const TOPIC_EDITOR_CHOICE_ELEMENTS: TopicEditorChoiceElements = {
 	Frame: ({ title, description, onClose, children }) => (
 		<Dialog open onOpenChange={(isOpen) => !isOpen && onClose()}>
-			<DialogContent className="sm:max-w-md">
+			<DialogContent className="sm:max-w-lg">
 				<DialogTitle>{title}</DialogTitle>
-				<DialogDescription>{description}</DialogDescription>
-				<DialogFooter className="mt-2 flex-col-reverse sm:flex-row">{children}</DialogFooter>
+				<DialogDescription className={cn("text-foreground text-base antialiased", NOTE_TEXT_CLASS)}>
+					<WordByWordText isInline>{description}</WordByWordText>
+				</DialogDescription>
+				{children}
 			</DialogContent>
 		</Dialog>
 	),
+	ChoiceRow: ({ children }) => <DialogFooter className="flex-col-reverse sm:flex-row">{children}</DialogFooter>,
 	FormButton: ({ label, onPress }) => (
 		<Button variant="outline" onClick={onPress}>
 			{label}
+		</Button>
+	),
+	InspectionButton: ({ label, ownRowLabel, onPress }) => (
+		<Button variant="outline" className="sm:mr-auto" onClick={onPress}>
+			<InspectionIcon className="size-5 w-7.5" />
+			<span className="sm:hidden">{ownRowLabel}</span>
+			<span className="max-sm:hidden">{label}</span>
 		</Button>
 	),
 	ChatButton: ({ label, onPress }) => (
@@ -82,21 +108,48 @@ const TOPIC_EDITOR_CHOICE_ELEMENTS: TopicEditorChoiceElements = {
 }
 
 /**
- * The New Topic button's dialogs: the choice first, then the create form when the user picks it.
+ * The New Topic button's dialogs: the choice first, then the create form or the new inspection dialog when the user
+ * picks one. Every user sees the inspection choice, and one whose plan has no inspections goes to the plans page with a
+ * toast that inspections come with the Enterprise plan.
  */
 export function NewTopicDialog({
 	initialTeam,
 	onClose,
 	onTopicSaved,
-}: Pick<ComponentProps<typeof EditTopicModal>, "initialTeam" | "onClose" | "onTopicSaved">) {
-	const [isFormChosen, setIsFormChosen] = useState(false)
-	if (isFormChosen) {
+}: Pick<ComponentProps<typeof EditTopicModal>, "initialTeam" | "onClose"> & {
+	onTopicSaved: (topicId: string) => Promise<void>
+}) {
+	// the router, the session, and the dialog chosen
+	const navigate = useNavigate()
+	const { data: session } = authClient().useSession()
+	const [chosenDialog, setChosenDialog] = useState<"form" | "inspection" | null>(null)
+
+	// the inspection choice opens its dialog, or the Enterprise upsell for a plan without inspections
+	const handleChooseInspection = (): void => {
+		if (canSessionCreateInspection(session?.user)) {
+			setChosenDialog("inspection")
+			return
+		}
+		onClose()
+		openInspectionUpsell(navigate)
+	}
+	if (chosenDialog === "form") {
 		return <EditTopicModal initialTeam={initialTeam} onClose={onClose} onTopicSaved={onTopicSaved} />
+	}
+	if (chosenDialog === "inspection") {
+		return (
+			<NewInspectionDialog
+				initialTeam={initialTeam}
+				onClose={onClose}
+				onCreated={(topicId) => void onTopicSaved(topicId)}
+			/>
+		)
 	}
 	return (
 		<TopicEditorChoiceDialog
 			initialTeam={initialTeam}
-			onChooseTopicForm={() => setIsFormChosen(true)}
+			onChooseTopicForm={() => setChosenDialog("form")}
+			onChooseInspection={handleChooseInspection}
 			onClose={onClose}
 		/>
 	)

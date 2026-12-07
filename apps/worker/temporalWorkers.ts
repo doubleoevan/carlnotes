@@ -1,5 +1,6 @@
 // the Temporal Workers that a worker replica creates, one per task queue, each with its activities and its slots
 
+import { INSPECTION_TASK_QUEUE, INSPECTION_WRITE_TASK_QUEUE } from "@carlnotes/contracts/inspectionWork"
 import {
 	PERSONAL_SOURCES_EMAIL_TASK_QUEUE,
 	PERSONAL_SOURCES_TASK_QUEUE,
@@ -25,6 +26,7 @@ import {
 	TOPIC_IMAGE_TASK_QUEUE,
 	TOPIC_POST_TASK_QUEUE,
 } from "@carlnotes/pipeline/temporalClient"
+import { TEMPORAL_DATA_CONVERTER } from "@carlnotes/pipeline/temporalDataConverter"
 import { startTopicVideoBackfillWorkflow } from "@carlnotes/pipeline/topicVideo/topicVideoWorkflowClient"
 import { toPositiveInteger } from "@carlnotes/server/envSettings"
 import { reportError } from "@carlnotes/server/monitoring"
@@ -45,6 +47,7 @@ import * as topicPostActivities from "./workflows/publishTopicPostActivities"
 import * as personalSourcesEmailActivities from "./workflows/receivePersonalSourcesEmailActivities"
 import * as podcastEpisodeActivities from "./workflows/recordPodcastEpisodeActivities"
 import * as topicVideoActivities from "./workflows/renderTopicVideoActivities"
+import * as inspectionActivities from "./workflows/runInspectionActivities"
 import { SCAN_CLOSING_TASK_QUEUE } from "./workflows/runTopicScan"
 import * as scanActivities from "./workflows/runTopicScanActivities"
 import * as sourceActivities from "./workflows/screenSourceActivities"
@@ -108,6 +111,13 @@ const TOPIC_MEMORY_CONCURRENCY = topicMemoryConcurrency()
 
 // how many Dashboard build batches run at once on this replica. each reads a year of daily counts per Dashboard
 const DASHBOARD_CONCURRENCY = 2
+
+// how many of an Inspection's long steps run at once on this replica. a finding pass holds its slot for up to eight
+// hours
+const INSPECTION_CONCURRENCY = 2
+
+// how many of an Inspection's short writes may run at once on this replica: the stages, the comparison, and the email
+const INSPECTION_WRITE_CONCURRENCY = 8
 
 // how many films render at once on this replica, and how many the backfill renders
 const TOPIC_VIDEO_CONCURRENCY = topicVideoConcurrency()
@@ -241,6 +251,21 @@ export function createMainWorkers(connection: NativeConnection): Promise<Worker>
 			taskQueue: SOURCE_TASK_QUEUE,
 			maxConcurrentActivityTaskExecutions: SCREEN_CONCURRENCY,
 		}),
+		// runs an Inspection's workflow and its long steps: the pin, the snapshot, the context, the finding pass, and the
+		// rechecks
+		createWorker(connection, {
+			workflowFile: "runInspection.ts",
+			activities: inspectionActivities,
+			taskQueue: INSPECTION_TASK_QUEUE,
+			maxConcurrentActivityTaskExecutions: INSPECTION_CONCURRENCY,
+		}),
+		// writes an Inspection's stages, findings, success, and email on a queue of its own with no workflow bundle, so
+		// none waits behind a finding pass for a slot
+		createWorker(connection, {
+			activities: inspectionActivities,
+			taskQueue: INSPECTION_WRITE_TASK_QUEUE,
+			maxConcurrentActivityTaskExecutions: INSPECTION_WRITE_CONCURRENCY,
+		}),
 		// builds the Dashboards' snapshots, nightly and after a change to who may see a Dashboard's items
 		createWorker(connection, {
 			workflowFile: "buildDashboardSnapshots.ts",
@@ -295,7 +320,8 @@ type CreateWorkerOptions = Omit<WorkerOptions, "connection" | "shutdownGraceTime
 	workflowFile?: string
 }
 
-// create one Worker on the connection with the shutdown grace, bundling its workflow file if it has one
+// create one Worker on the connection with the shutdown grace and the data converter that encrypts every payload,
+// bundling its workflow file if it has one
 function createWorker(
 	connection: NativeConnection,
 	{ workflowFile, ...workerOptions }: CreateWorkerOptions,
@@ -303,6 +329,7 @@ function createWorker(
 	const workflowsPath = workflowFile ? new URL(`./workflows/${workflowFile}`, import.meta.url).pathname : undefined
 	return Worker.create({
 		connection,
+		dataConverter: TEMPORAL_DATA_CONVERTER,
 		...(workflowsPath && { workflowsPath }),
 		shutdownGraceTime: SHUTDOWN_GRACE_MS,
 		...workerOptions,

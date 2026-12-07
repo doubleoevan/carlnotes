@@ -5,6 +5,7 @@ import {
 } from "@carlnotes/core/components/PodcastEpisodePlayerCard"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { Rss } from "lucide-react"
+import { InspectionWorkspacesPopover } from "@/components/inspection/InspectionWorkspacesPopover"
 import { MORE_UNDER_CARD_CLASS, MoreButton } from "@/components/topic/MoreButton"
 import { INFO_CARD_CLASS, MENU_BUTTON_CLASS, PLAYBACK_CONTROL_BUTTON_CLASS } from "@/lib/styleClasses"
 import { PlaybackSpeedButton, SkipPlaybackButtons } from "./PlaybackControlButtons"
@@ -16,7 +17,7 @@ import { PodcastEpisodeSeekBar } from "./PodcastEpisodeSeekBar"
 
 const elements: PodcastEpisodePlayerCardElements<ChapterTopicFeed> = {
 	Group: ({ children, className }) => <div className={className}>{children}</div>,
-	Card: ({ children }) => <div className={cn(INFO_CARD_CLASS, "flex flex-col gap-4")}>{children}</div>,
+	Card: ({ children }) => <div className={cn(INFO_CARD_CLASS, "relative flex flex-col gap-4")}>{children}</div>,
 	PlayButton: PodcastEpisodePlayButton,
 	Details: PodcastEpisodeDetails,
 	Controls: ({ podcastEpisode, playbackRate }) => (
@@ -58,6 +59,12 @@ const elements: PodcastEpisodePlayerCardElements<ChapterTopicFeed> = {
 				Loading audio…
 			</p>
 		) : null,
+	// the workspaces' count as plain text at the card's top right corner
+	Workspaces: ({ modulePaths }) => (
+		<div className="absolute top-2 right-3">
+			<InspectionWorkspacesPopover modulePaths={modulePaths} variant="text" />
+		</div>
+	),
 }
 
 /**

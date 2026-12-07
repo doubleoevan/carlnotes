@@ -6,7 +6,7 @@ import { db } from "./index"
 import { decryptPersonalSourceEntry } from "./personalSourcesLifecycle"
 import { personalSourceEntries } from "./schema/personalSources"
 import { sources, topics } from "./schema/topics"
-import { toEditableTopicFilter } from "./topicPermissions"
+import { toPersonalSourcesTopicFilter } from "./topicPermissions"
 
 // compare topic words locally. setup never sends saved private text to a model or search service
 const COMMON_WORDS = new Set(
@@ -131,7 +131,7 @@ async function loadRecommendationPage({
 
 				gte(personalSourceEntries.receivedAt, sql`clock_timestamp() - interval '720 hours'`),
 				inArray(sources.personalSourcesIdentity, identities),
-				toEditableTopicFilter(userId),
+				toPersonalSourcesTopicFilter(userId),
 				cursor ? lt(personalSourceEntries.id, cursor) : undefined,
 			),
 		)

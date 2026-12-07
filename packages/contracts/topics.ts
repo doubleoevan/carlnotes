@@ -16,6 +16,13 @@ import {
 } from "./enums"
 import { topicFinding } from "./findings"
 import { podcastEpisodeCard } from "./home"
+import {
+	inspectionFailureReasonDisplay,
+	inspectionFindingCounts,
+	inspectionKindDisplay,
+	inspectionStatuses,
+	topicRepositoryLine,
+} from "./inspections"
 import { invite } from "./invites"
 import { podcastEpisode, podcastEpisodeSummary, publishedPodcastEpisodeSummary, topicPodcast } from "./podcast"
 import { profileIdentity } from "./profiles"
@@ -55,6 +62,9 @@ const topicDetails = z.object({
 	scheduledDayOfWeek: displayEnum(daysOfWeek),
 	// how many findings a scan is set to keep for this topic
 	maxTopicFindings: z.number(),
+	// the inspection kind of an inspection Topic, which an app that does not know the kind reads as a label. null for a
+	// Topic that runs Scans, and absent from an api older than the field
+	inspectionKind: inspectionKindDisplay.nullable().optional(),
 	// the topic owner
 	owner: profileIdentity.nullable(),
 	// isTopicOwner gates attachment downloads. newCount is the user's unconsumed count for the "# new" badge
@@ -165,6 +175,21 @@ const topicScan = z.object({
 
 export type TopicScan = z.infer<typeof topicScan>
 
+// one row of an inspection Topic's Inspection log: when the Inspection started, how it ended, the commit it read, what
+// changed, and its published podcast episode, null if it has none or the user may not listen to it
+const inspectionLogEntry = z.object({
+	id: z.string(),
+	startedAt: z.string(),
+	status: displayEnum(inspectionStatuses),
+	failureReason: inspectionFailureReasonDisplay.nullable(),
+	commitSha: z.string().nullable(),
+	// the first line of that commit's message, null if GitHub did not return it. absent from an api older than the field
+	commitSubject: z.string().nullable().optional(),
+	findingCounts: inspectionFindingCounts.nullable(),
+	podcastEpisode: publishedPodcastEpisodeSummary.nullable(),
+})
+export type InspectionLogEntry = z.infer<typeof inspectionLogEntry>
+
 // a topic related to a page's topic, with its latest published podcast episode that the user may listen to
 const relatedTopic = z.object({
 	id: z.string(),
@@ -238,6 +263,24 @@ export const topicResponse = topicDetails.extend({
 	// whether the image is this editor's own upload, shown to them alone until its image moderation can run. absent
 	// for any other image, and from an api older than the field
 	isImageUnchecked: z.boolean().optional(),
+	// the repository line of an inspection Topic. null for a Topic that runs Scans, and absent from an api older than the
+	// field
+	topicRepository: topicRepositoryLine.nullable().optional(),
+	// whether the signed-in user may read Fix Prompts and update Inspection Findings on an inspection Topic, and start an
+	// Inspection of it. absent from the visitors' copy, from a Topic that runs Scans, and from an api older than the
+	// fields
+	canReadFixPrompts: z.boolean().optional(),
+	canUpdateInspectionFindings: z.boolean().optional(),
+	canStartInspection: z.boolean().optional(),
+	// how many Inspection Findings and Inspections an inspection Topic has, which its delete dialog counts for an editor.
+	// absent for any other reader, from a Topic that runs Scans, and from an api older than the field
+	inspectionCounts: z
+		.object({ inspectionFindingCount: z.number().int().nonnegative(), inspectionCount: z.number().int().nonnegative() })
+		.optional(),
+	// an inspection Topic's Inspection log, newest first, at most INSPECTION_LOG_LIMIT of them, and how many Inspections
+	// the Topic has. absent from a Topic that runs Scans and from an api older than the fields
+	inspectionLog: z.array(inspectionLogEntry).optional(),
+	inspectionLogCount: z.number().int().nonnegative().optional(),
 })
 
 export type TopicResponse = z.infer<typeof topicResponse>

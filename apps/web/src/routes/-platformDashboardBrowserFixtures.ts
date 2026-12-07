@@ -1,4 +1,4 @@
-import { type PlatformDashboardWindow } from "@carlnotes/contracts/platformDashboard"
+import type { PlatformDashboardWindow } from "@carlnotes/contracts/platformDashboard"
 import { toTestTeamPage } from "@carlnotes/contracts/teamTestFixtures"
 import {
 	STORY_PODCAST_DASHBOARD,

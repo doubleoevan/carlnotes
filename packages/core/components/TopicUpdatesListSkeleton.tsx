@@ -20,7 +20,12 @@ export function TopicUpdatesRecapSkeleton({ Block, Shape }: TopicUpdatesSkeleton
 export function TopicUpdatesListSkeleton({
 	Shape,
 	elements,
-}: Pick<TopicUpdatesSkeletonElements, "Shape"> & { elements: TopicUpdatesListElements }) {
+}: Pick<TopicUpdatesSkeletonElements, "Shape"> & {
+	elements: Pick<
+		TopicUpdatesListElements,
+		"Card" | "Heading" | "RecapSkeleton" | "WindowPicker" | "WindowOption" | "RowsSkeleton"
+	>
+}) {
 	const { Card, RecapSkeleton, RowsSkeleton } = elements
 	return (
 		<Card>

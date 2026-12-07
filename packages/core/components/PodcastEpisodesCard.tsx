@@ -1,11 +1,11 @@
 import type { PodcastEpisode } from "@carlnotes/contracts/podcast"
 import { isPublishedPodcastEpisode } from "@carlnotes/contracts/podcast"
-import { PODCAST_NAME } from "@carlnotes/contracts/podcastEpisodes"
 import { toPodcastEpisodePath, toTopicPath } from "@carlnotes/contracts/seo"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { type ComponentType, type ReactNode, useContext, useState } from "react"
 import { toTopicLoadedPodcastEpisode } from "../hooks/useShownPodcastEpisode"
 import { toSectionCountLabel } from "../lib/labels"
+import { toTopicPodcastName } from "../lib/podcastEpisodeCopy"
 import { toTabClassName } from "../lib/tabClasses"
 import { PodcastEpisodeRemovalContext } from "./PodcastEpisodeRemovalProvider"
 import type { PodcastEpisodeRowProps } from "./PodcastEpisodeRow"
@@ -96,7 +96,10 @@ export function PodcastEpisodesCard({
 		return null
 	}
 	return (
-		<Section title={`${PODCAST_NAME} episodes`} countLabel={toSectionCountLabel(visibleEpisodes.length, "episode")}>
+		<Section
+			title={`${toTopicPodcastName(topic)} episodes`}
+			countLabel={toSectionCountLabel(visibleEpisodes.length, "episode")}
+		>
 			<Card>
 				<Tabs>
 					{seasons.map((season) => (

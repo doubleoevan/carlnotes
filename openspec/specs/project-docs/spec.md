@@ -17,7 +17,7 @@ The README's Stack section SHALL name every core dependency the app runs on in i
 ### Requirement: The deployment guide's Recovery section states what holds each kind of data and how it comes back
 
 `apps/docs/deployment.md` SHALL hold a Recovery section after the Launch runbook with one part for each store:
-Postgres, object storage, Redis, Temporal, LiteLLM's database, and the secrets `CHAT_TEXT_KEY` and
+Postgres, object storage, Redis, Temporal, LiteLLM's database, and the secrets `ENCRYPTION_KEYS` and
 `BETTER_AUTH_SECRET`. Each part SHALL say what the store holds, what a loss costs, and how the data comes back. A
 fact only a dashboard knows, such as a restore window, a plan, or a bucket's versioning, SHALL be marked as the
 owner's to fill and never stated as fact.
@@ -47,7 +47,7 @@ owner's to fill and never stated as fact.
 #### Scenario: The two secrets are named
 
 - **WHEN** an operator opens the secrets part
-- **THEN** it says that neither `CHAT_TEXT_KEY` nor `BETTER_AUTH_SECRET` can be made again without losing data, and
+- **THEN** it says that neither `ENCRYPTION_KEYS` nor `BETTER_AUTH_SECRET` can be made again without losing data, and
   what each one protects
 
 #### Scenario: A restore window is the owner's to fill

@@ -20,8 +20,10 @@ export const MAX_TOPIC_POST_HTML_DEPTH = 64
 // first edits
 export const TOPIC_POST_DISCUSSION_WAIT_MS = 15 * MINUTE_MS
 
-// the title of the section that lists Topic Posts, on a Topic's page and on a profile's
+// the title of the section that lists Topic Posts, on a Topic's page and on a profile's, and its title on an inspection
+// Topic's page
 export const OPEN_MIC_TITLE = "Open Mic 🎤"
+export const CHANGELOG_TITLE = "Changelog 🚀"
 
 // the longest title a Topic Post takes, and the fewest words a published one holds
 export const TOPIC_POST_TITLE_MAX_CHARS = 120
@@ -63,6 +65,38 @@ export const PLAIN_TEXT_LANGUAGE = "plaintext"
  */
 export function isCodeBlockLanguage(value: string): value is CodeBlockLanguage {
 	return CODE_BLOCK_LANGUAGES.some((language) => language.value === value)
+}
+
+// the file extensions and the short names a fence may give, each with the language it stands for
+const CODE_BLOCK_LANGUAGE_ALIASES: Record<string, CodeBlockLanguage> = {
+	cjs: "javascript",
+	cts: "typescript",
+	htm: "html",
+	js: "javascript",
+	jsx: "javascript",
+	md: "markdown",
+	mjs: "javascript",
+	mts: "typescript",
+	py: "python",
+	rs: "rust",
+	sh: "bash",
+	shell: "bash",
+	ts: "typescript",
+	tsx: "typescript",
+	yml: "yaml",
+	zsh: "bash",
+}
+
+/**
+ * Returns the code block language a name stands for: the language itself, a file extension, or a fence's short name,
+ * in any case, or null for a name off the list.
+ */
+export function toCodeBlockLanguage(name: string): CodeBlockLanguage | null {
+	const lowerName = name.toLowerCase()
+	if (isCodeBlockLanguage(lowerName)) {
+		return lowerName
+	}
+	return Object.hasOwn(CODE_BLOCK_LANGUAGE_ALIASES, lowerName) ? (CODE_BLOCK_LANGUAGE_ALIASES[lowerName] ?? null) : null
 }
 
 /**
@@ -253,7 +287,7 @@ export type TopicPostSaveResult = { status: "saved"; version: number } | TopicPo
 export type TopicPostWriteResult = { status: "saved"; topicPost: TopicPostResponse } | TopicPostWriteFailure
 
 // what the two hosts' recorded talk about a Topic Post is called, never shortened
-export const TOPIC_POST_DISCUSSION_TITLE = "Coffee Break Discussion"
+export const TOPIC_POST_DISCUSSION_TITLE = "Coffee Break Recap"
 
 // the id the podcast player holds a Topic Post's discussion under: this prefix, the post's id, and the recording's id
 const DISCUSSION_PLAYER_ID_PREFIX = "topic-post-discussion:"

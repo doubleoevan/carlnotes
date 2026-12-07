@@ -55,11 +55,13 @@ export type SearchPodcastEpisodesOptions = {
 	topicTagFilter?: SQL
 }
 
-// the columns each match read selects: the podcast episode's own, and its topic's id, name, and visibility
+// the columns each match read selects: the podcast episode's own, and its topic's id, name, inspection kind, and
+// visibility
 const podcastEpisodeMatchColumns = {
 	...podcastEpisodeColumns,
 	topicId: topics.id,
 	topicName: topics.name,
+	topicInspectionKind: topics.inspectionKind,
 	topicVisibility: topics.visibility,
 	topicImageHash: topics.imageHash,
 }
@@ -290,6 +292,7 @@ async function toPodcastEpisodeSearchRows(
 		topic: {
 			id: podcastEpisodeMatchRow.topicId,
 			name: podcastEpisodeMatchRow.topicName,
+			inspectionKind: podcastEpisodeMatchRow.topicInspectionKind,
 			visibility: podcastEpisodeMatchRow.topicVisibility,
 			imageHash: podcastEpisodeMatchRow.topicImageHash,
 		},
@@ -305,6 +308,6 @@ async function toPodcastEpisodeSearchRows(
 		date: podcastEpisodeRow.publishedAt?.toISOString() ?? null,
 		count: podcastEpisodeRow.listenerCount,
 		podcastEpisode: podcastEpisodeSummaries[i] as PodcastEpisodeSummary,
-		topic: { id: topic.id, name: topic.name },
+		topic: { id: topic.id, name: topic.name, inspectionKind: topic.inspectionKind },
 	}))
 }

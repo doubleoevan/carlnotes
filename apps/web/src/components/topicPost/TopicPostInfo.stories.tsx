@@ -33,7 +33,7 @@ export const Default: Story = {
 		// the Topic's visitors and followers sit under its name
 		await expect(popover.getByText("128 visitors ·")).toBeVisible()
 		await expect(popover.getByText("14 followers")).toBeVisible()
-		await expect(popover.getByText("Coffee Break Discussion")).toBeVisible()
+		await expect(popover.getByText("Coffee Break Recap")).toBeVisible()
 		await expect(popover.getByText(TOPIC_POST_DISCUSSION_STORY.summary ?? "")).toBeVisible()
 	},
 }
@@ -49,7 +49,7 @@ export const Draft: Story = {
 		const popover = within(canvasElement.ownerDocument.body)
 		await findVisibleByText("No notes yet.")
 		await expect(popover.queryByRole("button", { name: /^Share/ })).toBeNull()
-		await expect(popover.queryByText("Coffee Break Discussion")).toBeNull()
+		await expect(popover.queryByText("Coffee Break Recap")).toBeNull()
 	},
 }
 

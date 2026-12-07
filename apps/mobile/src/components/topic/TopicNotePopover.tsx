@@ -8,12 +8,12 @@ import { CoffeeLoading } from "@/components/branding/CoffeeLoading"
 import { NoteIconButton } from "@/components/branding/NoteIconButton"
 import { Sheet } from "@/components/common/Sheet"
 import { Text } from "@/components/primitives/text"
-import { TOPIC_NOTE_BUTTON_LABEL, TOPIC_ROAST_TITLE, TopicInfoContent } from "./TopicInfo"
+import { TOPIC_NOTE_BUTTON_LABEL, TopicInfoContent } from "./TopicInfo"
 
-// the app's elements: the note tile, which opens the Topic roast sheet in the popover's place. a phone has no
+// the app's elements: the note tile, which opens the note's sheet under its title in the popover's place. a phone has no
 // anchored popover
 const TOPIC_NOTE_POPOVER_ELEMENTS: TopicNotePopoverElements = {
-	Frame: ({ isOpen, onOpenChange, children }) => (
+	Frame: ({ title, isOpen, onOpenChange, children }) => (
 		<>
 			<NoteIconButton
 				label={TOPIC_NOTE_BUTTON_LABEL}
@@ -22,7 +22,7 @@ const TOPIC_NOTE_POPOVER_ELEMENTS: TopicNotePopoverElements = {
 				onPress={() => onOpenChange(true)}
 			/>
 			{isOpen ? (
-				<Sheet title={TOPIC_ROAST_TITLE} onClose={() => onOpenChange(false)}>
+				<Sheet title={title} onClose={() => onOpenChange(false)}>
 					{children}
 				</Sheet>
 			) : null}

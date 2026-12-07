@@ -11,7 +11,7 @@ type MonthlyBudgetCutoffCopy = {
 	tableLine?: string
 	// the tooltip's bullets
 	tooltipLines: string[]
-	// what the monthly budget cutoff table shows for a plan with no fixed share
+	// what the monthly budget cutoff table shows for a plan with no fixed share. empty leaves the cell blank
 	noShareLabel?: string
 }
 
@@ -48,6 +48,12 @@ export const MONTHLY_BUDGET_CUTOFF_COPY: Record<MonthlyBudgetCutoffKind, Monthly
 		],
 		noShareLabel: "Moves each day",
 	},
+	manualInspections: {
+		line: "Manual inspections pause",
+		tableLine: "Manual inspections pause (scheduled ones keep running)",
+		tooltipLines: ["Scheduled inspections keep running", "Manual inspections come back on the 1st"],
+		noShareLabel: "",
+	},
 	manualScans: {
 		line: "Manual brews pause",
 		tableLine: "Manual brews pause. Scheduled brews keep running",
@@ -55,8 +61,18 @@ export const MONTHLY_BUDGET_CUTOFF_COPY: Record<MonthlyBudgetCutoffKind, Monthly
 	},
 }
 
-// the last line of the spend meter's list and the monthly budget cutoff table, for the spent budget
-export const SPENT_BUDGET_LIST_LINE = "Every brew pauses until the 1st"
+// the last line of the monthly budget cutoff table, and of the spend meter's list for a plan with inspections
+export const SPENT_BUDGET_LIST_LINE = "Every brew and inspection pauses until the 1st"
+
+// the last line of the spend meter's list for a plan with no inspections
+const SPENT_BUDGET_BREWS_LIST_LINE = "Every brew pauses until the 1st"
+
+/**
+ * Returns the spend meter's spent line: the line that names inspections for a plan that has them.
+ */
+export function toSpentBudgetListLine(hasInspections: boolean): string {
+	return hasInspections ? SPENT_BUDGET_LIST_LINE : SPENT_BUDGET_BREWS_LIST_LINE
+}
 
 /**
  * Returns a cutoff's wording in the spend meter's list.

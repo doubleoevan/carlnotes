@@ -12,11 +12,7 @@ import {
 } from "./attachExtraction"
 import { toTableText, toWorkbookTableText } from "./attachTable"
 import { extractText, extractTextUpTo } from "./attachText"
-
-// how far resident memory may grow past the last collection before what the read let go of is collected, and how
-// often its growth is read, in milliseconds
-const COLLECTION_STEP_BYTES = 32 * 1024 * 1024
-const COLLECTION_CHECK_INTERVAL_MS = 50
+import { startMemoryCollection, startMemoryWatchdog } from "./childProcessMemory"
 
 // extract the one file this process is sent, and reply
 process.on("message", async (request: AttachmentExtractionRequest) => {
@@ -32,30 +28,6 @@ sendReply({ status: "ready" })
 // send one reply to the process that started this one
 function sendReply(reply: AttachmentExtractionReply): void {
 	process.send?.(reply)
-}
-
-// start the thread that ends this process once its resident memory passes the limit, and return once the thread has
-// read the memory for the first time. a thread that fails to start rejects, so no file is read unwatched
-function startMemoryWatchdog(memoryLimitBytes: number): Promise<void> {
-	const memoryWatchdog = new Worker(new URL("./attachExtractionWatchdog.ts", import.meta.url).href)
-	return new Promise((resolve, reject) => {
-		memoryWatchdog.onmessage = () => resolve()
-		memoryWatchdog.onerror = (event) => reject(new Error(`the memory watchdog failed: ${event.message}`))
-		memoryWatchdog.postMessage(memoryLimitBytes)
-	})
-}
-
-// collect what the read let go of each time resident memory has grown a step, so the memory the watchdog reads stays
-// near what the read holds
-function startMemoryCollection(): void {
-	// the resident memory the next collection starts at
-	let collectionBytes = process.memoryUsage.rss() + COLLECTION_STEP_BYTES
-	setInterval(() => {
-		if (process.memoryUsage.rss() > collectionBytes) {
-			Bun.gc(true)
-			collectionBytes = process.memoryUsage.rss() + COLLECTION_STEP_BYTES
-		}
-	}, COLLECTION_CHECK_INTERVAL_MS)
 }
 
 // extract the request's file for what it is for, once the watchdog that ends this process past the request's memory

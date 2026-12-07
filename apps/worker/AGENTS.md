@@ -33,7 +33,11 @@ content report open past twelve hours through `reportReminders.ts`, sends the da
 `notificationsEmails.ts`, reports the day's spend across every user through `dailySpend.ts`, which warns past
 `GLOBAL_DAILY_SPEND_ALERT_USD` and warns once the past hour's signups reach the `hourly-signups` threshold from the
 spend control settings, and reports a Firecrawl credit that a review found spent, once, through
-`reportFirecrawlCreditSpent` in `@carlnotes/pipeline/firecrawlCredit`. The day's spend is read through Redis under
+`reportFirecrawlCreditSpent` in `@carlnotes/pipeline/firecrawlCredit`. It starts the due scheduled Inspections
+through `scheduledInspections.ts`, which reads each repository's default branch once a day, starts nothing for an
+unchanged commit, and sends one budget notice a UTC month, and deletes the Inspection snapshots and checkpoints older
+than 90 days through `inspectionObjectExpiry.ts`, which reads each object's last modified time and no table. The
+day's spend is read through Redis under
 `daily-spend:<UTC day>` for five minutes, so a sweep that runs again inside five minutes sums nothing, and a failed read
 stores nothing. Each stage runs in its own try: a stage that throws is reported under its stage with the stage's name,
 and the stages after it still run. A cron run with a failed stage exits with code 1 once its reports are sent, so its
@@ -137,9 +141,10 @@ in to their Sentry cron monitors from `CRON_MONITOR_CONFIGS` at start and with t
   `reapStaleScans` in `@carlnotes/pipeline/staleScans`, and starts the url Source screen of every Source still waiting
   on one through `@carlnotes/pipeline/screen`.
 - `reaper.ts` is the sweep's reaper, which runs under the sweep's lease right after `reapStaleScans`, and
-  `reapedKinds.ts` holds the five kinds of row it reaps and `reapStaleWork`, which the sweep calls. It reads the rows
-  still in progress past their limit: a podcast episode at `recording`, a film at `rendering`, a Topic Post Discussion
-  at `recording`, a topic image render at `pending`, and an attachment at `pending`. A limit is the workflow's longest
+  `reapedKinds.ts` holds the six kinds of row it reaps and `reapStaleWork`, which the sweep calls. It reads the rows
+  still in progress past their limit: a podcast episode at `recording` that names no Inspection, an Inspection at
+  `running`, a film at `rendering`, a Topic Post Discussion at `recording`, a topic image
+  render at `pending`, and an attachment at `pending`. A limit is the workflow's longest
   run plus the 15-minute `REAPER_MARGIN_MS`, both from `@carlnotes/pipeline/stageTimeouts`, which is the one copy of
   each timeout: the workflow files import their activity options from it. Past the limit the reaper asks Temporal
   whether the row's workflow still runs, through `isWorkflowRunning` in `@carlnotes/pipeline/temporalClient`. A
@@ -154,8 +159,10 @@ in to their Sentry cron monitors from `CRON_MONITOR_CONFIGS` at start and with t
   a retry that reuses what was stored, on the platform's bill if its row's cost is zero, and no film is read while films
   are off or paused. A discussion and an image render start again without the note or the image prompt their first
   workflow took, which is never stored. A reaped image render's row is deleted, which gives its regeneration back, and
-  an attachment is failed only while it is still pending. `reaperTestFixtures.ts` holds the sweep time and the Temporal
-  spies that `reaper.test.ts` and `reapedKinds.test.ts` share.
+  an attachment is failed only while it is still pending. An Inspection starts again on its own row and workflow id,
+  resuming what it stored, under a reservation of what its Budget has left. Failing it fails its recording podcast
+  episode, and one whose Topic was deleted fails with no restart. `reaperTestFixtures.ts` holds the sweep time and the
+  Temporal spies that `reaper.test.ts` and `reapedKinds.test.ts` share.
 -  `workflows/` — the Temporal workflows and their activities, one pair of files per workflow: `runTopicScan.ts` (the
   durable Scan, which runs the pipeline's three stages as activities and names the `scan-closing` queue),
   `processAttachment.ts` (a topic attachment's extraction and summaries. The extraction runs in a child process under
@@ -169,8 +176,9 @@ in to their Sentry cron monitors from `CRON_MONITOR_CONFIGS` at start and with t
   `@carlnotes/contracts/topicMemoryWork`,
   `@carlnotes/pipeline/stageTimeouts`, `@carlnotes/pipeline/pushWorkflows`, types, and its sibling files, and the
   activities file beside it imports the rest. `temporalWorkers.ts` resolves each workflow by
-  `new URL("./workflows/<name>.ts", import.meta.url)`, and `scripts/check-workflow-bundles.ts` bundles every workflow in
-  preflight.
+  `new URL("./workflows/<name>.ts", import.meta.url)` and gives every Worker the data converter of
+  `@carlnotes/pipeline/temporalDataConverter`, which encrypts each payload and bundles its failure converter into each
+  workflow. `scripts/check-workflow-bundles.ts` bundles every workflow with that failure converter in preflight.
 - `workflows/renderTopicImage.ts` and `renderTopicImageActivities.ts` run on the `topic-images` queue: the scene, then
   the render and the store, with a spent budget and a rejection non-retryable, and a failure recorded on the row so the
   drawn covers stay. `workflows/backfillTopicImages.ts` is the one-off `topic-image-backfill` workflow that
@@ -243,21 +251,55 @@ in to their Sentry cron monitors from `CRON_MONITOR_CONFIGS` at start and with t
   timeout, 3 attempts, a heartbeat every 30 seconds, and a two-minute heartbeat timeout, and the steps are in
   `@carlnotes/pipeline/topicVideo/`. An attempt that the worker's shutdown cut short fails with the `WorkerShutdown`
   type and its attempt number, and the workflow schedules the render again with the attempts it had left, at most 20
-  times, behind the `topic-video-shutdown-reschedule` patch. The activity's heartbeat also reads whether the podcast
-  episode is still published, and a render whose podcast episode was removed stops and ends as skipped. A cancelled
-  render marks a first render failed in a scope that the cancellation cannot stop, behind the `settle-cancelled-film`
-  patch, and leaves a ready film's row as it is. The activity draws the film's own 16:9 image before the intro and the
-  sign-off, and a failed draw leaves the podcast episode's image. Before the chapters it fetches the Resource Images of
-  each chapter's Resource, with no scrape, and draws the generated images that give each chapter one distinct image for
-  every 30 seconds, up to `TOPIC_VIDEO_GENERATED_CHAPTER_IMAGE_LIMIT` a film, default 40, and a failed draw leaves the
-  chapter on the images it has. Each chapter is a montage, encoded as one ffmpeg run for each shot. A render of a ready
-  film below the current render version renders it again while it keeps playing, then swaps its files in one update, and
-  a failure leaves the film that plays. An editor's regeneration of the film's own image runs as a `renderTopicImage`
-  workflow on the `topic-images` queue, whose render row names the film, and its store starts the film's rebuild. A
-  concurrency of 0 turns films off: no film Worker polls, and no recording or backfill starts a film. The api still
-  queues a rebuild on the `episode-video-rebuilds` queue, which waits until a Worker polls it again.
-  `isTopicPodcastEpisodeVideoEnabled` in `workflows/recordPodcastEpisodeActivities.ts` is false at a concurrency of 0
-  and while the spend control settings pause new films. The backfill and the rebuild never ask it.
+  times, behind the `topic-video-shutdown-reschedule` patch, through `runThroughShutdowns` in
+  `workflows/shutdownReschedule.ts`, which an Inspection's finding pass shares. The activity's heartbeat also reads
+  whether the podcast episode is still published, and a render whose podcast episode was removed stops and ends as
+  skipped. A cancelled render marks a first render failed in a scope that the cancellation cannot stop, behind the
+  `settle-cancelled-film` patch, and leaves a ready film's row as it is. The activity draws the film's own 16:9 image
+  before the intro and the sign-off, and a failed draw leaves the podcast episode's image. Before the chapters it
+  fetches the Resource Images of each chapter's Resource, with no scrape, and draws the generated images that give each
+  chapter one distinct image for every 30 seconds, up to `TOPIC_VIDEO_GENERATED_CHAPTER_IMAGE_LIMIT` a film, default 40,
+  and a failed draw leaves the chapter on the images it has. Each chapter is a montage, encoded as one ffmpeg run for
+  each shot. A render of a ready film below the current render version renders it again while it keeps playing, then
+  swaps its files in one update, and a failure leaves the film that plays. An editor's regeneration of the film's own
+  image runs as a `renderTopicImage` workflow on the `topic-images` queue, whose render row names the film, and its
+  store starts the film's rebuild. A concurrency of 0 turns films off: no film Worker polls, and no recording or
+  backfill starts a film. The api still queues a rebuild on the `episode-video-rebuilds` queue, which waits until a
+  Worker polls it again. `isTopicPodcastEpisodeVideoEnabled` in `workflows/recordPodcastEpisodeActivities.ts` is false
+  at a concurrency of 0 and while the spend control settings pause new films. The backfill and the rebuild never ask it.
+- An Inspection runs in `workflows/runInspection.ts` under the workflow id `inspection-<inspectionId>`, with its
+  activities in `workflows/runInspectionActivities.ts` and the steps in `@carlnotes/pipeline/inspections/`. The pin,
+  the snapshot, the context, the finding pass, and the rechecks run on the `inspections` queue, two slots on a replica.
+  The stage writes, the comparison, the field notes, the finding titles and ranks, the recording pause's asks, the
+  success, the email, the topic video's status, and the failure run on `inspection-writes`, a Worker with no workflow
+  bundle, so none waits behind a finding pass. The field notes and the finding titles follow the comparison behind the patches
+  `inspection-field-notes` and `inspection-finding-titles`, five minutes and three attempts each, then Carl's ranks of
+  the open findings behind `inspection-finding-ranks`, ten minutes and three attempts, and a step that fails every
+  attempt is reported and leaves the Inspection going on to its recording. The titles' and the ranks' calls are charged
+  to the Inspection, and a finding left untitled is tried again by the next Inspection. Each
+  stage is written to `inspections.stage` with its reservation before its steps run, and each activity returns at once
+  if its output is stored. The finding pass has 8 hours an attempt and 3 attempts, and an attempt that a worker's
+  shutdown cut short is scheduled again without counting through `runThroughShutdowns`. An archive past its limits
+  fails the snapshot with no retry and the Inspection with `archiveTooLarge`. The recording waits while an admin's
+  recording pause is on, asking every 15 minutes and renewing the reservation, and fails the Inspection with
+  `recordingPaused` after a day. The podcast episode records in the child workflow
+  `recordInspectionPodcastEpisodeWorkflow` in `workflows/recordInspectionPodcastEpisode.ts`, which `runInspection.ts`
+  exports so it runs on the `inspections` queue. It writes the `episodes` row of kind `inspection` whatever the Topic's
+  podcast switch and the owner's podcast cutoff hold, bills the Topic's owner, and runs every activity on the podcast
+  episode queues: the plan, the outline, one script call a chapter, the saved script, the publish, and the image on
+  `episode-recordings`, a scheduled Inspection's chapters on the Flex tier on `episode-scheduled-chapters` and any other
+  Inspection's on the standard tier on `episode-recordings`, and the encode with the theme cues and chapter markers on
+  `episode-encodes`. Its own activities are in `workflows/recordInspectionPodcastEpisodeActivities.ts`, which
+  `recordPodcastEpisodeActivities.ts` exports, and its script failures go through `nonRetryableScriptFailures.ts`
+  beside the Scan's. It starts the topic video unless topic videos are off or paused, and fails the podcast episode and
+  the Inspection if any activity fails for good, a chapter's speech too, because no finding chapter is left out. `recordInspectionPodcastEpisode.test.ts` runs
+  it with stubbed activities on each trigger's queues. Its publish marks the Inspection succeeded and
+  stores the inspected commit, the email follows, and an email that fails every attempt is reported and leaves the
+  success alone. The `rendering` stage asks for the topic video's status every two minutes until it is ready or failed,
+  and then the stage is `done`, which releases the reservation. Any other failure fails a running Inspection with its
+  reason, keeps the stage it reached, and releases the reservation. `runInspection.test.ts` runs it on the stub
+  recording in `workflows/inspectionWorkflowTestFixtures.ts`. `inspectionSnapshotStep.ts` stores a commit's snapshot
+  inside an Inspection's activity.
 - `workflows/backfillTopicVideos.ts` gives each Topic's latest published podcast episode a film, and of the podcast
   episodes with no film only that one, then re-renders every ready film below the current render version, all on the
   platform's bill. It runs under the fixed id `episode-video-backfill` on the `episode-video-backfill` queue at
@@ -310,9 +352,11 @@ in to their Sentry cron monitors from `CRON_MONITOR_CONFIGS` at start and with t
   `@temporalio/activity`. Never `@carlnotes/api` or another app.
 - Tests: `bun test apps/worker`; `*.smoke.ts` hit real services and run under `doppler run`.
 - Workflow tests run a workflow in `@temporalio/testing`'s time-skipping test server, in-process, on a queue no other
-  worker polls, through `workflows/workflowTestFixtures.ts`. The first run downloads the test server binary, about
+  worker polls, through `workflows/workflowTestFixtures.ts`, whose client and workers use the same data converter as
+  production, so every payload in a workflow test is encrypted. The first run downloads the test server binary, about
   65 MB, into the temp folder, and later runs reuse it. `recordPodcastEpisode.test.ts`, `runTopicScan.test.ts`,
-  `renderTopicVideo.test.ts`, and `backfillTopicVideos.test.ts` use it, the last two with its film workers
+  `runInspection.test.ts`, `renderTopicVideo.test.ts`, and `backfillTopicVideos.test.ts` use it, the last two with its
+  film workers
   (`toFilmWorkers`) and recorded short writes (`toRecordedWrites`). The test server skips no time while an
   activity waits for its retry, so a test of a retry's backoff moves the clock with `testEnvironment.sleep`, on a
   test server of its own.

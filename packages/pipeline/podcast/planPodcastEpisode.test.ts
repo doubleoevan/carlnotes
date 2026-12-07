@@ -6,6 +6,7 @@ import {
 	PLUS_USER_ACCESS_ROW,
 	restoreConnectionPool,
 	stubConnectionPool,
+	toStoredJson,
 	toTableRow,
 } from "@carlnotes/db/connectionPoolStub"
 import * as dailySpendCutoffs from "@carlnotes/db/dailySpendCutoffs"
@@ -175,9 +176,9 @@ test("one plan sums the billed user's month spend once", async () => {
 	Bun.env.PODCAST_SPEECH_MODEL = "speech-model"
 	const sentQueries = stubConnectionPool(({ text }) => toRecordablePlanQueryRows(text))
 
-	// the plan creates a full podcast episode's row, and its two cutoff checks sent one set of month sums
+	// the plan creates a full podcast episode's row, and its two cutoff checks sent one set of month sums, nine queries
 	expect(await planPodcastEpisode(RECORDABLE_PLAN_OPTIONS)).toEqual(RECORDED_PODCAST_EPISODE_PLAN)
-	expect(sentQueries.filter((sentQuery) => sentQuery.text.includes("sum("))).toHaveLength(8)
+	expect(sentQueries.filter((sentQuery) => sentQuery.text.includes("sum("))).toHaveLength(9)
 
 	// the Scan's own Findings are the ones it first found, so the read selects the found scan, never the latest review's
 	const findingsQuery = sentQueries.find((sentQuery) => sentQuery.text.includes('from "findings"'))
@@ -215,7 +216,9 @@ test("a podcast episode that is already recording goes on while new podcast epis
 	Bun.env.PODCAST_SPEECH_MODEL = "speech-model"
 	spyOn(dailySpendCutoffs, "loadSpendControlSettings").mockResolvedValue(PAUSED_SPEND_CONTROL_SETTINGS)
 	const sentQueries = stubConnectionPool(({ text }) =>
-		text.includes('from "episodes"') ? [["podcast-episode-0", "recording", false]] : toRecordablePlanQueryRows(text),
+		text.includes('from "episodes"')
+			? [["podcast-episode-0", "recording", false, null]]
+			: toRecordablePlanQueryRows(text),
 	)
 
 	// the plan returns the recording row, and creates no other
@@ -243,7 +246,7 @@ test("a recording that saved its script plans the script's Findings in the scrip
 	]
 	const sentQueries = stubConnectionPool(({ text }) => {
 		if (text.includes('from "episodes"')) {
-			return [["podcast-episode-0", "recording", false, script]]
+			return [["podcast-episode-0", "recording", false, toStoredJson(script)]]
 		}
 		return text.includes('from "findings"') ? findingRows : toRecordablePlanQueryRows(text)
 	})

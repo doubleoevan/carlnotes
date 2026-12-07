@@ -1,0 +1,11 @@
+{
+	"githubRepositoryId": 910003,
+	"githubOwner": "carlnotes-fixtures",
+	"githubName": "shop-monorepo",
+	"defaultBranch": "main",
+	"homepage": null,
+	"description": "The shop's cart, catalog, and admin packages",
+	"commitSha": "4399d7bf4e2c8dbc75e5280b958d4967ede0db697248f523ac6e370eec1a9415",
+	"releases": [],
+	"contextPages": []
+}

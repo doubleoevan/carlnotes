@@ -27,7 +27,7 @@ export function TopicFindingControls({
 	topicFeedHandlers: Pick<TopicFeedHandlers, "rateTopicFinding" | "bookmarkTopicFinding" | "consumeTopicFinding">
 }) {
 	return (
-		<div className="mt-3 border-t pt-2">
+		<div className="border-separator-strong mt-3 border-t border-dashed pt-2">
 			{/* the rating block leads, shown only on topics this user owns or subscribes to */}
 			{isRatable && (
 				<TopicFindingRating

@@ -19,10 +19,12 @@ test("episodes keep their row on topic delete, cascade on owner delete, and are 
 	)
 })
 
-// a finding that a scan filters out is cleared from its chapter, and the chapter keeps its resource
+// a finding that a scan filters out is cleared from its chapter, and the chapter keeps its resource. an inspection
+// chapter names no Resource, so the column is nullable
 test("episode_chapters clear a deleted finding, keep the resource, and are unique per position", () => {
 	expect(podcastEpisodeChapters.findingId.notNull).toBe(false)
-	expect(podcastEpisodeChapters.resourceId.notNull).toBe(true)
+	expect(podcastEpisodeChapters.resourceId.notNull).toBe(false)
+	expect(allMigrationsSql()).toContain(`ALTER TABLE "episode_chapters" ALTER COLUMN "resource_id" DROP NOT NULL`)
 	expect(allMigrationsSql()).toMatch(/episode_chapters_finding_id_findings_id_fk.*ON DELETE set null/)
 	expect(allMigrationsSql()).toContain(
 		`CREATE UNIQUE INDEX "episode_chapters_episode_position_unique" ON "episode_chapters" USING btree ("episode_id","position")`,

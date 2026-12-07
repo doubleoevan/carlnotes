@@ -57,3 +57,21 @@ test("a removed Podcast Episode clears its Topic's visitor pages and rebuilds it
 	expect(clearVisitorPagesSpy.mock.calls).toEqual([["topic-1"]])
 	expect(rebuildDashboardsSpy.mock.calls).toEqual([["topic-1"]])
 })
+
+test("a removed inspection podcast episode writes nothing to its Inspection Findings", async () => {
+	// the published inspection podcast episode of topic-1, with no script and no image
+	const sentQueries = stubConnectionPool(({ text }) =>
+		text.startsWith("select") && text.includes('"status"') ? [["episode-1", "published", null, null, "topic-1"]] : [],
+	)
+	spyOn(redis, "deleteRedisKeys").mockResolvedValue(0)
+	spyOn(store, "deleteStoredObjects").mockResolvedValue()
+	spyOn(visitorPageCaches, "clearVisitorPagesOfTopic").mockResolvedValue()
+	spyOn(dashboardRebuild, "rebuildTopicDashboardsById").mockResolvedValue()
+
+	// the removal touches no Inspection, Inspection Finding, or finding event, so each status stays
+	expect(await removePodcastEpisode("episode-1")).toBe(true)
+	const inspectionQueryTexts = sentQueries
+		.map((sentQuery) => sentQuery.text)
+		.filter((queryText) => /"(inspections|inspection_findings|inspection_finding_events)"/.test(queryText))
+	expect(inspectionQueryTexts).toEqual([])
+})

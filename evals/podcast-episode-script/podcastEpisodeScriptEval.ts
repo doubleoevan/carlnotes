@@ -113,7 +113,7 @@ function toTestCase(podcastEpisodeScriptCase: PodcastEpisodeScriptCase): TestCas
 // fail the check if a chapter cites a Finding id that is not in the case's input
 function gradeCitedFindings(writerOutput: string, context: AssertionValueFunctionContext): GradingResult {
 	const inputFindingIds = toInputFindingIds(context)
-	const unknownChapter = toChapters(writerOutput).find((chapter) => !inputFindingIds.includes(chapter.findingId))
+	const unknownChapter = toChapters(writerOutput).find((chapter) => !inputFindingIds.includes(chapter.findingId ?? ""))
 	return toGradingResult(unknownChapter && `a chapter cites ${unknownChapter.findingId}, which is not in the input`)
 }
 

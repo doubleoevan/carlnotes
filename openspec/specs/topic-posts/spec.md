@@ -347,7 +347,7 @@ that there are no notes yet while there is none.
 
 A Topic Post's info popup SHALL show, in order: the title, a Written by section with the author's link, the
 reactions, and Share at the row's right, a Topic section with the Topic's image and link, the post's image at full
-width, a Coffee Break Discussion section with the play button, then the recording's date, length, and hosts, and
+width, a Coffee Break Recap section with the play button, then the recording's date, length, and hosts, and
 Carl's Notes with the summary and a copy button. It SHALL leave out a missing image and an unfinished recording.
 
 #### Scenario: A published post shows every section

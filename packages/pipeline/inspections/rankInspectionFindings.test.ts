@@ -1,0 +1,165 @@
+// Carl's finding ranks over a stubbed pool and a stubbed model: the ids kept from the call's output, the ranks saved
+// as old ones are cleared, a Topic with no open finding making no call, a refused call leaving every finding
+// unranked, and the prompt's fence
+import { afterEach, expect, mock, spyOn, test } from "bun:test"
+import {
+	restoreConnectionPool,
+	type SentQuery,
+	stubConnectionPool,
+	toStoredText,
+} from "@carlnotes/db/connectionPoolStub"
+import * as visitorPageCaches from "@carlnotes/db/visitorPageCaches"
+import { toUntrustedFences } from "@carlnotes/models/prompts/untrustedFenceTestFixtures"
+import * as monitoring from "@carlnotes/server/monitoring"
+import { stubInspectModel, toStubTextTurn } from "./inspectionModelTestStub"
+import {
+	buildInspectionFindingRanksPrompt,
+	type RankableInspectionFinding,
+	rankInspectionFindings,
+	toRankedInspectionFindingIds,
+} from "./rankInspectionFindings"
+
+// a low open finding, and the Topic's open findings, it and a high one
+const LOW_FINDING: RankableInspectionFinding = {
+	id: "finding-1",
+	impact: "low",
+	findingType: "nPlusOneQuery",
+	title: "Each order queries its customer",
+	filePath: "src/orders.ts",
+	symbolName: "listOrders",
+	mechanism: "Reads each order's customer in its own query.",
+}
+const OPEN_FINDINGS: RankableInspectionFinding[] = [
+	LOW_FINDING,
+	{
+		id: "finding-2",
+		impact: "high",
+		findingType: "unboundedQuery",
+		title: null,
+		filePath: "app/reports/stock.py",
+		symbolName: "stock_report",
+		mechanism: "Loads every warehouse row on each report.",
+	},
+]
+
+// put the pool and every spy back
+afterEach(() => {
+	restoreConnectionPool()
+	mock.restore()
+})
+
+// what a run of the step returns and records
+type FindingRanksRun = {
+	result: Awaited<ReturnType<typeof rankInspectionFindings>>
+	sentQueries: SentQuery[]
+	modelRequests: Record<string, unknown>[]
+	reportSpy: ReturnType<typeof spyOn>
+}
+
+// the step over a pool that holds the open findings given and a model that returns the text, with each query, each
+// model request, and each reported error recorded
+async function runFindingRanksStep({
+	openFindings = OPEN_FINDINGS,
+	modelText,
+}: {
+	openFindings?: RankableInspectionFinding[]
+	modelText: string
+}): Promise<FindingRanksRun> {
+	// the open findings' read, in its column order, with each repository text stored encrypted
+	const openRows = openFindings.map(({ id, impact, findingType, title, filePath, symbolName, mechanism }) => [
+		id,
+		impact,
+		findingType,
+		toStoredText(title),
+		toStoredText(filePath),
+		toStoredText(symbolName),
+		toStoredText(mechanism),
+	])
+	const sentQueries = stubConnectionPool(({ text }) => (text.startsWith('select "id", "impact"') ? openRows : []))
+
+	// the page copies' clear, the error report, and the model
+	spyOn(visitorPageCaches, "clearVisitorPagesOfTopic").mockResolvedValue(undefined)
+	const reportSpy = spyOn(monitoring, "reportError").mockImplementation(() => undefined)
+	const modelRequests: Record<string, unknown>[] = []
+	stubInspectModel(async (request) => {
+		modelRequests.push(request)
+		return toStubTextTurn(modelText)
+	})
+
+	// the step
+	const result = await rankInspectionFindings({ topicId: "topic-1", inspectionKind: "performance" })
+	return { result, sentQueries, modelRequests, reportSpy }
+}
+
+// A rank update always scopes both its new positions and the old ranks to the same Topic.
+function toRankedIds(sentQueries: SentQuery[]): unknown[] {
+	const updates = sentQueries.filter(({ text }) => text.startsWith('update "inspection_findings"'))
+	expect(updates).toHaveLength(1)
+	const [update] = updates
+	expect(update?.text).toContain("array_position")
+	expect(update?.text).toContain('"severity_rank" is not null')
+	expect(update?.values).toContain("topic-1")
+	return update?.values.filter((value) => typeof value === "string" && value.startsWith("finding-")) ?? []
+}
+
+test("the ids kept are ones the call was given, once each, in its order, and at most 30", () => {
+	// a repeated id and one the call was not given
+	expect(
+		toRankedInspectionFindingIds({ rankedIds: ["finding-2", "finding-9", "finding-2", "finding-1"] }, OPEN_FINDINGS),
+	).toEqual(["finding-2", "finding-1"])
+
+	// 40 given findings ranked in full keep the first 30
+	const manyFindings = Array.from({ length: 40 }, (_, i) => ({ ...LOW_FINDING, id: `finding-${i}` }))
+	const rankedIds = toRankedInspectionFindingIds({ rankedIds: manyFindings.map(({ id }) => id) }, manyFindings)
+	expect(rankedIds).toHaveLength(30)
+	expect(rankedIds.at(-1)).toBe("finding-29")
+})
+
+test("the step ranks on the kind's inspection alias, replaces the Topic's ranks in one update", async () => {
+	const { result, sentQueries, modelRequests } = await runFindingRanksStep({
+		modelText: JSON.stringify({ rankedIds: ["finding-1", "finding-2"] }),
+	})
+
+	// one call on the Performance alias, with its cost
+	expect(modelRequests).toHaveLength(1)
+	expect(modelRequests[0]?.model).toBe("health-inspection-performance")
+	expect(result.rankedCount).toBe(2)
+	expect(result.dollars).toBeGreaterThan(0)
+
+	// The rank array and the predicate use the same ids in model order.
+	expect(toRankedIds(sentQueries)).toEqual(["finding-1", "finding-2", "finding-1", "finding-2"])
+})
+
+test("a Topic with no open finding makes no call, and a refused call is reported and ranks nothing", async () => {
+	// no open finding clears the ranks with no call
+	const empty = await runFindingRanksStep({ openFindings: [], modelText: "{}" })
+	expect(empty.result).toEqual({ rankedCount: 0, dollars: 0 })
+	expect(empty.modelRequests).toHaveLength(0)
+	expect(toRankedIds(empty.sentQueries)).toEqual([])
+	restoreConnectionPool()
+	mock.restore()
+
+	// a result that does not parse is reported, still paid for, and leaves every finding unranked
+	const refused = await runFindingRanksStep({ modelText: "not json" })
+	expect(refused.result.rankedCount).toBe(0)
+	expect(refused.result.dollars).toBeGreaterThan(0)
+	expect(refused.reportSpy).toHaveBeenCalled()
+	expect(toRankedIds(refused.sentQueries)).toEqual([])
+})
+
+test("the prompt fences each finding's line and names the kind and the count outside the fence", async () => {
+	const { prompt } = await buildInspectionFindingRanksPrompt({ inspectionKind: "performance", findings: OPEN_FINDINGS })
+
+	// one fence holds both findings' lines, the untitled one with no title
+	const fences = toUntrustedFences(prompt)
+	expect(fences.map(({ value }) => value)).toEqual([
+		[
+			'- finding-1, low impact nPlusOneQuery "Each order queries its customer" in listOrders at src/orders.ts: Reads each order\'s customer in its own query.',
+			"- finding-2, high impact unboundedQuery in stock_report at app/reports/stock.py: Loads every warehouse row on each report.",
+		].join("\n"),
+	])
+
+	// the kind and the count are written outside it
+	expect(prompt).toContain("a Performance Health Code Inspection")
+	expect(prompt).toContain("the 30 most severe findings")
+})

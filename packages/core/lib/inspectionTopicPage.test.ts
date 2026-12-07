@@ -1,0 +1,200 @@
+import { describe, expect, test } from "bun:test"
+import type { InspectionFinding } from "@carlnotes/contracts/inspections"
+import {
+	DEFAULT_FINDING_STATUS_FILTERS,
+	isInspectionTopic,
+	isInspectionTopicSlug,
+	OPEN_FINDING_STATUS_FILTERS,
+	toClipboardWorkspaces,
+	toEmptyFilterLine,
+	toFilterStatuses,
+	toInspectionFindingActions,
+	toInspectionFindingCodeLabel,
+	toInspectionFindingCountsLine,
+	toInspectionFindingLocation,
+	toInspectionFindingStatusFiltersLabel,
+	toInspectionIssueHeading,
+	toPodcastEpisodeKindLabel,
+	toRepositoryLineParts,
+	toToggledInspectionFindingStatusFilters,
+	toTopicInfoTitle,
+	toTopicKindLabel,
+	toTopicOwnerLabel,
+	toTopicPostsTitle,
+	toWorkspaceUrl,
+} from "./inspectionTopicPage"
+
+// a finding's location fields, the rest left out because the location reads none of them
+const FINDING_LOCATION = { filePath: "src/orders.ts", startLine: 12, endLine: 30 } as InspectionFinding
+
+describe("inspection topic page", () => {
+	test("a Topic is an inspection Topic for any kind, an unknown one too", () => {
+		expect(isInspectionTopic({ inspectionKind: "performance" })).toBe(true)
+		expect(isInspectionTopic({ inspectionKind: "unknown" })).toBe(true)
+		expect(isInspectionTopic({ inspectionKind: null })).toBe(false)
+		expect(isInspectionTopic({})).toBe(false)
+		expect(isInspectionTopic(null)).toBe(false)
+	})
+
+	test("a slug that ends with an inspection kind, then inspection or not, reads as an inspection Topic's", () => {
+		expect(isInspectionTopicSlug("doubleoevan-inifinichat-performance")).toBe(true)
+		expect(isInspectionTopicSlug("doubleoevan-inifinichat-performance-inspection")).toBe(true)
+		expect(isInspectionTopicSlug("espresso-roasting")).toBe(false)
+		expect(isInspectionTopicSlug(undefined)).toBe(false)
+	})
+
+	test("a finding's popup heading names its inspection kind's issue, and an unknown kind's an inspection issue", () => {
+		expect(toInspectionIssueHeading("performance")).toBe("Performance issue")
+		expect(toInspectionIssueHeading("unknown")).toBe("Inspection issue")
+		expect(toInspectionIssueHeading(null)).toBe("Inspection issue")
+	})
+
+	test("an inspection Topic's Topic Posts read as its Changelog, and any other Topic's as its Open Mic", () => {
+		expect(toTopicPostsTitle({ inspectionKind: "performance" })).toBe("Changelog 🚀")
+		expect(toTopicPostsTitle({ inspectionKind: null })).toBe("Open Mic 🎤")
+	})
+
+	test("the owner's label says who inspected an inspection Topic and who brews any other", () => {
+		expect(toTopicOwnerLabel({ inspectionKind: "performance" })).toBe("Inspection by")
+		expect(toTopicOwnerLabel({ inspectionKind: null })).toBe("Carl's Barista")
+	})
+
+	test("an inspection Topic's info popup reads as its kind's inspection, and any other Topic's as its Topic roast", () => {
+		expect(toTopicInfoTitle({ inspectionKind: "performance" })).toBe("Performance inspection")
+		expect(toTopicInfoTitle({ inspectionKind: "unknown" })).toBe("Inspection")
+		expect(toTopicInfoTitle({ inspectionKind: null })).toBe("Topic roast")
+	})
+
+	test("the Clipboard counts the picked workspaces of the repository's, and the whole repository picks them all", () => {
+		// a pick of two out of five, and the whole repository, which picks all five
+		expect(toClipboardWorkspaces({ modulePaths: ["apps/web", "apps/api"], moduleCount: 5 })).toEqual({
+			label: "Workspaces · 2 of 5",
+			paths: ["apps/web", "apps/api"],
+		})
+		expect(toClipboardWorkspaces({ modulePaths: null, moduleCount: 5 })).toEqual({
+			label: "Workspaces · 5 of 5",
+			paths: [],
+		})
+
+		// no count written yet leaves the total out, and an older api or no repository shows no section
+		expect(toClipboardWorkspaces({ modulePaths: ["apps/web"], moduleCount: null })).toEqual({
+			label: "Workspaces · 1",
+			paths: ["apps/web"],
+		})
+		expect(toClipboardWorkspaces({ modulePaths: null })).toEqual({ label: "Workspaces", paths: [] })
+		expect(toClipboardWorkspaces({ modulePaths: undefined })).toBeNull()
+		expect(toClipboardWorkspaces(null)).toBeNull()
+	})
+
+	test("the repository line links the repository and the commit at 7 characters with its subject", () => {
+		const repositoryLine = {
+			githubOwner: "carl",
+			githubName: "notes",
+			inspectionStatus: null,
+			pauseReason: null,
+			failureReason: null,
+		}
+		const commit = { commitSha: "abc1234def", commitSubject: "Cache the feed reads" }
+		expect(toRepositoryLineParts({ ...repositoryLine, ...commit })).toEqual({
+			repositoryName: "carl/notes",
+			repositoryUrl: "https://github.com/carl/notes",
+			treeUrl: "https://github.com/carl/notes/tree/abc1234def",
+			commit: {
+				label: "abc1234",
+				url: "https://github.com/carl/notes/commit/abc1234def",
+				subject: "Cache the feed reads",
+			},
+		})
+
+		// an older api's commit has no subject, and no commit shows none
+		expect(toRepositoryLineParts({ ...repositoryLine, commitSha: "abc1234def" }).commit?.subject).toBeNull()
+		expect(toRepositoryLineParts({ ...repositoryLine, commitSha: null }).commit).toBeNull()
+
+		// before a commit is pinned the files open at the default branch, and each workspace opens its folder there
+		const { treeUrl } = toRepositoryLineParts({ ...repositoryLine, commitSha: null })
+		expect(treeUrl).toBe("https://github.com/carl/notes/tree/HEAD")
+		expect(toWorkspaceUrl(treeUrl, "apps/web")).toBe("https://github.com/carl/notes/tree/HEAD/apps/web")
+		expect(toWorkspaceUrl(treeUrl, ".")).toBe(treeUrl)
+	})
+
+	test("each status offers the actions its reader may take", () => {
+		const canDoAll = { canReadFixPrompts: true, canUpdateInspectionFindings: true }
+		expect(toInspectionFindingActions({ status: "open", ...canDoAll })).toEqual(["fixPrompt", "markFixed", "dismiss"])
+		expect(
+			toInspectionFindingActions({ status: "reopened", canReadFixPrompts: true, canUpdateInspectionFindings: false }),
+		).toEqual(["fixPrompt"])
+		expect(toInspectionFindingActions({ status: "dismissed", ...canDoAll })).toEqual(["restore"])
+		expect(toInspectionFindingActions({ status: "fixedUnverified", ...canDoAll })).toEqual(["restore"])
+		expect(toInspectionFindingActions({ status: "fixed", ...canDoAll })).toEqual([])
+		expect(
+			toInspectionFindingActions({ status: "dismissed", canReadFixPrompts: true, canUpdateInspectionFindings: false }),
+		).toEqual([])
+	})
+
+	test("the open filter reads open and reopened findings, and every filter checked reads every status", () => {
+		expect(toFilterStatuses(["actionable"])).toEqual(["open", "reopened"])
+		expect(toFilterStatuses(["actionable", "dismissed"])).toEqual(["open", "reopened", "dismissed"])
+		expect(toFilterStatuses(["actionable", "fixedUnverified", "fixed", "dismissed"])).toBeUndefined()
+	})
+
+	test("the list starts with every filter checked, and a subject row opens it on the open filter", () => {
+		expect(toInspectionFindingStatusFiltersLabel(DEFAULT_FINDING_STATUS_FILTERS)).toBe("All")
+		expect(toFilterStatuses(DEFAULT_FINDING_STATUS_FILTERS)).toBeUndefined()
+		expect(toFilterStatuses(OPEN_FINDING_STATUS_FILTERS)).toEqual(["open", "reopened"])
+	})
+
+	test("a toggle keeps the menu's order, and unchecking the last filter checks them all", () => {
+		expect(toToggledInspectionFindingStatusFilters(["dismissed"], "actionable")).toEqual(["actionable", "dismissed"])
+		expect(toToggledInspectionFindingStatusFilters(["actionable", "dismissed"], "actionable")).toEqual(["dismissed"])
+		expect(toToggledInspectionFindingStatusFilters(["fixed"], "fixed")).toEqual([
+			"actionable",
+			"fixedUnverified",
+			"fixed",
+			"dismissed",
+		])
+	})
+
+	test("the menu's button names the checked filters, or All, and the empty line follows them", () => {
+		expect(toInspectionFindingStatusFiltersLabel(["actionable", "fixed"])).toBe("Open, Fix verified")
+		expect(toInspectionFindingStatusFiltersLabel(["actionable", "fixedUnverified", "fixed", "dismissed"])).toBe("All")
+		expect(toEmptyFilterLine(["dismissed"])).toBe("No dismissed issues.")
+		expect(toEmptyFilterLine(["actionable", "fixed"])).toBe("No issues with these statuses.")
+		expect(toEmptyFilterLine(["actionable", "fixedUnverified", "fixed", "dismissed"])).toBe("No issues yet.")
+	})
+
+	test("a location names one line or a range", () => {
+		expect(toInspectionFindingLocation(FINDING_LOCATION)).toBe("src/orders.ts, lines 12 to 30")
+		expect(toInspectionFindingLocation({ ...FINDING_LOCATION, endLine: 12 })).toBe("src/orders.ts, line 12")
+	})
+
+	test("an inspection Topic and its podcast episode read Inspection, and any other Topic and podcast episode not", () => {
+		expect(toTopicKindLabel("performance")).toBe("Inspection")
+		expect(toTopicKindLabel(null)).toBe("Topic")
+		expect(toPodcastEpisodeKindLabel("performance")).toBe("Inspection")
+		expect(toPodcastEpisodeKindLabel(undefined)).toBe("Podcast")
+	})
+
+	test("the code link reads the symbol, or the file and its lines for top-level code", () => {
+		expect(
+			toInspectionFindingCodeLabel({ ...FINDING_LOCATION, symbolName: "OrderService.listOrders", focusLine: 20 }),
+		).toBe("OrderService.listOrders")
+		expect(
+			toInspectionFindingCodeLabel({ ...FINDING_LOCATION, symbolName: "<module>", endLine: 20, focusLine: 15 }),
+		).toBe("src/orders.ts, lines 12 to 20")
+	})
+
+	test("only nonzero counts appear, in inspection order", () => {
+		expect(toInspectionFindingCountsLine({ newCount: 11, fixedCount: 0, stillOpenCount: 0, reopenedCount: 0 })).toBe(
+			"11 new",
+		)
+		expect(toInspectionFindingCountsLine({ newCount: 0, fixedCount: 0, stillOpenCount: 5, reopenedCount: 1 })).toBe(
+			"5 still open · 1 reopened",
+		)
+		expect(
+			toInspectionFindingCountsLine({ newCount: 0, fixedCount: 0, stillOpenCount: 0, reopenedCount: 0 }),
+		).toBeUndefined()
+		expect(toInspectionFindingCountsLine({ newCount: 2, fixedCount: 1, stillOpenCount: 5, reopenedCount: 0 })).toBe(
+			"2 new · 1 fixed · 5 still open",
+		)
+	})
+})

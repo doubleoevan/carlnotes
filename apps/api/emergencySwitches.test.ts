@@ -84,8 +84,9 @@ const SPEND_CONTROL_SETTINGS_PATH_PREFIXES = [
 ]
 
 // no module that reads a published podcast episode, a feed, or a ready film reads a pause, the film backfill and the
-// rebuild do not, and no page outside the admin console shows one
-test("each pause is read by the one activity that starts new work", () => {
+// rebuild do not, and no page outside the admin console shows one. An Inspection's start reads both pauses, and its
+// recording stage reads the recording pause, because an Inspection ends in a podcast episode and its film
+test("each pause is read by the activities that start new work", () => {
 	// every source file outside the modules that hold, save, and show the spend control settings
 	const sourceFiles = listSourceFiles(SOURCE_FOLDERS).filter(
 		({ path }) => !SPEND_CONTROL_SETTINGS_PATH_PREFIXES.some((pathPrefix) => path.startsWith(pathPrefix)),
@@ -93,11 +94,15 @@ test("each pause is read by the one activity that starts new work", () => {
 	const toSettingReaderPaths = (settingName: string): string[] =>
 		sourceFiles.filter(({ text }) => text.includes(settingName)).map(({ path }) => path)
 
-	// the podcast plan alone reads the pause on new podcast episodes, and the film switch alone the pause on new films
+	// the podcast plan and an Inspection read the pause on new podcast episodes, and the film switch and an Inspection's
+	// start the pause on new films
 	expect(toSettingReaderPaths("isPodcastEpisodeRecordingPaused")).toEqual([
+		"apps/worker/workflows/runInspectionActivities.ts",
+		"packages/pipeline/inspections/startInspection.ts",
 		"packages/pipeline/podcast/planPodcastEpisode.ts",
 	])
 	expect(toSettingReaderPaths("isTopicVideoRenderingPaused")).toEqual([
 		"apps/worker/workflows/recordPodcastEpisodeActivities.ts",
+		"packages/pipeline/inspections/startInspection.ts",
 	])
 })

@@ -120,8 +120,9 @@ the in-place section fixtures. Personal sources stay outside the fetched Source 
   or a fixed title and path, as the tags a route's `head()` returns), `paginationSlots.ts` (the slots a row of page
   links shows), `worstCaseMonthlySpend.ts` (the admin console's worst case free-plan spend for the UTC month at a daily
   signup rate, the rates its table compares, and the daily signup average of the past days), `planCards.ts` (which plan
-  card matches the user's plan and billing interval, and which badge shows), `streamReconnect.ts` (how long a silent SSE
-  stream runs before it counts as dropped and the wait before reopening it, for the chat room stream),
+  card matches the user's plan and billing interval, which badge shows, and each plan's own list of card lines, the
+  free, plus, and premium cards' brew lines and the Enterprise card's eight), `streamReconnect.ts` (how long a silent
+  SSE stream runs before it counts as dropped and the wait before reopening it, for the chat room stream),
   `topicFindingFilters.ts` and `topicFindingSorts.ts` (which findings a feed view shows and in what order),
   `topicSorts.ts` (the Topics page's topic order under Trending: viewers, then followers, then the newest finding, with
   Home topics kept in its own order), `topicPromptUrls.ts` (the urls written inside a topic prompt), `emailProviders.ts`
@@ -149,7 +150,9 @@ the in-place section fixtures. Personal sources stay outside the fetched Source 
   action, and the background listener), `spokenAnswerPlayer.ts` (the spoken answer player adapter each app supplies),
   and `spokenQuestionsPaused.ts` (the mic's action past the spoken questions cutoff, and the plans page's upgrade
   lines), and `storefrontPurchaseRules.ts` (whether a user may buy a plan and where a paid plan is managed, from the
-  platform, the store's offering, and the user's plan and billing provider, with each place's label). `sessionCopy.ts`
+  platform, the store's offering, and the user's plan and billing provider, with each place's label, and
+  `hasHigherPlanToBuy`, the one rule for whether a plan of a higher rank is sold where the user is: every paid plan on
+  the web and the stores' two in the app). `sessionCopy.ts`
   also holds the closing copy for a store subscriber, whose plan keeps billing through the store.
 - Imports: `@carlnotes/contracts`, `@carlnotes/client`, `@carlnotes/nightshift`, `react`, and `@tanstack/react-query`.
   Never a server package or an app. Universal: the root rule. A module that needs a DOM type is a web module and lives
@@ -209,7 +212,8 @@ copy on remove, reset, and unmount through the app's `deleteAttachmentFile`. Its
 `apps/web/src/components/chat/sharedNewTopicDraft.test.tsx`. `components/ChatTopicLimitNotice` is the plan's topic
 limit above the new-topic composer, with the plans link only where an app supplies one, and
 `components/TopicEditorChoice` is the New topic and Edit topic choice between "Do it myself" and Carl, which the web
-renders as a dialog and the app as a sheet. `lib/chatCopy`'s `NEW_TOPIC_CHAT_COPY` holds the new-topic chat's name,
+renders as a dialog and the app as a sheet. Its `ChoiceRow` element holds "Inspection" first, then those two, under
+the description. `lib/chatCopy`'s `NEW_TOPIC_CHAT_COPY` holds the new-topic chat's name,
 placeholders, and opening line.
 `lib/topicToolCalls` interprets accepted/rejected tools with injected notice effects; `lib/chatRejectionCopy` keeps
 both clients' wording together. `stores/chatConversationStore` scopes selection, proposals, and delayed callbacks by
@@ -364,7 +368,9 @@ server-rendered rows.
 
 `components/AccountBudget`, `AccountPlan`, `AccountFields`, `PlanCard`, `MonthlyBudgetCutoffTable`, `InviteFields`,
 and `TeamFields` share page and form composition. `PlanCard` takes the store's price and billing note, a portal action
-with its label, and a plan switch for a subscriber, and `AccountBudget`'s payment notice gets the billing provider.
+with its label, and a plan switch for a subscriber, draws its title from `PLAN_NAMES` and its lines from
+`planCards.ts`, and shows the optional `Note` element's email link under a plan with a repository, and
+`AccountBudget`'s payment notice gets the billing provider.
 `AccountBudget` is a coffee fund card and a brews card, each opening with its title beside its centered rings: the time
 left until the monthly budget resets, or the day's Scans used and the time left until the daily Scan limit resets.
 `AccountPlan` is the plan line beside the plan action each app passes, at the right of the account page's header row.
@@ -465,6 +471,78 @@ chapter tag own their classes, which both app stylesheets scan explicitly. A pil
 stays a large enough target with text right above it. Their accessible names start with their visible text.
 `lib/podcastEpisodesTableColumns.ts` and `podcastEpisodeChaptersTableColumns.ts` share table values, formatting, and
 totals. Web retains its DOM/SSR table renderers; mobile composes the existing shared DataTable.
+
+`components/FixPromptDialog` is an Inspection Finding's Fix Prompt dialog: a tab row drawn from
+`FIX_PROMPT_DIALOG_TABS`, shown once there are two tabs, over the Prompt tab. Its `FixPromptPanel` is the Prompt tab
+without the dialog's frame, as a finding's popup shows it: the loading line, the unreadable line, or the ready Fix
+Prompt. A ready Fix Prompt shows the commit line in the dialog alone, a row with the format select at its left and Copy
+at its right, the text, and the tested model table. It shows no price. `hooks/useFixPrompt.ts` reads the Fix Prompt once
+as the dialog opens. `lib/fixPromptDialog.ts` holds the dialog's copy, its states, the format choices, and a format's
+text, and `lib/fixPromptDialogStories.ts` the stories' states and requests. `components/FixPromptButton` is the Fix
+prompt button that opens the dialog, and `PodcastEpisodeTranscript` draws its optional `HeadingAction` element under
+each actionable chapter's heading. The same files hold the export of the issues list: `FixPromptExportButton`, which
+`InspectionFindingsList` draws across from its status menu through `renderFixPromptExport` on the Topics page for a
+reader who may read Fix Prompts while the list shows a finding, and which exports the open issues whatever the filter
+shows, `FixPromptExportDialog` with its count line, the app's save beside Copy, the text, and the model table,
+`useFixPromptExport`, and the export's copy, state, count line, and file name.
+
+`components/InspectionReportCard` is an inspection Topic's report card in each app's dialog: the overall row with its
+score as a percent, its trend as the score's change with a green up or red down arrow, open issues, issues the
+inspection confirmed fixed, and dismissed issues, then a row for each subject with its score and open issues by
+severity, whose link shows that subject in the issues list. A reader who passes `fixPrompt:read` gets Fix all, which
+reads Fix on a subject's row, the export's button scoped to the row's subject in severity order, on each row with open
+issues. `hooks/useInspectionReportCard.ts` reads it on an inspection Topic's page, again once a new commit or status
+reaches the page, `lib/inspectionReportCard.ts` holds its copy, its score text, and its lines, and
+`lib/inspectionReportCardStories.ts` the stories' report card. `InspectionTopicSection` gives the issues list each app's
+`InspectionReportButton` for its top right corner, in place of the export, once the read holds a report card, and
+`InspectionFindingsList` draws the app's `SubjectTag` while the list shows one subject. The list opens with every status
+checked, and a subject row's link checks Open alone. `InspectionReportCardInfo` reads the report card again in an
+inspection Topic's info popup and shows its rows under the app's labeled `Section`, each subject's open issues as text.
+
+`components/NewInspectionDialog` creates an inspection Topic: the line "Carl audits the [kind] for your GitHub
+repository." in its `KindLine` element, whose dropdown lists `INSPECTION_KIND_OPTIONS`, the url field, which each app
+fills in with `https://github.com/` while it is empty, and Preview alone, then the schedule and visibility fields, the
+workspaces at the bottom, Cancel, and Start inspection, and each refusal in place, with its copy and rules in
+`lib/newInspection.ts` and the stories' states in `lib/newInspectionStories.ts`.
+`components/InspectionWorkspacesSection` is the workspaces table, whose rows read the module `.` as "Everything else"
+through `toModuleLabel`, with the estimate or "Whole repository" under it and the running total against the size limit
+at the right, the estimate a muted "About", or "Minimum" at the minimum estimate through `toInspectionEstimateLabel`,
+and a price that flashes as it changes. The new inspection dialog and both apps' edit form of an inspection Topic draw
+it, the edit form over `hooks/useInspectionWorkspaces.ts`, which reads the workspaces, holds the pick, saves a changed
+one, and estimates the pick as the default for its size scaled by the latest succeeded Inspections' totals against the
+default for the size each read. `components/InspectionStartButton` is the Inspect button at the page's top right, which
+starts an Inspection of the saved workspaces and, while one runs, shows "Carl is Inspecting…" with the stop.
+`lib/inspectionScheduleField.ts` holds the schedule field's copy, its frequencies with Daily and Weekly as "(soon)", its
+First, Second, Third, and Last weeks and its weekdays, and `toInspectionScheduleLabel`, the Clipboard's "Monthly on the
+first Monday at 9:00 AM UTC". `lib/inspectionTopicPage.ts`'s `toTopicEditFormCalls` gives an inspection Topic's action
+menu Edit inspection with the pencil icon in place of Edit topic, and `toEditTopicTitle` titles the form "Edit your
+inspection". `lib/topicScanPages.ts`'s `toDeleteTopicCopy` says "Delete inspection" for an inspection Topic.
+`components/InspectionWorkspacesPopover` is the count of the workspaces an Inspection read, which opens their list: each
+app's popover or sheet, as a link on the repository line, whose list links each workspace to its folder on GitHub, and a
+pill at the top right of an inspection podcast episode's card, film card, player card, and film dialog.
+`components/InspectionTopicSection` is an inspection Topic's page section in place of the Findings feed:
+`InspectionRepositoryLine`, the "Health Code Inspection" label over GitHub's icon from each app's `HostIcon`, the
+repository, the count of its picked workspaces, and its commit, in three parts that wrap from the left one at a time,
+which the headers and the info popup show over the byline and reactions, the podcast episode header at its own commit
+and workspaces, `InspectionRepositoryActions` under it with Check again and the pause and failure lines, and
+`InspectionFindingsList`, the findings with the status menu's Filter button and the counts beside it, ten rows to a
+numbered page with each app's `Pagination` under the card as the Audit log's, Mark fixed, Dismiss, Restore, and the
+app's Fix Prompt panel. Its copy says issue where the code says finding. `InspectionFindingInfo` is a finding's popup,
+which each app draws under the heading from `toInspectionIssueHeading`, as "Performance issue", with the host's icon by
+its title, the metadata line after it, the rating field with no title, and the Fix Prompt with the update buttons in its
+row. `InspectionTopicFindings` reads an inspection Topic's findings and shows the same list in its row on the Topics
+page, five issues per page, with the popup the Topic's page offers. The findings read's page says whether the reader
+may read Fix Prompts and update findings, so the topics feed reads no permission, and the Fix Prompt loads once its
+popup opens. `RepositoryModulesDialog` is the module picker an editor opens at any time. `hooks/useInspectionStatusPoll.ts`
+reads the Inspection's status every 10 seconds while it runs and the page once after, and
+`hooks/useInspectionFindings.ts` reads one numbered page of the findings at a time with its permissions and the count
+that numbers the pages, and sends each finding's update. `lib/inspectionTopicPage.ts` holds `isInspectionTopic`, the one
+branch both apps' pages take, `toTopicInfoTitle`, the info popup's title, as Performance inspection or Topic roast,
+`toTopicRepositoryLine`, the repository line a Topic's read holds, which the popup shows over the owner and reactions,
+`toWorkspaceUrl`, a workspace's folder on GitHub, and the page's labels, among them `toClipboardWorkspaces`, the
+Clipboard card's "Workspaces · 2 of 5", and the empty lines of `toTopicPostsEmptyText` and `toTopicNotesEmptyText`,
+`lib/topicRepositoryActions.ts` the actions' copy and the pause, failure, and refusal lines, and
+`lib/inspectionTopicPageStories.ts` the stories' repository and findings.
 
 `hooks/usePodcastEpisodeChapterRating` owns chapter-rating selection, duplicate prevention, and rollback.
 `hooks/usePodcastFeed` scopes requests to account/Topic and requires confirmation before resetting a private feed.
@@ -651,3 +729,5 @@ viewer-specific page at a time and keeps correction drafts through failed saves.
 
 `lib/dashboardChartSkeleton.ts` defines the five loading outlines and the widths of the Weekly and Daily Specials counts for web and mobile.
 `components/PlatformDashboardCharts.tsx` renders the same chart cards for a loading shell and a published window.
+
+`lib/inspectionFindingFilters.ts` holds the status choices and filter labels for the Topics feed and the Topic page.

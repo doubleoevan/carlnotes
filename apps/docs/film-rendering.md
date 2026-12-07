@@ -73,3 +73,32 @@ shot in progress: the next attempt downloads the stored shots and encodes the re
 render's three attempts. A film's row is written on the `episode-video-writes` queue as soon as its render is queued,
 by a `temporal-worker` replica, so a film that waits for a slot already shows as rendering. The backfill starts no
 render while a new film waits for a film Worker.
+
+## Inspection films
+
+An inspection podcast episode's film draws its chapters from the visuals that its publish stored in
+`episodes.inspection_visuals`, apart from the script. No route returns them. A render and a rebuild read no repository
+snapshot, fetch no Resource Image, draw no generated image, and make no model call for a chapter, so an inspection's
+film uses neither animation allowance. [Stored visuals](../../packages/pipeline/topicVideo/inspectionVisuals.ts) ·
+[Chapter pictures](../../packages/pipeline/topicVideo/inspectionChapterImages.ts) ·
+[Chapter shots](../../packages/pipeline/topicVideo/inspectionChapterShots.ts)
+
+- **Diagrams.** The architecture read's graph becomes D2 text, which the `@terrastruct/d2` WebAssembly package renders
+  to svg with no network request and resvg draws to a png in Karla. A finding chapter shows its lit slice, and the
+  architecture chapter of an Inspection with no finding to narrate shows the map's groups one more at a time.
+- **Code stills.** A finding's shown lines at the pinned commit, or its fix sketch, highlighted by Shiki in the
+  Nightshift syntax colors and set in IBM Plex Mono.
+- **Timing.** Each chapter cuts where each of its parts starts in the audio, never at a caption break. Its last 3
+  seconds show the host illustration with its steam.
+- **Motion.** A finding whose narration is a request flow moves a dot along its lit edges. A repeated call pulses
+  between the lit and the plain diagram. Each plays as a short loop through the shot encoder's reviewed animation input.
+- **Fallbacks.** An edge path that cannot be read lights the edges in order. A motion that fails leaves the static
+  still. A still that fails to draw shows the host illustration with its steam. None of these fails the render.
+- **Chapter markers.** The film includes each chapter's title as an MP4 chapter, and a rebuild keeps them. MP4 starts
+  its first chapter at 0, so the first marker also covers the intro. A Scan's film has no markers.
+
+A 52 minute inspection film of 21 chapters rendered in 5 minutes 42 seconds in a container limited to 4 CPUs and 8 GiB,
+as `temporal-films` is, against the render activity's timeout, now 10 hours an attempt. Its temp disk peaked at
+168 MiB, under the 1 GiB limit, with the 50 MB audio, the 42 MB chapters part, and the 82 MB film. The film was the
+chapters of an 8 minute inspection podcast episode repeated seven times. An inspection podcast episode now runs up to
+150 minutes, so its film should peak near 500 MiB, still under the limit.

@@ -5,6 +5,7 @@ import { MANUAL_SCAN_PAUSED_LABEL, SCAN_SPENT_BUDGET_LABEL } from "@carlnotes/co
 import { SITE_URL } from "@carlnotes/contracts/site"
 import type { CallToolResult } from "@modelcontextprotocol/server"
 import { z } from "zod"
+import { INSPECTION_TOPIC_SCAN_REFUSAL } from "../topic/inspectionTopicEdits"
 import { type ManualScanResult, runManualScan } from "../topic/scans"
 import { stopManualScan } from "../topic/stopManualScan"
 import { loadScanMcpViewData, toMcpViewMeta } from "./mcpViewData"
@@ -25,6 +26,7 @@ const START_SCAN_REJECTIONS: Record<Exclude<ManualScanResult["status"], "started
 	budget: SCAN_SPENT_BUDGET_LABEL,
 	paused: MANUAL_SCAN_PAUSED_LABEL,
 	unavailable: "Brewing is temporarily unavailable. Try again in a minute.",
+	inspectionTopic: INSPECTION_TOPIC_SCAN_REFUSAL,
 }
 
 /**
@@ -69,7 +71,8 @@ export function registerScanTools({ mcpServer, toolCaller, routeTopicId }: Regis
 				},
 			)
 			if (manualScanResult.status !== "started" && manualScanResult.status !== "running") {
-				return toTextResult(START_SCAN_REJECTIONS[manualScanResult.status], manualScanResult.status === "forbidden")
+				const isRefusedTopic = manualScanResult.status === "forbidden" || manualScanResult.status === "inspectionTopic"
+				return toTextResult(START_SCAN_REJECTIONS[manualScanResult.status], isRefusedTopic)
 			}
 
 			// a started Scan and one already running both show the running status

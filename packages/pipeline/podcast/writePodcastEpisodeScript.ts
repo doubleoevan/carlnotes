@@ -50,9 +50,11 @@ export type WritePodcastEpisodeSegmentOptions = PodcastEpisodeScriptCallOptions 
 	segmentIndex: number
 }
 
-// the script that an earlier run of the recording saved on the row, with the outline's title and description, or null
-// for a row with no saved script
-async function loadSavedPodcastEpisodeScript(
+/**
+ * Returns the script that an earlier run of the recording saved on the row, with the outline's title and description,
+ * or null for a row with no saved script.
+ */
+export async function loadSavedPodcastEpisodeScript(
 	podcastEpisodeId: string,
 ): Promise<{ title: string | null; description: string | null; script: PodcastEpisodeScript } | null> {
 	const [savedPodcastEpisode] = await db

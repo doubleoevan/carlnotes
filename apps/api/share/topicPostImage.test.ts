@@ -48,6 +48,7 @@ const TOPIC_PREVIEW: TopicPreview = {
 	ownerUsername: "TopicOwner",
 	ownerAvatar: null,
 	keptCount: 4,
+	inspectionKind: null,
 	sourceCount: 2,
 	imageHash: "topichash",
 	description: "Carl reads about coffee.",

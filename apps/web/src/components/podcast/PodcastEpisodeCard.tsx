@@ -1,5 +1,6 @@
 // the web podcast episode card: the shared card over a browser link, the topic's image, the play button that plays
-// the episode where the card is, and a film card's play button over its image, which opens its film in a dialog
+// the episode where the card is, a film card's play button over its image, which opens its film in a dialog, and the
+// count of an inspection podcast episode's workspaces at the image's top right
 
 import {
 	type PodcastEpisodeCardElements,
@@ -8,6 +9,7 @@ import {
 } from "@carlnotes/core/components/PodcastEpisodeCard"
 import { AnchorLink } from "@/components/common/AnchorLink"
 import { CARD_ELEMENTS } from "@/components/common/cardElements"
+import { InspectionWorkspacesPopover } from "@/components/inspection/InspectionWorkspacesPopover"
 import { STRETCHED_CARD_LINK_CLASS } from "@/lib/styleClasses"
 import { PodcastEpisodePlayButton } from "./PodcastEpisodePlayButton"
 import { PodcastEpisodeVideoButton } from "./PodcastEpisodeVideoButton"
@@ -29,6 +31,12 @@ export const PODCAST_EPISODE_CARD_ELEMENTS: PodcastEpisodeCardElements = {
 		</div>
 	),
 	VideoButton: PodcastEpisodeVideoButton,
+	// the workspaces' pill sits above the stretched link at the image's top right
+	Workspaces: ({ modulePaths }) => (
+		<div className="absolute top-2 right-2">
+			<InspectionWorkspacesPopover modulePaths={modulePaths} variant="pill" />
+		</div>
+	),
 }
 
 /**

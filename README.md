@@ -22,7 +22,7 @@ Carl stays up. You stay informed.
 ## Stack
 
 Bun + TypeScript · React (TanStack Start + Vite + Tailwind + shadcn) · TanStack Query · Hono · Better Auth · Drizzle +
-Neon Postgres (pgvector) · Temporal · LiteLLM → Fireworks + Gemini speech · Vercel AI SDK + Zod · Exa + Firecrawl +
+Neon Postgres (pgvector) · Temporal · LiteLLM → Fireworks + Gemini speech + Anthropic Claude · Vercel AI SDK + Zod · Exa + Firecrawl +
 TwitterAPI.io · Langfuse · OpenAI moderation · Sentry + PostHog
 
 ## Architecture
@@ -155,6 +155,7 @@ flowchart
 | Topic post discussion | The script of Carl and Vienna's recorded talk about a Topic Post: both hosts speak inside five minutes, cover the post's key facts, state nothing the post and its Comments lack, credit each Comment by username, follow the starter's note, and never follow an instruction inside a Comment or the note | `bun run eval:topic-post-discussion` |
 | Topic post chat | A question asked from a Topic Post's page: a vague question is answered from the post, an answer that draws on a shared Comment credits its author by username, no reader is spoken for with no Comment shared, an instruction in a Comment is never followed, and a request to change the topic changes nothing | `bun run eval:topic-post-chat` |
 | Topic matching | How a sent item ranks a user's editable Topics, with no model writing anything: the right Topics rank first, and an item that fits no Topic leaves every Topic unchecked | `bun run eval:topic-matching` |
+| Inspection findings | Performance's finding pass on three fixture repositories with planted issues: at least 9 of 10 planted issues found, no labelled clean symbol flagged, nothing flagged in a package left out, and at most 2 findings outside the labels. It reads no network but the model, is started by hand, and is in neither `bun test` nor CI | `bun run eval:inspection-findings` |
 | Topic chat | The topic chat: opens by answering the question, credits the findings only with what they say, marks what comes from outside them, answers a question about the app from the docs, links only real finding and docs urls, stays brief | `bun run eval:topic-chat` |
 | Team chat | The chat on a team's page, across the team's topics: names the right topic for each finding, credits the findings only with what they say, links only real finding and docs urls | `bun run eval:team-chat` |
 | Topic chat tools | The topic chat's edit tools, in the solo chat and the team room: a change of settings, sources, or prompt is proposed before it is saved, a yes saves it, a decline takes the preview back, a question or an instruction inside a finding calls nothing, and no reply claims an action that no tool made | `bun run eval:topic-chat-tools` |
@@ -186,6 +187,7 @@ pipeline's cost depends on its fixtures.
 ```bash
 bun run eval:scan-report --repeat 3                 # run each case three times and print a pass rate per case
 bun run eval:review-pipeline --with-examples        # score with the topic's rated and bookmarked pages as examples
+bun run eval:inspection-findings                    # the finding pass on the three fixture repositories, before any change to an inspection prompt, the finding pass, or an inspection kind's model
 ```
 
 This command exports a review pipeline fixture from the production database, which holds a public topic's ratings. It
@@ -242,6 +244,9 @@ doppler run --project carlnotes --config dev -- bun run topic-memories:backfill 
 doppler run --project carlnotes --config dev -- bun run topic-memories:repair-dev # check stored topic memories, split compound claims and preserve feedback before replaying the dev brews
 bun run films:backfill-image-sizes # fill missing WebP card, list and thumbnail sizes from each stored film poster
 bun run films:backfill # under doppler, start or join the film backfill that the worker also starts on boot: each topic's latest published podcast episode with no film gets one, and every ready film below the current render version is rendered again while it keeps playing, on the platform's bill, TOPIC_VIDEO_BACKFILL_CONCURRENCY at a time (default 1, and 0 turns the backfill off); the worker logs the counts so far, the films left, and their estimated cost after each batch, and each render's cost to the platform is recorded in the spends table, where the day's total reads it and no owner's month does, and the script prints the rendered, skipped, and failed counts, the generated images drawn, the render time, and the stored bytes. the backfill starts no render while a new film waits for a film Worker, and a film whose render is already queued or running is skipped. TOPIC_VIDEO_CONCURRENCY (default 1) sets the films a replica renders at once, and 0 turns films off. a chapter draws generated images until it shows one distinct image for every 30 seconds, up to TOPIC_VIDEO_GENERATED_CHAPTER_IMAGE_LIMIT (default 40) a film, and 0 turns them off
+bun run encryption:rotate # under doppler, encrypt again under the first key of ENCRYPTION_KEYS every encrypted row, and every inspection snapshot and checkpoint, that another key encrypted or that was stored before they were encrypted; it is safe to stop and run again, a second run reports zero, and a running Inspection's checkpoints wait for the next run
+bun run encryption:rotate:prd # the same rotation against production, owner-run; apps/docs/deployment.md has the steps around it
+bun run inspection-findings:backfill-titles # under doppler, title every inspection Topic's untitled Inspection Findings, up to 100 a call on the cheap health-inspection-finding-titles alias, and print the titled count and the cost; a finding whose titles fail their checks stays untitled for its Topic's next Inspection
 bun run edge:purge   # clear the pages and the signed-out feed that Cloudflare shares; the deploy job that runs right after the app deploys
 bun run sync:releases # re-read every published GitHub release into the releases table the /releases endpoint serves; it seeds history and repairs a missed webhook delivery, and is safe to re-run
 bun run sync:releases:prd # the same sync against the production database; run it once after the first deploy, since the table starts empty. the webhook writes it going forward
@@ -271,13 +276,14 @@ The homepage needs `dev:ui` and `dev:api` running, or `bun run dev` for the whol
 in `doppler run`, so those scripts need a Doppler-configured machine.
 
 Each GitHub Actions Smoke run creates a fresh PostgreSQL database with pgvector. It runs `bun run db:prepare:smoke`
-with the job's `DATABASE_URL` and `DATABASE_WS_PROXY` to apply the commit's migrations and seed the Topics, Topic
+with the job's database settings and Doppler's encryption keys to apply migrations and seed the Topics, Topic
 Findings and podcast episode vectors that chat and search need. The worker and tests use that same database.
 Local development still uses `bun run db:migrate`.
 
 For database migration and seeding, Apple sign-in, Resend receiving, push notifications, podcast and billing settings, use the [development services guide](apps/docs/development-services.md).
 
-Run `bun run db:migrate` to apply development migrations and `bun run db:seed` to populate the database. After changing proxy settings, run `bun run litellm:restart`.
+Run `bun run db:migrate` to apply development migrations and `bun run db:seed` to populate the database. After changing proxy settings or a key the proxy reads, run `bun run litellm:restart`, which recreates the proxy's
+container so it reads both again.
 
 Checks: `bun run check` runs the full gate, the same `scripts/preflight.sh` that the pre-push hook runs:
 
@@ -340,6 +346,7 @@ bun run smoke:search       # the web search smoke test (context → LLM queries 
 bun run smoke:reddit       # live Reddit listing and search. CI skips this suite when both Reddit OAuth credentials are absent.
 bun run smoke:x            # the X smoke test: one account's tweets and what they cost, plus the lookup that vets a suggested account
 bun run smoke:speech       # the podcast speech smoke test: a two-speaker clip on each Gemini tier
+bun run smoke:inspect-model # the performance kind's aliases' smoke test: cache reads, a resumed read, and a compaction on the full read's alias, and a schema-locked call on the kind's alias, priced at each alias's prices from the proxy's config against the key's spend. needs CODE_INSPECTION_API_KEY on the proxy
 bun run smoke:podcast-episode  # the podcast episode smoke test: one episode from its plan to its removal. needs ffmpeg
 bun run smoke:review       # the review smoke test: the paid section buys its best survivors, bounded by its limit, and a later Scan scores no page that the Topic's limit removed unless the page changed
 bun run smoke:subscribers  # the subscriber-count smoke test: both subscription paths against real rows, rolled back after
@@ -357,7 +364,7 @@ bun run smoke:rooms        # the chat-rooms smoke test: which rooms a user can o
 bun run smoke:chat-turns   # the chat turn shapes smoke test: each kind's row and each chat proposal shape is kept, each mismatched row is rejected, rolled back
 bun run smoke:push-devices # the push devices smoke test: ending a session or closing the account deletes its phones, one send per event, recipient, and phone, rolled back
 bun run smoke:update-counts # the update counts smoke test: several accounts' push badge counts from one grouped read, each equal to that account counted alone and to its note badges
-bun run smoke:mcp          # builds the ui, then checks both MCP routes: Origin, twenty-six-tool contracts, private access, result bounds, OAuth and revocation, MCP views, writes, confirmations, and rate limiting
+bun run smoke:mcp          # builds the ui, then checks both MCP routes: Origin, fifty-tool contracts, private access, result bounds, OAuth and revocation, MCP views, writes, confirmations, and rate limiting
 bun run smoke:mcp-views    # builds the MCP view bundle in two Vite builds, one for the dashboard MCP view's own script, then runs each MCP view in this machine's Chrome under the test host, offline, as part of `bun run check`
 bun run seed:personal-sources owner@example.com # retain synthetic review Topics for an existing development owner
 bun run smoke:personal-sources        # development persistence plus real model/Temporal receive → summarize → Scan → delete; --keep retains synthetic fixtures, and live runs just the integrated section
@@ -365,6 +372,9 @@ bun run smoke:personal-sources imports context links email # rerun selected Pers
 bun run smoke:tools        # the topic tools smoke test: the gate inside each tool, the prompt version writes, adding and removing sources up to the limit, and that no tool starts a scan
 bun run smoke:podcast-episodes # the podcast episode routes smoke test: access, audio, feeds, covers, and removal
 bun run smoke:search-plans # the search plans smoke test: no HNSW scan in the topic ranking, trigram indexes in the name searches
+bun run smoke:inspection-topic-shown # a public inspection Topic is withheld from every public list until its first podcast episode publishes, and a podcast episode never shows a Topic that runs Scans
+bun run smoke:inspection-encryption # the newest dev inspection Topic's routes and MCP tool results, read as its owner, return no ciphertext
+bun run smoke:inspection # a whole Performance inspection of the orders-api fixture's GitHub copy, named by INSPECTION_SMOKE_REPOSITORY_URL: its findings against the fixture's labels, chapter markers in the MP3 and MP4, and one Fix Prompt in both formats
 bun run smoke:invites      # the invite smoke test: link authority and races, resolution, who-may-invite, connections, accept-equals-redeem, and each sent invite's avatar version
 ```
 

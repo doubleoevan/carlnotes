@@ -69,6 +69,9 @@ export const HOME_SECTIONS = {
 	CardSection<TopicCard> | CardSection<PodcastEpisodeCard> | CardSection<TopicPostCard>
 >
 
+// keep the loading cards and the initially open sections in the same order
+export const HOME_SECTION_VALUES = Object.values(HOME_SECTIONS).map((homeSection) => homeSection.value)
+
 // the title over the three steps
 export const HOW_IT_WORKS_TITLE = "How it works"
 

@@ -1,7 +1,9 @@
 // Stripe Billing: Checkout, the Customer Portal, the webhook, metered overage, and the account page's billing state
-// SETUP: create plus and premium products with monthly and yearly prices, plus a metered manual-scan overage price in
-// Stripe
+// SETUP: create plus, premium, and Enterprise products with monthly and yearly prices, plus a metered manual-scan
+// overage price in Stripe. Each price id is set as STRIPE_PRICE_<PLAN>_<INTERVAL>, such as
+// STRIPE_PRICE_ENTERPRISE_MONTHLY
 
+import { billingIntervals, paidPlans } from "@carlnotes/contracts/enums"
 import { checkoutPayload } from "@carlnotes/contracts/payloads"
 import { type BillingInterval, isOverageBillable, type PaidPlan, PLANS } from "@carlnotes/contracts/plans"
 import type { BillingState } from "@carlnotes/contracts/profiles"
@@ -32,7 +34,7 @@ type StripeSubscriptionFields = {
 	current_period_end?: number | null
 	default_payment_method?: unknown
 	// the prices the subscription actually includes, which is what a plan change in the portal rewrites
-	items?: { data: { price?: { recurring?: { interval?: string | null } | null } | null }[] }
+	items?: { data: { price?: { id?: string; recurring?: { interval?: string | null } | null } | null }[] }
 }
 
 // how long past its period end a store row waits for its expiration event before the account page re-reads it
@@ -40,8 +42,8 @@ const STALE_STORE_ROW_MS = DAY_MS
 
 /**
  * Start a Stripe Checkout Session for the plan's price and return its URL. Checkout creates the customer from
- * customer_email. The subscription stores the userId and plan in metadata, so the webhook can update the user's billing
- * state without a reverse price lookup.
+ * customer_email. The subscription stores the userId and plan in metadata, which the webhook reads if the
+ * subscription includes no configured plan price.
  */
 export async function createCheckoutSession(
 	userId: string,
@@ -206,9 +208,11 @@ export function toPaidSubscription(subscription: StripeSubscriptionFields): Bill
 		return null
 	}
 
-	// the plan is set at checkout, so the checkout body's plan names it. anything else is not one of our paid subscriptions
+	// the plan whose price the subscription includes, which a switch in the Customer Portal rewrites, or else the plan
+	// checkout saved. anything else is not one of our paid subscriptions
 	const checkoutPlanResult = checkoutPayload.shape.plan.safeParse(subscription.metadata?.plan)
-	if (!checkoutPlanResult.success) {
+	const plan = toPricedPlan(subscription) ?? (checkoutPlanResult.success ? checkoutPlanResult.data : null)
+	if (!plan) {
 		return null
 	}
 
@@ -216,7 +220,7 @@ export function toPaidSubscription(subscription: StripeSubscriptionFields): Bill
 		typeof subscription.customer === "string" ? subscription.customer : subscription.customer.id
 	return {
 		provider: "stripe",
-		plan: checkoutPlanResult.data,
+		plan,
 		status: subscription.status,
 		providerCustomerId,
 		providerSubscriptionId: subscription.id,
@@ -224,6 +228,20 @@ export function toPaidSubscription(subscription: StripeSubscriptionFields): Bill
 		hasPaymentMethod: Boolean(subscription.default_payment_method),
 		billingInterval: toBillingInterval(subscription),
 	}
+}
+
+// the paid plan whose configured monthly or yearly price the subscription includes, or null if it includes none. the
+// metered overage price names no plan
+function toPricedPlan(subscription: StripeSubscriptionFields): PaidPlan | null {
+	const priceIds = new Set(subscription.items?.data.map((item) => item.price?.id))
+	return (
+		paidPlans.find((plan) =>
+			billingIntervals.some((billingInterval) => {
+				const priceId = Bun.env[toPriceKey(plan, billingInterval)]
+				return Boolean(priceId) && priceIds.has(priceId)
+			}),
+		) ?? null
+	)
 }
 
 // how a subscription bills, read from the price it includes instead of from what checkout saved on it
@@ -320,9 +338,20 @@ async function loadStripeBillingSubscription(userId: string): Promise<StripeBill
 	return stripeBillingSubscription
 }
 
+// each paid plan's word in its Stripe price's env name
+const PLAN_PRICE_WORDS = { plus: "PLUS", premium: "PREMIUM", enterprise: "ENTERPRISE" } as const satisfies Record<
+	PaidPlan,
+	string
+>
+
+// a paid plan's Stripe price env name for a billing interval
+function toPriceKey(plan: PaidPlan, billingInterval: BillingInterval): string {
+	return `STRIPE_PRICE_${PLAN_PRICE_WORDS[plan]}_${billingInterval.toUpperCase()}`
+}
+
 // a paid plan's Stripe price id for a monthly or yearly billing interval
-function planPriceId(plan: PaidPlan, billingInterval: "monthly" | "yearly"): string {
-	const priceKey = `STRIPE_PRICE_${plan.toUpperCase()}_${billingInterval.toUpperCase()}`
+function planPriceId(plan: PaidPlan, billingInterval: BillingInterval): string {
+	const priceKey = toPriceKey(plan, billingInterval)
 	const priceId = Bun.env[priceKey]
 	if (!priceId) {
 		throw new Error(`${priceKey} must be set to check out the ${plan} ${billingInterval} plan`)

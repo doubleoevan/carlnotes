@@ -1,0 +1,49 @@
+// titles the untitled Inspection Findings of every inspection Topic, up to 100 a call, and prints how many it titled
+// and what the calls cost. run it with bun run inspection-findings:backfill-titles, which runs under doppler. a title
+// that fails its checks stays null, and the Topic's next Inspection tries it again
+import { db } from "@carlnotes/db"
+import { inspectionFindings } from "@carlnotes/db/schema/inspections"
+import { topics } from "@carlnotes/db/schema/topics"
+import { writeInspectionFindingTitles } from "@carlnotes/pipeline/inspections/writeInspectionFindingTitles"
+import { eq, isNull } from "drizzle-orm"
+
+// the inspection Topics with an untitled finding
+const topicRows = await db
+	.selectDistinct({ id: topics.id, inspectionKind: topics.inspectionKind })
+	.from(topics)
+	.innerJoin(inspectionFindings, eq(inspectionFindings.topicId, topics.id))
+	.where(isNull(inspectionFindings.title))
+
+// each Topic's calls until one titles nothing, and a Topic whose call throws is counted and left for another run
+let titledCount = 0
+let dollars = 0
+let failedTopicCount = 0
+for (const { id: topicId, inspectionKind } of topicRows) {
+	// a finding's Topic always has an inspection kind
+	if (!inspectionKind) {
+		continue
+	}
+	try {
+		// the calls, which end once one titles nothing
+		let topicTitledCount = 0
+		let result: Awaited<ReturnType<typeof writeInspectionFindingTitles>>
+		do {
+			result = await writeInspectionFindingTitles({ topicId, inspectionKind })
+			topicTitledCount += result.titledCount
+			dollars += result.dollars
+		} while (result.titledCount > 0)
+
+		// the Topic's count, and how many it left untitled
+		titledCount += topicTitledCount
+		console.log(`${topicId}: titled ${topicTitledCount}, left ${result.untitledCount} untitled`)
+	} catch (error) {
+		failedTopicCount += 1
+		console.error(`${topicId}: failed`, error)
+	}
+}
+
+// the totals, and a failure if any Topic failed
+console.log(
+	`inspection finding titles backfill: ${topicRows.length} topics, ${titledCount} titled, $${dollars.toFixed(4)}, ${failedTopicCount} failed`,
+)
+process.exit(failedTopicCount > 0 ? 1 : 0)

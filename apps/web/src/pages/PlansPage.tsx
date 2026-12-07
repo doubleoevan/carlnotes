@@ -19,8 +19,8 @@ import { PAGE_CLASS } from "@/lib/styleClasses"
 const UPGRADE_PROMPT_TOAST_ID = "upgrade-prompt"
 
 /**
- * The plans page: the three plans side by side with a monthly/yearly toggle, which opens at the
- * subscriber's own billing interval. Signed in, the user's own plan is highlighted. Signed out, the
+ * The plans page: the four plans side by side from the lg breakpoint, in two columns from sm and one under it, with a
+ * monthly/yearly toggle, which opens at the subscriber's own billing interval. Signed in, the user's own plan is highlighted. Signed out, the
  * recommended plan is.
  */
 export function PlansPage() {
@@ -127,7 +127,7 @@ export function PlansPage() {
 			{isLoadingInterval ? (
 				<CoffeeLoading />
 			) : (
-				<div className="mt-8 grid gap-6 sm:grid-cols-3">
+				<div className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
 					{plans.map((planOption) => (
 						<PlanCard
 							key={planOption}

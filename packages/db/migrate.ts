@@ -1,7 +1,9 @@
-// applies every pending migration in db/migrations, sets the role's statement timeout, then exits
+// encrypts the plaintext values of the encrypted columns, applies every pending migration in db/migrations, sets the
+// role's statement timeout, then exits
 import { join } from "node:path"
 import { sql } from "drizzle-orm"
 import { migrate } from "drizzle-orm/neon-serverless/migrator"
+import { encryptPlaintextColumns } from "./encryptedColumns"
 import { connectionPool, db } from "./index"
 import { migratePersonalSourcesPrivacy } from "./personalSourcesMigration"
 
@@ -10,6 +12,10 @@ const STATEMENT_TIMEOUT_SECONDS = 30
 
 // resolve the folder against this file, so the job does not depend on the working directory it was started from
 const migrationsFolder = join(import.meta.dir, "migrations")
+
+// encrypt the values that the encrypted columns held as plaintext before the migrations add their ciphertext checks
+const encryptedCount = await encryptPlaintextColumns()
+console.log(`${encryptedCount} plaintext values encrypted`)
 
 // drizzle records what it has applied in its own table, so an already-migrated database is a no-op
 await migrate(db, { migrationsFolder })

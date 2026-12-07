@@ -22,6 +22,8 @@ export type SpendReservationKind =
 	| "updatesRecap"
 	| "topicMemories"
 	| "paidCall"
+	// an Inspection, held whole by an id of its own across the activities that spend it
+	| "inspection"
 
 // how long each kind's reservation lasts if nothing releases it: the call's longest run plus a minute
 const RESERVATION_MS_BY_KIND: Record<SpendReservationKind, number> = {
@@ -34,7 +36,29 @@ const RESERVATION_MS_BY_KIND: Record<SpendReservationKind, number> = {
 	transcription: 6 * 60 * 1000,
 	speech: 6 * 60 * 1000,
 	recentUpdatesVideo: 6 * 60 * 1000,
+	// an Inspection's finding pass renews its reservation at each checkpoint write, and from the recording stage on the
+	// reservation lasts 12 hours, which each stage write and each 15 minute ask renews
+	inspection: 3 * 60 * 60 * 1000,
 }
+
+// how long an Inspection's reservation lasts from its recording stage on
+export const INSPECTION_RECORDING_RESERVATION_MS = 12 * 60 * 60 * 1000
+
+// a script that removes every reservation whose member starts with an id, then adds the member that replaces them if
+// one is given, and sets the key to expire with its latest member. its arguments: the id with its colon, the new
+// member's expiry, and the new member, empty for a release
+const REPLACE_SPEND_SCRIPT = [
+	"local held = false",
+	"for _, member in ipairs(redis.call('ZRANGE', KEYS[1], 0, -1)) do",
+	"  if string.sub(member, 1, string.len(ARGV[1])) == ARGV[1] then held = true; redis.call('ZREM', KEYS[1], member) end",
+	"end",
+	"if ARGV[3] == '' then return 1 end",
+	"if ARGV[4] == 'held' and not held then return 0 end",
+	"redis.call('ZADD', KEYS[1], ARGV[2], ARGV[3])",
+	"local latestMember = redis.call('ZRANGE', KEYS[1], -1, -1, 'WITHSCORES')",
+	"redis.call('PEXPIREAT', KEYS[1], latestMember[2])",
+	"return 1",
+].join("\n")
 
 // a script that removes the expired reservations, sums the open ones, and adds the new one if the open ones are below
 // the remaining budget, whatever the new one holds. each member is "<id>:<dollars>", scored by when it expires, and the
@@ -57,6 +81,18 @@ export type SpendReservation = { release: () => Promise<void> }
 
 // the user to reserve for, the kind of call, and the call's largest cost
 export type ReserveUserSpendOptions = { userId: string; kind: SpendReservationKind; maxDollars: number }
+
+// a reservation held whole by an id of its own: an Inspection's
+type HeldReservationKind = Extract<SpendReservationKind, "inspection">
+
+// a held reservation's owner, its kind and id, its amount, and how long it lasts, the kind's expiry if left out
+export type HeldReservationOptions = {
+	userId: string
+	kind: HeldReservationKind
+	reservationId: string
+	maxDollars: number
+	expiryMs?: number
+}
 
 /**
  * Reserves a call's largest cost against the user's monthly budget if the recorded spend and every open reservation are
@@ -104,6 +140,98 @@ export async function reserveUserSpend({
 }
 
 /**
+ * Reserves a held reservation's whole amount if it fits in the user's remaining budget less every open reservation, and
+ * returns "rejected" otherwise, so two paid actions cannot both pass a gate on one budget. If Redis cannot run the
+ * reservation, a user under budget is reserved for.
+ */
+export async function reserveWholeUserSpend({
+	userId,
+	kind,
+	reservationId,
+	maxDollars,
+}: Omit<HeldReservationOptions, "expiryMs">): Promise<"reserved" | "rejected"> {
+	// a spent budget, and an amount past the remaining budget, are rejected before Redis is asked
+	const remainingDollars = await loadRemainingDollars(userId)
+	if (remainingDollars <= 0 || maxDollars > remainingDollars) {
+		return "rejected"
+	}
+
+	// the script rejects once the open reservations reach the remaining budget less this amount, a millionth of a dollar
+	// above it, so an amount that fits exactly is reserved
+	const now = Date.now()
+	const rejectingOpenDollars = remainingDollars - maxDollars + 0.000001
+	const member = toHeldMember(reservationId, maxDollars)
+	const scriptArguments = [
+		String(now),
+		rejectingOpenDollars.toFixed(6),
+		String(now + RESERVATION_MS_BY_KIND[kind]),
+		member,
+	]
+	const scriptReply = await runWithRedis("reserveWholeUserSpend", (client) =>
+		client.send("EVAL", [RESERVE_SPEND_SCRIPT, "1", toReservationsKey(userId), ...scriptArguments]),
+	)
+	return Number(scriptReply) === 0 && scriptReply !== null ? "rejected" : "reserved"
+}
+
+/**
+ * Replaces a held reservation by one of a new amount and expiry, with no check against the budget, because the amount
+ * it replaces was already held. A Redis that cannot run it leaves the reservation to expire.
+ */
+export async function replaceUserSpendReservation({
+	userId,
+	kind,
+	reservationId,
+	maxDollars,
+	expiryMs = RESERVATION_MS_BY_KIND[kind],
+	onlyIfHeld = false,
+}: HeldReservationOptions & { onlyIfHeld?: boolean }): Promise<void> {
+	// the replacing member, scored by when it expires
+	const scriptArguments = [
+		`${reservationId}:`,
+		String(Date.now() + expiryMs),
+		toHeldMember(reservationId, maxDollars),
+		onlyIfHeld ? "held" : "renew",
+	]
+	await runWithRedis("replaceUserSpend", (client) =>
+		client.send("EVAL", [REPLACE_SPEND_SCRIPT, "1", toReservationsKey(userId), ...scriptArguments]),
+	)
+}
+
+/**
+ * Releases a held reservation by its id. A Redis that cannot run it leaves the reservation to expire.
+ */
+export async function releaseUserSpendReservation({
+	userId,
+	reservationId,
+}: Pick<HeldReservationOptions, "userId" | "reservationId">): Promise<void> {
+	await runWithRedis("releaseUserSpend", (client) =>
+		client.send("EVAL", [REPLACE_SPEND_SCRIPT, "1", toReservationsKey(userId), `${reservationId}:`, "0", ""]),
+	)
+}
+
+/**
+ * Returns the user's remaining budget less every open reservation, in cents, which a start gate compares with an
+ * estimate. If Redis cannot read the reservations, the remaining budget alone.
+ */
+export async function loadUnreservedBudgetCents(userId: string): Promise<number> {
+	// the open reservations' members, each "<id>:<dollars>", leaving out the expired
+	const [remainingDollars, openMembers] = await Promise.all([
+		loadRemainingDollars(userId),
+		runWithRedis("loadUserReservations", (client) =>
+			client.send("ZRANGEBYSCORE", [toReservationsKey(userId), String(Date.now()), "+inf"]),
+		),
+	])
+
+	// sum the open dollars and subtract them, rounded down to a whole cent so that a reservation of the result always
+	// fits. the cents are taken at the cost columns' six decimals first, so that a float's last digit never drops a cent
+	const openDollars = (Array.isArray(openMembers) ? openMembers : []).reduce(
+		(sum: number, member: unknown) => sum + Number(String(member).split(":").at(-1)),
+		0,
+	)
+	return Math.floor(Number(((remainingDollars - openDollars) * 100).toFixed(4)))
+}
+
+/**
  * Returns a rejection handler for a call that fails before the code that releases its reservation runs: it releases
  * the reservation, if there is one, then throws the error again.
  */
@@ -123,6 +251,11 @@ async function loadRemainingDollars(userId: string): Promise<number> {
 // remove one reservation. a removal that Redis could not run leaves the reservation to expire
 async function releaseReservation(key: string, member: string): Promise<void> {
 	await runWithRedis("releaseUserSpend", (client) => client.send("ZREM", [key, member]))
+}
+
+// a held reservation's member: its id and its amount
+function toHeldMember(reservationId: string, maxDollars: number): string {
+	return `${reservationId}:${maxDollars.toFixed(6)}`
 }
 
 // the sorted set that holds one user's reservations

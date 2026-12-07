@@ -3,16 +3,18 @@ import { authClient } from "@carlnotes/client/authClient"
 import { fetchPodcastEpisodePageRead } from "@carlnotes/client/pageReadClient"
 import { fetchPodcastEpisodeCounts } from "@carlnotes/client/viewerCountsClient"
 import type { PodcastEpisodePageResponse } from "@carlnotes/contracts/podcastEpisodePage"
-import { FILM_ANCHOR_ID, PODCAST_NAME } from "@carlnotes/contracts/podcastEpisodes"
+import { FILM_ANCHOR_ID } from "@carlnotes/contracts/podcastEpisodes"
 import { useTopicEditorPage } from "@carlnotes/core/hooks/useEditorPage"
 import { usePolledCounts } from "@carlnotes/core/hooks/usePolledCounts"
 import { useTopicFindingActions } from "@carlnotes/core/hooks/useTopicFindingActions"
 import { useTopicVideoRenderingPoll } from "@carlnotes/core/hooks/useTopicVideoRenderingPoll"
+import { isInspectionTopic, toTopicEditFormCalls } from "@carlnotes/core/lib/inspectionTopicPage"
 import { toPodcastEpisodeTitleLabel, toSectionCountLabel } from "@carlnotes/core/lib/labels"
 import { toPodcastEpisodePageResult, toSavedPodcastEpisodeCounts } from "@carlnotes/core/lib/pageReads"
 import {
 	PODCAST_EPISODE_LOAD_FAILED_TEXT,
-	PODCAST_EPISODE_VIDEO_SECTION_TITLE,
+	toPodcastEpisodeVideoSectionTitle,
+	toTopicPodcastName,
 } from "@carlnotes/core/lib/podcastEpisodeCopy"
 import {
 	isTopicVideoEditShown,
@@ -32,7 +34,7 @@ import { toTopicVideoDisplay } from "@carlnotes/core/lib/topicVideoDisplay"
 import { useQuery } from "@tanstack/react-query"
 import { router, useFocusEffect, useLocalSearchParams, usePathname } from "expo-router"
 import { ListOrdered, Trash2 } from "lucide-react-native"
-import { type ComponentRef, useCallback, useRef, useState } from "react"
+import { type ComponentRef, type RefObject, useCallback, useRef, useState } from "react"
 import { View } from "react-native"
 import { ProfileRankDialog } from "@/components/common/RankDialog"
 import { PageScreen } from "@/components/layout/PageScreen"
@@ -177,7 +179,12 @@ function EpisodeContent({
 		toSavedPodcastEpisodeCounts(page.listenerCount),
 	)
 	const chapterTopicFeed = {
-		topic,
+		// the topic with what the reader may do with an inspection Topic's findings, which a finding chapter's popup reads
+		topic: {
+			...topic,
+			canReadFixPrompts: page.canReadFixPrompts,
+			canUpdateInspectionFindings: page.canUpdateInspectionFindings,
+		},
 		topicFindings: applyPodcastEpisodePageChanges(page, actions.pendingChanges).topicFindings,
 		isRatable: page.canRate,
 		isBookmarkable: false,
@@ -220,7 +227,7 @@ function EpisodeContent({
 			{topicVideoDisplay && (
 				<SectionAnchor name={FILM_ANCHOR_ID}>
 					<CollapsibleSection
-						title={PODCAST_EPISODE_VIDEO_SECTION_TITLE}
+						title={toPodcastEpisodeVideoSectionTitle(topic)}
 						titleNote={<PodcastThemeSongNote />}
 						isContentKept
 						hasClosedDivider
@@ -234,7 +241,7 @@ function EpisodeContent({
 				</SectionAnchor>
 			)}
 			{/* the podcast's section, under the film's, with the theme song's credits right after its title and the player card */}
-			<CollapsibleSection title={PODCAST_NAME} titleNote={<PodcastThemeSongNote />} hasClosedDivider>
+			<CollapsibleSection title={toTopicPodcastName(topic)} titleNote={<PodcastThemeSongNote />} hasClosedDivider>
 				<PodcastEpisodePlayerCard podcastEpisode={podcastEpisode} chapterTopicFeed={chapterTopicFeed} />
 			</CollapsibleSection>
 			{/* the podcast episode's comment thread, where a comment may name a chapter and a chapter's tag plays from it */}
@@ -253,7 +260,13 @@ function EpisodeContent({
 				<Text accessibilityRole="header" style={toTypeRoleStyle("sectionTitle")} className="py-2">
 					Episode transcript
 				</Text>
-				<PodcastEpisodeTranscript transcript={page.transcript} />
+				<PodcastEpisodeTranscript
+					transcript={page.transcript}
+					chapters={podcastEpisode.chapters}
+					topicId={page.topic.id}
+					canReadFixPrompts={page.canReadFixPrompts}
+					actionableChapterPositions={page.actionableChapterPositions}
+				/>
 			</View>
 			{/* related episodes */}
 			<PodcastEpisodesSection
@@ -269,29 +282,60 @@ function EpisodeContent({
 			{/* listener count */}
 			<PodcastEpisodeCountsLine listenerCount={counts?.listenerCount} />
 			{/* action sheets */}
+			<PodcastEpisodeDialogs
+				page={page}
+				dialog={dialog}
+				feedButtonRef={feedButtonRef}
+				onOpenDialog={setDialog}
+				onReload={onReload}
+			/>
+		</PageScreen>
+	)
+}
+
+/**
+ * The podcast episode screen's sheets, one at a time, as the web page's dialogs: the feed, share, Add topic to team,
+ * Edit topic, Edit inspection, Edit podcast, the image sheets, Featured items, and Remove episode.
+ */
+function PodcastEpisodeDialogs({
+	page,
+	dialog,
+	feedButtonRef,
+	onOpenDialog,
+	onReload,
+}: {
+	page: PodcastEpisodePageResponse
+	dialog: PodcastEpisodeDialog
+	feedButtonRef: RefObject<ComponentRef<typeof View> | null>
+	onOpenDialog: (podcastEpisodeDialog: PodcastEpisodeDialog) => void
+	onReload: () => void
+}) {
+	const { podcastEpisode, topic } = page
+	return (
+		<>
 			{dialog === "feed" && (
-				<PodcastFeedDialog topic={topic} triggerRef={feedButtonRef} onClose={() => setDialog(null)} />
+				<PodcastFeedDialog topic={topic} triggerRef={feedButtonRef} onClose={() => onOpenDialog(null)} />
 			)}
-			{dialog === "share" && <ShareTopicSheet topic={topic} onClose={() => setDialog(null)} />}
+			{dialog === "share" && <ShareTopicSheet topic={topic} onClose={() => onOpenDialog(null)} />}
 			{dialog === "team" && (
-				<AddTopicToTeamDialog topic={topic} onTopicTeamsChanged={onReload} onClose={() => setDialog(null)} />
+				<AddTopicToTeamDialog topic={topic} onTopicTeamsChanged={onReload} onClose={() => onOpenDialog(null)} />
 			)}
 			{/* the Edit topic choice, then the topic's form if the user picks it */}
 			{dialog === "edit-topic-choice" && (
 				<TopicEditorChoiceSheet
 					topicId={topic.id}
-					onChooseTopicForm={() => setDialog("edit-topic")}
-					onClose={() => setDialog(null)}
+					onChooseTopicForm={() => onOpenDialog("edit-topic")}
+					onClose={() => onOpenDialog(null)}
 				/>
 			)}
 			{dialog === "edit-topic" && (
-				<TopicFormDialog topicId={topic.id} onTopicChanged={onReload} onClose={() => setDialog(null)} />
+				<TopicFormDialog topicId={topic.id} onTopicChanged={onReload} onClose={() => onOpenDialog(null)} />
 			)}
 			{dialog === "edit" && (
 				<EditPodcastEpisodeDialog
 					podcastEpisodePage={page}
 					onPodcastEpisodeChanged={onReload}
-					onClose={() => setDialog(null)}
+					onClose={() => onOpenDialog(null)}
 				/>
 			)}
 			{/* the header image's sheet, or the film's image sheet that the action menu's Edit film opens */}
@@ -299,24 +343,24 @@ function EpisodeContent({
 				<EditImageDialog
 					editableImage={dialog === "edit-film" ? toTopicVideoEditableImage(page) : toPodcastEpisodeEditableImage(page)}
 					onImageChanged={onReload}
-					onClose={() => setDialog(null)}
+					onClose={() => onOpenDialog(null)}
 				/>
 			)}
 			{(dialog === "rank-profile" || dialog === "rank-profile-films") && (
 				<ProfileRankDialog
 					rankedNoun={dialog === "rank-profile-films" ? "films" : "podcasts"}
 					pageItem={{ id: podcastEpisode.id, label: toPodcastEpisodeTitleLabel(podcastEpisode) }}
-					onClose={() => setDialog(null)}
+					onClose={() => onOpenDialog(null)}
 				/>
 			)}
 			{dialog === "remove" && (
 				<RemovePodcastEpisodeDialog
 					podcastEpisode={podcastEpisode}
-					onClose={() => setDialog(null)}
+					onClose={() => onOpenDialog(null)}
 					onPodcastEpisodeRemoved={() => router.replace(`/topics/${topic.id}`)}
 				/>
 			)}
-		</PageScreen>
+		</>
 	)
 }
 
@@ -327,8 +371,8 @@ type ToPodcastEpisodeActionOptionsOptions = {
 	onOpenDialog: (podcastEpisodeDialog: PodcastEpisodeDialog) => void
 }
 
-// the action menu's options in the web's order: Add topic to team, Share topic, Edit topic, Edit film, and Edit podcast
-// for a user who may edit the podcast episode, Featured films right above Featured podcasts for a public topic's
+// the action menu's options in the web's order: Add topic to team, Share topic, Edit topic, or Edit inspection on an
+// inspection Topic, Edit film, and Edit podcast for a user who may edit the podcast episode, Featured films right above Featured podcasts for a public topic's
 // owner, and Remove episode for a user who may remove it
 function toPodcastEpisodeActionOptions({
 	page,
@@ -338,9 +382,15 @@ function toPodcastEpisodeActionOptions({
 	return [
 		...(isAddTopicToTeamShown(page.topic, isSignedIn) ? [toAddTopicToTeamOption(() => onOpenDialog("team"))] : []),
 		toShareTopicOption(() => onOpenDialog("share")),
-		// the podcast episode's edit permission is its topic's, so its editor edits the topic here too
+		// the podcast episode's edit permission is its topic's, so its editor edits the topic here too: an inspection
+		// Topic's form at once, and any other topic's editor choice first
 		...toEditOptions({
-			onEditTopic: page.canEditPodcastEpisode ? () => onOpenDialog("edit-topic-choice") : null,
+			...toTopicEditFormCalls(
+				page.topic,
+				page.canEditPodcastEpisode
+					? () => onOpenDialog(isInspectionTopic(page.topic) ? "edit-topic" : "edit-topic-choice")
+					: null,
+			),
 			onEditTopicVideo: isTopicVideoEditShown(page) ? () => onOpenDialog("edit-film") : null,
 			onEditPodcastEpisode: page.canEditPodcastEpisode ? () => onOpenDialog("edit") : null,
 		}),

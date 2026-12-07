@@ -1,3 +1,4 @@
+import { INSPECTION_STORY_TOPIC_FIELDS } from "@carlnotes/core/lib/inspectionTopicPageStories"
 import type { Meta, StoryObj } from "@storybook/react-native"
 import { View } from "react-native"
 import { TopicPageContent } from "./TopicPageContent"
@@ -33,4 +34,10 @@ export const Default: Story = {}
 // Posts, then the cards with the podcast episodes list
 export const EverySection: Story = {
 	args: { topic: STORY_FILM_TOPIC_PAGE, findings: STORY_FILM_TOPIC_PAGE.findings },
+}
+
+// an inspection Topic: the repository line as the header's description, Inspect in Brew's place, and the Inspection
+// Findings under the podcast in the Topic findings' place
+export const InspectionTopic: Story = {
+	args: { topic: { ...STORY_TOPIC_PAGE, ...INSPECTION_STORY_TOPIC_FIELDS, canStartInspection: true }, findings: [] },
 }

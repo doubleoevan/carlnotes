@@ -1,0 +1,38 @@
+// the inspection schedule field's tests: the Clipboard's schedule line and the week and weekday choices
+import { describe, expect, test } from "bun:test"
+import {
+	INSPECTION_DAY_OPTIONS,
+	INSPECTION_FREQUENCY_OPTIONS,
+	INSPECTION_WEEK_OPTIONS,
+	toInspectionScheduleLabel,
+} from "./inspectionScheduleField"
+
+describe("inspection schedule field", () => {
+	test("the schedule line names the week of the month, the weekday, and the UTC time", () => {
+		// the first week by default, and the week the owner picked
+		const schedule = { scheduledTime: "09:00:00", scheduledDayOfWeek: "monday" } as const
+		expect(toInspectionScheduleLabel({ inspectionKind: "performance", ...schedule })).toBe(
+			"Monthly on the first Monday at 9:00 AM UTC",
+		)
+		expect(
+			toInspectionScheduleLabel({ inspectionKind: "performance", ...schedule, scheduledWeekOfMonth: "last" }),
+		).toBe("Monthly on the last Monday at 9:00 AM UTC")
+
+		// a weekday or a week this release does not know leaves the day out, and an unknown kind has no line
+		expect(
+			toInspectionScheduleLabel({ inspectionKind: "performance", ...schedule, scheduledDayOfWeek: "unknown" }),
+		).toBe("Monthly at 9:00 AM UTC")
+		expect(
+			toInspectionScheduleLabel({ inspectionKind: "performance", ...schedule, scheduledWeekOfMonth: "unknown" }),
+		).toBe("Monthly at 9:00 AM UTC")
+		expect(toInspectionScheduleLabel({ inspectionKind: "unknown", ...schedule })).toBeNull()
+	})
+
+	test("Monthly is the one frequency to pick, with First, Second, Third, or Last and the weekday's name", () => {
+		expect(INSPECTION_FREQUENCY_OPTIONS.filter(({ isDisabled }) => !isDisabled).map(({ label }) => label)).toEqual([
+			"Monthly",
+		])
+		expect(INSPECTION_WEEK_OPTIONS.map(({ label }) => label)).toEqual(["First", "Second", "Third", "Last"])
+		expect(INSPECTION_DAY_OPTIONS.find(({ value }) => value === "friday")?.label).toBe("Friday")
+	})
+})

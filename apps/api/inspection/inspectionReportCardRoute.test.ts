@@ -1,0 +1,112 @@
+// the report card route over a stubbed pool: the latest report card with its scores and its trend against the one
+// before, Fix all for a member only, a Topic with no report card yet, and not found for a Topic the caller may not view or
+// one that runs Scans
+import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
+import {
+	inspectionReportCardResponse,
+	type StoredInspectionReportCard,
+} from "@carlnotes/contracts/inspectionReportCards"
+import * as dbAuthorization from "@carlnotes/db/authorization"
+import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import type { topics } from "@carlnotes/db/schema/topics"
+import { toSignedInApp } from "../testSession"
+import * as accessibleFindings from "../topic/accessibleFindings"
+import { inspectionReportCardRoute } from "./inspectionReportCardRoute"
+
+// a stored report card of a score, with one subject at the same score
+function toStoredReportCard(score: number): StoredInspectionReportCard {
+	const severityCounts = { critical: 1, high: 0, medium: 2, low: 0 }
+	return {
+		score,
+		severityCounts,
+		fixedCount: 2,
+		dismissedCount: 1,
+		subjects: [{ subject: "databaseQueries", score, severityCounts }],
+	}
+}
+
+// a public inspection Topic, a Topic that runs Scans, and the path of each's report card
+const INSPECTION_TOPIC = { id: "topic-1", ownerId: "owner-1", visibility: "public", inspectionKind: "performance" }
+const SCAN_TOPIC = { ...INSPECTION_TOPIC, id: "topic-2", inspectionKind: null }
+const REPORT_CARD_PATH = "/topics/topic-1/inspection-report-card"
+
+// the Topic's graded Inspections as the read selects them, the latest first
+let gradedInspectionRows: unknown[][]
+
+// two graded Inspections, a Topic an outsider may not view, and the gate, which only the member passes
+beforeEach(() => {
+	gradedInspectionRows = [
+		[toStoredReportCard(88), 48_210, "2026-12-05 12:00:00+00"],
+		[toStoredReportCard(80), 47_900, "2026-12-01 12:00:00+00"],
+	]
+	stubConnectionPool(({ text }) => (text.includes('from "inspections"') ? gradedInspectionRows : []))
+
+	// the Topics, and the gate
+	spyOn(accessibleFindings, "loadViewableTopic").mockImplementation(async (userId, topicId) => {
+		if (userId === "outsider") {
+			return null
+		}
+		return (topicId === SCAN_TOPIC.id ? SCAN_TOPIC : INSPECTION_TOPIC) as typeof topics.$inferSelect
+	})
+	spyOn(dbAuthorization, "isAllowed").mockImplementation(
+		async (userId, capability) => userId === "member-1" && capability === "fixPrompt:read",
+	)
+})
+
+// put the pool and the spies back
+afterEach(() => {
+	restoreConnectionPool()
+	mock.restore()
+})
+
+// a read of the report card as a user, or as a visitor, and its status and body
+async function readReportCard(userId: string | null, path = REPORT_CARD_PATH): Promise<[number, unknown]> {
+	const app = userId ? toSignedInApp(inspectionReportCardRoute, userId) : inspectionReportCardRoute
+	const response = await app.request(path)
+	return [response.status, await response.json()]
+}
+
+test("a member reads the latest report card with its scores, its score up 8 points, and Fix all", async () => {
+	const [status, body] = await readReportCard("member-1")
+	expect(status).toBe(200)
+	const { reportCard, canFixAll } = inspectionReportCardResponse.parse(body)
+	expect(canFixAll).toBe(true)
+	expect(reportCard).toMatchObject({ score: 88, scoreChange: 8, openCount: 3, inspectedLineCount: 48_210 })
+	expect(reportCard?.subjects).toEqual([
+		{ subject: "databaseQueries", score: 88, severityCounts: { critical: 1, high: 0, medium: 2, low: 0 } },
+	])
+})
+
+test("a subscriber and a visitor read the same report card with no Fix all", async () => {
+	for (const userId of ["subscriber-1", null]) {
+		const [status, body] = await readReportCard(userId)
+		expect(status).toBe(200)
+		const { reportCard, canFixAll } = inspectionReportCardResponse.parse(body)
+		expect([reportCard?.score, canFixAll]).toEqual([88, false])
+	}
+})
+
+test("a lower score falls, one Inspection has no change, and no graded Inspection reads no report card", async () => {
+	// the score down 8 points against a higher score before
+	gradedInspectionRows = [gradedInspectionRows[1] ?? [], gradedInspectionRows[0] ?? []]
+	const [, downBody] = await readReportCard("member-1")
+	expect(inspectionReportCardResponse.parse(downBody).reportCard?.scoreChange).toBe(-8)
+
+	// no change with no Inspection before
+	gradedInspectionRows = gradedInspectionRows.slice(0, 1)
+	const [, onlyBody] = await readReportCard("member-1")
+	expect(inspectionReportCardResponse.parse(onlyBody).reportCard?.scoreChange).toBeNull()
+
+	// no report card yet
+	gradedInspectionRows = []
+	const [, emptyBody] = await readReportCard("member-1")
+	expect(inspectionReportCardResponse.parse(emptyBody)).toEqual({ reportCard: null, canFixAll: true })
+})
+
+test("an outsider and a Topic that runs Scans read not found", async () => {
+	expect(await readReportCard("outsider")).toEqual([404, { error: "not found" }])
+	expect(await readReportCard("member-1", "/topics/topic-2/inspection-report-card")).toEqual([
+		404,
+		{ error: "not found" },
+	])
+})

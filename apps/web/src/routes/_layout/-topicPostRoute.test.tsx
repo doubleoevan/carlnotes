@@ -142,8 +142,7 @@ test("a post's discussion card renders closed on the server, with its transcript
 	const html = renderToString(<RouterProvider router={router} />)
 
 	// the card's name is the summary of a details element that is not open
-	const [detailsTag = ""] =
-		html.match(/<details[^>]*>(?=<summary[^>]*><h2[^>]*>.*?Coffee Break Discussion<\/h2>)/) ?? []
+	const [detailsTag = ""] = html.match(/<details[^>]*>(?=<summary[^>]*><h2[^>]*>.*?Coffee Break Recap<\/h2>)/) ?? []
 	expect(detailsTag).toStartWith("<details")
 	expect(detailsTag).not.toMatch(/\sopen\b/)
 

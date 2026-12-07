@@ -28,6 +28,12 @@ export function SelectValue({ className, ...props }: ComponentProps<typeof Selec
 	)
 }
 
+// the trigger's field look, which a sheet's trigger shows to read as a select
+export const SELECT_TRIGGER_CLASS = cn(
+	FIELD_CLASS,
+	"min-h-12 flex-row items-center justify-between gap-2 rounded-md border px-3 py-2",
+)
+
 /**
  * Opens an anchored dropdown with the shared field styling and a native touch target, with an optional chevron class
  * for a highlighted trigger.
@@ -42,15 +48,7 @@ export function SelectTrigger({
 	iconClassName?: string
 }) {
 	return (
-		<SelectPrimitive.Trigger
-			className={cn(
-				FIELD_CLASS,
-				"min-h-12 flex-row items-center justify-between gap-2 rounded-md border px-3 py-2",
-				props.disabled && "opacity-50",
-				className,
-			)}
-			{...props}
-		>
+		<SelectPrimitive.Trigger className={cn(SELECT_TRIGGER_CLASS, props.disabled && "opacity-50", className)} {...props}>
 			{children}
 			<Icon as={ChevronDown} className={cn("size-4 text-muted-foreground", iconClassName)} />
 		</SelectPrimitive.Trigger>

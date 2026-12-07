@@ -13,6 +13,7 @@ import { useUpdatesRecap } from "@carlnotes/core/hooks/useUpdatesRecap"
 import type { CardSection } from "@carlnotes/core/lib/cardSections"
 import {
 	EMPTY_HOME,
+	HOME_SECTION_VALUES,
 	HOME_SECTIONS,
 	HOW_IT_WORKS_STEPS,
 	HOW_IT_WORKS_TITLE,
@@ -21,15 +22,15 @@ import {
 	toYourTopicsCardPages,
 } from "@carlnotes/core/lib/homeFaces"
 import { HOME_RANK_OPTION_LABELS } from "@carlnotes/core/lib/rankDialog"
-import { cn } from "@carlnotes/nightshift/classNames"
 import { useQuery } from "@tanstack/react-query"
 import { getRouteApi } from "@tanstack/react-router"
 import { NotebookPen } from "lucide-react"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { AccordionSection } from "@/components/common/AccordionSection"
-import { CardsRowSkeleton, PagedCardsSection } from "@/components/common/CardsSection"
+import { PagedCardsSection } from "@/components/common/CardsSection"
 import { HomeTopicPostRankDialog } from "@/components/common/pageDialogs"
 import { HomeHeadline } from "@/components/layout/HomeHeadline"
+import { HomeSkeleton } from "@/components/layout/HomeSkeleton"
 import { PodcastEpisodeCard } from "@/components/podcast/PodcastEpisodeCard"
 import { Accordion } from "@/components/primitives/accordion"
 import { TopicUpdatesList } from "@/components/social/TopicUpdatesList"
@@ -38,7 +39,7 @@ import { NewTopicButton, useNewTopicDialog } from "@/components/topic/TopicEdito
 import { TopicPostCard } from "@/components/topicPost/TopicPostCard"
 import { useHomeSessionKey } from "@/hooks/useHomeSessionKey"
 import { useIsSignedInBeforeSession } from "@/hooks/useIsSignedInBeforeSession"
-import { FLUSH_FIRST_SECTION_CLASS, PAGE_CLASS } from "@/lib/styleClasses"
+import { HOME_ACCORDION_CLASS, PAGE_CLASS } from "@/lib/styleClasses"
 import { captureVisitEvent } from "@/lib/visitAnalytics"
 import { useTopicFeed } from "@/providers/TopicFeedProvider"
 import { openNewTopicChat } from "@/stores/chatPanelStore"
@@ -46,9 +47,6 @@ import { useRegisterPageActions } from "@/stores/pageActionsStore"
 
 // the home route, whose loader holds a visitor's payload from the server
 const homeRoute = getRouteApi("/_layout/")
-
-// the home's card sections, all open at first
-const HOME_SECTION_VALUES = Object.values(HOME_SECTIONS).map((homeSection) => homeSection.value)
 
 // The first three cards of the first open, populated section share the browser's initial image priority.
 function firstVisibleCardSection(home: HomeResponse | undefined | null, open: string[], isSignedIn: boolean) {
@@ -67,10 +65,6 @@ function firstVisibleCardSection(home: HomeResponse | undefined | null, open: st
 function isLeadingCard(firstSection: string | undefined, section: string, index: number | null) {
 	return firstSection === section && index !== null && index < 3
 }
-
-// the classes of the accordion of card sections, loaded or loading: the gap under the news, and a first title with no
-// top padding
-const HOME_ACCORDION_CLASS = cn("mt-3", FLUSH_FIRST_SECTION_CLASS)
 
 // the three steps of how it works: one column until all three fit in one row, so no step sits alone
 const HOW_IT_WORKS_GRID_CLASS = "grid grid-cols-1 gap-4 md:grid-cols-3"
@@ -203,21 +197,6 @@ export function HomePage() {
 			)}
 			{newTopicDialog}
 		</main>
-	)
-}
-
-// the home's sections while a user's read is in flight, in the loaded sections' own accordion: each title and count
-// as placeholders over its cards, a full page of them in the first section and one row in the others, so nothing above
-// them moves when the cards arrive
-function HomeSkeleton() {
-	return (
-		<Accordion aria-hidden="true" type="multiple" value={HOME_SECTION_VALUES} className={HOME_ACCORDION_CLASS}>
-			{HOME_SECTION_VALUES.map((sectionValue, sectionIndex) => (
-				<AccordionSection key={sectionValue} value={sectionValue} title="" isLoading>
-					<CardsRowSkeleton isFullPage={sectionIndex === 0} />
-				</AccordionSection>
-			))}
-		</Accordion>
 	)
 }
 

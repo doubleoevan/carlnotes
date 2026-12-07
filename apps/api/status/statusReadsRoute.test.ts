@@ -1,10 +1,11 @@
-// status read route tests: each read returns its subject's status alone, a public subject's status goes to anyone and
-// may be shared at the edge, any other passes the page's own access check or reads as missing, and a read while Redis
-// is down falls back to the row
+// status read route tests: each read returns its subject's status alone, an Inspection's with its stage, a public
+// subject's status goes to anyone and may be shared at the edge, any other passes the page's own access check or reads
+// as missing, and a read while Redis is down falls back to the row
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test"
 import * as dbAuthorization from "@carlnotes/db/authorization"
 import { restoreConnectionPool, type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import { restoreRedisClient, stubRedisClient, stubUnreachableRedisClient } from "@carlnotes/db/redisClientStub"
+import { STATUS_READ_TTL_MS } from "@carlnotes/db/statusReadCaches"
 import * as podcastEpisodeSettings from "@carlnotes/server/podcastEpisodeSettings"
 import { Hono } from "hono"
 import type { AppEnv } from "../currentUser"
@@ -29,6 +30,8 @@ type StatusRows = {
 	discussionStatus?: string
 	scan?: unknown[]
 	podcastEpisodeStatus?: string
+	// the latest Inspection's status and stage
+	inspection?: [string, string]
 }
 
 // stub the connection pool with one Topic's status rows, each select's rows by the table it reads from, and return the
@@ -47,6 +50,8 @@ function stubStatusRows(statusRows: StatusRows): SentQuery[] {
 		// the Topic's latest Scan, its newest podcast episode, and its access columns
 		['from "scans"', statusRows.scan ? [statusRows.scan] : []],
 		['from "episodes"', statusRows.podcastEpisodeStatus ? [[statusRows.podcastEpisodeStatus]] : []],
+		// the Topic's latest Inspection's status and stage
+		['from "inspections"', statusRows.inspection ? [statusRows.inspection] : []],
 		['from "topics"', [topicAccessRow]],
 	]
 	return stubConnectionPool(
@@ -193,4 +198,56 @@ test("a film's and a discussion's status are each loaded once into their status 
 	expect(discussionQueryCount).toBeGreaterThan(filmQueryCount)
 	await VISITOR_APP.request("/status/topic-posts/post-1/discussion")
 	expect(sentQueries).toHaveLength(discussionQueryCount)
+})
+
+test("an inspection Topic's status read returns its latest Inspection's status and stage alone", async () => {
+	// a running Inspection, a succeeded one whose topic video still renders, and one that failed in its finding pass
+	const inspectionRows: [string, string][] = [
+		["running", "finding"],
+		["succeeded", "rendering"],
+		["failed", "finding"],
+	]
+	for (const [status, stage] of inspectionRows) {
+		restoreRedisClient()
+		stubRedisClient()
+		const sentQueries = stubStatusRows({ topicVisibility: "public", inspection: [status, stage] })
+
+		// a visitor of a public Topic reads the status and the stage, and nothing else
+		const response = await VISITOR_APP.request("/status/topics/topic-1/inspection")
+		expect(await response.json()).toEqual({ status, stage })
+		const inspectionQuery = sentQueries.find(({ text }) => text.includes('from "inspections"'))
+		expect(inspectionQuery?.text).toContain(`order by "inspections"."started_at" desc limit `)
+	}
+})
+
+test("a private inspection Topic's status goes through the Topic's view check, and no Inspection reads as missing", async () => {
+	stubStatusRows({ topicVisibility: "private", inspection: ["running", "comparing"] })
+	const isAllowedSpy = spyOn(dbAuthorization, "isAllowed")
+
+	// a reader who may not view the Topic reads it as missing, and one who may reads the stage
+	isAllowedSpy.mockResolvedValueOnce(false)
+	const strangerApp = toSignedInApp(statusReadsRoute, "stranger-1")
+	expect((await strangerApp.request("/status/topics/topic-1/inspection")).status).toBe(404)
+	isAllowedSpy.mockResolvedValueOnce(true)
+	const memberResponse = await toSignedInApp(statusReadsRoute, "member-1").request("/status/topics/topic-1/inspection")
+	expect(await memberResponse.json()).toEqual({ status: "running", stage: "comparing" })
+
+	// a Topic with no Inspection reads as missing, to a member too
+	restoreRedisClient()
+	stubRedisClient()
+	stubStatusRows({ topicVisibility: "private" })
+	isAllowedSpy.mockResolvedValue(true)
+	expect((await toSignedInApp(statusReadsRoute, "member-1").request("/status/topics/topic-1/inspection")).status).toBe(
+		404,
+	)
+})
+
+test("an Inspection's status is loaded once into a copy that lives 20 seconds", async () => {
+	const sentQueries = stubStatusRows({ topicVisibility: "public", inspection: ["running", "reading"] })
+
+	// two reads send the Topic's two selects once, and the copy lives twice the 10 second poll
+	await VISITOR_APP.request("/status/topics/topic-1/inspection")
+	await VISITOR_APP.request("/status/topics/topic-1/inspection")
+	expect(sentQueries).toHaveLength(2)
+	expect(STATUS_READ_TTL_MS.inspection).toBe(20_000)
 })

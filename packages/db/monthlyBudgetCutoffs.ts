@@ -4,13 +4,14 @@ import {
 	type MonthlyBudgetCutoff,
 	type MonthlyBudgetCutoffKind,
 	SCAN_COST_CENTS,
-	toMeanScanCents,
+	toMeanCostCents,
 	toMonthlyBudgetCutoffs,
 	userBudgetCents,
 } from "@carlnotes/contracts/plans"
 import { DAY_MS, isUtcWeekend } from "@carlnotes/contracts/time"
 import { and, desc, eq, type SQL } from "drizzle-orm"
 import { db } from "./index"
+import { loadScheduledInspectionCentsLeft } from "./inspectionEstimates"
 import { loadDailyTopicsWithinLimit, loadUserAccess, startOfUtcDay } from "./quotas"
 import { monthlySpendDollars, toSpendCents } from "./recordedSpend"
 import { scans } from "./schema/scans"
@@ -23,17 +24,18 @@ const MEAN_SCAN_COST_SCAN_COUNT = 20
  * cutoff, such as an admin with no budget override, never reaches one.
  */
 export async function isMonthlyBudgetCutoffPassed(userId: string, kind: MonthlyBudgetCutoffKind): Promise<boolean> {
-	// only the daily scans cutoff needs the cost of the daily scans left this month
-	const [userAccess, monthlySpend, dailyScanCentsLeft] = await Promise.all([
+	// only the daily scans cutoff needs the cost of the daily scans left this month, and only the manual Inspections
+	// cutoff needs the cost of the scheduled Inspections left
+	const [userAccess, monthlySpend, dailyScanCentsLeft, scheduledInspectionCentsLeft] = await Promise.all([
 		loadUserAccess(userId),
 		monthlySpendDollars(userId),
 		kind === "dailyScans" ? loadDailyScanCentsLeft(userId) : 0,
+		kind === "manualInspections" ? loadScheduledInspectionCentsLeft(userId) : 0,
 	])
 
 	// compare the month's spend with the cutoff's share of the user's budget
-	const monthlyBudgetCutoff = toMonthlyBudgetCutoffs({ userAccess, dailyScanCentsLeft }).find(
-		(cutoff) => cutoff.kind === kind,
-	)
+	const monthlyBudgetCutoffs = toMonthlyBudgetCutoffs({ userAccess, dailyScanCentsLeft, scheduledInspectionCentsLeft })
+	const monthlyBudgetCutoff = monthlyBudgetCutoffs.find((cutoff) => cutoff.kind === kind)
 	return (
 		monthlyBudgetCutoff !== undefined &&
 		toSpendCents(monthlySpend) >= monthlyBudgetCutoff.budgetShare * userBudgetCents(userAccess)
@@ -44,8 +46,12 @@ export async function isMonthlyBudgetCutoffPassed(userId: string, kind: MonthlyB
  * Returns the user's monthly budget cutoffs, lowest share first.
  */
 export async function loadMonthlyBudgetCutoffs(userId: string): Promise<MonthlyBudgetCutoff[]> {
-	const [userAccess, dailyScanCentsLeft] = await Promise.all([loadUserAccess(userId), loadDailyScanCentsLeft(userId)])
-	return toMonthlyBudgetCutoffs({ userAccess, dailyScanCentsLeft })
+	const [userAccess, dailyScanCentsLeft, scheduledInspectionCentsLeft] = await Promise.all([
+		loadUserAccess(userId),
+		loadDailyScanCentsLeft(userId),
+		loadScheduledInspectionCentsLeft(userId),
+	])
+	return toMonthlyBudgetCutoffs({ userAccess, dailyScanCentsLeft, scheduledInspectionCentsLeft })
 }
 
 // the cost of the user's daily scans from now to the end of the month, at the mean cost of their latest scans that
@@ -105,7 +111,7 @@ export function toDailyScanCentsLeft({
 	now: Date
 }): number {
 	// the mean scan cost, and the days and weekdays until the month that resets the budget
-	const meanScanCents = toMeanScanCents(recentScanCostDollars) ?? SCAN_COST_CENTS
+	const meanScanCents = toMeanCostCents(recentScanCostDollars) ?? SCAN_COST_CENTS
 	const nextMonthStartMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)
 	const daysLeft = (nextMonthStartMs - now.getTime()) / DAY_MS
 	const weekdaysLeft = toWeekdaysLeft(now, nextMonthStartMs)

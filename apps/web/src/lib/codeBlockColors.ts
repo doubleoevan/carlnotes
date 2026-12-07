@@ -208,3 +208,46 @@ export function toCodeBlockClassRanges(
 	}
 	return classRanges
 }
+
+// a run of a code block's code, with the highlight.js classes open over it if any
+type CodeBlockToken = { content: string; className?: string }
+
+/**
+ * Returns a code block's code in its language as lines of runs, each run with the highlight.js classes that color it,
+ * as a chat reply's code block shows it.
+ */
+export function toCodeBlockTokenLines(code: string, language: CodeBlockLanguage): CodeBlockToken[][] {
+	// the code cut at each highlighted run's ends, the text between runs with no classes
+	const tokens: CodeBlockToken[] = []
+	let offset = 0
+	for (const { from, to, className } of toCodeBlockClassRanges(code, language) ?? []) {
+		// the text before the run, then the run with its classes
+		if (from > offset) {
+			tokens.push({ content: code.slice(offset, from) })
+		}
+		tokens.push({ content: code.slice(from, to), className })
+		offset = to
+	}
+
+	// the text after the last run
+	if (offset < code.length) {
+		tokens.push({ content: code.slice(offset) })
+	}
+
+	// each run split at its newlines, so a comment or a string over lines keeps its classes on each line
+	const lines: CodeBlockToken[][] = [[]]
+	for (const token of tokens) {
+		token.content.split("\n").forEach((content, i) => {
+			// a newline starts the next line
+			if (i > 0) {
+				lines.push([])
+			}
+
+			// a piece with text adds its run to the line
+			if (content) {
+				lines.at(-1)?.push({ ...token, content })
+			}
+		})
+	}
+	return lines
+}

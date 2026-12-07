@@ -9,6 +9,7 @@ import {
 } from "@carlnotes/core/hooks/useSuggestedReply"
 import { SUGGESTED_REPLY_COPY } from "@carlnotes/core/lib/chatCopy"
 import { type RefObject, useCallback, useRef, useState } from "react"
+import { isSuggestionAcceptKey } from "@/lib/suggestionAcceptKey"
 import { captureVisitEvent } from "@/lib/visitAnalytics"
 import type { TopicChat } from "./useTopicChat"
 import type { VoiceRecording } from "./useVoiceRecording"
@@ -70,7 +71,7 @@ export function useComposerSuggestedReply({
 
 	// Right Arrow alone in an empty box, outside an input method composition, accepts it
 	const handleAcceptKey = (event: React.KeyboardEvent<HTMLTextAreaElement>): void => {
-		if (isSuggestedReplyAcceptKey(event) && suggestedReply && chat.question === "") {
+		if (isSuggestionAcceptKey(event) && suggestedReply && chat.question === "") {
 			event.preventDefault()
 			acceptIntoQuestionBox("arrowKey")
 		}
@@ -92,10 +93,4 @@ export function useComposerSuggestedReply({
 		handleAcceptKey,
 		moveCaretAfterAccept,
 	}
-}
-
-// Right Arrow with no modifier, outside an input method composition
-function isSuggestedReplyAcceptKey(keyPress: React.KeyboardEvent<HTMLTextAreaElement>): boolean {
-	const { key, shiftKey, altKey, ctrlKey, metaKey, nativeEvent } = keyPress
-	return key === "ArrowRight" && !shiftKey && !altKey && !ctrlKey && !metaKey && !nativeEvent.isComposing
 }

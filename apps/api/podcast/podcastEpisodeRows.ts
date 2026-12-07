@@ -22,6 +22,8 @@ export const podcastEpisodeColumns = {
 	topicId: podcastEpisodes.topicId,
 	scanId: podcastEpisodes.scanId,
 	status: podcastEpisodes.status,
+	// a Scan's podcast episode or an Inspection's
+	kind: podcastEpisodes.kind,
 	title: podcastEpisodes.title,
 	description: podcastEpisodes.description,
 	// assigned on publish

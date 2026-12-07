@@ -21,6 +21,7 @@ const ACTIVITY_RESPONSE = {
 	scanSpendCents: 0,
 	chatSpendCents: 0,
 	podcastEpisodeSpendCents: 0,
+	inspectionSpendCents: 0,
 	budgetCents: 300,
 	monthlyBudgetCutoffs: [],
 	topics: [],

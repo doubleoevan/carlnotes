@@ -1,10 +1,12 @@
 // the Budget crosses a Temporal activity boundary between the topic Scan's stages
 import { describe, expect, test } from "bun:test"
 import {
+	aliasModelCost,
 	type Budget,
 	canScoreResource,
 	canSpend,
 	charge,
+	inspectModelCost,
 	newBudget,
 	premiumModelCost,
 	releaseScanSpend,
@@ -249,5 +251,76 @@ describe("a transcription call's cost", () => {
 
 		// a minute of speech at about 32 tokens a second and a sentence of about 20 tokens cost under a cent
 		expect(transcriptionCost({ inputTokens: 1_920, outputTokens: 20 })).toBeCloseTo(0.00408)
+	})
+})
+
+// Claude Fable 5.2's four prices per token, as the proxy's model info lists them for an inspection alias
+const FABLE_PRICES = {
+	inputCostPerToken: 0.000008,
+	cacheReadInputTokenCost: 0.0000002,
+	cacheCreationInputTokenCost: 0.00001,
+	outputCostPerToken: 0.00004,
+}
+
+describe("an inspection alias's Anthropic call", () => {
+	test("prices a cache read and a cache write apart from the uncached input, at the alias's prices", () => {
+		// a million tokens of each kind at $8 input, $0.20 cache read, $10 cache write, and $40 output
+		const usage = {
+			input_tokens: 1_000_000,
+			cache_read_input_tokens: 1_000_000,
+			cache_creation_input_tokens: 1_000_000,
+			output_tokens: 1_000_000,
+		}
+		expect(inspectModelCost(usage, FABLE_PRICES)).toBeCloseTo(58.2, 6)
+		expect(
+			inspectModelCost({ input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 1_000_000 }, FABLE_PRICES),
+		).toBeCloseTo(0.2, 6)
+		expect(
+			inspectModelCost({ input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 1_000_000 }, FABLE_PRICES),
+		).toBeCloseTo(10, 6)
+
+		// the same usage on an alias moved to Claude Opus 5.5 is priced at that model's rates
+		const opusPrices = { ...FABLE_PRICES, inputCostPerToken: 0.000004, cacheCreationInputTokenCost: 0.000005 }
+		expect(inspectModelCost(usage, { ...opusPrices, outputCostPerToken: 0.00002 })).toBeCloseTo(29.2, 6)
+	})
+
+	test("prices each sampling pass of a call that compacted, the compaction among them", () => {
+		// the compaction pass and the message pass are both charged, whatever the top-level fields say
+		const usage = {
+			input_tokens: 10,
+			output_tokens: 10,
+			iterations: [
+				{ input_tokens: 0, cache_read_input_tokens: 300_000, output_tokens: 5_000 },
+				{ input_tokens: 20_000, cache_creation_input_tokens: 20_000, output_tokens: 1_000 },
+			],
+		}
+		expect(inspectModelCost(usage, FABLE_PRICES)).toBeCloseTo(0.06 + 0.2 + 0.16 + 0.2 + 0.04, 6)
+	})
+})
+
+describe("an alias's AI SDK call", () => {
+	test("prices its uncached input, cache reads, cache writes, and output at the alias's prices", () => {
+		// Claude Sonnet 5.5 at $2 input, $0.10 cache read, $2.50 cache write, and $10 output a million tokens
+		const sonnetPrices = {
+			inputCostPerToken: 0.000002,
+			cacheReadInputTokenCost: 0.0000001,
+			cacheCreationInputTokenCost: 0.0000025,
+			outputCostPerToken: 0.00001,
+		}
+		const usage = {
+			inputTokens: 3_000_000,
+			inputTokenDetails: { noCacheTokens: 1_000_000, cacheReadTokens: 1_000_000, cacheWriteTokens: 1_000_000 },
+			outputTokens: 1_000_000,
+			outputTokenDetails: { textTokens: undefined, reasoningTokens: undefined },
+			totalTokens: 4_000_000,
+		}
+		expect(aliasModelCost(usage, sonnetPrices)).toBeCloseTo(2 + 0.1 + 2.5 + 10, 6)
+
+		// a usage with no breakdown prices all its input as uncached
+		const plainUsage = {
+			...usage,
+			inputTokenDetails: { noCacheTokens: undefined, cacheReadTokens: undefined, cacheWriteTokens: undefined },
+		}
+		expect(aliasModelCost(plainUsage, sonnetPrices)).toBeCloseTo(6 + 10, 6)
 	})
 })

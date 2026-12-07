@@ -71,6 +71,7 @@ test("the daily scans cutoff covers the daily scans left this month, and moves u
 		toMonthlyBudgetCutoffs({
 			userAccess: { isAdmin: false, plan: "plus", budgetOverrideCents: null },
 			dailyScanCentsLeft,
+			scheduledInspectionCentsLeft: 0,
 		}).find((cutoff) => cutoff.kind === "dailyScans")?.budgetShare
 
 	// the cutoff sits at 1 - 288 / 1500 on October 20, and higher once fewer days are left

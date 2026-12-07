@@ -1,7 +1,8 @@
-// the admin writes: a user's role, budget override, admin plan change, a platform's minimum app version, and the spend
-// control settings, and the admin console routes
+// the admin writes: a user's role, budget override, admin plan change, a platform's minimum app version, the spend
+// control settings, and the Fix Prompt model recommendations, and the admin console routes
 
 import { isNativePlatform } from "@carlnotes/contracts/clientTelemetry"
+import { fixPromptModelRecommendationPayload } from "@carlnotes/contracts/fixPrompts"
 import {
 	adminPlanChangePayload,
 	budgetOverridePayload,
@@ -17,7 +18,7 @@ import { replaceUserLiteLLMKey } from "@carlnotes/models/litellm"
 import { changeUserPlan } from "@carlnotes/pipeline/adminPlanChanges"
 import { zValidator } from "@hono/zod-validator"
 import { eq } from "drizzle-orm"
-import { Hono } from "hono"
+import { type Context, Hono } from "hono"
 import {
 	loadAdminTeamMembers,
 	loadAdminTeams,
@@ -27,8 +28,16 @@ import {
 	loadAdminUserTeams,
 	loadAdminUserTopics,
 } from "./adminConsole"
+import { loadAdminInspectionWeeks } from "./adminInspectionWeeks"
 import { isAdminRole, isAllowed } from "./authorization"
 import { type AppEnv, currentUser } from "./currentUser"
+import {
+	addFixPromptModelRecommendation,
+	deleteFixPromptModelRecommendation,
+	type FixPromptModelRecommendationWriteResult,
+	loadFixPromptModelRecommendationRows,
+	saveFixPromptModelRecommendation,
+} from "./fixPromptModelRecommendations"
 import { loadMobileMinimumVersionRows, saveMobileMinimumVersion } from "./mobileMinimumVersions"
 import { countOpenReports, loadOpenReports, resolveReport } from "./report/adminReports"
 import { loadAdminDailySpendCutoffs, saveSpendControlSettings } from "./spendControlSettings"
@@ -86,6 +95,34 @@ async function setUserBudgetOverride(
 	return (await replaceUserLiteLLMKey(targetUserId)) ? "applied" : "key-unchanged"
 }
 
+/**
+ * Returns the signed-in user's id if the gate grants them the admin console, or the response that turns them away.
+ */
+async function toConsoleAdminId(context: Context<AppEnv>): Promise<string | Response> {
+	// reject a signed-out visitor, then anyone but an admin
+	const userId = currentUser(context)
+	if (!userId) {
+		return context.json({ error: "unauthorized" }, 401)
+	}
+	return (await isAllowed(userId, "admin:console")) ? userId : context.json({ error: "forbidden" }, 403)
+}
+
+/**
+ * Returns a recommendation write's response: the row's id, not found for a missing row, or a conflict for a kind,
+ * case, and position that another row holds.
+ */
+function toRecommendationWriteResponse(
+	context: Context<AppEnv>,
+	writeResult: FixPromptModelRecommendationWriteResult,
+): Response {
+	if (writeResult.status === "positionTaken") {
+		return context.json({ error: "another row holds this kind, case, fix size, and position" }, 409)
+	}
+	return writeResult.status === "saved"
+		? context.json({ ok: true, id: writeResult.id })
+		: context.json({ error: "not found" }, 404)
+}
+
 // the admin console routes, each re-checking the role through the gate
 export const adminRoute = new Hono<AppEnv>()
 	.get("/admin/console", async (context) => {
@@ -94,18 +131,19 @@ export const adminRoute = new Hono<AppEnv>()
 		if (!userId) {
 			return context.json({ error: "unauthorized" }, 401)
 		}
-		// the users table and the totals summary, admin only.
+		// the users and teams tables, the totals summary, and the sections, admin only
 		if (!(await isAllowed(userId, "admin:console"))) {
 			return context.json({ error: "forbidden" }, 403)
 		}
 		const users = await loadAdminUsers()
-		const [teams, totals, mobileMinimumVersions, dailySpendCutoffs] = await Promise.all([
+		const [teams, totals, mobileMinimumVersions, dailySpendCutoffs, inspectionWeeks] = await Promise.all([
 			loadAdminTeams(),
 			loadAdminTotals(users),
 			loadMobileMinimumVersionRows(),
 			loadAdminDailySpendCutoffs(),
+			loadAdminInspectionWeeks(),
 		])
-		return context.json({ users, teams, totals, mobileMinimumVersions, dailySpendCutoffs })
+		return context.json({ users, teams, totals, mobileMinimumVersions, dailySpendCutoffs, inspectionWeeks })
 	})
 	.post("/admin/spend-control-settings", zValidator("json", spendControlSettingsPayload), async (context) => {
 		// reject a signed-out visitor
@@ -145,6 +183,49 @@ export const adminRoute = new Hono<AppEnv>()
 			return context.json({ ok: true })
 		},
 	)
+	.get("/admin/fix-prompt-model-recommendations", async (context) => {
+		// every recommendation row with who last saved it, admin only
+		const adminUserId = await toConsoleAdminId(context)
+		if (adminUserId instanceof Response) {
+			return adminUserId
+		}
+		return context.json({ rows: await loadFixPromptModelRecommendationRows() })
+	})
+	.post(
+		"/admin/fix-prompt-model-recommendations",
+		zValidator("json", fixPromptModelRecommendationPayload),
+		async (context) => {
+			// add a recommendation row, admin only
+			const adminUserId = await toConsoleAdminId(context)
+			if (adminUserId instanceof Response) {
+				return adminUserId
+			}
+			const payload = context.req.valid("json")
+			return toRecommendationWriteResponse(context, await addFixPromptModelRecommendation({ payload, adminUserId }))
+		},
+	)
+	.put(
+		"/admin/fix-prompt-model-recommendations/:id",
+		zValidator("json", fixPromptModelRecommendationPayload),
+		async (context) => {
+			// save a recommendation row, admin only
+			const adminUserId = await toConsoleAdminId(context)
+			if (adminUserId instanceof Response) {
+				return adminUserId
+			}
+			const saveOptions = { id: context.req.param("id"), payload: context.req.valid("json"), adminUserId }
+			return toRecommendationWriteResponse(context, await saveFixPromptModelRecommendation(saveOptions))
+		},
+	)
+	.delete("/admin/fix-prompt-model-recommendations/:id", async (context) => {
+		// delete a recommendation row, admin only. deleting every row of a case is allowed
+		const adminUserId = await toConsoleAdminId(context)
+		if (adminUserId instanceof Response) {
+			return adminUserId
+		}
+		const isDeleted = await deleteFixPromptModelRecommendation(context.req.param("id"))
+		return isDeleted ? context.json({ ok: true }) : context.json({ error: "not found" }, 404)
+	})
 	.post("/admin/users/:id/role", zValidator("json", setRolePayload), async (context) => {
 		// reject a signed-out visitor
 		const userId = currentUser(context)

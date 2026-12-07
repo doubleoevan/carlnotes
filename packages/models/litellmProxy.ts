@@ -1,10 +1,26 @@
-// the LiteLLM proxy's key api: create a budgeted key, delete one, and read one's spend and budget
+// the LiteLLM proxy's admin api: create a budgeted key, delete one, read one's spend and budget, and read an alias's
+// per-token prices
 
 // how long a proxy admin call may run before it counts as failed
 const LITELLM_ADMIN_TIMEOUT_MS = 5000
 
 // a key's recorded spend and its maximum budget in dollars. a key with no maximum budget has a null budget
 export type LiteLLMKeyBudget = { spendDollars: number; maxBudgetDollars: number | null }
+
+// an alias's four per-token prices in dollars, as litellm-config.yaml sets them and the proxy bills a key at them
+export type ModelTokenPrices = {
+	inputCostPerToken: number
+	cacheReadInputTokenCost: number
+	cacheCreationInputTokenCost: number
+	outputCostPerToken: number
+}
+
+// how long this process keeps the proxy's prices before it reads them again, so an alias moved to another model in the
+// config and a proxy restart price the next calls at the new model's rates with no deploy
+const MODEL_PRICES_KEPT_MS = 5 * 60 * 1000
+
+// the proxy's prices by alias, and when this process started reading them
+let modelPricesRead: { startedAtMs: number; pricesByAlias: Promise<Map<string, ModelTokenPrices>> } | null = null
 
 /**
  * Creates a virtual key for a user at the user's monthly budget. The proxy never resets the key's spend on its own.
@@ -94,6 +110,86 @@ export async function readLiteLLMKeySpend(key: string): Promise<number | null> {
 	// read the key's budget and return its spend
 	const litellmKeyBudget = await readLiteLLMKeyBudget(key)
 	return litellmKeyBudget?.spendDollars ?? null
+}
+
+/**
+ * Returns an alias's per-token prices from the proxy's /model/info, which lists the costs that litellm-config.yaml
+ * sets, so the config is their one copy. Throws an error that names the alias if the proxy lists no full price for it.
+ */
+export async function readLiteLLMModelPrices(alias: string): Promise<ModelTokenPrices> {
+	// read the proxy's prices again once the kept read is older than its time to live
+	const nowMs = Date.now()
+	if (!modelPricesRead || nowMs - modelPricesRead.startedAtMs > MODEL_PRICES_KEPT_MS) {
+		const pricesRead = { startedAtMs: nowMs, pricesByAlias: fetchModelPrices() }
+		modelPricesRead = pricesRead
+		// a failed read is not kept, so the next call reads again
+		pricesRead.pricesByAlias.catch(() => {
+			if (modelPricesRead === pricesRead) {
+				modelPricesRead = null
+			}
+		})
+	}
+
+	// an alias with no full price cannot be charged, so its call does not start
+	const prices = (await modelPricesRead.pricesByAlias).get(alias)
+	if (!prices) {
+		throw new Error(
+			`LiteLLM lists no input, cache read, cache write, and output cost for ${alias}. Set all four in litellm-config.yaml and restart the proxy`,
+		)
+	}
+	return prices
+}
+
+/**
+ * Returns the alias that served a call, which the proxy names in a response header and which is a fallback alias if
+ * the proxy fell back, or the alias the call named if the header is missing.
+ */
+export function toServedAlias(headers: Record<string, string> | undefined, alias: string): string {
+	return headers?.["x-litellm-model-group"] || alias
+}
+
+/**
+ * Forgets the prices this process read, so the next read asks the proxy again.
+ */
+export function forgetLiteLLMModelPrices(): void {
+	modelPricesRead = null
+}
+
+// the proxy's /model/info read as each alias's four prices, leaving out an alias that lists fewer than four
+async function fetchModelPrices(): Promise<Map<string, ModelTokenPrices>> {
+	// ask the proxy for every alias and its model info
+	const { baseURL, masterKey } = litellmConfig()
+	const response = await fetch(`${baseURL}/model/info`, {
+		headers: authHeaders(masterKey),
+		signal: AbortSignal.timeout(LITELLM_ADMIN_TIMEOUT_MS),
+	})
+	if (!response.ok) {
+		throw new Error(`litellm model/info failed: ${response.status}`)
+	}
+
+	// keep each alias whose four costs are numbers
+	const { data } = (await response.json()) as { data?: { model_name?: unknown; model_info?: unknown }[] }
+	const pricesByAlias = new Map<string, ModelTokenPrices>()
+	for (const { model_name: alias, model_info: modelInfo } of data ?? []) {
+		const prices = toModelTokenPrices(modelInfo)
+		if (typeof alias === "string" && prices) {
+			pricesByAlias.set(alias, prices)
+		}
+	}
+
+	return pricesByAlias
+}
+
+// an alias's model info as its four prices, or null if any of them is not a number
+function toModelTokenPrices(modelInfo: unknown): ModelTokenPrices | null {
+	const {
+		input_cost_per_token: inputCostPerToken,
+		cache_read_input_token_cost: cacheReadInputTokenCost,
+		cache_creation_input_token_cost: cacheCreationInputTokenCost,
+		output_cost_per_token: outputCostPerToken,
+	} = (modelInfo ?? {}) as Record<string, unknown>
+	const prices = { inputCostPerToken, cacheReadInputTokenCost, cacheCreationInputTokenCost, outputCostPerToken }
+	return Object.values(prices).every((price) => typeof price === "number") ? (prices as ModelTokenPrices) : null
 }
 
 // the proxy base url and master key, required for every admin call

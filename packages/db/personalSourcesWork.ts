@@ -5,7 +5,7 @@ import { db } from "./index"
 import { topicPersonalSourceContexts } from "./schema/personalSources"
 import { topics } from "./schema/topics"
 import { users } from "./schema/users"
-import { toEditableTopicFilter } from "./topicPermissions"
+import { toPersonalSourcesTopicFilter } from "./topicPermissions"
 
 /**
  * Reads the identifiers and deadlines a workflow needs without returning any private text.
@@ -25,7 +25,10 @@ export async function loadPersonalSourcesWork(topicId: string): Promise<Personal
 		.innerJoin(topics, eq(topics.id, topicPersonalSourceContexts.topicId))
 		.innerJoin(users, eq(users.id, topics.ownerId))
 		.where(
-			and(eq(topicPersonalSourceContexts.topicId, topicId), toEditableTopicFilter(topicPersonalSourceContexts.userId)),
+			and(
+				eq(topicPersonalSourceContexts.topicId, topicId),
+				toPersonalSourcesTopicFilter(topicPersonalSourceContexts.userId),
+			),
 		)
 	if (contexts.length === 0) {
 		return null
@@ -57,7 +60,10 @@ export async function loadPendingPersonalSourcesTopicIds(): Promise<string[]> {
 		.from(topicPersonalSourceContexts)
 		.innerJoin(topics, eq(topics.id, topicPersonalSourceContexts.topicId))
 		.where(
-			and(toEditableTopicFilter(topicPersonalSourceContexts.userId), isNotNull(topicPersonalSourceContexts.dirtySince)),
+			and(
+				toPersonalSourcesTopicFilter(topicPersonalSourceContexts.userId),
+				isNotNull(topicPersonalSourceContexts.dirtySince),
+			),
 		)
 		.orderBy(topicPersonalSourceContexts.updatedAt, topicPersonalSourceContexts.topicId)
 		.limit(100)

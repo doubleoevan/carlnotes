@@ -55,6 +55,9 @@
 			--color-separator-sunken: #a68d64;
 			--color-spend-chat: #6b4a26;
 			--color-spend-podcast-episode: #a8703a;
+			--color-spend-inspection: #4f6e5c;
+			--color-trend-up: #2e6a36;
+			--color-trend-down: #a7362f;
 			--color-syntax-keyword: #9a3a12;
 			--color-syntax-string: #46651a;
 			--color-syntax-comment: #705a40;
@@ -95,6 +98,9 @@
 			--color-separator-sunken: #69553f;
 			--color-spend-chat: #f0e6d6;
 			--color-spend-podcast-episode: #c99a5b;
+			--color-spend-inspection: #9cc1a8;
+			--color-trend-up: #9ad8a6;
+			--color-trend-down: #ffa08b;
 			--color-syntax-keyword: #ffad7a;
 			--color-syntax-string: #cfe29a;
 			--color-syntax-comment: #d0c3a6;

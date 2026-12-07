@@ -35,7 +35,8 @@ test("an activated Topic refuses a queued plan even if its old podcast flag is t
 })
 
 test("script and audio guards reject activated or deleted Topics while ordinary Topics remain available", async () => {
-	stubConnectionPool(({ text }) => (text.includes('from "topic_personal_source_contexts"') ? [["topic"]] : [["topic"]]))
+	// every read finds the Topic, and the podcast episode's read finds no saved script
+	stubConnectionPool(({ text }) => (text.includes('from "episodes"') ? [["topic", null, null]] : [["topic"]]))
 	await expect(
 		outlinePodcastEpisode({
 			podcastEpisodeId: "episode",

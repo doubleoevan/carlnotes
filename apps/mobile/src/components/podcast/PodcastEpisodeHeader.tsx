@@ -1,12 +1,16 @@
 // the podcast episode page's header: the Subscribe button beside the new topic button, then the episode's own image
-// beside its title, with the description and the byline under it
+// beside its title, with the description, an inspection Topic's repository line, and the byline under it
 
 import type { PodcastEpisodePageResponse } from "@carlnotes/contracts/podcastEpisodePage"
+import { InspectionRepositoryLine } from "@carlnotes/core/components/InspectionRepositoryLine"
+import { toPodcastEpisodeRepositoryLine } from "@carlnotes/core/lib/inspectionTopicPage"
 import { EDIT_IMAGE_DIALOG_TITLES } from "@carlnotes/core/lib/topicImageEditor"
 import { usePageCommentMentions } from "@carlnotes/core/stores/commentMentionStore"
+import { cn } from "@carlnotes/nightshift/classNames"
 import { Rss } from "lucide-react-native"
 import type { ComponentRef, RefObject } from "react"
 import { View } from "react-native"
+import { INSPECTION_REPOSITORY_LINE_ELEMENTS } from "@/components/inspection/InspectionRepositoryLine"
 import { Button } from "@/components/primitives/button"
 import { Icon } from "@/components/primitives/icon"
 import { Text } from "@/components/primitives/text"
@@ -60,8 +64,8 @@ export function PodcastEpisodeHeader({
 				</Button>
 				<NewTopicButton />
 			</View>
-			{/* the podcast episode's own image beside the title, then the description and the byline under it at full
-			    width, as the web header shows them at phone width */}
+			{/* the podcast episode's own image beside the title, then the description, the repository line, and the byline
+			    under it at full width, as the web header shows them at phone width */}
 			<View className="mt-4 flex-row items-start gap-4">
 				<TopicHeaderImage
 					image={podcastEpisode.image}
@@ -81,8 +85,18 @@ export function PodcastEpisodeHeader({
 			</View>
 			{/* the description under the image, from the left edge */}
 			{podcastEpisode.description && <Text className="mt-1.5 text-sm">{podcastEpisode.description}</Text>}
+			{/* an inspection Topic's repository line at the podcast episode's commit over the byline, as the topic screen
+			    shows it */}
+			{topic.topicRepository && (
+				<View className="mt-1.5">
+					<InspectionRepositoryLine
+						topicRepository={toPodcastEpisodeRepositoryLine(topic.topicRepository, podcastEpisode)}
+						elements={INSPECTION_REPOSITORY_LINE_ELEMENTS}
+					/>
+				</View>
+			)}
 			{/* the byline, the topic's name, and the podcast episode's reactions on one line */}
-			<View className="mt-1.5 flex-row flex-wrap items-center gap-x-3">
+			<View className={cn("flex-row flex-wrap items-center gap-x-3", !topic.topicRepository && "mt-1.5")}>
 				<PodcastEpisodeByline topic={topic} />
 				<ReactionRow
 					target={{ kind: "podcastEpisode", id: podcastEpisode.id }}

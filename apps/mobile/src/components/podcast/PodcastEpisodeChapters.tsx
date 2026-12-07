@@ -1,9 +1,14 @@
+import type { PodcastEpisodeChapter } from "@carlnotes/contracts/podcast"
 import {
 	type ChapterTopicFeed,
+	isPodcastEpisodeChapterRatable,
 	type PodcastEpisodeChapterRowProps,
 	type PodcastEpisodeChaptersProps,
 	PodcastEpisodeChapters as SharedPodcastEpisodeChapters,
+	toChapterInspectionFindingId,
+	toPodcastEpisodeChapterPermalink,
 	toPodcastEpisodeChapterSourceLabel,
+	toPodcastEpisodeChapterTimesLabel,
 } from "@carlnotes/core/components/PodcastEpisodeChapters"
 import { usePodcastEpisodeChapterRating } from "@carlnotes/core/hooks/usePodcastEpisodeChapterRating"
 import { playPodcastEpisode } from "@carlnotes/core/stores/podcastEpisodePlayerStore"
@@ -14,6 +19,7 @@ import { Pressable, View } from "react-native"
 import { AnchorLink } from "@/components/common/AnchorLink"
 import { RatingThumbs } from "@/components/common/RatingThumbs"
 import { Sheet } from "@/components/common/Sheet"
+import { InspectionFindingPopup } from "@/components/inspection/InspectionFindingPopup"
 import { Button, toTouchTargetHitSlop } from "@/components/primitives/button"
 import { Icon } from "@/components/primitives/icon"
 import { Text } from "@/components/primitives/text"
@@ -30,29 +36,39 @@ const ChapterList = ({ children }: { children: ReactNode }) => (
 )
 
 /**
- * Adapts the shared chapter list to platform Finding readers and chapter action sheets.
+ * Adapts the shared chapter list to platform Finding readers and chapter action sheets. A row opens its topic finding's
+ * note, or the popup of the Inspection Finding it narrates, and its title and its pill play the chapter.
  */
 export function PodcastEpisodeChapters(props: PodcastEpisodeChaptersProps<ChapterTopicFeed>) {
 	return <SharedPodcastEpisodeChapters {...props} List={ChapterList} Row={PodcastEpisodeChapterRow} />
 }
 
-// keep chapter play controls independent from the Finding reader and orphan-chapter actions
+// keep chapter play controls independent from the Finding reader, the Inspection Finding's popup, and orphan-chapter
+// actions
 function PodcastEpisodeChapterRow({
 	podcastEpisode,
 	chapter,
 	isPlayerChapter,
 	isHiddenUntilExpanded,
 	isLastVisible,
-	chapterTopicFeed: { topic, topicFeedHandlers, topicFindings, isRatable, isBookmarkable },
+	chapterTopicFeed,
 }: PodcastEpisodeChapterRowProps<ChapterTopicFeed>) {
+	// the screen's finding reader, the trigger it returns focus to, the open sheets, and the chapter's own rating
+	const { topic, topicFeedHandlers, topicFindings, isRatable, isBookmarkable } = chapterTopicFeed
 	const info = useTopicResourceInfo()
 	const triggerRef = useRef<ComponentRef<typeof View>>(null)
 	const [isActionsOpen, setIsActionsOpen] = useState(false)
 	const [isLocalInfoOpen, setIsLocalInfoOpen] = useState(false)
 	const { rating, isSaving, rate } = usePodcastEpisodeChapterRating(podcastEpisode.id, chapter)
+
+	// the chapter's topic finding if the user sees it or the Inspection Finding it narrates, which its note or popup
+	// shows
 	const finding = topicFindings.find((finding) => finding.findingId === chapter.findingId)
+	const inspectionFindingId = toChapterInspectionFindingId(chapter, chapterTopicFeed)
+	const hasNote = Boolean(finding || inspectionFindingId)
 	const source = toPodcastEpisodeChapterSourceLabel(chapter)
-	const canRateChapter = isRatable && chapter.findingId === null
+	const chapterPermalink = toPodcastEpisodeChapterPermalink(chapter)
+	const canRateChapter = isRatable && isPodcastEpisodeChapterRatable(chapter)
 	const handleOpenFinding = (): void => {
 		if (finding && info) {
 			info.open({
@@ -62,7 +78,7 @@ function PodcastEpisodeChapterRow({
 				topicFeedHandlers,
 				triggerRef,
 			})
-		} else if (finding) {
+		} else if (hasNote) {
 			setIsLocalInfoOpen(true)
 		}
 	}
@@ -72,7 +88,7 @@ function PodcastEpisodeChapterRow({
 	return (
 		<Pressable
 			accessible={false}
-			onPress={() => (finding ? handleOpenFinding() : void playPodcastEpisode(podcastEpisode, chapter.startSeconds))}
+			onPress={() => (hasNote ? handleOpenFinding() : void playPodcastEpisode(podcastEpisode, chapter.startSeconds))}
 			className={cn(
 				"relative flex-row items-center",
 				!isLastVisible && "border-b border-dashed border-separator-strong",
@@ -104,9 +120,9 @@ function PodcastEpisodeChapterRow({
 						{chapter.title}
 					</Text>
 				</Pressable>
-				{/* Finding and playback pill */}
-				<View className="flex-row items-center gap-1.5">
-					{finding ? (
+				{/* Finding and playback pill, which wrap under the source on a narrow line */}
+				<View className="flex-row flex-wrap items-center gap-x-1.5 gap-y-1">
+					{hasNote ? (
 						<Pressable
 							ref={triggerRef}
 							accessibilityRole="button"
@@ -122,6 +138,23 @@ function PodcastEpisodeChapterRow({
 								{source}
 							</Text>
 						</Pressable>
+					) : chapterPermalink ? (
+						// a finding chapter's file and lines, which open the code still's lines on GitHub, then its times
+						<View className="min-w-0 shrink flex-row items-center">
+							<AnchorLink
+								href={chapterPermalink.url}
+								accessibilityLabel={`Open ${chapterPermalink.label} on GitHub`}
+								className="min-w-0 shrink"
+								hitSlop={toTouchTargetHitSlop(20)}
+							>
+								<Text numberOfLines={1} className="text-xs text-muted-foreground underline">
+									{chapterPermalink.label}
+								</Text>
+							</AnchorLink>
+							<Text className="shrink-0 text-xs text-muted-foreground">
+								{` · ${toPodcastEpisodeChapterTimesLabel(chapter)}`}
+							</Text>
+						</View>
 					) : (
 						<Text numberOfLines={1} className="min-w-0 shrink text-xs text-muted-foreground">
 							{source}
@@ -144,12 +177,24 @@ function PodcastEpisodeChapterRow({
 					<Icon as={MoreHorizontal} />
 				</Button>
 			)}
+			{/* the note of the chapter's topic finding, or the popup of its Inspection Finding */}
 			{isLocalInfoOpen && finding && (
 				<TopicResourceInfo
 					resource={finding}
 					topic={{ ...topic, canRate: isRatable, canBookmark: isBookmarkable }}
 					latestPodcastEpisode={podcastEpisode}
 					topicFeedHandlers={topicFeedHandlers}
+					triggerRef={triggerRef}
+					onClose={() => setIsLocalInfoOpen(false)}
+				/>
+			)}
+			{isLocalInfoOpen && inspectionFindingId && (
+				<InspectionFindingPopup
+					topic={topic}
+					inspectionFindingId={inspectionFindingId}
+					isRatable={isRatable}
+					podcastEpisode={podcastEpisode}
+					chapter={chapter}
 					triggerRef={triggerRef}
 					onClose={() => setIsLocalInfoOpen(false)}
 				/>

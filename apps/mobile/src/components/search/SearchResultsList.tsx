@@ -113,7 +113,14 @@ function toSearchRowTitleAside(
 ): ReactNode {
 	switch (searchRow.kind) {
 		case "topic":
-			return <TopicNotePopover topicId={searchRow.topic.id} isOpen={popup.isOpen} onOpenChange={popup.onOpenChange} />
+			return (
+				<TopicNotePopover
+					topicId={searchRow.topic.id}
+					inspectionKind={searchRow.topic.inspectionKind}
+					isOpen={popup.isOpen}
+					onOpenChange={popup.onOpenChange}
+				/>
+			)
 		case "topicPost":
 			return (
 				<TopicPostInfo
@@ -194,6 +201,7 @@ function SearchRowDetails({ searchRow }: { searchRow: OtherSearchRow }) {
 		case "topic":
 			return (
 				<TopicSearchResultDetails
+					inspectionKind={searchRow.topic.inspectionKind}
 					viewerCount={searchRow.count ?? 0}
 					subscriberCount={searchRow.subscriberCount}
 					latestPodcastEpisode={searchRow.topic.latestPodcastEpisode}

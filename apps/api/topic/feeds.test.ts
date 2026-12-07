@@ -4,9 +4,9 @@ import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import type { Visibility } from "@carlnotes/contracts/enums"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import { restoreRedisClient, stubRedisClient } from "@carlnotes/db/redisClientStub"
+import { clearSharedTopicFeedCaches, clearVisitorTopicCaches, toTopicFeedXmlKey } from "@carlnotes/db/topicFeedCaches"
 import { toVisitorHomePageKey, toVisitorTopicPageKey } from "@carlnotes/db/visitorPageCaches"
 import * as edgePurge from "@carlnotes/server/edgePurge"
-import { clearSharedTopicFeedCaches, clearVisitorTopicCaches, toTopicFeedXmlKey } from "./feedCaches"
 import { canRateInFeed, readPublicSectionTopicIds, readVisitorTopicFeeds } from "./feeds"
 
 // put the pool and the Redis client back after each test
@@ -59,7 +59,7 @@ test("two replicas read the same section order after a home order change", async
 	stubRedisClient()
 	let homeTopicIdRows = [["t1"], ["t2"]]
 	const sentQueries = stubConnectionPool((sentQuery) =>
-		sentQuery.text.includes("is not null") ? homeTopicIdRows : [["t3"]],
+		sentQuery.text.includes('"topics"."feature_order" is not null') ? homeTopicIdRows : [["t3"]],
 	)
 
 	// the first replica loads the order from the database, and the second reads it from Redis
@@ -70,7 +70,7 @@ test("two replicas read the same section order after a home order change", async
 	expect(sentQueries).toHaveLength(2)
 
 	// the popular read is limited
-	const popularQuery = sentQueries.find(({ text }) => text.includes("is null"))
+	const popularQuery = sentQueries.find(({ text }) => text.includes('"topics"."feature_order" is null'))
 	expect(popularQuery?.text).toContain("limit")
 	expect(popularQuery?.values).toContain(50)
 

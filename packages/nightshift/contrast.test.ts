@@ -16,6 +16,8 @@ const TEXT_ON_SURFACES: [ColorName, ColorName[]][] = [
 	["mutedForeground", PAGE_SURFACES],
 	["link", PAGE_SURFACES],
 	["destructive", PAGE_SURFACES],
+	["trendUp", PAGE_SURFACES],
+	["trendDown", PAGE_SURFACES],
 	["badge", PAGE_SURFACES],
 	// text on its own fill, and secondary text where a card or a popover sets it
 	["cardForeground", ["card"]],

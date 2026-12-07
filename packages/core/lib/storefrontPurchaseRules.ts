@@ -1,11 +1,12 @@
 // the storefront purchase rules: whether a user may buy a plan and where their paid plan is managed, from the platform,
 // what the app's store sells on the user's storefront, and the user's plan and billing provider
-import { billingIntervals, isPaidPlan } from "@carlnotes/contracts/enums"
-import { type BillingProvider, type Plan, PURCHASE_COPY } from "@carlnotes/contracts/plans"
+import { billingIntervals, isPaidPlan, paidPlans, plans } from "@carlnotes/contracts/enums"
+import { type BillingProvider, PLANS, type Plan, PURCHASE_COPY } from "@carlnotes/contracts/plans"
 import {
 	isStoreProvider,
 	STORE_ENTITLEMENT_IDS,
 	type StoreProvider,
+	storePlans,
 	toStoreProduct,
 } from "@carlnotes/contracts/storeBilling"
 
@@ -58,6 +59,29 @@ export function toPurchaseOffers({ platform, storeOffering, plan, provider }: Pu
 	}
 	const canStoreBill = provider === null || provider === storeOffering?.storeProvider
 	return { canPurchase: Boolean(storeOffering?.hasFullOffering) && canStoreBill, planManagement }
+}
+
+/**
+ * Whether the user has a plan of a higher rank to buy where they are: the web sells every paid plan and the app its
+ * store's plans. A session with no plan yet is on free, and a plan this build does not know has none above it.
+ */
+export function hasHigherPlanToBuy({
+	plan,
+	platform,
+}: {
+	plan: string | null | undefined
+	platform: "web" | "mobile"
+}): boolean {
+	// the user's rank, read from the catalog
+	const userPlan = plan ?? "free"
+	if (!plans.some((knownPlan) => knownPlan === userPlan)) {
+		return false
+	}
+	const userRank = PLANS[userPlan as Plan].rank
+
+	// any plan sold here that ranks above it
+	const soldPlans: readonly Plan[] = platform === "web" ? paidPlans : storePlans
+	return soldPlans.some((soldPlan) => PLANS[soldPlan].rank > userRank)
 }
 
 /**

@@ -7,8 +7,9 @@ import { commentThreadResponse, reactionSummary } from "./social"
 import { imageRegenerationQuota } from "./topicImages"
 import { topicResponse } from "./topics"
 
-// a podcast episode's page. the episode with its chapters, and the topic with its visibility, byline, and teams.
-// the findings that the chapters narrate, whether the user may rate the findings or remove the episode, and the transcript
+// a podcast episode's page. the episode with its chapters, and the topic with its visibility, byline, teams, inspection
+// kind, and an inspection Topic's repository at the podcast episode's commit. the findings that the chapters narrate, whether the user may rate the findings or remove the episode,
+// and the transcript
 export const podcastEpisodePageResponse = z.object({
 	podcastEpisode,
 	topic: topicResponse.pick({
@@ -21,6 +22,8 @@ export const podcastEpisodePageResponse = z.object({
 		team: true,
 		roomTeams: true,
 		isTopicOwner: true,
+		inspectionKind: true,
+		topicRepository: true,
 	}),
 	topicFindings: z.array(topicFinding),
 	canRate: z.boolean(),
@@ -62,6 +65,11 @@ export const podcastEpisodePageResponse = z.object({
 	// the podcast episode's own reactions and the first page of its comment thread
 	reactions: reactionSummary.optional(),
 	commentThread: commentThreadResponse.optional(),
+	// what a signed-in user may do with an inspection Topic's Fix Prompts and Inspection Findings. a visitor's read and
+	// a Scan's podcast episode leave them out
+	...topicResponse.pick({ canReadFixPrompts: true, canUpdateInspectionFindings: true }).shape,
+	// the positions of an inspection podcast episode's finding chapters whose finding still needs a fix at the read
+	actionableChapterPositions: z.array(z.number()).optional(),
 })
 
 export type PodcastEpisodePageResponse = z.infer<typeof podcastEpisodePageResponse>

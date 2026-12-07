@@ -2,8 +2,9 @@
 	"$schema": "./node_modules/knip/schema-jsonc.json",
 	// a hint fails the run too, so an entry or an ignore that matches nothing is removed with the file it named
 	"treatConfigHintsAsErrors": true,
-	// vendored skills and the bundled OpenCode install, which no import reaches by design
-	"ignore": [".agents/**", ".opencode/**"],
+	// vendored skills, the bundled OpenCode install, and the inspection evaluation's fixture repositories, which no import
+	// reaches by design
+	"ignore": [".agents/**", ".opencode/**", "evals/inspection-findings/repositories/**"],
 	// shadcn writes these primitives whole, and the repo keeps its generated components untouched
 	"ignoreIssues": {
 		"apps/web/src/components/primitives/select.tsx": ["exports"],
@@ -37,6 +38,10 @@
 				"scripts/backfill-topic-videos.ts",
 				// films:backfill-image-sizes runs this under Doppler.
 				"scripts/backfill-topic-video-image-sizes.ts",
+				// inspection-findings:backfill-titles runs this under Doppler.
+				"scripts/backfill-inspection-finding-titles.ts",
+				// encryption:rotate and encryption:rotate:prd run this under Doppler.
+				"scripts/rotate-encryption-keys.ts",
 				// the eval:* scripts and smoke:eval
 				"evals/attachment-summaries/attachmentSummariesEval.ts",
 				"evals/personal-sources-context/personalSourcesContextEval.ts",
@@ -62,7 +67,8 @@
 				"evals/team-chat/teamChatEval.ts",
 				"evals/topic-chat/topicChatEval.ts",
 				"evals/topic-matching/topicMatchingEval.ts",
-				"evals/topic-chat-tools/topicChatToolsEval.ts"
+				"evals/topic-chat-tools/topicChatToolsEval.ts",
+				"evals/inspection-findings/inspectionFindingsEval.ts"
 			]
 		},
 		"apps/*": {},
@@ -92,8 +98,14 @@
 				"workflows/renderTopicImage.ts",
 				"workflows/backfillTopicImages.ts",
 				"workflows/screenSource.ts",
+				"workflows/runInspection.ts",
 				// workflows/topicMemories.test.ts passes this interceptor file to its test worker by path
 				"workflows/failingTopicMemoryStartTestFixtures.ts",
+				// workflows/runInspection.test.ts passes this workflows file, with its stub recording, to its test worker by path
+				"workflows/inspectionWorkflowTestFixtures.ts",
+				// workflows/recordInspectionPodcastEpisode.test.ts passes the inspection podcast episode's workflows file to its
+				// test worker by path
+				"workflows/recordInspectionPodcastEpisode.ts",
 				// the smoke:* scripts and scripts/smoke-coverage.sh
 				"scan.smoke.ts",
 				"links.smoke.ts",

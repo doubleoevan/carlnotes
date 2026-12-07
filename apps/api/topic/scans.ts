@@ -25,6 +25,7 @@ import { isAllowed, loadManualScanAuthorization, loadMonthlyBudgetCutoffStatus }
 import { reportManualScanOverage } from "../billing"
 import type { AnalyticsProperties } from "../currentUser"
 import { type AppEnv, currentUser, toAnalyticsProperties } from "../currentUser"
+import { INSPECTION_TOPIC_SCAN_REFUSAL, type InspectionTopicRejection } from "./inspectionTopicEdits"
 import { stopManualScan } from "./stopManualScan"
 
 // what a start or a stop returns if Temporal is unavailable
@@ -35,7 +36,7 @@ const SCAN_UNAVAILABLE_ERROR = "scanning is temporarily unavailable, try again i
 // status: paused means the user's monthly spend is past the manual scans cutoff and short of the whole budget
 // status: unavailable means handing the scan to Temporal threw
 // biome-ignore format: one line keeps the union under the comment-density hook's limit
-export type ManualScanResult = { status: "started"; remainingScans: number } | { status: "forbidden" } | { status: "quota" } | { status: "budget" } | { status: "paused" } | { status: "running" } | { status: "unavailable" }
+export type ManualScanResult = { status: "started"; remainingScans: number } | { status: "forbidden" } | { status: "quota" } | { status: "budget" } | { status: "paused" } | { status: "running" } | { status: "unavailable" } | InspectionTopicRejection
 
 // whether the caller's request may bill as an overage past the daily quota
 type RunManualScanOptions = { isOverageAllowed?: boolean }
@@ -57,6 +58,14 @@ export async function runManualScan(
 		return { status: "forbidden" }
 	}
 	const authorization = await loadManualScanAuthorization(userId, topic)
+
+	// a user who may not scan the Topic, then an inspection Topic, which runs Inspections and never a Scan
+	if (authorization.status === "forbidden") {
+		return authorization
+	}
+	if (topic.inspectionKind !== null) {
+		return { status: "inspectionTopic" }
+	}
 	if (authorization.status !== "allowed") {
 		// track the paywall event. the owner triggered another scan without a card on file to bill the overage to
 		if (authorization.status === "quota") {
@@ -283,9 +292,12 @@ export const scansRoute = new Hono<AppEnv>()
 			)
 		}
 
-		// a scan that could not start asks the user to try again shortly
+		// a scan that could not start asks the user to try again shortly, and an inspection Topic has no Scans
 		if (scanResult.status === "unavailable") {
 			return context.json({ error: SCAN_UNAVAILABLE_ERROR }, 503)
+		}
+		if (scanResult.status === "inspectionTopic") {
+			return context.json({ error: INSPECTION_TOPIC_SCAN_REFUSAL }, 409)
 		}
 
 		// an exhausted quota and a non-owner topic scan fail differently

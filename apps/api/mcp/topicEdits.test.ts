@@ -8,8 +8,9 @@ import * as topicSourceTools from "../tool/topicSourceTools"
 import * as topicTools from "../tool/topicTools"
 import * as saveTopicGate from "../topic/saveTopicGate"
 import * as topics from "../topic/topics"
+import { SIGNED_CONFIRMATION_LIFETIME_MS } from "./signedConfirmations"
 import { toMcpAnalyticsProperties } from "./toolCaller"
-import { isTopicEditConfirmed, TOPIC_EDIT_CONFIRMATION_LIFETIME_MS } from "./topicEditConfirmations"
+import { isTopicEditConfirmed } from "./topicEditConfirmations"
 import { type EditTopicOptions, editTopic, toEditableTopicFields } from "./topicEdits"
 
 // an invite topic the user may edit, with a web search source and a reddit source
@@ -227,7 +228,7 @@ test("a confirmation expires after fifteen minutes", async () => {
 		editableTopicFields: toEditableTopicFields(TOPIC_PAGE),
 	}
 	expect(isTopicEditConfirmed(topicEditConfirmationOptions, confirmation)).toBe(true)
-	const afterExpiry = Date.now() + TOPIC_EDIT_CONFIRMATION_LIFETIME_MS + 1000
+	const afterExpiry = Date.now() + SIGNED_CONFIRMATION_LIFETIME_MS + 1000
 	expect(isTopicEditConfirmed(topicEditConfirmationOptions, confirmation, afterExpiry)).toBe(false)
 	expect(isTopicEditConfirmed(topicEditConfirmationOptions, "not-a-confirmation")).toBe(false)
 })

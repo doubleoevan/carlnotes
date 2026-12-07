@@ -2,16 +2,22 @@
 import type { OwnerTopic } from "@carlnotes/contracts/activity"
 import type { AdminConsoleResponse, AdminTopicSubscriberRow } from "@carlnotes/contracts/admin"
 import type { MobilePlatform } from "@carlnotes/contracts/clientTelemetry"
-import type { SpendControlSettingsPayload, StoreCheckoutPayload } from "@carlnotes/contracts/payloads"
+import {
+	type FixPromptModelRecommendationPayload,
+	type FixPromptModelRecommendationRow,
+	fixPromptModelRecommendationRow,
+} from "@carlnotes/contracts/fixPrompts"
+import type { CheckoutPayload, SpendControlSettingsPayload, StoreCheckoutPayload } from "@carlnotes/contracts/payloads"
 import type { Plan } from "@carlnotes/contracts/plans"
 import { type BillingState, billingState } from "@carlnotes/contracts/profiles"
 import type { TeamPageResponse, TeamSummary } from "@carlnotes/contracts/teams"
-import { apiClient, readApiResponse } from "./apiClient"
+import { z } from "zod"
+import { apiClient, readApiErrorMessage, readApiResponse } from "./apiClient"
 
 // start Stripe Checkout for a plan and billing interval, returning the hosted page's url
 export async function fetchCheckoutUrl(
-	plan: "plus" | "premium",
-	billingInterval: "monthly" | "yearly",
+	plan: CheckoutPayload["plan"],
+	billingInterval: CheckoutPayload["billingInterval"],
 ): Promise<string> {
 	const response = await apiClient().api.billing.checkout.$post({ json: { plan, billingInterval } })
 	if (!response.ok) {
@@ -182,6 +188,66 @@ export async function sendMobileMinimumVersion(platform: MobilePlatform, minimum
 	})
 	if (!response.ok) {
 		throw new Error(`mobile minimum version failed: ${response.status}`)
+	}
+}
+
+// the rows the recommendations read returns
+const fixPromptModelRecommendationsResponse = z.object({ rows: z.array(fixPromptModelRecommendationRow) })
+
+/**
+ * Returns every Fix Prompt model recommendation row in order of kind, case, fix effort, and position, with who last
+ * saved it.
+ */
+export async function fetchFixPromptModelRecommendations(): Promise<FixPromptModelRecommendationRow[]> {
+	const response = await apiClient().api.admin["fix-prompt-model-recommendations"].$get()
+	if (!response.ok) {
+		throw new Error(`fix prompt model recommendations failed: ${response.status}`)
+	}
+	return (await readApiResponse(fixPromptModelRecommendationsResponse, response)).rows
+}
+
+// a Fix Prompt model recommendation write: the stored row's id, or null to add a row, and the row's fields
+export type SendFixPromptModelRecommendationOptions = {
+	id: string | null
+	payload: FixPromptModelRecommendationPayload
+}
+
+/**
+ * Adds a Fix Prompt model recommendation row, or saves the stored row of the id. Returns the api's reason if it refuses
+ * the write, such as a kind, case, fix effort, and position that another row holds, or null once the row is saved.
+ */
+export async function sendFixPromptModelRecommendation({
+	id,
+	payload,
+}: SendFixPromptModelRecommendationOptions): Promise<string | null> {
+	// the add of a new row, or the save of a stored one
+	const recommendationsRoute = apiClient().api.admin["fix-prompt-model-recommendations"]
+	const writeRequest =
+		id === null
+			? recommendationsRoute.$post({ json: payload })
+			: recommendationsRoute[":id"].$put({ param: { id }, json: payload })
+
+	// a request that never reaches the api is a refusal too
+	const response = await writeRequest.catch(() => null)
+	if (!response) {
+		return "the request did not reach the server"
+	}
+
+	// a saved row returns null, and a refusal returns the api's reason or its status
+	if (response.ok) {
+		return null
+	}
+	const apiErrorMessage = await readApiErrorMessage(response)
+	return typeof apiErrorMessage === "string" ? apiErrorMessage : `the api refused it with ${response.status}`
+}
+
+/**
+ * Deletes a Fix Prompt model recommendation row from the admin console. Throws an error on a refusal.
+ */
+export async function sendDeleteFixPromptModelRecommendation(id: string): Promise<void> {
+	const response = await apiClient().api.admin["fix-prompt-model-recommendations"][":id"].$delete({ param: { id } })
+	if (!response.ok) {
+		throw new Error(`fix prompt model recommendation delete failed: ${response.status}`)
 	}
 }
 

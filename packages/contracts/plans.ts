@@ -20,12 +20,18 @@ export const monthlyBudgetCutoffKinds = [
 	"fullPodcastEpisodes",
 	"podcastEpisodes",
 	"dailyScans",
+	"manualInspections",
 	"manualScans",
 ] as const
 export type MonthlyBudgetCutoffKind = (typeof monthlyBudgetCutoffKinds)[number]
 
-// one cutoff: the kind of spend that stops, and the share of the monthly budget it stops at
-export const monthlyBudgetCutoff = z.object({ kind: z.enum(monthlyBudgetCutoffKinds), budgetShare: z.number() })
+// one cutoff: the kind of spend that stops, the share of the monthly budget it stops at, and whether the reserve for
+// scheduled Inspections lowered it below the plan's share, which only a manual Inspections cutoff is
+export const monthlyBudgetCutoff = z.object({
+	kind: z.enum(monthlyBudgetCutoffKinds),
+	budgetShare: z.number(),
+	isLowered: z.boolean().optional(),
+})
 
 export type MonthlyBudgetCutoff = z.infer<typeof monthlyBudgetCutoff>
 
@@ -33,7 +39,7 @@ export type MonthlyBudgetCutoff = z.infer<typeof monthlyBudgetCutoff>
 type MonthlyBudgetCutoffShares = Record<Exclude<MonthlyBudgetCutoffKind, "dailyScans">, number | null>
 
 type PlanConfig = {
-	// a higher rank inherits every capability of the plans below it. free is 0, premium is highest
+	// a higher rank inherits every capability of the plans below it. free is 0, enterprise is highest
 	rank: number
 	topicLimit: number
 	// how many members one of their leader teams may hold, null for unlimited. the best plan among a team's leaders wins
@@ -55,6 +61,8 @@ type PlanConfig = {
 	// how many of those topics may run on a daily frequency, which is what actually decides the monthly spend
 	dailyTopicLimit: BillingIntervalLimit
 	dailyScanLimit: BillingIntervalLimit
+	// how many repositories the user's inspection Topics may name, 0 where the plan has no inspections
+	repositoryLimit: number
 	// receiving capabilities are separate from the shared runaway-agent ceiling
 	canEmailCarl: boolean
 	canUseAiAgentApiKeys: boolean
@@ -81,7 +89,54 @@ export const SCAN_COST_CENTS = 10
 
 // yearly is a flat 10x monthly on every plan, two months free, computed here
 const YEARLY_MONTHS = 10
-const MONTHLY_PRICE_CENTS = { free: 0, plus: 2000, premium: 4000 } as const satisfies Record<Plan, number>
+const MONTHLY_PRICE_CENTS = { free: 0, plus: 2000, premium: 4000, enterprise: 29900 } as const satisfies Record<
+	Plan,
+	number
+>
+
+// each plan's name as customer copy shows it
+export const PLAN_NAMES = {
+	free: "Free",
+	plus: "Plus",
+	premium: "Premium",
+	enterprise: "Enterprise",
+} as const satisfies Record<Plan, string>
+
+/**
+ * Returns a plan's name as customer copy shows it, or "Unknown" for a plan this release does not know.
+ */
+export function toPlanName(plan: string): string {
+	return Object.hasOwn(PLAN_NAMES, plan) ? PLAN_NAMES[plan as Plan] : "Unknown"
+}
+
+// $40 a month, $400 a year. Enterprise keeps every limit of it
+const PREMIUM_PLAN = {
+	rank: 2,
+	topicLimit: 25,
+	teamMemberLimit: null,
+	linkInviteMaxUses: 250,
+	inviteLimit: 50,
+	imageRegenerationLimit: 30,
+	monthlyFilmAnimationLimit: 7,
+	discussionRegenerationLimit: 20,
+	topicPostBodyImageLimit: 40,
+	topicPostBodyImageBytes: 10 * MEGABYTE,
+	dailyTopicLimit: { monthly: 6, yearly: 7 },
+	dailyScanLimit: { monthly: 30, yearly: 40 },
+	repositoryLimit: 0,
+	canEmailCarl: true,
+	canUseAiAgentApiKeys: true,
+	monthlyBudgetCents: 3500,
+	monthlyBudgetCutoffShares: {
+		spokenQuestions: 0.5,
+		fullPodcastEpisodes: 0.7,
+		podcastEpisodes: 0.85,
+		manualInspections: null,
+		manualScans: 0.9,
+	},
+	priceMonthlyCents: MONTHLY_PRICE_CENTS.premium,
+	priceYearlyCents: MONTHLY_PRICE_CENTS.premium * YEARLY_MONTHS,
+} as const satisfies PlanConfig
 
 // the yearly billing interval has higher limits because it can't include metered overage.
 export const PLANS = {
@@ -99,6 +154,7 @@ export const PLANS = {
 		topicPostBodyImageBytes: 5 * MEGABYTE,
 		dailyTopicLimit: { monthly: 1, yearly: 1 },
 		dailyScanLimit: { monthly: 5, yearly: 5 },
+		repositoryLimit: 0,
 		canEmailCarl: false,
 		canUseAiAgentApiKeys: false,
 		monthlyBudgetCents: 200,
@@ -106,6 +162,7 @@ export const PLANS = {
 			spokenQuestions: 0.15,
 			fullPodcastEpisodes: null,
 			podcastEpisodes: 0.2,
+			manualInspections: null,
 			manualScans: 0.9,
 		},
 		priceMonthlyCents: MONTHLY_PRICE_CENTS.free,
@@ -125,6 +182,7 @@ export const PLANS = {
 		topicPostBodyImageBytes: 10 * MEGABYTE,
 		dailyTopicLimit: { monthly: 3, yearly: 4 },
 		dailyScanLimit: { monthly: 15, yearly: 20 },
+		repositoryLimit: 0,
 		canEmailCarl: true,
 		canUseAiAgentApiKeys: false,
 		monthlyBudgetCents: 1500,
@@ -132,36 +190,25 @@ export const PLANS = {
 			spokenQuestions: 0.4,
 			fullPodcastEpisodes: 0.6,
 			podcastEpisodes: 0.75,
+			manualInspections: null,
 			manualScans: 0.9,
 		},
 		priceMonthlyCents: MONTHLY_PRICE_CENTS.plus,
 		priceYearlyCents: MONTHLY_PRICE_CENTS.plus * YEARLY_MONTHS,
 	},
-	// $40 a month, $400 a year
-	premium: {
-		rank: 2,
-		topicLimit: 25,
-		teamMemberLimit: null,
-		linkInviteMaxUses: 250,
-		inviteLimit: 50,
-		imageRegenerationLimit: 30,
-		monthlyFilmAnimationLimit: 7,
-		discussionRegenerationLimit: 20,
-		topicPostBodyImageLimit: 40,
-		topicPostBodyImageBytes: 10 * MEGABYTE,
-		dailyTopicLimit: { monthly: 6, yearly: 7 },
-		dailyScanLimit: { monthly: 30, yearly: 40 },
-		canEmailCarl: true,
-		canUseAiAgentApiKeys: true,
-		monthlyBudgetCents: 3500,
+	premium: PREMIUM_PLAN,
+	// $299 a month, $2,990 a year: Premium's limits, one repository's inspections, and the budget they spend
+	enterprise: {
+		...PREMIUM_PLAN,
+		rank: 3,
+		repositoryLimit: 1,
+		monthlyBudgetCents: 25000,
 		monthlyBudgetCutoffShares: {
-			spokenQuestions: 0.5,
-			fullPodcastEpisodes: 0.7,
-			podcastEpisodes: 0.85,
-			manualScans: 0.9,
+			...PREMIUM_PLAN.monthlyBudgetCutoffShares,
+			manualInspections: 0.8,
 		},
-		priceMonthlyCents: MONTHLY_PRICE_CENTS.premium,
-		priceYearlyCents: MONTHLY_PRICE_CENTS.premium * YEARLY_MONTHS,
+		priceMonthlyCents: MONTHLY_PRICE_CENTS.enterprise,
+		priceYearlyCents: MONTHLY_PRICE_CENTS.enterprise * YEARLY_MONTHS,
 	},
 } as const satisfies Record<Plan, PlanConfig>
 
@@ -210,6 +257,14 @@ export type UserAccess = {
 }
 
 /**
+ * Whether a user may own an inspection Topic: an admin, or a user whose plan has a repository limit above 0. The gate
+ * asks it on the server, and the New Topic dialog asks it of the session to show the "Inspection" choice.
+ */
+export function canOwnInspectionTopics({ isAdmin, plan }: Pick<UserAccess, "isAdmin" | "plan">): boolean {
+	return isAdmin || PLANS[plan].repositoryLimit > 0
+}
+
+/**
  * Returns the account's Topic allowance, preserving its grandfathered Free slots.
  */
 export function userTopicLimit({ plan, freeTopicLimit }: Pick<UserAccess, "plan" | "freeTopicLimit">): number {
@@ -238,9 +293,11 @@ export function toCentsFromDollars(dollars: number): number {
 export function toMonthlyBudgetCutoffs({
 	userAccess,
 	dailyScanCentsLeft,
+	scheduledInspectionCentsLeft,
 }: {
 	userAccess: UserAccess
 	dailyScanCentsLeft: number
+	scheduledInspectionCentsLeft: number
 }): MonthlyBudgetCutoff[] {
 	// an admin with no override spends against the admin backstop alone, and a user with no budget has no cutoffs
 	const budgetCents = userBudgetCents(userAccess)
@@ -251,23 +308,44 @@ export function toMonthlyBudgetCutoffs({
 	// the daily scans cutoff, which a user with no daily scans left this month does not have
 	const dailyScansBudgetShare = dailyScanCentsLeft > 0 ? Math.max(0, 1 - dailyScanCentsLeft / budgetCents) : null
 
-	// every cutoff the plan has, lowest share first
-	const budgetShares = { ...PLANS[userAccess.plan].monthlyBudgetCutoffShares, dailyScans: dailyScansBudgetShare }
+	// the manual Inspections cutoff moves down to keep the scheduled Inspections left this month paid for, and never
+	// below zero
+	const planBudgetShares = PLANS[userAccess.plan].monthlyBudgetCutoffShares
+	const scheduledInspectionsBudgetShare = Math.max(0, 1 - scheduledInspectionCentsLeft / budgetCents)
+	const toReservedShare = (budgetShare: number | null): number | null =>
+		budgetShare === null ? null : Math.min(budgetShare, scheduledInspectionsBudgetShare)
+
+	// every cutoff the plan has, lowest share first, each the reserve moved down marked lowered
+	const budgetShares = {
+		...planBudgetShares,
+		dailyScans: dailyScansBudgetShare,
+		manualInspections: toReservedShare(planBudgetShares.manualInspections),
+	}
 	return monthlyBudgetCutoffKinds
-		.flatMap((kind) => {
+		.flatMap((kind): MonthlyBudgetCutoff[] => {
+			// leave out a cutoff the plan does not have
 			const budgetShare = budgetShares[kind]
-			return budgetShare === null ? [] : [{ kind, budgetShare }]
+			if (budgetShare === null) {
+				return []
+			}
+			// mark the manual Inspections cutoff if the reserve moved it below the plan's share
+			const planBudgetShare = kind === "manualInspections" ? planBudgetShares[kind] : null
+			const isLowered = planBudgetShare !== null && budgetShare < planBudgetShare
+			return [isLowered ? { kind, budgetShare, isLowered } : { kind, budgetShare }]
 		})
 		.sort((cutoff, otherCutoff) => cutoff.budgetShare - otherCutoff.budgetShare)
 }
 
 /**
- * Returns the mean of recent scan costs in cents, unrounded, or null if there are no recent scan costs.
+ * Returns the mean of recent costs in dollars as cents, or null if there are none. A stored cost holds six decimals of
+ * a dollar, so the mean is rounded to four decimals of a cent, which keeps a float's last digit from rounding a whole
+ * cent or an estimate step up.
  */
-export function toMeanScanCents(recentScanCostDollars: number[]): number | null {
-	// no recent scan costs have no mean
-	if (recentScanCostDollars.length === 0) {
+export function toMeanCostCents(recentCostDollars: number[]): number | null {
+	// no recent costs have no mean
+	if (recentCostDollars.length === 0) {
 		return null
 	}
-	return (recentScanCostDollars.reduce((sum, dollars) => sum + dollars, 0) / recentScanCostDollars.length) * 100
+	const totalDollars = recentCostDollars.reduce((sum, dollars) => sum + dollars, 0)
+	return Number(((totalDollars / recentCostDollars.length) * 100).toFixed(4))
 }

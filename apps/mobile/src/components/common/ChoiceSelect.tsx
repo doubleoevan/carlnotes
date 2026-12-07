@@ -28,14 +28,15 @@ export function ChoiceSelect({
 }: {
 	label: string
 	value: string
-	// each choice's value, label, icon, a count badge beside its label, and the lines its label keeps to, in the list
-	// and as the selected choice
+	// each choice's value, label, icon, a count badge beside its label, the lines its label keeps to, in the list and as
+	// the selected choice, and whether it can't be picked
 	options: {
 		value: string
 		label: string
 		icon?: LucideIcon | ReactElement
 		badge?: ReactElement
 		numberOfLines?: number
+		isDisabled?: boolean
 	}[]
 	isDisabled?: boolean
 	presentation?: "dropdown" | "sheet"
@@ -90,6 +91,7 @@ export function ChoiceSelect({
 								className="min-h-12 justify-between px-2 py-3"
 								accessibilityLabel={option.label}
 								accessibilityState={{ selected: option.value === value }}
+								disabled={option.isDisabled}
 								onPress={() => {
 									// select the option and close the sheet
 									onChange(option.value)
@@ -147,7 +149,13 @@ export function ChoiceSelect({
 				style={{ width: Math.min(Math.max(192, triggerWidth), width - insets.left - insets.right - 24) }}
 			>
 				{options.map((option) => (
-					<SelectItem key={option.value} value={option.value} label={option.label} accessibilityLabel={option.label}>
+					<SelectItem
+						key={option.value}
+						value={option.value}
+						label={option.label}
+						accessibilityLabel={option.label}
+						disabled={option.isDisabled}
+					>
 						{option.icon ? <ChoiceLabel {...option} /> : undefined}
 					</SelectItem>
 				))}

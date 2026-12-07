@@ -152,6 +152,17 @@ export const PODCAST_STORY_TRANSCRIPT: PodcastEpisodeTranscriptBlock[] = Array.f
 		},
 	],
 }))
+// an inspection podcast episode's three finding chapters, each linking its code still's lines at the pinned commit
+export const PODCAST_STORY_INSPECTION_CHAPTERS = [0, 1, 2].map((position) =>
+	toPodcastEpisodeChapterFixture({
+		position,
+		title: `Coffee chapter ${position + 1}`,
+		inspectionFindingId: `finding-${position + 1}`,
+		sourceUrl: `https://github.com/roastery-labs/bean-market/blob/4f2a9c1/apps/checkout-api/src/orders.ts#L${12 + position * 40}-L${26 + position * 40}`,
+		startSeconds: position * 60,
+		endSeconds: (position + 1) * 60,
+	}),
+)
 // keep feed previews independent of account tokens and reset requests
 export const PODCAST_STORY_FEED_STATE: PodcastFeedState = {
 	url: "https://example.test/podcast/fictional-feed.xml",

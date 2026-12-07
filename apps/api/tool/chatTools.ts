@@ -4,10 +4,11 @@ import type { TopicToolCalls } from "@carlnotes/contracts/chatTurns"
 import { proposeTopicEditPayload } from "@carlnotes/contracts/topicPayloads"
 import { type Tool, tool } from "ai"
 import { z } from "zod"
+import { INSPECTION_TOPIC_EDIT_REFUSAL, REPOSITORY_UNAVAILABLE_VISIBILITY_REFUSAL } from "../topic/inspectionTopicEdits"
 import { toYoutubeSourceRejectionMessage } from "../topic/saveHelpers"
 import type { CreateTopicFromDraftResult } from "./topicDraftTools"
 import type { addTopicSource, RemoveTopicSourceResult } from "./topicSourceTools"
-import type { UpdateTopicFieldsResult } from "./topicTools"
+import type { TopicToolRejection, UpdateTopicFieldsResult } from "./topicTools"
 
 // what the topic tools did in one chat turn: what the api client is told, plus how many tools were called
 export type ChatTurnToolCalls = TopicToolCalls & { count: number }
@@ -149,7 +150,11 @@ export function toAddTopicSourceText(addTopicSourceResult: Awaited<ReturnType<ty
 /**
  * Words the gate's rejections plainly.
  */
-export function toRejectionText(status: "missing" | "forbidden"): string {
+export function toRejectionText(status: TopicToolRejection["status"]): string {
+	// an inspection Topic names what it lets change
+	if (status === "inspectionTopic") {
+		return INSPECTION_TOPIC_EDIT_REFUSAL
+	}
 	return status === "missing" ? "That topic is not there." : "The reader may not change this topic."
 }
 
@@ -161,6 +166,11 @@ export function toUpdateTopicFieldsText(
 ): string {
 	if (updateTopicFieldsResult.status === "empty") {
 		return "Name at least one field: the title, the tags, the visibility, how often it brews, when it brews, or how many findings a brew keeps."
+	}
+
+	// an unavailable repository keeps its inspection Topic private
+	if (updateTopicFieldsResult.status === "repositoryUnavailable") {
+		return REPOSITORY_UNAVAILABLE_VISIBILITY_REFUSAL
 	}
 
 	// explain the plan's daily limit or the gate's rejection
@@ -179,7 +189,11 @@ export function toRejectionToast(action: string, rejectionReason: string): strin
 /**
  * Returns why the gate said no, in the reader's own terms.
  */
-export function toGateReason(status: "missing" | "forbidden"): string {
+export function toGateReason(status: TopicToolRejection["status"]): string {
+	// an inspection Topic names what it lets change
+	if (status === "inspectionTopic") {
+		return INSPECTION_TOPIC_EDIT_REFUSAL
+	}
 	return status === "missing" ? "That topic isn't there." : "You may not edit this topic."
 }
 

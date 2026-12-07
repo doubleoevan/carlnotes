@@ -3,7 +3,12 @@
 // podcast episodes removed deletes their vectors and films and releases the films' featured profile items
 import { afterEach, expect, test } from "bun:test"
 import { type DbTransaction, db } from "@carlnotes/db"
-import { restoreConnectionPool, type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import {
+	restoreConnectionPool,
+	type SentQuery,
+	stubConnectionPool,
+	toStoredJson,
+} from "@carlnotes/db/connectionPoolStub"
 import { EMBED_MODEL_NAME } from "@carlnotes/db/schema/scans"
 import { deletePodcastEpisodeVectors, savePodcastEpisodeVector, saveTopicVectors } from "./meanVectors"
 import { markPodcastEpisodesRemoved } from "./podcast/removePodcastEpisode"
@@ -161,7 +166,7 @@ test("marking podcast episodes removed returns the chapter image keys for each c
 	// answer the script read and the film delete, then mark the podcast episode removed
 	const sentQueries = stubConnectionPool(({ text }) => {
 		if (text.startsWith('select "episodes"."id", "episodes"."script"')) {
-			return [["episode-1", script]]
+			return [["episode-1", toStoredJson(script)]]
 		}
 		return text.startsWith('delete from "topic_videos"') ? [filmRow] : []
 	})

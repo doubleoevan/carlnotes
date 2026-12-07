@@ -1,9 +1,11 @@
 // the api client for the status reads a page's poll sends in place of its page: a film's, a Topic Post Discussion's,
-// and a Topic's latest Scan's. a public read is sent without credentials
+// a Topic's latest Scan's, and an inspection Topic's latest Inspection's. a public read is sent without credentials
 import {
+	type TopicInspectionStatusRead,
 	type TopicPostDiscussionStatusRead,
 	type TopicScanStatusRead,
 	type TopicVideoStatusRead,
+	topicInspectionStatusRead,
 	topicPostDiscussionStatusRead,
 	topicScanStatusRead,
 	topicVideoStatusRead,
@@ -50,6 +52,19 @@ export function fetchTopicScanStatus({ id, isPublic }: FetchStatusReadOptions): 
 	return readStatusRead(
 		topicScanStatusRead,
 		apiClient().api.status.topics[":id"].scan.$get({ param: { id } }, { init: toReadRequestInit({ isPublic }) }),
+	)
+}
+
+/**
+ * Fetches an inspection Topic's latest Inspection with its stage, or null if the read fails or the Topic has none.
+ */
+export function fetchTopicInspectionStatus({
+	id,
+	isPublic,
+}: FetchStatusReadOptions): Promise<TopicInspectionStatusRead | null> {
+	return readStatusRead(
+		topicInspectionStatusRead,
+		apiClient().api.status.topics[":id"].inspection.$get({ param: { id } }, { init: toReadRequestInit({ isPublic }) }),
 	)
 }
 

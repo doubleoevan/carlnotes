@@ -74,6 +74,15 @@ test("one expanded section has five findings per Topic and an in-place expander"
 	expect(ownRows.find((row) => row.kind === "findings")?.findingRows.at(-1)).toMatchObject({ isLast: true })
 })
 
+test("an inspection Topic has its findings list in place of the findings card, empty line, and expander", () => {
+	const feed = toTestTopicFeedResponse([toTestTopicFeed({ inspectionKind: "performance" })])
+	const rows = toTopicFeedRows({ topicFeed: feed, openSection: "yours" })
+	expect(rows.filter((row) => row.kind !== "section").map((row) => [row.kind, row.key])).toEqual([
+		["topic", "yours:topic-1"],
+		["inspectionFindings", "yours:topic-1:inspectionFindings"],
+	])
+})
+
 test("empty and collapsed sections retain their heading, and an empty open section offers a new topic", () => {
 	const feed = toTestTopicFeedResponse([])
 	expect(toTopicFeedRows({ topicFeed: feed, openSection: null })).toHaveLength(4)

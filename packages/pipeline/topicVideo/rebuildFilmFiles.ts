@@ -1,10 +1,17 @@
 // render the replacement film files for a changed poster
 import { join } from "node:path"
 import { downloadPodcastEpisodeFile } from "@carlnotes/db/store"
-import { rebuildVideoChapters } from "./rebuildVideoChapters"
+import { toInspectionChapterImages } from "./inspectionChapterImages"
+import { writeInspectionChapterMarkers } from "./inspectionChapterShots"
+import { downloadVideoChapters, rebuildVideoChapters } from "./rebuildVideoChapters"
 import { loadPodcastCardAnimationPath } from "./reviewedAnimation"
 import type { VideoSceneSource } from "./topicVideoImageCheck"
-import { loadShownImageStill, loadVideoChapterRows, type RenderableTopicVideoPodcastEpisode } from "./topicVideoInputs"
+import {
+	loadShownImageStill,
+	loadVideoChapterRows,
+	type RenderableTopicVideoPodcastEpisode,
+	toScanVideoChapterRows,
+} from "./topicVideoInputs"
 import { loadVideoAudio } from "./videoAudio"
 import { prepareChapterImages } from "./videoChapterImages"
 import { rewriteVideoFilm } from "./videoFilm"
@@ -60,38 +67,46 @@ export async function rebuildFilmFiles({
 	})
 	const captionStartSeconds = captionCues.map((cue) => cue.startSeconds)
 
-	// the chapters' images that the render stored, for the intro and the sign-off to cut through, with none generated
+	// the chapters' images that the render stored, for the intro and the sign-off to cut through, with none generated.
+	// an inspection's chapters show no Resource Image and no generated image
+	const { inspectionVisuals } = topicVideoPodcastEpisode
 	const shownImageStill = await loadShownImageStill(topicVideoPodcastEpisode)
 	const podcastCardAnimationPath =
 		readyTopicVideo.renderVersion === 4 ? await loadPodcastCardAnimationPath() : undefined
-	const preparedChapterImages = await prepareChapterImages({
-		requiresPublicSceneSources: readyTopicVideo.renderVersion === 4,
-		priorVersion: readyTopicVideo.renderVersion,
-		podcastCardAnimationPath,
-		podcastEpisodeId,
-		ownerId,
-		isPlatformBilled: false,
-		isChapterImageGenerationSkipped: true,
-		videoChapterRows,
-		segments,
-		shownImageStill,
-		signal,
-	})
+	const preparedChapterImages = inspectionVisuals
+		? toInspectionChapterImages({ videoChapterRows, shownImageStill, podcastCardAnimationPath })
+		: await prepareChapterImages({
+				requiresPublicSceneSources: readyTopicVideo.renderVersion === 4,
+				priorVersion: readyTopicVideo.renderVersion,
+				podcastCardAnimationPath,
+				podcastEpisodeId,
+				ownerId,
+				isPlatformBilled: false,
+				isChapterImageGenerationSkipped: true,
+				videoChapterRows: toScanVideoChapterRows(videoChapterRows),
+				segments,
+				shownImageStill,
+				signal,
+			})
 
-	// use verified chapters or encode them again with the currently approved poster and picture sources
+	// use verified chapters or encode them again with the currently approved poster and picture sources. an
+	// inspection's chapters never show the film's image, so they are kept as they are
 	const { firstChapterImages, sceneSources } = preparedChapterImages
-	const chapters = await rebuildVideoChapters({
-		podcastEpisodeId,
-		ownerId,
-		workDirectory,
-		renderVersion: readyTopicVideo.renderVersion,
-		chaptersKey: readyTopicVideo.chaptersKey,
-		segments,
-		captionCues,
-		preparedChapterImages,
-		shownImageStill,
-		signal,
-	})
+	const { chaptersKey } = readyTopicVideo
+	const chapters = inspectionVisuals
+		? await downloadVideoChapters({ chaptersKey, workDirectory, signal })
+		: await rebuildVideoChapters({
+				podcastEpisodeId,
+				ownerId,
+				workDirectory,
+				renderVersion: readyTopicVideo.renderVersion,
+				chaptersKey,
+				segments,
+				captionCues,
+				preparedChapterImages,
+				shownImageStill,
+				signal,
+			})
 
 	// copy only narration and captions from the previously published film
 	const chaptersPath = chapters.path
@@ -111,7 +126,11 @@ export async function rebuildFilmFiles({
 		signal,
 	})
 	const filmPath = join(workDirectory, "film.mp4")
-	await rewriteVideoFilm({ workDirectory, ...imageParts, chaptersPath, currentFilmPath, filmPath, signal })
+	const chapterMarkersPath = inspectionVisuals
+		? await writeInspectionChapterMarkers(workDirectory, videoChapterRows)
+		: undefined
+	const filmParts = { workDirectory, ...imageParts, chaptersPath, currentFilmPath, filmPath }
+	await rewriteVideoFilm({ ...filmParts, chapterMarkersPath, signal })
 
 	// a poster rebuild bills the bookends, including when older chapter artwork requires replacement
 	const imagePartFrameCount = segments

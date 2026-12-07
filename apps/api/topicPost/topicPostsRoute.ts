@@ -13,6 +13,7 @@ import { db } from "@carlnotes/db"
 import { loadTopicPostBodyImageLimits } from "@carlnotes/db/quotas"
 import { topics } from "@carlnotes/db/schema/topics"
 import { countSocialWriteToday } from "@carlnotes/db/socialLimits"
+import { clearSharedTopicFeedCaches } from "@carlnotes/db/topicFeedCaches"
 import { namedTopicColumns } from "@carlnotes/db/topicPermissions"
 import { clearVisitorPagesOfTopic } from "@carlnotes/db/visitorPageCaches"
 import {
@@ -36,7 +37,6 @@ import { noteBodySaveRateLimiter, socialReadRateLimiter, toolCallerRateLimiter }
 import { toCardResponse } from "../share/cardResponse"
 import { loadTopicPostPreview, toTopicPostPreviewCard } from "../share/preview"
 import { toTermsOutdatedResponse } from "../termsAcceptance"
-import { clearSharedTopicFeedCaches } from "../topic/feedCaches"
 import { clearHomeCaches } from "../topic/homeOrder"
 import {
 	loadHtmlWithoutRemovedBodyImages,

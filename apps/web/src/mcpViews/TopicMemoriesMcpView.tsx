@@ -1,18 +1,22 @@
 import type { McpViewTopicMemories } from "@carlnotes/contracts/mcpViews"
 import { TOPIC_MEMORY_PAGE_SIZE, toTopicMemoryPageNumber } from "@carlnotes/contracts/topicMemories"
-import { TOPIC_MEMORIES_TITLE } from "@carlnotes/core/components/TopicMemoriesDialog"
+import { BINDER_COPY, JOURNAL_COPY } from "@carlnotes/core/components/TopicMemoriesDialog"
 import { useState } from "react"
 import { Pagination } from "@/components/common/Pagination"
 import { TopicMemoriesList, TopicMemoryRow, TopicMemorySkeleton } from "@/components/primitives/topic-memories-list"
 import { callMcpViewTool, PAGE_FAILED_TEXT, toMcpViewData } from "./mcpViewHost"
 
-/** Shows the Journal's read-only Nightshift list and pages through the authorized MCP tool. */
+/**
+ * Shows the Journal's read-only Nightshift list, or an inspection Topic's Binder of field notes, and pages through
+ * the authorized MCP tool.
+ */
 export function TopicMemoriesMcpView({ topicMemories }: { topicMemories: McpViewTopicMemories }) {
 	// retain the previous page for skeleton sizing and for recovery when a tool call fails
 	const [shown, setShown] = useState(topicMemories)
 	const [loadingPage, setLoadingPage] = useState<number | null>(null)
 	const [pageFailed, setPageFailed] = useState(false)
 	const firstItemNumber = (shown.pageNumber - 1) * TOPIC_MEMORY_PAGE_SIZE + 1
+	const copy = shown.isInspectionTopic ? BINDER_COPY : JOURNAL_COPY
 
 	// call the same read-only tool so each page rechecks the reader's access
 	const handleOpenPage = async (page: number): Promise<void> => {
@@ -32,10 +36,10 @@ export function TopicMemoriesMcpView({ topicMemories }: { topicMemories: McpView
 	}
 	return (
 		<section className="grid gap-3">
-			<h2 className="font-display text-xl">{TOPIC_MEMORIES_TITLE}</h2>
+			<h2 className="font-display text-xl">{copy.title}</h2>
 			{/* preserve the list and pager while the host reads the next page */}
 			{shown.pageCount === 0 ? (
-				<p className="text-muted-foreground text-sm">Carl hasn’t written any takeaways yet.</p>
+				<p className="text-muted-foreground text-sm">{copy.emptyLine}</p>
 			) : (
 				<TopicMemoriesList isLoading={loadingPage !== null}>
 					{shown.items.map(({ id, text }, index) => {

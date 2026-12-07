@@ -216,7 +216,8 @@ function loadSentInviteRows(userId: string): Promise<SentInviteRow[]> {
 }
 
 /**
- * Loads this month's spend divided into what produced it, the user's monthly budget, and its cutoffs.
+ * Loads this month's spend divided into what produced it, the user's monthly budget, and its cutoffs. An Inspection's
+ * podcast episode and topic video count as podcast episode spend, and its Inspection as inspection spend.
  */
 export async function loadMonthlySpend(userId: string): Promise<MonthlySpend> {
 	// the budget inputs from the user's access, which the cutoffs read too, the month's spend, and the cutoffs
@@ -229,6 +230,7 @@ export async function loadMonthlySpend(userId: string): Promise<MonthlySpend> {
 		scanSpendCents: toCentsFromDollars(monthlySpend.scanDollars),
 		chatSpendCents: toCentsFromDollars(monthlySpend.chatDollars),
 		podcastEpisodeSpendCents: toCentsFromDollars(monthlySpend.podcastEpisodeDollars),
+		inspectionSpendCents: toCentsFromDollars(monthlySpend.inspectionDollars),
 		budgetCents: userBudgetCents(userAccess),
 		monthlyBudgetCutoffs,
 	}

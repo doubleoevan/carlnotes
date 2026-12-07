@@ -1,0 +1,155 @@
+// an inspection podcast episode's publish: each chapter's GitHub url at the pinned commit and the visuals its topic
+// video draws, read once from the snapshot and the architecture read, then the publish every Podcast Episode takes
+import { toGitHubPermalink, toShownLines } from "@carlnotes/contracts/inspections"
+import type { InspectionChapterKind } from "@carlnotes/contracts/payloads"
+import { db } from "@carlnotes/db"
+import { inspectionFindings } from "@carlnotes/db/schema/inspections"
+import { inArray } from "drizzle-orm"
+import type { InspectionChapterSources } from "../podcast/podcastEpisodeChapterRows"
+import { toRecordedPodcastEpisodeScript } from "../podcast/podcastEpisodeScript"
+import { type PublishPodcastEpisodeOptions, publishPodcastEpisode } from "../podcast/publishPodcastEpisode"
+import { loadSavedPodcastEpisodeScript } from "../podcast/writePodcastEpisodeScript"
+import { toInspectionCodeLines } from "../topicVideo/inspectionCodeStills"
+import {
+	type InspectionFindingHighlight,
+	type InspectionFindingStill,
+	type InspectionVisuals,
+	toInspectionGraph,
+	toInspectionVisuals,
+} from "../topicVideo/inspectionVisuals"
+import { createGitHubRepositoryReader } from "./githubRepositoryReader"
+import { readInspectionSnapshot } from "./inspectionSnapshot"
+import { loadPinnedInspection, type PinnedInspectionRow, toPinnedCheckpointStore } from "./inspectionStages"
+import { EMPTY_ARCHITECTURE } from "./readInspectionArchitecture"
+
+// a publish of an inspection podcast episode: the Scan publish's options without the Findings, with the Inspection and
+// each narrated finding's highlight that the save returned
+export type PublishInspectionPodcastEpisodeOptions = Omit<
+	PublishPodcastEpisodeOptions,
+	"plannedFindings" | "inspectionChapterSources" | "inspectionVisuals"
+> & {
+	inspectionId: string
+	findingHighlights: Record<string, InspectionFindingHighlight>
+}
+
+// a published chapter of an inspection podcast episode, with its kind
+type InspectionChapter = { chapterKind: InspectionChapterKind; title: string; inspectionFindingId?: string }
+
+// a narrated Inspection Finding's file, its lines, and its fix sketch
+type FindingLinesRow = {
+	inspectionFindingId: string
+	filePath: string
+	startLine: number
+	endLine: number
+	focusLine: number
+	fixSketch: string | null
+}
+
+/**
+ * Publishes an inspection podcast episode with each chapter's GitHub url at the pinned commit and the visuals its topic
+ * video draws. A finding chapter's url is its code still's shown lines, and the architecture chapter has none.
+ */
+export async function publishInspectionPodcastEpisode({
+	inspectionId,
+	findingHighlights,
+	...publishOptions
+}: PublishInspectionPodcastEpisodeOptions): Promise<void> {
+	// the pinned Inspection, and the recorded chapters in their published order
+	const pinned = await loadPinnedInspection(inspectionId)
+	const inspectionChapters = await loadRecordedInspectionChapters(publishOptions)
+
+	// the architecture read, each narrated finding's lines, and the snapshot that holds their files
+	const inspectionFindingIds = inspectionChapters.flatMap(({ inspectionFindingId }) =>
+		inspectionFindingId ? [inspectionFindingId] : [],
+	)
+	const [checkpoint, findingLinesRows] = await Promise.all([
+		toPinnedCheckpointStore(pinned, 0).read(),
+		loadFindingLinesRows(inspectionFindingIds),
+	])
+	const snapshotFiles = findingLinesRows.length > 0 ? await readPinnedSnapshot(pinned) : new Map<string, string>()
+
+	// each chapter's url, and the visuals drawn from the architecture read and the findings' stills
+	const inspectionChapterSources = toInspectionChapterSources(pinned, findingLinesRows)
+	const inspectionVisuals: InspectionVisuals = toInspectionVisuals({
+		graph: toInspectionGraph(checkpoint?.architecture?.read ?? EMPTY_ARCHITECTURE),
+		chapters: inspectionChapters,
+		findingHighlights,
+		findingStills: toFindingStills(findingLinesRows, snapshotFiles),
+	})
+	await publishPodcastEpisode({ ...publishOptions, plannedFindings: [], inspectionChapterSources, inspectionVisuals })
+}
+
+// each finding chapter's GitHub url: its code still's shown lines at the pinned commit by its id
+function toInspectionChapterSources(
+	{ repository, commitSha }: Pick<PinnedInspectionRow, "repository" | "commitSha">,
+	findingLinesRows: Omit<FindingLinesRow, "fixSketch">[],
+): InspectionChapterSources {
+	const { githubOwner, githubName } = repository
+	const findingUrls = Object.fromEntries(
+		findingLinesRows.map(({ inspectionFindingId, filePath, ...lineRange }) => {
+			const shownLines = toShownLines(lineRange)
+			return [inspectionFindingId, toGitHubPermalink({ githubOwner, githubName, commitSha, filePath, ...shownLines })]
+		}),
+	)
+	return { findingUrls }
+}
+
+// the saved script's recorded chapters in their published order. a chapter with no kind is not an inspection chapter
+async function loadRecordedInspectionChapters({
+	podcastEpisodeId,
+	recordedChapterPositions,
+}: Pick<PublishPodcastEpisodeOptions, "podcastEpisodeId" | "recordedChapterPositions">): Promise<InspectionChapter[]> {
+	const savedScript = await loadSavedPodcastEpisodeScript(podcastEpisodeId)
+	if (!savedScript) {
+		return []
+	}
+	const recordedScript = toRecordedPodcastEpisodeScript(savedScript.script, recordedChapterPositions)
+	return recordedScript.segments.flatMap(({ chapters }) =>
+		chapters.flatMap(({ chapterKind, title, inspectionFindingId }) =>
+			chapterKind ? [{ chapterKind, title, inspectionFindingId }] : [],
+		),
+	)
+}
+
+// the narrated Inspection Findings' files, lines, and fix sketches
+async function loadFindingLinesRows(inspectionFindingIds: string[]): Promise<FindingLinesRow[]> {
+	if (inspectionFindingIds.length === 0) {
+		return []
+	}
+	return db
+		.select({
+			inspectionFindingId: inspectionFindings.id,
+			filePath: inspectionFindings.filePath,
+			startLine: inspectionFindings.startLine,
+			endLine: inspectionFindings.endLine,
+			focusLine: inspectionFindings.focusLine,
+			fixSketch: inspectionFindings.fixSketch,
+		})
+		.from(inspectionFindings)
+		.where(inArray(inspectionFindings.id, inspectionFindingIds))
+}
+
+// the pinned commit's stored snapshot of inspectable files
+function readPinnedSnapshot({
+	topicId,
+	repository,
+	commitSha,
+	modulePaths,
+}: PinnedInspectionRow): Promise<Map<string, string>> {
+	return readInspectionSnapshot({ reader: createGitHubRepositoryReader(), topicId, repository, commitSha, modulePaths })
+}
+
+// each narrated finding's still by its id: its code lines from the snapshot, none if the snapshot lacks the file, and
+// its fix sketch
+function toFindingStills(
+	findingLinesRows: FindingLinesRow[],
+	snapshotFiles: Map<string, string>,
+): Record<string, InspectionFindingStill> {
+	return Object.fromEntries(
+		findingLinesRows.map(({ inspectionFindingId, filePath, fixSketch, ...lineRange }) => {
+			const fileText = snapshotFiles.get(filePath)
+			const codeLines = fileText === undefined ? null : toInspectionCodeLines({ fileText, ...lineRange })
+			return [inspectionFindingId, { filePath, codeLines, fixSketch }]
+		}),
+	)
+}

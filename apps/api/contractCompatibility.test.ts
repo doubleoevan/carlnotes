@@ -159,13 +159,13 @@ for (const [key, fixture] of Object.entries(CONTRACT_FIXTURES)) {
 }
 
 test("a reply stream's new line kinds are skipped, and its frozen kinds are checked", () => {
-	// the frozen new-topic reply stream
+	// the frozen new-topic reply stream, with a line kind that no frozen snapshot holds, which a later release would add
 	const key = "chatClient.sendChatTurn#new-topic"
 	const frozenResponse = frozenRoutes[key]?.response as FrozenLineSchema
 	const lines = [
 		{ type: "text", text: "How often should I look?" },
 		{ type: "saved" },
-		{ type: "suggestedReply", suggestedReply: "Weekly is fine" },
+		{ type: "unfrozenLineKind", text: "Weekly is fine" },
 	]
 	const streamText = `\n${lines.map((line) => JSON.stringify(line)).join("\n")}\n`
 	expect(toStreamLineErrors(key, frozenResponse, "type", streamText)).toEqual([])

@@ -36,7 +36,7 @@ test("a recording plays in the podcast player under the post's id, with the post
 
 	// its title reads with no episode number, and never shortens the discussion's name
 	expect(toPodcastEpisodeTitleLabel(podcastEpisode ?? { episodeNumber: 1, title: "" })).toBe(
-		`Coffee Break Discussion · ${TOPIC_POST_DISCUSSION_STORY.title}`,
+		`Coffee Break Recap · ${TOPIC_POST_DISCUSSION_STORY.title}`,
 	)
 })
 

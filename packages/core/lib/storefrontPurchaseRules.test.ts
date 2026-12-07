@@ -1,7 +1,12 @@
 // storefront purchase rules tests: the app's store offering on each platform, a partial and a missing offering, a null
 // storefront, a Stripe and a store subscriber, the web, and the full offering check over both stores' product ids
 import { expect, test } from "bun:test"
-import { isFullStoreOffering, type StoreOffering, toPurchaseOffers } from "./storefrontPurchaseRules"
+import {
+	hasHigherPlanToBuy,
+	isFullStoreOffering,
+	type StoreOffering,
+	toPurchaseOffers,
+} from "./storefrontPurchaseRules"
 
 // a full offering on each store, in the United States
 const APP_STORE_OFFERING: StoreOffering = {
@@ -107,4 +112,16 @@ test("isFullStoreOffering needs every paid plan at both intervals", () => {
 	).toBe(true)
 	expect(isFullStoreOffering(appStoreProductIds.slice(1))).toBe(false)
 	expect(isFullStoreOffering([])).toBe(false)
+})
+
+// the web sells every paid plan and the app its store's two, so a higher plan to buy depends on where the user is
+test("hasHigherPlanToBuy reads the plans sold where the user is", () => {
+	expect(hasHigherPlanToBuy({ plan: "premium", platform: "web" })).toBe(true)
+	expect(hasHigherPlanToBuy({ plan: "premium", platform: "mobile" })).toBe(false)
+	// Enterprise is the top plan, so nothing is above it
+	expect(hasHigherPlanToBuy({ plan: "enterprise", platform: "web" })).toBe(false)
+	expect(hasHigherPlanToBuy({ plan: "enterprise", platform: "mobile" })).toBe(false)
+	expect(hasHigherPlanToBuy({ plan: "plus", platform: "mobile" })).toBe(true)
+	expect(hasHigherPlanToBuy({ plan: null, platform: "mobile" })).toBe(true)
+	expect(hasHigherPlanToBuy({ plan: "gold", platform: "web" })).toBe(false)
 })

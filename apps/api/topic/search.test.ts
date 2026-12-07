@@ -1,5 +1,5 @@
-// topic reader tests: the view rules in the statement for a visitor, a user, and an admin, the escaped wildcard, and a
-// signed-in user's subscriptions
+// topic reader tests: the view rules in the statement for a visitor, a user, and an admin, the escaped wildcard, a
+// signed-in user's subscriptions, and the inspection Topics apart from the rest
 import { afterEach, expect, test } from "bun:test"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import { searchTopics } from "./search"
@@ -11,7 +11,9 @@ afterEach(restoreConnectionPool)
 test("a visitor searches public topics with enough findings alone", async () => {
 	// one search, with the statement recorded
 	const sentQueries = stubConnectionPool()
-	expect(await searchTopics({ userId: null, isAdmin: false, query: "Agents", limit: 50 })).toEqual([])
+	expect(await searchTopics({ userId: null, isAdmin: false, query: "Agents", limit: 50, isInspection: false })).toEqual(
+		[],
+	)
 	const statementText = sentQueries[0]?.text ?? ""
 
 	// the name match and the shown-findings count, and none of a user's rules
@@ -29,7 +31,9 @@ test("a visitor searches public topics with enough findings alone", async () => 
 test("a user searches the topics the view rules allow, before the limit", async () => {
 	// one search as a user
 	const sentQueries = stubConnectionPool()
-	expect(await searchTopics({ userId: "user-1", isAdmin: false, query: "Agents", limit: 50 })).toEqual([])
+	expect(
+		await searchTopics({ userId: "user-1", isAdmin: false, query: "Agents", limit: 50, isInspection: false }),
+	).toEqual([])
 	const statement = sentQueries[0]?.text ?? ""
 
 	// the owner, team, invite, and subscription rules in the one statement
@@ -48,7 +52,7 @@ test("a user searches the topics the view rules allow, before the limit", async 
 // an admin may open every topic, so only the name is matched
 test("an admin searches every topic by name", async () => {
 	const sentQueries = stubConnectionPool()
-	await searchTopics({ userId: "admin-1", isAdmin: true, query: "Agents", limit: 50 })
+	await searchTopics({ userId: "admin-1", isAdmin: true, query: "Agents", limit: 50, isInspection: false })
 	const statementText = sentQueries[0]?.text ?? ""
 	expect(statementText).not.toContain('"owner_id" = $')
 	expect(statementText).not.toContain('"visibility" = $')
@@ -57,7 +61,7 @@ test("an admin searches every topic by name", async () => {
 // the typed characters never act as wildcards
 test("a wildcard is escaped", async () => {
 	const sentQueries = stubConnectionPool()
-	await searchTopics({ userId: null, isAdmin: false, query: "100%", limit: 50 })
+	await searchTopics({ userId: null, isAdmin: false, query: "100%", limit: 50, isInspection: false })
 	expect(sentQueries[0]?.values[0]).toBe("%100\\%%")
 })
 
@@ -66,8 +70,8 @@ test("a user's topic rows say whether they subscribe to each topic", async () =>
 	// two matching topics, and a subscription to the first
 	const createdAt = "2026-01-01T00:00:00Z"
 	const topicRows = [
-		["topic-1", "Agents", "user-2", "public", null, createdAt, 7, 3],
-		["topic-2", "Agents at work", "user-2", "public", null, createdAt, 2, 0],
+		["topic-1", "Agents", null, "user-2", "public", null, createdAt, 7, 3],
+		["topic-2", "Agents at work", null, "user-2", "public", null, createdAt, 2, 0],
 	]
 	stubConnectionPool(({ text }) => {
 		if (text.includes('from "topics"')) {
@@ -77,7 +81,13 @@ test("a user's topic rows say whether they subscribe to each topic", async () =>
 	})
 
 	// the user subscribes to the first topic only, and a visitor's rows leave the subscription out
-	const userRows = await searchTopics({ userId: "user-1", isAdmin: false, query: "agents", limit: 50 })
+	const userRows = await searchTopics({
+		userId: "user-1",
+		isAdmin: false,
+		query: "agents",
+		limit: 50,
+		isInspection: false,
+	})
 	expect(userRows.map((topicSearchRow) => topicSearchRow.isSubscribed)).toEqual([true, false])
 	expect(userRows[0]).toEqual(
 		expect.objectContaining({
@@ -88,6 +98,36 @@ test("a user's topic rows say whether they subscribe to each topic", async () =>
 			subscriberCount: 3,
 		}),
 	)
-	const visitorRows = await searchTopics({ userId: null, isAdmin: false, query: "agents", limit: 50 })
+	const visitorRows = await searchTopics({
+		userId: null,
+		isAdmin: false,
+		query: "agents",
+		limit: 50,
+		isInspection: false,
+	})
 	expect(visitorRows.map((topicSearchRow) => topicSearchRow.isSubscribed)).toEqual([null, null])
+})
+
+// the topics kind reads the Topics that are no inspection, and the inspections kind reads the inspection Topics with
+// their inspection kind
+test("the inspection Topics are searched apart from the rest", async () => {
+	// the topics kind's statement
+	const topicQueries = stubConnectionPool()
+	await searchTopics({ userId: null, isAdmin: true, query: "agents", limit: 50, isInspection: false })
+	expect(topicQueries[0]?.text).toContain('"topics"."inspection_kind" is null')
+	restoreConnectionPool()
+
+	// the inspections kind's statement, and its row's inspection kind
+	const createdAt = "2026-01-01T00:00:00Z"
+	const inspectionRow = ["topic-3", "Agents Performance", "performance", "user-2", "public", null, createdAt, 1, 0]
+	const inspectionQueries = stubConnectionPool(({ text }) => (text.includes('from "topics"') ? [inspectionRow] : []))
+	const inspectionRows = await searchTopics({
+		userId: null,
+		isAdmin: true,
+		query: "agents",
+		limit: 50,
+		isInspection: true,
+	})
+	expect(inspectionQueries[0]?.text).toContain('"topics"."inspection_kind" is not null')
+	expect(inspectionRows[0]?.topic.inspectionKind).toBe("performance")
 })

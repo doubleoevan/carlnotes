@@ -58,9 +58,14 @@ export function useVoiceRecording(
 	const { canPurchase } = usePurchaseOffers()
 	const { data: session } = authClient().useSession()
 
-	// show the toast for a premium plan or where the store sells no plan, as the web's mic does
+	// show the toast for a plan with no higher plan in the store or where the store sells no plan, as the web's mic does
 	function handleSpokenQuestionsPaused(): void {
-		const spokenQuestionsPausedAction = toSpokenQuestionsPausedAction(session?.user.plan, upgradePromptCta, canPurchase)
+		const spokenQuestionsPausedAction = toSpokenQuestionsPausedAction({
+			plan: session?.user.plan,
+			upgradePromptCta,
+			platform: "mobile",
+			canPurchase,
+		})
 		if (spokenQuestionsPausedAction.kind === "toast") {
 			showVoiceNotice(spokenQuestionsPausedAction.prompt)
 			return

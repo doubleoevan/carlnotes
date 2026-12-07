@@ -1,5 +1,6 @@
-// the swipe that accepts an empty private chat box's suggested reply: the pan's settings, so a vertical drag
-// scrolls the conversation instead, and the start that Android's back gesture owns at either edge of the screen
+// the swipe that accepts an empty private chat box's suggested reply, and the new inspection url field's
+// https://github.com/: the pan's settings, so a vertical drag scrolls instead, and the start that Android's back gesture
+// owns at either edge of the screen
 
 // how far right a finger moves before the swipe accepts the suggestion, and how far up or down before it gives way to a scroll
 const ACTIVATE_RIGHT_POINTS = 24

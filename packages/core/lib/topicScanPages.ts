@@ -1,8 +1,10 @@
-// the scan history's pages: five scans on screen at a time, sliced from the server's pages of scans
+// the scan history's pages: five scans on screen at a time, sliced from the server's pages of scans, and the words of a
+// Topic's delete
 
 import { fetchTopicScansPage } from "@carlnotes/client/topicClient"
 import { TOPIC_SCANS_PAGE_SIZE } from "@carlnotes/contracts/cardPages"
 import { TABLE_PAGE_SIZE } from "@carlnotes/contracts/pagination"
+import { toCountLabel } from "@carlnotes/contracts/text"
 import type { TopicResponse, TopicScan } from "@carlnotes/contracts/topics"
 import type { ServerCardPages } from "../hooks/useServerPagedCards"
 import { toCardsPageRows } from "./cardSections"
@@ -13,8 +15,40 @@ export const TOPIC_SCAN_HISTORY_PAGE_SIZE = TABLE_PAGE_SIZE
 /**
  * Returns how many scans a topic's history lists, from the count of a page read that holds the newest page alone.
  */
-export function toTopicScanCount({ scans, scansPage }: Pick<TopicResponse, "scans" | "scansPage">): number {
+function toTopicScanCount({ scans, scansPage }: Pick<TopicResponse, "scans" | "scansPage">): number {
 	return scansPage?.totalCount ?? scans.length
+}
+
+/**
+ * Returns the words of a Topic's delete: the action's label, the confirmation's title, and the line of a failed delete,
+ * which name an inspection Topic an inspection.
+ */
+export function toDeleteTopicCopy(topic: Pick<TopicResponse, "inspectionKind">): {
+	actionLabel: string
+	title: string
+	failedLine: string
+} {
+	const noun = topic.inspectionKind == null ? "topic" : "inspection"
+	return {
+		actionLabel: `Delete ${noun}`,
+		title: `Delete this ${noun}?`,
+		failedLine: `That ${noun} didn't get deleted. Try again.`,
+	}
+}
+
+/**
+ * Returns what the delete dialog says goes with a Topic: its findings and its scans, or for an inspection Topic its
+ * Inspection Findings and its Inspections.
+ */
+export function toDeleteTopicLine(
+	topic: Pick<TopicResponse, "name" | "findings" | "scans" | "scansPage" | "inspectionKind" | "inspectionCounts">,
+): string {
+	// an inspection Topic counts what its editor's read counted
+	if (topic.inspectionKind != null) {
+		const { inspectionFindingCount = 0, inspectionCount = 0 } = topic.inspectionCounts ?? {}
+		return `'${topic.name}' and its ${toCountLabel(inspectionFindingCount, "finding")} and ${toCountLabel(inspectionCount, "inspection")} go with it.`
+	}
+	return `'${topic.name}' and its ${toCountLabel(topic.findings.length, "finding")} and ${toCountLabel(toTopicScanCount(topic), "scan")} go with it.`
 }
 
 /**

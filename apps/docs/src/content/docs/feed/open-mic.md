@@ -2,7 +2,7 @@
 title: Open Mic posts
 description: >-
   How a topic's owner and its team write and publish an Open Mic post, what a post's page shows, how Carl and Vienna
-  record a Coffee Break Discussion about it, how to ask Carl about a post, and where posts show up.
+  record a Coffee Break Recap about it, how to ask Carl about a post, and where posts show up.
 sidebar:
   order: 9
 ---
@@ -30,7 +30,7 @@ post removes its hot takes, its reactions, and its recording.
 
 ## What a post's page shows
 
-![An Open Mic post's page: the post's image beside its title, the byline with reactions, the Coffee Break Discussion
+![An Open Mic post's page: the post's image beside its title, the byline with reactions, the Coffee Break Recap
 card, the body, and the hot takes below](../../../assets/screenshots/open-mic-post.png)
 
 - **The image.** Carl draws one from the post when it publishes. Press the image to regenerate it, with an optional
@@ -49,14 +49,14 @@ A post on a private or invite topic is as private as the topic. A public topic's
 - **Invite to a post.** On an invite topic, the owner's invite link from a post follows the topic for whoever accepts
   it, then opens the post.
 
-## The Coffee Break Discussion
+## The Coffee Break Recap
 
-Carl and Vienna record a Coffee Break Discussion about each post: two to seven minutes of the two of them discussing
+Carl and Vienna record a Coffee Break Recap about each post: two to seven minutes of the two of them discussing
 it amongst themselves. A longer post gets a longer discussion, and so does a post with hot takes: they read up to six
 of the hot takes that were shared with them and credit each writer by username.
 
-The first recording starts 15 minutes after the post goes out, from the text the post has then. Press play on the
-post's page to listen. It plays in the same player as the [Coffee Break podcast](/docs/feed/coffee-break/), so it
+The first recording starts 15 minutes after the post goes out, from the text the post has then. Press play, at the
+right of its card on the post's page, to listen. It plays in the same player as the [Coffee Break podcast](/docs/feed/coffee-break/), so it
 keeps playing as you move around.
 
 If you can publish on the topic, **Regenerate** records it again. You can add a discussion prompt on what Carl and

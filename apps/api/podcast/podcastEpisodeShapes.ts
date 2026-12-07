@@ -12,10 +12,11 @@ import { toPodcastEpisodePath } from "@carlnotes/contracts/seo"
 import { toPodcastEpisodeImageUrls, toTopicVideoPosterUrl } from "@carlnotes/contracts/topicImages"
 import { db } from "@carlnotes/db"
 import { memoizeRowsById } from "@carlnotes/db/requestMemo"
-import { podcastEpisodeChapters, topicVideos } from "@carlnotes/db/schema/podcast"
+import { inspections } from "@carlnotes/db/schema/inspections"
+import { podcastEpisodeChapters, podcastEpisodes, topicVideos } from "@carlnotes/db/schema/podcast"
 import { toPodcastCoverPath } from "@carlnotes/server/podcastCoverPaths"
 import { isVoiceChatConfigured } from "@carlnotes/server/voiceChat"
-import { and, count, inArray } from "drizzle-orm"
+import { and, count, eq, inArray, isNotNull } from "drizzle-orm"
 import {
 	loadPodcastEpisodeListenRows,
 	type PodcastEpisodeListenRow,
@@ -37,19 +38,22 @@ export type TopicVideos = {
 	videoRenderingPodcastEpisodeIds: Set<string>
 }
 
-// the row, topic, chapter rows if any, listen row, ready film if any, and whether the film is rendering, that a
-// podcast episode is built from
+// the row, topic, chapter rows if any, listen row, ready film if any, whether the film is rendering, and the
+// workspaces its Inspection read, that a podcast episode is built from
 type ToPodcastEpisodeOptions = PodcastEpisodeRowTopic & {
 	podcastEpisodeChapterRows?: (typeof podcastEpisodeChapters.$inferSelect)[]
 	podcastEpisodeListenRow?: PodcastEpisodeListenRow
 	readyTopicVideo?: ReadyTopicVideo
 	isVideoRendering?: boolean
+	inspectionModulePaths?: string[]
 }
 
-// the row, topic, chapter count, and ready film if any that a podcast episode summary is built from
+// the row, topic, chapter count, ready film if any, and the workspaces its Inspection read, that a podcast episode
+// summary is built from
 type ToPodcastEpisodeSummaryOptions = PodcastEpisodeRowTopic & {
 	chapterCount: number
 	readyTopicVideo?: ReadyTopicVideo
+	inspectionModulePaths?: string[]
 }
 
 // the podcast episode row, its topic, and the user, null for a visitor
@@ -95,12 +99,15 @@ export async function loadPodcastEpisodes({
 		return []
 	}
 
-	// every podcast episode's chapters in their order, the user's progress through each episode, and its film
-	const [chapterRowsByPodcastEpisodeId, podcastEpisodeListenRows, topicVideos] = await Promise.all([
-		loadChapterRows(podcastEpisodeIds),
-		loadPodcastEpisodeListenRows(userId, podcastEpisodeIds),
-		loadedTopicVideos ?? loadTopicVideos(podcastEpisodeIds),
-	])
+	// every podcast episode's chapters in their order, the user's progress through each episode, its film, and the
+	// workspaces its Inspection read
+	const [chapterRowsByPodcastEpisodeId, podcastEpisodeListenRows, topicVideos, modulePathsByPodcastEpisodeId] =
+		await Promise.all([
+			loadChapterRows(podcastEpisodeIds),
+			loadPodcastEpisodeListenRows(userId, podcastEpisodeIds),
+			loadedTopicVideos ?? loadTopicVideos(podcastEpisodeIds),
+			loadInspectionModulePaths(podcastEpisodeRowTopics),
+		])
 
 	// build each podcast episode from its own chapters, listen row, and film
 	const { readyTopicVideos, videoRenderingPodcastEpisodeIds } = topicVideos
@@ -115,6 +122,7 @@ export async function loadPodcastEpisodes({
 			podcastEpisodeListenRow: listenRowByPodcastEpisodeId.get(podcastEpisodeRow.id),
 			readyTopicVideo: readyTopicVideos.get(podcastEpisodeRow.id),
 			isVideoRendering: videoRenderingPodcastEpisodeIds.has(podcastEpisodeRow.id),
+			inspectionModulePaths: modulePathsByPodcastEpisodeId.get(podcastEpisodeRow.id),
 		}),
 	)
 }
@@ -132,10 +140,12 @@ export async function loadPodcastEpisodeSummaries(
 		return []
 	}
 
-	// every podcast episode's chapter count and its film, then each summary with its own count
-	const [chapterCountByPodcastEpisodeId, { readyTopicVideos }] = await Promise.all([
+	// every podcast episode's chapter count, its film, and the workspaces its Inspection read, then each summary with its
+	// own count
+	const [chapterCountByPodcastEpisodeId, { readyTopicVideos }, modulePathsByPodcastEpisodeId] = await Promise.all([
 		loadChapterCounts(podcastEpisodeIds),
 		loadedTopicVideos ?? loadTopicVideos(podcastEpisodeIds),
+		loadInspectionModulePaths(podcastEpisodeRowTopics),
 	])
 	return podcastEpisodeRowTopics.map(({ podcastEpisodeRow, topic }) =>
 		toPodcastEpisodeSummary({
@@ -143,6 +153,7 @@ export async function loadPodcastEpisodeSummaries(
 			topic,
 			chapterCount: chapterCountByPodcastEpisodeId.get(podcastEpisodeRow.id) ?? 0,
 			readyTopicVideo: readyTopicVideos.get(podcastEpisodeRow.id),
+			inspectionModulePaths: modulePathsByPodcastEpisodeId.get(podcastEpisodeRow.id),
 		}),
 	)
 }
@@ -157,6 +168,7 @@ export function toPodcastEpisode({
 	podcastEpisodeListenRow,
 	readyTopicVideo,
 	isVideoRendering = false,
+	inspectionModulePaths,
 }: ToPodcastEpisodeOptions): PodcastEpisode {
 	// the fields the episode shares with its summary, its chapter count among them
 	const podcastEpisodeSummary = toPodcastEpisodeSummary({
@@ -164,6 +176,7 @@ export function toPodcastEpisode({
 		topic,
 		chapterCount: podcastEpisodeChapterRows.length,
 		readyTopicVideo,
+		inspectionModulePaths,
 	})
 
 	// map a removed status to failed. the loaders never return a removed podcast episode
@@ -186,7 +199,7 @@ export function toPodcastEpisode({
 		video: toTopicVideo(podcastEpisodeRow.id, readyTopicVideo),
 		isVideoRendering,
 		chapters: podcastEpisodeChapterRows.map(
-			({ position, title, findingId, sourceUrl, rating, startSeconds, endSeconds }) => ({
+			({ position, title, findingId, sourceUrl, rating, startSeconds, endSeconds, inspectionFindingId }) => ({
 				position,
 				title,
 				findingId,
@@ -195,6 +208,8 @@ export function toPodcastEpisode({
 				faviconPath: null,
 				startSeconds,
 				endSeconds,
+				// an inspection chapter names its Inspection Finding, or null, and a Scan's chapter leaves it out
+				...(podcastEpisodeRow.kind === "inspection" ? { inspectionFindingId } : {}),
 			}),
 		),
 		// the user's progress
@@ -213,6 +228,7 @@ function toPodcastEpisodeSummary({
 	topic,
 	chapterCount,
 	readyTopicVideo,
+	inspectionModulePaths,
 }: ToPodcastEpisodeSummaryOptions): PodcastEpisodeSummary {
 	// the poster of a ready film with its own image
 	const videoImageHash = readyTopicVideo?.imageHash
@@ -236,6 +252,8 @@ function toPodcastEpisodeSummary({
 		video: toTopicVideo(podcastEpisodeRow.id, readyTopicVideo),
 		hasVideo: Boolean(readyTopicVideo),
 		videoPosterUrl: videoImageHash ? toTopicVideoPosterUrl(podcastEpisodeRow.id, videoImageHash) : null,
+		// the workspaces an inspection podcast episode's Inspection read, and none for a Scan's podcast episode
+		inspectionModulePaths: podcastEpisodeRow.kind === "inspection" ? (inspectionModulePaths ?? null) : null,
 	}
 }
 
@@ -292,6 +310,34 @@ function loadChapterRows(
 			.where(inArray(podcastEpisodeChapters.podcastEpisodeId, missingIds))
 			.orderBy(podcastEpisodeChapters.position)
 		return Map.groupBy(chapterRows, (chapterRow) => chapterRow.podcastEpisodeId)
+	})
+}
+
+/**
+ * Returns the workspaces that each inspection podcast episode's Inspection read by its id, each read once in a request.
+ * A Scan's podcast episode, and one whose Inspection read the whole repository, has no entry.
+ */
+export function loadInspectionModulePaths(
+	podcastEpisodeRowTopics: PodcastEpisodeRowTopic[],
+): Promise<Map<string, string[]>> {
+	const inspectionPodcastEpisodeIds = podcastEpisodeRowTopics
+		.filter(({ podcastEpisodeRow }) => podcastEpisodeRow.kind === "inspection")
+		.map(({ podcastEpisodeRow }) => podcastEpisodeRow.id)
+	if (inspectionPodcastEpisodeIds.length === 0) {
+		return Promise.resolve(new Map())
+	}
+	return memoizeRowsById("inspection-module-paths", inspectionPodcastEpisodeIds, async (missingIds) => {
+		// the picked workspaces of the Inspections behind the podcast episodes that no earlier read in the request read
+		const modulePathRows = await db
+			.select({ podcastEpisodeId: podcastEpisodes.id, modulePaths: inspections.modulePaths })
+			.from(podcastEpisodes)
+			.innerJoin(inspections, eq(inspections.id, podcastEpisodes.inspectionId))
+			.where(and(inArray(podcastEpisodes.id, missingIds), isNotNull(inspections.modulePaths)))
+		return new Map(
+			modulePathRows.flatMap(({ podcastEpisodeId, modulePaths }) =>
+				modulePaths ? [[podcastEpisodeId, modulePaths]] : [],
+			),
+		)
 	})
 }
 

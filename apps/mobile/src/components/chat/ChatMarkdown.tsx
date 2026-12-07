@@ -14,9 +14,18 @@ import { useColorMode } from "@/theme"
 type MarkdownStyle = ComponentProps<typeof EnrichedMarkdownText>["markdownStyle"]
 
 /**
- * Renders safe streamed answers with native text and labeled cards for generated tables.
+ * Renders safe streamed answers with native text and labeled cards for generated tables. The text selects unless
+ * the caller turns selection off.
  */
-export function ChatMarkdown({ markdown, isStreaming = false }: { markdown: string; isStreaming?: boolean }) {
+export function ChatMarkdown({
+	markdown,
+	isStreaming = false,
+	isSelectable = true,
+}: {
+	markdown: string
+	isStreaming?: boolean
+	isSelectable?: boolean
+}) {
 	// parse safe content once per chunk and resolve colors once per theme
 	const colorMode = useColorMode()
 	const isReduceMotionEnabled = useIsReduceMotionEnabled()
@@ -27,6 +36,7 @@ export function ChatMarkdown({ markdown, isStreaming = false }: { markdown: stri
 			{chatMarkdownSegments.map((segment, index) =>
 				segment.kind === "markdown" ? (
 					<EnrichedMarkdownText
+						selectable={isSelectable}
 						key={`text-${index}`}
 						markdown={segment.markdown}
 						markdownStyle={markdownStyle}
@@ -45,6 +55,7 @@ export function ChatMarkdown({ markdown, isStreaming = false }: { markdown: stri
 								{row.map((field, column) => (
 									<View key={`cell-${column}`} className="gap-1">
 										<EnrichedMarkdownText
+											selectable={isSelectable}
 											markdown={`**${field.label}**`}
 											markdownStyle={markdownStyle}
 											enableLinkPreview={false}
@@ -53,6 +64,7 @@ export function ChatMarkdown({ markdown, isStreaming = false }: { markdown: stri
 											onLinkLongPress={handleLink}
 										/>
 										<EnrichedMarkdownText
+											selectable={isSelectable}
 											markdown={field.value || "—"}
 											markdownStyle={markdownStyle}
 											enableLinkPreview={false}

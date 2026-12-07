@@ -41,6 +41,14 @@ test("a Podcast Episode's line is its search result's, and every other row names
 	expect(toNewsEventDetailsTexts(toStoryRow("finding"), "2 hours ago")).toEqual(["Home espresso", "2 hours ago"])
 })
 
+test("an inspection Topic's podcast episode reads Inspection in place of Podcast", () => {
+	const inspectionRow = { ...toStoryRow("podcastEpisode"), topicInspectionKind: "performance" as const }
+	expect(toNewsEventDetailsTexts(inspectionRow, "2 hours ago")[0]).toBe("Inspection")
+
+	// the published row carries the inspection kind that its details line reads
+	expect(toPublishedTopicUpdate(inspectionRow, null, "home")?.topic.inspectionKind).toBe("performance")
+})
+
 test("a Comment with no user is Carl's", () => {
 	expect(toNewsEventText({ ...toStoryRow("comment"), actor: null, text: "Noted." }, null)).toBe("Carl: Noted.")
 })

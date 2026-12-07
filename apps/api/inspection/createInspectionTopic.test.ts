@@ -1,0 +1,363 @@
+// the preview and the create of an inspection Topic through their routes: a visitor and a user without the plan send
+// no request to GitHub, the preview measures and writes nothing, each refusal is named and writes nothing, and the
+// create writes the Topic, its Topic Repository, and its first Inspection, then starts it
+import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
+import * as authorization from "@carlnotes/db/authorization"
+import { restoreConnectionPool, type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import * as githubRepositoryReader from "@carlnotes/pipeline/inspections/githubRepositoryReader"
+import type { RepositoryMetadata, RepositoryReader } from "@carlnotes/pipeline/inspections/repositoryReader"
+import { RepositoryReadError } from "@carlnotes/pipeline/inspections/repositoryReader"
+import { SHOP_REPOSITORY, toFolderFiles } from "@carlnotes/pipeline/inspections/repositoryReaderTestFixtures"
+import * as startInspectionModule from "@carlnotes/pipeline/inspections/startInspection"
+import * as topicImageRenders from "@carlnotes/pipeline/topicImages/topicImageRenders"
+import { toSignedInApp } from "../testSession"
+import { inspectionsRoute } from "./inspectionsRoute"
+
+// a user of its own for each test, so no test or rerun inside a minute is over the tool callers' rate limit
+let userId: string
+const REPOSITORY_URL = "https://github.com/acme/shop"
+
+// a repository of 14,800,000 inspectable bytes in two workspace members
+const SHOP_TREE = [...toFolderFiles("apps/api", 3_000_000), ...toFolderFiles("apps/web", 11_800_000)]
+
+// what the reader returns and each read it was asked, and the queries the stubbed pool was sent
+let repository: RepositoryMetadata | RepositoryReadError
+let tree: { path: string; size: number }[]
+let readerCalls: string[]
+let sentQueries: SentQuery[]
+let duplicateRows: unknown[][]
+let failingInsertTable: string | null
+
+// the spies each test may change
+let gateSpy: ReturnType<typeof spyOn<typeof authorization, "isAllowed">>
+let topicsRemainingSpy: ReturnType<typeof spyOn<typeof authorization, "topicsRemaining">>
+let repositoryLimitSpy: ReturnType<typeof spyOn<typeof authorization, "isOverRepositoryLimit">>
+let startCheckSpy: ReturnType<typeof spyOn<typeof startInspectionModule, "checkInspectionStart">>
+let reserveSpy: ReturnType<typeof spyOn<typeof startInspectionModule, "reserveAndStartInspection">>
+
+// a reader that serves the test's repository and tree, and records each read
+function toFakeReader(): RepositoryReader {
+	// the reads the create asks
+	const fakeReader = {
+		readRepository: async () => {
+			readerCalls.push("readRepository")
+			if (repository instanceof RepositoryReadError) {
+				throw repository
+			}
+			return repository
+		},
+		readDefaultBranchCommit: async () => {
+			readerCalls.push("readDefaultBranchCommit")
+			return "abc1234"
+		},
+		listTree: async () => {
+			readerCalls.push("listTree")
+			return tree
+		},
+		readFiles: async () => {
+			readerCalls.push("readFiles")
+			return new Map([["package.json", JSON.stringify({ workspaces: ["apps/*"] })]])
+		},
+	}
+	return fakeReader as unknown as RepositoryReader
+}
+
+test("a failed default branch read returns unavailable without writing a Topic", async () => {
+	const reader = toFakeReader()
+	spyOn(reader, "readDefaultBranchCommit").mockRejectedValue(new RepositoryReadError("failed", "GitHub unavailable"))
+	spyOn(githubRepositoryReader, "createGitHubRepositoryReader").mockReturnValue(reader)
+
+	// Preview and creation share the same temporary failure response.
+	expect((await postInspectionTopic("/inspection-topics/preview", {}))[0]).toBe(503)
+	expect((await postInspectionTopic("/inspection-topics", {}))[0]).toBe(503)
+	expect(hasWrittenInspectionTopic()).toBe(false)
+})
+
+// a user on the plan with Topics and repositories left, a public repository, and a start that passes
+beforeEach(() => {
+	userId = `inspector-${crypto.randomUUID()}`
+	repository = SHOP_REPOSITORY
+	tree = SHOP_TREE
+	readerCalls = []
+	duplicateRows = []
+	failingInsertTable = null
+	spyOn(githubRepositoryReader, "createGitHubRepositoryReader").mockImplementation(toFakeReader)
+
+	// the pool: the duplicate check, the inspections row's id, and an insert that fails for a test that asks
+	sentQueries = stubConnectionPool(({ text }) => {
+		if (failingInsertTable && text.startsWith(`insert into "${failingInsertTable}"`)) {
+			throw Object.assign(new Error("duplicate key value"), { code: "23505" })
+		}
+
+		// the duplicate check's rows, and the inspections row's id
+		if (text.startsWith('select "topic_id" from "topic_repositories"')) {
+			return duplicateRows
+		}
+		return text.startsWith('insert into "inspections"') ? [["inspection-1"]] : []
+	})
+
+	// the gate, the limits, and the start's refusals pass, and the start starts
+	gateSpy = spyOn(authorization, "isAllowed").mockResolvedValue(true)
+	topicsRemainingSpy = spyOn(authorization, "topicsRemaining").mockResolvedValue(3)
+	repositoryLimitSpy = spyOn(authorization, "isOverRepositoryLimit").mockResolvedValue(false)
+	startCheckSpy = spyOn(startInspectionModule, "checkInspectionStart").mockResolvedValue(null)
+	reserveSpy = spyOn(startInspectionModule, "reserveAndStartInspection").mockResolvedValue({
+		status: "started",
+		inspectionId: "inspection-1",
+	})
+	spyOn(topicImageRenders, "startTopicImageRender").mockResolvedValue(undefined as never)
+})
+
+// put the pool and the spies back
+afterEach(() => {
+	restoreConnectionPool()
+	mock.restore()
+})
+
+// a preview or a create by the user, and its status and body
+async function postInspectionTopic(
+	path: "/inspection-topics" | "/inspection-topics/preview",
+	payload: Record<string, unknown>,
+): Promise<[number, unknown]> {
+	const response = await toSignedInApp(inspectionsRoute, userId).request(path, {
+		method: "POST",
+		headers: { "content-type": "application/json" },
+		body: JSON.stringify({ repositoryUrl: REPOSITORY_URL, inspectionKind: "performance", ...payload }),
+	})
+	return [response.status, await response.json()]
+}
+
+// whether a query wrote a Topic, a Topic Repository, or an Inspection
+function hasWrittenInspectionTopic(): boolean {
+	const writtenTables = ['insert into "topics"', 'insert into "topic_repositories"', 'insert into "inspections"']
+	return sentQueries.some((sentQuery) => writtenTables.some((writtenTable) => sentQuery.text.startsWith(writtenTable)))
+}
+
+test("a visitor, a user without the plan, and a url not on GitHub send no request to GitHub", async () => {
+	// a visitor is unauthorized
+	const visitorResponse = await inspectionsRoute.request("/inspection-topics/preview", {
+		method: "POST",
+		headers: { "content-type": "application/json" },
+		body: JSON.stringify({ repositoryUrl: REPOSITORY_URL, inspectionKind: "performance" }),
+	})
+	expect(visitorResponse.status).toBe(401)
+
+	// a user who fails inspection:create, and a url on another host
+	gateSpy.mockResolvedValue(false)
+	expect(await postInspectionTopic("/inspection-topics", {})).toEqual([403, { refusal: "planWithoutInspections" }])
+	expect(gateSpy).toHaveBeenCalledWith(userId, "inspection:create")
+	gateSpy.mockResolvedValue(true)
+	expect(await postInspectionTopic("/inspection-topics", { repositoryUrl: "https://gitlab.com/acme/shop" })).toEqual([
+		422,
+		{ refusal: "notGitHubRepositoryUrl" },
+	])
+
+	// an unknown inspection kind fails the payload
+	expect((await postInspectionTopic("/inspection-topics", { inspectionKind: "security" }))[0]).toBe(400)
+	expect(readerCalls).toEqual([])
+	expect(hasWrittenInspectionTopic()).toBe(false)
+})
+
+test("a preview returns the repository, its modules, and the estimate of what is picked, and writes nothing", async () => {
+	// the whole repository: 14,800,000 bytes, about $181.60, with the repository's name as the title
+	const shopModules = [
+		{ path: "apps/api", inspectableBytes: 3_000_000 },
+		{ path: "apps/web", inspectableBytes: 11_800_000 },
+	]
+	expect(await postInspectionTopic("/inspection-topics/preview", {})).toEqual([
+		200,
+		{
+			githubOwner: "acme",
+			githubName: "shop",
+			topicName: "Shop Performance",
+			modules: shopModules,
+			inspectableBytes: 14_800_000,
+			estimateCents: 18160,
+		},
+	])
+
+	// a name with dashes and underscores reads as capitalized words
+	repository = { ...SHOP_REPOSITORY, githubName: "bean-market_v2" }
+	const [, beanMarketPreview] = await postInspectionTopic("/inspection-topics/preview", {})
+	expect(beanMarketPreview).toMatchObject({ topicName: "Bean Market V2 Performance" })
+	repository = SHOP_REPOSITORY
+
+	// apps/api alone: 3,000,000 bytes, about $40.00
+	const [, apiPreview] = await postInspectionTopic("/inspection-topics/preview", { modulePaths: ["apps/api"] })
+	expect(apiPreview).toMatchObject({ inspectableBytes: 3_000_000, estimateCents: 4000 })
+
+	// the start gate saw that estimate as a creation's, and nothing was written, reserved, or started
+	expect(startCheckSpy).toHaveBeenLastCalledWith({
+		ownerId: userId,
+		trigger: "creation",
+		inspectionKind: "performance",
+		estimateCents: 4000,
+		isRepositoryPaused: false,
+	})
+	expect(hasWrittenInspectionTopic()).toBe(false)
+	expect(reserveSpy).not.toHaveBeenCalled()
+})
+
+test("each refusal is named with its status, the preview refuses what the create refuses, and nothing is written", async () => {
+	// each refusal's setup and its status and body
+	const refusalCases: { setUp: () => void; payload?: Record<string, unknown>; status: number; body: unknown }[] = [
+		{ setUp: () => topicsRemainingSpy.mockResolvedValue(0), status: 403, body: { refusal: "overTopicLimit" } },
+		{
+			setUp: () => {
+				repository = new RepositoryReadError("notFound", "not found")
+			},
+			status: 422,
+			body: { refusal: "notFound" },
+		},
+		{
+			setUp: () => {
+				repository = { ...SHOP_REPOSITORY, visibility: "private" }
+			},
+			status: 422,
+			body: { refusal: "notPublic" },
+		},
+		{
+			setUp: () => {
+				repository = { ...SHOP_REPOSITORY, isArchived: true }
+			},
+			status: 422,
+			body: { refusal: "archived" },
+		},
+		{ setUp: () => repositoryLimitSpy.mockResolvedValue(true), status: 403, body: { refusal: "overRepositoryLimit" } },
+		{
+			setUp: () => {
+				duplicateRows = [["topic-0"]]
+			},
+			status: 409,
+			body: { refusal: "duplicate" },
+		},
+		{
+			setUp: () => {
+				tree = [...SHOP_TREE, { path: "data/archive.bin", size: 1_100_000_000 }]
+			},
+			status: 422,
+			body: { refusal: "overTreeLimit" },
+		},
+		{ setUp: () => {}, payload: { modulePaths: ["apps/admin"] }, status: 422, body: { refusal: "unknownModulePath" } },
+		{
+			setUp: () => {
+				tree = [...toFolderFiles("apps/api", 3_000_000), ...toFolderFiles("apps/web", 41_000_000)]
+			},
+			payload: { modulePaths: ["apps/web"] },
+			status: 422,
+			body: { refusal: "overSizeLimit" },
+		},
+	]
+
+	// the first Inspection's start refusals
+	refusalCases.push(
+		...(
+			[
+				[{ status: "refused", refusal: "budgetSpent" }, 402, { refusal: "budgetSpent" }],
+				[{ status: "refused", refusal: "short", shortCents: 50 }, 402, { refusal: "short", shortCents: 50 }],
+				[{ status: "refused", refusal: "switchedOff" }, 503, { refusal: "paused" }],
+			] as const
+		).map(([startRefusal, status, body]) => ({
+			setUp: () => startCheckSpy.mockResolvedValue(startRefusal),
+			status,
+			body,
+		})),
+	)
+
+	// the preview and the create each refuse it, and neither writes
+	for (const refusalCase of refusalCases) {
+		refusalCase.setUp()
+		const payload = refusalCase.payload ?? {}
+		expect(await postInspectionTopic("/inspection-topics/preview", payload)).toEqual([
+			refusalCase.status,
+			refusalCase.body,
+		])
+		expect(await postInspectionTopic("/inspection-topics", payload)).toEqual([refusalCase.status, refusalCase.body])
+		expect(hasWrittenInspectionTopic()).toBe(false)
+
+		// back to a request that passes
+		repository = SHOP_REPOSITORY
+		tree = SHOP_TREE
+		duplicateRows = []
+		topicsRemainingSpy.mockResolvedValue(3)
+		repositoryLimitSpy.mockResolvedValue(false)
+		startCheckSpy.mockResolvedValue(null)
+	}
+
+	// no refusal reserved or started anything
+	expect(reserveSpy).not.toHaveBeenCalled()
+})
+
+test("a repository over the limit with no pick is refused with its modules, so the dialog opens the picker", async () => {
+	// 60,000,000 measured bytes and no module picked
+	tree = [...toFolderFiles("apps/api", 3_000_000), ...toFolderFiles("apps/web", 57_000_000)]
+	expect(await postInspectionTopic("/inspection-topics/preview", {})).toEqual([
+		422,
+		{
+			refusal: "overSizeLimit",
+			modules: [
+				{ path: "apps/api", inspectableBytes: 3_000_000 },
+				{ path: "apps/web", inspectableBytes: 57_000_000 },
+			],
+			inspectableBytes: 60_000_000,
+		},
+	])
+
+	// a pick at or under the limit passes
+	expect((await postInspectionTopic("/inspection-topics/preview", { modulePaths: ["apps/api"] }))[0]).toBe(200)
+})
+
+test("a create with a title and tags writes them in place of the default title", async () => {
+	const [status] = await postInspectionTopic("/inspection-topics", { name: " Shop speed ", tags: ["perf"] })
+	expect(status).toBe(200)
+	const topicInsert = sentQueries.find((sentQuery) => sentQuery.text.startsWith('insert into "topics"'))
+	expect(topicInsert?.values).toEqual(expect.arrayContaining(["Shop speed", '{"perf"}']))
+	expect(topicInsert?.values).not.toContain("Shop Performance")
+})
+
+test("a create writes the Topic, its Topic Repository, and its first Inspection together, then starts it", async () => {
+	// the create, with the picked paths out of order and repeated
+	const [status, body] = await postInspectionTopic("/inspection-topics", {
+		modulePaths: ["apps/web", "apps/api", "apps/web"],
+	})
+	expect(status).toBe(200)
+	expect(body).toEqual({ topicId: expect.any(String), inspectionId: "inspection-1" })
+
+	// the Topic: private, its podcast on, the default name, and the inspection kind
+	const topicInsert = sentQueries.find((sentQuery) => sentQuery.text.startsWith('insert into "topics"'))
+	expect(topicInsert?.values).toEqual(expect.arrayContaining(["Shop Performance", "private", "performance"]))
+	expect(topicInsert?.values).toContain(
+		"A Performance inspection of the GitHub repository acme/shop. The repository describes itself as: A shop",
+	)
+
+	// the Topic Repository with the sorted module paths and their measured size
+	const repositoryInsert = sentQueries.find((sentQuery) =>
+		sentQuery.text.startsWith('insert into "topic_repositories"'),
+	)
+	expect(repositoryInsert?.values).toEqual(expect.arrayContaining([42, "acme", "shop", "main", "public", 14_800_000]))
+	expect(repositoryInsert?.values).toContain('{"apps/api","apps/web"}')
+
+	// the first Inspection's running row as a creation, then its reservation and workflow at the estimate
+	const inspectionInsert = sentQueries.find((sentQuery) => sentQuery.text.startsWith('insert into "inspections"'))
+	expect(inspectionInsert?.values).toEqual(expect.arrayContaining(["creation", "running", userId]))
+	expect(reserveSpy).toHaveBeenCalledWith({
+		inspectionId: "inspection-1",
+		topicId: (body as { topicId: string }).topicId,
+		ownerId: userId,
+		inspectionKind: "performance",
+		estimateCents: 18160,
+	})
+
+	// no Source and no Scan
+	const writesSourceOrScan = sentQueries.some(
+		(sentQuery) =>
+			sentQuery.text.startsWith('insert into "sources"') || sentQuery.text.startsWith('insert into "scans"'),
+	)
+	expect(writesSourceOrScan).toBe(false)
+})
+
+test("a duplicate that raced past the check is refused at the unique index", async () => {
+	failingInsertTable = "topic_repositories"
+	expect(await postInspectionTopic("/inspection-topics", {})).toEqual([409, { refusal: "duplicate" }])
+	expect(reserveSpy).not.toHaveBeenCalled()
+})

@@ -3,20 +3,20 @@
 import type { TopicDraft, UpdateTopicPayload } from "@carlnotes/contracts/topicPayloads"
 import { type DbTransaction, db } from "@carlnotes/db"
 import { assertPersonalSourcesConverted, lockPersonalSourcesTopic } from "@carlnotes/db/personalSourcesLocks"
-import { releaseTopicProfileOrders } from "@carlnotes/db/profileOrder"
+import { topicRepositories } from "@carlnotes/db/schema/inspections"
 import { invites } from "@carlnotes/db/schema/invites"
 import { scans } from "@carlnotes/db/schema/scans"
 import { sources, subscriptions, topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
-import { clearUnseenCommentMentions, loadTopicMentionedUserIds } from "@carlnotes/db/unseenCommentMentions"
+import { type ReleasedTopicFeaturedOrders, releaseTopicFeaturedOrders } from "@carlnotes/db/topicFeaturedOrders"
 import { addViewer } from "@carlnotes/db/viewerCounts"
 import { topicImageModel } from "@carlnotes/models/topicImageModel"
-import { rebuildTopicDashboards } from "@carlnotes/pipeline/dashboardRebuild"
 import {
 	redrawUnpublishedImageFiles,
 	unpublishTopicUncheckedImages,
 } from "@carlnotes/pipeline/publishedUncheckedImages"
 import { startTopicImageRender } from "@carlnotes/pipeline/topicImages/topicImageRenders"
+import { notifyIndexNowOfTopicChange, refreshChangedTopic } from "@carlnotes/pipeline/topicIndexing"
 import type { UncheckedImageHashSubject } from "@carlnotes/pipeline/uncheckedImages"
 import { trackEvent } from "@carlnotes/server/analytics"
 import { reportError } from "@carlnotes/server/monitoring"
@@ -26,8 +26,13 @@ import { isAllowed, topicsRemaining } from "../authorization"
 import type { AnalyticsProperties } from "../currentUser"
 import { startInviteEmails } from "../invite/emails"
 import { checkTopicInvitees } from "../invite/userInvites"
-import { clearVisitorTopicCaches } from "./feedCaches"
-import { releaseHomeOrder } from "./homeOrder"
+import {
+	checkInspectionTopicEdit,
+	type InspectionTopicRejection,
+	isInspectionTopicUpdateChange,
+	isVisibilityLockedByPause,
+	type RepositoryUnavailableRejection,
+} from "./inspectionTopicEdits"
 import { type PromptVersionOrigin, savePromptVersion } from "./promptVersions"
 import {
 	attachDraftTeam,
@@ -46,11 +51,6 @@ import {
 	readUsedTopicDraft,
 	type TopicDraftConfirmationRecord,
 } from "./topicDraftConfirmationRecords"
-
-import { notifyIndexNowOfTopicChange, saveTopicVectorsOnVisibilityChange } from "./topicIndexing"
-
-export { saveTopicVectorsReportingFailure } from "./topicIndexing"
-export { notifyIndexNowOfTopicChange, saveTopicVectorsOnVisibilityChange }
 
 // both creation and editing enforce the same frequency, invitation, and content checks
 type TopicSaveRejection =
@@ -72,6 +72,8 @@ export type UpdateTopicResult =
 	| { status: "saved" }
 	| { status: "forbidden" }
 	| { status: "missing" }
+	| InspectionTopicRejection
+	| RepositoryUnavailableRejection
 	| TopicSaveRejection
 
 // a save stopped by its invitee list: a recipient who is not accepting invites, or the sender's invite limit
@@ -272,6 +274,15 @@ export async function updateTopic(
 		return { status: "forbidden" }
 	}
 
+	const rejection = await checkInspectionTopicEdit(
+		topic,
+		payload.visibility,
+		isInspectionTopicUpdateChange(topic, payload),
+	)
+	if (rejection) {
+		return rejection
+	}
+
 	// an edit moving the topic onto a daily frequency takes a slot from the owner who funds its scans
 	const dailyFrequency = await authorizeNewDailyTopic(topic.ownerId, payload, topic.frequency)
 	if (dailyFrequency) {
@@ -323,14 +334,18 @@ export async function updateTopic(
 	}
 	const { podcastNames } = resolvedSources
 	// whether the visibility change released the topic's home order inside the transaction
-	let isHomeOrderReleased = false
-	let releasedProfileUserIds: string[] = []
+	let releasedFeaturedOrders: ReleasedTopicFeaturedOrders = { isHomeOrderReleased: false, releasedProfileUserIds: [] }
 	// the subjects whose unchecked image the visibility change unpublished
 	let uncheckedImageSubjects: UncheckedImageHashSubject[] = []
+	const needsConvertedSources =
+		visibility !== "private" || inviteeCheck.newInvites.length > 0 || inviteeCheck.reinvitedEmails.length > 0
 	const removedSourceKinds = await db.transaction(async (transaction) => {
 		// serialize confirmation with publication and invitation reconciliation
 		await lockPersonalSourcesTopic(transaction, topicId)
-		if (visibility !== "private" || inviteeCheck.newInvites.length > 0 || inviteeCheck.reinvitedEmails.length > 0) {
+		if (await isVisibilityLockedByPause(topic, visibility, transaction)) {
+			return null
+		}
+		if (needsConvertedSources) {
 			await assertPersonalSourcesConverted(transaction, topicId)
 		}
 
@@ -353,14 +368,16 @@ export async function updateTopic(
 			})
 			.where(eq(topics.id, topicId))
 
+		// an inspection Topic's week of the month, which its Topic Repository keeps
+		await writeScheduledWeekOfMonth(transaction, topic, payload)
+
 		// save a prompt version when the prompt changed
 		await savePromptVersion(transaction, { topicId, prompt, userId, origin: "editor", previousPrompt: topic.prompt })
 
 		// only a public topic can be featured, so changing the visibility from public drops it from the home topics and
 		// from its owner's featured profile items
 		if (visibility !== "public") {
-			isHomeOrderReleased = await releaseHomeOrder(topicId, transaction)
-			releasedProfileUserIds = await releaseTopicProfileOrders(topicId, transaction)
+			releasedFeaturedOrders = await releaseTopicFeaturedOrders(topicId, transaction)
 		}
 
 		// drop the removed emails. only invites naming an address are reconciled, and a declined row stays for reputation
@@ -401,35 +418,23 @@ export async function updateTopic(
 			podcastNames,
 		})
 	})
+	if (removedSourceKinds === null) {
+		return { status: "repositoryUnavailable" }
+	}
 
 	// draw again what was drawn from an image that went back to its uploader
 	await redrawUnpublishedImageFiles(topicId, uncheckedImageSubjects)
 
-	// drop the topic's cached visitor copies, and purge its pages, and its image files if it left the public set, from
-	// the edge
-	await clearVisitorTopicCaches({
-		topicId,
-		ownerId: topic.ownerId,
-		visibility,
-		previousVisibility: topic.visibility,
-		isHomeOrderReleased,
-		releasedProfileUserIds,
+	// refresh what the save left stale: the cached copies, the edge, the mentions, the Dashboards, IndexNow, and the
+	// vectors
+	await refreshChangedTopic({
+		savedTopic: { id: topicId, name, visibility },
+		previousTopic: topic,
+		...releasedFeaturedOrders,
 	})
-
-	// a changed visibility changes who may read the topic's comments and see it on a Dashboard, so clear the cached
-	// mentions of its mentioned users and rebuild its Dashboards
-	if (visibility !== topic.visibility) {
-		await clearUnseenCommentMentions(await loadTopicMentionedUserIds(topicId))
-		await rebuildTopicDashboards(topic)
-	}
 
 	// check whatever url Sources this edit added, now that the rows are committed
 	startPendingSourceScreens(topicId)
-
-	// tell IndexNow if the save made the topic public or changed its url, and save its vectors again if its visibility
-	// changed
-	notifyIndexNowOfTopicChange({ savedTopic: { id: topicId, name, visibility }, previousTopic: topic })
-	await saveTopicVectorsOnVisibilityChange({ topicId, visibility, previousVisibility: topic.visibility })
 
 	// email only the newly added invites. a re-invited decliner counts as newly invited
 	startInviteEmails({ id: topicId, name, ownerId: topic.ownerId }, [
@@ -453,6 +458,23 @@ export async function updateTopic(
 		trackEvent("source_removed", userId, { ...topicProperties, sourceType: removedSourceKind, origin: "editor" })
 	}
 	return { status: "saved" }
+}
+
+// write an inspection Topic's week of the month to its Topic Repository, where a Topic that runs Scans has none
+async function writeScheduledWeekOfMonth(
+	transaction: DbTransaction,
+	topic: typeof topics.$inferSelect,
+	payload: UpdateTopicPayload,
+): Promise<void> {
+	if (!(topic.inspectionKind && payload.scheduledWeekOfMonth)) {
+		return
+	}
+
+	// the week on the Topic Repository's row
+	await transaction
+		.update(topicRepositories)
+		.set({ scheduledWeekOfMonth: payload.scheduledWeekOfMonth })
+		.where(eq(topicRepositories.topicId, topic.id))
 }
 
 // the names of the payload's fields that differ from the row. the row's time has seconds the payload's does not

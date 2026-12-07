@@ -7,6 +7,7 @@ import { suggestSourcesPayload, updateTopicPayload } from "@carlnotes/contracts/
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { incrementDaySuggestionCount } from "@carlnotes/db/quotas"
 import { cacheJson } from "@carlnotes/db/redis"
+import { TOPIC_PAGE_KEY_PREFIX } from "@carlnotes/db/topicFeedCaches"
 import { loadOrProvisionUserLiteLLMKey } from "@carlnotes/models/litellm"
 import { suggestSources } from "@carlnotes/pipeline/suggest"
 import { trackEvent } from "@carlnotes/server/analytics"
@@ -20,8 +21,8 @@ import { toTermsOutdatedRejection } from "../termsAcceptance"
 import { removeTopicSource } from "../tool/topicSourceTools"
 import { loadViewableTopic } from "./accessibleFindings"
 import { deleteTopic } from "./deleteTopic"
-import { TOPIC_PAGE_KEY_PREFIX } from "./feedCaches"
 import { loadTopicGateResponse } from "./helpers"
+import { INSPECTION_TOPIC_EDIT_REFUSAL, REPOSITORY_UNAVAILABLE_VISIBILITY_REFUSAL } from "./inspectionTopicEdits"
 import { loadRelatedTopics } from "./relatedTopics"
 import { toYoutubeSourceRejectionMessage } from "./saveHelpers"
 import { createTopic, updateTopic } from "./saveTopic"
@@ -236,6 +237,14 @@ export const topicsRoute = new Hono<AppEnv>()
 		if (updateTopicResult.status === "inviteLimit") {
 			return context.json({ error: "daily invite limit reached" }, 429)
 		}
+		// a change to what code sets on an inspection Topic is a conflict
+		if (updateTopicResult.status === "inspectionTopic") {
+			return context.json({ error: INSPECTION_TOPIC_EDIT_REFUSAL }, 409)
+		}
+		// a visibility change while the repository is paused as unavailable is a conflict
+		if (updateTopicResult.status === "repositoryUnavailable") {
+			return context.json({ error: REPOSITORY_UNAVAILABLE_VISIBILITY_REFUSAL }, 409)
+		}
 		// a YouTube value that names no YouTube channel or playlist, or one YouTube did not respond to, is rejected in
 		// words the editor shows
 		if (updateTopicResult.status === "youtubeSourceUnresolved") {
@@ -277,6 +286,9 @@ export const topicsRoute = new Hono<AppEnv>()
 				return context.json({ error: "not found" }, 404)
 			case "forbidden":
 				return context.json({ error: "forbidden" }, 403)
+			// an inspection Topic has no Sources to remove
+			case "inspectionTopic":
+				return context.json({ error: INSPECTION_TOPIC_EDIT_REFUSAL }, 409)
 			// a rule that keeps the Source is a 409 that names the rule
 			default:
 				return context.json({ error: removeTopicSourceResult.status }, 409)

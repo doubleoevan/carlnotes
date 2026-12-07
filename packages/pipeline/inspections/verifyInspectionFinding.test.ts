@@ -1,0 +1,135 @@
+// verification tests: a report that passes, a top-level report, the fingerprint of a moved finding, a repeat report,
+// and each refusal with a reason the model can correct
+import { describe, expect, test } from "bun:test"
+import { MODULE_SYMBOL_NAME } from "@carlnotes/contracts/inspections"
+import { toPassFindings, type VerifiedInspectionFinding, verifyInspectionFinding } from "./verifyInspectionFinding"
+
+// a file of 300 lines with the method on line 45 and a top-level read on line 5
+const ORDERS_FILE_LINES = Array.from({ length: 300 }, (_, i) => `const value${i + 1} = ${i + 1}`)
+ORDERS_FILE_LINES[4] = "const template = readFileSync('page.html')"
+ORDERS_FILE_LINES[44] = "async listOrders() {"
+
+// the snapshot of the tests
+const SNAPSHOT_FILES = new Map([["src/orders.ts", `${ORDERS_FILE_LINES.join("\n")}\n`]])
+
+// a report that passes every check
+const REPORT = {
+	filePath: "src/orders.ts",
+	symbolName: "OrderService.listOrders",
+	findingType: "nPlusOneQuery",
+	startLine: 40,
+	endLine: 62,
+	focusLine: 51,
+	mechanism: "Each order loads its customer with one query inside the loop.",
+	fix: "Load every customer of the page in one query before the loop.",
+	impact: "high",
+	severity: "critical",
+	isOnHotPath: true,
+	subject: "databaseQueries",
+	fixEffort: "small",
+}
+
+// a top-level report that passes every check
+const MODULE_REPORT = {
+	...REPORT,
+	symbolName: MODULE_SYMBOL_NAME,
+	findingType: "synchronousIoOnHotPath",
+	startLine: 3,
+	endLine: 9,
+	focusLine: 5,
+}
+
+// verify a report against a snapshot
+function verify(
+	report: Record<string, unknown>,
+	snapshotFiles: Map<string, string> = SNAPSHOT_FILES,
+): ReturnType<typeof verifyInspectionFinding> {
+	return verifyInspectionFinding({ inspectionKind: "performance", report, snapshotFiles })
+}
+
+// verify a report that has to pass, and return its finding
+function toVerifiedFinding(
+	report: Record<string, unknown>,
+	snapshotFiles: Map<string, string> = SNAPSHOT_FILES,
+): VerifiedInspectionFinding {
+	const verification = verify(report, snapshotFiles)
+	if (verification.status !== "verified") {
+		throw new Error(`the report was refused: ${verification.reason}`)
+	}
+	return verification.finding
+}
+
+describe("a verified report", () => {
+	// a report inside the file with the symbol in its lines passes, with no sketch as null
+	test("accepts a report whose symbol is in its lines", () => {
+		const finding = toVerifiedFinding(REPORT)
+		expect(finding).toMatchObject({ ...REPORT, fixSketch: null })
+		expect(finding.fingerprint).toMatch(/^[0-9a-f]{64}$/)
+	})
+
+	// the same finding ten lines lower, after ten lines added above it, has the same fingerprint
+	test("gives a finding ten lines lower the same fingerprint", () => {
+		const addedLines = Array.from({ length: 10 }, (_, i) => `const added${i} = ${i}`)
+		const movedSnapshotFiles = new Map([["src/orders.ts", [...addedLines, ...ORDERS_FILE_LINES].join("\n")]])
+		const movedReport = { ...REPORT, startLine: 50, endLine: 72, focusLine: 61 }
+		const movedFinding = toVerifiedFinding(movedReport, movedSnapshotFiles)
+		expect(movedFinding.fingerprint).toBe(toVerifiedFinding(REPORT).fingerprint)
+	})
+
+	// a top-level report is verified by its file, its range, and its focus line alone
+	test("accepts a top-level report with no name in its lines", () => {
+		expect(verify({ ...MODULE_REPORT, startLine: 10, endLine: 20, focusLine: 12 }).status).toBe("verified")
+	})
+
+	// a sketch of 12 lines passes
+	test("accepts a fix sketch of 12 lines", () => {
+		const fixSketch = Array.from({ length: 12 }, (_, i) => `line ${i}`).join("\n")
+		expect(toVerifiedFinding({ ...REPORT, fixSketch }).fixSketch).toBe(fixSketch)
+	})
+
+	// a repeat report of a fingerprint replaces the first report's fields, and another type stays beside it
+	test("leaves one finding with the later fields for a repeat report", () => {
+		const firstFinding = toVerifiedFinding(MODULE_REPORT)
+		const widenedFinding = toVerifiedFinding({ ...MODULE_REPORT, endLine: 34 })
+		const otherTypeFinding = toVerifiedFinding({ ...MODULE_REPORT, findingType: "unboundedFanOut" })
+		expect(toPassFindings([firstFinding, otherTypeFinding, widenedFinding])).toEqual([widenedFinding, otherTypeFinding])
+	})
+})
+
+describe("a refused report", () => {
+	// each refused report and a word its reason names
+	const refusedReports: [string, Record<string, unknown>, string][] = [
+		["a missing field", { ...REPORT, symbolName: undefined }, "symbolName"],
+		["a finding type outside the kind's four", { ...REPORT, findingType: "hardToFollow" }, "unboundedFanOut"],
+		["a missing file", { ...REPORT, filePath: "src/missing.ts" }, "src/missing.ts"],
+		["a range past the file's end", { ...REPORT, startLine: 290, endLine: 320, focusLine: 300 }, "300 lines"],
+		["a range over 200 lines", { ...REPORT, startLine: 1, endLine: 240, focusLine: 45 }, "200 lines"],
+		["a focus line outside the range", { ...REPORT, focusLine: 70 }, "focusLine 70"],
+		["a symbol absent from its lines", { ...REPORT, startLine: 50, endLine: 62 }, "OrderService.listOrders"],
+		["a mechanism over 300 characters", { ...REPORT, mechanism: "x".repeat(340) }, "mechanism"],
+		["a fix over 1,000 characters", { ...REPORT, fix: "x".repeat(1_400) }, "fix"],
+		["a fix sketch over 15 lines", { ...REPORT, fixSketch: "line\n".repeat(22) }, "fixSketch"],
+		["a top-level focus line outside its range", { ...MODULE_REPORT, focusLine: 14 }, "focusLine 14"],
+	]
+	for (const [caseName, report, reasonWord] of refusedReports) {
+		test(`refuses ${caseName}`, () => {
+			const verification = verify(report)
+			expect(verification).toMatchObject({ status: "refused", reason: expect.stringContaining(reasonWord) })
+		})
+	}
+
+	// a longer name that holds the segment is no whole word
+	test("refuses a symbol that appears only inside a longer name", () => {
+		const fileText = "function listOrdersByDay() {\n\treturn db.query()\n}\n"
+		const snapshotFiles = new Map([["src/days.ts", fileText]])
+		const report = {
+			...REPORT,
+			filePath: "src/days.ts",
+			startLine: 1,
+			endLine: 3,
+			focusLine: 2,
+			symbolName: "listOrders",
+		}
+		expect(verifyInspectionFinding({ inspectionKind: "performance", report, snapshotFiles }).status).toBe("refused")
+	})
+})

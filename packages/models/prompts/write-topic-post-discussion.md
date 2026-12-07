@@ -2,7 +2,7 @@
 title: Topic post discussion
 version: 2
 model tier: premium
-description: Writes the short two-host conversation about one published topic post, recorded as its Coffee Break Discussion.
+description: Writes the short two-host conversation about one published topic post, recorded as its Coffee Break Recap.
 updated: 2026-11-15
 ---
 

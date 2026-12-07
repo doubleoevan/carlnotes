@@ -99,6 +99,17 @@ export function toKnownDayOfWeek(dayOfWeek: string): DayOfWeek {
 	return toKnownValue(daysOfWeek, dayOfWeek, "monday")
 }
 
+// which of a UTC month's scheduled weekdays a monthly Inspection starts on
+export const weeksOfMonth = ["first", "second", "third", "last"] as const
+export type WeekOfMonth = (typeof weeksOfMonth)[number]
+
+/**
+ * Returns a week of the month the editor can offer: the value itself, or first for an unknown or absent value.
+ */
+export function toKnownWeekOfMonth(weekOfMonth: string | undefined): WeekOfMonth {
+	return toKnownValue(weeksOfMonth, weekOfMonth ?? "first", "first")
+}
+
 // the value if the list names it, else the fallback
 function toKnownValue<Value extends string>(values: readonly Value[], value: string, fallback: Value): Value {
 	return values.includes(value as Value) ? (value as Value) : fallback
@@ -107,6 +118,8 @@ export const scanStatuses = ["running", "succeeded", "failed"] as const
 // a podcast episode's status. recording until it publishes or fails,
 // and removed once its topic's owner or an admin removes it
 export const podcastEpisodeStatuses = ["recording", "published", "failed", "removed"] as const
+// what started a podcast episode: a Scan, or an Inspection
+export const podcastEpisodeKinds = ["scan", "inspection"] as const
 // a podcast episode film's status. rendering until it is ready or fails
 export const topicVideoStatuses = ["rendering", "ready", "failed"] as const
 // who speaks a turn of a podcast episode, and who answers a question asked from the podcast player
@@ -163,16 +176,19 @@ export function isPaidPlan(plan: string | null | undefined): plan is PaidPlan {
 	return Boolean(plan) && plan !== "free"
 }
 
-/**
- * Whether a plan is the premium one.
- */
-export function isPremiumPlan(plan: string | null | undefined): boolean {
-	return plan === "premium"
-}
 // who may send an invite to a user: everyone, only connected senders, or nobody at all
 export const inviteAccesses = ["anyone", "connected", "nobody"] as const
 // the billing plans. every user starts on free
-export const plans = ["free", "plus", "premium"] as const
+export const plans = ["free", "plus", "premium", "enterprise"] as const
+// the paid plans, every plan but free, which Stripe Checkout sells
+type PaidPlanValue = Exclude<(typeof plans)[number], "free">
+export const paidPlans = plans.filter((plan): plan is PaidPlanValue => plan !== "free") as [
+	PaidPlanValue,
+	...PaidPlanValue[],
+]
+// what a Health Code Inspection reads a repository for. each kind names its own model, finding types, and cadence
+export const inspectionKinds = ["performance"] as const
+export type InspectionKind = (typeof inspectionKinds)[number]
 // how often a subscription bills
 export const billingIntervals = ["monthly", "yearly"] as const
 // who bills a subscription: Stripe on the web, or the App Store or Google Play in the app

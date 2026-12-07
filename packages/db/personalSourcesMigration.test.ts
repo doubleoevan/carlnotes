@@ -11,8 +11,8 @@ import { topics } from "./schema/topics"
 let restoreEnvSettings: () => void
 const activation = "2026-11-02T12:00:00.000Z"
 beforeEach(() => {
-	restoreEnvSettings = saveEnvSettings(["CHAT_TEXT_KEY", "PERSONAL_SOURCES_RECEIVING_ENABLED"])
-	Bun.env.CHAT_TEXT_KEY = Buffer.alloc(32, 8).toString("base64")
+	restoreEnvSettings = saveEnvSettings(["ENCRYPTION_KEYS", "PERSONAL_SOURCES_RECEIVING_ENABLED"])
+	Bun.env.ENCRYPTION_KEYS = `1:${Buffer.alloc(32, 8).toString("base64")}`
 })
 afterEach(() => {
 	restoreConnectionPool()
@@ -57,7 +57,7 @@ test("conversion encrypts both legacy fields before clearing them, covers overla
 	expect(
 		snapshots.flatMap((query) =>
 			query.values
-				.filter((value) => typeof value === "string" && value.startsWith("enc1:"))
+				.filter((value) => typeof value === "string" && value.startsWith("enc2:"))
 				.map((value) => decryptPrivateText(String(value))),
 		),
 	).toEqual(["Private finding canary", "Private report canary"])
@@ -74,7 +74,7 @@ test("conversion encrypts both legacy fields before clearing them, covers overla
 })
 
 test("missing encryption cannot release the publication guard or clear a public field", async () => {
-	Bun.env.CHAT_TEXT_KEY = ""
+	Bun.env.ENCRYPTION_KEYS = ""
 	const queries = stubLegacyRows()
 	await expect(migratePersonalSourcesPrivacy()).rejects.toThrow()
 	expect(queries.some((query) => query.text.startsWith('update "findings"'))).toBe(false)

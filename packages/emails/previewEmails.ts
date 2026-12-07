@@ -6,6 +6,8 @@ import { SITE_URL } from "@carlnotes/contracts/site"
 import { render } from "@react-email/render"
 import { createElement, type ReactElement } from "react"
 import AuthEmail from "./auth-email"
+import InspectionEmail from "./inspection-email"
+import InspectionNoticeEmail, { type InspectionNotice } from "./inspection-notice-email"
 import ManualScanEmail from "./manual-scan-email"
 import NotificationsEmail from "./notifications-email"
 import PersonalSourcesEmail, { type PersonalSourcesEmailProps } from "./personal-sources-email"
@@ -19,6 +21,8 @@ const previewRoot = join(tmpdir(), `carlnotes-email-previews-${Bun.hash(process.
 await mkdir(previewRoot, { recursive: true })
 const previews: [string, ReactElement][] = [
 	["auth-email", createElement(AuthEmail, AuthEmail.PreviewProps)],
+	["inspection-email", createElement(InspectionEmail, InspectionEmail.PreviewProps)],
+	...toInspectionNoticeEmailPreviews(),
 	["manual-scan-email", createElement(ManualScanEmail, ManualScanEmail.PreviewProps)],
 	["notifications-email", createElement(NotificationsEmail, NotificationsEmail.PreviewProps)],
 	["report-email", createElement(ReportEmail, ReportEmail.PreviewProps)],
@@ -92,6 +96,20 @@ function toPersonalSourcesEmailPreviews(): [string, ReactElement][] {
 	return replies.map(([name, reply]) => [
 		name,
 		createElement(PersonalSourcesEmail, { reply, receivingAddress: "carl@example.com", appUrl: SITE_URL }),
+	])
+}
+
+// each inspection notice renders the production component with synthetic data
+function toInspectionNoticeEmailPreviews(): [string, ReactElement][] {
+	const notices: [string, InspectionNotice][] = [
+		["inspection-notice-archived-email", { noticeKind: "archived" }],
+		["inspection-notice-unavailable-email", { noticeKind: "unavailable" }],
+		["inspection-notice-oversized-email", InspectionNoticeEmail.PreviewProps.notice],
+		["inspection-notice-budget-email", { noticeKind: "budgetSkipped" }],
+	]
+	return notices.map(([name, notice]) => [
+		name,
+		createElement(InspectionNoticeEmail, { ...InspectionNoticeEmail.PreviewProps, notice }),
 	])
 }
 

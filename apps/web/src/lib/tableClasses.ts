@@ -90,6 +90,11 @@ export const TABLE_ONLY_COLUMN_CLASS = "w-full! max-w-none! border-r-0!"
 // the important modifier overrides the table's own width for its first column
 export const TABLE_WIDE_FIRST_COLUMN_CLASS = "min-w-64! max-w-64!"
 
+// a first column that holds a short label, such as a coding agent's name, at two thirds of the standard width.
+// the important modifier overrides the table's own width for its first column
+export const TABLE_NARROW_FIRST_COLUMN_CLASS =
+	"[&_tr>:first-child:not([colspan])]:min-w-32! [&_tr>:first-child:not([colspan])]:max-w-32!"
+
 // the card of a table with no pagination under it. the card ends at the last row, which draws no rule, and the card's
 // rounded corners clip that row
 export const ONE_PAGE_TABLE_CARD_CLASS = "overflow-hidden pb-0 [&_tbody>tr:last-child>*]:border-b-0"

@@ -125,7 +125,7 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   what the app frames. `responseHeaders.ts` holds `NOINDEX_HEADER`, the `X-Robots-Tag: noindex` header that
   `documents.ts` and `nightshift.ts` set.
 - Domain folders: `topic/`, `team/`, `chat/`, `invite/`, `note/`, `podcast/`, `social/`, `share/`, `tool/`, `mcp/`,
-  `home/`, `dashboard/`. Root files serve more than one domain (auth, billing, admin, avatars, favicons, profiles, SEO,
+  `home/`, `dashboard/`, `inspection/`. Root files serve more than one domain (auth, billing, admin, avatars, favicons, profiles, SEO,
   `likePattern.ts` for the contains pattern the name and text searches match with, `canonicalJson.ts` for the json a
   keyed digest signs, `content.ts` for the blog under `content/blog/`, and `seed.ts`, the entry behind `bun run db:seed`
   over `@carlnotes/db/seed`). `profileCards.ts` reads the cards of a profile's and a team's three Featured sections in
@@ -193,9 +193,10 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   no address rate limiter, because the web service's render calls them with no session and no forwarded header.
   `renderedPageReadCacheHeaders` in `edgeCache.ts` shares a visitor's page read at the edge only once
   `PAGE_READS_EDGE_CACHED` is `true`. The copies clear on the writes that change what they show:
-  `clearVisitorTopicCaches` in `topic/feedCaches.ts` and `clearVisitorPagesOfTopic` in `@carlnotes/db/visitorPageCaches`
-  for a topic's edit, delete, Sources, and team attach, `clearPages` in `edgeCache.ts`, which deletes the named
-  profiles', team pages', Topic Post pages', and Dashboards' copies and purges their tags in one request, with its
+  `clearVisitorTopicCaches` in `@carlnotes/db/topicFeedCaches` and `clearVisitorPagesOfTopic` in
+  `@carlnotes/db/visitorPageCaches` for a topic's edit, delete, Sources, and team attach, `clearPages` in
+  `edgeCache.ts`, which deletes the named profiles', team pages', Topic Post pages', and Dashboards' copies and
+  purges their tags in one request, with its
   `clearProfilePage` for a profile's featured items, `usernames.ts` for a username, `clearTeamMemberPages` in
   `edgeCache.ts`, from `team/members.ts` and `team/teamsRoute.ts`, for a membership, `team/teams.ts` for a team edit or
   a topic detach, and `clearHomeCaches` in `topic/homeOrder.ts`, which `spendControlSettings.ts` calls if the
@@ -327,11 +328,81 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   chapters and query plans in `recentUpdatesVideoSmoke.ts`.
 - `status/` — the status reads a page's poll sends in place of its page: `statusReadsRoute.ts`
   (`GET /api/status/episodes/:id/topic-video`, a film's status, `GET /api/status/topic-posts/:id/discussion`, a Topic
-  Post's newest discussion status, and `GET /api/status/topics/:id/scan`, a Topic's latest Scan with its found and kept
-  counts and its newest podcast episode's status) over `statusReads.ts`, which loads one subject's row through its
-  status copy in `@carlnotes/db/statusReadCaches` (10 seconds for a film, 5 for a discussion, and 2 for a Scan, cleared
-  by every status write) and returns the status alone. A public subject's status goes to anyone, any other passes the
-  page's own access check or reads as a 404, and a status read counts no view and no play.
+  Post's newest discussion status, `GET /api/status/topics/:id/scan`, a Topic's latest Scan with its found and kept
+  counts and its newest podcast episode's status, and `GET /api/status/topics/:id/inspection`, an inspection Topic's
+  latest Inspection's status and stage, a 404 before its first) over `statusReads.ts`, which loads one subject's row
+  through its status copy in `@carlnotes/db/statusReadCaches` (a minute for a film, 30 seconds for a discussion, 6 for
+  a Scan, and 20 for an Inspection, cleared by every status write) and returns the status alone. A public subject's
+  status goes to anyone, any other passes the page's own access check or reads as a 404, and a status read counts no
+  view and no play.
+- `inspection/` — the inspection routes: `inspectionsRoute.ts` (`POST /api/inspection-topics/preview` and
+  `POST /api/inspection-topics`, the preview and the create of an inspection Topic, and
+  `POST /api/topics/:id/inspections`, an editor's manual start behind `inspection:start`, through
+  `@carlnotes/pipeline/inspections/startInspection`). `createInspectionTopic.ts` asks the preview's and the create's
+  refusals in one order: `inspection:create` and the url before any request to GitHub, the topic limit, the repository
+  as public and not archived, the repository limit and a duplicate, the measured size through
+  `@carlnotes/pipeline/inspections/measureRepository`, and the first Inspection's start refusals as a `creation`. The
+  preview writes nothing. The create writes the private Topic, its prompt version, the owner's subscription, its Topic
+  Repository, and its first Inspection's running row in one transaction under the user-row lock, then reserves and
+  starts the Inspection. A refusal returns its reason: 403 for the plan and the limits, 409 for a duplicate, 422 for the
+  repository and its size, 402 for the budget refusals, and 503 as paused for an admin's pause. A manual start on a
+  Topic with no Topic Repository reads as a 404, returns 409 for a paused repository or an unchanged commit, and returns
+  an Inspection under way as already under way. `inspectionTopicPage.ts` adds an inspection Topic's fields to its page:
+  the inspection kind, the repository line with the last Inspection's commit and status and the saved module paths, null
+  for the whole repository, the pause reason and the failure reason for an editor alone, the Audit log of
+  `inspectionLog.ts` (the newest 20 Inspections with their count, each failed one's reason for an editor alone, and each
+  one's published podcast episode that the reader may listen to), the reader's count of Binder field notes as
+  `topicMemoryCount` with `canRateTopicMemories` from `topicMemory:rate`, and for a signed-in user alone whether they
+  pass `fixPrompt:read` and `inspectionFinding:update`. `inspectionFieldNotesPage.ts` reads a page of an inspection
+  Topic's active field notes, newest first, as the Journal's facts and corrections with the reader's own thumbs.
+  `inspectionFindingsRoute.ts` serves `GET /api/topics/:id/inspection-findings` and
+  `GET /api/topics/:id/inspection-findings/:findingId` to whoever may view the Topic, each finding with its title and
+  the reader's own thumbs and kept by no cache, through `inspectionFindingsRead.ts`, a page with whether a signed-in
+  reader may read Fix Prompts and update the findings, which the Topics page's list reads, mark fixed, dismiss, and
+  restore through `inspectionFindingUpdates.ts`, and `POST /api/topics/:id/inspection-findings/:findingId/rating`, any
+  signed-in viewer's thumbs or null to clear them, through `inspectionFindingRatings.ts`, which stores them and nothing
+  reads yet. The read orders by status, Carl's rank, impact, and last seen, returns every finding with how many the
+  statuses match, and reads five findings per page in the Topics feed, ten on a Topic, or a cursor page for
+  `read_inspection_findings`, with a subject filter that also reads a finding from before subjects by its finding
+  type, and for the export the open findings in severity order with the hot path first.
+  `inspectionReportCardRoute.ts` serves `GET /api/topics/:id/inspection-report-card` to whoever may view an inspection
+  Topic, kept by no cache, as the latest report card with whether the reader passes `fixPrompt:read` for Fix all.
+  `inspectionReportCardRead.ts` reads it with the score's change against the report card before.
+  `inspectionPodcastEpisodePage.ts` adds to an inspection podcast episode's page the
+  repository line at its own Inspection's commit, the positions of the chapters whose finding is `open` or `reopened` at
+  the read, and the same two permissions for a signed-in user alone. An inspection podcast episode's chapter rating
+  returns 409, and a Comment on an inspection Topic shares nothing with its podcast. `inspectionTopicShown.smoke.ts`
+  (`bun run smoke:inspection-topic-shown`) checks against the dev database that a public inspection Topic is withheld
+  from every public list until its first podcast episode publishes, and that a podcast episode never shows a Topic that
+  runs Scans. `inspectionEncryption.smoke.ts` (`bun run smoke:inspection-encryption`) reads the newest dev inspection
+  Topic with a published podcast episode as its owner, through its page, findings, fix prompt, report card, Binder,
+  podcast episode, and MCP tools, and fails on any ciphertext. `topicRepositoryRoute.ts` holds an editor's Topic
+  Repository routes behind `topic:edit`, each counted against the tool callers' limit: `GET
+  /api/topics/:id/repository/modules`, the picker's modules at the default branch's commit, `PUT
+  /api/topics/:id/repository/module-paths`, the save, and `POST /api/topics/:id/repository/check`, Check again, through
+  `@carlnotes/pipeline/inspections/topicRepositoryPause`. `topicRepositoryModules.ts` measures the pick, refuses a path
+  that is no module and a pick over the limit with 422 and a repository that reads as archived or unavailable with 409,
+  and clears an `oversized` pause in the pick's write unless the tree is over 1 GB. The edit form's update and
+  `edit_topic` refuse a visibility change while the Topic Repository is paused as `unavailable`, through
+  `isVisibilityLockedByPause` in `topic/inspectionTopicEdits.ts`. `fixPromptRoute.ts` serves an Inspection Finding's Fix
+  Prompt on `GET /api/topics/:id/inspection-findings/:findingId/fix-prompt`, kept by no cache, as `{ commitSha,
+  commitSubject, formats, modelLines }`. `fixPromptRead.ts` holds `readFixPrompt` for the route and `read_fix_prompt`:
+  `loadViewableTopic`, an inspection Topic, and `fixPrompt:read` asked on every read, with 404 and 403, then the finding
+  as the page read returns it with its `fix_sketch` and `fix_effort` and the model lines of the kind and that fix effort
+  from `loadFixPromptModelLines` in `@carlnotes/db/fixPromptModelRecommendations`. `assembleFixPrompt.ts` builds the
+  `agentPrompt` and `githubIssue` formats from the finding's stored fields: the untrusted data paragraph first, then the
+  title, the code location with its GitHub permalink at the commit where the finding was last seen, the impact, what
+  goes wrong, the fix, the steps of the kind's shape (Performance's `measureFirst`: check that the issue still holds,
+  capture a baseline, make the change, measure again, and report the difference), and the fix sketch last in a fenced
+  block. The read calls no model, reads nothing from GitHub, and writes and charges nothing. Its commit subject comes
+  from the Inspection that last saw the finding, and the repository line, the Audit log, and each finding return their
+  own commit's from the Inspection that pinned it. The same route file serves the export on `GET
+  /api/topics/:id/fix-prompt?statuses=`, as `{ issueCount, text, modelLines }`: `readFixPromptExport` passes the same
+  gate and reads at most 500 findings of the issues list's statuses in its order with their fix sketches and fix
+  efforts, through `readFixPromptFindings` in `inspectionFindingsRead.ts`, and `assembleFixPromptExport` builds one
+  agent prompt from them, the steps once and then each finding under its numbered heading. No MCP tool returns it.
+  `fixPromptFixEffort.ts` picks the fix effort whose model lines show: a finding's own, `large` if no report judged it,
+  and an export's hardest issue's, raised to `medium` at 4 issues and `large` at 10.
 - `dashboard/` — the Dashboard pages' reads: `dashboardsRoute.ts` (`GET /api/dashboards/:dashboardKind/:subjectId`, one
   chart selection's snapshot at the user's or visitor's access, shared at the edge under the Dashboard's cache tag for a
   public read and never cached for a full one, `GET /api/dashboards/map-settings`, the Google Maps key and Map ID for
@@ -378,6 +449,15 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   status as those tools return it), `dashboardTool.ts` (`read_dashboard`, a person's Topic or Podcast Dashboard or a
   team's Team Dashboard under the page's access rules, defaulting to the caller or the caller's first team, with the
   summary, Carl's fenced paragraph, the day, and the page url, and the read for the dashboard MCP view),
+  `inspectionTools.ts` (registered last: `create_inspection`, `read_inspection_findings`,
+  `read_inspection_report_card` from `inspectionReportCardTool.ts`, `read_fix_prompt`, `mark_inspection_finding_fixed`,
+  and `dismiss_inspection_finding`, each through the function its inspection route calls, with no MCP view, and a findings page of whole findings in its own item shape within the result limit),
+  `createInspectionResults.ts` (what `create_inspection` returns: the preview with the estimate in cents and a
+  confirmation, the created Topic, and each refusal's words), `fixPromptResults.ts` (what `read_fix_prompt` returns:
+  the Fix Prompt in the asked format, `agentPrompt` by default, fenced as untrusted repository text with the variant
+  that keeps backticks, with its commit line and the model table, and a refusal for a member of a team the Topic is
+  only shared into), `signedConfirmations.ts` (the keyed confirmation over a purpose, a subject, and an expiry that
+  `create_topic`, `edit_topic`, and `create_inspection` share),
   `updatesTool.ts` (`read_updates`, the one reader of the updates list; `topic/updatesRoute.ts` is `GET
   /api/updates/recap`, the day's recap alone for the signed-in home, which marks no Finding read,
   `topic/updatesRecap.ts` stores the day's recap and, for a read that ends with no recap, a null marker under the
@@ -467,8 +547,9 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   only. `podcast/topicVideoHomeOrder.ts` is `PATCH /api/podcast-episodes/:id/video/home-order`, the same as the podcast
   episode's for a ready film, with the `episode_video_home_order_change` event. Every home-order route writes through
   `@carlnotes/db/homeOrder`, and `topic/homeOrder.ts` owns `toHomeOrderAdmin`, the admin gate every home-order route
-  runs, `clearHomeCaches`, the home card ids cache delete and home purge they share, and `releaseHomeOrder`, which takes
-  a topic's podcast episodes, their films, and its Topic Posts off the home with it. A topic's write for the position it
+  runs, and `clearHomeCaches`, the home card ids cache delete and home purge they share. A topic that leaves the public
+  set takes its podcast episodes, their films, and its Topic Posts off the home through
+  `@carlnotes/db/topicFeaturedOrders`. A topic's write for the position it
   already holds changes nothing, so the Rank dialog's Save of an unchanged order keeps the featured items of each
   topic's podcast episodes and films. `report/removeReportedSubject.ts` draws a reported topic image again through an
   `admin` render instead of deleting it.
@@ -481,7 +562,9 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   episodes), `podcastEpisodePage.ts` (a podcast episode page), `podcastEpisodeShapes.ts` (an episode as the player shows
   it, with its chapters, and as a table row shows it, with its chapter count. `loadTopicVideos` reads the ready and the
   rendering film rows of a list of podcast episodes in one query, so a podcast episode has its `video` for a ready film
-  and `isVideoRendering` while its film renders, and a failed film has neither), `latestPodcastEpisodes.ts` (each
+  and `isVideoRendering` while its film renders, and a failed film has neither. `loadInspectionModulePaths` reads the
+  workspaces that each inspection podcast episode's Inspection read as `inspectionModulePaths`),
+  `latestPodcastEpisodes.ts` (each
   topic's latest of either: the home feed reads full episodes, and every table row and its play button read summaries),
   `podcastSeo.ts` (the public episodes that the sitemap and llms.txt list, and the PodcastSeries and PodcastEpisode
   structured data that `seo.ts` and `share/pageHead.ts` read), `podcastEpisodeFiles.ts` (the audio, film, captions,
@@ -522,11 +605,11 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   `topicDraftSmokeSections.ts` over `topicToolsSmokeFixtures.ts`, and stops the first scan of the topic it creates
   through `topic/firstScanSmoke.ts`.
 - [Reading and chat routes](reading-and-chat-routes.md) maps Topic saves, Findings, counts, Scan recaps, Feeds, chat
-  rooms, private chat and voice, Team access, search, and Topic Drafts to their handlers.
+  rooms, private chat and voice, Team access, search, and Topic Drafts to their handlers. A save refreshes what it left
+  stale, the Topic vectors and IndexNow among them, through `@carlnotes/pipeline/topicIndexing`'s `refreshChangedTopic`.
   `chat/publicTopicSpeechRoute.ts` serves public Topic speech to visitors through `POST /api/chat/public-topic-speech`.
   `chat/publicTopicSpeech.ts` verifies a published passage against the public Topic on every request.
-  Only newly generated speech uses the platform budget. Redis shares successful audio for an hour. `topic/topicIndexing.ts`
-  updates Topic vectors and notifies IndexNow when a save changes a public URL.
+  Only newly generated speech uses the platform budget. Redis shares successful audio for an hour.
 
 - `botAnalytics.ts` — the middleware that reports what a known crawler, unfurler, podcast app, or feed reader fetched,
   keyed to the bot's name, from the token list in `@carlnotes/contracts/userAgent`. A route that loaded a topic sets
@@ -604,22 +687,33 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   a release whether each shared path is stored at the edge.
 - `admin.ts` — the admin writes (a user's role and budget override, an admin plan change through
   `POST /admin/users/:id/plan` over `@carlnotes/pipeline/adminPlanChanges`, with a 409 for a user that Stripe or a store
-  bills, a platform's minimum app version, and the spend control settings through `POST /admin/spend-control-settings`) and the admin console routes, over `adminConsole.ts`
-  (the users and teams tables, the platform totals, and the expandable rows, a topic's subscribers among them),
-  `spendControlSettings.ts` (the console's `dailySpendCutoffs` field read straight from the database: the day's
-  free-plan spend, the worst case monthly spend from `loadWorstCaseMonthlySpend`, each cutoff and whether it is passed,
-  the first scan dispatch limit with the waiting scan count from `toWaitingScanFilter`, the signup alert, a film's
-  generated image limit, and the four switches: the unverified accounts switch, the pauses on new podcast episodes
-  and on new films, and the home that shows featured items only. Its save writes the one `spend_control_settings` row
-  and deletes both cached reads, and a field the payload leaves out keeps its stored value), and
-  `report/adminReports.ts` (the open content reports, each with its subject's avatar or images as they stand, and
-  resolving one). `emergencySwitches.test.ts` reads every switch with nothing set and checks that each pause is named
-  in one module.
+  bills, a platform's minimum app version, the spend control settings through `POST /admin/spend-control-settings`, and
+  the Fix Prompt model recommendations through `/admin/fix-prompt-model-recommendations` over
+  `fixPromptModelRecommendations.ts`, which lists, adds, saves, and deletes a row, refuses a kind, case, fix effort, and
+  position another row holds, and drops the cached lines on each write) and the admin console routes, over
+  `adminConsole.ts` (the users and teams tables, the platform totals, and the expandable rows, a topic's subscribers
+  among them), `spendControlSettings.ts` (the console's `dailySpendCutoffs` field read straight from the database: the
+  day's free-plan spend, the worst case monthly spend from `loadWorstCaseMonthlySpend`, each cutoff and whether it is
+  passed, the first scan dispatch limit with the waiting scan count from `toWaitingScanFilter`, the signup alert, a
+  film's generated image limit, and the four switches: the unverified accounts switch, the pauses on new podcast
+  episodes and on new films, and the home that shows featured items only. Its save writes the one
+  `spend_control_settings` row and deletes both cached reads, and a field the payload leaves out keeps its stored
+  value), `report/adminReports.ts` (the open content reports, each with its subject's avatar or images as they stand,
+  and resolving one), and `adminInspectionWeeks.ts` (the console's `inspectionWeeks` field for the Inspections section:
+  each inspection kind's UTC week of the latest 12, from Monday 00:00 UTC, with the Inspections started, their cost, and
+  two shares of the findings first reported that week, which read each finding's current status: the share dismissed as
+  a false positive, and the share an Inspection now has as fixed). `emergencySwitches.test.ts` reads every switch with
+  nothing set and checks that each pause is named in one module.
 - The daily spend cutoffs in topic creation and the manual scan route: `topic/saveHelpers.ts` leaves a new Topic's
   first Scan running and undispatched for the sweep if `isFirstScanWaiting` says it waits, and starts the url Source
   screens without the wait. `runManualScan` in `topic/scans.ts` returns running while the Topic's first Scan waits, and
   past the scheduled scans cutoff opens a free user's manual row without a workflow and returns started. Both read
   `@carlnotes/db/dailySpendCutoffs`, and a paid user's request reads nothing new.
+- An inspection Topic's refusals: `topic/inspectionTopicEdits.ts` holds the refusal and its words. `runManualScan`
+  refuses a manual Scan of an inspection Topic after the gate, for the route and MCP `start_scan`. `updateTopic`
+  refuses a new prompt, frequency, or max results, or any Source, through `isInspectionTopicUpdateChange`. The chat's
+  and MCP's prompt and Source tools refuse one through `loadEditableTopic`'s `isScanEdit`, and `updateTopicFields`
+  passes only its name, visibility, and tags, which also refuses the podcast switch. Each answers 409 with the words.
 - `report/` — content reports: `report/flagContent.ts` (the `POST /api/flag-content` route, and `flagContent`, which
   it and `report_content` call: the daily limit in Redis, the stored report, the email to `SUPPORT_EMAIL` with the admin
   console link, and the report's events), `report/reportSubjects.ts` (what a
@@ -731,7 +825,7 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   routes.
   An account close is rejected while a configured Redis is unreachable.
 - Every authority check routes through `authorization.ts` and the role and plan readers in
-  `@carlnotes/contracts/enums` (`isAdminRole`, `isLeaderRole`, `isPaidPlan`, `isPremiumPlan`), with
+  `@carlnotes/contracts/enums` (`isAdminRole`, `isLeaderRole`, `isPaidPlan`), with
   `loadMonthlyBudgetCutoffStatus` among the gate's checks, which says whether a cutoff kind is stopped by a spent
   budget, paused, or allowed. A `===` or `!==` on a name ending in role, plan, or tier, or against a role or plan
   literal, is banned across `apps/api` and `apps/web/src` outside the gate (`authorization.test.ts` greps both).
@@ -767,6 +861,9 @@ retries return the same Topic and first Scan.
 
 `mcp/mcpPersonalSourcesSmokeSections.ts` checks required send targets, read-only routing, cursor traversal, and no
 persisted draft or Personal sources work on both MCP routes.
+
+`mcp/mcpInspectionSmokeSections.ts` seeds an inspection Topic of octocat/Hello-World at its one commit and checks the
+inspection tools on both MCP routes, `read_fix_prompt` in each format among them.
 
 `personalSources/personalSourcesRoute.ts` serves sender-only current scoring context and Topic-wide newest-first entry
 pages, with no-store responses and authority before decryption.
@@ -855,9 +952,12 @@ chat turn may name the Topic Post whose page it was asked from: `chat/chatTurnAn
 no topic tool, and `chat/chatTurns.ts` stores the turn with the kind `topic_post`, reports `social_topic_post_chat`,
 and replays it in the topic's private chat with the post's title and page.
 
-`topic/topicMemoriesRoute.ts` gates Journal reads and rate-limited feedback. `mcp/topicMemoriesTool.ts` registers
-`read_topic_memories` with the same Topic visibility gate. Its read-only `topic-memories` view receives the authorized
-page's text and pagination metadata.
+`topic/topicMemoriesRoute.ts` gates Journal reads and rate-limited feedback. An inspection Topic's Journal is its
+Binder: the read returns its field notes, which the Journal's raters rate, and the feedback route saves a field note's
+thumbs through `saveInspectionFieldNoteFeedback`. `mcp/topicMemoriesTool.ts` registers `read_topic_memories` with the
+same Topic visibility gate. Its read-only `topic-memories` view receives the authorized page's text, its pagination
+metadata, and
+`isInspectionTopic`, which titles the view Binder.
 
 `rate_finding` saves the optional note in the same write as the rating. The view-only
 `read_finding_rating_note` tool restores the connected rater's saved note through private view metadata.
@@ -887,3 +987,6 @@ The profile and Team note at `GET /api/topic-updates/recap` reads the visible fi
 
 `dashboard/platformDashboardRoute.ts` serves `/api/platform-dashboard/:window/page` and `/api/platform-dashboard/:window/:selection`. Both read the public snapshot for Week or Day. The page read returns the paragraph, head, and Topics series together. `edgeCache.ts` tags both public paths and their reads by window.
 `team/userTeams.ts` creates the default Team for a new account.
+
+`inspection/checkInspectionTopic.ts` checks repository access, size, and budget for both preview and creation.
+`inspection/createInspectionTopic.ts` saves the Topic and starts its first inspection.

@@ -1,8 +1,9 @@
 // the topic request payloads: the draft, the create, the prompt and field updates, the proposed edit, the sources,
 // the attachments, the podcast switch, and the home order
 import { z } from "zod"
-import { daysOfWeek, frequencies, maxTopicFindingsOptions, visibilities } from "./enums"
+import { daysOfWeek, frequencies, maxTopicFindingsOptions, visibilities, weeksOfMonth } from "./enums"
 import { customSourceKeys, defaultSourceKeys } from "./sources"
+import { scheduledTimePayload } from "./time"
 import {
 	MAX_ATTACHMENT_CONTEXT_CHARS,
 	MAX_DRAFT_INVITES,
@@ -29,9 +30,6 @@ const topicDraftTagsPayload = z.array(z.string().trim().min(1).max(TOPIC_DRAFT_T
 const maxTopicFindingsPayload = z
 	.number()
 	.refine((value) => (maxTopicFindingsOptions as readonly number[]).includes(value))
-
-// the time of day a scan runs, as HH:MM
-const scheduledTimePayload = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "expected HH:MM")
 
 // the settings that a topic and a topic draft both have. each is optional, so a call names only the settings it changes
 export const topicSettingsShape = {
@@ -128,6 +126,8 @@ export const updateTopicPayload = z.object({
 	frequency: z.enum(frequencies),
 	scheduledTime: scheduledTimePayload,
 	scheduledDayOfWeek: z.enum(daysOfWeek),
+	// an inspection Topic's week of the month, which any other topic leaves out
+	scheduledWeekOfMonth: z.enum(weeksOfMonth).optional(),
 	visibility: z.enum(visibilities),
 	// how many findings a scan is set to keep for this topic
 	maxTopicFindings: maxTopicFindingsPayload,

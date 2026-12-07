@@ -1,3 +1,4 @@
+import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { PodcastEpisodeSummary } from "@carlnotes/contracts/podcast"
 import type { PodcastEpisodeSearchRow, SearchRow } from "@carlnotes/contracts/search"
 import { toCountLabel } from "@carlnotes/contracts/text"
@@ -5,6 +6,7 @@ import type { TopicImageUrls } from "@carlnotes/contracts/topicImages"
 import type { TopicVideoDialogSurface } from "@carlnotes/contracts/visitAnalytics"
 import type { ComponentType, ReactNode } from "react"
 import { toTimeAgoLabel } from "../lib/chatMessages"
+import { toPodcastEpisodeKindLabel } from "../lib/inspectionTopicPage"
 import { toPodcastEpisodeVideoPill } from "../lib/topicVideoDisplay"
 import type { PodcastEpisodeVideoButtonProps } from "./PodcastEpisodeVideoButton"
 import type { TitleAndDetailsRowProps } from "./TitleAndDetailsRow"
@@ -15,7 +17,8 @@ export type PublishedResultDetailsProps = {
 	path: string
 	title: string
 	image: TopicImageUrls | null
-	topic: { id: string; name: string }
+	// the Topic, whose inspection kind labels a podcast episode Inspection in place of Podcast
+	topic: { id: string; name: string; inspectionKind?: InspectionKind | null }
 	occurredAt: string | null
 	listenerCount?: number | null
 	podcastEpisode?: PodcastEpisodeSummary | null
@@ -47,7 +50,9 @@ export function PublishedResultDetails({
 	const videoButton = videoSurface ? toPodcastEpisodeVideoPill(podcastEpisode, videoSurface) : null
 	const age = occurredAt ? toTimeAgoLabel(Date.parse(occurredAt), Date.now()) : ""
 	const texts =
-		kind === "podcastEpisode" ? ["Podcast", age, toCountLabel(listenerCount ?? 0, "listener")] : ["Post", age]
+		kind === "podcastEpisode"
+			? [toPodcastEpisodeKindLabel(topic.inspectionKind), age, toCountLabel(listenerCount ?? 0, "listener")]
+			: ["Post", age]
 	return (
 		<>
 			{image ? <TopicImageLink size="thumbnail" name={title} image={image} path={path} /> : <KindIcon kind={kind} />}

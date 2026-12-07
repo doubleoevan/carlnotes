@@ -4,12 +4,12 @@ import { isSubscribeShown } from "@carlnotes/core/lib/topicActions"
 import { EDIT_IMAGE_DIALOG_TITLES } from "@carlnotes/core/lib/topicImageEditor"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { PawPrint } from "lucide-react"
-import { useState } from "react"
+import { type ReactNode, useState } from "react"
 import { DetailsLine } from "@/components/common/DetailsLine"
 import { PageUpdateCountBadge } from "@/components/common/UpdateCountBadge"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/primitives/tooltip"
 import { ReactionRow } from "@/components/social/ReactionRow"
-import { TOPIC_HEADER_AREA_CLASSES, toTopicHeaderGridClass } from "@/lib/pageHeaderClasses"
+import { TOPIC_HEADER_AREA_CLASSES, TOPIC_HEADER_ROW_CLASS, toTopicHeaderGridClass } from "@/lib/pageHeaderClasses"
 import { ACTIVE_ICON_CLASS, HIGHLIGHTED_PAGE_BUTTON_CLASS, PLAIN_PAGE_BUTTON_CLASS } from "@/lib/styleClasses"
 import { toSubscribeTooltip } from "@/lib/utils"
 import { setChatPanelState } from "@/stores/chatPanelStore"
@@ -18,10 +18,12 @@ import { TopicByline } from "./TopicByline"
 import { TopicHeaderImage } from "./TopicImageButton"
 import { TopicTags } from "./TopicTags"
 
-// the topic, whether the user is signed in, how many findings the findings section lists, the counts that the
-// comment thread and the notes section report once they load, and the click on an editor's image
+// the topic, an inspection Topic's repository line over the byline, whether the user is signed in, how many findings
+// the findings section lists, the counts that the comment thread and the notes section report once they load, and the
+// click on an editor's image
 type TopicHeaderProps = {
 	topic: TopicResponse
+	repositoryLine?: ReactNode
 	isSignedIn: boolean
 	findingCount: number
 	commentCount: number | null
@@ -31,10 +33,12 @@ type TopicHeaderProps = {
 
 /**
  * Renders a topic's header: the image, which an editor clicks to edit, with the title and its chat mention badge, the
- * byline and reactions, the details line of the page's counts under them, and the tags beside it.
+ * inspection Topic's repository line, the byline and reactions under it, the details line of the page's counts under
+ * them, and the tags beside it.
  */
 export function TopicHeader({
 	topic,
+	repositoryLine,
 	isSignedIn,
 	findingCount,
 	commentCount,
@@ -89,15 +93,21 @@ export function TopicHeader({
 				</h1>
 				{/* tags row, left out for an untagged topic */}
 				<TopicTags tags={topic.tags} />
-				{/* the byline and the topic's reactions, under the image on a phone, then the counts of the page's sections on
-				    their own line */}
-				<div className="mt-1.5 max-sm:clear-left sm:contents">
+				{/* an inspection Topic's repository line, then the byline and the topic's reactions, then the counts of the
+				    page's sections on their own line. on a phone each row moves under the image on its own once its line no
+				    longer fits beside it */}
+				<div className="mt-1.5 sm:contents">
 					<div className={TOPIC_HEADER_AREA_CLASSES.byline}>
-						<div className="flex flex-wrap items-center gap-x-3">
+						{repositoryLine && <div className={TOPIC_HEADER_ROW_CLASS}>{repositoryLine}</div>}
+						<div
+							className={cn("flex flex-wrap items-center gap-x-3", repositoryLine && "mt-1", TOPIC_HEADER_ROW_CLASS)}
+						>
 							<TopicByline topic={topic} className="text-sm" />
 							<ReactionRow target={{ kind: "topic", id: topic.id }} summary={topic.reactions} isSignedIn={isSignedIn} />
 						</div>
-						<DetailsLine className="mt-1" details={toTopicDetails({ topic, findingCount, commentCount, noteCount })} />
+						<div className={cn("mt-1", TOPIC_HEADER_ROW_CLASS)}>
+							<DetailsLine details={toTopicDetails({ topic, findingCount, commentCount, noteCount })} />
+						</div>
 					</div>
 				</div>
 			</div>

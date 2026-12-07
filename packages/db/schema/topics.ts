@@ -20,6 +20,7 @@ import {
 	attachmentStatus,
 	dayOfWeek,
 	frequency,
+	inspectionKind,
 	primaryId,
 	promptVersionOrigin,
 	sourceKind,
@@ -70,6 +71,8 @@ export const topics = pgTable(
 		isPodcastEnabled: boolean("is_podcast_enabled").notNull().default(true),
 		// whether the owner lets the topic's podcast talk about Comments
 		isPodcastCommentsEnabled: boolean("is_podcast_comments_enabled").notNull().default(true),
+		// the inspection kind of an inspection Topic, which has no Sources and no Scans. null for a Topic that Scans
+		inspectionKind: inspectionKind("inspection_kind"),
 		// created and updated timestamps
 		...timestamps(),
 	},

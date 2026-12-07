@@ -49,7 +49,8 @@ const TAGLESS_RESULT_KINDS: SearchResultKind[] = ["teams", "users"]
 
 // the reader of each kind
 const SEARCH_READERS: Record<SearchResultKind, (searchReaderOptions: SearchReaderOptions) => Promise<SearchRow[]>> = {
-	topics: searchTopics,
+	topics: (searchReaderOptions) => searchTopics({ ...searchReaderOptions, isInspection: false }),
+	inspections: (searchReaderOptions) => searchTopics({ ...searchReaderOptions, isInspection: true }),
 	podcastEpisodes: searchPodcastEpisodes,
 	topicPosts: searchTopicPosts,
 	findings: searchFindings,

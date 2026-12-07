@@ -877,7 +877,9 @@ Check for:
    - the modules split out to break import cycles: `toScheduledTopicFilter` and `frequencyWindowMs` in
      `worker/schedule.ts` (now `worker/scheduledTopicFilter.ts`), `topicSubscriptionStartDate` and
      `topicSubscriptionStartDates` in `api/topic/helpers.ts` (now `api/topic/subscriptionStartDates.ts`), the cache keys
-     and clears in `api/topic/feeds.ts` (now `api/topic/feedCaches.ts`), `ChatPage`, `toChatPageId`, and `toChatKind` in
+     and clears in `api/topic/feeds.ts` (now `db/topicFeedCaches.ts`), `api/topic/topicIndexing.ts` (now
+     `pipeline/topicIndexing.ts`), `releaseHomeOrder` in `api/topic/homeOrder.ts` (now `releaseTopicFeaturedOrders` in
+     `db/topicFeaturedOrders.ts`), `ChatPage`, `toChatPageId`, and `toChatKind` in
      `api/chat/chatTurns.ts` (now `api/chat/chatPages.ts`), `teamTopics` in `db/schema/teams.ts` (now
      `db/schema/teamTopics.ts`), and `topicEmailSends` in `db/schema/topics.ts` (now `db/schema/topicEmailSends.ts`)
    - `parseParityInventory`, `ParityInventoryEntry`, and `PARITY_INVENTORY_PATH` in `scripts/clientParity.ts` (now
@@ -1007,9 +1009,11 @@ Check for:
    - `fetchMcpClientName` (now `fetchMcpConsentClient` in `packages/client/mcpClient.ts`), `sendEmailBatches` in
      `packages/emails/email.ts` (removed: each account email goes through `sendAccountEmail`), and
      `loadChatSpendRejection` (now `loadChatUserRejection` in `apps/api/chat/chatTurnAuthorization.ts`)
+   - `packages/pipeline/attachExtractionWatchdog.ts` (now `packages/pipeline/childProcessMemoryWatchdog.ts`, started
+     through `childProcessMemory.ts`)
    - CI's report-only `bun audit` step in the `gate` job (now `bun run check:advisories` in the `advisories` job)
    - `apps/api/chat/attachmentExtractionWorker.ts` (removed: extraction runs in a child process through
-     `packages/pipeline/attachExtraction.ts`, with `attachExtractionChild.ts` and `attachExtractionWatchdog.ts`), and
+     `packages/pipeline/attachExtraction.ts`, with `attachExtractionChild.ts` and `childProcessMemoryWatchdog.ts`), and
      `extractTextInWorker` (now `extractTextInChildProcess` in `apps/api/chat/attachmentExtraction.ts`)
    - `ExtractionRequest` and `ExtractionResult` in `apps/api/chat/attachmentExtraction.ts` (now
      `AttachmentExtractionRequest` and `AttachmentExtractionReply` in `packages/pipeline/attachExtraction.ts`),

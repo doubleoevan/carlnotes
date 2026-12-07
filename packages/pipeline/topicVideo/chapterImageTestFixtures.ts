@@ -2,7 +2,7 @@
 // storage, the owner's key, the error reports, and the spend cutoff, with the connection pool returning the chapters'
 // read
 import { spyOn } from "bun:test"
-import { type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import { type SentQuery, stubConnectionPool, toStoredText } from "@carlnotes/db/connectionPoolStub"
 import * as monthlyBudgetCutoffs from "@carlnotes/db/monthlyBudgetCutoffs"
 import * as storage from "@carlnotes/db/store"
 import * as litellm from "@carlnotes/models/litellm"
@@ -110,7 +110,7 @@ export function stubChapterReads(): SentQuery[] {
 		const positions = values.filter((value): value is number => typeof value === "number")
 		return positions.map((position) => [
 			position,
-			`Chapter ${position}`,
+			toStoredText(`Chapter ${position}`),
 			`Finding ${position}`,
 			`Why ${position} matters`,
 		])

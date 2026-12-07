@@ -41,7 +41,7 @@ test("a card's press calls read_topic_post and shows that post, and back returns
 
 		// the post shows in the topic post MCP view, read through its tool
 		await frame.getByRole("heading", { level: 1, name: TOPIC_POST_CARD.title }).waitFor()
-		await frame.getByText("Coffee Break Discussion").waitFor()
+		await frame.getByText("Coffee Break Recap").waitFor()
 		expect(toolCalls).toEqual([{ name: "read_topic_post", arguments: { topic_post_id: TOPIC_POST_CARD.id } }])
 
 		// back shows the cards it kept
@@ -59,7 +59,7 @@ test("a card's info popup reads its post through read_topic_post and stays on th
 
 		// the popup shows the post the tool returned, with its discussion and its summary
 		await frame.getByText(TOPIC_POST.summary ?? "").waitFor()
-		await frame.getByText("Coffee Break Discussion").waitFor()
+		await frame.getByText("Coffee Break Recap").waitFor()
 		expect(toolCalls).toEqual([{ name: "read_topic_post", arguments: { topic_post_id: TOPIC_POST_CARD.id } }])
 		await frame.getByRole("link", { name: TOPIC_POST_LINK_NAME }).first().waitFor()
 	})

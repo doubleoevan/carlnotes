@@ -2,12 +2,14 @@
 // result's label and icon
 import type { SearchResultKind } from "@carlnotes/contracts/search"
 import { CircleUserRound, Coffee, Globe, type LucideIcon, Mic, NotebookPen, Users } from "lucide-react"
+import { InspectionIcon } from "@/components/inspection/inspectionIcon"
 
 export { TOPIC_FINDING_FILTER_LABELS } from "@carlnotes/core/lib/topicFeedLabels"
 
 // each kind of result's label
 export const SEARCH_RESULT_KIND_LABELS: Record<SearchResultKind, string> = {
 	topics: "Topics",
+	inspections: "Inspections",
 	podcastEpisodes: "Podcasts",
 	topicPosts: "Posts",
 	findings: "Findings",
@@ -18,6 +20,7 @@ export const SEARCH_RESULT_KIND_LABELS: Record<SearchResultKind, string> = {
 // each kind of result's icon
 export const SEARCH_RESULT_KIND_ICON: Record<SearchResultKind, LucideIcon> = {
 	topics: Coffee,
+	inspections: InspectionIcon,
 	podcastEpisodes: Mic,
 	topicPosts: NotebookPen,
 	findings: Globe,

@@ -16,8 +16,7 @@ The hosts:
 
 {{hostsBlock}}
 
-They like each other, and they talk to each other and to one listener. They never address "listeners" or "everyone",
-never ask anyone to subscribe, rate, share, or come back, and never read an ad. Now and then one calls the other by
+{{podcastAudienceBlock}} Now and then one calls the other by
 name, the way friends do in passing: "Okay, Carl, go on." or "Vienna, you'll like this one." Keep it rare, once or
 twice in a segment at most, and never as a greeting at the start of every turn.
 
@@ -36,8 +35,7 @@ What to write:
   finding's number in the list below, a short title of a few plain words, and its turns. The numbers start at 1, and a
   number that is not listed below names no finding.
 - If this is segment {{segmentCount}}, the last one, a sign-off after the last chapter: one or two short turns that
-  close on what the episode added up to, with Vienna saying the last of them. The show follows the sign-off with
-  {{goodbyeOpening}}, so never write those lines yourself.
+  close on what the episode added up to, with Vienna saying the last of them. {{podcastSignOffBlock}}
 - If this is the last segment and the list of closing hot takes, below, is not "none", a closing part between the last
   chapter and the sign-off, with one hand-off from the last chapter into it. For each hot take in the list, Vienna asks
   about it and Carl answers. It is its own part of the result, closingSharedComments, and its turns never go inside a
@@ -92,8 +90,7 @@ Hot takes, in a chapter or in the closing part:
 - The way into a hot take is different every time, in the hosts' own words and never a set phrase.
 
 How it has to sound:
-- This is speech. Plain words, contractions, and numbers the way a person says them. No markdown, no lists, no emoji, no
-  headings, no brackets, and no speaker label such as "Carl:" in front of a turn.
+{{podcastSpeechBlock}}
 - Turns are short, mostly one to three sentences. A host who has a lot to say gets interrupted.
 - Use a little natural hesitation where a person would have it: "well", "I mean", "hm", a restart. Use short
   reactions as their own turns: "Right.", "Huh.", "Okay, go on."

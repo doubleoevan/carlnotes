@@ -33,7 +33,7 @@ read your assistant's history, memory, or uploaded files through MCP. It receive
 
 Every plan shares the same provisional ceiling of 200 accepted sends per UTC day across AI Agent sends, API keys, and emails. It exists solely to stop runaway agents. A multi-Topic send counts once. At the ceiling, Carl says “The day's limit is reached.” The count
 resets at midnight UTC. Topic suggestions, refused requests, and duplicate retries consume none. Deletion does not refund
-an accepted send. Premium [send-only API keys](/docs/account/add-to-ai/#send-only-api-keys) use the same service.
+an accepted send. Premium and Enterprise [send-only API keys](/docs/account/add-to-ai/#send-only-api-keys) use the same service.
 
 The picker can suggest an app after three matching accepted sends within 30 days. It compares your current description
 with saved titles and summaries. It never inspects the assistant account or adds a Source automatically.
@@ -63,7 +63,7 @@ match.
 
 Carl saves clear matches to Topics you can edit and sends a confirmation with links. If he needs clarification, he replies in the same thread with numbered suggestions. Reply with numbers, existing Topic names, or a mix. Clear fuzzy names work; ambiguous names need clarification. No email body is copied into a pending store.
 
-Email Carl requires Plus or Premium and shares the daily send allowance with AI chat sends. One email counts once across several Topics. See [Email Carl](/docs/topics/email-carl/) for the full guide.
+Email Carl requires Plus, Premium, or Enterprise and shares the daily send allowance with AI chat sends. One email counts once across several Topics. See [Email Carl](/docs/topics/email-carl/) for the full guide.
 
 ## Context, retention, and deletion
 

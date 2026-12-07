@@ -12,9 +12,13 @@ export function useSpokenQuestionsPausedAction(upgradePromptCta: UpgradePromptCt
 	const navigate = useNavigate()
 	const { data: session } = authClient().useSession()
 
-	// premium has no plan above it, so its mic toasts when speaking comes back and stays on the page
+	// a plan with no higher plan to buy, as Enterprise, toasts when speaking comes back and stays on the page
 	return () => {
-		const spokenQuestionsPausedAction = toSpokenQuestionsPausedAction(session?.user.plan, upgradePromptCta)
+		const spokenQuestionsPausedAction = toSpokenQuestionsPausedAction({
+			plan: session?.user.plan,
+			upgradePromptCta,
+			platform: "web",
+		})
 		if (spokenQuestionsPausedAction.kind === "toast") {
 			toast(spokenQuestionsPausedAction.prompt)
 			return

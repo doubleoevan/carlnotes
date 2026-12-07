@@ -73,7 +73,7 @@ A topic's owner and the members of the team that owns it can share a hot take wi
 beside a hot take to share it, and press it again to take it back. Everyone sees the lit flame while the hot take waits
 for the next podcast episode, and two mugs once Carl and Vienna have talked about it.
 
-A topic shares a few hot takes with each podcast episode: three on the Free plan and five on Plus and Premium. The
+A topic shares a few hot takes with each podcast episode: three on the Free plan and five on Plus, Premium, and Enterprise. The
 card's top right shows how many are waiting out of how many may be. A short podcast episode reads three and a full one
 five, those with the most reactions first, and any left over wait for the next podcast episode. Once the podcast
 episode's script has read them, the count starts again.

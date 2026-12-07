@@ -120,6 +120,11 @@ Connect an account to unlock the rest:
 - **New topics.** Ask for verified source suggestions for a title and prompt, then create the topic. Fields you leave
   out take these defaults: weekly on Wednesday at 9:00 AM, shared by invite, and the top 10 findings. Its first brew
   starts.
+- **Health Code Inspections.** Say "inspect my repo" and your AI shows the repo's workspaces, their sizes, and the
+  estimate. It creates the inspection topic only once you agree, and the inspection's cost comes from your coffee fund.
+  Your AI reads an inspection topic's findings, marks a finding fixed or dismisses it, and returns its fix prompt. A
+  fix prompt comes back at once and is free. Restoring a finding and **Inspect** stay on the topic's page. See
+  [Health Code Inspections](/docs/topics/health-code-inspections/).
 
 Every tool that needs an account says so when there is none. It also says that reading and searching public topics work
 without one.
@@ -173,13 +178,21 @@ Visitors and connected accounts see the same tool catalog. Sign in to read priva
 | `delete_hot_take` | Deletes a hot take and its replies for good. | Requires the hot take's author, the topic's owner, or an admin. Anyone else's delete does nothing. |
 | `read_news` | Reads your Brews News for the last week, day, or hour: who mentioned you in a hot take, then what happened on your topics, your teams' topics, and the topics you follow, twenty to a page. | Requires an account. Marks nothing read or seen. Other people's words come back marked as data. Read-only. |
 | `read_topic_posts` | Lists a topic's published Open Mic posts, newest first, twenty to a page, each with its title, author, publish time, summary, and link. | Public topics work without sign-in. Private and invite topics need access. Read-only. |
-| `read_topic_post` | Reads one published Open Mic post: its title, author, publish time, summary, image, and body as text, and whether it has a Coffee Break Discussion. | Public topics work without sign-in. Private and invite topics need access. No tool writes or publishes a post. Read-only. |
+| `read_topic_post` | Reads one published Open Mic post: its title, author, publish time, summary, image, and body as text, and whether it has a Coffee Break Recap. | Public topics work without sign-in. Private and invite topics need access. No tool writes or publishes a post. Read-only. |
 | `read_dashboard` | Reads a person's Topic Specials or Podcast Specials, or a team's Team Specials: the totals, Carl's paragraph, the last day it counts, and the page's link. | A named person's or team's public Specials work without sign-in. Your own Specials, or your first team's, need an account and count your private items. Someone not on a team reads only its totals. Read-only. |
+| `create_inspection` | Previews a public GitHub repo's workspaces with their sizes, what is picked against the 40.0 MB size limit, and the inspection's estimate, then creates a private inspection topic and starts its first inspection after you confirm. | Requires an account on the Enterprise plan whose one repo is not yet in use. Asks for a confirmation: only the confirmed call creates the topic, and its inspection spends your monthly coffee fund. A different pick of workspaces needs a new preview. |
+| `read_inspection_findings` | Reads an inspection topic's findings in the topic page's order, up to 50 to a page, each with its file, symbol, lines, mechanism, fix, impact, status, issue dismissal reason, note, and GitHub link, plus the latest inspection's counts. It can filter by status. | Public inspection topics work without sign-in. Private and invite topics need access. Read-only. |
+| `read_inspection_report_card` | Reads an inspection topic's report card: its score as a percent with two decimals, how many points it rose or fell since the inspection before, its open issues by severity, the issues it confirmed fixed, the dismissed issues, and each subject's score and open issues, plus whether you may use Fix all. | Public inspection topics work without sign-in. Private and invite topics need access. Read-only. |
+| `read_fix_prompt` | Returns a finding's fix prompt as an agent prompt or a GitHub issue, with the tested model lines. It is built from the finding at once. | Requires the topic's owner or a member of its owning team. A member of a team the topic is only shared into is refused. Free. Read-only. |
+| `mark_inspection_finding_fixed` | Marks a finding fixed. It reads "Marked fixed" until the next inspection confirms the fix or reopens the finding. | Requires the topic's owner or a member of its owning team. Repeating it has the same effect. Restoring a finding happens on the topic's page. |
+| `dismiss_inspection_finding` | Dismisses a finding as won't fix or false positive. | Requires the topic's owner or a member of its owning team. A fixed finding can't be dismissed. Repeating it has the same effect. Restoring a finding happens on the topic's page. |
 
 Account tools carry conservative change annotations, so your AI app can ask before calling them. That prompt does
 not replace CarlNotes' permission checks. For a public-visibility change, a source removal, or adding a non-public
 topic to a team, `edit_topic` first returns a preview and confirmation token. After you agree, the app sends the same
-edit and token to save it. A stale or reused confirmation requires another preview.
+edit and token to save it. A stale or reused confirmation requires another preview. `create_inspection` works the
+same way: the first call returns the estimate and a confirmation, and only the call that repeats it with that
+confirmation creates the topic and spends the coffee fund.
 
 The optional endpoint `https://carlnotes.com/mcp/t/<topicId>` binds topic-specific reads, edits, and sends to one topic.
 Reads and edits can omit `topic_id`; sends require explicit IDs. Every send destination must match the bound Topic. Binding does not grant access or narrow global
@@ -234,6 +247,12 @@ calls a tool when you ask, and never on its own.
 | "what's on this topic's Open Mic", "show this topic's posts" | `read_topic_posts` |
 | "read that Open Mic post", "read this post to me" | `read_topic_post` |
 | "show my Specials", "how are my topics doing", "how is my podcast doing", "how is my team doing" | `read_dashboard` |
+| "Carl, inspect my repo", "check my repo's performance" | `create_inspection` |
+| "what did the inspection find", "show the inspection findings" | `read_inspection_findings` |
+| "what score did my repo get", "show the report card" | `read_inspection_report_card` |
+| "write a fix prompt", "fix this finding" | `read_fix_prompt` |
+| "mark this fixed", "I fixed this finding" | `mark_inspection_finding_fixed` |
+| "won't fix", "this is a false positive", "dismiss this finding" | `dismiss_inspection_finding` |
 
 ### Send and suggestion arguments
 
@@ -288,7 +307,7 @@ colors apply where it shares them, and a row or a recap opens one step in the ch
 
 **Brews News** shows your mentions first, then the news, with the same Week, Day, and Hour choice as the card on your
 home page. **Open Mic** shows a topic's posts as cards. Choose a card to open its post with its image, its Coffee Break
-Discussion to play, and its hot takes, where you can read the conversation and leave your own. Writing and publishing
+Recap to play, and its hot takes, where you can read the conversation and leave your own. Writing and publishing
 a post stay on CarlNotes. **Specials** shows a page's totals, Carl's paragraph, and its charts, with links to your three
 Specials pages on CarlNotes.
 
@@ -304,6 +323,9 @@ links to it.
 The Topic picker asks **Where should this go?** It shows five editable Topics per page with best matches checked. Search offers matching Topic names as you type. Choose a suggestion to add it, or press Enter/Search to filter the list. **Topics to share this chat with** shows every checked destination as a removable tag pill. Checking or unchecking a box updates the pills immediately, and removing a pill unchecks its Topic across pages.
 
 Choose **Send this chat to N topics** to save the summary in all selected Topics with one daily send charge. **Start a new topic for this chat** stays available on every page and search. Edit the proposed settings, then choose **Create this Topic** to create it and save the chat there. Your search, selections, and actions stay visible while results load. The coffee mug and CarlNotes name open the connected site in a new tab. A Topic-bound connection enables only its bound destination.
+
+The Health Code Inspection tools show no controls. Your AI reads their results as text, and the findings list and the
+**Fix prompt** dialog stay on the topic's page.
 
 If your AI app cannot show these controls, CarlNotes still returns readable results. The Topic picker offers the same choices as a numbered list, including the option to start a new Topic.
 
@@ -375,7 +397,8 @@ do. See [Plans and limits](/docs/account/plans-and-limits/).
 
 Feed, topic-list, and topic-finding search results use cursors. Ask for the next page using `nextCursor` until it is
 null. A page holds at most 20 items within a 40,000-character item budget. One oversized item is returned whole on its
-own page, so this is not a universal response-size limit. Explanations are never cut to fit.
+own page, so this is not a universal response-size limit. Explanations are never cut to fit. An inspection findings
+page also uses `nextCursor`. It holds up to 50 whole findings within the same 40,000-character budget.
 
 The site-wide `search` tool uses numbered pages with sizes 5, 10, 25, or 50. It considers at most 50 matches of each kind.
 Topic-finding search ranks at most 40 findings per query. Semantic search needs an embedding budget; reading the

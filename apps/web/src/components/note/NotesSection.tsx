@@ -21,12 +21,18 @@ import { PageNoteBadge } from "./NoteUnreadBadge"
 export function NotesSection({
 	pageType,
 	pageId,
+	title,
+	emptyText,
 	titleClassName,
 	hasCompactHeader = false,
 	isInsideAccordion = false,
 	accordionItemClassName,
 	onNoteCountChange,
 }: NotePageRef & {
+	// the section's title if the page names it, as an inspection Topic's "Performance Notes"
+	title?: string
+	// the empty section's line for a reader if the page names it, as an inspection Topic's
+	emptyText?: string
 	// the header text style the mounting page uses for its sibling sections
 	titleClassName?: string
 	// true on a page whose sections have a compact header. then this header matches theirs, with space under the Add note
@@ -80,6 +86,7 @@ export function NotesSection({
 	const notesSection = (
 		<NotesSectionItem
 			pageType={pageType}
+			title={title}
 			noteCount={noteCount}
 			titleClassName={titleClassName}
 			hasCompactHeader={hasCompactHeader}
@@ -102,6 +109,7 @@ export function NotesSection({
 			<NotesList
 				notesResponse={notes}
 				pageType={pageType}
+				emptyText={emptyText}
 				signUpHref={isSignedOut ? signUpHref : null}
 				onOpenNote={setOpenDialog}
 				onCreate={() => setOpenDialog("create")}

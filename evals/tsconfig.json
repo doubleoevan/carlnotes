@@ -8,5 +8,6 @@
 		{ "path": "../packages/pipeline" },
 		{ "path": "../apps/api" }
 	],
-	"include": ["**/*.ts"]
+	"include": ["**/*.ts"],
+	"exclude": ["inspection-findings/repositories"]
 }

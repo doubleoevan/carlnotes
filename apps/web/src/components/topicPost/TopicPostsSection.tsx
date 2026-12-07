@@ -57,8 +57,15 @@ export function TopicPostsSection({
 	topicId,
 	topicPosts,
 	canPublish,
+	title,
+	emptyText,
 	serverPages,
-}: TopicPostsResponse & { topicId: string; serverPages?: ServerCardPages<TopicPostCardFields> }) {
+}: TopicPostsResponse & {
+	topicId: string
+	title?: string
+	emptyText?: string
+	serverPages?: ServerCardPages<TopicPostCardFields>
+}) {
 	const navigate = useNavigate()
 	const [isCreating, setIsCreating] = useState(false)
 
@@ -77,6 +84,8 @@ export function TopicPostsSection({
 		<SharedTopicPostsSection
 			topicPosts={topicPosts}
 			canPublish={canPublish}
+			title={title}
+			emptyText={emptyText}
 			isCreating={isCreating}
 			onNewPost={() => void handleNewPost()}
 			serverPages={serverPages}

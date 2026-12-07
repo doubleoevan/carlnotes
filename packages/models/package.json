@@ -8,6 +8,7 @@
 	},
 	"dependencies": {
 		"@ai-sdk/openai": "^4.0.108",
+		"@anthropic-ai/sdk": "1.14.0",
 		"@carlnotes/contracts": "workspace:*",
 		"@carlnotes/db": "workspace:*",
 		"@carlnotes/server": "workspace:*",

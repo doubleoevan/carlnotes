@@ -2,12 +2,20 @@
 
 import { toTopicPath } from "@carlnotes/contracts/seo"
 import { type DbHandle, db } from "@carlnotes/db"
-import { releaseTopicProfileOrders } from "@carlnotes/db/profileOrder"
+import { toInspectionCheckpointKeyPrefix, toInspectionTopicSnapshotKeyPrefix } from "@carlnotes/db/inspectionObjectKeys"
 import { chatRoomAttachments } from "@carlnotes/db/schema/chat"
+import { topicRepositories } from "@carlnotes/db/schema/inspections"
 import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import { topicImages } from "@carlnotes/db/schema/topicImages"
 import { attachments, topics } from "@carlnotes/db/schema/topics"
-import { deleteStoredObjects, recordPendingObjectDeletions, toStoredObjectKeys } from "@carlnotes/db/store"
+import {
+	deleteStoredObjects,
+	listStoredObjectKeys,
+	recordPendingObjectDeletions,
+	toStoredObjectKeys,
+} from "@carlnotes/db/store"
+import { type ReleasedTopicFeaturedOrders, releaseTopicFeaturedOrders } from "@carlnotes/db/topicFeaturedOrders"
+import { clearVisitorTopicCaches } from "@carlnotes/db/topicFeedCaches"
 import { clearUnseenCommentMentions, loadTopicMentionedUserIds } from "@carlnotes/db/unseenCommentMentions"
 import { loadVisitorPagesOfTopic } from "@carlnotes/db/visitorPageCaches"
 import { rebuildTopicDashboards } from "@carlnotes/pipeline/dashboardRebuild"
@@ -24,8 +32,6 @@ import { isAllowed } from "../authorization"
 import { loadChatAttachmentObjectKeys } from "../chat/chatAttachmentReads"
 import type { AnalyticsProperties } from "../currentUser"
 import { loadTopicPostObjectKeys } from "../topicPost/topicPostObjectKeys"
-import { clearVisitorTopicCaches } from "./feedCaches"
-import { releaseHomeOrder } from "./homeOrder"
 
 /**
  * Deletes a topic and everything it includes. Only allowed by an owner or admin.
@@ -46,16 +52,19 @@ export async function deleteTopic(
 	const mentionedUserIds = await loadTopicMentionedUserIds(topicId)
 	const visitorPagesOfTopic = await loadVisitorPagesOfTopic(topicId)
 
+	// an inspection Topic's checkpoint objects of the finding pass and its own snapshots, listed from storage before the
+	// transaction. a public repository's snapshots are shared with every Topic that inspects it, so none is listed
+	const inspectionObjectKeys = topic.inspectionKind ? await listInspectionTopicObjectKeys(topicId) : []
+
 	// record every stored object's key and delete the topic in one transaction, so the keys survive the cascade to the
-	// sources, findings, invites, subscriptions, and attachment rows. a scan and a podcast episode keep their rows
-	let isHomeOrderReleased = false
-	let releasedProfileUserIds: string[] = []
+	// sources, findings, invites, subscriptions, and attachment rows. a scan, a podcast episode, and an Inspection keep
+	// their rows
+	let releasedFeaturedOrders: ReleasedTopicFeaturedOrders = { isHomeOrderReleased: false, releasedProfileUserIds: [] }
 	const objectKeys = await db.transaction(async (transaction) => {
-		const topicObjectKeys = await loadTopicObjectKeys(topicId, transaction)
+		const topicObjectKeys = [...(await loadTopicObjectKeys(topicId, transaction)), ...inspectionObjectKeys]
 		await recordPendingObjectDeletions({ handle: transaction, objectKeys: topicObjectKeys })
 		// the topic and its podcast episodes leave the home's featured items and their owner's featured profile items
-		isHomeOrderReleased = await releaseHomeOrder(topicId, transaction)
-		releasedProfileUserIds = await releaseTopicProfileOrders(topicId, transaction)
+		releasedFeaturedOrders = await releaseTopicFeaturedOrders(topicId, transaction)
 		await transaction.delete(topics).where(eq(topics.id, topicId))
 		return topicObjectKeys
 	})
@@ -68,8 +77,7 @@ export async function deleteTopic(
 		ownerId: topic.ownerId,
 		visibility: topic.visibility,
 		isDeleted: true,
-		isHomeOrderReleased,
-		releasedProfileUserIds,
+		...releasedFeaturedOrders,
 		visitorPagesOfTopic,
 	})
 	await clearUnseenCommentMentions(mentionedUserIds)
@@ -124,4 +132,21 @@ async function loadTopicObjectKeys(topicId: string, handle: DbHandle): Promise<s
 		...topicImageRows.flatMap((imageRow) => toTopicImageObjectKeys(topicId, imageRow.hash)),
 		...topicPostObjectKeys,
 	]
+}
+
+// an inspection Topic's checkpoint objects, and the snapshots that it keeps of a repository that is not public
+async function listInspectionTopicObjectKeys(topicId: string): Promise<string[]> {
+	// the snapshots sit after the repository's prefix, which the Topic Repository names
+	const [topicRepository] = await db
+		.select({ githubRepositoryId: topicRepositories.githubRepositoryId })
+		.from(topicRepositories)
+		.where(eq(topicRepositories.topicId, topicId))
+	const snapshotKeyPrefixes = topicRepository
+		? [toInspectionTopicSnapshotKeyPrefix(topicRepository.githubRepositoryId, topicId)]
+		: []
+
+	// every object under the checkpoints' prefix and the snapshots' prefix
+	const keyPrefixes = [toInspectionCheckpointKeyPrefix(topicId), ...snapshotKeyPrefixes]
+	const objectKeyLists = await Promise.all(keyPrefixes.map((keyPrefix) => listStoredObjectKeys(keyPrefix)))
+	return objectKeyLists.flat()
 }

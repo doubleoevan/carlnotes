@@ -6,6 +6,7 @@ import { db } from "./index"
 import { startOfUtcMonth } from "./quotas"
 import { memoizeInRequest } from "./requestMemo"
 import { chatTurns } from "./schema/chat"
+import { inspections } from "./schema/inspections"
 import { personalSourcesSummarySpends } from "./schema/personalSources"
 import { podcastEpisodes, RECENT_UPDATES_VIDEO_RECORDING_KINDS, topicVideos } from "./schema/podcast"
 import { scans } from "./schema/scans"
@@ -22,6 +23,8 @@ export type RecordedSpend = {
 	podcastEpisodeDollars: number
 	personalSourcesDollars: number
 	topicImageDollars: number
+	// the Inspections billed to the Topic's owner, whoever started them
+	inspectionDollars: number
 	// other paid calls billed to a user, and every call billed to the platform
 	otherDollars: number
 	platformDollars: number
@@ -79,6 +82,7 @@ export async function loadSpendSince({ since, userId, billedPlan }: LoadSpendSin
 		[topicImageSpendRow],
 		[topicPostDiscussionSpendRow],
 		[topicVideoSpendRow],
+		[inspectionSpendRow],
 		[spendTotalsRow],
 	] = await Promise.all([
 		sumCostSince({ table: scans, userColumn: scans.ownerId, timeColumn: scans.startedAt }),
@@ -111,6 +115,8 @@ export async function loadSpendSince({ since, userId, billedPlan }: LoadSpendSin
 			.from(topicVideos)
 			.innerJoin(podcastEpisodes, eq(podcastEpisodes.id, topicVideos.podcastEpisodeId))
 			.where(and(toBilledUserFilter(podcastEpisodes.ownerId), gte(topicVideos.createdAt, since))),
+		// an Inspection bills the Topic's owner and keeps its row after the Topic is deleted
+		sumCostSince({ table: inspections, userColumn: inspections.ownerId, timeColumn: inspections.startedAt }),
 		// split dated rows between the owner's other calls, the platform, and the owner's films
 		db
 			.select({
@@ -135,6 +141,7 @@ export async function loadSpendSince({ since, userId, billedPlan }: LoadSpendSin
 		podcastEpisodeDollars,
 		personalSourcesDollars: Number(personalSourcesSpendRow?.dollars ?? 0),
 		topicImageDollars: Number(topicImageSpendRow?.dollars ?? 0),
+		inspectionDollars: Number(inspectionSpendRow?.dollars ?? 0),
 		otherDollars: Number(spendTotalsRow?.userDollars ?? 0),
 		platformDollars: Number(spendTotalsRow?.platformDollars ?? 0),
 	}

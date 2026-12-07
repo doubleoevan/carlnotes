@@ -37,11 +37,14 @@ test("a visitor's tiles take public topics of the person and of public teams tha
 		expect(sentQuery.text).toContain('"team_members"."role" =')
 	}
 
-	// the visitor's read keeps public topics, and public teams that show the membership
+	// the visitor's read keeps shown public topics, and public teams that show the membership. an inspection Topic is
+	// shown by a published podcast episode and any other by the Finding minimum
 	expect(sentQueries[0]?.text).toContain('"teams"."is_public" =')
 	expect(sentQueries[0]?.text).toContain('"team_members"."is_member_visible" =')
 	expect(sentQueries[0]?.text).toContain('"topics"."visibility" =')
+	expect(sentQueries[0]?.text).toContain('(case when "topics"."inspection_kind" is null then')
 	expect(sentQueries[0]?.text).not.toContain('"topic_personal_source_contexts"')
+	expect(sentQueries[1]?.text).not.toContain('"topics"."inspection_kind"')
 
 	// the person's read keeps every team, and leaves out another member's unconverted private topic
 	expect(sentQueries[1]?.text).not.toContain('"teams"."is_public"')
@@ -80,9 +83,9 @@ test("topics read the person's own featured items first in their order, then mos
 	await loadProfileTopicRows({ profileUserId: "user-1", profileReadAccess: "public" })
 
 	// a featured position counts only on a topic the person owns, so a team topic its owner features does not lead
-	const ownFeaturePosition = 'case when "topics"."owner_id" = $14 then "topics"."profile_order" end'
+	const ownFeaturePosition = 'case when "topics"."owner_id" = $17 then "topics"."profile_order" end'
 	expect(sentQueries[0]?.text).toContain(`order by ${ownFeaturePosition} is null`)
-	expect(sentQueries[0]?.values.slice(13, 17)).toEqual(["user-1", "user-1", "user-1", "user-1"])
+	expect(sentQueries[0]?.values.slice(16, 20)).toEqual(["user-1", "user-1", "user-1", "user-1"])
 })
 
 // a team topic row named by its id, with its featured position, its views, its followers, and the day of November it was created. the

@@ -1,9 +1,16 @@
 import { join } from "node:path"
 import type { TopicVideoRenderVersion } from "@carlnotes/contracts/topicVideoWork"
+import { toInspectionChapterImages } from "./inspectionChapterImages"
+import { renderInspectionChaptersPart, writeInspectionChapterMarkers } from "./inspectionChapterShots"
 import { renderVideoScene } from "./renderVideoScene"
 import { loadPodcastCardAnimationPath } from "./reviewedAnimation"
 import type { VideoSceneSource } from "./topicVideoImageCheck"
-import { loadShownImageStill, type RenderableTopicVideoPodcastEpisode, type VideoChapterRow } from "./topicVideoInputs"
+import {
+	loadShownImageStill,
+	type RenderableTopicVideoPodcastEpisode,
+	toScanVideoChapterRows,
+	type VideoChapterRow,
+} from "./topicVideoInputs"
 import { type RunOutsideSlot, runWithoutSlot } from "./topicVideoSlot"
 import { loadVideoAudio } from "./videoAudio"
 import { toWebVtt, type VideoCaptionCue } from "./videoCaptions"
@@ -66,25 +73,27 @@ export async function renderFilmFiles({
 	const captionStartSeconds = captionCues.map((captionCue) => captionCue.startSeconds)
 
 	// each chapter's images: its Resource's, then the generated images it lacks, then the podcast card. the image model
-	// draws the generated ones, so the step runs outside the slot
-	const { podcastEpisodeId, ownerId } = topicVideoPodcastEpisode
+	// draws the generated ones, so the step runs outside the slot. an inspection's chapters draw their own pictures
+	const { podcastEpisodeId, ownerId, inspectionVisuals } = topicVideoPodcastEpisode
 	const shownImageStill = await loadShownImageStill(topicVideoPodcastEpisode)
 	const podcastCardAnimationPath = renderVersion === 4 ? await loadPodcastCardAnimationPath() : undefined
-	const preparedChapterImages = await runOutsideSlot(() =>
-		prepareChapterImages({
-			podcastCardAnimationPath,
-			requiresPublicSceneSources: renderVersion === 4,
-			isChapterImageGenerationSkipped: reuseImages,
-			priorVersion,
-			podcastEpisodeId,
-			ownerId,
-			isPlatformBilled,
-			videoChapterRows,
-			segments,
-			shownImageStill,
-			signal,
-		}),
-	)
+	const preparedChapterImages = inspectionVisuals
+		? toInspectionChapterImages({ videoChapterRows, shownImageStill, podcastCardAnimationPath })
+		: await runOutsideSlot(() =>
+				prepareChapterImages({
+					podcastCardAnimationPath,
+					requiresPublicSceneSources: renderVersion === 4,
+					isChapterImageGenerationSkipped: reuseImages,
+					priorVersion,
+					podcastEpisodeId,
+					ownerId,
+					isPlatformBilled,
+					videoChapterRows: toScanVideoChapterRows(videoChapterRows),
+					segments,
+					shownImageStill,
+					signal,
+				}),
+			)
 
 	// the intro and the sign-off, from the image the film shows and each chapter's first image
 	const imageParts = await renderVideoImageParts({
@@ -100,27 +109,42 @@ export async function renderFilmFiles({
 		signal,
 	})
 
-	// render the chapters and record the plans used by this attempt
-	const { chaptersPath, scenePlansHash } = await renderFilmChapters({
-		podcastEpisodeId,
-		workDirectory,
-		renderVersion,
-		isRetry,
-		segments,
-		captionCues,
-		preparedChapterImages,
-		animationBilling: { ownerId, isPlatformBilled },
-		runOutsideSlot,
-		posterHash:
-			renderVersion === 4
-				? toRetainedPosterHash(podcastEpisodeId, segments, captionStartSeconds, shownImageStill)
-				: null,
-		signal,
-	})
+	// render the chapters and record the plans used by this attempt. an inspection's chapters are drawn from its stored
+	// visuals, with no plan
+	const inspectionChaptersOptions = { podcastEpisodeId, workDirectory, segments, preparedChapterImages, signal }
+	const { chaptersPath, scenePlansHash } = inspectionVisuals
+		? {
+				chaptersPath: await renderInspectionChaptersPart({
+					...inspectionChaptersOptions,
+					script: topicVideoPodcastEpisode.script,
+					inspectionVisuals,
+				}),
+				scenePlansHash: undefined,
+			}
+		: await renderFilmChapters({
+				podcastEpisodeId,
+				workDirectory,
+				renderVersion,
+				isRetry,
+				segments,
+				captionCues,
+				preparedChapterImages,
+				animationBilling: { ownerId, isPlatformBilled },
+				runOutsideSlot,
+				posterHash:
+					renderVersion === 4
+						? toRetainedPosterHash(podcastEpisodeId, segments, captionStartSeconds, shownImageStill)
+						: null,
+				signal,
+			})
 
-	// the film joined from the parts, with the audio and the captions
+	// the film joined from the parts, with the audio, the captions, and an inspection's chapter markers
 	const filmPath = join(workDirectory, "film.mp4")
-	await writeVideoFilm({ workDirectory, ...imageParts, chaptersPath, audioPath, captionsPath, filmPath, signal })
+	const chapterMarkersPath = inspectionVisuals
+		? await writeInspectionChapterMarkers(workDirectory, videoChapterRows)
+		: undefined
+	const filmParts = { workDirectory, ...imageParts, chaptersPath, audioPath, captionsPath, filmPath }
+	await writeVideoFilm({ ...filmParts, chapterMarkersPath, signal })
 	const generatedChapterImageCount = preparedChapterImages.newlyGeneratedChapterImageCount
 	const sceneSources = preparedChapterImages.sceneSources
 

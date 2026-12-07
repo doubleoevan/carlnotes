@@ -15,6 +15,9 @@
 		"@carlnotes/server": "workspace:*",
 		"@resvg/resvg-js": "^2.6.2",
 		"@temporalio/client": "^1.24.0",
+		"@temporalio/common": "^1.25.0",
+		"@temporalio/proto": "^1.25.0",
+		"@terrastruct/d2": "0.3.0",
 		"ai": "^7.0.162",
 		"drizzle-orm": "^0.45.4",
 		"echarts": "^6.1.0",
@@ -24,6 +27,8 @@
 		"rss-parser": "^3.13.0",
 		"satori": "^0.63.2",
 		"sharp": "^0.35.5",
+		"shiki": "4.6.0",
+		"tar-stream": "3.1.7",
 		"three": "0.187.0",
 		"unpdf": "^1.9.1",
 		"zod": "^4.6.7"

@@ -1,0 +1,158 @@
+import type { InspectionKind } from "./enums"
+
+// the Performance inspection's finding types, a closed list
+export const performanceFindingTypes = [
+	"nPlusOneQuery",
+	"unboundedQuery",
+	"synchronousIoOnHotPath",
+	"unboundedFanOut",
+] as const
+
+// every inspection kind's finding types
+export const inspectionFindingTypes = [...performanceFindingTypes] as const
+export type InspectionFindingType = (typeof inspectionFindingTypes)[number]
+
+// the Performance inspection's subjects, the parts of a codebase that its report card grades
+const performanceSubjects = [
+	"databaseQueries",
+	"hotPathIo",
+	"memoryAndAllocation",
+	"frontendRenderingAndBundle",
+	"concurrencyAndJobs",
+] as const
+
+// every inspection kind's subjects
+export const inspectionSubjects = [...performanceSubjects] as const
+export type InspectionSubject = (typeof inspectionSubjects)[number]
+
+// each subject's name, as the report card shows it
+export const INSPECTION_SUBJECT_NAMES: Record<InspectionSubject, string> = {
+	databaseQueries: "Database queries",
+	hotPathIo: "Hot-path I/O",
+	memoryAndAllocation: "Memory and allocation",
+	frontendRenderingAndBundle: "Frontend rendering and bundle",
+	concurrencyAndJobs: "Concurrency and jobs",
+}
+
+// the subject of a stored finding that no report gave one, by its finding type
+export const FINDING_TYPE_SUBJECTS: Record<InspectionFindingType, InspectionSubject> = {
+	nPlusOneQuery: "databaseQueries",
+	unboundedQuery: "databaseQueries",
+	synchronousIoOnHotPath: "hotPathIo",
+	unboundedFanOut: "concurrencyAndJobs",
+}
+
+// the Fix Prompt shapes, each an order of steps. a later inspection kind adds a shape, and no column
+const fixPromptShapes = ["measureFirst"] as const
+export type FixPromptShape = (typeof fixPromptShapes)[number]
+
+// one Fix Prompt case of an inspection kind: the shape of its steps
+type FixPromptCase = { shape: FixPromptShape }
+
+// one inspection kind's constants. a later kind adds an entry, and no rule that names Performance's numbers changes
+export type InspectionKindConstants = {
+	// how many days apart its scheduled Inspections are. 28 or more is monthly, on the first scheduled weekday
+	frequencyDays: number
+	findingTypes: readonly InspectionFindingType[]
+	subjects: readonly InspectionSubject[]
+	// the finding pass's spend limit in cents, and its step limit, where null means none
+	passCentLimit: number
+	passStepLimit: number | null
+	// the input tokens at which the finding pass compacts its context
+	compactionTriggerTokens: number
+	// the spend limit of the architecture read and the rechecks together, in cents
+	architectureAndRecheckCentLimit: number
+	// the estimate of a Topic with no succeeded Inspection: fixed cents and cents a megabyte of inspectable text
+	defaultEstimateFixedCents: number
+	defaultEstimateCentsPerMegabyte: number
+	// the architecture chapter's length in minutes
+	architectureMinutes: { min: number; max: number }
+	fixPromptCases: Record<"default", FixPromptCase>
+}
+
+// the constants of each inspection kind
+export const INSPECTION_KINDS: Record<InspectionKind, InspectionKindConstants> = {
+	performance: {
+		frequencyDays: 30,
+		findingTypes: performanceFindingTypes,
+		subjects: performanceSubjects,
+		passCentLimit: 50_000,
+		passStepLimit: null,
+		compactionTriggerTokens: 300_000,
+		architectureAndRecheckCentLimit: 1_000,
+		defaultEstimateFixedCents: 400,
+		defaultEstimateCentsPerMegabyte: 1_200,
+		architectureMinutes: { min: 3, max: 5 },
+		fixPromptCases: { default: { shape: "measureFirst" } },
+	},
+}
+
+// each inspection kind's name, as a Topic's default name and its copy show it
+export const INSPECTION_KIND_NAMES: Record<InspectionKind, string> = { performance: "Performance" }
+
+// every inspection estimate is at least this many cents, above what the smallest repositories' runs cost
+export const MIN_INSPECTION_ESTIMATE_CENTS = 500
+
+// what an Inspection's reservation holds from its recording stage on, for its podcast episode of up to 30 finding
+// chapters and its topic video
+export const INSPECTION_RECORDING_RESERVATION_CENTS = 1_500
+
+// how many of a Topic's open and reopened findings Carl ranks and its podcast episode narrates, most severe first
+export const INSPECTION_TOP_FINDING_COUNT = 30
+
+// the inspection size limit, against abuse alone, and the sum of every blob in a tree that a create refuses and a pin
+// pauses at
+export const INSPECTION_SIZE_LIMIT_BYTES = 40_000_000
+export const INSPECTION_TREE_LIMIT_BYTES = 1_000_000_000
+
+// a megabyte as the picker shows it
+const BYTES_PER_MEGABYTE = 1_000_000
+
+/**
+ * Returns a byte count in megabytes of 1,000,000 bytes to one decimal, as "12.4 MB".
+ */
+export function toMegabyteText(bytes: number): string {
+	return `${(bytes / BYTES_PER_MEGABYTE).toFixed(1)} MB`
+}
+
+/**
+ * Returns a measured size against the inspection size limit, as "12.4 MB of 40.0 MB".
+ */
+export function toInspectionSizeText(bytes: number): string {
+	return `${toMegabyteText(bytes)} of ${toMegabyteText(INSPECTION_SIZE_LIMIT_BYTES)}`
+}
+
+/**
+ * Returns the most an Inspection of a kind reserves at its start: its finding pass's limit, its architecture read's and
+ * rechecks' limit, and its recording's reservation.
+ */
+export function toInspectionReservationCents(inspectionKind: InspectionKind): number {
+	const { passCentLimit, architectureAndRecheckCentLimit } = INSPECTION_KINDS[inspectionKind]
+	return passCentLimit + architectureAndRecheckCentLimit + INSPECTION_RECORDING_RESERVATION_CENTS
+}
+
+/**
+ * Returns what an Inspection's reservation keeps back from its finding pass: the limit its architecture read and its
+ * rechecks share, and its recording's cents.
+ */
+export function toInspectionKeptCents(inspectionKind: InspectionKind): number {
+	return INSPECTION_KINDS[inspectionKind].architectureAndRecheckCentLimit + INSPECTION_RECORDING_RESERVATION_CENTS
+}
+
+/**
+ * Returns the unreserved budget an Inspection needs to start: its estimate, and never less than what its reservation
+ * keeps back with the minimum estimate left for its finding pass.
+ */
+export function toInspectionStartCents(inspectionKind: InspectionKind, estimateCents: number): number {
+	return Math.max(estimateCents, toInspectionKeptCents(inspectionKind) + MIN_INSPECTION_ESTIMATE_CENTS)
+}
+
+/**
+ * Returns the estimate in cents of a Topic with no succeeded Inspection, from its kind and its inspectable bytes,
+ * rounded up to a cent and never under the minimum.
+ */
+export function toDefaultInspectionEstimateCents(inspectionKind: InspectionKind, inspectableBytes: number): number {
+	const { defaultEstimateFixedCents, defaultEstimateCentsPerMegabyte } = INSPECTION_KINDS[inspectionKind]
+	const cents = defaultEstimateFixedCents + (defaultEstimateCentsPerMegabyte * inspectableBytes) / BYTES_PER_MEGABYTE
+	return Math.max(MIN_INSPECTION_ESTIMATE_CENTS, Math.ceil(cents))
+}

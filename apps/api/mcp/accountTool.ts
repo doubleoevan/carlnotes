@@ -39,7 +39,8 @@ export function registerAccountTool({ mcpServer, toolCaller }: RegisterToolsOpti
 				loadMonthlySpend(userId),
 				loadMcpViewSession(toolCaller),
 			])
-			const spentCents = spendMeter.scanSpendCents + spendMeter.chatSpendCents + spendMeter.podcastEpisodeSpendCents
+			const { scanSpendCents, chatSpendCents, podcastEpisodeSpendCents, inspectionSpendCents } = spendMeter
+			const spentCents = scanSpendCents + chatSpendCents + podcastEpisodeSpendCents + inspectionSpendCents
 			const accountResult = toJsonResult({
 				plan: billingState.plan,
 				billingInterval: billingState.billingInterval,

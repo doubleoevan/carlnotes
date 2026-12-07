@@ -1,0 +1,147 @@
+// inspection notice tests: each notice's subject and copy, one link to the Topic's page and no unsubscribe link, and a
+// send that takes the shared slot with no unsubscribe header
+import { afterEach, expect, mock, spyOn, test } from "bun:test"
+import * as redisRateLimits from "@carlnotes/db/redisRateLimits"
+import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
+import {
+	type InspectionNotice,
+	type InspectionNoticeEmailProps,
+	renderInspectionNoticeEmail,
+	renderInspectionNoticeEmailText,
+	toInspectionNoticeSubject,
+} from "./inspection-notice-email"
+import { sendInspectionNoticeEmail } from "./inspectionNoticeEmail"
+
+// the Topic's page every notice links
+const TOPIC_URL = "https://carlnotes.example.com/topics/acme-shop"
+
+// a notice's props for acme/shop
+function toNoticeProps(notice: InspectionNotice): InspectionNoticeEmailProps {
+	return { githubOwner: "acme", githubName: "shop", topicUrl: TOPIC_URL, notice }
+}
+
+// every notice the template sends
+const NOTICES: InspectionNotice[] = [
+	{ noticeKind: "archived" },
+	{ noticeKind: "unavailable" },
+	{ noticeKind: "oversized", hasModulePaths: true, inspectableBytes: 41_200_000 },
+	{ noticeKind: "oversized", hasModulePaths: false, inspectableBytes: 52_000_000 },
+	{ noticeKind: "budgetSkipped" },
+]
+
+// the real fetch and env to put back after each test
+const realFetch = globalThis.fetch
+const restoreEnvSettings = saveEnvSettings(["RESEND_API_KEY", "RESEND_FROM_EMAIL"])
+afterEach(() => {
+	globalThis.fetch = realFetch
+	restoreEnvSettings()
+	mock.restore()
+})
+
+test("every notice's subject names Health Code Inspection and the repository", () => {
+	// a pause says paused, and a skip for budget says skipped
+	expect(toInspectionNoticeSubject(toNoticeProps({ noticeKind: "archived" }))).toBe(
+		"Health Code Inspection paused for acme/shop",
+	)
+	expect(toInspectionNoticeSubject(toNoticeProps({ noticeKind: "budgetSkipped" }))).toBe(
+		"Health Code Inspection skipped for acme/shop",
+	)
+
+	// each one starts with the feature's name
+	for (const notice of NOTICES) {
+		expect(toInspectionNoticeSubject(toNoticeProps(notice))).toStartWith("Health Code Inspection ")
+	}
+})
+
+test("an archived repository's notice says it was archived", async () => {
+	const text = await renderInspectionNoticeEmailText(toNoticeProps({ noticeKind: "archived" }))
+	expect(text).toContain("acme/shop was archived on GitHub, so Carl paused its Health Code Inspections.")
+	expect(text).toContain("choose Check again")
+})
+
+test("an unavailable repository's notice says it is private or was deleted", async () => {
+	const text = await renderInspectionNoticeEmailText(toNoticeProps({ noticeKind: "unavailable" }))
+	expect(text).toContain("acme/shop is private or was deleted, so Carl paused its Health Code Inspections")
+})
+
+// the reader's token reads a private repository and a deleted one as not found, so both are one notice
+test("a private repository and a deleted one get the same unavailable copy", async () => {
+	// render the notice for a repository made private and for one deleted
+	const privateRepositoryText = await renderInspectionNoticeEmailText({
+		...toNoticeProps({ noticeKind: "unavailable" }),
+		githubName: "made-private",
+	})
+	const deletedRepositoryText = await renderInspectionNoticeEmailText({
+		...toNoticeProps({ noticeKind: "unavailable" }),
+		githubName: "deleted",
+	})
+
+	// the copy differs only by the repository's name
+	expect(privateRepositoryText).toContain("is private or was deleted")
+	expect(privateRepositoryText.replaceAll("made-private", "deleted")).toBe(deletedRepositoryText)
+})
+
+test("an oversized notice gives the size and asks for workspaces that fit", async () => {
+	// picked modules over the limit
+	const pickedModulesText = await renderInspectionNoticeEmailText(toNoticeProps(NOTICES[2] as InspectionNotice))
+	expect(pickedModulesText).toContain(
+		"The workspaces picked in acme/shop are now 41.2 MB, over the 40.0 MB size limit.",
+	)
+	expect(pickedModulesText).toContain("pick workspaces that fit")
+
+	// the whole repository over the limit
+	const wholeRepositoryText = await renderInspectionNoticeEmailText(toNoticeProps(NOTICES[3] as InspectionNotice))
+	expect(wholeRepositoryText).toContain("acme/shop is now 52.0 MB, over the 40.0 MB size limit.")
+})
+
+test("a budget notice says the scheduled Health Code Inspection was skipped", async () => {
+	const text = await renderInspectionNoticeEmailText(toNoticeProps({ noticeKind: "budgetSkipped" }))
+	expect(text).toContain("Carl skipped the scheduled Health Code Inspection of acme/shop because your monthly budget")
+})
+
+test("every notice links the Topic's page alone and has no unsubscribe link", async () => {
+	for (const notice of NOTICES) {
+		// the one link is the Topic's page
+		const html = await renderInspectionNoticeEmail(toNoticeProps(notice))
+		const hrefs = [...html.matchAll(/href="([^"]+)"/g)].map((match) => match[1])
+		expect(hrefs).toEqual([TOPIC_URL])
+
+		// and nothing offers to unsubscribe
+		expect(html.toLowerCase()).not.toContain("unsubscribe")
+	}
+})
+
+test("a notice is sent under its delivery id, on the shared slot, with no unsubscribe header", async () => {
+	// a configured Resend that records its one call, and a free slot
+	Bun.env.RESEND_API_KEY = "test-key"
+	Bun.env.RESEND_FROM_EMAIL = "carl@example.com"
+	const takeRateLimitSlotSpy = spyOn(redisRateLimits, "takeRateLimitSlot").mockResolvedValue(0)
+	const sentRequests: RequestInit[] = []
+	globalThis.fetch = (async (_url: RequestInfo | URL, init?: RequestInit) => {
+		sentRequests.push(init ?? {})
+		return new Response("{}", { status: 200 })
+	}) as typeof fetch
+
+	// send the archived notice
+	const resendCallResult = await sendInspectionNoticeEmail({
+		...toNoticeProps({ noticeKind: "archived" }),
+		topicUrl: TOPIC_URL,
+		deliveryId: "topic-1/2026-12-03T00:00:00.000Z",
+		to: "owner@example.com",
+	})
+	expect(resendCallResult).toEqual({ outcome: "accepted" })
+
+	// one call under the notice's stable key, on the shared slot
+	const [sentRequest] = sentRequests
+	const requestHeaders = sentRequest?.headers as Record<string, string>
+	expect(requestHeaders["Idempotency-Key"]).toBe("inspection-notice/topic-1/2026-12-03T00:00:00.000Z")
+	expect(takeRateLimitSlotSpy.mock.calls.map(([rateLimitSlot]) => rateLimitSlot.key)).toEqual([
+		"rate-limit:resend-calls",
+	])
+
+	// the message has no unsubscribe header
+	const requestBody = JSON.parse(String(sentRequest?.body)) as { to: string; subject: string; headers?: unknown }
+	expect(requestBody.to).toBe("owner@example.com")
+	expect(requestBody.subject).toBe("Health Code Inspection paused for acme/shop")
+	expect(requestBody.headers).toBeUndefined()
+})

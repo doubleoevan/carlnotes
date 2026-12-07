@@ -1,15 +1,22 @@
 import type { TopicFinding } from "@carlnotes/contracts/findings"
 import type { PodcastEpisode, PodcastEpisodeChapter } from "@carlnotes/contracts/podcast"
+import { InspectionFindingThumbs } from "@carlnotes/core/components/InspectionFindingPopup"
 import {
 	type ChapterTopicFeed,
+	isPodcastEpisodeChapterRatable,
 	PodcastEpisodeChapters as SharedPodcastEpisodeChapters,
+	toChapterInspectionFindingId,
+	toPodcastEpisodeChapterPermalink,
 	toPodcastEpisodeChapterSourceLabel,
+	toPodcastEpisodeChapterTimesLabel,
 } from "@carlnotes/core/components/PodcastEpisodeChapters"
 import { usePodcastEpisodeChapterRating } from "@carlnotes/core/hooks/usePodcastEpisodeChapterRating"
 import { cn } from "@carlnotes/nightshift/classNames"
 import type * as React from "react"
 import { useState } from "react"
+import { AnchorLink } from "@/components/common/AnchorLink"
 import { RatingThumbs } from "@/components/common/RatingThumbs"
+import { InspectionFindingPopup } from "@/components/inspection/InspectionFindingPopup"
 import { Popover, PopoverAnchor, PopoverTrigger } from "@/components/primitives/popover"
 import { TopicResourceInfo } from "@/components/topic/TopicResourceInfo"
 import {
@@ -37,8 +44,8 @@ type PodcastEpisodeChaptersProps = {
 }
 
 /**
- * A podcast episode's chapters as a list. A row opens its topic finding's note, and its title and its pill play the
- * chapter.
+ * A podcast episode's chapters as a list. A row opens its topic finding's note, or the popup of the Inspection Finding
+ * it narrates, and its title and its pill play the chapter.
  * Its thumbs rate the finding, or the chapter itself once its finding was filtered out.
  */
 export function PodcastEpisodeChapters({
@@ -78,9 +85,9 @@ type PodcastEpisodeChapterRowProps = {
 	chapterTopicFeed: ChapterTopicFeed
 }
 
-// one chapter's row. a click on the row opens the note of the chapter's topic finding,
-// and a click on the title or the pill plays the chapter. a chapter whose finding the user cannot see plays from its
-// whole row
+// one chapter's row. a click on the row opens the note of the chapter's topic finding or the popup of its Inspection
+// Finding, and a click on the title or the pill plays the chapter. a chapter whose finding the user cannot see plays
+// from its whole row
 function PodcastEpisodeChapterRow({
 	podcastEpisode,
 	chapter,
@@ -88,15 +95,17 @@ function PodcastEpisodeChapterRow({
 	isHiddenUntilExpanded,
 	chapterTopicFeed,
 }: PodcastEpisodeChapterRowProps) {
-	// the chapter's topic finding if the user sees it, whether its note is open, and the chapter's source and times
-	const { topicFindings, isRatable, topicFeedHandlers } = chapterTopicFeed
+	// the chapter's topic finding if the user sees it or the Inspection Finding it narrates, and whether its note or
+	// popup is open
+	const { topicFindings, isRatable } = chapterTopicFeed
 	const chapterTopicFinding = topicFindings.find((topicFinding) => topicFinding.findingId === chapter.findingId)
+	const inspectionFindingId = toChapterInspectionFindingId(chapter, chapterTopicFeed)
+	const hasNote = Boolean(chapterTopicFinding || inspectionFindingId)
 	const [isNoteOpen, setIsNoteOpen] = useState(false)
-	const chapterSourceLabel = toPodcastEpisodeChapterSourceLabel(chapter)
 
 	// open the note from a click anywhere on the row except its buttons
 	const handleRowClick = (event: React.MouseEvent<HTMLLIElement>): void => {
-		if (chapterTopicFinding && !(event.target as HTMLElement).closest("button")) {
+		if (hasNote && !(event.target as HTMLElement).closest("button, a")) {
 			setIsNoteOpen(true)
 		}
 	}
@@ -109,7 +118,7 @@ function PodcastEpisodeChapterRow({
 				DASHED_ROW_CLASS,
 				LIST_ROW_HOVER_CLASS,
 				"flex items-center",
-				chapterTopicFinding && "cursor-pointer",
+				hasNote && "cursor-pointer",
 				// the player's chapter stays highlighted
 				isPlayerChapter && LIST_ROW_HIGHLIGHTED_CLASS,
 				// every chapter is in the html. with JavaScript, the rows past the first few hide until the list expands
@@ -122,8 +131,8 @@ function PodcastEpisodeChapterRow({
 					{chapter.position + 1}
 				</span>
 			</span>
-			{/* the chapter's title, which plays the chapter, and its source and times, which open the note.
-			    with no note, the title's click area covers the row */}
+			{/* the chapter's title, which plays the chapter, and its source and times, which open the note or popup.
+			    with neither, the title's click area covers the row */}
 			<div className="min-w-0 flex-1 py-3 pr-3 pl-9">
 				<div className="flex items-center gap-2 text-sm font-bold">
 					<button
@@ -132,25 +141,17 @@ function PodcastEpisodeChapterRow({
 						className={cn(
 							// a 24-pixel-tall target that grows up into the row's padding, clear of the source label below
 							"-mt-1 truncate pt-1 text-left hover:underline",
-							!chapterTopicFinding && "after:absolute after:inset-0",
+							!hasNote && "after:absolute after:inset-0",
 							isPlayerChapter && "text-link",
 						)}
 					>
 						{chapter.title}
 					</button>
 				</div>
-				{/* the source and times, then the pill that plays the chapter, over the row's click area */}
-				<div className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs">
-					{chapterTopicFinding ? (
-						// the source label, a 24-pixel-tall target that grows down into the row's padding, clear of the title
-						<PopoverTrigger asChild>
-							<button type="button" className="-mb-2 min-w-0 truncate pb-2 text-left">
-								{chapterSourceLabel}
-							</button>
-						</PopoverTrigger>
-					) : (
-						<span className="min-w-0 truncate">{chapterSourceLabel}</span>
-					)}
+				{/* the source and times, then the pill that plays the chapter, over the row's click area. the pills wrap
+				under the source on a narrow line */}
+				<div className="text-muted-foreground flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-xs">
+					<ChapterSourceLine chapter={chapter} hasNote={hasNote} />
 					<PodcastEpisodeChapterPill
 						podcastEpisode={podcastEpisode}
 						chapter={chapter}
@@ -160,20 +161,16 @@ function PodcastEpisodeChapterRow({
 			</div>
 			{/* the thumbs over the row's click area, which rate the chapter's finding,
 			    or the chapter itself once its finding was filtered out */}
-			{isRatable && (chapterTopicFinding || chapter.findingId === null) && (
-				<div className={THUMBS_SLOT_CLASS}>
-					{chapterTopicFinding ? (
-						<RatingThumbs
-							rating={chapterTopicFinding.rating}
-							onRate={(rating) => topicFeedHandlers.rateTopicFinding(chapterTopicFinding.findingId, rating)}
-							ariaLabelSuffix={`, chapter ${chapter.position + 1}`}
-						/>
-					) : (
-						<PodcastEpisodeChapterThumbs podcastEpisodeId={podcastEpisode.id} chapter={chapter} />
-					)}
-				</div>
+			{isRatable && !isHiddenUntilExpanded && (
+				<ChapterRowThumbs
+					podcastEpisode={podcastEpisode}
+					chapter={chapter}
+					chapterTopicFinding={chapterTopicFinding}
+					inspectionFindingId={inspectionFindingId}
+					chapterTopicFeed={chapterTopicFeed}
+				/>
 			)}
-			{/* the note of the chapter's topic finding */}
+			{/* the note of the chapter's topic finding, or the popup of its Inspection Finding */}
 			{chapterTopicFinding && (
 				<ChapterTopicFindingNote
 					podcastEpisode={podcastEpisode}
@@ -182,16 +179,95 @@ function PodcastEpisodeChapterRow({
 					chapterTopicFeed={chapterTopicFeed}
 				/>
 			)}
+			{inspectionFindingId && (
+				<ChapterInspectionFindingPopup
+					podcastEpisode={podcastEpisode}
+					chapter={chapter}
+					inspectionFindingId={inspectionFindingId}
+					isPopupOpen={isNoteOpen}
+					chapterTopicFeed={chapterTopicFeed}
+				/>
+			)}
 		</li>
 	)
 
-	// a chapter with a topic finding is the anchor of the finding's note
-	return chapterTopicFinding ? (
+	// a chapter with a finding is the anchor of the finding's note or popup
+	return hasNote ? (
 		<Popover open={isNoteOpen} onOpenChange={setIsNoteOpen}>
 			{chapterRow}
 		</Popover>
 	) : (
 		chapterRow
+	)
+}
+
+// a chapter's source and times, which open its note or popup. without either, a finding chapter's file and lines open
+// the code still's lines on GitHub
+function ChapterSourceLine({ chapter, hasNote }: { chapter: PodcastEpisodeChapter; hasNote: boolean }) {
+	const chapterSourceLabel = toPodcastEpisodeChapterSourceLabel(chapter)
+	const chapterPermalink = toPodcastEpisodeChapterPermalink(chapter)
+	if (hasNote) {
+		return (
+			// the source label, a 24-pixel-tall target that grows down into the row's padding, clear of the title
+			<PopoverTrigger asChild>
+				<button type="button" className="-mb-2 min-w-0 truncate pb-2 text-left">
+					{chapterSourceLabel}
+				</button>
+			</PopoverTrigger>
+		)
+	}
+
+	// the file and lines over the row's click area, then the times, or the source label alone
+	return chapterPermalink ? (
+		<span className="min-w-0 truncate">
+			<AnchorLink href={chapterPermalink.url} className="hover:text-foreground relative z-10 underline">
+				{chapterPermalink.label}
+			</AnchorLink>
+			{` · ${toPodcastEpisodeChapterTimesLabel(chapter)}`}
+		</span>
+	) : (
+		<span className="min-w-0 truncate">{chapterSourceLabel}</span>
+	)
+}
+
+// the thumbs over a chapter row's click area, which rate the chapter's Inspection Finding or topic finding, or the
+// chapter itself once its finding was filtered out. a chapter with none of them shows no thumbs
+function ChapterRowThumbs({
+	podcastEpisode,
+	chapter,
+	chapterTopicFinding,
+	inspectionFindingId,
+	chapterTopicFeed: { topic, topicFeedHandlers },
+}: {
+	podcastEpisode: PodcastEpisode
+	chapter: PodcastEpisodeChapter
+	chapterTopicFinding: TopicFinding | undefined
+	inspectionFindingId: string | undefined
+	chapterTopicFeed: ChapterTopicFeed
+}) {
+	const ariaLabelSuffix = `, chapter ${chapter.position + 1}`
+	if (!chapterTopicFinding && !inspectionFindingId && !isPodcastEpisodeChapterRatable(chapter)) {
+		return null
+	}
+	return (
+		<div className={THUMBS_SLOT_CLASS}>
+			{inspectionFindingId ? (
+				<InspectionFindingThumbs
+					topicId={topic.id}
+					inspectionFindingId={inspectionFindingId}
+					ariaLabelSuffix={ariaLabelSuffix}
+					Thumbs={RatingThumbs}
+				/>
+			) : chapterTopicFinding ? (
+				<RatingThumbs
+					rating={chapterTopicFinding.rating}
+					onRate={(rating) => topicFeedHandlers.rateTopicFinding(chapterTopicFinding.findingId, rating)}
+					ariaLabelSuffix={ariaLabelSuffix}
+				/>
+			) : (
+				<PodcastEpisodeChapterThumbs podcastEpisodeId={podcastEpisode.id} chapter={chapter} />
+			)}
+		</div>
 	)
 }
 
@@ -227,6 +303,39 @@ export function ChapterTopicFindingNote({
 					isRatable={isRatable}
 					isBookmarkable={isBookmarkable}
 					topicFeedHandlers={topicFeedHandlers}
+				/>
+			)}
+		</>
+	)
+}
+
+/**
+ * The popup of the Inspection Finding a chapter narrates, anchored at its row's right edge. The popup mounts only while
+ * open, so the finding loads then if the findings list does not hold it.
+ */
+export function ChapterInspectionFindingPopup({
+	podcastEpisode,
+	chapter,
+	inspectionFindingId,
+	isPopupOpen,
+	chapterTopicFeed,
+}: {
+	podcastEpisode: PodcastEpisode
+	chapter: PodcastEpisodeChapter
+	inspectionFindingId: string
+	isPopupOpen: boolean
+	chapterTopicFeed: ChapterTopicFeed
+}) {
+	return (
+		<>
+			<PopoverAnchor className="pointer-events-none absolute top-1.5 right-1 size-11 sm:size-8" />
+			{isPopupOpen && (
+				<InspectionFindingPopup
+					topic={chapterTopicFeed.topic}
+					inspectionFindingId={inspectionFindingId}
+					isRatable={chapterTopicFeed.isRatable}
+					podcastEpisode={podcastEpisode}
+					chapter={chapter}
 				/>
 			)}
 		</>

@@ -7,7 +7,7 @@ import type {
 	ProfileTopicPostCard,
 } from "@carlnotes/contracts/profilePage"
 import type { TopicPostCard } from "@carlnotes/contracts/topicPosts"
-import { db } from "@carlnotes/db"
+import { db, isPublicAndShown } from "@carlnotes/db"
 import { toMemberTeamIdsQuery, toTeamTopicFilter } from "@carlnotes/db/memberTeamTopics"
 import { type ProfileReadAccess, toOwnTopicFilter } from "@carlnotes/db/profileReadAccess"
 import { podcastEpisodes, topicVideos } from "@carlnotes/db/schema/podcast"
@@ -225,8 +225,8 @@ function toOwnFeaturePosition(topicRow: typeof topics.$inferSelect, profileUserI
 
 /**
  * Loads the topics of a person's card sections in their profile's order: the topics they own, and the topics held by
- * the teams they lead. A reader who sees only public topics gets the public ones alone, and a team's only if the team
- * is public and shows the person's membership. A private topic another member owns stays out until its Personal
+ * the teams they lead. A reader who sees only public topics gets the shown public ones alone, as every public list
+ * does, and a team's only if the team is public and shows the person's membership. A private topic another member owns stays out until its Personal
  * sources text is converted. The person's own featured items lead in their order, then the home's trending order, most viewed,
  * then most followed, then newest.
  */
@@ -238,9 +238,9 @@ export function loadProfileTopicRows({
 	const ledTeamIds = toMemberTeamIdsQuery({ profileUserId, isLeaderOnly: true, isPublicOnly })
 	return loadTopicRowsInProfileOrder({
 		profileUserId,
-		topicFilter: or(
-			toOwnTopicFilter(profileUserId, profileReadAccess),
-			toTeamTopicFilter({ teamIds: ledTeamIds, isPublicOnly }),
+		topicFilter: and(
+			or(toOwnTopicFilter(profileUserId, profileReadAccess), toTeamTopicFilter({ teamIds: ledTeamIds, isPublicOnly })),
+			isPublicOnly ? isPublicAndShown : undefined,
 		),
 	})
 }

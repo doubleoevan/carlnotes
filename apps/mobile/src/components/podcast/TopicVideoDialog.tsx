@@ -4,10 +4,11 @@ import {
 	type TopicVideoDialogInput,
 } from "@carlnotes/core/components/TopicVideoDialog"
 import { type ComponentRef, type RefObject, useMemo } from "react"
-import type { View } from "react-native"
+import { View } from "react-native"
 import { CoffeeLoading } from "@/components/branding/CoffeeLoading"
 import { AnchorLink } from "@/components/common/AnchorLink"
 import { Sheet } from "@/components/common/Sheet"
+import { InspectionWorkspacesPopover } from "@/components/inspection/InspectionWorkspacesPopover"
 import { Button } from "@/components/primitives/button"
 import { Text } from "@/components/primitives/text"
 import { ChapterPlaylistSlot } from "./ChapterPlaylistSlot"
@@ -38,6 +39,7 @@ const elements: Omit<TopicVideoDialogElements, "Frame"> = {
 			{children}
 		</Text>
 	),
+	Workspaces: ({ modulePaths }) => <InspectionWorkspacesPopover modulePaths={modulePaths} variant="pill" />,
 }
 
 /**
@@ -53,9 +55,11 @@ export function TopicVideoDialog({
 	const platformElements = useMemo<TopicVideoDialogElements>(
 		() => ({
 			...elements,
+			// the sheet, with what sits at the top right over the film
 			// biome-ignore lint/correctness/noComponentHookFactories: memoized on the ref, so the sheet stays mounted
-			Frame: ({ title, onClose, children }) => (
+			Frame: ({ title, onClose, aside, children }) => (
 				<Sheet title={title} onClose={onClose} triggerRef={triggerRef}>
+					{aside && <View className="flex-row justify-end pb-2">{aside}</View>}
 					{children}
 				</Sheet>
 			),

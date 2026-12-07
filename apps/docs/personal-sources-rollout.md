@@ -9,9 +9,10 @@ live delivery, provider retention, or filing replies. The owner has no Outlook a
 ## Required configuration
 
 - Keep `PERSONAL_SOURCES_RECEIVING_ENABLED=false` and `PERSONAL_SOURCES_EMAIL_ENABLED=false` until deployment validation completes.
-- Set the existing `CHAT_TEXT_KEY` to a stable base64-encoded 32-byte key in API and worker configuration. Personal sources text,
-  derived context, private Finding annotations, and pending reply snapshots use the same authenticated encryption format as private chat. Do not rotate
-  this key without a compatible data migration. Keep `BETTER_AUTH_SECRET` stable for keyed retry and URL fingerprints.
+- Set `ENCRYPTION_KEYS` in API and worker configuration, with the old `CHAT_TEXT_KEY` moved in as key `1`. Personal
+  sources text, derived context, private Finding annotations, and pending reply snapshots use the same authenticated
+  encryption format as private chat. Rotate a key with `bun run encryption:rotate`, and keep the old key in the ring
+  until the rotation finishes. Keep `BETTER_AUTH_SECRET` stable for keyed retry and URL fingerprints.
 - In Resend, configure receiving for the domain of `RESEND_FROM_EMAIL`. Use the provider’s required records, while preserving existing mailbox delivery, outbound DKIM, and SPF. Do not replace support-mail MX records without an explicit domain-routing plan. A provider-owned test sender is not an owned receiving mailbox.
 - Give `RESEND_API_KEY` Resend's **Full access** permission to retrieve received emails. **Sending access** cannot
   retrieve them and returns `401 restricted_api_key`. Keep the credential in Doppler and restart both the API and

@@ -13,6 +13,8 @@ import * as chat from "./schema/chat"
 import * as columns from "./schema/columns"
 import * as dailyCounts from "./schema/dailyCounts"
 import * as dashboards from "./schema/dashboards"
+import * as fixPrompts from "./schema/fixPrompts"
+import * as inspections from "./schema/inspections"
 import * as invites from "./schema/invites"
 import * as jobLeases from "./schema/jobLeases"
 import * as mobileMinimumVersions from "./schema/mobileMinimumVersions"
@@ -80,6 +82,8 @@ export const schema = {
 	...chat,
 	...columns,
 	...dashboards,
+	...fixPrompts,
+	...inspections,
 	...uncheckedImages,
 	...invites,
 	...jobLeases,
@@ -142,10 +146,19 @@ function hasEnoughFindingsToList(topicId: SQLWrapper | string): SQL {
 	return sql`(select count(*) from (select 1 from ${schema.findings} where ${schema.findings.topicId} = ${topicId} and ${isFindingShown} limit ${MINIMUM_SHOWN_FINDINGS}) as "shown_findings") >= ${MINIMUM_SHOWN_FINDINGS}`
 }
 
+// whether a topic, by its id column, has a published podcast episode
+function hasPublishedPodcastEpisode(topicId: SQLWrapper): SQL {
+	return sql`exists (select 1 from ${schema.podcastEpisodes} where ${schema.podcastEpisodes.topicId} = ${topicId} and ${schema.podcastEpisodes.status} = 'published')`
+}
+
 /**
- * Whether a TopicRow is public and has enough Findings that no user rated down to be listed.
+ * Whether a TopicRow is public and shown. An inspection Topic holds no Findings, so it is shown once it has a published
+ * podcast episode, and any other Topic is shown once it has enough Findings that no user rated down to be listed.
  */
-export const isPublicAndShown = and(eq(schema.topics.visibility, "public"), hasEnoughFindingsToList(schema.topics.id))
+export const isPublicAndShown = and(
+	eq(schema.topics.visibility, "public"),
+	sql`(case when ${schema.topics.inspectionKind} is null then ${hasEnoughFindingsToList(schema.topics.id)} else ${hasPublishedPodcastEpisode(schema.topics.id)} end)`,
+)
 
 /**
  * Runs a read in a transaction whose HNSW index scans continue past their first candidates in exact distance order,

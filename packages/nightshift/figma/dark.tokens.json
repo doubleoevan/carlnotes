@@ -238,6 +238,34 @@
 			},
 			"$description": "a destructive action, and error text on the page or a card. coral in dark mode, to read on the page"
 		},
+		"trendUp": {
+			"$type": "color",
+			"$value": {
+				"colorSpace": "srgb",
+				"components": [
+					0.6039,
+					0.8471,
+					0.651
+				],
+				"alpha": 1,
+				"hex": "#9ad8a6"
+			},
+			"$description": "a score that rose, as the report card's green up arrow, at 4.5:1 or more on the page and its fills"
+		},
+		"trendDown": {
+			"$type": "color",
+			"$value": {
+				"colorSpace": "srgb",
+				"components": [
+					1,
+					0.6275,
+					0.5451
+				],
+				"alpha": 1,
+				"hex": "#ffa08b"
+			},
+			"$description": "a score that fell, as the report card's red down arrow, in the destructive red"
+		},
 		"border": {
 			"$type": "color",
 			"$value": {
@@ -447,6 +475,20 @@
 				"hex": "#c99a5b"
 			},
 			"$description": "the budget's podcast episode segment, a brown between the scan and chat segments"
+		},
+		"spendInspection": {
+			"$type": "color",
+			"$value": {
+				"colorSpace": "srgb",
+				"components": [
+					0.6118,
+					0.7569,
+					0.6588
+				],
+				"alpha": 1,
+				"hex": "#9cc1a8"
+			},
+			"$description": "the budget's inspection segment, a sage that stands apart from the browns and the orange"
 		},
 		"syntaxKeyword": {
 			"$type": "color",

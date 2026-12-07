@@ -3,6 +3,7 @@ import { fetchTopicPageRead } from "@carlnotes/client/pageReadClient"
 import { type FetchTopicPageOptions, fetchTopicPage, type TopicPageResult } from "@carlnotes/client/topicClient"
 import { useNow } from "@carlnotes/core/hooks/useNow"
 import { toTopicPostsPageOptions } from "@carlnotes/core/lib/cardSections"
+import { isInspectionTopic } from "@carlnotes/core/lib/inspectionTopicPage"
 import { toTopicPageResult } from "@carlnotes/core/lib/pageReads"
 import { sendTopicViewOnce } from "@carlnotes/core/lib/pageViews"
 import { toPolledTopicPageResult } from "@carlnotes/core/lib/scanPoll"
@@ -112,7 +113,8 @@ export default function TopicScreen() {
 					hasContent={topic !== null}
 					onRetry={handleRefresh}
 				/>
-				{topic && <TopicLinkedFinding topic={topic} />}
+				{/* the linked Finding, which an inspection Topic has none of */}
+				{topic && !isInspectionTopic(topic) && <TopicLinkedFinding topic={topic} />}
 				{topic ? (
 					<TopicPageContent
 						key={topic.id}
@@ -121,7 +123,7 @@ export default function TopicScreen() {
 						state={topicFeed}
 						onRefresh={handleRefresh}
 						onScanned={handleScanned}
-						isVideoRenderingPollEnabled={isScreenActive}
+						isPollEnabled={isScreenActive}
 					/>
 				) : null}
 				{page?.status === "gated" ? (

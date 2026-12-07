@@ -1,0 +1,163 @@
+// an Inspection's report card, computed in code from the Topic's findings as the comparison wrote them and the lines
+// its snapshot held: penalty points by severity, times 1.5 on the hot path and 1.5 again once reopened, over the lines
+// counted in units of 10,000 raised to 0.8, mapped to a score as a percent to two decimals, overall and for each of the
+// kind's subjects. no model computes any of it, and it reads no database
+import type { InspectionKind } from "@carlnotes/contracts/enums"
+import type { InspectionSeverityCounts, StoredInspectionReportCard } from "@carlnotes/contracts/inspectionReportCards"
+import {
+	FINDING_TYPE_SUBJECTS,
+	INSPECTION_KINDS,
+	type InspectionFindingSeverity,
+	type InspectionFindingStatus,
+	type InspectionFindingType,
+	type InspectionSubject,
+} from "@carlnotes/contracts/inspections"
+import type { InspectionFindingChanges } from "./inspectionFindingChanges"
+import { toFileLines } from "./inspectionFindingFingerprint"
+
+// each severity's penalty points, what a finding on the hot path costs against the same finding off it, and what a
+// reopened finding costs against one open for the first time
+const SEVERITY_POINTS: Record<InspectionFindingSeverity, number> = { critical: 20, high: 8, medium: 3, low: 1 }
+const HOT_PATH_MULTIPLIER = 1.5
+const REOPENED_MULTIPLIER = 1.5
+
+// the lines in one unit of the density, the power the units are raised to so that a codebase ten times larger earns
+// about six times the room, the density at which the score falls to 100% / e, which design.md D3 picks from the dev
+// database's inspections, the highest score, and the hundredths of a percent the score rounds down to
+const DENSITY_LINES = 10_000
+const DENSITY_LINES_EXPONENT = 0.8
+const SCORE_DENSITY_SCALE = 30
+const TOP_SCORE = 100
+const SCORE_HUNDREDTHS = 100
+
+// a finding as the score reads it
+export type GradedInspectionFinding = {
+	findingType: InspectionFindingType
+	// the subject its report named, null for one from before the subjects, which reads as its finding type's
+	subject: InspectionSubject | null
+	severity: InspectionFindingSeverity
+	isOnHotPath: boolean
+	status: InspectionFindingStatus
+	isNotInspected: boolean
+}
+
+// what the score reads: the inspection kind, the Topic's findings as written, the lines the snapshot held, and how many
+// findings the comparison confirmed fixed
+type InspectionReportCardOptions = {
+	inspectionKind: InspectionKind
+	findings: GradedInspectionFinding[]
+	inspectedLineCount: number
+	fixedCount: number
+}
+
+/**
+ * Returns the report card of an Inspection: the score and the counted open findings by severity, overall and for each
+ * of the kind's subjects, the findings confirmed fixed, and the findings dismissed.
+ */
+export function toInspectionReportCard({
+	inspectionKind,
+	findings,
+	inspectedLineCount,
+	fixedCount,
+}: InspectionReportCardOptions): StoredInspectionReportCard {
+	// the findings that count: open or reopened, in a file the Inspection inspected
+	const countedFindings = findings.filter(
+		({ status, isNotInspected }) => (status === "open" || status === "reopened") && !isNotInspected,
+	)
+	const dismissedCount = findings.filter(({ status }) => status === "dismissed").length
+
+	// each subject's row from its own findings over the same lines
+	const subjects = INSPECTION_KINDS[inspectionKind].subjects.map((subject) => {
+		const subjectFindings = countedFindings.filter((finding) => toFindingSubject(finding) === subject)
+		return { subject, ...toGrade(subjectFindings, inspectedLineCount) }
+	})
+	return { ...toGrade(countedFindings, inspectedLineCount), fixedCount, dismissedCount, subjects }
+}
+
+/**
+ * Returns the score of penalty points over the inspected lines as a percent rounded down to two decimals, so only no
+ * points score 100. The density divides the points by the lines in units of 10,000 raised to 0.8.
+ */
+export function toInspectionScore(points: number, inspectedLineCount: number): number {
+	const density = points / (Math.max(inspectedLineCount, 1) / DENSITY_LINES) ** DENSITY_LINES_EXPONENT
+	return Math.floor(TOP_SCORE * SCORE_HUNDREDTHS * Math.exp(-density / SCORE_DENSITY_SCALE)) / SCORE_HUNDREDTHS
+}
+
+/**
+ * Returns how many lines a snapshot's files hold.
+ */
+export function countInspectedLines(snapshotFiles: Map<string, string>): number {
+	let lineCount = 0
+	for (const fileText of snapshotFiles.values()) {
+		lineCount += toFileLines(fileText).length
+	}
+	return lineCount
+}
+
+/**
+ * Returns a Topic's findings as the comparison writes them: each stored finding with its updates applied in order, and
+ * each inserted one, open and inspected.
+ */
+export function toWrittenInspectionFindings({
+	storedFindings,
+	changes,
+}: {
+	storedFindings: (GradedInspectionFinding & { id: string })[]
+	changes: Pick<InspectionFindingChanges, "inserts" | "updates">
+}): GradedInspectionFinding[] {
+	// each stored finding with the fields its updates set
+	const findingsById = new Map(storedFindings.map((storedFinding) => [storedFinding.id, storedFinding]))
+	for (const { id, fields } of changes.updates) {
+		const storedFinding = findingsById.get(id)
+		if (storedFinding) {
+			findingsById.set(id, { ...storedFinding, ...toGradedFields(fields) })
+		}
+	}
+
+	// each inserted finding, with the defaults of a report from before severity
+	const insertedFindings = changes.inserts.map((insert) => ({
+		findingType: insert.findingType,
+		subject: insert.subject ?? null,
+		severity: insert.severity ?? "medium",
+		isOnHotPath: insert.isOnHotPath ?? false,
+		status: "open" as const,
+		isNotInspected: false,
+	}))
+	return [...findingsById.values(), ...insertedFindings]
+}
+
+// the score and the open findings by severity of a set of counted findings
+function toGrade(
+	findings: GradedInspectionFinding[],
+	inspectedLineCount: number,
+): { score: number; severityCounts: InspectionSeverityCounts } {
+	// each finding's points, times the multipliers on the hot path and once reopened, and each severity's count
+	const severityCounts: InspectionSeverityCounts = { critical: 0, high: 0, medium: 0, low: 0 }
+	let points = 0
+	for (const finding of findings) {
+		severityCounts[finding.severity] += 1
+		points += toFindingPoints(finding)
+	}
+	return { score: toInspectionScore(points, inspectedLineCount), severityCounts }
+}
+
+// a finding's penalty points: its severity's, times the multipliers on the hot path and once reopened
+function toFindingPoints({ severity, isOnHotPath, status }: GradedInspectionFinding): number {
+	const hotPathMultiplier = isOnHotPath ? HOT_PATH_MULTIPLIER : 1
+	const reopenedMultiplier = status === "reopened" ? REOPENED_MULTIPLIER : 1
+	return SEVERITY_POINTS[severity] * hotPathMultiplier * reopenedMultiplier
+}
+
+// the subject a finding counts under: its own, or its finding type's if it names none
+function toFindingSubject({ subject, findingType }: GradedInspectionFinding): InspectionSubject {
+	return subject ?? FINDING_TYPE_SUBJECTS[findingType]
+}
+
+// the fields of an update that the score reads, without the ones it leaves unset
+function toGradedFields(
+	fields: InspectionFindingChanges["updates"][number]["fields"],
+): Partial<GradedInspectionFinding> {
+	const { findingType, subject, severity, isOnHotPath, status, isNotInspected } = fields
+	const gradedFields = { findingType, subject, severity, isOnHotPath, status, isNotInspected }
+	return Object.fromEntries(Object.entries(gradedFields).filter(([, value]) => value !== undefined))
+}

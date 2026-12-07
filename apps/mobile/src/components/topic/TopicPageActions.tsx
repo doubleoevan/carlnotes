@@ -4,17 +4,19 @@ import { type FetchTopicPageOptions, sendDeleteTopic, sendTopicSubscription } fr
 import type { PodcastEpisode } from "@carlnotes/contracts/podcast"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { usePodcastEpisodeEditorPage } from "@carlnotes/core/hooks/useEditorPage"
+import { isInspectionTopic, toTopicEditFormCalls } from "@carlnotes/core/lib/inspectionTopicPage"
 import { toTopicPageEditablePodcastEpisodes, toTopicVideoEditableImage } from "@carlnotes/core/lib/podcastEpisodeEditor"
 import { PROFILE_RANK_OPTION_LABELS } from "@carlnotes/core/lib/rankDialog"
 import { REQUEST_FAILED_TEXT } from "@carlnotes/core/lib/sessionCopy"
 import { toTopicActionLayout } from "@carlnotes/core/lib/topicActions"
-import { toTopicScanCount } from "@carlnotes/core/lib/topicScanPages"
+import { toDeleteTopicCopy, toDeleteTopicLine } from "@carlnotes/core/lib/topicScanPages"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { router } from "expo-router"
 import { ListOrdered, PawPrint, Trash2, Users } from "lucide-react-native"
 import { useState } from "react"
 import { Alert, View } from "react-native"
 import { ProfileRankDialog } from "@/components/common/RankDialog"
+import { InspectionStartButton } from "@/components/inspection/InspectionStartButton"
 import { EditPodcastEpisodeDialog } from "@/components/podcast/EditPodcastEpisodeDialog"
 import { Button } from "@/components/primitives/button"
 import { Icon } from "@/components/primitives/icon"
@@ -94,7 +96,12 @@ export function TopicActionBar({
 				{layout.isShareOnLeft && <ShareTopic topic={topic} isLabeled isIconHighlighted />}
 			</View>
 			<View className="flex-row flex-wrap justify-end gap-2">
-				<TopicScanButton topic={topic} onScanned={onScanned} />
+				{/* Brew, or Inspect on an inspection Topic, whose done sheet reads the screen again */}
+				{isInspectionTopic(topic) ? (
+					<InspectionStartButton topic={topic} onReloadTopicPage={() => onScanned()} />
+				) : (
+					<TopicScanButton topic={topic} onScanned={onScanned} />
+				)}
 				{layout.isNewTopicCallToAction && <NewTopicButton />}
 				{layout.isSubscribeCallToAction && (
 					<Button
@@ -159,11 +166,11 @@ export function TopicPageActions({
 			actionOptions.push(toAddTopicToTeamOption(() => setDialog("team")))
 		}
 		actionOptions.push(toShareTopicOption(() => setDialog("share")))
-		// the editing options in the web's order, then Delete topic
+		// the editing options in the web's order, then Delete topic, or Delete inspection
 		actionOptions.push(...toTopicEditOptions(topic, setDialog))
 		if (topic.canEdit) {
 			actionOptions.push({
-				label: "Delete topic",
+				label: toDeleteTopicCopy(topic).actionLabel,
 				icon: Trash2,
 				isDisabled: mutation.isPending,
 				onSelect: () =>
@@ -196,14 +203,15 @@ export function TopicPageActions({
 	)
 }
 
-// Edit topic for the topic's editor, with Edit film for a ready film and Edit podcast for a podcast episode
+// Edit topic for the topic's editor, or Edit inspection on an inspection Topic, with Edit film for a ready film and
+// Edit podcast for a podcast episode
 function toTopicEditOptions(
 	topic: TopicResponse,
 	onOpenDialog: (dialog: TopicActionDialogKind) => void,
 ): PageActionOption[] {
 	const { topicVideoPodcastEpisode, latestPodcastEpisode } = toTopicPageEditablePodcastEpisodes(topic)
 	return toEditOptions({
-		onEditTopic: topic.canEdit ? () => onOpenDialog("edit") : null,
+		...toTopicEditFormCalls(topic, topic.canEdit ? () => onOpenDialog("edit") : null),
 		onEditTopicVideo: topicVideoPodcastEpisode ? () => onOpenDialog("edit-film") : null,
 		onEditPodcastEpisode: latestPodcastEpisode ? () => onOpenDialog("edit-podcast") : null,
 	})
@@ -338,24 +346,21 @@ function toTopicPageActionLayout({
 
 // require an explicit destructive choice before deleting a Topic and its history
 function confirmDeleteTopic(topic: TopicResponse, onDeleted: () => Promise<void>): void {
-	Alert.alert(
-		"Delete this topic?",
-		`'${topic.name}' and its ${topic.findings.length} findings and ${toTopicScanCount(topic)} scans go with it.`,
-		[
-			{ text: "Keep it", style: "cancel" },
-			{
-				text: "Delete topic",
-				style: "destructive",
-				onPress: () => {
-					void sendDeleteTopic(topic.id)
-						.then(onDeleted)
-						.catch((error: unknown) =>
-							showClientError(error instanceof Error ? error.message : "That topic didn't get deleted. Try again."),
-						)
-				},
+	const deleteTopicCopy = toDeleteTopicCopy(topic)
+	Alert.alert(deleteTopicCopy.title, toDeleteTopicLine(topic), [
+		{ text: "Keep it", style: "cancel" },
+		{
+			text: deleteTopicCopy.actionLabel,
+			style: "destructive",
+			onPress: () => {
+				void sendDeleteTopic(topic.id)
+					.then(onDeleted)
+					.catch((error: unknown) =>
+						showClientError(error instanceof Error ? error.message : deleteTopicCopy.failedLine),
+					)
 			},
-		],
-	)
+		},
+	])
 }
 
 // follow or unfollow the Topic, and after a follow, explain the notifications a followed Topic can send

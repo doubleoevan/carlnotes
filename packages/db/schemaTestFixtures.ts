@@ -13,7 +13,10 @@ export const initialSql = readFileSync(join(migrationsDirectory, firstMigrationF
  */
 export function allMigrationsSql(): string {
 	const sqlFiles = readdirSync(migrationsDirectory).filter((file) => file.endsWith(".sql"))
-	return sqlFiles.map((file) => readFileSync(join(migrationsDirectory, file), "utf8")).join("\n")
+	return sqlFiles
+		.sort()
+		.map((file) => readFileSync(join(migrationsDirectory, file), "utf8"))
+		.join("\n")
 }
 
 // the file name of the initial migration, the first .sql file in sort order

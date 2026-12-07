@@ -223,10 +223,10 @@ async function loadUnsentRecipients({
 }
 
 /**
- * Returns the subscribers a Topic's scan email goes to, each user with an active subscription and email on who can
- * still read the Topic, limited to the given user ids if any.
+ * Returns the subscribers a Topic's scan email and inspection email go to, each user with an active subscription and
+ * email on who can still read the Topic, limited to the given user ids if any.
  */
-async function loadTopicScanEmailSubscribers(topicId: string, userIds?: string[]): Promise<Recipient[]> {
+export async function loadTopicScanEmailSubscribers(topicId: string, userIds?: string[]): Promise<Recipient[]> {
 	// one subscription row per user and Topic means no address repeats
 	return db
 		.select({ userId: users.id, email: users.email, dashboardLinkMonth: users.dashboardLinkMonth })

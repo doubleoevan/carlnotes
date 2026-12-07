@@ -1,6 +1,8 @@
 // admin tests for the contribution math that the totals summary reports, the self-demotion check, the route that
-// lists a topic's subscribers, the mobile minimum version write, and the spend control settings read and save
+// lists a topic's subscribers, the mobile minimum version write, the spend control settings read and save, and the
+// console's Inspections section
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test"
+import type { AdminConsoleResponse } from "@carlnotes/contracts/admin"
 import { db } from "@carlnotes/db"
 import {
 	ADMIN_USER_ACCESS_ROW,
@@ -13,10 +15,12 @@ import { loadDailySpendCutoffState, toWaitingScanFilter } from "@carlnotes/db/da
 import { toDailySpendCutoffState } from "@carlnotes/db/dailySpendCutoffTestFixtures"
 import { restoreRedisClient, stubRedisClient } from "@carlnotes/db/redisClientStub"
 import { scans } from "@carlnotes/db/schema/scans"
+import * as litellm from "@carlnotes/models/litellm"
 import { generatedChapterImageLimit } from "@carlnotes/server/podcastEpisodeSettings"
 import { count } from "drizzle-orm"
 import { adminRoute, isSelfDemotion } from "./admin"
-import { computeContributionCents } from "./adminConsole"
+import { computeContributionCents, loadAdminUsers } from "./adminConsole"
+import * as billing from "./billing"
 import { loadAdminDailySpendCutoffs } from "./spendControlSettings"
 import { toSignedInApp } from "./testSession"
 import * as homeOrder from "./topic/homeOrder"
@@ -404,6 +408,87 @@ test("the console reads back a stored image limit override, each pause, and the 
 	})
 })
 
+// a user row as the users table's read selects it: no avatar upload, no block, no override, and no LiteLLM key
+function toAdminUserDatabaseRow(userId: string, plan: string): unknown[] {
+	const [avatarSource, role, signedUpAt] = ["generated", "user", "2026-11-01 00:00:00+00"]
+	return [userId, `${userId}@example.com`, userId, avatarSource, null, role, null, plan, null, signedUpAt, null, null]
+}
+
+// an owner's Inspections bill the owner whoever started them, so the users table puts them in the owner's row, and a
+// row whose Topic is gone still sums because the read never joins the Topic
+test("the users table sums each owner's Inspections into the owner's Inspections column", async () => {
+	// two users without a LiteLLM key, the owner's month of Inspections, and nothing else
+	const sentQueries = stubConnectionPool(({ text }) => {
+		if (text.includes('from "inspections"')) {
+			return [["owner", "3.5"]]
+		}
+		// the users read, and an empty result for every other read
+		if (text.startsWith('select "id", "email"')) {
+			return [toAdminUserDatabaseRow("owner", "enterprise"), toAdminUserDatabaseRow("member", "free")]
+		}
+		return []
+	})
+
+	// read the users table
+	const userRows = await loadAdminUsers()
+
+	// the owner's column holds the sum, the member's holds none, and the sum does not read the topics table
+	expect(userRows.map((userRow) => [userRow.id, userRow.inspectionSpendCents])).toEqual([
+		["owner", 350],
+		["member", 0],
+	])
+	const inspectionSumQueries = sentQueries.filter(({ text }) => text.includes('from "inspections"'))
+	expect(inspectionSumQueries).toHaveLength(1)
+	expect(inspectionSumQueries[0]?.text).not.toContain('"topics"')
+})
+
+// the console's reads: the admin's and the user's access rows, a spend sum of nothing, a count of nothing, and no other
+// row
+function toConsoleRouteRows({ text, values }: SentQuery): unknown[][] {
+	// the caller's access row, and no user in the users table
+	if (text.includes('from "users"')) {
+		return values.includes("admin-1") ? [ADMIN_USER_ACCESS_ROW] : toNonAdminAccessRows(values)
+	}
+
+	// the sums and the counts of the spend control settings, and nothing else
+	if (text.startsWith("select count(*)")) {
+		return [[0]]
+	}
+	return text.includes("coalesce(sum(") ? [["0"]] : []
+}
+
+// user-1's access row, and none for the users table's own read
+function toNonAdminAccessRows(values: unknown[]): unknown[][] {
+	return values.includes("user-1") ? [FREE_USER_ACCESS_ROW] : []
+}
+
+// whether a query reads the Inspections or the Inspection Finding Events
+function isInspectionRead({ text }: SentQuery): boolean {
+	return ['from "inspections"', 'from "inspection_finding_events"'].some((fromClause) => text.includes(fromClause))
+}
+
+test("a visitor gets 401 and a non-admin gets 403 on the console, and neither reads an Inspection or a finding event", async () => {
+	const sentQueries = stubConnectionPool(toConsoleRouteRows)
+	expect((await adminRoute.request("/admin/console")).status).toBe(401)
+	expect((await toSignedInApp(adminRoute, "user-1").request("/admin/console")).status).toBe(403)
+	expect(sentQueries.some(isInspectionRead)).toBe(false)
+})
+
+test("an admin's console holds the Inspections section's 12 weeks of each inspection kind", async () => {
+	// no Stripe revenue, and a console with nothing in it
+	const readStripeTotalRevenueCentsSpy = spyOn(billing, "readStripeTotalRevenueCents").mockResolvedValue(null)
+	const sentQueries = stubConnectionPool(toConsoleRouteRows)
+	const response = await toSignedInApp(adminRoute, "admin-1").request("/admin/console")
+	readStripeTotalRevenueCentsSpy.mockRestore()
+
+	// twelve empty weeks, read from the Inspections, the Fix Prompts, and the finding events
+	expect(response.status).toBe(200)
+	const { inspectionWeeks } = (await response.json()) as AdminConsoleResponse
+	expect(inspectionWeeks).toHaveLength(12)
+	expect(inspectionWeeks.every((inspectionWeek) => inspectionWeek.falsePositiveShare === null)).toBe(true)
+	expect(sentQueries.filter(isInspectionRead).length).toBeGreaterThan(0)
+})
+
 // the access rows, and the Stripe billing row of the user whose plan changes
 function toPlanChangeRouteRows({ text, values }: SentQuery): unknown[] {
 	// the caller's access row, and user-2's row, which the admin plan change reads to check that the user exists
@@ -430,6 +515,28 @@ test("a visitor gets 401 and a non-admin gets 403 for an admin plan change, and 
 	expect((await changePlan(null, { plan: "premium" })).status).toBe(401)
 	expect((await changePlan("user-1", { plan: "premium" })).status).toBe(403)
 	expect((await changePlan("admin-1", { plan: "gold" })).status).toBe(400)
+})
+
+// the plan change schema takes every plan, Enterprise among them, and the change writes the plan
+test("an admin sets a user to enterprise", async () => {
+	// the key reissue succeeds, and the users read returns each caller's access row
+	const replaceUserLiteLLMKeySpy = spyOn(litellm, "replaceUserLiteLLMKey").mockResolvedValue(true)
+	const sentQueries = stubConnectionPool(({ text, values }) => {
+		if (text.includes('from "users"')) {
+			return values.includes("admin-1") ? [ADMIN_USER_ACCESS_ROW] : [FREE_USER_ACCESS_ROW]
+		}
+		return []
+	})
+
+	// the change succeeds and writes the plan
+	const response = await changePlan("admin-1", { plan: "enterprise" })
+	replaceUserLiteLLMKeySpy.mockRestore()
+	expect(response.status).toBe(200)
+	expect(
+		sentQueries.some(
+			({ text, values }) => text.startsWith('update "users" set "plan"') && values.includes("enterprise"),
+		),
+	).toBe(true)
 })
 
 test("an admin plan change for a user with an active Stripe subscription responds 409 with its reason, and writes nothing", async () => {

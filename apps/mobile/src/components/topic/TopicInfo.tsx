@@ -1,16 +1,25 @@
 import { authClient } from "@carlnotes/client/authClient"
 import { toAvatarImagePath } from "@carlnotes/contracts/avatars"
-import { PODCAST_NAME } from "@carlnotes/contracts/podcastEpisodes"
 import { toProfilePath, toTopicPath } from "@carlnotes/contracts/seo"
 import { SITE_URL } from "@carlnotes/contracts/site"
 import { toCountLabel } from "@carlnotes/contracts/text"
 import type { TopicDetails, TopicResponse } from "@carlnotes/contracts/topics"
 import { MAX_TOPIC_SOURCES } from "@carlnotes/contracts/topics"
+import { InspectionRepositoryLine } from "@carlnotes/core/components/InspectionRepositoryLine"
 import {
 	TopicVideoInfoSection,
 	type TopicVideoInfoSectionElements,
 } from "@carlnotes/core/components/TopicVideoInfoSection"
+import { TOPIC_NOTE_UNAVAILABLE_TEXT, useTopicPopup } from "@carlnotes/core/hooks/useTopicNote"
 import { useTopicScanNotePlayback } from "@carlnotes/core/hooks/useTopicScanNotePlayback"
+import {
+	isInspectionTopic,
+	toTopicInfoTitle,
+	toTopicOwnerLabel,
+	toTopicRepositoryLine,
+} from "@carlnotes/core/lib/inspectionTopicPage"
+import { toDollarLabel } from "@carlnotes/core/lib/labels"
+import { toTopicPodcastName } from "@carlnotes/core/lib/podcastEpisodeCopy"
 import {
 	toNotesMarkdown,
 	toTopicFindingUrls,
@@ -23,11 +32,15 @@ import { Globe, Lock, Mail } from "lucide-react-native"
 import { type ComponentRef, type ReactNode, useRef, useState } from "react"
 import { type LayoutChangeEvent, Text, View } from "react-native"
 import { Avatar } from "@/components/branding/Avatar"
+import { CoffeeLoading } from "@/components/branding/CoffeeLoading"
 import { NoteIconButton } from "@/components/branding/NoteIconButton"
 import { SpeechPlaybackButton } from "@/components/chat/SpeechPlaybackButton"
 import { AnchorLink } from "@/components/common/AnchorLink"
+import { DashedDividers } from "@/components/common/DashedDividers"
 import { ScrollBox } from "@/components/common/ScrollBox"
 import { Sheet, type SheetProps } from "@/components/common/Sheet"
+import { InspectionReportCardInfoSection } from "@/components/inspection/InspectionReportCard"
+import { INSPECTION_REPOSITORY_LINE_ELEMENTS } from "@/components/inspection/InspectionRepositoryLine"
 import { PodcastEpisodeRow } from "@/components/podcast/PodcastEpisodeRow"
 import { PodcastEpisodeVideoButton } from "@/components/podcast/PodcastEpisodeVideoButton"
 import { Button } from "@/components/primitives/button"
@@ -43,13 +56,14 @@ import { TopicPersonalSourcesSection } from "./TopicPersonalSourcesSection"
 import { NumberedTopicFindingList, SafeNoteText, TopicScanFailure } from "./TopicScanRecap"
 import { TopicSources } from "./TopicSources"
 
-// the title of the sheet and the section that hold a Topic's note, and the note button's name for a screen reader
-export const TOPIC_ROAST_TITLE = "Topic roast"
+// the note button's name for a screen reader
 export const TOPIC_NOTE_BUTTON_LABEL = "Topic details"
 
 // a topic note follows the same fields as the web's home popover
 type TopicInfoProps = { topic: TopicDetails } & Pick<SheetProps, "onClose" | "triggerRef">
-const VISIBILITY_ICONS = { private: Lock, public: Globe, invite: Mail }
+
+// each visibility's icon, in the Topic roast, the Clipboard, and the visibility select
+export const VISIBILITY_ICONS = { private: Lock, public: Globe, invite: Mail }
 
 // the film section's elements: the info section, the podcast episode row, and the Video button
 const TOPIC_VIDEO_INFO_SECTION_ELEMENTS: TopicVideoInfoSectionElements = {
@@ -84,12 +98,20 @@ export function TopicInfoButton({ topic, children }: { topic: TopicDetails; chil
 }
 
 /**
- * Presents the web's Topic roast content in a dismissible native sheet.
+ * Presents the web's Topic roast content in a dismissible native sheet, titled as an inspection Topic's kind's
+ * inspection on an inspection Topic.
  */
 function TopicInfo({ topic, triggerRef, onClose }: TopicInfoProps) {
+	const popup = useTopicPopup(topic)
 	return (
-		<Sheet title={TOPIC_ROAST_TITLE} triggerRef={triggerRef} onClose={onClose}>
-			<TopicInfoContent topic={topic} onClose={onClose} />
+		<Sheet title={toTopicInfoTitle(popup.topic ?? topic)} triggerRef={triggerRef} onClose={onClose}>
+			{popup.topic ? (
+				<TopicInfoContent topic={popup.topic} onClose={onClose} />
+			) : popup.isUnavailable ? (
+				<Text className="text-sm text-muted-foreground">{TOPIC_NOTE_UNAVAILABLE_TEXT}</Text>
+			) : (
+				<CoffeeLoading className="py-16" />
+			)}
 		</Sheet>
 	)
 }
@@ -101,17 +123,30 @@ export function TopicInfoContent({
 	topic,
 	isCard = false,
 	personalSources,
+	clipboard,
 	onClose,
 }: {
 	topic: TopicDetails
 	isCard?: boolean
 	personalSources?: ReactNode
+	// an inspection Topic's Clipboard card's own sections, under the owner
+	clipboard?: ReactNode[]
 	// closes the sheet around the content on a press of the image's link
 	onClose?: () => void
 }) {
 	// include scan details if the topic response provides them, and a budget failure's Upgrade where the store sells
 	const latestScan = isCard && "scans" in topic ? (topic as TopicResponse).scans[0] : null
 	const { canPurchase } = usePurchaseOffers()
+	// an inspection Topic's Clipboard card: the owner, then its own sections, with dashed lines between them and no
+	// counts
+	if (clipboard) {
+		return (
+			<DashedDividers>
+				{topic.owner ? <TopicBarista key="owner" topic={topic} isCard={isCard} /> : null}
+				{clipboard}
+			</DashedDividers>
+		)
+	}
 	return (
 		<>
 			{/* preserve the web's section order and labels */}
@@ -139,6 +174,8 @@ export function TopicInfoContent({
 				</View>
 			)}
 			<TopicPrompt topic={topic} isCard={isCard} />
+			{/* an inspection Topic's report card, in the sheet only */}
+			{!isCard && isInspectionTopic(topic) ? <InspectionReportCardInfoSection topic={topic} /> : null}
 			<TopicScanNoteSection topic={topic} isCard={isCard} />
 			{topic.attachments.length > 0 ? (
 				<InfoSection label="Attachments">
@@ -147,7 +184,8 @@ export function TopicInfoContent({
 					))}
 				</InfoSection>
 			) : null}
-			{!isCard ? (
+			{/* the Sources, in the sheet only, and never for an inspection Topic */}
+			{!isCard && !isInspectionTopic(topic) ? (
 				<>
 					<InfoSection label={`Sources · ${topic.sources.length} of ${MAX_TOPIC_SOURCES}`}>
 						<TopicSources sources={topic.sources} />
@@ -162,8 +200,16 @@ export function TopicInfoContent({
 	)
 }
 
-// state private and invite visibility above the closing counts
+// state private and invite visibility above the closing counts. an inspection Topic's sheet ends on its visibility and
+// the month's cost instead, as its Clipboard card does, with no counts
 function TopicInfoFooter({ topic, isCard }: { topic: TopicDetails; isCard: boolean }) {
+	if (!isCard && isInspectionTopic(topic)) {
+		return (
+			<View className="border-t border-dashed border-separator-strong">
+				<TopicVisibilityCostRow topic={topic} />
+			</View>
+		)
+	}
 	return (
 		<>
 			{!isCard && topic.visibility !== "public" ? (
@@ -186,7 +232,28 @@ function TopicInfoFooter({ topic, isCard }: { topic: TopicDetails; isCard: boole
 }
 
 /**
- * Shares the web's visibility icon and label between Topic roast and Artisanal Blend.
+ * The topic's visibility at the left and, for its owner or an admin, the month's cost at the right, in an inspection
+ * Topic's Clipboard card and info sheet.
+ */
+export function TopicVisibilityCostRow({ topic }: { topic: Pick<TopicDetails, "visibility" | "monthCostDollars"> }) {
+	return (
+		<View className="flex-row justify-between gap-3">
+			<InfoSection label="Visibility">
+				<TopicVisibility visibility={topic.visibility} />
+			</InfoSection>
+			{topic.monthCostDollars !== null ? (
+				<InfoSection label="Cost this month">
+					<Text style={toTypeRoleStyle("body")} className="text-right text-foreground">
+						{toDollarLabel(topic.monthCostDollars)}
+					</Text>
+				</InfoSection>
+			) : null}
+		</View>
+	)
+}
+
+/**
+ * Shares the web's visibility icon and label between Topic roast, Artisanal Blend, and the Clipboard.
  */
 export function TopicVisibility({ visibility }: Pick<TopicDetails, "visibility">) {
 	return (
@@ -214,7 +281,7 @@ function TopicPrompt({ topic, isCard }: { topic: TopicDetails; isCard: boolean }
 				/>
 			) : null}
 			{!isCard && topic.latestPodcastEpisode?.pagePath ? (
-				<InfoSection label={PODCAST_NAME} isFirst={!topic.owner && !hasTopicVideo}>
+				<InfoSection label={toTopicPodcastName(topic)} isFirst={!topic.owner && !hasTopicVideo}>
 					<PodcastEpisodeRow
 						podcastEpisode={topic.latestPodcastEpisode}
 						podcastEpisodePath={topic.latestPodcastEpisode.pagePath}
@@ -222,54 +289,80 @@ function TopicPrompt({ topic, isCard }: { topic: TopicDetails; isCard: boolean }
 					/>
 				</InfoSection>
 			) : null}
-			<InfoSection label="Carl's Prompt" isFirst={!topic.owner && !topic.latestPodcastEpisode?.pagePath}>
-				{topic.prompt.length > 900 ? (
-					<ScrollBox>
-						<SafeNoteText note={topic.prompt} allowedUrls={allowedUrls} />
-					</ScrollBox>
-				) : (
-					<SafeNoteText note={topic.prompt || "—"} allowedUrls={allowedUrls} />
-				)}
-			</InfoSection>
+			{/* the prompt, which an inspection Topic has none of */}
+			{!isInspectionTopic(topic) && (
+				<InfoSection label="Carl's Prompt" isFirst={!topic.owner && !topic.latestPodcastEpisode?.pagePath}>
+					{topic.prompt.length > 900 ? (
+						<ScrollBox>
+							<SafeNoteText note={topic.prompt} allowedUrls={allowedUrls} />
+						</ScrollBox>
+					) : (
+						<SafeNoteText note={topic.prompt || "—"} allowedUrls={allowedUrls} />
+					)}
+				</InfoSection>
+			)}
 		</>
 	)
 }
 
-// identify the owner even when the feed's byline names a team
+// an inspection Topic's repository line over the owner and reactions, as its screen's header shows it, in the sheet
+// only, if the Topic's read holds one, then the owner even if the feed's byline names a team
 function TopicBarista({ topic, isCard }: { topic: TopicDetails; isCard: boolean }) {
 	const owner = topic.owner
 	const { data: session } = authClient().useSession()
+	const topicRepository = isCard ? null : toTopicRepositoryLine(topic)
+	const [isWide, setIsWide] = useState(false)
 	if (!owner) {
 		return null
 	}
+
+	// Keep the repository and owner together beside Share only when the sheet has room for both.
+	const repository = topicRepository && (
+		<InspectionRepositoryLine topicRepository={topicRepository} elements={INSPECTION_REPOSITORY_LINE_ELEMENTS} />
+	)
+	const byline = (
+		<View className="min-w-0 shrink flex-row flex-wrap items-center gap-x-3">
+			<AnchorLink
+				href={`${SITE_URL}${toProfilePath(owner.userId)}`}
+				accessibilityLabel={owner.username}
+				className="min-h-11 shrink flex-row items-center gap-2 active:opacity-75"
+			>
+				<Avatar
+					size={toTopicRepositoryLine(topic) ? 16 : undefined}
+					ownerId={owner.userId}
+					name={owner.username}
+					imageUrl={owner.avatarVersion ? toAvatarImagePath(owner.userId, owner.avatarVersion) : null}
+				/>
+				<Text style={toTypeRoleStyle("body")} className="shrink text-link">
+					{owner.username}
+				</Text>
+			</AnchorLink>
+			{!isCard && (
+				<ReactionRow target={{ kind: "topic", id: topic.id }} summary={topic.reactions} isSignedIn={Boolean(session)} />
+			)}
+		</View>
+	)
 	return (
-		<InfoSection label="Carl's Barista" isFirst>
-			<View className="flex-row items-center justify-between gap-3">
-				{/* the sheet's reactions right after the barista, as on the topic page */}
-				<View className="min-w-0 shrink flex-row flex-wrap items-center gap-x-3">
-					<AnchorLink
-						href={`${SITE_URL}${toProfilePath(owner.userId)}`}
-						accessibilityLabel={owner.username}
-						className="min-h-11 shrink flex-row items-center gap-2 active:opacity-75"
-					>
-						<Avatar
-							ownerId={owner.userId}
-							name={owner.username}
-							imageUrl={owner.avatarVersion ? toAvatarImagePath(owner.userId, owner.avatarVersion) : null}
-						/>
-						<Text style={toTypeRoleStyle("body")} className="shrink text-link">
-							{owner.username}
-						</Text>
-					</AnchorLink>
-					{!isCard && (
-						<ReactionRow
-							target={{ kind: "topic", id: topic.id }}
-							summary={topic.reactions}
-							isSignedIn={Boolean(session)}
-						/>
+		<InfoSection label={toTopicOwnerLabel(topic)} isFirst>
+			<View onLayout={topicRepository ? (event) => setIsWide(event.nativeEvent.layout.width >= 448) : undefined}>
+				{!isWide && repository}
+				<View
+					className={
+						topicRepository
+							? "flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1"
+							: "flex-row items-center justify-between gap-3"
+					}
+				>
+					{isWide && repository ? (
+						<View className="min-w-0 flex-1 self-start">
+							{repository}
+							{byline}
+						</View>
+					) : (
+						byline
 					)}
+					<ShareTopic topic={topic} isLabeled />
 				</View>
-				<ShareTopic topic={topic} isLabeled />
 			</View>
 		</InfoSection>
 	)

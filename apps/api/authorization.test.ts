@@ -15,6 +15,7 @@ import {
 	type Capability,
 	isAdminRole,
 	isAllowed,
+	isOverRepositoryLimit,
 	userBudgetCents,
 } from "./authorization"
 
@@ -302,4 +303,100 @@ test("topicImage:regenerate follows the plan's monthly limit", async () => {
 
 	// a visitor has no month to count
 	expect(await isAllowed(null, "topicImage:regenerate")).toBe(false)
+})
+
+// the inspection capabilities follow the plan's repository limit and the Topic's edit role
+test("the inspection capabilities follow the owner's plan and the Topic's edit role", async () => {
+	// owner-1 is on Enterprise, left-1 left the plan for premium, member-1 and the owner are on the owning team,
+	// admin-1 is an admin on the free plan, and every other user is on the free plan
+	const enterpriseAccessRow = ["user", "enterprise", null]
+	stubConnectionPool(({ text, values }) => {
+		if (text.includes('from "team_members"')) {
+			const ownerMemberships = [
+				["owner-1", "leader"],
+				["left-1", "leader"],
+			]
+			return values.includes("member-1") ? [["member-1", "member"], ...ownerMemberships] : ownerMemberships
+		}
+
+		// each user's access row
+		if (values.includes("admin-1")) {
+			return [ADMIN_USER_ACCESS_ROW]
+		}
+		if (values.includes("left-1")) {
+			return [["user", "premium", null]]
+		}
+
+		// the Enterprise users, and everyone else on the free plan
+		const enterpriseUserIds = ["owner-1", "limit-1", "gone-1"]
+		return enterpriseUserIds.some((userId) => values.includes(userId)) ? [enterpriseAccessRow] : [FREE_USER_ACCESS_ROW]
+	})
+
+	// a Topic of the owning team, a Topic whose owner left the plan, and the three Topic capabilities
+	const teamTopic = { id: "topic-1", ownerId: "owner-1", visibility: "public", teamId: "team-1" } as const
+	const leftOwnerTopic = { ...teamTopic, id: "topic-2", ownerId: "left-1" } as const
+	const topicCapabilities: Capability[] = ["inspection:start", "fixPrompt:read", "inspectionFinding:update"]
+
+	// the owner and a member of the owning team pass all three Topic capabilities
+	for (const capability of topicCapabilities) {
+		expect(await isAllowed("owner-1", capability, teamTopic)).toBe(true)
+		expect(await isAllowed("member-1", capability, teamTopic)).toBe(true)
+		expect(await isAllowed("admin-1", capability, teamTopic)).toBe(true)
+	}
+
+	// a member of a team the Topic is only shared into, a subscriber on no team, and a visitor pass none of them
+	for (const capability of topicCapabilities) {
+		expect(await isAllowed("shared-1", capability, teamTopic)).toBe(false)
+		expect(await isAllowed("subscriber-1", capability, teamTopic)).toBe(false)
+		expect(await isAllowed(null, capability, teamTopic)).toBe(false)
+	}
+
+	// an owner who left the plan still reads Fix Prompts and updates findings, and starts no Inspection
+	expect(await isAllowed("left-1", "fixPrompt:read", leftOwnerTopic)).toBe(true)
+	expect(await isAllowed("left-1", "inspectionFinding:update", leftOwnerTopic)).toBe(true)
+	expect(await isAllowed("left-1", "inspection:start", leftOwnerTopic)).toBe(false)
+
+	// an owner who left the owning team keeps every capability, and the team's members lose them
+	const goneOwnerTopic = { ...teamTopic, id: "topic-3", ownerId: "gone-1" } as const
+	for (const capability of topicCapabilities) {
+		expect(await isAllowed("gone-1", capability, goneOwnerTopic)).toBe(true)
+		expect(await isAllowed("member-1", capability, goneOwnerTopic)).toBe(false)
+	}
+
+	// creating one needs the plan alone: a user at the repository limit passes, and an admin passes on the free plan
+	expect(await isAllowed("limit-1", "inspection:create")).toBe(true)
+	expect(await isAllowed("admin-1", "inspection:create")).toBe(true)
+	expect(await isAllowed("free-1", "inspection:create")).toBe(false)
+	expect(await isAllowed(null, "inspection:create")).toBe(false)
+})
+
+// the create's count of repositories is the create's own refusal, so the gate never reads one
+test("inspection:create reads no repository count", async () => {
+	// record every query the gate sends
+	const sentQueries: string[] = []
+	stubConnectionPool(({ text }) => {
+		sentQueries.push(text)
+		return [["user", "enterprise", null]]
+	})
+	expect(await isAllowed("limit-1", "inspection:create")).toBe(true)
+	expect(sentQueries.some((sentQuery) => sentQuery.includes("topic_repositories"))).toBe(false)
+})
+
+// the repository limit counts the distinct repositories of the inspection Topics a user owns now
+test("isOverRepositoryLimit refuses a second repository, never the same one, and never an admin", async () => {
+	// limit-1 on Enterprise inspects repository 1 under one kind, and admin-1 is an admin who inspects it too
+	stubConnectionPool(({ text, values }) => {
+		if (text.includes('from "topic_repositories"')) {
+			return values.includes("none-1") ? [] : [[1]]
+		}
+		return values.includes("admin-1") ? [ADMIN_USER_ACCESS_ROW] : [["user", "enterprise", null]]
+	})
+
+	// a second repository is over the limit, the same one is not, and a user who owns none is not
+	expect(await isOverRepositoryLimit("limit-1", 2)).toBe(true)
+	expect(await isOverRepositoryLimit("limit-1", 1)).toBe(false)
+	expect(await isOverRepositoryLimit("none-1", 2)).toBe(false)
+
+	// an admin is never over it
+	expect(await isOverRepositoryLimit("admin-1", 2)).toBe(false)
 })

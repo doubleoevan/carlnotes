@@ -1,9 +1,13 @@
+import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { isPublishedPodcastEpisode, type PodcastEpisodeSummary } from "@carlnotes/contracts/podcast"
 import { toCountLabel } from "@carlnotes/contracts/text"
 import type { ComponentType } from "react"
+import { toTopicKindLabel } from "../lib/inspectionTopicPage"
 import { DotSeparatedTexts, type DotSeparatedTextsElements } from "./DotSeparatedTexts"
 
 export type TopicSearchResultDetailsProps = {
+	// an inspection Topic's kind, which labels the row Inspection in place of Topic
+	inspectionKind?: InspectionKind | null
 	viewerCount?: number | null
 	subscriberCount?: number | null
 	latestPodcastEpisode?: PodcastEpisodeSummary | null
@@ -14,9 +18,10 @@ export type TopicSearchResultDetailsElements = {
 }
 
 /**
- * Shares a Topic search result's viewer and follower counts and published podcast pill.
+ * Shares a Topic search result's label, viewer and follower counts, and published podcast pill.
  */
 export function TopicSearchResultDetails({
+	inspectionKind,
 	viewerCount,
 	subscriberCount,
 	latestPodcastEpisode,
@@ -24,10 +29,10 @@ export function TopicSearchResultDetails({
 }: TopicSearchResultDetailsProps & { elements: TopicSearchResultDetailsElements }) {
 	return (
 		<>
-			{/* only supplied counts are displayed, including zero */}
+			{/* the label, Inspection for an inspection Topic, then only supplied counts, including zero */}
 			<DotSeparatedTexts
 				texts={[
-					"Topic",
+					toTopicKindLabel(inspectionKind),
 					viewerCount == null ? null : toCountLabel(viewerCount, "visitor"),
 					subscriberCount == null ? null : toCountLabel(subscriberCount, "follower"),
 				]}

@@ -102,7 +102,7 @@ function FindingTopicSection({
 	...findingTopicRowProps
 }: Omit<FindingTopicRowProps, "findingTopic"> & { isReadable: boolean }) {
 	return (
-		<InfoSection className="border-b pt-3 pb-3" label="Topic">
+		<InfoSection className="border-separator-strong border-b border-dashed pt-3 pb-3" label="Topic">
 			{isReadable ? (
 				<ReadFindingTopicRow {...findingTopicRowProps} />
 			) : (

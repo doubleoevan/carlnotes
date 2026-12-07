@@ -19,13 +19,13 @@ const aiAgent: ConnectedAiAgent = {
 	isConnected: true,
 	consentCreatedAt: "2026-11-02T00:00:00.000Z",
 }
-const restoreEnvSettings = saveEnvSettings(["CHAT_TEXT_KEY"])
+const restoreEnvSettings = saveEnvSettings(["ENCRYPTION_KEYS"])
 const description = "Local language models"
 let topicOwnerId = "owner"
 
 beforeEach(() => {
 	// use test-only ciphertext and live registration metadata
-	Bun.env.CHAT_TEXT_KEY = Buffer.alloc(32, 7).toString("base64")
+	Bun.env.ENCRYPTION_KEYS = `1:${Buffer.alloc(32, 7).toString("base64")}`
 	topicOwnerId = "owner"
 	spyOn(connections, "loadConnectedAiAgents").mockResolvedValue([aiAgent])
 })
@@ -76,7 +76,7 @@ test("disconnected apps and unreadable ciphertext never create suggestions", asy
 
 	// missing keys cannot turn metadata into a recommendation
 	spyOn(connections, "loadConnectedAiAgents").mockResolvedValue([aiAgent])
-	delete Bun.env.CHAT_TEXT_KEY
+	delete Bun.env.ENCRYPTION_KEYS
 	expect(await loadPersonalSourcesAiAgentRecommendations({ userId: "owner", topicId: "target" })).toEqual([])
 })
 

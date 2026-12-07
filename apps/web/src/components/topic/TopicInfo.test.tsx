@@ -1,6 +1,7 @@
 // the topic prompt renders plain until it is long enough to need the scroll box, and the popover shows the latest
 // podcast episode's film above its row only for a ready film
 import { expect, spyOn, test } from "bun:test"
+import * as auth from "@carlnotes/client/authClient"
 import { toPodcastEpisodeFixture } from "@carlnotes/contracts/podcastEpisodeTestFixtures"
 import { toTestTopicFeed, toTestTopicFinding, toTestTopicResponse } from "@carlnotes/contracts/topicFeedTestFixtures"
 import {
@@ -8,13 +9,14 @@ import {
 	toTopicScanNotePlayback,
 	VOICE_CHAT_CONFIGURATION_QUERY_KEY,
 } from "@carlnotes/core/hooks/useTopicScanNotePlayback"
+import { INSPECTION_STORY_REPOSITORY } from "@carlnotes/core/lib/inspectionTopicPageStories"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import type { ReactNode } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { renderWithRouter } from "@/components/chat/renderWithRouter"
 import * as topicFeed from "@/providers/TopicFeedProvider"
 import { TopicFindingDetails } from "./TopicFindingDetails"
-import { TopicInfo, TopicPrompt } from "./TopicInfo"
+import { TopicInfo, TopicPopupContent, TopicPrompt } from "./TopicInfo"
 
 // the character count the component treats as long
 const SCROLLING_PROMPT_CHARS = 900
@@ -144,4 +146,38 @@ test("playback follows a passage across views and excludes private notes, prompt
 	expect(
 		toTopicFindingNotePlayback(page, { ...topicFinding, relevanceExplanation: "Updated." })?.spokenAnswerKey,
 	).not.toBe(originalTopicFindingNotePlayback?.spokenAnswerKey)
+})
+
+test("the Topics popup shows the same inspection repository, workspace and commit as the page", async () => {
+	// The feed only knows the inspection kind. The viewer's page read supplies the repository.
+	const feed = toTestTopicFeed({
+		inspectionKind: "performance",
+		owner: { userId: "owner", username: "Roaster", avatarSource: null, avatarVersion: null },
+	})
+	const topic = toTestTopicResponse({
+		...feed,
+		topicRepository: { ...INSPECTION_STORY_REPOSITORY, modulePaths: ["apps/storefront"] },
+	})
+	const queryClient = new QueryClient()
+	queryClient.setQueryData(["topic-page", "reader", feed.id], { status: "visible", topic })
+	const session = spyOn(auth, "authClient").mockReturnValue({
+		useSession: () => ({ data: { user: { id: "reader" } }, isPending: false }),
+	} as ReturnType<typeof auth.authClient>)
+	try {
+		// Compare both entry points with the same viewer and the same inspection.
+		for (const input of [feed, topic]) {
+			const html = await renderWithRouter(
+				<QueryClientProvider client={queryClient}>
+					<TopicPopupContent topic={input} />
+				</QueryClientProvider>,
+			)
+			expect(html).toContain("Performance inspection")
+			expect(html).toContain("roastery-labs/bean-market")
+			expect(html).toContain("1 workspace")
+			expect(html).toContain("4f2a9c1")
+			expect(html).toContain("Roaster")
+		}
+	} finally {
+		session.mockRestore()
+	}
 })

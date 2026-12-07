@@ -2,7 +2,7 @@
 // published podcast episode with a chapter and a ready film, a comment on every page, a related topic and podcast
 // episode, and a Topic Post's discussion, so each page read's budget counts the reads behind its fuller branches
 import type { SentQuery } from "@carlnotes/db/connectionPoolStub"
-import { toTableRow } from "@carlnotes/db/connectionPoolStub"
+import { toStoredText, toTableRow } from "@carlnotes/db/connectionPoolStub"
 import { sources } from "@carlnotes/db/schema/topics"
 import { toPublishedPodcastEpisodeRow } from "./podcast/podcastEpisodeTestFixtures"
 
@@ -82,7 +82,18 @@ const FULL_PAGE_READS: FullPageRead[] = [
 		isRead: ({ text }) =>
 			text.startsWith('select "id", "episode_id", "position"') && text.includes('from "episode_chapters"'),
 		toRows: () => [
-			["chapter-1", "episode-1", 1, "finding-1", "resource-1", "A chapter", "https://example.test/a", null, 0, 30],
+			[
+				"chapter-1",
+				"episode-1",
+				1,
+				"finding-1",
+				"resource-1",
+				toStoredText("A chapter"),
+				toStoredText("https://example.test/a"),
+				null,
+				0,
+				30,
+			],
 		],
 	},
 	{ isRead: ({ text }) => text.includes('count(*) from "episode_chapters"'), toRows: () => [["episode-1", 1]] },

@@ -2,7 +2,7 @@ import { authClient } from "@carlnotes/client/authClient"
 import { fetchBillingState } from "@carlnotes/client/billingClient"
 import { isPaidPlan, plans } from "@carlnotes/contracts/enums"
 import type { BillingInterval, Plan } from "@carlnotes/contracts/plans"
-import { isStoreProvider, STORE_NAMES } from "@carlnotes/contracts/storeBilling"
+import { isStorePlan, isStoreProvider, STORE_NAMES } from "@carlnotes/contracts/storeBilling"
 import { MonthlyBudgetCutoffTable } from "@carlnotes/core/components/MonthlyBudgetCutoffTable"
 import { PLANS_SUBTITLE, READ_ONLY_PLANS_SUBTITLE, RECOMMENDED_PLAN } from "@carlnotes/core/lib/planCards"
 import { toCtaPrompt } from "@carlnotes/core/lib/signupPrompts"
@@ -152,7 +152,7 @@ type StorePlanCardsProps = {
 }
 
 // the plan cards at the store's prices with the actions the purchase offers allow, the store's renewal terms, and a
-// retry if the store's prices did not load
+// retry if the store's prices did not load. a plan the stores do not sell shows its catalog price and no purchase
 function StorePlanCards({
 	freeTopicLimit,
 	interval,
@@ -192,8 +192,8 @@ function StorePlanCards({
 					freeTopicLimit={freeTopicLimit}
 					subscribedInterval={subscribedInterval}
 					isRedirecting={isPurchasing}
-					storePrice={isPaidPlan(plan) ? toStorePrice(plan, interval) : undefined}
-					onCheckout={canPurchase ? (cardPlan) => void purchasePlan(cardPlan, interval) : undefined}
+					storePrice={isStorePlan(plan) ? toStorePrice(plan, interval) : undefined}
+					onCheckout={canPurchase && isStorePlan(plan) ? () => void purchasePlan(plan, interval) : undefined}
 					planManagementAction={planManagementAction}
 					onSignup={() => openSessionScreen({ screen: "/sign-up", returnPath: "/plans" })}
 				/>

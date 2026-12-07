@@ -48,16 +48,19 @@ test("creation returns a bearer once and persists only its digest and four-chara
 	expect(result.key).not.toHaveProperty("secret")
 })
 
-test.each(["free", "plus", "premium"])("creation enforces Premium and ten active keys on %s", async (plan) => {
-	const queries = stubConnectionPool(({ text }) =>
-		text.includes("select count(*)") ? [[10]] : text.includes('from "users"') ? [["user", plan, null]] : [],
-	)
-	expect(await createAiAgentApiKey({ userId: "owner", label: "Agent" })).toBe(
-		plan === "premium" ? "limit" : "forbidden",
-	)
-	expect(queries.some((query) => query.text.startsWith("insert"))).toBe(false)
-	expect(queries[0]?.text).toContain("for update")
-})
+test.each(["free", "plus", "premium", "enterprise"])(
+	"creation enforces Premium and ten active keys on %s",
+	async (plan) => {
+		const queries = stubConnectionPool(({ text }) =>
+			text.includes("select count(*)") ? [[10]] : text.includes('from "users"') ? [["user", plan, null]] : [],
+		)
+		expect(await createAiAgentApiKey({ userId: "owner", label: "Agent" })).toBe(
+			plan === "premium" || plan === "enterprise" ? "limit" : "forbidden",
+		)
+		expect(queries.some((query) => query.text.startsWith("insert"))).toBe(false)
+		expect(queries[0]?.text).toContain("for update")
+	},
+)
 
 test("a credential rechecks a downgrade inside its transaction despite earlier memoized Premium access", async () => {
 	// the plan and the key's row change between the reads

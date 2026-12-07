@@ -21,6 +21,7 @@ import { and, asc, eq, sql } from "drizzle-orm"
 import sharp from "sharp"
 import { toChapterTurns } from "../podcast/podcastEpisodeScript"
 import { toPodcastEpisodeImageOriginalKey, toTopicImageOriginalKey } from "../topicImages/topicImageFiles"
+import { type InspectionVisuals, inspectionVisuals } from "./inspectionVisuals"
 import type { VideoCaptionChapter } from "./videoCaptions"
 import { type LowerThirdText, loadPodcastCardStillPng, PODCAST_CARD_ZOOM_LIMIT, toVideoStillPng } from "./videoFrames"
 import { toShotZoomLimit } from "./videoShots"
@@ -47,6 +48,8 @@ export type TopicVideoPodcastEpisode = {
 	// the lower thirds of the intro and the sign-off
 	introText: LowerThirdText
 	signOffText: LowerThirdText
+	// an inspection podcast episode's stored visuals, which its chapters are drawn from. a Scan's has none
+	inspectionVisuals?: InspectionVisuals
 }
 
 // one chapter as its film segment reads it, with the Resource it narrates
@@ -56,11 +59,14 @@ export type VideoChapterRow = {
 	sourceUrl: string
 	startSeconds: number
 	endSeconds: number
-	// the Resource the chapter narrates, and whether that Resource was judged unsafe
-	resourceId: string
+	// the Resource the chapter narrates, null for an inspection chapter, and whether that Resource was judged unsafe
+	resourceId: string | null
 	hasPublicSceneSource?: boolean
 	isUnsafe: boolean
 }
+
+// a Scan's chapter, which always narrates a Resource
+export type ScanVideoChapterRow = VideoChapterRow & { resourceId: string }
 
 // a podcast episode that has the audio and the transcript that a film is drawn from
 export type RenderableTopicVideoPodcastEpisode = TopicVideoPodcastEpisode & {
@@ -91,6 +97,8 @@ export async function loadTopicVideoPodcastEpisode(
 			topicName: topics.name,
 			topicImageHash: topics.imageHash,
 			topicVideoImageHash: topicVideos.imageHash,
+			kind: podcastEpisodes.kind,
+			inspectionVisuals: podcastEpisodes.inspectionVisuals,
 		})
 		.from(podcastEpisodes)
 		.innerJoin(topics, eq(topics.id, podcastEpisodes.topicId))
@@ -142,7 +150,25 @@ export async function loadTopicVideoPodcastEpisode(
 			detail: toPodcastEpisodeDetailsLine(podcastEpisodeRow, podcastEpisodeRow.topicName),
 		},
 		signOffText: { title: PODCAST_SHOW_NAME, detail: AI_HOSTS_NOTE },
+		...(podcastEpisodeRow.kind === "inspection" && {
+			inspectionVisuals: toStoredInspectionVisuals(podcastEpisodeRow.inspectionVisuals),
+		}),
 	}
+}
+
+// an inspection podcast episode's stored visuals, or none for a chapter if they cannot be read, so each chapter shows
+// the host illustration
+function toStoredInspectionVisuals(storedVisuals: unknown): InspectionVisuals {
+	return inspectionVisuals.safeParse(storedVisuals).data ?? { chapters: [] }
+}
+
+/**
+ * Returns a podcast episode's chapters that narrate a Resource, which is every chapter of a Scan's.
+ */
+export function toScanVideoChapterRows(videoChapterRows: VideoChapterRow[]): ScanVideoChapterRow[] {
+	return videoChapterRows.filter((videoChapterRow): videoChapterRow is ScanVideoChapterRow =>
+		Boolean(videoChapterRow.resourceId),
+	)
 }
 
 // the podcast episode, its topic, the hashes of both of their images, and the hash of the film's own image, null or
@@ -231,7 +257,7 @@ async function loadImageStill(imageKey: string): Promise<ShownImageStill | null>
 
 /**
  * Returns a podcast episode's chapters in order, with the Resource each one narrates and whether that Resource was
- * judged unsafe.
+ * judged unsafe. An inspection chapter narrates no Resource.
  */
 export function loadVideoChapterRows(podcastEpisodeId: string): Promise<VideoChapterRow[]> {
 	return db
@@ -241,13 +267,13 @@ export function loadVideoChapterRows(podcastEpisodeId: string): Promise<VideoCha
 			sourceUrl: podcastEpisodeChapters.sourceUrl,
 			startSeconds: podcastEpisodeChapters.startSeconds,
 			endSeconds: podcastEpisodeChapters.endSeconds,
-			resourceId: podcastEpisodeChapters.resourceId,
-			isUnsafe: resources.isUnsafe,
+			resourceId: resources.id,
+			isUnsafe: sql<boolean>`coalesce(${resources.isUnsafe},false)`,
 			hasPublicSceneSource: sql<boolean>`coalesce(${findings.sourceVisibility} = 'public' AND NOT ${resources.isUnsafe},false)`,
 		})
 		.from(podcastEpisodeChapters)
 		.innerJoin(podcastEpisodes, eq(podcastEpisodes.id, podcastEpisodeChapters.podcastEpisodeId))
-		.innerJoin(resources, eq(resources.id, podcastEpisodeChapters.resourceId))
+		.leftJoin(resources, eq(resources.id, podcastEpisodeChapters.resourceId))
 		.leftJoin(
 			findings,
 			and(

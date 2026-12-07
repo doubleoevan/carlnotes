@@ -2,6 +2,7 @@ import type { PodcastEpisodePageResponse } from "@carlnotes/contracts/podcastEpi
 import { isAllowed, loadUserAccess } from "../authorization"
 import { withAvatarVersion } from "../avatars"
 import { attachPodcastEpisodeChapterFaviconPaths } from "../favicons"
+import { loadInspectionPodcastEpisodePageFields } from "../inspection/inspectionPodcastEpisodePage"
 import { toTranscriptBlocks } from "../share/podcastFeed"
 import { attachReactionSummaries } from "../social/findingReactions"
 import { loadPageCommentThread } from "../social/pageCommentThread"
@@ -61,7 +62,8 @@ async function loadPodcastEpisodePageFields({
 }: LoadPodcastEpisodePageFieldsOptions): Promise<PodcastEpisodePageResponse> {
 	// load the findings that the chapters narrate as the user may see them, whether the user may rate the findings or
 	// remove or edit the podcast episode, the owning team and the holding teams that the user is on, the rows of the
-	// topic's other podcast episodes and of the related ones that the user may listen to, and the comment thread
+	// topic's other podcast episodes and of the related ones that the user may listen to, the comment thread, and an
+	// inspection's actionable chapters and permissions
 	const podcastEpisodeId = podcastEpisodeRow.id
 	const [
 		{ topicFindings, isAdmin },
@@ -72,6 +74,7 @@ async function loadPodcastEpisodePageFields({
 		topicPodcastEpisodeRows,
 		relatedPodcastEpisodeRows,
 		commentThread,
+		{ topicRepository, ...inspectionPodcastEpisodePageFields },
 	] = await Promise.all([
 		loadTopicAccessAndFindings({
 			topic,
@@ -86,6 +89,7 @@ async function loadPodcastEpisodePageFields({
 		loadTopicPodcastEpisodeRows({ podcastEpisodeId, topic, subscriberActivatedAt }),
 		loadRelatedPodcastEpisodeRows({ podcastEpisodeId, topic, userId }),
 		loadPageCommentThread({ userId, topic, target: { kind: "podcastEpisode", id: podcastEpisodeId } }),
+		loadInspectionPodcastEpisodePageFields({ userId, topic, podcastEpisodeId }),
 	])
 
 	// the podcast episode with its chapters, and the listed podcast episodes with one chapter count, all with their
@@ -134,6 +138,8 @@ async function loadPodcastEpisodePageFields({
 			team,
 			roomTeams,
 			isTopicOwner: topic.ownerId === userId,
+			inspectionKind: topic.inspectionKind,
+			...(topicRepository === undefined ? {} : { topicRepository }),
 		},
 		topicFindings,
 		canRate,
@@ -152,5 +158,6 @@ async function loadPodcastEpisodePageFields({
 		relatedPodcastEpisodes: listedPodcastEpisodes.slice(topicPodcastEpisodeRows.length),
 		reactions,
 		commentThread,
+		...inspectionPodcastEpisodePageFields,
 	}
 }

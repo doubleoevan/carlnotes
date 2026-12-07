@@ -238,7 +238,7 @@ async function loadPodcastEpisodeScriptFindings(
 	podcastEpisodeScript: PodcastEpisodeScript,
 ): Promise<SelectedPodcastEpisodeFinding[]> {
 	const scriptFindingIds = podcastEpisodeScript.segments.flatMap((segment) =>
-		segment.chapters.map((chapter) => chapter.findingId),
+		segment.chapters.flatMap((chapter) => chapter.findingId ?? []),
 	)
 	const findingRows = await db
 		.select({ findingId: findings.id, resourceId: findings.resourceId, sourceUrl: resources.url })
@@ -310,7 +310,9 @@ async function loadSelectedPodcastEpisodeFindings({
 
 	// order the Findings, with the narrated ones last
 	const lastNarratedAtByResourceId = new Map(
-		narratedChapterRows.map(({ resourceId, lastNarratedAt }) => [resourceId, lastNarratedAt?.getTime() ?? 0]),
+		narratedChapterRows.flatMap(({ resourceId, lastNarratedAt }) =>
+			resourceId ? [[resourceId, lastNarratedAt?.getTime() ?? 0] as const] : [],
+		),
 	)
 	const continuityFindingIds = new Set(topicMemories.flatMap(({ findingIds }) => findingIds))
 	return toSelectedPodcastEpisodeFindings({

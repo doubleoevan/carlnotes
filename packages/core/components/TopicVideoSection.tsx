@@ -10,6 +10,7 @@ import {
 	type PodcastEpisodeProgressLine,
 	TOPIC_VIDEO_RENDERING_LINE,
 	TOPIC_VIDEO_SECTION_TITLE,
+	toTopicVideoSectionTitle,
 } from "../lib/podcastEpisodeCopy"
 import { type CardsSectionElements, PagedCardsSection } from "./CardsSection"
 
@@ -59,14 +60,16 @@ export function TopicVideoSection({
 		isEnabled: isVideoRenderingPollEnabled,
 	})
 	const renderingLine = isVideoRendering && <RenderingLine {...TOPIC_VIDEO_RENDERING_LINE} />
+	// the section's title, "Health Code film" on an inspection Topic
+	const videoSection = { ...TOPIC_VIDEO_SECTION, title: toTopicVideoSectionTitle(topic) }
 
 	// the filming line alone for a topic with no ready film
 	if (topicPodcastEpisodeVideoCards.length === 0) {
 		return (
 			renderingLine && (
 				<Section
-					value={TOPIC_VIDEO_SECTION.value}
-					title={TOPIC_VIDEO_SECTION.title}
+					value={videoSection.value}
+					title={videoSection.title}
 					countLabel=""
 					cardCount={0}
 					action={renderingLine}
@@ -78,7 +81,7 @@ export function TopicVideoSection({
 	}
 	return (
 		<PagedCardsSection
-			section={TOPIC_VIDEO_SECTION}
+			section={videoSection}
 			rows={topicPodcastEpisodeVideoCards}
 			action={renderingLine}
 			renderCard={(podcastEpisodeCard, index) => (

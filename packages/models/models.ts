@@ -1,15 +1,64 @@
 // the app's LLM model tiers, all routed through LiteLLM. litellmApiKey bills a call to the key of the call's user.
 // a call with no litellmApiKey uses the master key
+
 import { createOpenAI } from "@ai-sdk/openai"
+import Anthropic from "@anthropic-ai/sdk"
 import { SPENT_BUDGET_LINE } from "@carlnotes/contracts/chat"
+import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { EMBED_DIMENSIONS } from "@carlnotes/db/schema/scans"
 import { toPositiveInteger } from "@carlnotes/server/envSettings"
 import { type EmbeddingModel, embed, embedMany, type LanguageModel } from "ai"
+import { type ModelTokenPrices, readLiteLLMModelPrices } from "./litellmProxy"
 import { isBudgetExhaustedBody } from "./modelCallFailure"
 import { PRIVATE_MODEL_OPTIONS } from "./privateModelOptions"
 
 // how long a model request may run before the request aborts. the default sits above twice the proxy's longest model timeout
 const MODEL_TIMEOUT_MS = toPositiveInteger(Bun.env.MODEL_TIMEOUT_MS, 360000)
+
+// how long one inspection model request may run before it aborts. one turn of a long read thinks for minutes, so the
+// limit is its own and sits above the proxy's 900 second timeout for the health-inspection aliases
+const INSPECT_MODEL_TIMEOUT_MS = toPositiveInteger(Bun.env.INSPECT_MODEL_TIMEOUT_MS, 1_200_000)
+
+// the roles of an inspection kind's Anthropic calls: the full read of the repository, which is the finding pass, the
+// architecture read and the rechecks, and the cheap call that titles the findings
+export type InspectionModelRole = "fullRead" | "inspection" | "findingTitles"
+
+// the LiteLLM alias of each inspection kind's roles. the app names no model: litellm-config.yaml maps each alias to one
+const INSPECTION_KIND_ALIASES: Record<InspectionKind, Record<InspectionModelRole, string>> = {
+	performance: {
+		fullRead: "health-inspection-performance-full",
+		inspection: "health-inspection-performance",
+		findingTitles: "health-inspection-finding-titles",
+	},
+}
+
+// the alias that writes every inspection kind's podcast episode script, and the alias the proxy falls back to if a call
+// to it fails
+const INSPECTION_SCRIPT_ALIAS = "code-inspection-model"
+const INSPECTION_SCRIPT_FALLBACK_ALIAS = "code-inspection-model-fallback"
+
+/**
+ * The output tokens every call to an inspection kind's alias asks for. litellm-config.yaml runs the full read's alias at
+ * high effort and the others at xhigh, where Anthropic advises at least 64,000 so the thinking and the result both fit,
+ * and a call's own max_tokens outranks the proxy's.
+ */
+export const INSPECTION_OUTPUT_TOKENS = 64_000
+
+// what an inspection fails with if the proxy has no CODE_INSPECTION_API_KEY, or Anthropic rejects it
+const MISSING_INSPECTION_KEY_LINE =
+	"CODE_INSPECTION_API_KEY is not set on the LiteLLM service, so inspections cannot call their models. Set it and restart the proxy."
+const REJECTED_INSPECTION_KEY_LINE =
+	"Anthropic rejected the CODE_INSPECTION_API_KEY on the LiteLLM service, so inspections cannot call their models. Replace it and restart the proxy."
+
+// an Anthropic client on the proxy, and the alias that its calls name
+export type InspectModel = { client: Anthropic; model: string }
+
+// the SDK's rewrite of a JSON Schema into what structured outputs accept: each oneOf as anyOf, every object closed, and
+// each length, count, and range limit moved into its description. the caller's own schema still checks the output
+export { transformJSONSchema as toStructuredOutputSchema } from "@anthropic-ai/sdk/lib/transform-json-schema"
+
+// the Anthropic SDK's types that an inspection's calls build and read, so no other file imports the SDK
+export type { Anthropic }
 
 // what a spent budget tells the user, whether the gate caught it up front or the proxy rejected the call partway through a chat turn
 export const SPENT_BUDGET_REJECTION = `${SPENT_BUDGET_LINE} Top up to keep chatting.`
@@ -71,6 +120,86 @@ export function cheapModel(litellmApiKey?: string): LanguageModel {
  */
 export function scoreModel(litellmApiKey?: string): LanguageModel {
 	return createModelProxyClient(litellmApiKey).chat("score-model")
+}
+
+/**
+ * Returns the Anthropic client and the alias that an inspection kind's role calls, at the proxy's Anthropic Messages
+ * route on the user's key: its architecture read and rechecks by default, its finding pass's full read, or its Fix
+ * Prompt writer.
+ */
+export function inspectModel(
+	inspectionKind: InspectionKind,
+	litellmApiKey?: string,
+	role: InspectionModelRole = "inspection",
+): InspectModel {
+	// the proxy url is always required, and the call bills the user's key or the master key
+	const baseURL = Bun.env.LITELLM_BASE_URL
+	const authToken = litellmApiKey ?? Bun.env.LITELLM_MASTER_KEY
+	if (!baseURL || !authToken) {
+		throw new Error("LITELLM_BASE_URL and LITELLM_MASTER_KEY must be set to route LLM calls through the proxy")
+	}
+	const client = new Anthropic({
+		baseURL,
+		apiKey: null,
+		authToken,
+		fetch: (input, init) => fetchLiteLLMModel(input, init).then(toInspectionKeyResponse),
+		timeout: INSPECT_MODEL_TIMEOUT_MS,
+	})
+	return { client, model: INSPECTION_KIND_ALIASES[inspectionKind][role] }
+}
+
+/**
+ * Returns the per-token prices of an inspection kind's role from the proxy's config, read before its call so the call
+ * does not start if its spend could not be charged.
+ */
+export function readInspectionModelPrices(
+	inspectionKind: InspectionKind,
+	role: InspectionModelRole = "inspection",
+): Promise<ModelTokenPrices> {
+	return readLiteLLMModelPrices(INSPECTION_KIND_ALIASES[inspectionKind][role])
+}
+
+/**
+ * Returns the model that writes every inspection kind's podcast episode script, the alias its calls name, and the alias
+ * the proxy falls back to.
+ */
+export function inspectionScriptModel(litellmApiKey?: string): {
+	model: LanguageModel
+	alias: string
+	fallbackAlias: string
+} {
+	const client = createModelProxyClient(litellmApiKey, (input, init) =>
+		fetchWithTimeout(input, init).then(toInspectionKeyResponse),
+	)
+	return {
+		model: client.chat(INSPECTION_SCRIPT_ALIAS),
+		alias: INSPECTION_SCRIPT_ALIAS,
+		fallbackAlias: INSPECTION_SCRIPT_FALLBACK_ALIAS,
+	}
+}
+
+/**
+ * Returns the proxy's response with its error named for CODE_INSPECTION_API_KEY if the proxy has no Anthropic key for an
+ * inspection alias or Anthropic rejected the key, and any other response as it came.
+ */
+export async function toInspectionKeyResponse(response: Response): Promise<Response> {
+	if (response.status !== 401) {
+		return response
+	}
+
+	// the proxy's own words for a missing key, and Anthropic's for a rejected one, which the proxy relays
+	const body = await response.clone().text()
+	const line = body.includes("Missing Anthropic API Key")
+		? MISSING_INSPECTION_KEY_LINE
+		: body.includes("AnthropicException") && body.includes("invalid x-api-key")
+			? REJECTED_INSPECTION_KEY_LINE
+			: null
+
+	// any other 401 passes through, and a key's 401 returns its line
+	if (!line) {
+		return response
+	}
+	return Response.json({ type: "error", error: { type: "authentication_error", message: line } }, { status: 401 })
 }
 
 // the score model needs room for reasoning and structured output
@@ -171,15 +300,19 @@ function toUnitVector(vector: number[]): number[] {
 	return vector.map((value) => value / magnitude)
 }
 
-// build the OpenAI-compatible LLM client on demand, from the proxy url in the env and the user's key or the master key
-function createModelProxyClient(litellmApiKey?: string): ReturnType<typeof createOpenAI> {
+// build the OpenAI-compatible LLM client on demand, from the proxy url in the env and the user's key or the master key,
+// with the model proxy's bounded fetch unless the caller gives its own
+function createModelProxyClient(
+	litellmApiKey?: string,
+	proxyFetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response> = fetchWithTimeout,
+): ReturnType<typeof createOpenAI> {
 	// LiteLLM is OpenAI-compatible. the proxy url is always required
 	const baseURL = Bun.env.LITELLM_BASE_URL
 	const apiKey = litellmApiKey ?? Bun.env.LITELLM_MASTER_KEY
 	if (!baseURL || !apiKey) {
 		throw new Error("LITELLM_BASE_URL and LITELLM_MASTER_KEY must be set to route LLM calls through the proxy")
 	}
-	return createOpenAI({ baseURL, apiKey, fetch: fetchWithTimeout as typeof fetch })
+	return createOpenAI({ baseURL, apiKey, fetch: proxyFetch as typeof fetch })
 }
 
 // the model proxy's fetch, bounded by the model timeout. a request that outlives it aborts and surfaces as failed

@@ -2,9 +2,13 @@ import { isSafeHref, NEW_TOPIC_CHAT_HREF, toNewTopicChatLinkedMarkdown } from "@
 
 export { isSafeHref, toNewTopicChatLinkedMarkdown } from "@carlnotes/core/lib/safeChatMarkdown"
 
+import { CODE_BLOCK_LANGUAGES, toCodeBlockLanguage } from "@carlnotes/contracts/topicPosts"
+import { cn } from "@carlnotes/nightshift/classNames"
 import type * as React from "react"
-import { defaultRehypePlugins, Streamdown } from "streamdown"
+import { type CodeHighlighterPlugin, defaultRehypePlugins, Streamdown } from "streamdown"
 import { AnchorLink } from "@/components/common/AnchorLink"
+import { CODE_BLOCK_COLORS_CLASS } from "@/components/note/noteStyle"
+import { toCodeBlockHighlight } from "@/lib/codeHighlighter"
 import { openNewTopicChat } from "@/stores/chatPanelStore"
 
 // streamdown's raw plugin is left out, so HTML inside a reply is rendered as characters instead of becoming a live tag
@@ -12,15 +16,54 @@ const SAFE_REHYPE_PLUGINS = [defaultRehypePlugins.sanitize, defaultRehypePlugins
 	(plugin) => plugin !== undefined,
 )
 
+// Streamdown's code highlighter on highlight.js, which colors a code block in a language a Topic Post's code block
+// offers, or one of its extensions, and leaves any other block plain
+const STREAMDOWN_PLUGINS: { code: CodeHighlighterPlugin } = {
+	code: {
+		name: "shiki",
+		type: "code-highlighter",
+		getSupportedLanguages: () => CODE_BLOCK_LANGUAGES.map((language) => language.value),
+		getThemes: () => ["github-light", "github-dark"],
+		supportsLanguage: (language) => toCodeBlockLanguage(language) !== null,
+		highlight: toCodeBlockHighlight,
+	},
+}
+
+// a code block's body alone, with no language header and no frame around the body
+const BARE_CODE_BLOCK_CLASS = [
+	"[&_[data-streamdown=code-block-header]]:hidden",
+	"[&_[data-streamdown=code-block]]:my-2 [&_[data-streamdown=code-block]]:gap-0 [&_[data-streamdown=code-block]]:p-0",
+	"[&_[data-streamdown=code-block]]:border-0 [&_[data-streamdown=code-block]]:bg-transparent",
+].join(" ")
+
+// the controls of a bare code block, which has no copy or download button
+const BARE_CODE_BLOCK_CONTROLS = { code: false }
+
 /**
- * Renders model-written Markdown, completing half-open blocks so a fence never flashes as backticks
+ * Renders model-written Markdown, completing half-open blocks so a fence never flashes as backticks, with its code
+ * blocks in the Topic Posts' code colors. A bare code block shows its body alone, with no language header, buttons, or
+ * frame
  */
-export function ChatMarkdown({ markdown, className }: { markdown: string; className?: string }) {
+export function ChatMarkdown({
+	markdown,
+	isCodeBlockBare = false,
+	className,
+}: {
+	markdown: string
+	isCodeBlockBare?: boolean
+	className?: string
+}) {
 	return (
 		<Streamdown
-			className={className ?? "space-y-1.5 text-sm leading-relaxed"}
+			className={cn(
+				className ?? "space-y-1.5 text-sm leading-relaxed",
+				CODE_BLOCK_COLORS_CLASS,
+				isCodeBlockBare && BARE_CODE_BLOCK_CLASS,
+			)}
 			components={MARKDOWN_COMPONENTS}
 			rehypePlugins={SAFE_REHYPE_PLUGINS}
+			plugins={STREAMDOWN_PLUGINS}
+			controls={isCodeBlockBare ? BARE_CODE_BLOCK_CONTROLS : undefined}
 		>
 			{toNewTopicChatLinkedMarkdown(markdown)}
 		</Streamdown>

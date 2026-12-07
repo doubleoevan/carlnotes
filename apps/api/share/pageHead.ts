@@ -124,6 +124,7 @@ export function toTopicPageHeadFromRows({
 		ownerAvatar: toPublishedAvatarFromUser(owner),
 		keptCount,
 		sourceCount,
+		inspectionKind: topic.inspectionKind,
 		imageHash: topic.imageHash,
 		description: toTopicPreviewDescription({
 			visibility: topic.visibility,
@@ -213,6 +214,7 @@ function toPodcastEpisodeTopicPreview({
 		title: topic.name,
 		visibility: topic.visibility,
 		keptCount: topicHeadFields.keptCount,
+		inspectionKind: topic.inspectionKind,
 		imageHash: topic.imageHash,
 		description: toTopicPreviewDescription({
 			visibility: topic.visibility,

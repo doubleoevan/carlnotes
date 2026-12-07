@@ -1,7 +1,8 @@
 // what one Scan may spend and what it has spent
 
 import { readDollarSetting, toPositiveInteger } from "@carlnotes/server/envSettings"
-import { NoObjectGeneratedError } from "ai"
+import { type LanguageModelUsage, NoObjectGeneratedError } from "ai"
+import type { ModelTokenPrices } from "./litellmProxy"
 
 // the per-Scan spend limit, covering everything that the Scan charges during ingestion, embedding, fetch, and scoring
 const SCAN_BUDGET_USD = readDollarSetting("SCAN_BUDGET_USD", 0.5)
@@ -80,6 +81,18 @@ export type SpeechCostOptions = { speechTier: SpeechTier; inputTokens: number; a
 // same call from its own price table
 const TRANSCRIPTION_INPUT_COST_PER_MILLION_TOKENS = 2
 const TRANSCRIPTION_OUTPUT_COST_PER_MILLION_TOKENS = 12
+
+// one sampling pass of an Anthropic Messages call, in the token fields that Anthropic's usage reports
+type InspectModelTokens = {
+	input_tokens: number
+	output_tokens: number
+	cache_read_input_tokens?: number | null
+	cache_creation_input_tokens?: number | null
+}
+
+// an Anthropic Messages call's usage. a call that compacted lists each sampling pass, the compaction among them, in
+// iterations
+export type InspectModelUsage = InspectModelTokens & { iterations?: readonly InspectModelTokens[] | null }
 
 // what one topic image render costs in dollars, by model: Google's per-image price at the 1K size
 export const TOPIC_IMAGE_COST_DOLLARS: Record<string, number> = {
@@ -254,6 +267,44 @@ export function transcriptionCost({ inputTokens, outputTokens }: TranscriptionCo
 	return (
 		tokenCost(inputTokens, TRANSCRIPTION_INPUT_COST_PER_MILLION_TOKENS) +
 		tokenCost(outputTokens, TRANSCRIPTION_OUTPUT_COST_PER_MILLION_TOKENS)
+	)
+}
+
+/**
+ * Returns the dollars that LiteLLM charges a key for one Anthropic Messages call at its alias's prices, which the proxy
+ * reads from litellm-config.yaml. Anthropic reports a cache read and a cache write apart from the uncached input. A call
+ * that lists its sampling passes is priced pass by pass, so a compaction's own tokens are charged too.
+ */
+export function inspectModelCost(usage: InspectModelUsage, prices: ModelTokenPrices): number {
+	// each pass at the alias's four prices
+	const passes = usage.iterations?.length ? usage.iterations : [usage]
+	return passes.reduce(
+		(dollars, pass) =>
+			dollars +
+			pass.input_tokens * prices.inputCostPerToken +
+			(pass.cache_read_input_tokens ?? 0) * prices.cacheReadInputTokenCost +
+			(pass.cache_creation_input_tokens ?? 0) * prices.cacheCreationInputTokenCost +
+			pass.output_tokens * prices.outputCostPerToken,
+		0,
+	)
+}
+
+/**
+ * Returns the dollars that LiteLLM charges a key for one AI SDK call at its alias's prices: its uncached input, its
+ * cache reads and writes, and its output. A usage with no input breakdown prices all its input as uncached.
+ */
+export function aliasModelCost(usage: LanguageModelUsage, prices: ModelTokenPrices): number {
+	// the input split by the cache, with the uncached part whatever the reads and writes leave
+	const { cacheReadTokens = 0, cacheWriteTokens = 0 } = usage.inputTokenDetails ?? {}
+	const uncachedTokens =
+		usage.inputTokenDetails?.noCacheTokens ?? Math.max(0, (usage.inputTokens ?? 0) - cacheReadTokens - cacheWriteTokens)
+
+	// each kind of token at its price
+	return (
+		uncachedTokens * prices.inputCostPerToken +
+		cacheReadTokens * prices.cacheReadInputTokenCost +
+		cacheWriteTokens * prices.cacheCreationInputTokenCost +
+		(usage.outputTokens ?? 0) * prices.outputCostPerToken
 	)
 }
 

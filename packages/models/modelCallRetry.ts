@@ -32,7 +32,16 @@ const RETRY_AFTER_HEADERS = [
 ] as const
 
 // the model calls the runner covers, as each names itself in its retry log line
-type ModelCallLabel = "scoringCheap" | "scoringPremium" | "embedding" | "scan-report" | "topicMemories"
+type ModelCallLabel =
+	| "scoringCheap"
+	| "scoringPremium"
+	| "embedding"
+	| "scan-report"
+	| "topicMemories"
+	// an inspection's calls
+	| "inspectionFindings"
+	| "inspectionArchitecture"
+	| "inspectionRecheck"
 
 // one call's attempt, the moment after which no wait may end, the label it logs, whether it reviews private text,
 // and the signal that ends the call's waits and attempts once its caller is cancelled

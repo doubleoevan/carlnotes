@@ -1,6 +1,6 @@
-// a Topic Post's discussion on its page: the play button of the shared podcast player beside the discussion's name
-// and its line, the transcript that the name opens and closes, and, for whoever may record it, Regenerate with a note
-// for the hosts
+// a Topic Post's discussion on its page: the discussion's name and its line with the play button of the shared podcast
+// player at the row's right, the transcript that the name opens and closes, and, for whoever may record it, Regenerate
+// with a note for the hosts
 import type { PodcastEpisode } from "@carlnotes/contracts/podcast"
 import {
 	TOPIC_POST_DISCUSSION_HINT_MAX_CHARS,
@@ -40,12 +40,15 @@ type TopicPostDiscussionFormProps = {
 // whether the transcript shows, and the press on the discussion's name that opens and closes it
 type TopicPostDiscussionTranscriptToggle = { isExpanded: boolean; onToggle: () => void }
 
-// each app's elements: the card, the row of the play button, the name, and the action, the play button of the shared
-// player, the name over its line, which the open form leaves out, the button that opens the form, the form, the box of
-// the transcript, and a transcript's line. the name opens and closes the transcript of a discussion that has one
+// each app's elements: the card, the row of the name and the controls, which wraps only if it shows the button that
+// opens the form, the controls, which keep that button and the play button of the shared player together on one line,
+// the play button, the name over its line,
+// which the open form leaves out, the button that opens the form, the form, the box of the transcript, and a
+// transcript's line. the name opens and closes the transcript of a discussion that has one
 export type TopicPostDiscussionCardElements = {
 	Card: ComponentType<PropsWithChildren>
-	Row: ComponentType<PropsWithChildren>
+	Row: ComponentType<PropsWithChildren<{ isWrapping: boolean }>>
+	Controls: ComponentType<PropsWithChildren>
 	PlayButton: ComponentType<{ podcastEpisode: PodcastEpisode }>
 	Details: ComponentType<{
 		title: string
@@ -78,7 +81,7 @@ export function TopicPostDiscussionCard({
 	onChanged,
 	readDiscussionStatus,
 	sendRegeneration,
-	elements: { Card, Row, PlayButton, Details, Action, Form, Transcript, transcriptTurnElements },
+	elements: { Card, Row, Controls, PlayButton, Details, Action, Form, Transcript, transcriptTurnElements },
 }: TopicPostDiscussionCardProps & { elements: TopicPostDiscussionCardElements }) {
 	const discussion = useTopicPostDiscussion({ topicPost, onChanged, readDiscussionStatus, sendRegeneration })
 	// the transcript starts closed on every visit
@@ -89,12 +92,13 @@ export function TopicPostDiscussionCard({
 	const podcastEpisode = toTopicPostDiscussionPodcastEpisode(topicPost)
 	const quota = topicPost.discussionRegenerationQuota
 	const transcript = toTopicPostDiscussionTranscript(topicPost)
+	const isRegenerateShown = isDiscussionRegenerateShown(topicPost) && !discussion.isFormOpen
 	return (
 		<Card>
-			{/* the play button, the name over its line, and the button that opens the form. the open form shows the name
-			    alone above its field, and the name opens and closes the transcript */}
-			<Row>
-				{podcastEpisode && <PlayButton podcastEpisode={podcastEpisode} />}
+			{/* the name over its line, then the button that opens the form and the play button at the right, which wrap
+			    under the name together. a play button alone stays beside the name. the open form shows the name alone above
+			    its field, and the name opens and closes the transcript */}
+			<Row isWrapping={isRegenerateShown}>
 				<Details
 					title={TOPIC_POST_DISCUSSION_LABELS.title}
 					detailsText={discussion.isFormOpen ? null : toTopicPostDiscussionDetailsText(topicPost)}
@@ -105,8 +109,13 @@ export function TopicPostDiscussionCard({
 						}
 					}
 				/>
-				{isDiscussionRegenerateShown(topicPost) && !discussion.isFormOpen && (
-					<Action label={TOPIC_POST_DISCUSSION_LABELS.regenerate} onPress={discussion.openForm} />
+				{(isRegenerateShown || podcastEpisode) && (
+					<Controls>
+						{isRegenerateShown && (
+							<Action label={TOPIC_POST_DISCUSSION_LABELS.regenerate} onPress={discussion.openForm} />
+						)}
+						{podcastEpisode && <PlayButton podcastEpisode={podcastEpisode} />}
+					</Controls>
 				)}
 			</Row>
 			{/* the note for the hosts, with the month's count */}

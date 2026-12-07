@@ -3,9 +3,10 @@ import { fetchScanNote } from "@carlnotes/client/topicClient"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
 import type { ComponentProps } from "react"
 import { mocked } from "storybook/test"
-import { TopicSourcesSection, TopicVisibility } from "@/components/topic/TopicInfo"
+import { TopicVisibility } from "@/components/topic/TopicInfo"
 import { TopicInfoSection as InfoSection } from "@/components/topic/TopicInfoSection"
 import { TopicScanHistoryCard } from "@/components/topic/TopicScanHistory"
+import { TopicSourcesSection } from "@/components/topic/TopicSourcesSection"
 import {
 	CARD_CLASS,
 	INFO_CARD_CLASS,

@@ -216,6 +216,7 @@ export function toNewsEvent(newsEventRow: Omit<NewsEventRow, "total">): NewsEven
 		occurredAt: new Date(newsEventRow.occurredAt).toISOString(),
 		topicId: topic.id,
 		topicName: topic.name,
+		topicInspectionKind: newsEventRow.topicInspectionKind,
 		image,
 		path: newsEventRow.commentId ? toCommentPath(pagePath, newsEventRow.commentId) : pagePath,
 		// the Finding and the Podcast Episode the row is about, which its play button reads

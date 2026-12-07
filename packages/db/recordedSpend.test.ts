@@ -19,6 +19,10 @@ test("owner film charges count once in the month and UTC day paid, including a r
 		create table episodes (id text, owner_id text);
 		create table topic_videos (id integer primary key, episode_id text, created_at text, updated_at text, cost numeric, cost_in_spend_rows numeric);
 		create table spends (id text, kind text, user_id text, topic_id text, podcast_episode_id text, created_at text, cost numeric);
+	`)
+
+	// the users, their episodes, the films on both sides of release, and the dated charges
+	fixtures.exec(`
 		insert into users values ('owner', 'free', 'user'), ('paid', 'plus', 'user'), ('admin', 'free', 'admin');
 		insert into episodes values ('october','owner'), ('untouched','owner'), ('release','owner'), ('new','owner');
 		insert into topic_videos (episode_id,created_at,cost,cost_in_spend_rows) values
@@ -115,10 +119,52 @@ test("monthly spend sums scans, chat, episodes, and topic image renders", async 
 		podcastEpisodeDollars: 0.41,
 		personalSourcesDollars: 0,
 		topicImageDollars: 0.034,
+		inspectionDollars: 0,
 		otherDollars: 0,
 		platformDollars: 0,
 	})
 	expect(toSpendCents(monthlySpend)).toBe(419)
+})
+
+// an Inspection bills the Topic's owner, whoever started it, and its row keeps counting after the Topic is gone and its
+// topic_id is cleared
+test("an Inspection counts once for the Topic's owner, even after the Topic is gone", async () => {
+	using fixtures = new Database(":memory:")
+	fixtures.exec(`
+		create table users (id text, plan text, role text);
+		create table inspections (id text, topic_id text, owner_id text, started_by_user_id text, started_at text, cost numeric);
+		insert into users values ('owner', 'enterprise', 'user'), ('member', 'free', 'user');
+		insert into inspections values
+			('kept', 'topic-1', 'owner', 'owner', '2026-11-05T10:00:00.000Z', 1),
+			('cleared-topic', null, 'owner', 'member', '2026-11-06T10:00:00.000Z', 2.5),
+			('october', 'topic-1', 'owner', null, '2026-10-30T10:00:00.000Z', 9);
+	`)
+
+	// run the production SQL of the sum against the rows, and read every other sum as zero
+	stubConnectionPool(({ text, values }) => {
+		if (!text.includes('from "inspections"')) {
+			return [["0"]]
+		}
+		const bindings = Object.fromEntries(
+			values.map((value, index) => [`$${index + 1}`, value === null ? null : String(value)]),
+		)
+		return fixtures.query(text).values(bindings) ?? []
+	})
+	try {
+		// the owner's November holds both Inspections, and the member who started one holds none
+		const since = new Date("2026-11-01T00:00:00Z")
+		const ownerSpend = await loadSpendSince({ since, userId: "owner" })
+		expect(ownerSpend.inspectionDollars).toBeCloseTo(3.5)
+		expect(toSpendCents(ownerSpend)).toBe(350)
+		expect((await loadSpendSince({ since, userId: "member" })).inspectionDollars).toBe(0)
+
+		// the owner's plan and every user each count the cost once
+		expect((await loadSpendSince({ since, billedPlan: "enterprise" })).inspectionDollars).toBeCloseTo(3.5)
+		expect((await loadSpendSince({ since, billedPlan: "free" })).inspectionDollars).toBe(0)
+		expect((await loadSpendSince({ since })).inspectionDollars).toBeCloseTo(3.5)
+	} finally {
+		restoreConnectionPool()
+	}
 })
 
 // the platform's own cost must reach the day's total, and never a user's budget or a plan's cutoff
@@ -157,12 +203,12 @@ test("the month's spend is summed once per request until a write", async () => {
 		await runWithRequestMemo(async () => {
 			await Promise.all([isMonthlyBudgetCutoffPassed("user-1", "spokenQuestions"), monthlySpendDollars("user-1")])
 			await isMonthlyBudgetCutoffPassed("user-1", "manualScans")
-			expect(countSpendSums()).toBe(8)
+			expect(countSpendSums()).toBe(9)
 
 			// a spend row's insert clears the memo, so the next read sums every spend table again
 			await db.execute(sql`insert into chat_turns default values`)
 			await monthlySpendDollars("user-1")
-			expect(countSpendSums()).toBe(16)
+			expect(countSpendSums()).toBe(18)
 		})
 	} finally {
 		restoreConnectionPool()
@@ -180,7 +226,7 @@ test("the spend for an empty user id is filtered by that id", async () => {
 	}
 
 	// every sum is bound to the empty user id
-	expect(sentQueries).toHaveLength(8)
+	expect(sentQueries).toHaveLength(9)
 	for (const sentQuery of sentQueries) {
 		expect(sentQuery.values).toContain("")
 	}
@@ -197,7 +243,7 @@ test("the spend for a plan is filtered to that plan's users who are not admins",
 	}
 
 	// every sum keeps the billed users on the free plan and leaves out the admins
-	expect(sentQueries).toHaveLength(8)
+	expect(sentQueries).toHaveLength(9)
 	for (const sentQuery of sentQueries) {
 		expect(sentQuery.text).toContain('"users"."plan" = $')
 		expect(sentQuery.text).toContain(`"users"."role" <> 'admin'`)

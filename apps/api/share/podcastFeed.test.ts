@@ -1,6 +1,7 @@
 // podcast feed tests: the feed's tags, its guids across a rename, a listener's blocked feed, the film feed, the
 // chapters file, and the transcript
 import { expect, test } from "bun:test"
+import type { PodcastEpisodeChapterScript } from "@carlnotes/contracts/payloads"
 import type { PodcastEpisodeScript } from "@carlnotes/contracts/podcast"
 import {
 	PODCAST_THEME_SONG,
@@ -15,6 +16,7 @@ import {
 	type ToPodcastFeedXmlOptions,
 	toPodcastEpisodeChaptersJson,
 	toPodcastFeedXml,
+	toTranscriptBlocks,
 	toTranscriptHtml,
 } from "./podcastFeed"
 
@@ -152,16 +154,20 @@ test("the film feed encloses each film as video/mp4 under its own guid, with the
 })
 
 test("the chapters file gives each chapter its start, its title, and its finding's source", () => {
-	// two chapters, each with its title, its finding's source, and its start
+	// two chapters with a source, and a third with none
 	const chaptersJson = toPodcastEpisodeChaptersJson([
 		{ title: "The grinder", sourceUrl: "https://a.com/1", startSeconds: 0 },
 		{ title: "The water", sourceUrl: "https://b.com/2", startSeconds: 155 },
+		{ title: "How the shop is built", sourceUrl: "", startSeconds: 300 },
 	])
+
+	// the chapter with no source has no url
 	expect(JSON.parse(chaptersJson)).toEqual({
 		version: "1.2.0",
 		chapters: [
 			{ startTime: 0, title: "The grinder", url: "https://a.com/1" },
 			{ startTime: 155, title: "The water", url: "https://b.com/2" },
+			{ startTime: 300, title: "How the shop is built" },
 		],
 	})
 })
@@ -192,4 +198,47 @@ test("the transcript names each speaker, escapes the script's text, and drops th
 	expect(transcriptHtml).toContain("<p><b>Vienna:</b> Okay, why do I care about 62 &lt; 90?</p>")
 	expect(transcriptHtml).toContain("<p>Carl and Vienna are AI hosts.</p>")
 	expect(transcriptHtml).toContain('<meta name="robots" content="noindex">')
+})
+
+test("an inspection script's transcript has a headed block for each chapter with its position and finding", () => {
+	// two finding chapters in one segment
+	const toFindingChapter = (inspectionFindingId: string, title: string): PodcastEpisodeChapterScript => ({
+		findingId: null,
+		chapterKind: "finding",
+		inspectionFindingId,
+		title,
+		turns: [
+			{ speaker: "host", text: "Where." },
+			{ speaker: "cohost", text: "Problem." },
+			{ speaker: "host", text: "Fix." },
+		],
+		parts: [{ turnCount: 1 }, { turnCount: 1 }, { turnCount: 1 }],
+	})
+	const podcastEpisodeScript: PodcastEpisodeScript = {
+		coldOpen: [{ speaker: "host", text: "Two findings this time." }],
+		segments: [
+			{
+				transition: [],
+				chapters: [
+					toFindingChapter("inspection-finding-1", "The order list"),
+					toFindingChapter("inspection-finding-2", "The search sort"),
+				],
+			},
+		],
+		signOff: [{ speaker: "cohost", text: "Bye." }],
+	}
+
+	// the headed blocks hold the chapters' positions and their Inspection Findings
+	const headedBlocks = toTranscriptBlocks(podcastEpisodeScript).filter((transcriptBlock) => transcriptBlock.heading)
+	expect(
+		headedBlocks.map(({ heading, chapterPosition, inspectionFindingId }) => ({
+			heading,
+			chapterPosition,
+			inspectionFindingId,
+		})),
+	).toEqual([
+		{ heading: "The order list", chapterPosition: 0, inspectionFindingId: "inspection-finding-1" },
+		{ heading: "The search sort", chapterPosition: 1, inspectionFindingId: "inspection-finding-2" },
+	])
+	expect(toTranscriptHtml("An inspection", podcastEpisodeScript)).toContain("<h2>The order list</h2>")
 })

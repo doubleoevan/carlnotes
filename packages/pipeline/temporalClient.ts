@@ -18,6 +18,7 @@ import {
 } from "@temporalio/client"
 import { CHAT_MENTION_PUSH_WORKFLOW, PUSH_TASK_QUEUE } from "./pushWorkflows"
 import type { ScanTrigger } from "./scanWorkflowClient"
+import { TEMPORAL_DATA_CONVERTER } from "./temporalDataConverter"
 
 // the task queue the attachment worker polls, and the workflow it runs started by name
 export const ATTACHMENT_TASK_QUEUE = "attachment-processing"
@@ -76,14 +77,15 @@ export async function startPersonalSourcesEmailWorkflow(confirmationId: string):
 	})
 }
 
-// one workflow to start: its name, the queue it runs on, its id, the arguments it takes, and whether a closed workflow
-// under its id may run again
+// one workflow to start: its name, the queue it runs on, its id, the arguments it takes, whether a closed workflow
+// under its id may run again, and the longest the workflow may run in milliseconds
 type StartWorkflowOnceOptions = {
 	workflow: string
 	taskQueue: string
 	workflowId: string
 	args: unknown[]
 	workflowIdReusePolicy?: "ALLOW_DUPLICATE_FAILED_ONLY" | "REJECT_DUPLICATE"
+	workflowExecutionTimeout?: number
 }
 
 /**
@@ -285,15 +287,20 @@ export async function startChatMentionPushWorkflow(chatMessageId: number): Promi
  * server for a missing workflow.
  */
 export async function isWorkflowRunning(workflowId: string): Promise<boolean> {
+	return (await readWorkflowStatus(workflowId)) === "RUNNING"
+}
+
+/** Returns the latest run's status, or null only when Temporal confirms the id is missing. */
+export async function readWorkflowStatus(workflowId: string): Promise<string | null> {
 	const client = await getClient()
 	try {
 		// the latest run under the id, read under the call deadline
 		const { status } = await withClientDeadline(client, () => client.workflow.getHandle(workflowId).describe())
-		return status.name === "RUNNING"
+		return status.name
 	} catch (error) {
 		// only a missing workflow is a result, and anything else is a failed read
 		if (error instanceof WorkflowNotFoundError) {
-			return false
+			return null
 		}
 		throw error
 	}
@@ -350,12 +357,13 @@ export function isTemporalTransportFailure(error: unknown): boolean {
 	return false
 }
 
-// the reused Temporal client instance, connected to the TEMPORAL_ADDRESS endpoint on first use
+// the reused Temporal client instance, connected to the TEMPORAL_ADDRESS endpoint on first use, which encrypts every
+// payload it sends
 export function getClient(): Promise<Client> {
 	// connect once and reuse the client, giving the connect the call deadline. clear a failed connection so the next
 	// call connects again
 	clientPromise ??= Connection.connect({ address: Bun.env.TEMPORAL_ADDRESS, connectTimeout: CLIENT_CALL_TIMEOUT_MS })
-		.then((connection) => new Client({ connection }))
+		.then((connection) => new Client({ connection, dataConverter: TEMPORAL_DATA_CONVERTER }))
 		.catch((error: unknown) => {
 			clientPromise = undefined
 			throw new TemporalConnectError(error)

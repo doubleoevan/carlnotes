@@ -3,13 +3,18 @@ import { describe, expect, test } from "bun:test"
 import type { SearchRow } from "@carlnotes/contracts/search"
 import { toMatchTier, toRankedSearchRows, toSearchPage } from "./searchRanks"
 
-// a row of one kind with a name, and an optional date and count
+// a row of one kind with a name, an optional date and count, and a topic row's Topic, an inspection if it names a kind
 function toSearchRow(
 	kind: SearchRow["kind"],
 	name: string,
-	{ date = null, count = null }: { date?: string | null; count?: number | null } = {},
+	{
+		date = null,
+		count = null,
+		inspectionKind = null,
+	}: { date?: string | null; count?: number | null; inspectionKind?: "performance" | null } = {},
 ): SearchRow {
-	return { kind, id: `${kind}-${name}`, name, path: `/${kind}`, date, count } as SearchRow
+	const topic = { id: `topic-${name}`, name, inspectionKind }
+	return { kind, id: `${kind}-${name}`, name, path: `/${kind}`, date, count, topic } as SearchRow
 }
 
 // the names of rows in order
@@ -49,11 +54,14 @@ describe("toRankedSearchRows", () => {
 			toSearchRow("topic", "Orbit Watchers"),
 			toSearchRow("topicPost", "Orbit Report"),
 			toSearchRow("podcastEpisode", "Orbit Weekly"),
+			toSearchRow("topic", "Orbit Wire", { inspectionKind: "performance" }),
 		]
 		const rankedRows = toRankedSearchRows({ searchRows, query: "orbit", sort: "relevant" })
 		const rankedKinds = rankedRows.map((searchRow) => searchRow.kind)
-		expect(rankedKinds).toEqual(["topic", "topic", "podcastEpisode", "topicPost", "team", "user"])
-		expect(toNames(rankedRows).slice(0, 2)).toEqual(["Orbit Watch", "Orbit Watchers"])
+		expect(rankedKinds).toEqual(["topic", "topic", "topic", "podcastEpisode", "topicPost", "team", "user"])
+
+		// the topics, then the inspection Topic after them in the Filters menu's order
+		expect(toNames(rankedRows).slice(0, 3)).toEqual(["Orbit Watch", "Orbit Watchers", "Orbit Wire"])
 	})
 
 	test("a meaning match ranks after every name match", () => {

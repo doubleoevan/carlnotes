@@ -17,6 +17,7 @@ const ONE_DOLLAR_DAILY_SPEND = {
 	podcastEpisodeDollars: 0,
 	personalSourcesDollars: 0,
 	topicImageDollars: 0,
+	inspectionDollars: 0,
 	otherDollars: 0,
 	platformDollars: 0,
 	totalDollars: 1,
@@ -31,7 +32,7 @@ afterEach(() => {
 })
 
 // the spend sums each table since the start of the UTC day and counts the day's signups
-test("loadDailySpend sums the day's scan, chat, podcast episode, and film costs and counts the day's signups", async () => {
+test("loadDailySpend sums the day's scan, chat, podcast episode, film, and Inspection costs and counts the day's signups", async () => {
 	// each table answers its own sum, and the users table its count, as the array rows a select reads. the film sum
 	// comes first. its query names the episodes table too
 	const rowsByTable: Record<string, string[][]> = {
@@ -43,6 +44,8 @@ test("loadDailySpend sums the day's scan, chat, podcast episode, and film costs 
 		topic_image_renders: [["0"]],
 		// a discussion's cost counts with the podcast episodes'
 		topic_post_discussions: [["0.5"]],
+		// an Inspection's cost
+		inspections: [["1.5"]],
 		// other user calls, platform calls, and a dollar for an owner-billed film
 		spends: [["0.2", "0.3", "1"]],
 	}
@@ -60,14 +63,15 @@ test("loadDailySpend sums the day's scan, chat, podcast episode, and film costs 
 		podcastEpisodeDollars: 4,
 		personalSourcesDollars: 0.15,
 		topicImageDollars: 0,
+		inspectionDollars: 1.5,
 		otherDollars: 0.2,
 		platformDollars: 0.3,
-		totalDollars: 6.4,
+		totalDollars: 7.9,
 		newUserCount: 7,
 	})
 
 	// every read starts at midnight UTC, which the driver sends as its ISO text
-	expect(sentQueries).toHaveLength(9)
+	expect(sentQueries).toHaveLength(10)
 	for (const sentQuery of sentQueries) {
 		expect(sentQuery.values).toContain("2026-10-11T00:00:00.000Z")
 	}
@@ -123,17 +127,17 @@ test("two sweeps read the day's spend once, and a failed read is never stored", 
 	expect(await reportDailySpend({ loadSignups: async () => QUIET_HOURLY_SIGNUPS })).toBeNull()
 	expect([...storedValueByKey.keys()]).toEqual([])
 
-	// the next sweep sums the day's eight tables and stores the spend under the UTC day
+	// the next sweep sums the day's ten tables in nine queries and stores the spend under the UTC day
 	isDatabaseDown = false
 	sentQueries.length = 0
 	const dailySpend = await reportDailySpend({ loadSignups: async () => QUIET_HOURLY_SIGNUPS })
 	expect(dailySpend).toMatchObject({ scanDollars: 1, newUserCount: 1 })
-	expect(toSumCount()).toBe(8)
+	expect(toSumCount()).toBe(9)
 	expect([...storedValueByKey.keys()]).toEqual([`daily-spend:${new Date().toISOString().slice(0, 10)}`])
 
 	// the sweep after it reads the stored spend, and sums nothing
 	expect(await reportDailySpend({ loadSignups: async () => QUIET_HOURLY_SIGNUPS })).toEqual(dailySpend)
-	expect(toSumCount()).toBe(8)
+	expect(toSumCount()).toBe(9)
 })
 
 // sixty-four signups in the hour cross the default threshold of fifty, and twelve do not

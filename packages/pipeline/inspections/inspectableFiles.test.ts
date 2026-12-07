@@ -1,0 +1,207 @@
+// inspectable files tests: each rule by path and size, the README at a module's root, and this repository's measure
+import { describe, expect, test } from "bun:test"
+import { join } from "node:path"
+import { toInspectableFiles } from "./inspectableFiles"
+import type { RepositoryTreeEntry } from "./repositoryReader"
+
+// the repository root, three folders above this file
+const REPOSITORY_ROOT = join(import.meta.dir, "..", "..", "..")
+
+// the workspace members of the module path tests
+const MEMBER_PATHS = ["packages/api", "packages/api-client", "packages/web"]
+
+// list the inspectable paths of a few entries of one size, for the whole repository or for picked module paths
+function toInspectablePaths(paths: string[], modulePaths: string[] | null = null): string[] {
+	const treeEntries = paths.map((path) => ({ path, size: 100 }))
+	const inspectableFiles =
+		modulePaths === null
+			? toInspectableFiles({ treeEntries, modulePaths })
+			: toInspectableFiles({ treeEntries, modulePaths, memberPaths: MEMBER_PATHS })
+	return inspectableFiles.files.map((treeEntry) => treeEntry.path)
+}
+
+describe("module paths", () => {
+	// a file outside the picked modules is left out
+	test("leaves out a file outside the picked modules", () => {
+		const paths = ["packages/api/src/orders.ts", "packages/web/src/cart.ts"]
+		expect(toInspectablePaths(paths, ["packages/api"])).toEqual(["packages/api/src/orders.ts"])
+	})
+
+	// the module "." holds every file outside the members, at the root or in another folder
+	test("reads the root module as everything outside the members", () => {
+		const paths = ["index.ts", "src/index.ts", "packages/api/index.ts"]
+		expect(toInspectablePaths(paths, ["."])).toEqual(["index.ts", "src/index.ts"])
+	})
+
+	// a module path matches whole folder names, never a prefix of one
+	test("does not read a sibling folder that starts with the module path", () => {
+		const paths = ["packages/api/index.ts", "packages/api-client/index.ts"]
+		expect(toInspectablePaths(paths, ["packages/api"])).toEqual(["packages/api/index.ts"])
+	})
+
+	// each file belongs to one module, so a file beside the members is in "." and a member's file is in the member
+	test("reads a file beside the members in the root module alone", () => {
+		const paths = ["packages/tsconfig.json", "packages/api/index.ts", "packages/web/cart.ts"]
+		expect(toInspectablePaths(paths, ["."])).toEqual(["packages/tsconfig.json"])
+		expect(toInspectablePaths(paths, [".", "packages/web"])).toEqual(["packages/tsconfig.json", "packages/web/cart.ts"])
+	})
+})
+
+describe("size and extension", () => {
+	// a source file over 200,000 bytes is left out, and one at the limit is kept
+	test("leaves out a large source file", () => {
+		const treeEntries = [
+			{ path: "src/large.ts", size: 250_000 },
+			{ path: "src/atLimit.ts", size: 200_000 },
+		]
+		const inspectableFiles = toInspectableFiles({ treeEntries, modulePaths: null })
+		expect(inspectableFiles.files).toEqual([{ path: "src/atLimit.ts", size: 200_000 }])
+	})
+
+	// a file whose extension is not on the list is left out
+	test("leaves out an image and a markdown file", () => {
+		const paths = ["src/logo.png", "docs/guide.md", "src/server.go", "config/settings.yaml"]
+		expect(toInspectablePaths(paths)).toEqual(["src/server.go", "config/settings.yaml"])
+	})
+
+	// a README at the root is kept, and a README in a folder that is not a picked module is left out
+	test("keeps a README at the root alone for the whole repository", () => {
+		const paths = ["README.md", "packages/api/README.md", "packages/api/src/README.md"]
+		expect(toInspectablePaths(paths)).toEqual(["README.md"])
+	})
+
+	// a README at a picked module's root is kept
+	test("keeps a README at a module's root", () => {
+		const paths = ["README.md", "packages/api/README.md", "packages/api/src/README", "packages/api/readme.rst"]
+		expect(toInspectablePaths(paths, ["packages/api"])).toEqual(["packages/api/README.md", "packages/api/readme.rst"])
+	})
+})
+
+describe("dependency, build, lock, minified, and generated files", () => {
+	// a source file under a dependency or build folder at any depth is left out
+	test("leaves out a vendored dependency and a build folder", () => {
+		const paths = [
+			"vendor/github.com/lib/pq/conn.go",
+			"apps/web/node_modules/react/index.js",
+			"apps/web/dist/main.js",
+			"crates/core/target/debug/build.rs",
+			"src/__pycache__/orders.py",
+			"src/orders.py",
+		]
+		expect(toInspectablePaths(paths)).toEqual(["src/orders.py"])
+	})
+
+	// a package manager's lockfile is left out, even with a listed extension
+	test("leaves out a lockfile", () => {
+		const paths = ["package-lock.json", "pnpm-lock.yaml", "Cargo.lock", "go.sum", "package.json"]
+		expect(toInspectablePaths(paths)).toEqual(["package.json"])
+	})
+
+	// a minified file is left out
+	test("leaves out a minified file", () => {
+		expect(toInspectablePaths(["public/vendor.min.js", "public/app.js"])).toEqual(["public/app.js"])
+	})
+
+	// a test snapshot is left out by its folder and by its extension
+	test("leaves out a test snapshot", () => {
+		const paths = ["src/__snapshots__/cart.ts.json", "src/cart.ts.snap", "src/cart.ts"]
+		expect(toInspectablePaths(paths)).toEqual(["src/cart.ts"])
+	})
+
+	// generated code is left out by its name
+	test("leaves out generated code by its name", () => {
+		const paths = [
+			"src/routeTree.gen.ts",
+			"src/orders_pb2.py",
+			"api/orders.pb.go",
+			"src/client.generated.ts",
+			"src/router.ts",
+		]
+		expect(toInspectablePaths(paths)).toEqual(["src/router.ts"])
+	})
+
+	// generated code is left out by a generated folder above it
+	test("leaves out a generated folder", () => {
+		const paths = ["src/__generated__/schema.ts", "src/generated/client.ts", "src/schema.ts"]
+		expect(toInspectablePaths(paths)).toEqual(["src/schema.ts"])
+	})
+
+	// a migration tool's json snapshot is left out, and the sql migration beside it is kept
+	test("leaves out a migration snapshot and keeps the migration", () => {
+		const paths = ["packages/db/migrations/meta/0042_snapshot.json", "packages/db/migrations/0042_orders.sql"]
+		expect(toInspectablePaths(paths)).toEqual(["packages/db/migrations/0042_orders.sql"])
+	})
+
+	// a first line that says generated reads no differently, because no rule reads content
+	test("keeps a file whose first line says it is generated", () => {
+		expect(toInspectablePaths(["src/schema.ts"])).toEqual(["src/schema.ts"])
+	})
+})
+
+describe("test files", () => {
+	// a test beside its source is left out
+	test("leaves out a test beside its source", () => {
+		const paths = ["src/cart.test.ts", "src/cart.spec.js", "src/cart.ts"]
+		expect(toInspectablePaths(paths)).toEqual(["src/cart.ts"])
+	})
+
+	// a source file under a test folder at any depth is left out
+	test("leaves out a tests folder", () => {
+		const paths = ["tests/cart.py", "src/test/helpers.go", "src/__tests__/cart.ts", "src/cart.py"]
+		expect(toInspectablePaths(paths)).toEqual(["src/cart.py"])
+	})
+})
+
+describe("measured size", () => {
+	// the measure sums the inspectable files alone, and the tree sum counts every blob
+	test("sums the inspectable files and every blob in the tree", () => {
+		const treeEntries = [
+			{ path: "src/orders.ts", size: 200_000 },
+			{ path: "src/cart.ts", size: 200_000 },
+			{ path: "assets/hero.png", size: 300_000_000 },
+		]
+		const inspectableFiles = toInspectableFiles({ treeEntries, modulePaths: null })
+		expect(inspectableFiles.inspectableBytes).toBe(400_000)
+		expect(inspectableFiles.treeBytes).toBe(300_400_000)
+	})
+
+	// each entry is read for its path and size alone, so the rules take no file content
+	test("reads no field of an entry but its path and its size", () => {
+		const treeEntries = ["src/orders.ts", "README.md", "logo.png"].map(toPathAndSizeOnlyTreeEntry)
+		expect(toInspectableFiles({ treeEntries, modulePaths: null }).inspectableBytes).toBe(200)
+	})
+
+	// this repository at HEAD measures between 12 and 20 MB
+	test("measures this repository at HEAD between 12 and 20 MB", () => {
+		// list every blob at HEAD with its size
+		const listTreeResult = Bun.spawnSync(["git", "ls-tree", "-r", "-l", "-z", "HEAD"], { cwd: REPOSITORY_ROOT })
+		const treeRecords = listTreeResult.stdout.toString().split("\0").filter(Boolean)
+		const treeEntries = treeRecords.flatMap(toBlobTreeEntry)
+
+		// measure the whole repository
+		const inspectableFiles = toInspectableFiles({ treeEntries, modulePaths: null })
+		expect(inspectableFiles.inspectableBytes).toBeGreaterThanOrEqual(12_000_000)
+		expect(inspectableFiles.inspectableBytes).toBeLessThanOrEqual(20_000_000)
+	})
+})
+
+// return a tree entry that throws an error if any field but its path and its size is read
+function toPathAndSizeOnlyTreeEntry(path: string): RepositoryTreeEntry {
+	const treeEntry = { path, size: 100 }
+	return new Proxy(treeEntry, {
+		get(target, property) {
+			// throw an error on a read of any other field
+			if (property !== "path" && property !== "size") {
+				throw new Error(`read ${String(property)}`)
+			}
+			return Reflect.get(target, property)
+		},
+	})
+}
+
+// read one `git ls-tree -l` record as a tree entry, or as nothing if it is not a blob
+function toBlobTreeEntry(treeRecord: string): RepositoryTreeEntry[] {
+	const [objectFields = "", path = ""] = treeRecord.split("\t")
+	const [, objectType, , sizeText] = objectFields.split(/ +/)
+	return objectType === "blob" ? [{ path, size: Number(sizeText) }] : []
+}

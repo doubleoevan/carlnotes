@@ -1,5 +1,7 @@
 import { authClient } from "@carlnotes/client/authClient"
 import {
+	JOURNAL_COPY,
+	type JournalCopy,
 	TopicMemoriesDialog as SharedTopicMemoriesDialog,
 	toTopicMemoriesTitle,
 } from "@carlnotes/core/components/TopicMemoriesDialog"
@@ -8,11 +10,12 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/primitives/dial
 import { POPOVER_HEADING_CLASS } from "@/lib/styleClasses"
 import { topicMemoriesDialogElements } from "./topicMemoriesDialogElements"
 
-/** Opens the Journal at its current account and returns focus to the trigger when closed. */
+/** Opens the Journal or Binder at its current account and returns focus to the trigger when closed. */
 export function TopicMemoriesDialog({
 	topicId,
 	topicMemoryCount,
 	canRateTopicMemories,
+	copy = JOURNAL_COPY,
 	onTopicMemoryRemoved,
 	onClose,
 	onReturnFocus,
@@ -20,6 +23,7 @@ export function TopicMemoriesDialog({
 	topicId: string
 	topicMemoryCount?: number
 	canRateTopicMemories?: boolean
+	copy?: JournalCopy
 	onTopicMemoryRemoved?: () => void
 	onClose: () => void
 	onReturnFocus: () => void
@@ -44,7 +48,7 @@ export function TopicMemoriesDialog({
 				}}
 			>
 				<DialogTitle className={cn(POPOVER_HEADING_CLASS, "pl-8 leading-7")}>
-					{toTopicMemoriesTitle(topicMemoryCount)}
+					{toTopicMemoriesTitle(topicMemoryCount, copy)}
 				</DialogTitle>
 				<div className="grid gap-4">
 					<SharedTopicMemoriesDialog
@@ -54,6 +58,7 @@ export function TopicMemoriesDialog({
 						elements={topicMemoriesDialogElements}
 						canRateTopicMemories={canRateTopicMemories}
 						onTopicMemoryRemoved={onTopicMemoryRemoved}
+						copy={copy}
 					/>
 				</div>
 			</DialogContent>

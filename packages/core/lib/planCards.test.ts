@@ -1,6 +1,7 @@
-// plan identity: which plan the user is on, and which badge displays on the plans page cards
+// plan identity: which plan the user is on, which badge displays on the plans page cards, and each card's lines
 import { describe, expect, it } from "bun:test"
-import { isUsersPlan, toPlanBadge } from "./planCards"
+import type { Plan } from "@carlnotes/contracts/plans"
+import { isUsersPlan, toPlanBadge, toPlanCardLines } from "./planCards"
 
 describe("isUsersPlan", () => {
 	it("matches the user's plan at the interval they bill on", () => {
@@ -37,5 +38,69 @@ describe("toPlanBadge", () => {
 	it("leaves a signed-in user's other cards unbadged, highlighted or not", () => {
 		expect(toPlanBadge(false, "premium", true)).toBeNull()
 		expect(toPlanBadge(false, "free", false)).toBeNull()
+	})
+})
+
+// the lines that the free, plus, and premium cards listed before Enterprise, pinned so its list changes no other card
+describe("toPlanCardLines", () => {
+	it("keeps the three existing cards' lines at each interval", () => {
+		const toLabels = (plan: Plan, isYearly: boolean): string[] =>
+			toPlanCardLines({ plan, isYearly }).map(({ label }) => label)
+		expect(toLabels("free", false)).toEqual([
+			"1 topic",
+			"Send AI chats to Carl to read for your topics",
+			"1 daily Brew",
+			"5 craft Brews a day",
+			"$2 coffee fund a month",
+			"About 20 Brews a month",
+			"Short podcast for latest brew only",
+			"2 image regenerations a month",
+			"3 hot takes per podcast episode",
+		])
+		expect(toLabels("plus", true)).toEqual([
+			"10 topics",
+			"Send AI chats to Carl to read for your topics",
+			"Send emails to Carl to read for your topics",
+			"4 daily Brews",
+			"20 craft Brews a day",
+			"$15 coffee fund a month",
+			"About 150 Brews a month",
+			"Full podcasts for every brew",
+			"15 image regenerations a month",
+			"5 hot takes per podcast episode",
+		])
+		expect(toLabels("premium", false)).toEqual([
+			"25 topics",
+			"Send AI chats to Carl to read for your topics",
+			"Send emails to Carl to read for your topics",
+			"6 daily Brews",
+			"30 craft Brews a day",
+			"$35 coffee fund a month",
+			"About 350 Brews a month",
+			"Full podcasts for every brew",
+			"30 image regenerations a month",
+			"5 hot takes per podcast episode",
+		])
+
+		// a yearly card raises the daily lines it lifts
+		const raisedLabels = toPlanCardLines({ plan: "premium", isYearly: true })
+			.filter(({ isRaised }) => isRaised)
+			.map(({ label }) => label)
+		expect(raisedLabels).toEqual(["7 daily Brews", "40 craft Brews a day"])
+	})
+
+	it("lists Enterprise's own eight lines at both intervals, none raised", () => {
+		for (const isYearly of [false, true]) {
+			expect(toPlanCardLines({ plan: "enterprise", isYearly })).toEqual([
+				{ label: "Everything in Premium" },
+				{ label: "1 repo for Health Code Inspections" },
+				{ label: "Performance inspections" },
+				{ label: "Monthly Performance inspections" },
+				{ label: "Full podcast and film for every inspection" },
+				{ label: "Fix prompts for your coding agent" },
+				{ label: "Unlimited team members" },
+				{ label: "$250 coffee fund a month" },
+			])
+		}
 	})
 })

@@ -237,9 +237,17 @@ export async function videoSceneBuild(): Promise<string> {
 
 /** Preserves saved selections across source changes that produce identical frames. */
 export function toVideoSceneBuildHash(fileHash: string): string {
-	if (fileHash === "d85c69fe1168db3e7e8fe39c0044957341594586d523a7bfe59b20c1e51883a8") {
+	// the inspection film's chapter markers, the inspection renderers' dependencies, and the Temporal data converter's
+	// dependencies leave a Scan's frames the same
+	if (
+		fileHash === "d85c69fe1168db3e7e8fe39c0044957341594586d523a7bfe59b20c1e51883a8" ||
+		fileHash === "4254eacdebc174b98832bd1b65851c1e2174f51c775346e3cbdaa4ada9414820" ||
+		fileHash === "ff19c4160459795bd633e83484d4d4a25a6d5abd22d05170b737914848acbe2e"
+	) {
 		return "bc35731dab1550e02a3b9d560aa35b7d654663a709539c69d03c267ed339812e"
 	}
+
+	// an earlier source change that left the frames the same
 	return fileHash === "aff8b4e73f4e1b688a572c3e6c131978644c6f442f8178863cb46b7cf36ad7aa"
 		? "e14d44279057bdf0fafc7725276fae9d37277a2d0dfad6dee9c5efc04254b4ae"
 		: fileHash

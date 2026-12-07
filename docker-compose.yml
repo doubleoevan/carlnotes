@@ -9,12 +9,23 @@ services:
       - "4000:4000"
     volumes:
       - ./litellm-config.yaml:/app/config.yaml
+    # the same entrypoint as infra/litellm/Dockerfile's, which starts the proxy with no Anthropic key to fall back to
+    entrypoint:
+      [
+        "/bin/sh",
+        "-c",
+        'unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN && exec docker/prod_entrypoint.sh "$$@"',
+        "litellm-entrypoint",
+      ]
     command: ["--config", "/app/config.yaml"]
     environment:
       - DATABASE_URL=${LITELLM_DATABASE_URL}
       - LITELLM_MASTER_KEY=${LITELLM_MASTER_KEY}
       - FIREWORKS_API_KEY=${FIREWORKS_API_KEY}
       - GEMINI_API_KEY=${GEMINI_API_KEY}
+      # the one Anthropic key that the health-inspection aliases bill. the proxy alone reads it, so the app and the worker
+      # never see an Anthropic key, and no ANTHROPIC_API_KEY is passed for LiteLLM to fall back to
+      - CODE_INSPECTION_API_KEY=${CODE_INSPECTION_API_KEY:-}
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}
   # the Redis behind the api's sessions, response caches, shared limiters, and the chat and note fan-out.
   # bun's client needs Redis 7.2 or later

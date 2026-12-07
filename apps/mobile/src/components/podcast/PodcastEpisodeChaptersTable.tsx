@@ -1,14 +1,20 @@
 import type { PodcastEpisode, PodcastEpisodeChapter } from "@carlnotes/contracts/podcast"
 import { toHostWithoutWww } from "@carlnotes/contracts/seo"
-import type { ChapterTopicFeed } from "@carlnotes/core/components/PodcastEpisodeChapters"
+import {
+	type ChapterTopicFeed,
+	toChapterInspectionFindingId,
+	toPodcastEpisodeChapterSourceLink,
+} from "@carlnotes/core/components/PodcastEpisodeChapters"
 import { toPodcastEpisodeChaptersTableColumns } from "@carlnotes/core/lib/podcastEpisodeChaptersTableColumns"
 import { togglePodcastEpisodeChapterPlayback } from "@carlnotes/core/stores/podcastEpisodePlayActions"
 import { usePlayerChapterPosition, usePodcastEpisodePlayer } from "@carlnotes/core/stores/podcastEpisodePlayerStore"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { Pause, Play } from "lucide-react-native"
-import { type ComponentRef, useRef } from "react"
+import { type ComponentRef, useRef, useState } from "react"
 import { Pressable, View } from "react-native"
 import { AnchorLink } from "@/components/common/AnchorLink"
+import { InspectionFindingPopup } from "@/components/inspection/InspectionFindingPopup"
+import { RepositoryHostIcon } from "@/components/inspection/inspectionFindingElements"
 import { Button } from "@/components/primitives/button"
 import { Icon } from "@/components/primitives/icon"
 import { Text } from "@/components/primitives/text"
@@ -89,13 +95,56 @@ function ChapterFinding({
 	chapter: PodcastEpisodeChapter
 	feed: ChapterTopicFeed
 }) {
+	// the screen's finding reader, the trigger it returns focus to, whether the popup is open, and the topic finding
 	const info = useTopicResourceInfo()
 	const triggerRef = useRef<ComponentRef<typeof View>>(null)
+	const [isPopupOpen, setIsPopupOpen] = useState(false)
 	const finding = feed.topicFindings.find((item) => item.findingId === chapter.findingId)
-	if (!finding) {
+
+	// an inspection chapter's file and lines open the popup of the Inspection Finding it narrates
+	const inspectionFindingId = toChapterInspectionFindingId(chapter, feed)
+	if (inspectionFindingId) {
+		const sourceLabel = toPodcastEpisodeChapterSourceLink(chapter)?.label ?? chapter.title
 		return (
-			<AnchorLink href={chapter.sourceUrl} accessibilityLabel={toHostWithoutWww(chapter.sourceUrl)}>
-				<Text className="text-sm text-link">{toHostWithoutWww(chapter.sourceUrl)}</Text>
+			<>
+				<Pressable
+					ref={triggerRef}
+					accessibilityRole="button"
+					accessibilityLabel={`Details for ${sourceLabel}`}
+					accessibilityState={{ expanded: isPopupOpen }}
+					onPress={() => setIsPopupOpen(true)}
+					className="min-h-11 flex-row items-center gap-1.5 active:opacity-75"
+				>
+					<RepositoryHostIcon host="github.com" />
+					<Text className="min-w-0 shrink text-sm" numberOfLines={2}>
+						{sourceLabel}
+					</Text>
+				</Pressable>
+				{isPopupOpen && (
+					<InspectionFindingPopup
+						topic={feed.topic}
+						inspectionFindingId={inspectionFindingId}
+						isRatable={feed.isRatable}
+						podcastEpisode={podcastEpisode}
+						chapter={chapter}
+						triggerRef={triggerRef}
+						onClose={() => setIsPopupOpen(false)}
+					/>
+				)}
+			</>
+		)
+	}
+
+	// a chapter with no topic finding links to its source: a finding chapter's file and lines, a Scan chapter's host,
+	// or nothing for an inspection chapter that names no lines
+	if (!finding) {
+		const sourceLink = toPodcastEpisodeChapterSourceLink(chapter)
+		if (!sourceLink) {
+			return null
+		}
+		return (
+			<AnchorLink href={sourceLink.url} accessibilityLabel={sourceLink.label}>
+				<Text className="text-sm text-link">{sourceLink.label}</Text>
 			</AnchorLink>
 		)
 	}

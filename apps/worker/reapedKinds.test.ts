@@ -1,10 +1,14 @@
-// the reaper's five kinds of row: each kind's read of its rows still in progress, its restart on the same row, and the
-// write that fails a row for good
+// the reaper's kinds of row: each kind's read of its rows still in progress, its restart on the same row, and the write
+// that fails a row for good
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
+import { toInspectionReservationCents } from "@carlnotes/contracts/inspections"
 import { restoreConnectionPool, type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import * as statusReadCaches from "@carlnotes/db/statusReadCaches"
+import * as spendReservations from "@carlnotes/models/spendReservations"
 import * as publishPodcastEpisode from "@carlnotes/pipeline/podcast/publishPodcastEpisode"
 import {
 	MAX_ATTACHMENT_PROCESSING_MS,
+	MAX_INSPECTION_MS,
 	MAX_PODCAST_EPISODE_RECORDING_MS,
 	MAX_TOPIC_IMAGE_RENDER_MS,
 	MAX_TOPIC_POST_DISCUSSION_RECORDING_MS,
@@ -20,6 +24,7 @@ import * as monitoring from "@carlnotes/server/monitoring"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import {
 	STALE_ATTACHMENTS,
+	STALE_INSPECTIONS,
 	STALE_PODCAST_EPISODES,
 	STALE_TOPIC_IMAGE_RENDERS,
 	STALE_TOPIC_POST_DISCUSSIONS,
@@ -75,6 +80,7 @@ test("the reaper reads only the podcast episodes still recording past the record
 	// the status is a literal, so a published, failed, or removed row is never read, and the partial index serves it
 	const readQuery = sentQueries[0]
 	expect(readQuery?.text).toContain(`"episodes"."status" = 'recording'`)
+	expect(readQuery?.text).toContain(`"episodes"."inspection_id" is null`)
 	expect(readQuery?.text).toContain(`coalesce("episodes"."restarted_at", "episodes"."created_at") < `)
 	expect(readQuery?.text).toContain(`order by "episodes"."created_at" asc limit `)
 
@@ -157,9 +163,9 @@ function stubStaleRowRead(staleRow: unknown[]): SentQuery[] {
 }
 
 test("each kind's limit is its workflow's longest run and the reaper's fifteen minutes", () => {
-	// a film's three four-hour attempts and its failure mark, a discussion's script, recording, and failure write, an
+	// a film's three ten-hour attempts and its failure mark, a discussion's script, recording, and failure write, an
 	// image's scene, render, and failure write, and an attachment's four steps
-	expect(MAX_TOPIC_VIDEO_RENDER_MS).toBe(12 * 3_600_000 + 3_000 + 6 * 60_000 + 3_000)
+	expect(MAX_TOPIC_VIDEO_RENDER_MS).toBe(30 * 3_600_000 + 3_000 + 6 * 60_000 + 3_000)
 	expect(MAX_TOPIC_POST_DISCUSSION_RECORDING_MS).toBe(44 * 60_000 + 34_000)
 	expect(MAX_TOPIC_IMAGE_RENDER_MS).toBe(27 * 60_000 + 51_000)
 	expect(MAX_ATTACHMENT_PROCESSING_MS).toBe(63 * 60_000)
@@ -292,4 +298,145 @@ test("a pending attachment is processed again on its own row, and a second loss 
 	stubConnectionPool(({ text }) => (text.startsWith("select") ? [["attachment-1", A_DAY_AGO, A_DAY_AGO]] : []))
 	expect(await reapStaleRows({ reapedKind: STALE_ATTACHMENTS, now: NOW })).toMatchObject({ restarted: 0, failed: 1 })
 	expect(failSpy.mock.calls).toEqual([["attachment-1", REAPED_REASON, true]])
+})
+
+// an Inspection row as the reaper reads it: id, Topic, owner, kind, stage, cost, started, restarted
+function toInspectionRow(inspectionRow: {
+	topicId?: string | null
+	stage?: string
+	restartedAt?: Date | null
+}): unknown[] {
+	// a Performance inspection at its finding stage that started three days ago and spent $12.50, unless a field says
+	const { topicId = "topic-1", stage = "finding", restartedAt = null } = inspectionRow
+	const startedAt = new Date(NOW.getTime() - 3 * 24 * 60 * 60 * 1000)
+	return ["inspection-1", topicId, "owner-1", "performance", stage, "12.500000", startedAt, restartedAt]
+}
+
+// the spies an Inspection's reap reaches: its workflow start, its reservation, its recording's failure, and the status
+// read
+type InspectionReapSpies = {
+	sentQueries: SentQuery[]
+	startSpy: ReturnType<typeof spyOn>
+	reserveSpy: ReturnType<typeof spyOn>
+	replaceSpy: ReturnType<typeof spyOn>
+	failRecordingSpy: ReturnType<typeof spyOn>
+}
+
+// stub the pool so the reaper reads one Inspection row, the fail reads it running with its recording podcast episode,
+// and Temporal holds no workflow for it. the owner has 5000 cents left unreserved
+function stubInspectionReap(
+	inspectionRow: unknown[],
+	reservation: "reserved" | "rejected" = "reserved",
+): InspectionReapSpies {
+	spyOnTemporal({ isRunning: false })
+	const sentQueries = stubConnectionPool(({ text }) => {
+		// the reaper's read, the fail's read of the row, and the fail's read of its recording
+		if (text.includes('"inspection_kind"')) {
+			return [inspectionRow]
+		}
+		if (text.startsWith('select "topic_id", "owner_id", "status" from "inspections"')) {
+			return [[inspectionRow[1], "owner-1", "running"]]
+		}
+		return text.startsWith('select "id" from "episodes"') ? [["episode-9"]] : []
+	})
+
+	// the reservation, the workflow, the recording's failure, and the status read, none of which reach a server
+	spyOn(spendReservations, "loadUnreservedBudgetCents").mockResolvedValue(5000)
+	spyOn(spendReservations, "releaseUserSpendReservation").mockResolvedValue(undefined)
+	spyOn(statusReadCaches, "clearStatusReads").mockResolvedValue(undefined)
+	return {
+		sentQueries,
+		startSpy: spyOn(temporalClient, "startWorkflowOnce").mockResolvedValue(undefined),
+		reserveSpy: spyOn(spendReservations, "reserveWholeUserSpend").mockResolvedValue(reservation),
+		replaceSpy: spyOn(spendReservations, "replaceUserSpendReservation").mockResolvedValue(undefined),
+		failRecordingSpy: spyOn(publishPodcastEpisode, "failPodcastEpisode").mockResolvedValue(undefined),
+	}
+}
+
+test("the reaper reads only the Inspections still running past an Inspection's longest run", async () => {
+	const { sentQueries } = stubInspectionReap(toInspectionRow({}))
+	await reapStaleRows({ reapedKind: STALE_INSPECTIONS, now: NOW })
+
+	// the status is a literal, so a succeeded Inspection at its rendering stage is never read
+	const readQuery = sentQueries[0]
+	expect(readQuery?.text).toContain(`"inspections"."status" = 'running'`)
+	expect(readQuery?.text).toContain(`coalesce("inspections"."restarted_at", "inspections"."started_at") < `)
+	expect(readQuery?.text).toContain(`order by "inspections"."started_at" asc limit `)
+
+	// the opening steps, three eight-hour finding attempts, the rechecks, the comparison, the field notes, the finding
+	// titles, the finding ranks, a day's recording pause, and the inspection podcast episode's recording: 63 hours and
+	// 46 minutes before the margin
+	expect(STALE_INSPECTIONS.limitMs).toBe(MAX_INSPECTION_MS + REAPER_MARGIN_MS)
+	expect(MAX_INSPECTION_MS).toBe(229_563_000)
+})
+
+test("an Inspection whose workflow is gone starts again once under its own id, with what its Budget has left", async () => {
+	const { sentQueries, startSpy, reserveSpy, failRecordingSpy } = stubInspectionReap(toInspectionRow({}))
+	expect(await reapStaleRows({ reapedKind: STALE_INSPECTIONS, now: NOW })).toMatchObject({ restarted: 1, failed: 0 })
+
+	// the Budget is the lower of the kind's reservation and the $12.50 spent plus the 5000 cents unreserved
+	const reservedCents = Math.min(toInspectionReservationCents("performance"), 1250 + 5000)
+	expect(reserveSpy.mock.calls).toEqual([
+		[
+			{
+				userId: "owner-1",
+				kind: "inspection",
+				reservationId: "inspection-inspection-1",
+				maxDollars: (reservedCents - 1250) / 100,
+			},
+		],
+	])
+
+	// the same workflow id every time, so a second restart of the row finds the first, and the restart is recorded
+	expect(temporalClient.isWorkflowRunning).toHaveBeenCalledWith("inspection-inspection-1")
+	expect(startSpy.mock.calls[0]?.[0]).toMatchObject({
+		workflowId: "inspection-inspection-1",
+		args: [{ inspectionId: "inspection-1", reservedCents }],
+	})
+	const restartQuery = sentQueries.find(({ text }) => text.startsWith('update "inspections"'))
+	expect(restartQuery?.text).toContain(`set "restarted_at" = `)
+	expect(restartQuery?.values).toContain("running")
+	expect(failRecordingSpy).not.toHaveBeenCalled()
+})
+
+test("an Inspection at its recording stage starts again holding the recording's reservation", async () => {
+	const { startSpy, reserveSpy, replaceSpy } = stubInspectionReap(toInspectionRow({ stage: "recording" }))
+	expect(await reapStaleRows({ reapedKind: STALE_INSPECTIONS, now: NOW })).toMatchObject({ restarted: 1 })
+
+	// the recording's 1,500 cents for 12 hours, with no read of the budget, and the pass's Budget as spent
+	expect(reserveSpy).not.toHaveBeenCalled()
+	expect(replaceSpy.mock.calls[0]?.[0]).toMatchObject({ reservationId: "inspection-inspection-1", maxDollars: 15 })
+	expect(startSpy.mock.calls[0]?.[0]).toMatchObject({ args: [{ inspectionId: "inspection-1", reservedCents: 1250 }] })
+})
+
+test("an Inspection whose reservation is rejected is failed with no start", async () => {
+	const { sentQueries, startSpy } = stubInspectionReap(toInspectionRow({}), "rejected")
+	expect(await reapStaleRows({ reapedKind: STALE_INSPECTIONS, now: NOW })).toMatchObject({ restarted: 0, failed: 1 })
+	expect(startSpy).not.toHaveBeenCalled()
+	const failQuery = sentQueries.find(({ text }) => text.startsWith('update "inspections" set "status"'))
+	expect(failQuery?.values).toContain("reservationRejected")
+})
+
+test("an Inspection that was already started again is failed, and its recording fails with it", async () => {
+	const { sentQueries, startSpy, failRecordingSpy } = stubInspectionReap(toInspectionRow({ restartedAt: A_DAY_AGO }))
+	expect(await reapStaleRows({ reapedKind: STALE_INSPECTIONS, now: NOW })).toMatchObject({ restarted: 0, failed: 1 })
+
+	// the row fails as reaped, keeping its stage, and its recording podcast episode fails under the same reason
+	expect(startSpy).not.toHaveBeenCalled()
+	const failQuery = sentQueries.find(({ text }) => text.startsWith('update "inspections" set "status"'))
+	expect(failQuery?.values).toEqual(expect.arrayContaining(["failed", "reaped", "inspection-1"]))
+	expect(failQuery?.text).not.toContain('"stage"')
+	expect(failRecordingSpy.mock.calls).toEqual([[{ podcastEpisodeId: "episode-9", reason: "reaped" }]])
+	expect(spendReservations.releaseUserSpendReservation).toHaveBeenCalledWith({
+		userId: "owner-1",
+		reservationId: "inspection-inspection-1",
+	})
+})
+
+test("an Inspection whose Topic was deleted is failed with no restart", async () => {
+	const { sentQueries, startSpy } = stubInspectionReap(toInspectionRow({ topicId: null }))
+	expect(await reapStaleRows({ reapedKind: STALE_INSPECTIONS, now: NOW })).toMatchObject({ restarted: 0, failed: 1 })
+	expect(startSpy).not.toHaveBeenCalled()
+	const failQuery = sentQueries.find(({ text }) => text.startsWith('update "inspections" set "status"'))
+	expect(failQuery?.values).toContain("topicDeleted")
 })

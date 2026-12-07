@@ -46,6 +46,7 @@ Every model-facing prompt lives as one versioned markdown file under `packages/m
 ## Testing
 - Unit tests assert the written prompt contains its interpolated inputs and no leftover `{{` placeholders. They run with Langfuse keys unset, so they always exercise the bundled fallback.
 - `apps/worker/scan.smoke.ts` runs every prompt builder with sample inputs and fails if any comes back empty, and reports whether the registry served them. Add new prompts to that check.
+- **An inspection prompt is measured before it changes.** Start `bun run eval:inspection-findings` before any change to an inspection prompt (`inspection-*.md`), the finding pass, or the model an inspection kind calls, which is the model `litellm-config.yaml` maps to the kind's `health-inspection-<kind>` alias. Commit `evals/results/inspection-findings.json` in that change. The bar is in `evals/README.md`.
 
 ## Reader, not user
 Carl addresses a **reader**. The app's code calls that same person a **user**, and the two do not mix: prompt markdown keeps "reader", and so do the inline strings that feed a prompt (`toTopicContext` in `packages/pipeline/suggest.ts`, the named context in `packages/pipeline/ingest/search.ts`) and the test assertions that quote prompt text. A rename sweep across the codebase stops at that line. The podcast prompts (`podcast-episode-hosts.md`, `outline-podcast-episode.md`, `write-podcast-episode-segment.md`) say **topic follower** instead, for everyone who follows the topic, and tell the hosts to say it even where a finding's relevance explanation says reader.

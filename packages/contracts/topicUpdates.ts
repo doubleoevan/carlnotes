@@ -1,6 +1,6 @@
 // Topic updates list a window's News Events in pages on Home, profiles and Teams.
 import { z } from "zod"
-import { reactionTypes } from "./enums"
+import { inspectionKinds, reactionTypes } from "./enums"
 import { findingSearchTopic, topicFinding } from "./findings"
 import { podcastEpisode } from "./podcast"
 import { profileQuery } from "./profiles"
@@ -56,6 +56,8 @@ const newsEvent = z.object({
 	occurredAt: z.string(),
 	topicId: z.string(),
 	topicName: z.string(),
+	// the Topic's inspection kind, null for a Topic that is no inspection
+	topicInspectionKind: z.enum(inspectionKinds).nullable().optional(),
 	// the image of the Podcast Episode or the published Topic Post the row is about, or of its Topic. null for a Topic
 	// with no image yet
 	image: topicImageUrls.nullable(),

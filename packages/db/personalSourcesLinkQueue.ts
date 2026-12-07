@@ -17,7 +17,7 @@ import { lockPersonalSourcesTopic } from "./personalSourcesLocks"
 import { personalSourceEntries, personalSourcesLinks, topicPersonalSourceContexts } from "./schema/personalSources"
 import { scans } from "./schema/scans"
 import { sources, topics } from "./schema/topics"
-import { canRequestTopicScan, toEditableTopicFilter } from "./topicPermissions"
+import { canRequestTopicScan, toPersonalSourcesTopicFilter } from "./topicPermissions"
 
 // bound each Source's batch and recover claims after worker loss
 const MAX_CLAIMED_LINKS = 1000
@@ -182,16 +182,20 @@ async function readLiveLinks(
 				eq(topicPersonalSourceContexts.userId, personalSourceEntries.userId),
 			),
 		)
-		.where(and(readyContextFilter, toEditableTopicFilter(personalSourceEntries.userId), filter))
+		.where(and(readyContextFilter, toPersonalSourcesTopicFilter(personalSourceEntries.userId), filter))
 		.orderBy(asc(personalSourceEntries.receivedAt), asc(personalSourceEntries.id), asc(personalSourcesLinks.position))
 		.limit(limit)
+
+	// the links grouped by their entry, and each entry with its payload's size
 	const candidates: PersonalSourcesLinkCandidate[] = []
 	const linksByEntry = Map.groupBy(links, (link) => link.entryId)
 	const entries = Array.from(linksByEntry, ([entryId, group]) => ({ entryId, bytes: group[0]?.bytes ?? 0 }))
+	// read each entry's payload once, and skip an entry that has none
 	for await (const { entryId, payload } of readPersonalSourcePayloads(handle, entries)) {
 		if (!payload) {
 			continue
 		}
+		// keep each link whose url still parses and matches its fingerprint
 		for (const link of linksByEntry.get(entryId) ?? []) {
 			const parsedUrl = personalSourcesReferenceUrl.safeParse(payload.links[link.position])
 			if (!parsedUrl.success || toPersonalSourcesLinkFingerprint(parsedUrl.data) !== link.fingerprint) {

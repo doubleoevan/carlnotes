@@ -5,11 +5,12 @@ import { toTestTopicResponse } from "@carlnotes/contracts/topicFeedTestFixtures"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { toEditOptions, toTopicActionLayout, toTopicActionOptions } from "./TopicActions"
 
-// whether the user may edit the topic, whether its latest podcast episode has a ready film, and whether it has one
-type ToTopicOptions = { canEdit: boolean; hasFilm: boolean; hasPodcastEpisode: boolean }
+// whether the user may edit the topic, whether its latest podcast episode has a ready film, whether it has one, and
+// whether the topic is an inspection Topic with its repository
+type ToTopicOptions = { canEdit: boolean; hasFilm: boolean; hasPodcastEpisode: boolean; isInspection?: boolean }
 
 // a topic as its editor or a follower reads it, with its latest podcast episode and that podcast episode's film
-function toTopic({ canEdit, hasFilm, hasPodcastEpisode }: ToTopicOptions): TopicResponse {
+function toTopic({ canEdit, hasFilm, hasPodcastEpisode, isInspection = false }: ToTopicOptions): TopicResponse {
 	const video = { videoUrl: "/api/episodes/episode-1/video.mp4", captionsUrl: "/api/episodes/episode-1/captions.vtt" }
 	const podcastEpisode = toPodcastEpisodeFixture({ video: hasFilm ? video : null })
 	const podcast = { topicPodcastEpisodeVideoSection: { podcastEpisode } }
@@ -17,6 +18,18 @@ function toTopic({ canEdit, hasFilm, hasPodcastEpisode }: ToTopicOptions): Topic
 		canEdit,
 		podcast: (hasFilm ? podcast : null) as TopicResponse["podcast"],
 		latestPodcastEpisode: hasPodcastEpisode ? podcastEpisode : null,
+		...(isInspection && {
+			inspectionKind: "performance",
+			topicRepository: {
+				githubOwner: "acme",
+				githubName: "clinic",
+				commitSha: null,
+				modulePaths: null,
+				inspectionStatus: null,
+				pauseReason: null,
+				failureReason: null,
+			},
+		}),
 	})
 }
 
@@ -62,6 +75,18 @@ test("a topic's editor gets Edit topic, Edit film, then Edit podcast between Sha
 		"Delete topic",
 	])
 	expect(openedDialogs).toEqual(["topic", "film", "podcast"])
+})
+
+test("an inspection Topic's editor gets Edit inspection in place of Edit topic, opening its form, and a follower does not", () => {
+	const { optionLabels, openedDialogs } = toTopicOptions(
+		toTopic({ canEdit: true, hasFilm: false, hasPodcastEpisode: false, isInspection: true }),
+	)
+	expect(optionLabels.filter((optionLabel) => optionLabel.startsWith("Edit"))).toEqual(["Edit inspection"])
+	expect(openedDialogs).toEqual(["topic"])
+	const followerLabels = toTopicOptions(
+		toTopic({ canEdit: false, hasFilm: false, hasPodcastEpisode: false, isInspection: true }),
+	).optionLabels
+	expect(followerLabels).not.toContain("Edit inspection")
 })
 
 test("Edit film needs a ready film, Edit podcast needs a podcast episode, and a follower gets neither", () => {

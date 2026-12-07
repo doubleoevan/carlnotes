@@ -1,5 +1,6 @@
 import { toTestTopicResponse } from "@carlnotes/contracts/topicFeedTestFixtures"
 import { TopicPersonalSourcesSectionStory } from "@carlnotes/core/components/TopicPersonalSourcesSectionStory"
+import { INSPECTION_STORY_TOPIC_FIELDS } from "@carlnotes/core/lib/inspectionTopicPageStories"
 import type { Meta, StoryObj } from "@storybook/react-native"
 import { ScrollView } from "react-native"
 import { PERSONAL_SOURCES_ELEMENTS } from "./personalSourcesElements"
@@ -21,6 +22,10 @@ export const EntryExpanded: Story = { render: () => <SettingsStory isExpanded />
 export const Empty: Story = { render: () => <SettingsStory isEmpty /> }
 
 export const Paginated: Story = { render: () => <SettingsStory isPaged /> }
+
+// an inspection Topic's Clipboard card: its owner, the Schedule its inspection kind sets, its two of five workspaces,
+// its visibility, and this month's cost, with no team or follower counts
+export const InspectionTopic: Story = { args: { topic: toTestTopicResponse(INSPECTION_STORY_TOPIC_FIELDS) } }
 function SettingsStory({
 	isExpanded = false,
 	isEmpty = false,

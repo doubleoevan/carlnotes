@@ -1,7 +1,7 @@
 // how long each stage of a Scan, a podcast episode's recording, a film's render, a Topic Post Discussion's recording,
-// a topic image render, and an attachment's processing may run before Temporal gives up on it, and the longest each
-// can run, which the reaper's limits are derived from. the workflows and the sweep both import this module, so each
-// number has one copy. it holds no Bun or process read and no server import, because Temporal bundles
+// a topic image render, an attachment's processing, and an Inspection may run before Temporal gives up on it, and the
+// longest each can run, which the reaper's limits are derived from. the workflows and the sweep both import this
+// module, so each number has one copy. it holds no Bun or process read and no server import, because Temporal bundles
 // workflow code for its sandbox
 import { DAY_MS, HOUR_MS, MINUTE_MS } from "@carlnotes/contracts/time"
 
@@ -140,10 +140,11 @@ const PODCAST_CLOSING_TOTAL_MS = 2 * PODCAST_WRITE_TOTAL_MS
 export const MAX_PODCAST_EPISODE_RECORDING_MS =
 	PODCAST_SCRIPT_STAGES_TOTAL_MS + PODCAST_CHAPTERS_TOTAL_MS + PODCAST_ENCODE_TOTAL_MS + PODCAST_CLOSING_TOTAL_MS
 
-// a film's render gets four hours an attempt and three attempts. it heartbeats every 30 seconds, so one with no
+// a film's render gets ten hours an attempt and three attempts. it heartbeats every 30 seconds, so one with no
 // heartbeat for the heartbeat timeout is on a replica that was killed, and its next attempt starts then. a worker with
-// one core renders a film in about three times the film's length
-export const TOPIC_VIDEO_RENDER_TIMEOUT_MS = 4 * HOUR_MS
+// one core renders a film in about three times the film's length, so an inspection podcast episode's 150 minutes take
+// about seven and a half hours
+export const TOPIC_VIDEO_RENDER_TIMEOUT_MS = 10 * HOUR_MS
 export const TOPIC_VIDEO_RENDER_ATTEMPTS = 3
 
 // a film's row written at queue time and its failure mark are short writes
@@ -213,3 +214,77 @@ const ATTACHMENT_STEP_COUNT = 4
 // the longest an attachment's processing can run while its row still reads pending
 export const MAX_ATTACHMENT_PROCESSING_MS =
 	ATTACHMENT_STEP_COUNT * toLongestActivityRunMs(ATTACHMENT_STEP_TIMEOUT_MS, ATTACHMENT_STEP_RETRY_POLICY)
+
+// an Inspection's pin reads the repository, its snapshot streams the archive, its context read waits on Exa, and its
+// short writes record a stage, a success, or a failure. each gets three attempts
+export const INSPECTION_PIN_TIMEOUT_MS = MINUTE_MS
+export const INSPECTION_SNAPSHOT_TIMEOUT_MS = 10 * MINUTE_MS
+export const INSPECTION_CONTEXT_TIMEOUT_MS = 5 * MINUTE_MS
+export const INSPECTION_SHORT_ATTEMPTS = 3
+
+// the finding work gets eight hours an attempt and three attempts. it heartbeats and resumes from its checkpoint, and an
+// attempt that a worker's shutdown cut short is scheduled again without counting
+export const INSPECTION_FINDING_TIMEOUT_MS = 8 * HOUR_MS
+export const INSPECTION_FINDING_ATTEMPTS = 3
+
+// the rechecks get 30 minutes an attempt and heartbeat, the comparison, the field notes, and the finding titles five
+// minutes, the finding ranks ten because the inspection model thinks at length before it ranks, and the email two
+export const INSPECTION_RECHECK_TIMEOUT_MS = 30 * MINUTE_MS
+export const INSPECTION_COMPARE_TIMEOUT_MS = 5 * MINUTE_MS
+export const INSPECTION_FIELD_NOTES_TIMEOUT_MS = 5 * MINUTE_MS
+export const INSPECTION_FINDING_TITLES_TIMEOUT_MS = 5 * MINUTE_MS
+export const INSPECTION_FINDING_RANKS_TIMEOUT_MS = 10 * MINUTE_MS
+export const INSPECTION_EMAIL_TIMEOUT_MS = 2 * MINUTE_MS
+
+// the recording waits while an admin's recording pause is on, asking again every 15 minutes for up to a day
+export const INSPECTION_RECORDING_PAUSE_ASK_MS = 15 * MINUTE_MS
+export const INSPECTION_RECORDING_PAUSE_WAIT_MS = DAY_MS
+
+// the rendering stage asks for the topic video's status every two minutes, up to the longest a render runs
+export const INSPECTION_RENDERING_POLL_MS = 2 * MINUTE_MS
+
+// an inspection podcast episode runs up to 150 minutes. a chapter's attempt records its clips one after another, and a
+// finding chapter has three parts, so an attempt gets three times a Scan chapter's on either tier
+const INSPECTION_CHAPTER_CLIP_COUNT = 3
+export const INSPECTION_STANDARD_CHAPTER_TIMEOUT_MS = INSPECTION_CHAPTER_CLIP_COUNT * STANDARD_CHAPTER_TIMEOUT_MS
+export const INSPECTION_FLEX_CHAPTER_TIMEOUT_MS = INSPECTION_CHAPTER_CLIP_COUNT * FLEX_CHAPTER_TIMEOUT_MS
+
+// the encode cuts the cues and joins up to 150 minutes of audio with its chapter markers. the publish reads the pinned
+// snapshot for the code stills, so it gets the snapshot step's timeout
+export const INSPECTION_PODCAST_ENCODE_TIMEOUT_MS = 6 * PODCAST_ENCODE_TIMEOUT_MS
+
+// the longest an inspection podcast episode's recording runs: a Scan's recording with the longer encode in place of its
+// encode, and the publish's snapshot read on top
+const INSPECTION_PODCAST_EPISODE_RECORDING_MS =
+	MAX_PODCAST_EPISODE_RECORDING_MS -
+	PODCAST_ENCODE_TOTAL_MS +
+	toLongestActivityRunMs(INSPECTION_PODCAST_ENCODE_TIMEOUT_MS, { maximumAttempts: PODCAST_ENCODE_ATTEMPTS }) +
+	toLongestActivityRunMs(INSPECTION_SNAPSHOT_TIMEOUT_MS, { maximumAttempts: PODCAST_WRITE_ATTEMPTS })
+
+// the longest the steps before the finding work run across their attempts: the pin, the snapshot, the context, and
+// the stage writes, one before each stage
+const INSPECTION_SHORT_ATTEMPTS_POLICY = { maximumAttempts: INSPECTION_SHORT_ATTEMPTS }
+const INSPECTION_OPENING_TOTAL_MS =
+	toLongestActivityRunMs(INSPECTION_PIN_TIMEOUT_MS, INSPECTION_SHORT_ATTEMPTS_POLICY) +
+	toLongestActivityRunMs(INSPECTION_SNAPSHOT_TIMEOUT_MS, INSPECTION_SHORT_ATTEMPTS_POLICY) +
+	toLongestActivityRunMs(INSPECTION_CONTEXT_TIMEOUT_MS, INSPECTION_SHORT_ATTEMPTS_POLICY) +
+	6 * SHORT_WRITE_TOTAL_MS
+
+// the longest the finding work, the rechecks, the comparison, the field notes, the finding titles, and the finding
+// ranks run across their attempts
+const INSPECTION_FINDING_TOTAL_MS =
+	toLongestActivityRunMs(INSPECTION_FINDING_TIMEOUT_MS, { maximumAttempts: INSPECTION_FINDING_ATTEMPTS }) +
+	toLongestActivityRunMs(INSPECTION_RECHECK_TIMEOUT_MS, INSPECTION_SHORT_ATTEMPTS_POLICY) +
+	toLongestActivityRunMs(INSPECTION_COMPARE_TIMEOUT_MS, INSPECTION_SHORT_ATTEMPTS_POLICY) +
+	toLongestActivityRunMs(INSPECTION_FIELD_NOTES_TIMEOUT_MS, INSPECTION_SHORT_ATTEMPTS_POLICY) +
+	toLongestActivityRunMs(INSPECTION_FINDING_TITLES_TIMEOUT_MS, INSPECTION_SHORT_ATTEMPTS_POLICY) +
+	toLongestActivityRunMs(INSPECTION_FINDING_RANKS_TIMEOUT_MS, INSPECTION_SHORT_ATTEMPTS_POLICY)
+
+// the longest an Inspection can stay running: the opening steps, the finding work, the wait for an admin's recording
+// pause, and the recording up to its publish. like the recording's, it is a sum of run times and no bound, so the reaper
+// asks Temporal before it acts on a row past it
+export const MAX_INSPECTION_MS =
+	INSPECTION_OPENING_TOTAL_MS +
+	INSPECTION_FINDING_TOTAL_MS +
+	INSPECTION_RECORDING_PAUSE_WAIT_MS +
+	INSPECTION_PODCAST_EPISODE_RECORDING_MS

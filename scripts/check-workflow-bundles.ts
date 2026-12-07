@@ -5,27 +5,32 @@
 // temporal-worker crash-looping after a deploy. bundling here is the check that catches it.
 import { readdirSync } from "node:fs"
 import { join } from "node:path"
+import { TEMPORAL_DATA_CONVERTER } from "@carlnotes/pipeline/temporalDataConverter"
 import { bundleWorkflowCode } from "@temporalio/worker"
 
 // the worker takes one workflowsPath per queue, and every one of them is a file in this directory
 const WORKFLOWS_DIRECTORY = join(import.meta.dir, "..", "apps", "worker", "workflows")
 
-// a workflow entry point is a .ts file that is not an activities module, the shared stage timeouts, a test, or
-// test fixtures
+// a workflow entry point is a .ts file that is not an activities module, the shared stage timeouts, the backfills'
+// Topic cursor, which a workflow imports only as a type, a test, or test fixtures
 function toWorkflowPaths(): string[] {
 	return readdirSync(WORKFLOWS_DIRECTORY)
 		.filter(
-			(name) => name.endsWith(".ts") && !/Activities\.ts$|\.test\.ts$|TestFixtures\.ts$|^stageTimeouts\.ts$/.test(name),
+			(name) =>
+				name.endsWith(".ts") &&
+				!/Activities\.ts$|\.test\.ts$|TestFixtures\.ts$|^stageTimeouts\.ts$|^backfillTopicCursor\.ts$/.test(name),
 		)
 		.map((name) => join(WORKFLOWS_DIRECTORY, name))
 }
 
-// bundle each workflow file the way the worker does, collecting the ones that fail
+// bundle each workflow file the way the worker does, with the failure converter the Worker bundles beside it,
+// collecting the ones that fail
+const { failureConverterPath } = TEMPORAL_DATA_CONVERTER
 const workflowPaths = toWorkflowPaths()
 const failures: string[] = []
 for (const workflowsPath of workflowPaths) {
 	try {
-		await bundleWorkflowCode({ workflowsPath })
+		await bundleWorkflowCode({ workflowsPath, failureConverterPath })
 	} catch (error) {
 		// the failure keeps the path with the bundler's own words
 		failures.push(`${workflowsPath}\n${error instanceof Error ? error.message : String(error)}`)

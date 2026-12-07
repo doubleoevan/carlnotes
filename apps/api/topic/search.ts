@@ -1,22 +1,24 @@
-// the site search's topic reader: the topics whose name contains the query, under the topic view rules in SQL
+// the site search's topic reader: the topics whose name contains the query, under the topic view rules in SQL, either
+// the inspection Topics or the rest
 import type { TopicSearchRow } from "@carlnotes/contracts/search"
 import { toTopicPath } from "@carlnotes/contracts/seo"
 import { toTopicImageUrlsOrNull } from "@carlnotes/contracts/topicImages"
 import { db } from "@carlnotes/db"
 import { topics } from "@carlnotes/db/schema/topics"
-import { and, like, type SQL, sql } from "drizzle-orm"
+import { and, isNotNull, isNull, like, type SQL, sql } from "drizzle-orm"
 import { toContainsLikePattern } from "../likePattern"
 import { loadLatestPodcastEpisodeSummaries } from "../podcast/latestPodcastEpisodes"
 import { loadSubscribedTopicIds, toTopicViewFilter } from "./permissions"
 
-// who is searching, whether they are an admin, the trimmed query, the most rows to read, and the filter a topic's tags
-// must pass
+// who is searching, whether they are an admin, the trimmed query, the most rows to read, the filter a topic's tags
+// must pass, and whether the search reads the inspection Topics or the rest
 type SearchTopicsOptions = {
 	userId: string | null
 	isAdmin: boolean
 	query: string
 	limit: number
 	topicTagFilter?: SQL
+	isInspection: boolean
 }
 
 /**
@@ -52,6 +54,7 @@ export async function searchTopics(searchTopicsOptions: SearchTopicsOptions): Pr
 		topic: {
 			id: topicRow.id,
 			name: topicRow.name,
+			inspectionKind: topicRow.inspectionKind,
 			latestPodcastEpisode: latestPodcastEpisodeByTopicId.get(topicRow.id) ?? null,
 			image: toTopicImageUrlsOrNull(topicRow.id, topicRow.imageHash),
 		},
@@ -64,15 +67,24 @@ export async function searchTopics(searchTopicsOptions: SearchTopicsOptions): Pr
  * Returns the topic search's query: the name match under the view rules, shorter names first.
  */
 // biome-ignore lint/nursery/useExplicitReturnType: drizzle's select builder type is generated, and naming it here would break on an upgrade
-export function toTopicSearchQuery({ userId, isAdmin, query, limit, topicTagFilter }: SearchTopicsOptions) {
-	// the name match, with the typed characters escaped so none acts as a wildcard
+export function toTopicSearchQuery({
+	userId,
+	isAdmin,
+	query,
+	limit,
+	topicTagFilter,
+	isInspection,
+}: SearchTopicsOptions) {
+	// the name match, with the typed characters escaped so none acts as a wildcard, among the inspection Topics or the rest
 	const isNameMatch = like(sql`lower(${topics.name})`, toContainsLikePattern(query))
+	const isKindMatch = isInspection ? isNotNull(topics.inspectionKind) : isNull(topics.inspectionKind)
 
 	// an admin may open every topic, and everyone else the topics the view rules allow
 	return db
 		.select({
 			id: topics.id,
 			name: topics.name,
+			inspectionKind: topics.inspectionKind,
 			ownerId: topics.ownerId,
 			visibility: topics.visibility,
 			imageHash: topics.imageHash,
@@ -81,7 +93,7 @@ export function toTopicSearchQuery({ userId, isAdmin, query, limit, topicTagFilt
 			subscriberCount: topics.subscriberCount,
 		})
 		.from(topics)
-		.where(and(isNameMatch, isAdmin ? undefined : toTopicViewFilter(userId), topicTagFilter))
+		.where(and(isNameMatch, isKindMatch, isAdmin ? undefined : toTopicViewFilter(userId), topicTagFilter))
 		.orderBy(sql`length(${topics.name})`, topics.id)
 		.limit(limit)
 }

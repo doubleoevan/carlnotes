@@ -143,6 +143,7 @@ const reportedStages = [
 	"podcast-episode",
 	"topic-video",
 	"topic-image",
+	"inspection",
 	"unchecked-image",
 	"chat",
 	"updates",
@@ -174,6 +175,15 @@ export function toLoggableError(error: unknown): string {
 	return typeof statusCode === "number"
 		? `${error.name}: ${error.message} (${statusCode})`
 		: `${error.name}: ${error.message}`
+}
+
+/**
+ * Reports a handled failure by its error's name alone, for an error whose message may quote private text, such as a
+ * line of a repository's code or a link in its README.
+ */
+export function reportErrorName(error: unknown, stage: ReportedStage, extra?: Record<string, string>): void {
+	const errorName = error instanceof Error ? error.name : typeof error
+	reportError(new Error(`${errorName} in the ${stage} stage`), stage, extra)
 }
 
 /**

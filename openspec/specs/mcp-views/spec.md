@@ -777,7 +777,7 @@ take tools, and the audio SHALL play through the audio route with a signed play 
 #### Scenario: The post renders with its player
 
 - **WHEN** a host renders a `read_topic_post` result for a post with a discussion
-- **THEN** the MCP view shows the image, the body, and the Coffee Break Discussion player, and makes no tool call on
+- **THEN** the MCP view shows the image, the body, and the Coffee Break Recap player, and makes no tool call on
   load
 
 #### Scenario: A Comment posts through the tool

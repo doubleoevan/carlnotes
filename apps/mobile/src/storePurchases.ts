@@ -1,9 +1,14 @@
 // the app's store purchases through RevenueCat: the configuration at launch with an anonymous id, the user the store
 // bills, what the store sells on the user's storefront, the purchase, the restore, and where a paid plan is managed
 import { fetchBillingState, sendStoreCheckoutStarted, sendStoreSubscriptionSync } from "@carlnotes/client/billingClient"
-import type { BillingInterval, PaidPlan } from "@carlnotes/contracts/plans"
+import type { BillingInterval } from "@carlnotes/contracts/plans"
 import type { BillingState } from "@carlnotes/contracts/profiles"
-import { STORE_MANAGEMENT_URLS, type StoreProvider, toStoreSubscriptionId } from "@carlnotes/contracts/storeBilling"
+import {
+	STORE_MANAGEMENT_URLS,
+	type StorePlan,
+	type StoreProvider,
+	toStoreSubscriptionId,
+} from "@carlnotes/contracts/storeBilling"
 import type { PlanPrice } from "@carlnotes/core/components/PlanCard"
 import { isFullStoreOffering, type StoreOffering } from "@carlnotes/core/lib/storefrontPurchaseRules"
 import { readStoreOffering, setStoreOffering } from "@carlnotes/core/stores/purchaseOffersStore"
@@ -92,13 +97,13 @@ export async function loadStoreOffering(): Promise<StoreOffering | null> {
 /**
  * Returns the store's price for a plan at a billing interval, or undefined if the offering lacks it.
  */
-export function toStorePrice(plan: PaidPlan, billingInterval: BillingInterval): PlanPrice | undefined {
+export function toStorePrice(plan: StorePlan, billingInterval: BillingInterval): PlanPrice | undefined {
 	const storePackage = findStorePackage(storePackages, plan, billingInterval)
 	return storePackage && toStorePlanPrice(storePackage, billingInterval)
 }
 
 // the plan the signed-in user buys, and its billing interval
-type PurchaseStorePlanOptions = { plan: PaidPlan; billingInterval: BillingInterval }
+type PurchaseStorePlanOptions = { plan: StorePlan; billingInterval: BillingInterval }
 
 /**
  * Buys a plan for the signed-in user, or switches a store subscriber to it, then syncs the subscription through the

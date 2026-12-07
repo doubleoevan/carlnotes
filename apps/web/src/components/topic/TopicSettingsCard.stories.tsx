@@ -1,6 +1,8 @@
 import { toTestTopicResponse } from "@carlnotes/contracts/topicFeedTestFixtures"
 import { TopicPersonalSourcesSectionStory } from "@carlnotes/core/components/TopicPersonalSourcesSectionStory"
+import { INSPECTION_STORY_TOPIC_FIELDS } from "@carlnotes/core/lib/inspectionTopicPageStories"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
+import { expect, within } from "storybook/test"
 import { PERSONAL_SOURCES_ELEMENTS } from "./personalSourcesElements"
 import { TopicSettingsCard } from "./TopicSettingsCard"
 
@@ -20,6 +22,24 @@ export const EntryExpanded: Story = { render: () => <SettingsStory isExpanded />
 export const Empty: Story = { render: () => <SettingsStory isEmpty /> }
 
 export const Paginated: Story = { render: () => <SettingsStory isPaged /> }
+
+// an inspection Topic's Clipboard card: its owner, the Schedule its inspection kind sets, its two of five workspaces,
+// its visibility, and this month's cost, with no team or follower counts
+export const InspectionTopic: Story = {
+	args: { topic: toTestTopicResponse(INSPECTION_STORY_TOPIC_FIELDS) },
+	play: async ({ canvasElement }) => {
+		// the kind's Schedule shows in place of the Frequency
+		const canvas = within(canvasElement)
+		await expect(canvas.getByText("Monthly on the first Monday at 9:00 AM UTC")).toBeVisible()
+		await expect(canvas.queryByText("Frequency")).toBeNull()
+		// the Clipboard title, the owner's label, the picked workspaces, and no counts
+		await expect(canvas.getByText("Clipboard")).toBeVisible()
+		await expect(canvas.getByText("Inspection by")).toBeVisible()
+		await expect(canvas.getByText("Workspaces · 2 of 5")).toBeVisible()
+		await expect(canvas.getByText("apps/checkout-api")).toBeVisible()
+		await expect(canvas.queryByText(/follower/)).toBeNull()
+	},
+}
 function SettingsStory({
 	isExpanded = false,
 	isEmpty = false,

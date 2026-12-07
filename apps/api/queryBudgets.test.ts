@@ -308,13 +308,13 @@ test("a profile reads the person's topics once inside its maximum", async () => 
 		if (sentQuery.text.includes('"profile_viewer_count" from "users" where "users"."id" = $1')) {
 			return [["owner-1", "Owner", new Date("2026-10-01T00:00:00Z"), null, null, null, 0]]
 		}
-		return sentQuery.text.includes('from "topics" where (("topics"."owner_id" = $1') ? [TOPIC_ROW] : []
+		return sentQuery.text.includes('from "topics" where ((("topics"."owner_id" = $1') ? [TOPIC_ROW] : []
 	})
 
 	// a visitor's load, with one read of the topics among its queries
 	const { response, queryCount } = await requestAsUser("/api/profiles/owner-1", null)
 	const topicReads = sentQueries.filter((sentQuery) =>
-		sentQuery.text.includes('from "topics" where (("topics"."owner_id"'),
+		sentQuery.text.includes('from "topics" where ((("topics"."owner_id"'),
 	)
 	expect(response.status).toBe(200)
 	expect(topicReads).toHaveLength(1)
@@ -354,24 +354,32 @@ test("the combined badge read agrees with the existing routes and a warm read on
 			expect(individual.queryCount).toBe(1)
 		}
 	}
+
+	// a second badges read is served from the cache with one query, and is never shared
 	const warm = await requestAsUser("/api/badges", "user-1")
 	expect(warm.queryCount).toBe(1)
 	expect(warm.response.headers.get("Cache-Control")).toContain("private")
 })
 
 test("the badges route reads reports only for an admin with the console permission", async () => {
+	// an app with an admin signed in
 	const app = new Hono<AppEnv>()
 		.use(async (context, next) => {
 			context.set("user", { id: "admin-1", role: "admin" } as NonNullable<AppEnv["Variables"]["user"]>)
 			await next()
 		})
 		.route("/", badgesRoute)
+
+	// the badge version, the console permission, and the open report count
 	const version = spyOn(badgeCache, "readBadgeVersion").mockResolvedValue("before-grant")
 	const permission = spyOn(authorization, "isAllowed").mockResolvedValue(false)
 	const reports = spyOn(adminReports, "countOpenReports").mockResolvedValue(7)
 
+	// without the permission there are no reports, and the count is never read
 	expect(await (await app.request("/badges")).json()).not.toHaveProperty("reports")
 	expect(reports).not.toHaveBeenCalled()
+
+	// once the permission is granted under a new badge version, the count is read once and then served from the cache
 	version.mockResolvedValue("after-grant")
 	permission.mockResolvedValue(true)
 	expect(await (await app.request("/badges")).json()).toMatchObject({ reports: { openReportCount: 7 } })

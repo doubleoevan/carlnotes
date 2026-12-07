@@ -24,11 +24,29 @@ import checkAgreementTemplate from "./check-agreement.md" with { type: "text" }
 import checkTopicMemoryClaimsTemplate from "./check-topic-memory-claims.md" with { type: "text" }
 import confirmTopicMemoryReplacementsTemplate from "./confirm-topic-memory-replacements.md" with { type: "text" }
 import currentDayContextTemplate from "./current-day-context.md" with { type: "text" }
+import inspectionArchitectureReadTemplate from "./inspection-architecture-read.md" with { type: "text" }
+import inspectionFieldNotesTemplate from "./inspection-field-notes.md" with { type: "text" }
+import inspectionFieldNotesBackgroundTemplate from "./inspection-field-notes-background.md" with { type: "text" }
+import inspectionFindingPassCompactionTemplate from "./inspection-finding-pass-compaction.md" with { type: "text" }
+import inspectionFindingRanksTemplate from "./inspection-finding-ranks.md" with { type: "text" }
+import inspectionFindingRecheckTemplate from "./inspection-finding-recheck.md" with { type: "text" }
+import inspectionFindingTitlesTemplate from "./inspection-finding-titles.md" with { type: "text" }
+import inspectionHotPathTemplate from "./inspection-hot-path.md" with { type: "text" }
+import inspectionPerformanceFindingsTemplate from "./inspection-performance-findings.md" with { type: "text" }
+import inspectionPerformanceTaskTemplate from "./inspection-performance-task.md" with { type: "text" }
+import inspectionPodcastEpisodeHostsTemplate from "./inspection-podcast-episode-hosts.md" with { type: "text" }
+import inspectionPodcastEpisodeOutlineTemplate from "./inspection-podcast-episode-outline.md" with { type: "text" }
+import inspectionPodcastEpisodeSegmentTemplate from "./inspection-podcast-episode-segment.md" with { type: "text" }
 import judgeTopicMemoryDuplicatesTemplate from "./judge-topic-memory-duplicates.md" with { type: "text" }
 import moderateUserTextTemplate from "./moderate-user-text.md" with { type: "text" }
 import outlinePodcastEpisodeTemplate from "./outline-podcast-episode.md" with { type: "text" }
 import planPictureAnimationTemplate from "./plan-picture-animation.md" with { type: "text" }
+import podcastAudienceTemplate from "./podcast-episode-audience.md" with { type: "text" }
+import podcastDescriptionLimitTemplate from "./podcast-episode-description-limit.md" with { type: "text" }
 import podcastEpisodeHostsTemplate from "./podcast-episode-hosts.md" with { type: "text" }
+import podcastSignOffTemplate from "./podcast-episode-sign-off.md" with { type: "text" }
+import podcastSpeechTemplate from "./podcast-episode-speech.md" with { type: "text" }
+import podcastTitleLimitTemplate from "./podcast-episode-title-limit.md" with { type: "text" }
 import proposeTopicMemoriesTemplate from "./propose-topic-memories.md" with { type: "text" }
 import reconcileTopicMemoryClaimsTemplate from "./reconcile-topic-memory-claims.md" with { type: "text" }
 import scorePersonalSourceResourceTemplate from "./score-personal-source-resource.md" with { type: "text" }
@@ -59,6 +77,12 @@ import writeTopicPostDiscussionTemplate from "./write-topic-post-discussion.md" 
 
 // the prompts this app serves, and their fallback templates for when the registry can't serve them
 export const FALLBACK_PROMPT_TEMPLATES = {
+	"podcast-episode-sign-off": podcastSignOffTemplate,
+	"podcast-episode-description-limit": podcastDescriptionLimitTemplate,
+	"podcast-episode-title-limit": podcastTitleLimitTemplate,
+	"podcast-episode-speech": podcastSpeechTemplate,
+	"podcast-episode-audience": podcastAudienceTemplate,
+	"inspection-hot-path": inspectionHotPathTemplate,
 	"current-day-context": currentDayContextTemplate,
 	"topic-memory-background": topicMemoryBackgroundTemplate,
 	"topic-memory-claim-context": topicMemoryClaimContextTemplate,
@@ -112,6 +136,18 @@ export const FALLBACK_PROMPT_TEMPLATES = {
 	"write-topic-post-discussion": writeTopicPostDiscussionTemplate,
 	"write-dashboard-paragraph": writeDashboardParagraphTemplate,
 	"write-platform-dashboard-paragraph": writePlatformDashboardParagraphTemplate,
+	"inspection-performance-findings": inspectionPerformanceFindingsTemplate,
+	"inspection-performance-task": inspectionPerformanceTaskTemplate,
+	"inspection-finding-pass-compaction": inspectionFindingPassCompactionTemplate,
+	"inspection-architecture-read": inspectionArchitectureReadTemplate,
+	"inspection-finding-recheck": inspectionFindingRecheckTemplate,
+	"inspection-field-notes": inspectionFieldNotesTemplate,
+	"inspection-field-notes-background": inspectionFieldNotesBackgroundTemplate,
+	"inspection-finding-titles": inspectionFindingTitlesTemplate,
+	"inspection-finding-ranks": inspectionFindingRanksTemplate,
+	"inspection-podcast-episode-hosts": inspectionPodcastEpisodeHostsTemplate,
+	"inspection-podcast-episode-outline": inspectionPodcastEpisodeOutlineTemplate,
+	"inspection-podcast-episode-segment": inspectionPodcastEpisodeSegmentTemplate,
 } as const
 
 export type PromptName = keyof typeof FALLBACK_PROMPT_TEMPLATES

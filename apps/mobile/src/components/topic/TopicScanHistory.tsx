@@ -91,8 +91,10 @@ function ScanRow({ topic, scan, isLast }: { topic: TopicResponse; scan: TopicSca
 					<Text className="text-sm">{timestamp}</Text>
 					<ScanStat scan={scan} />
 				</View>
-				{/* reuse the same episode pill and notebook tile as the other Topic cards */}
-				<PodcastEpisodeNumberPill podcastEpisode={scan.podcastEpisode} />
+				{/* the film's pill before the same podcast episode pill and notebook tile as the other Topic cards */}
+				<View className="flex-row items-center gap-1.5">
+					<PodcastEpisodeNumberPill podcastEpisode={scan.podcastEpisode} isVideoPillShown />
+				</View>
 				<Pressable
 					ref={triggerRef}
 					accessibilityRole="button"

@@ -3,6 +3,7 @@ import { cn } from "@carlnotes/nightshift/classNames"
 import { createContext, type ReactNode, useContext, useRef, useState } from "react"
 import { Animated, useWindowDimensions, View } from "react-native"
 import { ScrollIndicator } from "@/components/common/ScrollIndicator"
+import { Text } from "@/components/primitives/text"
 
 // one horizontal offset pins every first cell, including headings and totals
 const TableScrollContext = createContext<{
@@ -55,7 +56,8 @@ export function TableScroll({ children, columns }: { children: ReactNode; column
 }
 
 /**
- * Draws a column cell, keeping the first column above the scrolling cells without duplicating its content.
+ * Draws a column cell, keeping the first column above the scrolling cells without duplicating its content. A cell of
+ * plain text, which a shared column may render, is drawn in a text element because a native view cannot hold a string.
  */
 export function TableCell({
 	children,
@@ -77,7 +79,11 @@ export function TableCell({
 			className={cn("justify-center px-4 py-2", isFixed && "z-10 border-r border-separator bg-card", className)}
 			style={{ width: table.widths[column], transform: isFixed ? [{ translateX: table.scrollOffset }] : undefined }}
 		>
-			{children}
+			{typeof children === "string" || typeof children === "number" ? (
+				<Text className="text-sm">{children}</Text>
+			) : (
+				children
+			)}
 		</Animated.View>
 	)
 }

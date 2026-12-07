@@ -11,7 +11,7 @@ import {
 import type { OwnerTopic } from "@carlnotes/contracts/activity"
 import type { AdminUserRow } from "@carlnotes/contracts/admin"
 import { isAdminRole, plans } from "@carlnotes/contracts/enums"
-import { toCentsFromDollars } from "@carlnotes/contracts/plans"
+import { PLAN_NAMES, toCentsFromDollars } from "@carlnotes/contracts/plans"
 import { toTeamPath } from "@carlnotes/contracts/seo"
 import type { TeamSummary } from "@carlnotes/contracts/teams"
 import { toBytesLabel, toCentsLabel, toDateLabel } from "@carlnotes/core/lib/labels"
@@ -34,7 +34,7 @@ import { TableSelect } from "./TableSelect"
 import { UserAccountLink, UserEmailLink, UserNameLink } from "./UserLinks"
 
 // how many columns the users table has, which a subtable row spans to sit under all of them
-const ADMIN_TABLE_COLUMN_COUNT = 14
+const ADMIN_TABLE_COLUMN_COUNT = 15
 
 /**
  * An admin users table row with topics and teams subtables, an inline role select, and a budget-override input.
@@ -100,7 +100,7 @@ export function UserRow({
 		if (rejection) {
 			toast.error(rejection)
 		} else {
-			toast(`${user.username} is now on the ${plan} plan.`)
+			toast(`${user.username} is now on the ${PLAN_NAMES[plan]} plan.`)
 		}
 		onReloadPage()
 	}
@@ -190,7 +190,7 @@ export function UserRow({
 					>
 						{plans.map((plan) => (
 							<option key={plan} value={plan}>
-								{plan}
+								{PLAN_NAMES[plan]}
 							</option>
 						))}
 					</TableSelect>
@@ -219,6 +219,7 @@ export function UserRow({
 				<td className="py-2 pr-4">{toBytesLabel(user.attributedBytes)}</td>
 				<td className="py-2 pr-4">{toCentsLabel(user.scanSpendCents)}</td>
 				<td className="py-2 pr-4">{toCentsLabel(user.chatSpendCents)}</td>
+				<td className="py-2 pr-4">{toCentsLabel(user.inspectionSpendCents)}</td>
 				<td className="py-2 pr-4">
 					{/* the cost against the budget links to the user's account page, highlighted over budget */}
 					<UserAccountLink

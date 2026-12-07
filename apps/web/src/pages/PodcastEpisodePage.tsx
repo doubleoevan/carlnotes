@@ -3,11 +3,11 @@ import { fetchPodcastEpisodePageRead } from "@carlnotes/client/pageReadClient"
 import { fetchPodcastEpisodePage } from "@carlnotes/client/podcastEpisodeClient"
 import { isPublishedPodcastEpisode, type PodcastEpisode } from "@carlnotes/contracts/podcast"
 import type { PodcastEpisodePageResponse } from "@carlnotes/contracts/podcastEpisodePage"
-import { FILM_ANCHOR_ID, PODCAST_NAME } from "@carlnotes/contracts/podcastEpisodes"
+import { FILM_ANCHOR_ID } from "@carlnotes/contracts/podcastEpisodes"
 import { isTopicSlugStale, toPodcastEpisodePath, toTopicPath } from "@carlnotes/contracts/seo"
 import { useTopicVideoRenderingPoll } from "@carlnotes/core/hooks/useTopicVideoRenderingPoll"
 import { toSectionCountLabel } from "@carlnotes/core/lib/labels"
-import { PODCAST_EPISODE_VIDEO_SECTION_TITLE } from "@carlnotes/core/lib/podcastEpisodeCopy"
+import { toPodcastEpisodeVideoSectionTitle, toTopicPodcastName } from "@carlnotes/core/lib/podcastEpisodeCopy"
 import { toPodcastEpisodeSocialProps } from "@carlnotes/core/lib/podcastEpisodeSocial"
 import { applyPodcastEpisodePageChanges, type TopicFindingChange } from "@carlnotes/core/lib/topicFindingChanges"
 import { toTopicVideoDisplay } from "@carlnotes/core/lib/topicVideoDisplay"
@@ -161,7 +161,18 @@ export function PodcastEpisodePage() {
 	const { podcastEpisode, topic, topicFindings, canRate, transcript, topicPodcastEpisodes, relatedPodcastEpisodes } =
 		podcastEpisodePage
 	const topicPath = toTopicPath(topic)
-	const chapterTopicFeed = { topicFindings, topic, isRatable: canRate, isBookmarkable: false, topicFeedHandlers }
+	const chapterTopicFeed = {
+		topicFindings,
+		// the topic with what the reader may do with an inspection Topic's findings, which a finding chapter's popup reads
+		topic: {
+			...topic,
+			canReadFixPrompts: podcastEpisodePage.canReadFixPrompts,
+			canUpdateInspectionFindings: podcastEpisodePage.canUpdateInspectionFindings,
+		},
+		isRatable: canRate,
+		isBookmarkable: false,
+		topicFeedHandlers,
+	}
 	return (
 		<main className={PAGE_CLASS}>
 			{/* the Subscribe button on the left and the new topic button on the right */}
@@ -181,6 +192,7 @@ export function PodcastEpisodePage() {
 			    the film is rendering */}
 			<PodcastEpisodeTopicVideoSection
 				podcastEpisode={podcastEpisode}
+				title={toPodcastEpisodeVideoSectionTitle(topic)}
 				isTopicPublic={topic.visibility === "public"}
 				onVideoRenderingPoll={pollPodcastEpisodePage}
 			/>
@@ -189,7 +201,7 @@ export function PodcastEpisodePage() {
 			    Subscribe buttons the page's own button row replaces */}
 			<CollapsibleSection
 				value="podcast"
-				title={PODCAST_NAME}
+				title={toTopicPodcastName(topic)}
 				titleNote={<PodcastThemeSongNote />}
 				hasClosedDivider
 				className="mt-2"
@@ -216,7 +228,13 @@ export function PodcastEpisodePage() {
 				<h2 id="episode-transcript" className="font-display py-2 text-xl">
 					Episode transcript
 				</h2>
-				<PodcastEpisodeTranscript transcript={transcript} />
+				<PodcastEpisodeTranscript
+					transcript={transcript}
+					chapters={podcastEpisode.chapters}
+					topicId={topic.id}
+					canReadFixPrompts={podcastEpisodePage.canReadFixPrompts}
+					actionableChapterPositions={podcastEpisodePage.actionableChapterPositions}
+				/>
 			</section>
 
 			{/* the topic's other podcast episodes, then the nearest podcast episodes of other topics. the page's last section
@@ -265,6 +283,8 @@ export function PodcastEpisodePage() {
 // the podcast episode, whether its Topic is public, and the read of its page again once its film leaves rendering
 type PodcastEpisodeTopicVideoSectionProps = {
 	podcastEpisode: PodcastEpisode
+	// the section's title, "Health Code film" for an inspection Topic's podcast episode
+	title: string
 	isTopicPublic: boolean
 	onVideoRenderingPoll: () => Promise<void>
 }
@@ -274,6 +294,7 @@ type PodcastEpisodeTopicVideoSectionProps = {
 // card that says the film is rendering, and the film's status is read until the film leaves rendering, then the page
 function PodcastEpisodeTopicVideoSection({
 	podcastEpisode,
+	title,
 	isTopicPublic,
 	onVideoRenderingPoll,
 }: PodcastEpisodeTopicVideoSectionProps) {
@@ -293,7 +314,7 @@ function PodcastEpisodeTopicVideoSection({
 		<div id={FILM_ANCHOR_ID} className="scroll-mt-20">
 			<CollapsibleSection
 				value="topic-video"
-				title={PODCAST_EPISODE_VIDEO_SECTION_TITLE}
+				title={title}
 				titleNote={<PodcastThemeSongNote />}
 				isContentKept
 				hasClosedDivider

@@ -15,6 +15,7 @@ const episode: PodcastEpisodeRow = {
 	topicId: "topic-1",
 	scanId: "scan-1",
 	status: "published",
+	kind: "scan",
 	title: "Episode",
 	description: null,
 	season: 2026,

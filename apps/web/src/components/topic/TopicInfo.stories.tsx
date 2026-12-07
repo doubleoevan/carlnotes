@@ -2,9 +2,10 @@ import { fetchPodcastEpisode } from "@carlnotes/client/podcastEpisodeClient"
 import type { PodcastEpisode } from "@carlnotes/contracts/podcast"
 import { toTestTopicFeed } from "@carlnotes/contracts/topicFeedTestFixtures"
 import { TopicPersonalSourcesSectionStory } from "@carlnotes/core/components/TopicPersonalSourcesSectionStory"
+import { INSPECTION_STORY_TOPIC_FIELDS } from "@carlnotes/core/lib/inspectionTopicPageStories"
 import { PODCAST_STORY_EPISODE, PODCAST_STORY_FILM_EPISODE } from "@carlnotes/core/lib/podcastEpisodeStories"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
-import { mocked } from "storybook/test"
+import { expect, mocked, screen, waitFor } from "storybook/test"
 import { Button } from "@/components/primitives/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/primitives/popover"
 import { POPOVER_PANEL_CLASS } from "@/lib/styleClasses"
@@ -41,18 +42,32 @@ export const WithFilm: Story = {
 		mocked(fetchPodcastEpisode).mockResolvedValue(PODCAST_STORY_FILM_EPISODE)
 	},
 }
+
+// an inspection Topic, whose info shows no prompt and no Sources
+export const InspectionTopic: Story = {
+	render: () => <InfoStory isClosed isInspection />,
+	play: async () => {
+		// the visibility row shows, and the prompt's and the Sources' rows do not
+		const visibilityLabel = await screen.findByText("Visibility")
+		await waitFor(() => expect(visibilityLabel).toBeVisible())
+		await expect(screen.queryByText("Carl's Prompt")).toBeNull()
+		await expect(screen.queryByText("Sources")).toBeNull()
+	},
+}
 function InfoStory({
 	isExpanded = false,
 	isEmpty = false,
 	isClosed = false,
 	isPaged = false,
 	latestPodcastEpisode = null,
+	isInspection = false,
 }: {
 	isExpanded?: boolean
 	isEmpty?: boolean
 	isClosed?: boolean
 	isPaged?: boolean
 	latestPodcastEpisode?: PodcastEpisode | null
+	isInspection?: boolean
 }) {
 	// fictional owner data stays local to the story
 	const topic = toTestTopicFeed({
@@ -62,6 +77,7 @@ function InfoStory({
 		findings: [],
 		scanSummary: null,
 		latestPodcastEpisode,
+		...(isInspection ? INSPECTION_STORY_TOPIC_FIELDS : {}),
 	})
 	const personalSources = (
 		<TopicPersonalSourcesSectionStory

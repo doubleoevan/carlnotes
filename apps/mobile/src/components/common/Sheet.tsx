@@ -98,6 +98,7 @@ export function Sheet({ title, children, onClose, triggerRef, hasHighlightedScro
 			stackBehavior="push"
 			accessible={false}
 			enablePanDownToClose
+			keyboardBlurBehavior="restore"
 			onDismiss={handleDismiss}
 			onChange={handleChange}
 			topInset={insets.top}

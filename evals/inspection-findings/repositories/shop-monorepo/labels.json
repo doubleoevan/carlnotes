@@ -1,0 +1,47 @@
+{
+	"modulePaths": [
+		"packages/cart",
+		"packages/catalog"
+	],
+	"plantedFindings": [
+		{
+			"filePath": "packages/cart/src/cartLines.ts",
+			"symbolName": "loadCartLines",
+			"findingType": "nPlusOneQuery",
+			"fixEffort": "small",
+			"fingerprint": "a3aa04a4d21c2d7234d92a591e224aac491063d1e72de23bfd99b7c4bb50d337"
+		},
+		{
+			"filePath": "packages/catalog/src/routes.ts",
+			"symbolName": "listProducts",
+			"findingType": "unboundedQuery",
+			"fixEffort": "medium",
+			"fingerprint": "8d7a934d27c94499e61021acd7220642bfd4c03dc5a3f686fd38dc0706bbf720"
+		},
+		{
+			"filePath": "packages/cart/src/session.ts",
+			"symbolName": "hashSessionToken",
+			"findingType": "synchronousIoOnHotPath",
+			"fixEffort": "medium",
+			"fingerprint": "003fe49f251215befc6492cbd7df39c44a87ba553800cd8cdd810643eca5ab36"
+		}
+	],
+	"cleanSymbols": [
+		{
+			"filePath": "packages/cart/src/cartLines.ts",
+			"symbolName": "loadWishlistLines"
+		},
+		{
+			"filePath": "packages/catalog/src/routes.ts",
+			"symbolName": "listCategories"
+		},
+		{
+			"filePath": "packages/cart/src/startupKeys.ts",
+			"symbolName": "<module>"
+		},
+		{
+			"filePath": "packages/admin/src/reports.ts",
+			"symbolName": "listOrderAuthors"
+		}
+	]
+}

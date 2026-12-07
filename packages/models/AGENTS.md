@@ -54,6 +54,12 @@ worker, and the evals all start. It imports `@carlnotes/db`, `@carlnotes/server`
   late. `transcription.ts` prices its largest cost as `MAX_TRANSCRIPTION_DOLLARS`, and `speech.ts` a spoken part's as
   `maxSpokenAnswerDollars`. `spendReservationTestFixtures.ts` stubs `reserveUserSpend` for the api tests, with a release
   they read.
+  The `inspection` kind is held whole by an id of its own across the activities that spend it.
+  `reserveWholeUserSpend` reserves the whole amount only if it fits in the remaining budget less every open
+  reservation, so two paid actions cannot both pass a gate on one budget. `replaceUserSpendReservation` replaces an
+  Inspection's reservation at each checkpoint and stage write by what it may still spend, three hours before the
+  recording stage and `INSPECTION_RECORDING_RESERVATION_MS` from it on, and `releaseUserSpendReservation` ends it.
+  `loadUnreservedBudgetCents` is the remaining budget less the open reservations, which the start gates read.
 - `telemetry.ts` traces model calls in Langfuse on its own tracer provider beside Sentry's, and both processes start
   Sentry before it.
 - `speech.ts` sends one two-speaker call per chapter through LiteLLM's Gemini pass-through and returns a WAV, and one
@@ -72,7 +78,27 @@ worker, and the evals all start. It imports `@carlnotes/db`, `@carlnotes/server`
   transcription from its own price table, as it charges speech, and the api's spend row, priced by `transcriptionCost`
   in `budget.ts`, agrees with it. The app's monthly budget reads the api's spend rows.
 -  No scanner reads untrusted text. Injection defense is the nonce fence in `prompts/write.ts`, schema-locked outputs,
-  and model calls with no tools, as the README's "Content safety and injection defense" describes.
+  and model calls with no tools, as the README's "Content safety and injection defense" describes. One pipeline call
+  binds tools, and every other pipeline call binds none: an Inspection's finding pass binds four, `listFolder`,
+  `readFile`, `searchText`, and `reportInspectionFinding`. Each tool reads the snapshot's files in memory, and none
+  reaches a network or writes outside the call's results.
+- `models.ts` `inspectModel(inspectionKind, litellmApiKey, role)` — the Anthropic client and the LiteLLM alias of one
+  inspection kind's role, `health-inspection-performance-full` for its full read, `health-inspection-performance` for
+  its architecture read, rechecks, and field notes, and `health-inspection-finding-titles`, Claude Haiku 5.5 at low
+  effort, for the `findingTitles` role, on the official `@anthropic-ai/sdk` at the proxy's Anthropic Messages route
+  `/v1/messages` with its own request timeout, `INSPECT_MODEL_TIMEOUT_MS`. The finding pass, the architecture read, and
+  the recheck call it, and no other site names an alias. No model name is in code: `litellm-config.yaml` maps each alias
+  to a model and bills every alias to `CODE_INSPECTION_API_KEY`, with no fallback key. `toInspectionKeyResponse`
+  rewrites the proxy's 401 for a missing or rejected key into a line that names `CODE_INSPECTION_API_KEY`.
+  `INSPECTION_OUTPUT_TOKENS` is the 64,000 output tokens every call to those aliases asks for, the room Anthropic
+  advises at xhigh. The config runs the full read at high and the others at xhigh. No call sends an effort: each alias
+  sets its own in the config. `inspectionScriptModel` returns the podcast episode script's alias,
+  `code-inspection-model`, and the alias the proxy falls back to, `code-inspection-model-fallback`, and
+  `litellmProxy.ts` `toServedAlias` reads which of them served a call from the proxy's `x-litellm-model-group` header.
+  `readInspectionModelPrices` and `litellmProxy.ts` `readLiteLLMModelPrices` read an alias's four per-token prices from
+  the proxy's `/model/info`, kept for 5 minutes, so a model swap in the config swaps its prices too. `budget.ts`
+  `inspectModelCost` prices a call at those prices, pass by pass when a call compacted, and `aliasModelCost` prices a
+  script call.
 - `userPaidCalls.ts` — `runUserPaidCall`, the gate and the record of a user's paid call that has no row of its own:
   a url attachment's page fetch, a url Source's screening fetch, and a source suggestion's web search. It reserves the
   call's largest cost against the user's monthly budget, returns `budgetSpent` with no call made if the budget is
@@ -122,4 +148,22 @@ the three that the propose and split prompts splice.
 
 `chapterPictureVideo.ts` sends one approved illustration through LiteLLM’s Gemini Interactions route with message redaction and provider storage disabled. `prompts/animate-chapter-picture.md` describes the motion selected for that illustration.
 
+`prompts/inspection-performance-findings.md` is Performance's finding pass: its tools, its four finding types, how to
+read and report, and the final message's `riskPlaces`, with the module paths fenced below the instructions.
+`inspection-performance-task.md` is the task line that opens the pass and follows each fenced tool result, through
+`toToolResultFence` in `write.ts`, and `inspection-finding-pass-compaction.md` says what a compaction keeps.
+`prompts/inspection-architecture-read.md` reads the architecture from the tree, the manifests, the findings, and the
+risk places, all fenced. `prompts/inspection-finding-recheck.md` asks whether a stored finding's mechanism is still in
+the symbol's current lines, fenced, and returns present or absent. `prompts/inspection-field-notes.md` writes an
+Inspection's field notes and names the outdated ones, and `inspection-field-notes-background.md` is the fragment that
+gives the active field notes to the finding pass, the architecture read, and the podcast episode script.
+`prompts/inspection-finding-titles.md` titles findings in a few plain words, with a shorter title for each.
+`prompts/inspection-finding-ranks.md` ranks the open findings by how often their code runs, how their cost grows with
+the data, and how certain their effect is, and returns the ids of the 30 most severe.
+`packages/pipeline/inspections/` builds them.
+
 `prompts/write-platform-dashboard-paragraph.md` asks Carl to describe public chart leaders, gains and audience locations in his own words. The prompt is built by `packages/pipeline/platformDashboardParagraph.ts` and exercised in `evals/dashboard-paragraph/`.
+
+Run `bun run smoke:inspect-model` to check the inspection model through `inspectModel.smoke.ts`.
+The finding pass and recheck share the hot path rule in `prompts/inspection-hot-path.md`.
+Both shows use the title, description, audience, speech and sign-off fragments in `prompts/podcast-episode-*.md`.

@@ -157,6 +157,14 @@ export function toEditableTopicFilter(userId: string | SQLWrapper): SQL {
 		or ${toOwningTeamEditFilter(userId)})`
 }
 
+/**
+ * Returns the filter for the Topics a Personal sources sender may file into: the Topics they may edit, less every
+ * inspection Topic, which no Personal sources item ever matches.
+ */
+export function toPersonalSourcesTopicFilter(userId: string | SQLWrapper): SQL {
+	return sql`(${toEditableTopicFilter(userId)} and ${topics.inspectionKind} is null)`
+}
+
 // require active membership for both the sender and the owning Team's Topic owner
 function toOwningTeamEditFilter(userId: string | SQLWrapper): SQL {
 	return sql`(${topics.ownerId} = ${userId} or (

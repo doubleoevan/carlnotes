@@ -10,16 +10,19 @@ export { hasDailySlotLeft } from "@carlnotes/core/lib/topicSchedule"
 import { type DayOfWeek, daysOfWeek, type Frequency } from "@carlnotes/contracts/enums"
 import { ADMIN_QUOTA } from "@carlnotes/contracts/plans"
 import { MAX_TOPIC_SOURCES } from "@carlnotes/contracts/topics"
+import type { TopicTeamField } from "@carlnotes/core/hooks/useTopicTeamChoice"
 import { capitalize } from "@carlnotes/core/lib/labels"
 import { useNavigate } from "@tanstack/react-router"
 import { Coffee, X } from "lucide-react"
 import { useId, useState } from "react"
 import { FieldLabel } from "@/components/common/FieldLabel"
+import { InviteEditor } from "@/components/invite/InviteEditor"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/primitives/select"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/primitives/tooltip"
 import { FULL_SOURCES_NOTE } from "./AddSourceButtons"
 import { ScanQuotaLink } from "./ScanQuotaLink"
 import { TimePicker } from "./TimePicker"
+import { TopicTeamSelect } from "./TopicTeamSelect"
 
 // the frequency select, the scheduled-time picker, and the day select (weekly only)
 export function ScheduleFields({
@@ -200,6 +203,41 @@ export function PromptSourceUrls({ urls, onDismiss }: { urls: string[]; onDismis
 					</Tooltip>
 				</span>
 			))}
+		</div>
+	)
+}
+
+/**
+ * A Topic's Teams and invites between a line above and below: the Teams it joins, then the addresses and usernames it
+ * invites, with the invite links of a saved Topic.
+ */
+export function TopicSharingFields({
+	teamField,
+	emailInvites,
+	usernameInvites,
+	onEmailInvitesChange,
+	onUsernameInvitesChange,
+	topic,
+}: {
+	teamField: TopicTeamField
+	emailInvites: string[]
+	usernameInvites: string[]
+	onEmailInvitesChange: (emailInvites: string[]) => void
+	onUsernameInvitesChange: (usernameInvites: string[]) => void
+	// a topic that was never saved has no id, so it gets the invites without the link
+	topic?: { id: string; name: string }
+}) {
+	return (
+		<div className="border-y py-4">
+			<TopicTeamSelect teamField={teamField} />
+			<div className="bg-border my-4 h-px" />
+			<InviteEditor
+				emailInvites={emailInvites}
+				onEmailInvitesChange={onEmailInvitesChange}
+				usernameInvites={usernameInvites}
+				onUsernameInvitesChange={onUsernameInvitesChange}
+				topic={topic}
+			/>
 		</div>
 	)
 }

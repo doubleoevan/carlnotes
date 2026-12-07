@@ -1,7 +1,8 @@
-// the admin console contracts: its user, team, and topic subscriber rows, its totals, the mobile minimum versions, and
-// the daily spend cutoffs with their settings
+// the admin console contracts: its user, team, and topic subscriber rows, its totals, the mobile minimum versions, the
+// daily spend cutoffs with their settings, and the Inspections section's weeks
 
 import type { MobilePlatform } from "./clientTelemetry"
+import type { InspectionKind } from "./enums"
 import type { Plan } from "./plans"
 
 // one platform's stored minimum app version, with when it was saved and by whom. the username is null once the
@@ -38,6 +39,8 @@ export type AdminUserRow = {
 	// the app's own month-to-date totals in cents, split by what produced them
 	scanSpendCents: number
 	chatSpendCents: number
+	// the Inspections the user owns, whoever started them
+	inspectionSpendCents: number
 	// the per-user override in cents (null means the plan value), and the resulting monthly budget
 	budgetOverrideCents: number | null
 	budgetCents: number
@@ -140,11 +143,28 @@ export type AdminDailySpendCutoffs = {
 	updatedByUsername: string | null
 }
 
-// the admin-console payload: the users and teams tables with the totals summary
+// one row of the Inspections section: an inspection kind's UTC week, which starts on Monday at 00:00 UTC
+export type AdminInspectionWeekRow = {
+	// the week's Monday as its ISO date
+	weekStart: string
+	inspectionKind: InspectionKind
+	// the Inspections started that week, and their cost
+	inspectionCount: number
+	costCents: number
+	// of the Inspection Findings first reported that week, the share now dismissed as a false positive. null for a week
+	// with no finding first reported
+	falsePositiveShare: number | null
+	// of the same findings, the share an Inspection now has as fixed. null for a week with no finding first reported
+	confirmedFixedShare: number | null
+}
+
+// the admin-console payload: the users and teams tables with the totals summary, and the Inspections section's weeks,
+// newest first
 export type AdminConsoleResponse = {
 	users: AdminUserRow[]
 	teams: AdminTeamRow[]
 	totals: AdminTotals
 	mobileMinimumVersions: MobileMinimumVersionRow[]
 	dailySpendCutoffs: AdminDailySpendCutoffs
+	inspectionWeeks: AdminInspectionWeekRow[]
 }

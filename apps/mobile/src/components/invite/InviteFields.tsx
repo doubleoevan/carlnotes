@@ -1,8 +1,9 @@
 import { type InviteFieldElements, InviteFields as SharedInviteFields } from "@carlnotes/core/components/InviteFields"
 import { X } from "lucide-react-native"
 import type { ComponentProps } from "react"
-import { TextInput, View } from "react-native"
+import { View } from "react-native"
 import { Button } from "@/components/primitives/button"
+import { useFieldTextInput } from "@/components/primitives/feedback-input"
 import { Icon } from "@/components/primitives/icon"
 import { Text } from "@/components/primitives/text"
 import { toTypeRoleStyle } from "@/typeRoleStyles"
@@ -33,8 +34,26 @@ const INVITE_FIELD_ELEMENTS: InviteFieldElements = {
 			<Icon as={X} className="size-3" />
 		</Button>
 	),
-	Input: ({ label, value, placeholder, kind, onChange, onSubmit }) => (
-		<TextInput
+	Input: InviteInput,
+	Button: ({ onPress, isDisabled }) => (
+		<Button variant="outline" accessibilityLabel="Invite" disabled={isDisabled} onPress={onPress}>
+			<Text>Invite</Text>
+		</Button>
+	),
+}
+
+/** Draws an invitation field, as the sheet's own input inside a bottom sheet so the sheet rises above the keyboard. */
+function InviteInput({
+	label,
+	value,
+	placeholder,
+	kind,
+	onChange,
+	onSubmit,
+}: ComponentProps<InviteFieldElements["Input"]>) {
+	const FieldInput = useFieldTextInput()
+	return (
+		<FieldInput
 			accessibilityLabel={label}
 			value={value}
 			placeholder={placeholder}
@@ -48,10 +67,5 @@ const INVITE_FIELD_ELEMENTS: InviteFieldElements = {
 			style={toTypeRoleStyle("body")}
 			className="min-h-11 min-w-0 flex-1 rounded-md border border-separator bg-card px-3 text-foreground placeholder:text-muted-foreground"
 		/>
-	),
-	Button: ({ onPress, isDisabled }) => (
-		<Button variant="outline" accessibilityLabel="Invite" disabled={isDisabled} onPress={onPress}>
-			<Text>Invite</Text>
-		</Button>
-	),
+	)
 }

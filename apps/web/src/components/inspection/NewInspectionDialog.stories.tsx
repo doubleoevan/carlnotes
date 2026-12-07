@@ -1,0 +1,85 @@
+import { fetchLeaderTeams } from "@carlnotes/client/teamClient"
+import {
+	NEW_INSPECTION_STORY_REQUESTS,
+	NEW_INSPECTION_STORY_STATES,
+	NEW_INSPECTION_STORY_TEAM,
+} from "@carlnotes/core/lib/newInspectionStories"
+import type { Meta, StoryObj } from "@storybook/tanstack-react"
+import { expect, fn, mocked, userEvent, within } from "storybook/test"
+import { TopicFeedProvider } from "@/providers/TopicFeedProvider"
+import { mockUserTopicFeed } from "../../../.storybook/fixtures/topicFeed"
+import { NewInspectionDialog } from "./NewInspectionDialog"
+
+// the dialog empty, over the limit with its workspaces table, with workspaces picked and their estimate, the schedule,
+// and the visibility, each refusal shown in place, from a team page's chooser, and Right Arrow filling the empty url
+// field. its requests answer at once and reach no api, and its tags field reads the signed-in user's topic feed
+const meta = {
+	title: "Inspection/NewInspectionDialog",
+	component: NewInspectionDialog,
+	// the provider reads the route, so it renders here, inside the story's router, instead of in a decorator
+	render: (args) => (
+		<TopicFeedProvider>
+			<NewInspectionDialog {...args} />
+		</TopicFeedProvider>
+	),
+	args: { requests: NEW_INSPECTION_STORY_REQUESTS, onCreated: fn(), onClose: fn() },
+	// the user's topic feed, and no team the user leads
+	beforeEach: () => {
+		mockUserTopicFeed()
+		mocked(fetchLeaderTeams).mockResolvedValue([])
+	},
+} satisfies Meta<typeof NewInspectionDialog>
+export default meta
+type Story = StoryObj<typeof meta>
+export const Empty: Story = {}
+export const OverSizeLimit: Story = { args: { initialState: NEW_INSPECTION_STORY_STATES.overSizeLimit } }
+export const ModulesPicked: Story = { args: { initialState: NEW_INSPECTION_STORY_STATES.modulesPicked } }
+export const Paused: Story = { args: { initialState: NEW_INSPECTION_STORY_STATES.paused } }
+export const OverRepositoryLimit: Story = { args: { initialState: NEW_INSPECTION_STORY_STATES.overRepositoryLimit } }
+export const Short: Story = { args: { initialState: NEW_INSPECTION_STORY_STATES.short } }
+export const FromTeam: Story = { args: { initialTeam: NEW_INSPECTION_STORY_TEAM } }
+
+// Right Arrow in the empty url field fills in https://github.com/, and Performance is the kind picked
+export const RightArrowFill: Story = {
+	play: async ({ canvasElement }) => {
+		const dialog = within(canvasElement.ownerDocument.body)
+		await expect(dialog.getByRole("combobox", { name: "Inspection kind" })).toHaveTextContent("Performance")
+		await userEvent.click(dialog.getByLabelText("GitHub repository"))
+		await userEvent.keyboard("{ArrowRight}")
+		await expect(dialog.getByLabelText("GitHub repository")).toHaveValue("https://github.com/")
+	},
+}
+
+// a url over the limit shows its workspaces with Cost estimate alone, a pick shows its estimate, the title, the schedule,
+// and the visibility with Cancel and Start inspection, and only the start creates the Topic
+export const PickAndStart: Story = {
+	play: async ({ canvasElement, args }) => {
+		// preview the url, which is over the limit, so the workspaces table shows and Cost estimate is the one button
+		const dialog = within(canvasElement.ownerDocument.body)
+		await userEvent.type(dialog.getByLabelText("GitHub repository"), "https://github.com/roastery-labs/bean-market")
+		await userEvent.click(dialog.getByRole("button", { name: "Cost estimate" }))
+		await expect(await dialog.findByText("Pick workspaces that fit within 40.0 MB.")).toBeVisible()
+		await expect(dialog.getByRole("columnheader", { name: "Workspace" })).toBeVisible()
+		await expect(dialog.queryByRole("button", { name: "Start inspection" })).toBeNull()
+
+		// a pick previews again with its estimate under the table and the size at the right, with the title, the tags,
+		// the schedule, and the visibility above the table
+		await userEvent.click(dialog.getByRole("switch", { name: "apps/checkout-api" }))
+		await expect(await dialog.findByText("About $12.68")).toBeVisible()
+		await expect(dialog.getByText("12.4 MB of 40.0 MB")).toBeVisible()
+		await expect(dialog.getByRole("combobox", { name: "Frequency" })).toHaveTextContent("Monthly")
+		await expect(dialog.getByRole("combobox", { name: "Scheduled week" })).toHaveTextContent("First")
+		await expect(dialog.getByRole("combobox", { name: "Scheduled day" })).toHaveTextContent("Monday")
+		await expect(dialog.getByRole("combobox", { name: "Visibility" })).toBeVisible()
+		await expect(dialog.queryByRole("button", { name: "Cost estimate" })).toBeNull()
+
+		// the title starts on the repository's default title, as the edit form's title field
+		await expect(dialog.getByRole("textbox", { name: /Title/ })).toHaveValue("Bean Market Performance")
+
+		// Cancel and Start inspection, and nothing is created until the start
+		await expect(dialog.getByRole("button", { name: "Cancel" })).toBeEnabled()
+		await expect(args.onCreated).not.toHaveBeenCalled()
+		await userEvent.click(dialog.getByRole("button", { name: "Start inspection" }))
+		await expect(args.onCreated).toHaveBeenCalledWith("topic-bean-market")
+	},
+}

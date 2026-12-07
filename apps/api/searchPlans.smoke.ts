@@ -122,7 +122,8 @@ assertPlan(
 	"a scan on teams_name_lower_trgm",
 )
 const topicSearchPlan = await readPlan(
-	() => toTopicSearchQuery({ userId: null, query: "agent", isAdmin: false, limit: SEARCH_KIND_LIMIT }),
+	() =>
+		toTopicSearchQuery({ userId: null, query: "agent", isAdmin: false, limit: SEARCH_KIND_LIMIT, isInspection: false }),
 	["enable_seqscan"],
 )
 assertPlan(

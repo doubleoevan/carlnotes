@@ -1,7 +1,7 @@
 // quota tests: the suggestion limit window and daily limit, the per-request access read, the billing provider, the
 // regeneration quotas, and full podcast episodes
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
-import { isOverageBillable } from "@carlnotes/contracts/plans"
+import { isOverageBillable, PLANS } from "@carlnotes/contracts/plans"
 import {
 	ADMIN_USER_ACCESS_ROW,
 	FREE_USER_ACCESS_ROW,
@@ -13,6 +13,7 @@ import {
 	hasFullPodcastEpisodes,
 	incrementDaySuggestionCount,
 	loadBillingAccess,
+	loadDailyTopicsWithinLimit,
 	loadDiscussionRegenerationQuota,
 	loadTopicImageRegenerationQuota,
 	loadUserAccess,
@@ -191,4 +192,31 @@ test("a paid plan and an admin get full episodes, and the free plan does not", a
 	expect(await hasFullPodcastEpisodesFor(PLUS_USER_ACCESS_ROW)).toBe(true)
 	expect(await hasFullPodcastEpisodesFor(FREE_USER_ACCESS_ROW)).toBe(false)
 	expect(await hasFullPodcastEpisodesFor(ADMIN_USER_ACCESS_ROW)).toBe(true)
+})
+
+// an inspection Topic's default daily frequency takes no slot from a daily Topic that the plan allows
+test("an old inspection Topic takes no daily slot from a newer daily Topic", async () => {
+	// a Plus user's daily Topics up to the monthly limit, and an older inspection Topic the read finds only unfiltered
+	const dailyTopicLimit = PLANS.plus.dailyTopicLimit.monthly
+	const dailyTopicRows: [string, string][] = Array.from({ length: dailyTopicLimit }, (_, topicIndex) => [
+		`daily-${topicIndex}`,
+		"daily",
+	])
+	stubConnectionPool(({ text }) => {
+		if (text.includes('from "topics"')) {
+			const isInspectionTopicLeftOut = text.includes('"topics"."inspection_kind" is null')
+			return isInspectionTopicLeftOut ? dailyTopicRows : [["inspection-0", "daily"], ...dailyTopicRows]
+		}
+		return text.includes('from "billing_subscriptions"') ? [] : [PLUS_USER_ACCESS_ROW]
+	})
+
+	// every daily Topic stays within the limit
+	try {
+		const dailyTopics = await loadDailyTopicsWithinLimit("plus-1")
+		expect(dailyTopics.map((dailyTopic) => dailyTopic.id)).toEqual(
+			dailyTopicRows.map((dailyTopicRow) => dailyTopicRow[0]),
+		)
+	} finally {
+		restoreConnectionPool()
+	}
 })

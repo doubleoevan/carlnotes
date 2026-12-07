@@ -2,6 +2,8 @@
 import { expect, test } from "bun:test"
 import { emailColors } from "@carlnotes/nightshift/email"
 import AuthEmail, { renderAuthEmail } from "./auth-email"
+import InspectionEmail, { renderInspectionEmail } from "./inspection-email"
+import InspectionNoticeEmail, { renderInspectionNoticeEmail } from "./inspection-notice-email"
 import ManualScanEmail, { renderManualScanEmail } from "./manual-scan-email"
 import TeamInviteEmail, { renderTeamInviteEmail } from "./team-invite-email"
 import TopicInviteEmail, { renderTopicInviteEmail } from "./topic-invite-email"
@@ -29,6 +31,8 @@ const TEMPLATE_RENDERS: [string, () => Promise<string>][] = [
 				failureReason: "Every source timed out.",
 			}),
 	],
+	["inspection-email", () => renderInspectionEmail(InspectionEmail.PreviewProps)],
+	["inspection-notice-email", () => renderInspectionNoticeEmail(InspectionNoticeEmail.PreviewProps)],
 ]
 
 // one test per template, so a failure names the template and its colors outside the palette

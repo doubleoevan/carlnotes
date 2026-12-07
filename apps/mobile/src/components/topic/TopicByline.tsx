@@ -2,7 +2,8 @@
 import { toAvatarImagePath, toTeamAvatarImagePath } from "@carlnotes/contracts/avatars"
 import { toProfilePath, toTeamPath } from "@carlnotes/contracts/seo"
 import { SITE_URL } from "@carlnotes/contracts/site"
-import type { TopicDetails } from "@carlnotes/contracts/topics"
+import type { TopicDetails, TopicResponse } from "@carlnotes/contracts/topics"
+import { toTopicBylineLabel } from "@carlnotes/core/lib/inspectionTopicPage"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { Text as NativeText } from "react-native"
 import { Avatar } from "@/components/branding/Avatar"
@@ -11,15 +12,16 @@ import { toTouchTargetHitSlop } from "@/components/primitives/button"
 import { toTypeRoleStyle } from "@/typeRoleStyles"
 
 /**
- * Links the delivered byline team or, when absent, the Topic owner.
+ * Links the delivered byline team or, if absent, the Topic owner. An inspection Topic's reads "Inspection by", and any
+ * other Topic's "Brewed by".
  */
 export function TopicByline({
 	topic,
-	label = "Brewed by",
+	label = toTopicBylineLabel(topic),
 	isPage = false,
 	isInset = true,
 }: {
-	topic: Pick<TopicDetails, "teamLink" | "owner">
+	topic: Pick<TopicDetails, "teamLink" | "owner"> & Partial<Pick<TopicResponse, "inspectionKind" | "topicRepository">>
 	label?: string
 	isPage?: boolean
 	// whether a card's byline keeps its left inset, which a row that starts at the edge drops
@@ -53,7 +55,7 @@ export function TopicByline({
 				!isPage && isInset && "pl-4",
 			)}
 		>
-			<Avatar imageUrl={imageUrl} ownerId={ownerId} name={name} />
+			<Avatar imageUrl={imageUrl} ownerId={ownerId} name={name} size={topic.topicRepository ? 16 : undefined} />
 			<NativeText style={toTypeRoleStyle(isPage ? "body" : "caption")} className="shrink text-muted-foreground">
 				{label} <NativeText className="text-link">{name}</NativeText>
 			</NativeText>

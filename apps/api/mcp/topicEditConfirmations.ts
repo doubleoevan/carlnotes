@@ -2,14 +2,12 @@
 // with a team: a keyed signature over the edit and its team change, the topic as it stood when previewed, and an
 // expiry. a save changes the topic, so a confirmation never matches twice, and an edit made elsewhere since the preview
 // voids it
-import { MINUTE_MS } from "@carlnotes/contracts/time"
 import type { EditableTopicFields } from "@carlnotes/contracts/topicEdits"
 import type { ProposeTopicEditPayload } from "@carlnotes/contracts/topicPayloads"
-import { isSameSignature, toAuthSecretSignature } from "@carlnotes/server/hmac"
-import { toCanonicalJson } from "../canonicalJson"
+import { isSignedConfirmation, toSignedConfirmation } from "./signedConfirmations"
 
-// how long a confirmation stays good after its preview
-export const TOPIC_EDIT_CONFIRMATION_LIFETIME_MS = 15 * MINUTE_MS
+// the purpose an edit's confirmation is signed under
+const TOPIC_EDIT_PURPOSE = "mcp topic edits"
 
 // why an edit needs the user's agreement: it makes the topic public, removes a source, or shares a private topic with a
 // team
@@ -57,8 +55,11 @@ export function toTopicEditConfirmation(
 	topicEditConfirmationSubject: TopicEditConfirmationOptions,
 	now: number = Date.now(),
 ): string {
-	const expiresAt = now + TOPIC_EDIT_CONFIRMATION_LIFETIME_MS
-	return `${expiresAt}.${toTopicEditSignature(topicEditConfirmationSubject, expiresAt)}`
+	return toSignedConfirmation({
+		purpose: TOPIC_EDIT_PURPOSE,
+		subject: toTopicEditSubject(topicEditConfirmationSubject),
+		now,
+	})
 }
 
 /**
@@ -69,25 +70,16 @@ export function isTopicEditConfirmed(
 	confirmation: string,
 	now: number = Date.now(),
 ): boolean {
-	// the expiry and the signature, and an expired or malformed confirmation confirms nothing
-	const [expiresAtText, signature] = confirmation.split(".")
-	const expiresAt = Number(expiresAtText)
-	if (!signature || !Number.isSafeInteger(expiresAt) || expiresAt <= now) {
-		return false
-	}
-
-	// the signature over the edit and the topic as they are now
-	const expectedSignature = toTopicEditSignature(topicEditConfirmationSubject, expiresAt)
-	return isSameSignature({ expectedSignature, signature })
+	const subject = toTopicEditSubject(topicEditConfirmationSubject)
+	return isSignedConfirmation({ purpose: TOPIC_EDIT_PURPOSE, subject, confirmation, now })
 }
 
-// the keyed signature over the edit, the topic's fields, and the expiry. the sources and invites sort by their own keys,
-// so the same topic read twice signs the same
-function toTopicEditSignature(
-	{ userId, topicId, topicEdit, topicTeamChange, editableTopicFields }: TopicEditConfirmationOptions,
-	expiresAt: number,
-): string {
-	// the fields the edit is previewed over, in a fixed order
+// the edit and the topic's fields a confirmation signs. the sources and invites sort by their own keys, so the same
+// topic read twice signs the same
+function toTopicEditSubject({
+	editableTopicFields,
+	...topicEditConfirmationSubject
+}: TopicEditConfirmationOptions): Record<string, unknown> {
 	const sortedTopicFields = {
 		...editableTopicFields,
 		sources: [...editableTopicFields.sources].sort((first, second) => first.id.localeCompare(second.id)),
@@ -95,19 +87,5 @@ function toTopicEditSignature(
 			(first.email ?? "").localeCompare(second.email ?? ""),
 		),
 	}
-
-	// sign the purpose beside the values, so no other signature under the same secret can match
-	return toAuthSecretSignature({
-		value: toCanonicalJson({
-			purpose: "mcp topic edits",
-			userId,
-			topicId,
-			topicEdit,
-			topicTeamChange,
-			editableTopicFields: sortedTopicFields,
-			expiresAt,
-		}),
-		purpose: "mcp topic edits",
-		encoding: "base64url",
-	})
+	return { ...topicEditConfirmationSubject, editableTopicFields: sortedTopicFields }
 }

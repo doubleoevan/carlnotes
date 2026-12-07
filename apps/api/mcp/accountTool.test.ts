@@ -15,7 +15,7 @@ afterEach(() => {
 })
 
 test("the plan and usage come back with the plans and account links and no purchase action", async () => {
-	// a free plan with one regeneration used, and a month's spend split three ways
+	// a free plan with one regeneration used, and a month's spend split four ways
 	spyOn(billing, "loadBillingState").mockResolvedValue({
 		plan: "free",
 		billingInterval: "monthly",
@@ -29,6 +29,7 @@ test("the plan and usage come back with the plans and account links and no purch
 		scanSpendCents: 50,
 		chatSpendCents: 20,
 		podcastEpisodeSpendCents: 30,
+		inspectionSpendCents: 40,
 		budgetCents: 200,
 		monthlyBudgetCutoffs: [],
 	})
@@ -38,7 +39,7 @@ test("the plan and usage come back with the plans and account links and no purch
 	// the total spend, the regenerations, and the two links
 	expect(toolResult.structuredContent).toMatchObject({
 		plan: "free",
-		spend: { spentCents: 100, budgetCents: 200 },
+		spend: { spentCents: 140, budgetCents: 200 },
 		dailyScans: { usedCount: 1, limit: 3 },
 		imageRegenerations: { used: 1, limit: 2 },
 	})

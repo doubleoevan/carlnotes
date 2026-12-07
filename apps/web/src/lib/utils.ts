@@ -58,6 +58,19 @@ export async function copyToClipboard(text: string, copiedToast?: string): Promi
 	return isTextCopied
 }
 
+/**
+ * Downloads text as a markdown file of the name given, through a link to the text that the browser opens once.
+ */
+export function downloadTextFile({ text, fileName }: { text: string; fileName: string }): void {
+	// a link to the text, opened once and let go
+	const objectUrl = URL.createObjectURL(new Blob([text], { type: "text/markdown;charset=utf-8" }))
+	const anchorElement = document.createElement("a")
+	anchorElement.href = objectUrl
+	anchorElement.download = fileName
+	anchorElement.click()
+	URL.revokeObjectURL(objectUrl)
+}
+
 // the clipboard api, or the document for a browser that rejects it
 async function writeClipboard(text: string): Promise<boolean> {
 	try {

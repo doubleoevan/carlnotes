@@ -8,14 +8,14 @@ import {
 import { db } from "@carlnotes/db"
 import { assertPersonalSourcesConverted, lockPersonalSourcesTopic } from "@carlnotes/db/personalSourcesLocks"
 import { deletePodcastFeedCache } from "@carlnotes/db/podcastFeedCache"
-import { releaseTopicProfileOrders } from "@carlnotes/db/profileOrder"
 import { topics } from "@carlnotes/db/schema/topics"
-import { clearUnseenCommentMentions, loadTopicMentionedUserIds } from "@carlnotes/db/unseenCommentMentions"
-import { rebuildTopicDashboards } from "@carlnotes/pipeline/dashboardRebuild"
+import { type ReleasedTopicFeaturedOrders, releaseTopicFeaturedOrders } from "@carlnotes/db/topicFeaturedOrders"
+import { clearVisitorTopicCaches } from "@carlnotes/db/topicFeedCaches"
 import {
 	redrawUnpublishedImageFiles,
 	unpublishTopicUncheckedImages,
 } from "@carlnotes/pipeline/publishedUncheckedImages"
+import { refreshChangedTopic } from "@carlnotes/pipeline/topicIndexing"
 import type { UncheckedImageHashSubject } from "@carlnotes/pipeline/uncheckedImages"
 import { trackEvent } from "@carlnotes/server/analytics"
 import { isPodcastEpisodeRecordingConfigured } from "@carlnotes/server/podcastEpisodeSettings"
@@ -23,20 +23,27 @@ import { eq } from "drizzle-orm"
 import { isAllowed } from "../authorization"
 import type { AnalyticsProperties } from "../currentUser"
 import { addTopicToDefaultTeamOnVisibilityChange } from "../team/defaultTeam"
-import { clearVisitorTopicCaches } from "../topic/feedCaches"
-import { releaseHomeOrder } from "../topic/homeOrder"
+import {
+	checkInspectionTopicEdit,
+	type InspectionTopicRejection,
+	isInspectionTopicSettingsEdit,
+	isVisibilityLockedByPause,
+	type RepositoryUnavailableRejection,
+} from "../topic/inspectionTopicEdits"
 import { type PromptVersionOrigin, savePromptVersion } from "../topic/promptVersions"
 import { authorizeNewDailyTopic, type DailyFrequencyRejection } from "../topic/saveHelpers"
-import { notifyIndexNowOfTopicChange, saveTopicVectorsOnVisibilityChange } from "../topic/saveTopic"
 
 // a tool's result when the gate rejects. a topic the user cannot see is missing, one they may not edit is forbidden
-export type TopicToolRejection = { status: "missing" } | { status: "forbidden" }
+// a topic the user cannot see is missing, one they may not edit is forbidden, and a Scan edit of an inspection Topic
+// is refused as an inspection Topic
+export type TopicToolRejection = { status: "missing" } | { status: "forbidden" } | InspectionTopicRejection
 
 // each tool's results
 export type UpdateTopicPromptResult = TopicToolRejection | { status: "saved"; topicName: string }
 // the settings tool's results for the gate's rejections, the plan's daily limit, or the save
 export type UpdateTopicFieldsResult =
 	| TopicToolRejection
+	| RepositoryUnavailableRejection
 	| DailyFrequencyRejection
 	| { status: "empty" }
 	| { status: "saved"; topicName: string; defaultTeamName: string | null }
@@ -57,8 +64,8 @@ export async function updateTopicPrompt({
 	origin: PromptVersionOrigin
 	analyticsProperties?: AnalyticsProperties
 }): Promise<UpdateTopicPromptResult> {
-	// ask the gate whether the user may edit the topic
-	const editableTopic = await loadEditableTopic(userId, topicId)
+	// ask the gate whether the user may edit the topic, and refuse an inspection Topic, whose prompt code writes
+	const editableTopic = await loadEditableTopic(userId, topicId, { isScanEdit: true })
 	if (editableTopic.status !== "ok") {
 		return editableTopic
 	}
@@ -130,6 +137,15 @@ export async function updateTopicFields({
 	if (editableTopic.status !== "ok") {
 		return editableTopic
 	}
+	const rejection = await checkInspectionTopicEdit(
+		editableTopic.topic,
+		topicFields.visibility,
+		isInspectionTopicSettingsEdit(editableTopic.topic, namedFields),
+	)
+	if (rejection) {
+		return rejection
+	}
+
 	// only the owner turns the podcast's Comments on or off
 	if (isPodcastCommentsEnabled !== undefined && editableTopic.topic.ownerId !== editableTopic.userId) {
 		return { status: "forbidden" }
@@ -146,13 +162,15 @@ export async function updateTopicFields({
 		}
 	}
 	// write the named fields and release the home order in one transaction
-	let isHomeOrderReleased = false
-	let releasedProfileUserIds: string[] = []
+	let releasedFeaturedOrders: ReleasedTopicFeaturedOrders = { isHomeOrderReleased: false, releasedProfileUserIds: [] }
 	// the subjects whose unchecked image the visibility change unpublished
 	let uncheckedImageSubjects: UncheckedImageHashSubject[] = []
-	await db.transaction(async (transaction) => {
+	const isSaved = await db.transaction(async (transaction) => {
 		// serialize publication and podcast activation against private confirmation
 		await lockPersonalSourcesTopic(transaction, topicId)
+		if (await isVisibilityLockedByPause(editableTopic.topic, topicFields.visibility, transaction)) {
+			return false
+		}
 		if ((topicFields.visibility && topicFields.visibility !== "private") || topicFields.isPodcastEnabled) {
 			await assertPersonalSourcesConverted(transaction, topicId)
 		}
@@ -166,10 +184,13 @@ export async function updateTopicFields({
 		await transaction.update(topics).set(namedFields).where(eq(topics.id, topicId))
 		// drop the topic from the home topics and from its owner's featured profile items if it stops being public
 		if (topicFields.visibility && topicFields.visibility !== "public") {
-			isHomeOrderReleased = await releaseHomeOrder(topicId, transaction)
-			releasedProfileUserIds = await releaseTopicProfileOrders(topicId, transaction)
+			releasedFeaturedOrders = await releaseTopicFeaturedOrders(topicId, transaction)
 		}
+		return true
 	})
+	if (!isSaved) {
+		return { status: "repositoryUnavailable" }
+	}
 
 	// draw again what was drawn from an image that went back to its uploader
 	await redrawUnpublishedImageFiles(topicId, uncheckedImageSubjects)
@@ -183,36 +204,17 @@ export async function updateTopicFields({
 		isDefaultTeamApplied,
 	})
 
-	// the topic as saved, and drop its cached visitor copies
+	// the topic as saved, and refresh what the edit left stale: the cached copies, the edge, the mentions, the
+	// Dashboards, IndexNow, and the vectors
 	const savedTopic = {
 		id: topicId,
 		name: topicFields.name ?? editableTopic.topic.name,
 		visibility: topicFields.visibility ?? editableTopic.topic.visibility,
 	}
-	await clearVisitorTopicCaches({
-		topicId,
-		ownerId: editableTopic.topic.ownerId,
-		visibility: savedTopic.visibility,
-		previousVisibility: editableTopic.topic.visibility,
-		isHomeOrderReleased,
-		releasedProfileUserIds,
-	})
-
-	// a changed visibility changes who may read the topic's comments and see it on a Dashboard, so clear the cached
-	// mentions of its mentioned users and rebuild its Dashboards
-	if (savedTopic.visibility !== editableTopic.topic.visibility) {
-		await clearUnseenCommentMentions(await loadTopicMentionedUserIds(topicId))
-		await rebuildTopicDashboards(editableTopic.topic)
-	}
-
-	// tell IndexNow if the edit made the topic public or changed its url
-	notifyIndexNowOfTopicChange({ savedTopic, previousTopic: editableTopic.topic })
-
-	// save the topic's vectors again if the edit changed its visibility
-	await saveTopicVectorsOnVisibilityChange({
-		topicId,
-		visibility: savedTopic.visibility,
-		previousVisibility: editableTopic.topic.visibility,
+	await refreshChangedTopic({
+		savedTopic,
+		previousTopic: editableTopic.topic,
+		...releasedFeaturedOrders,
 	})
 
 	// delete the topic's cached podcast feeds if the name changed. a feed's show cover url changes with the name
@@ -251,12 +253,16 @@ export function toPodcastFieldDescription(): string {
 		: ""
 }
 
+// whether the edit changes what a Scan reads, the prompt or the Sources, which an inspection Topic refuses
+type LoadEditableTopicOptions = { isScanEdit?: boolean }
+
 /**
- * Returns the topic if the user may edit it, else the gate's rejection.
+ * Returns the topic if the user may edit it, else the gate's rejection. A Scan edit of an inspection Topic is refused.
  */
 export async function loadEditableTopic(
 	userId: string | null,
 	topicId: string,
+	{ isScanEdit = false }: LoadEditableTopicOptions = {},
 ): Promise<{ status: "ok"; topic: typeof topics.$inferSelect; userId: string } | TopicToolRejection> {
 	// load the topic, and return missing when the user cannot see it
 	const [topic] = await db.select().from(topics).where(eq(topics.id, topicId))
@@ -266,6 +272,11 @@ export async function loadEditableTopic(
 	// reject a visitor or a user without edit rights
 	if (!userId || !(await isAllowed(userId, "topic:edit", topic))) {
 		return { status: "forbidden" }
+	}
+
+	// an inspection Topic's prompt and Sources are set by code
+	if (isScanEdit && topic.inspectionKind !== null) {
+		return { status: "inspectionTopic" }
 	}
 	return { status: "ok", topic, userId }
 }

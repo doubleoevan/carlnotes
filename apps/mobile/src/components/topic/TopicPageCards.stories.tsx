@@ -1,3 +1,4 @@
+import { INSPECTION_STORY_TOPIC_FIELDS } from "@carlnotes/core/lib/inspectionTopicPageStories"
 import type { Meta, StoryObj } from "@storybook/react-native"
 import { ScrollView } from "react-native"
 import { STORY_TOPIC_PAGE, TopicPageStoryProvider } from "@/components/topic/topicPageStories"
@@ -22,3 +23,8 @@ const meta: Meta<typeof TopicPageCards> = {
 export default meta
 type Story = StoryObj<typeof meta>
 export const Default: Story = {}
+
+// an inspection Topic's Clipboard, its podcast episodes, its Audit log with its Binder, and its Inspection Notes
+export const InspectionTopic: Story = {
+	args: { topic: { ...STORY_TOPIC_PAGE, ...INSPECTION_STORY_TOPIC_FIELDS, inspectionLog: [], inspectionLogCount: 0 } },
+}

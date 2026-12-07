@@ -1,14 +1,22 @@
 // the podcast episode page's header: the episode's own image beside its title and description, which run under the
-// image once they pass its bottom, then the topic's byline with the reactions, under the image on a phone
+// image once they pass its bottom, then an inspection Topic's repository line and the topic's byline with the
+// reactions, under the image on a phone
 
 import type { PodcastEpisodePageResponse } from "@carlnotes/contracts/podcastEpisodePage"
+import { InspectionRepositoryLine } from "@carlnotes/core/components/InspectionRepositoryLine"
+import { toPodcastEpisodeRepositoryLine } from "@carlnotes/core/lib/inspectionTopicPage"
 import { EDIT_IMAGE_DIALOG_TITLES } from "@carlnotes/core/lib/topicImageEditor"
 import { usePageCommentMentions } from "@carlnotes/core/stores/commentMentionStore"
 import { cn } from "@carlnotes/nightshift/classNames"
+import { INSPECTION_REPOSITORY_LINE_ELEMENTS } from "@/components/inspection/InspectionRepositoryLine"
 import { CommentMentionBadge } from "@/components/social/CommentMentionBadge"
 import { ReactionRow } from "@/components/social/ReactionRow"
 import { TopicHeaderImage } from "@/components/topic/TopicImageButton"
-import { PLAIN_TOPIC_HEADER_GRID_CLASS, TOPIC_HEADER_AREA_CLASSES } from "@/lib/pageHeaderClasses"
+import {
+	PLAIN_TOPIC_HEADER_GRID_CLASS,
+	TOPIC_HEADER_AREA_CLASSES,
+	TOPIC_HEADER_ROW_CLASS,
+} from "@/lib/pageHeaderClasses"
 import { PodcastEpisodeByline } from "./PodcastEpisodeByline"
 
 // the podcast episode page, whether the reader is signed in, for the reactions, and the click on an editor's image
@@ -19,7 +27,8 @@ type PodcastEpisodeHeaderProps = {
 }
 
 /**
- * Renders the podcast episode's own image beside its title and description, then the topic's byline with the reactions.
+ * Renders the podcast episode's own image beside its title and description, then an inspection Topic's repository line
+ * at the podcast episode's commit, then the topic's byline with the reactions.
  */
 export function PodcastEpisodeHeader({ podcastEpisodePage, isSignedIn, onEditImage }: PodcastEpisodeHeaderProps) {
 	const { podcastEpisode, topic } = podcastEpisodePage
@@ -39,8 +48,24 @@ export function PodcastEpisodeHeader({ podcastEpisodePage, isSignedIn, onEditIma
 			</h1>
 			<div className={TOPIC_HEADER_AREA_CLASSES.byline}>
 				{podcastEpisode.description && <p className="mt-1.5 text-sm sm:mt-0">{podcastEpisode.description}</p>}
-				{/* the byline, the topic's name, and the reactions on one line */}
-				<div className="mt-1.5 flex flex-wrap items-center gap-x-3 max-sm:clear-left">
+				{/* an inspection Topic's repository line over the byline, as the topic page's header shows it. on a phone
+				    it and the byline row each move under the image on their own once their line no longer fits beside it */}
+				{topic.topicRepository && (
+					<div className={cn("mt-1.5", TOPIC_HEADER_ROW_CLASS)}>
+						<InspectionRepositoryLine
+							topicRepository={toPodcastEpisodeRepositoryLine(topic.topicRepository, podcastEpisode)}
+							elements={INSPECTION_REPOSITORY_LINE_ELEMENTS}
+						/>
+					</div>
+				)}
+				{/* The 32px reactions already center the 20px credit with 6px above it. Keep that inset when they wrap. */}
+				<div
+					className={cn(
+						"flex flex-wrap items-center gap-x-3",
+						topic.topicRepository ? "*:min-h-8" : "mt-1.5",
+						TOPIC_HEADER_ROW_CLASS,
+					)}
+				>
 					<PodcastEpisodeByline topic={topic} />
 					<ReactionRow
 						target={{ kind: "podcastEpisode", id: podcastEpisode.id }}

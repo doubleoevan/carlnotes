@@ -40,7 +40,7 @@ const PLAN_CARD_ELEMENTS: PlanCardElements = {
 			{children}
 		</span>
 	),
-	Title: ({ children }) => <h2 className="font-display text-lg capitalize">{children}</h2>,
+	Title: ({ children }) => <h2 className="font-display text-lg">{children}</h2>,
 	Tagline: ({ children }) => <p className="text-muted-foreground mt-1 text-sm">{children}</p>,
 	Price: ({ price, billingNote }) => (
 		<>
@@ -74,5 +74,10 @@ const PLAN_CARD_ELEMENTS: PlanCardElements = {
 		>
 			{label}
 		</Button>
+	),
+	Note: ({ label, href }) => (
+		<a href={href} className="text-link mt-4 text-center text-sm hover:underline">
+			{label}
+		</a>
 	),
 }

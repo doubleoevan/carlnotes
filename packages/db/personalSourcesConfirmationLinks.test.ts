@@ -8,7 +8,7 @@ import { personalSourceEntries, personalSourcesLinks } from "./schema/personalSo
 import { topics } from "./schema/topics"
 
 // restore keys, gates, and database substitutions after each fixture
-const restoreEnv = saveEnvSettings(["CHAT_TEXT_KEY"])
+const restoreEnv = saveEnvSettings(["ENCRYPTION_KEYS"])
 afterEach(() => {
 	restoreEnv()
 	restoreConnectionPool()
@@ -26,7 +26,7 @@ test("confirmation links require authority before any private content read", asy
 test("confirmation links are sender scoped, retained, send-only, deduplicated, and waiting for review", async () => {
 	// prepare one retained send with queued, already scored, and existing Finding URLs
 	spyOn(authorization, "isAllowed").mockResolvedValue(true)
-	Bun.env.CHAT_TEXT_KEY = Buffer.alloc(32, 9).toString("base64")
+	Bun.env.ENCRYPTION_KEYS = `1:${Buffer.alloc(32, 9).toString("base64")}`
 	const urls = ["https://example.com/queued", "https://example.com/scored", "https://example.com/finding"]
 	const encryptedPayload = encryptPrivateText(
 		JSON.stringify({

@@ -8,6 +8,17 @@ export type StoreProvider = Exclude<BillingProvider, "stripe">
 // the entitlement ids, which are the paid plans, highest plan first
 export const STORE_ENTITLEMENT_IDS: readonly PaidPlan[] = ["premium", "plus"]
 
+// the paid plans the App Store and Google Play sell. Enterprise is bought on the site alone
+export const storePlans = ["plus", "premium"] as const satisfies readonly PaidPlan[]
+export type StorePlan = (typeof storePlans)[number]
+
+/**
+ * Whether the App Store and Google Play sell a plan.
+ */
+export function isStorePlan(plan: string | null | undefined): plan is StorePlan {
+	return storePlans.some((storePlan) => storePlan === plan)
+}
+
 // where a subscriber manages a store subscription: the store's own subscription page
 export const STORE_MANAGEMENT_URLS: Record<StoreProvider, string> = {
 	app_store: "https://apps.apple.com/account/subscriptions",

@@ -8,8 +8,8 @@ import { findingPersonalAnnotations } from "./schema/personalSources"
 
 let restoreEnvSettings: () => void
 beforeEach(() => {
-	restoreEnvSettings = saveEnvSettings(["CHAT_TEXT_KEY", "PERSONAL_SOURCES_RECEIVING_ENABLED"])
-	Bun.env.CHAT_TEXT_KEY = Buffer.alloc(32, 7).toString("base64")
+	restoreEnvSettings = saveEnvSettings(["ENCRYPTION_KEYS", "PERSONAL_SOURCES_RECEIVING_ENABLED"])
+	Bun.env.ENCRYPTION_KEYS = `1:${Buffer.alloc(32, 7).toString("base64")}`
 })
 // put the mocks, the connection pool, and the env settings back after each test
 afterEach(() => {

@@ -15,8 +15,11 @@ import type { PodcastEpisodeOutline } from "./podcastEpisodeOutline"
 // how many words the hosts speak in a minute
 const WORDS_PER_MINUTE = 150
 
+// the most minutes one speech call of an inspection chapter records
+const MAX_SPEECH_CALL_MINUTES = 8
+
 // the most characters that a chapter's title may have. a longer title is cut
-const MAX_CHAPTER_TITLE_CHARS = 80
+export const MAX_CHAPTER_TITLE_CHARS = 80
 
 // the fewest and the most words in a quote, and the most quotes in a chapter.
 // shorter quoted text, such as a title or a single word, is not counted as a quote
@@ -50,7 +53,9 @@ export const podcastEpisodeSegmentPayload = z.object({
 	coldOpen: z.array(podcastEpisodeTurnPayload).optional(),
 	transition: z.array(podcastEpisodeTurnPayload),
 	chapters: z
-		.array(podcastEpisodeChapterScriptPayload.omit({ findingId: true }).extend({ findingNumber: z.number().int() }))
+		.array(
+			podcastEpisodeChapterScriptPayload.pick({ title: true, turns: true }).extend({ findingNumber: z.number().int() }),
+		)
 		.min(1),
 	closingSharedComments: z.array(podcastEpisodeTurnPayload).optional(),
 	signOff: z.array(podcastEpisodeTurnPayload).optional(),
@@ -58,9 +63,12 @@ export const podcastEpisodeSegmentPayload = z.object({
 })
 type PodcastEpisodeSegmentPayload = z.infer<typeof podcastEpisodeSegmentPayload>
 
+// a Scan's chapter, which always narrates a Finding
+type ScanChapterScript = Pick<PodcastEpisodeChapterScript, "title" | "turns"> & { findingId: string }
+
 // the segment with each chapter's Finding number mapped back to the Finding's id
 export type PodcastEpisodeSegment = Omit<PodcastEpisodeSegmentPayload, "chapters"> & {
-	chapters: PodcastEpisodeChapterScript[]
+	chapters: ScanChapterScript[]
 }
 
 // a script draft, or a whole script, that failed a check
@@ -129,19 +137,25 @@ export function toPodcastEpisodeScript(segments: PodcastEpisodeSegment[]): Podca
 		throw new RejectedScriptError("the script has no chapter")
 	}
 
-	// return the first segment's cold open, the narrated segments, and the last segment's sign-off,
-	// after its closing turns about shared comments, then the goodbye's opening turns and the last segment's goodbye
+	// return the first segment's cold open, the narrated segments, and the last segment's sign-off
 	const lastSegment = segments.at(-1)
 	return {
 		coldOpen: segments[0]?.coldOpen ?? [],
 		segments: narratedSegments.map(({ transition, chapters }) => ({ transition, chapters })),
-		signOff: [
-			...(lastSegment?.closingSharedComments ?? []),
-			...(lastSegment?.signOff ?? []),
-			...GOODBYE_OPENING_TURNS,
-			...(lastSegment?.goodbye ?? []),
-		],
+		signOff: toSignOffTurns(lastSegment ?? {}),
 	}
+}
+
+/**
+ * Returns the turns a script stores as its sign-off: the closing turns about shared comments, the sign-off, the
+ * goodbye's opening turns, and the goodbye.
+ */
+export function toSignOffTurns({
+	closingSharedComments = [],
+	signOff = [],
+	goodbye = [],
+}: Pick<PodcastEpisodeSegment, "closingSharedComments" | "signOff" | "goodbye">): PodcastEpisodeTurn[] {
+	return [...closingSharedComments, ...signOff, ...GOODBYE_OPENING_TURNS, ...goodbye]
 }
 
 /**
@@ -195,6 +209,67 @@ export function toChapterTurns(podcastEpisodeScript: PodcastEpisodeScript): Podc
 	])
 }
 
+// one speech clip of a chapter: the part it records, and its turns
+export type ChapterClip = { partIndex: number; turns: PodcastEpisodeTurn[] }
+
+/**
+ * Returns a chapter's speech clips in order. A Scan's chapter is one clip of the turns it records. An inspection
+ * chapter has a clip for each part, with the turns recorded before and after its own in its first and last parts, and
+ * a part past 8 minutes is split into more clips.
+ */
+export function toChapterClips(podcastEpisodeScript: PodcastEpisodeScript, position: number): ChapterClip[] {
+	// a Scan's chapter is one clip
+	const scriptChapter = podcastEpisodeScript.segments.flatMap((segment) => segment.chapters)[position]
+	const chapterTurns = toChapterTurns(podcastEpisodeScript)[position]
+	if (!scriptChapter || !chapterTurns) {
+		return []
+	}
+	if (!scriptChapter.parts?.length) {
+		return [{ partIndex: 0, turns: chapterTurns }]
+	}
+
+	// the turns recorded before the chapter's own, such as the cold open, and after them, which the last chapter's
+	// sign-off is
+	const isLastChapter = position === toChapterTurns(podcastEpisodeScript).length - 1
+	const trailingTurnCount = isLastChapter ? podcastEpisodeScript.signOff.length : 0
+	const leadingTurnCount = chapterTurns.length - scriptChapter.turns.length - trailingTurnCount
+	const leadingTurns = chapterTurns.slice(0, leadingTurnCount)
+	const trailingTurns = chapterTurns.slice(chapterTurns.length - trailingTurnCount)
+
+	// each part's turns in order, the last part taking any turn the counts leave over
+	let partStart = 0
+	const lastPartIndex = scriptChapter.parts.length - 1
+	const partTurns = scriptChapter.parts.map((part, partIndex) => {
+		const partEnd = partIndex === lastPartIndex ? scriptChapter.turns.length : partStart + part.turnCount
+		const turns = scriptChapter.turns.slice(partStart, partEnd)
+		partStart = partEnd
+		return [...(partIndex === 0 ? leadingTurns : []), ...turns, ...(partIndex === lastPartIndex ? trailingTurns : [])]
+	})
+
+	// split each part into clips under the speech call's limit
+	return partTurns.flatMap((turns, partIndex) =>
+		toSpeechCallTurns(turns).map((clipTurns) => ({ partIndex, turns: clipTurns })),
+	)
+}
+
+// the turns in groups of at most 8 minutes each, in order. a turn longer than that is a group of its own
+function toSpeechCallTurns(turns: PodcastEpisodeTurn[]): PodcastEpisodeTurn[][] {
+	// add each turn to the last group, or to a new one
+	const speechCallTurns: PodcastEpisodeTurn[][] = []
+	for (const turn of turns) {
+		// the turn joins the last group if it keeps that group under the limit
+		const lastTurns = speechCallTurns.at(-1)
+		if (lastTurns && toTurnMinutes([...lastTurns, turn]) <= MAX_SPEECH_CALL_MINUTES) {
+			lastTurns.push(turn)
+			continue
+		}
+
+		// otherwise it starts a new group
+		speechCallTurns.push([turn])
+	}
+	return speechCallTurns
+}
+
 /**
  * Returns the script without each chapter whose audio was not recorded and without the turns recorded with it.
  */
@@ -222,6 +297,39 @@ export function toRecordedPodcastEpisodeScript(
 		segments: recordedSegments.filter((segment) => segment.chapters.length > 0),
 		signOff: isChapterRecorded(lastPosition) ? podcastEpisodeScript.signOff : [],
 	}
+}
+
+// where one part starts and ends in the audio
+type PartTime = { startSeconds: number; endSeconds: number }
+
+/**
+ * Returns the script with each inspection chapter's parts given their times in the audio, in the chapters' order. A
+ * script with no part times is returned as it is.
+ */
+export function toTimedPartsScript(
+	podcastEpisodeScript: PodcastEpisodeScript,
+	partTimes: PartTime[][] | undefined,
+): PodcastEpisodeScript {
+	// a Scan's encode times no part
+	if (!partTimes) {
+		return podcastEpisodeScript
+	}
+
+	// each chapter's parts in order with their times, counting the chapters before each segment
+	let chapterCount = 0
+	const segments = podcastEpisodeScript.segments.map((segment) => {
+		const chapters = segment.chapters.map((chapter, i) => {
+			// a chapter with no parts is left as it is
+			const chapterPartTimes = partTimes[chapterCount + i] ?? []
+			const parts = chapter.parts?.map((part, partIndex) => ({ ...part, ...chapterPartTimes[partIndex] }))
+			return parts ? { ...chapter, parts } : chapter
+		})
+
+		// the next segment's chapters count from after this one's
+		chapterCount += segment.chapters.length
+		return { ...segment, chapters }
+	})
+	return { ...podcastEpisodeScript, segments }
 }
 
 // a segment draft to check, the Findings that the outline gave it, and whether it opens or closes the Podcast Episode

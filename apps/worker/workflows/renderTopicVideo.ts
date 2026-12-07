@@ -2,11 +2,7 @@
 // runs as a child, and the rebuild for a new image, which the film route starts. their names must not change, because a
 // workflow under way replays them by name
 
-import {
-	toActivityApplicationFailure,
-	toWorkflowFailureReason,
-	WORKER_SHUTDOWN_FAILURE_TYPE,
-} from "@carlnotes/contracts/scanFailure"
+import { toWorkflowFailureReason } from "@carlnotes/contracts/scanFailure"
 import { TOPIC_VIDEO_WRITE_TASK_QUEUE, type TopicVideoRenderVersion } from "@carlnotes/contracts/topicVideoWork"
 import {
 	HEARTBEAT_TIMEOUT_MS,
@@ -18,6 +14,7 @@ import {
 import type { RenderTopicVideoResult } from "@carlnotes/pipeline/topicVideo/renderTopicVideo"
 import { CancellationScope, isCancellation, patched, proxyActivities } from "@temporalio/workflow"
 import type * as activities from "./renderTopicVideoActivities"
+import { runThroughShutdowns } from "./shutdownReschedule"
 
 // a render's timeout for one attempt, its heartbeat timeout, and its attempts, which the backfill's renders share
 export const TOPIC_VIDEO_RENDER_OPTIONS = {
@@ -50,10 +47,6 @@ const RENDERING_ROW_PATCH = "topic-video-rendering-row"
 
 // a render from before the workflow scheduled an attempt again after a worker's shutdown counts that attempt
 const SHUTDOWN_RESCHEDULE_PATCH = "topic-video-shutdown-reschedule"
-
-// how many times a render is scheduled again after a worker's shutdown cut its attempt short. a deploy and a
-// scale-down each end one attempt, and no film meets this many, so past it the worker is failing to stay up
-const SHUTDOWN_RESCHEDULE_LIMIT = 20
 
 // the podcast episode whose film to render or rebuild, and the render version of a selected render. a render that the
 // reaper started again says so, and says whether the platform pays for it, as it does on a row no user was charged for
@@ -114,34 +107,19 @@ export async function renderTopicPodcastEpisodeVideoWorkflow({
 	}
 }
 
-// render the film, scheduling the render again each time a worker's shutdown cut an attempt short. the attempts that
-// failed before the shutdown still count, and the attempt that the shutdown ended does not
-async function renderThroughShutdowns(
+// render the film, scheduling the render again each time a worker's shutdown cut an attempt short
+function renderThroughShutdowns(
 	renderInput: activities.RenderTopicVideoActivityInput,
 ): Promise<RenderTopicVideoResult> {
-	let attemptsLeft = TOPIC_VIDEO_RENDER_ATTEMPTS
-	let rescheduledInput = { ...renderInput, isShutdownRescheduled: true }
-	for (let rescheduleCount = 0; ; rescheduleCount += 1) {
-		// one run of the render, with the attempts it has left
+	const rescheduledInput = { ...renderInput, isShutdownRescheduled: true }
+	return runThroughShutdowns(TOPIC_VIDEO_RENDER_ATTEMPTS, (attemptsLeft, isRestart) => {
+		// one run of the render, with the attempts it has left, that reuses what a run the shutdown ended stored
 		const { renderTopicPodcastEpisodeVideoActivity: renderWithAttemptsLeft } = proxyActivities<typeof activities>({
 			...TOPIC_VIDEO_RENDER_OPTIONS,
 			retry: { maximumAttempts: attemptsLeft },
 		})
-		try {
-			return await renderWithAttemptsLeft(rescheduledInput)
-		} catch (error) {
-			// any other failure used the render's last attempt
-			const shutdownFailure = toActivityApplicationFailure(error)
-			if (shutdownFailure?.type !== WORKER_SHUTDOWN_FAILURE_TYPE || rescheduleCount >= SHUTDOWN_RESCHEDULE_LIMIT) {
-				throw error
-			}
-
-			// the attempts before the one that the shutdown ended are spent, and the next run reuses what this one stored
-			const shutdownAttempt = Number(shutdownFailure.details[0]) || 1
-			attemptsLeft = Math.max(1, attemptsLeft - (shutdownAttempt - 1))
-			rescheduledInput = { ...rescheduledInput, isRestart: true }
-		}
-	}
+		return renderWithAttemptsLeft(isRestart ? { ...rescheduledInput, isRestart } : rescheduledInput)
+	})
 }
 
 /**

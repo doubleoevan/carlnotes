@@ -34,9 +34,9 @@ profile through `toTestProfile`, to both apps' stories and shared-component test
 slots, the write payloads, the edit time, and `toSocialEventTarget` and `toCommentEventTarget`, how a kind reads in an
 analytics event's name. `socialText.ts` holds the body limit, the plain-text schema, the mention parsing, and the urls a
 shared Comment's body holds. `socialRouteContracts.ts` holds the routes the social client reaches.
-`statusReads.ts` holds the status reads a page's poll sends, a film's, a Topic Post Discussion's, and a Topic's latest
-Scan's with its counts and its newest podcast episode's status, and `statusReadRouteContracts.ts` their routes after
-`/api/status/`.
+`statusReads.ts` holds the status reads a page's poll sends, a film's, a Topic Post Discussion's, a Topic's latest
+Scan's with its counts and its newest podcast episode's status, and an inspection Topic's latest Inspection's with its
+stage as a display enum, and `statusReadRouteContracts.ts` their routes after `/api/status/`.
 `socialTestFixtures.ts` supplies reactions and comments to stories and shared-component tests. The contract modules sit
 at the package root, one per domain, each imported by its own path (`@carlnotes/contracts/chat`): `chat.ts`, with the
 notes a stored question ends with in `chatQuestionNotes.ts` and the chat turn contracts in `chatTurns.ts` (the memory
@@ -53,9 +53,11 @@ both apps, the type a file name's suffix stands for, the word and workbook types
 attachment size limit, and its rejection line (`TOPIC_ATTACHMENT_TOO_LARGE_LINE`, `toTopicAttachmentRejectionLine`).
 `payloads.ts` is the request payload schemas the api validates with `zValidator` and the types inferred from them, with
 the topic ones in `topicPayloads.ts`, `enums.ts` and `plans.ts` hold the values that both sides compare, with the role
-and plan readers `isAdminRole`, `isLeaderRole`, `isPaidPlan`, and `isPremiumPlan` that every role or plan check outside
-the api's gate goes through, and `isOverageBillable`, the one rule for whether a scan past the daily limit bills,
-`storeBilling.ts` holds the store entitlement ids and their plans, the plan and interval a store product id names, and
+and plan readers `isAdminRole`, `isLeaderRole`, and `isPaidPlan` that every role or plan check outside the api's gate
+goes through, the four plans with `paidPlans`, which Stripe Checkout sells, each plan's `PLAN_NAMES` entry, which every
+place that shows a plan reads, the `enterprise` plan's `repositoryLimit`, and `isOverageBillable`, the one rule for
+whether a scan past the daily limit bills, `storeBilling.ts` holds the store entitlement ids and their plans,
+`storePlans` and `isStorePlan` for the two plans the stores sell, the plan and interval a store product id names, and
 each store's subscription management page, `sources.ts` defines the Sources that an ingester reads, `seo.ts` builds
 topic slugs and paths, meta descriptions, and the site's structured data, and `podcastEpisodes.ts` holds the podcast
 episode minutes and findings limits, a cover's sizes and the `PodcastCover` shape, the show's and the hosts' names, the
@@ -235,3 +237,22 @@ and deterministic similarity, cleanup, pin, and recency policy.
 `topicUpdates.ts` defines read-only home, profile and Team updates. `recentUpdatesVideo.ts` defines the reel’s authorized window, ordered chapters and host bookends.
 
 `platformDashboard.ts` defines the public Week and Day paths, UTC windows, chart choices, counts and page and series contracts. Both windows follow the existing Dashboard series format.
+
+`inspections.ts` holds Health Code Inspections: `INSPECTION_KINDS`, each inspection kind's constants (its schedule, its
+finding types, the finding pass's limits, its default estimate, and its Fix Prompt cases, each with its shape), an
+Inspection's statuses, triggers, stages, pause reasons, and failure reasons, the create and start refusals, an
+Inspection Finding's statuses, impacts, dismissal reasons, and event kinds, `INSPECTION_SIZE_LIMIT_BYTES` with its
+megabyte text, `toDefaultInspectionEstimateCents`, `toInspectionReservationCents`, the most a start reserves,
+`toShownLines` and `toGitHubPermalink` for a finding's shown lines, and the shapes of the findings read, the preview,
+the create, and the start. Each response enum a later kind extends is a `displayEnum`. `inspectionRouteContracts.ts`
+holds the inspection routes the app reaches, the Fix Prompt read among them.
+`fixPrompts.ts` holds a Fix Prompt's two formats, `agentPrompt` and `githubIssue`, its case names, the model lines with
+the model table's text, an admin's save of one, the read's response, and `toFixPromptCommitLine`. `inspectionWork.ts`
+holds the task queues, the workflow names, and the workflow ids of an Inspection and its podcast episode, for the
+worker, its workflows, the api, and the Temporal client.
+`inspectionSchedule.ts` holds an inspection Topic's schedule, when its next scheduled Inspection is due, a monthly
+kind's on the first scheduled weekday of a UTC month at the scheduled time, and how many are left in the UTC month,
+and `toInspectionEstimateCents`, the estimate from its last succeeded totals.
+
+`inspectionKinds.ts` defines the inspection kinds, finding types, subjects, size limits, and cost estimates.
+`inspections.ts` exports them alongside the request and response schemas.

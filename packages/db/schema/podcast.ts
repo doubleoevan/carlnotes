@@ -3,6 +3,7 @@ import type { PodcastEpisodeMusicBounds, PodcastEpisodeScript } from "@carlnotes
 import { sql } from "drizzle-orm"
 import {
 	boolean,
+	check,
 	index,
 	integer,
 	jsonb,
@@ -15,13 +16,19 @@ import {
 } from "drizzle-orm/pg-core"
 import {
 	bytea,
+	encryptedJson,
+	encryptedText,
+	podcastEpisodeKind,
 	podcastEpisodeStatus,
 	primaryId,
 	rating,
 	timestamps,
+	toCiphertextCheckSql,
+	toJsonCiphertextCheckSql,
 	topicImageOrigin,
 	topicVideoStatus,
 } from "./columns"
+import { inspectionFindings, inspections } from "./inspections"
 import { findings, resources, scans } from "./scans"
 import { topics } from "./topics"
 import { users } from "./users"
@@ -37,8 +44,12 @@ export const podcastEpisodes = pgTable(
 		ownerId: text("owner_id")
 			.notNull()
 			.references(() => users.id, { onDelete: "cascade" }),
-		// the scan that started the podcast episode
+		// what started the podcast episode, and the Scan or the Inspection that did, either cleared once its row is gone
+		kind: podcastEpisodeKind("kind").notNull().default("scan"),
 		scanId: text("scan_id").references(() => scans.id, { onDelete: "set null" }),
+		inspectionId: text("inspection_id").references(() => inspections.id, { onDelete: "set null" }),
+		// an inspection podcast episode's diagram, highlight, and code still data, encrypted, which no route returns
+		inspectionVisuals: encryptedJson("inspection_visuals").$type<unknown>(),
 		// the podcast episode status. recording until it publishes or fails, and removed once the topic's owner or an admin
 		// removes it or a later short podcast episode replaces it. error holds a failure reason
 		status: podcastEpisodeStatus("status").notNull().default("recording"),
@@ -66,15 +77,15 @@ export const podcastEpisodes = pgTable(
 		profileOrder: integer("profile_order"),
 		// the content hash of the podcast episode's own image, drawn once it publishes, or null until it is drawn
 		imageHash: text("image_hash"),
-		// where the image came from, null for a drawn image from before uploads, and the editor's image prompt that the
-		// last render followed, null for the house style and an upload
+		// where the image came from, null for a drawn image from before uploads, and the editor's encrypted image prompt
+		// that the last render followed, null for the house style and an upload
 		imageOrigin: topicImageOrigin("image_origin"),
-		imagePrompt: text("image_prompt"),
+		imagePrompt: encryptedText("image_prompt"),
 		// the speech model that recorded the podcast episode, and what the script, the speech, and the image cost in dollars
 		model: text("model"),
 		cost: numeric("cost", { precision: 12, scale: 6 }).notNull().default("0"),
-		// the script that passed its checks, and when the podcast episode published
-		script: jsonb("script").$type<PodcastEpisodeScript>(),
+		// the encrypted script that passed its checks, and when the podcast episode published
+		script: encryptedJson("script").$type<PodcastEpisodeScript>(),
 		publishedAt: timestamp("published_at", { withTimezone: true }),
 		// when the reaper started the recording again after its workflow was gone, null if it never did
 		restartedAt: timestamp("restarted_at", { withTimezone: true }),
@@ -85,6 +96,12 @@ export const podcastEpisodes = pgTable(
 	// covers the topic's episode list and the monthly spend sum
 	(table) => [
 		uniqueIndex("episodes_scan_unique").on(table.scanId),
+		uniqueIndex("episodes_inspection_unique").on(table.inspectionId),
+		// a scan podcast episode names no Inspection and an inspection podcast episode names no Scan
+		check(
+			"episodes_kind_reference",
+			sql`(${table.kind} = 'scan' and ${table.inspectionId} is null) or (${table.kind} = 'inspection' and ${table.scanId} is null)`,
+		),
 		// the few podcast episodes still recording, which the reaper reads by when each began
 		index("episodes_recording_created_idx").on(table.createdAt).where(sql`${table.status} = 'recording'`),
 		uniqueIndex("episodes_topic_season_number_unique").on(table.topicId, table.season, table.episodeNumber),
@@ -102,6 +119,11 @@ export const podcastEpisodes = pgTable(
 		// the trigram indexes behind the episode search, which matches anywhere in the lowercased title or description
 		index("episodes_title_lower_trgm").using("gin", sql`lower(${table.title}) gin_trgm_ops`),
 		index("episodes_description_lower_trgm").using("gin", sql`lower(${table.description}) gin_trgm_ops`),
+		// only ciphertext in the encrypted columns
+		check(
+			"episodes_ciphertext",
+			sql`${toJsonCiphertextCheckSql(table.script, table.inspectionVisuals)} and ${toCiphertextCheckSql(table.imagePrompt)}`,
+		),
 	],
 )
 
@@ -119,23 +141,28 @@ export const podcastEpisodeChapters = pgTable(
 		// the finding that the chapter narrates, cleared if a scan filters the finding out.
 		// the resource stays after the finding is cleared
 		findingId: text("finding_id").references(() => findings.id, { onDelete: "set null" }),
-		resourceId: text("resource_id")
-			.notNull()
-			.references(() => resources.id, { onDelete: "cascade" }),
-		// the chapter's own title and its finding's source url, which stay after the finding is filtered out
-		title: text("title").notNull(),
-		sourceUrl: text("source_url").notNull(),
+		// a scan chapter's Resource, null for an inspection chapter, which names its Inspection Finding instead
+		resourceId: text("resource_id").references(() => resources.id, { onDelete: "cascade" }),
+		inspectionFindingId: text("inspection_finding_id").references(() => inspectionFindings.id, {
+			onDelete: "set null",
+		}),
+		// the chapter's own title and its finding's source url, encrypted, which stay after the finding is filtered out
+		title: encryptedText("title").notNull(),
+		sourceUrl: encryptedText("source_url").notNull(),
 		// a user's rating of a chapter whose finding was filtered out. the topic's next finding of the resource takes the rating
 		rating: rating("rating"),
 		// where the chapter starts and ends in the audio, in seconds
 		startSeconds: real("start_seconds").notNull(),
 		endSeconds: real("end_seconds").notNull(),
 	},
-	// one chapter per position. the resource and finding indexes serve the deletes of a resource or a finding
+	// one chapter per position. the resource and finding indexes serve the deletes of a resource or a finding, and the
+	// check keeps only ciphertext in the encrypted columns
 	(table) => [
 		uniqueIndex("episode_chapters_episode_position_unique").on(table.podcastEpisodeId, table.position),
 		index("episode_chapters_resource_id_idx").on(table.resourceId),
 		index("episode_chapters_finding_id_idx").on(table.findingId),
+		index("episode_chapters_inspection_finding_id_idx").on(table.inspectionFindingId),
+		check("episode_chapters_ciphertext", toCiphertextCheckSql(table.title, table.sourceUrl)),
 	],
 )
 
@@ -224,10 +251,10 @@ export const topicVideos = pgTable(
 		// the content hash of the film's own image, which its intro, sign-off, and poster show. null until it is drawn,
 		// and the film shows the podcast episode's image until then
 		imageHash: text("image_hash"),
-		// where the film's image came from, and the editor's image prompt that the last render followed, null for the
-		// house style and an upload
+		// where the film's image came from, and the editor's encrypted image prompt that the last render followed, null
+		// for the house style and an upload
 		imageOrigin: topicImageOrigin("image_origin"),
-		imagePrompt: text("image_prompt"),
+		imagePrompt: encryptedText("image_prompt"),
 		// all owner-billed film costs, and the portion also recorded in dated spend rows
 		cost: numeric("cost", { precision: 12, scale: 6 }).notNull().default("0"),
 		costInSpendRows: numeric("cost_in_spend_rows", { precision: 12, scale: 6 }).notNull().default("0"),
@@ -240,12 +267,13 @@ export const topicVideos = pgTable(
 		// created and updated timestamps
 		...timestamps(),
 	},
-	// one film per podcast episode. the partial index covers the few films featured on the home, and the day's spend
-	// sums every film by its time
+	// one film per podcast episode. the partial index covers the few films featured on the home, the day's spend sums
+	// every film by its time, and the check keeps only ciphertext in the image prompt
 	(table) => [
 		uniqueIndex("topic_videos_episode_unique").on(table.podcastEpisodeId),
 		index("topic_videos_home_order_idx").on(table.homeOrder).where(sql`${table.homeOrder} is not null`),
 		index("topic_videos_created_idx").on(table.createdAt),
+		check("topic_videos_ciphertext", toCiphertextCheckSql(table.imagePrompt)),
 	],
 )
 

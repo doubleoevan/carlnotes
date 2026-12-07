@@ -77,7 +77,7 @@ export function toTopicMemoryPromptText(rows: TopicMemoryPromptRow[], template?:
 		remainingBytes -= lineBytes
 		// each of the claim's notes follows it on a line of its own
 		for (const { rating, note } of row.feedback ?? []) {
-			const feedbackLine = `  ${rating === "up" ? "Thumbs up" : "Thumbs down"} note: ${toOneLineText(note)}`
+			const feedbackLine = toRatingNoteLine({ rating, note })
 			const bytes = encoder.encode(feedbackLine).length + 1
 			// a note past the remaining bytes is left out
 			if (bytes <= remainingBytes) {
@@ -90,9 +90,24 @@ export function toTopicMemoryPromptText(rows: TopicMemoryPromptRow[], template?:
 	return lines.length > 0 ? writeTopicMemoryBackground(lines.join("\n"), template) : ""
 }
 
+/**
+ * Returns a rated note as a prompt reads it: the note's text, or with a correction the words not to say and the
+ * correction. Topic memories and field notes read the same way.
+ */
+export function toCorrectedNoteText(text: string, correction: string | null): string {
+	return correction ? `do not say ${text}; the correction says ${correction}` : text
+}
+
+/**
+ * Returns one rater's thumb and note on the line under the rated note's line in a prompt.
+ */
+export function toRatingNoteLine({ rating, note }: TopicMemoryPromptFeedback): string {
+	return `  ${rating === "up" ? "Thumbs up" : "Thumbs down"} note: ${toOneLineText(note)}`
+}
+
 // keep event and observation dates separate so Carl can interpret dates in a historical Scan
 function toDatedClaimLine({ text, correction, factDate, person, lastSeenAt }: TopicMemoryPromptRow): string {
-	const claim = correction ? `do not say ${text}; the correction says ${correction}` : text
+	const claim = toCorrectedNoteText(text, correction)
 	const datePrecision = factDate?.length === 4 ? "year" : factDate?.length === 7 ? "month" : "date"
 	const eventDate = factDate ? `Event ${datePrecision} ${factDate}. ` : ""
 	const identity = person ? `Person ${person.name} (${person.identifyingDetail}). ` : ""

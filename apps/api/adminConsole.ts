@@ -8,6 +8,7 @@ import { toCentsFromDollars } from "@carlnotes/contracts/plans"
 import type { TeamPageResponse, TeamSummary } from "@carlnotes/contracts/teams"
 import { db } from "@carlnotes/db"
 import { chatAttachments, chatTurns } from "@carlnotes/db/schema/chat"
+import { inspections } from "@carlnotes/db/schema/inspections"
 import { EMBED_DIMENSIONS, findings, resources, scans } from "@carlnotes/db/schema/scans"
 import { teamMembers, teams } from "@carlnotes/db/schema/teams"
 import { topicEmailSends } from "@carlnotes/db/schema/topicEmailSends"
@@ -51,43 +52,50 @@ export async function loadAdminUserTopics({
 export async function loadAdminUsers(): Promise<AdminUserRow[]> {
 	// the base user rows, the per-user topic and team counts, the attributed storage
 	const monthStart = startOfUtcMonth(new Date())
-	const [userRows, topicCountRows, teamCountRows, storageByUser, scanSpendRows, chatSpendRows] = await Promise.all([
-		db
-			.select({
-				// identity and status
-				id: users.id,
-				email: users.email,
-				username: users.username,
-				avatarSource: users.avatarSource,
-				avatarKey: users.avatarKey,
-				role: users.role,
-				adminBlockedAt: users.adminBlockedAt,
-				plan: users.plan,
-				// the override, signup and last-login times, and the key that bills topic scans
-				budgetOverrideCents: users.budgetOverrideCents,
-				createdAt: users.createdAt,
-				lastLoginAt: users.lastLoginAt,
-				litellmVirtualKey: users.litellmVirtualKey,
-			})
-			.from(users),
-		db.select({ ownerId: topics.ownerId, count: count() }).from(topics).groupBy(topics.ownerId),
-		db
-			.select({ userId: teamMembers.userId, count: count() })
-			.from(teamMembers)
-			.where(eq(teamMembers.isActive, true))
-			.groupBy(teamMembers.userId),
-		loadAttributedStorage(),
-		db
-			.select({ ownerId: scans.ownerId, dollars: sql<string>`coalesce(sum(${scans.cost}), 0)` })
-			.from(scans)
-			.where(gte(scans.startedAt, monthStart))
-			.groupBy(scans.ownerId),
-		db
-			.select({ userId: chatTurns.userId, dollars: sql<string>`coalesce(sum(${chatTurns.cost}), 0)` })
-			.from(chatTurns)
-			.where(gte(chatTurns.createdAt, monthStart))
-			.groupBy(chatTurns.userId),
-	])
+	const [userRows, topicCountRows, teamCountRows, storageByUser, scanSpendRows, chatSpendRows, inspectionSpendRows] =
+		await Promise.all([
+			db
+				.select({
+					// identity and status
+					id: users.id,
+					email: users.email,
+					username: users.username,
+					avatarSource: users.avatarSource,
+					avatarKey: users.avatarKey,
+					role: users.role,
+					adminBlockedAt: users.adminBlockedAt,
+					plan: users.plan,
+					// the override, signup and last-login times, and the key that bills topic scans
+					budgetOverrideCents: users.budgetOverrideCents,
+					createdAt: users.createdAt,
+					lastLoginAt: users.lastLoginAt,
+					litellmVirtualKey: users.litellmVirtualKey,
+				})
+				.from(users),
+			db.select({ ownerId: topics.ownerId, count: count() }).from(topics).groupBy(topics.ownerId),
+			db
+				.select({ userId: teamMembers.userId, count: count() })
+				.from(teamMembers)
+				.where(eq(teamMembers.isActive, true))
+				.groupBy(teamMembers.userId),
+			loadAttributedStorage(),
+			db
+				.select({ ownerId: scans.ownerId, dollars: sql<string>`coalesce(sum(${scans.cost}), 0)` })
+				.from(scans)
+				.where(gte(scans.startedAt, monthStart))
+				.groupBy(scans.ownerId),
+			db
+				.select({ userId: chatTurns.userId, dollars: sql<string>`coalesce(sum(${chatTurns.cost}), 0)` })
+				.from(chatTurns)
+				.where(gte(chatTurns.createdAt, monthStart))
+				.groupBy(chatTurns.userId),
+			// an Inspection bills the Topic's owner, and keeps counting after the Topic is deleted
+			db
+				.select({ ownerId: inspections.ownerId, dollars: sql<string>`coalesce(sum(${inspections.cost}), 0)` })
+				.from(inspections)
+				.where(gte(inspections.startedAt, monthStart))
+				.groupBy(inspections.ownerId),
+		])
 
 	// read each user's observed spend in parallel, best-effort, keyed by user id one proxy call per user, batch
 	const userSpends = await Promise.all(
@@ -106,6 +114,9 @@ export async function loadAdminUsers(): Promise<AdminUserRow[]> {
 	)
 	const chatSpendByUser = new Map(
 		chatSpendRows.map((chatSpendRow) => [chatSpendRow.userId, toCentsFromDollars(Number(chatSpendRow.dollars))]),
+	)
+	const inspectionSpendByUser = new Map(
+		inspectionSpendRows.map(({ ownerId, dollars }) => [ownerId, toCentsFromDollars(Number(dollars))]),
 	)
 
 	// assemble each row, converting the observed dollar spend to cents and resolving the budget
@@ -130,6 +141,7 @@ export async function loadAdminUsers(): Promise<AdminUserRow[]> {
 			monthVariableCostCents: spendDollars === null ? null : toCentsFromDollars(spendDollars),
 			scanSpendCents: scanSpendByUser.get(user.id) ?? 0,
 			chatSpendCents: chatSpendByUser.get(user.id) ?? 0,
+			inspectionSpendCents: inspectionSpendByUser.get(user.id) ?? 0,
 			budgetOverrideCents: user.budgetOverrideCents,
 			budgetCents: userBudgetCents({
 				isAdmin: isAdminRole(user.role),

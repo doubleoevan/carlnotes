@@ -108,6 +108,7 @@ const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308])
 /**
  * Fetches a url, vetting every redirect hop's host and connecting to the exact address that was vetted,
  * so a host that re-resolves between the check and the connect never reaches an internal address.
+ * With `redirect: "manual"` it returns the first response, a redirect included, and follows no hop.
  */
 export async function fetchPublicUrl(url: string, init: RequestInit = {}): Promise<Response> {
 	// follow redirects by hand, checking each hop's host resolves to a public address before fetching it
@@ -120,9 +121,10 @@ export async function fetchPublicUrl(url: string, init: RequestInit = {}): Promi
 		}
 		const response = await fetchByAddress(parsedUrl, publicAddress, init)
 
-		// anything that is not a redirect is the answer, and so is a redirect that names nowhere to go
+		// anything that is not a redirect is the answer, and so is a redirect that names nowhere to go. a caller that
+		// follows redirects itself gets the redirect
 		const location = response.headers.get("location")
-		if (!REDIRECT_STATUSES.has(response.status) || !location) {
+		if (init.redirect === "manual" || !REDIRECT_STATUSES.has(response.status) || !location) {
 			return response
 		}
 
@@ -180,6 +182,7 @@ async function readBoundedBody({
 	label: string
 	maxBytes: number
 }): Promise<string> {
+	// a response with no body reads as empty
 	const reader = response.body?.getReader()
 	if (!reader) {
 		return ""

@@ -29,8 +29,8 @@ export const shadcnThemeColorNames: ColorName[] = [
 ]
 
 /**
- * The CarlNotes extras: the hero band, the "# new" badge, links and expanders, the dashed row separators, and the
- * budget's segments.
+ * The CarlNotes extras: the hero band, the "# new" badge, links and expanders, the dashed row separators, the budget's
+ * segments, the report card's trend arrows, and a code block's colors.
  */
 export const extraThemeColorNames: ColorName[] = [
 	"hero",
@@ -44,6 +44,9 @@ export const extraThemeColorNames: ColorName[] = [
 	"separatorSunken",
 	"spendChat",
 	"spendPodcastEpisode",
+	"spendInspection",
+	"trendUp",
+	"trendDown",
 	"syntaxKeyword",
 	"syntaxString",
 	"syntaxComment",

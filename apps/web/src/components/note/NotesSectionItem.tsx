@@ -18,6 +18,7 @@ export const ADD_NOTE_LABEL = "Add Note"
  */
 export function NotesSectionItem({
 	pageType,
+	title,
 	noteCount,
 	titleClassName,
 	hasCompactHeader,
@@ -26,6 +27,8 @@ export function NotesSectionItem({
 	children,
 }: {
 	pageType: NotePageRef["pageType"]
+	// the section's title if the page names it, as an inspection Topic's "Performance Notes"
+	title?: string
 	noteCount: number | null
 	// the header text style, the compact header, and the item's own classes
 	titleClassName?: string
@@ -35,8 +38,8 @@ export function NotesSectionItem({
 	actions: ReactNode
 	children: ReactNode
 }) {
-	// a team's section says Team notes, and a topic's says Tasting Notes
-	const sectionTitle = pageType === "team" ? "Team notes" : "Tasting Notes"
+	// the page's own title, or else Team notes for a team's section and Tasting Notes for a topic's
+	const sectionTitle = title ?? (pageType === "team" ? "Team notes" : "Tasting Notes")
 	return (
 		<AccordionItem value="notes" className={className}>
 			{/* the actions sit beside the trigger. clicks on them never toggle the section */}

@@ -3,6 +3,7 @@ import { fetchTopicPage } from "@carlnotes/client/topicClient"
 import type { Topic } from "@carlnotes/contracts/profiles"
 import { TopicsTable as SharedTopicsTable, type TopicsTableElements } from "@carlnotes/core/components/TopicsTable"
 import { toRemoveTopicConfirmation } from "@carlnotes/core/lib/confirmationCopy"
+import { toTopicInfoTitle } from "@carlnotes/core/lib/inspectionTopicPage"
 import { toKeptOverSeenLabel, topicSortValues } from "@carlnotes/core/lib/topicsTableColumns"
 import { useQuery } from "@tanstack/react-query"
 import { X } from "lucide-react-native"
@@ -76,7 +77,10 @@ function TopicPopover({ topic }: { topic: Topic }) {
 				<NoteIcon />
 			</Button>
 			{isOpen && (
-				<Sheet title="Topic roast" onClose={() => setIsOpen(false)}>
+				<Sheet
+					title={toTopicInfoTitle(query.data?.status === "visible" ? query.data.topic : null)}
+					onClose={() => setIsOpen(false)}
+				>
 					{query.data?.status === "visible" ? (
 						<TopicInfoContent topic={query.data.topic} onClose={() => setIsOpen(false)} />
 					) : query.isPending ? (

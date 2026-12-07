@@ -3,6 +3,7 @@
 
 import { DASHBOARD_TOP_ITEM_COUNT } from "@carlnotes/contracts/dashboards"
 import type { DashboardElements } from "@carlnotes/core/components/Dashboard"
+import type { RadioGroupElements } from "@carlnotes/core/components/RadioGroup"
 import type { TeamDropdownElements } from "@carlnotes/core/components/TeamDropdown"
 import { toDashboardBarChartHeight, toDashboardChartSkeleton } from "@carlnotes/core/lib/dashboardChartSkeleton"
 import {
@@ -135,6 +136,25 @@ const WEB_DASHBOARD_ELEMENTS: Omit<DashboardElements, keyof DashboardChartRender
 
 	// a podcast chart's Podcast episodes, Films, and Both as one row of radio buttons, the chosen one highlighted
 	RadioGroup: { Group: RadioButtonGroup, Option: RadioButton },
+}
+
+// the web's radio group elements: the Dashboard's row of radio buttons, which other pages' filters show too
+export const WEB_RADIO_GROUP_ELEMENTS: RadioGroupElements = WEB_DASHBOARD_ELEMENTS.RadioGroup
+
+// the web's small select at a card's top right: the Dashboard's, which other cards' filters show too
+export const WEB_CARD_SELECT: DashboardElements["Select"] = WEB_DASHBOARD_ELEMENTS.Select
+
+/**
+ * A card's top row: its line, if any, at the left and its select, or a row of controls, at the right, which wraps under
+ * the line on a narrow screen and keeps to the right.
+ */
+export function CardTopRow({ line, select }: { line?: ReactNode; select: ReactNode }) {
+	return (
+		<div className="flex flex-wrap items-center gap-2">
+			{line}
+			<div className="ml-auto flex items-center gap-2">{select}</div>
+		</div>
+	)
 }
 
 // the web's team dropdown elements: the Dashboard's select, and the team's avatar at the size of the select's text

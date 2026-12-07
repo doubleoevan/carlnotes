@@ -1,7 +1,7 @@
 // podcast episode script tests: the module that loads a script's inputs never reads an attachment, and a recording
 // that already saved its script writes no second one
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
-import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import { restoreConnectionPool, stubConnectionPool, toStoredJson } from "@carlnotes/db/connectionPoolStub"
 import * as generatePodcastEpisodeScript from "./generatePodcastEpisodeScript"
 import * as podcastPersonalSourcesMigration from "./podcastPersonalSourcesMigration"
 import { outlinePodcastEpisode, savePodcastEpisodeScript } from "./writePodcastEpisodeScript"
@@ -39,7 +39,9 @@ const SAVED_SCRIPT = {
 test("a recording that saved its script outlines nothing and writes no second script", async () => {
 	// the row's saved title, description, and script, and a model that would write an outline
 	const sentQueries = stubConnectionPool(({ text }) =>
-		text.includes('"script" from "episodes"') ? [["A quieter grinder", "Burrs and water.", SAVED_SCRIPT]] : [],
+		text.includes('"script" from "episodes"')
+			? [["A quieter grinder", "Burrs and water.", toStoredJson(SAVED_SCRIPT)]]
+			: [],
 	)
 	const outlineSpy = spyOn(generatePodcastEpisodeScript, "generatePodcastEpisodeOutline")
 	spyOn(podcastPersonalSourcesMigration, "assertPodcastPersonalSourcesConverted").mockResolvedValue(undefined)

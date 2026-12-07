@@ -47,52 +47,23 @@ export function TopicFindingSummary({
 	isInfoOpen,
 	onOpen,
 }: TopicFindingSummaryProps) {
-	// format the title and keep two-digit ranks inside their existing column
+	// format the title, which a consumed finding shows muted
 	const title = toOneLineText(toPlainText(resource.title ?? "")) || resource.url
-	const rankWidth = useFontScaledSize(16)
 	return (
 		<View className="flex-row items-start gap-2.5">
 			{/* a saved finding takes the rank's place */}
-			<View style={{ width: rankWidth }} className="items-center pt-0.5">
-				{resource.isBookmarked && !isBookmarkOnLine ? (
-					<Icon as={Bookmark} className="size-3.5 text-link" fill="currentColor" accessibilityLabel="Bookmarked" />
-				) : (
-					<Text
-						style={{
-							...toTypeRoleStyle("body"),
-							fontFamily: fontFamilies.display.name,
-							width: rankWidth * 2,
-							textAlign: "center",
-						}}
-						numberOfLines={1}
-						className="text-muted-foreground"
-					>
-						{topicFindingRank}
-					</Text>
-				)}
-			</View>
+			<FindingRank rank={topicFindingRank} isBookmarked={resource.isBookmarked && !isBookmarkOnLine} />
 			<View className="flex-1 gap-0.5">
 				{/* expose the details separately from the podcast and parent Topic links */}
-				<Pressable
-					ref={triggerRef}
-					accessibilityRole="button"
-					accessibilityLabel={`Details for ${title}`}
+				<FindingTitleButton
+					title={title}
+					isMuted={resource.isConsumed}
+					numberOfLines={metadata ? 2 : 1}
 					accessibilityHint="Opens Carl's notes and finding actions"
-					accessibilityState={{ expanded: isInfoOpen }}
-					hitSlop={toTouchTargetHitSlop(20)}
-					onPress={(event) => {
-						event.stopPropagation()
-						onOpen()
-					}}
-				>
-					<Text
-						style={toTypeRoleStyle(resource.isConsumed ? "body" : "label")}
-						className={cn("text-card-foreground", resource.isConsumed && "text-muted-foreground")}
-						numberOfLines={metadata ? 2 : 1}
-					>
-						{title}
-					</Text>
-				</Pressable>
+					triggerRef={triggerRef}
+					isInfoOpen={isInfoOpen}
+					onOpen={onOpen}
+				/>
 				<ResourceMetadata
 					metadata={metadata}
 					resource={resource}
@@ -103,6 +74,78 @@ export function TopicFindingSummary({
 				</ResourceMetadata>
 			</View>
 		</View>
+	)
+}
+
+/**
+ * A finding row's rank in the display font, in a column that keeps a two-digit rank inside it, or the bookmark in its
+ * place.
+ */
+export function FindingRank({ rank, isBookmarked = false }: { rank?: number | null; isBookmarked?: boolean }) {
+	const rankWidth = useFontScaledSize(16)
+	return (
+		<View style={{ width: rankWidth }} className="items-center pt-0.5">
+			{isBookmarked ? (
+				<Icon as={Bookmark} className="size-3.5 text-link" fill="currentColor" accessibilityLabel="Bookmarked" />
+			) : (
+				<Text
+					style={{
+						...toTypeRoleStyle("body"),
+						fontFamily: fontFamilies.display.name,
+						width: rankWidth * 2,
+						textAlign: "center",
+					}}
+					numberOfLines={1}
+					className="text-muted-foreground"
+				>
+					{rank}
+				</Text>
+			)}
+		</View>
+	)
+}
+
+/**
+ * A finding row's title, which opens its details sheet: bold, or muted in body type once it is read or closed.
+ */
+export function FindingTitleButton({
+	title,
+	isMuted,
+	numberOfLines,
+	accessibilityHint,
+	triggerRef,
+	isInfoOpen,
+	onOpen,
+}: {
+	title: string
+	isMuted: boolean
+	numberOfLines: number
+	accessibilityHint: string
+	triggerRef: RefObject<ComponentRef<typeof View> | null>
+	isInfoOpen: boolean
+	onOpen: () => void
+}) {
+	return (
+		<Pressable
+			ref={triggerRef}
+			accessibilityRole="button"
+			accessibilityLabel={`Details for ${title}`}
+			accessibilityHint={accessibilityHint}
+			accessibilityState={{ expanded: isInfoOpen }}
+			hitSlop={toTouchTargetHitSlop(20)}
+			onPress={(event) => {
+				event.stopPropagation()
+				onOpen()
+			}}
+		>
+			<Text
+				style={toTypeRoleStyle(isMuted ? "body" : "label")}
+				className={cn("text-card-foreground", isMuted && "text-muted-foreground")}
+				numberOfLines={numberOfLines}
+			>
+				{title}
+			</Text>
+		</Pressable>
 	)
 }
 

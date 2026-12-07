@@ -7,6 +7,7 @@ import { writePrompt } from "@carlnotes/models/prompts/write"
 import { generateText, Output } from "ai"
 import { z } from "zod"
 import { buildTopicScanContext } from "../attach"
+import { type ExaSearchResponse, searchExa } from "../exaClient"
 import { type IngestContext, type NewResource, PaidSourceError, type Source, type SourceIngester } from "./ingester"
 import { toResourceKind } from "./normalize"
 import { selectTopicMemorySearchQuery } from "./selectTopicMemorySearchQuery"
@@ -19,8 +20,6 @@ const RESULTS_PER_QUERY = 10
 const FETCH_TIMEOUT_MS = 10_000
 // the longest user-controlled context sent to the model, in characters. the limit bounds a huge context's token spend
 const MAX_CONTEXT_CHARS = 8000
-// Exa is the search provider
-const EXA_ENDPOINT = "https://api.exa.ai/search"
 
 // read the topic's context, generate queries from it, search per query, and merge the deduped Resources
 export const searchIngester: SourceIngester = async (source: Source, ingestContext?: IngestContext) => {
@@ -73,12 +72,6 @@ export const searchIngester: SourceIngester = async (source: Source, ingestConte
 	return { resources, costDollars }
 }
 
-// the shape of Exa's search response
-export type SearchResponse = {
-	results: { url?: string; title?: string | null; highlights?: string[] }[]
-	costDollars?: { total?: number }
-}
-
 // build the search prompt from search-topic.md. an empty context falls back to the topic name
 export async function buildSearchPrompt(context: string, name: string): Promise<BuiltPrompt> {
 	// the name states the subject and the prompt says what to do about it, so the name is labeled and leads
@@ -119,7 +112,7 @@ export async function generateSearchQueries({
 }
 
 // turn a search response into deduped Resources plus the dollar cost that the provider reported for the search
-export function parseResults(response: SearchResponse): { resources: NewResource[]; costDollars: number } {
+export function parseResults(response: ExaSearchResponse): { resources: NewResource[]; costDollars: number } {
 	// keep the first Resource seen per url so repeated results collapse to one
 	const resourceByUrl = new Map<string, NewResource>()
 	for (const result of response.results) {
@@ -143,9 +136,12 @@ export function parseResults(response: SearchResponse): { resources: NewResource
 }
 
 // Keep results in query order so default searches receive first credit for a shared URL.
-function toSearchResponses(outcomes: PromiseSettledResult<SearchResponse>[], costDollars: number): SearchResponse[] {
+function toSearchResponses(
+	outcomes: PromiseSettledResult<ExaSearchResponse>[],
+	costDollars: number,
+): ExaSearchResponse[] {
 	// collect the responses that succeeded and log each query that failed
-	const searchResponses: SearchResponse[] = []
+	const searchResponses: ExaSearchResponse[] = []
 	for (const outcome of outcomes) {
 		if (outcome.status === "fulfilled") {
 			searchResponses.push(outcome.value)
@@ -164,32 +160,8 @@ function toSearchResponses(outcomes: PromiseSettledResult<SearchResponse>[], cos
 /**
  * Runs one Exa search query and returns its response, throwing an error on a missing key or a failed response.
  */
-export async function runSearch(query: string): Promise<SearchResponse> {
-	// Exa requires an API key. without one this Source cannot run at all, so throw an error
-	const apiKey = Bun.env.EXA_API_KEY
-	if (!apiKey) {
-		throw new Error("EXA_API_KEY is not set")
-	}
-
-	// POST the query with the API key header, bounded by the fetch timeout
-	const response = await fetch(EXA_ENDPOINT, {
-		method: "POST",
-		headers: { "x-api-key": apiKey, "content-type": "application/json" },
-		body: JSON.stringify({
-			query,
-			numResults: RESULTS_PER_QUERY,
-			type: "auto",
-			moderation: true,
-			contents: { highlights: true },
-		}),
-		signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-	})
-
-	// a failed response throws an error. the other queries can still succeed
-	if (!response.ok) {
-		throw new Error(`exa search returned ${response.status}`)
-	}
-	return (await response.json()) as SearchResponse
+export function runSearch(query: string): Promise<ExaSearchResponse> {
+	return searchExa({ query, numResults: RESULTS_PER_QUERY, timeoutMs: FETCH_TIMEOUT_MS })
 }
 
 // expand any YouTube playlist result into its videos. Resources that are not playlists pass through unchanged

@@ -279,7 +279,7 @@ export function toLlmsTxt({
 		"## About",
 		"",
 		`- [CarlNotes](${appUrl}): the app, and the topic feed it opens on`,
-		`- [Plans](${appUrl}/plans): the free, plus, and premium tiers`,
+		`- [Plans](${appUrl}/plans): the free, plus, premium, and Enterprise tiers`,
 		"",
 		// the manual, page by page
 		"## Docs",

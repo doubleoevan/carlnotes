@@ -1,6 +1,6 @@
 // the model calls that write a Podcast Episode's script drafts, the prompts that they send,
 // and the retry that writes drafts until one passes its checks. a call returns its draft unchecked, with its cost
-import { PODCAST_EPISODE_DESCRIPTION_MAX_CHARS, PODCAST_EPISODE_TITLE_MAX_CHARS } from "@carlnotes/contracts/podcast"
+
 import { PODCAST_EPISODE_SPEAKER_NAMES } from "@carlnotes/contracts/podcastEpisodes"
 import { toSharedCommentLine } from "@carlnotes/contracts/socialText"
 import type { PodcastSharedComment } from "@carlnotes/db/sharedComments"
@@ -13,6 +13,7 @@ import { writePrompt } from "@carlnotes/models/prompts/write"
 import { generateText, NoObjectGeneratedError, Output } from "ai"
 import { toPodcastEpisodeHostsBlock } from "./podcastEpisodeHosts"
 import { type PodcastEpisodeOutline, podcastEpisodeOutlinePayload } from "./podcastEpisodeOutline"
+import { loadPodcastEpisodeOutlineBlocks, loadPodcastEpisodeSegmentBlocks } from "./podcastEpisodePromptBlocks"
 import {
 	GOODBYE_OPENING_TURNS,
 	type PodcastEpisodeFinding,
@@ -25,7 +26,7 @@ import { toSharedCommentPlacements } from "./podcastEpisodeSharedComments"
 
 // how many words a segment's prompt asks for per planned minute, below the hosts' speaking rate.
 // a model writes past a word count more often than short of it
-const PLANNED_WORDS_PER_MINUTE = 125
+export const PLANNED_WORDS_PER_MINUTE = 125
 
 // how many words of a Resource's stored content reach a prompt
 export const MAX_RESOURCE_WORDS = 1500
@@ -175,9 +176,10 @@ export async function buildOutlinePrompt({
 	rejectionReason,
 }: GeneratePodcastEpisodeOutlineOptions): Promise<BuiltPrompt> {
 	// fetch the outline template, and fill it with the Topic, the Findings, the hosts, and the limits
-	const [{ template, name, registryPrompt }, currentDayBlock] = await Promise.all([
+	const [{ template, name, registryPrompt }, currentDayBlock, outlineBlocks] = await Promise.all([
 		fetchPromptTemplate("outline-podcast-episode"),
 		loadCurrentDayContext(),
+		loadPodcastEpisodeOutlineBlocks(),
 	])
 	const prompt = writePrompt(
 		toTopicMemoryPromptTemplate(template, topicMemoryPrompt ?? ""),
@@ -192,8 +194,7 @@ export async function buildOutlinePrompt({
 			currentDayBlock,
 			topicMemoryBlock: topicMemoryPrompt ?? "",
 			maxMinutes: String(maxMinutes),
-			titleMaxChars: String(PODCAST_EPISODE_TITLE_MAX_CHARS),
-			descriptionMaxChars: String(PODCAST_EPISODE_DESCRIPTION_MAX_CHARS),
+			...outlineBlocks,
 		},
 	)
 	return { prompt, name, registryPrompt }
@@ -206,9 +207,10 @@ export async function buildSegmentPrompt(
 	generatePodcastEpisodeSegmentOptions: GeneratePodcastEpisodeSegmentOptions,
 ): Promise<BuiltPrompt> {
 	// fetch the segment template, and list the segment's own Findings
-	const [{ template, name, registryPrompt }, currentDayBlock] = await Promise.all([
+	const [{ template, name, registryPrompt }, currentDayBlock, segmentBlocks] = await Promise.all([
 		fetchPromptTemplate("write-podcast-episode-segment"),
 		loadCurrentDayContext(),
+		loadPodcastEpisodeSegmentBlocks(toGoodbyeOpeningSentence()),
 	])
 	const {
 		outline,
@@ -244,7 +246,7 @@ export async function buildSegmentPrompt(
 			topicMemoryBlock: topicMemoryPrompt ?? "",
 			segmentNumber: String(segmentIndex + 1),
 			segmentCount: String(outline.segments.length),
-			goodbyeOpening: toGoodbyeOpeningSentence(),
+			...segmentBlocks,
 		},
 	)
 	return { prompt, name, registryPrompt }
@@ -287,8 +289,11 @@ export function toFindingMaterialLines({ summary, relevanceExplanation, content 
 	]
 }
 
-// the goodbye's opening turns as the segment prompt quotes them, each named by its speaker and without end punctuation
-function toGoodbyeOpeningSentence(): string {
+/**
+ * Returns the goodbye's opening turns as a segment prompt quotes them, each named by its speaker and without end
+ * punctuation.
+ */
+export function toGoodbyeOpeningSentence(): string {
 	const quotedTurns = GOODBYE_OPENING_TURNS.map(
 		(goodbyeOpeningTurn) =>
 			`${PODCAST_EPISODE_SPEAKER_NAMES[goodbyeOpeningTurn.speaker]} saying "${toGoodbyeOpeningLine(goodbyeOpeningTurn)}"`,

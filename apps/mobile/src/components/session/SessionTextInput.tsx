@@ -1,11 +1,13 @@
 // the text fields the session forms share: a labeled field, and the email and password fields over it
 import { cn } from "@carlnotes/nightshift/classNames"
 import { FIELD_CLASS } from "@carlnotes/nightshift/field"
-import { Text, TextInput, type TextInputProps, View } from "react-native"
+import { Text, type TextInputProps, View } from "react-native"
+import { useFieldTextInput } from "@/components/primitives/feedback-input"
 import { toTypeRoleStyle } from "@/typeRoleStyles"
 
 /**
- * Shows a Nightshift text field with an optional visible label.
+ * Shows a Nightshift text field with an optional visible label. Inside a bottom sheet it draws the sheet's own input,
+ * which the sheet lifts above the keyboard.
  */
 export function SessionTextInput({
 	label,
@@ -15,6 +17,7 @@ export function SessionTextInput({
 	multiline,
 	...textInputProps
 }: { label: string; isLabelVisible?: boolean } & TextInputProps) {
+	const FieldInput = useFieldTextInput()
 	return (
 		<View className="gap-1">
 			{isLabelVisible && (
@@ -22,7 +25,7 @@ export function SessionTextInput({
 					{label}
 				</Text>
 			)}
-			<TextInput
+			<FieldInput
 				accessibilityLabel={label}
 				className={cn(FIELD_CLASS, "min-h-11 rounded-md border px-3 text-foreground", multiline && "py-2", className)}
 				style={[toTypeRoleStyle("body"), style]}

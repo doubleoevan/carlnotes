@@ -29,7 +29,8 @@ import { TOPIC_VIDEO_RENDER_VERSION } from "./topicVideoRows"
 import * as videoFilm from "./videoFilm"
 
 // a published podcast episode's row, in the column order the film's read selects: topic, owner, status, title,
-// season, number, audio key, script, its image hash, its topic's name, and its topic's image hash
+// season, number, audio key, script, its image hash, its topic's name, its topic's image hash, its film's image hash,
+// its kind, and its inspection visuals
 const PUBLISHED_PODCAST_EPISODE_ROW = [
 	"topic-1",
 	"owner-1",
@@ -41,6 +42,9 @@ const PUBLISHED_PODCAST_EPISODE_ROW = [
 	null,
 	null,
 	"AI Agents",
+	null,
+	null,
+	"scan",
 	null,
 ]
 
@@ -218,7 +222,7 @@ test("a failed re-render leaves the film row unchanged and deletes its uploads",
 // no attempt could finish a removed podcast episode's film, so the render ends as a skip instead of a failure
 test("a render that stops after its podcast episode was removed is skipped, and uploads nothing", async () => {
 	// the podcast episode is removed while the film's files render, and the removal stops the render
-	const sentQueries = stubRenderReads(null, "removed")
+	const sentQueries = stubRenderReads(null, { podcastEpisodeStatus: "removed" })
 	const { upload } = stubRenderSteps()
 	const removal = new AbortController()
 	spyOn(videoFilm, "writeVideoFilm").mockImplementation(async () => {

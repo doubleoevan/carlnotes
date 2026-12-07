@@ -6,9 +6,10 @@ import { restoreConnectionPool, stubConnectionPool, toTableRow } from "@carlnote
 import { topics } from "@carlnotes/db/schema/topics"
 import * as meanVectors from "@carlnotes/pipeline/meanVectors"
 import * as publishedUncheckedImages from "@carlnotes/pipeline/publishedUncheckedImages"
+import { saveTopicVectorsOnVisibilityChange } from "@carlnotes/pipeline/topicIndexing"
 import * as monitoring from "@carlnotes/server/monitoring"
 import * as authorization from "../authorization"
-import { saveTopicVectorsOnVisibilityChange, updateTopic } from "./saveTopic"
+import { updateTopic } from "./saveTopic"
 import * as saveTopicGate from "./saveTopicGate"
 
 // put the pool and every spy back after each test

@@ -1,56 +1,53 @@
-import { PODCAST_NAME } from "@carlnotes/contracts/podcastEpisodes"
 import { toTopicPath } from "@carlnotes/contracts/seo"
 import { toCountLabel } from "@carlnotes/contracts/text"
 import type { TopicDetails, TopicResponse } from "@carlnotes/contracts/topics"
-import { MAX_TOPIC_SOURCES } from "@carlnotes/contracts/topics"
+import { InspectionRepositoryLine } from "@carlnotes/core/components/InspectionRepositoryLine"
 import {
 	TopicVideoInfoSection,
 	type TopicVideoInfoSectionElements,
 } from "@carlnotes/core/components/TopicVideoInfoSection"
+import { TOPIC_NOTE_UNAVAILABLE_TEXT, useTopicPopup } from "@carlnotes/core/hooks/useTopicNote"
+import {
+	isInspectionTopic,
+	toTopicInfoTitle,
+	toTopicOwnerLabel,
+	toTopicRepositoryLine,
+} from "@carlnotes/core/lib/inspectionTopicPage"
+import { toDollarLabel } from "@carlnotes/core/lib/labels"
+import { toTopicPodcastName } from "@carlnotes/core/lib/podcastEpisodeCopy"
 import { toTopicFindingUrls } from "@carlnotes/core/lib/topicScanRecap"
-import { toTopicSourceRows } from "@carlnotes/core/lib/topicSources"
 import { cn } from "@carlnotes/nightshift/classNames"
-import { AudioLines, Diamond, Download, ExternalLink, Globe, Link, Lock, Mail, Plug, Puzzle, Rss } from "lucide-react"
+import { Download, ExternalLink, Globe, Lock, Mail } from "lucide-react"
 import type * as React from "react"
+import { CoffeeLoading } from "@/components/branding/CoffeeLoading"
 import { AnchorLink } from "@/components/common/AnchorLink"
-import { BrandIcon } from "@/components/common/BrandIcon"
 import { ScrollBox } from "@/components/common/ScrollBox"
-import { UserProfileLink } from "@/components/common/UserProfileLink"
+import { InspectionReportCardInfoSection } from "@/components/inspection/InspectionReportCard"
+import { INSPECTION_REPOSITORY_LINE_ELEMENTS } from "@/components/inspection/InspectionRepositoryLine"
 import { PodcastEpisodeRow } from "@/components/podcast/PodcastEpisodeRow"
 import { PodcastEpisodeVideoButton } from "@/components/podcast/PodcastEpisodeVideoButton"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/primitives/tooltip"
 import { TOPIC_IMAGE_FRAME_CLASS } from "@/components/primitives/topic-image"
 import { ShareTopic } from "@/components/share/ShareTopic"
 import { ReactionRow } from "@/components/social/ReactionRow"
-import { MENU_BUTTON_CLASS, POPOVER_HEADING_CLASS } from "@/lib/styleClasses"
+import {
+	INFO_CARD_SECTIONS_CLASS,
+	INFO_SECTION_PAIR_CLASS,
+	INFO_SECTION_PAIR_END_CLASS,
+	MENU_BUTTON_CLASS,
+	POPOVER_HEADING_CLASS,
+} from "@/lib/styleClasses"
 import { useIsSignedIn } from "@/providers/TopicFeedProvider"
+import { TopicByline } from "./TopicByline"
 import { TopicImageLink } from "./TopicImageLink"
 import { TopicInfoSection as InfoSection } from "./TopicInfoSection"
-import { TopicPersonalSourcesSection } from "./TopicPersonalSourcesSection"
 import { TopicScanFailure } from "./TopicScanFailure"
 import { TopicScanNoteSection } from "./TopicScanNoteSection"
 import { type AllowedScanNoteUrls, SafeNoteText } from "./TopicScanRecap"
+import { TopicSourcesSection } from "./TopicSourcesSection"
 
-// each source's icon, keyed by the label the line renders. a default source is keyed by its own label instead of its kind
-const SOURCE_ICON: Record<string, SourceIcon> = {
-	web: Globe,
-	url: Link,
-	rss: Rss,
-	podcast: AudioLines,
-	composio: Plug,
-	plugin: Puzzle,
-	// the four that are somebody's brand use that brand's own logo
-	reddit: (props) => <BrandIcon brand="reddit" {...props} />,
-	youtube: (props) => <BrandIcon brand="youtube" {...props} />,
-	x: (props) => <BrandIcon brand="x" {...props} />,
-	bluesky: (props) => <BrandIcon brand="bluesky" {...props} />,
-}
-
-// a source's icon is either a lucide icon or one of the brand logos, and both take just a class
-type SourceIcon = (props: { className?: string }) => React.ReactNode
-
-// the card variant includes the full topic response for its scan history
-type TopicInfoProps = { personalSources?: React.ReactNode } & (
+// the card variant includes the full topic response for its scan history. an inspection Topic's Clipboard card puts
+// its own sections under the owner
+type TopicInfoProps = { personalSources?: React.ReactNode; clipboard?: React.ReactNode } & (
 	| { topic: TopicDetails; isCard?: false; onMakeTopicPublic?: undefined }
 	| { topic: TopicResponse; isCard: true; onMakeTopicPublic?: () => void }
 )
@@ -79,17 +76,42 @@ const TOPIC_VIDEO_INFO_SECTION_ELEMENTS: TopicVideoInfoSectionElements = {
 	VideoButton: PodcastEpisodeVideoButton,
 }
 
+// Mount the page read inside the open popover, never on every row in the feed.
+export function TopicPopupContent({ topic }: { topic: TopicDetails }) {
+	const popup = useTopicPopup(topic)
+	if (popup.topic) {
+		return <TopicInfo topic={popup.topic} />
+	}
+	return popup.isUnavailable ? (
+		<p className="text-muted-foreground text-sm">{TOPIC_NOTE_UNAVAILABLE_TEXT}</p>
+	) : (
+		<CoffeeLoading className="min-h-24 text-base" />
+	)
+}
+
 /**
  * The topic info content shared by the homepage popovers and the topic page card, isCard is used to distinguish the info variant
  */
 export function TopicInfo(props: TopicInfoProps) {
-	// the topic, and whether anyone is signed in to react to it
 	const { topic } = props
 	const isSignedIn = useIsSignedIn()
+	const isInspection = isInspectionTopic(topic)
+
+	// an inspection Topic's Clipboard card: the owner, then its own sections, with dashed lines between them and no
+	// counts
+	if (props.clipboard) {
+		return (
+			<div className={INFO_CARD_SECTIONS_CLASS}>
+				<TopicOwnerSection {...props} />
+				{props.clipboard}
+			</div>
+		)
+	}
 	return (
 		<>
-			{/* the card gets its own header from the accordion wrapping it, so this title is popover-only */}
-			{!props.isCard && <h2 className={POPOVER_HEADING_CLASS}>Topic roast</h2>}
+			{/* the card gets its own header from the accordion wrapping it, so this title is popover-only. an inspection
+			    Topic's reads as its kind's inspection */}
+			{!props.isCard && <h2 className={POPOVER_HEADING_CLASS}>{toTopicInfoTitle(topic)}</h2>}
 			{/* the sections run together, with a dashed separator above the popover's visibility and the closing row */}
 			<div>
 				{/* a failed newest scan is stated plainly, so a topic whose sources are dead doesn't read as one that
@@ -97,29 +119,7 @@ export function TopicInfo(props: TopicInfoProps) {
 				{props.isCard && <FailedBrewSection scans={props.topic.scans} />}
 
 				{/* who owns this topic */}
-				{topic.owner && (
-					<InfoSection label="Carl's Barista">
-						{/* the popover's reactions right after the barista, as on the topic page */}
-						<div className="flex items-center justify-between gap-3">
-							<div className="flex min-w-0 flex-wrap items-center gap-x-3">
-								<UserProfileLink user={topic.owner} />
-								{!props.isCard && (
-									<ReactionRow
-										target={{ kind: "topic", id: topic.id }}
-										summary={topic.reactions}
-										isSignedIn={isSignedIn}
-									/>
-								)}
-							</div>
-							<ShareTopic
-								topic={topic}
-								// the card is already bg-card, so the button takes the muted surface to stand off it
-								className={cn(MENU_BUTTON_CLASS, "bg-muted hover:bg-accent")}
-								onMakeTopicPublic={props.onMakeTopicPublic}
-							/>
-						</div>
-					</InfoSection>
-				)}
+				<TopicOwnerSection {...props} />
 
 				{/* the topic's image at full width, in the popover only. it is the popover's one link to the topic's page */}
 				{!props.isCard && (
@@ -145,7 +145,7 @@ export function TopicInfo(props: TopicInfoProps) {
 
 				{/* the latest podcast episode's row, in the popover only */}
 				{!props.isCard && topic.latestPodcastEpisode?.pagePath && (
-					<InfoSection label={PODCAST_NAME}>
+					<InfoSection label={toTopicPodcastName(topic)}>
 						<ul>
 							<PodcastEpisodeRow
 								podcastEpisode={topic.latestPodcastEpisode}
@@ -158,11 +158,11 @@ export function TopicInfo(props: TopicInfoProps) {
 					</InfoSection>
 				)}
 
-				{/* the topic prompt, through the same sanitized subset the recap uses.
-				    a url the owner typed can only become a link if the scan kept it as a finding */}
-				<InfoSection label="Carl's Prompt">
-					<TopicPrompt prompt={topic.prompt} allowedUrls={toTopicFindingUrls(topic)} />
-				</InfoSection>
+				{/* an inspection Topic's report card, in the popover only */}
+				{!props.isCard && isInspection && <InspectionReportCardInfoSection topic={topic} />}
+
+				{/* the topic prompt, which an inspection Topic has none of */}
+				<TopicPromptSection topic={topic} />
 
 				{/* the card keeps the opening control above the clipped Topic Findings */}
 				<TopicScanNoteSection topic={topic} isCard={Boolean(props.isCard)} isSignedIn={isSignedIn} />
@@ -178,15 +178,77 @@ export function TopicInfo(props: TopicInfoProps) {
 					</InfoSection>
 				)}
 
-				{/* the topic sources are only in the popover */}
-				{!props.isCard && (
+				{/* the topic sources are only in the popover, and an inspection Topic has none */}
+				{!props.isCard && !isInspection && (
 					<TopicSourcesSection sources={topic.sources} topic={topic} personalSources={props.personalSources} />
 				)}
 
-				{/* the popover's visibility, then the team and follower counts */}
+				{/* the popover's visibility, then the team and follower counts, or an inspection Topic's visibility and cost */}
 				<TopicInfoFooter {...props} />
 			</div>
 		</>
+	)
+}
+
+// The popup shows the inspection repository above the owner and reactions. The page card omits the repository.
+function TopicOwnerSection(props: TopicInfoProps) {
+	const { topic } = props
+	const isSignedIn = useIsSignedIn()
+	const topicRepository = props.isCard ? null : toTopicRepositoryLine(topic)
+	if (!topic.owner) {
+		return null
+	}
+	return (
+		<InfoSection label={toTopicOwnerLabel(topic)} className={topicRepository ? "@container" : undefined}>
+			{/* Share sits beside the repository, then beside the owner, then alone at the left. */}
+			<div
+				className={cn(
+					"flex items-center justify-between gap-x-3 gap-y-1",
+					topicRepository && "flex-wrap @md:items-start",
+				)}
+			>
+				<div
+					className={topicRepository ? "contents @md:flex @md:min-w-0 @md:flex-1 @md:flex-col @md:gap-1" : "min-w-0"}
+				>
+					{topicRepository && (
+						<div className="w-full">
+							<InspectionRepositoryLine
+								topicRepository={topicRepository}
+								elements={INSPECTION_REPOSITORY_LINE_ELEMENTS}
+							/>
+						</div>
+					)}
+					<div className="flex min-w-0 flex-wrap items-center gap-x-3">
+						<TopicByline
+							topic={{ owner: topic.owner, teamLink: null, topicRepository: toTopicRepositoryLine(topic) }}
+							label=""
+						/>
+						{!props.isCard && (
+							<ReactionRow target={{ kind: "topic", id: topic.id }} summary={topic.reactions} isSignedIn={isSignedIn} />
+						)}
+					</div>
+				</div>
+				<ShareTopic
+					topic={topic}
+					// the card is already bg-card, so the button takes the muted surface to stand off it
+					className={cn(MENU_BUTTON_CLASS, "bg-muted hover:bg-accent")}
+					onMakeTopicPublic={props.onMakeTopicPublic}
+				/>
+			</div>
+		</InfoSection>
+	)
+}
+
+// the topic prompt, through the same sanitized subset the recap uses. a url the owner typed can only become a link if
+// the scan kept it as a finding. an inspection Topic has no prompt, so it shows no row
+function TopicPromptSection({ topic }: { topic: TopicDetails }) {
+	if (isInspectionTopic(topic)) {
+		return null
+	}
+	return (
+		<InfoSection label="Carl's Prompt">
+			<TopicPrompt prompt={topic.prompt} allowedUrls={toTopicFindingUrls(topic)} />
+		</InfoSection>
 	)
 }
 
@@ -273,9 +335,18 @@ function AttachmentPill({
 }
 
 // the end of the topic info. the popover's visibility for a topic that is not public,
-// then the closing row, each under a dashed separator
+// then the closing row, each under a dashed separator. an inspection Topic's popover ends on its visibility and the
+// month's cost instead, as its Clipboard card does, with no counts
 function TopicInfoFooter(props: TopicInfoProps) {
 	const { topic } = props
+	if (!props.isCard && isInspectionTopic(topic)) {
+		return (
+			<>
+				<div className={DASHED_SEPARATOR_CLASS} />
+				<TopicVisibilityCostRow topic={topic} />
+			</>
+		)
+	}
 	return (
 		<>
 			{/* who may see the topic, in the popover of a topic that is not public */}
@@ -295,6 +366,25 @@ function TopicInfoFooter(props: TopicInfoProps) {
 				<span>{toCountLabel(topic.subscriberCount, "follower")}</span>
 			</div>
 		</>
+	)
+}
+
+/**
+ * The topic's visibility at the left and, for its owner or an admin, the month's cost at the right, in an inspection
+ * Topic's Clipboard card and info popover.
+ */
+export function TopicVisibilityCostRow({ topic }: { topic: Pick<TopicDetails, "visibility" | "monthCostDollars"> }) {
+	return (
+		<div className={INFO_SECTION_PAIR_CLASS}>
+			<InfoSection label="Visibility" className="py-0">
+				<TopicVisibility visibility={topic.visibility} />
+			</InfoSection>
+			{topic.monthCostDollars !== null && (
+				<InfoSection label="Cost this month" className={INFO_SECTION_PAIR_END_CLASS}>
+					{toDollarLabel(topic.monthCostDollars)}
+				</InfoSection>
+			)}
+		</div>
 	)
 }
 
@@ -322,76 +412,4 @@ export function TopicPrompt({ prompt, allowedUrls }: { prompt: string | null; al
 	// a short prompt reads as its own paragraph. only a long one earns the box's border and scrollbar
 	const promptText = <SafeNoteText note={prompt} allowedUrls={allowedUrls} />
 	return prompt.length > SCROLLING_PROMPT_CHARS ? <ScrollBox>{promptText}</ScrollBox> : promptText
-}
-
-// the sources section: a line per default source first, then one line per custom source
-export function TopicSourcesSection({
-	sources,
-	topic,
-	personalSources,
-	isCard = false,
-}: {
-	sources: TopicDetails["sources"]
-	topic?: TopicDetails
-	personalSources?: React.ReactNode
-	isCard?: boolean
-}) {
-	return (
-		<>
-			<InfoSection label={`Sources · ${sources.length} of ${MAX_TOPIC_SOURCES}`}>
-				<div className="space-y-1">
-					{toTopicSourceRows(sources).map((source) => (
-						<TopicSource key={source.id} {...source} />
-					))}
-				</div>
-			</InfoSection>
-			{personalSources ??
-				(topic && (
-					<TopicPersonalSourcesSection
-						topic={topic}
-						className={
-							isCard
-								? "border-b border-dashed border-separator-strong"
-								: "border-t border-dashed border-separator-strong"
-						}
-					/>
-				))}
-		</>
-	)
-}
-
-// one line in the sources section
-function TopicSource({
-	sourceKind,
-	summary,
-	isMuted,
-	screeningMessage,
-}: {
-	sourceKind: string
-	summary: string
-	isMuted?: boolean
-	screeningMessage?: string | null
-}) {
-	// a source kind with no icon of its own still gets a neutral marker
-	const SourceIcon = SOURCE_ICON[sourceKind] ?? Diamond
-	return (
-		<div
-			className={cn("flex min-w-0 items-baseline gap-1.5", (isMuted || screeningMessage) && "text-muted-foreground")}
-		>
-			{/* an svg has no baseline of its own, so it aligns by its box bottom and sits high.
-			    the nudge drops it down to the text */}
-			<SourceIcon aria-hidden="true" className="text-muted-foreground size-3.5 shrink-0 translate-y-0.5" />
-			<Tooltip>
-				<TooltipTrigger asChild>
-					<span className="min-w-0 truncate">
-						{sourceKind}
-						{summary && <span className="text-muted-foreground"> — {summary}</span>}
-						{screeningMessage && <span className="text-muted-foreground"> · {screeningMessage}</span>}
-					</span>
-				</TooltipTrigger>
-				{/* the whole summary, since the row cuts a long url short. hover only, as touch has no hover */}
-				{summary && <TooltipContent className="max-w-72 wrap-anywhere">{summary}</TooltipContent>}
-			</Tooltip>
-		</div>
-	)
 }

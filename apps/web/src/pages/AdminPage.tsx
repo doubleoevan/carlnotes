@@ -1,8 +1,16 @@
 import { authClient } from "@carlnotes/client/authClient"
-import { fetchAdminConsole } from "@carlnotes/client/billingClient"
+import { fetchAdminConsole, fetchFixPromptModelRecommendations } from "@carlnotes/client/billingClient"
 import { fetchAdminReports } from "@carlnotes/client/reportClient"
-import type { AdminConsoleResponse, AdminTeamRow, AdminTotals, AdminUserRow } from "@carlnotes/contracts/admin"
+import type {
+	AdminConsoleResponse,
+	AdminInspectionWeekRow,
+	AdminTeamRow,
+	AdminTotals,
+	AdminUserRow,
+} from "@carlnotes/contracts/admin"
 import { plans } from "@carlnotes/contracts/enums"
+import type { FixPromptModelRecommendationRow } from "@carlnotes/contracts/fixPrompts"
+import { PLAN_NAMES } from "@carlnotes/contracts/plans"
 import { type ProfileIdentity, toSessionProfileIdentity } from "@carlnotes/contracts/profiles"
 import type { AdminReport } from "@carlnotes/contracts/reports"
 import { toBytesLabel, toCentsLabel, toSectionCountLabel } from "@carlnotes/core/lib/labels"
@@ -10,7 +18,10 @@ import { setOpenReportCount } from "@carlnotes/core/stores/openReportStore"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { Settings, ShieldUser } from "lucide-react"
 import { type ReactNode, useCallback, useEffect, useState } from "react"
+import { toast } from "sonner"
 import { DailySpendCutoffsCard } from "@/components/admin/DailySpendCutoffsCard"
+import { FixPromptModelRecommendationsCard } from "@/components/admin/FixPromptModelRecommendationsCard"
+import { InspectionWeeksTable } from "@/components/admin/InspectionWeeksTable"
 import { ManageAdminsModal } from "@/components/admin/ManageAdminsModal"
 import { MobileMinimumVersionsCard } from "@/components/admin/MobileMinimumVersionsCard"
 import { CoffeeLoading } from "@/components/branding/CoffeeLoading"
@@ -48,7 +59,18 @@ export function AdminPage() {
 	const [reports, setReports] = useState<AdminReport[]>([])
 	const focusedReportId = useSearchParams().get("report")
 
-	// load the console payload and the open reports, and again after each inline edit or resolution
+	// the Fix Prompt model recommendations, null until they load
+	const [modelRecommendations, setModelRecommendations] = useState<FixPromptModelRecommendationRow[] | null>(null)
+
+	// load the model recommendations, and again after each add, save, or delete of one
+	const loadModelRecommendations = useCallback(() => {
+		fetchFixPromptModelRecommendations()
+			.then(setModelRecommendations)
+			.catch(() => toast.error("Couldn't load the Fix Prompt model recommendations."))
+	}, [])
+
+	// load the console payload, the open reports, and the model recommendations, and again after each inline edit or
+	// resolution
 	const loadConsole = useCallback(() => {
 		fetchAdminConsole()
 			.then(setAdminConsole)
@@ -59,7 +81,8 @@ export function AdminPage() {
 				setOpenReportCount(openReports.length)
 			})
 			.catch(() => setReports([]))
-	}, [])
+		loadModelRecommendations()
+	}, [loadModelRecommendations])
 
 	useEffect(() => {
 		if (session) {
@@ -113,7 +136,7 @@ export function AdminPage() {
 					onToggleAdminBlockedUsers={() => setIsShowingAdminBlockedUsers((isShowing) => !isShowing)}
 				/>
 				{/* the sections as accordions */}
-				<Accordion type="multiple" defaultValue={["reports", "users", "teams", "limits", "mobile"]} className="mt-4">
+				<Accordion type="multiple" defaultValue={["reports", "users", "teams"]} className="mt-4">
 					{/* the open reports, resolved from here */}
 					<AccordionSection value="reports" title="Reports" countLabel={toSectionCountLabel(reports.length, "report")}>
 						<AdminReportsTable reports={reports} focusedReportId={focusedReportId} onResolved={loadConsole} />
@@ -135,6 +158,25 @@ export function AdminPage() {
 						countLabel={toLimitsSectionCountLabel(adminConsole.dailySpendCutoffs.cutoffs.length)}
 					>
 						<DailySpendCutoffsCard dailySpendCutoffs={adminConsole.dailySpendCutoffs} onSaved={loadConsole} />
+					</AccordionSection>
+					{/* weekly inspection totals and the model settings for each fix size */}
+					<AccordionSection
+						value="inspections"
+						title="Inspections"
+						countLabel={toSectionCountLabel(toInspectionCount(adminConsole.inspectionWeeks), "inspection")}
+					>
+						<InspectionWeeksTable inspectionWeeks={adminConsole.inspectionWeeks} />
+					</AccordionSection>
+					<AccordionSection
+						value="inspectionRecommendations"
+						title="Inspection Recommendations"
+						countLabel={toSectionCountLabel(modelRecommendations?.length, "recommendation")}
+					>
+						{modelRecommendations ? (
+							<FixPromptModelRecommendationsCard rows={modelRecommendations} onSaved={loadModelRecommendations} />
+						) : (
+							<CoffeeLoading />
+						)}
 					</AccordionSection>
 					{/* mobile app minimum versions */}
 					<AccordionSection value="mobile" title="Mobile apps">
@@ -228,6 +270,14 @@ function toLimitsSectionCountLabel(cutoffCount: number): string {
 	return [toSectionCountLabel(cutoffCount, "cutoff"), "1 limit", "1 alert", "4 permissions"].join(" · ")
 }
 
+// the Inspections started across the section's weeks
+function toInspectionCount(inspectionWeeks: AdminInspectionWeekRow[]): number {
+	return inspectionWeeks.reduce(
+		(inspectionCount, inspectionWeek) => inspectionCount + inspectionWeek.inspectionCount,
+		0,
+	)
+}
+
 // a card counting something per plan, one row per plan in order
 function PlanCountCard({ label, counts }: { label: string; counts: number[] }) {
 	return (
@@ -236,7 +286,7 @@ function PlanCountCard({ label, counts }: { label: string; counts: number[] }) {
 			<div className="mt-1 space-y-0.5 text-sm">
 				{plans.map((plan, index) => (
 					<div key={plan} className="flex justify-between gap-2">
-						<span className="capitalize">{plan}</span>
+						<span>{PLAN_NAMES[plan]}</span>
 						<span className="font-semibold">{counts[index] ?? 0}</span>
 					</div>
 				))}

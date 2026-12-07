@@ -17,6 +17,7 @@ const ELEMENTS: PodcastEpisodeCardElements = {
 	Details: () => null,
 	PlayButton: () => null,
 	VideoButton: () => null,
+	Workspaces: () => null,
 	Reactions: () => null,
 } as unknown as PodcastEpisodeCardElements
 

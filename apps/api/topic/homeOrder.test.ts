@@ -2,9 +2,9 @@
 // featured items, and a new position moves the topic and clears the home's caches
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { ADMIN_USER_ACCESS_ROW, restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import * as feedCaches from "@carlnotes/db/topicFeedCaches"
 import * as edgeCache from "../edgeCache"
 import { toSignedInApp } from "../testSession"
-import * as feedCaches from "./feedCaches"
 import { homeOrderRoute } from "./homeOrder"
 
 // put the connection pool and the spies back after each test

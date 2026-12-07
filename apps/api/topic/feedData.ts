@@ -11,6 +11,7 @@ import { and, count, desc, eq, gte, inArray, lte, sql } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
 import { memberTopicIds, subscribedTopicIds } from "../authorization"
 import { loadTopicChatMentions } from "../chat/mentions"
+import { toInspectionCostSince } from "../inspection/inspectionMonthCost"
 import { loadLatestPodcastEpisodes } from "../podcast/latestPodcastEpisodes"
 import {
 	TOPIC_FINDING_COLUMNS,
@@ -221,15 +222,18 @@ export async function loadLastSucceededScanRows(
 		.where(inArray(topics.id, topicIds))
 }
 
-// this month's scan spend per topic
-async function loadMonthCostRows(
-	topicIds: string[],
-): Promise<(Pick<typeof scans.$inferSelect, "topicId"> & { monthCost: string })[]> {
+// this month's spend per topic: its scans', and an inspection topic's Inspections'
+async function loadMonthCostRows(topicIds: string[]): Promise<{ topicId: string; monthCost: string }[]> {
+	const monthStart = startOfUtcMonth(new Date())
+	const scanMonthCost = sql<string>`(select coalesce(sum(${scans.cost}), 0) from ${scans}
+		where ${and(eq(scans.topicId, topics.id), gte(scans.startedAt, monthStart))})`
 	return db
-		.select({ topicId: scans.topicId, monthCost: sql<string>`coalesce(sum(${scans.cost}), 0)` })
-		.from(scans)
-		.where(and(inArray(scans.topicId, topicIds), gte(scans.startedAt, startOfUtcMonth(new Date()))))
-		.groupBy(scans.topicId)
+		.select({
+			topicId: topics.id,
+			monthCost: sql<string>`${scanMonthCost} + ${toInspectionCostSince(topics.id, monthStart)}`,
+		})
+		.from(topics)
+		.where(inArray(topics.id, topicIds))
 }
 
 // a topic's owner: the topic's id, the user's id, and what the avatar draws from

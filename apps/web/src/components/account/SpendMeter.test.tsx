@@ -1,6 +1,7 @@
 // spend meter tests: the cutoffs that share a circle, the status line under the bar, and the rendered circles and list
 import { expect, test } from "bun:test"
 import { type MonthlyBudgetCutoff, PURCHASE_COPY } from "@carlnotes/contracts/plans"
+import { SPEND_METER_STORY_INSPECTION_ACTIVITY } from "@carlnotes/core/lib/spendMeterStoryFixtures"
 import { renderToString } from "react-dom/server"
 import { SpendMeter, toCutoffMarkers, toSpendMeterStatusLine } from "./SpendMeter"
 
@@ -73,6 +74,7 @@ function renderSpendMeter(
 			scanSpendCents={scanSpendCents}
 			chatSpendCents={0}
 			podcastEpisodeSpendCents={0}
+			inspectionSpendCents={0}
 			budgetCents={300}
 			monthlyBudgetCutoffs={monthlyBudgetCutoffs}
 			isReadOnly={isReadOnly}
@@ -123,4 +125,19 @@ test("a read-only meter shows no upgrade link once the budget is spent", () => {
 	const html = renderSpendMeter(300, FREE_CUTOFFS, true)
 	expect(html).toContain("100%")
 	expect(html).not.toContain(PURCHASE_COPY.pickUpSomeCoffee)
+})
+
+// an Enterprise month with $23.80 of inspection spend, whose reserve lowered both inspection cutoffs to 79%
+test("the bar shows the Inspections segment and dashes the circle that the reserve lowered", () => {
+	const html = renderToString(<SpendMeter {...SPEND_METER_STORY_INSPECTION_ACTIVITY} />)
+
+	// the segment in its own color on the bar and in the legend, with its amount
+	expect(html.match(/bg-spend-inspection/g)).toHaveLength(2)
+	expect(html).toContain("Inspections $23.80")
+
+	// the lowered circle at 79% has a dashed edge, and the circles at the plan's fixed shares do not
+	const cutoffCircles = toCutoffCircles(html)
+	const loweredCircle = cutoffCircles.find(({ percentLabel }) => percentLabel === "79%")
+	expect(loweredCircle?.className).toContain("border-dashed")
+	expect(cutoffCircles.filter(({ className }) => className.includes("border-dashed"))).toHaveLength(1)
 })

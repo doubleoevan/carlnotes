@@ -5,7 +5,12 @@ import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { restoreConnectionPool, type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import {
+	restoreConnectionPool,
+	type SentQuery,
+	stubConnectionPool,
+	toStoredJson,
+} from "@carlnotes/db/connectionPoolStub"
 import * as store from "@carlnotes/db/store"
 import * as litellm from "@carlnotes/models/litellm"
 import * as speech from "@carlnotes/models/speech"
@@ -213,7 +218,7 @@ function stubChapterRecording(
 	storedByteSize: number | null,
 ): { sentQueries: SentQuery[]; recordSpeechSpy: ReturnType<typeof spyOn>; uploadSpy: ReturnType<typeof spyOn> } {
 	const sentQueries = stubConnectionPool(({ text }) =>
-		text.includes('select "status", "script" from "episodes"') ? [[status, CHAPTER_SCRIPT]] : [],
+		text.includes('select "status", "script" from "episodes"') ? [[status, toStoredJson(CHAPTER_SCRIPT)]] : [],
 	)
 	spyOn(store, "loadStoredObjectByteSize").mockResolvedValue(storedByteSize)
 	spyOn(litellm, "loadOrProvisionUserLiteLLMKey").mockResolvedValue("owner-1-key")

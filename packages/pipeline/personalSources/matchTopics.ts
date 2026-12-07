@@ -7,7 +7,7 @@ import { EMBED_DIMENSIONS } from "@carlnotes/db/schema/scans"
 import { teams } from "@carlnotes/db/schema/teams"
 import { attachments, topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
-import { toEditableTopicFilter } from "@carlnotes/db/topicPermissions"
+import { toPersonalSourcesTopicFilter } from "@carlnotes/db/topicPermissions"
 import { embedPrivateVectors } from "@carlnotes/models/models"
 import { appUrl } from "@carlnotes/server/appUrl"
 import { cosineSimilarity } from "ai"
@@ -208,7 +208,7 @@ async function loadCandidatePage(
 		.leftJoin(teams, eq(teams.id, topics.teamId))
 		.where(
 			and(
-				toEditableTopicFilter(userId),
+				toPersonalSourcesTopicFilter(userId),
 				search,
 				afterId ? gt(topics.id, afterId) : undefined,
 				topicIds ? inArray(topics.id, topicIds) : undefined,

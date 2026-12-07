@@ -1,6 +1,6 @@
 import { authClient } from "@carlnotes/client/authClient"
 import { sendDeleteAccount } from "@carlnotes/client/profileClient"
-import { type BillingProvider, PURCHASE_COPY } from "@carlnotes/contracts/plans"
+import { type BillingProvider, PURCHASE_COPY, toPlanName } from "@carlnotes/contracts/plans"
 import { SITE_URL } from "@carlnotes/contracts/site"
 import { STORE_NAMES } from "@carlnotes/contracts/storeBilling"
 import {
@@ -11,7 +11,6 @@ import {
 } from "@carlnotes/core/components/AccountFields"
 import { NotificationsSection } from "@carlnotes/core/components/NotificationsSection"
 import { UserBlocksSection } from "@carlnotes/core/components/UserBlocksSection"
-import { capitalize } from "@carlnotes/core/lib/labels"
 import { CLOSE_ACCOUNT_CONFIRMATION, REQUEST_FAILED_TEXT, toCloseAccountCopy } from "@carlnotes/core/lib/sessionCopy"
 import { PLAN_MANAGEMENT_LABELS } from "@carlnotes/core/lib/storefrontPurchaseRules"
 import { USER_BLOCKS_SECTION } from "@carlnotes/core/lib/userBlocks"
@@ -111,7 +110,7 @@ export function RestorePurchasesSection() {
 			applyStoreBilling(billing)
 			Alert.alert(
 				PURCHASE_COPY.restorePurchases,
-				isRestored ? `Your ${capitalize(billing.plan)} plan is restored.` : "No plan was found to restore.",
+				isRestored ? `Your ${toPlanName(billing.plan)} plan is restored.` : "No plan was found to restore.",
 			)
 		} catch (error) {
 			console.error("store restore failed", error)

@@ -8,7 +8,7 @@ Generate a migration from the Drizzle schema, then apply it:
 bun run db:generate   # write a migration from the packages/db/schema files (offline, no doppler)
 bun run db:migrate    # apply pending migrations (packages/db/migrate.ts, the same one-shot script the deploy job runs)
 bun run db:seed       # creates the dev demo user and a user per plan using a real signup, then loads idempotent stub data (rejects an attempt to run it outside of the dev config)
-bun run litellm:restart # reload litellm-config.yaml. the file is bind-mounted, so a restart picks up an edit with no rebuild
+bun run litellm:restart # recreate the proxy's container, so it reads litellm-config.yaml and its keys from Doppler again
 ```
 
 `db:seed` signs up a real dev account (`DEV_USER_EMAIL` / `DEV_USER_PASSWORD` in `.env.example`) through Better Auth, so
@@ -85,6 +85,35 @@ the same way. If `SENTRY_DSN` or `POSTHOG_API_KEY` is not set, that service is o
 visitor's search on the MCP server is optional too. `bun run carl-up` creates a budgeted `LITELLM_PUBLIC_KEY` for it.
 Without one, the search returns a message that it needs an account, and every other tool still works.
 
+## Health Code Inspections
+
+Inspections call the `health-inspection-*` LiteLLM aliases, and inspection podcast episode scripts call
+`code-inspection-model`, so they need `CODE_INSPECTION_API_KEY`, a dedicated Anthropic key, on the LiteLLM service.
+Docker Compose passes it to the local proxy and starts the proxy with no `ANTHROPIC_API_KEY`, so LiteLLM has no other
+key to fall back to. The app and the worker never read it. Without it, every inspection call fails with a line that
+names `CODE_INSPECTION_API_KEY`, and the rest of the app works. A Fix Prompt calls no model, so it works without the
+key.
+
+`litellm-config.yaml` maps each alias to a model and sets the per-token prices that spend reservations use. The
+defaults are Claude Fable 5.2 for `health-inspection-performance-full`, the finding pass's full read, and
+`health-inspection-performance`, Claude Opus 5.5 for `health-inspection-security`, Claude Haiku 5.5 for
+`health-inspection-finding-titles`, which titles findings after an Inspection, and Claude Fable 5.2 for
+`code-inspection-model`, which falls back to Claude Opus 5.5 on `code-inspection-model-fallback`. To swap a model,
+change its `model` and its four `*_cost` lines together, then run `bun run litellm:restart`. The app reads the new
+prices within 5 minutes.
+
+Each alias sets its reasoning effort in the config, as `reasoning_effort`, and the app sends none. LiteLLM sends it to
+Anthropic as `output_config.effort`, merged into a call's own `output_config`. The full read alias,
+`health-inspection-performance-full`, and the script aliases run at `high`, and the finding titles alias at `low`. The
+other `health-inspection-*` aliases run at `xhigh`, and a model that does not support `xhigh` runs at `high`, never
+lower.
+
+Inspections also need `GITHUB_PUBLIC_TOKEN`, a new GitHub token that is granted no permission. Create a fine-grained
+personal access token with public repository read only and no permissions, and set it in the `.env` or the Doppler dev
+config. It reads what an anonymous request reads, so a private repository reads as not found, at the token's 5,000
+requests an hour instead of the 60 an anonymous read gets. It is apart from the release sync's `GITHUB_TOKEN`, which
+the repository reader never reads. Without it, every repository read fails and sends GitHub no request.
+
 ## Speech and podcast recording
 
 The podcast and talking to Carl need a `GEMINI_API_KEY` on the LiteLLM service and ffmpeg (`brew install ffmpeg`).
@@ -107,8 +136,9 @@ chat shows no mic and no play button.
 
 ## Billing
 
-Billing (Stripe) is optional locally. Subscriptions map to the free, plus, and premium plans, and a Stripe webhook
-derives the active plan. It needs `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, the per-plan `STRIPE_PRICE_*` ids, and
-a metered `STRIPE_PRICE_MANUAL_SCAN_OVERAGE` (see `.env.example`). Without them, checkout and the Customer Portal cannot
-reach Stripe. A metered overage report logs its failure and lets the scan run, and the admin console shows no Stripe
-net revenue. The gate, plans, and quotas all work without Stripe.
+Billing (Stripe) is optional locally. Subscriptions map to the free, plus, premium, and Enterprise plans, and a Stripe
+webhook derives the active plan. It needs `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, the per-plan `STRIPE_PRICE_*`
+ids (`STRIPE_PRICE_ENTERPRISE_MONTHLY` and `STRIPE_PRICE_ENTERPRISE_YEARLY` for Enterprise, which Stripe alone sells),
+and a metered `STRIPE_PRICE_MANUAL_SCAN_OVERAGE` (see `.env.example`). Without them, checkout and the Customer Portal
+cannot reach Stripe. A metered overage report logs its failure and lets the scan run, and the admin console shows no
+Stripe net revenue. The gate, plans, and quotas all work without Stripe.

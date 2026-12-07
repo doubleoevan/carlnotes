@@ -3,11 +3,20 @@ import { topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
 import { eq } from "drizzle-orm"
 import { checkPageBounds, type SmokeClient } from "./mcpResultSmokeSections"
-import { check, insertSmokeUser, ownerId, runId, topicId, toResultJson, withClient } from "./mcpSmokeFixtures"
+import {
+	check,
+	insertShownFindings,
+	insertSmokeUser,
+	ownerId,
+	runId,
+	topicId,
+	toResultJson,
+	withClient,
+} from "./mcpSmokeFixtures"
 import { BOUND_SERVER_TEXT } from "./results"
 import { toResultText } from "./toolTestFixtures"
 
-// a stranger with one public and one private topic
+// a stranger with one shown public topic and one private topic
 const strangerId = `${runId}-stranger`
 const strangerPublicTopicId = `${runId}-stranger-public-topic`
 const strangerPrivateTopicId = `${runId}-stranger-private-topic`
@@ -32,7 +41,7 @@ export async function checkAccountTools(accessToken: string): Promise<void> {
 	}
 }
 
-// the stranger's account and topics
+// the stranger's account and topics, the public one with the findings a public profile needs to list it
 async function seedStranger(): Promise<void> {
 	await insertSmokeUser(strangerId)
 	await db.insert(topics).values([
@@ -45,6 +54,7 @@ async function seedStranger(): Promise<void> {
 			visibility: "private",
 		},
 	])
+	await insertShownFindings({ findingTopicId: strangerPublicTopicId, scanOwnerId: strangerId })
 }
 
 // the owner's own profile by default, and the stranger's with only its public topic

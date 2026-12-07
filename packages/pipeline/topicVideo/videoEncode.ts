@@ -252,34 +252,63 @@ export async function joinVideo({ listPath, outputPath }: JoinVideoOptions, sign
 	})
 }
 
-// the concat list of the three parts, the podcast episode's MP3, the WebVTT captions, and the film to write
-type FilmMuxOptions = { listPath: string; audioPath: string; captionsPath: string; filmPath: string }
+// the concat list of the three parts, the podcast episode's MP3, the WebVTT captions, the film to write, and for an
+// inspection's topic video the FFMETADATA file of its chapter markers
+type FilmMuxOptions = {
+	listPath: string
+	audioPath: string
+	captionsPath: string
+	filmPath: string
+	chapterMarkersPath?: string
+}
 
 /**
  * Returns ffmpeg's arguments for the film: the parts joined by stream copy, the MP3 encoded once as AAC, and the
- * captions as a mov_text track, with the index at the front so the first frame plays before the whole file loads.
+ * captions as a mov_text track, with the index at the front so the first frame plays before the whole file loads. An
+ * inspection's topic video also takes its chapter markers from their FFMETADATA file.
  */
-export function toFilmMuxArguments({ listPath, audioPath, captionsPath, filmPath }: FilmMuxOptions): string[] {
+export function toFilmMuxArguments({
+	listPath,
+	audioPath,
+	captionsPath,
+	filmPath,
+	chapterMarkersPath,
+}: FilmMuxOptions): string[] {
 	return [
 		...["-y", "-f", "concat", "-safe", "0", "-i", listPath, "-i", audioPath, "-i", captionsPath],
+		...toChapterMarkersArguments(chapterMarkersPath, 3),
 		...["-map", "0:v", "-map", "1:a", "-map", "2:s", "-c:v", "copy"],
 		...AAC_ARGUMENTS,
 		...["-c:s", "mov_text", "-metadata:s:s:0", "language=eng", "-movflags", "+faststart", filmPath],
 	]
 }
 
-// the concat list of the three parts, the film that plays now, and the rebuilt film to write
-type FilmRemuxOptions = { listPath: string; currentFilmPath: string; filmPath: string }
+// the concat list of the three parts, the film that plays now, the rebuilt film to write, and for an inspection's
+// topic video the FFMETADATA file of its chapter markers
+type FilmRemuxOptions = { listPath: string; currentFilmPath: string; filmPath: string; chapterMarkersPath?: string }
 
 /**
  * Returns ffmpeg's arguments for a rebuilt film: the new parts joined by stream copy, with the audio and the captions
- * copied from the film that plays now.
+ * copied from the film that plays now. An inspection's topic video also takes its chapter markers from their
+ * FFMETADATA file.
  */
-export function toFilmRemuxArguments({ listPath, currentFilmPath, filmPath }: FilmRemuxOptions): string[] {
+export function toFilmRemuxArguments({
+	listPath,
+	currentFilmPath,
+	filmPath,
+	chapterMarkersPath,
+}: FilmRemuxOptions): string[] {
 	return [
 		...["-y", "-f", "concat", "-safe", "0", "-i", listPath, "-i", currentFilmPath],
+		...toChapterMarkersArguments(chapterMarkersPath, 2),
 		...["-map", "0:v", "-map", "1:a", "-map", "1:s", "-c", "copy", "-movflags", "+faststart", filmPath],
 	]
+}
+
+// the FFMETADATA input of an inspection's chapter markers at its input index, and the map that takes the film's
+// chapters from it. a Scan's film has none
+function toChapterMarkersArguments(chapterMarkersPath: string | undefined, inputIndex: number): string[] {
+	return chapterMarkersPath ? ["-f", "ffmetadata", "-i", chapterMarkersPath, "-map_chapters", String(inputIndex)] : []
 }
 
 /**

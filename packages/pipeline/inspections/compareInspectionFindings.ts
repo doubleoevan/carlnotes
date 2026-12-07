@@ -1,0 +1,229 @@
+// an Inspection's comparison: one transaction under the Topic's row lock, taken for no key update as mark fixed,
+// dismiss, and restore take it, that reads each stored finding again, applies the table of toInspectionFindingChanges,
+// and writes the rows, the events, the four counts, the report card with the lines it graded, and findings_written_at.
+// the Topic's shared page copies are cleared after it. a second call finds findings_written_at set and writes nothing
+import type { InspectionKind } from "@carlnotes/contracts/enums"
+import type { StoredInspectionReportCard } from "@carlnotes/contracts/inspectionReportCards"
+import type { InspectionFindingCounts } from "@carlnotes/contracts/inspections"
+import { db } from "@carlnotes/db"
+import { inspectionFindingEvents, inspectionFindings, inspections } from "@carlnotes/db/schema/inspections"
+import { topics } from "@carlnotes/db/schema/topics"
+import { clearVisitorPagesOfTopic } from "@carlnotes/db/visitorPageCaches"
+import { reportError } from "@carlnotes/server/monitoring"
+import { and, desc, eq, inArray, isNotNull } from "drizzle-orm"
+import type { InspectionRecheckResult } from "./inspectionCheckpoint"
+import {
+	type InspectionFindingMarks,
+	type InspectionFindingUpdate,
+	toInspectionFindingChanges,
+} from "./inspectionFindingChanges"
+import {
+	countInspectedLines,
+	type GradedInspectionFinding,
+	toInspectionReportCard,
+	toWrittenInspectionFindings,
+} from "./inspectionReportCard"
+import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
+
+// what the comparison reads beside the Inspection's row
+export type CompareInspectionFindingsOptions = {
+	inspectionId: string
+	reports: VerifiedInspectionFinding[]
+	recheckResults: Record<string, InspectionRecheckResult>
+	snapshotFiles: Map<string, string>
+	treePaths: Set<string>
+}
+
+/**
+ * Writes an Inspection's findings by the comparison's table, once, and returns its four counts. A second call returns the
+ * counts the first wrote.
+ */
+export async function compareInspectionFindings(
+	options: CompareInspectionFindingsOptions,
+): Promise<InspectionFindingCounts> {
+	// the Inspection's Topic and commit, which the pin stored
+	const { inspectionId } = options
+	const [inspection] = await db
+		.select({
+			topicId: inspections.topicId,
+			inspectionKind: inspections.inspectionKind,
+			commitSha: inspections.commitSha,
+			startedAt: inspections.startedAt,
+		})
+		.from(inspections)
+		.where(eq(inspections.id, inspectionId))
+
+	// a deleted Topic or a row with no pin has nothing to compare
+	const { topicId, inspectionKind, commitSha, startedAt } = inspection ?? {}
+	if (!topicId || !inspectionKind || !commitSha || !startedAt) {
+		throw new Error(`inspection ${inspectionId} has no Topic or no pinned commit to compare`)
+	}
+
+	// one transaction, and the page copies cleared once it wrote
+	const { counts, isWritten } = await db.transaction(async (transaction) => {
+		// the Topic's row lock, then findings_written_at read under it, which a second call finds set
+		await transaction.select({ id: topics.id }).from(topics).where(eq(topics.id, topicId)).for("no key update")
+		const [writtenRow] = await transaction
+			.select({ findingsWrittenAt: inspections.findingsWrittenAt, findingCounts: inspections.findingCounts })
+			.from(inspections)
+			.where(eq(inspections.id, inspectionId))
+		if (writtenRow?.findingsWrittenAt && writtenRow.findingCounts) {
+			return { counts: writtenRow.findingCounts, isWritten: false }
+		}
+
+		// each stored finding read again under the lock, and the latest marks of the fixed ones
+		const storedFindings = await transaction
+			.select({
+				id: inspectionFindings.id,
+				fingerprint: inspectionFindings.fingerprint,
+				status: inspectionFindings.status,
+				filePath: inspectionFindings.filePath,
+				symbolName: inspectionFindings.symbolName,
+				findingType: inspectionFindings.findingType,
+				startLine: inspectionFindings.startLine,
+				endLine: inspectionFindings.endLine,
+				symbolLinesHash: inspectionFindings.symbolLinesHash,
+				isNotInspected: inspectionFindings.isNotInspected,
+				// and the fields the report card grades
+				subject: inspectionFindings.subject,
+				severity: inspectionFindings.severity,
+				isOnHotPath: inspectionFindings.isOnHotPath,
+			})
+			.from(inspectionFindings)
+			.where(eq(inspectionFindings.topicId, topicId))
+		const fixedIds = storedFindings.flatMap(({ id, status }) =>
+			status === "fixed" || status === "fixedUnverified" ? [id] : [],
+		)
+		const marksByFindingId = await readInspectionFindingMarks(transaction, fixedIds)
+
+		// the table's changes, then each write
+		const changes = toInspectionFindingChanges({
+			...options,
+			inspection: { id: inspectionId, commitSha, startedAt },
+			storedFindings,
+			marksByFindingId,
+		})
+		const seen = { lastSeenInspectionId: inspectionId, lastSeenCommitSha: commitSha }
+		if (changes.inserts.length) {
+			const insertedRows = changes.inserts.map((insert) => ({
+				...insert,
+				topicId,
+				firstInspectionId: inspectionId,
+				...seen,
+			}))
+			await transaction.insert(inspectionFindings).values(insertedRows)
+		}
+
+		// each changed row, one update each
+		for (const update of changes.updates) {
+			await transaction
+				.update(inspectionFindings)
+				.set(toUpdateValues(update, seen))
+				.where(eq(inspectionFindings.id, update.id))
+		}
+
+		// the events, each with the Inspection and its commit
+		if (changes.events.length) {
+			const eventRows = changes.events.map(({ findingId, kind, reason }) => ({
+				inspectionFindingId: findingId,
+				kind,
+				reason,
+				inspectionId,
+				commitSha,
+			}))
+			await transaction.insert(inspectionFindingEvents).values(eventRows)
+		}
+
+		// the counts and the report card, with findings_written_at, which a second call finds
+		const inspectedLineCount = countInspectedLines(options.snapshotFiles)
+		const reportCard = gradeInspection({
+			inspectionKind,
+			findings: toWrittenInspectionFindings({ storedFindings, changes }),
+			inspectedLineCount,
+			fixedCount: changes.counts.fixedCount,
+		})
+		await transaction
+			.update(inspections)
+			.set({ findingsWrittenAt: new Date(), findingCounts: changes.counts, inspectedLineCount, reportCard })
+			.where(eq(inspections.id, inspectionId))
+		return { counts: changes.counts, isWritten: true }
+	})
+
+	// no visitor's copy of the Topic's pages shows a status the comparison changed
+	if (isWritten) {
+		await clearVisitorPagesOfTopic(topicId)
+	}
+	return counts
+}
+
+/**
+ * Returns the counts an Inspection's comparison wrote, or null before it writes them.
+ */
+export async function readWrittenFindingCounts(inspectionId: string): Promise<InspectionFindingCounts | null> {
+	const [writtenRow] = await db
+		.select({ findingCounts: inspections.findingCounts })
+		.from(inspections)
+		.where(and(eq(inspections.id, inspectionId), isNotNull(inspections.findingsWrittenAt)))
+	return writtenRow?.findingCounts ?? null
+}
+
+// the report card of the findings as written, or null and reported if grading fails, so the Inspection goes on
+function gradeInspection(options: {
+	inspectionKind: InspectionKind
+	findings: GradedInspectionFinding[]
+	inspectedLineCount: number
+	fixedCount: number
+}): StoredInspectionReportCard | null {
+	// a thrown error is reported and leaves the report card null
+	try {
+		return toInspectionReportCard(options)
+	} catch (error) {
+		reportError(error, "inspection")
+		return null
+	}
+}
+
+// the latest mark fixed and the latest confirmed fix of each finding, by its id
+async function readInspectionFindingMarks(
+	transaction: Pick<typeof db, "selectDistinctOn">,
+	findingIds: string[],
+): Promise<Map<string, InspectionFindingMarks>> {
+	// no fixed finding reads no events
+	const marksByFindingId = new Map<string, InspectionFindingMarks>()
+	if (!findingIds.length) {
+		return marksByFindingId
+	}
+
+	// the newest event of each kind for each finding
+	const { inspectionFindingId, kind, createdAt } = inspectionFindingEvents
+	const latestEvents = await transaction
+		.selectDistinctOn([inspectionFindingId, kind], {
+			findingId: inspectionFindingId,
+			kind,
+			commitSha: inspectionFindingEvents.commitSha,
+			createdAt,
+		})
+		.from(inspectionFindingEvents)
+		.where(and(inArray(inspectionFindingId, findingIds), inArray(kind, ["markedFixed", "confirmedFixed"])))
+		.orderBy(inspectionFindingId, kind, desc(createdAt))
+
+	// each finding's two marks
+	for (const event of latestEvents) {
+		const marks = marksByFindingId.get(event.findingId) ?? { markedFixedAt: null, fixedCommitSha: null }
+		const isMarkedFixed = event.kind === "markedFixed"
+		marksByFindingId.set(event.findingId, {
+			markedFixedAt: isMarkedFixed ? event.createdAt : marks.markedFixedAt,
+			fixedCommitSha: isMarkedFixed ? marks.fixedCommitSha : event.commitSha,
+		})
+	}
+	return marksByFindingId
+}
+
+// an update's column values, where a finding this Inspection saw takes its Inspection, its commit, and the time
+function toUpdateValues(
+	{ fields }: InspectionFindingUpdate,
+	seen: { lastSeenInspectionId: string; lastSeenCommitSha: string },
+): Partial<typeof inspectionFindings.$inferInsert> {
+	const { isLastSeen, ...values } = fields
+	return isLastSeen ? { ...values, ...seen, lastSeenAt: new Date() } : values
+}

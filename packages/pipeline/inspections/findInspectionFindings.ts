@@ -1,0 +1,114 @@
+// an Inspection's finding work: the inspection kind's finder, looked up in one map, then the architecture read in the
+// same activity and stage. both resume from the checkpoint: a pass with an ending is not made again, and an
+// architecture read on the checkpoint is not read again. the finder takes its checkpoint store from its caller, and the
+// evaluation scripts pass none
+import type { InspectionKind } from "@carlnotes/contracts/enums"
+import type { InspectionFindingUsage } from "@carlnotes/contracts/inspections"
+import {
+	createMemoryCheckpointStore,
+	type FindingPassCheckpoint,
+	type FindingPassEnding,
+	type InspectionCheckpointStore,
+	toFreshFindingPass,
+} from "./inspectionCheckpoint"
+import { toArchitectureAndRecheckLimitCents, toFindingPassBudgetCents } from "./inspectionCost"
+import { findPerformanceFindings, type InspectionFinderOptions } from "./performanceFinder"
+import { type InspectionArchitecture, readInspectionArchitecture } from "./readInspectionArchitecture"
+import type { InspectionContext } from "./readInspectionContext"
+import type { RepositoryTreeEntry } from "./repositoryReader"
+import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
+
+// a finder: a function from the snapshot and the context to the ended pass with its verified reports
+export type InspectionFinder = (options: InspectionFinderOptions) => Promise<FindingPassCheckpoint>
+
+// each inspection kind's finder
+const INSPECTION_FINDERS: Record<InspectionKind, InspectionFinder> = { performance: findPerformanceFindings }
+
+// what the finding work reads: the snapshot, the commit's tree, the context, the cents reserved, and the store
+export type FindInspectionFindingsOptions = {
+	inspectionKind: InspectionKind
+	snapshotFiles: Map<string, string>
+	treeEntries: RepositoryTreeEntry[]
+	context: InspectionContext
+	modulePaths: string[] | null
+	litellmApiKey?: string
+	// the Topic's active field notes, newest first, which the pass and the architecture read take as background
+	fieldNotes?: string[]
+	// the cents the start reserved, which the Budget and the architecture read's limit read
+	reservedCents: number
+	// The row includes paid turns whose checkpoint upload may have failed.
+	chargedDollars?: number
+	checkpointStore?: InspectionCheckpointStore
+	// the activity's cancellation, which stops the pass between steps
+	signal?: AbortSignal
+}
+
+// what the finding work returns: the verified findings, how the pass ended, what it used, and the architecture read
+export type InspectionFindingsResult = {
+	findings: VerifiedInspectionFinding[]
+	passEnding: FindingPassEnding
+	usage: InspectionFindingUsage
+	architecture: InspectionArchitecture
+	// the dollars the architecture read spent of the limit it shares with the rechecks
+	architectureDollars: number
+}
+
+/**
+ * Runs the kind's finder from its checkpoint until it ends, then the architecture read, and returns both. The pass
+ * starts with the Budget the reservation allows, or resumes with the Budget and the spend its checkpoint holds.
+ */
+export async function findInspectionFindings({
+	checkpointStore = createMemoryCheckpointStore(),
+	...options
+}: FindInspectionFindingsOptions): Promise<InspectionFindingsResult> {
+	// the pass at its stored step, or fresh, run until it ends. a pass that ended is not made again
+	const { inspectionKind, reservedCents, snapshotFiles, treeEntries, context, litellmApiKey, fieldNotes } = options
+	const storedCheckpoint = await checkpointStore.read()
+	const budgetDollars = toFindingPassBudgetCents(inspectionKind, reservedCents) / 100
+	let pass = storedCheckpoint?.pass ?? toFreshFindingPass(budgetDollars)
+	// The database charge precedes the object upload. Recover missing spend without charging those turns again.
+	const chargedPassDollars = (options.chargedDollars ?? 0) - context.costDollars
+	pass = { ...pass, budgetDollars: Math.min(pass.budgetDollars, budgetDollars) }
+	if (!pass.ending && chargedPassDollars > pass.spentDollars) {
+		pass = { ...pass, spentDollars: chargedPassDollars }
+		if (chargedPassDollars >= pass.budgetDollars) {
+			pass = { ...pass, ending: { status: "stoppedAtBudget", riskPlaces: [] } }
+		}
+	}
+	if (!pass.ending) {
+		const savePass = (savedPass: FindingPassCheckpoint, stepDollars: number): Promise<void> =>
+			checkpointStore.write({ pass: savedPass, architecture: null, rechecks: null }, stepDollars)
+		pass = await INSPECTION_FINDERS[inspectionKind]({ ...options, pass, savePass })
+	}
+
+	// the architecture read once, under the limit it shares with the rechecks, after any pass, one at its Budget too
+	const ending = pass.ending ?? { status: "finished", riskPlaces: [] }
+	let architecture = storedCheckpoint?.architecture ?? null
+	const spentCents = Math.ceil(Math.max(pass.spentDollars + context.costDollars, options.chargedDollars ?? 0) * 100)
+	const limitCents = toArchitectureAndRecheckLimitCents({ inspectionKind, reservedCents, spentCents })
+	if (architecture && architecture.sharedLimitDollars > limitCents / 100) {
+		// A smaller reservation also limits the field notes that read this checkpoint later.
+		architecture = { ...architecture, sharedLimitDollars: limitCents / 100 }
+		await checkpointStore.write({ pass, architecture, rechecks: storedCheckpoint?.rechecks ?? null }, 0)
+	}
+	if (!architecture) {
+		const architectureOptions = { inspectionKind, litellmApiKey, treeEntries, snapshotFiles, fieldNotes, limitCents }
+		const { architecture: read, dollars } = await readInspectionArchitecture({
+			...architectureOptions,
+			signal: options.signal,
+			findings: pass.findings,
+			riskPlaces: ending.riskPlaces,
+		})
+		architecture = { read, dollars, sharedLimitDollars: limitCents / 100 }
+		await checkpointStore.write({ pass, architecture, rechecks: null }, dollars)
+	}
+
+	// the verified findings, the pass's ending and usage, and the architecture read with its cost
+	return {
+		findings: pass.findings,
+		passEnding: ending.status,
+		usage: pass.usage,
+		architecture: architecture.read,
+		architectureDollars: architecture.dollars,
+	}
+}

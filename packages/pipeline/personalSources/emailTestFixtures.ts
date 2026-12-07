@@ -17,14 +17,14 @@ import * as routing from "./emailTopic"
 import * as work from "./work"
 
 type Destination = confirmations.AccountEmailDestination
-const restoreEnvSettings = saveEnvSettings(["BETTER_AUTH_SECRET", "CHAT_TEXT_KEY", "RESEND_FROM_EMAIL"])
+const restoreEnvSettings = saveEnvSettings(["BETTER_AUTH_SECRET", "ENCRYPTION_KEYS", "RESEND_FROM_EMAIL"])
 
 /** Installs the account, storage, and provider stubs for one synthetic delivery. */
 export function stubPersonalSourcesEmail(): Destination {
 	// fixture identity and encryption remain local, with no live account or provider content
 	Bun.env.RESEND_FROM_EMAIL = "Carl <carl@example.com>"
 	Bun.env.BETTER_AUTH_SECRET = "fixture-auth-secret"
-	Bun.env.CHAT_TEXT_KEY = Buffer.alloc(32, 9).toString("base64")
+	Bun.env.ENCRYPTION_KEYS = `1:${Buffer.alloc(32, 9).toString("base64")}`
 	const destination = {
 		confirmation: {
 			id: "confirmation",

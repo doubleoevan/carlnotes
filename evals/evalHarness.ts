@@ -51,6 +51,10 @@ type SavedEvalResult = {
 	minimumFiledRelevance?: number
 	formulaReports?: unknown[]
 	minimumRelevanceLines?: string[]
+	// what an inspection eval reports beside its pass count
+	costDollars?: number
+	isBarMet?: boolean
+	fixtureReports?: unknown[]
 }
 
 // an eval's pass rate, its 95% interval, and whether the rate clears the eval's gate

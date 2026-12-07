@@ -21,11 +21,16 @@ import { and, eq, max, ne } from "drizzle-orm"
 import { rebuildPlatformDashboard } from "../dashboardRebuild"
 import { notifyIndexNow } from "../indexNow"
 import { savePodcastEpisodeVector } from "../meanVectors"
+import type { InspectionVisuals } from "../topicVideo/inspectionVisuals"
 import type { EncodedPodcastEpisode } from "./podcastEpisodeAudio"
-import { toPodcastEpisodeChapterRows } from "./podcastEpisodeChapterRows"
+import { type InspectionChapterSources, toPodcastEpisodeChapterRows } from "./podcastEpisodeChapterRows"
 import type { SelectedPodcastEpisodeFinding } from "./podcastEpisodeFindings"
-import { toChapterTurns, toRecordedPodcastEpisodeScript } from "./podcastEpisodeScript"
-import { markPodcastEpisodesRemoved, toPodcastEpisodeAudioKeys } from "./removePodcastEpisode"
+import { toChapterTurns, toRecordedPodcastEpisodeScript, toTimedPartsScript } from "./podcastEpisodeScript"
+import {
+	markPodcastEpisodesRemoved,
+	toPodcastEpisodeAudioKeys,
+	toPodcastEpisodeChapterKeys,
+} from "./removePodcastEpisode"
 
 // how many times a publish tries to take the next episode number, if another publish of the Topic takes that episode number first
 const PUBLISH_ATTEMPTS = 3
@@ -39,14 +44,20 @@ export type PublishPodcastEpisodeOptions = {
 	speechTier: string
 	chapterAttemptCounts: number[]
 	recordedChapterPositions: number[]
+	// an inspection podcast episode's chapter urls, and the visuals its topic video draws
+	inspectionChapterSources?: InspectionChapterSources
+	inspectionVisuals?: InspectionVisuals
 }
 
 // a Podcast Episode whose recording failed for good, and the reason
 type FailPodcastEpisodeOptions = { podcastEpisodeId: string; reason: string }
 
 // what one publish attempt writes. the Topic, the Podcast Episode, the script of its recorded chapters,
-// its selected Findings, its stored audio, and the publish time
-type SavePodcastEpisodeAsPublishedOptions = {
+// its selected Findings or an inspection's chapter urls and visuals, its stored audio, and the publish time
+type SavePodcastEpisodeAsPublishedOptions = Pick<
+	PublishPodcastEpisodeOptions,
+	"inspectionChapterSources" | "inspectionVisuals"
+> & {
 	topicId: string
 	podcastEpisodeId: string
 	podcastEpisodeScript: PodcastEpisodeScript
@@ -55,8 +66,8 @@ type SavePodcastEpisodeAsPublishedOptions = {
 	publishedAt: Date
 	// whether the Podcast Episode is short, which replaces the Topic's earlier short ones
 	isShort: boolean
-	// the script positions of the recorded chapters, whose audio the publish deletes
-	recordedChapterPositions: number[]
+	// the stored audio of the recorded chapters, which the publish deletes
+	recordedChapterKeys: string[]
 }
 
 // what a saved publish took. its episode number, the audio keys the publish deletes: the recorded chapters'
@@ -89,6 +100,8 @@ export async function publishPodcastEpisode({
 	speechTier,
 	chapterAttemptCounts,
 	recordedChapterPositions,
+	inspectionChapterSources,
+	inspectionVisuals,
 }: PublishPodcastEpisodeOptions): Promise<void> {
 	// publish only a recording Podcast Episode. a retry after a saved publish writes nothing, and a row that failed or
 	// was removed while its workflow went on publishes nothing and keeps no audio
@@ -103,19 +116,24 @@ export async function publishPodcastEpisode({
 	}
 
 	// throw an error if the Podcast Episode has no Topic or no script
-	if (!podcastEpisode.topicId || !podcastEpisode.script) {
+	const savedScript = podcastEpisode.script
+	if (!podcastEpisode.topicId || !savedScript) {
 		throw new Error(`episode ${podcastEpisodeId} has no topic or no script to publish`)
 	}
 
-	// leave out each chapter whose speech failed for good, with the turns recorded with that chapter,
-	// and report how many chapters were left out
-	const recordedScript = toRecordedPodcastEpisodeScript(podcastEpisode.script, recordedChapterPositions)
-	const leftOutChapterCount = toChapterTurns(podcastEpisode.script).length - recordedChapterPositions.length
+	// leave out each chapter whose speech failed for good, with the turns recorded with that chapter, and give an
+	// inspection chapter's parts their times. report how many chapters were left out
+	const recordedScript = toTimedPartsScript(
+		toRecordedPodcastEpisodeScript(savedScript, recordedChapterPositions),
+		encodedPodcastEpisode.partTimes,
+	)
+	const leftOutChapterCount = toChapterTurns(savedScript).length - recordedChapterPositions.length
 	if (leftOutChapterCount > 0) {
 		reportError(new Error("an episode left out a chapter whose speech was not recorded"), "podcast-episode", {
 			podcastEpisodeId,
 			topicId: podcastEpisode.topicId,
 			scanId: podcastEpisode.scanId ?? "none",
+			inspectionId: podcastEpisode.inspectionId ?? "none",
 			leftOutChapterCount: String(leftOutChapterCount),
 		})
 	}
@@ -131,7 +149,11 @@ export async function publishPodcastEpisode({
 		encodedPodcastEpisode,
 		publishedAt,
 		isShort: podcastEpisode.isShort,
-		recordedChapterPositions,
+		recordedChapterKeys: recordedChapterPositions.flatMap((position) =>
+			toPodcastEpisodeChapterKeys(podcastEpisodeId, savedScript, position),
+		),
+		inspectionChapterSources,
+		inspectionVisuals,
 	}
 	const savedPodcastEpisode = await runWithRetries({
 		attempts: PUBLISH_ATTEMPTS,
@@ -168,6 +190,7 @@ export async function publishPodcastEpisode({
 		podcastEpisodeId,
 		topicId: podcastEpisode.topicId,
 		scanId: podcastEpisode.scanId,
+		inspectionId: podcastEpisode.inspectionId,
 		speechTier,
 		chapterAttemptCounts,
 		recordingSeconds: Math.round((publishedAt.getTime() - podcastEpisode.createdAt.getTime()) / 1000),
@@ -203,6 +226,7 @@ export async function failPodcastEpisode({ podcastEpisodeId, reason }: FailPodca
 				id: podcastEpisodes.id,
 				topicId: podcastEpisodes.topicId,
 				scanId: podcastEpisodes.scanId,
+				inspectionId: podcastEpisodes.inspectionId,
 				script: podcastEpisodes.script,
 			})
 
@@ -227,12 +251,13 @@ export async function failPodcastEpisode({ podcastEpisodeId, reason }: FailPodca
 	await deleteStoredObjects(toPodcastEpisodeAudioKeys(failedPodcastEpisode))
 	await releasePodcastEpisodeSharedComments(podcastEpisodeId)
 
-	// report the failure with its Topic and its Scan
+	// report the failure with its Topic and its Scan or its Inspection
 	console.error(`episode ${podcastEpisodeId} failed to record: ${reason}`)
 	reportError(new Error("an episode failed to record"), "podcast-episode", {
 		podcastEpisodeId,
 		topicId: failedPodcastEpisode.topicId ?? "none",
 		scanId: failedPodcastEpisode.scanId ?? "none",
+		inspectionId: failedPodcastEpisode.inspectionId ?? "none",
 		reason,
 	})
 }
@@ -256,7 +281,9 @@ async function savePodcastEpisodeAsPublished({
 	encodedPodcastEpisode,
 	publishedAt,
 	isShort,
-	recordedChapterPositions,
+	recordedChapterKeys,
+	inspectionChapterSources,
+	inspectionVisuals,
 }: SavePodcastEpisodeAsPublishedOptions): Promise<SavedPodcastEpisode | null> {
 	const season = publishedAt.getUTCFullYear()
 	return db.transaction(async (transaction) => {
@@ -286,6 +313,7 @@ async function savePodcastEpisodeAsPublished({
 				audioByteSize: encodedPodcastEpisode.audioByteSize,
 				durationSeconds: encodedPodcastEpisode.durationSeconds,
 				musicBounds: encodedPodcastEpisode.musicBounds,
+				...(inspectionVisuals && { inspectionVisuals }),
 				publishedAt,
 			})
 			.where(and(eq(podcastEpisodes.id, podcastEpisodeId), eq(podcastEpisodes.status, "recording")))
@@ -301,13 +329,17 @@ async function savePodcastEpisodeAsPublished({
 			podcastEpisodeScript,
 			plannedFindings,
 			encodedPodcastEpisode,
+			inspectionChapterSources,
 		})
 		if (podcastEpisodeChapterRows.length > 0) {
 			await transaction.insert(podcastEpisodeChapters).values(podcastEpisodeChapterRows)
 		}
 
-		// save the published Podcast Episode's vector from its chapters' resources
-		await savePodcastEpisodeVector(podcastEpisodeId, transaction)
+		// save a Scan's published Podcast Episode's vector from its chapters' resources. an inspection's names no Resource
+		// and stores no vector, so nothing drawn from a repository's code is embedded
+		if (!inspectionChapterSources) {
+			await savePodcastEpisodeVector(podcastEpisodeId, transaction)
+		}
 
 		// a short Podcast Episode replaces the Topic's earlier short ones, and a full one replaces none
 		const { objectKeys: replacedObjectKeys, mentionedUserIds } = isShort
@@ -315,9 +347,6 @@ async function savePodcastEpisodeAsPublished({
 			: { objectKeys: [], mentionedUserIds: [] }
 
 		// record the recorded chapters' audio keys and the replaced audio keys as pending, for the delete after the commit
-		const recordedChapterKeys = recordedChapterPositions.map((position) =>
-			toPodcastEpisodeChapterKey(podcastEpisodeId, position),
-		)
 		const audioKeysToDelete = [...recordedChapterKeys, ...replacedObjectKeys]
 		await recordPendingObjectDeletions({ handle: transaction, objectKeys: audioKeysToDelete })
 		return {

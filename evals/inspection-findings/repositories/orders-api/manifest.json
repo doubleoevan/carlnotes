@@ -1,0 +1,11 @@
+{
+	"githubRepositoryId": 910001,
+	"githubOwner": "carlnotes-fixtures",
+	"githubName": "orders-api",
+	"defaultBranch": "main",
+	"homepage": null,
+	"description": "The orders service's HTTP api over Postgres",
+	"commitSha": "0f435b36b087caef3dc9c257fc24536706d508887a0a188a3e9cec87dd21bad2",
+	"releases": [],
+	"contextPages": []
+}

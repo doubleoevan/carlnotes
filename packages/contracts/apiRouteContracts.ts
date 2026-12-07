@@ -6,6 +6,7 @@ import type { z } from "zod"
 import { accountRouteContracts } from "./accountRouteContracts"
 import { chatRouteContracts } from "./chatRouteContracts"
 import { dashboardRouteContracts } from "./dashboardRouteContracts"
+import { inspectionRouteContracts } from "./inspectionRouteContracts"
 import { pageReadRouteContracts } from "./pageReadRouteContracts"
 import { personalSourcesRouteContracts } from "./personalSourcesRouteContracts"
 import { podcastRouteContracts } from "./podcastRouteContracts"
@@ -79,6 +80,7 @@ export const API_ROUTE_CONTRACTS: Record<string, ApiRouteContract> = {
 	...accountRouteContracts,
 	...chatRouteContracts,
 	...dashboardRouteContracts,
+	...inspectionRouteContracts,
 	...pageReadRouteContracts,
 	...personalSourcesRouteContracts,
 	...podcastRouteContracts,

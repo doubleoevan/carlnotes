@@ -5,6 +5,7 @@ import { TOPICS_PAGE_SECTION_TITLES } from "@carlnotes/core/lib/topicFeedLabels"
 import { FlashList } from "@shopify/flash-list"
 import { type ReactElement, useMemo, useState } from "react"
 import { AccordionSection } from "@/components/common/AccordionSection"
+import { InspectionTopicFindings } from "@/components/inspection/InspectionTopicSection"
 import { Footer } from "@/components/layout/Footer"
 import { EmptyListCard } from "@/components/table/TableCard"
 import { type TopicFeedRow, toInitialTopicSection, toTopicFeedRows } from "@/topicFeedRows"
@@ -86,9 +87,11 @@ function FeedRow({
 				/>
 			)
 		case "topic":
-			return <Topic topic={row.topic} />
+			return <Topic topic={row.topic} isFirstInSection={row.isFirstInSection} />
 		case "findings":
 			return <TopicFindingList topic={row.topic} findingRows={row.findingRows} state={state} />
+		case "inspectionFindings":
+			return <InspectionTopicFindings topic={row.topic} />
 		case "empty":
 			return <EmptyListCard text={row.text} className="mx-4 mb-2" />
 		case "newTopic":

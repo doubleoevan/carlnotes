@@ -1,9 +1,11 @@
-// the status read routes after /api/status/: a film's, a Topic Post Discussion's, and a Topic's latest Scan's. a
-// page's poll reads one in place of its page, and a public subject's status is shared at the edge for three seconds
+// the status read routes after /api/status/: a film's, a Topic Post Discussion's, a Topic's latest Scan's, and an
+// inspection Topic's latest Inspection's. a page's poll reads one in place of its page, and a public subject's status is
+// shared at the edge for three seconds
 import { type Context, Hono } from "hono"
 import { type AppEnv, currentUser } from "../currentUser"
 import { setPollCacheHeaders } from "../edgeCache"
 import {
+	loadTopicInspectionStatusRead,
 	loadTopicPostDiscussionStatusRead,
 	loadTopicScanStatusRead,
 	loadTopicVideoStatusRead,
@@ -30,6 +32,13 @@ export const statusReadsRoute = new Hono<AppEnv>()
 		toStatusReadResponse(
 			context,
 			await loadTopicScanStatusRead({ userId: currentUser(context), subjectId: context.req.param("id") }),
+		),
+	)
+	// an inspection Topic's latest Inspection with its stage
+	.get("/status/topics/:id/inspection", async (context) =>
+		toStatusReadResponse(
+			context,
+			await loadTopicInspectionStatusRead({ userId: currentUser(context), subjectId: context.req.param("id") }),
 		),
 	)
 

@@ -1,4 +1,8 @@
-// time units, time limits, and the jittered backoff wait that every module shares
+// time units, time limits, the jittered backoff wait that every module shares, and the time of day a schedule names
+import { z } from "zod"
+
+// the time of day a Scan or a scheduled Inspection runs, as HH:MM
+export const scheduledTimePayload = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "expected HH:MM")
 
 // one minute, one hour, and one day in milliseconds
 export const MINUTE_MS = 60 * 1000

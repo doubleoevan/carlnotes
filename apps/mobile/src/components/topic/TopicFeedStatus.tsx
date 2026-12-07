@@ -1,6 +1,9 @@
+import type { TopicDetails } from "@carlnotes/contracts/topics"
+import { isInspectionTopic } from "@carlnotes/core/lib/inspectionTopicPage"
 import { onlineManager } from "@tanstack/react-query"
 import { useSyncExternalStore } from "react"
 import { ScrollView, Text, View } from "react-native"
+import { CoffeeLoading } from "@/components/branding/CoffeeLoading"
 import { Button } from "@/components/primitives/button"
 import { Text as ButtonText } from "@/components/primitives/text"
 import { toTypeRoleStyle } from "@/typeRoleStyles"
@@ -14,7 +17,9 @@ export type TopicFeedStatusProps = {
 	hasError?: boolean
 	hasContent?: boolean
 	onRetry: () => void
-} & TopicSkeletonProps
+	// the Home feed's preview of the topic, whose inspection kind shows the loading mug in place of the skeleton
+	topicPreview?: NonNullable<TopicSkeletonProps["topicPreview"]> & Pick<TopicDetails, "inspectionKind">
+}
 
 /**
  * Announces loading and failed reads while keeping saved content on screen.
@@ -43,7 +48,7 @@ export function TopicFeedStatus({
 					accessibilityLiveRegion="polite"
 					accessibilityState={{ busy: true }}
 				>
-					{topicLabel === "topic" ? <TopicSkeleton topicPreview={topicPreview} /> : <TopicFeedSkeleton />}
+					<LoadingShapes topicLabel={topicLabel} topicPreview={topicPreview} />
 				</View>
 			</ScrollView>
 		)
@@ -67,6 +72,19 @@ export function TopicFeedStatus({
 				</>
 			) : null}
 		</View>
+	)
+}
+
+// the loading mug for an inspection Topic, whose page the skeleton does not match, as the web shows it, the Topic's
+// skeleton for any other Topic, or the feed's skeleton
+function LoadingShapes({ topicLabel, topicPreview }: Pick<TopicFeedStatusProps, "topicLabel" | "topicPreview">) {
+	if (topicLabel === "topics") {
+		return <TopicFeedSkeleton />
+	}
+	return isInspectionTopic(topicPreview) ? (
+		<CoffeeLoading className="min-h-64" />
+	) : (
+		<TopicSkeleton topicPreview={topicPreview} />
 	)
 }
 

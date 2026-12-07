@@ -1,5 +1,6 @@
 import {
 	SPEND_METER_STORY_ACTIVITY,
+	SPEND_METER_STORY_INSPECTION_ACTIVITY,
 	SPEND_METER_STORY_NARROW_ACTIVITY,
 } from "@carlnotes/core/lib/spendMeterStoryFixtures"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
@@ -35,6 +36,18 @@ export const NarrowLegend: Story = {
 		await expect(podcastSegments).toHaveLength(2)
 		await expect(chatSegments).toHaveLength(2)
 		for (const segment of [...Array.from(podcastSegments), ...Array.from(chatSegments)]) {
+			await expect(getComputedStyle(segment).backgroundColor).not.toBe("rgba(0, 0, 0, 0)")
+		}
+	},
+}
+// an Enterprise month with inspection spend, whose two inspection cutoffs the reserve lowered to one dashed circle
+export const Inspections: Story = {
+	args: SPEND_METER_STORY_INSPECTION_ACTIVITY,
+	play: async ({ canvasElement }) => {
+		// the inspections color reaches the stylesheet for both the bar and the legend
+		const inspectionSegments = canvasElement.querySelectorAll(".bg-spend-inspection")
+		await expect(inspectionSegments).toHaveLength(2)
+		for (const segment of Array.from(inspectionSegments)) {
 			await expect(getComputedStyle(segment).backgroundColor).not.toBe("rgba(0, 0, 0, 0)")
 		}
 	},

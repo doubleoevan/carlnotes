@@ -69,7 +69,7 @@ export async function checkPersonalSourcesContext(): Promise<void> {
 		.where(eq(topicPersonalSourceContexts.topicId, topic.topicId))
 	checkPersonalSources(
 		"derived context persists encrypted and settled revisions skip rewrites",
-		Boolean(storedContext?.encryptedContext?.startsWith("enc1:")) &&
+		Boolean(storedContext?.encryptedContext?.startsWith("enc2:")) &&
 			(await loadPersonalSourcesContextSnapshot(topic.topicId)) === null,
 	)
 

@@ -93,6 +93,21 @@ that finishes while a Topic's short episode is still recording makes no episode,
 Each plan's monthly budget cutoffs in `packages/contracts/plans.ts` turn a paid plan's episodes short, then pause every
 plan's episodes, so scans keep running.
 
+## Inspection
+
+A Health Code Inspection runs as one workflow, `runInspectionWorkflow`, under the id `inspection-<inspectionId>`, so a
+restart of the row starts the same workflow again. Its stages are written to the row as they begin: `pinning`,
+`snapshotting`, `reading`, `finding`, `comparing`, `recording`, `rendering`, and `done`. The pin, the snapshot, the
+context, the finding pass, and the rechecks run on the `inspections` queue with two slots on a replica, and the stage
+writes, the comparison, and the email on `inspection-writes`. The finding pass checkpoints after each step, so a retry
+or a worker's restart resumes it and pays for no call twice. The Inspection is `succeeded` once its podcast episode
+publishes from the child workflow `recordInspectionPodcastEpisodeWorkflow`, and its email follows. The `rendering`
+stage waits for the topic video to be ready or failed. A failed Inspection keeps the last stage it reached, and every
+ending releases its reservation. An Inspection writes no `scans` row.
+
+A Fix Prompt runs no workflow. The api builds it on each read from the Inspection Finding's stored fields, with no
+model call and no read of GitHub, so it shows at once and costs nothing.
+
 ## Chat
 
 Every Topic has a chat. Chat runs in the `app` process, not as a workflow. A reply streams back while the user waits,
@@ -164,7 +179,10 @@ different tools.
   strips any tag a value tries to forge, so a value cannot close its own block.
 - Every template restates its task after the last untrusted block, so the model reads the app's own words last.
 - Every model output the pipeline consumes is locked to a Zod schema, and numbers are clamped to their range.
-- Pipeline model calls get no tools. A chat change applies only from a preview the user's next message agrees to.
+- Pipeline model calls get no tools, with one exception. An Inspection's finding pass binds four tools: `listFolder`,
+  `readFile`, `searchText`, and `reportInspectionFinding`. Each tool reads the snapshot's files in memory and reaches
+  no network, and each result is fenced under the call's nonce. A chat change applies only from a preview the user's
+  next message agrees to.
 - The scan report links only the urls of kept Findings, and the relevance explanation renders as plain text.
 
 Attachment text is stored as extracted, and a url Source's page is read as fetched. Their text reaches every prompt

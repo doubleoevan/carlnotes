@@ -3,12 +3,15 @@ import type { TopicActionContext, TopicActionLayout } from "@carlnotes/core/lib/
 export { toTopicActionLayout } from "@carlnotes/core/lib/topicActions"
 
 import type { TopicResponse } from "@carlnotes/contracts/topics"
+import { toTopicEditFormCalls } from "@carlnotes/core/lib/inspectionTopicPage"
 import {
 	EDIT_PODCAST_EPISODE_LABEL,
 	EDIT_TOPIC_VIDEO_LABEL,
 	toTopicPageEditablePodcastEpisodes,
 } from "@carlnotes/core/lib/podcastEpisodeEditor"
 import { HOME_RANK_OPTION_LABELS, PROFILE_RANK_OPTION_LABELS } from "@carlnotes/core/lib/rankDialog"
+import { REPOSITORY_ACTIONS_COPY } from "@carlnotes/core/lib/topicRepositoryActions"
+import { toDeleteTopicCopy } from "@carlnotes/core/lib/topicScanPages"
 import { Clapperboard, Home, ListOrdered, Mic, PawPrint, Pencil, Share, Trash2, Users } from "lucide-react"
 import type * as React from "react"
 import { ShareTopic } from "@/components/share/ShareTopic"
@@ -69,14 +72,14 @@ export function toTopicActionOptions({
 			: []),
 		// the Add topic to team option opens its dialog if Join Team holds the bar's left
 		...(topicActionLayout.isAddTopicToTeamInMenu ? [toAddTopicToTeamOption(onAddTopicToTeam)] : []),
-		// sharing sits directly above the editing options, and Delete topic follows them
+		// sharing sits directly above the editing options, and Delete topic, or Delete inspection, follows them
 		toShareTopicOption(onShareTopic),
 		...toEditOptions({
-			onEditTopic: topic.canEdit ? onEditTopic : null,
+			...toTopicEditFormCalls(topic, topic.canEdit ? onEditTopic : null),
 			onEditTopicVideo: topicVideoPodcastEpisode ? onEditTopicVideo : null,
 			onEditPodcastEpisode: latestPodcastEpisode ? onEditPodcastEpisode : null,
 		}),
-		...(topic.canEdit ? [{ label: "Delete topic", Icon: Trash2, onSelect: onDeleteTopic }] : []),
+		...(topic.canEdit ? [{ label: toDeleteTopicCopy(topic).actionLabel, Icon: Trash2, onSelect: onDeleteTopic }] : []),
 	]
 }
 
@@ -114,25 +117,30 @@ export function toShareTopicOption(onSelect: () => void): PageActionOption {
 	return { label: "Share topic", Icon: Share, onSelect }
 }
 
-// the calls that open the Edit topic, Edit film, and Edit podcast dialogs, each null if the page does not offer
-// that option
+// the calls that open the Edit topic, Edit inspection, Edit film, and Edit podcast dialogs, each null or absent if the
+// page does not offer that option
 type EditOptionsOptions = {
 	onEditTopic: (() => void) | null
+	onEditInspection?: (() => void) | null
 	onEditTopicVideo: (() => void) | null
 	onEditPodcastEpisode: (() => void) | null
 }
 
 /**
  * Returns the actions menu's editing options in the order that the topic page and the podcast episode page share:
- * Edit topic, Edit film, then Edit podcast.
+ * Edit topic, or Edit inspection on an inspection Topic, then Edit film and Edit podcast.
  */
 export function toEditOptions({
 	onEditTopic,
+	onEditInspection,
 	onEditTopicVideo,
 	onEditPodcastEpisode,
 }: EditOptionsOptions): PageActionOption[] {
 	return [
 		...(onEditTopic ? [{ label: "Edit topic", Icon: Pencil, onSelect: onEditTopic }] : []),
+		...(onEditInspection
+			? [{ label: REPOSITORY_ACTIONS_COPY.editInspection, Icon: Pencil, onSelect: onEditInspection }]
+			: []),
 		...(onEditTopicVideo ? [{ label: EDIT_TOPIC_VIDEO_LABEL, Icon: Clapperboard, onSelect: onEditTopicVideo }] : []),
 		...(onEditPodcastEpisode ? [{ label: EDIT_PODCAST_EPISODE_LABEL, Icon: Mic, onSelect: onEditPodcastEpisode }] : []),
 	]

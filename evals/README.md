@@ -25,6 +25,7 @@ part of `bun test` or the push gate. Run a prompt's eval before shipping a chang
 | `topic-post-discussion/` | the script of the two hosts' recorded talk about a Topic Post | `bun run eval:topic-post-discussion` |
 | `topic-post-chat/` | a question asked from a Topic Post's page, answered from the post and its shared Comments | `bun run eval:topic-post-chat` |
 | `topic-matching/` | how a sent item ranks a user's editable Topics, with no model writing anything | `bun run eval:topic-matching` |
+| `inspection-findings/` | Performance's finding pass on three fixture repositories, scored against labelled symbols | `bun run eval:inspection-findings` |
 
 The promptfoo evals and the review pipeline eval call the local LiteLLM proxy (`bun run carl-up`), under Doppler.
 
@@ -389,6 +390,45 @@ deterministic case checks also run in `bun test` without model calls.
 Its `personalSourcesScoringEval.ts` companion runs three adversarial two-sender cases through the production scorer with
 disposable development accounts. `bun run eval:personal-sources-scoring` requires page-only public evidence and separate
 private annotations, caps model spend per case, and removes its accounts and temporary model credential afterward.
+
+## Inspection findings eval
+
+`inspection-findings/` runs Performance's finding pass, with its verification and its architecture read, on the three
+scored fixture repositories under `inspection-findings/repositories/`. Each fixture's `tree/` folder is the repository,
+`manifest.json` describes it as GitHub would with the sha256 of the tree as its commit SHA, and `labels.json` holds the
+module paths the run picks, each planted issue by its fingerprint with the fix effort its fix takes, and each clean
+symbol by its file and name.
+
+| Fixture | Planted issues | Clean symbols |
+|---|---|---|
+| `orders-api`, TypeScript over Postgres | a customer query for each order, an export with no limit, a template read on every request | a loader that queries once, a paged list, a template read at module load |
+| `inventory-service`, Python over SQLAlchemy | a lazy relationship read in a loop and a select of every stock item with no limit in one report, a gather over every warehouse, a blocking `requests.get` in an async route | an eager load, a gather behind a semaphore, an async http client |
+| `shop-monorepo`, a workspace with two of three packages picked | a query for each cart line inside `Promise.all`, a product list with no page size, `pbkdf2Sync` on the request path | a batched loader, a paged route, a hash at startup, and a loop query in the package left out |
+
+The fixture reader serves every read from the folder and refuses a tree that no longer hashes to its manifest's commit.
+The run refuses any request to GitHub or Exa, so the model call is the only one it makes. A planted issue counts as
+found only by its fingerprint, which is its file, its symbol, and its finding type. A clean symbol counts as flagged by
+a finding of any type under its name, or anywhere in its file if the label is the module. The bar:
+
+- at least 9 of the 10 planted issues found;
+- none of the 10 clean symbols flagged, and nothing flagged in the package left out;
+- at most 2 findings outside the labels, each read by a person and labelled planted or clean before the score is
+  committed.
+
+The run prints each fixture's labels passed, its cost, and its duration, then each miss, each flag, each found issue
+whose fix effort differs from its label's, and each finding outside the labels. A differing fix effort is outside the
+bar, and the summary line counts the found issues whose fix effort matched. `evals/results/inspection-findings.json`
+saves one unit for each of the 20 labels, the cost, whether the bar was met, and each fixture's report with its pass's
+turns, tokens, and compactions. A run costs dollars, not cents, so it is started by hand and is in neither `bun test`
+nor the Evals workflow.
+
+Start `bun run eval:inspection-findings` before any change to an inspection prompt, the finding pass, or the model an
+inspection kind calls, which is the model and effort `litellm-config.yaml` sets for the kind's
+`health-inspection-<kind>-full` and `health-inspection-<kind>` aliases, and commit its result in that change.
+`inspection-findings/inspectionFixtures.test.ts` runs in `bun test` with no model: it checks that every fixture matches
+its manifest, that every label names a real symbol by its fingerprint, that a changed tree is refused, and how findings
+are scored. A changed fixture fails that test, whose message names the tree's new hash and each label's fingerprint to
+write.
 
 ## Topic post discussion eval
 

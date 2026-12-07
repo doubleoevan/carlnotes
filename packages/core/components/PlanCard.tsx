@@ -1,10 +1,9 @@
+import { SUPPORT_MAILTO_HREF } from "@carlnotes/contracts/contact"
 import { isPaidPlan } from "@carlnotes/contracts/enums"
-import { type BillingInterval, PLANS, type Plan, PURCHASE_COPY, userTopicLimit } from "@carlnotes/contracts/plans"
-import { SHARED_COMMENT_SLOTS } from "@carlnotes/contracts/social"
-import { toCountLabel } from "@carlnotes/contracts/text"
+import { type BillingInterval, PLAN_NAMES, PLANS, type Plan, PURCHASE_COPY } from "@carlnotes/contracts/plans"
 import type { ComponentType, ReactNode } from "react"
-import { toBrewsWord, toWholeDollarLabel } from "../lib/labels"
-import { isUsersPlan, toMonthlyScanEstimate, toPlanBadge } from "../lib/planCards"
+import { toWholeDollarLabel } from "../lib/labels"
+import { isUsersPlan, toPlanBadge, toPlanCardLines } from "../lib/planCards"
 
 type Container = ComponentType<{ children: ReactNode }>
 export type PlanCardElements = {
@@ -16,6 +15,8 @@ export type PlanCardElements = {
 	Quotas: Container
 	Quota: ComponentType<{ label: string; isRaised?: boolean }>
 	Action: ComponentType<{ label: string; isDisabled: boolean; isOutlined: boolean; onPress: () => void }>
+	// a line above the action that links an email to us, which only a plan with repositories shows
+	Note?: ComponentType<{ label: string; href: string }>
 }
 
 // a plan card's price per month and the line under it that says how it bills
@@ -46,18 +47,11 @@ const PLAN_TAGLINES: Record<Plan, string> = {
 	free: "Carl reads a little.",
 	plus: "Carl reads plenty.",
 	premium: "Carl reads everything. Twice.",
+	enterprise: "Carl reads your code.",
 }
 
-// the podcast line, by whether the plan gets full podcast episodes
-const PODCAST_QUOTA_LABELS = {
-	full: "Full podcasts for every brew",
-	short: "Short podcast for latest brew only",
-} as const
-
-// the comments line: how many comments a Topic's editors share with each podcast episode
-function toSharedCommentSlotsQuotaLabel(isPaid: boolean): string {
-	return `${isPaid ? SHARED_COMMENT_SLOTS.full : SHARED_COMMENT_SLOTS.short} hot takes per podcast episode`
-}
+// the note above a plan's action if the plan includes repositories, for a team that needs more of them
+const MORE_REPOSITORIES_NOTE = "More repos? Let's talk."
 
 /**
  * Composes each plan's price, quotas, badge, and available action for both apps.
@@ -74,17 +68,14 @@ export function PlanCard({
 	onCheckout,
 	planManagementAction,
 	onSignup,
-	elements: { Card, Badge, Title, Tagline, Price, Quotas, Quota, Action },
+	elements: { Card, Badge, Title, Tagline, Price, Quotas, Quota, Action, Note },
 }: PlanCardProps & { elements: PlanCardElements }) {
-	// read every limit from the existing plan catalog
+	// read the price and the lines from the existing plan catalog
 	const config = PLANS[plan]
 	const interval = isYearly ? "yearly" : "monthly"
 	const monthlyCents = isYearly ? config.priceYearlyCents / 12 : config.priceMonthlyCents
 	const isCurrentPlan = isUsersPlan(plan, signedInPlan, interval, subscribedInterval)
 	const badge = toPlanBadge(isCurrentPlan, signedInPlan, isHighlighted)
-	const dailyTopicLimit = config.dailyTopicLimit[interval]
-	const dailyScanLimit = config.dailyScanLimit[interval]
-	const monthlyScanEstimate = toMonthlyScanEstimate(config.monthlyBudgetCents)
 	const billingNote = !isPaidPlan(plan)
 		? "Free forever"
 		: isYearly
@@ -101,28 +92,16 @@ export function PlanCard({
 	return (
 		<Card isHighlighted={isHighlighted}>
 			{badge && <Badge>{badge}</Badge>}
-			<Title>{plan}</Title>
+			<Title>{PLAN_NAMES[plan]}</Title>
 			<Tagline>{PLAN_TAGLINES[plan]}</Tagline>
 			<Price {...planPrice} />
-			{/* the quota ordering and yearly markers are identical on both platforms */}
+			{/* the plan's own lines, in the same order and with the same yearly markers on both platforms */}
 			<Quotas>
-				<Quota label={toCountLabel(userTopicLimit({ plan, freeTopicLimit: freeTopicLimit ?? undefined }), "topic")} />
-				<Quota label="Send AI chats to Carl to read for your topics" />
-				{config.canEmailCarl && <Quota label="Send emails to Carl to read for your topics" />}
-				<Quota
-					label={`${dailyTopicLimit} daily ${toBrewsWord(dailyTopicLimit)}`}
-					isRaised={isYearly && config.dailyTopicLimit.yearly > config.dailyTopicLimit.monthly}
-				/>
-				<Quota
-					label={`${dailyScanLimit} craft ${toBrewsWord(dailyScanLimit)} a day`}
-					isRaised={isYearly && config.dailyScanLimit.yearly > config.dailyScanLimit.monthly}
-				/>
-				<Quota label={`${toWholeDollarLabel(config.monthlyBudgetCents)} coffee fund a month`} />
-				<Quota label={`About ${monthlyScanEstimate} ${toBrewsWord(monthlyScanEstimate)} a month`} />
-				<Quota label={PODCAST_QUOTA_LABELS[isPaidPlan(plan) ? "full" : "short"]} />
-				<Quota label={`${config.imageRegenerationLimit} image regenerations a month`} />
-				<Quota label={toSharedCommentSlotsQuotaLabel(isPaidPlan(plan))} />
+				{toPlanCardLines({ plan, isYearly, freeTopicLimit }).map(({ label, isRaised }) => (
+					<Quota key={label} label={label} isRaised={isRaised} />
+				))}
 			</Quotas>
+			{Note && config.repositoryLimit > 0 && <Note label={MORE_REPOSITORIES_NOTE} href={SUPPORT_MAILTO_HREF} />}
 			{action && <Action {...action} isDisabled={isCurrentPlan || isRedirecting} />}
 		</Card>
 	)

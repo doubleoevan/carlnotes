@@ -4,7 +4,7 @@ import type { PersonalSourcesEmailTopicChoice } from "@carlnotes/contracts/perso
 import { TOPIC_NAME_CHARS } from "@carlnotes/contracts/topics"
 import { db } from "@carlnotes/db"
 import { topics as topicTable } from "@carlnotes/db/schema/topics"
-import { toEditableTopicFilter } from "@carlnotes/db/topicPermissions"
+import { toPersonalSourcesTopicFilter } from "@carlnotes/db/topicPermissions"
 import { matchPersonalSourcesTopics, toTopicNameSimilarity } from "./matchTopics"
 import { MIN_FILED_TOPIC_RELEVANCE } from "./topicRelevance"
 
@@ -131,7 +131,7 @@ export async function resolveEmailTopicSelection({
 	const catalog = await db
 		.select({ id: topicTable.id, name: topicTable.name })
 		.from(topicTable)
-		.where(toEditableTopicFilter(userId))
+		.where(toPersonalSourcesTopicFilter(userId))
 	for (const name of selection.names) {
 		const id = toWrittenTopicId(name, catalog)
 		// a name with no clear match makes the selection invalid

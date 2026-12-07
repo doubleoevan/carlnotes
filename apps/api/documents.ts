@@ -10,6 +10,7 @@ import { db } from "@carlnotes/db"
 import { cacheJson } from "@carlnotes/db/redis"
 import { podcastFeedTokens } from "@carlnotes/db/schema/podcast"
 import { topics } from "@carlnotes/db/schema/topics"
+import { toTopicFeedXmlKey } from "@carlnotes/db/topicFeedCaches"
 import { trackEvent } from "@carlnotes/server/analytics"
 import { appUrl } from "@carlnotes/server/appUrl"
 import { isPodcastEpisodeRecordingConfigured } from "@carlnotes/server/podcastEpisodeSettings"
@@ -27,7 +28,6 @@ import { loadReleases, toReleasePath, toReleaseSummary } from "./releases"
 import { NOINDEX_HEADER } from "./responseHeaders"
 import { loadDocsPages, loadLlmsTxtRows, toLlmsFullTxt, toLlmsTxt, toSecurityTxt, toSitemapXml } from "./seo"
 import { toSiteFeedXml, toTopicFeedXml } from "./share/feed"
-import { toTopicFeedXmlKey } from "./topic/feedCaches"
 
 // how long the sitemap, llms.txt, and each Topic's RSS feed are kept in Redis before a read builds them again
 const DOCUMENT_CACHE_TTL_MS = 10 * MINUTE_MS

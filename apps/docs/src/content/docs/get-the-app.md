@@ -24,7 +24,8 @@ video, and the feed in dark mode](../../assets/screenshots/mobile-app-screens.pn
 
 Make a topic as [the Quickstart](/docs/quickstart/) describes. **Plans** in the app sells Plus and Premium through the
 App Store or Google Play, as [Plans and limits](/docs/account/plans-and-limits/#buy-a-plan-in-the-app) describes. A plan
-bought on the site is managed on the site.
+bought on the site is managed on the site. Enterprise is bought on the site alone, and the app shows its card and price
+without a purchase.
 
 ## Notifications
 

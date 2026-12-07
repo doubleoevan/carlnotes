@@ -81,18 +81,24 @@ export function PodcastEpisodeChapterPreview({
 				bodyClassName="grid gap-1.5 p-2"
 				arrowClassName="fill-primary"
 			>
-				<AnchorLink
-					ref={sourceLinkRef}
-					href={chapter.sourceUrl}
-					isNewTab
-					isUserContent
-					className="flex min-h-6 w-fit max-w-full items-center gap-1.5 rounded-sm font-semibold hover:underline focus-visible:outline-2"
-				>
-					<HostFavicon faviconPath={linkPreview?.faviconPath ?? chapter.faviconPath} />
-					<span className="line-clamp-2 min-w-0">{chapter.title}</span>
-					<ExternalLink aria-hidden="true" className="size-3 shrink-0" />
-					<span className="sr-only"> (opens in a new tab)</span>
-				</AnchorLink>
+				{/* the chapter's title, which links its source, or the title alone for an inspection chapter that names no
+				    lines */}
+				{chapter.sourceUrl ? (
+					<AnchorLink
+						ref={sourceLinkRef}
+						href={chapter.sourceUrl}
+						isNewTab
+						isUserContent
+						className="flex min-h-6 w-fit max-w-full items-center gap-1.5 rounded-sm font-semibold hover:underline focus-visible:outline-2"
+					>
+						<HostFavicon faviconPath={linkPreview?.faviconPath ?? chapter.faviconPath} />
+						<span className="line-clamp-2 min-w-0">{chapter.title}</span>
+						<ExternalLink aria-hidden="true" className="size-3 shrink-0" />
+						<span className="sr-only"> (opens in a new tab)</span>
+					</AnchorLink>
+				) : (
+					<span className="line-clamp-2 min-h-6 min-w-0 font-semibold">{chapter.title}</span>
+				)}
 				<ChapterImage key={chapter.position} chapterImages={chapterImages} isLoading={isLoading} />
 				{pagePath && episodeNumber != null && (
 					<AnchorLink

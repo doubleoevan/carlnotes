@@ -90,6 +90,7 @@ describe("searchRequestPayload", () => {
 	test("a url that repeats a kind reads as every kind", () => {
 		expect(toSearchRequest({ q: "orbit", kinds: "findings,findings" }).kinds).toEqual([
 			"topics",
+			"inspections",
 			"podcastEpisodes",
 			"topicPosts",
 			"findings",

@@ -1,5 +1,7 @@
 import type { ComponentType, ReactNode } from "react"
 
+import { NEW_INSPECTION_COPY } from "../lib/newInspection"
+
 // the choice's words: making a new topic, or editing the one open
 const TOPIC_EDITOR_CHOICE_COPY = {
 	new: { title: "New topic", description: "Let's get started", chatLabel: "Build with Carl" },
@@ -7,34 +9,51 @@ const TOPIC_EDITOR_CHOICE_COPY = {
 	formLabel: "Do it myself",
 }
 
+// each app's frame, the row the choices share, and the buttons
 export type TopicEditorChoiceElements = {
 	Frame: ComponentType<{ title: string; description: string; onClose: () => void; children: ReactNode }>
+	ChoiceRow: ComponentType<{ children: ReactNode }>
 	FormButton: ComponentType<{ label: string; onPress: () => void }>
 	ChatButton: ComponentType<{ label: string; onPress: () => void }>
+	// the inspection button's label in the shared row, and its full name if the button has a row of its own
+	InspectionButton: ComponentType<{ label: string; ownRowLabel: string; onPress: () => void }>
 }
 
 /**
- * The choice between the topic form and Carl, for a new topic or the one being edited. The app frames it and opens
- * whichever was chosen.
+ * The choice between the topic form and Carl, for a new topic or the one being edited, and for a new topic the third
+ * choice Inspection first in the same row if the app gives onChooseInspection. The app frames it under its description
+ * and opens whichever was chosen.
  */
 export function TopicEditorChoice({
 	isEditingTopic,
 	onChooseTopicForm,
 	onChooseChat,
+	onChooseInspection,
 	onClose,
-	elements: { Frame, FormButton, ChatButton },
+	elements: { Frame, ChoiceRow, FormButton, ChatButton, InspectionButton },
 }: {
 	isEditingTopic: boolean
 	onChooseTopicForm: () => void
 	onChooseChat: () => void
+	onChooseInspection?: () => void
 	onClose: () => void
 	elements: TopicEditorChoiceElements
 }) {
 	const copy = isEditingTopic ? TOPIC_EDITOR_CHOICE_COPY.edit : TOPIC_EDITOR_CHOICE_COPY.new
 	return (
 		<Frame title={copy.title} description={copy.description} onClose={onClose}>
-			<FormButton label={TOPIC_EDITOR_CHOICE_COPY.formLabel} onPress={onChooseTopicForm} />
-			<ChatButton label={copy.chatLabel} onPress={onChooseChat} />
+			{/* the inspection choice, the form, and Carl share one row, Carl last */}
+			<ChoiceRow>
+				{!isEditingTopic && onChooseInspection && (
+					<InspectionButton
+						label={NEW_INSPECTION_COPY.choiceLabel}
+						ownRowLabel={NEW_INSPECTION_COPY.title}
+						onPress={onChooseInspection}
+					/>
+				)}
+				<FormButton label={TOPIC_EDITOR_CHOICE_COPY.formLabel} onPress={onChooseTopicForm} />
+				<ChatButton label={copy.chatLabel} onPress={onChooseChat} />
+			</ChoiceRow>
 		</Frame>
 	)
 }

@@ -6,9 +6,11 @@ type ReadyReply = { status: "ready" }
 
 // a child process's script, what it is sent, and the limits and errors of its run
 type RunChildProcessRequestOptions<Request, Reply, Result> = {
-	// the script, its request, its environment, how long it may run, and the signal that stops it
+	// the script, its request, the bytes its standard input reads if any, its environment, how long it may run, and the
+	// signal that stops it
 	scriptPath: string
 	request: Request
+	stdin?: ReadableStream<Uint8Array>
 	env: Record<string, string>
 	timeLimitMs: number
 	killSignal?: NodeJS.Signals
@@ -68,7 +70,7 @@ export function runChildProcessRequest<Request, Reply, Result>(
 		// the child process says it is ready, then replies, or exits without a reply
 		const childProcess = Bun.spawn([process.execPath, runOptions.scriptPath], {
 			env: runOptions.env,
-			stdio: ["ignore", "inherit", "inherit"],
+			stdio: [runOptions.stdin ?? "ignore", "inherit", "inherit"],
 			serialization: "advanced",
 			ipc: (reply: ReadyReply | Reply) => (isReadyReply(reply) ? sendRequest() : settleWithReply(reply)),
 		})

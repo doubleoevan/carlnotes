@@ -8,7 +8,8 @@ export type MonthlyBudgetCutoffRow = { key: string; line: string; planCells: Rec
 
 /**
  * Returns the monthly budget cutoff table's rows: each cutoff in the order the plans stop them, with each plan's share
- * or the cutoff's label for a plan with no fixed share, then the spent budget at 100% on every plan.
+ * or the cutoff's label for a plan with no fixed share, blank where it has none, then the spent budget at 100% on every
+ * plan.
  */
 export function toMonthlyBudgetCutoffRows(): MonthlyBudgetCutoffRow[] {
 	// a row for each cutoff
@@ -33,7 +34,5 @@ function toPlanCells(toCell: (plan: Plan) => string): Record<Plan, string> {
 // a plan's cell for one cutoff: its share as a percent, or the cutoff's label for a plan with no fixed share
 function toPlanCell(plan: Plan, kind: MonthlyBudgetCutoffKind): string {
 	const budgetShare = kind === "dailyScans" ? null : PLANS[plan].monthlyBudgetCutoffShares[kind]
-	return budgetShare === null
-		? (MONTHLY_BUDGET_CUTOFF_COPY[kind].noShareLabel ?? "None")
-		: toSharePercentLabel(budgetShare)
+	return budgetShare === null ? (MONTHLY_BUDGET_CUTOFF_COPY[kind].noShareLabel ?? "") : toSharePercentLabel(budgetShare)
 }

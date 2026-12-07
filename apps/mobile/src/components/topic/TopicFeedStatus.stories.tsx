@@ -13,5 +13,6 @@ export default meta
 type Story = StoryObj<typeof meta>
 export const LoadingTopic: Story = {}
 export const KnownTopic: Story = { args: { topicPreview: STORY_TOPIC_PAGE } }
+export const InspectionTopic: Story = { args: { topicPreview: { ...STORY_TOPIC_PAGE, inspectionKind: "performance" } } }
 export const FailedTopic: Story = { args: { isLoading: false, hasError: true } }
 export const RefreshFailed: Story = { args: { isLoading: false, hasError: true, hasContent: true } }

@@ -6,20 +6,28 @@ import { useState } from "react"
 import { useSiteAssetUrl } from "@/hooks/useSiteAssetUrl"
 
 /**
- * A host's favicon in a round chip at the metadata line's size, faint on the light theme and white on the dark one,
- * so a dark glyph reads on both. The muted globe shows until the icon is drawn, and stays when the host has none or
- * the browser cannot draw it.
+ * The round chip a host's icon sits in at the metadata line's size, faint on the light theme and white on the dark
+ * one, so a dark glyph reads on both.
+ */
+export const HOST_ICON_CHIP_CLASS =
+	"border-hero bg-card dark:border-white dark:bg-white relative inline-flex size-[18px] shrink-0 items-center justify-center rounded-full border"
+
+/**
+ * A host's favicon in its round chip. The muted globe shows until the icon is drawn, and stays when the host has none
+ * or the browser cannot draw it.
  */
 export function HostFavicon({ faviconPath }: { faviconPath: string | null }) {
 	return (
-		<span className="border-hero bg-card dark:border-white dark:bg-white relative inline-flex size-[18px] shrink-0 items-center justify-center rounded-full border">
+		<span className={HOST_ICON_CHIP_CLASS}>
 			{faviconPath ? <HostFaviconImage key={faviconPath} faviconPath={faviconPath} /> : <HostGlobe />}
 		</span>
 	)
 }
 
-// the globe at the icon's size, dark enough to read on the white chip
-function HostGlobe() {
+/**
+ * The globe at the icon's size, dark enough to read on the white chip.
+ */
+export function HostGlobe() {
 	return <Globe className="text-muted-foreground dark:text-neutral-600 size-3" />
 }
 

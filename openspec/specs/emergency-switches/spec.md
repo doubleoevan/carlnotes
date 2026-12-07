@@ -38,10 +38,10 @@ with nothing set, and for each switch a test SHALL set it and check the behavior
 
 ### Requirement: Pausing new podcast episodes records none and hides nothing
 
-While the pause on new podcast episodes is on, a Scan SHALL record no new Podcast Episode and write no Podcast
-Episode row, whoever it would bill, and SHALL still succeed with its Findings. A recording already under way SHALL
-finish. Every published Podcast Episode, its page, the podcast feeds, voice chat, and spoken replies SHALL stay as
-they are. The pause SHALL take effect with no restart, and no copy SHALL tell a user that it is on.
+The pause SHALL apply without restart. Scans keep Findings but create no episode or row, regardless of payer.
+Recordings in progress finish. Published episodes, pages, feeds, voice chat and spoken replies stay available.
+Inspections cannot start and active ones wait at recording. Only refused manual starts and creation attempts
+mention the pause. Editors see a normal failure and scheduled retry for `recordingPaused`.
 
 #### Scenario: A paused Scan keeps its Findings
 
@@ -66,12 +66,31 @@ they are. The pause SHALL take effect with no restart, and no copy SHALL tell a 
 - **WHEN** an admin turns the pause off
 - **THEN** the next Scan that succeeds with Findings records its Podcast Episode, and no process was restarted
 
+#### Scenario: A refused manual Inspection says that it is paused
+
+- **GIVEN** the pause on new podcast episodes is on
+- **WHEN** an editor starts a manual Inspection of an inspection Topic
+- **THEN** the start is refused as paused and the Topic's page says so
+- **AND** no other copy tells a user that the pause is on
+
+#### Scenario: A refused create says that it is paused
+
+- **GIVEN** the pause on new podcast episodes is on
+- **WHEN** a user who passes `inspection:create` submits the new inspection dialog
+- **THEN** the create is refused as paused, the dialog says so, and nothing is written
+
+#### Scenario: An Inspection that failed waiting names no pause
+
+- **GIVEN** an Inspection that waited a day at its recording stage and failed with the reason `recordingPaused`
+- **WHEN** an editor opens the Topic's page
+- **THEN** the page says that the Inspection failed and that the next scheduled Inspection will try again
+- **AND** the copy names no pause
+
 ### Requirement: Pausing new films starts none and leaves ready films playing
 
-While the pause on new films is on, a newly published Podcast Episode SHALL start no film. A render already under way
-SHALL finish, and every ready film SHALL keep playing. The film backfill and a rebuild of a ready film's intro and
-sign-off SHALL run as they did. The pause SHALL take effect with no restart, and no copy SHALL tell a user that it is
-on.
+The pause SHALL apply without restart. New episodes, including inspection episodes, start no film. Active renders
+finish, ready films play, and backfills and intro or sign-off rebuilds continue. No Inspection may start.
+Only a refusal to start a manual Inspection or create an inspection Topic tells the reader about the pause.
 
 #### Scenario: A new podcast episode gets no film
 
@@ -90,6 +109,27 @@ on.
 - **GIVEN** the pause on new films is on
 - **WHEN** a visitor plays a public Topic's ready film
 - **THEN** the film plays as it did before the pause
+
+#### Scenario: A refused manual Inspection says that it is paused
+
+- **GIVEN** the pause on new topic videos is on
+- **WHEN** an editor starts a manual Inspection of an inspection Topic
+- **THEN** the start is refused as paused and the Topic's page says so
+- **AND** no other copy tells a user that the pause is on
+
+#### Scenario: A refused create says that it is paused
+
+- **GIVEN** the pause on new topic videos is on
+- **WHEN** a user who passes `inspection:create` submits the new inspection dialog
+- **THEN** the create is refused as paused, the dialog says so, and nothing is written
+
+#### Scenario: An Inspection under way when the pause turns on gets no topic video
+
+- **GIVEN** an Inspection that started while the pause on new topic videos was off
+- **WHEN** an admin turns the pause on and the Inspection's podcast episode then publishes
+- **THEN** the podcast episode plays as audio, and no topic video row or render is started for it
+- **AND** the Inspection is `succeeded` with its podcast episode and no topic video, as the `repository-inspections`
+  capability states
 
 ### Requirement: Zero turns the film backfill and the scan dispatch off
 
@@ -242,3 +282,26 @@ that a docs commit also deploys, and that every deploy purges the edge.
 
 - **WHEN** the owner wants no deploy during the wave
 - **THEN** the Rollback part names the push trigger to take off `release-main` and how to put it back
+
+### Requirement: The pre-wave checklist's quota step names Anthropic and GitHub
+
+The Launch runbook's pre-wave checklist SHALL name Anthropic and GitHub's api rate limit among the quotas the app does
+not own, each with where to read it. An Inspection calls Claude through the LiteLLM proxy, which holds
+`CODE_INSPECTION_API_KEY`, and every repository read sends `GITHUB_PUBLIC_TOKEN` to GitHub's api. A quota value that
+only a provider's dashboard knows SHALL be marked as the owner's and never invented.
+
+#### Scenario: The Anthropic quota is listed
+
+- **WHEN** the owner reads the checklist's quota step
+- **THEN** it names Anthropic beside the other providers, with where to read its quota
+
+#### Scenario: GitHub's api rate limit is listed beside Anthropic
+
+- **WHEN** the owner reads the checklist's quota step
+- **THEN** it names GitHub's api rate limit beside Anthropic, with where to read what is left of it for
+  `GITHUB_PUBLIC_TOKEN`
+
+#### Scenario: The quota's value is the owner's to fill
+
+- **WHEN** the checklist reaches the Anthropic quota's value
+- **THEN** it marks the value as the owner's to read from Anthropic's dashboard and states no number of its own

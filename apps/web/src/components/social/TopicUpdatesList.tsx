@@ -1,14 +1,12 @@
-import { type NewsEvent, type NewsEventKind, TOPIC_UPDATES_PAGE_SIZE } from "@carlnotes/contracts/topicUpdates"
+import type { NewsEvent, NewsEventKind } from "@carlnotes/contracts/topicUpdates"
 import type { TopicPostInfoElements } from "@carlnotes/core/components/TopicPostInfo"
 import {
 	TopicUpdatesList as SharedTopicUpdatesList,
 	type TopicUpdatesListElements,
 	type TopicUpdatesListRowProps,
 } from "@carlnotes/core/components/TopicUpdatesList"
-import type { TopicUpdatesSkeletonElements } from "@carlnotes/core/components/TopicUpdatesListSkeleton"
 import { toTopicPostTitle } from "@carlnotes/core/lib/topicPosts"
-import { cn } from "@carlnotes/nightshift/classNames"
-import { ChevronRight, Coffee, Globe, Heart, type LucideIcon, MessageCircle, Mic, PenLine } from "lucide-react"
+import { Globe, Heart, type LucideIcon, MessageCircle, Mic, PenLine } from "lucide-react"
 import { type ComponentProps, useState } from "react"
 import { DotSeparatedTexts } from "@/components/common/DotSeparatedTexts"
 import { Pagination } from "@/components/common/Pagination"
@@ -16,22 +14,15 @@ import { WordByWordText } from "@/components/common/WordByWordText"
 import { FindingChapterPill } from "@/components/podcast/PodcastEpisodePill"
 import { Button } from "@/components/primitives/button"
 import { PublishedResultRow, ResultTitleLink } from "@/components/search/PublishedResultRow"
-import { TitleAndDetailsRow, TitleAndDetailsRowsSkeleton } from "@/components/search/TitleAndDetailsRow"
+import { TitleAndDetailsRow } from "@/components/search/TitleAndDetailsRow"
 import { TopicFindingResultRow } from "@/components/search/TopicFindingResultRow"
 import { TopicImageLink } from "@/components/topic/TopicImageLink"
 import { TopicNotePopover } from "@/components/topic/TopicNotePopover"
 import { TopicPostInfoButton } from "@/components/topicPost/TopicPostInfo"
-
-import {
-	EXPANDER_CARET_CLASS,
-	NEWS_HEADING_ROW_CLASS,
-	RESOURCE_LIST_CARD_CLASS,
-	SKELETON_SHAPE_CLASS,
-} from "@/lib/styleClasses"
 import { captureVisitEvent } from "@/lib/visitAnalytics"
-
 import { PODCAST_EPISODE_PLAY_BUTTON_ELEMENTS } from "../podcast/PodcastEpisodePlayButton"
 import { preloadTopicVideoDialog, TopicVideoDialog } from "../podcast/ReturnedTopicVideoDialog"
+import { TOPIC_UPDATES_LAYOUT } from "./topicUpdatesLayout"
 
 // the icon of each kind of row, which shows where a row has no image
 const NEWS_EVENT_ICONS: Record<NewsEventKind, LucideIcon> = {
@@ -42,69 +33,15 @@ const NEWS_EVENT_ICONS: Record<NewsEventKind, LucideIcon> = {
 	finding: Globe,
 }
 
-export const TOPIC_UPDATES_SKELETON_ELEMENTS: TopicUpdatesSkeletonElements = {
-	Block: (props) => <div {...props} />,
-	Shape: ({ className }) => <div className={cn(SKELETON_SHAPE_CLASS, className)} />,
-}
-
 export const TOPIC_UPDATES_LIST_ELEMENTS: TopicUpdatesListElements = {
-	Card: ({ children }) => <section className={cn(RESOURCE_LIST_CARD_CLASS, "p-5")}>{children}</section>,
+	...TOPIC_UPDATES_LAYOUT,
 	RecentUpdatesVideoDialog: TopicVideoDialog,
 	playButton: PODCAST_EPISODE_PLAY_BUTTON_ELEMENTS,
 	preloadDialog: preloadTopicVideoDialog,
-	Heading: ({ picker, play, isExpanded, onToggle, children }) => (
-		// biome-ignore lint/a11y/useKeyWithClickEvents: the title's button is the keyboard path
-		// biome-ignore lint/a11y/noStaticElementInteractions: a pointer shortcut to that button
-		<div
-			onClick={onToggle}
-			className={cn(NEWS_HEADING_ROW_CLASS, play && "gap-x-2", "cursor-pointer", isExpanded && "mb-4")}
-		>
-			{/* the title and its cup at the size of a section's title, behind the caret a card section opens and closes
-			    with */}
-			<div className="flex shrink-0 items-center gap-2">
-				<h2 className={cn("font-display text-xl", play && "whitespace-nowrap text-base sm:text-xl")}>
-					<button
-						type="button"
-						aria-expanded={isExpanded}
-						onClick={(event) => {
-							event.stopPropagation()
-							onToggle()
-						}}
-						className={cn("flex items-center gap-2 text-left", play && "gap-1 sm:gap-2")}
-					>
-						<ChevronRight className={cn(EXPANDER_CARET_CLASS, isExpanded && "rotate-90")} />
-						<Coffee className="size-5 shrink-0" />
-						{children}
-					</button>
-				</h2>
-				{play}
-			</div>
-			{picker}
-		</div>
-	),
-	RecapSkeleton: () => <div aria-hidden="true" className="pending-summary-note news-note-space mb-4" />,
 	Recap: ({ children, shouldReserveSpace }) => (
 		<div className="mb-4">
 			<WordByWordText shouldReserveSpace={shouldReserveSpace}>{children}</WordByWordText>
 		</div>
-	),
-	WindowPicker: ({ label, children }) => (
-		// a window's press chooses the window, which opens a closed list, and never closes an open one
-		// biome-ignore lint/a11y/useSemanticElements: a fieldset draws its own border and legend, and the group only names its three buttons
-		// biome-ignore lint/a11y/useKeyWithClickEvents: the click only stops the heading's press, and the buttons take the keys
-		<div
-			role="group"
-			aria-label={label}
-			onClick={(event) => event.stopPropagation()}
-			className="flex shrink-0 items-center gap-1"
-		>
-			{children}
-		</div>
-	),
-	WindowOption: ({ isSelected, onSelect, children }) => (
-		<Button variant={isSelected ? "secondary" : "ghost"} size="sm" aria-pressed={isSelected} onClick={onSelect}>
-			{children}
-		</Button>
 	),
 	List: ({ children }) => <div className="-mx-3">{children}</div>,
 	Row: NewsEventRow,
@@ -116,11 +53,6 @@ export const TOPIC_UPDATES_LIST_ELEMENTS: TopicUpdatesListElements = {
 					Try again
 				</Button>
 			)}
-		</div>
-	),
-	RowsSkeleton: () => (
-		<div className="-mx-3">
-			<TitleAndDetailsRowsSkeleton rowCount={TOPIC_UPDATES_PAGE_SIZE} />
 		</div>
 	),
 	Pagination: ({ label, pageNumber, pageCount, onOpenPage }) => (
@@ -194,7 +126,14 @@ export function NewsEventRow({
 			elements={topicPostInfoElements}
 		/>
 	) : (
-		hasTopicNote && <TopicNotePopover topicId={newsEvent.topicId} isOpen={isNoteOpen} onOpenChange={setIsNoteOpen} />
+		hasTopicNote && (
+			<TopicNotePopover
+				topicId={newsEvent.topicId}
+				inspectionKind={newsEvent.topicInspectionKind}
+				isOpen={isNoteOpen}
+				onOpenChange={setIsNoteOpen}
+			/>
+		)
 	)
 	if (publication) {
 		return <PublishedResultRow {...publication} rank={rank} label={text} onPress={onPress} titleAside={titleAside} />

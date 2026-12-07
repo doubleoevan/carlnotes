@@ -1,7 +1,7 @@
 import { authClient } from "@carlnotes/client/authClient"
-import { isPaidPlan } from "@carlnotes/contracts/enums"
 import type { BillingInterval, Plan } from "@carlnotes/contracts/plans"
 import type { BillingState } from "@carlnotes/contracts/profiles"
+import { isStorePlan } from "@carlnotes/contracts/storeBilling"
 import { toBillingQueryKey } from "@carlnotes/core/stores/purchaseOffersStore"
 import { useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
@@ -24,7 +24,7 @@ export function useApplyStoreBilling(): (billing: BillingState) => void {
 }
 
 /**
- * Returns the store purchase for a paid plan and whether one is open. A plan bought or switched in the store reaches
+ * Returns the store purchase for a plan the store sells and whether one is open. A plan bought or switched in the store reaches
  * the account through the sync, or through the store's event if the sync fails after the charge.
  */
 export function useStorePurchase(): {
@@ -37,9 +37,10 @@ export function useStorePurchase(): {
 
 	// buy the plan for the signed-in user and show the billing state the sync left
 	async function purchasePlan(plan: Plan, billingInterval: BillingInterval): Promise<void> {
-		if (!isPaidPlan(plan) || !session) {
+		if (!isStorePlan(plan) || !session) {
 			return
 		}
+		// the purchase, with the billing state applied if the sync returns one
 		setIsPurchasing(true)
 		try {
 			const billing = await purchaseStorePlan({ plan, billingInterval })

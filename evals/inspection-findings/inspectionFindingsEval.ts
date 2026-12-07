@@ -1,0 +1,105 @@
+// the Inspection Findings eval: Performance's finding pass and its verification on each fixture repository, read through
+// the fixture reader with no request to GitHub or Exa, scored against the fixture's labels. it makes real model calls,
+// so it is started by hand before any change to an inspection prompt, the finding pass, or the model a kind calls
+import { join } from "node:path"
+import type { InspectionFindingUsage } from "@carlnotes/contracts/inspections"
+import { inspectModel } from "@carlnotes/models/models"
+import { readGitState, saveEvalResult } from "../evalHarness"
+import {
+	FIXTURE_REPOSITORIES_PATH,
+	type InspectionFixtureScore,
+	loadInspectionFixture,
+	refuseRepositoryRequests,
+	runFixtureFindingPass,
+	SCORED_FIXTURE_NAMES,
+	scoreInspectionFindings,
+} from "./inspectionFixtures"
+
+// the pass bar: at least 9 of the 10 planted issues found, no clean or left-out flag, and at most 2 unlabelled findings.
+// the fix efforts that differ from their labels are reported, outside the bar
+const MIN_FOUND_COUNT = 9
+const MAX_UNLABELLED_COUNT = 2
+
+// refuse every request to GitHub or Exa, so every repository and context read comes from the fixture
+refuseRepositoryRequests()
+
+// one fixture's report: its score, with how its pass ended and what it cost, took, and used
+type FixtureReport = InspectionFixtureScore & {
+	fixtureName: string
+	commitSha: string
+	passEnding: string
+	costDollars: number
+	durationSeconds: number
+	usage: InspectionFindingUsage
+}
+
+// run the pass on each fixture in turn, with the Performance reservation's Budget
+const fixtureReports: FixtureReport[] = []
+for (const fixtureName of SCORED_FIXTURE_NAMES) {
+	// the fixture, which a changed tree refuses before any call, and the pass on it
+	const fixture = await loadInspectionFixture(join(FIXTURE_REPOSITORIES_PATH, fixtureName))
+	const startedAt = performance.now()
+	const result = await runFixtureFindingPass(fixture)
+
+	// the score, with what the pass cost and used
+	fixtureReports.push({
+		fixtureName,
+		commitSha: fixture.commitSha,
+		passEnding: result.passEnding,
+		costDollars: result.costDollars,
+		durationSeconds: Math.round((performance.now() - startedAt) / 1000),
+		usage: result.usage,
+		...scoreInspectionFindings(fixture.labels, result.findings),
+	})
+}
+
+// the totals across the fixtures, and whether they meet the bar
+const sumOf = (toCount: (fixtureReport: FixtureReport) => number): number =>
+	fixtureReports.reduce((sum, fixtureReport) => sum + toCount(fixtureReport), 0)
+const foundCount = sumOf((fixtureReport) => fixtureReport.foundSymbols.length)
+const plantedCount = foundCount + sumOf((fixtureReport) => fixtureReport.missedSymbols.length)
+const flaggedCount = sumOf(
+	(fixtureReport) => fixtureReport.flaggedCleanSymbols.length + fixtureReport.leftOutFindings.length,
+)
+const unlabelledCount = sumOf((fixtureReport) => fixtureReport.unlabelledFindings.length)
+const fixEffortMatchedCount = foundCount - sumOf((fixtureReport) => fixtureReport.fixEffortMisses.length)
+const isBarMet = foundCount >= MIN_FOUND_COUNT && flaggedCount === 0 && unlabelledCount <= MAX_UNLABELLED_COUNT
+
+// print each fixture's line, its misses and flags, and every unlabelled finding for a person to read and label
+for (const fixtureReport of fixtureReports) {
+	const { fixtureName, passedUnitCount, unitCount, costDollars, durationSeconds } = fixtureReport
+	console.log(`${fixtureName}: ${passedUnitCount}/${unitCount} labels, $${costDollars.toFixed(2)}, ${durationSeconds}s`)
+
+	// each miss, each flag, and each finding no label names
+	const reportLines = [
+		...fixtureReport.missedSymbols.map((missedSymbol) => `missed ${missedSymbol}`),
+		...fixtureReport.flaggedCleanSymbols.map((flaggedSymbol) => `flagged clean ${flaggedSymbol}`),
+		...fixtureReport.fixEffortMisses.map((fixEffortMiss) => `fix effort ${fixEffortMiss}`),
+		...[...fixtureReport.leftOutFindings, ...fixtureReport.unlabelledFindings].map(
+			({ filePath, symbolName, findingType, mechanism }) =>
+				`unlabelled ${filePath} ${symbolName} ${findingType}: ${mechanism}`,
+		),
+	]
+	for (const reportLine of reportLines) {
+		console.log(`  ${reportLine}`)
+	}
+}
+
+// the summary line, then the saved result, which the badge counts
+const costDollars = sumOf((fixtureReport) => fixtureReport.costDollars)
+const barText = isBarMet ? "meets the bar" : "below the bar"
+console.log(
+	`found ${foundCount}/${plantedCount}, ${flaggedCount} flagged, ${unlabelledCount} unlabelled, fix effort matched ${fixEffortMatchedCount}/${foundCount}: ${barText}`,
+)
+await saveEvalResult({
+	name: "inspection-findings",
+	passedRunCount: sumOf((fixtureReport) => fixtureReport.passedUnitCount),
+	runCount: sumOf((fixtureReport) => fixtureReport.unitCount),
+	ranOn: new Date().toISOString().slice(0, 10),
+	...readGitState(),
+	writerModelIds: [inspectModel("performance", undefined, "fullRead").model, inspectModel("performance").model],
+	graderModelId: "labels",
+	costDollars,
+	isBarMet,
+	fixtureReports,
+})

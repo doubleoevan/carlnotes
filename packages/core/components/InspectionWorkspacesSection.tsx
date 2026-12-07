@@ -1,0 +1,80 @@
+import { ROOT_MODULE_PATH, toMegabyteText } from "@carlnotes/contracts/inspections"
+import type { InspectionWorkspaces } from "../hooks/useInspectionWorkspaces"
+import { toCentsLabel } from "../lib/labels"
+import { NEW_INSPECTION_COPY, toInspectionEstimateLabel, toModuleLabel } from "../lib/newInspection"
+import { REPOSITORY_ACTIONS_COPY } from "../lib/topicRepositoryActions"
+import type { NewInspectionDialogElements } from "./NewInspectionDialog"
+
+// each app's lines, estimate, row, workspaces table, and module rows, the new inspection dialog's own
+export type InspectionWorkspacesSectionElements = Pick<
+	NewInspectionDialogElements,
+	"Line" | "Estimate" | "Row" | "ModuleTable" | "ModuleRow"
+>
+
+// the workspaces, the pick, its total, its estimate, the read under way, its refusal, and the switch of one workspace
+type InspectionWorkspacesSectionWorkspaces = Pick<
+	InspectionWorkspaces,
+	"modules" | "modulePaths" | "pickTotal" | "estimateCents" | "isPending" | "errorLine" | "togglePath"
+>
+
+/**
+ * A repository's workspaces: the read under way or its refusal, the table of workspaces with their sizes and switches,
+ * and under it the estimate, or the whole repository's line if none is picked, with the pick's size against the limit
+ * at the right.
+ */
+export function InspectionWorkspacesSection({
+	workspaces: { modules, modulePaths, pickTotal, estimateCents, isPending, errorLine, togglePath },
+	isDisabled,
+	elements: { Line, Estimate, Row, ModuleTable, ModuleRow },
+}: {
+	workspaces: InspectionWorkspacesSectionWorkspaces
+	isDisabled: boolean
+	elements: InspectionWorkspacesSectionElements
+}) {
+	// the row's start: the estimate, or the whole repository if none is picked
+	const wholeRepositoryLine =
+		modules.length > 0 && modulePaths.length === 0 && REPOSITORY_ACTIONS_COPY.wholeRepositoryLine
+	const startLine =
+		estimateCents !== null ? (
+			<Estimate label={toInspectionEstimateLabel(estimateCents)} priceText={toCentsLabel(estimateCents)} />
+		) : (
+			wholeRepositoryLine && <Line tone="muted" text={wholeRepositoryLine} />
+		)
+	return (
+		<>
+			{/* the read under way, and a refusal or failure */}
+			{isPending && <Line tone="muted" text={NEW_INSPECTION_COPY.previewingInspectionAction} />}
+			{errorLine && <Line tone="error" text={errorLine} />}
+
+			{/* each workspace with its size, switched on if picked */}
+			{modules.length > 0 && (
+				<ModuleTable
+					title={NEW_INSPECTION_COPY.pickerTitle}
+					workspaceLabel={NEW_INSPECTION_COPY.workspaceColumn}
+					sizeLabel={NEW_INSPECTION_COPY.sizeColumn}
+					pickLabel={NEW_INSPECTION_COPY.pickColumn}
+				>
+					{modules.map((module) => (
+						<ModuleRow
+							key={module.path}
+							label={toModuleLabel(module.path)}
+							isPath={module.path !== ROOT_MODULE_PATH}
+							sizeText={toMegabyteText(module.inspectableBytes)}
+							isPicked={modulePaths.includes(module.path)}
+							isDisabled={isDisabled}
+							onToggle={() => togglePath(module.path)}
+						/>
+					))}
+				</ModuleTable>
+			)}
+
+			{/* under the table, the row's start, and the pick's size against the limit at the right */}
+			{(pickTotal || modules.length > 0) && (
+				<Row
+					start={startLine}
+					end={pickTotal && <Line tone={pickTotal.isOverLimit ? "error" : "muted"} text={pickTotal.totalText} />}
+				/>
+			)}
+		</>
+	)
+}

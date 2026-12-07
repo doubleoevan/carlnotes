@@ -11,6 +11,7 @@ import {
 	HEADER_TOPIC_IMAGE_CLASS,
 	PLAIN_TOPIC_HEADER_GRID_CLASS,
 	TOPIC_HEADER_AREA_CLASSES,
+	TOPIC_HEADER_ROW_CLASS,
 } from "@/lib/pageHeaderClasses"
 import {
 	DASHED_ROW_CLASS,
@@ -61,17 +62,18 @@ function TopicSkeletonHeader({ topicTitle }: { topicTitle?: string }) {
 					<div className="bg-muted h-6 w-96 max-w-full animate-pulse rounded" />
 				</div>
 			)}
-			{/* the byline and the reactions, under the image on a phone, then the details line of the page's counts */}
-			<div aria-hidden="true" className="mt-1.5 max-sm:clear-left sm:contents">
+			{/* the byline and the reactions, then the details line of the page's counts, each beside the image on a phone
+			    while it fits there */}
+			<div aria-hidden="true" className="mt-1.5 sm:contents">
 				<div className={TOPIC_HEADER_AREA_CLASSES.byline}>
-					<div className="flex h-8 items-center gap-x-3">
+					<div className={cn("flex h-8 items-center gap-x-3", TOPIC_HEADER_ROW_CLASS)}>
 						<div className="flex items-center gap-2">
 							<div className={ROW_AVATAR_SKELETON_CLASS} />
 							<div className="bg-muted h-4 w-32 animate-pulse rounded" />
 						</div>
 						<div className="bg-muted h-5 w-36 animate-pulse rounded" />
 					</div>
-					<div className="mt-1 flex h-5 items-center">
+					<div className={cn("mt-1 flex h-5 items-center", TOPIC_HEADER_ROW_CLASS)}>
 						<div className="bg-muted h-3.5 w-72 max-w-full animate-pulse rounded" />
 					</div>
 				</div>

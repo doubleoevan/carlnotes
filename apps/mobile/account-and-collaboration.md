@@ -196,8 +196,10 @@ Doppler before turning on enhanced push security in the Expo dashboard, upload t
 
 ## Store payments
 
-The app sells plus and premium as in-app subscriptions through RevenueCat on every storefront, and never opens Stripe
-checkout or the portal. `src/storePurchases.ts` is the store adapter over `react-native-purchases`: it configures
+The app sells plus and premium, the contracts' `storePlans`, as in-app subscriptions through RevenueCat on every
+storefront, and never opens Stripe checkout or the portal. The Plans screen shows the Enterprise card last, at its
+catalog price with no purchase control, because Stripe alone sells it. The paused mic reads core's
+`hasHigherPlanToBuy`, so a premium user in the app toasts as an Enterprise user does. `src/storePurchases.ts` is the store adapter over `react-native-purchases`: it configures
 RevenueCat once at launch with an anonymous id and the build's public key (`EXPO_PUBLIC_REVENUECAT_APPLE_API_KEY` or
 `EXPO_PUBLIC_REVENUECAT_GOOGLE_API_KEY`), logs in with the billing state's `revenueCatAppUserId` before each purchase
 and restore, logs out from `_layout`'s account effect once no one is signed in, reads the offering and the storefront

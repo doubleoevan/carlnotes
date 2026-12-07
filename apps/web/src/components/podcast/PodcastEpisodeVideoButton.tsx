@@ -56,6 +56,7 @@ function VideoButton({
 	dialogTitle,
 	shouldPlayOnLoad,
 	startSeconds,
+	className,
 	onPress,
 }: ComponentProps<PodcastEpisodeVideoButtonElements["Button"]>) {
 	const { open, dialog } = useTopicVideoDialog()
@@ -142,7 +143,7 @@ function VideoButton({
 						event.stopPropagation()
 						handlePress()
 					}}
-					className={toPodcastEpisodePillClass(isPlaying)}
+					className={toPodcastEpisodePillClass(isPlaying, className)}
 				>
 					<Clapperboard className="size-3" strokeWidth={2.5} />
 					{pillText}

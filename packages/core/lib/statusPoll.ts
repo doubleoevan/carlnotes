@@ -3,13 +3,14 @@
 import { startLimitedPoll } from "./limitedPoll"
 
 // the read of the status, null for a failed read, whether a status is still in progress, the read of the page, the
-// wait between reads, and how long the poll reads before it stops
+// wait between reads, how long the poll reads before it stops, and whether the first read is sent as the poll starts
 type StartStatusPollOptions<StatusRead> = {
 	readStatus: () => Promise<StatusRead | null>
 	isInProgress: (statusRead: StatusRead) => boolean
 	readPage: () => void | Promise<void>
 	pollMs: number
 	limitMs: number
+	isReadingAtStart?: boolean
 }
 
 /**
@@ -22,6 +23,7 @@ export function startStatusPoll<StatusRead>({
 	readPage,
 	pollMs,
 	limitMs,
+	isReadingAtStart,
 }: StartStatusPollOptions<StatusRead>): () => void {
 	// the stop ends the reads, and a status read in flight reads no page
 	const stopPoll = startLimitedPoll({
@@ -40,6 +42,7 @@ export function startStatusPoll<StatusRead>({
 		},
 		pollMs,
 		limitMs,
+		isReadingAtStart,
 	})
 	return stopPoll
 }

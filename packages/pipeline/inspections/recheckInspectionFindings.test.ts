@@ -1,0 +1,171 @@
+// the rechecks over a stubbed model: a gone file or symbol makes no call, a file outside the snapshot stores no result,
+// a cut read is stored as cut, a top-level finding always makes a call, fixed unverified findings go first, the limit
+// leaves the rest unchecked, a retry repeats no stored call, and no call binds a tool
+import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
+import * as monitoring from "@carlnotes/server/monitoring"
+import {
+	createMemoryCheckpointStore,
+	type InspectionCheckpointStore,
+	type InspectionRechecks,
+	toFreshFindingPass,
+} from "./inspectionCheckpoint"
+import { stubInspectModel, toStubTextTurn } from "./inspectionModelTestStub"
+import { type RecheckableInspectionFinding, recheckInspectionFindings } from "./recheckInspectionFindings"
+
+// a short file that still names its symbol, a long file that names it every 100 lines, and the commit's tree, which
+// holds a file the snapshot left out
+const ORDERS_TEXT = "export function listOrders() {\n  return orders.map(load)\n}"
+const LONG_TEXT = Array.from({ length: 1000 }, (_, i) => (i % 100 === 0 ? `function loadAll() {}` : `line ${i}`)).join(
+	"\n",
+)
+const SNAPSHOT_FILES = new Map([
+	["api/orders.ts", ORDERS_TEXT],
+	["api/long.ts", LONG_TEXT],
+])
+const TREE_ENTRIES = [...SNAPSHOT_FILES.keys(), "vendor/big.ts"].map((path) => ({ path, size: 10 }))
+
+// each request the stubbed model was sent, and the status it returns
+let sentRequests: Record<string, unknown>[]
+let mechanismStatus: "present" | "absent"
+
+// the stubbed model, and the error reports
+beforeEach(() => {
+	sentRequests = []
+	mechanismStatus = "present"
+
+	// each request returns the test's status
+	stubInspectModel(async (request) => {
+		sentRequests.push(request)
+		return toStubTextTurn(JSON.stringify({ mechanismStatus, severity: "high", isOnHotPath: true }))
+	})
+	spyOn(monitoring, "reportError").mockImplementation(() => undefined)
+})
+
+// put every spy back
+afterEach(() => {
+	mock.restore()
+})
+
+// a stored finding in a file, with a symbol and a status
+function toStoredFinding(id: string, fields: Partial<RecheckableInspectionFinding> = {}): RecheckableInspectionFinding {
+	return {
+		id,
+		fingerprint: `fingerprint-${id}`,
+		status: "open",
+		filePath: "api/orders.ts",
+		symbolName: "listOrders",
+		findingType: "unboundedFanOut",
+		startLine: 1,
+		endLine: 3,
+		mechanism: "Loads every order at once.",
+		severity: "medium",
+		isOnHotPath: false,
+		...fields,
+	}
+}
+
+// a store whose checkpoint holds an ended pass with no reports and the architecture read with its shared limit
+async function toCheckpointStore(
+	sharedLimitDollars = 10,
+	rechecks: InspectionRechecks | null = null,
+): Promise<InspectionCheckpointStore> {
+	const checkpointStore = createMemoryCheckpointStore()
+	const pass = { ...toFreshFindingPass(100), ending: { status: "finished" as const, riskPlaces: [] } }
+	const architecture = {
+		read: { components: [], edges: [], groups: [], riskPlaces: [] },
+		dollars: 0,
+		sharedLimitDollars,
+	}
+	await checkpointStore.write({ pass, architecture, rechecks }, 0)
+	return checkpointStore
+}
+
+// the rechecks of the stored findings over the test's snapshot
+function recheckStoredInspectionFindings(
+	storedFindings: RecheckableInspectionFinding[],
+	checkpointStore: InspectionCheckpointStore,
+): ReturnType<typeof recheckInspectionFindings> {
+	return recheckInspectionFindings({
+		reservedCents: 52500,
+		inspectionKind: "performance",
+		snapshotFiles: SNAPSHOT_FILES,
+		treeEntries: TREE_ENTRIES,
+		storedFindings,
+		checkpointStore,
+	})
+}
+
+test("a gone file and a gone symbol are absent with no call, and a file outside the snapshot stores no result", async () => {
+	// a file the tree no longer holds, a file that no longer names the symbol, and a file the snapshot left out
+	const results = await recheckStoredInspectionFindings(
+		[
+			toStoredFinding("goneFile", { filePath: "api/deleted.ts" }),
+			toStoredFinding("goneSymbol", { symbolName: "OrderService.listInvoices" }),
+			toStoredFinding("notInspected", { filePath: "vendor/big.ts" }),
+		],
+		await toCheckpointStore(),
+	)
+
+	// two absent results with no call, and none for the file outside the snapshot
+	expect(results).toEqual({
+		goneFile: { mechanismStatus: "absent", isCut: false },
+		goneSymbol: { mechanismStatus: "absent", isCut: false },
+	})
+	expect(sentRequests).toHaveLength(0)
+})
+
+test("a cut read is stored as cut, a top-level finding makes a call, and no call binds a tool", async () => {
+	// a symbol named on ten lines of a long file, and a top-level finding past its file's end
+	mechanismStatus = "absent"
+	const results = await recheckStoredInspectionFindings(
+		[
+			toStoredFinding("long", { filePath: "api/long.ts", symbolName: "loadAll" }),
+			toStoredFinding("module", { symbolName: "<module>", startLine: 2, endLine: 40 }),
+		],
+		await toCheckpointStore(),
+	)
+
+	// both made a call, and only the long file's read was cut
+	expect(results).toEqual({
+		long: { mechanismStatus: "absent", severity: "high", isOnHotPath: true, isCut: true },
+		module: { mechanismStatus: "absent", severity: "high", isOnHotPath: true, isCut: false },
+	})
+	expect(sentRequests).toHaveLength(2)
+	expect(sentRequests.every((request) => request.tools === undefined && request.output_config)).toBe(true)
+})
+
+test("fixed unverified findings go first, and the limit leaves the rest unchecked with nothing failed", async () => {
+	// a limit that one call reaches, and an open finding listed before a fixed unverified one
+	const checkpointStore = await toCheckpointStore(0.000_001)
+	const results = await recheckStoredInspectionFindings(
+		[toStoredFinding("open"), toStoredFinding("fixedUnverified", { status: "fixedUnverified" })],
+		checkpointStore,
+	)
+
+	// the fixed unverified finding was rechecked, and the open one was left at the limit
+	expect(Object.keys(results)).toEqual(["fixedUnverified"])
+	expect(sentRequests).toHaveLength(1)
+	expect((await checkpointStore.read())?.rechecks?.spentDollars).toBeGreaterThan(0)
+})
+
+test("a retry repeats no stored call, and fixed and dismissed findings are not rechecked", async () => {
+	// a stored result from an earlier attempt
+	const storedResult = { mechanismStatus: "present" as const, isCut: false }
+	const checkpointStore = await toCheckpointStore(10, {
+		limitDollars: 10,
+		spentDollars: 1,
+		results: { done: storedResult },
+	})
+	const results = await recheckStoredInspectionFindings(
+		[
+			toStoredFinding("done"),
+			toStoredFinding("fixed", { status: "fixed" }),
+			toStoredFinding("dismissed", { status: "dismissed" }),
+		],
+		checkpointStore,
+	)
+
+	// the stored result is returned with no call
+	expect(results).toEqual({ done: storedResult })
+	expect(sentRequests).toHaveLength(0)
+})

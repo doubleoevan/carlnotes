@@ -49,6 +49,7 @@ function toReapedKind(staleRows: StaleRow[]): {
 		// each write is kept in place of a database write
 		restartWork: async (staleRow) => {
 			restartedIds.push(staleRow.id)
+			return "restarted"
 		},
 		failRow: async (staleRow, reason) => {
 			failedRows.push([staleRow.id, reason])

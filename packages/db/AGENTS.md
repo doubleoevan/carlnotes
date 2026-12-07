@@ -70,17 +70,26 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
   Expo push token, bound to the session that registered it so ending the session or closing the account deletes it, and
   the push sends the push service accepted, one per event, recipient, and phone, with each receipt, indexed by phone and
   recipient for the cascades), `viewerCounts.ts` (the saved HyperLogLog counter of each topic's viewers and each podcast
-  episode's listeners), `topicPosts.ts` (a topic's Topic Posts and the recorded discussions of them), `dailyCounts.ts`
-  (the daily view and play daily counts per item, UTC day, and place, with each row's sketch of distinct people and no
-  address or individual event), `dashboards.ts` (the nightly dashboard snapshots, one per Dashboard, selection, and
-  access level), `vectors.ts` (the topic and podcast episode vectors that rank related topics, related podcast episodes,
-  and the podcast episode search, each table kept apart from the row it ranks so a read of a whole row never includes a
-  vector, and each table's public and shown flag with its partial HNSW index), and `columns.ts` (the pgEnums and the
-  column helpers they share). The five kinds of row that the sweep's reaper starts again each hold a nullable
-  `restarted_at`: a podcast episode in `episodes`, a film in `topic_videos`, a Topic Post Discussion in
-  `topic_post_discussions`, a topic image render in `topic_image_renders`, and an attachment in `attachments`. A table
-  references another file's table through a lazy `references`, so the files import each other freely. `index.ts` spreads
-  every file into the one `schema` object the client is bound to.
+  episode's listeners), `topicPosts.ts` (a topic's Topic Posts and the recorded discussions of them), `inspections.ts`
+  (each inspection Topic's `topic_repositories` row, its `inspections`, its `inspection_findings` unique on the Topic
+  and the fingerprint with a nullable title of at most 80 characters and a nullable `severity_rank`, Carl's place for
+  it among the Topic's 30 most severe, their `inspection_finding_events`, each reader's
+  thumbs in `inspection_finding_ratings`, one per user and finding, and the Topic's `inspection_field_notes`, active or
+  outdated, each with the Inspections that first and last saw it, with one partial unique index that holds a Topic to
+  one running Inspection), `fixPrompts.ts` (`fix_prompt_model_recommendations`, the admin-edited tested model lines of a
+  Fix Prompt, one ordered list for each inspection kind and case), `dailyCounts.ts` (the daily view and play daily
+  counts per item, UTC day, and place, with each row's sketch of distinct people and no address or individual event),
+  `dashboards.ts` (the nightly dashboard snapshots, one per Dashboard, selection, and access level), `vectors.ts` (the
+  topic and podcast episode vectors that rank related topics, related podcast episodes, and the podcast episode search,
+  each table kept apart from the row it ranks so a read of a whole row never includes a vector, and each table's public
+  and shown flag with its partial HNSW index), and `columns.ts` (the pgEnums, the column helpers they share, and the
+  `encryptedText` and `encryptedJson` types, which encrypt on write, decrypt on a mapped read, and throw on a value that
+  does not decrypt, with the checks that keep plaintext out of them). The
+  five kinds of row that the sweep's reaper starts again each hold a nullable `restarted_at`: a podcast episode in
+  `episodes`, a film in `topic_videos`, a Topic Post Discussion in `topic_post_discussions`, a topic image render in
+  `topic_image_renders`, and an attachment in `attachments`. A table references another file's table through a lazy
+  `references`, so the files import each other freely. `index.ts` spreads every file into the one `schema` object the
+  client is bound to.
 - `index.ts` — the pooled client, the connection pool's counts, `sizeConnectionPool`, `isUniqueViolation`, and the
   `DbTransaction` and `DbHandle` types that a function sharing its caller's transaction takes. Each long-running
   process, the api, the Temporal worker, the sweep, and the budget reset, awaits `sizeConnectionPool` at startup. It
@@ -97,13 +106,18 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
   rejecting a duplicate key. `runWithIterativeIndexScan` runs a ranked read in a transaction that sets pgvector's
   `hnsw.iterative_scan` to `strict_order`, so an HNSW scan continues past its first candidates until the filters after
   it fill the read's limit. `isFindingShown` keeps a finding no user rated down, `hasEnoughFindingsToList` a topic with
-  enough of those findings to be listed, `isPublicAndShown` a public topic that has them, and `isCurrentModelEmbedding`
-  a resource the current embedding model embedded. The api and the worker both apply them. `isScanRunning` and
+  enough of those findings to be listed, `isPublicAndShown` a public topic that has them, or a public inspection Topic
+  with a published podcast episode in their place, and `isCurrentModelEmbedding` a resource the current embedding
+  model embedded. The api and the worker both apply them. `isScanRunning` and
   `isSourcePending` write their status into the SQL, so the sweep's and the reaper's reads keep the partial indexes
   `scans_running_started_idx` and `sources_pending_topic_idx` under a prepared statement's generic plan too.
 - `attachmentKeys.ts` names files attached to Topics, private chats, and chat rooms. `store.ts` exports those keys.
+- `inspectionObjectKeys.ts` names a repository's snapshot, which every Topic that inspects a public repository shares
+  and which belongs to one Topic for any other repository, and a finding pass's checkpoint, which belongs to one Topic.
+  The Topic delete lists the Topic's checkpoint prefix and its own snapshots' prefix.
 - `store.ts` is object storage, through Bun's built-in S3 client that the `S3_*` settings select: the uploads, the
-  reads, the object keys, and `deleteStoredObject`. It deletes through the bucket and clears the key's row in
+  reads, the object keys, and `deleteStoredObject`. `listStoredObjects` lists a prefix's keys with their last modified
+  times, and `deleteListedStoredObjects` deletes listed keys with no pending row and returns the keys that failed. It deletes through the bucket and clears the key's row in
   `pending_object_deletions`, and a failed delete writes its failure to that row with the next try pushed back. A write
   that deletes or fails the row naming an object records the key with `recordPendingObjectDeletions` in the same
   transaction, and an upload records its key first with `recordPendingObjectDeletionBeforeUpload`, with a grace period,
@@ -134,14 +148,19 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
   shows the topic in one delete; a delete reads the keys first through `loadVisitorPagesOfTopic`, which also returns
   the people and teams whose pages show the topic, so the api purges their edge tags. The api, the pipeline, and
   `avatars.ts` call it and the profile, team, team member, Topic Post, and Dashboard clears beside it.
+- `topicFeedCaches.ts` — the Redis keys that the Topic feeds are cached under: the home and popular Topic id lists, the
+  home's card ids, the visitors' feeds, a Topic page's poll reload, and a public Topic's RSS feed.
+  `clearVisitorTopicCaches` deletes the copies of every page that shows a Topic and its RSS feed, the shared feeds and
+  the home if the Topic was or is public, and purges at the edge what a visibility change, a delete, or a release
+  changed. The api's Topic writes and the pipeline's `refreshChangedTopic` call it.
 - `redis.ts` — the Redis store, on Bun's built-in client from `REDIS_URL`. `runWithRedis` runs one operation and returns
   null on any failure, including a command with no reply in two seconds, and three such commands in a row replace the
   client, so a wedged connection never holds every request. `cacheJson` returns a cached value, or loads the value and
   caches it, and concurrent callers of one key in a process share one load. `statusReadCaches.ts` holds the status
-  copies the api's status reads load through `cacheJson`, `status:<kind>:<subjectId>` for 10 seconds for a film, 5 for
-  a Topic Post Discussion, and 2 for a Scan, and `clearStatusReads`, which every status write calls, the reaper's
-  failed writes included. `redisGauges.ts` holds the extra gauges the
-  minute line reads: the store's counts with the server's used and maximum memory, warning if the command connection is
+  copies the api's status reads load through `cacheJson`, `status:<kind>:<subjectId>` for twice its poll's first
+  interval, a minute for a film, 30 seconds for a Topic Post Discussion, 6 for a Scan, and 20 for an Inspection, and
+  `clearStatusReads`, which every status or stage write calls, the reaper's failed writes included. `redisGauges.ts`
+  holds the extra gauges the minute line reads: the store's counts with the server's used and maximum memory, warning if the command connection is
   down, at eight tenths of the memory limit, and at ten errors in a minute. `redisRateLimits.ts` holds the rate limits
   over the store: `incrementRateLimitWindow` is the fixed window counter behind the api's shared limiters,
   `countRateLimitHit` counts a hit and returns whether it is within a limit, and `takeRateLimitSlot` is the slot that
@@ -176,7 +195,9 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
   `setHomeOrder` puts a row at a position inside the caller's transaction, `releaseHomeOrder` clears one and closes its
   gap, and `releaseTopicHomeOrders` clears every podcast episode's or every Topic Post's of a topic.
   `podcastEpisodeHomeOrder.ts` wraps it for one podcast episode, for the films of some podcast episodes, and for every
-  podcast episode and film of a topic that leaves the public set. `profileOrder.ts` holds the same for a profile's featured items:
+  podcast episode and film of a topic that leaves the public set. `topicFeaturedOrders.ts` releases all of a topic's
+  home orders and the featured profile items that name it in one call, for a topic that leaves the public set or is
+  deleted. `profileOrder.ts` holds the same for a profile's featured items:
   a topic's, a podcast episode's, and a film's among their topic's owner's, each limited to twelve, and a Topic Post's
   among its author's, with no limit, with `releaseTopicProfileOrders`, which returns the users whose featured items a topic's
   change released, `releaseTopicVideoProfileOrders` for the films of removed podcast episodes, and
@@ -205,10 +226,20 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
   queues in `comment_links`, what a Scan's scoring context and a Podcast Episode's script read, and the mark that frees
   a shared comment slot once a script read the comment.
 - `monthlyBudgetCutoffs.ts` — the monthly budget cutoffs. `isMonthlyBudgetCutoffPassed` is true once the month's spend
-  reaches the share of the budget where the plan stops a kind of spend: spoken questions, full podcast episodes,
-  podcast episodes, daily scans, or manual scans. The daily scans cutoff moves with the daily scans left this month, at
-  the mean cost of `loadRecentScanCostDollars` over the scans not started by hand, with a weekdays topic charged only
-  for the weekdays left, and `loadMonthlyBudgetCutoffs` returns every cutoff for the spend meter.
+  reaches the share of the budget where the plan stops a kind of spend: spoken questions, full podcast episodes, podcast
+  episodes, daily scans, manual Inspections, or manual scans. The daily scans cutoff moves with the daily scans left
+  this month, at the mean cost of `loadRecentScanCostDollars` over the scans not started by hand, with a weekdays topic
+  charged only for the weekdays left, and `loadMonthlyBudgetCutoffs` returns every cutoff for the spend meter. The
+  manual Inspections cutoff moves down by the scheduled Inspections left this month.
+- `inspectionEstimates.ts` — an inspection Topic's estimate, its pick's default scaled by what its last three succeeded
+  Inspections with their podcast episodes and topic videos cost against the sizes they read, and
+  `loadScheduledInspectionCentsLeft`, the
+  estimates of the scheduled Inspections left this UTC month of a user's inspection Topics that are not paused.
+  `loadInspectionHistories` reads each Topic's two latest Inspections for the schedule, and
+  `loadSucceededInspectionCosts` the totals and sizes that scale the estimate, which the workspaces read returns too.
+- `fixPromptModelRecommendations.ts` — `loadFixPromptModelLines`, the model lines of an inspection kind and case in
+  order of position, from one copy of the whole table cached a minute in Redis across replicas, which the Fix Prompt
+  dialog and `read_fix_prompt` show, and `clearFixPromptModelLines`, which an admin's save and delete call.
 - `dailySpendCutoffs.ts` — the daily spend cutoffs. `loadDailySpendCutoffState` reads the UTC day's free-plan spend
   (`loadSpendSince` with `billedPlan: "free"`, which leaves admins out) and the spend control settings, each through a
   one-minute Redis cache, and returns the unavailable state after a failed read, which passes no cutoff.
@@ -344,11 +375,21 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
 - `chatTurnShapes.smoke.ts` (`bun run smoke:chat-turns`) — inserts a row of every chat turn kind, each chat proposal
   shape, and every mismatched shape inside one rolled-back transaction, proving each check constraint rejects a row
   whose columns do not match its kind.
-- `migrate.ts` applies pending migrations, then sets the role's `statement_timeout` to 30 seconds, which the connection
-  pooler's server connections take as the role's default, so a runaway query is cancelled instead of holding a pooled
-  connection. A migration that needs longer puts `SET LOCAL statement_timeout = 0` first in its own SQL. `seed.ts` has
-  the dev stub data, which `apps/api/seed.ts` runs behind `bun run db:seed`. The Smoke workflow runs
-  `bun run db:prepare:smoke` against its own empty pgvector database without loading development credentials.
+- `encryptedColumns.ts` lists every column of the encrypted types in `ENCRYPTED_TYPE_COLUMNS`, and every column that
+  holds ciphertext, those and the chat and Personal sources columns that their code encrypts, in `ENCRYPTED_COLUMNS`.
+  `encryptPlaintextColumns` encrypts the plaintext values that the typed columns held before they were encrypted, with
+  the length checks that a ciphertext outgrows dropped while it runs and added back `not valid` for the migration that
+  drops them. `rotateEncryptedColumns` encrypts again under the ring's first key every value of any encrypted column
+  that another key or the `enc1:` format encrypted. Both write one statement per batch, to each row that still holds
+  the value that was read. `encryptedObjects.ts` has `rotateInspectionObjects`, which does the same for the inspection
+  snapshots and checkpoints, those stored before they were encrypted included, and uses the original ETag to prevent overwrites during rotation. It skips a running Inspection's
+  checkpoints. `scripts/rotate-encryption-keys.ts` runs both behind `bun run encryption:rotate`.
+- `migrate.ts` encrypts the encrypted columns' plaintext values, applies pending migrations, then sets the role's
+  `statement_timeout` to 30 seconds, which the connection pooler's server connections take as the role's default, so a
+  runaway query is cancelled instead of holding a pooled connection. A migration that needs longer puts
+  `SET LOCAL statement_timeout = 0` first in its own SQL. `seed.ts` has the dev stub data, which `apps/api/seed.ts`
+  runs behind `bun run db:seed`. The Smoke workflow runs
+  `bun run db:prepare:smoke` against its own empty pgvector database.
 - Schema changes edit the domain's file in `schema/`, then `bun run db:generate` writes the migration (offline, no
   doppler) and `bun run db:migrate` applies it (its script already runs under doppler). Never
   hand-edit an applied migration. `migrations/` is generated; never read it for the schema.
@@ -365,7 +406,10 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
 
 `authorization.ts` owns the shared capability gate. `topicPermissions.ts`, `topicSubscriptions.ts`, and
 `findingPermissions.ts` supply its existing visibility, subscription, and collection grant rules; the API keeps
-compatibility exports.
+compatibility exports. `toPersonalSourcesTopicFilter` in `topicPermissions.ts` is the editable Topics less every
+inspection Topic, which every Personal sources read files into. `toOwnedDailyTopicFilter` in `quotas.ts` is the one
+count of a user's daily Topics for the gate and the sweep, and it leaves out every inspection Topic.
+`isOverRepositoryLimit` in `authorization.ts` counts the distinct repositories of a user's inspection Topics.
 `personalSourcesAuthority.ts` adds the sender isolation within normal Topic edit authority and preserves cleanup after
 downgrade. `schema/personalSources.ts` stores encrypted Personal sources items, derived context and lasting activation,
 queue claims, retry identities, daily confirmation counters, API-key digests, encrypted private annotations and pending
@@ -416,6 +460,8 @@ owner is an active member of it. A team that only holds a share of the Topic nev
 `topicMemories.ts` is its SQL form: the correction, the prompt notes, and the saved mark count a rating only while its
 rater may still rate. The Topic lock protects concurrent feedback writes. A page request past the grouped count returns
 the current last page in the same read. Each rater reads their own saved note.
+`inspectionFieldNoteFeedback.ts` rates an inspection Topic's field notes by the same rule. `toRaterCanRate` in
+`topicMemories.ts` is the shared SQL, and a thumbs-down with no note sets a field note's status to rejected.
 
 Topic memory subject aliases are private to a Topic. `schema/topicMemories.ts` stores canonical names and aliases with a linked public Finding.
 
@@ -440,3 +486,5 @@ The API and recording worker read the same audience through `topicUpdatesScope.t
 `schema/dashboards.ts` also declares `platform_dashboard_snapshots`. `platformDashboardSnapshots.ts` locks its two window rows in order, advances their generation on changes, and retains their date when withdrawing their public bodies. Platform Dashboard reads select just the requested series.
 
 Dashboard snapshot generations live in Postgres. The source-table withdrawal triggers clear both platform windows in the transaction that changes public eligibility.
+
+`encryptedColumnTypes.test.ts` checks the encrypted types in `schema/columns.ts`. Keep tests outside `schema/` because Drizzle loads every TypeScript file in that directory when generating migrations.

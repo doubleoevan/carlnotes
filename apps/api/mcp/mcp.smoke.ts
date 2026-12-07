@@ -1,13 +1,14 @@
 // a live smoke test for the mcp server through the sdk client, in-process: a visitor's reads, the oauth flow with
 // its forced consent, an account's consumed, rating, and bookmark writes, its edits, the news, Topic Post, and
-// Dashboard reads, the topic image and attachment writes, and the tasting note tools on both routes, and the
-// per-tool-caller rate limit
+// Dashboard reads, the topic image and attachment writes, the tasting note tools, and the inspection tools on both
+// routes, and the per-tool-caller rate limit
 // run it with bun run smoke:mcp against the development database, Redis, LiteLLM, and Temporal worker
 import { connectionPool } from "@carlnotes/db"
 import { checkAccountTools } from "./mcpAccountSmokeSections"
 import { checkUserDashboardTool, checkVisitorDashboardTool } from "./mcpDashboardSmokeSections"
 import { cleanUpDirectoryFixtures, seedDirectoryFixtures } from "./mcpDirectorySmokeFixtures"
 import { checkOrigins, checkPrivateAccess, checkSubscriptionAccess } from "./mcpDirectorySmokeSections"
+import { checkInspectionTools, cleanUpInspectionFixtures, seedInspectionTopic } from "./mcpInspectionSmokeSections"
 import { checkNoteTools } from "./mcpNoteSmokeSections"
 import { checkOAuth, checkOAuthRevocation, registeredClientId } from "./mcpOAuthSmokeSections"
 import { checkPersonalSourcesRouting } from "./mcpPersonalSourcesSmokeSections"
@@ -29,6 +30,8 @@ try {
 	await seed()
 	await seedDirectoryFixtures()
 	await seedTopicPosts()
+	await seedInspectionTopic()
+	// check a visitor's reads before any sign-in
 	await checkVisitor()
 	await checkVisitorTopicTools()
 	await checkVisitorNewsAndTopicPostTools()
@@ -39,13 +42,14 @@ try {
 	await checkOrigins(accessToken)
 	await checkPrivateAccess(accessToken)
 	await checkSubscriptionAccess(accessToken)
-	// check the results, the Scan tools, the Personal sources routes, the Dashboard reads, and the account's writes
+	// check the results, the Scan tools, the Personal sources routes, the Dashboard reads, and the inspection tools
 	await checkResultBounds(accessToken)
 	await checkTopicToolResults(accessToken)
 	await checkScanTools(accessToken)
 	await checkPersonalSourcesRouting(accessToken)
 	await checkUserNewsAndTopicPostTools(accessToken)
 	await checkUserDashboardTool(accessToken)
+	await checkInspectionTools(accessToken)
 	// check the owner's topic writes and tasting notes, then the account's teams, profile, activity, plan, reports, and blocks
 	await checkTopicImageTool(accessToken)
 	await checkTopicAttachmentTool(accessToken)
@@ -65,6 +69,7 @@ try {
 	} finally {
 		// remove the separately seeded rows even if owner cleanup failed
 		try {
+			await cleanUpInspectionFixtures()
 			await cleanUpDirectoryFixtures()
 		} finally {
 			// release the database pool even if fixture deletion failed

@@ -1,12 +1,12 @@
 import { sendDeleteTopic } from "@carlnotes/client/topicClient"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
-import { toTopicScanCount } from "@carlnotes/core/lib/topicScanPages"
+import { toDeleteTopicCopy, toDeleteTopicLine } from "@carlnotes/core/lib/topicScanPages"
 import { useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { ConfirmDialog } from "@/components/common/pageDialogs"
 
 /**
- * The Delete Topic confirmation dialog
+ * The Delete Topic confirmation dialog, which names an inspection Topic an inspection
  */
 export function DeleteTopicDialog({
 	topic,
@@ -18,6 +18,7 @@ export function DeleteTopicDialog({
 	onTopicDeleted: () => Promise<void>
 }) {
 	const queries = useQueryClient()
+	const deleteTopicCopy = toDeleteTopicCopy(topic)
 	// delete the topic, then let the parent refresh the feed and navigate home. a failed delete keeps the dialog open
 	// and says so in a toast
 	const handleDelete = async (): Promise<void> => {
@@ -25,7 +26,7 @@ export function DeleteTopicDialog({
 			await sendDeleteTopic(topic.id)
 		} catch (error) {
 			console.error("topic delete failed", error)
-			toast.error("That topic didn't get deleted. Try again.")
+			toast.error(deleteTopicCopy.failedLine)
 			return
 		}
 		await queries.invalidateQueries({ queryKey: ["home"] })
@@ -33,13 +34,13 @@ export function DeleteTopicDialog({
 	}
 	return (
 		<ConfirmDialog
-			title="Delete this topic?"
-			confirmLabel="Delete topic"
+			title={deleteTopicCopy.title}
+			confirmLabel={deleteTopicCopy.actionLabel}
 			cancelLabel="Keep it"
 			onConfirm={handleDelete}
 			onClose={onClose}
 		>
-			{`'${topic.name}' and its ${topic.findings.length} findings and ${toTopicScanCount(topic)} scans go with it.`}
+			{toDeleteTopicLine(topic)}
 		</ConfirmDialog>
 	)
 }

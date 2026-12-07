@@ -1,10 +1,11 @@
 import { FINDING_RATING_NOTE_LIMIT } from "@carlnotes/contracts/payloads"
 import type { Rating } from "@carlnotes/core/components/RatingThumbs"
+import { FINDING_RATING_COPY } from "@carlnotes/core/components/RatingWithFeedback"
 import { useFindingRatingNote } from "@carlnotes/core/hooks/useFindingRatingNote"
 import { RatingWithFeedback } from "@/components/primitives/rating-with-feedback"
 import { SECTION_LABEL_CLASS } from "@/lib/styleClasses"
 
-/** Saves the Finding's rating together with the optional words beside the thumbs. */
+/** Saves the Finding's rating together with the optional words beside the thumbs, under the rating's title. */
 export function TopicFindingRating({
 	findingId,
 	rating,
@@ -17,10 +18,11 @@ export function TopicFindingRating({
 	const { note, setNote, toFeedback } = useFindingRatingNote(findingId, rating)
 	return (
 		<div>
-			<span className={SECTION_LABEL_CLASS}>Rate this finding</span>
+			{/* the title over the field and the thumbs */}
+			<span className={SECTION_LABEL_CLASS}>{FINDING_RATING_COPY.title}</span>
 			<div className="mt-2">
 				<RatingWithFeedback
-					label="Feedback for Carl"
+					label={FINDING_RATING_COPY.label}
 					value={note}
 					maxLength={FINDING_RATING_NOTE_LIMIT}
 					rating={rating}

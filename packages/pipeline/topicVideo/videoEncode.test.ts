@@ -192,6 +192,61 @@ test("the rebuild copies the audio and captions from the current film", () => {
 	expect(remuxArguments).toContain("-map 0:v -map 1:a -map 1:s -c copy")
 })
 
+// a Scan's film has no chapter markers, so its mux and its rebuild keep the arguments they had before markers existed
+test("a Scan's film mux and rebuild take no chapter markers", () => {
+	// the mux reads the parts, the audio, and the captions alone
+	const muxArguments = toFilmMuxArguments({
+		listPath: "/work/parts.txt",
+		audioPath: "/work/audio.mp3",
+		captionsPath: "/work/captions.vtt",
+		filmPath: "/work/film.mp4",
+	})
+	expect(muxArguments).toEqual([
+		...["-y", "-f", "concat", "-safe", "0", "-i", "/work/parts.txt", "-i", "/work/audio.mp3"],
+		...["-i", "/work/captions.vtt", "-map", "0:v", "-map", "1:a", "-map", "2:s", "-c:v", "copy"],
+		...["-c:a", "aac", "-b:a", "96k", "-ac", "1", "-ar", "44100", "-c:s", "mov_text"],
+		...["-metadata:s:s:0", "language=eng", "-movflags", "+faststart", "/work/film.mp4"],
+	])
+
+	// the rebuild reads the parts and the film that plays now alone
+	const remuxArguments = toFilmRemuxArguments({
+		listPath: "/work/parts.txt",
+		currentFilmPath: "/work/current.mp4",
+		filmPath: "/work/film.mp4",
+	})
+	expect(remuxArguments).toEqual([
+		...["-y", "-f", "concat", "-safe", "0", "-i", "/work/parts.txt", "-i", "/work/current.mp4"],
+		...["-map", "0:v", "-map", "1:a", "-map", "1:s", "-c", "copy", "-movflags", "+faststart", "/work/film.mp4"],
+	])
+})
+
+// an inspection's film takes its chapters from the FFMETADATA file, its fourth input in the mux and its third in the
+// rebuild, before the maps that name the film's streams
+test("an inspection's film mux and rebuild take the chapter markers from their FFMETADATA file", () => {
+	// the mux reads the markers after the captions
+	const muxArguments = toFilmMuxArguments({
+		listPath: "/work/parts.txt",
+		audioPath: "/work/audio.mp3",
+		captionsPath: "/work/captions.vtt",
+		filmPath: "/work/film.mp4",
+		chapterMarkersPath: "/work/chapters.txt",
+	}).join(" ")
+	expect(muxArguments).toContain(
+		"-i /work/captions.vtt -f ffmetadata -i /work/chapters.txt -map_chapters 3 -map 0:v -map 1:a -map 2:s",
+	)
+
+	// the rebuild reads them after the film that plays now
+	const remuxArguments = toFilmRemuxArguments({
+		listPath: "/work/parts.txt",
+		currentFilmPath: "/work/current.mp4",
+		filmPath: "/work/film.mp4",
+		chapterMarkersPath: "/work/chapters.txt",
+	}).join(" ")
+	expect(remuxArguments).toContain(
+		"-i /work/current.mp4 -f ffmetadata -i /work/chapters.txt -map_chapters 2 -map 0:v -map 1:a -map 1:s -c copy",
+	)
+})
+
 test("animation uses the still's exact camera path and continues across the ten-frame dissolve", () => {
 	// Compare the native filter expressions for all four camera moves on the same source artwork.
 	for (const move of ["pan-left", "pan-right", "zoom-in", "zoom-out"] as const) {

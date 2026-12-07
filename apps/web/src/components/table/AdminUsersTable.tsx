@@ -23,6 +23,7 @@ const userSortValues = {
 	storage: (user: AdminUserRow) => user.attributedBytes,
 	scans: (user: AdminUserRow) => user.scanSpendCents,
 	chat: (user: AdminUserRow) => user.chatSpendCents,
+	inspections: (user: AdminUserRow) => user.inspectionSpendCents,
 	cost: (user: AdminUserRow) => user.monthVariableCostCents,
 	override: (user: AdminUserRow) => user.budgetOverrideCents,
 }
@@ -78,6 +79,9 @@ export function AdminUsersTable({
 							<td className="py-2 pr-4">{toCentsLabel(users.reduce((sum, user) => sum + user.scanSpendCents, 0))}</td>
 							<td className="py-2 pr-4">{toCentsLabel(users.reduce((sum, user) => sum + user.chatSpendCents, 0))}</td>
 							<td className="py-2 pr-4">
+								{toCentsLabel(users.reduce((sum, user) => sum + user.inspectionSpendCents, 0))}
+							</td>
+							<td className="py-2 pr-4">
 								{toCentsLabel(users.reduce((sum, user) => sum + (user.monthVariableCostCents ?? 0), 0))} /{" "}
 								{toCentsLabel(users.reduce((sum, user) => sum + user.budgetCents, 0))}
 							</td>
@@ -119,6 +123,13 @@ export function AdminUsersTableHead({ sort }: { sort: RowSort }) {
 				sortKey="chat"
 				label="Chat"
 				tooltip="Month-to-date chat spend"
+				className="py-2 pr-4"
+			/>
+			<SortableHeader
+				sort={sort}
+				sortKey="inspections"
+				label="Inspections"
+				tooltip="Month-to-date Inspection spend"
 				className="py-2 pr-4"
 			/>
 			<SortableHeader

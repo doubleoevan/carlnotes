@@ -72,7 +72,8 @@ the browser bundle and renders pages through the server build, behind its own ro
   `BrandLink.tsx`, the mug and name the header and the MCP view shell share, `BackButton.tsx`, the back control of the
   MCP view shell and the suggestions MCP view,
   `IconButton.tsx`, the button whose tooltip is also its accessible name, and `FlashingCount.tsx`, a labeled count
-  whose highlighted number flashes once when the count changes, and never under reduced motion.
+  whose highlighted number flashes once when the count changes, and never under reduced motion, with `useFlashKey`,
+  which the inspection estimate's price flashes with too.
   `ScrollBox.tsx` is the bordered box that scrolls its overflow on the highlight scrollbar with a tab stop, and with
   `copyMarkdown` set it shows a copy button on its corner. `SourceResultsChart.tsx` is the Source footnotes bar chart
   in a scan recap. It fetches nothing, and it shows a trash button on an open row only for a Source id that its caller
@@ -124,6 +125,8 @@ the browser bundle and renders pages through the server build, behind its own ro
   tests share.
 - `lib/` — `utils.ts` and small client-side helpers that read the browser. `externalLinks.ts` opens a url in a new tab
   with no handle back to the page. `toastActions.ts` builds the See plans and See account toast actions.
+  `suggestionAcceptKey.ts` says whether a key press accepts a suggestion: Right Arrow with no modifier and no input
+  method composition, for the chat's suggested reply and the url field's `https://github.com/`.
   `appStoreBanner.ts` builds the App Store smart banner meta tag a page's head includes once `APP_STORE_ID` is set, with
   the page's own url as the app argument. `visiblePoll.ts` is the poll that runs only while the page is visible, one
   request at a time, used by the scan poll and the counts poll. `@carlnotes/core/lib/pageViews` sends a topic, profile,
@@ -252,7 +255,11 @@ the browser bundle and renders pages through the server build, behind its own ro
   last saved; `EstimatedMonthlySpend.tsx`, the card's table of the worst case
   monthly spend at each daily signup rate, limited by the highest cutoff beside the month without cutoffs, over the most
   this month and the past days slider, and its table of how long after midnight UTC each cutoff is passed over a slider
-  for each cutoff; `ManageAdminsModal.tsx`, where an admin adds and removes other admins.
+  for each cutoff; `ManageAdminsModal.tsx`, where an admin adds and removes other admins. The Inspections section holds
+  `InspectionWeeksTable.tsx`, each inspection kind's UTC week of the latest 12 with its Inspections started, cost, and
+  false positive and confirmed fixed shares. A dash marks a week with no findings to count. The Inspection
+  Recommendations section holds `FixPromptModelRecommendationsCard.tsx`. It groups model choices by inspection kind,
+  case, and fix size. Admins can see who saved each row, add or edit a recommendation, and confirm a deletion.
 - `components/branding/` — the coffee drawings, the loading indicator, the note icon, and the avatars.
   `ShareMugsIcon.tsx` draws the two mugs of a comment that a Podcast Episode read. `CoffeeMug.tsx` draws the mug from
   `@carlnotes/nightshift/coffeeMug`, and `coffeeMugSteam.test.ts` fails if the steam's keyframes and still rules in
@@ -269,7 +276,8 @@ the browser bundle and renders pages through the server build, behind its own ro
   a HEIC file the browser rejects decodes through a HEIC decoder the page loads on that pick, and a file that could
   not be decoded or resized is reported by its content type and byte size and shows a message.
 - `components/podcast/` — the podcast's components, `PodcastEpisodeHeader.tsx` (the podcast episode page's image, title,
-  description, byline, and reactions), `PodcastEpisodeSkeleton.tsx` (that page's loading state),
+  description, an inspection Topic's repository line, and the byline and reactions under it),
+  `PodcastEpisodeSkeleton.tsx` (that page's loading state),
   `PodcastEpisodePlayer.tsx` (the topic page's player),
   `PodcastEpisodePlayerCard.tsx` (a published podcast episode's card with its seek bar, also on the podcast episode
   page), `PodcastEpisodeChapters.tsx` (the card's chapter list), `PodcastEpisodeChaptersTable.tsx` (the episode
@@ -318,6 +326,35 @@ the browser bundle and renders pages through the server build, behind its own ro
   `pages/PodcastEpisodePage.tsx` holds the film in its Coffee Break Film section above the
   player card in its Coffee Break podcast section. Core `useShownPodcastEpisode` owns selection and recording polling; the web
   supplies its search parameter.
+- `components/inspection/` — the inspection Topic's pieces over core's components. `NewInspectionDialog.tsx` is the
+  new inspection dialog, which the "Inspection" choice opens, with its kind dropdown in a `Select` and Right
+  Arrow in the empty url field filling in `https://github.com/`, and its elements draw the workspaces table, which
+  the module picker draws too. `InspectionScheduleField.tsx` is the schedule field of the dialog and of an inspection
+  Topic's edit form, Monthly with the time in UTC and the month's first weekday, and
+  `components/topic/VisibilitySelect.tsx` the visibility select both share.
+  `inspectionIcon.ts` is the Health Code Inspection icon as a Lucide icon, from Nightshift's paths.
+  `inspectionUpsell.ts` opens the plans page with the toast "Inspections come with the Enterprise plan.", which the
+  Inspection choice opens for a user who may not create an inspection.
+  `InspectionTopicSection.tsx` is the inspection Topic page's actions and its findings list in the page's collapsible
+  section, and `InspectionRepositoryLine.tsx` the repository line's elements, which the page's header, a podcast
+  episode's header, and the topic info popover share. The section's list has the status multiselect in a popover and the
+  Fix Prompt in each finding's popup for a reader who may read fix prompts. Its `InspectionTopicFindings` is the same
+  list in the card alone, which `topic/Topic.tsx` shows in an inspection Topic's row on the Topics page.
+  `InspectionStartButton.tsx` is the Inspect button at the page's top right, and while an Inspection runs its shimmering
+  label with the pause icon that stops it.
+  `inspectionFindingElements.tsx` is a finding's row and its popup's elements under the popup's heading, as "Performance
+  issue", whose finding heading puts the host's icon by the title with the metadata line right after it, and whose
+  rating is the `RatingWithFeedback` primitive with no title. `CommitTooltip.tsx` shows a commit's subject, the first
+  line of its message, as a hover tooltip over the commit's link on the repository line, a finding's metadata line, and
+  the Audit log, and over a Fix Prompt's commit line. `FixPromptDialog.tsx` adapts core's Fix Prompt dialog in a browser dialog, and its
+  `FixPromptPanel` core's panel inside a finding's popup. `FixPromptButton.tsx` is the Fix prompt button that opens it,
+  which `PodcastEpisodeTranscript.tsx` draws under each actionable chapter's heading for a reader who may read fix
+  prompts. The same two files adapt the export of the Topics page's issues list, `FixPromptExportButton` across from the
+  status menu and `FixPromptExportDialog`, whose Download saves the prompt through `downloadTextFile` in `lib/utils.ts`.
+  `InspectionReportCard.tsx` is the Inspection report button, which reads Report, in the top right corner of a graded
+  inspection Topic's issues card, which opens core's report card in a browser dialog, each row with its score in a box.
+  Its `InspectionReportCardInfoSection` shows the same rows in the topic info popover, which ends on `TopicInfo.tsx`'s
+  `TopicVisibilityCostRow`, the visibility with this month's cost at its right that the Clipboard card shows too.
 - `components/social/` — the web's adapters of the shared reaction row and comment thread. `socialElements.tsx` is the
   web's `SocialElements` set with the six reaction icons and the flame and mugs of a comment shared with the podcast.
   Its `COMMENT_ELEMENTS` are the comment parts and the one composer that `note/NoteComments.tsx` spreads too.
@@ -560,6 +597,9 @@ the browser bundle and renders pages through the server build, behind its own ro
 
 ## Topic images and the home
 
+The pending route for `/` and the loading Home page share `components/layout/HomeSkeleton.tsx`.
+Only the Topics directory uses `components/topic/TopicFeedSkeleton.tsx`.
+
 `pages/HomePage.tsx` is the home's two faces over `GET /api/home`, and `pages/TopicsPage.tsx` the directory at
 `/topics`. `components/topic/TopicTags.tsx` adapts core's `TopicTags` in the tags area of a Topics row's and a topic
 page's header. `components/topic/TopicCard.tsx`, `components/podcast/PodcastEpisodeCard.tsx`, and
@@ -587,7 +627,9 @@ plain image. Every image that opens its page goes through it, never its own link
 image dialog that the header image opens, and the Edit film dialog that the Edit film option opens from the actions
 menu of the podcast episode page and of the topic page, and `components/podcast/EditPodcastEpisodeDialog.tsx` the
 Edit podcast dialog of both pages' actions menus. `toEditOptions` in `components/topic/TopicActions.tsx` lists
-Edit topic, Edit film, and Edit podcast in the order both menus share.
+Edit topic, or Edit inspection in its place for an inspection Topic through core's `toTopicEditFormCalls`, which
+opens the edit form with core's `InspectionWorkspacesSection` at the bottom from the topic page and the podcast episode
+page, Edit film, and Edit podcast in the order both menus share.
 `components/common/RankDialog.tsx` is the web's rows and frame for core's `RankDialog`, the list that orders featured
 topics, films, podcast episodes, or Topic Posts: the admin's home order list on a topic page and a podcast episode
 page, and a person's own featured items on their profile page, films among them, and on the page of one of their topics, podcast
@@ -681,3 +723,7 @@ Search and Brews News render Findings with the same `TopicFindingResultRow` and 
 
 Weekly Specials and Daily Specials use the public route leaves `routes/_layout/specials.tsx` and `specials_.day.tsx`. `pages/PlatformDashboardPage.tsx` composes the existing Dashboard cards and chart renderers. The Weekly or Daily dropdown uses the solid, neutral page-button style and forms the first word of its heading. A native HTML disclosure provides the same choice without JavaScript. The Popular chart initially renders its ranked links as HTML. `components/dashboard/PlatformDashboardPage.stories.tsx` has the two windows. After `bun run build:ui`, `PLATFORM_DASHBOARD_BROWSER_TEST=1 bun test apps/web/src/routes/-platformDashboardBrowser.test.ts` checks the built routes with and without scripting in local Chrome.
 `components/dashboard/PlatformDashboardLayout.tsx` shares the header between the page and its inert loading shell.
+
+`components/topic/TopicSourcesSection.tsx` lists the Sources in both Topic details and settings.
+
+`components/social/topicUpdatesLayout.tsx` shares the Brews News card and loading rows without loading note popovers on sign-in.

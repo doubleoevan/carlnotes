@@ -1,3 +1,4 @@
+import { BINDER_COPY } from "@carlnotes/core/components/TopicMemoriesDialog"
 import type { TopicMemoriesClient } from "@carlnotes/core/hooks/useTopicMemories"
 import { toTopicMemoryStoryPage } from "@carlnotes/core/lib/topicMemoryStories"
 import type { Meta, StoryObj } from "@storybook/react-native"
@@ -26,6 +27,12 @@ export const ReadOnly: Story = {
 export const Empty: Story = {
 	args: { entryCount: 0, topicMemoryCount: 0 },
 	render: (args) => <JournalStory key="empty" {...args} />,
+}
+
+// an inspection Topic's Binder of field notes beside its Audit log
+export const Binder: Story = {
+	args: { canRateTopicMemories: true, copy: BINDER_COPY },
+	render: (args) => <JournalStory key="binder" {...args} />,
 }
 
 // keep both paging and saved feedback local to the mounted story

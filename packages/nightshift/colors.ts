@@ -51,6 +51,16 @@ export const colors = {
 		dark: "#ffa08b",
 		description: "a destructive action, and error text on the page or a card. coral in dark mode, to read on the page",
 	},
+	trendUp: {
+		light: "#2e6a36",
+		dark: "#9ad8a6",
+		description: "a score that rose, as the report card's green up arrow, at 4.5:1 or more on the page and its fills",
+	},
+	trendDown: {
+		light: "#a7362f",
+		dark: "#ffa08b",
+		description: "a score that fell, as the report card's red down arrow, in the destructive red",
+	},
 	border: { light: "#dcccb6", dark: "#69553f", description: "a border" },
 	input: {
 		light: "#a68d64",
@@ -101,6 +111,11 @@ export const colors = {
 		light: "#a8703a",
 		dark: "#c99a5b",
 		description: "the budget's podcast episode segment, a brown between the scan and chat segments",
+	},
+	spendInspection: {
+		light: "#4f6e5c",
+		dark: "#9cc1a8",
+		description: "the budget's inspection segment, a sage that stands apart from the browns and the orange",
 	},
 	syntaxKeyword: {
 		light: "#9a3a12",

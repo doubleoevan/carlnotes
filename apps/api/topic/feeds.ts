@@ -7,12 +7,12 @@ import type { TopicFeed, TopicFeedResponse, TopicSectionKey } from "@carlnotes/c
 import { db, isPublicAndShown } from "@carlnotes/db"
 import { cacheJson } from "@carlnotes/db/redis"
 import { subscriptions, topics } from "@carlnotes/db/schema/topics"
+import { TOPIC_SECTION_IDS_KEY, toVisitorTopicFeedKey } from "@carlnotes/db/topicFeedCaches"
 import { traceRequestStage } from "@carlnotes/server/monitoringTracing"
 import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, type SQL } from "drizzle-orm"
 import { toProfileIdentity } from "../avatars"
 import { attachTopicFindingFaviconPaths } from "../favicons"
 import { loadReactionSummaries } from "../social/reactionRows"
-import { TOPIC_SECTION_IDS_KEY, toVisitorTopicFeedKey } from "./feedCaches"
 import { loadTopicFeedData } from "./feedData"
 import { filteredTopicFindings, newTopicFindingCount, toTopicFinding } from "./findings"
 import { toScanDurationMs, toScheduledTimeLabel } from "./helpers"
@@ -242,6 +242,7 @@ function buildTopicFeed(
 		scheduledTime: toScheduledTimeLabel(topic.scheduledTime),
 		scheduledDayOfWeek: topic.scheduledDayOfWeek,
 		maxTopicFindings: topic.maxTopicFindings,
+		inspectionKind: topic.inspectionKind,
 		// the topic owner to show
 		owner: toProfileIdentity(feedData.ownerByTopic.get(topic.id) ?? null),
 		isTopicOwner,

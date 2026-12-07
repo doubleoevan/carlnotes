@@ -47,6 +47,12 @@ const EXPECTED_TOOL_ANNOTATIONS = {
 	read_topic_posts: { readOnlyHint: true },
 	read_topic_post: { readOnlyHint: true },
 	read_dashboard: { readOnlyHint: true },
+	create_inspection: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+	read_inspection_findings: { readOnlyHint: true },
+	read_inspection_report_card: { readOnlyHint: true },
+	read_fix_prompt: { readOnlyHint: true },
+	mark_inspection_finding_fixed: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+	dismiss_inspection_finding: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
 }
 
 // the writes that delete or overwrite what the caller cannot get back, which the host confirms. every other write is
@@ -118,6 +124,12 @@ const EXPECTED_TOOL_PHRASES: Record<string, readonly string[]> = {
 	read_topic_posts: ["Open Mic", "a topic's posts"],
 	read_topic_post: ["Open Mic", "a topic's posts"],
 	read_dashboard: ["Specials", "how are my topics doing", "how is my podcast doing"],
+	create_inspection: ["inspect my repo", "Health Code Inspection"],
+	read_inspection_findings: ["what did the inspection find", "Health Code Inspection"],
+	read_inspection_report_card: ["score, grade, or report card", "Health Code Inspection"],
+	read_fix_prompt: ["fix prompt", "Health Code Inspection"],
+	mark_inspection_finding_fixed: ["mark this fixed", "Health Code Inspection"],
+	dismiss_inspection_finding: ["won't fix", "false positive", "Health Code Inspection"],
 }
 
 // wording that asks a model to act unprompted. a sentence that opens with Never forbids it instead

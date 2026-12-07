@@ -2,9 +2,9 @@
 import type { TopicFindingSort } from "@carlnotes/contracts/findings"
 import {
 	SEARCH_RESULT_KINDS,
-	SEARCH_ROW_RESULT_KINDS,
 	type SearchResultsPage,
 	type SearchRow,
+	toSearchResultKind,
 } from "@carlnotes/contracts/search"
 import { toNormalizedUsername } from "@carlnotes/contracts/usernames"
 
@@ -78,8 +78,7 @@ export function toSearchPage(
 function toRelevanceRankedRows(searchRows: SearchRow[], query: string): SearchRow[] {
 	// each row's tier, read once
 	const matchTierByRow = new Map(searchRows.map((searchRow) => [searchRow, toRowMatchTier(searchRow, query)]))
-	const toKindOrder = (searchRow: SearchRow): number =>
-		SEARCH_RESULT_KINDS.indexOf(SEARCH_ROW_RESULT_KINDS[searchRow.kind])
+	const toKindOrder = (searchRow: SearchRow): number => SEARCH_RESULT_KINDS.indexOf(toSearchResultKind(searchRow))
 	return [...searchRows].sort(
 		(first, second) =>
 			(matchTierByRow.get(first) as number) - (matchTierByRow.get(second) as number) ||

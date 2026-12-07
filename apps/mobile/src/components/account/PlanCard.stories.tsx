@@ -23,6 +23,8 @@ const meta: Meta<typeof PlanCard> = {
 export default meta
 type Story = StoryObj<typeof meta>
 export const Visitor: Story = {}
+// Enterprise at the catalog price with no purchase control, its own eight lines, and the note about more repositories
+export const Enterprise: Story = { args: { plan: "enterprise", signedInPlan: "free", isHighlighted: false } }
 export const CurrentPlan: Story = { args: { signedInPlan: "plus", subscribedInterval: "monthly" } }
 export const FreeUserUpgrade: Story = {
 	args: {

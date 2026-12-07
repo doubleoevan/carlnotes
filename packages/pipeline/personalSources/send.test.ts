@@ -21,9 +21,9 @@ type SendConfirmation = { topic: { id: string; name: string; url: string }; entr
 
 // each test sets its env settings
 beforeEach(() => {
-	restoreEnvSettings = saveEnvSettings(["CHAT_TEXT_KEY", "PERSONAL_SOURCES_RECEIVING_ENABLED"])
+	restoreEnvSettings = saveEnvSettings(["ENCRYPTION_KEYS", "PERSONAL_SOURCES_RECEIVING_ENABLED"])
 	Bun.env.PERSONAL_SOURCES_RECEIVING_ENABLED = "true"
-	Bun.env.CHAT_TEXT_KEY = Buffer.alloc(32, 5).toString("base64")
+	Bun.env.ENCRYPTION_KEYS = `1:${Buffer.alloc(32, 5).toString("base64")}`
 })
 
 // each test restores its spies and env settings
@@ -97,7 +97,7 @@ test("disabled receiving and missing encryption fail without persistence", async
 		reason: "disabled",
 	})
 	Bun.env.PERSONAL_SOURCES_RECEIVING_ENABLED = "true"
-	delete Bun.env.CHAT_TEXT_KEY
+	delete Bun.env.ENCRYPTION_KEYS
 	expect(
 		await sendToPersonalSources({ sender, analyticsProperties, payload: { ...payload, topic_id: "topic" } }),
 	).toEqual({

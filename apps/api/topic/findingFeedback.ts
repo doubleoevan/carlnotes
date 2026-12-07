@@ -3,12 +3,12 @@
 import { type DbHandle, db } from "@carlnotes/db"
 import { bookmarks, consumptions, findingFeedback, findings, findingViews } from "@carlnotes/db/schema/scans"
 import { topics } from "@carlnotes/db/schema/topics"
+import { saveTopicVectorsReportingFailure } from "@carlnotes/pipeline/topicIndexing"
 import { trackEvent } from "@carlnotes/server/analytics"
 import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm"
 import type { AnalyticsProperties } from "../currentUser"
 import { canBookmarkFinding, canRateFinding, isTopicFindingVisible } from "./findingPermissions"
 import { toTopicRole } from "./permissions"
-import { saveTopicVectorsReportingFailure } from "./saveTopic"
 
 /**
  * Sets a topic finding's rating to thumbs up or down, or clears it, and saves its topic's vectors again. Returns false

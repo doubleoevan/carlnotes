@@ -1,0 +1,154 @@
+// a finding pass's checkpoint: each step's messages with each assistant message exactly as returned, the step number,
+// the Budget and what the pass has spent of it, the verified findings, and once made, the architecture read and the
+// rechecks' results. the stored object is encrypted and keyed by the Topic, the commit, and the module paths, so one
+// owner's Inspection never reads another's, and each write charges the step's cost to the Inspection before the object
+// is written
+import type { InspectionFindingSeverity, InspectionFindingUsage } from "@carlnotes/contracts/inspections"
+import { db } from "@carlnotes/db"
+import { toInspectionCheckpointKey } from "@carlnotes/db/inspectionObjectKeys"
+import { inspections } from "@carlnotes/db/schema/inspections"
+import { attachmentExists, getAttachmentBytes, uploadAttachment } from "@carlnotes/db/store"
+import type { Anthropic } from "@carlnotes/models/models"
+import { decryptPrivateBytes, encryptPrivateBytes } from "@carlnotes/server/privateBytes"
+import { eq } from "drizzle-orm"
+import { chargeInspection, type InspectionCharge } from "./inspectionCost"
+import { toModulePathsHash } from "./inspectionSnapshot"
+import type { InspectionArchitecture, RiskPlace } from "./readInspectionArchitecture"
+import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
+
+// how a finding pass ended: its final message, its Budget, or the model's refusal
+export type FindingPassEnding = "finished" | "stoppedAtBudget" | "refused"
+
+// a finding pass's state after its latest step
+export type FindingPassCheckpoint = {
+	step: number
+	isRetryingTruncatedTurn?: boolean
+	budgetDollars: number
+	spentDollars: number
+	// the nonce that fences every tool result of the pass, kept so a resumed pass reads its cache
+	nonce: string
+	messages: Anthropic.Beta.BetaMessageParam[]
+	findings: VerifiedInspectionFinding[]
+	usage: InspectionFindingUsage
+	// how the pass ended and the risk places of its final message, or null while it goes on
+	ending: { status: FindingPassEnding; riskPlaces: RiskPlace[] } | null
+}
+
+// a recheck's result: whether the mechanism is still there, whether the read of the symbol's lines was cut, and the
+// severity and hot path flag the call returned, absent for a result made with no call or stored before them
+export type InspectionRecheckResult = {
+	mechanismStatus: "present" | "absent"
+	isCut: boolean
+	severity?: InspectionFindingSeverity
+	isOnHotPath?: boolean
+}
+
+// the rechecks so far: the dollars they may spend and have spent, and each result by the stored finding's id
+export type InspectionRechecks = {
+	limitDollars: number
+	spentDollars: number
+	results: Record<string, InspectionRecheckResult>
+}
+
+// the whole object: the pass, the architecture read with its cost and the limit it shares with the rechecks once it is
+// made, and the rechecks once they start
+export type InspectionCheckpoint = {
+	pass: FindingPassCheckpoint
+	architecture: { read: InspectionArchitecture; dollars: number; sharedLimitDollars: number } | null
+	rechecks: InspectionRechecks | null
+}
+
+// where a checkpoint is read and written. a write charges the dollars of the calls made since the last write
+export type InspectionCheckpointStore = {
+	read: () => Promise<InspectionCheckpoint | null>
+	write: (checkpoint: InspectionCheckpoint, chargedDollars: number) => Promise<void>
+}
+
+// a stored checkpoint's Topic, commit, and module paths, the Inspection its writes charge, and the activity's heartbeat
+export type StoredCheckpointOptions = {
+	topicId: string
+	commitSha: string
+	modulePaths: string[] | null
+	charge: InspectionCharge
+	heartbeat?: (step: number) => void
+}
+
+/**
+ * Returns a checkpoint store in object storage. A write charges the step's cost to the Inspection and replaces its
+ * reservation, writes the object, records the pass's ending on the row once it has one, and beats the heartbeat.
+ */
+export function createStoredCheckpointStore({
+	topicId,
+	commitSha,
+	modulePaths,
+	charge,
+	heartbeat,
+}: StoredCheckpointOptions): InspectionCheckpointStore {
+	const checkpointKey = toInspectionCheckpointKey({
+		topicId,
+		commitSha,
+		modulePathsHash: toModulePathsHash(modulePaths),
+	})
+	return {
+		read: async () => {
+			if (!(await attachmentExists(checkpointKey))) {
+				return null
+			}
+			// a checkpoint stored before checkpoints were encrypted reads as it is
+			const checkpointBytes = decryptPrivateBytes(await getAttachmentBytes(checkpointKey))
+			return JSON.parse(new TextDecoder().decode(checkpointBytes)) as InspectionCheckpoint
+		},
+		write: async (checkpoint, chargedDollars) => {
+			// the charge comes first, so a write that fails after it repeats a call that was paid for
+			await chargeInspection({ ...charge, dollars: chargedDollars })
+			const checkpointBytes = encryptPrivateBytes(new TextEncoder().encode(JSON.stringify(checkpoint)))
+			await uploadAttachment(checkpointKey, checkpointBytes, "application/octet-stream")
+
+			// the row records whether the pass stopped short of its final message and what it used, once it ended. a refusal
+			// ends the pass as the Budget does, so it is never read as a finished pass
+			const { ending, usage } = checkpoint.pass
+			if (ending) {
+				const passFields = { isPassStoppedAtBudget: ending.status !== "finished", findingUsage: usage }
+				await db.update(inspections).set(passFields).where(eq(inspections.id, charge.inspectionId))
+			}
+			heartbeat?.(checkpoint.pass.step)
+		},
+	}
+}
+
+/**
+ * Returns a fresh pass with its Budget and a new nonce. The finder writes its first message.
+ */
+export function toFreshFindingPass(budgetDollars: number): FindingPassCheckpoint {
+	const usage = {
+		turnCount: 0,
+		compactionCount: 0,
+		inputTokens: 0,
+		cacheReadTokens: 0,
+		cacheWriteTokens: 0,
+		outputTokens: 0,
+	}
+	return {
+		step: 0,
+		budgetDollars,
+		spentDollars: 0,
+		nonce: crypto.randomUUID(),
+		messages: [],
+		findings: [],
+		usage,
+		ending: null,
+	}
+}
+
+/**
+ * Returns a checkpoint store held in memory, for the evaluation scripts and the smoke test.
+ */
+export function createMemoryCheckpointStore(): InspectionCheckpointStore {
+	let storedCheckpoint: InspectionCheckpoint | null = null
+	return {
+		read: async () => storedCheckpoint,
+		write: async (checkpoint) => {
+			storedCheckpoint = checkpoint
+		},
+	}
+}

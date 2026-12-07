@@ -41,7 +41,7 @@ export const Default: Story = {
 		await expect(readingTime.getBoundingClientRect().top).toBeGreaterThanOrEqual(
 			canvas.getByRole("link", { name: TOPIC_POST_DISCUSSION_STORY.topicName }).getBoundingClientRect().bottom,
 		)
-		await expect(canvas.getByText("Coffee Break Discussion")).toBeVisible()
+		await expect(canvas.getByText("Coffee Break Recap")).toBeVisible()
 		await canvas.getByRole("button", { name: "About this post" }).click()
 		await findVisibleByText(TOPIC_POST_DISCUSSION_STORY.summary ?? "")
 	},
@@ -64,7 +64,7 @@ export const EditedWithOneComment: Story = {
 export const NoSummary: Story = {
 	args: { topicPost: { ...TOPIC_POST_DISCUSSION_STORY, summary: null, discussion: null } },
 	play: async ({ canvas }) => {
-		await expect(canvas.queryByText("Coffee Break Discussion")).toBeNull()
+		await expect(canvas.queryByText("Coffee Break Recap")).toBeNull()
 	},
 }
 

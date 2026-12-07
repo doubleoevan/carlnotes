@@ -9,12 +9,16 @@ import { toRetainedPosterHash } from "./videoScenePlan"
 import { canReusePublishedVideoChapters } from "./videoSceneStorage"
 import type { VideoSegment } from "./videoTimeline"
 
+// the podcast episode, its owner, the folder the rebuild works in, the render version and the chapters part the film
+// plays now, what the chapters show, and the signal that stops the encodes
 type RebuildVideoChaptersOptions = {
 	podcastEpisodeId: string
 	ownerId: string
 	workDirectory: string
+	// the chapters part the film plays now
 	renderVersion: number
 	chaptersKey: string
+	// what the chapters show
 	segments: VideoSegment[]
 	captionCues: VideoCaptionCue[]
 	preparedChapterImages: PreparedChapterImages
@@ -75,6 +79,17 @@ export async function rebuildVideoChapters(
 	}
 
 	// retain the original montage or the verified animated frames
+	return downloadVideoChapters({ chaptersKey, workDirectory, signal })
+}
+
+/**
+ * Downloads the chapters part that the film plays now, for a rebuild that keeps it as it is.
+ */
+export async function downloadVideoChapters({
+	chaptersKey,
+	workDirectory,
+	signal,
+}: Pick<RebuildVideoChaptersOptions, "chaptersKey" | "workDirectory" | "signal">): Promise<{ path: string }> {
 	const path = join(workDirectory, "chapters.mp4")
 	await downloadPodcastEpisodeFile({ key: chaptersKey, filePath: path, signal })
 	return { path }

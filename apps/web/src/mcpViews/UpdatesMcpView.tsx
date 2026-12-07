@@ -2,6 +2,7 @@ import type { Updates } from "@carlnotes/contracts/updates"
 import { UpdatesList, type UpdatesListElements } from "@carlnotes/core/components/UpdatesList"
 import { toReadingTimeLabel } from "@carlnotes/core/lib/labels"
 import { cn } from "@carlnotes/nightshift/classNames"
+import { NOTE_TEXT_CLASS } from "@carlnotes/nightshift/noteText"
 import { Coffee } from "lucide-react"
 import { PAGE_TITLE_CLASS, RESOURCE_LIST_CARD_CLASS, STANDALONE_LINE_LINK_CLASS } from "@/lib/styleClasses"
 import { FindingsTable, type FindingsTableRow } from "./FindingsTable"
@@ -64,6 +65,6 @@ const UPDATES_LIST_ELEMENTS: UpdatesListElements = {
 			{children}
 		</h1>
 	),
-	Recap: ({ children }) => <p className="font-display antialiased leading-relaxed tracking-wide mb-4">{children}</p>,
+	Recap: ({ children }) => <p className={cn(NOTE_TEXT_CLASS, "antialiased mb-4")}>{children}</p>,
 	EmptyState: ({ children }) => <p className="text-muted-foreground text-sm">{children}</p>,
 }

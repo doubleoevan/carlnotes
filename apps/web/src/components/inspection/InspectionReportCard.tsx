@@ -1,0 +1,149 @@
+// the web's report card: the Inspection report button in the top right corner of a graded inspection Topic's issues
+// card, which opens the shared report card in a browser dialog, with its score boxes, its subject links, and Fix all as
+// the export's outline button, and the same report card in the Topic's info popover
+import {
+	type InspectionReportCardElements,
+	InspectionReportCardInfo,
+	type InspectionReportCardInfoElements,
+	type InspectionReportCardProps,
+	InspectionReportCardDialog as SharedInspectionReportCardDialog,
+} from "@carlnotes/core/components/InspectionReportCard"
+import {
+	INSPECTION_REPORT_CARD_COPY,
+	type InspectionScoreTrend,
+	TREND_ARROW_CLASSES,
+} from "@carlnotes/core/lib/inspectionReportCard"
+import { cn } from "@carlnotes/nightshift/classNames"
+import { ArrowDown, ArrowUp } from "lucide-react"
+import { useState } from "react"
+import { Button } from "@/components/primitives/button"
+import { TopicInfoSection as InfoSection } from "@/components/topic/TopicInfoSection"
+import { STANDALONE_LINK_CLASS } from "@/lib/styleClasses"
+import { FixPromptExportButton } from "./FixPromptButton"
+import { FIX_PROMPT_DIALOG_ELEMENTS } from "./FixPromptDialog"
+
+// the Topic a report card grades
+type ReportCardTopic = { id: string; name: string }
+
+// each trend's arrow
+const TREND_ARROWS = { up: ArrowUp, down: ArrowDown } as const
+
+// each score box's size: the overall row's, and a subject row's
+const SCORE_BOX_CLASSES = {
+	large: "h-11 min-w-16 text-lg",
+	small: "h-8 min-w-14 text-sm",
+} as const
+
+/**
+ * A graded inspection Topic's Inspection report button, highlighted in its issues card's top right corner, which opens
+ * the report card the page read.
+ */
+export function InspectionReportButton({
+	topic,
+	...reportCardProps
+}: InspectionReportCardProps & { topic: ReportCardTopic }) {
+	const [isReportCardOpen, setIsReportCardOpen] = useState(false)
+	return (
+		<>
+			<Button size="sm" onClick={() => setIsReportCardOpen(true)}>
+				{INSPECTION_REPORT_CARD_COPY.openButtonLabel}
+			</Button>
+			{isReportCardOpen && (
+				<InspectionReportCardDialog topic={topic} {...reportCardProps} onClose={() => setIsReportCardOpen(false)} />
+			)}
+		</>
+	)
+}
+
+/**
+ * The report card in a browser dialog.
+ */
+export function InspectionReportCardDialog(
+	props: InspectionReportCardProps & { topic: ReportCardTopic; onClose: () => void },
+) {
+	return <SharedInspectionReportCardDialog {...props} elements={INSPECTION_REPORT_CARD_ELEMENTS} />
+}
+
+/**
+ * An inspection Topic's report card in its info popover, under the report card's title, read again after each
+ * inspection.
+ */
+export function InspectionReportCardInfoSection({ topic }: { topic: ReportCardTopic & { lastScanAt: string | null } }) {
+	return (
+		<InspectionReportCardInfo
+			topic={topic}
+			reloadKey={topic.lastScanAt ?? ""}
+			elements={INSPECTION_REPORT_CARD_INFO_ELEMENTS}
+		/>
+	)
+}
+
+// a row's score in its box
+function ScoreBox({ score, size }: { score: string; size: keyof typeof SCORE_BOX_CLASSES }) {
+	return (
+		<span
+			className={cn(
+				"bg-muted inline-flex shrink-0 items-center justify-center rounded-md px-2 font-semibold tabular-nums",
+				SCORE_BOX_CLASSES[size],
+			)}
+		>
+			{score}
+		</span>
+	)
+}
+
+// the overall row's trend: its green up or red down arrow before its words, kept on one line
+function ScoreTrend({ trend: { direction, text } }: { trend: InspectionScoreTrend }) {
+	const ArrowIcon = TREND_ARROWS[direction]
+	return (
+		<span className="whitespace-nowrap">
+			<ArrowIcon
+				aria-hidden="true"
+				className={cn("mr-0.5 inline-block size-3.5 align-[-0.125em]", TREND_ARROW_CLASSES[direction])}
+			/>
+			{text}
+		</span>
+	)
+}
+
+// the Fix Prompt dialog's frame, each row as its score box beside its name and line, after the overall row's trend,
+// with Fix all at its right, a subject's open issues as a link-styled button that shows them in the issues list, and
+// Fix all as the export's outline button
+const INSPECTION_REPORT_CARD_ELEMENTS: InspectionReportCardElements = {
+	Frame: FIX_PROMPT_DIALOG_ELEMENTS.Frame,
+	Row: ({ score, name, trend, line, action, isOverall }) => (
+		<div className={cn("flex flex-row items-center gap-3", isOverall && "pb-2")}>
+			<ScoreBox score={score} size={isOverall ? "large" : "small"} />
+			<div className="flex min-w-0 flex-1 flex-col">
+				<p className={cn("font-semibold", isOverall ? "text-base" : "text-sm")}>{name}</p>
+				<p className="text-muted-foreground text-sm">
+					{trend && <ScoreTrend trend={trend} />}
+					{trend && " · "}
+					{line}
+				</p>
+			</div>
+			{action}
+		</div>
+	),
+	Link: ({ label, children, onOpen }) => (
+		<button
+			type="button"
+			aria-label={label}
+			onClick={onOpen}
+			className={cn(STANDALONE_LINK_CLASS, "cursor-pointer text-left")}
+		>
+			{children}
+		</button>
+	),
+	FixAll: FixPromptExportButton,
+}
+
+// the popover's elements: the topic info's labeled section with the rows under its label, and the dialog's rows
+const INSPECTION_REPORT_CARD_INFO_ELEMENTS: InspectionReportCardInfoElements = {
+	...INSPECTION_REPORT_CARD_ELEMENTS,
+	Section: ({ label, children }) => (
+		<InfoSection label={label}>
+			<div className="flex flex-col gap-3 pt-1">{children}</div>
+		</InfoSection>
+	),
+}

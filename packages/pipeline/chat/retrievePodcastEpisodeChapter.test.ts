@@ -1,7 +1,7 @@
 // the chapter a podcast question names: its lines as they played, and its finding while the topic has it
 import { afterEach, expect, test } from "bun:test"
 import type { PodcastEpisodeScript } from "@carlnotes/contracts/podcast"
-import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import { restoreConnectionPool, stubConnectionPool, toStoredJson, toStoredText } from "@carlnotes/db/connectionPoolStub"
 import { loadPodcastEpisodeChapterContext } from "./retrievePodcastEpisodeChapter"
 
 afterEach(restoreConnectionPool)
@@ -26,7 +26,7 @@ const PODCAST_EPISODE_SCRIPT: PodcastEpisodeScript = {
 test("a chapter on the topic's published podcast episode loads with its lines and its finding", async () => {
 	const sentQueries = stubConnectionPool((sentQuery) =>
 		sentQuery.text.includes('from "episodes"')
-			? [["Grinders get quiet", PODCAST_EPISODE_SCRIPT, "The motor", "finding-2"]]
+			? [["Grinders get quiet", toStoredJson(PODCAST_EPISODE_SCRIPT), toStoredText("The motor"), "finding-2"]]
 			: [
 					[
 						"finding-2",
@@ -63,7 +63,9 @@ test("a chapter on the topic's published podcast episode loads with its lines an
 
 // a chapter whose finding a scan filtered out keeps its title and lines and reads no finding
 test("a filtered-out chapter loads with its lines and no finding", async () => {
-	const sentQueries = stubConnectionPool(() => [["Grinders get quiet", PODCAST_EPISODE_SCRIPT, "The burr set", null]])
+	const sentQueries = stubConnectionPool(() => [
+		["Grinders get quiet", toStoredJson(PODCAST_EPISODE_SCRIPT), toStoredText("The burr set"), null],
+	])
 	const podcastEpisodeChapter = await loadPodcastEpisodeChapterContext({
 		topicId: "topic-1",
 		podcastEpisodeId: "episode-1",

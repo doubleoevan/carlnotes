@@ -30,9 +30,9 @@ export type FindingChapterPillProps = {
 }
 
 // the pill's shape and its highlighted and idle colors. the pill is at least 24 pixels tall, a large enough target
-// with text right above it
+// with text right above it, and never narrower than its text, so a narrow line wraps it whole
 const PILL_CLASS =
-	"shadow-raised inline-flex min-h-6 items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold"
+	"shadow-raised inline-flex min-h-6 shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold"
 const HIGHLIGHTED_PILL_CLASS = "bg-primary text-primary-foreground border-transparent font-bold"
 const IDLE_PILL_CLASS = "border-separator-strong bg-muted text-link"
 
@@ -41,6 +41,13 @@ const IDLE_PILL_CLASS = "border-separator-strong bg-muted text-link"
  */
 export function toPodcastEpisodePillClass(isPlaying: boolean, className?: string): string {
 	return cn(PILL_CLASS, isPlaying ? HIGHLIGHTED_PILL_CLASS : IDLE_PILL_CLASS, className)
+}
+
+/**
+ * Whether a podcast episode has a ready film, which its Video pill opens.
+ */
+export function hasPodcastEpisodeVideo(podcastEpisode: Pick<PodcastEpisodeSummary, "video" | "hasVideo">): boolean {
+	return Boolean(podcastEpisode.video || podcastEpisode.hasVideo)
 }
 
 /**
@@ -65,7 +72,7 @@ export function PodcastEpisodeChapterPill({
 	const actionText = `${isChapterPlaying ? "pause" : "play"} episode ${podcastEpisode.episodeNumber}, chapter ${chapter.position + 1}`
 	return (
 		<>
-			{(podcastEpisode.video || podcastEpisode.hasVideo) && (
+			{hasPodcastEpisodeVideo(podcastEpisode) && (
 				<VideoButton
 					podcastEpisode={podcastEpisode}
 					label={`Play film from chapter ${chapter.position + 1}`}
@@ -73,6 +80,7 @@ export function PodcastEpisodeChapterPill({
 					size="pill"
 					surface="chapter"
 					startSeconds={chapter.startSeconds}
+					className={className}
 				/>
 			)}
 			<Button
@@ -88,15 +96,18 @@ export function PodcastEpisodeChapterPill({
 }
 
 /**
- * Composes the episode-number pill and its detail tooltip.
+ * Composes the episode-number pill and its detail tooltip, after the film's Video pill if isVideoPillShown and the podcast
+ * episode has a ready film.
  */
 export function PodcastEpisodeNumberPill({
 	podcastEpisode,
 	className,
-	elements: { Button, Body, Tooltip },
+	isVideoPillShown = false,
+	elements: { Button, Body, Tooltip, VideoButton },
 }: {
 	podcastEpisode: PodcastEpisodeSummary
 	className?: string
+	isVideoPillShown?: boolean
 	elements: PodcastEpisodePillElements
 }) {
 	const isPlaying = useIsPodcastEpisodePlaying(podcastEpisode.id, "audio")
@@ -105,16 +116,28 @@ export function PodcastEpisodeNumberPill({
 	const pillText = `E${podcastEpisode.episodeNumber}`
 	const actionText = `${isPlaying ? "pause" : "play"} episode ${podcastEpisode.episodeNumber}`
 	return (
-		<Tooltip podcastEpisode={podcastEpisode}>
-			<Button
-				label={`${pillText}, ${actionText}`}
-				onPress={() => void togglePodcastEpisodePlayback(podcastEpisode.id)}
-				isHighlighted={isPlaying}
-				className={toPodcastEpisodePillClass(isPlaying, className)}
-			>
-				<Body text={pillText} />
-			</Button>
-		</Tooltip>
+		<>
+			{isVideoPillShown && hasPodcastEpisodeVideo(podcastEpisode) && (
+				<VideoButton
+					podcastEpisode={podcastEpisode}
+					label="Play film"
+					pillText={pillText}
+					size="pill"
+					surface="history"
+					className={className}
+				/>
+			)}
+			<Tooltip podcastEpisode={podcastEpisode}>
+				<Button
+					label={`${pillText}, ${actionText}`}
+					onPress={() => void togglePodcastEpisodePlayback(podcastEpisode.id)}
+					isHighlighted={isPlaying}
+					className={toPodcastEpisodePillClass(isPlaying, className)}
+				>
+					<Body text={pillText} />
+				</Button>
+			</Tooltip>
+		</>
 	)
 }
 
@@ -144,6 +167,17 @@ export function useIsFindingChapterPlaying(
 ): boolean {
 	const chapter = usePlayerChapter()
 	return useIsPodcastEpisodePlaying(podcastEpisode?.id) && chapter?.findingId === findingId
+}
+
+/**
+ * Reports whether an Inspection Finding's chapter is currently playing.
+ */
+export function useIsInspectionFindingChapterPlaying(
+	podcastEpisode: PodcastEpisode | null | undefined,
+	inspectionFindingId: string,
+): boolean {
+	const chapter = usePlayerChapter()
+	return useIsPodcastEpisodePlaying(podcastEpisode?.id) && chapter?.inspectionFindingId === inspectionFindingId
 }
 
 /**

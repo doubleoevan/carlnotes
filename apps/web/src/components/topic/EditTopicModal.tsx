@@ -1,7 +1,10 @@
-import { maxTopicFindingsOptions, type Visibility, visibilities } from "@carlnotes/contracts/enums"
+import { maxTopicFindingsOptions } from "@carlnotes/contracts/enums"
 import type { TopicPodcast } from "@carlnotes/contracts/podcast"
 import { FULL_PODCAST_EPISODE_MINUTES, SHORT_PODCAST_EPISODE_MINUTES } from "@carlnotes/contracts/podcastEpisodes"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
+import { InspectionWorkspacesSection } from "@carlnotes/core/components/InspectionWorkspacesSection"
+import { useInspectionWorkspaces } from "@carlnotes/core/hooks/useInspectionWorkspaces"
+import { isInspectionTopic, toEditTopicTitle } from "@carlnotes/core/lib/inspectionTopicPage"
 import { PODCAST_COMMENTS_LABEL } from "@carlnotes/core/lib/socialLabels"
 import { TOPIC_IMAGE_LABEL, toTopicImageEditorKey } from "@carlnotes/core/lib/topicImageEditor"
 import { cn } from "@carlnotes/nightshift/classNames"
@@ -10,27 +13,35 @@ import { useId, useRef, useState } from "react"
 import { toast } from "sonner"
 import { AnchorLink } from "@/components/common/AnchorLink"
 import { FieldLabel } from "@/components/common/FieldLabel"
-import { InviteEditor } from "@/components/invite/InviteEditor"
+import { InspectionScheduleField } from "@/components/inspection/InspectionScheduleField"
+import { NEW_INSPECTION_DIALOG_ELEMENTS } from "@/components/inspection/NewInspectionDialog"
 import { Button } from "@/components/primitives/button"
 import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@/components/primitives/dialog"
 import { Input } from "@/components/primitives/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/primitives/select"
 import { Switch } from "@/components/primitives/switch"
-import { TopicVisibility } from "@/components/table/OwnerTopicsTable"
 import { STANDALONE_LINK_CLASS } from "@/lib/styleClasses"
 import { useTopicFeedReader } from "@/providers/TopicFeedProvider"
-import { hasDailySlotLeft, PromptSourceUrls, ScheduleFields, SourceLimitNote } from "./EditTopicFields"
+import {
+	hasDailySlotLeft,
+	PromptSourceUrls,
+	ScheduleFields,
+	SourceLimitNote,
+	TopicSharingFields,
+} from "./EditTopicFields"
 import { MISSING_FIELD_NOTES, saveTopic, showSaveError } from "./saveTopic"
 import { TagPicker } from "./TagPicker"
 import { stageFiles, TopicAttachmentEditor } from "./TopicAttachmentEditor"
 import { TopicImageEditor } from "./TopicImageEditor"
 import { TopicPromptComposer } from "./TopicPromptComposer"
 import { TopicSourceEditor } from "./TopicSourceEditor"
-import { TopicTeamSelect, useTopicTeamChoice } from "./TopicTeamSelect"
+import { useTopicTeamChoice } from "./TopicTeamSelect"
 import { useTopicFields } from "./useTopicFields"
+import { VisibilitySelect } from "./VisibilitySelect"
 
 /**
- * The edit topic modal for editing or creating a new topic.
+ * The edit topic modal for editing or creating a new topic. An inspection Topic's form holds its name, tags, schedule,
+ * visibility, Team, image, and workspaces alone, because its inspection sets the rest.
  */
 export function EditTopicModal({
 	topic,
@@ -57,7 +68,6 @@ export function EditTopicModal({
 	const promptInputId = useId()
 	const maxTopicFindingsSelectId = useId()
 	const commentsSwitchId = useId()
-	const visibilitySelectId = useId()
 	const podcastSwitchId = useId()
 	// sends the user to the plans page when a daily schedule is at the plan's limit
 	const navigate = useNavigate()
@@ -66,6 +76,12 @@ export function EditTopicModal({
 	// the editable fields and the topic's team
 	const fields = useTopicFields(topic, isMakingTopicPublic)
 	const topicTeam = useTopicTeamChoice(topic, initialTeam)
+	const isInspection = isInspectionTopic(topic)
+	const workspaces = useInspectionWorkspaces({
+		topicId: topic?.id,
+		inspectionKind: topic?.inspectionKind,
+		isEnabled: isInspection,
+	})
 	const [isSaving, setIsSaving] = useState(false)
 	// the id a failed Save already created, which the retry updates
 	const createdTopicIdRef = useRef<string | null>(null)
@@ -79,7 +95,7 @@ export function EditTopicModal({
 		if (!fields.name.trim()) {
 			return "name"
 		}
-		if (!fields.prompt.trim()) {
+		if (!(isInspection || fields.prompt.trim())) {
 			return "prompt"
 		}
 		return null
@@ -99,6 +115,10 @@ export function EditTopicModal({
 		setMissingField(null)
 		setIsSaving(true)
 		try {
+			// an inspection Topic's changed workspaces first, where a refusal shows under the table and stops the save
+			if (!(await workspaces.savePick())) {
+				return
+			}
 			const topicName = fields.name
 			const topicId = await saveTopic({ topic, createdTopicId: createdTopicIdRef, fields, topicTeam })
 			await onTopicSaved(topicId, topicName)
@@ -121,7 +141,7 @@ export function EditTopicModal({
 		<Dialog open onOpenChange={(isOpen) => !isOpen && onClose()}>
 			{/* min-w-0 on each grid field lets a long url or filename truncate instead of widening the modal */}
 			<DialogContent aria-describedby={undefined} onOpenAutoFocus={handleOpenAutoFocus} className="[&>*]:min-w-0">
-				<DialogTitle>{topic ? "Edit your topic" : "Your new topic"}</DialogTitle>
+				<DialogTitle>{toEditTopicTitle(topic)}</DialogTitle>
 
 				{/* title */}
 				<div>
@@ -139,8 +159,10 @@ export function EditTopicModal({
 				</div>
 
 				{/* the topic prompt: pasting, dropping, or selecting a file here stages it as an attachment.
-				    a url written here becomes a Source that the PromptSourceUrls component can be used to remove */}
+				    a url written here becomes a Source that the PromptSourceUrls component can be used to remove.
+				    an inspection Topic's prompt is its inspection's */}
 				<div
+					hidden={isInspection}
 					ref={promptFieldRef}
 					className={cn(missingField === "prompt" && !fields.prompt.trim() && "rounded-md ring-1 ring-destructive")}
 				>
@@ -165,22 +187,34 @@ export function EditTopicModal({
 					<TagPicker tags={fields.tags} knownTags={knownTags} canCreate onTagsChange={fields.setTags} />
 				</div>
 
-				{/* topic scan frequency, its scheduled time, and the day (weekly only) */}
-				<ScheduleFields
-					frequency={fields.frequency}
-					onFrequencyChange={fields.setFrequency}
-					hasDailySlot={hasDailySlotLeft(topicFeed?.dailyTopicsRemaining, topic?.frequency)}
-					dailyTopicsRemaining={topicFeed?.dailyTopicsRemaining}
-					dailyTopicLimit={topicFeed?.dailyTopicLimit}
-					scheduledTime={fields.scheduledTime}
-					onScheduledTimeChange={fields.setScheduledTime}
-					scheduledDayOfWeek={fields.scheduledDayOfWeek}
-					onScheduledDayOfWeekChange={fields.setScheduledDayOfWeek}
-				/>
+				{/* an inspection Topic's monthly schedule, or a Topic's scan frequency, its scheduled time, and the day (weekly
+				    only) */}
+				{isInspection ? (
+					<InspectionScheduleField
+						scheduledTime={fields.scheduledTime}
+						scheduledDayOfWeek={fields.scheduledDayOfWeek}
+						onScheduledTimeChange={fields.setScheduledTime}
+						onScheduledDayOfWeekChange={fields.setScheduledDayOfWeek}
+						scheduledWeekOfMonth={fields.scheduledWeekOfMonth}
+						onScheduledWeekOfMonthChange={fields.setScheduledWeekOfMonth}
+					/>
+				) : (
+					<ScheduleFields
+						frequency={fields.frequency}
+						onFrequencyChange={fields.setFrequency}
+						hasDailySlot={hasDailySlotLeft(topicFeed?.dailyTopicsRemaining, topic?.frequency)}
+						dailyTopicsRemaining={topicFeed?.dailyTopicsRemaining}
+						dailyTopicLimit={topicFeed?.dailyTopicLimit}
+						scheduledTime={fields.scheduledTime}
+						onScheduledTimeChange={fields.setScheduledTime}
+						scheduledDayOfWeek={fields.scheduledDayOfWeek}
+						onScheduledDayOfWeekChange={fields.setScheduledDayOfWeek}
+					/>
+				)}
 
-				{/* max findings and visibility side by side */}
+				{/* max findings and visibility side by side. an inspection Topic has its visibility alone */}
 				<div className="grid grid-cols-2 gap-3">
-					<div>
+					<div hidden={isInspection}>
 						<FieldLabel htmlFor={maxTopicFindingsSelectId}>Max findings</FieldLabel>
 						<Select
 							value={String(fields.maxTopicFindings)}
@@ -198,42 +232,23 @@ export function EditTopicModal({
 							</SelectContent>
 						</Select>
 					</div>
-					<div>
-						<FieldLabel htmlFor={visibilitySelectId}>Visibility</FieldLabel>
-						<Select value={fields.visibility} onValueChange={(value) => fields.setVisibility(value as Visibility)}>
-							<SelectTrigger id={visibilitySelectId} className="w-full">
-								<SelectValue />
-							</SelectTrigger>
-							<SelectContent>
-								{visibilities.map((visibilityOption) => (
-									<SelectItem key={visibilityOption} value={visibilityOption}>
-										<TopicVisibility visibility={visibilityOption} />
-									</SelectItem>
-								))}
-							</SelectContent>
-						</Select>
-					</div>
+					<VisibilitySelect visibility={fields.visibility} onChange={fields.setVisibility} />
 				</div>
 
 				{/* topic team and invite section. both are hidden for a private topic. */}
 				{fields.visibility !== "private" && (
-					<div className="border-y py-4">
-						<TopicTeamSelect teamField={topicTeam} />
-						<div className="bg-border my-4 h-px" />
-
-						{/* a topic that was never saved has no id, so it gets the invites without the link */}
-						<InviteEditor
-							emailInvites={fields.emailInvites}
-							onEmailInvitesChange={fields.setEmailInvites}
-							usernameInvites={fields.usernameInvites}
-							onUsernameInvitesChange={fields.setUsernameInvites}
-							topic={topic ? { id: topic.id, name: fields.name } : undefined}
-						/>
-					</div>
+					<TopicSharingFields
+						teamField={topicTeam}
+						emailInvites={fields.emailInvites}
+						onEmailInvitesChange={fields.setEmailInvites}
+						usernameInvites={fields.usernameInvites}
+						onUsernameInvitesChange={fields.setUsernameInvites}
+						topic={topic ? { id: topic.id, name: fields.name } : undefined}
+					/>
 				)}
 
 				{/* topic sources: kept rows, added rows, and the topic source selector */}
-				<div>
+				<div hidden={isInspection}>
 					<div className="flex items-baseline gap-2">
 						<FieldLabel>Sources</FieldLabel>
 						<SourceLimitNote />
@@ -242,7 +257,7 @@ export function EditTopicModal({
 				</div>
 
 				{/* attachments: kept attachments, staged uploads and urls, and the add attachment buttons */}
-				<div>
+				<div hidden={isInspection}>
 					<FieldLabel>Attachments</FieldLabel>
 					<TopicAttachmentEditor
 						keptAttachments={fields.keptAttachments}
@@ -264,8 +279,8 @@ export function EditTopicModal({
 					</div>
 				)}
 
-				{/* the podcast switch, for a saved topic that has a podcast */}
-				{topic?.podcast && (
+				{/* the podcast switch, for a saved topic that has a podcast. an inspection Topic's podcast is always on */}
+				{topic?.podcast && !isInspection && (
 					<div>
 						<FieldLabel htmlFor={podcastSwitchId}>Podcast</FieldLabel>
 						<PodcastSwitch
@@ -293,13 +308,24 @@ export function EditTopicModal({
 					</div>
 				)}
 
+				{/* an inspection Topic's workspaces, saved with the form */}
+				{isInspection && (
+					<div className="flex flex-col gap-2">
+						<InspectionWorkspacesSection
+							workspaces={workspaces}
+							isDisabled={isSaving}
+							elements={NEW_INSPECTION_DIALOG_ELEMENTS}
+						/>
+					</div>
+				)}
+
 				{/* the footer actions */}
 				<DialogFooter>
 					<Button variant="outline" onClick={onClose} disabled={isSaving}>
 						Cancel
 					</Button>
 					{/* the save stays clickable. a click with a required field empty scrolls to it and names it */}
-					<Button onClick={handleSaveTopic} disabled={isSaving}>
+					<Button onClick={handleSaveTopic} disabled={isSaving || workspaces.isPickBlocked}>
 						Save
 					</Button>
 				</DialogFooter>

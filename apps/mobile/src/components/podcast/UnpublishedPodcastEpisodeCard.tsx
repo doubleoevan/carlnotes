@@ -6,6 +6,7 @@ import {
 import type { PodcastEpisodeProgressLine as PodcastEpisodeProgressLineCopy } from "@carlnotes/core/lib/podcastEpisodeCopy"
 import { View } from "react-native"
 import { ShimmerText } from "@/components/common/ShimmerText"
+import { InspectionWorkspacesPopover } from "@/components/inspection/InspectionWorkspacesPopover"
 import { Text } from "@/components/primitives/text"
 import { PodcastEpisodeCover } from "./PodcastEpisodeCover"
 
@@ -26,6 +27,7 @@ const UNPUBLISHED_PODCAST_EPISODE_CARD_ELEMENTS: UnpublishedPodcastEpisodeCardEl
 	ProgressLine: (progressLine) => (
 		<PodcastEpisodeProgressLine {...progressLine} className="text-base font-semibold text-foreground sm:text-lg" />
 	),
+	Workspaces: ({ modulePaths }) => <InspectionWorkspacesPopover modulePaths={modulePaths} variant="pill" />,
 }
 
 /**

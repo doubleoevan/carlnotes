@@ -47,6 +47,7 @@ function VideoButton({
 	dialogTitle,
 	shouldPlayOnLoad,
 	startSeconds,
+	className,
 	onPress,
 }: ComponentProps<PodcastEpisodeVideoButtonElements["Button"]>) {
 	// the button the sheet returns focus to, the poster's source, and the poster's glow
@@ -138,7 +139,7 @@ function VideoButton({
 						accessibilityRole="button"
 						accessibilityLabel={label}
 						hitSlop={toTouchTargetHitSlop(24)}
-						className={`${toPodcastEpisodePillClass(isPlaying)} shrink-0 flex-row active:opacity-75`}
+						className={`${toPodcastEpisodePillClass(isPlaying, className)} flex-row active:opacity-75`}
 						onPress={handlePress}
 					>
 						<Icon as={Clapperboard} className="size-3" strokeWidth={2.5} />

@@ -91,7 +91,8 @@ export function TopicsPage() {
 				{/*
 				the topic sections with a viewKey prop so that any change replays the hydrate animation.
 				opening one section closes the others. the collapsible prop lets the current open one close too.
-				the first section's header drops the top padding
+				the first section's header drops the top padding. an open section's header drops its bottom padding, so
+				the first topic sits as far below the title as the title sits below what is above it
 			*/}
 				{topicFeed && !isReheating && (
 					<Accordion
@@ -100,7 +101,7 @@ export function TopicsPage() {
 						collapsible
 						value={openSection}
 						onValueChange={setOpenedSection}
-						className="[&>*:first-child_[data-slot=accordion-trigger]]:pt-0"
+						className="[&_[data-slot=accordion-trigger][data-state=open]]:pb-0 [&>*:first-child_[data-slot=accordion-trigger]]:pt-0"
 					>
 						{toTopicsPageSections(topicFeed.sections).map((section) => (
 							<TopicSection key={section.key} section={section} onNewTopicChat={handleNewTopicChat} />

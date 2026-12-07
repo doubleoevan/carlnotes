@@ -5,6 +5,7 @@ import {
 } from "@carlnotes/core/components/TopicVideoDialog"
 import { CoffeeLoading } from "@/components/branding/CoffeeLoading"
 import { AnchorLink } from "@/components/common/AnchorLink"
+import { InspectionWorkspacesPopover } from "@/components/inspection/InspectionWorkspacesPopover"
 import { Button } from "@/components/primitives/button"
 import { Dialog, DialogContent, DialogTitle } from "@/components/primitives/dialog"
 import { ChapterPlaylistSlot } from "./ChapterPlaylistSlot"
@@ -12,10 +13,14 @@ import { PodcastEpisodeByline } from "./PodcastEpisodeByline"
 import { TOPIC_VIDEO_PLAYER_ELEMENTS, TopicVideoPlayer } from "./TopicVideoPlayer"
 
 const elements: TopicVideoDialogElements = {
-	Frame: ({ title, onClose, children }) => (
+	// the title, with what sits at the top right before the close
+	Frame: ({ title, onClose, aside, children }) => (
 		<Dialog open onOpenChange={(isOpen) => !isOpen && onClose()}>
 			<DialogContent data-topic-video-dialog="" aria-describedby={undefined} className="sm:max-w-3xl [&>*]:min-w-0">
-				<DialogTitle>{title}</DialogTitle>
+				<div className="flex items-center gap-3 pr-8">
+					<DialogTitle className="min-w-0 flex-1">{title}</DialogTitle>
+					{aside}
+				</div>
 				{children}
 			</DialogContent>
 		</Dialog>
@@ -43,6 +48,7 @@ const elements: TopicVideoDialogElements = {
 			{children}
 		</p>
 	),
+	Workspaces: ({ modulePaths }) => <InspectionWorkspacesPopover modulePaths={modulePaths} variant="pill" />,
 }
 
 /**

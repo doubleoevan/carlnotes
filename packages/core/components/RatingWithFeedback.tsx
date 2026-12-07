@@ -26,6 +26,9 @@ export type RatingWithFeedbackProps = RatingThumbsProps & {
 	onChange: (text: string) => void
 }
 
+// a Topic finding's rating title, and the field's label that a Topic finding and an Inspection Finding share
+export const FINDING_RATING_COPY = { title: "Rate this finding", label: "Feedback for Carl" } as const
+
 /** An already selected thumb saves an edited note or clears an unchanged vote. */
 export function toRatingFeedback({
 	rating,

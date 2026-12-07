@@ -221,7 +221,14 @@ function NewsEventRow({
 			onOpenChange={setIsNoteOpen}
 		/>
 	) : (
-		hasTopicNote && <TopicNotePopover topicId={newsEvent.topicId} isOpen={isNoteOpen} onOpenChange={setIsNoteOpen} />
+		hasTopicNote && (
+			<TopicNotePopover
+				topicId={newsEvent.topicId}
+				inspectionKind={newsEvent.topicInspectionKind}
+				isOpen={isNoteOpen}
+				onOpenChange={setIsNoteOpen}
+			/>
+		)
 	)
 	if (publication) {
 		return (

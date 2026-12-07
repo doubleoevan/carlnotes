@@ -2,14 +2,11 @@
 import { reportError, toLoggableError } from "@carlnotes/server/monitoring"
 import { type Tool, tool } from "ai"
 import { z } from "zod"
+import { type ExaSearchResponse, isExaConfigured, searchExa } from "../exaClient"
 
-// the same Exa endpoint the search ingester uses
-const EXA_ENDPOINT = "https://api.exa.ai/search"
+// how many results a chat search reads, and how long it may take
 const RESULTS_PER_SEARCH = 3
 const SEARCH_TIMEOUT_MS = 10_000
-
-// the shape of Exa's search response, narrowed to what a chat reply reads
-type SearchResponse = { results?: { title?: string; url?: string; highlights?: string[] }[] }
 
 // how many searches a chat turn has run, shared between the tool and the caller's cost recording
 export type SearchTotal = { count: number }
@@ -33,31 +30,13 @@ export function webSearchTool(total: SearchTotal): Tool<{ query: string }, strin
 // run one Exa search and flatten it to titles, URLs, and highlights, so a reply can cite and link what it found
 async function runSearch(query: string): Promise<string> {
 	// Exa needs its key. without one the tool reports the miss and the model answers without the web
-	const apiKey = Bun.env.EXA_API_KEY
-	if (!apiKey) {
+	if (!isExaConfigured()) {
 		return "web search is not configured"
 	}
 
+	// one search, bounded by its own timeout so a slow search never stalls the whole chat turn
 	try {
-		// POST the query, bounded by its own timeout so a slow search never stalls the whole chat turn
-		const response = await fetch(EXA_ENDPOINT, {
-			method: "POST",
-			headers: { "x-api-key": apiKey, "content-type": "application/json" },
-			body: JSON.stringify({
-				query,
-				numResults: RESULTS_PER_SEARCH,
-				type: "auto",
-				moderation: true,
-				contents: { highlights: true },
-			}),
-			signal: AbortSignal.timeout(SEARCH_TIMEOUT_MS),
-		})
-
-		// flatten a successful response, and let a failed status fall to the catch below
-		if (!response.ok) {
-			throw new Error(`exa search returned ${response.status}`)
-		}
-		return toResultsText((await response.json()) as SearchResponse)
+		return toResultsText(await searchExa({ query, numResults: RESULTS_PER_SEARCH, timeoutMs: SEARCH_TIMEOUT_MS }))
 	} catch (error) {
 		// report the failure and tell the model to answer without the web
 		console.error("chat web search failed", toLoggableError(error))
@@ -67,7 +46,7 @@ async function runSearch(query: string): Promise<string> {
 }
 
 // each result holds its title, its url on the next line, then its highlights
-function toResultsText(searchResponse: SearchResponse): string {
+function toResultsText(searchResponse: ExaSearchResponse): string {
 	const searchResults = searchResponse.results ?? []
 	if (searchResults.length === 0) {
 		return "no results"

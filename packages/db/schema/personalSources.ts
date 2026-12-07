@@ -14,7 +14,7 @@ import {
 	unique,
 	uniqueIndex,
 } from "drizzle-orm/pg-core"
-import { primaryId, timestamps } from "./columns"
+import { primaryId, timestamps, toCiphertextCheckSql } from "./columns"
 import { findings, scans } from "./scans"
 import { sources, topics } from "./topics"
 import { users } from "./users"
@@ -53,7 +53,7 @@ export const topicPersonalSourceContexts = pgTable(
 		),
 		check(
 			"topic_personal_source_contexts_ciphertext",
-			sql`${table.encryptedContext} is null or ${table.encryptedContext} like 'enc1:%'`,
+			sql`${table.encryptedContext} is null or ${toCiphertextCheckSql(table.encryptedContext)}`,
 		),
 	],
 )
@@ -86,7 +86,7 @@ export const personalSourceEntries = pgTable(
 		index("personal_source_entries_sender_received_idx").on(table.topicId, table.userId, table.receivedAt, table.id),
 		index("personal_source_entries_source_received_idx").on(table.sourceId, table.receivedAt),
 
-		check("personal_source_entries_ciphertext", sql`${table.encryptedPayload} like 'enc1:%'`),
+		check("personal_source_entries_ciphertext", toCiphertextCheckSql(table.encryptedPayload)),
 		check("personal_source_entries_omissions_valid", sql`${table.omittedLinkCount} >= 0`),
 	],
 )
@@ -111,7 +111,7 @@ export const findingPersonalAnnotations = pgTable(
 	(table) => [
 		primaryKey({ columns: [table.findingId, table.userId] }),
 		index("finding_personal_annotations_sender_idx").on(table.userId),
-		check("finding_personal_annotations_ciphertext", sql`${table.encryptedText} like 'enc1:%'`),
+		check("finding_personal_annotations_ciphertext", toCiphertextCheckSql(table.encryptedText)),
 	],
 )
 
@@ -132,7 +132,7 @@ export const personalSourcesLegacyOutputs = pgTable(
 	},
 	(table) => [
 		primaryKey({ columns: [table.userId, table.kind, table.referenceId] }),
-		check("personal_source_legacy_outputs_ciphertext", sql`${table.encryptedText} like 'enc1:%'`),
+		check("personal_source_legacy_outputs_ciphertext", toCiphertextCheckSql(table.encryptedText)),
 	],
 )
 
@@ -264,7 +264,7 @@ export const personalSourcesEmailChoices = pgTable(
 		messageId: text("message_id").notNull(),
 	},
 	(table) => [
-		check("personal_source_email_choices_ciphertext", sql`${table.encryptedTopics} like 'enc1:%'`),
+		check("personal_source_email_choices_ciphertext", toCiphertextCheckSql(table.encryptedTopics)),
 		index("personal_source_email_choices_message_idx").on(table.userId, table.messageId),
 	],
 )
@@ -282,7 +282,7 @@ export const personalSourcesEmailReplies = pgTable(
 		entryId: text("entry_id").references(() => personalSourceEntries.id, { onDelete: "cascade" }),
 		encryptedPayload: text("encrypted_payload").notNull(),
 	},
-	(table) => [check("personal_source_email_replies_ciphertext", sql`${table.encryptedPayload} like 'enc1:%'`)],
+	(table) => [check("personal_source_email_replies_ciphertext", toCiphertextCheckSql(table.encryptedPayload))],
 )
 
 // each actual model attempt records its owner and cost without prompt or output capture

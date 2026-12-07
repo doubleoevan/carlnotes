@@ -1,0 +1,141 @@
+// an Inspection's pin: each pause reason pauses the Topic Repository, releases the reservation, and fails the
+// Inspection with nothing spent, a renamed repository stores its new owner and name, and a pin tried again keeps the
+// commit already on the row. the database is a stubbed pool over one Inspection and its Topic Repository
+import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
+import type { InspectionPauseReason } from "@carlnotes/contracts/inspections"
+import { restoreConnectionPool, type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import * as statusReadCaches from "@carlnotes/db/statusReadCaches"
+import * as spendReservations from "@carlnotes/models/spendReservations"
+import { pinInspectionCommit } from "./pinInspectionCommit"
+import {
+	type RepositoryMetadata,
+	RepositoryReadError,
+	type RepositoryReader,
+	type RepositoryTreeEntry,
+} from "./repositoryReader"
+import { SHOP_REPOSITORY, toFolderFiles } from "./repositoryReaderTestFixtures"
+import * as topicRepositoryPause from "./topicRepositoryPause"
+
+// the repository and tree the reader returns, the commit already on the row, and the queries the pool was sent
+let repository: RepositoryMetadata | RepositoryReadError
+let tree: RepositoryTreeEntry[]
+let storedCommitSha: string | null
+let sentQueries: SentQuery[]
+let isRepositoryRead: boolean
+
+// the spies each test reads
+let pauseSpy: ReturnType<typeof spyOn<typeof topicRepositoryPause, "pauseTopicRepository">>
+let releaseSpy: ReturnType<typeof spyOn<typeof spendReservations, "releaseUserSpendReservation">>
+
+// a reader of the test's repository at the commit def5678, whose root names its workspace members
+function toFakeReader(): RepositoryReader {
+	// the reads a pin asks
+	const fakeReader = {
+		readRepositoryById: async () => {
+			isRepositoryRead = true
+			if (repository instanceof RepositoryReadError) {
+				throw repository
+			}
+			return repository
+		},
+		readDefaultBranchCommit: async () => "def5678",
+		listTree: async () => tree,
+		readFiles: async () => new Map([["package.json", JSON.stringify({ workspaces: ["apps/*"] })]]),
+	}
+	return fakeReader as unknown as RepositoryReader
+}
+
+// an Inspection with no commit of a Topic Repository that picks the whole repository
+beforeEach(() => {
+	repository = SHOP_REPOSITORY
+	tree = [...toFolderFiles("apps/api", 3_000_000), ...toFolderFiles("apps/web", 11_800_000)]
+	storedCommitSha = null
+	isRepositoryRead = false
+	sentQueries = stubConnectionPool(({ text }) => {
+		// the Inspection and its Topic Repository
+		if (text.startsWith('select "topic_repositories"."topic_id"')) {
+			return [["topic-1", "owner-1", storedCommitSha, null, 42, "acme", "shop", null]]
+		}
+
+		// the pin's write of the row, which stores a commit only on a row with none
+		if (text.startsWith('update "inspections"') && text.includes("returning")) {
+			return storedCommitSha ? [] : [["def5678", null]]
+		}
+		return text.startsWith('select "commit_sha", "module_paths"') ? [[storedCommitSha, null]] : []
+	})
+
+	// the pause, the release, and the status read
+	pauseSpy = spyOn(topicRepositoryPause, "pauseTopicRepository").mockResolvedValue(true)
+	releaseSpy = spyOn(spendReservations, "releaseUserSpendReservation").mockResolvedValue(undefined)
+	spyOn(statusReadCaches, "clearStatusReads").mockResolvedValue(undefined)
+})
+
+// put the pool and the spies back
+afterEach(() => {
+	restoreConnectionPool()
+	mock.restore()
+})
+
+// the writes the pin sent to a table
+function toTableWrites(tableName: string): SentQuery[] {
+	return sentQueries.filter(({ text }) => text.startsWith(`update "${tableName}"`))
+}
+
+test("a pin stores the commit, the measured size, and the repository as read on the row", async () => {
+	const pinResult = await pinInspectionCommit({ inspectionId: "inspection-1", reader: toFakeReader() })
+	expect(pinResult).toEqual({
+		status: "pinned",
+		commitSha: "def5678",
+		repository: { githubRepositoryId: 42, githubOwner: "acme", githubName: "shop" },
+		modulePaths: null,
+	})
+
+	// the measured size on the Topic Repository and on the row, and nothing paused
+	const [repositoryWrite] = toTableWrites("topic_repositories")
+	expect(repositoryWrite?.values).toContain(14_800_000)
+	expect(toTableWrites("inspections")[0]?.values).toContain("def5678")
+	expect(pauseSpy).not.toHaveBeenCalled()
+})
+
+test("each pause reason pauses the Topic Repository, releases the reservation, and fails the Inspection", async () => {
+	// a deleted or private repository, an archived one, picked modules over the limit, and a tree over 1 GB
+	const pausedCases: [() => void, InspectionPauseReason][] = [
+		[() => (repository = new RepositoryReadError("notFound", "not found")), "unavailable"],
+		[() => (repository = { ...SHOP_REPOSITORY, visibility: "private" }), "unavailable"],
+		[() => (repository = { ...SHOP_REPOSITORY, isArchived: true }), "archived"],
+		[() => (tree = [...tree, ...toFolderFiles("apps/data", 30_000_000)]), "oversized"],
+		[() => (tree = [...tree, { path: "data/dump.bin", size: 1_200_000_000 }]), "oversized"],
+	]
+	for (const [setUpCase, pauseReason] of pausedCases) {
+		// a fresh repository and tree for each case
+		repository = SHOP_REPOSITORY
+		tree = [...toFolderFiles("apps/api", 3_000_000), ...toFolderFiles("apps/web", 11_800_000)]
+		setUpCase()
+		const queryCountBefore = sentQueries.length
+		expect(await pinInspectionCommit({ inspectionId: "inspection-1", reader: toFakeReader() })).toEqual({
+			status: "paused",
+			pauseReason,
+		})
+
+		// the pause, the failed row with the pause as its reason, and the released reservation
+		expect(pauseSpy).toHaveBeenLastCalledWith(expect.objectContaining({ topicId: "topic-1", pauseReason }))
+		const failWrite = sentQueries.slice(queryCountBefore).find(({ text }) => text.startsWith('update "inspections"'))
+		expect(failWrite?.values).toEqual(expect.arrayContaining(["failed", pauseReason]))
+		expect(releaseSpy).toHaveBeenLastCalledWith({ userId: "owner-1", reservationId: "inspection-inspection-1" })
+	}
+})
+
+test("a renamed repository stores its new owner and name on the Topic Repository and the row", async () => {
+	repository = { ...SHOP_REPOSITORY, githubOwner: "acme-co", githubName: "storefront" }
+	const pinResult = await pinInspectionCommit({ inspectionId: "inspection-1", reader: toFakeReader() })
+	expect(pinResult).toMatchObject({ repository: { githubOwner: "acme-co", githubName: "storefront" } })
+	expect(toTableWrites("topic_repositories")[0]?.values).toEqual(expect.arrayContaining(["acme-co", "storefront"]))
+})
+
+test("a pin tried again after a push keeps the commit already on the row and reads nothing", async () => {
+	storedCommitSha = "abc1234"
+	const pinResult = await pinInspectionCommit({ inspectionId: "inspection-1", reader: toFakeReader() })
+	expect(pinResult).toMatchObject({ status: "pinned", commitSha: "abc1234" })
+	expect(isRepositoryRead).toBe(false)
+	expect(toTableWrites("inspections")).toEqual([])
+})

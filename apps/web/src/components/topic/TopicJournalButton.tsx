@@ -1,8 +1,4 @@
-import {
-	JOURNAL_BUTTON_ICON,
-	JOURNAL_BUTTON_LABEL,
-	toScanHistoryCounts,
-} from "@carlnotes/core/components/TopicMemoriesDialog"
+import { JOURNAL_COPY, type JournalCopy, toScanHistoryCounts } from "@carlnotes/core/components/TopicMemoriesDialog"
 import { useRef, useState } from "react"
 import { lazyDialog } from "@/lib/lazyDialog"
 import { PLAIN_PAGE_BUTTON_CLASS, PLAIN_PAGE_BUTTON_ICON_CLASS } from "@/lib/styleClasses"
@@ -16,15 +12,18 @@ type TopicJournalButtonProps = {
 	entryCount: number
 	topicMemoryCount?: number
 	canRateTopicMemories?: boolean
+	// the Journal's words, or the Binder's on an inspection Topic
+	copy?: JournalCopy
 	onTopicMemoryRemoved?: () => void
 }
 
-/** Places the Journal next to the scan history's count and reads it on open. */
+/** Places the Journal or Binder next to the Brew diary's or Audit log's count and reads it on open. */
 export function TopicJournalButton({
 	topicId,
 	entryCount,
 	topicMemoryCount,
 	canRateTopicMemories,
+	copy = JOURNAL_COPY,
 	onTopicMemoryRemoved,
 }: TopicJournalButtonProps) {
 	// use the normal dialog's focus behavior and return focus to the Journal button
@@ -35,7 +34,7 @@ export function TopicJournalButton({
 			{/* The Journal button is independent of the scan history's accordion trigger. */}
 			<div className="contents sm:flex sm:items-center sm:justify-end sm:gap-2">
 				<span className="whitespace-nowrap text-muted-foreground text-right text-sm">
-					{toScanHistoryCounts(entryCount, topicMemoryCount)}
+					{toScanHistoryCounts(entryCount, topicMemoryCount, copy)}
 				</span>
 				<button
 					ref={triggerRef}
@@ -49,9 +48,9 @@ export function TopicJournalButton({
 					onClick={() => setIsOpen(true)}
 				>
 					<span aria-hidden="true" className={PLAIN_PAGE_BUTTON_ICON_CLASS}>
-						{JOURNAL_BUTTON_ICON}
+						{copy.buttonIcon}
 					</span>
-					{JOURNAL_BUTTON_LABEL}
+					{copy.buttonLabel}
 				</button>
 			</div>
 			{isOpen && (
@@ -59,6 +58,7 @@ export function TopicJournalButton({
 					topicId={topicId}
 					topicMemoryCount={topicMemoryCount}
 					canRateTopicMemories={canRateTopicMemories}
+					copy={copy}
 					onTopicMemoryRemoved={onTopicMemoryRemoved}
 					onClose={() => setIsOpen(false)}
 					onReturnFocus={() => triggerRef.current?.focus()}

@@ -49,6 +49,7 @@ const firstTopicRow = {
 	visibility: "public" as const,
 	teamId: null,
 	name: "smoke topic",
+	inspectionKind: null,
 }
 
 // the properties a request would send with its events

@@ -64,12 +64,19 @@ export function toPodcastEpisodeChapterTotals(chapters: PodcastEpisodeChapter[])
 	durationLabel: string
 	sourceCountLabel: string
 } {
-	// sum chapter lengths and count distinct hosts before formatting the table footer
+	// sum chapter lengths before formatting the table footer
 	const durationSeconds = chapters.reduce((sum, chapter) => sum + chapter.endSeconds - chapter.startSeconds, 0)
-	const sourceCount = new Set(chapters.map((chapter) => toHostWithoutWww(chapter.sourceUrl))).size
-	return {
-		chapterCountLabel: toCountLabel(chapters.length, "chapter"),
-		durationLabel: toClockLabel(durationSeconds),
-		sourceCountLabel: toCountLabel(sourceCount, "source"),
+	const chapterCountLabel = toCountLabel(chapters.length, "chapter")
+	const durationLabel = toClockLabel(durationSeconds)
+
+	// an inspection podcast episode counts its finding chapters as findings
+	const isInspectionPodcastEpisode = chapters.some((chapter) => chapter.inspectionFindingId !== undefined)
+	if (isInspectionPodcastEpisode) {
+		const findingChapterCount = chapters.filter((chapter) => chapter.inspectionFindingId).length
+		return { chapterCountLabel, durationLabel, sourceCountLabel: toCountLabel(findingChapterCount, "finding") }
 	}
+
+	// a Scan's podcast episode counts the distinct hosts of its sources
+	const sourceCount = new Set(chapters.map((chapter) => toHostWithoutWww(chapter.sourceUrl))).size
+	return { chapterCountLabel, durationLabel, sourceCountLabel: toCountLabel(sourceCount, "source") }
 }

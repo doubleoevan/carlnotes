@@ -42,7 +42,7 @@ async function checkImportedConversations(): Promise<void> {
 	checkPersonalSources(
 		"imports persist encrypted with no expiry",
 		entries.length === 2 &&
-			entries.every((entry) => entry.origin === "import" && entry.encryptedPayload.startsWith("enc1:")),
+			entries.every((entry) => entry.origin === "import" && entry.encryptedPayload.startsWith("enc2:")),
 	)
 	const counts = await db
 		.select()

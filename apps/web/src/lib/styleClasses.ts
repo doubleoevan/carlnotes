@@ -268,6 +268,9 @@ export const PAGE_CLASS = "mx-auto max-w-5xl px-safe pt-3 pb-10"
  */
 export const FLUSH_FIRST_SECTION_CLASS = "[&>*:first-child_[data-slot=accordion-trigger]]:pt-0"
 
+/** The gap above the home cards, including their loading state. */
+export const HOME_ACCORDION_CLASS = cn("mt-3", FLUSH_FIRST_SECTION_CLASS)
+
 /**
  * The accordion sections under an avatar header, pulled up so the first section's title sits 1rem under the avatar, as
  * far as the avatar sits under the page's heading row.

@@ -22,11 +22,13 @@ import {
 	startMonitoring,
 } from "@carlnotes/server/monitoring"
 import { reportDailySpend } from "./dailySpend"
+import { deleteExpiredInspectionObjects } from "./inspectionObjectExpiry"
 import { sendNotificationsEmails } from "./notificationsEmails"
 import { reapStaleWork } from "./reapedKinds"
 import { remindOpenReports } from "./reportReminders"
 import { retryPendingObjectDeletions } from "./retryPendingObjectDeletions"
 import { readScanDispatchCounts, reportTopicVideoQueue, startUndispatchedScans } from "./scanQueue"
+import { startScheduledInspections } from "./scheduledInspections"
 import { startScheduledTopicScanPages, type TopicSweepSummary } from "./scheduledTopicScans"
 import { takeSweepReportSlot } from "./sweepReportSlots"
 import { syncViewerCounts } from "./syncViewerCounts"
@@ -43,8 +45,9 @@ export function runScheduledTopicScans(): Promise<TopicSweepSummary | null> {
 }
 
 // one sweep. read the daily spend cutoffs, report the queue, dispatch what was never started, reap the Scans that went
-// quiet and the other rows left in progress, screen new Sources, then start each scheduled Topic's Scan, unless the
-// queue could not be read. each stage first checks that the sweep still holds its lease
+// quiet and the other rows left in progress, screen new Sources, start each scheduled Topic's Scan, unless the queue
+// could not be read, recover Personal sources work, start the scheduled Inspections, and delete the Inspection objects
+// 90 days old. each stage first checks that the sweep still holds its lease
 async function sweepScheduledTopics(signal: AbortSignal): Promise<TopicSweepSummary> {
 	// read the daily spend cutoffs once for the whole sweep
 	signal.throwIfAborted()
@@ -87,6 +90,13 @@ async function sweepScheduledTopics(signal: AbortSignal): Promise<TopicSweepSumm
 	// ordinary scheduled Scans take precedence over recovery after an outage
 	signal.throwIfAborted()
 	await recoverPersonalSourcesWork(signal)
+
+	// start the scheduled Inspections, then delete the snapshots and checkpoint objects written 90 days ago
+	const inspectionSummary = await startScheduledInspections({ now: new Date(), signal })
+	const deletedInspectionObjectCount = await deleteExpiredInspectionObjects({ now: new Date(), signal })
+	console.log(
+		`scheduled inspection sweep: ${inspectionSummary.started} started, ${inspectionSummary.unchanged} unchanged, ${inspectionSummary.paused} paused, ${inspectionSummary.skippedForBudget} skipped for budget, ${inspectionSummary.failed} failed, of ${inspectionSummary.scheduled} scheduled, and ${deletedInspectionObjectCount} expired inspection objects deleted`,
+	)
 
 	// log a summary line for the sweep
 	const {

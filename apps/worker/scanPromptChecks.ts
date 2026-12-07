@@ -7,6 +7,16 @@ import { buildSuggestedReplyPrompt } from "@carlnotes/pipeline/chat/suggestedRep
 import { buildDashboardParagraphPrompt } from "@carlnotes/pipeline/dashboardParagraph"
 import { buildSearchPrompt } from "@carlnotes/pipeline/ingest/search"
 import { buildTopicMemorySearchPrompt } from "@carlnotes/pipeline/ingest/selectTopicMemorySearchQuery"
+import {
+	buildInspectionChapterPrompt,
+	buildInspectionOutlinePrompt,
+} from "@carlnotes/pipeline/inspections/inspectionPodcastEpisodeScript"
+import { buildPerformanceFindingsPrompt } from "@carlnotes/pipeline/inspections/performanceFinder"
+import { buildInspectionFindingRanksPrompt } from "@carlnotes/pipeline/inspections/rankInspectionFindings"
+import { buildArchitectureReadPrompt } from "@carlnotes/pipeline/inspections/readInspectionArchitecture"
+import { buildFindingRecheckPrompt } from "@carlnotes/pipeline/inspections/recheckInspectionFindings"
+import { buildInspectionFieldNotesPrompt } from "@carlnotes/pipeline/inspections/updateInspectionFieldNotes"
+import { buildInspectionFindingTitlesPrompt } from "@carlnotes/pipeline/inspections/writeInspectionFindingTitles"
 import { buildPersonalSourcesContextPrompt } from "@carlnotes/pipeline/personalSources/contextPrompt"
 import { buildOutlinePrompt, buildSegmentPrompt } from "@carlnotes/pipeline/podcast/generatePodcastEpisodeScript"
 import { buildScorePrompt } from "@carlnotes/pipeline/review/score"
@@ -148,6 +158,109 @@ export async function writeSamplePrompts(): Promise<[string, boolean][]> {
 	}
 	const segmentResult = await buildSegmentPrompt({ ...scriptInput, outline: sampleOutline, segmentIndex: 0 })
 
+	// an Inspection's finding pass, architecture read, and recheck, over one sample file and one sample finding
+	const inspectionFindingsResult = await buildPerformanceFindingsPrompt(["apps/api"])
+	const sampleInspectionFinding = {
+		filePath: "apps/api/orders.ts",
+		symbolName: "listOrders",
+		findingType: "nPlusOneQuery" as const,
+		startLine: 1,
+		endLine: 3,
+		focusLine: 2,
+		mechanism: "Reads each order's customer in its own query.",
+		fix: "Read the customers in one query.",
+		impact: "high" as const,
+		severity: "critical" as const,
+		isOnHotPath: true,
+		subject: "databaseQueries" as const,
+		fixEffort: "small" as const,
+		fixSketch: null,
+		fingerprint: "sample",
+	}
+	const sampleFieldNote = "Order lists are read in apps/api/orders.ts through one query per page."
+	const architectureReadResult = await buildArchitectureReadPrompt({
+		inspectionKind: "performance",
+		treeEntries: [{ path: "apps/api/orders.ts", size: 120 }],
+		snapshotFiles: new Map([["apps/api/package.json", '{ "name": "api" }']]),
+		findings: [sampleInspectionFinding],
+		riskPlaces: [{ path: "apps/api/orders.ts", description: "a sample risk" }],
+		fieldNotes: [sampleFieldNote],
+	})
+	const findingRecheckResult = await buildFindingRecheckPrompt({
+		inspectionKind: "performance",
+		finding: sampleInspectionFinding,
+		symbolLines: { ranges: [{ startLine: 1, endLine: 1 }], text: "export function listOrders() {}", isCut: false },
+	})
+
+	// an inspection podcast episode's outline prompt and its finding chapter's prompt, over the sample finding
+	const inspectionScriptInput = {
+		inspectionKind: "performance" as const,
+		repositoryName: "sample-owner/sample-repository",
+		architecture: {
+			components: [{ name: "Order API", role: "serves orders", filePaths: ["apps/api/orders.ts"] }],
+			edges: [],
+			groups: [{ name: "Backend", componentNames: ["Order API"] }],
+			riskPlaces: [],
+		},
+		plan: {
+			chapters: [{ chapterKind: "finding" as const, minutes: 5, inspectionFindingId: "inspection-finding-1" }],
+			counts: null,
+			leftOutModulePaths: [],
+			riskPlaces: [],
+			dismissedMentionFindingIds: [],
+			leftOutFindingCount: 0,
+		},
+		findings: [
+			{
+				...sampleInspectionFinding,
+				inspectionFindingId: "inspection-finding-1",
+				status: "open" as const,
+				note: null,
+				isNew: true,
+			},
+		],
+		fieldNotes: [sampleFieldNote],
+	}
+	const inspectionOutlineResult = await buildInspectionOutlinePrompt(inspectionScriptInput)
+	const inspectionChapterResult = await buildInspectionChapterPrompt({
+		...inspectionScriptInput,
+		outline: { title: "Sample", description: "A sample.", chapterTitles: ["Orders"] },
+		chapterIndex: 0,
+	})
+
+	// an Inspection's field notes prompt, over the sample finding, a dismissed one, the sample field note with a rater's
+	// thumbs-down note, and a rejected field note
+	const inspectionFieldNotesResult = await buildInspectionFieldNotesPrompt({
+		inspectionKind: "performance",
+		repositoryName: inspectionScriptInput.repositoryName,
+		architecture: inspectionScriptInput.architecture,
+		findings: [{ ...sampleInspectionFinding, status: "open" }],
+		dismissedFindings: [
+			{ ...sampleInspectionFinding, issueDismissalReason: "wontFix", note: null, dismissedAt: new Date("2026-12-01") },
+		],
+		fieldNotes: [
+			{
+				id: "field-note-1",
+				text: sampleFieldNote,
+				correction: null,
+				feedback: [{ rating: "down", note: "Order lists read two pages at once." }],
+			},
+		],
+		rejectedFieldNotes: ["Orders are cached in Redis."],
+	})
+
+	// the finding titles prompt over the sample finding
+	const inspectionFindingTitlesResult = await buildInspectionFindingTitlesPrompt({
+		inspectionKind: "performance",
+		findings: [{ ...sampleInspectionFinding, id: "finding-1" }],
+	})
+
+	// the finding ranks prompt over the sample finding, titled
+	const inspectionFindingRanksResult = await buildInspectionFindingRanksPrompt({
+		inspectionKind: "performance",
+		findings: [{ ...sampleInspectionFinding, id: "finding-1", title: "Each order runs its own customer query" }],
+	})
+
 	// report whether the registry actually served this run's prompts, or the worker ran on the bundled Markdown alone
 	const servedFromRegistry = [
 		scoreResult,
@@ -167,6 +280,14 @@ export async function writeSamplePrompts(): Promise<[string, boolean][]> {
 		reportResult,
 		outlineResult,
 		segmentResult,
+		inspectionFindingsResult,
+		architectureReadResult,
+		findingRecheckResult,
+		inspectionOutlineResult,
+		inspectionChapterResult,
+		inspectionFieldNotesResult,
+		inspectionFindingTitlesResult,
+		inspectionFindingRanksResult,
 	].some((result) => result.registryPrompt && !result.registryPrompt.isFallback)
 	console.log(`registry serving  : ${servedFromRegistry ? "prompts served from Langfuse" : "bundled markdown only"}`)
 
@@ -189,6 +310,14 @@ export async function writeSamplePrompts(): Promise<[string, boolean][]> {
 		["scan report prompt", reportResult.prompt],
 		["episode outline prompt", outlineResult.prompt],
 		["episode segment prompt", segmentResult.prompt],
+		["inspection findings prompt", inspectionFindingsResult.prompt],
+		["inspection architecture read prompt", architectureReadResult.prompt],
+		["inspection finding recheck prompt", findingRecheckResult.prompt],
+		["inspection podcast episode outline prompt", inspectionOutlineResult.prompt],
+		["inspection podcast episode chapter prompt", inspectionChapterResult.prompt],
+		["inspection field notes prompt", inspectionFieldNotesResult.prompt],
+		["inspection finding titles prompt", inspectionFindingTitlesResult.prompt],
+		["inspection finding ranks prompt", inspectionFindingRanksResult.prompt],
 	]
 	const builtPromptChecks = builtPrompts.flatMap(([label, prompt]): [string, boolean][] => [
 		[`${label} renders`, prompt.length > 0],

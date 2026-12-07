@@ -2,6 +2,7 @@ import { authClient } from "@carlnotes/client/authClient"
 import { fetchNotes } from "@carlnotes/client/noteClient"
 import type { NotesResponse } from "@carlnotes/contracts/notes"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
+import { toTopicNotesEmptyText, toTopicNotesTitle } from "@carlnotes/core/lib/inspectionTopicPage"
 import { toSectionCountLabel } from "@carlnotes/core/lib/labels"
 import { fontFamilies } from "@carlnotes/nightshift/typography"
 import { onlineManager, useQuery, useQueryClient } from "@tanstack/react-query"
@@ -27,6 +28,14 @@ import { PageNoteBadge } from "./NoteUnreadBadge"
 // for the screen's details line. the count is null until the notes load
 type NotesSectionProps = ({ topic: TopicResponse } | { pageType: "topic" | "team"; pageId: string }) & {
 	onNoteCountChange?: (noteCount: number | null) => void
+}
+
+// the section's title: a team's notes, or a Topic's tasting or inspection notes
+function toNotesSectionTitle(props: NotesSectionProps): string {
+	if ("topic" in props) {
+		return toTopicNotesTitle(props.topic)
+	}
+	return props.pageType === "team" ? "Team notes" : toTopicNotesTitle(null)
 }
 
 /**
@@ -85,9 +94,10 @@ export function NotesSection(props: NotesSectionProps) {
 	const canCreate = ((query.data?.creatableVisibilities.length ?? 0) > 0 && isOnline) || !session
 	return (
 		<>
-			{/* a team's notes are its own, and a topic's are the tasting notes. both count at the far right of their title */}
+			{/* a team's notes are its own, and a topic's are its tasting or inspection notes. both count at the far right of
+			    their title */}
 			<CollapsibleSection
-				title={page.pageType === "team" ? "Team notes" : "Tasting Notes"}
+				title={toNotesSectionTitle(props)}
 				countLabel={toSectionCountLabel(noteCount, "note")}
 				hasClosedDivider={"topic" in props && props.topic.relatedTopics.length > 0}
 				titleAside={
@@ -108,6 +118,7 @@ export function NotesSection(props: NotesSectionProps) {
 					isError={query.isError}
 					canCreate={canCreate}
 					pageType={page.pageType}
+					emptyText={"topic" in props ? toTopicNotesEmptyText(props.topic) : undefined}
 					path={path}
 					onRetry={() => void query.refetch()}
 					onAdd={handleAddNote}
@@ -163,6 +174,7 @@ function NotesSectionBody({
 	isError,
 	canCreate,
 	pageType,
+	emptyText,
 	path,
 	onRetry,
 	onAdd,
@@ -172,12 +184,22 @@ function NotesSectionBody({
 	isError: boolean
 	canCreate: boolean
 	pageType: "topic" | "team"
+	emptyText?: string
 	path: string
 	onRetry: () => void
 	onAdd: () => void
 }) {
 	if (data) {
-		return <NotesList notesResponse={data} pageType={pageType} canCreate={canCreate} path={path} onAdd={onAdd} />
+		return (
+			<NotesList
+				notesResponse={data}
+				pageType={pageType}
+				emptyText={emptyText}
+				canCreate={canCreate}
+				path={path}
+				onAdd={onAdd}
+			/>
+		)
 	}
 	return (
 		<TableCard className="p-4">

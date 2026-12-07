@@ -27,6 +27,8 @@ export type PodcastEpisodeVideoButtonElements = {
 		dialogTitle: string
 		startSeconds?: number
 		shouldPlayOnLoad: boolean
+		// the pill's own classes beside its shape and colors, as its play pill takes
+		className?: string
 		onPress: () => void
 	}>
 }
@@ -41,6 +43,8 @@ export type PodcastEpisodeVideoButtonProps = {
 	size?: PodcastEpisodeVideoButtonSize
 	// the film's poster, which only the thumbnail size draws
 	posterUrl?: string | null
+	// the pill's own classes, which only the pill size draws
+	className?: string
 }
 
 /**
@@ -55,6 +59,7 @@ export function PodcastEpisodeVideoButton({
 	size = "card",
 	startSeconds,
 	posterUrl = null,
+	className,
 	onOpened,
 	elements: { Button },
 }: PodcastEpisodeVideoButtonProps & {
@@ -73,6 +78,7 @@ export function PodcastEpisodeVideoButton({
 			dialogTitle={podcastEpisode.title ?? TOPIC_VIDEO_NAME}
 			startSeconds={startSeconds}
 			shouldPlayOnLoad={size === "card" || startSeconds !== undefined}
+			className={className}
 			onPress={() => {
 				onOpened({ podcastEpisodeId: podcastEpisode.id, surface })
 			}}

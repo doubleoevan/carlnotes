@@ -1,7 +1,8 @@
 // monthly budget cutoff table tests: a row for each cutoff in order, each plan's share, the labels for no fixed share,
-// the docs page's copy of the table, and the docs page's monthly budgets and scan estimates
+// the blank cells, the docs page's copy of the table, and the docs page's monthly budgets and scan estimates
 import { expect, test } from "bun:test"
-import { PLANS } from "@carlnotes/contracts/plans"
+import { plans } from "@carlnotes/contracts/enums"
+import { PLAN_NAMES, PLANS } from "@carlnotes/contracts/plans"
 import { toWholeDollarLabel } from "@carlnotes/core/lib/labels"
 import { toMonthlyScanEstimate } from "@carlnotes/core/lib/planCards"
 import { toMonthlyBudgetCutoffRows } from "./MonthlyBudgetCutoffTable"
@@ -20,34 +21,62 @@ test("the monthly budget cutoff table has a row per cutoff and ends with the spe
 		"New podcast episodes go short and replace the last short one",
 		"New podcast episodes pause",
 		"Daily brews go weekly",
+		"Manual inspections pause (scheduled ones keep running)",
 		"Manual brews pause. Scheduled brews keep running",
-		"Every brew pauses until the 1st",
+		"Every brew and inspection pauses until the 1st",
 	])
 })
 
-// each plan's share reads as a percent, and a plan with no fixed share reads the cutoff's own label
-test("each plan's cell is its share, or the cutoff's label without a fixed share", () => {
+// each plan's share reads as a percent, a plan with no fixed share reads the cutoff's own label, and a plan without the
+// two inspection cutoffs has a blank cell with no "None"
+test("each plan's cell is its share, the cutoff's label without a fixed share, or blank", () => {
 	const monthlyBudgetCutoffRows = toMonthlyBudgetCutoffRows()
-	expect(monthlyBudgetCutoffRows[0]?.planCells).toEqual({ free: "15%", plus: "40%", premium: "50%" })
-	expect(monthlyBudgetCutoffRows[1]?.planCells).toEqual({ free: "Always short", plus: "60%", premium: "70%" })
-	expect(monthlyBudgetCutoffRows[2]?.planCells).toEqual({ free: "20%", plus: "75%", premium: "85%" })
+	expect(monthlyBudgetCutoffRows[0]?.planCells).toEqual({ free: "15%", plus: "40%", premium: "50%", enterprise: "50%" })
+	expect(monthlyBudgetCutoffRows[1]?.planCells).toEqual({
+		free: "Always short",
+		plus: "60%",
+		premium: "70%",
+		enterprise: "70%",
+	})
+	expect(monthlyBudgetCutoffRows[2]?.planCells).toEqual({ free: "20%", plus: "75%", premium: "85%", enterprise: "85%" })
 	expect(monthlyBudgetCutoffRows[3]?.planCells).toEqual({
 		free: "Moves each day",
 		plus: "Moves each day",
 		premium: "Moves each day",
+		enterprise: "Moves each day",
 	})
-	expect(monthlyBudgetCutoffRows[5]?.planCells).toEqual({ free: "100%", plus: "100%", premium: "100%" })
+	expect(monthlyBudgetCutoffRows[4]?.planCells).toEqual({ free: "", plus: "", premium: "", enterprise: "80%" })
+	expect(monthlyBudgetCutoffRows[6]?.planCells).toEqual({
+		free: "100%",
+		plus: "100%",
+		premium: "100%",
+		enterprise: "100%",
+	})
 })
 
 // the docs page keeps its own markdown table, which the docs search reads, and it must match the plans page's table
 // cell for cell, header included
 test("the docs' cutoff table matches the plans page's monthly budget cutoff table", async () => {
-	// the section under the docs page's cutoffs heading
 	const docsMarkdown = await Bun.file(DOCS_PLANS_AND_LIMITS_URL).text()
-	const docsSection = docsMarkdown.split("## When the coffee fund runs low")[1]?.split("\n## ")[0] ?? ""
+	expect(toDocsCutoffTableRows(docsMarkdown)).toEqual(toPlansPageCutoffTableRows())
+})
 
-	// its table, each row split into its cells, without the divider row
-	const docsTableRows = docsSection
+// a docs table that reads "None" where the plans page leaves a cell blank does not match
+test("a docs cutoff table with None in a blank cell does not match the plans page's table", async () => {
+	const docsMarkdown = await Bun.file(DOCS_PLANS_AND_LIMITS_URL).text()
+	const noneMarkdown = docsMarkdown.replace(
+		"| Manual inspections pause (scheduled ones keep running) | | | | 80% |",
+		"| Manual inspections pause (scheduled ones keep running) | None | None | None | 80% |",
+	)
+	expect(noneMarkdown).not.toBe(docsMarkdown)
+	expect(toDocsCutoffTableRows(noneMarkdown)).not.toEqual(toPlansPageCutoffTableRows())
+})
+
+// the docs page's cutoff table, each row split into its cells, without the divider row
+function toDocsCutoffTableRows(docsMarkdown: string): string[][] {
+	const docsSection = docsMarkdown.split("## When the coffee fund runs low")[1]?.split("\n## ")[0] ?? ""
+	// the table lines but the divider row, each split into its cells
+	return docsSection
 		.split("\n")
 		.filter((line) => line.startsWith("|") && !line.startsWith("| ---"))
 		.map((line) =>
@@ -56,34 +85,30 @@ test("the docs' cutoff table matches the plans page's monthly budget cutoff tabl
 				.slice(1, -1)
 				.map((cell) => cell.trim()),
 		)
+}
 
-	// the plans page's header and rows, in the same shape
-	const monthlyBudgetCutoffTableRows = [
-		["", "Free", "Plus", "Premium"],
-		...toMonthlyBudgetCutoffRows().map(({ line, planCells }) => [
-			line,
-			planCells.free,
-			planCells.plus,
-			planCells.premium,
-		]),
+// the plans page's header and rows, in the same shape
+function toPlansPageCutoffTableRows(): string[][] {
+	return [
+		["", ...plans.map((plan) => PLAN_NAMES[plan])],
+		...toMonthlyBudgetCutoffRows().map(({ line, planCells }) => [line, ...plans.map((plan) => planCells[plan])]),
 	]
-	expect(docsTableRows).toEqual(monthlyBudgetCutoffTableRows)
-})
+}
 
 // the docs page types each plan's monthly budget and scan estimate by hand, so both must match the plans catalog
 test("the docs' monthly budgets and scan estimates match the plans catalog", async () => {
-	// each plan's budget and estimate, in the free, plus, premium order the docs page uses
+	// each plan's budget and estimate, in the free, plus, premium, Enterprise order the docs page uses
 	const docsMarkdown = await Bun.file(DOCS_PLANS_AND_LIMITS_URL).text()
-	const monthlyBudgetsCents = [PLANS.free, PLANS.plus, PLANS.premium].map((plan) => plan.monthlyBudgetCents)
-	const [freeBudgetLabel, plusBudgetLabel, premiumBudgetLabel] = monthlyBudgetsCents.map(toWholeDollarLabel)
-	const [freeEstimate, plusEstimate, premiumEstimate] = monthlyBudgetsCents.map(toMonthlyScanEstimate)
+	const budgetLabels = plans.map((plan) => toWholeDollarLabel(PLANS[plan].monthlyBudgetCents))
+	const [freeBudgetLabel, plusBudgetLabel, premiumBudgetLabel, enterpriseBudgetLabel] = budgetLabels
+	const [freeEstimate, plusEstimate, premiumEstimate] = [PLANS.free, PLANS.plus, PLANS.premium].map((plan) =>
+		toMonthlyScanEstimate(plan.monthlyBudgetCents),
+	)
 
 	// the table row, the account page paragraph, and the estimate quote
+	expect(docsMarkdown).toContain(`| Coffee fund a month | ${budgetLabels.join(" | ")} |`)
 	expect(docsMarkdown).toContain(
-		`| Coffee fund a month | ${freeBudgetLabel} | ${plusBudgetLabel} | ${premiumBudgetLabel} |`,
-	)
-	expect(docsMarkdown).toContain(
-		`${freeBudgetLabel} on **Free**, ${plusBudgetLabel} on **Plus**, or ${premiumBudgetLabel} on **Premium**`,
+		`${freeBudgetLabel} on **Free**, ${plusBudgetLabel} on **Plus**, ${premiumBudgetLabel} on **Premium**, or ${enterpriseBudgetLabel} on **Enterprise**`,
 	)
 	expect(docsMarkdown).toContain(`"About ${freeEstimate}, ${plusEstimate}, or ${premiumEstimate} Brews a month"`)
 })

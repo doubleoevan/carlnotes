@@ -72,12 +72,12 @@ const TOPIC_PAGE_ELEMENT_ORDERS: Record<string, string[]> = {
 const PODCAST_EPISODE_PAGE_ELEMENT_ORDERS: Record<string, string[]> = {
 	"apps/web/src/pages/PodcastEpisodePage.tsx": [
 		"<PodcastEpisodeTopicVideoSection",
-		"title={PODCAST_NAME}",
+		"title={toTopicPodcastName(topic)}",
 		"<SocialSection",
 	],
 	"apps/mobile/src/components/podcast/PodcastEpisodeScreen.tsx": [
-		"title={PODCAST_EPISODE_VIDEO_SECTION_TITLE}",
-		"title={PODCAST_NAME}",
+		"title={toPodcastEpisodeVideoSectionTitle(topic)}",
+		"title={toTopicPodcastName(topic)}",
 		"<SocialSection",
 	],
 }

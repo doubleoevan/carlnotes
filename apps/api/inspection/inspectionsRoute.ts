@@ -1,0 +1,221 @@
+// the inspection routes: the preview and the create of an inspection Topic, and an editor's manual start of an
+// Inspection of an inspection Topic
+
+import {
+	type InspectionCreateRefusalResponse,
+	type InspectionCreateResponse,
+	type InspectionStartRefusal,
+	type InspectionStartRefusalResponse,
+	type InspectionStartResponse,
+	type InspectionStopResponse,
+	inspectionCreatePayload,
+	inspectionPreviewPayload,
+} from "@carlnotes/contracts/inspections"
+import { db } from "@carlnotes/db"
+import { topicRepositories } from "@carlnotes/db/schema/inspections"
+import { type InspectionStartRefusalKind, startInspection } from "@carlnotes/pipeline/inspections/startInspection"
+import { stopTopicInspection } from "@carlnotes/pipeline/inspections/stopInspection"
+import { reportError } from "@carlnotes/server/monitoring"
+import { zValidator } from "@hono/zod-validator"
+import { eq } from "drizzle-orm"
+import { type Context, Hono } from "hono"
+import type { ContentfulStatusCode } from "hono/utils/http-status"
+import { isAllowed } from "../authorization"
+import { type AppEnv, currentUser } from "../currentUser"
+import { toObjectionableContentResponse } from "../moderation"
+import { toolCallerRateLimiter } from "../rateLimit"
+import { toTermsOutdatedRejection } from "../termsAcceptance"
+import { loadViewableTopic } from "../topic/accessibleFindings"
+import {
+	createInspectionTopic,
+	type InspectionCreateRefusalKind,
+	type InspectionCreateRefused,
+	previewInspectionTopic,
+} from "./createInspectionTopic"
+
+// what a start returns if Temporal is unavailable
+const INSPECTION_UNAVAILABLE_ERROR = "inspections are temporarily unavailable, try again in a minute"
+
+// the status of each refusal: the owner's plan is forbidden, a pause or an unchanged commit is a conflict, the budget
+// refusals are a 402, and an admin's pause reads as paused with a 503
+const REFUSAL_STATUSES: Record<InspectionStartRefusalKind, ContentfulStatusCode> = {
+	planWithoutInspections: 403,
+	unchanged: 409,
+	repositoryPaused: 409,
+	budgetSpent: 402,
+	paused: 402,
+	short: 402,
+	switchedOff: 503,
+}
+
+// the status of each create refusal: the plan and the limits are forbidden, a duplicate is a conflict, the repository's
+// refusals are unprocessable, the budget refusals are a 402, and an admin's pause reads as paused with a 503
+const CREATE_REFUSAL_STATUSES: Record<InspectionCreateRefusalKind, ContentfulStatusCode> = {
+	planWithoutInspections: 403,
+	overRepositoryLimit: 403,
+	overTopicLimit: 403,
+	duplicate: 409,
+	notGitHubRepositoryUrl: 422,
+	notFound: 422,
+	notPublic: 422,
+	archived: 422,
+	overSizeLimit: 422,
+	unknownModulePath: 422,
+	overTreeLimit: 422,
+	budgetSpent: 402,
+	paused: 402,
+	short: 402,
+	switchedOff: 503,
+}
+
+// the inspection routes. the preview and the create count against the tool callers' limit, because each reads GitHub
+export const inspectionsRoute = new Hono<AppEnv>()
+	.post(
+		"/inspection-topics/preview",
+		toolCallerRateLimiter,
+		zValidator("json", inspectionPreviewPayload),
+		async (context) => {
+			// reject a signed-out visitor before any request to GitHub
+			const userId = currentUser(context)
+			if (!userId) {
+				return context.json({ error: "unauthorized" }, 401)
+			}
+
+			// the preview, which writes nothing
+			const previewResult = await previewInspectionTopic({ userId, ...context.req.valid("json") })
+			if (previewResult.status === "unavailable") {
+				return context.json({ error: INSPECTION_UNAVAILABLE_ERROR }, 503)
+			}
+			if (previewResult.status === "refused") {
+				return toCreateRefusalResponse(context, previewResult)
+			}
+			return context.json(previewResult.inspectionPreview)
+		},
+	)
+	.post("/inspection-topics", toolCallerRateLimiter, zValidator("json", inspectionCreatePayload), async (context) => {
+		// reject a signed-out visitor before any request to GitHub
+		const userId = currentUser(context)
+		if (!userId) {
+			return context.json({ error: "unauthorized" }, 401)
+		}
+
+		// the create, and a GitHub read that failed for a reason other than the repository
+		const createResult = await createInspectionTopic({ userId, ...context.req.valid("json") })
+		if (createResult.status === "unavailable") {
+			return context.json({ error: INSPECTION_UNAVAILABLE_ERROR }, 503)
+		}
+
+		// a refusal
+		if (createResult.status === "refused") {
+			return toCreateRefusalResponse(context, createResult)
+		}
+
+		// a public Topic's name and prompt that the save checks stop, and terms the user has not accepted
+		if (createResult.status === "objectionable") {
+			return toObjectionableContentResponse(context, createResult.category)
+		}
+		if (createResult.status === "termsOutdated") {
+			return toTermsOutdatedRejection(context)
+		}
+
+		// the new inspection Topic and its first Inspection
+		const createResponse: InspectionCreateResponse = {
+			topicId: createResult.topicId,
+			inspectionId: createResult.inspectionId,
+		}
+		return context.json(createResponse)
+	})
+	.post("/topics/:id/inspections", async (context) => {
+		// reject a signed-out visitor
+		const userId = currentUser(context)
+		if (!userId) {
+			return context.json({ error: "unauthorized" }, 401)
+		}
+
+		// an inspection Topic this user may start Inspections on
+		const topicId = context.req.param("id")
+		const accessStatus = await toStartAccessStatus(userId, topicId)
+		if (accessStatus !== "allowed") {
+			return context.json({ error: accessStatus === 404 ? "not found" : "forbidden" }, accessStatus)
+		}
+
+		// the start, billed to the Topic's owner
+		const startResult = await startInspection({ topicId, trigger: "manual", startedByUserId: userId })
+		if (startResult.status === "unavailable") {
+			return context.json({ error: INSPECTION_UNAVAILABLE_ERROR }, 503)
+		}
+
+		// a refusal with its reason, where an admin's pause reads as paused
+		if (startResult.status === "refused") {
+			const refusal: InspectionStartRefusal = startResult.refusal === "switchedOff" ? "paused" : startResult.refusal
+			const refusalResponse: InspectionStartRefusalResponse = { refusal, shortCents: startResult.shortCents }
+			return context.json(refusalResponse, REFUSAL_STATUSES[startResult.refusal])
+		}
+
+		// the Inspection started, or the one already under way
+		const startResponse: InspectionStartResponse = {
+			inspectionId: startResult.inspectionId,
+			isAlreadyUnderWay: startResult.status === "underWay",
+		}
+		return context.json(startResponse)
+	})
+	.post("/topics/:id/inspections/stop", async (context) => {
+		// reject a signed-out visitor
+		const userId = currentUser(context)
+		if (!userId) {
+			return context.json({ error: "unauthorized" }, 401)
+		}
+
+		// whoever may start an Inspection on the Topic may stop its running one
+		const topicId = context.req.param("id")
+		const accessStatus = await toStartAccessStatus(userId, topicId)
+		if (accessStatus !== "allowed") {
+			return context.json({ error: accessStatus === 404 ? "not found" : "forbidden" }, accessStatus)
+		}
+
+		// the stop, where a cancel that failed is reported and reads as unavailable
+		const stop = await stopTopicInspection(topicId).catch((error: unknown) => {
+			reportError(error, "inspection", { topicId, userId })
+			return null
+		})
+		if (!stop) {
+			return context.json({ error: INSPECTION_UNAVAILABLE_ERROR }, 503)
+		}
+
+		// the status after the stop
+		const stopResponse: InspectionStopResponse = { status: stop.status }
+		return context.json(stopResponse)
+	})
+
+/**
+ * Returns whether a user may start or stop an inspection Topic's Inspections, or the status that refuses it: 404 for a
+ * missing Topic or one that is not an inspection Topic, and 403 for a user the gate refuses.
+ */
+async function toStartAccessStatus(userId: string, topicId: string): Promise<"allowed" | 404 | 403> {
+	// the Topic and its Topic Repository
+	const topic = await loadViewableTopic(userId, topicId)
+	const [topicRepository] = await db
+		.select({ topicId: topicRepositories.topicId })
+		.from(topicRepositories)
+		.where(eq(topicRepositories.topicId, topicId))
+	if (!topic || !topicRepository) {
+		return 404
+	}
+
+	// the gate asks for edit rights and the owner's plan
+	return (await isAllowed(userId, "inspection:start", topic)) ? "allowed" : 403
+}
+
+/**
+ * Returns a refused preview or create with its status, where an admin's pause reads as paused.
+ */
+function toCreateRefusalResponse(context: Context<AppEnv>, refused: InspectionCreateRefused): Response {
+	const { refusal, shortCents, modules, inspectableBytes } = refused
+	const refusalResponse: InspectionCreateRefusalResponse = {
+		refusal: refusal === "switchedOff" ? "paused" : refusal,
+		shortCents,
+		modules,
+		inspectableBytes,
+	}
+	return context.json(refusalResponse, CREATE_REFUSAL_STATUSES[refusal])
+}

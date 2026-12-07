@@ -11,9 +11,11 @@ import {
 	chatTurnKinds,
 	daysOfWeek,
 	frequencies,
+	inspectionKinds,
 	inviteAccesses,
 	noteVisibilities,
 	plans,
+	podcastEpisodeKinds,
 	podcastEpisodeSpeakers,
 	podcastEpisodeStatuses,
 	promptVersionOrigins,
@@ -36,8 +38,12 @@ import {
 	topicVideoStatuses,
 	uncheckedImageSubjectKinds,
 	visibilities,
+	weeksOfMonth,
 } from "@carlnotes/contracts/enums"
+import { inspectionFixEfforts } from "@carlnotes/contracts/inspections"
 import { podcastEpisodeFormats } from "@carlnotes/contracts/podcast"
+import { decryptPrivateText, encryptPrivateText } from "@carlnotes/server/privateText"
+import { type SQL, type SQLWrapper, sql } from "drizzle-orm"
 import { customType, pgEnum, text, timestamp } from "drizzle-orm/pg-core"
 
 // domain pgEnums built from the shared value sets
@@ -46,6 +52,7 @@ export const resourceKind = pgEnum("resource_kind", resourceKinds)
 export const visibility = pgEnum("visibility", visibilities)
 export const frequency = pgEnum("frequency", frequencies)
 export const dayOfWeek = pgEnum("day_of_week", daysOfWeek)
+export const weekOfMonth = pgEnum("week_of_month", weeksOfMonth)
 // the enums for a scan's outcome, a podcast episode's status, a finding, and a user's account
 export const scanStatus = pgEnum("scan_status", scanStatuses)
 export const podcastEpisodeStatus = pgEnum("episode_status", podcastEpisodeStatuses)
@@ -101,6 +108,13 @@ export const topicImageRenderStatus = pgEnum("topic_image_render_status", topicI
 // why a topic post discussion was recorded, and where it stands
 export const topicPostDiscussionKind = pgEnum("topic_post_discussion_kind", topicPostDiscussionKinds)
 export const topicPostDiscussionStatus = pgEnum("topic_post_discussion_status", topicPostDiscussionStatuses)
+// the inspection kind of an inspection Topic, its Topic Repository, its Inspections, and its Fix Prompt model
+// recommendations
+export const inspectionKind = pgEnum("inspection_kind", inspectionKinds)
+// how much work an Inspection Finding's fix takes, and the fix effort a Fix Prompt model recommendation is for
+export const inspectionFixEffort = pgEnum("inspection_fix_effort", inspectionFixEfforts)
+// what started a podcast episode
+export const podcastEpisodeKind = pgEnum("episode_kind", podcastEpisodeKinds)
 
 /**
  * Returns every table's text primary key column, defaulted by our code and overridden by Better Auth on its own inserts.
@@ -140,3 +154,58 @@ export const bytea = customType<{ data: Uint8Array; driverData: Buffer }>({
 		return Buffer.from(value)
 	},
 })
+
+// a text column that is encrypted on every write and decrypted on every mapped read, so a query that names it in a
+// select, an insert, an update, or a returning never sees ciphertext. a raw sql read of it returns the ciphertext
+export const encryptedText = customType<{ data: string; driverData: string }>({
+	dataType() {
+		return "text"
+	},
+	fromDriver(value: string): string {
+		return decryptStoredText(value)
+	},
+	toDriver(value: string): string {
+		return encryptPrivateText(value)
+	},
+})
+
+// a jsonb column whose value is encrypted as json text and stored as one json string, so the column keeps its type.
+// name its value's type with $type
+export const encryptedJson = customType<{ data: unknown; driverData: string }>({
+	dataType() {
+		return "jsonb"
+	},
+	// the driver parses jsonb, so the value is the ciphertext string. a driver that does not returns its json text
+	fromDriver(value: unknown): unknown {
+		const storedText = typeof value === "string" && value.startsWith('"') ? JSON.parse(value) : value
+		return JSON.parse(decryptStoredText(String(storedText)))
+	},
+	toDriver(value: unknown): string {
+		return JSON.stringify(encryptPrivateText(JSON.stringify(value)))
+	},
+})
+
+// one stored value's plaintext. a value that fails to decrypt is never returned, and nothing of it is in the error
+function decryptStoredText(storedText: string): string {
+	const plainText = decryptPrivateText(storedText)
+	if (plainText === null) {
+		throw new Error("an encrypted column holds a value that does not decrypt with ENCRYPTION_KEYS")
+	}
+	return plainText
+}
+
+/**
+ * Returns a check's condition that each text column holds only encrypted values, under the enc1: or the enc2: marker.
+ * A null value passes, as it passes any check.
+ */
+export function toCiphertextCheckSql(...columns: SQLWrapper[]): SQL {
+	const columnChecks = columns.map((column) => sql`(${column} like 'enc1:%' or ${column} like 'enc2:%')`)
+	return sql.join(columnChecks, sql` and `)
+}
+
+/**
+ * Returns a check's condition that each encryptedJson column holds only one json string of an encrypted value.
+ */
+export function toJsonCiphertextCheckSql(...columns: SQLWrapper[]): SQL {
+	return toCiphertextCheckSql(...columns.map((column) => sql`(${column} #>> '{}')`))
+}

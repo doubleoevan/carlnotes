@@ -1,0 +1,94 @@
+// the invented repository and dialog states the web and mobile new inspection dialog stories show: an empty url, a
+// preview, a repository over the limit with its workspaces table, a pick, each refusal the dialog must show in place, and
+// requests that answer at once, and the Inspect button's start and stop
+import {
+	type InspectionPreviewResponse,
+	type RepositoryModule,
+	toDefaultInspectionEstimateCents,
+} from "@carlnotes/contracts/inspections"
+import type { InspectionStartRequests } from "../components/InspectionStartButton"
+import type { NewInspectionRequests } from "../components/NewInspectionDialog"
+import {
+	EMPTY_NEW_INSPECTION,
+	type NewInspectionState,
+	withInspectionPreviewResult,
+	withToggledModule,
+} from "./newInspection"
+
+// a fictional repository's modules, its workspaces and everything else last, 52.0 MB in all, over the 40.0 MB limit
+const STORY_MODULES: RepositoryModule[] = [
+	{ path: "apps/storefront", inspectableBytes: 20_700_000 },
+	{ path: "apps/checkout-api", inspectableBytes: 12_400_000 },
+	{ path: "packages/inventory", inspectableBytes: 9_800_000 },
+	{ path: "packages/pricing", inspectableBytes: 8_500_000 },
+	{ path: ".", inspectableBytes: 600_000 },
+]
+
+// the repository typed before its preview
+const TYPED_STATE: NewInspectionState = {
+	...EMPTY_NEW_INSPECTION,
+	repositoryUrl: "https://github.com/roastery-labs/bean-market",
+}
+
+// the preview of the picked modules, with the Performance kind's default estimate for their size
+function toStoryInspectionPreview(modulePaths: string[]): InspectionPreviewResponse {
+	const pickedModules = STORY_MODULES.filter((module) => modulePaths.includes(module.path))
+	const inspectableBytes = pickedModules.reduce((sum, module) => sum + module.inspectableBytes, 0)
+	const estimateCents = toDefaultInspectionEstimateCents("performance", inspectableBytes)
+	return {
+		githubOwner: "roastery-labs",
+		githubName: "bean-market",
+		topicName: "Bean Market Performance",
+		modules: STORY_MODULES,
+		inspectableBytes,
+		estimateCents,
+	}
+}
+
+// the repository over the limit, with its picker opened by the refusal
+const OVER_SIZE_LIMIT_STATE = withInspectionPreviewResult(TYPED_STATE, {
+	refusal: "overSizeLimit",
+	modules: STORY_MODULES,
+	inspectableBytes: 52_000_000,
+})
+
+// two modules picked and previewed, 20.9 MB of the limit
+const PICKED_STATE = withToggledModule(
+	withToggledModule(OVER_SIZE_LIMIT_STATE, "apps/checkout-api"),
+	"packages/pricing",
+)
+
+/**
+ * The dialog states each story opens on.
+ */
+export const NEW_INSPECTION_STORY_STATES = {
+	empty: EMPTY_NEW_INSPECTION,
+	overSizeLimit: OVER_SIZE_LIMIT_STATE,
+	modulesPicked: withInspectionPreviewResult(PICKED_STATE, toStoryInspectionPreview(PICKED_STATE.modulePaths)),
+	paused: withInspectionPreviewResult(TYPED_STATE, { refusal: "paused" }),
+	overRepositoryLimit: withInspectionPreviewResult(TYPED_STATE, { refusal: "overRepositoryLimit" }),
+	short: withInspectionPreviewResult(TYPED_STATE, { refusal: "short", shortCents: 1250 }),
+} satisfies Record<string, NewInspectionState>
+
+/**
+ * The Team a team page's chooser presets in its story.
+ */
+export const NEW_INSPECTION_STORY_TEAM = { teamId: "team-roasters", name: "Roasters" }
+
+/**
+ * Requests that answer at once: the repository over the limit until a module is picked, then the preview of what is
+ * picked, and a created Topic. Nothing reaches the api.
+ */
+export const NEW_INSPECTION_STORY_REQUESTS: NewInspectionRequests = {
+	sendInspectionPreview: async ({ modulePaths }) =>
+		modulePaths?.length
+			? toStoryInspectionPreview(modulePaths)
+			: { refusal: "overSizeLimit", modules: STORY_MODULES, inspectableBytes: 52_000_000 },
+	sendInspectionCreate: async () => ({ topicId: "topic-bean-market", inspectionId: "inspection-bean-market" }),
+}
+
+// the Inspect button's start and stop, which go through
+export const INSPECTION_START_STORY_REQUESTS: InspectionStartRequests = {
+	sendInspectionStart: async () => ({ inspectionId: "story-inspection", isAlreadyUnderWay: false }),
+	sendInspectionStop: async () => ({ status: "stopped" }),
+}

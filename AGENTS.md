@@ -19,12 +19,14 @@ Apps, the deployable entry points:
 - `apps/api/` — the Hono server: routes, authorization, billing, chat rooms, tasting notes, teams, invites, share cards,
 	  sender-only Personal sources and account-scoped agent routes under `personalSources/`,
   Topic Posts under `topicPost/`, the news under `news/`, a podcast episode's film beside it under `podcast/`,
-  the Dashboard pages' reads under `dashboard/`, the site search, page head data, viewer and listener counts, the MCP
+  the Dashboard pages' reads under `dashboard/`, inspection Topics, their Inspection Findings, and Fix Prompts under
+  `inspection/`, the site search, page head data, viewer and listener counts, the MCP
   server and its MCP Apps views, and the document routes (the sitemap, the feeds, the llms files, the IndexNow key, and
   security.txt). Two services start its one entry: `app`, and `web` under the process name `web` (`bun run web`), which
   the public domain's path routes send the pages, documents, and public images to.
-- `apps/worker/` — the Temporal worker, its workflows and their activities under `workflows/`, the scheduled sweep, the
-  monthly budget reset, the docs embed, the nightly dashboard snapshots, and the modules only the sweep reads.
+- `apps/worker/` — the Temporal worker, its workflows and their activities under `workflows/`, an Inspection's
+  among them, the scheduled sweep, the monthly budget reset, the docs embed, the nightly dashboard
+  snapshots, and the modules only the sweep reads.
 - `apps/docs/` — the Starlight docs site, built to static files the api serves at `/docs`, with the architecture, development services, deployment, design, and release notes guides beside it.
 - `apps/mobile/` — the Expo app: CarlNotes for iOS and Android on a development build, with the routes under
   `apps/mobile/app/`, the Nightshift theme through Uniwind, its implementations of the Nightshift component contracts
@@ -54,7 +56,8 @@ Packages, private `@carlnotes/<name>` workspaces that export source, in dependen
 	  private Personal sources confirmation and Topic matching under `personalSources/`,
   the podcast episode, its film render, offline video scenes and fixed-input benchmark under `topicVideo/`, the images of a Resource's page that its
   films show under `resourceImages/`, what follows a Topic Post's publish under
-  `topicPosts/`, the topic image render, the card and cover drawing with its fonts under `assets/fonts/`, and the
+  `topicPosts/`, an Inspection's repository reader, snapshot, finder, rechecks, and comparison under `inspections/`,
+  the topic image render, the card and cover drawing with its fonts under `assets/fonts/`, and the
   Temporal client.
 
 Beside them at the root:
@@ -70,6 +73,7 @@ Beside them at the root:
   its GHSA id, package, reason, and review date. `bun run check:advisories` reads it in CI's `advisories` job.
 - `patches/` — the dependency patches `bun install` applies, named in the root package.json's `patchedDependencies`.
 - `evals/` — the evals that measure the model-facing prompts, their graders, and the review pipeline, one folder each,
+  the inspection findings eval under `inspection-findings/` with its fixture repositories among them,
   and `evalHarness.ts`, which the promptfoo evals share. They make real model calls, so no eval runs in `bun test`.
   The Evals workflow runs the promptfoo evals in CI, report-only.
 - `contracts/` — the frozen api contracts: `<app-version>.json`, every route the mobile app reaches at that version as
@@ -115,6 +119,7 @@ Each app and package has its own AGENTS.md with entry points, layout, and comman
 | Mobile screen or setup | `apps/mobile/app/` for the routes, `apps/mobile/src/` for the app's own logic, `packages/nightshift/uniwindCss.ts` for the theme, the accessibility bar in `apps/mobile/AGENTS.md` | jsx-conventions | `apps/api/`; every `@carlnotes` package outside the universal four — the boundary check enforces it |
 | Push notification, push device, or the Notifications section | `packages/pipeline/pushNotify.ts`, `pushDelivery.ts`, `pushReceipts.ts`, `pushWorkflows.ts`, `packages/server/expoPush.ts`, `apps/worker/workflows/sendPushNotifications.ts`, `apps/api/pushDevices.ts`, `packages/db/schema/pushDevices.ts`, `apps/mobile/src/push*.ts`, `apps/mobile/src/components/push/`, `packages/core/components/NotificationsSection.tsx` | domain-model | `apps/web/` beyond the `Switch` account field element |
 | MCP tool, MCP view, Topic Tool, or the Add to AI dialog | `apps/api/mcp/`, `apps/api/tool/`, `apps/web/src/mcpViews/`, `packages/contracts/mcpViews.ts`, `apps/web/src/components/common/AddToAiDialog.tsx` | domain-model | `apps/worker/`; `packages/pipeline/` and `packages/models/` beyond `budget.ts` and the modules the tool imports |
+| Inspection, Inspection Finding, or Fix Prompt | `packages/contracts/inspections.ts`, `fixPrompts.ts`, `inspectionWork.ts`, `packages/db/schema/inspections.ts`, `packages/db/schema/fixPrompts.ts`, `packages/pipeline/inspections/` with its field notes in `updateInspectionFieldNotes.ts`, its finding titles in `writeInspectionFindingTitles.ts`, and Carl's top 30 in `rankInspectionFindings.ts`, `packages/models/prompts/inspection-field-notes.md`, `inspection-field-notes-background.md`, `inspection-finding-titles.md`, `inspection-finding-ranks.md`, `packages/pipeline/topicVideo/inspectionDiagrams.ts`, `inspectionCodeStills.ts`, `apps/api/inspection/` with the Audit log in `inspectionLog.ts`, the Binder in `inspectionFieldNotesPage.ts`, and the Fix Prompt in `assembleFixPrompt.ts`, `fixPromptRead.ts`, and `fixPromptRoute.ts`, `apps/api/mcp/inspectionTools.ts`, `fixPromptResults.ts`, `apps/worker/workflows/runInspection.ts`, `runInspectionActivities.ts`, `recordInspectionPodcastEpisode.ts`, `packages/emails/inspection-email.tsx`, `inspection-notice-email.tsx`, `packages/client/inspectionClient.ts`, `fixPromptClient.ts`, `packages/core/components/NewInspectionDialog.tsx`, `InspectionFindingsList.tsx`, `InspectionTopicFindings.tsx`, `FixPromptDialog.tsx`, `evals/inspection-findings/`. Start `bun run eval:inspection-findings` before a change to an inspection prompt, the finding pass, or the model an inspection kind calls, and commit its score in that change | domain-model, prompt-authoring, jsx-conventions | `packages/db/migrations/`; the Scan pipeline's ingesters and review |
 | UI test, image capture, or baseline approval | `ui-tests/AGENTS.md`, `ui-tests/<step>/`, `.github/workflows/ui-tests.yml` | — | `ui-tests/baselines/` images, `ui-tests/output/`; `apps/api/`, `apps/worker/` |
 
 Domain vocabulary is canonical and enforced, so grepping a domain noun reliably finds its code.
@@ -204,7 +209,8 @@ package that the web server build leaves external but `apps/web` does not declar
   identify them. A platform convention or accessibility need can justify an adaptation; implementation convenience
   cannot. Record the web references, necessary adaptations, and unverified gaps. Follow `apps/mobile/AGENTS.md`.
 - Comment every logical group: `//` comment line(s) above every group of 2+ statements, one line preferred.
-- A `package.json` lives at the root, in `apps/<name>/`, or in `packages/<name>/`. The module map above has the import
+- A `package.json` lives at the root, in `apps/<name>/`, or in `packages/<name>/`, and in the inspection eval's fixture
+  trees under `evals/inspection-findings/repositories/`, which no workspace reads. The module map above has the import
   order. A universal package (`contracts`, `client`, `core`, `nightshift`) depends only on universal packages and holds
   no Bun, Node, or DOM global. A module goes to the lowest package whose dependencies it needs, among the packages that
   import it. `scripts/check-structure.sh` and `scripts/check-package-boundaries.ts` enforce it.
@@ -264,3 +270,7 @@ Topic Memories use `packages/contracts/topicMemories.ts`, `packages/db/schema/to
 `packages/pipeline/updateTopicMemories.ts`. The worker's `topicMemories.ts` runs the scan child and historical
 backfill. The Brew diary opens the shared Journal through web and Expo adapters. The root commands are
 `topic-memories:backfill`, `topic-memories:repair-dev`, `eval:topic-memories`, and `smoke:topic-memories`.
+
+Run `bun run litellm:restart` to recreate the local model proxy after a configuration change.
+`scripts/rotate-encryption-keys.ts` rotates encrypted records through `bun run encryption:rotate` in the selected
+environment or `bun run encryption:rotate:prd` in production.

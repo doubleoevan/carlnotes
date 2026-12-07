@@ -1,5 +1,7 @@
 import type { TopicResponse } from "@carlnotes/contracts/topics"
+import { isInspectionTopic } from "@carlnotes/core/lib/inspectionTopicPage"
 import { View } from "react-native"
+import { InspectionLog } from "@/components/inspection/InspectionLog"
 import { NotesSection } from "@/components/note/NotesSection"
 import { PodcastEpisodesCard } from "@/components/podcast/PodcastEpisodesCard"
 import { CollapsibleSection } from "./CollapsibleSection"
@@ -21,16 +23,23 @@ type TopicPageCardsProps = {
 export function TopicPageCards({ topic, onNoteCountChange, onTopicMemoryRemoved }: TopicPageCardsProps) {
 	return (
 		<View className="mx-4">
-			{/* the prompt and recap precede the read-only configuration */}
-			<CollapsibleSection title="Topic roast" hasClosedDivider>
-				<View className="rounded-lg border border-separator bg-card p-5 shadow-raised">
-					<TopicInfoContent topic={topic} isCard />
-				</View>
-			</CollapsibleSection>
+			{/* the prompt and recap precede the read-only configuration, and an inspection Topic's Clipboard holds both */}
+			{!isInspectionTopic(topic) && (
+				<CollapsibleSection title="Topic roast" hasClosedDivider>
+					<View className="rounded-lg border border-separator bg-card p-5 shadow-raised">
+						<TopicInfoContent topic={topic} isCard />
+					</View>
+				</CollapsibleSection>
+			)}
 			<TopicSettingsCard topic={topic} />
 			{/* the topic's podcast episodes, history, notes, and related topics follow its configuration */}
 			<PodcastEpisodesCard topic={topic} />
-			<TopicScanHistory topic={topic} onTopicMemoryRemoved={onTopicMemoryRemoved} />
+			{/* the scan history with its Journal, or an inspection Topic's Audit log with its Binder in its place */}
+			{isInspectionTopic(topic) ? (
+				<InspectionLog topic={topic} onTopicMemoryRemoved={onTopicMemoryRemoved} />
+			) : (
+				<TopicScanHistory topic={topic} onTopicMemoryRemoved={onTopicMemoryRemoved} />
+			)}
 			<NotesSection topic={topic} onNoteCountChange={onNoteCountChange} />
 			<RelatedTopicsSection relatedTopics={topic.relatedTopics} />
 		</View>

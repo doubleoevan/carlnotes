@@ -1,6 +1,7 @@
 // the account page's plan at the right of its header row: the current plan, its billing interval on a paid plan, and
 // the plan button right after it
 import { isPaidPlan } from "@carlnotes/contracts/enums"
+import { toPlanName } from "@carlnotes/contracts/plans"
 import type { BillingState } from "@carlnotes/contracts/profiles"
 import type { ComponentType, ReactNode } from "react"
 
@@ -35,7 +36,7 @@ export function AccountPlan({
 		<PlanRow>
 			<Text>
 				<Text className="font-semibold">Plan </Text>
-				<Text className="text-muted-foreground capitalize">{billing.plan}</Text>
+				<Text className="text-muted-foreground">{toPlanName(billing.plan)}</Text>
 				{isPaidPlan(billing.plan) && (
 					<Text className="text-muted-foreground">{` · billed ${billing.billingInterval}`}</Text>
 				)}

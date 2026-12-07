@@ -24,6 +24,9 @@ const podcastEpisodeChapter = z.object({
 	faviconPath: z.string().nullable(),
 	startSeconds: z.number(),
 	endSeconds: z.number(),
+	// an inspection chapter's Inspection Finding, null for its architecture and patterns chapters. a Scan's chapter
+	// leaves it out
+	inspectionFindingId: z.string().nullable().optional(),
 })
 
 export type PodcastEpisodeChapter = z.infer<typeof podcastEpisodeChapter>
@@ -63,6 +66,9 @@ export const podcastEpisodeSummary = z.object({
 	// the url of the ready film's own image, null with no ready film or until the film has one. an older api leaves it
 	// out
 	videoPosterUrl: z.string().nullable().optional(),
+	// the workspaces that an inspection podcast episode's Inspection read, null for the whole repository and for a Scan's
+	// podcast episode. an older api leaves it out
+	inspectionModulePaths: z.array(z.string()).nullable().optional(),
 })
 
 export type PodcastEpisodeSummary = z.infer<typeof podcastEpisodeSummary>
@@ -165,6 +171,9 @@ export type PodcastEpisodeTranscriptTurn = z.infer<typeof podcastEpisodeTranscri
 export const podcastEpisodeTranscriptBlock = z.object({
 	heading: z.string().nullable(),
 	turns: z.array(podcastEpisodeTranscriptTurn),
+	// an inspection chapter's position, and a finding chapter's Inspection Finding. a Scan's chapter leaves them out
+	chapterPosition: z.number().optional(),
+	inspectionFindingId: z.string().optional(),
 })
 
 export type PodcastEpisodeTranscriptBlock = z.infer<typeof podcastEpisodeTranscriptBlock>

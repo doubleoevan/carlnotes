@@ -1,0 +1,63 @@
+// a stored checkpoint is encrypted in object storage and reads back as it was written, and a checkpoint stored before
+// checkpoints were encrypted still reads
+import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
+import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import * as store from "@carlnotes/db/store"
+import { createStoredCheckpointStore, type InspectionCheckpoint, toFreshFindingPass } from "./inspectionCheckpoint"
+import * as inspectionCost from "./inspectionCost"
+
+// one Topic's checkpoint at one commit, and a checkpoint whose pass holds a repository's text
+const CHECKPOINT_OPTIONS = {
+	topicId: "topic-1",
+	commitSha: "abc123",
+	modulePaths: null,
+	charge: { inspectionId: "inspection-1", ownerId: "owner-1", reservedCents: 500 },
+}
+const CHECKPOINT: InspectionCheckpoint = {
+	pass: { ...toFreshFindingPass(2), messages: [{ role: "user", content: "export function listOrders() {}" }] },
+	architecture: null,
+	rechecks: null,
+}
+
+// the objects stored by key, in memory
+let storedObjects: Map<string, Uint8Array>
+beforeEach(() => {
+	storedObjects = new Map()
+	spyOn(store, "attachmentExists").mockImplementation(async (key) => storedObjects.has(key))
+	spyOn(store, "getAttachmentBytes").mockImplementation(async (key) => storedObjects.get(key) ?? new Uint8Array())
+	spyOn(store, "uploadAttachment").mockImplementation(async (key, bytes) => {
+		storedObjects.set(key, bytes)
+	})
+
+	// no charge, and no row write
+	spyOn(inspectionCost, "chargeInspection").mockResolvedValue(undefined)
+	stubConnectionPool()
+})
+
+// put the connection pool and every spy back
+afterEach(() => {
+	restoreConnectionPool()
+	mock.restore()
+})
+
+test("a written checkpoint is stored encrypted and reads back as it was written", async () => {
+	// the write stores one object under the Topic's key, with the marker and none of the repository's text
+	const checkpointStore = createStoredCheckpointStore(CHECKPOINT_OPTIONS)
+	await checkpointStore.write(CHECKPOINT, 0.1)
+	const [[checkpointKey, storedBytes] = ["", new Uint8Array()]] = storedObjects
+	expect(checkpointKey.startsWith("inspections/checkpoints/topic-1/abc123/")).toBe(true)
+	expect(Buffer.from(storedBytes).subarray(0, "enc2:".length).toString()).toBe("enc2:")
+	expect(Buffer.from(storedBytes).includes(Buffer.from("listOrders"))).toBe(false)
+
+	// the read returns the checkpoint
+	expect(await checkpointStore.read()).toEqual(CHECKPOINT)
+})
+
+test("a checkpoint stored before checkpoints were encrypted reads as it is", async () => {
+	// the checkpoint written, then stored again as its plain json
+	const checkpointStore = createStoredCheckpointStore(CHECKPOINT_OPTIONS)
+	await checkpointStore.write(CHECKPOINT, 0.1)
+	const [checkpointKey = ""] = storedObjects.keys()
+	storedObjects.set(checkpointKey, new TextEncoder().encode(JSON.stringify(CHECKPOINT)))
+	expect(await checkpointStore.read()).toEqual(CHECKPOINT)
+})

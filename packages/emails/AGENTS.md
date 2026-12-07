@@ -1,7 +1,8 @@
 # packages/emails/
 
 `@carlnotes/emails`, the React Email templates and the send every email goes through. `apps/api` imports it for the
-auth, invite, and unsubscribe mail, and `@carlnotes/pipeline` for a Scan's topic scan email and report; it imports
+auth, invite, and unsubscribe mail, and `@carlnotes/pipeline` for a Scan's topic scan email and report and an
+Inspection's email; it imports
 `@carlnotes/db`, `@carlnotes/server`, `@carlnotes/contracts`, and `@carlnotes/nightshift`, with
 `@react-email/components`, `@react-email/render`, `markdown-to-jsx`, and `react`.
 
@@ -12,8 +13,19 @@ auth, invite, and unsubscribe mail, and `@carlnotes/pipeline` for a Scan's topic
   `report-email.tsx` (a content report to the support inbox, and the sweep's reminder for one left open, with the
   reported text and the admin console link), and `notifications-email.tsx` (the daily email about what others wrote
   on a user's things, with fixed lines and at most ten quotes). Each exports its component, a `render<Name>Email` for
-  the HTML and a `render<Name>EmailText` for the plain text, and the invite, report, and manual scan templates their
-  subject line.
+  the HTML and a `render<Name>EmailText` for the plain text, and the invite, report, manual scan, and Health Code
+  Inspection templates their subject line.
+- The Health Code Inspection templates. Each subject names the repository as `owner/name`. Both templates use the
+  shared sending limit.
+  - `inspection-email.tsx` (kind `inspection`) is an Inspection's email to its Topic's subscribers. The subject, heading
+    and podcast introduction use the inspection kind. The email names the commit, gives the nonzero counts, lists up to three Inspection Findings with their text through
+    `toUnlinkedText`, and links the podcast episode's page and no media. Each copy has its unsubscribe link. Its
+    content builder is `@carlnotes/pipeline/inspections/inspectionEmailContent`.
+  - `inspection-notice-email.tsx` (kind `inspection-notice`) is one template for three notices to an inspection
+    Topic's owner: a pause as `archived` or `unavailable`, modules or a whole repository over the size limit, and a
+    scheduled Health Code Inspection skipped for budget. Its one link is the Topic's page, and it has no unsubscribe
+    link. `inspectionNoticeEmail.ts` holds `sendInspectionNoticeEmail`, which sends it to the owner's address under a
+    stable delivery id, whatever their Subscription's email setting.
 - `emailShell.tsx` — the shell every template renders inside: `EmailShell`, `EmailIntro`, `EmailFooter`, `LinkOrText`,
   and the `summaryLink` and `footerBrandLink` styles.
 - Colors and sizes: every color and font size a template writes comes from `@carlnotes/nightshift/email`: a Latte token
@@ -46,4 +58,7 @@ Numbered clarification accepts numbers and written Topic names. `personalSources
 confirmation-bound idempotency, original subject, and In-Reply-To/References headers. Carl's From and Reply-To use
 RESEND_FROM_EMAIL.
 
-`previewEmails.ts`, started by `bun run dev:email`, renders synthetic examples with Bun and serves temporary HTML through React Email on port 3011. Email Carl previews cover confirmation, numbered clarification, quota, and plan. Retired previews are removed from its temporary catalog. `reportEmail.ts` builds links and sends reports outside the previewable template.
+`previewEmails.ts`, started by `bun run dev:email`, renders synthetic examples with Bun and serves temporary HTML
+through React Email on port 3011. Email Carl previews cover confirmation, numbered clarification, quota, and plan.
+Inspection notice previews cover archived, unavailable, oversized, and budget. Retired previews are removed from its
+temporary catalog. `reportEmail.ts` builds links and sends reports outside the previewable template.

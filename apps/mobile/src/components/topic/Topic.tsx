@@ -1,5 +1,6 @@
 import { toTopicPath } from "@carlnotes/contracts/seo"
 import type { TopicDetails } from "@carlnotes/contracts/topics"
+import { cn } from "@carlnotes/nightshift/classNames"
 import { Text as NativeText, View } from "react-native"
 import { AnchorLink } from "@/components/common/AnchorLink"
 import { PageUpdateCountBadge } from "@/components/common/UpdateCountBadge"
@@ -14,14 +15,15 @@ import { TopicInfoButton } from "./TopicInfo"
 import { TopicTags } from "./TopicTags"
 
 /**
- * Matches the web Topic heading, attribution, unread count, share action, and tags.
+ * Matches the web Topic heading, attribution, unread count, share action, and tags. The first topic in a section sits
+ * as far below the section's title as the title sits below the line above it.
  */
-export function Topic({ topic }: { topic: TopicDetails }) {
+export function Topic({ topic, isFirstInSection = false }: { topic: TopicDetails; isFirstInSection?: boolean }) {
 	// match the web's leading-tight title and extend its touch area without adding padding
 	const titleStyle = toTypeRoleStyle("sectionHeading")
 	const titleLineHeight = Number(titleStyle.fontSize) * 1.25
 	return (
-		<View className="mx-4 my-4">
+		<View className={cn("mx-4 mb-4", isFirstInSection ? "mt-2" : "mt-4")}>
 			{/* the image at the left edge of the findings card, which opens the topic's screen as the title does, with
 			    the title beside it */}
 			<View className="flex-row items-start gap-4">

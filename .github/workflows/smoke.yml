@@ -60,7 +60,10 @@ jobs:
       # Keep the job database when Doppler supplies credentials for external services.
       - uses: dopplerhq/cli-action@4819d808ab99e5cde19a0637a16536a4038fad73 # v4.0.1
       # A shared development database may already have migrations from another branch.
-      - run: bun run db:prepare:smoke
+      # The seeded podcast chapters use the same encryption keys as the worker and tests.
+      - run: doppler run --preserve-env=DATABASE_URL,DATABASE_WS_PROXY -- bun run db:prepare:smoke
+        env:
+          DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
       # build before the remote checks so the browser can run even when a service check fails
       - name: Build the ui
         id: build-ui

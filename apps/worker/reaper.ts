@@ -29,15 +29,18 @@ export type RestartState = "available" | "used" | "unavailable"
 // work last began, and whether its work can be started again
 export type StaleRow = { id: string; workflowId: string | null; startedAt: Date; restartState: RestartState }
 
+// what a restart did with a row: started its work again and recorded the restart, or failed the row instead
+export type RestartOutcome = "restarted" | "failed"
+
 // one kind of row that the reaper reaps: its name in logs and reports with the stage its reports are filed under, how
-// long a row may stay in progress, the read of the rows whose work began before a time, the restart of a row's work
-// that also records the restart on the row, and the write that fails a row for good
+// long a row may stay in progress, the read of the rows whose work began before a time, the restart of a row's work,
+// and the write that fails a row for good
 export type ReapedKind<Row extends StaleRow> = {
 	name: string
 	stage: ReportedStage
 	limitMs: number
 	loadStaleRows: (startedBefore: Date) => Promise<Row[]>
-	restartWork: (staleRow: Row) => Promise<void>
+	restartWork: (staleRow: Row) => Promise<RestartOutcome>
 	failRow: (staleRow: Row, reason: string) => Promise<void>
 }
 
@@ -122,8 +125,7 @@ async function reapStaleRow<Row extends StaleRow>({
 			await reapedKind.failRow(staleRow, reason)
 			return "failed"
 		}
-		await reapedKind.restartWork(staleRow)
-		return "restarted"
+		return await reapedKind.restartWork(staleRow)
 	} catch (error) {
 		// a failed Temporal read, restart, or failing write changes nothing more this sweep
 		console.error(`could not reap ${reapedKind.name} ${staleRow.id}`, error)

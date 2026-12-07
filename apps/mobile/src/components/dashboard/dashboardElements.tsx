@@ -9,6 +9,7 @@ import {
 	DashboardPointDetail,
 	type DashboardPointDetailElements,
 } from "@carlnotes/core/components/DashboardPointDetail"
+import type { RadioGroupElements } from "@carlnotes/core/components/RadioGroup"
 import type { TeamDropdownElements } from "@carlnotes/core/components/TeamDropdown"
 import { toDashboardChartSkeleton } from "@carlnotes/core/lib/dashboardChartSkeleton"
 import { DASHBOARD_CHART_HEIGHTS, type DashboardChartName } from "@carlnotes/core/lib/dashboardCharts"
@@ -169,6 +170,29 @@ export const MOBILE_DASHBOARD_ELEMENTS: DashboardElements = {
 				/>
 			</Sheet>
 		),
+}
+
+/**
+ * The app's radio group elements: the Dashboard's row of radio buttons, which other screens' filters show too.
+ */
+export const MOBILE_RADIO_GROUP_ELEMENTS: RadioGroupElements = MOBILE_DASHBOARD_ELEMENTS.RadioGroup
+
+/**
+ * The app's small select at a card's top right: the Dashboard's, which other cards' filters show too.
+ */
+export const MOBILE_CARD_SELECT: DashboardElements["Select"] = MOBILE_DASHBOARD_ELEMENTS.Select
+
+/**
+ * A card's top row: its line, if any, at the left and its select, or a row of controls, at the right, which wraps under
+ * the line on a narrow screen and keeps to the right.
+ */
+export function CardTopRow({ line, select }: { line?: ReactNode; select: ReactNode }) {
+	return (
+		<View className="flex-row flex-wrap items-center gap-2">
+			{line}
+			<View className="ml-auto flex-row items-center gap-2">{select}</View>
+		</View>
+	)
 }
 
 /**

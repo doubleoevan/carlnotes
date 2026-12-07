@@ -332,16 +332,21 @@ export async function shareComment({
 	isSharedWithPodcast,
 	analyticsProperties,
 }: ShareCommentOptions): Promise<CommentShareResult> {
-	// the comment, for a user who may edit its Topic. a missing one and a rejected share read the same, and a share on
-	// a Finding rated thumbs down can only be taken back
+	// the comment, for a user who may edit its Topic. a missing one and a rejected share read the same, a share on
+	// a Finding rated thumbs down can only be taken back, and an inspection Topic shares nothing with its podcast
 	const commentWithTarget = await loadCommentWithTarget(commentId, { isRatedDownIncluded: !isSharedWithPodcast })
-	if (!commentWithTarget || !(await isAllowed(userId, "topic:edit", commentWithTarget.resolvedSocialTarget.topic))) {
+	if (!commentWithTarget) {
+		return { status: "notFound" }
+	}
+
+	// the comment's Topic, which a user who may edit a Topic that runs Scans shares from
+	const { commentRow, resolvedSocialTarget } = commentWithTarget
+	const { topic } = resolvedSocialTarget
+	if (topic.inspectionKind || !(await isAllowed(userId, "topic:edit", topic))) {
 		return { status: "notFound" }
 	}
 
 	// share it in a free shared comment slot, or take it back
-	const { commentRow, resolvedSocialTarget } = commentWithTarget
-	const { topic } = resolvedSocialTarget
 	if (!isSharedWithPodcast) {
 		await unshareComment(commentId)
 	} else if (!(await shareCommentInFreeSharedCommentSlot({ commentId, topic, body: commentRow.body }))) {

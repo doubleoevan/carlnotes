@@ -7,6 +7,7 @@ import type { NewsEvent, TopicUpdatesPlace } from "@carlnotes/contracts/topicUpd
 import type { TopicVideoDialogSurface } from "@carlnotes/contracts/visitAnalytics"
 import type { PublishedResultDetailsProps } from "../components/PublishedResultRow"
 import { toTimeAgoLabel } from "./chatMessages"
+import { toPodcastEpisodeKindLabel } from "./inspectionTopicPage"
 import { CARL_NAME } from "./socialLabels"
 
 /**
@@ -46,12 +47,16 @@ function toCommentReactionsText(newsEvent: NewsEvent, reactionCount: number, rea
 
 /**
  * Returns the texts of the line under a News Event's title, which the line separates with dots. A Podcast Episode's are
- * its search result's, which its Topic's link follows: its kind, its age, and its listeners. Every other row names its
- * Topic and its age.
+ * its search result's, which its Topic's link follows: its kind, Inspection for an inspection Topic's, its age, and its
+ * listeners. Every other row names its Topic and its age.
  */
 export function toNewsEventDetailsTexts(newsEvent: NewsEvent, timeLabel: string): string[] {
 	return newsEvent.kind === "podcastEpisode"
-		? ["Podcast", timeLabel, toCountLabel(newsEvent.listenerCount ?? 0, "listener")]
+		? [
+				toPodcastEpisodeKindLabel(newsEvent.topicInspectionKind),
+				timeLabel,
+				toCountLabel(newsEvent.listenerCount ?? 0, "listener"),
+			]
 		: [newsEvent.topicName, timeLabel]
 }
 
@@ -107,7 +112,7 @@ export function toPublishedTopicUpdate(
 		title: newsEvent.title ?? newsEvent.topicName,
 		path: newsEvent.path,
 		image: newsEvent.image,
-		topic: { id: newsEvent.topicId, name: newsEvent.topicName },
+		topic: { id: newsEvent.topicId, name: newsEvent.topicName, inspectionKind: newsEvent.topicInspectionKind },
 		occurredAt: newsEvent.occurredAt,
 		listenerCount: newsEvent.listenerCount,
 		podcastEpisode,

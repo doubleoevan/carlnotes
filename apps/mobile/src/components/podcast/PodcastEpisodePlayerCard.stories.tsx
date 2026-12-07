@@ -2,6 +2,7 @@ import {
 	PODCAST_STORY_EPISODE,
 	PODCAST_STORY_FEED,
 	PODCAST_STORY_FILM_EPISODE,
+	PODCAST_STORY_INSPECTION_CHAPTERS,
 	PODCAST_STORY_LONG_TITLE_EPISODE,
 	PodcastEpisodeStory,
 } from "@carlnotes/core/lib/podcastEpisodeStories"
@@ -49,3 +50,15 @@ export const MissingFinding: Story = {
 	},
 }
 export const ExpandableChapters: Story = { parameters: { playbackState: "paused" } }
+
+// an inspection Topic's chapters, each narrating an Inspection Finding, whose row opens the finding's popup
+export const InspectionChapters: Story = {
+	args: {
+		podcastEpisode: { ...PODCAST_STORY_EPISODE, chapters: PODCAST_STORY_INSPECTION_CHAPTERS },
+		chapterTopicFeed: {
+			...PODCAST_STORY_FEED,
+			topic: { ...PODCAST_STORY_FEED.topic, inspectionKind: "performance", canReadFixPrompts: true },
+			topicFindings: [],
+		},
+	},
+}

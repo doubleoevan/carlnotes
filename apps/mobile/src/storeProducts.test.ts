@@ -1,6 +1,8 @@
-// store product tests: the package for a plan and interval on both stores, the card's price for each interval, and
-// the product a subscriber holds
+// store product tests: the package for a plan and interval on both stores, the card's price for each interval, the
+// product a subscriber holds, and Enterprise kept out of the stores
 import { expect, test } from "bun:test"
+import { STORE_ENTITLEMENT_IDS, toHighestStorePlan, toStoreProduct } from "@carlnotes/contracts/storeBilling"
+import { isFullStoreOffering } from "@carlnotes/core/lib/storefrontPurchaseRules"
 import { findStorePackage, type StorePackage, toActiveStoreProductId, toStorePlanPrice } from "./storeProducts"
 
 // a package as the store returns it, at a price
@@ -48,4 +50,20 @@ test("toActiveStoreProductId reads the highest active entitlement's product", ()
 		}),
 	).toBe("carlnotes_premium")
 	expect(toActiveStoreProductId({})).toBeNull()
+})
+
+// Enterprise is sold on the site alone: no store product or entitlement names it, and the store's four packages are
+// still its full offering
+test("no store entitlement projects enterprise, and the four store packages are the full offering", () => {
+	expect(STORE_ENTITLEMENT_IDS).not.toContain("enterprise")
+	expect(toStoreProduct("carlnotes.enterprise.monthly")).toBeNull()
+	expect(toHighestStorePlan(["enterprise", "plus"])).toBe("plus")
+	expect(
+		isFullStoreOffering([
+			"carlnotes.plus.monthly",
+			"carlnotes.plus.yearly",
+			"carlnotes.premium.monthly",
+			"carlnotes.premium.yearly",
+		]),
+	).toBe(true)
 })

@@ -38,8 +38,8 @@ export const STORY_FILE_SUFFIX = ".stories.tsx"
 const MOBILE_STORYBOOK_CONFIG_IMPORT_PATTERN = /(?:^|\/)\.rnstorybook(?:\/|$)/
 
 // the design system package, and the modules any web file may import: its stylesheet, shared control classes, the card
-// grid, the coffee mug, the sign-in providers' icons, the note body's style, the theme's variable names, and the chart
-// theme. only the chart theme holds palette values
+// grid, the note text, the coffee mug, the sign-in providers' icons, the inspection icon, the note body's style, the theme's variable
+// names, and the chart theme. only the chart theme holds palette values
 const NIGHTSHIFT_PACKAGE_NAME = "@carlnotes/nightshift"
 const UNRESTRICTED_NIGHTSHIFT_IMPORT_PATHS = new Set([
 	`${NIGHTSHIFT_PACKAGE_NAME}/tokens.css`,
@@ -48,11 +48,13 @@ const UNRESTRICTED_NIGHTSHIFT_IMPORT_PATHS = new Set([
 	`${NIGHTSHIFT_PACKAGE_NAME}/cardGrid`,
 	`${NIGHTSHIFT_PACKAGE_NAME}/field`,
 	`${NIGHTSHIFT_PACKAGE_NAME}/iconAction`,
+	`${NIGHTSHIFT_PACKAGE_NAME}/noteText`,
 	`${NIGHTSHIFT_PACKAGE_NAME}/pagination`,
 	`${NIGHTSHIFT_PACKAGE_NAME}/coffeeMug`,
 	`${NIGHTSHIFT_PACKAGE_NAME}/coffeeCup`,
 	`${NIGHTSHIFT_PACKAGE_NAME}/oauthProviderIcons`,
 	`${NIGHTSHIFT_PACKAGE_NAME}/aiProviderIcons`,
+	`${NIGHTSHIFT_PACKAGE_NAME}/inspectionIcon`,
 	`${NIGHTSHIFT_PACKAGE_NAME}/noteHtmlStyle`,
 	`${NIGHTSHIFT_PACKAGE_NAME}/theme`,
 	`${NIGHTSHIFT_PACKAGE_NAME}/chartTheme`,

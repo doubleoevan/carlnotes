@@ -65,7 +65,7 @@ test("the topic post MCP view shows the post with its player and its thread, and
 		expect(toolCalls).toEqual([])
 
 		// the discussion plays the recording the tool result holds, whose url has the play token
-		await frame.getByRole("button", { name: /^Play Coffee Break Discussion/ }).click()
+		await frame.getByRole("button", { name: /^Play Coffee Break Recap/ }).click()
 		await frame.locator('audio[src^="data:audio/wav"]').waitFor({ state: "attached" })
 		expect(toolCalls).toEqual([])
 	})

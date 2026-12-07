@@ -1,12 +1,19 @@
 import type { RatingWithFeedbackElements } from "@carlnotes/core/components/RatingWithFeedback"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { FIELD_CLASS } from "@carlnotes/nightshift/field"
-import { BottomSheetTextInput } from "@gorhom/bottom-sheet"
-import type { ComponentProps } from "react"
+import { BottomSheetTextInput, useBottomSheetInternal } from "@gorhom/bottom-sheet"
+import type { ComponentProps, ComponentType } from "react"
+import { TextInput, type TextInputProps } from "react-native"
 import { withUniwind } from "uniwind"
 import { toTypeRoleStyle } from "@/typeRoleStyles"
 
+// the text input a bottom sheet lifts above the keyboard, with Nightshift classes
 const SheetTextInput = withUniwind(BottomSheetTextInput)
+
+/** Returns the sheet's own text input inside a bottom sheet, which rises above the keyboard, and a plain one outside. */
+export function useFieldTextInput(): ComponentType<TextInputProps> {
+	return useBottomSheetInternal(true) ? SheetTextInput : TextInput
+}
 
 type FeedbackInputProps = ComponentProps<RatingWithFeedbackElements["Input"]> & { className: string }
 

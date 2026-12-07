@@ -43,6 +43,15 @@ function stubPlanChangeDatabase({ planBefore = "free", billingRow }: PlanChangeD
 	return { sentQueries, replaceUserLiteLLMKeySpy }
 }
 
+// an admin plan change to Enterprise writes the same rows with the new plan
+test("an admin plan change sets a user to enterprise", async () => {
+	const { sentQueries } = stubPlanChangeDatabase()
+	expect(await changeUserPlan({ userId: "user-1", adminUserId: "admin-1", plan: "enterprise" })).toBe("changed")
+	const billingInsert = findQuery(sentQueries, 'insert into "billing_subscriptions"')
+	expect(billingInsert?.values).toEqual(expect.arrayContaining(["admin", "enterprise", "user-1"]))
+	expect(findQuery(sentQueries, 'update "users" set "plan"')?.values).toEqual(expect.arrayContaining(["enterprise"]))
+})
+
 // the first query sent that starts with the given text
 function findQuery(sentQueries: SentQuery[], queryStart: string): SentQuery | undefined {
 	return sentQueries.find((sentQuery) => sentQuery.text.startsWith(queryStart))

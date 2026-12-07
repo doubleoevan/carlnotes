@@ -29,7 +29,7 @@ export function toLastCompletedScans() {
  * Scan.
  * A Topic is scheduled if it has no completed Scan, or if its last completed Scan is older than its frequency window.
  * A failed Scan counts as completed.
- * A scanned weekdays Topic is never scheduled on a UTC weekend.
+ * A scanned weekdays Topic is never scheduled on a UTC weekend, and an inspection Topic is never scheduled.
  */
 export function toScheduledTopicFilter(
 	now: Date,
@@ -38,7 +38,7 @@ export function toScheduledTopicFilter(
 	// select a Topic never scanned or last scanned longer ago than its frequency window.
 	// a scanned weekdays Topic skips the weekend
 	const scheduledDailyFrequencies = isUtcWeekend(now) ? ["daily" as const] : ["daily" as const, "weekdays" as const]
-	return or(
+	const scheduledFrequencyFilter = or(
 		isNull(lastCompletedScanStartedAt),
 		and(
 			eq(topics.frequency, "weekly"),
@@ -49,6 +49,9 @@ export function toScheduledTopicFilter(
 			lt(lastCompletedScanStartedAt, new Date(now.getTime() - frequencyWindowMs("daily"))),
 		),
 	)
+
+	// an inspection Topic runs Inspections on its own schedule and never a Scan
+	return and(isNull(topics.inspectionKind), scheduledFrequencyFilter)
 }
 
 // how long a Topic's frequency keeps it from re-scanning. daily and weekdays rescan after a day, weekly after a week

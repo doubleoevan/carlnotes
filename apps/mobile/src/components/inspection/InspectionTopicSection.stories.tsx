@@ -1,0 +1,110 @@
+import type { TopicRepositoryLine } from "@carlnotes/contracts/inspections"
+import { InspectionFindingsList } from "@carlnotes/core/components/InspectionFindingsList"
+import { InspectionRepositoryActions } from "@carlnotes/core/components/InspectionRepositoryActions"
+import { InspectionRepositoryLine } from "@carlnotes/core/components/InspectionRepositoryLine"
+import type { InspectionFindingsState } from "@carlnotes/core/hooks/useInspectionFindings"
+import { FIX_PROMPT_STORY_REQUESTS } from "@carlnotes/core/lib/fixPromptDialogStories"
+import {
+	INSPECTION_REPORT_CARD_STORY_READS,
+	INSPECTION_REPORT_CARD_STORY_TOPIC,
+} from "@carlnotes/core/lib/inspectionReportCardStories"
+import {
+	INSPECTION_STORY_FAILED_REPOSITORY,
+	INSPECTION_STORY_PAUSED_REPOSITORY,
+	INSPECTION_STORY_REPOSITORY,
+	INSPECTION_STORY_RUNNING_REPOSITORY,
+	toStoryFindingsState,
+} from "@carlnotes/core/lib/inspectionTopicPageStories"
+import type { Meta, StoryObj } from "@storybook/react-native"
+import { ScrollView } from "react-native"
+import { FixPromptPanel } from "./FixPromptDialog"
+import { InspectionReportButton } from "./InspectionReportCard"
+import { INSPECTION_REPOSITORY_LINE_ELEMENTS } from "./InspectionRepositoryLine"
+import { INSPECTION_FINDINGS_LIST_ELEMENTS, INSPECTION_REPOSITORY_ACTIONS_ELEMENTS } from "./InspectionTopicSection"
+
+// the repository line the header shows, the pause and failure lines, and the findings list as an
+// editor, a member who reads Fix Prompts, and a visitor see them, loading, with no finding under a filter, after a
+// failed read, while an Inspection runs, for a paused repository,
+// and after a failed Inspection. a row opens its popup in a sheet. the calls change nothing and reach no api
+const meta = {
+	title: "Inspection/InspectionTopicSection",
+	component: InspectionTopicSectionExample,
+	parameters: { webReference: "apps/web/src/components/inspection/InspectionTopicSection.tsx" },
+	args: {
+		topicRepository: INSPECTION_STORY_REPOSITORY,
+		findingsState: toStoryFindingsState(),
+		canRate: true,
+		canReadFixPrompts: true,
+		canUpdateInspectionFindings: true,
+		canEdit: true,
+	},
+} satisfies Meta<typeof InspectionTopicSectionExample>
+export default meta
+type Story = StoryObj<typeof meta>
+export const Editor: Story = {}
+export const FixPromptReader: Story = { args: { canUpdateInspectionFindings: false, canEdit: false } }
+export const Visitor: Story = { args: { canReadFixPrompts: false, canUpdateInspectionFindings: false, canEdit: false } }
+export const Loading: Story = { args: { findingsState: toStoryFindingsState({ findings: [], isLoading: true }) } }
+export const EmptyFilter: Story = {
+	args: { findingsState: toStoryFindingsState({ filters: ["actionable"], findings: [], pageCount: 0 }) },
+}
+export const ReadFailed: Story = {
+	args: {
+		findingsState: toStoryFindingsState({ findings: [], errorLine: "Carl couldn't load the findings. Try again." }),
+	},
+}
+export const Running: Story = { args: { topicRepository: INSPECTION_STORY_RUNNING_REPOSITORY } }
+export const Paused: Story = { args: { topicRepository: INSPECTION_STORY_PAUSED_REPOSITORY } }
+export const Failed: Story = { args: { topicRepository: INSPECTION_STORY_FAILED_REPOSITORY } }
+
+// the repository line and the lines above the list, with the Fix Prompt the screen gives each open or reopened
+// finding's popup and the Inspection report button at the card's top right
+function InspectionTopicSectionExample({
+	topicRepository,
+	findingsState,
+	canRate,
+	canReadFixPrompts,
+	canUpdateInspectionFindings,
+	canEdit,
+}: {
+	topicRepository: TopicRepositoryLine
+	findingsState: InspectionFindingsState
+	canRate: boolean
+	canReadFixPrompts: boolean
+	canUpdateInspectionFindings: boolean
+	canEdit: boolean
+}) {
+	return (
+		<ScrollView contentContainerClassName="p-4">
+			<InspectionRepositoryLine topicRepository={topicRepository} elements={INSPECTION_REPOSITORY_LINE_ELEMENTS} />
+			<InspectionRepositoryActions
+				topic={{ id: "story-topic", canEdit, topicRepository }}
+				onReloadTopicPage={() => undefined}
+				elements={INSPECTION_REPOSITORY_ACTIONS_ELEMENTS}
+			/>
+			<InspectionFindingsList
+				findingsState={findingsState}
+				inspectionKind="performance"
+				canRate={canRate}
+				canReadFixPrompts={canReadFixPrompts}
+				canUpdateInspectionFindings={canUpdateInspectionFindings}
+				renderFixPrompt={(finding, findingActions) => (
+					<FixPromptPanel
+						topicId="story-topic"
+						inspectionFindingId={finding.id}
+						requests={FIX_PROMPT_STORY_REQUESTS}
+						findingActions={findingActions}
+					/>
+				)}
+				reportButton={
+					<InspectionReportButton
+						topic={INSPECTION_REPORT_CARD_STORY_TOPIC}
+						{...INSPECTION_REPORT_CARD_STORY_READS[canReadFixPrompts ? "member" : "visitor"]}
+						onOpenSubject={findingsState.showSubject}
+					/>
+				}
+				elements={INSPECTION_FINDINGS_LIST_ELEMENTS}
+			/>
+		</ScrollView>
+	)
+}

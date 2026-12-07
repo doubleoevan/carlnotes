@@ -191,8 +191,11 @@ test("every related topic's latest episode loads as a summary in one query, and 
 	})
 	const relatedTopics = await loadRelatedTopics(PAGE_TOPIC, null)
 
-	// one latest episode read names all three topics
-	const latestPodcastEpisodeReads = sentQueries.filter((sentQuery) => sentQuery.text.includes('from "episodes"'))
+	// one latest episode read names all three topics. the shown check of an inspection Topic reads episodes too
+	const latestPodcastEpisodeReads = sentQueries.filter(
+		(sentQuery) =>
+			sentQuery.text.includes('from "episodes"') && !sentQuery.text.includes('exists (select 1 from "episodes"'),
+	)
 	expect(latestPodcastEpisodeReads).toHaveLength(1)
 	expect(latestPodcastEpisodeReads[0]?.values).toEqual(expect.arrayContaining(["topic-2", "topic-3", "topic-4"]))
 

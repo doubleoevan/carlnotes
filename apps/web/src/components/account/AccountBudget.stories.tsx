@@ -41,3 +41,23 @@ export const NoRegenerationLimit: Story = {
 	args: { billing: { ...ACCOUNT_BUDGET_STORY_BILLING, imageRegenerationQuota: null } },
 }
 export const ReadOnly: Story = { args: { isReadOnly: true } }
+// an Enterprise user's plan line reads the plan's name, and the meter holds the two inspection cutoffs
+export const Enterprise: Story = {
+	args: {
+		billing: { ...ACCOUNT_BUDGET_STORY_BILLING, plan: "enterprise", status: "active", provider: "stripe" },
+		activity: {
+			...meta.args.activity,
+			budgetCents: 25000,
+			monthlyBudgetCutoffs: [
+				{ kind: "spokenQuestions", budgetShare: 0.5 },
+				{ kind: "fullPodcastEpisodes", budgetShare: 0.7 },
+				{ kind: "manualInspections", budgetShare: 0.8 },
+				{ kind: "podcastEpisodes", budgetShare: 0.85 },
+				{ kind: "manualScans", budgetShare: 0.9 },
+			],
+		},
+	},
+	play: async ({ canvasElement }) => {
+		await expect(within(canvasElement).getByText("Enterprise")).toBeInTheDocument()
+	},
+}

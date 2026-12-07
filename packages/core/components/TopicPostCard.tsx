@@ -39,16 +39,18 @@ export function TopicPostCard({
 		<Card path={topicPost.path} label={label} className={cardClasses.root} onOpen={onOpen}>
 			<Image priority={priority} image={topicPost.image} name={title} isPending={!topicPost.image} />
 			<Row className={cardClasses.body}>
-				{/* the title, with the info popup right after it */}
-				<Title
-					path={topicPost.path}
-					label={label}
-					onOpen={onOpen}
-					aside={<Info topicPostId={topicPost.id} title={title} />}
-				>
-					{title}
-				</Title>
-				<Byline author={topicPost.author} />
+				<Row className="gap-1">
+					{/* the title, with the info popup right after it */}
+					<Title
+						path={topicPost.path}
+						label={label}
+						onOpen={onOpen}
+						aside={<Info topicPostId={topicPost.id} title={title} />}
+					>
+						{title}
+					</Title>
+					<Byline author={topicPost.author} />
+				</Row>
 				{/* the date of a published Topic Post or the mark on a draft, with the reaction count at the
 				    row's right */}
 				<Row className="flex-row items-center gap-2">

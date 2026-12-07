@@ -87,3 +87,9 @@ test("the sweep runs only the daily Topics inside their owner's allowance", () =
 	// an owner with no daily Topics in this sweep has no allowance read, and no daily Topic to run either
 	expect(isWithinDailyTopicLimit({ id: "kept", frequency: "daily" }, undefined)).toBe(false)
 })
+
+// an inspection Topic runs Inspections, so the sweep never schedules a Scan for it, whatever its frequency holds
+test("the scheduled topic filter leaves out every inspection Topic", () => {
+	const { sql } = toScheduledTopicQuery(new Date("2026-07-22T12:00:00Z"))
+	expect(sql).toContain('where ("topics"."inspection_kind" is null and (')
+})

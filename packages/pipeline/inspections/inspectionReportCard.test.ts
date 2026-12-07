@@ -1,0 +1,118 @@
+// the report card's score: penalty points by severity, the hot path's and a reopening's multipliers, the density over the
+// lines in units of 10,000 raised to 0.8, which findings count, the dismissed ones, each subject's row, and the findings as the comparison writes them
+import { expect, test } from "bun:test"
+import type { StoredInspectionReportCard } from "@carlnotes/contracts/inspectionReportCards"
+import {
+	countInspectedLines,
+	type GradedInspectionFinding,
+	toInspectionReportCard,
+	toInspectionScore,
+	toWrittenInspectionFindings,
+} from "./inspectionReportCard"
+
+// an open, inspected, medium N+1 query off the hot path, with the fields a test sets
+function toFinding(fields: Partial<GradedInspectionFinding> = {}): GradedInspectionFinding {
+	return {
+		findingType: "nPlusOneQuery",
+		subject: null,
+		severity: "medium",
+		isOnHotPath: false,
+		status: "open",
+		isNotInspected: false,
+		...fields,
+	}
+}
+
+// the report card of a performance inspection over 10,000 lines
+function toReportCard(findings: GradedInspectionFinding[]): StoredInspectionReportCard {
+	return toInspectionReportCard({ inspectionKind: "performance", findings, inspectedLineCount: 10_000, fixedCount: 3 })
+}
+
+test("the score is 100 with no points and falls with the density, rounded down to two decimals", () => {
+	expect(toInspectionScore(0, 10_000)).toBe(100)
+	expect(toInspectionScore(3, 10_000)).toBe(90.48)
+	expect(toInspectionScore(30, 10_000)).toBe(36.78)
+	expect(toInspectionScore(1, 100_000)).toBe(99.47)
+	expect(toInspectionScore(5, 0)).toBe(0)
+})
+
+test("a codebase ten times larger earns about six times the room, not ten", () => {
+	expect(toInspectionScore(30, 100_000)).toBe(85.34)
+	expect(toInspectionScore(30 * 10 ** 0.8, 100_000)).toBe(toInspectionScore(30, 10_000))
+})
+
+test("critical, high, medium, and low cost 20, 8, 3, and 1 points, and the hot path costs half again", () => {
+	expect(toReportCard([toFinding({ severity: "critical" })]).score).toBe(toInspectionScore(20, 10_000))
+	expect(toReportCard([toFinding({ severity: "high" })]).score).toBe(toInspectionScore(8, 10_000))
+	expect(toReportCard([toFinding({ severity: "medium" })]).score).toBe(toInspectionScore(3, 10_000))
+	expect(toReportCard([toFinding({ severity: "low" })]).score).toBe(toInspectionScore(1, 10_000))
+	expect(toReportCard([toFinding({ severity: "critical", isOnHotPath: true })]).score).toBe(
+		toInspectionScore(30, 10_000),
+	)
+})
+
+test("only open and reopened inspected findings count, a reopened one costs half again, and each dismissal shows as dismissed", () => {
+	const reportCard = toReportCard([
+		toFinding({ severity: "high" }),
+		toFinding({ severity: "low", status: "reopened" }),
+		toFinding({ severity: "critical", isNotInspected: true }),
+		toFinding({ severity: "critical", status: "fixed" }),
+		toFinding({ severity: "critical", status: "dismissed" }),
+		toFinding({ severity: "critical", status: "dismissed" }),
+	])
+	expect(reportCard.severityCounts).toEqual({ critical: 0, high: 1, medium: 0, low: 1 })
+	expect(reportCard.score).toBe(toInspectionScore(9.5, 10_000))
+	expect(reportCard.dismissedCount).toBe(2)
+	expect(reportCard.fixedCount).toBe(3)
+})
+
+test("each subject of the kind gets a row, and a finding with no subject counts under its finding type's", () => {
+	const reportCard = toReportCard([
+		toFinding({ severity: "high" }),
+		toFinding({ findingType: "synchronousIoOnHotPath", severity: "critical" }),
+		toFinding({ subject: "memoryAndAllocation", severity: "low" }),
+	])
+	const rowsBySubject = new Map(reportCard.subjects.map((row) => [row.subject, row]))
+	expect([...rowsBySubject.keys()]).toEqual([
+		"databaseQueries",
+		"hotPathIo",
+		"memoryAndAllocation",
+		"frontendRenderingAndBundle",
+		"concurrencyAndJobs",
+	])
+	expect(rowsBySubject.get("databaseQueries")?.severityCounts.high).toBe(1)
+	expect(rowsBySubject.get("hotPathIo")?.score).toBe(toInspectionScore(20, 10_000))
+	expect(rowsBySubject.get("memoryAndAllocation")?.severityCounts.low).toBe(1)
+	expect(rowsBySubject.get("concurrencyAndJobs")?.score).toBe(100)
+})
+
+test("the written findings apply each update's fields and add each insert open, with the defaults of an old report", () => {
+	const writtenFindings = toWrittenInspectionFindings({
+		storedFindings: [{ ...toFinding(), id: "finding-1" }],
+		changes: {
+			updates: [{ id: "finding-1", fields: { status: "fixed", severity: undefined } }],
+			inserts: [
+				{ findingType: "unboundedFanOut", severity: "high", isOnHotPath: true, subject: "concurrencyAndJobs" },
+				{ findingType: "unboundedQuery" },
+			],
+		} as unknown as Parameters<typeof toWrittenInspectionFindings>[0]["changes"],
+	})
+	expect(
+		writtenFindings.map(({ status, severity, isOnHotPath, subject }) => ({ status, severity, isOnHotPath, subject })),
+	).toEqual([
+		{ status: "fixed", severity: "medium", isOnHotPath: false, subject: null },
+		{ status: "open", severity: "high", isOnHotPath: true, subject: "concurrencyAndJobs" },
+		{ status: "open", severity: "medium", isOnHotPath: false, subject: null },
+	])
+})
+
+test("the inspected lines are every snapshot file's lines", () => {
+	expect(
+		countInspectedLines(
+			new Map([
+				["a.ts", "one\ntwo\nthree"],
+				["b.ts", "one"],
+			]),
+		),
+	).toBe(4)
+})

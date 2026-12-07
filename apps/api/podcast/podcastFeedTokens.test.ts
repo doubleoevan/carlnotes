@@ -83,6 +83,7 @@ const toPodcastEpisodeRow = (id: string, episodeNumber: number): PodcastEpisodeR
 	topicId: "topic-1",
 	scanId: `scan-${id}`,
 	status: "published",
+	kind: "scan",
 	title: `Episode ${episodeNumber}`,
 	description: null,
 	season: 2026,

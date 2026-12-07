@@ -42,12 +42,22 @@ export const PLAIN_TOPIC_HEADER_GRID_CLASS = toTopicHeaderGridClass({ hasTags: f
 export const TOPIC_HEADER_AREA_CLASSES = {
 	image: "float-left mr-4 mb-1.5 [grid-area:image] sm:float-none sm:mr-0 sm:mb-0",
 	title: "[grid-area:title] min-w-0",
+	// the feed title's inline controls leave room under the text for the byline
+	feedTitle: "[grid-area:title] min-w-0 sm:-mb-1.5",
 	// on a phone each tag is inline, so the tags that no longer fit beside the image continue under it
 	tags: "[grid-area:tags] mt-0.5 min-w-0 *:mt-1 *:mr-1 sm:mt-0 sm:flex sm:flex-wrap sm:gap-1 sm:*:m-0",
 	bylineRow: "mt-1.5 flex items-center justify-between gap-3 max-sm:clear-left sm:contents",
 	byline: "[grid-area:byline] min-w-0",
 	actions: "[grid-area:actions] shrink-0 sm:self-end",
 }
+
+/**
+ * A row under a topic header's title, such as the repository line, the byline, or the counts. On a phone the row sits
+ * beside the floated image while its one line fits there, and moves under the image whole once it does not, where it
+ * wraps. So the rows move under the image one at a time as the page narrows. The row is a flex box, which avoids the
+ * float as one box, and a row that is already a flex row keeps its own wrap.
+ */
+export const TOPIC_HEADER_ROW_CLASS = "max-sm:flex max-sm:w-max max-sm:max-w-full"
 
 /**
  * The avatar in a profile's or a team's header, at the height of a topic's image on the Topics page: 5rem on a phone

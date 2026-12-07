@@ -3,7 +3,12 @@
 // an owner past the spend cutoff are left as they are, a film marked rendering is ready again or rebuilt whatever its
 // owner spent, and a rebuild swaps only the film it read, while it still shows the image the rebuild drew from
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
-import { restoreConnectionPool, type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import {
+	restoreConnectionPool,
+	type SentQuery,
+	stubConnectionPool,
+	toStoredJson,
+} from "@carlnotes/db/connectionPoolStub"
 import * as monthlyBudgetCutoffs from "@carlnotes/db/monthlyBudgetCutoffs"
 import * as podcastFeedCache from "@carlnotes/db/podcastFeedCache"
 import * as statusReadCaches from "@carlnotes/db/statusReadCaches"
@@ -37,7 +42,7 @@ const PUBLISHED_PODCAST_EPISODE_ROW = [
 	2026,
 	14,
 	"episodes/episode-1/audio.mp3",
-	{},
+	toStoredJson({}),
 	"image-new",
 	"AI Agents",
 	null,
@@ -61,9 +66,9 @@ function stubRebuildReads(
 ): SentQuery[] {
 	const readyFilmRow = [status, "intro.mp4", "chapters.mp4", "sign-off.mp4", "film.mp4", renderedImageHash, 1]
 	return stubConnectionPool(({ text }) => {
-		// the podcast episode read with its film's own image last, then the film read, and no rows for anything else
+		// the Scan podcast episode read with its film's own image, then the film read, and no rows for anything else
 		if (text.includes('from "episodes" inner join "topics"')) {
-			return [[...PUBLISHED_PODCAST_EPISODE_ROW, topicVideoImageHash]]
+			return [[...PUBLISHED_PODCAST_EPISODE_ROW, topicVideoImageHash, "scan", null]]
 		}
 		return text.startsWith('select "status"') ? [readyFilmRow] : []
 	})
@@ -100,7 +105,7 @@ test("a film that plays while its new image is an upload still unchecked is skip
 
 		// the podcast episode read with that upload as its film's own image, then the film read
 		if (text.includes('from "episodes" inner join "topics"')) {
-			return [[...PUBLISHED_PODCAST_EPISODE_ROW, "film-upload"]]
+			return [[...PUBLISHED_PODCAST_EPISODE_ROW, "film-upload", "scan", null]]
 		}
 		return text.startsWith('select "status"') ? [READY_FILM_ROW] : []
 	})
@@ -165,7 +170,9 @@ test("a film marked rendering is rebuilt whatever its owner spent, and its rebui
 		if (text.includes('from "episodes" inner join "topics"')) {
 			podcastEpisodeReadCount += 1
 			const podcastEpisodeImageHash = podcastEpisodeReadCount === 1 ? "image-new" : "image-newer"
-			return [[...PUBLISHED_PODCAST_EPISODE_ROW.slice(0, 8), podcastEpisodeImageHash, "AI Agents", null, null]]
+			return [
+				[...PUBLISHED_PODCAST_EPISODE_ROW.slice(0, 8), podcastEpisodeImageHash, "AI Agents", null, null, "scan", null],
+			]
 		}
 		return text.startsWith('select "status"') ? [renderingFilmRow] : []
 	})
@@ -208,7 +215,7 @@ test("a rebuild swaps only a film that still has the chapters part it read", asy
 	const readyFilmRow = ["ready", "intro.mp4", "chapters-v2.mp4", "sign-off.mp4", "film.mp4", "image-old", 2]
 	const sentQueries = stubConnectionPool(({ text }) => {
 		if (text.includes('from "episodes" inner join "topics"')) {
-			return [[...PUBLISHED_PODCAST_EPISODE_ROW, null]]
+			return [[...PUBLISHED_PODCAST_EPISODE_ROW, null, "scan", null]]
 		}
 		return text.startsWith('select "status"') ? [readyFilmRow] : []
 	})
@@ -328,7 +335,7 @@ test.each(["matching", "replaced", "changed-poster", "legacy"] as const)(
 		const row = [scenario === "legacy" ? "rendering" : "ready", null, chaptersKey, null, "old.mp4", "image-old", 4]
 		const queries = stubConnectionPool(({ text }) => {
 			if (text.includes('from "episodes" inner join "topics"')) {
-				return [[...PUBLISHED_PODCAST_EPISODE_ROW, null]]
+				return [[...PUBLISHED_PODCAST_EPISODE_ROW, null, "scan", null]]
 			}
 			if (text.includes("for share") && text.includes('from "episode_chapters"')) {
 				return [[0, "resource"]]

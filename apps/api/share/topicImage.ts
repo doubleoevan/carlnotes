@@ -1,5 +1,5 @@
 // the link-preview card a pasted Topic url renders as
-import type { Visibility } from "@carlnotes/contracts/enums"
+import type { InspectionKind, Visibility } from "@carlnotes/contracts/enums"
 import { toCountLabel } from "@carlnotes/contracts/text"
 import type { CardElement } from "@carlnotes/pipeline/cardElementPng"
 import { toTopicImageOriginalKey } from "@carlnotes/pipeline/topicImages/topicImageFiles"
@@ -31,6 +31,8 @@ export type TopicPreview = {
 	ownerAvatar: PublishedAvatar
 	keptCount: number
 	sourceCount: number
+	// the inspection Topic's kind, or null for a Topic that runs Scans. it decides when a public topic's page is indexed
+	inspectionKind: InspectionKind | null
 	// the content hash of the topic's image, null until it has one. the card draws the image across its top
 	imageHash: string | null
 	// the topic page's description. a public topic uses its last scan summary, prompt, or name,

@@ -11,7 +11,7 @@ import {
 	toTopicMemoryPageNumber,
 } from "@carlnotes/contracts/topicMemories"
 import { TOPIC_MEMORY_GROUP_CANDIDATE_LIMIT, toMostPreciseTopicMemoryDate } from "@carlnotes/contracts/topicMemoryWork"
-import { and, eq, ne, or, type SQL, sql } from "drizzle-orm"
+import { type AnyColumn, and, eq, ne, or, type SQL, sql } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
 import { toActivatedScanFilter, toPlatformAdminFilter, toTopicRoleFilter } from "./contentFilters"
 import { db } from "./index"
@@ -23,28 +23,37 @@ import { topics } from "./schema/topics"
 import { groupTopicMemories, preferTopicMemoryRepresentative } from "./topicMemoryGroups"
 import { gatedTopicColumns, toTopicAccessFilter } from "./topicPermissions"
 
-// the rater leads the team that owns the rated Topic
-const raterLeadsOwningTeam = sql`exists (
+/**
+ * Returns whether a rater may still rate the rated Topic's notes: the Topic's owner, or a leader of the owning team while
+ * the owner is an active member of it. The SQL form of canRateTopicMemories, for a Journal's topic memories and an
+ * inspection Topic's field notes.
+ */
+export function toRaterCanRate(ratedTopicId: AnyColumn, raterUserId: AnyColumn): SQL<boolean> {
+	// the rater leads the team that owns the rated Topic
+	const raterLeadsOwningTeam = sql`exists (
 	select 1 from ${teamMembers} as rater_membership
 	where rater_membership.team_id = rated_topic.team_id
-	and rater_membership.user_id = ${topicMemoryFeedback.userId}
+	and rater_membership.user_id = ${raterUserId}
 	and rater_membership.is_active and rater_membership.role = 'leader'
 )`
 
-// the rated Topic's owner is an active member of that team
-const ownerIsOnOwningTeam = sql`exists (
+	// the rated Topic's owner is an active member of that team
+	const ownerIsOnOwningTeam = sql`exists (
 	select 1 from ${teamMembers} as owner_membership
 	where owner_membership.team_id = rated_topic.team_id
 	and owner_membership.user_id = rated_topic.owner_id and owner_membership.is_active
 )`
 
-// a rating counts only while its rater may still rate: the Topic's owner, or a leader of the owning team while the
-// owner is an active member of it. the SQL form of canRateTopicMemories
-export const topicMemoryRaterCanRate = sql<boolean>`exists (
+	// the rater owns the rated Topic, or leads the team that owns it while its owner is still on that team
+	return sql<boolean>`exists (
 	select 1 from ${topics} as rated_topic
-	where rated_topic.id = ${topicMemories.topicId}
-	and (rated_topic.owner_id = ${topicMemoryFeedback.userId} or (${raterLeadsOwningTeam} and ${ownerIsOnOwningTeam}))
+	where rated_topic.id = ${ratedTopicId}
+	and (rated_topic.owner_id = ${raterUserId} or (${raterLeadsOwningTeam} and ${ownerIsOnOwningTeam}))
 )`
+}
+
+// a rating counts only while its rater may still rate
+export const topicMemoryRaterCanRate = toRaterCanRate(topicMemories.topicId, topicMemoryFeedback.userId)
 
 // the latest correction wins if several raters have supplied notes
 export const topicMemoryCorrection = sql<string | null>`(
@@ -108,7 +117,10 @@ export async function loadTopicMemoriesPage({
 	return toTopicMemoryPage(rows, page)
 }
 
-/** Reads the Topic, count and page in the same snapshot as the private membership check. */
+/**
+ * Reads the Topic, count and page in the same snapshot as the private membership check. The Topic's inspection kind
+ * says whether its Journal is an inspection Topic's Binder instead.
+ */
 export async function loadMemberTopicMemoriesPage({
 	topicId,
 	userId,
@@ -117,13 +129,16 @@ export async function loadMemberTopicMemoriesPage({
 	topicId: string
 	userId: string | null
 	page: number
-}): Promise<{ topic: Pick<typeof topics.$inferSelect, keyof typeof gatedTopicColumns>; page: JournalPage } | null> {
+}): Promise<{
+	topic: Pick<typeof topics.$inferSelect, keyof typeof gatedTopicColumns | "inspectionKind">
+	page: JournalPage
+} | null> {
 	// anchor the count and page to the permitted Topic so an empty page is distinct from a denied read
 	const entries = selectTopicMemoryRows({ topicId, userId }).as("journal_entries")
 	const canReadPrivateTopic = userId ? toTopicRoleFilter(userId) : undefined
 	const rows = await db
 		.select({
-			topic: gatedTopicColumns,
+			topic: { ...gatedTopicColumns, inspectionKind: topics.inspectionKind },
 			entry: {
 				id: entries.id,
 				text: entries.text,

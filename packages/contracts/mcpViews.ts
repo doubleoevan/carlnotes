@@ -133,12 +133,14 @@ export type McpViewData = {
 	topicMemories?: McpViewTopicMemories
 }
 
-// the Journal view shows public-facing text and pages through the same read-only tool
+// the Journal view shows public-facing text and pages through the same read-only tool. an inspection Topic's Journal is
+// its Binder of field notes, which the view titles as such. absent from an api older than the field
 export type McpViewTopicMemories = {
 	topicId: string
 	pageNumber: number
 	pageCount: number
 	items: Pick<TopicMemory, "id" | "text">[]
+	isInspectionTopic?: boolean
 }
 
 // what the note MCP view reads of a read_notes or save_note result: the page's notes, and the note it opened with its

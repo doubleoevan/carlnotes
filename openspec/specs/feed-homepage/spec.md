@@ -230,10 +230,13 @@ Redis is unreachable the ids SHALL load from Postgres on each request.
 The search bar's topic matches SHALL come from `GET /api/topics/search?q=`, requested with the same debounce and the
 same two-character minimum as the user and team searches, limited to five matches ordered by the shortest name first.
 The route SHALL apply the `topic:view` rules in SQL, so a Topic the user has a role on, a public Topic with at least the
-minimum shown findings, the user's own public Topic at any size, and an invite Topic the user is invited to or
-subscribed to match, and a private Topic the user has no role on never does. A visitor SHALL match public Topics with at
-least the minimum shown findings alone. The rules SHALL apply before the limit, so the five matches are the first five
-the user may see. Finding matches SHALL keep coming from the loaded home feed.
+minimum shown findings, a public inspection Topic with a published Podcast Episode, the user's own public Topic at any
+size, and an invite Topic the user is invited to or subscribed to match, and a private Topic the user has no role on
+never does. A visitor SHALL match public Topics with at least the minimum shown findings and public inspection Topics
+with a published Podcast Episode alone. An inspection Topic never holds a Finding, so the published Podcast Episode
+SHALL take the minimum's place for it, as the `topic-publishing` capability states. The rules SHALL apply before the
+limit, so the five matches are the first five the user may see. Finding matches SHALL keep coming from the loaded home
+feed.
 
 #### Scenario: A public topic off the home feed is found
 
@@ -259,6 +262,18 @@ the user may see. Finding matches SHALL keep coming from the loaded home feed.
 
 - **WHEN** six private Topics and one public Topic share a name prefix a visitor types
 - **THEN** the public Topic is in the matches
+
+#### Scenario: A public inspection Topic is found once its Podcast Episode has published
+
+- **GIVEN** a public inspection Topic that holds no Findings and has a published Podcast Episode
+- **WHEN** a visitor types the Topic's name
+- **THEN** the Topic is in the matches
+
+#### Scenario: A public inspection Topic with no Podcast Episode appears for its owner alone
+
+- **GIVEN** a public inspection Topic whose first Inspection's Podcast Episode has not published
+- **WHEN** its owner and a visitor each type its name
+- **THEN** the owner sees the Topic and the visitor does not
 
 ### Requirement: A visitor's hero opens the topic tutorial video beside its headline
 The hero SHALL show YouTube's red play button right after the headline "He already read it. All of it.", in the

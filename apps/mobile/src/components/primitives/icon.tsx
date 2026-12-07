@@ -9,13 +9,15 @@ import { TextClassContext } from "./text"
 // an icon's props, the Lucide icon to draw and Lucide's own props
 type IconProps = LucideProps & { as: LucideIcon }
 
-// preserve Lucide's outline unless a caller supplies a fill, with size and color from the className
+// preserve Lucide's outline unless a caller supplies a fill. the className's width is Lucide's size, and its height and
+// color pass as they are, so an icon on a grid wider than Lucide's square keeps its own height
 const ClassNameIcon = withUniwind(
 	({ as: IconComponent, color, fill = "none", ...props }: IconProps) => (
 		<IconComponent {...props} color={color} fill={fill === "currentColor" ? color : fill} />
 	),
 	{
 		size: { fromClassName: "className", styleProperty: "width" },
+		height: { fromClassName: "className", styleProperty: "height" },
 		color: { fromClassName: "className", styleProperty: "color" },
 	},
 )

@@ -3,7 +3,7 @@ import { assertFetchedSourceCapacity } from "@carlnotes/db/topicSourceCapacity"
 // the topic source tools: adding and removing a source, and what one more source costs
 
 import type { frequencies } from "@carlnotes/contracts/enums"
-import { SCAN_COST_CENTS, toMeanScanCents } from "@carlnotes/contracts/plans"
+import { SCAN_COST_CENTS, toMeanCostCents } from "@carlnotes/contracts/plans"
 import { DEFAULT_SOURCES, toCustomSourceOption, toSourceSummary, toSourceValue } from "@carlnotes/contracts/sources"
 import type { AddTopicSourcePayload } from "@carlnotes/contracts/topicPayloads"
 import { MAX_TOPIC_SOURCES } from "@carlnotes/contracts/topics"
@@ -11,11 +11,11 @@ import { db } from "@carlnotes/db"
 import { loadRecentScanCostDollars } from "@carlnotes/db/monthlyBudgetCutoffs"
 import { scans } from "@carlnotes/db/schema/scans"
 import { sources, topics } from "@carlnotes/db/schema/topics"
+import { clearVisitorTopicCaches } from "@carlnotes/db/topicFeedCaches"
 import { EXA_COST_PER_SEARCH, X_COST_PER_READ } from "@carlnotes/models/budget"
 import { trackEvent } from "@carlnotes/server/analytics"
 import { and, count, eq, isNull } from "drizzle-orm"
 import type { AnalyticsProperties } from "../currentUser"
-import { clearVisitorTopicCaches } from "../topic/feedCaches"
 import type { PromptVersionOrigin } from "../topic/promptVersions"
 import {
 	type NewTopicSource,
@@ -80,8 +80,8 @@ export async function addTopicSource({
 	origin: PromptVersionOrigin
 	analyticsProperties?: AnalyticsProperties
 }): Promise<AddTopicSourceResult> {
-	// ask the gate whether the user may edit the topic
-	const editableTopic = await loadEditableTopic(userId, topicId)
+	// ask the gate whether the user may edit the topic, and refuse an inspection Topic, which has no Sources
+	const editableTopic = await loadEditableTopic(userId, topicId, { isScanEdit: true })
 	if (editableTopic.status !== "ok") {
 		return editableTopic
 	}
@@ -177,8 +177,8 @@ export async function removeTopicSource({
 	origin: PromptVersionOrigin
 	analyticsProperties?: AnalyticsProperties
 }): Promise<RemoveTopicSourceResult> {
-	// ask the gate whether the user may edit the topic
-	const editableTopic = await loadEditableTopic(userId, topicId)
+	// ask the gate whether the user may edit the topic, and refuse an inspection Topic, which has no Sources
+	const editableTopic = await loadEditableTopic(userId, topicId, { isScanEdit: true })
 	if (editableTopic.status !== "ok") {
 		return editableTopic
 	}
@@ -318,7 +318,7 @@ export function toTopicSourceCostDelta({
 	frequency: (typeof frequencies)[number]
 }): TopicSourceCostDelta {
 	// split the topic's mean scan cost across its ready sources, or the average scan cost across the fallback count
-	const meanScanCents = toMeanScanCents(recentScanCostDollars)
+	const meanScanCents = toMeanCostCents(recentScanCostDollars)
 	const perTopicSourceCents =
 		meanScanCents === null
 			? SCAN_COST_CENTS / FALLBACK_SOURCE_COUNT

@@ -1,0 +1,205 @@
+// the Fix Prompt routes over a stubbed pool and stubbed finding reads: a member reads each format assembled from the
+// finding with nothing written, the export of the list's statuses, the access check and the gate, a missing finding, a
+// status the list does not offer, and a visitor
+import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
+import { fixPromptExportResponse, fixPromptResponse } from "@carlnotes/contracts/fixPrompts"
+import type { InspectionFinding } from "@carlnotes/contracts/inspections"
+import * as dbAuthorization from "@carlnotes/db/authorization"
+import {
+	restoreConnectionPool,
+	type SentQuery,
+	stubConnectionPool,
+	toStoredText,
+} from "@carlnotes/db/connectionPoolStub"
+import * as fixPromptModelRecommendations from "@carlnotes/db/fixPromptModelRecommendations"
+import type { topics } from "@carlnotes/db/schema/topics"
+import { Hono } from "hono"
+import type { AppEnv } from "../currentUser"
+import { toSignedInApp } from "../testSession"
+import * as accessibleFindings from "../topic/accessibleFindings"
+import { UNTRUSTED_DATA_PARAGRAPH } from "./assembleFixPrompt"
+import { fixPromptRoute } from "./fixPromptRoute"
+import * as inspectionFindingsRead from "./inspectionFindingsRead"
+
+// the commit of the Inspection that last saw the finding, and its subject
+const LAST_SEEN_COMMIT_SHA = "1f9e8d7c6b5a"
+const LAST_SEEN_COMMIT_SUBJECT = "Load the cart once"
+
+// the finding as the page read returns it
+const FINDING: InspectionFinding = {
+	id: "finding-1",
+	findingType: "nPlusOneQuery",
+	filePath: "src/orders.ts",
+	symbolName: "OrderService.listOrders",
+	startLine: 40,
+	endLine: 60,
+	focusLine: 52,
+	mechanism: "Each order on the page loads its customer with its own select.",
+	fix: "Load every customer of the page in one select.",
+	impact: "high",
+	status: "open",
+	issueDismissalReason: null,
+	note: null,
+	isNotInspected: false,
+	isNew: false,
+	lastSeenCommitSha: LAST_SEEN_COMMIT_SHA,
+	lastSeenCommitSubject: LAST_SEEN_COMMIT_SUBJECT,
+	lastSeenAt: "2026-12-01T00:00:00.000Z",
+	permalink: "https://github.com/acme/shop/blob/1f9e8d7c6b5a/src/orders.ts#L45-L59",
+	title: "One select per order",
+}
+
+// the model line the table holds
+const MODEL_LINE = { codingAgent: "Claude Code", modelName: "Fable 5.2", modelEffortName: "high", note: null }
+
+// a public inspection Topic, which a user named outsider may not view
+const INSPECTION_TOPIC = { id: "topic-1", ownerId: "owner-1", visibility: "public", inspectionKind: "performance" }
+
+// the path of the read, and of the export of the open and reopened issues
+const FIX_PROMPT_PATH = "/topics/topic-1/inspection-findings/finding-1/fix-prompt"
+const FIX_PROMPT_EXPORT_PATH = "/topics/topic-1/fix-prompt?statuses=open,reopened"
+
+// the finding the read returns, null for none, and the queries the pool was sent
+let finding: InspectionFinding | null
+let sentQueries: SentQuery[]
+
+// a finding with a fix sketch, a member who may read Fix Prompts, and the model line
+beforeEach(() => {
+	finding = FINDING
+	const fixSketchRow = [toStoredText("const customers = await loadCustomers(customerIds)"), "small"]
+	sentQueries = stubConnectionPool(({ text }) => (text.startsWith('select "fix_sketch"') ? [fixSketchRow] : []))
+
+	// the Topic, which an outsider may not view, and the gate, which only the member passes
+	spyOn(accessibleFindings, "loadViewableTopic").mockImplementation(async (userId) =>
+		userId === "outsider" ? null : (INSPECTION_TOPIC as typeof topics.$inferSelect),
+	)
+	spyOn(dbAuthorization, "isAllowed").mockImplementation(
+		async (userId, capability) => userId === "member-1" && capability === "fixPrompt:read",
+	)
+
+	// the finding reads and the model lines
+	spyOn(inspectionFindingsRead, "readInspectionFinding").mockImplementation(async () => finding)
+	spyOn(inspectionFindingsRead, "readFixPromptFindings").mockResolvedValue([
+		{ finding: FINDING, fixSketch: "const customers = await loadCustomers(customerIds)", fixEffort: "small" },
+		{
+			finding: { ...FINDING, id: "finding-2", title: "Every cart line priced alone" },
+			fixSketch: null,
+			fixEffort: "medium",
+		},
+	])
+	spyOn(fixPromptModelRecommendations, "loadFixPromptModelLines").mockResolvedValue([MODEL_LINE])
+})
+
+// put the pool and the spies back
+afterEach(() => {
+	restoreConnectionPool()
+	mock.restore()
+})
+
+// a read of the Fix Prompt, or of another path, as a user, and its status and body
+async function requestFixPrompt(userId: string, path = FIX_PROMPT_PATH): Promise<[number, unknown]> {
+	const response = await toSignedInApp(fixPromptRoute, userId).request(path)
+	return [response.status, await response.json()]
+}
+
+test("a member reads each format from the finding at its last seen commit with its fix effort's lines, and nothing is written", async () => {
+	// the commit, its subject, both formats, and the model line
+	const [status, body] = await requestFixPrompt("member-1")
+	expect(status).toBe(200)
+	const fixPrompt = fixPromptResponse.parse(body)
+	expect(fixPrompt.commitSha).toBe(LAST_SEEN_COMMIT_SHA)
+	expect(fixPrompt.commitSubject).toBe(LAST_SEEN_COMMIT_SUBJECT)
+	expect(fixPrompt.formats.map(({ format }) => format)).toEqual(["agentPrompt", "githubIssue"])
+	expect(fixPrompt.modelLines).toEqual([MODEL_LINE])
+	expect(fixPromptModelRecommendations.loadFixPromptModelLines).toHaveBeenCalledWith({
+		inspectionKind: "performance",
+		caseName: "default",
+		fixEffort: "small",
+	})
+
+	// each format opens with the untrusted data paragraph and holds the finding's words, its link, and its sketch
+	for (const { text } of fixPrompt.formats) {
+		expect(text.startsWith(UNTRUSTED_DATA_PARAGRAPH)).toBe(true)
+		for (const findingText of [FINDING.mechanism, FINDING.fix, FINDING.permalink, LAST_SEEN_COMMIT_SHA]) {
+			expect(text).toContain(findingText)
+		}
+		expect(text).toContain("```typescript\nconst customers = await loadCustomers(customerIds)\n```")
+	}
+
+	// the read sent selects alone
+	expect(sentQueries.every(({ text }) => text.startsWith("select"))).toBe(true)
+})
+
+test("a member of no team the Topic belongs to gets a 403, and an outsider gets a 404", async () => {
+	expect((await requestFixPrompt("subscriber-1"))[0]).toBe(403)
+	expect(await requestFixPrompt("outsider")).toEqual([404, { error: "not found" }])
+})
+
+test("a finding the Topic does not hold gets a 404", async () => {
+	finding = null
+	expect(await requestFixPrompt("member-1")).toEqual([404, { error: "not found" }])
+})
+
+test("a visitor is refused before any read", async () => {
+	const response = await new Hono<AppEnv>().route("/", fixPromptRoute).request(FIX_PROMPT_PATH)
+	expect(response.status).toBe(401)
+	expect(sentQueries).toEqual([])
+})
+
+test("a member reads the export of the list's statuses as one agent prompt in the read's order with its hardest issue's lines", async () => {
+	// both issues in order with the model line
+	const [status, body] = await requestFixPrompt("member-1", FIX_PROMPT_EXPORT_PATH)
+	expect(status).toBe(200)
+	const fixPromptExport = fixPromptExportResponse.parse(body)
+	expect(fixPromptExport.issueCount).toBe(2)
+	expect(fixPromptExport.modelLines).toEqual([MODEL_LINE])
+	expect(fixPromptModelRecommendations.loadFixPromptModelLines).toHaveBeenCalledWith({
+		inspectionKind: "performance",
+		caseName: "default",
+		fixEffort: "medium",
+	})
+	const { text } = fixPromptExport
+	expect(text.startsWith(UNTRUSTED_DATA_PARAGRAPH)).toBe(true)
+	expect(text.indexOf("## Issue 1: One select per order")).toBeLessThan(
+		text.indexOf("## Issue 2: Every cart line priced alone"),
+	)
+
+	// the read asked for the list's statuses within the export's limit, and sent selects alone
+	expect(inspectionFindingsRead.readFixPromptFindings).toHaveBeenCalledWith({
+		topicId: "topic-1",
+		userId: "member-1",
+		statuses: ["open", "reopened"],
+		isInspected: false,
+		limit: 500,
+	})
+	expect(sentQueries.every(({ text: queryText }) => queryText.startsWith("select"))).toBe(true)
+})
+
+test("a report card row's Fix all exports one subject's inspected open issues in severity order, and an unknown subject gets a 400", async () => {
+	// the read asked for the row's subject in severity order, only the findings the latest Inspection read
+	const subjectPath =
+		"/topics/topic-1/fix-prompt?statuses=reopened,open&subject=databaseQueries&order=severity&isInspected=true"
+	expect((await requestFixPrompt("member-1", subjectPath))[0]).toBe(200)
+	expect(inspectionFindingsRead.readFixPromptFindings).toHaveBeenCalledWith({
+		topicId: "topic-1",
+		userId: "member-1",
+		statuses: ["reopened", "open"],
+		subject: "databaseQueries",
+		order: "severity",
+		isInspected: true,
+		limit: 500,
+	})
+
+	// a subject or an order the export does not know
+	expect((await requestFixPrompt("member-1", "/topics/topic-1/fix-prompt?subject=dropTables"))[0]).toBe(400)
+	expect((await requestFixPrompt("member-1", "/topics/topic-1/fix-prompt?order=newest"))[0]).toBe(400)
+	expect((await requestFixPrompt("member-1", "/topics/topic-1/fix-prompt?isInspected=yes"))[0]).toBe(400)
+})
+
+test("the export refuses as the read does, and a status the list does not offer gets a 400", async () => {
+	expect((await requestFixPrompt("subscriber-1", FIX_PROMPT_EXPORT_PATH))[0]).toBe(403)
+	expect(await requestFixPrompt("outsider", FIX_PROMPT_EXPORT_PATH)).toEqual([404, { error: "not found" }])
+	expect((await requestFixPrompt("member-1", "/topics/topic-1/fix-prompt?statuses=closed"))[0]).toBe(400)
+	const visitorResponse = await new Hono<AppEnv>().route("/", fixPromptRoute).request(FIX_PROMPT_EXPORT_PATH)
+	expect(visitorResponse.status).toBe(401)
+})

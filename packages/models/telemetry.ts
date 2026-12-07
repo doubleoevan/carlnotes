@@ -78,6 +78,8 @@ export type PodcastEpisodeRecordingTrace = {
 	podcastEpisodeId: string
 	topicId: string
 	scanId: string | null
+	// the Inspection that recorded an inspection podcast episode, which groups its trace
+	inspectionId?: string | null
 	speechTier: string
 	chapterAttemptCounts: number[]
 	// the seconds from the row's creation to its publish

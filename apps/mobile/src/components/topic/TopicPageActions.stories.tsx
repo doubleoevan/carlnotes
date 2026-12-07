@@ -1,3 +1,4 @@
+import { INSPECTION_STORY_TOPIC_FIELDS } from "@carlnotes/core/lib/inspectionTopicPageStories"
 import type { Meta, StoryObj } from "@storybook/react-native"
 import { TopicActionBar } from "./TopicPageActions"
 import { STORY_TOPIC_PAGE } from "./topicPageStories"
@@ -14,4 +15,9 @@ type Story = StoryObj<typeof meta>
 export const Owner: Story = {}
 export const Reader: Story = {
 	args: { topic: { ...STORY_TOPIC_PAGE, isTopicOwner: false, manualScansRemaining: null } },
+}
+
+// an inspection Topic's owner, with Inspect in Brew's place, whose Delete confirm counts its findings and inspections
+export const InspectionTopicOwner: Story = {
+	args: { topic: { ...STORY_TOPIC_PAGE, ...INSPECTION_STORY_TOPIC_FIELDS, canStartInspection: true } },
 }

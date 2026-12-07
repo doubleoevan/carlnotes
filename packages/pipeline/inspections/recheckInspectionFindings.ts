@@ -1,0 +1,263 @@
+// an Inspection's rechecks, after the finding pass and before the comparison: each stored finding that the pass did not
+// report is checked again at the commit. a file the commit's tree no longer holds, or a file that no longer holds the
+// symbol name's last segment, is absent with no call. a file in the tree but not in the snapshot is not rechecked. any
+// other finding, and every `<module>` finding, gets one schema-locked call with no tools, fixed unverified findings
+// first, under what the architecture read left of the limit they share. the call also checks the stored severity and
+// hot path flag. each result is stored on the checkpoint, so a retry repeats no call
+import type { InspectionKind } from "@carlnotes/contracts/enums"
+import {
+	INSPECTION_KIND_NAMES,
+	type InspectionFindingSeverity,
+	type InspectionFindingStatus,
+	type InspectionFindingType,
+	inspectionFindingSeverities,
+	MODULE_SYMBOL_NAME,
+} from "@carlnotes/contracts/inspections"
+import { db } from "@carlnotes/db"
+import { inspectionFindings } from "@carlnotes/db/schema/inspections"
+import { type BuiltPrompt, fetchPromptTemplate } from "@carlnotes/models/prompts/fetch"
+import { loadPromptFragment } from "@carlnotes/models/prompts/fragment"
+import { writePrompt } from "@carlnotes/models/prompts/write"
+import { reportError } from "@carlnotes/server/monitoring"
+import { and, eq, inArray } from "drizzle-orm"
+import { z } from "zod"
+import type { InspectionCheckpointStore, InspectionRecheckResult, InspectionRechecks } from "./inspectionCheckpoint"
+import { toArchitectureAndRecheckLimitCents } from "./inspectionCost"
+import {
+	holdsSymbolName,
+	matchStoredInspectionFindings,
+	readSymbolLines,
+	type SymbolLines,
+} from "./inspectionFindingFingerprint"
+import type { RepositoryTreeEntry } from "./repositoryReader"
+import { sendSchemaLockedInspectionCall } from "./schemaLockedInspectionCall"
+import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
+
+// the stored statuses a recheck can change. a fixed or dismissed finding that is not reported stays as it is
+const RECHECKED_STATUSES = new Set<InspectionFindingStatus>(["fixedUnverified", "open", "reopened"])
+
+// a recheck's output
+const recheckOutput = z.strictObject({
+	mechanismStatus: z.enum(["present", "absent"]),
+	severity: z.enum(inspectionFindingSeverities),
+	isOnHotPath: z.boolean(),
+})
+
+// a stored finding as the recheck reads it
+export type RecheckableInspectionFinding = {
+	id: string
+	fingerprint: string
+	status: InspectionFindingStatus
+	// where the finding is, what it is, the mechanism the recheck looks for, and the severity and hot path flag it checks
+	filePath: string
+	symbolName: string
+	findingType: InspectionFindingType
+	startLine: number
+	endLine: number
+	mechanism: string
+	// the severity and hot path flag the recheck checks
+	severity: InspectionFindingSeverity
+	isOnHotPath: boolean
+}
+
+// what the rechecks read: the commit's snapshot and tree, the Topic's stored findings, and the checkpoint
+export type RecheckInspectionFindingsOptions = {
+	signal?: AbortSignal
+	reservedCents: number
+	inspectionKind: InspectionKind
+	litellmApiKey?: string
+	snapshotFiles: Map<string, string>
+	treeEntries: RepositoryTreeEntry[]
+	storedFindings: RecheckableInspectionFinding[]
+	checkpointStore: InspectionCheckpointStore
+}
+
+/**
+ * Rechecks each stored finding that the finding pass did not report, and returns every result by the stored finding's
+ * id, those of an earlier attempt among them. At the limit the calls stop, and the findings left keep their status.
+ */
+export async function recheckInspectionFindings({
+	inspectionKind,
+	litellmApiKey,
+	snapshotFiles,
+	treeEntries,
+	storedFindings,
+	checkpointStore,
+	signal,
+	reservedCents,
+}: RecheckInspectionFindingsOptions): Promise<Record<string, InspectionRecheckResult>> {
+	// the checkpoint holds the pass's reports and the limit that the architecture read shares with the rechecks
+	const checkpoint = await checkpointStore.read()
+	if (!checkpoint?.architecture) {
+		throw new Error("the rechecks need the finding pass's checkpoint with its architecture read")
+	}
+	const { sharedLimitDollars, dollars: architectureDollars } = checkpoint.architecture
+	let rechecks: InspectionRechecks = checkpoint.rechecks ?? {
+		limitDollars: Math.max(0, sharedLimitDollars - architectureDollars),
+		spentDollars: 0,
+		results: {},
+	}
+
+	// Never restore a larger recheck allowance than the current reservation supports.
+	const spentCents = Math.ceil(checkpoint.pass.spentDollars * 100)
+	const limit = toArchitectureAndRecheckLimitCents({ inspectionKind, reservedCents, spentCents }) / 100
+	rechecks = {
+		...rechecks,
+		limitDollars: Math.max(
+			0,
+			Math.min(rechecks.limitDollars, Math.min(limit, sharedLimitDollars) - architectureDollars),
+		),
+	}
+
+	// the stored findings to recheck, fixed unverified ones first, with no result stored by an earlier attempt
+	const reports = checkpoint.pass.findings
+	const findings = toRecheckedFindings({ storedFindings, reports, results: rechecks.results })
+	const treePaths = new Set(treeEntries.map((treeEntry) => treeEntry.path))
+	let hasUnsavedResult = false
+	for (const finding of findings) {
+		signal?.throwIfAborted()
+		// a gone file, or a file with no line that names the symbol, is absent with no call
+		const fileText = snapshotFiles.get(finding.filePath)
+		if (!treePaths.has(finding.filePath) || (fileText !== undefined && !holdsFindingSymbol(fileText, finding))) {
+			rechecks = toRechecksWithResult(rechecks, finding.id, { mechanismStatus: "absent", isCut: false })
+			hasUnsavedResult = true
+			continue
+		}
+
+		// a file the snapshot does not hold is not rechecked, and no call is made at the limit
+		if (fileText === undefined || rechecks.spentDollars >= rechecks.limitDollars) {
+			continue
+		}
+
+		// one call over the symbol's current lines
+		const symbolLines = readSymbolLines({ fileText, ...finding })
+		const { prompt } = await buildFindingRecheckPrompt({ inspectionKind, finding, symbolLines })
+		const call = await sendSchemaLockedInspectionCall({
+			inspectionKind,
+			litellmApiKey,
+			prompt,
+			outputSchema: recheckOutput,
+			signal,
+		})
+		rechecks = { ...rechecks, spentDollars: rechecks.spentDollars + call.dollars }
+
+		// a refused or unreadable recheck stores no result, so the finding keeps its status
+		if (call.output) {
+			const result = { ...call.output, isCut: symbolLines.isCut }
+			rechecks = toRechecksWithResult(rechecks, finding.id, result)
+		} else {
+			reportError(new Error(`a recheck returned no result: ${call.stopReason}`), "inspection")
+		}
+
+		// the call's cost is charged with the write, and the results before it are saved with it
+		await checkpointStore.write({ ...checkpoint, rechecks }, call.dollars)
+		hasUnsavedResult = false
+	}
+
+	// the results made with no call since the last write
+	if (hasUnsavedResult) {
+		await checkpointStore.write({ ...checkpoint, rechecks }, 0)
+	}
+	return rechecks.results
+}
+
+/**
+ * Returns a Topic's stored findings in a status a recheck can change, oldest first.
+ */
+export function loadRecheckableInspectionFindings(topicId: string): Promise<RecheckableInspectionFinding[]> {
+	return db
+		.select({
+			id: inspectionFindings.id,
+			fingerprint: inspectionFindings.fingerprint,
+			status: inspectionFindings.status,
+			filePath: inspectionFindings.filePath,
+			symbolName: inspectionFindings.symbolName,
+			findingType: inspectionFindings.findingType,
+			startLine: inspectionFindings.startLine,
+			endLine: inspectionFindings.endLine,
+			mechanism: inspectionFindings.mechanism,
+			severity: inspectionFindings.severity,
+			isOnHotPath: inspectionFindings.isOnHotPath,
+		})
+		.from(inspectionFindings)
+		.where(and(eq(inspectionFindings.topicId, topicId), inArray(inspectionFindings.status, [...RECHECKED_STATUSES])))
+		.orderBy(inspectionFindings.createdAt)
+}
+
+/**
+ * Builds a recheck's prompt, with the stored finding and the symbol's current lines fenced.
+ */
+export async function buildFindingRecheckPrompt({
+	inspectionKind,
+	finding,
+	symbolLines,
+}: {
+	inspectionKind: InspectionKind
+	finding: Pick<
+		RecheckableInspectionFinding,
+		"filePath" | "symbolName" | "findingType" | "mechanism" | "severity" | "isOnHotPath"
+	>
+	symbolLines: SymbolLines
+}): Promise<BuiltPrompt> {
+	// the finding's fields, one a line, and the current lines with their line numbers
+	const { filePath, symbolName, findingType, mechanism, severity, isOnHotPath } = finding
+	const findingText = [
+		`file: ${filePath}`,
+		`symbol: ${symbolName}`,
+		`type: ${findingType}`,
+		`mechanism: ${mechanism}`,
+		`severity: ${severity}`,
+		`isOnHotPath: ${isOnHotPath}`,
+	]
+	const [{ template, name, registryPrompt }, inspectionHotPathBlock] = await Promise.all([
+		fetchPromptTemplate("inspection-finding-recheck"),
+		loadPromptFragment("inspection-hot-path"),
+	])
+	const untrustedValues = { finding: findingText.join("\n"), symbolLines: symbolLines.text || "none" }
+	const prompt = writePrompt(template, untrustedValues, {
+		inspectionHotPathBlock,
+		inspectionKindName: INSPECTION_KIND_NAMES[inspectionKind],
+	})
+	return { prompt, name, registryPrompt }
+}
+
+// the stored findings the pass did not report, in a status a recheck can change, that have no stored result, fixed
+// unverified ones first
+function toRecheckedFindings({
+	storedFindings,
+	reports,
+	results,
+}: {
+	storedFindings: RecheckableInspectionFinding[]
+	reports: VerifiedInspectionFinding[]
+	results: Record<string, InspectionRecheckResult>
+}): RecheckableInspectionFinding[] {
+	// the fingerprints the pass reported, with each report matched to a stored row
+	const matchedReports = matchStoredInspectionFindings({ storedFindings, reports })
+	const reportedFingerprints = new Set(matchedReports.map((report) => report.fingerprint))
+
+	// the findings left to recheck, in a stable order with fixed unverified ones first
+	const rechecked = storedFindings.filter(
+		(finding) =>
+			RECHECKED_STATUSES.has(finding.status) && !reportedFingerprints.has(finding.fingerprint) && !results[finding.id],
+	)
+	const isFixedUnverified = (finding: RecheckableInspectionFinding): number =>
+		finding.status === "fixedUnverified" ? 0 : 1
+	return rechecked.toSorted((a, b) => isFixedUnverified(a) - isFixedUnverified(b))
+}
+
+// check whether a file still names a finding's symbol. a top-level finding always goes to the call
+function holdsFindingSymbol(fileText: string, finding: RecheckableInspectionFinding): boolean {
+	return (
+		finding.symbolName === MODULE_SYMBOL_NAME || holdsSymbolName({ text: fileText, symbolName: finding.symbolName })
+	)
+}
+
+// the rechecks with one more result
+function toRechecksWithResult(
+	rechecks: InspectionRechecks,
+	findingId: string,
+	result: InspectionRecheckResult,
+): InspectionRechecks {
+	return { ...rechecks, results: { ...rechecks.results, [findingId]: result } }
+}

@@ -1,10 +1,15 @@
 import { toPlatformDashboardWindow } from "@carlnotes/contracts/platformDashboard"
 import { PlatformDashboardCharts } from "@carlnotes/core/components/PlatformDashboardCharts"
+import { isInspectionTopicSlug } from "@carlnotes/core/lib/inspectionTopicPage"
 import { createFileRoute, useLocation } from "@tanstack/react-router"
+import { CoffeeLoading } from "@/components/branding/CoffeeLoading"
 import { PlatformDashboardLayout, platformDashboardElements } from "@/components/dashboard/PlatformDashboardLayout"
+import { HomeSkeleton } from "@/components/layout/HomeSkeleton"
 import { Layout } from "@/components/layout/Layout"
 import { TopicFeedSkeleton } from "@/components/topic/TopicFeedSkeleton"
+import { TopicSkeleton } from "@/components/topic/TopicSkeleton"
 import { hasSessionCookie } from "@/lib/sessionCookie"
+import { PAGE_CLASS } from "@/lib/styleClasses"
 import { NotFoundPage } from "@/pages/NotFoundPage"
 import { TopicFeedProvider } from "@/providers/TopicFeedProvider"
 
@@ -29,10 +34,14 @@ function LayoutRoute() {
 	)
 }
 
+// the last segment of a Topic page's path is its slug
+const TOPIC_PAGE_PATH_PATTERN = /^\/topics\/[^/]+\/([^/]+)\/?$/
+
 // Only the public shell can appear in the HTML for a request with a session cookie.
 function LayoutPending() {
 	// A signed-in Specials visit starts with the same public header and chart cards as its pending page read.
-	const window = useLocation({ select: (location) => toPlatformDashboardWindow(location.pathname) })
+	const pathname = useLocation({ select: (location) => location.pathname })
+	const window = toPlatformDashboardWindow(pathname)
 	if (window) {
 		return (
 			<div role="status" aria-busy="true" aria-label="Loading Specials" className="hidden scripted:block">
@@ -49,9 +58,26 @@ function LayoutPending() {
 			</div>
 		)
 	}
+
+	// match the first frame to the page that takes over after hydration
+	if (pathname === "/" || pathname === "/topics" || pathname === "/topics/") {
+		return (
+			<main aria-label="Loading page" aria-busy="true" className={PAGE_CLASS}>
+				{pathname === "/" ? <HomeSkeleton includeNews /> : <TopicFeedSkeleton />}
+			</main>
+		)
+	}
+
+	// a Topic page starts as the page itself does while it loads: steeping for an inspection Topic, else its skeleton.
+	// every other page steeps
+	const topicSlug = TOPIC_PAGE_PATH_PATTERN.exec(pathname)?.[1]
 	return (
-		<main aria-label="Loading page" aria-busy="true" className="mx-auto max-w-7xl px-4">
-			<TopicFeedSkeleton />
+		<main aria-label="Loading page" aria-busy="true" className={PAGE_CLASS}>
+			{topicSlug && !isInspectionTopicSlug(topicSlug) ? (
+				<TopicSkeleton />
+			) : (
+				<CoffeeLoading className="min-h-64 text-base" />
+			)}
 		</main>
 	)
 }

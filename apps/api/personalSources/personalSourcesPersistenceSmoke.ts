@@ -31,6 +31,7 @@ export async function checkPersonalSourcesQuotaPersistence(): Promise<void> {
 		["free", "free"],
 		["plus", "plus"],
 		["premium", "premium"],
+		["enterprise", "enterprise"],
 		["admin", "free"],
 	] satisfies [string, Plan][]) {
 		const topic = await seedPersonalSourcesTopic(`quota-${account}`, plan)
@@ -101,7 +102,7 @@ export async function checkPersonalSourcePersistence(): Promise<void> {
 	checkPersonalSources(
 		"received content is ciphertext only",
 		entries.every(
-			(entry) => entry.encryptedPayload.startsWith("enc1:") && !entry.encryptedPayload.includes("Synthetic private"),
+			(entry) => entry.encryptedPayload.startsWith("enc2:") && !entry.encryptedPayload.includes("Synthetic private"),
 		),
 	)
 	const firstSource = sourceRows[0]
@@ -196,7 +197,7 @@ export async function checkPersonalSourcesRetentionPersistence(): Promise<void> 
 	const [stored] = await db.select().from(personalSourceEntries).where(eq(personalSourceEntries.id, result.entryId))
 	checkPersonalSources(
 		"retained private payload stays encrypted",
-		Boolean(stored?.encryptedPayload.startsWith("enc1:")),
+		Boolean(stored?.encryptedPayload.startsWith("enc2:")),
 	)
 
 	// explicit deletion still removes content while preserving its replay tombstone

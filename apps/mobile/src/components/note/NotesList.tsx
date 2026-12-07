@@ -16,12 +16,14 @@ import { NotesTable } from "./NotesTable"
 export function NotesList({
 	notesResponse,
 	pageType,
+	emptyText,
 	canCreate,
 	path,
 	onAdd,
 }: {
 	notesResponse: NotesResponse
 	pageType: NotePageRef["pageType"]
+	emptyText?: string
 	// a user who may create a note online, or a visitor whom the create-note card sends to sign-up
 	canCreate: boolean
 	path: string
@@ -31,6 +33,7 @@ export function NotesList({
 		<SharedNotesList
 			notesResponse={notesResponse}
 			pageType={pageType}
+			emptyText={emptyText}
 			canCreate={canCreate}
 			renderTable={(notes) => <NotesTable notes={notes} path={path} />}
 			renderCreateNoteCard={(words) => (

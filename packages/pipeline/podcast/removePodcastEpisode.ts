@@ -16,6 +16,7 @@ import {
 	deleteStoredObjects,
 	recordPendingObjectDeletions,
 	toPodcastEpisodeAudioKey,
+	toPodcastEpisodeChapterClipKey,
 	toPodcastEpisodeChapterKey,
 } from "@carlnotes/db/store"
 import { toTopicVideoKeys } from "@carlnotes/db/topicVideoKeys"
@@ -25,7 +26,7 @@ import { eq, inArray } from "drizzle-orm"
 import { rebuildTopicDashboardsById } from "../dashboardRebuild"
 import { deletePodcastEpisodeVectors } from "../meanVectors"
 import { toPodcastEpisodeImageObjectKeys } from "../topicImages/topicImageFiles"
-import { toChapterTurns } from "./podcastEpisodeScript"
+import { toChapterClips, toChapterTurns } from "./podcastEpisodeScript"
 
 /**
  * Removes a published or failed Podcast Episode and keeps its row as removed with its season, episode number, and cost.
@@ -192,9 +193,24 @@ export function toPodcastEpisodeAudioKeys({
 	script,
 }: Pick<typeof podcastEpisodes.$inferSelect, "id" | "script">): string[] {
 	const chapterKeys = Array.from({ length: toChapterCount(script) }, (_, position) =>
-		toPodcastEpisodeChapterKey(id, position),
+		script ? toPodcastEpisodeChapterKeys(id, script, position) : [],
 	)
-	return [toPodcastEpisodeAudioKey(id), ...chapterKeys]
+	return [toPodcastEpisodeAudioKey(id), ...chapterKeys.flat()]
+}
+
+/**
+ * Returns the object keys that one chapter's recording stores: the chapter's audio, and an inspection chapter's clips.
+ */
+export function toPodcastEpisodeChapterKeys(
+	podcastEpisodeId: string,
+	script: PodcastEpisodeScript,
+	position: number,
+): string[] {
+	const clips = script.segments.flatMap((segment) => segment.chapters)[position]?.parts
+		? toChapterClips(script, position)
+		: []
+	const clipKeys = clips.map((_, clipIndex) => toPodcastEpisodeChapterClipKey(podcastEpisodeId, position, clipIndex))
+	return [toPodcastEpisodeChapterKey(podcastEpisodeId, position), ...clipKeys]
 }
 
 // how many chapters a script has, or none for a podcast episode with no script

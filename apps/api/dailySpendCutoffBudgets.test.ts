@@ -20,6 +20,7 @@ import * as litellm from "@carlnotes/models/litellm"
 import * as scan from "@carlnotes/pipeline/scan"
 import * as screen from "@carlnotes/pipeline/screen"
 import * as topicImageRenders from "@carlnotes/pipeline/topicImages/topicImageRenders"
+import * as topicIndexing from "@carlnotes/pipeline/topicIndexing"
 import * as analytics from "@carlnotes/server/analytics"
 import { apiRoute } from "./api"
 import * as authorization from "./authorization"
@@ -31,7 +32,6 @@ import * as promptVersions from "./topic/promptVersions"
 import * as saveHelpers from "./topic/saveHelpers"
 import { createTopic } from "./topic/saveTopic"
 import * as saveTopicGate from "./topic/saveTopicGate"
-import * as topicIndexing from "./topic/topicIndexing"
 import { isTopicWithOwnerRead, toTopicWithOwnerRow } from "./topic/topicTestFixtures"
 
 // the queries the stubbed connection pool was sent, from the start of the test
@@ -49,8 +49,8 @@ afterEach(() => {
 })
 
 // the most daily spend cutoff reads a manual scan request may send: none for a paid user or on a cache hit, and on a
-// miss the settings row and the eight free-plan spend sums
-const MAX_DAILY_SPEND_CUTOFF_CACHE_MISS_QUERIES = 9
+// miss the settings row and the nine free-plan spend sums, the Inspections' among them
+const MAX_DAILY_SPEND_CUTOFF_CACHE_MISS_QUERIES = 10
 
 // a topic owned by the signed-in user, so the manual scan gate allows the scan
 const OWNED_TOPIC_ROW = toTableRow(topics, { id: "topic-1", ownerId: "user-1", name: "Agents", visibility: "public" })

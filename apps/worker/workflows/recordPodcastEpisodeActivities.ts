@@ -14,13 +14,14 @@ import {
 	PodcastEpisodeImageRejectedError,
 } from "@carlnotes/pipeline/podcast/podcastEpisodeImage"
 import type { PodcastEpisodeOutline } from "@carlnotes/pipeline/podcast/podcastEpisodeOutline"
-import { type PodcastEpisodeSegment, RejectedScriptError } from "@carlnotes/pipeline/podcast/podcastEpisodeScript"
+import type { PodcastEpisodeSegment } from "@carlnotes/pipeline/podcast/podcastEpisodeScript"
 import * as writePodcastEpisodeScript from "@carlnotes/pipeline/podcast/writePodcastEpisodeScript"
 import { storePodcastEpisodeCovers } from "@carlnotes/pipeline/podcastCover"
 import { reportError } from "@carlnotes/server/monitoring"
 import { newTopicVideoRenderVersion, topicVideoConcurrency } from "@carlnotes/server/podcastEpisodeSettings"
 import { ApplicationFailure, activityInfo } from "@temporalio/activity"
 import { runWithHeartbeat } from "../activityHeartbeat"
+import { withNonRetryableScriptFailures } from "../nonRetryableScriptFailures"
 
 // the plan, the publish, and the failure are exported as they are. each throws only on an unexpected error
 export { planPodcastEpisode } from "@carlnotes/pipeline/podcast/planPodcastEpisode"
@@ -29,18 +30,21 @@ export { settleInterruptedBookend } from "@carlnotes/pipeline/podcast/recentUpda
 
 /**
  * Joins the recorded chapters into the podcast episode's audio and stores it, heartbeating every 30 seconds, and stops
- * the downloads, the join, and the upload once the attempt is cancelled.
+ * the downloads, the join, and the upload once the attempt is cancelled. An inspection podcast episode's mix joins its
+ * theme cues and chapter markers.
  */
 export function encodePodcastEpisode(
 	podcastEpisodeId: string,
 	recordedChapters: podcastEpisodeAudio.RecordedChapter[],
+	inspectionMix?: podcastEpisodeAudio.InspectionMix,
 ): ReturnType<typeof podcastEpisodeAudio.encodePodcastEpisode> {
 	return runWithHeartbeat((signal) =>
-		podcastEpisodeAudio.encodePodcastEpisode(podcastEpisodeId, recordedChapters, signal),
+		podcastEpisodeAudio.encodePodcastEpisode(podcastEpisodeId, recordedChapters, signal, inspectionMix),
 	)
 }
 
-// the Topic Post Discussion's activities run on the same queue
+// the Topic Post Discussion's and the inspection podcast episode's activities run on the same queues
+export * from "./recordInspectionPodcastEpisodeActivities"
 export * from "./recordTopicPostDiscussionActivities"
 
 // a recorded chapter with how many attempts its recording took
@@ -96,25 +100,6 @@ export async function recordPodcastEpisodeChapter(
 				type: "SpeechFailed",
 				nonRetryable: !error.isRetryable,
 			})
-		}
-		throw error
-	}
-}
-
-// run a script call, and mark a rejected script or a spent budget non-retryable
-async function withNonRetryableScriptFailures<Result>(runScriptCall: () => Promise<Result>): Promise<Result> {
-	try {
-		return await runScriptCall()
-	} catch (error) {
-		// a rejected script already used every draft, so mark the rejection non-retryable
-		if (error instanceof RejectedScriptError) {
-			throw ApplicationFailure.create({ message: error.message, type: "RejectedScript", nonRetryable: true })
-		}
-
-		// a spent budget fails for good too. no retry this month can fix a spent budget
-		if (isBudgetRejection(error)) {
-			const message = error instanceof Error ? error.message : String(error)
-			throw ApplicationFailure.create({ message, type: "BudgetSpent", nonRetryable: true })
 		}
 		throw error
 	}

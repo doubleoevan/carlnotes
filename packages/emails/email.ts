@@ -21,6 +21,9 @@ export type EmailKind =
 	| "personal-sources"
 	// the daily email about what others wrote on a user's things
 	| "notifications"
+	// an Inspection's email to its subscribers, and a notice to an inspection Topic's owner
+	| "inspection"
+	| "inspection-notice"
 
 // one email to send, shared by the single and batch senders
 export type EmailMessage = {

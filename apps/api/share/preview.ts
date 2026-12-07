@@ -41,6 +41,7 @@ export async function toTopicPreview(topicId: string): Promise<TopicPreview | nu
 				prompt: topics.prompt,
 				scanSummary: lastScanSummary,
 				visibility: topics.visibility,
+				inspectionKind: topics.inspectionKind,
 				imageHash: topics.imageHash,
 				ownerUserId: users.id,
 				ownerUsername: users.username,
@@ -74,6 +75,7 @@ export async function toTopicPreview(topicId: string): Promise<TopicPreview | nu
 		ownerAvatar: toPublishedAvatarFromUser(topicRow.ownerAvatarColumns),
 		keptCount: keptFindingCount,
 		sourceCount: sourceRow?.sources ?? 0,
+		inspectionKind: topicRow.inspectionKind,
 		imageHash: topicRow.imageHash,
 		description: toTopicPreviewDescription({
 			visibility: topicRow.visibility,

@@ -8,7 +8,7 @@ import {
 	type UserAccess,
 } from "@carlnotes/contracts/plans"
 import { DAY_MS, toUtcDay } from "@carlnotes/contracts/time"
-import { and, count, eq, gte, inArray, isNull, ne } from "drizzle-orm"
+import { and, count, eq, gte, inArray, isNull, ne, type SQL } from "drizzle-orm"
 import { type DbHandle, db } from "./index"
 import { countRateLimitHit } from "./redisRateLimits"
 import { memoizeInRequest } from "./requestMemo"
@@ -288,6 +288,18 @@ export async function dailyTopicIdsWithinLimit(userId: string): Promise<Set<stri
 }
 
 /**
+ * Returns the filter for the Topics a user owns on a daily or weekdays frequency that the daily topic limit counts. An
+ * inspection Topic is never scanned, so its frequency takes no slot.
+ */
+export function toOwnedDailyTopicFilter(userId: string): SQL | undefined {
+	return and(
+		eq(topics.ownerId, userId),
+		inArray(topics.frequency, [...dailyFrequencies]),
+		isNull(topics.inspectionKind),
+	)
+}
+
+/**
  * Returns the user's daily and weekdays Topics within the plan's daily topic limit, oldest first, each with its
  * frequency.
  */
@@ -301,7 +313,7 @@ export async function loadDailyTopicsWithinLimit(
 		db
 			.select({ id: topics.id, frequency: topics.frequency })
 			.from(topics)
-			.where(and(eq(topics.ownerId, userId), inArray(topics.frequency, [...dailyFrequencies])))
+			.where(toOwnedDailyTopicFilter(userId))
 			.orderBy(topics.createdAt),
 	])
 

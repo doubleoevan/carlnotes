@@ -1,21 +1,27 @@
-// the five kinds of row that the sweep's reaper reaps, each with the read of its rows past their limit, the restart of
-// a row's work, and the write that fails a row for good, and the sweep's reap of them all. each limit is the kind's
+// the six kinds of row that the sweep's reaper reaps, each with the read of its rows past their limit, the restart
+// of a row's work, and the write that fails a row for good, and the sweep's reap of them all. each limit is the kind's
 // workflow's longest run from stageTimeouts.ts and the reaper's margin.
-// ponytail: each kind's read scans its table once a sweep, except the podcast episodes', which has an index. give a
-// kind a partial index on its status if its table passes a few hundred thousand rows
+// ponytail: each kind's read scans its table once a sweep, except the podcast episodes' and the Inspections', which
+// have an index. give a kind a partial index on its status if its table passes a few hundred thousand rows
 
+import type { InspectionKind } from "@carlnotes/contracts/enums"
+import type { InspectionStage } from "@carlnotes/contracts/inspections"
+import { toInspectionWorkflowId } from "@carlnotes/contracts/inspectionWork"
 import { toPodcastEpisodeWorkflowId } from "@carlnotes/contracts/podcastEpisodeWork"
 import { toTopicVideoWorkflowId } from "@carlnotes/contracts/topicVideoWork"
 import { db } from "@carlnotes/db"
 import { toFirstScanFilter } from "@carlnotes/db/dailySpendCutoffs"
+import { inspections } from "@carlnotes/db/schema/inspections"
 import { podcastEpisodes, topicVideos } from "@carlnotes/db/schema/podcast"
 import { scans } from "@carlnotes/db/schema/scans"
 import { topicImageRenders } from "@carlnotes/db/schema/topicImages"
 import { topicPostDiscussions } from "@carlnotes/db/schema/topicPosts"
 import { attachments } from "@carlnotes/db/schema/topics"
+import { endFailedInspection, restartInspection } from "@carlnotes/pipeline/inspections/inspectionStages"
 import { failPodcastEpisode } from "@carlnotes/pipeline/podcast/publishPodcastEpisode"
 import {
 	MAX_ATTACHMENT_PROCESSING_MS,
+	MAX_INSPECTION_MS,
 	MAX_PODCAST_EPISODE_RECORDING_MS,
 	MAX_TOPIC_IMAGE_RENDER_MS,
 	MAX_TOPIC_POST_DISCUSSION_RECORDING_MS,
@@ -43,6 +49,7 @@ import {
 	REAP_BATCH_SIZE,
 	type ReapedKind,
 	type ReapSummary,
+	type RestartOutcome,
 	reapStaleRows,
 	type StaleRow,
 	toCreatedStaleRow,
@@ -64,7 +71,8 @@ type StalePodcastEpisodeRow = StaleRow & {
 }
 
 // read the podcast episodes still recording whose recording began before a time. the status is written into the query
-// as a literal, so the planner can prove the partial index's predicate
+// as a literal, so the planner can prove the partial index's predicate. a podcast episode that names an Inspection is
+// left to its Inspection's reap
 async function loadStalePodcastEpisodeRows(startedBefore: Date): Promise<StalePodcastEpisodeRow[]> {
 	const podcastEpisodeRows = await db
 		.select({
@@ -82,6 +90,7 @@ async function loadStalePodcastEpisodeRows(startedBefore: Date): Promise<StalePo
 		.where(
 			and(
 				sql`${podcastEpisodes.status} = 'recording'`,
+				isNull(podcastEpisodes.inspectionId),
 				toStartedBeforeFilter(podcastEpisodes.restartedAt, podcastEpisodes.createdAt, startedBefore),
 			),
 		)
@@ -100,7 +109,7 @@ async function loadStalePodcastEpisodeRows(startedBefore: Date): Promise<StalePo
 
 // start a podcast episode's recording again with the input its Scan started it with, then record the restart on the
 // row. the recording reuses its row, its saved script, and its stored chapters
-async function restartPodcastEpisodeRecording(staleRow: StalePodcastEpisodeRow): Promise<void> {
+async function restartPodcastEpisodeRecording(staleRow: StalePodcastEpisodeRow): Promise<RestartOutcome> {
 	const { scanId, topicId, ownerId, isManualScan, isFirstScan } = staleRow
 	if (!scanId || !topicId) {
 		throw new Error(`podcast episode ${staleRow.id} has no Scan or no Topic to record from`)
@@ -109,7 +118,7 @@ async function restartPodcastEpisodeRecording(staleRow: StalePodcastEpisodeRow):
 	// the same workflow, id, queue, and input as the Scan's own child start
 	const trigger = toScanTrigger({ isManual: isManualScan, isFirstScan })
 	await startPodcastEpisodeRecordingWorkflow({ scanId, topicId, billedUserId: ownerId, trigger })
-	await recordRestart(podcastEpisodes, staleRow.id, "recording")
+	return recordRestart(podcastEpisodes, staleRow.id, "recording")
 }
 
 // the podcast episodes stuck recording. the limit is the recording's longest run and the margin
@@ -120,6 +129,70 @@ export const STALE_PODCAST_EPISODES: ReapedKind<StalePodcastEpisodeRow> = {
 	loadStaleRows: loadStalePodcastEpisodeRows,
 	restartWork: restartPodcastEpisodeRecording,
 	failRow: (staleRow, reason) => failPodcastEpisode({ podcastEpisodeId: staleRow.id, reason }),
+}
+
+// an Inspection still running past its limit, with what its restart reads: its owner, its kind, the stage it reached,
+// and what it spent in dollars
+type StaleInspectionRow = StaleRow & {
+	ownerId: string
+	inspectionKind: InspectionKind
+	stage: InspectionStage
+	cost: string
+}
+
+// read the Inspections still running whose work began before a time, oldest first. the status is written into the
+// query as a literal, so the planner can prove the partial index's predicate. an Inspection whose Topic was deleted is
+// never started again
+async function loadStaleInspectionRows(startedBefore: Date): Promise<StaleInspectionRow[]> {
+	const inspectionRows = await db
+		.select({
+			id: inspections.id,
+			topicId: inspections.topicId,
+			ownerId: inspections.ownerId,
+			inspectionKind: inspections.inspectionKind,
+			stage: inspections.stage,
+			cost: inspections.cost,
+			startedAt: inspections.startedAt,
+			restartedAt: inspections.restartedAt,
+		})
+		.from(inspections)
+		.where(
+			and(
+				sql`${inspections.status} = 'running'`,
+				toStartedBeforeFilter(inspections.restartedAt, inspections.startedAt, startedBefore),
+			),
+		)
+		.orderBy(asc(inspections.startedAt))
+		.limit(REAP_BATCH_SIZE)
+
+	// an Inspection's workflow is named by its row, and its work last began at its restart or its start
+	return inspectionRows.map(({ topicId, startedAt, restartedAt, ...inspectionRow }) => ({
+		...inspectionRow,
+		workflowId: toInspectionWorkflowId(inspectionRow.id),
+		startedAt: restartedAt ?? startedAt,
+		restartState: toRestartState(restartedAt, topicId !== null),
+	}))
+}
+
+// start an Inspection's workflow again on its own row, which resumes what it stored, then record the restart. one whose
+// Budget has nothing left is failed instead
+async function restartStaleInspection(staleRow: StaleInspectionRow): Promise<RestartOutcome> {
+	const { id: inspectionId, ownerId, inspectionKind, stage, cost } = staleRow
+	if ((await restartInspection({ inspectionId, ownerId, inspectionKind, stage, cost })) === "rejected") {
+		await endFailedInspection({ inspectionId, failureReason: "reservationRejected" })
+		return "failed"
+	}
+	return recordRestart(inspections, inspectionId, "running")
+}
+
+// the Inspections stuck running. failing one fails its recording with it, and one whose Topic was deleted fails as that
+export const STALE_INSPECTIONS: ReapedKind<StaleInspectionRow> = {
+	name: "inspection",
+	stage: "inspection",
+	limitMs: MAX_INSPECTION_MS + REAPER_MARGIN_MS,
+	loadStaleRows: loadStaleInspectionRows,
+	restartWork: restartStaleInspection,
+	failRow: ({ id }) => endFailedInspection({ inspectionId: id, failureReason: "reaped" }),
 }
 
 // a film still rendering past its limit: its podcast episode, and whether the platform pays for a render started again
@@ -164,10 +237,14 @@ async function loadStaleTopicVideoRows(startedBefore: Date): Promise<StaleTopicV
 
 // start a film's render again at the version that new films render at, then record the restart on the row. the write
 // also starts the row's limit again
-async function restartTopicVideoRender({ id, podcastEpisodeId, isPlatformBilled }: StaleTopicVideoRow): Promise<void> {
+async function restartTopicVideoRender({
+	id,
+	podcastEpisodeId,
+	isPlatformBilled,
+}: StaleTopicVideoRow): Promise<RestartOutcome> {
 	const renderVersion = newTopicVideoRenderVersion()
 	await startTopicVideoRenderWorkflow({ podcastEpisodeId, renderVersion, isPlatformBilled })
-	await recordRestart(topicVideos, id, "rendering")
+	return recordRestart(topicVideos, id, "rendering")
 }
 
 // the films stuck rendering. a film that is rendered again keeps its row ready, so the reaper never reads it
@@ -183,9 +260,9 @@ export const STALE_TOPIC_VIDEOS: ReapedKind<StaleTopicVideoRow> = {
 // start a discussion's recording again on its own row, so it counts as no second regeneration and bills the user who
 // started it, then record the restart. the starter's note for the hosts went to the first workflow alone and is never
 // stored, and a script already saved is reused
-async function restartDiscussionRecording({ id }: StaleRow): Promise<void> {
+async function restartDiscussionRecording({ id }: StaleRow): Promise<RestartOutcome> {
 	await startTopicPostDiscussionWorkflow({ discussionId: id })
-	await recordRestart(topicPostDiscussions, id, "recording")
+	return recordRestart(topicPostDiscussions, id, "recording")
 }
 
 // the Topic Post Discussions stuck recording. a failed one leaves the Topic Post's earlier discussion playing
@@ -210,9 +287,9 @@ type StaleTopicImageRenderRow = StaleRow & { topicId: string }
 // start a topic image render again on its own row, then record the restart. the owner's image prompt went to the first
 // workflow alone and is never stored: a scene already written is reused, and one not yet written follows the house
 // style
-async function restartTopicImageRender({ id, topicId }: StaleTopicImageRenderRow): Promise<void> {
+async function restartTopicImageRender({ id, topicId }: StaleTopicImageRenderRow): Promise<RestartOutcome> {
 	await startTopicImageWorkflow({ topicId, renderId: id })
-	await recordRestart(topicImageRenders, id, "pending")
+	return recordRestart(topicImageRenders, id, "pending")
 }
 
 // delete a render row for good and report it. the deleted row gives its regeneration back to the month's count, and
@@ -244,9 +321,9 @@ export const STALE_TOPIC_IMAGE_RENDERS: ReapedKind<StaleTopicImageRenderRow> = {
 }
 
 // start an attachment's processing again on its own row and its stored file, then record the restart
-async function restartAttachmentProcessing({ id }: StaleRow): Promise<void> {
+async function restartAttachmentProcessing({ id }: StaleRow): Promise<RestartOutcome> {
 	await startAttachmentWorkflow(id)
-	await recordRestart(attachments, id, "pending")
+	return recordRestart(attachments, id, "pending")
 }
 
 // fail an attachment that is still pending, as its own workflow fails it, and report it
@@ -329,19 +406,25 @@ type ExtraRowData<ExtraColumns extends Record<string, PgColumn>> = Omit<
 >
 
 // record on a row that the reaper started its work again, if the row still has the status the reaper read
-async function recordRestart<Table extends RestartedTable>(table: Table, id: string, status: string): Promise<void> {
+async function recordRestart<Table extends RestartedTable>(
+	table: Table,
+	id: string,
+	status: string,
+): Promise<RestartOutcome> {
 	await db
 		.update(table)
 		.set({ restartedAt: new Date() } as PgUpdateSetSource<Table>)
 		.where(and(eq(table.id, id), eq(table.status, status)))
+	return "restarted"
 }
 
 // reap one kind's rows, with the signal that the sweep's lease aborts
 type ReapKind = (signal?: AbortSignal) => Promise<ReapSummary>
 
-// the five kinds in the order the sweep reaps them, each under the name its log line and its report use
+// the kinds in the order the sweep reaps them, each under the name its log line and its report use
 const REAPED_KINDS: Record<string, ReapKind> = {
 	"podcast episodes": (signal) => reapStaleRows({ reapedKind: STALE_PODCAST_EPISODES, signal }),
+	inspections: (signal) => reapStaleRows({ reapedKind: STALE_INSPECTIONS, signal }),
 	films: (signal) => reapStaleRows({ reapedKind: STALE_TOPIC_VIDEOS, signal }),
 	"topic post discussions": (signal) => reapStaleRows({ reapedKind: STALE_TOPIC_POST_DISCUSSIONS, signal }),
 	"topic image renders": (signal) => reapStaleRows({ reapedKind: STALE_TOPIC_IMAGE_RENDERS, signal }),

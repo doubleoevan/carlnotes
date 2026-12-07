@@ -3,6 +3,7 @@ import type { TopicFinding } from "@carlnotes/contracts/findings"
 import type { ScanNote } from "@carlnotes/contracts/scanSourceResults"
 import { KEEP_ONE_SOURCE_MESSAGE } from "@carlnotes/contracts/sources"
 import type { TopicResponse, TopicScan } from "@carlnotes/contracts/topics"
+import { hasPodcastEpisodeVideo } from "@carlnotes/core/components/PodcastEpisodePill"
 import { useServerPagedCards } from "@carlnotes/core/hooks/useServerPagedCards"
 import { toScanTimestamp } from "@carlnotes/core/lib/labels"
 import { TOPIC_SCAN_HISTORY_PAGE_SIZE, toTopicScanPages } from "@carlnotes/core/lib/topicScanPages"
@@ -240,8 +241,13 @@ function ScanRow({
 								{toScanTimestamp(scan)}
 							</span>
 							<ScanStat scan={scan} />
-							{/* the space under the podcast episode pill, which sits over the row */}
-							{scan.podcastEpisode && <span className="w-14 shrink-0" aria-hidden="true" />}
+							{/* the space under the film and podcast episode pills, which sit over the row */}
+							{scan.podcastEpisode && (
+								<span
+									className={cn("shrink-0", hasPodcastEpisodeVideo(scan.podcastEpisode) ? "w-30" : "w-14")}
+									aria-hidden="true"
+								/>
+							)}
 							<PopoverAnchor asChild>
 								<span className="grid size-11 shrink-0 place-items-center sm:size-7">
 									<NoteIcon />
@@ -253,12 +259,11 @@ function ScanRow({
 					    it sits at the right instead, over the note the row opens */}
 					<TooltipContent align="end">A brew note from Carl</TooltipContent>
 				</Tooltip>
-				{/* the pill of the scan's podcast episode, which plays the podcast episode */}
+				{/* the film's pill, which opens the film, and the scan's podcast episode pill, which plays it */}
 				{scan.podcastEpisode && (
-					<PodcastEpisodeNumberPill
-						podcastEpisode={scan.podcastEpisode}
-						className="absolute top-1/2 right-13 z-10 -translate-y-1/2 sm:right-10"
-					/>
+					<span className="absolute top-1/2 right-13 z-10 flex -translate-y-1/2 items-center gap-1.5 sm:right-10">
+						<PodcastEpisodeNumberPill podcastEpisode={scan.podcastEpisode} isVideoPillShown />
+					</span>
 				)}
 			</div>
 			<ScanNotePanel

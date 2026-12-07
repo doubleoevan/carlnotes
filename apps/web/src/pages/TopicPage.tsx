@@ -1,14 +1,26 @@
 import { authClient } from "@carlnotes/client/authClient"
 import { sendTopicHomeOrder, sendTopicSubscription, type TopicGate } from "@carlnotes/client/topicClient"
 import { isAdminRole } from "@carlnotes/contracts/enums"
+import { InspectionRepositoryLine } from "@carlnotes/core/components/InspectionRepositoryLine"
 import { PodcastEpisodeRemovalProvider } from "@carlnotes/core/components/PodcastEpisodeRemovalProvider"
+import { useInspectionStatusPoll } from "@carlnotes/core/hooks/useInspectionStatusPoll"
 import { toTopicTopicPostCardPages } from "@carlnotes/core/lib/cardSections"
+import {
+	isInspectionTopic,
+	isInspectionTopicSlug,
+	toTopicPostsEmptyText,
+	toTopicPostsTitle,
+} from "@carlnotes/core/lib/inspectionTopicPage"
 import { toSavedTopicCounts } from "@carlnotes/core/lib/pageReads"
 import { sendTopicViewOnce } from "@carlnotes/core/lib/pageViews"
 import type { FeaturedOrderMove } from "@carlnotes/core/lib/rankDialog"
 import { useNavigate, useParams } from "@tanstack/react-router"
 import { useCallback, useEffect, useState } from "react"
 import { toast } from "sonner"
+import { CoffeeLoading } from "@/components/branding/CoffeeLoading"
+import { INSPECTION_REPOSITORY_LINE_ELEMENTS } from "@/components/inspection/InspectionRepositoryLine"
+import { InspectionStartButton } from "@/components/inspection/InspectionStartButton"
+import { InspectionTopicSection } from "@/components/inspection/InspectionTopicSection"
 import { PodcastEpisodePlayer } from "@/components/podcast/PodcastEpisodePlayer"
 import { TopicVideoSection } from "@/components/podcast/TopicVideoSection"
 import { toSignupNavigation } from "@/components/session/signupPrompts"
@@ -58,6 +70,16 @@ export function TopicPage() {
 	// the findings that the findings section lists, which the header's details line counts
 	const topicFindings = useTopicFindings(topic)
 	usePageTitle(topic?.name ?? null)
+	// an inspection Topic shows its repository and its Inspection Findings in place of its Scans and their Findings
+	const isInspection = isInspectionTopic(topic)
+	// the reads of an inspection Topic's Inspection under way, and one read of the page once it stops
+	const topicRepository = topic?.topicRepository
+	useInspectionStatusPoll({
+		topicId,
+		isTopicPublic: topic?.visibility === "public",
+		isRunning: topicRepository?.inspectionStatus === "running",
+		onPoll: reloadTopicPage,
+	})
 
 	// report the visit once per topic, naming the topic only if it is public. send the topic view once per tab
 	const loadedTopicId = topic?.id
@@ -87,7 +109,8 @@ export function TopicPage() {
 	useRegisterChatContext(
 		topic
 			? {
-					topicId: topic.id,
+					// an inspection Topic has no private chat, so the menu offers none
+					topicId: isInspection ? null : topic.id,
 					teamId: null,
 					name: topic.name,
 					joinTeam: joinTeam
@@ -119,7 +142,8 @@ export function TopicPage() {
 						onToggleFollowTopic: () => void handleSubscriptionToggle(),
 						onRankHomeTopic: () => setOpenDialog("rank"),
 						onRankProfileTopic: () => setOpenDialog("rank-profile"),
-						onEditTopic: () => setOpenDialog("edit-choice"),
+						// an inspection Topic's edit opens the form, with no choice of Carl
+						onEditTopic: () => setOpenDialog(isInspection ? "edit" : "edit-choice"),
 						onEditTopicVideo: () => setOpenDialog("edit-film"),
 						onEditPodcastEpisode: () => setOpenDialog("edit-podcast"),
 						onDeleteTopic: () => setOpenDialog("delete"),
@@ -201,28 +225,44 @@ export function TopicPage() {
 						/>
 					)
 				}
-				scanControl={<TopicScanButton topic={topic} onScanned={reloadTopicPage} />}
+				scanControl={
+					isInspection ? (
+						<InspectionStartButton topic={topic} onReloadTopicPage={reloadTopicPage} />
+					) : (
+						<TopicScanButton topic={topic} onScanned={reloadTopicPage} />
+					)
+				}
 				onNewTopic={openNewTopicDialog}
 				onSubscriptionToggle={handleSubscriptionToggle}
 			/>
 			{/* the dialog that the New Topic button opens */}
 			{newTopicDialog}
 
-			{/* the loading skeleton, the not-found or not visible line, or the hydrating topic sections */}
+			{/* the loading skeleton or line, the not-found or not visible line, or the hydrating topic sections */}
 			{!topic && (
 				<TopicPagePlaceholder
 					isLoading={topic === undefined}
 					topicGate={topicGate}
 					isSignedIn={Boolean(session)}
 					topicId={topicId}
+					topicSlug={topicSlug}
 				/>
 			)}
 			{topic && (
 				<>
-					{/* the topic header: the title with its chat mention badge, the tags, and the page's counts */}
+					{/* the topic header: the title with its chat mention badge, an inspection Topic's repository line with
+					the byline under it, the tags, and the page's counts */}
 					<HydrateSection index={0}>
 						<TopicHeader
 							topic={topic}
+							repositoryLine={
+								topicRepository && (
+									<InspectionRepositoryLine
+										topicRepository={topicRepository}
+										elements={INSPECTION_REPOSITORY_LINE_ELEMENTS}
+									/>
+								)
+							}
 							isSignedIn={Boolean(session)}
 							findingCount={topicFindings.length}
 							commentCount={commentCount}
@@ -237,17 +277,28 @@ export function TopicPage() {
 							topic={topic}
 							topicFeedHandlers={topicFeedHandlers}
 							scanControl={
-								<TopicScanButton
-									topic={topic}
-									onScanned={reloadTopicPage}
-									shouldPollTopicPage={false}
-									scanHint="to try again..."
-								/>
+								!isInspection && (
+									<TopicScanButton
+										topic={topic}
+										onScanned={reloadTopicPage}
+										shouldPollTopicPage={false}
+										scanHint="to try again..."
+									/>
+								)
 							}
 						/>
 					</HydrateSection>
-					<TopicLinkedFinding topic={topic} topicFeedHandlers={topicFeedHandlers} />
-					<TopicFindings topic={topic} topicFeedHandlers={topicFeedHandlers} />
+					{/* the Findings feed, or an inspection Topic's Inspection Findings in its place */}
+					{isInspection ? (
+						<HydrateSection index={2}>
+							<InspectionTopicSection topic={topic} onReloadTopicPage={reloadTopicPage} />
+						</HydrateSection>
+					) : (
+						<>
+							<TopicLinkedFinding topic={topic} topicFeedHandlers={topicFeedHandlers} />
+							<TopicFindings topic={topic} topicFeedHandlers={topicFeedHandlers} />
+						</>
+					)}
 					{/* the topic's comment thread, whose first page came with the page */}
 					<HydrateSection index={3}>
 						<SocialSection
@@ -265,6 +316,8 @@ export function TopicPage() {
 						<TopicPostsSection
 							topicId={topic.id}
 							{...topic.topicPosts}
+							title={toTopicPostsTitle(topic)}
+							emptyText={toTopicPostsEmptyText(topic)}
 							serverPages={toTopicTopicPostCardPages(topic)}
 						/>
 					)}
@@ -302,20 +355,23 @@ export function TopicPage() {
 	)
 }
 
-// what shows in place of the topic
+// what shows in place of the topic. an inspection Topic's page loads under the loading line, because the skeleton
+// draws a scan Topic's cards
 function TopicPagePlaceholder({
 	isLoading,
 	topicGate,
 	isSignedIn,
 	topicId,
+	topicSlug,
 }: {
 	isLoading: boolean
 	topicGate: TopicGate | null
 	isSignedIn: boolean
 	topicId: string
+	topicSlug: string | undefined
 }) {
 	if (isLoading) {
-		return <TopicSkeleton />
+		return isInspectionTopicSlug(topicSlug) ? <CoffeeLoading className="min-h-64 text-base" /> : <TopicSkeleton />
 	}
 	if (!topicGate) {
 		return <p className="text-muted-foreground mt-6 text-sm">{"Carl couldn't find this topic. He checked twice."}</p>

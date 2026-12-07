@@ -1,16 +1,16 @@
 ---
 title: Searching
 description: >-
-  One search bar finds topics, podcast episodes, posts, findings, teams, and profiles. How the search page lists
-  them, and how the filters, tags, and sort narrow them.
+  One search bar finds topics, inspections, podcast episodes, posts, findings, teams, and profiles. How the search
+  page lists them, and how the filters, tags, and sort narrow them.
 sidebar:
   order: 7
 ---
 
-The search bar at the top of every page finds topics, podcast episodes, posts, findings, teams, and profiles by name.
-A published [Open Mic post](/docs/feed/open-mic/) also matches on its summary and its text. The bar finds what you can
-open: public results for everyone, and your own topics, your teams' topics, and the invite topics you follow once you
-sign in.
+The search bar at the top of every page finds topics, inspections, podcast episodes, posts, findings, teams, and
+profiles by name. A published [Open Mic post](/docs/feed/open-mic/) also matches on its summary and its text. The bar
+finds what you can open: public results for everyone, and your own topics, your teams' topics, and the invite topics
+you follow once you sign in.
 
 ## Typing
 
@@ -30,7 +30,9 @@ pill](../../../assets/screenshots/search-results.png)
 Each row names its kind:
 
 - **Topic**: its visitors and followers, with its latest podcast episode's play pill.
-- **Podcast**: the topic it belongs to, how long ago it was published, and its listeners.
+- **Inspection**: a [Health Code Inspection](/docs/topics/health-code-inspections/)'s topic, read like a topic.
+- **Podcast**: the topic it belongs to, how long ago it was published, and its listeners. An inspection's podcast
+  episode reads **Inspection** instead.
 - **Post**: its image, how long ago it was published, and the topic it belongs to.
 - **Finding**: its source and age, the play pill of the chapter that narrates it, and its topic.
 - **Team**: how many topics and members it has.

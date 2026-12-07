@@ -11,18 +11,23 @@ const TIME_ROWS = Array.from({ length: 24 }, (_, index) => {
 })
 
 /**
- * A time-of-day picker: the shared Select with its options laid out AM and PM side by side.
+ * A time-of-day picker: the shared Select with its options laid out AM and PM side by side, its trigger w-32 unless a
+ * className sets another width.
  */
 export function TimePicker({
 	scheduledTime,
+	isDisabled,
+	className,
 	onChange,
 }: {
 	scheduledTime: string
+	isDisabled?: boolean
+	className?: string
 	onChange: (scheduledTime: string) => void
 }) {
 	return (
-		<Select value={scheduledTime} onValueChange={onChange}>
-			<SelectTrigger className="w-32" aria-label="Scheduled time">
+		<Select value={scheduledTime} disabled={isDisabled} onValueChange={onChange}>
+			<SelectTrigger className={cn("w-32", className)} aria-label="Scheduled time">
 				<SelectValue>{toTimeLabel(scheduledTime)}</SelectValue>
 			</SelectTrigger>
 			<SelectContent className="w-48">

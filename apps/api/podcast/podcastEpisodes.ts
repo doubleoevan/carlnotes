@@ -31,6 +31,7 @@ import { toPodcastEpisodePreviewCard } from "../share/preview"
 import { updateTopicFields } from "../tool/topicTools"
 import { canRateTopic } from "../topic/findingPermissions"
 import { clearHomeCaches } from "../topic/homeOrder"
+import { INSPECTION_PODCAST_EPISODE_RATING_REFUSAL, INSPECTION_TOPIC_EDIT_REFUSAL } from "../topic/inspectionTopicEdits"
 import { overlayUncheckedPodcastEpisodeImages } from "../uncheckedImageOverlays"
 import { loadSeasonPodcastEpisodes } from "./helpers"
 import { loadPodcastEpisodeEditor } from "./podcastEpisodeEditor"
@@ -101,6 +102,11 @@ export const podcastEpisodesRoute = new Hono<AppEnv>()
 		})
 		if (updateTopicFieldsResult.status === "saved") {
 			return context.json({ ok: true })
+		}
+
+		// an inspection Topic's podcast is always on
+		if (updateTopicFieldsResult.status === "inspectionTopic") {
+			return context.json({ error: INSPECTION_TOPIC_EDIT_REFUSAL }, 409)
 		}
 
 		// respond with a 404 or 403 for the gate's rejections
@@ -243,6 +249,11 @@ export const podcastEpisodesRoute = new Hono<AppEnv>()
 			// respond 404 to anyone who may not rate the topic's findings
 			if (!podcastEpisodeTopicRow || !(await canRateTopic(userId, podcastEpisodeTopicRow.topic))) {
 				return context.json({ error: "not found" }, 404)
+			}
+
+			// an inspection podcast episode's chapters take no rating
+			if (podcastEpisodeTopicRow.topic.inspectionKind !== null) {
+				return context.json({ error: INSPECTION_PODCAST_EPISODE_RATING_REFUSAL }, 409)
 			}
 
 			// rate the chapter up or down, or clear its rating

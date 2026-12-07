@@ -3,7 +3,7 @@ import { CHAT_NAME } from "@carlnotes/contracts/chat"
 import type { MonthlyBudgetCutoff } from "@carlnotes/contracts/plans"
 import { PODCAST_NAME } from "@carlnotes/contracts/podcastEpisodes"
 import { toCentsLabel, toSharePercent, toSharePercentLabel } from "./labels"
-import { MONTHLY_BUDGET_CUTOFF_COPY, SPENT_BUDGET_LIST_LINE, toCutoffListLine } from "./monthlyBudgetCutoffCopy"
+import { MONTHLY_BUDGET_CUTOFF_COPY, toCutoffListLine, toSpentBudgetListLine } from "./monthlyBudgetCutoffCopy"
 
 // messages for each percentage of the budget spent, lowest threshold last so the first match wins. a budget with
 // cutoffs names its next cutoff instead, until every cutoff is passed
@@ -48,32 +48,33 @@ export type SpendMeterModel = {
 /**
  * Returns the month's spend against the monthly budget, such as "$0.43 of $2.00".
  */
-export function toSpendAmountLabel({
+export function toSpendAmountLabel(monthlySpend: MonthlySpend): string {
+	return `${toCentsLabel(toTotalSpendCents(monthlySpend))} of ${toCentsLabel(monthlySpend.budgetCents)}`
+}
+
+// the month's spend across every segment
+function toTotalSpendCents({
 	scanSpendCents,
 	chatSpendCents,
 	podcastEpisodeSpendCents,
-	budgetCents,
-}: MonthlySpend): string {
-	const totalCents = scanSpendCents + chatSpendCents + podcastEpisodeSpendCents
-	return `${toCentsLabel(totalCents)} of ${toCentsLabel(budgetCents)}`
+	inspectionSpendCents,
+}: MonthlySpend): number {
+	return scanSpendCents + chatSpendCents + podcastEpisodeSpendCents + inspectionSpendCents
 }
 
 /**
  * Returns the amounts, ordered segments, and visibility rules both budget meters render.
  */
-export function toSpendMeterModel({
-	scanSpendCents,
-	chatSpendCents,
-	podcastEpisodeSpendCents,
-	budgetCents,
-	monthlyBudgetCutoffs,
-}: MonthlySpend): SpendMeterModel {
+export function toSpendMeterModel(monthlySpend: MonthlySpend): SpendMeterModel {
 	// calculate the raw share and the rounded percentage shown beside the upgrade link
-	const totalCents = scanSpendCents + chatSpendCents + podcastEpisodeSpendCents
+	const { scanSpendCents, chatSpendCents, podcastEpisodeSpendCents, inspectionSpendCents } = monthlySpend
+	const { budgetCents, monthlyBudgetCutoffs } = monthlySpend
+	const totalCents = toTotalSpendCents(monthlySpend)
 	const budgetUsedShare = budgetCents > 0 ? totalCents / budgetCents : 1
 	const budgetUsedPercent = toSharePercent(Math.min(1, budgetUsedShare))
 
-	// order the spend segments and clamp their widths to the budget
+	// order the spend segments and clamp their widths to the budget. the inspections segment shows only in a month
+	// with inspection spend
 	const spendSegments = [
 		{ key: "scans", colorClass: "bg-primary", label: "Brews", cents: scanSpendCents },
 		{
@@ -83,10 +84,13 @@ export function toSpendMeterModel({
 			cents: podcastEpisodeSpendCents,
 		},
 		{ key: "chat", colorClass: "bg-spend-chat", label: CHAT_NAME, cents: chatSpendCents },
-	].map((segment) => ({
-		...segment,
-		widthPercent: budgetCents > 0 ? Math.min(100, (segment.cents / budgetCents) * 100) : 0,
-	}))
+		{ key: "inspections", colorClass: "bg-spend-inspection", label: "Inspections", cents: inspectionSpendCents },
+	]
+		.filter(({ key, cents }) => key !== "inspections" || cents > 0)
+		.map((segment) => ({
+			...segment,
+			widthPercent: budgetCents > 0 ? Math.min(100, (segment.cents / budgetCents) * 100) : 0,
+		}))
 
 	return {
 		totalCents,
@@ -100,20 +104,23 @@ export function toSpendMeterModel({
 	}
 }
 
-// list the budget cutoffs in order, with the spent budget last
+// list the budget cutoffs in order, with the spent budget last. only a plan with inspections has the manual
+// inspections cutoff, so its spent line names inspections
 function toCutoffRows(monthlyBudgetCutoffs: MonthlyBudgetCutoff[]): SpendMeterModel["cutoffRows"] {
+	const hasInspections = monthlyBudgetCutoffs.some((cutoff) => cutoff.kind === "manualInspections")
 	return [
 		...monthlyBudgetCutoffs.map((cutoff) => ({
 			key: cutoff.kind,
 			budgetShare: cutoff.budgetShare,
 			line: toCutoffListLine(cutoff.kind),
 		})),
-		{ key: "spent", budgetShare: 1, line: SPENT_BUDGET_LIST_LINE },
+		{ key: "spent", budgetShare: 1, line: toSpentBudgetListLine(hasInspections) },
 	]
 }
 
 /**
- * Returns the shared passed and moving states for a budget checkpoint.
+ * Returns the shared passed and moving states for a budget checkpoint. A circle moves if it marks the daily scans
+ * cutoff alone, or a cutoff that the reserve for scheduled Inspections lowered.
  */
 export function toCutoffMarkerState({ monthlyBudgetCutoffs, budgetUsedShare }: CutoffProgress): {
 	isCutoffMarkerPassed: boolean
@@ -121,7 +128,9 @@ export function toCutoffMarkerState({ monthlyBudgetCutoffs, budgetUsedShare }: C
 } {
 	return {
 		isCutoffMarkerPassed: budgetUsedShare >= (monthlyBudgetCutoffs[0]?.budgetShare ?? 1),
-		isCutoffMarkerMoving: monthlyBudgetCutoffs.every((cutoff) => cutoff.kind === "dailyScans"),
+		isCutoffMarkerMoving:
+			monthlyBudgetCutoffs.every((cutoff) => cutoff.kind === "dailyScans") ||
+			monthlyBudgetCutoffs.some((cutoff) => cutoff.isLowered === true),
 	}
 }
 

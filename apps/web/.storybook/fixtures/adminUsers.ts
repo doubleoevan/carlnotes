@@ -18,6 +18,7 @@ export const SIGNED_IN_ADMIN_ROW = toAdminUserRow({
 	attributedBytes: 52_428_800,
 	scanSpendCents: 1240,
 	chatSpendCents: 310,
+	inspectionSpendCents: 0,
 	monthVariableCostCents: 1550,
 	budgetCents: 5000,
 })
@@ -32,6 +33,7 @@ export const PLUS_USER_ROW = toAdminUserRow({
 	attributedBytes: 8_388_608,
 	scanSpendCents: 820,
 	chatSpendCents: 145,
+	inspectionSpendCents: 2430,
 	monthVariableCostCents: 965,
 	budgetCents: 1000,
 })
@@ -45,6 +47,7 @@ export const OVER_BUDGET_USER_ROW = toAdminUserRow({
 	attributedBytes: 1_048_576,
 	scanSpendCents: 210,
 	chatSpendCents: 95,
+	inspectionSpendCents: 0,
 	monthVariableCostCents: 305,
 	budgetCents: 200,
 })
@@ -101,6 +104,7 @@ function toAdminUserRow(overrides: Partial<AdminUserRow> & Pick<AdminUserRow, "i
 		attributedBytes: 0,
 		scanSpendCents: 0,
 		chatSpendCents: 0,
+		inspectionSpendCents: 0,
 		monthVariableCostCents: 0,
 		budgetOverrideCents: null,
 		budgetCents: 200,

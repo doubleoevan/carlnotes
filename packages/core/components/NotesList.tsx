@@ -10,11 +10,12 @@ export type NotesListElements = {
 
 /**
  * Lists a topic's or a team's notes: the table, or for an empty section the create-note card, or a muted line
- * for a reader who may not write.
+ * for a reader who may not write, the page's own line if given.
  */
 export function NotesList({
 	notesResponse,
 	pageType,
+	emptyText,
 	canCreate,
 	renderTable,
 	renderCreateNoteCard,
@@ -22,6 +23,7 @@ export function NotesList({
 }: {
 	notesResponse: NotesResponse
 	pageType: NotePageRef["pageType"]
+	emptyText?: string
 	// a user who may create a note, or a visitor who signs up to
 	canCreate: boolean
 	renderTable: (notes: NotesResponse["notes"]) => ReactNode
@@ -44,5 +46,5 @@ export function NotesList({
 			</>,
 		)
 	}
-	return <EmptyCard text={`No notes on this ${pageType} yet.`} />
+	return <EmptyCard text={emptyText ?? `No notes on this ${pageType} yet.`} />
 }

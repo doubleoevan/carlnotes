@@ -141,7 +141,10 @@ export function TopicResourceInfo(props: TopicResourceInfoProps) {
 			</View>
 			{/* permission-aware actions keep the same order and words as the web */}
 			{isSignedIn && (
-				<View className="gap-3 border-t border-border pt-3" accessibilityState={{ busy: props.isPending }}>
+				<View
+					className="gap-3 border-t border-dashed border-separator-strong pt-3"
+					accessibilityState={{ busy: props.isPending }}
+				>
 					{topic.canRate ? <TopicFindingRating {...props} /> : null}
 					<FindingActions {...props} />
 				</View>
@@ -202,7 +205,7 @@ function FindingTopic({
 	const { findingTopic, isLoading } = useFindingTopic({ topicId: topic.id, knownFields: topic })
 	// the byline's 44pt touch target already leaves space under the row, so the bottom padding is smaller than the top
 	return (
-		<View className="gap-1 border-b border-separator pt-3 pb-1">
+		<View className="gap-1 border-b border-dashed border-separator-strong pt-3 pb-1">
 			<Text style={toTypeRoleStyle("sectionLabel")} className="text-muted-foreground">
 				Topic
 			</Text>

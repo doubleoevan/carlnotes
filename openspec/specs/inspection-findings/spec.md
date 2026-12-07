@@ -1,0 +1,2000 @@
+# inspection-findings Specification
+
+## Purpose
+Define what an Inspection Finding names, how the finding pass and the architecture read are made, how code verifies and
+identifies a finding, how its status changes across Inspections and by a member's action, and how web, mobile, and MCP
+read it.
+
+## Requirements
+
+### Requirement: An Inspection Finding names a file, a symbol, and one mechanism
+
+An Inspection Finding SHALL hold a `filePath`, a `symbolName`, a `findingType`, a `startLine` and an `endLine` at the
+Inspection's commit SHA, a `focusLine`, a one-sentence `mechanism`, a `fix` of a few sentences, and an `impact` of
+`high`, `medium`, or `low`. The `symbolName` SHALL be the enclosing function or method as written, or `<module>` for
+top-level code. A report that lacks any of these fields SHALL be refused.
+
+#### Scenario: A finding inside a method
+
+- **WHEN** the finding pass reports a query inside a loop in the method `listOrders` of the class `OrderService`
+- **THEN** the Inspection Finding's `symbolName` SHALL be `OrderService.listOrders`
+- **AND** it SHALL hold the file path, the line range at the Inspection's commit SHA, the focus line, one sentence of
+  mechanism, the fix, and an impact
+
+#### Scenario: A finding in top-level code
+
+- **WHEN** the finding pass reports a blocking file read that no function encloses
+- **THEN** the Inspection Finding's `symbolName` SHALL be `<module>`
+
+#### Scenario: A report names no symbol
+
+- **WHEN** a report holds a file path and a mechanism and no symbol name
+- **THEN** the report SHALL be refused
+- **AND** no Inspection Finding SHALL be stored for it
+
+### Requirement: An Inspection Finding's report judges how much work its fix takes
+
+Each report SHALL hold a `fixEffort`: `small` if the fix changes a few lines in one place, `medium` if it changes one
+function or file and keeps behavior a test should check, and `large` if it changes several files or code that other
+callers share, or must keep an order, a lock, or what happens when one item of many fails. A report without it SHALL
+be refused. A later report SHALL rewrite it with the fix. Only a Fix Prompt's model lines SHALL read it.
+
+#### Scenario: A report's fix effort is stored
+
+- **WHEN** a report of a query in a loop holds the `fixEffort` `small`
+- **THEN** the Inspection Finding SHALL be stored with `small`
+
+#### Scenario: A report with no fix effort is refused
+
+- **WHEN** a report holds every other field and no `fixEffort`
+- **THEN** the report SHALL be refused
+- **AND** no Inspection Finding SHALL be stored for it
+
+#### Scenario: A later report rewrites the fix effort
+
+- **GIVEN** an Inspection Finding stored with the `fixEffort` `small`
+- **WHEN** a later Inspection reports it with a fix that changes three files and the `fixEffort` `large`
+- **THEN** the Inspection Finding SHALL hold that fix and `large`
+
+### Requirement: An Inspection Finding names its focus line and may hold a fix sketch
+
+An Inspection Finding's `focusLine` SHALL be the line inside its line range where the mechanism is. A finding MAY hold
+a `fixSketch`: at most 15 lines of replacement code that the model writes. A report whose `fixSketch` holds over 15
+lines SHALL be refused, and the model MAY correct it. Only the Inspection's topic video, labelled "Sketch", and the
+finding's Fix Prompt, quoted last, SHALL show a `fixSketch`. No findings read and no email SHALL show it.
+
+#### Scenario: The focus line of a query in a loop
+
+- **WHEN** the finding pass reports a query inside a loop at lines 40 to 62 and the query is on line 51
+- **THEN** the Inspection Finding's `focusLine` SHALL be 51
+
+#### Scenario: A finding with a fix sketch
+
+- **WHEN** a report holds a `fixSketch` of 9 lines of replacement code
+- **THEN** the Inspection Finding SHALL be stored with that `fixSketch`
+
+#### Scenario: A finding with no fix sketch
+
+- **WHEN** a report holds every other field and no `fixSketch`
+- **THEN** the report SHALL NOT be refused for that reason
+- **AND** the Inspection Finding SHALL hold no `fixSketch`
+
+#### Scenario: A fix sketch over 15 lines
+
+- **WHEN** a report holds a `fixSketch` of 22 lines
+- **THEN** the report SHALL be refused and the refusal SHALL be returned to the model
+- **AND** the same report sent again with a `fixSketch` of 12 lines SHALL NOT be refused for its sketch
+
+#### Scenario: The findings list shows no fix sketch
+
+- **WHEN** a finding that holds a `fixSketch` is read on the web, in the mobile app, or through
+  `read_inspection_findings`
+- **THEN** the read SHALL return the finding without its `fixSketch`
+- **AND** it SHALL return the finding's `focusLine` with its other fields
+
+### Requirement: A report with a mechanism or a fix over its length limit is refused
+
+An Inspection Finding's `mechanism` SHALL hold at most 300 characters and its `fix` at most 1,000. A report with either
+field over its limit SHALL be refused, and the model MAY correct it. A status note SHALL hold at most 200 characters.
+
+#### Scenario: A mechanism over 300 characters
+
+- **WHEN** a report holds a `mechanism` of 340 characters
+- **THEN** the report SHALL be refused and the refusal SHALL be returned to the model
+- **AND** the same report sent again with a `mechanism` of 180 characters SHALL NOT be refused for its length
+
+#### Scenario: A fix over 1,000 characters
+
+- **WHEN** a report holds a `fix` of 1,400 characters
+- **THEN** the report SHALL be refused
+- **AND** no Inspection Finding SHALL be stored for it unless the model corrects it
+
+#### Scenario: A reopened finding's note
+
+- **WHEN** the comparison writes the note of a finding it sets to `reopened`
+- **THEN** the note SHALL hold at most 200 characters
+
+### Requirement: Finding types are a closed list for each inspection kind
+
+Each inspection kind SHALL have a closed list of finding types. The `performance` kind SHALL have `nPlusOneQuery`,
+`unboundedQuery`, `synchronousIoOnHotPath`, and `unboundedFanOut`. A report with any other finding type SHALL be
+refused, so a problem with no named mechanism is never stored.
+
+#### Scenario: A query for each row of a loop
+
+- **WHEN** a function queries one customer for each order inside a loop
+- **THEN** the finding's type SHALL be `nPlusOneQuery`
+
+#### Scenario: A query with no limit
+
+- **WHEN** a function selects every row of a table with no limit
+- **THEN** the finding's type SHALL be `unboundedQuery`
+
+#### Scenario: Blocking input or output on a request
+
+- **WHEN** a request handler reads a template with `readFileSync` on every request
+- **THEN** the finding's type SHALL be `synchronousIoOnHotPath`
+
+#### Scenario: Concurrent calls with no limit
+
+- **WHEN** a function starts one concurrent call for every warehouse with no limit on how many are in flight
+- **THEN** the finding's type SHALL be `unboundedFanOut`
+
+#### Scenario: A vague smell has no finding type
+
+- **WHEN** the model reports that a function is hard to follow under a finding type that is not on the list
+- **THEN** the report SHALL be refused
+- **AND** no Inspection Finding SHALL be stored for it
+
+### Requirement: A Performance inspection's findings are found on the performance kind's aliases
+
+`inspectModel` in `packages/models/models.ts` SHALL choose the alias by kind and role from `INSPECTION_KIND_ALIASES`.
+`performance` SHALL map `fullRead`, the finding pass's role, to `health-inspection-performance-full` and `inspection`,
+the architecture read's and the recheck's, to `health-inspection-performance`. `litellm-config.yaml` maps each to a
+model, Claude Fable 5.2 by default, and no model name SHALL be in code. Each call SHALL bill the Topic owner's key.
+
+#### Scenario: The pass calls the full read alias
+
+- **WHEN** a Performance inspection reaches its `finding` stage
+- **THEN** every model call of the finding pass SHALL name `health-inspection-performance-full` at the LiteLLM proxy
+- **AND** the proxy SHALL bill the call to the Topic owner's key at the alias's configured prices
+
+#### Scenario: The architecture read and the recheck call the kind's alias
+
+- **WHEN** a Performance inspection makes its architecture read and a recheck call
+- **THEN** each SHALL reach its model through `inspectModel` with the kind `performance` and the role `inspection`
+- **AND** each SHALL name `health-inspection-performance`
+
+#### Scenario: The config chooses the model
+
+- **GIVEN** `litellm-config.yaml` maps `health-inspection-performance-full` to a model other than Claude Fable 5.2
+- **WHEN** a Performance inspection's finding pass sends a turn
+- **THEN** the turn still names `health-inspection-performance-full`, and the proxy sends it to the configured model
+
+### Requirement: Every inspection alias call goes through the proxy's Anthropic Messages route
+
+Every call to one of an inspection kind's aliases SHALL go through the LiteLLM proxy's Anthropic
+Messages route, `/v1/messages`, which resolves the alias and sends Anthropic's own fields through. The client SHALL be
+the official `@anthropic-ai/sdk` with its base url at the proxy and its fetch through the module's LiteLLM fetch. No
+such call SHALL reach a provider around the proxy.
+
+#### Scenario: The calls use the Anthropic Messages route
+
+- **WHEN** the finding pass sends a turn
+- **THEN** the request SHALL go to the proxy's `/v1/messages` route as an Anthropic Messages request
+- **AND** it SHALL reach no OpenAI-compatible route
+
+#### Scenario: A call that skips the proxy fails the tests
+
+- **WHEN** a file outside `packages/models/models.ts` imports an Anthropic SDK or fetches `api.anthropic.com`
+- **THEN** `scripts/litellmModelRequests.test.ts` SHALL fail and name that file
+
+### Requirement: Each inspection alias sets its four prices in the config
+
+Each `health-inspection-*` alias SHALL set four per-token prices in `litellm-config.yaml`: `input_cost_per_token`,
+`cache_read_input_token_cost`, `cache_creation_input_token_cost`, and `output_cost_per_token`. The config SHALL be
+their one copy, and no price SHALL be a constant in code. `inspectModelCost(usage, prices)` and
+`aliasModelCost(usage, prices)` in `packages/models/budget.ts` SHALL price a call at those prices, so the app prices
+each call as the proxy bills it.
+
+#### Scenario: A turn that reads cached input
+
+- **WHEN** a turn of the finding pass reads 400,000 cached input tokens and 2,000 new input tokens
+- **THEN** the app SHALL price the cached tokens at the cache read price and the new ones at the input price
+
+#### Scenario: A turn that writes the cache
+
+- **WHEN** a turn of the finding pass writes a file it read to the cache
+- **THEN** the app SHALL price those tokens at the cache write price
+
+### Requirement: The app reads an inspection alias's prices from the proxy
+
+The app SHALL read an alias's four prices from the proxy's `/model/info` with the master key through
+`readLiteLLMModelPrices` in `packages/models/litellmProxy.ts`. A read SHALL be kept 5 minutes, and a failed read SHALL
+NOT be kept. An alias missing any of the four prices SHALL be refused by name before any call.
+
+#### Scenario: An alias missing a price is refused before its call
+
+- **GIVEN** `litellm-config.yaml` sets no `cache_read_input_token_cost` for `health-inspection-performance-full`
+- **WHEN** a Performance inspection reads the alias's prices before its finding pass
+- **THEN** the read SHALL fail with an error that names `health-inspection-performance-full`
+- **AND** no call SHALL be sent to the alias
+
+#### Scenario: A failed price read is not kept
+
+- **GIVEN** the proxy's `/model/info` failed on the last read
+- **WHEN** the next call reads the alias's prices
+- **THEN** the app SHALL ask the proxy again
+
+### Requirement: A model swap reaches the app's prices with no app deploy
+
+A model swap SHALL change the alias's model and its four prices together in `litellm-config.yaml` and restart the
+proxy. The app SHALL price the alias's calls at the new prices within 5 minutes of the restart, with no app deploy.
+
+#### Scenario: A model swap reaches the app's prices with no deploy
+
+- **GIVEN** `health-inspection-performance` points at a new model with new prices, and the proxy has restarted
+- **WHEN** more than 5 minutes have passed after the app last read the prices
+- **THEN** the app SHALL price the alias's next call at the new prices with no app deploy
+
+### Requirement: The inspection aliases' client has its own request timeout
+
+The Anthropic client that calls an inspection kind's aliases SHALL have its own request timeout, apart from the one
+other aliases share.
+
+#### Scenario: The client's request timeout
+
+- **WHEN** the client of an inspection alias is built
+- **THEN** its request timeout SHALL be the inspection aliases' own and not the one other aliases share
+
+### Requirement: The finding pass reads the repository across many turns with its read tools
+
+The finding pass SHALL read the repository as an agent reads a codebase: it lists folders, searches text, and reads
+files with `listFolder`, `searchText`, and `readFile` across as many turns as its Budget allows, and reports each
+Inspection Finding as it goes. No byte count SHALL bound what it reads. `searchText` SHALL be a literal substring search
+with a result limit, and `readFile` SHALL take a line range.
+
+#### Scenario: A repository larger than one context is read whole
+
+- **GIVEN** a snapshot of 14,800,000 bytes, more than one model context holds
+- **WHEN** the finding pass runs with a Budget it does not reach
+- **THEN** it SHALL be able to read any file of the snapshot in some turn
+- **AND** no rule SHALL end the pass for the bytes it has read
+
+#### Scenario: A loop in one module that calls a query in another
+
+- **GIVEN** a snapshot whose `apps/api` loops over rows and calls, for each row, a query in `packages/db`
+- **WHEN** the finding pass reads the loop and then searches for and reads the query
+- **THEN** it MAY report the mechanism as one Inspection Finding
+
+### Requirement: The finding pass compacts its context at 300,000 input tokens and loses no finding
+
+The finding pass SHALL ask for the model's server-side compaction once a turn's input reaches 300,000 tokens, with
+instructions to keep in the summary the files already read, the leads still open, and the risk places noted. Each turn
+SHALL send back the assistant content as the model returned it, its compaction blocks with it. A finding SHALL be stored
+once reported, so a compaction SHALL lose none.
+
+#### Scenario: A pass that compacts
+
+- **GIVEN** a finding pass that has reported and verified 5 findings and whose next turn's input passes 300,000 tokens
+- **WHEN** the model compacts the conversation
+- **THEN** the next turn SHALL send the compaction block back as returned
+- **AND** the 5 findings SHALL still be in the pass's result
+
+#### Scenario: The compaction count is recorded
+
+- **WHEN** a finding pass compacts its conversation 15 times and its Inspection succeeds
+- **THEN** the Inspection's `finding_usage` SHALL hold 15 compactions
+
+### Requirement: The finding pass caches its prompt and conversation
+
+The system prompt and the context SHALL carry an explicit cache breakpoint, and the pass SHALL ask for automatic caching
+of the conversation, so each turn after the first reads what came before from the cache.
+
+#### Scenario: Every turn after the first reads the cache
+
+- **WHEN** a finding pass makes its second and later turns
+- **THEN** each turn's usage SHALL show cache read tokens above zero
+
+### Requirement: The finding pass adds an Inspection Finding only through a verified report
+
+The finding pass SHALL read a repository's files from the Inspection's stored snapshot alone. An Inspection Finding
+SHALL enter the Inspection's result only through `reportInspectionFinding` and only once verification accepts it. Text
+that the model writes outside a report SHALL become no finding. The rules that bind the pass's tools, fence each tool
+result, and restate the task after it are in `injection-defense`.
+
+#### Scenario: The model describes a problem and never reports it
+
+- **WHEN** the model writes about a slow query in its own text and makes no report for it
+- **THEN** the Inspection SHALL hold no Inspection Finding for that query
+
+#### Scenario: A finding in a repository module the module paths leave out
+
+- **GIVEN** a Topic Repository whose module paths hold two of a repository's three repository modules
+- **WHEN** the model reports a finding in a file of the third
+- **THEN** the report SHALL be refused, because the file is not in the snapshot
+
+### Requirement: The finding pass's read tools look a path up in the snapshot's files held in memory
+
+The finding pass SHALL hold the snapshot's files in memory as a map from path to text, and its read tools SHALL look
+each path up in that map. The pass SHALL unpack no file to a temp folder. So no path that the model writes reaches a
+disk, and nothing outside the snapshot can be named.
+
+#### Scenario: A path that leaves the snapshot
+
+- **WHEN** the model calls `readFile` with the path `../../proc/self/environ`
+- **THEN** the tool SHALL return that the snapshot holds no such file
+- **AND** no file on the worker's disk SHALL be read
+
+#### Scenario: A file of the snapshot
+
+- **WHEN** the model calls `readFile` with a path the snapshot holds
+- **THEN** the tool SHALL return that file's text from the map
+- **AND** the pass SHALL have written no file of the repository to a temp folder
+
+### Requirement: A mechanism that depends on code outside the module paths is a risk place and no Inspection Finding
+
+A mechanism that depends on code in a repository module the module paths leave out SHALL NOT be reported as an
+Inspection Finding. The tool loop's final message SHALL have an optional `riskPlaces` field for it, and each risk place
+SHALL go to the architecture read, with no chapter of its own and no Fix Prompt button. The podcast episode reads it
+as background, by the rules in `inspection-podcast-episodes`.
+
+#### Scenario: A loop in a picked module calls a query in a module left out
+
+- **GIVEN** a Topic Repository whose module paths hold two of a repository's three repository modules
+- **WHEN** a loop in a picked module calls, for each row, a function of the third that the snapshot does not hold
+- **THEN** no Inspection Finding SHALL be stored for that loop
+- **AND** the loop's final message SHALL name it in `riskPlaces`, and the architecture read SHALL hold it as a risk
+  place
+
+#### Scenario: A risk place is not in the findings read
+
+- **WHEN** the findings of a Topic whose architecture read holds a risk place are read
+- **THEN** the read SHALL return no Inspection Finding for the risk place
+- **AND** no Fix Prompt SHALL be offered for it
+
+### Requirement: A Performance inspection's finding pass stops at its Budget and keeps what it verified
+
+A Performance inspection's finding pass SHALL have no step limit and SHALL stop at its Budget, its spend limit. Its
+Budget SHALL be the lower of 50,000 cents and the amount the Inspection reserved at its start less 2,500 cents. At the
+Budget the loop SHALL get one last step to stop. The Inspection Findings already reported and verified SHALL be kept,
+and the Inspection SHALL go on to the comparison with them.
+
+#### Scenario: A long pass has no step limit
+
+- **GIVEN** a finding pass with a Budget of 50,000 cents that has made 500 turns and spent 9,000 cents
+- **WHEN** the model asks for another tool call
+- **THEN** the pass SHALL make it
+
+#### Scenario: The pass reaches its Budget
+
+- **GIVEN** an Inspection that reserved 52,500 cents at its start
+- **WHEN** the pass's model calls have cost 50,000 cents at step 1,410
+- **THEN** it SHALL get one last step and stop
+- **AND** the findings it had reported and verified SHALL be kept
+
+#### Scenario: A smaller reservation lowers the pass's Budget
+
+- **GIVEN** an Inspection that reserved 11,500 cents at its start
+- **WHEN** the pass's model calls have cost 9,000 cents
+- **THEN** it SHALL get one last step and stop
+- **AND** 2,500 cents SHALL stay for the architecture read, the rechecks, the podcast episode, and the topic video
+
+#### Scenario: A limit is not a failure
+
+- **WHEN** a finding pass stops at its Budget
+- **THEN** the Inspection SHALL NOT fail for that reason
+- **AND** the architecture read SHALL still be made
+
+### Requirement: An Inspection records that its finding pass stopped at its Budget
+
+An Inspection SHALL record whether its finding pass stopped at its Budget. A manual Inspection of the commit of an
+Inspection that recorded it SHALL NOT be refused as unchanged, as `repository-inspections` rules, because it reads what
+the stopped pass did not reach. The row's `finding_usage` SHALL also record the pass's turns, compactions, and input,
+cache read, cache write, and output tokens, so the estimate's cents a megabyte can be checked against real reads.
+
+#### Scenario: A pass that stopped at its Budget is recorded
+
+- **WHEN** a finding pass stops at its Budget and its Inspection succeeds
+- **THEN** the Inspection's row SHALL record that the pass stopped at its Budget
+
+#### Scenario: A pass that ended on its own records no stop
+
+- **WHEN** a finding pass ends at step 380 with 8,900 cents of its Budget spent
+- **THEN** the Inspection's row SHALL record no stop at the Budget, and its `finding_usage` SHALL hold 380 turns, its
+  compactions, and its tokens
+
+### Requirement: A refusal by the model ends the finding pass as a limit does
+
+If the model refuses during the finding pass, the refusal SHALL be read as its own outcome and SHALL end the pass as a
+limit does. The Inspection Findings already reported and verified SHALL be kept, and the Inspection SHALL NOT fail for
+that reason. No stored Inspection Finding SHALL be set to `fixed` without a recheck.
+
+#### Scenario: The model refuses mid-pass
+
+- **GIVEN** a finding pass that has reported and verified 3 findings
+- **WHEN** the model refuses at step 12
+- **THEN** the pass SHALL end and the 3 findings SHALL be kept
+- **AND** the Inspection SHALL go on to the architecture read, the rechecks, and the comparison
+
+#### Scenario: A stored finding the pass had not reached
+
+- **GIVEN** a stored `open` finding that the pass had not reported before the model refused
+- **WHEN** the Inspection goes on
+- **THEN** the finding SHALL be rechecked as any finding the pass did not report is
+- **AND** it SHALL NOT be set to `fixed` because the pass ended
+
+### Requirement: A stopped worker resumes the finding pass at its stored step
+
+The finding pass SHALL write each step's messages, the step number, and the Budget to one checkpoint object in
+storage. It SHALL store each assistant message exactly as the model returned it, its compaction blocks with it. It
+SHALL keep the step number alone in its activity's heartbeat details. A retry after a stopped worker, and a restart by
+the reaper, SHALL resume at the stored step with the Budget already spent and SHALL NOT start again at the first step.
+
+#### Scenario: A deploy stops the worker mid-pass
+
+- **GIVEN** a finding pass whose checkpoint object holds step 230 and a Budget with 4,200 cents spent
+- **WHEN** a deploy stops the worker and the activity is tried again
+- **THEN** the pass SHALL resume at step 230 from the stored messages
+- **AND** the findings reported and verified before the stop SHALL be kept
+- **AND** the Budget SHALL start at 4,200 cents spent
+
+#### Scenario: The reaper starts the Inspection again
+
+- **GIVEN** an Inspection whose workflow was lost after its finding pass's checkpoint object held step 31 and a Budget
+  with 1900 cents spent
+- **WHEN** the reaper starts the Inspection again
+- **THEN** the pass SHALL read the messages, the step number, and the Budget from the checkpoint object
+- **AND** it SHALL resume at step 31 with 1900 cents of its Budget already spent
+
+#### Scenario: Heartbeat details hold the step number alone
+
+- **WHEN** the finding pass finishes a step and sends its heartbeat
+- **THEN** the heartbeat details SHALL hold the step number
+- **AND** they SHALL hold no messages and no Budget
+
+#### Scenario: An assistant message is stored as returned
+
+- **WHEN** the finding pass writes a step whose assistant message holds a tool call
+- **THEN** the checkpoint object SHALL hold that message exactly as the model returned it
+- **AND** a resumed pass SHALL send it back unchanged
+
+#### Scenario: A pass resumed after a compaction
+
+- **GIVEN** a checkpoint object whose latest assistant message holds a compaction block
+- **WHEN** the pass resumes from it
+- **THEN** it SHALL send the compaction block back as returned, and the model SHALL accept the turn
+
+#### Scenario: A resumed pass keeps the same limits
+
+- **GIVEN** a finding pass with a Budget of 10,200 cents that resumed with 10,000 cents spent
+- **WHEN** its calls after the resume cost 200 cents more
+- **THEN** it SHALL stop as a pass that reached its Budget does
+
+### Requirement: The checkpoint object is keyed by the Topic, the commit SHA, and the module paths
+
+The finding pass's checkpoint object SHALL be keyed by the Topic id, the commit SHA, and the module paths hash, so one
+owner's Inspection SHALL never read another's. The next day's retry of a failed scheduled Inspection is of the same
+Topic, so it SHALL resume at the stored step if it pins the same commit SHA with the same module paths. A pass that the
+checkpoint object marks complete SHALL NOT be made again.
+
+#### Scenario: The next day's retry at the same commit
+
+- **GIVEN** a scheduled Inspection that failed with its checkpoint object at step 44 and 2300 cents spent
+- **WHEN** its Topic is scheduled again a day later and the Inspection pins the same commit SHA with the same module
+  paths
+- **THEN** the pass SHALL resume at step 44 with 2300 cents of its Budget already spent
+
+#### Scenario: A retry at a newer commit
+
+- **GIVEN** a scheduled Inspection that failed with its checkpoint object at step 44
+- **WHEN** its Topic is scheduled again a day later and the Inspection pins another commit SHA
+- **THEN** the pass SHALL start at its first step under a new checkpoint key
+
+#### Scenario: Two owners inspect one repository at one commit
+
+- **GIVEN** two owners' inspection Topics on one repository, the first with a checkpoint object at step 30 of commit
+  `abc1234`
+- **WHEN** the second Topic's Inspection pins `abc1234` with the same module paths
+- **THEN** its pass SHALL start at its first step under its own Topic's key
+- **AND** it SHALL read none of the first Topic's messages
+
+#### Scenario: The activity is tried again after the pass ended
+
+- **GIVEN** a finding pass that its checkpoint object marks complete
+- **WHEN** the activity is tried again
+- **THEN** the finder SHALL make no model call
+- **AND** the verified reports SHALL be the ones the checkpoint object holds
+
+### Requirement: A checkpoint is deleted with its Topic and 90 days after it was written
+
+Deleting an inspection Topic SHALL delete its checkpoint objects. The sweep SHALL delete a checkpoint object 90 days
+after it was written, by the object's own last modified time, as it deletes a snapshot.
+
+#### Scenario: A Topic is deleted
+
+- **GIVEN** an inspection Topic with a checkpoint object
+- **WHEN** the Topic is deleted
+- **THEN** the checkpoint object SHALL be deleted
+
+#### Scenario: A checkpoint written 91 days ago
+
+- **GIVEN** a checkpoint object that was last modified 91 days ago
+- **WHEN** the sweep deletes old snapshots
+- **THEN** it SHALL delete the checkpoint object too
+
+### Requirement: The finder writes a checkpoint only if its caller passes a checkpoint store
+
+The finder SHALL take its checkpoint store from its caller. The Inspection's activity SHALL pass one. The evaluation
+scripts SHALL pass none, so an evaluation SHALL start each pass at its first step and SHALL write no checkpoint object.
+
+#### Scenario: The finding evaluation starts a pass
+
+- **WHEN** `bun run eval:inspection-findings` starts the finding pass on a fixture
+- **THEN** the pass SHALL start at its first step
+- **AND** it SHALL read and write no checkpoint object
+
+#### Scenario: An Inspection's pass
+
+- **WHEN** `findInspectionFindings` calls the finder
+- **THEN** it SHALL pass the checkpoint store, and the pass SHALL write each step to it
+
+### Requirement: The finding activity has 8 hours an attempt and 3 attempts
+
+`findInspectionFindings` SHALL have 8 hours an attempt and 3 attempts. An attempt that a worker shutdown cuts SHALL be
+scheduled again without counting against the 3, as the topic video's render is.
+
+#### Scenario: A deploy cuts an attempt
+
+- **WHEN** a worker shutdown cuts the activity's first attempt
+- **THEN** the activity SHALL be scheduled again
+- **AND** it SHALL still have 3 attempts
+
+#### Scenario: An attempt that reaches 8 hours
+
+- **WHEN** an attempt of the activity reaches 8 hours
+- **THEN** that attempt SHALL end and count as one of the 3
+- **AND** the next attempt SHALL resume the pass at its stored step
+
+### Requirement: The finding activity calls the inspection kind's finder and then the architecture read
+
+`findInspectionFindings` SHALL call the inspection kind's finder, a function from the snapshot and the context to
+verified reports. It SHALL then call `readInspectionArchitecture`, a function of its own, in the same activity and the
+same stage. Performance's finder SHALL be the tool loop of the finding pass.
+
+#### Scenario: A Performance inspection's finder
+
+- **WHEN** a Performance inspection reaches its `finding` stage
+- **THEN** the activity SHALL call Performance's finder, which is the tool loop
+- **AND** it SHALL then call `readInspectionArchitecture` with the stage still `finding`
+
+#### Scenario: The finder returns verified reports alone
+
+- **WHEN** Performance's finder ends with 6 reports that verification accepted and 2 that it refused
+- **THEN** the finder SHALL return the 6
+
+### Requirement: Code verifies every reported Inspection Finding against the snapshot with no model
+
+Code SHALL verify every reported Inspection Finding against the snapshot with no model call. A report SHALL pass only
+if its file is in the snapshot, its line range is inside the file and holds at most 200 lines, its `focusLine` is in
+that range, and the last name segment of its symbol name appears in those lines. A report whose symbol name is
+`<module>` names no symbol, so it SHALL be verified by its file, its line range, and its `focusLine` alone.
+
+#### Scenario: A report that passes
+
+- **WHEN** a report names a file in the snapshot, lines 40 to 62 of its 300 lines, a `focusLine` of 51, and the symbol
+  `OrderService.listOrders`, and `listOrders` appears in those lines
+- **THEN** verification SHALL accept the finding
+
+#### Scenario: The focus line is outside the line range
+
+- **WHEN** a report names lines 40 to 62 and a `focusLine` of 70
+- **THEN** verification SHALL refuse it
+
+#### Scenario: The file is not in the snapshot
+
+- **WHEN** a report names a file path the snapshot does not hold
+- **THEN** verification SHALL refuse it
+
+#### Scenario: The line range ends past the file
+
+- **WHEN** a report names lines 290 to 320 of a file of 300 lines
+- **THEN** verification SHALL refuse it
+
+#### Scenario: The line range is over 200 lines
+
+- **WHEN** a report names a range of 240 lines
+- **THEN** verification SHALL refuse it
+
+#### Scenario: The symbol is not in the lines
+
+- **WHEN** a report names the symbol `OrderService.listOrders` and `listOrders` appears nowhere in its line range
+- **THEN** verification SHALL refuse it
+
+#### Scenario: A report in top-level code
+
+- **WHEN** a report names the symbol `<module>`, a file in the snapshot, lines 3 to 9 of its 80 lines, and a
+  `focusLine` of 5
+- **THEN** verification SHALL accept the finding without looking for a name in those lines
+
+#### Scenario: A top-level report's focus line is outside its line range
+
+- **WHEN** a report names the symbol `<module>`, lines 3 to 9 of a file in the snapshot, and a `focusLine` of 14
+- **THEN** verification SHALL refuse it
+
+### Requirement: A repeat report of a fingerprint replaces the first report's fields
+
+A verified report whose fingerprint was already reported in the same pass SHALL replace the first report's fields and
+SHALL add no second Inspection Finding. Every `<module>` report of one file and finding type has one fingerprint. So a
+file SHALL hold at most one `<module>` Inspection Finding for each finding type, and the model widens it by reporting
+it again with a wider line range.
+
+#### Scenario: A second top-level report in one file
+
+- **GIVEN** a verified `<module>` finding of the type `synchronousIoOnHotPath` at lines 3 to 9 of `src/boot.ts`
+- **WHEN** the model reports a `<module>` finding of that type at lines 3 to 34 of `src/boot.ts` and verification
+  accepts it
+- **THEN** the pass SHALL hold one `<module>` finding of that type for `src/boot.ts`
+- **AND** its line range SHALL be 3 to 34
+
+#### Scenario: Another finding type in the same file
+
+- **GIVEN** a verified `<module>` finding of the type `synchronousIoOnHotPath` in `src/boot.ts`
+- **WHEN** the model reports a `<module>` finding of the type `unboundedFanOut` in `src/boot.ts`
+- **THEN** the pass SHALL hold both findings
+
+#### Scenario: A symbol reported twice under one name
+
+- **GIVEN** a verified finding of the type `nPlusOneQuery` in the symbol `OrderService.listOrders` of `src/orders.ts`
+- **WHEN** the model reports a finding of that type in the symbol `OrderService.listOrders` of `src/orders.ts` again
+  and verification accepts it
+- **THEN** the pass SHALL hold one finding for it, with the second report's fields
+
+#### Scenario: A repeat report that verification refuses
+
+- **WHEN** a repeat report of a fingerprint is refused by verification
+- **THEN** the first report's fields SHALL stay
+
+### Requirement: A refused report returns its reason and an Inspection Finding that still fails is dropped
+
+`reportInspectionFinding` SHALL return verification's refusal to the model, so the model can correct the report and
+send it again. An Inspection Finding that still fails verification after the model's corrections SHALL be dropped: it
+is not stored, not compared, and not narrated.
+
+#### Scenario: The model corrects a line range
+
+- **WHEN** a report is refused because its line range ends past the file and the model reports it again with a range
+  inside the file that holds the symbol
+- **THEN** verification SHALL accept the corrected finding
+
+#### Scenario: A finding never passes
+
+- **WHEN** a finding's every report is refused and the pass ends
+- **THEN** no Inspection Finding SHALL be stored for it
+- **AND** the Inspection's podcast episode SHALL have no chapter for it
+
+### Requirement: A fingerprint identifies an Inspection Finding across Inspections
+
+An Inspection Finding's fingerprint SHALL be the sha256 of its inspection kind, its file path, its full symbol name as
+reported, and its finding type, joined by newlines. No line number and no text of the mechanism SHALL be part of it. A
+renamed symbol and a moved file SHALL each be one finding `fixed` and one new, and no rule SHALL move a stored finding
+to another file path.
+
+#### Scenario: A finding that moved ten lines is the same finding
+
+- **GIVEN** a stored finding at lines 40 to 62 of a file
+- **WHEN** a later Inspection reports the same finding type in the same symbol of the same file at lines 50 to 72
+- **THEN** the two SHALL have one fingerprint
+- **AND** the later report SHALL be the stored finding reported again
+
+#### Scenario: Two classes' methods of one name
+
+- **WHEN** one file holds a finding of one type in `OrderViewSet.get_queryset` and one in
+  `CustomerViewSet.get_queryset`
+- **THEN** the two findings SHALL have two fingerprints
+
+#### Scenario: Two finding types in one symbol
+
+- **WHEN** one function holds a query in a loop and a query with no limit
+- **THEN** the two findings SHALL have two fingerprints
+
+#### Scenario: A reworded mechanism
+
+- **WHEN** a later Inspection reports a stored finding with its mechanism in other words
+- **THEN** its fingerprint SHALL NOT change
+
+#### Scenario: A renamed symbol
+
+- **GIVEN** a stored `open` finding in the symbol `listOrders`, which a later commit renames to `fetchOrders` and
+  leaves the old name nowhere in the file
+- **WHEN** a later Inspection reports the problem under the new name
+- **THEN** the report SHALL have a new fingerprint and be stored as a new finding
+- **AND** the stored finding SHALL become `fixed`, because the last segment of its symbol name is no longer in the
+  file
+
+#### Scenario: A moved file
+
+- **GIVEN** a stored `open` finding in `src/orders.ts`
+- **WHEN** an Inspection whose commit's tree holds no `src/orders.ts` reports the same symbol name and finding type in
+  `src/orders/list.ts`
+- **THEN** the report SHALL be inserted as `open` and counted new
+- **AND** the stored row SHALL keep its file path and become `fixed`, because its file is gone
+
+#### Scenario: A dismissed finding's file moves
+
+- **GIVEN** a `dismissed` finding in `src/orders.ts`
+- **WHEN** an Inspection reports the same symbol name and finding type in `src/orders/list.ts`
+- **THEN** the report SHALL be inserted as `open` and counted new
+- **AND** the stored row SHALL stay `dismissed` at `src/orders.ts`
+
+### Requirement: A Topic holds one Inspection Finding row for each fingerprint
+
+`inspection_findings` SHALL hold one row for each Topic and fingerprint, under a unique index on the two. Each row
+SHALL keep a hash of the symbol's lines as the latest Inspection that saw the finding read them.
+
+#### Scenario: Two Inspections report one finding
+
+- **WHEN** a Topic's second Inspection reports a fingerprint its first Inspection stored
+- **THEN** the Topic SHALL still hold one row for that fingerprint
+- **AND** the row's last seen values and the hash of the symbol's lines SHALL be the second Inspection's
+
+#### Scenario: Two Topics inspect one repository
+
+- **WHEN** two owners' inspection Topics on one repository each store a finding with the same fingerprint
+- **THEN** each Topic SHALL hold its own row with its own status
+
+### Requirement: A report under a longer or shorter name of one stored symbol is the stored Inspection Finding
+
+Before the comparison inserts a report as new, it SHALL treat the report as a stored row if exactly one stored row and
+exactly one report in that file and finding type share the last segment of the symbol name, and one name is the end of
+the other. The stored row SHALL keep its fingerprint. Any other report with no stored fingerprint SHALL be inserted as
+new.
+
+#### Scenario: A method named with and without its class
+
+- **GIVEN** a stored finding whose symbol name is `OrderService.listOrders`, the one stored row of its file and
+  finding type whose name ends in `listOrders`
+- **WHEN** a later Inspection's one report of that file and finding type whose name ends in `listOrders` names the
+  symbol `listOrders`
+- **THEN** the report SHALL be the stored finding reported again
+- **AND** the Topic SHALL hold one row for them, with the stored fingerprint
+
+#### Scenario: Two classes' methods of one name are two findings
+
+- **GIVEN** a stored finding whose symbol name is `OrderViewSet.get_queryset`
+- **WHEN** a later Inspection reports the same finding type in the same file under `CustomerViewSet.get_queryset`
+- **THEN** the report SHALL be inserted as `open` and counted new, because neither name is the end of the other
+
+#### Scenario: Two stored rows share the last segment
+
+- **GIVEN** stored findings of one file and finding type in `OrderViewSet.get_queryset` and
+  `CustomerViewSet.get_queryset`
+- **WHEN** a later Inspection reports that finding type in that file under `get_queryset`
+- **THEN** the report SHALL be inserted as new, because two stored rows share the last segment
+
+### Requirement: The symbol's lines are the whole file up to 600 lines, or 100 lines around each line with the name
+
+The symbol's lines SHALL be the whole file in the Inspection's snapshot if it holds at most 600 lines. Otherwise they
+SHALL be 100 lines around each line that holds the last segment of the symbol name as a whole word, up to 600 lines.
+The hash of the symbol's lines and the recheck call SHALL both read that text. A `<module>` finding's lines are its
+reported line range, by its own requirement.
+
+#### Scenario: A file of 300 lines
+
+- **GIVEN** a file of 300 lines
+- **WHEN** the comparison hashes the symbol's lines of a finding whose symbol name is `OrderService.listOrders`
+- **THEN** the hash SHALL be of the whole file
+
+#### Scenario: A long file with the name on two lines
+
+- **GIVEN** a file of 2,000 lines that holds `listOrders` as a whole word on lines 400 and 1500 alone
+- **WHEN** the symbol's lines are read
+- **THEN** they SHALL be 100 lines around line 400 and 100 lines around line 1500, 200 lines in all
+
+#### Scenario: A longer name is no whole word
+
+- **GIVEN** a file of 2,000 lines that holds `listOrders` on line 400 and `listOrdersByDay` on line 900
+- **WHEN** the symbol's lines of a finding in `listOrders` are read
+- **THEN** line 900 SHALL add no lines
+
+#### Scenario: A read cut at 600 lines
+
+- **GIVEN** a file of 5,000 lines that holds `get` as a whole word on 40 lines far apart
+- **WHEN** the symbol's lines of a finding in `OrderCache.get` are read
+- **THEN** they SHALL hold 600 lines, and the read SHALL be marked as cut
+
+#### Scenario: The recheck reads the same lines
+
+- **GIVEN** a stored `open` finding in the symbol `OrderService.listOrders` that the pass did not report, in a file of
+  300 lines
+- **WHEN** the finding is rechecked
+- **THEN** the model call SHALL read the whole file, the text the stored hash is of
+
+### Requirement: An Inspection Finding has one of five statuses
+
+An Inspection Finding's status SHALL be one of `open`, `fixedUnverified`, `fixed`, `dismissed`, and `reopened`. A
+dismissed finding SHALL hold a dismissal reason of `wontFix` or `falsePositive`. Customer copy SHALL read Open, Marked
+fixed, Fixed, Dismissed, and Reopened, with Won't fix and False positive for the reasons. New SHALL be derived and
+never stored: a finding that the latest Inspection first reported.
+
+#### Scenario: A status reads in customer copy
+
+- **WHEN** a page shows a finding whose status is `fixedUnverified`
+- **THEN** it SHALL read "Marked fixed"
+
+#### Scenario: New is derived
+
+- **GIVEN** a finding that a Topic's latest Inspection first reported
+- **WHEN** the findings are read
+- **THEN** its status SHALL be `open` and it SHALL count as new
+- **AND** after the next Inspection reports it again it SHALL count as still open and no longer as new
+
+### Requirement: Inspection Findings are stored in their own tables and never as Topic Memories
+
+An inspection Topic SHALL keep its Inspection Findings in `inspection_findings` and every change of status in
+`inspection_finding_events`. An Inspection SHALL write no `topic_memories` row, and no row limit or read-time merge
+SHALL retire or combine Inspection Findings. An inspection Topic SHALL have no Journal, and its page SHALL hide the
+Journal button.
+
+#### Scenario: An Inspection finishes
+
+- **WHEN** an Inspection succeeds with 6 verified findings
+- **THEN** `inspection_findings` SHALL hold them
+- **AND** `topic_memories` SHALL hold no row for the Topic
+
+#### Scenario: A Topic with many findings keeps every one
+
+- **WHEN** a Topic holds 140 Inspection Findings
+- **THEN** none SHALL be retired to make room and no two SHALL be read as one
+
+#### Scenario: An inspection Topic's page has no Journal
+
+- **WHEN** a user opens an inspection Topic's page on web or mobile
+- **THEN** the page SHALL show no Journal button
+
+### Requirement: An Inspection Finding reported for the first time is stored as open and counted new
+
+The comparison SHALL insert a verified Inspection Finding whose fingerprint the Topic has no row for as `open` and
+SHALL count it new. A fingerprint that is neither stored nor reported SHALL write nothing.
+
+#### Scenario: A Topic's first Inspection
+
+- **WHEN** a Topic's first Inspection verifies 5 findings
+- **THEN** 5 rows SHALL be inserted as `open`
+- **AND** the Inspection's counts SHALL be 5 new and no fixed, still open, or reopened
+
+#### Scenario: A later Inspection finds something new
+
+- **WHEN** a later Inspection verifies a finding whose fingerprint the Topic has no row for
+- **THEN** it SHALL be inserted as `open` and counted new
+
+### Requirement: An Inspection Finding reported again stays or reopens by its stored status
+
+If a stored Inspection Finding is reported again, the comparison SHALL act by its stored status. An `open` or `reopened`
+finding stays and its last seen values are updated. A `fixedUnverified` finding becomes `reopened` with a note that
+names the date it was marked fixed and the commit SHA it is still present at. A `fixed` finding becomes `reopened` with
+a note that names the commit SHA it was fixed at and the commit SHA it is back at.
+
+#### Scenario: A finding is still open
+
+- **WHEN** an Inspection reports a finding stored as `open`
+- **THEN** it SHALL stay `open`, its last seen values SHALL be updated, and it SHALL count as still open
+
+#### Scenario: A reopened finding is reported again
+
+- **WHEN** an Inspection reports a finding stored as `reopened`
+- **THEN** it SHALL stay `reopened` and count as still open
+
+#### Scenario: A finding marked fixed is still there
+
+- **GIVEN** a finding a member marked fixed on 2026-12-03
+- **WHEN** the next Inspection, at commit `abc1234`, reports it again
+- **THEN** its status SHALL be `reopened`
+- **AND** its note SHALL read "marked fixed on 2026-12-03, still present at abc1234"
+
+#### Scenario: A fixed finding comes back
+
+- **GIVEN** a finding an Inspection set to `fixed` at commit `abc1234`
+- **WHEN** an Inspection at commit `def5678` reports it again
+- **THEN** its status SHALL be `reopened`
+- **AND** its note SHALL read "fixed at abc1234, back at def5678"
+
+### Requirement: A dismissed Inspection Finding stays dismissed
+
+A `dismissed` Inspection Finding SHALL stay `dismissed` whether or not a later Inspection reports it, and no Inspection
+SHALL recheck it. If it is reported again and the hash of the symbol's lines differs from the stored one, the
+comparison SHALL mark it for one line of mention in the sign-off of that Inspection's podcast episode. Each
+change of the symbol's lines SHALL get one mention.
+
+#### Scenario: A dismissed finding is reported again with the same lines
+
+- **WHEN** an Inspection reports a `dismissed` finding and the hash of the symbol's lines equals the stored one
+- **THEN** it SHALL stay `dismissed` with no mention
+- **AND** it SHALL be in none of the Inspection's counts
+
+#### Scenario: The code around a dismissed finding changed
+
+- **WHEN** an Inspection reports a `dismissed` finding and the hash of the symbol's lines differs from the stored one
+- **THEN** it SHALL stay `dismissed`
+- **AND** it SHALL be marked for one line of mention in the sign-off of that Inspection's podcast episode
+- **AND** the stored hash SHALL become the hash of the lines as that Inspection read them
+
+#### Scenario: The next Inspection after a mention
+
+- **GIVEN** a `dismissed` finding that the last Inspection mentioned
+- **WHEN** the next Inspection reports it and the symbol's lines have not changed again
+- **THEN** it SHALL get no mention
+
+#### Scenario: The lines change a second time
+
+- **GIVEN** a `dismissed` finding that an earlier Inspection mentioned
+- **WHEN** a later Inspection reports it and the symbol's lines have changed again
+- **THEN** it SHALL be marked for one more line of mention in the sign-off
+
+#### Scenario: A dismissed finding is not reported
+
+- **WHEN** an Inspection does not report a `dismissed` finding
+- **THEN** it SHALL stay `dismissed` and no recheck SHALL read its lines
+
+### Requirement: A stored Inspection Finding the pass did not report is rechecked and never assumed fixed
+
+An `open`, `reopened`, or `fixedUnverified` Inspection Finding that the pass did not report SHALL NOT be assumed fixed.
+If its file is gone or no longer holds the last segment of its symbol name, the result SHALL be absent with no model
+call. Otherwise one schema-locked model call with no tools SHALL read the symbol's lines and return whether the
+mechanism is there. Absent SHALL set `fixed`. Present SHALL keep an `open` or `reopened` finding's status and SHALL
+reopen a `fixedUnverified` one.
+
+#### Scenario: The file is gone
+
+- **WHEN** a stored `open` finding's file is not in the commit's tree listing
+- **THEN** its status SHALL be `fixed` with no model call
+
+#### Scenario: The symbol is gone
+
+- **WHEN** a stored `open` finding's file is in the snapshot and the last segment of its symbol name is no longer in
+  the file
+- **THEN** its status SHALL be `fixed` with no model call
+
+#### Scenario: The pass stopped at a limit before it reached a stored finding
+
+- **GIVEN** a finding pass that stopped at its Budget and did not report a stored `open` finding
+- **WHEN** the recheck reads the symbol's lines and returns that the mechanism is present
+- **THEN** the finding SHALL stay `open` and count as still open
+
+#### Scenario: The mechanism is gone
+
+- **WHEN** the recheck of a stored `reopened` finding returns that the mechanism is absent
+- **THEN** its status SHALL be `fixed`
+
+#### Scenario: An Inspection confirms a finding marked fixed
+
+- **WHEN** the pass does not report a `fixedUnverified` finding and its recheck returns absent
+- **THEN** its status SHALL be `fixed`
+
+#### Scenario: A reopened finding is not reported and its mechanism is present
+
+- **WHEN** the pass does not report a `reopened` finding and its recheck returns present
+- **THEN** it SHALL stay `reopened` and count as still open
+
+#### Scenario: A fixed finding is not reported
+
+- **WHEN** an Inspection does not report a finding stored as `fixed`
+- **THEN** it SHALL stay `fixed` and no recheck SHALL read its lines
+
+### Requirement: A file is gone only if the commit's tree listing does not hold it
+
+A stored Inspection Finding's file SHALL be gone only if the commit's tree listing does not hold it. A stored finding
+whose file is in the tree and not in the snapshot SHALL NOT be rechecked. It SHALL keep its status, be in none of the
+Inspection's counts, and be marked not inspected, and the findings list SHALL show "Not inspected" on its row. A module
+dropped from the module paths and a file grown past 200,000 bytes both leave a file out of the snapshot.
+
+#### Scenario: A module is dropped from the module paths
+
+- **GIVEN** a stored `open` finding in `packages/billing/src/invoices.ts`
+- **WHEN** an Inspection whose module paths no longer hold `packages/billing` compares its findings, and the commit's
+  tree still holds the file
+- **THEN** the finding SHALL stay `open` and no recheck SHALL read it
+- **AND** it SHALL be in none of the Inspection's counts, and its row SHALL show "Not inspected"
+
+#### Scenario: A file grew past the size limit
+
+- **GIVEN** a stored `reopened` finding in a file that has grown to 240,000 bytes
+- **WHEN** the next Inspection compares its findings
+- **THEN** the finding SHALL stay `reopened`, in no count, and its row SHALL show "Not inspected"
+
+#### Scenario: A deleted file
+
+- **WHEN** a stored `open` finding's file is in neither the snapshot nor the commit's tree listing
+- **THEN** its status SHALL be `fixed`
+
+#### Scenario: The file is inspected again
+
+- **GIVEN** a finding that the last Inspection marked not inspected
+- **WHEN** the next Inspection's snapshot holds its file
+- **THEN** the finding SHALL be reported or rechecked as any stored finding is
+- **AND** its row SHALL no longer show "Not inspected"
+
+### Requirement: An absent result from a read cut at 600 lines never sets fixed
+
+If the symbol's lines were cut at 600 lines and the recheck returns absent, the Inspection Finding SHALL keep its
+status and SHALL NOT be set to `fixed`. An `open` or `reopened` one SHALL count as still open, and a `fixedUnverified`
+one SHALL be in no count. A present result from such a read SHALL act as any present result does.
+
+#### Scenario: Absent from a cut read
+
+- **GIVEN** a stored `open` finding whose symbol's lines were cut at 600 lines
+- **WHEN** its recheck returns absent
+- **THEN** the finding SHALL stay `open` and count as still open
+
+#### Scenario: A finding marked fixed and a cut read
+
+- **GIVEN** a `fixedUnverified` finding whose symbol's lines were cut at 600 lines
+- **WHEN** its recheck returns absent
+- **THEN** the finding SHALL stay `fixedUnverified` and be in none of the Inspection's counts
+
+#### Scenario: Present from a cut read
+
+- **GIVEN** a `fixedUnverified` finding whose symbol's lines were cut at 600 lines
+- **WHEN** its recheck returns present
+- **THEN** its status SHALL be `reopened`
+
+### Requirement: The rechecks are made by their own activity before the comparison and each result is stored
+
+The rechecks SHALL be made by their own activity, `recheckInspectionFindings`, after the finding pass and before the
+comparison, on the `inspections` queue, inside the `comparing` stage. The activity SHALL store each result and its
+Budget on the checkpoint object, and a retry SHALL skip a finding whose result is stored. The recheck call SHALL be
+made for an inspection kind whose finder can stop at a limit, which Performance's can.
+
+#### Scenario: The rechecks come before the comparison
+
+- **WHEN** an Inspection's finding activity ends with 6 stored findings that the pass did not report
+- **THEN** `recheckInspectionFindings` SHALL end before the comparison starts
+- **AND** the Inspection's stage SHALL be `comparing` while it makes its calls
+
+#### Scenario: A retry skips the stored results
+
+- **GIVEN** a recheck activity that stored the results of 9 of 14 findings with 120 cents of its Budget spent and was
+  then stopped
+- **WHEN** the activity is tried again
+- **THEN** it SHALL make a call for each of the other 5 alone
+- **AND** its Budget SHALL start at 120 cents spent
+
+#### Scenario: No row lock is held across a recheck call
+
+- **WHEN** `recheckInspectionFindings` makes a model call
+- **THEN** the comparison's transaction SHALL NOT be open and the Topic's row lock SHALL NOT be held
+
+### Requirement: The next Inspection confirms or reopens an Inspection Finding marked fixed
+
+The next Inspection that reports or rechecks a `fixedUnverified` Inspection Finding SHALL set it to `fixed` or to
+`reopened`. Reported again, or rechecked as present, it SHALL become `reopened` with the note "marked fixed on <date>,
+still present at <sha>". With its file or its symbol gone, or rechecked as absent, it SHALL become `fixed`. A mark made
+during the Inspection and a read cut at 600 lines are ruled by their own requirements.
+
+#### Scenario: A finding marked fixed is not reported and its mechanism is present
+
+- **GIVEN** a finding a member marked fixed on 2026-12-03
+- **WHEN** the next Inspection, at commit `abc1234`, does not report it and its recheck returns present
+- **THEN** its status SHALL be `reopened`
+- **AND** its note SHALL read "marked fixed on 2026-12-03, still present at abc1234"
+- **AND** it SHALL count as reopened and not as still open
+
+#### Scenario: A finding marked fixed is not reported and its mechanism is gone
+
+- **WHEN** the next Inspection does not report a `fixedUnverified` finding and its recheck returns absent
+- **THEN** its status SHALL be `fixed` and it SHALL count as fixed
+
+#### Scenario: Three findings marked fixed are each confirmed or reopened
+
+- **GIVEN** a Topic with three `fixedUnverified` findings
+- **WHEN** the next Inspection reports the first again, does not report the second and its recheck returns absent, and
+  does not report the third and its recheck returns present
+- **THEN** the first and the third SHALL be `reopened` and the second SHALL be `fixed`
+- **AND** none of the three SHALL be `fixedUnverified`
+
+### Requirement: An Inspection Finding marked fixed during an Inspection is judged by the next Inspection
+
+An Inspection Finding whose latest `markedFixed` event is later than the Inspection's start SHALL stay
+`fixedUnverified` through that Inspection's comparison, whether or not the pass reported it and whatever its recheck
+returned. It SHALL be in none of that Inspection's counts, and the next Inspection SHALL confirm or reopen it.
+
+#### Scenario: A member marks a finding fixed while the pass reads the code
+
+- **GIVEN** an Inspection that started at 10:00 and pinned its commit
+- **WHEN** a member marks an `open` finding fixed at 10:20 and the pass then reports the finding
+- **THEN** the comparison SHALL leave the finding `fixedUnverified`
+- **AND** it SHALL be in none of the Inspection's counts
+
+#### Scenario: The next Inspection judges it
+
+- **GIVEN** a finding that was marked fixed during the last Inspection and stayed `fixedUnverified`
+- **WHEN** the next Inspection does not report it and its recheck returns absent
+- **THEN** its status SHALL be `fixed`
+
+#### Scenario: A finding marked fixed before the Inspection started
+
+- **GIVEN** a finding that a member marked fixed a day before the Inspection started
+- **WHEN** the Inspection reports it again
+- **THEN** its status SHALL be `reopened`, as any finding marked fixed that is still present
+
+### Requirement: A top-level Inspection Finding is rechecked by the model call over its reported line range
+
+An Inspection Finding whose symbol name is `<module>` has no symbol to look for. Its lines SHALL be its reported line
+range, for the hash of its lines and for its recheck. If the pass did not report it and its file is gone, it SHALL
+become `fixed`. If its file is in the snapshot, its recheck SHALL always go to the model call, and the missing symbol
+rule SHALL NOT set it to `fixed`. A stored range that ends past the file's end SHALL be clipped to the file for that
+call.
+
+#### Scenario: A top-level finding's file is still there
+
+- **WHEN** a stored `open` finding whose symbol name is `<module>` was not reported and its file is in the snapshot
+- **THEN** the missing symbol rule SHALL NOT set it to `fixed`
+- **AND** the one model call SHALL decide whether the mechanism is present
+
+#### Scenario: The recheck reads the reported line range
+
+- **GIVEN** a stored `open` finding whose symbol name is `<module>` and whose reported line range is 3 to 9
+- **WHEN** the pass does not report it and it is rechecked
+- **THEN** the model call SHALL read lines 3 to 9 of the file in the Inspection's snapshot
+
+#### Scenario: A top-level finding's file is gone
+
+- **WHEN** a stored `open` finding whose symbol name is `<module>` was not reported and its file is not in the commit's
+  tree listing
+- **THEN** its status SHALL be `fixed` with no model call
+
+#### Scenario: The stored range ends past the end of a shorter file
+
+- **GIVEN** a stored `open` finding whose symbol name is `<module>` and whose line range is 70 to 90
+- **WHEN** the pass does not report it and its file in the Inspection's snapshot now holds 80 lines
+- **THEN** the model call SHALL read lines 70 to 80
+
+### Requirement: The comparison is written once
+
+The comparison SHALL apply the pass's reports and the stored recheck results in one transaction under the Topic's row
+lock, taken `for no key update`. It SHALL read each stored status again under the lock before it applies them. It SHALL
+write its rows and its Inspection Finding Events and set `inspections.findings_written_at` in that transaction. A retry
+that finds the mark set SHALL write nothing.
+
+#### Scenario: The activity is tried again after its write
+
+- **GIVEN** an Inspection whose comparison committed and whose activity then failed
+- **WHEN** the activity is tried again
+- **THEN** it SHALL insert no row, change no status, and write no event
+
+#### Scenario: A failure before the commit
+
+- **WHEN** the comparison fails before its transaction commits
+- **THEN** no row, no status, and no event of that comparison SHALL be stored
+- **AND** `inspections.findings_written_at` SHALL stay unset, so the retry writes the whole comparison
+
+#### Scenario: The comparison makes no model call
+
+- **WHEN** the comparison's transaction is open
+- **THEN** it SHALL apply the recheck results that `recheckInspectionFindings` stored
+- **AND** it SHALL make no model call
+
+### Requirement: A member's action during an Inspection is never overwritten
+
+Mark fixed, dismiss, and restore SHALL each take the Topic's row lock that the comparison takes, `for no key update`.
+So a member's action and the comparison SHALL never write one Inspection Finding at once. The comparison SHALL act by
+the status it reads under the lock, and not by the status the finding had when the pass or the recheck read it.
+
+#### Scenario: A member dismisses a finding while its Inspection rechecks
+
+- **GIVEN** a stored `open` finding that the pass did not report and whose stored recheck result is present
+- **WHEN** a member dismisses it before the comparison and the comparison then reads its status under the lock
+- **THEN** the finding SHALL stay `dismissed`
+- **AND** it SHALL be in none of the Inspection's counts
+
+#### Scenario: A member acts while the comparison holds the lock
+
+- **WHEN** a member dismisses a finding while the comparison's transaction holds the Topic's row lock
+- **THEN** the dismissal SHALL wait for the comparison to commit
+- **AND** it SHALL then act on the status the comparison wrote
+
+### Requirement: The comparison counts what changed in each Inspection
+
+The comparison SHALL give each Inspection four counts. New counts the Inspection Findings this Inspection first
+reported. Fixed counts the findings it set to `fixed`. Reopened counts the findings it set to `reopened`. Still open
+counts the findings that stay `open` or `reopened`: reported again, found present by a recheck, or not yet rechecked
+at the recheck limit. A dismissed finding and a finding that stays `fixed` or `fixedUnverified` SHALL be in no count.
+
+#### Scenario: A later Inspection's counts
+
+- **GIVEN** a Topic with 5 open findings and 1 dismissed finding
+- **WHEN** the next Inspection reports 2 of the open findings again, reports 1 finding for the first time, and the
+  recheck sets the other 3 open findings to `fixed`
+- **THEN** the counts SHALL be 3 fixed, 1 new, 2 still open, and 0 reopened
+
+#### Scenario: A finding marked fixed that is still present counts as reopened
+
+- **GIVEN** a Topic with 2 open findings and 1 finding marked fixed
+- **WHEN** the next Inspection reports the 2 open findings again and the recheck of the finding marked fixed returns
+  present
+- **THEN** the counts SHALL be 0 fixed, 0 new, 2 still open, and 1 reopened
+
+#### Scenario: One set of counts everywhere
+
+- **WHEN** an Inspection's counts are shown by the findings read, said in its podcast episode's opening, and sent in
+  the inspection email
+- **THEN** all three SHALL be the counts the comparison wrote
+
+### Requirement: Every change of status writes an Inspection Finding Event
+
+Every change of an Inspection Finding's status SHALL write one Inspection Finding Event of the kind `reported`,
+`markedFixed`, `confirmedFixed`, `reopened`, `dismissed`, or `restored`. The event SHALL hold the user or the
+Inspection that caused it, the commit SHA, and the reason. An Inspection's event SHALL hold its own commit SHA. A
+user's event SHALL hold the commit SHA of the Topic's latest succeeded Inspection. An Inspection that sets a finding
+to `fixed` SHALL write `confirmedFixed`.
+
+#### Scenario: An Inspection reports a new finding
+
+- **WHEN** the comparison inserts a finding
+- **THEN** one `reported` event SHALL name the Inspection and its commit SHA
+
+#### Scenario: A member dismisses a finding
+
+- **WHEN** a member dismisses a finding as a false positive
+- **THEN** one `dismissed` event SHALL name that user and the reason `falsePositive`
+- **AND** the event SHALL hold the commit SHA of the Topic's latest succeeded Inspection
+
+#### Scenario: A member acts while a later Inspection is under way
+
+- **GIVEN** a Topic whose latest succeeded Inspection is at commit `abc1234` and whose next Inspection is under way at
+  commit `def5678`
+- **WHEN** a member marks a finding fixed or restores one
+- **THEN** the `markedFixed` or `restored` event SHALL hold `abc1234`
+
+#### Scenario: An Inspection reopens a finding
+
+- **WHEN** the comparison sets a finding to `reopened`
+- **THEN** one `reopened` event SHALL name the Inspection and its commit SHA
+- **AND** the event's reason SHALL be the finding's note
+
+#### Scenario: An Inspection confirms a fix
+
+- **WHEN** the comparison sets a finding to `fixed`
+- **THEN** one `confirmedFixed` event SHALL name the Inspection and its commit SHA
+
+#### Scenario: The events tell a finding's history
+
+- **GIVEN** a finding that was reported, marked fixed, reopened, and then dismissed
+- **WHEN** its events are read in order
+- **THEN** they SHALL be `reported`, `markedFixed`, `reopened`, and `dismissed`, each with the user or the Inspection
+  that caused it
+
+### Requirement: A member marks an Inspection Finding fixed
+
+Whoever passes `inspectionFinding:update` SHALL be able to mark an Inspection Finding fixed, which sets
+`fixedUnverified` from `open` or `reopened`. From `fixed` or `dismissed` the action SHALL be refused. The finding
+stays `fixedUnverified` until an Inspection's comparison sets it to `fixed` or `reopened`, or a user restores or
+dismisses it.
+
+#### Scenario: A member marks an open finding fixed
+
+- **WHEN** a member marks an `open` finding fixed
+- **THEN** its status SHALL be `fixedUnverified`
+- **AND** one `markedFixed` event SHALL name that user
+
+#### Scenario: A member marks a reopened finding fixed
+
+- **WHEN** a member marks a `reopened` finding fixed
+- **THEN** its status SHALL be `fixedUnverified`
+
+#### Scenario: A dismissed finding cannot be marked fixed
+
+- **WHEN** a member marks a `dismissed` finding fixed
+- **THEN** the action SHALL be refused and the status SHALL stay `dismissed`
+
+#### Scenario: The same finding is marked fixed twice
+
+- **WHEN** a member marks fixed a finding that is already `fixedUnverified`
+- **THEN** the finding SHALL be returned as it is
+- **AND** no second event SHALL be written
+
+#### Scenario: Mark fixed through MCP
+
+- **WHEN** an AI Agent calls `mark_inspection_finding_fixed` for a user who passes `inspectionFinding:update`
+- **THEN** the finding SHALL change as it does from the web, through the same function
+
+### Requirement: A member dismisses an Inspection Finding with a dismissal reason
+
+Whoever passes `inspectionFinding:update` SHALL be able to dismiss an Inspection Finding from any status but
+`fixed`, with a dismissal reason of `wontFix` or `falsePositive`. A dismissal with no reason or with any other reason
+SHALL be refused.
+
+#### Scenario: A member dismisses a false positive
+
+- **WHEN** a member dismisses an `open` finding with the reason `falsePositive`
+- **THEN** its status SHALL be `dismissed` and its dismissal reason SHALL be `falsePositive`
+
+#### Scenario: A member dismisses a finding marked fixed
+
+- **WHEN** a member dismisses a `fixedUnverified` finding with the reason `wontFix`
+- **THEN** its status SHALL be `dismissed` and its dismissal reason SHALL be `wontFix`
+
+#### Scenario: A dismissal with no reason
+
+- **WHEN** a dismissal names no dismissal reason
+- **THEN** it SHALL be refused and the status SHALL NOT change
+
+#### Scenario: A fixed finding cannot be dismissed
+
+- **WHEN** a member dismisses a `fixed` finding
+- **THEN** the action SHALL be refused and the status SHALL stay `fixed`
+
+#### Scenario: The same finding is dismissed twice with one reason
+
+- **WHEN** a member dismisses with the reason `wontFix` a finding that is already `dismissed` as `wontFix`
+- **THEN** the finding SHALL be returned as it is
+- **AND** no second event SHALL be written
+
+#### Scenario: Dismiss through MCP
+
+- **WHEN** an AI Agent calls `dismiss_inspection_finding` with `falsePositive` for a user who passes
+  `inspectionFinding:update`
+- **THEN** the finding SHALL change as it does from the web, through the same function
+
+### Requirement: A member restores a dismissed or fixed unverified Inspection Finding to open
+
+Whoever passes `inspectionFinding:update` SHALL be able to restore a `dismissed` or `fixedUnverified` Inspection
+Finding to `open`, so a wrong click is never permanent. From any other status the action SHALL be refused. Web and
+mobile SHALL offer restore, and no MCP tool SHALL.
+
+#### Scenario: A member restores a dismissed finding
+
+- **WHEN** a member restores a `dismissed` finding
+- **THEN** its status SHALL be `open`
+- **AND** one `restored` event SHALL name that user
+
+#### Scenario: A member restores a finding marked fixed by mistake
+
+- **WHEN** a member restores a `fixedUnverified` finding
+- **THEN** its status SHALL be `open`
+
+#### Scenario: A fixed finding cannot be restored
+
+- **WHEN** a member restores a `fixed` finding
+- **THEN** the action SHALL be refused and the status SHALL stay `fixed`
+
+### Requirement: An update that the gate rejects changes no Inspection Finding
+
+Mark fixed, dismiss, and restore SHALL each ask the gate for `inspectionFinding:update` on every request and every MCP
+call, by the rules in `authorization`. A rejected update SHALL change no status and write no Inspection Finding Event.
+It SHALL return 403 for a Topic the user may view and 404 for a Topic the user may not view.
+
+#### Scenario: A user who may view the Topic does not pass
+
+- **WHEN** a user who may view a public inspection Topic and does not pass `inspectionFinding:update` dismisses a
+  finding
+- **THEN** the request SHALL return 403
+- **AND** the finding's status SHALL NOT change and no event SHALL be written
+
+#### Scenario: A user who may not view the Topic
+
+- **WHEN** a non-member sends a mark fixed request for a finding of a private inspection Topic
+- **THEN** the request SHALL return 404
+
+#### Scenario: A member of a Team the Topic is only shared into
+
+- **GIVEN** a public inspection Topic that a user shared into a Team of their own, which is not the Topic's owning Team
+- **WHEN** a member of that Team dismisses a finding
+- **THEN** the request SHALL return 403
+- **AND** the finding's status SHALL NOT change and no event SHALL be written
+
+#### Scenario: A page loaded before the user stopped passing
+
+- **GIVEN** a user who marked a finding fixed and no longer passes `inspectionFinding:update`
+- **WHEN** that user sends another update from a page loaded before the change
+- **THEN** the gate SHALL be asked again and the update SHALL be rejected
+
+### Requirement: A change of status clears the Topic's shared page copies
+
+Every change of an Inspection Finding's status, by a member's action or by an Inspection's comparison, SHALL clear the
+Topic's shared page copies. So no visitor's shared copy SHALL show a finding with a status it no longer has, or show
+as actionable the chapter of a finding that is no longer `open` or `reopened`.
+
+#### Scenario: A member marks a finding fixed
+
+- **GIVEN** a public inspection Topic whose podcast episode page has a shared copy that shows a finding's chapter as
+  actionable
+- **WHEN** a member marks that finding fixed
+- **THEN** the Topic's shared page copies SHALL be cleared
+- **AND** the next visitor's read SHALL show the finding as Marked fixed and its chapter as not actionable
+
+#### Scenario: The comparison changes statuses
+
+- **WHEN** an Inspection's comparison commits with 3 findings set to `fixed`
+- **THEN** the Topic's shared page copies SHALL be cleared
+
+#### Scenario: A refused action clears nothing
+
+- **WHEN** a mark fixed request is refused and no status changes
+- **THEN** no shared page copy SHALL be cleared for it
+
+### Requirement: The architecture read returns components, edges, ordered groups, and risk places that code checks
+
+`readInspectionArchitecture` SHALL make one schema-locked model call with no tools that returns the architecture read:
+the components, which are the diagram's nodes, the edges between them, an ordered list of groups, and the risk places,
+the places this inspection kind's risk lives. Each component SHALL name file paths, and code SHALL check each against
+the snapshot. A component SHALL lose a file path that is not in the snapshot, and a component with no file path left
+SHALL be dropped.
+
+#### Scenario: The architecture read of a Performance inspection
+
+- **WHEN** a Performance inspection's tool loop ends
+- **THEN** one call with no tools SHALL return the components, the edges between them, the ordered groups, and the
+  places performance risk lives
+- **AND** the Inspection's diagrams and its podcast episode's cold open and background SHALL be built from it
+
+#### Scenario: The groups keep their order
+
+- **WHEN** the architecture read's call returns four groups
+- **THEN** the stored architecture read SHALL hold them in the order the call returned them
+
+#### Scenario: A component names a file that is not in the snapshot
+
+- **WHEN** the architecture read's call returns a component with a file path the snapshot does not hold
+- **THEN** the stored architecture read SHALL NOT hold that file path
+- **AND** the component SHALL stay with its other file paths
+
+#### Scenario: A component with no file path in the snapshot
+
+- **WHEN** the architecture read's call returns a component whose every file path the snapshot does not hold
+- **THEN** the stored architecture read SHALL NOT hold that component
+
+#### Scenario: An Inspection with no finding
+
+- **WHEN** a finding pass verifies no finding
+- **THEN** the Inspection SHALL still store an architecture read
+
+### Requirement: The architecture read is given the tree, the manifests, the READMEs, the findings, and the risk places
+
+The architecture read's one call SHALL be given the commit's tree listing with sizes, the manifests and READMEs, the
+verified Inspection Findings, and a fenced list of the risk places from the `riskPlaces` field of the tool loop's final
+message. Code SHALL check that each risk place's path is in the commit's tree and SHALL drop one whose path is not.
+
+#### Scenario: A cross-module mechanism reaches the architecture read
+
+- **GIVEN** a tool loop whose final message names, in `riskPlaces`, a loop in a picked module that calls a query in a
+  module the module paths leave out
+- **WHEN** the architecture read is made
+- **THEN** its call SHALL be given that risk place in the fenced list
+
+#### Scenario: A risk place whose path is not in the tree
+
+- **WHEN** the loop's final message names a risk place with a path the commit's tree does not hold
+- **THEN** that risk place SHALL be dropped before the architecture read's call
+
+#### Scenario: A final message with no risk places
+
+- **WHEN** the loop's final message holds no `riskPlaces` field
+- **THEN** the architecture read SHALL be made with the tree listing, the manifests and READMEs, and the verified
+  findings alone
+
+#### Scenario: The call binds no tools
+
+- **WHEN** the architecture read is made
+- **THEN** its call SHALL read no file through a tool, and what it knows of the code SHALL be what it was given
+
+### Requirement: A Performance inspection's architecture read and recheck calls have their own limit, at most 1,000 cents
+
+A Performance inspection's architecture read and recheck calls SHALL be charged to the Inspection under their own limit,
+apart from the finding pass's Budget: the lower of 1,000 cents and what the reservation has left above 1,500 cents after
+the pass. The cost of the finding pass SHALL NOT count against that limit, so a pass that stops at its Budget SHALL
+still be followed by the architecture read and the rechecks.
+
+#### Scenario: The pass spent its whole limit
+
+- **GIVEN** a finding pass that stopped at 50,000 cents
+- **WHEN** the Inspection makes its architecture read and rechecks 4 stored findings the pass did not report
+- **THEN** those calls SHALL be made
+- **AND** their cost SHALL count against the limit of 1,000 cents and not against the pass's 50,000 cents
+
+#### Scenario: A smaller reservation lowers the limit
+
+- **GIVEN** an Inspection that reserved 11,500 cents at its start and whose finding pass stopped at 9,600 cents, its
+  last step past its Budget
+- **WHEN** the Inspection makes its architecture read and its rechecks
+- **THEN** their limit SHALL be 400 cents, so 1,500 cents stay for the podcast episode and the topic video
+
+#### Scenario: A pass that cost less leaves the whole 1,000 cents
+
+- **GIVEN** an Inspection that reserved 11,500 cents at its start and whose finding pass cost 9,000 cents
+- **WHEN** the Inspection makes its architecture read and its rechecks
+- **THEN** their limit SHALL be 1,000 cents
+
+#### Scenario: The calls are part of the Inspection's cost
+
+- **WHEN** a finding pass costs 9,800 cents and the architecture read and the rechecks cost 500 cents
+- **THEN** the Inspection's cost SHALL include both
+
+### Requirement: The architecture read comes before the rechecks and a recheck not made waits for the next Inspection
+
+The architecture read SHALL be made before the recheck calls, and the rechecks SHALL go `fixedUnverified` findings
+first. If their limit is reached, no further recheck call SHALL be made. Each Inspection Finding not yet
+rechecked SHALL keep its status, and the next Inspection SHALL recheck it. Reaching the limit SHALL NOT fail the
+Inspection. A finding whose file or symbol is gone needs no call, so the limit SHALL NOT hold it back from `fixed`.
+
+#### Scenario: The architecture read comes first
+
+- **WHEN** an Inspection's finding pass ends with 6 stored findings that it did not report
+- **THEN** the architecture read's call SHALL be made before the first recheck call
+
+#### Scenario: Findings marked fixed are rechecked first
+
+- **GIVEN** 8 stored `open` findings and 2 `fixedUnverified` findings that the pass did not report
+- **WHEN** the rechecks start
+- **THEN** the 2 `fixedUnverified` findings SHALL be rechecked before any of the 8 `open` ones
+
+#### Scenario: The limit is reached with open findings not yet rechecked
+
+- **GIVEN** 40 stored `open` findings that the pass did not report
+- **WHEN** the limit of 1,000 cents is reached after the recheck of the 25th
+- **THEN** no further recheck call SHALL be made and the Inspection SHALL NOT fail for that reason
+- **AND** the other 15 SHALL stay `open` and count as still open
+- **AND** the next Inspection SHALL recheck each of them that it does not report
+
+#### Scenario: The limit is reached before a finding marked fixed is rechecked
+
+- **WHEN** the limit of 1,000 cents is reached before the recheck of a `fixedUnverified` finding that the pass did not
+  report
+- **THEN** the finding SHALL stay `fixedUnverified` and be in none of the Inspection's counts
+- **AND** the next Inspection SHALL recheck it before any `open` finding
+
+#### Scenario: A file that is gone needs no call
+
+- **GIVEN** an Inspection whose architecture read and rechecks have reached the limit of 1,000 cents
+- **WHEN** a stored `open` finding that was not yet rechecked names a file the commit's tree listing does not hold
+- **THEN** its status SHALL be `fixed`
+
+### Requirement: Inspection Findings are returned only through the Topic's access check
+
+Every route and tool that returns an Inspection Finding SHALL load its Topic through `loadViewableTopic` first and
+SHALL return nothing of a Topic the caller may not view. A user or visitor who may view the Topic SHALL read its
+findings and their statuses, with or without a role. The findings SHALL stay readable after the owner leaves the
+Enterprise plan.
+
+#### Scenario: A visitor reads a public inspection Topic's findings
+
+- **WHEN** a visitor reads the findings of a public inspection Topic
+- **THEN** the read SHALL return the findings with their statuses
+
+#### Scenario: A non-member asks for a private Topic's findings
+
+- **WHEN** a non-member reads the findings of a private inspection Topic by its id
+- **THEN** the read SHALL return 404, as it does for a Topic id that matches nothing
+- **AND** it SHALL return no finding and no count
+
+#### Scenario: The owner leaves the Enterprise plan
+
+- **WHEN** an inspection Topic's owner leaves the Enterprise plan
+- **THEN** whoever may view the Topic SHALL still read its findings and their statuses
+
+### Requirement: The Inspection Findings read returns each one's status, takes a status filter, and returns counts
+
+The Inspection Findings read SHALL return the Topic's stored Inspection Findings, each with every field but its
+`fixSketch`, its status, its dismissal reason, and a reopened finding's note, none left out for lacking a chapter. It
+SHALL take a filter of statuses and a cursor or a page number, and SHALL return how many findings the filter matches and
+the latest Inspection's counts. The web list, the mobile list, and `read_inspection_findings` SHALL call one function.
+
+#### Scenario: A read with a status filter
+
+- **WHEN** the read asks for the status `dismissed`
+- **THEN** it SHALL return the Topic's dismissed findings alone, each with its dismissal reason
+
+#### Scenario: A read with two statuses
+
+- **WHEN** the read asks for the statuses `open` and `reopened`
+- **THEN** it SHALL return the Topic's `open` and `reopened` findings alone
+
+#### Scenario: A reopened finding's note
+
+- **WHEN** the read returns a finding an Inspection reopened
+- **THEN** it SHALL return the note that names the date or the commit SHAs
+
+#### Scenario: A finding marked not inspected
+
+- **WHEN** the read returns a finding that the latest Inspection marked not inspected
+- **THEN** it SHALL return that mark with the finding's stored status
+
+#### Scenario: The latest Inspection's counts
+
+- **GIVEN** a Topic whose latest Inspection's comparison wrote 3 fixed, 1 new, 2 still open, and 0 reopened
+- **WHEN** the findings are read
+- **THEN** the read SHALL return those four counts
+
+#### Scenario: A finding the podcast episode left out
+
+- **WHEN** an Inspection verified 15 findings and its podcast episode has chapters for 10 of them
+- **THEN** the read SHALL return all 15, over as many pages as they fill
+
+#### Scenario: The web, the app, and MCP read one function
+
+- **WHEN** a user reads a Topic's findings on the web, in the mobile app, and through `read_inspection_findings`
+- **THEN** all three SHALL return the same findings, statuses, and counts
+
+### Requirement: The Inspection Findings read returns each finding's GitHub permalink of its shown lines
+
+The Inspection Findings read SHALL return, with each Inspection Finding, the GitHub permalink of its shown lines: the
+lines its code still shows, at most 15 around its `focusLine`, by the rule in `inspection-topic-videos`. The permalink
+SHALL name the commit SHA of the Inspection that last saw the finding, which is the commit its line range is at. A
+finding chapter's permalink in `inspection-podcast-episodes` follows the same rule.
+
+#### Scenario: A finding with a long line range
+
+- **GIVEN** a finding at lines 120 to 180 of `src/orders.ts` with a `focusLine` of 150, last seen at commit `abc1234`
+- **WHEN** the findings are read
+- **THEN** its permalink SHALL link lines 143 to 157 of `src/orders.ts` at `abc1234`
+
+#### Scenario: A finding with a short line range
+
+- **GIVEN** a finding at lines 40 to 48 with a `focusLine` of 44
+- **WHEN** the findings are read
+- **THEN** its permalink SHALL link lines 40 to 48
+
+#### Scenario: A finding with no chapter
+
+- **WHEN** an Inspection verified 15 findings and its podcast episode has chapters for 10 of them
+- **THEN** the read SHALL return a permalink with each of the 15
+
+### Requirement: The Inspection Findings read is paged with a cursor
+
+The Inspection Findings read SHALL return one page of at most 50 findings and a next cursor if more remain. A read
+with that cursor SHALL return the findings after that page, so following the cursors returns each matching finding
+once. The status filter SHALL hold across the pages. The web list and the mobile list SHALL follow the cursor to load
+more findings. `read_inspection_findings` SHALL take the same cursor, and its page MAY hold fewer than 50 by the rule
+in `mcp-server`.
+
+#### Scenario: A long list is read in pages
+
+- **GIVEN** a Topic with 120 Inspection Findings, 20 of them `open` and 100 `fixed` or `dismissed`
+- **WHEN** the findings are read with no cursor
+- **THEN** the read SHALL return 50 findings and a next cursor
+- **AND** following each next cursor SHALL return 50 more and then the last 20, each finding once
+
+#### Scenario: A short list has no next cursor
+
+- **WHEN** a Topic holds 50 Inspection Findings or fewer
+- **THEN** the read SHALL return them all and no next cursor
+
+#### Scenario: A status filter with a cursor
+
+- **GIVEN** a Topic with 70 dismissed findings
+- **WHEN** a read asks for the status `dismissed` and follows the next cursor
+- **THEN** every page SHALL hold dismissed findings alone
+
+#### Scenario: The counts are the same on every page
+
+- **WHEN** a read follows a cursor to a Topic's second page of findings
+- **THEN** the counts SHALL be the latest Inspection's four counts, as on the first page
+
+#### Scenario: The list loads more findings
+
+- **WHEN** a user reaches the end of the loaded findings on the web or in the mobile app and more remain
+- **THEN** the list SHALL read the next page with the cursor and add its findings below the loaded ones
+
+### Requirement: The Inspection Findings read orders by status, then Carl's rank, then impact, then last seen
+
+The Inspection Findings read SHALL order the `open` and `reopened` findings together first, then `fixedUnverified`,
+`fixed`, and `dismissed`, each by Carl's severity rank with the ranked first, then impact from `high` to `low`, then
+last seen, newest first. It SHALL return every finding, ranked or not. The order SHALL hold across the pages, and the
+web list, the mobile list, and `read_inspection_findings` SHALL show it.
+
+#### Scenario: Open and reopened findings come first
+
+- **GIVEN** a Topic with one `dismissed`, one `fixed`, one `fixedUnverified`, one `open`, and one `reopened` finding,
+  none ranked
+- **WHEN** the findings are read
+- **THEN** the `open` and `reopened` ones SHALL come first by impact, then `fixedUnverified`, `fixed`, and `dismissed`
+
+#### Scenario: Carl's rank comes before impact
+
+- **WHEN** Carl ranked a `low` finding 1 and a `high` finding 2
+- **THEN** the read SHALL return the `low` one first
+
+#### Scenario: Impact orders the unranked findings of one status
+
+- **WHEN** a Topic's unranked `open` findings have the impacts `low`, `high`, and `medium`
+- **THEN** the read SHALL return the `high` one, then the `medium` one, then the `low` one
+
+#### Scenario: Every finding shows, Carl's ranks first
+
+- **GIVEN** a Topic with 40 `open` findings, 30 of them ranked, and 5 `fixed` findings
+- **WHEN** the findings are read
+- **THEN** the read SHALL return the 30 ranked findings in rank order, then the 10 unranked `open` ones, then the 5
+  `fixed` ones
+
+#### Scenario: Last seen orders the findings of one status and impact
+
+- **WHEN** two `open` findings of `high` impact were last seen by two Inspections
+- **THEN** the one that the later Inspection saw SHALL come first
+
+#### Scenario: The order holds across the pages
+
+- **GIVEN** a Topic with 20 `open` findings, 10 `reopened` findings, and 40 `fixed` findings
+- **WHEN** the findings are read over two pages
+- **THEN** the first page SHALL hold the 30 `open` and `reopened` findings and then 20 `fixed` ones
+- **AND** the second page SHALL hold the other 20 `fixed` findings
+
+### Requirement: Carl ranks a Topic's open and reopened findings by severity after each Inspection
+
+After an Inspection writes its finding titles, Carl SHALL rank the Topic's `open` and `reopened` findings by severity:
+one schema-locked call on the kind's `inspection` model reads up to 400 of them, high impact and most recently seen
+first, and returns the 30 most severe ids. Code SHALL keep only ids it gave, once each, and SHALL replace the Topic's
+ranks in one transaction. A call with no result SHALL be reported, leave every finding unranked, and SHALL NOT fail the
+Inspection.
+
+#### Scenario: Carl ranks 30 of 137 open findings
+
+- **GIVEN** an Inspection whose Topic holds 137 `open` findings
+- **WHEN** its finding ranks step runs
+- **THEN** 30 findings get the ranks 1 to 30, the other 107 have none, and the Topic's page lists the 30 in that order
+
+#### Scenario: An id Carl was not given is dropped
+
+- **WHEN** the call returns an id twice and an id that names no finding it was given
+- **THEN** the first id is ranked once, and the unknown id is dropped
+
+#### Scenario: A call with no result leaves the findings unranked
+
+- **WHEN** the call is refused or its result does not parse
+- **THEN** the error is reported, no finding has a rank, the list orders them by impact, and the Inspection goes on
+
+#### Scenario: The next Inspection replaces the ranks
+
+- **GIVEN** a Topic whose findings Carl ranked last month
+- **WHEN** this month's Inspection ranks them again
+- **THEN** last month's ranks are cleared and the new ones saved in one transaction
+
+### Requirement: The findings list shows ten rows to a numbered page
+
+On web and mobile the findings list SHALL read one page of ten findings at a time and SHALL show the page numbers under
+its card, as the Audit log does. Each row SHALL keep its number across the pages. A checked or unchecked status filter
+SHALL open the first page, and the page shown SHALL stay until the next one loads.
+
+#### Scenario: 137 findings show on fourteen pages
+
+- **WHEN** a user opens an inspection Topic with 137 `open` findings
+- **THEN** the list shows rows 1 to 10 and the page numbers 1 to 14 under its card, and page 14 shows rows 131 to 137
+
+#### Scenario: A filter opens the first page
+
+- **WHEN** a user on page 3 checks "Dismissed" in the status menu
+- **THEN** the list shows the first page of the checked statuses
+
+#### Scenario: The app matches the web
+
+- **WHEN** the same Topic is opened in the mobile app
+- **THEN** it shows the same ten rows and the same page numbers under the card
+
+### Requirement: Inspection copy calls an Inspection Finding an issue
+
+The web and app pages, popups, emails, docs, and chapter titles that show Inspection Findings SHALL call each one an
+issue, as "Issues", "Dismiss issue", and "No open issues.". A finding's popup SHALL be headed with its inspection
+kind's name and "issue" on web and mobile. Code, routes, MCP tools, prompts, and the domain term keep Inspection
+Finding.
+
+#### Scenario: Reading an inspection Topic's list
+
+- **WHEN** a user opens a Performance inspection Topic's page on web or mobile
+- **THEN** the list's title reads "Issues", and a row's popup is headed "Performance issue"
+
+### Requirement: A signed-in viewer rates an Inspection Finding with a note beside the thumbs
+
+An Inspection Finding's popup SHALL show the field "Feedback for Carl" beside the thumbs under its heading, with no
+"Rate this finding" title, in both apps, for any signed-in user who may view the Topic. A thumb SHALL save
+the rating with the note, up to 2,000 characters, on that reader's own rating row, and the finding read SHALL return
+it. A thumb sent without a note SHALL keep the saved one. Clearing the vote SHALL clear the note.
+
+#### Scenario: A reader rates a finding with a note
+
+- **WHEN** a member writes "The batch read already exists." and presses thumbs down
+- **THEN** the finding reads down with that note for that member alone, and the popup shows it when it opens again
+
+#### Scenario: A thumb sent without a note keeps the note
+
+- **GIVEN** a finding a member rated down with a note
+- **WHEN** a thumbs up for it is sent with no note
+- **THEN** the finding reads up and keeps the note
+
+#### Scenario: A cleared vote clears the note
+
+- **WHEN** a member presses their selected thumb again with the note unchanged
+- **THEN** the rating and the note are both gone
+
+### Requirement: Web and mobile show an inspection Topic's Inspection Findings with their statuses
+
+The topic page of an inspection Topic SHALL list the Topic's Inspection Findings on web and mobile. Each row SHALL show
+the finding's file path, symbol name, and mechanism and its status in customer copy. The list's status filter SHALL be a
+multiselect of Open, Marked fixed, Verified fixed, and Dismissed, opening on Open, and clearing every status SHALL
+select them all. A finding the latest Inspection marked not inspected SHALL show "Not inspected". Both apps SHALL match.
+
+#### Scenario: A user opens an inspection Topic's page
+
+- **WHEN** a user who may view an inspection Topic opens its page
+- **THEN** the page SHALL list the Topic's Inspection Findings, each with its status as Open, Marked fixed, Verified
+  fixed, Dismissed, or Reopened
+
+#### Scenario: A user filters the list by status
+
+- **WHEN** a user picks Dismissed in the status filter and clears Open
+- **THEN** the list SHALL show the dismissed findings alone, each with Won't fix or False positive
+
+#### Scenario: A user picks two statuses
+
+- **WHEN** a user picks Marked fixed beside Open in the status filter
+- **THEN** the filter reads "Open, Marked fixed", and the list SHALL show the findings of both statuses
+- **AND** clearing both SHALL select every status, and the filter reads "All"
+
+#### Scenario: A finding whose file the latest Inspection left out
+
+- **GIVEN** an `open` finding that the latest Inspection marked not inspected
+- **WHEN** a user opens the Topic's page on web or mobile
+- **THEN** its row SHALL read Open and "Not inspected"
+
+#### Scenario: The list on a phone
+
+- **WHEN** the same Topic is opened in the mobile app and on the web at phone width
+- **THEN** both SHALL show the same findings, statuses, and filter
+
+### Requirement: Web and mobile offer mark fixed, dismiss with a reason, and restore to whoever may update
+
+On web and mobile a finding's popup SHALL offer Dismiss with a choice of Won't fix or False positive, Mark fixed, and
+Restore, each only from a status its action allows and only to whoever passes
+`inspectionFinding:update`. Whether the user passes SHALL come in the page read that is built for a signed-in user,
+never in a visitor's shared copy. Anyone else SHALL see no action.
+
+#### Scenario: A member marks a finding fixed on a phone
+
+- **WHEN** a member taps Mark fixed on an Open finding in the mobile app
+- **THEN** the row SHALL read "Marked fixed"
+
+#### Scenario: Dismiss asks for the reason
+
+- **WHEN** a member picks Dismiss on a finding
+- **THEN** the app SHALL ask for Won't fix or False positive before it sends the dismissal
+
+#### Scenario: A dismissed row offers restore
+
+- **WHEN** a member opens a Dismissed finding's popup
+- **THEN** the popup SHALL offer Restore and SHALL NOT offer Mark fixed
+
+#### Scenario: A visitor sees no action
+
+- **WHEN** a visitor opens a public inspection Topic's page
+- **THEN** the findings list SHALL show each finding and its status with no Mark fixed, Dismiss, or Restore
+- **AND** the visitor's shared copy of the read SHALL hold nothing about who passes `inspectionFinding:update`
+
+### Requirement: A finding's popup shows The issue, The code, The fix, and The prompt in that order
+
+On web and mobile a finding's popup, from its row or the podcast chapter that narrates it, SHALL show its sections in
+this order: The issue, The code, The fix, a reopened finding's Note, and The prompt, with a dashed divider between each
+two. The code SHALL be one link to the finding's lines, reading its symbol name, or its file and lines for top-level
+code. A finding with no written title SHALL show no The issue. Both apps SHALL match.
+
+#### Scenario: A reopened finding's popup
+
+- **GIVEN** a `reopened` finding with a written title, and a member who passes `fixPrompt:read`
+- **WHEN** the member opens its popup
+- **THEN** it shows The issue, The code, The fix, Note, and The prompt in that order, with a dashed divider between each
+  two
+
+#### Scenario: A finding with no written title
+
+- **WHEN** a member opens the popup of a finding whose title is not written yet
+- **THEN** its title reads the mechanism, and its first section is The code
+
+#### Scenario: The code links the symbol
+
+- **GIVEN** a finding in `OrderService.listOrders` of `src/orders.ts`, lines 12 to 30
+- **WHEN** a member opens its popup
+- **THEN** The code reads `OrderService.listOrders` as one link to those lines on GitHub, with no file line under it
+
+### Requirement: A finding's row and its chapter's row name the finding's file
+
+The line under a finding's title in the findings list SHALL read the GitHub icon, then the finding's file name without
+its folders, its status, and New for a new finding. The row of the podcast episode chapter that narrates the finding
+SHALL read the same file name before the chapter's times. The popup shows the host's icon by its title instead of the
+host's name. Both apps SHALL match.
+
+#### Scenario: A finding in a nested file
+
+- **GIVEN** a new open finding in `apps/api/team/membersRoute.ts` whose chapter runs from 16:11 to 19:19
+- **WHEN** a user reads the findings list and the podcast episode's chapters
+- **THEN** the finding's row reads "membersRoute.ts · Open · New"
+- **AND** its chapter's row reads "membersRoute.ts · 16:11 to 19:19"
+
+### Requirement: A finding's metadata line reads its impact without the word impact
+
+The popup SHALL show the host's icon left of the title and the metadata line right after it, under it at the left if
+the row runs out. The line SHALL read the status, New if new, and the impact without "impact", dot-separated, then "at"
+and the last-seen commit at 7 characters, linked on GitHub. A popup opened from a podcast chapter SHALL show the
+chapter's pills right after the commit on the same line. The email SHALL still read "Medium impact".
+
+#### Scenario: A new medium finding's metadata line
+
+- **GIVEN** a new `open` finding of `medium` impact last seen at `abc1234fff`, whose permalink is on github.com
+- **WHEN** a member opens its popup
+- **THEN** the GitHub icon sits left of the title, the metadata line right after the title reads
+  "Open · New · Medium at abc1234", and the commit links that commit
+
+#### Scenario: A narrow screen wraps the metadata line
+
+- **WHEN** a member opens the same popup on a phone, where the title fills its row
+- **THEN** the metadata line sits under the title at the left
+
+#### Scenario: A popup opened from a podcast chapter
+
+- **WHEN** a member opens a finding's popup from the chapter that narrates it
+- **THEN** the chapter's film and audio pills sit right after the commit on the metadata line
+
+#### Scenario: The email keeps the word
+
+- **WHEN** the inspection email lists the same finding
+- **THEN** it reads "Medium impact"
+
+### Requirement: A finding's update buttons sit in The prompt, or in a row of their own without a Fix Prompt
+
+The popup's update buttons SHALL read Dismiss, then Mark fixed, or Reopen for a finding marked fixed and Restore for a
+dismissed one. If The prompt shows, they SHALL sit at its bottom right, while the Fix Prompt is read, after a failed
+read, and once it shows. A popup with no Fix Prompt SHALL show them in a row of their own at the right. They SHALL be
+full size like Copy and SHALL wrap on a narrow popup.
+
+#### Scenario: While the Fix Prompt is read
+
+- **GIVEN** an `open` finding, and a member who passes `fixPrompt:read` and `inspectionFinding:update`
+- **WHEN** the member opens its popup
+- **THEN** Dismiss and Mark fixed sit at the bottom right of The prompt, under "Reading this issue's fix prompt…"
+
+#### Scenario: A Fix Prompt that shows
+
+- **WHEN** the same member's popup shows the finding's Fix Prompt
+- **THEN** Dismiss and Mark fixed sit at the bottom right of The prompt, after the model table
+
+#### Scenario: A reader who may not read a Fix Prompt
+
+- **GIVEN** a member who passes `inspectionFinding:update` and not `fixPrompt:read`
+- **WHEN** the member opens an `open` finding's popup
+- **THEN** Dismiss and Mark fixed form a row of their own at the right
+
+#### Scenario: A finding marked fixed or dismissed
+
+- **WHEN** a member who passes `inspectionFinding:update` opens the popup of a finding marked fixed, then of a
+  dismissed one
+- **THEN** the first shows Reopen and the second Restore, each in a row of its own at the right with no Fix Prompt
+
+#### Scenario: A narrow popup
+
+- **WHEN** the popup is narrower than Dismiss and Mark fixed side by side
+- **THEN** the buttons wrap onto the next line at full size
+
+### Requirement: Each open or reopened finding's popup shows its Fix Prompt to whoever may read one
+
+On web and mobile the popup of a finding that is `open` or `reopened` SHALL show its Fix Prompt under The prompt to
+whoever passes `fixPrompt:read`, from its row in the findings list or from the chapter that narrates it. A popup of any
+other status SHALL show no The prompt, and anyone else SHALL see none. Whether the user passes SHALL come in the topic
+page's read built for a signed-in user. Fix Prompt visibility follows `fix-prompts`.
+
+#### Scenario: An open finding's popup
+
+- **WHEN** a user who passes `fixPrompt:read` opens the popup of an `open` or a `reopened` finding
+- **THEN** the popup SHALL show The prompt with the finding's Fix Prompt
+
+#### Scenario: A finding the podcast episode has no chapter for
+
+- **GIVEN** a Topic with 31 `open` findings whose podcast episode has chapters for the top 30
+- **WHEN** a user who passes `fixPrompt:read` opens the popup of the 31st finding from the findings list
+- **THEN** the popup SHALL show The prompt too
+
+#### Scenario: A finding marked fixed shows no Fix Prompt
+
+- **WHEN** a member marks an `open` finding fixed and opens its popup again
+- **THEN** the popup SHALL show no The prompt
+
+#### Scenario: A visitor sees no Fix Prompt
+
+- **WHEN** a visitor opens a finding's popup on a public inspection Topic's page
+- **THEN** the popup SHALL show no The prompt
+- **AND** the visitor's shared copy of the read SHALL hold nothing about who passes `fixPrompt:read`

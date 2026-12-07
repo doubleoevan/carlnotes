@@ -9,6 +9,7 @@ import { writePrompt } from "@carlnotes/models/prompts/write"
 import { runUserPaidCall } from "@carlnotes/models/userPaidCalls"
 import { generateText, Output } from "ai"
 import { z } from "zod"
+import { isExaConfigured } from "./exaClient"
 import type { NewResource } from "./ingest/ingester"
 import { toCanonicalUrl } from "./ingest/normalize"
 import { toSubredditName } from "./ingest/reddit"
@@ -226,7 +227,7 @@ export function toValueWithoutOption(suggestedSource: SuggestedSource): string {
  */
 export async function loadWebSearchResources({ name, prompt, userId }: SuggestionContext): Promise<NewResource[]> {
 	// a deployment with no search key suggests from the topic's words alone
-	if (!Bun.env.EXA_API_KEY) {
+	if (!isExaConfigured()) {
 		return []
 	}
 

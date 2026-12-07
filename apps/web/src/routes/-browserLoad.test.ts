@@ -1,6 +1,7 @@
 // Run against the production build under BROWSER_LOAD_TEST_ORIGIN. Tests using openFixture intercept browser API requests.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { HOME_VIEWER_HEADER, LAYOUT_READ_REQUESTS, toHomeViewerKey } from "@carlnotes/contracts/pageReadRequests"
+import { CARD_GRID_CLASS } from "@carlnotes/nightshift/cardGrid"
 import { type Browser, chromium } from "playwright-core"
 import { card, data, EPISODE_PATH, homeWithCardImages, serveFixture, session, USER_ID } from "./-browserLoadFixtures"
 
@@ -215,7 +216,11 @@ describe.skipIf(!origin)("built layout on a phone-width browser", () => {
 			const { context, reads, page } = await openFixture(true, () => pending.promise, result?.user.id ?? null)
 			try {
 				const document = await page.goto("/", { waitUntil: "commit" })
-				expect(await document?.text()).toContain('aria-label="Loading page"')
+				// check the first response before hydration can replace the loading layout
+				const initialHtml = await document?.text()
+				expect(initialHtml).toContain('aria-label="Loading page"')
+				expect(initialHtml).toContain("Brews News")
+				expect(initialHtml).toContain(CARD_GRID_CLASS)
 				await page.waitForFunction(() =>
 					performance
 						.getEntriesByType("resource")
@@ -351,6 +356,26 @@ describe.skipIf(!origin)("built layout on a phone-width browser", () => {
 			await page.getByRole("button", { name: "Do it myself" }).click()
 			await page.getByRole("dialog").getByRole("textbox").first().waitFor()
 			expect(chunks).toHaveLength(1)
+		} finally {
+			await context.close()
+		}
+	}, 20_000)
+
+	test("an Enterprise reader can open an inspection through New Topic", async () => {
+		// Use the regular creation menu with no inspection page or promotional button.
+		const { context, page } = await openFixture(true, async () => ({
+			...session,
+			user: { ...session.user, plan: "enterprise" },
+		}))
+		try {
+			await page.goto("/", { waitUntil: "networkidle" })
+			await page.getByRole("button", { name: "New Topic", exact: true }).first().click()
+			await page
+				.getByRole("dialog")
+				.getByRole("button", { name: /Inspection/ })
+				.click()
+			await page.getByRole("dialog").getByLabel("GitHub repository").waitFor()
+			expect(await page.getByRole("dialog").getByLabel("GitHub repository").inputValue()).toBe("")
 		} finally {
 			await context.close()
 		}

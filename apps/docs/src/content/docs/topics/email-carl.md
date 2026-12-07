@@ -5,7 +5,7 @@ sidebar:
   order: 5
 ---
 
-Got an email that belongs in one of your Topics? Send or forward it to **carl@updates.carlnotes.com**. Use the verified email on your Plus or Premium account.
+Got an email that belongs in one of your Topics? Send or forward it to **carl@updates.carlnotes.com**. Use the verified email on your Plus, Premium, or Enterprise account.
 
 **Try it.** Send an article and add a sentence about what you want to learn. Carl replies in the same thread with matching Topics. Nothing goes into your Topics until you choose.
 

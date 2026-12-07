@@ -10,10 +10,35 @@ import { type TopicMemoriesClient, useTopicMemories } from "../hooks/useTopicMem
 import type { Rating } from "./RatingThumbs"
 import { type RatingWithFeedbackProps, toRatingFeedback } from "./RatingWithFeedback"
 
-export const JOURNAL_BUTTON_ICON = "📙"
-export const JOURNAL_BUTTON_LABEL = "Journal"
-export const TOPIC_MEMORIES_TITLE = "Topic Takeaways 🧠"
-const TOPIC_MEMORIES_EMPTY = "Carl hasn’t written any takeaways yet. Check back after a brew."
+// a Journal's words: a Topic that runs Scans keeps a Journal of takeaways, and an inspection Topic keeps a Binder of
+// field notes
+export type JournalCopy = {
+	buttonIcon: string
+	buttonLabel: string
+	title: string
+	singularTitle: string
+	itemName: string
+	itemsName: string
+	emptyLine: string
+}
+export const JOURNAL_COPY: JournalCopy = {
+	buttonIcon: "📙",
+	buttonLabel: "Journal",
+	title: "Topic Takeaways 🧠",
+	singularTitle: "Topic Takeaway 🧠",
+	itemName: "takeaway",
+	itemsName: "takeaways",
+	emptyLine: "Carl hasn’t written any takeaways yet. Check back after a brew.",
+}
+export const BINDER_COPY: JournalCopy = {
+	buttonIcon: "📙",
+	buttonLabel: "Binder",
+	title: "Field Notes 🔍",
+	singularTitle: "Field Note 🔍",
+	itemName: "field note",
+	itemsName: "field notes",
+	emptyLine: "Carl hasn’t written any field notes yet. Check back after an inspection.",
+}
 
 // the dialog's content uses the same slots for platform controls and announcements
 export type TopicMemoriesDialogElements = {
@@ -26,21 +51,25 @@ export type TopicMemoriesDialogElements = {
 	Pagination: ComponentType<{ pageNumber: number; pageCount: number; onOpenPage: (page: number) => void }>
 }
 
-/** Formats the visible total for the Journal heading on web and mobile. */
-export function toTopicMemoriesTitle(topicMemoryCount = 0): string {
+/** Formats the visible total for the Journal or Binder heading on web and mobile. */
+export function toTopicMemoriesTitle(topicMemoryCount = 0, copy: JournalCopy = JOURNAL_COPY): string {
 	// name a single item in the singular
-	const title = topicMemoryCount === 1 ? "Topic Takeaway 🧠" : TOPIC_MEMORIES_TITLE
+	const title = topicMemoryCount === 1 ? copy.singularTitle : copy.title
 	return `${topicMemoryCount} ${title}`
 }
 
-/** Displays both Brew diary counts beside the Journal on either platform. */
-export function toScanHistoryCounts(entryCount: number, topicMemoryCount = 0): string {
+/** Displays both counts of a Brew diary or an Audit log beside its Journal or Binder on either platform. */
+export function toScanHistoryCounts(
+	entryCount: number,
+	topicMemoryCount = 0,
+	copy: JournalCopy = JOURNAL_COPY,
+): string {
 	// format each count in the singular when it is one
 	const entries = `${entryCount} ${entryCount === 1 ? "entry" : "entries"}`
-	return `${entries} · ${topicMemoryCount} ${topicMemoryCount === 1 ? "takeaway" : "takeaways"}`
+	return `${entries} · ${topicMemoryCount} ${topicMemoryCount === 1 ? copy.itemName : copy.itemsName}`
 }
 
-/** Reads and renders the Journal content inside the web dialog or native sheet. */
+/** Reads and renders the Journal or Binder content inside the web dialog or native sheet. */
 export function TopicMemoriesDialog({
 	topicId,
 	userId,
@@ -48,6 +77,7 @@ export function TopicMemoriesDialog({
 	canRateTopicMemories,
 	onTopicMemoryRemoved,
 	client,
+	copy = JOURNAL_COPY,
 }: {
 	topicId: string
 	userId: string | null
@@ -55,6 +85,7 @@ export function TopicMemoriesDialog({
 	canRateTopicMemories?: boolean
 	onTopicMemoryRemoved?: () => void
 	client?: TopicMemoriesClient
+	copy?: JournalCopy
 }) {
 	// read the open dialog's page and show any feedback errors
 	const journal = useTopicMemories({ topicId, userId, onTopicMemoryRemoved, client })
@@ -69,7 +100,7 @@ export function TopicMemoriesDialog({
 		return <Retry onPress={() => void refetch()} />
 	}
 	if (!isLoading && pageCount === 0) {
-		return <Message>{TOPIC_MEMORIES_EMPTY}</Message>
+		return <Message>{copy.emptyLine}</Message>
 	}
 	// keep the old page's row heights and the pager while the next page loads
 	const skeletons =
@@ -102,6 +133,7 @@ export function TopicMemoriesDialog({
 										key={item.note ?? ""}
 										item={item}
 										isSaving={journal.isSaving}
+										itemName={copy.itemName}
 										RatingControl={Rating}
 										onRate={journal.handleRate}
 									/>
@@ -122,11 +154,13 @@ export function TopicMemoriesDialog({
 function TopicMemoryRating({
 	item,
 	isSaving,
+	itemName,
 	RatingControl,
 	onRate,
 }: {
 	item: TopicMemory
 	isSaving: boolean
+	itemName: string
 	RatingControl: ComponentType<RatingWithFeedbackProps>
 	onRate: (item: TopicMemory, feedback: TopicMemoryFeedback) => void
 }) {
@@ -143,7 +177,7 @@ function TopicMemoryRating({
 			rating={item.rating}
 			isDisabled={isSaving}
 			isInputDisabled={isSaving}
-			ariaLabelSuffix={` for takeaway: ${item.text}`}
+			ariaLabelSuffix={` for ${itemName}: ${item.text}`}
 			onChange={setNote}
 			onRate={handleRate}
 		/>

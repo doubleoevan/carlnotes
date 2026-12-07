@@ -65,12 +65,19 @@ export function FindingChapterPill(props: FindingChapterPillProps) {
 export function PodcastEpisodeNumberPill({
 	podcastEpisode,
 	className,
+	isVideoPillShown,
 }: {
 	podcastEpisode: PodcastEpisodeSummary | null
 	className?: string
+	isVideoPillShown?: boolean
 }) {
 	return podcastEpisode ? (
-		<SharedNumberPill podcastEpisode={podcastEpisode} className={className} elements={elements} />
+		<SharedNumberPill
+			podcastEpisode={podcastEpisode}
+			className={className}
+			isVideoPillShown={isVideoPillShown}
+			elements={elements}
+		/>
 	) : null
 }
 

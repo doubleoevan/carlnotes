@@ -56,3 +56,16 @@ export const StripeSubscriberBilledOnWeb: Story = {
 		},
 	},
 }
+// an Enterprise subscriber billed on the web: the plan line reads the plan's name
+export const EnterpriseBilledOnWeb: Story = {
+	args: {
+		billing: {
+			...ACCOUNT_BUDGET_STORY_BILLING,
+			plan: "enterprise",
+			status: "active",
+			hasPaymentMethod: true,
+			provider: "stripe",
+			isOverageBillable: true,
+		},
+	},
+}

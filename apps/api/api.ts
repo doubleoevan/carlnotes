@@ -30,6 +30,11 @@ import { dashboardsRoute } from "./dashboard/dashboardsRoute"
 import { platformDashboardRoute } from "./dashboard/platformDashboardRoute"
 import { renderedCacheHeaders } from "./edgeCache"
 import { homeRoute } from "./home/homeRoute"
+import { fixPromptRoute } from "./inspection/fixPromptRoute"
+import { inspectionFindingsRoute } from "./inspection/inspectionFindingsRoute"
+import { inspectionReportCardRoute } from "./inspection/inspectionReportCardRoute"
+import { inspectionsRoute } from "./inspection/inspectionsRoute"
+import { topicRepositoryRoute } from "./inspection/topicRepositoryRoute"
 import { invitesRoute, toInviteTarget } from "./invite/invites"
 import { receivedInvitesRoute } from "./invite/receivedInvites"
 import { userInvitesRoute } from "./invite/userInvites"
@@ -274,6 +279,12 @@ export const apiRoute = new Hono<AppEnv>()
 	.route("/", findingsRoute)
 	// the manual scan route
 	.route("/", scansRoute)
+	// the manual start of an Inspection, its Topic Repository, its Inspection Findings, and their Fix Prompts
+	.route("/", inspectionsRoute)
+	.route("/", topicRepositoryRoute)
+	.route("/", inspectionFindingsRoute)
+	.route("/", inspectionReportCardRoute)
+	.route("/", fixPromptRoute)
 	// the updates list and the day's recap
 	.route("/", updatesRoute)
 	// the news: the user's own, and a profile's

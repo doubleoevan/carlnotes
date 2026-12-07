@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
+import { expect, within } from "storybook/test"
 import { PlanCard } from "./PlanCard"
 
 // the same shared feature rows for every plan and billing interval, at a phone-friendly card width
@@ -21,4 +22,11 @@ type Story = StoryObj<typeof meta>
 export const Free: Story = { args: { plan: "free" } }
 export const Plus: Story = {}
 export const Premium: Story = { args: { plan: "premium" } }
+// Enterprise shows its tagline, its own eight lines, and the note that links an email about more repositories
+export const Enterprise: Story = {
+	args: { plan: "enterprise" },
+	play: async ({ canvasElement }) => {
+		await expect(within(canvasElement).getByText("Carl reads your code.")).toBeInTheDocument()
+	},
+}
 export const PlusYearly: Story = { args: { isYearly: true } }

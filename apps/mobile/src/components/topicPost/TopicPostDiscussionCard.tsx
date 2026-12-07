@@ -5,6 +5,7 @@ import {
 	type TopicPostDiscussionCardElements,
 	type TopicPostDiscussionCardProps,
 } from "@carlnotes/core/components/TopicPostDiscussionCard"
+import { cn } from "@carlnotes/nightshift/classNames"
 import { ChevronDown, ChevronRight, RefreshCw } from "lucide-react-native"
 import { Pressable, View } from "react-native"
 import { PodcastEpisodePlayButton } from "@/components/podcast/PodcastEpisodePlayButton"
@@ -21,17 +22,26 @@ const TITLE_CLASS = "font-display text-lg leading-tight"
 const TITLE_LINE_HEIGHT = 22
 
 // the app's elements, as the web's at phone width: the name leads at the left, and Regenerate, with the image
-// editor's icon, sits at the right. the name of a discussion with a transcript is the button that opens and closes it,
-// behind the caret that the news card's title opens and closes with
+// editor's icon, sits before the play button at the right. the name of a discussion with a transcript is the button
+// that opens and closes it, behind the caret that the news card's title opens and closes with
 export const TOPIC_POST_DISCUSSION_CARD_ELEMENTS: TopicPostDiscussionCardElements = {
 	Card: ({ children }) => (
 		<View className="mt-3 rounded-lg border border-border bg-card p-4 shadow-raised">{children}</View>
 	),
-	// on a narrow screen Regenerate wraps under the name, at the right, so the name keeps one line
-	Row: ({ children }) => <View className="flex-row flex-wrap items-center gap-3">{children}</View>,
-	PlayButton: ({ podcastEpisode }) => <PodcastEpisodePlayButton podcastEpisode={podcastEpisode} size="default" />,
+	// the controls wrap under the name only if Regenerate shows, so a play button alone stays beside the name
+	Row: ({ isWrapping, children }) => (
+		<View className={cn("flex-row items-center gap-3", isWrapping && "flex-wrap")}>{children}</View>
+	),
+	// the name's far larger grow keeps the controls at their own width beside it. once they wrap under the name, they
+	// fill the line, with Regenerate at the left and the play button at the right
+	Controls: ({ children }) => <View className="grow flex-row items-center gap-3">{children}</View>,
+	PlayButton: ({ podcastEpisode }) => (
+		<View className="ml-auto">
+			<PodcastEpisodePlayButton podcastEpisode={podcastEpisode} size="default" />
+		</View>
+	),
 	Details: ({ title, detailsText, transcriptToggle }) => (
-		<View className="min-w-52 flex-1">
+		<View className="min-w-0 shrink grow-[999] basis-52">
 			{transcriptToggle ? (
 				<Pressable
 					accessibilityRole="button"
@@ -56,7 +66,7 @@ export const TOPIC_POST_DISCUSSION_CARD_ELEMENTS: TopicPostDiscussionCardElement
 	Transcript: ({ isExpanded, children }) => (isExpanded ? <View className="mt-4">{children}</View> : null),
 	transcriptTurnElements: PODCAST_EPISODE_TRANSCRIPT_ELEMENTS,
 	Action: ({ label, onPress }) => (
-		<Button accessibilityLabel={label} variant="outline" size="sm" onPress={onPress} className="ml-auto">
+		<Button accessibilityLabel={label} variant="outline" size="sm" onPress={onPress}>
 			<Icon as={RefreshCw} className="size-4" />
 			<Text>{label}</Text>
 		</Button>

@@ -3,10 +3,11 @@ import {
 	type PodcastEpisode,
 	type PublishedPodcastEpisodeNumbers,
 } from "@carlnotes/contracts/podcast"
-import { PODCAST_ANCHOR_ID, PODCAST_NAME } from "@carlnotes/contracts/podcastEpisodes"
+import { PODCAST_ANCHOR_ID } from "@carlnotes/contracts/podcastEpisodes"
 import { toPodcastEpisodePath } from "@carlnotes/contracts/seo"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { useShownPodcastEpisode } from "@carlnotes/core/hooks/useShownPodcastEpisode"
+import { toTopicPodcastName } from "@carlnotes/core/lib/podcastEpisodeCopy"
 import { useState } from "react"
 import { CollapsibleSection } from "@/components/topic/CollapsibleSection"
 import { isManualScanShown } from "@/components/topic/TopicScanButton"
@@ -56,7 +57,7 @@ export function PodcastEpisodePlayer({ topic, topicFeedHandlers, scanControl }: 
 		<CollapsibleSection
 			value="podcast"
 			id={PODCAST_ANCHOR_ID}
-			title={PODCAST_NAME}
+			title={toTopicPodcastName(topic)}
 			titleNote={<PodcastThemeSongNote />}
 			titleAside={titleAside}
 			hasClosedDivider
@@ -77,6 +78,9 @@ export function PodcastEpisodePlayer({ topic, topicFeedHandlers, scanControl }: 
 							owner: topic.owner,
 							teamLink: topic.teamLink,
 							image: topic.image,
+							inspectionKind: topic.inspectionKind,
+							canReadFixPrompts: topic.canReadFixPrompts,
+							canUpdateInspectionFindings: topic.canUpdateInspectionFindings,
 						},
 						isRatable: topic.canRate,
 						isBookmarkable: topic.isTopicOwner || topic.isTeamMember,

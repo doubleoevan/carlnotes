@@ -1,0 +1,211 @@
+// inspection snapshot tests over a fixture repository: a snapshot holds the measured inspectable files, its key changes
+// with the rules' version, a missing snapshot is written once and encrypted, an old snapshot still reads, a private
+// repository's snapshot is its Topic's own, and nothing from the repository runs or reaches a disk
+import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
+import fs, { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { toInspectionSnapshotKey } from "@carlnotes/db/inspectionObjectKeys"
+import * as store from "@carlnotes/db/store"
+import {
+	createFixtureRepositoryReader,
+	type FixtureRepositoryReader,
+	toFixtureTreeHash,
+} from "./fixtureRepositoryReader"
+import { toInspectableFiles } from "./inspectableFiles"
+import {
+	type InspectionSnapshotOptions,
+	readInspectionSnapshot,
+	storeInspectionSnapshot,
+	toModulePathsHash,
+} from "./inspectionSnapshot"
+
+// the fixture repository, its GitHub id, and the child process's script that reads its archive
+const REPOSITORY = { githubOwner: "carlnotes-fixtures", githubName: "orders-api", githubRepositoryId: 1001 }
+const CHILD_PROCESS_PATH = Bun.fileURLToPath(new URL("./inspectionSnapshotChild.ts", import.meta.url))
+
+// a workspace of two members with an install script, a lockfile, a built file, and a binary image, which a snapshot
+// leaves out
+const TREE_FILES = {
+	"package.json": JSON.stringify({ workspaces: ["packages/*"], scripts: { postinstall: "node install.js" } }),
+	"install.js": 'require("fs").writeFileSync("installed.txt", "ran")\n',
+	"bun.lock": "{}\n",
+	"README.md": "# Orders API\n",
+	"packages/orders/package.json": '{ "name": "orders", "scripts": { "preinstall": "node ../../install.js" } }',
+	"packages/orders/src/orders.ts": "export function listOrders() {}\n",
+	"packages/orders/dist/orders.js": "export function listOrders(){}\n",
+	"packages/billing/package.json": '{ "name": "billing" }',
+	"packages/billing/src/invoices.ts": "export function listInvoices() {}\n",
+	"packages/billing/logo.png": "\x89PNG\r\n",
+}
+
+// the fixture folder, its reader, and the objects stored by key
+let folderPath = ""
+let reader: FixtureRepositoryReader
+let storedObjects: Map<string, Uint8Array>
+
+// a fixture of its own for each test, and an object store in memory
+beforeEach(async () => {
+	folderPath = mkdtempSync(join(tmpdir(), "inspection-snapshot-"))
+	for (const [path, text] of Object.entries(TREE_FILES)) {
+		await Bun.write(join(folderPath, "tree", path), text)
+	}
+
+	// the manifest, holding the tree's hash as the commit SHA
+	await Bun.write(
+		join(folderPath, "manifest.json"),
+		JSON.stringify({
+			...REPOSITORY,
+			defaultBranch: "main",
+			homepage: null,
+			description: null,
+			commitSha: await toFixtureTreeHash(join(folderPath, "tree")),
+			releases: [],
+			contextPages: [],
+		}),
+	)
+	reader = await createFixtureRepositoryReader(folderPath)
+
+	// the object store's reads and writes go to the map
+	storedObjects = new Map()
+	spyOn(store, "attachmentExists").mockImplementation(async (key) => storedObjects.has(key))
+	spyOn(store, "getAttachmentBytes").mockImplementation(async (key) => storedObjects.get(key) ?? new Uint8Array())
+	spyOn(store, "uploadAttachment").mockImplementation(async (key, bytes) => {
+		storedObjects.set(key, bytes)
+	})
+})
+
+// remove the fixture and put back every spy
+afterEach(() => {
+	rmSync(folderPath, { recursive: true, force: true })
+	mock.restore()
+})
+
+test("a snapshot holds the inspectable files that the tree measured, with their text", async () => {
+	// the whole repository's snapshot
+	const snapshotOptions = await toSnapshotOptions(null)
+	const files = await readInspectionSnapshot(snapshotOptions)
+
+	// the same paths as the measure, and each file's text as the tree holds it
+	const treeEntries = await reader.listTree(REPOSITORY, snapshotOptions.commitSha)
+	const measuredPaths = toInspectableFiles({ treeEntries, modulePaths: null }).files.map((file) => file.path)
+	expect([...files.keys()].toSorted()).toEqual(measuredPaths.toSorted())
+	expect(files.get("packages/orders/src/orders.ts")).toBe(TREE_FILES["packages/orders/src/orders.ts"])
+	expect(files.has("bun.lock")).toBe(false)
+	expect(files.has("packages/orders/dist/orders.js")).toBe(false)
+	expect(files.has("packages/billing/logo.png")).toBe(false)
+})
+
+test("a snapshot of picked module paths holds those modules' files alone", async () => {
+	const files = await readInspectionSnapshot(await toSnapshotOptions(["packages/orders"]))
+	expect([...files.keys()].toSorted()).toEqual(["packages/orders/package.json", "packages/orders/src/orders.ts"])
+})
+
+test("a changed version of the inspectable file rules gives a new key", () => {
+	// the hash holds the rules' version, and the module paths in any order
+	const modulePaths = ["packages/orders", "packages/billing"]
+	expect(toModulePathsHash(modulePaths, 1)).not.toBe(toModulePathsHash(modulePaths, 2))
+	expect(toModulePathsHash(modulePaths)).toBe(toModulePathsHash(modulePaths.toReversed()))
+	expect(toModulePathsHash(null)).not.toBe(toModulePathsHash(modulePaths))
+
+	// the key holds the hash
+	const keyOptions = { githubRepositoryId: 1001, repositoryVisibility: "public", topicId: "topic-1", commitSha: "abc" }
+	const firstKey = toInspectionSnapshotKey({ ...keyOptions, modulePathsHash: toModulePathsHash(modulePaths, 1) })
+	const secondKey = toInspectionSnapshotKey({ ...keyOptions, modulePathsHash: toModulePathsHash(modulePaths, 2) })
+	expect(firstKey).not.toBe(secondKey)
+})
+
+test("a reader with no snapshot writes one, and the next read takes it from storage", async () => {
+	// the first read writes the snapshot under its key
+	const snapshotOptions = await toSnapshotOptions(null)
+	const firstFiles = await readInspectionSnapshot(snapshotOptions)
+	const snapshotKey = toInspectionSnapshotKey({
+		githubRepositoryId: REPOSITORY.githubRepositoryId,
+		repositoryVisibility: "public",
+		topicId: "topic-1",
+		commitSha: snapshotOptions.commitSha,
+		modulePathsHash: toModulePathsHash(null),
+	})
+	expect([...storedObjects.keys()]).toEqual([snapshotKey])
+
+	// the stored object is encrypted, so none of the files' text is in it
+	const storedBytes = Buffer.from(storedObjects.get(snapshotKey) ?? [])
+	expect(storedBytes.subarray(0, "enc2:".length).toString()).toBe("enc2:")
+	expect(storedBytes.includes(Buffer.from("Orders API"))).toBe(false)
+
+	// the next read and a store take the stored snapshot, and nothing reads the archive again
+	const readArchiveSpy = spyOn(reader, "readArchive")
+	expect(await readInspectionSnapshot(snapshotOptions)).toEqual(firstFiles)
+	await storeInspectionSnapshot(snapshotOptions)
+	expect(store.uploadAttachment).toHaveBeenCalledTimes(1)
+	expect(readArchiveSpy).not.toHaveBeenCalled()
+})
+
+test("a snapshot stored twice for one commit and module paths is one object", async () => {
+	const snapshotOptions = await toSnapshotOptions(["packages/api"])
+	await storeInspectionSnapshot(snapshotOptions)
+	await storeInspectionSnapshot(snapshotOptions)
+	expect(storedObjects.size).toBe(1)
+	expect(store.uploadAttachment).toHaveBeenCalledTimes(1)
+})
+
+test("a snapshot stored before snapshots were encrypted reads as it is", async () => {
+	// the snapshot written once, then stored again as its plain gzipped tar
+	const snapshotOptions = await toSnapshotOptions(null)
+	const files = await readInspectionSnapshot(snapshotOptions)
+	const [snapshotKey = ""] = storedObjects.keys()
+	storedObjects.set(snapshotKey, await new Bun.Archive(Object.fromEntries(files), { compress: "gzip" }).bytes())
+
+	// the read takes the plain object and writes nothing
+	expect(await readInspectionSnapshot(snapshotOptions)).toEqual(files)
+	expect(store.uploadAttachment).toHaveBeenCalledTimes(1)
+})
+
+test("two Topics of a private repository read their own snapshots, and of a public one share one", async () => {
+	// each Topic stores the private repository's snapshot under its own key
+	await storeInspectionSnapshot(await toSnapshotOptions(null, { topicId: "topic-1", visibility: "private" }))
+	await storeInspectionSnapshot(await toSnapshotOptions(null, { topicId: "topic-2", visibility: "private" }))
+	const privateKeys = [...storedObjects.keys()]
+	expect(privateKeys).toHaveLength(2)
+	expect(privateKeys[0]?.startsWith("inspections/snapshots/1001/topics/topic-1/")).toBe(true)
+	expect(privateKeys[1]?.startsWith("inspections/snapshots/1001/topics/topic-2/")).toBe(true)
+
+	// the two Topics of a public repository store one snapshot that both read
+	storedObjects.clear()
+	await storeInspectionSnapshot(await toSnapshotOptions(null, { topicId: "topic-1", visibility: "public" }))
+	await storeInspectionSnapshot(await toSnapshotOptions(null, { topicId: "topic-2", visibility: "public" }))
+	expect(storedObjects.size).toBe(1)
+})
+
+test("a read writes no file to a disk and starts no process but the archive's reader", async () => {
+	// every way this process could write a file, and every process it starts
+	const writeSpies = [
+		spyOn(Bun, "write"),
+		spyOn(fs, "writeFileSync"),
+		spyOn(fs, "createWriteStream"),
+		spyOn(fs.promises, "writeFile"),
+	]
+	const spawnSpy = spyOn(Bun, "spawn")
+
+	// write the snapshot, then read it back
+	const snapshotOptions = await toSnapshotOptions(null)
+	await readInspectionSnapshot(snapshotOptions)
+	await readInspectionSnapshot(snapshotOptions)
+	for (const writeSpy of writeSpies) {
+		expect(writeSpy).not.toHaveBeenCalled()
+	}
+
+	// one process read the archive, and the install script never ran
+	expect(spawnSpy.mock.calls.map(([command]) => command)).toEqual([[process.execPath, CHILD_PROCESS_PATH]])
+	expect(await Bun.file(join(folderPath, "tree", "installed.txt")).exists()).toBe(false)
+	expect(await Bun.file("installed.txt").exists()).toBe(false)
+})
+
+// the snapshot of the fixture's one commit, at the module paths, for a Topic of the repository at a visibility
+async function toSnapshotOptions(
+	modulePaths: string[] | null,
+	{ topicId = "topic-1", visibility = "public" } = {},
+): Promise<InspectionSnapshotOptions> {
+	const commitSha = await reader.readDefaultBranchCommit({ ...REPOSITORY, defaultBranch: "main" })
+	return { reader, topicId, repository: { ...REPOSITORY, visibility }, commitSha, modulePaths }
+}

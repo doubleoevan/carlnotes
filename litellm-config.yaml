@@ -113,6 +113,143 @@ model_list:
       max_input_tokens: 1048576
       max_output_tokens: 32768
 
+  # the Health Code Inspection aliases. each role names its own alias, and the app holds no model name, so changing a
+  # role's model is this file and a proxy restart. every alias bills CODE_INSPECTION_API_KEY, the one Anthropic key for
+  # inspections, and no other key: the proxy's environment holds no ANTHROPIC_API_KEY to fall back to.
+  # the app reads each alias's four costs from the proxy's /model/info, so these prices are the only copy and the
+  # spend it records for a call matches what the key is billed.
+  # an inspection's finding pass, which is its full read of the repository, calls the kind's full read alias, and its
+  # architecture read and rechecks call the kind's alias, both at the proxy's Anthropic Messages route /v1/messages,
+  # which resolves the alias and sends Anthropic's own fields through, among them compaction, cache breakpoints, and
+  # the refusal stop reason. the /anthropic pass-through route forwards a body untouched, so it cannot resolve an alias
+  # or bill at these prices.
+  # each turn of a long read can think for minutes, so the timeouts in seconds are long.
+  # each alias sets its reasoning effort here and the app sends none. LiteLLM sends reasoning_effort to Anthropic as
+  # output_config.effort merged into a call's own output_config, which a call's structured output format also sets, so
+  # an output_config here would be replaced and reasoning_effort is not. the full read runs at high, because it is
+  # most of an inspection's cost and its fixture evals score the same at high. the architecture read and the rechecks
+  # run at xhigh, Anthropic's advice for agentic coding work. every call to these aliases asks for 64,000 output
+  # tokens, the room Anthropic advises at xhigh, from INSPECTION_OUTPUT_TOKENS in packages/models/models.ts, because a
+  # call's max_tokens outranks one set here. every model here supports xhigh, as Anthropic's Models API reports.
+  # Anthropic's rates per token: Claude Fable 5.2 at $8/M input, $0.20/M cache read, $10/M cache write, $40/M output
+  - model_name: health-inspection-performance-full
+    litellm_params:
+      model: anthropic/claude-fable-5-2
+      api_key: os.environ/CODE_INSPECTION_API_KEY
+      reasoning_effort: high
+      timeout: 900
+      stream_timeout: 300
+      input_cost_per_token: 0.000008
+      cache_read_input_token_cost: 0.0000002
+      cache_creation_input_token_cost: 0.00001
+      output_cost_per_token: 0.00004
+    model_info:
+      friendly_name: "Claude Fable 5.2"
+      supports_function_calling: true
+      supports_prompt_caching: true
+      max_input_tokens: 1000000
+      max_output_tokens: 128000
+
+  - model_name: health-inspection-performance
+    litellm_params:
+      model: anthropic/claude-fable-5-2
+      api_key: os.environ/CODE_INSPECTION_API_KEY
+      reasoning_effort: xhigh
+      timeout: 900
+      stream_timeout: 300
+      input_cost_per_token: 0.000008
+      cache_read_input_token_cost: 0.0000002
+      cache_creation_input_token_cost: 0.00001
+      output_cost_per_token: 0.00004
+    model_info:
+      friendly_name: "Claude Fable 5.2"
+      supports_function_calling: true
+      supports_prompt_caching: true
+      max_input_tokens: 1000000
+      max_output_tokens: 128000
+
+  # the titles of every inspection kind's findings, a few plain words each from a finding's type and mechanism, in one
+  # short structured call after an Inspection's comparison. it writes and does not act, so it runs at low effort.
+  # Claude Haiku 5.5 at $0.10/M input, $0.01/M cache read, $0.125/M cache write, $0.50/M output
+  - model_name: health-inspection-finding-titles
+    litellm_params:
+      model: anthropic/claude-haiku-5-5
+      api_key: os.environ/CODE_INSPECTION_API_KEY
+      reasoning_effort: low
+      timeout: 300
+      stream_timeout: 120
+      input_cost_per_token: 0.0000001
+      cache_read_input_token_cost: 0.00000001
+      cache_creation_input_token_cost: 0.000000125
+      output_cost_per_token: 0.0000005
+    model_info:
+      friendly_name: "Claude Haiku 5.5"
+      supports_function_calling: true
+      supports_prompt_caching: true
+      max_input_tokens: 1000000
+      max_output_tokens: 128000
+
+  # a Security inspection, which no inspection kind calls yet.
+  # Claude Opus 5.5 at $4/M input, $0.20/M cache read, $5/M cache write, $20/M output
+  - model_name: health-inspection-security
+    litellm_params:
+      model: anthropic/claude-opus-5-5
+      api_key: os.environ/CODE_INSPECTION_API_KEY
+      reasoning_effort: xhigh
+      timeout: 900
+      stream_timeout: 300
+      input_cost_per_token: 0.000004
+      cache_read_input_token_cost: 0.0000002
+      cache_creation_input_token_cost: 0.000005
+      output_cost_per_token: 0.00002
+    model_info:
+      friendly_name: "Claude Opus 5.5"
+      supports_function_calling: true
+      supports_prompt_caching: true
+      max_input_tokens: 1000000
+      max_output_tokens: 128000
+
+  # the script of every inspection kind's podcast episode, called at the OpenAI-compatible chat route, which LiteLLM
+  # sends with no max_tokens as the model's 128,000. it runs at high effort, the API's own default, because it writes
+  # and does not act. if a call to Claude Fable 5.2 fails after its retries, the router sends it to Claude Opus 5.5 on
+  # the fallback alias, and the app charges the fallback's prices to a call that the proxy names it served
+  - model_name: code-inspection-model
+    litellm_params:
+      model: anthropic/claude-fable-5-2
+      api_key: os.environ/CODE_INSPECTION_API_KEY
+      reasoning_effort: high
+      timeout: 600
+      stream_timeout: 120
+      input_cost_per_token: 0.000008
+      cache_read_input_token_cost: 0.0000002
+      cache_creation_input_token_cost: 0.00001
+      output_cost_per_token: 0.00004
+    model_info:
+      friendly_name: "Claude Fable 5.2"
+      supports_function_calling: true
+      supports_prompt_caching: true
+      max_input_tokens: 1000000
+      max_output_tokens: 128000
+
+  # Claude Opus 5.5 at $4/M input, $0.20/M cache read, $5/M cache write, $20/M output
+  - model_name: code-inspection-model-fallback
+    litellm_params:
+      model: anthropic/claude-opus-5-5
+      api_key: os.environ/CODE_INSPECTION_API_KEY
+      reasoning_effort: high
+      timeout: 600
+      stream_timeout: 120
+      input_cost_per_token: 0.000004
+      cache_read_input_token_cost: 0.0000002
+      cache_creation_input_token_cost: 0.000005
+      output_cost_per_token: 0.00002
+    model_info:
+      friendly_name: "Claude Opus 5.5"
+      supports_function_calling: true
+      supports_prompt_caching: true
+      max_input_tokens: 1000000
+      max_output_tokens: 128000
+
   # image-moderation: OpenAI's free multimodal moderation on the app's master key
   - model_name: image-moderation
     litellm_params:
@@ -138,10 +275,12 @@ litellm_settings:
   drop_params: true
 
 # retry a call once if it hits its model's timeout. a rate limit or a server error keeps the router's default of two
-# retries
+# retries. a script call that still fails goes to the script's fallback alias
 router_settings:
   retry_policy:
     TimeoutErrorRetries: 1
+  fallbacks:
+    - code-inspection-model: ["code-inspection-model-fallback"]
 
 general_settings:
   master_key: os.environ/LITELLM_MASTER_KEY

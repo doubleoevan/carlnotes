@@ -1,0 +1,210 @@
+// the finding titles over a stubbed pool and a stubbed model: the titles kept from the call's output, each saved to its
+// untitled finding of the Topic, a Topic with no untitled finding making no call, a refused call saving nothing, the
+// call on the finding titles alias, and the prompt's fence
+import { afterEach, expect, mock, spyOn, test } from "bun:test"
+import {
+	restoreConnectionPool,
+	type SentQuery,
+	stubConnectionPool,
+	toPlainSentValue,
+	toStoredText,
+} from "@carlnotes/db/connectionPoolStub"
+import * as visitorPageCaches from "@carlnotes/db/visitorPageCaches"
+import { toUntrustedFences } from "@carlnotes/models/prompts/untrustedFenceTestFixtures"
+import { stubInspectModel, toStubTextTurn } from "./inspectionModelTestStub"
+import {
+	buildInspectionFindingTitlesPrompt,
+	toInspectionFindingTitles,
+	type UntitledInspectionFinding,
+	writeInspectionFindingTitles,
+} from "./writeInspectionFindingTitles"
+
+// the Topic's two untitled findings
+const UNTITLED_FINDINGS: UntitledInspectionFinding[] = [
+	{
+		id: "finding-1",
+		findingType: "nPlusOneQuery",
+		filePath: "src/orders.ts",
+		mechanism: "Reads each order's customer in its own query.",
+	},
+	{
+		id: "finding-2",
+		findingType: "unboundedQuery",
+		filePath: "app/reports/stock.py",
+		mechanism: "Loads every warehouse row on each report.",
+	},
+]
+
+// put the pool and every spy back
+afterEach(() => {
+	restoreConnectionPool()
+	mock.restore()
+})
+
+// what a run of the step returns and records
+type FindingTitlesRun = {
+	result: Awaited<ReturnType<typeof writeInspectionFindingTitles>>
+	sentQueries: SentQuery[]
+	modelRequests: Record<string, unknown>[]
+	clearSpy: ReturnType<typeof spyOn>
+}
+
+// the step over a pool that holds the untitled findings given and a model that returns the text, with each query, each
+// model request, and the page copies' clear recorded
+async function runFindingTitlesStep({
+	untitledFindings = UNTITLED_FINDINGS,
+	modelText,
+}: {
+	untitledFindings?: UntitledInspectionFinding[]
+	modelText: string
+}): Promise<FindingTitlesRun> {
+	// the untitled findings' read, and each title's save, which returns its finding while it has no title
+	const untitledRows = untitledFindings.map(({ id, findingType, filePath, mechanism }) => [
+		id,
+		findingType,
+		toStoredText(filePath),
+		toStoredText(mechanism),
+	])
+	const sentQueries = stubConnectionPool(({ text, values }) => {
+		if (text.startsWith('select "id", "finding_type"')) {
+			return untitledRows
+		}
+		return text.startsWith('update "inspection_findings"')
+			? values
+					.filter((value) => typeof value === "string" && value.startsWith("finding-"))
+					.slice(0, untitledRows.length)
+					.map((id) => [id])
+			: []
+	})
+
+	// the page copies' clear, and the model
+	const clearSpy = spyOn(visitorPageCaches, "clearVisitorPagesOfTopic").mockResolvedValue(undefined)
+	const modelRequests: Record<string, unknown>[] = []
+	stubInspectModel(async (request) => {
+		modelRequests.push(request)
+		return toStubTextTurn(modelText)
+	})
+
+	// the step
+	const result = await writeInspectionFindingTitles({ topicId: "topic-1", inspectionKind: "performance" })
+	return { result, sentQueries, modelRequests, clearSpy }
+}
+
+// a call's two titles of a finding, the shorter one failing its checks unless the test gives one
+function toTitlePair(
+	id: string,
+	title: string,
+	shorterTitle = "x".repeat(81),
+): { id: string; title: string; shorterTitle: string } {
+	return { id, title, shorterTitle }
+}
+
+test("the title kept is one line within the limits, of a given finding, with no quote, path, or file name", () => {
+	const titles = toInspectionFindingTitles(
+		{
+			titles: [
+				// a title with a line break and a trailing period, and a second pair for the same finding
+				toTitlePair("finding-1", "Each order runs\nits own customer query."),
+				toTitlePair("finding-1", "A second title"),
+				// a finding the call was not given, nine words, 81 characters, a quote, and the file name
+				toTitlePair("finding-9", "A finding nobody asked about"),
+				toTitlePair("finding-2", "One two three four five six seven eight nine"),
+				toTitlePair("finding-2", "x".repeat(81)),
+				toTitlePair("finding-2", 'Report runs "SELECT *" on stock'),
+				toTitlePair("finding-2", "Stock.py loads every warehouse"),
+				// an empty title, then one that passes
+				toTitlePair("finding-2", " . "),
+				toTitlePair("finding-2", "Report loads every warehouse each time"),
+			],
+		},
+		UNTITLED_FINDINGS,
+	)
+	expect([...titles.entries()]).toEqual([
+		["finding-1", "Each order runs its own customer query"],
+		["finding-2", "Report loads every warehouse each time"],
+	])
+})
+
+test("a title past the limits gives way to the shorter title, and a finding whose titles both fail stays untitled", () => {
+	const titles = toInspectionFindingTitles(
+		{
+			titles: [
+				// nine words, then a shorter title that passes
+				toTitlePair("finding-1", "Each order runs its own query for its customer", "Each order queries its customer"),
+				// both past the limits
+				toTitlePair("finding-2", "Report loads every warehouse row on each and every report"),
+			],
+		},
+		UNTITLED_FINDINGS,
+	)
+	expect([...titles.entries()]).toEqual([["finding-1", "Each order queries its customer"]])
+})
+
+test("the step titles the untitled findings on the finding titles alias and saves each to its finding of the Topic", async () => {
+	// one title for each finding
+	const modelText = JSON.stringify({
+		titles: [
+			toTitlePair("finding-2", "Report loads every warehouse each time"),
+			toTitlePair("finding-1", "Each order runs its own customer query"),
+		],
+	})
+	const { result, sentQueries, modelRequests, clearSpy } = await runFindingTitlesStep({ modelText })
+
+	// one call on the cheap alias, with its cost
+	expect(modelRequests).toHaveLength(1)
+	expect(modelRequests[0]?.model).toBe("health-inspection-finding-titles")
+	expect(result.titledCount).toBe(2)
+	expect(result.untitledCount).toBe(2)
+	expect(result.dollars).toBeGreaterThan(0)
+
+	// each save sets its title on the Topic's own untitled finding, and the Topic's page copies are cleared
+	const saves = sentQueries.filter(({ text }) => text.startsWith('update "inspection_findings"'))
+	expect(saves).toHaveLength(1)
+	const values = saves[0]?.values.slice(0, 4) ?? []
+	expect(values.map(toPlainSentValue)).toEqual([
+		"finding-2",
+		"Report loads every warehouse each time",
+		"finding-1",
+		"Each order runs its own customer query",
+	])
+	expect(values[1]).not.toBe(toPlainSentValue(values[1]))
+	expect(values[3]).not.toBe(toPlainSentValue(values[3]))
+	expect(saves.every(({ text, values }) => text.includes('"title" is null') && values.includes("topic-1"))).toBe(true)
+	expect(clearSpy).toHaveBeenCalledWith("topic-1")
+})
+
+test("a Topic with every finding titled makes no call, and a refused call saves nothing and clears nothing", async () => {
+	// no untitled finding
+	const titled = await runFindingTitlesStep({ untitledFindings: [], modelText: "{}" })
+	expect(titled.result).toEqual({ titledCount: 0, untitledCount: 0, dollars: 0 })
+	expect(titled.modelRequests).toHaveLength(0)
+	restoreConnectionPool()
+	mock.restore()
+
+	// a result that does not parse is still paid for
+	const refused = await runFindingTitlesStep({ modelText: "not json" })
+	expect(refused.result.titledCount).toBe(0)
+	expect(refused.result.dollars).toBeGreaterThan(0)
+	expect(refused.sentQueries.some(({ text }) => text.startsWith("update"))).toBe(false)
+	expect(refused.clearSpy).not.toHaveBeenCalled()
+})
+
+test("the prompt fences each finding's id, type, and mechanism, and names the limits outside the fence", async () => {
+	const { prompt } = await buildInspectionFindingTitlesPrompt({
+		inspectionKind: "performance",
+		findings: UNTITLED_FINDINGS,
+	})
+
+	// one fence holds both findings' lines
+	const fences = toUntrustedFences(prompt)
+	expect(fences.map(({ value }) => value)).toEqual([
+		[
+			"- finding-1, nPlusOneQuery: Reads each order's customer in its own query.",
+			"- finding-2, unboundedQuery: Loads every warehouse row on each report.",
+		].join("\n"),
+	])
+
+	// the kind and the limits are written outside it
+	expect(prompt).toContain("a Performance Health Code Inspection")
+	expect(prompt).toContain("at most 8 words and 80 characters")
+})

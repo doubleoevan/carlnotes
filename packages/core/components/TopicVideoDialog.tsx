@@ -1,5 +1,6 @@
 // the Video dialog: the film player for a podcast episode, on its poster until a press plays it. a dialog that a play
-// press opened plays the film once it loads. closing it pauses the film, and the docked player continues it as audio
+// press opened plays the film once it loads. closing it pauses the film, and the docked player continues it as audio.
+// an inspection podcast episode of a picked few workspaces counts them at the dialog's top right
 import type { PodcastEpisode } from "@carlnotes/contracts/podcast"
 import { type ComponentType, type ReactNode, useEffect, useState } from "react"
 import { useFetchedPodcastEpisode } from "../hooks/useFetchedPodcastEpisode"
@@ -13,14 +14,15 @@ import {
 	type RecentUpdatesVideoRequest,
 } from "./RecentUpdatesVideoPlayer"
 
-// each app's frame, film player, and load states
+// each app's frame, film player, load states, and the count of the workspaces an Inspection read
 export type TopicVideoDialogElements = {
-	// the platform's dialog or sheet, titled, with its close
-	Frame: ComponentType<{ title: string; onClose: () => void; children: ReactNode }>
+	// the platform's dialog or sheet, titled, with its close and what sits at its top right
+	Frame: ComponentType<{ title: string; onClose: () => void; aside?: ReactNode; children: ReactNode }>
 	playlist?: RecentUpdatesVideoPlayerElements
 	Player: ComponentType<{ podcastEpisode: PodcastEpisode }>
 	Loading: ComponentType
 	Failure: ComponentType<{ children: string }>
+	Workspaces: ComponentType<{ modulePaths: string[] }>
 }
 
 // the podcast episode to show, its title for the heading, whether the film plays once it loads, the close, and the
@@ -42,7 +44,7 @@ export type TopicVideoDialogInput =
  * failure line.
  */
 export function TopicVideoDialog(props: TopicVideoDialogInput & { elements: TopicVideoDialogElements }) {
-	const { Frame, playlist, Player } = props.elements
+	const { Frame, playlist, Player, Workspaces } = props.elements
 	const [playingEpisode, setPlayingEpisode] = useState<PodcastEpisode | null>(null)
 	const videoRequest = props.videoRequest
 	const requestedId = "podcastEpisodeId" in props ? props.podcastEpisodeId : null
@@ -57,7 +59,11 @@ export function TopicVideoDialog(props: TopicVideoDialogInput & { elements: Topi
 	)
 	if (playingEpisode) {
 		return (
-			<Frame title={playingEpisode.title ?? "Coffee Break film"} onClose={props.onClose}>
+			<Frame
+				title={playingEpisode.title ?? "Coffee Break film"}
+				onClose={props.onClose}
+				aside={toWorkspacesAside(playingEpisode, Workspaces)}
+			>
 				<Player podcastEpisode={playingEpisode} />
 			</Frame>
 		)
@@ -82,7 +88,7 @@ function EpisodeDialog({
 	startSeconds,
 	pressedRead,
 	onClose,
-	elements: { Frame, Player, Loading, Failure },
+	elements: { Frame, Player, Loading, Failure, Workspaces },
 }: Extract<TopicVideoDialogInput, { podcastEpisodeId: string }> & { elements: TopicVideoDialogElements }) {
 	const { podcastEpisode, isFailed } = useFetchedPodcastEpisode(podcastEpisodeId, pressedRead)
 
@@ -100,7 +106,7 @@ function EpisodeDialog({
 		})
 	}, [playedPodcastEpisode, startSeconds])
 	return (
-		<Frame title={title} onClose={onClose}>
+		<Frame title={title} onClose={onClose} aside={toWorkspacesAside(podcastEpisode, Workspaces)}>
 			{podcastEpisode?.video ? (
 				<Player podcastEpisode={podcastEpisode} />
 			) : isFailed ? (
@@ -110,4 +116,13 @@ function EpisodeDialog({
 			)}
 		</Frame>
 	)
+}
+
+// the count of the workspaces that a loaded inspection podcast episode's Inspection read, or nothing
+function toWorkspacesAside(
+	podcastEpisode: PodcastEpisode | null | undefined,
+	Workspaces: TopicVideoDialogElements["Workspaces"],
+): ReactNode {
+	const modulePaths = podcastEpisode?.inspectionModulePaths ?? []
+	return modulePaths.length > 0 ? <Workspaces modulePaths={modulePaths} /> : null
 }

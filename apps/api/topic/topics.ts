@@ -11,6 +11,7 @@ import { eq } from "drizzle-orm"
 import { isAllowed, loadUserAccess } from "../authorization"
 import { withAvatarVersion } from "../avatars"
 import { loadTopicChatMentions } from "../chat/mentions"
+import { loadInspectionTopicPageFields } from "../inspection/inspectionTopicPage"
 import type { ScanFinding } from "../jsonLd"
 import { loadTopicPodcast } from "../podcast/helpers"
 import { loadPublishedAndNewestPodcastEpisodeRows } from "../podcast/podcastEpisodeRows"
@@ -136,6 +137,8 @@ export async function loadTopicPageWithHeadRows(
 		imageRegenerationQuota,
 		chatMentionsByTopicId,
 		homeTopics,
+		// an inspection Topic's kind, repository line, and what the user may do there
+		inspectionTopicPageFields,
 	] = await traceRequestStage("topic_page.reads", () =>
 		Promise.all([
 			// the user's access and the findings it gates
@@ -176,6 +179,8 @@ export async function loadTopicPageWithHeadRows(
 			loadTopicChatMentions(userId, [topic.id]),
 			// where the topic sits in the Home topics, and the section itself, for an admin alone
 			loadHomeTopicsForUser(userId, topic.homeOrder),
+			// an inspection Topic's fields, none for a Topic that runs Scans
+			loadInspectionTopicPageFields(userId, topic),
 		]),
 	)
 
@@ -271,6 +276,7 @@ export async function loadTopicPageWithHeadRows(
 		commentThread,
 		// whoever may edit the topic may publish a Topic Post on it
 		topicPosts: topicPostCards && { topicPosts: topicPostCards, canPublish: canEdit },
+		...inspectionTopicPageFields,
 	}
 
 	// the head's rows, if the load reads them

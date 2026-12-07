@@ -24,6 +24,7 @@ import {
 	type TopicRow,
 } from "./podcastEpisodeRows"
 import {
+	loadInspectionModulePaths,
 	loadPodcastEpisodeSummaries,
 	loadPodcastEpisodes,
 	loadTopicVideos,
@@ -116,14 +117,14 @@ export async function loadTopicPodcast(
 	// ponytail: every ready film's card goes with every topic page. page the cards on the server if a topic reaches the
 	// hundreds of films
 	const [
-		accessibleUnpublishedPodcastEpisode,
+		unpublishedPodcastEpisode,
 		playerPodcastEpisodes,
 		latestSeasonPodcastEpisodes,
 		scanPodcastEpisodeSummaries,
 		topicPodcastEpisodeVideoCards,
 	] = await Promise.all([
 		newestPodcastEpisodeRow && isNewestPodcastEpisodeUnpublished
-			? loadAccessiblePodcastEpisode({ userId, podcastEpisodeId: newestPodcastEpisodeRow.id })
+			? loadUnpublishedPodcastEpisode({ topic, userId, podcastEpisodeRow: newestPodcastEpisodeRow })
 			: null,
 		loadPodcastEpisodes({
 			podcastEpisodeRowTopics: playerPodcastEpisodeRows.map((podcastEpisodeRow) => ({ podcastEpisodeRow, topic })),
@@ -170,9 +171,7 @@ export async function loadTopicPodcast(
 			isCommentsEnabled: topic.isPodcastCommentsEnabled,
 			hasFullPodcastEpisodes,
 			canRemovePodcastEpisodes,
-			unpublishedPodcastEpisode: accessibleUnpublishedPodcastEpisode
-				? toPodcastEpisode({ podcastEpisodeRow: accessibleUnpublishedPodcastEpisode.podcastEpisodeRow, topic })
-				: null,
+			unpublishedPodcastEpisode,
 			seasons,
 			latestSeasonPodcastEpisodes,
 			// a public topic's podcast feed url, once the topic has a published podcast episode
@@ -185,8 +184,36 @@ export async function loadTopicPodcast(
 		},
 		latestPodcastEpisode,
 		topicPodcastEpisodeVideoCards,
-		podcastEpisodeByScanId: toPodcastEpisodeByScanId(scanPodcastEpisodeRows, scanPodcastEpisodeSummaries),
+		podcastEpisodeByScanId: toPublishedPodcastEpisodesByKey(
+			scanPodcastEpisodeRows,
+			scanPodcastEpisodeSummaries,
+			toScanId,
+		),
 	}
+}
+
+// a recording or failed podcast episode if the user may see it, with the workspaces that its Inspection read
+async function loadUnpublishedPodcastEpisode({
+	topic,
+	userId,
+	podcastEpisodeRow,
+}: {
+	topic: TopicRow
+	userId: string | null
+	podcastEpisodeRow: PodcastEpisodeRow
+}): Promise<PodcastEpisode | null> {
+	const [accessiblePodcastEpisode, modulePathsByPodcastEpisodeId] = await Promise.all([
+		loadAccessiblePodcastEpisode({ userId, podcastEpisodeId: podcastEpisodeRow.id }),
+		loadInspectionModulePaths([{ podcastEpisodeRow, topic }]),
+	])
+	if (!accessiblePodcastEpisode) {
+		return null
+	}
+	return toPodcastEpisode({
+		podcastEpisodeRow: accessiblePodcastEpisode.podcastEpisodeRow,
+		topic,
+		inspectionModulePaths: modulePathsByPodcastEpisodeId.get(podcastEpisodeRow.id),
+	})
 }
 
 /**
@@ -206,7 +233,37 @@ export async function loadScanPodcastEpisodes({
 	const scanPodcastEpisodeSummaries = await loadPodcastEpisodeSummaries(
 		scanPodcastEpisodeRows.map((podcastEpisodeRow) => ({ podcastEpisodeRow, topic })),
 	)
-	return toPodcastEpisodeByScanId(scanPodcastEpisodeRows, scanPodcastEpisodeSummaries)
+	return toPublishedPodcastEpisodesByKey(scanPodcastEpisodeRows, scanPodcastEpisodeSummaries, toScanId)
+}
+
+/**
+ * Loads the given podcast episodes that are published and that the user may listen to, by the podcast episode's id.
+ */
+export async function loadListenablePodcastEpisodes({
+	topic,
+	userId,
+	podcastEpisodeIds,
+}: {
+	topic: TopicRow
+	userId: string | null
+	podcastEpisodeIds: ReadonlySet<string>
+}): Promise<Map<string, TopicScan["podcastEpisode"]>> {
+	if (podcastEpisodeIds.size === 0) {
+		return new Map()
+	}
+
+	// the given podcast episodes among the published ones that the user may listen to, then their summaries
+	const podcastEpisodeRows = (await loadPublishedPodcastEpisodeRows(topic, userId)).filter((podcastEpisodeRow) =>
+		podcastEpisodeIds.has(podcastEpisodeRow.id),
+	)
+	const podcastEpisodeSummaries = await loadPodcastEpisodeSummaries(
+		podcastEpisodeRows.map((podcastEpisodeRow) => ({ podcastEpisodeRow, topic })),
+	)
+	return toPublishedPodcastEpisodesByKey(
+		podcastEpisodeRows,
+		podcastEpisodeSummaries,
+		(podcastEpisodeRow) => podcastEpisodeRow.id,
+	)
 }
 
 // the published podcast episodes that a scan recorded, of the listed scans alone if a list is given
@@ -219,22 +276,31 @@ function toScanPodcastEpisodeRows(
 	)
 }
 
-// each scan's published podcast episode summary that has its season and number, by the scan's id. the summaries are
+// a podcast episode row's scan id, null for an Inspection's podcast episode
+function toScanId(podcastEpisodeRow: PodcastEpisodeRow): string | null {
+	return podcastEpisodeRow.scanId
+}
+
+// each published podcast episode summary that has its season and number, by the key its row gives. the summaries are
 // in their rows' order
-function toPodcastEpisodeByScanId(
-	scanPodcastEpisodeRows: PodcastEpisodeRow[],
-	scanPodcastEpisodeSummaries: PodcastEpisodeSummary[],
+function toPublishedPodcastEpisodesByKey(
+	podcastEpisodeRows: PodcastEpisodeRow[],
+	podcastEpisodeSummaries: PodcastEpisodeSummary[],
+	toKey: (podcastEpisodeRow: PodcastEpisodeRow) => string | null,
 ): Map<string, TopicScan["podcastEpisode"]> {
-	const podcastEpisodeByScanId = new Map<string, TopicScan["podcastEpisode"]>()
-	for (const [i, podcastEpisodeSummary] of scanPodcastEpisodeSummaries.entries()) {
-		// keep a summary whose row names a scan, with the season and number its publish assigned
-		const scanId = scanPodcastEpisodeRows[i]?.scanId
+	const podcastEpisodeByKey = new Map<string, TopicScan["podcastEpisode"]>()
+	for (const [i, podcastEpisodeSummary] of podcastEpisodeSummaries.entries()) {
+		// keep a summary whose row gives a key, with the season and number its publish assigned
+		const podcastEpisodeRow = podcastEpisodeRows[i]
+		const key = podcastEpisodeRow ? toKey(podcastEpisodeRow) : null
 		const { season, episodeNumber } = podcastEpisodeSummary
-		if (scanId && season !== null && episodeNumber !== null) {
-			podcastEpisodeByScanId.set(scanId, { ...podcastEpisodeSummary, season, episodeNumber })
+		if (key && season !== null && episodeNumber !== null) {
+			podcastEpisodeByKey.set(key, { ...podcastEpisodeSummary, season, episodeNumber })
 		}
 	}
-	return podcastEpisodeByScanId
+
+	// the kept podcast episodes by key
+	return podcastEpisodeByKey
 }
 
 /**
@@ -280,9 +346,14 @@ async function toSeasonPodcastEpisodes({
 		(podcastEpisodeRow) => podcastEpisodeRow.season === season,
 	)
 	const seasonPodcastEpisodeIds = seasonPodcastEpisodeRows.map((podcastEpisodeRow) => podcastEpisodeRow.id)
-	const [podcastEpisodeListenRows, { readyTopicVideos, videoRenderingPodcastEpisodeIds }] = await Promise.all([
+	const [
+		podcastEpisodeListenRows,
+		{ readyTopicVideos, videoRenderingPodcastEpisodeIds },
+		modulePathsByPodcastEpisodeId,
+	] = await Promise.all([
 		loadPodcastEpisodeListenRows(userId, seasonPodcastEpisodeIds),
 		loadedTopicVideos ?? loadTopicVideos(seasonPodcastEpisodeIds),
+		loadInspectionModulePaths(seasonPodcastEpisodeRows.map((podcastEpisodeRow) => ({ podcastEpisodeRow, topic }))),
 	])
 	return {
 		podcastEpisodes: seasonPodcastEpisodeRows.map((podcastEpisodeRow) =>
@@ -294,6 +365,7 @@ async function toSeasonPodcastEpisodes({
 				),
 				readyTopicVideo: readyTopicVideos.get(podcastEpisodeRow.id),
 				isVideoRendering: videoRenderingPodcastEpisodeIds.has(podcastEpisodeRow.id),
+				inspectionModulePaths: modulePathsByPodcastEpisodeId.get(podcastEpisodeRow.id),
 			}),
 		),
 	}

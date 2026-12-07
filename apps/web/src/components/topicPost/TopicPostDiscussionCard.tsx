@@ -16,16 +16,23 @@ import { CARD_CLASS, EXPANDER_CARET_CLASS } from "@/lib/styleClasses"
 // the name's classes, with and without the caret
 const TITLE_CLASS = "font-display text-lg leading-tight"
 
-// the web's elements. the name leads at the left, and Regenerate, with the image editor's icon, sits at the right of
-// the row. the transcript stays in the page, closed, and the name's details element opens it with and without
-// JavaScript, so the elements read no open state
+// the web's elements. the name leads at the left, and Regenerate, with the image editor's icon, sits before the play
+// button at the right of the row. the transcript stays in the page, closed, and the name's details element opens it
+// with and without JavaScript, so the elements read no open state
 export const TOPIC_POST_DISCUSSION_CARD_ELEMENTS: TopicPostDiscussionCardElements = {
 	Card: ({ children }) => <section className={`${CARD_CLASS} group/discussion mt-4`}>{children}</section>,
-	// on a narrow screen Regenerate wraps under the name, at the right, so the name keeps one line
-	Row: ({ children }) => <div className="flex flex-wrap items-center gap-3">{children}</div>,
-	PlayButton: ({ podcastEpisode }) => <PodcastEpisodePlayButton podcastEpisode={podcastEpisode} size="default" />,
+	// the controls wrap under the name only if Regenerate shows, so a play button alone stays beside the name
+	Row: ({ isWrapping, children }) => (
+		<div className={cn("flex items-center gap-3", isWrapping && "flex-wrap")}>{children}</div>
+	),
+	// the name's far larger grow keeps the controls at their own width beside it. once they wrap under the name, they
+	// fill the line, with Regenerate at the left and the play button at the right
+	Controls: ({ children }) => <div className="flex grow items-center gap-3">{children}</div>,
+	PlayButton: ({ podcastEpisode }) => (
+		<PodcastEpisodePlayButton podcastEpisode={podcastEpisode} size="default" className="ml-auto" />
+	),
 	Details: ({ title, detailsText, transcriptToggle }) => (
-		<div className="min-w-0 grow basis-52">
+		<div className="min-w-0 grow-[999] basis-52">
 			{transcriptToggle ? (
 				// the name behind the caret that the news card's title opens and closes with
 				<details className="group/transcript">
@@ -48,7 +55,7 @@ export const TOPIC_POST_DISCUSSION_CARD_ELEMENTS: TopicPostDiscussionCardElement
 	),
 	transcriptTurnElements: PODCAST_EPISODE_TRANSCRIPT_ELEMENTS,
 	Action: ({ label, onPress }) => (
-		<Button type="button" variant="outline" size="sm" onClick={onPress} className="ml-auto">
+		<Button type="button" variant="outline" size="sm" onClick={onPress}>
 			<RefreshCw className="size-4" />
 			{label}
 		</Button>

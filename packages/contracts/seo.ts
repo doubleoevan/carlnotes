@@ -1,5 +1,6 @@
 // the page head helpers. the site and page titles, structured data, topic slugs and paths, and the meta description
-import { PLANS } from "./plans"
+import { plans } from "./enums"
+import { PLAN_NAMES, PLANS } from "./plans"
 import { isPublishedPodcastEpisode, type PodcastEpisodeFormat } from "./podcast"
 import { FILM_ANCHOR_ID, PODCAST_ANCHOR_ID } from "./podcastEpisodes"
 import { SITE_HOST } from "./site"
@@ -107,10 +108,10 @@ export function toSoftwareApplicationLd(appUrl: string): object {
 		applicationCategory: "NewsApplication",
 		operatingSystem: "Web",
 		// one offer per plan, priced at its monthly rate
-		offers: Object.entries(PLANS).map(([plan, planConfig]) => ({
+		offers: plans.map((plan) => ({
 			"@type": "Offer",
-			name: `${plan[0]?.toUpperCase()}${plan.slice(1)}`,
-			price: (planConfig.priceMonthlyCents / 100).toFixed(2),
+			name: PLAN_NAMES[plan],
+			price: (PLANS[plan].priceMonthlyCents / 100).toFixed(2),
 			priceCurrency: "USD",
 		})),
 	}

@@ -7,14 +7,7 @@ import { useEffect, useRef, useState } from "react"
  */
 export function FlashingCount({ label, count }: { label: string; count: number }) {
 	// each change after the first value gives the number a new key, which replays the flash
-	const shownCount = useRef(count)
-	const [flashKey, setFlashKey] = useState(0)
-	useEffect(() => {
-		if (shownCount.current !== count) {
-			shownCount.current = count
-			setFlashKey((currentFlashKey) => currentFlashKey + 1)
-		}
-	}, [count])
+	const flashKey = useFlashKey(count)
 	return (
 		<span>
 			<span className="font-display">{label}:</span>{" "}
@@ -29,4 +22,21 @@ export function FlashingCount({ label, count }: { label: string; count: number }
 			</span>
 		</span>
 	)
+}
+
+/**
+ * Returns a key that starts at 0 and grows by one each time a value changes after its first. An element keyed on it,
+ * with animate-count-flash once it is over 0, flashes once on each change.
+ */
+export function useFlashKey(value: unknown): number {
+	// the value shown last, and the key that replays the flash
+	const shownValue = useRef(value)
+	const [flashKey, setFlashKey] = useState(0)
+	useEffect(() => {
+		if (shownValue.current !== value) {
+			shownValue.current = value
+			setFlashKey((currentFlashKey) => currentFlashKey + 1)
+		}
+	}, [value])
+	return flashKey
 }

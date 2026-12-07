@@ -38,6 +38,9 @@
 	--color-separator-sunken: var(--separator-sunken);
 	--color-spend-chat: var(--spend-chat);
 	--color-spend-podcast-episode: var(--spend-podcast-episode);
+	--color-spend-inspection: var(--spend-inspection);
+	--color-trend-up: var(--trend-up);
+	--color-trend-down: var(--trend-down);
 	--color-syntax-keyword: var(--syntax-keyword);
 	--color-syntax-string: var(--syntax-string);
 	--color-syntax-comment: var(--syntax-comment);
@@ -92,6 +95,10 @@
 	--accent-foreground: #705a40;
 	/* a destructive action, and error text on the page or a card. coral in dark mode, to read on the page */
 	--destructive: #a7362f;
+	/* a score that rose, as the report card's green up arrow, at 4.5:1 or more on the page and its fills */
+	--trend-up: #2e6a36;
+	/* a score that fell, as the report card's red down arrow, in the destructive red */
+	--trend-down: #a7362f;
 	/* a border */
 	--border: #dcccb6;
 	/* a field's border, at 3:1 or more on a card and a popover, and at 30% the field's fill, in both modes */
@@ -122,6 +129,8 @@
 	--spend-chat: #6b4a26;
 	/* the budget's podcast episode segment, a brown between the scan and chat segments */
 	--spend-podcast-episode: #a8703a;
+	/* the budget's inspection segment, a sage that stands apart from the browns and the orange */
+	--spend-inspection: #4f6e5c;
 	/* a keyword in a Topic Post's code block, at 4.5:1 or more on the code block's muted fill */
 	--syntax-keyword: #9a3a12;
 	/* a string in a Topic Post's code block */
@@ -154,6 +163,8 @@
 	--accent: #584531;
 	--accent-foreground: #c9ba99;
 	--destructive: #ffa08b;
+	--trend-up: #9ad8a6;
+	--trend-down: #ffa08b;
 	--border: #69553f;
 	--input: #8a7152;
 	--ring: #f09050;
@@ -169,6 +180,7 @@
 	--ring-line: rgba(201, 186, 153, 0.18);
 	--spend-chat: #f0e6d6;
 	--spend-podcast-episode: #c99a5b;
+	--spend-inspection: #9cc1a8;
 	--syntax-keyword: #ffad7a;
 	--syntax-string: #cfe29a;
 	--syntax-comment: #d0c3a6;

@@ -1,5 +1,5 @@
 // monitoring tests for the zero-reporting default, the release tag, the error report windows, the slot a report
-// takes before it is sent, and the fatal exit
+// takes before it is sent, a report by an error's name alone, and the fatal exit
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { HOUR_MS } from "@carlnotes/contracts/time"
 import * as Sentry from "@sentry/bun"
@@ -10,6 +10,7 @@ import {
 	exitOnFatalError,
 	limitReportsBySlot,
 	reportError,
+	reportErrorName,
 	reportThresholdCrossing,
 	shutdownMonitoring,
 	startMonitoring,
@@ -228,4 +229,16 @@ test("a loggable error keeps its name, message, and status, and never the reques
 	expect(toLoggableError(modelCallError)).toBe("AI_APICallError: Bad Gateway (502)")
 	expect(toLoggableError(new TypeError("fetch failed"))).toBe("TypeError: fetch failed")
 	expect(toLoggableError("timed out")).toBe("timed out")
+})
+
+test("an error reported by its name sends its name and its stage, and never its message", () => {
+	// a parse error that quotes a line of a repository's code
+	const captureExceptionSpy = spyOn(Sentry, "captureException").mockImplementation(() => "")
+	const parseError = new SyntaxError('JSON Parse error: Unexpected identifier "listOrders"')
+	reportErrorName(parseError, "inspection", { read: "finalMessage" })
+
+	// the report holds the error's name, the stage, and the extra fields
+	const [reportedError, captureContext] = captureExceptionSpy.mock.calls[0] ?? []
+	expect((reportedError as Error).message).toBe("SyntaxError in the inspection stage")
+	expect(captureContext).toMatchObject({ tags: { stage: "inspection" }, extra: { read: "finalMessage" } })
 })

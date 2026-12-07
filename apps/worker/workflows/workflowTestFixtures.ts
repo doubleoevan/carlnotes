@@ -2,6 +2,7 @@
 // run of a test's own steps while the given workers poll, a run of one workflow and its named children, and the film
 // workflows' workers and recorded writes
 import { TOPIC_VIDEO_WRITE_TASK_QUEUE } from "@carlnotes/contracts/topicVideoWork"
+import { TEMPORAL_DATA_CONVERTER } from "@carlnotes/pipeline/temporalDataConverter"
 import { TestWorkflowEnvironment } from "@temporalio/testing"
 import { DefaultLogger, Runtime, Worker, type WorkerOptions } from "@temporalio/worker"
 import type * as renderActivities from "./renderTopicVideoActivities"
@@ -32,7 +33,7 @@ export async function createWorkflowTestEnvironment(): Promise<TestWorkflowEnvir
 	try {
 		Runtime.install({ logger: new DefaultLogger("WARN") })
 	} catch {}
-	return TestWorkflowEnvironment.createTimeSkipping()
+	return TestWorkflowEnvironment.createTimeSkipping({ client: { dataConverter: TEMPORAL_DATA_CONVERTER } })
 }
 
 /**
@@ -43,9 +44,15 @@ export async function runWithTestWorkers<StepsResult>(
 	workers: WorkflowTestWorker[],
 	runSteps: () => Promise<StepsResult>,
 ): Promise<StepsResult> {
-	// create each worker on the test server's connection
+	// create each worker on the test server's connection, with the data converter that every Worker uses
 	const createdWorkers = await Promise.all(
-		workers.map((workerOptions) => Worker.create({ connection: testEnvironment.nativeConnection, ...workerOptions })),
+		workers.map((workerOptions) =>
+			Worker.create({
+				connection: testEnvironment.nativeConnection,
+				dataConverter: TEMPORAL_DATA_CONVERTER,
+				...workerOptions,
+			}),
+		),
 	)
 
 	// keep every worker polling until the steps settle

@@ -63,7 +63,7 @@ function TopicSkeleton() {
 			<div className={TOPIC_SKELETON_HEADER_CLASS}>
 				<div className={TOPIC_SKELETON_IMAGE_CLASS} />
 				{/* the title on its own line */}
-				<div className={cn(TOPIC_HEADER_AREA_CLASSES.title, "pb-1")}>
+				<div className={TOPIC_HEADER_AREA_CLASSES.feedTitle}>
 					<div className="flex h-[22.5px] items-center">
 						<div className="bg-muted h-5 w-52 max-w-full animate-pulse rounded" />
 					</div>

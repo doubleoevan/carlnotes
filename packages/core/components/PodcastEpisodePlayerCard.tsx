@@ -28,6 +28,9 @@ export type PodcastEpisodePlayerCardElements<T> = {
 	FeedButton: ComponentType<{ onPress: () => void; className: string; label: string }>
 	More: ComponentType<{ isExpanded: boolean; moreLabel: string; onToggle: () => void; className?: string }>
 	Feedback: ComponentType<{ isLoading: boolean; errorMessage: string | null }>
+	// the count of the workspaces an inspection podcast episode's Inspection read, which each app pins to the card's top
+	// right corner
+	Workspaces: ComponentType<{ modulePaths: string[] }>
 }
 
 /**
@@ -38,7 +41,7 @@ export function PodcastEpisodePlayerCard<T>({
 	podcastEpisodePath,
 	chapterTopicFeed,
 	onOpenPodcastFeedDialog,
-	elements: { Group, Card, PlayButton, Details, Controls, SeekBar, Chapters, FeedButton, More, Feedback },
+	elements: { Group, Card, PlayButton, Details, Controls, SeekBar, Chapters, FeedButton, More, Feedback, Workspaces },
 }: {
 	podcastEpisode: PodcastEpisode
 	podcastEpisodePath?: string
@@ -55,6 +58,7 @@ export function PodcastEpisodePlayerCard<T>({
 	const chapterIndex = toChapterIndexAt(podcastEpisode.chapters, shownPosition)
 	const [isExpanded, setIsExpanded] = useState(false)
 	const hiddenChapterCount = podcastEpisode.chapters.length - SHOWN_CHAPTER_COUNT
+	const modulePaths = podcastEpisode.inspectionModulePaths ?? []
 	return (
 		<>
 			<Card>
@@ -107,6 +111,8 @@ export function PodcastEpisodePlayerCard<T>({
 						label="Subscribe to podcast"
 					/>
 				)}
+				{/* the workspaces an inspection podcast episode's Inspection read, at the card's top right corner */}
+				{modulePaths.length > 0 && <Workspaces modulePaths={modulePaths} />}
 			</Card>
 			{/* expand the existing chapters without replacing the loaded player */}
 			{hiddenChapterCount > 0 && (

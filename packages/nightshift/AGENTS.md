@@ -33,6 +33,9 @@ read, and the component contracts both apps' implementations build on. `tokens.c
   from the color tokens.
 - `iconAction.ts` — `ICON_ACTION_CLASS`, the padding of an icon-only action in a row of them, which sets neighbors
   8px apart with no gap.
+- `noteText.ts` — `NOTE_TEXT_CLASS`, the display face with relaxed lines and wide letters of Carl's notes: the Brews
+  News recap, a dashboard's paragraph, the Binder's field notes, and the new topic choice's line. Both stylesheets read
+  the module as a Tailwind source.
 - `field.ts` — `FIELD_CLASS`, the border and the fill of a field, a select, and an outline Button in both modes: the
   `input` color as the border and the same color at 30% as the fill. Both stylesheets read the module as a Tailwind
   source, and `contrast.test.ts` checks a value and a placeholder on the fill over a card and a popover.
@@ -64,6 +67,8 @@ read, and the component contracts both apps' implementations build on. `tokens.c
 - `assets/` — the shared Carl and Vienna avatar PNGs, imported by both apps through `@carlnotes/nightshift/assets/`.
 - `aiProviderIcons.ts` — the shared monochrome AI platform paths from Lobe Icons, pinned with its MIT attribution. Claude and Claude Code have distinct marks. Both apps use these paths in conversation links and Add to AI.
 - `coffeeCup.ts` — the chat launcher's shared white cup, saucer, and steam paths. Both apps render these paths.
+- `inspectionIcon.ts` — the Health Code Inspection icon, code brackets around a plus, as Lucide paths on its 24 unit
+  grid. Each app makes it a Lucide icon with `createLucideIcon`.
 - `coffeeMug.ts` — the coffee mug in the CarlNotes logo: its view box, the cup and handle paths, the strokes, the
   three steam wisps, and the steam's motion. The steam holds still below the `md` breakpoint, as on a phone.
   `oauthProviderIcons.ts` — the sign-in providers' icons: the Google logo's colored paths and the Apple logo's path.
@@ -86,8 +91,8 @@ read, and the component contracts both apps' implementations build on. `tokens.c
   imports, `uniwind.css`, which `apps/mobile/global.css` imports, and `figma/light.tokens.json` and
   `figma/dark.tokens.json`. Change the source, then run `bun run nightshift:write`
   (`scripts/write-nightshift-tokens.ts`), which writes all five. Never edit them by hand.
-- Importers: `apps/web`, which reads the stylesheet, `cardGrid.ts`, `classNames.ts`, `field.ts`, `iconAction.ts`, `pagination.ts`,
-  `coffeeMug.ts`, `oauthProviderIcons.ts`, `aiProviderIcons.ts`, `noteHtmlStyle.ts` and `theme.ts`'s `toColorCssVariable` for the note's style, and the
+- Importers: `apps/web`, which reads the stylesheet, `cardGrid.ts`, `classNames.ts`, `field.ts`, `iconAction.ts`, `noteText.ts`, `pagination.ts`,
+  `coffeeMug.ts`, `oauthProviderIcons.ts`, `aiProviderIcons.ts`, `inspectionIcon.ts`, `noteHtmlStyle.ts` and `theme.ts`'s `toColorCssVariable` for the note's style, and the
   contracts anywhere as far as the boundary check goes, each contract only from its implementation, a story, or a test
   by the parity check, and the rest of the TypeScript only from its tests, the stories, `.storybook/`, and
   `src/nightshift/`; `apps/mobile`, which reads `uniwind.css` and the TypeScript freely, each contract only from its

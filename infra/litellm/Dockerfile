@@ -3,4 +3,8 @@ FROM ghcr.io/berriai/litellm-database:v1.106.4@sha256:db36453d25e76c9eb689d7d51b
 
 # the current list of models, copied in at build time on every push
 COPY litellm-config.yaml /app/config.yaml
+
+# start the image's own entrypoint with no ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN, because LiteLLM falls back to
+# either if CODE_INSPECTION_API_KEY is unset, and the health-inspection aliases must bill that key or fail
+ENTRYPOINT ["/bin/sh", "-c", "unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN && exec docker/prod_entrypoint.sh \"$@\"", "litellm-entrypoint"]
 CMD ["--config", "/app/config.yaml"]

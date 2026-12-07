@@ -16,7 +16,7 @@ import {
 } from "./schema/personalSources"
 import { topics } from "./schema/topics"
 import { users } from "./schema/users"
-import { toEditableTopicFilter } from "./topicPermissions"
+import { toPersonalSourcesTopicFilter } from "./topicPermissions"
 
 // this snapshot stays inside one activity. only its content-free outcome crosses a workflow boundary
 export type PersonalSourcesContextSnapshot = {
@@ -56,7 +56,7 @@ export async function loadPersonalSourcesContextSnapshot(
 		.where(
 			and(
 				eq(topics.id, topicId),
-				toEditableTopicFilter(topicPersonalSourceContexts.userId),
+				toPersonalSourcesTopicFilter(topicPersonalSourceContexts.userId),
 				or(
 					eq(topicPersonalSourceContexts.state, "pending"),
 					eq(topicPersonalSourceContexts.state, "empty"),
@@ -256,7 +256,7 @@ export async function loadPersonalSourcesReviewContexts(topicId: string): Promis
 			and(
 				eq(topicPersonalSourceContexts.topicId, topicId),
 				readyContextFilter,
-				toEditableTopicFilter(topicPersonalSourceContexts.userId),
+				toPersonalSourcesTopicFilter(topicPersonalSourceContexts.userId),
 			),
 		)
 		.orderBy(topicPersonalSourceContexts.userId)
@@ -345,7 +345,9 @@ export async function failPersonalSourcesContext({
 					db
 						.select({ id: topics.id })
 						.from(topics)
-						.where(and(eq(topics.id, topicId), eq(topics.ownerId, billingUserId), toEditableTopicFilter(userId))),
+						.where(
+							and(eq(topics.id, topicId), eq(topics.ownerId, billingUserId), toPersonalSourcesTopicFilter(userId)),
+						),
 				),
 			),
 		)
@@ -370,7 +372,7 @@ export async function startPersonalSourcesSummarySpend(
 				and(
 					eq(topics.id, snapshot.topicId),
 					eq(topics.ownerId, snapshot.billingUserId),
-					toEditableTopicFilter(snapshot.userId),
+					toPersonalSourcesTopicFilter(snapshot.userId),
 					eq(topicPersonalSourceContexts.userId, snapshot.userId),
 					eq(topicPersonalSourceContexts.revision, snapshot.revision),
 					sql`${topicPersonalSourceContexts.processedRevision} < ${snapshot.revision}`,

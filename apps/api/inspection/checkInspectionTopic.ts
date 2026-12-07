@@ -1,0 +1,263 @@
+// Preview and create share the same repository, access, size and budget checks.
+import type { InspectionKind } from "@carlnotes/contracts/enums"
+import {
+	INSPECTION_SIZE_LIMIT_BYTES,
+	INSPECTION_TREE_LIMIT_BYTES,
+	type InspectionCreateRefusal,
+	type RepositoryModule,
+	toDefaultInspectionEstimateCents,
+} from "@carlnotes/contracts/inspections"
+import { type DbHandle, db } from "@carlnotes/db"
+import { topicRepositories } from "@carlnotes/db/schema/inspections"
+import {
+	createGitHubRepositoryReader,
+	parseGitHubRepositoryUrl,
+} from "@carlnotes/pipeline/inspections/githubRepositoryReader"
+import { measureRepository, toStoredModulePaths } from "@carlnotes/pipeline/inspections/measureRepository"
+import {
+	type RepositoryMetadata,
+	RepositoryReadError,
+	type RepositoryReader,
+} from "@carlnotes/pipeline/inspections/repositoryReader"
+import { checkInspectionStart, type InspectionStartRefused } from "@carlnotes/pipeline/inspections/startInspection"
+import { reportError } from "@carlnotes/server/monitoring"
+import { and, eq } from "drizzle-orm"
+import { isAllowed, isOverRepositoryLimit, topicsRemaining } from "../authorization"
+
+// why a preview or a create is refused: a create refusal, or an admin's pause, which the api reports as paused
+export type InspectionCreateRefusalKind = InspectionCreateRefusal | "switchedOff"
+
+// a refused preview or create, with the cents short if the start gate refused it, and, for a repository over the
+// limit with no module picked, its modules and measured size
+export type InspectionCreateRefused = {
+	status: "refused"
+	refusal: InspectionCreateRefusalKind
+	shortCents?: number
+	modules?: RepositoryModule[]
+	inspectableBytes?: number
+}
+
+// a GitHub read that failed for a reason other than the repository, which the api reports as unavailable
+export type InspectionCreateUnavailable = { status: "unavailable" }
+
+// a preview's or a create's request, and the reader that reads the repository
+export type InspectionTopicRequest = {
+	userId: string
+	repositoryUrl: string
+	inspectionKind: InspectionKind
+	modulePaths?: string[]
+	reader?: RepositoryReader
+}
+
+// a request that every refusal passed: the repository, the stored module paths, the measured size, and the estimate
+export type CheckedInspectionTopic = {
+	status: "checked"
+	repository: RepositoryMetadata
+	modules: RepositoryModule[]
+	modulePaths: string[] | null
+	inspectableBytes: number
+	estimateCents: number
+}
+
+// a refusal, the repository's metadata, or a read that failed for another reason
+type RepositoryReadResult = InspectionCreateRefused | InspectionCreateUnavailable | RepositoryMetadata
+
+/**
+ * Returns the first refusal of an inspection Topic's request, or the checked request: the plan, the url, the topic
+ * limit, the repository, the repository limit, a duplicate, the measured size, and the first Inspection's start.
+ */
+export async function checkInspectionTopic(
+	request: InspectionTopicRequest,
+): Promise<CheckedInspectionTopic | InspectionCreateRefused | InspectionCreateUnavailable> {
+	// the plan, the url, and the topic limit, before any request to GitHub
+	const { userId, repositoryUrl, inspectionKind, reader = createGitHubRepositoryReader() } = request
+	if (!(await isAllowed(userId, "inspection:create"))) {
+		return { status: "refused", refusal: "planWithoutInspections" }
+	}
+	if (!isGitHubRepositoryUrl(repositoryUrl)) {
+		return { status: "refused", refusal: "notGitHubRepositoryUrl" }
+	}
+
+	// the topic limit, which counts every Topic the user owns
+	if ((await topicsRemaining(userId)) <= 0) {
+		return { status: "refused", refusal: "overTopicLimit" }
+	}
+
+	// the repository, then the repository limit and a duplicate, which its id decides
+	const repository = await readPublicRepository(reader, repositoryUrl)
+	if ("status" in repository) {
+		return repository
+	}
+	const limitRefusal = await loadRepositoryRefusal({ userId, repository, inspectionKind })
+	if (limitRefusal) {
+		return limitRefusal
+	}
+
+	// the measured size of what is picked, then the first Inspection's start refusals against its estimate
+	let measured: PickedModules | InspectionCreateRefused
+	try {
+		measured = await measurePickedModules({ reader, repository, modulePaths: request.modulePaths })
+	} catch (error) {
+		// A branch or manifest read can fail after metadata succeeded.
+		reportError(error, "inspection", { step: "measureRepository" })
+		return { status: "unavailable" }
+	}
+	if (measured.status !== "measured") {
+		return measured
+	}
+	const estimateCents = toDefaultInspectionEstimateCents(inspectionKind, measured.inspectableBytes)
+	const startRefusal = await checkInspectionStart({
+		ownerId: userId,
+		trigger: "creation",
+		inspectionKind,
+		estimateCents,
+		isRepositoryPaused: false,
+	})
+	if (startRefusal) {
+		return toCreateRefusal(startRefusal)
+	}
+	return { ...measured, status: "checked", repository, estimateCents }
+}
+
+// whether a url names one repository on github.com, which asks no request
+function isGitHubRepositoryUrl(repositoryUrl: string): boolean {
+	try {
+		parseGitHubRepositoryUrl(repositoryUrl)
+		return true
+	} catch {
+		return false
+	}
+}
+
+/**
+ * Reads a repository by its url, refusing one that is not found, which a private one reads as, one that is archived,
+ * and one whose visibility is not public. A read that fails for another reason is reported and is unavailable.
+ */
+async function readPublicRepository(reader: RepositoryReader, repositoryUrl: string): Promise<RepositoryReadResult> {
+	// the read, where a failure about the repository is a refusal
+	let repository: RepositoryMetadata
+	try {
+		repository = await reader.readRepository(repositoryUrl)
+	} catch (error) {
+		// a repository that is not found, or a url that names none
+		const isRepositoryFailure =
+			error instanceof RepositoryReadError &&
+			(error.failure === "notFound" || error.failure === "notGitHubRepositoryUrl")
+		if (isRepositoryFailure) {
+			return { status: "refused", refusal: error.failure }
+		}
+
+		// any other failure is reported
+		reportError(error, "inspection", { repositoryUrl })
+		return { status: "unavailable" }
+	}
+
+	// an archived repository and one that is not public
+	if (repository.isArchived) {
+		return { status: "refused", refusal: "archived" }
+	}
+	if (repository.visibility !== "public") {
+		return { status: "refused", refusal: "notPublic" }
+	}
+	return repository
+}
+
+// the user, the repository they ask for, its inspection kind, and the handle that reads under the create's lock
+type RepositoryRefusalOptions = {
+	userId: string
+	repository: Pick<RepositoryMetadata, "githubRepositoryId">
+	inspectionKind: InspectionKind
+	handle?: DbHandle
+}
+
+/**
+ * Returns the refusal of a repository over the user's repository limit, or of one they already inspect under this
+ * inspection kind, or null.
+ */
+export async function loadRepositoryRefusal({
+	userId,
+	repository,
+	inspectionKind,
+	handle = db,
+}: RepositoryRefusalOptions): Promise<InspectionCreateRefused | null> {
+	// the repository limit, which an admin is never over
+	const { githubRepositoryId } = repository
+	if (await isOverRepositoryLimit(userId, githubRepositoryId, handle)) {
+		return { status: "refused", refusal: "overRepositoryLimit" }
+	}
+
+	// an inspection Topic the user already owns for this repository and inspection kind
+	const [duplicateRow] = await handle
+		.select({ topicId: topicRepositories.topicId })
+		.from(topicRepositories)
+		.where(
+			and(
+				eq(topicRepositories.ownerId, userId),
+				eq(topicRepositories.githubRepositoryId, githubRepositoryId),
+				eq(topicRepositories.inspectionKind, inspectionKind),
+			),
+		)
+	return duplicateRow ? { status: "refused", refusal: "duplicate" } : null
+}
+
+// the repository at its default branch, the reader, and the module paths the request picks
+type MeasurePickedModulesOptions = {
+	reader: RepositoryReader
+	repository: RepositoryMetadata
+	modulePaths: string[] | undefined
+}
+
+// what is picked and its measured size, with every repository module and its size
+type PickedModules = {
+	status: "measured"
+	modules: RepositoryModule[]
+	modulePaths: string[] | null
+	inspectableBytes: number
+}
+
+/**
+ * Measures what a request picks at the default branch's commit, refusing a tree over 1 GB, a path that is no detected
+ * module, and a measured size over the limit, which for no pick includes the modules so the dialog opens the picker.
+ */
+async function measurePickedModules({
+	reader,
+	repository,
+	modulePaths: requestedModulePaths,
+}: MeasurePickedModulesOptions): Promise<PickedModules | InspectionCreateRefused> {
+	// the measure at the default branch's commit
+	const modulePaths = toStoredModulePaths(requestedModulePaths)
+	const commitSha = await reader.readDefaultBranchCommit(repository)
+	const { modules, inspectableBytes, treeBytes, unknownModulePaths } = await measureRepository({
+		reader,
+		repository,
+		commitSha,
+		modulePaths,
+	})
+
+	// the archive's size, a path that is no module, and the measured size against the limit
+	if (treeBytes > INSPECTION_TREE_LIMIT_BYTES) {
+		return { status: "refused", refusal: "overTreeLimit" }
+	}
+	if (unknownModulePaths.length > 0) {
+		return { status: "refused", refusal: "unknownModulePath" }
+	}
+
+	// a measured size over the limit
+	if (inspectableBytes > INSPECTION_SIZE_LIMIT_BYTES) {
+		const pickerFields = modulePaths === null ? { modules, inspectableBytes } : {}
+		return { status: "refused", refusal: "overSizeLimit", ...pickerFields }
+	}
+	return { status: "measured", modules, modulePaths, inspectableBytes }
+}
+
+/**
+ * Returns a refused first Inspection's start as a create refusal. A creation's start asks neither the unchanged
+ * commit nor the repository's pause, so a refusal for either is a bug and throws an error.
+ */
+function toCreateRefusal({ refusal, shortCents }: InspectionStartRefused): InspectionCreateRefused {
+	// a refusal a creation's start never asks
+	if (refusal === "unchanged" || refusal === "repositoryPaused") {
+		throw new Error(`the first Inspection's start was refused as ${refusal}`)
+	}
+	return { status: "refused", refusal, ...(shortCents ? { shortCents } : {}) }
+}

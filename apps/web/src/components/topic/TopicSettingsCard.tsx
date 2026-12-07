@@ -1,5 +1,11 @@
 import { DAILY_TOPICS_USED_LABEL } from "@carlnotes/contracts/scanFailure"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
+import { toInspectionScheduleLabel } from "@carlnotes/core/lib/inspectionScheduleField"
+import {
+	INSPECTION_CLIPBOARD_COPY,
+	isInspectionTopic,
+	toClipboardWorkspaces,
+} from "@carlnotes/core/lib/inspectionTopicPage"
 import { toAgeLabel, toDollarLabel, toDurationLabel, toScheduleLabel } from "@carlnotes/core/lib/labels"
 import type { ReactNode } from "react"
 import { AnchorLink } from "@/components/common/AnchorLink"
@@ -11,13 +17,33 @@ import {
 	INFO_SECTION_PAIR_END_CLASS,
 } from "@/lib/styleClasses"
 import { CollapsibleSection } from "./CollapsibleSection"
-import { TopicSourcesSection, TopicVisibility } from "./TopicInfo"
+import { TopicInfo, TopicVisibility, TopicVisibilityCostRow } from "./TopicInfo"
 import { TopicInfoSection as InfoSection } from "./TopicInfoSection"
+import { TopicSourcesSection } from "./TopicSourcesSection"
 
 /**
- * The topic page's settings card, with the frequency, max findings, visibility, sources, monthly cost, and podcast.
+ * The topic page's settings card, with the frequency, max findings, visibility, sources, monthly cost, and podcast. An
+ * inspection Topic's page shows its Clipboard card instead, which holds the Topic roast card's owner and counts too.
  */
-export function TopicSettingsCard({ topic, personalSources }: { topic: TopicResponse; personalSources?: ReactNode }) {
+export function TopicSettingsCard({
+	topic,
+	personalSources,
+	onMakeTopicPublic,
+}: {
+	topic: TopicResponse
+	personalSources?: ReactNode
+	onMakeTopicPublic?: () => void
+}) {
+	if (isInspectionTopic(topic)) {
+		return (
+			<InspectionClipboardCard
+				topic={topic}
+				inspectionKind={topic.inspectionKind}
+				onMakeTopicPublic={onMakeTopicPublic}
+			/>
+		)
+	}
+
 	// how long the last scan took, shown under the last scan age
 	const lastScanDuration = toDurationLabel(topic.lastScanDurationMs)
 	return (
@@ -63,6 +89,62 @@ export function TopicSettingsCard({ topic, personalSources }: { topic: TopicResp
 						</div>
 					)}
 				</div>
+			</div>
+		</CollapsibleSection>
+	)
+}
+
+// an inspection Topic's Clipboard card, in place of the Topic roast and Artisanal Blend cards, with dashed lines between
+// its sections: the owner with the share button, how often an Inspection starts on its own, the workspaces each one
+// reads out of the repository's, then the visibility and the month's cost for the owner or an admin. it has no max
+// findings, no Sources, no podcast switch, because its podcast is always on, and no team or follower counts
+function InspectionClipboardCard({
+	topic,
+	inspectionKind,
+	onMakeTopicPublic,
+}: {
+	topic: TopicResponse
+	inspectionKind: NonNullable<TopicResponse["inspectionKind"]>
+	onMakeTopicPublic?: () => void
+}) {
+	// the schedule's line, and the workspaces section, which an api older than the field leaves out
+	const scheduleLabel = toInspectionScheduleLabel({
+		inspectionKind,
+		scheduledTime: topic.scheduledTime,
+		scheduledDayOfWeek: topic.scheduledDayOfWeek,
+		scheduledWeekOfMonth: topic.topicRepository?.scheduledWeekOfMonth,
+	})
+	const workspaces = toClipboardWorkspaces(topic.topicRepository)
+	const clipboard = (
+		<>
+			{scheduleLabel && <InfoSection label="Schedule">{scheduleLabel}</InfoSection>}
+			{workspaces && (
+				<InfoSection label={workspaces.label}>
+					{workspaces.paths.length > 0 ? (
+						<ul className="flex flex-col gap-1">
+							{workspaces.paths.map((path) => (
+								<li key={path} className="font-mono break-all">
+									{path}
+								</li>
+							))}
+						</ul>
+					) : (
+						INSPECTION_CLIPBOARD_COPY.wholeRepositoryLine
+					)}
+				</InfoSection>
+			)}
+			<TopicVisibilityCostRow topic={topic} />
+		</>
+	)
+	return (
+		<CollapsibleSection
+			value="clipboard"
+			title={INSPECTION_CLIPBOARD_COPY.title}
+			className="min-w-0"
+			hasStackedClosedDivider
+		>
+			<div className={INFO_CARD_CLASS}>
+				<TopicInfo topic={topic} isCard onMakeTopicPublic={onMakeTopicPublic} clipboard={clipboard} />
 			</div>
 		</CollapsibleSection>
 	)

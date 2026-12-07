@@ -2,6 +2,7 @@
 // and its transcript. every value from a Topic or a podcast episode is user or model text and is escaped
 
 import type { Visibility } from "@carlnotes/contracts/enums"
+import type { PodcastEpisodeChapterScript } from "@carlnotes/contracts/payloads"
 import type {
 	PodcastEpisodeChapter,
 	PodcastEpisodeFormat,
@@ -127,7 +128,8 @@ export function toPodcastFeedXml({
 }
 
 /**
- * Builds a podcast episode's Podcasting 2.0 chapters file, each chapter linking its Finding's source.
+ * Builds a podcast episode's Podcasting 2.0 chapters file, each chapter linking its Finding's source. A chapter with no
+ * source, an inspection chapter that names no lines, has no url.
  */
 export function toPodcastEpisodeChaptersJson(
 	podcastEpisodeChapters: Pick<PodcastEpisodeChapter, "title" | "sourceUrl" | "startSeconds">[],
@@ -137,7 +139,7 @@ export function toPodcastEpisodeChaptersJson(
 		chapters: podcastEpisodeChapters.map(({ title, sourceUrl, startSeconds }) => ({
 			startTime: startSeconds,
 			title,
-			url: sourceUrl,
+			...(sourceUrl ? { url: sourceUrl } : {}),
 		})),
 	})
 }
@@ -239,10 +241,25 @@ export function toTranscriptBlocks(podcastEpisodeScript: PodcastEpisodeScript): 
 		turns: turns.map(toTranscriptTurn),
 	})
 
-	// the cold open, each segment's transition and chapters, and the sign-off, without the blocks that have no turns
+	// an inspection chapter's block also has its position and a finding chapter's Inspection Finding
+	const toChapterBlock = (
+		chapter: PodcastEpisodeChapterScript,
+		chapterPosition: number,
+	): PodcastEpisodeTranscriptBlock => {
+		const chapterBlock = toTranscriptBlock(chapter.title, chapter.turns)
+		if (!chapter.chapterKind) {
+			return chapterBlock
+		}
+		const { inspectionFindingId } = chapter
+		return { ...chapterBlock, chapterPosition, ...(inspectionFindingId && { inspectionFindingId }) }
+	}
+
+	// the cold open, each segment's transition and chapters, and the sign-off, without the blocks that have no turns.
+	// a chapter's position counts the chapters before it in every segment
+	let chapterCount = 0
 	const segmentBlocks = podcastEpisodeScript.segments.flatMap((segment) => [
 		toTranscriptBlock(null, segment.transition),
-		...segment.chapters.map((chapter) => toTranscriptBlock(chapter.title, chapter.turns)),
+		...segment.chapters.map((chapter) => toChapterBlock(chapter, chapterCount++)),
 	])
 	const transcriptBlocks = [
 		toTranscriptBlock(null, podcastEpisodeScript.coldOpen),

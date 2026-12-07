@@ -85,10 +85,11 @@ export type SubscriptionRow = z.infer<typeof subscriptionRow>
 export const activityResponse = z.object({
 	// whose activity this is: the user's own, or the user an admin is viewing
 	user: profileIdentity,
-	// this month's spend in cents, split into scans, chat, and podcast episodes, and the monthly budget
+	// this month's spend in cents, split into scans, chat, podcast episodes, and Inspections, and the monthly budget
 	scanSpendCents: z.number(),
 	chatSpendCents: z.number(),
 	podcastEpisodeSpendCents: z.number(),
+	inspectionSpendCents: z.number(),
 	budgetCents: z.number(),
 	// the monthly budget cutoffs, lowest share first
 	monthlyBudgetCutoffs: z.array(monthlyBudgetCutoff),
@@ -102,5 +103,10 @@ export type ActivityResponse = z.infer<typeof activityResponse>
 // this month's spend against the budget, with its cutoffs, as the spend meter reads it
 export type MonthlySpend = Pick<
 	ActivityResponse,
-	"scanSpendCents" | "chatSpendCents" | "podcastEpisodeSpendCents" | "budgetCents" | "monthlyBudgetCutoffs"
+	| "scanSpendCents"
+	| "chatSpendCents"
+	| "podcastEpisodeSpendCents"
+	| "inspectionSpendCents"
+	| "budgetCents"
+	| "monthlyBudgetCutoffs"
 >

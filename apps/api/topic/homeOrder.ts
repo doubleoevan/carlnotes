@@ -1,19 +1,17 @@
-// a topic's position in the Home topics: the admin's write, the release a delete and a visibility change share,
-// the list, and its route
+// a topic's position in the Home topics: the admin's write, the list, and its route
 
 import { featuredOrderPayload } from "@carlnotes/contracts/topicPayloads"
-import { type DbHandle, db } from "@carlnotes/db"
-import { releaseHomeOrder as releaseRowHomeOrder, releaseTopicHomeOrders, setHomeOrder } from "@carlnotes/db/homeOrder"
+import { db } from "@carlnotes/db"
+import { setHomeOrder } from "@carlnotes/db/homeOrder"
 import { releaseTopicPodcastEpisodeHomeOrders } from "@carlnotes/db/podcastEpisodeHomeOrder"
-import { topicPosts } from "@carlnotes/db/schema/topicPosts"
 import { topics } from "@carlnotes/db/schema/topics"
+import { clearSharedTopicFeedCaches } from "@carlnotes/db/topicFeedCaches"
 import { zValidator } from "@hono/zod-validator"
 import { asc, eq, isNotNull } from "drizzle-orm"
 import { type Context, Hono } from "hono"
 import { isAllowed } from "../authorization"
 import { type AppEnv, currentUser } from "../currentUser"
 import { purgeHomeAtEdge } from "../edgeCache"
-import { clearSharedTopicFeedCaches } from "./feedCaches"
 
 // whether the home order was applied, and if not, which rule rejected it
 export type HomeOrderResult = "ranked" | "missing" | "notPublic"
@@ -78,19 +76,6 @@ export async function toHomeOrderAdmin(context: Context<AppEnv>): Promise<HomeOr
 export async function clearHomeCaches(): Promise<void> {
 	await clearSharedTopicFeedCaches()
 	await purgeHomeAtEdge()
-}
-
-/**
- * Clears a topic's home order and closes the gap it leaves by moving everything below it up one, with the home
- * orders of its podcast episodes, of their films, and of its Topic Posts. Returns whether the topic or any of them
- * had one.
- */
-export async function releaseHomeOrder(topicId: string, handle: DbHandle = db): Promise<boolean> {
-	// the topic's home podcasts, home films, and home Topic Posts leave the home with it
-	const isPodcastEpisodeOrderReleased = await releaseTopicPodcastEpisodeHomeOrders(topicId, handle)
-	const isTopicPostOrderReleased = await releaseTopicHomeOrders({ table: topicPosts, topicId, handle })
-	const isTopicOrderReleased = await releaseRowHomeOrder({ table: topics, id: topicId, handle })
-	return isPodcastEpisodeOrderReleased || isTopicPostOrderReleased || isTopicOrderReleased
 }
 
 /**

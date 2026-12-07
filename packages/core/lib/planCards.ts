@@ -1,6 +1,10 @@
 // the plan cards' rules: which plan the user is on, which badge displays on the plans page cards, the line under the
-// plans page heading, and the monthly scan estimate
-import { type BillingInterval, type Plan, SCAN_COST_CENTS } from "@carlnotes/contracts/plans"
+// plans page heading, each plan's card lines, and the monthly scan estimate
+import { isPaidPlan } from "@carlnotes/contracts/enums"
+import { type BillingInterval, PLANS, type Plan, SCAN_COST_CENTS, userTopicLimit } from "@carlnotes/contracts/plans"
+import { SHARED_COMMENT_SLOTS } from "@carlnotes/contracts/social"
+import { toCountLabel } from "@carlnotes/contracts/text"
+import { toBrewsWord, toWholeDollarLabel } from "./labels"
 
 // the recommended plan that a signed-out visitor sees highlighted
 export const RECOMMENDED_PLAN: Plan = "plus"
@@ -34,4 +38,74 @@ export function toPlanBadge(isCurrentPlan: boolean, signedInPlan: Plan | null, i
  */
 export function toMonthlyScanEstimate(monthlyBudgetCents: number): number {
 	return Math.ceil(monthlyBudgetCents / SCAN_COST_CENTS / 10) * 10
+}
+
+// one line of a plan card, and whether it is raised on the yearly interval
+export type PlanCardLine = { label: string; isRaised?: boolean }
+
+// what a plan card's lines read: the interval shown and the user's grandfathered Free topic slots
+type PlanCardLineOptions = { plan: Plan; isYearly: boolean; freeTopicLimit?: number | null }
+
+// the podcast line, by whether the plan gets full podcast episodes
+const PODCAST_QUOTA_LABELS = {
+	full: "Full podcasts for every brew",
+	short: "Short podcast for latest brew only",
+} as const
+
+// each plan's card lines. free, plus, and premium list the brew lines, and Enterprise lists its own
+const PLAN_CARD_LINES: Record<Plan, (options: PlanCardLineOptions) => PlanCardLine[]> = {
+	free: toBrewPlanCardLines,
+	plus: toBrewPlanCardLines,
+	premium: toBrewPlanCardLines,
+	enterprise: ({ plan }) => [
+		{ label: "Everything in Premium" },
+		{ label: `${PLANS[plan].repositoryLimit} repo for Health Code Inspections` },
+		{ label: "Performance inspections" },
+		{ label: "Monthly Performance inspections" },
+		{ label: "Full podcast and film for every inspection" },
+		{ label: "Fix prompts for your coding agent" },
+		{ label: "Unlimited team members" },
+		toMonthlyBudgetLine(plan),
+	],
+}
+
+/**
+ * Returns a plan card's lines in order, from the plan's own list.
+ */
+export function toPlanCardLines(options: PlanCardLineOptions): PlanCardLine[] {
+	return PLAN_CARD_LINES[options.plan](options)
+}
+
+// the lines that the free, plus, and premium cards list
+function toBrewPlanCardLines({ plan, isYearly, freeTopicLimit }: PlanCardLineOptions): PlanCardLine[] {
+	// the interval's limits, and the scans the monthly budget buys
+	const config = PLANS[plan]
+	const interval = isYearly ? "yearly" : "monthly"
+	const dailyTopicLimit = config.dailyTopicLimit[interval]
+	const dailyScanLimit = config.dailyScanLimit[interval]
+	const monthlyScanEstimate = toMonthlyScanEstimate(config.monthlyBudgetCents)
+	const isPaid = isPaidPlan(plan)
+	return [
+		{ label: toCountLabel(userTopicLimit({ plan, freeTopicLimit: freeTopicLimit ?? undefined }), "topic") },
+		{ label: "Send AI chats to Carl to read for your topics" },
+		...(config.canEmailCarl ? [{ label: "Send emails to Carl to read for your topics" }] : []),
+		{
+			label: `${dailyTopicLimit} daily ${toBrewsWord(dailyTopicLimit)}`,
+			isRaised: isYearly && config.dailyTopicLimit.yearly > config.dailyTopicLimit.monthly,
+		},
+		{
+			label: `${dailyScanLimit} craft ${toBrewsWord(dailyScanLimit)} a day`,
+			isRaised: isYearly && config.dailyScanLimit.yearly > config.dailyScanLimit.monthly,
+		},
+		toMonthlyBudgetLine(plan),
+		{ label: `About ${monthlyScanEstimate} ${toBrewsWord(monthlyScanEstimate)} a month` },
+		{ label: PODCAST_QUOTA_LABELS[isPaid ? "full" : "short"] },
+		{ label: `${config.imageRegenerationLimit} image regenerations a month` },
+		{ label: `${isPaid ? SHARED_COMMENT_SLOTS.full : SHARED_COMMENT_SLOTS.short} hot takes per podcast episode` },
+	]
+}
+
+// the monthly budget line, built from the plan's catalog budget
+function toMonthlyBudgetLine(plan: Plan): PlanCardLine {
+	return { label: `${toWholeDollarLabel(PLANS[plan].monthlyBudgetCents)} coffee fund a month` }
 }

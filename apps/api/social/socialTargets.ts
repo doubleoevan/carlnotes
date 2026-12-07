@@ -21,19 +21,28 @@ import { toRowCommentTarget } from "./socialTargetColumns"
 // shows it, its name, and what its Comments hang on: itself, or for a Comment, what that Comment hangs on
 export type ResolvedSocialTarget = {
 	commentTarget: CommentTarget
-	topic: NamedTopic
+	topic: SocialTopic
 	path: string
 	label: string
 }
 
+// a social target's Topic: its gated columns, its name, and its inspection kind, null for a Topic that runs Scans
+export type SocialTopic = NamedTopic & Pick<typeof topics.$inferSelect, "inspectionKind">
+const socialTopicColumns = { ...namedTopicColumns, inspectionKind: topics.inspectionKind }
+
 /**
  * Returns who reads a Topic's comments: the user, null for a visitor, whether they may delete anyone's there, and
- * whether they may share one with the podcast, which a user who may edit the Topic does.
+ * whether they may share one with the podcast, which a user who may edit a Topic that runs Scans does.
  */
-export async function toSocialReader(userId: string | null, topic: NamedTopic): Promise<SocialReader> {
+export async function toSocialReader(
+	userId: string | null,
+	topic: NamedTopic & Partial<Pick<SocialTopic, "inspectionKind">>,
+): Promise<SocialReader> {
+	// ponytail: a Topic Post's read selects no inspection kind, so its page may offer a share that shareComment refuses.
+	// select the kind in topicPostRowColumns if that control must go too
 	const [canModerate, canShare] = await Promise.all([
 		isAllowed(userId, "social:moderate", topic),
-		isAllowed(userId, "topic:edit", topic),
+		!topic.inspectionKind && isAllowed(userId, "topic:edit", topic),
 	])
 	return { userId, canModerate, canShare }
 }
@@ -127,7 +136,7 @@ async function canOpenSocialTarget(
 
 // a Topic as a social target, on its own page
 async function loadTopicSocialTarget(topicId: string): Promise<ResolvedSocialTarget | null> {
-	const [topic] = await db.select(namedTopicColumns).from(topics).where(eq(topics.id, topicId))
+	const [topic] = await db.select(socialTopicColumns).from(topics).where(eq(topics.id, topicId))
 	return topic
 		? { commentTarget: { kind: "topic", id: topicId }, topic, path: toTopicPath(topic), label: topic.name }
 		: null
@@ -140,7 +149,7 @@ async function loadFindingSocialTarget(
 ): Promise<ResolvedSocialTarget | null> {
 	// the Finding's Topic and its Resource's title, for a Finding still in the feed unless the read includes all
 	const [findingRow] = await db
-		.select({ topic: namedTopicColumns, title: resources.title, url: resources.url })
+		.select({ topic: socialTopicColumns, title: resources.title, url: resources.url })
 		.from(findings)
 		.innerJoin(topics, eq(findings.topicId, topics.id))
 		.innerJoin(resources, eq(findings.resourceId, resources.id))
@@ -164,7 +173,7 @@ async function loadFindingSocialTarget(
 async function loadTopicPostSocialTarget(topicPostId: string): Promise<ResolvedSocialTarget | null> {
 	// the Topic Post's Topic and title
 	const [topicPostRow] = await db
-		.select({ topic: namedTopicColumns, title: topicPosts.title })
+		.select({ topic: socialTopicColumns, title: topicPosts.title })
 		.from(topicPosts)
 		.innerJoin(topics, eq(topicPosts.topicId, topics.id))
 		.where(and(eq(topicPosts.id, topicPostId), isNotNull(topicPosts.publishedAt)))
@@ -187,7 +196,7 @@ async function loadPodcastEpisodeSocialTarget(podcastEpisodeId: string): Promise
 	// the Podcast Episode's Topic, title, season, and number
 	const [podcastEpisodeRow] = await db
 		.select({
-			topic: namedTopicColumns,
+			topic: socialTopicColumns,
 			title: podcastEpisodes.title,
 			season: podcastEpisodes.season,
 			episodeNumber: podcastEpisodes.episodeNumber,

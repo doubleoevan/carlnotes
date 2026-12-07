@@ -28,6 +28,7 @@ function toNewsEventRow(newsEventRow: Partial<NewsEventRow>): Omit<NewsEventRow,
 		occurredAt: new Date("2026-11-09T12:00:00Z"),
 		topicId: "topic-1",
 		topicName: "Home espresso",
+		topicInspectionKind: null,
 		// nobody did it, and it says nothing
 		actorUserId: null,
 		actorUsername: null,

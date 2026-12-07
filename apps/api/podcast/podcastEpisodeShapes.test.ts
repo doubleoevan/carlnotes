@@ -119,6 +119,7 @@ test("a summary of each topic's latest podcast episode counts its chapters in on
 		pagePath: "/topics/public-topic/topic-public-topic/episodes/2026/14",
 		chapterCount: 12,
 		image: null,
+		inspectionModulePaths: null,
 		hasVideo: false,
 		videoPosterUrl: null,
 	})
@@ -192,6 +193,7 @@ function toPodcastEpisodeRowTopic(podcastEpisodeId: string, episodeNumber: numbe
 			topicId: "topic-1",
 			scanId: null,
 			status: "published",
+			kind: "scan",
 			title: `Episode ${episodeNumber}`,
 			description: null,
 			season: 2026,

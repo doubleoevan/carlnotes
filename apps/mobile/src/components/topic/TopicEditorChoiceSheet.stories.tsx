@@ -5,7 +5,8 @@ import { Button } from "@/components/primitives/button"
 import { Text } from "@/components/primitives/text"
 import { TopicEditorChoiceSheet } from "./TopicEditorChoiceSheet"
 
-// the choice for a new topic, a new topic from a team, and an edit, each opened from a trigger
+// the choice for a new topic, a new topic with the inspection choice a user with inspections sees, a new topic from a
+// team, and an edit, each opened from a trigger
 const meta = {
 	title: "Topic/TopicEditorChoiceSheet",
 	component: ChoiceExample,
@@ -14,11 +15,15 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 export const NewTopic: Story = { args: {} }
+export const NewTopicWithInspection: Story = { args: { hasInspectionChoice: true } }
 export const NewTopicFromTeam: Story = { args: { initialTeam: { teamId: "story-team", name: "Roasters" } } }
 export const EditTopic: Story = { args: { topicId: "story-topic" } }
 
 // mount the sheet from a persistent trigger, so closing it returns focus there
-function ChoiceExample(props: Pick<ComponentProps<typeof TopicEditorChoiceSheet>, "topicId" | "initialTeam">) {
+function ChoiceExample({
+	hasInspectionChoice = false,
+	...props
+}: Pick<ComponentProps<typeof TopicEditorChoiceSheet>, "topicId" | "initialTeam"> & { hasInspectionChoice?: boolean }) {
 	const [isOpen, setIsOpen] = useState(false)
 	const triggerRef = useRef<ComponentRef<typeof View>>(null)
 	return (
@@ -30,6 +35,7 @@ function ChoiceExample(props: Pick<ComponentProps<typeof TopicEditorChoiceSheet>
 				<TopicEditorChoiceSheet
 					{...props}
 					onChooseTopicForm={() => setIsOpen(false)}
+					onChooseInspection={hasInspectionChoice ? () => setIsOpen(false) : undefined}
 					onClose={() => setIsOpen(false)}
 				/>
 			)}

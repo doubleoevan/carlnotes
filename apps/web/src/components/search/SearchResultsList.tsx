@@ -167,7 +167,14 @@ function toSearchRowTitleAside(
 ): ReactNode {
 	switch (searchRow.kind) {
 		case "topic":
-			return <TopicNotePopover topicId={searchRow.topic.id} isOpen={popup.isOpen} onOpenChange={popup.onOpenChange} />
+			return (
+				<TopicNotePopover
+					topicId={searchRow.topic.id}
+					inspectionKind={searchRow.topic.inspectionKind}
+					isOpen={popup.isOpen}
+					onOpenChange={popup.onOpenChange}
+				/>
+			)
 		case "topicPost":
 			return (
 				<TopicPostInfoButton

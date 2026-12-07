@@ -1,6 +1,6 @@
 // the checked image a film shows and the still its bookends use
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
-import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import { restoreConnectionPool, stubConnectionPool, toStoredJson } from "@carlnotes/db/connectionPoolStub"
 import * as storage from "@carlnotes/db/store"
 import { toTestImageBytes } from "../resourceImages/resourceImageTestFixtures"
 import { loadShownImageStill, loadTopicVideoPodcastEpisode, toShownImage } from "./topicVideoInputs"
@@ -54,16 +54,17 @@ test("a film shows its own image, or else its podcast episode's, its topic's, or
 test("a film whose own image is an upload still unchecked shows its podcast episode's image", async () => {
 	// a published podcast episode with an image, in the column order the film's read selects, whose film has an
 	// unchecked image row. the upload is the film's own image if it is published, and the film has none if it is not
-	const podcastEpisodeRow = ["topic-1", "owner-1", "published", "Agents", 2026, 14, "audio.mp3", {}, "episode-hash"]
+	const podcastEpisodeRow = ["topic-1", "owner-1", "published", "Agents", 2026, 14, "audio.mp3", toStoredJson({})]
 	for (const topicVideoImageHash of ["film-upload", null]) {
 		stubConnectionPool(({ text }) => {
 			if (text.includes('from "unchecked_images"')) {
 				return [["topicPodcastEpisodeVideoImage", "film-upload"]]
 			}
 
-			// the podcast episode read ends with its topic's name and image, and the film's own image
-			const filmImageColumns = ["AI Agents", "topic-hash", topicVideoImageHash]
-			return text.includes('from "episodes"') ? [[...podcastEpisodeRow, ...filmImageColumns]] : []
+			// the podcast episode read ends with its own image, its topic's name and image, the film's own image, its kind,
+			// and no inspection visuals
+			const imageColumns = ["episode-hash", "AI Agents", "topic-hash", topicVideoImageHash, "scan", null]
+			return text.includes('from "episodes"') ? [[...podcastEpisodeRow, ...imageColumns]] : []
 		})
 
 		// the film shows the podcast episode's image, and the read says an unchecked upload would be shown

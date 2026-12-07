@@ -43,8 +43,8 @@ async function seed(): Promise<void> {
 	await seedPlanUsers()
 }
 
-// one user per plan, none an admin, at free@, plus@, and premium@carlnotes.dev, so each plan's limits and monthly budget
-// cutoffs can be checked by logging in
+// one user per plan, none an admin, at free@, plus@, premium@, and enterprise@carlnotes.dev, so each plan's limits and
+// monthly budget cutoffs can be checked by logging in
 async function seedPlanUsers(): Promise<void> {
 	for (const plan of plans) {
 		// sign the plan's user up, then put them on the plan. a plan change reissues the key at the plan's budget

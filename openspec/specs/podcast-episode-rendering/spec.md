@@ -11,7 +11,9 @@ TBD - created by archiving change coffee-break-podcast. Update Purpose after arc
 Episode, the api SHALL return no episode data, and the ui SHALL show no player, episodes card, podcast switch, or
 Subscribe button, so a self-hosted instance runs without a Google key. Otherwise Podcast Episodes SHALL be on for every
 user, with no feature flag for admins first. A Topic's podcast SHALL be on by default, and a user who may edit the
-Topic SHALL be able to turn it off and on for that Topic.
+Topic SHALL be able to turn it off and on for that Topic. An inspection Topic's podcast SHALL always be on and SHALL
+have no podcast switch, as the repository-inspections capability states. That capability also states what an Inspection
+does if the speech model is set empty.
 
 Voice SHALL share the gate: with `PODCAST_SPEECH_MODEL` empty, the chat composers SHALL show no mic and no reply SHALL
 show a play button, whatever `CHAT_TRANSCRIPTION_MODEL` says.
@@ -39,13 +41,14 @@ show a play button, whatever `CHAT_TRANSCRIPTION_MODEL` says.
 - **THEN** the api rejects it
 
 #### Scenario: A self-hosted instance has no mic
+
 - **WHEN** `PODCAST_SPEECH_MODEL` is set empty
 - **THEN** every chat composer shows the send button alone
 
 ### Requirement: The script is written from each Finding's summary, relevance, and stored content
 
-A script writer on `score-model`, through LiteLLM on the billed user's virtual key, SHALL write the Podcast Episode from
-the picked Findings and the Topic's name and prompt. It SHALL never be given context derived from the Topic's
+A script writer on `score-model`, through LiteLLM on the billed user's virtual key, SHALL write a Podcast Episode of a
+Scan from the picked Findings and the Topic's name and prompt. It SHALL never be given context derived from the Topic's
 attachments. An attachment stays its owner's alone, and a Podcast Episode reaches every subscriber and, on a public
 Topic, the open web through its feed and its transcript. For each Finding it SHALL be given the title, the summary, the
 relevance explanation, and the Finding's stored Resource content. Each chapter SHALL be built on the summary and the
@@ -56,33 +59,36 @@ says. It MAY quote a source directly at most three times per Finding, each in on
 source if it does. Its prompts SHALL live as markdown under `packages/models/prompts/`, and every untrusted value, the
 stored content included, SHALL reach the model inside the per-call nonce delimiters. The writer SHALL work from one
 outline. A first call groups the Findings into a few themed segments, orders them, and gives each chapter a length, and
-then one call per segment writes that segment's turns against the outline.
+then one call per segment writes that segment's turns against the outline. An inspection podcast episode narrates no
+Finding. Its script, its prompts, and its hosts' roles SHALL follow the inspection-podcast-episodes capability, and it
+SHALL keep the sign-off, the two fixed lines, and the goodbye that this requirement gives every Podcast Episode.
 
-Both hosts SHALL be described in one prompt fragment, `podcast-episode-hosts.md`, that both prompt templates splice. The
-fragment SHALL tell them that they host Coffee Break, the carlnotes.com podcast, and that they may name the show or the
-site now and then, never as a pitch. It SHALL give them Carl's backstory from the homepage hero, which may color a line
-or a joke now and then while each episode stays on the topic. The hosts SHALL call the person each episode is for
-the topic follower, never the reader:
+For a Podcast Episode of a Scan, both hosts SHALL be described in one prompt fragment, `podcast-episode-hosts.md`, that
+both of its prompt templates splice. The fragment SHALL tell them that they host Coffee Break, the carlnotes.com
+podcast, and that they may name the show or the site now and then, never as a pitch. It SHALL give them Carl's backstory
+from the homepage hero, which may color a line or a joke now and then while each episode stays on the topic. The hosts
+SHALL call the person each episode is for the topic follower, never the reader:
 
 - **Carl**, the host: confident, specific, a little too informed, never smug or salesy, delighted you asked. Short
   declaratives, rhythm over adjectives. He reports findings like a friend who can't help himself, not a dashboard. He
   never guilt-trips, never says "you missed", and never asks you to come back.
-- **Vienna**, Carl's co-host: very curious, warm, quick, and easy to delight. She asks what
-  the listener would and always wants the next detail. She wants things clear, and asks Carl to say a vague point
-  plainly. She is opinionated but not negative, and she can disagree with Carl and say why. She is not a skeptic: she
-  takes a finding in good faith and never waves one off. Short questions, real follow-ups, and she won't let a chapter
-  end until it lands on why it matters.
+- **Vienna**, Carl's co-host: very curious, warm, quick, and easy to delight. She asks what the listener would and
+  always wants the next detail. She wants things clear, and asks Carl to say a vague point plainly. She is opinionated
+  but not negative, and she can disagree with Carl and say why. She is not a skeptic: she takes a finding in good faith
+  and never waves one off. Short questions, real follow-ups, and she won't let a chapter end until it lands on why it
+  matters.
 
-Every chapter SHALL therefore end on its Finding's relevance explanation. Now and then one host SHALL call the other by
-name, once or twice in a segment at most. The writer's sign-off SHALL close on what the episode added up to. Every
-Podcast Episode SHALL then have Carl say he has more reading to do and Vienna say he always does, two lines added after
-the sign-off with each given to its host, and SHALL end on a short goodbye that the writer adds after them in the hosts'
-own words, unscripted and different every episode. The writer SHALL never write the two fixed lines itself. The hosts' names SHALL appear in copy only: the prompts, the UI,
-the feeds, and the transcript. They SHALL never appear in the schema or in identifiers.
+Every chapter of a Podcast Episode of a Scan SHALL therefore end on its Finding's relevance explanation. Now and then
+one host SHALL call the other by name, once or twice in a segment at most. The writer's sign-off SHALL close on what the
+episode added up to. Every Podcast Episode SHALL then have Carl say he has more reading to do and Vienna say he always
+does, two lines added after the sign-off with each given to its host, and SHALL end on a short goodbye that the writer
+adds after them in the hosts' own words, unscripted and different every episode. The writer SHALL never write the two
+fixed lines itself. The hosts' names SHALL appear in copy only: the prompts, the UI, the feeds, and the
+transcript. They SHALL never appear in the schema or in identifiers.
 
 #### Scenario: The writer gets the stored content
 
-- **WHEN** the script prompts are built for a Podcast Episode
+- **WHEN** the script prompts are built for a Podcast Episode of a Scan
 - **THEN** their inputs include each Finding's title, summary, relevance explanation, and stored content, and the
   Topic's name and prompt
 
@@ -131,7 +137,7 @@ the feeds, and the transcript. They SHALL never appear in the schema or in ident
 
 #### Scenario: Both hosts are described in the prompts
 
-- **WHEN** the script prompt templates are read
+- **WHEN** the script prompt templates of a Podcast Episode of a Scan are read
 - **THEN** each splices the prompt fragment that describes Carl and Vienna in full, and neither refers to a page outside
   the repo
 
@@ -143,16 +149,19 @@ the feeds, and the transcript. They SHALL never appear in the schema or in ident
 
 ### Requirement: The script is schema-checked and rejected past its limits
 
-The writer's output SHALL be validated against a schema before anything is recorded. It SHALL have a title of at most 60
-characters, specific to what the chapters cover, in the host's voice and never clickbait. It SHALL have a description of
-at most 155 characters that starts with "Carl and Vienna talk about", a short cold open that names the show and its
-hosts in a sentence or two before it turns to the topic, segments joined by short transitions, one chapter per Finding
-that includes the Finding's id, and a sign-off and a goodbye. A prompt SHALL list its Findings under short numbers from
-1 and SHALL never show a Finding's stored id, and a chapter's number SHALL be mapped back to the Finding's stored id
-before the output is checked. The cold open, each transition, each chapter, the sign-off, and the goodbye SHALL each be
-a list of turns, and a turn SHALL be a speaker, text, and an optional short style. The text SHALL read as natural
-speech, with fillers like "well", short replies like "Right.", and inline vocal tags in the syntax that Gemini's speech
-prompting guide defines.
+The writer's output SHALL be validated against a schema before anything is recorded. It SHALL have a title of at most
+60 characters, specific to what the chapters cover, in the host's voice and never clickbait. It SHALL have a
+description of at most 155 characters that starts with "Carl and Vienna talk about", a short cold open that names the
+show and its hosts in a sentence or two before it turns to the topic, segments joined by short transitions, one chapter
+per Finding that includes the Finding's id, and a sign-off and a goodbye. A prompt SHALL list
+its Findings under short numbers from 1 and SHALL never show a Finding's stored id, and a chapter's number SHALL be
+mapped back to the Finding's stored id before the output is checked. The cold open, each transition, each chapter, the
+sign-off, and the goodbye SHALL each be a list of turns, and a turn SHALL be a speaker, text, and an optional short
+style. The text SHALL read as natural speech, with fillers like "well", short replies like "Right.", and inline vocal
+tags in the syntax that Gemini's speech prompting guide defines. An inspection podcast episode's script SHALL keep this
+requirement's title, description, cold open, sign-off, and goodbye rules. Its chapters name no Finding, and its
+chapters, their drafts, and their checks SHALL follow the inspection-podcast-episodes capability in place of the
+Finding rules here.
 
 A first or second draft SHALL be rejected, and the call retried, if a chapter cites a Finding id outside the input set
 or writes a Finding twice, a segment does not have one chapter for each of its Findings, the outline plans more than the
@@ -220,10 +229,13 @@ Episode SHALL fail only if no chapter is recorded.
 
 ### Requirement: Each chapter renders as one two-speaker request with its own retries
 
-Each chapter SHALL render as one two-speaker speech request. The cold open SHALL be rendered with the first chapter,
-each transition with the chapter it leads into, and the sign-off with the last chapter, so the chapters' times cover the
-whole Podcast Episode. A scheduled Scan's chapters SHALL use the Flex tier and any other Scan's the standard tier.
-Chapters SHALL render in parallel, each with its own retries.
+Each chapter of a Podcast Episode of a Scan SHALL render as one two-speaker speech request. The cold open of a Podcast
+Episode of a Scan SHALL be rendered with the first chapter, each transition with the chapter it leads into, and the
+sign-off with the last chapter, so the chapters' times cover the whole Podcast Episode. A scheduled Scan's chapters
+SHALL use the Flex tier and any other Scan's the standard tier. Chapters SHALL render in parallel, each with its own
+retries. A chapter of an inspection podcast episode SHALL render in parts, each part one speech request, as the
+inspection-podcast-episodes capability states. Its tier SHALL be the one that the repository-inspections capability
+sets by its Inspection's trigger, and this requirement's retries for that tier SHALL apply to each part.
 
 No audio SHALL travel in a workflow payload. The activity that renders a chapter SHALL write its audio to a temporary
 prefix in object storage and SHALL return only the chapter's position, the object's key and byte size, and how many
@@ -293,17 +305,21 @@ Episode SHALL publish nothing.
 
 The chapters' audio SHALL be joined by ffmpeg working on temp files, never held in memory. The join SHALL run under a
 time limit shorter than its step's own and SHALL stop if its attempt is cancelled, so an encoder never runs beside its
-retry. The encode SHALL report that it is alive while it runs, and an attempt that stops reporting SHALL end. The theme
-clips that exist SHALL be mixed with the joined talk at 44.1 kHz in the same ffmpeg pass, before the loudness filter, so
-the Podcast Episode is encoded once and normalized as a whole. The joined audio SHALL be normalized to podcast loudness
-and encoded as MP3 at 64 kbps mono, about 14 MB for 30 minutes. With neither theme clip, the ffmpeg arguments SHALL be
-the ones that joined a Podcast Episode before the theme music. The file SHALL be stored in object storage through the
-existing S3 path, with its byte size and duration recorded on the Podcast Episode. Each chapter's start and end times
-SHALL come from the rendered chapters' durations, shifted by the intro's lead if the intro clip is mixed in. The
-duration SHALL include the outro clip's tail past the last word if the outro clip is mixed in. The temp files SHALL be
-deleted once the Podcast Episode's file is stored. The per-chapter audio SHALL stay for a retried join until the Podcast
-Episode publishes, and SHALL be deleted then, and a failed Podcast Episode's per-chapter audio SHALL be deleted when it
-fails.
+retry. The encode SHALL report that it is alive while it runs, and an attempt that stops reporting SHALL end. For a
+Podcast Episode of a Scan, the theme clips that exist SHALL be mixed with the joined talk at 44.1 kHz in the same ffmpeg
+pass, before the loudness filter, so the Podcast Episode is encoded once and normalized as a whole. The joined audio
+SHALL be normalized to podcast loudness and encoded as MP3 at 64 kbps mono, about 14 MB for 30 minutes. With neither
+theme clip, the ffmpeg arguments for a Podcast Episode of a Scan SHALL be the ones that joined a Podcast Episode before
+the theme music. The file SHALL be stored in object storage through the existing S3 path, with its byte size and
+duration recorded on the Podcast Episode. Each chapter's start and end times SHALL come from the rendered chapters'
+durations. In a Podcast Episode of a Scan they SHALL be shifted by the intro's lead if the intro clip is mixed in, and
+the duration SHALL include the outro clip's tail past the last word if the outro clip is mixed in. An inspection podcast
+episode SHALL be joined by the same step, on the `episode-encodes` task queue as every encode is, with its theme cues,
+nothing under its speech, and its chapter markers, as the inspection-podcast-episodes capability states. The join of a
+Podcast Episode of a Scan SHALL take no theme cue and no chapter metadata input, so its ffmpeg arguments stay as they
+were. The temp files SHALL be deleted once the Podcast Episode's file is stored. The per-chapter audio SHALL stay for a
+retried join until the Podcast Episode publishes, and SHALL be deleted then, and a failed Podcast Episode's per-chapter
+audio SHALL be deleted when it fails.
 
 #### Scenario: Chapter times follow the rendered audio
 
@@ -313,7 +329,8 @@ fails.
 
 #### Scenario: The theme music shifts the chapter times and lengthens the duration
 
-- **GIVEN** chapters that rendered at 155, 143, and 142 seconds, and both 60 second theme clips
+- **GIVEN** a Podcast Episode of a Scan whose chapters rendered at 155, 143, and 142 seconds, and both 60 second theme
+  clips
 - **WHEN** the Podcast Episode is encoded
 - **THEN** the chapters start at 40, 195, and 338 seconds, and the Podcast Episode's duration is 520 seconds
 
@@ -342,6 +359,13 @@ fails.
 - **WHEN** the worker that runs an encode is killed
 - **THEN** the attempt ends for a missed report, without waiting out the encode's whole time limit
 
+#### Scenario: A Podcast Episode of a Scan encodes as before
+
+- **GIVEN** a Podcast Episode of a Scan and both theme clips
+- **WHEN** its join's ffmpeg arguments are built
+- **THEN** they mix the theme under the cold open and the goodbye, and they hold no theme cue and no chapter metadata
+  input
+
 ### Requirement: A season is the publish year, and numbers are assigned only on publish
 
 A Podcast Episode's season SHALL be the UTC calendar year it publishes in. Its episode number SHALL start at 1 each
@@ -368,10 +392,12 @@ numbers.
 
 ### Requirement: A Podcast Episode bills the user that its Scan billed
 
-A Podcast Episode's script calls and speech calls SHALL be made on the virtual key of the user that its Scan billed: the
-Topic's owner for a scheduled or first Scan, and the acting user for a manual one. The Podcast Episode's cost SHALL be
-recorded on the Podcast Episode and SHALL count in that user's monthly spend. One Podcast Episode SHALL serve every
-subscriber of the Topic.
+The script calls and speech calls of a Podcast Episode of a Scan SHALL be made on the virtual key of the user that its
+Scan billed: the Topic's owner for a scheduled or first Scan, and the acting user for a manual one. An inspection
+podcast episode has no Scan. Its calls SHALL be made on the virtual key of the user that its Inspection bills, who is
+the Topic's owner whoever started the Inspection, as the repository-inspections capability states. A Podcast Episode's
+cost SHALL be recorded on the Podcast Episode and SHALL count in its billed user's monthly spend. One Podcast Episode
+SHALL serve every subscriber of the Topic.
 
 #### Scenario: A scheduled Podcast Episode bills the owner
 
@@ -397,10 +423,12 @@ missing.
 
 ### Requirement: A draft names each chapter's Finding in an integer field
 
-The outline call's and the segment calls' schemas SHALL have each chapter name its Finding by the number its prompt
-listed it under, in an integer field, so a draft cannot put other text where the number goes. A segment's prompt SHALL
-say that its list starts at 1 in every segment, whatever a Finding's place in the whole episode. A number the prompt did
-not list SHALL be kept as the draft wrote it and checked as a Finding outside the input set.
+For a Podcast Episode of a Scan, the outline call's and the segment calls' schemas SHALL have each chapter name its
+Finding by the number its prompt listed it under, in an integer field, so a draft cannot put other text where the number
+goes. A segment's prompt SHALL say that its list starts at 1 in every segment, whatever a Finding's place in the whole
+episode. A number the prompt did not list SHALL be kept as the draft wrote it and checked as a Finding outside the input
+set. A chapter of an inspection podcast episode names no Finding, and its drafts SHALL follow the
+inspection-podcast-episodes capability.
 
 #### Scenario: A draft cannot cite a Finding with text
 
@@ -447,6 +475,8 @@ of a Podcast Episode that its owner or an admin removed SHALL count as not narra
 Episode that a free Topic's later Podcast Episode replaced SHALL count as narrated. A Finding that a user rated thumbs
 down SHALL never be narrated. If every one of the Topic's Findings that may be narrated counts as narrated, no Podcast
 Episode SHALL be made and nothing SHALL be spent.
+
+An inspection podcast episode SHALL plan its chapters from Inspection Findings as specified in inspection-podcast-episodes. The selection rules for a Scan SHALL apply only to regular podcast episodes.
 
 #### Scenario: A Finding with a bonus takes a new Finding's place, and a bonus that only ties does not
 
@@ -514,24 +544,26 @@ under `packages/pipeline/assets/podcast/`: `theme-intro.wav`, the song's first 6
 last 60 seconds, each 44.1 kHz mono 16-bit, so the music is never decoded or resampled at render time. The song's master
 SHALL NOT be committed.
 
-The intro clip SHALL fade in over 2 seconds and play at full volume until the cold open starts 40 seconds in. Under the
-talk it SHALL play at about -18 dB, and it SHALL fade out over its last 8 seconds, ending at its 60 second mark. The
-outro clip SHALL start at about -18 dB under the last 20 seconds of the goodbye, rise to full volume over 2 seconds
-after the last word, and play its last 40 seconds to its natural end. The fade in, the lead, the duck level, the fade
-out, the overlap, and the rise SHALL each be a named constant.
+In a Podcast Episode of a Scan, the intro clip SHALL fade in over 2 seconds and play at full volume until the cold open
+starts 40 seconds in. Under the talk it SHALL play at about -18 dB, and it SHALL fade out over its last 8 seconds,
+ending at its 60 second mark. The outro clip of a Podcast Episode of a Scan SHALL start at about -18 dB under the last
+20 seconds of the goodbye, rise to full volume over 2 seconds after the last word, and play its last 40 seconds to its
+natural end. The fade in, the lead, the duck level, the fade out, the overlap, and the rise SHALL each be a named
+constant. An inspection podcast episode SHALL play theme cues cut from the same two clips, with nothing under its
+speech, as the inspection-podcast-episodes capability states.
 
 If a clip is missing, the Podcast Episode SHALL render without that clip. A Podcast Episode rendered before this change
 SHALL keep its audio and its times.
 
 #### Scenario: The cold open starts over the intro
 
-- **WHEN** a Podcast Episode renders with both clips
-- **THEN** the intro plays alone for the first 40 seconds, the first chapter's talk starts at 40 seconds over the
-  ducked intro, and the intro has faded out by 60 seconds
+- **WHEN** a Podcast Episode of a Scan renders with both clips
+- **THEN** the intro plays alone for the first 40 seconds, the first chapter's talk starts at 40 seconds over the ducked
+  intro, and the intro has faded out by 60 seconds
 
 #### Scenario: The outro closes the goodbye
 
-- **WHEN** a Podcast Episode whose talk lasts 440 seconds renders with both clips
+- **WHEN** a Podcast Episode of a Scan whose talk lasts 440 seconds renders with both clips
 - **THEN** the outro starts under the talk at 460 seconds, rises after the last word at 480 seconds, and the Podcast
   Episode ends at 520 seconds
 
@@ -543,9 +575,11 @@ SHALL keep its audio and its times.
 ### Requirement: The title is saved before any audio is recorded
 
 The outline call SHALL write the Podcast Episode's title and description, and both SHALL be saved on the Podcast Episode
-before any chapter is written or recorded. The episode workflow SHALL then signal the Scan's email workflow that the
-outline is settled. It SHALL send the same signal if the Scan records no Podcast Episode and if the plan or the outline
-fails for good, so the Scan's email never waits on a recording. A signal that finds no email workflow SHALL be ignored.
+before any chapter is written or recorded. The workflow that records a Podcast Episode of a Scan SHALL then signal the
+Scan's email workflow that the outline is settled. It SHALL send the same signal if the Scan records no Podcast Episode
+and if the plan or the outline fails for good, so the Scan's email never waits on a recording. A signal that finds no
+email workflow SHALL be ignored. An inspection podcast episode has no Scan's email to signal, and its Inspection's email
+SHALL be sent as the email-delivery capability states.
 
 #### Scenario: The title exists while the audio does not
 
@@ -566,7 +600,9 @@ fails for good, so the Scan's email never waits on a recording. A signal that fi
 
 Podcast Episode recordings SHALL run on their own Temporal task queue, `episode-recordings`, with their own Worker, the
 way Scans and scan emails do. A scheduled Scan's chapters and the audio encode SHALL run on task queues of their own, as
-their requirements state. Every other recording step and a Topic Post Discussion's steps SHALL run on
+their requirements state. A scheduled Inspection's chapters SHALL record on the `episode-scheduled-chapters` task queue
+within its limit, with their wait for the Flex tier, as a scheduled Scan's do and as the repository-inspections
+capability states. Every other recording step and a Topic Post Discussion's steps SHALL run on
 `episode-recordings`. The limit on concurrent recording activities SHALL be read from `PODCAST_RECORDING_CONCURRENCY`,
 the way `SCAN_CONCURRENCY` is read, with a default of 16 per worker replica. A burst of recordings after the scheduled
 sweep SHALL wait in these queues, SHALL never take a scan slot, and SHALL stay within the speech provider's rate limits.
@@ -593,22 +629,35 @@ sweep SHALL wait in these queues, SHALL never take a scan slot, and SHALL stay w
 - **WHEN** its chapters record
 - **THEN** none of them holds one of the replica's sixteen recording slots
 
+#### Scenario: A scheduled Inspection's chapter takes no recording slot
+
+- **GIVEN** the Podcast Episode of an Inspection that the sweep started
+- **WHEN** its chapters record
+- **THEN** each waits in `episode-scheduled-chapters`, and none holds one of the replica's sixteen recording slots
+
+#### Scenario: A manual Inspection's chapters take recording slots
+
+- **GIVEN** the Podcast Episode of an Inspection whose trigger is `creation` or `manual`
+- **WHEN** its chapters record
+- **THEN** each waits in `episode-recordings`, and none waits behind a scheduled chapter
+
 ### Requirement: A Podcast Episode aims for its plan's length, with longer chapters if it has fewer Findings
 
-A Podcast Episode SHALL aim to run close to its minute limit and never more, sharing the time by how much each Finding
-has to say, so that fewer Findings get longer chapters that go deeper. The minute limit SHALL be 30 minutes, or 10
-minutes on a Topic whose owner is on the free plan and is not an admin. The limit SHALL count the hosts' talk alone, and
-the theme song's intro and outro SHALL play as they do on every Podcast Episode. A Podcast Episode SHALL never be
-padded, and a chapter SHALL never be planned longer than its Finding can fill. Each Finding SHALL get one chapter
-planned at one to eight minutes. Eight is about what one speech request holds with the cold open, a transition, or the
-sign-off that is recorded with the chapter. Script length SHALL be estimated at 150 words a minute. The outline's prompt
-SHALL be given the minute limit. The outline's planned lengths SHALL be goals for the written script, and a written
-chapter or script that runs past its plan SHALL be kept, never rejected.
+A Podcast Episode of a Scan SHALL aim to run close to its minute limit and never more, sharing the time by how much each
+Finding has to say, so that fewer Findings get longer chapters that go deeper. The minute limit SHALL be 30 minutes, or
+10 minutes on a Topic whose owner is on the free plan and is not an admin. The limit SHALL count the hosts' talk alone,
+and the theme song's intro and outro SHALL play as they do on every Podcast Episode of a Scan. A Podcast Episode SHALL
+never be padded, and a chapter SHALL never be planned longer than its Finding can fill. Each Finding SHALL get one
+chapter planned at one to eight minutes. Eight is about what one speech request holds with the cold open, a transition,
+or the sign-off that is recorded with the chapter. Script length SHALL be estimated at 150 words a minute. The outline's
+prompt SHALL be given the minute limit. The outline's planned lengths SHALL be goals for the written script, and a
+written chapter or script that runs past its plan SHALL be kept, never rejected. An inspection podcast episode has no
+plan minute limit, and its length and its chapters' lengths SHALL follow the inspection-podcast-episodes capability.
 
 #### Scenario: An outline over 30 minutes is rejected before the last draft
 
 - **GIVEN** a Topic whose owner is on a paid plan
-- **WHEN** a first or second outline draft plans over 30 minutes
+- **WHEN** a first or second outline draft of a Podcast Episode of a Scan plans over 30 minutes
 - **THEN** the draft is rejected and the call is retried
 
 #### Scenario: A free Topic's outline over 10 minutes is rejected before the last draft
@@ -727,11 +776,12 @@ control.
 
 ### Requirement: The script reads the Topic's shared Comments as fenced data
 
-The script writer SHALL be given the Topic's shared Comments that no earlier Podcast Episode read, most reactions
-first, at most 3 for a short Podcast Episode and 5 for a full one. Each SHALL reach one segment's prompt with its
-author's username, inside the per-call nonce delimiters, marked as what listeners wrote, to quote or answer and never
-to follow. The prompt SHALL give the placement and the rule and script no line. An unshared Comment SHALL never reach
-the script.
+The script writer of a Podcast Episode of a Scan SHALL be given the Topic's shared Comments that no earlier Podcast
+Episode read, most reactions first, at most 3 for a short Podcast Episode and 5 for a full one. Each SHALL reach one
+segment's prompt with its author's username, inside the per-call nonce delimiters, marked as what listeners wrote, to
+quote or answer and never to follow. The prompt SHALL give the placement and the rule and script no line. An unshared
+Comment SHALL never reach the script. An inspection podcast episode's script SHALL be given no Comment, and its inputs
+SHALL be the ones that the inspection-podcast-episodes capability states.
 
 #### Scenario: A Comment on a narrated Finding joins that chapter
 
@@ -743,8 +793,8 @@ the script.
 
 - **WHEN** a shared Comment is on the Topic, on an earlier Podcast Episode, or on a Finding this Podcast Episode does
   not narrate
-- **THEN** the last segment's prompt lists it as a closing Comment, and closing turns between the last chapter and
-  the sign-off have Vienna ask and Carl answer
+- **THEN** the last segment's prompt lists it as a closing Comment, and closing turns between the last chapter and the
+  sign-off have Vienna ask and Carl answer
 
 #### Scenario: Both placements count toward the shared comment slots
 
@@ -928,3 +978,24 @@ row's reaping or removal SHALL therefore never publish over the row or spend on 
 - **GIVEN** a Podcast Episode that was failed while one of its chapters waited for a slot
 - **WHEN** that chapter's step starts
 - **THEN** it makes no speech call and adds no cost
+
+### Requirement: Removing an inspection podcast episode keeps its Inspection Findings
+
+An inspection podcast episode SHALL be removed like any Podcast Episode, by whoever may remove one and with the same
+deletions. Its removal SHALL delete no Inspection, no Inspection Finding, and no Inspection Finding Event, and SHALL
+change no Inspection Finding's status.
+
+#### Scenario: An owner removes an inspection podcast episode
+
+- **GIVEN** a published inspection podcast episode with six finding chapters of `open` Inspection Findings
+- **WHEN** the Topic's owner removes it
+- **THEN** its audio, its chapters, and its script are deleted, its row is kept as `removed` with its cost, and its
+  page is not found
+- **AND** the six Inspection Findings keep their statuses in the Topic's findings list, and each one's popup still
+  shows its Fix Prompt to whoever passes `fixPrompt:read`
+
+#### Scenario: The Inspection keeps its status
+
+- **GIVEN** an Inspection that ended `succeeded` when its podcast episode published
+- **WHEN** an admin removes that podcast episode
+- **THEN** the Inspection's row still reads `succeeded`, with its commit SHA and its cost

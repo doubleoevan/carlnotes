@@ -12,6 +12,7 @@ import { useUpdatesRecap } from "@carlnotes/core/hooks/useUpdatesRecap"
 import type { CardSection } from "@carlnotes/core/lib/cardSections"
 import {
 	EMPTY_HOME,
+	HOME_SECTION_VALUES,
 	HOME_SECTIONS,
 	HOW_IT_WORKS_STEPS,
 	HOW_IT_WORKS_TITLE,
@@ -114,9 +115,6 @@ export default function HomeScreen() {
 		</View>
 	)
 }
-
-// the sections' values, which key the loading skeleton's sections
-const HOME_SECTION_VALUES = Object.values(HOME_SECTIONS).map((homeSection) => homeSection.value)
 
 // a placeholder section never opens or closes
 function handleSkeletonToggle(): void {}

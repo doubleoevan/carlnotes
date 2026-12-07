@@ -25,9 +25,12 @@ export type TopicPostsSectionElements = CardsSectionElements & {
 	Empty: ComponentType<{ action: ReactNode; children: string }>
 }
 
-// the Topic's Topic Posts with whether the user may publish, the press on the button, whether a draft is being
-// created, and the server's pages of the posts if the topic page holds one page
+// the Topic's Topic Posts with whether the user may publish, the section's title and its empty line if not Open Mic's,
+// the press on the button, whether a draft is being created, and the server's pages of the posts if the topic page
+// holds one page
 export type TopicPostsSectionProps = TopicPostsResponse & {
+	title?: string
+	emptyText?: string
 	onNewPost: () => void
 	isCreating: boolean
 	serverPages?: ServerCardPages<TopicPostCard>
@@ -40,12 +43,15 @@ export type TopicPostsSectionProps = TopicPostsResponse & {
 export function TopicPostsSection({
 	topicPosts,
 	canPublish,
+	title = OPEN_MIC_TITLE,
+	emptyText = TOPIC_POST_LABELS.empty,
 	onNewPost,
 	isCreating,
 	serverPages,
 	elements,
 }: TopicPostsSectionProps & { elements: TopicPostsSectionElements }) {
 	const { Section, Card, NewPostButton, Empty } = elements
+	const topicPostsSection = { ...TOPIC_POSTS_SECTION, title }
 	const hasTopicPosts = topicPosts.length > 0
 	const newPostButton = canPublish ? (
 		<NewPostButton label={TOPIC_POST_LABELS.newPost} isDisabled={isCreating} onPress={onNewPost} />
@@ -55,14 +61,14 @@ export function TopicPostsSection({
 	// count
 	if (!hasTopicPosts) {
 		return canPublish ? (
-			<Section value={TOPIC_POSTS_SECTION.value} title={TOPIC_POSTS_SECTION.title} countLabel="" cardCount={0}>
-				<Empty action={newPostButton}>{TOPIC_POST_LABELS.empty}</Empty>
+			<Section value={topicPostsSection.value} title={topicPostsSection.title} countLabel="" cardCount={0}>
+				<Empty action={newPostButton}>{emptyText}</Empty>
 			</Section>
 		) : null
 	}
 	return (
 		<PagedCardsSection
-			section={TOPIC_POSTS_SECTION}
+			section={topicPostsSection}
 			rows={topicPosts}
 			action={newPostButton}
 			renderCard={(topicPost) => <Card topicPost={topicPost} />}

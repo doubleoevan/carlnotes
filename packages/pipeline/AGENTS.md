@@ -53,6 +53,14 @@ authenticating the sender and their choice reference. Routing stores only provid
 choices. `personalSources/emailReplies.ts` delivers stable same-thread confirmation or clarification without restoring
 deleted content. Selection files atomically once and removes its choice metadata.
 
+`inspections/repositoryReader.ts` is the `RepositoryReader` type, the one boundary to a repository's bytes, with
+`RepositoryReadError` and its failures. `inspections/githubRepositoryReader.ts` implements it over GitHub's REST api
+through `fetchPublicUrl` with `GITHUB_PUBLIC_TOKEN`, a token granted no permission, so a private repository reads as
+not found, as a deleted one does. `createGitHubRepositoryReader()` returns the reader, and `parseGitHubRepositoryUrl`
+checks that a url names one owner and name on `github.com`. Every api url is built from a checked owner and name, a
+redirect is followed only to `api.github.com` or `codeload.github.com`, and the token goes to `api.github.com` alone.
+With no token the reader sends no request.
+
 `@carlnotes/pipeline`, the scan pipeline, Carl's chat replies, the topic attachments, and the podcast episode a Scan
 ends in: what the api starts, the worker's activities run, and the evals measure. `apps/api` and `apps/worker` import
 it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carlnotes/server`, and
@@ -62,12 +70,15 @@ it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carl
   Waiting Scan with no workflow as stopped, and `scanTopic` and `failUnstartedScan` are what the sweep calls for a row
   it dispatches or fails. `temporalClient.ts` is the Temporal client: the task queue names and the workflow starts, each
   giving up after ten seconds, with `startChatMentionPushWorkflow`, which the api calls after a room post saved mention
-  rows and which ignores a second start for the same message. `temporalTaskQueues.ts` reads a task queue's pollers and
-  activity backlog on that client (`describeTaskQueue`) and returns a backlog that waited past its alert time as a
-  threshold crossing (`toBacklogCrossing`). `scanWorkflowClient.ts` holds a Scan's calls on that client: the
-  `ScanTrigger` type (`manual`, `scheduled`, or `creation`), the two scan queues' names, `toScanTaskQueue`, which starts
-  a scheduled Scan on `topic-scans-scheduled` and any other on `topic-scans`, the Scan's start and cancel, and
-  `describeScanQueue`, which the worker's minute line and the sweep's backlog report read.
+  rows and which ignores a second start for the same message. `temporalDataConverter.ts` is the data converter of that
+  client and of every Worker: a payload codec that encrypts each whole payload under the encryption key ring and reads a
+  payload from before it as it is, and `temporalFailureConverter.ts`, named by path and bundled into each workflow,
+  which moves a failure's message and stack trace into a payload the codec encrypts. `temporalTaskQueues.ts` reads a
+  task queue's pollers and activity backlog on that client (`describeTaskQueue`) and returns a backlog that waited past
+  its alert time as a threshold crossing (`toBacklogCrossing`). `scanWorkflowClient.ts` holds a Scan's calls on that
+  client: the `ScanTrigger` type (`manual`, `scheduled`, or `creation`), the two scan queues' names, `toScanTaskQueue`,
+  which starts a scheduled Scan on `topic-scans-scheduled` and any other on `topic-scans`, the Scan's start and cancel,
+  and `describeScanQueue`, which the worker's minute line and the sweep's backlog report read.
   `stageTimeouts.ts` is how long each Scan stage may run and how many attempts it gets, the review's 20-minute model
   call wait deadline, and the timeouts and retry policies of a podcast episode's recording, a film's render, a Topic
   Post Discussion's recording, a topic image render, and an attachment's processing. It is the one copy of these
@@ -99,8 +110,9 @@ it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carl
   memory limit, two at a time, one per sender, with the waiting files taken in turn by sender. Of the parent's
   environment a child gets `MAX_CHUNKS` and `CHUNK_CHARS` alone, and its temporary files go to a folder of its own,
   removed with it. Its child runs through `runChildProcessRequest` in `@carlnotes/server/childProcessRequest`, as the
-  card element draw's does. `attachExtractionChild.ts` is the child's entry and
-  `attachExtractionWatchdog.ts` the thread that ends a child past the limit, so one file's read ends alone. The api's
+  card element draw's does. `attachExtractionChild.ts` is the child's entry, and
+  `childProcessMemory.ts` starts `childProcessMemoryWatchdog.ts`, the thread that ends a child past the limit, so one
+  file's read ends alone. The api's
   chat attachments and the worker's Topic attachments both extract through it. `attachTestFixtures.ts` builds the
   files that the pipeline, api, and worker tests share. `chunk.ts` splits a long document's text into bounded chunks
   for parallel summarization.
@@ -329,7 +341,36 @@ it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carl
   delete of the shots that a render kept. `topicVideoWorkflowClient.ts` starts a film's render again, its rebuild, and
   the backfill on the Temporal client. `saveImageTopicVideosRendering` marks each ready film drawn from an image
   rendering, so a film that shows an unpublished or rejected image plays as audio until its rebuild.
-  `topicVideo.test.ts` renders a fixture podcast episode with ffmpeg.
+  `topicVideo.test.ts` renders a fixture podcast episode with ffmpeg. `inspectionDiagrams.ts` holds the architecture
+  read's graph, writes its D2 text with generated node ids and quoted labels, draws a graph of over 40 nodes as its
+  groups alone, and gives each still of one graph one layout by changing styles alone. It renders the D2 text to svg
+  through the `@terrastruct/d2` WebAssembly package, pinned in `package.json`, with no network request, and draws the
+  svg to a png with resvg in Karla. The package loads under the pinned Bun, so the Dockerfile has no D2 binary.
+  `inspectionCodeStills.ts` reads a finding's shown lines from its file at the pinned commit and draws them, or its fix
+  sketch, highlighted by Shiki in the Nightshift syntax colors and the IBM Plex Mono font, with each still's lower
+  third. `inspectionVisuals.ts` is the shape of `episodes.inspection_visuals`, which an inspection podcast episode's
+  publish stores apart from its script and no route returns: each published chapter's D2 texts, its highlight and
+  motion, and a finding chapter's file, code lines, and fix sketch. A render and a rebuild read them with no snapshot
+  and no model call, and visuals that cannot be read leave every chapter on the host illustration. `renderFilmFiles.ts`
+  branches on the podcast episode's kind. An inspection's chapters render through `inspectionChapterShots.ts`, which
+  cuts each chapter where each of its parts starts in the audio, never at a caption break, and ends it on the host
+  illustration with its steam for its last 3 seconds, which hold the theme cue after it.
+  `inspectionChapterImages.ts` draws a chapter's pictures: a finding's lit slice with its motion, its code still, and
+  its fix sketch or else the plain map, and the architecture chapter's groups one more at a time. A `flow` moves a dot along the lit edges and a `repeat` pulses between
+  the lit and the plain diagram, each as a short looping clip that the shot plays through its reviewed animation input.
+  Its fallbacks never fail the render: an edge path that cannot be read lights the edges in order, a failed motion
+  leaves the static still, and a still that fails to draw shows the host illustration with its steam. An inspection
+  chapter fetches no Resource Image and draws no generated image, and its seek bar preview shows the podcast card. The
+  film's mux and the rebuild's remux take the chapter markers that `writeInspectionChapterMarkers` writes, for an
+  inspection alone. An MP4's first chapter marker starts at 0, so it also covers the intro. A 52 minute inspection film
+  of 21 chapters rendered through `renderFilmFiles` in 5 minutes 42 seconds on 4 CPUs and 8 GiB, as `temporal-films`
+  has, against the activity's 4 hour timeout, and its temp disk peaked at 168 MiB against the 1 GiB limit.
+  `inspectionChapterShots.test.ts` and `inspectionChapterImages.test.ts` test each shot and each fallback,
+  `renderInspectionTopicVideo.test.ts` tests that a render, a second render, and a rebuild read no snapshot and make no
+  model call, and `inspectionTopicVideo.test.ts` renders a three chapter fixture with ffmpeg and reads its chapter
+  markers. `toVideoSceneBuildHash` in `renderVideoScene.ts` maps the hash of a source change that leaves a Scan's frames
+  the same to the older build hash, so saved scene plans stay valid. A change to `package.json` or a hashed renderer
+  file adds its new hash there.
 - `uprightImageSize.ts` — an image's pixel size as it shows, read from its metadata, which the film's stills, the
   topic image originals, and the Resource Images share.
 - `resourceImages/` — a Resource's images for the films that narrate it. `fetchResourceImages.ts` returns each
@@ -347,7 +388,9 @@ it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carl
   copy kept, at most six, and writes the stored jpeg within 2560 by 1440.
   `resourceImageTestFixtures.ts` draws the test pictures its tests share.
 - `cardElementPng.ts` lays out an element with satori and rasterizes it with resvg in the fonts under
-  `assets/fonts/`: the api's share cards and podcast covers and the film's lower thirds draw through it.
+  `assets/fonts/`: the api's share cards and podcast covers, the film's lower thirds, and the inspection code stills
+  draw through it. IBM Plex Mono is the code font, picked over JetBrains Mono because satori draws JetBrains Mono's
+  ligatures, so `=>` and `!==` would show as symbols the code does not hold.
   `cardElementPngProcess.ts` runs the same draw in a child process, `cardElementPngChild.ts`, that exits once it has
   replied, for an image as large as a cover: forty 3000-pixel draws in one process left it at over a gigabyte, and a
   worker thread returned none of it.
@@ -369,7 +412,10 @@ it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carl
   with the Topic's vectors. `scripts/backfill-vectors.ts` saves every existing Topic's and published Podcast Episode's
   vector through the same writes.
 - `indexNow.ts` tells search engines a public Topic's urls changed. A missing `INDEXNOW_KEY` sends nothing, and a
-  failed send never fails its caller.
+  failed send never fails its caller. `topicIndexing.ts` holds `refreshChangedTopic`, the one refresh after a committed
+  change to a Topic's name or visibility, which the api's update, the chat's settings tool, and an `unavailable` pause
+  call: the cached copies and the edge, and if the visibility changed, the unseen Comment Mentions, the Dashboards, and
+  the vectors, with IndexNow told the urls the change made or removed.
 - A Resource's content hash is taken in the dedupe stage, over the title and snippet as they stand then.
   The fetch that follows may replace a title read off the url and leaves the hash alone, so a retitled
   Resource still matches its Finding's `reviewed_content_hash` and no later Scan pays to score it again.
@@ -383,6 +429,8 @@ it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carl
   path, and `linkPreview.ts` reads a chat link's preview on it.
 - `suggest.ts` suggests a Topic's Sources, and `suggestedSourceChecks.ts` resolves each suggested Source to the value
   its ingester stores and checks that its ingester can read it.
+- `exaClient.ts` is the one Exa client: `searchExa` runs a search for the search ingester, a chat turn's web search, and
+  the source suggestions, and `readExaContents` reads known urls for an Inspection's context.
 - Smoke scripts: `attach.smoke.ts` (`bun run smoke:attach`) ingests an attachment through its processing workflow,
   `search.smoke.ts` (`smoke:search`), `reddit.smoke.ts` (`smoke:reddit`), and `x.smoke.ts` (`smoke:x`) run one ingester
   each against its live provider, and `chat.smoke.ts` (`smoke:chat`) retrieves against a real topic. The full Scan,
@@ -540,3 +588,137 @@ complete sets and preserves the film's render version.
 Both writers share the model call in `dashboardParagraph.ts`. Only personal and Team Dashboards draw from its daily allowances. The transaction that removes public
 access withdraws both windows. `dashboardRebuild.ts` purges the cached copies and signals a coalesced rebuild.
 `dashboardWorkflowClient.ts` starts the nightly and signaled Dashboard workflows. `podcast/podcastEpisodeChapterRows.ts` builds the chapter rows for a published episode.
+
+`inspections/inspectableFiles.ts` holds the inspectable file rules as one pure function over a tree listing and the
+picked module paths. It returns the inspectable files, their total size, and the sum of every blob in the tree for the
+1 GB check. Every rule reads a path or a blob size and never a file's content. A change to any rule raises
+`INSPECTABLE_FILE_RULES_VERSION`. `inspections/repositoryModules.ts` detects a repository's modules from the members of
+`package.json`, `pnpm-workspace.yaml`, `go.work`, and `Cargo.toml`, the top-level folders outside them, and the root
+files as `.`. It measures each module by those rules. Each file belongs to one module, so the picked paths read
+only their own files, and a caller passes the workspace member paths with them. `inspections/measureRepository.ts`
+measures a repository at a commit from its tree listing and manifests alone: its modules, the measured size of the
+picked module paths or the whole repository, the tree's sum, and the picked paths that name no module.
+`toStoredModulePaths` sorts the picked paths and returns null for none.
+
+`inspections/inspectionSnapshot.ts` writes and reads an Inspection's snapshot: the inspectable files of one commit at
+the picked module paths, stored as one encrypted gzipped tar under the key `@carlnotes/db/inspectionObjectKeys` builds
+from the module paths, `INSPECTABLE_FILE_RULES_VERSION`, and for a repository that is not public, the Topic. A snapshot
+stored before encryption reads as it is. `storeInspectionSnapshot` writes a missing one, and
+`readInspectionSnapshot` returns its files as text by path in memory, writing it again if none is stored. The writer
+streams the repository's archive into `inspections/inspectionSnapshotChild.ts`, a child process under the memory
+watchdog that gets none of this process's environment. There `inspections/inspectionArchive.ts` reads the tar through
+`tar-stream` (its types in `inspections/tarStream.d.ts`), keeps the listed regular files, skips links, devices, and
+paths that climb out, and stops with `ArchiveTooLargeError` past 200,000 entries or 1 GB unpacked. Nothing from a
+repository is written to a disk, run, or imported. `inspections/fixtureRepositoryReader.ts` serves the evals and tests
+from a fixture folder with no request: `tree/`, `releases/`, the context pages, and a `manifest.json` that holds the
+tree's hash as the commit SHA.
+
+`inspections/verifyInspectionFinding.ts` verifies a reported Inspection Finding against the snapshot with no model: its
+fields and their limits, a finding type of its kind, a file the snapshot holds, a line range inside the file of at most
+200 lines, a `focusLine` in the range, and the symbol name's last segment in the range as a whole word, which a
+`<module>` finding skips. A refusal returns a reason the model can correct, and `toPassFindings` keeps one finding for
+each fingerprint with the latest report's fields. `inspections/inspectionFindingFingerprint.ts` holds the fingerprint,
+the sha256 of the inspection kind, the file path, the full symbol name, and the finding type, and the symbol's lines
+that the stored hash and the recheck read: the whole file up to 600 lines, or 100 lines around each line with the last
+segment as a whole word, cut at 600 lines and marked. Its `matchStoredInspectionFindings` treats a report under a longer
+or shorter name of one stored symbol as that stored row, with the stored fingerprint and symbol name.
+
+`inspections/startInspection.ts` is the one start of an Inspection, for a manual start, the create, and the sweep.
+`startInspection` returns the Inspection under way if there is one, then asks `checkInspectionStart`'s refusals in
+order (the owner's plan, a paused Topic Repository, an admin's pause, an unchanged commit for a manual start, a spent
+budget and the manual Inspections cutoff for a start a user asked for, and the start gate against the estimate), inserts
+the running row through `insertRunningInspection`, which the one-running index turns into the Inspection under way, and
+runs `reserveAndStartInspection`: the lower of `toInspectionReservationCents` and the unreserved budget, then the
+workflow `inspection-<inspectionId>`. A rejected reservation or a workflow that does not start fails the row and
+releases what it held. The create runs the three steps itself around its transaction.
+`inspections/pinInspectionCommit.ts` is an Inspection's first activity: it reads the repository by GitHub's id as
+`readTopicRepositoryPauseReason` does, stores a renamed repository's owner and name, the visibility, and the measured
+size on the Topic Repository, and stores the commit with its subject, the size, and the module paths on the row only
+if the row has no commit yet. The reader's `readCommitSubject` reads the subject, the first line of the commit's
+message, and `readCommitSubjectOrNull` stores a failed read as null, so the commit shows no tooltip. A pin that finds a pause reason pauses the Topic Repository, fails the Inspection with that reason through
+`failInspection`, and releases the reservation.
+`inspections/readInspectionContext.ts` reads an Inspection's context before its finding pass: the latest three releases
+through the repository reader with no Exa call, and at most three pages that `toContextUrls` builds, the homepage and
+the README's first docs and changelog links on the homepage's domain or in the repository's own GitHub path, read
+through Exa's contents endpoint or a fixture's pages. Each is trimmed to 8,000 characters, a failed read is reported and
+left out, the cost of Exa's reads is returned for `chargeInspection`, and `toInspectionContextText` fences each one
+under the pass's nonce.
+`inspections/inspectionCost.ts` holds `chargeInspection`, the one charge of an Inspection's paid calls, which adds the
+dollars to `inspections.cost` and replaces the reservation by the reserved amount less that cost, and the Budget and
+the architecture read's limit from the reserved cents.
+`inspections/snapshotReadTools.ts` builds `listFolder`, `readFile`, and `searchText` over the snapshot's files held in
+memory as a map, so a path outside it reads nothing, and `toInspectionTool` makes a tool from a zod input schema.
+`inspections/findInspectionFindings.ts` runs the inspection kind's finder from `INSPECTION_FINDERS`, then the
+architecture read, and both resume from the checkpoint. `inspections/performanceFinder.ts` is Performance's finder: an
+agentic read on the kind's model through the proxy's Anthropic Messages route, with the three read tools and
+`reportInspectionFinding`, each tool result fenced under the pass's nonce, the system prompt and the context cached,
+and server-side compaction at the kind's trigger. It has no step limit: at its Budget one last step may call no tool,
+and a refusal ends it. `inspections/inspectionCheckpoint.ts` stores the pass after each step, encrypted and keyed by the
+Topic, the commit, and the module paths, and each write charges the step's cost before it uploads.
+`inspections/readInspectionArchitecture.ts` is the architecture read, whose components, edges, and risk places code
+checks against the snapshot and the tree. It and the rechecks send their one schema-locked call with no tools through
+`inspections/schemaLockedInspectionCall.ts`, which returns the parsed output or null, the stop reason, and the dollars.
+`inspections/recheckInspectionFindings.ts` rechecks each stored finding that the pass did not report, after the pass
+and before the comparison: a gone file or symbol is absent with no call, a file outside the snapshot gets no result,
+and each call reads the symbol's lines under the limit the architecture read left, writing its result and its dollars
+to the checkpoint. `loadRecheckableInspectionFindings` reads the Topic's open, reopened, and fixed unverified findings.
+`inspections/inspectionFindingChanges.ts` is the comparison's table as one pure function over the reports, the
+recheck results, and the stored rows, and `inspections/compareInspectionFindings.ts` applies it in one transaction
+under the Topic's row lock: the rows, the events, the four counts, the inspected line count, the report card, and
+`findings_written_at`, which a second call finds and writes nothing. `inspections/inspectionReportCard.ts` computes the
+report card in code from the findings as the comparison writes them: penalty points by severity, half again on the hot
+path and half again once reopened, over the inspected lines in units of 10,000 raised to 0.8, mapped to a score as a
+percent to two decimals, overall and for each of the kind's subjects. `readWrittenFindingCounts` returns the counts
+once written.
+`inspections/updateInspectionFieldNotes.ts` writes an Inspection's field notes after the comparison: one schema-locked
+call over the architecture read, the Topic's findings, the dismissed ones with their reasons, and the active field
+notes with their ids, under what the architecture read and the rechecks left of their shared limit. One transaction
+adds at most 12 new notes, marks the outdated ones, and records the Inspection on the kept ones, and an Inspection that
+already wrote or kept a note makes no call. The call reads each note's raters' notes and the rejected notes, and drops a
+new note that repeats a rejected one. `inspections/inspectionFieldNotes.ts` reads the active field notes, and
+the finding pass, the architecture read, and the inspection podcast episode script take their texts as background
+through `prompts/inspection-field-notes-background.md`. Customer copy calls the field notes the Binder.
+`inspections/writeInspectionFindingTitles.ts` titles up to 100 of a Topic's untitled findings in one schema-locked call
+on the cheap `findingTitles` role, a title and a shorter title for each, keyed by id. Code keeps the first that is one
+line of at most 8 words and 80 characters with no quotation mark and no file path or file name. A finding whose titles
+both fail stays untitled for the next Inspection, and the caller charges the returned dollars.
+`inspections/rankInspectionFindings.ts` ranks a Topic's open and reopened findings by severity in one schema-locked
+call on the kind's `inspection` alias, over up to 400 of them, through `prompts/inspection-finding-ranks.md`. Code keeps
+the ids it gave, once each and at most 30, and one transaction replaces the Topic's `severity_rank` values, 1 for the
+most severe. A call with no result is reported and leaves every finding unranked, and the caller charges the dollars.
+`inspections/inspectionStages.ts` holds the workflow's steps outside its paid calls: the pinned row each activity
+reads, the commit's snapshot and tree, each stage with the reservation it holds, the recording's renewal, the success
+with the inspected commit, the topic video's status, and the failure. `inspections/sendInspectionEmail.ts` sends the
+inspection email once the podcast episode publishes, in batches recorded with the Inspection so a retry skips each
+recipient it reached. Redis keeps the encrypted original report and recipients for 24 hours alongside batch receipts.
+The sender checks each batch’s access again before delivery. `inspections/inspectionModelTestStub.ts` stubs `inspectModel` and the alias prices for the inspection tests.
+`inspections/topicRepositoryPause.ts` holds a Topic Repository's pause. `readRepositoryOrPauseReason` reads the
+repository by GitHub's id and returns `unavailable` for not found or not public and `archived` for an archived one, and
+`readTopicRepositoryPauseReason` adds the pin's measure, where `toMeasurePauseReason` returns `oversized`.
+`pauseTopicRepository` sets the pause only on a row not already paused for that reason, so one pause sends one notice
+through `sendTopicRepositoryNotice`, which the schedule's budget notice shares, under a key that names the pause. At `unavailable` it makes the Topic
+private through `refreshChangedTopic` and deletes the repository's snapshots. `checkTopicRepositoryPause` is Check
+again: it clears a pause that no longer holds and sets the one that holds now.
+`inspections/repositoryReaderTestFixtures.ts` holds the repository fixtures the inspection tests share.
+`inspections/inspectionEmailContent.ts` builds the inspection email's subject and shared props from the counts, the
+findings, and the podcast episode its activity loads, with no database read, and `toInspectionMessage` one
+recipient's message with their unsubscribe link. Its `toChapterOrderedFindings` is the chapter order the email and the
+inspection podcast episode share: Carl's severity rank, then impact, then the given order, last seen first.
+`inspections/planInspectionPodcastEpisode.ts` plans an inspection podcast episode with no model: one chapter for each
+open or reopened finding in chapter order until 150 minutes or 30 chapters, or the architecture chapter alone
+at the kind's longest if no finding is left to narrate, with the counts after the Topic's first inspection podcast
+episode, the modules left out, the risk places, and the dismissed findings the sign-off mentions. It writes the
+`episodes` row of kind `inspection`, never short, keyed by the Inspection. `inspections/inspectionPodcastEpisodeScript.ts` builds the outline
+and chapter prompts and calls the `code-inspection-model` alias, pricing each call at the alias that served it,
+`inspections/inspectionScriptChecks.ts` checks each draft's components, its highlight, and the never-read-aloud rule,
+repairs the last draft, and fails a script whose chapters are not the planned ones in order, and
+`inspections/writeInspectionPodcastEpisodeScript.ts` writes the outline, each chapter, and the saved script, one
+segment with the cold open in the first chapter and the sign-off in the last.
+`inspections/publishInspectionPodcastEpisode.ts` publishes it with each chapter's GitHub url at the pinned commit and
+the visuals of `topicVideo/inspectionVisuals.ts`, read once from the snapshot and the architecture read.
+`podcast/inspectionPodcastEpisodeMix.ts` cuts the two theme cues and writes the chapter markers its encode joins in.
+
+`podcast/podcastEpisodePromptBlocks.ts` loads the publishing limits and dialogue rules for both shows.
+`bun run inspection-findings:backfill-titles` runs `scripts/backfill-inspection-finding-titles.ts` for older findings.
+
+`topicVideo/inspectionDiagramMotion.ts` animates the paths that `topicVideo/inspectionChapterImages.ts` highlights.

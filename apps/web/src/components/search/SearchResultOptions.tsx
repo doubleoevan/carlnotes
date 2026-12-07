@@ -1,5 +1,6 @@
 import { sendTopicFindingOpened } from "@carlnotes/client/topicFindingClient"
-import { SEARCH_ROW_RESULT_KINDS, type SearchRow } from "@carlnotes/contracts/search"
+import { type SearchRow, toSearchResultKind } from "@carlnotes/contracts/search"
+import { toTopicKindLabel } from "@carlnotes/core/lib/inspectionTopicPage"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { ArrowRight } from "lucide-react"
 import { TeamAvatar } from "@/components/branding/TeamAvatar"
@@ -93,19 +94,23 @@ export function SeeAllResultsOption({
 // a row's icon or avatar, its name, and what names its kind
 function SearchRowOptionContent({ searchRow }: { searchRow: SearchRow }) {
 	switch (searchRow.kind) {
-		// a topic, labeled Topic at the row's end
-		case "topic":
+		// a topic, labeled Topic at the row's end, or Inspection for an inspection Topic
+		case "topic": {
+			const KindIcon = SEARCH_RESULT_KIND_ICON[toSearchResultKind(searchRow)]
 			return (
 				<>
-					<SEARCH_RESULT_KIND_ICON.topics className="text-muted-foreground size-4 shrink-0" aria-hidden="true" />
+					<KindIcon className="text-muted-foreground size-4 shrink-0" aria-hidden="true" />
 					<span className="min-w-0 flex-1 truncate">{searchRow.name}</span>
-					<span className="text-muted-foreground shrink-0 text-xs">Topic</span>
+					<span className="text-muted-foreground shrink-0 text-xs">
+						{toTopicKindLabel(searchRow.topic.inspectionKind)}
+					</span>
 				</>
 			)
+		}
 		// a podcast episode or a Topic Post, with its topic's name
 		case "podcastEpisode":
 		case "topicPost": {
-			const KindIcon = SEARCH_RESULT_KIND_ICON[SEARCH_ROW_RESULT_KINDS[searchRow.kind]]
+			const KindIcon = SEARCH_RESULT_KIND_ICON[toSearchResultKind(searchRow)]
 			return (
 				<>
 					<KindIcon

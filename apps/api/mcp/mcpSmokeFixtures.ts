@@ -82,24 +82,50 @@ export async function seed(): Promise<void> {
 		password: await hashPassword(ownerPassword),
 	})
 
-	// insert the public topic with the web search every topic has, and a succeeded scan for its findings
+	// insert the public topic with the web search every topic has
 	await db
 		.insert(topics)
 		.values({ id: topicId, ownerId, name: `${runId} topic`, prompt: "smoke", visibility: "public" })
 	await db.insert(sources).values({ topicId, kind: "search" })
-	const [scan] = await db.insert(scans).values({ topicId, ownerId, status: "succeeded" }).returning({ id: scans.id })
+
+	// insert three resources and a finding for each
+	await db
+		.insert(resources)
+		.values(resourceUrls.map((url, index) => ({ url, kind: "read" as const, title: `Finding ${index + 1}` })))
+	await insertShownFindings({ findingTopicId: topicId, scanOwnerId: ownerId })
+}
+
+/**
+ * Inserts a succeeded scan and a finding for each of the run's resources, the minimum a public topic needs to be shown.
+ * The resources are the ones seed inserts.
+ */
+export async function insertShownFindings({
+	findingTopicId,
+	scanOwnerId,
+}: {
+	findingTopicId: string
+	scanOwnerId: string
+}): Promise<void> {
+	// the scan the findings were found in
+	const [scan] = await db
+		.insert(scans)
+		.values({ topicId: findingTopicId, ownerId: scanOwnerId, status: "succeeded" })
+		.returning({ id: scans.id })
 	if (!scan) {
 		throw new Error("could not seed a scan")
 	}
 
-	// insert three resources and a finding for each
+	// the run's resources, in the order of their urls
 	const resourceRows = await db
-		.insert(resources)
-		.values(resourceUrls.map((url, index) => ({ url, kind: "read" as const, title: `Finding ${index + 1}` })))
-		.returning({ id: resources.id })
+		.select({ id: resources.id, url: resources.url })
+		.from(resources)
+		.where(inArray(resources.url, resourceUrls))
+	resourceRows.sort((first, second) => resourceUrls.indexOf(first.url) - resourceUrls.indexOf(second.url))
+
+	// a finding for each resource, each less relevant than the one before
 	await db.insert(findings).values(
 		resourceRows.map((resourceRow, index) => ({
-			topicId,
+			topicId: findingTopicId,
 			resourceId: resourceRow.id,
 			scanId: scan.id,
 			foundScanId: scan.id,

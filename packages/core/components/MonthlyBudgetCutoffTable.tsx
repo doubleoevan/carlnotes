@@ -1,4 +1,5 @@
 import { plans } from "@carlnotes/contracts/enums"
+import { PLAN_NAMES } from "@carlnotes/contracts/plans"
 import type { ComponentType, ReactNode } from "react"
 import { toMonthlyBudgetCutoffRows } from "../lib/monthlyBudgetCutoffs"
 import { DataTable, type DataTableElements } from "./DataTable"
@@ -27,7 +28,7 @@ export function MonthlyBudgetCutoffTable({
 		},
 		...plans.map((plan) => ({
 			key: plan,
-			label: plan.charAt(0).toUpperCase() + plan.slice(1),
+			label: PLAN_NAMES[plan],
 			width: 128,
 			isSortable: false,
 			render: (row: (typeof rows)[number]) => <Text>{row.planCells[plan]}</Text>,

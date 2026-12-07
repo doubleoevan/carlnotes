@@ -34,8 +34,7 @@ How to plan:
   less than it could fill.
 
 The title:
-- At most {{titleMaxChars}} characters, which is about eight words. A title past the limit gets the draft rejected,
-  so write a short one, four to eight words.
+{{podcastTitleLimitBlock}}
 - Specific to what these chapters cover. It names one or two things from the findings, such as a product, a place, a
   person, or a result, so someone who reads it knows what this episode is about. A title that would fit any episode on
   this topic is wrong, and so is the topic's name said another way.
@@ -43,8 +42,7 @@ The title:
   believe", no colon and subtitle, no episode number, no date, and never the topic's name alone.
 
 The description:
-- At most {{descriptionMaxChars}} characters, which is about twenty-five words. A description past the limit
-  gets the draft rejected, so write one plain sentence of at most twenty words, and end it on a full stop. No second
+{{podcastDescriptionLimitBlock}} No second
   sentence and no tagline.
 - Starts with "Carl and Vienna talk about" and says what the episode covers, naming the one or two things most worth
   listening to. Those five opening words count toward the twenty, so about fifteen words are left for what the episode

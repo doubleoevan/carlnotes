@@ -148,11 +148,11 @@ test("a new UTC day reads the free-plan spend fresh", async () => {
 	const sentQueries = stubCutoffQueries({ scanSpendDollars: "150" })
 	await loadDailySpendCutoffState(new Date("2026-11-10T23:59:50Z"))
 	const spendSumCount = (): number => sentQueries.filter(({ text }) => text.includes("coalesce(sum(")).length
-	expect(spendSumCount()).toBe(8)
+	expect(spendSumCount()).toBe(9)
 
 	// the first read after midnight sums the new day
 	await loadDailySpendCutoffState(new Date("2026-11-11T00:00:05Z"))
-	expect(spendSumCount()).toBe(16)
+	expect(spendSumCount()).toBe(18)
 })
 
 // a failed spend read returns the unavailable state, reported once and never stored

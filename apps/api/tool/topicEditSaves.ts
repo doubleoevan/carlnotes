@@ -6,6 +6,7 @@ import { KEEP_ONE_SOURCE_MESSAGE } from "@carlnotes/contracts/sources"
 import { TERMS_OUTDATED_LINE } from "@carlnotes/contracts/terms"
 import type { AddTopicSourcePayload, ProposeTopicEditPayload } from "@carlnotes/contracts/topicPayloads"
 import type { AnalyticsProperties } from "../currentUser"
+import { REPOSITORY_UNAVAILABLE_VISIBILITY_REFUSAL } from "../topic/inspectionTopicEdits"
 import type { PromptVersionOrigin } from "../topic/promptVersions"
 import { toYoutubeSourceRejectionMessage } from "../topic/saveHelpers"
 import { toTopicEditRejection } from "../topic/saveTopicGate"
@@ -258,6 +259,11 @@ function toUpdateTopicFieldsReason(
 ): string {
 	if (updateTopicFieldsResult.status === "empty") {
 		return "No setting was named."
+	}
+
+	// an unavailable repository keeps its inspection Topic private
+	if (updateTopicFieldsResult.status === "repositoryUnavailable") {
+		return REPOSITORY_UNAVAILABLE_VISIBILITY_REFUSAL
 	}
 
 	// give the reason for the plan's daily limit or the gate's rejection

@@ -1,12 +1,21 @@
+import { authClient } from "@carlnotes/client/authClient"
 import type { TopicDraftTeam } from "@carlnotes/contracts/topicPayloads"
 import { TopicEditorChoice, type TopicEditorChoiceElements } from "@carlnotes/core/components/TopicEditorChoice"
+import { isInspectionTopic } from "@carlnotes/core/lib/inspectionTopicPage"
+import { canSessionCreateInspection } from "@carlnotes/core/lib/newInspection"
+import { cn } from "@carlnotes/nightshift/classNames"
+import { NOTE_TEXT_CLASS } from "@carlnotes/nightshift/noteText"
 import { router } from "expo-router"
 import { type ComponentProps, useState } from "react"
 import { View } from "react-native"
 import { CoffeeCup } from "@/components/branding/CoffeeCup"
 import { toEditTopicChatHref, toNewTopicChatHref } from "@/components/chat/chatNavigation"
 import { Sheet } from "@/components/common/Sheet"
+import { WordByWordText } from "@/components/common/WordByWordText"
+import { InspectionIcon } from "@/components/inspection/inspectionIcon"
+import { NewInspectionDialog } from "@/components/inspection/NewInspectionDialog"
 import { Button } from "@/components/primitives/button"
+import { Icon } from "@/components/primitives/icon"
 import { Text } from "@/components/primitives/text"
 import { EditTopicModal } from "./EditTopicModal"
 
@@ -17,12 +26,14 @@ export function TopicEditorChoiceSheet({
 	topicId,
 	initialTeam,
 	onChooseTopicForm,
+	onChooseInspection,
 	onClose,
 }: {
 	topicId?: string
 	// the team a new topic starts on, given to the new-topic chat when Carl is chosen
 	initialTeam?: TopicDraftTeam
 	onChooseTopicForm: () => void
+	onChooseInspection?: () => void
 	onClose: () => void
 }) {
 	// the chat choice closes the sheet and opens the new-topic chat, or the topic's private chat to edit it
@@ -35,6 +46,7 @@ export function TopicEditorChoiceSheet({
 			isEditingTopic={topicId !== undefined}
 			onChooseTopicForm={onChooseTopicForm}
 			onChooseChat={handleChooseChat}
+			onChooseInspection={onChooseInspection}
 			onClose={onClose}
 			elements={TOPIC_EDITOR_CHOICE_ELEMENTS}
 		/>
@@ -42,28 +54,44 @@ export function TopicEditorChoiceSheet({
 }
 
 /**
- * The New Topic choice first, then the create form if the user picks it.
+ * The New Topic choice first, then the create form or the new inspection dialog if the user picks one. Only a user who
+ * may create an inspection Topic sees the inspection choice, and the app offers no purchase for it.
  */
 export function NewTopicDialog({
 	initialTeam,
 	onClose,
 	onTopicSaved,
-}: Pick<ComponentProps<typeof EditTopicModal>, "initialTeam" | "onClose" | "onTopicSaved">) {
-	const [isFormChosen, setIsFormChosen] = useState(false)
-	if (isFormChosen) {
+}: Pick<ComponentProps<typeof EditTopicModal>, "initialTeam" | "onClose"> & {
+	onTopicSaved: (topicId: string) => void | Promise<void>
+}) {
+	// the session's gate and the dialog chosen
+	const { data: session } = authClient().useSession()
+	const [chosenDialog, setChosenDialog] = useState<"form" | "inspection" | null>(null)
+	if (chosenDialog === "form") {
 		return <EditTopicModal initialTeam={initialTeam} onClose={onClose} onTopicSaved={onTopicSaved} />
+	}
+	if (chosenDialog === "inspection") {
+		return (
+			<NewInspectionDialog
+				initialTeam={initialTeam}
+				onClose={onClose}
+				onCreated={(topicId) => void onTopicSaved(topicId)}
+			/>
+		)
 	}
 	return (
 		<TopicEditorChoiceSheet
 			initialTeam={initialTeam}
-			onChooseTopicForm={() => setIsFormChosen(true)}
+			onChooseTopicForm={() => setChosenDialog("form")}
+			onChooseInspection={canSessionCreateInspection(session?.user) ? () => setChosenDialog("inspection") : undefined}
 			onClose={onClose}
 		/>
 	)
 }
 
 /**
- * The Edit topic choice first, then the edit form if the user picks it.
+ * The Edit topic choice first, then the edit form if the user picks it. An inspection Topic has no private chat, so its
+ * edit opens the form at once.
  */
 export function EditTopicDialog({
 	topic,
@@ -73,7 +101,7 @@ export function EditTopicDialog({
 }: Required<Pick<ComponentProps<typeof EditTopicModal>, "topic" | "onClose" | "onTopicSaved">> &
 	Pick<ComponentProps<typeof EditTopicModal>, "onTopicImageChanged">) {
 	const [isFormChosen, setIsFormChosen] = useState(false)
-	if (isFormChosen) {
+	if (isFormChosen || isInspectionTopic(topic)) {
 		return (
 			<EditTopicModal
 				topic={topic}
@@ -86,17 +114,28 @@ export function EditTopicDialog({
 	return <TopicEditorChoiceSheet topicId={topic.id} onChooseTopicForm={() => setIsFormChosen(true)} onClose={onClose} />
 }
 
-// the bottom sheet in place of the web's dialog, with Carl's choice on top as on a phone's web page
+// the bottom sheet in place of the web's dialog, with Carl's choice on top as on a phone's web page, each button in its
+// own row and the inspection button with its full name. the description is in the Brews News recap's note style,
+// written out a word at a time as the recap is
 const TOPIC_EDITOR_CHOICE_ELEMENTS: TopicEditorChoiceElements = {
 	Frame: ({ title, description, onClose, children }) => (
 		<Sheet title={title} onClose={onClose}>
-			<Text className="text-sm text-muted-foreground">{description}</Text>
-			<View className="mt-4 flex-col-reverse gap-2">{children}</View>
+			<Text accessibilityLabel={description} className={cn(NOTE_TEXT_CLASS, "font-normal")}>
+				<WordByWordText isInline>{description}</WordByWordText>
+			</Text>
+			<View className="mt-4 gap-2">{children}</View>
 		</Sheet>
 	),
+	ChoiceRow: ({ children }) => <View className="flex-col-reverse gap-2">{children}</View>,
 	FormButton: ({ label, onPress }) => (
 		<Button variant="outline" accessibilityLabel={label} onPress={onPress}>
 			<Text>{label}</Text>
+		</Button>
+	),
+	InspectionButton: ({ ownRowLabel, onPress }) => (
+		<Button variant="outline" accessibilityLabel={ownRowLabel} onPress={onPress}>
+			<Icon as={InspectionIcon} className="size-5 w-7.5" />
+			<Text>{ownRowLabel}</Text>
 		</Button>
 	),
 	ChatButton: ({ label, onPress }) => (

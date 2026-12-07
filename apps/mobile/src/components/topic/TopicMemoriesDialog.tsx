@@ -1,7 +1,7 @@
 import { authClient } from "@carlnotes/client/authClient"
 import {
-	JOURNAL_BUTTON_ICON,
-	JOURNAL_BUTTON_LABEL,
+	JOURNAL_COPY,
+	type JournalCopy,
 	TopicMemoriesDialog as SharedTopicMemoriesDialog,
 	toScanHistoryCounts,
 	toTopicMemoriesTitle,
@@ -22,9 +22,11 @@ type TopicMemoriesDialogProps = {
 	canRateTopicMemories?: boolean
 	onTopicMemoryRemoved?: () => void
 	client?: TopicMemoriesClient
+	// the Journal's words, or the Binder's on an inspection Topic
+	copy?: JournalCopy
 }
 
-/** Opens the shared Journal in the native focus-restoring Sheet. */
+/** Opens the shared Journal or Binder in the native focus-restoring Sheet. */
 export function TopicMemoriesDialog({
 	topicId,
 	entryCount,
@@ -32,33 +34,38 @@ export function TopicMemoriesDialog({
 	canRateTopicMemories,
 	onTopicMemoryRemoved,
 	client,
+	copy = JOURNAL_COPY,
 }: TopicMemoriesDialogProps) {
-	// the Sheet returns focus to the independent Journal control when it closes
+	// the Sheet returns focus to the independent Journal or Binder control when it closes
 	const { data: session } = authClient().useSession()
 	const userId = session?.user.id ?? null
 	const [isOpen, setIsOpen] = useState(false)
 	const triggerRef = useRef<ComponentRef<typeof Pressable>>(null)
 	return (
 		<>
-			{/* The count and Journal sit beside the accordion trigger. */}
+			{/* The count and the Journal or Binder sit beside the accordion trigger. */}
 			<View className="max-w-[60%] shrink flex-row flex-wrap items-center justify-end gap-2 sm:max-w-none">
 				<Text className="shrink text-right text-sm text-muted-foreground">
-					{toScanHistoryCounts(entryCount, topicMemoryCount)}
+					{toScanHistoryCounts(entryCount, topicMemoryCount, copy)}
 				</Text>
 				<Button
 					ref={triggerRef}
 					variant="outline"
 					className={PLAIN_PAGE_BUTTON_CLASS}
-					accessibilityLabel={JOURNAL_BUTTON_LABEL}
+					accessibilityLabel={copy.buttonLabel}
 					accessibilityState={{ expanded: isOpen }}
 					onPress={() => setIsOpen(true)}
 				>
-					<Text>{JOURNAL_BUTTON_ICON}</Text>
-					<Text className={PLAIN_PAGE_BUTTON_TEXT_CLASS}>{JOURNAL_BUTTON_LABEL}</Text>
+					<Text>{copy.buttonIcon}</Text>
+					<Text className={PLAIN_PAGE_BUTTON_TEXT_CLASS}>{copy.buttonLabel}</Text>
 				</Button>
 			</View>
 			{isOpen && (
-				<Sheet title={toTopicMemoriesTitle(topicMemoryCount)} triggerRef={triggerRef} onClose={() => setIsOpen(false)}>
+				<Sheet
+					title={toTopicMemoriesTitle(topicMemoryCount, copy)}
+					triggerRef={triggerRef}
+					onClose={() => setIsOpen(false)}
+				>
 					<SharedTopicMemoriesDialog
 						key={`${topicId}:${userId ?? ""}`}
 						topicId={topicId}
@@ -67,6 +74,7 @@ export function TopicMemoriesDialog({
 						canRateTopicMemories={canRateTopicMemories}
 						onTopicMemoryRemoved={onTopicMemoryRemoved}
 						client={client}
+						copy={copy}
 					/>
 				</Sheet>
 			)}

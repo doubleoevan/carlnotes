@@ -8,9 +8,9 @@ import { toAfterSocialCursorFilter, toCommentPermissions, toSocialCursor } from 
 import { toRowCommentTarget, toRowSocialTarget, toSocialTargetValues } from "./socialTargetColumns"
 import { loadSocialTarget, resolveSocialTarget } from "./socialTargets"
 
-// a public and a private Topic's gate columns and name, as a social target read selects them
-const PUBLIC_TOPIC_ROW = ["topic-1", "owner-1", "public", null, "Coffee Roasting"]
-const PRIVATE_TOPIC_ROW = ["topic-2", "owner-1", "private", null, "Private Notes"]
+// a public and a private Topic's gate columns, name, and inspection kind, as a social target read selects them
+const PUBLIC_TOPIC_ROW = ["topic-1", "owner-1", "public", null, "Coffee Roasting", null]
+const PRIVATE_TOPIC_ROW = ["topic-2", "owner-1", "private", null, "Private Notes", null]
 
 // put the connection pool back after each test
 afterEach(() => {
@@ -21,7 +21,14 @@ test("a Topic resolves to its own page and name", async () => {
 	stubConnectionPool(({ text }) => (text.includes('from "topics"') ? [PUBLIC_TOPIC_ROW] : []))
 	expect(await loadSocialTarget({ kind: "topic", id: "topic-1" })).toEqual({
 		commentTarget: { kind: "topic", id: "topic-1" },
-		topic: { id: "topic-1", ownerId: "owner-1", visibility: "public", teamId: null, name: "Coffee Roasting" },
+		topic: {
+			id: "topic-1",
+			ownerId: "owner-1",
+			visibility: "public",
+			teamId: null,
+			name: "Coffee Roasting",
+			inspectionKind: null,
+		},
 		path: "/topics/topic-1/coffee-roasting",
 		label: "Coffee Roasting",
 	})
@@ -73,7 +80,14 @@ test("a published Topic Post resolves to its own page, and a draft and a missing
 	const sentQueries = stubConnectionPool(() => [[...PUBLIC_TOPIC_ROW, "Light Roasts, Ranked"]])
 	expect(await loadSocialTarget({ kind: "post", id: "post-1" })).toEqual({
 		commentTarget: { kind: "post", id: "post-1" },
-		topic: { id: "topic-1", ownerId: "owner-1", visibility: "public", teamId: null, name: "Coffee Roasting" },
+		topic: {
+			id: "topic-1",
+			ownerId: "owner-1",
+			visibility: "public",
+			teamId: null,
+			name: "Coffee Roasting",
+			inspectionKind: null,
+		},
 		path: "/topics/topic-1/coffee-roasting/posts/post-1/light-roasts-ranked",
 		label: "Light Roasts, Ranked",
 	})

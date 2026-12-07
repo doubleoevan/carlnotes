@@ -18,9 +18,9 @@ import { cacheJson } from "@carlnotes/db/redis"
 import { podcastEpisodes, topicVideos } from "@carlnotes/db/schema/podcast"
 import { topicPosts } from "@carlnotes/db/schema/topicPosts"
 import { topics } from "@carlnotes/db/schema/topics"
+import { HOME_CARD_IDS_KEY } from "@carlnotes/db/topicFeedCaches"
 import { and, asc, desc, eq, gte, isNotNull, isNull, type SQL, sql } from "drizzle-orm"
 import type { AnyPgColumn } from "drizzle-orm/pg-core"
-import { HOME_CARD_IDS_KEY } from "../topic/feedCaches"
 
 // how long every replica serves the same ids before one reads them again
 const HOME_CARD_IDS_TTL_MS = 60_000

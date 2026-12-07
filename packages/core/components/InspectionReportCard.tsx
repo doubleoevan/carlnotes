@@ -1,0 +1,192 @@
+// an inspection Topic's report card in each app's dialog and in its info popup: the overall row with its score, its
+// trend with a green up or red down arrow, its open issues, the issues the inspection confirmed fixed, and the
+// dismissed issues, then a row for each subject with its score and its open issues by severity, whose link in the
+// dialog shows the subject's issues in the issues list. a reader who may read Fix Prompts gets Fix all on the overall
+// row and Fix on each subject row with open issues, and anyone else sees the rows alone
+
+import {
+	type InspectionReportCard as InspectionReportCardFields,
+	toOpenCount,
+} from "@carlnotes/contracts/inspectionReportCards"
+import { actionableInspectionFindingStatuses, type InspectionSubject } from "@carlnotes/contracts/inspections"
+import type { ComponentType, ReactNode } from "react"
+import { useInspectionReportCard } from "../hooks/useInspectionReportCard"
+import {
+	INSPECTION_REPORT_CARD_COPY,
+	type InspectionScoreTrend,
+	toInspectionScoreText,
+	toInspectionScoreTrend,
+	toInspectionSubject,
+	toInspectionSubjectName,
+	toOverallLine,
+	toSeverityCountsLine,
+} from "../lib/inspectionReportCard"
+import type { FixPromptExportScope } from "./FixPromptButton"
+
+// the Topic a report card grades: its id, and its name for the export's file
+type ReportCardTopic = { id: string; name: string }
+
+// what the report card shows and does: the report card the read returned, whether the reader may export its issues
+// with Fix all, and the call that shows one subject's issues in the issues list under it
+export type InspectionReportCardProps = {
+	reportCard: InspectionReportCardFields
+	canFixAll: boolean
+	onOpenSubject: (subject: InspectionSubject) => void
+}
+
+// each app's dialog frame, row, link that shows a subject's issues, and Fix all, the export button under its label
+export type InspectionReportCardElements = {
+	Frame: ComponentType<{ title: string; description: string; onClose: () => void; children: ReactNode }>
+	// one row: its score as a percent, its name, the line under its name after the overall row's trend with its green up
+	// or red down arrow, and the row's Fix all at its right. the overall row is set apart from the subjects' rows
+	Row: ComponentType<{
+		score: string
+		name: string
+		trend?: InspectionScoreTrend | null
+		line: ReactNode
+		action?: ReactNode
+		isOverall?: boolean
+	}>
+	Link: ComponentType<{ label: string; children: string; onOpen: () => void }>
+	FixAll: ComponentType<FixPromptExportScope & { topicId: string; topicName: string; label: string }>
+}
+
+// the rows' elements: each row, the link that shows a subject's issues, and Fix all
+type InspectionReportCardRowsElements = Pick<InspectionReportCardElements, "Row" | "Link" | "FixAll">
+
+// the info popup's elements: its labeled section around the report card, and the rows' elements
+export type InspectionReportCardInfoElements = InspectionReportCardRowsElements & {
+	Section: ComponentType<{ label: string; children: ReactNode }>
+}
+
+/**
+ * The report card dialog. A subject link shows that subject's issues in the issues list and closes the dialog.
+ */
+export function InspectionReportCardDialog({
+	onOpenSubject,
+	onClose,
+	elements,
+	...rowsProps
+}: InspectionReportCardProps & {
+	topic: ReportCardTopic
+	onClose: () => void
+	elements: InspectionReportCardElements
+}) {
+	// show the subject's issues under the closed dialog
+	const handleOpenSubject = (subject: InspectionSubject): void => {
+		onOpenSubject(subject)
+		onClose()
+	}
+	const { Frame } = elements
+	const { title, description } = INSPECTION_REPORT_CARD_COPY
+	return (
+		<Frame title={title} description={description} onClose={onClose}>
+			<InspectionReportCardRows {...rowsProps} onOpenSubject={handleOpenSubject} elements={elements} />
+		</Frame>
+	)
+}
+
+/**
+ * An inspection Topic's report card in its info popup, under the report card's title, read once the popup opens. The
+ * popup has no issues list, so a subject's open issues read as text. It shows nothing until the read holds a report
+ * card.
+ */
+export function InspectionReportCardInfo({
+	topic,
+	reloadKey,
+	elements: { Section, ...rowsElements },
+}: {
+	topic: ReportCardTopic
+	reloadKey: string
+	elements: InspectionReportCardInfoElements
+}) {
+	const reportCardResponse = useInspectionReportCard({ topicId: topic.id, reloadKey })
+	if (!reportCardResponse?.reportCard) {
+		return null
+	}
+	return (
+		<Section label={INSPECTION_REPORT_CARD_COPY.title}>
+			<InspectionReportCardRows
+				topic={topic}
+				reportCard={reportCardResponse.reportCard}
+				canFixAll={reportCardResponse.canFixAll}
+				elements={rowsElements}
+			/>
+		</Section>
+	)
+}
+
+/**
+ * The overall row, then a row for each subject this release knows, in the kind's order, each with Fix all for a reader
+ * who may use it while the row has open issues. A subject's open issues link to them if a call shows them.
+ */
+export function InspectionReportCardRows({
+	topic,
+	reportCard,
+	canFixAll,
+	onOpenSubject,
+	elements: { Row, Link, FixAll },
+}: {
+	topic: ReportCardTopic
+	reportCard: InspectionReportCardFields
+	canFixAll: boolean
+	onOpenSubject?: (subject: InspectionSubject) => void
+	elements: InspectionReportCardRowsElements
+}) {
+	// Fix all of the open and reopened issues the report card counts, which the latest Inspection read, in severity order,
+	// for a row with open issues and a reader who may use it, reading Fix all on the overall row and Fix on a subject's
+	const renderFixAll = (openCount: number, subject?: InspectionSubject): ReactNode =>
+		canFixAll &&
+		openCount > 0 && (
+			<FixAll
+				topicId={topic.id}
+				topicName={topic.name}
+				label={subject ? INSPECTION_REPORT_CARD_COPY.fixSubjectLabel : INSPECTION_REPORT_CARD_COPY.fixAllLabel}
+				statuses={actionableInspectionFindingStatuses}
+				subject={subject}
+				order="severity"
+				isInspected
+			/>
+		)
+	return (
+		<>
+			<Row
+				score={toInspectionScoreText(reportCard.score)}
+				name={INSPECTION_REPORT_CARD_COPY.overallName}
+				trend={toInspectionScoreTrend(reportCard.scoreChange)}
+				line={toOverallLine(reportCard)}
+				action={renderFixAll(reportCard.openCount)}
+				isOverall
+			/>
+			{reportCard.subjects.map((subjectRow) => {
+				// a subject this release does not know shows no row
+				const subject = toInspectionSubject(subjectRow.subject)
+				if (!subject) {
+					return null
+				}
+
+				// the open issues by severity, a link to them if there are any and a call shows them
+				const severityLine = toSeverityCountsLine(subjectRow.severityCounts)
+				const openCount = toOpenCount(subjectRow.severityCounts)
+				const subjectName = toInspectionSubjectName(subject)
+				return (
+					<Row
+						key={subject}
+						score={toInspectionScoreText(subjectRow.score)}
+						name={subjectName}
+						line={
+							openCount > 0 && onOpenSubject ? (
+								<Link label={`Open the ${subjectName.toLowerCase()} issues`} onOpen={() => onOpenSubject(subject)}>
+									{severityLine}
+								</Link>
+							) : (
+								severityLine
+							)
+						}
+						action={renderFixAll(openCount, subject)}
+					/>
+				)
+			})}
+		</>
+	)
+}

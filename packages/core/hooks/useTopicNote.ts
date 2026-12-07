@@ -1,6 +1,10 @@
+import { authClient } from "@carlnotes/client/authClient"
 import { fetchTopicPage, type TopicPageResult } from "@carlnotes/client/topicClient"
-import type { TopicResponse } from "@carlnotes/contracts/topics"
+import type { TopicDetails, TopicResponse } from "@carlnotes/contracts/topics"
 import { useQuery } from "@tanstack/react-query"
+import { isInspectionTopic } from "../lib/inspectionTopicPage"
+
+export const TOPIC_NOTE_UNAVAILABLE_TEXT = "Carl couldn't open this topic's note."
 
 // how long a reopened note reuses its Topic without another read
 const TOPIC_NOTE_STALE_MS = 60_000
@@ -29,4 +33,18 @@ export function useTopicNote({ topicId, userId, isOpen }: UseTopicNoteOptions): 
 		topic: topicPage?.status === "visible" ? topicPage.topic : null,
 		isUnavailable: topicPageQuery.isError || (topicPage !== undefined && topicPage.status !== "visible"),
 	}
+}
+
+/** A mounted inspection popup needs the page's repository, commit, and viewer-specific fields. */
+export function useTopicPopup(topic: TopicDetails): { topic: TopicDetails | null; isUnavailable: boolean } {
+	// Only the feed's inspection rows lack the page read. A page already has its full response.
+	const needsPage = isInspectionTopic(topic) && !("scans" in topic)
+	const { data: session, isPending } = authClient().useSession()
+	const note = useTopicNote({ topicId: topic.id, userId: session?.user.id ?? null, isOpen: needsPage && !isPending })
+
+	// Wait for the viewer before using a cached visitor response.
+	if (!needsPage) {
+		return { topic, isUnavailable: false }
+	}
+	return isPending ? { topic: null, isUnavailable: false } : note
 }

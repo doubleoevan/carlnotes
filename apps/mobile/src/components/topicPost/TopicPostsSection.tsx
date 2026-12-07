@@ -66,8 +66,15 @@ export function TopicPostsSection({
 	topicId,
 	topicPosts,
 	canPublish,
+	title,
+	emptyText,
 	serverPages,
-}: TopicPostsResponse & { topicId: string; serverPages?: ServerCardPages<TopicPostCardFields> }) {
+}: TopicPostsResponse & {
+	topicId: string
+	title?: string
+	emptyText?: string
+	serverPages?: ServerCardPages<TopicPostCardFields>
+}) {
 	const [isCreating, setIsCreating] = useState(false)
 
 	// create the draft, then open its screen, which shows its author the editor
@@ -85,6 +92,8 @@ export function TopicPostsSection({
 		<SharedTopicPostsSection
 			topicPosts={topicPosts}
 			canPublish={canPublish}
+			title={title}
+			emptyText={emptyText}
 			isCreating={isCreating}
 			onNewPost={() => void handleNewPost()}
 			serverPages={serverPages}

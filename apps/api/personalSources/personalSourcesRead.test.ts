@@ -14,8 +14,8 @@ import { personalSourcesRoute } from "./personalSourcesRoute"
 let restoreEnvSettings: () => void
 const receivedAt = "2026-11-02T12:30:00.000Z"
 beforeEach(() => {
-	restoreEnvSettings = saveEnvSettings(["CHAT_TEXT_KEY", "PERSONAL_SOURCES_RECEIVING_ENABLED"])
-	Bun.env.CHAT_TEXT_KEY = Buffer.alloc(32, 7).toString("base64")
+	restoreEnvSettings = saveEnvSettings(["ENCRYPTION_KEYS", "PERSONAL_SOURCES_RECEIVING_ENABLED"])
+	Bun.env.ENCRYPTION_KEYS = `1:${Buffer.alloc(32, 7).toString("base64")}`
 })
 afterEach(() => {
 	restoreConnectionPool()

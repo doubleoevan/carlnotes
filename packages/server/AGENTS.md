@@ -12,6 +12,9 @@ These switches stop new content only. Reads, deletions, revocation, expiry, and 
 every private chat, `new-topic` for the new-topic chat alone, or `off` for none, and anything else throws.
 `isSuggestedReplyOn` answers for one chat. `apps/api/index.ts` reads the setting at start.
 
+`githubPublicSettings.ts` reads `GITHUB_PUBLIC_TOKEN`, the GitHub token granted no permission that the pipeline's
+repository reader sends: `readGitHubPublicToken` returns it trimmed, or null if it is unset or empty.
+
 `@carlnotes/server`, the server-only part of what every server module shares: everything that reads `Bun.env`, a Node
 built-in, or a server SDK, and the package every server package imports. `@carlnotes/db`, `emails`, `models`, and
 `pipeline`, `apps/api`, and `apps/worker` import it; it imports `@carlnotes/contracts`, `@sentry/bun`, and
@@ -85,7 +88,8 @@ attempt again after a fixed wait, or after one chosen from the failure, which ca
 the worker's first Temporal connection, a podcast episode's publish, a film's images, the podcast episode smoke's
 chapters, and the model call runner in `@carlnotes/models/modelCallRetry`. Every fetch of a user-supplied url goes
 through `fetchPublicUrl` (`publicFetch.ts`), which re-checks each redirect hop against the internal-address rule, with
-`readLimitedBody` bounding reads. A fetch that a server responds to with an error status throws `FetchStatusError`,
+`readLimitedBody` bounding reads. With `redirect: "manual"` it returns the first response, a redirect included, for a
+caller that follows redirects itself, as the GitHub repository reader does. A fetch that a server responds to with an error status throws `FetchStatusError`,
 `isHostRejection` says whether a failure is the host rejecting the request (a 4xx or an oversized body) instead of a
 fault, and `isRetryableFetchFailure` says whether a failure is worth a retry: a timeout, an abort, a 429, or a 5xx.
 
@@ -99,9 +103,14 @@ is worth sending again (a 429, a 5xx, or no response). The SDK retries a 429 its
   the database.
 - Tests: `bun test packages/server`.
 
-`privateText.ts` encrypts and authenticates private text in the existing `enc1:` AES-256-GCM format. Personal sources storage
-requires `CHAT_TEXT_KEY` in every environment: 32 random bytes encoded as base64. Keep that key when deploying or
-restoring encrypted rows. Chat's compatibility wrapper retains its keyless-development behavior. Literal network
+`encryptionKeys.ts` reads the key ring from `ENCRYPTION_KEYS`: comma-separated `<keyId>:<base64>` entries of 32 bytes
+each, the first one encrypting and every one decrypting. `privateText.ts` encrypts and authenticates private text with
+AES-256-GCM as `enc2:<keyId>:` and then the base64 nonce, tag, and ciphertext, with the marker as additional data, and
+reads an `enc1:` value from before key ids under key `1`. `privateBytes.ts` writes the same framing as raw bytes for
+stored objects and Temporal payloads, and returns bytes without a marker as they are. Every private write fails without
+a ring, and a process with `CHAT_TEXT_KEY` but no `ENCRYPTION_KEYS` fails and says to move that key in as key `1`. Keep
+every key that encrypted a stored row, object, or backup in the ring. Chat's compatibility wrapper retains its
+keyless-development behavior. `scripts/testPreload.ts` gives every `bun test` run a test ring. Literal network
 address classification lives in `@carlnotes/contracts/networkAddress`; `publicFetch.ts` still pins DNS and redirects.
 
 `monitoringRedaction.ts` re-exports the universal redaction from contracts. `withRequestTelemetry` puts device descriptions on a request-specific Sentry isolation scope when monitoring is enabled, including unsampled errors. Concurrent requests retain separate tags.

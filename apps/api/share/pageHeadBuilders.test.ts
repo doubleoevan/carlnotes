@@ -22,6 +22,7 @@ const TOPIC_PREVIEW: TopicPreview = {
 	ownerUsername: "carl",
 	ownerAvatar: null,
 	keptCount: 4,
+	inspectionKind: null,
 	sourceCount: 2,
 	imageHash: null,
 	description: "What agents are shipping this week.",
@@ -174,12 +175,45 @@ test("toTopicPageHead leaves a public topic with too few findings unindexed", ()
 	expect(head.cardUrl).toBe("https://carlnotes.com/topics/t1/agents")
 })
 
+// a public inspection Topic holds no Findings, so its page is indexed once it has a published podcast episode
+test("toTopicPageHead indexes a public inspection Topic once it has a published podcast episode", () => {
+	// the inspection Topic before its first podcast episode publishes, and after
+	const topicPreview = { ...TOPIC_PREVIEW, keptCount: 0, inspectionKind: "performance" as const }
+	const beforeHead = toTopicPageHead({ topicPreview, appUrl: "https://carlnotes.com", jsonLd: null })
+	const afterHead = toTopicPageHead({
+		topicPreview,
+		appUrl: "https://carlnotes.com",
+		jsonLd: null,
+		podcastFeedUrl: "https://carlnotes.com/topics/t1/podcast.xml",
+	})
+
+	// before, no index and no canonical url, with its card and its feed kept. after, indexed at its canonical url
+	expect([beforeHead.isIndexed, beforeHead.canonicalUrl]).toEqual([false, null])
+	expect([beforeHead.cardUrl, beforeHead.feedUrl]).toEqual([
+		"https://carlnotes.com/topics/t1/agents",
+		"https://carlnotes.com/topics/t1/feed.xml",
+	])
+	expect([afterHead.isIndexed, afterHead.canonicalUrl]).toEqual([true, "https://carlnotes.com/topics/t1/agents"])
+})
+
+// a published podcast episode never shows a topic that runs Scans, which still needs the Finding minimum
+test("toTopicPageHead leaves a public topic below the minimum unindexed whatever podcast episode it has", () => {
+	const head = toTopicPageHead({
+		topicPreview: { ...TOPIC_PREVIEW, keptCount: 2 },
+		appUrl: "https://carlnotes.com",
+		jsonLd: null,
+		podcastFeedUrl: "https://carlnotes.com/topics/t1/podcast.xml",
+	})
+	expect([head.isIndexed, head.canonicalUrl]).toEqual([false, null])
+})
+
 // a published podcast episode of the public topic, as the episode page's head reads it
 const PODCAST_EPISODE_ROW = {
 	id: "episode-1",
 	topicId: "t1",
 	scanId: "scan-1",
 	status: "published" as const,
+	kind: "scan" as const,
 	title: "Agents ship, and the evals follow",
 	description: "What shipped this week and why the evals matter.",
 	season: 2026,
@@ -265,4 +299,15 @@ test("toPodcastEpisodePageHead leaves an episode of a topic that is not yet show
 	})
 	expect(head.isIndexed).toBe(false)
 	expect(head.canonicalUrl).toBeNull()
+})
+
+// a published podcast episode of a public inspection Topic shows the Topic, so the episode's page is indexed
+test("toPodcastEpisodePageHead indexes an episode of a public inspection Topic", () => {
+	const head = toPodcastEpisodePageHead({
+		topicPreview: { ...TOPIC_PREVIEW, keptCount: 0, inspectionKind: "performance" },
+		podcastEpisodeRow: PODCAST_EPISODE_ROW,
+		appUrl: "https://carlnotes.com",
+	})
+	expect(head.isIndexed).toBe(true)
+	expect(head.canonicalUrl).not.toBeNull()
 })

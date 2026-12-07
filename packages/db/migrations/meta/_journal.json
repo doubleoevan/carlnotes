@@ -1387,6 +1387,48 @@
       "when": 1796259718860,
       "tag": "0197_real_supreme_intelligence",
       "breakpoints": true
+    },
+    {
+      "idx": 198,
+      "version": "7",
+      "when": 1796345470022,
+      "tag": "0198_deep_menace",
+      "breakpoints": true
+    },
+    {
+      "idx": 199,
+      "version": "7",
+      "when": 1796347244588,
+      "tag": "0199_odd_mentallo",
+      "breakpoints": true
+    },
+    {
+      "idx": 200,
+      "version": "7",
+      "when": 1796355511545,
+      "tag": "0200_dashing_steel_serpent",
+      "breakpoints": true
+    },
+    {
+      "idx": 201,
+      "version": "7",
+      "when": 1796675443830,
+      "tag": "0201_complete_inspection_schema",
+      "breakpoints": true
+    },
+    {
+      "idx": 202,
+      "version": "7",
+      "when": 1796675459727,
+      "tag": "0202_right_size_fix_models",
+      "breakpoints": true
+    },
+    {
+      "idx": 203,
+      "version": "7",
+      "when": 1796680683366,
+      "tag": "0203_inspection_reasoning_effort",
+      "breakpoints": true
     }
   ]
 }

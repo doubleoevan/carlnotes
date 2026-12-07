@@ -205,10 +205,10 @@ podcast episode takes three and a full one five, those with the most reactions f
 ![Carl and Vienna in a podcast episode's transcript: Carl reads hotcup's hot take, Vienna answers it, and Carl reads
 Bookish-Postscript's reply](../../../assets/screenshots/hot-takes-on-coffee-break.png)
 
-## Coffee Break Discussions
+## Coffee Break Recaps
 
 Carl and Vienna also record a short talk about each [Open Mic post](/docs/feed/open-mic/), called a Coffee Break
-Discussion. It plays from the post's page in this same player. It is not an episode of the podcast, so it has no
+Recap. It plays from the post's page in this same player. It is not an episode of the podcast, so it has no
 chapters, and it does not appear in a podcast app's feed.
 
 ## Subscribe in a podcast app

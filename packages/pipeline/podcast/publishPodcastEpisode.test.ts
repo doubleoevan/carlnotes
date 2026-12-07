@@ -1,9 +1,16 @@
 // publish tests: a recording publishes only while its row still reads recording. a row that failed before the publish
 // read it, or between that read and the save, publishes nothing and keeps no audio. a row that an overlapping attempt
 // published keeps its audio. a publish and a failure clear the Topic's scan status copy, and a publish clears its
-// visitor pages
+// visitor pages. a Scan's podcast episode stores its vector, and an inspection's stores none
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
-import { restoreConnectionPool, type SentQuery, stubConnectionPool, toTableRow } from "@carlnotes/db/connectionPoolStub"
+import {
+	restoreConnectionPool,
+	type SentQuery,
+	stubConnectionPool,
+	toPlainSentValue,
+	toStoredJson,
+	toTableRow,
+} from "@carlnotes/db/connectionPoolStub"
 import * as podcastFeedCache from "@carlnotes/db/podcastFeedCache"
 import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import { topics } from "@carlnotes/db/schema/topics"
@@ -117,6 +124,50 @@ test("a recording row publishes through an update that names the recording statu
 	expect(deletedKeys).toEqual([store.toPodcastEpisodeChapterKey("episode-1", 0)])
 })
 
+// an inspection's visuals go to their own column, which no route returns, and the script that a read returns holds
+// none of them
+test("a publish stores the visuals apart from the script", async () => {
+	// a chapter's visuals with its code still's lines
+	spyOn(statusReadCaches, "clearStatusReads").mockResolvedValue()
+	spyOn(visitorPageCaches, "clearVisitorPagesOfTopic").mockResolvedValue()
+	const { sentQueries } = stubPublish("recording", true)
+	const visualChapter = {
+		chapterKind: "finding" as const,
+		title: "Unbounded retries",
+		inspectionFindingId: "finding-1",
+		d2Texts: ["lit slice", "plain map"],
+		highlight: { nodeNames: [], edges: [] },
+		motion: "none" as const,
+		filePath: "apps/api/billing.ts",
+		codeLines: { startLine: 10, lines: ["return retry(charge)"] },
+		fixSketch: null,
+	}
+	await publishPodcastEpisode({ ...PUBLISH_OPTIONS, inspectionVisuals: { chapters: [visualChapter] } })
+
+	// the publishing update writes the visuals to their own column, and the script without them
+	const publishUpdate = sentQueries.find((sentQuery) => sentQuery.text.startsWith('update "episodes"'))
+	expect(publishUpdate?.text).toMatch(/"inspection_visuals" = \$\d+/)
+	const plainValues = publishUpdate?.values.map(toPlainSentValue)
+	expect(plainValues).toContainEqual(SCRIPT)
+	expect(plainValues).toContainEqual({ chapters: [visualChapter] })
+})
+
+test("a Scan's podcast episode stores its vector from its chapters' resources", async () => {
+	spyOn(statusReadCaches, "clearStatusReads").mockResolvedValue()
+	spyOn(visitorPageCaches, "clearVisitorPagesOfTopic").mockResolvedValue()
+	const { sentQueries } = stubPublish("recording", true)
+	await publishPodcastEpisode(PUBLISH_OPTIONS)
+	expect(sentQueries.some(({ text }) => text.startsWith('insert into "episode_vectors"'))).toBe(true)
+})
+
+test("an inspection's podcast episode, which may narrate a private repository's code, stores no vector", async () => {
+	spyOn(statusReadCaches, "clearStatusReads").mockResolvedValue()
+	spyOn(visitorPageCaches, "clearVisitorPagesOfTopic").mockResolvedValue()
+	const { sentQueries } = stubPublish("recording", true)
+	await publishPodcastEpisode({ ...PUBLISH_OPTIONS, inspectionChapterSources: { findingUrls: {} } })
+	expect(sentQueries.some(({ text }) => text.includes('"episode_vectors"'))).toBe(false)
+})
+
 test("a late publish never writes over a failed row", async () => {
 	const { sentQueries, deletedKeys } = stubPublish("failed", false)
 	await publishPodcastEpisode(PUBLISH_OPTIONS)
@@ -154,14 +205,14 @@ test("a publish that an overlapping attempt saved first keeps the published audi
 })
 
 test("a failed podcast episode clears its Topic's scan status copy", async () => {
-	// the failing update returns the recording row's id, Topic, Scan, and script
+	// the failing update returns the recording row's id, Topic, Scan, no Inspection, and script
 	const clearStatusReadsSpy = spyOn(statusReadCaches, "clearStatusReads").mockResolvedValue()
 	spyOn(store, "deleteStoredObjects").mockResolvedValue(undefined)
 	spyOn(sharedComments, "releasePodcastEpisodeSharedComments").mockResolvedValue(undefined)
 	spyOn(monitoring, "reportError").mockImplementation(() => {})
 	spyOn(console, "error").mockImplementation(() => {})
 	stubConnectionPool(({ text }) =>
-		text.startsWith('update "episodes"') ? [["episode-1", "topic-1", "scan-1", SCRIPT]] : [],
+		text.startsWith('update "episodes"') ? [["episode-1", "topic-1", "scan-1", null, toStoredJson(SCRIPT)]] : [],
 	)
 	await failPodcastEpisode({ podcastEpisodeId: "episode-1", reason: "the speech call failed" })
 	expect(clearStatusReadsSpy).toHaveBeenCalledWith("scan", "topic-1")

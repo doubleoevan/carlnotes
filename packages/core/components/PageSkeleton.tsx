@@ -210,11 +210,10 @@ function TopicPostSkeleton({
 					<Shape className="h-3 w-56 max-w-full" />
 				</Row>
 			</Header>
-			{/* the discussion's card: the play button beside its name and its line, which wraps on a phone */}
+			{/* the discussion's card: its name and its line, which wraps on a phone, with the play button at the right */}
 			<discussionElements.Card>
-				<discussionElements.Row>
-					<Shape className="size-11 shrink-0 rounded-full" />
-					<Stack className="min-w-0 grow basis-52">
+				<discussionElements.Row isWrapping={false}>
+					<Stack className="min-w-0 shrink grow basis-52">
 						<Row className="h-[23px]">
 							<Shape className="h-4 w-48 max-w-full" />
 						</Row>
@@ -225,6 +224,7 @@ function TopicPostSkeleton({
 							<Shape className="h-3 w-24" />
 						</Row>
 					</Stack>
+					<Shape className="size-11 shrink-0 rounded-full" />
 				</discussionElements.Row>
 			</discussionElements.Card>
 			{/* the body's card */}

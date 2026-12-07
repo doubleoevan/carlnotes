@@ -31,7 +31,7 @@ export const Playing: Story = {
 // a press on the card's name opens the transcript, each turn after its speaker's name
 export const TranscriptOpen: Story = {
 	play: async ({ canvas, userEvent }) => {
-		await userEvent.click(canvas.getByRole("heading", { name: "Coffee Break Discussion" }))
+		await userEvent.click(canvas.getByRole("heading", { name: "Coffee Break Recap" }))
 		await expect(canvas.getByText(FIRST_TRANSCRIPT_LINE)).toBeVisible()
 		await expect(canvas.getAllByText("Vienna:")).toHaveLength(2)
 	},

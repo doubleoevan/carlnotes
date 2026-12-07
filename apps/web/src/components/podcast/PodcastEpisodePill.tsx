@@ -57,17 +57,24 @@ export function FindingChapterPill(props: FindingChapterPillProps) {
 }
 
 /**
- * Adapts the shared episode-number playback pill.
+ * Adapts the shared episode-number playback pill, after the film's Video pill if isVideoPillShown.
  */
 export function PodcastEpisodeNumberPill({
 	podcastEpisode,
 	className,
+	isVideoPillShown,
 }: {
 	podcastEpisode: PodcastEpisodeSummary | null
 	className?: string
+	isVideoPillShown?: boolean
 }) {
 	return podcastEpisode ? (
-		<SharedNumberPill podcastEpisode={podcastEpisode} className={className} elements={elements} />
+		<SharedNumberPill
+			podcastEpisode={podcastEpisode}
+			className={className}
+			isVideoPillShown={isVideoPillShown}
+			elements={elements}
+		/>
 	) : null
 }
 

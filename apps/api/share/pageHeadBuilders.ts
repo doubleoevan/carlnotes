@@ -19,7 +19,7 @@ import { type TopicPreview, toTopicPreviewKey } from "./topicImage"
 // the topic fields that a podcast episode page's head reads
 export type PodcastEpisodeTopicPreview = Pick<
 	TopicPreview,
-	"topicId" | "title" | "visibility" | "keptCount" | "imageHash" | "description"
+	"topicId" | "title" | "visibility" | "keptCount" | "inspectionKind" | "imageHash" | "description"
 >
 
 // what a Topic page's head is built from. jsonLd is null for a page with no structured data,
@@ -35,9 +35,10 @@ type ToTopicPageHeadOptions = {
  * A Topic page's head: its title, its card, its canonical url, its feeds, and its structured data if given.
  */
 export function toTopicPageHead({ topicPreview, appUrl, jsonLd, podcastFeedUrl }: ToTopicPageHeadOptions): PageHead {
-	// a public topic names its feed, and is indexed with a canonical url once it is shown
+	// a public topic names its feed, and is indexed with a canonical url once it is shown. the podcast feed url is set
+	// once the topic has a published podcast episode
 	const isPublicTopic = topicPreview.visibility === "public"
-	const isIndexed = isPublicTopic && topicPreview.keptCount >= MINIMUM_SHOWN_FINDINGS
+	const isIndexed = isTopicIndexed(topicPreview, Boolean(podcastFeedUrl))
 	const pageUrl = toTopicPageUrl(topicPreview, appUrl)
 	return {
 		title: toPageTitle(topicPreview.title),
@@ -70,10 +71,10 @@ export function toPodcastEpisodePageHead({
 	appUrl,
 }: ToPodcastEpisodePageHeadOptions): PageHead {
 	// the podcast episode's page path comes after its topic's page path.
-	// a public topic's episode page is indexed once the topic is shown
+	// a public topic's episode page is indexed once the topic is shown, and the topic has this published podcast episode
 	const pageUrl = `${appUrl}${toPodcastEpisodePath({ id: topicPreview.topicId, name: topicPreview.title }, podcastEpisodeRow)}`
 	const isPublicTopic = topicPreview.visibility === "public"
-	const isIndexed = isPublicTopic && topicPreview.keptCount >= MINIMUM_SHOWN_FINDINGS
+	const isIndexed = isTopicIndexed(topicPreview, true)
 
 	// the episode's title, its audio, its topic's podcast, and its card's key
 	const podcastEpisodeTitle = podcastEpisodeRow.title ?? topicPreview.title
@@ -200,6 +201,22 @@ export function toInvitePageHead(invitePreview: {
 		isIndexed: false,
 		jsonLd: null,
 	}
+}
+
+/**
+ * Whether a topic's pages are indexed: a public inspection Topic's once it has a published podcast episode, because it
+ * holds no Findings, and any other public topic's once it holds the Finding minimum.
+ */
+function isTopicIndexed(
+	topicPreview: Pick<TopicPreview, "visibility" | "inspectionKind" | "keptCount">,
+	hasPublishedPodcastEpisode: boolean,
+): boolean {
+	if (topicPreview.visibility !== "public") {
+		return false
+	}
+	return topicPreview.inspectionKind === null
+		? topicPreview.keptCount >= MINIMUM_SHOWN_FINDINGS
+		: hasPublishedPodcastEpisode
 }
 
 // a Topic page's url, with the topic's slug

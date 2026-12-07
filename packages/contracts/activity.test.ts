@@ -8,6 +8,7 @@ const activityFixture: ActivityResponse = {
 	scanSpendCents: 120,
 	chatSpendCents: 30,
 	podcastEpisodeSpendCents: 0,
+	inspectionSpendCents: 0,
 	budgetCents: 1000,
 	monthlyBudgetCutoffs: [{ kind: "spokenQuestions", budgetShare: 0.5 }],
 	topics: [

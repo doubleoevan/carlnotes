@@ -1,12 +1,14 @@
-// the status reads a page's poll sends: a film's, a Topic Post Discussion's, and a Topic's latest Scan's. each loads
-// one subject's row through its status copy and returns its status alone. a public subject's status goes to anyone,
-// and any other passes the access check of the page that shows it
+// the status reads a page's poll sends: a film's, a Topic Post Discussion's, a Topic's latest Scan's, and an inspection
+// Topic's latest Inspection's. each loads one subject's row through its status copy and returns its status alone. a
+// public subject's status goes to anyone, and any other passes the access check of the page that shows it
 import type {
+	TopicInspectionStatusRead,
 	TopicPostDiscussionStatusRead,
 	TopicScanStatusRead,
 	TopicVideoStatusRead,
 } from "@carlnotes/contracts/statusReads"
 import { db } from "@carlnotes/db"
+import { inspections } from "@carlnotes/db/schema/inspections"
 import { podcastEpisodes, topicVideos } from "@carlnotes/db/schema/podcast"
 import { scans } from "@carlnotes/db/schema/scans"
 import { topicPostDiscussions, topicPosts } from "@carlnotes/db/schema/topicPosts"
@@ -168,4 +170,47 @@ async function loadTopicScanStatusRow(topicId: string) {
 			.limit(1),
 	])
 	return topic ? { topic, scan: scan ?? null, podcastEpisodeStatus: podcastEpisode?.status ?? null } : null
+}
+
+/**
+ * Returns an inspection Topic's latest Inspection with the stage it reached for a caller who may view the Topic, or
+ * null for a Topic with no Inspection.
+ */
+export async function loadTopicInspectionStatusRead({
+	userId,
+	subjectId: topicId,
+}: LoadStatusReadOptions): Promise<StatusReadResult<TopicInspectionStatusRead> | null> {
+	// the Topic's access columns and its latest Inspection, from the status copy
+	const statusRow = await readStatusRead({
+		statusKind: "inspection",
+		subjectId: topicId,
+		load: () => loadTopicInspectionStatusRow(topicId),
+	})
+	if (!statusRow?.inspection) {
+		return null
+	}
+
+	// a public Topic's status goes to anyone, and any other to a caller who may view the Topic
+	const isPublic = statusRow.topic.visibility === "public"
+	if (!(isPublic || (await isAllowed(userId, "topic:view", statusRow.topic)))) {
+		return null
+	}
+	return { statusRead: statusRow.inspection, isPublic }
+}
+
+// a Topic's access columns and its latest Inspection's status and stage, null before its first, or null for a Topic
+// that does not exist
+// biome-ignore lint/nursery/useExplicitReturnType: the row's type is the reads' generated types
+async function loadTopicInspectionStatusRow(topicId: string) {
+	const [[topic], [inspection]] = await Promise.all([
+		// the Topic's access columns, then its latest Inspection
+		db.select(gatedTopicColumns).from(topics).where(eq(topics.id, topicId)),
+		db
+			.select({ status: inspections.status, stage: inspections.stage })
+			.from(inspections)
+			.where(eq(inspections.topicId, topicId))
+			.orderBy(desc(inspections.startedAt))
+			.limit(1),
+	])
+	return topic ? { topic, inspection: inspection ?? null } : null
 }

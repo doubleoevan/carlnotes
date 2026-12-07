@@ -1,6 +1,6 @@
 // the stored episode, chapter and file operations used by film render tests
 import { spyOn } from "bun:test"
-import { type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import { type SentQuery, stubConnectionPool, toStoredJson, toStoredText } from "@carlnotes/db/connectionPoolStub"
 import * as podcastFeedCache from "@carlnotes/db/podcastFeedCache"
 import * as storage from "@carlnotes/db/store"
 import * as ffmpeg from "@carlnotes/models/ffmpeg"
@@ -14,8 +14,8 @@ import * as videoHotTakes from "./videoHotTakes"
 import * as videoImageParts from "./videoImageParts"
 import * as videoParts from "./videoParts"
 
-// a published podcast episode with its audio and a script, in the column order the film's read selects, with its
-// film's own image last
+// a published Scan podcast episode with its audio and a script, in the column order the film's read selects, with its
+// film's own image, its kind, and no inspection visuals last
 export const RENDERABLE_PODCAST_EPISODE_ROW = [
 	"topic-1",
 	"owner-1",
@@ -24,15 +24,17 @@ export const RENDERABLE_PODCAST_EPISODE_ROW = [
 	2026,
 	14,
 	"episodes/episode-1/audio.mp3",
-	{ coldOpen: [], segments: [], signOff: [] },
+	toStoredJson({ coldOpen: [], segments: [], signOff: [] }),
 	null,
 	"AI Agents",
 	null,
 	"image-1",
+	"scan",
+	null,
 ]
 
 // one chapter's row, in the column order the chapters' read selects
-const CHAPTER_ROW = [0, "Chapter 0", "https://example.com/0", 10, 50, "resource-0", false]
+const CHAPTER_ROW = [0, toStoredText("Chapter 0"), toStoredText("https://example.com/0"), 10, 50, "resource-0", false]
 
 // a film row as the render reads it before it starts: its status and its render version
 export const toFilmStateRow = (status: string, renderVersion: number): unknown[] => [status, renderVersion]
@@ -46,13 +48,24 @@ const REPLACED_FILM_ROW = [
 	"episodes/episode-1/video/captions.vtt",
 ]
 
+// the status that a failed render reads, the podcast episode's row, and its one chapter's row, each in place of the
+// published Scan podcast episode's
+type StubRenderReadsOptions = { podcastEpisodeStatus?: string; podcastEpisodeRow?: unknown[]; chapterRow?: unknown[] }
+
 // answer the render's reads: the podcast episode, its film row if it has one, the keys the swap reads, its chapters,
 // the status that a failed render reads to learn whether its podcast episode was removed, and the row a film's update
 // returns
-export function stubRenderReads(filmStateRow: unknown[] | null, podcastEpisodeStatus = "published"): SentQuery[] {
+export function stubRenderReads(
+	filmStateRow: unknown[] | null,
+	{
+		podcastEpisodeStatus = "published",
+		podcastEpisodeRow = RENDERABLE_PODCAST_EPISODE_ROW,
+		chapterRow = CHAPTER_ROW,
+	}: StubRenderReadsOptions = {},
+): SentQuery[] {
 	return stubConnectionPool(({ text }) => {
 		if (text.includes('from "episodes" inner join "topics"')) {
-			return [RENDERABLE_PODCAST_EPISODE_ROW]
+			return [podcastEpisodeRow]
 		}
 		if (text.startsWith('select "status" from "episodes"')) {
 			return [[podcastEpisodeStatus]]
@@ -70,7 +83,7 @@ export function stubRenderReads(filmStateRow: unknown[] | null, podcastEpisodeSt
 
 		// the chapters, and the id a film row's update returns
 		if (text.includes('from "episode_chapters"')) {
-			return [CHAPTER_ROW]
+			return [chapterRow]
 		}
 		return text.startsWith('update "topic_videos"') ? [["film-1"]] : []
 	})

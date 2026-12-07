@@ -110,6 +110,8 @@ We use third-party providers to run the service. Each one receives only what its
 | Cloudflare | File storage and bot protection | Attachments, signup signals |
 | Fireworks AI and other model providers | Scoring, summaries, embeddings, podcast scripts | Your context documents, fetched page content, and bounded personal sources text for summarization and private relevance scoring |
 | Google Gemini | Podcast audio, spoken questions, and replies read aloud | The script of each podcast episode, which is written from a topic's findings. The recording of each spoken question, which Google transcribes with storage turned off and we never keep. The text of Carl's replies that are read aloud: replies to spoken questions, and any reply you tap play on. Google does not use any of this to train or improve its models. It may log it for a limited time, which its abuse monitoring policy sets at 55 days, only to detect abuse and make legally required disclosures |
+| Anthropic | Health Code Inspections | The public repository's code that an inspection reads and its latest releases and public pages. Anthropic does not train its models on data sent through its API. It keeps it for up to 30 days, longer only if it is flagged for a usage policy violation |
+| GitHub | Reading the public repository of a Health Code Inspection | That CarlNotes reads the public repository you add, its files, releases, and commits. CarlNotes reads it with its own token, never yours |
 | OpenAI | Moderation of images other people see | Each avatar you upload and each image you share to a team room. OpenAI does not train its models on data sent through its API |
 | Exa, Firecrawl, and source APIs | Web search and page fetching | Search queries derived from ordinary Topic context, and public links selected for fetching. Private personal sources text is excluded from search queries |
 | Resend | Email delivery and receiving | Email addresses and outbound email contents, plus messages delivered to the address Carl sends brew reports from |
@@ -139,7 +141,7 @@ When you invite someone to a topic, they see only findings from scans that run a
 
 Your Café is a public page. It shows your username, your avatar, your public topics and their podcast episodes, the Open Mic posts you published on public topics, and what happened on them lately, such as new findings, hot takes, and reactions. Only you see your private and invite-only topics there, the topics you follow, and a team whose membership you hid.
 
-An Open Mic post is as visible as its topic. A post on a public topic is public, with its image, its summary, its Coffee Break Discussion, and its hot takes. A post on any other topic is visible only to the people who can open that topic. A draft is visible only to you.
+An Open Mic post is as visible as its topic. A post on a public topic is public, with its image, its summary, its Coffee Break Recap, and its hot takes. A post on any other topic is visible only to the people who can open that topic. A draft is visible only to you.
 
 A CarlNotes administrator can open ordinary topics, including private ones, along with their context documents, attachments, and findings for support and debugging. Personal sources items, their summaries, and private Finding annotations are visible only to the sender. Topic ownership and administrative access do not grant access to another sender's private layer. The shared Finding explanation uses linked-page evidence alone.
 

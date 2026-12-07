@@ -24,7 +24,7 @@ import {
 } from "./schema/personalSources"
 import { topics } from "./schema/topics"
 import { users } from "./schema/users"
-import { toEditableTopicFilter } from "./topicPermissions"
+import { toPersonalSourcesTopicFilter } from "./topicPermissions"
 
 // earlier choices included display names and links. Both encodings preserve the order shown to the sender.
 const storedChoiceIds = z.union([
@@ -133,7 +133,7 @@ export async function loadPersonalSourcesEmailChoices(
 		? await handle
 				.select({ id: topics.id, name: topics.name })
 				.from(topics)
-				.where(and(inArray(topics.id, ids), toEditableTopicFilter(userId)))
+				.where(and(inArray(topics.id, ids), toPersonalSourcesTopicFilter(userId)))
 		: []
 	// keep the stored order, or no choices if a Topic stopped being editable
 	const ordered = editable.length === ids.length ? ids.flatMap((id) => editable.filter((topic) => topic.id === id)) : []

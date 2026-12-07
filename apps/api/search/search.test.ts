@@ -20,9 +20,10 @@ afterEach(() => {
 	mock.restore()
 })
 
-// the statement that reads from a table, or undefined if none did
+// the statement whose own from clause, the first in its text, reads a table, or undefined if none did. A table that
+// only a subquery reads, such as a public Topic's published podcast episodes, does not count
 function findReadFrom(sentQueries: SentQuery[], tableName: string): SentQuery | undefined {
-	return sentQueries.find((sentQuery) => sentQuery.text.includes(`from "${tableName}"`))
+	return sentQueries.find((sentQuery) => sentQuery.text.match(/ from "(\w+)"/)?.[1] === tableName)
 }
 
 // a visitor's search for a query over some kinds

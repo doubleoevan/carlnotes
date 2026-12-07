@@ -9,6 +9,7 @@ import { PawPrint } from "lucide-react"
 import { useState } from "react"
 import { AnchorLink } from "@/components/common/AnchorLink"
 import { PageUpdateCountBadge } from "@/components/common/UpdateCountBadge"
+import { InspectionTopicFindings } from "@/components/inspection/InspectionTopicSection"
 import { PodcastEpisodePlayButton } from "@/components/podcast/PodcastEpisodePlayButton"
 import { Popover, PopoverCloseButton, PopoverContent, PopoverTrigger } from "@/components/primitives/popover"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/primitives/tooltip"
@@ -30,7 +31,7 @@ import { useTopicFeed } from "@/providers/TopicFeedProvider"
 import { TopicByline } from "./TopicByline"
 import { TopicFindingList } from "./TopicFindingsSection"
 import { TopicImageLink } from "./TopicImageLink"
-import { TopicInfo } from "./TopicInfo"
+import { TopicPopupContent } from "./TopicInfo"
 import { TOPIC_NOTE_TOOLTIP, TopicNoteTrigger } from "./TopicNoteTrigger"
 import { TopicTags } from "./TopicTags"
 
@@ -77,7 +78,7 @@ export function Topic({ topic, index, className }: TopicProps) {
 				/>
 				{/* the title wraps, and its play and note icons follow its last word. the chat mention count sits at the
 				    name's top-right corner while the user has unseen chat mentions */}
-				<h3 className={cn(TOPIC_HEADER_AREA_CLASSES.title, "font-display pb-1 text-lg leading-tight")}>
+				<h3 className={cn(TOPIC_HEADER_AREA_CLASSES.feedTitle, "font-display text-lg leading-tight")}>
 					<span className="relative">
 						<AnchorLink href={toTopicPath(topic)} className={STANDALONE_LINK_CLASS}>
 							{topic.name}
@@ -109,24 +110,28 @@ export function Topic({ topic, index, className }: TopicProps) {
 					</div>
 				</div>
 			</div>
-			{/* the topic finding rows, with the latest podcast episode's chapter pills */}
-			<TopicFindingList
-				topicFindings={topic.findings}
-				isRatable={topic.canRate}
-				isBookmarkable={topic.isTopicOwner || topic.isTeamMember}
-				topic={{
-					id: topic.id,
-					name: topic.name,
-					prompt: topic.prompt,
-					visibility: topic.visibility,
-					owner: topic.owner,
-					teamLink: topic.teamLink,
-					image: topic.image,
-				}}
-				latestPodcastEpisode={topic.latestPodcastEpisode}
-				emptyText="Nothing new worth your time yet. Carl has standards."
-				fullListHref={toTopicPath(topic)}
-			/>
+			{/* an inspection Topic's findings, or the topic finding rows, with the latest podcast episode's chapter pills */}
+			{topic.inspectionKind ? (
+				<InspectionTopicFindings topic={topic} />
+			) : (
+				<TopicFindingList
+					topicFindings={topic.findings}
+					isRatable={topic.canRate}
+					isBookmarkable={topic.isTopicOwner || topic.isTeamMember}
+					topic={{
+						id: topic.id,
+						name: topic.name,
+						prompt: topic.prompt,
+						visibility: topic.visibility,
+						owner: topic.owner,
+						teamLink: topic.teamLink,
+						image: topic.image,
+					}}
+					latestPodcastEpisode={topic.latestPodcastEpisode}
+					emptyText="Nothing new worth your time yet. Carl has standards."
+					fullListHref={toTopicPath(topic)}
+				/>
+			)}
 		</div>
 	)
 }
@@ -214,7 +219,7 @@ export function TopicInfoPopover({
 				/>
 				<PopoverContent onClick={(event) => event.stopPropagation()} align="start" className={POPOVER_PANEL_CLASS}>
 					<PopoverCloseButton />
-					<TopicInfo topic={topic} />
+					<TopicPopupContent topic={topic} />
 				</PopoverContent>
 			</Popover>
 		</>
@@ -258,7 +263,7 @@ export function NewCountInfo({ topic }: { topic: TopicDetails }) {
 			</Tooltip>
 			<PopoverContent align="end" className={POPOVER_PANEL_CLASS}>
 				<PopoverCloseButton />
-				<TopicInfo topic={topic} />
+				<TopicPopupContent topic={topic} />
 			</PopoverContent>
 		</Popover>
 	)

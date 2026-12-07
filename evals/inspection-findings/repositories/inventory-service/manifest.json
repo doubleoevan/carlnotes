@@ -1,0 +1,11 @@
+{
+	"githubRepositoryId": 910002,
+	"githubOwner": "carlnotes-fixtures",
+	"githubName": "inventory-service",
+	"defaultBranch": "main",
+	"homepage": null,
+	"description": "Stock levels across warehouses, on FastAPI and SQLAlchemy",
+	"commitSha": "4045af461d1c493d13f981a1295c28fc615b638df1455a4f23a4ef788fe73364",
+	"releases": [],
+	"contextPages": []
+}

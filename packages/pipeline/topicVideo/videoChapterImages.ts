@@ -17,7 +17,7 @@ import {
 } from "./generatedChapterImages"
 import { loadStoredChapterImages } from "./storedChapterImages"
 import type { VideoSceneSource } from "./topicVideoImageCheck"
-import { type ShownImageStill, toChapterLowerThirdText, type VideoChapterRow } from "./topicVideoInputs"
+import { type ScanVideoChapterRow, type ShownImageStill, toChapterLowerThirdText } from "./topicVideoInputs"
 import {
 	loadPodcastCardStillPng,
 	PODCAST_CARD_ZOOM_LIMIT,
@@ -36,10 +36,11 @@ const MINIMUM_DISTINCT_IMAGE_COUNT = 2
 // the film's billing, its chapters and timeline, the image the film shows, and whether image generation is skipped, so
 // only the generated images that an earlier render stored are read
 type PrepareChapterImagesOptions = GeneratedChapterImageBilling & {
-	videoChapterRows: VideoChapterRow[]
+	videoChapterRows: ScanVideoChapterRow[]
 	segments: VideoSegment[]
 	shownImageStill: ShownImageStill
 	podcastCardAnimationPath?: string
+	// which images the render may read or generate
 	isChapterImageGenerationSkipped?: boolean
 	priorVersion?: number
 	requiresPublicSceneSources?: boolean
@@ -274,7 +275,7 @@ function checkHistoricalChapterImages(
 	}
 }
 
-function toVideoSceneSources(rows: VideoChapterRow[], images: Map<string, ResourceImage[]>): VideoSceneSource[] {
+function toVideoSceneSources(rows: ScanVideoChapterRow[], images: Map<string, ResourceImage[]>): VideoSceneSource[] {
 	return rows.map(({ position, resourceId }) => ({
 		position,
 		resourceId,

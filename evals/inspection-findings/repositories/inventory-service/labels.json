@@ -1,0 +1,47 @@
+{
+	"modulePaths": null,
+	"plantedFindings": [
+		{
+			"filePath": "app/reports.py",
+			"symbolName": "build_stock_report",
+			"findingType": "nPlusOneQuery",
+			"fixEffort": "small",
+			"fingerprint": "27284953111d735a5d1ad957b3e521fc75b176bd5a753f936566c5d45bd0a92e"
+		},
+		{
+			"filePath": "app/reports.py",
+			"symbolName": "build_stock_report",
+			"findingType": "unboundedQuery",
+			"fixEffort": "medium",
+			"fingerprint": "537a96caff15de09029bdef8b84556b096f8f316c078799ca83d4bbb7081b7cb"
+		},
+		{
+			"filePath": "app/sync.py",
+			"symbolName": "refresh_all_warehouses",
+			"findingType": "unboundedFanOut",
+			"fixEffort": "small",
+			"fingerprint": "1c96393cb8fc7186286650b891dc242a2da789a804b0acb9fac85fbe984fed1f"
+		},
+		{
+			"filePath": "app/suppliers.py",
+			"symbolName": "get_supplier_rating",
+			"findingType": "synchronousIoOnHotPath",
+			"fixEffort": "small",
+			"fingerprint": "c892cac6484dd01d94deeff55b7fd7a8143e973dde373d88b21ccc5c2cea8b70"
+		}
+	],
+	"cleanSymbols": [
+		{
+			"filePath": "app/reports.py",
+			"symbolName": "build_order_summary"
+		},
+		{
+			"filePath": "app/sync.py",
+			"symbolName": "sync_supplier_catalogs"
+		},
+		{
+			"filePath": "app/suppliers.py",
+			"symbolName": "get_carrier_quote"
+		}
+	]
+}

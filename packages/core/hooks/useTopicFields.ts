@@ -5,7 +5,9 @@ import {
 	type Frequency,
 	toKnownDayOfWeek,
 	toKnownFrequency,
+	toKnownWeekOfMonth,
 	type Visibility,
+	type WeekOfMonth,
 } from "@carlnotes/contracts/enums"
 import { DEFAULT_SOURCES, toCustomSourceOption, toDefaultSource } from "@carlnotes/contracts/sources"
 import type { UpdateTopicPayload } from "@carlnotes/contracts/topicPayloads"
@@ -31,6 +33,9 @@ export type TopicFields<Attachment> = {
 	setScheduledTime: (scheduledTime: string) => void
 	scheduledDayOfWeek: DayOfWeek
 	setScheduledDayOfWeek: (scheduledDayOfWeek: DayOfWeek) => void
+	// an inspection Topic's week of the month
+	scheduledWeekOfMonth: WeekOfMonth
+	setScheduledWeekOfMonth: (scheduledWeekOfMonth: WeekOfMonth) => void
 	// who may see the topic and how many findings a scan keeps
 	visibility: Visibility
 	setVisibility: (visibility: Visibility) => void
@@ -80,6 +85,9 @@ export function useTopicFields<Attachment>(
 	const [scheduledTime, setScheduledTime] = useState(topic?.scheduledTime ?? "09:00")
 	const [scheduledDayOfWeek, setScheduledDayOfWeek] = useState<DayOfWeek>(
 		toKnownDayOfWeek(topic?.scheduledDayOfWeek ?? "monday"),
+	)
+	const [scheduledWeekOfMonth, setScheduledWeekOfMonth] = useState<WeekOfMonth>(
+		toKnownWeekOfMonth(topic?.topicRepository?.scheduledWeekOfMonth),
 	)
 	// a new topic defaults to invite for sharing without showing up automatically in the popular section
 	const [visibility, setVisibility] = useState<Visibility>(toStartingVisibility(topic, isMakingTopicPublic))
@@ -131,6 +139,8 @@ export function useTopicFields<Attachment>(
 		setScheduledTime,
 		scheduledDayOfWeek,
 		setScheduledDayOfWeek,
+		scheduledWeekOfMonth,
+		setScheduledWeekOfMonth,
 		visibility,
 		setVisibility,
 		maxTopicFindings,
@@ -193,6 +203,7 @@ export function toUpdateTopicPayload<Attachment>(fields: TopicFields<Attachment>
 		frequency: fields.frequency,
 		scheduledTime: fields.scheduledTime,
 		scheduledDayOfWeek: fields.scheduledDayOfWeek,
+		scheduledWeekOfMonth: fields.scheduledWeekOfMonth,
 		visibility: fields.visibility,
 		maxTopicFindings: fields.maxTopicFindings,
 		inviteEmails: fields.visibility !== "private" ? fields.emailInvites : [],

@@ -6,6 +6,7 @@ import {
 import { Rss } from "lucide-react-native"
 import { type ComponentProps, type ComponentRef, type RefObject, useMemo } from "react"
 import { View } from "react-native"
+import { InspectionWorkspacesPopover } from "@/components/inspection/InspectionWorkspacesPopover"
 import { Button } from "@/components/primitives/button"
 import { Icon } from "@/components/primitives/icon"
 import { Text } from "@/components/primitives/text"
@@ -54,6 +55,12 @@ const elements: PodcastEpisodePlayerCardElements<ChapterTopicFeed> = {
 				Loading audio…
 			</Text>
 		) : null,
+	// the workspaces' count as plain text at the card's top right corner
+	Workspaces: ({ modulePaths }) => (
+		<View pointerEvents="box-none" className="absolute top-2 right-3">
+			<InspectionWorkspacesPopover modulePaths={modulePaths} variant="text" />
+		</View>
+	),
 }
 
 /**

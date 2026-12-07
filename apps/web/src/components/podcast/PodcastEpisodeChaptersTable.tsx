@@ -1,6 +1,9 @@
 import type { TopicFinding } from "@carlnotes/contracts/findings"
 import type { PodcastEpisode, PodcastEpisodeChapter } from "@carlnotes/contracts/podcast"
-import { toHostWithoutWww } from "@carlnotes/contracts/seo"
+import {
+	toChapterInspectionFindingId,
+	toPodcastEpisodeChapterSourceLink,
+} from "@carlnotes/core/components/PodcastEpisodeChapters"
 import { toClockLabel } from "@carlnotes/core/lib/labels"
 import { toPodcastEpisodeChapterTotals } from "@carlnotes/core/lib/podcastEpisodeChaptersTableColumns"
 import { togglePodcastEpisodeChapterPlayback } from "@carlnotes/core/stores/podcastEpisodePlayActions"
@@ -9,14 +12,15 @@ import { Pause, Play } from "lucide-react"
 import { useState } from "react"
 import { AnchorLink } from "@/components/common/AnchorLink"
 import { HostFavicon } from "@/components/common/HostFavicon"
-import { Popover } from "@/components/primitives/popover"
+import { RepositoryHostIcon } from "@/components/inspection/inspectionFindingElements"
+import { Popover, PopoverTrigger } from "@/components/primitives/popover"
 import { TableCard } from "@/components/table/TableCard"
 import { ScriptedTablePagination, usePagination } from "@/components/table/TablePagination"
 import { TopicFindingSummary } from "@/components/topic/TopicFindingSummary"
 import { PLAY_BUTTON_CLASS, PLAY_BUTTON_MUTED_CLASS } from "@/lib/styleClasses"
 import { TABLE_CLASS, TABLE_HEAD_CLASS, TABLE_SCROLL_CLASS, TABLE_WIDE_FIRST_COLUMN_CLASS } from "@/lib/tableClasses"
 import { usePlayerChapterPosition, usePodcastEpisodePlayer } from "@/stores/podcastEpisodePlayerStore"
-import { type ChapterTopicFeed, ChapterTopicFindingNote } from "./PodcastEpisodeChapters"
+import { ChapterInspectionFindingPopup, type ChapterTopicFeed, ChapterTopicFindingNote } from "./PodcastEpisodeChapters"
 import { PodcastEpisodeVideoButton } from "./PodcastEpisodeVideoButton"
 
 // a chapter's source link, in muted text
@@ -27,7 +31,8 @@ const CHAPTER_SOURCE_CLASS =
 type PodcastEpisodeChaptersTableProps = { podcastEpisode: PodcastEpisode; chapterTopicFeed: ChapterTopicFeed }
 
 /**
- * A podcast episode's chapters as a table, over a row of totals. A row opens its topic finding's note.
+ * A podcast episode's chapters as a table, over a row of totals. A row opens its topic finding's note, or the popup of
+ * the Inspection Finding it narrates.
  */
 export function PodcastEpisodeChaptersTable({ podcastEpisode, chapterTopicFeed }: PodcastEpisodeChaptersTableProps) {
 	// the chapters, and the rows the table renders for the page shown
@@ -38,7 +43,7 @@ export function PodcastEpisodeChaptersTable({ podcastEpisode, chapterTopicFeed }
 	const { isPlaying, format } = usePodcastEpisodePlayer()
 	const playerChapterPosition = usePlayerChapterPosition(podcastEpisode.id)
 
-	// how long the chapters run in total, and how many hosts their sources come from
+	// how long the chapters run in total, and how many hosts their sources come from or how many are finding chapters
 	const { chapterCountLabel, durationLabel, sourceCountLabel } = toPodcastEpisodeChapterTotals(chapters)
 	return (
 		<TableCard>
@@ -102,8 +107,8 @@ type PodcastEpisodeChapterRowProps = {
 	onTogglePlayback: () => void
 }
 
-// one chapter's row. a click on the row opens the note of the chapter's topic finding.
-// a chapter with no topic finding shows its source's favicon and host
+// one chapter's row. a click on the row opens the note of the chapter's topic finding, or the popup of its Inspection
+// Finding. a chapter with neither shows its source's favicon and host
 function PodcastEpisodeChapterRow({
 	chapter,
 	topicFinding,
@@ -152,16 +157,48 @@ function PodcastEpisodeChapterRow({
 		</>
 	)
 
-	// a chapter with no topic finding links to its source
+	// an inspection chapter's finding opens its popup from the row, or from its file and lines for a keyboard
+	const inspectionFindingId = toChapterInspectionFindingId(chapter, chapterTopicFeed)
+	const sourceLink = toPodcastEpisodeChapterSourceLink(chapter)
+	if (inspectionFindingId) {
+		return (
+			<Popover open={isNoteOpen} onOpenChange={setIsNoteOpen}>
+				{/* the row is a pointer shortcut to the popup */}
+				<tr onClick={() => setIsNoteOpen(true)} className={cn("group cursor-pointer border-b", className)}>
+					{chapterCells}
+					<td className="relative py-2">
+						<PopoverTrigger asChild>
+							<button type="button" className={CHAPTER_SOURCE_CLASS}>
+								<RepositoryHostIcon host="github.com" />
+								{sourceLink?.label ?? chapter.title}
+							</button>
+						</PopoverTrigger>
+						<ChapterInspectionFindingPopup
+							podcastEpisode={podcastEpisode}
+							chapter={chapter}
+							inspectionFindingId={inspectionFindingId}
+							isPopupOpen={isNoteOpen}
+							chapterTopicFeed={chapterTopicFeed}
+						/>
+					</td>
+				</tr>
+			</Popover>
+		)
+	}
+
+	// a chapter with no topic finding links to its source: a Scan chapter's host, or nothing for a chapter that names no
+	// source
 	if (!topicFinding) {
 		return (
 			<tr className={cn("border-b", className)}>
 				{chapterCells}
 				<td className="py-2">
-					<AnchorLink href={chapter.sourceUrl} isUserContent className={CHAPTER_SOURCE_CLASS}>
-						<HostFavicon faviconPath={chapter.faviconPath} />
-						{toHostWithoutWww(chapter.sourceUrl)}
-					</AnchorLink>
+					{sourceLink && (
+						<AnchorLink href={sourceLink.url} isUserContent className={CHAPTER_SOURCE_CLASS}>
+							<HostFavicon faviconPath={chapter.faviconPath} />
+							{sourceLink.label}
+						</AnchorLink>
+					)}
 				</td>
 			</tr>
 		)

@@ -265,10 +265,10 @@ export function toLastSucceededTopicScan(scanHistory: TopicScan[]): TopicScan | 
  * Whether the owner holds more daily topics than their plan allows, leaving this topic's frequency skipped and unscanned.
  */
 export async function toDailyFrequencyPaused(
-	topic: Pick<typeof topics.$inferSelect, "id" | "ownerId" | "frequency">,
+	topic: Pick<typeof topics.$inferSelect, "id" | "ownerId" | "frequency" | "inspectionKind">,
 	isTopicOwner: boolean,
 ): Promise<boolean> {
-	if (!isTopicOwner || !isDailyFrequency(topic.frequency)) {
+	if (!isTopicOwner || !isDailyFrequency(topic.frequency) || topic.inspectionKind !== null) {
 		return false
 	}
 	return !(await dailyTopicIdsWithinLimit(topic.ownerId)).has(topic.id)

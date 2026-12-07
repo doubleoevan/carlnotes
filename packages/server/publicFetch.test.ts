@@ -143,3 +143,24 @@ test("fetchPublicUrl checks every redirect hop and connects to the vetted addres
 		globalThis.fetch = originalFetch
 	}
 })
+
+// a caller that follows redirects itself, to choose each hop's headers, gets the redirect and no next hop is sent
+test("fetchPublicUrl with manual redirects returns the redirect and follows no hop", async () => {
+	// stand in for the network with one page that moves and record each request's url
+	const originalFetch = globalThis.fetch
+	const requestedUrls: string[] = []
+	globalThis.fetch = (async (input: string | URL | Request) => {
+		requestedUrls.push(input.toString())
+		return new Response(null, { status: 302, headers: { location: "https://public.example/landed" } })
+	}) as typeof fetch
+
+	try {
+		// the redirect is the response, and its location is never requested
+		const response = await fetchPublicUrl("https://public.example/moved", { redirect: "manual" })
+		expect(response.status).toBe(302)
+		expect(response.headers.get("location")).toBe("https://public.example/landed")
+		expect(requestedUrls).toEqual(["https://93.184.216.34/moved"])
+	} finally {
+		globalThis.fetch = originalFetch
+	}
+})

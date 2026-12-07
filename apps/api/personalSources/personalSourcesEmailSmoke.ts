@@ -254,7 +254,7 @@ async function checkEmailConfirmationLifecycle(): Promise<void> {
 	const pending = await loadPersonalSourcesEmailDestination(id)
 	checkPersonalSources(
 		"filing and encrypted reply commit together",
-		pending?.confirmation.outcome === "filed" && !!pending.reply?.encryptedPayload.startsWith("enc1:"),
+		pending?.confirmation.outcome === "filed" && !!pending.reply?.encryptedPayload.startsWith("enc2:"),
 	)
 	await db
 		.update(personalSourcesEmailConfirmations)

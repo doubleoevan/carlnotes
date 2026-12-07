@@ -2,15 +2,21 @@ import { authClient } from "@carlnotes/client/authClient"
 import type { FetchTopicPageOptions } from "@carlnotes/client/topicClient"
 import type { TopicFinding } from "@carlnotes/contracts/findings"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
+import { InspectionRepositoryLine } from "@carlnotes/core/components/InspectionRepositoryLine"
 import { PodcastEpisodeRemovalProvider } from "@carlnotes/core/components/PodcastEpisodeRemovalProvider"
+import { useInspectionStatusPoll } from "@carlnotes/core/hooks/useInspectionStatusPoll"
 import type { TopicFeedState } from "@carlnotes/core/hooks/useTopicFeedState"
 import { toTopicTopicPostCardPages } from "@carlnotes/core/lib/cardSections"
 import { toTopicDetails } from "@carlnotes/core/lib/detailsLine"
+import { isInspectionTopic, toTopicPostsEmptyText, toTopicPostsTitle } from "@carlnotes/core/lib/inspectionTopicPage"
 import { EDIT_IMAGE_DIALOG_TITLES } from "@carlnotes/core/lib/topicImageEditor"
+import { cn } from "@carlnotes/nightshift/classNames"
 import { type ComponentRef, useRef, useState } from "react"
 import { Text as NativeText, RefreshControl, ScrollView, View } from "react-native"
 import { DetailsLine } from "@/components/common/DetailsLine"
 import { PageUpdateCountBadge } from "@/components/common/UpdateCountBadge"
+import { INSPECTION_REPOSITORY_LINE_ELEMENTS } from "@/components/inspection/InspectionRepositoryLine"
+import { InspectionTopicSection } from "@/components/inspection/InspectionTopicSection"
 import { Footer } from "@/components/layout/Footer"
 import { SectionTargetContext } from "@/components/layout/SectionAnchor"
 import { PodcastEpisodePlayer } from "@/components/podcast/PodcastEpisodePlayer"
@@ -42,15 +48,15 @@ export function TopicPageContent({
 	state,
 	onRefresh,
 	onScanned,
-	isVideoRenderingPollEnabled,
+	isPollEnabled,
 }: {
 	topic: TopicResponse
 	findings: TopicFinding[]
 	state: Pick<TopicFeedState, "handlers" | "pendingChanges" | "isReheating">
 	onRefresh: () => void
 	onScanned: (fetchTopicPageOptions?: FetchTopicPageOptions) => Promise<void>
-	// whether the film's poll may run, which the route turns off while its screen is covered
-	isVideoRenderingPollEnabled?: boolean
+	// whether the film's and the Inspection's polls may run, which the route turns off while its screen is covered
+	isPollEnabled?: boolean
 }) {
 	// a visitor's press on a reaction or the composer opens sign-up, and an editor's press on the image opens its sheet
 	const { data: session } = authClient().useSession()
@@ -59,6 +65,18 @@ export function TopicPageContent({
 	// the counts that the comment thread and the notes section report once they load, for the header's details line
 	const [commentCount, setCommentCount] = useState<number | null>(null)
 	const [noteCount, setNoteCount] = useState<number | null>(null)
+
+	// an inspection Topic shows its repository and its Inspection Findings in place of its Scans and their Findings
+	const isInspection = isInspectionTopic(topic)
+	// the reads of an inspection Topic's Inspection under way, and one read of the screen once it stops
+	const topicRepository = topic.topicRepository
+	useInspectionStatusPoll({
+		topicId: topic.id,
+		isTopicPublic: topic.visibility === "public",
+		isRunning: topicRepository?.inspectionStatus === "running",
+		onPoll: () => onScanned(),
+		isEnabled: isPollEnabled,
+	})
 
 	// the scroll view that opens at a linked comment
 	const scrollViewRef = useRef<ComponentRef<typeof ScrollView>>(null)
@@ -71,9 +89,9 @@ export function TopicPageContent({
 			contentContainerStyle={{ paddingBottom: 24 }}
 		>
 			<TopicActionBar topic={topic} onRefresh={onRefresh} onScanned={onScanned} />
-			{/* the image with the title in the page's own type sizes beside it, then the tags, the byline, the reactions,
-			    and the details line of the screen's counts under it at full width, as the web header shows them at phone
-			    width */}
+			{/* the image with the title in the page's own type sizes beside it, then the tags, an inspection Topic's
+			    repository line as the header's description, the byline, the reactions, and the details line of the
+			    screen's counts under it at full width, as the web header shows them at phone width */}
 			<View className="mx-4 my-4">
 				<View className="flex-row items-start gap-4">
 					<TopicHeaderImage
@@ -98,8 +116,17 @@ export function TopicPageContent({
 				</View>
 				{/* the tags under the image, wrapping from the left edge */}
 				<TopicTags tags={topic.tags} />
+				{/* an inspection Topic's repository line over the byline */}
+				{topicRepository && (
+					<View className="mt-1.5">
+						<InspectionRepositoryLine
+							topicRepository={topicRepository}
+							elements={INSPECTION_REPOSITORY_LINE_ELEMENTS}
+						/>
+					</View>
+				)}
 				{/* the byline and the topic's reactions */}
-				<View className="mt-1.5 flex-row flex-wrap items-center gap-x-3">
+				<View className={cn("flex-row flex-wrap items-center gap-x-3", isInspection ? "mt-1" : "mt-1.5")}>
 					<TopicByline topic={topic} isPage />
 					<ReactionRow
 						target={{ kind: "topic", id: topic.id }}
@@ -115,25 +142,31 @@ export function TopicPageContent({
 			</View>
 			{/* full-width cards match the web's narrow reading column */}
 			<View className="mx-4">
+				{/* the film, then the podcast episode player */}
 				<TopicVideoSection
 					topic={topic}
 					onVideoRenderingPoll={() => onScanned({ isPoll: true })}
-					isVideoRenderingPollEnabled={isVideoRenderingPollEnabled}
+					isVideoRenderingPollEnabled={isPollEnabled}
 				/>
 				<PodcastEpisodePlayer
 					topic={topic}
 					topicFeedHandlers={state.handlers}
-					scanControl={<TopicScanButton topic={topic} onScanned={onScanned} />}
+					scanControl={!isInspection && <TopicScanButton topic={topic} onScanned={onScanned} />}
 				/>
-				<CollapsibleSection
-					title="Topic findings"
-					titleAside={
-						topic.newCount > 0 ? <Text className="text-sm font-semibold text-badge">{topic.newCount} new</Text> : null
-					}
-					hasClosedDivider
-				>
-					<TopicFindingsSection topic={topic} findings={findings} state={state} />
-				</CollapsibleSection>
+				{/* the Findings feed, or an inspection Topic's Inspection Findings in its place */}
+				{isInspection ? (
+					<InspectionTopicSection topic={topic} onReloadTopicPage={() => onScanned()} />
+				) : (
+					<CollapsibleSection
+						title="Topic findings"
+						titleAside={
+							topic.newCount > 0 ? <Text className="text-sm font-semibold text-badge">{topic.newCount} new</Text> : null
+						}
+						hasClosedDivider
+					>
+						<TopicFindingsSection topic={topic} findings={findings} state={state} />
+					</CollapsibleSection>
+				)}
 				{/* the topic's comment thread, whose first page came with the topic. the screen opens at a linked comment */}
 				<SectionTargetContext value={sectionTargetRef}>
 					<SocialSection
@@ -148,7 +181,13 @@ export function TopicPageContent({
 				</SectionTargetContext>
 				{/* the topic's Topic Posts, right below its comment thread */}
 				{topic.topicPosts && (
-					<TopicPostsSection topicId={topic.id} {...topic.topicPosts} serverPages={toTopicTopicPostCardPages(topic)} />
+					<TopicPostsSection
+						topicId={topic.id}
+						{...topic.topicPosts}
+						title={toTopicPostsTitle(topic)}
+						emptyText={toTopicPostsEmptyText(topic)}
+						serverPages={toTopicTopicPostCardPages(topic)}
+					/>
 				)}
 			</View>
 			<PodcastEpisodeRemovalProvider key={JSON.stringify([topic.id, session?.user.id])}>
