@@ -45,13 +45,13 @@ const ICON_ACTION_ROW_BUTTON_CLASS =
 	"text-muted-foreground hover:text-foreground grid h-11 shrink-0 place-items-center sm:h-7"
 
 // the topic feed, the card's classes, and its position on the section's page, which staggers the entrance animation
-type TopicProps = { topic: TopicFeed; index: number; className?: string }
+type TopicProps = { topic: TopicFeed; index: number; className?: string; hasCompactTopGap?: boolean }
 
 /**
  * A single topic in the feed. The topic header, then up to five topic resource rows.
  * It stays hidden until scrolled into view, then plays the hydrate animation.
  */
-export function Topic({ topic, index, className }: TopicProps) {
+export function Topic({ topic, index, className, hasCompactTopGap }: TopicProps) {
 	// a card the server rendered is shown at once, and one rendered in the browser fades in as it scrolls into view
 	const { ref, revealClassName } = useRevealClassName<HTMLDivElement>({ isAnimatedOnServer: false })
 	return (
@@ -65,7 +65,11 @@ export function Topic({ topic, index, className }: TopicProps) {
 			    it. the actions end the header's last row at the right, over the findings card's top right corner. on a
 			    phone the byline row sits under the image, with the same space below it as above it */}
 			<div
-				className={cn(toTopicHeaderGridClass({ hasTags: topic.tags.length > 0, hasActions: true }), "max-sm:mb-1.5")}
+				className={cn(
+					toTopicHeaderGridClass({ hasTags: topic.tags.length > 0, hasActions: true }),
+					"max-sm:mb-1.5",
+					hasCompactTopGap && "sm:mt-2",
+				)}
 			>
 				{/* the image opens the topic's page as the title does, and its link is no taller than the image */}
 				<TopicImageLink

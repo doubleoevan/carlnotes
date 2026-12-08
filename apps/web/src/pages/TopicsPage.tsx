@@ -86,13 +86,12 @@ export function TopicsPage() {
 			{/* the sections clear the New Topic button above them */}
 			<div className="mt-4">
 				{/* skeleton animation while loading and reheating */}
-				{(topicFeed === null || isReheating) && <TopicFeedSkeleton />}
+				{(topicFeed === null || isReheating) && <TopicFeedSkeleton hasCompactTopGap={openSection === "yours"} />}
 
 				{/*
 				the topic sections with a viewKey prop so that any change replays the hydrate animation.
 				opening one section closes the others. the collapsible prop lets the current open one close too.
-				the first section's header drops the top padding. an open section's header drops its bottom padding, so
-				the first topic sits as far below the title as the title sits below what is above it
+				the first header drops its top padding. the first visible topic controls the gap below the open header
 			*/}
 				{topicFeed && !isReheating && (
 					<Accordion

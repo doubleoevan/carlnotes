@@ -22,13 +22,13 @@ const RESOURCE_SKELETONS = ["r1", "r2", "r3", "r4", "r5"]
 /**
  * A loading state for the topic sections. It mirrors the real layout so that content doesn't shift when the data arrives.
  */
-export function TopicFeedSkeleton() {
+export function TopicFeedSkeleton({ hasCompactTopGap = false }: { hasCompactTopGap?: boolean } = {}) {
 	return (
 		<div aria-hidden="true">
 			{/* the section that opens first, then the closed ones */}
 			<TopicSectionSkeleton isFirst>
-				{TOPIC_SKELETONS.map((topic) => (
-					<TopicSkeleton key={topic} />
+				{TOPIC_SKELETONS.map((topic, index) => (
+					<TopicSkeleton key={topic} hasCompactTopGap={hasCompactTopGap && index === 0} />
 				))}
 			</TopicSectionSkeleton>
 			{CLOSED_SECTION_SKELETONS.map((section) => (
@@ -44,7 +44,7 @@ function TopicSectionSkeleton({ isFirst, children }: { isFirst?: boolean; childr
 		// the open first section has no divider under it, as an open section never does
 		<div className={cn(!isFirst && "border-b last:border-b-0")}>
 			{/* header: chevron, title, and the topic count on the right */}
-			<div className={cn("flex items-center gap-2 pb-1", !isFirst && "pt-4")}>
+			<div className={cn("flex items-center gap-2", !isFirst && "pt-4 pb-1")}>
 				<div className="bg-muted size-4 shrink-0 animate-pulse rounded" />
 				<div className="bg-muted my-0.5 h-6 w-32 animate-pulse rounded" />
 				<div className={cn("bg-muted ml-auto h-4 w-16 animate-pulse rounded", RAIL_TEXT_INSET)} />
@@ -57,10 +57,10 @@ function TopicSectionSkeleton({ isFirst, children }: { isFirst?: boolean; childr
 // one topic skeleton in an untagged Topic's own header grid, which floats the image on a phone: the image, the title,
 // and the byline with the "# new" count and the share button at its right, then the resource rows in the card they sit
 // in
-function TopicSkeleton() {
+function TopicSkeleton({ hasCompactTopGap }: { hasCompactTopGap: boolean }) {
 	return (
 		<div>
-			<div className={TOPIC_SKELETON_HEADER_CLASS}>
+			<div className={cn(TOPIC_SKELETON_HEADER_CLASS, hasCompactTopGap && "sm:mt-2")}>
 				<div className={TOPIC_SKELETON_IMAGE_CLASS} />
 				{/* the title on its own line */}
 				<div className={TOPIC_HEADER_AREA_CLASSES.feedTitle}>
