@@ -225,7 +225,9 @@ it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carl
   `writePodcastEpisodeScript.ts` writes and saves the script. Each segment's prompt lists its chapters' shared comments,
   and the last segment's also lists the closing ones. `generatePodcastEpisodeScript.ts` makes its outline and segment
   calls on `score-model`, and `podcastEpisodeHosts.ts` writes the hosts block that those prompts and the podcast
-  question's chat prompt splice. `podcastEpisodeOutline.ts` holds the outline's shape and checks each outline draft, and
+  question's chat prompt splice. For Coffee Break, `podcastEpisodeDocs.ts` looks up public guide sections once
+  before the outline drafts when a Finding names the product or a distinctive feature. The checked outline
+  carries the excerpts to segment drafts without another search. `podcastEpisodeOutline.ts` holds the outline's shape and checks each outline draft, and
   `podcastEpisodeScript.ts` holds the segments' shape, checks each segment draft, and builds the script, with
   `podcastEpisodeScriptFixtures.ts` for their tests. `podcastEpisodeAudio.ts` records each chapter through
   `@carlnotes/models/speech`, stores its audio in object storage, and joins the chapters with ffmpeg. `joinChapterFiles`

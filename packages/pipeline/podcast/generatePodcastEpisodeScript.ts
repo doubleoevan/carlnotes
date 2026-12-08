@@ -11,7 +11,8 @@ import { type BuiltPrompt, fetchPromptTemplate, promptTelemetry } from "@carlnot
 import { toTopicMemoryPromptTemplate } from "@carlnotes/models/prompts/topicMemoryBackground"
 import { writePrompt } from "@carlnotes/models/prompts/write"
 import { generateText, NoObjectGeneratedError, Output } from "ai"
-import { toPodcastEpisodeHostsBlock } from "./podcastEpisodeHosts"
+import { mentionsCarlNotesFeature } from "./podcastEpisodeDocs"
+import { toRecordingHostsBlock } from "./podcastEpisodeHosts"
 import { type PodcastEpisodeOutline, podcastEpisodeOutlinePayload } from "./podcastEpisodeOutline"
 import { loadPodcastEpisodeOutlineBlocks, loadPodcastEpisodeSegmentBlocks } from "./podcastEpisodePromptBlocks"
 import {
@@ -49,6 +50,7 @@ export type ScriptCallResult<ScriptDraft> = { scriptDraft: ScriptDraft; costDoll
 // one outline call. the Topic's name and prompt, the Findings to plan, the most minutes to plan,
 // and the litellm key to bill
 export type GeneratePodcastEpisodeOutlineOptions = {
+	docsBlock?: string
 	topicName: string
 	topicPrompt: string
 	topicMemoryPrompt?: string
@@ -168,6 +170,7 @@ export async function writeCheckedScriptDraft<ScriptDraft>(
  * Builds the outline prompt from outline-podcast-episode.md.
  */
 export async function buildOutlinePrompt({
+	docsBlock,
 	topicName,
 	topicPrompt,
 	topicMemoryPrompt,
@@ -190,7 +193,7 @@ export async function buildOutlinePrompt({
 			rejectionReason: rejectionReason ?? NO_REJECTION_REASON,
 		},
 		{
-			hostsBlock: await toPodcastEpisodeHostsBlock(),
+			hostsBlock: await toRecordingHostsBlock(docsBlock),
 			currentDayBlock,
 			topicMemoryBlock: topicMemoryPrompt ?? "",
 			maxMinutes: String(maxMinutes),
@@ -241,7 +244,9 @@ export async function buildSegmentPrompt(
 			rejectionReason: generatePodcastEpisodeSegmentOptions.rejectionReason ?? NO_REJECTION_REASON,
 		},
 		{
-			hostsBlock: await toPodcastEpisodeHostsBlock(),
+			hostsBlock: await toRecordingHostsBlock(
+				outline.docsBlock && segmentFindings.some(mentionsCarlNotesFeature) ? outline.docsBlock : undefined,
+			),
 			currentDayBlock,
 			topicMemoryBlock: topicMemoryPrompt ?? "",
 			segmentNumber: String(segmentIndex + 1),

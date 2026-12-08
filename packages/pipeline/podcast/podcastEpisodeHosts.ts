@@ -11,3 +11,12 @@ export async function toPodcastEpisodeHostsBlock(): Promise<string> {
 	const { template } = await fetchPromptTemplate("podcast-episode-hosts")
 	return writePrompt(template, {}, { podcastEpisodeSpeakers: toPodcastEpisodeSpeakersSentence() })
 }
+
+// Recorded episodes share a glossary. Playback questions already have the chat glossary and their own docs search.
+export async function toRecordingHostsBlock(docsBlock = ""): Promise<string> {
+	const [hosts, glossary] = await Promise.all([
+		toPodcastEpisodeHostsBlock(),
+		fetchPromptTemplate("podcast-episode-glossary"),
+	])
+	return [hosts, writePrompt(glossary.template, { docsBlock })].join("\n\n")
+}

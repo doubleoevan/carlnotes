@@ -27,6 +27,8 @@ type PodcastEpisodeOutlinePayload = z.infer<typeof podcastEpisodeOutlinePayload>
 
 // the outline with each chapter's Finding number mapped back to the Finding's id
 export type PodcastEpisodeOutline = Omit<PodcastEpisodeOutlinePayload, "segments"> & {
+	// Public guide text travels with the checked outline, outside the model output and saved script.
+	docsBlock?: string
 	segments: { theme: string; chapters: { findingId: string; minutes: number }[] }[]
 }
 

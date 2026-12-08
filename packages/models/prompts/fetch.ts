@@ -44,6 +44,7 @@ import outlinePodcastEpisodeTemplate from "./outline-podcast-episode.md" with { 
 import planPictureAnimationTemplate from "./plan-picture-animation.md" with { type: "text" }
 import podcastAudienceTemplate from "./podcast-episode-audience.md" with { type: "text" }
 import podcastDescriptionLimitTemplate from "./podcast-episode-description-limit.md" with { type: "text" }
+import podcastEpisodeGlossaryTemplate from "./podcast-episode-glossary.md" with { type: "text" }
 import podcastEpisodeHostsTemplate from "./podcast-episode-hosts.md" with { type: "text" }
 import podcastSignOffTemplate from "./podcast-episode-sign-off.md" with { type: "text" }
 import podcastSpeechTemplate from "./podcast-episode-speech.md" with { type: "text" }
@@ -133,6 +134,7 @@ export const FALLBACK_PROMPT_TEMPLATES = {
 	"suggest-reply": suggestReplyTemplate,
 	"moderate-user-text": moderateUserTextTemplate,
 	"suggest-sources": suggestSourcesTemplate,
+	"podcast-episode-glossary": podcastEpisodeGlossaryTemplate,
 	"podcast-episode-hosts": podcastEpisodeHostsTemplate,
 	"outline-podcast-episode": outlinePodcastEpisodeTemplate,
 	"write-podcast-episode-segment": writePodcastEpisodeSegmentTemplate,

@@ -146,7 +146,7 @@ export async function writeSamplePrompts(): Promise<[string, boolean][]> {
 	// the podcast episode's outline prompt and segment prompt, over one sample finding in a one-segment outline
 	const samplePodcastEpisodeFinding = {
 		findingId: "finding-1",
-		title: "Sample",
+		title: "Sample CarlNotes release",
 		sourceHost: "a.test",
 		snippet: "sample summary",
 		relevanceExplanation: "note",
@@ -158,8 +158,10 @@ export async function writeSamplePrompts(): Promise<[string, boolean][]> {
 		podcastEpisodeFindings: [samplePodcastEpisodeFinding],
 		maxMinutes: FULL_PODCAST_EPISODE_MINUTES,
 	}
-	const outlineResult = await buildOutlinePrompt(scriptInput)
+	const docsBlock = "Sample public guide excerpt."
+	const outlineResult = await buildOutlinePrompt({ ...scriptInput, docsBlock })
 	const sampleOutline = {
+		docsBlock,
 		title: "Sample episode",
 		description: "A sample.",
 		segments: [{ theme: "sample", chapters: [{ findingId: "finding-1", minutes: 2 }] }],
@@ -341,6 +343,10 @@ export async function writeSamplePrompts(): Promise<[string, boolean][]> {
 	const animationPrompt = await buildChapterPictureVideoPrompt("foliage", "100, 200, 350, 400")
 	return [
 		...builtPromptChecks,
+		[
+			"episode guide excerpts render",
+			outlineResult.prompt.includes(docsBlock) && segmentResult.prompt.includes(docsBlock),
+		],
 		["film image prompt renders", topicVideoImagePrompt.trim().length > sampleScene.length],
 		[
 			"film animation prompt renders",

@@ -20,6 +20,7 @@ import {
 	generatePodcastEpisodeSegment,
 	writeCheckedScriptDraft,
 } from "./generatePodcastEpisodeScript"
+import { loadPodcastEpisodeDocs } from "./podcastEpisodeDocs"
 import type { SelectedPodcastEpisodeFinding } from "./podcastEpisodeFindings"
 import { type PodcastEpisodeOutline, toCheckedPodcastEpisodeOutline } from "./podcastEpisodeOutline"
 import {
@@ -86,7 +87,10 @@ export async function outlinePodcastEpisode(
 
 	// write the outline's drafts, and record each draft's cost before the draft is checked
 	const scriptInput = await loadScriptInput(scriptCallOptions)
-	const topicMemoryPrompt = await loadPodcastTopicMemoryPrompt(scriptCallOptions)
+	const [topicMemoryPrompt, docsBlock] = await Promise.all([
+		loadPodcastTopicMemoryPrompt(scriptCallOptions),
+		loadPodcastEpisodeDocs(scriptInput.podcastEpisodeFindings, scriptInput.litellmApiKey),
+	])
 	const { maxMinutes } = scriptInput
 	const findingIds = scriptInput.podcastEpisodeFindings.map((podcastEpisodeFinding) => podcastEpisodeFinding.findingId)
 	const outline = await writeCheckedScriptDraft(async ({ rejectionReason, isLastScriptDraft }) => {
@@ -94,6 +98,7 @@ export async function outlinePodcastEpisode(
 		const { scriptDraft: outlineDraft, costDollars } = await generatePodcastEpisodeOutline({
 			...scriptInput,
 			topicMemoryPrompt,
+			docsBlock,
 			rejectionReason,
 		})
 		await addPodcastEpisodeCost(scriptCallOptions.podcastEpisodeId, costDollars)
@@ -106,7 +111,7 @@ export async function outlinePodcastEpisode(
 		.update(podcastEpisodes)
 		.set({ title: outline.title, description: outline.description })
 		.where(eq(podcastEpisodes.id, scriptCallOptions.podcastEpisodeId))
-	return outline
+	return docsBlock ? { ...outline, docsBlock } : outline
 }
 
 /**
