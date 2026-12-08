@@ -19,26 +19,30 @@ const MAX_LABEL_CHARS = 60
 // the box a diagram fits inside on the film's frame, clear of the lower third at the bottom left
 const DIAGRAM_AREA = { left: 40, top: 32, width: VIDEO_WIDTH - 80, height: 540 }
 
-// the look of a group's container, a node's box, a lit node's box, an edge, and a lit edge on the film's espresso.
-// labels are large, because a diagram shrinks to fit the frame
+// keep the group outlines quieter than the component boxes and reserve orange for the active path
 const GROUP_LOOK = {
-	fill: darkRoast.card,
-	stroke: darkRoast.border,
-	fontColor: darkRoast.mutedForeground,
-	fontSize: 30,
+	fill: ESPRESSO,
+	stroke: darkRoast.heroMuted,
+	fontColor: darkRoast.syntaxString,
+	fontSize: 36,
 }
-const NODE_LOOK = { fill: darkRoast.muted, stroke: darkRoast.input, fontColor: darkRoast.foreground, fontSize: 24 }
+const NODE_LOOK = {
+	fill: darkRoast.card,
+	stroke: darkRoast.syntaxFunction,
+	fontColor: darkRoast.heroForeground,
+	fontSize: 32,
+}
 const HIGHLIGHTED_NODE_LOOK = {
 	...NODE_LOOK,
 	fill: darkRoast.primary,
 	stroke: darkRoast.primary,
 	fontColor: darkRoast.primaryForeground,
 }
-export const EDGE_LOOK = { stroke: darkRoast.mutedForeground }
+export const EDGE_LOOK = { stroke: darkRoast.heroForeground }
 export const HIGHLIGHTED_EDGE_LOOK = { stroke: darkRoast.primary }
 
-// the width of every line a diagram draws
-const STROKE_WIDTH = 3
+// keep strokes visible when a wide graph shrinks to fit the video
+const STROKE_WIDTH = 4
 
 // the mask attribute by which D2 cuts a gap in a line where another line crosses it
 const CROSSING_GAP_MASK_PATTERN = / mask="url\(#d2-[\w-]+-cg\d+\)"/g
@@ -323,6 +327,7 @@ function toD2Style({ fill, stroke, fontColor, fontSize, isShown }: ElementStyle)
 		`stroke-width: ${STROKE_WIDTH}`,
 		fontColor && `font-color: "${fontColor}"`,
 		fontSize && `font-size: ${fontSize}`,
+		fontSize && "bold: true",
 		`opacity: ${isShown ? 1 : HIDDEN_OPACITY}`,
 	]
 	return `{${styleEntries.filter(Boolean).join("; ")}}`

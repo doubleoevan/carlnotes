@@ -4,6 +4,7 @@
 import { expect, spyOn, test } from "bun:test"
 import { mkdir } from "node:fs/promises"
 import { join } from "node:path"
+import { darkRoast, toColorChannels } from "@carlnotes/nightshift/colors"
 import sharp from "sharp"
 import {
 	type InspectionGraph,
@@ -97,15 +98,15 @@ test("the D2 text of a graph with a highlight and one group shown", () => {
 	expect(d2Text.split("\n")).toMatchInlineSnapshot(`
 	  [
 	    "direction: right",
-	    "g1: "Services" {style: {fill: "#302417"; stroke: "#69553f"; stroke-width: 3; font-color: "#c6b898"; font-size: 30; opacity: 1}}",
-	    "g2: "Data" {style: {fill: "#302417"; stroke: "#69553f"; stroke-width: 3; font-color: "#c6b898"; font-size: 30; opacity: 0.001}}",
-	    "g1.n1: "API" {style: {fill: "#54422f"; stroke: "#8a7152"; stroke-width: 3; font-color: "#f0e6d6"; font-size: 24; opacity: 1}}",
-	    "g1.n2: "Worker" {style: {fill: "#f09050"; stroke: "#f09050"; stroke-width: 3; font-color: "#1a1511"; font-size: 24; opacity: 1}}",
-	    "g2.n3: "Postgres" {style: {fill: "#54422f"; stroke: "#8a7152"; stroke-width: 3; font-color: "#f0e6d6"; font-size: 24; opacity: 0.001}}",
-	    "n4: "Billing" {style: {fill: "#54422f"; stroke: "#8a7152"; stroke-width: 3; font-color: "#f0e6d6"; font-size: 24; opacity: 1}}",
-	    "g1.n1 -> g1.n2: {style: {stroke: "#c6b898"; stroke-width: 3; opacity: 1}}",
-	    "g1.n2 -> g2.n3: {style: {stroke: "#f09050"; stroke-width: 3; opacity: 0.001}}",
-	    "g1.n1 -> n4: {style: {stroke: "#c6b898"; stroke-width: 3; opacity: 1}}",
+	    "g1: "Services" {style: {fill: "#0f0c09"; stroke: "#b3a48c"; stroke-width: 4; font-color: "#cfe29a"; font-size: 36; bold: true; opacity: 1}}",
+	    "g2: "Data" {style: {fill: "#0f0c09"; stroke: "#b3a48c"; stroke-width: 4; font-color: "#cfe29a"; font-size: 36; bold: true; opacity: 0.001}}",
+	    "g1.n1: "API" {style: {fill: "#302417"; stroke: "#a3dcef"; stroke-width: 4; font-color: "#f4ebdc"; font-size: 32; bold: true; opacity: 1}}",
+	    "g1.n2: "Worker" {style: {fill: "#f09050"; stroke: "#f09050"; stroke-width: 4; font-color: "#1a1511"; font-size: 32; bold: true; opacity: 1}}",
+	    "g2.n3: "Postgres" {style: {fill: "#302417"; stroke: "#a3dcef"; stroke-width: 4; font-color: "#f4ebdc"; font-size: 32; bold: true; opacity: 0.001}}",
+	    "n4: "Billing" {style: {fill: "#302417"; stroke: "#a3dcef"; stroke-width: 4; font-color: "#f4ebdc"; font-size: 32; bold: true; opacity: 1}}",
+	    "g1.n1 -> g1.n2: {style: {stroke: "#f4ebdc"; stroke-width: 4; opacity: 1}}",
+	    "g1.n2 -> g2.n3: {style: {stroke: "#f09050"; stroke-width: 4; opacity: 0.001}}",
+	    "g1.n1 -> n4: {style: {stroke: "#f4ebdc"; stroke-width: 4; opacity: 1}}",
 	    "",
 	  ]
 	`)
@@ -215,11 +216,12 @@ test("the stills of each group as it appears and of a highlight share one layout
 		expect(diagramSvg.match(/<g class="shape"/g)).toHaveLength(16)
 	}
 
-	// each still is a png at the film's size
+	// each still has the dark theme’s hero background out to the edge of the film frame
 	const diagramPngs = await Promise.all(diagramSvgs.map(toInspectionDiagramPng))
 	for (const [i, diagramPng] of diagramPngs.entries()) {
-		const { width, height } = await sharp(diagramPng).metadata()
-		expect({ width, height }).toEqual({ width: 1280, height: 720 })
+		const { data, info } = await sharp(diagramPng).removeAlpha().raw().toBuffer({ resolveWithObject: true })
+		expect(info).toMatchObject({ width: 1280, height: 720 })
+		expect([...data.subarray(0, 3)]).toEqual(toColorChannels(darkRoast.hero).channels)
 		await writeStillForCheck(`diagram-still-${i + 1}.png`, diagramPng)
 	}
 })

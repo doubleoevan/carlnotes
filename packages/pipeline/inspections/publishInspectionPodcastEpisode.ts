@@ -9,7 +9,7 @@ import type { InspectionChapterSources } from "../podcast/podcastEpisodeChapterR
 import { toRecordedPodcastEpisodeScript } from "../podcast/podcastEpisodeScript"
 import { type PublishPodcastEpisodeOptions, publishPodcastEpisode } from "../podcast/publishPodcastEpisode"
 import { loadSavedPodcastEpisodeScript } from "../podcast/writePodcastEpisodeScript"
-import { toInspectionCodeLines } from "../topicVideo/inspectionCodeStills"
+import { toInspectionSourceLines } from "../topicVideo/inspectionCodeStills"
 import {
 	type InspectionFindingHighlight,
 	type InspectionFindingStill,
@@ -41,7 +41,7 @@ type FindingLinesRow = {
 	filePath: string
 	startLine: number
 	endLine: number
-	focusLine: number
+	focusSourceLine: number
 	fixSketch: string | null
 }
 
@@ -86,8 +86,8 @@ function toInspectionChapterSources(
 ): InspectionChapterSources {
 	const { githubOwner, githubName } = repository
 	const findingUrls = Object.fromEntries(
-		findingLinesRows.map(({ inspectionFindingId, filePath, ...lineRange }) => {
-			const shownLines = toShownLines(lineRange)
+		findingLinesRows.map(({ inspectionFindingId, filePath, startLine, endLine, focusSourceLine }) => {
+			const shownLines = toShownLines({ startLine, endLine, focusLine: focusSourceLine })
 			return [inspectionFindingId, toGitHubPermalink({ githubOwner, githubName, commitSha, filePath, ...shownLines })]
 		}),
 	)
@@ -122,7 +122,7 @@ async function loadFindingLinesRows(inspectionFindingIds: string[]): Promise<Fin
 			filePath: inspectionFindings.filePath,
 			startLine: inspectionFindings.startLine,
 			endLine: inspectionFindings.endLine,
-			focusLine: inspectionFindings.focusLine,
+			focusSourceLine: inspectionFindings.focusLine,
 			fixSketch: inspectionFindings.fixSketch,
 		})
 		.from(inspectionFindings)
@@ -154,8 +154,8 @@ function toFindingStills(
 	return Object.fromEntries(
 		findingLinesRows.map(({ inspectionFindingId, filePath, fixSketch, ...lineRange }) => {
 			const fileText = snapshotFiles.get(filePath)
-			const codeLines = fileText === undefined ? null : toInspectionCodeLines({ fileText, ...lineRange })
-			return [inspectionFindingId, { filePath, codeLines, fixSketch }]
+			const sourceLines = fileText === undefined ? null : toInspectionSourceLines({ fileText, ...lineRange })
+			return [inspectionFindingId, { filePath, codeLines: sourceLines, fixSketch }]
 		}),
 	)
 }

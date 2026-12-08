@@ -14,7 +14,7 @@ import { runFfmpeg } from "@carlnotes/models/ffmpeg"
 import { toInspectionChapterImages } from "./inspectionChapterImages"
 import { renderInspectionChaptersPart, writeInspectionChapterMarkers } from "./inspectionChapterShots"
 import { inspectionGraph } from "./inspectionDiagrams"
-import { toInspectionVisuals } from "./inspectionVisuals"
+import { inspectionVisuals, toInspectionVisuals } from "./inspectionVisuals"
 import { loadPodcastCardAnimationPath } from "./reviewedAnimation"
 import type { VideoChapterRow } from "./topicVideoInputs"
 import { toWebVtt } from "./videoCaptions"
@@ -100,7 +100,11 @@ const INSPECTION_VISUALS = toInspectionVisuals({
 	findingStills: {
 		"finding-1": {
 			filePath: "apps/api/billing.ts",
-			codeLines: { startLine: 10, lines: ["export async function charge() {", "\treturn retry(charge)", "}"] },
+			codeLines: {
+				startLine: 10,
+				focusSourceLine: 11,
+				lines: ["export async function charge() {", "\treturn retry(charge)", "}"],
+			},
 			fixSketch: "export async function charge() {\n\treturn retry(charge, { limit: 3 })\n}",
 		},
 		"finding-2": {
@@ -109,6 +113,13 @@ const INSPECTION_VISUALS = toInspectionVisuals({
 			fixSketch: null,
 		},
 	},
+})
+
+// A rebuild keeps the recorded focus line and never guesses one for an older chapter.
+test("stored visuals accept chapters with and without a focus line", () => {
+	const { chapters } = inspectionVisuals.parse(INSPECTION_VISUALS)
+	expect(chapters[0]?.codeLines?.focusSourceLine).toBe(11)
+	expect(chapters[1]?.codeLines).toEqual(INSPECTION_VISUALS.chapters[1]?.codeLines)
 })
 
 // the folder the render works in, shared by the tests in order

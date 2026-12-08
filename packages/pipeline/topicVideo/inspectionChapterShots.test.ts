@@ -241,3 +241,19 @@ test("parts out of order are held before the steam, and an empty part is left ou
 		{ pictureKey: "host", startFrame: STEAM_START_FRAME, frameCount: STEAM_FRAMES },
 	])
 })
+
+// Page turns stay inside the existing narration, even when the shot has an odd number of frames.
+test("code and sketch pages preserve the chapter's cuts and total frames", () => {
+	const { pictures } = toChapterPictures(["code", "code-1", "sketch", "sketch-1"])
+	const shots = toInspectionChapterShots({
+		visual: FINDING_VISUAL,
+		partStartSeconds: [100, 110, 117 + 1 / VIDEO_FRAMES_PER_SECOND],
+		segment: SEGMENT,
+		pictures,
+	})
+	expect(shots.map((shot) => shot.pictureKey)).toEqual(["motion", "code", "code-1", "sketch", "sketch-1", "host"])
+	expect(shots[1]?.startFrame).toBe(toFrames(10))
+	expect(shots[3]?.startFrame).toBe(toFrames(17) + 1)
+	expect(shots[5]?.startFrame).toBe(STEAM_START_FRAME)
+	expect(shots.reduce((sum, shot) => sum + shot.frameCount, 0)).toBe(SEGMENT.frameCount)
+})

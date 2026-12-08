@@ -7,7 +7,7 @@ import {
 } from "@carlnotes/core/components/NewInspectionDialog"
 import type { NewInspectionState } from "@carlnotes/core/lib/newInspection"
 import { cn } from "@carlnotes/nightshift/classNames"
-import { type ComponentProps, useId } from "react"
+import { type ComponentProps, useEffect, useId } from "react"
 import { toast } from "sonner"
 import { FieldLabel } from "@/components/common/FieldLabel"
 import { useFlashKey } from "@/components/common/FlashingCount"
@@ -159,7 +159,14 @@ function InspectionEstimate({ label, priceText }: ComponentProps<NewInspectionDi
 export const NEW_INSPECTION_DIALOG_ELEMENTS: NewInspectionDialogElements = {
 	Alternative: ({ label }) => <p className="text-center text-sm text-muted-foreground">{label}</p>,
 	RepositorySelect: ({ label, ...props }) => {
+		// Repositories arrive after the dialog opens. Leave focus alone if the reader has moved on.
 		const inputId = useId()
+		useEffect(() => {
+			const trigger = document.getElementById(inputId)
+			if (trigger?.closest('[role="dialog"]')?.querySelector("[data-inspection-kind]:focus")) {
+				trigger.focus()
+			}
+		}, [inputId])
 		return (
 			<div className="grid min-w-0 gap-2">
 				<Label htmlFor={inputId}>{label}</Label>
@@ -184,7 +191,7 @@ export const NEW_INSPECTION_DIALOG_ELEMENTS: NewInspectionDialogElements = {
 			<div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
 				<span>{start}</span>
 				<Select value={value}>
-					<SelectTrigger size="sm" aria-label={label} className="text-foreground">
+					<SelectTrigger data-inspection-kind size="sm" aria-label={label} className="text-foreground">
 						<SelectValue />
 					</SelectTrigger>
 					<SelectContent>

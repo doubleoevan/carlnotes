@@ -21,7 +21,11 @@ export {
 
 import { runFfmpeg } from "@carlnotes/models/ffmpeg"
 import { reportError } from "@carlnotes/server/monitoring"
-import { drawInspectionCodeStill, drawInspectionSketchStill, type InspectionCodeStill } from "./inspectionCodeStills"
+import {
+	drawInspectionCodeStills,
+	drawInspectionFixSketchStills,
+	type InspectionCodeStill,
+} from "./inspectionCodeStills"
 import { renderInspectionDiagramSvgs, toInspectionDiagramPng } from "./inspectionDiagrams"
 import type { InspectionChapterVisual } from "./inspectionVisuals"
 import { loadPodcastCardAnimationPath } from "./reviewedAnimation"
@@ -35,7 +39,14 @@ const MOTION_CLIP_TIMEOUT_MS = 2 * 60 * 1000
 
 // what one picture an inspection chapter shows is: a diagram still by its index in the chapter's D2 texts, the lit
 // diagram with its motion, the code still, the sketch still, or the host illustration
-export type InspectionPictureKey = `diagram-${number}` | "motion" | "code" | "sketch" | "host"
+export type InspectionPictureKey =
+	| `diagram-${number}`
+	| "motion"
+	| "code"
+	| "sketch"
+	| `code-${number}`
+	| `sketch-${number}`
+	| "host"
 
 // one picture on disk: its still and how far it may zoom, the looping clip that moves it, and its lower third png, or
 // null for none
@@ -155,24 +166,23 @@ async function drawDiagramPictures(pictureDrawing: PictureDrawing, lowerThirdTex
 async function drawCodePictures(pictureDrawing: PictureDrawing): Promise<void> {
 	// the code still, and the sketch still
 	const { visual, pictures, reportFailure } = pictureDrawing
-	const { filePath, codeLines, fixSketch } = visual
-	const codeStills: [InspectionPictureKey, Promise<InspectionCodeStill> | null][] = [
-		["code", filePath && codeLines ? drawInspectionCodeStill({ filePath, codeLines }) : null],
-		["sketch", filePath && fixSketch ? drawInspectionSketchStill({ filePath, fixSketch }) : null],
+	const { filePath, codeLines: sourceLines, fixSketch } = visual
+	const onFailure = reportFailure("inspection-code-still")
+	const codeStills: ["code" | "sketch", Promise<InspectionCodeStill[] | null> | null][] = [
+		["code", filePath && sourceLines ? drawInspectionCodeStills({ filePath, sourceLines }).catch(onFailure) : null],
+		["sketch", filePath && fixSketch ? drawInspectionFixSketchStills({ filePath, fixSketch }).catch(onFailure) : null],
 	]
 
-	// each still and its lower third on disk
-	for (const [pictureKey, codeStill] of codeStills) {
-		const drawnStill = codeStill && (await codeStill.catch(reportFailure("inspection-code-still")))
-		if (!drawnStill) {
-			continue
+	// Preserve page order and the original picture key for the first page.
+	for (const [pictureKey, codePages] of codeStills) {
+		const pages = await codePages
+		for (const [index, page] of (pages ?? []).entries()) {
+			const key: InspectionPictureKey = index === 0 ? pictureKey : `${pictureKey}-${index}`
+			const stillPath = await writePictureFile(pictureDrawing, `${key}.png`, page.stillPng)
+			const lowerThirdPng = await toLowerThirdPng(page.lowerThirdText)
+			const lowerThirdPath = await writePictureFile(pictureDrawing, `${key}-title.png`, lowerThirdPng)
+			pictures.set(key, { stillPath, zoomLimit: 1, lowerThirdPath })
 		}
-
-		// write the still and its own lower third
-		const stillPath = await writePictureFile(pictureDrawing, `${pictureKey}.png`, drawnStill.stillPng)
-		const lowerThirdPng = await toLowerThirdPng(drawnStill.lowerThirdText)
-		const lowerThirdPath = await writePictureFile(pictureDrawing, `${pictureKey}-title.png`, lowerThirdPng)
-		pictures.set(pictureKey, { stillPath, zoomLimit: 1, lowerThirdPath })
 	}
 }
 

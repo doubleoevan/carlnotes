@@ -34,6 +34,7 @@ type ChapterSegment = Extract<VideoSegment, { kind: "chapter" }>
 // the chapter's visual, or none if its stored visuals lack it, when each of its parts starts in the audio, and its
 // segment's start in the audio and its frames
 type ToInspectionChapterShotsOptions = {
+	pictures?: InspectionChapterPictures["pictures"]
 	visual: InspectionChapterVisual | undefined
 	partStartSeconds: number[]
 	segment: Pick<ChapterSegment, "startSeconds" | "frameCount">
@@ -45,6 +46,7 @@ type ToInspectionChapterShotsOptions = {
  * steam. A shot with no frames is left out.
  */
 export function toInspectionChapterShots({
+	pictures,
 	visual,
 	partStartSeconds,
 	segment,
@@ -61,7 +63,16 @@ export function toInspectionChapterShots({
 	// each part runs to the next part or the steam, and its pictures share its frames
 	const partShots = partStartFrames.flatMap((startFrame, i) => {
 		const partFrameCount = (partStartFrames[i + 1] ?? steamStartFrame) - startFrame
-		const pictureKeys = toPartPictureKeys(visual, i)
+		const pictureKeys = toPartPictureKeys(visual, i).flatMap((key) => {
+			// Split only the original code or sketch time across its pages, leaving narration and chapter cuts intact.
+			const keys = [key]
+			if (key === "code" || key === "sketch") {
+				while (pictures?.has(`${key}-${keys.length}`)) {
+					keys.push(`${key}-${keys.length}`)
+				}
+			}
+			return keys
+		})
 
 		// each picture's even share of the part, in order
 		return pictureKeys.map((pictureKey, j) => {
@@ -184,7 +195,7 @@ export async function renderInspectionChapter({
 	const filePrefix = join(workDirectory, `chapter-${segment.position}`)
 	const drawingOptions = { podcastEpisodeId, visual, lowerThirdText, filePrefix, signal }
 	const chapterPictures = await drawInspectionChapterPictures(drawingOptions)
-	const shots = toInspectionChapterShots({ visual, partStartSeconds, segment })
+	const shots = toInspectionChapterShots({ visual, partStartSeconds, segment, pictures: chapterPictures.pictures })
 
 	// encode the shots and join them into the chapter's file
 	const shotEncodes = toInspectionShotEncodes({ shots, chapterPictures, filePrefix })

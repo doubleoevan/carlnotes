@@ -130,6 +130,7 @@ test("each finding chapter links its shown lines at the pinned commit and draws 
 	const visualChapters = publishOptions.inspectionVisuals?.chapters ?? []
 	expect(visualChapters.map(({ chapterKind }) => chapterKind)).toEqual(["finding", "finding"])
 	expect(visualChapters[0]?.codeLines?.startLine).toBe(143)
+	expect(visualChapters[0]?.codeLines?.focusSourceLine).toBe(150)
 	expect(visualChapters[0]?.codeLines?.lines).toHaveLength(15)
 	expect(visualChapters[0]?.motion).toBe("repeat")
 	expect(visualChapters[0]?.highlight.nodeNames).toEqual(["Order API"])

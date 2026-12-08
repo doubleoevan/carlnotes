@@ -4,7 +4,7 @@
 import { type InspectionChapterKind, inspectionChapterKinds } from "@carlnotes/contracts/payloads"
 import { z } from "zod"
 import type { InspectionArchitecture } from "../inspections/readInspectionArchitecture"
-import type { InspectionCodeLines } from "./inspectionCodeStills"
+import type { InspectionSourceLines } from "./inspectionCodeStills"
 import { type InspectionGraph, toInspectionDiagramD2Text } from "./inspectionDiagrams"
 
 // how a finding chapter's narration moves: a request flow, a repeated call, or neither
@@ -32,7 +32,14 @@ const inspectionChapterVisual = z.object({
 	motion: z.enum(inspectionChapterMotions),
 	// a finding chapter's file, the lines its code still shows, and its fix sketch
 	filePath: z.string().nullable(),
-	codeLines: z.object({ startLine: z.number(), lines: z.array(z.string()) }).nullable(),
+	// Older episodes stored the excerpt without the finding’s focus line.
+	codeLines: z
+		.object({
+			startLine: z.number(),
+			focusSourceLine: z.number().int().positive().optional(),
+			lines: z.array(z.string()),
+		})
+		.nullable(),
 	fixSketch: z.string().nullable(),
 })
 export type InspectionChapterVisual = z.infer<typeof inspectionChapterVisual>
@@ -47,7 +54,7 @@ export type InspectionFindingHighlight = InspectionChapterHighlight & { motion: 
 // one Inspection Finding's file, the lines its code still shows, null if the snapshot lacks the file, and its sketch
 export type InspectionFindingStill = {
 	filePath: string
-	codeLines: InspectionCodeLines | null
+	codeLines: InspectionSourceLines | null
 	fixSketch: string | null
 }
 

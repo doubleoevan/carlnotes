@@ -5,12 +5,13 @@
 import { expect, test } from "bun:test"
 import { mkdir } from "node:fs/promises"
 import { join } from "node:path"
+import { darkRoast, toColorChannels } from "@carlnotes/nightshift/colors"
 import sharp from "sharp"
 import {
-	drawInspectionCodeStill,
-	drawInspectionSketchStill,
+	drawInspectionCodeStills,
+	drawInspectionFixSketchStills,
 	type InspectionCodeStill,
-	toInspectionCodeLines,
+	toInspectionSourceLines,
 } from "./inspectionCodeStills"
 import { toLowerThirdPng } from "./videoFrames"
 
@@ -66,8 +67,8 @@ const PYTHON_FIXTURE = [
 ].join("\n")
 
 // a file of numbered lines, each holding its own line number
-function toNumberedFileText(lineCount: number): string {
-	return Array.from({ length: lineCount }, (_, i) => `line ${i + 1}`).join("\n")
+function toNumberedFileText(sourceLineCount: number): string {
+	return Array.from({ length: sourceLineCount }, (_, i) => `line ${i + 1}`).join("\n")
 }
 
 // write a still under its lower third for a look if a folder is set
@@ -93,83 +94,127 @@ async function expectFilmSize(stillPng: Uint8Array): Promise<void> {
 }
 
 // a long range shows the 7 lines before the focus line, that line, and the 7 after
-test("a 40 line range with focusLine 150 shows lines 143 to 157", () => {
-	const codeLines = toInspectionCodeLines({
+test("a 40 line range with focusSourceLine 150 shows lines 143 to 157", () => {
+	const sourceLines = toInspectionSourceLines({
 		fileText: toNumberedFileText(200),
 		startLine: 130,
 		endLine: 169,
-		focusLine: 150,
+		focusSourceLine: 150,
 	})
-	expect(codeLines.startLine).toBe(143)
-	expect(codeLines.lines).toEqual(Array.from({ length: 15 }, (_, i) => `line ${143 + i}`))
+	expect(sourceLines.startLine).toBe(143)
+	expect(sourceLines.focusSourceLine).toBe(150)
+	expect(sourceLines.lines).toEqual(Array.from({ length: 15 }, (_, i) => `line ${143 + i}`))
 })
 
 // the window shifts back inside the range, so a focus line at the range's end still shows 15 lines
-test("a focusLine on the range's last line still shows 15 lines", () => {
-	const codeLines = toInspectionCodeLines({
+test("a focusSourceLine on the range's last line still shows 15 lines", () => {
+	const sourceLines = toInspectionSourceLines({
 		fileText: toNumberedFileText(200),
 		startLine: 130,
 		endLine: 169,
-		focusLine: 169,
+		focusSourceLine: 169,
 	})
-	expect(codeLines.startLine).toBe(155)
-	expect(codeLines.lines).toHaveLength(15)
-	expect(codeLines.lines.at(-1)).toBe("line 169")
+	expect(sourceLines.startLine).toBe(155)
+	expect(sourceLines.lines).toHaveLength(15)
+	expect(sourceLines.lines.at(-1)).toBe("line 169")
 })
 
 // a line of 5,000 characters keeps its first 200, and the still draws it
 test("a line of 5,000 characters is cut and drawn", async () => {
 	// a file whose finding's one line is 5,000 characters long
-	const longLine = `const payload = "${"x".repeat(4_982)}"`
-	const codeLines = toInspectionCodeLines({
-		fileText: `${longLine}\nreturn payload`,
+	const longSourceLine = `const payload = "${"x".repeat(4_982)}"`
+	const sourceLines = toInspectionSourceLines({
+		fileText: `${longSourceLine}\nreturn payload`,
 		startLine: 1,
 		endLine: 2,
-		focusLine: 1,
+		focusSourceLine: 1,
 	})
-	expect(longLine).toHaveLength(5_000)
-	expect(codeLines.lines[0]).toBe(longLine.slice(0, 200))
+	expect(longSourceLine).toHaveLength(5_000)
+	expect(sourceLines.lines[0]).toBe(longSourceLine.slice(0, 200))
 
 	// the still draws the cut line at the film's size
-	const still = await drawInspectionCodeStill({ filePath: "src/payload.ts", codeLines })
-	await expectFilmSize(still.stillPng)
-	await writeStillForCheck("code-long-line.png", still)
+	const stills = await drawInspectionCodeStills({ filePath: "src/payload.ts", sourceLines })
+	expect(stills).toHaveLength(1)
+	for (const still of stills) {
+		await expectFilmSize(still.stillPng)
+		await writeStillForCheck("code-long-line.png", still)
+	}
+})
+
+// A long source line wraps onto two rows. Compare the actual glyphs with an older, unmarked excerpt.
+test("only the focus line and its continuation change, with an orange line number", async () => {
+	const filePath = "example.txt"
+	const sourceLines = { startLine: 90, lines: ["before", "m".repeat(80), "after"] }
+	const [plain] = await drawInspectionCodeStills({ filePath, sourceLines })
+	const [focused] = await drawInspectionCodeStills({ filePath, sourceLines: { ...sourceLines, focusSourceLine: 91 } })
+	if (!plain || !focused) {
+		throw new Error("Expected a code page")
+	}
+
+	// The four rows are centered in the code area. Ignore the gutter when comparing weights.
+	const pixels = (still: InspectionCodeStill): Promise<Buffer> => sharp(still.stillPng).removeAlpha().raw().toBuffer()
+	const [before, after] = await Promise.all([pixels(plain), pixels(focused)])
+	const orange = Buffer.from(toColorChannels(darkRoast.primary).channels)
+	expect(before.includes(orange)).toBe(false)
+	expect(after.includes(orange)).toBe(true)
+
+	// Compare just the text to the right of the four-character line-number gutter.
+	const changedRows = [false, false, false, false]
+	const rowHeight = Math.round(36 * 1.45)
+	const firstRowTop = 32 + (540 - changedRows.length * rowHeight) / 2
+	const textLeft = 56 + Math.ceil(4 * 36 * 0.6)
+	for (let y = firstRowTop; y < firstRowTop + changedRows.length * rowHeight; y++) {
+		const start = (y * 1280 + textLeft) * 3
+		const end = (y + 1) * 1280 * 3
+		if (!before.subarray(start, end).equals(after.subarray(start, end))) {
+			changedRows[Math.floor((y - firstRowTop) / rowHeight)] = true
+		}
+	}
+	expect(changedRows).toEqual([false, true, true, false])
 })
 
 // the lower third names the file and the lines shown, and a sketch's names "Sketch" and the file
 test("the lower thirds name the shown lines and the sketch", async () => {
 	// a code still of lines 41 to 55 of a finding whose range runs from 30 to 80
-	const codeLines = toInspectionCodeLines({
+	const sourceLines = toInspectionSourceLines({
 		fileText: toNumberedFileText(100),
 		startLine: 30,
 		endLine: 80,
-		focusLine: 48,
+		focusSourceLine: 48,
 	})
-	const codeStill = await drawInspectionCodeStill({ filePath: "src/orders/listOrders.ts", codeLines })
-	expect(codeStill.lowerThirdText).toEqual({ title: "src/orders/listOrders.ts", detail: "Lines 41 to 55" })
+	const codeStills = await drawInspectionCodeStills({ filePath: "src/orders/listOrders.ts", sourceLines })
+	expect(codeStills.map((still) => still.lowerThirdText)).toEqual([
+		{ title: "src/orders/listOrders.ts", detail: "Lines 41 to 47" },
+		{ title: "src/orders/listOrders.ts", detail: "Lines 48 to 55" },
+	])
 
 	// the sketch's still
-	const sketchStill = await drawInspectionSketchStill({
+	const fixSketchStills = await drawInspectionFixSketchStills({
 		filePath: "src/orders/listOrders.ts",
 		fixSketch: "const lines = await loadOrderLines(orderIds)",
 	})
-	expect(sketchStill.lowerThirdText).toEqual({ title: "Sketch", detail: "src/orders/listOrders.ts" })
+	expect(fixSketchStills[0]?.lowerThirdText).toEqual({ title: "Sketch", detail: "src/orders/listOrders.ts" })
 })
 
 // a TypeScript, a Python, and a sketch still at the film's size, to look at by eye
 test("the TypeScript, Python, and sketch stills are drawn at the film's size", async () => {
 	// the TypeScript finding's lines and the Python finding's lines
-	const typescriptStill = await drawInspectionCodeStill({
+	const typescriptStills = await drawInspectionCodeStills({
 		filePath: "src/orders/listOrders.ts",
-		codeLines: toInspectionCodeLines({ fileText: TYPESCRIPT_FIXTURE, startLine: 8, endLine: 22, focusLine: 18 }),
+		sourceLines: toInspectionSourceLines({
+			fileText: TYPESCRIPT_FIXTURE,
+			startLine: 8,
+			endLine: 22,
+			focusSourceLine: 18,
+		}),
 	})
-	const pythonStill = await drawInspectionCodeStill({
+	const pythonStills = await drawInspectionCodeStills({
 		filePath: "app/sessions.py",
-		codeLines: toInspectionCodeLines({ fileText: PYTHON_FIXTURE, startLine: 6, endLine: 18, focusLine: 10 }),
+		sourceLines: toInspectionSourceLines({ fileText: PYTHON_FIXTURE, startLine: 6, endLine: 18, focusSourceLine: 10 }),
 	})
 
 	// the TypeScript finding's fix sketch
-	const sketchStill = await drawInspectionSketchStill({
+	const fixSketchStills = await drawInspectionFixSketchStills({
 		filePath: "src/orders/listOrders.ts",
 		fixSketch: [
 			"const orderIds = customerOrders.map((order) => order.id)",
@@ -178,13 +223,20 @@ test("the TypeScript, Python, and sketch stills are drawn at the film's size", a
 		].join("\n"),
 	})
 
-	// each still is a png at the film's size
-	for (const [fileName, still] of [
-		["code-typescript.png", typescriptStill],
-		["code-python.png", pythonStill],
-		["code-sketch.png", sketchStill],
+	// The comment and loop stay together. The Python call stays with its arguments.
+	expect(typescriptStills.map((still) => still.lowerThirdText.detail)).toEqual(["Lines 8 to 15", "Lines 16 to 22"])
+	expect(pythonStills.map((still) => still.lowerThirdText.detail)).toEqual(["Lines 6 to 9", "Lines 10 to 18"])
+
+	// Keep every source line on screen and retain a full-size frame for each page.
+	for (const [name, pages] of [
+		["typescript", typescriptStills],
+		["python", pythonStills],
+		["sketch", fixSketchStills],
 	] as const) {
-		await expectFilmSize(still.stillPng)
-		await writeStillForCheck(fileName, still)
+		expect(pages.length).toBeGreaterThan(0)
+		for (const [index, still] of pages.entries()) {
+			await expectFilmSize(still.stillPng)
+			await writeStillForCheck(`code-${name}-${index}.png`, still)
+		}
 	}
 })

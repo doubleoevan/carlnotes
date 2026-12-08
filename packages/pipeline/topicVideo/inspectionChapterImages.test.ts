@@ -220,7 +220,7 @@ test("a motion that fails leaves the static lit still", async () => {
 test("a still that fails to draw shows the host illustration with its steam", async () => {
 	// the diagrams and the code still fail, and the sketch draws
 	spyOn(inspectionDiagrams, "renderInspectionDiagramSvgs").mockRejectedValue(new Error("d2 failed"))
-	spyOn(inspectionCodeStills, "drawInspectionCodeStill").mockRejectedValue(new Error("font failed"))
+	spyOn(inspectionCodeStills, "drawInspectionCodeStills").mockRejectedValue(new Error("font failed"))
 	const reportErrorSpy = spyOn(monitoring, "reportError").mockImplementation(() => {})
 	const chapterPictures = await drawPictures("chapter-host")
 	expect([...chapterPictures.pictures.keys()]).toEqual(["sketch"])
