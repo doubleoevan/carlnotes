@@ -53,11 +53,9 @@ const INSPECTION_LOG_ELEMENTS: InspectionLogElements = {
 			<Text className="font-mono text-sm text-link">{label}</Text>
 		</AnchorLink>
 	),
-	// the film's pill before the podcast episode's, at the row's right
+	// keep each playback button in the row so they wrap independently at the left edge
 	PodcastEpisodePill: ({ podcastEpisode }) => (
-		<View className="ml-auto flex-row items-center gap-1.5">
-			<PodcastEpisodeNumberPill podcastEpisode={podcastEpisode} isVideoPillShown />
-		</View>
+		<PodcastEpisodeNumberPill podcastEpisode={podcastEpisode} isVideoPillShown />
 	),
 	Pagination,
 }

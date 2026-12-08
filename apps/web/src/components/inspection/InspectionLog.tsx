@@ -57,11 +57,9 @@ export const INSPECTION_LOG_ELEMENTS: InspectionLogElements = {
 			</AnchorLink>
 		</CommitTooltip>
 	),
-	// the film's pill before the podcast episode's, at the row's right
+	// keep each playback button in the row so they wrap independently at the left edge
 	PodcastEpisodePill: ({ podcastEpisode }) => (
-		<span className="ml-auto flex items-center gap-1.5">
-			<PodcastEpisodeNumberPill podcastEpisode={podcastEpisode} isVideoPillShown />
-		</span>
+		<PodcastEpisodeNumberPill podcastEpisode={podcastEpisode} isVideoPillShown />
 	),
 	Pagination: ({ label, pageNumber, pageCount, onOpenPage }) => (
 		<Pagination ariaLabel={label} pageNumber={pageNumber} pageCount={pageCount} onOpenPage={onOpenPage} />
