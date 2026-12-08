@@ -183,6 +183,7 @@
 		"dompurify": "3.5.0",
 		"eas-cli>tar": "8.0.2",
 		"engine.io@6": "6.6.13",
+		"exceljs>unzipper": "0.12.5",
 		"mongoose@9": "9.12.2",
 		"ws@7": "7.5.14",
 		"ws@8": "8.23.1"

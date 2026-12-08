@@ -3,7 +3,7 @@
 // worksheet parts the whole-file reader does not know by name is read as a stream too
 import { Readable } from "node:stream"
 import type { Row } from "exceljs"
-import { readZipEntries, toStoredZipRecord, toZipEntryRecord, type ZipEntry } from "./attachZip"
+import { readZipEntries, toStoredZipRecord, toZipEndRecord, toZipEntryRecord, type ZipEntry } from "./attachZip"
 
 // the line that starts each sheet's rows in a workbook's text
 export const SHEET_MARKER_PATTERN = /^=== sheet: (.*) ===$/
@@ -264,7 +264,11 @@ async function readWorksheetParts(
 
 	// read the two parts through the stream reader
 	const { default: ExcelJS } = await import("exceljs")
-	const partRecords = [...toZipEntryRecord(bytes, workbookEntry), ...toZipEntryRecord(bytes, relationshipsEntry)]
+	const partRecords = [
+		...toZipEntryRecord(bytes, workbookEntry),
+		...toZipEntryRecord(bytes, relationshipsEntry),
+		toZipEndRecord(),
+	]
 	const partsReader = new ExcelJS.stream.xlsx.WorkbookReader(Readable.from(partRecords), WORKBOOK_PARTS_OPTIONS)
 	await partsReader.read()
 	const { model, workbookRels = [] } = partsReader as unknown as WorkbookParts
@@ -319,4 +323,5 @@ function* toWorkbookRecords({
 	for (const [worksheetIndex, { zipEntry }] of worksheetParts.entries()) {
 		yield* toZipEntryRecord(bytes, { ...zipEntry, name: `xl/worksheets/sheet${worksheetIndex + 1}.xml` })
 	}
+	yield toZipEndRecord()
 }

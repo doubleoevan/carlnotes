@@ -5,10 +5,10 @@ import { PassThrough } from "node:stream"
 import {
 	readZipEntries,
 	toStoredZipRecord,
+	toZipEndRecord,
 	toZipEntryRecord,
 	ZIP_DIRECTORY_ENTRY,
 	ZIP_END_RECORD_BYTES,
-	ZIP_END_RECORD_SIGNATURE,
 	type ZipEntry,
 } from "./attachZip"
 
@@ -189,8 +189,7 @@ function toCopiedZipBytes(zipBytes: Uint8Array, toCopiedZipEntry: (zipEntry: Zip
 	// the directory, and the record that ends the zip, which names how many entries the directory holds, how long it
 	// runs, and where it starts
 	const directory = Buffer.concat(directoryEntries)
-	const endRecord = Buffer.alloc(ZIP_END_RECORD_BYTES)
-	endRecord.set(ZIP_END_RECORD_SIGNATURE)
+	const endRecord = toZipEndRecord()
 	endRecord.writeUInt16LE(directoryEntries.length, 8)
 	endRecord.writeUInt16LE(directoryEntries.length, 10)
 	endRecord.writeUInt32LE(directory.byteLength, 12)

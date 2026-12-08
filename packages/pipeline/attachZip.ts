@@ -22,7 +22,7 @@ type ZipRecordKind = { signature: number; byteSize: number }
 
 // the record that ends a zip, which names where the directory starts: the bytes it starts with, and how many fixed
 // bytes it has
-export const ZIP_END_RECORD_SIGNATURE = new Uint8Array([0x50, 0x4b, 0x05, 0x06])
+const ZIP_END_RECORD_SIGNATURE = new Uint8Array([0x50, 0x4b, 0x05, 0x06])
 export const ZIP_END_RECORD_BYTES = 22
 
 // the two records before the end record of a zip that holds a size, a count, or an offset past what the end record's
@@ -109,6 +109,14 @@ export function toStoredZipRecord(name: string, storedBytes: Uint8Array): Uint8A
 		unpackedByteSize: storedBytes.byteLength,
 	})
 	return [header, storedBytes]
+}
+
+/** Returns the end record for a stream of local entries with an empty central directory. */
+export function toZipEndRecord(): Buffer {
+	// mark the end explicitly so the stream reader stops looking for another entry
+	const endRecord = Buffer.alloc(ZIP_END_RECORD_BYTES)
+	endRecord.set(ZIP_END_RECORD_SIGNATURE)
+	return endRecord
 }
 
 // the header of an entry's record: its fixed bytes, then the entry's name, with no extra field
