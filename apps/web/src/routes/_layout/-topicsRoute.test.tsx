@@ -216,6 +216,26 @@ test.each(topicSectionKeys)("only the first visible topic in %s gets the smaller
 	}
 })
 
+test("each Topics heading brings its count beside the title only while open", async () => {
+	// render every trigger, including the collapsed sections
+	topicFeedResponse = {
+		...toTopicFeedResponse({ homeTopics: [] }),
+		sections: topicSectionKeys.map((key) => ({ key, topics: [] })),
+	}
+	const html = await renderTopicsPage()
+	const triggers = html.match(/<button[^>]*data-slot="accordion-trigger"[^>]*>.*?<\/button>/g) ?? []
+	expect(triggers).toHaveLength(topicSectionKeys.length)
+
+	// keep the smaller count and let the title fill the row again when collapsed
+	for (const trigger of triggers) {
+		const [title, count] = toElementClassNames(trigger, "span")
+		expect(title).toContain("flex-1")
+		expect(title?.split(" ")).toContain("group-data-[state=open]:flex-initial")
+		expect(count).toContain("text-muted-foreground text-sm")
+		expect(count).toContain("whitespace-nowrap")
+	}
+})
+
 test("visitors start with Popular topics open and Staff pick topics collapsed", async () => {
 	// one home topic and seven popular topics, two pages of popular topics
 	const popularTopics = Array.from({ length: 7 }, (_, i) => {

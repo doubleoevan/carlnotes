@@ -43,11 +43,11 @@ function TopicSectionSkeleton({ isFirst, children }: { isFirst?: boolean; childr
 	return (
 		// the open first section has no divider under it, as an open section never does
 		<div className={cn(!isFirst && "border-b last:border-b-0")}>
-			{/* header: chevron, title, and the topic count on the right */}
+			{/* keep the open section's count beside its title */}
 			<div className={cn("flex items-center gap-2", !isFirst && "pt-4 pb-1")}>
 				<div className="bg-muted size-4 shrink-0 animate-pulse rounded" />
 				<div className="bg-muted my-0.5 h-6 w-32 animate-pulse rounded" />
-				<div className={cn("bg-muted ml-auto h-4 w-16 animate-pulse rounded", RAIL_TEXT_INSET)} />
+				<div className={cn("bg-muted h-4 w-16 animate-pulse rounded", !isFirst && "ml-auto", RAIL_TEXT_INSET)} />
 			</div>
 			{children && <div className="pb-2">{children}</div>}
 		</div>

@@ -7,13 +7,13 @@ import { RAIL_TEXT_INSET, SKELETON_SHAPE_CLASS } from "@/lib/styleClasses"
 // the title's classes that let the count sit right after it from a screen width up, while the section is open: the
 // title stops filling the row. a closed section keeps its count at the far right
 const COUNT_BESIDE_TITLE_CLASSES = {
+	base: "group-data-[state=open]:flex-initial",
 	sm: "sm:group-data-[state=open]:flex-none",
 	lg: "lg:group-data-[state=open]:flex-none",
 }
 
 /**
- * One section of a page's accordion of sections, as every page draws them: the title in the display font with its
- * count at the far right, and a divider under the section only while it is closed.
+ * Renders a section with a display title and an optional count. Closed sections keep the count at the right edge.
  */
 export function AccordionSection({
 	value,
@@ -34,8 +34,7 @@ export function AccordionSection({
 	icon?: LucideIcon
 	// the section's count, such as "6 topics", or nothing until it is known
 	countLabel?: string
-	// the screen width from which the count sits right after the title instead of at the far right, for a section
-	// whose content does not reach the far right
+	// the breakpoint where an open section puts its count beside the title. base applies at every width
 	countBesideTitleFrom?: keyof typeof COUNT_BESIDE_TITLE_CLASSES
 	// what sits right of the title row, such as a button, where a click never opens or closes the section
 	titleAside?: ReactNode
@@ -46,7 +45,7 @@ export function AccordionSection({
 	onTriggerClick?: (event: MouseEvent<HTMLButtonElement>) => void
 	children: ReactNode
 }) {
-	// the title with its count at the far right
+	// keep the whole row clickable when the title and count sit together
 	const trigger = (
 		<AccordionTrigger
 			onClick={onTriggerClick}
@@ -64,11 +63,21 @@ export function AccordionSection({
 				{!isLoading && TitleIcon && <TitleIcon aria-hidden="true" className="size-5 shrink-0" />}
 				{isLoading ? <span className={cn(SKELETON_SHAPE_CLASS, "inline-block h-5 w-40 align-middle")} /> : title}
 			</span>
-			{/* the count, inset to end on the same line as the quota line above the Topics page's sections */}
+			{/* the count or its loading placeholder */}
 			{isLoading ? (
 				<span className={cn(SKELETON_SHAPE_CLASS, "h-4 w-16", RAIL_TEXT_INSET)} />
 			) : (
-				countLabel && <span className={cn("text-muted-foreground text-sm", RAIL_TEXT_INSET)}>{countLabel}</span>
+				countLabel && (
+					<span
+						className={cn(
+							"text-muted-foreground text-sm",
+							RAIL_TEXT_INSET,
+							countBesideTitleFrom === "base" && "whitespace-nowrap",
+						)}
+					>
+						{countLabel}
+					</span>
+				)
 			)}
 		</AccordionTrigger>
 	)

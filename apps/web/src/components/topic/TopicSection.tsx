@@ -35,6 +35,7 @@ export function TopicSection({ section, onNewTopicChat }: TopicSectionProps) {
 			value={section.key}
 			title={TOPICS_PAGE_SECTION_TITLES[section.key]}
 			countLabel={toCountLabel(section.topics.length, "topic")}
+			countBesideTitleFrom="base"
 			isContentKept
 			onTriggerClick={scrollTriggerToTop}
 		>
