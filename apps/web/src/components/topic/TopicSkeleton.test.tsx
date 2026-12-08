@@ -23,6 +23,7 @@ test("only closed Topics sections push their loading counts to the right", () =>
 	const html = renderToStaticMarkup(<TopicFeedSkeleton />)
 	const counts = toElementClassNames(html, "div").filter((classes) => classes.includes(RAIL_TEXT_INSET))
 	expect(counts.map((classes) => classes.includes("ml-auto"))).toEqual([false, true, true, true])
+	expect(counts[0]).toContain("ml-1 translate-y-0.5")
 })
 
 test("the topic's loading state is laid out in the loaded header's grid, with a film card above the player card", () => {

@@ -233,6 +233,8 @@ test("each Topics heading brings its count beside the title only while open", as
 		expect(title?.split(" ")).toContain("group-data-[state=open]:flex-initial")
 		expect(count).toContain("text-muted-foreground text-sm")
 		expect(count).toContain("whitespace-nowrap")
+		expect(count).toContain("group-data-[state=open]:ml-1")
+		expect(count).toContain("group-data-[state=open]:translate-y-0.5")
 	}
 })
 

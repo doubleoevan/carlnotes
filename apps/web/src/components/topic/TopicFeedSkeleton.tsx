@@ -47,7 +47,13 @@ function TopicSectionSkeleton({ isFirst, children }: { isFirst?: boolean; childr
 			<div className={cn("flex items-center gap-2", !isFirst && "pt-4 pb-1")}>
 				<div className="bg-muted size-4 shrink-0 animate-pulse rounded" />
 				<div className="bg-muted my-0.5 h-6 w-32 animate-pulse rounded" />
-				<div className={cn("bg-muted h-4 w-16 animate-pulse rounded", !isFirst && "ml-auto", RAIL_TEXT_INSET)} />
+				<div
+					className={cn(
+						"bg-muted h-4 w-16 animate-pulse rounded",
+						isFirst ? "ml-1 translate-y-0.5" : "ml-auto",
+						RAIL_TEXT_INSET,
+					)}
+				/>
 			</div>
 			{children && <div className="pb-2">{children}</div>}
 		</div>

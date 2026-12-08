@@ -72,7 +72,9 @@ export function AccordionSection({
 						className={cn(
 							"text-muted-foreground text-sm",
 							RAIL_TEXT_INSET,
-							countBesideTitleFrom === "base" && "whitespace-nowrap",
+							// Align the smaller count with the handwritten title and reclaim the rail inset on narrow screens.
+							countBesideTitleFrom === "base" &&
+								"whitespace-nowrap group-data-[state=open]:ml-1 group-data-[state=open]:mr-0 group-data-[state=open]:translate-y-0.5",
 						)}
 					>
 						{countLabel}
