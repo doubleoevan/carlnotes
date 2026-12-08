@@ -1,9 +1,10 @@
 // the store subscriptions the app sells: RevenueCat's entitlement ids, the highest plan among them, the plan, billing
 // interval, and subscription id a store product id names, and where each store manages a subscription
+import { WEB_BILLING_PROVIDER } from "./enums"
 import type { BillingInterval, BillingProvider, PaidPlan } from "./plans"
 
 // the providers that are a store
-export type StoreProvider = Exclude<BillingProvider, "stripe">
+export type StoreProvider = Exclude<BillingProvider, typeof WEB_BILLING_PROVIDER>
 
 // the entitlement ids, which are the paid plans, highest plan first
 export const STORE_ENTITLEMENT_IDS: readonly PaidPlan[] = ["premium", "plus"]
@@ -73,5 +74,5 @@ export function toStoreProduct(productId: string): StoreProduct | null {
 
 // whether a billing row's provider bills the user, which an admin plan change does not
 export function isBillingProvider(provider: string | null | undefined): provider is BillingProvider {
-	return provider === "stripe" || isStoreProvider(provider)
+	return provider === WEB_BILLING_PROVIDER || isStoreProvider(provider)
 }

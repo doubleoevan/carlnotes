@@ -43,6 +43,20 @@ afterEach(() => {
 })
 
 describe("the plan's chapters", () => {
+	test("a quiet incremental week reports outstanding work without repeating earlier chapters", () => {
+		const counts = { newCount: 0, reopenedCount: 0, stillOpenCount: 1, fixedCount: 1 }
+		const plan = toInspectionPodcastEpisodePlan({
+			inspectionKind: "performance",
+			findings: [toNewFinding("prior", "high")],
+			counts,
+			readMode: "incremental",
+			dismissedMentionFindingIds: [],
+			leftOutModulePaths: [],
+			riskPlaces: [],
+		})
+		expect(plan.chapters).toEqual([{ chapterKind: "architecture", minutes: 1 }])
+		expect(plan.counts).toEqual(counts)
+	})
 	test("an Inspection with no finding to narrate is the architecture chapter alone at its longest", () => {
 		const plan = toPlan([])
 		expect(plan.chapters).toEqual([{ chapterKind: "architecture", minutes: 5 }])
@@ -142,6 +156,9 @@ function stubPlanReads(publishedCount: number): SentQuery[] {
 
 	// each query's rows by the table it reads
 	return stubConnectionPool(({ text }) => {
+		if (text.startsWith('select "owner_id", "github_grant_id"')) {
+			return [["owner-1", null, "public", 42]]
+		}
 		if (text.startsWith('select "trigger"')) {
 			return [["scheduled", COUNTS]]
 		}
@@ -199,7 +216,9 @@ describe("the plan's reads", () => {
 		const sentQueries = stubPlanReads(1)
 		const { plan } = await planInspectionPodcastEpisode("inspection-2")
 		const readTables = sentQueries.map((sentQuery) => sentQuery.text.match(/(?:from|into) "(\w+)"/)?.[1])
-		expect(new Set(readTables)).toEqual(new Set(["inspections", "inspection_findings", "episodes"]))
+		expect(new Set(readTables)).toEqual(
+			new Set(["inspections", "inspection_findings", "episodes", "topic_repositories"]),
+		)
 		expect(plan.chapters.map((chapter) => chapter.chapterKind)).toEqual(["finding", "finding"])
 	})
 

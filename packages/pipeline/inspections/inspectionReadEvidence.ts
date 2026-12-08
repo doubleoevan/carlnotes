@@ -1,0 +1,277 @@
+import { createHash } from "node:crypto"
+import type { InspectionKind } from "@carlnotes/contracts/enums"
+import { evaluationVersion } from "@carlnotes/contracts/inspectionProviders"
+import { db } from "@carlnotes/db"
+import { customerInspectionGrant, inspectionPayer } from "@carlnotes/db/inspectionExecution"
+import { inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
+import { readInspectionAliasIdentity } from "@carlnotes/models/models"
+import { providerContext } from "@carlnotes/server/inspectionInventory"
+import { and, eq } from "drizzle-orm"
+import type { InspectionCheckpointStore } from "./inspectionCheckpoint"
+import { decideInspectionRead } from "./inspectionReadDecision"
+import { buildInspectionMap, type InspectionRepositoryMap, unchangedInspectionFiles } from "./inspectionRepositoryMap"
+import { toModulePathsHash } from "./inspectionSnapshot"
+import type { PinnedInspectionRow } from "./inspectionStages"
+import type { InspectionArchitecture } from "./readInspectionArchitecture"
+import type { RepositoryName, RepositoryReader } from "./repositoryReader"
+
+type ReadEvidence = {
+	commitSha: string
+	map: InspectionRepositoryMap
+	selection: string
+	rules: string
+	alias: string
+	lastFullAt: string
+	architecture: InspectionArchitecture
+	notes: ModuleNote[]
+	commitCount: number | null
+}
+type ModuleNote = {
+	path: string
+	role: string
+	digest: string
+	callers: string[]
+	outputs: string[]
+	queries: number[]
+	uncertain: string[]
+	citations: number[]
+}
+type PlanInput = {
+	topicId: string
+	inspectionKind: InspectionKind
+	commitSha: string
+	modulePaths: string[] | null
+	repository: RepositoryName
+	reader: RepositoryReader
+	snapshotFiles: Map<string, string>
+	ownerFull: boolean
+}
+type EvidencePlan = {
+	rejectedPaths?: ReadonlySet<string>
+	payer: "platform" | "customer"
+	decision: ReturnType<typeof decideInspectionRead>
+	prior?: ReadEvidence
+	alias: string
+	map: InspectionRepositoryMap
+	selection: string
+	commitCount: number | null
+}
+const RULES = "snapshot-v1/notes-v1"
+
+// Avoid putting a private project, account or provider model identifier into the public alias column.
+async function customerModelIdentity(ownerId: string): Promise<string> {
+	const grant = await customerInspectionGrant(ownerId)
+	if (!grant) {
+		throw new Error("Inspection model unavailable")
+	}
+	const identity = [
+		grant.credential.provider,
+		providerContext(grant.credential),
+		grant.modelId,
+		evaluationVersion,
+		grant.efforts,
+	]
+	return `customer-${createHash("sha256").update(JSON.stringify(identity)).digest("hex")}`
+}
+
+/** Reconstruct changed edges from complete manifests, independently of the provider's paged compare result. */
+export async function planInspectionRead(input: PlanInput): Promise<EvidencePlan> {
+	const { topicId, snapshotFiles, modulePaths, commitSha, reader, repository, inspectionKind, ownerFull } = input
+	const [row] = await db
+		.select({
+			ownerId: inspectionRepositories.ownerId,
+			baseline: inspectionRepositories.readBaseline,
+			last: inspectionRepositories.inspectedCommitSha,
+		})
+		.from(inspectionRepositories)
+		.where(eq(inspectionRepositories.topicId, topicId))
+	const saved = row?.baseline as ReadEvidence | undefined
+	const prior = saved?.commitSha === row?.last && saved?.map?.version === 1 ? saved : undefined
+	const selection = toModulePathsHash(modulePaths)
+	const map = buildInspectionMap(snapshotFiles, prior?.map)
+	if (!row) {
+		throw new Error("Missing repository")
+	}
+	const payer = await inspectionPayer(row.ownerId)
+	const alias =
+		payer === "customer" ? await customerModelIdentity(row.ownerId) : await readInspectionAliasIdentity(inspectionKind)
+	const comparison =
+		prior && reader.compareCommits
+			? await reader.compareCommits(repository, prior.commitSha, commitSha).catch(() => null)
+			: null
+	const decision = decideInspectionRead({
+		previous: prior,
+		current: map,
+		first: !row?.last,
+		ownerFull,
+		selection,
+		alias,
+		rules: RULES,
+		isAncestor: comparison?.isAncestor === true,
+		now: new Date(),
+	})
+	return { decision, prior, alias, payer, map, selection, commitCount: comparison?.commitCount ?? null }
+}
+
+/** Compute changed areas from both pinned trees. Never narrate the wider follow-up search as a change. */
+export function inspectionUpdate(plan: EvidencePlan): { commitCount: number | null; areas: string[] } | undefined {
+	if (plan.decision.mode !== "incremental" || !plan.prior) {
+		return
+	}
+	const old = new Map(plan.prior.map.files.map((file) => [file.path, file.hash]))
+	const changed = plan.map.files.filter((file) => file.hash !== old.get(file.path)).map((file) => file.path)
+	const areas = new Set([...changed, ...plan.decision.removed].map((path) => path.split("/").slice(0, 2).join("/")))
+	return { commitCount: plan.commitCount, areas: [...areas].sort().slice(0, 20) }
+}
+
+/** Keep paths inside the encrypted checkpoint and outside workflow history. */
+export async function saveInspectionUpdate(
+	checkpointStore: InspectionCheckpointStore,
+	update: ReturnType<typeof inspectionUpdate>,
+): Promise<void> {
+	if (!update) {
+		return
+	}
+	const completed = await checkpointStore.read()
+	if (!completed) {
+		throw new Error("Missing inspection checkpoint")
+	}
+	await checkpointStore.write({ ...completed, inspectionUpdate: update }, 0)
+}
+
+// Keep unchanged citations and retire paths missing from the new pinned tree.
+function moduleNotes(plan: EvidencePlan, architecture: InspectionArchitecture): ModuleNote[] {
+	const prior = new Map(plan.prior?.notes.map((note) => [note.path, note]))
+	const affected = new Set(plan.decision.paths)
+	return plan.map.files.map((file) => {
+		const saved = prior.get(file.path)
+		// Feedback invalidates the linked summary independently of the source digest. Rebuild from current references only.
+		const repair = plan.rejectedPaths?.has(file.path)
+		if (!repair && saved?.digest === file.hash && !affected.has(file.path)) {
+			return saved
+		}
+		const component = architecture.components.find((item) => item.filePaths.includes(file.path))
+		const outputs = file.symbols.filter((symbol) => symbol.exported)
+		return {
+			path: file.path,
+			digest: file.hash,
+			role: repair ? "Review the current source" : (component?.role ?? "Unclassified"),
+			callers: file.callers,
+			queries: repair ? [] : file.queries,
+			outputs: outputs.map((item) => item.name),
+			uncertain: file.unresolved,
+			citations: [...new Set([1, ...file.routes, ...file.jobs, ...file.queries, ...outputs.map((item) => item.line)])],
+		}
+	})
+}
+
+/** Keep the last complete baseline when accuracy or recheck evidence ran out. */
+export async function markPartialRead(pinned: PinnedInspectionRow): Promise<void> {
+	const readReasons = [...new Set([...(pinned.readReasons ?? []), "incomplete"])]
+	await db
+		.update(inspections)
+		.set({ readEvidence: null, readReasons })
+		.where(
+			and(
+				eq(inspections.id, pinned.inspectionId),
+				eq(inspections.status, "running"),
+				eq(inspections.commitSha, pinned.commitSha),
+			),
+		)
+}
+
+/** Retain only notes still backed by identical files. Revalidate the Journal separately on every use. */
+export function priorInspectionNotes(plan: EvidencePlan): string[] {
+	if (plan.decision.mode !== "incremental" || !plan.prior) {
+		return []
+	}
+	const current = new Map(plan.map.files.map((file) => [file.path, file]))
+	const paths = new Set(plan.decision.paths)
+	const adjacent = new Set(
+		plan.map.files.filter((f) => paths.has(f.path)).flatMap((f) => [...f.references, ...f.callers]),
+	)
+	return plan.prior.notes
+		.filter(
+			(note) =>
+				!plan.rejectedPaths?.has(note.path) &&
+				current.get(note.path)?.hash === note.digest &&
+				(paths.has(note.path) || adjacent.has(note.path)),
+		)
+		.slice(0, 30)
+		.map(({ path, role, outputs, queries, citations }) =>
+			JSON.stringify({
+				path,
+				role: role.slice(0, 400),
+				outputs: outputs.slice(0, 10),
+				queries: queries.slice(0, 8),
+				citations: citations.slice(0, 8),
+			}),
+		)
+}
+
+// Both maps come from this Topic. A missing or superseded baseline always takes the model recheck.
+export async function unchangedInspectionEvidence(pinned: PinnedInspectionRow): Promise<Set<string> | undefined> {
+	if (pinned.readMode !== "incremental") {
+		return
+	}
+	const [row] = await db
+		.select({
+			current: inspections.readEvidence,
+			previous: inspectionRepositories.readBaseline,
+			last: inspectionRepositories.inspectedCommitSha,
+		})
+		.from(inspections)
+		.innerJoin(inspectionRepositories, eq(inspectionRepositories.topicId, inspections.topicId))
+		.where(and(eq(inspections.id, pinned.inspectionId), eq(inspections.topicId, pinned.topicId)))
+	const previous = row?.previous as ReadEvidence | null
+	const current = row?.current as ReadEvidence | null
+	if (
+		!previous ||
+		!current ||
+		previous.commitSha !== row?.last ||
+		current.commitSha !== pinned.commitSha ||
+		previous.selection !== current.selection ||
+		previous.rules !== current.rules ||
+		previous.alias !== current.alias
+	) {
+		return
+	}
+	return unchangedInspectionFiles(previous.map, current.map)
+}
+
+/** Stage complete evidence only. Publication takes place in the transaction that marks this inspection successful. */
+export async function stageInspectionEvidence(
+	pinned: PinnedInspectionRow,
+	plan: EvidencePlan,
+	architecture: InspectionArchitecture,
+): Promise<void> {
+	const { map, selection, alias, prior, decision, commitCount } = plan
+	const lastFullAt = decision.mode === "incremental" && prior ? prior.lastFullAt : pinned.startedAt.toISOString()
+	const evidence: ReadEvidence = {
+		commitSha: pinned.commitSha,
+		selection,
+		map,
+		alias,
+		rules: RULES,
+		lastFullAt,
+		architecture,
+		notes: moduleNotes(plan, architecture),
+		commitCount,
+	}
+	await db
+		.update(inspections)
+		.set({
+			readMode: decision.mode,
+			baseCommitSha: decision.mode === "incremental" ? prior?.commitSha : null,
+			readAlias: alias,
+			readReasons: decision.reasons,
+			readEvidence: evidence,
+		})
+		.where(
+			and(
+				eq(inspections.id, pinned.inspectionId),
+				eq(inspections.status, "running"),
+				eq(inspections.commitSha, pinned.commitSha),
+			),
+		)
+}

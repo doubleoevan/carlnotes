@@ -50,7 +50,12 @@ test("a written checkpoint is stored encrypted and reads back as it was written"
 	expect(Buffer.from(storedBytes).includes(Buffer.from("listOrders"))).toBe(false)
 
 	// the read returns the checkpoint
-	expect(await checkpointStore.read()).toEqual(CHECKPOINT)
+	expect(await checkpointStore.read()).toEqual({ ...CHECKPOINT, inspectionId: "inspection-1" })
+	const fresh = createStoredCheckpointStore({
+		...CHECKPOINT_OPTIONS,
+		charge: { ...CHECKPOINT_OPTIONS.charge, inspectionId: "second" },
+	})
+	expect(await fresh.read()).toBeNull()
 })
 
 test("a checkpoint stored before checkpoints were encrypted reads as it is", async () => {

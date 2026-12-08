@@ -8,7 +8,6 @@ import { toHostWithoutWww } from "@carlnotes/contracts/seo"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import type { ComponentType, ReactNode } from "react"
 import type { InspectionFindingsState } from "../hooks/useInspectionFindings"
-import type { DashboardChoice } from "../lib/dashboardCharts"
 import { INSPECTION_REPORT_CARD_COPY, toInspectionSubjectName } from "../lib/inspectionReportCard"
 import {
 	FINDING_STATUS_FILTER_CHOICES,
@@ -22,6 +21,7 @@ import {
 	toInspectionIssueHeading,
 } from "../lib/inspectionTopicPage"
 import type { FixPromptExportScope } from "./FixPromptButton"
+import type { InspectionFilterProps } from "./InspectionFilter"
 import {
 	InspectionFindingInfo,
 	type InspectionFindingInfoElements,
@@ -39,7 +39,7 @@ export type InspectionFindingsListElements = {
 	SubjectTag: ComponentType<{ label: string; clearLabel: string; onClear: () => void }>
 	// the status menu: its button with search's filter icon, which reads out the checked choices, and the choices, any of
 	// which may be checked, which stays open as each one is checked or unchecked, as search's filters do
-	MultiSelect: ComponentType<MultiSelectProps>
+	MultiSelect: ComponentType<InspectionFilterProps>
 	Text: ComponentType<{ text: string; tone: "muted" | "error" }>
 	// the page numbers under the card, as the Audit log's
 	Pagination: InspectionLogElements["Pagination"]
@@ -57,16 +57,6 @@ export type InspectionFindingsListElements = {
 		info: ReactNode
 	}>
 	info: InspectionFindingInfoElements
-}
-
-// a menu of choices any of which may be checked: its name, its button's word, and the checked choices' labels
-export type MultiSelectProps = {
-	label: string
-	buttonLabel: string
-	valueLabel: string
-	values: string[]
-	choices: DashboardChoice<string>[]
-	onToggle: (value: string) => void
 }
 
 // the words of the list's controls

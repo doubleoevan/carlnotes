@@ -27,11 +27,16 @@ type FixPromptFinding = Pick<InspectionFinding, "title" | "mechanism" | "fix" | 
 	Pick<InspectionFinding, "filePath" | "symbolName" | "startLine" | "endLine" | "permalink" | "lastSeenCommitSha">
 
 // the finding, its fix sketch or null, and the shape of its inspection kind's steps
-export type AssembleFixPromptOptions = { finding: FixPromptFinding; fixSketch: string | null; shape: FixPromptShape }
+export type AssembleFixPromptOptions = {
+	finding: FixPromptFinding
+	fixGuidance?: string | null
+	fixSketch: string | null
+	shape: FixPromptShape
+}
 
 // the export's findings in their order, each with its fix sketch or null, and the shape of their kind's steps
 export type AssembleFixPromptExportOptions = {
-	findings: Pick<AssembleFixPromptOptions, "finding" | "fixSketch">[]
+	findings: Pick<AssembleFixPromptOptions, "finding" | "fixSketch" | "fixGuidance">[]
 	shape: FixPromptShape
 }
 
@@ -126,8 +131,8 @@ export function assembleFixPromptExport({ findings, shape }: AssembleFixPromptEx
 	].join("\n")
 
 	// each issue under its numbered heading, which names it in place of the fields' Issue line, its quoted sketch last
-	const issueSections = findings.map(({ finding, fixSketch }, index) => {
-		const parts = toFixPromptParts({ finding, fixSketch, shape })
+	const issueSections = findings.map(({ finding, fixGuidance, fixSketch }, index) => {
+		const parts = toFixPromptParts({ finding, fixGuidance, fixSketch, shape })
 		const heading = `## Issue ${index + 1}${parts.title ? `: ${parts.title}` : ""}`
 		const fieldList = toAgentPromptFieldList({ ...parts, title: null })
 		return [quoteFinding(heading), quoteFinding(fieldList), ...(parts.sketchBlock ? [parts.sketchBlock] : [])].join(
@@ -150,12 +155,12 @@ function toFindingText(text: string): string {
 }
 
 // the parts every format renders, with the steps of the kind's shape
-function toFixPromptParts({ finding, fixSketch, shape }: AssembleFixPromptOptions): FixPromptParts {
+function toFixPromptParts({ finding, fixGuidance, fixSketch, shape }: AssembleFixPromptOptions): FixPromptParts {
 	return {
 		commitLine: `Commit: ${finding.lastSeenCommitSha}, where an inspection last saw this issue`,
 		title: finding.title ? toFindingText(finding.title) : null,
 		mechanism: toFindingText(finding.mechanism),
-		fix: toFindingText(finding.fix),
+		fix: toFindingText(fixGuidance || finding.fix),
 		impactLabel: INSPECTION_FINDING_IMPACT_LABELS[finding.impact],
 		codeLabel: toFindingText(toCodeLabel(finding)),
 		permalink: finding.permalink.replaceAll("(", "%28").replaceAll(")", "%29"),

@@ -50,10 +50,10 @@ export function PodcastEpisodeHeader({ podcastEpisodePage, isSignedIn, onEditIma
 				{podcastEpisode.description && <p className="mt-1.5 text-sm sm:mt-0">{podcastEpisode.description}</p>}
 				{/* an inspection Topic's repository line over the byline, as the topic page's header shows it. on a phone
 				    it and the byline row each move under the image on their own once their line no longer fits beside it */}
-				{topic.topicRepository && (
+				{topic.inspectionRepository && (
 					<div className={cn("mt-1.5", TOPIC_HEADER_ROW_CLASS)}>
 						<InspectionRepositoryLine
-							topicRepository={toPodcastEpisodeRepositoryLine(topic.topicRepository, podcastEpisode)}
+							inspectionRepository={toPodcastEpisodeRepositoryLine(topic.inspectionRepository, podcastEpisode)}
 							elements={INSPECTION_REPOSITORY_LINE_ELEMENTS}
 						/>
 					</div>
@@ -62,7 +62,7 @@ export function PodcastEpisodeHeader({ podcastEpisodePage, isSignedIn, onEditIma
 				<div
 					className={cn(
 						"flex flex-wrap items-center gap-x-3",
-						topic.topicRepository ? "*:min-h-8" : "mt-1.5",
+						topic.inspectionRepository ? "*:min-h-8" : "mt-1.5",
 						TOPIC_HEADER_ROW_CLASS,
 					)}
 				>

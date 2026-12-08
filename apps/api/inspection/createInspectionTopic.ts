@@ -1,6 +1,9 @@
+import { inspectionOwnerCadence } from "@carlnotes/contracts/plans"
+import { loadUserAccess } from "@carlnotes/db/authorization"
+import { protectedModules, protectedRepository } from "@carlnotes/db/inspectionMetadata"
 // the create of an inspection Topic and its preview. both ask the same refusals in the same order: the plan, the url,
 // the topic limit, the repository's read, the repository limit, a duplicate, the measured size, and every refusal of
-// the first Inspection's start. the preview writes nothing, and the create writes the Topic, its Topic Repository, and
+// the first Inspection's start. the preview writes nothing, and the create writes the Topic, its Inspection Repository, and
 // its first Inspection together or nothing, then reserves the Inspection's spend and starts its workflow
 
 import {
@@ -16,9 +19,9 @@ export type { InspectionCreateRefusalKind, InspectionCreateRefused } from "./che
 
 import type { DayOfWeek, InspectionKind, Visibility, WeekOfMonth } from "@carlnotes/contracts/enums"
 import { INSPECTION_KIND_NAMES, type InspectionPreviewResponse } from "@carlnotes/contracts/inspections"
-import { TOPIC_NAME_CHARS, TOPIC_PROMPT_CHARS } from "@carlnotes/contracts/topics"
+import { TOPIC_PROMPT_CHARS } from "@carlnotes/contracts/topics"
 import { type DbTransaction, db, isUniqueViolation } from "@carlnotes/db"
-import { topicRepositories } from "@carlnotes/db/schema/inspections"
+import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
 import { subscriptions, topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
 import { addViewer } from "@carlnotes/db/viewerCounts"
@@ -34,12 +37,15 @@ import { topicsRemaining } from "../authorization"
 import { savePromptVersion } from "../topic/promptVersions"
 import { attachDraftTeam } from "../topic/saveHelpers"
 import { type ObjectionableRejection, type TermsOutdatedRejection, toTopicSaveRejection } from "../topic/saveTopicGate"
+import { toInspectionTopicName } from "./inspectionTopicNames"
 
 // a create's request: the preview's, the Topic's title and tags, its visibility, the UTC time, weekday, and week of the
 // month of its scheduled Inspections, and the Team to add it to
 type InspectionCreateRequest = InspectionTopicRequest &
 	Partial<InspectionTopicSchedule> & {
-		confirmedPreview?: { estimateCents: number; githubRepositoryId: number }
+		confirmedPreview?: { estimateCents: number; githubRepositoryId: number; commitSha?: string }
+		expectedCommitSha?: string
+		expectedEstimateCents?: number
 		name?: string
 		tags?: string[]
 		visibility?: Visibility
@@ -82,15 +88,41 @@ export async function previewInspectionTopic(request: InspectionTopicRequest): P
 	const { repository, modules, inspectableBytes, estimateCents } = checked
 	const { githubOwner, githubName } = repository
 	const topicName = toInspectionTopicName(repository, request.inspectionKind)
+	const { plan } = await loadUserAccess(request.userId)
+	const cadence = inspectionOwnerCadence(plan, request.inspectionKind, !!request.githubGrantId)
 	return {
 		status: "previewed",
 		githubRepositoryId: repository.githubRepositoryId,
-		inspectionPreview: { githubOwner, githubName, topicName, modules, inspectableBytes, estimateCents },
+		inspectionPreview: {
+			...(repository.visibility !== "public" ? { isPrivateRepository: true } : {}),
+			commitSha: checked.commitSha,
+			cadence,
+			githubOwner,
+			githubName,
+			topicName,
+			modules,
+			inspectableBytes,
+			estimateCents,
+		},
 	}
 }
 
+// A change in price or checked-out code requires another preview before any write.
+function matchesInspectionEstimate(request: InspectionCreateRequest, checked: CheckedInspectionTopic): boolean {
+	const { confirmedPreview, expectedCommitSha, expectedEstimateCents } = request
+	const { commitSha, estimateCents, repository } = checked
+	return (
+		(expectedCommitSha === undefined || expectedCommitSha === commitSha) &&
+		(expectedEstimateCents === undefined || expectedEstimateCents === estimateCents) &&
+		(confirmedPreview?.commitSha === undefined || confirmedPreview.commitSha === commitSha) &&
+		(!confirmedPreview ||
+			(confirmedPreview.estimateCents === estimateCents &&
+				confirmedPreview.githubRepositoryId === repository.githubRepositoryId))
+	)
+}
+
 /**
- * Creates an inspection Topic, private unless the request names a visibility, with its Topic Repository and its first
+ * Creates an inspection Topic, private unless the request names a visibility, with its Inspection Repository and its first
  * Inspection, then reserves the Inspection's spend and starts its workflow.
  */
 export async function createInspectionTopic(request: InspectionCreateRequest): Promise<InspectionCreateResult> {
@@ -100,28 +132,20 @@ export async function createInspectionTopic(request: InspectionCreateRequest): P
 		return checked
 	}
 
-	// GitHub may have changed again since the caller verified the signed preview.
-	const { confirmedPreview } = request
-	if (
-		confirmedPreview &&
-		(checked.estimateCents !== confirmedPreview.estimateCents ||
-			checked.repository.githubRepositoryId !== confirmedPreview.githubRepositoryId)
-	) {
+	if (!matchesInspectionEstimate(request, checked)) {
 		return { status: "unavailable" }
 	}
 
 	// the title asked or the default title, the tags, and the code-written prompt pass the save checks every Topic's
 	// name, prompt, and tags pass
-	const { userId, inspectionKind, visibility = "private", tags = [] } = request
-	const { repository } = checked
-	const name = request.name ?? toInspectionTopicName(repository, inspectionKind)
-	const prompt = toInspectionTopicPrompt(repository, inspectionKind)
+	const { userId, inspectionKind, tags = [] } = request
+	const { name, prompt, visibility } = inspectionTopicFields(request, checked)
 	const saveRejection = await toTopicSaveRejection({ name, prompt, tags, visibility, subjectId: userId, userId })
 	if (saveRejection) {
 		return saveRejection
 	}
 
-	// the Topic, its Topic Repository, and its first Inspection, where a duplicate that raced past the check is refused
+	// the Topic, its Inspection Repository, and its first Inspection, where a duplicate that raced past the check is refused
 	const topicId = crypto.randomUUID()
 	let written: InspectionCreateRefused | { inspectionId: string }
 	try {
@@ -194,7 +218,7 @@ type WriteInspectionTopicOptions = Omit<CheckedInspectionTopic, "status"> & {
 }
 
 /**
- * Writes the Topic, its prompt version, the owner's subscription, its Topic Repository, its first Inspection's running
+ * Writes the Topic, its prompt version, the owner's subscription, its Inspection Repository, its first Inspection's running
  * row, and its Team, after the user-row lock and the limits again, because another create may have taken the last
  * slot since the check.
  */
@@ -232,19 +256,18 @@ async function writeInspectionTopic(
 	})
 	await savePromptVersion(handle, { topicId, prompt, userId, origin: "editor" })
 
-	// the owner's subscription, and the Topic Repository with the measured size of what is picked and its workspace count
+	// the owner's subscription, and the Inspection Repository with the measured size of what is picked and its workspace count
 	await handle.insert(subscriptions).values({ topicId, subscriberUserId: userId })
 	const { githubRepositoryId, githubOwner, githubName, defaultBranch, visibility: repositoryVisibility } = repository
-	await handle.insert(topicRepositories).values({
+	await handle.insert(inspectionRepositories).values({
 		topicId,
 		ownerId: userId,
 		inspectionKind,
 		githubRepositoryId,
-		githubOwner,
-		githubName,
-		defaultBranch,
+		githubGrantId: options.githubGrantId,
+		...protectedRepository({ githubOwner, githubName, defaultBranch }, repositoryVisibility),
 		repositoryVisibility,
-		modulePaths,
+		...protectedModules(modulePaths, repositoryVisibility),
 		inspectableBytes: options.inspectableBytes,
 		moduleCount: options.modules.length,
 		...(schedule.scheduledWeekOfMonth ? { scheduledWeekOfMonth: schedule.scheduledWeekOfMonth } : {}),
@@ -257,6 +280,11 @@ async function writeInspectionTopic(
 			ownerId: userId,
 			inspectionKind,
 			trigger: "creation",
+			readReasons: ["first"],
+			confirmedCommitSha: options.commitSha,
+			readEstimateCents: options.estimateCents,
+			changedBytes: options.inspectableBytes,
+			selectionBytes: options.inspectableBytes,
 			startedByUserId: userId,
 			repositoryVisibility,
 			githubOwner,
@@ -268,21 +296,6 @@ async function writeInspectionTopic(
 		await attachDraftTeam(handle, userId, options.teamId, topicId)
 	}
 	return { inspectionId }
-}
-
-/**
- * Returns an inspection Topic's default name: the repository's name on GitHub with its dashes, underscores, and dots as
- * spaces and each word capitalized, or the name as it is if it has no words, then the inspection kind's name, as
- * "Bean Market Performance" for bean-market. A long repository name is cut so the kind's name always fits.
- */
-function toInspectionTopicName(
-	repository: Pick<RepositoryMetadata, "githubName">,
-	inspectionKind: InspectionKind,
-): string {
-	const words = repository.githubName.split(/[-_.]+/).filter(Boolean)
-	const name = words.map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" ") || repository.githubName
-	const kindName = INSPECTION_KIND_NAMES[inspectionKind]
-	return `${name.slice(0, TOPIC_NAME_CHARS - kindName.length - 1).trim()} ${kindName}`
 }
 
 /**
@@ -317,4 +330,25 @@ function startInspectionTopicExtras({ topicId, userId, inspectionKind }: Inspect
 	// the first viewer and the event
 	void addViewer({ kind: "topic", id: topicId }, toUserViewerElement(userId))
 	trackEvent("topic_created", userId, { topicId, inspectionKind })
+}
+
+// Keep private repository names out of public-facing defaults and generated artwork.
+function inspectionTopicFields(
+	request: InspectionCreateRequest,
+	checked: CheckedInspectionTopic,
+): { name: string; prompt: string; visibility: Visibility } {
+	const { inspectionKind } = request
+	const isPrivate = checked.repository.visibility !== "public"
+	const visibility = isPrivate ? "private" : (request.visibility ?? "private")
+	const { repository } = checked
+	// Keep the generated private name out of plaintext metadata and image prompts.
+	const defaultName = toInspectionTopicName(repository, inspectionKind)
+	const name =
+		isPrivate && (!request.name || request.name === defaultName)
+			? `${INSPECTION_KIND_NAMES[inspectionKind]} inspection`
+			: (request.name ?? defaultName)
+	const prompt = isPrivate
+		? "Inspect the selected private repository for performance issues."
+		: toInspectionTopicPrompt(repository, inspectionKind)
+	return { name, prompt, visibility }
 }

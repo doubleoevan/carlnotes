@@ -134,6 +134,7 @@ export const STALE_PODCAST_EPISODES: ReapedKind<StalePodcastEpisodeRow> = {
 // an Inspection still running past its limit, with what its restart reads: its owner, its kind, the stage it reached,
 // and what it spent in dollars
 type StaleInspectionRow = StaleRow & {
+	customerHoldCents?: number
 	ownerId: string
 	inspectionKind: InspectionKind
 	stage: InspectionStage
@@ -154,11 +155,12 @@ async function loadStaleInspectionRows(startedBefore: Date): Promise<StaleInspec
 			cost: inspections.cost,
 			startedAt: inspections.startedAt,
 			restartedAt: inspections.restartedAt,
+			customerHoldCents: inspections.customerHoldCents,
 		})
 		.from(inspections)
 		.where(
 			and(
-				sql`${inspections.status} = 'running'`,
+				sql`${inspections.status} = 'running' and ${inspections.providerPause} is null`,
 				toStartedBeforeFilter(inspections.restartedAt, inspections.startedAt, startedBefore),
 			),
 		)
@@ -178,7 +180,16 @@ async function loadStaleInspectionRows(startedBefore: Date): Promise<StaleInspec
 // Budget has nothing left is failed instead
 async function restartStaleInspection(staleRow: StaleInspectionRow): Promise<RestartOutcome> {
 	const { id: inspectionId, ownerId, inspectionKind, stage, cost } = staleRow
-	if ((await restartInspection({ inspectionId, ownerId, inspectionKind, stage, cost })) === "rejected") {
+	if (
+		(await restartInspection({
+			inspectionId,
+			ownerId,
+			inspectionKind,
+			stage,
+			cost,
+			customerHoldCents: staleRow.customerHoldCents,
+		})) === "rejected"
+	) {
 		await endFailedInspection({ inspectionId, failureReason: "reservationRejected" })
 		return "failed"
 	}

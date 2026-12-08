@@ -1,8 +1,13 @@
+import { inspectionKinds } from "@carlnotes/contracts/enums"
+import { inspectionModelCalls, inspections } from "@carlnotes/db/schema/inspections"
+import { and, desc, gte, lt } from "drizzle-orm"
+import { z } from "zod"
 // the admin writes: a user's role, budget override, admin plan change, a platform's minimum app version, the spend
 // control settings, and the Fix Prompt model recommendations, and the admin console routes
 
 import { isNativePlatform } from "@carlnotes/contracts/clientTelemetry"
 import { fixPromptModelRecommendationPayload } from "@carlnotes/contracts/fixPrompts"
+import { platformInspectionRequest } from "@carlnotes/contracts/inspectionProviders"
 import {
 	adminPlanChangePayload,
 	budgetOverridePayload,
@@ -18,7 +23,7 @@ import { replaceUserLiteLLMKey } from "@carlnotes/models/litellm"
 import { changeUserPlan } from "@carlnotes/pipeline/adminPlanChanges"
 import { zValidator } from "@hono/zod-validator"
 import { eq } from "drizzle-orm"
-import { type Context, Hono } from "hono"
+import { type Context, Hono, type TypedResponse } from "hono"
 import {
 	loadAdminTeamMembers,
 	loadAdminTeams,
@@ -28,7 +33,7 @@ import {
 	loadAdminUserTeams,
 	loadAdminUserTopics,
 } from "./adminConsole"
-import { loadAdminInspectionWeeks } from "./adminInspectionWeeks"
+import { loadAdminInspectionContext, loadAdminInspections, loadAdminInspectionWeeks } from "./adminInspectionWeeks"
 import { isAdminRole, isAllowed } from "./authorization"
 import { type AppEnv, currentUser } from "./currentUser"
 import {
@@ -38,6 +43,7 @@ import {
 	loadFixPromptModelRecommendationRows,
 	saveFixPromptModelRecommendation,
 } from "./fixPromptModelRecommendations"
+import { managePlatformInventory } from "./inspection/platformInspectionInventory"
 import { loadMobileMinimumVersionRows, saveMobileMinimumVersion } from "./mobileMinimumVersions"
 import { countOpenReports, loadOpenReports, resolveReport } from "./report/adminReports"
 import { loadAdminDailySpendCutoffs, saveSpendControlSettings } from "./spendControlSettings"
@@ -98,7 +104,9 @@ async function setUserBudgetOverride(
 /**
  * Returns the signed-in user's id if the gate grants them the admin console, or the response that turns them away.
  */
-async function toConsoleAdminId(context: Context<AppEnv>): Promise<string | Response> {
+async function toConsoleAdminId(
+	context: Context<AppEnv>,
+): Promise<string | (Response & TypedResponse<{ error: string }, 401 | 403, "json">)> {
 	// reject a signed-out visitor, then anyone but an admin
 	const userId = currentUser(context)
 	if (!userId) {
@@ -123,8 +131,72 @@ function toRecommendationWriteResponse(
 		: context.json({ error: "not found" }, 404)
 }
 
+// The week and its model calls both use the inspection's UTC start time.
+const inspectionWeekQuery = z.object({ week: z.iso.date(), kind: z.enum(inspectionKinds) })
+
 // the admin console routes, each re-checking the role through the gate
 export const adminRoute = new Hono<AppEnv>()
+	.get("/admin/inspections/:id/context", async (context) => {
+		// Repository details are available only to an administrator who can open this Topic.
+		context.header("Cache-Control", "private, no-store")
+		const adminId = await toConsoleAdminId(context)
+		if (typeof adminId !== "string") {
+			return adminId
+		}
+		const details = await loadAdminInspectionContext(adminId, context.req.param("id"))
+		return context.json({ details })
+	})
+	.get("/admin/inspections", zValidator("query", inspectionWeekQuery), async (context) => {
+		// The weekly list can include names from private repositories.
+		context.header("Cache-Control", "private, no-store")
+		const adminId = await toConsoleAdminId(context)
+		if (typeof adminId !== "string") {
+			return adminId
+		}
+		const { week, kind } = context.req.valid("query")
+		return context.json({ inspections: await loadAdminInspections(adminId, week, kind) })
+	})
+	.get(
+		"/admin/inspection-calls",
+		zValidator(
+			"query",
+			inspectionWeekQuery.extend({
+				inspectionId: z.string().min(1).max(128).optional(),
+				offset: z.coerce.number().int().min(0).max(10000000).optional(),
+			}),
+		),
+		async (context) => {
+			// Older consoles can still request a week. The subtable loads one inspection at a time.
+			const adminId = await toConsoleAdminId(context)
+			if (typeof adminId !== "string") {
+				return adminId
+			}
+			const { week, kind, inspectionId, offset = 0 } = context.req.valid("query")
+			const start = new Date(week)
+			const end = new Date(start.getTime() + 7 * 86_400_000)
+			const rows = await db
+				.select({ call: inspectionModelCalls.measurement })
+				.from(inspectionModelCalls)
+				.innerJoin(inspections, eq(inspections.id, inspectionModelCalls.inspectionId))
+				.where(
+					and(
+						inspectionId ? eq(inspections.id, inspectionId) : undefined,
+						eq(inspections.inspectionKind, kind),
+						gte(inspections.startedAt, start),
+						lt(inspections.startedAt, end),
+					),
+				)
+				.orderBy(
+					desc(inspections.startedAt),
+					desc(inspections.id),
+					inspectionModelCalls.startedAt,
+					inspectionModelCalls.id,
+				)
+				.offset(offset)
+				.limit(51)
+			return context.json({ calls: rows.slice(0, 50).map((row) => row.call), hasMore: rows.length > 50 })
+		},
+	)
 	.get("/admin/console", async (context) => {
 		// reject a signed-out visitor
 		const userId = currentUser(context)
@@ -183,6 +255,16 @@ export const adminRoute = new Hono<AppEnv>()
 			return context.json({ ok: true })
 		},
 	)
+	.post("/admin/inspection-models", zValidator("json", platformInspectionRequest), async (context) => {
+		const admin = await toConsoleAdminId(context)
+		if (admin instanceof Response) {
+			return admin
+		}
+		const result = await managePlatformInventory(context.req.valid("json"))
+		return result
+			? context.json(result)
+			: context.json({ error: "The selected model needs a current passing evaluation." }, 409)
+	})
 	.get("/admin/fix-prompt-model-recommendations", async (context) => {
 		// every recommendation row with who last saved it, admin only
 		const adminUserId = await toConsoleAdminId(context)
@@ -366,7 +448,7 @@ export const adminRoute = new Hono<AppEnv>()
 			return context.json({ error: "forbidden" }, 403)
 		}
 
-		// a user billed through Stripe or a store keeps their plan, and a made-up user id is not found
+		// a user billed through the web billing provider or a store keeps their plan, and a made-up user id is not found
 		const planChangeResult = await changeUserPlan({
 			userId: context.req.param("id"),
 			adminUserId: userId,

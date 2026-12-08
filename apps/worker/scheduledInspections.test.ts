@@ -5,21 +5,23 @@
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
 import * as authorization from "@carlnotes/db/authorization"
 import { restoreConnectionPool, type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import * as inspectionRepositoryPause from "@carlnotes/pipeline/inspections/inspectionRepositoryPause"
+import * as installedReader from "@carlnotes/pipeline/inspections/installedRepositoryReader"
 import type { RepositoryReader } from "@carlnotes/pipeline/inspections/repositoryReader"
 import { RepositoryReadError } from "@carlnotes/pipeline/inspections/repositoryReader"
 import * as startInspectionModule from "@carlnotes/pipeline/inspections/startInspection"
-import * as topicRepositoryPause from "@carlnotes/pipeline/inspections/topicRepositoryPause"
 import * as monitoring from "@carlnotes/server/monitoring"
 import { startScheduledInspections } from "./scheduledInspections"
 
-// a Topic Repository as the fake table holds it
-type FakeTopicRepository = {
+// an Inspection Repository as the fake table holds it
+type FakeInspectionRepository = {
 	topicId: string
 	ownerId: string
 	inspectedCommitSha: string | null
 	modulePaths: string[] | null
 	commitCheckedAt: Date | null
 	budgetNoticeSentAt: Date | null
+	push?: { first: Date; latest: Date; lastStart: Date | null }
 }
 
 // one of a Topic's Inspections as the fake table holds it
@@ -38,7 +40,7 @@ const DAY_MS = 24 * 60 * 60 * 1000
 const INSPECTED_SHA = "a".repeat(40)
 
 // the fake tables, the repositories each read named, the starts, the notices, and the queries sent
-let fakeTopicRepositories: FakeTopicRepository[]
+let fakeInspectionRepositories: FakeInspectionRepository[]
 let fakeInspections: FakeInspection[]
 let readRepositoryIds: number[]
 let quietRepositoryIds: Set<number>
@@ -47,10 +49,10 @@ let startResult: startInspectionModule.InspectionStartResult
 let noticeDeliveryIds: string[]
 let sentQueries: SentQuery[]
 
-// a Topic Repository due for its scheduled Inspection: its last scheduled one succeeded 31 days ago at the inspected
+// an Inspection Repository due for its scheduled Inspection: its last scheduled one succeeded 31 days ago at the inspected
 // commit, with the module paths it still has
-function addDueTopic(topicId: string, fields: Partial<FakeTopicRepository> = {}): void {
-	fakeTopicRepositories.push({
+function addDueTopic(topicId: string, fields: Partial<FakeInspectionRepository> = {}): void {
+	fakeInspectionRepositories.push({
 		topicId,
 		ownerId: "owner-1",
 		inspectedCommitSha: INSPECTED_SHA,
@@ -111,16 +113,31 @@ function toReaderFailingFor(failingRepositoryId: number, error: Error): Reposito
 
 // the queries of the stage, answered from the fake tables
 function answerQuery({ text, values }: SentQuery): unknown[][] {
-	// the Topic Repositories that are not paused, and every Inspection of them
+	// the Inspection Repositories that are not paused, and every Inspection of them
 	if (text.startsWith('select "topic_repositories"."topic_id", "topic_repositories"."owner_id"')) {
-		return fakeTopicRepositories.map((topicRepository) => [
-			...[topicRepository.topicId, topicRepository.ownerId, "performance", toRepositoryId(topicRepository.topicId)],
+		return fakeInspectionRepositories.map((inspectionRepository) => [
 			...[
-				topicRepository.modulePaths,
-				topicRepository.inspectedCommitSha,
-				topicRepository.commitCheckedAt?.toISOString(),
+				inspectionRepository.topicId,
+				inspectionRepository.ownerId,
+				inspectionRepository.push ? "security" : "performance",
+				toRepositoryId(inspectionRepository.topicId),
+			],
+			...[
+				inspectionRepository.modulePaths,
+				inspectionRepository.inspectedCommitSha,
+				inspectionRepository.commitCheckedAt?.toISOString(),
 			],
 			...["09:00:00", "monday", "first"],
+			...(inspectionRepository.push
+				? [
+						"enterpriseScale",
+						"grant-1",
+						inspectionRepository.push.first.toISOString(),
+						inspectionRepository.push.latest.toISOString(),
+						inspectionRepository.push.lastStart?.toISOString() ?? null,
+						false,
+					]
+				: ["enterprise", null, null, null, null, false]),
 		])
 	}
 	if (text.startsWith('select "topic_id", "trigger"')) {
@@ -134,14 +151,16 @@ function answerQuery({ text, values }: SentQuery): unknown[][] {
 	// the month's notice time, written only if none was written this month, which returns the repository
 	if (text.startsWith('update "topic_repositories" set "budget_notice_sent_at"')) {
 		const [sentAt, , topicId, monthStart] = values as [string, string, string, string]
-		const topicRepository = fakeTopicRepositories.find((fakeTopicRepository) => fakeTopicRepository.topicId === topicId)
-		const lastSentAt = topicRepository?.budgetNoticeSentAt
-		if (!topicRepository || (lastSentAt && lastSentAt >= new Date(monthStart))) {
+		const inspectionRepository = fakeInspectionRepositories.find(
+			(fakeInspectionRepository) => fakeInspectionRepository.topicId === topicId,
+		)
+		const lastSentAt = inspectionRepository?.budgetNoticeSentAt
+		if (!inspectionRepository || (lastSentAt && lastSentAt >= new Date(monthStart))) {
 			return []
 		}
 
 		// the notice time is written and the repository returned
-		topicRepository.budgetNoticeSentAt = new Date(sentAt)
+		inspectionRepository.budgetNoticeSentAt = new Date(sentAt)
 		return [["acme", "shop"]]
 	}
 	return []
@@ -149,7 +168,7 @@ function answerQuery({ text, values }: SentQuery): unknown[][] {
 
 // due Topics on a plan, a commit that moved, a start that starts, and no admin's pause
 beforeEach(() => {
-	fakeTopicRepositories = []
+	fakeInspectionRepositories = []
 	fakeInspections = []
 	readRepositoryIds = []
 	quietRepositoryIds = new Set()
@@ -169,8 +188,8 @@ beforeEach(() => {
 	})
 
 	// the pause and the notice, recorded
-	spyOn(topicRepositoryPause, "pauseTopicRepository").mockResolvedValue(true)
-	spyOn(topicRepositoryPause, "sendTopicRepositoryNotice").mockImplementation(async ({ deliveryId }) => {
+	spyOn(inspectionRepositoryPause, "pauseInspectionRepository").mockResolvedValue(true)
+	spyOn(inspectionRepositoryPause, "sendInspectionRepositoryNotice").mockImplementation(async ({ deliveryId }) => {
 		noticeDeliveryIds.push(deliveryId)
 	})
 	spyOn(monitoring, "reportError").mockImplementation(() => {})
@@ -191,6 +210,41 @@ function runStage(now = NOW, signal = new AbortController().signal): ReturnType<
 function toCommitCheckWrites(): SentQuery[] {
 	return sentQueries.filter(({ text }) => text.startsWith('update "topic_repositories" set "commit_checked_at"'))
 }
+
+test("a pending push survives a busy Topic and cooldown, then checks the live head despite a recent daily read", async () => {
+	// Simulate an enabled push kind without authorizing an actual installation or dispatching work.
+	const minute = 60_000
+	const push = {
+		first: new Date(NOW.getTime() - 16 * minute),
+		latest: NOW,
+		lastStart: new Date(NOW.getTime() - 59 * minute),
+	}
+	addDueTopic("topic-1", { push, commitCheckedAt: NOW })
+	spyOn(installedReader, "inspectionRepositoryReader").mockResolvedValue(toFakeReader())
+	expect((await runStage()).scheduled).toBe(0)
+
+	// At the end of the cooldown an active manual run still owns the Topic.
+	const due = new Date(NOW.getTime() + minute)
+	fakeInspections.push({ topicId: "topic-1", trigger: "manual", status: "running", startedAt: NOW, modulePaths: null })
+	expect((await runStage(due)).scheduled).toBe(0)
+	expect(readRepositoryIds).toEqual([])
+	expect(sentQueries.some((query) => query.text.startsWith('update "topic_repositories"'))).toBe(false)
+
+	// Only the admitted start clears the observed delivery and sets a new hourly cooldown.
+	fakeInspections.pop()
+	startResult = { status: "underWay", inspectionId: "manual-inspection" }
+	await runStage(due)
+	expect(sentQueries.filter((query) => query.text.startsWith('update "topic_repositories"'))).toHaveLength(0)
+	startResult = { status: "started", inspectionId: "push-inspection" }
+	expect((await runStage(due)).started).toBe(1)
+	expect(readRepositoryIds).toEqual([1, 1])
+	expect(toCommitCheckWrites()).toHaveLength(0)
+	const writes = sentQueries.filter((query) => query.text.startsWith('update "topic_repositories"'))
+	expect(writes).toHaveLength(1)
+	expect(writes[0]?.text).toContain('"last_push_inspection_at"')
+	expect(writes[0]?.values).toContain(push.latest.toISOString())
+	expect(writes[0]?.values).toContain(due.toISOString())
+})
 
 test("a moved commit and changed module paths each start a scheduled Inspection", async () => {
 	// topic-1's commit moved, and topic-2's commit stayed while an editor picked other module paths
@@ -325,7 +379,7 @@ test("an admin's pause reads and starts nothing and leaves the Topic scheduled",
 	expect(sentQueries).toEqual([])
 })
 
-test("a repository that turned private pauses its Topic Repository and the next Topic goes on", async () => {
+test("a repository that turned private pauses its Inspection Repository and the next Topic goes on", async () => {
 	// topic-1's repository reads as not found, which a private one does
 	addDueTopic("topic-1")
 	addDueTopic("topic-2")
@@ -333,7 +387,7 @@ test("a repository that turned private pauses its Topic Repository and the next 
 	const summary = await startScheduledInspections({ now: NOW, signal: new AbortController().signal, reader })
 
 	// the pause for topic-1, and topic-2's start
-	expect(topicRepositoryPause.pauseTopicRepository).toHaveBeenCalledWith({
+	expect(inspectionRepositoryPause.pauseInspectionRepository).toHaveBeenCalledWith({
 		topicId: "topic-1",
 		pauseReason: "unavailable",
 	})

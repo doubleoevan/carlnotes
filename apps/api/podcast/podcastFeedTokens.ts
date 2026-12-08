@@ -39,6 +39,11 @@ const PUBLIC_PODCAST_FEED = "public"
 
 // a topic row, and the listener and the Topic that a podcast feed token opens
 type TopicRow = typeof topics.$inferSelect
+
+/** Feed clients have no session to verify private inspection access on each request. */
+export function isRestrictedInspection(topic: Pick<TopicRow, "inspectionKind" | "visibility">): boolean {
+	return !!topic.inspectionKind && topic.visibility !== "public"
+}
 type PodcastFeedTokenListener = { topicId: string; userId: string }
 
 // a rendered feed with the etag and the modified time that a conditional request compares
@@ -60,6 +65,9 @@ export async function loadOrCreatePodcastFeedUrls(
 	topic: TopicRow,
 ): Promise<PodcastFeedUrlResponse | null> {
 	// the podcast feed's url, and whether the Topic has a film for a film feed
+	if (isRestrictedInspection(topic)) {
+		return null
+	}
 	const [podcastFeedToken, hasFilm] = await Promise.all([
 		loadOrCreatePodcastFeedToken(userId, topic),
 		hasReadyTopicVideo(topic.id),

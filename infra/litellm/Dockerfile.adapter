@@ -1,0 +1,3 @@
+FROM ghcr.io/berriai/litellm-database:v1.106.4@sha256:db36453d25e76c9eb689d7d51b8e5fa48843243d7a86ed1284cf574ce0107b3f
+COPY inspection_adapter.py /app/inspection_adapter.py
+ENTRYPOINT ["python", "/app/inspection_adapter.py"]

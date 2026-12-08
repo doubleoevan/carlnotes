@@ -8,11 +8,12 @@ import {
 	toDefaultInspectionEstimateCents,
 } from "@carlnotes/contracts/inspections"
 import { type DbHandle, db } from "@carlnotes/db"
-import { topicRepositories } from "@carlnotes/db/schema/inspections"
+import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
 import {
 	createGitHubRepositoryReader,
 	parseGitHubRepositoryUrl,
 } from "@carlnotes/pipeline/inspections/githubRepositoryReader"
+import { createInstalledReader } from "@carlnotes/pipeline/inspections/installedRepositoryReader"
 import { measureRepository, toStoredModulePaths } from "@carlnotes/pipeline/inspections/measureRepository"
 import {
 	type RepositoryMetadata,
@@ -20,7 +21,7 @@ import {
 	type RepositoryReader,
 } from "@carlnotes/pipeline/inspections/repositoryReader"
 import { checkInspectionStart, type InspectionStartRefused } from "@carlnotes/pipeline/inspections/startInspection"
-import { reportError } from "@carlnotes/server/monitoring"
+import { reportErrorName } from "@carlnotes/server/monitoring"
 import { and, eq } from "drizzle-orm"
 import { isAllowed, isOverRepositoryLimit, topicsRemaining } from "../authorization"
 
@@ -44,6 +45,7 @@ export type InspectionCreateUnavailable = { status: "unavailable" }
 export type InspectionTopicRequest = {
 	userId: string
 	repositoryUrl: string
+	githubGrantId?: string
 	inspectionKind: InspectionKind
 	modulePaths?: string[]
 	reader?: RepositoryReader
@@ -52,6 +54,8 @@ export type InspectionTopicRequest = {
 // a request that every refusal passed: the repository, the stored module paths, the measured size, and the estimate
 export type CheckedInspectionTopic = {
 	status: "checked"
+	commitSha: string
+	githubGrantId?: string
 	repository: RepositoryMetadata
 	modules: RepositoryModule[]
 	modulePaths: string[] | null
@@ -70,11 +74,11 @@ export async function checkInspectionTopic(
 	request: InspectionTopicRequest,
 ): Promise<CheckedInspectionTopic | InspectionCreateRefused | InspectionCreateUnavailable> {
 	// the plan, the url, and the topic limit, before any request to GitHub
-	const { userId, repositoryUrl, inspectionKind, reader = createGitHubRepositoryReader() } = request
+	const { userId, repositoryUrl, inspectionKind, githubGrantId } = request
 	if (!(await isAllowed(userId, "inspection:create"))) {
 		return { status: "refused", refusal: "planWithoutInspections" }
 	}
-	if (!isGitHubRepositoryUrl(repositoryUrl)) {
+	if (!githubGrantId && !isGitHubRepositoryUrl(repositoryUrl)) {
 		return { status: "refused", refusal: "notGitHubRepositoryUrl" }
 	}
 
@@ -84,7 +88,15 @@ export async function checkInspectionTopic(
 	}
 
 	// the repository, then the repository limit and a duplicate, which its id decides
-	const repository = await readPublicRepository(reader, repositoryUrl)
+	let reader: RepositoryReader
+	try {
+		reader = githubGrantId
+			? await createInstalledReader(userId, githubGrantId)
+			: (request.reader ?? createGitHubRepositoryReader())
+	} catch {
+		return { status: "refused", refusal: "notFound" }
+	}
+	const repository = await readSelectedRepository(reader, repositoryUrl)
 	if ("status" in repository) {
 		return repository
 	}
@@ -99,7 +111,7 @@ export async function checkInspectionTopic(
 		measured = await measurePickedModules({ reader, repository, modulePaths: request.modulePaths })
 	} catch (error) {
 		// A branch or manifest read can fail after metadata succeeded.
-		reportError(error, "inspection", { step: "measureRepository" })
+		reportErrorName(error, "inspection", { step: "measureRepository" })
 		return { status: "unavailable" }
 	}
 	if (measured.status !== "measured") {
@@ -116,7 +128,7 @@ export async function checkInspectionTopic(
 	if (startRefusal) {
 		return toCreateRefusal(startRefusal)
 	}
-	return { ...measured, status: "checked", repository, estimateCents }
+	return { ...measured, status: "checked", githubGrantId, repository, estimateCents }
 }
 
 // whether a url names one repository on github.com, which asks no request
@@ -133,11 +145,13 @@ function isGitHubRepositoryUrl(repositoryUrl: string): boolean {
  * Reads a repository by its url, refusing one that is not found, which a private one reads as, one that is archived,
  * and one whose visibility is not public. A read that fails for another reason is reported and is unavailable.
  */
-async function readPublicRepository(reader: RepositoryReader, repositoryUrl: string): Promise<RepositoryReadResult> {
+async function readSelectedRepository(reader: RepositoryReader, repositoryUrl: string): Promise<RepositoryReadResult> {
 	// the read, where a failure about the repository is a refusal
 	let repository: RepositoryMetadata
 	try {
-		repository = await reader.readRepository(repositoryUrl)
+		repository = reader.installedRepositoryId
+			? await reader.readRepositoryById(reader.installedRepositoryId)
+			: await reader.readRepository(repositoryUrl)
 	} catch (error) {
 		// a repository that is not found, or a url that names none
 		const isRepositoryFailure =
@@ -148,7 +162,7 @@ async function readPublicRepository(reader: RepositoryReader, repositoryUrl: str
 		}
 
 		// any other failure is reported
-		reportError(error, "inspection", { repositoryUrl })
+		reportErrorName(error, "inspection", { step: "readRepository" })
 		return { status: "unavailable" }
 	}
 
@@ -156,7 +170,11 @@ async function readPublicRepository(reader: RepositoryReader, repositoryUrl: str
 	if (repository.isArchived) {
 		return { status: "refused", refusal: "archived" }
 	}
-	if (repository.visibility !== "public") {
+	if (
+		reader.installedRepositoryId
+			? reader.installedRepositoryId !== repository.githubRepositoryId
+			: repository.visibility !== "public"
+	) {
 		return { status: "refused", refusal: "notPublic" }
 	}
 	return repository
@@ -188,13 +206,13 @@ export async function loadRepositoryRefusal({
 
 	// an inspection Topic the user already owns for this repository and inspection kind
 	const [duplicateRow] = await handle
-		.select({ topicId: topicRepositories.topicId })
-		.from(topicRepositories)
+		.select({ topicId: inspectionRepositories.topicId })
+		.from(inspectionRepositories)
 		.where(
 			and(
-				eq(topicRepositories.ownerId, userId),
-				eq(topicRepositories.githubRepositoryId, githubRepositoryId),
-				eq(topicRepositories.inspectionKind, inspectionKind),
+				eq(inspectionRepositories.ownerId, userId),
+				eq(inspectionRepositories.githubRepositoryId, githubRepositoryId),
+				eq(inspectionRepositories.inspectionKind, inspectionKind),
 			),
 		)
 	return duplicateRow ? { status: "refused", refusal: "duplicate" } : null
@@ -210,6 +228,7 @@ type MeasurePickedModulesOptions = {
 // what is picked and its measured size, with every repository module and its size
 type PickedModules = {
 	status: "measured"
+	commitSha: string
 	modules: RepositoryModule[]
 	modulePaths: string[] | null
 	inspectableBytes: number
@@ -247,7 +266,7 @@ async function measurePickedModules({
 		const pickerFields = modulePaths === null ? { modules, inspectableBytes } : {}
 		return { status: "refused", refusal: "overSizeLimit", ...pickerFields }
 	}
-	return { status: "measured", modules, modulePaths, inspectableBytes }
+	return { status: "measured", commitSha, modules, modulePaths, inspectableBytes }
 }
 
 /**

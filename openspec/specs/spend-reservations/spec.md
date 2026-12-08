@@ -114,35 +114,6 @@ start with no open reservation. Podcast episodes SHALL keep their cutoff pause a
 - **WHEN** a review attempt dies holding reservations and the next attempt resumes from its checkpoint
 - **THEN** the resumed budget's spent dollars are the first attempt's settled spend, and its reserved dollars are zero
 
-### Requirement: A Performance inspection reserves the lower of 52,500 cents and what its owner has left
-
-When a Performance inspection starts, it SHALL reserve against the Topic owner's monthly budget, under the
-`inspection` reservation kind, the lower of 52,500 cents and the owner's remaining budget less their open reservations
-as the start gate read them, which the gate has shown is at least the estimate. The 52,500 cents SHALL be 50,000 for
-the finding pass, 1,000 for the architecture read and the rechecks, and 1,500 for the podcast episode and topic video.
-
-#### Scenario: An owner with more than 52,500 cents left reserves 52,500
-
-- **GIVEN** an inspection Topic whose inspection estimate is 10,760 cents, and an admin with 60,000 cents of the monthly
-  budget left and no open reservation
-- **WHEN** the Topic's Inspection starts
-- **THEN** 52,500 cents are reserved for the admin under the `inspection` reservation kind, and any other paid action
-  reads 7,500 cents left while the reservation is open
-
-#### Scenario: An owner with less reserves what is left
-
-- **GIVEN** an inspection Topic whose inspection estimate is 10,760 cents, and an owner on the Enterprise plan with
-  25,000 cents of the monthly budget left and no open reservation
-- **WHEN** the Topic's Inspection starts
-- **THEN** 25,000 cents are reserved, of which the finding pass may spend 22,500 and the architecture read and the
-  rechecks 1,000 more, as `inspection-findings` rules, so 1,500 cents stay for the podcast episode and topic video
-
-#### Scenario: A member's Inspection reserves against the owner
-
-- **GIVEN** a team Topic whose member starts a manual Inspection that passes its start gate
-- **WHEN** the Inspection reserves
-- **THEN** the reservation is the owner's, and the member's remaining budget does not change
-
 ### Requirement: The inspection reservation is whole or refused
 
 A reservation of the `inspection` kind SHALL be made in one atomic operation, and only if its
@@ -155,7 +126,7 @@ its living rule.
 
 - **GIVEN** an owner with 3500 cents of the monthly budget left and two inspection Topics at 3400 cent estimates
 - **WHEN** a manual Inspection of each Topic passes its start gate at the same moment, each reading 3500 cents left
-- **THEN** one reserves 3500 cents, and the other's reservation is rejected because its 3500 cents do not fit in what
+- **THEN** one reserves 3400 cents, and the other's reservation is rejected because its 3400 cents do not fit in what
   is left, no workflow starts for it, and its `inspections` row ends `failed`
 
 #### Scenario: A chat turn keeps the soft limit
@@ -246,7 +217,7 @@ expire on its own.
 - **WHEN** it is marked `failed`
 - **THEN** the reservation is released, and the 900 cents stay recorded as the owner's spend
 
-#### Scenario: A pin that pauses the Topic Repository releases the reservation
+#### Scenario: A pin that pauses the Inspection Repository releases the reservation
 
 - **GIVEN** an Inspection that reserved 11,500 cents, whose pin finds the repository archived
 - **WHEN** the Inspection ends `failed` with the failure reason that names the pause
@@ -269,3 +240,36 @@ expire on its own.
 - **GIVEN** a worker that died while an Inspection was at its `recording` stage
 - **WHEN** 12 hours have passed after the reservation was last renewed
 - **THEN** the 1,500 cent reservation stops counting
+
+### Requirement: Reserve the selected inspection by payer
+
+Each start SHALL reserve its approved read-specific platform amount and, for own-key accounts, customer model allowance together or neither. Cover analysis, verification, fix guidance, scripts and media once. Do not reserve the entire remaining account balance for smaller reads.
+
+#### Scenario: Standard account
+
+- **WHEN** a full read and a smaller incremental inspection are both affordable
+- **THEN** reserve their individual approved amounts including guidance and leave unused headroom available
+
+#### Scenario: Own-key account
+
+- **WHEN** platform media fits but remaining customer model allowance cannot cover verification
+- **THEN** start nothing and retain neither hold
+
+#### Scenario: Retry or resumed batch
+
+- **WHEN** a checkpoint already accounts for a completed request
+- **THEN** settle it once, reserve only unfinished work and reconcile uncertain receipts before retrying
+
+#### Scenario: Limit during work
+
+- **WHEN** a stage would exceed its funded allowance
+- **THEN** pause before dispatch and require fresh authorization for increased spend
+
+### Requirement: Protect enterprise full-read quality
+
+The system SHALL keep Enterprise full-read ceilings at $500 or higher unless the product owner approves a reduction. Available plan funds remain a separate gate. Preserve effort and prefer adequate evidence.
+
+#### Scenario: Generous plan balance
+
+- **WHEN** an estimate is low and at least $500 is available for the full finding pass
+- **THEN** the estimate alone cannot impose a lower hard ceiling

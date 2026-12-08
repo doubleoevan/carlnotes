@@ -93,12 +93,14 @@ function stubPublish(savedScript: PodcastEpisodeScript): {
 
 	// a finding in a 40 line range around line 150, and one in a file the snapshot lacks, with its sketch
 	stubConnectionPool(({ text }) =>
-		text.includes('from "inspection_findings"')
-			? [
-					["finding-1", toStoredText("src/orders.ts"), 130, 169, 150, null],
-					["finding-2", toStoredText("src/gone.ts"), 1, 3, 2, toStoredText("batch the reads")],
-				]
-			: [],
+		text.includes('from "topic_repositories"')
+			? [["owner-1", null, "public", 7]]
+			: text.includes('from "inspection_findings"')
+				? [
+						["finding-1", toStoredText("src/orders.ts"), 130, 169, 150, null],
+						["finding-2", toStoredText("src/gone.ts"), 1, 3, 2, toStoredText("batch the reads")],
+					]
+				: [],
 	)
 	const snapshotSpy = spyOn(inspectionSnapshot, "readInspectionSnapshot").mockResolvedValue(
 		new Map([["src/orders.ts", FILE_TEXT]]),

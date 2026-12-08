@@ -148,7 +148,7 @@ the browser bundle and renders pages through the server build, behind its own ro
   on the server whether the request brings a session cookie. `visitAnalytics.ts` starts the browser's analytics, reports
   a page view per route change, and captures the named visit events, their urls rewritten like every other event's.
   `renderedRows.ts` picks the rows a paged list renders: the page shown and the list's first fifty.
-  `billingRedirects.ts` sends the browser to the Stripe Customer Portal at the url `@carlnotes/client/billingClient`
+  `billingRedirects.ts` sends the browser to the web billing portal at the url `@carlnotes/client/billingClient`
   returns, and the plans page opens Checkout the same way, and `inviteUrl.ts` builds an invite token's absolute url on
   the page's origin. Both read `window`. `installDeeplinks.ts` holds the Add to AI dialog's providers, their deeplinks
   and paste steps, and the remembered choice, `shareSheet.ts` opens the operating system's share sheet, and
@@ -257,7 +257,10 @@ the browser bundle and renders pages through the server build, behind its own ro
   this month and the past days slider, and its table of how long after midnight UTC each cutoff is passed over a slider
   for each cutoff; `ManageAdminsModal.tsx`, where an admin adds and removes other admins. The Inspections section holds
   `InspectionWeeksTable.tsx`, each inspection kind's UTC week of the latest 12 with its Inspections started, cost, and
-  false positive and confirmed fixed shares. A dash marks a week with no findings to count. The Inspection
+  false positive and confirmed fixed shares. A dash marks a week with no findings to count. The count opens
+  `InspectionWeekDetails.tsx`, a sortable subtable of starts and costs. Each inspection opens its own
+  `InspectionCallDetails.tsx` with paginated model calls. `InspectionRepositoryDetails.tsx` shows the pinned
+  modules and commit subject on hover, focus or touch. The Inspection
   Recommendations section holds `FixPromptModelRecommendationsCard.tsx`. It groups model choices by inspection kind,
   case, and fix size. Admins can see who saved each row, add or edit a recommendation, and confirm a deletion.
 - `components/branding/` — the coffee drawings, the loading indicator, the note icon, and the avatars.
@@ -327,14 +330,16 @@ the browser bundle and renders pages through the server build, behind its own ro
   player card in its Coffee Break podcast section. Core `useShownPodcastEpisode` owns selection and recording polling; the web
   supplies its search parameter.
 - `components/inspection/` — the inspection Topic's pieces over core's components. `NewInspectionDialog.tsx` is the
-  new inspection dialog, which the "Inspection" choice opens, with its kind dropdown in a `Select` and Right
-  Arrow in the empty url field filling in `https://github.com/`, and its elements draw the workspaces table, which
+  new inspection dialog. Connect GitHub opens `/topics?inspect=connect` in a separate tab. Readers can search
+  connected repositories in `MultiCombobox` or paste a URL. The kind dropdown uses a `Select`. Right
+  Arrow in the empty URL field fills in `https://github.com/`. The dialog draws the workspaces table, which
   the module picker draws too. `InspectionScheduleField.tsx` is the schedule field of the dialog and of an inspection
   Topic's edit form, Monthly with the time in UTC and the month's first weekday, and
   `components/topic/VisibilitySelect.tsx` the visibility select both share.
   `inspectionIcon.ts` is the Health Code Inspection icon as a Lucide icon, from Nightshift's paths.
   `inspectionUpsell.ts` opens the plans page with the toast "Inspections come with the Enterprise plan.", which the
   Inspection choice opens for a user who may not create an inspection.
+  `InspectionFilter.tsx` renders the shared multiselect for Issues and Codebase checklist.
   `InspectionTopicSection.tsx` is the inspection Topic page's actions and its findings list in the page's collapsible
   section, and `InspectionRepositoryLine.tsx` the repository line's elements, which the page's header, a podcast
   episode's header, and the topic info popover share. The section's list has the status multiselect in a popover and the

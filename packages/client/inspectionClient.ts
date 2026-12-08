@@ -1,6 +1,7 @@
+import { repositoryPicker } from "@carlnotes/contracts/inspections"
 // the typed Hono RPC api client for the inspection routes: the preview and the create of an inspection Topic, the
 // start and the stop of an Inspection, the read of its Inspection Findings and of one finding, a reader's thumbs, mark
-// fixed, dismiss, and restore, an editor's module picker and Check again of its Topic Repository, and its report card
+// fixed, dismiss, and restore, an editor's module picker and Check again of its Inspection Repository, and its report card
 
 import {
 	type InspectionReportCardResponse,
@@ -18,6 +19,11 @@ import {
 	type InspectionFindingUpdateRefusalResponse,
 	type InspectionPreviewPayload,
 	type InspectionPreviewResponse,
+	type InspectionReadPreview,
+	type InspectionRepositoryCheckResponse,
+	type InspectionRepositoryModulePathsResponse,
+	type InspectionRepositoryModulesRefusalResponse,
+	type InspectionRepositoryModulesResponse,
 	type InspectionStartRefusalResponse,
 	type InspectionStartResponse,
 	type InspectionStopResponse,
@@ -28,19 +34,16 @@ import {
 	inspectionFindingsResponse,
 	inspectionFindingUpdateRefusalResponse,
 	inspectionPreviewResponse,
+	inspectionReadPreview,
+	inspectionRepositoryCheckResponse,
+	inspectionRepositoryModulePathsResponse,
+	inspectionRepositoryModulesRefusalResponse,
+	inspectionRepositoryModulesResponse,
 	inspectionStartRefusalResponse,
 	inspectionStartResponse,
 	inspectionStopResponse,
-	type TopicRepositoryCheckResponse,
-	type TopicRepositoryModulePathsResponse,
-	type TopicRepositoryModulesRefusalResponse,
-	type TopicRepositoryModulesResponse,
-	topicRepositoryCheckResponse,
-	topicRepositoryModulePathsResponse,
-	topicRepositoryModulesRefusalResponse,
-	topicRepositoryModulesResponse,
 } from "@carlnotes/contracts/inspections"
-import type { z } from "zod"
+import { z } from "zod"
 import { type ApiResponse, apiClient, readApiErrorMessage, readApiResponse } from "./apiClient"
 import { showFailedWrite } from "./clientWrite"
 
@@ -85,8 +88,16 @@ export async function sendInspectionCreate(
  */
 export async function sendInspectionStart(
 	topicId: string,
+	preview?: InspectionReadPreview,
 ): Promise<InspectionStartResponse | InspectionStartRefusalResponse> {
-	const response = await apiClient().api.topics[":id"].inspections.$post({ param: { id: topicId } })
+	const response = await apiClient().api.topics[":id"].inspections.$post(
+		{ param: { id: topicId } },
+		{
+			headers: preview
+				? { "X-Inspection-Confirmation": preview.confirmation, "X-Inspection-Full": preview.ownerFull ? "1" : "0" }
+				: {},
+		},
+	)
 	return readInspectionResponse({
 		response,
 		schema: inspectionStartResponse,
@@ -262,18 +273,18 @@ function readInspectionFindingUpdate(
 }
 
 /**
- * Reads the module picker of an inspection Topic's Topic Repository for an editor: its modules with their sizes at the
+ * Reads the module picker of an inspection Topic's Inspection Repository for an editor: its modules with their sizes at the
  * default branch's commit, the module paths it picks, and the measured size, or the refusal. Any other failure throws
  * an error with the api's reason.
  */
-export async function readTopicRepositoryModules(
+export async function readInspectionRepositoryModules(
 	topicId: string,
-): Promise<TopicRepositoryModulesResponse | TopicRepositoryModulesRefusalResponse> {
+): Promise<InspectionRepositoryModulesResponse | InspectionRepositoryModulesRefusalResponse> {
 	const response = await apiClient().api.topics[":id"].repository.modules.$get({ param: { id: topicId } })
 	return readInspectionResponse({
 		response,
-		schema: topicRepositoryModulesResponse,
-		refusalSchema: topicRepositoryModulesRefusalResponse,
+		schema: inspectionRepositoryModulesResponse,
+		refusalSchema: inspectionRepositoryModulesRefusalResponse,
 		action: "repository modules read",
 	})
 }
@@ -282,32 +293,32 @@ export async function readTopicRepositoryModules(
  * Saves the module paths an editor picked, none for the whole repository, returning the saved pick with the pause that
  * remains, or the refusal. Any other failure throws an error with the api's reason.
  */
-export async function sendTopicRepositoryModulePaths(
+export async function sendInspectionRepositoryModulePaths(
 	topicId: string,
 	modulePaths: string[],
-): Promise<TopicRepositoryModulePathsResponse | TopicRepositoryModulesRefusalResponse> {
+): Promise<InspectionRepositoryModulePathsResponse | InspectionRepositoryModulesRefusalResponse> {
 	const response = await apiClient().api.topics[":id"].repository["module-paths"].$put({
 		param: { id: topicId },
 		json: { modulePaths },
 	})
 	return readInspectionResponse({
 		response,
-		schema: topicRepositoryModulePathsResponse,
-		refusalSchema: topicRepositoryModulesRefusalResponse,
+		schema: inspectionRepositoryModulePathsResponse,
+		refusalSchema: inspectionRepositoryModulesRefusalResponse,
 		action: "repository module paths save",
 	})
 }
 
 /**
- * Reads an editor's paused Topic Repository again, returning the pause reason that remains, or null if the pause
+ * Reads an editor's paused Inspection Repository again, returning the pause reason that remains, or null if the pause
  * cleared. A failure throws an error with the api's reason.
  */
-export async function sendTopicRepositoryCheck(topicId: string): Promise<TopicRepositoryCheckResponse> {
+export async function sendInspectionRepositoryCheck(topicId: string): Promise<InspectionRepositoryCheckResponse> {
 	const response = await apiClient().api.topics[":id"].repository.check.$post({ param: { id: topicId } })
 	if (!response.ok) {
 		throw new Error((await readApiErrorMessage(response)) ?? `repository check failed: ${response.status}`)
 	}
-	return readApiResponse(topicRepositoryCheckResponse, response)
+	return readApiResponse(inspectionRepositoryCheckResponse, response)
 }
 
 // a response, the schemas of its body and of its refusal, and the action an error names
@@ -344,4 +355,31 @@ async function readInspectionResponse<Body extends z.ZodType, Refusal extends z.
 		throw new Error((await readApiErrorMessage(response)) ?? `${action} failed: ${response.status}`)
 	}
 	return readApiResponse(schema, response)
+}
+
+/** Ask the server for the pinned cost before a manual read. */
+export async function sendInspectionReadPreview(
+	topicId: string,
+	ownerFull = false,
+): Promise<z.infer<typeof inspectionReadPreview>> {
+	const response = await apiClient().api.topics[":id"].inspections.estimate.$post(
+		{
+			param: { id: topicId },
+		},
+		{ headers: { "X-Inspection-Full": ownerFull ? "1" : "0" } },
+	)
+	return readApiResponse(inspectionReadPreview, response)
+}
+
+export type InstalledRepository = z.infer<typeof repositoryPicker>["repositories"][number]
+/** The API returns eligible repository grants, never installation credentials. */
+export async function readInstalledRepositories(): Promise<InstalledRepository[]> {
+	const response = await apiClient().api["github-app"].repositories.$get()
+	return (await readApiResponse(repositoryPicker, response)).repositories
+}
+/** Begin setup only on a user gesture. */
+export async function startGithubInstallation(): Promise<string> {
+	const response = await apiClient().api["github-app"].connect.$post()
+	const { url } = await readApiResponse(z.object({ url: z.url().regex(/^https:\/\/github\.com\/apps\//) }), response)
+	return url
 }

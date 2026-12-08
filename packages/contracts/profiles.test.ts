@@ -1,6 +1,8 @@
 // profile contract tests: a team's status on a profile and the billing state parse as the api writes them, and the
 // session's profile identity names the avatar the signed-in user sees
+
 import { expect, test } from "bun:test"
+import { WEB_BILLING_PROVIDER } from "./enums"
 import {
 	type BillingState,
 	billingState,
@@ -32,7 +34,7 @@ const billingStateFixture: BillingState = {
 	hasPaymentMethod: true,
 	dailyScansUsed: 2,
 	dailyScanLimit: 10,
-	provider: "stripe",
+	provider: WEB_BILLING_PROVIDER,
 	isOverageBillable: false,
 	revenueCatAppUserId: "revenuecat-user-1",
 }

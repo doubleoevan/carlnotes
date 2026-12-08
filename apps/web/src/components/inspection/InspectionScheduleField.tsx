@@ -1,10 +1,10 @@
 import type { DayOfWeek, WeekOfMonth } from "@carlnotes/contracts/enums"
+import type { InspectionCadence } from "@carlnotes/contracts/plans"
 import {
 	INSPECTION_DAY_OPTIONS,
-	INSPECTION_FREQUENCY_OPTIONS,
-	INSPECTION_MONTHLY_FREQUENCY,
 	INSPECTION_SCHEDULE_COPY,
 	INSPECTION_WEEK_OPTIONS,
+	inspectionFrequencyOptions,
 } from "@carlnotes/core/lib/inspectionScheduleField"
 import { useId } from "react"
 import { FieldLabel } from "@/components/common/FieldLabel"
@@ -23,10 +23,11 @@ type ScheduleSelectProps<Value extends string> = {
 }
 
 /**
- * An inspection Topic's schedule: the frequency, with Monthly picked and Daily and Weekly still to come, the week of
+ * An inspection Topic's schedule: the frequency, set by the owner’s plan, the week of
  * the month, the weekday, and the time.
  */
 export function InspectionScheduleField({
+	cadence = "monthly",
 	scheduledTime,
 	scheduledDayOfWeek,
 	scheduledWeekOfMonth,
@@ -35,6 +36,7 @@ export function InspectionScheduleField({
 	onScheduledDayOfWeekChange,
 	onScheduledWeekOfMonthChange,
 }: {
+	cadence?: InspectionCadence
 	scheduledTime: string
 	scheduledDayOfWeek: DayOfWeek
 	scheduledWeekOfMonth: WeekOfMonth
@@ -53,19 +55,21 @@ export function InspectionScheduleField({
 			<div className="flex flex-wrap gap-2">
 				<ScheduleSelect
 					id={frequencySelectId}
-					value={INSPECTION_MONTHLY_FREQUENCY}
-					options={INSPECTION_FREQUENCY_OPTIONS}
+					value={cadence}
+					options={inspectionFrequencyOptions(cadence)}
 					className="w-25 px-2.5"
 					isDisabled={isDisabled}
 				/>
-				<ScheduleSelect
-					label={INSPECTION_SCHEDULE_COPY.weekLabel}
-					value={scheduledWeekOfMonth}
-					options={INSPECTION_WEEK_OPTIONS}
-					className="w-24 px-2.5"
-					isDisabled={isDisabled}
-					onChange={onScheduledWeekOfMonthChange}
-				/>
+				{cadence === "monthly" && (
+					<ScheduleSelect
+						label={INSPECTION_SCHEDULE_COPY.weekLabel}
+						value={scheduledWeekOfMonth}
+						options={INSPECTION_WEEK_OPTIONS}
+						className="w-24 px-2.5"
+						isDisabled={isDisabled}
+						onChange={onScheduledWeekOfMonthChange}
+					/>
+				)}
 				<ScheduleSelect
 					label={INSPECTION_SCHEDULE_COPY.dayLabel}
 					value={scheduledDayOfWeek}

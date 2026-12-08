@@ -1,9 +1,10 @@
 // the billing subscriptions table
+import { WEB_BILLING_PROVIDER } from "@carlnotes/contracts/enums"
 import { boolean, index, pgTable, text, timestamp } from "drizzle-orm/pg-core"
 import { billingInterval, billingProvider, plan, primaryId, timestamps } from "./columns"
 import { users } from "./users"
 
-// a billing subscription is a user's active paid subscription from Stripe, the App Store, or Google Play
+// a billing subscription is a user's active paid subscription from the web billing provider, the App Store, or Google Play
 export const billingSubscriptions = pgTable("billing_subscriptions", {
 	id: primaryId(),
 	// the subscriber. one active billing subscription per user, so the user id is unique and cascades with the user
@@ -12,8 +13,8 @@ export const billingSubscriptions = pgTable("billing_subscriptions", {
 		.unique()
 		.references(() => users.id, { onDelete: "cascade" }),
 	// who bills it, and the customer and subscription this row mirrors there. a store row holds RevenueCat's app user
-	// id and the store's transaction id. the columns keep their Stripe names from before the stores billed
-	provider: billingProvider("provider").notNull().default("stripe"),
+	// id and the store's transaction id. the columns keep their original names from before the stores billed
+	provider: billingProvider("provider").notNull().default(WEB_BILLING_PROVIDER),
 	providerCustomerId: text("stripe_customer_id").notNull(),
 	providerSubscriptionId: text("stripe_subscription_id").notNull(),
 	// the plan this subscription grants, the provider's status it mirrors, and when the current period ends
@@ -23,6 +24,9 @@ export const billingSubscriptions = pgTable("billing_subscriptions", {
 	// whether the provider has a payment method, and how often this subscription bills
 	hasPaymentMethod: boolean("has_payment_method").notNull().default(false),
 	billingInterval: billingInterval("interval").notNull().default("monthly"),
+	inspectionPayer: text("inspection_payer", { enum: ["platform", "customer"] })
+		.notNull()
+		.default("platform"),
 	// created and updated timestamps
 	...timestamps(),
 })

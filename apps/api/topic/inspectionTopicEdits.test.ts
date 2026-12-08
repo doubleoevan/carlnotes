@@ -45,23 +45,23 @@ let ownerId: string
 // the queries each test sent
 let sentQueries: SentQuery[]
 
-// a pool that returns the Topic and its Topic Repository's pause
-function stubTopicRepositoryPause(pauseReason: "archived" | "unavailable" | null): void {
+// a pool that returns the Topic and its Inspection Repository's pause
+function stubInspectionRepositoryPause(pauseReason: "archived" | "unavailable" | null, visibility = "public"): void {
 	restoreConnectionPool()
 	const topicRow = toTableRow(topics, { ...INSPECTION_TOPIC, ownerId })
 	sentQueries = stubConnectionPool(({ text }) => {
 		// the pause, then the Topic
 		if (text.includes('from "topic_repositories"')) {
-			return [[pauseReason]]
+			return [[pauseReason, visibility]]
 		}
 		return text.includes('from "topics"') ? [topicRow] : []
 	})
 }
 
-// the owner may see and edit the Topic, whose Topic Repository is not paused
+// the owner may see and edit the Topic, whose Inspection Repository is not paused
 beforeEach(() => {
 	ownerId = `owner-${crypto.randomUUID()}`
-	stubTopicRepositoryPause(null)
+	stubInspectionRepositoryPause(null)
 	spyOn(authorization, "isAllowed").mockResolvedValue(true)
 })
 
@@ -142,7 +142,7 @@ test("the chat's prompt, settings, and Source tools refuse an inspection Topic a
 
 test("a visibility change during an unavailable pause is refused in the api's update and the settings tool", async () => {
 	// the api's update, which writes nothing
-	stubTopicRepositoryPause("unavailable")
+	stubInspectionRepositoryPause("unavailable")
 	const response = await toSignedInApp(topicsRoute, ownerId).request("/topics/topic-1", {
 		method: "PATCH",
 		headers: { "content-type": "application/json" },
@@ -158,9 +158,15 @@ test("a visibility change during an unavailable pause is refused in the api's up
 	expect(hasWritten()).toBe(false)
 })
 
+test("a private repository stays locked after a pause clears", async () => {
+	stubInspectionRepositoryPause(null, "private")
+	expect(await isVisibilityLockedByPause(INSPECTION_TOPIC, "invite")).toBe(true)
+	expect(await isVisibilityLockedByPause(INSPECTION_TOPIC, "private")).toBe(false)
+	expect(await isVisibilityLockedByPause(INSPECTION_TOPIC, "public")).toBe(true)
+})
 test("an archived pause and a cleared pause let the owner change the visibility again", async () => {
 	for (const pauseReason of ["archived", null] as const) {
-		stubTopicRepositoryPause(pauseReason)
+		stubInspectionRepositoryPause(pauseReason)
 		expect(await isVisibilityLockedByPause(INSPECTION_TOPIC, "public")).toBe(false)
 	}
 })

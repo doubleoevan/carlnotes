@@ -64,6 +64,10 @@ capability the app will never need, with the reason, or `deferred` for one an ac
 | `mediaStorageClient.fetchMediaStorageOrigin` | web-only | A browser play control can append a preconnect link on intent. The native player owns its media connection. |
 | `personalSourcesClient.sendImportConversations` | web-only | Conversation exports are parsed and explicitly selected in a browser worker. iOS and Android explain the web import and read the resulting entries through the shared Personal sources components. |
 | `authClient.passSignupGate` | web-only | The web's Turnstile gate. The app attests its install through its own signup gate instead |
+| `inspectionClient.startGithubInstallation` | web-only | Connect GitHub opens the web flow so the same browser session starts installation, proves ownership and receives the callback. Both apps read the verified selections. |
+| `billingClient.fetchAdminInspectionContext` | web-only | Admin stays on the web |
+| `billingClient.fetchAdminInspections` | web-only | Admin stays on the web |
+| `billingClient.fetchAdminInspectionCalls` | web-only | Admin stays on the web |
 | `billingClient.fetchAdminConsole` | web-only | Admin stays on the web, opened from the menu as an explicit web handoff |
 | `billingClient.fetchAdminTeamMembers` | web-only | Admin stays on the web |
 | `billingClient.fetchAdminTeamTopics` | web-only | Admin stays on the web |
@@ -92,17 +96,19 @@ capability the app will never need, with the reason, or `deferred` for one an ac
 | `reportClient.sendReportResolution` | web-only | The admin console's Remove, Block, and Clear. Admin stays on the web |
 | `billingClient.sendMobileMinimumVersion` | web-only | The admin console's minimum app version write. Admin stays on the web |
 | `billingClient.sendSpendControlSettings` | web-only | The admin console's spend control settings write. Admin stays on the web |
+| `billingClient.sendPlatformInspectionInventory` | web-only | Administrators review provider capabilities and tested inspection models on the web. |
 | `billingClient.fetchFixPromptModelRecommendations` | web-only | The rows of the admin console's Fix Prompt model recommendations editor in its Inspections section. Admin stays on the web |
 | `billingClient.sendFixPromptModelRecommendation` | web-only | The admin console's add and save of a Fix Prompt model recommendation. Admin stays on the web |
 | `billingClient.sendDeleteFixPromptModelRecommendation` | web-only | The admin console's delete of a Fix Prompt model recommendation. Admin stays on the web |
-| `billingClient.fetchBillingPortalUrl` | web-only | Stripe's billing portal. The app manages a store plan on its store's subscription page, and says a Stripe subscriber's plan is billed on the web, with no link |
-| `billingClient.fetchCheckoutUrl` | web-only | Stripe checkout. The app sells its plans as in-app subscriptions through the App Store and Google Play |
+| `billingClient.fetchBillingPortalUrl` | web-only | The app sends store subscribers to the store's subscription page. Web subscribers see where they pay, with no link |
+| `billingClient.fetchCheckoutOffers` | web-only | Only the web app shows web checkout options |
+| `billingClient.fetchCheckoutUrl` | web-only | Web checkout. The app sells its plans as in-app subscriptions through the App Store and Google Play |
 | `teamClient.sendTeamAvatar` | web-only | The browser's File upload. The app uploads to the same route through `teamClient.sendTeamAvatarBody` |
 
 Deferred work with no api capability of its own yet: push notifications (Prompt 52), which will move the app icon badge
 off the foreground poll. The app sells plans through its store under the storefront purchase rules in
 `core/lib/storefrontPurchaseRules.ts`. Before the store's offering loads, with an offering that lacks a plan, and for a
-Stripe subscriber or another store's, the Plans screen offers no purchase, a paid plan's cards open where it is managed,
+web subscriber or a subscriber from another store, the Plans screen offers no purchase, a paid plan's cards open where it is managed,
 and every other entry point keeps its words without the plans link. `scripts/check-purchase-paths.ts` fails an app file
 that names the plans path, a purchase label, or the plans link without reading those rules. The web's document title
 count has the app icon's badge as its counterpart, so it is not web-only.
@@ -167,12 +173,12 @@ name.
 | `HomeHeadline` | platform difference | Both read the headline from core homeHero. Web reveals it with stacked copies under a CSS mask wipe, and mobile with the native `ShimmerText`. Only the two sentences are shared. |
 | `HomeHero` | not yet shared | Both align the illustration with the search icon and overlap it with the search toolbar. On narrow screens, web opens the pitch in a popover and mobile opens it in a native sheet. |
 | `HostAvatar` | not yet shared | Both show Carl's or Vienna's portrait from the Nightshift assets. Web uses an img tag, mobile an expo-image sized to the font scale. |
-| `InspectionScheduleField` | not yet shared | Both read the label, the frequencies with Daily and Weekly as "(soon)" that can't be picked, the First, Second, Third, and Last weeks, and the weekdays from core's `inspectionScheduleField.ts`. The time control is a platform API, the web's `TimePicker` and the device's time picker through `ScheduleRow`, which an adapter element could hold. |
+| `InspectionScheduleField` | not yet shared | Both read the label, the frequencies available on the plan, the First, Second, Third, and Last weeks, and the weekdays from core's `inspectionScheduleField.ts`. The time control is a platform API, the web's `TimePicker` and the device's time picker through `ScheduleRow`, which an adapter element could hold. |
 | `InviteMembersModal` | not yet shared | Both wrap the app's own `TeamInviteFields` and send the staged invites. Web shows them in a dialog, mobile in a native sheet. An adapter could hold that difference. |
 | `InviteUserToTeamButton` | not yet shared | Web lists the teams in a popover menu with hover tooltips and toasts. Mobile lists them in a native sheet and loads statuses with react-query. An adapter could hold that difference. |
 | `JoinTeamButton` | not yet shared | Both toggle a join request with the same client calls. Only the feedback differs, sonner toasts and a hover tooltip on web, an Alert and an inline error on mobile, which an adapter could hold. |
 | `MicButton` | not yet shared | Both take their state from core voiceRecordingRules and start the recording. Web adds a tooltip and a visitor signup route, mobile closes the keyboard first. |
-| `MultiCombobox` | platform difference | Web filters the options in a popover dropdown with removable badges. Mobile opens a native sheet with a search field. |
+| `MultiCombobox` | platform difference | Both apps use `useCombobox` for filtering and single or multiple selections. Web uses a popover dropdown. Mobile uses a native sheet with a search field. |
 | `NoteIcon` | not yet shared | Both draw the raised notebook tile. Web uses a span, mobile a View sized to the font scale. |
 | `NoteLayout` | platform difference | Both fill the layout slot of core `NoteViewer`. Web puts comments in a margin column or a CSS sheet. Mobile uses a ScrollView, a native sheet, and a keyboard Done button. |
 | `NoteVisibilitySelect` | not yet shared | Shares `NotesTable` labels. Both show a visibility select, or a fixed label when there is one choice. Only web's per-option hover tooltip differs, which an adapter could hold. |
@@ -232,7 +238,7 @@ name.
 | `UserAvatarPicker` | platform API | Web picks the photo with a hidden file input and drag and drop. Mobile picks it through `expo-image-picker` and `expo-document-picker` from `useAvatarPicker`. |
 | `UserMenu` | not yet shared | Shares UserMenuItems. Web opens a popover dropdown from the avatar. Mobile opens a native `Sheet` from a menu button, adds the theme menu, and shows log in and sign up when signed out. An adapter could hold that difference. |
 | `UserProfileLink` | not yet shared | Both render the user's avatar and username as a link to their profile. Only the link, avatar, and text controls differ. |
-| `VisibilitySelect` | not yet shared | Both list every visibility with its icon under the Visibility label, in the edit form and the new inspection dialog. The web's Radix select against the app's `ChoiceSelect` is a leaf an adapter element could hold. |
+| `VisibilitySelect` | not yet shared | Both list the allowed visibility options with their icons under the Visibility label, in the edit form and the new inspection dialog. The web's Radix select against the app's `ChoiceSelect` is a leaf an adapter element could hold. |
 | `YoutubePlayer` | platform API | Web plays the video in an iframe after a click on the thumbnail. Mobile plays it with `react-native-youtube-iframe` in a WebView and stops when the app leaves the foreground. |
 | `select` | platform difference | Web wraps the Radix `@radix-ui/react-select` DOM listbox. Mobile wraps `@rn-primitives/select` in a native overlay with a scroll view that moves the menu above the keyboard. |
 
@@ -274,7 +280,7 @@ their reason.
 | Update notice | `session/AppUpdateNotice.tsx` at the root | logic | the copy from `contracts/appVersions.ts` and the requirement from `core/stores/appUpdateStore.ts` on the session frame. Native alone: a browser never runs an outdated app |
 | Report and block | `common/ReportIssueDialog.tsx` from the message and comment footers, note management, and the profile menu | component, logic | the shared report, the block switch, the hidden quote, and the blocked content filters from core |
 | Terms acceptance | `session/TermsAcceptanceSheet.tsx` at the root | component | core's `TermsAcceptanceNotice` in a sheet, with Not now putting it off until the next rejected write |
-| Plans | `plans.tsx` | component, logic, native | the shared plan cards at the store's prices, open to a visitor with the recommended plan highlighted. A free user buys and a store subscriber switches through the store where its offering holds every plan, a Stripe subscriber reads that the plan is billed on the web, with no link, the renewal line has the Terms and Privacy links under it, and the screen is read-only before the store's offering loads or with a partial offering. Shared logic: the purchase offers from core. Native: the store purchase through RevenueCat (`storePurchases.ts`) |
+| Plans | `plans.tsx` | component, logic, native | the shared plan cards at the store's prices, open to a visitor with the recommended plan highlighted. A free user buys and a store subscriber switches through the store where its offering holds every plan, a web subscriber reads that the plan is billed on the web, with no link, the renewal line has the Terms and Privacy links under it, and the screen is read-only before the store's offering loads or with a partial offering. Shared logic: the purchase offers from core. Native: the store purchase through RevenueCat (`storePurchases.ts`) |
 | none: Restore purchases | `account/AccountSettings.tsx` | native | The web sells no store plan. Apple requires a restore control for a subscription bought in the app, and the Android app shows the same control. It reads the store account's purchases and syncs them to the account |
 | Invite | `invite/[token].tsx`, `invite/InviteNotice.tsx` | logic | the rejection copy and the follow-ups from `core/lib/inviteRejections.ts` |
 | Login, Signup | `sign-in.tsx`, `sign-up.tsx` | logic | Google, GitHub, and Apple, the prompts from `core/lib/signupPrompts.ts` |

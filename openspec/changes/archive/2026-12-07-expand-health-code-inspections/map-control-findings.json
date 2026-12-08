@@ -1,0 +1,177 @@
+{
+	"name": "inspection-findings",
+	"passedRunCount": 19,
+	"runCount": 20,
+	"ranOn": "2026-12-08",
+	"commit": "a020edc3",
+	"hasUncommittedChanges": true,
+	"writerModelIds": [
+		"health-inspection-performance-full",
+		"health-inspection-performance"
+	],
+	"graderModelId": "labels",
+	"costDollars": 2.2808942,
+	"isBarMet": true,
+	"fixtureReports": [
+		{
+			"fixtureMechanisms": [
+				{
+					"filePath": "src/orders.ts",
+					"symbolName": "listOrdersWithCustomers",
+					"mechanism": "After reading up to `limit` orders (default 50, capped at 200 by GET /orders), the loop awaits one `select ... from customers where id = $1` per order, so each request makes up to 201 sequential round trips to the database instead of 2.",
+					"findingType": "nPlusOneQuery"
+				},
+				{
+					"filePath": "src/events.ts",
+					"symbolName": "exportEvents",
+					"mechanism": "GET /accounts/:id/events.csv selects every event of an account with no limit, buffers all rows (with payloads) in memory, then copies them into a lines array, a spread array and one joined CSV string, so heap use grows with the account's event count.",
+					"findingType": "unboundedQuery"
+				},
+				{
+					"filePath": "src/emails.ts",
+					"symbolName": "renderOrderEmail",
+					"mechanism": "renderOrderEmail calls readFileSync on templates/order.html every time GET /orders/:id/email is served, so each request blocks the Node event loop on a disk read of a file that never changes.",
+					"findingType": "synchronousIoOnHotPath"
+				}
+			],
+			"receiptCount": 17,
+			"receiptDollars": 0.7317430000000001,
+			"maxGapMs": 14928,
+			"toolResultBytes": 53487,
+			"unknownReceipts": 0,
+			"fixtureName": "orders-api",
+			"commitSha": "0f435b36b087caef3dc9c257fc24536706d508887a0a188a3e9cec87dd21bad2",
+			"passEnding": "finished",
+			"costDollars": 0.7317430000000001,
+			"durationSeconds": 90,
+			"usage": {
+				"turnCount": 16,
+				"compactionCount": 0,
+				"inputTokens": 42,
+				"cacheReadTokens": 97155,
+				"cacheWriteTokens": 33956,
+				"outputTokens": 6491
+			},
+			"foundSymbols": [
+				"src/orders.ts listOrdersWithCustomers",
+				"src/events.ts exportEvents",
+				"src/emails.ts renderOrderEmail"
+			],
+			"missedSymbols": [],
+			"flaggedCleanSymbols": [],
+			"leftOutFindings": [],
+			"unlabelledFindings": [],
+			"fixEffortMisses": [],
+			"passedUnitCount": 6,
+			"unitCount": 6
+		},
+		{
+			"fixtureMechanisms": [
+				{
+					"filePath": "app/reports.py",
+					"symbolName": "build_stock_report",
+					"mechanism": "The loop over a warehouse's StockItem rows awaits item.awaitable_attrs.product, and StockItem.product is lazy=\"select\", so each stock item issues its own SELECT on products: 1 + N round trips per GET /warehouses/{id}/stock.",
+					"findingType": "nPlusOneQuery"
+				},
+				{
+					"filePath": "app/suppliers.py",
+					"symbolName": "get_supplier_rating",
+					"mechanism": "The async route handler calls the blocking requests.get on the event loop thread, so every other request the worker is serving stalls until the rating service answers, for up to the 10-second timeout per call.",
+					"findingType": "synchronousIoOnHotPath"
+				},
+				{
+					"filePath": "app/sync.py",
+					"symbolName": "refresh_all_warehouses",
+					"mechanism": "asyncio.gather starts one refresh_warehouse coroutine per warehouse row at once, and each opens its own httpx.AsyncClient and POSTs a recount with no semaphore, so concurrent connections to the scanner service grow with the warehouse table.",
+					"findingType": "unboundedFanOut"
+				}
+			],
+			"receiptCount": 14,
+			"receiptDollars": 0.8508616000000001,
+			"maxGapMs": 26683,
+			"toolResultBytes": 54429,
+			"unknownReceipts": 0,
+			"fixtureName": "inventory-service",
+			"commitSha": "4045af461d1c493d13f981a1295c28fc615b638df1455a4f23a4ef788fe73364",
+			"passEnding": "finished",
+			"costDollars": 0.8508616000000001,
+			"durationSeconds": 117,
+			"usage": {
+				"turnCount": 13,
+				"compactionCount": 0,
+				"inputTokens": 36,
+				"cacheReadTokens": 70018,
+				"cacheWriteTokens": 34409,
+				"outputTokens": 8959
+			},
+			"foundSymbols": [
+				"app/reports.py build_stock_report",
+				"app/sync.py refresh_all_warehouses",
+				"app/suppliers.py get_supplier_rating"
+			],
+			"missedSymbols": [
+				"app/reports.py build_stock_report"
+			],
+			"flaggedCleanSymbols": [],
+			"leftOutFindings": [],
+			"unlabelledFindings": [],
+			"fixEffortMisses": [],
+			"passedUnitCount": 6,
+			"unitCount": 7
+		},
+		{
+			"fixtureMechanisms": [
+				{
+					"filePath": "packages/cart/src/cartLines.ts",
+					"symbolName": "loadCartLines",
+					"mechanism": "After reading a cart's lines, the GET /cart path runs one `select ... from products where id = $1` per line inside lines.map, so a cart of N lines costs N+1 round trips, queued through a 10-connection pool.",
+					"findingType": "nPlusOneQuery"
+				},
+				{
+					"filePath": "packages/catalog/src/routes.ts",
+					"symbolName": "listProducts",
+					"mechanism": "GET /categories/:id/products selects every product of a category with order by name and no limit, so the rows sorted, buffered by pg and serialized to JSON grow with the catalog on each request.",
+					"findingType": "unboundedQuery"
+				},
+				{
+					"filePath": "packages/cart/src/session.ts",
+					"symbolName": "hashSessionToken",
+					"mechanism": "GET /cart calls hashSessionToken on every request, which runs pbkdf2Sync with 210,000 SHA-512 iterations on the event-loop thread, so each request blocks the whole process for the full derivation and all other requests queue behind it.",
+					"findingType": "synchronousIoOnHotPath"
+				}
+			],
+			"receiptCount": 13,
+			"receiptDollars": 0.6982896,
+			"maxGapMs": 16313,
+			"toolResultBytes": 44124,
+			"unknownReceipts": 0,
+			"fixtureName": "shop-monorepo",
+			"commitSha": "4399d7bf4e2c8dbc75e5280b958d4967ede0db697248f523ac6e370eec1a9415",
+			"passEnding": "finished",
+			"costDollars": 0.6982896,
+			"durationSeconds": 92,
+			"usage": {
+				"turnCount": 12,
+				"compactionCount": 0,
+				"inputTokens": 34,
+				"cacheReadTokens": 59678,
+				"cacheWriteTokens": 28789,
+				"outputTokens": 7485
+			},
+			"foundSymbols": [
+				"packages/cart/src/cartLines.ts loadCartLines",
+				"packages/catalog/src/routes.ts listProducts",
+				"packages/cart/src/session.ts hashSessionToken"
+			],
+			"missedSymbols": [],
+			"flaggedCleanSymbols": [],
+			"leftOutFindings": [],
+			"unlabelledFindings": [],
+			"fixEffortMisses": [
+				"packages/cart/src/session.ts hashSessionToken synchronousIoOnHotPath: labelled medium, reported small"
+			],
+			"passedUnitCount": 7,
+			"unitCount": 7
+		}
+	]
+}

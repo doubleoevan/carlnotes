@@ -42,16 +42,57 @@ test("the free card shows a $2 monthly budget, about 20 scans a month, and no re
 	expect(html).not.toContain("Health Code Inspections")
 })
 
-// the Enterprise card's title, tagline, and note above its button, and none of the brew cards' own lines
-test("the Enterprise card shows its name, its tagline, and the note that links an email above its button", async () => {
+// The shared card keeps the headline separate from its first checked benefit.
+test("all Enterprise tiers lead with one checked Health Code row and show Upgrade for available offers", async () => {
+	const taglines = {
+		enterprise: "Carl reads your code.",
+		enterpriseGrowth: "Carl reads more of your code.",
+		enterpriseScale: "Carl reads all of your code.",
+	} as const
+	for (const plan of ["enterprise", "enterpriseGrowth", "enterpriseScale"] as const) {
+		for (const isYearly of [false, true]) {
+			// Render the web adapter just as a free account would see it with both offers.
+			const html = await renderWithRouter(
+				<PlanCard
+					plan={plan}
+					isYearly={isYearly}
+					isHighlighted={false}
+					signedInPlan="free"
+					subscribedInterval={null}
+					onCheckout={() => {}}
+					onOwnKeyCheckout={() => {}}
+				/>,
+			)
+			const rows = html.match(/<li[\s\S]*?<\/li>/g) ?? []
+			expect(html).toContain(taglines[plan])
+			expect(html).toMatch(
+				/<strong class="font-bold text-foreground">\$[\d,]+<\/strong> (monthly|yearly) with your own model key/,
+			)
+			expect(html.match(/Health Code Inspections/g)).toHaveLength(1)
+			expect(rows[0]).toContain("lucide-check")
+			expect(rows[0]).toContain("Health Code Inspections")
+			expect(rows.at(-1)).toContain("lucide-check")
+			expect(rows.at(-1)).toContain("$250 coffee fund a month")
+			expect(html).toContain("Upgrade")
+			expect(html).toMatch(/Use my own model key<\/button><p [^>]*><strong/)
+			expect(html.match(/with your own model key/g)).toHaveLength(1)
+		}
+	}
+})
+
+// Support appears once beneath the entire group.
+test("the Enterprise card shows the inspection features and both prices", async () => {
 	const html = await renderWithRouter(
 		<PlanCard plan="enterprise" isYearly={false} isHighlighted={false} signedInPlan={null} subscribedInterval={null} />,
 	)
 	expect(html).toContain("Enterprise</h2>")
 	expect(html).toContain("Carl reads your code.")
 	expect(html).toContain("$299")
-	expect(html).toMatch(/href="mailto:[^"]+"[^>]*>More repos\? Let(&#x27;|')s talk\.<\/a>/)
-	expect(html.indexOf("More repos?")).toBeLessThan(html.indexOf("Get started"))
+	expect(html).toContain("$149")
+	expect(html.indexOf("$149")).toBeLessThan(html.indexOf("Health Code Inspections"))
+	expect(html).not.toContain("Use my own model key")
+	expect(html).toContain("Health Code Inspections")
+	expect(html).not.toContain("Even more repos?")
 	expect(html).not.toContain("Send AI chats to Carl")
 	expect(html).not.toContain("image regenerations")
 })

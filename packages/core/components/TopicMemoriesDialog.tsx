@@ -1,4 +1,6 @@
+import { fetchRepositoryTakeaways, rateRepositoryTakeaway } from "@carlnotes/client/topicMemoriesClient"
 import {
+	type RepositoryTakeawayTag,
 	TOPIC_MEMORY_NOTE_LIMIT,
 	TOPIC_MEMORY_PAGE_SIZE,
 	type TopicMemory,
@@ -7,12 +9,15 @@ import {
 } from "@carlnotes/contracts/topicMemories"
 import { type ComponentType, type ReactNode, useState } from "react"
 import { type TopicMemoriesClient, useTopicMemories } from "../hooks/useTopicMemories"
+import type { InspectionFilterProps } from "./InspectionFilter"
 import type { Rating } from "./RatingThumbs"
 import { type RatingWithFeedbackProps, toRatingFeedback } from "./RatingWithFeedback"
 
-// a Journal's words: a Topic that runs Scans keeps a Journal of takeaways, and an inspection Topic keeps a Binder of
-// field notes
+// Inspection Binders open on the Topic’s notes. Ordinary Topics keep their single list of takeaways.
 export type JournalCopy = {
+	isInspection?: boolean
+	isInspecting?: boolean
+	isEmptyRightAligned?: boolean
 	buttonIcon: string
 	buttonLabel: string
 	title: string
@@ -31,46 +36,139 @@ export const JOURNAL_COPY: JournalCopy = {
 	emptyLine: "Carl hasn’t written any takeaways yet. Check back after a brew.",
 }
 export const BINDER_COPY: JournalCopy = {
-	buttonIcon: "📙",
+	...JOURNAL_COPY,
 	buttonLabel: "Binder",
-	title: "Field Notes 🔍",
-	singularTitle: "Field Note 🔍",
-	itemName: "field note",
-	itemsName: "field notes",
-	emptyLine: "Carl hasn’t written any field notes yet. Check back after an inspection.",
+	isInspection: true,
+	title: "Inspection checklist",
+	singularTitle: "Inspection checklist",
+	itemName: "inspection note",
+	itemsName: "inspection notes",
+	emptyLine: "Nothing yet.",
 }
-
+/** Only an active inspection can still produce new notes. */
+export function toInspectionBinderCopy(isInspecting: boolean): JournalCopy {
+	return isInspecting ? { ...BINDER_COPY, isInspecting, emptyLine: "Still inspecting..." } : BINDER_COPY
+}
+const CODEBASE_COPY: JournalCopy = {
+	isEmptyRightAligned: true,
+	...JOURNAL_COPY,
+	title: "Codebase checklist",
+	singularTitle: "Codebase checklist",
+	itemName: "codebase note",
+	itemsName: "codebase notes",
+	emptyLine: "Nothing yet.",
+}
+const codebaseFilters: { value: RepositoryTakeawayTag; label: string }[] = [
+	{ value: "performance", label: "Performance" },
+	{ value: "product", label: "Product" },
+	{ value: "upgrades", label: "Tech Stack" },
+	{ value: "security", label: "Security" },
+]
+const allCodebaseTags = codebaseFilters.map((choice) => choice.value)
 // the dialog's content uses the same slots for platform controls and announcements
 export type TopicMemoriesDialogElements = {
+	NoteTabs: ComponentType<{
+		labels: readonly string[]
+		selectedIndex: number
+		onSelect: (index: number) => void
+		children: ReactNode
+	}>
+	NoteFilter: ComponentType<InspectionFilterProps>
 	List: ComponentType<{ children: ReactNode; isLoading: boolean }>
 	Row: ComponentType<{ text: string; itemNumber: number; isLast: boolean; children?: ReactNode }>
 	Skeleton: ComponentType<{ text?: string; itemNumber: number; isLast: boolean; canRate?: boolean }>
 	Rating: ComponentType<RatingWithFeedbackProps>
-	Message: ComponentType<{ children: string; isError?: boolean }>
+	Message: ComponentType<{ children: string; isError?: boolean; isRightAligned?: boolean; isInspecting?: boolean }>
 	Retry: ComponentType<{ onPress: () => void }>
 	Pagination: ComponentType<{ pageNumber: number; pageCount: number; onOpenPage: (page: number) => void }>
 }
 
-/** Formats the visible total for the Journal or Binder heading on web and mobile. */
+/** Formats the visible total for the Journal heading on web and mobile. */
 export function toTopicMemoriesTitle(topicMemoryCount = 0, copy: JournalCopy = JOURNAL_COPY): string {
+	// The Audit log’s count applies only to the first tab.
+	if (copy.isInspection) {
+		return copy.buttonLabel
+	}
 	// name a single item in the singular
 	const title = topicMemoryCount === 1 ? copy.singularTitle : copy.title
 	return `${topicMemoryCount} ${title}`
 }
 
-/** Displays both counts of a Brew diary or an Audit log beside its Journal or Binder on either platform. */
+/** Displays the Brew diary counts or the inspection note count beside the Journal. */
 export function toScanHistoryCounts(
 	entryCount: number,
 	topicMemoryCount = 0,
 	copy: JournalCopy = JOURNAL_COPY,
 ): string {
+	// The Audit log counts the inspection notes for this Topic.
+	if (copy.isInspection) {
+		return `${topicMemoryCount} ${topicMemoryCount === 1 ? "note" : "notes"}`
+	}
 	// format each count in the singular when it is one
 	const entries = `${entryCount} ${entryCount === 1 ? "entry" : "entries"}`
 	return `${entries} · ${topicMemoryCount} ${topicMemoryCount === 1 ? copy.itemName : copy.itemsName}`
 }
 
-/** Reads and renders the Journal or Binder content inside the web dialog or native sheet. */
-export function TopicMemoriesDialog({
+/** Reads and renders the Journal content inside the web dialog or native sheet. */
+export function TopicMemoriesDialog(props: Parameters<typeof JournalEntries>[0]) {
+	const [selectedIndex, setSelectedIndex] = useState(0)
+	const [tags, setTags] = useState(allCodebaseTags)
+	const { NoteTabs, NoteFilter } = props.elements
+	if (!props.copy?.isInspection) {
+		return <JournalEntries {...props} />
+	}
+
+	// Mount only the selected source. Its own query, pager and feedback must never carry over to the other tab.
+	const showAll = tags.length === allCodebaseTags.length
+	const source = `repository-journal-${tags.join(",")}`
+	// Keep selections in menu order so the same choices share a cache key.
+	function toggleTag(value: string): void {
+		setTags((current) => {
+			const selected = allCodebaseTags.filter((tag) => (tag === value ? !current.includes(tag) : current.includes(tag)))
+			return selected.length ? selected : allCodebaseTags
+		})
+	}
+	const client: TopicMemoriesClient = {
+		source,
+		read: (input) => fetchRepositoryTakeaways({ ...input, tag: showAll ? undefined : tags }),
+		rate: rateRepositoryTakeaway,
+	}
+	return (
+		<NoteTabs
+			labels={[props.copy.title, CODEBASE_COPY.title]}
+			selectedIndex={selectedIndex}
+			onSelect={setSelectedIndex}
+		>
+			{selectedIndex === 0 ? (
+				<JournalEntries key={props.copy.isInspecting ? "running" : "inspection"} {...props} />
+			) : (
+				<>
+					<NoteFilter
+						label="Filter codebase checklist"
+						buttonLabel="Filter"
+						valueLabel={codebaseFilters
+							.filter((option) => tags.includes(option.value))
+							.map((option) => option.label)
+							.join(", ")}
+						values={tags}
+						choices={codebaseFilters}
+						onToggle={toggleTag}
+					/>
+					<JournalEntries
+						key={source}
+						topicId={props.topicId}
+						userId={props.userId}
+						elements={props.elements}
+						copy={showAll ? CODEBASE_COPY : { ...CODEBASE_COPY, emptyLine: "No codebase notes match these filters." }}
+						client={client}
+					/>
+				</>
+			)}
+		</NoteTabs>
+	)
+}
+
+function JournalEntries({
 	topicId,
 	userId,
 	elements,
@@ -100,7 +198,11 @@ export function TopicMemoriesDialog({
 		return <Retry onPress={() => void refetch()} />
 	}
 	if (!isLoading && pageCount === 0) {
-		return <Message>{copy.emptyLine}</Message>
+		return (
+			<Message isRightAligned={copy.isEmptyRightAligned} isInspecting={copy.isInspecting}>
+				{copy.emptyLine}
+			</Message>
+		)
 	}
 	// keep the old page's row heights and the pager while the next page loads
 	const skeletons =

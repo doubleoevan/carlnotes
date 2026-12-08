@@ -495,15 +495,17 @@ issues. `hooks/useInspectionReportCard.ts` reads it on an inspection Topic's pag
 reaches the page, `lib/inspectionReportCard.ts` holds its copy, its score text, and its lines, and
 `lib/inspectionReportCardStories.ts` the stories' report card. `InspectionTopicSection` gives the issues list each app's
 `InspectionReportButton` for its top right corner, in place of the export, once the read holds a report card, and
+`InspectionFilter` renders the choices for Issues and Codebase checklist through each app’s menu and choice elements.
 `InspectionFindingsList` draws the app's `SubjectTag` while the list shows one subject. The list opens with every status
 checked, and a subject row's link checks Open alone. `InspectionReportCardInfo` reads the report card again in an
 inspection Topic's info popup and shows its rows under the app's labeled `Section`, each subject's open issues as text.
 
 `components/NewInspectionDialog` creates an inspection Topic: the line "Carl audits the [kind] for your GitHub
-repository." in its `KindLine` element, whose dropdown lists `INSPECTION_KIND_OPTIONS`, the url field, which each app
-fills in with `https://github.com/` while it is empty, and Preview alone, then the schedule and visibility fields, the
-workspaces at the bottom, Cancel, and Start inspection, and each refusal in place, with its copy and rules in
-`lib/newInspection.ts` and the stories' states in `lib/newInspectionStories.ts`.
+repository." uses `INSPECTION_KIND_OPTIONS`. Readers can search their connected repositories or enter a GitHub URL
+and choose Estimate cost. Connect GitHub opens setup in a browser. The dialog refreshes the list on return.
+`hooks/useCombobox.ts` handles search and selection for both apps. Choosing a repository closes the list, while
+multi-select fields keep it open. The dialog then shows the schedule, visibility, workspaces, Cancel and Start inspection.
+`lib/newInspection.ts` holds the copy and rules. `lib/newInspectionStories.ts` supplies the stories.
 `components/InspectionWorkspacesSection` is the workspaces table, whose rows read the module `.` as "Everything else"
 through `toModuleLabel`, with the estimate or "Whole repository" under it and the running total against the size limit
 at the right, the estimate a muted "About", or "Minimum" at the minimum estimate through `toInspectionEstimateLabel`,
@@ -511,7 +513,8 @@ and a price that flashes as it changes. The new inspection dialog and both apps'
 it, the edit form over `hooks/useInspectionWorkspaces.ts`, which reads the workspaces, holds the pick, saves a changed
 one, and estimates the pick as the default for its size scaled by the latest succeeded Inspections' totals against the
 default for the size each read. `components/InspectionStartButton` is the Inspect button at the page's top right, which
-starts an Inspection of the saved workspaces and, while one runs, shows "Carl is Inspecting…" with the stop.
+shows the available incremental and full inspection estimates for the same commit. The reader confirms one before
+starting. While it runs, the button shows "Carl is Inspecting…" with the stop control.
 `lib/inspectionScheduleField.ts` holds the schedule field's copy, its frequencies with Daily and Weekly as "(soon)", its
 First, Second, Third, and Last weeks and its weekdays, and `toInspectionScheduleLabel`, the Clipboard's "Monthly on the
 first Monday at 9:00 AM UTC". `lib/inspectionTopicPage.ts`'s `toTopicEditFormCalls` gives an inspection Topic's action
@@ -538,10 +541,10 @@ reads the Inspection's status every 10 seconds while it runs and the page once a
 `hooks/useInspectionFindings.ts` reads one numbered page of the findings at a time with its permissions and the count
 that numbers the pages, and sends each finding's update. `lib/inspectionTopicPage.ts` holds `isInspectionTopic`, the one
 branch both apps' pages take, `toTopicInfoTitle`, the info popup's title, as Performance inspection or Topic roast,
-`toTopicRepositoryLine`, the repository line a Topic's read holds, which the popup shows over the owner and reactions,
+`toInspectionRepositoryLine`, the repository line a Topic's read holds, which the popup shows over the owner and reactions,
 `toWorkspaceUrl`, a workspace's folder on GitHub, and the page's labels, among them `toClipboardWorkspaces`, the
 Clipboard card's "Workspaces · 2 of 5", and the empty lines of `toTopicPostsEmptyText` and `toTopicNotesEmptyText`,
-`lib/topicRepositoryActions.ts` the actions' copy and the pause, failure, and refusal lines, and
+`lib/inspectionRepositoryActions.ts` the actions' copy and the pause, failure, and refusal lines, and
 `lib/inspectionTopicPageStories.ts` the stories' repository and findings.
 
 `hooks/usePodcastEpisodeChapterRating` owns chapter-rating selection, duplicate prevention, and rollback.

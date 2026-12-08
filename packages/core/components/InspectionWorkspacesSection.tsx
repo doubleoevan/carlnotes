@@ -1,8 +1,8 @@
 import { ROOT_MODULE_PATH, toMegabyteText } from "@carlnotes/contracts/inspections"
 import type { InspectionWorkspaces } from "../hooks/useInspectionWorkspaces"
+import { REPOSITORY_ACTIONS_COPY } from "../lib/inspectionRepositoryActions"
 import { toCentsLabel } from "../lib/labels"
 import { NEW_INSPECTION_COPY, toInspectionEstimateLabel, toModuleLabel } from "../lib/newInspection"
-import { REPOSITORY_ACTIONS_COPY } from "../lib/topicRepositoryActions"
 import type { NewInspectionDialogElements } from "./NewInspectionDialog"
 
 // each app's lines, estimate, row, workspaces table, and module rows, the new inspection dialog's own

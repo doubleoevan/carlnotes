@@ -5,17 +5,80 @@ import {
 	type InspectionStartRequests,
 	InspectionStartButton as SharedInspectionStartButton,
 } from "@carlnotes/core/components/InspectionStartButton"
+import { cn } from "@carlnotes/nightshift/classNames"
 import { CirclePause } from "lucide-react-native"
-import { View } from "react-native"
+import { Pressable, View } from "react-native"
+import { Sheet } from "@/components/common/Sheet"
 import { ShimmerText } from "@/components/common/ShimmerText"
 import { Button } from "@/components/primitives/button"
 import { Icon } from "@/components/primitives/icon"
 import { Text } from "@/components/primitives/text"
 import { HIGHLIGHTED_PAGE_BUTTON_CLASS } from "@/pageButtonClasses"
+import { INSPECTION_REPOSITORY_LINE_ELEMENTS } from "./InspectionRepositoryLine"
 import { InspectionIcon } from "./inspectionIcon"
 
 // the Brew button's highlighted look with the Health Code icon, and its shimmering running label with Brew's stop icon
 const INSPECTION_START_BUTTON_ELEMENTS: InspectionStartButtonElements = {
+	Repository: INSPECTION_REPOSITORY_LINE_ELEMENTS,
+	Dialog: ({ title, description, isEstimating, children, payerNote, onClose, onConfirm }) => (
+		<Sheet title={title} onClose={onClose}>
+			<View className="gap-4">
+				<View accessibilityLiveRegion="polite">
+					{isEstimating ? (
+						<ShimmerText isHighlighted className="text-sm font-semibold text-foreground">
+							{description}
+						</ShimmerText>
+					) : typeof description === "string" ? (
+						<Text className="text-sm text-muted-foreground">{description}</Text>
+					) : (
+						<View className="flex-row flex-wrap items-center">{description}</View>
+					)}
+				</View>
+				<View accessibilityRole="radiogroup" accessibilityLabel="Inspection type" className="gap-2">
+					{children}
+				</View>
+				{payerNote && <Text className="text-sm text-muted-foreground">{payerNote}</Text>}
+				<View className="flex-row justify-end gap-2">
+					<Button accessibilityLabel="Cancel" variant="ghost" onPress={onClose}>
+						<Text>Cancel</Text>
+					</Button>
+					<Button accessibilityLabel="Inspect" disabled={!onConfirm} onPress={onConfirm}>
+						<Text>Inspect</Text>
+					</Button>
+				</View>
+			</View>
+		</Sheet>
+	),
+	Choice: ({ label, detail, cost, isSelected, onSelect }) => (
+		<Pressable
+			accessibilityRole="radio"
+			accessibilityState={{ checked: isSelected, disabled: !onSelect }}
+			disabled={!onSelect}
+			onPress={onSelect}
+			className={cn(
+				"flex-row items-start gap-3 rounded-lg border p-3",
+				isSelected ? "border-primary bg-primary/5" : "border-border",
+			)}
+		>
+			<View
+				className={cn(
+					"mt-1 size-4 items-center justify-center rounded-full border",
+					isSelected ? "border-primary" : "border-muted-foreground",
+				)}
+			>
+				{isSelected && <View className="size-2 rounded-full bg-primary" />}
+			</View>
+			<View className="flex-1 gap-1">
+				<Text className={cn("text-sm font-semibold", !onSelect && "text-muted-foreground")}>{label}</Text>
+				<Text className="text-sm text-muted-foreground">{detail}</Text>
+				{cost && (
+					<Text className="text-sm">
+						Estimated cost <Text className="text-sm font-bold">{cost}</Text>
+					</Text>
+				)}
+			</View>
+		</Pressable>
+	),
 	Trigger: ({ label, onPress }) => (
 		<Button className={HIGHLIGHTED_PAGE_BUTTON_CLASS} accessibilityLabel={label} onPress={onPress}>
 			<Icon as={InspectionIcon} className="size-4" />
@@ -43,7 +106,7 @@ export function InspectionStartButton({
 	requests,
 	onReloadTopicPage,
 }: {
-	topic: Pick<TopicResponse, "id" | "canStartInspection" | "topicRepository">
+	topic: Pick<TopicResponse, "id" | "canStartInspection" | "inspectionRepository" | "inspectionKind">
 	requests?: InspectionStartRequests
 	onReloadTopicPage: () => void | Promise<void>
 }) {

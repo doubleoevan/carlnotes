@@ -50,6 +50,8 @@ export const podcastEpisodes = pgTable(
 		inspectionId: text("inspection_id").references(() => inspections.id, { onDelete: "set null" }),
 		// an inspection podcast episode's diagram, highlight, and code still data, encrypted, which no route returns
 		inspectionVisuals: encryptedJson("inspection_visuals").$type<unknown>(),
+		privateInspectionTitle: encryptedText("private_inspection_title"),
+		privateInspectionDescription: encryptedText("private_inspection_description"),
 		// the podcast episode status. recording until it publishes or fails, and removed once the topic's owner or an admin
 		// removes it or a later short podcast episode replaces it. error holds a failure reason
 		status: podcastEpisodeStatus("status").notNull().default("recording"),
@@ -122,7 +124,7 @@ export const podcastEpisodes = pgTable(
 		// only ciphertext in the encrypted columns
 		check(
 			"episodes_ciphertext",
-			sql`${toJsonCiphertextCheckSql(table.script, table.inspectionVisuals)} and ${toCiphertextCheckSql(table.imagePrompt)}`,
+			sql`${toJsonCiphertextCheckSql(table.script, table.inspectionVisuals)} and ${toCiphertextCheckSql(table.imagePrompt, table.privateInspectionTitle, table.privateInspectionDescription)}`,
 		),
 	],
 )

@@ -384,7 +384,8 @@ the player's place. Core's `useTopicVideoRenderingPoll` reads the film's status 
 the podcast episode screen, and the Topic Post screen enable the film and discussion polls only while
 `useIsScreenActive` says the screen is focused and the app is active, and the scan button polls the Topic's scan status
 read (`GET /api/status/topics/:id/scan`) through core's `useTopicScanStatusPoll` with the web's rates.
-`components/inspection/NewInspectionDialog.tsx` adapts core's new inspection dialog in a sheet, with its kind dropdown
+`components/inspection/NewInspectionDialog.tsx` adapts core's new inspection dialog in a sheet. It opens GitHub setup
+in the browser and offers connected repositories in a searchable `MultiCombobox` sheet. It shows the kind dropdown
 in a `ChoiceSelect` and a swipe right on the empty url field filling in `https://github.com/`, through the chat's
 `suggestedReplySwipe.ts` start rule at a threshold of its own below the sheet's pan, and its elements draw the
 workspaces table, which the module picker draws too. `components/inspection/InspectionScheduleField.tsx` is the
@@ -411,7 +412,7 @@ it, and the rating drawn by the `RatingWithFeedback` primitive with no title. Th
 the chapter list's and the chapter table's rows open, under core's heading of the kind's name and issue, as
 "Performance issue". `components/inspection/InspectionStartButton.tsx` is the Inspect
 button in Brew's place in the action bar, with the pause that stops a running Inspection, and `components/inspection/InspectionLog.tsx` is the Audit log with its
-Binder in the Brew diary's place. `components/common/DashedDividers.tsx` draws the dashed lines between the Audit
+Binder in the Brew diary's place. The Binder opens Inspection checklist first. Codebase checklist and Issues share the `components/inspection/InspectionFilter.tsx` sheet. `components/common/DashedDividers.tsx` draws the dashed lines between the Audit
 log's rows and between the popup's sections. While an inspection Topic loads, `components/topic/TopicFeedStatus.tsx`
 shows the steeping mug in place of the skeleton if the Home feed's preview of the Topic names its inspection kind.
 `components/inspection/FixPromptDialog.tsx` adapts core's Fix Prompt dialog in a sheet in place of the web's dialog,

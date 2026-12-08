@@ -69,6 +69,7 @@ test("an unchecked podcast episode image and film poster show on the page to the
 	spyOn(podcastEpisodePage, "loadPodcastEpisodePage").mockImplementation(
 		async (_podcastEpisodePageRef, userId) =>
 			({
+				topic: { id: TOPIC.id, visibility: TOPIC.visibility, inspectionKind: null },
 				podcastEpisode: PUBLISHED_PODCAST_EPISODE,
 				canEditPodcastEpisode: userId === "owner-1" || userId === "member-1",
 				podcastEpisodeImageOrigin: null,

@@ -12,13 +12,24 @@ export function WordByWordText({
 	children,
 	shouldReserveSpace,
 	isInline,
+	wordIntervalMs,
+	initialDelayMs,
 }: {
 	children: string
 	shouldReserveSpace?: boolean
 	isInline?: boolean
+	wordIntervalMs?: number
+	initialDelayMs?: number
 }) {
 	// keep the topic choice inside its existing dialog description
-	const words = <SharedWordByWordText text={children} PendingText={PendingText} />
+	const words = (
+		<SharedWordByWordText
+			text={children}
+			wordIntervalMs={wordIntervalMs}
+			initialDelayMs={initialDelayMs}
+			PendingText={PendingText}
+		/>
+	)
 	if (isInline) {
 		return words
 	}

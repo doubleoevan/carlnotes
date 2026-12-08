@@ -29,7 +29,7 @@ afterEach(() => {
 test("a shared read is stored and read back without a second load", async () => {
 	// the first read builds the page and stores it
 	let loadCount = 0
-	const load = async () => {
+	const load = async (): Promise<{ topicName: string }> => {
 		loadCount += 1
 		return { topicName: "Coffee" }
 	}
@@ -75,11 +75,15 @@ test("a topic's clear deletes its page, its podcast episode and post pages, and 
 			"owner-1",
 			"team-1",
 			["team-2"],
-			[{ season: 2026, episodeNumber: 3 }],
+			[{ id: "episode-1", season: 2026, episodeNumber: 3 }],
 			[{ id: "post-1", authorUserId: "author-1" }],
 		],
 	])
 	const clearedKeys = [
+		"card-lookup:topic:topic-1",
+		"card-lookup:topic:topic-1:recheck",
+		"card-lookup:podcast-episode:episode-1",
+		"card-lookup:podcast-episode:episode-1:recheck",
 		toVisitorTopicPageKey("topic-1"),
 		toVisitorPodcastEpisodePageKey({ topicId: "topic-1", season: 2026, episodeNumber: 3 }),
 		toVisitorTopicPostPageKey("post-1"),

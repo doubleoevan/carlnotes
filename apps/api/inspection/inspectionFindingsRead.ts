@@ -1,3 +1,4 @@
+import { authorizedRepositoryColumns } from "@carlnotes/db/inspectionMetadata"
 // the Inspection Findings read that the web list, the mobile list, and read_inspection_findings call: one page of a
 // Topic's findings in the read's order, each with its title, the reader's thumbs, and its shown lines' GitHub permalink
 // and without its fix sketch, how many findings the statuses match, and the latest compared Inspection's counts. the
@@ -22,8 +23,8 @@ import { db } from "@carlnotes/db"
 import {
 	inspectionFindingRatings,
 	inspectionFindings,
+	inspectionRepositories,
 	inspections,
-	topicRepositories,
 } from "@carlnotes/db/schema/inspections"
 import { and, asc, count, desc, eq, inArray, isNotNull, isNull, or, type SQL, sql } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
@@ -122,6 +123,8 @@ type InspectionFindingRow = Omit<
 	| "topicId"
 	| "fingerprint"
 	| "fixSketch"
+	| "fixGuidance"
+	| "evidenceDigest"
 	| "fixEffort"
 	// and the score's fields, which only the report card reads
 	| "severity"
@@ -268,6 +271,7 @@ export async function readInspectionFinding({
 export type FixPromptFinding = {
 	finding: InspectionFinding
 	fixSketch: string | null
+	fixGuidance?: string | null
 	fixEffort: InspectionFixEffort | null
 }
 
@@ -313,6 +317,7 @@ export async function readFixPromptFindings({
 			id: inspectionFindings.id,
 			fixSketch: inspectionFindings.fixSketch,
 			fixEffort: inspectionFindings.fixEffort,
+			fixGuidance: inspectionFindings.fixGuidance,
 		})
 		.from(inspectionFindings)
 		.where(
@@ -330,6 +335,7 @@ export async function readFixPromptFindings({
 	return findingRows.map((findingRow) => ({
 		finding: toInspectionFinding(findingRow, findingContext),
 		fixSketch: fixFieldsById.get(findingRow.id)?.fixSketch ?? null,
+		fixGuidance: fixFieldsById.get(findingRow.id)?.fixGuidance,
 		fixEffort: fixFieldsById.get(findingRow.id)?.fixEffort ?? null,
 	}))
 }
@@ -369,7 +375,7 @@ function toSubjectFilter(subject: InspectionSubject): SQL {
 	return or(eq(inspectionFindings.subject, subject), defaultFilter) ?? eq(inspectionFindings.subject, subject)
 }
 
-// the Topic Repository a permalink names, and the latest Inspection whose comparison wrote its counts
+// the Inspection Repository a permalink names, and the latest Inspection whose comparison wrote its counts
 type FindingContext = {
 	repository: { githubOwner: string; githubName: string } | undefined
 	latestInspectionId: string | null
@@ -380,9 +386,12 @@ type FindingContext = {
 async function readFindingContext(topicId: string): Promise<FindingContext> {
 	const [[repository], [latestInspection]] = await Promise.all([
 		db
-			.select({ githubOwner: topicRepositories.githubOwner, githubName: topicRepositories.githubName })
-			.from(topicRepositories)
-			.where(eq(topicRepositories.topicId, topicId)),
+			.select({
+				githubOwner: authorizedRepositoryColumns.githubOwner,
+				githubName: authorizedRepositoryColumns.githubName,
+			})
+			.from(inspectionRepositories)
+			.where(eq(inspectionRepositories.topicId, topicId)),
 		db
 			.select({ id: inspections.id, findingCounts: inspections.findingCounts })
 			.from(inspections)
@@ -424,7 +433,7 @@ function toInspectionFinding(
 ): InspectionFinding {
 	// a finding always belongs to an inspection Topic, whose repository its permalink names
 	if (!repository) {
-		throw new Error(`inspection finding ${findingRow.id} has no Topic Repository`)
+		throw new Error(`inspection finding ${findingRow.id} has no Inspection Repository`)
 	}
 	const {
 		firstInspectionId,

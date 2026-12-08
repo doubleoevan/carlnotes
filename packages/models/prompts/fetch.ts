@@ -21,6 +21,7 @@ import chatTeamTemplate from "./chat-team.md" with { type: "text" }
 import chatTopicTemplate from "./chat-topic.md" with { type: "text" }
 import chatTopicPostTemplate from "./chat-topic-post.md" with { type: "text" }
 import checkAgreementTemplate from "./check-agreement.md" with { type: "text" }
+import checkInspectionAccessTemplate from "./check-inspection-access.md" with { type: "text" }
 import checkTopicMemoryClaimsTemplate from "./check-topic-memory-claims.md" with { type: "text" }
 import confirmTopicMemoryReplacementsTemplate from "./confirm-topic-memory-replacements.md" with { type: "text" }
 import currentDayContextTemplate from "./current-day-context.md" with { type: "text" }
@@ -47,7 +48,9 @@ import podcastEpisodeHostsTemplate from "./podcast-episode-hosts.md" with { type
 import podcastSignOffTemplate from "./podcast-episode-sign-off.md" with { type: "text" }
 import podcastSpeechTemplate from "./podcast-episode-speech.md" with { type: "text" }
 import podcastTitleLimitTemplate from "./podcast-episode-title-limit.md" with { type: "text" }
+import prepareInspectionGuidanceTemplate from "./prepare-inspection-guidance.md" with { type: "text" }
 import proposeTopicMemoriesTemplate from "./propose-topic-memories.md" with { type: "text" }
+import readInspectionSubjectTemplate from "./read-inspection-subject.md" with { type: "text" }
 import reconcileTopicMemoryClaimsTemplate from "./reconcile-topic-memory-claims.md" with { type: "text" }
 import scorePersonalSourceResourceTemplate from "./score-personal-source-resource.md" with { type: "text" }
 import searchTopicTemplate from "./search-topic.md" with { type: "text" }
@@ -138,6 +141,9 @@ export const FALLBACK_PROMPT_TEMPLATES = {
 	"write-platform-dashboard-ai-summary": writePlatformDashboardAiSummaryTemplate,
 	"inspection-performance-findings": inspectionPerformanceFindingsTemplate,
 	"inspection-performance-task": inspectionPerformanceTaskTemplate,
+	"read-inspection-subject": readInspectionSubjectTemplate,
+	"check-inspection-access": checkInspectionAccessTemplate,
+	"prepare-inspection-guidance": prepareInspectionGuidanceTemplate,
 	"inspection-finding-pass-compaction": inspectionFindingPassCompactionTemplate,
 	"inspection-architecture-read": inspectionArchitectureReadTemplate,
 	"inspection-finding-recheck": inspectionFindingRecheckTemplate,

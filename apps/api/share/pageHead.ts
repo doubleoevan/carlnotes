@@ -9,6 +9,7 @@ import { toTopicImageUrls } from "@carlnotes/contracts/topicImages"
 import type { PodcastEpisodePageAddress } from "@carlnotes/db/visitorPageCaches"
 import { appUrl } from "@carlnotes/server/appUrl"
 import { Hono } from "hono"
+import { isAllowed } from "../authorization"
 import { loadUserAvatarRow, toPublishedAvatarFromUser } from "../avatars"
 import type { AppEnv } from "../currentUser"
 import { toInviteTarget } from "../invite/invites"
@@ -185,14 +186,18 @@ function toPublicTopicPageHead({
  * Loads a podcast episode page's head, or null if its topic has no published podcast episode at that season and
  * number. A private or invite topic's podcast episode head is its card alone.
  */
-export async function loadPodcastEpisodePageHead({
-	topicId,
-	season,
-	episodeNumber,
-}: PodcastEpisodePageAddress): Promise<PageHead | null> {
+export async function loadPodcastEpisodePageHead(
+	{ topicId, season, episodeNumber }: PodcastEpisodePageAddress,
+	userId: string | null,
+): Promise<PageHead | null> {
 	// the published podcast episode at that season and episode number, from the row the page reads too
 	const podcastEpisodePageRow = await loadPodcastEpisodePageRow({ topicId, season, episodeNumber })
 	if (!podcastEpisodePageRow) {
+		return null
+	}
+	// Private inspections have no public card. The page owner still needs the head after a live grant check.
+	const { topic } = podcastEpisodePageRow
+	if (topic.inspectionKind && topic.visibility === "private" && !(await isAllowed(userId, "topic:view", topic))) {
 		return null
 	}
 	return toPodcastEpisodePageHead({

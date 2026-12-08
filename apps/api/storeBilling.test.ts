@@ -1,6 +1,8 @@
 // store billing projection tests: a RevenueCat customer through purchase, renewal, cancellation, billing issue, grace
 // period, expiry, refund, and plan change, RevenueCat's store names, and which sandbox purchases count
+
 import { afterEach, expect, test } from "bun:test"
+import { WEB_BILLING_PROVIDER } from "@carlnotes/contracts/enums"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import { isSandboxPurchaseAllowed, toStoreProvider, toStoreSubscription, withoutSandboxPurchases } from "./storeBilling"
 import { LAST_MONTH, NEXT_MONTH, NOW_MS, PLUS_MONTHLY, toRevenueCatCustomer } from "./storeBillingTestFixtures"
@@ -92,7 +94,7 @@ test("toStoreProvider maps RevenueCat's store names", () => {
 	expect(toStoreProvider("app_store")).toBe("app_store")
 	expect(toStoreProvider("mac_app_store")).toBe("app_store")
 	expect(toStoreProvider("play_store")).toBe("play_store")
-	expect(toStoreProvider("stripe")).toBeNull()
+	expect(toStoreProvider(WEB_BILLING_PROVIDER)).toBeNull()
 })
 
 // a sandbox premium drops out, so the paid plus is the plan the customer holds

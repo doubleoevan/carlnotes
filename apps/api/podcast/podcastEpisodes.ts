@@ -60,6 +60,9 @@ export const podcastEpisodesRoute = new Hono<AppEnv>()
 			return context.json({ error: "not found" }, 404)
 		}
 
+		if (topic.inspectionKind && topic.visibility !== "public") {
+			context.header("Cache-Control", PRIVATE_NO_STORE_CACHE_CONTROL)
+		}
 		// the podcast episodes of the season that the query names
 		return context.json(await loadSeasonPodcastEpisodes({ topic, userId, ...context.req.valid("query") }))
 	})
@@ -73,6 +76,9 @@ export const podcastEpisodesRoute = new Hono<AppEnv>()
 			podcastEpisodePageAddress: { topicId, season, episodeNumber },
 		})
 		if (podcastEpisodePage) {
+			if (podcastEpisodePage.topic.inspectionKind && podcastEpisodePage.topic.visibility !== "public") {
+				context.header("Cache-Control", PRIVATE_NO_STORE_CACHE_CONTROL)
+			}
 			return context.json(podcastEpisodePage)
 		}
 		return topicGate ? context.json(topicGate, 403) : context.json({ error: "not found" }, 404)
@@ -136,6 +142,9 @@ export const podcastEpisodesRoute = new Hono<AppEnv>()
 			return context.json({ error: "not found" }, 404)
 		}
 
+		if (accessiblePodcastEpisode.topic.inspectionKind && accessiblePodcastEpisode.topic.visibility !== "public") {
+			context.header("Cache-Control", PRIVATE_NO_STORE_CACHE_CONTROL)
+		}
 		// the podcast episode, which anyone but a signed-in editor of its topic reads as published
 		const podcastEpisode = await loadPodcastEpisode({ ...accessiblePodcastEpisode, userId })
 		if (!userId || !(await isAllowed(userId, "topic:edit", accessiblePodcastEpisode.topic))) {
@@ -161,10 +170,11 @@ export const podcastEpisodesRoute = new Hono<AppEnv>()
 		if (context.req.method === "GET" && podcastEpisodeRow.audioKey) {
 			countPodcastEpisodePlayRequest(context, podcastEpisodePlayRequest, "audio")
 		}
-		return toPodcastEpisodeAudioResponse(context, podcastEpisodeRow)
+		return toPodcastEpisodeAudioResponse(context, podcastEpisodeRow, podcastEpisodePlayRequest)
 	})
 	// the chapters file that a public feed's items name
 	.get("/episodes/:id/chapters.json", async (context) => {
+		context.header("Cache-Control", PRIVATE_NO_STORE_CACHE_CONTROL)
 		const accessiblePodcastEpisode = await loadAccessiblePodcastEpisode({
 			userId: currentUser(context),
 			podcastEpisodeId: context.req.param("id"),
@@ -175,6 +185,7 @@ export const podcastEpisodesRoute = new Hono<AppEnv>()
 	})
 	// the transcript that a public feed's items name, built from the stored script
 	.get("/episodes/:id/transcript.html", async (context) => {
+		context.header("Cache-Control", PRIVATE_NO_STORE_CACHE_CONTROL)
 		const accessiblePodcastEpisode = await loadAccessiblePodcastEpisode({
 			userId: currentUser(context),
 			podcastEpisodeId: context.req.param("id"),

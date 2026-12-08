@@ -156,7 +156,7 @@ test("the Topics popup shows the same inspection repository, workspace and commi
 	})
 	const topic = toTestTopicResponse({
 		...feed,
-		topicRepository: { ...INSPECTION_STORY_REPOSITORY, modulePaths: ["apps/storefront"] },
+		inspectionRepository: { ...INSPECTION_STORY_REPOSITORY, modulePaths: ["apps/storefront"] },
 	})
 	const queryClient = new QueryClient()
 	queryClient.setQueryData(["topic-page", "reader", feed.id], { status: "visible", topic })

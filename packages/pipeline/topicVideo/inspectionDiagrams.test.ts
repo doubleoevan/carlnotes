@@ -81,11 +81,11 @@ function toGraphOfSize(nodeCount: number, groupCount: number): InspectionGraph {
 test("the D2 text of a graph with a highlight and one group shown", () => {
 	// two groups, a node in no group, three edges, and a lit node and edge with the first group shown
 	const graph: InspectionGraph = {
-		nodes: [{ name: "API" }, { name: "Worker" }, { name: "Postgres" }, { name: "Stripe" }],
+		nodes: [{ name: "API" }, { name: "Worker" }, { name: "Postgres" }, { name: "Billing" }],
 		edges: [
 			{ from: "API", to: "Worker" },
 			{ from: "Worker", to: "Postgres" },
-			{ from: "API", to: "Stripe" },
+			{ from: "API", to: "Billing" },
 		],
 		groups: [
 			{ name: "Services", nodeNames: ["API", "Worker"] },
@@ -102,7 +102,7 @@ test("the D2 text of a graph with a highlight and one group shown", () => {
 	    "g1.n1: "API" {style: {fill: "#54422f"; stroke: "#8a7152"; stroke-width: 3; font-color: "#f0e6d6"; font-size: 24; opacity: 1}}",
 	    "g1.n2: "Worker" {style: {fill: "#f09050"; stroke: "#f09050"; stroke-width: 3; font-color: "#1a1511"; font-size: 24; opacity: 1}}",
 	    "g2.n3: "Postgres" {style: {fill: "#54422f"; stroke: "#8a7152"; stroke-width: 3; font-color: "#f0e6d6"; font-size: 24; opacity: 0.001}}",
-	    "n4: "Stripe" {style: {fill: "#54422f"; stroke: "#8a7152"; stroke-width: 3; font-color: "#f0e6d6"; font-size: 24; opacity: 1}}",
+	    "n4: "Billing" {style: {fill: "#54422f"; stroke: "#8a7152"; stroke-width: 3; font-color: "#f0e6d6"; font-size: 24; opacity: 1}}",
 	    "g1.n1 -> g1.n2: {style: {stroke: "#c6b898"; stroke-width: 3; opacity: 1}}",
 	    "g1.n2 -> g2.n3: {style: {stroke: "#f09050"; stroke-width: 3; opacity: 0.001}}",
 	    "g1.n1 -> n4: {style: {stroke: "#c6b898"; stroke-width: 3; opacity: 1}}",

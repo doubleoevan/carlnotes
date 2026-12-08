@@ -42,6 +42,8 @@ const PLAN_CARD_ELEMENTS: PlanCardElements = {
 	),
 	Title: ({ children }) => <h2 className="font-display text-lg">{children}</h2>,
 	Tagline: ({ children }) => <p className="text-muted-foreground mt-1 text-sm">{children}</p>,
+	ActionNote: ({ children }) => <p className="mt-2 text-center text-sm text-muted-foreground">{children}</p>,
+	PriceAmount: ({ children }) => <strong className="font-bold text-foreground">{children}</strong>,
 	Price: ({ price, billingNote }) => (
 		<>
 			<div className="mt-4">

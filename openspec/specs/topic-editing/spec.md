@@ -599,7 +599,7 @@ MCP `edit_topic` tool and the chat's Topic Tools SHALL get the same refusal for 
 #### Scenario: A rename with new tags applies
 
 - **WHEN** the owner of an inspection Topic sends an update that changes its name and its tags alone
-- **THEN** the Topic has the new name and tags, and its prompt, its Topic Repository, and its schedule are as they were
+- **THEN** the Topic has the new name and tags, and its prompt, its Inspection Repository, and its schedule are as they were
 
 #### Scenario: An AI Agent's edit is refused the same way
 

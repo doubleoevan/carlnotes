@@ -1,3 +1,4 @@
+import { WEB_BILLING_PROVIDER } from "@carlnotes/contracts/enums"
 import { ACCOUNT_BUDGET_STORY_BILLING } from "@carlnotes/core/lib/accountBudgetStoryFixtures"
 import { SPEND_METER_STORY_ACTIVITY } from "@carlnotes/core/lib/spendMeterStoryFixtures"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
@@ -44,7 +45,7 @@ export const ReadOnly: Story = { args: { isReadOnly: true } }
 // an Enterprise user's plan line reads the plan's name, and the meter holds the two inspection cutoffs
 export const Enterprise: Story = {
 	args: {
-		billing: { ...ACCOUNT_BUDGET_STORY_BILLING, plan: "enterprise", status: "active", provider: "stripe" },
+		billing: { ...ACCOUNT_BUDGET_STORY_BILLING, plan: "enterprise", status: "active", provider: WEB_BILLING_PROVIDER },
 		activity: {
 			...meta.args.activity,
 			budgetCents: 25000,

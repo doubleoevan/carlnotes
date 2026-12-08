@@ -3,6 +3,7 @@ import type { TopicActionContext, TopicActionLayout } from "@carlnotes/core/lib/
 export { toTopicActionLayout } from "@carlnotes/core/lib/topicActions"
 
 import type { TopicResponse } from "@carlnotes/contracts/topics"
+import { REPOSITORY_ACTIONS_COPY } from "@carlnotes/core/lib/inspectionRepositoryActions"
 import { toTopicEditFormCalls } from "@carlnotes/core/lib/inspectionTopicPage"
 import {
 	EDIT_PODCAST_EPISODE_LABEL,
@@ -10,7 +11,6 @@ import {
 	toTopicPageEditablePodcastEpisodes,
 } from "@carlnotes/core/lib/podcastEpisodeEditor"
 import { HOME_RANK_OPTION_LABELS, PROFILE_RANK_OPTION_LABELS } from "@carlnotes/core/lib/rankDialog"
-import { REPOSITORY_ACTIONS_COPY } from "@carlnotes/core/lib/topicRepositoryActions"
 import { toDeleteTopicCopy } from "@carlnotes/core/lib/topicScanPages"
 import { Clapperboard, Home, ListOrdered, Mic, PawPrint, Pencil, Share, Trash2, Users } from "lucide-react"
 import type * as React from "react"

@@ -1,4 +1,5 @@
-import { fetchTopicMemories, rateTopicMemory } from "@carlnotes/client/topicMemoriesClient"
+import { fetchRepositoryTakeaways, fetchTopicMemories, rateTopicMemory } from "@carlnotes/client/topicMemoriesClient"
+import { BINDER_COPY } from "@carlnotes/core/components/TopicMemoriesDialog"
 import {
 	TOPIC_MEMORY_STORY_CORRECTION,
 	TOPIC_MEMORY_STORY_TEXT,
@@ -21,6 +22,36 @@ const meta = {
 } satisfies Meta<typeof TopicMemoriesDialog>
 export default meta
 type Story = StoryObj<typeof meta>
+
+export const InspectionBinder: Story = {
+	globals: PHONE_VIEWPORT_GLOBALS,
+	args: { copy: BINDER_COPY, topicMemoryCount: 1 },
+	play: async ({ canvas, userEvent }) => {
+		// Codebase notes load only when selected and have their own permission to rate.
+		mocked(fetchRepositoryTakeaways).mockResolvedValue(toTopicMemoryStoryPage({ isEmpty: true, canRate: false }))
+		await expect(canvas.getByText("1 note")).toBeVisible()
+		await userEvent.click(canvas.getByRole("button", { name: "Binder" }))
+		await waitForTopicMemoriesDialog("Binder")
+		const inspectionTab = screen.getByRole("tab", { name: "Inspection checklist", selected: true })
+		await expect(await screen.findByText(TOPIC_MEMORY_STORY_TEXT)).toBeVisible()
+		await expect(fetchRepositoryTakeaways).not.toHaveBeenCalled()
+
+		// Switching sources clears the rows and returning restores the inspection list.
+		await userEvent.click(inspectionTab)
+		await userEvent.keyboard("{ArrowRight}")
+		await expect(screen.getByRole("tab", { name: "Codebase checklist", selected: true })).toHaveFocus()
+		await expect(await screen.findByText("Nothing yet.")).toBeVisible()
+		await userEvent.click(screen.getByRole("button", { name: /^Filter: Performance, Product, Tech Stack, Security$/ }))
+		await expect(screen.queryByRole("button", { name: "All" })).not.toBeInTheDocument()
+		await userEvent.click(await screen.findByRole("button", { name: "Performance", pressed: true }))
+		await expect(screen.getByRole("button", { name: "Performance", pressed: false })).toBeVisible()
+		await userEvent.keyboard("{Escape}")
+		await expect(await screen.findByText(/No codebase notes match these filters/)).toBeVisible()
+		await expect(screen.queryByText(TOPIC_MEMORY_STORY_TEXT)).not.toBeInTheDocument()
+		await userEvent.click(inspectionTab)
+		await expect(await screen.findByText(TOPIC_MEMORY_STORY_TEXT)).toBeVisible()
+	},
+}
 
 export const OwnerOnPhone: Story = {
 	globals: PHONE_VIEWPORT_GLOBALS,

@@ -178,7 +178,11 @@ export function toPageReadFixtureRows(sentQuery: SentQuery): unknown[] {
 	if (text.startsWith('select "id" from "users" where "users"."id" = $1')) {
 		return [["owner-1"]]
 	}
-	if (text.startsWith('select "id", "owner_id", "visibility", "team_id" from "topics" where "topics"."id" = $1')) {
+	if (
+		text.startsWith(
+			'select "id", "owner_id", "visibility", "team_id", "inspection_kind" from "topics" where "topics"."id" = $1',
+		)
+	) {
 		return [
 			toSelectionRow(gatedTopicColumns, { id: "topic-1", ownerId: "owner-1", visibility: "public", teamId: null }),
 		]

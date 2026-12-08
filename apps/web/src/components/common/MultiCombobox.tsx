@@ -1,6 +1,7 @@
+import { useCombobox } from "@carlnotes/core/hooks/useCombobox"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { Check, ChevronsUpDown, Plus, X } from "lucide-react"
-import { useId, useState } from "react"
+import { useId } from "react"
 import { Badge } from "@/components/primitives/badge"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/primitives/popover"
 import { FIELD_TRIGGER_CLASS, MENU_OPTION_CLASS, MENU_OPTION_SELECTED_CLASS } from "@/lib/styleClasses"
@@ -16,6 +17,8 @@ export function MultiCombobox({
 	options,
 	values,
 	onUpdateValues,
+	isSingleSelect = false,
+	isDisabled,
 	placeholder = "Select a few…",
 	emptyLabel = "Nothing to select.",
 	newOptionLabel,
@@ -28,6 +31,8 @@ export function MultiCombobox({
 	options: ComboboxOption[]
 	values: string[]
 	onUpdateValues: (values: string[]) => void
+	isSingleSelect?: boolean
+	isDisabled?: boolean
 	placeholder?: string
 	emptyLabel?: string
 	// the row under the list that makes an option instead of picking one, left out when nothing handles it
@@ -38,37 +43,20 @@ export function MultiCombobox({
 	// a required field. a button takes no aria-required, so the trigger's description says it
 	isRequired?: boolean
 }) {
-	const [isOpen, setIsOpen] = useState(false)
-	const [filter, setFilter] = useState("")
-	// a labeled trigger takes its name from the label, so the trigger text, the placeholder or the selected count,
-	// describes it instead
+	// The web popover and native sheet share search, selection and closing behavior.
 	const triggerTextId = useId()
-
-	// clicking an option toggles its value in the selection
-	const handleUpdateValues = (value: string): void => {
-		onUpdateValues(
-			values.includes(value) ? values.filter((previousValue) => previousValue !== value) : [...values, value],
-		)
-	}
-
-	// the options narrowed by the filter text, case-insensitively. the pinned option is never filtered out
-	const shownOptions = options.filter((option) => option.label.toLowerCase().includes(filter.trim().toLowerCase()))
-	const selectedOptions = [...options, ...(pinnedOption ? [pinnedOption] : [])].filter((option) =>
-		values.includes(option.value),
+	const { isOpen, setOpen, filter, setFilter, shownOptions, selectedOptions, triggerLabel, chooseOption } = useCombobox(
+		{ options, values, onUpdateValues, placeholder, isSingleSelect, pinnedOption },
 	)
 	return (
-		<div>
+		<div className="min-w-0">
 			{/* the selected options as pills, each removable without opening the list */}
-			{selectedOptions.length > 0 && (
+			{!isSingleSelect && selectedOptions.length > 0 && (
 				<div className="mb-1.5 flex flex-wrap gap-1.5">
 					{selectedOptions.map((option) => (
 						<Badge key={option.value} variant="secondary" className="gap-1">
 							{option.label}
-							<button
-								type="button"
-								aria-label={`Remove ${option.label}`}
-								onClick={() => handleUpdateValues(option.value)}
-							>
+							<button type="button" aria-label={`Remove ${option.label}`} onClick={() => chooseOption(option.value)}>
 								<X className="size-3" />
 							</button>
 						</Badge>
@@ -77,16 +65,20 @@ export function MultiCombobox({
 			)}
 			{/* modal so the popover brings its own scroll lock. inside a dialog, the dialog's lock blocks touchmove
 		        on everything portalled outside it, which leaves the list unscrollable on a phone */}
-			<Popover open={isOpen} onOpenChange={setIsOpen} modal>
+			<Popover open={isOpen} onOpenChange={setOpen} modal>
 				<PopoverTrigger asChild>
 					<button
 						id={id}
+						disabled={isDisabled}
 						aria-describedby={id ? triggerTextId : undefined}
 						type="button"
-						className={FIELD_TRIGGER_CLASS}
+						className={cn(FIELD_TRIGGER_CLASS, "disabled:cursor-not-allowed disabled:opacity-50", "min-w-0 gap-2")}
 					>
-						<span id={triggerTextId} className={cn(selectedOptions.length === 0 && "text-muted-foreground")}>
-							{selectedOptions.length === 0 ? placeholder : `${selectedOptions.length} selected`}
+						<span
+							id={triggerTextId}
+							className={cn("min-w-0 truncate", selectedOptions.length === 0 && "text-muted-foreground")}
+						>
+							{triggerLabel}
 							{isRequired && <span className="sr-only">, required</span>}
 						</span>
 						<ChevronsUpDown className="size-4 shrink-0 opacity-50" />
@@ -109,7 +101,7 @@ export function MultiCombobox({
 							<button
 								key={option.value}
 								type="button"
-								onClick={() => handleUpdateValues(option.value)}
+								onClick={() => chooseOption(option.value)}
 								className={cn(MENU_OPTION_CLASS, values.includes(option.value) && MENU_OPTION_SELECTED_CLASS)}
 							>
 								<span className="min-w-0 flex-1 truncate">{option.label}</span>
@@ -127,7 +119,7 @@ export function MultiCombobox({
 					{pinnedOption && (
 						<button
 							type="button"
-							onClick={() => handleUpdateValues(pinnedOption.value)}
+							onClick={() => chooseOption(pinnedOption.value)}
 							className={cn(
 								MENU_OPTION_CLASS,
 								"text-link",
@@ -144,7 +136,7 @@ export function MultiCombobox({
 						<button
 							type="button"
 							onClick={() => {
-								setIsOpen(false)
+								setOpen(false)
 								onNewOption()
 							}}
 							className={cn(MENU_OPTION_CLASS, "text-link")}

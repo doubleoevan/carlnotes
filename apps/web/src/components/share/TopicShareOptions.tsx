@@ -119,9 +119,10 @@ export function TopicShareOptions({
 	})
 
 	// a disabled option shows the user why and offers the owner a call-to-action
-	const disabledReason = toDisabledReason(isTopicOwner)
+	const isVisibilityLocked = topic.inspectionRepository?.isVisibilityLocked
+	const disabledReason = isVisibilityLocked ? "This inspection stays private." : toDisabledReason(isTopicOwner)
 	const handleDisabledOptionClick =
-		isTopicOwner && onMakeTopicPublic
+		isTopicOwner && !isVisibilityLocked && onMakeTopicPublic
 			? () => {
 					onDismiss()
 					onMakeTopicPublic()

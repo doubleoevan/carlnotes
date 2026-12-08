@@ -138,12 +138,7 @@ export const INSPECTION_FINDING_INFO_ELEMENTS: InspectionFindingInfoElements = {
 		</Button>
 	),
 	RadioGroup: WEB_RADIO_GROUP_ELEMENTS,
-	// the field and the thumbs with no title, closer to the heading above them and further from the sections below
-	Rating: (props) => (
-		<div className="-mt-2 mb-3">
-			<RatingWithFeedback {...props} />
-		</div>
-	),
+	Rating: RatingWithFeedback,
 	DismissDialog: ({ title, description, onClose, children }) => (
 		<Dialog open onOpenChange={(isOpen) => !isOpen && onClose()}>
 			<DialogContent className="flex flex-col gap-4 sm:max-w-md">

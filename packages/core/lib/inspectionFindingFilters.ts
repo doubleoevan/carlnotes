@@ -30,7 +30,7 @@ const EMPTY_FILTER_LINES: Record<InspectionFindingStatusFilter, string> = {
 	fixed: "No fixed issues yet.",
 	dismissed: "No dismissed issues.",
 }
-const EMPTY_LINE = "No issues yet."
+const EMPTY_LINE = "None yet."
 const EMPTY_FILTERS_LINE = "No issues with these statuses."
 
 /**

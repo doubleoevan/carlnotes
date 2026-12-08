@@ -1,53 +1,48 @@
 ---
 title: Health Code Inspections
 description: >-
-  Carl reads a public GitHub repo and finds its performance problems. What an inspection costs, when it runs, what it
+  Carl reads a GitHub repo and finds its performance problems. What an inspection costs, when it runs, what it
   makes, and how a fix prompt turns an issue into a change.
 sidebar:
   order: 9
 ---
 
-A Health Code Inspection reads a public GitHub repo and finds its performance problems. Carl and Vienna walk you through
-each issue in a podcast episode. Each issue has a free fix prompt to paste into your own coding agent.
-You need the Enterprise plan and the url of a public repo.
+Carl reads your GitHub repository for performance issues. Carl and Vienna explain the findings in the Health Code
+podcast. Open **Fix** for one issue or **Fix all** for a group. You can copy the prompt into your coding agent
+as often as you like. Carl prepares the guidance during the inspection, so opening or copying it costs nothing.
 
 ## What you need
 
-The Enterprise plan includes one repo for inspections. Its price and limits are on
-[Plans and limits](/docs/account/plans-and-limits/). Inspections read public GitHub repos only, so Carl can't inspect a
-private repo. To inspect another repo, press **Delete inspection** in the action menu of the topic's page and create a
-new one.
+[Enterprise](/docs/account/plans-and-limits/) includes one active repository. Growth includes three and Scale
+includes ten. If you switch to a smaller plan, choose which repositories stay active. Paused inspections keep
+their history.
+
+For a public repository, you can paste its GitHub URL. For a private one, choose **Connect GitHub**.
+On the web, GitHub opens in the same tab. Select the repositories Carl can read and authorize CarlNotes.
+When you return, search **Connected repositories** and choose a repository.
 
 ## Create an inspection
 
 1. Press **New Topic** and pick **Inspection**. The dialog's kind reads **Performance**. Security and
-   Upgrades are coming soon.
-2. Paste the repo's GitHub url and choose **Cost estimate**. Carl reads the repo and shows its title, its tags, when it runs,
+   Tech Stack are coming soon.
+2. Select a repository or paste its public GitHub URL and choose **Estimate cost**. Carl reads the repo and shows its title, its tags, when it runs,
    its visibility, and a table of its workspaces at the bottom, with the estimated cost under it, as "About $24.30",
    and its size at the right. A small pick shows the least an inspection is estimated at, "Minimum $5.00". In an
    empty url box, the right arrow key fills in `https://github.com/`. In the app,
    swipe right on the empty box.
 3. Keep the title or type your own. It starts as the repo's name and the kind, as "Chatwar Performance" for
    `doubleoevan/chatwar`. The tags start with **Health Code**. Take it off or add your own.
-4. Pick when the inspection runs each month, as the first, second, third, or last Monday at 9:00 AM, and its visibility.
+4. Pick a weekday and time in UTC. On Enterprise, also pick the week of the month. Private repositories stay private.
 5. Switch on workspaces if you want Carl to read less of the repo. The estimate follows what you pick and flashes as it
    changes.
 6. Press **Start inspection**. The first inspection starts right away. **Cancel** closes the dialog.
 
-Nothing is charged until you press **Start inspection**. Opening the dialog and reading the estimate cost nothing.
-The charge is the inspection's real cost, not the estimate. The estimate grows with the size of what Carl reads. Once a
-topic has had inspections, its estimate follows what its last three cost.
+The estimate is free. The topic owner pays for the work the inspection does, even when a teammate starts it.
+The estimate takes the size of your selection and past inspections into account. A full read includes time for
+the architecture review, checking earlier issues, writing fix guidance and producing the episode and film.
 
-The topic's owner pays every inspection from their [coffee fund](/docs/account/plans-and-limits/#overage), whoever
-started it. An inspection starts only if the coffee fund left can pay its estimate and holds at least $30, because
-Carl keeps $25 of it for the architecture read, the podcast episode, and the film.
-
-A new inspection is private unless you pick another visibility. Its owner changes its visibility, its schedule, and its
-workspaces from **Edit inspection** in the action menu of the topic's page or of its podcast episodes. That form is
-titled **Edit your inspection**.
-
-On the web every user sees **Inspection**. On another plan it opens the plans page, which says that
-inspections come with the Enterprise plan. In the app it shows on the Enterprise plan alone.
+You can change the schedule and workspaces under **Edit inspection**. A public repository starts with a private
+topic unless you choose another visibility.
 
 ## Pick workspaces
 
@@ -80,24 +75,16 @@ issue there for the same popup as on the topic's page, with its fix prompt and i
 
 ## When an inspection starts
 
-The first inspection starts when you create the topic. After that a Performance inspection is scheduled once a month, on
-the first, second, third, or last weekday you pick, at the time you pick, in UTC. The default is the first Monday at
-9:00 AM UTC, and the topic's Clipboard reads "Monthly on the first Monday at 9:00 AM UTC". Daily and weekly inspections
-are coming soon. A month holds at most one scheduled inspection, so an inspection you start yourself leaves the month's
-scheduled one in place.
+Carl reads the whole selection when you create the topic. After that, he checks monthly on Enterprise and weekly on
+Growth and Scale. A scheduled inspection skips an unchanged commit.
 
-Carl skips a scheduled inspection in two cases:
+Choose **Inspect** to check a change sooner. Carl reads the changed files and follows their connections to other
+code. He checks earlier issues, including those you marked fixed. If the change is too broad or the last full
+read is too old, he needs another full read. Review the cost estimate before you start. As the owner, you can also
+choose **Full inspection** on the same commit.
 
-- **No new commit.** The repo has no new commit since the last inspection.
-- **No coffee fund left for it.** The coffee fund left can't pay the estimate, or holds less than $30. Carl emails the
-  owner once that month. He
-  checks again each day and starts the inspection once the coffee fund covers it.
-
-**Inspect** on the topic's page starts an inspection sooner, of the workspaces saved in **Edit inspection**. The
-topic's owner and the members of its team can press it while the owner is on the Enterprise plan. While an inspection
-runs, the button reads **Carl is Inspecting…**, and the pause beside it stops the inspection. It is refused if the
-repo has no new commit and the picked workspaces have not changed, because the inspection would find the same things.
-If it is refused, the page says why. If the coffee fund is short, the page says by how much.
+A scheduled inspection can switch to a full read automatically when the budget covers it. Carl lets the owner know.
+If the budget falls short, the inspection waits for funds.
 
 **Inspect** pauses once the month's spend reaches 80% of the coffee fund, and scheduled inspections keep running.
 See [When the coffee fund runs low](/docs/account/plans-and-limits/#when-the-coffee-fund-runs-low).
@@ -150,13 +137,16 @@ The note icon beside an inspection topic's name opens its **Performance inspecti
 appear above the person who ran the inspection. You can also see the film, podcast episode, report card, and visibility.
 The owner can see this month's cost.
 
-## Field notes
+## Binder
 
-After each inspection, Carl writes field notes: short facts about how the repo is built and what its owners decided.
-The next inspection reads them, so Carl doesn't relearn the repo each time. Open them from the topic's 📙 **Binder**
-button.
+Choose **Binder** beside the **Audit log** to see what Carl has learned.
 
-The topic's owner can rate each field note, and so can a leader of the team that owns the topic:
+- The **Inspection checklist** guides the next inspection of this topic. The count beside **Binder** shows how many
+  notes are in this tab. Your corrections stay with this topic.
+- The **Codebase checklist** covers the repository. Other inspections of the same repository under the same owner and
+  team can use relevant notes. Choose **Filter** to narrow the list by subject. All subjects start checked.
+
+The topic owner or a leader of the team that owns the topic can rate an audit note.
 
 - **Thumbs-up** keeps the note. Add a line to say why.
 - **Thumbs-down with a note** corrects it. The next inspection reads your note in its place.
@@ -249,16 +239,15 @@ quote and to report it to you.
 Carl pauses a topic's inspections in three cases:
 
 - The repo was archived on GitHub.
-- The repo "is private or was deleted".
+- Carl lost access to the repo. The GitHub App may need access again, or the owner may have deleted the repo.
 - The picked workspaces, or the whole repo if none are picked, grew past 40.0 MB at the latest commit.
 
 The owner gets one email. While the pause lasts, no scheduled inspection starts and **Inspect** is refused. The topic's
 page says why to the topic's owner and the members of its team. Its podcast episodes, issues, and fix prompts stay as
 they were.
 
-If the repo "is private or was deleted", Carl also sets the topic to private, because its code is no longer public. Its
-visibility can't change while that pause lasts. Once the pause clears, the topic stays private until its owner changes
-it.
+If Carl loses access, the topic stays private during the pause. After you restore access, an inspection that has read
+private code stays private. For a public repo that has never shared private code, the owner can change visibility again.
 
 If the picked workspaces are over the size limit, open **Edit inspection** from the topic's page and pick workspaces
 that fit.
@@ -267,8 +256,27 @@ A new pick that fits clears the pause.
 **Check again** on the topic's page reads the repo and clears the pause if its reason no longer holds. The topic's
 owner and the members of its team can press it. For example, unarchive the repo on GitHub, then press **Check again**.
 
-## Public repos only
+## Private repositories
 
-Health Code Inspections read public repos only. Carl reads GitHub without access to any account, so he can't open a
-private repo. A private repo and a deleted one look the same to him, which is why a paused topic says the repo "is
-private or was deleted".
+Carl uses the GitHub App’s read access to get the selected files at one commit. If you remove the repository from
+the installation, suspend the app or uninstall it, inspections pause. Restore access in GitHub and reconnect the
+repository. Choose **Check again** on the topic to resume. If a public repository turns private, connect it with the GitHub App first. An inspection that reads private code stays private even if the repository later goes public.
+
+An inspection sends relevant code, file names and context to the model provider. Your provider’s data retention
+terms apply. CarlNotes keeps encrypted inspection text, findings and takeaways. Reports, recordings and films can
+include details from your code. Consider who can access the topic before inviting anyone.
+
+## Use your own model key
+
+If you use your own model key, open **Account** and find **Connected AI keys** under **Settings**. Set a monthly model limit in US dollars.
+Your provider bills the model calls. The CarlNotes subscription covers speech and film.
+
+- **Anthropic**. Enter an API key for an account that can use your chosen model.
+- **OpenAI**. Enter a project API key. Your project must have access to a tested model.
+- **Amazon Bedrock**. Choose the AWS region. Use an IAM role with the external ID shown in your account,
+  or enter your access key ID, secret access key and session token if required.
+- **Google Vertex AI**. Enter the project, location and service account JSON for a project with access to the model.
+
+Choose **Connect API key**. CarlNotes checks access without sending your repository code.
+A model can appear in the list before it passes the inspection tests. Use **Refresh** to check access again.
+If no tested model is available, inspections wait. CarlNotes won’t switch the bill to another account.

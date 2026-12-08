@@ -152,9 +152,25 @@ export function toServedAlias(headers: Record<string, string> | undefined, alias
  * Forgets the prices this process read, so the next read asks the proxy again.
  */
 export function forgetLiteLLMModelPrices(): void {
+	modelIdentities.clear()
 	modelPricesRead = null
 }
 
+// Keep the public model ID with the exact price snapshot, without changing the rates saved for billing.
+const modelByPriceSnapshot = new WeakMap<ModelTokenPrices, string>()
+export function configuredModelId(prices: ModelTokenPrices): string | undefined {
+	return modelByPriceSnapshot.get(prices)
+}
+const modelIdentities = new Map<string, string>()
+/** Identify a resolved deployment without retaining provider credentials or configuration. */
+export async function readModelIdentity(alias: string): Promise<string> {
+	await readLiteLLMModelPrices(alias)
+	const identity = modelIdentities.get(alias)
+	if (!identity) {
+		throw new Error("Inspection model identity unavailable")
+	}
+	return identity
+}
 // the proxy's /model/info read as each alias's four prices, leaving out an alias that lists fewer than four
 async function fetchModelPrices(): Promise<Map<string, ModelTokenPrices>> {
 	// ask the proxy for every alias and its model info
@@ -168,12 +184,31 @@ async function fetchModelPrices(): Promise<Map<string, ModelTokenPrices>> {
 	}
 
 	// keep each alias whose four costs are numbers
-	const { data } = (await response.json()) as { data?: { model_name?: unknown; model_info?: unknown }[] }
+	const { data } = (await response.json()) as {
+		data?: {
+			model_name?: unknown
+			model_info?: unknown
+			litellm_params?: { model?: string; reasoning_effort?: string }
+		}[]
+	}
 	const pricesByAlias = new Map<string, ModelTokenPrices>()
-	for (const { model_name: alias, model_info: modelInfo } of data ?? []) {
+	for (const { model_name: alias, model_info: modelInfo, litellm_params: params } of data ?? []) {
 		const prices = toModelTokenPrices(modelInfo)
 		if (typeof alias === "string" && prices) {
+			const hasMultipleTargets = pricesByAlias.has(alias)
 			pricesByAlias.set(alias, prices)
+			if (params?.model) {
+				// Multiple deployment targets make a configured alias ambiguous.
+				if (!hasMultipleTargets) {
+					modelByPriceSnapshot.set(prices, params.model)
+				}
+				modelIdentities.set(
+					alias,
+					new Bun.CryptoHasher("sha256")
+						.update(JSON.stringify([alias, params.model, params.reasoning_effort]))
+						.digest("hex"),
+				)
+			}
 		}
 	}
 

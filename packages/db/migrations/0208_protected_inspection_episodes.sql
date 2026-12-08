@@ -1,0 +1,5 @@
+SET LOCAL lock_timeout = '3s';--> statement-breakpoint
+ALTER TABLE "episodes" DROP CONSTRAINT "episodes_ciphertext";--> statement-breakpoint
+ALTER TABLE "episodes" ADD COLUMN "private_inspection_title" text;--> statement-breakpoint
+ALTER TABLE "episodes" ADD COLUMN "private_inspection_description" text;--> statement-breakpoint
+ALTER TABLE "episodes" ADD CONSTRAINT "episodes_ciphertext" CHECK ((("episodes"."script" #>> '{}') like 'enc1:%' or ("episodes"."script" #>> '{}') like 'enc2:%') and (("episodes"."inspection_visuals" #>> '{}') like 'enc1:%' or ("episodes"."inspection_visuals" #>> '{}') like 'enc2:%') and ("episodes"."image_prompt" like 'enc1:%' or "episodes"."image_prompt" like 'enc2:%') and ("episodes"."private_inspection_title" like 'enc1:%' or "episodes"."private_inspection_title" like 'enc2:%') and ("episodes"."private_inspection_description" like 'enc1:%' or "episodes"."private_inspection_description" like 'enc2:%'));

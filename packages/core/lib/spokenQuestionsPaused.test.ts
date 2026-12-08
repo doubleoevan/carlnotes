@@ -2,10 +2,10 @@
 import { expect, test } from "bun:test"
 import { toSpokenQuestionsPausedAction } from "./spokenQuestionsPaused"
 
-// Enterprise has no plan above it anywhere, and the app's store sells nothing above premium, so each mic toasts
-test("an Enterprise mic, and a premium mic in the app, toast past the spoken questions cutoff", () => {
+// Scale has no plan above it anywhere, and the app's store sells nothing above premium, so each mic toasts
+test("a Scale mic, and a premium mic in the app, toast past the spoken questions cutoff", () => {
 	expect(
-		toSpokenQuestionsPausedAction({ plan: "enterprise", upgradePromptCta: "chat-voice", platform: "web" }),
+		toSpokenQuestionsPausedAction({ plan: "enterpriseScale", upgradePromptCta: "chat-voice", platform: "web" }),
 	).toEqual({ kind: "toast", prompt: "Speak with Carl again on the 1st." })
 	expect(
 		toSpokenQuestionsPausedAction({ plan: "enterprise", upgradePromptCta: "podcast-question", platform: "mobile" }),
@@ -38,7 +38,7 @@ test("a free or plus mic past the spoken questions cutoff opens the plans page",
 	})
 })
 
-// a user who cannot buy a plan where the mic is, like a Stripe subscriber in the app, toasts on every plan
+// a user who cannot buy a plan where the mic is, like a web subscriber in the app, toasts on every plan
 test("a mic past the spoken questions cutoff toasts if the user cannot buy a plan there", () => {
 	expect(
 		toSpokenQuestionsPausedAction({

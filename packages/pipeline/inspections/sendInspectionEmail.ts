@@ -4,7 +4,7 @@
 // a recipient twice
 import { db } from "@carlnotes/db"
 import { readRedisJson, saveRedisJson, saveRedisJsonIfAbsent } from "@carlnotes/db/redis"
-import { inspectionFindings, inspections, topicRepositories } from "@carlnotes/db/schema/inspections"
+import { inspectionFindings, inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
 import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import { topicEmailSends } from "@carlnotes/db/schema/topicEmailSends"
 import { topics } from "@carlnotes/db/schema/topics"
@@ -189,8 +189,8 @@ async function loadEmailInspection(inspectionId: string): Promise<EmailInspectio
 	const [row] = await db
 		.select({
 			topic: { id: topics.id, name: topics.name },
-			githubOwner: topicRepositories.githubOwner,
-			githubName: topicRepositories.githubName,
+			githubOwner: inspectionRepositories.githubOwner,
+			githubName: inspectionRepositories.githubName,
 			status: inspections.status,
 			commitSha: inspections.commitSha,
 			counts: inspections.findingCounts,
@@ -204,7 +204,7 @@ async function loadEmailInspection(inspectionId: string): Promise<EmailInspectio
 		})
 		.from(inspections)
 		.innerJoin(topics, eq(topics.id, inspections.topicId))
-		.innerJoin(topicRepositories, eq(topicRepositories.topicId, inspections.topicId))
+		.innerJoin(inspectionRepositories, eq(inspectionRepositories.topicId, inspections.topicId))
 		.innerJoin(podcastEpisodes, eq(podcastEpisodes.inspectionId, inspections.id))
 		.where(eq(inspections.id, inspectionId))
 

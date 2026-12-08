@@ -3,6 +3,7 @@
 
 import type { MobilePlatform } from "./clientTelemetry"
 import type { InspectionKind } from "./enums"
+import type { InspectionStatus, InspectionTrigger } from "./inspections"
 import type { Plan } from "./plans"
 
 // one platform's stored minimum app version, with when it was saved and by whom. the username is null once the
@@ -78,11 +79,11 @@ export type AdminTeamRow = {
 	chatSpendCents: number
 }
 
-// the admin-console totals: platform-wide storage and variable cost, Stripe net revenue, and the derived contribution
+// the admin-console totals: platform-wide storage and variable cost, net web revenue, and the derived contribution
 export type AdminTotals = {
 	attributedBytes: number
 	monthVariableCostCents: number
-	// Stripe's reporting/balance figure that already nets refunds, proration, and fees. null if unavailable
+	// the web billing provider's reporting/balance figure that already nets refunds, proration, and fees. null if unavailable
 	netRevenueCents: number | null
 	// net revenue minus tracked variable cost and an optional fixed cost
 	contributionCents: number | null
@@ -156,6 +157,26 @@ export type AdminInspectionWeekRow = {
 	falsePositiveShare: number | null
 	// of the same findings, the share an Inspection now has as fixed. null for a week with no finding first reported
 	confirmedFixedShare: number | null
+}
+
+// The repository and the pinned evidence an administrator can read for one inspection.
+export type AdminInspectionContext = {
+	githubOwner: string
+	githubName: string
+	modulePaths: string[] | null
+	commitSha: string | null
+	commitSubject: string | null
+}
+
+// A single inspection's cost survives a deleted Topic. Show a title only when the reader has access to the Topic and repository.
+export type AdminInspectionRow = {
+	id: string
+	topicName: string | null
+	startedAt: string
+	trigger: InspectionTrigger
+	readMode: "full" | "incremental"
+	status: InspectionStatus | "stopped"
+	costCents: number
 }
 
 // the admin-console payload: the users and teams tables with the totals summary, and the Inspections section's weeks,

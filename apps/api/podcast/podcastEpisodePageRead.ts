@@ -77,7 +77,7 @@ async function buildPodcastEpisodePageRead({
 	podcastEpisodePageAddress,
 }: ReadPodcastEpisodePageReadOptions): Promise<PodcastEpisodePageRead | null> {
 	const [head, podcastEpisodePageView] = await Promise.all([
-		loadPodcastEpisodePageHead(podcastEpisodePageAddress),
+		loadPodcastEpisodePageHead(podcastEpisodePageAddress, userId),
 		loadPodcastEpisodePageOrGate({ userId, podcastEpisodePageAddress }),
 	])
 	return head ? { head, ...podcastEpisodePageView } : null

@@ -1,11 +1,14 @@
-import { readTopicRepositoryModules, sendTopicRepositoryModulePaths } from "@carlnotes/client/inspectionClient"
+import {
+	readInspectionRepositoryModules,
+	sendInspectionRepositoryModulePaths,
+} from "@carlnotes/client/inspectionClient"
 import type { InspectionKind, UnknownCase } from "@carlnotes/contracts/enums"
 import { toInspectionEstimateCents } from "@carlnotes/contracts/inspectionSchedule"
 import type { RepositoryModule } from "@carlnotes/contracts/inspections"
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
+import { REPOSITORY_ACTIONS_COPY, toModulesPicker, toModulesRefusalLine } from "../lib/inspectionRepositoryActions"
 import { toModulePickTotal, toToggledModulePaths } from "../lib/newInspection"
-import { REPOSITORY_ACTIONS_COPY, toModulesPicker, toModulesRefusalLine } from "../lib/topicRepositoryActions"
 
 // an inspection Topic's workspaces, the pick shown, its total against the limit, the estimate of the pick, the line of
 // a refusal or failure, whether the pick may not be saved, the switch of one workspace, and the save of a changed pick
@@ -40,7 +43,7 @@ export function useInspectionWorkspaces({
 	// the read for an editor, the paths the editor switched to, null until a switch, and the save's refusal line
 	const modulesQuery = useQuery({
 		queryKey: ["topic-repository-modules", topicId],
-		queryFn: () => readTopicRepositoryModules(topicId ?? ""),
+		queryFn: () => readInspectionRepositoryModules(topicId ?? ""),
 		enabled: isEnabled && topicId !== undefined,
 	})
 	const [pickedPaths, setPickedPaths] = useState<string[] | null>(null)
@@ -78,7 +81,7 @@ export function useInspectionWorkspaces({
 		}
 
 		// a refusal shows in place and stops the caller
-		const saveResult = await sendTopicRepositoryModulePaths(topicId ?? "", pickedPaths)
+		const saveResult = await sendInspectionRepositoryModulePaths(topicId ?? "", pickedPaths)
 		if ("refusal" in saveResult) {
 			setSendErrorLine(toModulesRefusalLine(saveResult.refusal))
 			return false

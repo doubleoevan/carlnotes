@@ -21,6 +21,13 @@ export type FindingPassEnding = "finished" | "stoppedAtBudget" | "refused"
 
 // a finding pass's state after its latest step
 export type FindingPassCheckpoint = {
+	// An absent subject index identifies a legacy, single-session checkpoint.
+	subjectIndex?: number
+	unfinishedSubjects?: string[]
+	completedRisks?: RiskPlace[]
+	coveredPaths?: string[]
+	indexLookups?: string[]
+	partition?: number
 	step: number
 	isRetryingTruncatedTurn?: boolean
 	budgetDollars: number
@@ -38,6 +45,8 @@ export type FindingPassCheckpoint = {
 // severity and hot path flag the call returned, absent for a result made with no call or stored before them
 export type InspectionRecheckResult = {
 	mechanismStatus: "present" | "absent"
+	fixGuidance?: string | null
+	evidenceDigest?: string | null
 	isCut: boolean
 	severity?: InspectionFindingSeverity
 	isOnHotPath?: boolean
@@ -53,6 +62,9 @@ export type InspectionRechecks = {
 // the whole object: the pass, the architecture read with its cost and the limit it shares with the rechecks once it is
 // made, and the rechecks once they start
 export type InspectionCheckpoint = {
+	inspectionUpdate?: { commitCount: number | null; areas: string[] }
+	inspectionId?: string
+	guidanceDollars?: number
 	pass: FindingPassCheckpoint
 	architecture: { read: InspectionArchitecture; dollars: number; sharedLimitDollars: number } | null
 	rechecks: InspectionRechecks | null
@@ -96,12 +108,16 @@ export function createStoredCheckpointStore({
 			}
 			// a checkpoint stored before checkpoints were encrypted reads as it is
 			const checkpointBytes = decryptPrivateBytes(await getAttachmentBytes(checkpointKey))
-			return JSON.parse(new TextDecoder().decode(checkpointBytes)) as InspectionCheckpoint
+			const saved = JSON.parse(new TextDecoder().decode(checkpointBytes)) as InspectionCheckpoint
+			// Only retries of this run may reuse paid turns. Old checkpoints remain readable for in-flight workflows.
+			return saved.inspectionId && saved.inspectionId !== charge.inspectionId ? null : saved
 		},
 		write: async (checkpoint, chargedDollars) => {
 			// the charge comes first, so a write that fails after it repeats a call that was paid for
 			await chargeInspection({ ...charge, dollars: chargedDollars })
-			const checkpointBytes = encryptPrivateBytes(new TextEncoder().encode(JSON.stringify(checkpoint)))
+			const checkpointBytes = encryptPrivateBytes(
+				new TextEncoder().encode(JSON.stringify({ ...checkpoint, inspectionId: charge.inspectionId })),
+			)
 			await uploadAttachment(checkpointKey, checkpointBytes, "application/octet-stream")
 
 			// the row records whether the pass stopped short of its final message and what it used, once it ended. a refusal

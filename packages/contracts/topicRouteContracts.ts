@@ -52,6 +52,7 @@ import {
 	uploadTopicImageResponse,
 } from "./topicImages"
 import {
+	repositoryJournalQuery,
 	topicMemoriesPage,
 	topicMemoriesQuery,
 	topicMemoryFeedbackPayload,
@@ -80,6 +81,20 @@ import { podcastEpisodeCounts, topicCounts, viewerCounts } from "./viewerCounts"
 // the entries, in client module order
 export const topicRouteContracts: Record<string, ApiRouteContract> = {
 	// the Journal
+	"topicMemoriesClient.fetchRepositoryTakeaways": {
+		method: "GET",
+		path: "/api/topics/:id/inspection-journal",
+		params: idParam,
+		query: repositoryJournalQuery,
+		response: topicMemoriesPage,
+	},
+	"topicMemoriesClient.rateRepositoryTakeaway": {
+		method: "PUT",
+		path: "/api/topics/:id/inspection-journal/:memoryId/feedback",
+		params: idParam.extend({ memoryId: z.string() }),
+		body: { json: topicMemoryFeedbackPayload },
+		response: topicMemoryFeedbackResult,
+	},
 	"topicMemoriesClient.fetchTopicMemories": {
 		method: "GET",
 		path: "/api/topics/:id/journal",

@@ -149,6 +149,8 @@ test("the first chapter's prompt gives its finding with its note and the archite
 	const { prompt } = await buildInspectionChapterPrompt({ ...SCRIPT_INPUT, outline: OUTLINE, chapterIndex: 0 })
 	expect(prompt).not.toContain("{{")
 	expect(prompt).toContain("This chapter is the finding chapter.")
+	expect(prompt).toContain('When Carl means himself, he says "I", "me" or "my"')
+	expect(prompt).toContain("preserve names in direct quotes")
 
 	// the finding's fields and the architecture's risk place and module left out fenced
 	const fencedText = toUntrustedFences(prompt)

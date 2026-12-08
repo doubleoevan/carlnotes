@@ -6,6 +6,7 @@ import type { PodcastEpisodeSearchRow } from "@carlnotes/contracts/search"
 import { toPodcastEpisodePath } from "@carlnotes/contracts/seo"
 import { HOUR_MS } from "@carlnotes/contracts/time"
 import { type DbHandle, db, isPublicAndShown, runWithIterativeIndexScan } from "@carlnotes/db"
+import { toDiscoverableRepositoryFilter } from "@carlnotes/db/contentFilters"
 import { toPodcastEpisodeViewFilter } from "@carlnotes/db/podcastEpisodeFilters"
 import { cacheJson } from "@carlnotes/db/redis"
 import { countRateLimitHit } from "@carlnotes/db/redisRateLimits"
@@ -90,10 +91,15 @@ async function loadPodcastEpisodeMatchRows({
 	// an admin finds every published episode, and everyone else the episodes the view rules allow, with the topic's tags
 	// filtered. the meaning match checks a public episode by its vector's saved public
 	// and shown flag, so a visitor's read ranks through that flag's index
-	const viewFilter = and(isAdmin ? undefined : toPodcastEpisodeViewFilter(userId), topicTagFilter)
+	const viewFilter = and(
+		isAdmin ? undefined : toPodcastEpisodeViewFilter(userId),
+		topicTagFilter,
+		toDiscoverableRepositoryFilter(),
+	)
 	const meaningMatchViewFilter = and(
 		isAdmin ? undefined : toPodcastEpisodeViewFilter(userId, isPublicAndShownPodcastEpisodeVector),
 		topicTagFilter,
+		toDiscoverableRepositoryFilter(),
 	)
 
 	// the title and description matches, which a full list returns alone

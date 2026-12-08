@@ -137,12 +137,7 @@ export const INSPECTION_FINDING_INFO_ELEMENTS: InspectionFindingInfoElements = {
 		</Button>
 	),
 	RadioGroup: MOBILE_RADIO_GROUP_ELEMENTS,
-	// the field and the thumbs with no title, closer to the heading above them and further from the sections below
-	Rating: (props) => (
-		<View className="-mt-2 mb-3">
-			<RatingWithFeedback {...props} />
-		</View>
-	),
+	Rating: RatingWithFeedback,
 	// the dismissal's confirmation in a sheet pushed over the popup's sheet, in place of the web's dialog
 	DismissDialog: ({ title, description, onClose, children }) => (
 		<Sheet title={title} onClose={onClose}>

@@ -422,6 +422,8 @@ saves one unit for each of the 20 labels, the cost, whether the bar was met, and
 turns, tokens, and compactions. A run costs dollars, not cents, so it is started by hand and is in neither `bun test`
 nor the Evals workflow.
 
+Run `doppler run -- bun evals/inspection-findings/pairedReadsEval.ts` for the paid comparison. Use `--plan` to check the two synthetic commits without model calls. Both reads use the same first commit. Check the changed query, its unchanged caller, the corrected export and retained issues. The incremental cost must stay within half the full cost.
+
 Start `bun run eval:inspection-findings` before any change to an inspection prompt, the finding pass, or the model an
 inspection kind calls, which is the model and effort `litellm-config.yaml` sets for the kind's
 `health-inspection-<kind>-full` and `health-inspection-<kind>` aliases, and commit its result in that change.

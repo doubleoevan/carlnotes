@@ -112,6 +112,7 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
   `isSourcePending` write their status into the SQL, so the sweep's and the reaper's reads keep the partial indexes
   `scans_running_started_idx` and `sources_pending_topic_idx` under a prepared statement's generic plan too.
 - `attachmentKeys.ts` names files attached to Topics, private chats, and chat rooms. `store.ts` exports those keys.
+- `inspectionMetadata.ts` stores encrypted repository names, replaces the owner’s authorized repository selection for one installation in a transaction and reconnects matching paused private repositories.
 - `inspectionObjectKeys.ts` names a repository's snapshot, which every Topic that inspects a public repository shares
   and which belongs to one Topic for any other repository, and a finding pass's checkpoint, which belongs to one Topic.
   The Topic delete lists the Topic's checkpoint prefix and its own snapshots' prefix.

@@ -151,17 +151,17 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   posts, the featured ones first and then the rest newest first, and the page's own read for their films, by the
   profile's film read, right before the podcast episodes. `apiPageStyle.ts` holds `API_PAGE_BASE_STYLE`, the body and
   link rules in the emails' palette that the api's own pages start with: the pages `content.ts` renders and the
-  unsubscribe page in `unsubscribe.ts`. `billingRoute.ts` holds the billing routes over `billing.ts` (Stripe) and
-  `storeBilling.ts` (the App Store and Google Play through RevenueCat); its Stripe webhook responds 400 to a bad
+  unsubscribe page in `unsubscribe.ts`. `billingRoute.ts` holds the billing routes over `billing.ts` (web billing) and `webBillingPrices.ts` (configured price IDs) and
+  `storeBilling.ts` (the App Store and Google Play through RevenueCat); its web billing webhook responds 400 to a bad
   signature and its RevenueCat webhook to a missing or wrong Authorization value, and each 500 to a verified event it
   could not apply, so the provider retries it. `storeBilling.ts` re-reads the RevenueCat customer an event or the app's
   store sync names and projects it, counting a sandbox purchase only in dev and for the ids in
   `REVENUECAT_SANDBOX_USER_IDS`, and deletes the customer when the account closes. It reaches a customer by the user's
   random `revenueCatAppUserId`, never the user id. Both providers write the one billing row through
   `@carlnotes/pipeline/billingProjection`, where a row from another provider stays unless the new plan ranks higher,
-  an admin plan change gives way to any provider, and a Stripe subscription that a higher store plan replaces is set to
-  cancel at its period end. `@carlnotes/server/stripeClient` holds the Stripe client both call. The account page's
-  billing state names no provider for an admin plan change. Stripe checkout responds 409 to a store subscriber.
+  an admin plan change gives way to any provider, and a web subscription that a higher store plan replaces is set to
+  cancel at its period end. `@carlnotes/server/webBillingClient` holds the web billing client both call. The account page's
+  billing state names no provider for an admin plan change. Web checkout responds 409 to a store subscriber.
   `storeBillingTestFixtures.ts` holds the RevenueCat customers and the stubbed sync the store billing tests share.
 - `documents.ts` — the document routes: the sitemap, the site and topic feeds, the llms files, the IndexNow key,
   security.txt, and the two domain association documents the stores verify app links against,
@@ -346,12 +346,12 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   Repository, and its first Inspection's running row in one transaction under the user-row lock, then reserves and
   starts the Inspection. A refusal returns its reason: 403 for the plan and the limits, 409 for a duplicate, 422 for the
   repository and its size, 402 for the budget refusals, and 503 as paused for an admin's pause. A manual start on a
-  Topic with no Topic Repository reads as a 404, returns 409 for a paused repository or an unchanged commit, and returns
-  an Inspection under way as already under way. `inspectionTopicPage.ts` adds an inspection Topic's fields to its page:
+  Topic with no Inspection Repository reads as a 404, returns 409 for a paused repository or an unchanged commit, and returns
+  an Inspection under way as already under way. `inspectionTopicNames.ts` resolves default private titles from authorized repository metadata. `inspectionTopicPage.ts` adds an inspection Topic's fields to its page:
   the inspection kind, the repository line with the last Inspection's commit and status and the saved module paths, null
   for the whole repository, the pause reason and the failure reason for an editor alone, the Audit log of
   `inspectionLog.ts` (the newest 20 Inspections with their count, each failed one's reason for an editor alone, and each
-  one's published podcast episode that the reader may listen to), the reader's count of Binder field notes as
+  one's published podcast episode that the reader may listen to), the reader's count of audit notes as
   `topicMemoryCount` with `canRateTopicMemories` from `topicMemory:rate`, and for a signed-in user alone whether they
   pass `fixPrompt:read` and `inspectionFinding:update`. `inspectionFieldNotesPage.ts` reads a page of an inspection
   Topic's active field notes, newest first, as the Journal's facts and corrections with the reader's own thumbs.
@@ -374,16 +374,16 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   returns 409, and a Comment on an inspection Topic shares nothing with its podcast. `inspectionTopicShown.smoke.ts`
   (`bun run smoke:inspection-topic-shown`) checks against the dev database that a public inspection Topic is withheld
   from every public list until its first podcast episode publishes, and that a podcast episode never shows a Topic that
-  runs Scans. `inspectionEncryption.smoke.ts` (`bun run smoke:inspection-encryption`) reads the newest dev inspection
-  Topic with a published podcast episode as its owner, through its page, findings, fix prompt, report card, Binder,
-  podcast episode, and MCP tools, and fails on any ciphertext. `topicRepositoryRoute.ts` holds an editor's Topic
+  runs Scans. `githubApp.smoke.ts` checks the development GitHub App, one-use setup, OAuth redirects and signed push delivery against isolated local storage. `repositoryJournal.smoke.ts` checks private access, reconnects and ratings. `inspectionModelCalls.smoke.ts` checks charge reconciliation and owner limits. `inspectionEncryption.smoke.ts` (`bun run smoke:inspection-encryption`) reads the newest dev inspection
+  Topic with a published podcast episode as its owner, through its page, findings, fix prompt, report card, Journal,
+  podcast episode, and MCP tools, and fails on any ciphertext. `inspectionRepositoryRoute.ts` holds an editor's Topic
   Repository routes behind `topic:edit`, each counted against the tool callers' limit: `GET
   /api/topics/:id/repository/modules`, the picker's modules at the default branch's commit, `PUT
   /api/topics/:id/repository/module-paths`, the save, and `POST /api/topics/:id/repository/check`, Check again, through
-  `@carlnotes/pipeline/inspections/topicRepositoryPause`. `topicRepositoryModules.ts` measures the pick, refuses a path
+  `@carlnotes/pipeline/inspections/inspectionRepositoryPause`. `inspectionRepositoryModules.ts` measures the pick, refuses a path
   that is no module and a pick over the limit with 422 and a repository that reads as archived or unavailable with 409,
   and clears an `oversized` pause in the pick's write unless the tree is over 1 GB. The edit form's update and
-  `edit_topic` refuse a visibility change while the Topic Repository is paused as `unavailable`, through
+  `edit_topic` refuse a visibility change while the Inspection Repository is paused as `unavailable`, through
   `isVisibilityLockedByPause` in `topic/inspectionTopicEdits.ts`. `fixPromptRoute.ts` serves an Inspection Finding's Fix
   Prompt on `GET /api/topics/:id/inspection-findings/:findingId/fix-prompt`, kept by no cache, as `{ commitSha,
   commitSubject, formats, modelLines }`. `fixPromptRead.ts` holds `readFixPrompt` for the route and `read_fix_prompt`:
@@ -686,8 +686,8 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   deploys. `bun run check:edge` (`scripts/check-edge-cache.ts`, its rules in `scripts/edgeCacheCheck.ts`) reads after
   a release whether each shared path is stored at the edge.
 - `admin.ts` — the admin writes (a user's role and budget override, an admin plan change through
-  `POST /admin/users/:id/plan` over `@carlnotes/pipeline/adminPlanChanges`, with a 409 for a user that Stripe or a store
-  bills, a platform's minimum app version, the spend control settings through `POST /admin/spend-control-settings`, and
+  `POST /admin/users/:id/plan` over `@carlnotes/pipeline/adminPlanChanges`, with a 409 for a user billed on the web or through
+  a store, a platform's minimum app version, the spend control settings through `POST /admin/spend-control-settings`, and
   the Fix Prompt model recommendations through `/admin/fix-prompt-model-recommendations` over
   `fixPromptModelRecommendations.ts`, which lists, adds, saves, and deletes a row, refuses a kind, case, fix effort, and
   position another row holds, and drops the cached lines on each write) and the admin console routes, over
@@ -702,7 +702,10 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   and resolving one), and `adminInspectionWeeks.ts` (the console's `inspectionWeeks` field for the Inspections section:
   each inspection kind's UTC week of the latest 12, from Monday 00:00 UTC, with the Inspections started, their cost, and
   two shares of the findings first reported that week, which read each finding's current status: the share dismissed as
-  a false positive, and the share an Inspection now has as fixed). `emergencySwitches.test.ts` reads every switch with
+  a false positive, and the share an Inspection now has as fixed). The admin-only `/admin/inspections` read
+  lists each start and cost for a week. Private repository titles require an active grant and the admin’s own or team access.
+  The response omits raw Topic IDs. `/admin/inspection-calls` filters the ledger by inspection before pagination.
+  `/admin/inspections/:id/context` checks Topic access before reading pinned repository metadata. `emergencySwitches.test.ts` reads every switch with
   nothing set and checks that each pause is named in one module.
 - The daily spend cutoffs in topic creation and the manual scan route: `topic/saveHelpers.ts` leaves a new Topic's
   first Scan running and undispatched for the sweep if `isFirstScanWaiting` says it waits, and starts the url Source
@@ -952,12 +955,12 @@ chat turn may name the Topic Post whose page it was asked from: `chat/chatTurnAn
 no topic tool, and `chat/chatTurns.ts` stores the turn with the kind `topic_post`, reports `social_topic_post_chat`,
 and replays it in the topic's private chat with the post's title and page.
 
-`topic/topicMemoriesRoute.ts` gates Journal reads and rate-limited feedback. An inspection Topic's Journal is its
-Binder: the read returns its field notes, which the Journal's raters rate, and the feedback route saves a field note's
+`topic/topicMemoriesRoute.ts` gates Journal reads and rate-limited feedback. The Inspection checklist tab reads the Topic’s
+field notes. The Codebase checklist loads separately from the repository Journal. The feedback route saves a field note's
 thumbs through `saveInspectionFieldNoteFeedback`. `mcp/topicMemoriesTool.ts` registers `read_topic_memories` with the
 same Topic visibility gate. Its read-only `topic-memories` view receives the authorized page's text, its pagination
 metadata, and
-`isInspectionTopic`, which titles the view Binder.
+`isInspectionTopic`, which titles the view Inspection checklist.
 
 `rate_finding` saves the optional note in the same write as the rating. The view-only
 `read_finding_rating_note` tool restores the connected rater's saved note through private view metadata.

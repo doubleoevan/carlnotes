@@ -2,6 +2,7 @@ import { plans } from "@carlnotes/contracts/enums"
 import { type MonthlyBudgetCutoffKind, monthlyBudgetCutoffKinds, PLANS, type Plan } from "@carlnotes/contracts/plans"
 import { toSharePercentLabel } from "./labels"
 import { MONTHLY_BUDGET_CUTOFF_COPY, SPENT_BUDGET_LIST_LINE, toCutoffTableLine } from "./monthlyBudgetCutoffCopy"
+import { plannedInspectionKinds, toInspectionFrequencyLabel } from "./planCards"
 
 // one row of the monthly budget cutoff table: what stops, and the share of the monthly budget it stops at on each plan
 export type MonthlyBudgetCutoffRow = { key: string; line: string; planCells: Record<Plan, string> }
@@ -21,6 +22,11 @@ export function toMonthlyBudgetCutoffRows(): MonthlyBudgetCutoffRow[] {
 
 	// then the spent budget
 	return [
+		...plannedInspectionKinds.map((kind) => ({
+			key: kind,
+			line: kind === "upgrades" ? "Tech Stack" : kind === "security" ? "Security" : "Performance",
+			planCells: toPlanCells((plan) => toInspectionFrequencyLabel(plan, kind)),
+		})),
 		...cutoffRows,
 		{ key: "spent", line: SPENT_BUDGET_LIST_LINE, planCells: toPlanCells(() => toSharePercentLabel(1)) },
 	]

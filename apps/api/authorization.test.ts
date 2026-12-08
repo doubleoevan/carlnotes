@@ -1,6 +1,7 @@
 // authorization gate tests for the manual-scan decision, the user's budget, the owner details, and the single-gate rule
+
 import { afterEach, expect, test } from "bun:test"
-import { isDailyFrequency } from "@carlnotes/contracts/enums"
+import { isDailyFrequency, WEB_BILLING_PROVIDER } from "@carlnotes/contracts/enums"
 import { ADMIN_BUDGET_CENTS, ADMIN_QUOTA, PLANS } from "@carlnotes/contracts/plans"
 import {
 	ADMIN_USER_ACCESS_ROW,
@@ -33,7 +34,7 @@ function scanInput(
 		plan: "free",
 		isTopicOwner: true,
 		scansUsedToday: 0,
-		provider: "stripe",
+		provider: WEB_BILLING_PROVIDER,
 		hasPaymentMethod: false,
 		billingInterval: "yearly",
 		...overrides,

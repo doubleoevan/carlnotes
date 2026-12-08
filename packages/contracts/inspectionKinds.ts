@@ -79,8 +79,9 @@ export const INSPECTION_KINDS: Record<InspectionKind, InspectionKindConstants> =
 		passCentLimit: 50_000,
 		passStepLimit: null,
 		compactionTriggerTokens: 300_000,
-		architectureAndRecheckCentLimit: 1_000,
-		defaultEstimateFixedCents: 400,
+		// Keep an additional $5 for accuracy checks and stored fix guidance on top of the recheck allowance.
+		architectureAndRecheckCentLimit: 1_500,
+		defaultEstimateFixedCents: 900,
 		defaultEstimateCentsPerMegabyte: 1_200,
 		architectureMinutes: { min: 3, max: 5 },
 		fixPromptCases: { default: { shape: "measureFirst" } },

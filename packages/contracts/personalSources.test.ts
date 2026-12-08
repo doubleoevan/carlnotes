@@ -118,8 +118,8 @@ test("receiving kinds stay separate from frozen source projections and receiving
 	expect(fetchedSourceKinds).not.toContain("ai_agent")
 	expect(fetchedSourceKinds).not.toContain("email")
 	expect(PERSONAL_SOURCES_DAILY_SEND_LIMIT).toBe(200)
-	expect(Object.values(PLANS).map((plan) => plan.canEmailCarl)).toEqual([false, true, true, true])
-	expect(Object.values(PLANS).map((plan) => plan.canUseAiAgentApiKeys)).toEqual([false, false, true, true])
+	expect(Object.values(PLANS).map((plan) => plan.canEmailCarl)).toEqual([false, true, true, true, true, true])
+	expect(Object.values(PLANS).map((plan) => plan.canUseAiAgentApiKeys)).toEqual([false, false, true, true, true, true])
 })
 
 test("multi-Topic sends require exactly one target shape with one to twenty distinct ids", () => {

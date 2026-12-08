@@ -73,7 +73,13 @@ export async function serveImageFile(
 	// a non-public topic's file goes to a session the view gate grants or a request signed for its path, such as an MCP
 	// view's, and never to the edge
 	const isPublic = checkedReadAccess ? checkedReadAccess === "public" : topic.visibility === "public"
-	if (!checkedReadAccess && !isPublic && !(await isGatedImageReadAllowed(context, topic))) {
+	// A signed path or upload check cannot outlive access to an inspection.
+	const requiresLiveAccess = topic.inspectionKind && !isPublic
+	if (
+		requiresLiveAccess
+			? !(await isAllowed(currentUser(context), "topic:view", topic))
+			: !checkedReadAccess && !isPublic && !(await isGatedImageReadAllowed(context, topic))
+	) {
 		return context.json({ error: "not found" }, 404)
 	}
 

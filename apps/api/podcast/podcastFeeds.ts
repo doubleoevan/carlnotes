@@ -27,7 +27,12 @@ import {
 	toPodcastEpisodeTranscriptResponse,
 } from "./podcastEpisodeFiles"
 import { loadAccessiblePodcastEpisode, toPodcastEpisodeAnalyticsProperties } from "./podcastEpisodeRows"
-import { deletePodcastFeedToken, loadOrCreatePodcastFeedUrls, loadPodcastFeedTokenListener } from "./podcastFeedTokens"
+import {
+	deletePodcastFeedToken,
+	isRestrictedInspection,
+	loadOrCreatePodcastFeedUrls,
+	loadPodcastFeedTokenListener,
+} from "./podcastFeedTokens"
 import { loadReadyTopicVideoFiles, TOPIC_VIDEO_FILE } from "./topicVideos"
 
 // the format of each podcast episode file that a feed encloses, by its file name
@@ -64,7 +69,7 @@ export const podcastFeedsRoute = new Hono<AppEnv>()
 			.where(eq(topics.id, context.req.param("id")))
 
 		// only a private or invite topic has a feed of the user's own
-		if (!userId || !topic || topic.visibility === "public") {
+		if (!userId || !topic || topic.visibility === "public" || isRestrictedInspection(topic)) {
 			return context.json({ error: "not found" }, 404)
 		}
 
@@ -90,6 +95,7 @@ export const podcastFeedsRoute = new Hono<AppEnv>()
 		if (
 			!podcastFeedTokenListener ||
 			!accessiblePodcastEpisode ||
+			isRestrictedInspection(accessiblePodcastEpisode.topic) ||
 			accessiblePodcastEpisode.topic.id !== podcastFeedTokenListener.topicId
 		) {
 			return context.json({ error: "not found" }, 404)

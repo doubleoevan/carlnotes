@@ -3,7 +3,7 @@ import {
 	type InspectionLogElements,
 	InspectionLog as SharedInspectionLog,
 } from "@carlnotes/core/components/InspectionLog"
-import { BINDER_COPY } from "@carlnotes/core/components/TopicMemoriesDialog"
+import { toInspectionBinderCopy } from "@carlnotes/core/components/TopicMemoriesDialog"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { AnchorLink } from "@/components/common/AnchorLink"
 import { Pagination } from "@/components/common/Pagination"
@@ -87,7 +87,7 @@ export function InspectionLog({
 					entryCount={topic.inspectionLogCount ?? topic.inspectionLog?.length ?? 0}
 					topicMemoryCount={topic.topicMemoryCount}
 					canRateTopicMemories={topic.canRateTopicMemories}
-					copy={BINDER_COPY}
+					copy={toInspectionBinderCopy(topic.inspectionRepository?.inspectionStatus === "running")}
 					onTopicMemoryRemoved={onReloadTopicPage}
 				/>
 			}

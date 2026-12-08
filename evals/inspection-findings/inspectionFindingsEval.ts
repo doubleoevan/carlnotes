@@ -2,7 +2,9 @@
 // the fixture reader with no request to GitHub or Exa, scored against the fixture's labels. it makes real model calls,
 // so it is started by hand before any change to an inspection prompt, the finding pass, or the model a kind calls
 import { join } from "node:path"
+import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionModelCalls"
 import type { InspectionFindingUsage } from "@carlnotes/contracts/inspections"
+import { withInspectionCalls } from "@carlnotes/models/inspectionModelCalls"
 import { inspectModel } from "@carlnotes/models/models"
 import { readGitState, saveEvalResult } from "../evalHarness"
 import {
@@ -25,6 +27,12 @@ refuseRepositoryRequests()
 
 // one fixture's report: its score, with how its pass ended and what it cost, took, and used
 type FixtureReport = InspectionFixtureScore & {
+	fixtureMechanisms: { filePath: string; symbolName: string; mechanism: string; findingType: string }[]
+	receiptCount: number
+	receiptDollars: number
+	maxGapMs: number
+	toolResultBytes: number
+	unknownReceipts: number
 	fixtureName: string
 	commitSha: string
 	passEnding: string
@@ -39,10 +47,40 @@ for (const fixtureName of SCORED_FIXTURE_NAMES) {
 	// the fixture, which a changed tree refuses before any call, and the pass on it
 	const fixture = await loadInspectionFixture(join(FIXTURE_REPOSITORIES_PATH, fixtureName))
 	const startedAt = performance.now()
-	const result = await runFixtureFindingPass(fixture)
+	const attempts = new Map<string, InspectionModelAttempt>()
+	const result = await withInspectionCalls(
+		fixtureName,
+		"finder",
+		() => runFixtureFindingPass(fixture),
+		async (row) => {
+			attempts.set(row.id, row)
+		},
+	)
+	const receipts = [...attempts.values()]
+	const receiptDollars = receipts.reduce((sum, call) => sum + (call.costDollars ?? 0), 0)
+	const maxGapMs = Math.max(
+		0,
+		...receipts.slice(1).map((entry, index) => entry.startedAt - (receipts[index]?.startedAt ?? entry.startedAt)),
+	)
+	const toolResultBytes = receipts.flatMap((entry) => entry.tools).reduce((sum, tool) => sum + tool.resultBytes, 0)
+	if (Math.abs(receiptDollars + fixture.context.costDollars - result.costDollars) > 0.000001) {
+		throw new Error("Inspection receipts disagree with the fixture charge")
+	}
 
 	// the score, with what the pass cost and used
+	// The locked synthetic repositories contain no customer code. Record the exact mechanism behind a disputed label.
 	fixtureReports.push({
+		fixtureMechanisms: result.findings.map(({ filePath, symbolName, mechanism, findingType }) => ({
+			filePath,
+			symbolName,
+			mechanism,
+			findingType,
+		})),
+		receiptCount: receipts.length,
+		receiptDollars,
+		maxGapMs,
+		toolResultBytes,
+		unknownReceipts: receipts.filter((row) => row.costDollars === null).length,
 		fixtureName,
 		commitSha: fixture.commitSha,
 		passEnding: result.passEnding,

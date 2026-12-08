@@ -44,20 +44,23 @@ export const RightArrowFill: Story = {
 	play: async ({ canvasElement }) => {
 		const dialog = within(canvasElement.ownerDocument.body)
 		await expect(dialog.getByRole("combobox", { name: "Inspection kind" })).toHaveTextContent("Performance")
-		await userEvent.click(dialog.getByLabelText("GitHub repository"))
+		await userEvent.click(dialog.getByLabelText("Enter a GitHub repository"))
 		await userEvent.keyboard("{ArrowRight}")
-		await expect(dialog.getByLabelText("GitHub repository")).toHaveValue("https://github.com/")
+		await expect(dialog.getByLabelText("Enter a GitHub repository")).toHaveValue("https://github.com/")
 	},
 }
 
-// a url over the limit shows its workspaces with Cost estimate alone, a pick shows its estimate, the title, the schedule,
+// a url over the limit shows its workspaces with Estimate cost alone, a pick shows its estimate, the title, the schedule,
 // and the visibility with Cancel and Start inspection, and only the start creates the Topic
 export const PickAndStart: Story = {
 	play: async ({ canvasElement, args }) => {
-		// preview the url, which is over the limit, so the workspaces table shows and Cost estimate is the one button
+		// preview the url, which is over the limit, so the workspaces table shows and Estimate cost is the one button
 		const dialog = within(canvasElement.ownerDocument.body)
-		await userEvent.type(dialog.getByLabelText("GitHub repository"), "https://github.com/roastery-labs/bean-market")
-		await userEvent.click(dialog.getByRole("button", { name: "Cost estimate" }))
+		await userEvent.type(
+			dialog.getByLabelText("Enter a GitHub repository"),
+			"https://github.com/roastery-labs/bean-market",
+		)
+		await userEvent.click(dialog.getByRole("button", { name: "Estimate cost" }))
 		await expect(await dialog.findByText("Pick workspaces that fit within 40.0 MB.")).toBeVisible()
 		await expect(dialog.getByRole("columnheader", { name: "Workspace" })).toBeVisible()
 		await expect(dialog.queryByRole("button", { name: "Start inspection" })).toBeNull()
@@ -71,7 +74,7 @@ export const PickAndStart: Story = {
 		await expect(dialog.getByRole("combobox", { name: "Scheduled week" })).toHaveTextContent("First")
 		await expect(dialog.getByRole("combobox", { name: "Scheduled day" })).toHaveTextContent("Monday")
 		await expect(dialog.getByRole("combobox", { name: "Visibility" })).toBeVisible()
-		await expect(dialog.queryByRole("button", { name: "Cost estimate" })).toBeNull()
+		await expect(dialog.queryByRole("button", { name: "Estimate cost" })).toBeNull()
 
 		// the title starts on the repository's default title, as the edit form's title field
 		await expect(dialog.getByRole("textbox", { name: /Title/ })).toHaveValue("Bean Market Performance")

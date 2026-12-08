@@ -47,6 +47,12 @@ export const topicMemoryPageNumber = z.coerce
 	.max(Math.floor(Number.MAX_SAFE_INTEGER / TOPIC_MEMORY_PAGE_SIZE))
 	.default(1)
 export const topicMemoriesQuery = z.object({ page: topicMemoryPageNumber })
+// Older clients send one tag. Multiple checked choices use repeated query parameters.
+const repositoryTakeawayTag = z.enum(["product", "performance", "upgrades", "security"])
+export type RepositoryTakeawayTag = z.infer<typeof repositoryTakeawayTag>
+export const repositoryJournalQuery = topicMemoriesQuery.extend({
+	tag: z.union([repositoryTakeawayTag, z.array(repositoryTakeawayTag).min(1).max(4)]).optional(),
+})
 // acknowledge a persisted rating, note edit or cleared vote
 export const topicMemoryFeedbackResult = z.object({ status: z.literal("saved") })
 export const topicMemoryFeedbackPayload = z.object({

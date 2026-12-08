@@ -1091,6 +1091,12 @@ Check for:
      `useTopicUpdatesList.ts` and `useTopicUpdatesList.test.tsx`. The profile determines its reader's audience
      without the former `packages/core/hooks/useProfileAudience.ts` hook.
 
+   - `apps/api/inspection/topicRepositoryModules.ts`, `apps/api/inspection/topicRepositoryRoute.ts` and its test,
+     `packages/core/lib/topicRepositoryActions.ts` and its test, and
+     `packages/pipeline/inspections/topicRepositoryPause.ts` and its test now use the `inspectionRepository` prefix.
+     The prelaunch mobile contract and both clients use `inspectionRepository`. The database keeps `topic_repositories`.
+   - `packages/server/stripeClient.ts` is now `packages/server/webBillingClient.ts`. The SDK, webhook, provider ID,
+     database columns and environment settings retain their integration names.
 5. **Cross-harness enforcement parity**: `.claude/settings.json` hooks and
    `.opencode/plugin/guardrails.mjs` must gate the same operations with the
    same scripts. Compare the tool/event coverage of each adapter against the

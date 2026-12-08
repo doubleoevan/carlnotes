@@ -1,6 +1,7 @@
 // the rechecks over a stubbed model: a gone file or symbol makes no call, a file outside the snapshot stores no result,
 // a cut read is stored as cut, a top-level finding always makes a call, fixed unverified findings go first, the limit
 // leaves the rest unchecked, a retry repeats no stored call, and no call binds a tool
+
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
 import * as monitoring from "@carlnotes/server/monitoring"
 import {
@@ -9,6 +10,7 @@ import {
 	type InspectionRechecks,
 	toFreshFindingPass,
 } from "./inspectionCheckpoint"
+import { guidanceEvidence, prepareInspectionGuidance } from "./inspectionGuidance"
 import { stubInspectModel, toStubTextTurn } from "./inspectionModelTestStub"
 import { type RecheckableInspectionFinding, recheckInspectionFindings } from "./recheckInspectionFindings"
 
@@ -95,11 +97,71 @@ function recheckStoredInspectionFindings(
 	})
 }
 
+test("at the spending limit a recheck reuses saved guidance but never starts a paid refresh", async () => {
+	// The previous accuracy pass spent the entire allowance.
+	const finding = toStoredFinding("retained", { fixGuidance: "Add a page limit" })
+	const evidenceDigest = guidanceEvidence(SNAPSHOT_FILES, finding).digest
+	const options = {
+		reservedCents: 53000,
+		inspectionKind: "performance" as const,
+		snapshotFiles: SNAPSHOT_FILES,
+		treeEntries: TREE_ENTRIES,
+		storedFindings: [{ ...finding, evidenceDigest }],
+	}
+	const atLimit = (): Promise<InspectionCheckpointStore> =>
+		toCheckpointStore(10, {
+			limitDollars: 10,
+			spentDollars: 10,
+			results: { retained: { mechanismStatus: "present", isCut: false } },
+		})
+
+	// A fresh checkpoint can copy the matching text without another charge.
+	const checkpointStore = await atLimit()
+	await prepareInspectionGuidance({ ...options, checkpointStore })
+	const saved = await checkpointStore.read()
+	expect(saved?.rechecks?.results.retained?.fixGuidance).toBe(finding.fixGuidance)
+	expect(saved?.guidanceDollars).toBe(0)
+
+	// A changed implementation still requires paid review.
+	await expect(
+		prepareInspectionGuidance({
+			...options,
+			checkpointStore: await atLimit(),
+			storedFindings: [{ ...finding, evidenceDigest: "stale" }],
+		}),
+	).rejects.toThrow("allowance exhausted")
+	expect(sentRequests).toHaveLength(0)
+})
+
+test("an identical signed-off issue is checked locally, while stale evidence and fix claims get fresh reviews", async () => {
+	mechanismStatus = "absent"
+	const finding = toStoredFinding("retained", { fixGuidance: "Add a page limit" })
+	const digest = guidanceEvidence(SNAPSHOT_FILES, finding).digest
+	const results = await recheckInspectionFindings({
+		reservedCents: 53000,
+		inspectionKind: "performance",
+		snapshotFiles: SNAPSHOT_FILES,
+		treeEntries: TREE_ENTRIES,
+		unchangedFiles: new Set([finding.filePath]),
+		checkpointStore: await toCheckpointStore(),
+		storedFindings: [
+			{ ...finding, evidenceDigest: digest },
+			{ ...finding, id: "edited", evidenceDigest: "stale" },
+			{ ...finding, id: "check", status: "fixedUnverified", evidenceDigest: digest },
+		],
+	})
+	expect(sentRequests).toHaveLength(2)
+	expect(results.retained?.mechanismStatus).toBe("present")
+	expect(results.edited?.mechanismStatus).toBe("absent")
+	expect(results.check?.mechanismStatus).toBe("absent")
+})
 test("a gone file and a gone symbol are absent with no call, and a file outside the snapshot stores no result", async () => {
 	// a file the tree no longer holds, a file that no longer names the symbol, and a file the snapshot left out
 	const results = await recheckStoredInspectionFindings(
 		[
-			toStoredFinding("goneFile", { filePath: "api/deleted.ts" }),
+			toStoredFinding("goneFile", { filePath: "api/deleted.ts", symbolName: "removedFunction" }),
+			toStoredFinding("moved", { filePath: "api/beforeRename.ts" }),
+			toStoredFinding("movedSymbol", { symbolName: "loadAll" }),
 			toStoredFinding("goneSymbol", { symbolName: "OrderService.listInvoices" }),
 			toStoredFinding("notInspected", { filePath: "vendor/big.ts" }),
 		],

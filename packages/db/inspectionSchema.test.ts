@@ -5,7 +5,7 @@ import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { getTableColumns } from "drizzle-orm"
 import { fixPromptModelRecommendations } from "./schema/fixPrompts"
-import { inspectionFindingEvents, inspectionFindings, inspections, topicRepositories } from "./schema/inspections"
+import { inspectionFindingEvents, inspectionFindings, inspectionRepositories, inspections } from "./schema/inspections"
 import { podcastEpisodeChapters, podcastEpisodes } from "./schema/podcast"
 import { topics } from "./schema/topics"
 import { allMigrationsSql, migrationsDirectory } from "./schemaTestFixtures"
@@ -23,7 +23,7 @@ test("every inspection kind column is the one pg enum", () => {
 	// the four tables that store an inspection kind
 	const inspectionKindColumns = [
 		topics.inspectionKind,
-		topicRepositories.inspectionKind,
+		inspectionRepositories.inspectionKind,
 		inspections.inspectionKind,
 		fixPromptModelRecommendations.inspectionKind,
 	]
@@ -100,7 +100,7 @@ test("a podcast episode names its kind and at most one Inspection", () => {
 })
 
 test("no column tracks a snapshot", () => {
-	const columnNames = [inspections, topicRepositories, inspectionFindings].flatMap((table) =>
+	const columnNames = [inspections, inspectionRepositories, inspectionFindings].flatMap((table) =>
 		Object.values(getTableColumns(table)).map((column) => column.name),
 	)
 	expect(columnNames.filter((name) => name.includes("snapshot"))).toEqual([])

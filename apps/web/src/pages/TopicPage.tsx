@@ -73,11 +73,11 @@ export function TopicPage() {
 	// an inspection Topic shows its repository and its Inspection Findings in place of its Scans and their Findings
 	const isInspection = isInspectionTopic(topic)
 	// the reads of an inspection Topic's Inspection under way, and one read of the page once it stops
-	const topicRepository = topic?.topicRepository
+	const inspectionRepository = topic?.inspectionRepository
 	useInspectionStatusPoll({
 		topicId,
 		isTopicPublic: topic?.visibility === "public",
-		isRunning: topicRepository?.inspectionStatus === "running",
+		isRunning: inspectionRepository?.inspectionStatus === "running",
 		onPoll: reloadTopicPage,
 	})
 
@@ -256,9 +256,9 @@ export function TopicPage() {
 						<TopicHeader
 							topic={topic}
 							repositoryLine={
-								topicRepository && (
+								inspectionRepository && (
 									<InspectionRepositoryLine
-										topicRepository={topicRepository}
+										inspectionRepository={inspectionRepository}
 										elements={INSPECTION_REPOSITORY_LINE_ELEMENTS}
 									/>
 								)

@@ -1,3 +1,4 @@
+import { inspectionCallPrices, inspectionFetch } from "./inspectionModelCalls"
 // the app's LLM model tiers, all routed through LiteLLM. litellmApiKey bills a call to the key of the call's user.
 // a call with no litellmApiKey uses the master key
 
@@ -8,7 +9,7 @@ import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { EMBED_DIMENSIONS } from "@carlnotes/db/schema/scans"
 import { toPositiveInteger } from "@carlnotes/server/envSettings"
 import { type EmbeddingModel, embed, embedMany, type LanguageModel } from "ai"
-import { type ModelTokenPrices, readLiteLLMModelPrices } from "./litellmProxy"
+import { type ModelTokenPrices, readModelIdentity } from "./litellmProxy"
 import { isBudgetExhaustedBody } from "./modelCallFailure"
 import { PRIVATE_MODEL_OPTIONS } from "./privateModelOptions"
 
@@ -21,12 +22,13 @@ const INSPECT_MODEL_TIMEOUT_MS = toPositiveInteger(Bun.env.INSPECT_MODEL_TIMEOUT
 
 // the roles of an inspection kind's Anthropic calls: the full read of the repository, which is the finding pass, the
 // architecture read and the rechecks, and the cheap call that titles the findings
-export type InspectionModelRole = "fullRead" | "inspection" | "findingTitles"
+export type InspectionModelRole = "fullRead" | "incrementalRead" | "inspection" | "findingTitles"
 
 // the LiteLLM alias of each inspection kind's roles. the app names no model: litellm-config.yaml maps each alias to one
 const INSPECTION_KIND_ALIASES: Record<InspectionKind, Record<InspectionModelRole, string>> = {
 	performance: {
 		fullRead: "health-inspection-performance-full",
+		incrementalRead: "health-inspection-performance-incremental",
 		inspection: "health-inspection-performance",
 		findingTitles: "health-inspection-finding-titles",
 	},
@@ -142,7 +144,12 @@ export function inspectModel(
 		baseURL,
 		apiKey: null,
 		authToken,
-		fetch: (input, init) => fetchLiteLLMModel(input, init).then(toInspectionKeyResponse),
+		fetch: inspectionFetch(
+			INSPECTION_KIND_ALIASES[inspectionKind][role],
+			role === "fullRead" ? "high" : role === "findingTitles" ? "low" : "xhigh",
+			(input, init) => fetchLiteLLMModel(input, init).then(toInspectionKeyResponse),
+			role,
+		),
 		timeout: INSPECT_MODEL_TIMEOUT_MS,
 	})
 	return { client, model: INSPECTION_KIND_ALIASES[inspectionKind][role] }
@@ -156,7 +163,7 @@ export function readInspectionModelPrices(
 	inspectionKind: InspectionKind,
 	role: InspectionModelRole = "inspection",
 ): Promise<ModelTokenPrices> {
-	return readLiteLLMModelPrices(INSPECTION_KIND_ALIASES[inspectionKind][role])
+	return inspectionCallPrices(INSPECTION_KIND_ALIASES[inspectionKind][role])
 }
 
 /**
@@ -168,8 +175,15 @@ export function inspectionScriptModel(litellmApiKey?: string): {
 	alias: string
 	fallbackAlias: string
 } {
-	const client = createModelProxyClient(litellmApiKey, (input, init) =>
-		fetchWithTimeout(input, init).then(toInspectionKeyResponse),
+	const client = createModelProxyClient(
+		litellmApiKey,
+		inspectionFetch(
+			INSPECTION_SCRIPT_ALIAS,
+			"high",
+			(input, init) => fetchWithTimeout(input, init).then(toInspectionKeyResponse),
+			"script",
+			INSPECTION_SCRIPT_FALLBACK_ALIAS,
+		),
 	)
 	return {
 		model: client.chat(INSPECTION_SCRIPT_ALIAS),
@@ -321,4 +335,12 @@ function fetchWithTimeout(input: RequestInfo | URL, init?: RequestInit): Promise
 	const timeoutSignal = AbortSignal.timeout(MODEL_TIMEOUT_MS)
 	const signal = init?.signal ? AbortSignal.any([init.signal, timeoutSignal]) : timeoutSignal
 	return fetchLiteLLMModel(input, { ...init, signal })
+}
+
+/** Invalidate the next incremental read if either inspection deployment has changed. */
+export async function readInspectionAliasIdentity(kind: InspectionKind): Promise<string> {
+	const aliases = INSPECTION_KIND_ALIASES[kind]
+	return (await Promise.all([readModelIdentity(aliases.fullRead), readModelIdentity(aliases.incrementalRead)])).join(
+		".",
+	)
 }

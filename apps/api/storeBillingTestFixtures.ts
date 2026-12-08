@@ -1,5 +1,5 @@
 // the store billing test fixtures: RevenueCat customers built from purchases, a stubbed RevenueCat and database for a
-// store sync with spies on the reads, the reports, the key reissue, and the Stripe cancel, and the webhook and sync
+// store sync with spies on the reads, the reports, the key reissue, and the web subscription cancellation, and the webhook and sync
 // requests. only tests import it
 import { type Mock, mock, spyOn } from "bun:test"
 import type { BillingProvider, Plan } from "@carlnotes/contracts/plans"
@@ -7,7 +7,7 @@ import { type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPool
 import * as litellm from "@carlnotes/models/litellm"
 import type * as monitoring from "@carlnotes/server/monitoring"
 import { quietErrorReports } from "@carlnotes/server/monitoringTestFixtures"
-import * as stripeClient from "@carlnotes/server/stripeClient"
+import * as webBillingClientModule from "@carlnotes/server/webBillingClient"
 import { billingRoute } from "./billingRoute"
 import type { RevenueCatCustomer } from "./storeBilling"
 import { toSignedInApp } from "./testSession"
@@ -80,13 +80,13 @@ type BillingRow = { provider: BillingProvider; plan: Plan }
 // the database a sync reads: which users exist, the plan before it, and the billing row
 type StoreDatabase = { userIds?: string[]; planBeforeSync?: Plan; billingRow?: BillingRow }
 
-// the queries sent, and the spies on RevenueCat, the reports, the key reissue, and the Stripe subscription update
+// the queries sent, and the spies on RevenueCat, the reports, the key reissue, and the web subscription update
 type StoreSyncSpies = {
 	sentQueries: SentQuery[]
 	fetchSpy: Mock<typeof fetch>
 	reportErrorSpy: Mock<typeof monitoring.reportError>
 	replaceUserLiteLLMKeySpy: Mock<typeof litellm.replaceUserLiteLLMKey>
-	stripeSubscriptionUpdateSpy: Mock<(subscriptionId: string, params: object) => Promise<object>>
+	webSubscriptionUpdateSpy: Mock<(subscriptionId: string, params: object) => Promise<object>>
 }
 
 /**
@@ -129,14 +129,14 @@ export function stubStoreSync(
 		return []
 	})
 
-	// the key's budget check and reissue, and Stripe's subscription update
+	// the key's budget check and reissue, and the web billing provider's subscription update
 	spyOn(litellm, "isUserLiteLLMKeyBudgetStale").mockResolvedValue(false)
 	const replaceUserLiteLLMKeySpy = spyOn(litellm, "replaceUserLiteLLMKey").mockResolvedValue(true)
-	const stripeSubscriptionUpdateSpy = mock(async (_subscriptionId: string, _params: object) => ({}))
-	spyOn(stripeClient, "stripe").mockReturnValue({
-		subscriptions: { update: stripeSubscriptionUpdateSpy },
-	} as unknown as ReturnType<typeof stripeClient.stripe>)
-	return { sentQueries, fetchSpy, reportErrorSpy, replaceUserLiteLLMKeySpy, stripeSubscriptionUpdateSpy }
+	const webSubscriptionUpdateSpy = mock(async (_subscriptionId: string, _params: object) => ({}))
+	spyOn(webBillingClientModule, "webBillingClient").mockReturnValue({
+		subscriptions: { update: webSubscriptionUpdateSpy },
+	} as unknown as ReturnType<typeof webBillingClientModule.webBillingClient>)
+	return { sentQueries, fetchSpy, reportErrorSpy, replaceUserLiteLLMKeySpy, webSubscriptionUpdateSpy }
 }
 
 /**

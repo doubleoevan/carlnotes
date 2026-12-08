@@ -1,5 +1,5 @@
 // an inspection Topic's schedule field, the same on the web and in the app: its words, the frequencies it lists with
-// Monthly the one to pick, the week of the month and weekday choices, and the Clipboard's schedule line
+// the owner’s cadence, the week of the month and weekday choices, and the Clipboard's schedule line
 import {
 	type DayOfWeek,
 	daysOfWeek,
@@ -10,6 +10,7 @@ import {
 } from "@carlnotes/contracts/enums"
 import { isMonthlyKind } from "@carlnotes/contracts/inspectionSchedule"
 import { INSPECTION_KINDS } from "@carlnotes/contracts/inspections"
+import type { InspectionCadence } from "@carlnotes/contracts/plans"
 import { capitalize, toTimeLabel } from "./labels"
 
 // the field's words: its label, which names the frequency select too, and the week and day selects' names for a
@@ -20,14 +21,18 @@ export const INSPECTION_SCHEDULE_COPY = {
 	dayLabel: "Scheduled day",
 } as const
 
-// the frequencies the field lists: Monthly, and the frequencies still to come, which can't be picked
-export const INSPECTION_MONTHLY_FREQUENCY = "monthly"
+// Existing previews from older servers default to the original monthly schedule.
+const INSPECTION_MONTHLY_FREQUENCY = "monthly"
 export const INSPECTION_FREQUENCY_OPTIONS = [
-	{ value: "daily", label: "Daily (soon)", isDisabled: true },
-	{ value: "weekly", label: "Weekly (soon)", isDisabled: true },
 	{ value: INSPECTION_MONTHLY_FREQUENCY, label: "Monthly", isDisabled: false },
 ]
 
+export function inspectionFrequencyOptions(cadence: InspectionCadence): typeof INSPECTION_FREQUENCY_OPTIONS {
+	if (cadence === "monthly") {
+		return INSPECTION_FREQUENCY_OPTIONS
+	}
+	return [{ value: cadence, label: cadence === "weekly" ? "Weekly" : "On push", isDisabled: false }]
+}
 // which of the month's weekdays a monthly Inspection starts on: First, Second, Third, or Last
 export const INSPECTION_WEEK_OPTIONS = weeksOfMonth.map((week) => ({
 	value: week,
@@ -47,11 +52,13 @@ export const INSPECTION_DAY_OPTIONS = daysOfWeek.map((day) => ({
  * does not know leaves the day out, and a kind it does not know has no line.
  */
 export function toInspectionScheduleLabel({
+	cadence,
 	inspectionKind,
 	scheduledTime,
 	scheduledDayOfWeek,
 	scheduledWeekOfMonth = "first",
 }: {
+	cadence?: InspectionCadence
 	inspectionKind: InspectionKind | UnknownCase
 	scheduledTime: string
 	scheduledDayOfWeek: DayOfWeek | UnknownCase
@@ -64,6 +71,14 @@ export function toInspectionScheduleLabel({
 
 	// a monthly kind names the month's weekday, and any other its days apart
 	const time = `${toTimeLabel(scheduledTime)} UTC`
+	if (cadence === "push") {
+		return "On push to the default branch"
+	}
+	if (cadence === "weekly") {
+		return scheduledDayOfWeek === "unknown"
+			? `Weekly at ${time}`
+			: `Weekly on ${capitalize(scheduledDayOfWeek)} at ${time}`
+	}
 	if (!isMonthlyKind(inspectionKind)) {
 		return `Every ${INSPECTION_KINDS[inspectionKind].frequencyDays} days at ${time}`
 	}

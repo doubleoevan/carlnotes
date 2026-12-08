@@ -148,7 +148,7 @@ gone.
 #### Scenario: An owned inspection Topic goes with the account
 
 - **WHEN** an account that owns an inspection Topic is closed
-- **THEN** the Topic is deleted through the Topic delete, which deletes its Topic Repository, its Inspection Findings,
+- **THEN** the Topic is deleted through the Topic delete, which deletes its Inspection Repository, its Inspection Findings,
   their Inspection Finding Events, and the finding pass's checkpoint objects
 - **AND** the `inspections` rows that the Topic delete kept for their cost are deleted with the `users` row they bill,
   so neither the closed account's month nor the admin console's weeks count them

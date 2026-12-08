@@ -3,7 +3,7 @@
 import type { TopicDraft, UpdateTopicPayload } from "@carlnotes/contracts/topicPayloads"
 import { type DbTransaction, db } from "@carlnotes/db"
 import { assertPersonalSourcesConverted, lockPersonalSourcesTopic } from "@carlnotes/db/personalSourcesLocks"
-import { topicRepositories } from "@carlnotes/db/schema/inspections"
+import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
 import { invites } from "@carlnotes/db/schema/invites"
 import { scans } from "@carlnotes/db/schema/scans"
 import { sources, subscriptions, topics } from "@carlnotes/db/schema/topics"
@@ -24,6 +24,7 @@ import { toUserViewerElement } from "@carlnotes/server/viewerElements"
 import { and, eq, inArray, isNotNull, isNull, notInArray } from "drizzle-orm"
 import { isAllowed, topicsRemaining } from "../authorization"
 import type { AnalyticsProperties } from "../currentUser"
+import { toStoredInspectionTopicName } from "../inspection/inspectionTopicNames"
 import { startInviteEmails } from "../invite/emails"
 import { checkTopicInvitees } from "../invite/userInvites"
 import {
@@ -283,6 +284,8 @@ export async function updateTopic(
 		return rejection
 	}
 
+	// On a settings-only edit, keep the generated private title out of plaintext fields.
+	const storedName = await toStoredInspectionTopicName(topic, payload.name)
 	// an edit moving the topic onto a daily frequency takes a slot from the owner who funds its scans
 	const dailyFrequency = await authorizeNewDailyTopic(topic.ownerId, payload, topic.frequency)
 	if (dailyFrequency) {
@@ -353,11 +356,11 @@ export async function updateTopic(
 		// its uploader alone before the topic's row is written
 		uncheckedImageSubjects = await unpublishTopicUncheckedImages(transaction, { topicId, visibility })
 
-		// write the editable topic fields
+		// An unchanged generated title stays in encrypted repository metadata.
 		await transaction
 			.update(topics)
 			.set({
-				name,
+				name: storedName,
 				prompt,
 				tags,
 				frequency,
@@ -368,7 +371,7 @@ export async function updateTopic(
 			})
 			.where(eq(topics.id, topicId))
 
-		// an inspection Topic's week of the month, which its Topic Repository keeps
+		// an inspection Topic's week of the month, which its Inspection Repository keeps
 		await writeScheduledWeekOfMonth(transaction, topic, payload)
 
 		// save a prompt version when the prompt changed
@@ -460,7 +463,7 @@ export async function updateTopic(
 	return { status: "saved" }
 }
 
-// write an inspection Topic's week of the month to its Topic Repository, where a Topic that runs Scans has none
+// write an inspection Topic's week of the month to its Inspection Repository, where a Topic that runs Scans has none
 async function writeScheduledWeekOfMonth(
 	transaction: DbTransaction,
 	topic: typeof topics.$inferSelect,
@@ -470,11 +473,11 @@ async function writeScheduledWeekOfMonth(
 		return
 	}
 
-	// the week on the Topic Repository's row
+	// the week on the Inspection Repository's row
 	await transaction
-		.update(topicRepositories)
+		.update(inspectionRepositories)
 		.set({ scheduledWeekOfMonth: payload.scheduledWeekOfMonth })
-		.where(eq(topicRepositories.topicId, topic.id))
+		.where(eq(inspectionRepositories.topicId, topic.id))
 }
 
 // the names of the payload's fields that differ from the row. the row's time has seconds the payload's does not

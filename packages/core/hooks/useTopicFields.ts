@@ -87,7 +87,7 @@ export function useTopicFields<Attachment>(
 		toKnownDayOfWeek(topic?.scheduledDayOfWeek ?? "monday"),
 	)
 	const [scheduledWeekOfMonth, setScheduledWeekOfMonth] = useState<WeekOfMonth>(
-		toKnownWeekOfMonth(topic?.topicRepository?.scheduledWeekOfMonth),
+		toKnownWeekOfMonth(topic?.inspectionRepository?.scheduledWeekOfMonth),
 	)
 	// a new topic defaults to invite for sharing without showing up automatically in the popular section
 	const [visibility, setVisibility] = useState<Visibility>(toStartingVisibility(topic, isMakingTopicPublic))
@@ -141,7 +141,7 @@ export function useTopicFields<Attachment>(
 		setScheduledDayOfWeek,
 		scheduledWeekOfMonth,
 		setScheduledWeekOfMonth,
-		visibility,
+		visibility: topic?.inspectionRepository?.isVisibilityLocked ? "private" : visibility,
 		setVisibility,
 		maxTopicFindings,
 		setMaxTopicFindings,

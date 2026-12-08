@@ -1,0 +1,116 @@
+{
+	"name": "inspection-findings",
+	"passedRunCount": 19,
+	"runCount": 20,
+	"ranOn": "2026-12-07",
+	"commit": "a020edc3",
+	"hasUncommittedChanges": true,
+	"writerModelIds": [
+		"health-inspection-performance-full",
+		"health-inspection-performance"
+	],
+	"graderModelId": "labels",
+	"costDollars": 3.373526,
+	"isBarMet": false,
+	"fixtureReports": [
+		{
+			"receiptCount": 26,
+			"receiptDollars": 1.0343324,
+			"maxGapMs": 26293,
+			"toolResultBytes": 70154,
+			"unknownReceipts": 0,
+			"fixtureName": "orders-api",
+			"commitSha": "0f435b36b087caef3dc9c257fc24536706d508887a0a188a3e9cec87dd21bad2",
+			"passEnding": "finished",
+			"costDollars": 1.0343324,
+			"durationSeconds": 138,
+			"usage": {
+				"turnCount": 25,
+				"compactionCount": 0,
+				"inputTokens": 60,
+				"cacheReadTokens": 119362,
+				"cacheWriteTokens": 42834,
+				"outputTokens": 11866
+			},
+			"foundSymbols": [
+				"src/orders.ts listOrdersWithCustomers",
+				"src/events.ts exportEvents",
+				"src/emails.ts renderOrderEmail"
+			],
+			"missedSymbols": [],
+			"flaggedCleanSymbols": [],
+			"leftOutFindings": [],
+			"unlabelledFindings": [],
+			"fixEffortMisses": [],
+			"passedUnitCount": 6,
+			"unitCount": 6
+		},
+		{
+			"receiptCount": 25,
+			"receiptDollars": 1.275416,
+			"maxGapMs": 45282,
+			"toolResultBytes": 73349,
+			"unknownReceipts": 0,
+			"fixtureName": "inventory-service",
+			"commitSha": "4045af461d1c493d13f981a1295c28fc615b638df1455a4f23a4ef788fe73364",
+			"passEnding": "finished",
+			"costDollars": 1.275416,
+			"durationSeconds": 183,
+			"usage": {
+				"turnCount": 24,
+				"compactionCount": 0,
+				"inputTokens": 58,
+				"cacheReadTokens": 112410,
+				"cacheWriteTokens": 47343,
+				"outputTokens": 15039
+			},
+			"foundSymbols": [
+				"app/reports.py build_stock_report",
+				"app/reports.py build_stock_report",
+				"app/sync.py refresh_all_warehouses",
+				"app/suppliers.py get_supplier_rating"
+			],
+			"missedSymbols": [],
+			"flaggedCleanSymbols": [
+				"app/sync.py sync_supplier_catalogs"
+			],
+			"leftOutFindings": [],
+			"unlabelledFindings": [],
+			"fixEffortMisses": [],
+			"passedUnitCount": 6,
+			"unitCount": 7
+		},
+		{
+			"receiptCount": 23,
+			"receiptDollars": 1.0637776,
+			"maxGapMs": 21200,
+			"toolResultBytes": 64916,
+			"unknownReceipts": 0,
+			"fixtureName": "shop-monorepo",
+			"commitSha": "4399d7bf4e2c8dbc75e5280b958d4967ede0db697248f523ac6e370eec1a9415",
+			"passEnding": "finished",
+			"costDollars": 1.0637776,
+			"durationSeconds": 154,
+			"usage": {
+				"turnCount": 22,
+				"compactionCount": 0,
+				"inputTokens": 54,
+				"cacheReadTokens": 98008,
+				"cacheWriteTokens": 37900,
+				"outputTokens": 12774
+			},
+			"foundSymbols": [
+				"packages/cart/src/cartLines.ts loadCartLines",
+				"packages/catalog/src/routes.ts listProducts",
+				"packages/cart/src/session.ts hashSessionToken"
+			],
+			"missedSymbols": [],
+			"flaggedCleanSymbols": [],
+			"leftOutFindings": [],
+			"unlabelledFindings": [],
+			"fixEffortMisses": [],
+			"passedUnitCount": 7,
+			"unitCount": 7
+		}
+	]
+}

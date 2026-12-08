@@ -1,19 +1,25 @@
 import { authClient } from "@carlnotes/client/authClient"
+import { startGithubInstallation } from "@carlnotes/client/inspectionClient"
 import { isUserTopicFeedEmpty, toSectionTopicCount } from "@carlnotes/core/lib/topicFeed"
 import { toTopicsPageSections } from "@carlnotes/core/lib/topicFeedLabels"
 import { useNavigate } from "@tanstack/react-router"
 import { Coffee } from "lucide-react"
-import { useState } from "react"
+import { useEffect, useState } from "react"
+import { toast } from "sonner"
 import { Accordion } from "@/components/primitives/accordion"
 import { toSignupNavigation } from "@/components/session/signupPrompts"
 import { TagsAndNewTopicRow } from "@/components/topic/TagsAndNewTopicRow"
 import { TopicFeedSkeleton } from "@/components/topic/TopicFeedSkeleton"
 import { TopicSection } from "@/components/topic/TopicSection"
+import { lazyDialog } from "@/lib/lazyDialog"
 import { PAGE_CLASS } from "@/lib/styleClasses"
 import { useTopicFeedReader } from "@/providers/TopicFeedProvider"
 import { openNewTopicChat, useRegisterChatContext } from "@/stores/chatPanelStore"
 import { useRegisterPageActions } from "@/stores/pageActionsStore"
 
+const { Dialog: NewInspectionDialog } = lazyDialog(
+	async () => (await import("@/components/inspection/NewInspectionDialog")).NewInspectionDialog,
+)
 /**
  * Renders the Topics page, the public directory: the tag picker, the New Topic button, and the topic feed sections.
  */
@@ -22,6 +28,26 @@ export function TopicsPage() {
 	// whether a user is signed in or a visitor is browsing
 	const { data: session } = authClient().useSession()
 	const isSignedIn = Boolean(session)
+	const [showInspection, setShowInspection] = useState(false)
+	useEffect(() => {
+		if (!isSignedIn) {
+			return
+		}
+		const url = new URL(window.location.href)
+		const action = url.searchParams.get("inspect")
+		if (action !== "connected" && action !== "connect") {
+			return
+		}
+		url.searchParams.delete("inspect")
+		window.history.replaceState(window.history.state, "", url)
+		if (action === "connect") {
+			void startGithubInstallation()
+				.then((link) => window.location.assign(link))
+				.catch(() => toast.error("Couldn’t connect GitHub."))
+		} else {
+			setShowInspection(true)
+		}
+	}, [isSignedIn])
 	// the shared feed state: the sections, the finding, resource, and tag filters, and the reheat
 	const {
 		topicFeed,
@@ -78,6 +104,12 @@ export function TopicsPage() {
 	const openSection = openedSection ?? defaultOpenSection
 	return (
 		<main className={PAGE_CLASS}>
+			{showInspection && (
+				<NewInspectionDialog
+					onClose={() => setShowInspection(false)}
+					onCreated={(topicId) => window.location.assign(`/topics/${topicId}`)}
+				/>
+			)}
 			{/* the page's heading, for a screen reader */}
 			<h1 className="sr-only">Topics</h1>
 			{/* the Tags picker to the left and the New Topic button to the right */}

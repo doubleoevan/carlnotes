@@ -1,8 +1,10 @@
 // admin tests for the contribution math that the totals summary reports, the self-demotion check, the route that
 // lists a topic's subscribers, the mobile minimum version write, the spend control settings read and save, and the
 // console's Inspections section
+
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test"
 import type { AdminConsoleResponse } from "@carlnotes/contracts/admin"
+import { WEB_BILLING_PROVIDER } from "@carlnotes/contracts/enums"
 import { db } from "@carlnotes/db"
 import {
 	ADMIN_USER_ACCESS_ROW,
@@ -45,7 +47,7 @@ test("computeContributionCents nets revenue against tracked cost and the fixed c
 	expect(computeContributionCents(1_000, 3_000, 0)).toBe(-2_000)
 })
 
-// contribution is unavailable when Stripe net revenue could not be read
+// contribution is unavailable when net web revenue could not be read
 test("computeContributionCents is null when revenue is unavailable", () => {
 	expect(computeContributionCents(null, 3_000, 0)).toBeNull()
 })
@@ -475,11 +477,11 @@ test("a visitor gets 401 and a non-admin gets 403 on the console, and neither re
 })
 
 test("an admin's console holds the Inspections section's 12 weeks of each inspection kind", async () => {
-	// no Stripe revenue, and a console with nothing in it
-	const readStripeTotalRevenueCentsSpy = spyOn(billing, "readStripeTotalRevenueCents").mockResolvedValue(null)
+	// no web billing revenue, and a console with nothing in it
+	const readWebBillingTotalRevenueCentsSpy = spyOn(billing, "readWebBillingTotalRevenueCents").mockResolvedValue(null)
 	const sentQueries = stubConnectionPool(toConsoleRouteRows)
 	const response = await toSignedInApp(adminRoute, "admin-1").request("/admin/console")
-	readStripeTotalRevenueCentsSpy.mockRestore()
+	readWebBillingTotalRevenueCentsSpy.mockRestore()
 
 	// twelve empty weeks, read from the Inspections, the Fix Prompts, and the finding events
 	expect(response.status).toBe(200)
@@ -489,14 +491,14 @@ test("an admin's console holds the Inspections section's 12 weeks of each inspec
 	expect(sentQueries.filter(isInspectionRead).length).toBeGreaterThan(0)
 })
 
-// the access rows, and the Stripe billing row of the user whose plan changes
+// the access rows, and the web billing row of the user whose plan changes
 function toPlanChangeRouteRows({ text, values }: SentQuery): unknown[] {
 	// the caller's access row, and user-2's row, which the admin plan change reads to check that the user exists
 	if (text.includes('from "users"')) {
 		return values.includes("admin-1") ? [ADMIN_USER_ACCESS_ROW] : [FREE_USER_ACCESS_ROW]
 	}
 	return text.startsWith('select "provider", "plan", "stripe_subscription_id" from "billing_subscriptions"')
-		? [["stripe", "plus", "sub_1"]]
+		? [[WEB_BILLING_PROVIDER, "plus", "sub_1"]]
 		: []
 }
 
@@ -539,10 +541,193 @@ test("an admin sets a user to enterprise", async () => {
 	).toBe(true)
 })
 
-test("an admin plan change for a user with an active Stripe subscription responds 409 with its reason, and writes nothing", async () => {
+test("an admin plan change for a user with an active web subscription responds 409 with its reason, and writes nothing", async () => {
 	const sentQueries = stubConnectionPool(toPlanChangeRouteRows)
 	const response = await changePlan("admin-1", { plan: "premium" })
 	expect(response.status).toBe(409)
 	expect(((await response.json()) as { error: string }).error).toContain("active paid subscription")
 	expect(sentQueries.some(({ text }) => /^(insert|update|delete)/.test(text))).toBe(false)
+})
+
+test("only administrators may discover or recommend execution models", async () => {
+	const path = "/admin/inspection-models"
+	stubConnectionPool(() => [FREE_USER_ACCESS_ROW])
+	for (const action of [
+		{ action: "list" },
+		{ action: "refresh" },
+		{ action: "recommend", executionId: crypto.randomUUID() },
+	]) {
+		const request = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(action) }
+		expect((await adminRoute.request(path, request)).status).toBe(401)
+		expect((await toSignedInApp(adminRoute, "user-1").request(path, request)).status).toBe(403)
+	}
+})
+
+test("inspection costs and model calls both require an admin", async () => {
+	// The inspection list must enforce the same access rule as the model ledger.
+	stubConnectionPool(() => [FREE_USER_ACCESS_ROW])
+	for (const route of ["inspections", "inspection-calls", "inspections/one/context"]) {
+		const path = `/admin/${route}?week=2026-12-07&kind=performance`
+		expect((await adminRoute.request(path)).status).toBe(401)
+		expect((await toSignedInApp(adminRoute, "user-1").request(path)).status).toBe(403)
+	}
+})
+
+test("a deleted topic or revoked installation hides the inspection tooltip before any decryption", async () => {
+	// A historical cost row is not authority to read a repository.
+	const queries = stubConnectionPool((query) => {
+		if (query.text.includes('inner join "topics"')) {
+			return query.values.includes("deleted") ? [] : [["topic", "owner", "private", null, "performance"]]
+		}
+		if (query.text.includes('from "topic_repositories"')) {
+			return [["topic"]]
+		}
+		return toConsoleRouteRows(query)
+	})
+	const app = toSignedInApp(adminRoute, "admin-1")
+	for (const id of ["deleted", "revoked"]) {
+		const response = await app.request(`/admin/inspections/${id}/context`)
+		expect(response.status).toBe(200)
+		expect(response.headers.get("cache-control")).toContain("no-store")
+		expect(await response.json()).toEqual({ details: null })
+	}
+	expect(queries.some(({ text }) => text.includes('"commit_subject"'))).toBe(false)
+})
+
+test("an inspection tooltip reads the modules pinned at inspection time", async () => {
+	// Later workspace selection changes do not rewrite this run.
+	const queries = stubConnectionPool((query) => {
+		if (!query.text.includes('"commit_subject"') && query.text.includes('inner join "topics"')) {
+			return [["topic", "owner", "public", null, "performance"]]
+		}
+		if (query.text.includes('"commit_subject"')) {
+			return [["acme", "shop", ["apps/web"], "60d5ef1", null]]
+		}
+		return toConsoleRouteRows(query)
+	})
+	const response = await toSignedInApp(adminRoute, "admin-1").request("/admin/inspections/run/context")
+	expect(response.status).toBe(200)
+	expect(await response.json()).toEqual({
+		details: {
+			githubOwner: "acme",
+			githubName: "shop",
+			modulePaths: ["apps/web"],
+			commitSha: "60d5ef1",
+			commitSubject: null,
+		},
+	})
+	const query = queries.find(({ text }) => text.includes('"commit_subject"'))
+	expect(query?.text).toContain('"inspections"."module_paths"')
+	expect(query?.text).not.toContain('"topic_repositories"."module_paths"')
+})
+
+test("weekly costs show authorized repository titles, preserve custom names and hide inaccessible ones", async () => {
+	// Repeated starts share one authorized title lookup.
+	const queries = stubConnectionPool((query) => {
+		if (query.text.includes('from "inspections"')) {
+			return ["map", "map", "custom", "revoked"].map((id, index) => [
+				String(index),
+				null,
+				"2026-12-07T01:00:00.000Z",
+				"manual",
+				"full",
+				"succeeded",
+				null,
+				"1",
+				id,
+			])
+		}
+		if (query.text.includes('from "topic_repositories" inner join "topics"')) {
+			return [
+				["map", "mapstore", "performance", "Private performance inspection"],
+				["custom", "store", "performance", "Checkout latency"],
+			]
+		}
+		return toConsoleRouteRows(query)
+	})
+	const response = await toSignedInApp(adminRoute, "admin-1").request(
+		"/admin/inspections?week=2026-12-07&kind=performance",
+	)
+	const body = (await response.json()) as { inspections: { topicName: string | null }[] }
+	expect(body.inspections.map((row) => row.topicName)).toEqual([
+		"Mapstore Performance",
+		"Mapstore Performance",
+		"Checkout latency",
+		null,
+	])
+	expect(body.inspections[0]).not.toHaveProperty("topicId")
+	const reads = queries.filter((query) => query.text.includes('from "topic_repositories" inner join "topics"'))
+	expect(reads).toHaveLength(1)
+	expect(reads[0]?.values).toContain("admin-1")
+	expect(reads[0]?.text).toContain('"revoked_at" is null')
+})
+
+test("weekly details retain stopped and historical inspections without joining model calls", async () => {
+	// The public name can be absent. An admin can still reconcile every start with the weekly total.
+	const queries = stubConnectionPool((query) =>
+		query.text.includes('from "inspections"')
+			? [
+					[
+						"older",
+						"Public inspection",
+						"2026-12-03T12:30:00.000Z",
+						"scheduled",
+						"full",
+						"succeeded",
+						null,
+						"306.5499",
+					],
+					["closed", null, "2026-11-30T00:00:00.000Z", "manual", "incremental", "failed", "stopped", "0"],
+				]
+			: toConsoleRouteRows(query),
+	)
+	const response = await toSignedInApp(adminRoute, "admin-1").request(
+		"/admin/inspections?week=2026-11-30&kind=performance",
+	)
+	expect(response.status).toBe(200)
+	expect(await response.json()).toEqual({
+		inspections: [
+			{
+				id: "older",
+				topicName: "Public inspection",
+				startedAt: "2026-12-03T12:30:00.000Z",
+				trigger: "scheduled",
+				readMode: "full",
+				status: "succeeded",
+				costCents: 30655,
+			},
+			{
+				id: "closed",
+				topicName: null,
+				startedAt: "2026-11-30T00:00:00.000Z",
+				trigger: "manual",
+				readMode: "incremental",
+				status: "stopped",
+				costCents: 0,
+			},
+		],
+	})
+
+	// The caller’s access gates names. No call history is required.
+	const read = queries.find((query) => query.text.includes('from "inspections"'))
+	expect(read?.text).toContain('left join "topics"')
+	expect(read?.values).toContain("admin-1")
+	expect(read?.text).toContain('"revoked_at"')
+	expect(read?.text).not.toContain("inspection_model_calls")
+	expect(read?.values).toContain("2026-11-30T00:00:00.000Z")
+	expect(read?.values).toContain("2026-12-07T00:00:00.000Z")
+})
+
+test("the individual model call query filters by inspection before paging", async () => {
+	// Keep the week and kind constraints even when the caller supplies an inspection id.
+	const queries = stubConnectionPool(toConsoleRouteRows)
+	const path = "/admin/inspection-calls?week=2026-11-30&kind=performance&inspectionId=selected&offset=50"
+	const response = await toSignedInApp(adminRoute, "admin-1").request(path)
+	expect(response.status).toBe(200)
+	expect(await response.json()).toEqual({ calls: [], hasMore: false })
+	const read = queries.find((query) => query.text.includes('from "inspection_model_calls"'))
+	expect(read?.text).toContain('where ("inspections"."id" =')
+	expect(read?.values).toContain("selected")
+	expect(read?.values).toContain("performance")
+	expect(read?.values).toContain(50)
 })

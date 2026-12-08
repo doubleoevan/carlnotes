@@ -1,6 +1,8 @@
 // storefront purchase rules tests: the app's store offering on each platform, a partial and a missing offering, a null
-// storefront, a Stripe and a store subscriber, the web, and the full offering check over both stores' product ids
+// storefront, web and store subscribers, the web, and the full offering check over both stores' product ids
+
 import { expect, test } from "bun:test"
+import { WEB_BILLING_PROVIDER } from "@carlnotes/contracts/enums"
 import {
 	hasHigherPlanToBuy,
 	isFullStoreOffering,
@@ -50,10 +52,15 @@ test("a null storefront with a full offering sells", () => {
 	expect(toPurchaseOffers({ platform: "mobile", storeOffering, plan: "free", provider: null }).canPurchase).toBe(true)
 })
 
-// a Stripe subscriber is never offered the store, and manages the plan on the web
-test("a Stripe subscriber is read-only in the app and manages the plan on the web", () => {
+// a web subscriber is never offered the store, and manages the plan on the web
+test("a web subscriber is read-only in the app and manages the plan on the web", () => {
 	expect(
-		toPurchaseOffers({ platform: "mobile", storeOffering: APP_STORE_OFFERING, plan: "plus", provider: "stripe" }),
+		toPurchaseOffers({
+			platform: "mobile",
+			storeOffering: APP_STORE_OFFERING,
+			plan: "plus",
+			provider: WEB_BILLING_PROVIDER,
+		}),
 	).toEqual({ canPurchase: false, planManagement: "web" })
 })
 
@@ -73,7 +80,9 @@ test("the web sells to everyone but a store subscriber", () => {
 		canPurchase: true,
 		planManagement: null,
 	})
-	expect(toPurchaseOffers({ platform: "web", storeOffering: null, plan: "premium", provider: "stripe" })).toEqual({
+	expect(
+		toPurchaseOffers({ platform: "web", storeOffering: null, plan: "premium", provider: WEB_BILLING_PROVIDER }),
+	).toEqual({
 		canPurchase: true,
 		planManagement: "portal",
 	})
@@ -118,8 +127,10 @@ test("isFullStoreOffering needs every paid plan at both intervals", () => {
 test("hasHigherPlanToBuy reads the plans sold where the user is", () => {
 	expect(hasHigherPlanToBuy({ plan: "premium", platform: "web" })).toBe(true)
 	expect(hasHigherPlanToBuy({ plan: "premium", platform: "mobile" })).toBe(false)
-	// Enterprise is the top plan, so nothing is above it
-	expect(hasHigherPlanToBuy({ plan: "enterprise", platform: "web" })).toBe(false)
+	// Web customers can move through Growth to Scale.
+	expect(hasHigherPlanToBuy({ plan: "enterprise", platform: "web" })).toBe(true)
+	expect(hasHigherPlanToBuy({ plan: "enterpriseGrowth", platform: "web" })).toBe(true)
+	expect(hasHigherPlanToBuy({ plan: "enterpriseScale", platform: "web" })).toBe(false)
 	expect(hasHigherPlanToBuy({ plan: "enterprise", platform: "mobile" })).toBe(false)
 	expect(hasHigherPlanToBuy({ plan: "plus", platform: "mobile" })).toBe(true)
 	expect(hasHigherPlanToBuy({ plan: null, platform: "mobile" })).toBe(true)

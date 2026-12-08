@@ -12,6 +12,8 @@ These switches stop new content only. Reads, deletions, revocation, expiry, and 
 every private chat, `new-topic` for the new-topic chat alone, or `off` for none, and anything else throws.
 `isSuggestedReplyOn` answers for one chat. `apps/api/index.ts` reads the setting at start.
 
+`githubApp.ts` checks the GitHub App identity and webhook signatures, verifies OAuth access and mints scoped installation tokens. Only the app’s configuration error code may reach the log.
+
 `githubPublicSettings.ts` reads `GITHUB_PUBLIC_TOKEN`, the GitHub token granted no permission that the pipeline's
 repository reader sends: `readGitHubPublicToken` returns it trimmed, or null if it is unset or empty.
 
@@ -41,7 +43,7 @@ a minute under its name, `api`, `web`, or `worker`, reading the delay from the h
 stalled event loop warns from the api and the web service alone. Each line's `instance` field names the replica by
 its host name, so the replicas' lines can be told apart. `analytics.ts` holds the PostHog clients: `trackEvent` for the
 user events keyed to a user, `trackBotEvent` for the bot events keyed to a bot's or an app's name, and `toBotCapture`;
-the event types are `@carlnotes/contracts/analyticsEvents`. `stripeClient.ts` returns the Stripe client that the api's
+the event types are `@carlnotes/contracts/analyticsEvents`. `webBillingClient.ts` returns the web billing client that the api's
 billing and the pipeline's billing projection call. `appUrl.ts` reads the app's base url from `BETTER_AUTH_URL`:
 `appUrl()` falls back to the local dev server, and `appBaseUrl()` is undefined if unset, for the emails and
 notifications that skip without a link. `envSettings.ts` reads a number that a setting holds: `toPositiveInteger` for a

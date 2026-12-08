@@ -187,10 +187,11 @@ export function EditTopicModal({
 					<TagPicker tags={fields.tags} knownTags={knownTags} canCreate onTagsChange={fields.setTags} />
 				</div>
 
-				{/* an inspection Topic's monthly schedule, or a Topic's scan frequency, its scheduled time, and the day (weekly
+				{/* an inspection Topic's schedule, or a Topic's scan frequency, its scheduled time, and the day (weekly
 				    only) */}
 				{isInspection ? (
 					<InspectionScheduleField
+						cadence={topic?.inspectionRepository?.cadence}
 						scheduledTime={fields.scheduledTime}
 						scheduledDayOfWeek={fields.scheduledDayOfWeek}
 						onScheduledTimeChange={fields.setScheduledTime}
@@ -213,27 +214,29 @@ export function EditTopicModal({
 				)}
 
 				{/* max findings and visibility side by side. an inspection Topic has its visibility alone */}
-				<div className="grid grid-cols-2 gap-3">
-					<div hidden={isInspection}>
-						<FieldLabel htmlFor={maxTopicFindingsSelectId}>Max findings</FieldLabel>
-						<Select
-							value={String(fields.maxTopicFindings)}
-							onValueChange={(value) => fields.setMaxTopicFindings(Number(value))}
-						>
-							<SelectTrigger id={maxTopicFindingsSelectId} className="w-full">
-								<SelectValue />
-							</SelectTrigger>
-							<SelectContent>
-								{maxTopicFindingsOptions.map((maxTopicFindingsOption) => (
-									<SelectItem key={maxTopicFindingsOption} value={String(maxTopicFindingsOption)}>
-										{`Carl's top ${maxTopicFindingsOption}`}
-									</SelectItem>
-								))}
-							</SelectContent>
-						</Select>
+				{!topic?.inspectionRepository?.isVisibilityLocked && (
+					<div className="grid grid-cols-2 gap-3">
+						<div hidden={isInspection}>
+							<FieldLabel htmlFor={maxTopicFindingsSelectId}>Max findings</FieldLabel>
+							<Select
+								value={String(fields.maxTopicFindings)}
+								onValueChange={(value) => fields.setMaxTopicFindings(Number(value))}
+							>
+								<SelectTrigger id={maxTopicFindingsSelectId} className="w-full">
+									<SelectValue />
+								</SelectTrigger>
+								<SelectContent>
+									{maxTopicFindingsOptions.map((maxTopicFindingsOption) => (
+										<SelectItem key={maxTopicFindingsOption} value={String(maxTopicFindingsOption)}>
+											{`Carl's top ${maxTopicFindingsOption}`}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+						</div>
+						<VisibilitySelect visibility={fields.visibility} onChange={fields.setVisibility} />
 					</div>
-					<VisibilitySelect visibility={fields.visibility} onChange={fields.setVisibility} />
-				</div>
+				)}
 
 				{/* topic team and invite section. both are hidden for a private topic. */}
 				{fields.visibility !== "private" && (

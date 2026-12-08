@@ -2,7 +2,9 @@
 // deliveries, a transfer, an unknown user, the Authorization check, and a RevenueCat failure. the store sync with the
 // provider conflict rule and sandbox purchases. the store and web checkouts, and the stale store row that the account
 // page re-reads
+
 import { afterEach, beforeEach, expect, mock, setSystemTime, test } from "bun:test"
+import { WEB_BILLING_PROVIDER } from "@carlnotes/contracts/enums"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import { restoreRedisClient, stubRedisClient } from "@carlnotes/db/redisClientStub"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
@@ -21,7 +23,7 @@ import {
 } from "./storeBillingTestFixtures"
 import { toSignedInApp } from "./testSession"
 
-// the RevenueCat values, the environment, the Stripe key, and an in-memory Redis for the rate limit, put back after
+// the RevenueCat values, the environment, the web billing key, and an in-memory Redis for the rate limit, put back after
 // each test with the pool and the spies
 const restoreEnvSettings = saveEnvSettings([
 	"REVENUECAT_SECRET_API_KEY",
@@ -174,44 +176,48 @@ test("a webhook whose customer read fails responds 500 and is reported", async (
 	expect(toBillingWrites(sentQueries)).toEqual([])
 })
 
-// a premium store subscription replaces a plus Stripe row, the conflict is reported with both ids, and the Stripe
+// a premium store subscription replaces a plus web billing row, the conflict is reported with both ids, and the web
 // subscription stops at its period end
-test("a higher store plan replaces a Stripe row, reports the conflict, and cancels the Stripe renewal", async () => {
+test("a higher store plan replaces a web billing row, reports the conflict, and cancels the web subscription renewal", async () => {
 	const premiumMonthly = { entitlementId: "premium", productId: "carlnotes.premium.monthly" }
-	const { sentQueries, reportErrorSpy, stripeSubscriptionUpdateSpy } = stubStoreSync(
+	const { sentQueries, reportErrorSpy, webSubscriptionUpdateSpy } = stubStoreSync(
 		{ "user-1": toRevenueCatCustomer(premiumMonthly) },
-		{ planBeforeSync: "plus", billingRow: { provider: "stripe", plan: "plus" } },
+		{ planBeforeSync: "plus", billingRow: { provider: WEB_BILLING_PROVIDER, plan: "plus" } },
 	)
 	const response = await postStoreSync("USA")
 	expect(response.status).toBe(200)
 	expect(toBillingWrites(sentQueries)).toEqual(["insert"])
 	expect(reportErrorSpy.mock.calls[0]?.[2]).toMatchObject({
-		currentProvider: "stripe",
+		currentProvider: WEB_BILLING_PROVIDER,
 		currentSubscriptionId: "sub_1",
 		projectedProvider: "app_store",
 	})
-	expect(stripeSubscriptionUpdateSpy.mock.calls).toEqual([["sub_1", { cancel_at_period_end: true }]])
+	expect(webSubscriptionUpdateSpy.mock.calls).toEqual([["sub_1", { cancel_at_period_end: true }]])
 })
 
-// a failed Stripe cancel is reported with the subscription id, and the store plan still applies
-test("a failed cancel of the replaced Stripe subscription is reported", async () => {
+// a failed web subscription cancellation is reported with the subscription id, and the store plan still applies
+test("a failed cancel of the replaced web subscription is reported", async () => {
 	const premiumMonthly = { entitlementId: "premium", productId: "carlnotes.premium.monthly" }
-	const { sentQueries, reportErrorSpy, stripeSubscriptionUpdateSpy } = stubStoreSync(
+	const { sentQueries, reportErrorSpy, webSubscriptionUpdateSpy } = stubStoreSync(
 		{ "user-1": toRevenueCatCustomer(premiumMonthly) },
-		{ planBeforeSync: "plus", billingRow: { provider: "stripe", plan: "plus" } },
+		{ planBeforeSync: "plus", billingRow: { provider: WEB_BILLING_PROVIDER, plan: "plus" } },
 	)
-	stripeSubscriptionUpdateSpy.mockRejectedValue(new Error("stripe unavailable"))
+	webSubscriptionUpdateSpy.mockRejectedValue(new Error("web billing unavailable"))
 	const response = await postStoreSync("USA")
 	expect(response.status).toBe(200)
 	expect(toBillingWrites(sentQueries)).toEqual(["insert"])
-	expect(reportErrorSpy.mock.calls.at(-1)?.[2]).toEqual({ userId: "user-1", stripeSubscriptionId: "sub_1" })
+	expect(reportErrorSpy.mock.calls.at(-1)?.[2]).toEqual({ userId: "user-1", webSubscriptionId: "sub_1" })
 })
 
-// an equal store plan keeps the Stripe row, and a cleared store record never clears a Stripe row
-test("an equal store plan keeps the Stripe row, and an empty record leaves it alone", async () => {
-	const { sentQueries, reportErrorSpy, stripeSubscriptionUpdateSpy } = stubStoreSync(
+// an equal store plan keeps the web billing row, and a cleared store record never clears a web billing row
+test("an equal store plan keeps the web billing row, and an empty record leaves it alone", async () => {
+	const { sentQueries, reportErrorSpy, webSubscriptionUpdateSpy } = stubStoreSync(
 		{ "user-1": toRevenueCatCustomer(PLUS_MONTHLY), "user-2": toRevenueCatCustomer() },
-		{ userIds: ["user-1", "user-2"], planBeforeSync: "plus", billingRow: { provider: "stripe", plan: "plus" } },
+		{
+			userIds: ["user-1", "user-2"],
+			planBeforeSync: "plus",
+			billingRow: { provider: WEB_BILLING_PROVIDER, plan: "plus" },
+		},
 	)
 	const equalResponse = await postRevenueCatEvent(
 		{ type: "RENEWAL", app_user_id: "revenuecat-user-1" },
@@ -222,10 +228,10 @@ test("an equal store plan keeps the Stripe row, and an empty record leaves it al
 		"Bearer webhook-secret",
 	)
 
-	// neither wrote or canceled the Stripe subscription, and only the equal plan was a conflict
+	// neither wrote or canceled the web subscription, and only the equal plan was a conflict
 	expect([equalResponse.status, emptyResponse.status]).toEqual([200, 200])
 	expect(toBillingWrites(sentQueries)).toEqual([])
-	expect(stripeSubscriptionUpdateSpy).not.toHaveBeenCalled()
+	expect(webSubscriptionUpdateSpy).not.toHaveBeenCalled()
 	expect(reportErrorSpy).toHaveBeenCalledTimes(1)
 })
 
@@ -277,7 +283,7 @@ test("the store checkout record needs a session and the app", async () => {
 	expect(await appResponse.json()).toEqual({ ok: true })
 })
 
-// a store subscriber's web checkout is rejected before Stripe is reached
+// a store subscriber's web checkout is rejected before the web billing provider is reached
 test("the web checkout rejects a store subscriber with a 409", async () => {
 	delete Bun.env.STRIPE_SECRET_KEY
 	stubConnectionPool((sentQuery) =>

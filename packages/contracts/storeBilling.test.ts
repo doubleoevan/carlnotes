@@ -1,6 +1,8 @@
 // store billing tests: the highest plan among the entitlements, the interval, plan, and subscription id each store's
 // product id names, and which providers are a store
+
 import { expect, test } from "bun:test"
+import { WEB_BILLING_PROVIDER } from "./enums"
 import {
 	isStoreProvider,
 	toHighestStorePlan,
@@ -40,10 +42,10 @@ test("toStoreProduct reads the plan and interval from either store's product id"
 	expect(toStoreProduct("carlnotes.coffee")).toBeNull()
 })
 
-// the App Store and Google Play are stores, and Stripe and no provider are not
+// the App Store and Google Play are stores, and web billing and missing providers are not
 test("isStoreProvider names the two stores", () => {
 	expect(isStoreProvider("app_store")).toBe(true)
 	expect(isStoreProvider("play_store")).toBe(true)
-	expect(isStoreProvider("stripe")).toBe(false)
+	expect(isStoreProvider(WEB_BILLING_PROVIDER)).toBe(false)
 	expect(isStoreProvider(null)).toBe(false)
 })

@@ -21,6 +21,7 @@ import { type ReactNode, useCallback, useEffect, useState } from "react"
 import { toast } from "sonner"
 import { DailySpendCutoffsCard } from "@/components/admin/DailySpendCutoffsCard"
 import { FixPromptModelRecommendationsCard } from "@/components/admin/FixPromptModelRecommendationsCard"
+import { InspectionModelInventory } from "@/components/admin/InspectionModelInventory"
 import { InspectionWeeksTable } from "@/components/admin/InspectionWeeksTable"
 import { ManageAdminsModal } from "@/components/admin/ManageAdminsModal"
 import { MobileMinimumVersionsCard } from "@/components/admin/MobileMinimumVersionsCard"
@@ -159,13 +160,16 @@ export function AdminPage() {
 					>
 						<DailySpendCutoffsCard dailySpendCutoffs={adminConsole.dailySpendCutoffs} onSaved={loadConsole} />
 					</AccordionSection>
-					{/* weekly inspection totals and the model settings for each fix size */}
+					{/* weekly inspection totals, inspection models, and recommendations for each fix size */}
 					<AccordionSection
 						value="inspections"
 						title="Inspections"
 						countLabel={toSectionCountLabel(toInspectionCount(adminConsole.inspectionWeeks), "inspection")}
 					>
 						<InspectionWeeksTable inspectionWeeks={adminConsole.inspectionWeeks} />
+					</AccordionSection>
+					<AccordionSection value="inspectionModels" title="Inspection Models">
+						<InspectionModelInventory />
 					</AccordionSection>
 					<AccordionSection
 						value="inspectionRecommendations"
@@ -253,7 +257,7 @@ function TotalSummaries({
 			<TotalCard label="Teams" figure={String(teams.length)} />
 			<TotalCard label="Storage" figure={toBytesLabel(totals.attributedBytes)} />
 			<TotalCard label="Cost this month" figure={toCentsLabel(totals.monthVariableCostCents)} />
-			{/* Stripe's revenue alone. a store's revenue is read in RevenueCat's dashboard */}
+			{/* the web billing provider's revenue alone. a store's revenue is read in RevenueCat's dashboard */}
 			<TotalCard label="Net web revenue" figure={toCentsLabel(totals.netRevenueCents)} />
 			<TotalCard label="Contribution" figure={toCentsLabel(totals.contributionCents)} />
 			<AdminBlockedUsersCard

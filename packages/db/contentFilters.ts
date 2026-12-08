@@ -18,6 +18,7 @@ import {
 	sql,
 } from "drizzle-orm"
 import { db } from "./index"
+import { githubRepositoryGrants, inspectionRepositories } from "./schema/inspections"
 import { reports } from "./schema/reports"
 import { scans } from "./schema/scans"
 import { teamMembers } from "./schema/teams"
@@ -25,6 +26,35 @@ import { teamTopics } from "./schema/teamTopics"
 import { sources, subscriptions, topics } from "./schema/topics"
 import { userBlocks } from "./schema/userBlocks"
 import { users } from "./schema/users"
+
+/** Keep private code out of search and Specials even when the reader has direct access. */
+export function toDiscoverableRepositoryFilter(): SQL {
+	const repo = inspectionRepositories
+	const grant = githubRepositoryGrants
+	return notExists(
+		db
+			.select({ id: repo.topicId })
+			.from(repo)
+			.leftJoin(
+				grant,
+				and(
+					eq(grant.id, repo.githubGrantId),
+					eq(grant.ownerId, repo.ownerId),
+					eq(grant.githubRepositoryId, repo.githubRepositoryId),
+				),
+			)
+			.where(
+				and(
+					eq(repo.topicId, topics.id),
+					or(
+						sql`${repo.repositoryVisibility} <> 'public'`,
+						sql`${repo.pauseReason} = 'unavailable'`,
+						and(isNotNull(repo.githubGrantId), or(isNull(grant.id), isNotNull(grant.revokedAt))),
+					),
+				),
+			),
+	)
+}
 
 // the reports that hide their subject from the reporter: the open ones and the cleared ones they did not remove
 export const OPEN_OR_CLEARED_REPORT_FILTER = and(

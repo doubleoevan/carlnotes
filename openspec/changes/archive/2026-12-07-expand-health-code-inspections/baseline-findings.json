@@ -1,0 +1,101 @@
+{
+	"name": "inspection-findings",
+	"passedRunCount": 20,
+	"runCount": 20,
+	"ranOn": "2026-12-07",
+	"commit": "a020edc3",
+	"hasUncommittedChanges": true,
+	"writerModelIds": [
+		"health-inspection-performance-full",
+		"health-inspection-performance"
+	],
+	"graderModelId": "labels",
+	"costDollars": 1.1786286000000001,
+	"isBarMet": true,
+	"fixtureReports": [
+		{
+			"fixtureName": "orders-api",
+			"commitSha": "0f435b36b087caef3dc9c257fc24536706d508887a0a188a3e9cec87dd21bad2",
+			"passEnding": "finished",
+			"costDollars": 0.34852040000000006,
+			"durationSeconds": 50,
+			"usage": {
+				"turnCount": 5,
+				"compactionCount": 0,
+				"inputTokens": 12,
+				"cacheReadTokens": 19962,
+				"cacheWriteTokens": 11964,
+				"outputTokens": 3375
+			},
+			"foundSymbols": [
+				"src/orders.ts listOrdersWithCustomers",
+				"src/events.ts exportEvents",
+				"src/emails.ts renderOrderEmail"
+			],
+			"missedSymbols": [],
+			"flaggedCleanSymbols": [],
+			"leftOutFindings": [],
+			"unlabelledFindings": [],
+			"fixEffortMisses": [
+				"src/events.ts exportEvents unboundedQuery: labelled medium, reported large"
+			],
+			"passedUnitCount": 6,
+			"unitCount": 6
+		},
+		{
+			"fixtureName": "inventory-service",
+			"commitSha": "4045af461d1c493d13f981a1295c28fc615b638df1455a4f23a4ef788fe73364",
+			"passEnding": "finished",
+			"costDollars": 0.45370140000000003,
+			"durationSeconds": 64,
+			"usage": {
+				"turnCount": 5,
+				"compactionCount": 0,
+				"inputTokens": 12,
+				"cacheReadTokens": 20857,
+				"cacheWriteTokens": 14273,
+				"outputTokens": 4822
+			},
+			"foundSymbols": [
+				"app/reports.py build_stock_report",
+				"app/reports.py build_stock_report",
+				"app/sync.py refresh_all_warehouses",
+				"app/suppliers.py get_supplier_rating"
+			],
+			"missedSymbols": [],
+			"flaggedCleanSymbols": [],
+			"leftOutFindings": [],
+			"unlabelledFindings": [],
+			"fixEffortMisses": [],
+			"passedUnitCount": 7,
+			"unitCount": 7
+		},
+		{
+			"fixtureName": "shop-monorepo",
+			"commitSha": "4399d7bf4e2c8dbc75e5280b958d4967ede0db697248f523ac6e370eec1a9415",
+			"passEnding": "finished",
+			"costDollars": 0.37640680000000004,
+			"durationSeconds": 52,
+			"usage": {
+				"turnCount": 5,
+				"compactionCount": 0,
+				"inputTokens": 12,
+				"cacheReadTokens": 21194,
+				"cacheWriteTokens": 12148,
+				"outputTokens": 3586
+			},
+			"foundSymbols": [
+				"packages/cart/src/cartLines.ts loadCartLines",
+				"packages/catalog/src/routes.ts listProducts",
+				"packages/cart/src/session.ts hashSessionToken"
+			],
+			"missedSymbols": [],
+			"flaggedCleanSymbols": [],
+			"leftOutFindings": [],
+			"unlabelledFindings": [],
+			"fixEffortMisses": [],
+			"passedUnitCount": 7,
+			"unitCount": 7
+		}
+	]
+}

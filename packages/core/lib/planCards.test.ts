@@ -89,16 +89,29 @@ describe("toPlanCardLines", () => {
 		expect(raisedLabels).toEqual(["7 daily Brews", "40 craft Brews a day"])
 	})
 
-	it("lists Enterprise's own eight lines at both intervals, none raised", () => {
+	it("leads with the frequency on Growth and Scale without changing readiness", () => {
+		for (const plan of ["enterpriseGrowth", "enterpriseScale"] as const) {
+			const lines = toPlanCardLines({ plan, isYearly: false })
+			expect(lines.slice(2, 5).map(({ label }) => label)).toEqual([
+				"Weekly performance inspections",
+				plan === "enterpriseGrowth"
+					? "Weekly security inspections (soon)"
+					: "On every push to the default branch · security inspections (soon)",
+				"Weekly tech stack inspections (soon)",
+			])
+		}
+	})
+
+	it("ends Enterprise’s benefits with the monthly coffee fund at both billing intervals", () => {
 		for (const isYearly of [false, true]) {
 			expect(toPlanCardLines({ plan: "enterprise", isYearly })).toEqual([
-				{ label: "Everything in Premium" },
-				{ label: "1 repo for Health Code Inspections" },
-				{ label: "Performance inspections" },
-				{ label: "Monthly Performance inspections" },
-				{ label: "Full podcast and film for every inspection" },
-				{ label: "Fix prompts for your coding agent" },
-				{ label: "Unlimited team members" },
+				{ label: "Health Code Inspections" },
+				{ label: "1 repo, public or private" },
+				{ label: "Monthly performance inspections" },
+				{ label: "Monthly security inspections (soon)" },
+				{ label: "Weekly tech stack inspections (soon)" },
+				{ label: "Carl learns your codebase over time" },
+				{ label: "Use your own Anthropic, OpenAI, Bedrock or Vertex key" },
 				{ label: "$250 coffee fund a month" },
 			])
 		}

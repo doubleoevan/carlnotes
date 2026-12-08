@@ -14,7 +14,7 @@ import { trackEvent } from "@carlnotes/server/analytics"
 import { zValidator } from "@hono/zod-validator"
 import { type Context, Hono } from "hono"
 import { type AppEnv, currentUser, toAnalyticsProperties } from "../currentUser"
-import { renderedPageReadCacheHeaders, setPollCacheHeaders } from "../edgeCache"
+import { PRIVATE_NO_STORE_CACHE_CONTROL, renderedPageReadCacheHeaders, setPollCacheHeaders } from "../edgeCache"
 import { toObjectionableContentResponse } from "../moderation"
 import { socialReadRateLimiter, toolCallerRateLimiter } from "../rateLimit"
 import { toTermsOutdatedRejection } from "../termsAcceptance"
@@ -144,7 +144,14 @@ export const topicsRoute = new Hono<AppEnv>()
 		if (isPoll) {
 			// read a poll from a short Redis cache per user, topic, and scan list
 			const pollKey = `${TOPIC_PAGE_KEY_PREFIX}:${userId ?? "visitor"}:${topicId}${isNewestScans ? ":newest-scans" : ""}`
-			topicPage = await cacheJson({ key: pollKey, ttlMs: TOPIC_PAGE_POLL_TTL_MS, load: loadUserTopicPage })
+			// Repository grants can disappear between polls. Check them again before returning inspection data.
+			topicPage = await cacheJson({
+				key: pollKey,
+				version: "inspection-access-v1",
+				ttlMs: TOPIC_PAGE_POLL_TTL_MS,
+				load: loadUserTopicPage,
+				isStorable: (page) => !page?.inspectionKind,
+			})
 		} else if (userId) {
 			// load a signed-in user's page from the database
 			topicPage = await loadUserTopicPage()
@@ -157,7 +164,9 @@ export const topicsRoute = new Hono<AppEnv>()
 		const response = shownTopicPage ? context.json(shownTopicPage) : await toHiddenTopicResponse(context, topicId)
 
 		// a visitor's poll of a public topic is shared at the edge for three seconds
-		if (isPoll) {
+		if (topicPage?.inspectionKind && topicPage.visibility !== "public") {
+			response.headers.set("Cache-Control", PRIVATE_NO_STORE_CACHE_CONTROL)
+		} else if (isPoll) {
 			setPollCacheHeaders(context.req.raw, response, topicPage?.visibility === "public")
 		}
 		return response

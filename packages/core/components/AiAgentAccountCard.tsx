@@ -52,8 +52,7 @@ export function AiAgentAccountCard({ elements, account, onCopy }: AiAgentAccount
 			{/* connection history and its account-wide revoke action */}
 			<Heading>Connected AI apps</Heading>
 			<Text className="mt-1 text-sm text-muted-foreground">
-				Connect an app with Add to AI. CarlNotes receives only what you explicitly send or import; it cannot read your
-				assistant account.
+				Connect an app with Add to AI. CarlNotes only receives what you explicitly send or import.
 			</Text>
 			{account.isLoading && <Text>Loading connections…</Text>}
 			{account.hasError && (

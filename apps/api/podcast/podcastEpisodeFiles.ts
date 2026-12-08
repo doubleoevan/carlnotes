@@ -3,21 +3,28 @@
 import type { PodcastEpisodeFormat } from "@carlnotes/contracts/podcast"
 import { db } from "@carlnotes/db"
 import { podcastEpisodeChapters, podcastEpisodes } from "@carlnotes/db/schema/podcast"
-import { PODCAST_EPISODE_FILE_URL_LIFETIME_SECONDS, toPodcastEpisodeFileUrl } from "@carlnotes/db/store"
+import {
+	attachmentRangeStream,
+	attachmentStream,
+	PODCAST_EPISODE_FILE_URL_LIFETIME_SECONDS,
+	toPodcastEpisodeFileUrl,
+} from "@carlnotes/db/store"
 import { trackEvent } from "@carlnotes/server/analytics"
 import { eq } from "drizzle-orm"
 import type { Context } from "hono"
+import { toVideoRange } from "../chat/videoRange"
 import { countPodcastEpisodeListen, countWithinRateLimit, toRequestSender } from "../counts/viewerCounts"
 import { type AppEnv, currentUser } from "../currentUser"
 import { PRIVATE_NO_STORE_CACHE_CONTROL } from "../edgeCache"
 import { toPodcastEpisodeChaptersJson, toTranscriptHtml } from "../share/podcastFeed"
-import { type PlayTokenCaller, readPlayToken } from "./playTokens"
+import { PLAY_TOKEN_LIFETIME_MS, type PlayTokenCaller, readPlayToken, toPlayToken } from "./playTokens"
 import {
 	type AccessiblePodcastEpisode,
 	loadAccessiblePodcastEpisode,
 	type PodcastEpisodeRow,
 	toPodcastEpisodeAnalyticsProperties,
 } from "./podcastEpisodeRows"
+import { isRestrictedInspection } from "./podcastFeedTokens"
 
 // a play request's listener, the play token's caller if a token named one, and the podcast episode under that
 // listener's access
@@ -91,18 +98,21 @@ export function isFirstAudioRequest(rangeHeader: string | undefined): boolean {
 export function toPodcastEpisodeAudioResponse(
 	context: Context,
 	podcastEpisodeRow: Pick<PodcastEpisodeRow, "audioKey" | "audioByteSize">,
+	playRequest?: PodcastEpisodePlayRequest,
 ): Response {
 	return toPodcastEpisodeFileResponse(context, {
 		objectKey: podcastEpisodeRow.audioKey,
 		byteSize: podcastEpisodeRow.audioByteSize,
 		contentType: "audio/mpeg",
 		urlFieldName: "audioUrl",
+		playRequest,
 	})
 }
 
 // a stored podcast episode file: its key, null if there is none, its size, its type, and the field a platform
 // player's JSON names its url in
 export type PodcastEpisodeFile = {
+	playRequest?: PodcastEpisodePlayRequest
 	objectKey: string | null
 	byteSize: number | null
 	contentType: string
@@ -115,7 +125,7 @@ export type PodcastEpisodeFile = {
  */
 export function toPodcastEpisodeFileResponse(
 	context: Context,
-	{ objectKey, byteSize, contentType, urlFieldName }: PodcastEpisodeFile,
+	{ objectKey, byteSize, contentType, urlFieldName, playRequest }: PodcastEpisodeFile,
 ): Response {
 	// prevent caching either representation, including a missing file
 	context.header("Cache-Control", PRIVATE_NO_STORE_CACHE_CONTROL)
@@ -135,6 +145,11 @@ export function toPodcastEpisodeFileResponse(
 		})
 	}
 
+	// Keep restricted files behind the episode access check, including every seek.
+	if (playRequest && isRestrictedInspection(playRequest.accessiblePodcastEpisode.topic)) {
+		return serveInspectionMedia(context, { objectKey, byteSize, contentType, urlFieldName }, playRequest)
+	}
+
 	// resolve a source for platform players without forwarding their session to storage
 	const fileUrl = toPodcastEpisodeFileUrl(objectKey)
 	if (isJsonAccepted(context)) {
@@ -144,6 +159,48 @@ export function toPodcastEpisodeFileResponse(
 		})
 	}
 	return context.redirect(fileUrl, 302)
+}
+
+// A native player receives an episode-scoped URL. Each request checks the listener's current grant.
+function serveInspectionMedia(
+	context: Context,
+	{ objectKey, byteSize, contentType, urlFieldName }: PodcastEpisodeFile & { objectKey: string },
+	{ listenerUserId, accessiblePodcastEpisode, playTokenCaller }: PodcastEpisodePlayRequest,
+): Response {
+	if (!listenerUserId) {
+		return context.json({ error: "not found" }, 404)
+	}
+	if (isJsonAccepted(context)) {
+		// Never exchange a playback token for another token with a new expiry.
+		if (playTokenCaller) {
+			return context.json({ error: "not found" }, 404)
+		}
+		const url = new URL(context.req.url)
+		url.search = ""
+		url.searchParams.set(
+			"play",
+			toPlayToken({ userId: listenerUserId, podcastEpisodeId: accessiblePodcastEpisode.podcastEpisodeRow.id }),
+		)
+		return context.json({
+			[urlFieldName]: url.toString(),
+			expiresAt: new Date(Date.now() + PLAY_TOKEN_LIFETIME_MS).toISOString(),
+		})
+	}
+
+	// Stream only the requested bytes. Never return a storage URL that survives a revoked grant.
+	const range = toVideoRange(context.req.header("Range"), byteSize)
+	const headers = { "Content-Type": contentType, "Accept-Ranges": "bytes" }
+	if (range.kind === "unsatisfiable") {
+		return context.body(null, 416, { "Content-Range": `bytes */${range.byteSize}` })
+	}
+	if (range.kind === "slice") {
+		return context.body(attachmentRangeStream(objectKey, range.start, range.end + 1), 206, {
+			...headers,
+			"Content-Range": `bytes ${range.start}-${range.end}/${range.byteSize}`,
+			"Content-Length": String(range.end - range.start + 1),
+		})
+	}
+	return context.body(attachmentStream(objectKey), 200, headers)
 }
 
 /**

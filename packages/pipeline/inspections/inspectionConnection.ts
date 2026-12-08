@@ -1,0 +1,256 @@
+import {
+	type ExecutionEvidence,
+	evaluationVersion,
+	type InspectionConnectionState,
+	type InventoryModel,
+	inspectionEffort,
+	inspectionRoles,
+	type ProviderCredential,
+	supportsInspectionExecution,
+} from "@carlnotes/contracts/inspectionProviders"
+import { db } from "@carlnotes/db"
+import { billingSubscriptions } from "@carlnotes/db/schema/billing"
+import {
+	inspectionConnections as connections,
+	inspectionConnectionEvents as events,
+	inspectionExecutionModels as executions,
+} from "@carlnotes/db/schema/inspections"
+import { fetchPromptTemplate } from "@carlnotes/models/prompts/fetch"
+import { writePrompt } from "@carlnotes/models/prompts/write"
+import { runWithConcurrency } from "@carlnotes/server/concurrency"
+import { discoverInspectionModels, externalInspectionId, providerContext } from "@carlnotes/server/inspectionInventory"
+import { probeInspectionRole } from "@carlnotes/server/inspectionProviderProbe"
+import { and, desc, eq, sql } from "drizzle-orm"
+
+type Connection = typeof connections.$inferSelect
+type Change =
+	| { version: number; action: "connect"; credential: ProviderCredential; monthlyLimitCents: number }
+	| { action: "refresh" | "remove"; version: number }
+	| { action: "select"; version: number; modelId: string; monthlyLimitCents: number }
+
+async function currentConnection(ownerId: string): Promise<Connection | undefined> {
+	const [row] = await db.select().from(connections).where(eq(connections.ownerId, ownerId))
+	return row
+}
+
+async function approvedModels(
+	credential: ProviderCredential,
+	inventory: InventoryModel[],
+): Promise<ExecutionEvidence[]> {
+	const context = providerContext(credential)
+	const rows = await db
+		.select()
+		.from(executions)
+		.where(
+			and(
+				eq(executions.inspectionKind, "performance"),
+				eq(executions.provider, credential.provider),
+				eq(executions.context, context),
+				eq(executions.version, evaluationVersion),
+			),
+		)
+	return rows.filter(
+		(row) =>
+			row.verifiedAt &&
+			row.rates &&
+			inventory.some((model) => supportsInspectionExecution(model, row, credential.provider, context)),
+	)
+}
+
+// Always project an explicit allowlist. Removal leaves a version tombstone for in-flight owner forms.
+export async function inspectionConnectionStateFor(ownerId: string): Promise<InspectionConnectionState> {
+	const connection = await currentConnection(ownerId)
+	const history = await db
+		.select({ action: events.action, provider: events.provider, modelId: events.modelId, createdAt: events.createdAt })
+		.from(events)
+		.where(eq(events.ownerId, ownerId))
+		.orderBy(desc(events.createdAt))
+		.limit(20)
+	const inventory = connection?.inventory ?? []
+	const stale = !connection?.checkedAt || connection.stale || Date.now() - connection.checkedAt.getTime() >= 86400000
+	const approved = connection?.credential && !stale ? await approvedModels(connection.credential, inventory) : []
+	const models = inventory.map(({ id }) => {
+		const evidence = approved.find((row) => row.modelId === id)
+		return { id, tested: !!evidence, recommended: evidence?.recommended ?? false }
+	})
+	return {
+		externalId: externalInspectionId(ownerId),
+		version: connection?.version ?? 0,
+		provider: connection?.credential ? connection.provider : null,
+		monthlyLimitCents: connection?.credential ? connection.monthlyLimitCents : null,
+		selectedModel: connection?.selectedModel ?? null,
+		models,
+		stale,
+		events: history.map((event) => ({ ...event, createdAt: event.createdAt.toISOString() })),
+	}
+}
+
+// A discovery result alone is insufficient. Run synthetic checks before storing any replacement.
+async function checkAccess(
+	ownerId: string,
+	credential: ProviderCredential,
+	inventory: InventoryModel[],
+	selected?: string,
+	signal?: AbortSignal,
+): Promise<string | null> {
+	const approved = await approvedModels(credential, inventory)
+	const recommended = approved.find((model) => model.recommended)
+	const evidence = selected ? approved.find((model) => model.modelId === selected) : recommended
+	if (selected && !evidence) {
+		throw new Error("Model unavailable")
+	}
+	const modelId =
+		evidence?.modelId ??
+		inventory.find((model) => model.efforts?.includes("high"))?.id ??
+		inventory.find((model) => model.efforts === null)?.id
+	if (!modelId) {
+		throw new Error("No reachable model")
+	}
+	const { template } = await fetchPromptTemplate("check-inspection-access")
+	for (const role of inspectionRoles) {
+		signal?.throwIfAborted()
+		const prompt = writePrompt(template, { role })
+		await probeInspectionRole(
+			{
+				ownerId,
+				credential,
+				modelId,
+				prompt,
+				role,
+				effort: evidence ? inspectionEffort(role, evidence.efforts) : undefined,
+			},
+			signal,
+		)
+	}
+	return evidence?.modelId ?? null
+}
+
+async function verifyChange(
+	ownerId: string,
+	change: Change,
+	credential: ProviderCredential,
+	prior?: Connection,
+	signal?: AbortSignal,
+): Promise<{ inventory: InventoryModel[] | null; selectedModel: string | null }> {
+	const removing = change.action === "remove"
+	let inventory: InventoryModel[] | null = null
+	let selectedModel: string | null = null
+	if (!removing) {
+		try {
+			inventory = await discoverInspectionModels(ownerId, credential, signal)
+			if (change.action === "refresh" && prior?.stale && prior.selectedModel) {
+				// Discovery alone cannot prove that paid requests work after a provider rejected one.
+				selectedModel = await checkAccess(ownerId, credential, inventory, prior.selectedModel, signal)
+			} else if (change.action === "refresh") {
+				const available = await approvedModels(credential, inventory)
+				selectedModel = available.find((m) => m.modelId === prior?.selectedModel)?.modelId ?? null
+			} else {
+				selectedModel = await checkAccess(
+					ownerId,
+					credential,
+					inventory,
+					change.action === "select" ? change.modelId : undefined,
+					signal,
+				)
+			}
+		} catch {
+			signal?.throwIfAborted()
+			if (change.action === "refresh") {
+				await db
+					.update(connections)
+					.set({ stale: true, checkedAt: new Date() })
+					.where(and(eq(connections.ownerId, ownerId), eq(connections.version, change.version)))
+			}
+			throw new Error("Provider verification failed")
+		}
+	}
+
+	return { inventory, selectedModel }
+}
+
+// The sweep lease serializes discovery. Keep failed lists disabled and wait a day before the next automatic retry.
+export async function refreshInspectionInventories(signal: AbortSignal): Promise<void> {
+	const due = await db
+		.select({ ownerId: connections.ownerId, version: connections.version })
+		.from(connections)
+		.innerJoin(billingSubscriptions, eq(billingSubscriptions.userId, connections.ownerId))
+		.where(
+			and(
+				eq(billingSubscriptions.inspectionPayer, "customer"),
+				sql`${connections.credential} is not null and (${connections.checkedAt} is null or ${connections.checkedAt}<=now()-interval '23 hours 55 minutes')`,
+			),
+		)
+		.orderBy(sql`${connections.checkedAt} asc nulls first`)
+		.limit(10)
+	// Leave unfinished connections due for the next sweep when this refresh window ends.
+	const deadline = AbortSignal.any([signal, AbortSignal.timeout(30000)])
+	await runWithConcurrency(due, 3, async ({ ownerId, version }) => {
+		if (deadline.aborted) {
+			return
+		}
+		await changeInspectionConnection(ownerId, { action: "refresh", version }, deadline).catch(() => undefined)
+	})
+	signal.throwIfAborted()
+}
+
+export async function changeInspectionConnection(ownerId: string, change: Change, signal?: AbortSignal): Promise<void> {
+	const prior = await currentConnection(ownerId)
+	if ((prior?.version ?? 0) !== change.version) {
+		throw new Error("Connection changed")
+	}
+	const credential = change.action === "connect" ? change.credential : prior?.credential
+	if (!credential) {
+		throw new Error("No provider")
+	}
+	const provider = credential.provider
+	const version = change.version + 1
+	const monthlyLimitCents = "monthlyLimitCents" in change ? change.monthlyLimitCents : prior?.monthlyLimitCents
+	if (!monthlyLimitCents) {
+		throw new Error("Missing monthly limit")
+	}
+	// Revocation must work even if provider verification or billing is unavailable.
+	const removing = change.action === "remove"
+	const credentialVersion =
+		change.action === "connect" || removing ? (prior?.credentialVersion ?? 0) + 1 : prior?.credentialVersion
+	const { inventory, selectedModel } = await verifyChange(ownerId, change, credential, prior, signal)
+	signal?.throwIfAborted()
+	// Recheck billing and serialize even the first insert. Only a successful mutation advances the version.
+	await db.transaction(async (tx) => {
+		await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`inspection-provider:${ownerId}`},0))`)
+		const [current] = await tx
+			.select({ version: connections.version })
+			.from(connections)
+			.where(eq(connections.ownerId, ownerId))
+			.for("update")
+		if ((current?.version ?? 0) !== change.version) {
+			throw new Error("Connection changed")
+		}
+		if (!removing) {
+			const [subscription] = await tx
+				.select({ payer: billingSubscriptions.inspectionPayer })
+				.from(billingSubscriptions)
+				.where(eq(billingSubscriptions.userId, ownerId))
+				.for("share")
+			if (subscription?.payer !== "customer") {
+				throw new Error("Own key required")
+			}
+		}
+		const values = {
+			provider,
+			version,
+			credentialVersion,
+			credential: removing ? null : credential,
+			selectedModel,
+			inventory,
+			monthlyLimitCents,
+			checkedAt: removing ? null : new Date(),
+			stale: removing,
+		}
+		await tx
+			.insert(connections)
+			.values({ ownerId, ...values })
+			.onConflictDoUpdate({ target: connections.ownerId, set: values })
+		const action = change.action === "connect" && prior?.credential ? "rotate" : change.action
+		await tx.insert(events).values({ ownerId, action, provider, version, modelId: selectedModel })
+	})
+}

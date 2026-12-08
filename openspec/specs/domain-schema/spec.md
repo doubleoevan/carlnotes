@@ -1023,13 +1023,13 @@ column and SHALL need no join.
 - **WHEN** an inspection Topic is created for a Performance inspection
 - **THEN** its `inspection_kind` is `performance`
 
-### Requirement: A Topic Repository is the repository of one inspection Topic
+### Requirement: An Inspection Repository is the repository of one inspection Topic
 
 The schema SHALL hold `topic_repositories`, one row for each inspection Topic and keyed by the Topic: GitHub's numeric
 repository id, the repository's GitHub owner and name, its default branch, and its visibility, each as last read. The
 entity SHALL be `TopicRepository` in code, with no `repo` in an identifier.
 
-#### Scenario: An inspection Topic has one Topic Repository
+#### Scenario: An inspection Topic has one Inspection Repository
 
 - **WHEN** an inspection Topic is created from a public GitHub repository url
 - **THEN** one `topic_repositories` row exists for the Topic, holding the repository's id, GitHub owner, name, default
@@ -1046,7 +1046,7 @@ entity SHALL be `TopicRepository` in code, with no `repo` in an identifier.
 id. A unique index on those three columns SHALL keep an owner to one inspection Topic for each repository and
 inspection kind. The copy exists for that index, because the owner and the kind are columns of `topics`.
 
-#### Scenario: A Topic Repository copies its Topic's owner and inspection kind
+#### Scenario: An Inspection Repository copies its Topic's owner and inspection kind
 
 - **WHEN** a Performance inspection Topic is created
 - **THEN** its `topic_repositories` row holds the Topic's owner and the inspection kind `performance`
@@ -1061,7 +1061,7 @@ inspection kind. The copy exists for that index, because the owner and the kind 
 - **WHEN** two users each create a Performance inspection Topic for the same public repository
 - **THEN** both rows are stored, because the unique index includes the owner
 
-### Requirement: A Topic Repository stores its module paths
+### Requirement: An Inspection Repository stores its module paths
 
 `topic_repositories.module_paths` SHALL be a nullable `text[]`. Null SHALL mean the whole repository, which a create
 that picks no module stores. Otherwise it SHALL hold the picked repository modules as repository-relative folder
@@ -1077,7 +1077,7 @@ paths, sorted, with `.` for the files at the root. No settings column on `topics
 - **WHEN** an owner picks the root files and the modules `packages/core` and `apps/api`
 - **THEN** `module_paths` is `.`, `apps/api`, and `packages/core`, in that order
 
-### Requirement: A Topic Repository and an Inspection store the measured size
+### Requirement: An Inspection Repository and an Inspection store the measured size
 
 `topic_repositories.inspectable_bytes` SHALL be a non-null `bigint`, the measured size of its module paths, or of the
 whole repository if they are null, written at the create and at each pin. `inspections.inspectable_bytes` SHALL be a
@@ -1086,9 +1086,9 @@ nullable `bigint`, the size its pin measured, null until the pin stores it.
 #### Scenario: A pin writes both
 
 - **WHEN** an Inspection's pin measures 15,100,000 bytes
-- **THEN** the Inspection's `inspectable_bytes` and its Topic Repository's `inspectable_bytes` are both 15,100,000
+- **THEN** the Inspection's `inspectable_bytes` and its Inspection Repository's `inspectable_bytes` are both 15,100,000
 
-### Requirement: A Topic Repository records its last inspected commit and its last check
+### Requirement: An Inspection Repository records its last inspected commit and its last check
 
 `topic_repositories` SHALL hold `inspected_commit_sha`, the commit SHA of the Topic's last succeeded Inspection, null
 until one succeeds, and `commit_checked_at`, a nullable timestamp of when the sweep last read the default branch's
@@ -1098,12 +1098,12 @@ commit for a scheduled inspection Topic and started nothing. A failed Inspection
 #### Scenario: A succeeded Inspection stores its commit SHA
 
 - **WHEN** an Inspection of the Topic succeeds
-- **THEN** the Topic Repository's `inspected_commit_sha` is that Inspection's `commit_sha`
+- **THEN** the Inspection Repository's `inspected_commit_sha` is that Inspection's `commit_sha`
 
 #### Scenario: A failed Inspection leaves the commit SHA
 
 - **WHEN** an Inspection of the Topic fails
-- **THEN** the Topic Repository keeps the `inspected_commit_sha` of the last Inspection that succeeded
+- **THEN** the Inspection Repository keeps the `inspected_commit_sha` of the last Inspection that succeeded
 
 #### Scenario: An unchanged commit writes the check time alone
 
@@ -1111,7 +1111,7 @@ commit for a scheduled inspection Topic and started nothing. A failed Inspection
 - **WHEN** the sweep reads the default branch and the commit equals `inspected_commit_sha`
 - **THEN** `commit_checked_at` is written and no `inspections` row is
 
-### Requirement: A Topic Repository records its skipped-for-budget notice
+### Requirement: An Inspection Repository records its skipped-for-budget notice
 
 `topic_repositories` SHALL include `budget_notice_sent_at`, a nullable timestamp of when the owner was last sent the
 notice that a scheduled Inspection was skipped for budget, null until the first one is sent. The sender SHALL read it
@@ -1126,7 +1126,7 @@ to send that notice once a UTC month for a Topic, as `email-delivery` states, be
 
 #### Scenario: A second skip in the same UTC month writes nothing
 
-- **GIVEN** a Topic Repository whose `budget_notice_sent_at` is in the current UTC month
+- **GIVEN** an Inspection Repository whose `budget_notice_sent_at` is in the current UTC month
 - **WHEN** the sweep's budget gate refuses the Topic's scheduled Inspection again a day later
 - **THEN** `budget_notice_sent_at` is unchanged
 
@@ -1135,14 +1135,14 @@ to send that notice once a UTC month for a Topic, as `email-delivery` states, be
 - **WHEN** the sweep reads a scheduled inspection Topic's commit and it equals `inspected_commit_sha`
 - **THEN** the budget gate is not asked, and `budget_notice_sent_at` is not written
 
-### Requirement: A Topic Repository records its pause
+### Requirement: An Inspection Repository records its pause
 
 `topic_repositories` SHALL include `paused_at`, a nullable timestamp, and `pause_reason`, nullable, one of `archived`,
-`unavailable`, or `oversized`. Both SHALL be null for a Topic Repository that is not paused, and both SHALL be set for
+`unavailable`, or `oversized`. Both SHALL be null for an Inspection Repository that is not paused, and both SHALL be set for
 one that is. `unavailable` SHALL be the one reason for a private repository and a deleted one, which the repository
 reader reads as the same not found. No column on `topics` SHALL record the pause.
 
-#### Scenario: An archived repository pauses its Topic Repository
+#### Scenario: An archived repository pauses its Inspection Repository
 
 - **WHEN** a pin finds that the repository is archived
 - **THEN** the row's `paused_at` is set and its `pause_reason` is `archived`
@@ -1180,7 +1180,7 @@ read, cache write, and output tokens.
 - **WHEN** an Inspection fails during the stage `finding`
 - **THEN** its row reads `failed` with the failure reason, and its cost holds what its model calls cost
 
-#### Scenario: A pin that pauses the Topic Repository ends the row failed
+#### Scenario: A pin that pauses the Inspection Repository ends the row failed
 
 - **WHEN** the pin of an Inspection, its workflow's first activity, finds that the repository is archived
 - **THEN** the row reads `failed` with a failure reason that names the pause, and its cost is 0
@@ -1241,13 +1241,13 @@ Inspection.
 
 Each `inspections` row SHALL hold a copy of the module paths that it read, the repository's visibility and GitHub
 owner as read at that time, the billed user, and `started_by_user_id`, which SHALL be null for an Inspection that the
-sweep started. A later change to the Topic Repository SHALL NOT change a stored Inspection. `started_by_user_id` SHALL
+sweep started. A later change to the Inspection Repository SHALL NOT change a stored Inspection. `started_by_user_id` SHALL
 be cleared if that account closes, and the row SHALL stay.
 
 #### Scenario: A later pick leaves earlier Inspections alone
 
 - **GIVEN** an Inspection that read the module paths `apps/api` and `packages/core`
-- **WHEN** the owner picks other module paths for the Topic Repository
+- **WHEN** the owner picks other module paths for the Inspection Repository
 - **THEN** the stored Inspection still holds `apps/api` and `packages/core`
 
 #### Scenario: A member's manual Inspection names both users
@@ -1643,7 +1643,7 @@ name their Inspection Finding. `source_url` SHALL stay not null.
 ### Requirement: A deleted Topic keeps its Inspections with the Topic cleared
 
 Deleting a Topic SHALL keep its `inspections` rows with the Topic cleared, as a Scan's and a Podcast Episode's rows
-are kept, so their cost stays in the owner's month and in the admin's weeks. It SHALL delete the Topic Repository and
+are kept, so their cost stays in the owner's month and in the admin's weeks. It SHALL delete the Inspection Repository and
 the Inspection Findings with their Inspection Finding Events.
 
 #### Scenario: A deleted inspection Topic keeps its cost rows
@@ -1655,7 +1655,7 @@ the Inspection Findings with their Inspection Finding Events.
 #### Scenario: Everything else of the Topic is deleted
 
 - **WHEN** that inspection Topic is deleted
-- **THEN** its Topic Repository, its Inspection Findings, and their Inspection Finding Events are gone
+- **THEN** its Inspection Repository, its Inspection Findings, and their Inspection Finding Events are gone
 
 #### Scenario: Its checkpoint objects are deleted
 

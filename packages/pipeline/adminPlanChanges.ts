@@ -14,7 +14,7 @@ export type ChangeUserPlanOptions = { userId: string; adminUserId: string; plan:
 
 /**
  * Sets the user's plan without billing and logs the admin plan change. A paid plan writes an admin billing row, and
- * the free plan clears one. A user that Stripe or a store bills keeps their plan, and the admin plan change is rejected
+ * the free plan clears one. A user that the web billing provider or a store bills keeps their plan, and the admin plan change is rejected
  * as billed.
  */
 export async function changeUserPlan({

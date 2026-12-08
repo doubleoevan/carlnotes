@@ -2,6 +2,7 @@
 // popover share
 import type { InspectionRepositoryLineElements } from "@carlnotes/core/components/InspectionRepositoryLine"
 import { cn } from "@carlnotes/nightshift/classNames"
+import { ExternalLink } from "lucide-react"
 import { AnchorLink } from "@/components/common/AnchorLink"
 import { STANDALONE_LINK_CLASS } from "@/lib/styleClasses"
 import { CommitTooltip } from "./CommitTooltip"
@@ -23,10 +24,24 @@ export const INSPECTION_REPOSITORY_LINE_ELEMENTS: InspectionRepositoryLineElemen
 	Part: ({ children }) => <span className="inline-flex max-w-full items-center gap-1.5">{children}</span>,
 	HostIcon: RepositoryHostIcon,
 	Text: ({ text, tone }) => <span className={LINE_TONE_CLASSES[tone]}>{text}</span>,
-	Link: ({ label, href, isCode, tooltip }) => (
+	Link: ({ label, href, isCode, showLaunchIcon, tooltip }) => (
 		<CommitTooltip subject={tooltip}>
-			<AnchorLink href={href} className={cn(STANDALONE_LINK_CLASS, isCode && "font-mono")}>
-				{label}
+			<AnchorLink
+				href={href}
+				className={cn(
+					STANDALONE_LINK_CLASS,
+					isCode && "font-mono",
+					showLaunchIcon && "inline-flex min-w-0 items-center gap-1",
+				)}
+			>
+				{showLaunchIcon ? (
+					<>
+						<span className="min-w-0 wrap-anywhere">{label}</span>
+						<ExternalLink aria-hidden="true" className="size-3 shrink-0" />
+					</>
+				) : (
+					label
+				)}
 			</AnchorLink>
 		</CommitTooltip>
 	),

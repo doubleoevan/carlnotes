@@ -1,10 +1,14 @@
 // what an inspection podcast episode's page reads beside every podcast episode's: the repository line at the podcast
 // episode's commit, which chapters are actionable, and what the signed-in user may do with the Topic's Fix Prompts and
 // its Inspection Findings
-import { actionableInspectionFindingStatuses, type TopicRepositoryLine } from "@carlnotes/contracts/inspections"
+import {
+	actionableInspectionFindingStatuses,
+	type InspectionRepositoryLineData,
+} from "@carlnotes/contracts/inspections"
 import type { PodcastEpisodePageResponse } from "@carlnotes/contracts/podcastEpisodePage"
 import { db } from "@carlnotes/db"
-import { inspectionFindings, inspections, topicRepositories } from "@carlnotes/db/schema/inspections"
+import { authorizedRepositoryColumns } from "@carlnotes/db/inspectionMetadata"
+import { inspectionFindings, inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
 import { podcastEpisodeChapters, podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import type { topics } from "@carlnotes/db/schema/topics"
 import { and, eq, inArray } from "drizzle-orm"
@@ -14,7 +18,7 @@ import { loadInspectionPermissions } from "./inspectionTopicPage"
 type InspectionPodcastEpisodePageFields = Pick<
 	PodcastEpisodePageResponse,
 	"canReadFixPrompts" | "canUpdateInspectionFindings" | "actionableChapterPositions"
-> & { topicRepository?: TopicRepositoryLine | null }
+> & { inspectionRepository?: InspectionRepositoryLineData | null }
 
 // the user, null for a visitor, the podcast episode's Topic, and the podcast episode
 type LoadInspectionPodcastEpisodePageFieldsOptions = {
@@ -37,7 +41,7 @@ export async function loadInspectionPodcastEpisodePageFields({
 	}
 
 	// what the user may do, the repository line, and the finding chapters whose finding still needs a fix
-	const [inspectionPermissions, topicRepository, actionableChapterRows] = await Promise.all([
+	const [inspectionPermissions, inspectionRepository, actionableChapterRows] = await Promise.all([
 		loadInspectionPermissions(userId, topic),
 		loadPodcastEpisodeRepositoryLine(topic.id, podcastEpisodeId),
 		db
@@ -54,7 +58,7 @@ export async function loadInspectionPodcastEpisodePageFields({
 	])
 	return {
 		...inspectionPermissions,
-		topicRepository,
+		inspectionRepository,
 		actionableChapterPositions: actionableChapterRows.map((chapterRow) => chapterRow.position),
 	}
 }
@@ -64,23 +68,23 @@ export async function loadInspectionPodcastEpisodePageFields({
 async function loadPodcastEpisodeRepositoryLine(
 	topicId: string,
 	podcastEpisodeId: string,
-): Promise<TopicRepositoryLine | null> {
+): Promise<InspectionRepositoryLineData | null> {
 	const [repositoryRow] = await db
 		.select({
-			githubOwner: topicRepositories.githubOwner,
-			githubName: topicRepositories.githubName,
+			githubOwner: authorizedRepositoryColumns.githubOwner,
+			githubName: authorizedRepositoryColumns.githubName,
 			commitSha: inspections.commitSha,
 			commitSubject: inspections.commitSubject,
 		})
-		.from(topicRepositories)
+		.from(inspectionRepositories)
 		.leftJoin(
 			podcastEpisodes,
-			and(eq(podcastEpisodes.id, podcastEpisodeId), eq(podcastEpisodes.topicId, topicRepositories.topicId)),
+			and(eq(podcastEpisodes.id, podcastEpisodeId), eq(podcastEpisodes.topicId, inspectionRepositories.topicId)),
 		)
 		.leftJoin(
 			inspections,
-			and(eq(inspections.id, podcastEpisodes.inspectionId), eq(inspections.topicId, topicRepositories.topicId)),
+			and(eq(inspections.id, podcastEpisodes.inspectionId), eq(inspections.topicId, inspectionRepositories.topicId)),
 		)
-		.where(eq(topicRepositories.topicId, topicId))
+		.where(eq(inspectionRepositories.topicId, topicId))
 	return repositoryRow ? { ...repositoryRow, inspectionStatus: null, pauseReason: null, failureReason: null } : null
 }

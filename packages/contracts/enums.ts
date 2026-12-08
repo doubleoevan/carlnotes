@@ -179,8 +179,8 @@ export function isPaidPlan(plan: string | null | undefined): plan is PaidPlan {
 // who may send an invite to a user: everyone, only connected senders, or nobody at all
 export const inviteAccesses = ["anyone", "connected", "nobody"] as const
 // the billing plans. every user starts on free
-export const plans = ["free", "plus", "premium", "enterprise"] as const
-// the paid plans, every plan but free, which Stripe Checkout sells
+export const plans = ["free", "plus", "premium", "enterprise", "enterpriseGrowth", "enterpriseScale"] as const
+// the paid plans, every plan but free, which web checkout sells
 type PaidPlanValue = Exclude<(typeof plans)[number], "free">
 export const paidPlans = plans.filter((plan): plan is PaidPlanValue => plan !== "free") as [
 	PaidPlanValue,
@@ -191,8 +191,11 @@ export const inspectionKinds = ["performance"] as const
 export type InspectionKind = (typeof inspectionKinds)[number]
 // how often a subscription bills
 export const billingIntervals = ["monthly", "yearly"] as const
-// who bills a subscription: Stripe on the web, or the App Store or Google Play in the app
-export const billingProviders = ["stripe", "app_store", "play_store"] as const
+// Keep the stored provider ID stable for existing subscriptions and API clients.
+export const WEB_BILLING_PROVIDER = "stripe" as const
+
+// who bills a subscription on the web or in the app
+export const billingProviders = [WEB_BILLING_PROVIDER, "app_store", "play_store"] as const
 // who grants a billing row: a billing provider, or an admin plan change, which no one bills
 export const billingSubscriptionProviders = [...billingProviders, "admin"] as const
 // where a user's public avatar comes from. generated uses the username initials

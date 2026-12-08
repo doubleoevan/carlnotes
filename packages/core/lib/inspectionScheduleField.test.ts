@@ -4,6 +4,7 @@ import {
 	INSPECTION_DAY_OPTIONS,
 	INSPECTION_FREQUENCY_OPTIONS,
 	INSPECTION_WEEK_OPTIONS,
+	inspectionFrequencyOptions,
 	toInspectionScheduleLabel,
 } from "./inspectionScheduleField"
 
@@ -28,7 +29,13 @@ describe("inspection schedule field", () => {
 		expect(toInspectionScheduleLabel({ inspectionKind: "unknown", ...schedule })).toBeNull()
 	})
 
-	test("Monthly is the one frequency to pick, with First, Second, Third, or Last and the weekday's name", () => {
+	test("weekly schedules omit the monthly ordinal and push schedules omit the time", () => {
+		const fields = { inspectionKind: "performance", scheduledTime: "09:00:00", scheduledDayOfWeek: "monday" } as const
+		expect(toInspectionScheduleLabel({ ...fields, cadence: "weekly" })).toBe("Weekly on Monday at 9:00 AM UTC")
+		expect(toInspectionScheduleLabel({ ...fields, cadence: "push" })).toBe("On push to the default branch")
+		expect(inspectionFrequencyOptions("weekly").map((row) => row.label)).toEqual(["Weekly"])
+	})
+	test("the monthly schedule includes the week of the month and the weekday", () => {
 		expect(INSPECTION_FREQUENCY_OPTIONS.filter(({ isDisabled }) => !isDisabled).map(({ label }) => label)).toEqual([
 			"Monthly",
 		])

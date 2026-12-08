@@ -1,4 +1,12 @@
-// the billing routes over the Stripe calls in billing.ts and the store calls in storeBilling.ts
+import { WEB_BILLING_PROVIDER } from "@carlnotes/contracts/enums"
+import { repositoryPriorities } from "@carlnotes/contracts/inspectionRepositoryChoices"
+import { isEnterprisePlan } from "@carlnotes/contracts/plans"
+import { toBillingWireState } from "@carlnotes/contracts/profiles"
+import { prioritizeRepositories, readRepositoryChoices } from "@carlnotes/db/inspectionRepositoryChoices"
+import { appUrl } from "@carlnotes/server/appUrl"
+import { deleteCookie, getCookie, setCookie } from "hono/cookie"
+import { createPrivateInspectionIntent, isValidPrivateInspectionIntent } from "./inspection/privateInspectionIntent"
+// the billing routes over the web billing calls in billing.ts and the store calls in storeBilling.ts
 
 import { isNativePlatform, PLATFORM_HEADER } from "@carlnotes/contracts/clientTelemetry"
 import { checkoutPayload, storeCheckoutPayload, storeSubscriptionSyncPayload } from "@carlnotes/contracts/payloads"
@@ -10,38 +18,96 @@ import { isAllowed } from "./authorization"
 import {
 	createCheckoutSession,
 	createPortalSession,
-	handleStripeWebhook,
+	handleWebBillingWebhook,
 	hasStoreSubscription,
 	loadBillingState,
-	StripeWebhookSignatureError,
+	WebBillingWebhookSignatureError,
 } from "./billing"
 import { type AppEnv, currentUser, toAnalyticsProperties } from "./currentUser"
 import { storeBillingRateLimiter } from "./rateLimit"
 import { handleRevenueCatWebhook, RevenueCatWebhookRejectionError, syncStoreSubscription } from "./storeBilling"
 
-// the billing routes: checkout, the portal, the account page state, the store purchase start and sync, and the Stripe
+// the billing routes: checkout, the portal, the account page state, the store purchase start and sync, and the web billing
 // and RevenueCat webhooks
+import { checkoutOptions } from "./webBillingPrices"
+
+const inspectionCookie = "private-inspection"
 export const billingRoute = new Hono<AppEnv>()
+	.get("/billing/repositories", async (c) => {
+		c.header("Cache-Control", "private, no-store")
+		const ownerId = currentUser(c)
+		if (!ownerId) {
+			return c.json({ error: "unauthorized" }, 401)
+		}
+		return c.json(await readRepositoryChoices(ownerId))
+	})
+	.put("/billing/repositories", zValidator("json", repositoryPriorities), async (c) => {
+		const ownerId = currentUser(c)
+		if (!ownerId) {
+			return c.json({ error: "unauthorized" }, 401)
+		}
+		const saved = await prioritizeRepositories(ownerId, c.req.valid("json"))
+		return saved ? c.json({ saved }) : c.json({ error: "Your repositories changed. Reload and choose again." }, 409)
+	})
+	.get("/inspect-private", async (c) => {
+		c.header("Cache-Control", "private, no-store")
+		const userId = currentUser(c)
+		if (!userId) {
+			return c.redirect("/signup?next=%2Fapi%2Finspect-private")
+		}
+		if (await isAllowed(userId, "inspection:create")) {
+			return c.redirect("/topics?inspect=connected")
+		}
+		setCookie(c, inspectionCookie, createPrivateInspectionIntent(userId), {
+			path: "/api",
+			httpOnly: true,
+			sameSite: "Lax",
+			secure: appUrl().startsWith("https:"),
+			maxAge: 3600,
+		})
+		return c.redirect("/plans#enterprise")
+	})
+	.get("/inspection-return", async (c) => {
+		c.header("Cache-Control", "private, no-store")
+		const userId = currentUser(c)
+		const intent = getCookie(c, inspectionCookie)
+		if (c.req.query("result") !== "success" || !userId || !isValidPrivateInspectionIntent(userId, intent)) {
+			deleteCookie(c, inspectionCookie, { path: "/api" })
+			return c.redirect("/plans")
+		}
+		// Checkout can return before the web billing webhook. Preserve the owner-bound intent until access is confirmed.
+		if (!(await isAllowed(userId, "inspection:create"))) {
+			return c.redirect("/plans?inspection=pending")
+		}
+		deleteCookie(c, inspectionCookie, { path: "/api" })
+		return c.redirect("/topics?inspect=connected")
+	})
+	.get("/billing/offers", (c) => c.json({ offers: checkoutOptions() }))
 	.post("/billing/checkout", zValidator("json", checkoutPayload), async (context) => {
 		// reject a signed-out visitor
 		const user = context.get("user")
 		if (!user) {
 			return context.json({ error: "unauthorized" }, 401)
 		}
-		// a store subscriber changes the plan in the store, so a second subscription through Stripe is rejected
+		// a store subscriber changes the plan in the store, so a second subscription through the web billing provider is rejected
 		if (await hasStoreSubscription(user.id)) {
 			return context.json({ error: "store subscription" }, 409)
 		}
 
-		// open a stripe checkout session for the chosen plan and billing interval and return its url to redirect to
-		const { plan, billingInterval } = context.req.valid("json")
-		const url = await createCheckoutSession(user.id, user.email, plan, billingInterval)
-		// report the checkout the user opened, with the plan they chose, the plan they are on, and Stripe as the provider
+		// open a web billing checkout session for the chosen plan and billing interval and return its url to redirect to
+		const { plan, billingInterval, payer } = context.req.valid("json")
+		const hasIntent =
+			isEnterprisePlan(plan) && isValidPrivateInspectionIntent(user.id, getCookie(context, inspectionCookie))
+		const url = await createCheckoutSession(user.id, user.email, plan, billingInterval, payer, hasIntent)
+		if (!url) {
+			return context.json({ error: "This price is currently unavailable." }, 503)
+		}
+		// report the checkout the user opened, with the plan they chose, the plan they are on, and the billing provider
 		trackEvent("checkout_started", user.id, {
 			...toAnalyticsProperties(context),
 			checkoutPlan: plan,
 			interval: billingInterval,
-			provider: "stripe",
+			provider: WEB_BILLING_PROVIDER,
 		})
 		return context.json({ url })
 	})
@@ -51,7 +117,7 @@ export const billingRoute = new Hono<AppEnv>()
 		if (!userId) {
 			return context.json({ error: "unauthorized" }, 401)
 		}
-		// open the stripe customer portal, or 404 if the user has no active subscription to manage
+		// open the web billing customer portal, or 404 if the user has no active subscription to manage
 		const url = await createPortalSession(userId)
 		return url ? context.json({ url }) : context.json({ error: "no subscription" }, 404)
 	})
@@ -65,14 +131,14 @@ export const billingRoute = new Hono<AppEnv>()
 		// the account page's plan, daily scan usage, card-on-file, and payment status
 		const requestedUserId = context.req.query("userId")
 		if (!requestedUserId || requestedUserId === userId) {
-			return context.json(await loadBillingState(userId))
+			return context.json(toBillingWireState(await loadBillingState(userId)))
 		}
 
 		// only an admin may see another user's billing state, and the 404 hides it from everyone else
 		if (!(await isAllowed(userId, "admin:console"))) {
 			return context.json({ error: "not found" }, 404)
 		}
-		return context.json(await loadBillingState(requestedUserId))
+		return context.json(toBillingWireState(await loadBillingState(requestedUserId)))
 	})
 	.post(
 		"/billing/store/checkout",
@@ -124,7 +190,7 @@ export const billingRoute = new Hono<AppEnv>()
 				reportError(error, "billing", { outcome: "store sync failed" })
 				return context.json({ error: "store sync failed" }, 502)
 			}
-			return context.json(await loadBillingState(userId))
+			return context.json(toBillingWireState(await loadBillingState(userId)))
 		},
 	)
 	.post("/webhooks/revenuecat", async (context) => {
@@ -139,14 +205,14 @@ export const billingRoute = new Hono<AppEnv>()
 		}
 	})
 	.post("/webhooks/stripe", async (context) => {
-		// verify and apply the stripe event from the raw body. a missing or bad signature responds 400, and any other
+		// verify and apply the web billing event from the raw body. a missing or bad signature responds 400, and any other
 		// failure, such as an unset secret or an event that could not be applied, responds 500. both are reported
 		try {
-			await handleStripeWebhook(await context.req.text(), context.req.header("stripe-signature"))
+			await handleWebBillingWebhook(await context.req.text(), context.req.header("stripe-signature"))
 			return context.json({ received: true })
 		} catch (error) {
-			const isRejection = error instanceof StripeWebhookSignatureError
-			return toWebhookFailureResponse(context, { webhookName: "stripe", isRejection, error })
+			const isRejection = error instanceof WebBillingWebhookSignatureError
+			return toWebhookFailureResponse(context, { webhookName: WEB_BILLING_PROVIDER, isRejection, error })
 		}
 	})
 

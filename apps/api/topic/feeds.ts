@@ -12,6 +12,7 @@ import { traceRequestStage } from "@carlnotes/server/monitoringTracing"
 import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, type SQL } from "drizzle-orm"
 import { toProfileIdentity } from "../avatars"
 import { attachTopicFindingFaviconPaths } from "../favicons"
+import { loadPrivateInspectionNames } from "../inspection/inspectionTopicNames"
 import { loadReactionSummaries } from "../social/reactionRows"
 import { loadTopicFeedData } from "./feedData"
 import { filteredTopicFindings, newTopicFindingCount, toTopicFinding } from "./findings"
@@ -161,11 +162,17 @@ export async function buildTopicFeeds(
 
 	// fetch every loaded topic's feed data in one batch keyed by topic id, then build each feed in memory
 	const combinedTopics = [...ownersTopics, ...subscribedTopics, ...homeTopics, ...popularTopics]
-	const topicFeedData = await traceRequestStage("topic_feed.data", () => loadTopicFeedData(combinedTopics, userId))
+	const [topicFeedData, privateNames] = await Promise.all([
+		traceRequestStage("topic_feed.data", () => loadTopicFeedData(combinedTopics, userId)),
+		loadPrivateInspectionNames(ownersTopics),
+	])
 
 	// build each section's feeds from the batched data
 	const toTopicFeeds = (sectionTopics: (typeof topics.$inferSelect)[]): TopicFeed[] =>
-		sectionTopics.map((topic) => buildTopicFeed(topic, userId, includeConsumedResources, topicFeedData))
+		sectionTopics.map((topic) => {
+			const feed = buildTopicFeed(topic, userId, includeConsumedResources, topicFeedData)
+			return { ...feed, name: privateNames.get(topic.id) ?? feed.name }
+		})
 	const [ownerTopicFeeds, subscribedTopicFeeds, homeTopicFeeds, popularTopicFeeds] = traceRequestStage(
 		"topic_feed.assemble",
 		() =>

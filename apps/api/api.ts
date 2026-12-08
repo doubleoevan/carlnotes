@@ -1,3 +1,5 @@
+import { githubAppRoute } from "./inspection/githubAppRoute"
+import { inspectionConnectionRoute } from "./inspection/inspectionConnectionRoute"
 // the JSON endpoints the ui fetches, served under /api by the basePath
 
 import { signupGatePayload } from "@carlnotes/contracts/payloads"
@@ -33,8 +35,8 @@ import { homeRoute } from "./home/homeRoute"
 import { fixPromptRoute } from "./inspection/fixPromptRoute"
 import { inspectionFindingsRoute } from "./inspection/inspectionFindingsRoute"
 import { inspectionReportCardRoute } from "./inspection/inspectionReportCardRoute"
+import { inspectionRepositoryRoute } from "./inspection/inspectionRepositoryRoute"
 import { inspectionsRoute } from "./inspection/inspectionsRoute"
-import { topicRepositoryRoute } from "./inspection/topicRepositoryRoute"
 import { invitesRoute, toInviteTarget } from "./invite/invites"
 import { receivedInvitesRoute } from "./invite/receivedInvites"
 import { userInvitesRoute } from "./invite/userInvites"
@@ -279,9 +281,11 @@ export const apiRoute = new Hono<AppEnv>()
 	.route("/", findingsRoute)
 	// the manual scan route
 	.route("/", scansRoute)
-	// the manual start of an Inspection, its Topic Repository, its Inspection Findings, and their Fix Prompts
+	// the manual start of an Inspection, its Inspection Repository, its Inspection Findings, and their Fix Prompts
+	.route("/", githubAppRoute)
+	.route("/", inspectionConnectionRoute)
 	.route("/", inspectionsRoute)
-	.route("/", topicRepositoryRoute)
+	.route("/", inspectionRepositoryRoute)
 	.route("/", inspectionFindingsRoute)
 	.route("/", inspectionReportCardRoute)
 	.route("/", fixPromptRoute)
@@ -328,7 +332,7 @@ export const apiRoute = new Hono<AppEnv>()
 	.route("/", activityRoute)
 	// the topic attachment routes
 	.route("/", topicAttachmentsRoute)
-	// the billing routes and the stripe webhook
+	// the billing routes and the web billing webhook
 	.route("/", billingRoute)
 	// the avatar routes
 	.route("/", avatarsRoute)

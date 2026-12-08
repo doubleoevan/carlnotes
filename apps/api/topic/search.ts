@@ -4,6 +4,7 @@ import type { TopicSearchRow } from "@carlnotes/contracts/search"
 import { toTopicPath } from "@carlnotes/contracts/seo"
 import { toTopicImageUrlsOrNull } from "@carlnotes/contracts/topicImages"
 import { db } from "@carlnotes/db"
+import { toDiscoverableRepositoryFilter } from "@carlnotes/db/contentFilters"
 import { topics } from "@carlnotes/db/schema/topics"
 import { and, isNotNull, isNull, like, type SQL, sql } from "drizzle-orm"
 import { toContainsLikePattern } from "../likePattern"
@@ -93,7 +94,15 @@ export function toTopicSearchQuery({
 			subscriberCount: topics.subscriberCount,
 		})
 		.from(topics)
-		.where(and(isNameMatch, isKindMatch, isAdmin ? undefined : toTopicViewFilter(userId), topicTagFilter))
+		.where(
+			and(
+				isNameMatch,
+				isKindMatch,
+				isAdmin ? undefined : toTopicViewFilter(userId),
+				topicTagFilter,
+				isInspection ? toDiscoverableRepositoryFilter() : undefined,
+			),
+		)
 		.orderBy(sql`length(${topics.name})`, topics.id)
 		.limit(limit)
 }

@@ -69,11 +69,11 @@ export function TopicPageContent({
 	// an inspection Topic shows its repository and its Inspection Findings in place of its Scans and their Findings
 	const isInspection = isInspectionTopic(topic)
 	// the reads of an inspection Topic's Inspection under way, and one read of the screen once it stops
-	const topicRepository = topic.topicRepository
+	const inspectionRepository = topic.inspectionRepository
 	useInspectionStatusPoll({
 		topicId: topic.id,
 		isTopicPublic: topic.visibility === "public",
-		isRunning: topicRepository?.inspectionStatus === "running",
+		isRunning: inspectionRepository?.inspectionStatus === "running",
 		onPoll: () => onScanned(),
 		isEnabled: isPollEnabled,
 	})
@@ -117,10 +117,10 @@ export function TopicPageContent({
 				{/* the tags under the image, wrapping from the left edge */}
 				<TopicTags tags={topic.tags} />
 				{/* an inspection Topic's repository line over the byline */}
-				{topicRepository && (
+				{inspectionRepository && (
 					<View className="mt-1.5">
 						<InspectionRepositoryLine
-							topicRepository={topicRepository}
+							inspectionRepository={inspectionRepository}
 							elements={INSPECTION_REPOSITORY_LINE_ELEMENTS}
 						/>
 					</View>

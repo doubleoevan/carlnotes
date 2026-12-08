@@ -23,7 +23,7 @@ export const podcastEpisodePageResponse = z.object({
 		roomTeams: true,
 		isTopicOwner: true,
 		inspectionKind: true,
-		topicRepository: true,
+		inspectionRepository: true,
 	}),
 	topicFindings: z.array(topicFinding),
 	canRate: z.boolean(),

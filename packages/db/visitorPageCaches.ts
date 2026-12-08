@@ -179,8 +179,8 @@ function loadTopicPageRows(topicIds: string[]): Promise<TopicPageRow[]> {
 				string[] | null
 			>`(select array_agg(${teamTopics.teamId}) from ${teamTopics} where ${teamTopics.topicId} = ${topics.id})`,
 			podcastEpisodeNumbers: sql<
-				{ season: number; episodeNumber: number }[] | null
-			>`(select json_agg(json_build_object('season', ${podcastEpisodes.season}, 'episodeNumber', ${podcastEpisodes.episodeNumber})) from ${podcastEpisodes} where ${and(eq(podcastEpisodes.topicId, topics.id), isNotNull(podcastEpisodes.season), isNotNull(podcastEpisodes.episodeNumber))})`,
+				{ id: string; season: number; episodeNumber: number }[] | null
+			>`(select json_agg(json_build_object('id', ${podcastEpisodes.id}, 'season', ${podcastEpisodes.season}, 'episodeNumber', ${podcastEpisodes.episodeNumber})) from ${podcastEpisodes} where ${and(eq(podcastEpisodes.topicId, topics.id), isNotNull(podcastEpisodes.season), isNotNull(podcastEpisodes.episodeNumber))})`,
 			topicPosts: sql<
 				{ id: string; authorUserId: string }[] | null
 			>`(select json_agg(json_build_object('id', ${topicPosts.id}, 'authorUserId', ${topicPosts.authorUserId})) from ${topicPosts} where ${and(eq(topicPosts.topicId, topics.id), isNotNull(topicPosts.publishedAt))})`,
@@ -195,7 +195,7 @@ type TopicPageRow = {
 	ownerId: string
 	teamId: string | null
 	sharedTeamIds: string[] | null
-	podcastEpisodeNumbers: { season: number; episodeNumber: number }[] | null
+	podcastEpisodeNumbers: { id: string; season: number; episodeNumber: number }[] | null
 	topicPosts: { id: string; authorUserId: string }[] | null
 }
 
@@ -220,8 +220,14 @@ function toVisitorPagesOfTopic(topicId: string, topicPageRow: TopicPageRow | und
 		...new Set([topicPageRow.ownerId, ...topicPostRows.map((topicPost) => topicPost.authorUserId)]),
 	]
 	const teamIds = [topicPageRow.teamId, ...(topicPageRow.sharedTeamIds ?? [])].filter((teamId) => teamId !== null)
+	// A permission change also invalidates both the ordinary and version-mismatch preview lookups.
+	const previewKeys = [
+		`card-lookup:topic:${topicId}`,
+		...podcastEpisodeNumbers.map(({ id }) => `card-lookup:podcast-episode:${id}`),
+	]
 	const pageKeys = [
 		toVisitorTopicPageKey(topicId),
+		...previewKeys.flatMap((key) => [key, `${key}:recheck`]),
 		...podcastEpisodePageKeys,
 		...topicPostPageKeys,
 		...profileUserIds.map(toVisitorProfilePageKey),

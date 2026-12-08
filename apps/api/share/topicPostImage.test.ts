@@ -25,6 +25,7 @@ const TOPIC_POST_ROW: TopicPostRow = {
 		id: "topic-1",
 		ownerId: "owner-1",
 		visibility: "public",
+		inspectionKind: null,
 		teamId: null,
 		name: "Coffee",
 		imageHash: "topichash",

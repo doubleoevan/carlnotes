@@ -85,7 +85,7 @@ export function AccountPage() {
 				{isOwnView && (
 					<AccordionSection value="settings" title="Settings" icon={Settings} isContentKept>
 						<div className="space-y-6 pt-2 pb-4">
-							<AccountSettings provider={billing?.provider ?? null} />
+							<AccountSettings billing={billing} />
 						</div>
 					</AccordionSection>
 				)}

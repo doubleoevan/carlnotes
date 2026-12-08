@@ -1,0 +1,252 @@
+// Parse only the text returned by the isolated snapshot reader. Never load a module or execute a project tool.
+import { createHash } from "node:crypto"
+import { posix } from "node:path"
+
+type SymbolRange = { name: string; line: number; endLine: number; exported: boolean; kind: string }
+type FileEntry = {
+	path: string
+	hash: string
+	bytes: number
+	lines: number
+	symbols: SymbolRange[]
+	references: string[]
+	unresolved: string[]
+	callers: string[]
+	routes: number[]
+	jobs: number[]
+	queries: number[]
+}
+export type InspectionRepositoryMap = { version: 1; digest: string; files: FileEntry[] }
+
+// An unchanged symbol alone is insufficient. Follow both versions of every edge, including deleted callers.
+// Invalidate the entire package on ambiguous local imports or file changes within its directory tree.
+export function unchangedInspectionFiles(
+	previous: InspectionRepositoryMap,
+	current: InspectionRepositoryMap,
+): Set<string> {
+	const prior = new Map(previous.files.map((file) => [file.path, file]))
+	const next = new Map(current.files.map((file) => [file.path, file]))
+	const neighbors = new Map<string, Set<string>>()
+	const dirty = new Set<string>()
+	for (const file of [...previous.files, ...current.files]) {
+		const edges = neighbors.get(file.path) ?? new Set<string>()
+		for (const other of [...file.references, ...file.callers]) {
+			edges.add(other)
+		}
+		neighbors.set(file.path, edges)
+		if (
+			prior.get(file.path)?.hash !== next.get(file.path)?.hash ||
+			file.unresolved.some((specifier) => specifier.startsWith("."))
+		) {
+			dirty.add(file.path)
+		}
+	}
+	// Changes outside a module (including a shared manifest) require fresh judgments throughout the selection.
+	if ([...dirty].some((path) => !path.includes("/"))) {
+		return new Set()
+	}
+	const modules = new Set([...dirty].map((path) => path.split("/")[0]))
+	for (const path of neighbors.keys()) {
+		if (modules.has(path.split("/")[0])) {
+			dirty.add(path)
+		}
+	}
+	for (const path of dirty) {
+		for (const other of neighbors.get(path) ?? []) {
+			dirty.add(other)
+		}
+	}
+	return new Set([...next.keys()].filter((path) => !dirty.has(path)))
+}
+
+// Unrecognized syntax remains searchable and is explicitly unresolved.
+const declaration =
+	/^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?(class|type|interface|enum|const|let|var|function|def|func|struct|fn|trait)\s+([A-Za-z_$][\w$]*)/
+const importPath = /(?:\bfrom\s*|\bimport\s*(?:\(\s*)?|\brequire\s*\(\s*)["']([^"']+)["']/g
+const extensions = [
+	"",
+	".ts",
+	".tsx",
+	".js",
+	".jsx",
+	".py",
+	".go",
+	".rs",
+	"/index.ts",
+	"/index.tsx",
+	"/index.js",
+	"/__init__.py",
+]
+function digest(data: string): string {
+	return createHash("sha256").update(data).digest("hex")
+}
+
+// Resolve relative paths and CarlNotes workspace imports against the snapshot alone.
+function resolveReference(path: string, specifier: string, paths: Set<string>): string | undefined {
+	const base = specifier.startsWith(".")
+		? posix.join(posix.dirname(path), specifier)
+		: specifier.replace(/^@carlnotes\//, "packages/")
+	if (base.startsWith("../") || base.startsWith("/")) {
+		return
+	}
+	for (const suffix of extensions) {
+		const candidate = base + suffix
+		if (paths.has(candidate)) {
+			return candidate
+		}
+	}
+	return
+}
+
+function declarations(lines: string[]): SymbolRange[] {
+	const found: SymbolRange[] = []
+	for (const [index, line] of lines.entries()) {
+		const match = declaration.exec(line)
+		if (!match?.[1] || !match[2]) {
+			continue
+		}
+		found.push({
+			name: match[2],
+			kind: match[1],
+			line: index + 1,
+			endLine: lines.length,
+			exported: /^\s*(?:export |pub |def |class )/.test(line),
+		})
+	}
+	return found.map((symbol, i) => ({ ...symbol, endLine: (found[i + 1]?.line ?? lines.length + 1) - 1 }))
+}
+
+function parseFile(path: string, source: string, hash: string, paths: Set<string>): FileEntry {
+	const lines = source.split("\n")
+	const references = new Set<string>()
+	const unresolved = new Set<string>()
+	for (const [, specifier] of source.matchAll(importPath)) {
+		if (!specifier) {
+			continue
+		}
+		const target = resolveReference(path, specifier, paths)
+		if (target) {
+			references.add(target)
+		} else {
+			unresolved.add(specifier)
+		}
+	}
+	const locations = (pattern: RegExp): number[] =>
+		lines.flatMap((line, index) => (pattern.test(line) ? [index + 1] : []))
+	return {
+		path,
+		hash,
+		bytes: Buffer.byteLength(source),
+		lines: lines.length,
+		symbols: declarations(lines),
+		references: [...references].sort(),
+		unresolved: [...unresolved].sort(),
+		callers: [],
+		routes: locations(/\.(?:get|post|put|patch|delete|route)\s*\(\s*["'`]/i),
+		jobs: locations(/\b(?:cron|schedule|setInterval|workflow|startChild)\b/i),
+		queries: locations(/\.(?:select|findMany|query|execute|fetchall)\s*\(/),
+	}
+}
+
+/** Reparse changed files and references that a changed path can invalidate. Rebuild reverse edges after deletions. */
+export function buildInspectionMap(
+	snapshotFiles: Map<string, string>,
+	previous?: InspectionRepositoryMap,
+): InspectionRepositoryMap {
+	const names = [...snapshotFiles.keys()].sort()
+	const paths = new Set(names)
+	const existing = new Map(previous?.files.map((file) => [file.path, file]))
+	const samePaths = existing.size === names.length && names.every((path) => existing.has(path))
+	const files = names.map((path) => {
+		const source = snapshotFiles.get(path) ?? ""
+		const hash = digest(source)
+		const saved = existing.get(path)
+		return samePaths && saved?.hash === hash
+			? { ...saved, callers: [] as string[] }
+			: parseFile(path, source, hash, paths)
+	})
+
+	// Both the manifest and the adjacency lists are deterministic across archive order.
+	const byPath = new Map(files.map((file) => [file.path, file]))
+	for (const file of files) {
+		for (const target of file.references) {
+			byPath.get(target)?.callers.push(file.path)
+		}
+	}
+	return { version: 1, digest: digest(JSON.stringify(files.map((file) => [file.path, file.hash]))), files }
+}
+
+/** Provide a stable, compact first page. Page IDs are valid only within this pinned snapshot. */
+// Point to modules in the stable prefix. Detailed pages require a path within a module.
+export function inspectionDirectory(map: InspectionRepositoryMap): string {
+	if (map.files.length < 50) {
+		return inspectionMapPage(map, 0, 8192)
+	}
+	const groups = new Map<string, { first: number; count: number; routes: number; queries: number; jobs: number }>()
+	for (const [index, file] of map.files.entries()) {
+		const parts = file.path.split("/")
+		const path = parts.length > 2 ? `${parts.slice(0, 2).join("/")}/` : parts.length > 1 ? `${parts[0]}/` : "./"
+		const entry = groups.get(path) ?? { first: index, count: 0, routes: 0, queries: 0, jobs: 0 }
+		entry.count++
+		entry.routes += file.routes.length
+		entry.queries += file.queries.length
+		entry.jobs += file.jobs.length
+		groups.set(path, entry)
+	}
+	const rows: string[] = []
+	let bytes = 0
+	for (const [path, entry] of groups) {
+		const row = JSON.stringify({ path, ...entry })
+		bytes += Buffer.byteLength(row) + 1
+		if (bytes > 12000) {
+			rows.push(JSON.stringify({ truncated: true }))
+			break
+		}
+		rows.push(row)
+	}
+	return rows.join("\n")
+}
+
+export function readModuleIndex(map: InspectionRepositoryMap, prefix: string, start: number): string {
+	const root = prefix === "./"
+	const files = map.files.filter((file) => (root ? !file.path.includes("/") : file.path.startsWith(prefix)))
+	if (!files.length || start >= files.length) {
+		return "No entries. Check the exact path with listFolder."
+	}
+	return inspectionMapPage({ ...map, files }, start, 6000)
+}
+
+export function inspectionMapPage(map: InspectionRepositoryMap, start = 0, maxBytes = 32000): string {
+	const rows: string[] = []
+	let bytes = 0
+	for (let index = start; index < map.files.length; index++) {
+		const file = map.files[index]
+		if (!file) {
+			break
+		}
+		const line = JSON.stringify({
+			id: index,
+			path: file.path,
+			lines: file.lines,
+			decl: file.symbols
+				.filter((s) => s.exported)
+				.slice(0, 12)
+				.map((s) => [s.name, s.line]),
+			routes: file.routes.slice(0, 6),
+			jobs: file.jobs.slice(0, 6),
+			queries: file.queries.slice(0, 6),
+			callers: file.callers.slice(0, 3),
+			uses: file.references.slice(0, 3),
+		})
+		if (bytes + Buffer.byteLength(line) + 64 > maxBytes) {
+			if (!rows.length) {
+				rows.push(JSON.stringify({ id: index, path: file.path.slice(0, 1000), truncated: true }))
+			}
+			rows.push(JSON.stringify({ next: rows.length === 1 && bytes === 0 ? index + 1 : index }))
+			break
+		}
+		rows.push(line)
+		bytes += Buffer.byteLength(line) + 1
+	}
+	return rows.join("\n")
+}

@@ -86,12 +86,13 @@ function InspectionClipboardCard({
 }) {
 	// the schedule's line, and the workspaces section, which an api older than the field leaves out
 	const scheduleLabel = toInspectionScheduleLabel({
+		cadence: topic.inspectionRepository?.cadence,
 		inspectionKind,
 		scheduledTime: topic.scheduledTime,
 		scheduledDayOfWeek: topic.scheduledDayOfWeek,
-		scheduledWeekOfMonth: topic.topicRepository?.scheduledWeekOfMonth,
+		scheduledWeekOfMonth: topic.inspectionRepository?.scheduledWeekOfMonth,
 	})
-	const workspaces = toClipboardWorkspaces(topic.topicRepository)
+	const workspaces = toClipboardWorkspaces(topic.inspectionRepository)
 	// the sections as a keyed list, because the dashed lines go between the items of a list and not a fragment's
 	const clipboard = [
 		scheduleLabel && (

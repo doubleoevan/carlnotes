@@ -1,3 +1,4 @@
+import { pinnedModulePaths } from "@carlnotes/db/inspectionMetadata"
 // a podcast episode in the shape the player shows, with its chapters, its film, and the user's progress, and in the
 // shape a table row shows, with its chapter count, limited to what the user may listen to
 
@@ -101,13 +102,19 @@ export async function loadPodcastEpisodes({
 
 	// every podcast episode's chapters in their order, the user's progress through each episode, its film, and the
 	// workspaces its Inspection read
-	const [chapterRowsByPodcastEpisodeId, podcastEpisodeListenRows, topicVideos, modulePathsByPodcastEpisodeId] =
-		await Promise.all([
-			loadChapterRows(podcastEpisodeIds),
-			loadPodcastEpisodeListenRows(userId, podcastEpisodeIds),
-			loadedTopicVideos ?? loadTopicVideos(podcastEpisodeIds),
-			loadInspectionModulePaths(podcastEpisodeRowTopics),
-		])
+	const [
+		chapterRowsByPodcastEpisodeId,
+		podcastEpisodeListenRows,
+		topicVideos,
+		modulePathsByPodcastEpisodeId,
+		privateDetails,
+	] = await Promise.all([
+		loadChapterRows(podcastEpisodeIds),
+		loadPodcastEpisodeListenRows(userId, podcastEpisodeIds),
+		loadedTopicVideos ?? loadTopicVideos(podcastEpisodeIds),
+		loadInspectionModulePaths(podcastEpisodeRowTopics),
+		loadPrivateDetails(userId, podcastEpisodeRowTopics),
+	])
 
 	// build each podcast episode from its own chapters, listen row, and film
 	const { readyTopicVideos, videoRenderingPodcastEpisodeIds } = topicVideos
@@ -116,7 +123,7 @@ export async function loadPodcastEpisodes({
 	)
 	return podcastEpisodeRowTopics.map(({ podcastEpisodeRow, topic }) =>
 		toPodcastEpisode({
-			podcastEpisodeRow,
+			podcastEpisodeRow: { ...podcastEpisodeRow, ...privateDetails.get(podcastEpisodeRow.id) },
 			topic,
 			podcastEpisodeChapterRows: chapterRowsByPodcastEpisodeId.get(podcastEpisodeRow.id),
 			podcastEpisodeListenRow: listenRowByPodcastEpisodeId.get(podcastEpisodeRow.id),
@@ -329,10 +336,10 @@ export function loadInspectionModulePaths(
 	return memoizeRowsById("inspection-module-paths", inspectionPodcastEpisodeIds, async (missingIds) => {
 		// the picked workspaces of the Inspections behind the podcast episodes that no earlier read in the request read
 		const modulePathRows = await db
-			.select({ podcastEpisodeId: podcastEpisodes.id, modulePaths: inspections.modulePaths })
+			.select({ podcastEpisodeId: podcastEpisodes.id, modulePaths: pinnedModulePaths })
 			.from(podcastEpisodes)
 			.innerJoin(inspections, eq(inspections.id, podcastEpisodes.inspectionId))
-			.where(and(inArray(podcastEpisodes.id, missingIds), isNotNull(inspections.modulePaths)))
+			.where(and(inArray(podcastEpisodes.id, missingIds), isNotNull(pinnedModulePaths)))
 		return new Map(
 			modulePathRows.flatMap(({ podcastEpisodeId, modulePaths }) =>
 				modulePaths ? [[podcastEpisodeId, modulePaths]] : [],
@@ -374,4 +381,32 @@ export function toTopicVideo(
 		captionsUrl: `/api/episodes/${podcastEpisodeId}/captions.vtt`,
 		posterUrl: imageHash ? toTopicVideoPosterUrl(podcastEpisodeId, imageHash) : null,
 	}
+}
+
+/** Read protected metadata only for signed-in readers after Topic access has been established. */
+async function loadPrivateDetails(
+	userId: string | null | undefined,
+	rows: PodcastEpisodeRowTopic[],
+): Promise<Map<string, { title: string; description: string | null }>> {
+	const ids = rows
+		.filter(({ topic, podcastEpisodeRow }) => topic.visibility === "private" && podcastEpisodeRow.kind === "inspection")
+		.map(({ podcastEpisodeRow }) => podcastEpisodeRow.id)
+	if (!userId || !ids.length) {
+		return new Map()
+	}
+	const details = await db
+		.select({
+			id: podcastEpisodes.id,
+			title: podcastEpisodes.privateInspectionTitle,
+			description: podcastEpisodes.privateInspectionDescription,
+		})
+		.from(podcastEpisodes)
+		.where(inArray(podcastEpisodes.id, ids))
+	const result = new Map<string, { title: string; description: string | null }>()
+	for (const { id, title, description } of details) {
+		if (title) {
+			result.set(id, { title, description })
+		}
+	}
+	return result
 }

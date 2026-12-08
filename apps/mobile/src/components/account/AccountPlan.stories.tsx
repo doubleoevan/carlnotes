@@ -1,3 +1,4 @@
+import { WEB_BILLING_PROVIDER } from "@carlnotes/contracts/enums"
 import { ACCOUNT_BUDGET_STORY_BILLING } from "@carlnotes/core/lib/accountBudgetStoryFixtures"
 import { setStoreOffering } from "@carlnotes/core/stores/purchaseOffersStore"
 import type { Meta, StoryObj } from "@storybook/react-native"
@@ -8,7 +9,7 @@ import { PlanButton } from "./AccountPlan"
 const FULL_STORE_OFFERING = { storeProvider: "app_store", storefrontCountryCode: "USA", hasFullOffering: true } as const
 
 // Account's plan button: a free user's Upgrade where the store sells, nothing where it does not, and Manage plan for a
-// store or a Stripe subscriber
+// store or a web subscriber
 const meta: Meta<typeof PlanButton> = {
 	title: "Account/PlanButton",
 	component: PlanButton,
@@ -44,14 +45,14 @@ export const StoreSubscriberManagePlan: Story = {
 		},
 	},
 }
-export const StripeSubscriberBilledOnWeb: Story = {
+export const WebSubscriber: Story = {
 	args: {
 		billing: {
 			...ACCOUNT_BUDGET_STORY_BILLING,
 			plan: "premium",
 			status: "active",
 			hasPaymentMethod: true,
-			provider: "stripe",
+			provider: WEB_BILLING_PROVIDER,
 			isOverageBillable: true,
 		},
 	},
@@ -64,7 +65,7 @@ export const EnterpriseBilledOnWeb: Story = {
 			plan: "enterprise",
 			status: "active",
 			hasPaymentMethod: true,
-			provider: "stripe",
+			provider: WEB_BILLING_PROVIDER,
 			isOverageBillable: true,
 		},
 	},

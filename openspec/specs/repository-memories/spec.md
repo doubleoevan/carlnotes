@@ -1,0 +1,69 @@
+# repository-memories Specification
+
+## Purpose
+Let members correct what Carl learns about a codebase without crossing account, team or publication boundaries.
+
+## Requirements
+
+### Requirement: Repository facts respect ownership
+
+An account or team SHALL have its own repository memory pool per GitHub repository ID. Each fact SHALL hold one sentence, a file and symbol or heading, learned SHA, origin and one tag. Product evidence SHALL come from README, docs, routes or UI copy. Inspection Findings remain separate.
+
+#### Scenario: Shared evidence
+
+- **WHEN** two permitted kinds inspect the same repository for the same team
+- **THEN** show the same allowed facts in each Journal, filterable by Performance, Security, Tech Stack or Product
+
+#### Scenario: Same public repository
+
+- **WHEN** another account or team inspects it
+- **THEN** expose none of the first pool’s facts, corrections or votes
+
+#### Scenario: Ownership changes
+
+- **WHEN** a Topic moves between teams
+- **THEN** resolve the new ownership boundary without copying the former pool
+
+### Requirement: The audience limits every use
+
+Active non-Security facts SHALL feed all authorized kinds’ reads and scripts. Security evidence SHALL reach only authorized Security reads and private Security scripts. Every Journal SHALL require Topic access and source permission.
+
+#### Scenario: Security canary
+
+- **WHEN** a Security fact has a unique marker
+- **THEN** exclude it from all other kinds, public pages, public Security playback, film frames, prompts for public outputs and cached copies
+
+#### Scenario: Private source
+
+- **WHEN** a public Topic shares a pool with restricted evidence
+- **THEN** withhold that evidence and its derivatives from wider audiences
+
+### Requirement: Members correct the shared claim
+
+A member SHALL be able to thumb a visible claim up or down with an optional description. Up prioritizes active evidence. Down rejects it throughout the pool, invalidates cached uses and supplies the correction separately to the next eligible read.
+
+#### Scenario: Down with description
+
+- **WHEN** a member rejects a claim from a second Topic
+- **THEN** exclude equivalent claims immediately, repair linked notes before reuse and never present the rejected claim as evidence
+
+#### Scenario: Changed fact
+
+- **WHEN** a later commit disproves a claim
+- **THEN** mark it outdated with date and SHA and exclude it from active inputs
+
+### Requirement: Inspection and codebase checklists share one Binder
+
+The Binder SHALL open on Inspection checklist and count only its notes beside the Audit log as “1 note” or “N notes”. Codebase checklist SHALL read authorized repository facts separately.
+
+#### Scenario: Filter the Codebase checklist
+
+- **WHEN** the reader opens Codebase checklist
+- **THEN** check Performance, Product, Tech Stack and Security by default, with no All option and no subject names beside Filter
+- **AND** show authorized facts matching any checked subject, filtering before pagination
+- **AND** keep inspection notes in Inspection checklist even when the repository has no matching facts
+
+#### Scenario: Binder independence
+
+- **WHEN** a member corrects a Binder field note or rates an issue
+- **THEN** preserve existing feedback on that Topic alone and never migrate or pool it

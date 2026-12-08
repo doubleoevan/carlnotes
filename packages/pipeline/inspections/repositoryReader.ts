@@ -77,6 +77,12 @@ export class RepositoryReadError extends Error {
 
 // the reads every repository reader serves
 export type RepositoryReader = {
+	installedRepositoryId?: number
+	compareCommits?(
+		repository: RepositoryName,
+		base: string,
+		head: string,
+	): Promise<{ isAncestor: boolean; commitCount: number }>
 	// the repository's metadata by a url on github.com, following a rename's redirect
 	readRepository(url: string): Promise<RepositoryMetadata>
 	// the repository's metadata by GitHub's repository id, which a rename or a transfer keeps

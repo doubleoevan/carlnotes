@@ -11,7 +11,14 @@ const TOPIC_EDITOR_CHOICE_COPY = {
 
 // each app's frame, the row the choices share, and the buttons
 export type TopicEditorChoiceElements = {
-	Frame: ComponentType<{ title: string; description: string; onClose: () => void; children: ReactNode }>
+	Frame: ComponentType<{
+		title: string
+		description: string
+		wordIntervalMs?: number
+		initialDelayMs?: number
+		onClose: () => void
+		children: ReactNode
+	}>
 	ChoiceRow: ComponentType<{ children: ReactNode }>
 	FormButton: ComponentType<{ label: string; onPress: () => void }>
 	ChatButton: ComponentType<{ label: string; onPress: () => void }>
@@ -41,7 +48,13 @@ export function TopicEditorChoice({
 }) {
 	const copy = isEditingTopic ? TOPIC_EDITOR_CHOICE_COPY.edit : TOPIC_EDITOR_CHOICE_COPY.new
 	return (
-		<Frame title={copy.title} description={copy.description} onClose={onClose}>
+		<Frame
+			title={copy.title}
+			description={copy.description}
+			wordIntervalMs={isEditingTopic ? undefined : 375}
+			initialDelayMs={isEditingTopic ? undefined : 400}
+			onClose={onClose}
+		>
 			{/* the inspection choice, the form, and Carl share one row, Carl last */}
 			<ChoiceRow>
 				{!isEditingTopic && onChooseInspection && (

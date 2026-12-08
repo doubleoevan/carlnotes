@@ -6,7 +6,7 @@ import * as authorization from "@carlnotes/db/authorization"
 import { restoreConnectionPool, stubConnectionPool, toTableRow } from "@carlnotes/db/connectionPoolStub"
 import * as dailySpendCutoffs from "@carlnotes/db/dailySpendCutoffs"
 import * as inspectionEstimates from "@carlnotes/db/inspectionEstimates"
-import { topicRepositories } from "@carlnotes/db/schema/inspections"
+import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
 import * as statusReadCaches from "@carlnotes/db/statusReadCaches"
 import * as spendReservations from "@carlnotes/models/spendReservations"
 import { quietErrorReports } from "@carlnotes/server/monitoringTestFixtures"
@@ -34,7 +34,8 @@ type StubInspectionRow = {
 	isPassStoppedAtBudget: boolean
 }
 
-// the Topic Repository's pause and module paths, and the Inspection rows, which each test sets
+// the Inspection Repository's pause and module paths, and the Inspection rows, which each test sets
+let readBaseline: { commitSha: string } | null
 let pausedAt: string | null
 let topicModulePaths: string[] | null
 let inspectionRows: StubInspectionRow[]
@@ -71,10 +72,10 @@ function toSucceededRow(overrides: Partial<StubInspectionRow> = {}): StubInspect
 
 // the rows the stubbed pool returns for each query the start sends, and the inserts and updates it applies
 function toQueryRows({ text, values }: { text: string; values: unknown[] }): unknown[] {
-	// the Topic Repository
+	// the Inspection Repository
 	if (text.startsWith("select") && text.includes('from "topic_repositories"')) {
 		return [
-			toTableRow(topicRepositories, {
+			toTableRow(inspectionRepositories, {
 				topicId: TOPIC_ID,
 				ownerId: OWNER_ID,
 				inspectionKind: "performance",
@@ -84,6 +85,7 @@ function toQueryRows({ text, values }: { text: string; values: unknown[] }): unk
 				defaultBranch: "main",
 				repositoryVisibility: "public",
 				modulePaths: topicModulePaths,
+				readBaseline,
 				inspectableBytes: 2_900_000,
 				pausedAt,
 				pauseReason: pausedAt ? "archived" : null,
@@ -91,6 +93,12 @@ function toQueryRows({ text, values }: { text: string; values: unknown[] }): unk
 		]
 	}
 
+	// The reservation rechecks the running row's pinned payer after insertion.
+	if (text.startsWith('select "owner_id", "inspection_payer"') && text.includes('from "inspections"')) {
+		return inspectionRows
+			.filter((row) => row.id === values[0])
+			.map((row) => [row.ownerId, "platform", null, null, null, row.status])
+	}
 	// the Inspection under way, and the last succeeded Inspection
 	if (text.startsWith("select") && text.includes('from "inspections"')) {
 		const status = values.includes("succeeded") ? "succeeded" : "running"
@@ -120,7 +128,7 @@ function toQueryRows({ text, values }: { text: string; values: unknown[] }): unk
 }
 
 // the insert's row, which the one-running index turns into nothing while an Inspection is under way. its values are
-// the id, the Topic, the kind, the trigger, the status, the module paths, the visibility, the GitHub owner, the owner,
+// the id, the Topic, the kind, the trigger, the status, the payer, the estimate, the public and private module paths, the visibility, the GitHub owner, the owner,
 // and who started it
 function insertStubRow(values: unknown[]): unknown[] {
 	// an Inspection under way
@@ -129,7 +137,9 @@ function insertStubRow(values: unknown[]): unknown[] {
 	}
 
 	// the new running row
-	const [id, , , , , , , , ownerId, startedByUserId] = values.map((value) => (value === null ? null : String(value)))
+	const [id, , , , , , , , , , , ownerId, startedByUserId] = values.map((value) =>
+		value === null ? null : String(value),
+	)
 	inspectionRows.push({
 		...toSucceededRow(),
 		id: String(id),
@@ -142,6 +152,7 @@ function insertStubRow(values: unknown[]): unknown[] {
 
 // the stubbed pool, and spies that let every start through
 beforeEach(() => {
+	readBaseline = null
 	pausedAt = null
 	topicModulePaths = null
 	inspectionRows = []
@@ -184,7 +195,7 @@ function expectNothingWritten(): void {
 	expect(workflowSpy).not.toHaveBeenCalled()
 }
 
-test("a start writes the running row, reserves the lower of 52,500 cents and what is left, and starts the workflow", async () => {
+test("a start writes the running row, reserves the lower of 53,000 cents and what is left, and starts the workflow", async () => {
 	// the whole 11,500 cents left reserves all of it
 	const startResult = await startManual()
 	expect(startResult.status).toBe("started")
@@ -204,7 +215,7 @@ test("a start writes the running row, reserves the lower of 52,500 cents and wha
 })
 
 test("each refusal writes no row and reserves nothing", async () => {
-	// a plan without inspections, and a paused Topic Repository
+	// a plan without inspections, and a paused Inspection Repository
 	planSpy.mockResolvedValue(false)
 	expect(await startManual()).toEqual({ status: "refused", refusal: "planWithoutInspections" })
 	planSpy.mockResolvedValue(true)
@@ -219,11 +230,18 @@ test("each refusal writes no row and reserves nothing", async () => {
 	unreservedSpy.mockResolvedValue(100)
 	expect(await startManual()).toEqual({ status: "refused", refusal: "paused" })
 
-	// 2350 cents left is 650 cents short of the 3,000 cents a start needs above the 2400 cent estimate: the 1,000 cent
+	// 2350 cents left is 1150 cents short of the 3,500 cents a start needs above the 2400 cent estimate: the 1,500 cent
 	// architecture and recheck limit, the 1,500 cent recording, and the 500 cent minimum estimate
 	cutoffSpy.mockResolvedValue("allowed")
 	unreservedSpy.mockResolvedValue(2350)
-	expect(await startManual()).toEqual({ status: "refused", refusal: "short", shortCents: 650 })
+	expect(await startManual()).toEqual({ status: "refused", refusal: "short", shortCents: 1150 })
+	expectNothingWritten()
+})
+
+test("a manual start with a baseline cannot bypass confirmation by omitting the quote", async () => {
+	// The owner must see the current price before a full or incremental read.
+	readBaseline = { commitSha: "older" }
+	expect(await startManual()).toEqual({ status: "previewRequired" })
 	expectNothingWritten()
 })
 
@@ -257,7 +275,7 @@ test("a scheduled start asks no cutoff and still meets the start gate", async ()
 	expect(await startInspection({ topicId: TOPIC_ID, trigger: "scheduled", startedByUserId: null })).toEqual({
 		status: "refused",
 		refusal: "short",
-		shortCents: 2000,
+		shortCents: 2500,
 	})
 	expectNothingWritten()
 })
@@ -317,7 +335,7 @@ test("a rejected reservation fails the row and is refused as short", async () =>
 	// another paid action reserved first, leaving 2000 cents
 	reserveSpy.mockResolvedValue("rejected")
 	unreservedSpy.mockResolvedValueOnce(11_500).mockResolvedValueOnce(11_500).mockResolvedValue(2000)
-	expect(await startManual()).toEqual({ status: "refused", refusal: "short", shortCents: 1000 })
+	expect(await startManual()).toEqual({ status: "refused", refusal: "short", shortCents: 1500 })
 	expect(inspectionRows).toMatchObject([{ status: "failed", failureReason: "reservationRejected" }])
 	expect(workflowSpy).not.toHaveBeenCalled()
 })
@@ -374,6 +392,6 @@ test("a member's manual start bills the owner", async () => {
 	await startManual("member-1")
 	expect(inspectionRows).toMatchObject([{ ownerId: OWNER_ID, startedByUserId: "member-1", status: "running" }])
 	expect(reserveSpy).toHaveBeenCalledWith(expect.objectContaining({ userId: OWNER_ID }))
-	expect(planSpy).toHaveBeenCalledWith(OWNER_ID)
+	expect(planSpy).toHaveBeenCalledWith(OWNER_ID, "execution", 42)
 	expect(cutoffSpy).toHaveBeenCalledWith(OWNER_ID, "manualInspections")
 })

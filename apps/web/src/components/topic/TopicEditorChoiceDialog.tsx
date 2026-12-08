@@ -75,12 +75,14 @@ export function TopicEditorChoiceDialog({
 // in the Brews News recap's note style and written out a word at a time as the recap is, sits above the buttons, which share one row above a phone's width, the inspection button at the left. on a phone
 // each button has its own row, and the inspection button shows its full name
 const TOPIC_EDITOR_CHOICE_ELEMENTS: TopicEditorChoiceElements = {
-	Frame: ({ title, description, onClose, children }) => (
+	Frame: ({ title, description, wordIntervalMs, initialDelayMs, onClose, children }) => (
 		<Dialog open onOpenChange={(isOpen) => !isOpen && onClose()}>
 			<DialogContent className="sm:max-w-lg">
 				<DialogTitle>{title}</DialogTitle>
 				<DialogDescription className={cn("text-foreground text-base antialiased", NOTE_TEXT_CLASS)}>
-					<WordByWordText isInline>{description}</WordByWordText>
+					<WordByWordText isInline wordIntervalMs={wordIntervalMs} initialDelayMs={initialDelayMs}>
+						{description}
+					</WordByWordText>
 				</DialogDescription>
 				{children}
 			</DialogContent>

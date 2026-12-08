@@ -20,7 +20,7 @@ import { and, count, desc, eq, gte, isNotNull, max, sql } from "drizzle-orm"
 import { loadOwnedTopics } from "./activityTopics"
 import { isAdminRole, userBudgetCents } from "./authorization"
 import { withAvatarVersion } from "./avatars"
-import { readStripeTotalRevenueCents } from "./billing"
+import { readWebBillingTotalRevenueCents } from "./billing"
 import { loadTeamSummaries, toSpendByTeamId } from "./team/helpers"
 import { startOfUtcMonth } from "./topic/quotas"
 import { isActiveNonOwnerTopicSubscription } from "./topic/subscriberCounts"
@@ -309,15 +309,17 @@ export async function loadAdminTeams(): Promise<AdminTeamRow[]> {
 }
 
 /**
- * The totals summary from the already-loaded user rows, plus the web's Stripe net revenue and the derived contribution.
+ * The totals summary from the already-loaded user rows, plus net web revenue and the derived contribution.
  */
 export async function loadAdminTotals(userRows: AdminUserRow[]): Promise<AdminTotals> {
 	// sum the per-user attributed storage and observed variable cost across the platform
 	const attributedBytes = userRows.reduce((sum, userRow) => sum + userRow.attributedBytes, 0)
 	const monthVariableCostCents = userRows.reduce((sum, userRow) => sum + (userRow.monthVariableCostCents ?? 0), 0)
 
-	// pull Stripe's netted revenue for the month and derive the contribution, minus an optional flat fixed-cost constant
-	const netRevenueCents = await readStripeTotalRevenueCents(Math.floor(startOfUtcMonth(new Date()).getTime() / 1000))
+	// pull the web billing provider's netted revenue for the month and derive the contribution, minus an optional flat fixed-cost constant
+	const netRevenueCents = await readWebBillingTotalRevenueCents(
+		Math.floor(startOfUtcMonth(new Date()).getTime() / 1000),
+	)
 	const fixedMonthlyCostCents = toPositiveInteger(Bun.env.FIXED_MONTHLY_COST_CENTS, 0)
 
 	return {

@@ -29,6 +29,7 @@ import {
 	readSymbolLines,
 	type SymbolLines,
 } from "./inspectionFindingFingerprint"
+import { guidanceEvidence } from "./inspectionGuidance"
 import type { RepositoryTreeEntry } from "./repositoryReader"
 import { sendSchemaLockedInspectionCall } from "./schemaLockedInspectionCall"
 import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
@@ -46,6 +47,8 @@ const recheckOutput = z.strictObject({
 // a stored finding as the recheck reads it
 export type RecheckableInspectionFinding = {
 	id: string
+	fixGuidance?: string | null
+	evidenceDigest?: string | null
 	fingerprint: string
 	status: InspectionFindingStatus
 	// where the finding is, what it is, the mechanism the recheck looks for, and the severity and hot path flag it checks
@@ -62,6 +65,7 @@ export type RecheckableInspectionFinding = {
 
 // what the rechecks read: the commit's snapshot and tree, the Topic's stored findings, and the checkpoint
 export type RecheckInspectionFindingsOptions = {
+	unchangedFiles?: ReadonlySet<string>
 	signal?: AbortSignal
 	reservedCents: number
 	inspectionKind: InspectionKind
@@ -77,6 +81,7 @@ export type RecheckInspectionFindingsOptions = {
  * id, those of an earlier attempt among them. At the limit the calls stop, and the findings left keep their status.
  */
 export async function recheckInspectionFindings({
+	unchangedFiles,
 	inspectionKind,
 	litellmApiKey,
 	snapshotFiles,
@@ -116,15 +121,16 @@ export async function recheckInspectionFindings({
 	let hasUnsavedResult = false
 	for (const finding of findings) {
 		signal?.throwIfAborted()
-		// a gone file, or a file with no line that names the symbol, is absent with no call
 		const fileText = snapshotFiles.get(finding.filePath)
-		if (!treePaths.has(finding.filePath) || (fileText !== undefined && !holdsFindingSymbol(fileText, finding))) {
-			rechecks = toRechecksWithResult(rechecks, finding.id, { mechanismStatus: "absent", isCut: false })
+		const result = verifyStoredEvidence(finding, fileText, treePaths, snapshotFiles, unchangedFiles)
+		if (result === "possiblyMoved") {
+			continue
+		}
+		if (result) {
+			rechecks = toRechecksWithResult(rechecks, finding.id, result)
 			hasUnsavedResult = true
 			continue
 		}
-
-		// a file the snapshot does not hold is not rechecked, and no call is made at the limit
 		if (fileText === undefined || rechecks.spentDollars >= rechecks.limitDollars) {
 			continue
 		}
@@ -178,6 +184,8 @@ export function loadRecheckableInspectionFindings(topicId: string): Promise<Rech
 			mechanism: inspectionFindings.mechanism,
 			severity: inspectionFindings.severity,
 			isOnHotPath: inspectionFindings.isOnHotPath,
+			fixGuidance: inspectionFindings.fixGuidance,
+			evidenceDigest: inspectionFindings.evidenceDigest,
 		})
 		.from(inspectionFindings)
 		.where(and(eq(inspectionFindings.topicId, topicId), inArray(inspectionFindings.status, [...RECHECKED_STATUSES])))
@@ -221,6 +229,21 @@ export async function buildFindingRecheckPrompt({
 	return { prompt, name, registryPrompt }
 }
 
+/** A skipped judgment, even on unchanged code, cannot advance a successful read baseline. */
+export async function hasCompleteRechecks(options: RecheckInspectionFindingsOptions): Promise<boolean> {
+	const checkpoint = await options.checkpointStore.read()
+	if (checkpoint?.pass.ending?.status !== "finished") {
+		return false
+	}
+	const { storedFindings } = options
+	const reports = checkpoint.pass.findings
+	const results = checkpoint.rechecks?.results ?? {}
+	if (toRecheckedFindings({ storedFindings, reports, results }).length) {
+		return false
+	}
+	return !Object.values(results).some((row) => row.isCut)
+}
+
 // the stored findings the pass did not report, in a status a recheck can change, that have no stored result, fixed
 // unverified ones first
 function toRecheckedFindings({
@@ -244,6 +267,43 @@ function toRecheckedFindings({
 	const isFixedUnverified = (finding: RecheckableInspectionFinding): number =>
 		finding.status === "fixedUnverified" ? 0 : 1
 	return rechecked.toSorted((a, b) => isFixedUnverified(a) - isFixedUnverified(b))
+}
+
+function verifyStoredEvidence(
+	finding: RecheckableInspectionFinding,
+	fileText: string | undefined,
+	treePaths: Set<string>,
+	snapshotFiles: Map<string, string>,
+	unchangedFiles?: ReadonlySet<string>,
+): InspectionRecheckResult | "possiblyMoved" | undefined {
+	if (!treePaths.has(finding.filePath) || (fileText !== undefined && !holdsFindingSymbol(fileText, finding))) {
+		// A matching name elsewhere can be a move or an unrelated namesake. Neither proves a fix.
+		if (finding.symbolName === MODULE_SYMBOL_NAME) {
+			return "possiblyMoved"
+		}
+		for (const text of snapshotFiles.values()) {
+			if (holdsFindingSymbol(text, finding)) {
+				return "possiblyMoved"
+			}
+		}
+		return { mechanismStatus: "absent", isCut: false }
+	}
+	// Compare every retained issue with the pinned implementation. Manual fix claims always get a fresh judgment.
+	if (fileText !== undefined && hasUnchangedEvidence(finding, snapshotFiles, unchangedFiles)) {
+		return { mechanismStatus: "present", isCut: false, severity: finding.severity, isOnHotPath: finding.isOnHotPath }
+	}
+}
+function hasUnchangedEvidence(
+	finding: RecheckableInspectionFinding,
+	snapshotFiles: Map<string, string>,
+	unchangedFiles?: ReadonlySet<string>,
+): boolean {
+	return Boolean(
+		unchangedFiles?.has(finding.filePath) &&
+			finding.status !== "fixedUnverified" &&
+			finding.fixGuidance &&
+			finding.evidenceDigest === guidanceEvidence(snapshotFiles, finding).digest,
+	)
 }
 
 // check whether a file still names a finding's symbol. a top-level finding always goes to the call

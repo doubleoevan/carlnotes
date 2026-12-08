@@ -1,6 +1,8 @@
 import { authClient } from "@carlnotes/client/authClient"
 import { sendDeleteAccount } from "@carlnotes/client/profileClient"
 import type { BillingProvider } from "@carlnotes/contracts/plans"
+import { isEnterprisePlan } from "@carlnotes/contracts/plans"
+import type { BillingState } from "@carlnotes/contracts/profiles"
 import { STORE_MANAGEMENT_URLS } from "@carlnotes/contracts/storeBilling"
 import {
 	EmailSection,
@@ -23,12 +25,17 @@ import { Button } from "@/components/primitives/button"
 import { CARD_CLASS } from "@/lib/styleClasses"
 import { ACCOUNT_FIELD_ELEMENTS, PROFILE_FIELD_ELEMENTS, USER_BLOCKS_ELEMENTS } from "./AccountFields"
 import { AiAgentAccountSection } from "./AiAgentAccountSection"
+import { InspectionProviderSettings } from "./InspectionProviderSettings"
+import { RepositoryPriorities } from "./RepositoryPriorities"
 
 /**
  * The settings sections on the account page: profile, email, password, invitations, notifications, blocked people, and
  * closing the account, which names the store for a plan bought in the app.
  */
-export function AccountSettings({ provider }: { provider: BillingProvider | null }) {
+export function AccountSettings({ billing }: { billing: BillingState | undefined }) {
+	// Only the signed-in owner can manage repository access and provider credentials.
+	const { data: session } = authClient().useSession()
+	const ownerId = billing && isEnterprisePlan(billing.plan) ? session?.user.id : undefined
 	return (
 		<>
 			<ProfileSection />
@@ -41,8 +48,12 @@ export function AccountSettings({ provider }: { provider: BillingProvider | null
 				<UserBlocksSection elements={USER_BLOCKS_ELEMENTS} />
 			</div>
 			<AiAgentAccountSection />
+			{ownerId && billing?.inspectionPayer === "customer" && (
+				<InspectionProviderSettings key={ownerId} ownerId={ownerId} />
+			)}
+			{ownerId && <RepositoryPriorities key={`repositories-${ownerId}`} ownerId={ownerId} />}
 			{/* closing the account comes last. it is the one thing on this page that cannot be undone */}
-			<DeleteAccountSection provider={provider} />
+			<DeleteAccountSection provider={billing?.provider ?? null} />
 		</>
 	)
 }

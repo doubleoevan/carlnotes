@@ -2,11 +2,15 @@
 // signed-in user may do with its Fix Prompts, its Inspection Findings, and its Inspections, an editor's counts, the
 // month's cost for whoever sees the owner's details, its Audit log, and its Binder's count of field notes with
 // whether the user may rate them
-import type { TopicRepositoryLine } from "@carlnotes/contracts/inspections"
+
+import type { InspectionRepositoryLineData } from "@carlnotes/contracts/inspections"
+import { inspectionOwnerCadence } from "@carlnotes/contracts/plans"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { db } from "@carlnotes/db"
-import { inspectionFindings, inspections, topicRepositories } from "@carlnotes/db/schema/inspections"
+import { authorizedRepositoryColumns } from "@carlnotes/db/inspectionMetadata"
+import { inspectionFindings, inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
 import { topics } from "@carlnotes/db/schema/topics"
+import { users } from "@carlnotes/db/schema/users"
 import { count, desc, eq } from "drizzle-orm"
 import { isAllowed } from "../authorization"
 import { startOfUtcMonth } from "../topic/quotas"
@@ -18,7 +22,7 @@ import { toInspectionCostSince } from "./inspectionMonthCost"
 type InspectionTopicPageFields = Pick<
 	TopicResponse,
 	| "inspectionKind"
-	| "topicRepository"
+	| "inspectionRepository"
 	// what the viewer may do, and the counts
 	| "canReadFixPrompts"
 	| "canUpdateInspectionFindings"
@@ -45,17 +49,18 @@ export async function loadInspectionTopicPageFields(
 	topic: typeof topics.$inferSelect,
 ): Promise<InspectionTopicPageFields> {
 	if (topic.inspectionKind === null) {
-		return { inspectionKind: null, topicRepository: null }
+		return { inspectionKind: null, inspectionRepository: null }
 	}
 
 	// the repository line, and what a signed-in user may do. the checks share the request's one read of the role
-	const [topicRepository, canEdit, canViewOwnerDetails, inspectionPermissions, canStartInspection] = await Promise.all([
-		loadTopicRepositoryLine(topic.id),
-		isAllowed(userId, "topic:edit", topic),
-		isAllowed(userId, "topic:viewOwnerDetails", topic),
-		loadInspectionPermissions(userId, topic),
-		userId ? isAllowed(userId, "inspection:start", topic) : undefined,
-	])
+	const [inspectionRepository, canEdit, canViewOwnerDetails, inspectionPermissions, canStartInspection] =
+		await Promise.all([
+			loadInspectionRepositoryLine(topic.id),
+			isAllowed(userId, "topic:edit", topic),
+			isAllowed(userId, "topic:viewOwnerDetails", topic),
+			loadInspectionPermissions(userId, topic),
+			userId ? isAllowed(userId, "inspection:start", topic) : undefined,
+		])
 
 	// the pause reason, the failure reason, and the delete dialog's counts are an editor's alone. an inspection Topic runs
 	// no Scans, so its month's cost, which only whoever sees the owner's details reads, is its Inspections'
@@ -73,10 +78,12 @@ export async function loadInspectionTopicPageFields(
 		topicMemoryCount,
 		canRateTopicMemories,
 		inspectionKind: topic.inspectionKind,
-		topicRepository: topicRepository && {
-			...topicRepository,
-			pauseReason: canEdit ? topicRepository.pauseReason : null,
-			failureReason: canEdit ? topicRepository.failureReason : null,
+		inspectionRepository: inspectionRepository && {
+			...inspectionRepository,
+			isVisibilityLocked: canEdit ? inspectionRepository.isVisibilityLocked : undefined,
+			isProviderPaused: userId === topic.ownerId ? inspectionRepository.isProviderPaused : undefined,
+			pauseReason: canEdit ? inspectionRepository.pauseReason : null,
+			failureReason: canEdit ? inspectionRepository.failureReason : null,
 		},
 		...inspectionPermissions,
 		...(canStartInspection === undefined ? {} : { canStartInspection }),
@@ -123,40 +130,56 @@ export async function loadInspectionPermissions(
 }
 
 // an inspection Topic's repository line with the workspaces each Inspection reads and every reason, or null if the Topic
-// has no Topic Repository
-async function loadTopicRepositoryLine(topicId: string): Promise<TopicRepositoryLine | null> {
-	// the Topic Repository, and the Topic's last Inspection
-	const [[topicRepository], [lastInspection]] = await Promise.all([
+// has no Inspection Repository
+async function loadInspectionRepositoryLine(topicId: string): Promise<InspectionRepositoryLineData | null> {
+	// the Inspection Repository, and the Topic's last Inspection
+	const [[inspectionRepository], [lastInspection]] = await Promise.all([
 		db
 			.select({
-				githubOwner: topicRepositories.githubOwner,
-				githubName: topicRepositories.githubName,
-				modulePaths: topicRepositories.modulePaths,
-				moduleCount: topicRepositories.moduleCount,
-				scheduledWeekOfMonth: topicRepositories.scheduledWeekOfMonth,
-				pauseReason: topicRepositories.pauseReason,
+				githubOwner: authorizedRepositoryColumns.githubOwner,
+				githubName: authorizedRepositoryColumns.githubName,
+				modulePaths: authorizedRepositoryColumns.modulePaths,
+				moduleCount: inspectionRepositories.moduleCount,
+				scheduledWeekOfMonth: inspectionRepositories.scheduledWeekOfMonth,
+				pauseReason: inspectionRepositories.pauseReason,
+				plan: users.plan,
+				kind: inspectionRepositories.inspectionKind,
+				grant: inspectionRepositories.githubGrantId,
+				repositoryVisibility: inspectionRepositories.repositoryVisibility,
 			})
-			.from(topicRepositories)
-			.where(eq(topicRepositories.topicId, topicId)),
+			.from(inspectionRepositories)
+			.innerJoin(users, eq(users.id, inspectionRepositories.ownerId))
+			.where(eq(inspectionRepositories.topicId, topicId)),
 		db
 			.select({
 				commitSha: inspections.commitSha,
 				commitSubject: inspections.commitSubject,
 				status: inspections.status,
 				failureReason: inspections.failureReason,
+				readMode: inspections.readMode,
+				baseCommitSha: inspections.baseCommitSha,
+				readReasons: inspections.readReasons,
+				providerPause: inspections.providerPause,
 			})
 			.from(inspections)
 			.where(eq(inspections.topicId, topicId))
 			.orderBy(desc(inspections.startedAt))
 			.limit(1),
 	])
-	if (!topicRepository) {
+	if (!inspectionRepository) {
 		return null
 	}
 
-	// a failure reason belongs to a failed Inspection alone
+	// Project only the cadence. The owner's plan and installation stay private.
+	const { plan, kind, grant, repositoryVisibility, ...line } = inspectionRepository
 	return {
-		...topicRepository,
+		...line,
+		isVisibilityLocked: repositoryVisibility !== "public" || line.pauseReason === "unavailable",
+		cadence: inspectionOwnerCadence(plan, kind, !!grant),
+		readMode: lastInspection?.readMode,
+		baseCommitSha: lastInspection?.baseCommitSha,
+		readReasons: lastInspection?.readReasons,
+		isProviderPaused: !!lastInspection?.providerPause,
 		commitSha: lastInspection?.commitSha ?? null,
 		commitSubject: lastInspection?.commitSubject ?? null,
 		inspectionStatus: lastInspection?.status ?? null,

@@ -12,12 +12,12 @@ type TopicJournalButtonProps = {
 	entryCount: number
 	topicMemoryCount?: number
 	canRateTopicMemories?: boolean
-	// the Journal's words, or the Binder's on an inspection Topic
+	// the Journal’s labels for this Topic
 	copy?: JournalCopy
 	onTopicMemoryRemoved?: () => void
 }
 
-/** Places the Journal or Binder next to the Brew diary's or Audit log's count and reads it on open. */
+/** Places the Journal next to the Brew diary's or Audit log's count and reads it on open. */
 export function TopicJournalButton({
 	topicId,
 	entryCount,

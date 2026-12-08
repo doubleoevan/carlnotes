@@ -98,7 +98,9 @@ worker, and the evals all start. It imports `@carlnotes/db`, `@carlnotes/server`
   `readInspectionModelPrices` and `litellmProxy.ts` `readLiteLLMModelPrices` read an alias's four per-token prices from
   the proxy's `/model/info`, kept for 5 minutes, so a model swap in the config swaps its prices too. `budget.ts`
   `inspectModelCost` prices a call at those prices, pass by pass when a call compacted, and `aliasModelCost` prices a
-  script call.
+  script call. `inspectionModelCalls.ts` keeps the returned model ID beside the routing alias on each receipt. A call
+  without a usable provider ID can use its single configured deployment at the time of the request. The admin table
+  labels that value as configured and never resolves an old receipt against the current catalog.
 - `userPaidCalls.ts` — `runUserPaidCall`, the gate and the record of a user's paid call that has no row of its own:
   a url attachment's page fetch, a url Source's screening fetch, and a source suggestion's web search. It reserves the
   call's largest cost against the user's monthly budget, returns `budgetSpent` with no call made if the budget is

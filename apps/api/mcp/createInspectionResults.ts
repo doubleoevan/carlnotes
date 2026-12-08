@@ -15,7 +15,7 @@ import { PLANS, PLANS_PATH, type Plan } from "@carlnotes/contracts/plans"
 import { toTopicPath } from "@carlnotes/contracts/seo"
 import { SITE_URL } from "@carlnotes/contracts/site"
 import { db } from "@carlnotes/db"
-import { topicRepositories } from "@carlnotes/db/schema/inspections"
+import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
 import { topics } from "@carlnotes/db/schema/topics"
 import { toUntrustedFence } from "@carlnotes/models/prompts/write"
 import { parseGitHubRepositoryUrl } from "@carlnotes/pipeline/inspections/githubRepositoryReader"
@@ -98,6 +98,7 @@ export async function callCreateInspection({
 	if (previewResult.status === "previewed") {
 		const confirmedPreview = {
 			estimateCents: previewResult.inspectionPreview.estimateCents,
+			commitSha: previewResult.inspectionPreview.commitSha,
 			githubRepositoryId: previewResult.githubRepositoryId,
 		}
 		const signedPreview = { purpose: CREATE_INSPECTION_PURPOSE, subject: { ...subject, ...confirmedPreview } }
@@ -114,7 +115,7 @@ export async function callCreateInspection({
 // a preview with its estimate and confirmation, which says to show it and wait for the user
 function toPreviewedResult(
 	{ toFencedText }: CreateInspectionRequest,
-	{ githubOwner, githubName, modules, inspectableBytes, estimateCents }: InspectionPreviewResponse,
+	{ githubOwner, githubName, modules, inspectableBytes, estimateCents, commitSha }: InspectionPreviewResponse,
 	confirmation: string,
 ): CallToolResult {
 	// the repository, what is picked against the limit, the estimate as the minimum or about its dollars, and each module
@@ -133,6 +134,8 @@ function toPreviewedResult(
 	// the same fields, fenced alike
 	return toStatusResult(text, {
 		status: "createConfirmRequired",
+		readMode: "full",
+		commitSha,
 		githubOwner: toFencedText(githubOwner),
 		githubName: toFencedText(githubName),
 		modules: toFencedModules(modules, toFencedText),
@@ -273,14 +276,14 @@ async function toDuplicateResult({
 	const { githubOwner, githubName } = parseGitHubRepositoryUrl(repositoryUrl)
 	const [duplicateTopic] = await db
 		.select({ id: topics.id, name: topics.name })
-		.from(topicRepositories)
-		.innerJoin(topics, eq(topics.id, topicRepositories.topicId))
+		.from(inspectionRepositories)
+		.innerJoin(topics, eq(topics.id, inspectionRepositories.topicId))
 		.where(
 			and(
-				eq(topicRepositories.ownerId, userId),
-				eq(topicRepositories.inspectionKind, inspectionKind),
-				sql`lower(${topicRepositories.githubOwner}) = lower(${githubOwner})`,
-				sql`lower(${topicRepositories.githubName}) = lower(${githubName})`,
+				eq(inspectionRepositories.ownerId, userId),
+				eq(inspectionRepositories.inspectionKind, inspectionKind),
+				sql`lower(${inspectionRepositories.githubOwner}) = lower(${githubOwner})`,
+				sql`lower(${inspectionRepositories.githubName}) = lower(${githubName})`,
 			),
 		)
 		.limit(1)

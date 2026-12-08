@@ -1,9 +1,12 @@
 import { authClient } from "@carlnotes/client/authClient"
 import { fetchBillingState } from "@carlnotes/client/billingClient"
-import { isPaidPlan, plans } from "@carlnotes/contracts/enums"
+import { SUPPORT_MAILTO_HREF } from "@carlnotes/contracts/contact"
+import { plans } from "@carlnotes/contracts/enums"
 import type { BillingInterval, Plan } from "@carlnotes/contracts/plans"
+import { isEnterprisePlan } from "@carlnotes/contracts/plans"
 import { isStorePlan, isStoreProvider, STORE_NAMES } from "@carlnotes/contracts/storeBilling"
 import { MonthlyBudgetCutoffTable } from "@carlnotes/core/components/MonthlyBudgetCutoffTable"
+import { MORE_REPOSITORIES_NOTE } from "@carlnotes/core/components/PlanCard"
 import { PLANS_SUBTITLE, READ_ONLY_PLANS_SUBTITLE, RECOMMENDED_PLAN } from "@carlnotes/core/lib/planCards"
 import { toCtaPrompt } from "@carlnotes/core/lib/signupPrompts"
 import { UPGRADE_PROMPTS } from "@carlnotes/core/lib/spokenQuestionsPaused"
@@ -14,11 +17,14 @@ import {
 } from "@carlnotes/core/lib/storefrontPurchaseRules"
 import { toBillingQueryKey, usePurchaseOffers, useStoreOffering } from "@carlnotes/core/stores/purchaseOffersStore"
 import { useQuery } from "@tanstack/react-query"
+import type { Href } from "expo-router"
 import { useLocalSearchParams } from "expo-router"
 import { useState } from "react"
 import { View } from "react-native"
 import { PlanCard } from "@/components/account/PlanCard"
+import { RepositoryPriorities } from "@/components/account/RepositoryPriorities"
 import { CoffeeLoading } from "@/components/branding/CoffeeLoading"
+import { AnchorLink } from "@/components/common/AnchorLink"
 import { LoadFailedNotice } from "@/components/common/LoadFailedNotice"
 import { PreferenceSwitch } from "@/components/common/PreferenceSwitch"
 import { PageScreen } from "@/components/layout/PageScreen"
@@ -58,7 +64,7 @@ export default function PlansScreen() {
 	const interval = selectedInterval ?? subscribedInterval ?? "monthly"
 
 	// the highlighted plan: the user's own, or the recommended plan for a visitor
-	const signedInPlan = session ? ((session.user.plan ?? "free") as Plan) : null
+	const signedInPlan = resolvePlan(Boolean(session), query.data?.plan, session?.user.plan)
 	const highlightedPlan = signedInPlan ?? RECOMMENDED_PLAN
 
 	// what upgrading unlocks, if a mic past the spoken questions cutoff sent the user here
@@ -68,7 +74,9 @@ export default function PlansScreen() {
 	// wait for the billing state and the store's offering. show the web's subtitle where the user can buy a plan, or
 	// could after sign-up, and the comparison subtitle elsewhere
 	const isLoading = (Boolean(session) && query.isPending) || storeOfferingQuery.isPending
-	const isSelling = purchaseOffers.canPurchase || (!session && Boolean(storeOffering?.hasFullOffering))
+	// Keep the catalog readable when the subscription lookup fails. Never infer store eligibility.
+	const verifiedOffers = query.isError ? { canPurchase: false, planManagement: null } : purchaseOffers
+	const isSelling = showPurchaseCopy(verifiedOffers, Boolean(session), storeOffering)
 	return (
 		<PageScreen
 			title="Plans"
@@ -101,14 +109,15 @@ export default function PlansScreen() {
 					<Text className="text-xs text-link">2 months free</Text>
 				</Button>
 			</View>
-			{isLoading ? (
-				<CoffeeLoading />
-			) : query.isError ? (
+			{query.isError && (
 				<LoadFailedNotice
-					message="Plans didn't load."
-					retryLabel="Retry loading plans"
+					message="Your subscription didn’t load. You can still compare plans."
+					retryLabel="Retry loading subscription"
 					onRetry={() => void query.refetch()}
 				/>
+			)}
+			{isLoading ? (
+				<CoffeeLoading />
 			) : (
 				<StorePlanCards
 					interval={interval}
@@ -116,12 +125,13 @@ export default function PlansScreen() {
 					signedInPlan={signedInPlan}
 					freeTopicLimit={session?.user.freeTopicLimit}
 					subscribedInterval={subscribedInterval}
-					purchaseOffers={purchaseOffers}
+					purchaseOffers={verifiedOffers}
 					storeOffering={storeOffering}
 					isStoreOfferingFailed={storeOfferingQuery.isError}
 					onRetryStoreOffering={() => void storeOfferingQuery.refetch()}
 				/>
 			)}
+			{!query.isError && <PlanRepositories ownerId={session?.user.id} plan={signedInPlan} />}
 			<View className="gap-3">
 				<Text accessibilityRole="header" className="font-display text-xl">
 					Feature windows
@@ -135,6 +145,17 @@ export default function PlansScreen() {
 			</View>
 		</PageScreen>
 	)
+}
+
+function showPurchaseCopy(offers: PurchaseOffers, signedIn: boolean, offering: StoreOffering | null): boolean {
+	return offers.canPurchase || (!signedIn && !!offering?.hasFullOffering)
+}
+// An older server can return an unknown plan. Only highlight a plan the current catalog contains.
+function resolvePlan(signedIn: boolean, billingPlan: string | undefined, sessionPlan?: string | null): Plan | null {
+	if (!signedIn) {
+		return null
+	}
+	return plans.find((plan) => plan === billingPlan) ?? plans.find((plan) => plan === sessionPlan) ?? "free"
 }
 
 // the Plans screen's interval, the plan to highlight, the user's plan and billing interval, what the store sells, and
@@ -198,6 +219,13 @@ function StorePlanCards({
 					onSignup={() => openSessionScreen({ screen: "/sign-up", returnPath: "/plans" })}
 				/>
 			))}
+			<AnchorLink
+				href={SUPPORT_MAILTO_HREF as Href}
+				accessibilityLabel={MORE_REPOSITORIES_NOTE}
+				className="mt-4 self-center"
+			>
+				<Text className="text-sm text-link">{MORE_REPOSITORIES_NOTE}</Text>
+			</AnchorLink>
 			{/* a plan billed on the web is named with no link */}
 			{planManagement === "web" && (
 				<Text className="text-center text-xs text-muted-foreground">{PLAN_MANAGEMENT_LABELS.web}</Text>
@@ -219,4 +247,8 @@ function StorePlanCards({
 // keep table text identity stable while the selected interval changes
 function CutoffText({ children }: { children: React.ReactNode }) {
 	return <Text className="text-sm text-muted-foreground">{children}</Text>
+}
+
+function PlanRepositories({ ownerId, plan }: { ownerId?: string; plan: Plan | null }) {
+	return ownerId && plan && isEnterprisePlan(plan) ? <RepositoryPriorities key={ownerId} ownerId={ownerId} /> : null
 }

@@ -2,15 +2,15 @@ import { INSPECTION_LOG_PAGE_SIZE } from "@carlnotes/contracts/inspections"
 import type { PodcastEpisodeSummary } from "@carlnotes/contracts/podcast"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { type ComponentType, type ReactNode, useState } from "react"
-import { toRepositoryLineParts } from "../lib/inspectionTopicPage"
-import { toScanTimestamp } from "../lib/labels"
+import { toInspectionReadLabel, toRepositoryLineParts } from "../lib/inspectionTopicPage"
+import { toCentsLabel, toScanTimestamp } from "../lib/labels"
 
 // the Audit log's words: its title, its pages' name, the line of a Topic with no Inspection, and a row's status
 const INSPECTION_LOG_COPY = {
 	title: "Audit log",
 	paginationLabel: "Audit log pages",
 	emptyLine: "Carl hasn't inspected this repository yet.",
-	runningLine: "Inspecting…",
+	runningLine: "· Inspecting…",
 	failedLine: "Failed",
 } as const
 
@@ -32,7 +32,7 @@ export type InspectionLogElements = {
 }
 
 // the fields of the page read that the Audit log reads
-type InspectionLogTopic = Pick<TopicResponse, "inspectionLog" | "topicRepository">
+type InspectionLogTopic = Pick<TopicResponse, "inspectionLog" | "inspectionRepository">
 
 /**
  * An inspection Topic's Audit log, in place of the Brew diary of a Topic that runs Scans: its Inspections newest first,
@@ -66,7 +66,7 @@ export function InspectionLog({
 					<Row key={entry.id}>
 						<Text tone="time" text={toScanTimestamp({ startedAt: entry.startedAt, finishedAt: null })} />
 						{entry.status === "failed" && <Text tone="error" text={INSPECTION_LOG_COPY.failedLine} />}
-						{topic.topicRepository && entry.commitSha && (
+						{topic.inspectionRepository && entry.commitSha && (
 							<InspectionLogCommit
 								topic={topic}
 								commitSha={entry.commitSha}
@@ -75,7 +75,14 @@ export function InspectionLog({
 								Link={Link}
 							/>
 						)}
-						{entry.status === "running" && <Text tone="running" text={INSPECTION_LOG_COPY.runningLine} />}
+						{entry.readMode && <Text tone="muted" text={toInspectionReadLabel(entry)} />}
+						{entry.customerModelCents !== undefined && (
+							<Text tone="muted" text={`Model cost ${toCentsLabel(entry.customerModelCents)}`} />
+						)}
+						{entry.isProviderPaused && <Text tone="error" text="Paused. Check your model connection in Account." />}
+						{entry.status === "running" && !entry.isProviderPaused && (
+							<Text tone="running" text={INSPECTION_LOG_COPY.runningLine} />
+						)}
 						{entry.podcastEpisode && <PodcastEpisodePill podcastEpisode={entry.podcastEpisode} />}
 					</Row>
 				))}
@@ -109,10 +116,10 @@ function InspectionLogCommit({
 	Text: InspectionLogElements["Text"]
 	Link: InspectionLogElements["Link"]
 }) {
-	if (!topic.topicRepository) {
+	if (!topic.inspectionRepository) {
 		return null
 	}
-	const { commit } = toRepositoryLineParts({ ...topic.topicRepository, commitSha, commitSubject })
+	const { commit } = toRepositoryLineParts({ ...topic.inspectionRepository, commitSha, commitSubject })
 	return (
 		commit && (
 			<>

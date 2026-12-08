@@ -54,7 +54,7 @@ attachment size limit, and its rejection line (`TOPIC_ATTACHMENT_TOO_LARGE_LINE`
 `payloads.ts` is the request payload schemas the api validates with `zValidator` and the types inferred from them, with
 the topic ones in `topicPayloads.ts`, `enums.ts` and `plans.ts` hold the values that both sides compare, with the role
 and plan readers `isAdminRole`, `isLeaderRole`, and `isPaidPlan` that every role or plan check outside the api's gate
-goes through, the four plans with `paidPlans`, which Stripe Checkout sells, each plan's `PLAN_NAMES` entry, which every
+goes through, the four plans with `paidPlans`, which web checkout sells, each plan's `PLAN_NAMES` entry, which every
 place that shows a plan reads, the `enterprise` plan's `repositoryLimit`, and `isOverageBillable`, the one rule for
 whether a scan past the daily limit bills, `storeBilling.ts` holds the store entitlement ids and their plans,
 `storePlans` and `isStorePlan` for the two plans the stores sell, the plan and interval a store product id names, and

@@ -2,8 +2,10 @@
 // subscription projection that the webhook applies to billing_subscriptions, the webhook's
 // responses: a 400 for a bad signature and a 500 for a verified event that could not be applied, the LiteLLM key
 // that a plan change or a stale key budget reissues, the 404 a non-admin gets for another user's billing state, and
-// the account closing that cancels only a Stripe subscription
-import { afterEach, expect, type Mock, mock, spyOn, test } from "bun:test"
+// the account closing that cancels only a web subscription
+
+import { afterEach, beforeEach, expect, type Mock, mock, spyOn, test } from "bun:test"
+import { WEB_BILLING_PROVIDER } from "@carlnotes/contracts/enums"
 import { type Plan, userBudgetCents } from "@carlnotes/contracts/plans"
 import { FREE_USER_ACCESS_ROW, restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import { toEveryTimerInstantSetTimeout } from "@carlnotes/db/redisFakeServer"
@@ -12,12 +14,13 @@ import { toHmacDigest } from "@carlnotes/server/hmac"
 import type * as monitoring from "@carlnotes/server/monitoring"
 import { quietErrorReports } from "@carlnotes/server/monitoringTestFixtures"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
-import * as stripeClient from "@carlnotes/server/stripeClient"
+import * as webBillingClientModule from "@carlnotes/server/webBillingClient"
 import { cancelUserSubscription, createCheckoutSession, toPaidSubscription } from "./billing"
 import { billingRoute } from "./billingRoute"
 import { toSignedInApp } from "./testSession"
+import { checkoutOptions } from "./webBillingPrices"
 
-// the webhook's secret and the Stripe key, put back after each test with the pool and the spies
+// the webhook's secret and the web billing key, put back after each test with the pool and the spies
 const restoreEnvSettings = saveEnvSettings(["STRIPE_WEBHOOK_SECRET", "STRIPE_SECRET_KEY"])
 afterEach(() => {
 	restoreEnvSettings()
@@ -25,16 +28,23 @@ afterEach(() => {
 	mock.restore()
 })
 
-// Stripe's signature header for a payload: the timestamp and the HMAC of "<timestamp>.<payload>" under the secret
-function toStripeSignature(payload: string, secret: string): string {
+// the web billing provider's signature header for a payload: the timestamp and the HMAC of "<timestamp>.<payload>" under the secret
+function toWebBillingSignature(payload: string, secret: string): string {
 	const timestamp = Math.floor(Date.now() / 1000)
 	return `t=${timestamp},v1=${toHmacDigest({ value: `${timestamp}.${payload}`, secret, encoding: "hex" })}`
 }
 
 // configure the webhook, silence the route's log, and return the spy on the report
-function configureWebhook(): Mock<typeof monitoring.reportError> {
+function configureWebhook(currentPrice = "price_plus_monthly", status = "active"): Mock<typeof monitoring.reportError> {
 	Bun.env.STRIPE_SECRET_KEY = "sk_test_key"
 	Bun.env.STRIPE_WEBHOOK_SECRET = "whsec_test"
+	// Exercise real event signature verification and isolate the subsequent subscription lookup.
+	const client = webBillingClientModule.webBillingClient()
+	spyOn(client.subscriptions, "retrieve").mockResolvedValue({
+		...toSubscriptionWithPrices([currentPrice], "plus"),
+		status,
+	} as never)
+	spyOn(webBillingClientModule, "webBillingClient").mockReturnValue(client)
 	return quietErrorReports()
 }
 
@@ -56,10 +66,16 @@ async function postSignedPlusSubscriptionUpdate(): Promise<Response> {
 		object: "event",
 		type: "customer.subscription.updated",
 		data: {
-			object: { id: "sub_1", status: "active", customer: "cus_1", metadata: { userId: "user-1", plan: "plus" } },
+			object: {
+				id: "sub_1",
+				status: "active",
+				customer: "cus_1",
+				items: { data: [{ price: { id: PLAN_PRICE_IDS.STRIPE_PRICE_PLUS_MONTHLY } }] },
+				metadata: { userId: "user-1", plan: "plus" },
+			},
 		},
 	})
-	return await postWebhook(payload, toStripeSignature(payload, "whsec_test"))
+	return await postWebhook(payload, toWebBillingSignature(payload, "whsec_test"))
 }
 
 // an unsigned or badly signed event is rejected with a 400, and the rejection is reported
@@ -165,7 +181,7 @@ test("a subscription event that changes the plan reissues the LiteLLM key", asyn
 	expect(replaceUserLiteLLMKeySpy).toHaveBeenCalledWith("user-1")
 })
 
-// a reissue that fails every attempt is reported, and the webhook responds 500 so Stripe sends the event again
+// a reissue that fails every attempt is reported, and the webhook responds 500 so the web billing provider sends the event again
 test("a subscription event whose key reissue fails every attempt responds 500 and is reported", async () => {
 	const { response, reportErrorSpy, replaceUserLiteLLMKeySpy } = await postPlusSubscriptionEvent({
 		planBeforeEvent: "free",
@@ -192,6 +208,7 @@ test("a non-admin asking for another user's billing state gets a 404", async () 
 // an active paid subscription holds the plan, status, customer, period end, and card-on-file flag
 test("toPaidSubscription maps an active paid subscription", () => {
 	const paidSubscription = toPaidSubscription({
+		items: { data: [{ price: { id: PLAN_PRICE_IDS.STRIPE_PRICE_PLUS_MONTHLY } }] },
 		id: "sub_1",
 		status: "active",
 		customer: "cus_1",
@@ -200,7 +217,8 @@ test("toPaidSubscription maps an active paid subscription", () => {
 		default_payment_method: "pm_1",
 	})
 	expect(paidSubscription).toEqual({
-		provider: "stripe",
+		inspectionPayer: "platform",
+		provider: WEB_BILLING_PROVIDER,
 		plan: "plus",
 		status: "active",
 		providerCustomerId: "cus_1",
@@ -214,6 +232,7 @@ test("toPaidSubscription maps an active paid subscription", () => {
 // the billing interval is saved at checkout, and it decides
 test("toPaidSubscription records a yearly subscription's billing interval", () => {
 	const yearlySubscription = toPaidSubscription({
+		items: { data: [{ price: { id: PLAN_PRICE_IDS.STRIPE_PRICE_PLUS_YEARLY } }] },
 		id: "sub_1",
 		status: "active",
 		customer: "cus_1",
@@ -253,6 +272,7 @@ test("toPaidSubscription clears on every status that is not paid up", () => {
 test("toPaidSubscription projects a trialing or past_due subscription", () => {
 	for (const status of ["trialing", "past_due"]) {
 		const lateOrTrialSubscription = toPaidSubscription({
+			items: { data: [{ price: { id: PLAN_PRICE_IDS.STRIPE_PRICE_PLUS_MONTHLY } }] },
 			id: "sub_1",
 			status,
 			customer: "cus_1",
@@ -270,7 +290,7 @@ test("toPaidSubscription reads the billing interval off the price, not the saved
 		status: "active",
 		customer: "cus_1",
 		metadata: { userId: "u1", plan: "plus", interval: "monthly" },
-		items: { data: [{ price: { recurring: { interval: "year" } } }] },
+		items: { data: [{ price: { id: PLAN_PRICE_IDS.STRIPE_PRICE_PLUS_YEARLY, recurring: { interval: "year" } } }] },
 	})
 	expect(switchedToYearly?.billingInterval).toBe("yearly")
 
@@ -280,7 +300,7 @@ test("toPaidSubscription reads the billing interval off the price, not the saved
 		status: "active",
 		customer: "cus_1",
 		metadata: { userId: "u1", plan: "plus", interval: "yearly" },
-		items: { data: [{ price: { recurring: { interval: "month" } } }] },
+		items: { data: [{ price: { id: PLAN_PRICE_IDS.STRIPE_PRICE_PLUS_MONTHLY, recurring: { interval: "month" } } }] },
 	})
 	expect(switchedToMonthly?.billingInterval).toBe("monthly")
 })
@@ -292,20 +312,25 @@ test("toPaidSubscription reads a monthly subscription including its overage pric
 		status: "active",
 		customer: "cus_1",
 		metadata: { userId: "u1", plan: "plus" },
-		items: { data: [{ price: { recurring: { interval: "month" } } }, { price: { recurring: { interval: "month" } } }] },
+		items: {
+			data: [
+				{ price: { id: PLAN_PRICE_IDS.STRIPE_PRICE_PLUS_MONTHLY, recurring: { interval: "month" } } },
+				{ price: { id: PLAN_PRICE_IDS.STRIPE_PRICE_PLUS_MONTHLY, recurring: { interval: "month" } } },
+			],
+		},
 	})
 	expect(monthlyWithOverage?.billingInterval).toBe("monthly")
 })
 
 // every subscription created before the billing interval column existed is monthly
-test("toPaidSubscription reads a subscription with no saved billing interval as monthly", () => {
+test("toPaidSubscription rejects plan metadata without a configured price", () => {
 	const legacySubscription = toPaidSubscription({
 		id: "sub_1",
 		status: "active",
 		customer: "cus_1",
 		metadata: { userId: "u1", plan: "plus" },
 	})
-	expect(legacySubscription?.billingInterval).toBe("monthly")
+	expect(legacySubscription).toBeNull()
 })
 
 // a subscription with no plan metadata is not one of ours, so it clears the row
@@ -322,6 +347,7 @@ test("toPaidSubscription clears when the plan metadata is missing", () => {
 // a subscription without a stored card keeps the manual-scan limit hard
 test("projectSubscription reports no card and reads the customer id from an object", () => {
 	const singlePaymentSubscription = toPaidSubscription({
+		items: { data: [{ price: { id: PLAN_PRICE_IDS.STRIPE_PRICE_PREMIUM_MONTHLY } }] },
 		id: "sub_1",
 		status: "active",
 		customer: { id: "cus_2" },
@@ -331,24 +357,27 @@ test("projectSubscription reports no card and reads the customer id from an obje
 	expect(singlePaymentSubscription?.providerCustomerId).toBe("cus_2")
 })
 
-// a store subscription has no Stripe row, so closing the account reads the Stripe row alone and never reaches Stripe
-test("cancelUserSubscription reads only a Stripe row and leaves a store subscription to the store", async () => {
+// a store subscription has no web billing row, so closing the account reads the web billing row alone and never reaches the web billing provider
+test("cancelUserSubscription reads only a web billing row and leaves a store subscription to the store", async () => {
 	delete Bun.env.STRIPE_SECRET_KEY
 	const sentQueries = stubConnectionPool(() => [])
 	await cancelUserSubscription("user-1")
 	expect(sentQueries).toHaveLength(1)
 	expect(sentQueries[0]?.text).toContain('"billing_subscriptions"."provider" = $2')
-	expect(sentQueries[0]?.values).toEqual(["user-1", "stripe"])
+	expect(sentQueries[0]?.values).toEqual(["user-1", WEB_BILLING_PROVIDER])
 })
 
 // the four configured plan prices and the overage price these tests read
 const PLAN_PRICE_IDS = {
+	STRIPE_PRICE_PLUS_MONTHLY: "price_plus_monthly",
+	STRIPE_PRICE_PLUS_YEARLY: "price_plus_yearly",
 	STRIPE_PRICE_PREMIUM_MONTHLY: "price_premium_monthly",
 	STRIPE_PRICE_ENTERPRISE_MONTHLY: "price_enterprise_monthly",
 	STRIPE_PRICE_ENTERPRISE_YEARLY: "price_enterprise_yearly",
 	STRIPE_PRICE_MANUAL_SCAN_OVERAGE: "price_overage",
 }
 const restorePriceSettings = saveEnvSettings(Object.keys(PLAN_PRICE_IDS))
+beforeEach(configurePlanPrices)
 afterEach(restorePriceSettings)
 
 // configure the plan prices for one test
@@ -359,12 +388,12 @@ function configurePlanPrices(): void {
 // a monthly Enterprise checkout bills the overage line beside the plan's price, and a yearly one bills the price alone
 test("an Enterprise checkout uses its own prices, with the overage line on monthly alone", async () => {
 	configurePlanPrices()
-	const create = mock(async (_params: unknown) => ({ url: "https://checkout.stripe.test/session" }))
-	spyOn(stripeClient, "stripe").mockReturnValue({ checkout: { sessions: { create } } } as never)
+	const create = mock(async (_params: unknown) => ({ url: "https://checkout.billing.test/session" }))
+	spyOn(webBillingClientModule, "webBillingClient").mockReturnValue({ checkout: { sessions: { create } } } as never)
 
-	// each interval's line items and the plan stamped in the subscription's metadata
+	// each interval's line items and the owner ID in the subscription's metadata
 	expect(await createCheckoutSession("user-1", "user@example.com", "enterprise", "monthly")).toBe(
-		"https://checkout.stripe.test/session",
+		"https://checkout.billing.test/session",
 	)
 	await createCheckoutSession("user-1", "user@example.com", "enterprise", "yearly")
 	const [monthlyParams, yearlyParams] = create.mock.calls.map(
@@ -376,8 +405,6 @@ test("an Enterprise checkout uses its own prices, with the overage line on month
 	])
 	expect(monthlyParams?.subscription_data.metadata).toEqual({
 		userId: "user-1",
-		plan: "enterprise",
-		interval: "monthly",
 	})
 	expect(yearlyParams?.line_items).toEqual([{ price: "price_enterprise_yearly", quantity: 1 }])
 })
@@ -401,17 +428,17 @@ test("toPaidSubscription reads the plan off the configured price the subscriptio
 	expect(toPaidSubscription(toSubscriptionWithPrices(["price_enterprise_monthly"], "premium"))?.plan).toBe("enterprise")
 	expect(toPaidSubscription(toSubscriptionWithPrices(["price_premium_monthly"], "enterprise"))?.plan).toBe("premium")
 
-	// the overage price names no plan, and a subscription with no configured plan price keeps the metadata plan
+	// the overage price names no plan, and a subscription with no configured plan price grants no plan
 	expect(
 		toPaidSubscription(toSubscriptionWithPrices(["price_enterprise_monthly", "price_overage"], "plus"))?.plan,
 	).toBe("enterprise")
-	expect(toPaidSubscription(toSubscriptionWithPrices(["price_unknown", "price_overage"], "plus"))?.plan).toBe("plus")
+	expect(toPaidSubscription(toSubscriptionWithPrices(["price_unknown", "price_overage"], "plus"))).toBeNull()
 })
 
 // the webhook for a portal switch from the Premium price to the Enterprise price writes enterprise and reissues the key
 test("a portal switch to the Enterprise price sets the plan and reissues the key at that plan's budget", async () => {
 	configurePlanPrices()
-	configureWebhook()
+	configureWebhook("price_enterprise_monthly")
 
 	// the user was on premium, and every write is recorded
 	const sentQueries: { text: string; values: unknown[] }[] = []
@@ -421,14 +448,14 @@ test("a portal switch to the Enterprise price sets the plan and reissues the key
 	})
 	const replaceUserLiteLLMKeySpy = spyOn(litellm, "replaceUserLiteLLMKey").mockResolvedValue(true)
 
-	// the signed event with the Enterprise price and the plan checkout saved as premium
+	// a delayed Premium event arrives after the portal switched the active plan to Enterprise
 	const payload = JSON.stringify({
 		id: "evt_2",
 		object: "event",
 		type: "customer.subscription.updated",
-		data: { object: toSubscriptionWithPrices(["price_enterprise_monthly", "price_overage"], "premium") },
+		data: { object: toSubscriptionWithPrices(["price_premium_monthly", "price_overage"], "premium") },
 	})
-	const response = await postWebhook(payload, toStripeSignature(payload, "whsec_test"))
+	const response = await postWebhook(payload, toWebBillingSignature(payload, "whsec_test"))
 
 	// the billing row and the user row both take enterprise, and the key is reissued at the Enterprise budget
 	expect(response.status).toBe(200)
@@ -441,4 +468,28 @@ test("a portal switch to the Enterprise price sets the plan and reissues the key
 	expect(planWrites.every(({ values }) => values.includes("enterprise"))).toBe(true)
 	expect(replaceUserLiteLLMKeySpy).toHaveBeenCalledWith("user-1")
 	expect(userBudgetCents({ isAdmin: false, plan: "enterprise", budgetOverrideCents: null })).toBe(25000)
+})
+
+test("a canceled subscription cannot clear a newer web subscription", async () => {
+	configureWebhook("price_plus_monthly", "canceled")
+	const sent = stubConnectionPool(({ text }) => {
+		if (text.startsWith('select "plan" from "users"')) {
+			return [["enterprise"]]
+		}
+		if (text.startsWith('select "provider", "plan"')) {
+			return [[WEB_BILLING_PROVIDER, "enterprise", "sub_new"]]
+		}
+		return []
+	})
+	expect((await postSignedPlusSubscriptionUpdate()).status).toBe(200)
+	expect(sent.some(({ text }) => /^(delete|update|insert)/i.test(text))).toBe(false)
+})
+
+test("a blank overage setting disables monthly sales alone and preserves existing plans", async () => {
+	Bun.env.STRIPE_PRICE_MANUAL_SCAN_OVERAGE = "  "
+	const options = checkoutOptions()
+	expect(options.some((option) => option.billingInterval === "monthly")).toBe(false)
+	expect(options.some((option) => option.billingInterval === "yearly")).toBe(true)
+	expect(await createCheckoutSession("user-1", "test@example.com", "plus", "monthly")).toBeNull()
+	expect(toPaidSubscription(toSubscriptionWithPrices(["price_plus_monthly"], "plus"))?.plan).toBe("plus")
 })

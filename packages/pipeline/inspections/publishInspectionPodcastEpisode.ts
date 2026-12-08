@@ -17,9 +17,9 @@ import {
 	toInspectionGraph,
 	toInspectionVisuals,
 } from "../topicVideo/inspectionVisuals"
-import { createGitHubRepositoryReader } from "./githubRepositoryReader"
 import { readInspectionSnapshot } from "./inspectionSnapshot"
 import { loadPinnedInspection, type PinnedInspectionRow, toPinnedCheckpointStore } from "./inspectionStages"
+import { inspectionRepositoryReader } from "./installedRepositoryReader"
 import { EMPTY_ARCHITECTURE } from "./readInspectionArchitecture"
 
 // a publish of an inspection podcast episode: the Scan publish's options without the Findings, with the Inspection and
@@ -130,13 +130,19 @@ async function loadFindingLinesRows(inspectionFindingIds: string[]): Promise<Fin
 }
 
 // the pinned commit's stored snapshot of inspectable files
-function readPinnedSnapshot({
+async function readPinnedSnapshot({
 	topicId,
 	repository,
 	commitSha,
 	modulePaths,
 }: PinnedInspectionRow): Promise<Map<string, string>> {
-	return readInspectionSnapshot({ reader: createGitHubRepositoryReader(), topicId, repository, commitSha, modulePaths })
+	return readInspectionSnapshot({
+		reader: await inspectionRepositoryReader(topicId),
+		topicId,
+		repository,
+		commitSha,
+		modulePaths,
+	})
 }
 
 // each narrated finding's still by its id: its code lines from the snapshot, none if the snapshot lacks the file, and

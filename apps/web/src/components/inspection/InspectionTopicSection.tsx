@@ -7,7 +7,6 @@ import type { TopicFeed, TopicResponse } from "@carlnotes/contracts/topics"
 import type { RenderFixPrompt } from "@carlnotes/core/components/InspectionFindingInfo"
 import type {
 	InspectionFindingsListElements,
-	MultiSelectProps,
 	RenderFixPromptExport,
 } from "@carlnotes/core/components/InspectionFindingsList"
 import type { InspectionRepositoryActionsElements } from "@carlnotes/core/components/InspectionRepositoryActions"
@@ -17,18 +16,17 @@ import {
 	InspectionTopicSection as SharedInspectionTopicSection,
 } from "@carlnotes/core/components/InspectionTopicSection"
 import { cn } from "@carlnotes/nightshift/classNames"
-import { Check, ChevronDown, SlidersHorizontal, X } from "lucide-react"
+import { X } from "lucide-react"
 import { CoffeeLoading } from "@/components/branding/CoffeeLoading"
 import { PodcastEpisodeChapterPill } from "@/components/podcast/PodcastEpisodePill"
 import { Badge } from "@/components/primitives/badge"
 import { Button } from "@/components/primitives/button"
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/primitives/popover"
-import { SELECT_TRIGGER_CLASS } from "@/components/primitives/select"
 import { CollapsibleSection } from "@/components/topic/CollapsibleSection"
 import { useIsVisible } from "@/hooks/useIsVisible"
-import { MENU_OPTION_CLASS, MENU_OPTION_SELECTED_CLASS, RESOURCE_LIST_CARD_CLASS } from "@/lib/styleClasses"
+import { RESOURCE_LIST_CARD_CLASS } from "@/lib/styleClasses"
 import { FixPromptExportButton } from "./FixPromptButton"
 import { FixPromptPanel } from "./FixPromptDialog"
+import { InspectionFilter } from "./InspectionFilter"
 import { INSPECTION_LOG_ELEMENTS } from "./InspectionLog"
 import { InspectionReportButton } from "./InspectionReportCard"
 import { INSPECTION_FINDING_INFO_ELEMENTS, InspectionFindingRow } from "./inspectionFindingElements"
@@ -79,7 +77,7 @@ export const INSPECTION_FINDINGS_LIST_ELEMENTS: InspectionFindingsListElements =
 			</Badge>
 		</div>
 	),
-	MultiSelect: FindingStatusMultiSelect,
+	MultiSelect: InspectionFilter,
 	Text: ({ text, tone }) => <p className={cn(TEXT_TONE_CLASSES[tone], "px-3 py-2")}>{text}</p>,
 	Pagination: INSPECTION_LOG_ELEMENTS.Pagination,
 	Loading: () => <CoffeeLoading className="min-h-24 text-base" />,
@@ -116,41 +114,6 @@ function toRenderFixPrompt(topicId: string): RenderFixPrompt {
 // the export of every open issue of the subject shown, which loads once its dialog opens
 function toRenderFixPromptExport({ id, name }: Pick<TopicResponse, "id" | "name">): RenderFixPromptExport {
 	return (exportScope) => <FixPromptExportButton topicId={id} topicName={name} {...exportScope} />
-}
-
-/**
- * The status menu: a small select's button with search's filter icon and its word, which reads out the checked choices,
- * and a popover under it of rows that check like search's filters, which stays open as each row is checked or unchecked.
- */
-function FindingStatusMultiSelect({ label, buttonLabel, valueLabel, values, choices, onToggle }: MultiSelectProps) {
-	return (
-		<Popover>
-			<PopoverTrigger data-size="sm" aria-label={`${buttonLabel}: ${valueLabel}`} className={SELECT_TRIGGER_CLASS}>
-				<SlidersHorizontal className="text-muted-foreground size-4" />
-				<span>{buttonLabel}</span>
-				<ChevronDown className="size-4 opacity-50" />
-			</PopoverTrigger>
-			<PopoverContent align="start" className="w-44" bodyClassName="p-1">
-				<fieldset aria-label={label}>
-					{choices.map((choice) => {
-						const isChecked = values.includes(choice.value)
-						return (
-							<button
-								key={choice.value}
-								type="button"
-								aria-pressed={isChecked}
-								onClick={() => onToggle(choice.value)}
-								className={cn(MENU_OPTION_CLASS, isChecked && MENU_OPTION_SELECTED_CLASS)}
-							>
-								<span className="flex-1 text-left">{choice.label}</span>
-								{isChecked && <Check className="size-4" />}
-							</button>
-						)
-					})}
-				</fieldset>
-			</PopoverContent>
-		</Popover>
-	)
 }
 
 /**

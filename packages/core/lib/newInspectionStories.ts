@@ -89,6 +89,34 @@ export const NEW_INSPECTION_STORY_REQUESTS: NewInspectionRequests = {
 
 // the Inspect button's start and stop, which go through
 export const INSPECTION_START_STORY_REQUESTS: InspectionStartRequests = {
+	sendInspectionReadPreview: async () => {
+		const estimate = {
+			baseCommitSha: "61ce271",
+			commitSha: "7a02c19",
+			payer: "platform" as const,
+			changedBytes: 500,
+			totalBytes: 10000,
+			customerHoldCents: 0,
+		}
+		return {
+			...estimate,
+			mode: "incremental",
+			ownerFull: false,
+			reasons: [],
+			estimateCents: 275,
+			platformHoldCents: 500,
+			confirmation: "incremental",
+			fullInspection: {
+				...estimate,
+				mode: "full",
+				ownerFull: true,
+				reasons: ["owner"],
+				estimateCents: 1099,
+				platformHoldCents: 1099,
+				confirmation: "full",
+			},
+		}
+	},
 	sendInspectionStart: async () => ({ inspectionId: "story-inspection", isAlreadyUnderWay: false }),
 	sendInspectionStop: async () => ({ status: "stopped" }),
 }

@@ -27,10 +27,10 @@ export const NEW_INSPECTION_COPY = {
 	kindLabel: "Inspection kind",
 	choiceLabel: "Inspection",
 	enterpriseLine: "Inspections come with the Enterprise plan.",
-	urlLabel: "GitHub repository",
+	urlLabel: "Enter a GitHub repository",
 	urlPlaceholder: "https://github.com/owner/name",
 	urlFillText: "https://github.com/",
-	previewInspectionAction: "Cost estimate",
+	previewInspectionAction: "Estimate cost",
 	cancelAction: "Cancel",
 	pickerTitle: "Workspaces",
 	workspaceColumn: "Workspace",
@@ -52,7 +52,7 @@ export const NEW_INSPECTION_COPY = {
 export const INSPECTION_KIND_OPTIONS = [
 	{ value: "performance", label: "Performance", isDisabled: false },
 	{ value: "security", label: "Security (soon)", isDisabled: true },
-	{ value: "upgrades", label: "Upgrades (soon)", isDisabled: true },
+	{ value: "upgrades", label: "Tech Stack (soon)", isDisabled: true },
 ]
 
 // what each refusal of a preview or a create says, in place in the dialog
@@ -154,6 +154,8 @@ export function toModulePickTotal({
 // the dialog's state: the url typed, the latest preview or refusal, and the module paths picked. a story starts the
 // dialog in any of them
 export type NewInspectionState = {
+	githubGrantId?: string
+	isPrivateRepository?: boolean
 	repositoryUrl: string
 	inspectionPreview: InspectionPreviewResponse | null
 	refusal: InspectionCreateRefusalResponse | null
@@ -215,7 +217,12 @@ export function withInspectionPreviewResult(
 	if ("refusal" in result) {
 		return { ...state, inspectionPreview: null, refusal: result }
 	}
-	return { ...state, inspectionPreview: result, refusal: null }
+	return {
+		...state,
+		...(result.isPrivateRepository ? { isPrivateRepository: true } : {}),
+		inspectionPreview: result,
+		refusal: null,
+	}
 }
 
 /**
@@ -289,10 +296,17 @@ export function toInspectionCreatePayload({
 	settings: NewInspectionSettings
 	initialTeam: { teamId: string } | undefined
 }): InspectionCreatePayload {
-	const { name, tags, visibility, scheduledTime, scheduledDayOfWeek, scheduledWeekOfMonth } = settings
+	const { name, tags, scheduledTime, scheduledDayOfWeek, scheduledWeekOfMonth } = settings
+	const visibility = state.isPrivateRepository ? "private" : settings.visibility
 	const teamId = visibility === "private" ? initialTeam?.teamId : undefined
 	return {
 		...toInspectionPreviewPayload(state),
+		...(state.inspectionPreview?.commitSha
+			? {
+					expectedCommitSha: state.inspectionPreview.commitSha,
+					expectedEstimateCents: state.inspectionPreview.estimateCents,
+				}
+			: {}),
 		...(name === null ? {} : { name: name.trim() }),
 		...{ tags, visibility, scheduledTime, scheduledDayOfWeek, scheduledWeekOfMonth },
 		...(teamId ? { teamId } : {}),
@@ -303,11 +317,13 @@ export function toInspectionCreatePayload({
  * Returns the preview's request: the url, the one inspection kind, and the picked module paths, if any.
  */
 export function toInspectionPreviewPayload({
+	githubGrantId,
 	repositoryUrl,
 	modulePaths,
 }: NewInspectionState): InspectionPreviewPayload {
 	return {
 		repositoryUrl: repositoryUrl.trim(),
+		...(githubGrantId ? { githubGrantId } : {}),
 		inspectionKind: "performance",
 		...(modulePaths.length ? { modulePaths } : {}),
 	}

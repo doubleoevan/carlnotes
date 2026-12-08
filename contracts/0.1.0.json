@@ -1,6 +1,6 @@
 {
 	"appVersion": "0.1.0",
-	"frozenAt": "2026-12-07",
+	"frozenAt": "2026-12-08",
 	"routes": {
 		"activityClient.fetchActivity": {
 			"method": "GET",
@@ -1734,6 +1734,13 @@
 			"response": {
 				"type": "object",
 				"properties": {
+					"inspectionPayer": {
+						"type": "string",
+						"enum": [
+							"platform",
+							"customer"
+						]
+					},
 					"plan": {
 						"type": "string",
 						"enum": [
@@ -1815,6 +1822,13 @@
 								"type": "null"
 							}
 						]
+					},
+					"enterpriseTier": {
+						"type": "string",
+						"enum": [
+							"enterpriseGrowth",
+							"enterpriseScale"
+						]
 					}
 				},
 				"required": [
@@ -1830,6 +1844,466 @@
 				]
 			}
 		},
+		"billingClient.fetchInspectionConnection": {
+			"method": "GET",
+			"path": "/api/inspection-provider",
+			"request": {},
+			"response": {
+				"type": "object",
+				"properties": {
+					"externalId": {
+						"type": "string"
+					},
+					"version": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991
+					},
+					"provider": {
+						"anyOf": [
+							{
+								"type": "string",
+								"enum": [
+									"anthropic",
+									"openai",
+									"bedrock",
+									"vertex"
+								]
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"monthlyLimitCents": {
+						"anyOf": [
+							{
+								"type": "integer",
+								"minimum": -9007199254740991,
+								"maximum": 9007199254740991
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"stale": {
+						"type": "boolean"
+					},
+					"selectedModel": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"models": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"id": {
+									"type": "string"
+								},
+								"tested": {
+									"type": "boolean"
+								},
+								"recommended": {
+									"type": "boolean"
+								}
+							},
+							"required": [
+								"id",
+								"tested",
+								"recommended"
+							]
+						}
+					},
+					"events": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"action": {
+									"type": "string"
+								},
+								"provider": {
+									"type": "string",
+									"enum": [
+										"anthropic",
+										"openai",
+										"bedrock",
+										"vertex"
+									]
+								},
+								"createdAt": {
+									"type": "string"
+								},
+								"modelId": {
+									"type": [
+										"string",
+										"null"
+									]
+								}
+							},
+							"required": [
+								"action",
+								"provider",
+								"createdAt",
+								"modelId"
+							]
+						}
+					}
+				},
+				"required": [
+					"externalId",
+					"version",
+					"provider",
+					"monthlyLimitCents",
+					"stale",
+					"selectedModel",
+					"models",
+					"events"
+				]
+			}
+		},
+		"billingClient.fetchRepositoryChoices": {
+			"method": "GET",
+			"path": "/api/billing/repositories",
+			"request": {},
+			"response": {
+				"type": "object",
+				"properties": {
+					"limit": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 9007199254740991
+					},
+					"repositories": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"id": {
+									"type": "integer",
+									"minimum": -9007199254740991,
+									"maximum": 9007199254740991
+								},
+								"name": {
+									"type": "string"
+								},
+								"priority": {
+									"type": [
+										"number",
+										"null"
+									]
+								}
+							},
+							"required": [
+								"id",
+								"name",
+								"priority"
+							]
+						}
+					}
+				},
+				"required": [
+					"limit",
+					"repositories"
+				]
+			}
+		},
+		"billingClient.saveInspectionConnection": {
+			"method": "POST",
+			"path": "/api/inspection-provider",
+			"request": {
+				"body": {
+					"oneOf": [
+						{
+							"type": "object",
+							"properties": {
+								"version": {
+									"type": "integer",
+									"minimum": 0,
+									"maximum": 9007199254740991
+								},
+								"credential": {
+									"oneOf": [
+										{
+											"type": "object",
+											"properties": {
+												"provider": {
+													"type": "string",
+													"const": "anthropic"
+												},
+												"apiKey": {
+													"type": "string",
+													"minLength": 12,
+													"maxLength": 4096,
+													"pattern": "^[\\x21-\\x7E]+$"
+												}
+											},
+											"required": [
+												"provider",
+												"apiKey"
+											],
+											"additionalProperties": false
+										},
+										{
+											"type": "object",
+											"properties": {
+												"provider": {
+													"type": "string",
+													"const": "openai"
+												},
+												"apiKey": {
+													"type": "string",
+													"minLength": 12,
+													"maxLength": 4096,
+													"pattern": "^[\\x21-\\x7E]+$"
+												}
+											},
+											"required": [
+												"provider",
+												"apiKey"
+											],
+											"additionalProperties": false
+										},
+										{
+											"type": "object",
+											"properties": {
+												"provider": {
+													"type": "string",
+													"const": "bedrock"
+												},
+												"region": {
+													"type": "string",
+													"pattern": "^[a-z]{2}(-[a-z]+){1,2}-[1-9]\\d?$"
+												},
+												"access": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"accessKeyId": {
+																	"type": "string",
+																	"pattern": "^[A-Z0-9]{16,32}$"
+																},
+																"secretAccessKey": {
+																	"type": "string",
+																	"minLength": 12,
+																	"maxLength": 4096,
+																	"pattern": "^[\\x21-\\x7E]+$"
+																},
+																"sessionToken": {
+																	"type": "string",
+																	"minLength": 12,
+																	"maxLength": 4096,
+																	"pattern": "^[\\x21-\\x7E]+$"
+																}
+															},
+															"required": [
+																"accessKeyId",
+																"secretAccessKey"
+															],
+															"additionalProperties": false
+														},
+														{
+															"type": "object",
+															"properties": {
+																"roleArn": {
+																	"type": "string",
+																	"pattern": "^arn:aws:iam::\\d{12}:role\\/[\\w+=,.@/-]{1,512}$"
+																}
+															},
+															"required": [
+																"roleArn"
+															],
+															"additionalProperties": false
+														}
+													]
+												}
+											},
+											"required": [
+												"provider",
+												"region",
+												"access"
+											],
+											"additionalProperties": false
+										},
+										{
+											"type": "object",
+											"properties": {
+												"provider": {
+													"type": "string",
+													"const": "vertex"
+												},
+												"project": {
+													"type": "string",
+													"pattern": "^[a-z][a-z0-9-]{4,28}[a-z0-9]$"
+												},
+												"location": {
+													"type": "string",
+													"pattern": "^[a-z]{2,16}-[a-z]+\\d$"
+												},
+												"clientEmail": {
+													"type": "string",
+													"format": "ends_with",
+													"allOf": [
+														{
+															"pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+														},
+														{
+															"pattern": ".*\\.iam\\.gserviceaccount\\.com$"
+														}
+													]
+												},
+												"privateKey": {
+													"type": "string",
+													"minLength": 256,
+													"maxLength": 8192,
+													"format": "starts_with",
+													"pattern": "^-----BEGIN PRIVATE KEY-----.*"
+												}
+											},
+											"required": [
+												"provider",
+												"project",
+												"location",
+												"clientEmail",
+												"privateKey"
+											],
+											"additionalProperties": false
+										}
+									]
+								},
+								"monthlyLimitCents": {
+									"type": "integer",
+									"exclusiveMinimum": 0,
+									"maximum": 100000000
+								},
+								"action": {
+									"type": "string",
+									"const": "connect"
+								}
+							},
+							"required": [
+								"version",
+								"credential",
+								"monthlyLimitCents",
+								"action"
+							],
+							"additionalProperties": false
+						},
+						{
+							"type": "object",
+							"properties": {
+								"modelId": {
+									"type": "string",
+									"minLength": 1,
+									"maxLength": 500
+								},
+								"version": {
+									"type": "integer",
+									"exclusiveMinimum": 0,
+									"maximum": 9007199254740991
+								},
+								"monthlyLimitCents": {
+									"type": "integer",
+									"exclusiveMinimum": 0,
+									"maximum": 100000000
+								},
+								"action": {
+									"type": "string",
+									"const": "select"
+								}
+							},
+							"required": [
+								"modelId",
+								"version",
+								"monthlyLimitCents",
+								"action"
+							],
+							"additionalProperties": false
+						},
+						{
+							"type": "object",
+							"properties": {
+								"action": {
+									"type": "string",
+									"const": "remove"
+								},
+								"version": {
+									"type": "integer",
+									"exclusiveMinimum": 0,
+									"maximum": 9007199254740991
+								}
+							},
+							"required": [
+								"action",
+								"version"
+							],
+							"additionalProperties": false
+						},
+						{
+							"type": "object",
+							"properties": {
+								"action": {
+									"type": "string",
+									"const": "refresh"
+								},
+								"version": {
+									"type": "integer",
+									"exclusiveMinimum": 0,
+									"maximum": 9007199254740991
+								}
+							},
+							"required": [
+								"action",
+								"version"
+							],
+							"additionalProperties": false
+						}
+					]
+				}
+			},
+			"response": {
+				"type": "object",
+				"properties": {
+					"saved": {
+						"type": "boolean"
+					}
+				},
+				"required": [
+					"saved"
+				]
+			}
+		},
+		"billingClient.saveRepositoryPriorities": {
+			"method": "PUT",
+			"path": "/api/billing/repositories",
+			"request": {
+				"body": {
+					"maxItems": 1000,
+					"type": "array",
+					"items": {
+						"type": "integer",
+						"exclusiveMinimum": 0,
+						"maximum": 9007199254740991
+					}
+				}
+			},
+			"response": {
+				"type": "object",
+				"properties": {
+					"saved": {
+						"type": "boolean"
+					}
+				},
+				"required": [
+					"saved"
+				]
+			}
+		},
 		"billingClient.sendStoreCheckoutStarted": {
 			"method": "POST",
 			"path": "/api/billing/store/checkout",
@@ -1837,6 +2311,13 @@
 				"body": {
 					"type": "object",
 					"properties": {
+						"payer": {
+							"type": "string",
+							"enum": [
+								"platform",
+								"customer"
+							]
+						},
 						"plan": {
 							"type": "string",
 							"enum": [
@@ -1906,6 +2387,13 @@
 			"response": {
 				"type": "object",
 				"properties": {
+					"inspectionPayer": {
+						"type": "string",
+						"enum": [
+							"platform",
+							"customer"
+						]
+					},
 					"plan": {
 						"type": "string",
 						"enum": [
@@ -1986,6 +2474,13 @@
 							{
 								"type": "null"
 							}
+						]
+					},
+					"enterpriseTier": {
+						"type": "string",
+						"enum": [
+							"enterpriseGrowth",
+							"enterpriseScale"
 						]
 					}
 				},
@@ -8373,11 +8868,18 @@
 							}
 						]
 					},
-					"paragraph": {
+					"aiSummary": {
+						"default": null,
 						"type": [
 							"string",
 							"null"
 						]
+					},
+					"chartSummary": {
+						"type": "string"
+					},
+					"isAiSummaryPending": {
+						"type": "boolean"
 					},
 					"imageUrl": {
 						"type": [
@@ -8666,15 +9168,22 @@
 								"type": "null"
 							}
 						]
+					},
+					"paragraph": {
+						"type": [
+							"string",
+							"null"
+						]
 					}
 				},
 				"required": [
 					"subject",
 					"day",
 					"summary",
-					"paragraph",
+					"aiSummary",
 					"imageUrl",
-					"series"
+					"series",
+					"paragraph"
 				]
 			}
 		},
@@ -8989,11 +9498,25 @@
 							"words",
 							"pins"
 						]
+					},
+					"aiSummary": {
+						"default": null,
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"chartSummary": {
+						"type": "string"
+					},
+					"isAiSummaryPending": {
+						"type": "boolean"
 					}
 				},
 				"required": [
 					"version",
-					"series"
+					"series",
+					"aiSummary"
 				]
 			}
 		},
@@ -15291,7 +15814,7 @@
 				]
 			}
 		},
-		"inspectionClient.readTopicRepositoryModules": {
+		"inspectionClient.readInspectionRepositoryModules": {
 			"method": "GET",
 			"path": "/api/topics/:id/repository/modules",
 			"request": {
@@ -15377,6 +15900,43 @@
 				]
 			}
 		},
+		"inspectionClient.readInstalledRepositories": {
+			"method": "GET",
+			"path": "/api/github-app/repositories",
+			"request": {},
+			"response": {
+				"type": "object",
+				"properties": {
+					"repositories": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"id": {
+									"type": "string",
+									"format": "uuid",
+									"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+								},
+								"fullName": {
+									"type": "string"
+								},
+								"isPrivate": {
+									"type": "boolean"
+								}
+							},
+							"required": [
+								"id",
+								"fullName",
+								"isPrivate"
+							]
+						}
+					}
+				},
+				"required": [
+					"repositories"
+				]
+			}
+		},
 		"inspectionClient.sendInspectionCreate": {
 			"method": "POST",
 			"path": "/api/inspection-topics",
@@ -15384,6 +15944,11 @@
 				"body": {
 					"type": "object",
 					"properties": {
+						"githubGrantId": {
+							"type": "string",
+							"format": "uuid",
+							"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+						},
 						"repositoryUrl": {
 							"type": "string",
 							"minLength": 1,
@@ -15402,6 +15967,15 @@
 								"type": "string",
 								"minLength": 1
 							}
+						},
+						"expectedCommitSha": {
+							"type": "string",
+							"maxLength": 64
+						},
+						"expectedEstimateCents": {
+							"type": "integer",
+							"exclusiveMinimum": 0,
+							"maximum": 9007199254740991
 						},
 						"name": {
 							"type": "string",
@@ -16286,6 +16860,11 @@
 				"body": {
 					"type": "object",
 					"properties": {
+						"githubGrantId": {
+							"type": "string",
+							"format": "uuid",
+							"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+						},
 						"repositoryUrl": {
 							"type": "string",
 							"minLength": 1,
@@ -16315,6 +16894,20 @@
 			"response": {
 				"type": "object",
 				"properties": {
+					"isPrivateRepository": {
+						"type": "boolean"
+					},
+					"commitSha": {
+						"type": "string"
+					},
+					"cadence": {
+						"type": "string",
+						"enum": [
+							"weekly",
+							"monthly",
+							"push"
+						]
+					},
 					"githubOwner": {
 						"type": "string"
 					},
@@ -16365,9 +16958,9 @@
 				]
 			}
 		},
-		"inspectionClient.sendInspectionStart": {
+		"inspectionClient.sendInspectionReadPreview": {
 			"method": "POST",
-			"path": "/api/topics/:id/inspections",
+			"path": "/api/topics/:id/inspections/estimate",
 			"request": {
 				"params": {
 					"type": "object",
@@ -16384,52 +16977,161 @@
 			"response": {
 				"type": "object",
 				"properties": {
-					"inspectionId": {
-						"type": "string"
+					"baseCommitSha": {
+						"type": [
+							"string",
+							"null"
+						]
 					},
-					"isAlreadyUnderWay": {
-						"type": "boolean"
-					}
-				},
-				"required": [
-					"inspectionId",
-					"isAlreadyUnderWay"
-				]
-			}
-		},
-		"inspectionClient.sendInspectionStop": {
-			"method": "POST",
-			"path": "/api/topics/:id/inspections/stop",
-			"request": {
-				"params": {
-					"type": "object",
-					"properties": {
-						"id": {
-							"type": "string"
-						}
-					},
-					"required": [
-						"id"
-					]
-				}
-			},
-			"response": {
-				"type": "object",
-				"properties": {
-					"status": {
+					"payer": {
 						"type": "string",
 						"enum": [
-							"stopped",
-							"idle"
+							"platform",
+							"customer"
+						]
+					},
+					"platformHoldCents": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 9007199254740991
+					},
+					"customerHoldCents": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 9007199254740991
+					},
+					"mode": {
+						"type": "string",
+						"enum": [
+							"full",
+							"incremental"
+						]
+					},
+					"reasons": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					},
+					"commitSha": {
+						"type": "string"
+					},
+					"estimateCents": {
+						"type": "integer",
+						"exclusiveMinimum": 0,
+						"maximum": 9007199254740991
+					},
+					"changedBytes": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 9007199254740991
+					},
+					"totalBytes": {
+						"type": "integer",
+						"exclusiveMinimum": 0,
+						"maximum": 9007199254740991
+					},
+					"ownerFull": {
+						"type": "boolean"
+					},
+					"confirmation": {
+						"type": "string"
+					},
+					"fullInspection": {
+						"type": "object",
+						"properties": {
+							"baseCommitSha": {
+								"type": [
+									"string",
+									"null"
+								]
+							},
+							"payer": {
+								"type": "string",
+								"enum": [
+									"platform",
+									"customer"
+								]
+							},
+							"platformHoldCents": {
+								"type": "integer",
+								"minimum": 0,
+								"maximum": 9007199254740991
+							},
+							"customerHoldCents": {
+								"type": "integer",
+								"minimum": 0,
+								"maximum": 9007199254740991
+							},
+							"mode": {
+								"type": "string",
+								"enum": [
+									"full",
+									"incremental"
+								]
+							},
+							"reasons": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								}
+							},
+							"commitSha": {
+								"type": "string"
+							},
+							"estimateCents": {
+								"type": "integer",
+								"exclusiveMinimum": 0,
+								"maximum": 9007199254740991
+							},
+							"changedBytes": {
+								"type": "integer",
+								"minimum": 0,
+								"maximum": 9007199254740991
+							},
+							"totalBytes": {
+								"type": "integer",
+								"exclusiveMinimum": 0,
+								"maximum": 9007199254740991
+							},
+							"ownerFull": {
+								"type": "boolean"
+							},
+							"confirmation": {
+								"type": "string"
+							}
+						},
+						"required": [
+							"payer",
+							"platformHoldCents",
+							"customerHoldCents",
+							"mode",
+							"reasons",
+							"commitSha",
+							"estimateCents",
+							"changedBytes",
+							"totalBytes",
+							"ownerFull",
+							"confirmation"
 						]
 					}
 				},
 				"required": [
-					"status"
+					"payer",
+					"platformHoldCents",
+					"customerHoldCents",
+					"mode",
+					"reasons",
+					"commitSha",
+					"estimateCents",
+					"changedBytes",
+					"totalBytes",
+					"ownerFull",
+					"confirmation"
 				]
 			}
 		},
-		"inspectionClient.sendTopicRepositoryCheck": {
+		"inspectionClient.sendInspectionRepositoryCheck": {
 			"method": "POST",
 			"path": "/api/topics/:id/repository/check",
 			"request": {
@@ -16470,7 +17172,7 @@
 				]
 			}
 		},
-		"inspectionClient.sendTopicRepositoryModulePaths": {
+		"inspectionClient.sendInspectionRepositoryModulePaths": {
 			"method": "PUT",
 			"path": "/api/topics/:id/repository/module-paths",
 			"request": {
@@ -16544,6 +17246,70 @@
 					"modulePaths",
 					"inspectableBytes",
 					"pauseReason"
+				]
+			}
+		},
+		"inspectionClient.sendInspectionStart": {
+			"method": "POST",
+			"path": "/api/topics/:id/inspections",
+			"request": {
+				"params": {
+					"type": "object",
+					"properties": {
+						"id": {
+							"type": "string"
+						}
+					},
+					"required": [
+						"id"
+					]
+				}
+			},
+			"response": {
+				"type": "object",
+				"properties": {
+					"inspectionId": {
+						"type": "string"
+					},
+					"isAlreadyUnderWay": {
+						"type": "boolean"
+					}
+				},
+				"required": [
+					"inspectionId",
+					"isAlreadyUnderWay"
+				]
+			}
+		},
+		"inspectionClient.sendInspectionStop": {
+			"method": "POST",
+			"path": "/api/topics/:id/inspections/stop",
+			"request": {
+				"params": {
+					"type": "object",
+					"properties": {
+						"id": {
+							"type": "string"
+						}
+					},
+					"required": [
+						"id"
+					]
+				}
+			},
+			"response": {
+				"type": "object",
+				"properties": {
+					"status": {
+						"type": "string",
+						"enum": [
+							"stopped",
+							"idle"
+						]
+					}
+				},
+				"required": [
+					"status"
 				]
 			}
 		},
@@ -17858,6 +18624,19 @@
 							"pins"
 						]
 					},
+					"aiSummary": {
+						"default": null,
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"chartSummary": {
+						"type": "string"
+					},
+					"isAiSummaryPending": {
+						"type": "boolean"
+					},
 					"head": {
 						"type": "object",
 						"properties": {
@@ -17944,6 +18723,7 @@
 				"required": [
 					"version",
 					"series",
+					"aiSummary",
 					"head",
 					"summary",
 					"paragraph"
@@ -18490,11 +19270,51 @@
 													}
 												]
 											},
-											"topicRepository": {
+											"inspectionRepository": {
 												"anyOf": [
 													{
 														"type": "object",
 														"properties": {
+															"isVisibilityLocked": {
+																"type": "boolean"
+															},
+															"readMode": {
+																"type": "string",
+																"enum": [
+																	"full",
+																	"incremental"
+																]
+															},
+															"baseCommitSha": {
+																"type": [
+																	"string",
+																	"null"
+																]
+															},
+															"readReasons": {
+																"anyOf": [
+																	{
+																		"type": "array",
+																		"items": {
+																			"type": "string"
+																		}
+																	},
+																	{
+																		"type": "null"
+																	}
+																]
+															},
+															"isProviderPaused": {
+																"type": "boolean"
+															},
+															"cadence": {
+																"type": "string",
+																"enum": [
+																	"weekly",
+																	"monthly",
+																	"push"
+																]
+															},
 															"githubOwner": {
 																"type": "string"
 															},
@@ -27800,11 +28620,51 @@
 									"isImageUnchecked": {
 										"type": "boolean"
 									},
-									"topicRepository": {
+									"inspectionRepository": {
 										"anyOf": [
 											{
 												"type": "object",
 												"properties": {
+													"isVisibilityLocked": {
+														"type": "boolean"
+													},
+													"readMode": {
+														"type": "string",
+														"enum": [
+															"full",
+															"incremental"
+														]
+													},
+													"baseCommitSha": {
+														"type": [
+															"string",
+															"null"
+														]
+													},
+													"readReasons": {
+														"anyOf": [
+															{
+																"type": "array",
+																"items": {
+																	"type": "string"
+																}
+															},
+															{
+																"type": "null"
+															}
+														]
+													},
+													"isProviderPaused": {
+														"type": "boolean"
+													},
+													"cadence": {
+														"type": "string",
+														"enum": [
+															"weekly",
+															"monthly",
+															"push"
+														]
+													},
 													"githubOwner": {
 														"type": "string"
 													},
@@ -27961,6 +28821,40 @@
 										"items": {
 											"type": "object",
 											"properties": {
+												"readMode": {
+													"type": "string",
+													"enum": [
+														"full",
+														"incremental"
+													]
+												},
+												"baseCommitSha": {
+													"type": [
+														"string",
+														"null"
+													]
+												},
+												"readReasons": {
+													"anyOf": [
+														{
+															"type": "array",
+															"items": {
+																"type": "string"
+															}
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"isProviderPaused": {
+													"type": "boolean"
+												},
+												"customerModelCents": {
+													"type": "integer",
+													"minimum": 0,
+													"maximum": 9007199254740991
+												},
 												"id": {
 													"type": "string"
 												},
@@ -31232,11 +32126,51 @@
 									}
 								]
 							},
-							"topicRepository": {
+							"inspectionRepository": {
 								"anyOf": [
 									{
 										"type": "object",
 										"properties": {
+											"isVisibilityLocked": {
+												"type": "boolean"
+											},
+											"readMode": {
+												"type": "string",
+												"enum": [
+													"full",
+													"incremental"
+												]
+											},
+											"baseCommitSha": {
+												"type": [
+													"string",
+													"null"
+												]
+											},
+											"readReasons": {
+												"anyOf": [
+													{
+														"type": "array",
+														"items": {
+															"type": "string"
+														}
+													},
+													{
+														"type": "null"
+													}
+												]
+											},
+											"isProviderPaused": {
+												"type": "boolean"
+											},
+											"cadence": {
+												"type": "string",
+												"enum": [
+													"weekly",
+													"monthly",
+													"push"
+												]
+											},
 											"githubOwner": {
 												"type": "string"
 											},
@@ -50178,11 +51112,51 @@
 					"isImageUnchecked": {
 						"type": "boolean"
 					},
-					"topicRepository": {
+					"inspectionRepository": {
 						"anyOf": [
 							{
 								"type": "object",
 								"properties": {
+									"isVisibilityLocked": {
+										"type": "boolean"
+									},
+									"readMode": {
+										"type": "string",
+										"enum": [
+											"full",
+											"incremental"
+										]
+									},
+									"baseCommitSha": {
+										"type": [
+											"string",
+											"null"
+										]
+									},
+									"readReasons": {
+										"anyOf": [
+											{
+												"type": "array",
+												"items": {
+													"type": "string"
+												}
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"isProviderPaused": {
+										"type": "boolean"
+									},
+									"cadence": {
+										"type": "string",
+										"enum": [
+											"weekly",
+											"monthly",
+											"push"
+										]
+									},
 									"githubOwner": {
 										"type": "string"
 									},
@@ -50339,6 +51313,40 @@
 						"items": {
 							"type": "object",
 							"properties": {
+								"readMode": {
+									"type": "string",
+									"enum": [
+										"full",
+										"incremental"
+									]
+								},
+								"baseCommitSha": {
+									"type": [
+										"string",
+										"null"
+									]
+								},
+								"readReasons": {
+									"anyOf": [
+										{
+											"type": "array",
+											"items": {
+												"type": "string"
+											}
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"isProviderPaused": {
+									"type": "boolean"
+								},
+								"customerModelCents": {
+									"type": "integer",
+									"minimum": 0,
+									"maximum": 9007199254740991
+								},
 								"id": {
 									"type": "string"
 								},
@@ -52529,6 +53537,194 @@
 				]
 			}
 		},
+		"topicMemoriesClient.fetchRepositoryTakeaways": {
+			"method": "GET",
+			"path": "/api/topics/:id/inspection-journal",
+			"request": {
+				"params": {
+					"type": "object",
+					"properties": {
+						"id": {
+							"type": "string"
+						}
+					},
+					"required": [
+						"id"
+					]
+				},
+				"query": {
+					"type": "object",
+					"properties": {
+						"page": {
+							"default": 1,
+							"type": "integer",
+							"minimum": 1,
+							"maximum": 1801439850948198
+						},
+						"tag": {
+							"anyOf": [
+								{
+									"type": "string",
+									"enum": [
+										"product",
+										"performance",
+										"upgrades",
+										"security"
+									]
+								},
+								{
+									"minItems": 1,
+									"maxItems": 4,
+									"type": "array",
+									"items": {
+										"type": "string",
+										"enum": [
+											"product",
+											"performance",
+											"upgrades",
+											"security"
+										]
+									}
+								}
+							]
+						}
+					}
+				}
+			},
+			"response": {
+				"type": "object",
+				"properties": {
+					"items": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"id": {
+									"type": "string"
+								},
+								"kind": {
+									"type": "string",
+									"enum": [
+										"fact",
+										"correction"
+									]
+								},
+								"text": {
+									"type": "string"
+								},
+								"factDate": {
+									"anyOf": [
+										{
+											"anyOf": [
+												{
+													"type": "string",
+													"format": "date",
+													"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+												},
+												{
+													"type": "string",
+													"pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+												},
+												{
+													"type": "string",
+													"pattern": "^\\d{4}$"
+												}
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"person": {
+									"anyOf": [
+										{
+											"type": "object",
+											"properties": {
+												"name": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 100
+												},
+												"identifyingDetail": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 160
+												}
+											},
+											"required": [
+												"name",
+												"identifyingDetail"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"firstScanAt": {
+									"type": "string"
+								},
+								"episodeNumber": {
+									"anyOf": [
+										{
+											"type": "integer",
+											"minimum": -9007199254740991,
+											"maximum": 9007199254740991
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"rating": {
+									"anyOf": [
+										{
+											"type": "string",
+											"enum": [
+												"up",
+												"down"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"note": {
+									"type": [
+										"string",
+										"null"
+									]
+								}
+							},
+							"required": [
+								"id",
+								"kind",
+								"text",
+								"firstScanAt",
+								"episodeNumber",
+								"rating",
+								"note"
+							]
+						}
+					},
+					"pageCount": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 9007199254740991
+					},
+					"canRate": {
+						"type": "boolean"
+					}
+				},
+				"required": [
+					"items",
+					"pageCount",
+					"canRate"
+				]
+			}
+		},
 		"topicMemoriesClient.fetchTopicMemories": {
 			"method": "GET",
 			"path": "/api/topics/:id/journal",
@@ -52687,6 +53883,65 @@
 					"items",
 					"pageCount",
 					"canRate"
+				]
+			}
+		},
+		"topicMemoriesClient.rateRepositoryTakeaway": {
+			"method": "PUT",
+			"path": "/api/topics/:id/inspection-journal/:memoryId/feedback",
+			"request": {
+				"params": {
+					"type": "object",
+					"properties": {
+						"id": {
+							"type": "string"
+						},
+						"memoryId": {
+							"type": "string"
+						}
+					},
+					"required": [
+						"id",
+						"memoryId"
+					]
+				},
+				"body": {
+					"type": "object",
+					"properties": {
+						"rating": {
+							"anyOf": [
+								{
+									"type": "string",
+									"enum": [
+										"up",
+										"down"
+									]
+								},
+								{
+									"type": "null"
+								}
+							]
+						},
+						"note": {
+							"type": "string",
+							"maxLength": 400
+						}
+					},
+					"required": [
+						"rating"
+					]
+				}
+			},
+			"response": {
+				"type": "object",
+				"properties": {
+					"status": {
+						"type": "string",
+						"const": "saved"
+					}
+				},
+				"required": [
+					"status"
 				]
 			}
 		},

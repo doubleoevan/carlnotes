@@ -1,5 +1,6 @@
+import { useCombobox } from "@carlnotes/core/hooks/useCombobox"
 import { Check, ChevronDown, Plus, X } from "lucide-react-native"
-import { useState } from "react"
+
 import { View } from "react-native"
 import { Button } from "@/components/primitives/button"
 import { Icon } from "@/components/primitives/icon"
@@ -15,6 +16,8 @@ export function MultiCombobox({
 	options,
 	values,
 	onUpdateValues,
+	isSingleSelect = false,
+	isDisabled,
 	placeholder,
 	emptyLabel,
 	onNewOption,
@@ -24,66 +27,78 @@ export function MultiCombobox({
 	options: { value: string; label: string }[]
 	values: string[]
 	onUpdateValues: (values: string[]) => void
+	isSingleSelect?: boolean
+	isDisabled?: boolean
 	placeholder: string
 	emptyLabel: string
 	onNewOption?: () => void
 	newOptionLabel?: string
 }) {
-	// keep search local to the choice sheet
-	const [isOpen, setIsOpen] = useState(false)
-	const [search, setSearch] = useState("")
-	const filteredOptions = options.filter((option) => option.label.toLowerCase().includes(search.toLowerCase()))
-	function handleToggle(value: string): void {
-		onUpdateValues(
-			values.includes(value) ? values.filter((selectedValue) => selectedValue !== value) : [...values, value],
-		)
-	}
+	// The web popover and native sheet share search, selection and closing behavior.
+
+	const { isOpen, setOpen, filter, setFilter, shownOptions, triggerLabel, chooseOption } = useCombobox({
+		options,
+		values,
+		onUpdateValues,
+		placeholder,
+		isSingleSelect,
+	})
 	return (
 		<View className="gap-2">
 			<Text className="text-sm font-medium">{label}</Text>
-			<Button variant="outline" accessibilityLabel={label} className="justify-between" onPress={() => setIsOpen(true)}>
-				<Text className="flex-1 text-left">{values.length ? `${values.length} selected` : placeholder}</Text>
+			<Button
+				variant="outline"
+				disabled={isDisabled}
+				accessibilityLabel={label}
+				className="justify-between"
+				onPress={() => setOpen(true)}
+			>
+				<Text numberOfLines={isSingleSelect ? 1 : undefined} className="flex-1 text-left">
+					{triggerLabel}
+				</Text>
 				<Icon as={ChevronDown} className="size-4" />
 			</Button>
-			<View className="flex-row flex-wrap gap-1.5">
-				{values.map((value) => (
-					<Button
-						key={value}
-						variant="secondary"
-						size="sm"
-						className="rounded-full"
-						accessibilityLabel={`Remove ${options.find((option) => option.value === value)?.label ?? value}`}
-						onPress={() => handleToggle(value)}
-					>
-						<Text>{options.find((option) => option.value === value)?.label ?? value}</Text>
-						<Icon as={X} className="size-3" />
-					</Button>
-				))}
-			</View>
+			{!isSingleSelect && (
+				<View className="flex-row flex-wrap gap-1.5">
+					{values.map((value) => (
+						<Button
+							key={value}
+							variant="secondary"
+							size="sm"
+							className="rounded-full"
+							accessibilityLabel={`Remove ${options.find((option) => option.value === value)?.label ?? value}`}
+							onPress={() => chooseOption(value)}
+						>
+							<Text>{options.find((option) => option.value === value)?.label ?? value}</Text>
+							<Icon as={X} className="size-3" />
+						</Button>
+					))}
+				</View>
+			)}
 			{isOpen && (
-				<Sheet title={label} onClose={() => setIsOpen(false)}>
-					<SessionTextInput label={`Search ${label.toLowerCase()}`} value={search} onChangeText={setSearch} />
-					{filteredOptions.map((option) => (
+				<Sheet title={label} onClose={() => setOpen(false)}>
+					<SessionTextInput label={`Search ${label.toLowerCase()}`} value={filter} onChangeText={setFilter} />
+					{shownOptions.map((option) => (
 						<Button
 							key={option.value}
 							variant="ghost"
 							className="min-h-12 justify-start"
 							accessibilityLabel={option.label}
 							accessibilityState={{ selected: values.includes(option.value) }}
-							onPress={() => handleToggle(option.value)}
+							onPress={() => chooseOption(option.value)}
 						>
 							<Text className="flex-1 text-left">{option.label}</Text>
 							{values.includes(option.value) && <Icon as={Check} className="size-4 text-link" />}
 						</Button>
 					))}
-					{!filteredOptions.length && <Text className="text-sm text-muted-foreground">{emptyLabel}</Text>}
+					{!shownOptions.length && <Text className="text-sm text-muted-foreground">{emptyLabel}</Text>}
 					{onNewOption && (
 						<Button
 							variant="ghost"
 							className="justify-start"
 							accessibilityLabel={newOptionLabel}
 							onPress={() => {
-								setIsOpen(false)
+								setOpen(false)
 								onNewOption()
 							}}
 						>

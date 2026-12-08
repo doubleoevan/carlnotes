@@ -12,7 +12,8 @@ import {
 import { podcastEpisodeTurnPayload } from "@carlnotes/contracts/payloads"
 import { toPodcastEpisodeSpeakersSentence } from "@carlnotes/contracts/podcastEpisodes"
 import { aliasModelCost } from "@carlnotes/models/budget"
-import { readLiteLLMModelPrices, toServedAlias } from "@carlnotes/models/litellmProxy"
+import { inspectionCallPrices, inspectionScriptCharge } from "@carlnotes/models/inspectionModelCalls"
+import { toServedAlias } from "@carlnotes/models/litellmProxy"
 import { inspectionScriptModel } from "@carlnotes/models/models"
 import { PRIVATE_MODEL_OPTIONS } from "@carlnotes/models/privateModelOptions"
 import { loadCurrentDayContext } from "@carlnotes/models/prompts/currentDayContext"
@@ -54,6 +55,8 @@ export type ScriptInspectionFinding = {
 // what every script call reads: the kind, the repository as owner/name, the architecture read, the plan, the
 // findings it names, the Topic's active field notes newest first, and the key to bill
 export type InspectionScriptInput = {
+	isPrivateRepository?: boolean
+	inspectionUpdate?: { commitCount: number | null; areas: string[] }
 	inspectionKind: InspectionKind
 	repositoryName: string
 	architecture: InspectionArchitecture
@@ -154,10 +157,7 @@ async function sendScriptCall<Draft>({
 }): Promise<ScriptCallResult<Draft>> {
 	// the aliases and their prices
 	const { model, alias, fallbackAlias } = inspectionScriptModel(litellmApiKey)
-	const [prices, fallbackPrices] = await Promise.all([
-		readLiteLLMModelPrices(alias),
-		readLiteLLMModelPrices(fallbackAlias),
-	])
+	const [prices, fallbackPrices] = await Promise.all([inspectionCallPrices(alias), inspectionCallPrices(fallbackAlias)])
 
 	// the call, priced at the alias that served it
 	const { output, usage, response } = await generateText({
@@ -169,12 +169,12 @@ async function sendScriptCall<Draft>({
 		// A draft with invalid output still used model tokens.
 		if (NoObjectGeneratedError.isInstance(error) && error.usage && onRejectedDraftCost) {
 			const servedPrices = toServedAlias(error.response?.headers, alias) === fallbackAlias ? fallbackPrices : prices
-			await onRejectedDraftCost(aliasModelCost(error.usage, servedPrices))
+			await onRejectedDraftCost(inspectionScriptCharge(aliasModelCost(error.usage, servedPrices)))
 		}
 		return throwScriptDraftError(error)
 	})
 	const servedPrices = toServedAlias(response.headers, alias) === fallbackAlias ? fallbackPrices : prices
-	return { scriptDraft: output, costDollars: aliasModelCost(usage, servedPrices) }
+	return { scriptDraft: output, costDollars: inspectionScriptCharge(aliasModelCost(usage, servedPrices)) }
 }
 
 // the inspection hosts prompt written with each host's speaker value and the show's name
@@ -213,6 +213,7 @@ export async function buildInspectionOutlinePrompt({
 	plan,
 	findings,
 	fieldNotes,
+	inspectionUpdate,
 	rejectionReason,
 }: GenerateInspectionOutlineOptions): Promise<BuiltPrompt> {
 	// fetch the template, the day, the hosts, and the field notes block, empty for a Topic with none
@@ -232,6 +233,7 @@ export async function buildInspectionOutlinePrompt({
 		{
 			repositoryName,
 			architectureBlock: toArchitectureBlock(architecture, plan),
+			inspectionUpdate: inspectionUpdate ? JSON.stringify(inspectionUpdate) : NONE,
 			chaptersBlock: toChaptersBlock(plan, findings),
 			rejectionReason: rejectionReason ?? NONE,
 		},
@@ -280,6 +282,9 @@ export async function buildInspectionChapterPrompt(
 		template,
 		{
 			repositoryName,
+			inspectionUpdate: generateInspectionChapterOptions.inspectionUpdate
+				? JSON.stringify(generateInspectionChapterOptions.inspectionUpdate)
+				: NONE,
 			podcastEpisodeTitle: outline.title,
 			outlineBlock: toOutlineBlock(plan, outline),
 			architectureBlock: toArchitectureBlock(architecture, plan),

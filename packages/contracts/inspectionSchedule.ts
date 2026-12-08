@@ -1,3 +1,4 @@
+import { inspectionCadence, isEnterprisePlan, type Plan } from "./plans"
 // an inspection Topic's schedule and estimate: when its next scheduled Inspection is due, how many scheduled
 // Inspections the rest of a UTC month holds, and what one Inspection is estimated to cost
 
@@ -34,6 +35,8 @@ export type InspectionSchedule = {
 
 // a Topic's kind, its schedule, and its Inspections, newest first, with the moment the schedule is read at
 export type InspectionScheduleOptions = {
+	plan?: Plan
+	hasInstallation?: boolean
 	inspectionKind: InspectionKind
 	schedule: InspectionSchedule
 	inspectionHistory: ScheduledInspectionHistoryRow[]
@@ -47,6 +50,8 @@ export type InspectionScheduleOptions = {
  * not itself a retry is due again a day after it started. A Topic with no Inspection is due at once.
  */
 export function toNextScheduledInspectionAt({
+	plan,
+	hasInstallation = false,
 	inspectionKind,
 	schedule,
 	inspectionHistory,
@@ -55,6 +60,17 @@ export function toNextScheduledInspectionAt({
 	const [latestInspection, previousInspection] = inspectionHistory
 	if (!latestInspection) {
 		return new Date(0)
+	}
+
+	// Calendar cadence belongs to the billing owner. A manual start cannot erase the next weekly slot.
+	if (plan && isEnterprisePlan(plan)) {
+		const cadence = inspectionCadence(plan, inspectionKind, hasInstallation)
+		if (cadence === "push") {
+			return new Date(8_640_000_000_000_000)
+		}
+		if (cadence === "weekly") {
+			return nextWeeklyInspection(inspectionHistory, schedule)
+		}
 	}
 
 	// the kind's frequency, and when the latest Inspection started
@@ -134,12 +150,18 @@ export function isMonthlyKind(inspectionKind: InspectionKind): boolean {
  * and succeeded or is under way. A failed one leaves the month open.
  */
 export function hasMonthlyScheduledInspection({
+	plan,
+	hasInstallation = false,
 	inspectionKind,
 	inspectionHistory,
 	now,
 }: InspectionScheduleOptions): boolean {
 	// a kind scheduled more often than monthly is never held to one a month
-	if (!isMonthlyKind(inspectionKind)) {
+	if (
+		plan && isEnterprisePlan(plan)
+			? inspectionCadence(plan, inspectionKind, hasInstallation) !== "monthly"
+			: !isMonthlyKind(inspectionKind)
+	) {
 		return false
 	}
 
@@ -163,6 +185,18 @@ export function toScheduledInspectionCount(scheduleOptions: InspectionScheduleOp
 	const nextDueMs = toNextScheduledInspectionAt(scheduleOptions).getTime()
 	if (nextDueMs >= nextMonthStartMs) {
 		return 0
+	}
+
+	// Use the calendar for weekly forecasts, including a due retry and month boundaries.
+	const { plan, schedule } = scheduleOptions
+	if (
+		plan &&
+		isEnterprisePlan(plan) &&
+		inspectionCadence(plan, inspectionKind, !!scheduleOptions.hasInstallation) === "weekly"
+	) {
+		const after = Math.max(now.getTime(), nextDueMs)
+		const following = weeklyMoment(after, schedule)
+		return 1 + Math.max(0, Math.ceil((nextMonthStartMs - following) / (7 * DAY_MS)))
 	}
 
 	// a monthly kind has one, and a kind scheduled more often has one for each of its days left in the month
@@ -219,4 +253,29 @@ function hasScheduledInspectionInMonth(inspectionHistory: ScheduledInspectionHis
 // whether an Inspection is a scheduled one that failed
 function isFailedScheduled(inspection: ScheduledInspectionHistoryRow): boolean {
 	return inspection.trigger === "scheduled" && inspection.status === "failed"
+}
+
+// The first selected UTC weekday and time strictly after the previous start.
+function weeklyMoment(after: number, schedule: InspectionSchedule): number {
+	const date = new Date(after)
+	const [hours = 0, minutes = 0] = schedule.scheduledTime.split(":").map(Number)
+	const days = (daysOfWeek.indexOf(schedule.scheduledDayOfWeek) - date.getUTCDay() + 7) % 7
+	const slot = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + days, hours, minutes)
+	return slot > after ? slot : slot + 7 * DAY_MS
+}
+
+// Retry at most once per scheduled slot. Ignore interleaved manual starts for retry identity.
+function nextWeeklyInspection(history: ScheduledInspectionHistoryRow[], schedule: InspectionSchedule): Date {
+	const [latest, previous] = history.filter((entry) => entry.trigger === "scheduled")
+	const anchor = latest ?? history[0]
+	if (!anchor) {
+		return new Date(0)
+	}
+	const start = anchor.startedAt.getTime()
+	const retried =
+		previous && isFailedScheduled(previous) && start < weeklyMoment(previous.startedAt.getTime(), schedule)
+	if (latest && isFailedScheduled(latest) && !retried) {
+		return new Date(start + SCHEDULED_RETRY_MS)
+	}
+	return new Date(weeklyMoment(start, schedule))
 }

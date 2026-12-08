@@ -1,6 +1,8 @@
 // admin plan change tests: an admin plan change writes the plan through the billing projection and logs it, resizes the
-// LiteLLM key, clears on the free plan, is rejected for a user that Stripe bills, and gives way to a Stripe subscription
+// LiteLLM key, clears on the free plan, is rejected for a web subscriber, and gives way to a web subscription
+
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
+import { WEB_BILLING_PROVIDER } from "@carlnotes/contracts/enums"
 import type { BillingSubscriptionProvider, Plan } from "@carlnotes/contracts/plans"
 import { restoreConnectionPool, type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import * as litellm from "@carlnotes/models/litellm"
@@ -89,11 +91,11 @@ test("an admin plan change to the free plan clears the admin billing row", async
 	expect(findQuery(sentQueries, 'update "users" set "plan"')?.values).toEqual(expect.arrayContaining(["free"]))
 })
 
-// a user that Stripe bills keeps their plan: nothing is written, logged, or reissued
-test("an admin plan change is rejected for a user with an active Stripe subscription", async () => {
+// a web subscriber keeps their plan: nothing is written, logged, or reissued
+test("an admin plan change is rejected for a user with an active web subscription", async () => {
 	const { sentQueries, replaceUserLiteLLMKeySpy } = stubPlanChangeDatabase({
 		planBefore: "plus",
-		billingRow: { provider: "stripe", plan: "plus" },
+		billingRow: { provider: WEB_BILLING_PROVIDER, plan: "plus" },
 	})
 	const planChangeResult = await changeUserPlan({ userId: "user-1", adminUserId: "admin-1", plan: "premium" })
 	expect(planChangeResult).toBe("billed")
@@ -103,12 +105,12 @@ test("an admin plan change is rejected for a user with an active Stripe subscrip
 	expect(replaceUserLiteLLMKeySpy).not.toHaveBeenCalled()
 })
 
-// a Stripe row that arrives between the admin plan change's read and its write still rejects the admin plan change
+// a web billing row that arrives between the admin plan change's read and its write still rejects the admin plan change
 // inside the projection
-test("an admin projection never replaces a Stripe billing row", async () => {
+test("an admin projection never replaces a web billing row", async () => {
 	const { sentQueries } = stubPlanChangeDatabase({
 		planBefore: "plus",
-		billingRow: { provider: "stripe", plan: "plus" },
+		billingRow: { provider: WEB_BILLING_PROVIDER, plan: "plus" },
 	})
 	const isApplied = await applyBillingProjection({
 		userId: "user-1",
@@ -128,17 +130,17 @@ test("an admin projection never replaces a Stripe billing row", async () => {
 	expect(findQuery(sentQueries, 'insert into "billing_subscriptions"')).toBeUndefined()
 })
 
-// a user with an admin plan change who subscribes through Stripe leaves the admin plan change for that subscription
-test("a Stripe subscription replaces an admin plan change", async () => {
+// a user with an admin plan change who subscribes through the web billing provider leaves the admin plan change for that subscription
+test("a web subscription replaces an admin plan change", async () => {
 	const { sentQueries } = stubPlanChangeDatabase({
 		planBefore: "premium",
 		billingRow: { provider: "admin", plan: "premium" },
 	})
 	const isApplied = await applyBillingProjection({
 		userId: "user-1",
-		providers: ["stripe"],
+		providers: [WEB_BILLING_PROVIDER],
 		projection: {
-			provider: "stripe",
+			provider: WEB_BILLING_PROVIDER,
 			plan: "plus",
 			status: "active",
 			providerCustomerId: "cus_1",
@@ -150,6 +152,6 @@ test("a Stripe subscription replaces an admin plan change", async () => {
 	})
 	expect(isApplied).toBe(true)
 	expect(findQuery(sentQueries, 'insert into "billing_subscriptions"')?.values).toEqual(
-		expect.arrayContaining(["stripe", "plus"]),
+		expect.arrayContaining([WEB_BILLING_PROVIDER, "plus"]),
 	)
 })

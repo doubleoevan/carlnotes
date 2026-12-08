@@ -68,6 +68,7 @@
 				"evals/topic-chat/topicChatEval.ts",
 				"evals/topic-matching/topicMatchingEval.ts",
 				"evals/topic-chat-tools/topicChatToolsEval.ts",
+				"evals/inspection-findings/pairedReadsEval.ts",
 				"evals/inspection-findings/inspectionFindingsEval.ts"
 			]
 		},

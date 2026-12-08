@@ -80,7 +80,7 @@ const FINDING_INFO_COPY = {
 	restore: "Restore",
 } as const
 
-// the app's Fix Prompt of a finding, which shows the finding's update buttons in its own row
+// The app places feedback and the update buttons at the end of the Fix Prompt.
 export type RenderFixPrompt = (finding: InspectionFinding, findingActions: ReactNode) => ReactNode
 
 // the finding, whether an update of it is under way and the line of a failed one, what the reader may do, the chapter's
@@ -103,9 +103,7 @@ export type InspectionFindingInfoProps = {
 
 /**
  * One Inspection Finding's popup: its title linked to its lines, its host, status, and impact with the chapter's
- * pills, the reader's thumbs with the words beside them, the issue, the code, the fix, and its Fix Prompt for whoever may
- * read one. The update buttons the page read allows sit in the Fix Prompt's row, or in a row of their own
- * if the popup shows no Fix Prompt.
+ * pills, the issue, code, fix and optional Fix Prompt. Feedback and update buttons come last.
  */
 export function InspectionFindingInfo({
 	finding,
@@ -122,9 +120,9 @@ export function InspectionFindingInfo({
 	elements,
 }: InspectionFindingInfoProps) {
 	const { Heading, Metadata, Sections, Section, Text, Link } = elements
-	// the actions the page read allows, and the update buttons among them, which the Fix Prompt's row holds if it shows
+	// Keep each permission independent of the reader’s access to the Fix Prompt.
 	const actions = toInspectionFindingActions({ status: finding.status, canReadFixPrompts, canUpdateInspectionFindings })
-	const findingActions = actions.some((action) => action !== "fixPrompt") && (
+	const updateActions = actions.some((action) => action !== "fixPrompt") && (
 		<FindingUpdateActions
 			status={finding.status}
 			actions={actions}
@@ -132,6 +130,16 @@ export function InspectionFindingInfo({
 			onUpdate={onUpdate}
 			elements={elements}
 		/>
+	)
+	// Keep feedback after the recommendations, directly above the available update buttons.
+	const findingActions = (canRate || updateActions) && (
+		<>
+			{canRate && (
+				<InspectionFindingRatingEditor key={finding.id} finding={finding} Rating={elements.Rating} onRate={onRate} />
+			)}
+
+			{updateActions}
+		</>
 	)
 	const isFixPromptShown = actions.includes("fixPrompt") && Boolean(renderFixPrompt)
 	return (
@@ -149,9 +157,6 @@ export function InspectionFindingInfo({
 					commit={toInspectionFindingCommit(finding)}
 				/>
 			</Heading>
-			{canRate && (
-				<InspectionFindingRatingEditor key={finding.id} finding={finding} Rating={elements.Rating} onRate={onRate} />
-			)}
 			{errorLine && <Text tone="error" text={errorLine} />}
 
 			<Sections>
@@ -175,8 +180,7 @@ export function InspectionFindingInfo({
 					</Section>
 				)}
 
-				{/* the Fix Prompt with the update buttons in its row, or the update buttons alone, absent if the page read
-				allows none */}
+				{/* Readers without a Fix Prompt still get their permitted actions. */}
 				{isFixPromptShown && renderFixPrompt && (
 					<Section label={FINDING_INFO_COPY.prompt}>{renderFixPrompt(finding, findingActions)}</Section>
 				)}

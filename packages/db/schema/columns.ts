@@ -65,7 +65,7 @@ export const rating = pgEnum("rating", ratings)
 export const plan = pgEnum("plan", plans)
 // how often a subscription bills, this determines its plan limits and whether it supports metered overage
 export const billingInterval = pgEnum("billing_interval", billingIntervals)
-// who grants a billing row: Stripe, the App Store, Google Play, or an admin plan change
+// who grants a billing row: the web billing provider, the App Store, Google Play, or an admin plan change
 export const billingProvider = pgEnum("billing_provider", billingSubscriptionProviders)
 // the attachment async-processing status enum, shared by topic attachments and kept chat attachments
 export const attachmentStatus = pgEnum("attachment_status", attachmentStatuses)
@@ -108,7 +108,7 @@ export const topicImageRenderStatus = pgEnum("topic_image_render_status", topicI
 // why a topic post discussion was recorded, and where it stands
 export const topicPostDiscussionKind = pgEnum("topic_post_discussion_kind", topicPostDiscussionKinds)
 export const topicPostDiscussionStatus = pgEnum("topic_post_discussion_status", topicPostDiscussionStatuses)
-// the inspection kind of an inspection Topic, its Topic Repository, its Inspections, and its Fix Prompt model
+// the inspection kind of an inspection Topic, its Inspection Repository, its Inspections, and its Fix Prompt model
 // recommendations
 export const inspectionKind = pgEnum("inspection_kind", inspectionKinds)
 // how much work an Inspection Finding's fix takes, and the fix effort a Fix Prompt model recommendation is for

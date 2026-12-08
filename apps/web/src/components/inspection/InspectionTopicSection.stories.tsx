@@ -1,4 +1,4 @@
-import type { TopicRepositoryLine } from "@carlnotes/contracts/inspections"
+import type { InspectionRepositoryLineData } from "@carlnotes/contracts/inspections"
 import { InspectionFindingsList } from "@carlnotes/core/components/InspectionFindingsList"
 import { InspectionRepositoryActions } from "@carlnotes/core/components/InspectionRepositoryActions"
 import { InspectionRepositoryLine } from "@carlnotes/core/components/InspectionRepositoryLine"
@@ -30,7 +30,7 @@ const meta = {
 	title: "Inspection/InspectionTopicSection",
 	component: InspectionTopicSectionExample,
 	args: {
-		topicRepository: INSPECTION_STORY_REPOSITORY,
+		inspectionRepository: INSPECTION_STORY_REPOSITORY,
 		findingsState: toStoryFindingsState(),
 		canRate: true,
 		canReadFixPrompts: true,
@@ -61,10 +61,10 @@ export const Editor: Story = {
 
 		// Dismiss asks in a dialog over the popup, and Cancel closes the dialog alone
 		await userEvent.click(screen.getByRole("button", { name: "Dismiss" }))
-		const dismissDialog = within(await screen.findByRole("dialog", { name: "Dismiss this finding?" }))
-		await expect(dismissDialog.getByRole("button", { name: "Dismiss finding" })).toBeVisible()
+		const dismissDialog = within(await screen.findByRole("dialog", { name: "Dismiss this issue?" }))
+		await expect(dismissDialog.getByRole("button", { name: "Dismiss issue" })).toBeVisible()
 		await userEvent.click(dismissDialog.getByRole("button", { name: "Cancel" }))
-		await expect(screen.queryByRole("dialog", { name: "Dismiss this finding?" })).toBeNull()
+		await expect(screen.queryByRole("dialog", { name: "Dismiss this issue?" })).toBeNull()
 		await expect(screen.getByText("The prompt")).toBeVisible()
 	},
 }
@@ -87,11 +87,11 @@ export const ReadFailed: Story = {
 		findingsState: toStoryFindingsState({ findings: [], errorLine: "Carl couldn't load the findings. Try again." }),
 	},
 }
-export const Running: Story = { args: { topicRepository: INSPECTION_STORY_RUNNING_REPOSITORY } }
+export const Running: Story = { args: { inspectionRepository: INSPECTION_STORY_RUNNING_REPOSITORY } }
 
 // a repository that went private or was deleted shows its reason with Check again to an editor
 export const Paused: Story = {
-	args: { topicRepository: INSPECTION_STORY_PAUSED_REPOSITORY },
+	args: { inspectionRepository: INSPECTION_STORY_PAUSED_REPOSITORY },
 	play: async ({ canvasElement }) => {
 		// the reason and Check again show
 		const canvas = within(canvasElement)
@@ -102,7 +102,7 @@ export const Paused: Story = {
 
 // a failed Inspection at the admin's recording pause reads as a plain failure that names no pause
 export const Failed: Story = {
-	args: { topicRepository: INSPECTION_STORY_FAILED_REPOSITORY },
+	args: { inspectionRepository: INSPECTION_STORY_FAILED_REPOSITORY },
 	play: async ({ canvasElement }) => {
 		// the failure shows, and nothing says pause
 		const canvas = within(canvasElement)
@@ -114,14 +114,14 @@ export const Failed: Story = {
 // the repository line and the lines above the list, with the Fix Prompt the page gives each open or reopened finding's
 // popup and the Inspection report button at the card's top right
 function InspectionTopicSectionExample({
-	topicRepository,
+	inspectionRepository,
 	findingsState,
 	canRate,
 	canReadFixPrompts,
 	canUpdateInspectionFindings,
 	canEdit,
 }: {
-	topicRepository: TopicRepositoryLine
+	inspectionRepository: InspectionRepositoryLineData
 	findingsState: InspectionFindingsState
 	canRate: boolean
 	canReadFixPrompts: boolean
@@ -130,9 +130,12 @@ function InspectionTopicSectionExample({
 }) {
 	return (
 		<div className="max-w-2xl">
-			<InspectionRepositoryLine topicRepository={topicRepository} elements={INSPECTION_REPOSITORY_LINE_ELEMENTS} />
+			<InspectionRepositoryLine
+				inspectionRepository={inspectionRepository}
+				elements={INSPECTION_REPOSITORY_LINE_ELEMENTS}
+			/>
 			<InspectionRepositoryActions
-				topic={{ id: "story-topic", canEdit, topicRepository }}
+				topic={{ id: "story-topic", canEdit, inspectionRepository }}
 				onReloadTopicPage={() => undefined}
 				elements={INSPECTION_REPOSITORY_ACTIONS_ELEMENTS}
 			/>

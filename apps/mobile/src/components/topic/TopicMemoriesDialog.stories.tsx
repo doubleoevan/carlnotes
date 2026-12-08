@@ -30,9 +30,9 @@ export const Empty: Story = {
 }
 
 // an inspection Topic's Binder of field notes beside its Audit log
-export const Binder: Story = {
+export const InspectionBinder: Story = {
 	args: { canRateTopicMemories: true, copy: BINDER_COPY },
-	render: (args) => <JournalStory key="binder" {...args} />,
+	render: (args) => <JournalStory key="inspection-journal" {...args} />,
 }
 
 // keep both paging and saved feedback local to the mounted story

@@ -13,26 +13,29 @@ a day.
 
 ## The plans
 
-| | Free | Plus | Premium | Enterprise |
-|---|---|---|---|---|
-| Price, monthly billing | $0 | $20/month | $40/month | $299/month |
-| Price, yearly billing | $0 | $200/year | $400/year | $2,990/year |
-| Topics | 1 | 10 | 25 | 25 |
-| Topics on a daily schedule | 1 | 3 monthly · 4 yearly | 6 monthly · 7 yearly | 6 monthly · 7 yearly |
-| Brews a day | 5 | 15 monthly · 20 yearly | 30 monthly · 40 yearly | 30 monthly · 40 yearly |
-| Coffee fund a month | $2 | $15 | $35 | $250 |
-| Repos for Health Code Inspections | — | — | — | 1 |
-| Send AI chats to Carl to read for your topics | ✓ | ✓ | ✓ | ✓ |
-| Send emails to Carl to read for your topics | — | ✓ | ✓ | ✓ |
-| Selected conversation imports | Included | Included | Included | Included |
-| Send-only API keys | — | — | Up to 10 active | Up to 10 active |
-| Members per team you lead | 15 | Unlimited | Unlimited | Unlimited |
-| Coffee Break podcast episodes | Up to 10 minutes per brew, latest kept | Up to 30 minutes per brew, every full one kept | Up to 30 minutes per brew, every full one kept | Up to 30 minutes per brew, every full one kept |
-| Image regenerations a month | 2 | 15 | 30 | 30 |
-| Coffee Break Recap regenerations a month | 2 | 10 | 20 | 20 |
+| | Free | Plus | Premium | Enterprise | Enterprise Growth | Enterprise Scale |
+|---|---|---|---|---| --- | --- |
+| Price, monthly billing | $0 | $20/month | $40/month | $299/month | $799/month | $1,999/month |
+| Price, yearly billing | $0 | $200/year | $400/year | $2,990/year | $7,990/year | $19,990/year |
+| Monthly with your own model key | — | — | — | $149 | $399 | $999 |
+| Yearly with your own model key | — | — | — | $1,490 | $3,990 | $9,990 |
+| Topics | 1 | 10 | 25 | 25 | 25 | 25 |
+| Topics on a daily schedule | 1 | 3 monthly · 4 yearly | 6 monthly · 7 yearly | 6 monthly · 7 yearly | 6 monthly · 7 yearly | 6 monthly · 7 yearly |
+| Brews a day | 5 | 15 monthly · 20 yearly | 30 monthly · 40 yearly | 30 monthly · 40 yearly | 30 monthly · 40 yearly | 30 monthly · 40 yearly |
+| Coffee fund a month | $2 | $15 | $35 | $250 | $250 | $250 |
+| Repos for Health Code Inspections | — | — | — | 1 | 3 | 10 |
+| Send AI chats to Carl to read for your topics | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Send emails to Carl to read for your topics | — | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Selected conversation imports | Included | Included | Included | Included | Included | Included |
+| Send-only API keys | — | — | Up to 10 active | Up to 10 active | Up to 10 active | Up to 10 active |
+| Members per team you lead | 15 | Unlimited | Unlimited | Unlimited | Unlimited | Unlimited |
+| Coffee Break podcast episodes | Up to 10 minutes per brew, latest kept | Up to 30 minutes per brew, every full one kept | Up to 30 minutes per brew, every full one kept | Up to 30 minutes per brew, every full one kept | Up to 30 minutes per brew, every full one kept | Up to 30 minutes per brew, every full one kept |
+| Image regenerations a month | 2 | 15 | 30 | 30 | 30 | 30 |
+| Coffee Break Recap regenerations a month | 2 | 10 | 20 | 20 | 20 | 20 |
 
-**Enterprise** has everything in Premium, plus [Health Code Inspections](/docs/topics/health-code-inspections/) of
-one public GitHub repo. It is bought on the site. The app shows its card and price without a purchase.
+All three Enterprise plans include Premium and [Health Code Inspections](/docs/topics/health-code-inspections/). Choose one public or private GitHub repository on Enterprise, up to three on Growth or up to ten on Scale. Carl checks performance monthly on Enterprise and weekly on Growth and Scale. Security and Tech Stack inspections are coming soon.
+
+Buy Enterprise on the web. The mobile app shows the prices. With your own key, you pay your model provider directly for inspection model calls. CarlNotes still bills the subscription.
 
 Existing Free accounts keep their three-Topic allowance. New Free accounts can create one Topic.
 
@@ -43,9 +46,6 @@ daily limits instead of overage. A yearly subscription has no monthly invoice to
 
 "Topics on a daily schedule" limits how many of your topics run **Daily** or **Weekdays**. Weekly topics don't count
 against this limit. "Brews a day" counts scheduled and manual brews together. The count resets at midnight UTC.
-
-![The plans page: Free, Plus, Premium, and Enterprise side by side with yearly billing
-selected](../../../assets/screenshots/billing-plan-picker.png)
 
 ## Buy a plan in the app
 
@@ -76,7 +76,7 @@ On the free plan, on a plan bought in the app, or without a card, the daily limi
 plans don't bill overage. Their higher daily limits replace it.
 
 There is also a monthly limit. Your account page shows **Carl's coffee fund**, the month's AI model spend against your
-plan's monthly limit. The limit is $2 on **Free**, $15 on **Plus**, $35 on **Premium**, or $250 on **Enterprise**.
+plan's monthly limit. The limit is $2 on **Free**, $15 on **Plus**, $35 on **Premium**, or $250 on **Enterprise**, **Enterprise Growth** and **Enterprise Scale**.
 The plans page shows each fund, and on Free, Plus, and Premium the brews it buys as an estimate:
 "About 20, 150, or 350 Brews a month". If the coffee fund runs out, your brews pause until it resets on the first of the
 month, UTC.
@@ -90,24 +90,24 @@ the day's brews and the current plan below](../../../assets/screenshots/account-
 Features pause until the next month as Carl runs out of coffee. As the month's spend climbs, they pause in this order,
 and brews pause last:
 
-| | Free | Plus | Premium | Enterprise |
-| --- | --- | --- | --- | --- |
-| Speaking with Carl and Vienna pauses. You can still text with Carl | 15% | 40% | 50% | 50% |
-| New podcast episodes go short and replace the last short one | Always short | 60% | 70% | 70% |
-| New podcast episodes pause | 20% | 75% | 85% | 85% |
-| Daily brews go weekly | Moves each day | Moves each day | Moves each day | Moves each day |
-| Manual inspections pause (scheduled ones keep running) | | | | 80% |
-| Manual brews pause. Scheduled brews keep running | 90% | 90% | 90% | 90% |
-| Every brew and inspection pauses until the 1st | 100% | 100% | 100% | 100% |
-
-![The plans page's Feature windows table: each cutoff's share of the coffee fund on Free, Plus, Premium, and
-Enterprise](../../../assets/screenshots/plans-feature-windows.png)
+| | Free | Plus | Premium | Enterprise | Enterprise Growth | Enterprise Scale |
+| --- | --- | --- | --- | --- | --- | --- |
+| Performance | — | — | — | monthly | weekly | weekly |
+| Security | — | — | — | monthly (soon) | weekly (soon) | on every push to the default branch (soon) |
+| Tech Stack | — | — | — | weekly (soon) | weekly (soon) | weekly (soon) |
+| Speaking with Carl and Vienna pauses. You can still text with Carl | 15% | 40% | 50% | 50% | 50% | 50% |
+| New podcast episodes go short and replace the last short one | Always short | 60% | 70% | 70% | 70% | 70% |
+| New podcast episodes pause | 20% | 75% | 85% | 85% | 85% | 85% |
+| Daily brews go weekly | Moves each day | Moves each day | Moves each day | Moves each day | Moves each day | Moves each day |
+| Manual inspections pause (scheduled ones keep running) | | | | 80% | 80% | 80% |
+| Manual brews pause. Scheduled brews keep running | 90% | 90% | 90% | 90% | 90% | 90% |
+| Every brew and inspection pauses until the 1st | 100% | 100% | 100% | 100% | 100% | 100% |
 
 The daily brews cutoff moves. It sits where the rest of the fund covers your daily brews to the 1st, so it starts low
 and climbs each day. Past it, each daily topic brews once a week. Manual brews keep working until 90%.
 
-A scheduled inspection still to start this month holds its cost back. Until it starts, manual inspections and fix
-prompts can pause below the shares in the table, and the account page shows where. The podcast cutoffs apply to a
+Carl sets aside funds for upcoming scheduled inspections. That can pause manual inspections earlier than the table shows.
+Check your account page for the current cutoff. Opening or copying a fix prompt is always free. The podcast cutoffs apply to a
 brew's podcast episodes alone. An inspection's podcast episode is always recorded in full.
 
 A short podcast episode covers up to 5 findings instead of 15. Past the speaking cutoff, the microphone opens the plans

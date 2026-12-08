@@ -1,5 +1,6 @@
 // the account MCP view: the account page's heading, the caller's avatar header, and its Budget section. a visitor's
 // read_account returns the connect-an-account text and no view, so no story shows one. a story has no host
+import { WEB_BILLING_PROVIDER } from "@carlnotes/contracts/enums"
 import { MCP_VIEW_META_KEY } from "@carlnotes/contracts/mcpViews"
 import { ACCOUNT_BUDGET_STORY_BILLING } from "@carlnotes/core/lib/accountBudgetStoryFixtures"
 import { SPEND_METER_STORY_ACTIVITY } from "@carlnotes/core/lib/spendMeterStoryFixtures"
@@ -40,7 +41,7 @@ export const SignedIn: Story = {
 export const PastDue: Story = {
 	args: {
 		mcpViewAccount: {
-			billing: { ...ACCOUNT_BUDGET_STORY_BILLING, plan: "plus", status: "past_due", provider: "stripe" },
+			billing: { ...ACCOUNT_BUDGET_STORY_BILLING, plan: "plus", status: "past_due", provider: WEB_BILLING_PROVIDER },
 			spendMeter: SPEND_METER_STORY_ACTIVITY,
 		},
 	},

@@ -18,12 +18,18 @@ export type InspectionStop = { status: "stopped" } | { status: "idle" }
  * Stops the Inspection an inspection Topic is running and waits a little for its workflow to write the failure.
  * A Topic with no Inspection running returns idle.
  */
-export async function stopTopicInspection(topicId: string): Promise<InspectionStop> {
+export async function stopTopicInspection(topicId: string, expectedInspectionId?: string): Promise<InspectionStop> {
 	// the Topic's running Inspection, if any
 	const [runningInspection] = await db
 		.select({ id: inspections.id })
 		.from(inspections)
-		.where(and(eq(inspections.topicId, topicId), eq(inspections.status, "running")))
+		.where(
+			and(
+				eq(inspections.topicId, topicId),
+				eq(inspections.status, "running"),
+				expectedInspectionId ? eq(inspections.id, expectedInspectionId) : undefined,
+			),
+		)
 	if (!runningInspection) {
 		return { status: "idle" }
 	}
@@ -48,6 +54,9 @@ export async function stopTopicInspection(topicId: string): Promise<InspectionSt
 	}
 
 	// the result rejects with the cancellation once the workflow wound down, or the wait ends first
-	await Promise.race([workflowHandle.result().catch(() => undefined), Bun.sleep(STOP_WAIT_MS)])
+	// A background revocation only needs cancellation acknowledged. The interactive stop waits for the result.
+	if (!expectedInspectionId) {
+		await Promise.race([workflowHandle.result().catch(() => undefined), Bun.sleep(STOP_WAIT_MS)])
+	}
 	return { status: "stopped" }
 }

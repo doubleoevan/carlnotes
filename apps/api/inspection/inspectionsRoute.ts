@@ -4,6 +4,7 @@
 import {
 	type InspectionCreateRefusalResponse,
 	type InspectionCreateResponse,
+	type InspectionReadPreview,
 	type InspectionStartRefusal,
 	type InspectionStartRefusalResponse,
 	type InspectionStartResponse,
@@ -12,7 +13,12 @@ import {
 	inspectionPreviewPayload,
 } from "@carlnotes/contracts/inspections"
 import { db } from "@carlnotes/db"
-import { topicRepositories } from "@carlnotes/db/schema/inspections"
+import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
+import {
+	type InspectionReadQuote,
+	previewInspectionRead,
+	previewInspectionReadOptions,
+} from "@carlnotes/pipeline/inspections/inspectionReadPreview"
 import { type InspectionStartRefusalKind, startInspection } from "@carlnotes/pipeline/inspections/startInspection"
 import { stopTopicInspection } from "@carlnotes/pipeline/inspections/stopInspection"
 import { reportError } from "@carlnotes/server/monitoring"
@@ -22,6 +28,7 @@ import { type Context, Hono } from "hono"
 import type { ContentfulStatusCode } from "hono/utils/http-status"
 import { isAllowed } from "../authorization"
 import { type AppEnv, currentUser } from "../currentUser"
+import { isSignedConfirmation, toSignedConfirmation } from "../mcp/signedConfirmations"
 import { toObjectionableContentResponse } from "../moderation"
 import { toolCallerRateLimiter } from "../rateLimit"
 import { toTermsOutdatedRejection } from "../termsAcceptance"
@@ -125,7 +132,47 @@ export const inspectionsRoute = new Hono<AppEnv>()
 		}
 		return context.json(createResponse)
 	})
-	.post("/topics/:id/inspections", async (context) => {
+	.post("/topics/:id/inspections/estimate", toolCallerRateLimiter, async (context) => {
+		const userId = currentUser(context)
+		if (!userId) {
+			return context.json({ error: "unauthorized" }, 401)
+		}
+		const topicId = context.req.param("id")
+		if ((await toStartAccessStatus(userId, topicId)) !== "allowed") {
+			return context.json({ error: "forbidden" }, 403)
+		}
+		const ownerFull = context.req.header("X-Inspection-Full") === "1"
+		const options = await previewInspectionReadOptions(topicId, userId, {
+			ownerFull,
+			includeFullInspection: true,
+		}).catch(() => null)
+		if (!options) {
+			return context.json({ error: "Inspection estimate unavailable." }, 409)
+		}
+		const toPreview = (quote: InspectionReadQuote): InspectionReadPreview => {
+			const confirmation = toSignedConfirmation({ purpose: "inspection-read", subject: { userId, ...quote } })
+			const { mode, reasons, commitSha, estimateCents, changedBytes, totalBytes } = quote
+			return {
+				mode,
+				reasons,
+				commitSha,
+				estimateCents,
+				changedBytes,
+				totalBytes,
+				ownerFull: quote.ownerFull,
+				confirmation,
+				payer: quote.payer,
+				baseCommitSha: quote.baseline,
+				platformHoldCents: quote.platformHoldCents,
+				customerHoldCents: quote.customerHoldCents,
+			}
+		}
+		return context.json({
+			...toPreview(options.quote),
+			fullInspection: options.fullInspection ? toPreview(options.fullInspection) : undefined,
+		})
+	})
+	.post("/topics/:id/inspections", toolCallerRateLimiter, async (context) => {
 		// reject a signed-out visitor
 		const userId = currentUser(context)
 		if (!userId) {
@@ -140,7 +187,24 @@ export const inspectionsRoute = new Hono<AppEnv>()
 		}
 
 		// the start, billed to the Topic's owner
-		const startResult = await startInspection({ topicId, trigger: "manual", startedByUserId: userId })
+		const confirmation = context.req.header("X-Inspection-Confirmation")
+		const full = context.req.header("X-Inspection-Full") === "1"
+		const quote = confirmation ? await previewInspectionRead(topicId, userId, full).catch(() => null) : undefined
+		if (
+			(full || confirmation) &&
+			(!quote || !isSignedConfirmation({ purpose: "inspection-read", subject: { userId, ...quote }, confirmation }))
+		) {
+			return context.json({ error: "Inspect again to confirm the current cost estimate." }, 409)
+		}
+		const startResult = await startInspection({
+			topicId,
+			trigger: "manual",
+			startedByUserId: userId,
+			quote: quote ?? undefined,
+		})
+		if (startResult.status === "previewRequired") {
+			return context.json({ error: "Inspect again to confirm the current cost estimate." }, 409)
+		}
 		if (startResult.status === "unavailable") {
 			return context.json({ error: INSPECTION_UNAVAILABLE_ERROR }, 503)
 		}
@@ -192,13 +256,13 @@ export const inspectionsRoute = new Hono<AppEnv>()
  * missing Topic or one that is not an inspection Topic, and 403 for a user the gate refuses.
  */
 async function toStartAccessStatus(userId: string, topicId: string): Promise<"allowed" | 404 | 403> {
-	// the Topic and its Topic Repository
+	// the Topic and its Inspection Repository
 	const topic = await loadViewableTopic(userId, topicId)
-	const [topicRepository] = await db
-		.select({ topicId: topicRepositories.topicId })
-		.from(topicRepositories)
-		.where(eq(topicRepositories.topicId, topicId))
-	if (!topic || !topicRepository) {
+	const [inspectionRepository] = await db
+		.select({ topicId: inspectionRepositories.topicId })
+		.from(inspectionRepositories)
+		.where(eq(inspectionRepositories.topicId, topicId))
+	if (!topic || !inspectionRepository) {
 		return 404
 	}
 

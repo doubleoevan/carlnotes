@@ -64,10 +64,10 @@ afterEach(() => {
 	mock.restore()
 })
 
-// delete topic-1 as an admin, with the Topic row of the given kind and the Topic Repository's GitHub id if it has one,
+// delete topic-1 as an admin, with the Topic row of the given kind and the Inspection Repository's GitHub id if it has one,
 // and return each query sent
 async function deleteTopicAsAdmin(inspectionKind: string | null, githubRepositoryId?: number): Promise<SentQuery[]> {
-	// the Topic's row and its Topic Repository's GitHub id
+	// the Topic's row and its Inspection Repository's GitHub id
 	const sentQueries = stubConnectionPool(({ text }) => {
 		if (text.startsWith("select") && text.includes('from "topics" where "topics"."id" = $1')) {
 			return [toTopicRow(inspectionKind)]

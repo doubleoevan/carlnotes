@@ -197,8 +197,8 @@ describe("one module a file", () => {
 			{ path: "packages/tsconfig.json", size: 20 },
 			{ path: "packages/api/package.json", size: 30 },
 			{ path: "packages/api/src/orders.ts", size: 40 },
-			{ path: "packages/api/plugins/stripe/package.json", size: 50 },
-			{ path: "packages/api/plugins/stripe/index.ts", size: 60 },
+			{ path: "packages/api/plugins/billing/package.json", size: 50 },
+			{ path: "packages/api/plugins/billing/index.ts", size: 60 },
 			{ path: "scripts/seed.ts", size: 70 },
 			{ path: "assets/logo.png", size: 80 },
 		]
@@ -209,7 +209,7 @@ describe("one module a file", () => {
 		const repositoryModules = detectRepositoryModules({ treeEntries, manifestTexts })
 		expect(repositoryModules).toEqual([
 			{ path: "packages/api", inspectableBytes: 70 },
-			{ path: "packages/api/plugins/stripe", inspectableBytes: 110 },
+			{ path: "packages/api/plugins/billing", inspectableBytes: 110 },
 			{ path: ".", inspectableBytes: 100 },
 		])
 		const moduleBytes = repositoryModules.reduce(

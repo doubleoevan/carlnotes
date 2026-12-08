@@ -1,3 +1,4 @@
+import { withInspectionCalls } from "@carlnotes/models/inspectionModelCalls"
 // the activities that record an inspection podcast episode: the plan, the outline, each chapter, the saved script, and
 // the publish. a script failure that another attempt cannot fix is marked non-retryable. the chapters, the encode, the
 // image, and the failure are a Scan's recording's own activities
@@ -16,7 +17,9 @@ export async function outlineInspectionPodcastEpisode(
 	scriptCallOptions: writeInspectionPodcastEpisodeScript.InspectionScriptCallOptions,
 ): Promise<InspectionPodcastEpisodeOutline> {
 	return withNonRetryableScriptFailures(() =>
-		writeInspectionPodcastEpisodeScript.outlineInspectionPodcastEpisode(scriptCallOptions),
+		withInspectionCalls(scriptCallOptions.inspectionId, "outline", () =>
+			writeInspectionPodcastEpisodeScript.outlineInspectionPodcastEpisode(scriptCallOptions),
+		),
 	)
 }
 
@@ -28,7 +31,9 @@ export async function writeInspectionPodcastEpisodeChapter(
 	writeInspectionChapterOptions: writeInspectionPodcastEpisodeScript.WriteInspectionChapterOptions,
 ): Promise<writeInspectionPodcastEpisodeScript.WrittenInspectionChapter> {
 	return withNonRetryableScriptFailures(() =>
-		writeInspectionPodcastEpisodeScript.writeInspectionPodcastEpisodeChapter(writeInspectionChapterOptions),
+		withInspectionCalls(writeInspectionChapterOptions.inspectionId, "chapter", () =>
+			writeInspectionPodcastEpisodeScript.writeInspectionPodcastEpisodeChapter(writeInspectionChapterOptions),
+		),
 	)
 }
 

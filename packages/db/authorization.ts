@@ -1,3 +1,4 @@
+import { isActiveRepository } from "@carlnotes/contracts/inspectionRepositoryChoices"
 // the authorization gate
 import {
 	ADMIN_QUOTA,
@@ -11,10 +12,12 @@ import {
 	userBudgetCents,
 	userTopicLimit,
 } from "@carlnotes/contracts/plans"
-import { count, eq } from "drizzle-orm"
+import { and, count, eq, isNotNull, isNull, ne, or } from "drizzle-orm"
 import { hasUserBlockBetween } from "./contentFilters"
 import { canRateTopic, canRateTopicMemories } from "./findingPermissions"
 import { type DbHandle, db } from "./index"
+import { customerInspectionGrant } from "./inspectionExecution"
+import { readRepositoryChoices } from "./inspectionRepositoryChoices"
 import { isMonthlyBudgetCutoffPassed } from "./monthlyBudgetCutoffs"
 import {
 	decidePersonalSourcesCapability,
@@ -30,7 +33,8 @@ import {
 	toOwnedDailyTopicFilter,
 } from "./quotas"
 import { monthlySpendDollars, toSpendCents } from "./recordedSpend"
-import { topicRepositories } from "./schema/inspections"
+import { billingSubscriptions } from "./schema/billing"
+import { githubRepositoryGrants, inspectionRepositories } from "./schema/inspections"
 import { topics } from "./schema/topics"
 import { assertNever, canRequestTopicScan, canSeeTopic, toTopicEditRole } from "./topicPermissions"
 
@@ -39,7 +43,8 @@ export { memberTopicIds } from "./topicPermissions"
 export { loadSubscribedTopicIds as subscribedTopicIds } from "./topicSubscriptions"
 
 // the topic fields that every resource capability needs: identity, owner, visibility, and the team that owns it
-type GatedTopic = Pick<typeof topics.$inferSelect, "id" | "ownerId" | "visibility" | "teamId">
+type GatedTopic = Pick<typeof topics.$inferSelect, "id" | "ownerId" | "visibility" | "teamId"> &
+	Partial<Pick<typeof topics.$inferSelect, "inspectionKind">>
 
 // the gated capabilities that "isAllowed" decides
 export type Capability =
@@ -96,6 +101,11 @@ export { loadUserAccess, monthlySpendDollars }
  * Whether the user may execute a capability, optionally on a given topic.
  */
 export async function isAllowed(userId: string | null, capability: Capability, topic?: GatedTopic): Promise<boolean> {
+	// A revoked installation closes protected reads before plan or administrator privileges are considered.
+	if (topic?.inspectionKind && capability === "topic:view") {
+		// A console role alone never grants access to a private inspection.
+		return !(await isInspectionAccessRevoked(topic)) && canSeeTopic(userId, topic)
+	}
 	// private confirmation authority belongs to its owner before administrative entitlements apply
 	if (isPersonalSourcesCapability(capability)) {
 		return decidePersonalSourcesCapability({ userId, capability, topic })
@@ -260,8 +270,32 @@ async function decideInspectionCapability(
 /**
  * Whether the user may own an inspection Topic: an admin, or a user whose plan has a repository limit above 0.
  */
-export async function hasInspectionPlan(userId: string): Promise<boolean> {
-	return canOwnInspectionTopics(await loadUserAccess(userId))
+export async function hasInspectionPlan(
+	userId: string,
+	purpose: "access" | "execution" = "access",
+	repositoryId?: number,
+): Promise<boolean> {
+	// Own-key plans need a verified execution route before any reservation or model request.
+	if (purpose === "access") {
+		return canOwnInspectionTopics(await loadUserAccess(userId))
+	}
+	const [access, [subscription]] = await Promise.all([
+		loadUserAccess(userId),
+		db
+			.select({ payer: billingSubscriptions.inspectionPayer })
+			.from(billingSubscriptions)
+			.where(eq(billingSubscriptions.userId, userId)),
+	])
+	if (
+		!canOwnInspectionTopics(access) ||
+		(subscription?.payer === "customer" && !(await customerInspectionGrant(userId)))
+	) {
+		return false
+	}
+	if (access.isAdmin || repositoryId === undefined) {
+		return true
+	}
+	return isActiveRepository(await readRepositoryChoices(userId), repositoryId)
 }
 
 /**
@@ -281,9 +315,9 @@ export async function isOverRepositoryLimit(
 
 	// the distinct repositories of the user's inspection Topics
 	const inspectedRows = await handle
-		.selectDistinct({ githubRepositoryId: topicRepositories.githubRepositoryId })
-		.from(topicRepositories)
-		.where(eq(topicRepositories.ownerId, userId))
+		.selectDistinct({ githubRepositoryId: inspectionRepositories.githubRepositoryId })
+		.from(inspectionRepositories)
+		.where(eq(inspectionRepositories.ownerId, userId))
 	const isInspected = inspectedRows.some((inspectedRow) => inspectedRow.githubRepositoryId === githubRepositoryId)
 	return !isInspected && inspectedRows.length >= PLANS[plan].repositoryLimit
 }
@@ -399,7 +433,7 @@ export type ManualScanAuthorization =
 
 /**
  * Whether the user may run a manual scan on the topic right now.
- * An owner checks the daily limit, which a monthly Stripe subscription with a card makes soft with extra scans billed
+ * An owner checks the daily limit, which a monthly web subscription with a card makes soft with extra scans billed
  * as overage.
  * Admins bypass the limit.
  */
@@ -461,7 +495,7 @@ export function authorizeDailyFrequency({
 
 /**
  * Whether a manual scan is allowed, from values the caller already loaded.
- * An owner or an admin may scan. An owner checks the daily limit, which a monthly Stripe subscription with a card makes
+ * An owner or an admin may scan. An owner checks the daily limit, which a monthly web subscription with a card makes
  * soft with extra scans billed as overage. Admins bypass the limit.
  */
 export function authorizeManualScan({
@@ -529,4 +563,36 @@ async function ownerTopicCount(userId: string, handle: DbHandle = db): Promise<n
 async function dailyTopicCount(userId: string, handle: DbHandle = db): Promise<number> {
 	const [topicCountRow] = await handle.select({ count: count() }).from(topics).where(toOwnedDailyTopicFilter(userId))
 	return topicCountRow?.count ?? 0
+}
+
+async function isInspectionAccessRevoked(topic: GatedTopic): Promise<boolean> {
+	const grant = githubRepositoryGrants
+	const repository = inspectionRepositories
+	const [unavailable] = await db
+		.select({ topicId: repository.topicId })
+		.from(repository)
+		.leftJoin(
+			grant,
+			and(
+				eq(grant.id, repository.githubGrantId),
+				eq(grant.ownerId, repository.ownerId),
+				eq(grant.githubRepositoryId, repository.githubRepositoryId),
+			),
+		)
+		.where(
+			and(
+				eq(repository.topicId, topic.id),
+				or(
+					and(isNotNull(repository.githubGrantId), or(isNull(grant.id), isNotNull(grant.revokedAt))),
+					and(
+						ne(repository.repositoryVisibility, "public"),
+						or(
+							isNull(repository.githubGrantId),
+							topic.visibility !== "private" ? eq(repository.topicId, topic.id) : undefined,
+						),
+					),
+				),
+			),
+		)
+	return !!unavailable
 }

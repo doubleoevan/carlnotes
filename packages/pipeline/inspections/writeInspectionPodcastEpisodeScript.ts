@@ -27,6 +27,7 @@ import {
 import { loadPinnedInspection, toPinnedCheckpointStore } from "./inspectionStages"
 import type { InspectionPodcastEpisodePlan } from "./planInspectionPodcastEpisode"
 import { EMPTY_ARCHITECTURE } from "./readInspectionArchitecture"
+import { scriptJournalBackground } from "./repositoryJournal"
 
 // what a script call needs: the Inspection, its podcast episode, the user the call bills, and the plan
 export type InspectionScriptCallOptions = {
@@ -102,7 +103,16 @@ export async function outlineInspectionPodcastEpisode(
 	// save the title and the description while the status is still recording
 	await db
 		.update(podcastEpisodes)
-		.set({ title: outline.title, description: outline.description })
+		.set(
+			scriptInput.isPrivateRepository
+				? {
+						title: "Private Health Code inspection",
+						description: null,
+						privateInspectionTitle: outline.title,
+						privateInspectionDescription: outline.description,
+					}
+				: { title: outline.title, description: outline.description },
+		)
 		.where(eq(podcastEpisodes.id, scriptCallOptions.podcastEpisodeId))
 	return outline
 }
@@ -216,10 +226,11 @@ async function loadInspectionScriptInput({
 }: Omit<InspectionScriptCallOptions, "podcastEpisodeId">): Promise<InspectionScriptInput> {
 	// the pinned Inspection, its checkpoint, its findings, its Topic's field notes, and the key
 	const pinned = await loadPinnedInspection(inspectionId)
-	const [checkpoint, findings, fieldNotes, litellmApiKey] = await Promise.all([
+	const [checkpoint, findings, fieldNotes, journal, litellmApiKey] = await Promise.all([
 		toPinnedCheckpointStore(pinned, 0).read(),
 		loadScriptInspectionFindings(inspectionId, plan),
 		loadInspectionFieldNoteTexts(pinned.topicId),
+		scriptJournalBackground(inspectionId, pinned.topicId, pinned.ownerId),
 		loadOrProvisionUserLiteLLMKey(billedUserId),
 	])
 
@@ -228,10 +239,12 @@ async function loadInspectionScriptInput({
 	return {
 		inspectionKind: pinned.inspectionKind,
 		repositoryName: `${githubOwner}/${githubName}`,
+		inspectionUpdate: checkpoint?.inspectionUpdate,
+		isPrivateRepository: pinned.repository.visibility !== "public",
 		architecture: checkpoint?.architecture?.read ?? EMPTY_ARCHITECTURE,
 		plan,
 		findings,
-		fieldNotes,
+		fieldNotes: [...fieldNotes, ...journal],
 		litellmApiKey,
 	}
 }

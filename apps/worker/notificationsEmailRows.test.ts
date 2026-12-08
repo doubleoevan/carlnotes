@@ -80,6 +80,7 @@ test("a mention quotes its Comment's first line alone", async () => {
 		"owner-2",
 		"public",
 		null,
+		null,
 		"Tea",
 		...NO_FINDING_OR_PODCAST_EPISODE,
 		...NO_TOPIC_POST,

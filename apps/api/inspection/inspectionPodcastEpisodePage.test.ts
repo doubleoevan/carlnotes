@@ -31,7 +31,7 @@ const FINDING_CHAPTERS = [
 ]
 let findingStatuses: Record<string, InspectionFindingStatus>
 
-// the Topic Repository's row with the commit of the podcast episode's Inspection, or none, and the line the read returns
+// the Inspection Repository's row with the commit of the podcast episode's Inspection, or none, and the line the read returns
 let repositoryRows: unknown[][]
 const REPOSITORY_LINE = {
 	githubOwner: "carl",
@@ -54,7 +54,7 @@ beforeEach(() => {
 	stubConnectionPool(({ text, values }) => {
 		sentQueryTexts.push(text)
 
-		// the Topic Repository with the podcast episode's commit
+		// the Inspection Repository with the podcast episode's commit
 		if (text.includes('from "topic_repositories"')) {
 			return repositoryRows
 		}
@@ -85,18 +85,21 @@ function readPageFields(userId: string | null): ReturnType<typeof loadInspection
 }
 
 test("the visitors' shared copy holds the actionable chapters and no permission field", async () => {
-	expect(await readPageFields(null)).toEqual({ topicRepository: REPOSITORY_LINE, actionableChapterPositions: [1, 2] })
+	expect(await readPageFields(null)).toEqual({
+		inspectionRepository: REPOSITORY_LINE,
+		actionableChapterPositions: [1, 2],
+	})
 })
 
 test("the repository line holds the commit of the podcast episode's Inspection, and is null without a repository", async () => {
 	// the commit comes through the podcast episode's own Inspection
-	expect((await readPageFields(null)).topicRepository).toEqual(REPOSITORY_LINE)
+	expect((await readPageFields(null)).inspectionRepository).toEqual(REPOSITORY_LINE)
 	const repositoryQueryText = sentQueryTexts.find((text) => text.includes('from "topic_repositories"'))
 	expect(repositoryQueryText).toMatch(/left join "episodes".*left join "inspections"/)
 
-	// a Topic with no Topic Repository has no line
+	// a Topic with no Inspection Repository has no line
 	repositoryRows = []
-	expect((await readPageFields(null)).topicRepository).toBeNull()
+	expect((await readPageFields(null)).inspectionRepository).toBeNull()
 })
 
 test("a signed-in user's read says what the user may do", async () => {
@@ -104,7 +107,7 @@ test("a signed-in user's read says what the user may do", async () => {
 	expect(await readPageFields("owner-1")).toEqual({
 		canReadFixPrompts: true,
 		canUpdateInspectionFindings: true,
-		topicRepository: REPOSITORY_LINE,
+		inspectionRepository: REPOSITORY_LINE,
 		actionableChapterPositions: [1, 2],
 	})
 

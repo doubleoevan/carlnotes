@@ -74,7 +74,7 @@ export const inspectionStages = [
 ] as const
 export type InspectionStage = (typeof inspectionStages)[number]
 
-// why a Topic Repository is paused
+// why an Inspection Repository is paused
 export const inspectionPauseReasons = ["archived", "unavailable", "oversized"] as const
 export type InspectionPauseReason = (typeof inspectionPauseReasons)[number]
 
@@ -123,16 +123,16 @@ const inspectionStartRefusals = [
 ] as const
 export type InspectionStartRefusal = (typeof inspectionStartRefusals)[number]
 
-// why an editor's read of a Topic Repository's modules or a save of its module paths is refused: the repository reads
+// why an editor's read of an Inspection Repository's modules or a save of its module paths is refused: the repository reads
 // as archived or unavailable, a picked path names no detected module, or what is picked is over the limit
-const topicRepositoryModulesRefusals = [
+const inspectionRepositoryModulesRefusals = [
 	"archived",
 	"unavailable",
 	"unknownModulePath",
 	"overSizeLimit",
 	"overTreeLimit",
 ] as const
-export type TopicRepositoryModulesRefusal = (typeof topicRepositoryModulesRefusals)[number]
+export type InspectionRepositoryModulesRefusal = (typeof inspectionRepositoryModulesRefusals)[number]
 
 // an Inspection Finding's status in the read's order, its impact from high to low, and a dismissal's reason
 export const inspectionFindingStatuses = ["reopened", "open", "fixedUnverified", "fixed", "dismissed"] as const
@@ -199,12 +199,21 @@ export const inspectionFailureReasonDisplay = displayEnum(inspectionFailureReaso
 // the refusals' enums
 const inspectionCreateRefusalDisplay = displayEnum(inspectionCreateRefusals)
 const inspectionStartRefusalDisplay = displayEnum(inspectionStartRefusals)
-const topicRepositoryModulesRefusalDisplay = displayEnum(topicRepositoryModulesRefusals)
+const inspectionRepositoryModulesRefusalDisplay = displayEnum(inspectionRepositoryModulesRefusals)
 
-// an inspection Topic's repository line on its page: its Topic Repository, and its last Inspection's commit and
+// an inspection Topic's repository line on its page: its Inspection Repository, and its last Inspection's commit and
 // status, both null before its first Inspection pins a commit. the pause reason and the last Inspection's failure
 // reason are set for whoever may edit the Topic alone
-export const topicRepositoryLine = z.object({
+export const inspectionReadFields = {
+	readMode: z.enum(["full", "incremental"]).optional(),
+	baseCommitSha: z.string().nullable().optional(),
+	readReasons: z.array(z.string()).nullable().optional(),
+	isProviderPaused: z.boolean().optional(),
+}
+export const inspectionRepositoryLine = z.object({
+	isVisibilityLocked: z.boolean().optional(),
+	...inspectionReadFields,
+	cadence: z.enum(["weekly", "monthly", "push"]).optional(),
 	githubOwner: z.string(),
 	githubName: z.string(),
 	commitSha: z.string().nullable(),
@@ -220,7 +229,7 @@ export const topicRepositoryLine = z.object({
 	pauseReason: inspectionPauseReasonDisplay.nullable(),
 	failureReason: inspectionFailureReasonDisplay.nullable(),
 })
-export type TopicRepositoryLine = z.infer<typeof topicRepositoryLine>
+export type InspectionRepositoryLineData = z.infer<typeof inspectionRepositoryLine>
 
 // a run of lines in a file, both ends counted
 export type LineRange = { startLine: number; endLine: number }
@@ -378,6 +387,7 @@ export type InspectionFindingUpdateRefusalResponse = z.infer<typeof inspectionFi
 
 // the preview's request: a repository url, an inspection kind, and the module paths picked, if any
 export const inspectionPreviewPayload = z.object({
+	githubGrantId: z.uuid().optional(),
 	repositoryUrl: z.string().trim().min(1).max(2000),
 	inspectionKind: z.enum(inspectionKinds),
 	modulePaths: z.array(z.string().min(1)).max(200).optional(),
@@ -386,6 +396,9 @@ export type InspectionPreviewPayload = z.infer<typeof inspectionPreviewPayload>
 
 // the preview: the repository, its modules, the measured size of what is picked, and the inspection estimate
 export const inspectionPreviewResponse = z.object({
+	isPrivateRepository: z.boolean().optional(),
+	commitSha: z.string().optional(),
+	cadence: z.enum(["weekly", "monthly", "push"]).optional(),
 	githubOwner: z.string(),
 	githubName: z.string(),
 	// the new Topic's default title, the repository's name as capitalized words and the kind's name, as "Bean Market
@@ -401,6 +414,8 @@ export type InspectionPreviewResponse = z.infer<typeof inspectionPreviewResponse
 // the week of the month of its scheduled Inspections, and the Team that owns it, if any. a create with no title takes
 // the preview's default title
 export const inspectionCreatePayload = inspectionPreviewPayload.extend({
+	expectedCommitSha: z.string().max(64).optional(),
+	expectedEstimateCents: z.number().int().positive().optional(),
 	name: z.string().trim().min(1).optional(),
 	tags: z.array(z.string().trim().min(1)).optional(),
 	visibility: z.enum(visibilities).optional(),
@@ -448,37 +463,61 @@ const succeededInspectionCost = z.object({
 })
 export type SucceededInspectionCost = z.infer<typeof succeededInspectionCost>
 
-// the picker of a Topic Repository: its modules with their sizes at the default branch's commit, the module paths it
+// the picker of an Inspection Repository: its modules with their sizes at the default branch's commit, the module paths it
 // picks, null for the whole repository, the measured size of what is picked, and the Topic's latest succeeded
 // Inspections, which scale its estimate. absent from an api older than the field
-export const topicRepositoryModulesResponse = z.object({
+export const inspectionRepositoryModulesResponse = z.object({
 	modules: z.array(repositoryModule),
 	modulePaths: z.array(z.string()).nullable(),
 	inspectableBytes: z.number().int().nonnegative(),
 	succeededInspectionCosts: z.array(succeededInspectionCost).optional(),
 })
-export type TopicRepositoryModulesResponse = z.infer<typeof topicRepositoryModulesResponse>
+export type InspectionRepositoryModulesResponse = z.infer<typeof inspectionRepositoryModulesResponse>
 
-// an editor's save of a Topic Repository's module paths, where none picks the whole repository
-export const topicRepositoryModulePathsPayload = z.object({ modulePaths: z.array(z.string().min(1)).max(200) })
+// an editor's save of an Inspection Repository's module paths, where none picks the whole repository
+export const inspectionRepositoryModulePathsPayload = z.object({ modulePaths: z.array(z.string().min(1)).max(200) })
 
 // a saved pick: the stored module paths, the measured size, and the pause that remains, if any
-export const topicRepositoryModulePathsResponse = z.object({
+export const inspectionRepositoryModulePathsResponse = z.object({
 	modulePaths: z.array(z.string()).nullable(),
 	inspectableBytes: z.number().int().nonnegative(),
 	pauseReason: inspectionPauseReasonDisplay.nullable(),
 })
-export type TopicRepositoryModulePathsResponse = z.infer<typeof topicRepositoryModulePathsResponse>
+export type InspectionRepositoryModulePathsResponse = z.infer<typeof inspectionRepositoryModulePathsResponse>
 
 // a refused read or save of the modules, and, for a pick over the limit, every module with its size and the measured
 // size, so the picker stays open
-export const topicRepositoryModulesRefusalResponse = z.object({
-	refusal: topicRepositoryModulesRefusalDisplay,
+export const inspectionRepositoryModulesRefusalResponse = z.object({
+	refusal: inspectionRepositoryModulesRefusalDisplay,
 	modules: z.array(repositoryModule).optional(),
 	inspectableBytes: z.number().int().nonnegative().optional(),
 })
-export type TopicRepositoryModulesRefusalResponse = z.infer<typeof topicRepositoryModulesRefusalResponse>
+export type InspectionRepositoryModulesRefusalResponse = z.infer<typeof inspectionRepositoryModulesRefusalResponse>
 
 // an editor's Check again: the pause reason that remains, or null if the pause cleared
-export const topicRepositoryCheckResponse = z.object({ pauseReason: inspectionPauseReasonDisplay.nullable() })
-export type TopicRepositoryCheckResponse = z.infer<typeof topicRepositoryCheckResponse>
+export const inspectionRepositoryCheckResponse = z.object({ pauseReason: inspectionPauseReasonDisplay.nullable() })
+export type InspectionRepositoryCheckResponse = z.infer<typeof inspectionRepositoryCheckResponse>
+
+/** A signed estimate authorizes one exact branch head, selection and read policy. */
+const inspectionReadEstimate = z.object({
+	baseCommitSha: z.string().nullable().optional(),
+	payer: z.enum(["platform", "customer"]),
+	platformHoldCents: z.number().int().nonnegative(),
+	customerHoldCents: z.number().int().nonnegative(),
+	mode: z.enum(["full", "incremental"]),
+	reasons: z.array(z.string()),
+	commitSha: z.string(),
+	estimateCents: z.number().int().positive(),
+	changedBytes: z.number().int().nonnegative(),
+	totalBytes: z.number().int().positive(),
+	ownerFull: z.boolean(),
+	confirmation: z.string(),
+})
+export type InspectionReadPreview = z.infer<typeof inspectionReadEstimate>
+export const inspectionReadPreview = inspectionReadEstimate.extend({
+	fullInspection: inspectionReadEstimate.optional(),
+})
+
+export const repositoryPicker = z.object({
+	repositories: z.array(z.object({ id: z.uuid(), fullName: z.string(), isPrivate: z.boolean() })),
+})

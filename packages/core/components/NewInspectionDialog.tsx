@@ -1,4 +1,9 @@
-import { sendInspectionCreate, sendInspectionPreview } from "@carlnotes/client/inspectionClient"
+import {
+	type InstalledRepository,
+	readInstalledRepositories,
+	sendInspectionCreate,
+	sendInspectionPreview,
+} from "@carlnotes/client/inspectionClient"
 import { sendUserInvite } from "@carlnotes/client/topicClient"
 import type { DayOfWeek, Visibility, WeekOfMonth } from "@carlnotes/contracts/enums"
 import type {
@@ -8,9 +13,11 @@ import type {
 	InspectionPreviewPayload,
 	InspectionPreviewResponse,
 } from "@carlnotes/contracts/inspections"
+import type { InspectionCadence } from "@carlnotes/contracts/plans"
 import type { TopicDraftTeam } from "@carlnotes/contracts/topicPayloads"
-import { type ComponentType, type ReactNode, useRef, useState } from "react"
+import { type ComponentType, type ReactNode, useEffect, useRef, useState } from "react"
 import { type TopicTeamField, useTopicTeamChoice } from "../hooks/useTopicTeamChoice"
+import { isFocusedAndOnline, subscribeToFocusAndOnline } from "../lib/focusAndOnline"
 import {
 	canCreateInspection,
 	DEFAULT_NEW_INSPECTION_SETTINGS,
@@ -34,6 +41,17 @@ import { InspectionWorkspacesSection } from "./InspectionWorkspacesSection"
 // each app's frame, kind line, url field, buttons, lines, row, workspaces table and its rows, title, tags, schedule,
 // visibility, and Teams and invites fields
 export type NewInspectionDialogElements = {
+	connectGithub?: () => Promise<void>
+	Alternative: ComponentType<{ label: string }>
+	RepositorySelect: ComponentType<{
+		label: string
+		placeholder: string
+		options: { label: string; value: string }[]
+		values: string[]
+		onUpdateValues: (values: string[]) => void
+		isDisabled: boolean
+		emptyLabel: string
+	}>
 	// the frame's description is the line under its title, which the kind line takes in the new inspection dialog
 	Frame: ComponentType<{ title: string; description?: string; onClose: () => void; children: ReactNode }>
 	// the line under the title: the inspection kind's dropdown inside its sentence, with Performance picked
@@ -78,8 +96,9 @@ export type NewInspectionDialogElements = {
 		isDisabled: boolean
 		onToggle: () => void
 	}>
-	// the Frequency's choices, Monthly alone to pick, with the week of the month, the weekday, and the UTC time
+	// The owner's plan sets the cadence. Monthly schedules also choose a week.
 	ScheduleField: ComponentType<{
+		cadence?: InspectionCadence
 		scheduledTime: string
 		scheduledDayOfWeek: DayOfWeek
 		scheduledWeekOfMonth: WeekOfMonth
@@ -124,11 +143,11 @@ const API_REQUESTS: NewInspectionRequests = { sendInspectionPreview, sendInspect
 const UNKNOWN_REFUSAL: InspectionCreateRefusalResponse = { refusal: "unknown" }
 
 /**
- * The new inspection dialog in two steps: the repository url and Cost estimate, then the fields of the Topic's edit form but
+ * The new inspection dialog in two steps: the repository url and Estimate cost, then the fields of the Topic's edit form but
  * its image, which are the title, the tags, the schedule, the visibility, the Teams and invites of a Topic that is not
  * private, and the workspaces table with the estimate of what is picked and its size at the right, then Cancel and
  * Start inspection, which creates the inspection Topic and starts its first Inspection. A change of the url goes back
- * to Cost estimate. Nothing is charged, reserved, or started until the create, and a close sends nothing. The inspection
+ * to Estimate cost. Nothing is charged, reserved, or started until the create, and a close sends nothing. The inspection
  * kind is Performance, the one kind the dropdown lets a user pick.
  */
 export function NewInspectionDialog({
@@ -187,7 +206,7 @@ export function NewInspectionDialog({
 	// a Topic that is not private sends its invites and joins the Teams picked, as the edit form's save does. a failure
 	// of either is a warning, because the Topic is created
 	const shareCreatedTopic = async (topicId: string): Promise<void> => {
-		if (settings.visibility === "private") {
+		if (state.isPrivateRepository || settings.visibility === "private") {
 			return
 		}
 		const addresses = [
@@ -239,6 +258,22 @@ export function NewInspectionDialog({
 				value="performance"
 				options={INSPECTION_KIND_OPTIONS}
 			/>
+			<RepositoryPicker
+				selectedGrantId={state.githubGrantId}
+				elements={elements}
+				isBusy={isBusy}
+				onWarning={onWarning}
+				onPick={(repository) => {
+					const selected = {
+						...withRepositoryUrl(`https://github.com/${repository.fullName}`),
+						githubGrantId: repository.id,
+						isPrivateRepository: repository.isPrivate,
+					}
+					setSettings(DEFAULT_NEW_INSPECTION_SETTINGS)
+					setState(selected)
+					void previewInspection(selected)
+				}}
+			/>
 			<UrlField
 				label={NEW_INSPECTION_COPY.urlLabel}
 				placeholder={NEW_INSPECTION_COPY.urlPlaceholder}
@@ -253,6 +288,8 @@ export function NewInspectionDialog({
 			{/* the new Topic's fields, once a preview came back */}
 			{state.inspectionPreview && (
 				<NewInspectionTopicFields
+					cadence={state.inspectionPreview.cadence}
+					isPrivateRepository={state.isPrivateRepository}
 					topicName={topicName}
 					settings={settings}
 					topicTeam={topicTeam}
@@ -281,7 +318,7 @@ export function NewInspectionDialog({
 				/>
 			)}
 
-			{/* Cost estimate until the repository has been read, then Cancel and Start inspection */}
+			{/* Estimate cost until the repository has been read, then Cancel and Start inspection */}
 			<Actions>
 				{state.inspectionPreview ? (
 					<>
@@ -320,6 +357,8 @@ export function NewInspectionDialog({
  * Teams and invites of a Topic that is not private, or the line that names a private Topic's preset Team.
  */
 function NewInspectionTopicFields({
+	cadence,
+	isPrivateRepository,
 	topicName,
 	settings,
 	topicTeam,
@@ -329,6 +368,8 @@ function NewInspectionTopicFields({
 	elements: { Line, TitleField, TagsField, ScheduleField, VisibilityField, SharingField },
 }: {
 	topicName: string
+	isPrivateRepository?: boolean
+	cadence?: InspectionCadence
 	settings: NewInspectionSettings
 	topicTeam: TopicTeamField
 	initialTeam: TopicDraftTeam | undefined
@@ -348,6 +389,7 @@ function NewInspectionTopicFields({
 			/>
 			<TagsField label={NEW_INSPECTION_COPY.tagsLabel} tags={settings.tags} onChange={(tags) => setSetting({ tags })} />
 			<ScheduleField
+				cadence={cadence}
 				scheduledTime={settings.scheduledTime}
 				scheduledDayOfWeek={settings.scheduledDayOfWeek}
 				scheduledWeekOfMonth={settings.scheduledWeekOfMonth}
@@ -356,14 +398,18 @@ function NewInspectionTopicFields({
 				onScheduledDayOfWeekChange={(scheduledDayOfWeek) => setSetting({ scheduledDayOfWeek })}
 				onScheduledWeekOfMonthChange={(scheduledWeekOfMonth) => setSetting({ scheduledWeekOfMonth })}
 			/>
-			<VisibilityField
-				visibility={settings.visibility}
-				isDisabled={isDisabled}
-				onChange={(visibility) => setSetting({ visibility })}
-			/>
+			{isPrivateRepository ? (
+				<Line tone="muted" text="This repository’s inspection stays private." />
+			) : (
+				<VisibilityField
+					visibility={settings.visibility}
+					isDisabled={isDisabled}
+					onChange={(visibility) => setSetting({ visibility })}
+				/>
+			)}
 
 			{/* a private Topic names the Team it joins, and any other picks its Teams and its invites */}
-			{settings.visibility === "private" ? (
+			{isPrivateRepository || settings.visibility === "private" ? (
 				initialTeam && <Line tone="muted" text={`${NEW_INSPECTION_COPY.teamLine} ${initialTeam.name}`} />
 			) : (
 				<SharingField
@@ -374,6 +420,89 @@ function NewInspectionTopicFields({
 					onUsernameInvitesChange={(usernameInvites) => setSetting({ usernameInvites })}
 				/>
 			)}
+		</>
+	)
+}
+
+function RepositoryPicker({
+	elements: { Button, Line, RepositorySelect, Alternative, connectGithub },
+	isBusy,
+	selectedGrantId,
+	onWarning,
+	onPick,
+}: {
+	elements: NewInspectionDialogElements
+	isBusy: boolean
+	selectedGrantId?: string
+	onWarning: (message: string) => void
+	onPick: (repository: InstalledRepository) => void
+}) {
+	// Refresh on return from GitHub without replacing the repository URL or a pending estimate.
+	const [repositories, setRepositories] = useState<InstalledRepository[] | null>()
+	useEffect(() => {
+		if (!connectGithub) {
+			return
+		}
+		let requestNumber = 0
+		function refreshRepositories(): void {
+			const current = ++requestNumber
+			readInstalledRepositories().then(
+				(rows) => {
+					if (current === requestNumber) {
+						setRepositories(rows)
+					}
+				},
+				() => {
+					if (current === requestNumber) {
+						setRepositories(null)
+					}
+				},
+			)
+		}
+		refreshRepositories()
+		const unsubscribe = subscribeToFocusAndOnline(() => {
+			if (isFocusedAndOnline()) {
+				refreshRepositories()
+			}
+		})
+		return () => {
+			requestNumber++
+			unsubscribe()
+		}
+	}, [connectGithub])
+	if (!connectGithub) {
+		return null
+	}
+
+	// The connection button is available even before the first installation.
+	const connect = (): void => {
+		void connectGithub().catch(() => onWarning("Couldn’t connect GitHub. Try again."))
+	}
+	return (
+		<>
+			{repositories === undefined && <Line tone="muted" text="Loading repositories…" />}
+			{repositories === null && <Line tone="error" text="Couldn’t load connected repositories." />}
+			{repositories && repositories.length > 0 && (
+				<RepositorySelect
+					label="Connected repositories"
+					placeholder="Choose a repository"
+					options={repositories.map((repo) => ({
+						value: repo.id,
+						label: repo.isPrivate ? `${repo.fullName} · Private` : repo.fullName,
+					}))}
+					values={selectedGrantId ? [selectedGrantId] : []}
+					onUpdateValues={([id]) => {
+						const repository = repositories.find((repo) => repo.id === id)
+						if (repository && !isBusy) {
+							onPick(repository)
+						}
+					}}
+					isDisabled={isBusy}
+					emptyLabel="Nothing matches."
+				/>
+			)}
+			<Button label="Connect GitHub" variant="outline" isDisabled={isBusy} onPress={connect} />
+			<Alternative label="or" />
 		</>
 	)
 }

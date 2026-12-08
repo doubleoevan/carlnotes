@@ -3,7 +3,7 @@
 // provider shares
 
 import type { AnalyticsEventProperties } from "@carlnotes/contracts/analyticsEvents"
-import { isPaidPlan } from "@carlnotes/contracts/enums"
+import { isPaidPlan, WEB_BILLING_PROVIDER } from "@carlnotes/contracts/enums"
 import {
 	type BillingInterval,
 	type BillingSubscriptionProvider,
@@ -18,11 +18,12 @@ import { refreshSessionUser } from "@carlnotes/db/sessions"
 import { isUserLiteLLMKeyBudgetStale, replaceUserLiteLLMKey } from "@carlnotes/models/litellm"
 import { trackEvent } from "@carlnotes/server/analytics"
 import { reportError } from "@carlnotes/server/monitoring"
-import { stripe } from "@carlnotes/server/stripeClient"
+import { webBillingClient } from "@carlnotes/server/webBillingClient"
 import { eq } from "drizzle-orm"
 
 // the billing_subscriptions values for an active paid subscription or admin plan change
 export type BillingProjection = {
+	inspectionPayer?: "platform" | "customer"
 	provider: BillingSubscriptionProvider
 	plan: PaidPlan
 	status: string
@@ -41,17 +42,19 @@ export type ApplyBillingProjectionOptions = {
 	userId: string
 	providers: readonly [BillingSubscriptionProvider, ...BillingSubscriptionProvider[]]
 	projection: BillingProjection | null
+	// Web events are hints. Load current state only after acquiring the owner's subscription lock.
+	reconcileWebSubscription?: (storedSubscriptionId?: string) => Promise<BillingProjection | null | undefined>
 	writeWithProjection?: (transaction: DbTransaction) => Promise<void>
 	eventProperties?: AnalyticsEventProperties
 }
 
-// the plan a written projection leaves the user on, the plan before it, the provider its events name, and the Stripe
+// the plan a written projection leaves the user on, the plan before it, the provider its events name, and the web
 // subscription a higher store plan replaced
 type WrittenProjection = {
 	plan: Plan
 	planBeforeProjection: Plan
 	provider: BillingSubscriptionProvider
-	displacedStripeSubscriptionId?: string
+	displacedWebSubscriptionId?: string
 }
 
 // how many times a projection tries to reissue the LiteLLM key, and the backoff interval between tries
@@ -62,7 +65,7 @@ const REPLACE_LITELLM_KEY_BACKOFF_MS = 1000
  * Upserts the user's billing subscription from a provider's projection, or clears it, then syncs users.plan, reports
  * the subscription event, and reissues the LiteLLM key if the plan changed or the key's budget is stale. A row from
  * another provider stays unless the projection's plan ranks higher, and the conflict is reported with both ids. An
- * admin plan change gives way to any provider's projection, and never replaces a provider's row. A Stripe subscription
+ * admin plan change gives way to any provider's projection, and never replaces a provider's row. A web subscription
  * that a higher store plan replaces is canceled at its period end. A user's projections apply one at a time. Returns
  * false if another provider's row stayed.
  */
@@ -70,12 +73,18 @@ export async function applyBillingProjection({
 	userId,
 	providers,
 	projection,
+	reconcileWebSubscription,
 	writeWithProjection,
 	eventProperties,
 }: ApplyBillingProjectionOptions): Promise<boolean> {
 	// write the billing row, users.plan, and the caller's write under the user's row lock
 	const writtenProjection = await db.transaction(async (transaction) => {
-		const writtenBillingProjection = await writeBillingProjection(transaction, { userId, providers, projection })
+		const writtenBillingProjection = await writeBillingProjection(transaction, {
+			userId,
+			providers,
+			projection,
+			reconcileWebSubscription,
+		})
 		// the caller's write commits only with a written projection
 		if (writtenBillingProjection) {
 			await writeWithProjection?.(transaction)
@@ -89,10 +98,10 @@ export async function applyBillingProjection({
 	}
 	await refreshSessionUser(userId)
 
-	// the plan the projection left, the Stripe subscription it replaced, and the properties of its subscription event
-	const { plan, planBeforeProjection, provider, displacedStripeSubscriptionId } = writtenProjection
-	if (displacedStripeSubscriptionId) {
-		await cancelDisplacedStripeSubscription(userId, displacedStripeSubscriptionId)
+	// the plan the projection left, the web subscription it replaced, and the properties of its subscription event
+	const { plan, planBeforeProjection, provider, displacedWebSubscriptionId } = writtenProjection
+	if (displacedWebSubscriptionId) {
+		await cancelDisplacedWebSubscription(userId, displacedWebSubscriptionId)
 	}
 	const planProperties = { entryPoint: "webhook", plan, fromPlan: planBeforeProjection, provider, ...eventProperties }
 
@@ -117,13 +126,13 @@ function toSubscriptionEvent(
 	return isPaidPlan(plan) && planBeforeProjection !== plan ? "plan_changed" : null
 }
 
-// stop a Stripe subscription that a store plan replaced from renewing. a failed cancel is reported with the id, and
+// stop a web subscription that a store plan replaced from renewing. a failed cancel is reported with the id, and
 // never fails the projection that already committed
-async function cancelDisplacedStripeSubscription(userId: string, stripeSubscriptionId: string): Promise<void> {
+async function cancelDisplacedWebSubscription(userId: string, webSubscriptionId: string): Promise<void> {
 	try {
-		await stripe().subscriptions.update(stripeSubscriptionId, { cancel_at_period_end: true })
+		await webBillingClient().subscriptions.update(webSubscriptionId, { cancel_at_period_end: true })
 	} catch (error) {
-		reportError(error, "billing", { userId, stripeSubscriptionId })
+		reportError(error, "billing", { userId, webSubscriptionId })
 	}
 }
 
@@ -131,7 +140,12 @@ async function cancelDisplacedStripeSubscription(userId: string, stripeSubscript
 // stays
 async function writeBillingProjection(
 	transaction: DbTransaction,
-	{ userId, providers, projection }: Omit<ApplyBillingProjectionOptions, "eventProperties" | "writeWithProjection">,
+	{
+		userId,
+		providers,
+		projection,
+		reconcileWebSubscription,
+	}: Omit<ApplyBillingProjectionOptions, "eventProperties" | "writeWithProjection">,
 ): Promise<WrittenProjection | null> {
 	// the user's plan, locked until the transaction ends, and the billing row before this projection
 	const [user] = await transaction
@@ -147,6 +161,18 @@ async function writeBillingProjection(
 		})
 		.from(billingSubscriptions)
 		.where(eq(billingSubscriptions.userId, userId))
+	// A delayed cancellation must never clear a newer subscription. Undefined means leave this row untouched.
+	if (reconcileWebSubscription) {
+		const current = await reconcileWebSubscription(
+			storedBillingSubscription?.provider === WEB_BILLING_PROVIDER
+				? storedBillingSubscription.providerSubscriptionId
+				: undefined,
+		)
+		if (current === undefined) {
+			return null
+		}
+		projection = current
+	}
 	const planBeforeProjection = user?.plan ?? "free"
 
 	// keep the stored row if this projection may not replace or clear it
@@ -161,18 +187,24 @@ async function writeBillingProjection(
 		return { plan: "free", planBeforeProjection, provider: storedBillingSubscription?.provider ?? providers[0] }
 	}
 
-	// upsert the billing row, then set users.plan, naming a Stripe subscription that this projection replaced
+	// upsert the billing row, then set users.plan, naming a web subscription that this projection replaced
 	await transaction
 		.insert(billingSubscriptions)
 		.values({ userId, ...projection })
-		.onConflictDoUpdate({ target: billingSubscriptions.userId, set: projection })
+		.onConflictDoUpdate({
+			target: billingSubscriptions.userId,
+			set: { ...projection, inspectionPayer: projection.inspectionPayer ?? "platform" },
+		})
 	await transaction.update(users).set({ plan: projection.plan }).where(eq(users.id, userId))
-	const isStripeDisplaced = storedBillingSubscription?.provider === "stripe" && projection.provider !== "stripe"
+	const isWebSubscriptionDisplaced =
+		storedBillingSubscription?.provider === WEB_BILLING_PROVIDER && projection.provider !== WEB_BILLING_PROVIDER
 	return {
 		plan: projection.plan,
 		planBeforeProjection,
 		provider: projection.provider,
-		displacedStripeSubscriptionId: isStripeDisplaced ? storedBillingSubscription.providerSubscriptionId : undefined,
+		displacedWebSubscriptionId: isWebSubscriptionDisplaced
+			? storedBillingSubscription.providerSubscriptionId
+			: undefined,
 	}
 }
 

@@ -2,14 +2,26 @@
 // the Inspections started, their cost, and two shares. each share counts a finding in the week it was first reported,
 // and reads the finding's current status
 
-import type { AdminInspectionWeekRow } from "@carlnotes/contracts/admin"
+import type { AdminInspectionContext, AdminInspectionRow, AdminInspectionWeekRow } from "@carlnotes/contracts/admin"
 import { type InspectionKind, inspectionKinds } from "@carlnotes/contracts/enums"
 import type { InspectionDismissalReason, InspectionFindingStatus } from "@carlnotes/contracts/inspections"
 import { toCentsFromDollars } from "@carlnotes/contracts/plans"
 import { DAY_MS, toUtcDay } from "@carlnotes/contracts/time"
 import { db } from "@carlnotes/db"
-import { inspectionFindingEvents, inspectionFindings, inspections } from "@carlnotes/db/schema/inspections"
-import { eq, gte, min } from "drizzle-orm"
+import { isAllowed } from "@carlnotes/db/authorization"
+import { toDiscoverableRepositoryFilter, toTopicRoleFilter } from "@carlnotes/db/contentFilters"
+import { authorizedRepositoryColumns, pinnedModulePaths } from "@carlnotes/db/inspectionMetadata"
+import {
+	githubRepositoryGrants,
+	inspectionFindingEvents,
+	inspectionFindings,
+	inspectionRepositories,
+	inspections,
+} from "@carlnotes/db/schema/inspections"
+import { topics } from "@carlnotes/db/schema/topics"
+import { gatedTopicColumns, toTopicViewFilter } from "@carlnotes/db/topicPermissions"
+import { and, desc, eq, exists, gte, isNull, lt, min, or, sql } from "drizzle-orm"
+import { loadAdminPrivateInspectionNames } from "./inspection/inspectionTopicNames"
 
 // how many UTC weeks the section shows, the current week among them
 const INSPECTION_WEEK_COUNT = 12
@@ -135,6 +147,114 @@ const EMPTY_TALLY_COUNTS = {
 	reportedFindingCount: 0,
 	falsePositiveCount: 0,
 	confirmedFixedCount: 0,
+}
+
+/** Check Topic access before decoding the selected inspection's repository details. */
+export async function loadAdminInspectionContext(
+	adminId: string,
+	inspectionId: string,
+): Promise<AdminInspectionContext | null> {
+	// Detached spend rows and revoked installations have no readable repository context.
+	const [topic] = await db
+		.select({ ...gatedTopicColumns, inspectionKind: topics.inspectionKind })
+		.from(inspections)
+		.innerJoin(topics, eq(topics.id, inspections.topicId))
+		.where(eq(inspections.id, inspectionId))
+	if (!topic?.inspectionKind || !(await isAllowed(adminId, "topic:view", topic))) {
+		return null
+	}
+
+	// Read the paths pinned at inspection time. The owner's current selection may have changed.
+	const [context] = await db
+		.select({
+			githubOwner: authorizedRepositoryColumns.githubOwner,
+			githubName: authorizedRepositoryColumns.githubName,
+			modulePaths: pinnedModulePaths,
+			commitSha: inspections.commitSha,
+			commitSubject: inspections.commitSubject,
+		})
+		.from(inspections)
+		.innerJoin(inspectionRepositories, eq(inspectionRepositories.topicId, inspections.topicId))
+		.innerJoin(topics, eq(topics.id, inspectionRepositories.topicId))
+		.where(
+			and(
+				eq(inspections.id, inspectionId),
+				eq(inspections.topicId, topic.id),
+				// Recheck permission in the query that decrypts the pinned paths, including after a visibility change.
+				or(
+					and(
+						eq(inspections.repositoryVisibility, "public"),
+						eq(inspectionRepositories.repositoryVisibility, "public"),
+						toTopicViewFilter(adminId),
+						toDiscoverableRepositoryFilter(),
+					),
+					and(
+						eq(topics.visibility, "private"),
+						toTopicRoleFilter(adminId),
+						exists(
+							db
+								.select({ id: githubRepositoryGrants.id })
+								.from(githubRepositoryGrants)
+								.where(
+									and(
+										eq(githubRepositoryGrants.id, inspectionRepositories.githubGrantId),
+										eq(githubRepositoryGrants.ownerId, inspectionRepositories.ownerId),
+										eq(githubRepositoryGrants.githubRepositoryId, inspectionRepositories.githubRepositoryId),
+										isNull(githubRepositoryGrants.revokedAt),
+									),
+								),
+						),
+					),
+				),
+				sql`${inspectionRepositories.pauseReason} is distinct from 'unavailable'`,
+			),
+		)
+	return context ?? null
+}
+
+/** List every start in the UTC week, even if it never made a model call. */
+export async function loadAdminInspections(
+	adminId: string,
+	week: string,
+	kind: InspectionKind,
+): Promise<AdminInspectionRow[]> {
+	// Limit the name on the join so a hidden, revoked or deleted Topic still contributes its spend.
+	const start = new Date(week)
+	const end = new Date(start.getTime() + 7 * DAY_MS)
+	const rows = await db
+		.select({
+			id: inspections.id,
+			topicName: topics.name,
+			startedAt: inspections.startedAt,
+			trigger: inspections.trigger,
+			readMode: inspections.readMode,
+			status: inspections.status,
+			failureReason: inspections.failureReason,
+			cost: inspections.cost,
+			topicId: inspections.topicId,
+		})
+		.from(inspections)
+		.leftJoin(
+			topics,
+			and(
+				eq(topics.id, inspections.topicId),
+				eq(inspections.repositoryVisibility, "public"),
+				toTopicViewFilter(adminId),
+				toDiscoverableRepositoryFilter(),
+			),
+		)
+		.where(and(eq(inspections.inspectionKind, kind), gte(inspections.startedAt, start), lt(inspections.startedAt, end)))
+		.orderBy(desc(inspections.startedAt), desc(inspections.id))
+	// Use one authorized lookup for the week's remaining Topics. Never return the raw Topic IDs.
+	const unnamedTopicIds = new Set(rows.flatMap((row) => (!row.topicName && row.topicId ? [row.topicId] : [])))
+	const names = await loadAdminPrivateInspectionNames(adminId, [...unnamedTopicIds])
+	return rows.map(({ cost, startedAt, failureReason, status, topicId, ...row }) => ({
+		...row,
+		topicName: row.topicName ?? (topicId && names.get(topicId)) ?? null,
+		startedAt: startedAt.toISOString(),
+		status: failureReason === "stopped" ? "stopped" : status,
+		costCents: toCentsFromDollars(Number(cost)),
+	}))
 }
 
 // every Inspection started in the weeks shown, whatever its status

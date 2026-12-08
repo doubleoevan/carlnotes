@@ -11,7 +11,7 @@ import * as monitoring from "@carlnotes/server/monitoring"
 import { toSignedInApp } from "../testSession"
 import { inspectionsRoute } from "./inspectionsRoute"
 
-// the editor, and whether the stubbed Topic and its Topic Repository exist
+// the editor, and whether the stubbed Topic and its Inspection Repository exist
 const EDITOR_ID = "editor"
 let isTopicFound: boolean
 let isInspectionTopic: boolean
@@ -21,7 +21,7 @@ let startSpy: ReturnType<typeof spyOn<typeof startInspectionModule, "startInspec
 let stopSpy: ReturnType<typeof spyOn<typeof stopInspectionModule, "stopTopicInspection">>
 let gateSpy: ReturnType<typeof spyOn<typeof authorization, "isAllowed">>
 
-// a Topic and its Topic Repository, each found unless a test says otherwise
+// a Topic and its Inspection Repository, each found unless a test says otherwise
 beforeEach(() => {
 	isTopicFound = true
 	isInspectionTopic = true
@@ -30,7 +30,7 @@ beforeEach(() => {
 		if (text.includes('from "topics"')) {
 			return isTopicFound ? [toTableRow(topics, { id: "topic-1", ownerId: "owner", visibility: "private" })] : []
 		}
-		// its Topic Repository
+		// its Inspection Repository
 		return text.includes('from "topic_repositories"') && isInspectionTopic ? [["topic-1"]] : []
 	})
 
@@ -64,7 +64,7 @@ test("a visitor, a missing Topic, a Topic that is not an inspection Topic, and a
 	// a visitor is unauthorized
 	expect((await inspectionsRoute.request("/topics/topic-1/inspections", { method: "POST" })).status).toBe(401)
 
-	// a missing Topic and a Topic with no Topic Repository are not found
+	// a missing Topic and a Topic with no Inspection Repository are not found
 	isTopicFound = false
 	expect((await postStart()).status).toBe(404)
 	isTopicFound = true

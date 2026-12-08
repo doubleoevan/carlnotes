@@ -1,25 +1,68 @@
 // the typed api client for the billing and admin routes
 import type { OwnerTopic } from "@carlnotes/contracts/activity"
-import type { AdminConsoleResponse, AdminTopicSubscriberRow } from "@carlnotes/contracts/admin"
+import type {
+	AdminConsoleResponse,
+	AdminInspectionContext,
+	AdminInspectionRow,
+	AdminInspectionWeekRow,
+	AdminTopicSubscriberRow,
+} from "@carlnotes/contracts/admin"
 import type { MobilePlatform } from "@carlnotes/contracts/clientTelemetry"
 import {
 	type FixPromptModelRecommendationPayload,
 	type FixPromptModelRecommendationRow,
 	fixPromptModelRecommendationRow,
 } from "@carlnotes/contracts/fixPrompts"
+import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionModelCalls"
+import {
+	type InspectionConnectionChange,
+	type InspectionConnectionState,
+	inspectionConnectionState,
+	type PlatformInspectionInventory,
+	type PlatformInspectionRequest,
+	platformInspectionInventory,
+} from "@carlnotes/contracts/inspectionProviders"
+import {
+	type InspectionRepositoryChoices,
+	inspectionRepositoryChoices,
+} from "@carlnotes/contracts/inspectionRepositoryChoices"
 import type { CheckoutPayload, SpendControlSettingsPayload, StoreCheckoutPayload } from "@carlnotes/contracts/payloads"
 import type { Plan } from "@carlnotes/contracts/plans"
-import { type BillingState, billingState } from "@carlnotes/contracts/profiles"
+import { type BillingState, billingWireState, fromBillingWireState } from "@carlnotes/contracts/profiles"
 import type { TeamPageResponse, TeamSummary } from "@carlnotes/contracts/teams"
 import { z } from "zod"
 import { apiClient, readApiErrorMessage, readApiResponse } from "./apiClient"
 
-// start Stripe Checkout for a plan and billing interval, returning the hosted page's url
+export async function fetchInspectionConnection(): Promise<InspectionConnectionState> {
+	return readApiResponse(inspectionConnectionState, await apiClient().api["inspection-provider"].$get())
+}
+
+export async function saveInspectionConnection(change: InspectionConnectionChange): Promise<void> {
+	const response = await apiClient().api["inspection-provider"].$post(
+		{},
+		{ init: { body: JSON.stringify(change), headers: { "Content-Type": "application/json" } } },
+	)
+	if (!response.ok) {
+		throw new Error("Check your connection and refresh your settings.")
+	}
+}
+
+/** List available checkout combinations without exposing provider IDs. */
+export async function fetchCheckoutOffers(): Promise<CheckoutPayload[]> {
+	const result = await apiClient().api.billing.offers.$get()
+	if (!result.ok) {
+		throw new Error("Checkout is unavailable")
+	}
+	return (await result.json()).offers
+}
+
+// start web checkout for a plan and billing interval, returning the hosted page's url
 export async function fetchCheckoutUrl(
 	plan: CheckoutPayload["plan"],
 	billingInterval: CheckoutPayload["billingInterval"],
+	payer: CheckoutPayload["payer"] = "platform",
 ): Promise<string> {
-	const response = await apiClient().api.billing.checkout.$post({ json: { plan, billingInterval } })
+	const response = await apiClient().api.billing.checkout.$post({ json: { plan, billingInterval, payer } })
 	if (!response.ok) {
 		throw new Error(`checkout failed: ${response.status}`)
 	}
@@ -27,7 +70,7 @@ export async function fetchCheckoutUrl(
 	return url
 }
 
-// the Stripe Customer Portal's url, or null if there is no subscription to manage
+// the web billing portal's url, or null if there is no subscription to manage
 export async function fetchBillingPortalUrl(): Promise<string | null> {
 	const response = await apiClient().api.billing.portal.$post()
 	if (!response.ok) {
@@ -55,7 +98,7 @@ export async function sendStoreSubscriptionSync(storefrontCountryCode: string | 
 	if (!response.ok) {
 		throw new Error(`store subscription sync failed: ${response.status}`)
 	}
-	return readApiResponse(billingState, response)
+	return fromBillingWireState(await readApiResponse(billingWireState, response))
 }
 
 // the current user's billing state for the account page
@@ -66,7 +109,7 @@ export async function fetchBillingState(userId?: string): Promise<BillingState> 
 	if (!response.ok) {
 		throw new Error(`billing state failed: ${response.status}`)
 	}
-	return readApiResponse(billingState, response)
+	return fromBillingWireState(await readApiResponse(billingWireState, response))
 }
 
 // the admin console payload: the users table and the totals summaries throws an error when the user is not an admin
@@ -192,6 +235,16 @@ export async function sendMobileMinimumVersion(platform: MobilePlatform, minimum
 }
 
 // the rows the recommendations read returns
+export async function sendPlatformInspectionInventory(
+	request: PlatformInspectionRequest,
+): Promise<PlatformInspectionInventory> {
+	const response = await apiClient().api.admin["inspection-models"].$post({ json: request })
+	if (!response.ok) {
+		throw new Error("Inspection inventory unavailable")
+	}
+	return readApiResponse(platformInspectionInventory, response)
+}
+
 const fixPromptModelRecommendationsResponse = z.object({ rows: z.array(fixPromptModelRecommendationRow) })
 
 /**
@@ -267,4 +320,49 @@ export async function sendDeleteUser(userId: string): Promise<void> {
 	if (!response.ok) {
 		throw new Error(`user delete failed: ${response.status}`)
 	}
+}
+
+/** Fetch protected commit and module details only when the reader opens the tooltip. */
+export async function fetchAdminInspectionContext(inspectionId: string): Promise<AdminInspectionContext | null> {
+	// Deleted topics and unavailable repositories return no details.
+	const response = await apiClient().api.admin.inspections[":id"].context.$get({ param: { id: inspectionId } })
+	if (!response.ok) {
+		throw new Error("Could not load inspection details")
+	}
+	return (await response.json()).details
+}
+
+/** List the selected week's inspections before loading any model calls. */
+export async function fetchAdminInspections({
+	weekStart,
+	inspectionKind,
+}: AdminInspectionWeekRow): Promise<AdminInspectionRow[]> {
+	// Only the public display name and inspection accounting fields are available here.
+	const response = await apiClient().api.admin.inspections.$get({ query: { week: weekStart, kind: inspectionKind } })
+	if (!response.ok) {
+		throw new Error("Could not load inspections")
+	}
+	return (await response.json()).inspections
+}
+
+/** Read one page of model requests for a single inspection. */
+export async function fetchAdminInspectionCalls(
+	{ weekStart, inspectionKind }: AdminInspectionWeekRow,
+	inspectionId: string,
+	offset: number,
+): Promise<{ calls: InspectionModelAttempt[]; hasMore: boolean }> {
+	const response = await apiClient().api.admin["inspection-calls"].$get({
+		query: { week: weekStart, kind: inspectionKind, inspectionId, offset: String(offset) },
+	})
+	if (!response.ok) {
+		throw new Error("Could not load inspection calls")
+	}
+	return await response.json()
+}
+
+export async function fetchRepositoryChoices(): Promise<InspectionRepositoryChoices> {
+	return readApiResponse(inspectionRepositoryChoices, await apiClient().api.billing.repositories.$get())
+}
+export async function saveRepositoryPriorities(ids: number[]): Promise<boolean> {
+	return (await apiClient().api.billing.repositories.$put({ json: ids })).ok
 }

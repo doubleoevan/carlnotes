@@ -15,7 +15,7 @@ type InspectionTopic = Pick<
 	| "canEdit"
 	| "canRate"
 	| "inspectionKind"
-	| "topicRepository"
+	| "inspectionRepository"
 	| "canReadFixPrompts"
 	| "canUpdateInspectionFindings"
 	| "latestPodcastEpisode"
@@ -54,16 +54,16 @@ export function InspectionTopicSection({
 	elements: InspectionTopicSectionElements
 }) {
 	// the findings and the report card, read again once a new commit or status reaches the page
-	const { topicRepository } = topic
-	const reloadKey = `${topicRepository?.commitSha ?? ""}:${topicRepository?.inspectionStatus ?? ""}`
+	const { inspectionRepository } = topic
+	const reloadKey = `${inspectionRepository?.commitSha ?? ""}:${inspectionRepository?.inspectionStatus ?? ""}`
 	const findingsState = useInspectionFindings({ topicId: topic.id, reloadKey })
 	const reportCardResponse = useInspectionReportCard({ topicId: topic.id, reloadKey })
 	return (
 		<>
 			{/* the pause and failure lines with Check again */}
-			{topicRepository && (
+			{inspectionRepository && (
 				<InspectionRepositoryActions
-					topic={{ ...topic, topicRepository }}
+					topic={{ ...topic, inspectionRepository }}
 					onReloadTopicPage={onReloadTopicPage}
 					elements={elements.repositoryActions}
 				/>

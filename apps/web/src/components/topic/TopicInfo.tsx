@@ -9,9 +9,9 @@ import {
 import { TOPIC_NOTE_UNAVAILABLE_TEXT, useTopicPopup } from "@carlnotes/core/hooks/useTopicNote"
 import {
 	isInspectionTopic,
+	toInspectionRepositoryLine,
 	toTopicInfoTitle,
 	toTopicOwnerLabel,
-	toTopicRepositoryLine,
 } from "@carlnotes/core/lib/inspectionTopicPage"
 import { toDollarLabel } from "@carlnotes/core/lib/labels"
 import { toTopicPodcastName } from "@carlnotes/core/lib/podcastEpisodeCopy"
@@ -183,8 +183,7 @@ export function TopicInfo(props: TopicInfoProps) {
 					<TopicSourcesSection sources={topic.sources} topic={topic} personalSources={props.personalSources} />
 				)}
 
-				{/* the popover's visibility, then the team and follower counts, or an inspection Topic's visibility and cost */}
-				<TopicInfoFooter {...props} />
+				{(props.isCard || !isInspection) && <TopicInfoFooter {...props} />}
 			</div>
 		</>
 	)
@@ -194,33 +193,35 @@ export function TopicInfo(props: TopicInfoProps) {
 function TopicOwnerSection(props: TopicInfoProps) {
 	const { topic } = props
 	const isSignedIn = useIsSignedIn()
-	const topicRepository = props.isCard ? null : toTopicRepositoryLine(topic)
+	const inspectionRepository = props.isCard ? null : toInspectionRepositoryLine(topic)
 	if (!topic.owner) {
 		return null
 	}
 	return (
-		<InfoSection label={toTopicOwnerLabel(topic)} className={topicRepository ? "@container" : undefined}>
+		<InfoSection label={toTopicOwnerLabel(topic)} className={inspectionRepository ? "@container" : undefined}>
 			{/* Share sits beside the repository, then beside the owner, then alone at the left. */}
 			<div
 				className={cn(
 					"flex items-center justify-between gap-x-3 gap-y-1",
-					topicRepository && "flex-wrap @md:items-start",
+					inspectionRepository && "flex-wrap @md:items-start",
 				)}
 			>
 				<div
-					className={topicRepository ? "contents @md:flex @md:min-w-0 @md:flex-1 @md:flex-col @md:gap-1" : "min-w-0"}
+					className={
+						inspectionRepository ? "contents @md:flex @md:min-w-0 @md:flex-1 @md:flex-col @md:gap-1" : "min-w-0"
+					}
 				>
-					{topicRepository && (
+					{inspectionRepository && (
 						<div className="w-full">
 							<InspectionRepositoryLine
-								topicRepository={topicRepository}
+								inspectionRepository={inspectionRepository}
 								elements={INSPECTION_REPOSITORY_LINE_ELEMENTS}
 							/>
 						</div>
 					)}
 					<div className="flex min-w-0 flex-wrap items-center gap-x-3">
 						<TopicByline
-							topic={{ owner: topic.owner, teamLink: null, topicRepository: toTopicRepositoryLine(topic) }}
+							topic={{ owner: topic.owner, teamLink: null, inspectionRepository: toInspectionRepositoryLine(topic) }}
 							label=""
 						/>
 						{!props.isCard && (
@@ -334,19 +335,9 @@ function AttachmentPill({
 	)
 }
 
-// the end of the topic info. the popover's visibility for a topic that is not public,
-// then the closing row, each under a dashed separator. an inspection Topic's popover ends on its visibility and the
-// month's cost instead, as its Clipboard card does, with no counts
+// Regular topics show visibility and counts. Inspections keep visibility and spend on the Clipboard.
 function TopicInfoFooter(props: TopicInfoProps) {
 	const { topic } = props
-	if (!props.isCard && isInspectionTopic(topic)) {
-		return (
-			<>
-				<div className={DASHED_SEPARATOR_CLASS} />
-				<TopicVisibilityCostRow topic={topic} />
-			</>
-		)
-	}
 	return (
 		<>
 			{/* who may see the topic, in the popover of a topic that is not public */}
@@ -371,7 +362,7 @@ function TopicInfoFooter(props: TopicInfoProps) {
 
 /**
  * The topic's visibility at the left and, for its owner or an admin, the month's cost at the right, in an inspection
- * Topic's Clipboard card and info popover.
+ * Topic's Clipboard card.
  */
 export function TopicVisibilityCostRow({ topic }: { topic: Pick<TopicDetails, "visibility" | "monthCostDollars"> }) {
 	return (

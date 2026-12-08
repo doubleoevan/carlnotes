@@ -24,7 +24,8 @@ test("a team's Dashboard leaves out a private topic whose Personal sources text 
 test("a person's Topic and Podcast Dashboards read every topic they own, on a team or not", () => {
 	for (const dashboardKind of ["topicDashboard", "podcastDashboard"] as const) {
 		const { sql, params } = toSubjectTopicQuery({ dashboardKind, subjectId: "user-1" })
-		expect(sql).toContain('where "topics"."owner_id" = $1')
+		expect(sql).toContain('"topics"."owner_id" = $1')
+		expect(sql).toContain('from "topic_repositories"')
 		expect(sql).not.toContain("team_id")
 		expect(params).toEqual(["user-1"])
 	}

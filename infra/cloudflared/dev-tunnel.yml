@@ -1,5 +1,5 @@
-# stable https endpoints for Apple's dev callback and Resend's inbound webhook
-# only the two exact host/path pairs reach the local api; all other requests return 404
+# stable https endpoints for Apple's dev callback, Resend and the GitHub App
+# only the exact host/path pairs reach the local api; all other requests return 404
 # the tunnel's credentials stay in ~/.cloudflared/. `cloudflared tunnel create carlnotes-dev` writes them
 tunnel: carlnotes-dev
 ingress:
@@ -8,5 +8,8 @@ ingress:
     service: http://localhost:3000
   - hostname: resend-dev.carlnotes.com
     path: ^/api/webhooks/resend/inbound$
+    service: http://localhost:3000
+  - hostname: github-dev.carlnotes.com
+    path: ^/api/webhooks/github-app$
     service: http://localhost:3000
   - service: http_status:404

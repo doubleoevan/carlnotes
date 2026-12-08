@@ -25,7 +25,7 @@ export const InspectionTopic: Story = {
 			...STORY_TOPIC_PAGE,
 			name: "bean-market performance",
 			inspectionKind: "performance",
-			topicRepository: INSPECTION_STORY_REPOSITORY,
+			inspectionRepository: INSPECTION_STORY_REPOSITORY,
 		},
 	},
 }

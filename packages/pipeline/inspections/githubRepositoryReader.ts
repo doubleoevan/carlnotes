@@ -18,15 +18,30 @@ import {
 type FetchUrl = (url: string, init: RequestInit) => Promise<Response>
 
 // the options a reader is created with
-type GitHubRepositoryReaderOptions = { fetchUrl?: FetchUrl }
+type GitHubRepositoryReaderOptions = { fetchUrl?: FetchUrl; isInstalled?: boolean }
 
 /**
  * Creates the GitHub repository reader, which sends each request through fetchPublicUrl unless given another fetch.
  */
 export function createGitHubRepositoryReader({
-	fetchUrl = fetchPublicUrl,
+	fetchUrl: send = fetchPublicUrl,
+	isInstalled = false,
 }: GitHubRepositoryReaderOptions = {}): RepositoryReader {
 	// every read sends its requests through the one fetch
+	const fetchUrl: FetchUrl = async (url, init) => {
+		if (isInstalled) {
+			return send(url, init)
+		}
+		const token = readGitHubPublicToken()
+		if (!token) {
+			throw new RepositoryReadError("missingToken", "GITHUB_PUBLIC_TOKEN is not set")
+		}
+		const headers = new Headers(init.headers)
+		if (new URL(url).origin === GITHUB_API_ORIGIN) {
+			headers.set("Authorization", `Bearer ${token}`)
+		}
+		return send(url, { ...init, headers })
+	}
 	const readJson = <Json>(path: string): Promise<Json> => readGitHubJson<Json>({ fetchUrl, path })
 	return {
 		readRepository: async (url) => {
@@ -40,6 +55,16 @@ export function createGitHubRepositoryReader({
 				throw new RepositoryReadError("failed", `not a GitHub repository id: ${githubRepositoryId}`)
 			}
 			return toRepositoryMetadata(await readJson<GitHubRepository>(`/repositories/${githubRepositoryId}`))
+		},
+		compareCommits: async (repository, base, head) => {
+			// This endpoint establishes ancestry only. The complete selected trees determine changed paths.
+			const result = await readJson<{ status: string; total_commits: number }>(
+				`${toRepositoryPath(repository)}/compare/${toCommitSha(base)}...${toCommitSha(head)}?per_page=1`,
+			)
+			return {
+				isAncestor: result.status === "ahead" || result.status === "identical",
+				commitCount: result.total_commits,
+			}
 		},
 		readDefaultBranchCommit: (repository) => readDefaultBranchCommit({ fetchUrl, repository }),
 		readCommitSubject: async (repository, commitSha) => {
@@ -394,21 +419,13 @@ async function requestGitHub({
 	path: string
 	accept: string
 }): Promise<Response> {
-	// with no token no request is sent, so no read is ever anonymous
-	const githubPublicToken = readGitHubPublicToken()
-	if (!githubPublicToken) {
-		throw new RepositoryReadError("missingToken", "GITHUB_PUBLIC_TOKEN is not set")
-	}
-
 	// send each hop, starting from the api path on api.github.com
 	const signal = AbortSignal.timeout(path.includes("/tarball/") ? 300_000 : 30_000)
 	let requestUrl = new URL(path, GITHUB_API_ORIGIN)
 	for (let redirectCount = 0; redirectCount <= MAX_REDIRECTS; redirectCount++) {
 		// send the token to api.github.com alone
 		const headers = new Headers({ Accept: accept, "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "CarlNotes" })
-		if (requestUrl.origin === GITHUB_API_ORIGIN) {
-			headers.set("Authorization", `Bearer ${githubPublicToken}`)
-		}
+
 		const response = await fetchUrl(requestUrl.toString(), { headers, redirect: "manual", signal })
 
 		// anything that is not a redirect is the response, and so is a redirect that names nowhere to go

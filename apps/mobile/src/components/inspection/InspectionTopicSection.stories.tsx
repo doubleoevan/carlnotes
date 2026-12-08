@@ -1,4 +1,4 @@
-import type { TopicRepositoryLine } from "@carlnotes/contracts/inspections"
+import type { InspectionRepositoryLineData } from "@carlnotes/contracts/inspections"
 import { InspectionFindingsList } from "@carlnotes/core/components/InspectionFindingsList"
 import { InspectionRepositoryActions } from "@carlnotes/core/components/InspectionRepositoryActions"
 import { InspectionRepositoryLine } from "@carlnotes/core/components/InspectionRepositoryLine"
@@ -31,7 +31,7 @@ const meta = {
 	component: InspectionTopicSectionExample,
 	parameters: { webReference: "apps/web/src/components/inspection/InspectionTopicSection.tsx" },
 	args: {
-		topicRepository: INSPECTION_STORY_REPOSITORY,
+		inspectionRepository: INSPECTION_STORY_REPOSITORY,
 		findingsState: toStoryFindingsState(),
 		canRate: true,
 		canReadFixPrompts: true,
@@ -53,21 +53,21 @@ export const ReadFailed: Story = {
 		findingsState: toStoryFindingsState({ findings: [], errorLine: "Carl couldn't load the findings. Try again." }),
 	},
 }
-export const Running: Story = { args: { topicRepository: INSPECTION_STORY_RUNNING_REPOSITORY } }
-export const Paused: Story = { args: { topicRepository: INSPECTION_STORY_PAUSED_REPOSITORY } }
-export const Failed: Story = { args: { topicRepository: INSPECTION_STORY_FAILED_REPOSITORY } }
+export const Running: Story = { args: { inspectionRepository: INSPECTION_STORY_RUNNING_REPOSITORY } }
+export const Paused: Story = { args: { inspectionRepository: INSPECTION_STORY_PAUSED_REPOSITORY } }
+export const Failed: Story = { args: { inspectionRepository: INSPECTION_STORY_FAILED_REPOSITORY } }
 
 // the repository line and the lines above the list, with the Fix Prompt the screen gives each open or reopened
 // finding's popup and the Inspection report button at the card's top right
 function InspectionTopicSectionExample({
-	topicRepository,
+	inspectionRepository,
 	findingsState,
 	canRate,
 	canReadFixPrompts,
 	canUpdateInspectionFindings,
 	canEdit,
 }: {
-	topicRepository: TopicRepositoryLine
+	inspectionRepository: InspectionRepositoryLineData
 	findingsState: InspectionFindingsState
 	canRate: boolean
 	canReadFixPrompts: boolean
@@ -76,9 +76,12 @@ function InspectionTopicSectionExample({
 }) {
 	return (
 		<ScrollView contentContainerClassName="p-4">
-			<InspectionRepositoryLine topicRepository={topicRepository} elements={INSPECTION_REPOSITORY_LINE_ELEMENTS} />
+			<InspectionRepositoryLine
+				inspectionRepository={inspectionRepository}
+				elements={INSPECTION_REPOSITORY_LINE_ELEMENTS}
+			/>
 			<InspectionRepositoryActions
-				topic={{ id: "story-topic", canEdit, topicRepository }}
+				topic={{ id: "story-topic", canEdit, inspectionRepository }}
 				onReloadTopicPage={() => undefined}
 				elements={INSPECTION_REPOSITORY_ACTIONS_ELEMENTS}
 			/>

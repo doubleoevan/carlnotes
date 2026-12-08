@@ -2,6 +2,7 @@
 // wrote its counts return at once and pay for nothing twice, and an archive past its limits fails with no retry
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { ARCHIVE_TOO_LARGE_FAILURE_TYPE } from "@carlnotes/contracts/inspectionWork"
+import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import * as compareModule from "@carlnotes/pipeline/inspections/compareInspectionFindings"
 import * as findModule from "@carlnotes/pipeline/inspections/findInspectionFindings"
 import { ArchiveTooLargeError } from "@carlnotes/pipeline/inspections/inspectionArchive"
@@ -17,6 +18,7 @@ import {
 
 // each test's spies are restored after it
 afterEach(() => {
+	restoreConnectionPool()
 	mock.restore()
 })
 
@@ -71,7 +73,8 @@ test("a comparison that wrote its counts returns them and writes nothing again",
 })
 
 test("an archive past its limits fails the snapshot with no retry and the archive's failure type", async () => {
-	// a snapshot whose archive holds too many entries
+	// No grant on the public repository. Stop at the simulated archive limit before network access.
+	stubConnectionPool(() => [["owner", null, "public", 1]])
 	spyOn(inspectionStages, "loadPinnedInspection").mockResolvedValue(PINNED)
 	spyOn(snapshotModule, "storeInspectionSnapshot").mockRejectedValue(new ArchiveTooLargeError("200,000 entries"))
 

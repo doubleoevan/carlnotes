@@ -642,11 +642,11 @@ team or follower counts. Its Schedule SHALL read the Topic's monthly schedule in
 
 #### Scenario: The Clipboard names the workspaces
 
-- **GIVEN** an inspection Topic whose Topic Repository has five workspaces and reads `apps/storefront` and
+- **GIVEN** an inspection Topic whose Inspection Repository has five workspaces and reads `apps/storefront` and
   `apps/checkout-api`
 - **WHEN** a user views its page
 - **THEN** the Clipboard card reads "Workspaces · 2 of 5" over the two paths, right before the visibility and cost row
-- **AND** a Topic Repository with no module paths reads "Workspaces · 5 of 5" over "Whole repository"
+- **AND** an Inspection Repository with no module paths reads "Workspaces · 5 of 5" over "Whole repository"
 
 #### Scenario: The schedule line reads the Topic's monthly schedule
 

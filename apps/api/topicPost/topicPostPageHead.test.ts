@@ -24,7 +24,15 @@ const TOPIC_POST_ROW: TopicPostRow = {
 		publishedAt: new Date("2026-11-01T10:00:00Z"),
 		editedAt: new Date("2026-11-01T10:05:00Z"),
 	},
-	topic: { id: "topic-1", ownerId: "owner-1", visibility: "public", teamId: null, name: "Coffee", imageHash: null },
+	topic: {
+		id: "topic-1",
+		ownerId: "owner-1",
+		visibility: "public",
+		inspectionKind: null,
+		teamId: null,
+		name: "Coffee",
+		imageHash: null,
+	},
 	author: { userId: "user-1", username: "CoffeeReader", avatarSource: "generated", avatarKey: null, image: null },
 	topicCounts: { viewerCount: 0, subscriberCount: 0 },
 }

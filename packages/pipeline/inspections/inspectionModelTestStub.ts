@@ -14,6 +14,7 @@ const STUB_PRICES = {
 // the performance kind's alias for each role, as models.ts maps them
 const STUB_ALIASES: Record<models.InspectionModelRole, string> = {
 	fullRead: "health-inspection-performance-full",
+	incrementalRead: "health-inspection-performance-incremental",
 	inspection: "health-inspection-performance",
 	findingTitles: "health-inspection-finding-titles",
 }

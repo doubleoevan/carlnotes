@@ -1,0 +1,257 @@
+import { createHash, createHmac, createSign, randomBytes, timingSafeEqual } from "node:crypto"
+import { z } from "zod"
+import { appUrl } from "./appUrl"
+import { toAuthSecretSignature } from "./hmac"
+
+// GitHub App identity is separate from login and from the public repository token.
+const appSettings = z.object({
+	GITHUB_APP_ID: z.string().regex(/^\d+$/),
+	GITHUB_APP_SLUG: z.string().regex(/^[a-z0-9-]+$/),
+	GITHUB_APP_CLIENT_ID: z.string().min(1),
+	GITHUB_APP_CLIENT_SECRET: z.string().min(1),
+	GITHUB_APP_PRIVATE_KEY: z.string().min(1),
+	GITHUB_APP_WEBHOOK_SECRET: z.string().min(1),
+})
+function settings(): z.infer<typeof appSettings> {
+	const config = appSettings.safeParse(Bun.env)
+	if (!config.success) {
+		throw new Error("GitHub App configuration is incomplete")
+	}
+	return config.data
+}
+
+/** Verify the exact bytes before parsing or routing an installation event. */
+export function isGitHubAppDelivery(body: Uint8Array, signature: string): boolean {
+	if (!/^sha256=[0-9a-f]{64}$/.test(signature)) {
+		return false
+	}
+	const expected = createHmac("sha256", settings().GITHUB_APP_WEBHOOK_SECRET).update(body).digest()
+	return timingSafeEqual(expected, Buffer.from(signature.slice(7), "hex"))
+}
+
+/** Bind both legs of setup to the current authenticated session and a one-use database nonce. */
+export function githubSetupState(
+	userId: string,
+	sessionId: string,
+	stage: "install" | "authorize",
+	nonce = randomBytes(32).toString("base64url"),
+): string {
+	const signature = toAuthSecretSignature({
+		value: JSON.stringify(["github-app", stage, userId, sessionId, nonce]),
+		purpose: "GitHub App setup",
+		encoding: "base64url",
+	})
+	return `${nonce}.${signature}`
+}
+function verifier(state: string): string {
+	return toAuthSecretSignature({ value: `github-pkce:${state}`, purpose: "GitHub App PKCE", encoding: "base64url" })
+}
+function callback(): string {
+	return `${appUrl()}/api/github-app/callback`
+}
+
+/** Return the installation page, or the separate authorization request after setup. */
+export function githubSetupUrl(state: string, stage: "install" | "authorize"): string {
+	const config = settings()
+	const url =
+		stage === "install"
+			? new URL(`https://github.com/apps/${config.GITHUB_APP_SLUG}/installations/new`)
+			: new URL("https://github.com/login/oauth/authorize")
+	url.searchParams.set("state", state)
+	if (stage === "authorize") {
+		url.searchParams.set("client_id", config.GITHUB_APP_CLIENT_ID)
+		url.searchParams.set("redirect_uri", callback())
+		url.searchParams.set("code_challenge_method", "S256")
+		url.searchParams.set("code_challenge", createHash("sha256").update(verifier(state)).digest("base64url"))
+	}
+	return url.href
+}
+
+// Reject redirects from token endpoints. Never attach provider response bodies to errors.
+async function githubJson<T>(url: string, schema: z.ZodType<T>, token: string | null, body?: object): Promise<T> {
+	const headers = new Headers({
+		Accept: "application/json",
+		"User-Agent": "CarlNotes",
+		"Content-Type": "application/json",
+	})
+	if (token) {
+		headers.set("Authorization", `Bearer ${token}`)
+	}
+	const response = await fetch(url, {
+		method: body ? "POST" : "GET",
+		body: body ? JSON.stringify(body) : undefined,
+		headers,
+		redirect: "error",
+		signal: AbortSignal.timeout(15000),
+	})
+	if (response.status === 404) {
+		throw new GitHubAccessRemovedError("GitHub access unavailable")
+	}
+	if (!response.ok) {
+		throw new Error("GitHub App authorization failed")
+	}
+	const parsed = schema.safeParse(await response.json().catch(() => null))
+	if (!parsed.success) {
+		throw new Error("GitHub App returned an invalid response")
+	}
+	return parsed.data
+}
+
+const repository = z.object({
+	id: z.number().int().positive(),
+	full_name: z.string().min(3),
+	private: z.boolean(),
+	archived: z.boolean(),
+	permissions: z.object({ pull: z.boolean() }).optional(),
+})
+type AuthorizedRepository = z.infer<typeof repository>
+
+// GitHub can return HTTP 200 for a rejected OAuth exchange. Only these failures require operator action.
+export class GitHubAppConfigurationError extends Error {}
+
+/** Exchange once and enumerate only repositories accessible to both the installer and the installation. */
+export async function listAuthorizedRepositories(
+	state: string,
+	code: string,
+	installationId: number,
+): Promise<{ githubUserId: number; authorizedRepositories: AuthorizedRepository[] }> {
+	const config = settings()
+	await verifyGitHubAppIdentity()
+	const exchange = await githubJson(
+		"https://github.com/login/oauth/access_token",
+		z.union([
+			z.object({ error: z.enum(["incorrect_client_credentials", "redirect_uri_mismatch"]) }),
+			z.object({ access_token: z.string().min(1) }),
+		]),
+		null,
+		{
+			client_id: config.GITHUB_APP_CLIENT_ID,
+			client_secret: config.GITHUB_APP_CLIENT_SECRET,
+			code,
+			redirect_uri: callback(),
+			code_verifier: verifier(state),
+		},
+	)
+	if ("error" in exchange) {
+		throw new GitHubAppConfigurationError(exchange.error)
+	}
+
+	// Never forward the OAuth response or token to the browser.
+	// Keep the verified account ID, never its OAuth access token.
+	const user = await githubJson(
+		"https://api.github.com/user",
+		z.object({ id: z.number().int().positive() }),
+		exchange.access_token,
+	)
+	const results: AuthorizedRepository[] = []
+	for (let page = 1; page <= 100; page++) {
+		const url = `https://api.github.com/user/installations/${installationId}/repositories?per_page=100&page=${page}`
+		const { repositories } = await githubJson(
+			url,
+			z.object({ repositories: z.array(repository) }),
+			exchange.access_token,
+		)
+		results.push(...repositories.filter((repository) => !repository.archived && repository.permissions?.pull !== false))
+		if (repositories.length < 100) {
+			return { githubUserId: user.id, authorizedRepositories: results }
+		}
+	}
+	throw new Error("GitHub repository list exceeded the selection limit")
+}
+
+// Sign a short-lived App JWT. Only the installation endpoint ever sees it.
+function appJwt(): string {
+	const { GITHUB_APP_CLIENT_ID, GITHUB_APP_PRIVATE_KEY } = settings()
+	const now = Math.floor(Date.now() / 1000)
+	const encode = (value: object): string => Buffer.from(JSON.stringify(value)).toString("base64url")
+	const input = `${encode({ alg: "RS256", typ: "JWT" })}.${encode({ iss: GITHUB_APP_CLIENT_ID, iat: now - 60, exp: now + 540 })}`
+	const signature = createSign("RSA-SHA256").update(input).sign(GITHUB_APP_PRIVATE_KEY, "base64url")
+	return `${input}.${signature}`
+}
+
+/** Mint one repository's read-only credential, held only by the trusted fetcher. */
+export async function mintRepositoryToken(
+	installationId: number,
+	repositoryId: number,
+	githubUserId: number,
+): Promise<{ token: string; expiresAt: number }> {
+	if (
+		!Number.isSafeInteger(installationId) ||
+		!Number.isSafeInteger(repositoryId) ||
+		installationId < 1 ||
+		repositoryId < 1
+	) {
+		throw new Error("Invalid repository grant")
+	}
+	const route = `https://api.github.com/app/installations/${installationId}/access_tokens`
+	const result = await githubJson(
+		route,
+		z.object({
+			token: z.string().min(1),
+			expires_at: z.iso.datetime(),
+			repositories: z
+				.array(z.object({ id: z.number(), full_name: z.string().regex(/^[\w.-]+\/[\w.-]+$/), private: z.boolean() }))
+				.length(1),
+		}),
+		appJwt(),
+		{ repository_ids: [repositoryId], permissions: { contents: "read", metadata: "read" } },
+	)
+	if (result.repositories[0]?.id !== repositoryId) {
+		throw new Error("GitHub returned a different repository grant")
+	}
+	// An organization can keep the installation after removing a member. Revalidate the person on every token issue.
+	const authorized = result.repositories[0]
+	if (authorized.private) {
+		await verifyCollaborator(authorized.full_name, githubUserId, result.token)
+	}
+	return { token: result.token, expiresAt: Date.parse(result.expires_at) }
+}
+
+/** Fail closed when the configured key belongs to a different App. Do not return the provider response. */
+export async function verifyGitHubAppIdentity(): Promise<void> {
+	const config = settings()
+	const app = await githubJson(
+		"https://api.github.com/app",
+		z.object({
+			id: z.number(),
+			slug: z.string(),
+			client_id: z.string(),
+			permissions: z.record(z.string(), z.string()),
+			events: z.array(z.string()),
+		}),
+		appJwt(),
+	)
+	if (
+		String(app.id) !== config.GITHUB_APP_ID ||
+		app.slug !== config.GITHUB_APP_SLUG ||
+		app.client_id !== config.GITHUB_APP_CLIENT_ID
+	) {
+		throw new Error("Wrong GitHub App")
+	}
+	if (app.permissions.contents !== "read" || app.permissions.metadata !== "read" || !app.events.includes("push")) {
+		throw new Error("Verify GitHub App permissions and push events")
+	}
+}
+
+export class GitHubAccessRemovedError extends Error {}
+
+// Resolve the current login by the original ID and check the ID again to guard against renamed accounts.
+async function verifyCollaborator(fullName: string, githubUserId: number, token: string): Promise<void> {
+	const user = await githubJson(
+		`https://api.github.com/user/${githubUserId}`,
+		z.object({ id: z.number(), login: z.string().min(1) }),
+		token,
+	)
+	const access = await githubJson(
+		`https://api.github.com/repos/${fullName}/collaborators/${encodeURIComponent(user.login)}/permission`,
+		z.object({ permission: z.string(), user: z.object({ id: z.number() }).nullish() }),
+		token,
+	)
+	if (
+		user.id !== githubUserId ||
+		access.user?.id !== githubUserId ||
+		!["read", "write", "admin", "maintain", "triage"].includes(access.permission)
+	) {
+		throw new GitHubAccessRemovedError("GitHub access unavailable")
+	}
+}

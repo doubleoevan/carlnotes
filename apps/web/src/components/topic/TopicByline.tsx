@@ -8,7 +8,7 @@ import { TeamLink } from "@/components/team/TeamLink"
 // the team and the owner that a topic's byline chooses between, its inspection kind if it has one, and the words before
 // the name
 type TopicBylineProps = {
-	topic: Pick<TopicFeed, "teamLink" | "owner"> & Partial<Pick<TopicResponse, "inspectionKind" | "topicRepository">>
+	topic: Pick<TopicFeed, "teamLink" | "owner"> & Partial<Pick<TopicResponse, "inspectionKind" | "inspectionRepository">>
 	label?: string
 	className?: string
 }
@@ -19,7 +19,7 @@ type TopicBylineProps = {
  */
 export function TopicByline({ topic, label = toTopicBylineLabel(topic), className }: TopicBylineProps) {
 	// align inspection credits with the GitHub icon and repository name
-	const hasRepositoryLine = Boolean(topic.topicRepository)
+	const hasRepositoryLine = Boolean(topic.inspectionRepository)
 	const avatarClassName = hasRepositoryLine ? "size-[18px]" : undefined
 	const linkClassName = cn(hasRepositoryLine && "gap-1.5", className)
 

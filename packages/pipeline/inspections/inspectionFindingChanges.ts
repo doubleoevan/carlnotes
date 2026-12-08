@@ -212,8 +212,10 @@ function applyUnreported({
 
 // the severity and hot path flag of a present result that a call returned, and none for any other result
 function toCheckedFields(recheckResult: InspectionRecheckResult | undefined): InspectionFindingUpdate["fields"] {
-	const { mechanismStatus, severity, isOnHotPath } = recheckResult ?? {}
-	return mechanismStatus === "present" && severity && isOnHotPath !== undefined ? { severity, isOnHotPath } : {}
+	const { mechanismStatus, severity, isOnHotPath, fixGuidance, evidenceDigest } = recheckResult ?? {}
+	return mechanismStatus === "present" && severity && isOnHotPath !== undefined
+		? { severity, isOnHotPath, ...(evidenceDigest ? { fixGuidance, evidenceDigest } : {}) }
+		: {}
 }
 
 // a fixed or fixed unverified finding set reopened, with the note that says when it was fixed and where it is back

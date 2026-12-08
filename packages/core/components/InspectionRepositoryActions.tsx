@@ -1,8 +1,8 @@
-import { sendTopicRepositoryCheck } from "@carlnotes/client/inspectionClient"
-import type { TopicRepositoryLine } from "@carlnotes/contracts/inspections"
+import { sendInspectionRepositoryCheck } from "@carlnotes/client/inspectionClient"
+import type { InspectionRepositoryLineData } from "@carlnotes/contracts/inspections"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { type ComponentType, type ReactNode, useState } from "react"
-import { REPOSITORY_ACTIONS_COPY, toFailureLine, toPauseLine } from "../lib/topicRepositoryActions"
+import { REPOSITORY_ACTIONS_COPY, toFailureLine, toPauseLine } from "../lib/inspectionRepositoryActions"
 import type { NewInspectionDialogElements } from "./NewInspectionDialog"
 
 // each app's row of buttons, and its buttons and lines
@@ -16,7 +16,9 @@ export type InspectionRepositoryActionsElements = {
 type ActionLine = { text: string; tone: "muted" | "error" }
 
 // the fields of the page read that the actions read
-type InspectionActionsTopic = Pick<TopicResponse, "id" | "canEdit"> & { topicRepository: TopicRepositoryLine }
+type InspectionActionsTopic = Pick<TopicResponse, "id" | "canEdit"> & {
+	inspectionRepository: InspectionRepositoryLineData
+}
 
 /**
  * The lines above an inspection Topic's findings for the Topic's editors: the pause reason with Check again, and the
@@ -38,11 +40,11 @@ export function InspectionRepositoryActions({
 	const [isSending, setIsSending] = useState(false)
 
 	// read the repository again, which clears a pause that no longer holds, show its line, and read the page again
-	const recheckTopicRepository = async (): Promise<void> => {
+	const recheckInspectionRepository = async (): Promise<void> => {
 		setIsSending(true)
 		setActionLine(null)
 		try {
-			const { pauseReason } = await sendTopicRepositoryCheck(topic.id)
+			const { pauseReason } = await sendInspectionRepositoryCheck(topic.id)
 			setActionLine(
 				pauseReason
 					? { text: REPOSITORY_ACTIONS_COPY.stillPausedLine, tone: "error" }
@@ -57,8 +59,8 @@ export function InspectionRepositoryActions({
 	}
 
 	// the page read gives the pause and the failure to the Topic's editors alone
-	const { pauseReason, inspectionStatus } = topic.topicRepository
-	const failureReason = inspectionStatus === "failed" && !pauseReason ? topic.topicRepository.failureReason : null
+	const { pauseReason, inspectionStatus } = topic.inspectionRepository
+	const failureReason = inspectionStatus === "failed" && !pauseReason ? topic.inspectionRepository.failureReason : null
 	return (
 		<>
 			{/* the pause or the failure, then the line Check again left */}
@@ -71,9 +73,9 @@ export function InspectionRepositoryActions({
 				<Inline>
 					<Button
 						variant="outline"
-						label={REPOSITORY_ACTIONS_COPY.recheckTopicRepository}
+						label={REPOSITORY_ACTIONS_COPY.recheckInspectionRepository}
 						isDisabled={isSending}
-						onPress={() => void recheckTopicRepository()}
+						onPress={() => void recheckInspectionRepository()}
 					/>
 				</Inline>
 			)}

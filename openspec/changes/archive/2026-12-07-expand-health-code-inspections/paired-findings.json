@@ -1,0 +1,225 @@
+[
+  {
+    "cost": 2.734140600000001,
+    "complete": true,
+    "durationMs": 404375,
+    "calls": 28,
+    "compactions": 0,
+    "fixed": [],
+    "open": [
+      [
+        "inventory-service/app/reports.py",
+        "build_stock_report",
+        "nPlusOneQuery"
+      ],
+      [
+        "orders-api/src/orders.ts",
+        "listOrdersWithCustomers",
+        "nPlusOneQuery"
+      ],
+      [
+        "orders-api/src/events.ts",
+        "exportEvents",
+        "unboundedQuery"
+      ],
+      [
+        "pricing/pricing.ts",
+        "salesExport",
+        "unboundedQuery"
+      ],
+      [
+        "shop-monorepo/packages/cart/src/cartLines.ts",
+        "loadCartLines",
+        "nPlusOneQuery"
+      ],
+      [
+        "shop-monorepo/packages/catalog/src/routes.ts",
+        "listProducts",
+        "unboundedQuery"
+      ],
+      [
+        "inventory-service/app/suppliers.py",
+        "get_supplier_rating",
+        "synchronousIoOnHotPath"
+      ],
+      [
+        "orders-api/src/emails.ts",
+        "renderOrderEmail",
+        "synchronousIoOnHotPath"
+      ],
+      [
+        "shop-monorepo/packages/cart/src/session.ts",
+        "hashSessionToken",
+        "synchronousIoOnHotPath"
+      ],
+      [
+        "inventory-service/app/sync.py",
+        "refresh_all_warehouses",
+        "unboundedFanOut"
+      ]
+    ],
+    "stage": "before",
+    "tokens": {
+      "input": 17688,
+      "cacheRead": 185233,
+      "cacheWrite": 79759,
+      "output": 43950
+    }
+  },
+  {
+    "cost": 2.3402026,
+    "complete": true,
+    "durationMs": 300291,
+    "calls": 22,
+    "compactions": 0,
+    "fixed": [
+      "salesExport"
+    ],
+    "open": [
+      [
+        "inventory-service/app/reports.py",
+        "build_stock_report",
+        "nPlusOneQuery"
+      ],
+      [
+        "orders-api/src/orders.ts",
+        "listOrdersWithCustomers",
+        "nPlusOneQuery"
+      ],
+      [
+        "orders-api/src/events.ts",
+        "exportEvents",
+        "unboundedQuery"
+      ],
+      [
+        "pricing/routes.ts",
+        "priceList",
+        "nPlusOneQuery"
+      ],
+      [
+        "pricing/ledger.ts",
+        "ledgerHistory",
+        "unboundedQuery"
+      ],
+      [
+        "shop-monorepo/packages/cart/src/cartLines.ts",
+        "loadCartLines",
+        "nPlusOneQuery"
+      ],
+      [
+        "shop-monorepo/packages/catalog/src/routes.ts",
+        "listProducts",
+        "unboundedQuery"
+      ],
+      [
+        "inventory-service/app/suppliers.py",
+        "get_supplier_rating",
+        "synchronousIoOnHotPath"
+      ],
+      [
+        "orders-api/src/emails.ts",
+        "renderOrderEmail",
+        "synchronousIoOnHotPath"
+      ],
+      [
+        "shop-monorepo/packages/cart/src/session.ts",
+        "hashSessionToken",
+        "synchronousIoOnHotPath"
+      ],
+      [
+        "inventory-service/app/sync.py",
+        "refresh_all_warehouses",
+        "unboundedFanOut"
+      ]
+    ],
+    "stage": "full",
+    "tokens": {
+      "input": 8091,
+      "cacheRead": 219823,
+      "cacheWrite": 88115,
+      "output": 33759
+    }
+  },
+  {
+    "cost": 0.7859224000000001,
+    "complete": true,
+    "durationMs": 145757,
+    "calls": 11,
+    "compactions": 0,
+    "fixed": [
+      "salesExport"
+    ],
+    "open": [
+      [
+        "pricing/routes.ts",
+        "priceList",
+        "nPlusOneQuery"
+      ],
+      [
+        "pricing/ledger.ts",
+        "ledgerHistory",
+        "unboundedQuery"
+      ],
+      [
+        "inventory-service/app/reports.py",
+        "build_stock_report",
+        "nPlusOneQuery"
+      ],
+      [
+        "orders-api/src/orders.ts",
+        "listOrdersWithCustomers",
+        "nPlusOneQuery"
+      ],
+      [
+        "orders-api/src/events.ts",
+        "exportEvents",
+        "unboundedQuery"
+      ],
+      [
+        "shop-monorepo/packages/cart/src/cartLines.ts",
+        "loadCartLines",
+        "nPlusOneQuery"
+      ],
+      [
+        "shop-monorepo/packages/catalog/src/routes.ts",
+        "listProducts",
+        "unboundedQuery"
+      ],
+      [
+        "inventory-service/app/suppliers.py",
+        "get_supplier_rating",
+        "synchronousIoOnHotPath"
+      ],
+      [
+        "orders-api/src/emails.ts",
+        "renderOrderEmail",
+        "synchronousIoOnHotPath"
+      ],
+      [
+        "shop-monorepo/packages/cart/src/session.ts",
+        "hashSessionToken",
+        "synchronousIoOnHotPath"
+      ],
+      [
+        "inventory-service/app/sync.py",
+        "refresh_all_warehouses",
+        "unboundedFanOut"
+      ]
+    ],
+    "stage": "incremental",
+    "tokens": {
+      "input": 10965,
+      "cacheRead": 20212,
+      "cacheWrite": 11208,
+      "output": 14552
+    }
+  },
+  {
+    "both": true,
+    "retained": true,
+    "fixed": true,
+    "complete": true,
+    "ratio": 0.33583519649110727,
+    "passed": true
+  }
+]

@@ -1,6 +1,13 @@
-import { SUPPORT_MAILTO_HREF } from "@carlnotes/contracts/contact"
 import { isPaidPlan } from "@carlnotes/contracts/enums"
-import { type BillingInterval, PLAN_NAMES, PLANS, type Plan, PURCHASE_COPY } from "@carlnotes/contracts/plans"
+import {
+	type BillingInterval,
+	isEnterprisePlan,
+	ownKeyPriceCents,
+	PLAN_NAMES,
+	PLANS,
+	type Plan,
+	PURCHASE_COPY,
+} from "@carlnotes/contracts/plans"
 import type { ComponentType, ReactNode } from "react"
 import { toWholeDollarLabel } from "../lib/labels"
 import { isUsersPlan, toPlanBadge, toPlanCardLines } from "../lib/planCards"
@@ -11,6 +18,8 @@ export type PlanCardElements = {
 	Badge: Container
 	Title: Container
 	Tagline: Container
+	PriceAmount: Container
+	ActionNote: Container
 	Price: ComponentType<{ price: string; billingNote: string }>
 	Quotas: Container
 	Quota: ComponentType<{ label: string; isRaised?: boolean }>
@@ -38,6 +47,7 @@ export type PlanCardProps = {
 	// the purchase actions. an app that offers no purchase passes neither, and a signed-in user's other plans then show
 	// no action. a paid user's checkout switches the plan, and the plan management action opens where the plan is managed
 	onCheckout?: (plan: Plan) => void
+	onOwnKeyCheckout?: (plan: Plan) => void
 	planManagementAction?: PlanManagementAction
 	onSignup?: () => void
 }
@@ -48,10 +58,12 @@ const PLAN_TAGLINES: Record<Plan, string> = {
 	plus: "Carl reads plenty.",
 	premium: "Carl reads everything. Twice.",
 	enterprise: "Carl reads your code.",
+	enterpriseGrowth: "Carl reads more of your code.",
+	enterpriseScale: "Carl reads all of your code.",
 }
 
-// the note above a plan's action if the plan includes repositories, for a team that needs more of them
-const MORE_REPOSITORIES_NOTE = "More repos? Let's talk."
+// One support link below the cards for teams that need more repositories.
+export const MORE_REPOSITORIES_NOTE = "Even more repos? Let's talk."
 
 /**
  * Composes each plan's price, quotas, badge, and available action for both apps.
@@ -66,9 +78,10 @@ export function PlanCard({
 	isRedirecting = false,
 	storePrice,
 	onCheckout,
+	onOwnKeyCheckout,
 	planManagementAction,
 	onSignup,
-	elements: { Card, Badge, Title, Tagline, Price, Quotas, Quota, Action, Note },
+	elements: { Card, Badge, Title, Tagline, PriceAmount, ActionNote, Price, Quotas, Quota, Action },
 }: PlanCardProps & { elements: PlanCardElements }) {
 	// read the price and the lines from the existing plan catalog
 	const config = PLANS[plan]
@@ -89,20 +102,41 @@ export function PlanCard({
 		planManagementAction,
 		onCheckout: onCheckout && (() => onCheckout(plan)),
 	})
+
+	// Keep the alternate price beside the standard price when there is no own-key action.
+	const hasOwnKeyCheckout = isEnterprisePlan(plan) && signedInPlan === "free" && !!onOwnKeyCheckout
+	const ownKeyPrice = isEnterprisePlan(plan) && (
+		<>
+			<PriceAmount>{toWholeDollarLabel(ownKeyPriceCents(plan, interval))}</PriceAmount>
+			{` ${interval} with your own model key`}
+		</>
+	)
 	return (
 		<Card isHighlighted={isHighlighted}>
 			{badge && <Badge>{badge}</Badge>}
 			<Title>{PLAN_NAMES[plan]}</Title>
 			<Tagline>{PLAN_TAGLINES[plan]}</Tagline>
 			<Price {...planPrice} />
+			{ownKeyPrice && !hasOwnKeyCheckout && <Tagline>{ownKeyPrice}</Tagline>}
 			{/* the plan's own lines, in the same order and with the same yearly markers on both platforms */}
 			<Quotas>
 				{toPlanCardLines({ plan, isYearly, freeTopicLimit }).map(({ label, isRaised }) => (
 					<Quota key={label} label={label} isRaised={isRaised} />
 				))}
 			</Quotas>
-			{Note && config.repositoryLimit > 0 && <Note label={MORE_REPOSITORIES_NOTE} href={SUPPORT_MAILTO_HREF} />}
+
 			{action && <Action {...action} isDisabled={isCurrentPlan || isRedirecting} />}
+			{hasOwnKeyCheckout && (
+				<>
+					<Action
+						label="Use my own model key"
+						isDisabled={isRedirecting}
+						isOutlined
+						onPress={() => onOwnKeyCheckout(plan)}
+					/>
+					<ActionNote>{ownKeyPrice}</ActionNote>
+				</>
+			)}
 		</Card>
 	)
 }

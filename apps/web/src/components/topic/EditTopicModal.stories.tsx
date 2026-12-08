@@ -50,7 +50,7 @@ export const InspectionTopic: Story = {
 		topic: toTestTopicResponse({
 			name: "bean-market performance",
 			inspectionKind: "performance",
-			topicRepository: INSPECTION_STORY_REPOSITORY,
+			inspectionRepository: INSPECTION_STORY_REPOSITORY,
 			podcast: toTopicPodcastFixture(),
 		}),
 	},
@@ -62,5 +62,24 @@ export const InspectionTopic: Story = {
 			await expect(screen.getByText(hiddenLabel)).not.toBeVisible()
 		}
 		await expect(screen.queryByText("Podcast")).toBeNull()
+	},
+}
+
+// Private repositories have an editable title without visibility or invite controls.
+export const PrivateInspection: Story = {
+	args: {
+		topic: toTestTopicResponse({
+			name: "Mapstore Performance",
+			inspectionKind: "performance",
+			visibility: "private",
+			inspectionRepository: { ...INSPECTION_STORY_REPOSITORY, isVisibilityLocked: true },
+		}),
+		isMakingTopicPublic: true,
+	},
+	play: async () => {
+		const title = await screen.findByDisplayValue("Mapstore Performance")
+		await expect(title).toBeEnabled()
+		await expect(screen.queryByText("Visibility")).not.toBeInTheDocument()
+		await expect(screen.queryByText("Invite people")).not.toBeInTheDocument()
 	},
 }

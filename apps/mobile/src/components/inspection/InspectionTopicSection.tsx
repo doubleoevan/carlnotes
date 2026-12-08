@@ -8,7 +8,6 @@ import type { TopicDetails, TopicResponse } from "@carlnotes/contracts/topics"
 import type { RenderFixPrompt } from "@carlnotes/core/components/InspectionFindingInfo"
 import type {
 	InspectionFindingsListElements,
-	MultiSelectProps,
 	RenderFixPromptExport,
 } from "@carlnotes/core/components/InspectionFindingsList"
 import type { InspectionRepositoryActionsElements } from "@carlnotes/core/components/InspectionRepositoryActions"
@@ -18,23 +17,20 @@ import {
 	InspectionTopicSection as SharedInspectionTopicSection,
 } from "@carlnotes/core/components/InspectionTopicSection"
 import { cn } from "@carlnotes/nightshift/classNames"
-import { ChevronDown, SlidersHorizontal, X } from "lucide-react-native"
-import { type ComponentRef, useRef, useState } from "react"
+import { X } from "lucide-react-native"
 import { Pressable, View } from "react-native"
 import { CoffeeLoading } from "@/components/branding/CoffeeLoading"
-import { FilterChoice } from "@/components/common/FilterChoice"
 import { Pagination } from "@/components/common/Pagination"
-import { Sheet } from "@/components/common/Sheet"
 import { CardTopRow } from "@/components/dashboard/dashboardElements"
 import { PodcastEpisodeChapterPill } from "@/components/podcast/PodcastEpisodePill"
 import { Badge } from "@/components/primitives/badge"
 import { Button, toTouchTargetHitSlop } from "@/components/primitives/button"
 import { Icon } from "@/components/primitives/icon"
-import { SELECT_TRIGGER_CLASS } from "@/components/primitives/select"
 import { Text } from "@/components/primitives/text"
 import { CollapsibleSection } from "@/components/topic/CollapsibleSection"
 import { FixPromptExportButton } from "./FixPromptButton"
 import { FixPromptPanel } from "./FixPromptDialog"
+import { InspectionFilter } from "./InspectionFilter"
 import { InspectionReportButton } from "./InspectionReportCard"
 import { INSPECTION_FINDING_INFO_ELEMENTS, InspectionFindingRow } from "./inspectionFindingElements"
 import { NEW_INSPECTION_DIALOG_ELEMENTS } from "./NewInspectionDialog"
@@ -84,7 +80,7 @@ export const INSPECTION_FINDINGS_LIST_ELEMENTS: InspectionFindingsListElements =
 			</Badge>
 		</View>
 	),
-	MultiSelect: FindingStatusMultiSelect,
+	MultiSelect: InspectionFilter,
 	Text: ({ text, tone }) => <Text className={cn(TEXT_TONE_CLASSES[tone], "px-3 py-2")}>{text}</Text>,
 	Pagination,
 	Loading: () => <CoffeeLoading className="min-h-24" />,
@@ -121,47 +117,6 @@ function toRenderFixPrompt(topicId: string): RenderFixPrompt {
 // the export of every open issue of the subject shown, which loads once its sheet opens
 function toRenderFixPromptExport({ id, name }: Pick<TopicResponse, "id" | "name">): RenderFixPromptExport {
 	return (exportScope) => <FixPromptExportButton topicId={id} topicName={name} {...exportScope} />
-}
-
-/**
- * The status menu: a small select's button with search's filter icon and its word, which reads out the checked choices,
- * and a sheet of rows that check like the search filters' sheet, which stays open as each row is checked or unchecked.
- */
-function FindingStatusMultiSelect({ label, buttonLabel, valueLabel, values, choices, onToggle }: MultiSelectProps) {
-	// whether the sheet is open, and the button that focus returns to as it closes
-	const [isOpen, setIsOpen] = useState(false)
-	const triggerRef = useRef<ComponentRef<typeof View>>(null)
-	return (
-		<>
-			<Pressable
-				ref={triggerRef}
-				accessibilityRole="button"
-				accessibilityLabel={buttonLabel}
-				accessibilityValue={{ text: valueLabel }}
-				accessibilityState={{ expanded: isOpen }}
-				onPress={() => setIsOpen(true)}
-				className={cn(SELECT_TRIGGER_CLASS, "min-w-0 px-2")}
-			>
-				<Icon as={SlidersHorizontal} className="size-4 text-muted-foreground" />
-				<Text numberOfLines={1} className="shrink text-sm">
-					{buttonLabel}
-				</Text>
-				<Icon as={ChevronDown} className="size-4 text-muted-foreground" />
-			</Pressable>
-			{isOpen && (
-				<Sheet title={label} triggerRef={triggerRef} onClose={() => setIsOpen(false)}>
-					{choices.map((choice) => (
-						<FilterChoice
-							key={choice.value}
-							label={choice.label}
-							isSelected={values.includes(choice.value)}
-							onSelect={() => onToggle(choice.value)}
-						/>
-					))}
-				</Sheet>
-			)}
-		</>
-	)
 }
 
 /**

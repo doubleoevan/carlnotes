@@ -46,7 +46,7 @@ afterEach(() => {
 // a topic row with the given visibility, its saved viewer count, and its followers
 function stubTopicRow(visibility: "public" | "private", viewerCount = 0): void {
 	stubConnectionPool((sentQuery) =>
-		sentQuery.text.includes('from "topics"') ? [["topic-1", "owner-1", visibility, null, viewerCount, 4]] : [],
+		sentQuery.text.includes('from "topics"') ? [["topic-1", "owner-1", visibility, null, null, viewerCount, 4]] : [],
 	)
 }
 

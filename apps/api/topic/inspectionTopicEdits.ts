@@ -6,7 +6,7 @@
 import type { Visibility } from "@carlnotes/contracts/enums"
 import type { UpdateTopicPayload } from "@carlnotes/contracts/topicPayloads"
 import { type DbHandle, db } from "@carlnotes/db"
-import { topicRepositories } from "@carlnotes/db/schema/inspections"
+import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
 import type { topics } from "@carlnotes/db/schema/topics"
 import { eq } from "drizzle-orm"
 
@@ -72,7 +72,7 @@ export function isInspectionTopicUpdateChange(topic: InspectionTopicColumns, pay
 }
 
 /**
- * Whether an edit changes an inspection Topic's visibility while its Topic Repository is paused as `unavailable`. An
+ * Whether an edit changes an inspection Topic's visibility while its Inspection Repository is paused as `unavailable`. An
  * edit that leaves the field alone or makes the Topic private is always safe.
  */
 export async function isVisibilityLockedByPause(
@@ -85,12 +85,18 @@ export async function isVisibilityLockedByPause(
 		return false
 	}
 
-	// the Topic Repository's pause
-	const [topicRepository] = await handle
-		.select({ pauseReason: topicRepositories.pauseReason })
-		.from(topicRepositories)
-		.where(eq(topicRepositories.topicId, topic.id))
-	return topicRepository?.pauseReason === "unavailable"
+	// the Inspection Repository's pause
+	const [inspectionRepository] = await handle
+		.select({
+			pauseReason: inspectionRepositories.pauseReason,
+			visibility: inspectionRepositories.repositoryVisibility,
+		})
+		.from(inspectionRepositories)
+		.where(eq(inspectionRepositories.topicId, topic.id))
+	return (
+		inspectionRepository?.pauseReason === "unavailable" ||
+		(inspectionRepository !== undefined && inspectionRepository.visibility !== "public")
+	)
 }
 
 // Refuse protected fields before moderation. Publication rechecks the pause after locking the Topic.

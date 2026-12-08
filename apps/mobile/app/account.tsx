@@ -93,7 +93,7 @@ export default function AccountScreen() {
 					onToggle={() => setIsSettingsExpanded(!isSettingsExpanded)}
 				>
 					<View className={SECTION_CONTENT_CLASS}>
-						<AccountSettings provider={query.data?.billing.provider ?? null} />
+						<AccountSettings billing={query.data?.billing} />
 					</View>
 				</AccordionSection>
 			</View>

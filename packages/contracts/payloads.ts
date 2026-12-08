@@ -95,9 +95,10 @@ export const findingFeedbackPayload = z.object({ feedback: feedbackText })
 // the signup-gate body. oauth never calls this endpoint, only the password path needs turnstile
 export const signupGatePayload = z.object({ turnstileToken: z.string() })
 
-// the checkout body. which paid plan and billing interval to subscribe to through Stripe Checkout, which sells every
+// the checkout body. which paid plan and billing interval to subscribe to through web checkout, which sells every
 // paid plan
 export const checkoutPayload = z.object({
+	payer: z.enum(["platform", "customer"]).optional(),
 	plan: z.enum(paidPlans),
 	billingInterval: z.enum(["monthly", "yearly"]),
 })

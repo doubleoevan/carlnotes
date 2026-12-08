@@ -7,7 +7,7 @@ import { AccountBudget, type AccountBudgetElements } from "@carlnotes/core/compo
 import { AccountPlan } from "@carlnotes/core/components/AccountPlan"
 import { AvatarHeader } from "@carlnotes/core/components/AvatarHeader"
 import { cn } from "@carlnotes/nightshift/classNames"
-import { CircleDollarSign, Columns3Cog, Settings, User } from "lucide-react"
+import { CircleDollarSign, Plus, Settings, User } from "lucide-react"
 import { ACCOUNT_BUDGET_LAYOUT_ELEMENTS, PaymentNoticeCard } from "@/components/account/AccountBudget"
 import { ACCOUNT_PLAN_ELEMENTS } from "@/components/account/AccountPlan"
 import { SpendMeter } from "@/components/account/SpendMeter"
@@ -94,7 +94,7 @@ function McpViewPlanLink({ billing }: { billing: BillingState }) {
 	}
 	return (
 		<AnchorLink href={PLANS_PATH} className={HIGHLIGHTED_PAGE_BUTTON_CLASS}>
-			<Columns3Cog className="size-4" />
+			<Plus className="size-4" />
 			{PURCHASE_COPY.upgrade}
 		</AnchorLink>
 	)

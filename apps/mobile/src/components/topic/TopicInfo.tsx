@@ -14,9 +14,9 @@ import { TOPIC_NOTE_UNAVAILABLE_TEXT, useTopicPopup } from "@carlnotes/core/hook
 import { useTopicScanNotePlayback } from "@carlnotes/core/hooks/useTopicScanNotePlayback"
 import {
 	isInspectionTopic,
+	toInspectionRepositoryLine,
 	toTopicInfoTitle,
 	toTopicOwnerLabel,
-	toTopicRepositoryLine,
 } from "@carlnotes/core/lib/inspectionTopicPage"
 import { toDollarLabel } from "@carlnotes/core/lib/labels"
 import { toTopicPodcastName } from "@carlnotes/core/lib/podcastEpisodeCopy"
@@ -195,21 +195,13 @@ export function TopicInfoContent({
 					)}
 				</>
 			) : null}
-			<TopicInfoFooter topic={topic} isCard={isCard} />
+			{(isCard || !isInspectionTopic(topic)) && <TopicInfoFooter topic={topic} isCard={isCard} />}
 		</>
 	)
 }
 
-// state private and invite visibility above the closing counts. an inspection Topic's sheet ends on its visibility and
-// the month's cost instead, as its Clipboard card does, with no counts
+// Regular topics show visibility and counts. Inspections keep visibility and spend on the Clipboard.
 function TopicInfoFooter({ topic, isCard }: { topic: TopicDetails; isCard: boolean }) {
-	if (!isCard && isInspectionTopic(topic)) {
-		return (
-			<View className="border-t border-dashed border-separator-strong">
-				<TopicVisibilityCostRow topic={topic} />
-			</View>
-		)
-	}
 	return (
 		<>
 			{!isCard && topic.visibility !== "public" ? (
@@ -233,7 +225,7 @@ function TopicInfoFooter({ topic, isCard }: { topic: TopicDetails; isCard: boole
 
 /**
  * The topic's visibility at the left and, for its owner or an admin, the month's cost at the right, in an inspection
- * Topic's Clipboard card and info sheet.
+ * Topic's Clipboard card.
  */
 export function TopicVisibilityCostRow({ topic }: { topic: Pick<TopicDetails, "visibility" | "monthCostDollars"> }) {
 	return (
@@ -310,15 +302,18 @@ function TopicPrompt({ topic, isCard }: { topic: TopicDetails; isCard: boolean }
 function TopicBarista({ topic, isCard }: { topic: TopicDetails; isCard: boolean }) {
 	const owner = topic.owner
 	const { data: session } = authClient().useSession()
-	const topicRepository = isCard ? null : toTopicRepositoryLine(topic)
+	const inspectionRepository = isCard ? null : toInspectionRepositoryLine(topic)
 	const [isWide, setIsWide] = useState(false)
 	if (!owner) {
 		return null
 	}
 
 	// Keep the repository and owner together beside Share only when the sheet has room for both.
-	const repository = topicRepository && (
-		<InspectionRepositoryLine topicRepository={topicRepository} elements={INSPECTION_REPOSITORY_LINE_ELEMENTS} />
+	const repository = inspectionRepository && (
+		<InspectionRepositoryLine
+			inspectionRepository={inspectionRepository}
+			elements={INSPECTION_REPOSITORY_LINE_ELEMENTS}
+		/>
 	)
 	const byline = (
 		<View className="min-w-0 shrink flex-row flex-wrap items-center gap-x-3">
@@ -328,7 +323,7 @@ function TopicBarista({ topic, isCard }: { topic: TopicDetails; isCard: boolean 
 				className="min-h-11 shrink flex-row items-center gap-2 active:opacity-75"
 			>
 				<Avatar
-					size={toTopicRepositoryLine(topic) ? 16 : undefined}
+					size={toInspectionRepositoryLine(topic) ? 16 : undefined}
 					ownerId={owner.userId}
 					name={owner.username}
 					imageUrl={owner.avatarVersion ? toAvatarImagePath(owner.userId, owner.avatarVersion) : null}
@@ -344,11 +339,11 @@ function TopicBarista({ topic, isCard }: { topic: TopicDetails; isCard: boolean 
 	)
 	return (
 		<InfoSection label={toTopicOwnerLabel(topic)} isFirst>
-			<View onLayout={topicRepository ? (event) => setIsWide(event.nativeEvent.layout.width >= 448) : undefined}>
+			<View onLayout={inspectionRepository ? (event) => setIsWide(event.nativeEvent.layout.width >= 448) : undefined}>
 				{!isWide && repository}
 				<View
 					className={
-						topicRepository
+						inspectionRepository
 							? "flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1"
 							: "flex-row items-center justify-between gap-3"
 					}

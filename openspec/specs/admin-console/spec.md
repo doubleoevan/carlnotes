@@ -686,10 +686,7 @@ A new coding agent SHALL need one added row and no deploy.
 
 ### Requirement: A Fix Prompt Model Recommendation is validated before it is saved
 
-A save SHALL be checked against the rules of `domain-schema`: an inspection kind from `inspectionKinds`, a case the kind
-defines, a fix effort from `inspectionFixEfforts`, a whole number position of 0 or more that no other row of its kind,
-case, and fix effort holds, and a coding agent, a model name, and an effort name that are not empty, with an optional
-note. A save that breaks a rule SHALL be rejected with a validation error, and the stored rows unchanged.
+A save SHALL validate the inspection kind, its case and fix effort against `domain-schema`, `inspectionKinds` and `inspectionFixEfforts`. Position must be a nonnegative integer unique to that kind, case and effort. Require a coding agent, model name and effort name. The note is optional. A new execution selection also requires the exact tested identity and a supported effort. Reject invalid saves with a validation error and leave stored rows unchanged.
 
 #### Scenario: A second row for the same position is rejected
 
@@ -771,22 +768,44 @@ SHALL show the stored rows with no deploy and no restart.
 - **WHEN** a member opens a Fix Prompt
 - **THEN** the dialog shows the Fix Prompt with no model table
 
-### Requirement: A Fix Prompt Model Recommendation's labels are shown and never sent to a provider
+### Requirement: Admins can reconcile every inspection call
 
-The coding agent, the model name, and the effort name of a row SHALL be labels, shown as an admin wrote them. No model
-call SHALL read the table, and no label SHALL be sent to a model provider as a model or an effort. An Inspection SHALL
-call its inspection kind's LiteLLM aliases, which no admin edit changes, and a Fix Prompt SHALL call no model. The
-labels SHALL come from the table alone and never from a repository or a model.
+Inspections SHALL show one record per actual model attempt, including failures, retries, auxiliary roles and batch items. Show identity, role, payer, duration, input, cache-read, cache-write and output tokens, cache lifetime, spend, tool names and result sizes. Never store payloads in these records.
 
-#### Scenario: An edited label changes no model call
+#### Scenario: Complete fixture
 
-- **GIVEN** an admin changed the position 0 row's model name to a label no provider serves
-- **WHEN** the next Inspection starts and a member then opens a Fix Prompt
-- **THEN** the Inspection's finding pass calls `health-inspection-performance-full`, the `performance` kind's alias,
-  as before, and the Fix Prompt calls no model
-- **AND** the dialog shows the label as written
+- **WHEN** a fixture makes multiple tool calls, retries once and replays a checkpoint
+- **THEN** match every provider receipt and tool result to the right attempt exactly once and reconcile totals
 
-#### Scenario: A label is shown as written
+#### Scenario: Missing usage
 
-- **WHEN** an admin saves the effort name `extra high`
-- **THEN** the dialog and the MCP result each show `extra high`, with no mapping to a provider's effort value
+- **WHEN** the provider times out without a final receipt
+- **THEN** show unresolved cost separately and reconcile later without recording a false zero
+
+### Requirement: Admin controls share provider discovery
+
+Every model and reasoning effort select SHALL use the platform credential inventory and verified capabilities. Cache by provider, region and credential context. Refresh daily and via Refresh. Persist missing selections as flagged history. Preserve manual fix size independently.
+
+#### Scenario: Inventory changes
+
+- **WHEN** a refresh no longer lists a saved model
+- **THEN** flag that row without deleting it or silently selecting another
+
+#### Scenario: Provider omits effort
+
+- **WHEN** model metadata lacks thinking settings
+- **THEN** use only tested support and block conflicting or unverified settings
+
+### Requirement: Recommendation rows carry tested identity
+
+The existing recommendations editor SHALL support a provider-specific tested model, supported efforts, scope, evaluation result and version. Only passing current rows enable customer execution. Labels alone SHALL confer no execution rights. Platform aliases stay configuration-owned.
+
+#### Scenario: New tested model
+
+- **WHEN** an admin saves one verified recommendation with current passing evidence
+- **THEN** offer it to reachable customer accounts for that kind without a deploy
+
+#### Scenario: Label edit
+
+- **WHEN** an admin changes only display text
+- **THEN** preserve the execution identity, fixed platform aliases and free Fix Prompt reads

@@ -17,6 +17,9 @@ const DOCS_PLANS_AND_LIMITS_URL = new URL(
 test("the monthly budget cutoff table has a row per cutoff and ends with the spent budget", () => {
 	const monthlyBudgetCutoffRows = toMonthlyBudgetCutoffRows()
 	expect(monthlyBudgetCutoffRows.map((monthlyBudgetCutoffRow) => monthlyBudgetCutoffRow.line)).toEqual([
+		"Performance",
+		"Security",
+		"Tech Stack",
 		"Speaking with Carl and Vienna pauses. You can still text with Carl",
 		"New podcast episodes go short and replace the last short one",
 		"New podcast episodes pause",
@@ -31,26 +34,53 @@ test("the monthly budget cutoff table has a row per cutoff and ends with the spe
 // two inspection cutoffs has a blank cell with no "None"
 test("each plan's cell is its share, the cutoff's label without a fixed share, or blank", () => {
 	const monthlyBudgetCutoffRows = toMonthlyBudgetCutoffRows()
-	expect(monthlyBudgetCutoffRows[0]?.planCells).toEqual({ free: "15%", plus: "40%", premium: "50%", enterprise: "50%" })
-	expect(monthlyBudgetCutoffRows[1]?.planCells).toEqual({
+	expect(monthlyBudgetCutoffRows[3]?.planCells).toEqual({
+		free: "15%",
+		plus: "40%",
+		premium: "50%",
+		enterprise: "50%",
+		enterpriseGrowth: "50%",
+		enterpriseScale: "50%",
+	})
+	expect(monthlyBudgetCutoffRows[4]?.planCells).toEqual({
 		free: "Always short",
 		plus: "60%",
 		premium: "70%",
 		enterprise: "70%",
+		enterpriseGrowth: "70%",
+		enterpriseScale: "70%",
 	})
-	expect(monthlyBudgetCutoffRows[2]?.planCells).toEqual({ free: "20%", plus: "75%", premium: "85%", enterprise: "85%" })
-	expect(monthlyBudgetCutoffRows[3]?.planCells).toEqual({
+	expect(monthlyBudgetCutoffRows[5]?.planCells).toEqual({
+		free: "20%",
+		plus: "75%",
+		premium: "85%",
+		enterprise: "85%",
+		enterpriseGrowth: "85%",
+		enterpriseScale: "85%",
+	})
+	expect(monthlyBudgetCutoffRows[6]?.planCells).toEqual({
 		free: "Moves each day",
 		plus: "Moves each day",
 		premium: "Moves each day",
 		enterprise: "Moves each day",
+		enterpriseGrowth: "Moves each day",
+		enterpriseScale: "Moves each day",
 	})
-	expect(monthlyBudgetCutoffRows[4]?.planCells).toEqual({ free: "", plus: "", premium: "", enterprise: "80%" })
-	expect(monthlyBudgetCutoffRows[6]?.planCells).toEqual({
+	expect(monthlyBudgetCutoffRows[7]?.planCells).toEqual({
+		free: "",
+		plus: "",
+		premium: "",
+		enterprise: "80%",
+		enterpriseGrowth: "80%",
+		enterpriseScale: "80%",
+	})
+	expect(monthlyBudgetCutoffRows[9]?.planCells).toEqual({
 		free: "100%",
 		plus: "100%",
 		premium: "100%",
 		enterprise: "100%",
+		enterpriseGrowth: "100%",
+		enterpriseScale: "100%",
 	})
 })
 

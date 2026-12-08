@@ -68,7 +68,11 @@ export async function readFixPrompt({
 	const [finding, [fixFieldRow]] = await Promise.all([
 		readInspectionFinding({ topicId, findingId: inspectionFindingId, userId }),
 		db
-			.select({ fixSketch: inspectionFindings.fixSketch, fixEffort: inspectionFindings.fixEffort })
+			.select({
+				fixSketch: inspectionFindings.fixSketch,
+				fixEffort: inspectionFindings.fixEffort,
+				fixGuidance: inspectionFindings.fixGuidance,
+			})
 			.from(inspectionFindings)
 			.where(and(eq(inspectionFindings.id, inspectionFindingId), eq(inspectionFindings.topicId, topicId))),
 	])
@@ -83,7 +87,12 @@ export async function readFixPrompt({
 		fixEffort: toFixPromptFixEffort(fixFieldRow.fixEffort),
 	})
 	const { shape } = INSPECTION_KINDS[inspectionKind].fixPromptCases[FIX_PROMPT_CASE_NAME]
-	const formats = assembleFixPrompt({ finding, fixSketch: fixFieldRow.fixSketch, shape })
+	const formats = assembleFixPrompt({
+		finding,
+		fixGuidance: fixFieldRow.fixGuidance,
+		fixSketch: fixFieldRow.fixSketch,
+		shape,
+	})
 	const commitSubject = finding.lastSeenCommitSubject ?? null
 	return {
 		outcome: "returned",

@@ -625,17 +625,17 @@ or shorter name of one stored symbol as that stored row, with the stored fingerp
 
 `inspections/startInspection.ts` is the one start of an Inspection, for a manual start, the create, and the sweep.
 `startInspection` returns the Inspection under way if there is one, then asks `checkInspectionStart`'s refusals in
-order (the owner's plan, a paused Topic Repository, an admin's pause, an unchanged commit for a manual start, a spent
+order (the owner's plan, a paused Inspection Repository, an admin's pause, an unchanged commit for a manual start, a spent
 budget and the manual Inspections cutoff for a start a user asked for, and the start gate against the estimate), inserts
 the running row through `insertRunningInspection`, which the one-running index turns into the Inspection under way, and
 runs `reserveAndStartInspection`: the lower of `toInspectionReservationCents` and the unreserved budget, then the
 workflow `inspection-<inspectionId>`. A rejected reservation or a workflow that does not start fails the row and
 releases what it held. The create runs the three steps itself around its transaction.
 `inspections/pinInspectionCommit.ts` is an Inspection's first activity: it reads the repository by GitHub's id as
-`readTopicRepositoryPauseReason` does, stores a renamed repository's owner and name, the visibility, and the measured
-size on the Topic Repository, and stores the commit with its subject, the size, and the module paths on the row only
+`readInspectionRepositoryPauseReason` does, stores a renamed repository's owner and name, the visibility, and the measured
+size on the Inspection Repository, and stores the commit with its subject, the size, and the module paths on the row only
 if the row has no commit yet. The reader's `readCommitSubject` reads the subject, the first line of the commit's
-message, and `readCommitSubjectOrNull` stores a failed read as null, so the commit shows no tooltip. A pin that finds a pause reason pauses the Topic Repository, fails the Inspection with that reason through
+message, and `readCommitSubjectOrNull` stores a failed read as null, so the commit shows no tooltip. A pin that finds a pause reason pauses the Inspection Repository, fails the Inspection with that reason through
 `failInspection`, and releases the reservation.
 `inspections/readInspectionContext.ts` reads an Inspection's context before its finding pass: the latest three releases
 through the repository reader with no Exa call, and at most three pages that `toContextUrls` builds, the homepage and
@@ -692,12 +692,12 @@ with the inspected commit, the topic video's status, and the failure. `inspectio
 inspection email once the podcast episode publishes, in batches recorded with the Inspection so a retry skips each
 recipient it reached. Redis keeps the encrypted original report and recipients for 24 hours alongside batch receipts.
 The sender checks each batch’s access again before delivery. `inspections/inspectionModelTestStub.ts` stubs `inspectModel` and the alias prices for the inspection tests.
-`inspections/topicRepositoryPause.ts` holds a Topic Repository's pause. `readRepositoryOrPauseReason` reads the
+`inspections/inspectionRepositoryPause.ts` holds an Inspection Repository's pause. `readRepositoryOrPauseReason` reads the
 repository by GitHub's id and returns `unavailable` for not found or not public and `archived` for an archived one, and
-`readTopicRepositoryPauseReason` adds the pin's measure, where `toMeasurePauseReason` returns `oversized`.
-`pauseTopicRepository` sets the pause only on a row not already paused for that reason, so one pause sends one notice
-through `sendTopicRepositoryNotice`, which the schedule's budget notice shares, under a key that names the pause. At `unavailable` it makes the Topic
-private through `refreshChangedTopic` and deletes the repository's snapshots. `checkTopicRepositoryPause` is Check
+`readInspectionRepositoryPauseReason` adds the pin's measure, where `toMeasurePauseReason` returns `oversized`.
+`pauseInspectionRepository` sets the pause only on a row not already paused for that reason, so one pause sends one notice
+through `sendInspectionRepositoryNotice`, which the schedule's budget notice shares, under a key that names the pause. At `unavailable` it makes the Topic
+private through `refreshChangedTopic` and deletes the repository's snapshots. `checkInspectionRepositoryPause` is Check
 again: it clears a pause that no longer holds and sets the one that holds now.
 `inspections/repositoryReaderTestFixtures.ts` holds the repository fixtures the inspection tests share.
 `inspections/inspectionEmailContent.ts` builds the inspection email's subject and shared props from the counts, the

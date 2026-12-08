@@ -1,16 +1,16 @@
 # repository-inspections Specification
 
 ## Purpose
-Read a public GitHub repository for an inspection Topic: create the Topic and its Topic Repository, measure and pick
+Read a public GitHub repository for an inspection Topic: create the Topic and its Inspection Repository, measure and pick
 what is inspected, start each Inspection at one pinned commit on its schedule, and follow the repository as it changes.
 
 ## Requirements
 
 ### Requirement: An inspection Topic is created from a public GitHub repository url and an inspection kind
 
-A user who passes `inspection:create` SHALL create an inspection Topic from a repository url and an inspection kind
+This requirement and its scenarios apply to the public URL path. A user who passes `inspection:create` SHALL create an inspection Topic from a repository url and an inspection kind
 from `inspectionKinds`, which holds `performance`. The create SHALL write the Topic with its `inspection_kind`, its
-Topic Repository, and its first Inspection together, or nothing. A visitor's create SHALL be refused with a 401.
+Inspection Repository, and its first Inspection together, or nothing. A visitor's create SHALL be refused with a 401.
 
 #### Scenario: A user on the Enterprise plan creates a Performance inspection
 
@@ -28,7 +28,7 @@ Topic Repository, and its first Inspection together, or nothing. A visitor's cre
 #### Scenario: A refused create writes nothing
 
 - **WHEN** a create is refused for any reason
-- **THEN** no Topic, no Topic Repository, and no Inspection is written
+- **THEN** no Topic, no Inspection Repository, and no Inspection is written
 
 #### Scenario: A visitor is refused
 
@@ -53,7 +53,7 @@ any request is sent. The owner and the name SHALL be checked as GitHub names bef
 
 ### Requirement: Only a public repository that is not archived is inspected
 
-A create SHALL be refused if the repository reader reports the repository as archived, as not found, or with a
+This requirement and its scenarios apply to the public URL path. A create SHALL be refused if the repository reader reports the repository as archived, as not found, or with a
 visibility that is not public. The GitHub reader's token reads a private repository as not found, as it reads a deleted
 one, so a private repository SHALL be refused as not found. Each refusal SHALL name its reason, and no Topic SHALL be
 written.
@@ -90,7 +90,7 @@ new inspection dialog and `create_inspection` SHALL call the same preview.
 - **WHEN** a user on the Enterprise plan previews `https://github.com/acme/shop`
 - **THEN** the preview returns `acme/shop`, its repository modules with their sizes, its measured size of 2,900,000
   bytes, and an inspection estimate of 3880 cents
-- **AND** no Topic, no Topic Repository, and no Inspection is written, and nothing is reserved or charged
+- **AND** no Topic, no Inspection Repository, and no Inspection is written, and nothing is reserved or charged
 
 #### Scenario: A preview of picked modules estimates what they pick
 
@@ -186,7 +186,7 @@ inspect the same repository.
 
 - **GIVEN** an owner with a Performance inspection Topic for `acme/shop` whose module paths hold `packages/api`
 - **WHEN** they create a Performance inspection Topic for `acme/shop` with the module path `packages/web`
-- **THEN** the create is refused as a duplicate, because the picked modules belong to the one Topic Repository
+- **THEN** the create is refused as a duplicate, because the picked modules belong to the one Inspection Repository
 
 #### Scenario: Two owners inspect one repository
 
@@ -304,7 +304,7 @@ results, and no podcast switch, and its edit SHALL open the form with no choice 
 #### Scenario: The owner renames the Topic
 
 - **WHEN** the owner saves a new name from the edit form
-- **THEN** the Topic has the new name, and its Topic Repository, its module paths, and its schedule are as they were
+- **THEN** the Topic has the new name, and its Inspection Repository, its module paths, and its schedule are as they were
 
 #### Scenario: The owner changes the tags
 
@@ -339,10 +339,7 @@ the same changes.
 
 ### Requirement: An inspection Topic's visibility works like any Topic's
 
-An inspection Topic SHALL start private, and its owner SHALL set its visibility as for any Topic, unless its inspection
-kind fixes it, and `performance` fixes none. The one exception is an `unavailable` pause, which sets the Topic private
-and refuses a change, by its own requirement. Its invites, Teams, and Subscriptions SHALL work as any Topic's do. A
-public repository SHALL open nothing: a private inspection Topic SHALL get a 404 for everyone who may not view it.
+An inspection Topic for a public repository SHALL start private. Its owner may change visibility unless the kind fixes it. Performance has no fixed visibility. An `unavailable` pause sets the Topic private and blocks changes. Invites, Teams and Subscriptions work like any Topic’s. A public repository grants no access to its inspection. Return 404 to anyone who cannot view the private Topic.
 
 #### Scenario: A private inspection Topic of a public repository
 
@@ -362,7 +359,7 @@ public repository SHALL open nothing: a private inspection Topic SHALL get a 404
 
 #### Scenario: An unavailable pause is the one exception
 
-- **GIVEN** a public inspection Topic whose Topic Repository is paused as `unavailable`
+- **GIVEN** a public inspection Topic whose Inspection Repository is paused as `unavailable`
 - **WHEN** the owner sets its visibility to public
 - **THEN** the change is refused while that pause lasts, where any other Topic's owner may change the visibility
 
@@ -413,7 +410,7 @@ Nothing outside a reader SHALL know where the bytes come from.
 
 ### Requirement: The GitHub reader sends a token that is granted no permission
 
-The GitHub reader SHALL send its requests to the GitHub REST api with `GITHUB_PUBLIC_TOKEN`, a token that is granted no
+This requirement and its scenarios apply to the public URL path. The GitHub reader SHALL send its requests to the GitHub REST api with `GITHUB_PUBLIC_TOKEN`, a token that is granted no
 permission. It SHALL NOT send the release sync's `GITHUB_TOKEN`. The token SHALL read what an anonymous request reads,
 so a private repository SHALL return not found to it, as a deleted one does. With no `GITHUB_PUBLIC_TOKEN` set the
 reader SHALL fail and SHALL send no request.
@@ -486,7 +483,7 @@ SHALL clone nothing. A repository's files SHALL be read as bytes alone.
 
 ### Requirement: A file is inspectable by its module, its size, and its extension
 
-A file SHALL be inspectable only if it belongs to a picked repository module or the Topic Repository has no module
+A file SHALL be inspectable only if it belongs to a picked repository module or the Inspection Repository has no module
 paths, it is at most 200,000 bytes, and its extension is on a fixed list of source, config, and schema extensions or
 it is a `README` at the root or at a repository module's root.
 
@@ -507,7 +504,7 @@ it is a `README` at the root or at a repository module's root.
 
 #### Scenario: A file outside the picked modules is left out
 
-- **GIVEN** a Topic Repository whose module paths hold `packages/api`
+- **GIVEN** an Inspection Repository whose module paths hold `packages/api`
 - **WHEN** a source file is at `packages/web/src/cart.ts`
 - **THEN** it is not inspectable
 
@@ -602,9 +599,9 @@ The measured size SHALL be stored as `topic_repositories.inspectable_bytes` at t
 
 #### Scenario: A pin stores the measured size
 
-- **GIVEN** a Topic Repository whose `inspectable_bytes` is 14,800,000 from its create
+- **GIVEN** an Inspection Repository whose `inspectable_bytes` is 14,800,000 from its create
 - **WHEN** an Inspection's pin measures its module paths at 15,100,000 bytes
-- **THEN** the Topic Repository's `inspectable_bytes` and the Inspection's `inspectable_bytes` are both 15,100,000
+- **THEN** the Inspection Repository's `inspectable_bytes` and the Inspection's `inspectable_bytes` are both 15,100,000
 
 ### Requirement: The inspection size limit is 40,000,000 bytes, against abuse alone
 
@@ -633,7 +630,7 @@ every pin.
 
 The archive is the whole repository whatever is picked. So the create and the pin SHALL also sum every blob size in the
 tree. A create of a repository whose sum is over 1 GB SHALL be refused as over 1 GB, and a pin that finds one SHALL
-pause the Topic Repository with the reason `oversized`.
+pause the Inspection Repository with the reason `oversized`.
 
 #### Scenario: A repository of large assets is refused at the create
 
@@ -645,7 +642,7 @@ pause the Topic Repository with the reason `oversized`.
 
 - **GIVEN** an inspection Topic whose repository's tree has grown to 1.2 GB
 - **WHEN** its next Inspection's pin sums the tree
-- **THEN** the Topic Repository is paused with the reason `oversized`, and no archive is read
+- **THEN** the Inspection Repository is paused with the reason `oversized`, and no archive is read
 
 #### Scenario: A repository under 1 GB passes
 
@@ -687,7 +684,7 @@ module `.`.
 - **WHEN** a file is under a workspace member and under that member's top-level folder
 - **THEN** it belongs to the workspace member alone
 
-### Requirement: Module paths are stored on the Topic Repository, and null means the whole repository
+### Requirement: Module paths are stored on the Inspection Repository, and null means the whole repository
 
 `topic_repositories.module_paths` SHALL be null for the whole repository, or else sorted repository-relative folder
 paths with `.` for the files at the root. A create that picks no repository module SHALL store null, so a repository
@@ -696,11 +693,11 @@ module added later is inspected without anyone picking it.
 #### Scenario: A create with no pick stores null
 
 - **WHEN** an inspection Topic is created for a repository of 600,000 measured bytes with no module picked
-- **THEN** its Topic Repository's module paths are null
+- **THEN** its Inspection Repository's module paths are null
 
 #### Scenario: A module added to a small repository
 
-- **GIVEN** a Topic Repository whose module paths are null
+- **GIVEN** an Inspection Repository whose module paths are null
 - **WHEN** a later commit adds a top-level folder of source files
 - **THEN** the next Inspection reads that folder
 
@@ -761,7 +758,7 @@ monospace font, except the module `.`, which SHALL read "Everything else" in the
 
 ### Requirement: An editor picks the modules again
 
-A user who passes `topic:edit` SHALL be able to pick a Topic Repository's modules again in the workspaces table of the
+A user who passes `topic:edit` SHALL be able to pick an Inspection Repository's modules again in the workspaces table of the
 edit form that "Edit inspection" opens, which takes the place of "Edit topic" in the action menu of the Topic's page and
 of its podcast episode pages, in both apps. A save of module paths at or under the limit SHALL store them, a save of no
 module path SHALL store null if the whole repository is at or under the limit, and a save over the limit SHALL be
@@ -777,43 +774,43 @@ refused.
 
 #### Scenario: An editor drops a module
 
-- **GIVEN** a Topic Repository whose picked modules grew to 41,000,000 measured bytes
+- **GIVEN** an Inspection Repository whose picked modules grew to 41,000,000 measured bytes
 - **WHEN** an editor saves module paths that total 30,000,000 bytes
-- **THEN** the Topic Repository stores the new module paths
+- **THEN** the Inspection Repository stores the new module paths
 
 #### Scenario: An editor goes back to the whole repository
 
-- **GIVEN** a Topic Repository whose module paths hold `apps/api` in a repository of 14,800,000 measured bytes
+- **GIVEN** an Inspection Repository whose module paths hold `apps/api` in a repository of 14,800,000 measured bytes
 - **WHEN** an editor saves no module path
-- **THEN** the Topic Repository's module paths are null
+- **THEN** the Inspection Repository's module paths are null
 
 #### Scenario: A subscriber cannot pick
 
 - **WHEN** a subscriber with no role on the Topic saves module paths
 - **THEN** the save is refused
 
-### Requirement: A Topic Repository keeps how many workspaces its repository has
+### Requirement: An Inspection Repository keeps how many workspaces its repository has
 
-A Topic Repository SHALL store `module_count`, how many workspaces the repository has, at its create, at each pin, and
-at each save of picked module paths. A Topic Repository written before the column SHALL read null until one of those,
+An Inspection Repository SHALL store `module_count`, how many workspaces the repository has, at its create, at each pin, and
+at each save of picked module paths. An Inspection Repository written before the column SHALL read null until one of those,
 and its Clipboard SHALL read the picked count with no total.
 
 #### Scenario: A pin counts the workspaces
 
-- **GIVEN** a Topic Repository with two picked workspaces in a repository of five
+- **GIVEN** an Inspection Repository with two picked workspaces in a repository of five
 - **WHEN** an Inspection pins its commit
-- **THEN** the Topic Repository's `module_count` is 5, and its Clipboard reads "Workspaces · 2 of 5"
+- **THEN** the Inspection Repository's `module_count` is 5, and its Clipboard reads "Workspaces · 2 of 5"
 
 #### Scenario: A row from before the column
 
-- **GIVEN** a Topic Repository whose `module_count` is null, with two picked workspaces
+- **GIVEN** an Inspection Repository whose `module_count` is null, with two picked workspaces
 - **WHEN** a user views its page
 - **THEN** its Clipboard reads "Workspaces · 2"
 
 ### Requirement: Each Inspection copies the module paths it read
 
 Each Inspection SHALL copy onto its own `inspections` row the module paths it read, as they were at its pin. A later
-change to the Topic Repository's module paths SHALL NOT change an earlier Inspection's row.
+change to the Inspection Repository's module paths SHALL NOT change an earlier Inspection's row.
 
 #### Scenario: The module paths change after an Inspection
 
@@ -979,7 +976,7 @@ snapshot. A Fix Prompt SHALL read no snapshot.
 
 #### Scenario: The snapshot holds the picked modules alone
 
-- **GIVEN** a Topic Repository whose module paths hold `packages/api`
+- **GIVEN** an Inspection Repository whose module paths hold `packages/api`
 - **WHEN** its Inspection stores the snapshot
 - **THEN** the snapshot holds no file of `packages/web`, and the finding pass can read none
 
@@ -1161,7 +1158,7 @@ recording pause or topic video pause, or an empty speech model, SHALL be refused
 
 - **GIVEN** a user on the Enterprise plan whose spend this month is past their `manualInspections` cutoff
 - **WHEN** they create an inspection Topic
-- **THEN** the create is refused with a 402 as paused, and no Topic, Topic Repository, or Inspection is written
+- **THEN** the create is refused with a 402 as paused, and no Topic, Inspection Repository, or Inspection is written
 
 #### Scenario: A create during an admin's pause
 
@@ -1171,7 +1168,7 @@ recording pause or topic video pause, or an empty speech model, SHALL be refused
 
 ### Requirement: A Performance inspection is scheduled on a chosen weekday of a UTC month
 
-An inspection Topic of a kind whose `frequencyDays` is 28 or more, which `performance` is, SHALL be scheduled at its
+A Topic with a monthly plan cadence for its inspection kind SHALL be scheduled at its
 `scheduledTime` in UTC on the first, second, third, or last `scheduledDayOfWeek` of a UTC month, as its Topic
 Repository's `scheduledWeekOfMonth` names, the first such moment after its last Inspection started, in a month with no
 scheduled Inspection yet. A new one SHALL default to the first Monday at 09:00. Its `frequency` SHALL NOT be read.
@@ -1208,10 +1205,10 @@ scheduled Inspection yet. A new one SHALL default to the first Monday at 09:00. 
 
 ### Requirement: A Topic of a monthly inspection kind has one scheduled Inspection in a UTC month
 
-An inspection Topic whose inspection kind's `frequencyDays` is 28 or more, which `performance` is, SHALL never be
+A Topic with a monthly plan cadence SHALL never be
 scheduled for a second scheduled Inspection in one UTC month. The rule SHALL count a scheduled Inspection of that month
 that succeeded or is under way. It SHALL NOT count a failed one, and it SHALL NOT count a `creation` or a manual
-Inspection. A kind whose `frequencyDays` is under 28 SHALL be held by its `frequencyDays` alone.
+Inspection. Weekly cadence follows its UTC weekday independently.
 
 #### Scenario: Never twice in a UTC month
 
@@ -1234,14 +1231,14 @@ Inspection. A kind whose `frequencyDays` is under 28 SHALL be held by its `frequ
 
 #### Scenario: A kind with a shorter frequency
 
-- **WHEN** an inspection kind's `frequencyDays` is 7
-- **THEN** the month rule does not hold its Topics back, and each is scheduled 7 days after its last Inspection started
+- **WHEN** the plan gives an inspection kind weekly cadence
+- **THEN** the month rule does not hold its Topics back, and each is scheduled on its chosen UTC weekday
 
 ### Requirement: A scheduled Inspection is skipped while the commit has not moved
 
 The sweep SHALL read a scheduled inspection Topic's default branch commit at most once a day, before it asks the start
-gate. If the commit equals the Topic Repository's `inspected_commit_sha`, the last succeeded Inspection's commit SHA,
-and the module paths have not changed, the sweep SHALL write the Topic Repository's `commit_checked_at`, start nothing,
+gate. If the commit equals the Inspection Repository's `inspected_commit_sha`, the last succeeded Inspection's commit SHA,
+and the module paths have not changed, the sweep SHALL write the Inspection Repository's `commit_checked_at`, start nothing,
 write no `inspections` row, and send no notice. The Topic SHALL stay scheduled.
 
 #### Scenario: A quiet repository
@@ -1283,7 +1280,7 @@ write no `inspections` row, and send no notice. The Topic SHALL stay scheduled.
 
 ### Requirement: A manual Inspection on an unchanged commit is refused
 
-A manual start SHALL be refused if the default branch's commit equals the last succeeded Inspection's commit SHA and
+Except for an owner’s confirmed Full re-read, a manual start SHALL be refused if the default branch's commit equals the last succeeded Inspection's commit SHA and
 the module paths are the ones that Inspection read, because it would cost the same and find the same. The refusal
 SHALL write no row and charge nothing. If that Inspection recorded that its finding pass stopped at its Budget, the
 start SHALL NOT be refused as unchanged.
@@ -1291,24 +1288,24 @@ start SHALL NOT be refused as unchanged.
 #### Scenario: Nothing was pushed
 
 - **GIVEN** a Topic whose last succeeded Inspection pinned `abc1234`, with the same module paths
-- **WHEN** an editor asks for a manual Inspection while the default branch is at `abc1234`
+- **WHEN** an editor asks for an ordinary manual Inspection while the default branch is at `abc1234`
 - **THEN** the start is refused as unchanged, with no row and no charge
 
 #### Scenario: A manual Inspection after a failed one
 
 - **GIVEN** a Topic whose only Inspection at `abc1234` failed
-- **WHEN** an editor asks for a manual Inspection while the default branch is at `abc1234`
+- **WHEN** an editor asks for an ordinary manual Inspection while the default branch is at `abc1234`
 - **THEN** the start is not refused as unchanged
 
 #### Scenario: A new commit
 
-- **WHEN** an editor asks for a manual Inspection and the default branch has a newer commit
+- **WHEN** an editor asks for an ordinary manual Inspection and the default branch has a newer commit
 - **THEN** the start is not refused as unchanged
 
 #### Scenario: The last pass stopped at a limit
 
 - **GIVEN** a Topic whose last succeeded Inspection pinned `abc1234` and recorded that its pass stopped at its Budget
-- **WHEN** an editor asks for a manual Inspection while the default branch is at `abc1234`, with the same module paths
+- **WHEN** an editor asks for an ordinary manual Inspection while the default branch is at `abc1234`, with the same module paths
 - **THEN** the start is not refused as unchanged
 
 ### Requirement: A failed scheduled Inspection is scheduled again a day later, once
@@ -1336,50 +1333,6 @@ next scheduled moment after the retry started.
   2027 and whose retry failed on March 2
 - **WHEN** the sweep reaches the Topic on March 3
 - **THEN** it starts nothing, and the Topic is next scheduled on Monday April 5, 2027
-
-### Requirement: An Inspection starts only if the owner's remaining monthly budget covers its estimate, never less than 3,000 cents
-
-An Inspection SHALL start only if the owner's remaining monthly budget less their open reservations is at least the
-larger of the Topic's inspection estimate and 3,000 cents: the 2,500 a Performance inspection keeps past its finding
-pass, plus the 500 cent minimum estimate. This is the start gate. A manual or `creation` start that fails it SHALL be
-refused with a 402 and the amount short. A scheduled one SHALL write no row and SHALL stay scheduled.
-
-#### Scenario: A manual start that is short
-
-- **GIVEN** an owner on the Enterprise plan with 5350 cents of a 25000 cent monthly budget left, whose scheduled
-  Inspection of the month has succeeded, and a Topic whose inspection estimate is 5400 cents
-- **WHEN** an editor asks for a manual Inspection
-- **THEN** the `manualInspections` cutoff at 80% passes, the response is 402, the start is refused as 50 cents short,
-  and no row is written
-
-#### Scenario: An open reservation counts
-
-- **GIVEN** an owner with 5950 cents of a 25000 cent monthly budget left, 600 cents of it held by an open `chatTurn`
-  reservation, whose scheduled Inspection of the month has succeeded, and a Topic whose inspection estimate is 5400
-  cents
-- **WHEN** an editor asks for a manual Inspection
-- **THEN** the gate reads 5350 cents left, and the start is refused as 50 cents short
-
-#### Scenario: Exactly the estimate passes
-
-- **GIVEN** an owner with 5400 cents of a 25000 cent monthly budget left and no open reservation, whose scheduled
-  Inspection of the month has succeeded, and a Topic whose inspection estimate is 5400 cents
-- **WHEN** an editor asks for a manual Inspection
-- **THEN** the `manualInspections` cutoff at 80% passes, and the start gate passes
-
-#### Scenario: A small estimate needs 3,000 cents
-
-- **GIVEN** an owner with 2900 cents of a 25000 cent monthly budget left and no open reservation, whose scheduled
-  Inspection of the month has succeeded, and a Topic whose inspection estimate is the minimum of 500 cents
-- **WHEN** an editor asks for a manual Inspection
-- **THEN** the response is 402, the start is refused as 100 cents short, and no row is written
-
-#### Scenario: A scheduled Inspection that is short
-
-- **GIVEN** an owner with 1500 cents of monthly budget left and a scheduled inspection Topic whose commit has moved and
-  whose inspection estimate is 2400 cents
-- **WHEN** the sweep reaches it
-- **THEN** no row is written, and the Topic is still scheduled on the next sweep
 
 ### Requirement: A manual or creation start is checked for a spent budget, then the cutoff, then the start gate
 
@@ -1426,35 +1379,6 @@ Inspection that the gate refuses SHALL send the owner the skipped notice at most
 - **GIVEN** a Topic whose `budget_notice_sent_at` records March
 - **WHEN** the sweep skips its scheduled Inspection for budget in April
 - **THEN** the owner is sent one skipped notice for April, and `budget_notice_sent_at` records April
-
-### Requirement: A Performance inspection that starts reserves up to 52,500 cents
-
-At its start a Performance inspection SHALL reserve, under the `inspection` reservation kind, the lower of 52,500 cents
-and the owner's remaining monthly budget less their open reservations, which the start gate has shown is at least the
-estimate. 52,500 is 50,000 for the finding pass, 1,000 for the architecture read and the rechecks, and 1,500 for the
-podcast episode and topic video. `spend-reservations` rules the rest of the reservation's life.
-
-#### Scenario: A start with room reserves 52,500 cents
-
-- **GIVEN** an admin with 60,000 cents of monthly budget left and no open reservation
-- **WHEN** an Inspection of their Performance inspection Topic starts
-- **THEN** 52,500 cents are reserved under the `inspection` reservation kind, and any other paid action reads 7,500
-  cents left while the reservation is open
-
-#### Scenario: A start on the Enterprise budget reserves the whole remaining budget
-
-- **GIVEN** an owner on the Enterprise plan with 25,000 cents of monthly budget left, no open reservation, and a Topic
-  whose inspection estimate is 10,760 cents
-- **WHEN** the Topic's Inspection starts
-- **THEN** 25,000 cents are reserved, and the finding pass's Budget is 22,500 cents of that amount, as
-  `inspection-findings` rules, so the architecture read, the rechecks, the podcast episode, and the topic video are
-  paid for
-
-#### Scenario: A start near the estimate reserves what is left
-
-- **GIVEN** an owner with 3500 cents of monthly budget left and a Topic whose inspection estimate is 3400 cents
-- **WHEN** the Topic's Inspection starts
-- **THEN** 3500 cents are reserved, and the finding pass's Budget is 1,000 cents of that amount
 
 ### Requirement: An admin's recording or topic video pause stops Inspections from starting
 
@@ -1597,7 +1521,7 @@ reservation SHALL all read the owner's budget.
 
 ### Requirement: A renamed or transferred repository is followed by its GitHub repository id
 
-The Topic Repository SHALL store GitHub's numeric repository id, and the repository reader SHALL look the repository
+The Inspection Repository SHALL store GitHub's numeric repository id, and the repository reader SHALL look the repository
 up by it and follow a rename's redirect. A rename or a transfer SHALL change the stored GitHub owner and name and
 nothing else.
 
@@ -1605,75 +1529,75 @@ nothing else.
 
 - **GIVEN** an inspection Topic for `acme/shop`
 - **WHEN** the repository is renamed to `acme/store` and the next Inspection pins its commit
-- **THEN** the Topic Repository's name is `store`, and the Inspection goes on
+- **THEN** the Inspection Repository's name is `store`, and the Inspection goes on
 
 #### Scenario: The repository moves to another GitHub owner
 
 - **WHEN** the repository is transferred from `acme` to `globex`
-- **THEN** the Topic Repository's GitHub owner is `globex`, and its Topic, its Inspection Findings, and its schedule
+- **THEN** the Inspection Repository's GitHub owner is `globex`, and its Topic, its Inspection Findings, and its schedule
   are as they were
 
 #### Scenario: A create from an old name
 
 - **WHEN** a user creates an inspection Topic from the url of a repository's earlier name
-- **THEN** the Topic Repository stores the repository's current GitHub owner and name
+- **THEN** the Inspection Repository stores the repository's current GitHub owner and name
 
-### Requirement: A repository that can no longer be inspected pauses its Topic Repository
+### Requirement: A repository that can no longer be inspected pauses its Inspection Repository
 
 If a read finds the repository archived or not found, or measures its module paths over the inspection size limit, the
-Topic Repository's `paused_at` and `pause_reason` SHALL be set, the reason being `archived`, `unavailable`, or
+Inspection Repository's `paused_at` and `pause_reason` SHALL be set, the reason being `archived`, `unavailable`, or
 `oversized`. Two reads SHALL set it: an Inspection's pin and the sweep's once-a-day commit read. A Fix Prompt reads no
 repository and sets none. The owner SHALL be sent one notice for the pause, as `email-delivery` rules.
 
 #### Scenario: The picked modules grow past the limit
 
-- **GIVEN** a Topic Repository whose module paths measured 36,000,000 bytes when picked
+- **GIVEN** an Inspection Repository whose module paths measured 36,000,000 bytes when picked
 - **WHEN** a pin measures them at 41,000,000 bytes
-- **THEN** the Topic Repository is paused with the reason `oversized`
+- **THEN** the Inspection Repository is paused with the reason `oversized`
 
 #### Scenario: A small repository grows past the limit
 
-- **GIVEN** a Topic Repository whose module paths are null
+- **GIVEN** an Inspection Repository whose module paths are null
 - **WHEN** a pin measures the whole repository over the limit
-- **THEN** the Topic Repository is paused with the reason `oversized`
+- **THEN** the Inspection Repository is paused with the reason `oversized`
 
 #### Scenario: The sweep finds an archived repository
 
 - **GIVEN** a scheduled inspection Topic whose repository was archived after its last Inspection
 - **WHEN** the sweep's commit read reads the repository
-- **THEN** the Topic Repository is paused with the reason `archived`
+- **THEN** the Inspection Repository is paused with the reason `archived`
 
 #### Scenario: A pin finds the repository gone
 
 - **GIVEN** an inspection Topic whose repository was deleted after its last Inspection
 - **WHEN** a manual Inspection pins its commit
-- **THEN** the Topic Repository is paused with the reason `unavailable`, and the owner is sent the one notice
+- **THEN** the Inspection Repository is paused with the reason `unavailable`, and the owner is sent the one notice
 
 #### Scenario: A Fix Prompt sets no pause
 
 - **GIVEN** an inspection Topic whose repository was deleted after its last Inspection
 - **WHEN** a member opens a finding's Fix Prompt
-- **THEN** the Fix Prompt shows, and the Topic Repository is not paused
+- **THEN** the Fix Prompt shows, and the Inspection Repository is not paused
 
 ### Requirement: A private repository and a deleted one are both unavailable
 
-A private repository and a deleted one both return not found to the reader's token. So the one pause reason
+This requirement and its scenarios apply to the public URL path. A private repository and a deleted one both return not found to the reader's token. So the one pause reason
 `unavailable` SHALL cover both, and no pause reason SHALL be `private` or `deleted`. Customer copy for `unavailable`
 SHALL say that the repository "is private or was deleted".
 
 #### Scenario: The repository is made private
 
 - **WHEN** an Inspection's pin gets not found for a repository that its owner made private
-- **THEN** the Topic Repository is paused with the reason `unavailable`
+- **THEN** the Inspection Repository is paused with the reason `unavailable`
 
 #### Scenario: The repository is deleted
 
 - **WHEN** a pin finds no repository for the stored GitHub repository id
-- **THEN** the Topic Repository is paused with the reason `unavailable`
+- **THEN** the Inspection Repository is paused with the reason `unavailable`
 
 #### Scenario: The copy names both
 
-- **WHEN** the Topic's page or the pause notice says why a Topic Repository is paused as `unavailable`
+- **WHEN** the Topic's page or the pause notice says why an Inspection Repository is paused as `unavailable`
 - **THEN** it says that the repository "is private or was deleted"
 
 ### Requirement: An unavailable pause makes the Topic private and deletes the repository's snapshots
@@ -1685,19 +1609,19 @@ change SHALL be refused while that pause lasts, and that repository's snapshots 
 #### Scenario: A public Topic's repository goes private
 
 - **GIVEN** a public inspection Topic whose repository's owner made the repository private
-- **WHEN** a read pauses its Topic Repository as `unavailable`
+- **WHEN** a read pauses its Inspection Repository as `unavailable`
 - **THEN** the Topic's visibility is private, a visitor's request for it gets a 404, and that repository's snapshots are
   deleted
 
 #### Scenario: A visibility change during the pause
 
-- **GIVEN** a Topic Repository paused as `unavailable`
+- **GIVEN** an Inspection Repository paused as `unavailable`
 - **WHEN** the owner sets the Topic's visibility to public
 - **THEN** the change is refused
 
 #### Scenario: An archived repository keeps both
 
-- **WHEN** a read pauses a public inspection Topic's Topic Repository as `archived`
+- **WHEN** a read pauses a public inspection Topic's Inspection Repository as `archived`
 - **THEN** the Topic stays public, and the repository's snapshots stay
 
 #### Scenario: The pause is cleared
@@ -1708,7 +1632,7 @@ change SHALL be refused while that pause lasts, and that repository's snapshots 
 
 ### Requirement: An Inspection whose pin finds a pause ends failed with nothing spent
 
-The pin is the workflow's first activity, so the Inspection's row exists when the pin pauses the Topic Repository. That
+The pin is the workflow's first activity, so the Inspection's row exists when the pin pauses the Inspection Repository. That
 Inspection SHALL go no further and spend nothing, its reservation SHALL be released, and its row SHALL end `failed` with
 a failure reason that names the pause. If the sweep's own commit read sets the pause, the sweep SHALL write no
 `inspections` row.
@@ -1727,27 +1651,27 @@ a failure reason that names the pause. If the sweep's own commit read sets the p
 - **WHEN** the sweep's commit read sets the pause
 - **THEN** no `inspections` row is written, nothing is reserved, and no workflow starts
 
-### Requirement: A paused Topic Repository starts no Inspection
+### Requirement: A paused Inspection Repository starts no Inspection
 
-A paused Topic Repository SHALL never be scheduled, and a manual start SHALL be refused as paused while it is paused.
+A paused Inspection Repository SHALL never be scheduled, and a manual start SHALL be refused as paused while it is paused.
 Neither SHALL read the repository, write an `inspections` row, or charge anything. A Fix Prompt of one of its
 findings SHALL still show, because it reads no repository.
 
-#### Scenario: A paused Topic Repository is not scheduled
+#### Scenario: A paused Inspection Repository is not scheduled
 
-- **GIVEN** a Topic Repository paused 40 days after its last Inspection
+- **GIVEN** an Inspection Repository paused 40 days after its last Inspection
 - **WHEN** the sweep loads the scheduled inspection Topics
 - **THEN** the paused one is not among them, and GitHub is asked nothing for it
 
 #### Scenario: A manual start while paused
 
-- **GIVEN** a Topic Repository paused with the reason `archived`
+- **GIVEN** an Inspection Repository paused with the reason `archived`
 - **WHEN** an editor asks for a manual Inspection
 - **THEN** the start is refused as paused, with no row and no charge
 
 #### Scenario: A Fix Prompt while paused
 
-- **GIVEN** a Topic Repository paused with the reason `unavailable`
+- **GIVEN** an Inspection Repository paused with the reason `unavailable`
 - **WHEN** a member opens the Fix Prompt of one of its `open` findings
 - **THEN** the Fix Prompt shows, and GitHub is asked nothing
 
@@ -1760,25 +1684,25 @@ over 1 GB.
 
 #### Scenario: The repository is public again
 
-- **GIVEN** a Topic Repository paused as `unavailable` whose repository is public again
+- **GIVEN** an Inspection Repository paused as `unavailable` whose repository is public again
 - **WHEN** an editor asks to "Check again"
 - **THEN** the pause is cleared, and the Topic is scheduled again by the 30 day rule
 
 #### Scenario: The reason still holds
 
-- **GIVEN** a Topic Repository paused as `archived` whose repository is still archived
+- **GIVEN** an Inspection Repository paused as `archived` whose repository is still archived
 - **WHEN** an editor asks to "Check again"
 - **THEN** the pause stays
 
 #### Scenario: The picker clears an oversized pause
 
-- **GIVEN** a Topic Repository paused as `oversized`
+- **GIVEN** an Inspection Repository paused as `oversized`
 - **WHEN** an editor saves module paths at or under the limit
 - **THEN** the pause is cleared
 
 ### Requirement: An Inspection records the repository's visibility, its GitHub owner, and who started it
 
-The Topic Repository and each `inspections` row SHALL store the repository's visibility and its GitHub owner as read
+The Inspection Repository and each `inspections` row SHALL store the repository's visibility and its GitHub owner as read
 at that time. Each `inspections` row SHALL store `started_by_user_id`, null for the sweep, beside the billed user.
 
 #### Scenario: A user who is not the owner starts an Inspection
@@ -1799,7 +1723,7 @@ at that time. Each `inspections` row SHALL store `started_by_user_id`, null for 
 
 ### Requirement: Every inspection read passes the Topic's access check
 
-Every route and tool that returns a Topic Repository, an Inspection, an Inspection Finding, an inspection podcast
+Every route and tool that returns an Inspection Repository, an Inspection, an Inspection Finding, an inspection podcast
 episode, or a Fix Prompt SHALL load the Topic through `loadViewableTopic` first and SHALL return 404 to whoever may not
 view it. A snapshot and the topic video's code stills SHALL never be served from a public path.
 
@@ -1816,7 +1740,7 @@ view it. A snapshot and the topic video's code stills SHALL never be served from
 #### Scenario: A removed member
 
 - **GIVEN** a user removed from the owning Team of a private inspection Topic
-- **WHEN** they ask for its Topic Repository
+- **WHEN** they ask for its Inspection Repository
 - **THEN** the response is 404, identical to a Topic id that matches nothing
 
 #### Scenario: A snapshot has no public url
@@ -1972,7 +1896,7 @@ SHALL tell a user that a pause is on.
 The page SHALL offer an "Inspect" button at its top right, in both apps, to a user who passes `inspection:start`. A
 press SHALL start a manual Inspection with the saved workspaces, with no dialog. While an Inspection runs the button's
 place SHALL read "Carl is Inspecting…", with a pause icon, "Stop this inspection", for that user. No MCP tool SHALL
-start an Inspection of an existing Topic. For a paused Topic Repository the page SHALL say why to editors, with "Check
+start an Inspection of an existing Topic. For a paused Inspection Repository the page SHALL say why to editors, with "Check
 again".
 
 #### Scenario: A user who passes the gate sees Inspect
@@ -1991,15 +1915,15 @@ again".
 - **WHEN** a subscriber who passes neither `inspection:start` nor `topic:edit` opens the page
 - **THEN** it shows no "Inspect" and no pause reason
 
-#### Scenario: An editor of a paused Topic Repository
+#### Scenario: An editor of a paused Inspection Repository
 
-- **GIVEN** a Topic Repository paused as `archived`
+- **GIVEN** an Inspection Repository paused as `archived`
 - **WHEN** an editor opens the page
 - **THEN** it says that the repository was archived and offers "Check again"
 
 #### Scenario: An editor of an unavailable repository
 
-- **GIVEN** a Topic Repository paused as `unavailable`
+- **GIVEN** an Inspection Repository paused as `unavailable`
 - **WHEN** an editor opens the page
 - **THEN** it says that the repository "is private or was deleted" and offers "Check again"
 
@@ -2041,11 +1965,7 @@ A stop SHALL ask what a start asks: 404 for a user who cannot view the Topic and
 
 ### Requirement: The new inspection dialog creates an inspection Topic on web and mobile
 
-For a user who passes `inspection:create`, the New Topic dialog's "Inspection" choice SHALL open the shared
-`NewInspectionDialog`, a dialog on the web and a sheet in the app, titled "Health Code Inspection". It SHALL show the
-url field and Cost estimate alone, then after a preview the Title filled with the default name, Tags, the schedule, the
-visibility, the workspaces table with the estimate and the picked size, Cancel, and Start inspection. A refusal SHALL
-show in place.
+For users with `inspection:create`, New Topic → Inspection SHALL open `NewInspectionDialog` as a web dialog or mobile sheet titled “Health Code Inspection”. Offer Connect GitHub, an authorized picker, a public URL field and Estimate cost. After preview, show the default title, tags, schedule, visibility locked for private origins, workspace table, estimate, selected size, Cancel and Start inspection. Show refusals in place.
 
 #### Scenario: A small repository
 
@@ -2281,3 +2201,55 @@ create the inspection Topic without it. The edit form of an inspection Topic SHA
 
 - **WHEN** a user takes Health Code off Tags and presses Start inspection
 - **THEN** the new inspection Topic has no tag Health Code, and its edit form shows none
+
+### Requirement: Installed private repositories stay private
+
+A valid grant SHALL permit an unarchived private repository through the same preview, confirmation, creation and access gates as URL creation. Lock visibility to private, including transfers. No private Topic, issue, Journal fact, episode or film SHALL enter public pages, site search, Specials, feeds, embeddings or public metadata.
+
+#### Scenario: Visibility bypass
+
+- **WHEN** an owner, team lead, MCP client or direct API request tries to widen visibility
+- **THEN** refuse and keep the Topic private
+
+#### Scenario: Canary across outputs
+
+- **WHEN** an inspection includes a distinctive private title and code fragment
+- **THEN** find neither in listings, dashboards, search, vectors, feeds, shares, sitemaps, anonymous media, captions or cached pages
+
+#### Scenario: Public to private
+
+- **WHEN** a formerly public repository becomes private
+- **THEN** stop URL access, purge derivatives and require an authorized connection before resuming privately
+
+### Requirement: Plan and kind determine cadence
+
+The system SHALL resolve cadence from the plan and kind for previews, scheduled checks, estimates and push eligibility. Unbuilt kinds SHALL never start. A push kind on a public URL without an installation SHALL use weekly scheduling.
+
+#### Scenario: Weekly slot
+
+- **WHEN** a Growth Performance Topic is due at its chosen UTC weekday and time
+- **THEN** start at most once in that UTC week apart from the existing failed-start retry
+
+#### Scenario: No installation
+
+- **WHEN** a push-enabled kind has only a public URL
+- **THEN** show and use weekly until an active installation exists
+
+#### Scenario: Push classification
+
+- **WHEN** a verified push starts work
+- **THEN** record scheduled trigger with push origin, using scheduled speech and mutual exclusion
+
+### Requirement: Starts require a current funded estimate
+
+Before starting the system SHALL check active repository entitlement and all payer allowances net of reservations. Price the selected read and guidance. Reserve its approved amount atomically. Retain the current start rules for legacy workflows.
+
+#### Scenario: Refused manual start
+
+- **WHEN** either allowance falls short
+- **THEN** return the shortfall without charging or creating work
+
+#### Scenario: Automatic shortfall
+
+- **WHEN** a scheduled start cannot be funded
+- **THEN** defer it, notify at most once per budget month and avoid duplicate reservations

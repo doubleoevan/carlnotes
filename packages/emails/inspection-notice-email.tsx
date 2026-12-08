@@ -1,6 +1,8 @@
 // the inspection notice: one email to an inspection Topic's owner that its repository was paused as archived, as
 // unavailable, or as over the size limit, or that a scheduled Health Code Inspection was skipped for budget. it names
 // the repository, links the Topic's page, and has no unsubscribe link
+
+import type { InspectionProviderPause } from "@carlnotes/contracts/inspectionProviders"
 import {
 	INSPECTION_SIZE_LIMIT_BYTES,
 	type InspectionPauseReason,
@@ -17,6 +19,8 @@ export type InspectionNotice =
 	| { noticeKind: Exclude<InspectionPauseReason, "oversized"> }
 	| { noticeKind: "oversized"; hasModulePaths: boolean; inspectableBytes: number }
 	| { noticeKind: "budgetSkipped" }
+	| { noticeKind: "fullRead" }
+	| { noticeKind: "providerPaused"; reason: InspectionProviderPause }
 
 // the repository as `owner/name`, the Topic's page, and the notice. the url is omitted if the app base url isn't
 // configured
@@ -44,9 +48,9 @@ export default function InspectionNoticeEmail(props: InspectionNoticeEmailProps)
 
 			{/* no unsubscribe link. this email reports on a Topic the owner runs */}
 			<EmailFooter>
-				{"You're receiving this because you own the Health Code Inspection of "}
-				{toRepositoryName(props)}
-				{" on CarlNotes."}
+				{props.notice.noticeKind === "providerPaused"
+					? "You're receiving this because you own this Health Code Inspection on CarlNotes."
+					: `You're receiving this because you own the Health Code Inspection of ${toRepositoryName(props)} on CarlNotes.`}
 			</EmailFooter>
 		</EmailShell>
 	)
@@ -79,6 +83,12 @@ export function renderInspectionNoticeEmailText(props: InspectionNoticeEmailProp
  */
 export function toInspectionNoticeSubject(props: InspectionNoticeEmailProps): string {
 	const repositoryName = toRepositoryName(props)
+	if (props.notice.noticeKind === "providerPaused") {
+		return "Health Code paused your inspection"
+	}
+	if (props.notice.noticeKind === "fullRead") {
+		return "Health Code started a full inspection"
+	}
 	return props.notice.noticeKind === "budgetSkipped"
 		? `Health Code Inspection skipped for ${repositoryName}`
 		: `Health Code Inspection paused for ${repositoryName}`
@@ -86,6 +96,12 @@ export function toInspectionNoticeSubject(props: InspectionNoticeEmailProps): st
 
 // the heading over the body
 function toHeading(notice: InspectionNotice): string {
+	if (notice.noticeKind === "providerPaused") {
+		return "Check your model connection"
+	}
+	if (notice.noticeKind === "fullRead") {
+		return "Full inspection started"
+	}
 	return notice.noticeKind === "budgetSkipped" ? "Health Code Inspection skipped" : "Health Code Inspections paused"
 }
 
@@ -94,17 +110,30 @@ function toNoticeText(props: InspectionNoticeEmailProps): string {
 	const repositoryName = toRepositoryName(props)
 	const { notice } = props
 	switch (notice.noticeKind) {
+		case "providerPaused":
+			return `${providerPauseText[notice.reason]} Carl saved your progress. Check your connection in Account to resume with your own model.`
 		case "archived":
 			return `${repositoryName} was archived on GitHub, so Carl paused its Health Code Inspections. Once the repository is unarchived, open the Health Code Inspection and choose Check again.`
 		case "unavailable":
 			return `${repositoryName} is private or was deleted, so Carl paused its Health Code Inspections and made the topic private. Once the repository is public again, open the Health Code Inspection and choose Check again.`
 		case "oversized":
 			return `${toOversizedText({ repositoryName, notice })} Carl paused its Health Code Inspections until you open the Health Code Inspection and pick workspaces that fit.`
+		case "fullRead":
+			return "The changes affect more code than an incremental inspection can cover. Carl started a full read within your plan’s budget."
 		case "budgetSkipped":
 			return `Carl skipped the scheduled Health Code Inspection of ${repositoryName} because your monthly budget can't pay for it. Carl checks again each day and starts it once your budget covers it.`
 	}
 }
 
+// Only predefined copy leaves the worker, even when the provider echoes a request.
+const providerPauseText: Record<InspectionProviderPause, string> = {
+	access: "Your model provider rejected the key.",
+	credit: "Your model account needs more credit.",
+	rate: "Your model provider asked Carl to slow down.",
+	entitlement: "Your account can no longer use the selected model.",
+	unconfirmed: "Carl needs to confirm the cost of the last request before continuing.",
+	limit: "The next request would exceed your model budget.",
+}
 // the measured size of the picked modules or of the whole repository against the size limit
 function toOversizedText({
 	repositoryName,

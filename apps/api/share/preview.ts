@@ -29,7 +29,7 @@ import {
 
 /**
  * What a Topic's preview shows, or null if no Topic has that id.
- * Every Topic gets a preview whatever its visibility, so a pasted link never looks broken.
+ * A private inspection never supplies a link preview, even when another Topic would show a card.
  */
 export async function toTopicPreview(topicId: string): Promise<TopicPreview | null> {
 	// the topic with its owner, and its finding and source counts, read together
@@ -59,8 +59,8 @@ export async function toTopicPreview(topicId: string): Promise<TopicPreview | nu
 			.from(sources)
 			.where(and(eq(sources.topicId, topicId), eq(sources.status, "ready"))),
 	])
-	// a topic that doesn't exist does not get a preview
-	if (!topicRow) {
+	// A preview has no authenticated reader. Never disclose a private inspection's name, owner or image.
+	if (!topicRow || (topicRow.inspectionKind && topicRow.visibility === "private")) {
 		return null
 	}
 

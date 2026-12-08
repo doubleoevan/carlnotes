@@ -15,6 +15,7 @@ export type JsonSchema = {
 	additionalProperties?: boolean | JsonSchema
 	items?: JsonSchema
 	// a union's options and a reference into the document's definitions
+	allOf?: JsonSchema[]
 	anyOf?: JsonSchema[]
 	oneOf?: JsonSchema[]
 	$ref?: string
@@ -52,6 +53,7 @@ const KNOWN_KEYWORDS = new Set([
 	"required",
 	"additionalProperties",
 	"items",
+	"allOf",
 	"anyOf",
 	"oneOf",
 	"default",
@@ -228,6 +230,12 @@ function compareAccepts(options: CompareOptions): string[] {
 	if (unknownKeyword) {
 		return [`${path || "/"}: the comparator cannot read the keyword ${unknownKeyword}`]
 	}
+	// Zod combines string checks such as email and suffix into allOf patterns. Only identical checks are safe here.
+	if (accepting.allOf || accepted.allOf) {
+		if (!hasMatchingStringPatterns(accepting, accepted)) {
+			return [`${path || "/"}: the allOf constraints differ or contain unsupported checks`]
+		}
+	}
 	const nextOptions = { ...options, seen: new Set([...seen, seenKey]) }
 
 	// a union on either side: each accepted option needs an accepting option
@@ -255,6 +263,25 @@ function compareAccepts(options: CompareOptions): string[] {
 	issues.push(...compareObjects({ ...nextOptions, accepting, accepted }))
 	issues.push(...compareArrays({ ...nextOptions, accepting, accepted }))
 	return issues
+}
+
+// Compare only literal pattern lists. Other intersections and nested references still fail conservatively.
+function hasMatchingStringPatterns(accepting: JsonSchema, accepted: JsonSchema): boolean {
+	if (accepting.type !== "string" || accepted.type !== "string" || !accepting.allOf?.length) {
+		return false
+	}
+	return (
+		accepting.allOf.length === accepted.allOf?.length &&
+		accepting.allOf.every((check, index) => {
+			const other = accepted.allOf?.[index]
+			return (
+				typeof check.pattern === "string" &&
+				Object.keys(check).length === 1 &&
+				other?.pattern === check.pattern &&
+				Object.keys(other).length === 1
+			)
+		})
+	)
 }
 
 // the options of a union schema, or null for a plain one

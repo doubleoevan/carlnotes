@@ -211,6 +211,18 @@ test("a route compares its method, path, stream kind, each request part, and its
 	)
 })
 
+test("a frozen string accepts the same combined patterns but flags changed or unsupported checks", () => {
+	// A service account must match both the email and domain patterns.
+	const email = { type: "string", allOf: [{ pattern: "@" }, { pattern: "example$" }] }
+	expect(compareRequest(email, structuredClone(email))).toEqual([])
+	expect(compareRequest(email, { ...email, allOf: [{ pattern: "@" }, { pattern: "other$" }] })[0]).toContain("allOf")
+	expect(compareResponse(email, { type: "string" })[0]).toContain("allOf")
+
+	// Matching text alone cannot establish that references in two different documents are equivalent.
+	const unsupported = { type: "string", allOf: [{ $ref: "#/$defs/email" }] }
+	expect(compareRequest(unsupported, unsupported)[0]).toContain("allOf")
+})
+
 test("a keyword the comparator cannot read fails conservatively", () => {
 	expect(compareResponse({ type: "string" }, { type: "string", not: { const: "x" } })[0]).toContain(
 		"cannot read the keyword not",

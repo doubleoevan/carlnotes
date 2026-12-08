@@ -21,7 +21,8 @@ export function TopicByline({
 	isPage = false,
 	isInset = true,
 }: {
-	topic: Pick<TopicDetails, "teamLink" | "owner"> & Partial<Pick<TopicResponse, "inspectionKind" | "topicRepository">>
+	topic: Pick<TopicDetails, "teamLink" | "owner"> &
+		Partial<Pick<TopicResponse, "inspectionKind" | "inspectionRepository">>
 	label?: string
 	isPage?: boolean
 	// whether a card's byline keeps its left inset, which a row that starts at the edge drops
@@ -55,7 +56,7 @@ export function TopicByline({
 				!isPage && isInset && "pl-4",
 			)}
 		>
-			<Avatar imageUrl={imageUrl} ownerId={ownerId} name={name} size={topic.topicRepository ? 16 : undefined} />
+			<Avatar imageUrl={imageUrl} ownerId={ownerId} name={name} size={topic.inspectionRepository ? 16 : undefined} />
 			<NativeText style={toTypeRoleStyle(isPage ? "body" : "caption")} className="shrink text-muted-foreground">
 				{label} <NativeText className="text-link">{name}</NativeText>
 			</NativeText>

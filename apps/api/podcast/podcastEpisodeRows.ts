@@ -1,18 +1,17 @@
 // the podcast episode row reads: a topic's published episodes, one episode by its id or by its season and number, and
 // the view rules and the subscription activation gate that limit each read to what the user may listen to
 
-import { db, isPublicAndShown } from "@carlnotes/db"
-import { toTopicRoleFilter } from "@carlnotes/db/contentFilters"
+import { db } from "@carlnotes/db"
 import { loadUserAccess } from "@carlnotes/db/quotas"
 import { memoizeRowsById } from "@carlnotes/db/requestMemo"
 import { podcastEpisodeListens, podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import { scans } from "@carlnotes/db/schema/scans"
-import { subscriptions, topics } from "@carlnotes/db/schema/topics"
+import { topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
 import { topicSubscriptionStartDate } from "@carlnotes/db/topicPermissions"
 import { isAfterSubscriberActivation } from "@carlnotes/db/topicSubscriptions"
 import { isPodcastEpisodeRecordingConfigured } from "@carlnotes/server/podcastEpisodeSettings"
-import { and, desc, eq, exists, gt, inArray, ne, or, type SQL, sql } from "drizzle-orm"
+import { and, desc, eq, gt, inArray, ne, or, type SQL, sql } from "drizzle-orm"
 import { isAllowed } from "../authorization"
 import { lastScanSummary, shownFindingCount } from "../seo"
 
@@ -193,7 +192,7 @@ export async function loadPodcastEpisodePageRow({
 }
 
 /**
- * Loads a published podcast episode by its id, with its topic of any visibility, or null.
+ * Loads the published episode for a link preview, excluding private inspections.
  */
 export async function loadPublishedPodcastEpisodeById(
 	podcastEpisodeId: string,
@@ -204,6 +203,9 @@ export async function loadPublishedPodcastEpisodeById(
 		.from(podcastEpisodes)
 		.innerJoin(topics, eq(podcastEpisodes.topicId, topics.id))
 		.where(and(eq(podcastEpisodes.id, podcastEpisodeId), eq(podcastEpisodes.status, "published")))
+	if (publishedPodcastEpisode?.topic.inspectionKind && publishedPodcastEpisode.topic.visibility === "private") {
+		return null
+	}
 	return isPodcastEpisodeRecordingConfigured() && publishedPodcastEpisode ? publishedPodcastEpisode : null
 }
 

@@ -94,6 +94,7 @@ export const profileTeamStatusesResponse = z.object({ teams: z.array(profileTeam
 
 // the account page's billing state
 export const billingState = z.object({
+	inspectionPayer: z.enum(["platform", "customer"]).optional(),
 	plan: displayEnum(plans),
 	// how often the subscription bills. a free user has none and reads monthly for limit lookups
 	billingInterval: z.enum(billingIntervals),
@@ -113,3 +114,18 @@ export const billingState = z.object({
 })
 
 export type BillingState = z.infer<typeof billingState>
+// The first mobile release accepts four plan names. Preserve its response and add the precise tier.
+export const billingWireState = billingState.extend({
+	plan: displayEnum(["free", "plus", "premium", "enterprise"] as const),
+	enterpriseTier: z.enum(["enterpriseGrowth", "enterpriseScale"]).optional(),
+})
+export function toBillingWireState(state: BillingState): z.infer<typeof billingWireState> {
+	const { plan } = state
+	if (plan === "enterpriseGrowth" || plan === "enterpriseScale") {
+		return { ...state, plan: "enterprise", enterpriseTier: plan }
+	}
+	return { ...state, plan }
+}
+export function fromBillingWireState({ enterpriseTier, ...state }: z.infer<typeof billingWireState>): BillingState {
+	return { ...state, plan: state.plan === "enterprise" && enterpriseTier ? enterpriseTier : state.plan }
+}

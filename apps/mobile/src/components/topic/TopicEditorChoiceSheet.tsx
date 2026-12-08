@@ -118,10 +118,12 @@ export function EditTopicDialog({
 // own row and the inspection button with its full name. the description is in the Brews News recap's note style,
 // written out a word at a time as the recap is
 const TOPIC_EDITOR_CHOICE_ELEMENTS: TopicEditorChoiceElements = {
-	Frame: ({ title, description, onClose, children }) => (
+	Frame: ({ title, description, wordIntervalMs, initialDelayMs, onClose, children }) => (
 		<Sheet title={title} onClose={onClose}>
 			<Text accessibilityLabel={description} className={cn(NOTE_TEXT_CLASS, "font-normal")}>
-				<WordByWordText isInline>{description}</WordByWordText>
+				<WordByWordText isInline wordIntervalMs={wordIntervalMs} initialDelayMs={initialDelayMs}>
+					{description}
+				</WordByWordText>
 			</Text>
 			<View className="mt-4 gap-2">{children}</View>
 		</Sheet>

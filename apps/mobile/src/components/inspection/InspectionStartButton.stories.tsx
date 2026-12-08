@@ -14,7 +14,12 @@ const meta: Meta<typeof InspectionStartButton> = {
 	component: InspectionStartButton,
 	parameters: { webReference: "apps/web/src/components/inspection/InspectionStartButton.tsx" },
 	args: {
-		topic: { id: "story-topic", canStartInspection: true, topicRepository: INSPECTION_STORY_REPOSITORY },
+		topic: {
+			id: "story-topic",
+			canStartInspection: true,
+			inspectionKind: "performance",
+			inspectionRepository: INSPECTION_STORY_REPOSITORY,
+		},
 		requests: INSPECTION_START_STORY_REQUESTS,
 		onReloadTopicPage: () => undefined,
 	},
@@ -31,11 +36,11 @@ type Story = StoryObj<typeof meta>
 export const Ready: Story = {}
 export const Running: Story = {
 	args: {
-		topic: { id: "story-topic", canStartInspection: true, topicRepository: INSPECTION_STORY_RUNNING_REPOSITORY },
+		topic: { id: "story-topic", canStartInspection: true, inspectionRepository: INSPECTION_STORY_RUNNING_REPOSITORY },
 	},
 }
 export const RunningForReader: Story = {
 	args: {
-		topic: { id: "story-topic", canStartInspection: false, topicRepository: INSPECTION_STORY_RUNNING_REPOSITORY },
+		topic: { id: "story-topic", canStartInspection: false, inspectionRepository: INSPECTION_STORY_RUNNING_REPOSITORY },
 	},
 }

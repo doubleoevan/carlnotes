@@ -1,6 +1,7 @@
 import { authClient } from "@carlnotes/client/authClient"
 import { sendDeleteAccount } from "@carlnotes/client/profileClient"
-import { type BillingProvider, PURCHASE_COPY, toPlanName } from "@carlnotes/contracts/plans"
+import { type BillingProvider, isEnterprisePlan, PURCHASE_COPY, toPlanName } from "@carlnotes/contracts/plans"
+import type { BillingState } from "@carlnotes/contracts/profiles"
 import { SITE_URL } from "@carlnotes/contracts/site"
 import { STORE_NAMES } from "@carlnotes/contracts/storeBilling"
 import {
@@ -26,13 +27,18 @@ import { askForPushPermission, usePushPermission } from "@/pushPermission"
 import { isStorePurchasesConfigured, openPlanManagement, restoreStorePurchases, STORE_PROVIDER } from "@/storePurchases"
 import { ACCOUNT_FIELD_ELEMENTS, PROFILE_FIELD_ELEMENTS, USER_BLOCKS_ELEMENTS } from "./AccountFields"
 import { AiAgentAccountSection } from "./AiAgentAccountSection"
+import { InspectionProviderSettings } from "./InspectionProviderSettings"
+import { RepositoryPriorities } from "./RepositoryPriorities"
 
 /**
  * Shows every web account setting using shared forms and native profile and session adapters, plus the phone's
  * Notifications and Restore purchases sections, which the web has no counterpart for. The billing provider names the
  * store where a store subscriber cancels the plan.
  */
-export function AccountSettings({ provider }: { provider: BillingProvider | null }) {
+export function AccountSettings({ billing }: { billing: BillingState | undefined }) {
+	// Only the signed-in owner can manage repository access and provider credentials.
+	const { data: session } = authClient().useSession()
+	const ownerId = billing && isEnterprisePlan(billing.plan) ? session?.user.id : undefined
 	return (
 		<>
 			<View className="rounded-lg border border-separator bg-card p-4 shadow-raised">
@@ -48,7 +54,11 @@ export function AccountSettings({ provider }: { provider: BillingProvider | null
 				<UserBlocksSection elements={USER_BLOCKS_ELEMENTS} />
 			</SectionAnchor>
 			<AiAgentAccountSection />
-			<DeleteAccountSection provider={provider} />
+			{ownerId && billing?.inspectionPayer === "customer" && (
+				<InspectionProviderSettings key={ownerId} ownerId={ownerId} />
+			)}
+			{ownerId && <RepositoryPriorities key={`repositories-${ownerId}`} ownerId={ownerId} />}
+			<DeleteAccountSection provider={billing?.provider ?? null} />
 		</>
 	)
 }

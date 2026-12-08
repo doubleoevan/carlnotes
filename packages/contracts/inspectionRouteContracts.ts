@@ -1,6 +1,7 @@
+import { inspectionReadPreview, repositoryPicker } from "./inspections"
 // the inspection routes the app reaches: the preview and the create of an inspection Topic, the start and the stop of
 // an Inspection of an inspection Topic, the read of its Inspection Findings and of one finding, a reader's thumbs, mark
-// fixed, dismiss, and restore, an editor's module picker and Check again of its Topic Repository, and an Inspection
+// fixed, dismiss, and restore, an editor's module picker and Check again of its Inspection Repository, and an Inspection
 // Finding's Fix Prompt, and an inspection Topic's report card
 
 import type { ApiRouteContract } from "./apiRouteContracts"
@@ -15,12 +16,12 @@ import {
 	inspectionFindingsResponse,
 	inspectionPreviewPayload,
 	inspectionPreviewResponse,
+	inspectionRepositoryCheckResponse,
+	inspectionRepositoryModulePathsPayload,
+	inspectionRepositoryModulePathsResponse,
+	inspectionRepositoryModulesResponse,
 	inspectionStartResponse,
 	inspectionStopResponse,
-	topicRepositoryCheckResponse,
-	topicRepositoryModulePathsPayload,
-	topicRepositoryModulePathsResponse,
-	topicRepositoryModulesResponse,
 } from "./inspections"
 import { findingRatingPayload } from "./payloads"
 import { idAndFindingParam, idParam } from "./routeShapes"
@@ -38,6 +39,17 @@ export const inspectionRouteContracts: Record<string, ApiRouteContract> = {
 		path: "/api/inspection-topics",
 		body: { json: inspectionCreatePayload },
 		response: inspectionCreateResponse,
+	},
+	"inspectionClient.readInstalledRepositories": {
+		method: "GET",
+		path: "/api/github-app/repositories",
+		response: repositoryPicker,
+	},
+	"inspectionClient.sendInspectionReadPreview": {
+		method: "POST",
+		path: "/api/topics/:id/inspections/estimate",
+		params: idParam,
+		response: inspectionReadPreview,
 	},
 	"inspectionClient.sendInspectionStart": {
 		method: "POST",
@@ -90,24 +102,24 @@ export const inspectionRouteContracts: Record<string, ApiRouteContract> = {
 		params: idAndFindingParam,
 		response: inspectionFindingResponse,
 	},
-	"inspectionClient.readTopicRepositoryModules": {
+	"inspectionClient.readInspectionRepositoryModules": {
 		method: "GET",
 		path: "/api/topics/:id/repository/modules",
 		params: idParam,
-		response: topicRepositoryModulesResponse,
+		response: inspectionRepositoryModulesResponse,
 	},
-	"inspectionClient.sendTopicRepositoryModulePaths": {
+	"inspectionClient.sendInspectionRepositoryModulePaths": {
 		method: "PUT",
 		path: "/api/topics/:id/repository/module-paths",
 		params: idParam,
-		body: { json: topicRepositoryModulePathsPayload },
-		response: topicRepositoryModulePathsResponse,
+		body: { json: inspectionRepositoryModulePathsPayload },
+		response: inspectionRepositoryModulePathsResponse,
 	},
-	"inspectionClient.sendTopicRepositoryCheck": {
+	"inspectionClient.sendInspectionRepositoryCheck": {
 		method: "POST",
 		path: "/api/topics/:id/repository/check",
 		params: idParam,
-		response: topicRepositoryCheckResponse,
+		response: inspectionRepositoryCheckResponse,
 	},
 	"inspectionClient.readInspectionReportCard": {
 		method: "GET",

@@ -1,7 +1,9 @@
 // the account MCP view through the test host: the budget cards with the month's image regenerations, a free user's
 // plan link to the plans page, and a past-due subscriber's Update and plan link to the account page, none of which
 // calls a tool
+
 import { expect, test } from "bun:test"
+import { WEB_BILLING_PROVIDER } from "@carlnotes/contracts/enums"
 import { PLANS_PATH, PURCHASE_COPY } from "@carlnotes/contracts/plans"
 import type { BillingState } from "@carlnotes/contracts/profiles"
 import { ACCOUNT_BUDGET_STORY_BILLING } from "@carlnotes/core/lib/accountBudgetStoryFixtures"
@@ -16,7 +18,7 @@ const PAST_DUE_BILLING: BillingState = {
 	...ACCOUNT_BUDGET_STORY_BILLING,
 	plan: "plus",
 	status: "past_due",
-	provider: "stripe",
+	provider: WEB_BILLING_PROVIDER,
 }
 
 /**

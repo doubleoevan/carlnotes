@@ -9,7 +9,7 @@ import {
 import type { NewInspectionState } from "@carlnotes/core/lib/newInspection"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { type ComponentProps, useEffect, useRef } from "react"
-import { Dimensions, Platform, View } from "react-native"
+import { Dimensions, Linking, Platform, View } from "react-native"
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler"
 import Animated, {
 	Easing,
@@ -19,8 +19,10 @@ import Animated, {
 	withSequence,
 	withTiming,
 } from "react-native-reanimated"
+import { apiBaseUrl } from "@/authClient"
 import { isSuggestedReplySwipeStart, SUGGESTED_REPLY_SWIPE_OFFSETS } from "@/components/chat/suggestedReplySwipe"
 import { ChoiceSelect } from "@/components/common/ChoiceSelect"
+import { MultiCombobox } from "@/components/common/MultiCombobox"
 import { PreferenceSwitch } from "@/components/common/PreferenceSwitch"
 import { Sheet } from "@/components/common/Sheet"
 import { Button } from "@/components/primitives/button"
@@ -174,6 +176,11 @@ function InspectionEstimate({ label, priceText }: ComponentProps<NewInspectionDi
 // the sheet, the kind's dropdown in its sentence, the Nightshift text field and buttons, the workspaces as table rows
 // with the native switch on each, and the schedule and visibility fields the Topic's edit sheet shows
 export const NEW_INSPECTION_DIALOG_ELEMENTS: NewInspectionDialogElements = {
+	RepositorySelect: (props) => <MultiCombobox isSingleSelect {...props} />,
+	Alternative: ({ label }) => <Text className="text-center text-sm text-muted-foreground">{label}</Text>,
+	connectGithub: async () => {
+		await Linking.openURL(`${apiBaseUrl}/topics?inspect=connect`)
+	},
 	Frame: ({ title, description, onClose, children }) => (
 		<Sheet title={title} onClose={onClose}>
 			{description ? <Text className="text-sm text-muted-foreground">{description}</Text> : null}

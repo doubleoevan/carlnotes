@@ -3,8 +3,14 @@
 // episode's MP3 and the film's MP4, and one Fix Prompt in both formats. bun run smoke:inspection runs it with the
 // copy's url in INSPECTION_SMOKE_REPOSITORY_URL
 import { db } from "@carlnotes/db"
-import { inspectionFindings, inspections } from "@carlnotes/db/schema/inspections"
+import {
+	inspectionFindings,
+	inspectionModelCalls,
+	inspectionRepositories,
+	inspections,
+} from "@carlnotes/db/schema/inspections"
 import { podcastEpisodes, topicVideos } from "@carlnotes/db/schema/podcast"
+import { subscriptions } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
 import { attachmentStream } from "@carlnotes/db/store"
 import { deleteUserLiteLLMKey } from "@carlnotes/models/litellm"
@@ -71,11 +77,29 @@ async function checkInspection(topicId: string, inspectionId: string): Promise<s
 		const [inspectionRow] = await db.select().from(inspections).where(eq(inspections.id, inspectionId))
 		return inspectionRow && inspectionRow.status !== "running" ? inspectionRow : null
 	}, INSPECTION_TIMEOUT_MS)
-	check("the Inspection succeeds", inspection?.status === "succeeded", inspection)
+	// Failed runs cannot publish a film. Stop here without logging any repository evidence.
+	if (inspection?.status !== "succeeded") {
+		throw new Error(
+			`Inspection failed or timed out at ${inspection?.stage ?? "unknown"} (${inspection?.failureReason ?? "unknown"})`,
+		)
+	}
+	check(
+		"a first full read uses the platform payer",
+		inspection.readMode === "full" && inspection.inspectionPayer === "platform",
+	)
+	const [repository] = await db
+		.select({ baseline: inspectionRepositories.readBaseline })
+		.from(inspectionRepositories)
+		.where(eq(inspectionRepositories.topicId, topicId))
+	check("publication retained the successful read baseline", !!repository?.baseline)
 
 	// every planted finding is reported, by fingerprint
 	const labels = (await Bun.file(LABELS_PATH).json()) as FixtureLabels
 	const findingRows = await db.select().from(inspectionFindings).where(eq(inspectionFindings.topicId, topicId))
+	check(
+		"every new issue has stored guidance and evidence",
+		findingRows.length > 0 && findingRows.every((row) => row.fixGuidance?.trim() && row.evidenceDigest),
+	)
 	const fingerprints = new Set(findingRows.map((findingRow) => findingRow.fingerprint))
 	const missedSymbols = labels.plantedFindings.filter((planted) => !fingerprints.has(planted.fingerprint))
 	check("the findings match the fixture's labels", missedSymbols.length === 0, missedSymbols)
@@ -120,10 +144,18 @@ async function checkPodcastEpisodeAndFilm(topicId: string): Promise<void> {
 }
 
 // the Fix Prompt comes back at once in both formats
-async function checkFixPrompt(topicId: string, inspectionFindingId: string): Promise<void> {
+async function checkFixPrompt(topicId: string, inspectionFindingId: string, inspectionId: string): Promise<void> {
+	// Check the actual receipt ledger on either side of the export.
+	const attempts = (): Promise<{ id: string }[]> =>
+		db
+			.select({ id: inspectionModelCalls.id })
+			.from(inspectionModelCalls)
+			.where(eq(inspectionModelCalls.inspectionId, inspectionId))
+	const before = await attempts()
 	const readResult = await readFixPrompt({ userId: ownerId, topicId, inspectionFindingId })
 	const formats = readResult.outcome === "returned" ? readResult.fixPrompt.formats.map(({ format }) => format) : []
-	check("the Fix Prompt comes back in both formats", formats.join() === "agentPrompt,githubIssue", readResult)
+	check("the Fix Prompt comes back in both formats", formats.join() === "agentPrompt,githubIssue", readResult.outcome)
+	check("export adds no model call", before.length > 0 && (await attempts()).length === before.length)
 }
 
 // the copy's url, and the GitHub token the worker reads it with, before anything is written
@@ -148,13 +180,19 @@ try {
 	const created = await createInspectionTopic({ userId: ownerId, repositoryUrl, inspectionKind: "performance" })
 	check("the inspection Topic is created", created.status === "created", created)
 	if (created.status === "created") {
+		// Opt the disposable owner out before publication. The test checks artifacts without sending email.
+		await db
+			.update(subscriptions)
+			.set({ isEmailEnabled: false })
+			.where(and(eq(subscriptions.topicId, created.topicId), eq(subscriptions.subscriberUserId, ownerId)))
+
 		// each part waits for the one before it
 		const inspectionFindingId = await checkInspection(created.topicId, created.inspectionId)
 		await checkPodcastEpisodeAndFilm(created.topicId)
 		check("a planted finding is there for the Fix Prompt", inspectionFindingId !== null)
 		if (inspectionFindingId) {
 			// the Fix Prompt of the first planted finding reported
-			await checkFixPrompt(created.topicId, inspectionFindingId)
+			await checkFixPrompt(created.topicId, inspectionFindingId, created.inspectionId)
 		}
 	}
 } finally {

@@ -1,7 +1,7 @@
 // the action menu options that more than one screen offers, and the labels their sheets repeat
 
+import { REPOSITORY_ACTIONS_COPY } from "@carlnotes/core/lib/inspectionRepositoryActions"
 import { EDIT_PODCAST_EPISODE_LABEL, EDIT_TOPIC_VIDEO_LABEL } from "@carlnotes/core/lib/podcastEpisodeEditor"
-import { REPOSITORY_ACTIONS_COPY } from "@carlnotes/core/lib/topicRepositoryActions"
 import { Clapperboard, Mic, Pencil, Share as ShareIcon, Users } from "lucide-react-native"
 import type { PageActionOption } from "@/components/search/PageActionMenu"
 

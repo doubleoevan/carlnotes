@@ -1,7 +1,9 @@
 // each billing plan's topic limit, daily topic limit, daily scan limit, monthly spend backstop, monthly budget
 // cutoffs, and price
+
 import { z } from "zod"
 import type { billingIntervals, billingProviders, billingSubscriptionProviders, plans } from "./enums"
+import { WEB_BILLING_PROVIDER } from "./enums"
 
 export type Plan = (typeof plans)[number]
 
@@ -89,10 +91,14 @@ export const SCAN_COST_CENTS = 10
 
 // yearly is a flat 10x monthly on every plan, two months free, computed here
 const YEARLY_MONTHS = 10
-const MONTHLY_PRICE_CENTS = { free: 0, plus: 2000, premium: 4000, enterprise: 29900 } as const satisfies Record<
-	Plan,
-	number
->
+const MONTHLY_PRICE_CENTS = {
+	free: 0,
+	plus: 2000,
+	premium: 4000,
+	enterprise: 29900,
+	enterpriseGrowth: 79900,
+	enterpriseScale: 199900,
+} as const satisfies Record<Plan, number>
 
 // each plan's name as customer copy shows it
 export const PLAN_NAMES = {
@@ -100,6 +106,8 @@ export const PLAN_NAMES = {
 	plus: "Plus",
 	premium: "Premium",
 	enterprise: "Enterprise",
+	enterpriseGrowth: "Enterprise Growth",
+	enterpriseScale: "Enterprise Scale",
 } as const satisfies Record<Plan, string>
 
 /**
@@ -139,6 +147,65 @@ const PREMIUM_PLAN = {
 } as const satisfies PlanConfig
 
 // the yearly billing interval has higher limits because it can't include metered overage.
+
+// Payer is orthogonal to plan rank. All three tiers inherit Premium.
+export type InspectionPayer = "platform" | "customer"
+export type EnterprisePlan = Extract<Plan, `enterprise${string}`>
+export type InspectionCadence = "monthly" | "weekly" | "push"
+export type PlannedInspectionKind = "performance" | "security" | "upgrades"
+export const INSPECTION_CADENCE = {
+	enterprise: { performance: "monthly", security: "monthly", upgrades: "weekly" },
+	enterpriseGrowth: { performance: "weekly", security: "weekly", upgrades: "weekly" },
+	enterpriseScale: { performance: "weekly", security: "push", upgrades: "weekly" },
+} as const satisfies Record<EnterprisePlan, Record<PlannedInspectionKind, InspectionCadence>>
+
+// The inspection owner determines the schedule even when a teammate opens the editor.
+export function inspectionOwnerCadence(
+	plan: Plan | "unknown",
+	kind: PlannedInspectionKind,
+	hasInstallation: boolean,
+): InspectionCadence {
+	return inspectionCadence(isEnterprisePlan(plan) ? plan : "enterprise", kind, hasInstallation)
+}
+/** Whether a plan includes repository inspections. */
+export function isEnterprisePlan(plan: Plan | "unknown"): plan is EnterprisePlan {
+	return Object.hasOwn(INSPECTION_CADENCE, plan)
+}
+
+/** Resolve URL-only push schedules to weekly. Only executable kinds can enter the worker. */
+export function inspectionCadence(
+	plan: EnterprisePlan,
+	kind: PlannedInspectionKind,
+	hasInstallation: boolean,
+): InspectionCadence {
+	const cadence = INSPECTION_CADENCE[plan][kind]
+	return cadence === "push" && !hasInstallation ? "weekly" : cadence
+}
+
+const OWN_KEY_MONTHLY_CENTS = {
+	enterprise: 14900,
+	enterpriseGrowth: 39900,
+	enterpriseScale: 99900,
+} as const satisfies Record<EnterprisePlan, number>
+
+/** Return the catalog amount for one billing period with the owner's model account. */
+export function ownKeyPriceCents(plan: EnterprisePlan, interval: BillingInterval): number {
+	return OWN_KEY_MONTHLY_CENTS[plan] * (interval === "yearly" ? YEARLY_MONTHS : 1)
+}
+
+// Shared tier benefits. Keep the current spend backstop until the measured forecast replaces it.
+function enterpriseConfig(tier: EnterprisePlan, rank: number, repositoryLimit: number): PlanConfig {
+	return {
+		...PREMIUM_PLAN,
+		rank,
+		repositoryLimit,
+		monthlyBudgetCents: 25000,
+		monthlyBudgetCutoffShares: { ...PREMIUM_PLAN.monthlyBudgetCutoffShares, manualInspections: 0.8 },
+		priceMonthlyCents: MONTHLY_PRICE_CENTS[tier],
+		priceYearlyCents: MONTHLY_PRICE_CENTS[tier] * YEARLY_MONTHS,
+	}
+}
+
 export const PLANS = {
 	// $0, has low limits to offset the cost
 	free: {
@@ -197,19 +264,9 @@ export const PLANS = {
 		priceYearlyCents: MONTHLY_PRICE_CENTS.plus * YEARLY_MONTHS,
 	},
 	premium: PREMIUM_PLAN,
-	// $299 a month, $2,990 a year: Premium's limits, one repository's inspections, and the budget they spend
-	enterprise: {
-		...PREMIUM_PLAN,
-		rank: 3,
-		repositoryLimit: 1,
-		monthlyBudgetCents: 25000,
-		monthlyBudgetCutoffShares: {
-			...PREMIUM_PLAN.monthlyBudgetCutoffShares,
-			manualInspections: 0.8,
-		},
-		priceMonthlyCents: MONTHLY_PRICE_CENTS.enterprise,
-		priceYearlyCents: MONTHLY_PRICE_CENTS.enterprise * YEARLY_MONTHS,
-	},
+	enterprise: enterpriseConfig("enterprise", 3, 1),
+	enterpriseGrowth: enterpriseConfig("enterpriseGrowth", 4, 3),
+	enterpriseScale: enterpriseConfig("enterpriseScale", 5, 10),
 } as const satisfies Record<Plan, PlanConfig>
 
 // the most bytes any plan lets one body image file hold, which an upload's body limit allows before the plan is read
@@ -240,10 +297,10 @@ export type OverageBillingAccess = {
 }
 
 /**
- * Whether a scan past the daily limit bills as metered overage: only a monthly Stripe subscription with a card does.
+ * Whether a scan past the daily limit bills as metered overage: only a monthly web subscription with a card does.
  */
 export function isOverageBillable({ provider, billingInterval, hasPaymentMethod }: OverageBillingAccess): boolean {
-	return provider === "stripe" && billingInterval === "monthly" && hasPaymentMethod
+	return provider === WEB_BILLING_PROVIDER && billingInterval === "monthly" && hasPaymentMethod
 }
 
 // a user's authority and entitlement inputs, read together
@@ -348,4 +405,14 @@ export function toMeanCostCents(recentCostDollars: number[]): number | null {
 	}
 	const totalDollars = recentCostDollars.reduce((sum, dollars) => sum + dollars, 0)
 	return Number(((totalDollars / recentCostDollars.length) * 100).toFixed(4))
+}
+
+/** Checkout choices are identified exclusively by the configured tier, payer and interval. */
+export function matchesCheckoutOption(
+	option: { plan: Plan; payer?: InspectionPayer; billingInterval: BillingInterval },
+	plan: Plan,
+	payer: InspectionPayer,
+	interval: BillingInterval,
+): boolean {
+	return option.plan === plan && (option.payer ?? "platform") === payer && option.billingInterval === interval
 }

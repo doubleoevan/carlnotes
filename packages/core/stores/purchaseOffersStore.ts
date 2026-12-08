@@ -74,7 +74,7 @@ export function usePurchaseOffers(accountBilling?: BillingState): PurchaseOffers
 	const accountPlan = accountBilling?.plan === "unknown" ? null : accountBilling?.plan
 	const plan = accountBilling ? (accountPlan ?? null) : sessionPlan
 
-	// a paid plan stays read-only until its billing provider loads, so a Stripe subscriber is never offered the store
+	// a paid plan stays read-only until its billing provider loads, so a web subscriber is never offered the store
 	if (isPaidPlan(plan) && !billing) {
 		return { canPurchase: false, planManagement: null }
 	}

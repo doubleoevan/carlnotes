@@ -2,13 +2,14 @@
 // and an alias with no full price refused by name
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
-import { forgetLiteLLMModelPrices, readLiteLLMModelPrices, toServedAlias } from "./litellmProxy"
+import { configuredModelId, forgetLiteLLMModelPrices, readLiteLLMModelPrices, toServedAlias } from "./litellmProxy"
 
 // the proxy's model info: one inspection alias with its four costs, and one alias with no cache write cost
 const MODEL_INFO = {
 	data: [
 		{
 			model_name: "health-inspection-performance",
+			litellm_params: { model: "anthropic/claude-fable-5-2" },
 			model_info: {
 				input_cost_per_token: 0.000008,
 				cache_read_input_token_cost: 0.0000002,
@@ -48,6 +49,7 @@ test("an alias's prices are the four costs the proxy lists, read once for many c
 	const fetchSpy = spyOn(globalThis, "fetch").mockResolvedValue(Response.json(MODEL_INFO))
 	try {
 		const prices = await readLiteLLMModelPrices("health-inspection-performance")
+		expect(configuredModelId(prices)).toBe("anthropic/claude-fable-5-2")
 		await readLiteLLMModelPrices("health-inspection-performance")
 		expect(prices).toEqual({
 			inputCostPerToken: 0.000008,

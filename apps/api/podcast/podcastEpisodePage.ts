@@ -74,7 +74,7 @@ async function loadPodcastEpisodePageFields({
 		topicPodcastEpisodeRows,
 		relatedPodcastEpisodeRows,
 		commentThread,
-		{ topicRepository, ...inspectionPodcastEpisodePageFields },
+		{ inspectionRepository, ...inspectionPodcastEpisodePageFields },
 	] = await Promise.all([
 		loadTopicAccessAndFindings({
 			topic,
@@ -139,7 +139,7 @@ async function loadPodcastEpisodePageFields({
 			roomTeams,
 			isTopicOwner: topic.ownerId === userId,
 			inspectionKind: topic.inspectionKind,
-			...(topicRepository === undefined ? {} : { topicRepository }),
+			...(inspectionRepository === undefined ? {} : { inspectionRepository }),
 		},
 		topicFindings,
 		canRate,

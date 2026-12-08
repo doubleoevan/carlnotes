@@ -22,11 +22,13 @@ type Story = StoryObj<typeof meta>
 export const Free: Story = { args: { plan: "free" } }
 export const Plus: Story = {}
 export const Premium: Story = { args: { plan: "premium" } }
-// Enterprise shows its tagline, its own eight lines, and the note that links an email about more repositories
+// All Enterprise cards lead their checklist with Health Code Inspections.
 export const Enterprise: Story = {
 	args: { plan: "enterprise" },
 	play: async ({ canvasElement }) => {
 		await expect(within(canvasElement).getByText("Carl reads your code.")).toBeInTheDocument()
 	},
 }
+export const EnterpriseGrowth: Story = { args: { plan: "enterpriseGrowth" } }
+export const EnterpriseScale: Story = { args: { plan: "enterpriseScale" } }
 export const PlusYearly: Story = { args: { isYearly: true } }

@@ -484,7 +484,7 @@ Each paid reel speech call SHALL have one dated spend row for its actual cost. A
 
 ### Requirement: Inspection cost counts toward every cutoff
 
-Every cutoff check SHALL read the monthly spend sum that `subscription-billing` rules, which holds each Inspection's
+Only the platform-funded portion counts toward this budget. Every cutoff check SHALL read the monthly spend sum that `subscription-billing` rules, which holds each Inspection's
 cost in the month of the user it bills. That user is the Topic's owner, as `repository-inspections` rules. So an
 Inspection's cost SHALL move its Topic owner's cutoffs, and never those of the member who started it.
 
@@ -538,7 +538,7 @@ Topic's owner, whoever asks.
 
 - **GIVEN** a user on the Enterprise plan with a $200 budget override, no inspection Topic, and $165 spent this month
 - **WHEN** they create an inspection Topic
-- **THEN** the create is refused with a 402 as paused, and no Topic, Topic Repository, or `inspections` row is written
+- **THEN** the create is refused with a 402 as paused, and no Topic, Inspection Repository, or `inspections` row is written
 
 ### Requirement: A manual start meets the spent budget check, then the cutoff, then the start gate
 
@@ -581,10 +581,7 @@ budget SHALL refuse the read.
 
 ### Requirement: A Topic's inspection estimate scales its size's default by its last three succeeded Inspections
 
-An inspection Topic's estimate SHALL be its kind's default for its measured size, times the mean of what each of up to
-its last three succeeded Inspections cost, with its podcast episode and topic video, against the default for the size
-that Inspection read, never under 500 cents. With no succeeded Inspection it SHALL be the default. A failed
-Inspection's cost SHALL never count. The scheduled reserve, the start gate, and both dialogs SHALL read it.
+The estimate SHALL use the calibrated default for the kind, mode and measured size. For up to three latest successful reads with the same mode and payer, divide each cost including podcast and video by its size default. Multiply the current default by the mean ratio, with a 500-cent floor. Ignore failures. With no comparable success, use the default. Use this estimate in the scheduled reserve, start gate and both dialogs.
 
 #### Scenario: The last three succeeded Inspections set the estimate
 
@@ -621,27 +618,27 @@ Inspection's cost SHALL never count. The scheduled reserve, the start gate, and 
 
 ### Requirement: A Topic with no succeeded Inspection is estimated from its measured size
 
-An inspection kind's default estimate SHALL come from the size last measured, the Topic Repository's
+The original size formula applies to legacy full reads until approved measurements replace it. An inspection kind's default estimate SHALL come from the size last measured, the Inspection Repository's
 `inspectable_bytes`: for `performance`, 400 cents and 1,200 cents a megabyte of 1,000,000 bytes, rounded up to a cent
 and never under 500 cents. A preview SHALL compute the same default from the size it measured of what is picked.
 
 #### Scenario: A new Topic's estimate comes from its size
 
-- **GIVEN** a `performance` inspection Topic with no succeeded Inspection, whose Topic Repository's `inspectable_bytes`
+- **GIVEN** a `performance` inspection Topic with no succeeded Inspection, whose Inspection Repository's `inspectable_bytes`
   is 2,900,000
 - **WHEN** its inspection estimate is read
 - **THEN** it is 3880 cents
 
 #### Scenario: CarlNotes's first estimate
 
-- **GIVEN** a `performance` inspection Topic with no succeeded Inspection, whose Topic Repository's `inspectable_bytes`
+- **GIVEN** a `performance` inspection Topic with no succeeded Inspection, whose Inspection Repository's `inspectable_bytes`
   is 14,800,000
 - **WHEN** its inspection estimate is read
 - **THEN** it is 18,160 cents
 
 #### Scenario: A small repository's estimate is held at 500 cents
 
-- **GIVEN** a `performance` inspection Topic with no succeeded Inspection, whose Topic Repository's `inspectable_bytes`
+- **GIVEN** a `performance` inspection Topic with no succeeded Inspection, whose Inspection Repository's `inspectable_bytes`
   is 50,000
 - **WHEN** its inspection estimate is read
 - **THEN** it is 500 cents, not 460
@@ -654,11 +651,7 @@ and never under 500 cents. A preview SHALL compute the same default from the siz
 
 ### Requirement: Scheduled Inspections reserve their cost from manual Inspections
 
-The manual Inspections share SHALL be the lower of the plan's fixed share and one minus the scheduled Inspection cents
-left over the monthly budget, never below zero. Those cents SHALL be the sum, over the
-user's inspection Topics whose Topic Repository is not paused, of each Topic's inspection estimate times the count of
-scheduled Inspections its schedule still holds before the UTC month ends. Every cutoff read SHALL
-return the lowered share.
+Every cutoff read SHALL return the lower of the plan’s manual Inspection share and one minus remaining scheduled cost divided by the monthly budget, with a floor of zero. For each unpaused Inspection Repository, multiply the Topic’s platform-funded estimate by its remaining scheduled Inspections before the UTC month ends. Sum those amounts and exclude customer-funded charges.
 
 #### Scenario: One repository on a $250 budget pauses manual Inspections at 79 percent
 
@@ -682,9 +675,9 @@ return the lowered share.
 - **WHEN** they start a manual Inspection
 - **THEN** it is refused as paused, and the $52.50 left pays for the scheduled Inspection on December 10
 
-#### Scenario: A paused Topic Repository reserves nothing
+#### Scenario: A paused Inspection Repository reserves nothing
 
-- **GIVEN** a user on the Enterprise plan whose one Topic Repository is paused with the reason `archived`
+- **GIVEN** a user on the Enterprise plan whose one Inspection Repository is paused with the reason `archived`
 - **WHEN** their cutoffs are read
 - **THEN** the scheduled Inspection cents left are zero, and the manual Inspections cutoff sits at 80 percent
 
@@ -703,7 +696,7 @@ return the lowered share.
 
 ### Requirement: A Topic of a monthly inspection kind is in the reserve for one scheduled Inspection a UTC month
 
-For an inspection kind whose `frequencyDays` is 28 or more, which `performance` is, the reserve's count for a Topic
+For a Topic whose plan and inspection kind specify monthly cadence, the reserve's count for a Topic
 SHALL be 1 if no scheduled Inspection of it that started this UTC month has succeeded or is under way and it will be
 scheduled before the month ends, and 0 otherwise. So a Topic SHALL leave the reserve once its scheduled Inspection of
 the month is under way or succeeded, and a failed one SHALL put it back. A Topic whose commit has not moved SHALL
@@ -782,3 +775,37 @@ that Inspection SHALL be skipped by its start gate, as `repository-inspections` 
 - **WHEN** the sweep starts scheduled Inspections
 - **THEN** no Inspection starts, by the start gate that `repository-inspections` rules, and no Scan of the month was
   refused or skipped for the reserve
+
+### Requirement: Estimates compare similar reads
+
+Estimates SHALL account for full or incremental work, its reason, estimated provider cost, platform costs and payer. Include cached and uncached reads, accuracy, rechecks, fix guidance, scripts and media. Use up to three comparable successful observations by mode and selection size with measured defaults for missing data.
+
+#### Scenario: Confirm a manual inspection
+
+- **WHEN** an owner compares inspection options
+- **THEN** show one estimated cost per available option and identify model costs paid with a connected key
+- **AND** check reservations at start and explain any shortfall then
+
+#### Scenario: First incremental read
+
+- **WHEN** only full-read costs exist
+- **THEN** use the measured incremental schedule for changed evidence, dependency allowance and outstanding issues
+
+#### Scenario: Forced full read
+
+- **WHEN** three recent incremental successes precede a Full re-read
+- **THEN** use a comparable full-read estimate and show its separate cost before confirmation
+
+### Requirement: Forecasts reflect active cadence
+
+For scheduled work the system SHALL protect only platform costs from manual platform spend. Count remaining active slots in the UTC month by plan and kind. Track customer model limits separately. Exclude paused repositories and avoid counting an active reservation twice.
+
+#### Scenario: Weekly instead of monthly
+
+- **WHEN** a plan change leaves three weekly slots this month
+- **THEN** forecast three starts at their expected read modes
+
+#### Scenario: Push schedule
+
+- **WHEN** several deliveries merge into one eligible head
+- **THEN** reserve once for the pending head and respect the owner’s monthly limit

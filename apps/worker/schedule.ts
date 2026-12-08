@@ -8,6 +8,9 @@ import { runWithJobLease } from "@carlnotes/db/jobLease"
 import { shutdownTelemetry, startTelemetry } from "@carlnotes/models/telemetry"
 import { startDashboardSnapshotsWorkflow } from "@carlnotes/pipeline/dashboardWorkflowClient"
 import { reportFirecrawlCreditSpent } from "@carlnotes/pipeline/firecrawlCredit"
+import { refreshInspectionInventories } from "@carlnotes/pipeline/inspections/inspectionConnection"
+import { resumeProviderInspections } from "@carlnotes/pipeline/inspections/inspectionProviderRecovery"
+import { finishRepositoryRevocations } from "@carlnotes/pipeline/inspections/revokedRepositories"
 import { recoverPersonalSourcesWork } from "@carlnotes/pipeline/personalSources/work"
 import { screenPendingSources } from "@carlnotes/pipeline/screen"
 import { reapStaleScans } from "@carlnotes/pipeline/staleScans"
@@ -92,6 +95,10 @@ async function sweepScheduledTopics(signal: AbortSignal): Promise<TopicSweepSumm
 	await recoverPersonalSourcesWork(signal)
 
 	// start the scheduled Inspections, then delete the snapshots and checkpoint objects written 90 days ago
+	await finishRepositoryRevocations(signal)
+	await refreshInspectionInventories(signal)
+	await resumeProviderInspections(signal)
+	signal.throwIfAborted()
 	const inspectionSummary = await startScheduledInspections({ now: new Date(), signal })
 	const deletedInspectionObjectCount = await deleteExpiredInspectionObjects({ now: new Date(), signal })
 	console.log(

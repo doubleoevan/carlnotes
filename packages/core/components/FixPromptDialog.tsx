@@ -146,7 +146,7 @@ export function FixPromptPanel({
 }) {
 	// the Fix Prompt as the read returns it
 	const dialogState = useFixPrompt({ topicId, inspectionFindingId, initialState, requests })
-	const { Line, Row } = elements
+	const { Line } = elements
 	return (
 		<>
 			{/* the line while the Fix Prompt is read, the line if the read failed, or the Fix Prompt */}
@@ -161,8 +161,8 @@ export function FixPromptPanel({
 				/>
 			)}
 
-			{/* the popup's finding buttons at the bottom right */}
-			{findingActions && <Row end={findingActions} />}
+			{/* The feedback field uses the full width above the issue buttons. */}
+			{findingActions}
 		</>
 	)
 }

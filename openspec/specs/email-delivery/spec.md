@@ -336,21 +336,21 @@ email's word for modules. The third says that a scheduled Inspection was skipped
 #### Scenario: An archived repository's notice names the reason
 
 - **GIVEN** an Inspection whose pin finds the repository archived
-- **WHEN** the Topic Repository is paused with the reason `archived` and the Inspection ends `failed`
+- **WHEN** the Inspection Repository is paused with the reason `archived` and the Inspection ends `failed`
 - **THEN** the owner is sent a notice of the kind `inspection-notice` that says the repository was archived
 - **AND** no inspection email is sent for that Inspection
 
 #### Scenario: The sweep's commit read sends the same notice
 
 - **WHEN** the sweep's once-a-day commit read gets a not found for the repository, which is private or was deleted
-- **THEN** the Topic Repository is paused with the reason `unavailable`, and the owner's notice says that the
+- **THEN** the Inspection Repository is paused with the reason `unavailable`, and the owner's notice says that the
   repository "is private or was deleted"
 - **AND** no Inspection row is written
 
 #### Scenario: Picked modules over the limit ask the owner to pick again
 
 - **GIVEN** picked module paths that a later commit grew past the inspection size limit
-- **WHEN** the Topic Repository is paused with the reason `oversized`
+- **WHEN** the Inspection Repository is paused with the reason `oversized`
 - **THEN** the owner is sent a notice that says "The workspaces picked in acme/shop are now 41.2 MB, over the 40.0 MB
   size limit." and asks the owner to pick workspaces that fit
 
@@ -394,25 +394,25 @@ off, because it reports that the Topic's inspections have stopped or were skippe
 #### Scenario: An owner with the Topic's email off still gets a notice
 
 - **GIVEN** an owner who unsubscribed from the Topic through an inspection email's unsubscribe link
-- **WHEN** the Topic Repository is paused with the reason `unavailable`
+- **WHEN** the Inspection Repository is paused with the reason `unavailable`
 - **THEN** the owner is sent the notice
 
 ### Requirement: Each inspection notice is sent once for what it reports
 
-A pause SHALL send one notice when the Topic Repository's `paused_at` is set, and none while it stays paused. The
+A pause SHALL send one notice when the Inspection Repository's `paused_at` is set, and none while it stays paused. The
 budget notice SHALL be sent at most once for an inspection Topic in a UTC month, however many sweeps find that its
 scheduled Inspection cannot start, and `topic_repositories.budget_notice_sent_at` SHALL record that notice's month. A
 manual Inspection that is refused SHALL send no notice.
 
-#### Scenario: A paused Topic Repository sends one notice
+#### Scenario: A paused Inspection Repository sends one notice
 
-- **GIVEN** a Topic Repository paused with the reason `unavailable`, whose owner was sent the notice
+- **GIVEN** an Inspection Repository paused with the reason `unavailable`, whose owner was sent the notice
 - **WHEN** later sweeps find it still paused
 - **THEN** no further notice is sent
 
 #### Scenario: A pause that is set again sends its own notice
 
-- **GIVEN** a Topic Repository whose `archived` pause an editor's "Check again" cleared
+- **GIVEN** an Inspection Repository whose `archived` pause an editor's "Check again" cleared
 - **WHEN** a later commit read finds the repository archived again and sets `paused_at`
 - **THEN** the owner is sent one notice for the new pause
 
@@ -450,7 +450,7 @@ every call that is not an account email does, and never from the account emails'
 
 #### Scenario: An inspection notice takes a slot of the shared limit
 
-- **WHEN** a Topic Repository is paused and its notice is sent
+- **WHEN** an Inspection Repository is paused and its notice is sent
 - **THEN** the notice's provider call takes a slot of the shared limit, and no slot of the account emails' limit
 
 ### Requirement: Each inspection email's subject names the feature and the repository

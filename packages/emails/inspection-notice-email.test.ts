@@ -29,6 +29,17 @@ const NOTICES: InspectionNotice[] = [
 	{ noticeKind: "budgetSkipped" },
 ]
 
+test("provider pauses explain recovery without naming the repository, account or model", async () => {
+	for (const reason of ["access", "credit", "rate", "entitlement", "unconfirmed", "limit"] as const) {
+		const props = {
+			...toNoticeProps({ noticeKind: "providerPaused", reason }),
+			topicUrl: "https://carlnotes.example.com/topics/inspection",
+		}
+		const text = await renderInspectionNoticeEmailText(props)
+		expect(text).toContain("Carl saved your progress")
+		expect(text + toInspectionNoticeSubject(props)).not.toContain("acme/shop")
+	}
+})
 // the real fetch and env to put back after each test
 const realFetch = globalThis.fetch
 const restoreEnvSettings = saveEnvSettings(["RESEND_API_KEY", "RESEND_FROM_EMAIL"])

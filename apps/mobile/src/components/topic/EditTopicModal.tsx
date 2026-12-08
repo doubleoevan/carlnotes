@@ -167,9 +167,10 @@ export function EditTopicModal({
 					</View>
 				)}
 				<TagPicker tags={fields.tags} knownTags={knownTags} onTagsChange={fields.setTags} />
-				{/* an inspection Topic's monthly schedule, or a Topic's scan frequency, its time, and its day (weekly only) */}
+				{/* an inspection Topic's schedule, or a Topic's scan frequency, its time, and its day (weekly only) */}
 				{isInspection ? (
 					<InspectionScheduleField
+						cadence={topic?.inspectionRepository?.cadence}
 						scheduledTime={fields.scheduledTime}
 						scheduledDayOfWeek={fields.scheduledDayOfWeek}
 						onScheduledTimeChange={fields.setScheduledTime}
@@ -185,27 +186,11 @@ export function EditTopicModal({
 						topicFrequency={topic?.frequency}
 					/>
 				)}
-				<View className="flex-row flex-wrap gap-3">
-					{!isInspection && (
-						<View className="min-w-32 flex-1 gap-2">
-							<Text className="text-sm font-medium">Max findings</Text>
-							<ChoiceSelect
-								label="Max findings"
-								value={String(fields.maxTopicFindings)}
-								options={maxTopicFindingsOptions.map((value) => ({
-									value: String(value),
-									label: `Carl's top ${value}`,
-								}))}
-								onChange={(value) => fields.setMaxTopicFindings(Number(value))}
-							/>
-						</View>
-					)}
-					<VisibilitySelect
-						className="min-w-32 flex-1"
-						visibility={fields.visibility}
-						onChange={fields.setVisibility}
-					/>
-				</View>
+				<TopicVisibilityFields
+					fields={fields}
+					isInspection={isInspection}
+					isVisibilityLocked={topic?.inspectionRepository?.isVisibilityLocked}
+				/>
 				{fields.visibility !== "private" && (
 					<TopicSharingFields
 						teamField={topicTeam}
@@ -312,6 +297,40 @@ export function EditTopicModal({
 				</View>
 			</View>
 		</Sheet>
+	)
+}
+
+// A private repository cannot be shared, even when the editor opened from a share action.
+function TopicVisibilityFields({
+	fields,
+	isInspection,
+	isVisibilityLocked,
+}: {
+	fields: ReturnType<typeof useTopicFields<TopicAttachmentFile>>
+	isInspection: boolean
+	isVisibilityLocked?: boolean
+}) {
+	if (isVisibilityLocked) {
+		return null
+	}
+	return (
+		<View className="flex-row flex-wrap gap-3">
+			{!isInspection && (
+				<View className="min-w-32 flex-1 gap-2">
+					<Text className="text-sm font-medium">Max findings</Text>
+					<ChoiceSelect
+						label="Max findings"
+						value={String(fields.maxTopicFindings)}
+						options={maxTopicFindingsOptions.map((value) => ({
+							value: String(value),
+							label: `Carl's top ${value}`,
+						}))}
+						onChange={(value) => fields.setMaxTopicFindings(Number(value))}
+					/>
+				</View>
+			)}
+			<VisibilitySelect className="min-w-32 flex-1" visibility={fields.visibility} onChange={fields.setVisibility} />
+		</View>
 	)
 }
 

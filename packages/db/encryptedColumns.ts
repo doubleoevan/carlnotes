@@ -22,12 +22,18 @@ import {
 } from "./schema/chat"
 import { toCiphertextCheckSql, toJsonCiphertextCheckSql } from "./schema/columns"
 import {
+	githubRepositoryGrants,
+	inspectionConnectionEvents,
+	inspectionConnections,
 	inspectionFieldNoteFeedback,
 	inspectionFieldNotes,
 	inspectionFindingEvents,
 	inspectionFindingRatings,
 	inspectionFindings,
+	inspectionRepositories,
 	inspections,
+	repositoryTakeawayFeedback,
+	repositoryTakeaways,
 } from "./schema/inspections"
 import {
 	findingPersonalAnnotations,
@@ -57,7 +63,22 @@ type CheckDefinition = { tableName: string; checkName: string; checkSql: string 
  */
 export const ENCRYPTED_TYPE_COLUMNS: PgColumn[] = [
 	// an inspection's commit subject and its findings' text
+	inspectionConnections.credential,
+	inspectionConnections.inventory,
+	inspectionConnections.selectedModel,
+	inspectionConnectionEvents.modelId,
+	inspections.providerModelId,
+	githubRepositoryGrants.fullName,
+	repositoryTakeaways.evidence,
+	repositoryTakeawayFeedback.note,
 	inspections.commitSubject,
+	inspections.readEvidence,
+	inspectionRepositories.readBaseline,
+	inspectionRepositories.privateRepository,
+	inspectionRepositories.privateModulePaths,
+	inspections.privateModulePaths,
+	inspectionFindings.fixGuidance,
+	inspectionFindings.evidenceDigest,
 	inspectionFindings.filePath,
 	inspectionFindings.symbolName,
 	inspectionFindings.mechanism,
@@ -74,6 +95,8 @@ export const ENCRYPTED_TYPE_COLUMNS: PgColumn[] = [
 
 	// a podcast episode's script, visuals, and image prompt, its chapters' titles and links, and its film's image prompt
 	podcastEpisodes.inspectionVisuals,
+	podcastEpisodes.privateInspectionTitle,
+	podcastEpisodes.privateInspectionDescription,
 	podcastEpisodes.imagePrompt,
 	podcastEpisodes.script,
 	podcastEpisodeChapters.title,

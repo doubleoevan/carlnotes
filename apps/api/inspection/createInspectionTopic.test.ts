@@ -1,6 +1,6 @@
 // the preview and the create of an inspection Topic through their routes: a visitor and a user without the plan send
 // no request to GitHub, the preview measures and writes nothing, each refusal is named and writes nothing, and the
-// create writes the Topic, its Topic Repository, and its first Inspection, then starts it
+// create writes the Topic, its Inspection Repository, and its first Inspection, then starts it
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
 import * as authorization from "@carlnotes/db/authorization"
 import { restoreConnectionPool, type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
@@ -127,7 +127,7 @@ async function postInspectionTopic(
 	return [response.status, await response.json()]
 }
 
-// whether a query wrote a Topic, a Topic Repository, or an Inspection
+// whether a query wrote a Topic, an Inspection Repository, or an Inspection
 function hasWrittenInspectionTopic(): boolean {
 	const writtenTables = ['insert into "topics"', 'insert into "topic_repositories"', 'insert into "inspections"']
 	return sentQueries.some((sentQuery) => writtenTables.some((writtenTable) => sentQuery.text.startsWith(writtenTable)))
@@ -159,7 +159,7 @@ test("a visitor, a user without the plan, and a url not on GitHub send no reques
 })
 
 test("a preview returns the repository, its modules, and the estimate of what is picked, and writes nothing", async () => {
-	// the whole repository: 14,800,000 bytes, about $181.60, with the repository's name as the title
+	// the whole repository: 14,800,000 bytes, about $186.60, with the repository's name as the title
 	const shopModules = [
 		{ path: "apps/api", inspectableBytes: 3_000_000 },
 		{ path: "apps/web", inspectableBytes: 11_800_000 },
@@ -170,9 +170,11 @@ test("a preview returns the repository, its modules, and the estimate of what is
 			githubOwner: "acme",
 			githubName: "shop",
 			topicName: "Shop Performance",
+			commitSha: "abc1234",
+			cadence: "monthly",
 			modules: shopModules,
 			inspectableBytes: 14_800_000,
-			estimateCents: 18160,
+			estimateCents: 18660,
 		},
 	])
 
@@ -182,20 +184,29 @@ test("a preview returns the repository, its modules, and the estimate of what is
 	expect(beanMarketPreview).toMatchObject({ topicName: "Bean Market V2 Performance" })
 	repository = SHOP_REPOSITORY
 
-	// apps/api alone: 3,000,000 bytes, about $40.00
+	// apps/api alone: 3,000,000 bytes, about $45.00
 	const [, apiPreview] = await postInspectionTopic("/inspection-topics/preview", { modulePaths: ["apps/api"] })
-	expect(apiPreview).toMatchObject({ inspectableBytes: 3_000_000, estimateCents: 4000 })
+	expect(apiPreview).toMatchObject({ inspectableBytes: 3_000_000, estimateCents: 4500 })
 
 	// the start gate saw that estimate as a creation's, and nothing was written, reserved, or started
 	expect(startCheckSpy).toHaveBeenLastCalledWith({
 		ownerId: userId,
 		trigger: "creation",
 		inspectionKind: "performance",
-		estimateCents: 4000,
+		estimateCents: 4500,
 		isRepositoryPaused: false,
 	})
 	expect(hasWrittenInspectionTopic()).toBe(false)
 	expect(reserveSpy).not.toHaveBeenCalled()
+})
+
+test("a changed commit or estimate requires a fresh preview before writes or reservations", async () => {
+	// Reject either change independently, including a cheaper estimate on the same commit.
+	for (const payload of [{ expectedCommitSha: "abc9876" }, { expectedEstimateCents: 18661 }]) {
+		expect((await postInspectionTopic("/inspection-topics", payload))[0]).toBe(503)
+		expect(hasWrittenInspectionTopic()).toBe(false)
+		expect(reserveSpy).not.toHaveBeenCalled()
+	}
 })
 
 test("each refusal is named with its status, the preview refuses what the create refuses, and nothing is written", async () => {
@@ -315,7 +326,7 @@ test("a create with a title and tags writes them in place of the default title",
 	expect(topicInsert?.values).not.toContain("Shop Performance")
 })
 
-test("a create writes the Topic, its Topic Repository, and its first Inspection together, then starts it", async () => {
+test("a create writes the Topic, its Inspection Repository, and its first Inspection together, then starts it", async () => {
 	// the create, with the picked paths out of order and repeated
 	const [status, body] = await postInspectionTopic("/inspection-topics", {
 		modulePaths: ["apps/web", "apps/api", "apps/web"],
@@ -330,7 +341,7 @@ test("a create writes the Topic, its Topic Repository, and its first Inspection 
 		"A Performance inspection of the GitHub repository acme/shop. The repository describes itself as: A shop",
 	)
 
-	// the Topic Repository with the sorted module paths and their measured size
+	// the Inspection Repository with the sorted module paths and their measured size
 	const repositoryInsert = sentQueries.find((sentQuery) =>
 		sentQuery.text.startsWith('insert into "topic_repositories"'),
 	)
@@ -345,7 +356,7 @@ test("a create writes the Topic, its Topic Repository, and its first Inspection 
 		topicId: (body as { topicId: string }).topicId,
 		ownerId: userId,
 		inspectionKind: "performance",
-		estimateCents: 18160,
+		estimateCents: 18660,
 	})
 
 	// no Source and no Scan

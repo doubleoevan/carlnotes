@@ -6,7 +6,7 @@ import { PLAN_MANAGEMENT_LABELS } from "@carlnotes/core/lib/storefrontPurchaseRu
 import { usePurchaseOffers } from "@carlnotes/core/stores/purchaseOffersStore"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { router } from "expo-router"
-import { Columns3Cog, Settings } from "lucide-react-native"
+import { Plus, Settings } from "lucide-react-native"
 import { View } from "react-native"
 import { Button } from "@/components/primitives/button"
 import { Icon } from "@/components/primitives/icon"
@@ -52,7 +52,7 @@ export function PlanButton({ billing }: { billing: BillingState }) {
 			accessibilityLabel={label}
 			onPress={() => (storeProvider ? void openPlanManagement(storeProvider) : router.push(PLANS_PATH))}
 		>
-			<Icon as={storeProvider ? Settings : Columns3Cog} className="size-4" />
+			<Icon as={storeProvider ? Settings : Plus} className="size-4" />
 			<Text>{label}</Text>
 		</Button>
 	)

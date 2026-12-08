@@ -5,7 +5,7 @@ import { TopicPersonalSourcesSectionStory } from "@carlnotes/core/components/Top
 import { INSPECTION_STORY_TOPIC_FIELDS } from "@carlnotes/core/lib/inspectionTopicPageStories"
 import { PODCAST_STORY_EPISODE, PODCAST_STORY_FILM_EPISODE } from "@carlnotes/core/lib/podcastEpisodeStories"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
-import { expect, mocked, screen, waitFor } from "storybook/test"
+import { expect, mocked, screen } from "storybook/test"
 import { Button } from "@/components/primitives/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/primitives/popover"
 import { POPOVER_PANEL_CLASS } from "@/lib/styleClasses"
@@ -47,9 +47,10 @@ export const WithFilm: Story = {
 export const InspectionTopic: Story = {
 	render: () => <InfoStory isClosed isInspection />,
 	play: async () => {
-		// the visibility row shows, and the prompt's and the Sources' rows do not
-		const visibilityLabel = await screen.findByText("Visibility")
-		await waitFor(() => expect(visibilityLabel).toBeVisible())
+		// The popup keeps the repository and leaves visibility and spend on the Clipboard.
+		await expect(await screen.findByText("roastery-labs/bean-market")).toBeVisible()
+		await expect(screen.queryByText("Visibility")).toBeNull()
+		await expect(screen.queryByText("Cost this month")).toBeNull()
 		await expect(screen.queryByText("Carl's Prompt")).toBeNull()
 		await expect(screen.queryByText("Sources")).toBeNull()
 	},
@@ -77,7 +78,12 @@ function InfoStory({
 		findings: [],
 		scanSummary: null,
 		latestPodcastEpisode,
-		...(isInspection ? INSPECTION_STORY_TOPIC_FIELDS : {}),
+		...(isInspection
+			? {
+					...INSPECTION_STORY_TOPIC_FIELDS,
+					owner: { userId: "user-1", username: "CoffeeReader", avatarSource: "generated", avatarVersion: null },
+				}
+			: {}),
 	})
 	const personalSources = (
 		<TopicPersonalSourcesSectionStory

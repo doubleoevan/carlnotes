@@ -1,11 +1,12 @@
-// an Inspection's pin: each pause reason pauses the Topic Repository, releases the reservation, and fails the
+// an Inspection's pin: each pause reason pauses the Inspection Repository, releases the reservation, and fails the
 // Inspection with nothing spent, a renamed repository stores its new owner and name, and a pin tried again keeps the
-// commit already on the row. the database is a stubbed pool over one Inspection and its Topic Repository
+// commit already on the row. the database is a stubbed pool over one Inspection and its Inspection Repository
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
 import type { InspectionPauseReason } from "@carlnotes/contracts/inspections"
 import { restoreConnectionPool, type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import * as statusReadCaches from "@carlnotes/db/statusReadCaches"
 import * as spendReservations from "@carlnotes/models/spendReservations"
+import * as inspectionRepositoryPause from "./inspectionRepositoryPause"
 import { pinInspectionCommit } from "./pinInspectionCommit"
 import {
 	type RepositoryMetadata,
@@ -14,7 +15,6 @@ import {
 	type RepositoryTreeEntry,
 } from "./repositoryReader"
 import { SHOP_REPOSITORY, toFolderFiles } from "./repositoryReaderTestFixtures"
-import * as topicRepositoryPause from "./topicRepositoryPause"
 
 // the repository and tree the reader returns, the commit already on the row, and the queries the pool was sent
 let repository: RepositoryMetadata | RepositoryReadError
@@ -24,7 +24,7 @@ let sentQueries: SentQuery[]
 let isRepositoryRead: boolean
 
 // the spies each test reads
-let pauseSpy: ReturnType<typeof spyOn<typeof topicRepositoryPause, "pauseTopicRepository">>
+let pauseSpy: ReturnType<typeof spyOn<typeof inspectionRepositoryPause, "pauseInspectionRepository">>
 let releaseSpy: ReturnType<typeof spyOn<typeof spendReservations, "releaseUserSpendReservation">>
 
 // a reader of the test's repository at the commit def5678, whose root names its workspace members
@@ -45,16 +45,16 @@ function toFakeReader(): RepositoryReader {
 	return fakeReader as unknown as RepositoryReader
 }
 
-// an Inspection with no commit of a Topic Repository that picks the whole repository
+// an Inspection with no commit of an Inspection Repository that picks the whole repository
 beforeEach(() => {
 	repository = SHOP_REPOSITORY
 	tree = [...toFolderFiles("apps/api", 3_000_000), ...toFolderFiles("apps/web", 11_800_000)]
 	storedCommitSha = null
 	isRepositoryRead = false
 	sentQueries = stubConnectionPool(({ text }) => {
-		// the Inspection and its Topic Repository
+		// the Inspection and its Inspection Repository
 		if (text.startsWith('select "topic_repositories"."topic_id"')) {
-			return [["topic-1", "owner-1", storedCommitSha, null, 42, "acme", "shop", null]]
+			return [["topic-1", "owner-1", storedCommitSha, null, null, 42, "acme", "shop", null]]
 		}
 
 		// the pin's write of the row, which stores a commit only on a row with none
@@ -65,7 +65,7 @@ beforeEach(() => {
 	})
 
 	// the pause, the release, and the status read
-	pauseSpy = spyOn(topicRepositoryPause, "pauseTopicRepository").mockResolvedValue(true)
+	pauseSpy = spyOn(inspectionRepositoryPause, "pauseInspectionRepository").mockResolvedValue(true)
 	releaseSpy = spyOn(spendReservations, "releaseUserSpendReservation").mockResolvedValue(undefined)
 	spyOn(statusReadCaches, "clearStatusReads").mockResolvedValue(undefined)
 })
@@ -90,14 +90,14 @@ test("a pin stores the commit, the measured size, and the repository as read on 
 		modulePaths: null,
 	})
 
-	// the measured size on the Topic Repository and on the row, and nothing paused
+	// the measured size on the Inspection Repository and on the row, and nothing paused
 	const [repositoryWrite] = toTableWrites("topic_repositories")
 	expect(repositoryWrite?.values).toContain(14_800_000)
 	expect(toTableWrites("inspections")[0]?.values).toContain("def5678")
 	expect(pauseSpy).not.toHaveBeenCalled()
 })
 
-test("each pause reason pauses the Topic Repository, releases the reservation, and fails the Inspection", async () => {
+test("each pause reason pauses the Inspection Repository, releases the reservation, and fails the Inspection", async () => {
 	// a deleted or private repository, an archived one, picked modules over the limit, and a tree over 1 GB
 	const pausedCases: [() => void, InspectionPauseReason][] = [
 		[() => (repository = new RepositoryReadError("notFound", "not found")), "unavailable"],
@@ -125,7 +125,7 @@ test("each pause reason pauses the Topic Repository, releases the reservation, a
 	}
 })
 
-test("a renamed repository stores its new owner and name on the Topic Repository and the row", async () => {
+test("a renamed repository stores its new owner and name on the Inspection Repository and the row", async () => {
 	repository = { ...SHOP_REPOSITORY, githubOwner: "acme-co", githubName: "storefront" }
 	const pinResult = await pinInspectionCommit({ inspectionId: "inspection-1", reader: toFakeReader() })
 	expect(pinResult).toMatchObject({ repository: { githubOwner: "acme-co", githubName: "storefront" } })

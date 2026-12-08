@@ -20,9 +20,9 @@ import {
 	type InspectionFinding,
 	type InspectionFindingCounts,
 	type InspectionFindingStatus,
+	type InspectionRepositoryLineData,
 	MODULE_SYMBOL_NAME,
 	ROOT_MODULE_PATH,
-	type TopicRepositoryLine,
 	toInspectionFindingCountsText,
 	toShownLines,
 } from "@carlnotes/contracts/inspections"
@@ -154,8 +154,8 @@ export function toTopicOwnerLabel(topic: Pick<TopicResponse, "inspectionKind">):
 /**
  * Returns an inspection Topic's repository line if its read holds one. A feed's Topic holds none.
  */
-export function toTopicRepositoryLine(topic: TopicDetails | TopicResponse): TopicRepositoryLine | null {
-	return "topicRepository" in topic ? (topic.topicRepository ?? null) : null
+export function toInspectionRepositoryLine(topic: TopicDetails | TopicResponse): InspectionRepositoryLineData | null {
+	return "inspectionRepository" in topic ? (topic.inspectionRepository ?? null) : null
 }
 
 /**
@@ -171,7 +171,7 @@ export function toTopicInfoTitle(topic: Pick<TopicResponse, "inspectionKind"> | 
 
 /**
  * The Clipboard card's copy: its title, which takes the place of the Topic roast and Artisanal Blend cards on an
- * inspection Topic's page, and the line of a Topic Repository whose Inspections read the whole repository.
+ * inspection Topic's page, and the line of an Inspection Repository whose Inspections read the whole repository.
  */
 export const INSPECTION_CLIPBOARD_COPY = { title: "Clipboard", wholeRepositoryLine: "Whole repository" } as const
 
@@ -182,14 +182,14 @@ export const INSPECTION_CLIPBOARD_COPY = { title: "Clipboard", wholeRepositoryLi
  * module paths, or no repository line, has no section.
  */
 export function toClipboardWorkspaces(
-	topicRepository: Pick<TopicRepositoryLine, "modulePaths" | "moduleCount"> | null | undefined,
+	inspectionRepository: Pick<InspectionRepositoryLineData, "modulePaths" | "moduleCount"> | null | undefined,
 ): { label: string; paths: string[] } | null {
-	if (topicRepository?.modulePaths === undefined) {
+	if (inspectionRepository?.modulePaths === undefined) {
 		return null
 	}
 	// a pick of none reads the whole repository
-	const paths = topicRepository.modulePaths ?? []
-	const { moduleCount } = topicRepository
+	const paths = inspectionRepository.modulePaths ?? []
+	const { moduleCount } = inspectionRepository
 	if (moduleCount === null || moduleCount === undefined) {
 		return { label: paths.length > 0 ? `Workspaces · ${paths.length}` : "Workspaces", paths }
 	}
@@ -201,18 +201,47 @@ export function toClipboardWorkspaces(
  * podcast episode's page counts its own workspaces. An api older than the field keeps the Topic's.
  */
 export function toPodcastEpisodeRepositoryLine(
-	topicRepository: TopicRepositoryLine,
+	inspectionRepository: InspectionRepositoryLineData,
 	podcastEpisode: Pick<PodcastEpisode, "inspectionModulePaths">,
-): TopicRepositoryLine {
+): InspectionRepositoryLineData {
 	const { inspectionModulePaths } = podcastEpisode
 	return inspectionModulePaths === undefined
-		? topicRepository
-		: { ...topicRepository, modulePaths: inspectionModulePaths }
+		? inspectionRepository
+		: { ...inspectionRepository, modulePaths: inspectionModulePaths }
 }
 
 // a commit as a link shows it: its SHA at 7 characters, its url on GitHub, and the first line of its message, which the
 // web shows as a tooltip, null if GitHub did not return it
 export type RepositoryCommit = { label: string; url: string; subject: string | null }
+
+// Each explanation describes a decision already made by the server.
+const READ_REASON: Record<string, string> = {
+	owner: "You asked Carl to read the full selection again.",
+	selection: "The selected workspaces changed.",
+	baseline: "Carl couldn’t verify the last inspection against this commit.",
+	model: "The inspection model changed.",
+	age: "The last full read was at least 90 days ago.",
+	change: "More than 30% of the selection changed.",
+	coverage: "Following this change requires a wider read.",
+}
+
+export function inspectionReadReason(reasons?: string[] | null): string | undefined {
+	return reasons?.map((key) => (Object.hasOwn(READ_REASON, key) ? READ_REASON[key] : undefined)).find(Boolean)
+}
+export function toInspectionReadLabel(read: {
+	readMode?: "full" | "incremental"
+	readReasons?: string[] | null
+	baseCommitSha?: string | null
+}): string {
+	const mode =
+		read.readMode === "incremental"
+			? read.baseCommitSha
+				? `Incremental read from ${read.baseCommitSha.slice(0, 7)}`
+				: "Incremental read"
+			: "Full read"
+	const reason = inspectionReadReason(read.readReasons)
+	return reason ? `${mode} · ${reason}` : mode
+}
 
 /**
  * Returns the repository line's parts: the repository's name, its GitHub url, the url of its files at the commit of its
@@ -224,7 +253,7 @@ export function toRepositoryLineParts({
 	githubName,
 	commitSha,
 	commitSubject,
-}: Pick<TopicRepositoryLine, "githubOwner" | "githubName" | "commitSha" | "commitSubject">): {
+}: Pick<InspectionRepositoryLineData, "githubOwner" | "githubName" | "commitSha" | "commitSubject">): {
 	repositoryName: string
 	repositoryUrl: string
 	treeUrl: string
@@ -244,7 +273,9 @@ export function toRepositoryLineParts({
  * and the workspace's folder for any other.
  */
 export function toWorkspaceUrl(treeUrl: string, modulePath: string): string {
-	return modulePath === ROOT_MODULE_PATH ? treeUrl : `${treeUrl}/${modulePath}`
+	return modulePath === ROOT_MODULE_PATH
+		? treeUrl
+		: `${treeUrl}/${modulePath.split("/").map(encodeURIComponent).join("/")}`
 }
 
 // a GitHub permalink's owner and repository name, before its blob path

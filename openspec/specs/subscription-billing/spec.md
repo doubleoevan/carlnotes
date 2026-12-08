@@ -181,36 +181,20 @@ the Customer Portal for a Stripe subscription, and the store's subscription mana
 - **THEN** both apps show the failed-payment notice, and its Update opens the store's subscription management page
 
 ### Requirement: Plan keys are free, plus, premium, and enterprise end to end
-The Stripe products and prices and the gate SHALL use one spelling of the plan keys, `free`, `plus`, `premium`, and
-`enterprise`, reconciling the provisional Starter/Pro names so a single value reaches the Stripe product metadata, the
-`plan` enum, and the gate. A checkout for the Enterprise plan SHALL write `enterprise` in the
-checkout request, the subscription's metadata, `billing_subscriptions.plan`, and `users.plan`, and no second key SHALL
-name the plan.
+Use the same plan keys in checkout, the plan enum and entitlements. Map each subscription from configured price IDs alone. Product names and metadata SHALL NOT determine tier, interval or payer. A missing or ambiguous setting SHALL log a warning and disable the affected checkout while leaving the plans page available.
 
 #### Scenario: A Stripe price maps to a plan enum value
 - **WHEN** a Stripe price is resolved to a plan
-- **THEN** it maps to exactly one of `free`, `plus`, `premium`, `enterprise`, matching the `plan` enum
+- **THEN** it maps to exactly one of `free`, `plus`, `premium`, `enterprise`, `enterpriseGrowth`, `enterpriseScale`, matching the `plan` enum
 
 #### Scenario: The Enterprise plan has one key
 - **WHEN** a user buys the Enterprise plan
-- **THEN** the subscription's metadata, the `billing_subscriptions` row, `users.plan`, and the gate all read
+- **THEN** the `billing_subscriptions` row, `users.plan`, and the gate all read
   `enterprise`
 
 ### Requirement: A plan card describes its limits in scans, beside its coffee fund
 
-Each pricing card SHALL describe its plan in the units a reader can reason about. The free, plus, and premium cards'
-limits SHALL read in Topics and scans, and the Enterprise card SHALL read in its own lines, which the requirement
-"The Enterprise card lists its own eight lines" gives. Each card's only dollar figure outside the price SHALL be the
-coffee fund, the plan's monthly budget.
-
-The free, plus, and premium cards SHALL each list, in this order among their lines: how many Topics the plan allows,
-how many of them run on a daily schedule, how many manual scans a day, the coffee fund, an approximate monthly scan
-total, and the plan's podcast line. The podcast line SHALL read "Short podcast for latest brew only" on the free plan
-and "Full podcasts for every brew" on the plus and premium plans.
-
-The monthly scan total SHALL be stated as approximate, since it depends on how the user schedules their Topics. It SHALL
-be derived from the plan's monthly budget and the average cost of one scan, rounded up to the next ten. The Enterprise
-card SHALL show no monthly scan total.
+Free, Plus and Premium cards SHALL list Topics, daily Topics, manual scans per day, monthly coffee fund, approximate monthly scans and podcast access in order. Divide the budget by average scan cost and round up to tens. Free says “Short podcast for latest brew only”. Plus and Premium say “Full podcasts for every brew”. Each Enterprise tier lists inspections and both prices, with its monthly coffee fund last and no scan total.
 
 #### Scenario: A card reads in scans
 
@@ -233,7 +217,7 @@ card SHALL show no monthly scan total.
 #### Scenario: The Enterprise card reads in its own lines
 
 - **WHEN** the Enterprise card renders at the monthly interval
-- **THEN** its only dollar figure outside the price is in the line "$250 coffee fund a month", and it shows no
+- **THEN** it shows standard and own-key prices without an
   approximate monthly scan total and no "Full podcasts for every brew" line
 
 ### Requirement: The yearly toggle marks the limits it raises
@@ -432,11 +416,7 @@ is replaced: at the monthly reset, a plan change, or a budget override.
 
 ### Requirement: Monthly spend is the sum of scan, chat, podcast episode, and Inspection spend
 
-Monthly spend SHALL be the sum of a user's recorded Scan, chat turn, Podcast Episode, and Inspection cost for this UTC
-month. Every check SHALL read it: the manual-scan gate, the chat and voice gates, the account meter, the podcast episode
-budget check, the Inspection's start gate, and the manual Inspections cutoff. An Inspection's cost SHALL stay after its
-Topic is deleted, and its podcast episode and topic video SHALL count once as Podcast Episode cost. Voice spend SHALL be
-chat turn cost.
+The account meter and all manual scan, chat, voice, Podcast Episode and Inspection gates and cutoffs SHALL use recorded platform spend for the UTC month. Sum Scans, chat turns including voice, Podcast Episodes and Inspections. Exclude customer-paid model charges. Count an inspection’s podcast and video once under Podcast Episodes. Retain inspection costs after Topic deletion.
 
 #### Scenario: Chat spend counts toward the monthly budget
 
@@ -596,7 +576,7 @@ budget change together. The row SHALL have no period end. Each admin plan change
 
 ### Requirement: The Enterprise plan costs $299 a month with a $250 monthly budget
 
-The plans catalog SHALL price the `enterprise` plan at 29900 cents a month and 299000 cents a year, ten times the
+These amounts apply to standard Enterprise until any budget change is approved. The plans catalog SHALL price the `enterprise` plan at 29900 cents a month and 299000 cents a year, ten times the
 monthly price. Its monthly budget SHALL be 25000 cents, one monthly budget that the user's Scans, chat, podcast
 episodes, and Inspections all spend. The plans page, the Plans and limits docs page, and the homepage's structured data
 SHALL show the catalog's price.
@@ -624,7 +604,7 @@ SHALL show the catalog's price.
 
 ### Requirement: The Enterprise plan ranks above premium and holds at least premium's limits
 
-The `enterprise` plan SHALL have the `rank` 3, the highest in the catalog and one above `premium`'s 2. Each of its
+The `enterprise` plan SHALL have the `rank` 3, one above `premium`'s 2. Each of its
 limits SHALL be at least premium's: it SHALL hold premium's Scan, team, invite, image, and Topic Post limits at both
 billing intervals, with `canEmailCarl` and `canUseAiAgentApiKeys` on. Its cutoff shares are the ones that the
 `monthly-budget-cutoffs` requirement "Each plan stops kinds of spend at shares of the monthly budget" states.
@@ -660,7 +640,7 @@ billing intervals, with `canEmailCarl` and `canUseAiAgentApiKeys` on. Its cutoff
 ### Requirement: The catalog holds each plan's repository limit
 
 The plans catalog SHALL hold a `repositoryLimit` for each plan, the number of distinct repositories the user's
-inspection Topics may inspect. It SHALL be 1 on `enterprise` and 0 on `free`, `plus`, and `premium`.
+inspection Topics may inspect. It SHALL be 1 on `enterprise`, 3 on `enterpriseGrowth`, 10 on `enterpriseScale` and 0 on `free`, `plus`, and `premium`.
 
 #### Scenario: The Enterprise plan allows one repository
 
@@ -674,10 +654,9 @@ inspection Topics may inspect. It SHALL be 1 on `enterprise` and 0 on `free`, `p
 
 ### Requirement: Stripe sells the Enterprise plan from two configured prices
 
-Checkout SHALL charge the Stripe Price that `STRIPE_PRICE_ENTERPRISE_MONTHLY` names for a monthly Enterprise
+This price pair covers standard Enterprise. Checkout SHALL charge the Stripe Price that `STRIPE_PRICE_ENTERPRISE_MONTHLY` names for a monthly Enterprise
 subscription and the one that `STRIPE_PRICE_ENTERPRISE_YEARLY` names for a yearly one. The checkout request SHALL
-accept every plan that Stripe sells, derived from the catalog, and SHALL reject `free`. The Checkout Session SHALL
-stamp `enterprise` as the plan in the subscription's metadata.
+accept every plan that Stripe sells, derived from the catalog, and SHALL reject `free`. The webhook SHALL derive Enterprise from the configured price ID.
 
 #### Scenario: A free user buys the Enterprise plan on the web
 
@@ -799,37 +778,6 @@ the plan's key.
 - **WHEN** the free, plus, and premium cards render
 - **THEN** their titles read "Free", "Plus", and "Premium"
 
-### Requirement: The Enterprise card lists its own eight lines
-
-The Enterprise card SHALL have the title "Enterprise" and, right under it, the tagline "Carl reads your code." It SHALL
-list eight lines in this order: "Everything in Premium", "1 repo for Health Code Inspections", "Performance
-inspections", "Monthly Performance inspections", "Full podcast and film for every inspection", "Fix prompts for your
-coding agent", "Unlimited team members", and the monthly budget line. It SHALL list no other line of the free, plus, and
-premium cards.
-
-#### Scenario: The card reads its eight lines in order
-
-- **WHEN** the Enterprise card renders
-- **THEN** under the tagline "Carl reads your code." it lists, in this order, "Everything in Premium", "1 repo for
-  Health Code Inspections", "Performance inspections", "Monthly Performance inspections", "Full podcast and film for
-  every inspection", "Fix prompts for your coding agent", "Unlimited team members", and "$250 coffee fund a month"
-
-#### Scenario: The card has no approximate monthly Scan total
-
-- **WHEN** the Enterprise card renders
-- **THEN** it lists no Topic count, no daily Topic or manual Scan limit, and no "About N Brews a month" line
-
-#### Scenario: The card lists none of the other cards' own lines
-
-- **WHEN** the Enterprise card renders
-- **THEN** it lists no "Send AI chats to Carl to read for your topics" line, no "Send emails to Carl to read for your
-  topics" line, no "Full podcasts for every brew" line, no image regenerations line, and no Comments line
-
-#### Scenario: The yearly toggle marks no line on the card
-
-- **WHEN** a reader switches the toggle to yearly
-- **THEN** the Enterprise card shows the yearly price and the same eight lines, and none is marked as raised
-
 ### Requirement: The Enterprise card's monthly budget line is built from the catalog
 
 The Enterprise card's last line SHALL be built from the plan's `monthlyBudgetCents`, in the same words as the other
@@ -862,50 +810,115 @@ inspection lines, SHALL change no other card.
 - **WHEN** the Enterprise plan's list changes its "Performance inspections" line
 - **THEN** the free, plus, and premium cards list what they listed before
 
-### Requirement: The Enterprise card is the fourth card, after Premium
+### Requirement: Enterprise tiers inherit Premium and differ by repositories and cadence
 
-The plans page SHALL show the Enterprise card after the Premium card, from the shared `PlanCard` on web and mobile.
-On the web the four cards SHALL share one row of four columns from the `lg` breakpoint up, so a desktop shows them
-in one row. From the `sm` breakpoint up to `lg` they SHALL lay out in two columns, and under `sm` in one. In the
-mobile app the cards SHALL stack with the Enterprise card last.
+Enterprise, Enterprise Growth and Enterprise Scale SHALL rank 3, 4 and 5 and include every built inspection kind. Count distinct active GitHub IDs across kinds. Use Performance, Security and Tech Stack in copy. The future Security and upgrades kinds SHALL remain disabled until built.
 
-#### Scenario: A desktop shows four cards in one row
+#### Scenario: Enterprise
 
-- **WHEN** a visitor opens the plans page in a window 1280 pixels wide
-- **THEN** the Free, Plus, Premium, and Enterprise cards share one row in that order
+- **WHEN** the owner has one active repository
+- **THEN** allow multiple kinds for it, with monthly Performance and Security and weekly Tech Stack
 
-#### Scenario: A tablet shows two columns
+#### Scenario: Growth
 
-- **WHEN** a visitor opens the plans page in a window 768 pixels wide
-- **THEN** the cards lay out in two columns and two rows with the Enterprise card last
+- **WHEN** an owner buys Growth
+- **THEN** allow three repositories and weekly cadence for all kinds
 
-#### Scenario: A phone shows one column
+#### Scenario: Scale
 
-- **WHEN** a visitor opens the plans page in a window 375 pixels wide
-- **THEN** the four cards stack in one column with the Enterprise card last
+- **WHEN** an owner buys Scale
+- **THEN** allow ten repositories, weekly Performance and Tech Stack, and Security on default-branch pushes with weekly URL fallback
 
-#### Scenario: The app shows the card last
+### Requirement: Changing tier or payer preserves work
 
-- **WHEN** a user opens Plans in the mobile app
-- **THEN** the Enterprise card renders after the Premium card from the same shared `PlanCard`
+Changing tier, interval or payer SHALL preserve Topics, inspections, fixes, media, repository memories and corrections. Owners SHALL choose active repositories before a downgrade below current usage.
 
-### Requirement: The Enterprise card's note opens the support email
+#### Scenario: Downgrade
 
-The Enterprise card SHALL show the note "More repos? Let's talk." above its button, on web and mobile, as a link to the
-support email address, `SUPPORT_MAILTO_HREF`. No other card SHALL show a note. The note SHALL NOT be a purchase label
-in `PURCHASE_COPY`, so the purchase path guard does not read it as a purchase.
+- **WHEN** a Growth account with three repositories chooses Enterprise
+- **THEN** ask which stays active, pause all kinds on the other two and delete nothing
 
-#### Scenario: The note opens an email to support
+#### Scenario: External change
 
-- **WHEN** a reader presses "More repos? Let's talk." on the Enterprise card
-- **THEN** their mail app opens a new message to the support email address
+- **WHEN** a subscription webhook reduces capacity before selection
+- **THEN** block excess starts until the owner chooses
 
-#### Scenario: The other cards show no note
+#### Scenario: Upgrade or payer change
 
-- **WHEN** the free, plus, and premium cards render
-- **THEN** none shows a note
+- **WHEN** the owner changes standard to own-key or upgrades
+- **THEN** preserve existing data, validate billing and access and do not start paid work automatically
 
-#### Scenario: The note passes the purchase path guard
+### Requirement: Launch prices and measured margins
 
-- **WHEN** preflight checks the mobile app's purchase paths with the note on the Enterprise card
-- **THEN** the guard passes
+Each tier SHALL have configured standard and own-key prices at both intervals. Annual prices SHALL equal ten monthly payments. Standard Enterprise stays $299 monthly and $2,990 yearly. Show a 70% gross margin target with 60% and 80% sensitivities. Monthly and annual launch prices are $299 and $2,990 for Enterprise ($149 and $1,490 with your own key), $799 and $7,990 for Growth ($399 and $3,990 with your own key), and $1,999 and $19,990 for Scale ($999 and $9,990 with your own key).
+
+#### Scenario: Price review
+
+- **WHEN** the measurements are complete
+- **THEN** record costs, budgets, fees, sustainable limits, margins and recommended revisions without interrupting checkout or requiring another approval
+- **AND** a price revision creates a new price and archives the previous price while preserving existing subscriptions
+
+#### Scenario: Subscription selection
+
+- **WHEN** a verified price changes through checkout or the portal
+- **THEN** resolve tier, interval and payer from configured prices and keep metered extras separate
+
+### Requirement: Verified private inspection returns open the repository picker
+
+Inspection pages SHALL omit the private repository promotion. Web signup and Enterprise checkout SHALL preserve signed intent to open the authorized picker. Respect native purchase restrictions.
+
+#### Scenario: Visitor conversion
+
+- **WHEN** a visitor signs up and payment is verified
+- **THEN** show the picker first with Connect GitHub inline and require confirmation before inspecting
+
+#### Scenario: Existing customer
+
+- **WHEN** an eligible member opens the private repository picker
+- **THEN** open the picker without repeat checkout
+
+#### Scenario: Unverified return
+
+- **WHEN** checkout is canceled or the signed return belongs to another account
+- **THEN** grant no entitlement or repository access
+
+### Requirement: Six plan cards share one responsive layout
+
+Web and mobile SHALL use the same cards, Monthly and Yearly toggle and plan order. Show Free, Plus and Premium first, then Enterprise, Enterprise Growth and Enterprise Scale. Display both prices on each enterprise card. Place “Even more repos? Let's talk.” once beneath the group as a support link.
+
+#### Scenario: Wide screen
+
+- **WHEN** six cards fit in two rows of three
+- **THEN** render that order without a fourth column
+
+#### Scenario: Phone
+
+- **WHEN** the viewport is 320 pixels wide
+- **THEN** stack cards and allow the three Enterprise Feature windows columns to scroll horizontally under visible headers with pinned row labels and no page overflow
+
+### Requirement: Enterprise card text follows availability
+
+Each Enterprise card SHALL lead its checklist with “Health Code Inspections” and put the frequency first for each inspection kind. Its sixth and seventh lines SHALL be “Carl learns your codebase over time” and “Use your own Anthropic, OpenAI, Bedrock or Vertex key”. The last checked line SHALL show the monthly coffee fund from the catalog at either billing interval. Generate the suffix “ (soon)” for each unbuilt kind in both cards and Feature windows.
+
+#### Scenario: Enterprise first lines
+
+- **WHEN** only Performance ships
+- **THEN** show “Carl reads your code.” below the plan name
+- **AND** show “Health Code Inspections”, “1 repo, public or private”, “Monthly performance inspections”, “Monthly security inspections (soon)” and “Weekly tech stack inspections (soon)” as the first five checked items in order
+
+#### Scenario: Growth first lines
+
+- **WHEN** only Performance ships
+- **THEN** show “Carl reads more of your code.” below the plan name
+- **AND** show “Health Code Inspections”, “Up to 3 repos, public or private”, “Weekly performance inspections”, “Weekly security inspections (soon)” and “Weekly tech stack inspections (soon)” as the first five checked items in order
+
+#### Scenario: Scale first lines
+
+- **WHEN** only Performance ships
+- **THEN** show “Carl reads all of your code.” below the plan name
+- **AND** show “Health Code Inspections”, “Up to 10 repos, public or private”, “Weekly performance inspections”, “On every push to main · security inspections (soon)” and “Weekly tech stack inspections (soon)” as the first five checked items in order
+
+#### Scenario: Kind enabled
+
+- **WHEN** a future kind becomes executable
+- **THEN** remove its suffix in both places automatically and keep other unbuilt kinds marked

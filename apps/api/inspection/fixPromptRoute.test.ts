@@ -66,7 +66,7 @@ let sentQueries: SentQuery[]
 // a finding with a fix sketch, a member who may read Fix Prompts, and the model line
 beforeEach(() => {
 	finding = FINDING
-	const fixSketchRow = [toStoredText("const customers = await loadCustomers(customerIds)"), "small"]
+	const fixSketchRow = [toStoredText("const customers = await loadCustomers(customerIds)"), "small", null]
 	sentQueries = stubConnectionPool(({ text }) => (text.startsWith('select "fix_sketch"') ? [fixSketchRow] : []))
 
 	// the Topic, which an outsider may not view, and the gate, which only the member passes

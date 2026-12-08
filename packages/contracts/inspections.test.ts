@@ -28,22 +28,22 @@ test("the Performance kind holds the constants of its design", () => {
 	expect(performance.fixPromptCases.default).toEqual({ shape: "measureFirst" })
 })
 
-test("the default estimate is 400 cents and 1,200 cents a megabyte, never under 500", () => {
-	expect(toDefaultInspectionEstimateCents("performance", 14_800_000)).toBe(18_160)
-	expect(toDefaultInspectionEstimateCents("performance", 2_900_000)).toBe(3880)
-	expect(toDefaultInspectionEstimateCents("performance", 3_000_000)).toBe(4000)
-	expect(toDefaultInspectionEstimateCents("performance", 100_000)).toBe(520)
-	expect(toDefaultInspectionEstimateCents("performance", 50_000)).toBe(500)
-	expect(toDefaultInspectionEstimateCents("performance", 1_234_567)).toBe(1882)
+test("the default estimate is 900 cents and 1,200 cents a megabyte, never under 500", () => {
+	expect(toDefaultInspectionEstimateCents("performance", 14_800_000)).toBe(18_660)
+	expect(toDefaultInspectionEstimateCents("performance", 2_900_000)).toBe(4380)
+	expect(toDefaultInspectionEstimateCents("performance", 3_000_000)).toBe(4500)
+	expect(toDefaultInspectionEstimateCents("performance", 100_000)).toBe(1020)
+	expect(toDefaultInspectionEstimateCents("performance", 50_000)).toBe(960)
+	expect(toDefaultInspectionEstimateCents("performance", 1_234_567)).toBe(2382)
 })
 
-test("a start reserves 52,500 cents and needs its estimate, never less than 3,000 cents", () => {
-	// the pass's 50,000 cents, the architecture and recheck limit's 1,000, and the recording's 1,500
-	expect(toInspectionReservationCents("performance")).toBe(52_500)
+test("a start reserves 53,500 cents and needs its estimate, never less than 3,000 cents", () => {
+	// the pass's 50,000 cents, the architecture and recheck limit's 1,500, and the recording's 1,500
+	expect(toInspectionReservationCents("performance")).toBe(53_000)
 
-	// a low estimate still needs the 1,000 and the 1,500 kept back, with the 500 cent minimum left for the pass
-	expect(toInspectionStartCents("performance", 500)).toBe(3000)
-	expect(toInspectionStartCents("performance", 2400)).toBe(3000)
+	// a low estimate still needs the 1,500 and the 1,500 kept back, with the 500 cent minimum left for the pass
+	expect(toInspectionStartCents("performance", 500)).toBe(3500)
+	expect(toInspectionStartCents("performance", 2400)).toBe(3500)
 	expect(toInspectionStartCents("performance", 4000)).toBe(4000)
 })
 
@@ -99,13 +99,13 @@ test("a Topic read holds an inspection Topic's fields, which a later value or an
 	// the Topic read's inspection fields from a later api, with a later kind, pause reason, and failure reason
 	const inspectionTopicFields = topicResponse.pick({
 		inspectionKind: true,
-		topicRepository: true,
+		inspectionRepository: true,
 		canReadFixPrompts: true,
 		canUpdateInspectionFindings: true,
 	})
 	const parsed = toTolerantResponseSchema(inspectionTopicFields).parse({
 		inspectionKind: "security",
-		topicRepository: {
+		inspectionRepository: {
 			githubOwner: "acme",
 			githubName: "shop",
 			commitSha: "abc1234",
@@ -116,7 +116,7 @@ test("a Topic read holds an inspection Topic's fields, which a later value or an
 		canReadFixPrompts: true,
 	})
 	expect(parsed.inspectionKind).toBe("unknown")
-	expect(parsed.topicRepository).toMatchObject({ pauseReason: "unknown", failureReason: "unknown" })
+	expect(parsed.inspectionRepository).toMatchObject({ pauseReason: "unknown", failureReason: "unknown" })
 
 	// a read from an older api holds none of them
 	expect(inspectionTopicFields.parse({})).toEqual({})

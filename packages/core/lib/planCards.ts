@@ -1,7 +1,17 @@
 // the plan cards' rules: which plan the user is on, which badge displays on the plans page cards, the line under the
 // plans page heading, each plan's card lines, and the monthly scan estimate
-import { isPaidPlan } from "@carlnotes/contracts/enums"
-import { type BillingInterval, PLANS, type Plan, SCAN_COST_CENTS, userTopicLimit } from "@carlnotes/contracts/plans"
+
+import { inspectionKinds, isPaidPlan } from "@carlnotes/contracts/enums"
+import {
+	type BillingInterval,
+	INSPECTION_CADENCE,
+	isEnterprisePlan,
+	PLANS,
+	type Plan,
+	type PlannedInspectionKind,
+	SCAN_COST_CENTS,
+	userTopicLimit,
+} from "@carlnotes/contracts/plans"
 import { SHARED_COMMENT_SLOTS } from "@carlnotes/contracts/social"
 import { toCountLabel } from "@carlnotes/contracts/text"
 import { toBrewsWord, toWholeDollarLabel } from "./labels"
@@ -52,21 +62,55 @@ const PODCAST_QUOTA_LABELS = {
 	short: "Short podcast for latest brew only",
 } as const
 
+// Planned kinds remain visible without offering unimplemented inspection actions.
+const inspectionNames = { performance: "performance", security: "security", upgrades: "tech stack" } as const
+const cadenceLabels = { monthly: "monthly", weekly: "weekly", push: "on every push to the default branch" } as const
+export const plannedInspectionKinds: PlannedInspectionKind[] = ["performance", "security", "upgrades"]
+
+// Share the schedule with Feature windows without parsing the card's display text.
+export function toInspectionFrequencyLabel(plan: Plan, kind: PlannedInspectionKind): string {
+	if (!isEnterprisePlan(plan)) {
+		return "—"
+	}
+	return cadenceLabels[INSPECTION_CADENCE[plan][kind]] + inspectionAvailabilitySuffix(kind)
+}
+
+function inspectionAvailabilitySuffix(kind: PlannedInspectionKind): string {
+	return inspectionKinds.some((enabled) => enabled === kind) ? "" : " (soon)"
+}
+
+function toInspectionPlanLine(plan: Plan, kind: PlannedInspectionKind): string {
+	if (!isEnterprisePlan(plan)) {
+		return ""
+	}
+
+	// Put the schedule first, including Scale's default-branch push trigger.
+	const cadence = INSPECTION_CADENCE[plan][kind]
+	const label = cadenceLabels[cadence]
+	const frequency = label.charAt(0).toUpperCase() + label.slice(1) + (cadence === "push" ? " ·" : "")
+	return `${frequency} ${inspectionNames[kind]} inspections${inspectionAvailabilitySuffix(kind)}`
+}
+
+function toInspectionPlanLines({ plan }: PlanCardLineOptions): PlanCardLine[] {
+	const count = PLANS[plan].repositoryLimit
+	return [
+		{ label: "Health Code Inspections" },
+		{ label: count === 1 ? "1 repo, public or private" : `Up to ${count} repos, public or private` },
+		...plannedInspectionKinds.map((kind) => ({ label: toInspectionPlanLine(plan, kind) })),
+		{ label: "Carl learns your codebase over time" },
+		{ label: "Use your own Anthropic, OpenAI, Bedrock or Vertex key" },
+		toMonthlyBudgetLine(plan),
+	]
+}
+
 // each plan's card lines. free, plus, and premium list the brew lines, and Enterprise lists its own
 const PLAN_CARD_LINES: Record<Plan, (options: PlanCardLineOptions) => PlanCardLine[]> = {
 	free: toBrewPlanCardLines,
 	plus: toBrewPlanCardLines,
 	premium: toBrewPlanCardLines,
-	enterprise: ({ plan }) => [
-		{ label: "Everything in Premium" },
-		{ label: `${PLANS[plan].repositoryLimit} repo for Health Code Inspections` },
-		{ label: "Performance inspections" },
-		{ label: "Monthly Performance inspections" },
-		{ label: "Full podcast and film for every inspection" },
-		{ label: "Fix prompts for your coding agent" },
-		{ label: "Unlimited team members" },
-		toMonthlyBudgetLine(plan),
-	],
+	enterprise: toInspectionPlanLines,
+	enterpriseGrowth: toInspectionPlanLines,
+	enterpriseScale: toInspectionPlanLines,
 }
 
 /**

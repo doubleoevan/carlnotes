@@ -18,7 +18,7 @@ export type StoreOffering = {
 	hasFullOffering: boolean
 }
 
-// where a paid plan is managed: Stripe's portal, a store's subscription page, or the web from the app
+// where a paid plan is managed: the web billing portal, a store's subscription page, or the web from the app
 export type PlanManagement = "portal" | StoreProvider | "web"
 
 // whether the user may buy a plan, and where their paid plan is managed, or null for a free plan and a visitor
@@ -99,7 +99,7 @@ export function isFullStoreOffering(productIds: readonly string[]): boolean {
 }
 
 /**
- * Returns where a paid plan is managed: a store subscriber's store, and Stripe's portal, which the app names as the web.
+ * Returns where a paid plan is managed: a store subscriber's store, and the web billing portal, which the app names as the web.
  */
 export function toPlanManagement(platform: "web" | "mobile", provider: BillingProvider | null): PlanManagement {
 	if (isStoreProvider(provider)) {

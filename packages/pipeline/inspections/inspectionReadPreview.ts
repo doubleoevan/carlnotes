@@ -1,0 +1,140 @@
+import {
+	INSPECTION_RECORDING_RESERVATION_CENTS,
+	toDefaultInspectionEstimateCents,
+	toInspectionStartCents,
+} from "@carlnotes/contracts/inspections"
+import { db } from "@carlnotes/db"
+import { loadInspectionEstimateCents } from "@carlnotes/db/inspectionEstimates"
+import { authorizedRepositoryColumns } from "@carlnotes/db/inspectionMetadata"
+import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
+import { eq } from "drizzle-orm"
+import { planInspectionRead } from "./inspectionReadEvidence"
+import { readInspectionSnapshot } from "./inspectionSnapshot"
+import { inspectionRepositoryReader } from "./installedRepositoryReader"
+
+export type InspectionReadQuote = {
+	topicId: string
+	ownerId: string
+	ownerFull: boolean
+	mode: "full" | "incremental"
+	selection: string
+	commitSha: string
+	alias: string
+	estimateCents: number
+	payer: "customer" | "platform"
+	platformHoldCents: number
+	customerHoldCents: number
+	changedBytes: number
+	totalBytes: number
+	reasons: string[]
+	baseline: string | null
+}
+
+/** Preview real evidence without buying model work. Do not trust browser-provided costs, paths or a webhook diff. */
+export async function previewInspectionRead(
+	topicId: string,
+	userId: string | null,
+	ownerFull: boolean,
+): Promise<InspectionReadQuote | null> {
+	return (await previewInspectionReadOptions(topicId, userId, { ownerFull }))?.quote ?? null
+}
+
+/** Price both choices against one repository snapshot. Only the owner can request a full scan on demand. */
+type InspectionReadOptions = { ownerFull: boolean; includeFullInspection?: boolean }
+type InspectionQuotes = { quote: InspectionReadQuote; fullInspection?: InspectionReadQuote }
+const pendingPreviews = new Map<string, Promise<InspectionQuotes | null>>()
+
+// Share only concurrent estimates for the same caller and options. Confirmations always recheck the commit.
+export async function previewInspectionReadOptions(
+	topicId: string,
+	userId: string | null,
+	options: InspectionReadOptions,
+): Promise<InspectionQuotes | null> {
+	const key = JSON.stringify([topicId, userId, options.ownerFull, !!options.includeFullInspection])
+	const pending = pendingPreviews.get(key)
+	if (pending) {
+		return pending
+	}
+	if (pendingPreviews.size >= 4) {
+		throw new Error("Inspection estimates are busy")
+	}
+
+	// Release the slot on success, failure or loss of repository access.
+	const preview = calculateInspectionReadOptions(topicId, userId, options).finally(() => pendingPreviews.delete(key))
+	pendingPreviews.set(key, preview)
+	return preview
+}
+
+async function calculateInspectionReadOptions(
+	topicId: string,
+	userId: string | null,
+	{ ownerFull, includeFullInspection = false }: InspectionReadOptions,
+): Promise<InspectionQuotes | null> {
+	const [row] = await db
+		.select(authorizedRepositoryColumns)
+		.from(inspectionRepositories)
+		.where(eq(inspectionRepositories.topicId, topicId))
+	if (!row || row.pausedAt || (ownerFull && row.ownerId !== userId)) {
+		return null
+	}
+	const { inspectionKind, githubRepositoryId, modulePaths, ownerId, inspectedCommitSha: baseline } = row
+	const reader = await inspectionRepositoryReader(topicId)
+	const repository = await reader.readRepositoryById(githubRepositoryId)
+	if (
+		repository.isArchived ||
+		repository.githubRepositoryId !== githubRepositoryId ||
+		(repository.visibility !== "public" && reader.installedRepositoryId !== githubRepositoryId)
+	) {
+		return null
+	}
+	const commitSha = await reader.readDefaultBranchCommit(repository)
+	const snapshotFiles = await readInspectionSnapshot({ reader, topicId, repository, commitSha, modulePaths })
+	const plan = await planInspectionRead({
+		reader,
+		topicId,
+		repository,
+		commitSha,
+		modulePaths,
+		inspectionKind,
+		ownerFull: false,
+		snapshotFiles,
+	})
+	const { mode, changedBytes, totalBytes, reasons, paths } = plan.decision
+	// The estimate covers every included file. Rechecks keep their own reservation even when the changed set is empty.
+	const offerFullInspection = includeFullInspection && !ownerFull && userId === ownerId
+	const fullEstimate =
+		mode === "full" || ownerFull || offerFullInspection
+			? ((await loadInspectionEstimateCents(topicId)) ?? toDefaultInspectionEstimateCents(inspectionKind, totalBytes))
+			: null
+	const included = new Set(paths)
+	const bytes = plan.map.files.reduce((sum, file) => sum + (included.has(file.path) ? file.bytes : 0), 0)
+
+	// Each confirmation binds the selected mode, its estimate and both minimum balances.
+	function toQuote(forceFull: boolean): InspectionReadQuote {
+		const readMode = forceFull ? "full" : mode
+		const estimateCents =
+			readMode === "full" && fullEstimate !== null
+				? fullEstimate
+				: toDefaultInspectionEstimateCents(inspectionKind, bytes)
+		const minimum = toInspectionStartCents(inspectionKind, estimateCents)
+		const platformHoldCents = plan.payer === "customer" ? INSPECTION_RECORDING_RESERVATION_CENTS : minimum
+		return {
+			payer: plan.payer,
+			platformHoldCents,
+			customerHoldCents: minimum - platformHoldCents,
+			topicId,
+			ownerId,
+			ownerFull: forceFull,
+			mode: readMode,
+			commitSha,
+			estimateCents,
+			reasons: forceFull ? ["owner", ...reasons] : reasons,
+			changedBytes,
+			totalBytes,
+			selection: plan.selection,
+			alias: plan.alias,
+			baseline,
+		}
+	}
+	return { quote: toQuote(ownerFull), fullInspection: offerFullInspection ? toQuote(true) : undefined }
+}

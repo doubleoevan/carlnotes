@@ -97,6 +97,11 @@ test("the outline and segment prompts fence every untrusted input and restate th
 	)
 	expect(segmentPrompt.prompt).toContain("different every time and never a set phrase")
 	expect(segmentPrompt.prompt).toContain("planned length: about 250 words")
+
+	// A note may name Carl, but he speaks for himself and keeps other people's names intact.
+	expect(segmentPrompt.prompt).toContain('When Carl means himself, he says "I", "me" or "my"')
+	expect(segmentPrompt.prompt).toContain("another Carl or the identity is unclear")
+	expect(outlinePrompt.prompt).not.toContain("When Carl means himself")
 })
 
 test("writeCheckedScriptDraft tells each later draft why the draft before it was rejected, and stops after three drafts", async () => {

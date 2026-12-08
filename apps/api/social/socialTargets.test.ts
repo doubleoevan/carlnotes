@@ -8,9 +8,9 @@ import { toAfterSocialCursorFilter, toCommentPermissions, toSocialCursor } from 
 import { toRowCommentTarget, toRowSocialTarget, toSocialTargetValues } from "./socialTargetColumns"
 import { loadSocialTarget, resolveSocialTarget } from "./socialTargets"
 
-// a public and a private Topic's gate columns, name, and inspection kind, as a social target read selects them
-const PUBLIC_TOPIC_ROW = ["topic-1", "owner-1", "public", null, "Coffee Roasting", null]
-const PRIVATE_TOPIC_ROW = ["topic-2", "owner-1", "private", null, "Private Notes", null]
+// a public and a private Topic's gate columns, inspection kind, and name, as a social target read selects them
+const PUBLIC_TOPIC_ROW = ["topic-1", "owner-1", "public", null, null, "Coffee Roasting"]
+const PRIVATE_TOPIC_ROW = ["topic-2", "owner-1", "private", null, null, "Private Notes"]
 
 // put the connection pool back after each test
 afterEach(() => {

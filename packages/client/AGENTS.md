@@ -58,7 +58,7 @@ session-only account routes. The one-time key response must remain in the curren
   body or its refusal, the preview's with the modules of a repository over the limit and the start's with the cents
   short. It reads a page of Inspection Findings and one finding by its id, null if the reader may not see it, sends a
   reader's thumbs through `showFailedWrite`, and sends mark fixed, dismiss, and restore, and for an editor it reads
-  and saves the Topic Repository's module paths and sends Check again. `fixPromptClient.ts` reads an Inspection
+  and saves the Inspection Repository's module paths and sends Check again. `fixPromptClient.ts` reads an Inspection
   Finding's Fix Prompt through `readFixPrompt`, and the export of the issues list's statuses through
   `readFixPromptExport`, each of which throws an error with the api's reason on a failed read.
   `userBlockClient.ts` blocks and unblocks a user and reads the block list, `pushClient.ts` registers and unregisters

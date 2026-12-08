@@ -20,7 +20,7 @@ function toTopic({ canEdit, hasFilm, hasPodcastEpisode, isInspection = false }: 
 		latestPodcastEpisode: hasPodcastEpisode ? podcastEpisode : null,
 		...(isInspection && {
 			inspectionKind: "performance",
-			topicRepository: {
+			inspectionRepository: {
 				githubOwner: "acme",
 				githubName: "clinic",
 				commitSha: null,

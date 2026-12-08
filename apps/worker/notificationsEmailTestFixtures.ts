@@ -5,8 +5,8 @@ import { type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPool
 export const NOW = new Date("2026-11-06T16:00:00Z")
 export const TODAY = "2026-11-06"
 
-// the Topic every row is on, as an activity read selects it: id, owner, visibility, team, and name
-export const TOPIC_COLUMNS = ["topic-1", "owner-1", "public", null, "Coffee"]
+// the Topic every row is on, as an activity read selects it: id, owner, visibility, team, inspection kind, and name
+export const TOPIC_COLUMNS = ["topic-1", "owner-1", "public", null, null, "Coffee"]
 
 // no Finding and no Podcast Episode: the Finding's id and title, then the Podcast Episode's id, title, season, number,
 // and publish time

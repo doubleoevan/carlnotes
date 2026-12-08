@@ -10,7 +10,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/primitives/dial
 import { POPOVER_HEADING_CLASS } from "@/lib/styleClasses"
 import { topicMemoriesDialogElements } from "./topicMemoriesDialogElements"
 
-/** Opens the Journal or Binder at its current account and returns focus to the trigger when closed. */
+/** Opens the Journal at its current account and returns focus to the trigger when closed. */
 export function TopicMemoriesDialog({
 	topicId,
 	topicMemoryCount,

@@ -11,6 +11,7 @@ import {
 } from "@carlnotes/db/connectionPoolStub"
 import type { topics } from "@carlnotes/db/schema/topics"
 import * as podcastHelpers from "../podcast/helpers"
+import { loadPrivateInspectionNames, toStoredInspectionTopicName } from "./inspectionTopicNames"
 import { loadInspectionTopicPageFields } from "./inspectionTopicPage"
 
 // an inspection Topic of the owning team, and the same Topic as one that runs Scans
@@ -32,16 +33,16 @@ const FINDING_COUNTS = { newCount: 2, fixedCount: 1, stillOpenCount: 3, reopened
 const INSPECTION_LOG_ROWS = [
 	[
 		...["inspection-2", "2026-12-03T00:00:00.000Z", "failed", "unavailable", "abc1234"],
-		...[toStoredText("Load the cart once"), null, null, 2],
+		...[toStoredText("Load the cart once"), null, "incremental", "0ff1ce0", [], null, 300, "customer", null, 2],
 	],
 	[
 		...["inspection-1", "2026-12-01T00:00:00.000Z", "succeeded", null, "0ff1ce0", null, FINDING_COUNTS],
-		...["podcast-episode-1", 2],
+		...["full", null, ["first"], null, 0, "platform", "podcast-episode-1", 2],
 	],
 ]
 
 // owner-1 leads the owning team on Enterprise and member-1 is a member of it. shared-1 is on a team the Topic is only
-// shared into and subscriber-1 on no team, both on the free plan. the Topic Repository is paused, and its last
+// shared into and subscriber-1 on no team, both on the free plan. the Inspection Repository is paused, and its last
 // Inspection failed at its pinned commit
 beforeEach(() => {
 	sentQueryTexts = []
@@ -68,7 +69,7 @@ beforeEach(() => {
 })
 
 // an editor's counts of 7 Inspection Findings and 3 Inspections, the month's $28.00 of Inspection cost, the Binder's 4
-// field notes, the Audit log, the paused Topic Repository that reads two of five workspaces, and its failed
+// field notes, the Audit log, the paused Inspection Repository that reads two of five workspaces, and its failed
 // last Inspection, or null for a query of another table
 function toInspectionRows(text: string): unknown[][] | null {
 	// the month's Inspection cost and the Binder's count
@@ -87,11 +88,33 @@ function toInspectionRows(text: string): unknown[][] | null {
 		return [[text.includes('from "inspection_findings"') ? 7 : 3]]
 	}
 
-	// the Topic Repository and the last Inspection
+	// the Inspection Repository and the last Inspection
 	if (text.includes('from "topic_repositories"')) {
-		return [["acme", "shop", ["apps/api", "packages/db"], 5, "second", "unavailable"]]
+		return [
+			[
+				"acme",
+				"shop",
+				["apps/api", "packages/db"],
+				5,
+				"second",
+				"unavailable",
+				"enterpriseGrowth",
+				"performance",
+				null,
+				"public",
+			],
+		]
 	}
-	const lastInspectionRow = ["abc1234", toStoredText("Load the cart once"), "failed", "unavailable"]
+	const lastInspectionRow = [
+		"abc1234",
+		toStoredText("Load the cart once"),
+		"failed",
+		"unavailable",
+		"incremental",
+		"0ff1ce0",
+		[],
+		null,
+	]
 	return text.includes('from "inspections"') ? [lastInspectionRow] : null
 }
 
@@ -105,12 +128,16 @@ test("the visitors' shared copy holds the repository line and the Audit log with
 	const inspectionTopicPageFields = await loadInspectionTopicPageFields(null, INSPECTION_TOPIC)
 	expect(inspectionTopicPageFields).toEqual({
 		inspectionKind: "performance",
-		topicRepository: {
+		inspectionRepository: {
 			githubOwner: "acme",
 			githubName: "shop",
 			modulePaths: ["apps/api", "packages/db"],
 			moduleCount: 5,
 			scheduledWeekOfMonth: "second",
+			cadence: "weekly",
+			readMode: "incremental",
+			baseCommitSha: "0ff1ce0",
+			readReasons: [],
 			commitSha: "abc1234",
 			commitSubject: "Load the cart once",
 			inspectionStatus: "failed",
@@ -121,6 +148,9 @@ test("the visitors' shared copy holds the repository line and the Audit log with
 		inspectionLog: [
 			{
 				id: "inspection-2",
+				readMode: "incremental",
+				baseCommitSha: "0ff1ce0",
+				readReasons: [],
 				startedAt: "2026-12-03T00:00:00.000Z",
 				status: "failed",
 				failureReason: null,
@@ -131,6 +161,9 @@ test("the visitors' shared copy holds the repository line and the Audit log with
 			},
 			{
 				id: "inspection-1",
+				readMode: "full",
+				baseCommitSha: null,
+				readReasons: ["first"],
 				startedAt: "2026-12-01T00:00:00.000Z",
 				status: "succeeded",
 				failureReason: null,
@@ -146,13 +179,53 @@ test("the visitors' shared copy holds the repository line and the Audit log with
 	})
 })
 
-test("a Topic Repository that reads the whole repository has null module paths", async () => {
+test("a private installation keeps visibility locked when the inspection is running normally", async () => {
+	// A connected repository needs no pause to keep its inspection private.
 	restoreConnectionPool()
 	stubConnectionPool(({ text }) =>
-		text.includes('from "topic_repositories"') ? [["acme", "shop", null, null]] : (toInspectionRows(text) ?? []),
+		text.includes('from "topic_repositories"')
+			? [["acme", "shop", null, null, "second", null, "enterprise", "performance", "grant-1", "private"]]
+			: (toInspectionRows(text) ?? []),
+	)
+	const fields = await loadInspectionTopicPageFields("owner-1", { ...INSPECTION_TOPIC, visibility: "private" })
+	expect(fields.inspectionRepository?.isVisibilityLocked).toBe(true)
+})
+
+test("only authorized generated names use the repository and inspection kind", async () => {
+	// The previous default and today's neutral title resolve identically.
+	restoreConnectionPool()
+	stubConnectionPool(() => [["topic-1", "mapstore", "performance"]])
+	for (const name of ["Private performance inspection", "Performance inspection"]) {
+		const topic = { ...INSPECTION_TOPIC, visibility: "private" as const, name }
+		expect((await loadPrivateInspectionNames([topic])).get(topic.id)).toBe("Mapstore Performance")
+		expect(await toStoredInspectionTopicName(topic, "Mapstore Performance")).toBe(name)
+		expect(await toStoredInspectionTopicName(topic, "Private store review")).toBe("Private store review")
+	}
+	// A custom title is never replaced. A missing grant cannot yield a repository name.
+	expect(
+		(await loadPrivateInspectionNames([{ ...INSPECTION_TOPIC, visibility: "private", name: "Private store review" }]))
+			.size,
+	).toBe(0)
+	restoreConnectionPool()
+	stubConnectionPool(() => [])
+	expect(
+		(
+			await loadPrivateInspectionNames([
+				{ ...INSPECTION_TOPIC, visibility: "private", name: "Private performance inspection" },
+			])
+		).size,
+	).toBe(0)
+})
+
+test("an Inspection Repository that reads the whole repository has null module paths", async () => {
+	restoreConnectionPool()
+	stubConnectionPool(({ text }) =>
+		text.includes('from "topic_repositories"')
+			? [["acme", "shop", null, null, "second", null, "enterprise", "performance", null, "public"]]
+			: (toInspectionRows(text) ?? []),
 	)
 	const inspectionTopicPageFields = await loadInspectionTopicPageFields(null, INSPECTION_TOPIC)
-	expect(inspectionTopicPageFields.topicRepository?.modulePaths).toBeNull()
+	expect(inspectionTopicPageFields.inspectionRepository?.modulePaths).toBeNull()
 })
 
 test("an editor reads a failed Inspection's reason in the Audit log, and each Inspection has its podcast episode", async () => {
@@ -180,7 +253,7 @@ test("an editor reads a failed Inspection's reason in the Audit log, and each In
 test("a member of a Team the Topic is only shared into may do none of the three and reads no reason", async () => {
 	const inspectionTopicPageFields = await loadInspectionTopicPageFields("shared-1", INSPECTION_TOPIC)
 	expect(inspectionTopicPageFields).toMatchObject({
-		topicRepository: { pauseReason: null, failureReason: null },
+		inspectionRepository: { pauseReason: null, failureReason: null },
 		canReadFixPrompts: false,
 		canUpdateInspectionFindings: false,
 		canStartInspection: false,
@@ -189,7 +262,7 @@ test("a member of a Team the Topic is only shared into may do none of the three 
 
 test("a subscriber reads no failure reason and no pause reason", async () => {
 	const inspectionTopicPageFields = await loadInspectionTopicPageFields("subscriber-1", INSPECTION_TOPIC)
-	expect(inspectionTopicPageFields.topicRepository).toMatchObject({
+	expect(inspectionTopicPageFields.inspectionRepository).toMatchObject({
 		commitSha: "abc1234",
 		inspectionStatus: "failed",
 		pauseReason: null,
@@ -205,7 +278,7 @@ test("the owner and a member of the owning team read both reasons, the delete co
 	for (const userId of ["owner-1", "member-1"]) {
 		const inspectionTopicPageFields = await loadInspectionTopicPageFields(userId, INSPECTION_TOPIC)
 		expect(inspectionTopicPageFields).toMatchObject({
-			topicRepository: { pauseReason: "unavailable", failureReason: "unavailable" },
+			inspectionRepository: { pauseReason: "unavailable", failureReason: "unavailable", isVisibilityLocked: true },
 			canReadFixPrompts: true,
 			canUpdateInspectionFindings: true,
 			canStartInspection: true,
@@ -222,7 +295,7 @@ test("the owner reads the month's Inspection cost, and a member of the owning te
 test("a Topic that runs Scans has no inspection fields and sends no query", async () => {
 	expect(await loadInspectionTopicPageFields("owner-1", SCAN_TOPIC)).toEqual({
 		inspectionKind: null,
-		topicRepository: null,
+		inspectionRepository: null,
 	})
 	expect(sentQueryTexts).toEqual([])
 })

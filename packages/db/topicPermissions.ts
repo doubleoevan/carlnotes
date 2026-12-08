@@ -22,11 +22,13 @@ export const gatedTopicColumns = {
 	ownerId: topics.ownerId,
 	visibility: topics.visibility,
 	teamId: topics.teamId,
+	inspectionKind: topics.inspectionKind,
 }
 
 // those columns and the Topic's name, for a read that also shows the Topic
 export const namedTopicColumns = { ...gatedTopicColumns, name: topics.name }
-export type NamedTopic = Pick<TopicRow, keyof typeof namedTopicColumns>
+export type NamedTopic = Pick<TopicRow, Exclude<keyof typeof namedTopicColumns, "inspectionKind">> &
+	Partial<Pick<TopicRow, "inspectionKind">>
 
 /**
  * The topic row when the user owns it, otherwise undefined. The owner gate that every write shares.

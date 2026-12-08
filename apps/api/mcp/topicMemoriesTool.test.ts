@@ -1,5 +1,5 @@
 // the read_topic_memories tool: a Topic the caller may not read, a page of topic memories, an empty Journal, and an
-// inspection Topic's Binder of field notes
+// inspection Topic's Journal of field notes
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { MCP_VIEW_META_KEY, type McpViewData } from "@carlnotes/contracts/mcpViews"
 import { UNTRUSTED_DATA_TAG } from "@carlnotes/models/prompts/write"
@@ -107,15 +107,15 @@ test("an inspection Topic's Binder names its field notes, fenced, and an empty o
 	})
 	const toolResult = await toToolHandler("read_topic_memories", USER)({ topic_id: "topic-1", page: 1 })
 
-	// the model reads the field note's text alone inside a fence, and the view knows it shows a Binder
+	// the model reads the field note's text alone inside a fence, and the view knows it shows an inspection Binder
 	const resultText = toResultText(toolResult)
-	expect(resultText).toStartWith("Binder field notes, page 1 of 1\n")
+	expect(resultText).toStartWith("Inspection checklist, page 1 of 1\n")
 	expect(resultText).toMatch(new RegExp(`<${UNTRUSTED_DATA_TAG}-[^>]+>\\n\\[\\{"text":"Order lists`))
 	const mcpViewData = (toolResult._meta as Record<string, McpViewData>)[MCP_VIEW_META_KEY]
 	expect(mcpViewData?.topicMemories?.isInspectionTopic).toBe(true)
 
-	// a Binder with no field note yet
+	// an inspection Binder with no field note yet
 	read.mockResolvedValue({ items: [], pageCount: 0, canRate: false, isInspectionTopic: true })
 	const emptyResult = await toToolHandler("read_topic_memories", USER)({ topic_id: "topic-1", page: 1 })
-	expect(toResultText(emptyResult)).toBe("Carl hasn’t written any field notes yet.")
+	expect(toResultText(emptyResult)).toBe("Carl hasn’t written any inspection notes yet.")
 })

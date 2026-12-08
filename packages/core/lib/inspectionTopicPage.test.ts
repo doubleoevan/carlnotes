@@ -14,6 +14,7 @@ import {
 	toInspectionFindingLocation,
 	toInspectionFindingStatusFiltersLabel,
 	toInspectionIssueHeading,
+	toInspectionReadLabel,
 	toPodcastEpisodeKindLabel,
 	toRepositoryLineParts,
 	toToggledInspectionFindingStatusFilters,
@@ -23,6 +24,14 @@ import {
 	toTopicPostsTitle,
 	toWorkspaceUrl,
 } from "./inspectionTopicPage"
+
+test("the audit log omits the first-inspection explanation and keeps other read reasons", () => {
+	// The first entry needs only the mode. A later change of scope still needs context.
+	expect(toInspectionReadLabel({ readMode: "full", readReasons: ["first"] })).toBe("Full read")
+	expect(toInspectionReadLabel({ readMode: "full", readReasons: ["selection"] })).toBe(
+		"Full read · The selected workspaces changed.",
+	)
+})
 
 // a finding's location fields, the rest left out because the location reads none of them
 const FINDING_LOCATION = { filePath: "src/orders.ts", startLine: 12, endLine: 30 } as InspectionFinding
@@ -115,6 +124,7 @@ describe("inspection topic page", () => {
 		expect(treeUrl).toBe("https://github.com/carl/notes/tree/HEAD")
 		expect(toWorkspaceUrl(treeUrl, "apps/web")).toBe("https://github.com/carl/notes/tree/HEAD/apps/web")
 		expect(toWorkspaceUrl(treeUrl, ".")).toBe(treeUrl)
+		expect(toWorkspaceUrl(treeUrl, "apps/web #1")).toBe(`${treeUrl}/apps/web%20%231`)
 	})
 
 	test("each status offers the actions its reader may take", () => {
@@ -159,7 +169,7 @@ describe("inspection topic page", () => {
 		expect(toInspectionFindingStatusFiltersLabel(["actionable", "fixedUnverified", "fixed", "dismissed"])).toBe("All")
 		expect(toEmptyFilterLine(["dismissed"])).toBe("No dismissed issues.")
 		expect(toEmptyFilterLine(["actionable", "fixed"])).toBe("No issues with these statuses.")
-		expect(toEmptyFilterLine(["actionable", "fixedUnverified", "fixed", "dismissed"])).toBe("No issues yet.")
+		expect(toEmptyFilterLine(["actionable", "fixedUnverified", "fixed", "dismissed"])).toBe("None yet.")
 	})
 
 	test("a location names one line or a range", () => {

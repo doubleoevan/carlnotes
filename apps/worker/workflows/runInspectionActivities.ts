@@ -10,15 +10,28 @@ import type {
 } from "@carlnotes/contracts/inspections"
 import { WORKER_SHUTDOWN_FAILURE_TYPE } from "@carlnotes/contracts/scanFailure"
 import { loadSpendControlSettings } from "@carlnotes/db/dailySpendCutoffs"
+import { inspectionGrant } from "@carlnotes/db/inspectionExecution"
+import { pauseUnsettledInspection } from "@carlnotes/db/inspectionModelCalls"
+import { withInspectionCalls } from "@carlnotes/models/inspectionModelCalls"
 import {
 	compareInspectionFindings,
 	readWrittenFindingCounts,
 } from "@carlnotes/pipeline/inspections/compareInspectionFindings"
 import { findInspectionFindings } from "@carlnotes/pipeline/inspections/findInspectionFindings"
-import { createGitHubRepositoryReader } from "@carlnotes/pipeline/inspections/githubRepositoryReader"
 import type { FindingPassEnding } from "@carlnotes/pipeline/inspections/inspectionCheckpoint"
 import { chargeInspection, toArchitectureAndRecheckLimitCents } from "@carlnotes/pipeline/inspections/inspectionCost"
 import { loadInspectionFieldNoteTexts } from "@carlnotes/pipeline/inspections/inspectionFieldNotes"
+import { prepareInspectionGuidance } from "@carlnotes/pipeline/inspections/inspectionGuidance"
+import { preserveProviderCheckpoint } from "@carlnotes/pipeline/inspections/inspectionProviderRecovery"
+import {
+	inspectionUpdate,
+	markPartialRead,
+	planInspectionRead,
+	priorInspectionNotes,
+	saveInspectionUpdate,
+	stageInspectionEvidence,
+	unchangedInspectionEvidence,
+} from "@carlnotes/pipeline/inspections/inspectionReadEvidence"
 import {
 	endFailedInspection,
 	loadPinnedInspection,
@@ -29,13 +42,16 @@ import {
 	toPinnedCheckpointStore,
 	writeInspectionStage,
 } from "@carlnotes/pipeline/inspections/inspectionStages"
+import { inspectionRepositoryReader } from "@carlnotes/pipeline/inspections/installedRepositoryReader"
 import { pinInspectionCommit } from "@carlnotes/pipeline/inspections/pinInspectionCommit"
 import { rankInspectionFindings } from "@carlnotes/pipeline/inspections/rankInspectionFindings"
 import { type InspectionContext, readInspectionContext } from "@carlnotes/pipeline/inspections/readInspectionContext"
 import {
+	hasCompleteRechecks,
 	loadRecheckableInspectionFindings,
 	recheckInspectionFindings,
 } from "@carlnotes/pipeline/inspections/recheckInspectionFindings"
+import { repositoryReadContext } from "@carlnotes/pipeline/inspections/repositoryJournal"
 import { sendInspectionEmail } from "@carlnotes/pipeline/inspections/sendInspectionEmail"
 import { updateInspectionFieldNotes } from "@carlnotes/pipeline/inspections/updateInspectionFieldNotes"
 import { writeInspectionFindingTitles } from "@carlnotes/pipeline/inspections/writeInspectionFindingTitles"
@@ -81,9 +97,23 @@ export async function readInspectionContextActivity({
 	inspectionId,
 	reservedCents,
 }: InspectionActivityInput): Promise<InspectionContext> {
-	const { repository, commitSha, ownerId } = await loadPinnedInspection(inspectionId)
-	const context = await readInspectionContext({ reader: createGitHubRepositoryReader(), repository, commitSha })
-	await chargeInspection({ inspectionId, ownerId, reservedCents, dollars: context.costDollars })
+	const { repository, commitSha, ownerId, topicId } = await loadPinnedInspection(inspectionId)
+	// Keep private repository references out of external page lookups and workflow history.
+	if (repository.visibility !== "public") {
+		return { releases: [], pages: [], costDollars: 0 }
+	}
+	const context = await readInspectionContext({
+		reader: await inspectionRepositoryReader(topicId),
+		repository,
+		commitSha,
+	})
+	await chargeInspection({
+		inspectionId,
+		ownerId,
+		reservedCents,
+		isPlatformContext: true,
+		dollars: context.costDollars,
+	})
 	return context
 }
 
@@ -106,10 +136,18 @@ export async function findInspectionFindingsActivity({
 
 	// Restore the pass fields on this row and cap later work without reading the repository again.
 	const storedCheckpoint = await checkpointStore.read()
-	if (storedCheckpoint?.pass.ending && storedCheckpoint.architecture) {
+	if (
+		storedCheckpoint?.pass.ending &&
+		storedCheckpoint.architecture &&
+		(pinned.hasReadEvidence !== false || storedCheckpoint.pass.ending.status !== "finished")
+	) {
 		const { pass, architecture } = storedCheckpoint
 		const savedCost = pass.spentDollars + context.costDollars
-		const chargedCost = Number(pinned.cost) - architecture.dollars - (storedCheckpoint.rechecks?.spentDollars ?? 0)
+		const chargedCost =
+			Number(pinned.cost) -
+			architecture.dollars -
+			(storedCheckpoint.rechecks?.spentDollars ?? 0) -
+			(storedCheckpoint.guidanceDollars ?? 0)
 		const limitCents = toArchitectureAndRecheckLimitCents({
 			inspectionKind: pinned.inspectionKind,
 			reservedCents,
@@ -128,22 +166,41 @@ export async function findInspectionFindingsActivity({
 			readInspectionCommit(pinned),
 			loadInspectionFieldNoteTexts(pinned.topicId),
 		])
+		const plan = await planInspectionRead({
+			...pinned,
+			reader: await inspectionRepositoryReader(pinned.topicId),
+			snapshotFiles,
+			ownerFull: pinned.readReasons?.includes("owner") ?? false,
+		})
+		if (pinned.readAlias && (plan.alias !== pinned.readAlias || plan.decision.mode !== pinned.readMode)) {
+			throw new Error("Inspection estimate changed")
+		}
+		const journal = await repositoryReadContext(pinned.topicId, pinned.ownerId, plan.map, "read")
+		plan.rejectedPaths = journal.rejectedPaths
 		const findingsResult = await runWithHeartbeat(
 			(signal) =>
-				findInspectionFindings({
-					chargedDollars: Number(pinned.cost),
-					inspectionKind: pinned.inspectionKind,
-					snapshotFiles,
-					treeEntries,
-					context,
-					fieldNotes,
-					modulePaths: pinned.modulePaths,
-					reservedCents,
-					checkpointStore,
-					signal,
-				}),
+				withInspectionCalls(inspectionId, "finder", () =>
+					findInspectionFindings({
+						chargedDollars: Number(pinned.cost),
+						readMode: plan.decision.mode,
+						selectedPaths: plan.decision.mode === "incremental" ? plan.decision.paths : undefined,
+						inspectionKind: pinned.inspectionKind,
+						snapshotFiles,
+						treeEntries,
+						context,
+						fieldNotes: [...fieldNotes, ...journal.lines, ...priorInspectionNotes(plan)],
+						modulePaths: pinned.modulePaths,
+						reservedCents,
+						checkpointStore,
+						signal,
+					}),
+				),
 			{ toHeartbeatDetails: () => ({ step }) },
 		)
+		if (findingsResult.passEnding === "finished") {
+			await saveInspectionUpdate(checkpointStore, inspectionUpdate(plan))
+			await stageInspectionEvidence(pinned, plan, findingsResult.architecture)
+		}
 		return findingsResult.passEnding
 	} catch (error) {
 		// a shutdown is no fault of the pass, so the workflow schedules it again and counts no attempt for it
@@ -175,9 +232,22 @@ export async function recheckInspectionFindingsActivity({
 	const checkpointStore = toPinnedCheckpointStore(pinned, reservedCents)
 
 	// the rechecks, heartbeating between calls
-	const recheckOptions = { inspectionKind: pinned.inspectionKind, snapshotFiles, treeEntries, storedFindings }
+	const recheckOptions = {
+		inspectionKind: pinned.inspectionKind,
+		snapshotFiles,
+		treeEntries,
+		storedFindings,
+		unchangedFiles: await unchangedInspectionEvidence(pinned),
+	}
 	await runWithHeartbeat((signal) =>
-		recheckInspectionFindings({ ...recheckOptions, checkpointStore, signal, reservedCents }),
+		withInspectionCalls(inspectionId, "recheck", async () => {
+			const options = { ...recheckOptions, checkpointStore, signal, reservedCents }
+			await recheckInspectionFindings(options)
+			await prepareInspectionGuidance(options)
+			if (!(await hasCompleteRechecks(options))) {
+				await markPartialRead(pinned)
+			}
+		}),
 	)
 }
 
@@ -219,7 +289,7 @@ export async function compareInspectionFindingsActivity({
 export async function updateInspectionFieldNotesActivity(input: InspectionActivityInput): Promise<void> {
 	// the update, and a report of its last failed attempt
 	try {
-		await updateInspectionFieldNotes(input)
+		await withInspectionCalls(input.inspectionId, "fieldNotes", () => updateInspectionFieldNotes(input))
 	} catch (error) {
 		// the attempts before the last are retried unreported
 		if (Context.current().info.attempt >= INSPECTION_SHORT_ATTEMPTS) {
@@ -240,7 +310,9 @@ export async function writeInspectionFindingTitlesActivity({
 	// the titles, then the charge of their call
 	try {
 		const { topicId, ownerId, inspectionKind } = await loadPinnedInspection(inspectionId)
-		const { dollars } = await writeInspectionFindingTitles({ topicId, inspectionKind })
+		const { dollars } = await withInspectionCalls(inspectionId, "findingTitles", () =>
+			writeInspectionFindingTitles({ topicId, inspectionKind }),
+		)
 		await chargeInspection({ inspectionId, ownerId, reservedCents, dollars })
 	} catch (error) {
 		// the attempts before the last are retried unreported
@@ -262,7 +334,9 @@ export async function rankInspectionFindingsActivity({
 	// the ranks, then the charge of their call
 	try {
 		const { topicId, ownerId, inspectionKind } = await loadPinnedInspection(inspectionId)
-		const { dollars } = await rankInspectionFindings({ topicId, inspectionKind })
+		const { dollars } = await withInspectionCalls(inspectionId, "findingRanks", () =>
+			rankInspectionFindings({ topicId, inspectionKind }),
+		)
 		await chargeInspection({ inspectionId, ownerId, reservedCents, dollars })
 	} catch (error) {
 		// the attempts before the last are retried unreported
@@ -277,6 +351,9 @@ export async function rankInspectionFindingsActivity({
  * Renews the recording's reservation, and returns whether an admin's recording pause is on.
  */
 export async function askInspectionRecordingPauseActivity(inspectionId: string): Promise<boolean> {
+	// Optional analyses may have paused the provider even when the workflow can continue.
+	await pauseUnsettledInspection(inspectionId)
+	await inspectionGrant(inspectionId)
 	const { ownerId } = await loadPinnedInspection(inspectionId)
 	await renewInspectionRecordingReservation({ inspectionId, ownerId })
 	return (await loadSpendControlSettings()).isPodcastEpisodeRecordingPaused
@@ -325,5 +402,11 @@ export async function failInspectionActivity({
 	inspectionId: string
 	failureReason: InspectionFailureReason
 }): Promise<void> {
+	if (failureReason === "error") {
+		await pauseUnsettledInspection(inspectionId)
+		if (await preserveProviderCheckpoint(inspectionId)) {
+			return
+		}
+	}
 	await endFailedInspection({ inspectionId, failureReason })
 }

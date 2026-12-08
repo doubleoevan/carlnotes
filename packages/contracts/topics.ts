@@ -1,4 +1,5 @@
 // the topic contracts: the feed and page payloads, scans, the gate, sources, attachments, and the draft limits
+
 import { z } from "zod"
 import { cardsPagePosition } from "./cardPages"
 import { chatMention } from "./chat"
@@ -20,8 +21,9 @@ import {
 	inspectionFailureReasonDisplay,
 	inspectionFindingCounts,
 	inspectionKindDisplay,
+	inspectionReadFields,
+	inspectionRepositoryLine,
 	inspectionStatuses,
-	topicRepositoryLine,
 } from "./inspections"
 import { invite } from "./invites"
 import { podcastEpisode, podcastEpisodeSummary, publishedPodcastEpisodeSummary, topicPodcast } from "./podcast"
@@ -178,6 +180,8 @@ export type TopicScan = z.infer<typeof topicScan>
 // one row of an inspection Topic's Inspection log: when the Inspection started, how it ended, the commit it read, what
 // changed, and its published podcast episode, null if it has none or the user may not listen to it
 const inspectionLogEntry = z.object({
+	...inspectionReadFields,
+	customerModelCents: z.number().int().nonnegative().optional(),
 	id: z.string(),
 	startedAt: z.string(),
 	status: displayEnum(inspectionStatuses),
@@ -265,7 +269,7 @@ export const topicResponse = topicDetails.extend({
 	isImageUnchecked: z.boolean().optional(),
 	// the repository line of an inspection Topic. null for a Topic that runs Scans, and absent from an api older than the
 	// field
-	topicRepository: topicRepositoryLine.nullable().optional(),
+	inspectionRepository: inspectionRepositoryLine.nullable().optional(),
 	// whether the signed-in user may read Fix Prompts and update Inspection Findings on an inspection Topic, and start an
 	// Inspection of it. absent from the visitors' copy, from a Topic that runs Scans, and from an api older than the
 	// fields

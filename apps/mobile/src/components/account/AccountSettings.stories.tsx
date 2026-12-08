@@ -18,6 +18,6 @@ const meta: Meta<typeof DeleteAccountSection> = {
 }
 export default meta
 type Story = StoryObj<typeof meta>
-export const FreeUserOrStripeSubscriber: Story = {}
+export const FreeUserOrWebSubscriber: Story = {}
 export const AppStoreSubscriber: Story = { args: { provider: "app_store" } }
 export const GooglePlaySubscriber: Story = { args: { provider: "play_store" } }

@@ -103,17 +103,23 @@ export function runToolUses(
 	toolUses: Anthropic.Beta.BetaToolUseBlock[],
 	tools: InspectionTool[],
 	fenceToolResult: (text: string) => string,
+	measurements?: { name: string; resultBytes: number }[],
 ): Anthropic.Beta.BetaMessageParam {
 	const toolResults = toolUses.map((toolUse): Anthropic.Beta.BetaToolResultBlockParam => {
 		// the bound tool's outcome, or the error that names the unbound one
 		const tool = tools.find((boundTool) => boundTool.definition.name === toolUse.name)
 		const outcome = tool?.run(toolUse.input) ?? { text: `No tool is named ${toolUse.name}.`, isError: true }
-		return {
-			type: "tool_result",
+		const result = {
+			type: "tool_result" as const,
 			tool_use_id: toolUse.id,
 			content: fenceToolResult(outcome.text),
 			is_error: outcome.isError,
 		}
+		measurements?.push({
+			name: tool?.definition.name ?? "unknown",
+			resultBytes: Buffer.byteLength(JSON.stringify(result)),
+		})
+		return result
 	})
 	return { role: "user", content: toolResults }
 }

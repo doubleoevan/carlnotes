@@ -11,6 +11,7 @@ import {
 } from "@carlnotes/contracts/seo"
 import { toCutText, toOneLineText } from "@carlnotes/contracts/text"
 import { db } from "@carlnotes/db"
+import { toDiscoverableRepositoryFilter } from "@carlnotes/db/contentFilters"
 import { type PlaceColumns, toDailyCountPlace } from "@carlnotes/db/dailyCountPlaces"
 import { toConvertedPersonalSourcesFilter } from "@carlnotes/db/personalSourcesAuthority"
 import { dailyPlayCounts, dailyViewCounts } from "@carlnotes/db/schema/dailyCounts"
@@ -49,6 +50,10 @@ type LoadDailyCountRowsOptions = { subject: DashboardSubject | "platform"; first
  * yet, as the topic view rule does for members.
  */
 export function toSubjectTopicFilter(subject: DashboardSubject | "platform"): SQL | undefined {
+	return and(toDashboardOwnershipFilter(subject), toDiscoverableRepositoryFilter())
+}
+
+function toDashboardOwnershipFilter(subject: DashboardSubject | "platform"): SQL | undefined {
 	// Only the owning Team controls public eligibility. A holding Team neither grants access nor duplicates views.
 	if (subject === "platform") {
 		return and(

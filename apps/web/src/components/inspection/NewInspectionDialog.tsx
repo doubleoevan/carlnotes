@@ -11,6 +11,7 @@ import { type ComponentProps, useId } from "react"
 import { toast } from "sonner"
 import { FieldLabel } from "@/components/common/FieldLabel"
 import { useFlashKey } from "@/components/common/FlashingCount"
+import { MultiCombobox } from "@/components/common/MultiCombobox"
 import { Button } from "@/components/primitives/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "@/components/primitives/dialog"
 import { Input } from "@/components/primitives/input"
@@ -156,6 +157,19 @@ function InspectionEstimate({ label, priceText }: ComponentProps<NewInspectionDi
 // the browser dialog, the kind's dropdown as its description, the standard label, input, and buttons, a table of the
 // workspaces with a switch on each, and the schedule and visibility fields the Topic's edit form shows
 export const NEW_INSPECTION_DIALOG_ELEMENTS: NewInspectionDialogElements = {
+	Alternative: ({ label }) => <p className="text-center text-sm text-muted-foreground">{label}</p>,
+	RepositorySelect: ({ label, ...props }) => {
+		const inputId = useId()
+		return (
+			<div className="grid min-w-0 gap-2">
+				<Label htmlFor={inputId}>{label}</Label>
+				<MultiCombobox id={inputId} isSingleSelect {...props} />
+			</div>
+		)
+	},
+	connectGithub: async () => {
+		window.location.assign("/topics?inspect=connect")
+	},
 	Frame: ({ title, description, onClose, children }) => (
 		<Dialog open onOpenChange={(isOpen) => !isOpen && onClose()}>
 			<DialogContent className="flex max-h-[90dvh] flex-col gap-3 overflow-y-auto sm:max-w-lg">

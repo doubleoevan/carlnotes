@@ -1429,6 +1429,111 @@
       "when": 1796680683366,
       "tag": "0203_inspection_reasoning_effort",
       "breakpoints": true
+    },
+    {
+      "idx": 204,
+      "version": "7",
+      "when": 1796685427739,
+      "tag": "0204_inspection_model_calls",
+      "breakpoints": true
+    },
+    {
+      "idx": 205,
+      "version": "7",
+      "when": 1796685772038,
+      "tag": "0205_github_repository_grants",
+      "breakpoints": true
+    },
+    {
+      "idx": 206,
+      "version": "7",
+      "when": 1796686201048,
+      "tag": "0206_enterprise_inspection_plans",
+      "breakpoints": true
+    },
+    {
+      "idx": 207,
+      "version": "7",
+      "when": 1796686950906,
+      "tag": "0207_inspection_read_evidence",
+      "breakpoints": true
+    },
+    {
+      "idx": 208,
+      "version": "7",
+      "when": 1796687888895,
+      "tag": "0208_protected_inspection_episodes",
+      "breakpoints": true
+    },
+    {
+      "idx": 209,
+      "version": "7",
+      "when": 1796688021570,
+      "tag": "0209_inspection_push_windows",
+      "breakpoints": true
+    },
+    {
+      "idx": 210,
+      "version": "7",
+      "when": 1796688314569,
+      "tag": "0210_repository_journal",
+      "breakpoints": true
+    },
+    {
+      "idx": 211,
+      "version": "7",
+      "when": 1796688780556,
+      "tag": "0211_inspection_repository_priority",
+      "breakpoints": true
+    },
+    {
+      "idx": 212,
+      "version": "7",
+      "when": 1796689210601,
+      "tag": "0212_inspection_private_metadata",
+      "breakpoints": true
+    },
+    {
+      "idx": 213,
+      "version": "7",
+      "when": 1796690004110,
+      "tag": "0213_inspection_providers",
+      "breakpoints": true
+    },
+    {
+      "idx": 214,
+      "version": "7",
+      "when": 1796691488154,
+      "tag": "0214_inspection_execution_grants",
+      "breakpoints": true
+    },
+    {
+      "idx": 215,
+      "version": "7",
+      "when": 1796693413555,
+      "tag": "0215_inspection_provider_pause",
+      "breakpoints": true
+    },
+    {
+      "idx": 216,
+      "version": "7",
+      "when": 1796693931896,
+      "tag": "0216_inspection_base_commit",
+      "breakpoints": true
+    },
+    {
+      "idx": 217,
+      "version": "7",
+      "when": 1796694623768,
+      "tag": "0217_inspection_read_estimate",
+      "breakpoints": true
+    },
+    {
+      "idx": 218,
+      "version": "7",
+      "when": 1796711429337,
+      "tag": "0218_concerned_zombie",
+      "breakpoints": true
     }
   ]
 }

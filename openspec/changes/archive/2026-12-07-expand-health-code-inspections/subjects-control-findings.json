@@ -1,0 +1,117 @@
+{
+	"name": "inspection-findings",
+	"passedRunCount": 19,
+	"runCount": 20,
+	"ranOn": "2026-12-08",
+	"commit": "a020edc3",
+	"hasUncommittedChanges": true,
+	"writerModelIds": [
+		"health-inspection-performance-full",
+		"health-inspection-performance"
+	],
+	"graderModelId": "labels",
+	"costDollars": 2.6324084,
+	"isBarMet": true,
+	"fixtureReports": [
+		{
+			"receiptCount": 23,
+			"receiptDollars": 0.7587034000000001,
+			"maxGapMs": 17847,
+			"toolResultBytes": 60496,
+			"unknownReceipts": 0,
+			"fixtureName": "orders-api",
+			"commitSha": "0f435b36b087caef3dc9c257fc24536706d508887a0a188a3e9cec87dd21bad2",
+			"passEnding": "finished",
+			"costDollars": 0.7587034000000001,
+			"durationSeconds": 102,
+			"usage": {
+				"turnCount": 22,
+				"compactionCount": 0,
+				"inputTokens": 54,
+				"cacheReadTokens": 92827,
+				"cacheWriteTokens": 34213,
+				"outputTokens": 7335
+			},
+			"foundSymbols": [
+				"src/orders.ts listOrdersWithCustomers",
+				"src/events.ts exportEvents",
+				"src/emails.ts renderOrderEmail"
+			],
+			"missedSymbols": [],
+			"flaggedCleanSymbols": [],
+			"leftOutFindings": [],
+			"unlabelledFindings": [],
+			"fixEffortMisses": [],
+			"passedUnitCount": 6,
+			"unitCount": 6
+		},
+		{
+			"receiptCount": 24,
+			"receiptDollars": 0.9467261999999999,
+			"maxGapMs": 26047,
+			"toolResultBytes": 67306,
+			"unknownReceipts": 0,
+			"fixtureName": "inventory-service",
+			"commitSha": "4045af461d1c493d13f981a1295c28fc615b638df1455a4f23a4ef788fe73364",
+			"passEnding": "finished",
+			"costDollars": 0.9467261999999999,
+			"durationSeconds": 129,
+			"usage": {
+				"turnCount": 23,
+				"compactionCount": 0,
+				"inputTokens": 56,
+				"cacheReadTokens": 103381,
+				"cacheWriteTokens": 39025,
+				"outputTokens": 10071
+			},
+			"foundSymbols": [
+				"app/reports.py build_stock_report",
+				"app/sync.py refresh_all_warehouses",
+				"app/suppliers.py get_supplier_rating"
+			],
+			"missedSymbols": [
+				"app/reports.py build_stock_report"
+			],
+			"flaggedCleanSymbols": [],
+			"leftOutFindings": [],
+			"unlabelledFindings": [],
+			"fixEffortMisses": [],
+			"passedUnitCount": 6,
+			"unitCount": 7
+		},
+		{
+			"receiptCount": 23,
+			"receiptDollars": 0.9269788,
+			"maxGapMs": 16124,
+			"toolResultBytes": 62369,
+			"unknownReceipts": 0,
+			"fixtureName": "shop-monorepo",
+			"commitSha": "4399d7bf4e2c8dbc75e5280b958d4967ede0db697248f523ac6e370eec1a9415",
+			"passEnding": "finished",
+			"costDollars": 0.9269788,
+			"durationSeconds": 128,
+			"usage": {
+				"turnCount": 22,
+				"compactionCount": 0,
+				"inputTokens": 54,
+				"cacheReadTokens": 97234,
+				"cacheWriteTokens": 37338,
+				"outputTokens": 9674
+			},
+			"foundSymbols": [
+				"packages/cart/src/cartLines.ts loadCartLines",
+				"packages/catalog/src/routes.ts listProducts",
+				"packages/cart/src/session.ts hashSessionToken"
+			],
+			"missedSymbols": [],
+			"flaggedCleanSymbols": [],
+			"leftOutFindings": [],
+			"unlabelledFindings": [],
+			"fixEffortMisses": [
+				"packages/cart/src/session.ts hashSessionToken synchronousIoOnHotPath: labelled medium, reported small"
+			],
+			"passedUnitCount": 7,
+			"unitCount": 7
+		}
+	]
+}

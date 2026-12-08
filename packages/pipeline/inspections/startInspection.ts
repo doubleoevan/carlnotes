@@ -1,3 +1,6 @@
+import { INSPECTION_RECORDING_RESERVATION_CENTS } from "@carlnotes/contracts/inspections"
+import { inspectionBillingPin, inspectionPayer, reserveInspectionModels } from "@carlnotes/db/inspectionExecution"
+import { authorizedRepositoryColumns, pinnedModulePaths, protectedModules } from "@carlnotes/db/inspectionMetadata"
 // the one start of an Inspection, for a manual start, the create of an inspection Topic, and the sweep: the refusals,
 // the insert of its running row, its reservation, and the start of its workflow, in that order. the create runs the
 // three steps itself, so that its refusals come before its transaction and its reservation after the commit
@@ -20,7 +23,7 @@ import { type DbHandle, db } from "@carlnotes/db"
 import { hasInspectionPlan, loadMonthlyBudgetCutoffStatus } from "@carlnotes/db/authorization"
 import { loadSpendControlSettings } from "@carlnotes/db/dailySpendCutoffs"
 import { loadInspectionEstimateCents } from "@carlnotes/db/inspectionEstimates"
-import { inspections, topicRepositories } from "@carlnotes/db/schema/inspections"
+import { inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
 import { clearStatusReads } from "@carlnotes/db/statusReadCaches"
 import {
 	loadUnreservedBudgetCents,
@@ -31,7 +34,9 @@ import { reportError } from "@carlnotes/server/monitoring"
 import { podcastEpisodeSpeechModel } from "@carlnotes/server/podcastEpisodeSettings"
 import { and, desc, eq, sql } from "drizzle-orm"
 import { isTemporalTransportFailure, readWorkflowStatus, startWorkflowOnce } from "../temporalClient"
-import { createGitHubRepositoryReader } from "./githubRepositoryReader"
+import type { InspectionReadQuote } from "./inspectionReadPreview"
+import { toModulePathsHash } from "./inspectionSnapshot"
+import { inspectionRepositoryReader } from "./installedRepositoryReader"
 import type { RepositoryReader } from "./repositoryReader"
 
 // why a start is refused: a start refusal, or an admin's pause of recording, of topic videos, or of speech, which the
@@ -48,9 +53,10 @@ export type InspectionStartResult =
 	| { status: "unavailable" }
 	| InspectionStartRefused
 
-// what the refusals read of a start: the billed owner, the trigger, the kind and its estimate, the Topic Repository's
+// what the refusals read of a start: the billed owner, the trigger, the kind and its estimate, the Inspection Repository's
 // pause, and, for a manual start, whether the default branch and the module paths are the last succeeded Inspection's
 export type InspectionStartCheck = {
+	repositoryId?: number
 	ownerId: string
 	trigger: InspectionTrigger
 	inspectionKind: InspectionKind
@@ -59,8 +65,16 @@ export type InspectionStartCheck = {
 	loadIsUnchanged?: () => Promise<boolean>
 }
 
-// the running row a start inserts, with the Topic Repository's kind, visibility, owner name, and module paths as now
+// the running row a start inserts, with the Inspection Repository's kind, visibility, owner name, and module paths as now
 export type RunningInspectionRow = {
+	readMode?: "full" | "incremental"
+	readReasons?: string[]
+	confirmedCommitSha?: string
+	baseCommitSha?: string | null
+	readEstimateCents?: number
+	changedBytes?: number
+	selectionBytes?: number
+	readAlias?: string
 	topicId: string
 	ownerId: string
 	inspectionKind: InspectionKind
@@ -73,13 +87,14 @@ export type RunningInspectionRow = {
 }
 
 // the Inspection a reservation and a workflow start are for
-type StartedInspection = Pick<RunningInspectionRow, "topicId" | "ownerId" | "inspectionKind"> & {
+type StartedInspection = Pick<RunningInspectionRow, "topicId" | "ownerId" | "inspectionKind" | "readMode"> & {
 	inspectionId: string
 	estimateCents: number
 }
 
 // a start of an existing inspection Topic by an editor or by the sweep, and the reader the unchanged check reads with
 type StartInspectionOptions = {
+	quote?: InspectionReadQuote
 	topicId: string
 	trigger: Exclude<InspectionTrigger, "creation">
 	startedByUserId: string | null
@@ -94,12 +109,16 @@ export async function startInspection({
 	topicId,
 	trigger,
 	startedByUserId,
-	reader = createGitHubRepositoryReader(),
-}: StartInspectionOptions): Promise<InspectionStartResult> {
-	// the Topic Repository and the Topic's estimate
-	const [topicRepository] = await db.select().from(topicRepositories).where(eq(topicRepositories.topicId, topicId))
-	const estimateCents = await loadInspectionEstimateCents(topicId)
-	if (!topicRepository || estimateCents === null) {
+	quote,
+	reader,
+}: StartInspectionOptions): Promise<InspectionStartResult | { status: "previewRequired" }> {
+	// the Inspection Repository and the Topic's estimate
+	const [inspectionRepository] = await db
+		.select(authorizedRepositoryColumns)
+		.from(inspectionRepositories)
+		.where(eq(inspectionRepositories.topicId, topicId))
+	const estimateCents = quote?.estimateCents ?? (await loadInspectionEstimateCents(topicId))
+	if (!inspectionRepository || estimateCents === null) {
 		throw new Error(`not an inspection Topic: ${topicId}`)
 	}
 
@@ -111,12 +130,15 @@ export async function startInspection({
 
 	// the refusals, each with no row and no charge
 	const refused = await checkInspectionStart({
-		ownerId: topicRepository.ownerId,
+		repositoryId: inspectionRepository.githubRepositoryId,
+		ownerId: inspectionRepository.ownerId,
 		trigger,
-		inspectionKind: topicRepository.inspectionKind,
+		inspectionKind: inspectionRepository.inspectionKind,
 		estimateCents,
-		isRepositoryPaused: topicRepository.pausedAt !== null,
-		loadIsUnchanged: () => isUnchangedCommit({ topicRepository, reader }),
+		isRepositoryPaused: inspectionRepository.pausedAt !== null,
+		loadIsUnchanged: async () =>
+			!quote?.ownerFull &&
+			isUnchangedCommit({ inspectionRepository, reader: reader ?? (await inspectionRepositoryReader(topicId)) }),
 	})
 	if (refused) {
 		return refused
@@ -126,27 +148,53 @@ export async function startInspection({
 	const insertedInspection = await db.transaction(async (transaction) => {
 		// Serialize admission with a repository pause after the earlier network and budget checks.
 		const [current] = await transaction
-			.select()
-			.from(topicRepositories)
-			.where(eq(topicRepositories.topicId, topicId))
+			.select(authorizedRepositoryColumns)
+			.from(inspectionRepositories)
+			.where(eq(inspectionRepositories.topicId, topicId))
 			.for("no key update")
-		if (!current || current.pausedAt !== null) {
+		// A caller without a preview cannot turn a possible incremental read into a full charge.
+		if (trigger === "manual" && !quote && current?.readBaseline != null) {
+			return "previewRequired" as const
+		}
+		if (
+			!current ||
+			current.pausedAt !== null ||
+			current.ownerId !== inspectionRepository.ownerId ||
+			(quote &&
+				(!matchesReadQuote(current, quote, startedByUserId) ||
+					(await inspectionPayer(current.ownerId, transaction)) !== quote.payer))
+		) {
 			return null
 		}
 		return insertRunningInspection(
 			{
 				topicId,
-				ownerId: topicRepository.ownerId,
-				inspectionKind: topicRepository.inspectionKind,
+				ownerId: inspectionRepository.ownerId,
+				inspectionKind: inspectionRepository.inspectionKind,
 				trigger,
 				startedByUserId,
-				repositoryVisibility: topicRepository.repositoryVisibility,
-				githubOwner: topicRepository.githubOwner,
+				repositoryVisibility: inspectionRepository.repositoryVisibility,
+				githubOwner: inspectionRepository.githubOwner,
 				modulePaths: current.modulePaths,
+				readEstimateCents: estimateCents,
+				...(quote
+					? {
+							readMode: quote.mode,
+							changedBytes: quote.changedBytes,
+							selectionBytes: quote.totalBytes,
+							readReasons: quote.reasons,
+							readAlias: quote.alias,
+							confirmedCommitSha: quote.commitSha,
+							baseCommitSha: quote.mode === "incremental" ? quote.baseline : null,
+						}
+					: {}),
 			},
 			transaction,
 		)
 	})
+	if (insertedInspection === "previewRequired") {
+		return { status: insertedInspection }
+	}
 	if (!insertedInspection) {
 		return { status: "refused", refusal: "repositoryPaused" }
 	}
@@ -157,20 +205,22 @@ export async function startInspection({
 	// the reservation and the workflow
 	return reserveAndStartInspection({
 		inspectionId: insertedInspection.inspectionId,
+		readMode: quote?.mode,
 		topicId,
-		ownerId: topicRepository.ownerId,
-		inspectionKind: topicRepository.inspectionKind,
+		ownerId: inspectionRepository.ownerId,
+		inspectionKind: inspectionRepository.inspectionKind,
 		estimateCents,
 	})
 }
 
 /**
- * Returns the refusal of a start, or null if it may start, in this order: the owner's plan, a paused Topic Repository,
+ * Returns the refusal of a start, or null if it may start, in this order: the owner's plan, a paused Inspection Repository,
  * an admin's pause, an unchanged commit for a manual start, a spent budget and then the manual Inspections cutoff for a
  * manual or creation start, and last the start gate, the owner's remaining budget less their open reservations against
  * the estimate.
  */
 export async function checkInspectionStart({
+	repositoryId,
 	ownerId,
 	trigger,
 	inspectionKind,
@@ -178,8 +228,8 @@ export async function checkInspectionStart({
 	isRepositoryPaused,
 	loadIsUnchanged,
 }: InspectionStartCheck): Promise<InspectionStartRefused | null> {
-	// an owner whose plan inspects no repository, and a paused Topic Repository
-	if (!(await hasInspectionPlan(ownerId))) {
+	// an owner whose plan inspects no repository, and a paused Inspection Repository
+	if (!(await hasInspectionPlan(ownerId, "execution", repositoryId))) {
 		return { status: "refused", refusal: "planWithoutInspections" }
 	}
 	if (isRepositoryPaused) {
@@ -205,7 +255,10 @@ export async function checkInspectionStart({
 	}
 
 	// the start gate, the estimate or the least that leaves the finding pass the minimum estimate
-	const startCents = toInspectionStartCents(inspectionKind, estimateCents)
+	const startCents =
+		(await inspectionPayer(ownerId)) === "customer"
+			? INSPECTION_RECORDING_RESERVATION_CENTS
+			: toInspectionStartCents(inspectionKind, estimateCents)
 	const unreservedCents = await loadUnreservedBudgetCents(ownerId)
 	if (unreservedCents < startCents) {
 		return { status: "refused", refusal: "short", shortCents: startCents - unreservedCents }
@@ -223,7 +276,14 @@ export async function insertRunningInspection(
 	// the insert, which the partial unique index on a Topic's running row turns into nothing if one is under way
 	const [insertedRow] = await handle
 		.insert(inspections)
-		.values({ ...runningInspectionRow, status: "running" })
+		.values({
+			...runningInspectionRow,
+			...(await inspectionBillingPin(runningInspectionRow.ownerId, handle)),
+			...protectedModules(runningInspectionRow.modulePaths, runningInspectionRow.repositoryVisibility),
+			githubOwner:
+				runningInspectionRow.repositoryVisibility === "public" ? runningInspectionRow.githubOwner : "selected",
+			status: "running",
+		})
 		.onConflictDoNothing({ target: inspections.topicId, where: sql.raw("status = 'running'") })
 		.returning({ inspectionId: inspections.id })
 	if (insertedRow) {
@@ -238,6 +298,32 @@ export async function insertRunningInspection(
 	return insertRunningInspection(runningInspectionRow, handle)
 }
 
+// The workflow manages a combined limit. Only the platform portion goes into its monthly spend reservation.
+async function holdInspectionSpend(
+	{ inspectionId, ownerId, inspectionKind, estimateCents, readMode }: StartedInspection,
+	reservationId: string,
+): Promise<{ reservedCents: number; reservation: Awaited<ReturnType<typeof reserveWholeUserSpend>> }> {
+	const availableCents = await loadUnreservedBudgetCents(ownerId)
+	const minimum = toInspectionStartCents(inspectionKind, estimateCents)
+	// Fund the changed selection and rechecks without holding the whole monthly fund for a small incremental read.
+	const full = toInspectionReservationCents(inspectionKind)
+	const maximum = readMode === "incremental" ? Math.min(full, minimum + estimateCents) : full
+	const media = INSPECTION_RECORDING_RESERVATION_CENTS
+	const customerHold = await reserveInspectionModels(inspectionId, ownerId, maximum - media, minimum - media)
+	const platformHold = customerHold === null ? Math.min(maximum, availableCents) : media
+	const reservedCents = platformHold + (customerHold ?? 0)
+	const reservation =
+		customerHold !== 0 && availableCents >= (customerHold === null ? minimum : media)
+			? await reserveWholeUserSpend({
+					userId: ownerId,
+					kind: "inspection",
+					reservationId,
+					maxDollars: platformHold / 100,
+				})
+			: "rejected"
+	return { reservedCents, reservation }
+}
+
 /**
  * Reserves a started Inspection's spend and starts its workflow. A rejected reservation marks the row failed and is
  * refused as short, and a workflow that does not start marks the row failed and releases the reservation.
@@ -248,23 +334,19 @@ export async function reserveAndStartInspection({
 	ownerId,
 	inspectionKind,
 	estimateCents,
+	readMode,
 }: StartedInspection): Promise<InspectionStartResult> {
 	// the lower of the kind's reservation and what the owner has left unreserved, held under the workflow's id
 	const reservationId = toInspectionWorkflowId(inspectionId)
 	let reservedCents: number
 	let reservation: Awaited<ReturnType<typeof reserveWholeUserSpend>>
 	try {
-		const availableCents = await loadUnreservedBudgetCents(ownerId)
-		reservedCents = Math.min(toInspectionReservationCents(inspectionKind), availableCents)
-		reservation =
-			availableCents >= toInspectionStartCents(inspectionKind, estimateCents)
-				? await reserveWholeUserSpend({
-						userId: ownerId,
-						kind: "inspection",
-						reservationId,
-						maxDollars: reservedCents / 100,
-					})
-				: "rejected"
+		const hold = await holdInspectionSpend(
+			{ inspectionId, topicId, ownerId, inspectionKind, estimateCents, readMode },
+			reservationId,
+		)
+		reservedCents = hold.reservedCents
+		reservation = hold.reservation
 	} catch (error) {
 		// A failed Redis response can arrive after Redis acquired the reservation.
 		reportError(error, "inspection", { inspectionId })
@@ -360,21 +442,21 @@ async function loadUnderWayInspectionId(topicId: string, handle: DbHandle = db):
 // whether the default branch is at the last succeeded Inspection's commit with the module paths it read, unless its
 // pass stopped at its Budget or its step limit. a commit that cannot be read is left to the pin, which pauses for it
 async function isUnchangedCommit({
-	topicRepository,
+	inspectionRepository,
 	reader,
 }: {
-	topicRepository: typeof topicRepositories.$inferSelect
+	inspectionRepository: typeof inspectionRepositories.$inferSelect
 	reader: RepositoryReader
 }): Promise<boolean> {
 	// the last succeeded Inspection
 	const [lastSucceeded] = await db
 		.select({
 			commitSha: inspections.commitSha,
-			modulePaths: inspections.modulePaths,
+			modulePaths: pinnedModulePaths,
 			isPassStoppedAtBudget: inspections.isPassStoppedAtBudget,
 		})
 		.from(inspections)
-		.where(and(eq(inspections.topicId, topicRepository.topicId), eq(inspections.status, "succeeded")))
+		.where(and(eq(inspections.topicId, inspectionRepository.topicId), eq(inspections.status, "succeeded")))
 		.orderBy(desc(inspections.startedAt))
 		.limit(1)
 
@@ -382,14 +464,14 @@ async function isUnchangedCommit({
 	if (
 		!lastSucceeded?.commitSha ||
 		lastSucceeded.isPassStoppedAtBudget ||
-		!isSameModulePaths(lastSucceeded.modulePaths, topicRepository.modulePaths)
+		!isSameModulePaths(lastSucceeded.modulePaths, inspectionRepository.modulePaths)
 	) {
 		return false
 	}
 
 	// the default branch's commit now
 	try {
-		return (await reader.readDefaultBranchCommit(topicRepository)) === lastSucceeded.commitSha
+		return (await reader.readDefaultBranchCommit(inspectionRepository)) === lastSucceeded.commitSha
 	} catch {
 		return false
 	}
@@ -421,4 +503,18 @@ export async function failInspection({
 		.set({ status: "failed", failureReason })
 		.where(and(eq(inspections.status, "running"), eq(inspections.id, inspectionId)))
 	await clearStatusReads("inspection", topicId)
+}
+
+function matchesReadQuote(
+	row: typeof inspectionRepositories.$inferSelect,
+	quote: InspectionReadQuote,
+	userId: string | null,
+): boolean {
+	return (
+		quote.topicId === row.topicId &&
+		quote.ownerId === row.ownerId &&
+		(!quote.ownerFull || row.ownerId === userId) &&
+		quote.selection === toModulePathsHash(row.modulePaths) &&
+		quote.baseline === row.inspectedCommitSha
+	)
 }

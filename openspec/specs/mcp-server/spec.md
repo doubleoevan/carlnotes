@@ -1491,7 +1491,7 @@ estimate.
   `module_paths`
 - **THEN** the result lists the repository's modules with their sizes, a total of 2,900,000 bytes against 40,000,000,
   an estimate of 3880 cents, and a confirmation
-- **AND** no Topic, Topic Repository, or Inspection exists, and nothing is reserved or charged
+- **AND** no Topic, Inspection Repository, or Inspection exists, and nothing is reserved or charged
 
 ### Requirement: create_inspection's preview text gives the estimate in dollars
 
@@ -1543,7 +1543,7 @@ none, what is picked is the whole repository. Nothing SHALL be charged until a c
 - **WHEN** the client calls `create_inspection` with a repository of 14,800,000 inspectable bytes and `module_paths`
   naming its `apps/api` module of 3,000,000 bytes
 - **THEN** the preview's total is 3,000,000 bytes, its estimate is 4000 cents, and its confirmation is for `apps/api`
-- **AND** the Topic Repository that the confirmed call writes has the module paths `apps/api`, as the web's create
+- **AND** the Inspection Repository that the confirmed call writes has the module paths `apps/api`, as the web's create
   writes
 
 ### Requirement: A confirmed create_inspection call creates the inspection Topic and starts its first Inspection
@@ -1593,7 +1593,7 @@ them refuses SHALL name the reason and SHALL write nothing.
 - **GIVEN** a user with no open reservation whose remaining monthly budget fell after the preview to 5350 cents of
   25000, under the inspection estimate of 5400 cents
 - **WHEN** their client sends the confirmed call
-- **THEN** the result says the budget is 50 cents short, and no Topic, Topic Repository, Inspection, or reservation
+- **THEN** the result says the budget is 50 cents short, and no Topic, Inspection Repository, Inspection, or reservation
   is written
 
 #### Scenario: The repository went private after the preview

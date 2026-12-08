@@ -1,7 +1,8 @@
 // plan catalog tests: rank ordering, limit inheritance across the tiers, the billing interval invariants, the
 // monthly budget cutoffs, the cents conversions, and which subscriptions bill overage
+
 import { expect, test } from "bun:test"
-import { billingIntervals, plans } from "./enums"
+import { billingIntervals, plans, WEB_BILLING_PROVIDER } from "./enums"
 import {
 	isOverageBillable,
 	MAX_TOPIC_POST_BODY_IMAGE_BYTES,
@@ -62,7 +63,14 @@ test("a user on enterprise passes each gate that Plus or Premium passes", () => 
 	// the plan's own rank, repository, budget, prices, and name
 	expect([enterprise.rank, enterprise.repositoryLimit, enterprise.monthlyBudgetCents]).toEqual([3, 1, 25000])
 	expect([enterprise.priceMonthlyCents, enterprise.priceYearlyCents]).toEqual([29900, 299000])
-	expect(PLAN_NAMES).toEqual({ free: "Free", plus: "Plus", premium: "Premium", enterprise: "Enterprise" })
+	expect(PLAN_NAMES).toEqual({
+		free: "Free",
+		plus: "Plus",
+		premium: "Premium",
+		enterprise: "Enterprise",
+		enterpriseGrowth: "Enterprise Growth",
+		enterpriseScale: "Enterprise Scale",
+	})
 })
 
 // every plan defines every billing interval, so a read can never land on an undefined limit
@@ -202,19 +210,23 @@ test("toMeanCostCents averages the recent costs in cents", () => {
 	expect(toMeanCostCents([2.75, 2.75, 2.75])).toBe(275)
 })
 
-// only a monthly Stripe subscription with a card bills a scan past the daily limit
-test("isOverageBillable bills a monthly Stripe subscription with a card and no other", () => {
+// only a monthly web subscription with a card bills a scan past the daily limit
+test("isOverageBillable bills a monthly web subscription with a card and no other", () => {
 	const monthlyWithCard = { billingInterval: "monthly", hasPaymentMethod: true } as const
-	expect(isOverageBillable({ ...monthlyWithCard, provider: "stripe" })).toBe(true)
+	expect(isOverageBillable({ ...monthlyWithCard, provider: WEB_BILLING_PROVIDER })).toBe(true)
 
 	// a store subscription has no metered price, and a free user has no provider at all
 	expect(isOverageBillable({ ...monthlyWithCard, provider: "app_store" })).toBe(false)
 	expect(isOverageBillable({ ...monthlyWithCard, provider: "play_store" })).toBe(false)
 	expect(isOverageBillable({ ...monthlyWithCard, provider: null })).toBe(false)
 
-	// a yearly Stripe subscription has no overage price, and one without a card has nothing to charge
-	expect(isOverageBillable({ provider: "stripe", billingInterval: "yearly", hasPaymentMethod: true })).toBe(false)
-	expect(isOverageBillable({ provider: "stripe", billingInterval: "monthly", hasPaymentMethod: false })).toBe(false)
+	// a yearly web subscription has no overage price, and one without a card has nothing to charge
+	expect(isOverageBillable({ provider: WEB_BILLING_PROVIDER, billingInterval: "yearly", hasPaymentMethod: true })).toBe(
+		false,
+	)
+	expect(
+		isOverageBillable({ provider: WEB_BILLING_PROVIDER, billingInterval: "monthly", hasPaymentMethod: false }),
+	).toBe(false)
 })
 
 // the migration stamps legacy accounts with three slots while new accounts use the current catalog

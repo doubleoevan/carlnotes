@@ -87,10 +87,11 @@ afterEach(() => {
 
 // the finding work over the test's snapshot with a reservation and a store
 function findFindings(
-	reservedCents = 52_500,
+	reservedCents = 53_000,
 	checkpointStore = createMemoryCheckpointStore(),
 ): ReturnType<typeof findInspectionFindings> {
 	return findInspectionFindings({
+		readerVersion: 1,
 		inspectionKind: "performance",
 		snapshotFiles: SNAPSHOT_FILES,
 		treeEntries: TREE_ENTRIES,
@@ -128,7 +129,7 @@ test("the loop binds exactly the four tools and the architecture read binds none
 	expect(result.architecture.components.map((component) => component.name)).toEqual(["api"])
 })
 
-test("each turn caches the system prompt and the context and asks for compaction at 300,000 tokens", async () => {
+test("a legacy single-session pass caches the system prompt and the context and asks for compaction at 300,000 tokens", async () => {
 	scriptedMessages = [toToolTurn("listFolder", { path: "" }), toStubTextTurn('{"riskPlaces": []}')]
 	await findFindings()
 	const [firstRequest] = toLoopRequests()
@@ -151,7 +152,7 @@ test("a pass resumes at its stored step with its stored Budget and spend", async
 
 	// a step of a dollar reaches the Budget, so the next step is the last and calls no tool
 	scriptedMessages = [toToolTurn("listFolder", { path: "" }, 25_000), toStubTextTurn('{"riskPlaces": []}')]
-	const result = await findFindings(52_500, checkpointStore)
+	const result = await findFindings(53_000, checkpointStore)
 	const loopRequests = toLoopRequests()
 	expect(readLoopRequestList(0, "messages")[0]).toEqual(storedMessages[0])
 	expect(loopRequests[1]?.tool_choice).toEqual({ type: "none" })
@@ -169,7 +170,7 @@ test("a smaller reservation caps a resumed finding pass", async () => {
 	}
 	await store.write({ pass, architecture: null, rechecks: null }, 0)
 	scriptedMessages = [toStubTextTurn('{"riskPlaces": []}')]
-	await findFindings(3000, store)
+	await findFindings(3500, store)
 	expect(toLoopRequests()[0]?.tool_choice).toEqual({ type: "none" })
 	expect((await store.read())?.pass.budgetDollars).toBe(5)
 })
@@ -183,9 +184,9 @@ test("a refusal keeps the verified findings and ends the pass as the Budget does
 })
 
 test("a pass stopped at its Budget is still followed by the architecture read", async () => {
-	// a reservation of 2,600 cents gives a Budget of 100 cents, which one dollar's step reaches
+	// a reservation of 3,100 cents gives a Budget of 100 cents, which one dollar's step reaches
 	scriptedMessages = [toToolTurn("reportInspectionFinding", ORDERS_REPORT, 25_000), toStubTextTurn("{}")]
-	const result = await findFindings(2600)
+	const result = await findFindings(3100)
 	expect(result.passEnding).toBe("stoppedAtBudget")
 	expect(sentRequests.filter((request) => !request.tools)).toHaveLength(1)
 	expect(result.findings).toHaveLength(1)
@@ -253,7 +254,7 @@ test("a compaction block is sent back as returned and stored on the checkpoint",
 
 	// the next turn sends the block back, and the checkpoint holds it
 	const checkpointStore = createMemoryCheckpointStore()
-	const result = await findFindings(52_500, checkpointStore)
+	const result = await findFindings(53_000, checkpointStore)
 	const secondMessages = readLoopRequestList(1, "messages")
 	expect(secondMessages[1]).toEqual({ role: "assistant", content: compactingTurn.content as unknown[] })
 	expect(JSON.stringify((await checkpointStore.read())?.pass.messages)).toContain('"encrypted_content":"x1"')
@@ -272,12 +273,12 @@ test("a risk place whose path is not in the tree is dropped before the architect
 	expect(architecturePrompt).not.toContain("packages/db/missing.ts")
 })
 
-test("a reservation of 11,500 cents gives a Budget of 9,000 and then a limit of 1,000 cents", () => {
-	expect(toFindingPassBudgetCents("performance", 11_500)).toBe(9000)
-	expect(toFindingPassBudgetCents("performance", 52_500)).toBe(50_000)
+test("a reservation of 12,000 cents gives a Budget of 9,000 and then a limit of 1,500 cents", () => {
+	expect(toFindingPassBudgetCents("performance", 12_000)).toBe(9000)
+	expect(toFindingPassBudgetCents("performance", 53_000)).toBe(50_000)
 	expect(
-		toArchitectureAndRecheckLimitCents({ inspectionKind: "performance", reservedCents: 11_500, spentCents: 9000 }),
-	).toBe(1000)
+		toArchitectureAndRecheckLimitCents({ inspectionKind: "performance", reservedCents: 12_000, spentCents: 9000 }),
+	).toBe(1500)
 })
 
 test("a second Topic on the same commit reads no checkpoint of the first, and a resumed row is charged its own calls", async () => {
@@ -293,7 +294,7 @@ test("a second Topic on the same commit reads no checkpoint of the first, and a 
 
 	// the first Topic's checkpoint, written by another row with $40 spent
 	const toStore = (topicId: string, inspectionId: string): ReturnType<typeof createStoredCheckpointStore> => {
-		const charge = { inspectionId, ownerId: "owner-1", reservedCents: 52_500 }
+		const charge = { inspectionId, ownerId: "owner-1", reservedCents: 53_000 }
 		return createStoredCheckpointStore({ topicId, commitSha: "abc1234", modulePaths: ["apps/api"], charge })
 	}
 	const storedPass = { ...toFreshFindingPass(300), step: 3, spentDollars: 40 }
@@ -303,10 +304,50 @@ test("a second Topic on the same commit reads no checkpoint of the first, and a 
 
 	// a new row of the first Topic resumes it, and its cost writes hold its own two calls alone
 	scriptedMessages = [toToolTurn("listFolder", { path: "" }), toStubTextTurn('{"riskPlaces": []}')]
-	await findFindings(52_500, toStore("topic-1", "inspection-2"))
+	await findFindings(53_000, toStore("topic-1", "inspection-2"))
 	const costWrites = sentQueries.filter(({ text }) => text.includes('"cost" = "inspections"."cost" + '))
 	const chargedDollars = costWrites.reduce((sum, { values }) => sum + Number(values[0]), 0)
 	expect(costWrites.every(({ values }) => values.includes("inspection-2"))).toBe(true)
 	expect(chargedDollars).toBeGreaterThan(0)
 	expect(chargedDollars).toBeLessThan(1)
+})
+
+test("one small incremental read covers all five subjects without a compaction or a lower effort", async () => {
+	scriptedMessages = [toStubTextTurn('{"riskPlaces":[]}')]
+	await findInspectionFindings({
+		readerVersion: 2,
+		readMode: "incremental",
+		inspectionKind: "performance",
+		snapshotFiles: SNAPSHOT_FILES,
+		treeEntries: TREE_ENTRIES,
+		context: { releases: [], pages: [], costDollars: 0 },
+		modulePaths: null,
+		reservedCents: 53000,
+	})
+	const requests = toLoopRequests()
+	expect(requests).toHaveLength(1)
+	expect(requests[0]?.context_management).toBeUndefined()
+	expect(JSON.stringify(requests[0]?.messages)).toContain(
+		"Database queries, Hot-path I/O, Memory and allocation, Frontend rendering and bundle, Concurrency and jobs",
+	)
+	expect(requests[0]?.model).toBe("health-inspection-performance-incremental")
+})
+
+test("five independent subject histories share one prefix without compaction", async () => {
+	scriptedMessages = Array.from({ length: 5 }, () => toStubTextTurn('{"riskPlaces":[]}'))
+	const result = await findInspectionFindings({
+		readerVersion: 2,
+		inspectionKind: "performance",
+		snapshotFiles: SNAPSHOT_FILES,
+		treeEntries: TREE_ENTRIES,
+		context: { releases: [], pages: [], costDollars: 0 },
+		modulePaths: null,
+		reservedCents: 52500,
+	})
+	const requests = toLoopRequests()
+	expect(requests).toHaveLength(5)
+	expect(new Set(requests.map((r) => JSON.stringify(r.system))).size).toBe(1)
+	expect(new Set(requests.map((r) => JSON.stringify(r.messages))).size).toBe(5)
+	expect(requests.every((r) => !r.context_management)).toBe(true)
+	expect(result.usage.compactionCount).toBe(0)
 })

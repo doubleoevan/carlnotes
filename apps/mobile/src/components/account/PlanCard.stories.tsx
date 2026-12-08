@@ -6,7 +6,7 @@ import { LoadFailedNotice } from "@/components/common/LoadFailedNotice"
 import { PlanCard } from "./PlanCard"
 
 // the plan card as the app shows it: a visitor's Get started, a user's own plan marked, a free user's store purchase,
-// a store subscriber's switch, a Stripe subscriber's web link, a storefront the store does not sell on, and the Plans
+// a store subscriber's switch, a web subscriber's web link, a storefront the store does not sell on, and the Plans
 // screen's loading and store price failure around the cards
 const meta: Meta<typeof PlanCard> = {
 	title: "Account/PlanCard",

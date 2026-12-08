@@ -10,6 +10,7 @@ import {
 	toInspectionPreviewPayload,
 	toInspectionRefusalLine,
 	toModuleLabel,
+	toNewInspectionTopicName,
 	toPickerModules,
 	toPickerTotal,
 	withInspectionPreviewResult,
@@ -31,6 +32,24 @@ const PREVIEW: InspectionPreviewResponse = {
 	estimateCents: 2430,
 }
 const PREVIEWED_STATE = withInspectionPreviewResult(withRepositoryUrl(" https://github.com/acme/shop "), PREVIEW)
+
+test("a private repository accepts an owner’s title but never publishes the inspection", () => {
+	// The preview can discover a private repository after selection.
+	const state = withInspectionPreviewResult(PREVIEWED_STATE, {
+		...PREVIEW,
+		isPrivateRepository: true,
+		topicName: "Shop Performance",
+	})
+	expect(toNewInspectionTopicName(state, DEFAULT_NEW_INSPECTION_SETTINGS)).toBe("Shop Performance")
+
+	// The owner may choose the prefix and the request still stays private.
+	const settings = { ...DEFAULT_NEW_INSPECTION_SETTINGS, name: "Private store review", visibility: "public" as const }
+	expect(toNewInspectionTopicName(state, settings)).toBe("Private store review")
+	expect(toInspectionCreatePayload({ state, settings, initialTeam: undefined })).toMatchObject({
+		name: "Private store review",
+		visibility: "private",
+	})
+})
 
 describe("refusal lines", () => {
 	test("each refusal shows its line, and a short budget names the cents short", () => {

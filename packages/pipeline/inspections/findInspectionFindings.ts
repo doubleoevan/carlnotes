@@ -4,6 +4,7 @@
 // evaluation scripts pass none
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { InspectionFindingUsage } from "@carlnotes/contracts/inspections"
+import { withInspectionStep } from "@carlnotes/models/inspectionModelCalls"
 import {
 	createMemoryCheckpointStore,
 	type FindingPassCheckpoint,
@@ -27,6 +28,9 @@ const INSPECTION_FINDERS: Record<InspectionKind, InspectionFinder> = { performan
 // what the finding work reads: the snapshot, the commit's tree, the context, the cents reserved, and the store
 export type FindInspectionFindingsOptions = {
 	inspectionKind: InspectionKind
+	readerVersion?: 1 | 2
+	readMode?: "full" | "incremental"
+	selectedPaths?: string[]
 	snapshotFiles: Map<string, string>
 	treeEntries: RepositoryTreeEntry[]
 	context: InspectionContext
@@ -65,7 +69,10 @@ export async function findInspectionFindings({
 	const { inspectionKind, reservedCents, snapshotFiles, treeEntries, context, litellmApiKey, fieldNotes } = options
 	const storedCheckpoint = await checkpointStore.read()
 	const budgetDollars = toFindingPassBudgetCents(inspectionKind, reservedCents) / 100
-	let pass = storedCheckpoint?.pass ?? toFreshFindingPass(budgetDollars)
+	let pass: FindingPassCheckpoint = storedCheckpoint?.pass ?? {
+		...toFreshFindingPass(budgetDollars),
+		subjectIndex: options.readerVersion === 1 ? undefined : 0,
+	}
 	// The database charge precedes the object upload. Recover missing spend without charging those turns again.
 	const chargedPassDollars = (options.chargedDollars ?? 0) - context.costDollars
 	pass = { ...pass, budgetDollars: Math.min(pass.budgetDollars, budgetDollars) }
@@ -78,7 +85,8 @@ export async function findInspectionFindings({
 	if (!pass.ending) {
 		const savePass = (savedPass: FindingPassCheckpoint, stepDollars: number): Promise<void> =>
 			checkpointStore.write({ pass: savedPass, architecture: null, rechecks: null }, stepDollars)
-		pass = await INSPECTION_FINDERS[inspectionKind]({ ...options, pass, savePass })
+		const files = selectedSnapshot(snapshotFiles, options.selectedPaths)
+		pass = await INSPECTION_FINDERS[inspectionKind]({ ...options, snapshotFiles: files, pass, savePass })
 	}
 
 	// the architecture read once, under the limit it shares with the rechecks, after any pass, one at its Budget too
@@ -93,12 +101,14 @@ export async function findInspectionFindings({
 	}
 	if (!architecture) {
 		const architectureOptions = { inspectionKind, litellmApiKey, treeEntries, snapshotFiles, fieldNotes, limitCents }
-		const { architecture: read, dollars } = await readInspectionArchitecture({
-			...architectureOptions,
-			signal: options.signal,
-			findings: pass.findings,
-			riskPlaces: ending.riskPlaces,
-		})
+		const { architecture: read, dollars } = await withInspectionStep("architecture", () =>
+			readInspectionArchitecture({
+				...architectureOptions,
+				signal: options.signal,
+				findings: pass.findings,
+				riskPlaces: ending.riskPlaces,
+			}),
+		)
 		architecture = { read, dollars, sharedLimitDollars: limitCents / 100 }
 		await checkpointStore.write({ pass, architecture, rechecks: null }, dollars)
 	}
@@ -111,4 +121,12 @@ export async function findInspectionFindings({
 		architecture: architecture.read,
 		architectureDollars: architecture.dollars,
 	}
+}
+
+function selectedSnapshot(files: Map<string, string>, paths?: string[]): Map<string, string> {
+	if (!paths) {
+		return files
+	}
+	const selected = new Set(paths)
+	return new Map([...files].filter(([path]) => selected.has(path)))
 }

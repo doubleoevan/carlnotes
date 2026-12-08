@@ -60,6 +60,7 @@ export const topicVideosRoute = new Hono<AppEnv>()
 		}
 		return toPodcastEpisodeFileResponse(context, {
 			...TOPIC_VIDEO_FILE,
+			playRequest: podcastEpisodePlayRequest,
 			objectKey: readyTopicVideoFiles.filmKey,
 			byteSize: readyTopicVideoFiles.byteSize,
 		})
@@ -85,6 +86,7 @@ export const topicVideosRoute = new Hono<AppEnv>()
 		}
 		return toPodcastEpisodeFileResponse(context, {
 			...TOPIC_VIDEO_CAPTIONS_FILE,
+			playRequest: podcastEpisodePlayRequest ?? undefined,
 			objectKey: captionsKey,
 			byteSize: null,
 		})

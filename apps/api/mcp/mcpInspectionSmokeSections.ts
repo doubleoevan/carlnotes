@@ -12,8 +12,8 @@ import { db } from "@carlnotes/db"
 import {
 	inspectionFindingEvents,
 	inspectionFindings,
+	inspectionRepositories,
 	inspections,
-	topicRepositories,
 } from "@carlnotes/db/schema/inspections"
 import { teamMembers, teams } from "@carlnotes/db/schema/teams"
 import { teamTopics } from "@carlnotes/db/schema/teamTopics"
@@ -60,7 +60,7 @@ type FixPromptResult = { status: string; format?: string; fixPromptText?: string
 
 /** Seeds a public inspection Topic of the owner's at the repository's default branch, and a Team it is shared into. */
 export async function seedInspectionTopic(): Promise<void> {
-	// the Topic and its Topic Repository at the repository's one commit
+	// the Topic and its Inspection Repository at the repository's one commit
 	const commitSha = HELLO_WORLD_COMMIT_SHA
 	const { githubOwner } = HELLO_WORLD_REPOSITORY
 	await db.insert(topics).values({
@@ -71,7 +71,7 @@ export async function seedInspectionTopic(): Promise<void> {
 		visibility: "public",
 		inspectionKind: "performance",
 	})
-	await db.insert(topicRepositories).values({
+	await db.insert(inspectionRepositories).values({
 		topicId: inspectionTopicId,
 		ownerId,
 		inspectionKind: "performance",
@@ -160,9 +160,9 @@ async function checkCreateRefusal(client: SmokeClient, routePath: string): Promi
 		arguments: { repository_url: REPOSITORY_URL, inspection_kind: "performance" },
 	})
 	const ownedRepositories = await db
-		.select({ topicId: topicRepositories.topicId })
-		.from(topicRepositories)
-		.where(eq(topicRepositories.ownerId, ownerId))
+		.select({ topicId: inspectionRepositories.topicId })
+		.from(inspectionRepositories)
+		.where(eq(inspectionRepositories.ownerId, ownerId))
 	check(
 		`${routePath}: create_inspection names the plan's refusal and creates nothing`,
 		createResult.isError === true &&

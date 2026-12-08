@@ -2,63 +2,87 @@
 // Topics, which keeps the manual Inspections cutoff below what those Inspections need
 
 import type { InspectionKind } from "@carlnotes/contracts/enums"
+import { isActiveRepository } from "@carlnotes/contracts/inspectionRepositoryChoices"
 import {
 	type ScheduledInspectionHistoryRow,
 	toInspectionEstimateCents,
 	toScheduledInspectionCount,
 } from "@carlnotes/contracts/inspectionSchedule"
-import type { SucceededInspectionCost } from "@carlnotes/contracts/inspections"
-import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm"
+import { INSPECTION_RECORDING_RESERVATION_CENTS, type SucceededInspectionCost } from "@carlnotes/contracts/inspections"
+import { PLANS } from "@carlnotes/contracts/plans"
+import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm"
 import { type DbHandle, db } from "./index"
-import { inspections, topicRepositories } from "./schema/inspections"
+import { billingSubscriptions } from "./schema/billing"
+import { inspectionRepositories, inspections } from "./schema/inspections"
 import { podcastEpisodes, topicVideos } from "./schema/podcast"
 import { topics } from "./schema/topics"
+import { users } from "./schema/users"
 
 // how many of a Topic's latest succeeded Inspections scale its estimate
 const ESTIMATE_INSPECTION_COUNT = 3
 
 // how many of a Topic's latest Inspections the schedule reads: the latest, and the one before it for a retry
-const SCHEDULE_INSPECTION_COUNT = 2
+const SCHEDULE_INSPECTION_COUNT = 32
 
 // an inspection Topic as its estimate reads it: its id, its kind, and its measured size
 type EstimatedTopic = { topicId: string; inspectionKind: InspectionKind; inspectableBytes: number }
 
 /**
  * Returns an inspection Topic's estimate in cents, from its last succeeded Inspections with their podcast episodes and
- * topic videos, or from its Topic Repository's measured size.
+ * topic videos, or from its Inspection Repository's measured size.
  */
 export async function loadInspectionEstimateCents(topicId: string, handle: DbHandle = db): Promise<number | null> {
-	// the Topic Repository's kind and measured size
-	const [topicRepository] = await handle
-		.select({ inspectionKind: topicRepositories.inspectionKind, inspectableBytes: topicRepositories.inspectableBytes })
-		.from(topicRepositories)
-		.where(eq(topicRepositories.topicId, topicId))
+	// the Inspection Repository's kind and measured size
+	const [inspectionRepository] = await handle
+		.select({
+			inspectionKind: inspectionRepositories.inspectionKind,
+			inspectableBytes: inspectionRepositories.inspectableBytes,
+		})
+		.from(inspectionRepositories)
+		.where(eq(inspectionRepositories.topicId, topicId))
 
 	// a Topic that is not an inspection Topic has no estimate
-	if (!topicRepository) {
+	if (!inspectionRepository) {
 		return null
 	}
-	return toEstimateCents({ topicId, ...topicRepository }, handle)
+	return toEstimateCents({ topicId, ...inspectionRepository }, handle)
 }
 
 /**
  * Returns the cents that the scheduled Inspections left this UTC month of the user's inspection Topics are estimated to
- * cost. A Topic whose Topic Repository is paused adds nothing.
+ * cost. A Topic whose Inspection Repository is paused adds nothing.
  */
 export async function loadScheduledInspectionCentsLeft(userId: string, now: Date = new Date()): Promise<number> {
 	// the user's inspection Topics that are not paused, with their scheduled time, weekday, and week of the month
-	const estimatedTopics = await db
+	const ownedTopics = await db
 		.select({
-			topicId: topicRepositories.topicId,
-			inspectionKind: topicRepositories.inspectionKind,
-			inspectableBytes: topicRepositories.inspectableBytes,
+			topicId: inspectionRepositories.topicId,
+			inspectionKind: inspectionRepositories.inspectionKind,
+			inspectableBytes: inspectionRepositories.inspectableBytes,
 			scheduledTime: topics.scheduledTime,
 			scheduledDayOfWeek: topics.scheduledDayOfWeek,
-			scheduledWeekOfMonth: topicRepositories.scheduledWeekOfMonth,
+			scheduledWeekOfMonth: inspectionRepositories.scheduledWeekOfMonth,
+			plan: users.plan,
+			role: users.role,
+			pausedAt: inspectionRepositories.pausedAt,
+			id: inspectionRepositories.githubRepositoryId,
+			priority: inspectionRepositories.repositoryPriority,
+			payer: billingSubscriptions.inspectionPayer,
+			githubGrantId: inspectionRepositories.githubGrantId,
 		})
-		.from(topicRepositories)
-		.innerJoin(topics, eq(topics.id, topicRepositories.topicId))
-		.where(and(eq(topicRepositories.ownerId, userId), isNull(topicRepositories.pausedAt)))
+		.from(inspectionRepositories)
+		.innerJoin(users, eq(users.id, inspectionRepositories.ownerId))
+		.leftJoin(billingSubscriptions, eq(billingSubscriptions.userId, inspectionRepositories.ownerId))
+		.innerJoin(topics, eq(topics.id, inspectionRepositories.topicId))
+		.where(eq(inspectionRepositories.ownerId, userId))
+
+	// A downgrade can leave more repositories than the owner can run. Count every repository once,
+	// including paused ones, and set aside funds only for the same active choices the sweep admits.
+	const repositories = [...new Map(ownedTopics.map(({ id, priority }) => [id, { id, priority, name: "" }])).values()]
+	const estimatedTopics = ownedTopics.filter(
+		({ pausedAt, role, plan, id }) =>
+			!pausedAt && (role === "admin" || isActiveRepository({ repositories, limit: PLANS[plan].repositoryLimit }, id)),
+	)
 	if (estimatedTopics.length === 0) {
 		return 0
 	}
@@ -73,10 +97,20 @@ export async function loadScheduledInspectionCentsLeft(userId: string, now: Date
 			const scheduledInspectionCount = toScheduledInspectionCount({
 				inspectionKind: estimatedTopic.inspectionKind,
 				schedule: estimatedTopic,
+				plan: estimatedTopic.plan,
+				hasInstallation: !!estimatedTopic.githubGrantId,
 				inspectionHistory,
 				now,
 			})
-			return scheduledInspectionCount === 0 ? 0 : scheduledInspectionCount * (await toEstimateCents(estimatedTopic))
+			if (scheduledInspectionCount === 0) {
+				return 0
+			}
+			// An own-key inspection draws only the media reservation from the platform budget.
+			const platformCents =
+				estimatedTopic.payer === "customer"
+					? INSPECTION_RECORDING_RESERVATION_CENTS
+					: await toEstimateCents(estimatedTopic)
+			return scheduledInspectionCount * platformCents
 		}),
 	)
 	return topicCents.reduce((sum, cents) => sum + cents, 0)
@@ -138,10 +172,11 @@ async function toEstimateCents(estimatedTopic: EstimatedTopic, handle: DbHandle 
 export async function loadSucceededInspectionCosts(
 	topicId: string,
 	handle: DbHandle = db,
+	mode: "full" | "incremental" = "full",
 ): Promise<SucceededInspectionCost[]> {
 	const succeededTotals = await handle
 		.select({
-			totalCost: sql<string>`${inspections.cost} + coalesce(${podcastEpisodes.cost}, 0) + coalesce(${topicVideos.cost}, 0)`,
+			totalCost: sql<string>`${inspections.cost} + ${inspections.customerModelCents}/100.0 + coalesce(${podcastEpisodes.cost}, 0) + coalesce(${topicVideos.cost}, 0)`,
 			inspectableBytes: sql<string>`${inspections.inspectableBytes}`,
 		})
 		.from(inspections)
@@ -151,6 +186,7 @@ export async function loadSucceededInspectionCosts(
 			and(
 				eq(inspections.topicId, topicId),
 				eq(inspections.status, "succeeded"),
+				eq(inspections.readMode, mode),
 				isNotNull(inspections.inspectableBytes),
 			),
 		)

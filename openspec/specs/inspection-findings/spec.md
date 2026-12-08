@@ -148,16 +148,16 @@ refused, so a problem with no named mechanism is never stored.
 
 ### Requirement: A Performance inspection's findings are found on the performance kind's aliases
 
-`inspectModel` in `packages/models/models.ts` SHALL choose the alias by kind and role from `INSPECTION_KIND_ALIASES`.
+For platform full reads, `inspectModel` in `packages/models/models.ts` SHALL choose the alias by kind and role from `INSPECTION_KIND_ALIASES`.
 `performance` SHALL map `fullRead`, the finding pass's role, to `health-inspection-performance-full` and `inspection`,
 the architecture read's and the recheck's, to `health-inspection-performance`. `litellm-config.yaml` maps each to a
-model, Claude Fable 5.2 by default, and no model name SHALL be in code. Each call SHALL bill the Topic owner's key.
+model, Claude Fable 5.2 by default, and no model name SHALL be in code. Each call SHALL bill the platform inspection key.
 
 #### Scenario: The pass calls the full read alias
 
-- **WHEN** a Performance inspection reaches its `finding` stage
+- **WHEN** a full Performance inspection reaches its `finding` stage
 - **THEN** every model call of the finding pass SHALL name `health-inspection-performance-full` at the LiteLLM proxy
-- **AND** the proxy SHALL bill the call to the Topic owner's key at the alias's configured prices
+- **AND** the proxy SHALL bill the call to the platform inspection key at the alias's configured prices
 
 #### Scenario: The architecture read and the recheck call the kind's alias
 
@@ -173,7 +173,7 @@ model, Claude Fable 5.2 by default, and no model name SHALL be in code. Each cal
 
 ### Requirement: Every inspection alias call goes through the proxy's Anthropic Messages route
 
-Every call to one of an inspection kind's aliases SHALL go through the LiteLLM proxy's Anthropic
+This applies to platform Anthropic Messages calls. Other supported provider routes still require LiteLLM. Every call to one of an inspection kind's aliases SHALL go through the LiteLLM proxy's Anthropic
 Messages route, `/v1/messages`, which resolves the alias and sends Anthropic's own fields through. The client SHALL be
 the official `@anthropic-ai/sdk` with its base url at the proxy and its fetch through the module's LiteLLM fetch. No
 such call SHALL reach a provider around the proxy.
@@ -251,7 +251,7 @@ other aliases share.
 
 The finding pass SHALL read the repository as an agent reads a codebase: it lists folders, searches text, and reads
 files with `listFolder`, `searchText`, and `readFile` across as many turns as its Budget allows, and reports each
-Inspection Finding as it goes. No byte count SHALL bound what it reads. `searchText` SHALL be a literal substring search
+Inspection Finding as it goes. The read plan SHALL bound incremental traversal and individual tool output. `searchText` SHALL be a literal substring search
 with a result limit, and `readFile` SHALL take a line range.
 
 #### Scenario: A repository larger than one context is read whole
@@ -267,29 +267,10 @@ with a result limit, and `readFile` SHALL take a line range.
 - **WHEN** the finding pass reads the loop and then searches for and reads the query
 - **THEN** it MAY report the mechanism as one Inspection Finding
 
-### Requirement: The finding pass compacts its context at 300,000 input tokens and loses no finding
-
-The finding pass SHALL ask for the model's server-side compaction once a turn's input reaches 300,000 tokens, with
-instructions to keep in the summary the files already read, the leads still open, and the risk places noted. Each turn
-SHALL send back the assistant content as the model returned it, its compaction blocks with it. A finding SHALL be stored
-once reported, so a compaction SHALL lose none.
-
-#### Scenario: A pass that compacts
-
-- **GIVEN** a finding pass that has reported and verified 5 findings and whose next turn's input passes 300,000 tokens
-- **WHEN** the model compacts the conversation
-- **THEN** the next turn SHALL send the compaction block back as returned
-- **AND** the 5 findings SHALL still be in the pass's result
-
-#### Scenario: The compaction count is recorded
-
-- **WHEN** a finding pass compacts its conversation 15 times and its Inspection succeeds
-- **THEN** the Inspection's `finding_usage` SHALL hold 15 compactions
-
 ### Requirement: The finding pass caches its prompt and conversation
 
-The system prompt and the context SHALL carry an explicit cache breakpoint, and the pass SHALL ask for automatic caching
-of the conversation, so each turn after the first reads what came before from the cache.
+On cache-capable routes the system prompt and the context SHALL carry an explicit cache breakpoint, and the pass SHALL ask for automatic caching
+of the conversation. Use five minutes for calls within that window and one hour only to bridge a measured gap that would lose reuse.
 
 #### Scenario: Every turn after the first reads the cache
 
@@ -310,7 +291,7 @@ result, and restate the task after it are in `injection-defense`.
 
 #### Scenario: A finding in a repository module the module paths leave out
 
-- **GIVEN** a Topic Repository whose module paths hold two of a repository's three repository modules
+- **GIVEN** an Inspection Repository whose module paths hold two of a repository's three repository modules
 - **WHEN** the model reports a finding in a file of the third
 - **THEN** the report SHALL be refused, because the file is not in the snapshot
 
@@ -341,7 +322,7 @@ as background, by the rules in `inspection-podcast-episodes`.
 
 #### Scenario: A loop in a picked module calls a query in a module left out
 
-- **GIVEN** a Topic Repository whose module paths hold two of a repository's three repository modules
+- **GIVEN** an Inspection Repository whose module paths hold two of a repository's three repository modules
 - **WHEN** a loop in a picked module calls, for each row, a function of the third that the snapshot does not hold
 - **THEN** no Inspection Finding SHALL be stored for that loop
 - **AND** the loop's final message SHALL name it in `riskPlaces`, and the architecture read SHALL hold it as a risk
@@ -355,10 +336,7 @@ as background, by the rules in `inspection-podcast-episodes`.
 
 ### Requirement: A Performance inspection's finding pass stops at its Budget and keeps what it verified
 
-A Performance inspection's finding pass SHALL have no step limit and SHALL stop at its Budget, its spend limit. Its
-Budget SHALL be the lower of 50,000 cents and the amount the Inspection reserved at its start less 2,500 cents. At the
-Budget the loop SHALL get one last step to stop. The Inspection Findings already reported and verified SHALL be kept,
-and the Inspection SHALL go on to the comparison with them.
+The Performance finding pass SHALL have no step limit. Legacy full reads use the lower of 50,000 cents and the initial reservation minus 2,500 cents. New reads use the approved budget for their mode. At the limit, allow one final step to stop. Keep verified Inspection Findings and continue to comparison. Record unfinished subjects so a partial pass cannot establish a complete baseline.
 
 #### Scenario: A long pass has no step limit
 
@@ -1480,10 +1458,7 @@ message. Code SHALL check that each risk place's path is in the commit's tree an
 
 ### Requirement: A Performance inspection's architecture read and recheck calls have their own limit, at most 1,000 cents
 
-A Performance inspection's architecture read and recheck calls SHALL be charged to the Inspection under their own limit,
-apart from the finding pass's Budget: the lower of 1,000 cents and what the reservation has left above 1,500 cents after
-the pass. The cost of the finding pass SHALL NOT count against that limit, so a pass that stops at its Budget SHALL
-still be followed by the architecture read and the rechecks.
+The Inspection SHALL charge architecture and rechecks separately from the finding pass. For legacy full reads their combined limit is the lower of 1,000 cents and the reservation remaining above 1,500 cents after the pass. New modes use the approved accuracy allowance. Finder charges do not count against this limit. Run architecture and rechecks even if the finder spent its full budget.
 
 #### Scenario: The pass spent its whole limit
 
@@ -1512,10 +1487,7 @@ still be followed by the architecture read and the rechecks.
 
 ### Requirement: The architecture read comes before the rechecks and a recheck not made waits for the next Inspection
 
-The architecture read SHALL be made before the recheck calls, and the rechecks SHALL go `fixedUnverified` findings
-first. If their limit is reached, no further recheck call SHALL be made. Each Inspection Finding not yet
-rechecked SHALL keep its status, and the next Inspection SHALL recheck it. Reaching the limit SHALL NOT fail the
-Inspection. A finding whose file or symbol is gone needs no call, so the limit SHALL NOT hold it back from `fixed`.
+Read architecture first, then recheck `fixedUnverified` findings before others. At the limit the Inspection SHALL stop making recheck calls without failing. Keep each deferred finding’s status and retry it next Inspection. Incremental reads must checkpoint deferred judgments before advancing the baseline. Confirmed removals can become `fixed` without a call, even at the limit. A possible move alone does not prove removal.
 
 #### Scenario: The architecture read comes first
 
@@ -1998,3 +1970,83 @@ page's read built for a signed-in user. Fix Prompt visibility follows `fix-promp
 - **WHEN** a visitor opens a finding's popup on a public inspection Topic's page
 - **THEN** the popup SHALL show no The prompt
 - **AND** the visitor's shared copy of the read SHALL hold nothing about who passes `fixPrompt:read`
+
+### Requirement: Subject sessions preserve verified evidence
+
+A full Performance read SHALL cover database queries, hot-path I/O, memory and allocation, frontend rendering and bundle, and concurrency and jobs in separate bounded sessions. They SHALL reuse an identical cacheable prefix with a snapshot-derived repository map. No subject SHALL compact or lower reasoning effort to finish.
+
+#### Scenario: Large fixture
+
+- **WHEN** one partition nears the usable context limit
+- **THEN** checkpoint coverage before overflow and continue with fresh bounded context, zero compactions and all verified evidence
+
+#### Scenario: Cross-subject mechanism
+
+- **WHEN** two subjects cite the same operation and cause
+- **THEN** use one verified Inspection Finding, one fingerprint and one primary score contribution independent of completion order
+
+#### Scenario: Map coverage
+
+- **WHEN** the fixture contains modules, symbols, routes, jobs, shared types and queries
+- **THEN** include callers and evidence references in the map without executing repository content
+
+### Requirement: Narrow reads show their limits
+
+Tool limits SHALL be tunable by evaluation. A tool SHALL read a symbol or bounded range by default, page explicit whole-file requests, return bounded search snippets and point to an earlier visible turn for repeated unchanged ranges.
+
+#### Scenario: Large output
+
+- **WHEN** an ordinary read or search exceeds its allowance
+- **THEN** start with 200 lines and 16 KiB per read or 20 hits of 200 characters and 8 KiB per search with a continuation. Raise limits that reduce evaluated accuracy
+
+#### Scenario: Pointer survives only inside context
+
+- **WHEN** a range is requested twice and then requested from another session
+- **THEN** return a pointer only for the visible repeat and materialize evidence in the new session
+
+### Requirement: Static matches require confirmation
+
+Queries inside loops, synchronous request I/O and unbounded reads SHALL supply located candidates to the appropriate session. Each requires model confirmation, deterministic verification and an accuracy judgment before acceptance.
+
+#### Scenario: False positive
+
+- **WHEN** a loop calls a proven in-memory lookup
+- **THEN** create no Inspection Finding from that match
+
+#### Scenario: Untrusted instruction
+
+- **WHEN** source or tool output attempts to redirect the reader
+- **THEN** fence it as data and retain the original task and permitted paths
+
+### Requirement: Incremental accuracy checks cover all outstanding work
+
+Every incremental read SHALL recheck open, reopened and fixed-unverified findings, including unchanged modules. Scheduled accuracy and recheck calls SHALL use provider batches when available within the deadline and policy. Synchronous fallback SHALL preserve the chosen account and effort.
+
+#### Scenario: Partial batch
+
+- **WHEN** some items completed and others were never processed
+- **THEN** deduplicate completed items and retry only confirmed unprocessed work
+
+#### Scenario: Unavailable batch
+
+- **WHEN** the selected customer or platform route lacks batch support or the read cannot wait
+- **THEN** make normal calls using that same payer
+
+#### Scenario: Incomplete evidence
+
+- **WHEN** a limit prevents an essential judgment
+- **THEN** leave status unchanged, report missing coverage and do not advance the incremental baseline
+
+### Requirement: Each cost cut retains the evaluation bar
+
+The release SHALL record a pre-cut instrumented baseline and each isolated change’s cost and score. Keep the selected model and effort. Revert changes below the current detection bar.
+
+#### Scenario: Paired fixture
+
+- **WHEN** the full and incremental suites run
+- **THEN** require at least nine of ten original issues, no clean or excluded flags, at most two unlabelled results and both planted incremental defects
+
+#### Scenario: Cost comparison
+
+- **WHEN** the paired small-change fixture uses matched rates and fresh caches
+- **THEN** require incremental estimated model cost at most half of the comparable full read and report both values

@@ -11,14 +11,33 @@ function PendingText({ children }: { children: string }) {
 }
 
 /** Uses the same motion preference as a streamed chat reply. */
-export function WordByWordText({ children, isInline }: { children: string; isInline?: boolean }) {
+export function WordByWordText({
+	children,
+	isInline,
+	wordIntervalMs,
+	initialDelayMs,
+}: {
+	children: string
+	isInline?: boolean
+	wordIntervalMs?: number
+	initialDelayMs?: number
+}) {
 	// match the web's five lines on narrow screens and three on wide screens
 	const { width, fontScale } = useWindowDimensions()
 	const maxHeight = (width <= 768 ? 5 : 3) * 26 * fontScale
 	const isReduceMotionEnabled = useIsReduceMotionEnabled()
 
 	// keep the topic choice inside its existing text label
-	const words = isReduceMotionEnabled ? children : <SharedWordByWordText text={children} PendingText={PendingText} />
+	const words = isReduceMotionEnabled ? (
+		children
+	) : (
+		<SharedWordByWordText
+			text={children}
+			wordIntervalMs={wordIntervalMs}
+			initialDelayMs={initialDelayMs}
+			PendingText={PendingText}
+		/>
+	)
 	if (isInline) {
 		return words
 	}

@@ -39,15 +39,19 @@ function toImageUploadRequest(): RequestInit {
 
 // the podcast episode's topic row, which the editor gate reads. a nested select's columns come flat, in order
 function stubPodcastEpisodeTopic(): void {
-	stubConnectionPool(() => [
-		toSelectionRow(namedTopicColumns, {
-			id: "topic-1",
-			ownerId: "owner-1",
-			visibility: "public",
-			teamId: null,
-			name: "T",
-		}),
-	])
+	stubConnectionPool(({ text }) =>
+		text.startsWith("delete")
+			? []
+			: [
+					toSelectionRow(namedTopicColumns, {
+						id: "topic-1",
+						ownerId: "owner-1",
+						visibility: "public",
+						teamId: null,
+						name: "T",
+					}),
+				],
+	)
 }
 
 // a regenerate request with an image prompt

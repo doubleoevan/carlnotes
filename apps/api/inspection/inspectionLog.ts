@@ -34,6 +34,12 @@ export async function loadInspectionLog({
 			commitSha: inspections.commitSha,
 			commitSubject: inspections.commitSubject,
 			findingCounts: inspections.findingCounts,
+			readMode: inspections.readMode,
+			baseCommitSha: inspections.baseCommitSha,
+			readReasons: inspections.readReasons,
+			providerPause: inspections.providerPause,
+			customerModelCents: inspections.customerModelCents,
+			inspectionPayer: inspections.inspectionPayer,
 			podcastEpisodeId: podcastEpisodes.id,
 			inspectionCount: sql<number>`count(*) over ()`.mapWith(Number),
 		})
@@ -48,11 +54,23 @@ export async function loadInspectionLog({
 	const podcastEpisodeById = await loadListenablePodcastEpisodes({ topic, userId, podcastEpisodeIds })
 
 	// a failure reason belongs to a failed Inspection, and an editor alone reads it
-	const inspectionLog = inspectionRows.map(({ podcastEpisodeId, inspectionCount: _, ...inspectionRow }) => ({
-		...inspectionRow,
-		startedAt: inspectionRow.startedAt.toISOString(),
-		failureReason: canEdit && inspectionRow.status === "failed" ? inspectionRow.failureReason : null,
-		podcastEpisode: podcastEpisodeById.get(podcastEpisodeId ?? "") ?? null,
-	}))
+	const inspectionLog = inspectionRows.map(
+		({
+			podcastEpisodeId,
+			inspectionCount: _,
+			providerPause,
+			customerModelCents,
+			inspectionPayer,
+			...inspectionRow
+		}) => ({
+			...inspectionRow,
+			...(userId === topic.ownerId && inspectionPayer === "customer"
+				? { customerModelCents, isProviderPaused: !!providerPause }
+				: {}),
+			startedAt: inspectionRow.startedAt.toISOString(),
+			failureReason: canEdit && inspectionRow.status === "failed" ? inspectionRow.failureReason : null,
+			podcastEpisode: podcastEpisodeById.get(podcastEpisodeId ?? "") ?? null,
+		}),
+	)
 	return { inspectionLog, inspectionLogCount: inspectionRows[0]?.inspectionCount ?? 0 }
 }

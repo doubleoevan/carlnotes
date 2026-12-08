@@ -4,7 +4,7 @@ import type { BillingState } from "@carlnotes/contracts/profiles"
 import { type AccountPlanElements, AccountPlan as SharedAccountPlan } from "@carlnotes/core/components/AccountPlan"
 import { PLAN_MANAGEMENT_LABELS, toPlanManagement } from "@carlnotes/core/lib/storefrontPurchaseRules"
 import { cn } from "@carlnotes/nightshift/classNames"
-import { Columns3Cog, Settings } from "lucide-react"
+import { Plus, Settings } from "lucide-react"
 import { useState } from "react"
 import { AnchorLink } from "@/components/common/AnchorLink"
 import { Button } from "@/components/primitives/button"
@@ -75,7 +75,7 @@ function PlanButton({ billing }: { billing: BillingState }) {
 		<Tooltip>
 			<TooltipTrigger asChild>
 				<AnchorLink href={PLANS_PATH} className={HIGHLIGHTED_PAGE_BUTTON_CLASS}>
-					<Columns3Cog className="size-4" />
+					<Plus className="size-4" />
 					{PURCHASE_COPY.upgrade}
 				</AnchorLink>
 			</TooltipTrigger>

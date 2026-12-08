@@ -3,14 +3,14 @@
 import {
 	INSPECTION_FINDINGS_LIST_PAGE_SIZE,
 	type InspectionFinding,
-	type TopicRepositoryLine,
+	type InspectionRepositoryLineData,
 } from "@carlnotes/contracts/inspections"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import type { InspectionFindingsState } from "../hooks/useInspectionFindings"
 
 // the repository line after an Inspection, with two of its five workspaces picked, and the same repository while one
 // reads its code
-export const INSPECTION_STORY_REPOSITORY: TopicRepositoryLine = {
+export const INSPECTION_STORY_REPOSITORY: InspectionRepositoryLineData = {
 	githubOwner: "roastery-labs",
 	githubName: "bean-market",
 	commitSha: "4f2a9c1d7e3b5a8f0c6d2e4b1a9f7c3e5d8b0a2c",
@@ -20,7 +20,7 @@ export const INSPECTION_STORY_REPOSITORY: TopicRepositoryLine = {
 	modulePaths: ["apps/storefront", "apps/checkout-api"],
 	moduleCount: 5,
 }
-export const INSPECTION_STORY_RUNNING_REPOSITORY: TopicRepositoryLine = {
+export const INSPECTION_STORY_RUNNING_REPOSITORY: InspectionRepositoryLineData = {
 	...INSPECTION_STORY_REPOSITORY,
 	inspectionStatus: "running",
 }
@@ -30,18 +30,18 @@ export const INSPECTION_STORY_RUNNING_REPOSITORY: TopicRepositoryLine = {
 export const INSPECTION_STORY_TOPIC_FIELDS = {
 	name: "Bean Market Performance",
 	inspectionKind: "performance",
-	topicRepository: INSPECTION_STORY_REPOSITORY,
+	inspectionRepository: INSPECTION_STORY_REPOSITORY,
 	monthCostDollars: 107.6,
 	inspectionCounts: { inspectionFindingCount: 14, inspectionCount: 3 },
 } satisfies Partial<TopicResponse>
 
 // the repository paused because it went private or was deleted, and one whose last Inspection failed at the admin's
 // recording pause, which its editors read as a plain failure
-export const INSPECTION_STORY_PAUSED_REPOSITORY: TopicRepositoryLine = {
+export const INSPECTION_STORY_PAUSED_REPOSITORY: InspectionRepositoryLineData = {
 	...INSPECTION_STORY_REPOSITORY,
 	pauseReason: "unavailable",
 }
-export const INSPECTION_STORY_FAILED_REPOSITORY: TopicRepositoryLine = {
+export const INSPECTION_STORY_FAILED_REPOSITORY: InspectionRepositoryLineData = {
 	...INSPECTION_STORY_REPOSITORY,
 	inspectionStatus: "failed",
 	failureReason: "recordingPaused",

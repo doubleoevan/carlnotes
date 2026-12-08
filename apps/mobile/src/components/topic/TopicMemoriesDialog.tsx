@@ -22,11 +22,11 @@ type TopicMemoriesDialogProps = {
 	canRateTopicMemories?: boolean
 	onTopicMemoryRemoved?: () => void
 	client?: TopicMemoriesClient
-	// the Journal's words, or the Binder's on an inspection Topic
+	// the Journal’s labels for this Topic
 	copy?: JournalCopy
 }
 
-/** Opens the shared Journal or Binder in the native focus-restoring Sheet. */
+/** Opens the shared Journal in the native focus-restoring Sheet. */
 export function TopicMemoriesDialog({
 	topicId,
 	entryCount,
@@ -36,14 +36,14 @@ export function TopicMemoriesDialog({
 	client,
 	copy = JOURNAL_COPY,
 }: TopicMemoriesDialogProps) {
-	// the Sheet returns focus to the independent Journal or Binder control when it closes
+	// the Sheet returns focus to the independent Journal control when it closes
 	const { data: session } = authClient().useSession()
 	const userId = session?.user.id ?? null
 	const [isOpen, setIsOpen] = useState(false)
 	const triggerRef = useRef<ComponentRef<typeof Pressable>>(null)
 	return (
 		<>
-			{/* The count and the Journal or Binder sit beside the accordion trigger. */}
+			{/* The count and the Journal sit beside the accordion trigger. */}
 			<View className="max-w-[60%] shrink flex-row flex-wrap items-center justify-end gap-2 sm:max-w-none">
 				<Text className="shrink text-right text-sm text-muted-foreground">
 					{toScanHistoryCounts(entryCount, topicMemoryCount, copy)}

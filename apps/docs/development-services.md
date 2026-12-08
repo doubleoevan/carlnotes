@@ -142,3 +142,17 @@ ids (`STRIPE_PRICE_ENTERPRISE_MONTHLY` and `STRIPE_PRICE_ENTERPRISE_YEARLY` for 
 and a metered `STRIPE_PRICE_MANUAL_SCAN_OVERAGE` (see `.env.example`). Without them, checkout and the Customer Portal
 cannot reach Stripe. A metered overage report logs its failure and lets the scan run, and the admin console shows no
 Stripe net revenue. The gate, plans, and quotas all work without Stripe.
+
+## Connect a GitHub repository
+
+Register separate GitHub Apps for dev and prd. Grant read-only Contents and Metadata. Select Push and Repository events. GitHub also delivers installation and repository selection changes. Enable SSL verification and Redirect on update. Leave authorization during installation off so the setup route can start authorization with a new state.
+
+| Field | dev | prd |
+| --- | --- | --- |
+| Webhook | `https://github-dev.carlnotes.com/api/webhooks/github-app` | `https://carlnotes.com/api/webhooks/github-app` |
+| Setup | `http://localhost:5173/api/github-app/setup` | `https://carlnotes.com/api/github-app/setup` |
+| Callback | `http://localhost:5173/api/github-app/callback` | `https://carlnotes.com/api/github-app/callback` |
+
+Run `cloudflared tunnel route dns carlnotes-dev github-dev.carlnotes.com` once. Restart `bun run dev:tunnel` so only the webhook path reaches port 3000. In both Doppler configurations set `GITHUB_APP_ID`, `GITHUB_APP_SLUG`, `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_PRIVATE_KEY` (the full multiline PEM) and `GITHUB_APP_WEBHOOK_SECRET`. Match each secret to its App. Keep the public URL reader on `GITHUB_PUBLIC_TOKEN`. Select only the repositories the installation needs.
+
+A successful `GET /app` verifies the signing key. Check the OAuth client ID and secret separately with GitHub’s [Check a token](https://docs.github.com/en/rest/apps/oauth-applications#check-a-token) endpoint. Use the app’s client ID and secret for Basic authentication and a deliberately nonexistent token for the request body. GitHub returns 404 for that token when it accepts the credentials. A 401 means it rejected the credentials. Never log the request headers or secret. After changing Doppler, restart the API and choose **Connect GitHub** again to start a fresh session.

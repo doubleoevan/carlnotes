@@ -164,12 +164,12 @@ test("the estimate scales the size default by the last succeeded totals, held at
 
 	// half the default for the whole repository's 14,800,000 bytes is half the default for a pick of 3,000,000
 	expect(toEstimate([90.8], 14_800_000, 14_800_000)).toBe(9080)
-	expect(toEstimate([90.8], 14_800_000, 3_000_000)).toBe(2000)
+	expect(toEstimate([90.8], 14_800_000, 3_000_000)).toBe(2190)
 
 	// with no succeeded Inspection the measured size sets it
-	expect(toEstimate([], 0, 2_900_000)).toBe(3880)
-	expect(toEstimate([], 0, 14_800_000)).toBe(18_160)
-	expect(toEstimate([], 0, 600_000)).toBe(1120)
+	expect(toEstimate([], 0, 2_900_000)).toBe(4380)
+	expect(toEstimate([], 0, 14_800_000)).toBe(18_660)
+	expect(toEstimate([], 0, 600_000)).toBe(1620)
 })
 
 test("the reserve lowers the manual Inspections cutoff and no other", () => {
@@ -204,4 +204,25 @@ test("the reserve lowers the manual Inspections cutoff and no other", () => {
 		scheduledInspectionCentsLeft: ESTIMATE_CENTS,
 	})
 	expect(toShare(premiumCutoffs, "manualInspections")).toBeUndefined()
+})
+
+test("Growth and Scale keep the UTC weekday and one retry across a month boundary", () => {
+	for (const plan of ["enterpriseGrowth", "enterpriseScale"] as const) {
+		const options = {
+			plan,
+			inspectionKind: "performance" as const,
+			schedule: SCHEDULE,
+			inspectionHistory: [toHistoryRow("creation", "succeeded", "2026-11-30T12:00:00Z")],
+		}
+		expect(toNextScheduledInspectionAt(options).toISOString()).toBe("2026-12-07T09:00:00.000Z")
+		expect(toScheduledInspectionCount({ ...options, now: new Date("2026-12-01") })).toBe(4)
+		const failed = toHistoryRow("scheduled", "failed", "2026-12-07T09:00:00Z")
+		expect(toNextScheduledInspectionAt({ ...options, inspectionHistory: [failed] }).toISOString()).toBe(
+			"2026-12-08T09:00:00.000Z",
+		)
+		const retry = toHistoryRow("scheduled", "failed", "2026-12-08T09:00:00Z")
+		expect(toNextScheduledInspectionAt({ ...options, inspectionHistory: [retry, failed] }).toISOString()).toBe(
+			"2026-12-14T09:00:00.000Z",
+		)
+	}
 })

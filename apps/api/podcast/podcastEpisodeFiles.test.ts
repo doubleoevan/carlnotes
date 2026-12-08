@@ -119,3 +119,33 @@ test("an MCP view's first audio request reports the play of the user its token n
 	await toSignedInApp(podcastEpisodesRoute, "owner").request("/episodes/episode-1/audio.mp3")
 	expect(trackEventSpy).not.toHaveBeenCalled()
 })
+
+test("private inspection seeks require current access even with an unexpired playback token", async () => {
+	// Fetch the native playback URL as an authorized reader.
+	Bun.env.BETTER_AUTH_SECRET = "test-secret"
+	const topic = { id: "topic-1", visibility: "private", inspectionKind: "performance" } as episodeRows.TopicRow
+	const access = spyOn(episodeRows, "loadAccessiblePodcastEpisode").mockResolvedValue({
+		podcastEpisodeRow: episode,
+		topic,
+	})
+	const rangeStream = spyOn(storage, "attachmentRangeStream").mockReturnValue(new Blob(["abc"]).stream())
+	const storageUrl = spyOn(storage, "toPodcastEpisodeFileUrl").mockReturnValue(audioUrl)
+	spyOn(viewerCounts, "countWithinRateLimit").mockResolvedValue(undefined)
+	const app = toSignedInApp(podcastEpisodesRoute, "owner")
+	const response = await app.request("/episodes/episode-1/audio.mp3", { headers: { Accept: "application/json" } })
+	const url = new URL((await response.json()).audioUrl)
+	expect(url.searchParams.has("play")).toBe(true)
+
+	// A player can seek, but cannot renew access or keep requesting bytes after revocation.
+	const seek = { headers: { Range: "bytes=2-4" } }
+	const path = url.pathname + url.search
+	const slice = await podcastEpisodesRoute.request(path, seek)
+	expect(slice.status).toBe(206)
+	expect(await slice.text()).toBe("abc")
+	expect(rangeStream).toHaveBeenCalledWith("audio-key", 2, 5)
+	expect((await podcastEpisodesRoute.request(path, { headers: { Accept: "application/json" } })).status).toBe(404)
+	access.mockResolvedValue(null)
+	expect((await podcastEpisodesRoute.request(path, seek)).status).toBe(404)
+	expect(rangeStream).toHaveBeenCalledTimes(1)
+	expect(storageUrl).not.toHaveBeenCalled()
+})

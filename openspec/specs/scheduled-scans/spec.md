@@ -678,10 +678,10 @@ the stage SHALL go on to the next Topic.
 - **WHEN** a second sweep comes right after a first that started a Topic's scheduled Inspection
 - **THEN** the Topic is no longer scheduled, and no second Inspection row is written for it
 
-#### Scenario: A commit read that pauses a Topic Repository does not stop the stage
+#### Scenario: A commit read that pauses an Inspection Repository does not stop the stage
 
 - **GIVEN** two scheduled inspection Topics, the first with a repository archived after its last Inspection
-- **WHEN** the stage's commit read pauses the first Topic Repository, as the repository-inspections capability rules
+- **WHEN** the stage's commit read pauses the first Inspection Repository, as the repository-inspections capability rules
 - **THEN** the stage starts nothing for the first Topic and goes on to the second Topic
 
 ### Requirement: The stage reads a Topic's commit before it asks the start gate

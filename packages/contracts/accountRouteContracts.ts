@@ -1,3 +1,5 @@
+import { inspectionConnectionChange, inspectionConnectionState } from "./inspectionProviders"
+import { inspectionRepositoryChoices, repositoryPriorities } from "./inspectionRepositoryChoices"
 // the account routes the app reaches: activity, the app sign-up gate, billing, profiles and the account, push, and the
 // Terms
 
@@ -16,7 +18,7 @@ import {
 	usernamePayload,
 } from "./payloads"
 import { profileResponse } from "./profilePage"
-import { billingState, profileQuery, profileTeamStatusesResponse } from "./profiles"
+import { billingWireState, profileQuery, profileTeamStatusesResponse } from "./profiles"
 import { pushDeviceDeletePayload, pushDevicePayload, pushPreferencePayload } from "./pushDevices"
 import {
 	appSignupChallengeResponse,
@@ -80,11 +82,33 @@ export const accountRouteContracts: Record<string, ApiRouteContract> = {
 	},
 
 	// billing
+	"billingClient.fetchInspectionConnection": {
+		method: "GET",
+		path: "/api/inspection-provider",
+		response: inspectionConnectionState,
+	},
+	"billingClient.saveInspectionConnection": {
+		method: "POST",
+		path: "/api/inspection-provider",
+		body: { json: inspectionConnectionChange },
+		response: z.object({ saved: z.boolean() }),
+	},
+	"billingClient.fetchRepositoryChoices": {
+		method: "GET",
+		path: "/api/billing/repositories",
+		response: inspectionRepositoryChoices,
+	},
+	"billingClient.saveRepositoryPriorities": {
+		method: "PUT",
+		path: "/api/billing/repositories",
+		body: { json: repositoryPriorities },
+		response: z.object({ saved: z.boolean() }),
+	},
 	"billingClient.fetchBillingState": {
 		method: "GET",
 		path: "/api/billing/state",
 		query: userIdQuery,
-		response: billingState,
+		response: billingWireState,
 	},
 	"billingClient.sendStoreCheckoutStarted": {
 		method: "POST",
@@ -96,7 +120,7 @@ export const accountRouteContracts: Record<string, ApiRouteContract> = {
 		method: "POST",
 		path: "/api/billing/store/sync",
 		body: { json: storeSubscriptionSyncPayload },
-		response: billingState,
+		response: billingWireState,
 	},
 
 	// profiles and the account

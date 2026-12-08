@@ -1,7 +1,9 @@
+import { rateRepositoryTakeaway, readRepositoryJournal } from "@carlnotes/pipeline/inspections/repositoryJournal"
 // the Journal reads and its owner and team lead feedback write. an inspection Topic's Journal is its Binder of field
 // notes, which the same raters rate as they rate topic memories
 
 import {
+	repositoryJournalQuery,
 	type TopicMemoriesPage,
 	topicMemoriesQuery,
 	topicMemoryFeedbackPayload,
@@ -21,6 +23,32 @@ import { loadInspectionFieldNotesPage } from "../inspection/inspectionFieldNotes
 import { socialReadRateLimiter, toolCallerRateLimiter } from "../rateLimit"
 
 export const topicMemoriesRoute = new Hono<AppEnv>()
+	.get(
+		"/topics/:id/inspection-journal",
+		socialReadRateLimiter,
+		zValidator("query", repositoryJournalQuery),
+		async (context) => {
+			context.header("Cache-Control", "private, no-store")
+			const { page, tag } = context.req.valid("query")
+			const journal = await readRepositoryJournal(context.req.param("id"), currentUser(context), page, tag)
+			return journal ? context.json(journal) : context.json({ error: "not found" }, 404)
+		},
+	)
+	.put(
+		"/topics/:id/inspection-journal/:memoryId/feedback",
+		toolCallerRateLimiter,
+		zValidator("json", topicMemoryFeedbackPayload),
+		async (context) => {
+			context.header("Cache-Control", "private, no-store")
+			const userId = currentUser(context)
+			if (!userId) {
+				return context.json({ error: "Sign in to rate a takeaway." }, 401)
+			}
+			const { id, memoryId } = context.req.param()
+			const saved = await rateRepositoryTakeaway(id, userId, memoryId, context.req.valid("json"))
+			return saved ? context.json({ status: "saved" as const }) : context.json({ error: "not found" }, 404)
+		},
+	)
 	.get("/topics/:id/journal", socialReadRateLimiter, zValidator("query", topicMemoriesQuery), async (context) => {
 		// the Journal contains the current user's rating and must never enter a shared cache
 		context.header("Cache-Control", "private, no-store")

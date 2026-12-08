@@ -11,6 +11,7 @@ import { eq } from "drizzle-orm"
 import { isAllowed, loadUserAccess } from "../authorization"
 import { withAvatarVersion } from "../avatars"
 import { loadTopicChatMentions } from "../chat/mentions"
+import { loadPrivateInspectionNames } from "../inspection/inspectionTopicNames"
 import { loadInspectionTopicPageFields } from "../inspection/inspectionTopicPage"
 import type { ScanFinding } from "../jsonLd"
 import { loadTopicPodcast } from "../podcast/helpers"
@@ -217,10 +218,11 @@ export async function loadTopicPageWithHeadRows(
 		return null
 	}
 	const { userId: ownerUserId, username, avatarSource, avatarKey } = topicWithOwner.owner
+	const privateNames = userId ? await loadPrivateInspectionNames([topic]) : undefined
 	const topicPage: TopicResponse = {
 		// the topic identity and its editable fields
 		id: topic.id,
-		name: topic.name,
+		name: privateNames?.get(topic.id) ?? topic.name,
 		owner: withAvatarVersion({ userId: ownerUserId, username, avatarSource, avatarKey }),
 		prompt: topic.prompt,
 		tags: topic.tags,

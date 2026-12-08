@@ -4,7 +4,7 @@ import { toTopicPath } from "@carlnotes/contracts/seo"
 import { type DbHandle, db } from "@carlnotes/db"
 import { toInspectionCheckpointKeyPrefix, toInspectionTopicSnapshotKeyPrefix } from "@carlnotes/db/inspectionObjectKeys"
 import { chatRoomAttachments } from "@carlnotes/db/schema/chat"
-import { topicRepositories } from "@carlnotes/db/schema/inspections"
+import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
 import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import { topicImages } from "@carlnotes/db/schema/topicImages"
 import { attachments, topics } from "@carlnotes/db/schema/topics"
@@ -136,13 +136,13 @@ async function loadTopicObjectKeys(topicId: string, handle: DbHandle): Promise<s
 
 // an inspection Topic's checkpoint objects, and the snapshots that it keeps of a repository that is not public
 async function listInspectionTopicObjectKeys(topicId: string): Promise<string[]> {
-	// the snapshots sit after the repository's prefix, which the Topic Repository names
-	const [topicRepository] = await db
-		.select({ githubRepositoryId: topicRepositories.githubRepositoryId })
-		.from(topicRepositories)
-		.where(eq(topicRepositories.topicId, topicId))
-	const snapshotKeyPrefixes = topicRepository
-		? [toInspectionTopicSnapshotKeyPrefix(topicRepository.githubRepositoryId, topicId)]
+	// the snapshots sit after the repository's prefix, which the Inspection Repository names
+	const [inspectionRepository] = await db
+		.select({ githubRepositoryId: inspectionRepositories.githubRepositoryId })
+		.from(inspectionRepositories)
+		.where(eq(inspectionRepositories.topicId, topicId))
+	const snapshotKeyPrefixes = inspectionRepository
+		? [toInspectionTopicSnapshotKeyPrefix(inspectionRepository.githubRepositoryId, topicId)]
 		: []
 
 	// every object under the checkpoints' prefix and the snapshots' prefix

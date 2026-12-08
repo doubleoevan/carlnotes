@@ -1,7 +1,7 @@
-import type { TopicRepositoryLine } from "@carlnotes/contracts/inspections"
+import type { InspectionRepositoryLineData } from "@carlnotes/contracts/inspections"
 import { toHostWithoutWww } from "@carlnotes/contracts/seo"
 import type { ComponentType, ReactNode } from "react"
-import { toRepositoryLineParts } from "../lib/inspectionTopicPage"
+import { toInspectionReadLabel, toRepositoryLineParts } from "../lib/inspectionTopicPage"
 
 // each app's row that wraps its parts from the left one at a time, one part that keeps its words on one line, the
 // repository host's icon, muted text, link with the commit's subject as its tooltip on the web, and the count of the
@@ -11,7 +11,13 @@ export type InspectionRepositoryLineElements = {
 	Part: ComponentType<{ children: ReactNode }>
 	HostIcon: ComponentType<{ host: string }>
 	Text: ComponentType<{ text: string; tone: "muted" }>
-	Link: ComponentType<{ label: string; href: string; isCode?: boolean; tooltip?: string | null }>
+	Link: ComponentType<{
+		label: string
+		href: string
+		isCode?: boolean
+		showLaunchIcon?: boolean
+		tooltip?: string | null
+	}>
 	Workspaces: ComponentType<{ modulePaths: string[]; treeUrl: string }>
 }
 
@@ -22,21 +28,21 @@ export type InspectionRepositoryLineElements = {
  * web. On a narrow screen the three parts wrap from the left one at a time.
  */
 export function InspectionRepositoryLine({
-	topicRepository,
+	inspectionRepository,
 	elements: { Inline, Part, HostIcon, Text, Link, Workspaces },
 }: {
-	topicRepository: TopicRepositoryLine
+	inspectionRepository: InspectionRepositoryLineData
 	elements: InspectionRepositoryLineElements
 }) {
 	// the line's parts, and the picked workspaces, none for the whole repository
-	const { repositoryName, repositoryUrl, treeUrl, commit } = toRepositoryLineParts(topicRepository)
-	const modulePaths = topicRepository.modulePaths ?? []
+	const { repositoryName, repositoryUrl, treeUrl, commit } = toRepositoryLineParts(inspectionRepository)
+	const modulePaths = inspectionRepository.modulePaths ?? []
 	return (
 		<Inline>
 			{/* the repository, with the dot before the workspaces kept at its end */}
 			<Part>
 				<HostIcon host={toHostWithoutWww(repositoryUrl)} />
-				<Link label={repositoryName} href={repositoryUrl} />
+				<Link label={repositoryName} href={repositoryUrl} showLaunchIcon />
 				{modulePaths.length > 0 && <Text tone="muted" text="·" />}
 			</Part>
 			{modulePaths.length > 0 && (
@@ -49,6 +55,12 @@ export function InspectionRepositoryLine({
 					<Text tone="muted" text="at" />
 					<Link label={commit.label} href={commit.url} isCode tooltip={commit.subject} />
 				</Part>
+			)}
+			{inspectionRepository.readMode === "incremental" && (
+				<Text tone="muted" text={toInspectionReadLabel(inspectionRepository)} />
+			)}
+			{inspectionRepository.isProviderPaused && (
+				<Text tone="muted" text="Paused. Check your model connection in Account." />
 			)}
 		</Inline>
 	)

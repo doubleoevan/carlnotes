@@ -52,6 +52,8 @@ export type VerifiedInspectionFinding = Omit<InspectionFindingReport, "findingTy
 	findingType: InspectionFindingType
 	subject: InspectionSubject
 	fixSketch: string | null
+	fixGuidance?: string | null
+	evidenceDigest?: string | null
 	fingerprint: string
 }
 

@@ -6,7 +6,8 @@ import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { INSPECTION_KIND_NAMES, MAX_FINDING_TITLE_CHARS, toFileName } from "@carlnotes/contracts/inspections"
 import { toOneLineText } from "@carlnotes/contracts/text"
 import { db } from "@carlnotes/db"
-import { inspectionFindings } from "@carlnotes/db/schema/inspections"
+import { billingSubscriptions } from "@carlnotes/db/schema/billing"
+import { inspectionFindings, inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
 import { clearVisitorPagesOfTopic } from "@carlnotes/db/visitorPageCaches"
 import { type BuiltPrompt, fetchPromptTemplate } from "@carlnotes/models/prompts/fetch"
 import { writePrompt } from "@carlnotes/models/prompts/write"
@@ -44,12 +45,14 @@ export type InspectionFindingTitlesResult = { titledCount: number; untitledCount
 export async function writeInspectionFindingTitles({
 	topicId,
 	inspectionKind,
+	isBackfill = false,
 }: {
+	isBackfill?: boolean
 	topicId: string
 	inspectionKind: InspectionKind
 }): Promise<InspectionFindingTitlesResult> {
 	// the untitled findings, oldest first, or no call
-	const untitledFindings = await loadUntitledFindings(topicId)
+	const untitledFindings = await loadUntitledFindings(topicId, isBackfill)
 	if (!untitledFindings.length) {
 		return { titledCount: 0, untitledCount: 0, dollars: 0 }
 	}
@@ -148,7 +151,7 @@ function isUsableTitle(title: string, filePath: string): boolean {
 }
 
 // a Topic's untitled findings, oldest first, up to one call's batch
-function loadUntitledFindings(topicId: string): Promise<UntitledInspectionFinding[]> {
+function loadUntitledFindings(topicId: string, isBackfill: boolean): Promise<UntitledInspectionFinding[]> {
 	return db
 		.select({
 			id: inspectionFindings.id,
@@ -157,7 +160,23 @@ function loadUntitledFindings(topicId: string): Promise<UntitledInspectionFindin
 			mechanism: inspectionFindings.mechanism,
 		})
 		.from(inspectionFindings)
-		.where(and(eq(inspectionFindings.topicId, topicId), isNull(inspectionFindings.title)))
+		.where(
+			and(
+				eq(inspectionFindings.topicId, topicId),
+				isNull(inspectionFindings.title),
+				// Legacy backfills have no owner credential. Check both the original charge and current plan before reading text.
+				isBackfill
+					? sql`exists (select 1 from ${inspectionRepositories}
+				join ${inspections} on ${inspections.id}=${inspectionFindings.firstInspectionId}
+				join ${billingSubscriptions} on ${billingSubscriptions.userId}=${inspectionRepositories.ownerId}
+				where ${inspectionRepositories.topicId}=${inspectionFindings.topicId}
+				and ${inspections.topicId}=${inspectionRepositories.topicId}
+				and ${inspectionRepositories.repositoryVisibility}='public' and ${inspections.repositoryVisibility}='public'
+				and ${inspectionRepositories.githubGrantId} is null and ${inspectionRepositories.pauseReason} is null
+				and ${billingSubscriptions.inspectionPayer}='platform' and ${inspections.inspectionPayer}='platform')`
+					: undefined,
+			),
+		)
 		.orderBy(asc(inspectionFindings.createdAt), asc(inspectionFindings.id))
 		.limit(TITLE_BATCH_SIZE)
 }

@@ -26,7 +26,8 @@ export async function chargeInspection({
 	ownerId,
 	reservedCents,
 	dollars,
-}: InspectionCharge & { dollars: number }): Promise<void> {
+	isPlatformContext = false,
+}: InspectionCharge & { dollars: number; isPlatformContext?: boolean }): Promise<void> {
 	// the cost after the charge, as the row stores it
 	if (dollars <= 0) {
 		return
@@ -34,7 +35,9 @@ export async function chargeInspection({
 	const [chargedRow] = await db
 		.update(inspections)
 		.set({ cost: sql`${inspections.cost} + ${dollars.toFixed(6)}` })
-		.where(eq(inspections.id, inspectionId))
+		.where(
+			sql`${eq(inspections.id, inspectionId)} and (${isPlatformContext} or ${inspections.inspectionPayer}='platform')`,
+		)
 		.returning({ cost: inspections.cost, status: inspections.status })
 
 	// the reservation holds what the reserved amount has left

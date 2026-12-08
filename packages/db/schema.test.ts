@@ -139,8 +139,8 @@ test("users.plan is a free/plus/premium enum, non-null, and defaults to free", (
 	expect(allMigrationsSql()).toContain(`"plan" "plan" DEFAULT 'free' NOT NULL`)
 })
 
-// a billing subscription mirrors a user's active Stripe subscription and derives their plan
-test("billing_subscriptions is one-per-user, cascades, and has the Stripe, plan, and card columns", () => {
+// a billing subscription mirrors a user's active web subscription and derives their plan
+test("billing_subscriptions is one-per-user, cascades, and has the web billing provider, plan, and card columns", () => {
 	expect("billingSubscriptions" in schema).toBe(true)
 	expect(schema.billingSubscriptions.hasPaymentMethod.notNull).toBe(true)
 	expect(allMigrationsSql()).toContain(`CONSTRAINT "billing_subscriptions_user_id_unique" UNIQUE("user_id")`)

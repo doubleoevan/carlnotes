@@ -133,8 +133,8 @@ export type McpViewData = {
 	topicMemories?: McpViewTopicMemories
 }
 
-// the Journal view shows public-facing text and pages through the same read-only tool. an inspection Topic's Journal is
-// its Binder of field notes, which the view titles as such. absent from an api older than the field
+// the Journal view shows public-facing text and pages through the same read-only tool. an inspection Topic's Binder is
+// its Journal of field notes, which the view titles as such. absent from an api older than the field
 export type McpViewTopicMemories = {
 	topicId: string
 	pageNumber: number

@@ -20,6 +20,7 @@ import { loadPages } from "./content"
 import type { AppEnv } from "./currentUser"
 import { PRIVATE_NO_STORE_CACHE_CONTROL, setRenderedCacheHeaders } from "./edgeCache"
 import {
+	isRestrictedInspection,
 	loadPodcastFeedTokenListener,
 	loadRenderedPodcastFeed,
 	toPodcastFeedResponse,
@@ -232,7 +233,7 @@ async function toListenerPodcastFeedResponse({
 	const [topic] = podcastFeedTokenListener
 		? await db.select().from(topics).where(eq(topics.id, podcastFeedTokenListener.topicId))
 		: []
-	if (!podcastFeedTokenListener || !topic) {
+	if (!podcastFeedTokenListener || !topic || isRestrictedInspection(topic)) {
 		return context.text("not found", 404)
 	}
 	context.set("analyticsTopic", { topicId: topic.id, isPublic: topic.visibility === "public" })

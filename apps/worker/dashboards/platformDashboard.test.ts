@@ -24,6 +24,8 @@ function fixture() {
 		"day text, place_key text, country text, region text, city text, postal_code text, metro_code text, latitude text, longitude text"
 	db.exec(`
  CREATE TABLE topics(id text primary key,name text, visibility text,team_id text);
+ CREATE TABLE topic_repositories(topic_id text primary key,owner_id text,github_repository_id int,github_grant_id text,repository_visibility text,pause_reason text);
+ CREATE TABLE github_repository_grants(id text primary key,owner_id text,github_repository_id int,revoked_at text);
  CREATE TABLE teams(id text primary key,is_public int);
  CREATE TABLE team_topics(topic_id text,team_id text);
  CREATE TABLE findings(id text primary key,topic_id text,resource_id text);
@@ -35,11 +37,15 @@ function fixture() {
  CREATE TABLE daily_play_counts(podcast_episode_id text,format text,play_count int,listener_sketch blob,${place});
  INSERT INTO teams VALUES('public',1),('private',0);
  INSERT INTO topics VALUES('b','Coffee','public','public'),('a','Coffee','public',null),('secret','Hidden','public','private'),('invite','Invite','invite','public'),('private','Private','private',null);
+ INSERT INTO topics VALUES('repo','Private repo','public',null),('revoked','Revoked repo','public',null);
+ INSERT INTO topic_repositories VALUES('repo','owner',1,null,'private',null),('revoked','owner',2,'grant','public',null);
+ INSERT INTO github_repository_grants VALUES('grant','owner',2,'2026-11-09');
  INSERT INTO team_topics VALUES('secret','public'),('a','public');
  INSERT INTO resources VALUES('r','A finding');
  INSERT INTO findings VALUES('f','b','r'),('hidden-f','secret','r');
  INSERT INTO topic_posts VALUES('p','b','A post','published'),('draft','b','Draft',null);
  INSERT INTO episodes VALUES('e','b','Episode','published',2026,1),('no-film','b','Audio only','published',2026,2),('draft','b','Draft','recording',2026,3),('secret','secret','Hidden','published',2026,4);
+ INSERT INTO episodes VALUES('repo-episode','repo','Private inspection','published',2026,1);
  INSERT INTO topic_videos VALUES('v','e','ready','film.mp4'),('no','no-film','rendering','old.mp4'),('s','secret','ready','secret.mp4');
  INSERT INTO daily_view_counts(item_id,item_kind,day,place_key,view_count,viewer_sketch) SELECT id,'topic','2026-11-10','unknown',1,cast('["reader"]' as blob) FROM topics;
  INSERT INTO daily_view_counts(item_id,item_kind,day,place_key,view_count,viewer_sketch) SELECT id,'finding','2026-11-10','unknown',1,cast('["reader"]' as blob) FROM findings;

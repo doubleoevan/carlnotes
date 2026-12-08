@@ -1,11 +1,11 @@
-// the billing redirects: the browser leaves for the Stripe Customer Portal at the url the billing client returns, or
+// the billing redirects: the browser leaves for the web billing portal at the url the billing client returns, or
 // opens a store's subscription page for a plan bought in the app
 import { fetchBillingPortalUrl } from "@carlnotes/client/billingClient"
 import { STORE_MANAGEMENT_URLS } from "@carlnotes/contracts/storeBilling"
 import type { PlanManagement } from "@carlnotes/core/lib/storefrontPurchaseRules"
 
 /**
- * Sends the browser to the Stripe Customer Portal. Returns false if there is no subscription to manage.
+ * Sends the browser to the web billing portal. Returns false if there is no subscription to manage.
  */
 async function openBillingPortal(): Promise<boolean> {
 	const portalUrl = await fetchBillingPortalUrl()
@@ -17,7 +17,7 @@ async function openBillingPortal(): Promise<boolean> {
 }
 
 /**
- * Opens where a paid plan is managed: the Stripe Customer Portal in this tab, or the store's subscription page in a new
+ * Opens where a paid plan is managed: the web billing portal in this tab, or the store's subscription page in a new
  * one. Returns whether this tab leaves for the portal.
  */
 export async function openPlanManagement(planManagement: PlanManagement): Promise<boolean> {

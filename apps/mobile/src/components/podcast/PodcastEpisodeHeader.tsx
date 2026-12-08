@@ -87,16 +87,16 @@ export function PodcastEpisodeHeader({
 			{podcastEpisode.description && <Text className="mt-1.5 text-sm">{podcastEpisode.description}</Text>}
 			{/* an inspection Topic's repository line at the podcast episode's commit over the byline, as the topic screen
 			    shows it */}
-			{topic.topicRepository && (
+			{topic.inspectionRepository && (
 				<View className="mt-1.5">
 					<InspectionRepositoryLine
-						topicRepository={toPodcastEpisodeRepositoryLine(topic.topicRepository, podcastEpisode)}
+						inspectionRepository={toPodcastEpisodeRepositoryLine(topic.inspectionRepository, podcastEpisode)}
 						elements={INSPECTION_REPOSITORY_LINE_ELEMENTS}
 					/>
 				</View>
 			)}
 			{/* the byline, the topic's name, and the podcast episode's reactions on one line */}
-			<View className={cn("flex-row flex-wrap items-center gap-x-3", !topic.topicRepository && "mt-1.5")}>
+			<View className={cn("flex-row flex-wrap items-center gap-x-3", !topic.inspectionRepository && "mt-1.5")}>
 				<PodcastEpisodeByline topic={topic} />
 				<ReactionRow
 					target={{ kind: "podcastEpisode", id: podcastEpisode.id }}

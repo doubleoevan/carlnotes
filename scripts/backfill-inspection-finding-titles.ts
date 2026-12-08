@@ -28,7 +28,7 @@ for (const { id: topicId, inspectionKind } of topicRows) {
 		let topicTitledCount = 0
 		let result: Awaited<ReturnType<typeof writeInspectionFindingTitles>>
 		do {
-			result = await writeInspectionFindingTitles({ topicId, inspectionKind })
+			result = await writeInspectionFindingTitles({ topicId, inspectionKind, isBackfill: true })
 			topicTitledCount += result.titledCount
 			dollars += result.dollars
 		} while (result.titledCount > 0)
@@ -36,9 +36,9 @@ for (const { id: topicId, inspectionKind } of topicRows) {
 		// the Topic's count, and how many it left untitled
 		titledCount += topicTitledCount
 		console.log(`${topicId}: titled ${topicTitledCount}, left ${result.untitledCount} untitled`)
-	} catch (error) {
+	} catch {
 		failedTopicCount += 1
-		console.error(`${topicId}: failed`, error)
+		console.error("Could not title an inspection. No finding details logged.")
 	}
 }
 

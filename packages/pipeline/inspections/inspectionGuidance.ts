@@ -1,0 +1,181 @@
+import { createHash } from "node:crypto"
+import { withInspectionStep } from "@carlnotes/models/inspectionModelCalls"
+import { fetchPromptTemplate } from "@carlnotes/models/prompts/fetch"
+import { writePrompt } from "@carlnotes/models/prompts/write"
+import { z } from "zod"
+import type { InspectionCheckpoint, InspectionRecheckResult } from "./inspectionCheckpoint"
+import { matchStoredInspectionFindings, readSymbolLines } from "./inspectionFindingFingerprint"
+import { buildInspectionMap, type InspectionRepositoryMap } from "./inspectionRepositoryMap"
+import type { RecheckableInspectionFinding, RecheckInspectionFindingsOptions } from "./recheckInspectionFindings"
+import { sendSchemaLockedInspectionCall } from "./schemaLockedInspectionCall"
+import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
+
+// Reuse a parsed map only while the caller retains this exact snapshot, never across accounts.
+const indexes = new WeakMap<Map<string, string>, Map<string, InspectionRepositoryMap["files"][number]>>()
+export function guidanceEvidence(
+	snapshot: Map<string, string>,
+	finding: Pick<Candidate, "filePath" | "symbolName" | "startLine" | "endLine">,
+): {
+	digest: string
+	lines: ReturnType<typeof readSymbolLines>
+	dependencies: { path: string; line: number; source: string }[]
+} {
+	const fileText = snapshot.get(finding.filePath)
+	if (fileText === undefined) {
+		throw new Error("Missing evidence for inspection guidance")
+	}
+	let entries = indexes.get(snapshot)
+	if (!entries) {
+		entries = new Map(buildInspectionMap(snapshot).files.map((file) => [file.path, file]))
+		indexes.set(snapshot, entries)
+	}
+	const lines = readSymbolLines({ fileText, ...finding })
+	const file = entries.get(finding.filePath)
+	const subject = file?.symbols.find((symbol) => symbol.name === finding.symbolName)
+	const source = subject
+		? fileText
+				.split("\n")
+				.slice(subject.line - 1, subject.endLine)
+				.join("\n")
+		: lines.text
+	const dependencies: { path: string; line: number; source: string }[] = []
+	// Include called implementations. A changed helper can alter an unchanged caller's diagnosis.
+	for (const path of file?.references ?? []) {
+		const dependency = entries.get(path)
+		const text = snapshot.get(path)
+		if (!text || !dependency) {
+			continue
+		}
+		for (const symbol of dependency.symbols) {
+			if (!symbol.exported || !source.includes(`${symbol.name}(`) || dependencies.length >= 6) {
+				continue
+			}
+			dependencies.push({
+				path,
+				line: symbol.line,
+				source: text
+					.split("\n")
+					.slice(symbol.line - 1, Math.min(symbol.endLine, symbol.line + 79))
+					.join("\n")
+					.slice(0, 4000),
+			})
+		}
+	}
+	const digest = createHash("sha256")
+		.update(JSON.stringify([source, dependencies.map(({ path, source }) => [path, source])]))
+		.digest("hex")
+	return { digest, lines, dependencies }
+}
+
+type Candidate = VerifiedInspectionFinding | RecheckableInspectionFinding
+type Judgment = { failure?: string; confirmed: boolean | null; guidance: string; digest: string; dollars: number }
+const outputSchema = z.object({ confirmed: z.boolean(), guidance: z.string().max(12000) })
+
+// A retained digest belongs to this owner's stored finding. Never cache by source hash across repositories.
+async function judge(
+	options: RecheckInspectionFindingsOptions,
+	checkpoint: InspectionCheckpoint,
+	finding: Candidate,
+	prior?: Candidate,
+): Promise<Judgment> {
+	const { snapshotFiles, signal, inspectionKind, litellmApiKey } = options
+	const { lines, digest, dependencies } = guidanceEvidence(snapshotFiles, finding)
+	const saved = [finding, prior].find((row) => row?.evidenceDigest === digest && row.fixGuidance)
+	if (saved?.fixGuidance) {
+		return { confirmed: true, guidance: saved.fixGuidance, digest, dollars: 0 }
+	}
+	// Reusing signed-off guidance needs no model allowance, even at the recheck limit.
+	if (!canPrepare(checkpoint)) {
+		throw new Error("Inspection guidance allowance exhausted")
+	}
+
+	// Send only the cited evidence and proposed mechanism, fenced as repository data.
+	const { filePath, symbolName, mechanism, findingType } = finding
+	const { template } = await fetchPromptTemplate("prepare-inspection-guidance")
+	const prompt = writePrompt(template, {
+		evidence: JSON.stringify({ filePath, symbolName, mechanism, findingType, lines, dependencies }),
+	})
+	const call = await withInspectionStep("guidance", () =>
+		sendSchemaLockedInspectionCall({ inspectionKind, litellmApiKey, role: "inspection", prompt, outputSchema, signal }),
+	)
+	return {
+		failure: call.outputIssues.map((issue) => issue.path.join(".")).join(",") || call.stopReason || "missing output",
+		confirmed: call.output?.confirmed ?? null,
+		guidance: call.output?.guidance.trim() ?? "",
+		digest,
+		dollars: call.dollars,
+	}
+}
+
+// An interrupted attempt resumes after each paid judgment, with the same hold.
+async function saveJudgment(
+	options: RecheckInspectionFindingsOptions,
+	checkpoint: InspectionCheckpoint,
+	judgment: Judgment,
+): Promise<void> {
+	checkpoint.guidanceDollars = (checkpoint.guidanceDollars ?? 0) + judgment.dollars
+	await options.checkpointStore.write(checkpoint, judgment.dollars)
+	if (judgment.confirmed === null || (judgment.confirmed && !judgment.guidance)) {
+		throw new Error(`Incomplete guidance response (${judgment.failure ?? "missing text"})`)
+	}
+}
+
+function canPrepare(checkpoint: InspectionCheckpoint): boolean {
+	const available = checkpoint.architecture?.sharedLimitDollars ?? 0
+	return (
+		(checkpoint.guidanceDollars ?? 0) +
+			(checkpoint.architecture?.dollars ?? 0) +
+			(checkpoint.rechecks?.spentDollars ?? 0) <
+		available
+	)
+}
+
+async function refreshRecheck(
+	options: RecheckInspectionFindingsOptions,
+	checkpoint: InspectionCheckpoint,
+	finding: RecheckableInspectionFinding,
+	result: InspectionRecheckResult,
+): Promise<void> {
+	if (result.mechanismStatus !== "present" || result.isCut || result.evidenceDigest) {
+		return
+	}
+	const judgment = await judge(options, checkpoint, finding)
+	if (judgment.confirmed && judgment.guidance) {
+		result.fixGuidance = judgment.guidance
+		result.evidenceDigest = judgment.digest
+	}
+	await saveJudgment(options, checkpoint, judgment)
+}
+
+/** Confirm new reports at xhigh and refresh existing guidance only when the evidence changes. */
+export async function prepareInspectionGuidance(options: RecheckInspectionFindingsOptions): Promise<void> {
+	const { storedFindings, checkpointStore } = options
+	const checkpoint = await checkpointStore.read()
+	if (!checkpoint?.architecture) {
+		throw new Error("Missing inspection evidence")
+	}
+	const reports = matchStoredInspectionFindings({ storedFindings, reports: checkpoint.pass.findings })
+	const stored = new Map(storedFindings.map((row) => [row.fingerprint, row]))
+	checkpoint.pass.findings = reports
+	for (const report of reports) {
+		options.signal?.throwIfAborted()
+		if (report.evidenceDigest) {
+			continue
+		}
+		const decision = await judge(options, checkpoint, report, stored.get(report.fingerprint))
+		if (decision.confirmed && decision.guidance) {
+			report.fixGuidance = decision.guidance
+			report.evidenceDigest = decision.digest
+		} else if (decision.confirmed === false) {
+			checkpoint.pass.findings = checkpoint.pass.findings.filter((candidate) => candidate !== report)
+		}
+		await saveJudgment(options, checkpoint, decision)
+	}
+	// A recheck without a fresh report may still have changed the affected code.
+	for (const finding of storedFindings) {
+		const result = checkpoint.rechecks?.results[finding.id]
+		if (result) {
+			await refreshRecheck(options, checkpoint, finding, result)
+		}
+	}
+}

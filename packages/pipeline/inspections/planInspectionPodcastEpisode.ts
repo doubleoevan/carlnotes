@@ -15,9 +15,9 @@ import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import type { SpeechTier } from "@carlnotes/models/budget"
 import { podcastEpisodeSpeechModel } from "@carlnotes/server/podcastEpisodeSettings"
 import { and, asc, count, desc, eq, inArray } from "drizzle-orm"
-import { createGitHubRepositoryReader } from "./githubRepositoryReader"
 import { type ChapterOrderFinding, toChapterOrderedFindings } from "./inspectionEmailContent"
 import { loadPinnedInspection, type PinnedInspectionRow, toPinnedCheckpointStore } from "./inspectionStages"
+import { inspectionRepositoryReader } from "./installedRepositoryReader"
 import { measureRepository } from "./measureRepository"
 import type { RiskPlace } from "./readInspectionArchitecture"
 
@@ -61,6 +61,7 @@ export type PlanFinding = ChapterOrderFinding & { inspectionFindingId: string }
 
 // what the plan is built from: the kind, the Topic's findings, the counts, the modules left out, and the risk places
 export type ToInspectionPodcastEpisodePlanOptions = {
+	readMode?: "incremental" | "full"
 	inspectionKind: InspectionKind
 	findings: PlanFinding[]
 	dismissedMentionFindingIds: string[]
@@ -75,6 +76,7 @@ export type ToInspectionPodcastEpisodePlanOptions = {
  * finding is left to narrate.
  */
 export function toInspectionPodcastEpisodePlan({
+	readMode,
 	inspectionKind,
 	findings,
 	dismissedMentionFindingIds,
@@ -83,7 +85,8 @@ export function toInspectionPodcastEpisodePlan({
 	riskPlaces,
 }: ToInspectionPodcastEpisodePlanOptions): InspectionPodcastEpisodePlan {
 	// add finding chapters in order
-	const orderedFindings = toChapterOrderedFindings(findings)
+	const quiet = readMode === "incremental" && counts?.newCount === 0 && counts.reopenedCount === 0
+	const orderedFindings = quiet ? [] : toChapterOrderedFindings(findings)
 	const findingChapters: PlannedInspectionChapter[] = []
 	let plannedMinutes = 0
 	for (const { inspectionFindingId, impact } of orderedFindings) {
@@ -102,7 +105,7 @@ export function toInspectionPodcastEpisodePlan({
 	// background, and the sign-off say
 	const architectureChapter = {
 		chapterKind: "architecture" as const,
-		minutes: INSPECTION_KINDS[inspectionKind].architectureMinutes.max,
+		minutes: quiet ? 1 : INSPECTION_KINDS[inspectionKind].architectureMinutes.max,
 	}
 	const chapters = findingChapters.length ? findingChapters : [architectureChapter]
 	const leftOutFindingCount = orderedFindings.length - findingChapters.length
@@ -129,6 +132,7 @@ export async function planInspectionPodcastEpisode(inspectionId: string): Promis
 
 	// the plan, with the counts only after the Topic's first inspection podcast episode
 	const plan = toInspectionPodcastEpisodePlan({
+		readMode: pinned.readMode,
 		inspectionKind: pinned.inspectionKind,
 		findings: planFindings.chapterFindings,
 		dismissedMentionFindingIds: planFindings.dismissedMentionFindingIds,
@@ -202,14 +206,19 @@ async function isTopicFirstInspectionPodcastEpisode(topicId: string): Promise<bo
 }
 
 // the repository modules the module paths leave out, none if the Inspection read the whole repository
-async function loadLeftOutModulePaths({ repository, commitSha, modulePaths }: PinnedInspectionRow): Promise<string[]> {
+async function loadLeftOutModulePaths({
+	topicId,
+	repository,
+	commitSha,
+	modulePaths,
+}: PinnedInspectionRow): Promise<string[]> {
 	// a whole repository leaves out no module
 	if (!modulePaths) {
 		return []
 	}
 
 	// the pinned commit's modules, from its tree listing and its manifests
-	const reader = createGitHubRepositoryReader()
+	const reader = await inspectionRepositoryReader(topicId)
 	const { modules } = await measureRepository({ reader, repository, commitSha, modulePaths })
 	const repositoryModulePaths = modules.map((repositoryModule) => repositoryModule.path)
 	return repositoryModulePaths.filter((repositoryModulePath) => !modulePaths.includes(repositoryModulePath))

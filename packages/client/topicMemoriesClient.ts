@@ -1,5 +1,6 @@
 // reads a Journal page and saves feedback through the Topic's authorized API
 import {
+	type RepositoryTakeawayTag,
 	type TopicMemoriesPage,
 	type TopicMemoryFeedback,
 	type TopicMemoryFeedbackResult,
@@ -36,6 +37,33 @@ export async function rateTopicMemory({
 	feedback: TopicMemoryFeedback
 }): Promise<TopicMemoryFeedbackResult> {
 	const response = await apiClient().api.topics[":id"].journal[":memoryId"].feedback.$put({
+		param: { id: topicId, memoryId: topicMemoryId },
+		json: feedback,
+	})
+	return readApiResponse(topicMemoryFeedbackResult, response)
+}
+
+/** Read only the selected tag's repository facts. Never reuse the audit notes response. */
+export async function fetchRepositoryTakeaways({
+	topicId,
+	page,
+	signal,
+	tag,
+}: Parameters<typeof fetchTopicMemories>[0] & {
+	tag?: RepositoryTakeawayTag | RepositoryTakeawayTag[]
+}): Promise<TopicMemoriesPage> {
+	const response = await apiClient().api.topics[":id"]["inspection-journal"].$get(
+		{ param: { id: topicId }, query: { page: String(page), tag } },
+		{ init: { signal } },
+	)
+	return readApiResponse(topicMemoriesPage, response)
+}
+export async function rateRepositoryTakeaway({
+	topicId,
+	topicMemoryId,
+	feedback,
+}: Parameters<typeof rateTopicMemory>[0]): Promise<TopicMemoryFeedbackResult> {
+	const response = await apiClient().api.topics[":id"]["inspection-journal"][":memoryId"].feedback.$put({
 		param: { id: topicId, memoryId: topicMemoryId },
 		json: feedback,
 	})
