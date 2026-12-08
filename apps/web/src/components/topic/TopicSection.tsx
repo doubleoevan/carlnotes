@@ -27,7 +27,7 @@ export function TopicSection({ section, onNewTopicChat }: TopicSectionProps) {
 	const pageCount = Math.max(1, Math.ceil(section.topics.length / TOPICS_PER_PAGE))
 	const pageNumber = Math.min(topicsRoute.useSearch()[section.key] ?? 1, pageCount)
 	const renderedTopics = toRenderedRows(section.topics, { pageNumber, pageSize: TOPICS_PER_PAGE })
-	// The page can retain hidden rows before the first visible image.
+	// skip the hidden rows retained before the current page's first image
 	const firstTopic = section.topics[(pageNumber - 1) * TOPICS_PER_PAGE]
 	return (
 		// a closed section is rendered in the HTML but hidden, so a crawler reaches its topics and its page links
@@ -47,7 +47,7 @@ export function TopicSection({ section, onNewTopicChat }: TopicSectionProps) {
 					topic={topic}
 					index={index % TOPICS_PER_PAGE}
 					className={className}
-					hasCompactTopGap={section.key === "yours" && topic === firstTopic}
+					hasCompactTopGap={topic === firstTopic}
 				/>
 			))}
 			{/* the links to the section's pages, with the same space above as below */}

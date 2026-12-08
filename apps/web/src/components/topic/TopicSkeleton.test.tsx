@@ -4,10 +4,18 @@ import { renderToStaticMarkup } from "react-dom/server"
 import { PageSkeleton } from "@/components/layout/PageSkeleton"
 import { toElementClassNames } from "@/components/markupTestFixtures"
 import { PLAIN_TOPIC_HEADER_GRID_CLASS, TOPIC_HEADER_AREA_CLASSES } from "@/lib/pageHeaderClasses"
+import { TopicFeedSkeleton } from "./TopicFeedSkeleton"
 import { PodcastEpisodePlayerCardSkeleton, TopicSkeleton } from "./TopicSkeleton"
 
 // the class of the podcast feed button's placeholder under the chapter rows on a phone
 const PHONE_FEED_BUTTON_CLASS = "bg-muted h-11 animate-pulse rounded-lg sm:hidden"
+
+test("only the first loading topic uses the smaller gap below the section heading", () => {
+	// match the first and second topic headers while the feed loads
+	const html = renderToStaticMarkup(<TopicFeedSkeleton />)
+	const headers = toElementClassNames(html, "div").filter((classes) => classes.includes("flow-root"))
+	expect(headers.map((classes) => classes.includes("sm:mt-2"))).toEqual([true, false])
+})
 
 test("the topic's loading state is laid out in the loaded header's grid, with a film card above the player card", () => {
 	const html = renderToStaticMarkup(<TopicSkeleton />)

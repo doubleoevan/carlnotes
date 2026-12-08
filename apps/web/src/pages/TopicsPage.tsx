@@ -86,7 +86,7 @@ export function TopicsPage() {
 			{/* the sections clear the New Topic button above them */}
 			<div className="mt-4">
 				{/* skeleton animation while loading and reheating */}
-				{(topicFeed === null || isReheating) && <TopicFeedSkeleton hasCompactTopGap={openSection === "yours"} />}
+				{(topicFeed === null || isReheating) && <TopicFeedSkeleton />}
 
 				{/*
 				the topic sections with a viewKey prop so that any change replays the hydrate animation.

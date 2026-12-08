@@ -22,13 +22,13 @@ const RESOURCE_SKELETONS = ["r1", "r2", "r3", "r4", "r5"]
 /**
  * A loading state for the topic sections. It mirrors the real layout so that content doesn't shift when the data arrives.
  */
-export function TopicFeedSkeleton({ hasCompactTopGap = false }: { hasCompactTopGap?: boolean } = {}) {
+export function TopicFeedSkeleton() {
 	return (
 		<div aria-hidden="true">
 			{/* the section that opens first, then the closed ones */}
 			<TopicSectionSkeleton isFirst>
 				{TOPIC_SKELETONS.map((topic, index) => (
-					<TopicSkeleton key={topic} hasCompactTopGap={hasCompactTopGap && index === 0} />
+					<TopicSkeleton key={topic} hasCompactTopGap={index === 0} />
 				))}
 			</TopicSectionSkeleton>
 			{CLOSED_SECTION_SKELETONS.map((section) => (

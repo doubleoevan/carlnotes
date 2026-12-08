@@ -3,11 +3,13 @@
 
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { configureApiClient } from "@carlnotes/client/apiClient"
+import { topicSectionKeys } from "@carlnotes/contracts/enums"
 import type { TopicFinding } from "@carlnotes/contracts/findings"
 import { toTopicPath } from "@carlnotes/contracts/seo"
 import type { TopicFeed, TopicFeedResponse } from "@carlnotes/contracts/topics"
 import { RouterProvider } from "@tanstack/react-router"
 import { renderToString } from "react-dom/server"
+import { toElementClassNames } from "@/components/markupTestFixtures"
 import { loadRouter } from "@/routes/-loadRouter"
 
 // the fixture topic's id
@@ -190,6 +192,28 @@ test("a home topics page past the last shows the last page with links to every p
 	expect(paginationHtml).toContain('href="/topics?home=2"')
 	const currentPageLinkHtml = paginationHtml.match(/<a[^>]*aria-current="page"[^>]*>3<\/a>/)?.[0]
 	expect(currentPageLinkHtml).toContain('href="/topics?home=3"')
+})
+
+test.each(topicSectionKeys)("only the first visible topic in %s gets the smaller header gap", async (key) => {
+	// give the section a full page and two more topics
+	const topics = Array.from({ length: 7 }, (_, index) =>
+		toFeedTopic({ id: `60221dfa-df65-44fa-84d4-fbaf10d48e0${index}`, name: `Topic ${index}` }),
+	)
+	topicFeedResponse = { ...toTopicFeedResponse({ homeTopics: [] }), sections: [{ key, topics }] }
+
+	// page two keeps the first five topics in the markup but hides them in the browser
+	for (const [page, firstVisibleIndex] of [
+		[1, 0],
+		[2, 5],
+	] as const) {
+		const html = await renderTopicsPage(`/topics?${key}=${page}`)
+		const headers = toElementClassNames(html, "div").filter(
+			(classes) => classes.includes("flow-root") && classes.includes("sm:grid"),
+		)
+		const compactRows = headers.flatMap((classes, index) => (classes.includes("sm:mt-2") ? [index] : []))
+		expect(headers).toHaveLength(topics.length)
+		expect(compactRows).toEqual([firstVisibleIndex])
+	}
 })
 
 test("visitors start with Popular topics open and Staff pick topics collapsed", async () => {
