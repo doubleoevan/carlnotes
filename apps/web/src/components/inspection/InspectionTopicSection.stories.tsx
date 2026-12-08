@@ -16,7 +16,8 @@ import {
 	toStoryFindingsState,
 } from "@carlnotes/core/lib/inspectionTopicPageStories"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
-import { expect, screen, userEvent, within } from "storybook/test"
+import { expect, screen, userEvent, waitFor, within } from "storybook/test"
+import { findVisibleByRole, findVisibleByText } from "../../../.storybook/play"
 import { FixPromptPanel } from "./FixPromptDialog"
 import { InspectionReportButton } from "./InspectionReportCard"
 import { INSPECTION_REPOSITORY_LINE_ELEMENTS } from "./InspectionRepositoryLine"
@@ -47,13 +48,13 @@ export const Editor: Story = {
 	play: async ({ canvasElement }) => {
 		// the rows read the model's title, or the mechanism without one
 		const canvas = within(canvasElement)
-		await expect(canvas.getByText("Not inspected")).toBeVisible()
+		await expect(canvas.getByText(/Not inspected$/)).toBeVisible()
 		await expect(canvas.getByText(/The PDF renders on the request's thread/)).toBeVisible()
 		await expect(canvas.queryByRole("button", { name: "Run an inspection on your own repo" })).toBeNull()
 
 		// the first row opens its popup with its sections
 		await userEvent.click(canvas.getByRole("button", { name: "Cart totals read each product in its own query" }))
-		await expect(await screen.findByText("The fix")).toBeVisible()
+		await findVisibleByText("The fix")
 		await expect(screen.getByRole("button", { name: "Mark fixed" })).toBeVisible()
 		await expect(screen.getByText("The issue")).toBeVisible()
 		await expect(screen.getByText("The code")).toBeVisible()
@@ -61,10 +62,10 @@ export const Editor: Story = {
 
 		// Dismiss asks in a dialog over the popup, and Cancel closes the dialog alone
 		await userEvent.click(screen.getByRole("button", { name: "Dismiss" }))
-		const dismissDialog = within(await screen.findByRole("dialog", { name: "Dismiss this issue?" }))
+		const dismissDialog = within(await findVisibleByRole("dialog", { name: "Dismiss this issue?" }))
 		await expect(dismissDialog.getByRole("button", { name: "Dismiss issue" })).toBeVisible()
 		await userEvent.click(dismissDialog.getByRole("button", { name: "Cancel" }))
-		await expect(screen.queryByRole("dialog", { name: "Dismiss this issue?" })).toBeNull()
+		await waitFor(() => expect(screen.queryByRole("dialog", { name: "Dismiss this issue?" })).toBeNull())
 		await expect(screen.getByText("The prompt")).toBeVisible()
 	},
 }

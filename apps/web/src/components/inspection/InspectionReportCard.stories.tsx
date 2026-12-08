@@ -4,6 +4,7 @@ import {
 } from "@carlnotes/core/lib/inspectionReportCardStories"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
 import { expect, fn, userEvent, within } from "storybook/test"
+import { findVisibleByRole } from "../../../.storybook/play"
 import { InspectionReportButton, InspectionReportCardDialog } from "./InspectionReportCard"
 
 // the report card dialog as a member reads it with Fix all and as a visitor reads it without, and the Inspection report
@@ -24,10 +25,8 @@ type Story = StoryObj<typeof meta>
 // a member's report card: each score as a percent, Fix all on the overall row and on each subject row with open
 // issues, and a link that shows each of those subjects' issues and closes the dialog
 export const Member: Story = {
-	play: async ({ args, canvasElement }) => {
-		const dialog = within(
-			await within(canvasElement.ownerDocument.body).findByRole("dialog", { name: "Inspection report" }),
-		)
+	play: async ({ args }) => {
+		const dialog = within(await findVisibleByRole("dialog", { name: "Inspection report" }))
 		await expect(dialog.getByText("88.42%")).toBeVisible()
 		await expect(dialog.getByText("Up 10.3%")).toBeVisible()
 		await expect(dialog.getByText("7 open · 4 fixed · 2 dismissed", { exact: false })).toBeVisible()
@@ -42,10 +41,8 @@ export const Member: Story = {
 // a visitor's report card: the same rows with no Fix all
 export const Visitor: Story = {
 	args: INSPECTION_REPORT_CARD_STORY_READS.visitor,
-	play: async ({ canvasElement }) => {
-		const dialog = within(
-			await within(canvasElement.ownerDocument.body).findByRole("dialog", { name: "Inspection report" }),
-		)
+	play: async () => {
+		const dialog = within(await findVisibleByRole("dialog", { name: "Inspection report" }))
 		await expect(dialog.getByText("1 critical · 1 high · 2 medium")).toBeVisible()
 		await expect(dialog.queryByRole("button", { name: /^Fix/ })).toBeNull()
 	},
@@ -57,8 +54,6 @@ export const OpenButton: Story = {
 	render: (args) => <InspectionReportButton {...args} />,
 	play: async ({ canvasElement }) => {
 		await userEvent.click(within(canvasElement).getByRole("button", { name: "Report" }))
-		await expect(
-			await within(canvasElement.ownerDocument.body).findByRole("dialog", { name: "Inspection report" }),
-		).toBeVisible()
+		await expect(await findVisibleByRole("dialog", { name: "Inspection report" })).toBeVisible()
 	},
 }

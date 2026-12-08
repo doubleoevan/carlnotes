@@ -74,7 +74,7 @@ export const Ready: Story = {
 		// format's markdown alone on the clipboard
 		await userEvent.click(dialog.getByRole("combobox", { name: "Format" }))
 		await userEvent.click(await dialog.findByRole("option", { name: "GitHub issue" }))
-		await expect(dialog.getByRole("combobox", { name: "Format" })).toHaveTextContent("GitHub issue")
+		await expect(await dialog.findByRole("combobox", { name: "Format" })).toHaveTextContent("GitHub issue")
 		const fixPromptText = within(dialog.getByLabelText("Fix prompt text"))
 		await expect(fixPromptText.getByRole("heading", { name: "What goes wrong" })).toBeVisible()
 		await userEvent.click(dialog.getByRole("button", { name: "Copy" }))

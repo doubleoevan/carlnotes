@@ -159,7 +159,7 @@ function InspectionEstimate({ label, priceText }: ComponentProps<NewInspectionDi
 export const NEW_INSPECTION_DIALOG_ELEMENTS: NewInspectionDialogElements = {
 	Alternative: ({ label }) => <p className="text-center text-sm text-muted-foreground">{label}</p>,
 	RepositorySelect: ({ label, ...props }) => {
-		// Repositories arrive after the dialog opens. Leave focus alone if the reader has moved on.
+		// Repositories load after the dialog opens. Leave focus alone if the reader has moved on.
 		const inputId = useId()
 		useEffect(() => {
 			const trigger = document.getElementById(inputId)

@@ -42,7 +42,7 @@ export const NoRegenerationLimit: Story = {
 	args: { billing: { ...ACCOUNT_BUDGET_STORY_BILLING, imageRegenerationQuota: null } },
 }
 export const ReadOnly: Story = { args: { isReadOnly: true } }
-// an Enterprise user's plan line reads the plan's name, and the meter holds the two inspection cutoffs
+// the Enterprise budget shows the monthly allowance and both inspection cutoffs
 export const Enterprise: Story = {
 	args: {
 		billing: { ...ACCOUNT_BUDGET_STORY_BILLING, plan: "enterprise", status: "active", provider: WEB_BILLING_PROVIDER },
@@ -59,6 +59,10 @@ export const Enterprise: Story = {
 		},
 	},
 	play: async ({ canvasElement }) => {
-		await expect(within(canvasElement).getByText("Enterprise")).toBeInTheDocument()
+		// The plan name lives in the account header. Check the allowance and what pauses here.
+		const canvas = within(canvasElement)
+		await expect(canvas.getByText("$0.10 of $250.00")).toBeVisible()
+		await expect(canvas.getByText("Manual inspections pause")).toBeVisible()
+		await expect(canvas.getByText("Every brew and inspection pauses until the 1st")).toBeVisible()
 	},
 }

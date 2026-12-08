@@ -1,3 +1,4 @@
+import { readInstalledRepositories } from "@carlnotes/client/inspectionClient"
 import { fetchLeaderTeams } from "@carlnotes/client/teamClient"
 import {
 	NEW_INSPECTION_STORY_REQUESTS,
@@ -23,9 +24,10 @@ const meta = {
 		</TopicFeedProvider>
 	),
 	args: { requests: NEW_INSPECTION_STORY_REQUESTS, onCreated: fn(), onClose: fn() },
-	// the user's topic feed, and no team the user leads
+	// the user's topic feed, with no connected repositories or teams the user leads
 	beforeEach: () => {
 		mockUserTopicFeed()
+		mocked(readInstalledRepositories).mockResolvedValue([])
 		mocked(fetchLeaderTeams).mockResolvedValue([])
 	},
 } satisfies Meta<typeof NewInspectionDialog>
@@ -68,7 +70,7 @@ export const PickAndStart: Story = {
 		// a pick previews again with its estimate under the table and the size at the right, with the title, the tags,
 		// the schedule, and the visibility above the table
 		await userEvent.click(dialog.getByRole("switch", { name: "apps/checkout-api" }))
-		await expect(await dialog.findByText("About $12.68")).toBeVisible()
+		await expect(await dialog.findByText("$157.80")).toBeVisible()
 		await expect(dialog.getByText("12.4 MB of 40.0 MB")).toBeVisible()
 		await expect(dialog.getByRole("combobox", { name: "Frequency" })).toHaveTextContent("Monthly")
 		await expect(dialog.getByRole("combobox", { name: "Scheduled week" })).toHaveTextContent("First")

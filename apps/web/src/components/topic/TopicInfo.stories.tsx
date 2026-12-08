@@ -9,6 +9,7 @@ import { expect, mocked, screen } from "storybook/test"
 import { Button } from "@/components/primitives/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/primitives/popover"
 import { POPOVER_PANEL_CLASS } from "@/lib/styleClasses"
+import { findVisibleByText } from "../../../.storybook/play"
 import { PERSONAL_SOURCES_ELEMENTS } from "./personalSourcesElements"
 import { TopicInfo } from "./TopicInfo"
 
@@ -48,7 +49,8 @@ export const InspectionTopic: Story = {
 	render: () => <InfoStory isClosed isInspection />,
 	play: async () => {
 		// The popup keeps the repository and leaves visibility and spend on the Clipboard.
-		await expect(await screen.findByText("roastery-labs/bean-market")).toBeVisible()
+		await findVisibleByText("roastery-labs/bean-market")
+		await expect(screen.getByText("Inspection by")).toBeVisible()
 		await expect(screen.queryByText("Visibility")).toBeNull()
 		await expect(screen.queryByText("Cost this month")).toBeNull()
 		await expect(screen.queryByText("Carl's Prompt")).toBeNull()

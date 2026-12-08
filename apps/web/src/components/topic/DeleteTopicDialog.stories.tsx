@@ -19,7 +19,7 @@ export const InspectionTopic: Story = {
 	play: async () => {
 		// the line counts the Inspection Findings and the Inspections, once the dialog has opened
 		const deleteLine = await screen.findByText(
-			"'bean-market performance' and its 14 findings and 3 inspections go with it.",
+			"'Bean Market Performance' and its 14 findings and 3 inspections go with it.",
 		)
 		await waitFor(() => expect(deleteLine).toBeVisible())
 	},
