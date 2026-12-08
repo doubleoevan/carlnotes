@@ -5,18 +5,27 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { DAILY_COUNT_RETENTION_DAYS } from "@carlnotes/contracts/dashboards"
 import { restoreConnectionPool, type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import {
+	readDashboardAiSummary,
+	shouldWriteDashboardAiSummaries,
+	toStoredDashboardAiSummaries,
+} from "@carlnotes/db/dashboardSnapshotRows"
 import { restoreRedisClient, stubRedisClient, stubUnreachableRedisClient } from "@carlnotes/db/redisClientStub"
 import * as store from "@carlnotes/db/store"
-import * as dashboardParagraph from "@carlnotes/pipeline/dashboardParagraph"
+import * as dashboardAiSummary from "@carlnotes/pipeline/dashboardAiSummary"
 import * as monitoring from "@carlnotes/server/monitoring"
 import {
 	buildDashboardSnapshotsActivity,
 	deleteExpiredDailyCountsActivity,
 	drawDashboardShareImagesActivity,
-	writeDashboardParagraphsActivity,
+	writeDashboardParagraphsActivity as writeDashboardAiSummariesActivity,
 } from "../workflows/buildDashboardSnapshotsActivities"
 import { toRangeFirstDay } from "./dashboardSeries"
-import { buildDashboardSnapshots } from "./dashboardSnapshots"
+import {
+	buildDashboardSnapshots,
+	toDashboardAiSummaryCharts,
+	toDashboardAiSummaryReuseHashes,
+} from "./dashboardSnapshots"
 
 // the last completed day every build counts up to, and the person whose Topic Dashboard it builds
 const LAST_DAY = "2026-11-10"
@@ -119,7 +128,7 @@ test("a build whose snapshots are deleted while its daily counts load writes not
 test("a late build leaves a newer daily snapshot in place", async () => {
 	// a newer day finished while this build was loading its counts
 	stubRedisClient()
-	const savedRows = [["id-summary:public", "summary", "public", "newer-hash", "2026-11-11", true]]
+	const savedRows = [["id-summary:public", "summary", "public", "newer-hash", "2026-11-11", "Newer note"]]
 	const sentQueries = stubConnectionPool((sentQuery) => toBuildRows(sentQuery, savedRows))
 	expect(await buildDashboardSnapshots(SUBJECT, LAST_DAY)).toEqual([])
 
@@ -137,31 +146,31 @@ for (const publicSummaryDay of ["2026-11-09", LAST_DAY]) {
 	const isNewDay = publicSummaryDay < LAST_DAY
 	const testName = isNewDay
 		? "a new day refreshes summaries even when the counts are unchanged"
-		: "a same-day rebuild with unchanged counts retries only a missing paragraph"
+		: "a same-day rebuild with unchanged counts retries only a missing AI summary"
 	test(testName, async () => {
 		stubRedisClient()
 		const firstQueries = stubConnectionPool((sentQuery) => toBuildRows(sentQuery))
 		await buildDashboardSnapshots(SUBJECT, LAST_DAY)
 
-		// the public summary has a paragraph, and the full summary is still missing one
+		// the public summary has an AI summary, and the full summary is still missing one
 		const savedRows = toWrittenSnapshots(firstQueries).map(({ key, contentHash }) => {
 			const [selection, accessLevel] = key.split(":")
-			const hasParagraph = key === "summary:public"
+			const hasAiSummary = key === "summary:public"
 			return [
 				`id-${key}`,
 				selection,
 				accessLevel,
 				contentHash,
-				hasParagraph ? publicSummaryDay : LAST_DAY,
-				hasParagraph,
+				hasAiSummary ? publicSummaryDay : LAST_DAY,
+				hasAiSummary ? "Earlier note" : null,
 			]
 		})
 		const sentQueries = stubConnectionPool((sentQuery) =>
-			toBuildRows(sentQuery, [...savedRows, ["id-stale", "finding", "full", "hash", LAST_DAY, false]]),
+			toBuildRows(sentQuery, [...savedRows, ["id-stale", "finding", "full", "hash", LAST_DAY, null]]),
 		)
 		expect(await buildDashboardSnapshots(SUBJECT, LAST_DAY)).toEqual(isNewDay ? ["public", "full"] : ["full"])
 
-		// the rebuild keeps the same data and paragraph, advances the day when needed, and deletes the stale snapshot
+		// the rebuild keeps the same data and AI summary, advances the day when needed, and deletes the stale snapshot
 		expect(toWrittenSnapshots(sentQueries)).toEqual([])
 		const dayMoves = sentQueries.filter(({ text }) => text.startsWith('update "dashboard_snapshots" set "day"'))
 		expect(dayMoves.map(({ values }) => [values[0], values.at(-1)])).toEqual(
@@ -172,7 +181,7 @@ for (const publicSummaryDay of ["2026-11-09", LAST_DAY]) {
 	})
 }
 
-test("a rebuild writes each changed snapshot over its saved row, and leaves its paragraph and share image", async () => {
+test("a rebuild replaces changed snapshots in place and preserves the share image key", async () => {
 	// every snapshot of an earlier build, each saved under an older hash
 	stubRedisClient()
 	const firstQueries = stubConnectionPool((sentQuery) => toBuildRows(sentQuery))
@@ -186,7 +195,7 @@ test("a rebuild writes each changed snapshot over its saved row, and leaves its 
 	const sentQueries = stubConnectionPool((sentQuery) => toBuildRows(sentQuery, savedRows))
 	expect(await buildDashboardSnapshots(SUBJECT, LAST_DAY)).toEqual(["public", "full"])
 
-	// each saved row takes its new day, body, and hash in place, with the paragraph cleared on changed summaries
+	// each saved row takes its new day, body, and hash in place, with no matching AI summary available
 	const snapshotWrites = sentQueries.filter(({ text }) => text.startsWith('insert into "dashboard_snapshots"'))
 	expect(snapshotWrites).toHaveLength(savedRows.length)
 	for (const { text, values } of snapshotWrites) {
@@ -211,7 +220,7 @@ test("a private title change with identical counts invalidates only the full sum
 		...key.split(":"),
 		contentHash,
 		LAST_DAY,
-		true,
+		"Earlier note",
 	])
 
 	// Replace only the private Topic's title in the daily rows.
@@ -226,40 +235,40 @@ test("a private title change with identical counts invalidates only the full sum
 	expect(await buildDashboardSnapshots(SUBJECT, LAST_DAY)).toEqual(["full"])
 })
 
-test.each([true, false])("a paragraph is saved only to the snapshot used as input", async (isCurrentSnapshot) => {
+test.each([true, false])("an AI summary is saved only to the snapshot used as input", async (isCurrentSnapshot) => {
 	// return the original snapshot to the writer, then let the guarded update find it or miss it
 	stubRedisClient()
-	spyOn(dashboardParagraph, "writeDashboardParagraph").mockResolvedValue("The topic had two viewers.")
+	spyOn(dashboardAiSummary, "writeDashboardAiSummaries").mockResolvedValue({ topic: "The topic had two visitors." })
 	const sentQueries = stubConnectionPool(({ text }) => {
 		if (text.startsWith('select "id", "content_hash", "selection"')) {
-			return [["id-summary", "hash-summary", "summary", "public", { viewerCount: 2 }]]
+			return [["id-summary", "hash-summary", "summary", "public", { dashboardKind: "topicDashboard", viewerCount: 2 }]]
 		}
 		return isCurrentSnapshot && text.startsWith('update "dashboard_snapshots"') ? [["id-summary"]] : []
 	})
 
-	// a generation that lost its row during the call does not count as a written paragraph
+	// a generation that lost its row during the call does not count as a written AI summary
 	expect(
-		await writeDashboardParagraphsActivity({
+		await writeDashboardAiSummariesActivity({
 			changedSummaries: [{ ...SUBJECT, accessLevel: "public" }],
 			lastDay: LAST_DAY,
 		}),
 	).toBe(isCurrentSnapshot ? 1 : 0)
-	const paragraphWrite = sentQueries.find(({ text }) => text.startsWith('update "dashboard_snapshots"'))
-	expect(paragraphWrite?.text).toContain('"dashboard_snapshots"."id" = ')
-	expect(paragraphWrite?.text).toContain('"dashboard_snapshots"."content_hash" = ')
-	expect(paragraphWrite?.text).toContain('"dashboard_snapshots"."day" = ')
-	expect(paragraphWrite?.values).toContain("id-summary")
-	expect(paragraphWrite?.values).toContain("hash-summary")
-	expect(paragraphWrite?.values).toContain(LAST_DAY)
+	const aiSummaryWrite = sentQueries.find(({ text }) => text.startsWith('update "dashboard_snapshots"'))
+	expect(aiSummaryWrite?.text).toContain('"dashboard_snapshots"."id" = ')
+	expect(aiSummaryWrite?.text).toContain('"dashboard_snapshots"."content_hash" = ')
+	expect(aiSummaryWrite?.text).toContain('"dashboard_snapshots"."day" = ')
+	expect(aiSummaryWrite?.values).toContain("id-summary")
+	expect(aiSummaryWrite?.values).toContain("hash-summary")
+	expect(aiSummaryWrite?.values).toContain(LAST_DAY)
 })
 
-test("a queued paragraph for a superseded day leaves the daily allowance intact", async () => {
+test("a queued AI summary for a superseded day leaves the daily allowance intact", async () => {
 	// the requested day no longer has a snapshot, so a stale task skips before it charges the allowance
 	stubRedisClient()
-	const takeAllowance = spyOn(dashboardParagraph, "takeDashboardParagraphAllowance").mockResolvedValue("taken")
+	const takeAllowance = spyOn(dashboardAiSummary, "takeDashboardAiSummaryAllowance").mockResolvedValue("taken")
 	const sentQueries = stubConnectionPool()
 	expect(
-		await writeDashboardParagraphsActivity({
+		await writeDashboardAiSummariesActivity({
 			changedSummaries: [{ ...SUBJECT, accessLevel: "public" }],
 			lastDay: LAST_DAY,
 		}),
@@ -335,3 +344,79 @@ test.each([true, false])(
 		expect(pendingDeletes.map(({ values }) => values[0])).toEqual(isCurrentSnapshot ? [imageKey] : [])
 	},
 )
+
+test("each selection resolves public and owner-only facts independently before hashing and writing", () => {
+	// give only Findings a separate ranking for the owner
+	const summary = {
+		dashboardKind: "topicDashboard",
+		topicCount: 1,
+		findingCount: 1,
+		topicPostCount: 1,
+		viewerCount: 3,
+	} as const
+	const row = (selection: string, title: string, accessLevel: "public" | "full" = "public") => ({
+		selection,
+		accessLevel,
+		body: { bars: [{ title, count: 3 }], pins: [], trends: {} },
+	})
+	const rows = [
+		row("finding", "Private finding", "full"),
+		row("topicPost", "Public post"),
+		row("finding", "Public finding"),
+		row("topic", "Public topic"),
+	]
+
+	// check the public and full AI summary inputs separately
+	const visible = toDashboardAiSummaryCharts(summary, rows, "public")
+	expect(JSON.stringify(visible)).not.toContain("Private")
+	expect(visible[1]?.rankedFacts).toEqual(["Finding “Public finding” had 3 visitors."])
+	const full = toDashboardAiSummaryCharts(summary, rows, "full")
+	expect(full[1]?.rankedFacts).toEqual(["Finding “Private finding” had 3 visitors."])
+	expect(full[0]).toEqual(visible[0])
+	expect(full[2]?.rankedFacts).toEqual(["Post “Public post” had 3 visitors."])
+})
+
+test("changes in totals invalidate reuse even when the leading title and places stay the same", () => {
+	// A summary can quote a total independently of the matching ranking.
+	const chart = {
+		selection: "topic" as const,
+		numberLines: ["7 visitors"],
+		rankedFacts: ["Same topic"],
+		placeLines: [],
+	}
+	const original = toDashboardAiSummaryReuseHashes([chart])
+	const updated = toDashboardAiSummaryReuseHashes([{ ...chart, numberLines: ["9 visitors"] }])
+	expect(updated.topic).not.toBe(original.topic)
+})
+
+test("a pending batch keeps only notes for still-visible rankings and places and repairs partial responses", () => {
+	// change the Topic ranking and keep the Finding and Topic Post visible
+	const original = toStoredDashboardAiSummaries(
+		null,
+		{ topic: "private", finding: "same", topicPost: "post" },
+		{
+			topic: "Withdrawn title.",
+			finding: "Earlier finding.",
+			topicPost: "Earlier post.",
+		},
+	)
+	const aiSummaryReuseHashes = { topic: "public", finding: "same", topicPost: "post" }
+	const pending = toStoredDashboardAiSummaries(original, aiSummaryReuseHashes)
+	expect(pending).not.toContain("Withdrawn title.")
+	expect(shouldWriteDashboardAiSummaries(pending)).toBe(true)
+	expect(readDashboardAiSummary(pending, "finding", "topic")).toEqual({
+		aiSummary: "Earlier finding.",
+		isAiSummaryPending: true,
+	})
+
+	// keep the earlier Topic Post AI summary pending until a replacement passes validation
+	const partial = toStoredDashboardAiSummaries(pending, aiSummaryReuseHashes, {
+		topic: "New topic.",
+		finding: "Fresh finding.",
+	})
+	expect(readDashboardAiSummary(partial, "topic", "topic")).toEqual({ aiSummary: "New topic." })
+	expect(readDashboardAiSummary(partial, "topicPost", "topic").isAiSummaryPending).toBe(true)
+	expect(shouldWriteDashboardAiSummaries(partial)).toBe(true)
+	expect(toStoredDashboardAiSummaries(null, aiSummaryReuseHashes)).toBeNull()
+	expect(toStoredDashboardAiSummaries("Unverified legacy note.", aiSummaryReuseHashes)).toBeNull()
+})

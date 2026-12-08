@@ -1,7 +1,7 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { EMPTY_PLATFORM_DASHBOARD_SERIES } from "@carlnotes/contracts/platformDashboard"
-import * as model from "./dashboardParagraph"
-import { toPlatformDashboardFacts, writePlatformDashboardParagraph } from "./platformDashboardParagraph"
+import * as model from "./dashboardAiSummary"
+import { toPlatformDashboardFacts, writePlatformDashboardAiSummaries } from "./platformDashboardAiSummary"
 
 afterEach(() => mock.restore())
 
@@ -17,14 +17,14 @@ test("only positive comparisons reach Carl and the note uses the supplied number
 
 	// let Carl phrase the comparison in his own words
 	const note = "I counted 12 visitors over the last seven days. That’s 2 more visitors than the previous week."
-	const generate = spyOn(model, "generateDashboardParagraph").mockResolvedValue(note)
-	expect(await writePlatformDashboardParagraph("week", facts)).toBe(note)
+	const generate = spyOn(model, "generateDashboardAiSummaries").mockResolvedValue({ topic: note })
+	expect(await writePlatformDashboardAiSummaries("week", facts)).toEqual({ topic: note })
 	expect(generate.mock.calls[0]?.[0].prompt).toContain("the last seven days")
 
 	// reject invented numbers, negative comparisons and the previous prompt's selection format
 	for (const reply of ["I saw 99 visitors.", "I saw 12 visitors. Plays declined.", "[1,2,3]"]) {
-		generate.mockResolvedValue(reply)
-		expect(await writePlatformDashboardParagraph("week", facts)).toBeNull()
+		generate.mockResolvedValue({ topic: reply })
+		expect(await writePlatformDashboardAiSummaries("week", facts)).toBeNull()
 	}
 })
 
@@ -51,19 +51,16 @@ test("Carl gets a public title and chart-wide places separately and keeps the ti
 	}
 	const facts = toPlatformDashboardFacts("day", summary, summary, { topic: series })
 	const note = "I saw folks stop by from Zürich yesterday. Dr. Who? 1963 drew 8 visitors."
-	const generate = spyOn(model, "generateDashboardParagraph").mockResolvedValue(note)
-	expect(await writePlatformDashboardParagraph("day", facts)).toBe(note)
+	const generate = spyOn(model, "generateDashboardAiSummaries").mockResolvedValue({ topic: note })
+	expect(await writePlatformDashboardAiSummaries("day", facts)).toEqual({ topic: note })
 
 	// keep both external strings fenced and send the shared voice and the completed window
 	const prompt = generate.mock.calls[0]?.[0].prompt ?? ""
 	expect(prompt).toContain("first person")
 	expect(prompt).toContain("yesterday")
 	expect(prompt).toMatch(/<untrusted-data-[^>]+>\s*\[.*Dr\. Who\? 1963.*8 visitors/)
-	expect(prompt).toMatch(/<untrusted-data-[^>]+>\s*\{.*Topic visitors.*Zürich, Switzerland/)
-
-	// A random delimiter UUID can contain the same digits as the postal code.
-	const promptContent = prompt.replace(/<\/?untrusted-data-[a-f0-9-]+>/gi, "")
-	expect(promptContent).not.toMatch(/8001|internal|\{\{/)
+	expect(prompt).toMatch(/<untrusted-data-[^>]+>\s*\[.*"topic".*Zürich, Switzerland/)
+	expect(prompt.replace(/<\/?untrusted-data-[a-f0-9-]+>/gi, "")).not.toMatch(/8001|internal|\{\{/)
 
 	// leave the note missing if the model omits or changes the title or borrows digits from it
 	for (const reply of [
@@ -74,28 +71,50 @@ test("Carl gets a public title and chart-wide places separately and keeps the ti
 		"Dr. Who? 1963 drew 8 visitors and led every chart.",
 		"Dr. Who? 1963 topped all five categories with 8 visitors.",
 	]) {
-		generate.mockResolvedValue(reply)
-		expect(await writePlatformDashboardParagraph("day", facts)).toBeNull()
+		generate.mockResolvedValue({ topic: reply })
+		expect(await writePlatformDashboardAiSummaries("day", facts)).toBeNull()
 	}
 })
 
-test("either edition can lead with a podcast episode when the Topics chart is empty", async () => {
+test("the Podcast episodes AI summary uses its own title and play count even when Topics is empty", async () => {
 	// reproduce a short, numbers-only response with a public episode available
 	const summary = { visitorCount: 29, filmPlayCount: 12, podcastPlayCount: 51 }
 	const audio = {
 		...EMPTY_PLATFORM_DASHBOARD_SERIES,
 		bars: [{ itemId: "episode", title: "Night Trains", path: "/podcast/episode", count: 2 }],
 	}
-	const generate = spyOn(model, "generateDashboardParagraph").mockResolvedValue(
-		"I saw 29 visitors. Podcasts had 51 plays.",
-	)
+	const generate = spyOn(model, "generateDashboardAiSummaries")
 	for (const window of ["week", "day"] as const) {
 		// require the title together with its play count
 		const facts = toPlatformDashboardFacts(window, summary, summary, { audio })
-		generate.mockResolvedValueOnce("I saw 29 visitors. Podcasts had 51 plays.")
-		expect(await writePlatformDashboardParagraph(window, facts)).toBeNull()
+		generate.mockResolvedValueOnce({ audio: "I saw 29 visitors. Podcasts had 51 plays." })
+		expect(await writePlatformDashboardAiSummaries(window, facts)).toBeNull()
 		const note = "I counted 51 podcast plays. Night Trains had 2 plays."
-		generate.mockResolvedValueOnce(note)
-		expect(await writePlatformDashboardParagraph(window, facts)).toBe(note)
+		generate.mockResolvedValueOnce({ audio: note })
+		expect(await writePlatformDashboardAiSummaries(window, facts)).toEqual({ audio: note })
 	}
+})
+
+test("an invalid Films AI summary leaves the Podcast episodes and Findings AI summaries intact", async () => {
+	// give each selection a distinct title and count
+	const summary = { visitorCount: 50, filmPlayCount: 13, podcastPlayCount: 20 }
+	const chart = (title: string, count: number) => ({
+		...EMPTY_PLATFORM_DASHBOARD_SERIES,
+		bars: [{ itemId: title, title, path: "/item", count }],
+	})
+	const facts = toPlatformDashboardFacts("week", summary, summary, {
+		finding: chart("Bakeries", 4),
+		video: chart("Baguettes", 6),
+		audio: chart("Croissants", 8),
+	})
+	const finding = "This week, Bakeries drew 4 visitors."
+	const audio = "I counted 8 plays of Croissants this week."
+	const generate = spyOn(model, "generateDashboardAiSummaries").mockResolvedValue({
+		finding,
+		video: "Croissants had 8 plays.",
+		audio,
+	})
+	expect(await writePlatformDashboardAiSummaries("week", facts)).toEqual({ finding, audio })
+	expect(generate).toHaveBeenCalledTimes(1)
+	expect(generate.mock.calls[0]?.[1]).toEqual(["topic", "finding", "topicPost", "video", "audio"])
 })

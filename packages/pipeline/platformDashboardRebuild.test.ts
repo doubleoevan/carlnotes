@@ -6,7 +6,7 @@ import * as edge from "@carlnotes/server/edgePurge"
 import * as monitoring from "@carlnotes/server/monitoring"
 import { rebuildPlatformDashboard } from "./dashboardRebuild"
 import * as dashboardWorkflows from "./dashboardWorkflowClient"
-import * as writer from "./platformDashboardParagraph"
+import * as writer from "./platformDashboardAiSummary"
 import * as temporal from "./temporalClient"
 
 afterEach(() => {

@@ -12,6 +12,7 @@ import { type ReactNode, useEffect, useState } from "react"
 import type { DashboardProps } from "../components/Dashboard"
 import { PlatformDashboardCharts } from "../components/PlatformDashboardCharts"
 import type { DashboardChartName, DashboardPoint } from "../lib/dashboardCharts"
+import { toDashboardAiSummaryRefetchInterval } from "./useDashboardSnapshot"
 
 type Options = Pick<DashboardProps, "elements" | "seriesColors" | "onItemPress"> & {
 	window: PlatformDashboardWindow
@@ -30,18 +31,22 @@ export function usePlatformDashboard({ window, initialPage, renderRankedLinks, .
 		queryKey: ["platformDashboard", window, "page"],
 		queryFn: ({ signal }) => fetchPlatformDashboardPage(window, signal),
 		initialData: initialPage,
-		refetchOnMount: !initialPage,
+		refetchOnMount: !initialPage || !!initialPage.isAiSummaryPending,
+		refetchInterval: !choices.bar || choices.bar === "topic" ? toDashboardAiSummaryRefetchInterval : false,
 	})
 	// A Topics read is already included in the page. Share each other selection between its charts.
 	const selections = [...new Set(Object.values(choices))].filter((selection) => selection !== "topic")
-	const results = useQueries({
+	const seriesQueries = useQueries({
 		queries: selections.map((selection) => ({
 			queryKey: ["platformDashboard", window, page.data?.version, selection],
 			queryFn: ({ signal }: { signal: AbortSignal }) => fetchPlatformDashboardSeries(window, selection, signal),
 			enabled: !!page.data,
+			refetchInterval: selection === choices.bar ? toDashboardAiSummaryRefetchInterval : (false as const),
 		})),
 	})
-	const hasVersionChanged = results.some((result) => result.data && result.data.version !== page.data?.version)
+	const hasVersionChanged = seriesQueries.some(
+		(seriesQuery) => seriesQuery.data && seriesQuery.data.version !== page.data?.version,
+	)
 	const [revisionAttempts, setRevisionAttempts] = useState(0)
 	useEffect(() => {
 		if (!hasVersionChanged) {
@@ -66,21 +71,37 @@ export function usePlatformDashboard({ window, initialPage, renderRankedLinks, .
 	// Publish only reads from this page version. An out-of-date chart waits for its replacement.
 	const reads = new Map<
 		PlatformDashboardSelection,
-		{ series?: PlatformDashboardPageRead["series"]; hasFailed: boolean }
+		{
+			series?: PlatformDashboardPageRead["series"]
+			aiSummary?: string | null
+			chartSummary?: string
+			hasFailed: boolean
+		}
 	>()
-	reads.set("topic", { series: page.data?.series, hasFailed: page.isError })
+	reads.set("topic", {
+		series: page.data?.series,
+		aiSummary: page.data?.aiSummary,
+		chartSummary: page.data?.chartSummary,
+		hasFailed: page.isError,
+	})
 	selections.forEach((selection, index) => {
-		const result = results[index]
+		// match each AI summary and its series to the page version
+		const seriesQuery = seriesQueries[index]
+		const currentSeriesRead = seriesQuery?.data?.version === page.data?.version ? seriesQuery?.data : undefined
 		reads.set(selection, {
-			series: result?.data?.version === page.data?.version ? result?.data?.series : undefined,
+			series: currentSeriesRead?.series,
+			aiSummary: currentSeriesRead?.aiSummary,
+			chartSummary: currentSeriesRead?.chartSummary,
 			hasFailed:
-				page.isError || !!result?.isError || (revisionAttempts >= 3 && result?.data?.version !== page.data?.version),
+				page.isError ||
+				!!seriesQuery?.isError ||
+				(revisionAttempts >= 3 && seriesQuery?.data?.version !== page.data?.version),
 		})
 	})
 	return {
 		page: page.data,
 		isPending: page.isPending,
-		isRefreshing: page.isRefetching || results.some((result) => result.isRefetching),
+		isRefreshing: page.isRefetching || seriesQueries.some((seriesQuery) => seriesQuery.isRefetching),
 		refresh: () => {
 			setRevisionAttempts(0)
 			return client.invalidateQueries({ queryKey: ["platformDashboard", window] })
@@ -96,7 +117,7 @@ export function usePlatformDashboard({ window, initialPage, renderRankedLinks, .
 				renderRankedLinks={renderRankedLinks}
 				focus={focus}
 				onPointFocus={setFocus}
-				onSelect={(name, selection) => setChoices((current) => ({ ...current, [name]: selection }))}
+				onSelect={(name, selection) => setChoices((currentChoices) => ({ ...currentChoices, [name]: selection }))}
 			/>
 		),
 	}

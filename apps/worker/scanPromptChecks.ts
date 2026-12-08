@@ -4,7 +4,7 @@ import { toUntrustedFences } from "@carlnotes/models/prompts/untrustedFenceTestF
 import { buildContextPrompt } from "@carlnotes/pipeline/attach"
 import { buildAgreementPrompt } from "@carlnotes/pipeline/chat/agreement"
 import { buildSuggestedReplyPrompt } from "@carlnotes/pipeline/chat/suggestedReply"
-import { buildDashboardParagraphPrompt } from "@carlnotes/pipeline/dashboardParagraph"
+import { buildDashboardAiSummaryPrompt, toDashboardAiSummaryLines } from "@carlnotes/pipeline/dashboardAiSummary"
 import { buildSearchPrompt } from "@carlnotes/pipeline/ingest/search"
 import { buildTopicMemorySearchPrompt } from "@carlnotes/pipeline/ingest/selectTopicMemorySearchQuery"
 import {
@@ -81,9 +81,17 @@ export async function writeSamplePrompts(): Promise<[string, boolean][]> {
 		topicNames: ["Coffee"],
 		subjectTitles: ["Sample"],
 	})
-	const dashboardParagraphResult = await buildDashboardParagraphPrompt({
-		summary: { dashboardKind: "topicDashboard", topicCount: 1, findingCount: 2, topicPostCount: 0, viewerCount: 3 },
-		series: null,
+	// Exercise the same fenced chart facts as the nightly writer.
+	const summary = {
+		dashboardKind: "topicDashboard",
+		topicCount: 1,
+		findingCount: 2,
+		topicPostCount: 0,
+		viewerCount: 3,
+	} as const
+	const dashboardAiSummaryResult = await buildDashboardAiSummaryPrompt({
+		summary,
+		charts: [toDashboardAiSummaryLines({ summary, series: null })],
 	})
 	const topicPostSummaryResult = await buildTopicPostSummaryPrompt({
 		title: "Sample post",
@@ -274,7 +282,7 @@ export async function writeSamplePrompts(): Promise<[string, boolean][]> {
 		agreementResult,
 		suggestedReplyResult,
 		updatesRecapResult,
-		dashboardParagraphResult,
+		dashboardAiSummaryResult,
 		topicPostSummaryResult,
 		topicPostDiscussionResult,
 		reportResult,
@@ -305,6 +313,7 @@ export async function writeSamplePrompts(): Promise<[string, boolean][]> {
 		["agreement check prompt", agreementResult.prompt],
 		["suggested reply prompt", suggestedReplyResult.prompt],
 		["updates recap prompt", updatesRecapResult.prompt],
+		["dashboard AI summary prompt", dashboardAiSummaryResult.prompt],
 		["topic post summary prompt", topicPostSummaryResult.prompt],
 		["topic post discussion prompt", topicPostDiscussionResult.prompt],
 		["scan report prompt", reportResult.prompt],
@@ -330,12 +339,8 @@ export async function writeSamplePrompts(): Promise<[string, boolean][]> {
 	const sampleScene = "a sample scene"
 	const topicVideoImagePrompt = await toTopicImagePrompt(sampleScene, TOPIC_VIDEO_IMAGE_FORMAT.stylePromptName)
 	const animationPrompt = await buildChapterPictureVideoPrompt("foliage", "100, 200, 350, 400")
-	// the dashboard paragraph prompt takes counts and country names alone, so it has nothing untrusted to fence
-	const dashboardParagraphPrompt = dashboardParagraphResult.prompt
 	return [
 		...builtPromptChecks,
-		["dashboard paragraph prompt renders", dashboardParagraphPrompt.length > 0],
-		["dashboard paragraph prompt restates the task last", !dashboardParagraphPrompt.trimEnd().endsWith(">")],
 		["film image prompt renders", topicVideoImagePrompt.trim().length > sampleScene.length],
 		[
 			"film animation prompt renders",

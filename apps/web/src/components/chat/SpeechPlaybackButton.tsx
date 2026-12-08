@@ -16,7 +16,7 @@ export function SpeechPlaybackButton(speechPlaybackButtonOptions: SpeechPlayback
 	const buttonClassName = "text-primary hover:text-link grid size-6 shrink-0 place-items-center rounded-md"
 	const PlaybackIcon = spokenAnswerState === "playing" ? Pause : Play
 	return (
-		<>
+		<span className="inline-flex shrink-0 items-center">
 			<IconButton
 				tooltip={toSpeechPlaybackButtonLabel(spokenAnswerState, topicNoteLabel, true)}
 				ariaLabel={toSpeechPlaybackButtonLabel(spokenAnswerState, topicNoteLabel)}
@@ -36,9 +36,9 @@ export function SpeechPlaybackButton(speechPlaybackButtonOptions: SpeechPlayback
 					onClick={handleReplay}
 					className={buttonClassName}
 				>
-					<RotateCcw className="size-3.5" />
+					<RotateCcw className="size-3.5 -translate-x-px" />
 				</IconButton>
 			)}
-		</>
+		</span>
 	)
 }

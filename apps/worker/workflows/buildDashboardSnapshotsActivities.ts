@@ -1,5 +1,5 @@
 // the nightly Dashboard build's activities: list the Dashboards with daily count rows in the window, build a batch of
-// their snapshots and purge their edge cache tags, write Carl's paragraphs, draw the share images, and delete daily
+// their snapshots and purge their edge cache tags, write Carl's AI summaries, draw the share images, and delete daily
 // count rows past the retention
 import { toChunks } from "@carlnotes/contracts/arrays"
 import {
@@ -9,10 +9,12 @@ import {
 	type DashboardSeries,
 	type DashboardSubject,
 	type DashboardSummary,
+	dashboardPlayFormats,
 	toDefaultDashboardSelection,
+	viewItemKinds,
 } from "@carlnotes/contracts/dashboards"
 import { db } from "@carlnotes/db"
-import { pickDashboardSnapshotRow, toDashboardReadFilter } from "@carlnotes/db/dashboardSnapshotRows"
+import { toDashboardReadFilter, toStoredDashboardAiSummaries } from "@carlnotes/db/dashboardSnapshotRows"
 import { dailyPlayCounts, dailyViewCounts } from "@carlnotes/db/schema/dailyCounts"
 import { dashboardSnapshots } from "@carlnotes/db/schema/dashboards"
 import {
@@ -25,25 +27,29 @@ import {
 } from "@carlnotes/db/store"
 import { clearVisitorDashboardPages } from "@carlnotes/db/visitorPageCaches"
 import {
-	type DashboardParagraphInput,
-	takeDashboardParagraphAllowance,
-	writeDashboardParagraph,
-} from "@carlnotes/pipeline/dashboardParagraph"
+	type DashboardAiSummaryInput,
+	takeDashboardAiSummaryAllowance,
+	writeDashboardAiSummaries,
+} from "@carlnotes/pipeline/dashboardAiSummary"
 import { toDashboardShareImagePng } from "@carlnotes/pipeline/dashboardShareImage"
 import { EDGE_PURGE_FAILED_MESSAGE, purgeEdgeCacheTags, toDashboardCacheTag } from "@carlnotes/server/edgePurge"
 import { reportError } from "@carlnotes/server/monitoring"
 import { and, eq, lt, type SQL } from "drizzle-orm"
 import { toRangeFirstDay } from "../dashboards/dashboardSeries"
-import { buildDashboardSnapshots } from "../dashboards/dashboardSnapshots"
+import {
+	buildDashboardSnapshots,
+	toDashboardAiSummaryCharts,
+	toDashboardAiSummaryReuseHashes,
+} from "../dashboards/dashboardSnapshots"
 import { listDashboardSubjects } from "../dashboards/dashboardSubjects"
 
 // the most tags one Cloudflare purge request takes
 const PURGE_TAG_LIMIT = 30
 
-// one Dashboard with a paragraph to write at an access level
+// one Dashboard with an AI summary to write at an access level
 export type ChangedDashboardSummary = DashboardSubject & { accessLevel: DashboardAccessLevel }
 
-// identify the snapshot whose data was read before starting a paragraph or image
+// identify the snapshot whose data was read before starting an AI summary or image
 type DashboardSnapshotVersion = Pick<typeof dashboardSnapshots.$inferSelect, "id" | "contentHash">
 
 /**
@@ -90,43 +96,50 @@ export async function buildDashboardSnapshotsActivity({
 }
 
 // a batch of changed summaries and the last completed day
-type WriteDashboardParagraphsActivityInput = { changedSummaries: ChangedDashboardSummary[]; lastDay: string }
+type WriteDashboardAiSummariesActivityInput = { changedSummaries: ChangedDashboardSummary[]; lastDay: string }
 
 /**
- * Writes Carl's paragraph for each eligible summary within its Dashboard's allowance for the day, until the platform's
- * allowance is spent. A changed summary waits for the next eligible run if the call fails or an allowance runs out.
- * Returns the number written.
+ * Writes the AI summaries for each eligible summary within the daily allowances and returns the number of summaries saved.
  */
-export async function writeDashboardParagraphsActivity({
+async function writeDashboardAiSummariesActivity({
 	changedSummaries,
 	lastDay,
-}: WriteDashboardParagraphsActivityInput): Promise<number> {
+}: WriteDashboardAiSummariesActivityInput): Promise<number> {
 	let writtenCount = 0
 	const writtenPublicSummaries: DashboardSubject[] = []
 	for (const changedSummary of changedSummaries) {
 		try {
 			// verify the requested day still exists before taking either allowance
-			const paragraphInput = await loadDashboardParagraphInput(changedSummary, lastDay)
-			if (!paragraphInput) {
+			const aiSummaryInput = await loadDashboardAiSummaryInput(changedSummary, lastDay)
+			if (!aiSummaryInput) {
 				continue
 			}
 
 			// skip a Dashboard past its own allowance, and stop once the platform's is spent
-			const paragraphAllowance = await takeDashboardParagraphAllowance(lastDay, changedSummary)
-			if (paragraphAllowance === "platformLimitReached") {
+			const aiSummaryAllowance = await takeDashboardAiSummaryAllowance(lastDay, changedSummary)
+			if (aiSummaryAllowance === "platformLimitReached") {
 				break
 			}
-			if (paragraphAllowance === "dashboardLimitReached") {
+			if (aiSummaryAllowance === "dashboardLimitReached") {
 				continue
 			}
 
-			// keep an in-flight paragraph from overwriting a replacement snapshot or a newer day
-			const paragraph = await writeDashboardParagraph(paragraphInput)
+			// keep an in-flight AI summary from overwriting a replacement snapshot or a newer day
+			const generatedAiSummaries = await writeDashboardAiSummaries(
+				aiSummaryInput,
+				async () => (await takeDashboardAiSummaryAllowance(lastDay, changedSummary)) === "taken",
+			)
 			const writtenSummaries = await db
 				.update(dashboardSnapshots)
-				.set({ paragraph })
+				.set({
+					aiSummary: toStoredDashboardAiSummaries(
+						aiSummaryInput.storedAiSummary,
+						toDashboardAiSummaryReuseHashes(aiSummaryInput.charts),
+						generatedAiSummaries,
+					),
+				})
 				.where(
-					and(toDashboardSnapshotVersionFilter(paragraphInput.snapshotVersion), eq(dashboardSnapshots.day, lastDay)),
+					and(toDashboardSnapshotVersionFilter(aiSummaryInput.snapshotVersion), eq(dashboardSnapshots.day, lastDay)),
 				)
 				.returning({ id: dashboardSnapshots.id })
 			writtenCount += writtenSummaries.length
@@ -134,12 +147,12 @@ export async function writeDashboardParagraphsActivity({
 				writtenPublicSummaries.push(changedSummary)
 			}
 		} catch (error) {
-			// report the failed paragraph
+			// report the failed AI summary
 			reportError(error, "dashboard", changedSummary)
 		}
 	}
 
-	// the edge can cache a read between the snapshot build and the paragraph write
+	// the edge can cache a read between the snapshot build and the AI summary write
 	await purgeDashboardCacheTags(writtenPublicSummaries)
 	return writtenCount
 }
@@ -250,15 +263,16 @@ async function drawDashboardShareImage(subject: DashboardSubject): Promise<void>
 	})
 }
 
-// a summary's snapshot and the series of its page's default selection at its level, or the public series if the full
-// one is the same and was not written. null if the summary is gone
-async function loadDashboardParagraphInput(
+// load all visible charts for the requested day in one read
+async function loadDashboardAiSummaryInput(
 	changedSummary: ChangedDashboardSummary,
 	lastDay: string,
-): Promise<(DashboardParagraphInput & { snapshotVersion: DashboardSnapshotVersion }) | null> {
-	// the summary and the default selection's snapshots at the summary's level and the public one
+): Promise<
+	(DashboardAiSummaryInput & { snapshotVersion: DashboardSnapshotVersion; storedAiSummary: string | null }) | null
+> {
+	// include the public row for each selection shared across access levels
 	const { accessLevel } = changedSummary
-	const defaultSelection = toDefaultDashboardSelection(changedSummary.dashboardKind)
+	const selections = changedSummary.dashboardKind === "podcastDashboard" ? dashboardPlayFormats : viewItemKinds
 	const snapshotRows = await db
 		.select({
 			id: dashboardSnapshots.id,
@@ -266,11 +280,12 @@ async function loadDashboardParagraphInput(
 			selection: dashboardSnapshots.selection,
 			accessLevel: dashboardSnapshots.accessLevel,
 			body: dashboardSnapshots.body,
+			storedAiSummary: dashboardSnapshots.aiSummary,
 		})
 		.from(dashboardSnapshots)
 		.where(
 			and(
-				toDashboardReadFilter(changedSummary, ["summary", defaultSelection], accessLevel),
+				toDashboardReadFilter(changedSummary, ["summary", ...selections], accessLevel),
 				eq(dashboardSnapshots.day, lastDay),
 			),
 		)
@@ -283,21 +298,24 @@ async function loadDashboardParagraphInput(
 		return null
 	}
 
-	// the series at the summary's level, or the public one if the full one matched it and was not written
-	const seriesRow = pickDashboardSnapshotRow(snapshotRows, defaultSelection, accessLevel)
+	// build the AI summary inputs in the same order as the summary hash
+	const summary = summaryRow.body as DashboardSummary
 	return {
 		snapshotVersion: { id: summaryRow.id, contentHash: summaryRow.contentHash },
-		summary: summaryRow.body as DashboardSummary,
-		series: (seriesRow?.body as DashboardSeries | undefined) ?? null,
+		storedAiSummary: summaryRow.storedAiSummary,
+		summary,
+		charts: toDashboardAiSummaryCharts(summary, snapshotRows, accessLevel),
 	}
 }
 
-// match the row and its content as read before starting the paragraph or image
+// match the row and its content as read before starting the AI summary or image
 function toDashboardSnapshotVersionFilter({ id, contentHash }: DashboardSnapshotVersion): SQL {
 	return and(eq(dashboardSnapshots.id, id), eq(dashboardSnapshots.contentHash, contentHash)) as SQL
 }
 
 export {
 	buildPlatformDashboardActivity,
-	writePlatformDashboardParagraphActivity,
+	writePlatformDashboardAiSummaryActivity as writePlatformDashboardParagraphActivity,
 } from "../dashboards/platformDashboard"
+// retain the activity names recorded in running Temporal workflows
+export { writeDashboardAiSummariesActivity as writeDashboardParagraphsActivity }

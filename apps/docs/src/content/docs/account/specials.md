@@ -2,13 +2,13 @@
 title: Daily Specials Board
 description: >-
   Topic Specials, Podcast Specials, and Team Specials: who visits your topics and posts and who plays your podcasts,
-  by day and by place, with Carl's daily paragraph about the numbers.
+  by day and by place, with Carl's daily AI summary about the numbers.
 sidebar:
   order: 5
 ---
 
 The Daily Specials Board shows who visits your topics, findings, and posts, and who plays your podcasts and films. Its
-charts count by day and by place, and Carl writes a paragraph about the numbers once a day. Choose **Specials** to see
+charts count by day and by place, and Carl writes an AI summary for each choice in **Popular**. Choose **Specials** to see
 public activity across CarlNotes. **Weekly** covers the last seven completed UTC days and **Daily** covers yesterday in UTC.
 
 Three more pages show activity for a person or team.
@@ -42,11 +42,11 @@ The top of the page shows the person's or team's picture and name over their tot
 
 The visitors and plays in the totals cover the last 365 days, like the charts below them.
 
-Five sections follow, all open. Carl's paragraph opens the first one, **Popular**, under its menu and above its chart.
+Five sections follow, all open. The **Brews News** AI summary appears above the **Popular** chart. Change the selection to read its own AI summary. While Carl writes, you’ll see a matching AI summary if one is available, or a short description of the visible ranking.
 He can mention top titles and where the audience came from, using the information visible on your Specials page.
 
 ![The top of a Topic Daily Specials page: the person's picture and name over 2 topics, 44 findings, 0 posts, and 93
-visitors, then the Popular section with Carl's handwritten paragraph over two
+visitors, then the Popular section with Carl's handwritten AI summary over two
 bars](../../../assets/screenshots/topic-specials.png)
 
 The five sections:
@@ -93,7 +93,7 @@ each with how many times.
 
 On your own Specials, you see everything you own, private topics included. A team's members see everything on the
 team's topics they can open. Everyone else sees public topics, findings, posts, podcasts, and films only. Someone who
-isn't on a team sees only the totals on its Team Specials, with no paragraph and no charts.
+isn't on a team sees only the totals on its Team Specials, with no AI summary and no charts.
 
 Making a topic private takes it off your public Specials at once.
 
@@ -113,7 +113,7 @@ The first topic email you get each month also has a line that links to your Topi
 ## Ask your AI
 
 With CarlNotes in your AI app, say "how are my topics doing", "how is my podcast doing", or "how is my team doing".
-Your AI reads the totals and Carl's paragraph and links to the page. See [Add to AI](/docs/account/add-to-ai/).
+Your AI reads the totals and Carl's AI summary and links to the page. See [Add to AI](/docs/account/add-to-ai/).
 
 ## Privacy
 

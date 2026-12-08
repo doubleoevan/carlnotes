@@ -46,7 +46,12 @@ export const dashboardsRoute = new Hono<AppEnv>()
 			const dashboard = await loadDashboard({ dashboardKind, subjectId, selection, readAccess })
 
 			// a public read is shared at the edge under the Dashboard's tag, and a full one is never stored
-			const response = context.json({ subject, ...dashboard })
+			// Older mobile builds read the displayed text from this key.
+			const response = context.json({
+				subject,
+				...dashboard,
+				paragraph: dashboard.aiSummary ?? dashboard.chartSummary ?? null,
+			})
 			setDashboardCacheHeaders({
 				request: context.req.raw,
 				response,

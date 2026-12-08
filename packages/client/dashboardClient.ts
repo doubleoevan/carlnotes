@@ -1,4 +1,4 @@
-// the api client for a Dashboard page's snapshot: the summary strip, Carl's paragraph, the share image, and one chart
+// the api client for a Dashboard page's snapshot: the summary strip, Carl's AI summary, the share image, and one chart
 // selection's series
 
 import {

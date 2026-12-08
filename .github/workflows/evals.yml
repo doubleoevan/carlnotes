@@ -17,7 +17,9 @@ on:
       - "packages/pipeline/suggest.ts"
       - "packages/pipeline/attach.ts"
       - "packages/pipeline/updatesRecap.ts"
-      - "packages/pipeline/dashboardParagraph.ts"
+      - "packages/pipeline/dashboardAiSummary.ts"
+      - "packages/pipeline/dashboardAiSummaryFacts.ts"
+      - "packages/pipeline/platformDashboardAiSummary.ts"
       - "packages/pipeline/topicPosts/summarizeTopicPost.ts"
       - "packages/pipeline/ingest/search.ts"
       - "packages/models/models.ts"
@@ -93,7 +95,7 @@ jobs:
           failed_eval_names=""
           for eval_name in grader-calibration podcast-episode-script scan-report topic-chat topic-chat-tools podcast-chat \
               new-topic-chat suggested-replies team-chat search-queries attachment-summaries source-suggestions updates-recap topic-post-summary \
-              topic-post-discussion topic-post-chat dashboard-paragraph; do
+              topic-post-discussion topic-post-chat dashboard-ai-summary; do
             if ! bun run "eval:$eval_name" --repeat "$REPEAT_COUNT"; then
               failed_eval_names="$failed_eval_names $eval_name"
             fi

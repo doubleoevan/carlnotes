@@ -13,12 +13,15 @@ import {
 	type DashboardSubject,
 	type DashboardSubjectIdentity,
 	type DashboardSummary,
+	toDashboardFallback,
 	toDashboardReadAccess,
+	toDefaultDashboardSelection,
 	toEmptyDashboardSummary,
 } from "@carlnotes/contracts/dashboards"
 import { db } from "@carlnotes/db"
 import {
 	pickDashboardSnapshotRow,
+	readDashboardAiSummary,
 	toDashboardReadFilter,
 	toDashboardSummaryRowFilter,
 } from "@carlnotes/db/dashboardSnapshotRows"
@@ -82,7 +85,7 @@ export async function loadDashboardAccess({
 }
 
 /**
- * Loads a Dashboard's summary, paragraph, share image, and one selection's series at the read access given, or no
+ * Loads a Dashboard's summary, AI summary, share image, and one selection's series at the read access given, or no
  * series for the summary selection. A missing full snapshot falls back to the public one, and a Dashboard not built yet
  * shows zeros.
  */
@@ -104,7 +107,7 @@ export async function loadDashboard({
 			day: dashboardSnapshots.day,
 			body: dashboardSnapshots.body,
 			contentHash: dashboardSnapshots.contentHash,
-			paragraph: dashboardSnapshots.paragraph,
+			aiSummary: dashboardSnapshots.aiSummary,
 			imageKey: dashboardSnapshots.imageKey,
 		})
 		.from(dashboardSnapshots)
@@ -115,16 +118,25 @@ export async function loadDashboard({
 	const publicSummaryRow = pickDashboardSnapshotRow(snapshotRows, "summary", "public")
 	const seriesRow = isSeriesRead ? pickDashboardSnapshotRow(snapshotRows, selection, accessLevel) : undefined
 
-	// the summary, the paragraph and the share image only if the charts may be read, and the series
+	// use the default selection for page metadata and restrict the fallback to the visible series
+	const defaultSelection = toDefaultDashboardSelection(dashboardKind)
+	const chartSelection = selection === "summary" ? defaultSelection : selection
+	const series = (seriesRow?.body as DashboardSeries | undefined) ?? null
+	const aiSummaryRead = readDashboardAiSummary(summaryRow?.aiSummary, chartSelection, defaultSelection)
+	const aiSummary = canReadCharts ? aiSummaryRead.aiSummary : null
+
+	// the summary, the AI summary and the share image only if the charts may be read, and the series
 	return {
 		day: summaryRow?.day ?? null,
 		summary: (summaryRow?.body as DashboardSummary | undefined) ?? toEmptyDashboardSummary(dashboardKind),
-		paragraph: canReadCharts ? (summaryRow?.paragraph ?? null) : null,
+		aiSummary,
+		...(series && !aiSummary ? { chartSummary: toDashboardFallback(chartSelection, series.bars[0]) } : {}),
+		...(series && summaryRow && aiSummaryRead.isAiSummaryPending ? { isAiSummaryPending: true } : {}),
 		imageUrl:
 			canReadCharts && publicSummaryRow?.imageKey
 				? toDashboardShareImagePath(subject, publicSummaryRow.contentHash)
 				: null,
-		series: (seriesRow?.body as DashboardSeries | undefined) ?? null,
+		series,
 	}
 }
 

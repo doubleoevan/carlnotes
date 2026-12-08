@@ -1,5 +1,5 @@
 // what a Dashboard route loads on the server: the page read, which holds the page's head and the public read of its
-// default selection with its series, for the header, the summary, Carl's paragraph, and the first charts. a person or
+// default selection with its series, for the header, the summary, Carl's AI summary, and the first charts. a person or
 // team the api does not have, or a private team, responds 404
 import { fetchDashboardPageRead } from "@carlnotes/client/pageReadClient"
 import type { DashboardKind, DashboardResponse } from "@carlnotes/contracts/dashboards"

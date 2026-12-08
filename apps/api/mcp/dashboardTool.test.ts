@@ -54,7 +54,7 @@ test("a visitor who names no one reads that an account is needed", async () => {
 	expect(accessSpy).not.toHaveBeenCalled()
 })
 
-test("the caller's podcasts return their Podcast Dashboard strip, Carl's fenced paragraph, and the page url", async () => {
+test("the caller's podcasts return their Podcast Dashboard strip, Carl's fenced AI summary, and the page url", async () => {
 	const accessSpy = spyOn(dashboards, "loadDashboardAccess").mockResolvedValue({
 		readAccess: "full",
 		subject: CALLER_SUBJECT,
@@ -62,7 +62,7 @@ test("the caller's podcasts return their Podcast Dashboard strip, Carl's fenced 
 	const dashboardSpy = spyOn(dashboards, "loadDashboard").mockResolvedValue({
 		day: "2026-11-10",
 		summary: PODCAST_SUMMARY,
-		paragraph: "The week ran on LLM tooling.",
+		aiSummary: "The week ran on LLM tooling.",
 		imageUrl: null,
 		series: null,
 	})
@@ -77,13 +77,13 @@ test("the caller's podcasts return their Podcast Dashboard strip, Carl's fenced 
 		readAccess: "full",
 	})
 
-	// the strip, the paragraph inside the fence, the day, and the page url
+	// the strip, the AI summary inside the fence, the day, and the page url
 	const structuredContent = toolResult.structuredContent as Record<string, unknown>
 	expect(structuredContent.pageName).toBe("Podcast Specials")
 	expect(structuredContent.day).toBe("2026-11-10")
 	expect(structuredContent.summary).toEqual(PODCAST_SUMMARY)
-	expect(structuredContent.paragraph).toContain(UNTRUSTED_DATA_TAG)
-	expect(structuredContent.paragraph).toContain("The week ran on LLM tooling.")
+	expect(structuredContent.aiSummary).toContain(UNTRUSTED_DATA_TAG)
+	expect(structuredContent.aiSummary).toContain("The week ran on LLM tooling.")
 	expect(structuredContent.url).toEndWith("/profiles/user-1/specials/podcasts")
 
 	// the MCP view reads the whole read at the caller's access
@@ -96,21 +96,21 @@ test("the caller's podcasts return their Podcast Dashboard strip, Carl's fenced 
 	})
 })
 
-test("someone not on a team reads its summary strip and no paragraph, and the view shows no charts", async () => {
+test("someone not on a team reads its summary strip and no AI summary, and the view shows no charts", async () => {
 	spyOn(dashboards, "loadDashboardAccess").mockResolvedValue({ readAccess: "summaryOnly", subject: TEAM_SUBJECT })
 	spyOn(dashboards, "loadDashboard").mockResolvedValue({
 		day: "2026-11-10",
 		summary: TEAM_SUMMARY,
-		paragraph: null,
+		aiSummary: null,
 		imageUrl: null,
 		series: null,
 	})
 	const toolResult = await toDashboardHandler(USER)({ dashboardKind: "team", teamId: "team-1" })
 
-	// the strip with no paragraph, and a view that shows the strip alone
+	// the strip with no AI summary, and a view that shows the strip alone
 	const structuredContent = toolResult.structuredContent as Record<string, unknown>
 	expect(structuredContent.pageName).toBe("Team Specials")
-	expect(structuredContent.paragraph).toBeNull()
+	expect(structuredContent.aiSummary).toBeNull()
 	expect(structuredContent.url).toEndWith("/teams/team-1/specials")
 	const mcpViewData = toolResult._meta?.[MCP_VIEW_META_KEY] as McpViewData
 	expect(mcpViewData.dashboard).toMatchObject({ hasFullAccess: false })

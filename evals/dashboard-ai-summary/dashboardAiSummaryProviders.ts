@@ -1,26 +1,26 @@
-// the dashboard paragraph eval's promptfoo provider, which runs the paragraph writer under test
+// the dashboard AI summary eval's promptfoo provider, which runs the AI summary writer under test
 
 import type { DashboardSeries } from "@carlnotes/contracts/dashboards"
 import type { PlatformDashboardSummary, PlatformDashboardWindow } from "@carlnotes/contracts/platformDashboard"
-import { writeDashboardParagraph } from "@carlnotes/pipeline/dashboardParagraph"
+import { toDashboardAiSummaryLines, writeDashboardAiSummaries } from "@carlnotes/pipeline/dashboardAiSummary"
 import {
 	toPlatformDashboardFacts,
-	writePlatformDashboardParagraph,
-} from "@carlnotes/pipeline/platformDashboardParagraph"
+	writePlatformDashboardAiSummaries,
+} from "@carlnotes/pipeline/platformDashboardAiSummary"
 import type { ApiProvider, CallApiContextParams, ProviderResponse } from "promptfoo"
-import type { DashboardParagraphCase } from "./dashboardParagraphCases"
+import type { DashboardAiSummaryCase } from "./dashboardAiSummaryCases"
 
 // the variables that a case gives the writer
-type DashboardParagraphVariables = Omit<DashboardParagraphCase, "description" | "rubric">
+type DashboardAiSummaryVariables = Omit<DashboardAiSummaryCase, "description" | "rubric">
 
-// the writer under test. its output is the paragraph
-export const dashboardParagraphWriter: ApiProvider = {
-	id: () => "dashboard-paragraph-writer",
-	callApi: writeCaseParagraph,
+// the writer under test. its output is the AI summary
+export const dashboardAiSummaryWriter: ApiProvider = {
+	id: () => "dashboard-ai-summary-writer",
+	callApi: writeCaseAiSummary,
 }
 
-// write one case's paragraph through the app's own writer
-async function writeCaseParagraph(_renderedPrompt: string, context?: CallApiContextParams): Promise<ProviderResponse> {
+// write one case's AI summary through the app's own writer
+async function writeCaseAiSummary(_renderedPrompt: string, context?: CallApiContextParams): Promise<ProviderResponse> {
 	if (context?.vars?.window) {
 		const { window, current, previous, topicSeries } = context.vars as {
 			window: PlatformDashboardWindow
@@ -30,12 +30,14 @@ async function writeCaseParagraph(_renderedPrompt: string, context?: CallApiCont
 		}
 		const facts = toPlatformDashboardFacts(window, current, previous, topicSeries ? { topic: topicSeries } : undefined)
 		return {
-			output: (await writePlatformDashboardParagraph(window, facts)) ?? "",
+			output: (await writePlatformDashboardAiSummaries(window, facts))?.topic ?? "",
 		}
 	}
-	const dashboardParagraphVariables = context?.vars as DashboardParagraphVariables
-	const { summary, ...seriesVariables } = dashboardParagraphVariables
-	return { output: await writeDashboardParagraph({ summary, series: toCaseSeries(seriesVariables) }) }
+	const dashboardAiSummaryVariables = context?.vars as DashboardAiSummaryVariables
+	const { summary, ...seriesVariables } = dashboardAiSummaryVariables
+	const chart = toDashboardAiSummaryLines({ summary, series: toCaseSeries(seriesVariables) })
+	const aiSummaries = await writeDashboardAiSummaries({ summary, charts: [chart] })
+	return { output: aiSummaries[chart.selection] ?? "" }
 }
 
 /**
@@ -47,7 +49,7 @@ export function toCaseSeries({
 	priorPeriodCount,
 	places,
 	rankedTitle,
-}: Omit<DashboardParagraphVariables, "summary">): DashboardSeries {
+}: Omit<DashboardAiSummaryVariables, "summary">): DashboardSeries {
 	const counts = Array.from({ length: 60 }, (_, i) => (i === 29 ? priorPeriodCount : i === 59 ? lastPeriodCount : 0))
 	const pins = places.map(({ country, region, city }, i) => ({
 		placeLevel: city ? ("city" as const) : ("country" as const),

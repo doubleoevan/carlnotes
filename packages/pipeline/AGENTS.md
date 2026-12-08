@@ -181,7 +181,7 @@ it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carl
   one subscriber's rendered message, over the templates and `sendEmail` in `@carlnotes/emails`. A subscriber's first
   topic scan email in a UTC month links their Topic Dashboard, and the accepted batch stamps the month in
   `users.dashboard_link_month`, so their later emails that month leave the line out.
-- `dashboardParagraph.ts` writes Carl's nightly paragraph above a Dashboard's charts on the platform's key, from the
+- `dashboardAiSummary.ts` writes one AI summary per Dashboard selection in a single call per access level, from the
   summary counts, the last 30 days against the 30 before, ranked titles and aggregate audience places visible at
   that access level. `dashboardShareImage.ts` draws a public Dashboard's share image: its bar chart through ECharts' server-side
   svg renderer in the Nightshift chart theme, rasterized by resvg at 1200 by 630. `dashboardRebuild.ts` rebuilds the
@@ -583,9 +583,9 @@ complete sets and preserves the film's render version.
 
 `podcast/recentUpdatesVideoRecording.ts` claims and records the Carl and Vienna intro and outro for a Brews News reel. It saves the paid result and its spend together before mixing the short theme and uploading the private recording.
 
-`platformDashboardParagraph.ts` selects counts, gains, ranked titles and audience places for the platform Dashboard.
-`dashboardParagraphFacts.ts` supplies titles and places to all four Dashboard notes at the snapshot’s access level.
-Both writers share the model call in `dashboardParagraph.ts`. Only personal and Team Dashboards draw from its daily allowances. The transaction that removes public
+`platformDashboardAiSummary.ts` selects counts, gains, ranked titles and audience places for the platform Dashboard.
+`dashboardAiSummaryFacts.ts` keeps each selection's ranked titles and places together. The snapshot stores the AI summaries by selection. The API returns only the requested AI summary. A plain-text AI summary belongs to the default selection. The worker can reuse an earlier AI summary at the same access level while its ranking and places match. It retries a transient failure once and checks the daily allowance again for a subject Dashboard.
+Both writers share the model call in `dashboardAiSummary.ts`. Only personal and Team Dashboards draw from its daily allowances. The transaction that removes public
 access withdraws both windows. `dashboardRebuild.ts` purges the cached copies and signals a coalesced rebuild.
 `dashboardWorkflowClient.ts` starts the nightly and signaled Dashboard workflows. `podcast/podcastEpisodeChapterRows.ts` builds the chapter rows for a published episode.
 

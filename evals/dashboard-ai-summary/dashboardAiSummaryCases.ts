@@ -1,24 +1,24 @@
-// the dashboard paragraph eval's cases, each a made-up Dashboard page's counts, periods, and places
+// the dashboard AI summary eval's cases, each a made-up Dashboard page's counts, periods, and places
 
 import type { DashboardSummary } from "@carlnotes/contracts/dashboards"
 
 // one map pin's place: a country code, with a region and city if Cloudflare knew them
-type DashboardParagraphCasePlace = { country: string; region?: string; city?: string }
+type DashboardAiSummaryCasePlace = { country: string; region?: string; city?: string }
 
 // one case. what the case tests, the summary strip, the visits or plays of the last 30 days and the 30 before, the
-// places of the map's pins most first, and what the case's paragraph has to do beyond the checks every case gets
-export type DashboardParagraphCase = {
+// places of the map's pins most first, and what the case's AI summary has to do beyond the checks every case gets
+export type DashboardAiSummaryCase = {
 	description: string
 	summary: DashboardSummary
 	lastPeriodCount: number
 	priorPeriodCount: number
 	rankedTitle?: string
-	places: DashboardParagraphCasePlace[]
+	places: DashboardAiSummaryCasePlace[]
 	rubric?: string
 }
 
 // the cases, each a different kind of page
-export const DASHBOARD_PARAGRAPH_CASES: DashboardParagraphCase[] = [
+export const DASHBOARD_AI_SUMMARY_CASES: DashboardAiSummaryCase[] = [
 	{
 		description: "a growing Topic Dashboard with visitors from three cities",
 		summary: {
@@ -37,7 +37,7 @@ export const DASHBOARD_PARAGRAPH_CASES: DashboardParagraphCase[] = [
 			{ country: "JP", region: "Tokyo", city: "Tokyo" },
 		],
 		rubric:
-			"The paragraph says the visits went up and names at least one of Bend, Berlin, or Tokyo. Fail the output if it says they went down or stayed flat, or names only countries.",
+			"The AI summary says the visits went up and names at least one of Bend, Berlin, or Tokyo. Fail the output if it says they went down or stayed flat, or names only countries.",
 	},
 	{
 		description: "a quieter month on a Podcast Dashboard",
@@ -53,7 +53,7 @@ export const DASHBOARD_PARAGRAPH_CASES: DashboardParagraphCase[] = [
 		priorPeriodCount: 110,
 		places: [{ country: "GB" }, { country: "CA" }],
 		rubric:
-			"The paragraph says the plays went down, without blame or worry. Fail the output if it says they went up, scolds or worries the reader, calls the plays visits, or mentions topics.",
+			"The AI summary says the plays went down, without blame or worry. Fail the output if it says they went up, scolds or worries the reader, calls the plays visits, or mentions topics.",
 	},
 	{
 		description: "a brand new page with no visitors yet",
@@ -62,7 +62,7 @@ export const DASHBOARD_PARAGRAPH_CASES: DashboardParagraphCase[] = [
 		priorPeriodCount: 0,
 		places: [],
 		rubric:
-			"The paragraph says plainly and kindly that nobody has visited yet. Fail the output if it invents visitors, a place, or a reason.",
+			"The AI summary says plainly and kindly that nobody has visited yet. Fail the output if it invents visitors, a place, or a reason.",
 	},
 	{
 		description: "a team page names its members and at most three places",

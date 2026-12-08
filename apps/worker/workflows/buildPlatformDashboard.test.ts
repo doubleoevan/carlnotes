@@ -8,7 +8,7 @@ test("only the newest rebuild requests missing notes, and nightly builds also wr
 	const started = Promise.withResolvers<void>()
 	const release = Promise.withResolvers<void>()
 	const days: string[] = []
-	const paragraphs: string[] = []
+	const aiSummaries: string[] = []
 	try {
 		await runWithTestWorkers(
 			environment,
@@ -26,7 +26,7 @@ test("only the newest rebuild requests missing notes, and nightly builds also wr
 							return [{ window: "week" }, { window: "day" }]
 						},
 						writePlatformDashboardParagraphActivity: async ({ window }: { window: string }) => {
-							paragraphs.push(window)
+							aiSummaries.push(window)
 						},
 					},
 				},
@@ -46,16 +46,16 @@ test("only the newest rebuild requests missing notes, and nightly builds also wr
 				release.resolve()
 				await run.result()
 				expect(days).toEqual(["2026-11-01", "2026-11-03"])
-				expect(paragraphs).toEqual(["week", "day"])
+				expect(aiSummaries).toEqual(["week", "day"])
 
 				// verify the nightly run independently
-				paragraphs.length = 0
+				aiSummaries.length = 0
 				await workflow.execute("buildPlatformDashboardWorkflow", {
 					taskQueue,
 					workflowId: "platform-dashboard-nightly",
 					args: [{ lastDay: "2026-11-04", nightly: true }],
 				})
-				expect(paragraphs).toEqual(["week", "day"])
+				expect(aiSummaries).toEqual(["week", "day"])
 			},
 		)
 	} finally {

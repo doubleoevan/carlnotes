@@ -1,6 +1,6 @@
 import type { DashboardSubject } from "@carlnotes/contracts/dashboards"
 import { DASHBOARD_REBUILD_SIGNAL } from "@carlnotes/contracts/dashboardWork"
-import { loadPlatformDashboardPrompt } from "./platformDashboardParagraph"
+import { loadPlatformDashboardPrompt } from "./platformDashboardAiSummary"
 import { getClient, startWorkflowOnce, withClientDeadline } from "./temporalClient"
 
 // the Dashboard build's queue and name

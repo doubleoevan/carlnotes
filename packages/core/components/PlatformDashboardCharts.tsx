@@ -1,8 +1,9 @@
 import { type DashboardBar, toDashboardPlayFormat } from "@carlnotes/contracts/dashboards"
-import type {
-	PlatformDashboardPageRead,
-	PlatformDashboardSelection,
-	PlatformDashboardWindow,
+import {
+	type PlatformDashboardPageRead,
+	type PlatformDashboardSelection,
+	type PlatformDashboardWindow,
+	toPlatformDashboardFallback,
 } from "@carlnotes/contracts/platformDashboard"
 import { TOPIC_UPDATES_TITLE } from "@carlnotes/contracts/topicUpdates"
 import type { ReactNode } from "react"
@@ -20,7 +21,15 @@ type Props = Pick<DashboardProps, "elements" | "seriesColors" | "onItemPress"> &
 	page?: PlatformDashboardPageRead
 	isPending?: boolean
 	choices?: Partial<Record<DashboardChartName, PlatformDashboardSelection>>
-	reads?: Map<PlatformDashboardSelection, { series?: PlatformDashboardPageRead["series"]; hasFailed: boolean }>
+	reads?: Map<
+		PlatformDashboardSelection,
+		{
+			series?: PlatformDashboardPageRead["series"]
+			aiSummary?: string | null
+			chartSummary?: string
+			hasFailed: boolean
+		}
+	>
 	onSelect?: (name: DashboardChartName, selection: PlatformDashboardSelection) => void
 	renderRankedLinks?: (bars: DashboardBar[]) => ReactNode
 	focus?: { point: DashboardPoint; playFormat: "audio" | "video" | "both" | null } | null
@@ -41,16 +50,35 @@ export function PlatformDashboardCharts({
 	...dashboardProps
 }: Props) {
 	// The chart controls, card, chart renderer, and native detail sheet all come from the subject Dashboard.
-	const { Rows, PairRow, Section, Select, UpdatesTitle, Paragraph, ParagraphShape, LoadingCard, PointDetail } =
+	const { Rows, PairRow, Section, Select, UpdatesTitle, AiSummary, AiSummaryShape, LoadingCard, PointDetail } =
 		dashboardProps.elements
-	const paragraph = page ? <Paragraph>{page.paragraph}</Paragraph> : isPending && <ParagraphShape />
 	const rangeDays = window === "week" ? "7" : "1"
-	const rankedLinks = page && (choices.bar ?? "topic") === "topic" ? renderRankedLinks?.(page.series.bars) : undefined
+	const popularSelection = choices.bar ?? "topic"
+	const rankedLinks = page && popularSelection === "topic" ? renderRankedLinks?.(page.series.bars) : undefined
+
+	// use the visible ranking when a cached response lacks an AI summary
+	const popularRead = reads?.get(popularSelection)
+	let aiSummary: ReactNode
+	if (popularRead?.series && !popularRead.hasFailed) {
+		aiSummary = (
+			<AiSummary>
+				{popularRead.aiSummary?.trim() ||
+					popularRead.chartSummary ||
+					toPlatformDashboardFallback(window, popularSelection, popularRead.series.bars[0])}
+			</AiSummary>
+		)
+	} else if (!popularRead?.hasFailed && (isPending || page)) {
+		aiSummary = <AiSummaryShape />
+	}
+
+	// keep the five chart selections independent
 	function chart(name: DashboardChartName) {
 		const selection = choices[name] ?? "topic"
 		const { series, hasFailed } = reads?.get(selection) ?? { hasFailed: false }
 		const playFormat = toDashboardPlayFormat(selection)
-		const chartParagraph = name === "bar" ? paragraph : undefined
+		const chartAiSummary = name === "bar" ? aiSummary : undefined
+
+		// show the heading and AI summary only on the bar chart
 		const controls = (
 			<>
 				{name === "bar" && <UpdatesTitle>{TOPIC_UPDATES_TITLE}</UpdatesTitle>}
@@ -65,7 +93,7 @@ export function PlatformDashboardCharts({
 		return (
 			<Section value={name} title={DASHBOARD_CHART_TITLES[name]} titleEmoji={DASHBOARD_CHART_TITLE_EMOJIS[name]}>
 				{!series && !hasFailed ? (
-					<LoadingCard chartName={name} isSingleDay={window === "day"} paragraph={chartParagraph} controls={controls} />
+					<LoadingCard chartName={name} isSingleDay={window === "day"} aiSummary={chartAiSummary} controls={controls} />
 				) : (
 					<DashboardChart
 						key={selection}
@@ -77,7 +105,7 @@ export function PlatformDashboardCharts({
 						hasFailed={hasFailed}
 						emptyText={playFormat ? "No plays yet." : "No visitors yet."}
 						controls={controls}
-						paragraph={chartParagraph}
+						aiSummary={chartAiSummary}
 						dashboardProps={dashboardProps}
 						rankedLinks={rankedLinks}
 						onPointFocus={onPointFocus ?? (() => {})}

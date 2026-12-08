@@ -134,8 +134,8 @@ It can select a supplied crop and effect or keep the picture still. The worker v
 `prompts/suggest-reply.md` writes the reader's likely next message to Carl, one short line or null, from the last
 three chat turns and the topic draft fenced as data. It suggests making a topic public when Carl asks who should see it,
 never agrees to invite anyone or to add a source the reader did not bring up, and suggests skipping invites.
-`prompts/write-dashboard-paragraph.md` writes Carl's paragraph above a Dashboard page's charts from counts and place
-names alone, built by `packages/pipeline/dashboardParagraph.ts` and evaluated through `evals/dashboard-paragraph/`.
+`prompts/write-dashboard-ai-summary.md` writes Carl's AI summaries from each Dashboard selection's counts, ranked titles
+and audience places. `packages/pipeline/dashboardAiSummary.ts` builds the prompt and `evals/dashboard-ai-summary/` evaluates it.
 
 `prompts/propose-topic-memories.md` proposes up to eight facts or corrections for a cluster of public Findings.
 `prompts/check-topic-memory-claims.md` checks atomic wording and extracts structured fields during dev repair.
@@ -162,7 +162,7 @@ gives the active field notes to the finding pass, the architecture read, and the
 the data, and how certain their effect is, and returns the ids of the 30 most severe.
 `packages/pipeline/inspections/` builds them.
 
-`prompts/write-platform-dashboard-paragraph.md` asks Carl to describe public chart leaders, gains and audience locations in his own words. The prompt is built by `packages/pipeline/platformDashboardParagraph.ts` and exercised in `evals/dashboard-paragraph/`.
+`prompts/write-platform-dashboard-ai-summary.md` asks Carl to describe public chart leaders, gains and audience locations in his own words. The prompt is built by `packages/pipeline/platformDashboardAiSummary.ts` and exercised in `evals/dashboard-ai-summary/`.
 
 Run `bun run smoke:inspect-model` to check the inspection model through `inspectModel.smoke.ts`.
 The finding pass and recheck share the hot path rule in `prompts/inspection-hot-path.md`.

@@ -1,5 +1,6 @@
 // the Dashboard routes the app reaches
 
+import { z } from "zod"
 import type { ApiRouteContract } from "./apiRouteContracts"
 import { dashboardParam, dashboardQuery, dashboardResponse } from "./dashboards"
 import { platformDashboardSeriesParam, platformDashboardSeriesRead } from "./platformDashboard"
@@ -18,6 +19,7 @@ export const dashboardRouteContracts: Record<string, ApiRouteContract> = {
 		path: "/api/dashboards/:dashboardKind/:subjectId",
 		params: dashboardParam,
 		query: dashboardQuery,
-		response: dashboardResponse,
+		// Keep the released mobile reader working through the transition.
+		response: dashboardResponse.extend({ paragraph: z.string().nullable() }),
 	},
 }

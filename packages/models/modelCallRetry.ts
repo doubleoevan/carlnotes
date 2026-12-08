@@ -42,11 +42,13 @@ type ModelCallLabel =
 	| "inspectionFindings"
 	| "inspectionArchitecture"
 	| "inspectionRecheck"
+	| "dashboardAiSummary"
 
 // one call's attempt, the moment after which no wait may end, the label it logs, whether it reviews private text,
 // and the signal that ends the call's waits and attempts once its caller is cancelled
 type RunModelCallOptions<Result> = {
-	runAttempt: () => Promise<Result>
+	runAttempt: (attempt: number) => Promise<Result>
+	attempts?: number
 	waitDeadlineAt: number | null
 	label: ModelCallLabel
 	isPrivate?: boolean
@@ -61,6 +63,7 @@ type RetryAfter = { headerName: string; delayMs: number }
  */
 export async function runModelCall<Result>({
 	runAttempt,
+	attempts = MODEL_CALL_ATTEMPTS,
 	waitDeadlineAt,
 	label,
 	isPrivate = false,
@@ -73,7 +76,7 @@ export async function runModelCall<Result>({
 	// ponytail: each call waits on its own. a token bucket per model alias, shared in Redis, would lower the
 	// replicas' request rate together if the retry log shows waits outlasting the total wait often
 	return runWithRetries({
-		attempts: MODEL_CALL_ATTEMPTS,
+		attempts,
 		runAttempt,
 		signal,
 		isRetryable: isRetryableModelCallError,

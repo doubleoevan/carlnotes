@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test"
+import { DASHBOARD_SELECTION_LABELS, toDashboardFallback } from "./dashboards"
 import {
 	platformDashboardParam,
 	platformDashboardSelections,
@@ -42,11 +43,37 @@ test("completed UTC windows cross midnight, leap day, month and year boundaries"
 	)
 })
 
-test("strip and fallback count visitors and starts with singular and zero forms", () => {
+test("the summary strip uses singular and zero forms", () => {
 	const counts = { visitorCount: 1, filmPlayCount: 1, podcastPlayCount: 0 }
 	expect(toPlatformDashboardDetails(counts)).toEqual(["1 visitor", "1 film play", "0 podcast plays"])
-	expect(toPlatformDashboardFallback("day", counts)).toBe(
-		"Yesterday, 1 visitor stopped by. Films had 1 play and podcasts had 0.",
-	)
-	expect(toPlatformDashboardFallback("week", { ...counts, podcastPlayCount: 4284 })).toContain((4284).toLocaleString())
+})
+
+test("each public fallback names only the selected category and its unit", () => {
+	// keep the five labels and their singular counts aligned with the chart controls
+	const leadingBar = { itemId: "coffee", path: "/topics/coffee", title: "Coffee", count: 1 }
+	for (const [selection, category, unit] of [
+		["topic", "topics", "visitor"],
+		["finding", "findings", "visitor"],
+		["topicPost", "posts", "visitor"],
+		["video", "films", "play"],
+		["audio", "podcast episodes", "play"],
+	] as const) {
+		expect(toPlatformDashboardFallback("week", selection, leadingBar)).toBe(
+			"Over the last seven days, “Coffee” topped the list of " + category + " with 1 " + unit + ".",
+		)
+		expect(toPlatformDashboardFallback("day", selection)).toBe(
+			"Yesterday, there were no " + unit + "s for " + category + ".",
+		)
+	}
+})
+
+test("the shared labels match the public picker and Both describes both playback formats", () => {
+	expect(platformDashboardSelections.map((selection) => DASHBOARD_SELECTION_LABELS[selection])).toEqual([
+		"Topics",
+		"Findings",
+		"Posts",
+		"Films",
+		"Podcast episodes",
+	])
+	expect(toDashboardFallback("both")).toBe("Over the last year, there were no plays for podcast episodes and films.")
 })

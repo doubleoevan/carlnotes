@@ -10,7 +10,6 @@ import type {
 import {
 	type PlatformDashboardPageRead,
 	type PlatformDashboardWindow,
-	toPlatformDashboardFallback,
 	toPlatformDashboardHeading,
 	toPlatformDashboardPath,
 } from "@carlnotes/contracts/platformDashboard"
@@ -236,7 +235,7 @@ export const STORY_TOPIC_DASHBOARD: DashboardResponse = {
 		topicPostCount: 6,
 		viewerCount: 1893,
 	},
-	paragraph:
+	aiSummary:
 		"LLM tooling pulled the most visitors again, about twice Agent frameworks. Paris and San Francisco led the map, and the last 30 days ran a little ahead of the 30 before.",
 	imageUrl: null,
 	series: STORY_TOPIC_SERIES,
@@ -255,7 +254,7 @@ export const STORY_PODCAST_DASHBOARD: DashboardResponse = {
 		podcastPlayCount: 2210,
 		filmPlayCount: 840,
 	},
-	paragraph:
+	aiSummary:
 		"LLM tooling led the plays again, with films adding about a third on top of the podcasts. Plays in the last 30 days ran ahead of the 30 before.",
 	imageUrl: null,
 	series: {
@@ -287,7 +286,10 @@ export const STORY_PODCAST_DASHBOARD: DashboardResponse = {
 export function toStoryPlatformDashboard(window: PlatformDashboardWindow): PlatformDashboardPageRead {
 	const days = window === "day" ? 1 : 7
 	const summary = { visitorCount: 412, filmPlayCount: 35, podcastPlayCount: 61 }
-	const paragraph = toPlatformDashboardFallback(window, summary)
+	const aiSummary =
+		window === "day"
+			? "Yesterday’s crowd gave me plenty to brew about."
+			: "I’ve been keeping an eye on the week’s most popular Topics."
 	const canonicalUrl = `https://carlnotes.com${toPlatformDashboardPath(window)}`
 	const trend = toStoryTrend(STORY_DASHBOARD_BARS)
 	const series = {
@@ -303,12 +305,12 @@ export function toStoryPlatformDashboard(window: PlatformDashboardWindow): Platf
 	return {
 		version: `story-${window}`,
 		summary,
-		paragraph,
+		aiSummary,
 		series,
 		head: {
 			title: toPlatformDashboardHeading(window),
 			cardTitle: toPlatformDashboardHeading(window),
-			description: paragraph,
+			description: aiSummary,
 			canonicalUrl,
 			cardUrl: canonicalUrl,
 			imageUrl: "",

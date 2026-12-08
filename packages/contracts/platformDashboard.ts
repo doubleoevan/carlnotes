@@ -1,6 +1,6 @@
 // The public platform Dashboard counts completed UTC days. Each chart picks its own series in the same window.
 import { z } from "zod"
-import { type DashboardBar, dashboardSeries, toDashboardParagraphTitle } from "./dashboards"
+import { type DashboardBar, dashboardAiSummaryFields, dashboardSeries, toDashboardFallback } from "./dashboards"
 import { pageHead } from "./pageHead"
 import { toCountLabel } from "./text"
 import { DAY_MS, toUtcDay } from "./time"
@@ -46,11 +46,14 @@ export const EMPTY_PLATFORM_DASHBOARD_SUMMARY: PlatformDashboardSummary = {
 }
 
 // The version lets charts discover a replacement snapshot between two reads.
-export const platformDashboardSeriesRead = z.object({ version: z.string(), series: dashboardSeries })
+export const platformDashboardSeriesRead = z.object({
+	version: z.string(),
+	series: dashboardSeries,
+	...dashboardAiSummaryFields,
+})
 export const platformDashboardPageRead = platformDashboardSeriesRead.extend({
 	head: pageHead,
 	summary: platformDashboardSummary,
-	paragraph: z.string(),
 })
 export type PlatformDashboardPageRead = z.infer<typeof platformDashboardPageRead>
 export const EMPTY_PLATFORM_DASHBOARD_SERIES = { bars: [], slices: [], words: [], trends: {}, pins: [] }
@@ -92,18 +95,12 @@ export function toPlatformDashboardDetails({
 	]
 }
 
-/** Describes the window while Carl's paragraph is unavailable. */
+/** Describes the selected public ranking for its completed day or week. */
 export function toPlatformDashboardFallback(
 	window: PlatformDashboardWindow,
-	summary: PlatformDashboardSummary,
-	leadingTopic?: DashboardBar,
+	selection: PlatformDashboardSelection,
+	leadingBar?: DashboardBar,
 ): string {
-	// give readers a public title while the note is pending
-	const when = window === "week" ? "Over the last seven days" : "Yesterday"
-	const visitors = `${when}, ${toCountLabel(summary.visitorCount, "visitor")} stopped by.`
-	const title = leadingTopic && toDashboardParagraphTitle(leadingTopic)
-	if (title && leadingTopic) {
-		return `${visitors} ${title} led the topics with ${toCountLabel(leadingTopic.count, "visitor")}.`
-	}
-	return `${visitors} Films had ${toCountLabel(summary.filmPlayCount, "play")} and podcasts had ${summary.podcastPlayCount.toLocaleString()}.`
+	const period = window === "week" ? "Over the last seven days" : "Yesterday"
+	return toDashboardFallback(selection, leadingBar, period)
 }

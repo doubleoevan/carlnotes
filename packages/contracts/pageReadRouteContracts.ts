@@ -1,6 +1,7 @@
 // the page read routes the app reaches: a profile's, a topic's, a podcast episode's, and a Topic Post's, each with its
 // head and its first screen
 
+import { z } from "zod"
 import type { ApiRouteContract } from "./apiRouteContracts"
 import {
 	podcastEpisodePageRead,
@@ -18,7 +19,8 @@ export const pageReadRouteContracts: Record<string, ApiRouteContract> = {
 		method: "GET",
 		path: "/api/platform-dashboard/:window/page",
 		params: platformDashboardParam,
-		response: platformDashboardPageRead,
+		// Keep the released mobile reader working through the transition.
+		response: platformDashboardPageRead.extend({ paragraph: z.string() }),
 	},
 	"pageReadClient.fetchProfilePageRead": {
 		method: "GET",

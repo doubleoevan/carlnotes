@@ -68,46 +68,46 @@ const WEB_DASHBOARD_ELEMENTS: Omit<DashboardElements, keyof DashboardChartRender
 	),
 
 	// the chart's card, its empty card with its line in the middle at the chart's height, and its loading card, each with
-	// the chart's controls at its top right, Carl's paragraph under them if the card has it, and its body a gap below
-	Card: ({ controls, paragraph, children }) => (
+	// the chart's controls at its top right, Carl's AI summary under them if the card has it, and its body a gap below
+	Card: ({ controls, aiSummary, children }) => (
 		<TableCard className="mb-2">
 			<CardControls>{controls}</CardControls>
-			{paragraph}
+			{aiSummary}
 			<div className="mt-3">{children}</div>
 		</TableCard>
 	),
-	EmptyCard: ({ controls, paragraph, height, children }) => (
+	EmptyCard: ({ controls, aiSummary, height, children }) => (
 		<TableCard className="mb-2">
 			<CardControls>{controls}</CardControls>
-			{paragraph}
+			{aiSummary}
 			<p className="text-muted-foreground mt-3 flex items-center justify-center text-lg" style={{ height }}>
 				{children}
 			</p>
 		</TableCard>
 	),
-	LoadingCard: ({ chartName, isSingleDay, controls, paragraph }) => (
+	LoadingCard: ({ chartName, isSingleDay, controls, aiSummary }) => (
 		<TableCard className="mb-2">
 			<CardControls>{controls}</CardControls>
-			{paragraph}
+			{aiSummary}
 			<div className="mt-3">
 				<ChartPlaceholder chartName={chartName} isSingleDay={isSingleDay} />
 			</div>
 		</TableCard>
 	),
 
-	// Carl's paragraph in the bar chart's card in the display font, as if in his hand, and its placeholder of three lines hidden from assistive technology
+	// Carl's AI summary in the bar chart's card in the display font, as if in his hand, and its placeholder of three lines hidden from assistive technology
 	UpdatesTitle: ({ children }) => (
 		<h3 className="flex min-w-0 flex-1 items-center gap-1 font-display text-base sm:gap-2 sm:text-xl">
 			<Coffee aria-hidden="true" className="size-5 shrink-0" />
 			{children}
 		</h3>
 	),
-	Paragraph: ({ children }) => (
+	AiSummary: ({ children }) => (
 		<div className="mt-3">
 			<WordByWordText>{children}</WordByWordText>
 		</div>
 	),
-	ParagraphShape: () => <div aria-hidden="true" className="pending-summary-note dashboard-note-space mt-3" />,
+	AiSummaryShape: () => <div aria-hidden="true" className="pending-summary-note dashboard-note-space mt-3" />,
 
 	// the small select at a card's top right, named for assistive tech, and the team dropdown highlighted in the primary
 	// color. a choice's icon shows in the list, and the button shows the chosen label alone
@@ -163,7 +163,7 @@ export const WEB_TEAM_DROPDOWN_ELEMENTS: TeamDropdownElements = {
 	TeamAvatar: ({ team }) => <TeamAvatar team={team} className="size-5" />,
 }
 
-// the widths of the paragraph placeholder's lines, the last one short like a paragraph's end
+// the widths of the AI summary placeholder's lines, the last one short like an AI summary's end
 
 // a card's controls, at its top right
 function CardControls({ children }: { children: ReactNode }) {

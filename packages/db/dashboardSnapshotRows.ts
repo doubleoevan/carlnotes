@@ -3,6 +3,8 @@
 // writing after it. a snapshot's subject is a person's or a team's id with no foreign key, and nothing cascades to it
 import {
 	type DashboardAccessLevel,
+	type DashboardAiSummaries,
+	type DashboardChartSelection,
 	type DashboardSubject,
 	PERSONAL_DASHBOARD_KINDS,
 } from "@carlnotes/contracts/dashboards"
@@ -152,4 +154,89 @@ export async function startDashboardSnapshotGeneration(
 // the key of a Dashboard's snapshot generation
 function toSnapshotGenerationKey({ dashboardKind, subjectId }: DashboardSubject): string {
 	return `dashboard-snapshot-generation:${dashboardKind}:${subjectId}`
+}
+
+// the stored AI summary field also records which selections need a replacement
+type DashboardAiSummaryReuseHashes = Partial<Record<DashboardChartSelection, string>>
+type StoredDashboardAiSummaries = DashboardAiSummaries & {
+	aiSummaryReuseHashes?: DashboardAiSummaryReuseHashes
+	pendingSelections?: DashboardChartSelection[]
+}
+
+/** Returns the requested selection's AI summary and whether a replacement is pending. */
+export function readDashboardAiSummary(
+	storedAiSummary: string | null | undefined,
+	selection: DashboardChartSelection,
+	defaultSelection: DashboardChartSelection,
+) {
+	// keep a missing selection separate from the opening AI summary
+	const aiSummaries = parseDashboardAiSummaries(storedAiSummary, defaultSelection)
+	const selectedAiSummary = aiSummaries[selection]
+	const aiSummary = typeof selectedAiSummary === "string" ? selectedAiSummary.trim() : ""
+	const isAiSummaryPending =
+		!aiSummary || (Array.isArray(aiSummaries.pendingSelections) && aiSummaries.pendingSelections.includes(selection))
+	return {
+		aiSummary: aiSummary || null,
+		...(isAiSummaryPending ? { isAiSummaryPending: true } : {}),
+	}
+}
+
+/** Returns whether a missing or incomplete batch needs another attempt on the next build. */
+export function shouldWriteDashboardAiSummaries(storedAiSummary: string | null | undefined): boolean {
+	// keep plain text for the default selection until the snapshot changes
+	const aiSummaries = parseDashboardAiSummaries(storedAiSummary)
+	return (
+		!storedAiSummary?.trim() ||
+		!!aiSummaries.pendingSelections?.length ||
+		(storedAiSummary.trim().startsWith("{") && !aiSummaries.aiSummaryReuseHashes)
+	)
+}
+
+/** Keeps existing AI summaries only when the visible ranking and places still match at this access level. */
+export function toStoredDashboardAiSummaries(
+	storedAiSummary: string | null | undefined,
+	aiSummaryReuseHashes: DashboardAiSummaryReuseHashes,
+	generatedAiSummaries: DashboardAiSummaries = {},
+): string | null {
+	// replace the pending selections on each build without nesting the previous batch
+	const previousAiSummaries = parseDashboardAiSummaries(storedAiSummary)
+	const aiSummaries: DashboardAiSummaries = {}
+	const pendingSelections: DashboardChartSelection[] = []
+	for (const selection of Object.keys(aiSummaryReuseHashes) as DashboardChartSelection[]) {
+		// prefer a newly validated AI summary for this selection
+		const generatedAiSummary = generatedAiSummaries[selection]
+		if (generatedAiSummary) {
+			aiSummaries[selection] = generatedAiSummary
+			continue
+		}
+
+		// require a matching hash before reusing an AI summary
+		const previousAiSummary = previousAiSummaries[selection]
+		if (
+			previousAiSummary &&
+			previousAiSummaries.aiSummaryReuseHashes?.[selection] === aiSummaryReuseHashes[selection]
+		) {
+			aiSummaries[selection] = previousAiSummary
+		}
+		pendingSelections.push(selection)
+	}
+	return Object.keys(aiSummaries).length
+		? JSON.stringify({ ...aiSummaries, aiSummaryReuseHashes, pendingSelections })
+		: null
+}
+
+// assign a plain-text AI summary only to the default selection
+function parseDashboardAiSummaries(
+	storedAiSummary: string | null | undefined,
+	defaultSelection?: DashboardChartSelection,
+): StoredDashboardAiSummaries {
+	const text = storedAiSummary?.trim()
+	if (!text || !text.startsWith("{")) {
+		return text && defaultSelection ? { [defaultSelection]: text } : {}
+	}
+	try {
+		return JSON.parse(text) ?? {}
+	} catch {
+		return {}
+	}
 }

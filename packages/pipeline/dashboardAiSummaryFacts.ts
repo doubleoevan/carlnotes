@@ -3,12 +3,12 @@ import {
 	type DashboardChartSelection,
 	type DashboardPin,
 	type DashboardSeries,
-	toDashboardParagraphTitle,
+	toDashboardAiSummaryTitle,
 	toDashboardPlayFormat,
 } from "@carlnotes/contracts/dashboards"
 import { toCountLabel } from "@carlnotes/contracts/text"
 
-const MAX_PARAGRAPH_PLACES = 3
+const MAX_AI_SUMMARY_PLACES = 3
 const itemLabels = {
 	topic: "Topic",
 	finding: "Finding",
@@ -39,7 +39,7 @@ export function toDashboardRankedItems(
 	const metric = toDashboardPlayFormat(selection) ? "play" : "visitor"
 	return (series?.bars ?? []).slice(0, limit).flatMap((bar) => {
 		// keep only a title the note can show in full
-		const title = toDashboardParagraphTitle(bar)
+		const title = toDashboardAiSummaryTitle(bar)
 		return title ? [{ label: itemLabels[selection], title, count: toCountLabel(bar.count, metric) }] : []
 	})
 }
@@ -55,11 +55,11 @@ export function toDashboardPlaceNames(series: DashboardSeries | null): string[] 
 		}
 	}
 
-	// the places with the most people first, up to the paragraph's limit
+	// the places with the most people first, up to the AI summary's limit
 	return [...peopleByPlaceName]
 		.sort((first, second) => second[1] - first[1])
 		.map(([placeName]) => placeName)
-		.slice(0, MAX_PARAGRAPH_PLACES)
+		.slice(0, MAX_AI_SUMMARY_PLACES)
 }
 
 // A city and region can have the same name, as in Berlin.

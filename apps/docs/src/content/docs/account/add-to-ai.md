@@ -110,7 +110,7 @@ Connect an account to unlock the rest:
 - **Open Mic.** Your AI lists a topic's Open Mic posts and reads one, with its summary. It reads the hot takes on a
   post and leaves yours. It never writes or publishes a post. A public topic's posts read without an account.
 - **Specials.** Say "how are my topics doing" and your AI reads your Topic Specials, Podcast Specials, or Team
-  Specials: the totals and Carl's paragraph, with a link to the page. Anyone's public Specials read without an account.
+  Specials: the totals and Carl's AI summary, with a link to the page. Anyone's public Specials read without an account.
   See [Daily Specials Board](/docs/account/specials/).
 - **Brew now.** Start a brew of a topic you own, watch it, and stop it. It takes one of your daily brews, and it
   records its podcast episode like any other brew. Your AI never charges an overage: past your daily limit, it sends you
@@ -179,7 +179,7 @@ Visitors and connected accounts see the same tool catalog. Sign in to read priva
 | `read_news` | Reads your Brews News for the last week, day, or hour: who mentioned you in a hot take, then what happened on your topics, your teams' topics, and the topics you follow, twenty to a page. | Requires an account. Marks nothing read or seen. Other people's words come back marked as data. Read-only. |
 | `read_topic_posts` | Lists a topic's published Open Mic posts, newest first, twenty to a page, each with its title, author, publish time, summary, and link. | Public topics work without sign-in. Private and invite topics need access. Read-only. |
 | `read_topic_post` | Reads one published Open Mic post: its title, author, publish time, summary, image, and body as text, and whether it has a Coffee Break Recap. | Public topics work without sign-in. Private and invite topics need access. No tool writes or publishes a post. Read-only. |
-| `read_dashboard` | Reads a person's Topic Specials or Podcast Specials, or a team's Team Specials: the totals, Carl's paragraph, the last day it counts, and the page's link. | A named person's or team's public Specials work without sign-in. Your own Specials, or your first team's, need an account and count your private items. Someone not on a team reads only its totals. Read-only. |
+| `read_dashboard` | Reads a person's Topic Specials or Podcast Specials, or a team's Team Specials: the totals, Carl's AI summary, the last day it counts, and the page's link. | A named person's or team's public Specials work without sign-in. Your own Specials, or your first team's, need an account and count your private items. Someone not on a team reads only its totals. Read-only. |
 | `create_inspection` | Previews a public GitHub repo's workspaces with their sizes, what is picked against the 40.0 MB size limit, and the inspection's estimate, then creates a private inspection topic and starts its first inspection after you confirm. | Requires an account on the Enterprise plan whose one repo is not yet in use. Asks for a confirmation: only the confirmed call creates the topic, and its inspection spends your monthly coffee fund. A different pick of workspaces needs a new preview. |
 | `read_inspection_findings` | Reads an inspection topic's findings in the topic page's order, up to 50 to a page, each with its file, symbol, lines, mechanism, fix, impact, status, issue dismissal reason, note, and GitHub link, plus the latest inspection's counts. It can filter by status. | Public inspection topics work without sign-in. Private and invite topics need access. Read-only. |
 | `read_inspection_report_card` | Reads an inspection topic's report card: its score as a percent with two decimals, how many points it rose or fell since the inspection before, its open issues by severity, the issues it confirmed fixed, the dismissed issues, and each subject's score and open issues, plus whether you may use Fix all. | Public inspection topics work without sign-in. Private and invite topics need access. Read-only. |
@@ -308,7 +308,7 @@ colors apply where it shares them, and a row or a recap opens one step in the ch
 **Brews News** shows your mentions first, then the news, with the same Week, Day, and Hour choice as the card on your
 home page. **Open Mic** shows a topic's posts as cards. Choose a card to open its post with its image, its Coffee Break
 Recap to play, and its hot takes, where you can read the conversation and leave your own. Writing and publishing
-a post stay on CarlNotes. **Specials** shows a page's totals, Carl's paragraph, and its charts, with links to your three
+a post stay on CarlNotes. **Specials** shows a page's totals, Carl's AI summary, and its charts, with links to your three
 Specials pages on CarlNotes.
 
 **Tasting Notes** shows a topic's or a team's notes, and opens one to read in the chat. Writing and editing a note stay

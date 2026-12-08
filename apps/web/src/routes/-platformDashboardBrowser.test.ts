@@ -119,7 +119,7 @@ describe.skipIf(Bun.env.PLATFORM_DASHBOARD_BROWSER_TEST !== "1")("public routes 
 				await p.goto(toPlatformDashboardPath(window))
 				const publicPage = toStoryPlatformDashboard(window)
 				expect(await p.getByRole("heading", { name: `${label} Specials`, exact: true }).count()).toBe(1)
-				expect(await p.locator("main").textContent()).toContain(publicPage.paragraph)
+				expect(await p.locator("main").textContent()).toContain(publicPage.head.description)
 				expect(await p.locator("[data-chart-skeleton]:visible, .pending-summary-note:visible").count()).toBe(0)
 				for (const bar of publicPage.series.bars) {
 					expect(await p.getByRole("link", { name: bar.title, exact: true }).getAttribute("href")).toBe(bar.path)
@@ -141,8 +141,8 @@ describe.skipIf(Bun.env.PLATFORM_DASHBOARD_BROWSER_TEST !== "1")("public routes 
 			for (const [path, expected] of [
 				[profilePath, rowTitle],
 				[teamPath, rowTitle],
-				[`${profilePath}/specials/topics`, STORY_TOPIC_DASHBOARD.paragraph],
-				[`${profilePath}/specials/podcasts`, STORY_PODCAST_DASHBOARD.paragraph],
+				[`${profilePath}/specials/topics`, STORY_TOPIC_DASHBOARD.aiSummary],
+				[`${profilePath}/specials/podcasts`, STORY_PODCAST_DASHBOARD.aiSummary],
 				[`${teamPath}/specials`, null],
 			] as const) {
 				await p.goto(path)

@@ -1,7 +1,7 @@
 // a Dashboard page, Topic, Podcast, or Team Dashboard, laid out like the Activity page: the page icon and heading with
 // the New Topic button to the right on the user's own page and on every team's, the person's or team's subject
 // header with the summary counts under it and the team dropdown in the team's name's place on Team Dashboard, then the
-// accordion of chart sections with every one open, Carl's paragraph in the first
+// accordion of chart sections with every one open, Carl's AI summary in the first
 import {
 	DASHBOARD_PAGE_NAMES,
 	type DashboardKind,

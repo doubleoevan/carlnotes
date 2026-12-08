@@ -1,7 +1,7 @@
 // a Dashboard screen, Topic, Podcast, or Team Dashboard, laid out like the Activity screen: the page icon and heading
 // with the New Topic button to the right on the user's own screen and on every team's, the person's or team's
 // byline with its summary counts under it and the team dropdown in the team's name's place, then the chart sections
-// with every one open, Carl's paragraph in the first
+// with every one open, Carl's AI summary in the first
 import {
 	DASHBOARD_PAGE_HEADINGS,
 	DASHBOARD_PAGE_NAMES,

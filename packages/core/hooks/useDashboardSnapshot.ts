@@ -12,6 +12,7 @@ import { useQuery } from "@tanstack/react-query"
 // the Dashboard, the selection, whether the user reads the full snapshot, the read to start from, and whether that read
 // is already the full one
 type UseDashboardSnapshotOptions = {
+	shouldRefreshAiSummary?: boolean
 	dashboardKind: DashboardKind
 	subjectId: string
 	selection: DashboardChartSelection
@@ -38,6 +39,7 @@ export function toDashboardQueryKey({
  * Reads one selection's snapshot, starting from the given read only if it is complete.
  */
 export function useDashboardSnapshot({
+	shouldRefreshAiSummary = false,
 	dashboardKind,
 	subjectId,
 	selection,
@@ -52,14 +54,27 @@ export function useDashboardSnapshot({
 		isInitialDashboardFull ||
 		readAccess === "summaryOnly" ||
 		(readAccess === "public" && Boolean(initialDashboard?.series))
-	const dashboardQuery = useQuery({
+	const dashboardQuery = useQuery<DashboardResponse | null>({
 		queryKey: [...toDashboardQueryKey({ dashboardKind, subjectId }), selection, hasFullAccess],
 		queryFn: ({ signal }) => fetchDashboard({ dashboardKind, subjectId, selection, hasFullAccess, signal }),
 		initialData: isInitialDashboardComplete ? (initialDashboard ?? undefined) : undefined,
-		staleTime: Number.POSITIVE_INFINITY,
+		staleTime: ({ state }) => (state.data?.isAiSummaryPending ? 15_000 : Number.POSITIVE_INFINITY),
+		refetchInterval: shouldRefreshAiSummary ? toDashboardAiSummaryRefetchInterval : false,
 	})
 
 	// the read, or until it lands the read to start from, which full access never shows
-	const dashboard = dashboardQuery.data ?? (hasFullAccess ? null : (initialDashboard ?? null))
+	const dashboard =
+		dashboardQuery.data === undefined && !hasFullAccess ? (initialDashboard ?? null) : (dashboardQuery.data ?? null)
 	return { dashboard, isLoading: dashboardQuery.isPending, hasFailed: dashboardQuery.isError }
+}
+
+/** Returns the next delay in milliseconds while the visible AI summary is pending, or false to stop polling. */
+export function toDashboardAiSummaryRefetchInterval({
+	state,
+}: {
+	state: { data?: { isAiSummaryPending?: boolean } | null; dataUpdateCount: number; errorUpdateCount: number }
+}): number | false {
+	// count failed reads toward the polling limit
+	const readCount = state.dataUpdateCount + state.errorUpdateCount
+	return state.data?.isAiSummaryPending && readCount < 7 ? Math.min(1_000 * 2 ** readCount, 30_000) : false
 }

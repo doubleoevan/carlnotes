@@ -1,4 +1,4 @@
-// a Dashboard screen's body with the app's elements, with the web stories' names: Carl's paragraph and the chart
+// a Dashboard screen's body with the app's elements, with the web stories' names: Carl's AI summary and the chart
 // sections, every one open, with the pie and the trend on Skia and the map on react-native-maps
 import { Dashboard, type DashboardProps } from "@carlnotes/core/components/Dashboard"
 import {
@@ -46,7 +46,7 @@ export const NoVisitorsYet: Story = {
 	args: {
 		initialDashboard: {
 			...STORY_TOPIC_DASHBOARD,
-			paragraph: null,
+			aiSummary: null,
 			series: { bars: [], slices: [], trends: {}, words: [], pins: [] },
 		},
 	},

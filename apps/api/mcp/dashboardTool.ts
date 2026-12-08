@@ -1,5 +1,5 @@
 // the tool that reads a person's Topic or Podcast Dashboard or a team's Team Dashboard under the page's own access
-// rules. it returns the summary strip, Carl's paragraph, the snapshot's day, and the page's url, and the read in the
+// rules. it returns the summary strip, Carl's AI summary, the snapshot's day, and the page's url, and the read in the
 // site's shape for its MCP view
 import {
 	DASHBOARD_PAGE_NAMES,
@@ -45,7 +45,7 @@ export function registerDashboardTool({ mcpServer, toolCaller }: RegisterToolsOp
 		{
 			title: "Read Specials",
 			description:
-				"Read a CarlNotes Specials page: Topic Specials across a person's topics, Podcast Specials across a person's podcasts, or Team Specials across a team's topics. It returns the summary of views or plays, Carl's paragraph about the month, the last day the snapshot counts, and the page's url. A team's Specials show only the summary to someone not on the team. Leave out userId or teamId for the connected account's own Specials or its first team. Use it when the user asks Carl for their Specials, how are my topics doing, how is my podcast doing, or how is my team doing.",
+				"Read a CarlNotes Specials page: Topic Specials across a person's topics, Podcast Specials across a person's podcasts, or Team Specials across a team's topics. It returns the summary of views or plays, Carl's AI summary for the selected ranking, the last day the snapshot counts, and the page's url. A team's Specials show only the summary to someone not on the team. Leave out userId or teamId for the connected account's own Specials or its first team. Use it when the user asks Carl for their Specials, how are my topics doing, how is my podcast doing, or how is my team doing.",
 			inputSchema: z.object({
 				dashboardKind: z
 					.enum(Object.values(DASHBOARD_TOOL_KINDS))
@@ -111,7 +111,7 @@ type ToDashboardToolResultOptions = {
 	session: McpViewData["session"]
 }
 
-// a read's result. the model reads the summary and a fenced copy of the name and the paragraph, as json text and as
+// a read's result. the model reads the summary and a fenced copy of the name and the AI summary, as json text and as
 // structured content, and the MCP view reads the plain read with the caller's access
 function toDashboardToolResult({
 	dashboardKind,
@@ -129,7 +129,8 @@ function toDashboardToolResult({
 		subjectName: toFencedText(toDashboardSubjectName(subject)),
 		day: dashboard.day,
 		summary: dashboard.summary,
-		paragraph: toFencedNullable(toFencedText, dashboard.paragraph),
+		aiSummary: toFencedNullable(toFencedText, dashboard.aiSummary),
+		...(dashboard.chartSummary ? { chartSummary: toFencedText(dashboard.chartSummary) } : {}),
 		url: `${SITE_URL}${toDashboardPath({ dashboardKind, subjectId })}`,
 	}
 

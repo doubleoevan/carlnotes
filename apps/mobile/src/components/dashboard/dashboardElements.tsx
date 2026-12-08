@@ -70,26 +70,26 @@ export const MOBILE_DASHBOARD_ELEMENTS: DashboardElements = {
 	),
 
 	// the chart's card, its empty card with its line in the middle at the chart's height, and its loading card, each with
-	// Carl's paragraph under the controls if the card has it
-	Card: ({ controls, paragraph, children }) => (
-		<ChartCard controls={controls} paragraph={paragraph}>
+	// Carl's AI summary under the controls if the card has it
+	Card: ({ controls, aiSummary, children }) => (
+		<ChartCard controls={controls} aiSummary={aiSummary}>
 			{children}
 		</ChartCard>
 	),
-	EmptyCard: ({ controls, paragraph, height, children }) => (
-		<ChartCard controls={controls} paragraph={paragraph}>
+	EmptyCard: ({ controls, aiSummary, height, children }) => (
+		<ChartCard controls={controls} aiSummary={aiSummary}>
 			<View className="items-center justify-center" style={{ height }}>
 				<Text className="text-lg text-muted-foreground">{children}</Text>
 			</View>
 		</ChartCard>
 	),
-	LoadingCard: ({ chartName, isSingleDay, controls, paragraph }) => (
-		<ChartCard controls={controls} paragraph={paragraph}>
+	LoadingCard: ({ chartName, isSingleDay, controls, aiSummary }) => (
+		<ChartCard controls={controls} aiSummary={aiSummary}>
 			<ChartSkeleton chartName={chartName} isSingleDay={isSingleDay} />
 		</ChartCard>
 	),
 
-	// Carl's paragraph in the bar chart's card in the display font, as if in his hand, and its placeholder of three lines hidden from assistive technology
+	// Carl's AI summary in the bar chart's card in the display font, as if in his hand, and its placeholder of three lines hidden from assistive technology
 	UpdatesTitle: ({ children }) => (
 		<View className="min-w-0 flex-1 flex-row items-center gap-1 sm:gap-2">
 			<Icon as={Coffee} className="size-5 text-foreground" />
@@ -98,15 +98,15 @@ export const MOBILE_DASHBOARD_ELEMENTS: DashboardElements = {
 			</Text>
 		</View>
 	),
-	Paragraph: ({ children }) => (
+	AiSummary: ({ children }) => (
 		<View className="mt-3">
 			<WordByWordText>{children}</WordByWordText>
 		</View>
 	),
-	ParagraphShape: () => (
+	AiSummaryShape: () => (
 		<SkeletonPulse>
 			<View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" className="mt-3">
-				{PARAGRAPH_SHAPE_LINE_CLASSES.map((lineClass) => (
+				{AI_SUMMARY_SHAPE_LINE_CLASSES.map((lineClass) => (
 					<View key={lineClass} className="h-[1.625rem] justify-center">
 						<View className={cn(SKELETON_SHAPE_CLASS, "h-4", lineClass)} />
 					</View>
@@ -259,24 +259,24 @@ const POINT_DETAIL_ELEMENTS: DashboardPointDetailElements = {
 	),
 }
 
-// the widths of the paragraph placeholder's lines, the last one short like a paragraph's end
-const PARAGRAPH_SHAPE_LINE_CLASSES = ["w-full", "w-11/12", "w-2/3"]
+// the widths of the AI summary placeholder's lines, the last one short like an AI summary's end
+const AI_SUMMARY_SHAPE_LINE_CLASSES = ["w-full", "w-11/12", "w-2/3"]
 
-// a chart's card, with the chart's controls at its top right, Carl's paragraph under them if the card has it, and its
+// a chart's card, with the chart's controls at its top right, Carl's AI summary under them if the card has it, and its
 // body a gap below
 function ChartCard({
 	controls,
-	paragraph,
+	aiSummary,
 	children,
 }: {
 	controls: ReactNode
-	paragraph?: ReactNode
+	aiSummary?: ReactNode
 	children: ReactNode
 }) {
 	return (
 		<TableCard className="mb-2 p-4">
 			<View className="flex-row flex-wrap items-center justify-end gap-2">{controls}</View>
-			{paragraph}
+			{aiSummary}
 			<View className="mt-3">{children}</View>
 		</TableCard>
 	)

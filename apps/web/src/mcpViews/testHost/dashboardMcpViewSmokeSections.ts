@@ -1,5 +1,5 @@
 // the dashboard MCP view through the test host: the header, the links to the three Dashboard pages, the summary, Carl's
-// paragraph, and the five chart sections with the outline map, a chart's choice read through read_dashboard, and a
+// AI summary, and the five chart sections with the outline map, a chart's choice read through read_dashboard, and a
 // team's summary alone
 import { expect, test } from "bun:test"
 import {
@@ -14,15 +14,15 @@ import type { OpenMcpViewOptions } from "./mcpViewTestHost"
 // the five chart sections' titles, top to bottom
 const CHART_SECTION_TITLES = dashboardChartNames.map((chartName) => DASHBOARD_CHART_TITLES[chartName])
 
-test("the dashboard MCP view shows the header, the summary, the paragraph, and five open charts, calling no tool", async () => {
+test("the dashboard MCP view shows the header, the summary, the AI summary, and five open charts, calling no tool", async () => {
 	await withMcpView({ mcpView: "dashboard" }, async ({ frame, toolCalls, sendToolResult }) => {
 		await sendToolResult(toDashboardToolResult())
 
-		// the page's header with the subject header's name and summary, then Carl's paragraph
+		// the page's header with the subject header's name and summary, then Carl's AI summary
 		await frame.getByRole("heading", { name: "Topic Daily Specials" }).waitFor()
 		await frame.getByRole("link", { name: "vienna" }).waitFor()
 		await frame.getByText("418 findings").waitFor()
-		await frame.getByText(TOPIC_DASHBOARD_RESULT.dashboard.paragraph ?? "").waitFor()
+		await frame.getByText(TOPIC_DASHBOARD_RESULT.dashboard.aiSummary ?? "").waitFor()
 
 		// the caller's three Dashboard pages, Team Dashboard opening on their first team
 		const dashboardPageLinks = frame.getByRole("navigation", { name: "Specials" }).getByRole("link")
@@ -72,7 +72,7 @@ test("a non-member sees a team's summary and no chart sections", async () => {
 					memberCount: 3,
 					viewerCount: 21,
 				},
-				paragraph: null,
+				aiSummary: null,
 				series: null,
 			},
 		}

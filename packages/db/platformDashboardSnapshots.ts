@@ -2,6 +2,7 @@
 import type { DashboardSeries } from "@carlnotes/contracts/dashboards"
 import type { PlatformDashboardSelection, PlatformDashboardWindow } from "@carlnotes/contracts/platformDashboard"
 import { eq, sql } from "drizzle-orm"
+import { readDashboardAiSummary } from "./dashboardSnapshotRows"
 import { type DbTransaction, db } from "./index"
 import { platformDashboardSnapshots as snapshots } from "./schema/dashboards"
 
@@ -17,8 +18,8 @@ export async function lockPlatformDashboardSnapshots(transaction: DbTransaction)
 			generation: snapshots.generation,
 			day: snapshots.day,
 			contentHash: snapshots.contentHash,
-			paragraphInputHash: snapshots.paragraphInputHash,
-			hasParagraph: sql<boolean>`${snapshots.paragraph} is not null`,
+			aiSummaryInputHash: snapshots.aiSummaryInputHash,
+			aiSummary: snapshots.aiSummary,
 		})
 		.from(snapshots)
 		.orderBy(snapshots.window)
@@ -48,20 +49,20 @@ export async function readPlatformDashboardSnapshot(
 	const [row] = await db
 		.select({
 			summary: snapshots.summary,
-			paragraph: snapshots.paragraph,
+			aiSummary: snapshots.aiSummary,
 			contentHash: snapshots.contentHash,
 			series: sql<DashboardSeries | null>`${snapshots.series} -> ${selection}::text`,
 		})
 		.from(snapshots)
 		.where(eq(snapshots.window, window))
-	return row
+	return row && { ...row, ...readDashboardAiSummary(row.aiSummary, selection, "topic") }
 }
 
-/** The page read checks its cached version and paragraph against the current window. */
+/** The page read checks its cached version and AI summary against the current window. */
 export async function readPlatformDashboardRevision(window: PlatformDashboardWindow) {
 	const [row] = await db
-		.select({ contentHash: snapshots.contentHash, paragraph: snapshots.paragraph })
+		.select({ contentHash: snapshots.contentHash, aiSummary: snapshots.aiSummary })
 		.from(snapshots)
 		.where(eq(snapshots.window, window))
-	return { version: row?.contentHash ?? "empty", paragraph: row?.paragraph ?? null }
+	return { version: row?.contentHash ?? "empty", ...readDashboardAiSummary(row?.aiSummary, "topic", "topic") }
 }

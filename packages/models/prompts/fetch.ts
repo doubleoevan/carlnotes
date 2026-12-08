@@ -70,8 +70,8 @@ import topicMemoryClaimRulesTemplate from "./topic-memory-claim-rules.md" with {
 import topicVideoImageStyleTemplate from "./topic-video-image-style.md" with { type: "text" }
 import updatesRecapTemplate from "./updates-recap.md" with { type: "text" }
 import { stripFrontmatter } from "./write.ts"
-import writeDashboardParagraphTemplate from "./write-dashboard-paragraph.md" with { type: "text" }
-import writePlatformDashboardParagraphTemplate from "./write-platform-dashboard-paragraph.md" with { type: "text" }
+import writeDashboardAiSummaryTemplate from "./write-dashboard-ai-summary.md" with { type: "text" }
+import writePlatformDashboardAiSummaryTemplate from "./write-platform-dashboard-ai-summary.md" with { type: "text" }
 import writePodcastEpisodeSegmentTemplate from "./write-podcast-episode-segment.md" with { type: "text" }
 import writeTopicPostDiscussionTemplate from "./write-topic-post-discussion.md" with { type: "text" }
 
@@ -134,8 +134,8 @@ export const FALLBACK_PROMPT_TEMPLATES = {
 	"outline-podcast-episode": outlinePodcastEpisodeTemplate,
 	"write-podcast-episode-segment": writePodcastEpisodeSegmentTemplate,
 	"write-topic-post-discussion": writeTopicPostDiscussionTemplate,
-	"write-dashboard-paragraph": writeDashboardParagraphTemplate,
-	"write-platform-dashboard-paragraph": writePlatformDashboardParagraphTemplate,
+	"write-dashboard-ai-summary": writeDashboardAiSummaryTemplate,
+	"write-platform-dashboard-ai-summary": writePlatformDashboardAiSummaryTemplate,
 	"inspection-performance-findings": inspectionPerformanceFindingsTemplate,
 	"inspection-performance-task": inspectionPerformanceTaskTemplate,
 	"inspection-finding-pass-compaction": inspectionFindingPassCompactionTemplate,

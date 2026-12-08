@@ -5,10 +5,10 @@ import type { PlatformDashboardSelection, PlatformDashboardSummary } from "@carl
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import * as rows from "@carlnotes/db/platformDashboardSnapshots"
 import { restoreRedisClient, stubRedisClient } from "@carlnotes/db/redisClientStub"
-import * as paragraph from "@carlnotes/pipeline/dashboardParagraph"
+import * as aiSummary from "@carlnotes/pipeline/dashboardAiSummary"
 import * as rebuild from "@carlnotes/pipeline/dashboardRebuild"
-import * as writer from "@carlnotes/pipeline/platformDashboardParagraph"
-import { buildPlatformDashboardActivity, writePlatformDashboardParagraphActivity } from "./platformDashboard"
+import * as writer from "@carlnotes/pipeline/platformDashboardAiSummary"
+import { buildPlatformDashboardActivity, writePlatformDashboardAiSummaryActivity } from "./platformDashboard"
 
 const day = "2026-11-10"
 afterEach(() => {
@@ -62,8 +62,8 @@ function captureBuild(db: Database) {
 			generation: 1,
 			day: null,
 			contentHash: null,
-			paragraphInputHash: null,
-			hasParagraph: false,
+			aiSummaryInputHash: null,
+			aiSummary: null,
 		})),
 	)
 	stubConnectionPool(({ text, values }) => {
@@ -119,8 +119,8 @@ test.each(["withdrawal", "newer day"])("a %s overtaking a build prevents both wr
 		day: null,
 		generation: 1,
 		contentHash: null,
-		paragraphInputHash: null,
-		hasParagraph: false,
+		aiSummaryInputHash: null,
+		aiSummary: null,
 	}))
 	locks.mockResolvedValueOnce(initial).mockResolvedValueOnce(
 		initial.map((row) => ({
@@ -141,8 +141,8 @@ test("a nightly build retries a withdrawal that overtakes its reads without purg
 		generation: 1,
 		day: null,
 		contentHash: null,
-		paragraphInputHash: null,
-		hasParagraph: false,
+		aiSummaryInputHash: null,
+		aiSummary: null,
 	}))
 	locks.mockResolvedValueOnce(rows).mockResolvedValueOnce(rows.map((row) => ({ ...row, generation: 2 })))
 	await expect(buildPlatformDashboardActivity(day, true)).rejects.toThrow("inputs changed")
@@ -155,15 +155,18 @@ test("platform notes bypass user allowances and still require a matching generat
 		window: "week" as const,
 		day,
 		generation: 4,
-		paragraphInputHash: "hash",
-		facts: { numbers: ["1 visitor"], rankedItems: [], audience: null },
+		aiSummaryInputHash: "hash",
+		facts: {
+			numbers: ["1 visitor"],
+			charts: [{ selection: "topic" as const, rankedItems: [], places: [], hasActivity: false }],
+		},
 		prompt: await writer.loadPlatformDashboardPrompt(),
 	}
 	const purge = spyOn(rebuild, "purgePlatformDashboardWindows").mockResolvedValue()
-	const allowance = spyOn(paragraph, "takeDashboardParagraphAllowance").mockResolvedValue("platformLimitReached")
-	const write = spyOn(writer, "writePlatformDashboardParagraph").mockResolvedValue("The public total.")
+	const allowance = spyOn(aiSummary, "takeDashboardAiSummaryAllowance").mockResolvedValue("platformLimitReached")
+	const write = spyOn(writer, "writePlatformDashboardAiSummaries").mockResolvedValue({ topic: "The public total." })
 	const queries = stubConnectionPool(({ text }) => (text.startsWith("select") ? [["week"]] : []))
-	await writePlatformDashboardParagraphActivity(job)
+	await writePlatformDashboardAiSummaryActivity(job)
 	expect(write).toHaveBeenCalledTimes(1)
 	expect(allowance).not.toHaveBeenCalled()
 	const attempt = queries.find((query) => query.text.startsWith("update"))
@@ -178,13 +181,13 @@ test("a rebuild repairs a missing note and replaces one only when the public fac
 	using database = fixture()
 	const { locks } = captureBuild(database)
 	const jobs = await buildPlatformDashboardActivity(day, true)
-	const published = jobs.map(({ window, generation, paragraphInputHash }) => ({
+	const published = jobs.map(({ window, generation, aiSummaryInputHash }) => ({
 		window,
 		generation,
 		day,
 		contentHash: "published",
-		paragraphInputHash,
-		hasParagraph: window === "week",
+		aiSummaryInputHash,
+		aiSummary: window === "week" ? "Weekly note" : null,
 	}))
 
 	// restore the missing daily note without requesting another weekly note
@@ -192,7 +195,7 @@ test("a rebuild repairs a missing note and replaces one only when the public fac
 	expect((await buildPlatformDashboardActivity(day)).map((job) => job.window)).toEqual(["day"])
 
 	// keep both notes through a publication with unchanged facts
-	locks.mockResolvedValue(published.map((row) => ({ ...row, hasParagraph: true })))
+	locks.mockResolvedValue(published.map((row) => ({ ...row, aiSummary: "Complete note" })))
 	expect(await buildPlatformDashboardActivity(day)).toEqual([])
 
 	// a new prompt alone refreshes both notes
@@ -212,17 +215,23 @@ test("a successful rebuild attaches its note and purges only that edition", asyn
 		window: "week" as const,
 		day,
 		generation: 2,
-		paragraphInputHash: "current",
-		facts: { numbers: ["1 visitor"], rankedItems: [], audience: null },
+		aiSummaryInputHash: "current",
+		facts: {
+			numbers: ["1 visitor"],
+			charts: [{ selection: "topic" as const, rankedItems: [], places: [], hasActivity: false }],
+		},
 		prompt: await writer.loadPlatformDashboardPrompt(),
 	}
 	const purge = spyOn(rebuild, "purgePlatformDashboardWindows").mockResolvedValue()
-	spyOn(writer, "writePlatformDashboardParagraph").mockResolvedValue("I saw one visitor.")
+	spyOn(writer, "writePlatformDashboardAiSummaries").mockResolvedValue({ topic: "I saw one visitor." })
 	const queries = stubConnectionPool(() => [["week"]])
-	await writePlatformDashboardParagraphActivity(job)
+	await writePlatformDashboardAiSummaryActivity(job)
 
 	// purge only after the conditional write succeeded
-	expect(queries.at(-1)?.values).toContain("I saw one visitor.")
+	expect(JSON.parse(String(queries.at(-1)?.values[0]))).toMatchObject({
+		topic: "I saw one visitor.",
+		pendingSelections: [],
+	})
 	expect(purge).toHaveBeenCalledWith(["week"])
 })
 
@@ -258,17 +267,20 @@ test("existing notes skip generation and a timeout leaves the edition eligible f
 		window: "day" as const,
 		day,
 		generation: 1,
-		paragraphInputHash: "same",
-		facts: { numbers: ["1 visitor"], rankedItems: [], audience: null },
+		aiSummaryInputHash: "same",
+		facts: {
+			numbers: ["1 visitor"],
+			charts: [{ selection: "topic" as const, rankedItems: [], places: [], hasActivity: false }],
+		},
 		prompt: await writer.loadPlatformDashboardPrompt(),
 	}
-	const write = spyOn(writer, "writePlatformDashboardParagraph").mockRejectedValue(new Error("model timeout"))
-	let hasParagraph = true
-	const queries = stubConnectionPool(({ text }) => (text.startsWith("select") && !hasParagraph ? [["day"]] : []))
-	await writePlatformDashboardParagraphActivity(job)
+	const write = spyOn(writer, "writePlatformDashboardAiSummaries").mockRejectedValue(new Error("model timeout"))
+	let hasAiSummary = true
+	const queries = stubConnectionPool(({ text }) => (text.startsWith("select") && !hasAiSummary ? [["day"]] : []))
+	await writePlatformDashboardAiSummaryActivity(job)
 	expect(write).not.toHaveBeenCalled()
-	hasParagraph = false
-	await expect(writePlatformDashboardParagraphActivity(job)).rejects.toThrow("model timeout")
+	hasAiSummary = false
+	await expect(writePlatformDashboardAiSummaryActivity(job)).rejects.toThrow("model timeout")
 	expect(write).toHaveBeenCalledTimes(1)
 	expect(queries.some(({ text }) => text.startsWith("update"))).toBe(false)
 })

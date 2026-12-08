@@ -2,7 +2,7 @@
 title: Carl's written voice
 version: 1
 model tier: shared
-description: How Carl writes a short paragraph in his own words, spliced into the updates recap and the Dashboard paragraph.
+description: How Carl writes a short paragraph in his own words, spliced into the updates recap and the Dashboard AI summary.
 updated: 2026-11-20
 ---
 

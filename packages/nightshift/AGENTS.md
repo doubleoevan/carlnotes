@@ -34,7 +34,7 @@ read, and the component contracts both apps' implementations build on. `tokens.c
 - `iconAction.ts` — `ICON_ACTION_CLASS`, the padding of an icon-only action in a row of them, which sets neighbors
   8px apart with no gap.
 - `noteText.ts` — `NOTE_TEXT_CLASS`, the display face with relaxed lines and wide letters of Carl's notes: the Brews
-  News recap, a dashboard's paragraph, the Binder's field notes, and the new topic choice's line. Both stylesheets read
+  News recap, a dashboard's AI summary, the Binder's field notes, and the new topic choice's line. Both stylesheets read
   the module as a Tailwind source.
 - `field.ts` — `FIELD_CLASS`, the border and the fill of a field, a select, and an outline Button in both modes: the
   `input` color as the border and the same color at 30% as the fill. Both stylesheets read the module as a Tailwind

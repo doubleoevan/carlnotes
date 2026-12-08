@@ -47,7 +47,7 @@
 				"evals/personal-sources-context/personalSourcesContextEval.ts",
 				"evals/personal-sources-context/personalSourcesScoringEval.ts",
 				"evals/updates-recap/updatesRecapEval.ts",
-				"evals/dashboard-paragraph/dashboardParagraphEval.ts",
+				"evals/dashboard-ai-summary/dashboardAiSummaryEval.ts",
 				"evals/topic-post-summary/topicPostSummaryEval.ts",
 				"evals/topic-post-discussion/topicPostDiscussionEval.ts",
 				"evals/topic-memories/topicMemoriesEval.ts",

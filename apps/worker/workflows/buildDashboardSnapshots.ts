@@ -5,7 +5,7 @@
 import { toChunks } from "@carlnotes/contracts/arrays"
 import type { DashboardSubject } from "@carlnotes/contracts/dashboards"
 import { DASHBOARD_REBUILD_SIGNAL } from "@carlnotes/contracts/dashboardWork"
-import type { PlatformDashboardPrompt } from "@carlnotes/pipeline/platformDashboardParagraph"
+import type { PlatformDashboardPrompt } from "@carlnotes/pipeline/platformDashboardAiSummary"
 import {
 	continueAsNew,
 	defineSignal,
@@ -19,8 +19,8 @@ import {
 import type * as activities from "./buildDashboardSnapshotsActivities"
 import type { ChangedDashboardSummary } from "./buildDashboardSnapshotsActivities"
 
-// how many Dashboards one build activity takes, and how many changed summaries one paragraph or share image activity
-// takes. 25 paragraphs at the 30 second model limit fit inside the build timeout
+// how many Dashboards one build activity takes, and how many changed summaries one AI summary or share image activity
+// takes. the writer allows two 30-second attempts and backoff per summary
 const BATCH_SIZE = 25
 
 // the listing and the retention delete are short, and a batch reads a year of daily counts for each of its Dashboards
@@ -46,9 +46,9 @@ const { buildDashboardSnapshotsActivity, drawDashboardShareImagesActivity } = pr
 	retry: { maximumAttempts: ATTEMPTS },
 })
 
-// the paragraphs run once. a retry would spend the day's allowance again, and a missed paragraph keeps the last one
-const { writeDashboardParagraphsActivity } = proxyActivities<typeof activities>({
-	startToCloseTimeout: BUILD_TIMEOUT_MS,
+// run each batch once and let the writer retry individual model calls within their allowances
+const { writeDashboardParagraphsActivity: writeDashboardAiSummariesActivity } = proxyActivities<typeof activities>({
+	startToCloseTimeout: 30 * 60 * 1000,
 	retry: { maximumAttempts: 1 },
 })
 
@@ -57,7 +57,7 @@ const rebuildRequested = defineSignal<[string]>(DASHBOARD_REBUILD_SIGNAL)
 
 /**
  * Builds the snapshots of one Dashboard, or of every Dashboard with daily count rows in the window, then writes the
- * changed summaries' paragraphs and draws their share images.
+ * changed summaries' AI summaries and draws their share images.
  */
 export async function buildDashboardSnapshotsWorkflow({
 	lastDay,
@@ -76,7 +76,7 @@ export async function buildDashboardSnapshotsWorkflow({
 		changedSummaries.push(...(await buildDashboardSnapshotsActivity({ subjects: batchSubjects, lastDay })))
 	}
 
-	// the changed summaries' paragraphs and share images, then the daily count rows past the retention
+	// the changed summaries' AI summaries and share images, then the daily count rows past the retention
 	await finishChangedSummaries(changedSummaries, lastDay)
 	await deleteExpiredDailyCountsActivity(lastDay)
 }
@@ -93,7 +93,7 @@ async function rebuildDashboard(subject: DashboardSubject, lastDay: string): Pro
 	})
 
 	do {
-		// build, then write the paragraphs and draw the share images
+		// build, then write the AI summaries and draw the share images
 		isRebuildRequested = false
 		const changedSummaries = await buildDashboardSnapshotsActivity({ subjects: [subject], lastDay: rebuildLastDay })
 		await finishChangedSummaries(changedSummaries, rebuildLastDay)
@@ -105,11 +105,11 @@ async function rebuildDashboard(subject: DashboardSubject, lastDay: string): Pro
 	} while (isRebuildRequested)
 }
 
-// Write paragraphs and draw share images in batches. Log a failed batch so the others can finish.
+// Write AI summaries and draw share images in batches. Log a failed batch so the others can finish.
 async function finishChangedSummaries(changedSummaries: ChangedDashboardSummary[], lastDay: string): Promise<void> {
 	for (const batchSummaries of toChunks(changedSummaries, BATCH_SIZE)) {
-		await runBatchActivity("paragraph", () =>
-			writeDashboardParagraphsActivity({ changedSummaries: batchSummaries, lastDay }),
+		await runBatchActivity("AI summary", () =>
+			writeDashboardAiSummariesActivity({ changedSummaries: batchSummaries, lastDay }),
 		)
 		await runBatchActivity("share image", () => drawDashboardShareImagesActivity(batchSummaries))
 	}
@@ -142,7 +142,9 @@ export async function buildPlatformDashboardWorkflow({
 		startToCloseTimeout: BUILD_TIMEOUT_MS,
 		retry: { maximumAttempts: ATTEMPTS },
 	})
-	const { writePlatformDashboardParagraphActivity } = proxyActivities<typeof activities>({
+	const { writePlatformDashboardParagraphActivity: writePlatformDashboardAiSummaryActivity } = proxyActivities<
+		typeof activities
+	>({
 		startToCloseTimeout: BUILD_TIMEOUT_MS,
 		retry: { maximumAttempts: 1 },
 	})
@@ -162,7 +164,7 @@ export async function buildPlatformDashboardWorkflow({
 				if (!isScheduledBuild && requested) {
 					break
 				}
-				await runBatchActivity("platform Dashboard paragraph", () => writePlatformDashboardParagraphActivity(job))
+				await runBatchActivity("platform Dashboard AI summary", () => writePlatformDashboardAiSummaryActivity(job))
 			}
 		}
 		if (requested && workflowInfo().continueAsNewSuggested) {

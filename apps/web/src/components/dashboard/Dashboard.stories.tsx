@@ -1,5 +1,5 @@
 // a Dashboard page's body with the web's elements: the accordion of chart sections in four rows, the top ten with Carl's
-// paragraph in its card, the pie beside the word cloud, the trend, and the map, every section open
+// AI summary in its card, the pie beside the word cloud, the trend, and the map, every section open
 import { Dashboard } from "@carlnotes/core/components/Dashboard"
 import { DASHBOARD_CHART_TITLES, dashboardChartNames } from "@carlnotes/core/lib/dashboardCharts"
 import {
@@ -63,7 +63,7 @@ export const NoVisitorsYet: Story = {
 	args: {
 		initialDashboard: {
 			...STORY_TOPIC_DASHBOARD,
-			paragraph: null,
+			aiSummary: null,
 			series: { bars: [], slices: [], trends: {}, words: [], pins: [] },
 		},
 	},

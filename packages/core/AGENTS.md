@@ -19,7 +19,7 @@ the in-place section fixtures. Personal sources stay outside the fetched Source 
 
 - `components/` — portable React composition exported as `@carlnotes/core/components/<name>`. `cardElements.tsx`
   holds the `CardElements` type both card components extend. `Dashboard` is the body of all three Dashboard pages on
-  the web, in the mobile app, and in the MCP view: Carl's paragraph and five chart sections in four rows, each chart
+  the web, in the mobile app, and in the MCP view: Carl's AI summary and five chart sections in four rows, each chart
   drawn by the platform renderer an app supplies, opening on the default selection on every page, and opening
   `DashboardPointDetail` for a point, a pin, or a trend day. `RadioGroup` is a row of choices of which one is on, and
   `TeamDropdown` is the team dropdown over a user's own teams in alphabetical order. `AvatarHeader` is a page's person
@@ -719,7 +719,7 @@ viewer-specific page at a time and keeps correction drafts through failed saves.
 
 `TopicUpdatesListSkeleton` uses the loaded list heading, Carl’s note placeholder and the list rows. `TopicVideoDialogProvider` holds the current film or reel above page navigation and releases it on close or account change.
 
-`components/WordByWordText.tsx` reveals the words in a Topic updates recap or Dashboard paragraph. The web and mobile text adapters reserve the rest of the line and respect reduced motion.
+`components/WordByWordText.tsx` reveals the words in a Topic updates recap or Dashboard AI summary. The web and mobile text adapters reserve the rest of the line and respect reduced motion.
 
 `components/PodcastEpisodeByline.tsx` supplies the episode recording credit for the episode header and the active chapter in a reel.
 

@@ -41,7 +41,7 @@ export const profilePath = `/profiles/${USER_ID}`
 export const teamPath = "/teams/team-coffee-lab"
 function subjectFixture(path: string) {
 	const dashboard = path.includes("teamDashboard")
-		? { ...STORY_TOPIC_DASHBOARD, ...STORY_TEAM_DASHBOARD_HEADER, paragraph: null, series: null }
+		? { ...STORY_TOPIC_DASHBOARD, ...STORY_TEAM_DASHBOARD_HEADER, aiSummary: null, series: null }
 		: path.includes("podcastDashboard")
 			? STORY_PODCAST_DASHBOARD
 			: STORY_TOPIC_DASHBOARD

@@ -1,4 +1,4 @@
-// Build both public windows from the same fourteen days. Only the short paragraph inputs leave this activity.
+// Build both public windows from the same fourteen days. Only the short AI summary inputs leave this activity.
 import type { DashboardSeries } from "@carlnotes/contracts/dashboards"
 import {
 	type PlatformDashboardSelection,
@@ -8,6 +8,7 @@ import {
 	toPlatformDashboardWindowBounds,
 } from "@carlnotes/contracts/platformDashboard"
 import { type DbTransaction, db } from "@carlnotes/db"
+import { shouldWriteDashboardAiSummaries, toStoredDashboardAiSummaries } from "@carlnotes/db/dashboardSnapshotRows"
 import { lockPlatformDashboardSnapshots } from "@carlnotes/db/platformDashboardSnapshots"
 import { platformDashboardSnapshots as snapshots } from "@carlnotes/db/schema/dashboards"
 import { purgePlatformDashboardWindows } from "@carlnotes/pipeline/dashboardRebuild"
@@ -15,8 +16,8 @@ import {
 	loadPlatformDashboardPrompt,
 	type PlatformDashboardPrompt,
 	toPlatformDashboardFacts,
-	writePlatformDashboardParagraph,
-} from "@carlnotes/pipeline/platformDashboardParagraph"
+	writePlatformDashboardAiSummaries,
+} from "@carlnotes/pipeline/platformDashboardAiSummary"
 import { and, eq, isNull } from "drizzle-orm"
 import { type DashboardDailyCountRow, loadDailyPlayCountRows, loadDailyViewCountRows } from "./dashboardDailyCountRows"
 import { countRowGroups, toCountedItems, toPlayCount } from "./dashboardItemCounts"
@@ -24,11 +25,11 @@ import { toDashboardSeries } from "./dashboardSeries"
 import { toDashboardContentHash } from "./dashboardSnapshots"
 
 type PlatformDashboardRows = Record<PlatformDashboardSelection, DashboardDailyCountRow[]>
-type ParagraphJob = {
+type AiSummaryJob = {
 	window: PlatformDashboardWindow
 	day: string
 	generation: number
-	paragraphInputHash: string
+	aiSummaryInputHash: string
 	facts: ReturnType<typeof toPlatformDashboardFacts>
 	prompt: PlatformDashboardPrompt
 }
@@ -91,7 +92,7 @@ async function buildWindow(
 		summary,
 		series,
 		facts,
-		paragraphInputHash: toDashboardContentHash([promptHash, facts]),
+		aiSummaryInputHash: toDashboardContentHash([promptHash, facts]),
 		contentHash: toDashboardContentHash([day, summary, series]),
 	}
 }
@@ -112,19 +113,37 @@ function canPublish(before: LockedWindows, locked: LockedWindows, day: string, i
 	return isCurrent
 }
 
-// Keep the previous paragraph and skip the JSONB write when the public snapshot is identical.
+// include the day so yesterday's AI summary expires with its window
+function toPlatformDashboardAiSummaryReuseHashes(day: string, facts: AiSummaryJob["facts"]) {
+	return Object.fromEntries(
+		facts.charts.map((chart) => [chart.selection, toDashboardContentHash([day, facts.numbers, chart])]),
+	)
+}
+
+// Skip the JSONB write when the public snapshot and AI summary inputs are identical.
 async function saveChangedWindow(
 	transaction: DbTransaction,
 	prior: LockedWindows[number],
 	body: Omit<Awaited<ReturnType<typeof buildWindow>>, "facts">,
+	facts: AiSummaryJob["facts"],
 ): Promise<boolean> {
-	const sameInput = prior.paragraphInputHash === body.paragraphInputHash
-	if (prior.contentHash === body.contentHash && sameInput) {
+	const hasSameAiSummaryInput = prior.aiSummaryInputHash === body.aiSummaryInputHash
+	if (prior.contentHash === body.contentHash && hasSameAiSummaryInput) {
 		return false
 	}
 	await transaction
 		.update(snapshots)
-		.set({ ...body, ...(sameInput ? {} : { paragraph: null }) })
+		.set({
+			...body,
+			...(hasSameAiSummaryInput
+				? {}
+				: {
+						aiSummary: toStoredDashboardAiSummaries(
+							prior.aiSummary,
+							toPlatformDashboardAiSummaryReuseHashes(body.day, facts),
+						),
+					}),
+		})
 		.where(eq(snapshots.window, body.window))
 	return true
 }
@@ -134,7 +153,7 @@ export async function buildPlatformDashboardActivity(
 	day: string,
 	isScheduledBuild = false,
 	scheduledPrompt?: PlatformDashboardPrompt,
-): Promise<ParagraphJob[]> {
+): Promise<AiSummaryJob[]> {
 	const before = await db.transaction(lockPlatformDashboardSnapshots)
 	const options = {
 		subject: "platform" as const,
@@ -163,30 +182,31 @@ export async function buildPlatformDashboardActivity(
 		if (!canPublish(before, locked, day, isScheduledBuild)) {
 			return []
 		}
-		const pending: ParagraphJob[] = []
+		const pendingAiSummaryJobs: AiSummaryJob[] = []
 		for (const { facts, ...body } of windows) {
 			const prior = locked.find((row) => row.window === body.window)
 			if (!prior) {
 				throw new Error("Missing locked platform Dashboard window")
 			}
-			if (await saveChangedWindow(transaction, prior, body)) {
+			if (await saveChangedWindow(transaction, prior, body, facts)) {
 				changedWindows.push(body.window)
 			}
 
-			// skip the writer when this edition already has a note for the same facts
-			const shouldWriteParagraph = !prior.hasParagraph || prior.paragraphInputHash !== body.paragraphInputHash
-			if (shouldWriteParagraph && Object.values(body.summary).some((count) => count > 0)) {
-				pending.push({
+			// skip a complete set of AI summaries for unchanged facts
+			const shouldWriteAiSummary =
+				shouldWriteDashboardAiSummaries(prior.aiSummary) || prior.aiSummaryInputHash !== body.aiSummaryInputHash
+			if (shouldWriteAiSummary && Object.values(body.summary).some((count) => count > 0)) {
+				pendingAiSummaryJobs.push({
 					window: body.window,
 					day,
 					generation: prior.generation,
-					paragraphInputHash: body.paragraphInputHash,
+					aiSummaryInputHash: body.aiSummaryInputHash,
 					facts,
 					prompt,
 				})
 			}
 		}
-		return pending
+		return pendingAiSummaryJobs
 	})
 	if (changedWindows.length) {
 		await purgePlatformDashboardWindows(changedWindows)
@@ -194,10 +214,10 @@ export async function buildPlatformDashboardActivity(
 	return jobs
 }
 
-/** Attaches a missing note only to the public edition whose numbers it describes. */
-export async function writePlatformDashboardParagraphActivity(job: ParagraphJob) {
-	// leave jobs with the previous sentence list for a rebuild with structured facts
-	if (Array.isArray(job.facts)) {
+/** Saves the AI summaries only if the public snapshot still matches the model inputs. */
+export async function writePlatformDashboardAiSummaryActivity(job: AiSummaryJob) {
+	// skip queued jobs that lack facts for each selection
+	if (!job.aiSummaryInputHash || !job.facts.charts) {
 		return
 	}
 
@@ -206,20 +226,39 @@ export async function writePlatformDashboardParagraphActivity(job: ParagraphJob)
 		eq(snapshots.window, job.window),
 		eq(snapshots.day, job.day),
 		eq(snapshots.generation, job.generation),
-		eq(snapshots.paragraphInputHash, job.paragraphInputHash),
-		isNull(snapshots.paragraph),
+		eq(snapshots.aiSummaryInputHash, job.aiSummaryInputHash),
 	)
-	const [matchingEdition] = await db.select({ window: snapshots.window }).from(snapshots).where(where)
-	if (!matchingEdition) {
+	const [matchingEdition] = await db
+		.select({ window: snapshots.window, aiSummary: snapshots.aiSummary })
+		.from(snapshots)
+		.where(where)
+	if (!matchingEdition || !shouldWriteDashboardAiSummaries(matchingEdition.aiSummary)) {
 		return
 	}
 
 	// write the shared public edition on the platform key
-	const paragraph = await writePlatformDashboardParagraph(job.window, job.facts, job.prompt)
-	if (!paragraph) {
+	const generatedAiSummaries = await writePlatformDashboardAiSummaries(job.window, job.facts, job.prompt)
+	if (!generatedAiSummaries) {
 		return
 	}
-	const attached = await db.update(snapshots).set({ paragraph }).where(where).returning({ window: snapshots.window })
+	const attached = await db
+		.update(snapshots)
+		.set({
+			aiSummary: toStoredDashboardAiSummaries(
+				matchingEdition.aiSummary,
+				toPlatformDashboardAiSummaryReuseHashes(job.day, job.facts),
+				generatedAiSummaries,
+			),
+		})
+		.where(
+			and(
+				where,
+				matchingEdition.aiSummary == null
+					? isNull(snapshots.aiSummary)
+					: eq(snapshots.aiSummary, matchingEdition.aiSummary),
+			),
+		)
+		.returning({ window: snapshots.window })
 	if (attached.length) {
 		await purgePlatformDashboardWindows([job.window])
 	}

@@ -410,7 +410,7 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   much a user or visitor may read of a Dashboard, where the owner of Topic and Podcast Dashboards and a team's active
   members read the full snapshot, anyone else a team's page opens for reads its summary alone, and everyone else reads
   the public one, and `loadDashboard`, the snapshot at that access), and `dashboardPageHead.ts` (a Dashboard page's head
-  from the public snapshot alone, with Carl's paragraph or the summary as its description and the share image as its
+  from the public snapshot alone, with Carl's AI summary or the summary as its description and the share image as its
   card).
 - `chat/roomStream.ts` fans a stored chat message out across replicas over Redis pub/sub through `@carlnotes/db/redis`.
   It delivers to its own instance's subscribers first, publishes a payload that names the instance, and skips the echo
@@ -448,7 +448,7 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   search rate limit), `scanTools.ts` (`start_scan`, `read_scan_status`, and `stop_scan`), `scanResults.ts` (a Scan's
   status as those tools return it), `dashboardTool.ts` (`read_dashboard`, a person's Topic or Podcast Dashboard or a
   team's Team Dashboard under the page's access rules, defaulting to the caller or the caller's first team, with the
-  summary, Carl's fenced paragraph, the day, and the page url, and the read for the dashboard MCP view),
+  summary, Carl's fenced AI summary, the day, and the page url, and the read for the dashboard MCP view),
   `inspectionTools.ts` (registered last: `create_inspection`, `read_inspection_findings`,
   `read_inspection_report_card` from `inspectionReportCardTool.ts`, `read_fix_prompt`, `mark_inspection_finding_fixed`,
   and `dismiss_inspection_finding`, each through the function its inspection route calls, with no MCP view, and a findings page of whole findings in its own item shape within the result limit),
@@ -985,7 +985,7 @@ The signed-in home, profile and Team each expose a `topic-updates` route. In `ne
 
 The profile and Team note at `GET /api/topic-updates/recap` reads the visible first page of the selected window before reusing a note for its reader and subjects.
 
-`dashboard/platformDashboardRoute.ts` serves `/api/platform-dashboard/:window/page` and `/api/platform-dashboard/:window/:selection`. Both read the public snapshot for Week or Day. The page read returns the paragraph, head, and Topics series together. `edgeCache.ts` tags both public paths and their reads by window.
+`dashboard/platformDashboardRoute.ts` serves `/api/platform-dashboard/:window/page` and `/api/platform-dashboard/:window/:selection`. Both read the public snapshot for Week or Day. The page read returns the AI summary, head, and Topics series together. `edgeCache.ts` tags both public paths and their reads by window.
 `team/userTeams.ts` creates the default Team for a new account.
 
 `inspection/checkInspectionTopic.ts` checks repository access, size, and budget for both preview and creation.

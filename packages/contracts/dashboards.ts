@@ -6,7 +6,7 @@ import { profileIdentity } from "./profiles"
 import { toProfilePath, toTeamPath } from "./seo"
 import { teamIdentity } from "./teamIdentity"
 import { toAlphabeticalTeams } from "./teams"
-import { toOneLineText } from "./text"
+import { toCountLabel, toOneLineText } from "./text"
 import type { ViewerCountPage } from "./viewerCounts"
 
 export const dashboardKinds = ["topicDashboard", "podcastDashboard", "teamDashboard"] as const
@@ -25,6 +25,9 @@ export type DashboardPlayFormat = (typeof dashboardPlayFormats)[number]
 
 // a chart's selection: an item kind on Topic and Team Dashboard, a play format on Podcast Dashboard
 export type DashboardChartSelection = ViewItemKind | DashboardPlayFormat
+
+// Carl's AI summaries at one access level, keyed by the selection they describe
+export type DashboardAiSummaries = Partial<Record<DashboardChartSelection, string>>
 
 // the selection one snapshot holds: a chart's selection, or the summary every page shows
 export type DashboardSelection = DashboardChartSelection | "summary"
@@ -85,8 +88,8 @@ export const PERSONAL_DASHBOARD_KINDS = ["topicDashboard", "podcastDashboard"] a
 // what the user or visitor may read of a Dashboard: the full snapshot, the public snapshot, or a team's summary alone
 export type DashboardReadAccess = DashboardAccessLevel | "summaryOnly"
 
-// the most characters Carl's paragraph above the charts holds
-export const DASHBOARD_PARAGRAPH_MAX_CHARS = 480
+// the most characters Carl's AI summary above the charts holds
+export const DASHBOARD_AI_SUMMARY_MAX_CHARS = 480
 
 // where a view or a play came from, as Cloudflare reported it: a two-letter country code, the region and city names,
 // the postal code and metro code, and the decimal coordinates exactly as sent. a view with no known country has no
@@ -116,10 +119,42 @@ const dashboardBar = z.object({ ...dashboardItemFields, ...dashboardCountFields 
 export type DashboardBar = z.infer<typeof dashboardBar>
 
 /** Returns the readable title of a counted chart item that fits in Carl's note. */
-export function toDashboardParagraphTitle(bar: DashboardBar): string | null {
+export function toDashboardAiSummaryTitle(bar: DashboardBar): string | null {
 	// keep the same title limit in the prompt and the public fallback
 	const title = toOneLineText(bar.title)
 	return bar.count > 0 && title && title.length <= 120 ? title : null
+}
+
+// the selection labels shared by the chart controls and their fallback text
+export const DASHBOARD_SELECTION_LABELS: Record<DashboardChartSelection, string> = {
+	topic: "Topics",
+	finding: "Findings",
+	topicPost: "Posts",
+	video: "Films",
+	audio: "Podcast episodes",
+	both: "Both",
+}
+
+/** Describes the selected ranking until Carl's note is available. */
+export function toDashboardFallback(
+	selection: DashboardChartSelection,
+	leader?: DashboardBar,
+	period = "Over the last year",
+): string {
+	// use the selected category's unit even when its ranking is empty
+	const category =
+		selection === "both" ? "podcast episodes and films" : DASHBOARD_SELECTION_LABELS[selection].toLowerCase()
+	const metric = toDashboardPlayFormat(selection) ? "play" : "visitor"
+	if (!leader || leader.count <= 0) {
+		return `${period}, there were no ${metric}s for ${category}.`
+	}
+
+	// omit a title that exceeds the same length limit as the prompt
+	const title = toDashboardAiSummaryTitle(leader)
+	const count = toCountLabel(leader.count, metric)
+	return title
+		? `${period}, “${title}” topped the list of ${category} with ${count}.`
+		: `${period}, the highest count among ${category} was ${count}.`
 }
 
 // one pie slice or trend line: an item, or Other with no path for the findings past the top ten
@@ -244,14 +279,21 @@ export function toDashboardReadAccess(dashboardKind: DashboardKind, hasFullAcces
 	return dashboardKind === "teamDashboard" ? "summaryOnly" : "public"
 }
 
-// what the dashboard route returns: whose Dashboard it is, the summary strip, Carl's paragraph, the share image, the
-// last completed day the snapshot counts, and one selection's series. a team's non-member gets no paragraph and no
+// A cached response from before the rollout can lack these fields. Keep chart copy separate from Carl's text.
+export const dashboardAiSummaryFields = {
+	aiSummary: z.string().nullable().default(null),
+	chartSummary: z.string().optional(),
+	isAiSummaryPending: z.boolean().optional(),
+}
+
+// what the dashboard route returns: whose Dashboard it is, the summary strip, Carl's AI summary, the share image, the
+// last completed day the snapshot counts, and one selection's series. a team's non-member gets no AI summary and no
 // series
 export const dashboardResponse = z.object({
 	subject: dashboardSubjectIdentity,
 	day: z.string().nullable(),
 	summary: dashboardSummary,
-	paragraph: z.string().nullable(),
+	...dashboardAiSummaryFields,
 	imageUrl: z.string().nullable(),
 	series: dashboardSeries.nullable(),
 })

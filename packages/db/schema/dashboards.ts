@@ -9,7 +9,7 @@ import { date, integer, jsonb, pgTable, primaryKey, text, uniqueIndex } from "dr
 import { dashboardAccessLevel, dashboardKind, primaryId, timestamps } from "./columns"
 
 // one Dashboard's data for one selection and one access level. the summary selection holds the strip, Carl's
-// paragraph, and the share image, and every other selection, an item kind or a format, holds every chart's series
+// AI summary, and the share image, and every other selection, an item kind or a format, holds every chart's series
 export const dashboardSnapshots = pgTable(
 	"dashboard_snapshots",
 	{
@@ -24,8 +24,8 @@ export const dashboardSnapshots = pgTable(
 		day: date("day").notNull(),
 		body: jsonb("body").notNull(),
 		contentHash: text("content_hash").notNull(),
-		// a summary's paragraph from Carl and its share image's object key, null until written or for other selections
-		paragraph: text("paragraph"),
+		// Carl's AI summaries by selection, or plain text for the default selection
+		aiSummary: text("paragraph"),
 		imageKey: text("image_key"),
 		// created and updated timestamps
 		...timestamps(),
@@ -49,8 +49,9 @@ export const platformDashboardSnapshots = pgTable("platform_dashboard_snapshots"
 	contentHash: text("content_hash"),
 	summary: jsonb("summary").$type<PlatformDashboardSummary>(),
 	series: jsonb("series").$type<Record<PlatformDashboardSelection, DashboardSeries>>(),
-	paragraphInputHash: text("paragraph_input_hash"),
-	paragraph: text("paragraph"),
+	// the same AI summary format as a subject Dashboard
+	aiSummaryInputHash: text("paragraph_input_hash"),
+	aiSummary: text("paragraph"),
 })
 
 // A withdrawal advances the generation even when the subject has no snapshots yet.

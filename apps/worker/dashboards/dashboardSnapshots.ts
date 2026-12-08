@@ -1,5 +1,5 @@
 // one Dashboard's nightly snapshots: every selection's series and the summary, at the public level and, if it differs,
-// the full level, written with a content hash so an unchanged snapshot keeps its paragraph and share image
+// the full level, written with a content hash so an unchanged snapshot keeps its AI summary and share image
 
 import {
 	DASHBOARD_WINDOW_DAYS,
@@ -7,19 +7,23 @@ import {
 	type DashboardSelection,
 	type DashboardSeries,
 	type DashboardSubject,
-	toDefaultDashboardSelection,
+	type DashboardSummary,
+	dashboardPlayFormats,
 	viewItemKinds,
 } from "@carlnotes/contracts/dashboards"
 import { podcastEpisodeFormats } from "@carlnotes/contracts/podcast"
 import { db } from "@carlnotes/db"
 import {
 	lockDashboardSnapshots,
+	pickDashboardSnapshotRow,
 	readDashboardSnapshotGeneration,
+	shouldWriteDashboardAiSummaries,
 	toDashboardSnapshotFilter,
+	toStoredDashboardAiSummaries,
 } from "@carlnotes/db/dashboardSnapshotRows"
 import { dashboardSnapshots } from "@carlnotes/db/schema/dashboards"
-import { toDashboardParagraphLines } from "@carlnotes/pipeline/dashboardParagraph"
-import { inArray, sql } from "drizzle-orm"
+import { toDashboardAiSummaryLines } from "@carlnotes/pipeline/dashboardAiSummary"
+import { inArray } from "drizzle-orm"
 import { type DashboardDailyCountRow, loadDailyPlayCountRows, loadDailyViewCountRows } from "./dashboardDailyCountRows"
 import { type CountedItem, toCountedItems } from "./dashboardItemCounts"
 import { toDashboardSeries, toRangeFirstDay } from "./dashboardSeries"
@@ -31,11 +35,12 @@ type BuiltSnapshot = {
 	accessLevel: DashboardAccessLevel
 	body: unknown
 	contentHash?: string
+	aiSummaryReuseHashes?: ReturnType<typeof toDashboardAiSummaryReuseHashes>
 }
 
 /**
  * Builds and writes one Dashboard's snapshots for the window ending on the last completed day, deletes any snapshot
- * it no longer builds, and returns the access levels that need a fresh paragraph. A build whose
+ * it no longer builds, and returns the access levels that need a fresh AI summary. A build whose
  * snapshots were deleted while it loaded writes nothing and returns none.
  */
 export async function buildDashboardSnapshots(
@@ -82,21 +87,17 @@ export async function buildDashboardSnapshots(
 	if (!summaries) {
 		throw new Error(`the ${subject.dashboardKind} ${subject.subjectId} viewer count failed`)
 	}
-	// A changed title or place invalidates the paragraph even if the summary counts still match.
-	const defaultSeries = builtSnapshots.filter(
-		({ selection }) => selection === toDefaultDashboardSelection(subject.dashboardKind),
-	)
+	// include ranked titles and places even when the summary counts match
 	const toSummarySnapshot = (accessLevel: DashboardAccessLevel) => {
-		const series =
-			defaultSeries.find((row) => row.accessLevel === accessLevel) ??
-			defaultSeries.find((row) => row.accessLevel === "public")
+		// hash the facts visible at this access level
 		const summary = summaries[accessLevel]
-		const facts = toDashboardParagraphLines({ summary, series: (series?.body as DashboardSeries | undefined) ?? null })
+		const facts = toDashboardAiSummaryCharts(summary, builtSnapshots, accessLevel)
 		return {
 			selection: "summary" as const,
 			accessLevel,
 			body: summary,
 			contentHash: toDashboardContentHash([summary, facts]),
+			aiSummaryReuseHashes: toDashboardAiSummaryReuseHashes(facts),
 		}
 	}
 	const publicSummary = toSummarySnapshot("public")
@@ -106,6 +107,20 @@ export async function buildDashboardSnapshots(
 		builtSnapshots.push(fullSummary)
 	}
 	return writeDashboardSnapshots({ subject, lastDay, builtSnapshots, snapshotGeneration })
+}
+
+/** Returns the visible facts for each selection at the requested access level. */
+export function toDashboardAiSummaryCharts(
+	summary: DashboardSummary,
+	rows: { selection: string; accessLevel: DashboardAccessLevel; body: unknown }[],
+	accessLevel: DashboardAccessLevel,
+): ReturnType<typeof toDashboardAiSummaryLines>[] {
+	// use the same selection order for hashing and writing
+	const selections = summary.dashboardKind === "podcastDashboard" ? dashboardPlayFormats : viewItemKinds
+	return selections.map((selection) => {
+		const row = pickDashboardSnapshotRow(rows, selection, accessLevel)
+		return toDashboardAiSummaryLines({ summary, selection, series: (row?.body as DashboardSeries | undefined) ?? null })
+	})
 }
 
 // one selection's counted items and the last completed day
@@ -171,10 +186,11 @@ async function writeDashboardSnapshots({
 				accessLevel: dashboardSnapshots.accessLevel,
 				contentHash: dashboardSnapshots.contentHash,
 				day: dashboardSnapshots.day,
-				hasParagraph: sql<boolean>`${dashboardSnapshots.paragraph} is not null`,
+				aiSummary: dashboardSnapshots.aiSummary,
 			})
 			.from(dashboardSnapshots)
 			.where(toDashboardSnapshotFilter(subject))
+			.for("update")
 		if (savedSnapshots.some(({ day }) => day > lastDay)) {
 			return []
 		}
@@ -186,8 +202,8 @@ async function writeDashboardSnapshots({
 			lastDay,
 		})
 
-		// write each changed snapshot over the saved one. an unchanged snapshot keeps its body, paragraph, and share image
-		for (const { selection, accessLevel, body, contentHash } of changedSnapshots) {
+		// write each changed snapshot over the saved one. an unchanged snapshot keeps its body, AI summary, and share image
+		for (const { selection, accessLevel, body, contentHash, aiSummary } of changedSnapshots) {
 			await transaction
 				.insert(dashboardSnapshots)
 				.values({ ...subject, selection, accessLevel, day: lastDay, body, contentHash })
@@ -198,7 +214,7 @@ async function writeDashboardSnapshots({
 						dashboardSnapshots.selection,
 						dashboardSnapshots.accessLevel,
 					],
-					set: { day: lastDay, body, contentHash, ...(selection === "summary" ? { paragraph: null } : {}) },
+					set: { day: lastDay, body, contentHash, ...(selection === "summary" ? { aiSummary } : {}) },
 				})
 		}
 
@@ -219,24 +235,28 @@ async function writeDashboardSnapshots({
 	})
 }
 
+/** Reuse an AI summary only while every fact the writer could quote still matches. */
+export function toDashboardAiSummaryReuseHashes(charts: ReturnType<typeof toDashboardAiSummaryCharts>) {
+	return Object.fromEntries(charts.map((chart) => [chart.selection, toDashboardContentHash(chart)]))
+}
+
+/** Returns a stable hash of the serialized snapshot or AI summary inputs. */
 export function toDashboardContentHash(value: unknown): string {
 	return new Bun.CryptoHasher("sha256").update(JSON.stringify(value)).digest("hex")
 }
 
-// a saved snapshot and whether it already has a paragraph
+// a saved snapshot and whether it already has an AI summary
 type SavedSnapshot = Pick<
 	typeof dashboardSnapshots.$inferSelect,
-	"id" | "selection" | "accessLevel" | "contentHash" | "day"
-> & {
-	hasParagraph: boolean
-}
+	"id" | "selection" | "accessLevel" | "contentHash" | "day" | "aiSummary"
+>
 
 // the built snapshots, the subject's saved snapshots, and the last completed day
 type ToSnapshotChangesOptions = { builtSnapshots: BuiltSnapshot[]; savedSnapshots: SavedSnapshot[]; lastDay: string }
 
-// the snapshot writes, day moves and deletes, plus the summary levels that need a paragraph
+// the snapshot writes, day moves and deletes, plus the summary levels that need an AI summary
 type SnapshotChanges = {
-	changedSnapshots: (BuiltSnapshot & { contentHash: string })[]
+	changedSnapshots: (BuiltSnapshot & { contentHash: string; aiSummary: string | null })[]
 	movedSnapshotIds: string[]
 	staleSnapshotIds: string[]
 	summaryLevelsToRefresh: DashboardAccessLevel[]
@@ -263,15 +283,19 @@ function toSnapshotChanges({ builtSnapshots, savedSnapshots, lastDay }: ToSnapsh
 		// a changed snapshot is written, and an unchanged one moves to the last day if it counts an earlier one
 		const hasSameContent = savedSnapshot?.contentHash === contentHash
 		if (!hasSameContent) {
-			snapshotChanges.changedSnapshots.push({ ...builtSnapshot, contentHash })
+			// check only the saved AI summary at the same access level
+			const aiSummary = builtSnapshot.aiSummaryReuseHashes
+				? toStoredDashboardAiSummaries(savedSnapshot?.aiSummary, builtSnapshot.aiSummaryReuseHashes)
+				: null
+			snapshotChanges.changedSnapshots.push({ ...builtSnapshot, contentHash, aiSummary })
 		} else if (savedSnapshot.day !== lastDay) {
 			snapshotChanges.movedSnapshotIds.push(savedSnapshot.id)
 		}
 
-		// the daily window and same-day changes can each call for a new paragraph
+		// the daily window and same-day changes can each call for a new AI summary
 		if (
 			builtSnapshot.selection === "summary" &&
-			(!hasSameContent || !savedSnapshot.hasParagraph || savedSnapshot.day < lastDay)
+			(!hasSameContent || shouldWriteDashboardAiSummaries(savedSnapshot.aiSummary) || savedSnapshot.day < lastDay)
 		) {
 			snapshotChanges.summaryLevelsToRefresh.push(builtSnapshot.accessLevel)
 		}

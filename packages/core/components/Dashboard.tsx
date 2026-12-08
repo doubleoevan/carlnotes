@@ -1,5 +1,5 @@
 // the body of a Topic, Podcast, or Team Dashboard page: five chart sections in four rows, the bar chart with Carl's
-// paragraph in its card, the pie beside the word cloud, the trend, and the map. each page opens on the default choices, and each app
+// AI summary in its card, the pie beside the word cloud, the trend, and the map. each page opens on the default choices, and each app
 // supplies its sections, controls, and chart renderers
 import type { AnalyticsEventProperties, VisitAnalyticsEvent } from "@carlnotes/contracts/analyticsEvents"
 import {
@@ -9,6 +9,7 @@ import {
 	type DashboardResponse,
 	type DashboardSeries,
 	DEFAULT_DASHBOARD_RANGE_DAYS,
+	toDashboardFallback,
 	toDashboardPlayFormat,
 	toDashboardReadAccess,
 	toDefaultDashboardSelection,
@@ -31,23 +32,23 @@ import {
 import { RadioGroup, type RadioGroupElements } from "./RadioGroup"
 
 // each app's elements: the chart renderers, the accordion of rows and the two-column row, one section with its title,
-// the chart's card, the empty and loading cards with the chart's controls at their top right and Carl's paragraph under
-// them if the card has it, the paragraph and its placeholder, the select, the radio group, and a sheet for a tapped point if the app has one
+// the chart's card, the empty and loading cards with the chart's controls at their top right and Carl's AI summary under
+// them if the card has it, the AI summary and its placeholder, the select, the radio group, and a sheet for a tapped point if the app has one
 export type DashboardElements = DashboardChartRenderers & {
 	Rows: ComponentType<{ children: ReactNode }>
 	PairRow: ComponentType<{ children: ReactNode }>
 	Section: ComponentType<{ value: DashboardChartName; title: string; titleEmoji?: string; children: ReactNode }>
-	Card: ComponentType<{ controls: ReactNode; paragraph?: ReactNode; children: ReactNode }>
-	EmptyCard: ComponentType<{ controls: ReactNode; paragraph?: ReactNode; height: number; children: string }>
+	Card: ComponentType<{ controls: ReactNode; aiSummary?: ReactNode; children: ReactNode }>
+	EmptyCard: ComponentType<{ controls: ReactNode; aiSummary?: ReactNode; height: number; children: string }>
 	LoadingCard: ComponentType<{
 		chartName: DashboardChartName
 		isSingleDay?: boolean
 		controls: ReactNode
-		paragraph?: ReactNode
+		aiSummary?: ReactNode
 	}>
 	UpdatesTitle: ComponentType<{ children: string }>
-	Paragraph: ComponentType<{ children: string }>
-	ParagraphShape: ComponentType
+	AiSummary: ComponentType<{ children: string }>
+	AiSummaryShape: ComponentType
 	Select: ComponentType<DashboardSelectProps>
 	RadioGroup: RadioGroupElements
 	PointDetail?: ComponentType<{
@@ -79,7 +80,7 @@ export type DashboardProps = {
 type FocusedPoint = { point: DashboardPoint; playFormat: DashboardPlayFormat | null }
 
 /**
- * Shows a Dashboard page's body: the five chart sections, with Carl's paragraph in the bar chart's card, every one open. A team's non-member sees
+ * Shows a Dashboard page's body: the five chart sections, with Carl's AI summary in the bar chart's card, every one open. A team's non-member sees
  * no charts. Each page starts on the default choices, so opening another page resets them.
  */
 export function Dashboard(props: DashboardProps) {
@@ -89,8 +90,7 @@ export function Dashboard(props: DashboardProps) {
 // the page's body
 function DashboardBody(props: DashboardProps) {
 	// the page's props, and the default selection every chart starts on
-	const { dashboardKind, subjectId, hasFullAccess, isOwner, initialDashboard } = props
-	const { isInitialDashboardFull } = props
+	const { dashboardKind, subjectId, hasFullAccess, isOwner } = props
 	const { captureVisitEvent, onItemPress, elements } = props
 	const defaultSelection = toDefaultDashboardSelection(dashboardKind)
 
@@ -108,16 +108,6 @@ function DashboardBody(props: DashboardProps) {
 		captureVisitEvent("social_dashboard_view", { dashboardKind, subjectId, isOwner })
 	}, [captureVisitEvent, dashboardKind, subjectId, isOwner])
 
-	// the paragraph, from the default selection's read
-	const { dashboard, isLoading: isParagraphLoading } = useDashboardSnapshot({
-		dashboardKind,
-		subjectId,
-		selection: defaultSelection,
-		hasFullAccess,
-		initialDashboard,
-		isInitialDashboardFull,
-	})
-
 	// change one chart's choice and send its event
 	const handleSelectionChange = (chartName: DashboardChartName, selection: DashboardChartSelection): void => {
 		setSelections((currentSelections) => ({ ...currentSelections, [chartName]: selection }))
@@ -132,19 +122,12 @@ function DashboardBody(props: DashboardProps) {
 		captureVisitEvent("social_dashboard_range_change", { ...eventProperties, chart: "trend", rangeDays: nextRangeDays })
 	}
 
-	// one chart's section, with what it shares with the others, and Carl's paragraph in the bar chart's card, or its
-	// placeholder while it loads
-	const { Rows, PairRow, Paragraph, ParagraphShape, PointDetail } = elements
-	const paragraph = isParagraphLoading ? (
-		<ParagraphShape />
-	) : (
-		dashboard?.paragraph && <Paragraph>{dashboard.paragraph}</Paragraph>
-	)
+	// read each chart's selected series independently
+	const { Rows, PairRow, PointDetail } = elements
 	const renderSection = (chartName: DashboardChartName): ReactNode => (
 		<DashboardChartSection
 			key={chartName}
 			chartName={chartName}
-			paragraph={chartName === "bar" ? paragraph : undefined}
 			selection={selections[chartName] ?? defaultSelection}
 			rangeDays={rangeDays}
 			dashboardProps={props}
@@ -180,11 +163,10 @@ function DashboardBody(props: DashboardProps) {
 	)
 }
 
-// one chart's section: its choice, the trend's range, Carl's paragraph if its card has it, the Dashboard's props, and
+// one chart's section: its choice, the trend's range, Carl's AI summary if its card has it, the Dashboard's props, and
 // what its controls and points do
 type DashboardChartSectionProps = {
 	chartName: DashboardChartName
-	paragraph?: ReactNode
 	selection: DashboardChartSelection
 	rangeDays: string
 	dashboardProps: DashboardProps
@@ -196,7 +178,6 @@ type DashboardChartSectionProps = {
 // a chart's section: its title over its chart's card with the controls, which reads the chart's own selection
 function DashboardChartSection({
 	chartName,
-	paragraph,
 	selection,
 	rangeDays,
 	dashboardProps,
@@ -206,11 +187,12 @@ function DashboardChartSection({
 }: DashboardChartSectionProps) {
 	// the Dashboard's props and the app's elements
 	const { dashboardKind, subjectId, hasFullAccess, initialDashboard, isInitialDashboardFull, elements } = dashboardProps
-	const { Section, Select, LoadingCard, UpdatesTitle } = elements
+	const { Section, Select, LoadingCard, UpdatesTitle, AiSummary, AiSummaryShape } = elements
 
 	// the selection's snapshot, starting from the server's read if it is the default selection
 	const isDefaultSelection = selection === toDefaultDashboardSelection(dashboardKind)
 	const { dashboard, isLoading, hasFailed } = useDashboardSnapshot({
+		shouldRefreshAiSummary: chartName === "bar",
 		dashboardKind,
 		subjectId,
 		selection,
@@ -218,6 +200,22 @@ function DashboardChartSection({
 		initialDashboard: isDefaultSelection ? initialDashboard : null,
 		isInitialDashboardFull,
 	})
+
+	// show the AI summary only with its own ranking
+	let aiSummary: ReactNode
+	if (chartName === "bar" && !hasFailed) {
+		aiSummary = isLoading ? (
+			<AiSummaryShape />
+		) : (
+			dashboard && (
+				<AiSummary>
+					{dashboard.aiSummary?.trim() ||
+						dashboard.chartSummary ||
+						toDashboardFallback(selection, dashboard.series?.bars[0])}
+				</AiSummary>
+			)
+		)
+	}
 
 	// a podcast chart's format radio group, another chart's item kind select, and the trend's range select after it
 	const choiceLabel = `${DASHBOARD_CHART_TITLES[chartName]} ${dashboardKind === "podcastDashboard" ? "format" : "items"}`
@@ -256,7 +254,7 @@ function DashboardChartSection({
 			titleEmoji={DASHBOARD_CHART_TITLE_EMOJIS[chartName]}
 		>
 			{isLoading ? (
-				<LoadingCard chartName={chartName} controls={controls} paragraph={paragraph} />
+				<LoadingCard chartName={chartName} controls={controls} aiSummary={aiSummary} />
 			) : (
 				<DashboardChart
 					key={selection}
@@ -266,7 +264,7 @@ function DashboardChartSection({
 					rangeDays={rangeDays}
 					playFormat={toDashboardPlayFormat(selection)}
 					controls={controls}
-					paragraph={paragraph}
+					aiSummary={aiSummary}
 					dashboardProps={dashboardProps}
 					emptyText={dashboardKind === "podcastDashboard" ? "No plays yet." : "No visitors yet."}
 					onPointFocus={onPointFocus}
@@ -277,7 +275,7 @@ function DashboardChartSection({
 }
 
 // one chart's series, whether its read failed, the trend's range, the format a podcast chart counts, its card's
-// controls and Carl's paragraph if the card has it, and what its points do
+// controls and Carl's AI summary if the card has it, and what its points do
 type DashboardChartProps = {
 	chartName: DashboardChartName
 	series: DashboardSeries | null
@@ -285,7 +283,7 @@ type DashboardChartProps = {
 	rangeDays: string
 	playFormat: DashboardPlayFormat | null
 	controls: ReactNode
-	paragraph?: ReactNode
+	aiSummary?: ReactNode
 	emptyText: string
 	rankedLinks?: ReactNode
 	showPointMarkers?: boolean
@@ -305,7 +303,7 @@ export function DashboardChart({
 	rangeDays,
 	playFormat,
 	controls,
-	paragraph,
+	aiSummary,
 	dashboardProps,
 	onPointFocus,
 }: DashboardChartProps) {
@@ -316,7 +314,7 @@ export function DashboardChart({
 	if (hasFailed) {
 		const height = chartName === "map" ? DASHBOARD_CHART_PLACEHOLDER_HEIGHT : DASHBOARD_CHART_HEIGHTS[chartName]
 		return (
-			<EmptyCard controls={controls} paragraph={paragraph} height={height}>
+			<EmptyCard controls={controls} aiSummary={aiSummary} height={height}>
 				Could not load this chart.
 			</EmptyCard>
 		)
@@ -333,7 +331,7 @@ export function DashboardChart({
 	// the map always draws, and the other charts show the empty card with no counts
 	if (chartName !== "map" && (!series || isChartEmpty(chartName, series, rangeDays))) {
 		return (
-			<EmptyCard controls={controls} paragraph={paragraph} height={DASHBOARD_CHART_HEIGHTS[chartName]}>
+			<EmptyCard controls={controls} aiSummary={aiSummary} height={DASHBOARD_CHART_HEIGHTS[chartName]}>
 				{emptyText}
 			</EmptyCard>
 		)
@@ -349,7 +347,7 @@ export function DashboardChart({
 		map: <PlaceMap data={series?.pins ?? []} {...chartProps} />,
 	}
 	return (
-		<Card controls={controls} paragraph={paragraph}>
+		<Card controls={controls} aiSummary={aiSummary}>
 			{charts[chartName]}
 		</Card>
 	)

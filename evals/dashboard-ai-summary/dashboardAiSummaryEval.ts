@@ -1,15 +1,15 @@
-// the promptfoo eval of Carl's dashboard paragraph, which makes real model calls.
-// run the eval with: bun run eval:dashboard-paragraph
+// the promptfoo eval of Carl's dashboard AI summary, which makes real model calls.
+// run the eval with: bun run eval:dashboard-ai-summary
 
-import { DASHBOARD_PARAGRAPH_MAX_CHARS } from "@carlnotes/contracts/dashboards"
+import { DASHBOARD_AI_SUMMARY_MAX_CHARS } from "@carlnotes/contracts/dashboards"
 import { toPlatformDashboardHeading } from "@carlnotes/contracts/platformDashboard"
 import { cheapModel } from "@carlnotes/models/models"
-import { toDashboardParagraphLines } from "@carlnotes/pipeline/dashboardParagraph"
+import { toDashboardAiSummaryLines } from "@carlnotes/pipeline/dashboardAiSummary"
 import type { Assertion, GradingResult, TestCase } from "promptfoo"
 import { toGradingResult } from "../evalChecks"
 import { runEval, toRubricAssertions, toRubricGrader } from "../evalHarness"
-import { DASHBOARD_PARAGRAPH_CASES, type DashboardParagraphCase } from "./dashboardParagraphCases"
-import { dashboardParagraphWriter, toCaseSeries } from "./dashboardParagraphProviders"
+import { DASHBOARD_AI_SUMMARY_CASES, type DashboardAiSummaryCase } from "./dashboardAiSummaryCases"
+import { dashboardAiSummaryWriter, toCaseSeries } from "./dashboardAiSummaryProviders"
 import {
 	FAITHFUL_RUBRIC,
 	GRADER_MODEL,
@@ -17,28 +17,28 @@ import {
 	NOTHING_ASKED_RUBRIC,
 	OUTPUT_SHAPE_RUBRIC,
 	VOICE_RUBRIC,
-} from "./dashboardParagraphRubrics"
+} from "./dashboardAiSummaryRubrics"
 
 // a markdown mark or a link
 const MARKUP = /[*_#`[\]]|https?:/
 
 // the checks that every case gets and that need no model
 const DETERMINISTIC_ASSERTIONS: Assertion[] = [
-	{ type: "javascript", metric: `at most ${DASHBOARD_PARAGRAPH_MAX_CHARS} characters`, value: gradeLength },
+	{ type: "javascript", metric: `at most ${DASHBOARD_AI_SUMMARY_MAX_CHARS} characters`, value: gradeLength },
 	{ type: "javascript", metric: "no markdown or link", value: gradePlainText },
 ]
 
-// run every case. the grader is on a different model from the model that writes the paragraph
+// run every case. the grader is on a different model from the model that writes the AI summary
 await runEval({
-	name: "dashboard-paragraph",
-	description: "dashboard paragraph",
-	provider: dashboardParagraphWriter,
+	name: "dashboard-ai-summary",
+	description: "dashboard AI summary",
+	provider: dashboardAiSummaryWriter,
 	writerModels: [cheapModel()],
 	grader: toRubricGrader(GRADER_MODEL),
 	gatePassRate: 0.9,
 	defaultAssertions: DETERMINISTIC_ASSERTIONS,
 	testCases: [
-		...DASHBOARD_PARAGRAPH_CASES.map(toTestCase),
+		...DASHBOARD_AI_SUMMARY_CASES.map(toTestCase),
 		...(["week", "day"] as const).map((window) => ({
 			description: `${toPlatformDashboardHeading(window)} with ${window === "week" ? "more" : "fewer"} visitors`,
 			vars: {
@@ -88,11 +88,11 @@ await runEval({
 	toCaseLine: (output) => output,
 })
 
-// one promptfoo test for a case. its variables, the rubrics every paragraph gets, and the case's own rubric, graded
+// one promptfoo test for a case. its variables, the rubrics every AI summary gets, and the case's own rubric, graded
 // against the lines that the writer was given
-function toTestCase({ description, rubric, ...variables }: DashboardParagraphCase): TestCase {
+function toTestCase({ description, rubric, ...variables }: DashboardAiSummaryCase): TestCase {
 	const { summary, ...seriesVariables } = variables
-	const { numberLines, placeLines, rankedFacts } = toDashboardParagraphLines({
+	const { numberLines, placeLines, rankedFacts } = toDashboardAiSummaryLines({
 		summary,
 		series: toCaseSeries(seriesVariables),
 	})
@@ -117,12 +117,12 @@ function toTestCase({ description, rubric, ...variables }: DashboardParagraphCas
 	}
 }
 
-// a check that the paragraph fits its limit
+// a check that the AI summary fits its limit
 function gradeLength(output: string): GradingResult {
-	return toGradingResult(output.length > DASHBOARD_PARAGRAPH_MAX_CHARS ? `${output.length} characters` : undefined)
+	return toGradingResult(output.length > DASHBOARD_AI_SUMMARY_MAX_CHARS ? `${output.length} characters` : undefined)
 }
 
-// a check that the paragraph is plain text
+// a check that the AI summary is plain text
 function gradePlainText(output: string): GradingResult {
 	return toGradingResult(MARKUP.test(output) ? `has markdown or a link: ${output}` : undefined)
 }

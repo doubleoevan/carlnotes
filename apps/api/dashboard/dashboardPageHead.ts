@@ -1,4 +1,4 @@
-// a Dashboard page's head. it is the profile's or team's own head renamed for the page, with Carl's paragraph or the
+// a Dashboard page's head. it is the profile's or team's own head renamed for the page, with Carl's AI summary or the
 // public summary as its description and the public share image as its card, or the profile's or team's own image
 // before one is drawn. it reads only the public snapshot
 import {
@@ -27,7 +27,7 @@ export async function loadDashboardPageHead(
 	publicDashboard?: Promise<DashboardSnapshotRead>,
 ): Promise<PageHead | null> {
 	// the person's or team's head and name, or nothing for a missing person or a missing or private team, beside the
-	// public summary and share image, with the paragraph a team's non-members never see left out of a team's head
+	// public summary and share image, with the AI summary a team's non-members never see left out of a team's head
 	const readAccess = toDashboardReadAccess(dashboardKind, false)
 	const [subjectHead, dashboard] = await Promise.all([
 		loadSubjectHead(dashboardKind, subjectId),
@@ -40,12 +40,12 @@ export async function loadDashboardPageHead(
 	const pageUrl = `${appUrl()}${toDashboardPath({ dashboardKind, subjectId })}`
 	const isIndexed = hasDashboardCounts(dashboard.summary)
 
-	// the person's or team's head, renamed for the page, described by Carl's paragraph or the strip's counts
+	// the person's or team's head, renamed for the page, described by Carl's AI summary or the strip's counts
 	return {
 		...subjectHead.pageHead,
 		title,
 		cardTitle: title,
-		description: dashboard.paragraph ?? toSummaryDescription(dashboard.summary),
+		description: dashboard.aiSummary ?? dashboard.chartSummary ?? toSummaryDescription(dashboard.summary),
 		canonicalUrl: isIndexed ? pageUrl : null,
 		cardUrl: pageUrl,
 		imageUrl: dashboard.imageUrl ? `${appUrl()}${dashboard.imageUrl}` : subjectHead.pageHead.imageUrl,

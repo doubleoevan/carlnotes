@@ -539,7 +539,7 @@ filled in by hand.
    hostname skips the edge cache and Cloudflare's protection, and each one is a server render.
 5. **Send the visitors' places.** **Owner:** in Cloudflare, **Rules → Transform Rules → Managed Transforms**, turn on
    **Add visitor location headers**. Without it Cloudflare sends only `cf-ipcountry`, so the Specials maps and the
-   paragraph's places stop at the country. A view counted before the switch keeps its country alone.
+   AI summary's places stop at the country. A view counted before the switch keeps its country alone.
 6. **Read each service's termination grace.** **Owner:** in Northflank, each service's advanced deployment settings. The
    worker gives a running activity two minutes to finish on a stop (`SHUTDOWN_GRACE_MS` in
    `apps/worker/temporalWorkers.ts`), so `temporal-worker` needs a grace period longer than two minutes. `app` and `web`
@@ -889,7 +889,7 @@ A loss of Redis's data costs:
 
 - the buffered daily counts that had not reached Postgres
 - the day's view claims, so a repeat view that day counts again
-- every day-long count: suggestions, social writes, reports, and Dashboard paragraphs
+- every day-long count: suggestions, social writes, reports, and Dashboard AI summaries
 - the sign-up tokens signed in the last five minutes, so those people pass the challenge again
 - the day's recap, and the open spend reservations
 - chat room messages published while the subscriber was down

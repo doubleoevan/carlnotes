@@ -2,6 +2,7 @@
 // the words a chart point's detail shows
 
 import {
+	DASHBOARD_SELECTION_LABELS,
 	type DashboardBar,
 	type DashboardChartSelection,
 	type DashboardKind,
@@ -71,17 +72,9 @@ export type DashboardSelectProps = {
 	triggerVariant?: "highlighted" | "plain"
 }
 
-// All Specials pages use the same labels, with each page's own choices and order.
-const selectionLabels: Record<DashboardChartSelection, string> = {
-	topic: "Topics",
-	finding: "Findings",
-	topicPost: "Posts",
-	video: "Films",
-	audio: "Podcast episodes",
-	both: "Both",
-}
+// share selection labels across Dashboards while preserving each control’s order
 function toDashboardChoice(value: DashboardChartSelection): DashboardChoice<DashboardChartSelection> {
-	return { value, label: selectionLabels[value] }
+	return { value, label: DASHBOARD_SELECTION_LABELS[value] }
 }
 const VIEW_ITEM_KIND_CHOICES = (["finding", "topic", "topicPost"] as const).map(toDashboardChoice)
 const PLAY_FORMAT_CHOICES = dashboardPlayFormats.map(toDashboardChoice)

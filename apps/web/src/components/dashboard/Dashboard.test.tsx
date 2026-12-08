@@ -1,11 +1,14 @@
 // the Dashboard's events: the view and the trend's range each send the Dashboard's properties and the choice alone,
-// never an item's title. Carl's paragraph sits in the bar chart's card, with its placeholder there while it loads
+// never an item's title. Carl's AI summary sits in the bar chart's card, with its placeholder there while it loads
 import { expect, spyOn, test } from "bun:test"
+import * as dashboardClient from "@carlnotes/client/dashboardClient"
 import type { AnalyticsEventProperties, VisitAnalyticsEvent } from "@carlnotes/contracts/analyticsEvents"
 import { Dashboard, type DashboardElements } from "@carlnotes/core/components/Dashboard"
-import { STORY_TOPIC_DASHBOARD } from "@carlnotes/core/lib/dashboardStories"
+import { toDashboardAiSummaryRefetchInterval } from "@carlnotes/core/hooks/useDashboardSnapshot"
+import { usePlatformDashboard } from "@carlnotes/core/hooks/usePlatformDashboard"
+import { STORY_TOPIC_DASHBOARD, toStoryPlatformDashboard } from "@carlnotes/core/lib/dashboardStories"
 import { act } from "react"
-import { renderTestHook } from "@/lib/hookTestHarness"
+import { renderTestHook, waitForHook } from "@/lib/hookTestHarness"
 
 // a chart renderer that draws its name, so the test sees which charts drew
 const toChartStub = (name: string) => () => <div data-chart={name} />
@@ -20,30 +23,30 @@ const ELEMENTS: DashboardElements = {
 	Rows: ({ children }) => <div>{children}</div>,
 	PairRow: ({ children }) => <div>{children}</div>,
 	Section: ({ value, children }) => <section data-section={value}>{children}</section>,
-	Card: ({ controls, paragraph, children }) => (
+	Card: ({ controls, aiSummary, children }) => (
 		<div>
 			{controls}
-			{paragraph}
+			{aiSummary}
 			{children}
 		</div>
 	),
-	EmptyCard: ({ controls, paragraph, children }) => (
+	EmptyCard: ({ controls, aiSummary, children }) => (
 		<div>
 			{controls}
-			{paragraph}
+			{aiSummary}
 			<p>{children}</p>
 		</div>
 	),
-	LoadingCard: ({ controls, paragraph }) => (
+	LoadingCard: ({ controls, aiSummary }) => (
 		<div>
 			{controls}
-			{paragraph}
+			{aiSummary}
 			<p>Loading</p>
 		</div>
 	),
 	UpdatesTitle: ({ children }) => <h3>{children}</h3>,
-	Paragraph: ({ children }) => <p data-paragraph>{children}</p>,
-	ParagraphShape: () => <p data-paragraph-shape />,
+	AiSummary: ({ children }) => <p data-ai-summary>{children}</p>,
+	AiSummaryShape: () => <p data-ai-summary-shape />,
 	Select: ({ label, value, choices, onChange }) => (
 		<select aria-label={label} value={value} onChange={(event) => onChange(event.target.value)}>
 			{choices.map((choice) => (
@@ -89,12 +92,12 @@ test("each control sends its event with the Dashboard's properties and its choic
 		const titles = [...container.querySelectorAll("h3")]
 		expect(titles.map((title) => title.textContent)).toEqual(["Brews News"])
 		expect(titles[0]?.nextElementSibling?.getAttribute("aria-label")).toBe("Popular items")
-		// Carl's paragraph shows once, in the bar chart's card
-		const paragraphs = [...container.querySelectorAll("[data-paragraph]")]
-		expect(paragraphs.map((paragraph) => paragraph.closest("[data-section]")?.getAttribute("data-section"))).toEqual([
+		// Carl's AI summary shows once, in the bar chart's card
+		const aiSummaries = [...container.querySelectorAll("[data-ai-summary]")]
+		expect(aiSummaries.map((aiSummary) => aiSummary.closest("[data-section]")?.getAttribute("data-section"))).toEqual([
 			"bar",
 		])
-		expect(paragraphs[0]?.textContent).toBe(STORY_TOPIC_DASHBOARD.paragraph ?? "")
+		expect(aiSummaries[0]?.textContent).toBe(STORY_TOPIC_DASHBOARD.aiSummary ?? "")
 
 		// the view is sent once
 		const eventProperties = { dashboardKind: "topicDashboard", subjectId: "user-vienna", isOwner: false }
@@ -119,7 +122,7 @@ test("each control sends its event with the Dashboard's properties and its choic
 	}
 })
 
-test("the bar chart's loading card holds the paragraph's placeholder while the snapshot loads", async () => {
+test("the bar chart's loading card holds the AI summary's placeholder while the snapshot loads", async () => {
 	// a snapshot read that never returns
 	const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(
 		(() => new Promise(() => {})) as unknown as typeof fetch,
@@ -142,10 +145,124 @@ test("the bar chart's loading card holds the paragraph's placeholder while the s
 	)
 	try {
 		// one placeholder, in the bar chart's section
-		const shapes = [...harness.container.querySelectorAll("[data-paragraph-shape]")]
+		const shapes = [...harness.container.querySelectorAll("[data-ai-summary-shape]")]
 		expect(shapes.map((shape) => shape.closest("[data-section]")?.getAttribute("data-section"))).toEqual(["bar"])
 	} finally {
 		await harness.close()
 		fetchSpy.mockRestore()
 	}
+})
+
+// change the selection through the chart control
+async function chooseItems(container: HTMLElement, chart: string, choice: string): Promise<void> {
+	const select = container.querySelector<HTMLSelectElement>(`select[aria-label="${chart} items"]`)
+	if (!select) {
+		throw new Error(`Missing selector for ${chart}`)
+	}
+	await act(async () => {
+		select.value = choice
+		select.dispatchEvent(new window.Event("change", { bubbles: true }) as unknown as Event)
+	})
+}
+
+test("Popular uses the profile ranking until Carl's note arrives and switches notes independently of Slices", async () => {
+	// start with the visible Topic's ranking
+	const fetchDashboardSnapshot = spyOn(dashboardClient, "fetchDashboard").mockImplementation(async ({ selection }) => ({
+		...STORY_TOPIC_DASHBOARD,
+		aiSummary: `Note for ${selection}.`,
+	}))
+	const harness = await renderTestHook(
+		() => null,
+		() => (
+			<Dashboard
+				dashboardKind="topicDashboard"
+				subjectId="user-vienna"
+				hasFullAccess={false}
+				isOwner={false}
+				initialDashboard={{ ...STORY_TOPIC_DASHBOARD, aiSummary: null }}
+				seriesColors={["#000"]}
+				captureVisitEvent={() => {}}
+				onItemPress={() => {}}
+				elements={ELEMENTS}
+			/>
+		),
+	)
+	try {
+		// check the opening fallback again after changing selections
+		const note = () => harness.container.querySelector("[data-ai-summary]")?.textContent
+		const original = note()
+		expect(original).toContain("topics")
+		expect(original).toContain(STORY_TOPIC_DASHBOARD.series?.bars[0]?.title ?? "")
+		await chooseItems(harness.container, "Popular", "finding")
+		await waitForHook(() => note() === "Note for finding.")
+		await chooseItems(harness.container, "Slices", "topicPost")
+		await waitForHook(() => fetchDashboardSnapshot.mock.calls.length === 2)
+		expect(note()).toBe("Note for finding.")
+		await chooseItems(harness.container, "Popular", "topicPost")
+		await waitForHook(() => note() === "Note for topicPost.")
+		await chooseItems(harness.container, "Popular", "topic")
+		expect(note()).toBe(original)
+	} finally {
+		await harness.close()
+		fetchDashboardSnapshot.mockRestore()
+	}
+})
+
+test.each(["week", "day"] as const)("Popular follows all five %s selections and hides stale notes", async (window) => {
+	// hold the first response until the loading state is visible
+	const initialPage = toStoryPlatformDashboard(window)
+	const pending = Promise.withResolvers<void>()
+	const fetchDashboardSnapshot = spyOn(dashboardClient, "fetchPlatformDashboardSeries").mockImplementation(
+		async (_, selection) => {
+			await pending.promise
+			return { version: initialPage.version, series: initialPage.series, aiSummary: `Note for ${selection}.` }
+		},
+	)
+	const harness = await renderTestHook(
+		() =>
+			usePlatformDashboard({
+				window,
+				initialPage,
+				seriesColors: ["#000"],
+				onItemPress: () => {},
+				elements: ELEMENTS,
+			}),
+		({ charts }) => charts,
+	)
+	try {
+		// hide the opening AI summary while the new ranking loads
+		const note = () => harness.container.querySelector("[data-ai-summary]")?.textContent
+		expect(note()).toBe(initialPage.head.description)
+		await chooseItems(harness.container, "Popular", "finding")
+		expect(note()).toBeUndefined()
+		expect(harness.container.querySelector("[data-ai-summary-shape]")).not.toBeNull()
+		pending.resolve()
+		await waitForHook(() => note() === "Note for finding.")
+
+		// keep the bar chart's selection when changing the pie chart
+		for (const selection of ["topicPost", "video", "audio"]) {
+			await chooseItems(harness.container, "Popular", selection)
+			await waitForHook(() => note() === `Note for ${selection}.`)
+		}
+		await chooseItems(harness.container, "Slices", "finding")
+		expect(note()).toBe("Note for audio.")
+		await chooseItems(harness.container, "Popular", "topic")
+		expect(note()).toBe(initialPage.head.description)
+	} finally {
+		pending.resolve()
+		await harness.close()
+		fetchDashboardSnapshot.mockRestore()
+	}
+})
+
+test("only pending notes poll and failed reads count toward the limit", () => {
+	// stop polling after the last allowed read
+	const state = { data: { isAiSummaryPending: true }, dataUpdateCount: 0, errorUpdateCount: 0 }
+	expect(toDashboardAiSummaryRefetchInterval({ state })).toBe(1000)
+	expect(toDashboardAiSummaryRefetchInterval({ state: { ...state, dataUpdateCount: 6 } })).toBe(30_000)
+	expect(toDashboardAiSummaryRefetchInterval({ state: { ...state, dataUpdateCount: 6, errorUpdateCount: 1 } })).toBe(
+		false,
+	)
+	expect(toDashboardAiSummaryRefetchInterval({ state: { ...state, data: {} } })).toBe(false)
+	expect(toDashboardAiSummaryRefetchInterval({ state: { ...state, data: null } })).toBe(false)
 })
