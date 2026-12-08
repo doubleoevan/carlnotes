@@ -5,6 +5,7 @@ import { PlanCard } from "./PlanCard"
 
 // Enterprise lists its own lines instead, which the last test checks
 test("both billing intervals show AI sends on every brew plan and email only on Plus and Premium", async () => {
+	const monthlyFunds = { free: "$2", plus: "$15", premium: "$35" }
 	for (const plan of ["free", "plus", "premium"] as const) {
 		for (const isYearly of [false, true]) {
 			// read feature rows separately so the legitimate $200 yearly price is not mistaken for a ceiling
@@ -20,6 +21,9 @@ test("both billing intervals show AI sends on every brew plan and email only on 
 			const rows = [...html.matchAll(/<li[\s\S]*?<\/li>/g)].map(([row]) => row)
 			const aiRow = rows.find((row) => row.includes("Send AI chats to Carl to read for your topics"))
 			const emailRow = rows.find((row) => row.includes("Send emails to Carl to read for your topics"))
+			expect(rows[1]).toContain("lucide-check")
+			expect(rows[1]).toContain(`<strong class="font-bold">${monthlyFunds[plan]} coffee fund a month</strong>`)
+			expect(html.match(/coffee fund a month/g)).toHaveLength(1)
 			expect(aiRow).toContain("lucide-check")
 			if (plan === "free") {
 				expect(emailRow).toBeUndefined()

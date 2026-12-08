@@ -95,7 +95,7 @@ function toInspectionPlanLines({ plan }: PlanCardLineOptions): PlanCardLine[] {
 	const count = PLANS[plan].repositoryLimit
 	return [
 		{ label: "Health Code Inspections" },
-		{ ...toMonthlyBudgetLine(plan), isBold: true },
+		toMonthlyBudgetLine(plan),
 		{ label: count === 1 ? "1 repo, public or private" : `Up to ${count} repos, public or private` },
 		...plannedInspectionKinds.map((kind) => ({ label: toInspectionPlanLine(plan, kind) })),
 		{ label: "Carl learns your codebase over time" },
@@ -131,6 +131,8 @@ function toBrewPlanCardLines({ plan, isYearly, freeTopicLimit }: PlanCardLineOpt
 	const isPaid = isPaidPlan(plan)
 	return [
 		{ label: toCountLabel(userTopicLimit({ plan, freeTopicLimit: freeTopicLimit ?? undefined }), "topic") },
+		toMonthlyBudgetLine(plan),
+		{ label: `About ${monthlyScanEstimate} ${toBrewsWord(monthlyScanEstimate)} a month` },
 		{ label: "Send AI chats to Carl to read for your topics" },
 		...(config.canEmailCarl ? [{ label: "Send emails to Carl to read for your topics" }] : []),
 		{
@@ -141,8 +143,6 @@ function toBrewPlanCardLines({ plan, isYearly, freeTopicLimit }: PlanCardLineOpt
 			label: `${dailyScanLimit} craft ${toBrewsWord(dailyScanLimit)} a day`,
 			isRaised: isYearly && config.dailyScanLimit.yearly > config.dailyScanLimit.monthly,
 		},
-		toMonthlyBudgetLine(plan),
-		{ label: `About ${monthlyScanEstimate} ${toBrewsWord(monthlyScanEstimate)} a month` },
 		{ label: PODCAST_QUOTA_LABELS[isPaid ? "full" : "short"] },
 		{ label: `${config.imageRegenerationLimit} image regenerations a month` },
 		{ label: `${isPaid ? SHARED_COMMENT_SLOTS.full : SHARED_COMMENT_SLOTS.short} hot takes per podcast episode` },
@@ -151,5 +151,5 @@ function toBrewPlanCardLines({ plan, isYearly, freeTopicLimit }: PlanCardLineOpt
 
 // the monthly budget line, built from the plan's catalog budget
 function toMonthlyBudgetLine(plan: Plan): PlanCardLine {
-	return { label: `${toWholeDollarLabel(PLANS[plan].monthlyBudgetCents)} coffee fund a month` }
+	return { label: `${toWholeDollarLabel(PLANS[plan].monthlyBudgetCents)} coffee fund a month`, isBold: true }
 }

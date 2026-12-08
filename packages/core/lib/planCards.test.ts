@@ -41,42 +41,42 @@ describe("toPlanBadge", () => {
 	})
 })
 
-// the lines that the free, plus, and premium cards listed before Enterprise, pinned so its list changes no other card
+// the monthly fund and brew estimate follow the topic limit on each brew plan
 describe("toPlanCardLines", () => {
-	it("keeps the three existing cards' lines at each interval", () => {
+	it("shows the coffee fund second on Free, Plus and Premium", () => {
 		const toLabels = (plan: Plan, isYearly: boolean): string[] =>
 			toPlanCardLines({ plan, isYearly }).map(({ label }) => label)
 		expect(toLabels("free", false)).toEqual([
 			"1 topic",
+			"$2 coffee fund a month",
+			"About 20 Brews a month",
 			"Send AI chats to Carl to read for your topics",
 			"1 daily Brew",
 			"5 craft Brews a day",
-			"$2 coffee fund a month",
-			"About 20 Brews a month",
 			"Short podcast for latest brew only",
 			"2 image regenerations a month",
 			"3 hot takes per podcast episode",
 		])
 		expect(toLabels("plus", true)).toEqual([
 			"10 topics",
+			"$15 coffee fund a month",
+			"About 150 Brews a month",
 			"Send AI chats to Carl to read for your topics",
 			"Send emails to Carl to read for your topics",
 			"4 daily Brews",
 			"20 craft Brews a day",
-			"$15 coffee fund a month",
-			"About 150 Brews a month",
 			"Full podcasts for every brew",
 			"15 image regenerations a month",
 			"5 hot takes per podcast episode",
 		])
 		expect(toLabels("premium", false)).toEqual([
 			"25 topics",
+			"$35 coffee fund a month",
+			"About 350 Brews a month",
 			"Send AI chats to Carl to read for your topics",
 			"Send emails to Carl to read for your topics",
 			"6 daily Brews",
 			"30 craft Brews a day",
-			"$35 coffee fund a month",
-			"About 350 Brews a month",
 			"Full podcasts for every brew",
 			"30 image regenerations a month",
 			"5 hot takes per podcast episode",
