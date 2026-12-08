@@ -127,18 +127,17 @@ function toPlansPageCutoffTableRows(): string[][] {
 
 // the docs page types each plan's monthly budget and scan estimate by hand, so both must match the plans catalog
 test("the docs' monthly budgets and scan estimates match the plans catalog", async () => {
-	// each plan's budget and estimate, in the free, plus, premium, Enterprise order the docs page uses
+	// each plan's budget and estimate, in the order the docs page uses
 	const docsMarkdown = await Bun.file(DOCS_PLANS_AND_LIMITS_URL).text()
 	const budgetLabels = plans.map((plan) => toWholeDollarLabel(PLANS[plan].monthlyBudgetCents))
-	const [freeBudgetLabel, plusBudgetLabel, premiumBudgetLabel, enterpriseBudgetLabel] = budgetLabels
 	const [freeEstimate, plusEstimate, premiumEstimate] = [PLANS.free, PLANS.plus, PLANS.premium].map((plan) =>
 		toMonthlyScanEstimate(plan.monthlyBudgetCents),
 	)
 
 	// the table row, the account page paragraph, and the estimate quote
 	expect(docsMarkdown).toContain(`| Coffee fund a month | ${budgetLabels.join(" | ")} |`)
-	expect(docsMarkdown).toContain(
-		`${freeBudgetLabel} on **Free**, ${plusBudgetLabel} on **Plus**, ${premiumBudgetLabel} on **Premium**, or ${enterpriseBudgetLabel} on **Enterprise**`,
-	)
+	for (const [index, plan] of plans.entries()) {
+		expect(docsMarkdown).toContain(`${budgetLabels[index]} on **${PLAN_NAMES[plan]}**`)
+	}
 	expect(docsMarkdown).toContain(`"About ${freeEstimate}, ${plusEstimate}, or ${premiumEstimate} Brews a month"`)
 })
