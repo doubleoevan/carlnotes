@@ -1,7 +1,15 @@
 // topic image editor tests: the key an editor mounts under changes with the month's regeneration count, the image's
 // origin, and whether the image is unchecked
 import { expect, test } from "bun:test"
-import { toTopicImageEditorKey } from "./topicImageEditor"
+import { toEditImageDialogTitle, toTopicImageEditorKey } from "./topicImageEditor"
+
+test("only the inspection's own header image uses the inspection title", () => {
+	// ordinary topics and an inspection's podcast keep their own labels
+	expect(toEditImageDialogTitle({ kind: "topic", inspectionKind: "performance" })).toBe("Edit inspection image")
+	expect(toEditImageDialogTitle({ kind: "topic", inspectionKind: null })).toBe("Edit topic image")
+	expect(toEditImageDialogTitle({ kind: "topic" })).toBe("Edit topic image")
+	expect(toEditImageDialogTitle({ kind: "podcastEpisode", inspectionKind: "performance" })).toBe("Edit podcast image")
+})
 
 test("an editor mounts again once its image is unchecked, and once the image is published", () => {
 	const uploadedImage = { imageRegenerationQuota: { used: 3 }, imageOrigin: "uploaded" }

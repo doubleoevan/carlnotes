@@ -170,7 +170,13 @@ export const NEW_INSPECTION_DIALOG_ELEMENTS: NewInspectionDialogElements = {
 		return (
 			<div className="grid min-w-0 gap-2">
 				<Label htmlFor={inputId}>{label}</Label>
-				<MultiCombobox id={inputId} isSingleSelect {...props} />
+				{/* Touch browsers can hide the keyboard focus ring after the picker loads. */}
+				<MultiCombobox
+					id={inputId}
+					isSingleSelect
+					triggerClassName="outline-none focus:border-ring focus:ring-ring/50 focus:ring-[3px]"
+					{...props}
+				/>
 			</div>
 		)
 	},

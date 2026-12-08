@@ -22,7 +22,7 @@ a day.
 | Topics | 1 | 10 | 25 | 25 | 25 | 25 |
 | Topics on a daily schedule | 1 | 3 monthly · 4 yearly | 6 monthly · 7 yearly | 6 monthly · 7 yearly | 6 monthly · 7 yearly | 6 monthly · 7 yearly |
 | Brews a day | 5 | 15 monthly · 20 yearly | 30 monthly · 40 yearly | 30 monthly · 40 yearly | 30 monthly · 40 yearly | 30 monthly · 40 yearly |
-| Coffee fund a month | $2 | $15 | $35 | $250 | $250 | $250 |
+| Coffee fund a month | $2 | $15 | $35 | $250 | $650 | $1,600 |
 | Repos for Health Code Inspections | — | — | — | 1 | 3 | 10 |
 | Send AI chats to Carl to read for your topics | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Send emails to Carl to read for your topics | — | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -75,8 +75,11 @@ overage on your monthly invoice. The account page says so: "Extra scans beyond y
 On the free plan, on a plan bought in the app, or without a card, the daily limit stops brews until midnight UTC. Yearly
 plans don't bill overage. Their higher daily limits replace it.
 
-There is also a monthly limit. Your account page shows **Carl's coffee fund**, the month's AI model spend against your
-plan's monthly limit. The limit is $2 on **Free**, $15 on **Plus**, $35 on **Premium**, or $250 on **Enterprise**, **Enterprise Growth** and **Enterprise Scale**.
+Your account page shows how much of **Carl's coffee fund** you've spent this month.
+The monthly fund is $2 on **Free**, $15 on **Plus**, and $35 on **Premium**.
+It rises to $250 on **Enterprise**, $650 on **Enterprise Growth**, and $1,600 on **Enterprise Scale**.
+You get the same monthly fund with yearly billing or your own model key.
+
 The plans page shows each fund, and on Free, Plus, and Premium the brews it buys as an estimate:
 "About 20, 150, or 350 Brews a month". If the coffee fund runs out, your brews pause until it resets on the first of the
 month, UTC.

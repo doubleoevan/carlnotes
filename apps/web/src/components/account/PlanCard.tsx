@@ -54,11 +54,11 @@ const PLAN_CARD_ELEMENTS: PlanCardElements = {
 		</>
 	),
 	Quotas: ({ children }) => <ul className="mt-4 flex-1 space-y-2 text-sm">{children}</ul>,
-	Quota: ({ label, isRaised }) => (
+	Quota: ({ label, isRaised, isBold }) => (
 		<li className="flex items-start gap-2">
 			<Check className="text-primary mt-0.5 size-4 shrink-0" />
 			<span>
-				{label}
+				{isBold ? <strong className="font-bold">{label}</strong> : label}
 				{isRaised && (
 					<span className="bg-card border-card text-link ml-1.5 inline-flex items-center rounded-full border px-1.5 align-middle text-xs font-semibold shadow-raised">
 						with Yearly plan

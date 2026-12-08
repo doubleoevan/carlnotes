@@ -51,7 +51,7 @@ export function toMonthlyScanEstimate(monthlyBudgetCents: number): number {
 }
 
 // one line of a plan card, and whether it is raised on the yearly interval
-export type PlanCardLine = { label: string; isRaised?: boolean }
+export type PlanCardLine = { label: string; isRaised?: boolean; isBold?: boolean }
 
 // what a plan card's lines read: the interval shown and the user's grandfathered Free topic slots
 type PlanCardLineOptions = { plan: Plan; isYearly: boolean; freeTopicLimit?: number | null }
@@ -95,11 +95,11 @@ function toInspectionPlanLines({ plan }: PlanCardLineOptions): PlanCardLine[] {
 	const count = PLANS[plan].repositoryLimit
 	return [
 		{ label: "Health Code Inspections" },
+		{ ...toMonthlyBudgetLine(plan), isBold: true },
 		{ label: count === 1 ? "1 repo, public or private" : `Up to ${count} repos, public or private` },
 		...plannedInspectionKinds.map((kind) => ({ label: toInspectionPlanLine(plan, kind) })),
 		{ label: "Carl learns your codebase over time" },
 		{ label: "Use your own Anthropic, OpenAI, Bedrock or Vertex key" },
-		toMonthlyBudgetLine(plan),
 	]
 }
 

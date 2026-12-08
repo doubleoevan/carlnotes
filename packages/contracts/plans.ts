@@ -193,13 +193,18 @@ export function ownKeyPriceCents(plan: EnterprisePlan, interval: BillingInterval
 	return OWN_KEY_MONTHLY_CENTS[plan] * (interval === "yearly" ? YEARLY_MONTHS : 1)
 }
 
-// Shared tier benefits. Keep the current spend backstop until the measured forecast replaces it.
-function enterpriseConfig(tier: EnterprisePlan, rank: number, repositoryLimit: number): PlanConfig {
+// both payment methods and billing intervals share the tier's monthly coffee fund
+function enterpriseConfig({
+	tier,
+	rank,
+	repositoryLimit,
+	monthlyBudgetCents,
+}: Pick<PlanConfig, "rank" | "repositoryLimit" | "monthlyBudgetCents"> & { tier: EnterprisePlan }): PlanConfig {
 	return {
 		...PREMIUM_PLAN,
 		rank,
 		repositoryLimit,
-		monthlyBudgetCents: 25000,
+		monthlyBudgetCents,
 		monthlyBudgetCutoffShares: { ...PREMIUM_PLAN.monthlyBudgetCutoffShares, manualInspections: 0.8 },
 		priceMonthlyCents: MONTHLY_PRICE_CENTS[tier],
 		priceYearlyCents: MONTHLY_PRICE_CENTS[tier] * YEARLY_MONTHS,
@@ -264,9 +269,19 @@ export const PLANS = {
 		priceYearlyCents: MONTHLY_PRICE_CENTS.plus * YEARLY_MONTHS,
 	},
 	premium: PREMIUM_PLAN,
-	enterprise: enterpriseConfig("enterprise", 3, 1),
-	enterpriseGrowth: enterpriseConfig("enterpriseGrowth", 4, 3),
-	enterpriseScale: enterpriseConfig("enterpriseScale", 5, 10),
+	enterprise: enterpriseConfig({ tier: "enterprise", rank: 3, repositoryLimit: 1, monthlyBudgetCents: 25_000 }),
+	enterpriseGrowth: enterpriseConfig({
+		tier: "enterpriseGrowth",
+		rank: 4,
+		repositoryLimit: 3,
+		monthlyBudgetCents: 65_000,
+	}),
+	enterpriseScale: enterpriseConfig({
+		tier: "enterpriseScale",
+		rank: 5,
+		repositoryLimit: 10,
+		monthlyBudgetCents: 160_000,
+	}),
 } as const satisfies Record<Plan, PlanConfig>
 
 // the most bytes any plan lets one body image file hold, which an upload's body limit allows before the plan is read

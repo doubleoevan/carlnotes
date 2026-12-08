@@ -54,10 +54,10 @@ const PLAN_CARD_ELEMENTS: PlanCardElements = {
 		</>
 	),
 	Quotas: ({ children }) => <View className="mt-4 gap-2">{children}</View>,
-	Quota: ({ label, isRaised }) => (
+	Quota: ({ label, isRaised, isBold }) => (
 		<View className="flex-row items-start gap-2">
 			<Icon as={Check} className="mt-0.5 size-4 text-primary" />
-			<Text className="flex-1 text-sm">
+			<Text className={cn("flex-1 text-sm", isBold && "font-bold")}>
 				{label}
 				{isRaised && <Text className="text-xs font-semibold text-link"> with Yearly plan</Text>}
 			</Text>

@@ -10,7 +10,7 @@ import {
 } from "@carlnotes/contracts/plans"
 import type { ComponentType, ReactNode } from "react"
 import { toWholeDollarLabel } from "../lib/labels"
-import { isUsersPlan, toPlanBadge, toPlanCardLines } from "../lib/planCards"
+import { isUsersPlan, type PlanCardLine, toPlanBadge, toPlanCardLines } from "../lib/planCards"
 
 type Container = ComponentType<{ children: ReactNode }>
 export type PlanCardElements = {
@@ -22,7 +22,7 @@ export type PlanCardElements = {
 	ActionNote: Container
 	Price: ComponentType<{ price: string; billingNote: string }>
 	Quotas: Container
-	Quota: ComponentType<{ label: string; isRaised?: boolean }>
+	Quota: ComponentType<PlanCardLine>
 	Action: ComponentType<{ label: string; isDisabled: boolean; isOutlined: boolean; onPress: () => void }>
 	// a line above the action that links an email to us, which only a plan with repositories shows
 	Note?: ComponentType<{ label: string; href: string }>
@@ -120,8 +120,8 @@ export function PlanCard({
 			{ownKeyPrice && !hasOwnKeyCheckout && <Tagline>{ownKeyPrice}</Tagline>}
 			{/* the plan's own lines, in the same order and with the same yearly markers on both platforms */}
 			<Quotas>
-				{toPlanCardLines({ plan, isYearly, freeTopicLimit }).map(({ label, isRaised }) => (
-					<Quota key={label} label={label} isRaised={isRaised} />
+				{toPlanCardLines({ plan, isYearly, freeTopicLimit }).map((line) => (
+					<Quota key={line.label} {...line} />
 				))}
 			</Quotas>
 

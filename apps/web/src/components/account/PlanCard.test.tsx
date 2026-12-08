@@ -44,6 +44,7 @@ test("the free card shows a $2 monthly budget, about 20 scans a month, and no re
 
 // The shared card keeps the headline separate from its first checked benefit.
 test("all Enterprise tiers lead with one checked Health Code row and show Upgrade for available offers", async () => {
+	const monthlyFunds = { enterprise: "$250", enterpriseGrowth: "$650", enterpriseScale: "$1,600" }
 	const taglines = {
 		enterprise: "Carl reads your code.",
 		enterpriseGrowth: "Carl reads more of your code.",
@@ -71,8 +72,9 @@ test("all Enterprise tiers lead with one checked Health Code row and show Upgrad
 			expect(html.match(/Health Code Inspections/g)).toHaveLength(1)
 			expect(rows[0]).toContain("lucide-check")
 			expect(rows[0]).toContain("Health Code Inspections")
-			expect(rows.at(-1)).toContain("lucide-check")
-			expect(rows.at(-1)).toContain("$250 coffee fund a month")
+			expect(rows[1]).toContain("lucide-check")
+			expect(rows[1]).toContain(`<strong class="font-bold">${monthlyFunds[plan]} coffee fund a month</strong>`)
+			expect(html.match(/coffee fund a month/g)).toHaveLength(1)
 			expect(html).toContain("Upgrade")
 			expect(html).toMatch(/Use my own model key<\/button><p [^>]*><strong/)
 			expect(html.match(/with your own model key/g)).toHaveLength(1)

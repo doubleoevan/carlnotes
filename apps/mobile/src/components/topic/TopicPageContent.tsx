@@ -9,7 +9,7 @@ import type { TopicFeedState } from "@carlnotes/core/hooks/useTopicFeedState"
 import { toTopicTopicPostCardPages } from "@carlnotes/core/lib/cardSections"
 import { toTopicDetails } from "@carlnotes/core/lib/detailsLine"
 import { isInspectionTopic, toTopicPostsEmptyText, toTopicPostsTitle } from "@carlnotes/core/lib/inspectionTopicPage"
-import { EDIT_IMAGE_DIALOG_TITLES } from "@carlnotes/core/lib/topicImageEditor"
+import { toEditImageDialogTitle } from "@carlnotes/core/lib/topicImageEditor"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { type ComponentRef, useRef, useState } from "react"
 import { Text as NativeText, RefreshControl, ScrollView, View } from "react-native"
@@ -97,7 +97,7 @@ export function TopicPageContent({
 					<TopicHeaderImage
 						image={topic.image}
 						name={topic.name}
-						editLabel={EDIT_IMAGE_DIALOG_TITLES.topic}
+						editLabel={toEditImageDialogTitle({ kind: "topic", inspectionKind: topic.inspectionKind })}
 						onEdit={topic.canEdit ? () => setIsImageDialogOpen(true) : undefined}
 					/>
 					<View className="min-w-0 flex-1">

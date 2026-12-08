@@ -92,7 +92,7 @@ describe("toPlanCardLines", () => {
 	it("leads with the frequency on Growth and Scale without changing readiness", () => {
 		for (const plan of ["enterpriseGrowth", "enterpriseScale"] as const) {
 			const lines = toPlanCardLines({ plan, isYearly: false })
-			expect(lines.slice(2, 5).map(({ label }) => label)).toEqual([
+			expect(lines.slice(3, 6).map(({ label }) => label)).toEqual([
 				"Weekly performance inspections",
 				plan === "enterpriseGrowth"
 					? "Weekly security inspections (soon)"
@@ -102,17 +102,17 @@ describe("toPlanCardLines", () => {
 		}
 	})
 
-	it("ends Enterprise’s benefits with the monthly coffee fund at both billing intervals", () => {
+	it("shows the monthly coffee fund directly below Health Code at both billing intervals", () => {
 		for (const isYearly of [false, true]) {
 			expect(toPlanCardLines({ plan: "enterprise", isYearly })).toEqual([
 				{ label: "Health Code Inspections" },
+				{ label: "$250 coffee fund a month", isBold: true },
 				{ label: "1 repo, public or private" },
 				{ label: "Monthly performance inspections" },
 				{ label: "Monthly security inspections (soon)" },
 				{ label: "Weekly tech stack inspections (soon)" },
 				{ label: "Carl learns your codebase over time" },
 				{ label: "Use your own Anthropic, OpenAI, Bedrock or Vertex key" },
-				{ label: "$250 coffee fund a month" },
 			])
 		}
 	})

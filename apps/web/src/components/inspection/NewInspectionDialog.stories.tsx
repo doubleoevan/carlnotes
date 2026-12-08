@@ -6,9 +6,10 @@ import {
 	NEW_INSPECTION_STORY_TEAM,
 } from "@carlnotes/core/lib/newInspectionStories"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
-import { expect, fn, mocked, userEvent, within } from "storybook/test"
+import { expect, fn, mocked, userEvent, waitFor, within } from "storybook/test"
 import { TopicFeedProvider } from "@/providers/TopicFeedProvider"
 import { mockUserTopicFeed } from "../../../.storybook/fixtures/topicFeed"
+import { showMouseFocus } from "../../../.storybook/play"
 import { NewInspectionDialog } from "./NewInspectionDialog"
 
 // the dialog empty, over the limit with its workspaces table, with workspaces picked and their estimate, the schedule,
@@ -34,6 +35,28 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 export const Empty: Story = {}
+
+// A connected repository gets a visible focus ring even when the browser hides keyboard focus cues.
+export const ConnectedRepositories: Story = {
+	beforeEach: () => {
+		mocked(readInstalledRepositories).mockResolvedValue([
+			{ id: "76729fe7-cd67-4267-b09e-354388cde931", fullName: "roastery-labs/bean-market", isPrivate: false },
+		])
+	},
+	play: async ({ canvasElement }) => {
+		// Check the default focus without opening the picker or the phone keyboard.
+		const page = within(canvasElement.ownerDocument.body)
+		const picker = await page.findByRole("button", { name: "Connected repositories" })
+		await expect(picker).toHaveTextContent("Choose a repository")
+		if (document.hasFocus()) {
+			await waitFor(() => expect(picker).toHaveFocus())
+			await showMouseFocus()
+			await expect(picker).toHaveFocus()
+			await expect(getComputedStyle(picker).boxShadow).toContain("3px")
+		}
+	},
+}
+
 export const OverSizeLimit: Story = { args: { initialState: NEW_INSPECTION_STORY_STATES.overSizeLimit } }
 export const ModulesPicked: Story = { args: { initialState: NEW_INSPECTION_STORY_STATES.modulesPicked } }
 export const Paused: Story = { args: { initialState: NEW_INSPECTION_STORY_STATES.paused } }

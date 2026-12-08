@@ -8,7 +8,7 @@ import {
 import { REQUEST_FAILED_TEXT } from "@carlnotes/core/lib/sessionCopy"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { Check, GripVertical, X } from "lucide-react"
-import type { ComponentProps } from "react"
+import { type ComponentProps, useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 import { ConfirmDialog } from "@/components/common/ConfirmDialog"
 import { Button } from "@/components/primitives/button"
@@ -30,6 +30,59 @@ function RankDialogRow({
 	onDragEnd,
 	onRemove,
 }: RankDialogRowProps) {
+	// keep the touch on the grip as its row moves. swiping the name still scrolls the dialog
+	const gripRef = useRef<HTMLButtonElement>(null)
+	const touchStartIndex = useRef<number | null>(null)
+	const [touchY, setTouchY] = useState<number | null>(null)
+	useEffect(() => {
+		// only a drag that started on this grip can scroll or reorder rows
+		if (touchY === null || !isDragged) {
+			return
+		}
+		const list = gripRef.current?.closest<HTMLElement>("[data-rank-list]")
+		const dialog = list?.closest<HTMLElement>('[role="dialog"]')
+		if (!list || !dialog) {
+			return
+		}
+
+		// the rows all have one line. clamp a finger beyond either end to the nearest row
+		const moveToTouch = () => {
+			const { top, height } = list.getBoundingClientRect()
+			const count = list.childElementCount
+			const index = Math.floor(((touchY - top) / height) * count)
+			onDragOver(Math.max(0, Math.min(index, count - 1)))
+		}
+		moveToTouch()
+
+		// keep scrolling while the finger rests within one row of the dialog's edge
+		const { top, bottom } = dialog.getBoundingClientRect()
+		const edge = list.getBoundingClientRect().height / list.childElementCount
+		const direction = touchY < top + edge ? -1 : touchY > bottom - edge ? 1 : 0
+		if (!direction) {
+			return
+		}
+		const scrollTimer = window.setInterval(() => {
+			const previousScrollTop = dialog.scrollTop
+			dialog.scrollTop += direction * 10
+			if (dialog.scrollTop === previousScrollTop) {
+				window.clearInterval(scrollTimer)
+				return
+			}
+			moveToTouch()
+		}, 32)
+		return () => window.clearInterval(scrollTimer)
+	}, [touchY, isDragged, onDragOver])
+
+	// release the row on both a normal drop and an interrupted gesture
+	function endTouchDrag(): void {
+		if (touchStartIndex.current === null) {
+			return
+		}
+		touchStartIndex.current = null
+		setTouchY(null)
+		onDragEnd()
+	}
+
 	// the position, the name with its tooltip for a name too long for the row, and the check on the page's item
 	const rowLabel = (
 		<>
@@ -47,11 +100,18 @@ function RankDialogRow({
 		// biome-ignore lint/a11y/noStaticElementInteractions: the drag button is the keyboard path
 		<div
 			draggable
-			onDragStart={onDragStart}
+			onDragStart={(event) => {
+				// a long press must not start a second, native drag
+				if (touchStartIndex.current !== null) {
+					event.preventDefault()
+					return
+				}
+				onDragStart()
+			}}
 			onDragEnd={onDragEnd}
 			onDragOver={(event) => {
 				event.preventDefault()
-				onDragOver()
+				onDragOver(position - 1)
 			}}
 			className={cn(
 				"hover:bg-accent flex min-h-11 cursor-grab items-center rounded-md sm:min-h-9",
@@ -61,6 +121,28 @@ function RankDialogRow({
 			{/* the drag button drags with a pointer and steps with the arrow keys */}
 			<button
 				type="button"
+				ref={gripRef}
+				onTouchStart={(event) => {
+					if (event.touches.length === 1) {
+						touchStartIndex.current = position - 1
+						onDragStart()
+					}
+				}}
+				onTouchMove={(event) => {
+					// track only a single finger on the active grip
+					const touch = event.touches[0]
+					if (touchStartIndex.current !== null && touch && event.touches.length === 1) {
+						setTouchY(touch.clientY)
+					}
+				}}
+				onTouchEnd={endTouchDrag}
+				onTouchCancel={() => {
+					// an interrupted gesture leaves earlier edits in place
+					if (touchStartIndex.current !== null) {
+						onDragOver(touchStartIndex.current)
+						endTouchDrag()
+					}
+				}}
 				aria-label={`Move ${rankedItem.label}`}
 				onKeyDown={(event) => {
 					if (event.key === "ArrowUp" || event.key === "ArrowDown") {
@@ -68,7 +150,7 @@ function RankDialogRow({
 						onStep(event.key === "ArrowUp" ? -1 : 1)
 					}
 				}}
-				className="text-muted-foreground grid size-9 shrink-0 cursor-grab place-items-center"
+				className="text-muted-foreground grid size-9 shrink-0 touch-none cursor-grab select-none place-items-center max-sm:h-11"
 			>
 				<GripVertical className="size-4" />
 			</button>
@@ -114,7 +196,11 @@ const RANK_DIALOG_ELEMENTS: RankDialogElements = {
 	),
 	// the rows bleed by the icons' own inset so the drag button and the X line up with the title and its close button.
 	// min-w-0 lets a long name truncate
-	List: ({ children }) => <div className="-mx-2.5 min-w-0">{children}</div>,
+	List: ({ children }) => (
+		<div data-rank-list className="-mx-2.5 min-w-0">
+			{children}
+		</div>
+	),
 	Row: RankDialogRow,
 	AddPicker: ({ label, addableItems, onAdd }) => (
 		<Select

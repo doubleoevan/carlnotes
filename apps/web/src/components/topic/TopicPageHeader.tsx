@@ -1,7 +1,7 @@
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { toTopicDetails } from "@carlnotes/core/lib/detailsLine"
 import { isSubscribeShown } from "@carlnotes/core/lib/topicActions"
-import { EDIT_IMAGE_DIALOG_TITLES } from "@carlnotes/core/lib/topicImageEditor"
+import { toEditImageDialogTitle } from "@carlnotes/core/lib/topicImageEditor"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { PawPrint } from "lucide-react"
 import { type ReactNode, useState } from "react"
@@ -57,7 +57,7 @@ export function TopicHeader({
 				<TopicHeaderImage
 					image={topic.image}
 					name={topic.name}
-					editLabel={EDIT_IMAGE_DIALOG_TITLES.topic}
+					editLabel={toEditImageDialogTitle({ kind: "topic", inspectionKind: topic.inspectionKind })}
 					onEdit={topic.canEdit ? onEditImage : undefined}
 				/>
 				{/* biome-ignore lint/a11y/useKeyWithClickEvents: the note icon in the heading is the keyboard path */}

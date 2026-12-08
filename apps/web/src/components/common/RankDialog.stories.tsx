@@ -3,7 +3,8 @@
 // Post's page offering its post a place
 import { toHomeRankDialogLabels, toProfileRankDialogLabels } from "@carlnotes/core/lib/rankDialog"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
-import { expect, fn, screen, within } from "storybook/test"
+import { expect, fireEvent, fn, screen, waitFor, within } from "storybook/test"
+import { findVisibleByRole } from "../../../.storybook/play"
 import { RankDialog } from "./RankDialog"
 
 // three home topics, and the page's topic, not among them
@@ -44,6 +45,55 @@ export const Default: Story = {
 			{ id: "topic-city-cycling", position: 3 },
 			{ id: "topic-sourdough", position: 4 },
 		])
+	},
+}
+
+// a touch on the grip moves the row without selecting the page topic or saving early
+export const TouchOrder: Story = {
+	play: async ({ userEvent, args }) => {
+		// wait for the opening zoom before measuring the drop target
+		const dialog = await findVisibleByRole("dialog")
+		await Promise.allSettled(dialog.getAnimations().map(({ finished }) => finished))
+		const rows = within(dialog)
+		const grip = rows.getByRole("button", { name: "Move City cycling" })
+		const destination = rows.getByRole("button", { name: "Move LLM tooling" }).getBoundingClientRect()
+
+		// desktop browsers do not all expose a Touch constructor
+		async function dragToFirst(): Promise<void> {
+			// dispatch both touches to the grip where the gesture started
+			const start = { clientY: grip.getBoundingClientRect().top }
+			const finish = { clientY: destination.top + destination.height / 2 }
+			await fireEvent(grip, Object.assign(new Event("touchstart", { bubbles: true }), { touches: [start] }))
+			await fireEvent(grip, Object.assign(new Event("touchmove", { bubbles: true }), { touches: [finish] }))
+		}
+
+		// an interrupted drag restores the order
+		await dragToFirst()
+		await waitFor(() => expect(rows.getByRole("button", { name: "1 City cycling" })).toBeVisible())
+		await fireEvent.touchCancel(grip)
+		await waitFor(() => expect(rows.getByRole("button", { name: "3 City cycling" })).toBeVisible())
+
+		// drag the third topic to the first position and lift the finger
+		await dragToFirst()
+		await waitFor(() => expect(rows.getByRole("button", { name: "1 City cycling" })).toBeVisible())
+		await fireEvent.touchEnd(grip)
+		await expect(args.onSave).not.toHaveBeenCalled()
+
+		// save the new order once
+		await userEvent.click(rows.getByRole("button", { name: "Save" }))
+		await expect(args.onSave).toHaveBeenCalledWith([
+			{ id: "topic-city-cycling", position: 1 },
+			{ id: "topic-llm-tooling", position: 2 },
+			{ id: "topic-home-espresso", position: 3 },
+			{ id: "topic-sourdough", position: 4 },
+		])
+	},
+}
+
+// a full list needs scrolling on a short phone
+export const FullList: Story = {
+	args: {
+		featuredItems: Array.from({ length: 11 }, (_, index) => ({ id: `topic-${index}`, label: `Topic ${index + 1}` })),
 	},
 }
 

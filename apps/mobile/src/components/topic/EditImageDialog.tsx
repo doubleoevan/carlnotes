@@ -2,11 +2,7 @@
 // a Topic Post's header image opens it, and the action menu's Edit film opens a film's
 
 import type { EditableImage } from "@carlnotes/core/components/TopicImageEditor"
-import {
-	EDIT_IMAGE_DIALOG_TITLES,
-	TOPIC_IMAGE_LABEL,
-	toTopicImageEditorKey,
-} from "@carlnotes/core/lib/topicImageEditor"
+import { TOPIC_IMAGE_LABEL, toEditImageDialogTitle, toTopicImageEditorKey } from "@carlnotes/core/lib/topicImageEditor"
 import { View } from "react-native"
 import { Sheet } from "@/components/common/Sheet"
 import { Text } from "@/components/primitives/text"
@@ -20,11 +16,11 @@ type EditImageDialogProps = {
 }
 
 /**
- * Renders the Edit topic image, Edit podcast image, Edit post image, or Edit film sheet.
+ * Renders the image editor in a sheet.
  */
 export function EditImageDialog({ editableImage, onImageChanged, onClose }: EditImageDialogProps) {
 	return (
-		<Sheet title={EDIT_IMAGE_DIALOG_TITLES[editableImage.kind]} onClose={onClose}>
+		<Sheet title={toEditImageDialogTitle(editableImage)} onClose={onClose}>
 			{/* the image block, under the Image label in a film's sheet, whose title names the film */}
 			<View className="gap-2">
 				{editableImage.kind === "topicVideo" && <Text className="text-sm font-medium">{TOPIC_IMAGE_LABEL}</Text>}

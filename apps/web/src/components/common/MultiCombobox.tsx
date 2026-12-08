@@ -14,6 +14,7 @@ export type ComboboxOption = { value: string; label: string }
  */
 export function MultiCombobox({
 	id,
+	triggerClassName,
 	options,
 	values,
 	onUpdateValues,
@@ -28,6 +29,7 @@ export function MultiCombobox({
 }: {
 	// the trigger's id, which a field label names it by
 	id?: string
+	triggerClassName?: string
 	options: ComboboxOption[]
 	values: string[]
 	onUpdateValues: (values: string[]) => void
@@ -72,7 +74,12 @@ export function MultiCombobox({
 						disabled={isDisabled}
 						aria-describedby={id ? triggerTextId : undefined}
 						type="button"
-						className={cn(FIELD_TRIGGER_CLASS, "disabled:cursor-not-allowed disabled:opacity-50", "min-w-0 gap-2")}
+						className={cn(
+							FIELD_TRIGGER_CLASS,
+							"disabled:cursor-not-allowed disabled:opacity-50",
+							"min-w-0 gap-2",
+							triggerClassName,
+						)}
 					>
 						<span
 							id={triggerTextId}

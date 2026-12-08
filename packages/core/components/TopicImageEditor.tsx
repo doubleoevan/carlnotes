@@ -44,7 +44,14 @@ import type { TopicImageProps } from "./TopicImage"
 // the editor's own upload shown to them alone, and the editor's regenerations this month
 export type EditableImage = Pick<
 	TopicResponse,
-	"id" | "name" | "image" | "imageOrigin" | "imagePrompt" | "imageRegenerationQuota" | "isImageUnchecked"
+	| "id"
+	| "name"
+	| "image"
+	| "imageOrigin"
+	| "imagePrompt"
+	| "imageRegenerationQuota"
+	| "isImageUnchecked"
+	| "inspectionKind"
 > & { kind: EditableImageKind }
 
 // the api calls that change each kind's image: a fresh render, and an upload that returns the image the block shows

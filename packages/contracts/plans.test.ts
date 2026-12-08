@@ -14,6 +14,7 @@ import {
 	toCentsFromDollars,
 	toMeanCostCents,
 	toMonthlyBudgetCutoffs,
+	userBudgetCents,
 	userTopicLimit,
 } from "./plans"
 
@@ -71,6 +72,15 @@ test("a user on enterprise passes each gate that Plus or Premium passes", () => 
 		enterpriseGrowth: "Enterprise Growth",
 		enterpriseScale: "Enterprise Scale",
 	})
+})
+
+test("the monthly coffee fund grows with the Enterprise tier unless the account has an override", () => {
+	// the budget used for reservations and account activity comes from the same tier as the plan card
+	const account = { isAdmin: false, budgetOverrideCents: null }
+	expect(userBudgetCents({ ...account, plan: "enterprise" })).toBe(25_000)
+	expect(userBudgetCents({ ...account, plan: "enterpriseGrowth" })).toBe(65_000)
+	expect(userBudgetCents({ ...account, plan: "enterpriseScale" })).toBe(160_000)
+	expect(userBudgetCents({ ...account, plan: "enterpriseScale", budgetOverrideCents: 10_000 })).toBe(10_000)
 })
 
 // every plan defines every billing interval, so a read can never land on an undefined limit

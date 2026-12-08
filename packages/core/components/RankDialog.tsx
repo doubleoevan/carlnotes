@@ -23,7 +23,7 @@ export type RankDialogRowProps = {
 	// move the row one step up or down, and the pointer drag a platform with one reports
 	onStep: (step: -1 | 1) => void
 	onDragStart: () => void
-	onDragOver: () => void
+	onDragOver: (overIndex: number) => void
 	onDragEnd: () => void
 	onRemove: () => void
 }
@@ -191,7 +191,7 @@ export function RankDialog({
 						onSelect={pageItem ? () => handleMovePageItem(pageItem, index) : undefined}
 						onStep={(step) => handleStep(index, step)}
 						onDragStart={() => setDraggedItemIndex(index)}
-						onDragOver={() => handleDragOver(index)}
+						onDragOver={handleDragOver}
 						onDragEnd={() => setDraggedItemIndex(null)}
 						onRemove={() => handleRemoveItem(rankedItem)}
 					/>

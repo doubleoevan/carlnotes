@@ -2,11 +2,7 @@
 // or a Topic Post's header image opens it, and the action menu's Edit film opens a film's
 
 import type { EditableImage } from "@carlnotes/core/components/TopicImageEditor"
-import {
-	EDIT_IMAGE_DIALOG_TITLES,
-	TOPIC_IMAGE_LABEL,
-	toTopicImageEditorKey,
-} from "@carlnotes/core/lib/topicImageEditor"
+import { TOPIC_IMAGE_LABEL, toEditImageDialogTitle, toTopicImageEditorKey } from "@carlnotes/core/lib/topicImageEditor"
 import { FieldLabel } from "@/components/common/FieldLabel"
 import { Dialog, DialogContent, DialogTitle } from "@/components/primitives/dialog"
 import { TopicImageEditor } from "./TopicImageEditor"
@@ -19,13 +15,13 @@ type EditImageDialogProps = {
 }
 
 /**
- * Renders the Edit topic image, Edit podcast image, Edit post image, or Edit film dialog.
+ * Renders the image editor in a dialog.
  */
 export function EditImageDialog({ editableImage, onImageChanged, onClose }: EditImageDialogProps) {
 	return (
 		<Dialog open onOpenChange={(isOpen) => !isOpen && onClose()}>
 			<DialogContent aria-describedby={undefined} className="[&>*]:min-w-0">
-				<DialogTitle>{EDIT_IMAGE_DIALOG_TITLES[editableImage.kind]}</DialogTitle>
+				<DialogTitle>{toEditImageDialogTitle(editableImage)}</DialogTitle>
 				{/* the image block, under the Image label in a film's dialog, whose title names the film */}
 				<div>
 					{editableImage.kind === "topicVideo" && <FieldLabel>{TOPIC_IMAGE_LABEL}</FieldLabel>}
