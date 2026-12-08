@@ -52,6 +52,8 @@ export function TopicResourceInfo(props: TopicResourceInfoProps) {
 
 	// record source openings and inline playback as views
 	const { resource, topic, topicFindingRank, topicFeedHandlers, triggerRef, onClose } = props
+	// Use the Topic's episode for direct links and preserve an explicit episode from a chapter page.
+	const { latestPodcastEpisode = topic.latestPodcastEpisode } = props
 	const title = toOneLineText(toPlainText(resource.title ?? "")) || resource.url
 	const handleOpen = (): void => topicFeedHandlers.openTopicFinding(resource.findingId)
 	const findingTarget = { kind: "finding", id: resource.findingId } as const
@@ -89,7 +91,7 @@ export function TopicResourceInfo(props: TopicResourceInfoProps) {
 						</Text>
 						<Icon as={ExternalLink} className="size-3.5 text-link" />
 					</AnchorLink>
-					<ResourceMetadata resource={resource} latestPodcastEpisode={props.latestPodcastEpisode} />
+					<ResourceMetadata resource={resource} latestPodcastEpisode={latestPodcastEpisode} />
 					{isSocialShown ? (
 						<ReactionRow
 							target={findingTarget}
@@ -117,7 +119,7 @@ export function TopicResourceInfo(props: TopicResourceInfoProps) {
 			{/* the topic the finding belongs to with its byline, then a divider */}
 			<FindingTopic
 				topic={topic}
-				latestPodcastEpisode={props.latestPodcastEpisode ?? null}
+				latestPodcastEpisode={latestPodcastEpisode ?? null}
 				findingId={resource.findingId}
 				onClose={onClose}
 			/>

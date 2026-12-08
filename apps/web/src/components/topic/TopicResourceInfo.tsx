@@ -32,7 +32,9 @@ import { ResourceMetadata } from "./TopicFindingSummary"
 
 // the topic that the note popover names and links to, with its visibility, and the team or owner its byline names
 // and the image its thumbnail shows where the caller has them
-export type TopicResourceInfoTopic = Partial<Pick<TopicFeed, "owner" | "teamLink" | "image">> & {
+export type TopicResourceInfoTopic = Partial<
+	Pick<TopicFeed, "owner" | "teamLink" | "image" | "latestPodcastEpisode">
+> & {
 	id: string
 	name: string
 	prompt: string
@@ -47,8 +49,9 @@ export type TopicResourceInfoTopic = Partial<Pick<TopicFeed, "owner" | "teamLink
 export function TopicResourceInfo({
 	resource,
 	topicFindingRank,
-	podcastEpisode,
 	topic,
+	// Direct Finding links carry the episode on the Topic. An episode page supplies its own edition.
+	podcastEpisode = topic.latestPodcastEpisode,
 	isRatable,
 	isBookmarkable,
 	topicFeedHandlers,
