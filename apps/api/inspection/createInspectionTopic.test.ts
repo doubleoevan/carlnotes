@@ -376,7 +376,9 @@ test("a duplicate that raced past the check is refused at the unique index", asy
 	expect(reserveSpy).not.toHaveBeenCalled()
 })
 
-test("disabled Quality refuses requests before repository access", async () => {
+test("rolling back Quality refuses requests before repository access", async () => {
+	// Simulate a rollback without changing the production setting.
+	spyOn(rollout, "isInspectionEnabled").mockReturnValue(false)
 	const [status] = await postInspectionTopic("/inspection-topics/preview", { inspectionKind: "quality" })
 	expect(status).not.toBe(200)
 	expect(readerCalls).toHaveLength(0)
@@ -384,11 +386,10 @@ test("disabled Quality refuses requests before repository access", async () => {
 })
 
 test("the free public repository allowance bypasses paid capacity and rechecks the daily allowance before writing", async () => {
-	spyOn(rollout, "isInspectionEnabled").mockReturnValue(true)
 	topicsRemainingSpy.mockResolvedValue(0)
 	repositoryLimitSpy.mockResolvedValue(true)
 	const budget = spyOn(daily, "canFundFreePublicInspection").mockResolvedValue(false)
-	const request = { inspectionKind: "quality", usesFreePublicInspectionAllowance: true }
+	const request = { inspectionKind: "quality" }
 	const [status, preview] = await postInspectionTopic("/inspection-topics/preview", request)
 	expect(status).toBe(200)
 	expect(preview).toMatchObject({
@@ -403,14 +404,14 @@ test("the free public repository allowance bypasses paid capacity and rechecks t
 	expect(budget).toHaveBeenCalled()
 	expect(hasWrittenInspectionTopic()).toBe(false)
 	budget.mockResolvedValue(true)
-	await postInspectionTopic("/inspection-topics", request)
+	const [created] = await postInspectionTopic("/inspection-topics", request)
+	expect(created).toBe(200)
 	expect(reserveSpy).toHaveBeenCalledWith(
 		expect.objectContaining({ usesFreePublicInspectionAllowance: true, inspectionKind: "quality" }),
 	)
 })
 
 test("a private repository cannot use the free public repository allowance", async () => {
-	spyOn(rollout, "isInspectionEnabled").mockReturnValue(true)
 	repository = { ...SHOP_REPOSITORY, visibility: "private" }
 	const [status] = await postInspectionTopic("/inspection-topics/preview", {
 		inspectionKind: "quality",

@@ -175,10 +175,11 @@ test("Quality retains the existing grading weights and the free frequency overri
 	expect(inspectionOwnerFrequency("enterpriseGrowth", "quality", false)).toBe("weekly")
 })
 
-test("rollout only gates new Quality work and leaves other unbuilt kinds unavailable", () => {
+test("Performance and Quality are enabled by default and Quality can be rolled back independently", () => {
 	expect(isInspectionEnabled("performance")).toBe(true)
-	expect(isInspectionEnabled("quality")).toBe(false)
-	expect(isInspectionEnabled("quality", true)).toBe(true)
+	expect(isInspectionEnabled("quality")).toBe(true)
+	expect(isInspectionEnabled("quality", false)).toBe(false)
+	expect(isInspectionEnabled("performance", false)).toBe(true)
 	expect(isInspectionEnabled("security", true)).toBe(false)
 	expect(isInspectionEnabled("upgrades", true)).toBe(false)
 })

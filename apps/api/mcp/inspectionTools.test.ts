@@ -3,7 +3,6 @@
 // fence, the two finding status tools, the bound Topic, and the fences
 
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
-import { isInspectionEnabled } from "@carlnotes/contracts/enums"
 import type { FixPrompt } from "@carlnotes/contracts/fixPrompts"
 import type { InspectionReportCard } from "@carlnotes/contracts/inspectionReportCards"
 import {
@@ -169,15 +168,8 @@ test("the six inspection tools follow the 45 tools before them, with their title
 	const listedTools = [...registeredTools].map(([name, { config }]) => ({ name, ...config }))
 	expect(toMcpToolContractIssues(listedTools)).toEqual([])
 	const create = registeredTools.get("create_inspection")?.config
-	expect(create?.description?.includes("free monthly Quality inspection for a public repo")).toBe(
-		isInspectionEnabled("quality"),
-	)
-	expect(create).toHaveProperty("inputSchema")
-	if (isInspectionEnabled("quality")) {
-		expect(create).toHaveProperty("inputSchema.uses_free_public_inspection_allowance")
-	} else {
-		expect(create).not.toHaveProperty("inputSchema.uses_free_public_inspection_allowance")
-	}
+	expect(create?.description).toContain("free monthly Quality inspection for a public repo")
+	expect(create).toHaveProperty("inputSchema.uses_free_public_inspection_allowance")
 	for (const toolName of INSPECTION_TOOL_NAMES) {
 		expect(registeredTools.get(toolName)?.config).not.toHaveProperty("_meta")
 	}

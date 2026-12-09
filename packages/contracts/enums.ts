@@ -190,8 +190,8 @@ export const paidPlans = plans.filter((plan): plan is PaidPlanValue => plan !== 
 export const inspectionKinds = ["performance", "quality"] as const
 export type InspectionKind = (typeof inspectionKinds)[number]
 
-// Keep stored reports readable during rollout and rollback. New work waits for the evaluation gates.
-const QUALITY_INSPECTIONS_ENABLED: boolean = false
+// This switch controls new Quality work. Stored reports stay readable during rollback.
+const QUALITY_INSPECTIONS_ENABLED: boolean = true
 export function isInspectionEnabled(inspectionKind: string, isQualityEnabled = QUALITY_INSPECTIONS_ENABLED): boolean {
 	return inspectionKind === "performance" || (inspectionKind === "quality" && isQualityEnabled)
 }

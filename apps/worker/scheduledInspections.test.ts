@@ -3,7 +3,6 @@
 // UTC month, paused repositories, owners off the plan, and Topics not yet due are left out, an admin's pause reads
 // nothing, a Topic that throws is reported and passed over, and a lost lease starts nothing after it
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
-import * as rollout from "@carlnotes/contracts/enums"
 import * as authorization from "@carlnotes/db/authorization"
 import { restoreConnectionPool, type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import * as inspectionRepositoryPause from "@carlnotes/pipeline/inspections/inspectionRepositoryPause"
@@ -449,7 +448,6 @@ test("a sweep that loses its lease after the first start starts nothing for the 
 })
 
 test("a monthly free Quality schedule skips an unchanged head and needs no paid access", async () => {
-	spyOn(rollout, "isInspectionEnabled").mockReturnValue(true)
 	addDueTopic("topic-1", { ownerId: "off-plan", usesFreePublicInspectionAllowance: true })
 	addDueTopic("topic-2", { ownerId: "off-plan", usesFreePublicInspectionAllowance: true })
 	quietRepositoryIds.add(1)

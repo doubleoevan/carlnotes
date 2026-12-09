@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test"
-import { isInspectionEnabled } from "@carlnotes/contracts/enums"
 import { type InspectionPreviewResponse, toInspectionConversionText } from "@carlnotes/contracts/inspections"
 import {
 	canCreateInspection,
+	canCreatePaidInspection,
 	canSessionCreateInspection,
 	DEFAULT_NEW_INSPECTION_SETTINGS,
 	EMPTY_NEW_INSPECTION,
@@ -153,11 +153,17 @@ describe("the create", () => {
 		expect(untaggedPayload.tags).toEqual([])
 	})
 
-	test("the session gate passes an admin and Enterprise, and fails Premium and an unknown plan", () => {
-		expect(canSessionCreateInspection({ role: "admin", plan: "free" })).toBe(true)
-		expect(canSessionCreateInspection({ role: "user", plan: "enterprise" })).toBe(true)
-		expect(canSessionCreateInspection({ role: "user", plan: "premium" })).toBe(false)
-		expect(canSessionCreateInspection({ role: "user", plan: "gold" })).toBe(false)
+	test("signed-in users can open Quality while only eligible users can start paid inspections", () => {
+		// The free allowance is available without a paid plan.
+		for (const plan of ["free", "plus", "premium", "gold"]) {
+			const user = { role: "user", plan }
+			expect(canSessionCreateInspection(user)).toBe(true)
+			expect(canCreatePaidInspection(user)).toBe(false)
+		}
+
+		// Paid access and signed-out access keep their existing rules.
+		expect(canCreatePaidInspection({ role: "admin", plan: "free" })).toBe(true)
+		expect(canCreatePaidInspection({ role: "user", plan: "enterprise" })).toBe(true)
 		expect(canSessionCreateInspection(undefined)).toBe(false)
 	})
 })
@@ -216,7 +222,8 @@ test("the picker names both implemented kinds and marks only future ones as comi
 		"Security (soon)",
 		"Tech Stack (soon)",
 	])
-	expect(INSPECTION_KIND_OPTIONS.find(({ value }) => value === "quality")?.isDisabled).toBe(
-		!isInspectionEnabled("quality"),
-	)
+	expect(INSPECTION_KIND_OPTIONS.filter(({ isDisabled }) => !isDisabled).map(({ value }) => value)).toEqual([
+		"performance",
+		"quality",
+	])
 })
