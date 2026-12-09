@@ -38,6 +38,8 @@ import inspectionPerformanceTaskTemplate from "./inspection-performance-task.md"
 import inspectionPodcastEpisodeHostsTemplate from "./inspection-podcast-episode-hosts.md" with { type: "text" }
 import inspectionPodcastEpisodeOutlineTemplate from "./inspection-podcast-episode-outline.md" with { type: "text" }
 import inspectionPodcastEpisodeSegmentTemplate from "./inspection-podcast-episode-segment.md" with { type: "text" }
+import inspectionQualityFindingsTemplate from "./inspection-quality-findings.md" with { type: "text" }
+import inspectionQualityTaskTemplate from "./inspection-quality-task.md" with { type: "text" }
 import judgeTopicMemoryDuplicatesTemplate from "./judge-topic-memory-duplicates.md" with { type: "text" }
 import moderateUserTextTemplate from "./moderate-user-text.md" with { type: "text" }
 import outlinePodcastEpisodeTemplate from "./outline-podcast-episode.md" with { type: "text" }
@@ -50,8 +52,10 @@ import podcastSignOffTemplate from "./podcast-episode-sign-off.md" with { type: 
 import podcastSpeechTemplate from "./podcast-episode-speech.md" with { type: "text" }
 import podcastTitleLimitTemplate from "./podcast-episode-title-limit.md" with { type: "text" }
 import prepareInspectionGuidanceTemplate from "./prepare-inspection-guidance.md" with { type: "text" }
+import prepareQualityGuidanceTemplate from "./prepare-quality-guidance.md" with { type: "text" }
 import proposeTopicMemoriesTemplate from "./propose-topic-memories.md" with { type: "text" }
 import readInspectionSubjectTemplate from "./read-inspection-subject.md" with { type: "text" }
+import readQualitySubjectTemplate from "./read-quality-subject.md" with { type: "text" }
 import reconcileTopicMemoryClaimsTemplate from "./reconcile-topic-memory-claims.md" with { type: "text" }
 import scorePersonalSourceResourceTemplate from "./score-personal-source-resource.md" with { type: "text" }
 import searchTopicTemplate from "./search-topic.md" with { type: "text" }
@@ -142,6 +146,10 @@ export const FALLBACK_PROMPT_TEMPLATES = {
 	"write-dashboard-ai-summary": writeDashboardAiSummaryTemplate,
 	"write-platform-dashboard-ai-summary": writePlatformDashboardAiSummaryTemplate,
 	"inspection-performance-findings": inspectionPerformanceFindingsTemplate,
+	"inspection-quality-task": inspectionQualityTaskTemplate,
+	"read-quality-subject": readQualitySubjectTemplate,
+	"inspection-quality-findings": inspectionQualityFindingsTemplate,
+	"prepare-quality-guidance": prepareQualityGuidanceTemplate,
 	"inspection-performance-task": inspectionPerformanceTaskTemplate,
 	"read-inspection-subject": readInspectionSubjectTemplate,
 	"check-inspection-access": checkInspectionAccessTemplate,

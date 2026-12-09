@@ -105,7 +105,7 @@ export function toInspectionPodcastEpisodePlan({
 	// background, and the sign-off say
 	const architectureChapter = {
 		chapterKind: "architecture" as const,
-		minutes: quiet ? 1 : INSPECTION_KINDS[inspectionKind].architectureMinutes.max,
+		minutes: quiet || inspectionKind === "quality" ? 1 : INSPECTION_KINDS[inspectionKind].architectureMinutes.max,
 	}
 	const chapters = findingChapters.length ? findingChapters : [architectureChapter]
 	const leftOutFindingCount = orderedFindings.length - findingChapters.length

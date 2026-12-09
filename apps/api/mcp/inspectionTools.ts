@@ -2,8 +2,8 @@
 // read_inspection_findings, read_inspection_report_card, read_fix_prompt, mark_inspection_finding_fixed, and
 // dismiss_inspection_finding. each
 // calls the function its web route calls, which asks the gate on every call, and fences what a repository or a model
-// wrote. no tool restores a finding, starts an Inspection of an existing Topic, or names an MCP view
-import { inspectionKinds } from "@carlnotes/contracts/enums"
+// wrote. the creation tool can also convert a free Topic after confirmation
+import { inspectionKinds, isInspectionEnabled } from "@carlnotes/contracts/enums"
 import { fixPromptFormats } from "@carlnotes/contracts/fixPrompts"
 import {
 	INSPECTION_FINDINGS_PAGE_SIZE,
@@ -11,8 +11,10 @@ import {
 	type InspectionFinding,
 	type InspectionFindingStatus,
 	type InspectionFindingsResponse,
+	type InspectionSubject,
 	inspectionDismissalReasons,
 	inspectionFindingStatuses,
+	inspectionSubjects,
 	toMegabyteText,
 } from "@carlnotes/contracts/inspections"
 import { CONTROL_CHARACTER_PATTERN } from "@carlnotes/contracts/socialText"
@@ -86,14 +88,29 @@ export function registerInspectionTools(registerToolsOptions: RegisterToolsOptio
 
 // create_inspection, which takes no topic and acts alike on the bound route
 function registerCreateInspectionTool({ mcpServer, toolCaller }: RegisterToolsOptions): void {
+	// Keep the advertised inputs in sync with the available inspection kinds.
+	const isQualityEnabled = isInspectionEnabled("quality")
+	const overview = isQualityEnabled
+		? "Preview a public GitHub repository for a CarlNotes Health Code Inspection. After confirmation, create a private inspection topic or switch the existing free topic to paid inspections. The account can use one free monthly Quality inspection for a public repo."
+		: "Preview a public GitHub repository for a CarlNotes Health Code Inspection. After confirmation, create a private inspection topic."
 	mcpServer.registerTool(
 		"create_inspection",
 		{
 			title: "Create an inspection",
-			description: `Create a CarlNotes Health Code Inspection of a public GitHub repository for the connected account: a private inspection topic whose first inspection Carl starts at once. The first call creates and spends nothing. It returns the repository's modules with their sizes, what is picked against the ${toMegabyteText(INSPECTION_SIZE_LIMIT_BYTES)} inspection size limit, an estimate in cents, and a confirmation. Show the estimate to the user and wait for them to confirm, then repeat the same fields with that confirmation, which spends the account's monthly budget. A repository over the limit needs module_paths whose total fits. Use it when the user asks Carl or CarlNotes to inspect a repository, with phrases like inspect my repo or check my repo's performance.`,
+			description: `${overview} The first call creates and spends nothing. It returns the repository's modules with their sizes, what is picked against the ${toMegabyteText(INSPECTION_SIZE_LIMIT_BYTES)} inspection size limit, an estimate in cents, and a confirmation. Show the estimate to the user and wait for them to confirm, then repeat the same fields with that confirmation, which starts the inspection. Paid inspections use the monthly budget. A repository over the limit needs module_paths whose total fits. Use it when the user asks Carl or CarlNotes to inspect a repository, with phrases like inspect my repo or check my repo's performance.`,
 			inputSchema: {
 				repository_url: z.string().max(2000).describe("The repository's url, as https://github.com/owner/name."),
-				inspection_kind: z.enum(inspectionKinds).describe("What to inspect the repository for."),
+				...(isQualityEnabled
+					? {
+							uses_free_public_inspection_allowance: z
+								.boolean()
+								.optional()
+								.describe("Use the free monthly Quality inspection for a public repo. Defaults to true for Quality."),
+						}
+					: {}),
+				inspection_kind: z
+					.enum(inspectionKinds.filter((inspectionKind) => isInspectionEnabled(inspectionKind)))
+					.describe("What to inspect the repository for."),
 				module_paths: z
 					.array(z.string().max(500))
 					.max(200)
@@ -113,9 +130,13 @@ function registerCreateInspectionTool({ mcpServer, toolCaller }: RegisterToolsOp
 				openWorldHint: true,
 			},
 		},
-		async ({ repository_url, inspection_kind, module_paths, confirmation }) => {
+		async ({ repository_url, inspection_kind, module_paths, confirmation, uses_free_public_inspection_allowance }) => {
 			if (toolCaller.kind !== "user") {
 				return toTextResult(CONNECT_ACCOUNT_TEXT)
+			}
+			// A free request must never fall through to a paid Performance preview.
+			if (uses_free_public_inspection_allowance === true && inspection_kind !== "quality") {
+				return toTextResult("uses_free_public_inspection_allowance applies only to Quality inspections.", true)
 			}
 			return callCreateInspection({
 				userId: toolCaller.userId,
@@ -123,6 +144,10 @@ function registerCreateInspectionTool({ mcpServer, toolCaller }: RegisterToolsOp
 				clientId: toolCaller.clientId,
 				repositoryUrl: repository_url.trim(),
 				inspectionKind: inspection_kind,
+				usesFreePublicInspectionAllowance:
+					isQualityEnabled && typeof uses_free_public_inspection_allowance === "boolean"
+						? uses_free_public_inspection_allowance
+						: undefined,
 				modulePaths: module_paths,
 				confirmation,
 			})
@@ -136,9 +161,11 @@ function registerReadInspectionFindingsTool({ mcpServer, toolCaller, routeTopicI
 		"read_inspection_findings",
 		{
 			title: "Read inspection findings",
-			description: `Read the findings of a CarlNotes Health Code Inspection topic, in the topic page's order, open and reopened first with Carl's 30 most severe of them in his order: each finding's inspectionFindingId, title, file, symbol, lines, mechanism, fix, impact, status, dismissal reason, note, and GitHub permalink, with the latest inspection's counts of new, fixed, still open, and reopened. A page holds up to ${INSPECTION_FINDINGS_PAGE_SIZE} whole findings; pass its nextCursor for the next. statuses narrows the page. Use it when the user asks Carl or CarlNotes what did the inspection find, or what Carl found in their repository.`,
+			description: `Read the findings of a CarlNotes Health Code Inspection topic, with the most severe open issues first by default. Use recent for the issues most recently seen first and subject to filter the results. Each finding includes its inspectionFindingId, title, file, symbol, lines, mechanism, fix, impact, status, dismissal reason, note, and GitHub permalink, with the latest inspection's counts of new, fixed, still open, and reopened. A page holds up to ${INSPECTION_FINDINGS_PAGE_SIZE} whole findings. Pass its nextCursor for the next. statuses narrows the page. Use it when the user asks Carl or CarlNotes what did the inspection find, or what Carl found in their repository.`,
 			inputSchema: {
 				topic_id: topicIdArgument,
+				subject: z.enum(inspectionSubjects).optional(),
+				sort: z.enum(["rank", "recent"]).optional(),
 				statuses: z
 					.array(z.enum(inspectionFindingStatuses))
 					.max(inspectionFindingStatuses.length)
@@ -148,7 +175,7 @@ function registerReadInspectionFindingsTool({ mcpServer, toolCaller, routeTopicI
 			},
 			annotations: { title: "Read inspection findings", readOnlyHint: true },
 		},
-		async ({ topic_id, statuses, cursor }) => {
+		async ({ topic_id, statuses, cursor, subject, sort }) => {
 			// the bound Topic or the argument
 			const toolTopicId = toToolTopicId(routeTopicId, topic_id ?? null)
 			if ("rejection" in toolTopicId) {
@@ -166,7 +193,7 @@ function registerReadInspectionFindingsTool({ mcpServer, toolCaller, routeTopicI
 			}
 
 			// one page, or a cursor that does not parse
-			const findingsPage = await readInspectionFindingsPage({ topicId: topic.id, statuses, cursor })
+			const findingsPage = await readInspectionFindingsPage({ topicId: topic.id, statuses, cursor, subject, sort })
 			if (!findingsPage) {
 				return toTextResult("That cursor is not one read_inspection_findings returned.", true)
 			}
@@ -341,6 +368,8 @@ async function loadInspectionFindingTopicId(
 // read's own cursor after the last one returned, or null for a cursor that does not parse
 async function readInspectionFindingsPage(findingsRequest: {
 	topicId: string
+	subject?: InspectionSubject
+	sort?: "rank" | "recent"
 	statuses: InspectionFindingStatus[] | undefined
 	cursor: string | undefined
 }): Promise<McpInspectionFindingsPage | null> {

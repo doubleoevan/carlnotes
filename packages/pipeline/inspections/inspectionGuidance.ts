@@ -6,6 +6,7 @@ import { z } from "zod"
 import type { InspectionCheckpoint, InspectionRecheckResult } from "./inspectionCheckpoint"
 import { matchStoredInspectionFindings, readSymbolLines } from "./inspectionFindingFingerprint"
 import { buildInspectionMap, type InspectionRepositoryMap } from "./inspectionRepositoryMap"
+import { readInspectionRulebook } from "./inspectionRulebook"
 import type { RecheckableInspectionFinding, RecheckInspectionFindingsOptions } from "./recheckInspectionFindings"
 import { sendSchemaLockedInspectionCall } from "./schemaLockedInspectionCall"
 import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
@@ -14,13 +15,13 @@ import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
 const indexes = new WeakMap<Map<string, string>, Map<string, InspectionRepositoryMap["files"][number]>>()
 export function guidanceEvidence(
 	snapshot: Map<string, string>,
-	finding: Pick<Candidate, "filePath" | "symbolName" | "startLine" | "endLine">,
+	inspectionGuidanceInput: Pick<InspectionGuidanceInput, "filePath" | "symbolName" | "startLine" | "endLine">,
 ): {
 	digest: string
 	lines: ReturnType<typeof readSymbolLines>
 	dependencies: { path: string; line: number; source: string }[]
 } {
-	const fileText = snapshot.get(finding.filePath)
+	const fileText = snapshot.get(inspectionGuidanceInput.filePath)
 	if (fileText === undefined) {
 		throw new Error("Missing evidence for inspection guidance")
 	}
@@ -29,9 +30,9 @@ export function guidanceEvidence(
 		entries = new Map(buildInspectionMap(snapshot).files.map((file) => [file.path, file]))
 		indexes.set(snapshot, entries)
 	}
-	const lines = readSymbolLines({ fileText, ...finding })
-	const file = entries.get(finding.filePath)
-	const subject = file?.symbols.find((symbol) => symbol.name === finding.symbolName)
+	const lines = readSymbolLines({ fileText, ...inspectionGuidanceInput })
+	const file = entries.get(inspectionGuidanceInput.filePath)
+	const subject = file?.symbols.find((symbol) => symbol.name === inspectionGuidanceInput.symbolName)
 	const source = subject
 		? fileText
 				.split("\n")
@@ -67,20 +68,69 @@ export function guidanceEvidence(
 	return { digest, lines, dependencies }
 }
 
-type Candidate = VerifiedInspectionFinding | RecheckableInspectionFinding
+type InspectionGuidanceInput = VerifiedInspectionFinding | RecheckableInspectionFinding
 type Judgment = { failure?: string; confirmed: boolean | null; guidance: string; digest: string; dollars: number }
 const outputSchema = z.object({ confirmed: z.boolean(), guidance: z.string().max(12000) })
 
-// A retained digest belongs to this owner's stored finding. Never cache by source hash across repositories.
+// Prepare identical evidence for reuse, recheck and guidance generation.
+export function currentGuidanceEvidence(
+	snapshotFiles: Map<string, string>,
+	inspectionGuidanceInput: InspectionGuidanceInput,
+): ReturnType<typeof guidanceEvidence> & { quality?: unknown } {
+	const { lines, digest: primaryDigest, dependencies } = guidanceEvidence(snapshotFiles, inspectionGuidanceInput)
+	// Bind prepared advice to every cited site and applicable policy, including unchanged callers.
+	const qualityEvidence = inspectionGuidanceInput.qualityEvidence
+	const allCitedSites = qualityEvidence?.sites.map(({ path, line }) => ({
+		path,
+		line,
+		source: snapshotFiles
+			.get(path)
+			?.split("\n")
+			.slice(Math.max(0, line - 4), line + 3)
+			.join("\n")
+			.slice(0, 1200),
+	}))
+	const applicableRulebookEntries = qualityEvidence
+		? readInspectionRulebook(snapshotFiles).filter(
+				(rulebookEntry) =>
+					!rulebookEntry.scope || allCitedSites?.some((site) => site.path.startsWith(`${rulebookEntry.scope}/`)),
+			)
+		: undefined
+	const qualityGuidanceEvidence = qualityEvidence
+		? { ...qualityEvidence, sites: allCitedSites, rules: applicableRulebookEntries?.slice(0, 12) }
+		: undefined
+	const digest = qualityGuidanceEvidence
+		? createHash("sha256")
+				.update(
+					JSON.stringify([
+						primaryDigest,
+						qualityGuidanceEvidence,
+						applicableRulebookEntries?.map((rulebookEntry) => rulebookEntry.digest),
+						inspectionGuidanceInput.mechanism,
+					]),
+				)
+				.digest("hex")
+		: primaryDigest
+	return { lines, digest, dependencies, quality: qualityGuidanceEvidence }
+}
+
+// A retained digest belongs to this owner's stored inspectionGuidanceInput. Never cache by source hash across repositories.
 async function judge(
 	options: RecheckInspectionFindingsOptions,
 	checkpoint: InspectionCheckpoint,
-	finding: Candidate,
-	prior?: Candidate,
+	inspectionGuidanceInput: InspectionGuidanceInput,
+	priorInspectionGuidanceInput?: InspectionGuidanceInput,
 ): Promise<Judgment> {
 	const { snapshotFiles, signal, inspectionKind, litellmApiKey } = options
-	const { lines, digest, dependencies } = guidanceEvidence(snapshotFiles, finding)
-	const saved = [finding, prior].find((row) => row?.evidenceDigest === digest && row.fixGuidance)
+	const {
+		lines,
+		digest,
+		dependencies,
+		quality: qualityGuidanceEvidence,
+	} = currentGuidanceEvidence(snapshotFiles, inspectionGuidanceInput)
+	const saved = [inspectionGuidanceInput, priorInspectionGuidanceInput].find(
+		(row) => row?.evidenceDigest === digest && row.fixGuidance,
+	)
 	if (saved?.fixGuidance) {
 		return { confirmed: true, guidance: saved.fixGuidance, digest, dollars: 0 }
 	}
@@ -90,10 +140,20 @@ async function judge(
 	}
 
 	// Send only the cited evidence and proposed mechanism, fenced as repository data.
-	const { filePath, symbolName, mechanism, findingType } = finding
-	const { template } = await fetchPromptTemplate("prepare-inspection-guidance")
+	const { filePath, symbolName, mechanism, findingType } = inspectionGuidanceInput
+	const { template } = await fetchPromptTemplate(
+		inspectionKind === "quality" ? "prepare-quality-guidance" : "prepare-inspection-guidance",
+	)
 	const prompt = writePrompt(template, {
-		evidence: JSON.stringify({ filePath, symbolName, mechanism, findingType, lines, dependencies }),
+		evidence: JSON.stringify({
+			filePath,
+			symbolName,
+			mechanism,
+			findingType,
+			lines,
+			dependencies,
+			quality: qualityGuidanceEvidence,
+		}),
 	})
 	const call = await withInspectionStep("guidance", () =>
 		sendSchemaLockedInspectionCall({ inspectionKind, litellmApiKey, role: "inspection", prompt, outputSchema, signal }),
@@ -167,7 +227,9 @@ export async function prepareInspectionGuidance(options: RecheckInspectionFindin
 			report.fixGuidance = decision.guidance
 			report.evidenceDigest = decision.digest
 		} else if (decision.confirmed === false) {
-			checkpoint.pass.findings = checkpoint.pass.findings.filter((candidate) => candidate !== report)
+			checkpoint.pass.findings = checkpoint.pass.findings.filter(
+				(verifiedInspectionFinding) => verifiedInspectionFinding !== report,
+			)
 		}
 		await saveJudgment(options, checkpoint, decision)
 	}

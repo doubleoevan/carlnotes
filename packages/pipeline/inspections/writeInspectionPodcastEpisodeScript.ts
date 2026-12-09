@@ -231,7 +231,7 @@ async function loadInspectionScriptInput({
 		loadScriptInspectionFindings(inspectionId, plan),
 		loadInspectionFieldNoteTexts(pinned.topicId),
 		scriptJournalBackground(inspectionId, pinned.topicId, pinned.ownerId),
-		loadOrProvisionUserLiteLLMKey(billedUserId),
+		pinned.usesFreePublicInspectionAllowance ? undefined : loadOrProvisionUserLiteLLMKey(billedUserId),
 	])
 
 	// the repository as owner/name, and an empty read if the pass stored none

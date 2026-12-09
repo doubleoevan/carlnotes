@@ -29,9 +29,9 @@ describe("inspection repository actions", () => {
 		)
 	})
 
-	test("a start refused for an admin's pause says that it is paused, and a short one names the cents", () => {
+	test("a start with no pause reason avoids a reset date and a short budget names the cents", () => {
 		expect(toInspectionStartRefusalLine({ refusal: "paused" })).toBe(
-			"New inspections are paused for now. Try again later.",
+			"Carl couldn’t start this inspection. Check the topic and try again.",
 		)
 		expect(toInspectionStartRefusalLine({ refusal: "short", shortCents: 1250 })).toBe(
 			"This month's budget is short by $12.50 for this inspection.",

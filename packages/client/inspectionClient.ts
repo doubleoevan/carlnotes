@@ -127,12 +127,14 @@ export async function readInspectionFindings(
 	topicId: string,
 	{
 		statuses,
+		sort,
 		subject,
 		isInspected,
 		pageNumber,
 		pageSize,
 	}: {
 		statuses?: InspectionFindingStatus[]
+		sort?: "rank" | "recent"
 		subject?: InspectionSubject
 		isInspected?: boolean
 		pageNumber: number
@@ -143,6 +145,7 @@ export async function readInspectionFindings(
 		param: { id: topicId },
 		query: {
 			statuses: statuses?.join(","),
+			sort,
 			subject,
 			isInspected: isInspected ? "true" : undefined,
 			page: String(pageNumber),

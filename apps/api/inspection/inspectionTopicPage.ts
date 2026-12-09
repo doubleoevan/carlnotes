@@ -4,7 +4,7 @@
 // whether the user may rate them
 
 import type { InspectionRepositoryLineData } from "@carlnotes/contracts/inspections"
-import { inspectionOwnerCadence } from "@carlnotes/contracts/plans"
+import { inspectionOwnerFrequency } from "@carlnotes/contracts/plans"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { db } from "@carlnotes/db"
 import { authorizedRepositoryColumns } from "@carlnotes/db/inspectionMetadata"
@@ -79,16 +79,26 @@ export async function loadInspectionTopicPageFields(
 		canRateTopicMemories,
 		inspectionKind: topic.inspectionKind,
 		inspectionRepository: inspectionRepository && {
-			...inspectionRepository,
+			...publicRepositoryLine(inspectionRepository),
 			isVisibilityLocked: canEdit ? inspectionRepository.isVisibilityLocked : undefined,
 			isProviderPaused: userId === topic.ownerId ? inspectionRepository.isProviderPaused : undefined,
 			pauseReason: canEdit ? inspectionRepository.pauseReason : null,
 			failureReason: canEdit ? inspectionRepository.failureReason : null,
 		},
 		...inspectionPermissions,
-		...(canStartInspection === undefined ? {} : { canStartInspection }),
+		...(canStartInspection === undefined
+			? {}
+			: { canStartInspection: canStartInspection && !inspectionRepository?.usesFreePublicInspectionAllowance }),
 		...(inspectionCounts ? { inspectionCounts } : {}),
 	}
+}
+
+// Funding is relevant to manual starts, but the public line only needs the resulting frequency.
+function publicRepositoryLine({
+	usesFreePublicInspectionAllowance: _usesFreePublicInspectionAllowance,
+	...line
+}: InspectionRepositoryLineData & { usesFreePublicInspectionAllowance: boolean }): InspectionRepositoryLineData {
+	return line
 }
 
 // a Topic's Inspection cost this month
@@ -131,7 +141,9 @@ export async function loadInspectionPermissions(
 
 // an inspection Topic's repository line with the workspaces each Inspection reads and every reason, or null if the Topic
 // has no Inspection Repository
-async function loadInspectionRepositoryLine(topicId: string): Promise<InspectionRepositoryLineData | null> {
+async function loadInspectionRepositoryLine(
+	topicId: string,
+): Promise<(InspectionRepositoryLineData & { usesFreePublicInspectionAllowance: boolean }) | null> {
 	// the Inspection Repository, and the Topic's last Inspection
 	const [[inspectionRepository], [lastInspection]] = await Promise.all([
 		db
@@ -144,6 +156,7 @@ async function loadInspectionRepositoryLine(topicId: string): Promise<Inspection
 				pauseReason: inspectionRepositories.pauseReason,
 				plan: users.plan,
 				kind: inspectionRepositories.inspectionKind,
+				usesFreePublicInspectionAllowance: inspectionRepositories.usesFreePublicInspectionAllowance,
 				grant: inspectionRepositories.githubGrantId,
 				repositoryVisibility: inspectionRepositories.repositoryVisibility,
 			})
@@ -170,12 +183,13 @@ async function loadInspectionRepositoryLine(topicId: string): Promise<Inspection
 		return null
 	}
 
-	// Project only the cadence. The owner's plan and installation stay private.
-	const { plan, kind, grant, repositoryVisibility, ...line } = inspectionRepository
+	// Project only the frequency. The owner's plan and installation stay private.
+	const { plan, kind, grant, usesFreePublicInspectionAllowance, repositoryVisibility, ...line } = inspectionRepository
 	return {
 		...line,
+		usesFreePublicInspectionAllowance,
 		isVisibilityLocked: repositoryVisibility !== "public" || line.pauseReason === "unavailable",
-		cadence: inspectionOwnerCadence(plan, kind, !!grant),
+		frequency: inspectionOwnerFrequency(plan, kind, !!grant, usesFreePublicInspectionAllowance),
 		readMode: lastInspection?.readMode,
 		baseCommitSha: lastInspection?.baseCommitSha,
 		readReasons: lastInspection?.readReasons,

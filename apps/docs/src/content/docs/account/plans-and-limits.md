@@ -33,7 +33,9 @@ a day.
 | Image regenerations a month | 2 | 15 | 30 | 30 | 30 | 30 |
 | Coffee Break Recap regenerations a month | 2 | 10 | 20 | 20 | 20 | 20 |
 
-All three Enterprise plans include Premium and [Health Code Inspections](/docs/topics/health-code-inspections/). Choose one public or private GitHub repository on Enterprise, up to three on Growth or up to ten on Scale. Carl checks performance monthly on Enterprise and weekly on Growth and Scale. Security and Tech Stack inspections are coming soon.
+Every signed-in reader gets one extra monthly Quality inspection topic for a public repo, including its podcast and film. It uses no topic slot. Carl skips unchanged commits and reads changes after the first full inspection. This allowance is separate from paid repositories and future free Tech Stack inspections.
+
+All three Enterprise plans include Premium and [Health Code Inspections](/docs/topics/health-code-inspections/). Choose one public or private GitHub repository on Enterprise, up to three on Growth or up to ten on Scale. Paid Performance and Quality inspections run monthly on Enterprise and weekly on Growth and Scale. Security and Tech Stack inspections are coming soon.
 
 Buy Enterprise on the web. The mobile app shows the prices. With your own key, you pay your model provider directly for inspection model calls. CarlNotes still bills the subscription.
 
@@ -98,18 +100,19 @@ and brews pause last:
 | Performance | — | — | — | monthly | weekly | weekly |
 | Security | — | — | — | monthly (soon) | weekly (soon) | on every push to the default branch (soon) |
 | Tech Stack | — | — | — | weekly (soon) | weekly (soon) | weekly (soon) |
+| Quality inspections | 1 public repo monthly | 1 public repo monthly | 1 public repo monthly | monthly | weekly | weekly |
 | Speaking with Carl and Vienna pauses. You can still text with Carl | 15% | 40% | 50% | 50% | 50% | 50% |
 | New podcast episodes go short and replace the last short one | Always short | 60% | 70% | 70% | 70% | 70% |
 | New podcast episodes pause | 20% | 75% | 85% | 85% | 85% | 85% |
 | Daily brews go weekly | Moves each day | Moves each day | Moves each day | Moves each day | Moves each day | Moves each day |
 | Manual inspections pause (scheduled ones keep running) | | | | 80% | 80% | 80% |
 | Manual brews pause. Scheduled brews keep running | 90% | 90% | 90% | 90% | 90% | 90% |
-| Every brew and inspection pauses until the 1st | 100% | 100% | 100% | 100% | 100% | 100% |
+| Every brew and paid inspection pauses until the 1st | 100% | 100% | 100% | 100% | 100% | 100% |
 
 The daily brews cutoff moves. It sits where the rest of the fund covers your daily brews to the 1st, so it starts low
 and climbs each day. Past it, each daily topic brews once a week. Manual brews keep working until 90%.
 
-Carl sets aside funds for upcoming scheduled inspections. That can pause manual inspections earlier than the table shows.
+A free monthly Quality inspection for a public repo uses Carl’s daily allowance. Carl sets aside funds from your budget for upcoming paid inspections. That can pause manual inspections earlier than the table shows.
 Check your account page for the current cutoff. Opening or copying a fix prompt is always free. The podcast cutoffs apply to a
 brew's podcast episodes alone. An inspection's podcast episode is always recorded in full.
 

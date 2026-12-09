@@ -14,10 +14,10 @@ import {
 import { inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
 import { releaseUserSpendReservation } from "@carlnotes/models/spendReservations"
 import { and, eq, isNull } from "drizzle-orm"
+import { failInspection } from "./dispatchInspection"
 import { pauseInspectionRepository, readInspectionRepositoryPauseReason } from "./inspectionRepositoryPause"
 import { inspectionRepositoryReader } from "./installedRepositoryReader"
 import { type RepositoryName, type RepositoryReader, readCommitSubjectOrNull } from "./repositoryReader"
-import { failInspection } from "./startInspection"
 
 // a pinned Inspection: its commit, its repository as pinned, and the module paths it reads, null for the whole one
 type PinnedInspection = {
@@ -48,6 +48,7 @@ export async function pinInspectionCommit({
 		.select({
 			topicId: inspectionRepositories.topicId,
 			ownerId: inspections.ownerId,
+			inspectionKind: inspections.inspectionKind,
 			commitSha: inspections.commitSha,
 			inspectionModulePaths: pinnedModulePaths,
 			confirmedCommitSha: inspections.confirmedCommitSha,
@@ -76,6 +77,7 @@ export async function pinInspectionCommit({
 		reader,
 		githubRepositoryId,
 		modulePaths: pinRow.modulePaths,
+		inspectionKind: pinRow.inspectionKind,
 	})
 	if (pauseRead.pauseReason) {
 		const { pauseReason, inspectableBytes } = pauseRead

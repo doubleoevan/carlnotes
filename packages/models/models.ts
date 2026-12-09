@@ -32,6 +32,12 @@ const INSPECTION_KIND_ALIASES: Record<InspectionKind, Record<InspectionModelRole
 		inspection: "health-inspection-performance",
 		findingTitles: "health-inspection-finding-titles",
 	},
+	quality: {
+		fullRead: "health-inspection-quality-full",
+		incrementalRead: "health-inspection-quality-incremental",
+		inspection: "health-inspection-quality",
+		findingTitles: "health-inspection-finding-titles",
+	},
 }
 
 // the alias that writes every inspection kind's podcast episode script, and the alias the proxy falls back to if a call

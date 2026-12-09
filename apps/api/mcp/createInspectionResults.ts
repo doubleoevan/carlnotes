@@ -3,10 +3,15 @@
 // writes nothing, and the repository's owner, name, and module paths are fenced
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import {
+	DAILY_INSPECTION_PAUSE,
+	FREE_QUALITY_ALLOWANCE_IN_USE,
 	INSPECTION_SIZE_LIMIT_BYTES,
+	INSPECTION_START_UNAVAILABLE,
 	type InspectionPreviewResponse,
 	MIN_INSPECTION_ESTIMATE_CENTS,
+	MONTHLY_INSPECTION_PAUSE,
 	type RepositoryModule,
+	toInspectionConversionText,
 	toInspectionSizeText,
 	toMegabyteText,
 } from "@carlnotes/contracts/inspections"
@@ -44,6 +49,7 @@ type CreateInspectionCall = {
 	clientId: string | null
 	// the repository, the inspection kind, the picked module paths, and the confirmation of a preview
 	repositoryUrl: string
+	usesFreePublicInspectionAllowance?: boolean
 	inspectionKind: InspectionKind
 	modulePaths: string[] | undefined
 	confirmation: string | undefined
@@ -57,8 +63,10 @@ type CreateInspectionRequest = Omit<CreateInspectionCall, "clientId" | "confirma
 // the line every result that writes nothing starts with
 const NOTHING_CREATED_LINE = "Nothing was created or charged."
 
-// what each refusal says that needs no more than its kind. a short budget, a duplicate, the repository limit, and
-// the module paths have results of their own
+const PUBLIC_REPOSITORY_REQUIRED =
+	"GitHub shows no public repository at that URL. This tool accepts public repositories only."
+
+// Module paths, duplicates, repository limits and budget shortfalls have dedicated replies.
 const CREATE_REFUSAL_TEXTS: Record<
 	Exclude<
 		InspectionCreateRefusalKind,
@@ -66,15 +74,15 @@ const CREATE_REFUSAL_TEXTS: Record<
 	>,
 	string
 > = {
-	planWithoutInspections: `Inspections need the Enterprise plan. The plans are at ${SITE_URL}${PLANS_PATH}.`,
+	planWithoutInspections: `Paid inspections require an Enterprise plan. The plans are at ${SITE_URL}${PLANS_PATH}.`,
 	notGitHubRepositoryUrl: "That url is not a GitHub repository. Use one like https://github.com/owner/name.",
-	notFound: "GitHub shows no public repository at that url. Carl inspects public repositories only.",
-	notPublic: "GitHub shows no public repository at that url. Carl inspects public repositories only.",
+	notFound: PUBLIC_REPOSITORY_REQUIRED,
+	notPublic: PUBLIC_REPOSITORY_REQUIRED,
 	archived: "That repository is archived on GitHub, and an archived repository cannot be inspected.",
 	overTopicLimit: "The account is at its topic limit. Delete a topic to make room, then try again.",
 	overTreeLimit: "That repository is over 1 GB, too large to inspect whatever module paths are picked.",
 	budgetSpent: "The account's monthly budget is spent. Inspections come back on the 1st.",
-	paused: "Manual inspections are paused until the 1st, because the account's monthly budget is nearly spent.",
+	paused: INSPECTION_START_UNAVAILABLE,
 	switchedOff: "Inspections are paused for now. Try again later.",
 }
 
@@ -90,21 +98,34 @@ export async function callCreateInspection({
 }: CreateInspectionCall): Promise<CallToolResult> {
 	// the confirmation is signed for the user, the client, the repository, the kind, and the module paths as stored
 	const { userId, repositoryUrl, inspectionKind, modulePaths } = inspectionTopicRequest
-	const subject = { userId, clientId, repositoryUrl, inspectionKind, modulePaths: toStoredModulePaths(modulePaths) }
+	const subject = {
+		userId,
+		clientId,
+		repositoryUrl,
+		inspectionKind,
+		usesFreePublicInspectionAllowance:
+			inspectionTopicRequest.usesFreePublicInspectionAllowance ?? inspectionKind === "quality",
+		modulePaths: toStoredModulePaths(modulePaths),
+	}
 	const request = { ...inspectionTopicRequest, plan, toFencedText: toUntrustedFence() }
 
 	// Sign the current estimate too. A changed estimate needs a fresh confirmation before any write.
 	const previewResult = await previewInspectionTopic(inspectionTopicRequest)
 	if (previewResult.status === "previewed") {
 		const confirmedPreview = {
+			conversionTopicId: previewResult.inspectionPreview.conversionTopicId,
 			estimateCents: previewResult.inspectionPreview.estimateCents,
 			commitSha: previewResult.inspectionPreview.commitSha,
 			githubRepositoryId: previewResult.githubRepositoryId,
 		}
 		const signedPreview = { purpose: CREATE_INSPECTION_PURPOSE, subject: { ...subject, ...confirmedPreview } }
 		if (isSignedConfirmation({ ...signedPreview, confirmation })) {
-			const created = await createInspectionTopic({ ...inspectionTopicRequest, confirmedPreview })
-			return toCreateResult(request, created)
+			const created = await createInspectionTopic({
+				...inspectionTopicRequest,
+				conversionTopicId: confirmedPreview.conversionTopicId,
+				confirmedPreview,
+			})
+			return toCreateResult(request, created, !!confirmedPreview.conversionTopicId)
 		}
 		const previewConfirmation = toSignedConfirmation(signedPreview)
 		return toPreviewedResult(request, previewResult.inspectionPreview, previewConfirmation)
@@ -115,7 +136,17 @@ export async function callCreateInspection({
 // a preview with its estimate and confirmation, which says to show it and wait for the user
 function toPreviewedResult(
 	{ toFencedText }: CreateInspectionRequest,
-	{ githubOwner, githubName, modules, inspectableBytes, estimateCents, commitSha }: InspectionPreviewResponse,
+	{
+		githubOwner,
+		githubName,
+		modules,
+		inspectableBytes,
+		estimateCents,
+		commitSha,
+		usesFreePublicInspectionAllowance,
+		conversionTopicId,
+		frequency,
+	}: InspectionPreviewResponse,
 	confirmation: string,
 ): CallToolResult {
 	// the repository, what is picked against the limit, the estimate as the minimum or about its dollars, and each module
@@ -124,10 +155,16 @@ function toPreviewedResult(
 			? `the minimum estimate of ${toDollarText(estimateCents)}`
 			: `about ${toDollarText(estimateCents)}`
 	const text = [
-		`${NOTHING_CREATED_LINE} Inspecting ${toFencedText(`${githubOwner}/${githubName}`)} costs ${estimateText} from the account's monthly budget.`,
+		...(conversionTopicId ? [toInspectionConversionText(frequency)] : []),
+		usesFreePublicInspectionAllowance
+			? NOTHING_CREATED_LINE +
+				" Free monthly Quality inspection for a public repo, " +
+				toFencedText(`${githubOwner}/${githubName}`) +
+				"."
+			: `${NOTHING_CREATED_LINE} Inspecting ${toFencedText(`${githubOwner}/${githubName}`)} costs ${estimateText} from the account's monthly budget.`,
 		`What is picked measures ${toInspectionSizeText(inspectableBytes)}. The repository's modules:`,
 		toFencedModuleList(modules, toFencedText),
-		"Show the estimate to the user and wait for them to confirm. Then call create_inspection with the same repository_url, inspection_kind, and module_paths, and this confirmation.",
+		"Show the estimate to the user and wait for them to confirm. Then call create_inspection with the same arguments and this confirmation.",
 		REPOSITORY_TEXT_NOTICE,
 	].join("\n")
 
@@ -135,6 +172,9 @@ function toPreviewedResult(
 	return toStatusResult(text, {
 		status: "createConfirmRequired",
 		readMode: "full",
+		usesFreePublicInspectionAllowance,
+		conversionTopicId,
+		frequency,
 		commitSha,
 		githubOwner: toFencedText(githubOwner),
 		githubName: toFencedText(githubName),
@@ -147,14 +187,15 @@ function toPreviewedResult(
 	})
 }
 
-// a create's result: the new Topic, a refusal, or a save check that stopped it
+// A successful creation or conversion, a refusal, or a failed save check.
 async function toCreateResult(
 	request: CreateInspectionRequest,
 	createResult: InspectionCreateResult,
+	isTopicConverted: boolean,
 ): Promise<CallToolResult> {
 	switch (createResult.status) {
 		case "created": {
-			// the new Topic's name and page
+			// Both outcomes link to the saved Topic.
 			const [createdTopic] = await db
 				.select({ id: topics.id, name: topics.name })
 				.from(topics)
@@ -162,6 +203,20 @@ async function toCreateResult(
 			const topicName = createdTopic?.name ?? ""
 			const url = `${SITE_URL}${toTopicPath({ id: createResult.topicId, name: topicName })}`
 			const fencedName = request.toFencedText(topicName)
+			if (isTopicConverted) {
+				const outcome = createResult.isStarted ? "started a paid inspection" : "could not start the paid inspection"
+				return toStatusResult(
+					`Carl converted ${fencedName} to paid inspections and ${outcome}. Its history and visibility are unchanged. ${url}\n${REPOSITORY_TEXT_NOTICE}`,
+					{
+						status: "created",
+						isConverted: true,
+						topicId: createResult.topicId,
+						name: fencedName,
+						url,
+						notice: REPOSITORY_TEXT_NOTICE,
+					},
+				)
+			}
 			const startMessage = createResult.isStarted
 				? "and started its first inspection"
 				: "but could not start its first inspection"
@@ -189,18 +244,32 @@ async function toRefusedResult(
 	refused: InspectionCreateRefused,
 ): Promise<CallToolResult> {
 	switch (refused.refusal) {
+		case "paused": {
+			const message =
+				refused.pauseReason === "daily"
+					? DAILY_INSPECTION_PAUSE
+					: refused.pauseReason === "monthly"
+						? MONTHLY_INSPECTION_PAUSE
+						: CREATE_REFUSAL_TEXTS.paused
+			return toRefusalResult(message, { refusal: refused.refusal })
+		}
 		// the module paths and the repository limit name more than the kind
 		case "overSizeLimit":
 		case "unknownModulePath":
 			return toModulePathsResult(request, refused)
 		case "overRepositoryLimit":
-			return toRefusalResult(toRepositoryLimitText(request.plan), { refusal: refused.refusal })
+			return toRefusalResult(
+				request.inspectionKind === "quality" && request.usesFreePublicInspectionAllowance !== false
+					? FREE_QUALITY_ALLOWANCE_IN_USE
+					: toRepositoryLimitText(request.plan),
+				{ refusal: refused.refusal },
+			)
 		// a duplicate names the Topic, and a short budget the cents short
 		case "duplicate":
 			return toDuplicateResult(request)
 		case "short": {
 			const shortCents = refused.shortCents ?? 0
-			const text = `The account's monthly budget is ${shortCents} cents short of the first inspection.`
+			const text = `The account's monthly budget is ${shortCents} cents short of this inspection.`
 			return toRefusalResult(text, { refusal: refused.refusal, shortCents })
 		}
 		// every other refusal names its kind alone
@@ -243,7 +312,12 @@ async function toModulePathsResult(
 // Read the repository tree again to offer module choices after a refused selection.
 async function loadRepositoryModules(request: CreateInspectionRequest): Promise<RepositoryModule[] | null> {
 	const { userId, repositoryUrl, inspectionKind } = request
-	const previewResult = await previewInspectionTopic({ userId, repositoryUrl, inspectionKind })
+	const previewResult = await previewInspectionTopic({
+		userId,
+		repositoryUrl,
+		inspectionKind,
+		usesFreePublicInspectionAllowance: request.usesFreePublicInspectionAllowance,
+	})
 	if (previewResult.status === "previewed") {
 		return previewResult.inspectionPreview.modules
 	}

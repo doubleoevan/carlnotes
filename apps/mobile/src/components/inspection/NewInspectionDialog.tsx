@@ -1,4 +1,5 @@
 import { showClientError } from "@carlnotes/client/apiClient"
+import { authClient } from "@carlnotes/client/authClient"
 import type { TopicDraftTeam } from "@carlnotes/contracts/topicPayloads"
 import { TOPIC_NAME_CHARS } from "@carlnotes/contracts/topics"
 import {
@@ -7,6 +8,7 @@ import {
 	NewInspectionDialog as SharedNewInspectionDialog,
 } from "@carlnotes/core/components/NewInspectionDialog"
 import type { NewInspectionState } from "@carlnotes/core/lib/newInspection"
+import { canCreatePaidInspection } from "@carlnotes/core/lib/newInspection"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { type ComponentProps, useEffect, useRef } from "react"
 import { Dimensions, Linking, Platform, View } from "react-native"
@@ -52,8 +54,10 @@ export function NewInspectionDialog({
 	onCreated: (topicId: string) => void
 	onClose: () => void
 }) {
+	const { data: session } = authClient().useSession()
 	return (
 		<SharedNewInspectionDialog
+			canCreatePaidInspection={!!requests || canCreatePaidInspection(session?.user)}
 			initialTeam={initialTeam}
 			initialState={initialState}
 			requests={requests}
@@ -187,11 +191,10 @@ export const NEW_INSPECTION_DIALOG_ELEMENTS: NewInspectionDialogElements = {
 			<View className={cn("gap-3", description && "mt-3")}>{children}</View>
 		</Sheet>
 	),
-	// Performance is the one kind to pick, so a pick changes nothing
-	KindLine: ({ start, end, label, value, options }) => (
+	KindLine: ({ start, end, label, value, options, onChange }) => (
 		<View className="flex-row flex-wrap items-center gap-x-1.5 gap-y-1">
 			<Text className="text-sm text-muted-foreground">{start}</Text>
-			<ChoiceSelect label={label} value={value} options={options} onChange={() => {}} />
+			<ChoiceSelect label={label} value={value} options={options} onChange={onChange} />
 			<Text className="text-sm text-muted-foreground">{end}</Text>
 		</View>
 	),

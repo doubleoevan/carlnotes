@@ -36,7 +36,15 @@ export const inspectionFindingsRoute = new Hono<AppEnv>()
 
 		// one page with whether the reader may read its Fix Prompts and update its findings, or a 400 for a cursor that
 		// does not parse. the Topics feed asks for five issues and an individual Topic defaults to ten
-		const { statuses, subject, isInspected, cursor, page, pageSize: requestedPageSize } = context.req.valid("query")
+		const {
+			statuses,
+			subject,
+			sort,
+			isInspected,
+			cursor,
+			page,
+			pageSize: requestedPageSize,
+		} = context.req.valid("query")
 		const pageSize = page && !cursor ? (requestedPageSize ?? INSPECTION_FINDINGS_LIST_PAGE_SIZE) : undefined
 		const [findingsPage, { canReadFixPrompts, canUpdateInspectionFindings }] = await Promise.all([
 			readInspectionFindings({
@@ -45,6 +53,7 @@ export const inspectionFindingsRoute = new Hono<AppEnv>()
 				statuses,
 				subject,
 				isInspected: isInspected === "true",
+				sort,
 				cursor,
 				pageNumber: page,
 				pageSize,

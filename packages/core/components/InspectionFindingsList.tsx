@@ -1,5 +1,6 @@
 import {
 	actionableInspectionFindingStatuses,
+	INSPECTION_KINDS,
 	type InspectionFinding,
 	toFileName,
 } from "@carlnotes/contracts/inspections"
@@ -64,8 +65,13 @@ const FINDINGS_LIST_COPY = {
 	title: "Issues",
 	filterLabel: "Show issues",
 	filterButtonLabel: "Filter",
+	sortLabel: "Sort",
 	paginationLabel: "Issue pages",
 } as const
+
+// the selected label also names the current order for screen readers
+const ISSUE_SORT_LABELS = { rank: "Severe", recent: "Recent" }
+const ISSUE_SORT_CHOICES = Object.entries(ISSUE_SORT_LABELS).map(([value, label]) => ({ value, label }))
 
 // the inspection kind each popup's heading names, what the reader may do, the podcast episode whose chapters narrate
 // the findings with each app's pills for a chapter, and each app's Fix Prompt
@@ -103,6 +109,7 @@ export function InspectionFindingsList({
 }) {
 	const { Section, TopRow, SubjectTag, MultiSelect, Text, Pagination, Loading } = elements
 	const { filters, subject, pageNumber, pageCount, findings, counts, isLoading, errorLine } = findingsState
+	const selectedSort = findingsState.sort ?? "rank"
 	const isExportShown = findingRowOptions.canReadFixPrompts && findings.length > 0
 
 	// the number of the page's first finding, counted across the pages
@@ -133,14 +140,46 @@ export function InspectionFindingsList({
 			    button at its top right */}
 			<TopRow
 				start={
-					<MultiSelect
-						label={FINDINGS_LIST_COPY.filterLabel}
-						buttonLabel={FINDINGS_LIST_COPY.filterButtonLabel}
-						valueLabel={toInspectionFindingStatusFiltersLabel(filters)}
-						values={filters}
-						choices={FINDING_STATUS_FILTER_CHOICES}
-						onToggle={handleFilterToggle}
-					/>
+					<>
+						<MultiSelect
+							label={FINDINGS_LIST_COPY.filterLabel}
+							buttonLabel={FINDINGS_LIST_COPY.filterButtonLabel}
+							valueLabel={toInspectionFindingStatusFiltersLabel(filters)}
+							values={filters}
+							choices={FINDING_STATUS_FILTER_CHOICES}
+							onToggle={handleFilterToggle}
+						/>
+						{findingRowOptions.inspectionKind === "quality" && (
+							<>
+								<MultiSelect
+									label={FINDINGS_LIST_COPY.sortLabel}
+									buttonLabel={FINDINGS_LIST_COPY.sortLabel}
+									valueLabel={ISSUE_SORT_LABELS[selectedSort]}
+									values={[selectedSort]}
+									choices={ISSUE_SORT_CHOICES}
+									onToggle={(value) => findingsState.setSort?.(value === "recent" ? "recent" : "rank")}
+								/>
+								<MultiSelect
+									label="Subject"
+									buttonLabel="Subject"
+									valueLabel={subject ? toInspectionSubjectName(subject) : "All subjects"}
+									values={subject ? [subject] : []}
+									choices={INSPECTION_KINDS.quality.subjects.map((value) => ({
+										value,
+										label: toInspectionSubjectName(value),
+									}))}
+									onToggle={(value) =>
+										findingsState.showSubject(
+											INSPECTION_KINDS.quality.subjects.find(
+												(candidateSubject) => candidateSubject === value && candidateSubject !== subject,
+											),
+											"filter",
+										)
+									}
+								/>
+							</>
+						)}
+					</>
 				}
 				line={counts ? toInspectionFindingCountsLine(counts) : undefined}
 				end={

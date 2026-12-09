@@ -1,4 +1,4 @@
-// the Inspection Findings eval: Performance's finding pass and its verification on each fixture repository, read through
+// the Inspection Findings eval runs each kind's finding pass and verification on each fixture repository, read through
 // the fixture reader with no request to GitHub or Exa, scored against the fixture's labels. it makes real model calls,
 // so it is started by hand before any change to an inspection prompt, the finding pass, or the model a kind calls
 import { join } from "node:path"
@@ -27,6 +27,7 @@ refuseRepositoryRequests()
 
 // one fixture's report: its score, with how its pass ended and what it cost, took, and used
 type FixtureReport = InspectionFixtureScore & {
+	kind: "performance" | "quality"
 	fixtureMechanisms: { filePath: string; symbolName: string; mechanism: string; findingType: string }[]
 	receiptCount: number
 	receiptDollars: number
@@ -43,7 +44,7 @@ type FixtureReport = InspectionFixtureScore & {
 
 // run the pass on each fixture in turn, with the Performance reservation's Budget
 const fixtureReports: FixtureReport[] = []
-for (const fixtureName of SCORED_FIXTURE_NAMES) {
+for (const fixtureName of [...SCORED_FIXTURE_NAMES, "quality-store"]) {
 	// the fixture, which a changed tree refuses before any call, and the pass on it
 	const fixture = await loadInspectionFixture(join(FIXTURE_REPOSITORIES_PATH, fixtureName))
 	const startedAt = performance.now()
@@ -70,6 +71,7 @@ for (const fixtureName of SCORED_FIXTURE_NAMES) {
 	// the score, with what the pass cost and used
 	// The locked synthetic repositories contain no customer code. Record the exact mechanism behind a disputed label.
 	fixtureReports.push({
+		kind: fixture.labels.inspectionKind ?? "performance",
 		fixtureMechanisms: result.findings.map(({ filePath, symbolName, mechanism, findingType }) => ({
 			filePath,
 			symbolName,
@@ -101,7 +103,21 @@ const flaggedCount = sumOf(
 )
 const unlabelledCount = sumOf((fixtureReport) => fixtureReport.unlabelledFindings.length)
 const fixEffortMatchedCount = foundCount - sumOf((fixtureReport) => fixtureReport.fixEffortMisses.length)
-const isBarMet = foundCount >= MIN_FOUND_COUNT && flaggedCount === 0 && unlabelledCount <= MAX_UNLABELLED_COUNT
+const suites = (["performance", "quality"] as const).map((inspectionKind) => {
+	const reports = fixtureReports.filter((report) => report.kind === inspectionKind)
+	const foundCount = reports.flatMap((report) => report.foundSymbols).length
+	const flaggedCount = reports.flatMap((report) => [...report.flaggedCleanSymbols, ...report.leftOutFindings]).length
+	const extraCount = reports.flatMap((report) => report.unlabelledFindings).length
+	return {
+		kind: inspectionKind,
+		found: foundCount,
+		flagged: flaggedCount,
+		extras: extraCount,
+		passed: foundCount >= MIN_FOUND_COUNT && flaggedCount === 0 && extraCount <= MAX_UNLABELLED_COUNT,
+	}
+})
+console.table(suites)
+const isBarMet = suites.every((suite) => suite.passed)
 
 // print each fixture's line, its misses and flags, and every unlabelled finding for a person to read and label
 for (const fixtureReport of fixtureReports) {
@@ -135,7 +151,12 @@ await saveEvalResult({
 	runCount: sumOf((fixtureReport) => fixtureReport.unitCount),
 	ranOn: new Date().toISOString().slice(0, 10),
 	...readGitState(),
-	writerModelIds: [inspectModel("performance", undefined, "fullRead").model, inspectModel("performance").model],
+	writerModelIds: [
+		inspectModel("performance", undefined, "fullRead").model,
+		inspectModel("performance").model,
+		inspectModel("quality", undefined, "fullRead").model,
+		inspectModel("quality").model,
+	],
 	graderModelId: "labels",
 	costDollars,
 	isBarMet,

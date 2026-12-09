@@ -493,7 +493,8 @@ test("an admin's console holds the Inspections section's 12 weeks of each inspec
 	// twelve empty weeks, read from the Inspections, the Fix Prompts, and the finding events
 	expect(response.status).toBe(200)
 	const { inspectionWeeks } = (await response.json()) as AdminConsoleResponse
-	expect(inspectionWeeks).toHaveLength(12)
+	expect(inspectionWeeks.filter((week) => week.inspectionKind === "quality")).toHaveLength(12)
+	expect(inspectionWeeks.filter((week) => week.inspectionKind === "performance")).toHaveLength(12)
 	expect(inspectionWeeks.every((inspectionWeek) => inspectionWeek.falsePositiveShare === null)).toBe(true)
 	expect(sentQueries.filter(isInspectionRead).length).toBeGreaterThan(0)
 })
@@ -563,6 +564,8 @@ test("only administrators may discover or recommend execution models", async () 
 		{ action: "list" },
 		{ action: "refresh" },
 		{ action: "recommend", executionId: crypto.randomUUID() },
+		{ action: "list", inspectionKind: "quality" },
+		{ action: "recommend", inspectionKind: "quality", executionId: crypto.randomUUID() },
 	]) {
 		const request = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(action) }
 		expect((await adminRoute.request(path, request)).status).toBe(401)

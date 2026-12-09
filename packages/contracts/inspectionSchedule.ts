@@ -1,4 +1,4 @@
-import { inspectionCadence, isEnterprisePlan, type Plan } from "./plans"
+import { inspectionFrequency, isEnterprisePlan, type Plan } from "./plans"
 // an inspection Topic's schedule and estimate: when its next scheduled Inspection is due, how many scheduled
 // Inspections the rest of a UTC month holds, and what one Inspection is estimated to cost
 
@@ -62,13 +62,13 @@ export function toNextScheduledInspectionAt({
 		return new Date(0)
 	}
 
-	// Calendar cadence belongs to the billing owner. A manual start cannot erase the next weekly slot.
+	// Calendar frequency belongs to the billing owner. A manual start cannot erase the next weekly slot.
 	if (plan && isEnterprisePlan(plan)) {
-		const cadence = inspectionCadence(plan, inspectionKind, hasInstallation)
-		if (cadence === "push") {
+		const frequency = inspectionFrequency(plan, inspectionKind, hasInstallation)
+		if (frequency === "push") {
 			return new Date(8_640_000_000_000_000)
 		}
-		if (cadence === "weekly") {
+		if (frequency === "weekly") {
 			return nextWeeklyInspection(inspectionHistory, schedule)
 		}
 	}
@@ -159,7 +159,7 @@ export function hasMonthlyScheduledInspection({
 	// a kind scheduled more often than monthly is never held to one a month
 	if (
 		plan && isEnterprisePlan(plan)
-			? inspectionCadence(plan, inspectionKind, hasInstallation) !== "monthly"
+			? inspectionFrequency(plan, inspectionKind, hasInstallation) !== "monthly"
 			: !isMonthlyKind(inspectionKind)
 	) {
 		return false
@@ -192,7 +192,7 @@ export function toScheduledInspectionCount(scheduleOptions: InspectionScheduleOp
 	if (
 		plan &&
 		isEnterprisePlan(plan) &&
-		inspectionCadence(plan, inspectionKind, !!scheduleOptions.hasInstallation) === "weekly"
+		inspectionFrequency(plan, inspectionKind, !!scheduleOptions.hasInstallation) === "weekly"
 	) {
 		const after = Math.max(now.getTime(), nextDueMs)
 		const following = weeklyMoment(after, schedule)

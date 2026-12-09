@@ -82,7 +82,7 @@ test("the inspection cutoff has its heading, its two bullets, and its state line
 	const withInspections = toSpendMeterModel({ ...ACTIVITY, monthlyBudgetCutoffs })
 	expect(withInspections.cutoffRows.map(({ line }) => line)).toEqual([
 		"Manual inspections pause",
-		"Every brew and inspection pauses until the 1st",
+		"Every brew and paid inspection pauses until the 1st",
 	])
 	const withoutInspections = toSpendMeterModel({
 		...ACTIVITY,

@@ -7,11 +7,11 @@ import { buildSuggestedReplyPrompt } from "@carlnotes/pipeline/chat/suggestedRep
 import { buildDashboardAiSummaryPrompt, toDashboardAiSummaryLines } from "@carlnotes/pipeline/dashboardAiSummary"
 import { buildSearchPrompt } from "@carlnotes/pipeline/ingest/search"
 import { buildTopicMemorySearchPrompt } from "@carlnotes/pipeline/ingest/selectTopicMemorySearchQuery"
+import { buildInspectionFindingsPrompt } from "@carlnotes/pipeline/inspections/inspectionFinder"
 import {
 	buildInspectionChapterPrompt,
 	buildInspectionOutlinePrompt,
 } from "@carlnotes/pipeline/inspections/inspectionPodcastEpisodeScript"
-import { buildPerformanceFindingsPrompt } from "@carlnotes/pipeline/inspections/performanceFinder"
 import { buildInspectionFindingRanksPrompt } from "@carlnotes/pipeline/inspections/rankInspectionFindings"
 import { buildArchitectureReadPrompt } from "@carlnotes/pipeline/inspections/readInspectionArchitecture"
 import { buildFindingRecheckPrompt } from "@carlnotes/pipeline/inspections/recheckInspectionFindings"
@@ -169,7 +169,7 @@ export async function writeSamplePrompts(): Promise<[string, boolean][]> {
 	const segmentResult = await buildSegmentPrompt({ ...scriptInput, outline: sampleOutline, segmentIndex: 0 })
 
 	// an Inspection's finding pass, architecture read, and recheck, over one sample file and one sample finding
-	const inspectionFindingsResult = await buildPerformanceFindingsPrompt(["apps/api"])
+	const inspectionFindingsResult = await buildInspectionFindingsPrompt(["apps/api"])
 	const sampleInspectionFinding = {
 		filePath: "apps/api/orders.ts",
 		symbolName: "listOrders",

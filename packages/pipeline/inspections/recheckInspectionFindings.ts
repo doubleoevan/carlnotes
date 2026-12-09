@@ -29,10 +29,10 @@ import {
 	readSymbolLines,
 	type SymbolLines,
 } from "./inspectionFindingFingerprint"
-import { guidanceEvidence } from "./inspectionGuidance"
+import { currentGuidanceEvidence } from "./inspectionGuidance"
 import type { RepositoryTreeEntry } from "./repositoryReader"
 import { sendSchemaLockedInspectionCall } from "./schemaLockedInspectionCall"
-import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
+import { cappedSeverity, type VerifiedInspectionFinding } from "./verifyInspectionFinding"
 
 // the stored statuses a recheck can change. a fixed or dismissed finding that is not reported stays as it is
 const RECHECKED_STATUSES = new Set<InspectionFindingStatus>(["fixedUnverified", "open", "reopened"])
@@ -55,6 +55,7 @@ export type RecheckableInspectionFinding = {
 	filePath: string
 	symbolName: string
 	findingType: InspectionFindingType
+	qualityEvidence?: VerifiedInspectionFinding["qualityEvidence"]
 	startLine: number
 	endLine: number
 	mechanism: string
@@ -136,7 +137,7 @@ export async function recheckInspectionFindings({
 		}
 
 		// one call over the symbol's current lines
-		const symbolLines = readSymbolLines({ fileText, ...finding })
+		const symbolLines = recheckLines(fileText, finding, snapshotFiles)
 		const { prompt } = await buildFindingRecheckPrompt({ inspectionKind, finding, symbolLines })
 		const call = await sendSchemaLockedInspectionCall({
 			inspectionKind,
@@ -149,7 +150,11 @@ export async function recheckInspectionFindings({
 
 		// a refused or unreadable recheck stores no result, so the finding keeps its status
 		if (call.output) {
-			const result = { ...call.output, isCut: symbolLines.isCut }
+			const result = {
+				...call.output,
+				severity: cappedSeverity(inspectionKind, finding.findingType, call.output.severity),
+				isCut: symbolLines.isCut,
+			}
 			rechecks = toRechecksWithResult(rechecks, finding.id, result)
 		} else {
 			reportError(new Error(`a recheck returned no result: ${call.stopReason}`), "inspection")
@@ -179,6 +184,7 @@ export function loadRecheckableInspectionFindings(topicId: string): Promise<Rech
 			filePath: inspectionFindings.filePath,
 			symbolName: inspectionFindings.symbolName,
 			findingType: inspectionFindings.findingType,
+			qualityEvidence: inspectionFindings.qualityEvidence,
 			startLine: inspectionFindings.startLine,
 			endLine: inspectionFindings.endLine,
 			mechanism: inspectionFindings.mechanism,
@@ -269,6 +275,20 @@ function toRecheckedFindings({
 	return rechecked.toSorted((a, b) => isFixedUnverified(a) - isFixedUnverified(b))
 }
 
+// Include related sites and rules in the same fenced text as the current symbol.
+function recheckLines(
+	fileText: string,
+	finding: RecheckableInspectionFinding,
+	snapshotFiles: Map<string, string>,
+): SymbolLines {
+	const symbolLines = readSymbolLines({ fileText, ...finding })
+	if (finding.qualityEvidence) {
+		const { quality: qualityGuidanceEvidence } = currentGuidanceEvidence(snapshotFiles, finding)
+		symbolLines.text += `\n${JSON.stringify(qualityGuidanceEvidence)}`
+	}
+	return symbolLines
+}
+
 function verifyStoredEvidence(
 	finding: RecheckableInspectionFinding,
 	fileText: string | undefined,
@@ -276,6 +296,10 @@ function verifyStoredEvidence(
 	snapshotFiles: Map<string, string>,
 	unchangedFiles?: ReadonlySet<string>,
 ): InspectionRecheckResult | "possiblyMoved" | undefined {
+	// An unselected site can still contain the original problem.
+	if (finding.qualityEvidence?.sites.some((site) => treePaths.has(site.path) && !snapshotFiles.has(site.path))) {
+		return "possiblyMoved"
+	}
 	if (!treePaths.has(finding.filePath) || (fileText !== undefined && !holdsFindingSymbol(fileText, finding))) {
 		// A matching name elsewhere can be a move or an unrelated namesake. Neither proves a fix.
 		if (finding.symbolName === MODULE_SYMBOL_NAME) {
@@ -302,7 +326,7 @@ function hasUnchangedEvidence(
 		unchangedFiles?.has(finding.filePath) &&
 			finding.status !== "fixedUnverified" &&
 			finding.fixGuidance &&
-			finding.evidenceDigest === guidanceEvidence(snapshotFiles, finding).digest,
+			finding.evidenceDigest === currentGuidanceEvidence(snapshotFiles, finding).digest,
 	)
 }
 

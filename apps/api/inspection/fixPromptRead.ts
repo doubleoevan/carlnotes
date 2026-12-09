@@ -127,8 +127,8 @@ export async function readFixPromptExport({
 		userId,
 		statuses: statuses ?? (order === "severity" ? ["open", "reopened"] : undefined),
 		subject,
-		order,
-		isInspected,
+		order: inspectionKind === "quality" ? "list" : order,
+		isInspected: inspectionKind === "quality" || order === "severity" ? true : isInspected,
 		limit: MAX_FIX_PROMPT_EXPORT_INSPECTION_FINDINGS,
 	})
 	const modelLines = await loadFixPromptModelLines({

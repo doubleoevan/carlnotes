@@ -135,8 +135,10 @@ async function readPinnedSnapshot({
 	repository,
 	commitSha,
 	modulePaths,
+	inspectionKind,
 }: PinnedInspectionRow): Promise<Map<string, string>> {
 	return readInspectionSnapshot({
+		inspectionKind,
 		reader: await inspectionRepositoryReader(topicId),
 		topicId,
 		repository,

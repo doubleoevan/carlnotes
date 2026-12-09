@@ -3,7 +3,9 @@
 // reason the model can correct, and a repeat report of a fingerprint replaces the first report's fields
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import {
+	FINDING_TYPE_SUBJECTS,
 	INSPECTION_KINDS,
+	type InspectionFindingSeverity,
 	type InspectionFindingType,
 	type InspectionSubject,
 	inspectionFindingImpacts,
@@ -15,7 +17,9 @@ import {
 	MODULE_SYMBOL_NAME,
 } from "@carlnotes/contracts/inspections"
 import { z } from "zod"
+import { toFileModulePath } from "./inspectableFiles"
 import { holdsSymbolName, toFileLines, toInspectionFindingFingerprint } from "./inspectionFindingFingerprint"
+import { findWorkspaceMemberPaths } from "./repositoryModules"
 
 // the most lines a finding's line range may hold
 const MAX_FINDING_RANGE_LINES = 200
@@ -44,17 +48,53 @@ export const inspectionFindingReport = z.object({
 })
 
 // a parsed report
-type InspectionFindingReport = z.infer<typeof inspectionFindingReport>
+export const qualityFindingReport = inspectionFindingReport.extend({
+	relatedSites: z
+		.array(z.object({ path: z.string().min(1), line: z.number().int().positive() }))
+		.max(500)
+		.optional(),
+	responsibilities: z.array(z.string().trim().min(3).max(300)).max(12).optional(),
+	namingEvidence: z.enum(["ordinary", "brokenWrittenRule", "contradiction", "unexplained"]).optional(),
+})
+type InspectionFindingReport = z.infer<typeof qualityFindingReport>
+// The model supplies additional sites. Stored evidence includes the primary citation once and all distinct additional sites.
+type QualityEvidence = { sites: { path: string; line: number }[]; responsibilities?: string[]; namingEvidence?: string }
+const modulePathsBySnapshot = new WeakMap<Map<string, string>, Set<string>>()
+
+/** Keeps Quality ceilings identical at admission and recheck. */
+export function cappedSeverity(
+	inspectionKind: InspectionKind,
+	findingType: InspectionFindingType,
+	severity: InspectionFindingSeverity,
+): InspectionFindingSeverity {
+	if (inspectionKind !== "quality") {
+		return severity
+	}
+	const subject = FINDING_TYPE_SUBJECTS[findingType]
+	if (subject === "agentReadiness") {
+		return "low"
+	}
+	if (subject === "namingAndComments" && severity !== "low") {
+		return "medium"
+	}
+	return severity === "critical" ? "high" : severity
+}
 
 // a verified finding: the report's fields with one of its kind's finding types and subjects, a missing sketch as null,
 // and its fingerprint
-export type VerifiedInspectionFinding = Omit<InspectionFindingReport, "findingType" | "subject" | "fixSketch"> & {
+export type VerifiedInspectionFinding = Omit<
+	z.infer<typeof inspectionFindingReport>,
+	"findingType" | "subject" | "fixSketch"
+> & {
 	findingType: InspectionFindingType
 	subject: InspectionSubject
 	fixSketch: string | null
 	fixGuidance?: string | null
 	evidenceDigest?: string | null
 	fingerprint: string
+	qualityEvidence?: QualityEvidence | null
+	affectedModules?: number
+	affectedSites?: number
 }
 
 // what verification returns: the verified finding, or the reason the report is refused
@@ -78,7 +118,7 @@ export function verifyInspectionFinding({
 	snapshotFiles,
 }: VerifyInspectionFindingOptions): InspectionFindingVerification {
 	// refuse a missing field or a field past its limit
-	const parsedReport = inspectionFindingReport.safeParse(report)
+	const parsedReport = (inspectionKind === "quality" ? qualityFindingReport : inspectionFindingReport).safeParse(report)
 	if (!parsedReport.success) {
 		const issueReasons = parsedReport.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`)
 		return { status: "refused", reason: issueReasons.join("\n") }
@@ -111,6 +151,10 @@ export function verifyInspectionFinding({
 
 	// the verified finding, with its fingerprint
 	const { symbolName, fixSketch } = parsedReport.data
+	if (inspectionKind === "quality") {
+		return verifyQuality(parsedReport.data, findingType, subject, snapshotFiles)
+	}
+
 	const fingerprint = toInspectionFindingFingerprint({ inspectionKind, filePath, symbolName, findingType })
 	const finding = { ...parsedReport.data, findingType, subject, fixSketch: fixSketch ?? null, fingerprint }
 	return { status: "verified", finding }
@@ -170,4 +214,95 @@ function toLocationRefusal({ fileText, report }: { fileText: string; report: Ins
 		return `the last segment of ${symbolName} appears nowhere in ${lines} of ${filePath}`
 	}
 	return null
+}
+
+// Resolve durable groups independently of the first surviving source location.
+function readModuleMemberPaths(snapshotFiles: Map<string, string>): Set<string> {
+	let members = modulePathsBySnapshot.get(snapshotFiles)
+	if (!members) {
+		members = new Set(
+			findWorkspaceMemberPaths({
+				treeEntries: [...snapshotFiles.keys()].map((path) => ({ path, size: 0 })),
+				manifestTexts: snapshotFiles,
+			}),
+		)
+		modulePathsBySnapshot.set(snapshotFiles, members)
+	}
+	return members
+}
+
+function qualifiesForGroup(
+	namingEvidenceKind: InspectionFindingReport["namingEvidence"],
+	moduleCount: number,
+	siteCount: number,
+	symbol: string,
+): boolean {
+	if (!namingEvidenceKind || moduleCount !== 1 || symbol !== MODULE_SYMBOL_NAME) {
+		return false
+	}
+	return siteCount >= { ordinary: 3, brokenWrittenRule: 2, contradiction: 1, unexplained: 1 }[namingEvidenceKind]
+}
+
+function verifyQuality(
+	report: InspectionFindingReport,
+	findingType: InspectionFindingType,
+	subject: InspectionSubject,
+	snapshotFiles: Map<string, string>,
+): InspectionFindingVerification {
+	const inspectionKind = "quality"
+	const { relatedSites: additionalSites, responsibilities, namingEvidence: namingEvidenceKind, ...fields } = report
+	// A file split and a dependency cleanup belong to the file, even when an export first drew attention.
+	const { filePath, fixSketch } = fields
+	const symbolName =
+		findingType === "mixedResponsibilities" || findingType === "unusedDependency"
+			? MODULE_SYMBOL_NAME
+			: fields.symbolName
+	// Validate every cited location before counting distinct sites or modules.
+	if (FINDING_TYPE_SUBJECTS[findingType] !== subject) {
+		return { status: "refused", reason: "Wrong Quality subject for type" }
+	}
+	const locations = [{ path: filePath, line: fields.focusLine }, ...(additionalSites ?? [])]
+	const allCitedSites = [...new Map(locations.map((site) => [JSON.stringify([site.path, site.line]), site])).values()]
+	if (allCitedSites.some(({ path, line }) => !snapshotFiles.get(path)?.split("\n")[line - 1]?.trim())) {
+		return { status: "refused", reason: "Cite nonempty lines in the snapshot" }
+	}
+	if (subject === "duplication" && allCitedSites.length < 2) {
+		return { status: "refused", reason: "Cite both copies" }
+	}
+	if (subject === "structure" && new Set(responsibilities?.map((role) => role.toLowerCase())).size < 2) {
+		return { status: "refused", reason: "Name the separate responsibilities and how they impede a change" }
+	}
+	// Use the same module boundaries as repository selection, independent of the physical anchor.
+	const memberFolders = readModuleMemberPaths(snapshotFiles)
+	const affectedModulePaths = new Set(allCitedSites.map(({ path }) => toFileModulePath({ path, memberFolders })))
+	const affectedSiteCount = allCitedSites.length
+	const affectedModuleCount = affectedModulePaths.size
+	const isNamingAndCommentsGroup = subject === "namingAndComments"
+	if (
+		isNamingAndCommentsGroup &&
+		!qualifiesForGroup(namingEvidenceKind, affectedModuleCount, affectedSiteCount, symbolName)
+	) {
+		return { status: "refused", reason: "Group qualifying evidence in one module and use <module>" }
+	}
+	const fingerprint = toInspectionFindingFingerprint({
+		inspectionKind,
+		filePath: isNamingAndCommentsGroup ? toFileModulePath({ path: filePath, memberFolders }) : filePath,
+		symbolName,
+		findingType,
+	})
+	return {
+		status: "verified",
+		finding: {
+			...fields,
+			symbolName,
+			findingType,
+			subject,
+			fixSketch: fixSketch ?? null,
+			fingerprint,
+			severity: cappedSeverity(inspectionKind, findingType, fields.severity),
+			affectedSites: affectedSiteCount,
+			affectedModules: affectedModuleCount,
+			qualityEvidence: { sites: allCitedSites, responsibilities, namingEvidence: namingEvidenceKind },
+		},
+	}
 }

@@ -2,6 +2,8 @@
 // preview, a repository over the limit with its workspaces table, a pick, each refusal the dialog must show in place, and
 // requests that answer at once, and the Inspect button's start and stop
 import {
+	INSPECTION_KIND_NAMES,
+	type InspectionPreviewPayload,
 	type InspectionPreviewResponse,
 	type RepositoryModule,
 	toDefaultInspectionEstimateCents,
@@ -30,15 +32,33 @@ const TYPED_STATE: NewInspectionState = {
 	repositoryUrl: "https://github.com/roastery-labs/bean-market",
 }
 
-// the preview of the picked modules, with the Performance kind's default estimate for their size
-function toStoryInspectionPreview(modulePaths: string[]): InspectionPreviewResponse {
+// Keep the selected funding and confirmation when the owner changes workspaces.
+function toStoryInspectionPreview(
+	modulePaths: string[],
+	{
+		inspectionKind,
+		usesFreePublicInspectionAllowance,
+		githubGrantId,
+	}: Pick<InspectionPreviewPayload, "inspectionKind" | "usesFreePublicInspectionAllowance" | "githubGrantId"> = {
+		inspectionKind: "performance",
+	},
+): InspectionPreviewResponse {
 	const pickedModules = STORY_MODULES.filter((module) => modulePaths.includes(module.path))
 	const inspectableBytes = pickedModules.reduce((sum, module) => sum + module.inspectableBytes, 0)
-	const estimateCents = toDefaultInspectionEstimateCents("performance", inspectableBytes)
+	const estimateCents = toDefaultInspectionEstimateCents(inspectionKind, inspectableBytes)
 	return {
 		githubOwner: "roastery-labs",
 		githubName: "bean-market",
-		topicName: "Bean Market Performance",
+		topicName: `Bean Market ${INSPECTION_KIND_NAMES[inspectionKind]}`,
+		...(inspectionKind === "quality" && !githubGrantId
+			? usesFreePublicInspectionAllowance === false
+				? {
+						usesFreePublicInspectionAllowance: false,
+						frequency: "weekly" as const,
+						conversionTopicId: "existing-topic",
+					}
+				: { usesFreePublicInspectionAllowance: true, frequency: "monthly" as const }
+			: {}),
 		modules: STORY_MODULES,
 		inspectableBytes,
 		estimateCents,
@@ -63,6 +83,20 @@ const PICKED_STATE = withToggledModule(
  */
 export const NEW_INSPECTION_STORY_STATES = {
 	empty: EMPTY_NEW_INSPECTION,
+	qualityPublic: withInspectionPreviewResult(
+		{ ...PICKED_STATE, inspectionKind: "quality", usesFreePublicInspectionAllowance: true },
+		toStoryInspectionPreview(PICKED_STATE.modulePaths, {
+			inspectionKind: "quality",
+			usesFreePublicInspectionAllowance: true,
+		}),
+	),
+	qualityConversion: withInspectionPreviewResult(
+		{ ...PICKED_STATE, inspectionKind: "quality", usesFreePublicInspectionAllowance: false },
+		toStoryInspectionPreview(PICKED_STATE.modulePaths, {
+			inspectionKind: "quality",
+			usesFreePublicInspectionAllowance: false,
+		}),
+	),
 	overSizeLimit: OVER_SIZE_LIMIT_STATE,
 	modulesPicked: withInspectionPreviewResult(PICKED_STATE, toStoryInspectionPreview(PICKED_STATE.modulePaths)),
 	paused: withInspectionPreviewResult(TYPED_STATE, { refusal: "paused" }),
@@ -80,9 +114,10 @@ export const NEW_INSPECTION_STORY_TEAM = { teamId: "team-roasters", name: "Roast
  * picked, and a created Topic. Nothing reaches the api.
  */
 export const NEW_INSPECTION_STORY_REQUESTS: NewInspectionRequests = {
-	sendInspectionPreview: async ({ modulePaths }) =>
-		modulePaths?.length
-			? toStoryInspectionPreview(modulePaths)
+	readInstalledRepositories: async () => [],
+	sendInspectionPreview: async (request) =>
+		request.modulePaths?.length
+			? toStoryInspectionPreview(request.modulePaths, request)
 			: { refusal: "overSizeLimit", modules: STORY_MODULES, inspectableBytes: 52_000_000 },
 	sendInspectionCreate: async () => ({ topicId: "topic-bean-market", inspectionId: "inspection-bean-market" }),
 }

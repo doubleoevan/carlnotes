@@ -62,7 +62,7 @@ export const MONTHLY_BUDGET_CUTOFF_COPY: Record<MonthlyBudgetCutoffKind, Monthly
 }
 
 // the last line of the monthly budget cutoff table, and of the spend meter's list for a plan with inspections
-export const SPENT_BUDGET_LIST_LINE = "Every brew and inspection pauses until the 1st"
+export const SPENT_BUDGET_LIST_LINE = "Every brew and paid inspection pauses until the 1st"
 
 // the last line of the spend meter's list for a plan with no inspections
 const SPENT_BUDGET_BREWS_LIST_LINE = "Every brew pauses until the 1st"

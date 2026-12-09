@@ -22,6 +22,7 @@ type ReadDecision = {
 	paths: string[]
 	removed: string[]
 	uncovered: string[]
+	remainingBytes: number
 }
 
 // Pair exact renames once, even when several files have identical contents.
@@ -70,7 +71,7 @@ function neighborhood(
 	changed: Set<string>,
 	removed: string[],
 	limit: number,
-): { paths: string[]; uncovered: string[] } {
+): { paths: string[]; uncovered: string[]; remainingBytes: number } {
 	const files = new Map(current.files.map((file) => [file.path, file]))
 	const old = new Map(previous.files.map((file) => [file.path, file]))
 	const adjacent = adjacentPaths(files, old, [...changed, ...removed])
@@ -78,11 +79,11 @@ function neighborhood(
 	const paths = new Set(changed)
 	const uncovered: string[] = []
 	const priority = (entry: Entry): number => Number(Boolean(entry.routes.length || entry.jobs.length))
-	const candidates = current.files
+	const unchangedAdjacentFiles = current.files
 		.filter((file) => adjacent.has(file.path) && !changed.has(file.path))
 		.sort((a, b) => priority(b) - priority(a))
 	let extra = 0
-	for (const file of candidates) {
+	for (const file of unchangedAdjacentFiles) {
 		if (extra + file.bytes > limit) {
 			uncovered.push(file.path)
 			continue
@@ -90,7 +91,7 @@ function neighborhood(
 		extra += file.bytes
 		paths.add(file.path)
 	}
-	return { paths: [...paths], uncovered }
+	return { paths: [...paths], uncovered, remainingBytes: limit - extra }
 }
 
 /** Decide from complete, filtered manifests. A missing comparison is never an empty diff. */
@@ -105,7 +106,7 @@ export function decideInspectionRead(input: ReadInput): ReadDecision {
 	const totalBytes = Math.max(size(prior), bytes)
 	const change = changedPaths(prior, current)
 	const reasons = readReasons(input, prior, change.bytes, totalBytes)
-	const { paths, uncovered } = neighborhood(
+	const { paths, uncovered, remainingBytes } = neighborhood(
 		prior,
 		current,
 		change.changed,
@@ -123,6 +124,7 @@ export function decideInspectionRead(input: ReadInput): ReadDecision {
 		paths: reasons.length ? current.files.map((file) => file.path) : paths,
 		removed: change.removed,
 		uncovered,
+		remainingBytes,
 	}
 }
 

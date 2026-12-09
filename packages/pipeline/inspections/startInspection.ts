@@ -1,39 +1,21 @@
-import { INSPECTION_RECORDING_RESERVATION_CENTS } from "@carlnotes/contracts/inspections"
-import { inspectionBillingPin, inspectionPayer, reserveInspectionModels } from "@carlnotes/db/inspectionExecution"
-import { authorizedRepositoryColumns, pinnedModulePaths, protectedModules } from "@carlnotes/db/inspectionMetadata"
-// the one start of an Inspection, for a manual start, the create of an inspection Topic, and the sweep: the refusals,
-// the insert of its running row, its reservation, and the start of its workflow, in that order. the create runs the
-// three steps itself, so that its refusals come before its transaction and its reservation after the commit
-
-import type { InspectionKind } from "@carlnotes/contracts/enums"
+import { type InspectionKind, isInspectionEnabled } from "@carlnotes/contracts/enums"
 import {
-	type InspectionFailureReason,
+	INSPECTION_RECORDING_RESERVATION_CENTS,
 	type InspectionStartRefusal,
 	type InspectionTrigger,
-	toInspectionReservationCents,
 	toInspectionStartCents,
 } from "@carlnotes/contracts/inspections"
-import {
-	INSPECTION_TASK_QUEUE,
-	INSPECTION_WORKFLOW,
-	type InspectionWorkflowInput,
-	toInspectionWorkflowId,
-} from "@carlnotes/contracts/inspectionWork"
 import { type DbHandle, db } from "@carlnotes/db"
 import { hasInspectionPlan, loadMonthlyBudgetCutoffStatus } from "@carlnotes/db/authorization"
-import { loadSpendControlSettings } from "@carlnotes/db/dailySpendCutoffs"
+import { canFundFreePublicInspection, loadSpendControlSettings } from "@carlnotes/db/dailySpendCutoffs"
 import { loadInspectionEstimateCents } from "@carlnotes/db/inspectionEstimates"
+import { inspectionBillingPin, inspectionPayer } from "@carlnotes/db/inspectionExecution"
+import { authorizedRepositoryColumns, pinnedModulePaths, protectedModules } from "@carlnotes/db/inspectionMetadata"
 import { inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
-import { clearStatusReads } from "@carlnotes/db/statusReadCaches"
-import {
-	loadUnreservedBudgetCents,
-	releaseUserSpendReservation,
-	reserveWholeUserSpend,
-} from "@carlnotes/models/spendReservations"
-import { reportError } from "@carlnotes/server/monitoring"
+import { loadUnreservedBudgetCents } from "@carlnotes/models/spendReservations"
 import { podcastEpisodeSpeechModel } from "@carlnotes/server/podcastEpisodeSettings"
 import { and, desc, eq, sql } from "drizzle-orm"
-import { isTemporalTransportFailure, readWorkflowStatus, startWorkflowOnce } from "../temporalClient"
+import { reserveAndStartInspection } from "./dispatchInspection"
 import type { InspectionReadQuote } from "./inspectionReadPreview"
 import { toModulePathsHash } from "./inspectionSnapshot"
 import { inspectionRepositoryReader } from "./installedRepositoryReader"
@@ -44,7 +26,12 @@ import type { RepositoryReader } from "./repositoryReader"
 export type InspectionStartRefusalKind = InspectionStartRefusal | "switchedOff"
 
 // a refused start, with the cents short if the start gate refused it
-export type InspectionStartRefused = { status: "refused"; refusal: InspectionStartRefusalKind; shortCents?: number }
+export type InspectionStartRefused = {
+	status: "refused"
+	refusal: InspectionStartRefusalKind
+	shortCents?: number
+	usesFreePublicInspectionAllowance?: boolean
+}
 
 // a start's result: the Inspection it started, the one already under way, a refusal, or a workflow that could not start
 export type InspectionStartResult =
@@ -56,6 +43,7 @@ export type InspectionStartResult =
 // what the refusals read of a start: the billed owner, the trigger, the kind and its estimate, the Inspection Repository's
 // pause, and, for a manual start, whether the default branch and the module paths are the last succeeded Inspection's
 export type InspectionStartCheck = {
+	usesFreePublicInspectionAllowance?: boolean
 	repositoryId?: number
 	ownerId: string
 	trigger: InspectionTrigger
@@ -67,6 +55,7 @@ export type InspectionStartCheck = {
 
 // the running row a start inserts, with the Inspection Repository's kind, visibility, owner name, and module paths as now
 export type RunningInspectionRow = {
+	usesFreePublicInspectionAllowance?: boolean
 	readMode?: "full" | "incremental"
 	readReasons?: string[]
 	confirmedCommitSha?: string
@@ -86,12 +75,6 @@ export type RunningInspectionRow = {
 	modulePaths: string[] | null
 }
 
-// the Inspection a reservation and a workflow start are for
-type StartedInspection = Pick<RunningInspectionRow, "topicId" | "ownerId" | "inspectionKind" | "readMode"> & {
-	inspectionId: string
-	estimateCents: number
-}
-
 // a start of an existing inspection Topic by an editor or by the sweep, and the reader the unchanged check reads with
 type StartInspectionOptions = {
 	quote?: InspectionReadQuote
@@ -103,7 +86,7 @@ type StartInspectionOptions = {
 
 /**
  * Starts an Inspection of an existing inspection Topic: the Inspection already under way if there is one, then the
- * refusals, the running row, the reservation, and the workflow. The Topic's owner is billed, whoever started it.
+ * refusals, the running row, the reservation, and the workflow. Paid inspections bill the Topic’s owner. The platform funds the free monthly read.
  */
 export async function startInspection({
 	topicId,
@@ -134,6 +117,7 @@ export async function startInspection({
 		ownerId: inspectionRepository.ownerId,
 		trigger,
 		inspectionKind: inspectionRepository.inspectionKind,
+		usesFreePublicInspectionAllowance: inspectionRepository.usesFreePublicInspectionAllowance,
 		estimateCents,
 		isRepositoryPaused: inspectionRepository.pausedAt !== null,
 		loadIsUnchanged: async () =>
@@ -160,38 +144,38 @@ export async function startInspection({
 			!current ||
 			current.pausedAt !== null ||
 			current.ownerId !== inspectionRepository.ownerId ||
+			current.usesFreePublicInspectionAllowance !== inspectionRepository.usesFreePublicInspectionAllowance ||
 			(quote &&
-				(!matchesReadQuote(current, quote, startedByUserId) ||
-					(await inspectionPayer(current.ownerId, transaction)) !== quote.payer))
+				(!matchesReadQuote(current, quote, startedByUserId) || !(await matchesPayer(current, quote, transaction))))
 		) {
 			return null
+		}
+		if (
+			current.usesFreePublicInspectionAllowance &&
+			!(await canFundFreePublicInspection(toInspectionStartCents(current.inspectionKind, estimateCents), transaction))
+		) {
+			return "daily" as const
 		}
 		return insertRunningInspection(
 			{
 				topicId,
 				ownerId: inspectionRepository.ownerId,
 				inspectionKind: inspectionRepository.inspectionKind,
+				usesFreePublicInspectionAllowance: inspectionRepository.usesFreePublicInspectionAllowance,
 				trigger,
 				startedByUserId,
 				repositoryVisibility: inspectionRepository.repositoryVisibility,
 				githubOwner: inspectionRepository.githubOwner,
 				modulePaths: current.modulePaths,
 				readEstimateCents: estimateCents,
-				...(quote
-					? {
-							readMode: quote.mode,
-							changedBytes: quote.changedBytes,
-							selectionBytes: quote.totalBytes,
-							readReasons: quote.reasons,
-							readAlias: quote.alias,
-							confirmedCommitSha: quote.commitSha,
-							baseCommitSha: quote.mode === "incremental" ? quote.baseline : null,
-						}
-					: {}),
+				...quotedFields(quote),
 			},
 			transaction,
 		)
 	})
+	if (insertedInspection === "daily") {
+		return { status: "refused", refusal: "paused" }
+	}
 	if (insertedInspection === "previewRequired") {
 		return { status: insertedInspection }
 	}
@@ -209,6 +193,7 @@ export async function startInspection({
 		topicId,
 		ownerId: inspectionRepository.ownerId,
 		inspectionKind: inspectionRepository.inspectionKind,
+		usesFreePublicInspectionAllowance: inspectionRepository.usesFreePublicInspectionAllowance,
 		estimateCents,
 	})
 }
@@ -221,6 +206,7 @@ export async function startInspection({
  */
 export async function checkInspectionStart({
 	repositoryId,
+	usesFreePublicInspectionAllowance,
 	ownerId,
 	trigger,
 	inspectionKind,
@@ -228,9 +214,20 @@ export async function checkInspectionStart({
 	isRepositoryPaused,
 	loadIsUnchanged,
 }: InspectionStartCheck): Promise<InspectionStartRefused | null> {
+	if (!isInspectionEnabled(inspectionKind)) {
+		return { status: "refused", refusal: "switchedOff" }
+	}
 	// an owner whose plan inspects no repository, and a paused Inspection Repository
-	if (!(await hasInspectionPlan(ownerId, "execution", repositoryId))) {
-		return { status: "refused", refusal: "planWithoutInspections" }
+	if (
+		usesFreePublicInspectionAllowance
+			? inspectionKind !== "quality" || trigger === "manual"
+			: !(await hasInspectionPlan(ownerId, "execution", repositoryId, inspectionKind))
+	) {
+		return {
+			status: "refused",
+			refusal: "planWithoutInspections",
+			...(usesFreePublicInspectionAllowance ? { usesFreePublicInspectionAllowance } : {}),
+		}
 	}
 	if (isRepositoryPaused) {
 		return { status: "refused", refusal: "repositoryPaused" }
@@ -246,6 +243,19 @@ export async function checkInspectionStart({
 		return { status: "refused", refusal: "unchanged" }
 	}
 
+	if (usesFreePublicInspectionAllowance) {
+		return (await canFundFreePublicInspection(toInspectionStartCents(inspectionKind, estimateCents)))
+			? null
+			: { status: "refused", refusal: "paused" }
+	}
+	return paidStartRefusal(ownerId, trigger, inspectionKind, estimateCents)
+}
+async function paidStartRefusal(
+	ownerId: string,
+	trigger: InspectionTrigger,
+	inspectionKind: InspectionKind,
+	estimateCents: number,
+): Promise<InspectionStartRefused | null> {
 	// a spent budget, then the manual Inspections cutoff, for a start a user asked for
 	if (trigger !== "scheduled") {
 		const cutoffStatus = await loadMonthlyBudgetCutoffStatus(ownerId, "manualInspections")
@@ -278,7 +288,20 @@ export async function insertRunningInspection(
 		.insert(inspections)
 		.values({
 			...runningInspectionRow,
-			...(await inspectionBillingPin(runningInspectionRow.ownerId, handle)),
+			...(runningInspectionRow.usesFreePublicInspectionAllowance
+				? {
+						readEstimateCents: toInspectionStartCents(
+							runningInspectionRow.inspectionKind,
+							runningInspectionRow.readEstimateCents ?? 0,
+						),
+					}
+				: {}),
+			...(await inspectionBillingPin(
+				runningInspectionRow.ownerId,
+				handle,
+				runningInspectionRow.inspectionKind,
+				runningInspectionRow.usesFreePublicInspectionAllowance,
+			)),
 			...protectedModules(runningInspectionRow.modulePaths, runningInspectionRow.repositoryVisibility),
 			githubOwner:
 				runningInspectionRow.repositoryVisibility === "public" ? runningInspectionRow.githubOwner : "selected",
@@ -296,130 +319,6 @@ export async function insertRunningInspection(
 		return { inspectionId: underWayInspectionId, isAlreadyUnderWay: true }
 	}
 	return insertRunningInspection(runningInspectionRow, handle)
-}
-
-// The workflow manages a combined limit. Only the platform portion goes into its monthly spend reservation.
-async function holdInspectionSpend(
-	{ inspectionId, ownerId, inspectionKind, estimateCents, readMode }: StartedInspection,
-	reservationId: string,
-): Promise<{ reservedCents: number; reservation: Awaited<ReturnType<typeof reserveWholeUserSpend>> }> {
-	const availableCents = await loadUnreservedBudgetCents(ownerId)
-	const minimum = toInspectionStartCents(inspectionKind, estimateCents)
-	// Fund the changed selection and rechecks without holding the whole monthly fund for a small incremental read.
-	const full = toInspectionReservationCents(inspectionKind)
-	const maximum = readMode === "incremental" ? Math.min(full, minimum + estimateCents) : full
-	const media = INSPECTION_RECORDING_RESERVATION_CENTS
-	const customerHold = await reserveInspectionModels(inspectionId, ownerId, maximum - media, minimum - media)
-	const platformHold = customerHold === null ? Math.min(maximum, availableCents) : media
-	const reservedCents = platformHold + (customerHold ?? 0)
-	const reservation =
-		customerHold !== 0 && availableCents >= (customerHold === null ? minimum : media)
-			? await reserveWholeUserSpend({
-					userId: ownerId,
-					kind: "inspection",
-					reservationId,
-					maxDollars: platformHold / 100,
-				})
-			: "rejected"
-	return { reservedCents, reservation }
-}
-
-/**
- * Reserves a started Inspection's spend and starts its workflow. A rejected reservation marks the row failed and is
- * refused as short, and a workflow that does not start marks the row failed and releases the reservation.
- */
-export async function reserveAndStartInspection({
-	inspectionId,
-	topicId,
-	ownerId,
-	inspectionKind,
-	estimateCents,
-	readMode,
-}: StartedInspection): Promise<InspectionStartResult> {
-	// the lower of the kind's reservation and what the owner has left unreserved, held under the workflow's id
-	const reservationId = toInspectionWorkflowId(inspectionId)
-	let reservedCents: number
-	let reservation: Awaited<ReturnType<typeof reserveWholeUserSpend>>
-	try {
-		const hold = await holdInspectionSpend(
-			{ inspectionId, topicId, ownerId, inspectionKind, estimateCents, readMode },
-			reservationId,
-		)
-		reservedCents = hold.reservedCents
-		reservation = hold.reservation
-	} catch (error) {
-		// A failed Redis response can arrive after Redis acquired the reservation.
-		reportError(error, "inspection", { inspectionId })
-		return failUnstartedInspection({ inspectionId, topicId, ownerId, failureReason: "reservationRejected" })
-	}
-
-	// a reservation that another paid action took first fails the row, with the cents now short
-	if (reservation === "rejected") {
-		await failInspection({ inspectionId, topicId, failureReason: "reservationRejected" })
-		const shortCents =
-			toInspectionStartCents(inspectionKind, estimateCents) - (await loadUnreservedBudgetCents(ownerId))
-		return { status: "refused", refusal: "short", ...(shortCents > 0 ? { shortCents } : {}) }
-	}
-
-	// the workflow. one that does not start fails the row and releases the reservation
-	try {
-		await startInspectionWorkflow({ inspectionId, reservedCents })
-	} catch (error) {
-		reportError(error, "inspection", { inspectionId })
-		// A deadline can hide a successful start. Keep its reservation until Temporal confirms the id is absent.
-		let workflowStatus: string | null
-		try {
-			workflowStatus = await readWorkflowStatus(reservationId)
-		} catch (statusError) {
-			// The reaper reconciles the row once Temporal answers again.
-			reportError(statusError, "inspection", { inspectionId })
-			return { status: "unavailable" }
-		}
-		if (workflowStatus === null) {
-			// A timed-out start may still reach Temporal after this lookup. Let the reaper reconcile it.
-			if (isTemporalTransportFailure(error)) {
-				return { status: "unavailable" }
-			}
-			return failUnstartedInspection({ inspectionId, topicId, ownerId, failureReason: "workflowStartFailed" })
-		}
-	}
-
-	// the Topic's status read shows the new Inspection on the next poll
-	await clearStatusReads("inspection", topicId)
-	return { status: "started", inspectionId }
-}
-
-// Neither cleanup depends on the other. Report each failure and let the reaper recover an unwritten row.
-async function failUnstartedInspection({
-	inspectionId,
-	topicId,
-	ownerId,
-	failureReason,
-}: Pick<StartedInspection, "inspectionId" | "topicId" | "ownerId"> & {
-	failureReason: InspectionFailureReason
-}): Promise<InspectionStartResult> {
-	const results = await Promise.allSettled([
-		failInspection({ inspectionId, topicId, failureReason }),
-		releaseUserSpendReservation({ userId: ownerId, reservationId: toInspectionWorkflowId(inspectionId) }),
-	])
-	for (const result of results) {
-		if (result.status === "rejected") {
-			reportError(result.reason, "inspection", { inspectionId })
-		}
-	}
-	return { status: "unavailable" }
-}
-
-/**
- * Starts an Inspection's workflow on its queue under its own id, which a second start of one row finds already started.
- */
-export async function startInspectionWorkflow(workflowInput: InspectionWorkflowInput): Promise<void> {
-	await startWorkflowOnce({
-		workflow: INSPECTION_WORKFLOW,
-		taskQueue: INSPECTION_TASK_QUEUE,
-		workflowId: toInspectionWorkflowId(workflowInput.inspectionId),
-		args: [workflowInput],
-	})
 }
 
 /**
@@ -486,25 +385,6 @@ export function isSameModulePaths(inspectedPaths: string[] | null, currentPaths:
 	return toKey(inspectedPaths) === toKey(currentPaths)
 }
 
-/**
- * Marks an Inspection failed with its reason, keeping the stage it reached, and clears the Topic's status read.
- */
-export async function failInspection({
-	inspectionId,
-	topicId,
-	failureReason,
-}: {
-	inspectionId: string
-	topicId: string
-	failureReason: InspectionFailureReason
-}): Promise<void> {
-	await db
-		.update(inspections)
-		.set({ status: "failed", failureReason })
-		.where(and(eq(inspections.status, "running"), eq(inspections.id, inspectionId)))
-	await clearStatusReads("inspection", topicId)
-}
-
 function matchesReadQuote(
 	row: typeof inspectionRepositories.$inferSelect,
 	quote: InspectionReadQuote,
@@ -516,5 +396,31 @@ function matchesReadQuote(
 		(!quote.ownerFull || row.ownerId === userId) &&
 		quote.selection === toModulePathsHash(row.modulePaths) &&
 		quote.baseline === row.inspectedCommitSha
+	)
+}
+
+// Persist the same selection, payer evidence and commit that the preview confirmed.
+function quotedFields(quote?: InspectionReadQuote): Partial<RunningInspectionRow> {
+	if (!quote) {
+		return {}
+	}
+	return {
+		readMode: quote.mode,
+		changedBytes: quote.changedBytes,
+		selectionBytes: quote.totalBytes,
+		readReasons: quote.reasons,
+		readAlias: quote.alias,
+		confirmedCommitSha: quote.commitSha,
+		baseCommitSha: quote.mode === "incremental" ? quote.baseline : null,
+	}
+}
+
+async function matchesPayer(
+	row: { usesFreePublicInspectionAllowance: boolean; ownerId: string },
+	quote: InspectionReadQuote,
+	handle: DbHandle,
+): Promise<boolean> {
+	return (
+		(row.usesFreePublicInspectionAllowance ? "platform" : await inspectionPayer(row.ownerId, handle)) === quote.payer
 	)
 }

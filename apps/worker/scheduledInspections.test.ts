@@ -3,6 +3,7 @@
 // UTC month, paused repositories, owners off the plan, and Topics not yet due are left out, an admin's pause reads
 // nothing, a Topic that throws is reported and passed over, and a lost lease starts nothing after it
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
+import * as rollout from "@carlnotes/contracts/enums"
 import * as authorization from "@carlnotes/db/authorization"
 import { restoreConnectionPool, type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import * as inspectionRepositoryPause from "@carlnotes/pipeline/inspections/inspectionRepositoryPause"
@@ -15,6 +16,7 @@ import { startScheduledInspections } from "./scheduledInspections"
 
 // an Inspection Repository as the fake table holds it
 type FakeInspectionRepository = {
+	usesFreePublicInspectionAllowance?: boolean
 	topicId: string
 	ownerId: string
 	inspectedCommitSha: string | null
@@ -119,7 +121,12 @@ function answerQuery({ text, values }: SentQuery): unknown[][] {
 			...[
 				inspectionRepository.topicId,
 				inspectionRepository.ownerId,
-				inspectionRepository.push ? "security" : "performance",
+				inspectionRepository.usesFreePublicInspectionAllowance
+					? "quality"
+					: inspectionRepository.push
+						? "security"
+						: "performance",
+				!!inspectionRepository.usesFreePublicInspectionAllowance,
 				toRepositoryId(inspectionRepository.topicId),
 			],
 			...[
@@ -439,4 +446,15 @@ test("a sweep that loses its lease after the first start starts nothing for the 
 	})
 	await expect(runStage(NOW, leaseController.signal)).rejects.toThrow()
 	expect(startedTopicIds).toEqual(["topic-1"])
+})
+
+test("a monthly free Quality schedule skips an unchanged head and needs no paid access", async () => {
+	spyOn(rollout, "isInspectionEnabled").mockReturnValue(true)
+	addDueTopic("topic-1", { ownerId: "off-plan", usesFreePublicInspectionAllowance: true })
+	addDueTopic("topic-2", { ownerId: "off-plan", usesFreePublicInspectionAllowance: true })
+	quietRepositoryIds.add(1)
+	await runStage()
+	expect(readRepositoryIds.toSorted()).toEqual([1, 2])
+	expect(startedTopicIds).toEqual(["topic-2"])
+	expect(toCommitCheckWrites()).toHaveLength(2)
 })

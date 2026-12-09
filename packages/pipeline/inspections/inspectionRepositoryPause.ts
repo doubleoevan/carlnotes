@@ -1,3 +1,4 @@
+import type { InspectionKind } from "@carlnotes/contracts/enums"
 // an Inspection Repository's pause: the pause reason a read of its repository finds, the pause a read sets with the one notice
 // to the owner, the clear, an editor's Check again, and the owner's notices. at an `unavailable` pause the code is no
 // longer public, so the Topic turns private and the repository's snapshots are deleted
@@ -30,6 +31,7 @@ type RepositoryReadPauseReason = Exclude<InspectionPauseReason, "oversized">
 // an Inspection Repository's repository as a read names it: GitHub's repository id and the module paths it picks
 type InspectionRepositoryReadOptions = {
 	reader: RepositoryReader
+	inspectionKind?: InspectionKind
 	githubRepositoryId: number
 	modulePaths: string[] | null
 }
@@ -100,6 +102,7 @@ export async function readInspectionRepositoryPauseReason({
 	reader,
 	githubRepositoryId,
 	modulePaths,
+	inspectionKind,
 }: InspectionRepositoryReadOptions): Promise<InspectionRepositoryPauseRead> {
 	// the metadata, where a pause reason ends the read
 	const repository = await readRepositoryOrPauseReason(reader, githubRepositoryId)
@@ -109,7 +112,7 @@ export async function readInspectionRepositoryPauseReason({
 
 	// the measure at the default branch's commit
 	const commitSha = await reader.readDefaultBranchCommit(repository)
-	const measure = await measureRepository({ reader, repository, commitSha, modulePaths })
+	const measure = await measureRepository({ reader, inspectionKind, repository, commitSha, modulePaths })
 	const pauseReason = toMeasurePauseReason(measure)
 	return pauseReason
 		? { pauseReason, inspectableBytes: measure.inspectableBytes }

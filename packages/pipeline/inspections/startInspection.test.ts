@@ -97,7 +97,7 @@ function toQueryRows({ text, values }: { text: string; values: unknown[] }): unk
 	if (text.startsWith('select "owner_id", "inspection_payer"') && text.includes('from "inspections"')) {
 		return inspectionRows
 			.filter((row) => row.id === values[0])
-			.map((row) => [row.ownerId, "platform", null, null, null, row.status])
+			.map((row) => [row.ownerId, "platform", "performance", false, null, null, null, row.status, null])
 	}
 	// the Inspection under way, and the last succeeded Inspection
 	if (text.startsWith("select") && text.includes('from "inspections"')) {
@@ -137,7 +137,7 @@ function insertStubRow(values: unknown[]): unknown[] {
 	}
 
 	// the new running row
-	const [id, , , , , , , , , , , ownerId, startedByUserId] = values.map((value) =>
+	const [id, , , , , , , , , , , , ownerId, startedByUserId] = values.map((value) =>
 		value === null ? null : String(value),
 	)
 	inspectionRows.push({
@@ -392,6 +392,6 @@ test("a member's manual start bills the owner", async () => {
 	await startManual("member-1")
 	expect(inspectionRows).toMatchObject([{ ownerId: OWNER_ID, startedByUserId: "member-1", status: "running" }])
 	expect(reserveSpy).toHaveBeenCalledWith(expect.objectContaining({ userId: OWNER_ID }))
-	expect(planSpy).toHaveBeenCalledWith(OWNER_ID, "execution", 42)
+	expect(planSpy).toHaveBeenCalledWith(OWNER_ID, "execution", 42, "performance")
 	expect(cutoffSpy).toHaveBeenCalledWith(OWNER_ID, "manualInspections")
 })

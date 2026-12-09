@@ -25,7 +25,7 @@ part of `bun test` or the push gate. Run a prompt's eval before shipping a chang
 | `topic-post-discussion/` | the script of the two hosts' recorded talk about a Topic Post | `bun run eval:topic-post-discussion` |
 | `topic-post-chat/` | a question asked from a Topic Post's page, answered from the post and its shared Comments | `bun run eval:topic-post-chat` |
 | `topic-matching/` | how a sent item ranks a user's editable Topics, with no model writing anything | `bun run eval:topic-matching` |
-| `inspection-findings/` | Performance's finding pass on three fixture repositories, scored against labelled symbols | `bun run eval:inspection-findings` |
+| `inspection-findings/` | Performance and Quality finding passes on four fixture repositories, scored against labelled symbols | `bun run eval:inspection-findings` |
 
 The promptfoo evals and the review pipeline eval call the local LiteLLM proxy (`bun run carl-up`), under Doppler.
 
@@ -393,8 +393,8 @@ private annotations, caps model spend per case, and removes its accounts and tem
 
 ## Inspection findings eval
 
-`inspection-findings/` runs Performance's finding pass, with its verification and its architecture read, on the three
-scored fixture repositories under `inspection-findings/repositories/`. Each fixture's `tree/` folder is the repository,
+`inspection-findings/` runs the finding pass, verification and architecture read on three Performance fixtures
+and one Quality fixture under `inspection-findings/repositories/`. Each fixture's `tree/` folder is the repository,
 `manifest.json` describes it as GitHub would with the sha256 of the tree as its commit SHA, and `labels.json` holds the
 module paths the run picks, each planted issue by its fingerprint with the fix effort its fix takes, and each clean
 symbol by its file and name.
@@ -408,7 +408,7 @@ symbol by its file and name.
 The fixture reader serves every read from the folder and refuses a tree that no longer hashes to its manifest's commit.
 The run refuses any request to GitHub or Exa, so the model call is the only one it makes. A planted issue counts as
 found only by its fingerprint, which is its file, its symbol, and its finding type. A clean symbol counts as flagged by
-a finding of any type under its name, or anywhere in its file if the label is the module. The bar:
+a finding of any type under its name, or anywhere in its file if the label is the module. Each kind must meet these targets.
 
 - at least 9 of the 10 planted issues found;
 - none of the 10 clean symbols flagged, and nothing flagged in the package left out;
@@ -418,11 +418,17 @@ a finding of any type under its name, or anywhere in its file if the label is th
 The run prints each fixture's labels passed, its cost, and its duration, then each miss, each flag, each found issue
 whose fix effort differs from its label's, and each finding outside the labels. A differing fix effort is outside the
 bar, and the summary line counts the found issues whose fix effort matched. `evals/results/inspection-findings.json`
-saves one unit for each of the 20 labels, the cost, whether the bar was met, and each fixture's report with its pass's
+saves one unit for each of the 40 labels, the cost, whether the bar was met, and each fixture's report with its pass's
 turns, tokens, and compactions. A run costs dollars, not cents, so it is started by hand and is in neither `bun test`
 nor the Evals workflow.
 
-Run `doppler run -- bun evals/inspection-findings/pairedReadsEval.ts` for the paid comparison. Use `--plan` to check the two synthetic commits without model calls. Both reads use the same first commit. Check the changed query, its unchanged caller, the corrected export and retained issues. The incremental cost must stay within half the full cost.
+Run `doppler run -- bun evals/inspection-findings/pairedReadsEval.ts` for the paid comparison. Use `--plan` to check the two synthetic commits without model calls. Performance uses the first commit as the baseline for both the full and incremental reads of the second commit. Check the changed query, its unchanged caller, the corrected export and retained issues. The incremental cost must stay within half the full cost.
+
+The Quality suite uses the pinned quality-store tree with ten planted and ten clean labels. It scores the seven
+subjects separately from Performance, with the same acceptance bar. Module-level naming fingerprints use the
+module path and the top-level symbol. The excluded folder tests selection. Run the paired script with
+`--quality --plan` for an offline comparison of the client workspace. Quality compares a full read of 60d5ef19 with an incremental read of 0bb1f3e5.
+A metered run sends selected repository text to the configured model provider.
 
 Start `bun run eval:inspection-findings` before any change to an inspection prompt, the finding pass, or the model an
 inspection kind calls, which is the model and effort `litellm-config.yaml` sets for the kind's

@@ -38,10 +38,14 @@ export async function chargeInspection({
 		.where(
 			sql`${eq(inspections.id, inspectionId)} and (${isPlatformContext} or ${inspections.inspectionPayer}='platform')`,
 		)
-		.returning({ cost: inspections.cost, status: inspections.status })
+		.returning({
+			cost: inspections.cost,
+			status: inspections.status,
+			usesFreePublicInspectionAllowance: inspections.usesFreePublicInspectionAllowance,
+		})
 
 	// the reservation holds what the reserved amount has left
-	if (chargedRow?.status !== "running") {
+	if (chargedRow?.status !== "running" || chargedRow.usesFreePublicInspectionAllowance) {
 		return
 	}
 	const leftDollars = Math.max(0, reservedCents / 100 - Number(chargedRow.cost))

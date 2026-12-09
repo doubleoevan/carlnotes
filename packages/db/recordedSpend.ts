@@ -1,8 +1,8 @@
 // the recorded spend: a user's month, one plan's users, or every user since a time, summed from each table that bills
 import { type Plan, toCentsFromDollars } from "@carlnotes/contracts/plans"
-import { and, eq, gte, inArray, type SQL, sql } from "drizzle-orm"
+import { and, eq, exists, gte, inArray, not, or, type SQL, sql } from "drizzle-orm"
 import type { AnyPgColumn, PgTable } from "drizzle-orm/pg-core"
-import { db } from "./index"
+import { type DbHandle, db } from "./index"
 import { startOfUtcMonth } from "./quotas"
 import { memoizeInRequest } from "./requestMemo"
 import { chatTurns } from "./schema/chat"
@@ -52,7 +52,10 @@ export function monthlySpendDollars(userId: string): Promise<RecordedSpend> {
  * split into scans, chat, podcast episodes, and the rest. Only the sum for every user includes the platform's own
  * spend.
  */
-export async function loadSpendSince({ since, userId, billedPlan }: LoadSpendSinceOptions): Promise<RecordedSpend> {
+export async function loadSpendSince(
+	{ since, userId, billedPlan }: LoadSpendSinceOptions,
+	handle: DbHandle = db,
+): Promise<RecordedSpend> {
 	// filter each sum by the user column it bills, for the one user if one is given, even an empty user id
 	const toBilledUserFilter = (billedUserColumn: AnyPgColumn): SQL | undefined =>
 		and(
@@ -60,12 +63,40 @@ export async function loadSpendSince({ since, userId, billedPlan }: LoadSpendSin
 			billedPlan !== undefined ? inArray(billedUserColumn, toPlanUserIdQuery(billedPlan)) : undefined,
 		)
 
+	// Free public inspections count against the daily allowance on every plan.
+	const fundingFilter = (column: AnyPgColumn, usesFreePublicInspectionAllowance: SQL): SQL | undefined => {
+		const billed = toBilledUserFilter(column)
+		if (!billed) {
+			return
+		}
+		return billedPlan === "free" && userId === undefined
+			? or(billed, usesFreePublicInspectionAllowance)
+			: and(billed, not(usesFreePublicInspectionAllowance))
+	}
+	const episodeUsesFreePublicInspectionAllowance = (id: AnyPgColumn): SQL =>
+		exists(
+			handle
+				.select({ id: inspections.id })
+				.from(inspections)
+				.where(and(eq(inspections.id, id), eq(inspections.usesFreePublicInspectionAllowance, true))),
+		)
+	const mediaUsesFreePublicInspectionAllowance = sql`${spends.usesFreePublicInspectionAllowance}`
+
 	// sum one table's cost since the start time for the users that its user column bills
 	const sumCostSince = async ({ table, userColumn, timeColumn }: SumCostSinceOptions): Promise<{ dollars: string }[]> =>
-		db
+		handle
 			.select({ dollars: sql<string>`coalesce(sum(${table.cost}), 0)` })
 			.from(table)
-			.where(and(toBilledUserFilter(userColumn), gte(timeColumn, since)))
+			.where(
+				and(
+					table === inspections
+						? fundingFilter(userColumn, eq(inspections.usesFreePublicInspectionAllowance, true))
+						: table === podcastEpisodes
+							? fundingFilter(userColumn, episodeUsesFreePublicInspectionAllowance(podcastEpisodes.inspectionId))
+							: toBilledUserFilter(userColumn),
+					gte(timeColumn, since),
+				),
+			)
 
 	// count film and reel charges by kind, including charges whose episode has been deleted
 	const isPodcastEpisodeSpend = inArray(spends.kind, [
@@ -110,22 +141,30 @@ export async function loadSpendSince({ since, userId, billedPlan }: LoadSpendSin
 			timeColumn: topicPostDiscussions.createdAt,
 		}),
 		// subtract the cost in spend rows to get the pre-release film cost
-		db
+		handle
 			.select({ dollars: sql<string>`coalesce(sum(${topicVideos.cost} - ${topicVideos.costInSpendRows}), 0)` })
 			.from(topicVideos)
 			.innerJoin(podcastEpisodes, eq(podcastEpisodes.id, topicVideos.podcastEpisodeId))
-			.where(and(toBilledUserFilter(podcastEpisodes.ownerId), gte(topicVideos.createdAt, since))),
+			.where(
+				and(
+					fundingFilter(
+						podcastEpisodes.ownerId,
+						episodeUsesFreePublicInspectionAllowance(podcastEpisodes.inspectionId),
+					),
+					gte(topicVideos.createdAt, since),
+				),
+			),
 		// an Inspection bills the Topic's owner and keeps its row after the Topic is deleted
 		sumCostSince({ table: inspections, userColumn: inspections.ownerId, timeColumn: inspections.startedAt }),
 		// split dated rows between the owner's other calls, the platform, and the owner's films
-		db
+		handle
 			.select({
 				userDollars: sql<string>`coalesce(sum(${spends.cost}) filter (where ${spends.userId} is not null and not (${isPodcastEpisodeSpend})), 0)`,
 				platformDollars: sql<string>`coalesce(sum(${spends.cost}) filter (where ${spends.userId} is null), 0)`,
 				datedPodcastEpisodeCostDollars: sql<string>`coalesce(sum(${spends.cost}) filter (where ${spends.userId} is not null and ${isPodcastEpisodeSpend}), 0)`,
 			})
 			.from(spends)
-			.where(and(toBilledUserFilter(spends.userId), gte(spends.createdAt, since))),
+			.where(and(fundingFilter(spends.userId, mediaUsesFreePublicInspectionAllowance), gte(spends.createdAt, since))),
 	])
 
 	// a discussion is the two hosts recorded, and a film is its podcast episode's, so both count as podcast episode

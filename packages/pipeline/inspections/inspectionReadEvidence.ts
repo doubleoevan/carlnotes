@@ -10,8 +10,10 @@ import { and, eq } from "drizzle-orm"
 import type { InspectionCheckpointStore } from "./inspectionCheckpoint"
 import { decideInspectionRead } from "./inspectionReadDecision"
 import { buildInspectionMap, type InspectionRepositoryMap, unchangedInspectionFiles } from "./inspectionRepositoryMap"
+import { readInspectionRulebook } from "./inspectionRulebook"
 import { toModulePathsHash } from "./inspectionSnapshot"
 import type { PinnedInspectionRow } from "./inspectionStages"
+import { expandQualityReadPaths } from "./qualityReader"
 import type { InspectionArchitecture } from "./readInspectionArchitecture"
 import type { RepositoryName, RepositoryReader } from "./repositoryReader"
 
@@ -47,6 +49,7 @@ type PlanInput = {
 	ownerFull: boolean
 }
 type EvidencePlan = {
+	rules?: string
 	rejectedPaths?: ReadonlySet<string>
 	payer: "platform" | "customer"
 	decision: ReturnType<typeof decideInspectionRead>
@@ -59,8 +62,8 @@ type EvidencePlan = {
 const RULES = "snapshot-v1/notes-v1"
 
 // Avoid putting a private project, account or provider model identifier into the public alias column.
-async function customerModelIdentity(ownerId: string): Promise<string> {
-	const grant = await customerInspectionGrant(ownerId)
+async function customerModelIdentity(ownerId: string, inspectionKind: InspectionKind): Promise<string> {
+	const grant = await customerInspectionGrant(ownerId, db, inspectionKind)
 	if (!grant) {
 		throw new Error("Inspection model unavailable")
 	}
@@ -80,6 +83,7 @@ export async function planInspectionRead(input: PlanInput): Promise<EvidencePlan
 	const [row] = await db
 		.select({
 			ownerId: inspectionRepositories.ownerId,
+			usesFreePublicInspectionAllowance: inspectionRepositories.usesFreePublicInspectionAllowance,
 			baseline: inspectionRepositories.readBaseline,
 			last: inspectionRepositories.inspectedCommitSha,
 		})
@@ -92,9 +96,22 @@ export async function planInspectionRead(input: PlanInput): Promise<EvidencePlan
 	if (!row) {
 		throw new Error("Missing repository")
 	}
-	const payer = await inspectionPayer(row.ownerId)
+	const payer = row.usesFreePublicInspectionAllowance ? "platform" : await inspectionPayer(row.ownerId)
+	const rules =
+		inspectionKind === "quality"
+			? createHash("sha256")
+					.update(
+						JSON.stringify([
+							"quality-v3",
+							readInspectionRulebook(snapshotFiles).map(({ path, digest }) => [path, digest]),
+						]),
+					)
+					.digest("hex")
+			: RULES
 	const alias =
-		payer === "customer" ? await customerModelIdentity(row.ownerId) : await readInspectionAliasIdentity(inspectionKind)
+		payer === "customer"
+			? await customerModelIdentity(row.ownerId, inspectionKind)
+			: await readInspectionAliasIdentity(inspectionKind)
 	const comparison =
 		prior && reader.compareCommits
 			? await reader.compareCommits(repository, prior.commitSha, commitSha).catch(() => null)
@@ -106,11 +123,21 @@ export async function planInspectionRead(input: PlanInput): Promise<EvidencePlan
 		ownerFull,
 		selection,
 		alias,
-		rules: RULES,
+		rules,
 		isAncestor: comparison?.isAncestor === true,
 		now: new Date(),
 	})
-	return { decision, prior, alias, payer, map, selection, commitCount: comparison?.commitCount ?? null }
+	if (inspectionKind === "quality" && decision.mode === "incremental") {
+		const expanded = await expandQualityReadPaths(snapshotFiles, decision.paths, decision.remainingBytes)
+		if (expanded) {
+			decision.paths = expanded
+		} else {
+			decision.mode = "full"
+			decision.reasons.push("coverage")
+			decision.paths = [...snapshotFiles.keys()]
+		}
+	}
+	return { rules, decision, prior, alias, payer, map, selection, commitCount: comparison?.commitCount ?? null }
 }
 
 /** Compute changed areas from both pinned trees. Never narrate the wider follow-up search as a change. */
@@ -245,14 +272,14 @@ export async function stageInspectionEvidence(
 	plan: EvidencePlan,
 	architecture: InspectionArchitecture,
 ): Promise<void> {
-	const { map, selection, alias, prior, decision, commitCount } = plan
+	const { map, selection, alias, prior, decision, commitCount, rules = RULES } = plan
 	const lastFullAt = decision.mode === "incremental" && prior ? prior.lastFullAt : pinned.startedAt.toISOString()
 	const evidence: ReadEvidence = {
 		commitSha: pinned.commitSha,
 		selection,
 		map,
 		alias,
-		rules: RULES,
+		rules,
 		lastFullAt,
 		architecture,
 		notes: moduleNotes(plan, architecture),

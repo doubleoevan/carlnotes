@@ -502,7 +502,9 @@ inspection Topic's info popup and shows its rows under the app's labeled `Sectio
 
 `components/NewInspectionDialog` creates an inspection Topic: the line "Carl audits the [kind] for your GitHub
 repository." uses `INSPECTION_KIND_OPTIONS`. Readers can search their connected repositories or enter a GitHub URL
-and choose Estimate cost. Connect GitHub opens setup in a browser. The dialog refreshes the list on return.
+and choose Estimate cost. `InspectionRepositoryPicker` refreshes installations after GitHub setup.
+`InspectionFundingChoice` switches a public Quality URL between monthly free and paid use.
+`NewInspectionTopicFields` sets up a new Topic. A paid conversion keeps the Topic's settings.
 `hooks/useCombobox.ts` handles search and selection for both apps. Choosing a repository closes the list, while
 multi-select fields keep it open. The dialog then shows the schedule, visibility, workspaces, Cancel and Start inspection.
 `lib/newInspection.ts` holds the copy and rules. `lib/newInspectionStories.ts` supplies the stories.

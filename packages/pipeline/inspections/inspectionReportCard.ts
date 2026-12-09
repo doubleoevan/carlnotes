@@ -12,8 +12,10 @@ import {
 	type InspectionFindingType,
 	type InspectionSubject,
 } from "@carlnotes/contracts/inspections"
+import { isGuideCandidate } from "./inspectableFiles"
 import type { InspectionFindingChanges } from "./inspectionFindingChanges"
 import { toFileLines } from "./inspectionFindingFingerprint"
+import { isRulebookPath } from "./inspectionRulebook"
 
 // each severity's penalty points, what a finding on the hot path costs against the same finding off it, and what a
 // reopened finding costs against one open for the first time
@@ -86,9 +88,12 @@ export function toInspectionScore(points: number, inspectedLineCount: number): n
 /**
  * Returns how many lines a snapshot's files hold.
  */
-export function countInspectedLines(snapshotFiles: Map<string, string>): number {
+export function countInspectedLines(snapshotFiles: Map<string, string>, inspectionKind?: InspectionKind): number {
 	let lineCount = 0
-	for (const fileText of snapshotFiles.values()) {
+	for (const [path, fileText] of snapshotFiles) {
+		if (inspectionKind === "quality" && (isRulebookPath(path) || isGuideCandidate(path))) {
+			continue
+		}
 		lineCount += toFileLines(fileText).length
 	}
 	return lineCount

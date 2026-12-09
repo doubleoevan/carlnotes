@@ -1,17 +1,48 @@
 ---
 title: Health Code Inspections
 description: >-
-  Carl reads a GitHub repo and finds its performance problems. What an inspection costs, when it runs, what it
+  Carl reads a GitHub repo and finds performance and maintenance issues. What an inspection costs, when it runs, what it
   makes, and how a fix prompt turns an issue into a change.
 sidebar:
   order: 9
 ---
 
-Carl reads your GitHub repository for performance issues. Carl and Vienna explain the findings in the Health Code
+Carl reads your GitHub repository for performance issues or changes that take more work than they should. Carl and Vienna explain the findings in the Health Code
 podcast. Open **Fix** for one issue or **Fix all** for a group. You can copy the prompt into your coding agent
 as often as you like. Carl prepares the guidance during the inspection, so opening or copying it costs nothing.
 
+## Quality inspections
+
+A **Quality inspection** asks what would make your next change hard. For example, two copies of the same shipping
+rule can drift apart when you update one. Two calculations for unrelated policies can look identical and still belong
+apart. Carl checks callers and the rule each copy implements.
+
+| Subject | What Carl checks |
+| --- | --- |
+| Duplication | Repeated logic, contracts, labels, UI patterns and test setup that need the same change |
+| Cleanup | Unused dependencies, obsolete branches and layers that pass work straight through |
+| Structure | Import cycles, misplaced code and separate responsibilities that get in each other’s way |
+| Naming and comments | Misleading vocabulary, contradictory comments and unexplained workarounds, grouped by module |
+| Consistency | Different ways of handling the same operation or checking its types |
+| Conventions | Departures from written rules and documentation that no longer matches the code |
+| Agent readiness | Missing, outdated or conflicting instructions, commands and entry points |
+
+Carl follows your repository’s written rules, including local exceptions. He reads AGENTS.md, CLAUDE.md,
+contribution guides, skills, Cursor rules and domain vocabulary as evidence. A local rule takes precedence over
+general practice. Length, nesting and the number of exports can prompt a closer look. A Structure issue requires
+separate responsibilities and a change they make harder. An accurate comment that restates the code is fine.
+
+Quality issues go up to high. Naming and comments stops at medium and Agent readiness at low. **Report** uses
+the same percentage calculation as Performance. Open **Sort** to change the order. **Severe** ranks issues by severity,
+then by how many modules and places the fix touches. Reopened issues come first on a tie. **Recent**
+puts the issues Carl saw most recently at the top. Use **Subject** to filter the list.
+
 ## What you need
+
+Every signed-in account can create one free monthly Quality inspection for a public GitHub repo. The topic starts private.
+The inspection includes the podcast and film. The first read covers the selection. Later reads follow changes and skip an
+unchanged default branch. Daily spending limits can delay a run. Pausing the topic keeps your place. If you switch to paid inspections, the preview shows your plan’s frequency. The topic keeps its history and visibility. This topic uses neither a paid repository slot
+nor a topic slot. **Inspect your private repo** on a public inspection page opens the web setup for paid access.
 
 [Enterprise](/docs/account/plans-and-limits/) includes one active repository. Growth includes three and Scale
 includes ten. If you switch to a smaller plan, choose which repositories stay active. Paused inspections keep
@@ -23,21 +54,21 @@ When you return, search **Connected repositories** and choose a repository.
 
 ## Create an inspection
 
-1. Press **New Topic** and pick **Inspection**. The dialog's kind reads **Performance**. Security and
-   Tech Stack are coming soon.
+1. Press **New Topic** and pick **Inspection**. Choose **Performance** or **Quality**.
+   Security and Tech Stack are coming soon.
 2. Select a repository or paste its public GitHub URL and choose **Estimate cost**. Carl reads the repo and shows its title, its tags, when it runs,
-   its visibility, and a table of its workspaces at the bottom, with the estimated cost under it, as "About $24.30",
-   and its size at the right. A small pick shows the least an inspection is estimated at, "Minimum $5.00". In an
+   its visibility, and a table of its workspaces at the bottom, with the size at the right.
+   For a paid inspection, the estimate appears below the table, for example "About $24.30". A small selection shows "Minimum $5.00". In an
    empty url box, the right arrow key fills in `https://github.com/`. In the app,
    swipe right on the empty box.
 3. Keep the title or type your own. It starts as the repo's name and the kind, as "Chatwar Performance" for
    `doubleoevan/chatwar`. The tags start with **Health Code**. Take it off or add your own.
-4. Pick a weekday and time in UTC. On Enterprise, also pick the week of the month. Private repositories stay private.
+4. Pick a weekday and time in UTC. For a monthly inspection, also pick the week of the month. Private repositories stay private.
 5. Switch on workspaces if you want Carl to read less of the repo. The estimate follows what you pick and flashes as it
    changes.
 6. Press **Start inspection**. The first inspection starts right away. **Cancel** closes the dialog.
 
-The estimate is free. The topic owner pays for the work the inspection does, even when a teammate starts it.
+The estimate is free. For a paid inspection, the topic owner pays for the work the inspection does, even when a teammate starts it.
 The estimate takes the size of your selection and past inspections into account. A full read includes time for
 the architecture review, checking earlier issues, writing fix guidance and producing the episode and film.
 
@@ -78,7 +109,7 @@ issue there for the same popup as on the topic's page, with its fix prompt and i
 Carl reads the whole selection when you create the topic. After that, he checks monthly on Enterprise and weekly on
 Growth and Scale. A scheduled inspection skips an unchanged commit.
 
-Choose **Inspect** to check a change sooner. Carl reads the changed files and follows their connections to other
+On a paid topic, choose **Inspect** to check a change sooner. Carl reads the changed files and follows their connections to other
 code. He checks earlier issues, including those you marked fixed. If the change is too broad or the last full
 read is too old, he needs another full read. Review the cost estimate before you start. As the owner, you can also
 choose **Full inspection** on the same commit.
@@ -91,7 +122,7 @@ See [When the coffee fund runs low](/docs/account/plans-and-limits/#when-the-cof
 
 ## What an inspection makes
 
-After each inspection, Carl ranks the open issues by severity: how often the slow code runs, how its cost grows with
+After each Performance inspection, Carl ranks the open issues by severity: how often the slow code runs, how its cost grows with
 your data, and how sure its effect is. The podcast episode narrates his 30 most severe, and the topic's page lists
 them first.
 
@@ -123,17 +154,17 @@ since the last inspection. The severity of each verified open issue sets its pen
 for critical, 8 for high, 3 for medium, and 1 for low. An issue costs half again if it sits on a request path or a
 scheduled job, and half again if it came back after a fix. The score falls with the points over the lines the inspection
 read, and a repo ten times larger gets about six times the room, not ten, so a large repo can't hide its issues behind
-its size. One medium issue in 10,000 lines scores 90.48%, and one critical issue on a request path in the same lines
+its size. One medium issue in 10,000 lines scores 90.48%, and one critical Performance issue on a request path in the same lines
 scores 36.78%. The score rounds down, so only a repo with no counted issue scores 100%. A dismissed issue never
-counts, and neither does an issue in code the latest inspection didn't read. The report card has a row for each subject,
-from database queries to concurrency and jobs, with its score and its open issues by severity. Tap a subject's issues to
+counts, and neither does an issue in code the latest inspection didn't read. Each inspection kind has its own subjects. For example, Performance grades Database queries, and Quality grades Structure.
+Each row shows the subject’s score and its open issues by severity. Tap a subject's issues to
 show only its open issues in the issues list. The overall row has the score, its change since last time, as **Up 10.3%**
 with a green up arrow or **Down 2.43%** with a red down arrow, the open issues, the issues the inspection confirmed
 fixed, and the dismissed issues. The topic's owner and the members of its team also get **Fix all**, which exports the
 open issues the report card counts, and **Fix** on each subject's row, which exports that subject's. Each puts its
-issues in one prompt in severity order with the hot path first. On a topic's page, Fix all is how you export its issues.
+issues in one prompt, up to 500. Performance uses severity with the hot path first. Quality uses **Severe** even when you sort by **Recent**. Both leave out issues the latest inspection didn’t read. On a topic's page, Fix all is how you export its issues.
 
-The note icon beside an inspection topic's name opens its **Performance inspection** popup. The repo, workspaces, and commit
+The note icon beside an inspection topic's name opens its inspection popup. The repo, workspaces, and commit
 appear above the person who ran the inspection. You can also see the film, podcast episode, report card, and visibility.
 The owner can see this month's cost.
 
@@ -154,9 +185,11 @@ The topic owner or a leader of the team that owns the topic can rate an audit no
 
 ## Issues and their statuses
 
-The topic's page lists every issue, ten to a page, with the page numbers under the list. Carl's 30 most severe open
-issues come first, most severe first, then the other open issues by impact, then the issues of every other status. The
-**Filter** menu at the list's top left opens with every status checked and can pick any of Open, Fix marked, Fix
+The topic lists ten issues per page. In Quality, **Sort** defaults to **Severe** for all open and reopened
+issues. Choose **Recent** to see what Carl last found. In Performance, the 30 highest-ranked issues come
+first, followed by the other open issues by impact, then issues with other statuses.
+
+The **Filter** menu at the list's top left opens with every status checked and can pick any of Open, Fix marked, Fix
 verified, and Dismissed. The counts sit beside it, and under it on a phone. Click an issue to open its popup, headed by
 the inspection's kind, as "Performance issue".
 
@@ -219,7 +252,16 @@ quote. **Copy** copies the chosen format alone.
 **Recommended model and reasoning effort.** The table under the fix prompt suggests a model and reasoning effort for each coding
 agent. Carl suggests low reasoning effort for small fixes, medium for medium fixes, and high for large fixes.
 
-### Export every open issue as one prompt
+A local Quality fix describes a direct edit. For a coordinated move or split, the prompt asks your agent to propose
+an OpenSpec change first and names the destinations and imports. For a Naming and comments issue, **Copy Rule**
+copies instructions for updating the written convention. **Copy Sweep** copies instructions for applying it across the module. Both count
+as one issue in the export.
+
+Carl can draft an AGENTS.md for a module with two entry points and at least 25 source files or 5,000 lines.
+A smaller module can qualify when two local rules would otherwise be easy to miss. The draft cites files showing
+the module’s responsibilities and entry points. Carl skips modules that inherited guidance already covers.
+
+### Export open issues as one prompt
 
 On a topic's page, the report card's **Fix all** exports its open issues. On the Topics page, **Export prompt**, across
 from an inspection topic's **Filter** menu, exports up to 500 open issues in ranked order, regardless of the filters you chose.

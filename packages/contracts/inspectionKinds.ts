@@ -1,15 +1,56 @@
 import type { InspectionKind } from "./enums"
 
 // the Performance inspection's finding types, a closed list
-export const performanceFindingTypes = [
+const performanceFindingTypes = [
 	"nPlusOneQuery",
 	"unboundedQuery",
 	"synchronousIoOnHotPath",
 	"unboundedFanOut",
 ] as const
 
+// the Quality checks share one type for a module’s naming and comment evidence
+const qualityFindingTypes = [
+	"duplicateLogic",
+	"duplicateContract",
+	"duplicateValue",
+	"duplicateUi",
+	"duplicateSetup",
+	"deadCode",
+	"unusedDependency",
+	"unnecessaryPassThroughLayer",
+	"obsoleteCode",
+	"parallelImplementations",
+	"layoutDrift",
+	"crossedModuleBoundary",
+	"importCycle",
+	"mixedResponsibilities",
+	"misplacedCode",
+	"fragmentedRead",
+	"moduleNamingAndComments",
+	"inconsistentOperation",
+	"competingPatterns",
+	"unsafeType",
+	"brokenWrittenRule",
+	"staleDocumentation",
+	"missingOrStaleRootAgentGuidance",
+	"missingModuleAgentGuidance",
+	"conflictingAgentGuidance",
+	"missingOrBrokenCommand",
+	"undocumentedDomainVocabulary",
+	"unclearEntryPointOrUntypedBoundary",
+] as const
+const qualitySubjects = [
+	"duplication",
+	"cleanup",
+	"structure",
+	"namingAndComments",
+	"consistency",
+	"conventions",
+	"agentReadiness",
+] as const
+
 // every inspection kind's finding types
-export const inspectionFindingTypes = [...performanceFindingTypes] as const
+export const inspectionFindingTypes = [...performanceFindingTypes, ...qualityFindingTypes] as const
 export type InspectionFindingType = (typeof inspectionFindingTypes)[number]
 
 // the Performance inspection's subjects, the parts of a codebase that its report card grades
@@ -22,12 +63,20 @@ const performanceSubjects = [
 ] as const
 
 // every inspection kind's subjects
-export const inspectionSubjects = [...performanceSubjects] as const
+export const inspectionSubjects = [...performanceSubjects, ...qualitySubjects] as const
 export type InspectionSubject = (typeof inspectionSubjects)[number]
 
 // each subject's name, as the report card shows it
 export const INSPECTION_SUBJECT_NAMES: Record<InspectionSubject, string> = {
 	databaseQueries: "Database queries",
+	duplication: "Duplication",
+	cleanup: "Cleanup",
+	structure: "Structure",
+	namingAndComments: "Naming and comments",
+	consistency: "Consistency",
+	conventions: "Conventions",
+	agentReadiness: "Agent readiness",
+
 	hotPathIo: "Hot-path I/O",
 	memoryAndAllocation: "Memory and allocation",
 	frontendRenderingAndBundle: "Frontend rendering and bundle",
@@ -37,13 +86,42 @@ export const INSPECTION_SUBJECT_NAMES: Record<InspectionSubject, string> = {
 // the subject of a stored finding that no report gave one, by its finding type
 export const FINDING_TYPE_SUBJECTS: Record<InspectionFindingType, InspectionSubject> = {
 	nPlusOneQuery: "databaseQueries",
+	duplicateLogic: "duplication",
+	duplicateContract: "duplication",
+	duplicateValue: "duplication",
+	duplicateUi: "duplication",
+	duplicateSetup: "duplication",
+	deadCode: "cleanup",
+	unusedDependency: "cleanup",
+	unnecessaryPassThroughLayer: "cleanup",
+	obsoleteCode: "cleanup",
+	parallelImplementations: "cleanup",
+	layoutDrift: "structure",
+	crossedModuleBoundary: "structure",
+	importCycle: "structure",
+	mixedResponsibilities: "structure",
+	misplacedCode: "structure",
+	fragmentedRead: "structure",
+	moduleNamingAndComments: "namingAndComments",
+	inconsistentOperation: "consistency",
+	competingPatterns: "consistency",
+	unsafeType: "consistency",
+	brokenWrittenRule: "conventions",
+	staleDocumentation: "conventions",
+	missingOrStaleRootAgentGuidance: "agentReadiness",
+	missingModuleAgentGuidance: "agentReadiness",
+	conflictingAgentGuidance: "agentReadiness",
+	missingOrBrokenCommand: "agentReadiness",
+	undocumentedDomainVocabulary: "agentReadiness",
+	unclearEntryPointOrUntypedBoundary: "agentReadiness",
+
 	unboundedQuery: "databaseQueries",
 	synchronousIoOnHotPath: "hotPathIo",
 	unboundedFanOut: "concurrencyAndJobs",
 }
 
 // the Fix Prompt shapes, each an order of steps. a later inspection kind adds a shape, and no column
-const fixPromptShapes = ["measureFirst"] as const
+const fixPromptShapes = ["measureFirst", "quality"] as const
 export type FixPromptShape = (typeof fixPromptShapes)[number]
 
 // one Fix Prompt case of an inspection kind: the shape of its steps
@@ -86,10 +164,24 @@ export const INSPECTION_KINDS: Record<InspectionKind, InspectionKindConstants> =
 		architectureMinutes: { min: 3, max: 5 },
 		fixPromptCases: { default: { shape: "measureFirst" } },
 	},
+	quality: {
+		frequencyDays: 30,
+		findingTypes: qualityFindingTypes,
+		subjects: qualitySubjects,
+		passCentLimit: 50_000,
+		passStepLimit: null,
+		compactionTriggerTokens: 300_000,
+		// Keep an additional $5 for accuracy checks and stored fix guidance on top of the recheck allowance.
+		architectureAndRecheckCentLimit: 1_500,
+		defaultEstimateFixedCents: 900,
+		defaultEstimateCentsPerMegabyte: 1_200,
+		architectureMinutes: { min: 3, max: 5 },
+		fixPromptCases: { default: { shape: "quality" } },
+	},
 }
 
 // each inspection kind's name, as a Topic's default name and its copy show it
-export const INSPECTION_KIND_NAMES: Record<InspectionKind, string> = { performance: "Performance" }
+export const INSPECTION_KIND_NAMES: Record<InspectionKind, string> = { performance: "Performance", quality: "Quality" }
 
 // every inspection estimate is at least this many cents, above what the smallest repositories' runs cost
 export const MIN_INSPECTION_ESTIMATE_CENTS = 500
@@ -98,7 +190,7 @@ export const MIN_INSPECTION_ESTIMATE_CENTS = 500
 // chapters and its topic video
 export const INSPECTION_RECORDING_RESERVATION_CENTS = 1_500
 
-// how many of a Topic's open and reopened findings Carl ranks and its podcast episode narrates, most severe first
+// Performance saves up to 30 ranks. Quality ranks all eligible issues. Episodes narrate up to 30 for either kind.
 export const INSPECTION_TOP_FINDING_COUNT = 30
 
 // the inspection size limit, against abuse alone, and the sum of every blob in a tree that a create refuses and a pin

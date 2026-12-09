@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { inspectionKinds } from "./enums"
 export const inspectionProviders = ["anthropic", "openai", "bedrock", "vertex"] as const
 export type InspectionProvider = (typeof inspectionProviders)[number]
 // These are the only provider failure details retained or sent to the owner.
@@ -137,10 +138,11 @@ export const inspectionConnectionChange = z.discriminatedUnion("action", [
 export type InspectionConnectionChange = z.infer<typeof inspectionConnectionChange>
 
 // Owner inventory and platform inventory never share a credential, cache key or response schema.
+const inventoryKind = z.enum(inspectionKinds).optional()
 export const platformInspectionRequest = z.discriminatedUnion("action", [
-	z.strictObject({ action: z.literal("list") }),
-	z.strictObject({ action: z.literal("refresh") }),
-	z.strictObject({ action: z.literal("recommend"), executionId: z.uuid() }),
+	z.strictObject({ action: z.literal("list"), inspectionKind: inventoryKind }),
+	z.strictObject({ action: z.literal("refresh"), inspectionKind: inventoryKind }),
+	z.strictObject({ action: z.literal("recommend"), executionId: z.uuid(), inspectionKind: inventoryKind }),
 ])
 export type PlatformInspectionRequest = z.infer<typeof platformInspectionRequest>
 export const platformInspectionInventory = z.array(

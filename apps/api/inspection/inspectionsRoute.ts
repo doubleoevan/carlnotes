@@ -212,7 +212,11 @@ export const inspectionsRoute = new Hono<AppEnv>()
 		// a refusal with its reason, where an admin's pause reads as paused
 		if (startResult.status === "refused") {
 			const refusal: InspectionStartRefusal = startResult.refusal === "switchedOff" ? "paused" : startResult.refusal
-			const refusalResponse: InspectionStartRefusalResponse = { refusal, shortCents: startResult.shortCents }
+			const refusalResponse: InspectionStartRefusalResponse = {
+				refusal,
+				shortCents: startResult.shortCents,
+				usesFreePublicInspectionAllowance: startResult.usesFreePublicInspectionAllowance,
+			}
 			return context.json(refusalResponse, REFUSAL_STATUSES[startResult.refusal])
 		}
 
@@ -277,6 +281,7 @@ function toCreateRefusalResponse(context: Context<AppEnv>, refused: InspectionCr
 	const { refusal, shortCents, modules, inspectableBytes } = refused
 	const refusalResponse: InspectionCreateRefusalResponse = {
 		refusal: refusal === "switchedOff" ? "paused" : refusal,
+		pauseReason: refused.pauseReason,
 		shortCents,
 		modules,
 		inspectableBytes,

@@ -3,7 +3,7 @@ import type { InspectionRepositoryMap } from "./inspectionRepositoryMap"
 
 type RepositoryFile = InspectionRepositoryMap["files"][number]
 type Takeaway = {
-	tag: "performance" | "product"
+	tag: "performance" | "product" | "quality"
 	text: string
 	path: string
 	line: number
@@ -27,13 +27,34 @@ export function takeawayIdentity(fact: Takeaway): string {
 }
 
 // Derive only verifiable single-sentence claims from local references. Never ingest Binder prose.
-export function toRepositoryTakeaways(files: RepositoryFile[]): Takeaway[] {
+export function toRepositoryTakeaways(
+	files: RepositoryFile[],
+	inspectionKind: "performance" | "quality" = "performance",
+): Takeaway[] {
 	const claims: Takeaway[] = []
 	for (const file of files) {
 		if (!/^[\w./@+-]+$/.test(file.path) || file.path.length > 210) {
 			continue
 		}
-		collectQueries(file, claims)
+		// cite exported domain terms without copying arbitrary rule text
+		if (inspectionKind === "quality") {
+			const symbol = file.symbols.find(
+				(candidateSymbol) =>
+					candidateSymbol.exported && ["class", "type", "interface", "enum"].includes(candidateSymbol.kind),
+			)
+			if (symbol) {
+				claims.push({
+					tag: "quality",
+					text: `${file.path} defines the public ${symbol.kind} ${symbol.name}.`,
+					path: file.path,
+					line: symbol.line,
+					symbol: symbol.name,
+					digest: file.hash,
+				})
+			}
+		} else {
+			collectQueries(file, claims)
+		}
 		const routeLine = file.routes[0]
 		if (routeLine && /(^|\/)routes?\//.test(file.path)) {
 			claims.push({

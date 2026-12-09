@@ -232,7 +232,7 @@ export async function buildInspectionOutlinePrompt({
 		template,
 		{
 			repositoryName,
-			architectureBlock: toArchitectureBlock(architecture, plan),
+			architectureBlock: toArchitectureBlock(architecture, plan, inspectionKind),
 			inspectionUpdate: inspectionUpdate ? JSON.stringify(inspectionUpdate) : NONE,
 			chaptersBlock: toChaptersBlock(plan, findings),
 			rejectionReason: rejectionReason ?? NONE,
@@ -287,7 +287,7 @@ export async function buildInspectionChapterPrompt(
 				: NONE,
 			podcastEpisodeTitle: outline.title,
 			outlineBlock: toOutlineBlock(plan, outline),
-			architectureBlock: toArchitectureBlock(architecture, plan),
+			architectureBlock: toArchitectureBlock(architecture, plan, inspectionKind),
 			findingBlock: toChapterFindingBlock(plannedChapter, findings),
 			narratedFindingsBlock: isLastChapter ? toNarratedFindingsBlock(plan, findings) : NONE,
 			dismissedFindingsBlock: isLastChapter ? toDismissedFindingsBlock(plan, findings) : NONE,
@@ -322,10 +322,18 @@ function toCountsBlock(counts: InspectionFindingCounts | null): string {
 
 // the architecture read as the prompts list it: the groups in order, the components with their roles, the edges, the
 // risk places, and the modules the Inspection left out
-function toArchitectureBlock(architecture: InspectionArchitecture, plan: InspectionPodcastEpisodePlan): string {
+function toArchitectureBlock(
+	architecture: InspectionArchitecture,
+	plan: InspectionPodcastEpisodePlan,
+	inspectionKind: InspectionKind,
+): string {
 	// one line for each group, component, and edge
 	const groupLines = architecture.groups.map((group) => `- ${group.name}: ${group.componentNames.join(", ")}`)
-	const componentLines = architecture.components.map((component) => `- ${component.name}: ${component.role}`)
+	const componentLines = architecture.components.map((component) =>
+		inspectionKind === "quality"
+			? [component.name, component.role, ...component.filePaths].join(" · ")
+			: `- ${component.name}: ${component.role}`,
+	)
 	const edgeLines = architecture.edges.map((edge) => `- ${edge.from} to ${edge.to}: ${edge.label}`)
 	const riskPlaceLines = plan.riskPlaces.map((riskPlace) => `- ${riskPlace.path}: ${riskPlace.description}`)
 

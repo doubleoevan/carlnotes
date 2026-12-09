@@ -991,7 +991,7 @@ deletion. `podcast_episodes` SHALL gain a nullable `feature_order`, released whe
 ### Requirement: The inspection kind is one pg enum
 
 The schema SHALL define `inspection_kind` as a pg enum built from `inspectionKinds` in
-`packages/contracts/enums.ts`, which holds `performance`. Every column that stores an inspection kind, on `topics`,
+`packages/contracts/enums.ts`, which includes `performance` and `quality`. Every column that stores an inspection kind, on `topics`,
 `topic_repositories`, `inspections`, and `fix_prompt_model_recommendations`, SHALL be of that enum, and none SHALL be
 free text.
 
@@ -1737,3 +1737,17 @@ row and need no backfill.
 - **WHEN** the migrations run against a database with users, Topics, Podcast Episodes, and chapters
 - **THEN** no user's plan changes, every Topic's `inspection_kind` is null, every Podcast Episode's `kind` is `scan`
   and its `inspection_visuals` is null, and every chapter keeps its Resource
+
+### Requirement: Free public ownership is explicit
+
+The system SHALL record whether an Inspection Repository uses the free public repository allowance (`usesFreePublicInspectionAllowance` in code and `uses_free_public_inspection_allowance` in storage) and preserve funding attribution on historical work. Allow at most one such Topic per owner and kind, in addition to the existing owner, repository and kind uniqueness. Deleting the Topic SHALL release its slot without erasing recorded spend.
+
+#### Scenario: Concurrent requests
+
+- **WHEN** two confirmations for different public repositories compete for one owner’s free Quality slot
+- **THEN** exactly one succeeds and only that Topic starts work
+
+#### Scenario: Paid records
+
+- **WHEN** existing Topics migrate
+- **THEN** they retain their current funding and none claims the free allowance

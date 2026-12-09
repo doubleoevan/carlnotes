@@ -54,7 +54,7 @@ beforeEach(() => {
 	sentQueries = stubConnectionPool(({ text }) => {
 		// the Inspection and its Inspection Repository
 		if (text.startsWith('select "topic_repositories"."topic_id"')) {
-			return [["topic-1", "owner-1", storedCommitSha, null, null, 42, "acme", "shop", null]]
+			return [["topic-1", "owner-1", "performance", storedCommitSha, null, null, 42, "acme", "shop", null]]
 		}
 
 		// the pin's write of the row, which stores a commit only on a row with none

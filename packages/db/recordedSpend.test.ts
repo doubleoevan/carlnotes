@@ -16,15 +16,16 @@ test("owner film charges count once in the month and UTC day paid, including a r
 	using fixtures = new Database(":memory:")
 	fixtures.exec(`
 		create table users (id text, plan text, role text);
-		create table episodes (id text, owner_id text);
+		create table inspections (id text, uses_free_public_inspection_allowance integer);
+		create table episodes (id text, owner_id text, inspection_id text);
 		create table topic_videos (id integer primary key, episode_id text, created_at text, updated_at text, cost numeric, cost_in_spend_rows numeric);
-		create table spends (id text, kind text, user_id text, topic_id text, podcast_episode_id text, created_at text, cost numeric);
+		create table spends (uses_free_public_inspection_allowance integer default 0,id text, kind text, user_id text, topic_id text, podcast_episode_id text, created_at text, cost numeric);
 	`)
 
 	// the users, their episodes, the films on both sides of release, and the dated charges
 	fixtures.exec(`
 		insert into users values ('owner', 'free', 'user'), ('paid', 'plus', 'user'), ('admin', 'free', 'admin');
-		insert into episodes values ('october','owner'), ('untouched','owner'), ('release','owner'), ('new','owner');
+		insert into episodes (id,owner_id) values ('october','owner'), ('untouched','owner'), ('release','owner'), ('new','owner');
 		insert into topic_videos (episode_id,created_at,cost,cost_in_spend_rows) values
 			('october','2026-10-20T12:00:00.000Z',4,0),
 			('untouched','2026-11-11T12:00:00.000Z',3,0),
@@ -101,6 +102,20 @@ test("owner film charges count once in the month and UTC day paid, including a r
 		const nextDayAll = await loadSpendSince({ since: nextDay })
 		expect(nextDayAll.podcastEpisodeDollars).toBeCloseTo(0.13)
 		expect(nextDayAll.platformDollars).toBeCloseTo(0.17)
+		// The original funding survives the episode foreign key being cleared.
+		fixtures.exec(
+			"insert into inspections values ('sponsored',1); update episodes set inspection_id='sponsored',owner_id='paid' where id='new'",
+		)
+		await saveTopicVideoWithSpend({
+			ownerId: "paid",
+			podcastEpisodeId: "new",
+			kind: "topicVideoRender",
+			dollars: 3,
+			costIncurredAt: nextDay,
+		})
+		fixtures.exec("update spends set podcast_episode_id=null where podcast_episode_id='new'")
+		expect((await loadSpendSince({ since: nextDay, userId: "paid" })).podcastEpisodeDollars).toBe(0)
+		expect((await loadSpendSince({ since: nextDay, billedPlan: "free" })).podcastEpisodeDollars).toBeCloseTo(3.08)
 	} finally {
 		restoreConnectionPool()
 	}
@@ -132,9 +147,9 @@ test("an Inspection counts once for the Topic's owner, even after the Topic is g
 	using fixtures = new Database(":memory:")
 	fixtures.exec(`
 		create table users (id text, plan text, role text);
-		create table inspections (id text, topic_id text, owner_id text, started_by_user_id text, started_at text, cost numeric);
+		create table inspections (uses_free_public_inspection_allowance text default 'false',id text, topic_id text, owner_id text, started_by_user_id text, started_at text, cost numeric);
 		insert into users values ('owner', 'enterprise', 'user'), ('member', 'free', 'user');
-		insert into inspections values
+		insert into inspections(id,topic_id,owner_id,started_by_user_id,started_at,cost) values
 			('kept', 'topic-1', 'owner', 'owner', '2026-11-05T10:00:00.000Z', 1),
 			('cleared-topic', null, 'owner', 'member', '2026-11-06T10:00:00.000Z', 2.5),
 			('october', 'topic-1', 'owner', null, '2026-10-30T10:00:00.000Z', 9);
@@ -142,7 +157,7 @@ test("an Inspection counts once for the Topic's owner, even after the Topic is g
 
 	// run the production SQL of the sum against the rows, and read every other sum as zero
 	stubConnectionPool(({ text, values }) => {
-		if (!text.includes('from "inspections"')) {
+		if (!text.startsWith('select coalesce(sum("cost"), 0) from "inspections"')) {
 			return [["0"]]
 		}
 		const bindings = Object.fromEntries(
@@ -162,6 +177,12 @@ test("an Inspection counts once for the Topic's owner, even after the Topic is g
 		expect((await loadSpendSince({ since, billedPlan: "enterprise" })).inspectionDollars).toBeCloseTo(3.5)
 		expect((await loadSpendSince({ since, billedPlan: "free" })).inspectionDollars).toBe(0)
 		expect((await loadSpendSince({ since })).inspectionDollars).toBeCloseTo(3.5)
+		// A paid account's free inspection stays in the daily free pool after Topic deletion.
+		fixtures.exec("update inspections set uses_free_public_inspection_allowance='true' where id='cleared-topic'")
+		expect((await loadSpendSince({ since, userId: "owner" })).inspectionDollars).toBe(1)
+		expect((await loadSpendSince({ since, billedPlan: "enterprise" })).inspectionDollars).toBe(1)
+		expect((await loadSpendSince({ since, billedPlan: "free" })).inspectionDollars).toBe(2.5)
+		expect((await loadSpendSince({ since })).inspectionDollars).toBe(3.5)
 	} finally {
 		restoreConnectionPool()
 	}

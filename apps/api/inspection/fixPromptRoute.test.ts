@@ -196,6 +196,45 @@ test("a report card row's Fix all exports one subject's inspected open issues in
 	expect((await requestFixPrompt("member-1", "/topics/topic-1/fix-prompt?isInspected=yes"))[0]).toBe(400)
 })
 
+test("Quality Fix all keeps the most severe issues first and counts a Rule and Sweep pair as one inspected issue", async () => {
+	// A Quality Topic uses the same gate and export route even when the caller requests severity order.
+	spyOn(accessibleFindings, "loadViewableTopic").mockResolvedValue({
+		...INSPECTION_TOPIC,
+		inspectionKind: "quality",
+	} as typeof topics.$inferSelect)
+	spyOn(inspectionFindingsRead, "readFixPromptFindings").mockResolvedValue([
+		{
+			finding: { ...FINDING, findingType: "moduleNamingAndComments", title: "Two names for a receipt" },
+			fixGuidance: "## Rule\nDefine receipt in AGENTS.md.\n## Sweep\nRename bill in orders.",
+			fixSketch: null,
+			fixEffort: "medium",
+		},
+	])
+
+	// Authorization comes before any findings read. The latest selection still applies when the caller omits it.
+	const path = `${FIX_PROMPT_EXPORT_PATH}&subject=namingAndComments&order=severity`
+	expect((await requestFixPrompt("subscriber-1", path))[0]).toBe(403)
+	expect(inspectionFindingsRead.readFixPromptFindings).not.toHaveBeenCalled()
+	const [status, body] = await requestFixPrompt("member-1", path)
+	expect(status).toBe(200)
+	expect(inspectionFindingsRead.readFixPromptFindings).toHaveBeenCalledWith({
+		topicId: "topic-1",
+		userId: "member-1",
+		statuses: ["open", "reopened"],
+		subject: "namingAndComments",
+		order: "list",
+		isInspected: true,
+		limit: 500,
+	})
+
+	// Both sections belong to one issue and the read incurs no writes.
+	const result = fixPromptExportResponse.parse(body)
+	expect(result.issueCount).toBe(1)
+	expect(result.text.match(/Define receipt/g)).toHaveLength(1)
+	expect(result.text.match(/Rename bill/g)).toHaveLength(1)
+	expect(sentQueries.every(({ text }) => text.startsWith("select"))).toBe(true)
+})
+
 test("the export refuses as the read does, and a status the list does not offer gets a 400", async () => {
 	expect((await requestFixPrompt("subscriber-1", FIX_PROMPT_EXPORT_PATH))[0]).toBe(403)
 	expect(await requestFixPrompt("outsider", FIX_PROMPT_EXPORT_PATH)).toEqual([404, { error: "not found" }])

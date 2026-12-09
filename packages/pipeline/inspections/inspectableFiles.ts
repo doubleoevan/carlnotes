@@ -1,6 +1,8 @@
 // the rules that pick an Inspection's files from a tree listing. every rule reads a path or a blob size and never a
 // file's content, so a measure from the listing and a snapshot from the archive hold the same files
+import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { ROOT_MODULE_PATH } from "@carlnotes/contracts/inspections"
+import { isRulebookPath, rulebookScope } from "./inspectionRulebook"
 import type { RepositoryTreeEntry } from "./repositoryReader"
 
 // the version of the inspectable file rules. a change to any rule raises it, so no snapshot of the old rules is reused
@@ -132,9 +134,10 @@ const MIGRATIONS_FOLDER_NAME = "migrations"
 
 // what the rules are given: a tree listing, and null for the whole repository, or the picked module paths with the
 // workspace member paths that decide which module each file belongs to
-type ToInspectableFilesOptions =
+type ToInspectableFilesOptions = { inspectionKind?: InspectionKind } & (
 	| { treeEntries: RepositoryTreeEntry[]; modulePaths: null }
 	| { treeEntries: RepositoryTreeEntry[]; modulePaths: string[]; memberPaths: string[] }
+)
 
 // the inspectable files, the sum of their sizes, and the sum of every blob size in the tree
 type InspectableFiles = { files: RepositoryTreeEntry[]; inspectableBytes: number; treeBytes: number }
@@ -149,9 +152,17 @@ export function toInspectableFiles(options: ToInspectableFilesOptions): Inspecta
 	// keep the files of the picked modules, or every file, that every other rule passes
 	const { treeEntries, modulePaths } = options
 	const isInPickedModule = toPickedModuleCheck(options)
-	const files = treeEntries.filter(
-		(treeEntry) => isInPickedModule(treeEntry.path) && isInspectableFile({ treeEntry, modulePaths }),
-	)
+	const isQualityInspection = options.inspectionKind === "quality"
+	const files = treeEntries.filter((treeEntry) => {
+		// read inherited rules without admitting source from an unselected sibling
+		const scope = isQualityInspection && isRulebookPath(treeEntry.path) ? rulebookScope(treeEntry.path) : null
+		const isInheritedGuide =
+			scope !== null && modulePaths?.some((path) => !scope || path === scope || path.startsWith(`${scope}/`))
+		return (
+			(isInheritedGuide || isInPickedModule(treeEntry.path)) &&
+			isInspectableFile({ treeEntry, modulePaths }, isQualityInspection)
+		)
+	})
 
 	// sum the kept files and every blob in the tree
 	const inspectableBytes = sumSizes(files)
@@ -163,7 +174,10 @@ export function toInspectableFiles(options: ToInspectableFilesOptions): Inspecta
 type IsInspectableFileOptions = { treeEntry: RepositoryTreeEntry; modulePaths: string[] | null }
 
 // check one file against every rule but the module rule, by its path and its size alone
-function isInspectableFile({ treeEntry, modulePaths }: IsInspectableFileOptions): boolean {
+function isInspectableFile(
+	{ treeEntry, modulePaths }: IsInspectableFileOptions,
+	isQualityInspection: boolean,
+): boolean {
 	// leave out a file over the size limit
 	if (treeEntry.size > INSPECTABLE_FILE_SIZE_LIMIT_BYTES) {
 		return false
@@ -171,15 +185,22 @@ function isInspectableFile({ treeEntry, modulePaths }: IsInspectableFileOptions)
 
 	// leave out a file by its folders, then by its name
 	const splitPath = toSplitPath(treeEntry.path)
-	if (isExcludedByFolder(splitPath)) {
+	if (isExcludedByFolder(splitPath, isQualityInspection)) {
 		return false
 	}
-	if (isExcludedByName(splitPath)) {
+	if (isExcludedByName(splitPath, isQualityInspection)) {
 		return false
 	}
 
 	// keep a file of a listed extension, or a README at the root or at a picked module's root
-	return hasInspectableExtension(splitPath.fileName) || isRootReadme({ splitPath, modulePaths })
+	return (
+		(isQualityInspection &&
+			(isRulebookPath(treeEntry.path) ||
+				isGuideCandidate(splitPath.fileName) ||
+				isPotentialSource(splitPath.fileName))) ||
+		hasInspectableExtension(splitPath.fileName) ||
+		isRootReadme({ splitPath, modulePaths })
+	)
 }
 
 // a check of whether a path is in a picked module: every path is if none is picked
@@ -236,12 +257,12 @@ function toSplitPath(path: string): SplitPath {
 }
 
 // check for a dependency, build, test, snapshot, or generated folder above the file, or a migration snapshot's json
-function isExcludedByFolder({ folderNames, fileName }: SplitPath): boolean {
+function isExcludedByFolder({ folderNames, fileName }: SplitPath, isQualityInspection: boolean): boolean {
 	// leave out a file under any excluded folder
 	const isUnderExcludedFolder = folderNames.some(
 		(folderName) =>
 			EXCLUDED_FOLDER_NAMES.has(folderName) ||
-			TEST_FOLDER_NAMES.has(folderName) ||
+			(!isQualityInspection && TEST_FOLDER_NAMES.has(folderName)) ||
 			GENERATED_FOLDER_NAMES.has(folderName) ||
 			folderName === SNAPSHOT_FOLDER_NAME,
 	)
@@ -254,14 +275,16 @@ function isExcludedByFolder({ folderNames, fileName }: SplitPath): boolean {
 }
 
 // check for a lockfile, a minified file, a test snapshot, a test file, or generated code by the file's name
-function isExcludedByName({ fileName }: SplitPath): boolean {
+function isExcludedByName({ fileName }: SplitPath, isQualityInspection: boolean): boolean {
 	// leave out a lockfile, a minified file, and a test snapshot
 	if (LOCKFILE_NAMES.has(fileName) || fileName.includes(MINIFIED_NAME_PART) || fileName.endsWith(".snap")) {
 		return true
 	}
 
 	// leave out a test file and generated code
-	return [...TEST_NAME_PARTS, ...GENERATED_NAME_PARTS].some((namePart) => fileName.includes(namePart))
+	return [...(isQualityInspection ? [] : TEST_NAME_PARTS), ...GENERATED_NAME_PARTS].some((namePart) =>
+		fileName.includes(namePart),
+	)
 }
 
 // check the file's extension against the list
@@ -298,4 +321,18 @@ function isRootReadme({ splitPath, modulePaths }: IsRootReadmeOptions): boolean 
 // sum the blob sizes of a tree listing
 function sumSizes(treeEntries: RepositoryTreeEntry[]): number {
 	return treeEntries.reduce((totalBytes, treeEntry) => totalBytes + treeEntry.size, 0)
+}
+
+// Count unfamiliar source candidates against the byte limits. The archive reader validates the text.
+// Count possible linked text conservatively before the archive supplies its contents.
+export function isGuideCandidate(path: string): boolean {
+	return /\.(?:md|mdx|txt|rst)$/i.test(path)
+}
+function isPotentialSource(fileName: string): boolean {
+	return (
+		!fileName.startsWith(".") &&
+		!/\.(?:md|mdx|txt|rst|pdf|zip|tar|gz|br|xz|7z|png|ico|gif|jpe?g|webp|avif|svg|mov|mp[34]|ogg|wav|webm|ttf|otf|woff2?|wasm|bin|exe|dll|o|so|a|class|jar|pyc|sqlite|db|map|pem|key|env)$/i.test(
+			fileName,
+		)
+	)
 }

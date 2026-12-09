@@ -116,7 +116,7 @@ still holds, capture the baseline before any change, make the change, measure ag
 
 ### Requirement: Code builds two formats from one Inspection Finding
 
-Code SHALL build two formats from the finding's stored fields: `agentPrompt`, which is the default, and `githubIssue`.
+For Naming and comments, return both formats for each of the two prompts in one read. Code SHALL build two formats from the finding's stored fields: `agentPrompt`, which is the default, and `githubIssue`.
 One read SHALL return both, so a change of format SHALL send no second read and SHALL cost nothing.
 
 #### Scenario: The dialog opens on the agent prompt
@@ -296,7 +296,7 @@ SHALL copy the format's markdown as the read returned it. It SHALL read "Copied"
 
 ### Requirement: One dialog with a single Prompt tab shows a Fix Prompt on web and mobile
 
-One shared `FixPromptDialog` SHALL show a Fix Prompt in both apps, in a dialog on the web and a sheet in the mobile
+Within Prompt, show separate Rule and Sweep copy controls for paired guidance. One shared `FixPromptDialog` SHALL show a Fix Prompt in both apps, in a dialog on the web and a sheet in the mobile
 app. Its tab row SHALL be drawn from a list of tabs that holds Prompt alone and SHALL be absent while Prompt is the only
 tab, so a later tab is one entry and no change to the dialog's layout.
 
@@ -479,10 +479,7 @@ needs the Topic's edit role and no plan.
 
 ### Requirement: The export builds one agent prompt from every issue of the list's statuses
 
-`GET /api/topics/:topicId/fix-prompt` SHALL build one agent prompt from at most 500 findings of the issues list's
-statuses, every status if none, in the list's order, with no model call and no read of GitHub. The prompt SHALL open
-with the untrusted data paragraph and the shape's steps once, then each finding under its numbered heading with its
-fields and its quoted sketch. It SHALL return `issueCount`, `text`, and `modelLines`, and charge nothing.
+GET `/api/topics/:topicId/fix-prompt` SHALL return `issueCount`, `text` and `modelLines` for up to 500 issues in list order, filtered by requested statuses or all by default. Start with the untrusted data paragraph and steps once. Number each issue with its fields and quoted sketch. Make no model or GitHub calls and charge nothing. Quality Fix all uses the same dialog and limit, skips unread issues and counts each pair once in severity order.
 
 #### Scenario: A member exports the open issues
 
@@ -579,3 +576,35 @@ The accuracy pass or its immediate continuation SHALL prepare guidance for each 
 
 - **WHEN** old evidence has no new guidance
 - **THEN** assemble the existing sketch without a paid backfill or mutation on read
+
+### Requirement: Quality chooses steps from the verified fix
+
+Each Quality issue SHALL export in agent prompt and GitHub issue formats from encrypted guidance prepared during inspection. Keep existing permission checks, quoted evidence and current recommendation rows. Opening, copying or exporting SHALL require no model call, GitHub read or charge. Local fixes use plain steps. Coordinated multi-file changes ask for an OpenSpec proposal before edits.
+
+#### Scenario: A split
+
+- **WHEN** the fix separates several responsibilities
+- **THEN** name each destination, what moves, the callers and imports to update, and verification steps
+
+#### Scenario: A coordinated change
+
+- **WHEN** a move, cycle break or concept rename spans files
+- **THEN** produce an OpenSpec change prompt with scope and acceptance criteria in either format
+
+### Requirement: Rule and sweep remain individually usable
+
+One Naming and comments issue SHALL provide two independently copyable Fix Prompts in either format. Use `## Rule` and `## Sweep` as parser markers, in that order. Copy Rule copies instructions to change the written convention. Copy Sweep copies instructions to apply it within this module. The rule prompt targets the appropriate AGENTS.md or code-style skill in repository style. Keep the pair together in that order in exports and count one issue.
+
+#### Scenario: A cross-file rename
+
+- **WHEN** a sweep changes a public concept across several files
+- **THEN** retain the rule prompt and make the sweep an OpenSpec change prompt listing consumers
+
+### Requirement: A missing module guide includes a draft
+
+For a qualifying module missing AGENTS.md, the prepared Fix Prompt SHALL include a draft grounded in module notes and authorized Codebase Takeaways, citing actual files for ownership, entry points, applicable commands and rules. Never invent commands or create files automatically.
+
+#### Scenario: Incomplete notes
+
+- **WHEN** a command cannot be verified
+- **THEN** omit the unsupported command and retain the supported draft

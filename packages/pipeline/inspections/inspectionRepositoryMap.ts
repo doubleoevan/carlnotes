@@ -90,9 +90,9 @@ function resolveReference(path: string, specifier: string, paths: Set<string>): 
 		return
 	}
 	for (const suffix of extensions) {
-		const candidate = base + suffix
-		if (paths.has(candidate)) {
-			return candidate
+		const possibleImportPath = base + suffix
+		if (paths.has(possibleImportPath)) {
+			return possibleImportPath
 		}
 	}
 	return

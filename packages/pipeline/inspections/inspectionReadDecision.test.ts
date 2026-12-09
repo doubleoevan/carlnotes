@@ -71,7 +71,13 @@ test("shared types reach two edges, cycles terminate, and insufficient coverage 
 			previous: { ...previous, map: buildInspectionMap(before) },
 			current: buildInspectionMap(after),
 		})
-	expect(decide().paths).toEqual(["a.ts", "b.ts", "c.ts"])
+	const decision = decide()
+	expect(decision.paths).toEqual(["a.ts", "b.ts", "c.ts"])
+	expect(decision.remainingBytes).toBe(
+		Math.floor(decision.totalBytes / 10) -
+			Buffer.byteLength(after.get("b.ts") ?? "") -
+			Buffer.byteLength(after.get("c.ts") ?? ""),
+	)
 	before.delete("large")
 	after.delete("large")
 	expect(decide().reasons).toEqual(["coverage"])

@@ -57,24 +57,26 @@ export async function publishRepositoryTakeaways(
 	map: InspectionRepositoryMap,
 ): Promise<void> {
 	const scope = await loadJournalScope(handle, topicId)
-	if (scope?.inspectionKind !== "performance") {
+	if (!scope) {
 		return
 	}
 	await lockJournal(handle, scope.pool)
 	const current = await handle.select().from(facts).where(eq(facts.pool, scope.pool))
-	const candidates = new Map(toRepositoryTakeaways(map.files).map((fact) => [takeawayIdentity(fact), fact]))
+	const pendingTakeawaysByIdentity = new Map(
+		toRepositoryTakeaways(map.files, scope.inspectionKind).map((fact) => [takeawayIdentity(fact), fact]),
+	)
 	const stale: string[] = []
 	for (const prior of current) {
 		if (prior.status === "outdated") {
 			continue
 		}
 		if (prior.status === "rejected" || prior.sourceTopicId !== topicId) {
-			candidates.delete(prior.identity)
+			pendingTakeawaysByIdentity.delete(prior.identity)
 			continue
 		}
-		const match = candidates.get(prior.identity)
+		const match = pendingTakeawaysByIdentity.get(prior.identity)
 		if (match && match.digest === prior.evidence.digest && prior.sourceVisibility === scope.visibility) {
-			candidates.delete(prior.identity)
+			pendingTakeawaysByIdentity.delete(prior.identity)
 		} else {
 			stale.push(prior.id)
 		}
@@ -85,9 +87,9 @@ export async function publishRepositoryTakeaways(
 			.set({ status: "outdated", outdatedAt: new Date(), outdatedSha: commitSha, version: sql`${facts.version}+1` })
 			.where(inArray(facts.id, stale))
 	}
-	if (candidates.size) {
+	if (pendingTakeawaysByIdentity.size) {
 		await handle.insert(facts).values(
-			[...candidates].map(([identity, { tag, ...evidence }]) => ({
+			[...pendingTakeawaysByIdentity].map(([identity, { tag, ...evidence }]) => ({
 				sourceTopicId: topicId,
 				sourceVisibility: scope.visibility,
 				learnedSha: commitSha,
@@ -142,8 +144,8 @@ async function eligibleFacts(
 				inArray(facts.status, statuses),
 				eq(facts.sourceVisibility, scope.visibility),
 				inArray(facts.sourceTopicId, sources),
-				// Performance is the only enabled kind. Security claims are never inputs to these reads or scripts.
-				inArray(facts.tag, ["performance", "product", "upgrades"]),
+				// Security claims are never inputs to these reads or scripts.
+				inArray(facts.tag, ["performance", "product", "upgrades", "quality"]),
 			),
 		)
 		.orderBy(desc(facts.createdAt), desc(facts.id))
@@ -230,6 +232,7 @@ export async function scriptJournalBackground(
 const journalTagLabels = {
 	product: "Product",
 	performance: "Performance",
+	quality: "Quality",
 	upgrades: "Tech Stack",
 	security: "Security",
 } as const

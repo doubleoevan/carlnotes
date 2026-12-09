@@ -5,12 +5,14 @@
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { toInspectionSnapshotKey } from "@carlnotes/db/inspectionObjectKeys"
 import { attachmentExists, getAttachmentBytes, uploadAttachment } from "@carlnotes/db/store"
 import { runChildProcessRequest, toChildProcessEnvironment } from "@carlnotes/server/childProcessRequest"
 import { decryptPrivateBytes, encryptPrivateBytes } from "@carlnotes/server/privateBytes"
-import { INSPECTABLE_FILE_RULES_VERSION, toInspectableFiles } from "./inspectableFiles"
+import { INSPECTABLE_FILE_RULES_VERSION, isGuideCandidate, toInspectableFiles } from "./inspectableFiles"
 import { type ArchiveReadLimits, ArchiveTooLargeError, INSPECTION_ARCHIVE_LIMITS } from "./inspectionArchive"
+import { readInspectionRulebook } from "./inspectionRulebook"
 import { findWorkspaceMemberPaths, REPOSITORY_MODULE_MANIFEST_PATHS } from "./repositoryModules"
 import type { RepositoryName, RepositoryReader } from "./repositoryReader"
 
@@ -38,6 +40,7 @@ export type SnapshotArchiveReply =
 // null leaves as the whole repository
 export type InspectionSnapshotOptions = {
 	reader: RepositoryReader
+	inspectionKind?: InspectionKind
 	topicId: string
 	repository: RepositoryName & { githubRepositoryId: number; visibility: string }
 	commitSha: string
@@ -84,13 +87,19 @@ export async function readInspectionSnapshot(snapshotOptions: InspectionSnapshot
 }
 
 // the snapshot's object key
-function toSnapshotKey({ topicId, repository, commitSha, modulePaths }: InspectionSnapshotOptions): string {
+function toSnapshotKey({
+	topicId,
+	repository,
+	commitSha,
+	modulePaths,
+	inspectionKind,
+}: InspectionSnapshotOptions): string {
 	return toInspectionSnapshotKey({
 		githubRepositoryId: repository.githubRepositoryId,
 		repositoryVisibility: repository.visibility,
 		topicId,
 		commitSha,
-		modulePathsHash: toModulePathsHash(modulePaths),
+		modulePathsHash: toModulePathsHash(modulePaths, inspectionKind === "quality" ? 3 : undefined),
 	})
 }
 
@@ -101,6 +110,22 @@ async function writeInspectionSnapshot(snapshotOptions: InspectionSnapshotOption
 	const { reader, repository, commitSha } = snapshotOptions
 	const files = await readArchiveInChildProcess(await reader.readArchive(repository, commitSha), filePaths)
 
+	// Reject binary and invalid UTF-8 candidates before caching unfamiliar source languages.
+	if (snapshotOptions.inspectionKind === "quality") {
+		for (const [path, text] of files) {
+			if (text.includes("\0") || text.includes("\uFFFD")) {
+				files.delete(path)
+			}
+		}
+
+		// Only valid documents can contribute links to the cached rulebook.
+		const guides = new Set(readInspectionRulebook(files).map((entry) => entry.path))
+		for (const path of files.keys()) {
+			if (isGuideCandidate(path) && !guides.has(path) && !/(^|\/)readme\./i.test(path)) {
+				files.delete(path)
+			}
+		}
+	}
 	// pack the kept files in memory and store them encrypted
 	const snapshotBytes = await new Bun.Archive(Object.fromEntries(files), { compress: "gzip" }).bytes()
 	await uploadAttachment(toSnapshotKey(snapshotOptions), encryptPrivateBytes(snapshotBytes), "application/octet-stream")
@@ -115,17 +140,18 @@ export async function listSnapshotFilePaths({
 	repository,
 	commitSha,
 	modulePaths,
+	inspectionKind,
 }: Omit<InspectionSnapshotOptions, "topicId">): Promise<string[]> {
 	// the whole repository's inspectable files
 	const treeEntries = await reader.listTree(repository, commitSha)
 	if (modulePaths === null) {
-		return toInspectableFiles({ treeEntries, modulePaths }).files.map((file) => file.path)
+		return toInspectableFiles({ treeEntries, inspectionKind, modulePaths }).files.map((file) => file.path)
 	}
 
 	// the picked modules' files, each file in the one module it belongs to
 	const manifestTexts = await reader.readFiles(repository, commitSha, REPOSITORY_MODULE_MANIFEST_PATHS)
 	const memberPaths = findWorkspaceMemberPaths({ treeEntries, manifestTexts })
-	return toInspectableFiles({ treeEntries, modulePaths, memberPaths }).files.map((file) => file.path)
+	return toInspectableFiles({ treeEntries, inspectionKind, modulePaths, memberPaths }).files.map((file) => file.path)
 }
 
 // read the archive in a child process of its own, which gets the archive on its standard input and none of this

@@ -116,7 +116,7 @@ field over its limit SHALL be refused, and the model MAY correct it. A status no
 
 ### Requirement: Finding types are a closed list for each inspection kind
 
-Each inspection kind SHALL have a closed list of finding types. The `performance` kind SHALL have `nPlusOneQuery`,
+Quality SHALL use a closed type for each numbered check, with checks 17–23 sharing one module type. Reject cross-kind types. Each inspection kind SHALL have a closed list of finding types. The `performance` kind SHALL have `nPlusOneQuery`,
 `unboundedQuery`, `synchronousIoOnHotPath`, and `unboundedFanOut`. A report with any other finding type SHALL be
 refused, so a problem with no named mechanism is never stored.
 
@@ -1649,10 +1649,7 @@ in `mcp-server`.
 
 ### Requirement: The Inspection Findings read orders by status, then Carl's rank, then impact, then last seen
 
-The Inspection Findings read SHALL order the `open` and `reopened` findings together first, then `fixedUnverified`,
-`fixed`, and `dismissed`, each by Carl's severity rank with the ranked first, then impact from `high` to `low`, then
-last seen, newest first. It SHALL return every finding, ranked or not. The order SHALL hold across the pages, and the
-web list, the mobile list, and `read_inspection_findings` SHALL show it.
+The read SHALL return every finding across pages. Group `open` and `reopened` first, then `fixedUnverified`, `fixed` and `dismissed`. Within each group sort ranked findings first by severity rank, then by impact from high to low, then newest last-seen time first. Quality defaults to the full severity ranking for open and reopened issues. Web, mobile and `read_inspection_findings` SHALL agree.
 
 #### Scenario: Open and reopened findings come first
 
@@ -1692,11 +1689,7 @@ web list, the mobile list, and `read_inspection_findings` SHALL show it.
 
 ### Requirement: Carl ranks a Topic's open and reopened findings by severity after each Inspection
 
-After an Inspection writes its finding titles, Carl SHALL rank the Topic's `open` and `reopened` findings by severity:
-one schema-locked call on the kind's `inspection` model reads up to 400 of them, high impact and most recently seen
-first, and returns the 30 most severe ids. Code SHALL keep only ids it gave, once each, and SHALL replace the Topic's
-ranks in one transaction. A call with no result SHALL be reported, leave every finding unranked, and SHALL NOT fail the
-Inspection.
+After titles are saved, Quality SHALL rank all open and reopened issues by its evidence rubric. For Performance, one schema-locked `inspection` model call SHALL take up to 400 open and reopened findings, high impact and most recently seen first, and return the 30 most severe IDs. Keep each supplied ID at most once. Replace ranks in one transaction. Report an empty result and leave all findings unranked without failing the Inspection.
 
 #### Scenario: Carl ranks 30 of 137 open findings
 
@@ -2050,3 +2043,45 @@ The release SHALL record a pre-cut instrumented baseline and each isolated chang
 
 - **WHEN** the paired small-change fixture uses matched rates and fresh caches
 - **THEN** require incremental estimated model cost at most half of the comparable full read and report both values
+
+### Requirement: Quality verifies the whole mechanism
+
+The finder SHALL cover all seven subjects on full reads and reassess affected checks on incremental reads. A static check SHALL produce only an Inspection Finding candidate. Carl SHALL verify it before reporting an issue. Verify real pinned paths, line ranges, symbols, related sites and rule scope, then require accuracy confirmation. Never infer resolution or absence from incomplete evidence.
+
+#### Scenario: A missing guide
+
+- **WHEN** a complete selected tree lacks a required guide
+- **THEN** cite an existing module entry point and record the missing path only as the proposed target
+
+#### Scenario: A changed rule
+
+- **WHEN** an incremental change permits a previously reported pattern
+- **THEN** recheck the affected issues against the new rule even when their code did not change
+
+### Requirement: Module evidence forms one Naming and comments issue
+
+Quality SHALL use one Inspection Finding per repository module for Naming and comments. Require three distinct ordinary occurrences, two breaches of an explicit naming or documentation rule, or one confirmed contradiction or unexplained non-obvious choice. Store counts, affected locations, relevant rules and examples together. Recheck the aggregate before changing its status.
+
+#### Scenario: One module changes
+
+- **WHEN** one of nine missing required comments is fixed
+- **THEN** keep one issue for the remaining eight and update both prompts
+
+#### Scenario: Weak evidence
+
+- **WHEN** one vague local name has no demonstrated cost
+- **THEN** report nothing
+
+### Requirement: Carl ranks the entire Quality list
+
+Carl SHALL order open Quality and reopened issues by capped severity, number of affected modules, number of independently evidenced sites, reopened first and stable fingerprint. Use descending counts and ascending fingerprint. Persist a consistent order for the full set. Show the first 30 first, across pages. Keep status and subject filters on both apps. The Sort menu SHALL mark the current choice, Severe (`rank`) or Recent (`recent`).
+
+#### Scenario: Beyond the previous ranking window
+
+- **WHEN** the highest severity issue occurs after 400 lower ones
+- **THEN** rank it first and keep every issue reachable through filters and pagination
+
+#### Scenario: Stable ties
+
+- **WHEN** two issues have identical evidence counts, severity and status
+- **THEN** their fingerprints break the tie consistently across lists, chapters and exports

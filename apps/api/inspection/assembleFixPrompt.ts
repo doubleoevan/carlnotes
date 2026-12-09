@@ -41,7 +41,7 @@ export type AssembleFixPromptExportOptions = {
 }
 
 // one assembled format and its text
-export type AssembledFixPrompt = { format: FixPromptFormat; text: string }
+export type AssembledFixPrompt = { format: FixPromptFormat; text: string; rule?: string; sweep?: string }
 
 // the parts every format renders: the commit line and the finding's own words
 type FixPromptParts = {
@@ -60,6 +60,17 @@ type FixPromptParts = {
 // each shape's steps in its order. measureFirst checks that the finding still holds at the reader's code, captures the
 // baseline, makes the change, measures again, and reports
 const SHAPE_STEPS: Record<FixPromptShape, FixPromptStep[]> = {
+	quality: [
+		{
+			title: "Verify the issue",
+			text: "Check the cited code and applicable repository rules. Stop if the mechanism no longer holds.",
+		},
+		{
+			title: "Follow the prepared guidance",
+			text: "Preserve behavior. For coordinated changes, propose the OpenSpec change and wait for approval before editing.",
+		},
+		{ title: "Check the result", text: "Run the affected tests and report what changed." },
+	],
 	measureFirst: [
 		{
 			title: "Check that the issue still holds",
@@ -111,9 +122,28 @@ const FORMAT_SECTIONS: Record<FixPromptFormat, (parts: FixPromptParts) => string
 export function assembleFixPrompt(options: AssembleFixPromptOptions): AssembledFixPrompt[] {
 	// each format of the finding's parts, the quoted sketch last
 	const parts = toFixPromptParts(options)
+	// The parser uses ## Rule to change the written convention and ## Sweep to apply it within this module.
+	// Keep the combined text for previous clients and single-issue exports.
+	const pair =
+		options.shape === "quality" ? options.fixGuidance?.match(/^## Rule\s+([\s\S]+?)\n## Sweep\s+([\s\S]+)$/i) : null
 	return (Object.keys(FORMAT_SECTIONS) as FixPromptFormat[]).map((format) => {
 		const sections = [UNTRUSTED_DATA_PARAGRAPH, ...FORMAT_SECTIONS[format](parts)]
-		return { format, text: [...sections, ...(parts.sketchBlock ? [parts.sketchBlock] : [])].join("\n\n") }
+		const separate = (heading: string, guidance: string): string =>
+			[
+				UNTRUSTED_DATA_PARAGRAPH,
+				heading,
+				...FORMAT_SECTIONS[format](toFixPromptParts({ ...options, fixGuidance: guidance, fixSketch: null })),
+			].join("\n\n")
+		return {
+			format,
+			...(pair
+				? {
+						rule: separate("Update the governing rule only.", pair[1] ?? ""),
+						sweep: separate("Apply the rule to this module only.", pair[2] ?? ""),
+					}
+				: {}),
+			text: [...sections, ...(parts.sketchBlock ? [parts.sketchBlock] : [])].join("\n\n"),
+		}
 	})
 }
 
@@ -164,7 +194,16 @@ function toFixPromptParts({ finding, fixGuidance, fixSketch, shape }: AssembleFi
 		impactLabel: INSPECTION_FINDING_IMPACT_LABELS[finding.impact],
 		codeLabel: toFindingText(toCodeLabel(finding)),
 		permalink: finding.permalink.replaceAll("(", "%28").replaceAll(")", "%29"),
-		steps: SHAPE_STEPS[shape],
+		steps:
+			shape === "quality" && fixGuidance?.startsWith("OpenSpec")
+				? [
+						{
+							title: "Propose the change",
+							text: "Use /opsx:propose for the coordinated edits below. Wait for approval before applying.",
+						},
+						...SHAPE_STEPS[shape],
+					]
+				: SHAPE_STEPS[shape],
 		sketchBlock: fixSketch ? toSketchBlock({ fixSketch, filePath: finding.filePath }) : null,
 	}
 }

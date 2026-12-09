@@ -53,6 +53,7 @@ describe("toPlanCardLines", () => {
 			"Send AI chats to Carl to read for your topics",
 			"1 daily Brew",
 			"5 craft Brews a day",
+			"1 free monthly Quality inspection for a public repo",
 			"Short podcast for latest brew only",
 			"2 image regenerations a month",
 			"3 hot takes per podcast episode",
@@ -65,6 +66,7 @@ describe("toPlanCardLines", () => {
 			"Send emails to Carl to read for your topics",
 			"4 daily Brews",
 			"20 craft Brews a day",
+			"1 free monthly Quality inspection for a public repo",
 			"Full podcasts for every brew",
 			"15 image regenerations a month",
 			"5 hot takes per podcast episode",
@@ -77,6 +79,7 @@ describe("toPlanCardLines", () => {
 			"Send emails to Carl to read for your topics",
 			"6 daily Brews",
 			"30 craft Brews a day",
+			"1 free monthly Quality inspection for a public repo",
 			"Full podcasts for every brew",
 			"30 image regenerations a month",
 			"5 hot takes per podcast episode",
@@ -89,15 +92,16 @@ describe("toPlanCardLines", () => {
 		expect(raisedLabels).toEqual(["7 daily Brews", "40 craft Brews a day"])
 	})
 
-	it("leads with the frequency on Growth and Scale without changing readiness", () => {
+	it("shows the weekly Quality frequency on Growth and Scale and marks only future kinds as coming soon", () => {
 		for (const plan of ["enterpriseGrowth", "enterpriseScale"] as const) {
 			const lines = toPlanCardLines({ plan, isYearly: false })
-			expect(lines.slice(3, 6).map(({ label }) => label)).toEqual([
+			expect(lines.slice(3, 7).map(({ label }) => label)).toEqual([
 				"Weekly performance inspections",
 				plan === "enterpriseGrowth"
 					? "Weekly security inspections (soon)"
 					: "On every push to the default branch · security inspections (soon)",
 				"Weekly tech stack inspections (soon)",
+				"Weekly quality inspections",
 			])
 		}
 	})
@@ -111,6 +115,7 @@ describe("toPlanCardLines", () => {
 				{ label: "Monthly performance inspections" },
 				{ label: "Monthly security inspections (soon)" },
 				{ label: "Weekly tech stack inspections (soon)" },
+				{ label: "Monthly quality inspections" },
 				{ label: "Carl learns your codebase over time" },
 				{ label: "Use your own Anthropic, OpenAI, Bedrock or Vertex key" },
 			])

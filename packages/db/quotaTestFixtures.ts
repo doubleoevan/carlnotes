@@ -28,7 +28,7 @@ export async function withSpendQueryRows<Result>(
 	// return one table's spend sum for a sum, and the access row for anything else
 	stubConnectionPool(({ text: queryText }) => {
 		if (queryText.includes("sum(")) {
-			return toSpendSumRows(queryText, spendDollarsByFromClause)
+			return toSpendSumRows(queryText.split(" where ")[0] ?? queryText, spendDollarsByFromClause)
 		}
 		return [spendQueryRows.accessRow]
 	})

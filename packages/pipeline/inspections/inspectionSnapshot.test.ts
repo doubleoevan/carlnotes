@@ -13,6 +13,7 @@ import {
 	toFixtureTreeHash,
 } from "./fixtureRepositoryReader"
 import { toInspectableFiles } from "./inspectableFiles"
+import { readInspectionRulebook } from "./inspectionRulebook"
 import {
 	type InspectionSnapshotOptions,
 	readInspectionSnapshot,
@@ -31,6 +32,8 @@ const TREE_FILES = {
 	"install.js": 'require("fs").writeFileSync("installed.txt", "ran")\n',
 	"bun.lock": "{}\n",
 	"README.md": "# Orders API\n",
+	"AGENTS.md": "Invalid guide\0 [style](docs/style.md)",
+	"docs/style.md": "Only the invalid guide links here.",
 	"packages/orders/package.json": '{ "name": "orders", "scripts": { "preinstall": "node ../../install.js" } }',
 	"packages/orders/src/orders.ts": "export function listOrders() {}\n",
 	"packages/orders/dist/orders.js": "export function listOrders(){}\n",
@@ -209,3 +212,14 @@ async function toSnapshotOptions(
 	const commitSha = await reader.readDefaultBranchCommit({ ...REPOSITORY, defaultBranch: "main" })
 	return { reader, topicId, repository: { ...REPOSITORY, visibility }, commitSha, modulePaths }
 }
+
+test("fresh and cached Quality reads omit invalid guides and their links", async () => {
+	const options = { ...(await toSnapshotOptions(null)), inspectionKind: "quality" as const }
+	const first = await readInspectionSnapshot(options)
+	const cached = await readInspectionSnapshot(options)
+	for (const files of [first, cached]) {
+		expect(files.has("AGENTS.md")).toBe(false)
+		expect(files.has("docs/style.md")).toBe(false)
+		expect(readInspectionRulebook(files)).toEqual([])
+	}
+})

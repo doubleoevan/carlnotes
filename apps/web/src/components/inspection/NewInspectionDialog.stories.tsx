@@ -1,4 +1,3 @@
-import { readInstalledRepositories } from "@carlnotes/client/inspectionClient"
 import { fetchLeaderTeams } from "@carlnotes/client/teamClient"
 import {
 	NEW_INSPECTION_STORY_REQUESTS,
@@ -28,7 +27,6 @@ const meta = {
 	// the user's topic feed, with no connected repositories or teams the user leads
 	beforeEach: () => {
 		mockUserTopicFeed()
-		mocked(readInstalledRepositories).mockResolvedValue([])
 		mocked(fetchLeaderTeams).mockResolvedValue([])
 	},
 } satisfies Meta<typeof NewInspectionDialog>
@@ -38,10 +36,13 @@ export const Empty: Story = {}
 
 // A connected repository gets a visible focus ring even when the browser hides keyboard focus cues.
 export const ConnectedRepositories: Story = {
-	beforeEach: () => {
-		mocked(readInstalledRepositories).mockResolvedValue([
-			{ id: "76729fe7-cd67-4267-b09e-354388cde931", fullName: "roastery-labs/bean-market", isPrivate: false },
-		])
+	args: {
+		requests: {
+			...NEW_INSPECTION_STORY_REQUESTS,
+			readInstalledRepositories: async () => [
+				{ id: "76729fe7-cd67-4267-b09e-354388cde931", fullName: "roastery-labs/bean-market", isPrivate: false },
+			],
+		},
 	},
 	play: async ({ canvasElement }) => {
 		// Check the default focus without opening the picker or the phone keyboard.
@@ -57,6 +58,8 @@ export const ConnectedRepositories: Story = {
 	},
 }
 
+export const QualityPublic: Story = { args: { initialState: NEW_INSPECTION_STORY_STATES.qualityPublic } }
+export const QualityConversion: Story = { args: { initialState: NEW_INSPECTION_STORY_STATES.qualityConversion } }
 export const OverSizeLimit: Story = { args: { initialState: NEW_INSPECTION_STORY_STATES.overSizeLimit } }
 export const ModulesPicked: Story = { args: { initialState: NEW_INSPECTION_STORY_STATES.modulesPicked } }
 export const Paused: Story = { args: { initialState: NEW_INSPECTION_STORY_STATES.paused } }

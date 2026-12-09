@@ -1,13 +1,28 @@
+import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { InspectionSubject } from "@carlnotes/contracts/inspections"
 import type { InspectionRepositoryMap } from "./inspectionRepositoryMap"
 
-type Lead = {
+// A static check identifies evidence for the shared finder to verify before it reports an Inspection Finding.
+export type InspectionFindingCandidate<Kind extends InspectionKind = InspectionKind> = {
 	subject: InspectionSubject
-	rule: "loopQuery" | "blockingRequest" | "unboundedRead"
 	path: string
 	line: number
-	entry: string
-}
+} & {
+	performance: { checkName: "loopQuery" | "blockingRequest" | "unboundedRead"; entry: string }
+	quality: {
+		checkName:
+			| "fileStructure"
+			| "functionStructure"
+			| "noStaticCallers"
+			| "possibleImportCycle"
+			| "declaredDependency"
+			| "matchingTokenSequence"
+		checkObservation: string
+		matchingFilePath?: string
+		matchingStartLine?: number
+	}
+}[Kind]
+
 const blocking =
 	/\b(?:readFileSync|writeFileSync|execSync|spawnSync|statSync|readdirSync|openSync|requests\.(?:get|post))\s*\(/
 const query = /\.(?:query|execute|select|findMany|findUnique|findAll|fetchall|all)\s*\(/
@@ -35,15 +50,20 @@ function requestRoots(map: InspectionRepositoryMap): Map<string, string> {
 	return roots
 }
 
-// Suggest candidates only. Neither severity nor a finding can originate in this pass.
-function candidates(lines: string[], index: number, path: string, entry?: string): Lead[] {
+// Static checks identify code to verify. The finder decides whether to report it and assigns severity.
+function findInspectionFindingCandidatesForLine(
+	lines: string[],
+	index: number,
+	path: string,
+	entry?: string,
+): InspectionFindingCandidate<"performance">[] {
 	const statement = lines[index] ?? ""
 	const location = { path, line: index + 1, entry: entry ?? path }
 	if (/^\s*(?:\/\/|#|\*)/.test(statement)) {
 		return []
 	}
 	if (entry && blocking.test(statement)) {
-		return [{ ...location, rule: "blockingRequest", subject: "hotPathIo" }]
+		return [{ ...location, checkName: "blockingRequest", subject: "hotPathIo" }]
 	}
 	if (!query.test(statement)) {
 		return []
@@ -53,7 +73,7 @@ function candidates(lines: string[], index: number, path: string, entry?: string
 		return []
 	}
 	if (loop.test(before.split(";").at(-1) ?? "")) {
-		return [{ ...location, rule: "loopQuery", subject: "databaseQueries" }]
+		return [{ ...location, checkName: "loopQuery", subject: "databaseQueries" }]
 	}
 	const chain =
 		lines
@@ -61,27 +81,32 @@ function candidates(lines: string[], index: number, path: string, entry?: string
 			.join("\n")
 			.split(";")[0] ?? ""
 	if (collection.test(statement) && !bound.test(chain)) {
-		return [{ ...location, rule: "unboundedRead", subject: "databaseQueries" }]
+		return [{ ...location, checkName: "unboundedRead", subject: "databaseQueries" }]
 	}
 	return []
 }
 
-/** Stable, bounded leads for one subject. The prompt must confirm each against the snapshot. */
-export function inspectionLeads(
+/** Bound the possible findings for each Performance subject. The prompt must confirm each against the snapshot. */
+export function runPerformanceStaticChecks(
 	files: Map<string, string>,
 	map: InspectionRepositoryMap,
-): Map<InspectionSubject, Lead[]> {
+): Map<InspectionSubject, InspectionFindingCandidate<"performance">[]> {
 	const roots = requestRoots(map)
-	const bySubject = new Map<InspectionSubject, Lead[]>()
+	const bySubject = new Map<InspectionSubject, InspectionFindingCandidate<"performance">[]>()
 	for (const { path } of map.files) {
 		const lines = files.get(path)?.split("\n") ?? []
 		for (let index = 0; index < lines.length; index++) {
-			for (const lead of candidates(lines, index, path, roots.get(path))) {
-				const group = bySubject.get(lead.subject) ?? []
-				if (group.length < 100) {
-					group.push(lead)
+			for (const inspectionFindingCandidate of findInspectionFindingCandidatesForLine(
+				lines,
+				index,
+				path,
+				roots.get(path),
+			)) {
+				const inspectionFindingCandidates = bySubject.get(inspectionFindingCandidate.subject) ?? []
+				if (inspectionFindingCandidates.length < 100) {
+					inspectionFindingCandidates.push(inspectionFindingCandidate)
 				}
-				bySubject.set(lead.subject, group)
+				bySubject.set(inspectionFindingCandidate.subject, inspectionFindingCandidates)
 			}
 		}
 	}

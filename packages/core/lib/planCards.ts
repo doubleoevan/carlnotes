@@ -1,10 +1,11 @@
 // the plan cards' rules: which plan the user is on, which badge displays on the plans page cards, the line under the
 // plans page heading, each plan's card lines, and the monthly scan estimate
 
-import { inspectionKinds, isPaidPlan } from "@carlnotes/contracts/enums"
+import { isPaidPlan } from "@carlnotes/contracts/enums"
+import { INSPECTION_KIND_NAMES } from "@carlnotes/contracts/inspectionKinds"
 import {
 	type BillingInterval,
-	INSPECTION_CADENCE,
+	INSPECTION_FREQUENCY,
 	isEnterprisePlan,
 	PLANS,
 	type Plan,
@@ -63,32 +64,43 @@ const PODCAST_QUOTA_LABELS = {
 } as const
 
 // Planned kinds remain visible without offering unimplemented inspection actions.
-const inspectionNames = { performance: "performance", security: "security", upgrades: "tech stack" } as const
-const cadenceLabels = { monthly: "monthly", weekly: "weekly", push: "on every push to the default branch" } as const
-export const plannedInspectionKinds: PlannedInspectionKind[] = ["performance", "security", "upgrades"]
+const inspectionNames = {
+	...INSPECTION_KIND_NAMES,
+	security: "Security",
+	upgrades: "Tech Stack",
+} as const
+const inspectionFrequencyLabels = {
+	monthly: "monthly",
+	weekly: "weekly",
+	push: "on every push to the default branch",
+} as const
+export const plannedInspectionKinds: PlannedInspectionKind[] = ["performance", "security", "upgrades", "quality"]
 
 // Share the schedule with Feature windows without parsing the card's display text.
-export function toInspectionFrequencyLabel(plan: Plan, kind: PlannedInspectionKind): string {
+export function toInspectionFrequencyLabel(plan: Plan, inspectionKind: PlannedInspectionKind): string {
 	if (!isEnterprisePlan(plan)) {
-		return "—"
+		return inspectionKind === "quality" ? "1 public repo monthly" : "—"
 	}
-	return cadenceLabels[INSPECTION_CADENCE[plan][kind]] + inspectionAvailabilitySuffix(kind)
+	return (
+		inspectionFrequencyLabels[INSPECTION_FREQUENCY[plan][inspectionKind]] + inspectionAvailabilitySuffix(inspectionKind)
+	)
 }
 
-function inspectionAvailabilitySuffix(kind: PlannedInspectionKind): string {
-	return inspectionKinds.some((enabled) => enabled === kind) ? "" : " (soon)"
+function inspectionAvailabilitySuffix(inspectionKind: PlannedInspectionKind): string {
+	// Pausing new runs does not change which inspection kinds have shipped.
+	return Object.hasOwn(INSPECTION_KIND_NAMES, inspectionKind) ? "" : " (soon)"
 }
 
-function toInspectionPlanLine(plan: Plan, kind: PlannedInspectionKind): string {
+function toInspectionPlanLine(plan: Plan, inspectionKind: PlannedInspectionKind): string {
 	if (!isEnterprisePlan(plan)) {
 		return ""
 	}
 
 	// Put the schedule first, including Scale's default-branch push trigger.
-	const cadence = INSPECTION_CADENCE[plan][kind]
-	const label = cadenceLabels[cadence]
-	const frequency = label.charAt(0).toUpperCase() + label.slice(1) + (cadence === "push" ? " ·" : "")
-	return `${frequency} ${inspectionNames[kind]} inspections${inspectionAvailabilitySuffix(kind)}`
+	const frequency = INSPECTION_FREQUENCY[plan][inspectionKind]
+	const label = inspectionFrequencyLabels[frequency]
+	const frequencyLabel = label.charAt(0).toUpperCase() + label.slice(1) + (frequency === "push" ? " ·" : "")
+	return `${frequencyLabel} ${inspectionNames[inspectionKind].toLowerCase()} inspections${inspectionAvailabilitySuffix(inspectionKind)}`
 }
 
 function toInspectionPlanLines({ plan }: PlanCardLineOptions): PlanCardLine[] {
@@ -97,7 +109,7 @@ function toInspectionPlanLines({ plan }: PlanCardLineOptions): PlanCardLine[] {
 		{ label: "Health Code Inspections" },
 		toMonthlyBudgetLine(plan),
 		{ label: count === 1 ? "1 repo, public or private" : `Up to ${count} repos, public or private` },
-		...plannedInspectionKinds.map((kind) => ({ label: toInspectionPlanLine(plan, kind) })),
+		...plannedInspectionKinds.map((inspectionKind) => ({ label: toInspectionPlanLine(plan, inspectionKind) })),
 		{ label: "Carl learns your codebase over time" },
 		{ label: "Use your own Anthropic, OpenAI, Bedrock or Vertex key" },
 	]
@@ -143,6 +155,7 @@ function toBrewPlanCardLines({ plan, isYearly, freeTopicLimit }: PlanCardLineOpt
 			label: `${dailyScanLimit} craft ${toBrewsWord(dailyScanLimit)} a day`,
 			isRaised: isYearly && config.dailyScanLimit.yearly > config.dailyScanLimit.monthly,
 		},
+		{ label: "1 free monthly Quality inspection for a public repo" },
 		{ label: PODCAST_QUOTA_LABELS[isPaid ? "full" : "short"] },
 		{ label: `${config.imageRegenerationLimit} image regenerations a month` },
 		{ label: `${isPaid ? SHARED_COMMENT_SLOTS.full : SHARED_COMMENT_SLOTS.short} hot takes per podcast episode` },

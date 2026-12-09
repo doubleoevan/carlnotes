@@ -1,5 +1,6 @@
+import { isInspectionEnabled } from "@carlnotes/contracts/enums"
 import { isInspectionPushDue } from "@carlnotes/contracts/inspectionPush"
-import { inspectionCadence, isEnterprisePlan } from "@carlnotes/contracts/plans"
+import { inspectionFrequency, isEnterprisePlan } from "@carlnotes/contracts/plans"
 import { authorizedRepositoryColumns, pinnedModulePaths } from "@carlnotes/db/inspectionMetadata"
 import { users } from "@carlnotes/db/schema/users"
 import { inspectionRepositoryReader } from "@carlnotes/pipeline/inspections/installedRepositoryReader"
@@ -47,6 +48,7 @@ export type ScheduledInspectionSummary = {
 // the Inspection Repository's columns the schedule reads
 type ScheduledInspectionRepositoryColumns = Pick<
 	typeof inspectionRepositories.$inferSelect,
+	| "usesFreePublicInspectionAllowance"
 	| "topicId"
 	| "ownerId"
 	| "inspectionKind"
@@ -129,6 +131,7 @@ async function loadScheduledInspectionRepositories(now: Date): Promise<Scheduled
 			topicId: inspectionRepositories.topicId,
 			ownerId: inspectionRepositories.ownerId,
 			inspectionKind: inspectionRepositories.inspectionKind,
+			usesFreePublicInspectionAllowance: inspectionRepositories.usesFreePublicInspectionAllowance,
 			githubRepositoryId: inspectionRepositories.githubRepositoryId,
 			modulePaths: authorizedRepositoryColumns.modulePaths,
 			inspectedCommitSha: inspectionRepositories.inspectedCommitSha,
@@ -154,9 +157,10 @@ async function loadScheduledInspectionRepositories(now: Date): Promise<Scheduled
 		.map((row) => ({
 			...row,
 			isPush:
+				!row.usesFreePublicInspectionAllowance &&
 				!!row.plan &&
 				isEnterprisePlan(row.plan) &&
-				inspectionCadence(row.plan, row.inspectionKind, !!row.githubGrantId) === "push",
+				inspectionFrequency(row.plan, row.inspectionKind, !!row.githubGrantId) === "push",
 		}))
 		.filter((row) => !row.isPush || isInspectionPushDue(row, now))
 	if (candidates.length === 0) {
@@ -223,6 +227,7 @@ async function loadScheduledInspectionRepositories(now: Date): Promise<Scheduled
 		.filter(
 			({
 				plan,
+				usesFreePublicInspectionAllowance,
 				isPush,
 				firstPushAt,
 				latestPushAt,
@@ -243,7 +248,7 @@ async function loadScheduledInspectionRepositories(now: Date): Promise<Scheduled
 				const schedule = { scheduledTime, scheduledDayOfWeek, scheduledWeekOfMonth }
 				const isDue =
 					toNextScheduledInspectionAt({
-						plan,
+						plan: usesFreePublicInspectionAllowance ? undefined : plan,
 						hasInstallation: !!githubGrantId,
 						inspectionKind,
 						schedule,
@@ -252,7 +257,7 @@ async function loadScheduledInspectionRepositories(now: Date): Promise<Scheduled
 				return (
 					isDue &&
 					!hasMonthlyScheduledInspection({
-						plan,
+						plan: usesFreePublicInspectionAllowance ? undefined : plan,
 						hasInstallation: !!githubGrantId,
 						inspectionKind,
 						schedule,
@@ -276,9 +281,15 @@ async function startScheduledInspection({
 	now: Date
 	reader: RepositoryReader
 }): Promise<ScheduledInspectionOutcome> {
+	if (inspectionRepository.inspectionKind === "quality" && !isInspectionEnabled("quality")) {
+		return "notRead"
+	}
 	// an owner off the plan, and a repository read in the last day, read nothing
 	const { topicId, ownerId, githubRepositoryId, commitCheckedAt } = inspectionRepository
-	if (!(await hasInspectionPlan(ownerId, "execution", githubRepositoryId))) {
+	if (
+		!inspectionRepository.usesFreePublicInspectionAllowance &&
+		!(await hasInspectionPlan(ownerId, "execution", githubRepositoryId, inspectionRepository.inspectionKind))
+	) {
 		return "notRead"
 	}
 	if (!inspectionRepository.isPush && commitCheckedAt && now.getTime() - commitCheckedAt.getTime() < DAY_MS) {

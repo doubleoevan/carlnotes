@@ -9,7 +9,7 @@ what is inspected, start each Inspection at one pinned commit on its schedule, a
 ### Requirement: An inspection Topic is created from a public GitHub repository url and an inspection kind
 
 This requirement and its scenarios apply to the public URL path. A user who passes `inspection:create` SHALL create an inspection Topic from a repository url and an inspection kind
-from `inspectionKinds`, which holds `performance`. The create SHALL write the Topic with its `inspection_kind`, its
+from `inspectionKinds`, which includes `performance` and `quality`. The create SHALL write the Topic with its `inspection_kind`, its
 Inspection Repository, and its first Inspection together, or nothing. A visitor's create SHALL be refused with a 401.
 
 #### Scenario: A user on the Enterprise plan creates a Performance inspection
@@ -106,12 +106,12 @@ new inspection dialog and `create_inspection` SHALL call the same preview.
 ### Requirement: inspection:create is asked with no repository known
 
 The new inspection dialog's opening, the preview, and the create SHALL each ask `inspection:create`, which
-`authorization` rules, with no repository. The repositories a user already inspects SHALL NOT change its result. A
+`authorization` rules, with the requested entitlement and no repository. The repositories a user already inspects SHALL NOT change its result. A
 user who fails it SHALL be refused as a plan without inspections, and no request SHALL be sent to GitHub for them.
 
 #### Scenario: A user on the Premium plan is refused
 
-- **GIVEN** a user on the Premium plan, who fails `inspection:create`
+- **GIVEN** a user on the Premium plan, who requests paid Performance and fails `inspection:create`
 - **WHEN** they send a preview or a create
 - **THEN** it is refused as a plan without inspections, and no request is sent to GitHub
 
@@ -121,12 +121,9 @@ user who fails it SHALL be refused as a plan without inspections, and no request
 - **WHEN** they open the new inspection dialog
 - **THEN** `inspection:create` is asked with no repository and passes, and the dialog shows its url field
 
-### Requirement: The repository limit is a refusal of its own once the repository is known
+### Requirement: Paid inspection creation checks the repository limit after lookup
 
-The repositories a user inspects SHALL be the distinct GitHub repository ids across the inspection Topics they own now,
-and one repository under several inspection kinds SHALL count once. Once the repository is known, the preview and the
-create SHALL refuse a non-admin as over the repository limit if those Topics already name `repositoryLimit` distinct
-repositories and none of them is this one. An admin SHALL NOT be refused for the repository limit.
+Preview and creation SHALL count distinct GitHub repository IDs across the owner’s current paid inspection Topics. Multiple kinds on one repository count once. Exclude free public allowance Topics from the limit and active paid repository choices. After lookup, refuse a non-admin at `repositoryLimit` only for a repository outside that set. Admins are exempt.
 
 #### Scenario: A second repository is refused
 
@@ -194,9 +191,9 @@ inspect the same repository.
 - **WHEN** another user on the Enterprise plan creates a Performance inspection Topic for `acme/shop`
 - **THEN** the create passes
 
-### Requirement: An inspection Topic counts against the topic limit
+### Requirement: A paid inspection Topic counts against the Topic limit
 
-An inspection Topic SHALL count against its owner's `topicLimit` like any Topic, and a create by an owner at their
+A paid inspection Topic SHALL count against its owner's `topicLimit` like any Topic, and a create by an owner at their
 topic limit SHALL be refused as any Topic's create is.
 
 #### Scenario: An owner at the topic limit is refused
@@ -363,9 +360,9 @@ An inspection Topic for a public repository SHALL start private. Its owner may c
 - **WHEN** the owner sets its visibility to public
 - **THEN** the change is refused while that pause lasts, where any other Topic's owner may change the visibility
 
-### Requirement: A user who leaves the Enterprise plan keeps reading and starts nothing
+### Requirement: Leaving Enterprise stops paid inspections and preserves read access
 
-If the owner leaves the Enterprise plan, their inspection Topics SHALL stay, and their podcast episodes, Inspection
+If the owner leaves the Enterprise plan, their paid inspection Topics SHALL stay, and their podcast episodes, Inspection
 Findings, and Fix Prompts SHALL stay readable as before. No scheduled Inspection SHALL start for them, and a manual
 start SHALL be refused as a plan without inspections. Nothing SHALL be deleted.
 
@@ -483,7 +480,7 @@ SHALL clone nothing. A repository's files SHALL be read as bytes alone.
 
 ### Requirement: A file is inspectable by its module, its size, and its extension
 
-A file SHALL be inspectable only if it belongs to a picked repository module or the Inspection Repository has no module
+Quality also admits its scoped rulebook and other text source languages under the same byte limit. A file SHALL be inspectable only if it belongs to a picked repository module or the Inspection Repository has no module
 paths, it is at most 200,000 bytes, and its extension is on a fixed list of source, config, and schema extensions or
 it is a `README` at the root or at a repository module's root.
 
@@ -547,9 +544,9 @@ file's content.
 - **WHEN** the inspectable files are listed
 - **THEN** the file is inspectable, because its path matches no generated rule
 
-### Requirement: Test files are not inspectable
+### Requirement: Quality reads selected tests for duplicated fixtures and setup
 
-A file SHALL NOT be inspectable if it is under a `test`, `tests`, or `__tests__` folder or its name holds `.test.` or
+For Quality only, admit selected tests for fixture and setup duplication. The following exclusions apply to other kinds. A file SHALL NOT be inspectable if it is under a `test`, `tests`, or `__tests__` folder or its name holds `.test.` or
 `.spec.`, because a slow test is not an Inspection Finding.
 
 #### Scenario: A test beside its source
@@ -993,7 +990,7 @@ snapshot. A Fix Prompt SHALL read no snapshot.
 
 ### Requirement: A snapshot's key holds the module paths and the version of the inspectable rules
 
-The last segment of a snapshot's key SHALL be a hash of the module paths and of the one version constant of the
+The key SHALL also distinguish the kind’s file policy. The last segment of a snapshot's key SHALL be a hash of the module paths and of the one version constant of the
 inspectable rules. A change to an inspectable rule SHALL raise that constant, so a later Inspection at an unchanged
 commit writes a new snapshot and reuses none that holds the old rules' files.
 
@@ -1168,7 +1165,7 @@ recording pause or topic video pause, or an empty speech model, SHALL be refused
 
 ### Requirement: A Performance inspection is scheduled on a chosen weekday of a UTC month
 
-A Topic with a monthly plan cadence for its inspection kind SHALL be scheduled at its
+A Topic whose plan sets a monthly frequency for its inspection kind SHALL be scheduled at its
 `scheduledTime` in UTC on the first, second, third, or last `scheduledDayOfWeek` of a UTC month, as its Topic
 Repository's `scheduledWeekOfMonth` names, the first such moment after its last Inspection started, in a month with no
 scheduled Inspection yet. A new one SHALL default to the first Monday at 09:00. Its `frequency` SHALL NOT be read.
@@ -1205,10 +1202,10 @@ scheduled Inspection yet. A new one SHALL default to the first Monday at 09:00. 
 
 ### Requirement: A Topic of a monthly inspection kind has one scheduled Inspection in a UTC month
 
-A Topic with a monthly plan cadence SHALL never be
+A Topic with a monthly inspection frequency SHALL never be
 scheduled for a second scheduled Inspection in one UTC month. The rule SHALL count a scheduled Inspection of that month
 that succeeded or is under way. It SHALL NOT count a failed one, and it SHALL NOT count a `creation` or a manual
-Inspection. Weekly cadence follows its UTC weekday independently.
+Inspection. Weekly inspections follow their UTC weekday independently.
 
 #### Scenario: Never twice in a UTC month
 
@@ -1231,7 +1228,7 @@ Inspection. Weekly cadence follows its UTC weekday independently.
 
 #### Scenario: A kind with a shorter frequency
 
-- **WHEN** the plan gives an inspection kind weekly cadence
+- **WHEN** the plan sets a weekly frequency for an inspection kind
 - **THEN** the month rule does not hold its Topics back, and each is scheduled on its chosen UTC weekday
 
 ### Requirement: A scheduled Inspection is skipped while the commit has not moved
@@ -1334,9 +1331,9 @@ next scheduled moment after the retry started.
 - **WHEN** the sweep reaches the Topic on March 3
 - **THEN** it starts nothing, and the Topic is next scheduled on Monday April 5, 2027
 
-### Requirement: A manual or creation start is checked for a spent budget, then the cutoff, then the start gate
+### Requirement: Paid manual and creation starts check the budget, cutoff and start gate in order
 
-A manual or `creation` start SHALL be checked for a spent budget first, then the `manualInspections` cutoff, which
+A paid manual or `creation` start SHALL be checked for a spent budget first, then the `manualInspections` cutoff, which
 `monthly-budget-cutoffs` rules, then the start gate. The first check that fails SHALL name the refusal, and each refusal
 SHALL be a 402, as a paused manual Scan's is. A scheduled start SHALL ask the start gate alone.
 
@@ -1498,9 +1495,9 @@ SHALL NOT be added to the new row's cost.
 - **THEN** the retry's row records 400 cents for the pass, and the failed row keeps its 2300
 - **AND** the pass's Budget counted 2700 cents spent
 
-### Requirement: An Inspection bills the Topic's owner, whoever started it
+### Requirement: A paid Inspection bills the Topic's owner, whoever started it
 
-Every Inspection SHALL bill the Topic's owner, whoever started it: a `creation`, a scheduled, and a manual one alike. A
+Every paid Inspection SHALL bill the Topic's owner, whoever started it: a `creation`, a scheduled, and a manual one alike. A
 manual Scan bills whoever started it, and a manual Inspection SHALL NOT, because `inspection:start` needs the owner's
 plan and a member on the free plan has a 200 cent budget. The spent budget check, the cutoff, the start gate, and the
 reservation SHALL all read the owner's budget.
@@ -2032,11 +2029,7 @@ In the empty url field, Right Arrow on the web and a swipe right in the app SHAL
 
 ### Requirement: The new inspection dialog shows the inspection estimate, and nothing is charged until the user confirms
 
-Before the create, the dialog SHALL show the inspection estimate of what is picked that the preview returned, as "About
-$24.30", or "Minimum $5.00" at the minimum estimate, under the workspaces table with the picked size at the right, in
-both apps. Nothing
-SHALL be charged or reserved, and no Inspection SHALL start, until the user confirms the create in the dialog that shows
-that estimate. Opening, previewing, picking, and closing the dialog SHALL charge, reserve, and start nothing.
+Both apps SHALL show the preview estimate below the workspaces table with the selected size at right. Show Free and the monthly schedule for free public Quality. For paid work show “About $24.30” or “Minimum $5.00” at the minimum. Opening, previewing, selecting and closing SHALL incur no charge or reservation and start no Inspection. Only confirmation in the dialog showing that estimate may start work or reserve or charge funds.
 
 #### Scenario: The estimate shows before the create
 
@@ -2090,40 +2083,40 @@ as it changes.
 - **WHEN** its editor switches on `apps/api` alone, 3,000,000 bytes, in the edit form
 - **THEN** the form shows "About $80.00", twice the default for that size, which the start gate reads too
 
-### Requirement: The new inspection dialog sends the Performance kind, and its kind dropdown offers no other
+### Requirement: The dialog offers enabled inspection kinds
 
-The dialog SHALL open with the line "Carl audits the [kind] for your GitHub repository.", whose kind is a dropdown
-that shows "Performance" and lists "Security (soon)" and "Upgrades (soon)", which can't be picked. The dialog SHALL
-send the inspection kind `performance` while `inspectionKinds` holds one value.
+The dialog SHALL offer eligible enabled kinds, including Quality. Preview and create SHALL carry the same selected kind and entitlement. Changing either invalidates the estimate. When Quality is disabled, the dialog offers Performance to eligible accounts.
 
 #### Scenario: One inspection kind
 
-- **GIVEN** `inspectionKinds` that holds `performance` alone
+- **GIVEN** Quality is disabled and the account can start a paid Performance inspection
 - **WHEN** a user creates an inspection Topic from the dialog
-- **THEN** the kind dropdown shows "Performance", and its preview and its create name the inspection kind
+- **THEN** the dropdown offers "Performance" and shows "Quality" disabled without a suffix. The preview and creation name the inspection kind
   `performance`
 
 #### Scenario: The kinds to come can't be picked
 
 - **WHEN** the user opens the kind dropdown
-- **THEN** it lists "Performance", "Security (soon)", and "Upgrades (soon)", and the last two can't be picked
+- **THEN** Security and Tech Stack stay disabled until each ships
 
-### Requirement: The Inspection choice leads a user without inspections to the plans page
+#### Scenario: Free public choice
 
-On the web the New Topic dialog's "Inspection" choice SHALL show to every user and SHALL lead one who does not
-pass `inspection:create` to the plans page with the toast "Inspections come with the Enterprise plan." In the app the
-choice SHALL show only to a user who passes `inspection:create`.
+- **WHEN** a signed-in user selects free Quality
+- **THEN** both requests carry quality and use the public URL path
+
+### Requirement: The Inspection choice follows account eligibility
+
+Both apps SHALL offer Inspection to signed-in users eligible for public Quality. Restrict paid and installed choices to authorized accounts. Keep checkout out of iOS and Android.
 
 #### Scenario: A user on the Premium plan on the web
 
-- **WHEN** a user on the Premium plan picks "Inspection" on the web
-- **THEN** the plans page opens with the toast "Inspections come with the Enterprise plan.", and no
-  `NewInspectionDialog` opens
+- **WHEN** a Premium user selects Inspection
+- **THEN** the public Quality dialog opens without checkout
 
 #### Scenario: A user on the Premium plan in the app
 
-- **WHEN** a user on the Premium plan opens the New Topic dialog in the app
-- **THEN** it shows no "Inspection" choice
+- **WHEN** a Premium user opens New Topic
+- **THEN** Inspection opens the same eligible choices without a purchase path
 
 ### Requirement: The Inspection choice picked from a team page presets that Team
 
@@ -2221,9 +2214,9 @@ A valid grant SHALL permit an unarchived private repository through the same pre
 - **WHEN** a formerly public repository becomes private
 - **THEN** stop URL access, purge derivatives and require an authorized connection before resuming privately
 
-### Requirement: Plan and kind determine cadence
+### Requirement: Plan and kind determine frequency
 
-The system SHALL resolve cadence from the plan and kind for previews, scheduled checks, estimates and push eligibility. Unbuilt kinds SHALL never start. A push kind on a public URL without an installation SHALL use weekly scheduling.
+Free public Quality and future free Tech Stack always use monthly frequency. For paid work, Quality follows Performance. The system SHALL resolve frequency from the plan and kind for previews, scheduled checks, estimates and push eligibility. Web, mobile, API and MCP SHALL use `frequency` for the inspection schedule in previews and repository details. Unbuilt kinds SHALL never start. A push kind on a public URL without an installation SHALL use weekly scheduling.
 
 #### Scenario: Weekly slot
 
@@ -2253,3 +2246,46 @@ Before starting the system SHALL check active repository entitlement and all pay
 
 - **WHEN** a scheduled start cannot be funded
 - **THEN** defer it, notify at most once per budget month and avoid duplicate reservations
+
+### Requirement: The free public repository allowance follows the monthly schedule
+
+Each signed-in owner SHALL have one free monthly Quality inspection for a public GitHub repo. The Topic defaults to private and follows ordinary visibility rules. The platform funds the inspection under daily limits. It uses no ordinary Topic slot and remains monthly after a plan downgrade. A paused Topic keeps its allowance. Require a public GitHub URL and pause on loss of public access.
+
+#### Scenario: The first inspection
+
+- **WHEN** the owner chooses a free inspection on any plan, including Growth and Scale
+- **THEN** start with a full read and use monthly UTC scheduling thereafter
+
+#### Scenario: A changed default branch
+
+- **WHEN** the monthly check sees a new commit
+- **THEN** use an incremental read against the last success subject to the existing full-read safety rules
+
+#### Scenario: An unchanged default branch
+
+- **WHEN** the monthly check sees the last successful commit
+- **THEN** skip work, reservation, model calls and publication
+
+#### Scenario: Tech Stack ships later
+
+- **WHEN** free public Tech Stack becomes available
+- **THEN** give it its own identical monthly schedule without consuming the Quality allowance
+
+#### Scenario: No duplicate conversion
+
+- **WHEN** an owner wants paid Quality on the same repository
+- **THEN** offer explicit conversion after paid checks, showing the paid frequency and preserving Topic history, weekday, time and visibility while releasing the free allowance
+
+### Requirement: Quality scopes every snapshot and read
+
+Quality SHALL admit selected source text across languages, including unfamiliar text source extensions, and applicable ancestor rules. Use identical selection for measurement, archive, cache and incremental planning. Keep existing size, binary, generated, vendor, link and archive exclusions. Record missing evidence. Keep documentation outside the score denominator.
+
+#### Scenario: Rules change
+
+- **WHEN** a governing file changes while the code stays unchanged
+- **THEN** invalidate dependent guidance and reassess all affected modules, escalating if incremental evidence is insufficient
+
+#### Scenario: Distinct snapshots
+
+- **WHEN** Performance and Quality inspect the same selection and commit
+- **THEN** each uses its own file policy and cached snapshot

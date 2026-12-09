@@ -21,6 +21,8 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 export const Empty: Story = { args: {} }
+export const QualityPublic: Story = { args: { initialState: NEW_INSPECTION_STORY_STATES.qualityPublic } }
+export const QualityConversion: Story = { args: { initialState: NEW_INSPECTION_STORY_STATES.qualityConversion } }
 export const OverSizeLimit: Story = { args: { initialState: NEW_INSPECTION_STORY_STATES.overSizeLimit } }
 export const ModulesPicked: Story = { args: { initialState: NEW_INSPECTION_STORY_STATES.modulesPicked } }
 export const Paused: Story = { args: { initialState: NEW_INSPECTION_STORY_STATES.paused } }

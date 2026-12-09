@@ -14,6 +14,7 @@ import {
 	INSPECTION_STORY_REPOSITORY,
 	INSPECTION_STORY_RUNNING_REPOSITORY,
 	toStoryFindingsState,
+	useQualitySortStory,
 } from "@carlnotes/core/lib/inspectionTopicPageStories"
 import type { Meta, StoryObj } from "@storybook/react-native"
 import { ScrollView } from "react-native"
@@ -41,6 +42,14 @@ const meta = {
 } satisfies Meta<typeof InspectionTopicSectionExample>
 export default meta
 type Story = StoryObj<typeof meta>
+
+// the Quality list reuses the same filter menu and issue rows
+export const QualitySort: Story = {
+	render: function QualitySortExample(args) {
+		const findingsState = useQualitySortStory()
+		return <InspectionTopicSectionExample {...args} inspectionKind="quality" findingsState={findingsState} />
+	},
+}
 export const Editor: Story = {}
 export const FixPromptReader: Story = { args: { canUpdateInspectionFindings: false, canEdit: false } }
 export const Visitor: Story = { args: { canReadFixPrompts: false, canUpdateInspectionFindings: false, canEdit: false } }
@@ -60,6 +69,7 @@ export const Failed: Story = { args: { inspectionRepository: INSPECTION_STORY_FA
 // the repository line and the lines above the list, with the Fix Prompt the screen gives each open or reopened
 // finding's popup and the Inspection report button at the card's top right
 function InspectionTopicSectionExample({
+	inspectionKind = "performance",
 	inspectionRepository,
 	findingsState,
 	canRate,
@@ -67,6 +77,7 @@ function InspectionTopicSectionExample({
 	canUpdateInspectionFindings,
 	canEdit,
 }: {
+	inspectionKind?: "performance" | "quality"
 	inspectionRepository: InspectionRepositoryLineData
 	findingsState: InspectionFindingsState
 	canRate: boolean
@@ -87,7 +98,7 @@ function InspectionTopicSectionExample({
 			/>
 			<InspectionFindingsList
 				findingsState={findingsState}
-				inspectionKind="performance"
+				inspectionKind={inspectionKind}
 				canRate={canRate}
 				canReadFixPrompts={canReadFixPrompts}
 				canUpdateInspectionFindings={canUpdateInspectionFindings}
@@ -100,11 +111,13 @@ function InspectionTopicSectionExample({
 					/>
 				)}
 				reportButton={
-					<InspectionReportButton
-						topic={INSPECTION_REPORT_CARD_STORY_TOPIC}
-						{...INSPECTION_REPORT_CARD_STORY_READS[canReadFixPrompts ? "member" : "visitor"]}
-						onOpenSubject={findingsState.showSubject}
-					/>
+					inspectionKind === "performance" && (
+						<InspectionReportButton
+							topic={INSPECTION_REPORT_CARD_STORY_TOPIC}
+							{...INSPECTION_REPORT_CARD_STORY_READS[canReadFixPrompts ? "member" : "visitor"]}
+							onOpenSubject={findingsState.showSubject}
+						/>
+					)
 				}
 				elements={INSPECTION_FINDINGS_LIST_ELEMENTS}
 			/>

@@ -1,3 +1,4 @@
+import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionModelCalls"
 import {
 	type ExecutionEvidence,
@@ -37,7 +38,11 @@ export async function inspectionPayer(ownerId: string, handle: DbHandle = db): P
 }
 
 // Discovery, evaluation and the owner's selection must all agree on the same deployment.
-export async function customerInspectionGrant(ownerId: string, handle: DbHandle = db): Promise<CustomerGrant | null> {
+export async function customerInspectionGrant(
+	ownerId: string,
+	handle: DbHandle = db,
+	inspectionKind: InspectionKind = "performance",
+): Promise<CustomerGrant | null> {
 	const [connection] = await handle.select().from(connections).where(eq(connections.ownerId, ownerId))
 	if (
 		!connection?.credential ||
@@ -59,7 +64,7 @@ export async function customerInspectionGrant(ownerId: string, handle: DbHandle 
 		.from(models)
 		.where(
 			and(
-				eq(models.inspectionKind, "performance"),
+				eq(models.inspectionKind, inspectionKind),
 				eq(models.version, evaluationVersion),
 				eq(models.provider, credential.provider),
 				eq(models.context, context),
@@ -92,14 +97,16 @@ export async function customerInspectionGrant(ownerId: string, handle: DbHandle 
 export async function inspectionBillingPin(
 	ownerId: string,
 	handle: DbHandle,
+	inspectionKind: InspectionKind = "performance",
+	usesFreePublicInspectionAllowance = false,
 ): Promise<
 	Pick<typeof inspections.$inferInsert, "inspectionPayer" | "provider" | "providerModelId" | "credentialVersion">
 > {
-	const payer = await inspectionPayer(ownerId, handle)
+	const payer = usesFreePublicInspectionAllowance ? "platform" : await inspectionPayer(ownerId, handle)
 	if (payer === "platform") {
 		return { inspectionPayer: payer }
 	}
-	const grant = await customerInspectionGrant(ownerId, handle)
+	const grant = await customerInspectionGrant(ownerId, handle, inspectionKind)
 	if (!grant) {
 		throw new Error("Inspection provider unavailable")
 	}
@@ -117,6 +124,8 @@ export async function inspectionGrant(inspectionId: string, handle: DbHandle = d
 		.select({
 			ownerId: inspections.ownerId,
 			payer: inspections.inspectionPayer,
+			inspectionKind: inspections.inspectionKind,
+			usesFreePublicInspectionAllowance: inspections.usesFreePublicInspectionAllowance,
 			provider: inspections.provider,
 			modelId: inspections.providerModelId,
 			version: inspections.credentialVersion,
@@ -129,14 +138,14 @@ export async function inspectionGrant(inspectionId: string, handle: DbHandle = d
 		!pin?.ownerId ||
 		pin.paused ||
 		pin.status !== "running" ||
-		(await inspectionPayer(pin.ownerId, handle)) !== pin.payer
+		(pin.usesFreePublicInspectionAllowance ? "platform" : await inspectionPayer(pin.ownerId, handle)) !== pin.payer
 	) {
 		throw new Error("Inspection payer unavailable")
 	}
 	if (pin.payer === "platform") {
 		return null
 	}
-	const grant = await customerInspectionGrant(pin.ownerId, handle)
+	const grant = await customerInspectionGrant(pin.ownerId, handle, pin.inspectionKind)
 	if (
 		!grant ||
 		grant.credential.provider !== pin.provider ||

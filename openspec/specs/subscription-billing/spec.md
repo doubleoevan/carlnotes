@@ -416,7 +416,7 @@ is replaced: at the monthly reset, a plan change, or a budget override.
 
 ### Requirement: Monthly spend is the sum of scan, chat, podcast episode, and Inspection spend
 
-The account meter and all manual scan, chat, voice, Podcast Episode and Inspection gates and cutoffs SHALL use recorded platform spend for the UTC month. Sum Scans, chat turns including voice, Podcast Episodes and Inspections. Exclude customer-paid model charges. Count an inspection’s podcast and video once under Podcast Episodes. Retain inspection costs after Topic deletion.
+The account meter and all manual scan, chat, voice, Podcast Episode and Inspection gates and cutoffs SHALL use recorded platform spend for the UTC month. Sum Scans, chat turns including voice, Podcast Episodes and Inspections. Exclude customer-paid model charges and the entire free Quality read and media. Count an inspection’s podcast and video once under Podcast Episodes. Retain inspection costs after Topic deletion.
 
 #### Scenario: Chat spend counts toward the monthly budget
 
@@ -810,24 +810,24 @@ inspection lines, SHALL change no other card.
 - **WHEN** the Enterprise plan's list changes its "Performance inspections" line
 - **THEN** the free, plus, and premium cards list what they listed before
 
-### Requirement: Enterprise tiers inherit Premium and differ by repositories and cadence
+### Requirement: Enterprise tiers inherit Premium and differ by repositories and frequency
 
-Enterprise, Enterprise Growth and Enterprise Scale SHALL rank 3, 4 and 5 and include every built inspection kind. Count distinct active GitHub IDs across kinds. Use Performance, Security and Tech Stack in copy. The future Security and upgrades kinds SHALL remain disabled until built.
+Enterprise, Enterprise Growth and Enterprise Scale SHALL rank 3, 4 and 5 and include every built inspection kind. Count distinct active paid GitHub IDs across kinds. Free public slots are separate. Use Performance, Security, Tech Stack and Quality in copy. The future Security and upgrades kinds SHALL remain disabled until built.
 
 #### Scenario: Enterprise
 
 - **WHEN** the owner has one active repository
-- **THEN** allow multiple kinds for it, with monthly Performance and Security and weekly Tech Stack
+- **THEN** allow multiple kinds for it, with monthly Performance, Quality and Security and weekly Tech Stack
 
 #### Scenario: Growth
 
 - **WHEN** an owner buys Growth
-- **THEN** allow three repositories and weekly cadence for all kinds
+- **THEN** allow three repositories and weekly frequency for all paid kinds
 
 #### Scenario: Scale
 
 - **WHEN** an owner buys Scale
-- **THEN** allow ten repositories, weekly Performance and Tech Stack, and Security on default-branch pushes with weekly URL fallback
+- **THEN** allow ten repositories, weekly Performance, Quality and Tech Stack, and Security on default-branch pushes with weekly URL fallback
 
 ### Requirement: Changing tier or payer preserves work
 
@@ -865,7 +865,7 @@ Each tier SHALL have configured standard and own-key prices at both intervals. A
 
 ### Requirement: Verified private inspection returns open the repository picker
 
-Inspection pages SHALL omit the private repository promotion. Web signup and Enterprise checkout SHALL preserve signed intent to open the authorized picker. Respect native purchase restrictions.
+Every public inspection page SHALL offer “Inspect your private repo” on web. Web signup and Enterprise checkout SHALL preserve signed intent to open the authorized picker. Respect purchase restrictions on iOS and Android.
 
 #### Scenario: Visitor conversion
 
@@ -881,6 +881,16 @@ Inspection pages SHALL omit the private repository promotion. Web signup and Ent
 
 - **WHEN** checkout is canceled or the signed return belongs to another account
 - **THEN** grant no entitlement or repository access
+
+#### Scenario: A free inspection owner
+
+- **WHEN** the owner selects the offer on web
+- **THEN** preserve the signed intent through Enterprise checkout, then show authorized GitHub App selection without starting work
+
+#### Scenario: Purchase restrictions on iOS and Android
+
+- **WHEN** the owner opens the topic on mobile
+- **THEN** show no checkout or portal link
 
 ### Requirement: Six plan cards share one responsive layout
 
@@ -898,23 +908,23 @@ Web and mobile SHALL use the same cards, Monthly and Yearly toggle and plan orde
 
 ### Requirement: Enterprise card text follows availability
 
-Each Enterprise card SHALL lead its checklist with “Health Code Inspections” and put the frequency first for each inspection kind. Its sixth and seventh lines SHALL be “Carl learns your codebase over time” and “Use your own Anthropic, OpenAI, Bedrock or Vertex key”. The last checked line SHALL show the monthly coffee fund from the catalog at either billing interval. Generate the suffix “ (soon)” for each unbuilt kind in both cards and Feature windows.
+Enterprise cards SHALL lead with “Health Code Inspections”. Put frequency first. After Tech Stack show “Monthly quality inspections” on Enterprise or “Weekly quality inspections” on Growth and Scale, then “Carl learns your codebase over time” and “Use your own Anthropic, OpenAI, Bedrock or Vertex key”. End with the catalog’s monthly coffee fund for either billing interval. Append “ (soon)” to unbuilt kinds in cards and Feature windows.
 
 #### Scenario: Enterprise first lines
 
-- **WHEN** only Performance ships
+- **WHEN** Performance and Quality ship together
 - **THEN** show “Carl reads your code.” below the plan name
 - **AND** show “Health Code Inspections”, “1 repo, public or private”, “Monthly performance inspections”, “Monthly security inspections (soon)” and “Weekly tech stack inspections (soon)” as the first five checked items in order
 
 #### Scenario: Growth first lines
 
-- **WHEN** only Performance ships
+- **WHEN** Performance and Quality ship together
 - **THEN** show “Carl reads more of your code.” below the plan name
 - **AND** show “Health Code Inspections”, “Up to 3 repos, public or private”, “Weekly performance inspections”, “Weekly security inspections (soon)” and “Weekly tech stack inspections (soon)” as the first five checked items in order
 
 #### Scenario: Scale first lines
 
-- **WHEN** only Performance ships
+- **WHEN** Performance and Quality ship together
 - **THEN** show “Carl reads all of your code.” below the plan name
 - **AND** show “Health Code Inspections”, “Up to 10 repos, public or private”, “Weekly performance inspections”, “On every push to main · security inspections (soon)” and “Weekly tech stack inspections (soon)” as the first five checked items in order
 
@@ -922,3 +932,12 @@ Each Enterprise card SHALL lead its checklist with “Health Code Inspections”
 
 - **WHEN** a future kind becomes executable
 - **THEN** remove its suffix in both places automatically and keep other unbuilt kinds marked
+
+### Requirement: Quality availability agrees across plan cards and the Feature windows table
+
+Free, Plus and Premium cards SHALL add “1 free monthly Quality inspection for a public repo”. Feature windows SHALL show a Quality inspections row with “1 public repo monthly” on those plans and the paid frequency on each Enterprise tier. Explain that the free public repository allowance applies on every plan. Show Quality without a suffix, including when new runs are paused.
+
+#### Scenario: Compare plan cards with Feature windows
+
+- **WHEN** Quality ships
+- **THEN** show Quality without a suffix in the picker, on cards and in Feature windows. Mark Security and Tech Stack as coming soon and match the plans documentation

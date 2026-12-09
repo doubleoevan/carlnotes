@@ -374,6 +374,7 @@
       "name": "@carlnotes/pipeline",
       "version": "0.1.0",
       "dependencies": {
+        "@babel/parser": "8.1.0",
         "@carlnotes/contracts": "workspace:*",
         "@carlnotes/db": "workspace:*",
         "@carlnotes/emails": "workspace:*",

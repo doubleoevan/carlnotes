@@ -134,7 +134,7 @@ test("the visitors' shared copy holds the repository line and the Audit log with
 			modulePaths: ["apps/api", "packages/db"],
 			moduleCount: 5,
 			scheduledWeekOfMonth: "second",
-			cadence: "weekly",
+			frequency: "weekly",
 			readMode: "incremental",
 			baseCommitSha: "0ff1ce0",
 			readReasons: [],

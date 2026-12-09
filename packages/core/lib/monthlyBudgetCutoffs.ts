@@ -24,7 +24,14 @@ export function toMonthlyBudgetCutoffRows(): MonthlyBudgetCutoffRow[] {
 	return [
 		...plannedInspectionKinds.map((kind) => ({
 			key: kind,
-			line: kind === "upgrades" ? "Tech Stack" : kind === "security" ? "Security" : "Performance",
+			line:
+				kind === "quality"
+					? "Quality inspections"
+					: kind === "upgrades"
+						? "Tech Stack"
+						: kind === "security"
+							? "Security"
+							: "Performance",
 			planCells: toPlanCells((plan) => toInspectionFrequencyLabel(plan, kind)),
 		})),
 		...cutoffRows,

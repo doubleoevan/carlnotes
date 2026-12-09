@@ -3,9 +3,9 @@
 // the finding pass calls the model
 import { join } from "node:path"
 import {
+	inspectionFindingTypes,
 	inspectionFixEfforts,
 	MODULE_SYMBOL_NAME,
-	performanceFindingTypes,
 	toInspectionReservationCents,
 } from "@carlnotes/contracts/inspections"
 import {
@@ -34,12 +34,13 @@ const REFUSED_HOSTS = ["github.com", "api.github.com", "codeload.github.com", "a
 // effort its fix takes, and each clean symbol by its file and name. a clean symbol has no finding type, so a finding of
 // any type there flags it
 const inspectionFixtureLabels = z.object({
+	inspectionKind: z.enum(["performance", "quality"]).optional(),
 	modulePaths: z.array(z.string()).nullable(),
 	plantedFindings: z.array(
 		z.object({
 			filePath: z.string(),
 			symbolName: z.string(),
-			findingType: z.enum(performanceFindingTypes),
+			findingType: z.enum(inspectionFindingTypes),
 			fixEffort: z.enum(inspectionFixEfforts),
 			fingerprint: z.string(),
 		}),
@@ -99,7 +100,13 @@ export async function loadInspectionFixture(folderPath: string): Promise<Inspect
 	const treeEntries = await reader.listTree(repository, commitSha)
 
 	// the snapshot's files at the picked module paths, read straight from the tree
-	const snapshotPaths = await listSnapshotFilePaths({ reader, repository, commitSha, modulePaths: labels.modulePaths })
+	const snapshotPaths = await listSnapshotFilePaths({
+		reader,
+		repository,
+		commitSha,
+		modulePaths: labels.modulePaths,
+		inspectionKind: labels.inspectionKind,
+	})
 	const snapshotFiles = await reader.readFiles(repository, commitSha, snapshotPaths)
 
 	// the context, each page served from the fixture. a page the manifest does not list is a failed read
@@ -145,12 +152,12 @@ export async function runFixtureFindingPass(fixture: InspectionFixture): Promise
 	// the pass at the labels' module paths, from a fresh checkpoint
 	const checkpointStore = createMemoryCheckpointStore()
 	const result = await findInspectionFindings({
-		inspectionKind: "performance",
+		inspectionKind: fixture.labels.inspectionKind ?? "performance",
 		snapshotFiles: fixture.snapshotFiles,
 		treeEntries: fixture.treeEntries,
 		context: fixture.context,
 		modulePaths: fixture.labels.modulePaths,
-		reservedCents: toInspectionReservationCents("performance"),
+		reservedCents: toInspectionReservationCents(fixture.labels.inspectionKind ?? "performance"),
 		checkpointStore,
 	})
 
@@ -229,7 +236,12 @@ function isCleanSymbolFlagged(
 
 // a file outside every picked module path. with no module paths picked, nothing is left out
 function isLeftOut(modulePaths: string[] | null, filePath: string): boolean {
-	return modulePaths !== null && !modulePaths.some((modulePath) => filePath.startsWith(`${modulePath}/`))
+	return (
+		modulePaths !== null &&
+		!modulePaths.some((modulePath) =>
+			modulePath === "." ? !filePath.includes("/") : filePath.startsWith(`${modulePath}/`),
+		)
+	)
 }
 
 // a label as its file and symbol

@@ -26,8 +26,9 @@ export function toInspectionTopicName(repository: { githubName: string }, inspec
 function hasDefaultInspectionName(topic: InspectionTopicIdentity): boolean {
 	return (
 		topic.visibility === "private" &&
-		topic.inspectionKind === "performance" &&
-		(topic.name === "Private performance inspection" || topic.name === "Performance inspection")
+		topic.inspectionKind !== null &&
+		((topic.inspectionKind === "performance" && topic.name === "Private performance inspection") ||
+			topic.name === `${INSPECTION_KIND_NAMES[topic.inspectionKind]} inspection`)
 	)
 }
 

@@ -11,7 +11,7 @@ Topic.
 
 ### Requirement: A finding's report names its severity and whether it is on the hot path
 
-Each report of the finding pass SHALL hold a `severity`, `critical`, `high`, `medium`, or `low`, which is its impact
+For Quality use change impact and recurrence under its severity caps. Continue recording actual hot-path evidence independently. Each report of the finding pass SHALL hold a `severity`, `critical`, `high`, `medium`, or `low`, which is its impact
 times how often its code runs, and `isOnHotPath`, true if its code runs on a request path or in a scheduled job. A
 report without either SHALL be refused. A later report of the finding SHALL rewrite both.
 
@@ -283,12 +283,9 @@ and the inspected scope as filters.
 - **WHEN** the reader clears the subject's tag
 - **THEN** the issues list shows every subject's issues under its status menu
 
-### Requirement: Fix all exports a row's open issues by severity with hot path issues first
+### Requirement: Fix all exports eligible issues in the inspection kind’s order
 
-The overall row's Fix all SHALL open the existing export of the `open` and `reopened` issues the report card counts,
-leaving out a not inspected issue, and a subject row's Fix all the same narrowed to its subject, with the export's gate,
-limit, model lines, and dialog. Both SHALL order the issues by severity from `critical`, with hot path issues first
-within a severity, then in the list's order. The overall row's SHALL read Fix all and a subject row's Fix.
+The overall **Fix all** action SHALL export counted open and reopened issues the latest inspection read. A subject row’s **Fix** narrows the same export to its subject. Both kinds share the permission check, exclusions, limit, model lines and dialog. Quality keeps its default severity ranking. Performance sorts by severity starting with critical, then hot path first, then list order.
 
 #### Scenario: Fix all for every open issue
 
@@ -411,3 +408,31 @@ A successful incremental inspection SHALL recompute the overall and subject perc
 
 - **WHEN** work stops before comparison succeeds
 - **THEN** keep the previous published report and trend intact
+
+### Requirement: Quality grades seven subjects with bounded severity
+
+The report card SHALL use the existing percent formula and trend overall and for Duplication, Cleanup, Structure, Naming and comments, Consistency, Conventions and Agent readiness. Apply a maximum of high, reduced to medium for Naming and comments and low for Agent readiness. Enforce these limits on reports and rechecks before ranking and scoring.
+
+#### Scenario: Inflated severities
+
+- **WHEN** a model returns critical for Structure, Naming and comments and Agent readiness
+- **THEN** the highest accepted values are high, medium and low respectively
+
+#### Scenario: Incremental score
+
+- **WHEN** a later Inspection changes only one module
+- **THEN** show all seven rows and overall using the full selected line count and changes since the preceding successful score
+
+### Requirement: Quality Fix all keeps the default severity ranking
+
+Every Quality row SHALL use the Performance dialog and limit of 500 eligible open or reopened issues from the latest read, in the default severity ranking and restricted by subject where selected.
+
+#### Scenario: A large selection
+
+- **WHEN** 502 open issues include one outside the latest read
+- **THEN** export the first 500 eligible issues in rank order and score all 501 eligible issues
+
+#### Scenario: One subject
+
+- **WHEN** a reader selects Structure
+- **THEN** the export preserves relative order and excludes other subjects, dismissed, fixed and marked-fixed items

@@ -109,7 +109,7 @@ function InspectionClipboardCard({
 }) {
 	// the schedule's line, and the workspaces section, which an api older than the field leaves out
 	const scheduleLabel = toInspectionScheduleLabel({
-		cadence: topic.inspectionRepository?.cadence,
+		frequency: topic.inspectionRepository?.frequency,
 		inspectionKind,
 		scheduledTime: topic.scheduledTime,
 		scheduledDayOfWeek: topic.scheduledDayOfWeek,

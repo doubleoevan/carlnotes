@@ -208,6 +208,7 @@ export const inspectionRepositories = pgTable(
 		githubRepositoryId: bigint("github_repository_id", { mode: "number" }).notNull(),
 		githubOwner: text("github_owner").notNull(),
 		githubName: text("github_name").notNull(),
+		usesFreePublicInspectionAllowance: boolean("uses_free_public_inspection_allowance").notNull().default(false),
 		readBaseline: encryptedJson("read_baseline"),
 		// An owner's ordered choices survive a canceled plan change. They only limit work above the actual plan capacity.
 		repositoryPriority: integer("repository_priority"),
@@ -244,6 +245,13 @@ export const inspectionRepositories = pgTable(
 	},
 	// one inspection Topic for each owner, repository, and inspection kind, and a pause that holds both of its columns
 	(table) => [
+		uniqueIndex("free_public_inspection_owner_kind")
+			.on(table.ownerId, table.inspectionKind)
+			.where(sql`${table.usesFreePublicInspectionAllowance}`),
+		check(
+			"free_public_repository",
+			sql`not ${table.usesFreePublicInspectionAllowance} or (${table.githubGrantId} is null and ${table.repositoryVisibility} = 'public')`,
+		),
 		check(
 			"topic_repository_private_fields",
 			toJsonCiphertextCheckSql(table.privateRepository, table.privateModulePaths),
@@ -280,6 +288,7 @@ export const inspections = pgTable(
 		// could not read it, and the size that pin measured
 		commitSha: text("commit_sha"),
 		commitSubject: encryptedText("commit_subject"),
+		usesFreePublicInspectionAllowance: boolean("uses_free_public_inspection_allowance").notNull().default(false),
 		inspectionPayer: text("inspection_payer").$type<"platform" | "customer">().notNull().default("platform"),
 		provider: text("provider").$type<InspectionProvider>(),
 		providerModelId: encryptedText("provider_model_id"),
@@ -373,8 +382,15 @@ export const inspectionFindings = pgTable(
 		// a few plain words that say what goes wrong, encrypted, and null until a model writes them after an Inspection's
 		// comparison. the write checks the length that the ciphertext hides
 		title: encryptedText("title"),
-		// its place in Carl's ranking of the Topic's open and reopened findings by severity, 1 for the most severe, which
-		// each Inspection writes for its top findings and clears for the rest. null for a finding outside the ranking
+		// Deduplicated citations, responsibility names and naming evidence for the verified Quality issue.
+		qualityEvidence: encryptedJson("quality_evidence").$type<{
+			sites: { path: string; line: number }[]
+			responsibilities?: string[]
+			namingEvidence?: string
+		}>(),
+		affectedModules: integer("affected_modules").notNull().default(1),
+		affectedSites: integer("affected_sites").notNull().default(1),
+		// Carl ranks up to 30 open or reopened Performance issues and every open or reopened Quality issue. Others have no rank.
 		severityRank: integer("severity_rank"),
 		// its status, a dismissal's reason, and the encrypted note that a reopening wrote
 		status: inspectionFindingStatus("status").notNull().default("open"),
@@ -554,7 +570,7 @@ export const repositoryTakeaways = pgTable(
 			.notNull()
 			.references(() => topics.id, { onDelete: "cascade" }),
 		sourceVisibility: text("source_visibility").notNull(),
-		tag: text("tag", { enum: ["product", "performance", "security", "upgrades"] }).notNull(),
+		tag: text("tag", { enum: ["product", "performance", "security", "upgrades", "quality"] }).notNull(),
 		identity: text("identity").notNull(),
 		evidence: encryptedJson("evidence")
 			.$type<{ text: string; path: string; line: number; symbol: string; digest: string }>()

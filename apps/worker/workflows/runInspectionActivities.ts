@@ -86,8 +86,8 @@ export async function writeInspectionStageActivity(
  */
 export async function storeInspectionSnapshotActivity(inspectionId: string): Promise<void> {
 	// the pinned commit, and the snapshot written while the heartbeat beats
-	const { topicId, repository, commitSha, modulePaths } = await loadPinnedInspection(inspectionId)
-	await storeSnapshotWithHeartbeat({ topicId, repository, commitSha, modulePaths })
+	const { topicId, repository, commitSha, modulePaths, inspectionKind } = await loadPinnedInspection(inspectionId)
+	await storeSnapshotWithHeartbeat({ topicId, inspectionKind, repository, commitSha, modulePaths })
 }
 
 /**
@@ -354,8 +354,10 @@ export async function askInspectionRecordingPauseActivity(inspectionId: string):
 	// Optional analyses may have paused the provider even when the workflow can continue.
 	await pauseUnsettledInspection(inspectionId)
 	await inspectionGrant(inspectionId)
-	const { ownerId } = await loadPinnedInspection(inspectionId)
-	await renewInspectionRecordingReservation({ inspectionId, ownerId })
+	const { ownerId, usesFreePublicInspectionAllowance } = await loadPinnedInspection(inspectionId)
+	if (!usesFreePublicInspectionAllowance) {
+		await renewInspectionRecordingReservation({ inspectionId, ownerId })
+	}
 	return (await loadSpendControlSettings()).isPodcastEpisodeRecordingPaused
 }
 

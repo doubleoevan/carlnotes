@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite"
 // Carl's finding ranks over a stubbed pool and a stubbed model: the ids kept from the call's output, the ranks saved
 // as old ones are cleared, a Topic with no open finding making no call, a refused call leaving every finding
 // unranked, and the prompt's fence
@@ -162,4 +163,38 @@ test("the prompt fences each finding's line and names the kind and the count out
 	// the kind and the count are written outside it
 	expect(prompt).toContain("a Performance Health Code Inspection")
 	expect(prompt).toContain("the 30 most severe findings")
+})
+
+test("Quality ranks beyond 400, breaks ties by reopening then fingerprint, and clears inactive rows", async () => {
+	using fixtures = new Database(":memory:")
+	fixtures.exec(`
+		create table inspection_findings(id text primary key, topic_id text, severity integer, affected_modules integer, affected_sites integer, status text, fingerprint text, severity_rank integer);
+		with recursive ids(i) as (values(1) union all select i+1 from ids where i<510)
+		insert into inspection_findings select printf('%04d',i),'target',2,1,2,'open',printf('%04d',i),null from ids;
+		update inspection_findings set status='reopened' where id='0401';
+		update inspection_findings set affected_modules=2 where id='0402';
+		update inspection_findings set affected_sites=4 where id='0403';
+		update inspection_findings set severity=1 where id='0404';
+		update inspection_findings set status='fixed',severity_rank=1 where id='0405';
+		update inspection_findings set topic_id='other',severity_rank=820 where id='0406';
+	`)
+	// Run the production ranking statement. SQLite uses numeric severity in Postgres enum order.
+	spyOn(visitorPageCaches, "clearVisitorPagesOfTopic").mockResolvedValue(undefined)
+	stubConnectionPool(({ text, values }) => {
+		const rows = fixtures.query(text).all({ $1: String(values[0]) })
+		return rows as unknown[][]
+	})
+	expect(await rankInspectionFindings({ topicId: "target", inspectionKind: "quality" })).toEqual({
+		rankedCount: 508,
+		dollars: 0,
+	})
+	expect(
+		fixtures.query("select id from inspection_findings order by severity_rank nulls last limit 5").values().flat(),
+	).toEqual(["0404", "0402", "0403", "0401", "0001"])
+	expect(
+		fixtures
+			.query("select severity_rank from inspection_findings where id in ('0405','0406','0510') order by id")
+			.values()
+			.flat(),
+	).toEqual([null, 820, 508])
 })

@@ -482,11 +482,9 @@ Each paid reel speech call SHALL have one dated spend row for its actual cost. A
 - **WHEN** two signed-out visitors open the same public profile or the same public Team, window and ordered clip list
 - **THEN** the platform pays for one pair, the visitors share that public pair, and the charge is excluded from user monthly spend and free-plan daily spend
 
-### Requirement: Inspection cost counts toward every cutoff
+### Requirement: The owner’s share of paid inspection cost counts toward monthly cutoffs
 
-Only the platform-funded portion counts toward this budget. Every cutoff check SHALL read the monthly spend sum that `subscription-billing` rules, which holds each Inspection's
-cost in the month of the user it bills. That user is the Topic's owner, as `repository-inspections` rules. So an
-Inspection's cost SHALL move its Topic owner's cutoffs, and never those of the member who started it.
+Each cutoff SHALL use the monthly spend from `subscription-billing`. Count only the platform-funded share of paid inspections against the Topic owner’s budget for that month, even when another member starts the inspection. Reads and media under the free public repository allowance use daily funding. Exclude them from personal monthly spend, admission checks and scheduled reserves.
 
 #### Scenario: An Inspection's cost passes the spoken questions cutoff
 
@@ -540,9 +538,9 @@ Topic's owner, whoever asks.
 - **WHEN** they create an inspection Topic
 - **THEN** the create is refused with a 402 as paused, and no Topic, Inspection Repository, or `inspections` row is written
 
-### Requirement: A manual start meets the spent budget check, then the cutoff, then the start gate
+### Requirement: Paid starts check the monthly budget before the manual cutoff and start gate
 
-A manual or `creation` start SHALL be checked for a spent budget first, then the manual Inspections cutoff, then the
+A paid manual or `creation` start SHALL be checked for a spent budget first, then the manual Inspections cutoff, then the
 start gate that `repository-inspections` rules. At or past the whole budget it SHALL be refused as a spent budget and
 not as paused. Each check SHALL read the monthly spend of the Topic's owner.
 
@@ -649,9 +647,9 @@ and never under 500 cents. A preview SHALL compute the same default from the siz
 - **WHEN** its pick grows from 100,000 bytes to 200,000
 - **THEN** its inspection estimate grows from 520 cents to 640
 
-### Requirement: Scheduled Inspections reserve their cost from manual Inspections
+### Requirement: Scheduled paid Inspections reserve their cost from manual Inspections
 
-Every cutoff read SHALL return the lower of the plan’s manual Inspection share and one minus remaining scheduled cost divided by the monthly budget, with a floor of zero. For each unpaused Inspection Repository, multiply the Topic’s platform-funded estimate by its remaining scheduled Inspections before the UTC month ends. Sum those amounts and exclude customer-funded charges.
+Every cutoff read SHALL return the lower of the plan’s manual Inspection share and one minus remaining scheduled cost divided by the monthly budget, with a floor of zero. For each unpaused paid Inspection Repository, multiply the Topic’s platform-funded estimate by its remaining scheduled Inspections before the UTC month ends. Sum those amounts and exclude customer-funded charges.
 
 #### Scenario: One repository on a $250 budget pauses manual Inspections at 79 percent
 
@@ -694,9 +692,9 @@ Every cutoff read SHALL return the lower of the plan’s manual Inspection share
 - **WHEN** their cutoffs are read
 - **THEN** the manual Inspections cutoff sits at 0 percent, and it is not negative
 
-### Requirement: A Topic of a monthly inspection kind is in the reserve for one scheduled Inspection a UTC month
+### Requirement: A paid monthly inspection Topic reserves one scheduled Inspection per UTC month
 
-For a Topic whose plan and inspection kind specify monthly cadence, the reserve's count for a Topic
+For a paid inspection Topic whose plan and inspection kind specify monthly frequency, the reserve's count for a Topic
 SHALL be 1 if no scheduled Inspection of it that started this UTC month has succeeded or is under way and it will be
 scheduled before the month ends, and 0 otherwise. So a Topic SHALL leave the reserve once its scheduled Inspection of
 the month is under way or succeeded, and a failed one SHALL put it back. A Topic whose commit has not moved SHALL
@@ -796,7 +794,7 @@ Estimates SHALL account for full or incremental work, its reason, estimated prov
 - **WHEN** three recent incremental successes precede a Full re-read
 - **THEN** use a comparable full-read estimate and show its separate cost before confirmation
 
-### Requirement: Forecasts reflect active cadence
+### Requirement: Forecasts reflect active inspection frequency
 
 For scheduled work the system SHALL protect only platform costs from manual platform spend. Count remaining active slots in the UTC month by plan and kind. Track customer model limits separately. Exclude paused repositories and avoid counting an active reservation twice.
 

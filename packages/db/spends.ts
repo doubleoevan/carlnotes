@@ -3,7 +3,8 @@
 import { and, eq, type SQL, sql } from "drizzle-orm"
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core"
 import { type DbHandle, type DbTransaction, db } from "./index"
-import { topicVideos } from "./schema/podcast"
+import { inspections } from "./schema/inspections"
+import { podcastEpisodes, topicVideos } from "./schema/podcast"
 import { type SpendKind, spends, type TopicVideoSpendKind } from "./schema/spends"
 
 // what the call paid for, its cost, the user it bills, or none for the platform, and the Topic and the podcast episode
@@ -27,9 +28,21 @@ export async function recordSpend(
 	handle: DbHandle = db,
 ): Promise<void> {
 	if (dollars > 0) {
-		const insert = handle
-			.insert(spends)
-			.values({ id, kind, cost: dollars, userId, topicId, podcastEpisodeId, createdAt: costIncurredAt })
+		// Pin sponsorship in the insert so the episode can later be removed without rebilling its owner.
+		const usesFreePublicInspectionAllowance = podcastEpisodeId
+			? sql`exists(select 1 from ${podcastEpisodes} join ${inspections} on ${inspections.id}=${podcastEpisodes.inspectionId}
+			where ${podcastEpisodes.id}=${podcastEpisodeId} and ${inspections.usesFreePublicInspectionAllowance})`
+			: undefined
+		const insert = handle.insert(spends).values({
+			id,
+			kind,
+			cost: dollars,
+			userId,
+			topicId,
+			podcastEpisodeId,
+			usesFreePublicInspectionAllowance,
+			createdAt: costIncurredAt,
+		})
 		await (id ? insert.onConflictDoNothing({ target: spends.id }) : insert)
 	}
 }

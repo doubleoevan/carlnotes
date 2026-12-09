@@ -186,9 +186,15 @@ export const paidPlans = plans.filter((plan): plan is PaidPlanValue => plan !== 
 	PaidPlanValue,
 	...PaidPlanValue[],
 ]
-// what a Health Code Inspection reads a repository for. each kind names its own model, finding types, and cadence
-export const inspectionKinds = ["performance"] as const
+// what a Health Code Inspection reads a repository for. each kind names its own model, finding types, and frequency
+export const inspectionKinds = ["performance", "quality"] as const
 export type InspectionKind = (typeof inspectionKinds)[number]
+
+// Keep stored reports readable during rollout and rollback. New work waits for the evaluation gates.
+const QUALITY_INSPECTIONS_ENABLED: boolean = false
+export function isInspectionEnabled(inspectionKind: string, isQualityEnabled = QUALITY_INSPECTIONS_ENABLED): boolean {
+	return inspectionKind === "performance" || (inspectionKind === "quality" && isQualityEnabled)
+}
 // how often a subscription bills
 export const billingIntervals = ["monthly", "yearly"] as const
 // Keep the stored provider ID stable for existing subscriptions and API clients.

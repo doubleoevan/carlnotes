@@ -20,13 +20,14 @@ test("the monthly budget cutoff table has a row per cutoff and ends with the spe
 		"Performance",
 		"Security",
 		"Tech Stack",
+		"Quality inspections",
 		"Speaking with Carl and Vienna pauses. You can still text with Carl",
 		"New podcast episodes go short and replace the last short one",
 		"New podcast episodes pause",
 		"Daily brews go weekly",
 		"Manual inspections pause (scheduled ones keep running)",
 		"Manual brews pause. Scheduled brews keep running",
-		"Every brew and inspection pauses until the 1st",
+		"Every brew and paid inspection pauses until the 1st",
 	])
 })
 
@@ -35,6 +36,14 @@ test("the monthly budget cutoff table has a row per cutoff and ends with the spe
 test("each plan's cell is its share, the cutoff's label without a fixed share, or blank", () => {
 	const monthlyBudgetCutoffRows = toMonthlyBudgetCutoffRows()
 	expect(monthlyBudgetCutoffRows[3]?.planCells).toEqual({
+		free: "1 public repo monthly",
+		plus: "1 public repo monthly",
+		premium: "1 public repo monthly",
+		enterprise: "monthly",
+		enterpriseGrowth: "weekly",
+		enterpriseScale: "weekly",
+	})
+	expect(monthlyBudgetCutoffRows[4]?.planCells).toEqual({
 		free: "15%",
 		plus: "40%",
 		premium: "50%",
@@ -42,7 +51,7 @@ test("each plan's cell is its share, the cutoff's label without a fixed share, o
 		enterpriseGrowth: "50%",
 		enterpriseScale: "50%",
 	})
-	expect(monthlyBudgetCutoffRows[4]?.planCells).toEqual({
+	expect(monthlyBudgetCutoffRows[5]?.planCells).toEqual({
 		free: "Always short",
 		plus: "60%",
 		premium: "70%",
@@ -50,7 +59,7 @@ test("each plan's cell is its share, the cutoff's label without a fixed share, o
 		enterpriseGrowth: "70%",
 		enterpriseScale: "70%",
 	})
-	expect(monthlyBudgetCutoffRows[5]?.planCells).toEqual({
+	expect(monthlyBudgetCutoffRows[6]?.planCells).toEqual({
 		free: "20%",
 		plus: "75%",
 		premium: "85%",
@@ -58,7 +67,7 @@ test("each plan's cell is its share, the cutoff's label without a fixed share, o
 		enterpriseGrowth: "85%",
 		enterpriseScale: "85%",
 	})
-	expect(monthlyBudgetCutoffRows[6]?.planCells).toEqual({
+	expect(monthlyBudgetCutoffRows[7]?.planCells).toEqual({
 		free: "Moves each day",
 		plus: "Moves each day",
 		premium: "Moves each day",
@@ -66,7 +75,7 @@ test("each plan's cell is its share, the cutoff's label without a fixed share, o
 		enterpriseGrowth: "Moves each day",
 		enterpriseScale: "Moves each day",
 	})
-	expect(monthlyBudgetCutoffRows[7]?.planCells).toEqual({
+	expect(monthlyBudgetCutoffRows[8]?.planCells).toEqual({
 		free: "",
 		plus: "",
 		premium: "",
@@ -74,7 +83,7 @@ test("each plan's cell is its share, the cutoff's label without a fixed share, o
 		enterpriseGrowth: "80%",
 		enterpriseScale: "80%",
 	})
-	expect(monthlyBudgetCutoffRows[9]?.planCells).toEqual({
+	expect(monthlyBudgetCutoffRows[10]?.planCells).toEqual({
 		free: "100%",
 		plus: "100%",
 		premium: "100%",

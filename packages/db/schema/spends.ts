@@ -1,7 +1,7 @@
 // dated costs for paid calls and film work, billed to a user or to the platform
 
 import { sql } from "drizzle-orm"
-import { check, doublePrecision, index, pgTable, text, timestamp } from "drizzle-orm/pg-core"
+import { boolean, check, doublePrecision, index, pgTable, text, timestamp } from "drizzle-orm/pg-core"
 import { primaryId } from "./columns"
 import { podcastEpisodes, RECENT_UPDATES_VIDEO_RECORDING_KINDS } from "./podcast"
 import { topics } from "./topics"
@@ -39,6 +39,8 @@ export const spends = pgTable(
 		// the Topic and the podcast episode the call was made for, if it had one
 		topicId: text("topic_id").references(() => topics.id, { onDelete: "set null" }),
 		podcastEpisodeId: text("podcast_episode_id").references(() => podcastEpisodes.id, { onDelete: "set null" }),
+		// Preserve the payer even if deletion clears the episode reference.
+		usesFreePublicInspectionAllowance: boolean("uses_free_public_inspection_allowance").notNull().default(false),
 		cost: doublePrecision("cost").notNull(),
 		// when the cost was incurred, which the day's and the month's sums filter on
 		createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),

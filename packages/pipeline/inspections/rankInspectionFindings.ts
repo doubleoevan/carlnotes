@@ -1,8 +1,5 @@
-// Carl's ranking of a Topic's open and reopened Inspection Findings by severity, written after an Inspection's finding
-// titles. one schema-locked call on the kind's inspection model reads up to 400 of them, the high impact ones first,
-// and returns the ids of the 30 most severe, the most severe first. one update clears the Topic's ranks and saves
-// the new ones, so a finding outside the ranking has none, and a refused or unreadable result leaves every finding
-// unranked, which orders them by impact
+// Carl ranks open and reopened issues after writing titles. Performance saves up to 30 model ranks from 400 candidates.
+// Quality ranks every eligible issue by verified severity and breadth. The episode uses the first 30.
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { INSPECTION_KIND_NAMES, INSPECTION_TOP_FINDING_COUNT } from "@carlnotes/contracts/inspections"
 import { db } from "@carlnotes/db"
@@ -15,7 +12,7 @@ import { and, asc, desc, eq, inArray, isNotNull, or, sql } from "drizzle-orm"
 import { z } from "zod"
 import { sendSchemaLockedInspectionCall } from "./schemaLockedInspectionCall"
 
-// Rank up to 400 open inspection findings by impact and recency. The rest keep no rank.
+// Performance sends up to 400 candidates, selected by impact and recency.
 const RANK_READ_LIMIT = 400
 
 // the call's output. code keeps the ids it was given, once each and at most 30, which structured outputs do not enforce
@@ -32,9 +29,7 @@ export type RankableInspectionFinding = Pick<
 export type InspectionFindingRanksResult = { rankedCount: number; dollars: number }
 
 /**
- * Ranks a Topic's open and reopened findings by severity and saves the 30 most severe ranks, 1 for the most severe.
- * A Topic with no open finding makes no call, and a refused or unreadable result is reported and leaves every finding
- * unranked.
+ * Replaces current ranks. Quality uses the database. An unreadable Performance result clears old ranks.
  */
 export async function rankInspectionFindings({
 	topicId,
@@ -43,6 +38,20 @@ export async function rankInspectionFindings({
 	topicId: string
 	inspectionKind: InspectionKind
 }): Promise<InspectionFindingRanksResult> {
+	// rank the full Quality set from verified breadth and severity in one database statement
+	if (inspectionKind === "quality") {
+		const ranked = await db.execute(sql`with ranked as (
+			select id, case when status in ('open','reopened') then
+				row_number() over (partition by status in ('open','reopened')
+					order by severity, affected_modules desc, affected_sites desc, (status = 'reopened') desc, fingerprint)
+				end as position
+			from ${inspectionFindings} where topic_id=${topicId})
+			update ${inspectionFindings} as current_finding set severity_rank=ranked.position
+			from ranked where current_finding.id=ranked.id returning severity_rank`)
+		await clearVisitorPagesOfTopic(topicId)
+		return { rankedCount: ranked.rows.filter((row) => row.severity_rank !== null).length, dollars: 0 }
+	}
+
 	// the open and reopened findings, or no call
 	const findings = await loadRankableFindings(topicId)
 	if (!findings.length) {

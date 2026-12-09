@@ -1456,10 +1456,14 @@ Each tool's result SHALL be text with structured content beside it, which every 
 
 ### Requirement: create_inspection takes a repository url and an inspection kind
 
-The server SHALL expose `create_inspection`, taking a `repository_url`, an `inspection_kind`, optional `module_paths`,
-and an optional `confirmation`. It SHALL call the functions the web's new inspection dialog calls, with the same
-authorization and limits. A visitor's call SHALL return the connect-an-account result and SHALL read no repository.
-It takes no `topic_id`, so on the topic-bound route it SHALL behave as it does on `/mcp`.
+The server SHALL expose `create_inspection` with `repository_url`, `inspection_kind`, optional `module_paths` and `confirmation`, plus optional `uses_free_public_inspection_allowance` when Quality is enabled. Reuse the web dialog’s functions, permissions and limits. Both MCP routes behave alike and take no `topic_id`. Visitors get the connect-an-account result without a repository read.
+
+#### Scenario: Confirming Quality funding
+
+- **WHEN** the owner confirms free monthly inspection of a public repo or a paid inspection
+- **THEN** bind the request to the confirmed funding and return `created` for a new private Topic or a matching free Topic converted to paid
+- **AND** return `isConverted: true` for conversion
+- **AND** if creation pauses, return `paused` and explain the daily or monthly limit only when known
 
 #### Scenario: A visitor is told to connect an account
 
@@ -1677,11 +1681,13 @@ limit SHALL be a refusal of its own once the repository is known, and its result
 
 ### Requirement: read_inspection_findings returns an inspection Topic's Inspection Findings with their statuses
 
-The server SHALL expose `read_inspection_findings`, taking a `topic_id`, optional `statuses`, and an optional `cursor`.
-Through the function the web's findings read calls, with the cursor the web's and the app's lists follow, it SHALL
-return one page of the Topic's Inspection Findings, with a next cursor if more remain, and the latest Inspection's
-counts of new, fixed, still open, and reopened. Any caller who may read the Topic SHALL read them, a
-visitor on a public Topic included.
+The server SHALL expose `read_inspection_findings` with `topic_id`, optional `statuses` and `cursor`, and optional Quality `subject` and `sort`. Use the web read function and both apps’ cursor scope. Return one page, a next cursor when more remain, and the latest counts of new, fixed, still open and reopened issues. Anyone who can read the Topic can read the page, including visitors on public Topics.
+
+#### Scenario: Sorting Quality issues
+
+- **WHEN** a reader chooses Severe (`rank`) or Recent (`recent`)
+- **THEN** rank every open and reopened issue and leave other statuses without a current rank
+- **AND** Fix all keeps severity order for up to 500 eligible issues the latest inspection read
 
 #### Scenario: A visitor reads a public inspection Topic's findings
 
@@ -1707,10 +1713,10 @@ visitor on a public Topic included.
 
 #### Scenario: The result holds every finding in the page's order
 
-- **GIVEN** an inspection Topic with 40 `open` findings, 30 of them ranked by Carl
+- **GIVEN** a Performance inspection Topic with 40 `open` findings, 30 of them ranked by Carl
 - **WHEN** a client calls `read_inspection_findings`
 - **THEN** the result lists the 30 ranked findings, most severe first, then the 10 unranked ones, as the topic page does
-- **AND** the tool's description says that Carl's 30 most severe open and reopened findings come first
+- **AND** the tool's description says the most severe open issues come first by default
 
 #### Scenario: A Topic with no inspection lists nothing
 
@@ -1792,10 +1798,7 @@ next cursor SHALL start after the last one returned.
 
 ### Requirement: read_fix_prompt takes an Inspection Finding and a format
 
-The server SHALL expose `read_fix_prompt`, a read with no confirmation, taking an `inspection_finding_id` and an
-optional `format` of `agentPrompt` or `githubIssue` that defaults to `agentPrompt`. It SHALL call the function the
-web's Fix Prompt route calls, so the web and MCP return one Fix Prompt for a finding. It SHALL write nothing, reserve
-nothing, and charge nothing. A visitor's call SHALL return the connect-an-account result.
+The server SHALL expose `read_fix_prompt` with `inspection_finding_id` and optional `format` (`agentPrompt` by default or `githubIssue`). Reuse the web Fix Prompt function. Return paired Quality guidance as both labeled texts in order and as combined text in the requested format. Require no confirmation, write nothing, reserve nothing and charge nothing. Visitors get the connect-an-account result.
 
 #### Scenario: A visitor is told to connect an account
 
@@ -2020,3 +2023,22 @@ SHALL list "what did the inspection find". `read_fix_prompt` SHALL list "a fix p
 - **THEN** the first says its first call creates and spends nothing and returns an estimate and a confirmation to show
   the user before the call is repeated
 - **AND** the second says the Fix Prompt is built from the finding at once and costs nothing
+
+### Requirement: Quality keeps the current inspection tools
+
+The existing MCP tools SHALL support Quality creation, subject and status filters, rank and recent sorting, report card, Fix Prompts and status updates. Validate topic binding, visibility and action permission on every applicable call, including continuation requests. Fence all repository and model text. Keep preview and confirmation, with the same allowance and estimate checks as web.
+
+#### Scenario: A revoked reader
+
+- **WHEN** access changes between pages or before copying guidance
+- **THEN** the next request returns no protected content
+
+#### Scenario: Bound topic mismatch
+
+- **WHEN** an issue belongs to another Topic
+- **THEN** deny the read or write without disclosing it
+
+#### Scenario: A changed choice
+
+- **WHEN** a confirmation switches the previewed entitlement, selection or kind
+- **THEN** require a fresh preview before creation

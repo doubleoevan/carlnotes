@@ -99,8 +99,8 @@ export function toInspectionFindingTitles(
 
 		// the first of the two titles that passes its checks, as one line with no trailing period
 		const usableTitle = [title, shorterTitle]
-			.map((candidate) => toOneLineText(candidate).replace(/\.+$/, "").trim())
-			.find((candidate) => isUsableTitle(candidate, finding.filePath))
+			.map((proposedTitle) => toOneLineText(proposedTitle).replace(/\.+$/, "").trim())
+			.find((proposedTitle) => isUsableTitle(proposedTitle, finding.filePath))
 		if (usableTitle) {
 			titles.set(id, usableTitle)
 		}

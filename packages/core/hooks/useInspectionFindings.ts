@@ -29,6 +29,8 @@ import {
 export type InspectionFindingsState = {
 	filters: InspectionFindingStatusFilter[]
 	// the one subject whose findings show, every subject's if none
+	sort?: "rank" | "recent"
+	setSort?: (sort: "rank" | "recent") => void
 	subject?: InspectionSubject
 	// the page shown, counted from 1, how many pages the filters' findings fill, and the page's findings
 	pageNumber: number
@@ -46,7 +48,7 @@ export type InspectionFindingsState = {
 	// the calls that check or uncheck a filter, show one subject or every subject, open a page, and update or rate one
 	// finding
 	toggleFilter: (filter: InspectionFindingStatusFilter) => void
-	showSubject: (subject: InspectionSubject | undefined) => void
+	showSubject: (subject: InspectionSubject | undefined, subjectSelectionSource?: "filter" | "report") => void
 	openPage: (pageNumber: number) => void
 	updateFinding: (findingId: string, findingUpdate: InspectionFindingUpdate) => Promise<void>
 	rateFinding: (finding: InspectionFinding, rating: InspectionFindingRating, note?: string) => Promise<void>
@@ -73,6 +75,8 @@ export function useInspectionFindings({
 	// the checked filters, the subject, the page shown, and the updates and thumbs, which keep each finding the api
 	// returns in the page
 	const [filters, setFilters] = useState(DEFAULT_FINDING_STATUS_FILTERS)
+	const [sort, setSort] = useState<"rank" | "recent">("rank")
+	const [shouldShowLatestReadOnly, setShouldShowLatestReadOnly] = useState(false)
 	const [subject, setSubject] = useState<InspectionSubject>()
 	const [pageNumber, setPageNumber] = useState(1)
 	const findingActions = useInspectionFindingActions({ topicId })
@@ -80,12 +84,22 @@ export function useInspectionFindings({
 	// the page under the filters, with the page before kept on screen while it loads. a subject from a report card's row
 	// shows the findings that row counts, which the latest Inspection read
 	const findingsQuery = useQuery({
-		queryKey: [...toInspectionFindingsQueryKey(topicId), reloadKey, filters, subject, pageSize, pageNumber],
+		queryKey: [
+			...toInspectionFindingsQueryKey(topicId),
+			reloadKey,
+			filters,
+			subject,
+			shouldShowLatestReadOnly,
+			sort,
+			pageSize,
+			pageNumber,
+		],
 		queryFn: () =>
 			readInspectionFindings(topicId, {
 				statuses: toFilterStatuses(filters),
 				subject,
-				isInspected: subject !== undefined,
+				isInspected: shouldShowLatestReadOnly,
+				sort,
 				pageNumber,
 				pageSize,
 			}),
@@ -96,6 +110,11 @@ export function useInspectionFindings({
 	const findingsPage = findingsQuery.data
 	return {
 		filters,
+		sort,
+		setSort: (value) => {
+			setSort(value)
+			setPageNumber(1)
+		},
 		subject,
 		pageNumber,
 		pageSize,
@@ -114,10 +133,11 @@ export function useInspectionFindings({
 		},
 		// a subject from a report card's row shows its open findings, the ones the row counts, and clearing it keeps the
 		// filters
-		showSubject: (shownSubject) => {
+		showSubject: (shownSubject, subjectSelectionSource = "report") => {
 			findingActions.clearErrorLine()
 			setSubject(shownSubject)
-			if (shownSubject) {
+			setShouldShowLatestReadOnly(!!shownSubject && subjectSelectionSource === "report")
+			if (shownSubject && subjectSelectionSource === "report") {
 				setFilters(OPEN_FINDING_STATUS_FILTERS)
 			}
 			setPageNumber(1)

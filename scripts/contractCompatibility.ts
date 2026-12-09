@@ -75,6 +75,8 @@ const KNOWN_KEYWORDS = new Set([
 ])
 
 type CompareOptions = {
+	response?: boolean
+	isOptionalAndNullable?: boolean
 	// the schema that has to accept, and the schema whose values it has to accept
 	accepting: JsonSchema
 	accepted: JsonSchema
@@ -91,6 +93,7 @@ type CompareOptions = {
  */
 export function compareResponse(frozen: JsonSchema, current: JsonSchema): string[] {
 	return compareAccepts({
+		response: true,
 		accepting: frozen,
 		accepted: current,
 		acceptingRoot: frozen,
@@ -259,7 +262,9 @@ function compareAccepts(options: CompareOptions): string[] {
 
 	// the types, the literal values, then the structure
 	const issues = compareTypes(accepting, accepted, path)
-	issues.push(...compareLiterals(accepting, accepted, path))
+	// The installed mobile reader maps display enum extensions to unknown and optional nullable enums to null.
+	// Keep strict enums, type changes and every request under the original literal comparison.
+	issues.push(...compareLiterals(accepting, accepted, path, options))
 	issues.push(...compareObjects({ ...nextOptions, accepting, accepted }))
 	issues.push(...compareArrays({ ...nextOptions, accepting, accepted }))
 	return issues
@@ -345,7 +350,10 @@ function toTypeSet(schema: JsonSchema): Set<string> {
 }
 
 // the accepted literal values are within the accepting ones
-function compareLiterals(accepting: JsonSchema, accepted: JsonSchema, path: string): string[] {
+function compareLiterals(accepting: JsonSchema, accepted: JsonSchema, path: string, options: CompareOptions): string[] {
+	if (acceptsDisplayLabels(options, accepting, accepted)) {
+		return []
+	}
 	const acceptingValues = toLiteralValues(accepting)
 	if (!acceptingValues) {
 		return []
@@ -393,6 +401,8 @@ function compareObjects(options: CompareOptions): string[] {
 			issues.push(
 				...compareAccepts({
 					...options,
+					isOptionalAndNullable:
+						!accepting.required?.includes(name) && !!acceptingProperty.anyOf?.some((option) => option.type === "null"),
 					accepting: acceptingProperty,
 					accepted: acceptedProperty,
 					path: `${path}/${name}`,
@@ -429,4 +439,16 @@ function resolveRef(schema: JsonSchema, root: JsonSchema): JsonSchema {
 	}
 	const definitionName = schema.$ref.replace(/^#\/\$defs\//, "")
 	return root.$defs?.[definitionName] ?? schema
+}
+
+// Only closed string enums can use the installed reader's enum fallback.
+function acceptsDisplayLabels(options: CompareOptions, accepting: JsonSchema, accepted: JsonSchema): boolean {
+	return Boolean(
+		options.response &&
+			accepting.enum &&
+			accepted.enum &&
+			accepting.type === "string" &&
+			accepted.type === "string" &&
+			(accepting.enum.includes("unknown") || options.isOptionalAndNullable),
+	)
 }

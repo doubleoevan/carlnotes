@@ -10,6 +10,7 @@ import {
 	stubConnectionPool,
 } from "./connectionPoolStub"
 import {
+	canFundFreePublicInspection,
 	type DailySpendCutoffState,
 	defaultSpendControlSettings,
 	isDailySpendCutoffPassed,
@@ -29,6 +30,7 @@ import {
 	toDailySpendCutoffState,
 	UNVERIFIED_SWITCH_ON_ROW,
 } from "./dailySpendCutoffTestFixtures"
+import { db } from "./index"
 import { restoreRedisClient, stubRedisClient } from "./redisClientStub"
 
 // each test reads through an empty in-memory Redis with no Doppler value set
@@ -297,4 +299,19 @@ test("a free user is past the podcast episodes cutoff at its amount, and a paid 
 
 	// the failed read passes nothing
 	expect(await isUserPastDailySpendCutoff("user-1", "podcastEpisodes")).toBe(false)
+})
+
+test("free inspection admission reads spend, holds and settings through the connection that took the lock", async () => {
+	// Track which reads go through the transaction even when the stub shares its underlying pool.
+	const queries = stubConnectionPool()
+	const handle = Object.create(db) as typeof db
+	handle.select = db.select.bind(db)
+	const outsideTransaction = spyOn(db, "select")
+	expect(await canFundFreePublicInspection(1, handle)).toBe(true)
+	expect(queries[0]?.text).toContain("pg_advisory_xact_lock")
+	expect(queries.some(({ text }) => text.includes("spend_control_settings"))).toBe(true)
+	expect(queries.some(({ text }) => text.includes('from "spends"'))).toBe(true)
+	const holdQuery = queries.find(({ text }) => text.includes("daily_media_spend"))
+	expect(holdQuery?.text).toContain('group by "episodes"."inspection_id"')
+	expect(outsideTransaction).not.toHaveBeenCalled()
 })

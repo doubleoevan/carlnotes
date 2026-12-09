@@ -25,6 +25,7 @@ import { eq } from "drizzle-orm"
 
 // the Inspection Repository a pick reads: its Topic, GitHub's repository id, its module paths, and its pause
 export type PickedInspectionRepository = {
+	inspectionKind?: import("@carlnotes/contracts/enums").InspectionKind
 	repositoryVisibility?: string
 	topicId: string
 	githubRepositoryId: number
@@ -127,5 +128,11 @@ async function measureInspectionRepository(
 
 	// the measure at the default branch's commit
 	const commitSha = await reader.readDefaultBranchCommit(repository)
-	return measureRepository({ reader, repository, commitSha, modulePaths })
+	return measureRepository({
+		reader,
+		inspectionKind: inspectionRepository.inspectionKind,
+		repository,
+		commitSha,
+		modulePaths,
+	})
 }

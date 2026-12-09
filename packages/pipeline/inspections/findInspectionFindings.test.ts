@@ -330,6 +330,7 @@ test("one small incremental read covers all five subjects without a compaction o
 	expect(JSON.stringify(requests[0]?.messages)).toContain(
 		"Database queries, Hot-path I/O, Memory and allocation, Frontend rendering and bundle, Concurrency and jobs",
 	)
+	expect(JSON.stringify(requests[0]?.messages)).toContain("inspectionFindingCandidates")
 	expect(requests[0]?.model).toBe("health-inspection-performance-incremental")
 })
 

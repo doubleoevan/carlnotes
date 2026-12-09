@@ -2,8 +2,11 @@
 // no request to GitHub, the preview measures and writes nothing, each refusal is named and writes nothing, and the
 // create writes the Topic, its Inspection Repository, and its first Inspection, then starts it
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
+import * as rollout from "@carlnotes/contracts/enums"
 import * as authorization from "@carlnotes/db/authorization"
 import { restoreConnectionPool, type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import * as daily from "@carlnotes/db/dailySpendCutoffs"
+import * as dispatchInspection from "@carlnotes/pipeline/inspections/dispatchInspection"
 import * as githubRepositoryReader from "@carlnotes/pipeline/inspections/githubRepositoryReader"
 import type { RepositoryMetadata, RepositoryReader } from "@carlnotes/pipeline/inspections/repositoryReader"
 import { RepositoryReadError } from "@carlnotes/pipeline/inspections/repositoryReader"
@@ -33,7 +36,7 @@ let gateSpy: ReturnType<typeof spyOn<typeof authorization, "isAllowed">>
 let topicsRemainingSpy: ReturnType<typeof spyOn<typeof authorization, "topicsRemaining">>
 let repositoryLimitSpy: ReturnType<typeof spyOn<typeof authorization, "isOverRepositoryLimit">>
 let startCheckSpy: ReturnType<typeof spyOn<typeof startInspectionModule, "checkInspectionStart">>
-let reserveSpy: ReturnType<typeof spyOn<typeof startInspectionModule, "reserveAndStartInspection">>
+let reserveSpy: ReturnType<typeof spyOn<typeof dispatchInspection, "reserveAndStartInspection">>
 
 // a reader that serves the test's repository and tree, and records each read
 function toFakeReader(): RepositoryReader {
@@ -90,7 +93,7 @@ beforeEach(() => {
 		}
 
 		// the duplicate check's rows, and the inspections row's id
-		if (text.startsWith('select "topic_id" from "topic_repositories"')) {
+		if (text.startsWith('select "topic_id", "uses_free_public_inspection_allowance" from "topic_repositories"')) {
 			return duplicateRows
 		}
 		return text.startsWith('insert into "inspections"') ? [["inspection-1"]] : []
@@ -101,7 +104,7 @@ beforeEach(() => {
 	topicsRemainingSpy = spyOn(authorization, "topicsRemaining").mockResolvedValue(3)
 	repositoryLimitSpy = spyOn(authorization, "isOverRepositoryLimit").mockResolvedValue(false)
 	startCheckSpy = spyOn(startInspectionModule, "checkInspectionStart").mockResolvedValue(null)
-	reserveSpy = spyOn(startInspectionModule, "reserveAndStartInspection").mockResolvedValue({
+	reserveSpy = spyOn(dispatchInspection, "reserveAndStartInspection").mockResolvedValue({
 		status: "started",
 		inspectionId: "inspection-1",
 	})
@@ -171,7 +174,7 @@ test("a preview returns the repository, its modules, and the estimate of what is
 			githubName: "shop",
 			topicName: "Shop Performance",
 			commitSha: "abc1234",
-			cadence: "monthly",
+			frequency: "monthly",
 			modules: shopModules,
 			inspectableBytes: 14_800_000,
 			estimateCents: 18660,
@@ -371,4 +374,49 @@ test("a duplicate that raced past the check is refused at the unique index", asy
 	failingInsertTable = "topic_repositories"
 	expect(await postInspectionTopic("/inspection-topics", {})).toEqual([409, { refusal: "duplicate" }])
 	expect(reserveSpy).not.toHaveBeenCalled()
+})
+
+test("disabled Quality refuses requests before repository access", async () => {
+	const [status] = await postInspectionTopic("/inspection-topics/preview", { inspectionKind: "quality" })
+	expect(status).not.toBe(200)
+	expect(readerCalls).toHaveLength(0)
+	expect(hasWrittenInspectionTopic()).toBe(false)
+})
+
+test("the free public repository allowance bypasses paid capacity and rechecks the daily allowance before writing", async () => {
+	spyOn(rollout, "isInspectionEnabled").mockReturnValue(true)
+	topicsRemainingSpy.mockResolvedValue(0)
+	repositoryLimitSpy.mockResolvedValue(true)
+	const budget = spyOn(daily, "canFundFreePublicInspection").mockResolvedValue(false)
+	const request = { inspectionKind: "quality", usesFreePublicInspectionAllowance: true }
+	const [status, preview] = await postInspectionTopic("/inspection-topics/preview", request)
+	expect(status).toBe(200)
+	expect(preview).toMatchObject({
+		usesFreePublicInspectionAllowance: true,
+		frequency: "monthly",
+		topicName: "Shop Quality",
+	})
+	expect(topicsRemainingSpy).not.toHaveBeenCalled()
+	expect(repositoryLimitSpy).not.toHaveBeenCalled()
+	const [denied] = await postInspectionTopic("/inspection-topics", request)
+	expect(denied).not.toBe(200)
+	expect(budget).toHaveBeenCalled()
+	expect(hasWrittenInspectionTopic()).toBe(false)
+	budget.mockResolvedValue(true)
+	await postInspectionTopic("/inspection-topics", request)
+	expect(reserveSpy).toHaveBeenCalledWith(
+		expect.objectContaining({ usesFreePublicInspectionAllowance: true, inspectionKind: "quality" }),
+	)
+})
+
+test("a private repository cannot use the free public repository allowance", async () => {
+	spyOn(rollout, "isInspectionEnabled").mockReturnValue(true)
+	repository = { ...SHOP_REPOSITORY, visibility: "private" }
+	const [status] = await postInspectionTopic("/inspection-topics/preview", {
+		inspectionKind: "quality",
+		usesFreePublicInspectionAllowance: true,
+	})
+	expect(status).not.toBe(200)
+	expect(startCheckSpy).not.toHaveBeenCalled()
+	expect(hasWrittenInspectionTopic()).toBe(false)
 })

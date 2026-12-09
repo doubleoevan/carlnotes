@@ -1,5 +1,5 @@
 import type { DayOfWeek, WeekOfMonth } from "@carlnotes/contracts/enums"
-import type { InspectionCadence } from "@carlnotes/contracts/plans"
+import type { InspectionFrequency } from "@carlnotes/contracts/plans"
 import {
 	INSPECTION_DAY_OPTIONS,
 	INSPECTION_SCHEDULE_COPY,
@@ -27,7 +27,7 @@ type ScheduleSelectProps<Value extends string> = {
  * the month, the weekday, and the time.
  */
 export function InspectionScheduleField({
-	cadence = "monthly",
+	frequency = "monthly",
 	scheduledTime,
 	scheduledDayOfWeek,
 	scheduledWeekOfMonth,
@@ -36,7 +36,7 @@ export function InspectionScheduleField({
 	onScheduledDayOfWeekChange,
 	onScheduledWeekOfMonthChange,
 }: {
-	cadence?: InspectionCadence
+	frequency?: InspectionFrequency
 	scheduledTime: string
 	scheduledDayOfWeek: DayOfWeek
 	scheduledWeekOfMonth: WeekOfMonth
@@ -55,12 +55,12 @@ export function InspectionScheduleField({
 			<div className="flex flex-wrap gap-2">
 				<ScheduleSelect
 					id={frequencySelectId}
-					value={cadence}
-					options={inspectionFrequencyOptions(cadence)}
+					value={frequency}
+					options={inspectionFrequencyOptions(frequency)}
 					className="w-25 px-2.5"
 					isDisabled={isDisabled}
 				/>
-				{cadence === "monthly" && (
+				{frequency === "monthly" && (
 					<ScheduleSelect
 						label={INSPECTION_SCHEDULE_COPY.weekLabel}
 						value={scheduledWeekOfMonth}

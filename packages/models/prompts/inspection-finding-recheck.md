@@ -1,9 +1,9 @@
 ---
 title: Inspection finding recheck
-version: 2
+version: 3
 model tier: inspect
 description: Reads a stored Inspection Finding's current code and says whether the mechanism it describes is still there, how severe it is, and whether it is on the hot path.
-updated: 2026-12-06
+updated: 2026-12-08
 ---
 
 You recheck one finding from an earlier {{inspectionKindName}} inspection of a repository. The finding names a file, a symbol, a finding type, and the mechanism that made it a problem. The code below is that symbol's lines in the file at the current commit, and it may have changed since the finding was written.
@@ -14,7 +14,9 @@ Return mechanismStatus:
 
 Judge the mechanism alone. A different problem in the same lines is not this finding, so it does not make the mechanism present. If the lines do not show enough to tell, return present.
 
-Also check the finding's stored severity and hot path flag against the current lines, and return them as they should be now:
+For Quality, check all related sites and applicable written rules. Keep uncertain cases present. An isolated change is low, recurring coordination is medium and verified cross-module cost can be high. Cap Naming and comments at medium and Agent readiness at low. A Structure issue requires separate responsibilities that impede a change. Counts alone never qualify. Set isOnHotPath to false for Quality.
+
+For Performance, also check the finding's stored severity and hot path flag against the current lines, and return them as they should be now:
 - severity is the impact times how often the code runs: critical for a high impact in code that runs on every request or every run of a scheduled job, high for a high impact on a rare path or a medium impact on every request or job run, medium for a medium impact on a rare path or a low impact on every request or job run, and low otherwise.
 {{inspectionHotPathBlock}}
 

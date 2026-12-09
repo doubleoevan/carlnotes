@@ -24,19 +24,20 @@ import {
 } from "@carlnotes/models/spendReservations"
 import { and, eq, sql } from "drizzle-orm"
 import { failPodcastEpisode } from "../podcast/publishPodcastEpisode"
+import { failInspection, startInspectionWorkflow } from "./dispatchInspection"
 import { createStoredCheckpointStore, type InspectionCheckpointStore } from "./inspectionCheckpoint"
 import type { InspectionRepositoryMap } from "./inspectionRepositoryMap"
 import { readInspectionSnapshot } from "./inspectionSnapshot"
 import { inspectionRepositoryReader } from "./installedRepositoryReader"
 import { publishRepositoryTakeaways } from "./repositoryJournal"
 import type { RepositoryName, RepositoryReader, RepositoryTreeEntry } from "./repositoryReader"
-import { failInspection, startInspectionWorkflow } from "./startInspection"
 
 // the stages that hold the recording's reservation instead of what the reserved amount has left
 const RECORDING_STAGES = new Set<InspectionStage>(["recording", "rendering"])
 
 // a pinned Inspection as its activities read it
 export type PinnedInspectionRow = {
+	usesFreePublicInspectionAllowance?: boolean
 	cost: string
 	hasReadEvidence?: boolean
 	readMode?: "full" | "incremental"
@@ -66,6 +67,7 @@ export async function loadPinnedInspection(inspectionId: string): Promise<Pinned
 		.select({
 			topicId: inspections.topicId,
 			ownerId: inspections.ownerId,
+			usesFreePublicInspectionAllowance: inspections.usesFreePublicInspectionAllowance,
 			inspectionKind: inspections.inspectionKind,
 			commitSha: inspections.commitSha,
 			modulePaths: pinnedModulePaths,
@@ -108,12 +110,13 @@ export async function readInspectionCommit(
 		repository,
 		commitSha,
 		modulePaths,
-	}: Pick<PinnedInspectionRow, "topicId" | "repository" | "commitSha" | "modulePaths">,
+		inspectionKind,
+	}: Pick<PinnedInspectionRow, "inspectionKind" | "topicId" | "repository" | "commitSha" | "modulePaths">,
 	reader?: RepositoryReader,
 ): Promise<InspectionCommit> {
 	reader ??= await inspectionRepositoryReader(topicId)
 	const [snapshotFiles, treeEntries] = await Promise.all([
-		readInspectionSnapshot({ reader, topicId, repository, commitSha, modulePaths }),
+		readInspectionSnapshot({ reader, inspectionKind, topicId, repository, commitSha, modulePaths }),
 		reader.listTree(repository, commitSha),
 	])
 	return { snapshotFiles, treeEntries }
@@ -160,8 +163,12 @@ export async function writeInspectionStage({
 		ownerId: inspections.ownerId,
 		cost: inspections.cost,
 		payer: inspections.inspectionPayer,
+		usesFreePublicInspectionAllowance: inspections.usesFreePublicInspectionAllowance,
 	})
-	if (!stageRow) {
+	if (stageRow?.usesFreePublicInspectionAllowance && stageRow.topicId) {
+		await clearStatusReads("inspection", stageRow.topicId)
+	}
+	if (!stageRow || stageRow.usesFreePublicInspectionAllowance) {
 		return
 	}
 
@@ -327,6 +334,16 @@ export async function restartInspection({
 	// the Budget the workflow reads, which counts what the Inspection already spent
 	const reservationId = toInspectionWorkflowId(inspectionId)
 	const spentCents = Math.ceil(Number(cost) * 100)
+	const [row] = await db
+		.select({
+			usesFreePublicInspectionAllowance: inspections.usesFreePublicInspectionAllowance,
+			heldCents: inspections.readEstimateCents,
+		})
+		.from(inspections)
+		.where(eq(inspections.id, inspectionId))
+	if (row?.usesFreePublicInspectionAllowance) {
+		return resumeFreePublicInspection(inspectionId, row.heldCents, spentCents)
+	}
 	// An own-key restart must still own the same grant and can reserve only media on the platform.
 	if (customerHoldCents) {
 		const grant = await inspectionGrant(inspectionId)
@@ -362,5 +379,17 @@ export async function restartInspection({
 		await releaseUserSpendReservation({ userId: ownerId, reservationId })
 		throw error
 	}
+	return "restarted"
+}
+
+async function resumeFreePublicInspection(
+	inspectionId: string,
+	heldCents: number | null,
+	spentCents: number,
+): Promise<"restarted" | "rejected"> {
+	if (!heldCents || heldCents <= spentCents) {
+		return "rejected"
+	}
+	await startInspectionWorkflow({ inspectionId, reservedCents: heldCents })
 	return "restarted"
 }

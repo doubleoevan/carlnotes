@@ -591,6 +591,11 @@ Both writers share the model call in `dashboardAiSummary.ts`. Only personal and 
 access withdraws both windows. `dashboardRebuild.ts` purges the cached copies and signals a coalesced rebuild.
 `dashboardWorkflowClient.ts` starts the nightly and signaled Dashboard workflows. `podcast/podcastEpisodeChapterRows.ts` builds the chapter rows for a published episode.
 
+`inspections/qualityReader.ts` sends pinned text over IPC to `inspections/qualityReaderChild.ts`.
+The child runs `runQualityStaticChecks` on JS and TS in `inspections/qualityStaticChecks.ts`.
+`inspections/inspectionStaticChecks.ts` supplies `runPerformanceStaticChecks` and the shared `InspectionFindingCandidate` type.
+`collectInspectionFindingCandidates` groups the results for the shared finding pass. `inspections/inspectionRulebook.ts` scopes written conventions.
+
 `inspections/inspectableFiles.ts` holds the inspectable file rules as one pure function over a tree listing and the
 picked module paths. It returns the inspectable files, their total size, and the sum of every blob in the tree for the
 1 GB check. Every rule reads a path or a blob size and never a file's content. A change to any rule raises
@@ -630,8 +635,8 @@ or shorter name of one stored symbol as that stored row, with the stored fingerp
 order (the owner's plan, a paused Inspection Repository, an admin's pause, an unchanged commit for a manual start, a spent
 budget and the manual Inspections cutoff for a start a user asked for, and the start gate against the estimate), inserts
 the running row through `insertRunningInspection`, which the one-running index turns into the Inspection under way, and
-runs `reserveAndStartInspection`: the lower of `toInspectionReservationCents` and the unreserved budget, then the
-workflow `inspection-<inspectionId>`. A rejected reservation or a workflow that does not start fails the row and
+calls `reserveAndStartInspection` in `inspections/dispatchInspection.ts`. It reserves the owner’s share or uses the
+free public repository allowance and starts workflow `inspection-<inspectionId>`. A rejected reservation or a workflow that does not start fails the row and
 releases what it held. The create runs the three steps itself around its transaction.
 `inspections/pinInspectionCommit.ts` is an Inspection's first activity: it reads the repository by GitHub's id as
 `readInspectionRepositoryPauseReason` does, stores a renamed repository's owner and name, the visibility, and the measured
@@ -651,7 +656,7 @@ the architecture read's limit from the reserved cents.
 `inspections/snapshotReadTools.ts` builds `listFolder`, `readFile`, and `searchText` over the snapshot's files held in
 memory as a map, so a path outside it reads nothing, and `toInspectionTool` makes a tool from a zod input schema.
 `inspections/findInspectionFindings.ts` runs the inspection kind's finder from `INSPECTION_FINDERS`, then the
-architecture read, and both resume from the checkpoint. `inspections/performanceFinder.ts` is Performance's finder: an
+architecture read, and both resume from the checkpoint. `inspections/inspectionFinder.ts` runs the shared finding pass for Performance and Quality, an
 agentic read on the kind's model through the proxy's Anthropic Messages route, with the three read tools and
 `reportInspectionFinding`, each tool result fenced under the pass's nonce, the system prompt and the context cached,
 and server-side compaction at the kind's trigger. It has no step limit: at its Budget one last step may call no tool,
@@ -684,7 +689,8 @@ through `prompts/inspection-field-notes-background.md`. Customer copy calls the 
 on the cheap `findingTitles` role, a title and a shorter title for each, keyed by id. Code keeps the first that is one
 line of at most 8 words and 80 characters with no quotation mark and no file path or file name. A finding whose titles
 both fail stays untitled for the next Inspection, and the caller charges the returned dollars.
-`inspections/rankInspectionFindings.ts` ranks a Topic's open and reopened findings by severity in one schema-locked
+`inspections/rankInspectionFindings.ts` ranks every open and reopened Quality issue by severity, affected modules, affected sites, reopened status and fingerprint. The episode covers the first 30. Fix all uses up to 500 issues the latest inspection read in the default Quality severity ranking.
+For Performance, Carl ranks open and reopened findings by severity in one schema-locked
 call on the kind's `inspection` alias, over up to 400 of them, through `prompts/inspection-finding-ranks.md`. Code keeps
 the ids it gave, once each and at most 30, and one transaction replaces the Topic's `severity_rank` values, 1 for the
 most severe. A call with no result is reported and leaves every finding unranked, and the caller charges the dollars.

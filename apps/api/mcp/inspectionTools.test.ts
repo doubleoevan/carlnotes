@@ -1,8 +1,9 @@
-// the five inspection tools: their place last in the list, a visitor's calls, create_inspection's preview,
+// the six inspection tools: their place last in the list, a visitor's calls, create_inspection's preview,
 // confirmation, and refusals, read_inspection_findings's whole-finding pages, read_fix_prompt's gate, formats, and
 // fence, the two finding status tools, the bound Topic, and the fences
 
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
+import { isInspectionEnabled } from "@carlnotes/contracts/enums"
 import type { FixPrompt } from "@carlnotes/contracts/fixPrompts"
 import type { InspectionReportCard } from "@carlnotes/contracts/inspectionReportCards"
 import {
@@ -167,6 +168,16 @@ test("the six inspection tools follow the 45 tools before them, with their title
 	const registeredTools = toRegisteredTools(USER)
 	const listedTools = [...registeredTools].map(([name, { config }]) => ({ name, ...config }))
 	expect(toMcpToolContractIssues(listedTools)).toEqual([])
+	const create = registeredTools.get("create_inspection")?.config
+	expect(create?.description?.includes("free monthly Quality inspection for a public repo")).toBe(
+		isInspectionEnabled("quality"),
+	)
+	expect(create).toHaveProperty("inputSchema")
+	if (isInspectionEnabled("quality")) {
+		expect(create).toHaveProperty("inputSchema.uses_free_public_inspection_allowance")
+	} else {
+		expect(create).not.toHaveProperty("inputSchema.uses_free_public_inspection_allowance")
+	}
 	for (const toolName of INSPECTION_TOOL_NAMES) {
 		expect(registeredTools.get(toolName)?.config).not.toHaveProperty("_meta")
 	}
@@ -278,17 +289,77 @@ test("create_inspection previews with a confirmation and fenced module paths, an
 	expect(createSpy).toHaveBeenCalledTimes(1)
 	expect(createSpy.mock.calls[0]?.[0]).toMatchObject({ userId: "user-1", modulePaths: ["apps/api"] })
 	expect(toStructured(createdResult)).toMatchObject({ status: "created", topicId: "topic-new" })
+	expect(toStructured(createdResult).isConverted).toBeUndefined()
+})
+
+test("free funding cannot request a paid Performance preview", async () => {
+	const preview = spyOn(createInspectionTopic, "previewInspectionTopic")
+	const result = await callTool(
+		"create_inspection",
+		{ repository_url: REPOSITORY_URL, inspection_kind: "performance", uses_free_public_inspection_allowance: true },
+		ENTERPRISE_USER,
+	)
+	expect(toResultText(result)).toContain("uses_free_public_inspection_allowance applies only to Quality")
+	expect(preview).not.toHaveBeenCalled()
+})
+
+test("confirmed paid conversion keeps the existing topic and distinguishes the outcome", async () => {
+	const { callCreateInspection } = await import("./createInspectionResults")
+	// Preview the same existing Topic on both calls, independently of the availability switch.
+	spyOn(createInspectionTopic, "previewInspectionTopic").mockResolvedValue({
+		status: "previewed",
+		githubRepositoryId: 42,
+		inspectionPreview: {
+			githubOwner: "octo",
+			githubName: "shop",
+			topicName: "Shop Quality",
+			modules: [],
+			inspectableBytes: 3000,
+			estimateCents: 2500,
+			conversionTopicId: "topic-new",
+			usesFreePublicInspectionAllowance: false,
+			frequency: "weekly",
+		},
+	})
+	const createSpy = spyOn(createInspectionTopic, "createInspectionTopic").mockResolvedValue({
+		status: "created",
+		isStarted: true,
+		topicId: "topic-new",
+		inspectionId: "inspection-1",
+	})
+	const request = {
+		userId: "user-1",
+		plan: "enterpriseGrowth",
+		clientId: null,
+		repositoryUrl: REPOSITORY_URL,
+		inspectionKind: "quality" as const,
+		usesFreePublicInspectionAllowance: false,
+		modulePaths: undefined,
+	}
+	const preview = await callCreateInspection({ ...request, confirmation: undefined })
+	expect(toResultText(preview)).toContain("weekly paid inspections")
+	expect(createSpy).not.toHaveBeenCalled()
+
+	// Only the confirmed write reports a conversion.
+	const result = await callCreateInspection({ ...request, confirmation: String(toStructured(preview).confirmation) })
+	expect(toStructured(result)).toMatchObject({ status: "created", topicId: "topic-new", isConverted: true })
+	expect(toResultText(result)).toContain("Carl converted")
 })
 
 test("create_inspection names each refusal's reason, holds no confirmation, and creates nothing", async () => {
 	// each refusal and a phrase its result says
 	const refusalCases: [createInspectionTopic.InspectionCreateRefused, string][] = [
-		[{ status: "refused", refusal: "planWithoutInspections" }, "need the Enterprise plan. The plans are at"],
+		[{ status: "refused", refusal: "planWithoutInspections" }, "require an Enterprise plan. The plans are at"],
 		[{ status: "refused", refusal: "overRepositoryLimit" }, "This plan's limit of 1 repository is reached."],
-		[{ status: "refused", refusal: "notPublic" }, "GitHub shows no public repository at that url."],
-		[{ status: "refused", refusal: "notFound" }, "GitHub shows no public repository at that url."],
-		[{ status: "refused", refusal: "short", shortCents: 50 }, "budget is 50 cents short of the first inspection"],
-		[{ status: "refused", refusal: "paused" }, "Manual inspections are paused until the 1st"],
+		[{ status: "refused", refusal: "notPublic" }, "GitHub shows no public repository at that URL."],
+		[{ status: "refused", refusal: "notFound" }, "GitHub shows no public repository at that URL."],
+		[{ status: "refused", refusal: "short", shortCents: 50 }, "budget is 50 cents short of this inspection"],
+		[{ status: "refused", refusal: "paused" }, "Carl couldn’t start this inspection."],
+		[
+			{ status: "refused", refusal: "paused", pauseReason: "daily" },
+			"Today’s free inspection budget is used up. Try again tomorrow.",
+		],
+		[{ status: "refused", refusal: "paused", pauseReason: "monthly" }, "Manual inspections are paused until the 1st"],
 		[{ status: "refused", refusal: "switchedOff" }, "Inspections are paused for now."],
 		[{ status: "refused", refusal: "archived" }, "an archived repository cannot be inspected"],
 		[{ status: "refused", refusal: "overTreeLimit" }, "too large to inspect whatever module paths are picked"],

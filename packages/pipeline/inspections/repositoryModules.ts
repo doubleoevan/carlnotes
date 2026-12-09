@@ -38,7 +38,11 @@ const packageJsonWorkspaces = z.object({
 const QUOTE_CHARACTERS = new Set(['"', "'", "`"])
 
 // a tree listing and the text of each root manifest that exists, by its path
-type DetectRepositoryModulesOptions = { treeEntries: RepositoryTreeEntry[]; manifestTexts: Map<string, string> }
+type DetectRepositoryModulesOptions = {
+	inspectionKind?: import("@carlnotes/contracts/enums").InspectionKind
+	treeEntries: RepositoryTreeEntry[]
+	manifestTexts: Map<string, string>
+}
 
 /**
  * Returns a repository's modules sorted by path with "." last, each with its inspectable bytes, from its tree and root
@@ -47,6 +51,7 @@ type DetectRepositoryModulesOptions = { treeEntries: RepositoryTreeEntry[]; mani
 export function detectRepositoryModules({
 	treeEntries,
 	manifestTexts,
+	inspectionKind,
 }: DetectRepositoryModulesOptions): RepositoryModule[] {
 	// find the workspace members, then put every file in the one module it belongs to
 	const memberPaths = findWorkspaceMemberPaths({ treeEntries, manifestTexts })
@@ -60,6 +65,7 @@ export function detectRepositoryModules({
 		path: modulePath,
 		inspectableBytes: toInspectableFiles({
 			treeEntries: treeEntriesOfModule,
+			inspectionKind,
 			modulePaths: [modulePath],
 			memberPaths: memberPaths.length ? [modulePath] : [],
 		}).inspectableBytes,

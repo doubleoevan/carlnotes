@@ -21,7 +21,6 @@ export {
 	inspectionFindingTypes,
 	inspectionSubjects,
 	MIN_INSPECTION_ESTIMATE_CENTS,
-	performanceFindingTypes,
 	toDefaultInspectionEstimateCents,
 	toInspectionKeptCents,
 	toInspectionReservationCents,
@@ -94,6 +93,20 @@ export const inspectionFailureReasons = [
 export type InspectionFailureReason = (typeof inspectionFailureReasons)[number]
 
 // why a preview or a create of an inspection Topic is refused
+export const FREE_QUALITY_ALLOWANCE_IN_USE =
+	"You already have a free Quality topic for a public repo. Pausing it keeps your place."
+
+/** Explain the paid frequency only when the preview supplies it. */
+export function toInspectionConversionText(frequency?: InspectionPreviewResponse["frequency"]): string {
+	const frequencyPrefix = frequency === "weekly" || frequency === "monthly" ? `${frequency} ` : ""
+	return `Switch this topic to ${frequencyPrefix}paid inspections and start one now. Your history and visibility stay the same. You can use your free inspection for another public repo.`
+}
+
+export const DAILY_INSPECTION_PAUSE = "Today’s free inspection budget is used up. Try again tomorrow."
+export const MONTHLY_INSPECTION_PAUSE =
+	"Manual inspections are paused until the 1st because the account’s monthly budget is nearly spent."
+export const INSPECTION_START_UNAVAILABLE = "Carl couldn’t start this inspection. Check the topic and try again."
+
 const inspectionCreateRefusals = [
 	"notGitHubRepositoryUrl",
 	"notFound",
@@ -213,7 +226,7 @@ export const inspectionReadFields = {
 export const inspectionRepositoryLine = z.object({
 	isVisibilityLocked: z.boolean().optional(),
 	...inspectionReadFields,
-	cadence: z.enum(["weekly", "monthly", "push"]).optional(),
+	frequency: z.enum(["weekly", "monthly", "push"]).optional(),
 	githubOwner: z.string(),
 	githubName: z.string(),
 	commitSha: z.string().nullable(),
@@ -355,6 +368,7 @@ export const inspectionFindingsQuery = z.object({
 	// which are the ones the report card counts
 	subject: z.enum(inspectionSubjects).optional(),
 	isInspected: z.enum(["true"]).optional(),
+	sort: z.enum(["rank", "recent"]).optional(),
 })
 
 // one page of a Topic's Inspection Findings, the next cursor if more remain, how many findings the statuses match, and
@@ -387,6 +401,7 @@ export type InspectionFindingUpdateRefusalResponse = z.infer<typeof inspectionFi
 
 // the preview's request: a repository url, an inspection kind, and the module paths picked, if any
 export const inspectionPreviewPayload = z.object({
+	usesFreePublicInspectionAllowance: z.boolean().optional(),
 	githubGrantId: z.uuid().optional(),
 	repositoryUrl: z.string().trim().min(1).max(2000),
 	inspectionKind: z.enum(inspectionKinds),
@@ -396,9 +411,11 @@ export type InspectionPreviewPayload = z.infer<typeof inspectionPreviewPayload>
 
 // the preview: the repository, its modules, the measured size of what is picked, and the inspection estimate
 export const inspectionPreviewResponse = z.object({
+	conversionTopicId: z.string().optional(),
+	usesFreePublicInspectionAllowance: z.boolean().optional(),
 	isPrivateRepository: z.boolean().optional(),
 	commitSha: z.string().optional(),
-	cadence: z.enum(["weekly", "monthly", "push"]).optional(),
+	frequency: z.enum(["weekly", "monthly", "push"]).optional(),
 	githubOwner: z.string(),
 	githubName: z.string(),
 	// the new Topic's default title, the repository's name as capitalized words and the kind's name, as "Bean Market
@@ -414,6 +431,7 @@ export type InspectionPreviewResponse = z.infer<typeof inspectionPreviewResponse
 // the week of the month of its scheduled Inspections, and the Team that owns it, if any. a create with no title takes
 // the preview's default title
 export const inspectionCreatePayload = inspectionPreviewPayload.extend({
+	conversionTopicId: z.string().optional(),
 	expectedCommitSha: z.string().max(64).optional(),
 	expectedEstimateCents: z.number().int().positive().optional(),
 	name: z.string().trim().min(1).optional(),
@@ -434,6 +452,7 @@ export type InspectionCreateResponse = z.infer<typeof inspectionCreateResponse>
 // the limit with no module picked, its modules and measured size, so the dialog opens the picker
 export const inspectionCreateRefusalResponse = z.object({
 	refusal: inspectionCreateRefusalDisplay,
+	pauseReason: z.enum(["daily", "monthly"]).optional(),
 	shortCents: z.number().int().positive().optional(),
 	modules: z.array(repositoryModule).optional(),
 	inspectableBytes: z.number().int().nonnegative().optional(),
@@ -451,6 +470,7 @@ export type InspectionStopResponse = z.infer<typeof inspectionStopResponse>
 // a refused start: the refusal, and the cents short if the start gate refused it
 export const inspectionStartRefusalResponse = z.object({
 	refusal: inspectionStartRefusalDisplay,
+	usesFreePublicInspectionAllowance: z.boolean().optional(),
 	shortCents: z.number().int().positive().optional(),
 })
 export type InspectionStartRefusalResponse = z.infer<typeof inspectionStartRefusalResponse>

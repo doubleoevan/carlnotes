@@ -185,6 +185,7 @@ function FixPromptParts({
 	const [format, setFormat] = useState<FixPromptFormat>(formatChoices[0]?.value ?? "agentPrompt")
 	const { copiedLabel, markCopied } = useCopyFeedback()
 	const fixPromptText = toFixPromptText(fixPrompt, format)
+	const selectedFormat = fixPrompt.formats.find((promptFormat) => promptFormat.format === format)
 
 	// keep a format the select offers, which every choice is
 	const handleFormatChange = (value: string): void => {
@@ -225,6 +226,24 @@ function FixPromptParts({
 					/>
 				}
 			/>
+			{selectedFormat?.rule &&
+				selectedFormat.sweep &&
+				(
+					[
+						["Rule", selectedFormat.rule],
+						["Sweep", selectedFormat.sweep],
+					] as const
+				).map(([name, text]) => (
+					<Button
+						key={name}
+						label={copiedLabel === name ? `${name} copied` : `Copy ${name}`}
+						onPress={async () => {
+							if (await copyToClipboard(text)) {
+								markCopied(name)
+							}
+						}}
+					/>
+				))}
 			<FixPromptText label={FIX_PROMPT_COPY.textLabel} text={fixPromptText} />
 
 			<FixPromptModelTable modelLines={fixPrompt.modelLines} ModelTable={ModelTable} />

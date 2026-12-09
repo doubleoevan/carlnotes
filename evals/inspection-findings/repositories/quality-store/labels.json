@@ -1,0 +1,138 @@
+{
+	"inspectionKind": "quality",
+	"modulePaths": [
+		".",
+		"adapters",
+		"audit",
+		"badges",
+		"card",
+		"catalog",
+		"checkout",
+		"dispatch",
+		"invoice",
+		"library",
+		"orders",
+		"reader",
+		"refund",
+		"stock",
+		"tax",
+		"tiny",
+		"totals",
+		"views",
+		"vocabulary"
+	],
+	"plantedFindings": [
+		{
+			"filePath": "checkout/amount.ts",
+			"symbolName": "checkoutAmount",
+			"findingType": "duplicateLogic",
+			"fixEffort": "medium",
+			"fingerprint": "443104de7b2bbf9a4553b9ceac064d5de433e00c39b4cba7a0669f5ee3b5fa82"
+		},
+		{
+			"filePath": "package.json",
+			"symbolName": "<module>",
+			"findingType": "unusedDependency",
+			"fixEffort": "small",
+			"fingerprint": "692c518460e42be850a2ac8cebb9b273a6a6519846c7bca3e9d6da8a2e46aaf3"
+		},
+		{
+			"filePath": "views/controls.tsx",
+			"symbolName": "<module>",
+			"findingType": "mixedResponsibilities",
+			"fixEffort": "medium",
+			"fingerprint": "a30a68f2ccf2e1244a2111d4adbcefe3e8ae7d804d13f0910353d16330fa7bfc"
+		},
+		{
+			"filePath": "orders/operations.ts",
+			"symbolName": "<module>",
+			"findingType": "mixedResponsibilities",
+			"fixEffort": "medium",
+			"fingerprint": "4989ef1a71d2e5421181a87b8469f96007887abdb80bb7fc3b461c2035322755"
+		},
+		{
+			"filePath": "vocabulary/receipt.ts",
+			"symbolName": "<module>",
+			"findingType": "moduleNamingAndComments",
+			"fixEffort": "medium",
+			"fingerprint": "2807e675a4a3c99abae17da29efb99aacc6a668a7c1cc7abe3bad6663a0b3d4a"
+		},
+		{
+			"filePath": "dispatch/hours.ts",
+			"symbolName": "<module>",
+			"findingType": "moduleNamingAndComments",
+			"fixEffort": "small",
+			"fingerprint": "5fa1826fcd13310754f29554dfd62841c6b3ec55c04f4fe0689851ee7f017dac"
+		},
+		{
+			"filePath": "reader/offset.ts",
+			"symbolName": "<module>",
+			"findingType": "moduleNamingAndComments",
+			"fixEffort": "small",
+			"fingerprint": "857785922c6fcbb64863b2b62ec4d125ed88c036956ce0245469c24796636bc5"
+		},
+		{
+			"filePath": "adapters/web.ts",
+			"symbolName": "readWebOrder",
+			"findingType": "inconsistentOperation",
+			"fixEffort": "medium",
+			"fingerprint": "55a11c43b5107d64e1df658c322ae96fbc62ff93ac99c240f6195ffe0a0a009f"
+		},
+		{
+			"filePath": "audit/returns.ts",
+			"symbolName": "recordReturn",
+			"findingType": "brokenWrittenRule",
+			"fixEffort": "small",
+			"fingerprint": "16f3fd14d20884b88d4cbc530ab550b51c5b1807573ca5bfca756ae69108c5b4"
+		},
+		{
+			"filePath": "library/browse.ts",
+			"symbolName": "<module>",
+			"findingType": "missingModuleAgentGuidance",
+			"fixEffort": "small",
+			"fingerprint": "48016157abf157b78c96e922b4eeb6a7cbc69d42f71fc0b12dc6cbaf6a324377"
+		}
+	],
+	"cleanSymbols": [
+		{
+			"filePath": "badges/status.tsx",
+			"symbolName": "<module>"
+		},
+		{
+			"filePath": "card/price.tsx",
+			"symbolName": "<module>"
+		},
+		{
+			"filePath": "tax/tax.ts",
+			"symbolName": "<module>"
+		},
+		{
+			"filePath": "refund/refund.ts",
+			"symbolName": "<module>"
+		},
+		{
+			"filePath": "totals/math.ts",
+			"symbolName": "<module>"
+		},
+		{
+			"filePath": "stock/count.ts",
+			"symbolName": "<module>"
+		},
+		{
+			"filePath": "tiny/index.ts",
+			"symbolName": "<module>"
+		},
+		{
+			"filePath": "catalog/list.ts",
+			"symbolName": "<module>"
+		},
+		{
+			"filePath": "catalog/detail.ts",
+			"symbolName": "<module>"
+		},
+		{
+			"filePath": "catalog/format.lua",
+			"symbolName": "<module>"
+		}
+	]
+}

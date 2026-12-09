@@ -135,7 +135,14 @@ export type FixPromptModelRecommendationPayload = z.infer<typeof fixPromptModelR
 export const fixPromptResponse = z.object({
 	commitSha: z.string(),
 	commitSubject: z.string().nullable(),
-	formats: z.array(z.object({ format: fixPromptFormatDisplay, text: z.string() })),
+	formats: z.array(
+		z.object({
+			format: fixPromptFormatDisplay,
+			text: z.string(),
+			rule: z.string().optional(),
+			sweep: z.string().optional(),
+		}),
+	),
 	modelLines: z.array(fixPromptModelLine),
 })
 export type FixPrompt = z.infer<typeof fixPromptResponse>

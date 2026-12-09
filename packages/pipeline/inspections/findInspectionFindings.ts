@@ -13,7 +13,8 @@ import {
 	toFreshFindingPass,
 } from "./inspectionCheckpoint"
 import { toArchitectureAndRecheckLimitCents, toFindingPassBudgetCents } from "./inspectionCost"
-import { findPerformanceFindings, type InspectionFinderOptions } from "./performanceFinder"
+import { type InspectionFinderOptions, runInspectionFindingPass } from "./inspectionFinder"
+import { isRulebookPath } from "./inspectionRulebook"
 import { type InspectionArchitecture, readInspectionArchitecture } from "./readInspectionArchitecture"
 import type { InspectionContext } from "./readInspectionContext"
 import type { RepositoryTreeEntry } from "./repositoryReader"
@@ -23,7 +24,10 @@ import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
 export type InspectionFinder = (options: InspectionFinderOptions) => Promise<FindingPassCheckpoint>
 
 // each inspection kind's finder
-const INSPECTION_FINDERS: Record<InspectionKind, InspectionFinder> = { performance: findPerformanceFindings }
+const INSPECTION_FINDERS: Record<InspectionKind, InspectionFinder> = {
+	performance: runInspectionFindingPass,
+	quality: runInspectionFindingPass,
+}
 
 // what the finding work reads: the snapshot, the commit's tree, the context, the cents reserved, and the store
 export type FindInspectionFindingsOptions = {
@@ -85,7 +89,7 @@ export async function findInspectionFindings({
 	if (!pass.ending) {
 		const savePass = (savedPass: FindingPassCheckpoint, stepDollars: number): Promise<void> =>
 			checkpointStore.write({ pass: savedPass, architecture: null, rechecks: null }, stepDollars)
-		const files = selectedSnapshot(snapshotFiles, options.selectedPaths)
+		const files = selectedSnapshot(snapshotFiles, options.selectedPaths, inspectionKind)
 		pass = await INSPECTION_FINDERS[inspectionKind]({ ...options, snapshotFiles: files, pass, savePass })
 	}
 
@@ -123,10 +127,16 @@ export async function findInspectionFindings({
 	}
 }
 
-function selectedSnapshot(files: Map<string, string>, paths?: string[]): Map<string, string> {
+function selectedSnapshot(
+	files: Map<string, string>,
+	paths: string[] | undefined,
+	inspectionKind: InspectionKind,
+): Map<string, string> {
 	if (!paths) {
 		return files
 	}
 	const selected = new Set(paths)
-	return new Map([...files].filter(([path]) => selected.has(path)))
+	return new Map(
+		[...files].filter(([path]) => selected.has(path) || (inspectionKind === "quality" && isRulebookPath(path))),
+	)
 }

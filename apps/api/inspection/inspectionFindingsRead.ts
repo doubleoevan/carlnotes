@@ -34,6 +34,8 @@ import { parseJsonCursor, toJsonCursor } from "../cursors"
 // a page's cursor: the last finding's status, Carl's rank of it, impact, last seen time in epoch seconds to the
 // microsecond, and id. a cursor from before the ranks reads as unranked
 const inspectionFindingsCursor = z.object({
+	scope: z.string().optional(),
+	sort: z.enum(["rank", "recent"]).optional(),
 	status: z.enum(inspectionFindingStatuses),
 	severityRank: z.int32().positive().nullable().default(null),
 	impact: z.enum(inspectionFindingImpacts),
@@ -114,7 +116,7 @@ const FINDINGS_ORDER = [
 const SEVERITY_ORDER = [asc(inspectionFindings.severity), desc(inspectionFindings.isOnHotPath), ...FINDINGS_ORDER]
 
 // the order a read of findings asks for: the issues list's, or the report card's by severity
-export type InspectionFindingsOrder = "list" | "severity"
+export type InspectionFindingsOrder = "list" | "severity" | "recent"
 
 // a finding's row as the read selects it: every column but the Topic, the fingerprint, and the fix fields that only a
 // Fix Prompt reads
@@ -133,6 +135,9 @@ type InspectionFindingRow = Omit<
 	// and the last seen Inspection, the symbol lines' hash, and the row's times, which the read never returns
 	| "lastSeenInspectionId"
 	| "symbolLinesHash"
+	| "qualityEvidence"
+	| "affectedModules"
+	| "affectedSites"
 	| "createdAt"
 	| "updatedAt"
 > & {
@@ -170,7 +175,13 @@ function selectInspectionFindingRows({
 			and(eq(inspectionFindingRatings.inspectionFindingId, inspectionFindings.id), readerRatingFilter),
 		)
 		.where(filter)
-		.orderBy(...(order === "severity" ? SEVERITY_ORDER : FINDINGS_ORDER))
+		.orderBy(
+			...(order === "recent"
+				? [desc(inspectionFindings.lastSeenAt), asc(inspectionFindings.id)]
+				: order === "severity"
+					? SEVERITY_ORDER
+					: FINDINGS_ORDER),
+		)
 		.limit(limit)
 		.offset(offset)
 }
@@ -186,6 +197,7 @@ type ReadInspectionFindingsOptions = {
 	subject?: InspectionSubject
 	isInspected?: boolean
 	// the page after a cursor or the numbered page, and its size
+	sort?: "rank" | "recent"
 	cursor?: string
 	pageNumber?: number
 	pageSize?: number
@@ -202,19 +214,21 @@ export async function readInspectionFindings({
 	userId,
 	statuses,
 	subject,
-	isInspected,
+	isInspected: shouldShowLatestReadOnly,
+	sort = "rank",
 	cursor,
 	pageNumber,
 	pageSize = INSPECTION_FINDINGS_PAGE_SIZE,
 }: ReadInspectionFindingsOptions): Promise<InspectionFindingsResponse | null> {
 	// a cursor that does not parse reads nothing
 	const afterCursor = cursor ? parseJsonCursor(inspectionFindingsCursor, cursor) : null
-	if (cursor && !afterCursor) {
+	const filterKey = JSON.stringify([topicId, subject, !!shouldShowLatestReadOnly, statuses?.toSorted(), sort])
+	if (cursor && (!afterCursor || (afterCursor.scope ? afterCursor.scope !== filterKey : sort === "recent"))) {
 		return null
 	}
 
 	// the Topic's findings of the statuses and the subject, and of those the ones after the cursor
-	const statusFilters = toFindingsFilters({ topicId, statuses, subject, isInspected })
+	const statusFilters = toFindingsFilters({ topicId, statuses, subject, isInspected: shouldShowLatestReadOnly })
 	const pageFilter = afterCursor ? and(...statusFilters, toAfterCursorFilter(afterCursor)) : and(...statusFilters)
 
 	// the page and one more finding, which says whether more remain, beside the count, the repository, and the latest
@@ -222,6 +236,7 @@ export async function readInspectionFindings({
 	const [findingRows, [findingCountRow], findingContext] = await Promise.all([
 		selectInspectionFindingRows({
 			filter: pageFilter,
+			order: sort === "recent" ? "recent" : "list",
 			limit: pageSize + 1,
 			offset: !afterCursor && pageNumber ? (pageNumber - 1) * pageSize : 0,
 			userId,
@@ -239,7 +254,7 @@ export async function readInspectionFindings({
 	const lastRow = findingRows.length > pageSize ? pageRows.at(-1) : undefined
 	return {
 		findings: pageRows.map((findingRow) => toInspectionFinding(findingRow, findingContext)),
-		nextCursor: lastRow ? toJsonCursor(toCursor(lastRow)) : null,
+		nextCursor: lastRow ? toJsonCursor({ ...toCursor(lastRow), scope: filterKey, sort }) : null,
 		findingCount: findingCountRow?.findingCount ?? 0,
 		counts: findingContext.counts,
 	}
@@ -297,12 +312,14 @@ export async function readFixPromptFindings({
 	statuses,
 	subject,
 	order,
-	isInspected,
+	isInspected: shouldShowLatestReadOnly,
 	limit,
 }: FixPromptFindingsOptions): Promise<FixPromptFinding[]> {
 	// the Topic's findings of the list's statuses, every status if none, of the subject if one, and only those the latest
 	// Inspection read if asked
-	const findingsFilter = and(...toFindingsFilters({ topicId, statuses, subject, isInspected }))
+	const findingsFilter = and(
+		...toFindingsFilters({ topicId, statuses, subject, isInspected: shouldShowLatestReadOnly }),
+	)
 
 	// Limit decryption to the same ordered findings that the export returns.
 	const [findingRows, findingContext] = await Promise.all([
@@ -346,7 +363,7 @@ function toFindingsFilters({
 	topicId,
 	statuses,
 	subject,
-	isInspected,
+	isInspected: shouldShowLatestReadOnly,
 }: Pick<ReadInspectionFindingsOptions, "topicId" | "statuses" | "subject" | "isInspected">): SQL[] {
 	// the Topic, then the statuses if given
 	const filters: SQL[] = [eq(inspectionFindings.topicId, topicId)]
@@ -358,7 +375,7 @@ function toFindingsFilters({
 	if (subject) {
 		filters.push(toSubjectFilter(subject))
 	}
-	if (isInspected) {
+	if (shouldShowLatestReadOnly) {
 		filters.push(eq(inspectionFindings.isNotInspected, false))
 	}
 	return filters
@@ -410,6 +427,9 @@ async function readFindingContext(topicId: string): Promise<FindingContext> {
 function toAfterCursorFilter(afterCursor: InspectionFindingsCursor): SQL {
 	const { impact, lastSeenEpoch, id } = afterCursor
 	const { impact: impactColumn, lastSeenAt, id: idColumn } = inspectionFindings
+	if (afterCursor.sort === "recent") {
+		return sql`(-extract(epoch from ${lastSeenAt}), ${idColumn}) > (-(${lastSeenEpoch}::numeric), ${id})`
+	}
 	const cursorStatusKey = STATUS_KEYS[afterCursor.status]
 	const cursorRankKey = toRankKey(afterCursor)
 	return sql`(${statusKey}, ${rankKey}, ${impactColumn}, -extract(epoch from ${lastSeenAt}), ${idColumn}) > (${cursorStatusKey}::int, ${cursorRankKey}::int, ${impact}::inspection_finding_impact, -(${lastSeenEpoch}::numeric), ${id})`

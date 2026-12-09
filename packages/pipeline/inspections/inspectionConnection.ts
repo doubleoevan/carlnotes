@@ -1,3 +1,4 @@
+import { inspectionKinds, isInspectionEnabled } from "@carlnotes/contracts/enums"
 import {
 	type ExecutionEvidence,
 	evaluationVersion,
@@ -20,7 +21,7 @@ import { writePrompt } from "@carlnotes/models/prompts/write"
 import { runWithConcurrency } from "@carlnotes/server/concurrency"
 import { discoverInspectionModels, externalInspectionId, providerContext } from "@carlnotes/server/inspectionInventory"
 import { probeInspectionRole } from "@carlnotes/server/inspectionProviderProbe"
-import { and, desc, eq, sql } from "drizzle-orm"
+import { and, desc, eq, inArray, sql } from "drizzle-orm"
 
 type Connection = typeof connections.$inferSelect
 type Change =
@@ -43,12 +44,22 @@ async function approvedModels(
 		.from(executions)
 		.where(
 			and(
-				eq(executions.inspectionKind, "performance"),
+				inArray(
+					executions.inspectionKind,
+					inspectionKinds.filter((inspectionKind) => isInspectionEnabled(inspectionKind)),
+				),
 				eq(executions.provider, credential.provider),
 				eq(executions.context, context),
 				eq(executions.version, evaluationVersion),
 			),
 		)
+	// One owner selection serves both kinds. Prefer the existing default when both recommend a model.
+	// Each run still requires passing evidence for its own kind in customerInspectionGrant.
+	rows.sort(
+		(leftModel, rightModel) =>
+			Number(rightModel.recommended) - Number(leftModel.recommended) ||
+			leftModel.inspectionKind.localeCompare(rightModel.inspectionKind),
+	)
 	return rows.filter(
 		(row) =>
 			row.verifiedAt &&
@@ -143,7 +154,8 @@ async function verifyChange(
 				selectedModel = await checkAccess(ownerId, credential, inventory, prior.selectedModel, signal)
 			} else if (change.action === "refresh") {
 				const available = await approvedModels(credential, inventory)
-				selectedModel = available.find((m) => m.modelId === prior?.selectedModel)?.modelId ?? null
+				selectedModel =
+					available.find((candidateModel) => candidateModel.modelId === prior?.selectedModel)?.modelId ?? null
 			} else {
 				selectedModel = await checkAccess(
 					ownerId,

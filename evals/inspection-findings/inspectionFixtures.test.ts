@@ -147,3 +147,18 @@ test("a found issue whose fix effort differs from its label's is listed with bot
 	])
 	expect(fixEffortRun.passedUnitCount).toBe(3)
 })
+
+test("the locked Quality repository covers all seven subjects and excludes the unselected module", async () => {
+	const fixture = await loadInspectionFixture(join(FIXTURE_REPOSITORIES_PATH, "quality-store"))
+	const { labels, snapshotFiles } = fixture
+	expect(labels.cleanSymbols).toHaveLength(10)
+	expect(labels.plantedFindings).toHaveLength(10)
+	expect(snapshotFiles.has("excluded/old.ts")).toBe(false)
+	expect(snapshotFiles.has("AGENTS.md")).toBe(true)
+	for (const label of labels.plantedFindings) {
+		expect(snapshotFiles.has(label.filePath)).toBe(true)
+		const filePath =
+			label.findingType === "moduleNamingAndComments" ? (label.filePath.split("/")[0] ?? ".") : label.filePath
+		expect(label.fingerprint).toBe(toInspectionFindingFingerprint({ ...label, inspectionKind: "quality", filePath }))
+	}
+})

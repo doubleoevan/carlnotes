@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto"
+import type { InspectionKind } from "@carlnotes/contracts/enums"
 import {
 	evaluationVersion,
 	type InspectionProvider,
@@ -97,11 +98,14 @@ async function platformInventory(
 	return { provider, state, models }
 }
 
-async function readPlatformInventory(refresh: boolean): Promise<PlatformInspectionInventory> {
+async function readPlatformInventory(
+	refresh: boolean,
+	inspectionKind: InspectionKind,
+): Promise<PlatformInspectionInventory> {
 	const history = await db
 		.select()
 		.from(inspectionExecutionModels)
-		.where(eq(inspectionExecutionModels.inspectionKind, "performance"))
+		.where(eq(inspectionExecutionModels.inspectionKind, inspectionKind))
 	return Promise.all(
 		inspectionProviders.map((provider) =>
 			platformInventory(
@@ -117,7 +121,9 @@ async function readPlatformInventory(refresh: boolean): Promise<PlatformInspecti
 export async function managePlatformInventory(
 	request: PlatformInspectionRequest,
 ): Promise<PlatformInspectionInventory | null> {
-	const inventory = await readPlatformInventory(request.action !== "list")
+	// Older admin clients request the Performance inventory. Keep each recommendation within its own kind.
+	const inspectionKind = request.inspectionKind ?? "performance"
+	const inventory = await readPlatformInventory(request.action !== "list", inspectionKind)
 	if (request.action !== "recommend") {
 		return inventory
 	}
@@ -136,7 +142,7 @@ export async function managePlatformInventory(
 					eq(inspectionExecutionModels.id, request.executionId),
 					eq(inspectionExecutionModels.version, evaluationVersion),
 					eq(inspectionExecutionModels.passed, true),
-					eq(inspectionExecutionModels.inspectionKind, "performance"),
+					eq(inspectionExecutionModels.inspectionKind, inspectionKind),
 				),
 			)
 			.for("update")
@@ -156,5 +162,5 @@ export async function managePlatformInventory(
 			)
 		return true
 	})
-	return changed ? readPlatformInventory(false) : null
+	return changed ? readPlatformInventory(false, inspectionKind) : null
 }

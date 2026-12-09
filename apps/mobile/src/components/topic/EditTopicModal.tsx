@@ -170,7 +170,7 @@ export function EditTopicModal({
 				{/* an inspection Topic's schedule, or a Topic's scan frequency, its time, and its day (weekly only) */}
 				{isInspection ? (
 					<InspectionScheduleField
-						cadence={topic?.inspectionRepository?.cadence}
+						frequency={topic?.inspectionRepository?.frequency}
 						scheduledTime={fields.scheduledTime}
 						scheduledDayOfWeek={fields.scheduledDayOfWeek}
 						onScheduledTimeChange={fields.setScheduledTime}

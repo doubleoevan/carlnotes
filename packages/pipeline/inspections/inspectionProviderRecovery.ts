@@ -111,11 +111,11 @@ async function resumeVerifiedRun(run: PausedRun): Promise<void> {
 		!reason ||
 		!run.customerHoldCents ||
 		(await inspectionPayer(ownerId)) !== "customer" ||
-		!(await hasInspectionPlan(ownerId, "execution", repositoryId))
+		!(await hasInspectionPlan(ownerId, "execution", repositoryId, run.inspectionKind))
 	) {
 		return
 	}
-	const grant = await customerInspectionGrant(ownerId)
+	const grant = await customerInspectionGrant(ownerId, db, run.inspectionKind)
 	if (
 		!grant ||
 		grant.modelId !== run.modelId ||

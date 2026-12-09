@@ -33,7 +33,8 @@ export async function callReadFixPrompt({ readOptions, format }: ReadFixPromptCa
 
 	// the asked format's text fenced with its backticks kept, then the model table
 	const { commitSha, formats, modelLines } = readResult.fixPrompt
-	const formatText = formats.find((formatEntry) => formatEntry.format === format)?.text ?? ""
+	const selectedFormat = formats.find((promptFormat) => promptFormat.format === format)
+	const formatText = selectedFormat?.text ?? ""
 	const fixPromptText = fenceRepositoryText(formatText, crypto.randomUUID())
 	const commitLine = toFixPromptCommitLine(commitSha)
 	const text = [
@@ -45,6 +46,12 @@ export async function callReadFixPrompt({ readOptions, format }: ReadFixPromptCa
 	].join("\n")
 	return toStatusResult(text, {
 		status: "ready",
+		...(selectedFormat?.rule && selectedFormat.sweep
+			? {
+					rule: fenceRepositoryText(selectedFormat.rule, crypto.randomUUID()),
+					sweep: fenceRepositoryText(selectedFormat.sweep, crypto.randomUUID()),
+				}
+			: {}),
 		commitSha,
 		commitLine,
 		format,

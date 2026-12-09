@@ -132,3 +132,20 @@ test("a finding cannot add instructions or a remote image outside its quoted fie
 		).toBe(true)
 	}
 })
+
+test("both Quality formats copy Rule and Sweep separately and export them once", () => {
+	const options = {
+		...OPTIONS,
+		shape: "quality" as const,
+		fixGuidance: "## Rule\nDefine receipt in AGENTS.md.\n## Sweep\nRename bill in orders.",
+	}
+	for (const format of assembleFixPrompt(options)) {
+		expect(format.rule).toContain("Define receipt")
+		expect(format.rule).not.toContain("Rename bill")
+		expect(format.sweep).toContain("Rename bill")
+		expect(format.sweep).not.toContain("Define receipt")
+	}
+	const text = assembleFixPromptExport({ shape: "quality", findings: [options] })
+	expect(text.match(/Define receipt/g)).toHaveLength(1)
+	expect(text.match(/Rename bill/g)).toHaveLength(1)
+})

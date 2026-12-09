@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test"
-import type { InspectionPreviewResponse } from "@carlnotes/contracts/inspections"
+import { isInspectionEnabled } from "@carlnotes/contracts/enums"
+import { type InspectionPreviewResponse, toInspectionConversionText } from "@carlnotes/contracts/inspections"
 import {
 	canCreateInspection,
 	canSessionCreateInspection,
 	DEFAULT_NEW_INSPECTION_SETTINGS,
 	EMPTY_NEW_INSPECTION,
+	INSPECTION_KIND_OPTIONS,
 	toInspectionCreatePayload,
 	toInspectionEstimateLabel,
 	toInspectionPreviewPayload,
@@ -17,6 +19,7 @@ import {
 	withRepositoryUrl,
 	withToggledModule,
 } from "./newInspection"
+import { NEW_INSPECTION_STORY_REQUESTS, NEW_INSPECTION_STORY_STATES } from "./newInspectionStories"
 
 // a repository of two modules, 18.0 MB in all
 const MODULES = [
@@ -53,7 +56,9 @@ test("a private repository accepts an owner’s title but never publishes the in
 
 describe("refusal lines", () => {
 	test("each refusal shows its line, and a short budget names the cents short", () => {
-		expect(toInspectionRefusalLine({ refusal: "paused" })).toBe("New inspections are paused for now. Try again later.")
+		expect(toInspectionRefusalLine({ refusal: "paused" })).toBe(
+			"Carl couldn’t start this inspection. Check the topic and try again.",
+		)
 		expect(toInspectionRefusalLine({ refusal: "overRepositoryLimit" })).toBe(
 			"You already inspect as many repositories as your plan allows.",
 		)
@@ -155,4 +160,63 @@ describe("the create", () => {
 		expect(canSessionCreateInspection({ role: "user", plan: "gold" })).toBe(false)
 		expect(canSessionCreateInspection(undefined)).toBe(false)
 	})
+})
+
+test("a workspace change preserves the free allowance or paid conversion through confirmation", async () => {
+	for (const initial of [NEW_INSPECTION_STORY_STATES.qualityPublic, NEW_INSPECTION_STORY_STATES.qualityConversion]) {
+		// Repick one workspace using the same request adapter as the web and native stories.
+		const changed = withToggledModule(initial, "packages/pricing")
+		const request = toInspectionPreviewPayload(changed)
+		const preview = await NEW_INSPECTION_STORY_REQUESTS.sendInspectionPreview(request)
+		const state = withInspectionPreviewResult(changed, preview)
+		const create = toInspectionCreatePayload({
+			state,
+			settings: DEFAULT_NEW_INSPECTION_SETTINGS,
+			initialTeam: undefined,
+		})
+
+		// A conversion keeps its weekday and time and adopts the plan’s frequency. A free Topic stays monthly.
+		expect(request.modulePaths).toEqual(["apps/checkout-api"])
+		expect(create.inspectionKind).toBe("quality")
+		expect(create.usesFreePublicInspectionAllowance).toBe(initial.usesFreePublicInspectionAllowance)
+		expect(state.inspectionPreview?.usesFreePublicInspectionAllowance).toBe(initial.usesFreePublicInspectionAllowance)
+		expect(state.inspectionPreview?.frequency).toBe(initial.usesFreePublicInspectionAllowance ? "monthly" : "weekly")
+		expect(create.conversionTopicId).toBe(initial.usesFreePublicInspectionAllowance ? undefined : "existing-topic")
+	}
+})
+
+test("clearing a draft title blocks new Topics and still permits conversion of an existing one", () => {
+	const settings = { ...DEFAULT_NEW_INSPECTION_SETTINGS, name: "  " }
+	expect(canCreateInspection(NEW_INSPECTION_STORY_STATES.qualityPublic, settings)).toBe(false)
+	expect(canCreateInspection(NEW_INSPECTION_STORY_STATES.qualityConversion, settings)).toBe(true)
+})
+
+test("paid conversion describes the preview frequency without guessing a missing one", () => {
+	expect(toInspectionConversionText("monthly")).toContain("monthly paid inspections")
+	expect(toInspectionConversionText("weekly")).toContain("weekly paid inspections")
+	expect(toInspectionConversionText()).toContain("to paid inspections and start one now")
+})
+
+test("pause messages explain only confirmed limits and keep the free manual start distinct", async () => {
+	const { toInspectionStartRefusalLine } = await import("./inspectionRepositoryActions")
+	expect(toInspectionRefusalLine({ refusal: "paused", pauseReason: "daily" })).toContain("Try again tomorrow.")
+	expect(toInspectionRefusalLine({ refusal: "paused", pauseReason: "monthly" })).toContain("until the 1st")
+	expect(
+		toInspectionStartRefusalLine({ refusal: "planWithoutInspections", usesFreePublicInspectionAllowance: true }),
+	).toContain("Carl checks this repository monthly.")
+	expect(toInspectionStartRefusalLine({ refusal: "planWithoutInspections" })).toBe(
+		"Paid inspections require an Enterprise plan.",
+	)
+})
+
+test("the picker names both implemented kinds and marks only future ones as coming soon", () => {
+	expect(INSPECTION_KIND_OPTIONS.map(({ label }) => label)).toEqual([
+		"Performance",
+		"Quality",
+		"Security (soon)",
+		"Tech Stack (soon)",
+	])
+	expect(INSPECTION_KIND_OPTIONS.find(({ value }) => value === "quality")?.isDisabled).toBe(
+		!isInspectionEnabled("quality"),
+	)
 })

@@ -151,35 +151,39 @@ const PREMIUM_PLAN = {
 // Payer is orthogonal to plan rank. All three tiers inherit Premium.
 export type InspectionPayer = "platform" | "customer"
 export type EnterprisePlan = Extract<Plan, `enterprise${string}`>
-export type InspectionCadence = "monthly" | "weekly" | "push"
-export type PlannedInspectionKind = "performance" | "security" | "upgrades"
-export const INSPECTION_CADENCE = {
-	enterprise: { performance: "monthly", security: "monthly", upgrades: "weekly" },
-	enterpriseGrowth: { performance: "weekly", security: "weekly", upgrades: "weekly" },
-	enterpriseScale: { performance: "weekly", security: "push", upgrades: "weekly" },
-} as const satisfies Record<EnterprisePlan, Record<PlannedInspectionKind, InspectionCadence>>
+export type InspectionFrequency = "monthly" | "weekly" | "push"
+export type PlannedInspectionKind = "performance" | "security" | "upgrades" | "quality"
+export const INSPECTION_FREQUENCY = {
+	enterprise: { performance: "monthly", quality: "monthly", security: "monthly", upgrades: "weekly" },
+	enterpriseGrowth: { performance: "weekly", quality: "weekly", security: "weekly", upgrades: "weekly" },
+	enterpriseScale: { performance: "weekly", quality: "weekly", security: "push", upgrades: "weekly" },
+} as const satisfies Record<EnterprisePlan, Record<PlannedInspectionKind, InspectionFrequency>>
 
 // The inspection owner determines the schedule even when a teammate opens the editor.
-export function inspectionOwnerCadence(
+export function inspectionOwnerFrequency(
 	plan: Plan | "unknown",
-	kind: PlannedInspectionKind,
+	inspectionKind: PlannedInspectionKind,
 	hasInstallation: boolean,
-): InspectionCadence {
-	return inspectionCadence(isEnterprisePlan(plan) ? plan : "enterprise", kind, hasInstallation)
+	usesFreePublicInspectionAllowance = false,
+): InspectionFrequency {
+	if (usesFreePublicInspectionAllowance && (inspectionKind === "quality" || inspectionKind === "upgrades")) {
+		return "monthly"
+	}
+	return inspectionFrequency(isEnterprisePlan(plan) ? plan : "enterprise", inspectionKind, hasInstallation)
 }
-/** Whether a plan includes repository inspections. */
+/** Whether a plan includes paid repository inspections. */
 export function isEnterprisePlan(plan: Plan | "unknown"): plan is EnterprisePlan {
-	return Object.hasOwn(INSPECTION_CADENCE, plan)
+	return Object.hasOwn(INSPECTION_FREQUENCY, plan)
 }
 
 /** Resolve URL-only push schedules to weekly. Only executable kinds can enter the worker. */
-export function inspectionCadence(
+export function inspectionFrequency(
 	plan: EnterprisePlan,
-	kind: PlannedInspectionKind,
+	inspectionKind: PlannedInspectionKind,
 	hasInstallation: boolean,
-): InspectionCadence {
-	const cadence = INSPECTION_CADENCE[plan][kind]
-	return cadence === "push" && !hasInstallation ? "weekly" : cadence
+): InspectionFrequency {
+	const frequency = INSPECTION_FREQUENCY[plan][inspectionKind]
+	return frequency === "push" && !hasInstallation ? "weekly" : frequency
 }
 
 const OWN_KEY_MONTHLY_CENTS = {

@@ -6,6 +6,7 @@ import {
 	type InspectionRepositoryLineData,
 } from "@carlnotes/contracts/inspections"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
+import { useState } from "react"
 import type { InspectionFindingsState } from "../hooks/useInspectionFindings"
 
 // the repository line after an Inspection, with two of its five workspaces picked, and the same repository while one
@@ -133,4 +134,38 @@ export function toStoryFindingsState(fields: Partial<InspectionFindingsState> = 
 		rateFinding: async () => undefined,
 		...fields,
 	}
+}
+
+// the more severe issue was last seen before the smaller one
+const QUALITY_SORT_FINDINGS: InspectionFinding[] = [
+	{
+		...STORY_FINDING,
+		findingType: "duplicateLogic",
+		title: "Two checkout paths calculate different totals",
+		mechanism: "The checkout and refund paths maintain separate discount calculations.",
+		fix: "Share the discount calculation and test both paths.",
+	},
+	{
+		...STORY_FINDING,
+		id: "finding-2",
+		findingType: "unnecessaryPassThroughLayer",
+		title: "An extra helper forwards the order unchanged",
+		mechanism: "A single caller passes its order through a helper that adds no behavior.",
+		fix: "Call the order formatter directly.",
+		impact: "low",
+		lastSeenAt: "2026-12-01T09:00:00.000Z",
+	},
+]
+
+/** Shows both Quality orders without making an API request. */
+export function useQualitySortStory(): InspectionFindingsState {
+	// change the order while keeping the same two issues
+	const [sort, setSort] = useState<"rank" | "recent">("rank")
+	return toStoryFindingsState({
+		sort,
+		setSort,
+		findings: sort === "recent" ? [...QUALITY_SORT_FINDINGS].reverse() : QUALITY_SORT_FINDINGS,
+		pageCount: 1,
+		counts: null,
+	})
 }

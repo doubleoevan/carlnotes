@@ -1,4 +1,5 @@
 import { sendPlatformInspectionInventory } from "@carlnotes/client/billingClient"
+import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { PlatformInspectionInventory, PlatformInspectionRequest } from "@carlnotes/contracts/inspectionProviders"
 import { useEffect, useState } from "react"
 import { toast } from "sonner"
@@ -12,6 +13,7 @@ const STATUS = { passed: "Passed", missing: "No longer listed", unverified: "Not
 
 // Only check provider access when an administrator opens the inventory.
 export function InspectionModelInventory() {
+	const [inspectionKind, setInspectionKind] = useState<InspectionKind>("performance")
 	const [inventory, setInventory] = useState<PlatformInspectionInventory>()
 	const [provider, setProvider] = useState("anthropic")
 	const [busy, setBusy] = useState(true)
@@ -20,7 +22,7 @@ export function InspectionModelInventory() {
 	// The accordion mounts this card on demand. Ignore responses from an earlier opening.
 	useEffect(() => {
 		let active = true
-		sendPlatformInspectionInventory({ action: "list" }).then(
+		sendPlatformInspectionInventory({ action: "list", inspectionKind }).then(
 			(models) => {
 				if (active) {
 					setInventory(models)
@@ -36,13 +38,13 @@ export function InspectionModelInventory() {
 		return () => {
 			active = false
 		}
-	}, [])
+	}, [inspectionKind])
 
 	// Only the explicit actions below can refresh provider access or change a recommendation.
 	async function update(request: PlatformInspectionRequest): Promise<void> {
 		setBusy(true)
 		try {
-			setInventory(await sendPlatformInspectionInventory(request))
+			setInventory(await sendPlatformInspectionInventory({ ...request, inspectionKind }))
 		} catch {
 			toast.error("Couldn’t verify the list of inspection models. Try again.")
 		} finally {
@@ -53,9 +55,28 @@ export function InspectionModelInventory() {
 		<TableCard>
 			<div className="flex flex-wrap items-center justify-between gap-2">
 				<p className="min-w-0 flex-1 basis-64 text-sm text-muted-foreground">
-					The recommended model is the default for owners who connect their own key. Each provider needs a passing
-					evaluation.
+					Each inspection kind needs a passing evaluation. New connections prefer the Performance recommendation when
+					both kinds have a default.
 				</p>
+				<Select
+					value={inspectionKind}
+					disabled={busy}
+					onValueChange={(value) => {
+						if ((value === "performance" || value === "quality") && value !== inspectionKind) {
+							setBusy(true)
+							setInventory(undefined)
+							setInspectionKind(value)
+						}
+					}}
+				>
+					<SelectTrigger aria-label="Inspection kind" className="w-full sm:w-44">
+						<SelectValue />
+					</SelectTrigger>
+					<SelectContent>
+						<SelectItem value="performance">Performance</SelectItem>
+						<SelectItem value="quality">Quality</SelectItem>
+					</SelectContent>
+				</Select>
 				<Button size="sm" disabled={busy} onClick={() => void update({ action: inventory ? "refresh" : "list" })}>
 					{busy ? "Checking access…" : inventory ? "Refresh" : "Try again"}
 				</Button>

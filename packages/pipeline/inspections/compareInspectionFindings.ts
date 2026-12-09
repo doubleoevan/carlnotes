@@ -130,7 +130,7 @@ export async function compareInspectionFindings(
 		}
 
 		// the counts and the report card, with findings_written_at, which a second call finds
-		const inspectedLineCount = countInspectedLines(options.snapshotFiles)
+		const inspectedLineCount = countInspectedLines(options.snapshotFiles, inspectionKind)
 		const reportCard = gradeInspection({
 			inspectionKind,
 			findings: toWrittenInspectionFindings({ storedFindings, changes }),

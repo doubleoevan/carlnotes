@@ -1,0 +1,11 @@
+{
+	"githubRepositoryId": 910011,
+	"githubOwner": "carlnotes-fixtures",
+	"githubName": "quality-store",
+	"defaultBranch": "main",
+	"homepage": null,
+	"description": "Book store with independent browse and search entry points in library",
+	"commitSha": "9d97513d6e3aea2965617b46d70e4e194553f58a40e25d9c7838bde310d2bb2a",
+	"releases": [],
+	"contextPages": []
+}

@@ -1,3 +1,4 @@
+import { authClient } from "@carlnotes/client/authClient"
 import type { TopicDraftTeam } from "@carlnotes/contracts/topicPayloads"
 import { TOPIC_NAME_CHARS } from "@carlnotes/contracts/topics"
 import {
@@ -6,6 +7,7 @@ import {
 	NewInspectionDialog as SharedNewInspectionDialog,
 } from "@carlnotes/core/components/NewInspectionDialog"
 import type { NewInspectionState } from "@carlnotes/core/lib/newInspection"
+import { canCreatePaidInspection } from "@carlnotes/core/lib/newInspection"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { type ComponentProps, useEffect, useId } from "react"
 import { toast } from "sonner"
@@ -42,8 +44,10 @@ export function NewInspectionDialog({
 	onCreated: (topicId: string) => void
 	onClose: () => void
 }) {
+	const { data: session } = authClient().useSession()
 	return (
 		<SharedNewInspectionDialog
+			canCreatePaidInspection={!!requests || canCreatePaidInspection(session?.user)}
 			initialTeam={initialTeam}
 			initialState={initialState}
 			requests={requests}
@@ -192,11 +196,11 @@ export const NEW_INSPECTION_DIALOG_ELEMENTS: NewInspectionDialogElements = {
 			</DialogContent>
 		</Dialog>
 	),
-	KindLine: ({ start, end, label, value, options }) => (
+	KindLine: ({ start, end, label, value, options, onChange }) => (
 		<DialogDescription asChild>
 			<div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
 				<span>{start}</span>
-				<Select value={value}>
+				<Select value={value} onValueChange={onChange}>
 					<SelectTrigger data-inspection-kind size="sm" aria-label={label} className="text-foreground">
 						<SelectValue />
 					</SelectTrigger>

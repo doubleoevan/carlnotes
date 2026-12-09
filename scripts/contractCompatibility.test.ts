@@ -287,3 +287,18 @@ test("a line whose kind no frozen option names is skipped, and a frozen kind is 
 	expect(isSkippedLineKind(frozenResponse, "type", { type: "text", text: "Hi" })).toBe(false)
 	expect(isSkippedLineKind(frozenResponse, "type", "not a line")).toBe(false)
 })
+
+test("installed display enum fallbacks accept new labels only while reading a response", () => {
+	const frozen = { type: "string", enum: ["performance", "unknown"] }
+	const current = { type: "string", enum: [...frozen.enum, "quality"] }
+	expect(compareResponse(frozen, current)).toEqual([])
+	expect(compareRequest(current, frozen)).not.toEqual([])
+	expect(compareResponse(frozen, { type: "number", enum: [1] })).not.toEqual([])
+	const nullable = (values: string[], required: string[]): JsonSchema => ({
+		type: "object",
+		required,
+		properties: { kind: { anyOf: [{ type: "string", enum: values }, { type: "null" }] } },
+	})
+	expect(compareResponse(nullable(["a"], []), nullable(["a", "b"], []))).toEqual([])
+	expect(compareResponse(nullable(["a"], ["kind"]), nullable(["a", "b"], ["kind"]))).not.toEqual([])
+})

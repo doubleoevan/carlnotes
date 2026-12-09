@@ -186,6 +186,60 @@ model_list:
       max_input_tokens: 1000000
       max_output_tokens: 128000
 
+  - model_name: health-inspection-quality-full
+    litellm_params:
+      model: anthropic/claude-fable-5-2
+      api_key: os.environ/CODE_INSPECTION_API_KEY
+      reasoning_effort: high
+      timeout: 900
+      stream_timeout: 300
+      input_cost_per_token: 0.000008
+      cache_read_input_token_cost: 0.0000002
+      cache_creation_input_token_cost: 0.00001
+      output_cost_per_token: 0.00004
+    model_info:
+      friendly_name: "Claude Fable 5.2"
+      supports_function_calling: true
+      supports_prompt_caching: true
+      max_input_tokens: 1000000
+      max_output_tokens: 128000
+
+  - model_name: health-inspection-quality-incremental
+    litellm_params:
+      model: anthropic/claude-fable-5-2
+      api_key: os.environ/CODE_INSPECTION_API_KEY
+      reasoning_effort: xhigh
+      timeout: 900
+      stream_timeout: 300
+      input_cost_per_token: 0.000008
+      cache_read_input_token_cost: 0.0000002
+      cache_creation_input_token_cost: 0.00001
+      output_cost_per_token: 0.00004
+    model_info:
+      friendly_name: "Claude Fable 5.2"
+      supports_function_calling: true
+      supports_prompt_caching: true
+      max_input_tokens: 1000000
+      max_output_tokens: 128000
+
+  - model_name: health-inspection-quality
+    litellm_params:
+      model: anthropic/claude-fable-5-2
+      api_key: os.environ/CODE_INSPECTION_API_KEY
+      reasoning_effort: xhigh
+      timeout: 900
+      stream_timeout: 300
+      input_cost_per_token: 0.000008
+      cache_read_input_token_cost: 0.0000002
+      cache_creation_input_token_cost: 0.00001
+      output_cost_per_token: 0.00004
+    model_info:
+      friendly_name: "Claude Fable 5.2"
+      supports_function_calling: true
+      supports_prompt_caching: true
+      max_input_tokens: 1000000
+      max_output_tokens: 128000
+
   # the titles of every inspection kind's findings, a few plain words each from a finding's type and mechanism, in one
   # short structured call after an Inspection's comparison. it writes and does not act, so it runs at low effort.
   # Claude Haiku 5.5 at $0.10/M input, $0.01/M cache read, $0.125/M cache write, $0.50/M output

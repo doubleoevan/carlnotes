@@ -1,5 +1,5 @@
 import type { DayOfWeek, WeekOfMonth } from "@carlnotes/contracts/enums"
-import type { InspectionCadence } from "@carlnotes/contracts/plans"
+import type { InspectionFrequency } from "@carlnotes/contracts/plans"
 import {
 	INSPECTION_DAY_OPTIONS,
 	INSPECTION_SCHEDULE_COPY,
@@ -16,7 +16,7 @@ import { ScheduleRow } from "@/components/topic/EditTopicFields"
  * the week of the month, the weekday, and the time on the device's time picker.
  */
 export function InspectionScheduleField({
-	cadence = "monthly",
+	frequency = "monthly",
 	scheduledTime,
 	scheduledDayOfWeek,
 	scheduledWeekOfMonth,
@@ -25,7 +25,7 @@ export function InspectionScheduleField({
 	onScheduledDayOfWeekChange,
 	onScheduledWeekOfMonthChange,
 }: {
-	cadence?: InspectionCadence
+	frequency?: InspectionFrequency
 	scheduledTime: string
 	scheduledDayOfWeek: DayOfWeek
 	scheduledWeekOfMonth: WeekOfMonth
@@ -47,12 +47,12 @@ export function InspectionScheduleField({
 					<>
 						<ChoiceSelect
 							label={INSPECTION_SCHEDULE_COPY.frequencyLabel}
-							value={cadence}
-							options={inspectionFrequencyOptions(cadence)}
+							value={frequency}
+							options={inspectionFrequencyOptions(frequency)}
 							isDisabled={isDisabled}
 							onChange={() => {}}
 						/>
-						{cadence === "monthly" && (
+						{frequency === "monthly" && (
 							<ChoiceSelect
 								label={INSPECTION_SCHEDULE_COPY.weekLabel}
 								value={scheduledWeekOfMonth}

@@ -63,6 +63,6 @@ export const Enterprise: Story = {
 		const canvas = within(canvasElement)
 		await expect(canvas.getByText("$0.10 of $250.00")).toBeVisible()
 		await expect(canvas.getByText("Manual inspections pause")).toBeVisible()
-		await expect(canvas.getByText("Every brew and inspection pauses until the 1st")).toBeVisible()
+		await expect(canvas.getByText("Every brew and paid inspection pauses until the 1st")).toBeVisible()
 	},
 }
