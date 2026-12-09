@@ -332,6 +332,7 @@ function ScanNotePanel({
 				</div>
 			)}
 			<TopicScanRecap
+				isHistory
 				scan={{ ...scan, ...scanNote }}
 				allowedUrls={allowedUrls}
 				findings={findings}

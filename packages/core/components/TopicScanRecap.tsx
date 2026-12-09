@@ -7,6 +7,7 @@ import type { SourceRemoval, SourceResultsChartProps } from "./SourceResultsChar
 // platform adapters render the same diary body inside their dialog or sheet
 export type TopicScanRecapProps = {
 	scan: ScanRecapFields
+	isHistory?: boolean
 	allowedUrls?: ReadonlySet<string>
 	findings?: TopicFinding[]
 	copyMarkdown?: string
@@ -28,6 +29,7 @@ export type TopicScanRecapComponents = {
  */
 export function TopicScanRecap({
 	scan,
+	isHistory,
 	allowedUrls,
 	findings: topicFindings,
 	copyMarkdown,
@@ -51,6 +53,7 @@ export function TopicScanRecap({
 			{/* keep the chart outside the bounded note */}
 			{scan.sourceResults && (
 				<SourceResultsChart
+					heading={isHistory ? "Footnotes" : undefined}
 					sourceResults={scan.sourceResults.sources}
 					scannedAt={scan.finishedAt ?? scan.startedAt}
 					earlierKeptCount={scan.sourceResults.earlierKeptCount}

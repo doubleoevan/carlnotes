@@ -156,6 +156,7 @@ function ScanNote({ topic, scan }: { topic: TopicResponse; scan: TopicScan }) {
 	}
 	return (
 		<TopicScanRecap
+			isHistory
 			scan={{ ...scan, ...query.data }}
 			topic={topic}
 			findings={topic.findings.filter((finding) => finding.scanId === scan.id)}

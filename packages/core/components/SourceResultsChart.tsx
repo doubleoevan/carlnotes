@@ -9,6 +9,7 @@ export type SourceRemoval = {
 	onRemoveSource: (sourceId: string, label: string) => void
 }
 export type SourceResultsChartProps = {
+	heading?: string
 	sourceResults: SourceResult[]
 	scannedAt: string
 	earlierKeptCount: number
@@ -45,6 +46,7 @@ export type SourceResultsChartComponents = {
  * Renders the chart's ordered Sources, expansion state, and earlier Findings through platform row adapters.
  */
 export function SourceResultsChart({
+	heading = "Source footnotes",
 	sourceResults,
 	scannedAt,
 	earlierKeptCount,
@@ -65,7 +67,7 @@ export function SourceResultsChart({
 	const handleToggleRow = (rowId: string): void => setOpenRowId((openId) => (openId === rowId ? null : rowId))
 	return (
 		<Frame
-			heading="Source footnotes"
+			heading={heading}
 			dateLabel={toMonthDayLabel(scannedAt)}
 			summary={`${toSourceResultsLine({ rows, earlierKeptCount, earlierFoundCount })} Tap a source for details.`}
 		>

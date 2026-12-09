@@ -40,11 +40,13 @@ import { toTypeRoleStyle } from "@/typeRoleStyles"
  */
 export function TopicScanRecap({
 	scan,
+	isHistory,
 	findings,
 	topic,
 	sourceRemoval,
 }: {
 	scan: ScanRecapFields
+	isHistory?: boolean
 	findings: TopicFinding[]
 	topic: { id: string; name: string; prompt: string; findings: TopicFinding[] }
 	sourceRemoval?: SourceRemoval
@@ -64,6 +66,7 @@ export function TopicScanRecap({
 			{scan.status === "failed" && <TopicScanFailure error={scan.error} canPurchase={canPurchase} />}
 			<SharedTopicScanRecap
 				scan={scan}
+				isHistory={isHistory}
 				findings={findings}
 				allowedUrls={new Set(topic.findings.map((finding) => finding.url))}
 				copyMarkdown={copyMarkdown}

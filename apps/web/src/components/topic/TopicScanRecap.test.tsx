@@ -89,6 +89,14 @@ test("a scan with no source results renders no chart", () => {
 	expect(html).toContain("4 min taken")
 })
 
+// History uses a shorter heading than the other scan recaps
+test("the History popup labels the chart Footnotes", () => {
+	const html = renderToStaticMarkup(
+		<TopicScanRecap isHistory scan={{ ...FINISHED_SCAN, sourceResults: SOURCE_RESULTS }} />,
+	)
+	expect(html).toContain(">Footnotes</h3>")
+})
+
 // the chart sits between Carl's notes and the time and cost footer
 test("a scan with source results renders the chart after the note and before the footer", () => {
 	const html = renderToStaticMarkup(<TopicScanRecap scan={{ ...FINISHED_SCAN, sourceResults: SOURCE_RESULTS }} />)
