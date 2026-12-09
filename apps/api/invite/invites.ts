@@ -1,7 +1,7 @@
 // the invite links: creating a topic or team link, the target a token opens, a topic's pending invites, and the
 // link routes
 
-import type { Invite, InviteSource } from "@carlnotes/contracts/invites"
+import type { Invite, InviteSource, PendingTopicInvitesPage } from "@carlnotes/contracts/invites"
 import { inviteCreatePayload } from "@carlnotes/contracts/payloads"
 import { PLANS } from "@carlnotes/contracts/plans"
 import { DAY_MS } from "@carlnotes/contracts/time"
@@ -18,6 +18,7 @@ import { Hono } from "hono"
 import { isAllowed } from "../authorization"
 import type { AnalyticsProperties } from "../currentUser"
 import { type AppEnv, currentUser, toAnalyticsProperties } from "../currentUser"
+import { parseJsonCursor, timedRowCursor, toCursorTimestamp, toJsonCursor } from "../cursors"
 import { toTeamRole } from "../team/members"
 import { loadTopicPostRow } from "../topicPost/topicPosts"
 import { acceptInviteToken, toTokenRejection } from "./inviteAcceptance"
@@ -156,21 +157,57 @@ export async function toInviteTarget(token: string): Promise<InviteTokenTarget |
 /**
  * A topic's pending invites, the ones that can still be accepted, for its owner's invite list.
  */
-export async function loadPendingTopicInvites(topicId: string): Promise<Invite[]> {
+export async function loadPendingTopicInviteEmails(topicId: string): Promise<string[]> {
+	const [row] = await db
+		.select({
+			emails: sql<
+				string[]
+			>`array_agg(${invites.email} order by ${invites.invitedAt},${invites.id}) filter(where ${invites.email} is not null)`,
+		})
+		.from(invites)
+		.where(pendingTopicInviteFilter(topicId))
+	return row?.emails ?? []
+}
+
+function pendingTopicInviteFilter(topicId: string) {
+	return and(
+		eq(invites.topicId, topicId),
+		isNull(invites.declinedAt),
+		or(isNull(invites.expiresAt), sql`${invites.expiresAt} > now()`),
+		sql`${invites.usedCount} < ${invites.maxUses}`,
+	)
+}
+
+export async function loadPendingTopicInvites(topicId: string, cursor?: string): Promise<PendingTopicInvitesPage> {
+	const after = cursor ? parseJsonCursor(timedRowCursor, cursor) : null
+	const pageSize = 50
 	// a declined, expired, or used up invite cannot be handed out, so none of them are listed
 	const inviteRows = await db
-		.select()
+		.select({
+			id: invites.id,
+			email: invites.email,
+			token: invites.token,
+			maxUses: invites.maxUses,
+			usedCount: invites.usedCount,
+			expiresAt: invites.expiresAt,
+			at: toCursorTimestamp(invites.invitedAt),
+		})
 		.from(invites)
 		.where(
 			and(
-				eq(invites.topicId, topicId),
-				isNull(invites.declinedAt),
-				or(isNull(invites.expiresAt), sql`${invites.expiresAt} > now()`),
-				sql`${invites.usedCount} < ${invites.maxUses}`,
+				pendingTopicInviteFilter(topicId),
+				after ? sql`(${invites.invitedAt},${invites.id}) > (${after.at}::timestamptz,${after.id})` : undefined,
 			),
 		)
-		.orderBy(invites.invitedAt)
-	return inviteRows.map(toInvite)
+		.orderBy(invites.invitedAt, invites.id)
+		.limit(pageSize + 1)
+
+	// keep the lookahead row for the next request
+	const last = inviteRows[pageSize - 1]
+	return {
+		invites: inviteRows.slice(0, pageSize).map(toInvite),
+		nextCursor: last && inviteRows.length > pageSize ? toJsonCursor({ at: last.at, id: last.id }) : undefined,
+	}
 }
 
 // the caller's newest link invite for the target that can still be handed out, or null when none is live.
@@ -214,7 +251,7 @@ async function toLinkInviteMaxUses(userId: string): Promise<number> {
 }
 
 // one invite row. the topic owner's list and the create response both show it
-export function toInvite(invite: typeof invites.$inferSelect): Invite {
+export function toInvite(invite: Pick<typeof invites.$inferSelect, keyof Invite>): Invite {
 	return {
 		id: invite.id,
 		email: invite.email,
@@ -227,6 +264,23 @@ export function toInvite(invite: typeof invites.$inferSelect): Invite {
 
 // the link routes: creating a topic's or a team's link, and accepting a join token
 export const invitesRoute = new Hono<AppEnv>()
+	.get("/topics/:id/invite-emails", async (context) => {
+		// only the owner can open the editor's pending invitations
+		const userId = currentUser(context)
+		if (!userId) {
+			return context.json({ error: "unauthorized" }, 401)
+		}
+		const topicId = context.req.param("id")
+		const [owned] = await db
+			.select({ id: topics.id })
+			.from(topics)
+			.where(and(eq(topics.id, topicId), eq(topics.ownerId, userId)))
+		if (!owned) {
+			return context.json({ error: "not found" }, 404)
+		}
+		context.header("Cache-Control", "private, no-store")
+		return context.json(await loadPendingTopicInviteEmails(topicId))
+	})
 	.post("/topics/:id/invites", zValidator("json", inviteCreatePayload), async (context) => {
 		// reject a signed-out visitor
 		const userId = currentUser(context)

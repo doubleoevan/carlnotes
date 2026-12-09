@@ -2,8 +2,10 @@
 // image leaves no visitor page that names the old file
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { restoreConnectionPool, stubConnectionPool, toTableRow } from "@carlnotes/db/connectionPoolStub"
+import * as podcastFeedCache from "@carlnotes/db/podcastFeedCache"
 import { restoreRedisClient, stubRedisClient } from "@carlnotes/db/redisClientStub"
 import { topicImageRenders } from "@carlnotes/db/schema/topicImages"
+import * as store from "@carlnotes/db/store"
 import { toVisitorTopicPageKey } from "@carlnotes/db/visitorPageCaches"
 import * as edgePurge from "@carlnotes/server/edgePurge"
 import * as temporalClient from "../temporalClient"
@@ -73,4 +75,37 @@ test("a replaced image deletes the visitor copy of the topic page, so the next r
 	})
 	expect(storedValueByKey.has(toVisitorTopicPageKey("topic-1"))).toBe(false)
 	expect(purgeSpy.mock.calls).toEqual([["topic-image:topic-1"]])
+})
+
+test("cover cleanup bounds listings and deletes only after every prefix succeeds", async () => {
+	// list the show and three hundred episode covers
+	spyOn(podcastFeedCache, "deletePodcastFeedCache").mockResolvedValue(undefined)
+	const ids = Array.from({ length: 300 }, (_, index) => String(index).padStart(3, "0"))
+	stubConnectionPool(({ text, values }) => {
+		expect(values.at(-1)).toBe(100)
+		const after = text.includes(" > ") ? String(values.at(-2)) : ""
+		return ids
+			.filter((id) => id > after)
+			.slice(0, 100)
+			.map((id) => [id])
+	})
+	const remove = spyOn(store, "deleteStoredObjects").mockResolvedValue(undefined)
+	let active = 0
+	let peakRequestCount = 0
+	const list = spyOn(store, "listStoredObjectKeys").mockImplementation(async (prefix) => {
+		// let every available slot fill
+		active++
+		peakRequestCount = Math.max(peakRequestCount, active)
+		await Promise.resolve()
+		active--
+		return [prefix]
+	})
+	await topicCovers.forgetTopicCovers("topic")
+	expect(peakRequestCount).toBeLessThanOrEqual(8)
+	expect(new Set(remove.mock.calls[0]?.[0]).size).toBe(301)
+
+	// a failed listing leaves every stored cover in place
+	list.mockRejectedValueOnce(new Error("listing failed"))
+	await expect(topicCovers.forgetTopicCovers("topic")).rejects.toThrow("listing failed")
+	expect(remove).toHaveBeenCalledTimes(1)
 })

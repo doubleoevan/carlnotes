@@ -1,9 +1,12 @@
 // podcast episode image route tests: the editor gate for a visitor and for a user who may not edit, the regenerate
 // limit, a render that names the podcast episode, a flagged upload, an upload saved as unchecked if its check could not
 // run, and an unchecked file to its uploader alone
-import { afterEach, expect, mock, spyOn, test } from "bun:test"
+
+import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
 import { toPodcastEpisodeImageUrls } from "@carlnotes/contracts/topicImages"
 import { restoreConnectionPool, stubConnectionPool, toSelectionRow } from "@carlnotes/db/connectionPoolStub"
+import { clearMemoryRateLimitWindows } from "@carlnotes/db/memoryRateLimitWindows"
+import { restoreRedisClient, stubRedisClient } from "@carlnotes/db/redisClientStub"
 import * as store from "@carlnotes/db/store"
 import * as uncheckedImagesDb from "@carlnotes/db/uncheckedImages"
 import * as moderationModels from "@carlnotes/models/moderation"
@@ -18,8 +21,15 @@ import { toSignedInApp } from "../testSession"
 import { namedTopicColumns } from "../topic/permissions"
 import { podcastEpisodeImagesRoute } from "./podcastEpisodeImagesRoute"
 
+// Keep the shared counter and its memory fallback local to each route case.
+beforeEach(() => {
+	stubRedisClient()
+	clearMemoryRateLimitWindows()
+})
+
 // put the pool and every spy back after each test
 afterEach(() => {
+	restoreRedisClient()
 	restoreConnectionPool()
 	mock.restore()
 })

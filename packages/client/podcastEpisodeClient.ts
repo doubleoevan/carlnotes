@@ -2,6 +2,7 @@
 // sendTopicPodcastEpisodeVideoImageRegeneration, and sendTopicPodcastEpisodeVideoProfileOrder keep their names, because
 // the frozen api contract keys their routes by them
 
+import { type PodcastEpisodeCard, podcastEpisodeCard } from "@carlnotes/contracts/home"
 import type { PodcastEpisodeListenPayload } from "@carlnotes/contracts/payloads"
 import {
 	nextUnplayedPodcastEpisodeResponse,
@@ -33,7 +34,21 @@ import { type ApiResponse, apiClient, fetchApi, readApiErrorMessage, readApiResp
 import { readTopicGate, type TopicGate } from "./topicClient"
 import type { UploadedTopicImage } from "./topicImageClient"
 
-// the url params of a podcast episode's own page
+/**
+ * Loads a page of cards for the Topic’s ready Topic Videos.
+ */
+export async function fetchTopicVideoCards(topicId: string, pageIndex: number): Promise<PodcastEpisodeCard[]> {
+	// read the signed-in user's reactions with the cards
+	const response = await apiClient().api.topics[":id"].films.$get({
+		param: { id: topicId },
+		query: { page: String(pageIndex) },
+	})
+	if (!response.ok) {
+		throw new Error("Could not load films")
+	}
+	return readApiResponse(podcastEpisodeCard.array(), response)
+}
+
 export type PodcastEpisodePageParams = { topicId: string; season: string; episodeNumber: string }
 
 /**
@@ -111,7 +126,7 @@ export async function fetchSeasonPodcastEpisodes({
 	// preserve the empty fallback unless the caller requests an error
 	const response = await apiClient()
 		.api.topics[":id"].episodes.$get(
-			{ param: { id: topicId }, query: { season: String(season) } },
+			{ param: { id: topicId }, query: { season: String(season), page: String(options.page ?? 0) } },
 			{ init: { signal: options.signal } },
 		)
 		.catch((error) => {
@@ -330,6 +345,7 @@ export async function sendResetPodcastFeed(
 // request cancellation and optional errors for retryable failures and denied access
 export type PodcastEpisodeRequestOptions = { shouldThrowOnError?: boolean; signal?: AbortSignal }
 type FetchSeasonPodcastEpisodesOptions = PodcastEpisodeRequestOptions & {
+	page?: number
 	topicId: string
 	season: number
 }

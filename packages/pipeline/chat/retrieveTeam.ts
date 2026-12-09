@@ -5,7 +5,7 @@ import { scans } from "@carlnotes/db/schema/scans"
 import { teams } from "@carlnotes/db/schema/teams"
 import { teamTopics } from "@carlnotes/db/schema/teamTopics"
 import { sources, topics } from "@carlnotes/db/schema/topics"
-import { and, desc, eq, inArray, isNotNull } from "drizzle-orm"
+import { and, desc, eq, inArray, isNotNull, or, type SQL, sql } from "drizzle-orm"
 import { MAX_SCAN_SUMMARIES, type RetrievedFinding, retrieveFindings, toTopicSourceLine } from "./retrieve"
 import { embedRetrievalQuery, readDocsBlock } from "./retrieveDocs"
 
@@ -35,19 +35,16 @@ export async function retrieveTeamChatContext(
 		return null
 	}
 
-	// the team's owned topics
-	const ownedTopicRows = await db
-		.select({ id: topics.id, name: topics.name, prompt: topics.prompt })
-		.from(topics)
-		.where(eq(topics.teamId, teamId))
-	// the team's shared topics
-	const sharedTopicRows = await db
-		.select({ id: topics.id, name: topics.name, prompt: topics.prompt })
-		.from(teamTopics)
-		.innerJoin(topics, eq(topics.id, teamTopics.topicId))
-		.where(eq(teamTopics.teamId, teamId))
-	// the topicIds list that drives the topic reads. the topicNameByTopicId map labels each finding and source line
-	const teamTopicRows = [...ownedTopicRows, ...sharedTopicRows]
+	// Project only the fields the model needs. Keep complete prompts and the owned group first.
+	const sharedTopicIds = db.select({ id: teamTopics.topicId }).from(teamTopics).where(eq(teamTopics.teamId, teamId))
+	const ownedTopic = eq(topics.teamId, teamId)
+	type TeamChatTopicRow = { id: string; name: string; prompt: string }
+	const teamTopicRows = await readTeamChatContextRows<TeamChatTopicRow, TeamChatTopicRow>(
+		sql`select ${topics.id}, ${topics.name}, ${topics.prompt} from ${topics}
+			where ${or(ownedTopic, inArray(topics.id, sharedTopicIds))}
+			order by case when ${ownedTopic} then 0 else 1 end, ${topics.id}`,
+		(row) => row,
+	)
 	const topicIds = teamTopicRows.map((topicRow) => topicRow.id)
 	const topicNameByTopicId = new Map(teamTopicRows.map((topicRow) => [topicRow.id, topicRow.name]))
 
@@ -63,7 +60,7 @@ export async function retrieveTeamChatContext(
 	])
 	return {
 		teamName: team.name,
-		topics: teamTopicRows.map((topicRow) => ({ name: topicRow.name, prompt: topicRow.prompt })),
+		topics: teamTopicRows.map(({ name, prompt }) => ({ name, prompt })),
 		findings: retrievedFindings,
 		sources: teamSources,
 		scanSummaries,
@@ -71,18 +68,39 @@ export async function retrieveTeamChatContext(
 	}
 }
 
-// every topic's ready sources in one query, each line prefixed with its topic's name
-async function readTeamSources(topicIds: string[], topicNameById: Map<string, string>): Promise<string[]> {
-	const topicSourceRows = await db
-		.select({ topicId: sources.topicId, sourceKind: sources.kind, config: sources.config })
-		.from(sources)
-		.where(and(inArray(sources.topicId, topicIds), isReadySharedSource))
+const TEAM_CHAT_BATCH_SIZE = 100
 
-	// each line names its topic, then the source
-	return topicSourceRows.map((topicSourceRow) => {
-		const topicName = topicNameById.get(topicSourceRow.topicId) ?? "a topic"
-		return `${topicName}: ${toTopicSourceLine(topicSourceRow.sourceKind, topicSourceRow.config)}`
-	})
+// A transaction owns one forward-only cursor. Finish reading before waiting on the model.
+async function readTeamChatContextRows<Row extends Record<string, unknown>, Result>(
+	query: SQL,
+	format: (row: Row) => Result,
+): Promise<Result[]> {
+	return db.transaction(
+		async (transaction) => {
+			// Submit the filter and ordering once, then release each page after formatting it.
+			await transaction.execute(sql`declare team_context no scroll cursor for ${query}`)
+			const result: Result[] = []
+			while (true) {
+				const { rows } = await transaction.execute<Row>(
+					sql`fetch forward ${sql.raw(String(TEAM_CHAT_BATCH_SIZE))} from team_context`,
+				)
+				result.push(...rows.map((row) => format(row as Row)))
+				if (rows.length < TEAM_CHAT_BATCH_SIZE) {
+					return result
+				}
+			}
+		},
+		{ isolationLevel: "repeatable read", accessMode: "read only" },
+	)
+}
+
+async function readTeamSources(topicIds: string[], topicNameById: Map<string, string>): Promise<string[]> {
+	type TeamChatTopicSourceRow = { topicId: string; sourceKind: string; config: Record<string, unknown> }
+	return readTeamChatContextRows<TeamChatTopicSourceRow, string>(
+		sql`select ${sources.topicId} as "topicId", ${sources.kind} as "sourceKind", ${sources.config}
+			from ${sources} where ${and(inArray(sources.topicId, topicIds), isReadySharedSource)} order by ${sources.id}`,
+		(row) => `${topicNameById.get(row.topicId) ?? "a topic"}: ${toTopicSourceLine(row.sourceKind, row.config)}`,
+	)
 }
 
 // the held topics' most recent scan summaries together, newest first

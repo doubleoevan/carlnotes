@@ -149,7 +149,10 @@ const RECORDABLE_PLAN_QUERY_ROWS: [string, unknown[]][] = [
 	["sum(", ["0"]],
 	['from "users"', PLUS_USER_ACCESS_ROW],
 	['from "topics"', toTableRow(topics, { id: "topic-1", ownerId: "owner-1", isPodcastEnabled: true })],
-	['from "findings"', ["finding-1", "resource-1", "https://a.com/1", "scan-1", 0.5, null, false]],
+	[
+		'from "findings" inner join "resources"',
+		["finding-1", "resource-1", "https://a.com/1", "scan-1", 0.5, null, false],
+	],
 	['from "scans"', ["succeeded"]],
 ]
 
@@ -181,7 +184,11 @@ test("one plan sums the billed user's month spend once", async () => {
 	expect(sentQueries.filter((sentQuery) => sentQuery.text.includes("sum("))).toHaveLength(9)
 
 	// the Scan's own Findings are the ones it first found, so the read selects the found scan, never the latest review's
-	const findingsQuery = sentQueries.find((sentQuery) => sentQuery.text.includes('from "findings"'))
+	const chapters = sentQueries.find((query) => query.text.includes('from "episode_chapters"'))
+	expect(chapters?.text).toContain('"resource_id" in (select "resource_id" from "findings"')
+	const findingsQuery = sentQueries.find((sentQuery) =>
+		sentQuery.text.includes('from "findings" inner join "resources"'),
+	)
 	expect(findingsQuery?.text).toContain('"findings"."found_scan_id"')
 	expect(findingsQuery?.text).not.toContain('"findings"."scan_id"')
 })

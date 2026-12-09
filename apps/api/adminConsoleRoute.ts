@@ -1,17 +1,15 @@
+import { toAvatarVersion } from "@carlnotes/contracts/avatars"
 import { inspectionKinds } from "@carlnotes/contracts/enums"
+import { tableQuery } from "@carlnotes/contracts/pagination"
 import { db } from "@carlnotes/db"
 import { inspectionModelCalls, inspections } from "@carlnotes/db/schema/inspections"
+import { users as rolePickerUsers } from "@carlnotes/db/schema/users"
 import { zValidator } from "@hono/zod-validator"
 import { and, desc, eq, gte, lt } from "drizzle-orm"
 import { type Context, Hono, type TypedResponse } from "hono"
 import { z } from "zod"
-import {
-	ADMIN_CONSOLE_CONTINUATION_PAGE_SIZE,
-	ADMIN_CONSOLE_FIRST_PAGE_SIZE,
-	loadAdminTeams,
-	loadAdminTotals,
-	loadAdminUsers,
-} from "./adminConsole"
+import { ADMIN_CONSOLE_CONTINUATION_PAGE_SIZE, loadAdminTeams, loadAdminTotals, loadAdminUsers } from "./adminConsole"
+import { loadAdminTeamTable, loadAdminUserTable } from "./adminConsolePages"
 import { loadAdminInspectionContext, loadAdminInspections, loadAdminInspectionWeeks } from "./adminInspectionWeeks"
 import { isAllowed } from "./authorization"
 import { type AppEnv, currentUser } from "./currentUser"
@@ -119,42 +117,81 @@ export const adminConsoleRoute = new Hono<AppEnv>()
 			teamPageCursor: teams.length === ADMIN_CONSOLE_CONTINUATION_PAGE_SIZE ? teams.at(-1)?.teamId : null,
 		})
 	})
-	.get("/admin/console", zValidator("query", z.object({ paged: z.literal("1").optional() })), async (context) => {
-		// reject a signed-out visitor
-		const userId = await toConsoleAdminId(context)
-		if (typeof userId !== "string") {
-			return userId
+
+	.get("/admin/console/accounts", async (context) => {
+		context.header("Cache-Control", "private, no-store")
+		const admin = await toConsoleAdminId(context)
+		if (typeof admin !== "string") {
+			return admin
 		}
-		const users = await loadAdminUsers()
-		let userPageCursor = users.length === ADMIN_CONSOLE_FIRST_PAGE_SIZE ? users.at(-1)?.id : null
-		// Older consoles expect a complete table in one response.
-		while (userPageCursor && !context.req.valid("query").paged) {
-			const more = await loadAdminUsers(userPageCursor)
-			users.push(...more)
-			userPageCursor = more.length === ADMIN_CONSOLE_CONTINUATION_PAGE_SIZE ? more.at(-1)?.id : null
-		}
-		const [teams, totals, mobileMinimumVersions, dailySpendCutoffs, inspectionWeeks] = await Promise.all([
-			loadAdminTeams(),
-			loadAdminTotals(users),
-			loadMobileMinimumVersionRows(),
-			loadAdminDailySpendCutoffs(),
-			loadAdminInspectionWeeks(),
-		])
-		// Legacy consoles request all pages together.
-		let teamPageCursor = teams.length === ADMIN_CONSOLE_FIRST_PAGE_SIZE ? teams.at(-1)?.teamId : null
-		while (teamPageCursor && !context.req.valid("query").paged) {
-			const more = await loadAdminTeams(teamPageCursor)
-			teams.push(...more)
-			teamPageCursor = more.length === ADMIN_CONSOLE_CONTINUATION_PAGE_SIZE ? more.at(-1)?.teamId : null
-		}
-		return context.json({
-			users,
-			userPageCursor,
-			teams,
-			teamPageCursor,
-			totals,
-			mobileMinimumVersions,
-			dailySpendCutoffs,
-			inspectionWeeks,
-		})
+
+		// read only the user fields shown in the role picker
+		const rows = await db
+			.select({
+				id: rolePickerUsers.id,
+				username: rolePickerUsers.username,
+				email: rolePickerUsers.email,
+				role: rolePickerUsers.role,
+				avatarKey: rolePickerUsers.avatarKey,
+				avatarSource: rolePickerUsers.avatarSource,
+			})
+			.from(rolePickerUsers)
+			.orderBy(rolePickerUsers.id)
+		return context.json(
+			rows.map((row) => ({
+				id: row.id,
+				username: row.username,
+				email: row.email,
+				role: row.role,
+				avatarVersion: toAvatarVersion(row),
+			})),
+		)
 	})
+	.get(
+		"/admin/console",
+		zValidator(
+			"query",
+			tableQuery.extend({
+				blocked: z.literal("1").optional(),
+				teamPage: tableQuery.shape.page,
+				teamPageSize: tableQuery.shape.pageSize,
+				teamSortKey: tableQuery.shape.sortKey,
+				teamDescending: tableQuery.shape.descending,
+			}),
+		),
+		async (context) => {
+			context.header("Cache-Control", "private, no-store")
+			const admin = await toConsoleAdminId(context)
+			if (typeof admin !== "string") {
+				return admin
+			}
+
+			// load the two table pages with their totals
+			const query = context.req.valid("query")
+			const signal = context.req.raw.signal
+			const [{ spend, ...userTable }, teamTable, mobileMinimumVersions, dailySpendCutoffs, inspectionWeeks] =
+				await Promise.all([
+					loadAdminUserTable(query, !!query.blocked, signal),
+					loadAdminTeamTable(
+						{
+							page: query.teamPage,
+							pageSize: query.teamPageSize,
+							sortKey: query.teamSortKey,
+							descending: query.teamDescending,
+						},
+						signal,
+					),
+					loadMobileMinimumVersionRows(),
+					loadAdminDailySpendCutoffs(),
+					loadAdminInspectionWeeks(),
+				])
+			return context.json({
+				...userTable,
+				...teamTable,
+				totals: await loadAdminTotals(spend),
+				mobileMinimumVersions,
+				dailySpendCutoffs,
+				inspectionWeeks,
+			})
+		},
+	)

@@ -15,6 +15,8 @@ export const invite = z.object({
 
 export type Invite = z.infer<typeof invite>
 
+export type PendingTopicInvitesPage = { invites: Invite[]; nextCursor?: string }
+
 // which control created an invite
 export const inviteSources = ["compose", "copy-link", "share-sheet"] as const
 

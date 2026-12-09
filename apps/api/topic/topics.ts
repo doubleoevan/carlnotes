@@ -13,6 +13,7 @@ import { withAvatarVersion } from "../avatars"
 import { loadTopicChatMentions } from "../chat/mentions"
 import { loadPrivateInspectionNames } from "../inspection/inspectionTopicNames"
 import { loadInspectionTopicPageFields } from "../inspection/inspectionTopicPage"
+import { loadPendingTopicInviteEmails } from "../invite/invites"
 import type { ScanFinding } from "../jsonLd"
 import { loadTopicPodcast } from "../podcast/helpers"
 import { loadPublishedAndNewestPodcastEpisodeRows } from "../podcast/podcastEpisodeRows"
@@ -36,7 +37,12 @@ import {
 import { loadEditorImageRegenerationQuota } from "./imageEdits"
 import { loadDirectSubscription } from "./permissions"
 import { loadRelatedTopics } from "./relatedTopics"
-import { startTopicScanRowsRead, type TopicScanRowWithGroups, toTopicScanFields } from "./topicScanRows"
+import {
+	startTopicScanRowsRead,
+	type TopicScanRowWithGroups,
+	toTopicScanFields,
+	withLastSuccessfulScan,
+} from "./topicScanRows"
 import { toTopicSourceSummary } from "./topicSourceSummary"
 
 // whether the load is a poll reload while a scan runs, which leaves out the related topics, whether the page's reader
@@ -77,7 +83,12 @@ export async function loadTopicPage(
 	topicId: string,
 	loadTopicPageOptions: LoadTopicPageOptions = { isNewestScans: true },
 ): Promise<TopicResponse | null> {
-	return (await loadTopicPageWithHeadRows(userId, topicId, loadTopicPageOptions))?.topicPage ?? null
+	const page = (await loadTopicPageWithHeadRows(userId, topicId, loadTopicPageOptions))?.topicPage ?? null
+	// Internal editor reads reconcile every pending address when saving.
+	if (page?.isTopicOwner && page.inviteCursor) {
+		page.inviteEmails = await loadPendingTopicInviteEmails(topicId)
+	}
+	return page
 }
 
 /**
@@ -90,7 +101,7 @@ export async function loadTopicPageWithHeadRows(
 		isPoll = false,
 		isRelatedTopicsSeparate = false,
 		isHeadRead = false,
-		isNewestScans = false,
+		isNewestScans = true,
 		topicPostsPage,
 	}: LoadTopicPageOptions = {},
 ): Promise<TopicPageWithHeadRows | null> {
@@ -100,7 +111,7 @@ export async function loadTopicPageWithHeadRows(
 		return null
 	}
 
-	// the scans newest first, the whole history or its newest page, and the page's scan ids for its podcast episodes
+	// the newest page of scans and the scan ids for its podcast episodes
 	const { scanRowsRead, pageScanIds } = startTopicScanRowsRead({ topic, userId, isHeadRead, isNewestScans })
 
 	// the user's access with the findings and the page's reactions, and the podcast, which shares the reactions read
@@ -204,12 +215,22 @@ export async function loadTopicPageWithHeadRows(
 	}))
 
 	// the owner-only extras, unpacked from their grouped read
-	const { inviteRows, manualScansRemaining, manualScanLimit, isManualScanPaused, isSpendExhausted } =
+	const { inviteRows, inviteCursor, manualScansRemaining, manualScanLimit, isManualScanPaused, isSpendExhausted } =
 		inviteAndScanFields
 
 	// the schedule section's scan fields, the month's cost, the page of scans, and the Journal's count
 	const { lastSucceededTopicScan, scanSummary, lastScanDurationMs, monthCostDollars, scansPage, topicMemoryCount } =
-		toTopicScanFields({ scanRows, scanHistory, isNewestScans, canViewOwnerDetails })
+		toTopicScanFields({
+			scanRows,
+			scanHistory: await withLastSuccessfulScan(
+				topic.id,
+				scanHistory,
+				scanRows[0]?.scanCount ?? 0,
+				canViewOwnerDetails,
+			),
+			isNewestScans,
+			canViewOwnerDetails,
+		})
 
 	// a Source that has not passed its screen is only seen by someone who may edit the list.
 	// an editor's save deletes every source it does not list, so hiding a row from them would delete it
@@ -222,11 +243,11 @@ export async function loadTopicPageWithHeadRows(
 		return null
 	}
 	const { userId: ownerUserId, username, avatarSource, avatarKey } = topicWithOwner.owner
-	const privateNames = userId ? await loadPrivateInspectionNames([topic]) : undefined
+	const privateNames = await loadPrivateInspectionNames(userId ? [topic] : [])
 	const topicPage: TopicResponse = {
 		// the topic identity and its editable fields
 		id: topic.id,
-		name: privateNames?.get(topic.id) ?? topic.name,
+		name: privateNames.get(topic.id) ?? topic.name,
 		owner: withAvatarVersion({ userId: ownerUserId, username, avatarSource, avatarKey }),
 		prompt: topic.prompt,
 		tags: topic.tags,
@@ -243,7 +264,7 @@ export async function loadTopicPageWithHeadRows(
 		canRate,
 		canEdit,
 		canReadPersonalSources:
-			canEdit || Boolean(userId && topicSourceRows.some((source) => source.personalSourcesUserId === userId)),
+			canEdit || topicSourceRows.some((source) => userId !== null && source.personalSourcesUserId === userId),
 		newCount: newTopicFindingCount(topicFindings),
 		subscriberCount: topic.subscriberCount,
 		viewerCount: topic.viewerCount,
@@ -270,6 +291,7 @@ export async function loadTopicPageWithHeadRows(
 		imagePrompt: canEdit ? (topicImageForUser?.topicImage?.imagePrompt ?? null) : null,
 		findings: topicFindings,
 		invites: inviteRows,
+		inviteCursor,
 		areInvitesDeferred,
 		manualScansRemaining,
 		manualScanLimit,
@@ -293,6 +315,7 @@ export async function loadTopicPageWithHeadRows(
 				topicWithOwner,
 				topicSourceRows,
 				scanRows,
+				lastScanId: lastSucceededTopicScan?.id,
 				topicFindings,
 				hasPublishedPodcastEpisode: Boolean(podcast?.publicFeedUrl),
 			})
@@ -321,8 +344,7 @@ function startTopicFindingsAndPodcastReads({
 	topicPodcast: ReturnType<typeof loadTopicPodcast>
 } {
 	// a failed podcast episode read fails the podcast, so the reaction read goes on without those targets.
-	// ponytail: every published podcast episode is a target, not just the ones with a ready film, because the films are
-	// read later. narrow the targets if a topic's podcast episodes reach the hundreds
+	// Include only the episodes shown with this page of scans and the podcast preview.
 	const publishedAndNewestPodcastEpisodeRows = isPodcastEpisodeRecordingConfigured()
 		? Promise.resolve(pageScanIds).then((scanIds) => loadPublishedAndNewestPodcastEpisodeRows(topic, userId, scanIds))
 		: undefined
@@ -352,6 +374,7 @@ type ToTopicPageHeadRowsOptions = {
 	topicWithOwner: TopicWithOwner
 	topicSourceRows: Pick<typeof sources.$inferSelect, "status">[]
 	scanRows: TopicScanRowWithGroups[]
+	lastScanId?: string
 	topicFindings: TopicFinding[]
 	hasPublishedPodcastEpisode: boolean
 }
@@ -361,12 +384,10 @@ function toTopicPageHeadRows({
 	topicWithOwner,
 	topicSourceRows,
 	scanRows,
+	lastScanId,
 	topicFindings,
 	hasPublishedPodcastEpisode,
 }: ToTopicPageHeadRowsOptions): TopicPageHeadRows {
-	// the newest succeeded scan
-	const lastScanId = scanRows.find((scanRow) => scanRow.status === "succeeded")?.id
-
 	// the newest scan's row holds the topic's shown finding count, its newest shown finding's time, and the summary of
 	// the newest succeeded scan that kept findings
 	const [newestScanRow] = scanRows

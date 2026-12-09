@@ -1,6 +1,6 @@
 // tests for the concurrency limit, the weight limit shared across callers, and the turns taken one at a time for a key
 import { expect, test } from "bun:test"
-import { createConcurrencyLimiter, createTurnTaker, createWeightLimiter } from "./concurrency"
+import { createConcurrencyLimiter, createTurnTaker, createWeightLimiter, runWithConcurrency } from "./concurrency"
 
 test("a concurrency limit runs no more than its limit at once and runs every task", async () => {
 	// six tasks under a limit of two, each counting how many run beside it
@@ -194,4 +194,37 @@ test("a waiting turn whose signal aborts rejects, and the key's next turn waits 
 	endFirstTurn()
 	const endThirdTurn = await thirdTurn
 	endThirdTurn()
+})
+
+test("a failing worker stops queued work and joins every active worker before rejecting", async () => {
+	const started: number[] = []
+	const finished: number[] = []
+	const work = runWithConcurrency(
+		Array.from({ length: 40 }, (_, i) => i),
+		4,
+		async (index) => {
+			started.push(index)
+			if (index === 0) {
+				throw new Error("first")
+			}
+			await Bun.sleep(5)
+			finished.push(index)
+			if (index === 2) {
+				throw new Error("second")
+			}
+		},
+	)
+	const failure = await work.catch((error) => error)
+	expect(failure).toBeInstanceOf(AggregateError)
+	expect(failure.errors.map((error: Error) => error.message)).toEqual(["first", "second"])
+	expect(started).toEqual([0, 1, 2, 3])
+	expect(finished.sort()).toEqual([1, 2, 3])
+})
+
+test("workers cancelled together propagate the original abort reason", async () => {
+	// All four active workers observe the same cancellation.
+	const controller = new AbortController()
+	controller.abort()
+	const work = runWithConcurrency([1, 2, 3, 4], 4, async () => controller.signal.throwIfAborted())
+	await expect(work).rejects.toBe(controller.signal.reason)
 })

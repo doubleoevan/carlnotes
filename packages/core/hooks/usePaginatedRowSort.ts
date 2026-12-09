@@ -1,5 +1,7 @@
+import { useContext } from "react"
 import { type PaginationState, usePagination } from "./usePagination"
 import { type RowSort, type RowSortOptions, useRowSort } from "./useRowSort"
+import { TablePageContext } from "./useTablePage"
 
 // tables share their starting column, page size, and reset after sorting
 export type PaginatedRowSortOptions<Row> = RowSortOptions<Row> & { initialPageSize?: number }
@@ -28,5 +30,8 @@ export function usePaginatedRowSort<Row>({
 			pagination.setPage(0)
 		},
 	}
-	return { pageRows, sort, pagination }
+	const server = useContext(TablePageContext)
+	return server
+		? { pageRows: rows, sort: { ...server.sort, sortedRows: rows }, pagination: server.pagination }
+		: { pageRows, sort, pagination }
 }

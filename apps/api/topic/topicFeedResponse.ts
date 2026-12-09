@@ -1,6 +1,6 @@
 // the topic feed response: the feed's sections with the user's topic quotas merged in. a signed-out visitor reads the
 // shared visitor feed and has no quota
-import type { TopicFeedPageIndexes, TopicFeedResponse } from "@carlnotes/contracts/topics"
+import type { TopicFeedQuery, TopicFeedResponse } from "@carlnotes/contracts/topics"
 import { traceRequestStage } from "@carlnotes/server/monitoringTracing"
 import { loadDailyTopicQuota, topicLimit, topicsRemaining } from "../authorization"
 import { buildTopicFeeds, readVisitorTopicFeeds } from "./feeds"
@@ -12,7 +12,7 @@ import { buildTopicFeeds, readVisitorTopicFeeds } from "./feeds"
 export async function loadTopicFeedResponse(
 	userId: string | null,
 	isConsumedIncluded: boolean,
-	pages?: TopicFeedPageIndexes,
+	pages?: TopicFeedQuery,
 ): Promise<TopicFeedResponse> {
 	// the sections and the quotas, read at once. every visitor shares one feed
 	const [topicFeeds, remainingNewTopics, ownedTopicLimit, dailyTopicQuota] = await Promise.all([

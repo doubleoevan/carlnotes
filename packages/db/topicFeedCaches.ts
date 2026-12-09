@@ -47,6 +47,7 @@ type ClearVisitorTopicCachesOptions = {
 	releasedProfileUserIds?: string[]
 	// the topic's pages that a delete read before its rows went
 	visitorPagesOfTopic?: VisitorPagesOfTopic
+	pendingCacheTags?: Set<string>
 }
 
 /**
@@ -71,6 +72,7 @@ export async function clearVisitorTopicCaches({
 	isHomeOrderReleased = false,
 	releasedProfileUserIds = [],
 	visitorPagesOfTopic,
+	pendingCacheTags,
 }: ClearVisitorTopicCachesOptions): Promise<void> {
 	// the copies of every page that shows the topic, and the people and teams whose pages show it
 	const { pageKeys, profileUserIds, teamIds } = visitorPagesOfTopic ?? (await loadVisitorPagesOfTopic(topicId))
@@ -104,6 +106,12 @@ export async function clearVisitorTopicCaches({
 		profileUserIds,
 		teamIds,
 	})
+	if (pendingCacheTags) {
+		for (const tag of cacheTags) {
+			pendingCacheTags.add(tag)
+		}
+		return
+	}
 	if (cacheTags.size > 0) {
 		await purgeEdgeCacheTagAfterDeletion(...cacheTags)
 	}

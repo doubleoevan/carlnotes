@@ -5,6 +5,7 @@ import { TOPICS_PAGE_SECTION_TITLES } from "@carlnotes/core/lib/topicFeedLabels"
 import { FlashList } from "@shopify/flash-list"
 import { type ReactElement, useMemo, useState } from "react"
 import { AccordionSection } from "@/components/common/AccordionSection"
+import { Pagination } from "@/components/common/Pagination"
 import { InspectionTopicFindings } from "@/components/inspection/InspectionTopicSection"
 import { Footer } from "@/components/layout/Footer"
 import { EmptyListCard } from "@/components/table/TableCard"
@@ -17,7 +18,7 @@ import { TopicFindingList } from "./TopicFindingList"
 // the loaded feed resets its open section only after a successful reheat. listHeader scrolls above the first section
 export type TopicFeedProps = {
 	topicFeed: TopicFeedResponse
-	state: Pick<TopicFeedState, "handlers" | "pendingChanges" | "isReheating">
+	state: Pick<TopicFeedState, "handlers" | "pendingChanges" | "isReheating" | "openTopicFeedPage">
 	onRefresh: () => void
 	listHeader?: ReactElement
 }
@@ -77,6 +78,15 @@ function FeedRow({
 	onTopicToggle: (topicKey: string) => void
 }) {
 	switch (row.kind) {
+		case "pagination":
+			return (
+				<Pagination
+					label="Topic feed pages"
+					pageNumber={row.pageIndex + 1}
+					pageCount={row.pageCount}
+					onOpenPage={(pageNumber) => state.openTopicFeedPage?.(row.sectionKey, pageNumber - 1)}
+				/>
+			)
 		case "section":
 			return (
 				<AccordionSection

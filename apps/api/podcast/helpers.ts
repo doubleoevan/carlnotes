@@ -1,5 +1,6 @@
 // the podcast reads of a topic's page: its podcast and a season's podcast episodes, each limited to what the user may
 // listen to
+import { CARDS_PAGE_SIZE } from "@carlnotes/contracts/cardPages"
 import type { PodcastEpisodeCard } from "@carlnotes/contracts/home"
 import type {
 	PodcastEpisode,
@@ -18,6 +19,7 @@ import {
 	loadPodcastEpisodeListenRows,
 	loadPublishedAndNewestPodcastEpisodeRows,
 	loadPublishedPodcastEpisodeRows,
+	loadSeasonEpisodeCount,
 	type PodcastEpisodeRow,
 	type PodcastEpisodeTopic,
 	type PublishedAndNewestPodcastEpisodeRows,
@@ -31,6 +33,20 @@ import {
 	type TopicVideos,
 	toPodcastEpisode,
 } from "./podcastEpisodeShapes"
+
+// keep scan and season-head rows outside the lists unless they belong to the first page
+function toPodcastEpisodeLists(
+	rows: PodcastEpisodeRow[],
+	season: number | undefined,
+	topicVideos: TopicVideos,
+	isPaged: boolean,
+): { seasonEpisodeRows: PodcastEpisodeRow[]; topicVideoRows: PodcastEpisodeRow[] } {
+	const seasonEpisodeRows = rows.filter((row) => row.season === season)
+	const topicVideoRows = rows.filter((row) => topicVideos.readyTopicVideos.has(row.id))
+	return isPaged
+		? { seasonEpisodeRows: seasonEpisodeRows.slice(0, 5), topicVideoRows: topicVideoRows.slice(0, CARDS_PAGE_SIZE) }
+		: { seasonEpisodeRows, topicVideoRows }
+}
 
 // the topic page's podcast, its latest podcast episode with chapters, and each scan's published podcast episode
 // by the scan's id
@@ -46,11 +62,12 @@ type LoadSeasonPodcastEpisodesOptions = {
 	topic: TopicRow
 	userId: string | null
 	season: number
+	page?: number
 	hasVideo?: "true" | "false"
 }
 
 // the published and newest podcast episode rows the topic page already started reading, the page's reaction read,
-// which includes the published podcast episodes for the film cards, and the ids of the scans that a page of the scan
+// which includes the published podcast episodes for the topic video cards, and the ids of the scans that a page of the scan
 // history lists, if the page holds one page
 type TopicPodcastReads = {
 	publishedAndNewestPodcastEpisodeRows?: Promise<PublishedAndNewestPodcastEpisodeRows>
@@ -78,28 +95,31 @@ export async function loadTopicPodcast(
 	// load the published podcast episodes that the user may listen to, newest first, and the newest podcast episode that
 	// was not removed, in one read. check whether the owner's plan gets full podcast episodes and whether the user may
 	// remove a podcast episode
-	const [{ publishedPodcastEpisodeRows, newestPodcastEpisodeRow }, hasFullPodcastEpisodes, canRemovePodcastEpisodes] =
-		await Promise.all([
-			publishedAndNewestPodcastEpisodeRows ?? loadPublishedAndNewestPodcastEpisodeRows(topic, userId),
-			isAllowed(topic.ownerId, "podcastEpisode:full", topic),
-			isAllowed(userId, "podcastEpisode:remove", topic),
-		])
+	const [
+		{ publishedPodcastEpisodeRows, newestPodcastEpisodeRow, episodeCounts },
+		hasFullPodcastEpisodes,
+		canRemovePodcastEpisodes,
+	] = await Promise.all([
+		publishedAndNewestPodcastEpisodeRows ?? loadPublishedAndNewestPodcastEpisodeRows(topic, userId),
+		isAllowed(topic.ownerId, "podcastEpisode:full", topic),
+		isAllowed(userId, "podcastEpisode:remove", topic),
+	])
 	const [latestPublishedPodcastEpisodeRow] = publishedPodcastEpisodeRows
 	const seasons = [
 		...new Set(publishedPodcastEpisodeRows.flatMap((podcastEpisodeRow) => podcastEpisodeRow.season ?? [])),
 	]
 
-	// the ready and the rendering films of the published podcast episodes, read once for every list below, and the
-	// newest published podcast episode with a ready one, which the topic video section shows
+	// the ready and rendering topic videos of the published podcast episodes, read once for every list below, and the
+	// newest published podcast episode with a ready topic video, which the topic video section shows
 	const topicVideos = await loadTopicVideos(
 		publishedPodcastEpisodeRows.map((podcastEpisodeRow) => podcastEpisodeRow.id),
 	)
-	const latestFilmRow = publishedPodcastEpisodeRows.find((podcastEpisodeRow) =>
+	const latestTopicVideoRow = publishedPodcastEpisodeRows.find((podcastEpisodeRow) =>
 		topicVideos.readyTopicVideos.has(podcastEpisodeRow.id),
 	)
 
-	// the latest podcast episode and the latest film's podcast episode, listed once if they are the same one
-	const playerPodcastEpisodeRows = [...new Set([latestPublishedPodcastEpisodeRow, latestFilmRow])].flatMap(
+	// the latest podcast episode and the latest topic video's podcast episode, listed once if they are the same one
+	const playerPodcastEpisodeRows = [...new Set([latestPublishedPodcastEpisodeRow, latestTopicVideoRow])].flatMap(
 		(podcastEpisodeRow) => podcastEpisodeRow ?? [],
 	)
 
@@ -112,10 +132,13 @@ export async function loadTopicPodcast(
 	// the unpublished newest podcast episode if the user may see it, the player's podcast episodes with their chapters,
 	// the latest season's podcast episodes, each scan's podcast episode summary, and the ready films' cards from the rows
 	// read above
-	// ponytail: the whole latest season goes with every topic page. page the list if a season reaches the hundreds
 	const [latestSeason] = seasons
-	// ponytail: every ready film's card goes with every topic page. page the cards on the server if a topic reaches the
-	// hundreds of films
+	const { seasonEpisodeRows, topicVideoRows } = toPodcastEpisodeLists(
+		publishedPodcastEpisodeRows,
+		latestSeason,
+		topicVideos,
+		!!episodeCounts,
+	)
 	const [
 		unpublishedPodcastEpisode,
 		playerPodcastEpisodes,
@@ -135,7 +158,7 @@ export async function loadTopicPodcast(
 			? { podcastEpisodes: [] }
 			: toSeasonPodcastEpisodes({
 					topic,
-					publishedPodcastEpisodeRows,
+					publishedPodcastEpisodeRows: seasonEpisodeRows,
 					userId,
 					season: latestSeason,
 					topicVideos,
@@ -145,9 +168,10 @@ export async function loadTopicPodcast(
 			topicVideos,
 		),
 		loadPodcastEpisodeCardsFromRows(
-			publishedPodcastEpisodeRows.flatMap((podcastEpisodeRow) =>
-				topicVideos.readyTopicVideos.has(podcastEpisodeRow.id) ? { podcastEpisodeRow, topic } : [],
-			),
+			topicVideoRows.map((podcastEpisodeRow) => ({
+				podcastEpisodeRow,
+				topic,
+			})),
 			{
 				topicVideos,
 				reactionSummaryByTarget: pageReactionRead?.then(({ reactionSummaryByTarget }) => reactionSummaryByTarget),
@@ -160,8 +184,10 @@ export async function loadTopicPodcast(
 		playerPodcastEpisodes.map((podcastEpisode) => [podcastEpisode.id, podcastEpisode]),
 	)
 	const latestPodcastEpisode = playerPodcastEpisodeById.get(latestPublishedPodcastEpisodeRow?.id ?? "") ?? null
-	const latestFilmPodcastEpisode = playerPodcastEpisodeById.get(latestFilmRow?.id ?? "")
-	const topicPodcastEpisodeVideoSection = latestFilmPodcastEpisode ? { podcastEpisode: latestFilmPodcastEpisode } : null
+	const latestTopicVideoPodcastEpisode = playerPodcastEpisodeById.get(latestTopicVideoRow?.id ?? "")
+	const topicPodcastEpisodeVideoSection = latestTopicVideoPodcastEpisode
+		? { podcastEpisode: latestTopicVideoPodcastEpisode }
+		: null
 
 	// the podcast with its episodes and feed, the latest podcast episode, the films' cards, and each scan's podcast
 	// episode
@@ -173,6 +199,7 @@ export async function loadTopicPodcast(
 			canRemovePodcastEpisodes,
 			unpublishedPodcastEpisode,
 			seasons,
+			episodeCounts,
 			latestSeasonPodcastEpisodes,
 			// a public topic's podcast feed url, once the topic has a published podcast episode
 			publicFeedUrl:
@@ -314,14 +341,27 @@ export async function loadSeasonPodcastEpisodes({
 	userId,
 	season,
 	hasVideo,
+	page,
 }: LoadSeasonPodcastEpisodesOptions): Promise<SeasonPodcastEpisodes> {
 	// load the topic's published podcast episodes, and keep the season's podcast episodes
-	const publishedPodcastEpisodeRows = await loadPublishedPodcastEpisodeRows(topic, userId, { season })
+	const publishedPodcastEpisodeRows = await loadPublishedPodcastEpisodeRows(topic, userId, {
+		season,
+		page: hasVideo === "true" ? undefined : page,
+	})
 	const seasonPodcastEpisodes = await toSeasonPodcastEpisodes({ topic, publishedPodcastEpisodeRows, userId, season })
 
 	// a released mobile build's films list asks for the podcast episodes with a ready film
 	if (hasVideo !== "true") {
-		return seasonPodcastEpisodes
+		return page === undefined
+			? seasonPodcastEpisodes
+			: {
+					...seasonPodcastEpisodes,
+					totalCount:
+						publishedPodcastEpisodeRows[0]?.seasonEpisodeCount ??
+						(page > 0 && !publishedPodcastEpisodeRows.length
+							? await loadSeasonEpisodeCount(topic, userId, season)
+							: seasonPodcastEpisodes.podcastEpisodes.length),
+				}
 	}
 	return { podcastEpisodes: seasonPodcastEpisodes.podcastEpisodes.filter((podcastEpisode) => podcastEpisode.video) }
 }

@@ -149,7 +149,10 @@ export const podcastEpisode = podcastEpisodeSummary.extend({
 export type PodcastEpisode = z.infer<typeof podcastEpisode>
 
 // a season's episodes for the podcast episodes' card, newest first, without their chapters
-export const seasonPodcastEpisodes = z.object({ podcastEpisodes: z.array(podcastEpisode) })
+export const seasonPodcastEpisodes = z.object({
+	totalCount: z.number().optional(),
+	podcastEpisodes: z.array(podcastEpisode),
+})
 
 export type SeasonPodcastEpisodes = z.infer<typeof seasonPodcastEpisodes>
 
@@ -198,6 +201,13 @@ export const topicPodcast = z.object({
 	seasons: z.array(z.number()),
 	// the latest season's podcast episodes
 	latestSeasonPodcastEpisodes: seasonPodcastEpisodes,
+	episodeCounts: z
+		.object({
+			latestSeasonEpisodeCount: z.number(),
+			topicVideoCount: z.number(),
+			latestSeasonTopicVideoCount: z.number(),
+		})
+		.optional(),
 	// the public podcast feed, for a public topic with a published episode, and null for every other topic
 	publicFeedUrl: z.string().nullable(),
 	// the latest film the user may watch, null with no film, which Edit film, the details line, and the film feed url

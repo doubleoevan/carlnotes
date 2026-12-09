@@ -1,6 +1,7 @@
 // the topic video section under the topic header: every ready film of the topic as a film card, newest first, six to a
 // page, in the home's card section pieces. while the topic's latest film renders, the section's action is the filming
 // line, and the film's status is read until the film leaves rendering, then the topic's page once
+import { fetchTopicVideoCards } from "@carlnotes/client/podcastEpisodeClient"
 import type { PodcastEpisodeCard } from "@carlnotes/contracts/home"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import type { ComponentType } from "react"
@@ -51,6 +52,7 @@ export function TopicVideoSection({
 	// the topic's film cards, and the filming line if the latest podcast episode's film is rendering. the poll reads
 	// that newer film's status, also while the section shows an older film
 	const topicPodcastEpisodeVideoCards = topic.topicPodcastEpisodeVideoCards ?? []
+	const topicVideoCount = topic.podcast?.episodeCounts?.topicVideoCount
 	const isVideoRendering = topic.latestPodcastEpisode?.isVideoRendering === true
 	useTopicVideoRenderingPoll({
 		podcastEpisodeId: topic.latestPodcastEpisode?.id,
@@ -83,6 +85,18 @@ export function TopicVideoSection({
 		<PagedCardsSection
 			section={videoSection}
 			rows={topicPodcastEpisodeVideoCards}
+			serverPages={
+				topicVideoCount !== undefined && topicVideoCount > topicPodcastEpisodeVideoCards.length
+					? {
+							queryKey: [topic.id, topicPodcastEpisodeVideoCards[0]?.podcastEpisode.id],
+							loadedPage: { rows: topicPodcastEpisodeVideoCards, page: 0, totalCount: topicVideoCount },
+							fetchPage: async (pageIndex) => ({
+								rows: await fetchTopicVideoCards(topic.id, pageIndex),
+								totalCount: topicVideoCount,
+							}),
+						}
+					: undefined
+			}
 			action={renderingLine}
 			renderCard={(podcastEpisodeCard, index) => (
 				<FilmCard priority={index === 0} podcastEpisodeCard={podcastEpisodeCard} />

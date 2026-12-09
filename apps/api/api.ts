@@ -3,7 +3,7 @@ import { inspectionConnectionRoute } from "./inspection/inspectionConnectionRout
 // the JSON endpoints the ui fetches, served under /api by the basePath
 
 import { signupGatePayload } from "@carlnotes/contracts/payloads"
-import { topicFeedQuery } from "@carlnotes/contracts/routeShapes"
+import { chatRoomsQuery, topicFeedQuery } from "@carlnotes/contracts/routeShapes"
 import { GATE_COOKIE_NAME } from "@carlnotes/contracts/signupGate"
 import { toDeviceProperties } from "@carlnotes/contracts/userAgent"
 import { appUrl } from "@carlnotes/server/appUrl"
@@ -233,9 +233,11 @@ export const apiRoute = new Hono<AppEnv>()
 			: context.html(invalidUnsubscribePage(appUrl()), 400)
 	})
 	// every chat room the user may open, for the chat panel that the app shell mounts once
-	.get("/rooms", async (context) => {
+	.get("/rooms", zValidator("query", chatRoomsQuery), async (context) => {
 		const userId = currentUser(context)
-		return context.json({ rooms: userId ? await loadChatRooms(userId) : [] })
+		return context.json({
+			rooms: userId ? await loadChatRooms(userId, !!context.req.valid("query").sharedMembers) : [],
+		})
 	})
 	// the unseen chat mention count alone, from one indexed select that Redis caches briefly
 	.get("/rooms/mention-count", async (context) => {
@@ -250,8 +252,14 @@ export const apiRoute = new Hono<AppEnv>()
 		zValidator("query", topicFeedQuery),
 		async (context) => {
 			// only include consumed topic findings unless the api client asks for the "All" view
-			const { all, yours, subscribed } = context.req.valid("query")
-			const pages = yours !== undefined && subscribed !== undefined ? { yours, subscribed } : undefined
+			const { all, yours = 0, subscribed = 0, tags, mode, trending } = context.req.valid("query")
+			const pages = {
+				yours,
+				subscribed,
+				tags: typeof tags === "string" ? [tags] : tags,
+				tagMatchMode: mode,
+				isTrending: !!trending,
+			}
 			return context.json(await loadTopicFeedResponse(currentUser(context), all === "true", pages))
 		},
 	)

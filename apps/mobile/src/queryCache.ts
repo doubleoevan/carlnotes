@@ -378,7 +378,7 @@ async function removeUnavailableTopic({
 		},
 		{ revert: false },
 	)
-	client.setQueryData<TopicFeedResponse>(["topic-feed", userId], (feed) =>
+	client.setQueriesData<TopicFeedResponse>({ queryKey: ["topic-feed", userId] }, (feed) =>
 		feed ? toAvailableTopics(feed, new Set([topicId])) : feed,
 	)
 	client.setQueriesData<InfiniteData<SearchResultsPage>>(
@@ -392,18 +392,40 @@ async function removeUnavailableTopic({
 				})),
 			},
 	)
+	// Refill the visible page after removing a row and mark other pages stale.
+	await client.invalidateQueries({ queryKey: ["topic-feed", userId] })
 }
 
 // keep the same snapshot when it contains no denied Topic
 function toAvailableTopics(feed: TopicFeedResponse, unavailableTopicIds: Set<string>): TopicFeedResponse {
-	if (!feed.sections.some((section) => section.topics.some((topic) => unavailableTopicIds.has(topic.id)))) {
+	if (
+		!feed.sections.some((section) =>
+			(section.topicChoices ?? section.topics).some((topic) => unavailableTopicIds.has(topic.id)),
+		)
+	) {
 		return feed
 	}
 	return {
 		...feed,
-		sections: feed.sections.map((section) => ({
-			...section,
-			topics: section.topics.filter((topic) => !unavailableTopicIds.has(topic.id)),
-		})),
+		sections: feed.sections.map((section) => {
+			// Choices cover the whole filtered section, including rows on other pages.
+			const topics = section.topics.filter((topic) => !unavailableTopicIds.has(topic.id))
+			const topicChoices = section.topicChoices?.filter((topic) => !unavailableTopicIds.has(topic.id))
+			const removed =
+				section.topicChoices && topicChoices
+					? section.topicChoices.length - topicChoices.length
+					: section.topics.length - topics.length
+			if (!removed) {
+				return section
+			}
+			const totalCount = Math.max(0, (section.position?.totalCount ?? 0) - removed)
+			// Keep the old page identity until the server replaces its rows.
+			return {
+				...section,
+				topics,
+				...(topicChoices ? { topicChoices } : {}),
+				...(section.position ? { position: { ...section.position, totalCount } } : {}),
+			}
+		}),
 	}
 }

@@ -272,7 +272,7 @@ test("the related topics read stays inside its maximum", async () => {
 })
 
 // a topic with published podcast episodes reads their ready and rendering films once for every list on the page
-test("the topic page reads its podcast episodes' films once", async () => {
+test.each([true, false])("the topic page reads films once with newest scans requested = %s", async (newest) => {
 	// speech is on, cover urls can be signed, and the topic has two published podcast episodes
 	Bun.env.PODCAST_SPEECH_MODEL = "test-speech-model"
 	Bun.env.BETTER_AUTH_SECRET = "test-secret"
@@ -286,9 +286,22 @@ test("the topic page reads its podcast episodes' films once", async () => {
 			: toBudgetQueryRows(sentQuery),
 	)
 
-	// one page load, and one film read among its queries, for both podcast episodes
-	const { response } = await requestAsUser("/api/topics/topic-1", "user-1")
-	const filmReads = sentQueries.filter((sentQuery) => sentQuery.text.includes('from "topic_videos"'))
+	// The current client asks for a page. Legacy clients omit the flag and need full history.
+	const { response } = await requestAsUser(
+		newest ? "/api/topics/topic-1?scans=newest" : "/api/topics/topic-1",
+		"user-1",
+	)
+	// check topic video readiness by id before loading the topic video rows
+	const episodeQueries = sentQueries.filter(
+		(query) => query.text.includes("json_build_object(") && query.text.includes("'latestSeasonTopicVideoCount'"),
+	)
+	expect(episodeQueries).toHaveLength(newest ? 1 : 0)
+	if (newest) {
+		expect(episodeQueries[0]?.values).toEqual(expect.arrayContaining([5, 6]))
+	}
+	const filmReads = sentQueries.filter(
+		(query) => query.text.includes('from "topic_videos"') && !query.text.includes('from "episodes"'),
+	)
 	expect(response.status).toBe(200)
 	expect(filmReads).toHaveLength(1)
 	expect(filmReads[0]?.values).toEqual(["episode-2", "episode-1", "ready", "rendering"])

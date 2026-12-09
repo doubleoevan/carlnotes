@@ -289,22 +289,12 @@ export async function buildTopicScanContext({
 		return { name: topic.name, context }
 	}
 
-	// a review also reads the topic's published Topic Posts after the attachments, newest first, each under its title
-	// and cut at the longest extract. a draft is never read
-	const topicPostRows = await db
-		.select({ title: topicPosts.title, html: topicPosts.html })
-		.from(topicPosts)
-		.where(and(eq(topicPosts.topicId, topicId), isNotNull(topicPosts.publishedAt)))
-		.orderBy(desc(topicPosts.publishedAt))
-	const labeledTopicPosts = topicPostRows.map(
-		(topicPostRow) =>
-			`[topic post: ${toOneLineText(topicPostRow.title)}]\n${toCutExtract(toHtmlText(topicPostRow.html), "post")}`,
-	)
-	const reviewContext = [context, ...labeledTopicPosts].filter(Boolean).join("\n\n")
+	// stop once the prompt, attachments and newest published Topic Posts fill the review
+	const budget = Math.max(0, MAX_REVIEW_CONTEXT_CHARS - topic.name.length - 2)
+	const publicContext = await loadReviewContext(topicId, context, budget)
 
 	// retain public context separately from sender-private review inputs
 	const personalSources = await loadPersonalSourcesReviewContexts(topicId)
-	const publicContext = reviewContext.slice(0, Math.max(0, MAX_REVIEW_CONTEXT_CHARS - topic.name.length - 2))
 	if (personalSources.length === 0) {
 		return { name: topic.name, context: publicContext }
 	}
@@ -317,6 +307,43 @@ export async function buildTopicScanContext({
 		personalSourcesVersions: personalSources.map(({ topicId, userId, revision }) => ({ topicId, userId, revision })),
 		embeddingContext: `${[topic.name, publicContext].join("\n\n").slice(0, 3998)}\n\n${privateText}`,
 	}
+}
+
+// keep the same labels and separators across pages, including the last partial extract
+async function loadReviewContext(topicId: string, context: string, budget: number): Promise<string> {
+	return db.transaction(
+		async (transaction) => {
+			let pageSize = 8
+			let review = context.slice(0, budget)
+			for (let offset = 0; review.length < budget; ) {
+				// read one batch in stable publication order
+				const rows = await transaction
+					.select({ title: topicPosts.title, html: topicPosts.html })
+					.from(topicPosts)
+					.where(and(eq(topicPosts.topicId, topicId), isNotNull(topicPosts.publishedAt)))
+					.orderBy(desc(topicPosts.publishedAt), topicPosts.id)
+					.limit(pageSize)
+					.offset(offset)
+				for (const row of rows) {
+					// convert only the bodies that contribute to this review
+					const extract = toCutExtract(toHtmlText(row.html), "post")
+					review = [review, `[topic post: ${toOneLineText(row.title)}]\n${extract}`].filter(Boolean).join("\n\n")
+					if (review.length >= budget) {
+						return review.slice(0, budget)
+					}
+				}
+				if (rows.length < pageSize) {
+					break
+				}
+
+				// limit each batch of short topic posts until the review text is full
+				offset += rows.length
+				pageSize = 64
+			}
+			return review
+		},
+		{ isolationLevel: "repeatable read", accessMode: "read only" },
+	)
 }
 
 /**

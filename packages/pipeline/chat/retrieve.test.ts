@@ -4,6 +4,7 @@ import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import * as models from "@carlnotes/models/models"
 import { retrieveChatContext, searchTopicFindings, toRelevanceThenRecencyOrder } from "./retrieve"
+import { retrieveTeamChatContext } from "./retrieveTeam"
 
 // put the pool and the embedding spy back after each test
 afterEach(() => {
@@ -95,4 +96,43 @@ test("recency breaks a near-tie in similarity but never beats a clearly better m
 	// a much closer match leads even when it is the older
 	const clearWinner = [findingRow(0.9, "2026-06-01"), findingRow(0.2, "2026-01-01")]
 	expect(toRelevanceThenRecencyOrder(clearWinner)[0]?.distance).toBe(0.2)
+})
+
+test("team context keeps every prompt and ready source across bounded reads", async () => {
+	// Keep each context entry distinguishable, including prompts beyond the old cutoff.
+	spyOn(models, "embedVector").mockResolvedValue([0.1, 0.2, 0.3])
+	const prompts = Array.from({ length: 201 }, (_, i): [string, string, string] => [
+		String(i),
+		`Topic ${i}`,
+		"p".repeat(1024) + i,
+	])
+	const contextBatchSizes: number[] = []
+	let remaining: unknown[] = []
+	let declarations = 0
+	stubConnectionPool(({ text }) => {
+		if (text.includes('from "teams"')) {
+			return [["Coffee"]]
+		}
+		// The database runs each ordered query once and advances its cursor across fetches.
+		if (text.startsWith("declare team_context")) {
+			declarations++
+			expect(text).not.toContain(" offset ")
+			remaining = text.includes('from "sources"')
+				? prompts.map(([topicId]) => ({ topicId, sourceKind: "search", config: {} }))
+				: prompts.map(([id, name, prompt]) => ({ id, name, prompt }))
+		}
+		if (text.startsWith("fetch forward 100")) {
+			const page = remaining.splice(0, 100)
+			contextBatchSizes.push(page.length)
+			return page
+		}
+		return []
+	})
+	const context = await retrieveTeamChatContext("team", "Coffee")
+	expect(context?.topics).toEqual(prompts.map(([, name, prompt]) => ({ name, prompt })))
+	expect(context?.sources).toEqual(
+		prompts.map(([, name]) => `${name}: web search — Carl searches the live web for this topic`),
+	)
+	expect(declarations).toBe(2)
+	expect(contextBatchSizes).toEqual([100, 100, 1, 100, 100, 1])
 })

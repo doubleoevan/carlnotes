@@ -2,6 +2,7 @@ import { authClient } from "@carlnotes/client/authClient"
 import { fetchNotes } from "@carlnotes/client/noteClient"
 import type { NotesResponse } from "@carlnotes/contracts/notes"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
+import { TablePageContext, useTablePage } from "@carlnotes/core/hooks/useTablePage"
 import { toTopicNotesEmptyText, toTopicNotesTitle } from "@carlnotes/core/lib/inspectionTopicPage"
 import { toSectionCountLabel } from "@carlnotes/core/lib/labels"
 import { fontFamilies } from "@carlnotes/nightshift/typography"
@@ -67,13 +68,21 @@ export function NotesSection(props: NotesSectionProps) {
 		onlineManager.subscribe.bind(onlineManager),
 		onlineManager.isOnline.bind(onlineManager),
 	)
+	const { query: table, controls } = useTablePage(undefined, "updated")
 	const query = useQuery({
-		queryKey: ["mobile-notes", session?.user.id, page.pageType, page.pageId],
+		queryKey: ["mobile-notes", session?.user.id, page.pageType, page.pageId, table],
+		// Retain the list and any open draft only within the same account and note collection.
+		placeholderData: (previous, previousQuery) => {
+			const key = previousQuery?.queryKey
+			return key && key[1] === session?.user.id && key[2] === page.pageType && key[3] === page.pageId
+				? previous
+				: undefined
+		},
 		queryFn: async () => {
 			if (!onlineManager.isOnline()) {
 				throw new Error("notes unavailable offline")
 			}
-			const notes = await fetchNotes(page, { shouldThrowOnError: true })
+			const notes = await fetchNotes(page, { shouldThrowOnError: true, table })
 			if (!notes) {
 				throw new Error("notes unavailable")
 			}
@@ -84,7 +93,7 @@ export function NotesSection(props: NotesSectionProps) {
 		retry: false,
 	})
 	// report how many notes the section lists
-	const noteCount = query.data ? query.data.notes.length : null
+	const noteCount = query.data?.totalCount ?? query.data?.notes.length ?? null
 	const { onNoteCountChange } = props
 	useEffect(() => {
 		onNoteCountChange?.(noteCount)
@@ -112,17 +121,21 @@ export function NotesSection(props: NotesSectionProps) {
 					</View>
 				}
 			>
-				<NotesSectionBody
-					data={query.data}
-					isPending={query.isPending}
-					isError={query.isError}
-					canCreate={canCreate}
-					pageType={page.pageType}
-					emptyText={"topic" in props ? toTopicNotesEmptyText(props.topic) : undefined}
-					path={path}
-					onRetry={() => void query.refetch()}
-					onAdd={handleAddNote}
-				/>
+				<TablePageContext.Provider
+					value={noteCount === null ? null : { ...controls(noteCount), visibilityCounts: query.data?.visibilityCounts }}
+				>
+					<NotesSectionBody
+						data={query.data}
+						isPending={query.isPending}
+						isError={query.isError}
+						canCreate={canCreate}
+						pageType={page.pageType}
+						emptyText={"topic" in props ? toTopicNotesEmptyText(props.topic) : undefined}
+						path={path}
+						onRetry={() => void query.refetch()}
+						onAdd={handleAddNote}
+					/>
+				</TablePageContext.Provider>
 				{localDrafts.length > 0 && (
 					<View className="mt-3 gap-2">
 						<Text className="text-sm" style={{ fontFamily: fontFamilies.display.name }}>

@@ -8,7 +8,7 @@ import { chatRoomMentions, chatRoomMessages } from "@carlnotes/db/schema/chat"
 import { teamMembers } from "@carlnotes/db/schema/teams"
 import { users } from "@carlnotes/db/schema/users"
 import { toUnseenChatMentionFilter } from "@carlnotes/db/updateCounts"
-import { and, desc, eq, inArray, isNull, lt, type SQL, sql } from "drizzle-orm"
+import { and, desc, eq, inArray, isNull, lte, type SQL, sql } from "drizzle-orm"
 import { decryptChatText } from "./encryption"
 import { toTopicFilter } from "./roomAccess"
 
@@ -59,59 +59,70 @@ type UnseenChatMentionRow = {
 	authorUsername: string
 	content: string
 	repliedToUserId: string | null
+	unseenMentionCount: number
+	position: number
+	firstUnseenChatMessageId: number
 }
 
-const MENTION_PAGE_SIZE = 250
+const MAX_CHAT_MENTION_PREVIEWS = 4
 
-// every unseen chat mention row for this user under the given room filter, latest first
-async function* loadUnseenChatMentions(
+// rank only ids and counts before loading any encrypted text
+async function loadUnseenChatMentions(
 	userId: string,
-	roomFilter: SQL | undefined,
-): AsyncGenerator<UnseenChatMentionRow> {
-	// the chat messages table again under the replied_to alias, to read each replied-to chat message's author
+	chatRoomFilter: SQL | undefined,
+): Promise<UnseenChatMentionRow[]> {
+	// a shared topic has a separate conversation in each team
+	const chatRoomPartition = sql`partition by ${chatRoomMessages.teamId}, ${chatRoomMessages.topicId}`
+	const rankedChatMentions = db
+		.select({
+			id: chatRoomMessages.id,
+			firstUnseenChatMessageId: sql<number>`min(${chatRoomMessages.id}) over (${chatRoomPartition})`
+				.mapWith(Number)
+				.as("first_unseen_chat_message_id"),
+			unseenMentionCount: sql<number>`count(*) over (${chatRoomPartition})`.mapWith(Number).as("unseen_mention_count"),
+			position: sql<number>`row_number() over (${chatRoomPartition} order by ${chatRoomMentions.messageId} desc)`
+				.mapWith(Number)
+				.as("position"),
+		})
+		.from(chatRoomMentions)
+		.innerJoin(chatRoomMessages, eq(chatRoomMentions.messageId, chatRoomMessages.id))
+		.where(and(toUnseenChatMentionFilter(userId), chatRoomFilter))
+		.as("ranked_chat_mentions")
+
+	// resolve replies and legacy messages only for the newest previews
 	const repliedChatMessages = db
 		.select({ id: chatRoomMessages.id, authorUserId: chatRoomMessages.authorUserId })
 		.from(chatRoomMessages)
 		.as("replied_to")
-
-	// select each unseen chat mention with its chat message and the replied-to author, latest first. a mention by a
-	// blocked person, or in a message the user reported, is not shown
-	let before: number | undefined
-	while (true) {
-		// Release a page of encrypted messages before loading older mentions.
-		const rows: UnseenChatMentionRow[] = await db
-			.select({
-				topicId: chatRoomMessages.topicId,
-				teamId: chatRoomMessages.teamId,
-				chatMessageId: chatRoomMessages.id,
-				authorUsername: chatRoomMessages.authorUsername,
-				content: sql<string>`coalesce(${chatRoomMessages.chatMentionExcerpt}, ${chatRoomMessages.content})`,
-				repliedToUserId: repliedChatMessages.authorUserId,
-			})
-			.from(chatRoomMentions)
-			.innerJoin(chatRoomMessages, eq(chatRoomMentions.messageId, chatRoomMessages.id))
-			.leftJoin(repliedChatMessages, eq(chatRoomMessages.replyToMessageId, repliedChatMessages.id))
-			.where(
-				and(
-					toUnseenChatMentionFilter(userId),
-					roomFilter,
-					before === undefined ? undefined : lt(chatRoomMentions.messageId, before),
-				),
-			)
-			.orderBy(desc(chatRoomMentions.messageId))
-			.limit(MENTION_PAGE_SIZE)
-		yield* rows
-		if (rows.length < MENTION_PAGE_SIZE) {
-			return
-		}
-		before = rows.at(-1)?.chatMessageId
-	}
+	return db
+		.select({
+			topicId: chatRoomMessages.topicId,
+			teamId: chatRoomMessages.teamId,
+			chatMessageId: chatRoomMessages.id,
+			authorUsername: chatRoomMessages.authorUsername,
+			content: sql<string>`coalesce(${chatRoomMessages.chatMentionExcerpt},${chatRoomMessages.content})`,
+			repliedToUserId: repliedChatMessages.authorUserId,
+			unseenMentionCount: rankedChatMentions.unseenMentionCount,
+			position: rankedChatMentions.position,
+			firstUnseenChatMessageId: rankedChatMentions.firstUnseenChatMessageId,
+		})
+		.from(rankedChatMentions)
+		.innerJoin(chatRoomMessages, eq(rankedChatMentions.id, chatRoomMessages.id))
+		.leftJoin(repliedChatMessages, eq(chatRoomMessages.replyToMessageId, repliedChatMessages.id))
+		.where(lte(rankedChatMentions.position, MAX_CHAT_MENTION_PREVIEWS))
+		.orderBy(desc(chatRoomMessages.id))
 }
 
 // one row as a ChatMention
 function toChatMention(chatMentionRow: UnseenChatMentionRow, userId: string): ChatMention {
 	return {
 		teamId: chatMentionRow.teamId,
+		...(chatMentionRow.position === 1 && chatMentionRow.unseenMentionCount > MAX_CHAT_MENTION_PREVIEWS
+			? {
+					additionalMentionCount: chatMentionRow.unseenMentionCount - MAX_CHAT_MENTION_PREVIEWS,
+					firstUnseenChatMessageId: chatMentionRow.firstUnseenChatMessageId,
+				}
+			: {}),
 		chatMessageId: chatMentionRow.chatMessageId,
 		authorUsername: chatMentionRow.authorUsername,
 		isReply: chatMentionRow.repliedToUserId === userId,
@@ -131,11 +142,11 @@ export async function loadTopicChatMentions(
 	}
 
 	// the unseen rows for these topics, and the map that groups the chat mentions by topic
-	const chatMentionRows = loadUnseenChatMentions(userId, inArray(chatRoomMessages.topicId, topicIds))
+	const chatMentionRows = await loadUnseenChatMentions(userId, inArray(chatRoomMessages.topicId, topicIds))
 	const chatMentionsByTopicId = new Map<string, ChatMention[]>()
 
 	// group each row under its topic
-	for await (const chatMentionRow of chatMentionRows) {
+	for (const chatMentionRow of chatMentionRows) {
 		// skip a chat mention with no topic, from a team's own chat room
 		if (chatMentionRow.topicId === null) {
 			continue
@@ -217,14 +228,14 @@ export async function loadTeamChatMentions(
 	}
 
 	// the unseen rows in these teams' own chat rooms, and the map that groups the chat mentions by team
-	const chatMentionRows = loadUnseenChatMentions(
+	const chatMentionRows = await loadUnseenChatMentions(
 		userId,
 		and(isNull(chatRoomMessages.topicId), inArray(chatRoomMessages.teamId, teamIds)),
 	)
 	const chatMentionsByTeamId = new Map<string, ChatMention[]>()
 
 	// group each row under its team
-	for await (const chatMentionRow of chatMentionRows) {
+	for (const chatMentionRow of chatMentionRows) {
 		const chatMentions = chatMentionsByTeamId.get(chatMentionRow.teamId) ?? []
 		chatMentions.push(toChatMention(chatMentionRow, userId))
 		chatMentionsByTeamId.set(chatMentionRow.teamId, chatMentions)

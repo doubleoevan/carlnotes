@@ -1,3 +1,4 @@
+import { authClient } from "@carlnotes/client/authClient"
 import { fetchSeasonPodcastEpisodes } from "@carlnotes/client/podcastEpisodeClient"
 import type { SeasonPodcastEpisodes } from "@carlnotes/contracts/podcast"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
@@ -9,8 +10,8 @@ import {
 	toShownPodcastSeason,
 } from "@carlnotes/core/components/PodcastEpisodesCard"
 import { cn } from "@carlnotes/nightshift/classNames"
+import { useQuery } from "@tanstack/react-query"
 import { useMatch } from "@tanstack/react-router"
-import { useCallback, useEffect, useState } from "react"
 import { CoffeeLoading } from "@/components/branding/CoffeeLoading"
 import { AnchorLink } from "@/components/common/AnchorLink"
 import { Pagination } from "@/components/common/Pagination"
@@ -61,6 +62,11 @@ const elements: PodcastEpisodesCardElements = {
 			{children}
 		</ol>
 	),
+	Failure: ({ onRetry }) => (
+		<button type="button" onClick={onRetry}>
+			Retry episodes
+		</button>
+	),
 	Row: PodcastEpisodeRow,
 	Pagination: ({ label, ...props }) => <Pagination ariaLabel={label} {...props} />,
 	Remove: RemovePodcastEpisodeDialog,
@@ -78,16 +84,19 @@ export function PodcastEpisodesCard({ topic, onPodcastEpisodeRemoved }: PodcastE
 	const { podcastEpisode } = usePodcastEpisodePlayer()
 	const searchParams = useSearchParams()
 	const shownSeason = toShownPodcastSeason(topic.podcast?.seasons ?? [], searchParams.get(PODCAST_EPISODE_SEASON_KEY))
-	const { seasonPodcastEpisodes, isSeasonLoading, loadSeasonPodcastEpisodes } = useSeasonPodcastEpisodes({
-		topic,
-		shownSeason,
-	})
+	const { seasonPodcastEpisodes, isSeasonLoading, hasSeasonError, loadSeasonPodcastEpisodes } =
+		useSeasonPodcastEpisodes({
+			topic,
+			shownSeason,
+		})
 	return (
 		<SharedPodcastEpisodesCard
 			topic={topic}
 			shownSeason={shownSeason}
 			episodes={seasonPodcastEpisodes.podcastEpisodes}
+			totalCount={seasonPodcastEpisodes.totalCount}
 			isLoading={isSeasonLoading}
+			isError={hasSeasonError}
 			search={searchParams.toString()}
 			selectedEpisodeId={toShownPodcastEpisodeId({
 				topic,
@@ -111,6 +120,7 @@ type UseSeasonPodcastEpisodesOptions = { topic: TopicResponse; shownSeason: numb
 function useSeasonPodcastEpisodes({ topic, shownSeason }: UseSeasonPodcastEpisodesOptions): {
 	seasonPodcastEpisodes: SeasonPodcastEpisodes
 	isSeasonLoading: boolean
+	hasSeasonError: boolean
 	loadSeasonPodcastEpisodes: () => Promise<void>
 } {
 	// the season that the server fetched for a url that names a season
@@ -120,35 +130,30 @@ function useSeasonPodcastEpisodes({ topic, shownSeason }: UseSeasonPodcastEpisod
 		select: (topicMatch) => topicMatch.loaderData?.fetchedSeason,
 	})
 
-	// whether the latest season is shown, and the fetched older seasons by number, starting with the server's
-	const isLatestSeason = shownSeason === topic.podcast?.seasons[0]
-	const [fetchedSeasons, setFetchedSeasons] = useState<Map<number, SeasonPodcastEpisodes>>(
-		() => new Map(loadedSeason ? [[loadedSeason.season, loadedSeason.seasonPodcastEpisodes]] : []),
-	)
-	const shownFetchedSeasonPodcastEpisodes = shownSeason === undefined ? undefined : fetchedSeasons.get(shownSeason)
-
-	// fetch the season shown if the season shown is an older season, and keep it under its own number
-	const loadSeasonPodcastEpisodes = useCallback(async (): Promise<void> => {
-		if (shownSeason === undefined || isLatestSeason) {
-			return
-		}
-		const seasonPodcastEpisodes = await fetchSeasonPodcastEpisodes({ topicId: topic.id, season: shownSeason })
-		setFetchedSeasons((previousFetchedSeasons) =>
-			new Map(previousFetchedSeasons).set(shownSeason, seasonPodcastEpisodes),
-		)
-	}, [topic.id, shownSeason, isLatestSeason])
-	useEffect(() => {
-		void loadSeasonPodcastEpisodes()
-	}, [loadSeasonPodcastEpisodes])
-
-	// return the latest season's podcast episodes from the topic page, or the older season's episodes once loaded
-	if (isLatestSeason) {
-		return {
-			seasonPodcastEpisodes: topic.podcast?.latestSeasonPodcastEpisodes ?? EMPTY_SEASON_PODCAST_EPISODES,
-			isSeasonLoading: false,
-			loadSeasonPodcastEpisodes,
-		}
+	// cancel the season request when the user switches tabs
+	const { data: session } = authClient().useSession()
+	const isOlderSeason = shownSeason !== undefined && shownSeason !== topic.podcast?.seasons[0]
+	const query = useQuery({
+		queryKey: ["podcast-season", session?.user.id, topic.id, shownSeason],
+		enabled: isOlderSeason,
+		initialData:
+			isOlderSeason && loadedSeason?.season === shownSeason ? loadedSeason?.seasonPodcastEpisodes : undefined,
+		queryFn: ({ signal }) =>
+			fetchSeasonPodcastEpisodes({ topicId: topic.id, season: shownSeason ?? 0, signal, shouldThrowOnError: true }),
+		gcTime: 0,
+		// reuse the season supplied by the route until a refresh or retry
+		refetchOnMount: false,
+		retry: false,
+	})
+	return {
+		seasonPodcastEpisodes:
+			(isOlderSeason ? query.data : topic.podcast?.latestSeasonPodcastEpisodes) ?? EMPTY_SEASON_PODCAST_EPISODES,
+		isSeasonLoading: isOlderSeason && query.isPending,
+		hasSeasonError: isOlderSeason && query.isError,
+		loadSeasonPodcastEpisodes: async () => {
+			if (isOlderSeason) {
+				await query.refetch()
+			}
+		},
 	}
-	const seasonPodcastEpisodes = shownFetchedSeasonPodcastEpisodes ?? EMPTY_SEASON_PODCAST_EPISODES
-	return { seasonPodcastEpisodes, isSeasonLoading: !shownFetchedSeasonPodcastEpisodes, loadSeasonPodcastEpisodes }
 }

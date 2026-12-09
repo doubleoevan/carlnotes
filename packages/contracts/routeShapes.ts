@@ -5,11 +5,19 @@ import { z } from "zod"
 import { optionalCardsPageNumber, pagedQuery } from "./cardPages"
 import { chatConversation, chatRoomMessage, SUGGESTED_REPLY_CHARS } from "./chat"
 import { podcastEpisodeSpeakers } from "./enums"
+import { TAG_MATCH_MODES } from "./findings"
 import { topicInviteBadge } from "./invites"
+import { tableQuery } from "./pagination"
 import { chatToolCallPayload } from "./payloads"
 import { PODCAST_EPISODE_CHAPTER_POSITION_MAX } from "./podcastEpisodes"
 import { socialId } from "./social"
 import { proposeTopicEditPayload, topicDraftPayload } from "./topicPayloads"
+
+// every pending invitation address for the topic editor
+export const pendingTopicInviteEmails = z.array(z.string())
+
+// continue a notes page by cursor or select a linked note by id
+export const notesQuery = tableQuery.extend({ cursor: z.string().optional(), noteId: z.string().optional() })
 
 // what a write returns
 export const okResponse = z.object({ ok: z.literal(true) })
@@ -19,6 +27,9 @@ export const topicFeedQuery = z.object({
 	all: z.enum(["true", "false"]).optional(),
 	yours: optionalCardsPageNumber,
 	subscribed: optionalCardsPageNumber,
+	tags: z.union([z.string(), z.array(z.string())]).optional(),
+	mode: z.enum(TAG_MATCH_MODES).optional(),
+	trending: z.literal("1").optional(),
 })
 
 // the topic page read's query: whether the read pages the Topic Posts, with the zero-based page it holds, and whether it
@@ -40,6 +51,7 @@ export const topicPageQuery = topicPageReadQuery.extend({
 const podcastSeasonOrEpisodeNumberParam = z.coerce.number().pipe(z.int32().positive())
 // a season read, filtered to the podcast episodes with a ready film for a released mobile build's films list
 export const seasonPodcastEpisodesQuery = z.object({
+	page: optionalCardsPageNumber,
 	season: podcastSeasonOrEpisodeNumberParam,
 	hasVideo: z.enum(["true", "false"]).optional(),
 })
@@ -61,6 +73,7 @@ export const chatConversationQuery = z.object({
 })
 
 // the chat room routes' queries: the page before a message id, the ids to preview, and the id to resume after
+export const chatRoomsQuery = z.object({ sharedMembers: z.literal("1").optional() })
 export const chatRoomMessagesQuery = z.object({ before: z.string().optional() })
 export const chatRoomLinkPreviewsQuery = z.object({ ids: z.string() })
 export const chatRoomEventsQuery = z.object({ after: z.string().optional() })

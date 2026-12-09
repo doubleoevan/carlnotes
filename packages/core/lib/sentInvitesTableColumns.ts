@@ -70,6 +70,7 @@ export function toInviteeLabel(row: SentInviteRow): string {
  * Builds the invitation table shared by both platforms and both invitation kinds.
  */
 export function toSentInvitesTableColumns({
+	table,
 	inviteRows,
 	targetLabel,
 	acceptedLabel,
@@ -78,6 +79,7 @@ export function toSentInvitesTableColumns({
 	renderInvitee,
 	renderActive,
 }: {
+	table?: import("../hooks/useTablePage").TablePage | null
 	inviteRows: SentInviteRow[]
 	targetLabel: string
 	acceptedLabel: string
@@ -88,7 +90,7 @@ export function toSentInvitesTableColumns({
 	renderActive?: (row: SentInviteRow) => ReactNode
 }): TableColumn<SentInviteRow>[] {
 	// how many of the invites were accepted, for the column's heading
-	const acceptedCount = inviteRows.filter((row) => row.acceptedAt !== null).length
+	const acceptedCount = table?.acceptedCount ?? inviteRows.filter((row) => row.acceptedAt !== null).length
 	return [
 		{ key: "target", label: targetLabel, width: 192, render: (row) => row.target, footer: renderText("Total") },
 		{
@@ -96,7 +98,7 @@ export function toSentInvitesTableColumns({
 			label: "Invitee",
 			width: 208,
 			render: renderInvitee,
-			footer: renderText(`${inviteRows.length} invited`),
+			footer: renderText(`${table?.pagination.rowCount ?? inviteRows.length} invited`),
 		},
 		{ key: "invited", label: "Invited", width: 112, render: (row) => renderText(toMonthYearLabel(row.invitedAt)) },
 		{

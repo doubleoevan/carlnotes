@@ -1,6 +1,8 @@
 // chat turn row tests: what a chat turn costs, which chat turns keep their text, how their tool calls go into the row,
 // how a transcription or a speech call is recorded as spend, and how the spoken flag is stored and replayed
+
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
+import { CHAT_HISTORY_TURNS } from "@carlnotes/contracts/chatTurns"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import { CHAT_COST_PER_MILLION_TOKENS, EXA_COST_PER_SEARCH, tokenCost } from "@carlnotes/models/budget"
 import * as analytics from "@carlnotes/server/analytics"
@@ -202,6 +204,8 @@ test("loadChatTurns replays whether each chat turn was spoken and reads only the
 		],
 	])
 	const chatTurns = await loadChatTurns("user-1", { topicId: "topic-1" })
+	expect(sentQueries[0]?.values.at(-1)).toBe(CHAT_HISTORY_TURNS)
+	expect(chatAttachmentReads.loadTopicChatTurnAttachments).toHaveBeenCalledWith("user-1", "topic-1", ["ct-2", "ct-1"])
 	expect(chatTurns.map((chatTurn) => [chatTurn.question, chatTurn.isSpoken])).toEqual([
 		["who is hiring?", true],
 		["and now?", false],

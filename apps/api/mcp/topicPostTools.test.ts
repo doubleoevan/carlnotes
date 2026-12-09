@@ -53,7 +53,7 @@ test("a visitor reads a public Topic's published posts, each with its summary an
 	const toolResult = await toToolHandler("read_topic_posts", VISITOR)({ topic_id: "topic-1" })
 
 	// the read names no user, so no caller's draft is listed
-	expect(cardsSpy).toHaveBeenCalledWith(null, "topic-1")
+	expect(cardsSpy).toHaveBeenCalledWith(null, "topic-1", { offset: 0, limit: 21 })
 	const { items } = toolResult.structuredContent as { items: { title: string; summary: string; url: string }[] }
 	expect(items).toHaveLength(1)
 	expect(items[0]?.title).toContain(`<${UNTRUSTED_DATA_TAG}-`)

@@ -1,10 +1,11 @@
 // the note body save: the write at the version the editor opened at, the conflict a newer version answers, the body
 // the server already holds, and the 400 and 404 that come before any write
-import { afterEach, expect, test } from "bun:test"
+import { afterEach, expect, spyOn, test } from "bun:test"
 import { restoreConnectionPool, type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import { Hono } from "hono"
 import type { AppEnv } from "../currentUser"
 import { toJsonRequest, toSignedInApp } from "../testSession"
+import { loadNotesPayload } from "./notePayloads"
 import { notesRoute } from "./notes"
 import {
 	TEST_NOTE_HTML,
@@ -14,6 +15,7 @@ import {
 	TEST_PUBLIC_TEAM_ROW,
 	toNoteQueryRows,
 } from "./noteTestFixtures"
+import * as permissions from "./permissions"
 
 // put the connection pool back after each test
 afterEach(() => {
@@ -149,4 +151,46 @@ test("a reader without edit access cannot save", async () => {
 	)
 	expect([readResponse.status, saveResponse.status]).toEqual([200, 404])
 	expect(toWriteQueries(sentQueries)).toHaveLength(0)
+})
+
+test("table windows retain every tied note exactly once in case-insensitive name order", async () => {
+	const access = spyOn(permissions, "loadPageAccess").mockResolvedValue({
+		canSeePage: true,
+		isAdmin: false,
+		isHoldingTeamMember: false,
+		isPageOwner: false,
+	})
+	const date = new Date("2026-01-01T00:00:00Z")
+	const rows = Array.from({ length: 11 }, (_, i) => ({
+		id: `note-${i}`,
+		name: i % 2 ? "B" : "a",
+		visibility: "public",
+	}))
+	stubConnectionPool(({ text, values }) => {
+		if (!text.includes('from "notes"')) {
+			return []
+		}
+		if (!text.includes('join "users"')) {
+			return rows.map((row) => [row.id, row.visibility, row.name])
+		}
+		return rows
+			.filter((row) => values.includes(row.id))
+			.map((row) => [row.id, null, "team", row.name, row.visibility, "owner", date, date, "writer", date.toISOString()])
+	})
+	try {
+		const ids: string[] = []
+		for (let page = 0; page < 3; page++) {
+			const response = await loadNotesPayload(
+				null,
+				{ kind: "team", team: { id: "team", isPublic: true, name: "Coffee" } },
+				{ page, pageSize: 5, sortKey: "name" },
+			)
+			expect(response?.totalCount).toBe(11)
+			expect(response?.visibilityCounts).toEqual({ private: 0, team: 0, public: 11 })
+			ids.push(...(response?.notes.map((note) => note.id) ?? []))
+		}
+		expect(ids).toEqual([0, 2, 4, 6, 8, 10, 1, 3, 5, 7, 9].map((i) => `note-${i}`))
+	} finally {
+		access.mockRestore()
+	}
 })

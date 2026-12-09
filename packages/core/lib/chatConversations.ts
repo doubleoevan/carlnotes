@@ -1,5 +1,6 @@
 import type { ChatPage, ChatPageTopicPost } from "@carlnotes/client/chatClient"
 import type { ChatRoom } from "@carlnotes/contracts/chat"
+import { toChatMentionCount } from "@carlnotes/contracts/chat"
 import type { ProfileResponse } from "@carlnotes/contracts/profilePage"
 import type { ProfileTeamStatus } from "@carlnotes/contracts/profiles"
 import type { TopicDraftTeam } from "@carlnotes/contracts/topicPayloads"
@@ -291,7 +292,9 @@ function toBusiestChatRoom(chatRooms: ChatRoom[], pageContext: ChatPageContext |
 		: chatRoomsWithMentions
 	return chatRoomsToChooseFrom.reduce<ChatRoom | undefined>(
 		(busiestChatRoom, chatRoom) =>
-			chatRoom.chatMentions.length > (busiestChatRoom?.chatMentions.length ?? 0) ? chatRoom : busiestChatRoom,
+			toChatMentionCount(chatRoom.chatMentions) > toChatMentionCount(busiestChatRoom?.chatMentions ?? [])
+				? chatRoom
+				: busiestChatRoom,
 		undefined,
 	)
 }

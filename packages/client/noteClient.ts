@@ -17,12 +17,13 @@ import {
 	noteResponse,
 	notesResponse,
 } from "@carlnotes/contracts/notes"
+import { type TableQuery, toTableQuery } from "@carlnotes/contracts/pagination"
 import { type ApiResponse, apiClient, readApiResponse } from "./apiClient"
 
 // a note visibility and a note page reference
 type NoteVisibility = (typeof noteVisibilities)[number]
 export type NotePageRef = { pageType: "topic" | "team"; pageId: string }
-type NoteReadOptions = { shouldThrowOnError?: boolean }
+type NoteReadOptions = { shouldThrowOnError?: boolean; noteId?: string; table?: TableQuery }
 
 // a rejected read keeps its status so recovery can distinguish access from availability
 export class NoteReadError extends Error {
@@ -36,11 +37,12 @@ export class NoteReadError extends Error {
  * Reads a page's notes, optionally rejecting unavailable reads instead of returning null.
  */
 export async function fetchNotes(page: NotePageRef, options: NoteReadOptions = {}): Promise<NotesResponse | null> {
+	const query = options.table ? toTableQuery(options.table) : { noteId: options.noteId }
 	// request the page's visible notes and creation permissions
 	const response =
 		page.pageType === "topic"
-			? await apiClient().api.topics[":id"].notes.$get({ param: { id: page.pageId } })
-			: await apiClient().api.teams[":id"].notes.$get({ param: { id: page.pageId } })
+			? await apiClient().api.topics[":id"].notes.$get({ param: { id: page.pageId }, query })
+			: await apiClient().api.teams[":id"].notes.$get({ param: { id: page.pageId }, query })
 	if (!response.ok) {
 		throwFailedNoteRead(response, options)
 		return null

@@ -11,6 +11,7 @@ import {
 	toProfilePodcastEpisodeRankItems,
 	toProfileRankDialogItems,
 	toProfileRankedNouns,
+	toProfileTopicPostCardPages,
 	toProfileTopicPostRankItems,
 	toProfileTopicRankItems,
 } from "./profileSections"
@@ -168,4 +169,15 @@ test("the posts dialog has no limit and words itself for posts, on a profile and
 	expect(home.removeConfirmTitle).toBe("Remove from Staff pick posts?")
 	expect(home.toRemoveLabel("Coffee")).toBe("Remove Coffee from Staff pick posts")
 	expect(home.toRemoveConfirmText("Coffee")).toBe("Coffee will leave Staff pick posts.")
+})
+
+test("a complete embedded post list pages locally and a partial profile requests subsequent pages", () => {
+	// include a seventh topic post beyond the first six cards
+	const profileTopicPosts = Array.from({ length: 7 }, (_, i) => toProfileTopicPostCard(String(i), true))
+	const profile = { userId: "owner", profileTopicPosts, profileTopicPostsPage: { page: 0, totalCount: 7 } }
+	expect(toProfileTopicPostCardPages(profile, undefined)).toBeUndefined()
+	expect(
+		toProfileTopicPostCardPages({ ...profile, profileTopicPosts: profileTopicPosts.slice(0, 6) }, undefined)?.loadedPage
+			.rows,
+	).toHaveLength(6)
 })

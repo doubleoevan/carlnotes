@@ -1,3 +1,4 @@
+import { toChatMentionCount } from "@carlnotes/contracts/chat"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { Check, Users } from "lucide-react"
 import { TeamAvatar } from "@/components/branding/TeamAvatar"
@@ -25,7 +26,7 @@ export function ChatRoomMenuRow({ chatRoom, onSelect }: ChatRoomMenuRowProps) {
 				</span>
 				{chatRoom.isTeamChatRoom && <Users className="text-muted-foreground size-3.5 shrink-0" />}
 				{chatRoom.chatMentions && chatRoom.chatMentions.length > 0 && (
-					<CountBadge count={chatRoom.chatMentions.length} className="h-5 min-w-5 shrink-0 text-xs" />
+					<CountBadge count={toChatMentionCount(chatRoom.chatMentions)} className="h-5 min-w-5 shrink-0 text-xs" />
 				)}
 				{chatRoom.isActive && <Check className="text-primary size-4 shrink-0" />}
 			</button>

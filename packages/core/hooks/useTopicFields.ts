@@ -97,7 +97,7 @@ export function useTopicFields<Attachment>(
 	const [isPodcastCommentsEnabled, setIsPodcastCommentsEnabled] = useState(topic?.podcast?.isCommentsEnabled ?? true)
 	// the email address invite pills to edit
 	const [emailInvites, setEmailInvites] = useState(
-		() => topic?.invites.flatMap((invite) => (invite.email ? [invite.email] : [])) ?? [],
+		() => topic?.inviteEmails ?? topic?.invites.flatMap((invite) => (invite.email ? [invite.email] : [])) ?? [],
 	)
 	// the username invite pills to edit
 	const [usernameInvites, setUsernameInvites] = useState<string[]>([])

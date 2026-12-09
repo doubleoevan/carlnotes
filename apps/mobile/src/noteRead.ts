@@ -25,7 +25,7 @@ export async function loadNote(options: LoadNoteOptions): Promise<OpenedNote | n
 	// retain both results so an availability failure cannot hide a confirmed denial
 	const [noteRead, pageRead] = await Promise.allSettled([
 		fetchNote(noteId, { shouldThrowOnError: true }),
-		fetchNotes(page, { shouldThrowOnError: true }),
+		fetchNotes(page, { shouldThrowOnError: true, noteId }),
 	])
 	const isNoteDenied = noteRead.status === "fulfilled" && !noteRead.value
 	const isPageDenied = pageRead.status === "fulfilled" && !pageRead.value?.notes.some((note) => note.id === noteId)

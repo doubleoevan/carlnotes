@@ -1,7 +1,7 @@
 // topic scan rows tests: the newest page of a topic whose history is empty reads the stopped scans instead
 import { afterEach, expect, test } from "bun:test"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
-import { startTopicScanRowsRead } from "./topicScanRows"
+import { startTopicScanRowsRead, toTopicScanFields } from "./topicScanRows"
 
 // put the connection pool's own query back after each test
 afterEach(() => {
@@ -23,4 +23,21 @@ test("the newest page of an empty history reads only the newest stopped scan ins
 	const scanReads = sentQueries.filter(({ text }) => text.startsWith("select") && text.includes('from "scans"'))
 	expect(scanReads.map(({ text }) => / limit \$\d+/.test(text))).toEqual([true, true])
 	expect(scanReads[1]?.values.at(-1)).toBe(1)
+})
+
+test("a success just outside the first fifty supplies metadata without hiding page two", () => {
+	// Only the first fifty rows go to the table. The success is a separate lookup for its heading.
+	const scanRows = Array.from({ length: 50 }, () => ({ scanCount: 51 }))
+	const scanHistory = [
+		...scanRows.map(() => ({ status: "failed" })),
+		{ id: "older", status: "succeeded", startedAt: "2026-01-01T00:00:00Z", finishedAt: null },
+	]
+	const fields = toTopicScanFields({
+		scanRows,
+		scanHistory,
+		isNewestScans: true,
+		canViewOwnerDetails: false,
+	} as Parameters<typeof toTopicScanFields>[0])
+	expect(fields.scansPage).toEqual({ page: 0, totalCount: 51 })
+	expect(fields.lastSucceededTopicScan?.id).toBe("older")
 })

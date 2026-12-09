@@ -138,6 +138,9 @@ export type ChatRoomMessagePage = z.infer<typeof chatRoomMessagePage>
 
 // one chat mention still waiting for the user in a chat room
 export const chatMention = z.object({
+	// the earliest unseen chat message id and the number of mentions outside the previews
+	firstUnseenChatMessageId: z.number().int().optional(),
+	additionalMentionCount: z.number().int().nonnegative().optional(),
 	// the chat room's team, so the badge's link can open that chat room
 	teamId: z.string(),
 	// the chat message that named the user
@@ -150,6 +153,13 @@ export const chatMention = z.object({
 })
 
 export type ChatMention = z.infer<typeof chatMention>
+
+/**
+ * Counts unseen mentions across the chat rooms represented by the previews.
+ */
+export function toChatMentionCount(mentions: readonly ChatMention[]): number {
+	return mentions.reduce((count, mention) => count + 1 + (mention.additionalMentionCount ?? 0), 0)
+}
 
 // one chat room the chat panel's menu offers: a team's own conversation, or one about a topic it has
 const chatRoom = z.object({
@@ -164,7 +174,7 @@ const chatRoom = z.object({
 	teamAvatarVersion: z.string().nullable(),
 	// the user's unseen mentions in this chat room, badged on the menu row
 	chatMentions: z.array(chatMention),
-	// the holding team's active members, listed in the switcher row's hover tooltip
+	// the team chat room supplies the member list for its topic chat rooms
 	chatRoomMembers: z.array(profileIdentity),
 })
 

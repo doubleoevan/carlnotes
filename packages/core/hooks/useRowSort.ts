@@ -1,7 +1,8 @@
-import { useState } from "react"
+import { type SortValue, toSortedRows } from "@carlnotes/contracts/pagination"
 
-// a table column's sort value. numbers compare numerically, strings case-insensitively, and null sorts last
-export type SortValue = string | number | null
+export { type SortValue, toSortedRows } from "@carlnotes/contracts/pagination"
+
+import { useState } from "react"
 
 // the sort state a SortableHeader needs from the hook
 export type RowSort = {
@@ -15,30 +16,6 @@ export type RowSortOptions<Row> = {
 	rows: Row[]
 	valueByKey: Record<string, (row: Row) => SortValue>
 	initialSort?: { key: string; isDescending?: boolean }
-}
-
-/**
- * Returns a copy of the rows ordered by one column's value, nulls last in either direction.
- */
-export function toSortedRows<Row>({
-	rows,
-	valueOfRow,
-	isDescending,
-}: {
-	rows: Row[]
-	valueOfRow: (row: Row) => SortValue
-	isDescending: boolean
-}): Row[] {
-	return [...rows].sort((first, second) => {
-		// read the two column values
-		const left = valueOfRow(first)
-		const right = valueOfRow(second)
-		// a null on either side keeps its fixed last place regardless of direction
-		if (left === null || right === null) {
-			return compareValues(left, right)
-		}
-		return isDescending ? compareValues(right, left) : compareValues(left, right)
-	})
 }
 
 /**
@@ -63,20 +40,4 @@ export function useRowSort<Row>({
 	const valueOfRow = sortKey ? valueByKey[sortKey] : null
 	const sortedRows = valueOfRow ? toSortedRows({ rows, valueOfRow, isDescending }) : rows
 	return { sortedRows, sortKey, isDescending, toggleSort }
-}
-
-// order two sort values ascending, nulls after every real value
-function compareValues(first: SortValue, second: SortValue): number {
-	// a null cell sorts below any value
-	if (first === null) {
-		return second === null ? 0 : 1
-	}
-	if (second === null) {
-		return -1
-	}
-	// numeric columns compare as numbers, everything else as case-insensitive text
-	if (typeof first === "number" && typeof second === "number") {
-		return first - second
-	}
-	return String(first).localeCompare(String(second), undefined, { sensitivity: "base" })
 }

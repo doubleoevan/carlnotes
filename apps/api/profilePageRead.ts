@@ -23,8 +23,7 @@ import { loadUserBlocksBetween } from "./userBlocks"
 /**
  * Serves `GET /api/profiles/:userId/page`, the profile's page read: the head, the profile, and the first page of the
  * week's news. A read with no session is served from the profile's copy, and the visitor audience of a signed-in admin
- * is read fresh. A read that asks for pages holds one page of the person's Topic Posts, except the person's own read,
- * which holds them all. Serves `GET /api/profiles/:userId/topic-posts` too, one later page of those Topic Posts.
+ * is read fresh. A paged read includes one page of Topic Posts and the author's rank choices. Serves `GET /api/profiles/:userId/topic-posts` too, one later page of those Topic Posts.
  */
 export const profilePageReadRoute = new Hono<AppEnv>()
 	.get(
@@ -38,17 +37,16 @@ export const profilePageReadRoute = new Hono<AppEnv>()
 			const profilePageRead = await readProfilePageRead({
 				profileUserId,
 				sessionUserId,
-				topicPostsPage: paged && sessionUserId !== profileUserId ? topicPostsPage : undefined,
+				topicPostsPage: paged ? topicPostsPage : undefined,
 				audienceUserId: currentProfileAudienceUser(context, audience),
 			})
 			if (!profilePageRead) {
 				return context.json({ error: "not found" }, 404)
 			}
 
-			// the person's own read holds every post, because their rank dialog ranks them all
-			const isPaged = paged && sessionUserId !== profileUserId
+			// The rank dialog reads the complete title list alongside this page.
 			return context.json(
-				isPaged
+				paged
 					? { ...profilePageRead, profile: toPagedProfile(profilePageRead.profile, topicPostsPage) }
 					: profilePageRead,
 			)
@@ -97,7 +95,7 @@ async function readProfileTopicPostCards({
 	if (!(await loadUserAvatarRow(profileUserId))) {
 		return null
 	}
-	const posts = await loadProfileTopicPostCards(profileUserId, audienceUserId === profileUserId, topicPostsPage)
+	const posts = await loadProfileTopicPostCards(profileUserId, audienceUserId === profileUserId, topicPostsPage, false)
 	return {
 		topicPosts: posts.profileTopicPosts,
 		totalCount: posts.profileTopicPostsPage?.totalCount ?? posts.profileTopicPosts.length,

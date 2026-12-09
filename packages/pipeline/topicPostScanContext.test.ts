@@ -41,6 +41,27 @@ test("a long post is cut at the extract length, and the cut is marked", async ()
 	expect(context.length).toBeLessThan(8400)
 })
 
+test("a review stops reading once the posts fill its budget, without skipping a page boundary", async () => {
+	// return short topic posts in database order and retain the sizes of the reads
+	const posts = Array.from({ length: 400 }, (_, index) => [String(index), "x".repeat(100)])
+	const reads: number[] = []
+	stubConnectionPool(({ text, values }) => {
+		if (!text.includes('from "topic_posts"')) {
+			return text.includes('from "topics"') ? [["Coffee", "Prompt"]] : []
+		}
+		const offset = text.includes(" offset ") ? Number(values.at(-1)) : 0
+		const limit = Number(values.at(offset ? -2 : -1))
+		reads.push(limit)
+		return posts.slice(offset, offset + limit)
+	})
+
+	// compare with the same text built from every topic post
+	const { context } = await buildTopicScanContext({ topicId: "topic-1", purpose: "review" })
+	const complete = ["Prompt", ...posts.map(([title, text]) => `[topic post: ${title}]\n${text}`)].join("\n\n")
+	expect(context).toBe(complete.slice(0, 23992))
+	expect(reads).toEqual([8, 64, 64, 64, 64])
+})
+
 test("a search reads no Topic Post", async () => {
 	const sentQueries = stubTopicPosts([["Light Roasts", "<p>Start light.</p>"]])
 	const { context } = await buildTopicScanContext({ topicId: "topic-1", purpose: "search" })

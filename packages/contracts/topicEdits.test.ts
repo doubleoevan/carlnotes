@@ -72,6 +72,10 @@ test("toEditableTopicDraft previews a proposal over the topic", () => {
 	])
 	// a field the proposal leaves alone still reads as the topic has it saved
 	expect(previewedTopicDraft.tags).toEqual(["sports"])
+	// keep off-page invitations in the topic draft
+	const inviteEmails = Array.from({ length: 51 }, (_, index) => `friend${index}@example.com`)
+	const topicDraft = toEditableTopicDraft({ ...topic, inviteEmails, invites: [{ email: inviteEmails[0] ?? null }] })
+	expect(topicDraft.inviteEmails).toEqual(inviteEmails)
 })
 
 // the podcast setting reads as proposed, then as saved, and a topic with no podcast has none to show

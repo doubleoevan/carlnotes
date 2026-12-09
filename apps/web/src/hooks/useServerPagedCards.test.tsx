@@ -140,3 +140,20 @@ test("pages shorter than the server's are sliced from the server page that holds
 	expect(harness.read().loadingPage).toBeNull()
 	await harness.close()
 })
+
+test("a replaced first page invalidates read-ahead rows even when the total is unchanged", async () => {
+	const before = toPageFetcher()
+	const harness = await renderTestHook(() =>
+		useServerPagedCards({ queryKey: ["same-count"], loadedPage: LOADED_PAGE, fetchPage: before.fetchPage }),
+	)
+	await waitForHook(() => before.requestedPages.includes(1))
+	const replacement = { ...LOADED_PAGE, rows: ["updated"] }
+	const after = async (page: number) => ({ rows: [`new-${page}`], totalCount: TOTAL_COUNT })
+	await harness.render(() =>
+		useServerPagedCards({ queryKey: ["same-count"], loadedPage: replacement, fetchPage: after }),
+	)
+	await act(async () => harness.read().pagination.setPage(1))
+	await waitForHook(() => harness.read().pagination.page === 1)
+	expect(harness.read().pageRows).toEqual(["new-1"])
+	await harness.close()
+})

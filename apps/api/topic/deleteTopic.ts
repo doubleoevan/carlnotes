@@ -34,7 +34,11 @@ import type { AnalyticsProperties } from "../currentUser"
 import { loadTopicPostObjectKeys } from "../topicPost/topicPostObjectKeys"
 
 // A closing account drains committed cleanups in small groups while keeping featured-order mutations serial.
-export type DeletedTopicCleanup = { topic: { ownerId: string; teamId: string | null }; cleanup: () => Promise<void> }
+export type DeletedTopicCleanup = {
+	topic: { ownerId: string; teamId: string | null }
+	objectKeys: string[]
+	cleanup: (tags?: Set<string>) => Promise<void>
+}
 
 /**
  * Deletes a topic and everything it includes. Only allowed by an owner or admin.
@@ -73,7 +77,7 @@ export async function deleteTopic(
 		return topicObjectKeys
 	})
 
-	const cleanup = async (): Promise<void> => {
+	const cleanup = async (pendingCacheTags?: Set<string>): Promise<void> => {
 		// clear the topic's cached visitor copies, which purges its pages and image files from the edge, and the cached
 		// unseen Comment Mentions that its comments held once the rows are gone, then delete the objects and rebuild the
 		// topic's Dashboards
@@ -84,9 +88,12 @@ export async function deleteTopic(
 			isDeleted: true,
 			...releasedFeaturedOrders,
 			visitorPagesOfTopic,
+			pendingCacheTags,
 		})
 		await clearUnseenCommentMentions(mentionedUserIds)
-		await deleteStoredObjects(objectKeys)
+		if (!batch) {
+			await deleteStoredObjects(objectKeys)
+		}
 
 		// a deleted public topic's url is gone, so notify IndexNow to drop it
 		if (topic.visibility === "public") {
@@ -97,7 +104,7 @@ export async function deleteTopic(
 		trackEvent("topic_deleted", userId, { ...analyticsProperties, topicId, isTopicOwner: topic.ownerId === userId })
 	}
 	if (batch) {
-		batch.push({ topic: { ownerId: topic.ownerId, teamId: topic.teamId }, cleanup })
+		batch.push({ topic: { ownerId: topic.ownerId, teamId: topic.teamId }, objectKeys, cleanup })
 	} else {
 		await cleanup()
 		await rebuildTopicDashboards(topic)

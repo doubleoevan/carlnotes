@@ -82,6 +82,7 @@ export function PodcastEpisodesCard({ topic }: { topic: TopicResponse }) {
 			topic={topic}
 			shownSeason={season.shownSeason}
 			episodes={season.podcastEpisodes}
+			totalCount={season.totalCount}
 			isLoading={season.isLoading}
 			isError={season.isError}
 			search=""
@@ -106,6 +107,7 @@ export function PodcastEpisodesCard({ topic }: { topic: TopicResponse }) {
 // latest season's podcast episodes arrive with the topic, and an older season is fetched for this account
 function useSeasonPodcastEpisodes(topic: TopicResponse): {
 	shownSeason: number | undefined
+	totalCount?: number
 	podcastEpisodes: PodcastEpisode[]
 	isLoading: boolean
 	isError: boolean
@@ -137,6 +139,7 @@ function useSeasonPodcastEpisodes(topic: TopicResponse): {
 	const latestSeasonPodcastEpisodes = topic.podcast?.latestSeasonPodcastEpisodes?.podcastEpisodes ?? []
 	return {
 		shownSeason,
+		totalCount: isOlderSeason ? query.data?.totalCount : undefined,
 		podcastEpisodes: isOlderSeason ? (query.data?.podcastEpisodes ?? []) : latestSeasonPodcastEpisodes,
 		isLoading: isOlderSeason && query.isPending,
 		isError: isOlderSeason && query.isError,

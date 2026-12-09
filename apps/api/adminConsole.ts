@@ -298,11 +298,10 @@ export async function loadAdminTeams(after?: string): Promise<AdminTeamRow[]> {
 /**
  * The totals summary from the already-loaded user rows, plus net web revenue and the derived contribution.
  */
-export async function loadAdminTotals(userRows: AdminUserRow[]): Promise<AdminTotals> {
-	// sum the per-user attributed storage and observed variable cost across the platform
-	const attributedBytes = userRows.reduce((sum, userRow) => sum + userRow.attributedBytes, 0)
-	const monthVariableCostCents = userRows.reduce((sum, userRow) => sum + (userRow.monthVariableCostCents ?? 0), 0)
-
+export async function loadAdminTotals({
+	attributedBytes,
+	monthVariableCostCents,
+}: Pick<AdminTotals, "attributedBytes" | "monthVariableCostCents">): Promise<AdminTotals> {
 	// pull the web billing provider's netted revenue for the month and derive the contribution, minus an optional flat fixed-cost constant
 	const netRevenueCents = await readWebBillingTotalRevenueCents(
 		Math.floor(startOfUtcMonth(new Date()).getTime() / 1000),

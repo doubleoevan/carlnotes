@@ -36,7 +36,9 @@ import {
 	addableTopicsQuery,
 	idParam,
 	multipartFile,
+	notesQuery,
 	okResponse,
+	pendingTopicInviteEmails,
 	stopScanResponse,
 	topicAttachmentUploadResponse,
 	topicFeedQuery,
@@ -143,6 +145,12 @@ export const topicRouteContracts: Record<string, ApiRouteContract> = {
 		params: idParam,
 		query: topicPageQuery,
 		response: topicResponse,
+	},
+	"topicClient.fetchTopicPage#invites": {
+		method: "GET",
+		path: "/api/topics/:id/invite-emails",
+		params: idParam,
+		response: pendingTopicInviteEmails,
 	},
 	"topicClient.fetchTopicScansPage": {
 		method: "GET",
@@ -435,11 +443,18 @@ export const topicRouteContracts: Record<string, ApiRouteContract> = {
 		params: idParam,
 		response: noteCommentsResponse,
 	},
-	"noteClient.fetchNotes": { method: "GET", path: "/api/topics/:id/notes", params: idParam, response: notesResponse },
+	"noteClient.fetchNotes": {
+		method: "GET",
+		path: "/api/topics/:id/notes",
+		params: idParam,
+		query: notesQuery,
+		response: notesResponse,
+	},
 	"noteClient.fetchNotes#team": {
 		method: "GET",
 		path: "/api/teams/:id/notes",
 		params: idParam,
+		query: notesQuery,
 		response: notesResponse,
 	},
 	"noteClient.postNoteComment": {

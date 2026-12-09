@@ -165,12 +165,17 @@ export async function canReadTopicPost(userId: string | null, topicPostRow: Topi
  * Loads a Topic's Topic Posts as cards: the user's own drafts first, newest saved first, then the published ones,
  * newest first.
  */
-export async function loadTopicPostCards(userId: string | null, topicId: string): Promise<TopicPostCard[]> {
+export async function loadTopicPostCards(
+	userId: string | null,
+	topicId: string,
+	window?: { offset: number; limit: number },
+): Promise<TopicPostCard[]> {
 	// the drafts sort first. a draft has no published time
-	const topicPostRows = await toTopicPostCardRowQuery()
+	const query = toTopicPostCardRowQuery()
 		.where(toTopicPostListFilter(userId, topicId))
 		.orderBy(...TOPIC_POST_LIST_ORDER)
-	// each post as its card
+	// read reactions only for the requested window
+	const topicPostRows = await (window ? query.limit(window.limit).offset(window.offset) : query)
 	return toTopicPostCards(topicPostRows)
 }
 
@@ -211,17 +216,7 @@ function toTopicPostListFilter(userId: string | null, topicId: string): SQL | un
 	return and(eq(topicPosts.topicId, topicId), sql`(${isNotNull(topicPosts.publishedAt)} or ${isOwnDraft})`)
 }
 
-/**
- * Loads the published Topic Posts a filter keeps, in a profile's order: the featured ones by their position, the newest
- * first among those at one position, then the rest newest first.
- */
-export function loadProfileOrderTopicPostRows(topicPostFilter: SQL | undefined): Promise<TopicPostCardRow[]> {
-	return toTopicPostCardRowQuery()
-		.where(and(isNotNull(topicPosts.publishedAt), topicPostFilter))
-		.orderBy(...PROFILE_POST_ORDER)
-}
-
-const PROFILE_POST_ORDER = [
+export const PROFILE_TOPIC_POST_ORDER = [
 	sql`${topicPosts.profileOrder} is null`,
 	asc(topicPosts.profileOrder),
 	desc(topicPosts.publishedAt),
@@ -411,13 +406,20 @@ export async function loadTopicPagePosts(
 	return { topicPosts: await toTopicPostCards(rows), position }
 }
 
+/** Loads the requested page in profile order, or the complete list for an unpaged caller. */
 export async function loadProfileOrderTopicPostPage(
 	filter: SQL | undefined,
 	page?: number,
 ): Promise<{ rows: TopicPostCardRow[]; position?: CardsPagePosition; pinned: number }> {
 	if (page === undefined) {
-		const rows = await loadProfileOrderTopicPostRows(filter)
-		return { rows, position: undefined, pinned: rows.filter((row) => row.topicPost.profileOrder !== null).length }
+		const rows = await toTopicPostCardRowQuery()
+			.where(and(isNotNull(topicPosts.publishedAt), filter))
+			.orderBy(...PROFILE_TOPIC_POST_ORDER)
+		return {
+			rows,
+			position: undefined,
+			pinned: rows.filter((row) => row.topicPost.profileOrder !== null).length,
+		}
 	}
-	return loadClampedTopicPostPage(and(isNotNull(topicPosts.publishedAt), filter), PROFILE_POST_ORDER, page)
+	return loadClampedTopicPostPage(and(isNotNull(topicPosts.publishedAt), filter), PROFILE_TOPIC_POST_ORDER, page)
 }

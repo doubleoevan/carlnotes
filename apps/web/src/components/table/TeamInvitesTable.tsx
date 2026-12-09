@@ -1,8 +1,10 @@
 import { sendDeleteTeamInvite } from "@carlnotes/client/teamClient"
 import type { TeamsPageResponse } from "@carlnotes/contracts/teams"
-import { SENT_TEAM_INVITES_ERROR, useSentTeamInvites } from "@carlnotes/core/hooks/useTeams"
+import { TablePageContext } from "@carlnotes/core/hooks/useTablePage"
+import { RETRY_SENT_TEAM_INVITES, SENT_TEAM_INVITES_ERROR, useSentTeamInvites } from "@carlnotes/core/hooks/useTeams"
 import { TEAM_INVITES_TABLE_LABELS } from "@carlnotes/core/lib/sentInvitesTableColumns"
 import { CoffeeLoading } from "@/components/branding/CoffeeLoading"
+import { Button } from "@/components/primitives/button"
 import { TeamLink } from "@/components/team/TeamLink"
 import { type SentInviteRow, SentInvitesTable } from "./SentInvitesTable"
 import { TableCard } from "./TableCard"
@@ -22,14 +24,22 @@ export function SentTeamInvitesTable({
 	sentInviteCount?: number
 	onReload: () => void
 }) {
-	const { data: invites, isError } = useSentTeamInvites(initialInvites, sentInviteCount)
+	const { data: invites, retry, controls } = useSentTeamInvites(initialInvites, sentInviteCount)
+	const failure = retry && (
+		<p role="alert">
+			{SENT_TEAM_INVITES_ERROR}{" "}
+			<Button variant="link" aria-label={RETRY_SENT_TEAM_INVITES} onClick={retry}>
+				Try again
+			</Button>
+		</p>
+	)
 	if (!invites) {
-		return isError ? (
-			<p>{SENT_TEAM_INVITES_ERROR}</p>
-		) : (
-			<TableCard>
-				<CoffeeLoading className="min-h-24" />
-			</TableCard>
+		return (
+			failure ?? (
+				<TableCard>
+					<CoffeeLoading className="min-h-24" />
+				</TableCard>
+			)
 		)
 	}
 	// team invitations in the shape of invite table rows
@@ -53,10 +63,13 @@ export function SentTeamInvitesTable({
 	}
 
 	return (
-		<SentInvitesTable
-			labels={TEAM_INVITES_TABLE_LABELS}
-			inviteRows={inviteRows}
-			onDeleteInvite={handleDeleteTeamInvite}
-		/>
+		<TablePageContext.Provider value={controls}>
+			{failure}
+			<SentInvitesTable
+				labels={TEAM_INVITES_TABLE_LABELS}
+				inviteRows={inviteRows}
+				onDeleteInvite={handleDeleteTeamInvite}
+			/>
+		</TablePageContext.Provider>
 	)
 }

@@ -208,12 +208,21 @@ export async function sendDeleteChatRoomMessage(
  * error state instead of an empty menu.
  */
 export async function fetchChatRooms(): Promise<ChatRoom[]> {
-	const response = await apiClient().api.rooms.$get()
+	const response = await apiClient().api.rooms.$get({ query: { sharedMembers: "1" } })
 	if (!response.ok) {
 		throw new Error(`chat rooms load failed: ${response.status}`)
 	}
-	const { rooms } = await readApiResponse(chatRoomsResponse, response)
-	return rooms
+	const { rooms: chatRooms } = await readApiResponse(chatRoomsResponse, response)
+	// share the team chat room's member list with its topic chat rooms
+	const membersByTeamId = new Map(
+		chatRooms
+			.filter((chatRoom) => chatRoom.topicId === null)
+			.map((chatRoom) => [chatRoom.teamId, chatRoom.chatRoomMembers]),
+	)
+	return chatRooms.map((chatRoom) => ({
+		...chatRoom,
+		chatRoomMembers: membersByTeamId.get(chatRoom.teamId) ?? chatRoom.chatRoomMembers,
+	}))
 }
 
 /**

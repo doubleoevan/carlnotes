@@ -34,7 +34,7 @@ export function useLinkPreviewRefresh(
 		const generation = generationRef.current
 
 		// read the conversation back from the server, spending one attempt of every pending chat turn
-		const chatConversation = await fetchChatConversation(chatPage).catch(() => null)
+		const chatConversation = await fetchChatConversation(chatPage, {}).catch(() => null)
 		if (!isMountedRef.current || generation !== generationRef.current || !isCurrentChat()) {
 			return
 		}

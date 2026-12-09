@@ -1,6 +1,7 @@
 import type { Note } from "@carlnotes/contracts/notes"
 import { toDotSeparatedText } from "@carlnotes/contracts/text"
-import type { ComponentType, ReactNode } from "react"
+import { type ComponentType, type ReactNode, useContext } from "react"
+import { TablePageContext } from "../hooks/useTablePage"
 import { toMonthYearLabel } from "../lib/labels"
 import type { SortedTableElement } from "../lib/tableElements"
 import type { TableColumn } from "./DataTable"
@@ -30,6 +31,7 @@ export function NotesTable({
 	renderNoteName: (note: Note) => ReactNode
 	elements: NotesTableElements
 }) {
+	const table = useContext(TablePageContext)
 	const columns: TableColumn<Note>[] = [
 		{ key: "name", label: "Note", width: 192, render: renderNoteName, footer: <Text>Total</Text> },
 		{
@@ -38,7 +40,7 @@ export function NotesTable({
 			width: 112,
 			tooltip: "Who may see this note",
 			render: (note) => <Visibility visibility={note.visibility} label={NOTE_VISIBILITY_LABELS[note.visibility]} />,
-			footer: <Text>{toVisibilityCountsLabel(notes)}</Text>,
+			footer: <Text>{toVisibilityCountsLabel(notes, table?.visibilityCounts)}</Text>,
 		},
 		{ key: "updated", label: "Updated", width: 112, render: (note) => <Text>{toMonthYearLabel(note.updatedAt)}</Text> },
 	]
@@ -56,10 +58,13 @@ export function NotesTable({
 /**
  * Returns the footer counts in visibility order, skipping empty visibilities.
  */
-export function toVisibilityCountsLabel(notes: Pick<Note, "visibility">[]): string {
+export function toVisibilityCountsLabel(
+	notes: Pick<Note, "visibility">[],
+	totals?: Record<Note["visibility"], number>,
+): string {
 	// count each visibility, then name only the ones present
-	const visibilityCounts = { private: 0, team: 0, public: 0 }
-	for (const note of notes) {
+	const visibilityCounts = totals ?? { private: 0, team: 0, public: 0 }
+	for (const note of totals ? [] : notes) {
 		visibilityCounts[note.visibility] += 1
 	}
 	return toDotSeparatedText(

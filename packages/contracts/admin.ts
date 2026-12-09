@@ -181,7 +181,34 @@ export type AdminInspectionRow = {
 
 // the admin-console payload: the users and teams tables with the totals summary, and the Inspections section's weeks,
 // newest first
+export type AdminUserTotals = {
+	userCount: number
+	adminCount: number
+	paidUserCount: number
+	topicCount: number
+	teamCount: number
+	attributedBytes: number
+	scanSpendCents: number
+	chatSpendCents: number
+	inspectionSpendCents: number
+	monthVariableCostCents: number
+	budgetCents: number
+	budgetOverrideCount: number
+}
+export type AdminTeamTotals = {
+	teamCount: number
+	publicCount: number
+	memberCount: number
+	topicCount: number
+	scanSpendCents: number
+	chatSpendCents: number
+}
+export type AdminRolePickerUser = Pick<AdminUserRow, "id" | "username" | "email" | "avatarVersion" | "role">
 export type AdminConsoleResponse = {
+	userTotals: AdminUserTotals
+	teamTotals: AdminTeamTotals
+	planCounts: number[]
+	blockedUserCount: number
 	users: AdminUserRow[]
 	teams: AdminTeamRow[]
 	totals: AdminTotals

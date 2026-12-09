@@ -391,3 +391,44 @@ test("a disabled reader stays idle through reheat and reuses a fresh intent pref
 	await waitForHook(() => harness.read().topicFeed !== null)
 	expect(reads).toBe(1)
 })
+
+test("large sections fetch only the selected page, including under tag filters and trending", async () => {
+	const urls: URL[] = []
+	stubRequests(async (url) => {
+		const request = new URL(url)
+		urls.push(request)
+		const feed = toTestTopicFeedResponse([])
+		feed.sections = [
+			{
+				key: "yours",
+				topics: [toTestTopicFeed({ tags: ["tea", "a,b"] })],
+				position: { page: Number(request.searchParams.get("yours")), totalCount: 501 },
+				allTags: ["tea", "a,b", "coffee"],
+			},
+		]
+		return Response.json(feed)
+	})
+	const harness = await renderTestHook(() => useTopicFeedState({ userId: "reader" }))
+	cleanups.push(harness.close)
+	await waitForHook(() => !!harness.read().topicFeed && !harness.read().isFetching)
+	expect(urls).toHaveLength(1)
+	await act(async () => {
+		harness.read().setTagFilters(["tea", "a,b"])
+		harness.read().setTagMatchMode("all")
+		harness.read().setSort("trending")
+	})
+	await waitForHook(() => urls.length >= 2 && !harness.read().isFetching)
+	expect(urls).toHaveLength(2)
+	expect(urls[1]?.searchParams.getAll("tags")).toEqual(["tea", "a,b"])
+	expect(urls[1]?.searchParams.get("mode")).toBe("all")
+	expect(urls[1]?.searchParams.get("trending")).toBe("1")
+	await act(async () => harness.read().openTopicFeedPage?.("yours", 100))
+	await waitForHook(() => harness.read().topicFeed?.sections[0]?.position?.page === 100)
+	expect(urls).toHaveLength(3)
+	expect(harness.read().knownTags).toEqual(["a,b", "coffee", "tea"])
+	// A selection change must never fetch page 100 of the new result first.
+	await act(async () => harness.read().setTagMatchMode("any"))
+	await waitForHook(() => urls.length >= 4 && !harness.read().isFetching)
+	expect(urls).toHaveLength(4)
+	expect(Number(urls[3]?.searchParams.get("yours"))).toBe(0)
+})

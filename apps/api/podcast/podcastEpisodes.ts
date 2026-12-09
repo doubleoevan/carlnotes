@@ -2,6 +2,7 @@
 // its files and preview card, a listener's progress, a chapter's rating, the owner's podcast switch, an editor's
 // change to a podcast episode's title and description, and removing a podcast episode
 
+import { cardsPageQuery } from "@carlnotes/contracts/cardPages"
 import { podcastEpisodeListenPayload, ratingPayload } from "@carlnotes/contracts/payloads"
 import { updatePodcastEpisodePayload } from "@carlnotes/contracts/podcast"
 import {
@@ -23,11 +24,13 @@ import { Hono } from "hono"
 import { isAllowed } from "../authorization"
 import { type AppEnv, currentUser, toAnalyticsProperties } from "../currentUser"
 import { clearProfilePage, PRIVATE_NO_STORE_CACHE_CONTROL, renderedPageReadCacheHeaders } from "../edgeCache"
+import { loadPodcastEpisodeCardsFromRows } from "../home/topicCards"
 import { toObjectionableCategory, toObjectionableContentResponse } from "../moderation"
 import { readRequestPlace } from "../requestPlace"
 import { toCardResponse } from "../share/cardResponse"
 import { toPodcastEpisodePreview } from "../share/podcastEpisodeImage"
 import { toPodcastEpisodePreviewCard } from "../share/preview"
+import { loadReactionSummaries } from "../social/reactionRows"
 import { updateTopicFields } from "../tool/topicTools"
 import { canRateTopic } from "../topic/findingPermissions"
 import { clearHomeCaches } from "../topic/homeOrder"
@@ -44,11 +47,42 @@ import {
 } from "./podcastEpisodeFiles"
 import { loadNextUnplayedPodcastEpisode, savePodcastEpisodeListen } from "./podcastEpisodeListens"
 import { loadPodcastEpisodePageOrGate, readPodcastEpisodePageRead } from "./podcastEpisodePageRead"
-import { loadAccessiblePodcastEpisode, loadPublishedPodcastEpisodeById } from "./podcastEpisodeRows"
+import {
+	loadAccessiblePodcastEpisode,
+	loadPublishedPodcastEpisodeById,
+	loadPublishedPodcastEpisodeRows,
+} from "./podcastEpisodeRows"
 import { loadPodcastEpisode } from "./podcastEpisodeShapes"
 
 // the podcast episode routes
 export const podcastEpisodesRoute = new Hono<AppEnv>()
+	.get("/topics/:id/films", zValidator("query", cardsPageQuery), async (context) => {
+		// apply the same topic and subscription gates as the season read
+		const userId = currentUser(context)
+		const [topic] = await db
+			.select()
+			.from(topics)
+			.where(eq(topics.id, context.req.param("id")))
+		if (!topic || !(await isAllowed(userId, "topic:view", topic))) {
+			return context.json({ error: "not found" }, 404)
+		}
+
+		// load the selected topic videos and their reactions
+		context.header("Cache-Control", PRIVATE_NO_STORE_CACHE_CONTROL)
+		const rows = await loadPublishedPodcastEpisodeRows(topic, userId, {
+			topicVideoPageIndex: context.req.valid("query").page,
+		})
+		const reactionSummaryByTarget = loadReactionSummaries({
+			userId,
+			targets: rows.map(({ id }) => ({ kind: "podcastEpisode" as const, id })),
+		})
+		return context.json(
+			await loadPodcastEpisodeCardsFromRows(
+				rows.map((podcastEpisodeRow) => ({ podcastEpisodeRow, topic })),
+				{ reactionSummaryByTarget },
+			),
+		)
+	})
 	.get("/topics/:id/episodes", zValidator("query", seasonPodcastEpisodesQuery), async (context) => {
 		// load the topic behind the visibility gate. a hidden topic looks identical to a missing one
 		const userId = currentUser(context)

@@ -15,7 +15,7 @@ import { loadTeamChatMentions, loadTopicChatMentions } from "./mentions"
 /**
  * The chat rooms a user may open: their teams' own chat rooms, and a chat room per topic those teams hold. Newest first.
  */
-export async function loadChatRooms(userId: string): Promise<ChatRoom[]> {
+export async function loadChatRooms(userId: string, shouldShareChatRoomMembers = false): Promise<ChatRoom[]> {
 	// the teams the user actively belongs to, which is what opens a chat room
 	const teamRows = await db
 		.select({ teamId: teams.id, name: teams.name, avatarKey: teams.avatarKey, createdAt: teams.createdAt })
@@ -77,7 +77,7 @@ export async function loadChatRooms(userId: string): Promise<ChatRoom[]> {
 							chatMentions: (topicChatMentions.get(topicRow.topicId) ?? []).filter(
 								(mention) => mention.teamId === topicRow.teamId,
 							),
-							chatRoomMembers: membersByTeamId.get(topicRow.teamId) ?? [],
+							chatRoomMembers: shouldShareChatRoomMembers ? [] : (membersByTeamId.get(topicRow.teamId) ?? []),
 							createdAt: topicRow.createdAt,
 						},
 					]

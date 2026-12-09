@@ -18,6 +18,7 @@ export type EditableTopicFields = Pick<
 	| "scheduledDayOfWeek"
 	| "maxTopicFindings"
 	| "podcast"
+	| "inviteEmails"
 > & {
 	sources: Pick<TopicResponse["sources"][number], "id" | "sourceKind" | "summary">[]
 	invites: Pick<TopicResponse["invites"][number], "email">[]
@@ -44,7 +45,7 @@ export function toEditableTopicDraft(
 		name: proposedTopicEdit?.name ?? topic.name,
 		prompt: proposedTopicEdit?.prompt ?? topic.prompt,
 		sources: [...keptSources, ...(proposedTopicEdit?.addSources ?? [])],
-		inviteEmails: topic.invites.flatMap((invite) => (invite.email ? [invite.email] : [])),
+		inviteEmails: topic.inviteEmails ?? topic.invites.flatMap((invite) => (invite.email ? [invite.email] : [])),
 		visibility: proposedTopicEdit?.visibility ?? topic.visibility,
 		team: topic.team ? { teamId: topic.team.teamId, name: topic.team.name } : null,
 		tags: proposedTopicEdit?.tags ?? topic.tags,

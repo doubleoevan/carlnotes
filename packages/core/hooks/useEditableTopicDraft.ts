@@ -42,7 +42,7 @@ export function useEditableTopicDraft(topicId: string | null): EditableTopicDraf
 		let isCurrentTopic = true
 		const isCurrentChat = toCurrentChatGuard()
 		// read the topic page, keeping its topic only for a user the page says may edit it
-		fetchTopicPage(topicId)
+		fetchTopicPage(topicId, { shouldLoadAllPendingInviteEmails: true })
 			.then((topicPage) => {
 				if (isCurrentTopic && isCurrentChat()) {
 					const isEditable = topicPage.status === "visible" && topicPage.topic.canEdit

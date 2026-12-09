@@ -1,6 +1,6 @@
 // team page tests: a member reads the films and the Topic Posts of every topic of the team, a visitor and a pending
 // invitee those of its public topics alone, a team with no film lists none, and the page lists every published Topic
-// Post from one read of the posts and one read of their reactions
+// Post from one read of the topic posts and one read of their reactions
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { restoreConnectionPool, type SentQuery, stubConnectionPool, toTableRow } from "@carlnotes/db/connectionPoolStub"
 import { topics } from "@carlnotes/db/schema/topics"
@@ -68,7 +68,7 @@ function stubTeamPage(role: "member" | null, filmRows: unknown[][] = FILM_ROWS, 
 
 // the page's film cards by their podcast episodes' ids, or null for a page that did not open
 async function loadFilmPodcastEpisodeIds(userId: string | null): Promise<string[] | null> {
-	const teamPageResult = await loadTeamPage(userId, "team-1")
+	const teamPageResult = await loadTeamPage(userId, "team-1", undefined, 0)
 	if (teamPageResult.status !== "visible") {
 		return null
 	}
@@ -83,19 +83,19 @@ function toTopicPostReadValues(sentQueries: SentQuery[]): unknown[] | undefined 
 test("a member sees the films and reads the Topic Posts of every topic of the team, the featured film first", async () => {
 	const sentQueries = stubTeamPage("member")
 	expect(await loadFilmPodcastEpisodeIds("user-1")).toEqual(["episode-public", "episode-private"])
-	expect(toTopicPostReadValues(sentQueries)).toEqual(["topic-public", "topic-private"])
+	expect(toTopicPostReadValues(sentQueries)).toEqual(["topic-public", "topic-private", 6])
 })
 
 test("a visitor sees the films and reads the Topic Posts of the team's public topics alone", async () => {
 	const sentQueries = stubTeamPage(null)
 	expect(await loadFilmPodcastEpisodeIds(null)).toEqual(["episode-public"])
-	expect(toTopicPostReadValues(sentQueries)).toEqual(["topic-public"])
+	expect(toTopicPostReadValues(sentQueries)).toEqual(["topic-public", 6])
 })
 
 test("a pending invitee keeps every topic in the table and reads the cards of the public topics alone", async () => {
 	const sentQueries = stubTeamPage(null, FILM_ROWS, true)
 	expect(await loadFilmPodcastEpisodeIds("user-invited")).toEqual(["episode-public"])
-	expect(toTopicPostReadValues(sentQueries)).toEqual(["topic-public"])
+	expect(toTopicPostReadValues(sentQueries)).toEqual(["topic-public", 6])
 
 	// the topic cards take the public topic alone, and the podcast episode ids read it alone
 	const toTopicCardsCalls = (topicCards.toTopicCards as ReturnType<typeof mock>).mock.calls
@@ -119,7 +119,7 @@ test("the Topic Posts read takes the topics' published posts, the featured ones 
 	const sentQueries = stubTeamPage("member")
 	await loadTeamPage("user-1", "team-1")
 
-	// one read of the posts and one of their reactions, in the profile order
+	// one read of the topic posts and one of their reactions, in the profile order
 	const topicPostReads = sentQueries.filter(({ text }) => text.includes('from "topic_posts"'))
 	expect(topicPostReads).toHaveLength(1)
 	expect(topicPosts.toTopicPostCards).toHaveBeenCalledTimes(1)
@@ -131,18 +131,22 @@ test("the Topic Posts read takes the topics' published posts, the featured ones 
 	expect(topicPostReads[0]?.text).not.toContain("limit")
 })
 
-test("a team page lists every published Topic Post of its topics, more than twelve, the featured ones first", async () => {
+test("a team page lists the first six Topic Posts in profile order", async () => {
 	// fourteen featured posts and six more on one topic, in the order the read returns them
 	stubTeamPage("member")
 	const topicPostRows = Array.from({ length: 20 }, (_, i) => ({
 		topicPost: { id: `post-${i}`, topicId: "topic-public", profileOrder: i < 14 ? i + 1 : null },
 	})) as TopicPostRow[]
-	const loadRowsSpy = spyOn(topicPosts, "loadProfileOrderTopicPostRows").mockResolvedValue(topicPostRows)
+	const loadRowsSpy = spyOn(topicPosts, "loadProfileOrderTopicPostPage").mockResolvedValue({
+		rows: topicPostRows.slice(0, 6),
+		position: { page: 0, totalCount: 20 },
+		pinned: 14,
+	})
 
-	// the page holds all twenty in that order, from one read of the posts and one of their reactions
-	const teamPageResult = await loadTeamPage("user-1", "team-1")
+	// the page holds six in that order, from one read of the topic posts and one of their reactions
+	const teamPageResult = await loadTeamPage("user-1", "team-1", undefined, 0)
 	const topicPostIds = teamPageResult.status === "visible" ? teamPageResult.team.topicPostCards.map(({ id }) => id) : []
-	expect(topicPostIds).toEqual(topicPostRows.map(({ topicPost }) => topicPost.id))
+	expect(topicPostIds).toEqual(topicPostRows.slice(0, 6).map(({ topicPost }) => topicPost.id))
 	expect(loadRowsSpy).toHaveBeenCalledTimes(1)
 	expect(topicPosts.toTopicPostCards).toHaveBeenCalledTimes(1)
 })

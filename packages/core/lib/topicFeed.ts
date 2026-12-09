@@ -1,3 +1,7 @@
+import { matchesTagFilters } from "@carlnotes/contracts/topicFeedOrder"
+
+export { matchesTagFilters }
+
 import { resourceKinds as allResourceKinds, UNKNOWN_CASE } from "@carlnotes/contracts/enums"
 import type { TagMatchMode, TopicFinding, TopicFindingFilter, TopicFindingSort } from "@carlnotes/contracts/findings"
 import type { TopicFeedResponse } from "@carlnotes/contracts/topics"
@@ -33,7 +37,7 @@ type TopicFindingSelection = {
 
 // what each helper takes beside the selection
 export type SelectTopicFindingsOptions = TopicFindingSelection & { findings: TopicFinding[] }
-type MatchesTagFiltersOptions = { topicTags: string[]; tagFilters: string[]; tagMatchMode: TagMatchMode }
+
 type ToggleTopicResourceKindOptions = { resourceKinds: Set<ResourceKind>; resourceKind: ResourceKind }
 export type FilterTopicFeedOptions = TopicFindingSelection & {
 	topicFeed: TopicFeedResponse | null
@@ -85,27 +89,6 @@ export function selectTopicFindings({
 			matchesTopicFindingFilter(finding, findingFilter, bookmarkScope),
 	)
 	return toSortedTopicFindings(matchingFindings, sort)
-}
-
-/**
- * Tests a topic's tags against the selected match mode.
- */
-export function matchesTagFilters({ topicTags, tagFilters, tagMatchMode }: MatchesTagFiltersOptions): boolean {
-	if (tagMatchMode === "off" || tagFilters.length === 0) {
-		return true
-	}
-
-	// count the matches for any, all, or exclusion
-	const matchedTagCount = tagFilters.filter((tag) => topicTags.includes(tag)).length
-	if (tagMatchMode === "any") {
-		return matchedTagCount > 0
-	}
-
-	// all needs every tag, and exclusion needs none
-	if (tagMatchMode === "all") {
-		return matchedTagCount === tagFilters.length
-	}
-	return matchedTagCount === 0
 }
 
 /**

@@ -11,18 +11,29 @@ export async function runWithConcurrency<Item, Result>(
 	// one shared cursor hands the next index to whichever worker is free, so slots refill as work finishes
 	const results: Result[] = new Array(items.length)
 	let nextIndex = 0
+	const errors: unknown[] = []
 	async function runWorker(): Promise<void> {
-		while (nextIndex < items.length) {
+		while (errors.length === 0 && nextIndex < items.length) {
 			const index = nextIndex++
 			// the cursor already moved, so this index is this worker's alone
 			const item = items[index] as Item
-			results[index] = await runFunction(item, index)
+			try {
+				results[index] = await runFunction(item, index)
+			} catch (error) {
+				// Stop taking work and let the other active tasks release their slots.
+				errors.push(error)
+			}
 		}
 	}
 
 	// never start more workers than there is work, and never fewer than one
 	const workerCount = Math.max(1, Math.min(maxConcurrency, items.length))
 	await Promise.all(Array.from({ length: workerCount }, runWorker))
+	if (errors.length) {
+		throw errors.every((error) => Object.is(error, errors[0]))
+			? errors[0]
+			: new AggregateError(errors, "Concurrent tasks failed")
+	}
 	return results
 }
 

@@ -1,10 +1,12 @@
 import { fetchAdminTeamMembers, fetchAdminTeamTopics } from "@carlnotes/client/billingClient"
 import type { OwnerTopic } from "@carlnotes/contracts/activity"
-import type { AdminTeamRow } from "@carlnotes/contracts/admin"
+import type { AdminTeamRow, AdminTeamTotals } from "@carlnotes/contracts/admin"
+import { teamSortValues } from "@carlnotes/contracts/adminSort"
 import { DEFAULT_PAGE_SIZE } from "@carlnotes/contracts/pagination"
 import { toTeamPath } from "@carlnotes/contracts/seo"
 import type { TeamPageResponse } from "@carlnotes/contracts/teams"
 import { toCountLabel } from "@carlnotes/contracts/text"
+import type { TablePage } from "@carlnotes/core/hooks/useTablePage"
 import { toCentsLabel, toDateLabel } from "@carlnotes/core/lib/labels"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { useState } from "react"
@@ -21,28 +23,26 @@ import { TableCard } from "./TableCard"
 import { TablePagination, usePaginatedRowSort } from "./TablePagination"
 import { TeamMembersTable } from "./TeamMembersTable"
 
-// the sort accessors for the teams table columns
-const teamSortValues = {
-	team: (team: AdminTeamRow) => team.name,
-	visibility: (team: AdminTeamRow) => String(team.isPublic),
-	created: (team: AdminTeamRow) => team.createdAt,
-	members: (team: AdminTeamRow) => team.memberCount,
-	topics: (team: AdminTeamRow) => team.topicCount,
-	scans: (team: AdminTeamRow) => team.scanSpendCents,
-	chat: (team: AdminTeamRow) => team.chatSpendCents,
-}
-
 /**
  * The admin console's teams table, sortable and scrollable like the users table above it.
  * A team holds no litellm key of its own, so its spend is the total of what its topics cost this month
  */
-export function AdminTeamsTable({ teams }: { teams: AdminTeamRow[] }) {
+export function AdminTeamsTable({
+	teams,
+	server,
+	totals,
+}: {
+	teams: AdminTeamRow[]
+	server?: TablePage
+	totals?: AdminTeamTotals
+}) {
 	// sort feeds pagination, so a sorted column reorders across every page
-	const { pageRows, sort, pagination } = usePaginatedRowSort({
+	const local = usePaginatedRowSort({
 		rows: teams,
 		valueByKey: teamSortValues,
 		initialPageSize: DEFAULT_PAGE_SIZE,
 	})
+	const { pageRows, sort, pagination } = server ? { ...server, pageRows: teams } : local
 	return (
 		<TableCard>
 			<div className={TABLE_SCROLL_CLASS}>
@@ -78,16 +78,26 @@ export function AdminTeamsTable({ teams }: { teams: AdminTeamRow[] }) {
 					{/* the totals span every team, not just the visible page */}
 					<tfoot>
 						<tr className="text-muted-foreground">
-							<td className="py-2 pr-4">{`Total ${toCountLabel(teams.length, "team")}`}</td>
-							<td className="py-2 pr-4">{`${teams.filter((team) => team.isPublic).length}/${teams.length} public`}</td>
+							<td className="py-2 pr-4">{`Total ${toCountLabel(totals?.teamCount ?? teams.length, "team")}`}</td>
+							<td className="py-2 pr-4">{`${totals?.publicCount ?? teams.filter((team) => team.isPublic).length}/${totals?.teamCount ?? teams.length} public`}</td>
 							<td className="py-2 pr-4" />
-							<td className="py-2 pr-4">{teams.reduce((memberCount, team) => memberCount + team.memberCount, 0)}</td>
-							<td className="py-2 pr-4">{teams.reduce((topicCount, team) => topicCount + team.topicCount, 0)}</td>
 							<td className="py-2 pr-4">
-								{toCentsLabel(teams.reduce((scanSpendCents, team) => scanSpendCents + team.scanSpendCents, 0))}
+								{totals?.memberCount ?? teams.reduce((memberCount, team) => memberCount + team.memberCount, 0)}
+							</td>
+							<td className="py-2 pr-4">
+								{totals?.topicCount ?? teams.reduce((topicCount, team) => topicCount + team.topicCount, 0)}
+							</td>
+							<td className="py-2 pr-4">
+								{toCentsLabel(
+									totals?.scanSpendCents ??
+										teams.reduce((scanSpendCents, team) => scanSpendCents + team.scanSpendCents, 0),
+								)}
 							</td>
 							<td className="py-2">
-								{toCentsLabel(teams.reduce((chatSpendCents, team) => chatSpendCents + team.chatSpendCents, 0))}
+								{toCentsLabel(
+									totals?.chatSpendCents ??
+										teams.reduce((chatSpendCents, team) => chatSpendCents + team.chatSpendCents, 0),
+								)}
 							</td>
 						</tr>
 					</tfoot>

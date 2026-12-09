@@ -128,7 +128,7 @@ function toPrivateChatTurnKind({
 }
 
 /**
- * Loads a conversation in reading order. Legacy callers can still request the whole history.
+ * Loads a conversation in reading order. Every read is bounded before decryption.
  */
 export async function loadChatTurns(
 	userId: string | null,
@@ -176,7 +176,7 @@ export async function loadChatTurns(
 			),
 		)
 		.orderBy(desc(chatTurns.createdAt), desc(chatTurns.id))
-	const chatTurnRows = await (history ? chatTurnQuery.limit(CHAT_HISTORY_TURNS + 1) : chatTurnQuery)
+	const chatTurnRows = await chatTurnQuery.limit(history ? CHAT_HISTORY_TURNS + 1 : CHAT_HISTORY_TURNS)
 
 	// Page on the raw rows so failed decryptions cannot stop the reader from reaching earlier turns.
 	if (history && chatTurnRows.length > CHAT_HISTORY_TURNS) {
@@ -188,7 +188,7 @@ export async function loadChatTurns(
 			? await loadTopicChatTurnAttachments(
 					userId,
 					page.topicId,
-					history ? chatTurnRows.map((row) => row.id) : undefined,
+					chatTurnRows.map((row) => row.id),
 				)
 			: new Map<string, never[]>()
 

@@ -1,6 +1,7 @@
 // account tests: a close with a failed revocation before it begins and after it has begun, both close routes while
 // Redis is unreachable, a LiteLLM key created while the account was closing, the edge purges a close sends, the keys
 // a close records, an unchecked avatar's close, and the daily notifications email's switch
+
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import {
 	ADMIN_USER_ACCESS_ROW,
@@ -14,6 +15,7 @@ import * as sessions from "@carlnotes/db/sessions"
 import * as store from "@carlnotes/db/store"
 import * as visitorPageCaches from "@carlnotes/db/visitorPageCaches"
 import * as litellmProxy from "@carlnotes/models/litellmProxy"
+import * as dashboards from "@carlnotes/pipeline/dashboardRebuild"
 import { EDGE_PURGE_FAILED_MESSAGE } from "@carlnotes/server/edgePurge"
 import * as monitoring from "@carlnotes/server/monitoring"
 import { quietErrorReports } from "@carlnotes/server/monitoringTestFixtures"
@@ -21,6 +23,7 @@ import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import { TEST_ANALYTICS_PROPERTIES } from "./analyticsTestFixtures"
 import { type EdgePurgeFetchSpy, stubEdgePurge, toPurgedTags } from "./edgePurgeTestFixtures"
 import { toJsonRequest, toSignedInApp } from "./testSession"
+import * as topicDeletion from "./topic/deleteTopic"
 import { deleteUser, usersRoute } from "./users"
 
 // the connection pool's own query, the Redis client, and the spies, put back after each test
@@ -365,4 +368,66 @@ test("the notifications email switch saves to the user's row and refreshes the s
 	const visitorResponse = await usersRoute.request("/users/me/notifications-email", toJsonRequest({ isEnabled: true }))
 	expect(visitorResponse.status).toBe(401)
 	expect(sentQueries).toHaveLength(0)
+})
+
+test("closing twenty topics rebuilds their dashboards together", async () => {
+	// return twenty owned topics and collect each committed cleanup
+	delete Bun.env.REDIS_URL
+	spyOn(sessions, "revokeUserSessions").mockResolvedValue(true)
+	stubConnectionPool((query) =>
+		query.text.startsWith('select "id" from "topics"')
+			? Array.from({ length: 20 }, (_, index) => [String(index)])
+			: toClosingUserRows(query),
+	)
+	const cleanup = mock(async (tags?: Set<string>) => {
+		tags?.add("owner")
+	})
+	const remove = spyOn(store, "deleteStoredObjects").mockResolvedValue(undefined)
+	spyOn(topicDeletion, "deleteTopic").mockImplementation(async (_actingUserId, _topicId, _analytics, batch) => {
+		batch?.push({ topic: { ownerId: "user-1", teamId: null }, objectKeys: [_topicId], cleanup })
+		return true
+	})
+	const rebuild = spyOn(dashboards, "rebuildTopicDashboards").mockResolvedValue(undefined)
+
+	// every topic finishes before the user goes
+	expect(await deleteUser("user-1", "user-1", TEST_ANALYTICS_PROPERTIES)).toBe("deleted")
+	expect(cleanup).toHaveBeenCalledTimes(20)
+	const topicKeyBatches = remove.mock.calls.slice(0, 5).map(([keys]) => keys)
+	expect(topicKeyBatches.map((keys) => keys.length)).toEqual([4, 4, 4, 4, 4])
+	expect(topicKeyBatches.flat()).toEqual(Array.from({ length: 20 }, (_, index) => String(index)))
+	expect(rebuild).toHaveBeenCalledTimes(1)
+	expect(rebuild).toHaveBeenCalledWith({ ownerId: "user-1", teamId: null })
+})
+
+test("a later delete and a cleanup failure both surface after all committed work finishes", async () => {
+	delete Bun.env.REDIS_URL
+	spyOn(sessions, "revokeUserSessions").mockResolvedValue(true)
+	stubConnectionPool((query) =>
+		query.text.startsWith('select "id" from "topics"') ? [["1"], ["2"], ["3"]] : toClosingUserRows(query),
+	)
+	const completed: string[] = []
+	const remove = spyOn(store, "deleteStoredObjects").mockResolvedValue(undefined)
+	const rebuild = spyOn(dashboards, "rebuildTopicDashboards").mockResolvedValue(undefined)
+	spyOn(topicDeletion, "deleteTopic").mockImplementation(async (_actor, id, _analytics, batch) => {
+		if (id === "3") {
+			throw new Error("delete failed")
+		}
+		batch?.push({
+			topic: { ownerId: "user-1", teamId: null },
+			objectKeys: [id],
+			cleanup: async () => {
+				if (id === "1") {
+					throw new Error("cache failed")
+				}
+				completed.push(id)
+			},
+		})
+		return true
+	})
+	const failure = await deleteUser("user-1", "user-1", TEST_ANALYTICS_PROPERTIES).catch((error) => error)
+	expect(failure).toBeInstanceOf(AggregateError)
+	expect(failure.errors.map((error: Error) => error.message)).toEqual(["delete failed", "cache failed"])
+	expect(completed).toEqual(["2"])
+	expect(remove.mock.calls[0]?.[0]).toEqual(["1", "2"])
+	expect(rebuild).toHaveBeenCalledTimes(1)
 })

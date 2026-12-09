@@ -51,5 +51,11 @@ test("toFirstChatMention picks the lowest chat message id whatever order they ar
 
 	// one mention is its own earliest, and a chat room with none has nothing to load
 	expect(toFirstChatMention([laterChatMention])?.chatMessageId).toBe(91)
+	expect(
+		toFirstChatMention([
+			{ ...laterChatMention, firstUnseenChatMessageId: 1, additionalMentionCount: 996 },
+			earlierChatMention,
+		])?.chatMessageId,
+	).toBe(1)
 	expect(toFirstChatMention([])).toBeUndefined()
 })

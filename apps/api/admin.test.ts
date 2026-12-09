@@ -79,6 +79,9 @@ function toSubscribersRouteRows({ text, values }: SentQuery, { isTopicFound = tr
 				true,
 				"3",
 				"2026-10-20 09:00:00+00",
+				101,
+				85,
+				303,
 			],
 		]
 	}
@@ -114,6 +117,9 @@ test("an admin reads a topic's subscribers by the subscriber count's rule", asyn
 	const response = await readTopicSubscribers("admin-1")
 	expect(response.status).toBe(200)
 	expect(await response.json()).toEqual({
+		rowCount: 101,
+		emailOnCount: 85,
+		totalEmailCount: 303,
 		subscribers: [
 			{
 				userId: "user-2",
@@ -136,6 +142,7 @@ test("an admin reads a topic's subscribers by the subscriber count's rule", asyn
 	expect(subscribersQuery?.text).toContain('"subscriptions"."is_active" = $')
 	expect(subscribersQuery?.text).toContain('is distinct from "topics"."owner_id"')
 	expect(subscribersQuery?.text).toContain('from "topic_email_sends"')
+	expect(subscribersQuery?.values.at(-1)).toBe(100)
 })
 
 // the mobile minimum version write: the access row for the gate, and nothing else

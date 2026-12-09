@@ -6,6 +6,7 @@ import { avatarSources, teamRoles } from "./enums"
 import { podcastEpisodeCard, topicCard } from "./home"
 import { pageHead } from "./pageHead"
 import { teamUserState } from "./pageUserStates"
+import { tableQuery } from "./pagination"
 import { profileIdentity, topic } from "./profiles"
 import { socialId } from "./social"
 import { teamIdentity } from "./teamIdentity"
@@ -136,6 +137,8 @@ export const teamsPageResponse = z.object({
 			invitee: profileIdentity.nullable(),
 			invitedAt: z.string(),
 			joinedAt: z.string().nullable(),
+			acceptedCount: z.number().optional(),
+			rowCount: z.number().optional(),
 		}),
 	),
 })
@@ -171,7 +174,7 @@ export function toAlphabeticalTeams<Team extends { name: string }>(teams: Team[]
 }
 
 export const SENT_TEAM_INVITES_PAGE_SIZE = 100
-export const sentTeamInvitesQuery = z.object({ page: z.coerce.number().int().min(0).max(10000000) })
+export const sentTeamInvitesQuery = tableQuery.extend({ page: z.coerce.number().int().min(0).max(10000000) })
 export const teamsQuery = z.object({ deferSentInvites: z.literal("1").optional() })
 export const TEAM_TOPIC_CHANGE_BATCH_SIZE = 50
 export const teamTopicChanges = z.object({

@@ -3,20 +3,22 @@ import { toReadableTopicFilter } from "@carlnotes/db/topicViewAccess"
 
 import type { TopicFinding } from "@carlnotes/contracts/findings"
 import { EMPTY_REACTION_SUMMARY, toSocialTargetKey } from "@carlnotes/contracts/social"
+import { matchesTagFilters, toTrendingTopics } from "@carlnotes/contracts/topicFeedOrder"
 import { toTopicImageUrlsOrNull } from "@carlnotes/contracts/topicImages"
 import {
 	TOPICS_PER_PAGE,
 	type TopicFeed,
-	type TopicFeedPageIndexes,
+	type TopicFeedQuery,
 	type TopicFeedResponse,
 	type TopicSectionKey,
 } from "@carlnotes/contracts/topics"
-import { db, isPublicAndShown } from "@carlnotes/db"
+import { db, isFindingShown, isPublicAndShown } from "@carlnotes/db"
 import { cacheJson } from "@carlnotes/db/redis"
+import { findings } from "@carlnotes/db/schema/scans"
 import { subscriptions, topics } from "@carlnotes/db/schema/topics"
 import { TOPIC_SECTION_IDS_KEY, toVisitorTopicFeedKey } from "@carlnotes/db/topicFeedCaches"
 import { traceRequestStage } from "@carlnotes/server/monitoringTracing"
-import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, type SQL } from "drizzle-orm"
+import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, type SQL, sql } from "drizzle-orm"
 import { toProfileIdentity } from "../avatars"
 import { attachTopicFindingFaviconPaths } from "../favicons"
 import { loadPrivateInspectionNames } from "../inspection/inspectionTopicNames"
@@ -129,7 +131,7 @@ export async function loadTopicSectionIds(userId: string | null, sectionKey: Top
 			.select({ id: topics.id })
 			.from(topics)
 			.where(sectionFilter)
-			.orderBy(desc(topics.createdAt))
+			.orderBy(desc(topics.createdAt), topics.id)
 		return topicIdRows.map((topicIdRow) => topicIdRow.id)
 	}
 
@@ -147,39 +149,73 @@ function toUserTopicSectionFilter(userId: string, section: "yours" | "subscribed
 	return and(membership, toReadableTopicFilter(userId))
 }
 
-// Older clients and global sorting use the whole section. Paged clients need only tags and ids outside the page.
+// Read the fields used for filtering, sorting and chat choices before loading full previews.
 async function loadUserTopicSection(
 	filter: SQL | undefined,
-	page?: number,
+	pageIndex = 0,
+	options?: TopicFeedQuery,
+	isOwnedSection = false,
 ): Promise<{
 	rows: (typeof topics.$inferSelect)[]
 	position?: { page: number; totalCount: number }
 	allTags?: string[]
+	topicChoices?: { id: string; name: string }[]
 }> {
-	if (page === undefined) {
-		return { rows: await db.select().from(topics).where(filter).orderBy(desc(topics.createdAt), topics.id) }
-	}
-
-	// Keep the tag picker and last-page clamp accurate without hydrating every topic.
-	const index = await db
-		.select({ id: topics.id, tags: topics.tags })
+	// read the fields needed to count matching topics and collect every tag
+	const updatedAt = options?.isTrending
+		? sql<Date>`coalesce((select max(${findings.createdAt}) from ${findings} where ${and(eq(findings.topicId, topics.id), isFindingShown)}), ${topics.createdAt})`.mapWith(
+				topics.createdAt,
+			)
+		: topics.createdAt
+	const topicIndex = await db
+		.select({
+			id: topics.id,
+			tags: topics.tags,
+			name: topics.name,
+			inspectionKind: topics.inspectionKind,
+			visibility: topics.visibility,
+			viewerCount: topics.viewerCount,
+			subscriberCount: topics.subscriberCount,
+			updatedAt,
+		})
 		.from(topics)
 		.where(filter)
 		.orderBy(desc(topics.createdAt), topics.id)
-	const shownPage = Math.min(page, Math.max(0, Math.ceil(index.length / TOPICS_PER_PAGE) - 1))
-	const start = shownPage * TOPICS_PER_PAGE
-	const ids = index.slice(start, start + TOPICS_PER_PAGE).map((row) => row.id)
-	const rows = ids.length
+	// filter and sort the section before reading the visible topic previews
+	const matchingTopics = topicIndex.filter((row) =>
+		matchesTagFilters({
+			topicTags: row.tags,
+			tagFilters: options?.tags ?? [],
+			tagMatchMode: options?.tagMatchMode ?? "any",
+		}),
+	)
+	const orderedTopics = options?.isTrending
+		? toTrendingTopics(matchingTopics.map((row) => ({ ...row, feedUpdatedAt: row.updatedAt.toISOString() })))
+		: matchingTopics
+	const displayedPageIndex = Math.min(pageIndex, Math.max(0, Math.ceil(orderedTopics.length / TOPICS_PER_PAGE) - 1))
+	const start = displayedPageIndex * TOPICS_PER_PAGE
+	const pageTopicIds = orderedTopics.slice(start, start + TOPICS_PER_PAGE).map((row) => row.id)
+	const rows = pageTopicIds.length
 		? await db
 				.select()
 				.from(topics)
-				.where(and(filter, inArray(topics.id, ids)))
+				.where(and(filter, inArray(topics.id, pageTopicIds)))
 				.orderBy(desc(topics.createdAt), topics.id)
 		: []
+	// include every matching topic name for the chat picker
+	const privateNames =
+		isOwnedSection && orderedTopics.length > TOPICS_PER_PAGE
+			? await loadPrivateInspectionNames(orderedTopics)
+			: undefined
+	const topicById = new Map(rows.map((row) => [row.id, row]))
 	return {
-		rows,
-		position: { page: shownPage, totalCount: index.length },
-		allTags: [...new Set(index.flatMap((row) => row.tags))],
+		rows: pageTopicIds.flatMap((id) => topicById.get(id) ?? []),
+		topicChoices:
+			orderedTopics.length > TOPICS_PER_PAGE
+				? orderedTopics.map((row) => ({ id: row.id, name: privateNames?.get(row.id) ?? row.name }))
+				: undefined,
+		position: { page: displayedPageIndex, totalCount: orderedTopics.length },
+		allTags: [...new Set(topicIndex.flatMap((row) => row.tags))],
 	}
 }
 
@@ -189,7 +225,7 @@ async function loadUserTopicSection(
 export async function buildTopicFeeds(
 	userId: string | null,
 	includeConsumedResources: boolean,
-	pages?: TopicFeedPageIndexes,
+	pages?: TopicFeedQuery,
 ): Promise<Pick<TopicFeedResponse, "sections">> {
 	// the user's own topics, and the topics they subscribe to but don't own. both read newest first.
 	// an unordered select leaves the order to the database, which moves a row after any update to it
@@ -198,11 +234,11 @@ export async function buildTopicFeeds(
 		() =>
 			Promise.all([
 				userId
-					? loadUserTopicSection(toUserTopicSectionFilter(userId, "yours"), pages?.yours)
+					? loadUserTopicSection(toUserTopicSectionFilter(userId, "yours"), pages?.yours, pages, true)
 					: Promise.resolve({ rows: [], position: undefined, allTags: undefined }),
 				// subscribed topics never include one this user owns
 				userId
-					? loadUserTopicSection(toUserTopicSectionFilter(userId, "subscribed"), pages?.subscribed)
+					? loadUserTopicSection(toUserTopicSectionFilter(userId, "subscribed"), pages?.subscribed, pages)
 					: Promise.resolve({ rows: [], position: undefined, allTags: undefined }),
 				publicSectionTopics(userId),
 			]),

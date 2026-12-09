@@ -125,22 +125,25 @@ function toMcpActivity(activity: ActivityResponse, teamsPage: TeamsPageResponse)
 				senderUsername: toFencedUsername(toFencedText, receivedInvite.sender),
 			})),
 		]),
-		sentInvites: toSection([
-			...activity.invites.map((inviteRow) => ({
-				...toMcpTopicInvite(inviteRow.inviteId, inviteRow, toFencedText),
-				inviteeEmail: inviteRow.inviteeEmail,
-				inviteeUsername: toFencedUsername(toFencedText, inviteRow.invitee),
-				invitedAt: inviteRow.invitedAt,
-				hasJoined: inviteRow.subscribedAt !== null,
-			})),
-			...teamsPage.sentInvites.map((sentInvite) => ({
-				...toMcpTeamInvite(sentInvite.inviteId, sentInvite, toFencedText),
-				inviteeEmail: sentInvite.inviteeEmail,
-				inviteeUsername: toFencedUsername(toFencedText, sentInvite.invitee),
-				invitedAt: sentInvite.invitedAt,
-				hasJoined: sentInvite.joinedAt !== null,
-			})),
-		]),
+		sentInvites: {
+			...toSection([
+				...activity.invites.map((inviteRow) => ({
+					...toMcpTopicInvite(inviteRow.inviteId, inviteRow, toFencedText),
+					inviteeEmail: inviteRow.inviteeEmail,
+					inviteeUsername: toFencedUsername(toFencedText, inviteRow.invitee),
+					invitedAt: inviteRow.invitedAt,
+					hasJoined: inviteRow.subscribedAt !== null,
+				})),
+				...teamsPage.sentInvites.map((sentInvite) => ({
+					...toMcpTeamInvite(sentInvite.inviteId, sentInvite, toFencedText),
+					inviteeEmail: sentInvite.inviteeEmail,
+					inviteeUsername: toFencedUsername(toFencedText, sentInvite.invitee),
+					invitedAt: sentInvite.invitedAt,
+					hasJoined: sentInvite.joinedAt !== null,
+				})),
+			]),
+			totalCount: activity.invites.length + (teamsPage.sentInviteCount ?? teamsPage.sentInvites.length),
+		},
 	}
 }
 

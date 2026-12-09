@@ -21,7 +21,7 @@ const TOPIC = { id: "topic-1", ownerId: "owner-1" } as typeof topics.$inferSelec
 test("the scan fields read the manual scans cutoff and the whole budget for someone who may scan", async () => {
 	// an owner who may scan, with no invites and two of five scans left today
 	const isAllowedSpy = spyOn(authorization, "isAllowed").mockResolvedValue(true)
-	spyOn(invites, "loadPendingTopicInvites").mockResolvedValue([])
+	spyOn(invites, "loadPendingTopicInvites").mockResolvedValue({ invites: [] })
 	spyOn(topicQuotas, "scansRemaining").mockResolvedValue(2)
 	spyOn(quotas, "dailyScanLimit").mockResolvedValue(5)
 

@@ -1,12 +1,13 @@
 // the teams page read: the user's teams, the team invites waiting for an answer, and the team invites sent
 import { toAvatarKeyVersion } from "@carlnotes/contracts/avatars"
+import { type TableQuery, toSortedRows } from "@carlnotes/contracts/pagination"
 import { SENT_TEAM_INVITES_PAGE_SIZE, type TeamsPageResponse } from "@carlnotes/contracts/teams"
-import { db } from "@carlnotes/db"
+import { type DbHandle, db } from "@carlnotes/db"
 import { toNotUserBlockedAuthorFilter } from "@carlnotes/db/contentFilters"
 import { invites } from "@carlnotes/db/schema/invites"
 import { teamMembers, teams } from "@carlnotes/db/schema/teams"
 import { users } from "@carlnotes/db/schema/users"
-import { and, count, desc, eq, gt, inArray, isNotNull, isNull, or, type SQL, sql } from "drizzle-orm"
+import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, or, type SQL, sql } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
 import { toProfileIdentity } from "../avatars"
 import { verifiedEmailQuery } from "../topic/permissions"
@@ -80,17 +81,15 @@ export async function loadTeamsPage(userId: string, shouldDeferSentTeamInvites =
 	}))
 
 	// the user sent team invitations showing whether each invitee joined
-	if (shouldDeferSentTeamInvites) {
-		// The collapsed table needs its count, without the account or membership joins.
-		const [total] = await db
+	const [[total], sentInvites] = await Promise.all([
+		db
 			.select({ value: count() })
 			.from(invites)
 			.innerJoin(teams, eq(teams.id, invites.teamId))
-			.where(sentTeamInviteFilter(userId))
-		return { teams: userTeamSummaries, receivedInvites, sentInvites: [], sentInviteCount: total?.value ?? 0 }
-	}
-	const sentInvites = await loadSentTeamInvites(userId)
-	return { teams: userTeamSummaries, receivedInvites, sentInvites }
+			.where(sentTeamInviteFilter(userId)),
+		shouldDeferSentTeamInvites ? [] : loadSentTeamInvites(userId),
+	])
+	return { teams: userTeamSummaries, receivedInvites, sentInvites, sentInviteCount: total?.value ?? 0 }
 }
 
 // the sent team invitations, matched by email or by account. declined rows stay stored but are hidden here
@@ -102,11 +101,92 @@ function sentTeamInviteFilter(userId: string): SQL | undefined {
 	)
 }
 
-export async function loadSentTeamInvites(userId: string, page?: number): Promise<TeamsPageResponse["sentInvites"]> {
-	// two single-column joins let each side use its own unique index, then coalesce selects the resolved account first
+export async function loadSentTeamInvites(
+	userId: string,
+	page = 0,
+	table: TableQuery = {},
+): Promise<TeamsPageResponse["sentInvites"]> {
+	// A table sort and its joined cards must see one version of the invitations.
+	// A bare page is the legacy iterator. It must return an empty array past the end.
+	if (table.sortKey === "target" || table.sortKey === "invitee" || (page > 0 && (table.pageSize || table.sortKey))) {
+		return db.transaction(
+			async (transaction) => {
+				if (table.sortKey === "target" || table.sortKey === "invitee") {
+					const keys = await readSentTeamInviteKeys(transaction, userId, page, table)
+					return readSentTeamInvites(transaction, userId, 0, table, keys)
+				}
+				// Only count again when a removal has emptied the requested page.
+				const rows = await readSentTeamInvites(transaction, userId, page, table)
+				if (rows.length) {
+					return rows
+				}
+				const [total] = await transaction
+					.select({ value: count() })
+					.from(invites)
+					.innerJoin(teams, eq(teams.id, invites.teamId))
+					.where(sentTeamInviteFilter(userId))
+				const lastPage = Math.ceil((total?.value ?? 0) / (table.pageSize ?? SENT_TEAM_INVITES_PAGE_SIZE)) - 1
+				return lastPage < 0 ? [] : readSentTeamInvites(transaction, userId, lastPage, table)
+			},
+			{ isolationLevel: "repeatable read", accessMode: "read only" },
+		)
+	}
+	return readSentTeamInvites(db, userId, page, table)
+}
+
+// Compare names with the same case-insensitive collation as the shared table on both platforms.
+async function readSentTeamInviteKeys(handle: DbHandle, userId: string, page: number, table: TableQuery) {
+	const usersByEmail = alias(users, "users_by_email")
+	const invited = sql<string | null>`coalesce(${users.username},${usersByEmail.username},${invites.email})`
+	const rows = await handle
+		.select({
+			id: invites.id,
+			value: table.sortKey === "target" ? teams.name : invited,
+			joinedAt: teamMembers.createdAt,
+		})
+		.from(invites)
+		.innerJoin(teams, eq(teams.id, invites.teamId))
+		.leftJoin(users, eq(users.id, invites.invitedUserId))
+		.leftJoin(usersByEmail, eq(usersByEmail.email, invites.email))
+		.leftJoin(
+			teamMembers,
+			and(
+				eq(teamMembers.teamId, teams.id),
+				eq(teamMembers.userId, sql`coalesce(${users.id},${usersByEmail.id})`),
+				eq(teamMembers.isActive, true),
+			),
+		)
+		.where(sentTeamInviteFilter(userId))
+		.orderBy(desc(invites.invitedAt), invites.id)
+	const sortedInviteRows = toSortedRows({ rows, valueOfRow: (row) => row.value, isDescending: !!table.descending })
+	const size = table.pageSize ?? SENT_TEAM_INVITES_PAGE_SIZE
+	const start = Math.min(page, Math.max(0, Math.ceil(rows.length / size) - 1)) * size
+	return {
+		ids: sortedInviteRows.slice(start, start + size).map((row) => row.id),
+		total: rows.length,
+		accepted: rows.filter((row) => row.joinedAt).length,
+	}
+}
+
+// Load the visible accounts only, keeping the id match ahead of the email fallback.
+async function readSentTeamInvites(
+	handle: DbHandle,
+	userId: string,
+	page: number,
+	table: TableQuery,
+	keys?: Awaited<ReturnType<typeof readSentTeamInviteKeys>>,
+): Promise<TeamsPageResponse["sentInvites"]> {
 	const usersByEmail = alias(users, "users_by_email")
 	const inviteeId = sql<string | null>`coalesce(${users.id}, ${usersByEmail.id})`
-	const sentInviteRows = await db
+	const size = table.pageSize ?? SENT_TEAM_INVITES_PAGE_SIZE
+	const sort = table.descending ? desc : asc
+	const inviteOrder =
+		table.sortKey === "accepted"
+			? sort(sql`coalesce(date_trunc('milliseconds',${teamMembers.createdAt}),'-infinity'::timestamptz)`)
+			: table.sortKey === "invited" && !table.descending
+				? asc(sql`date_trunc('milliseconds',${invites.invitedAt})`)
+				: desc(invites.invitedAt)
+	const sentInviteRows = await handle
 		.select({
 			inviteId: invites.id,
 			teamId: teams.id,
@@ -125,6 +205,12 @@ export async function loadSentTeamInvites(userId: string, page?: number): Promis
 				>`case when ${users.id} is not null then ${users.avatarKey} else ${usersByEmail.avatarKey} end`,
 			},
 			joinedAt: teamMembers.createdAt,
+			...(table.pageSize || table.sortKey
+				? {
+						acceptedCount: sql<number>`count(${teamMembers.createdAt}) over ()`.mapWith(Number),
+						rowCount: sql<number>`count(*) over ()`.mapWith(Number),
+					}
+				: {}),
 		})
 		.from(invites)
 		.innerJoin(teams, eq(teams.id, invites.teamId))
@@ -134,15 +220,21 @@ export async function loadSentTeamInvites(userId: string, page?: number): Promis
 			teamMembers,
 			and(eq(teamMembers.teamId, teams.id), eq(teamMembers.userId, inviteeId), eq(teamMembers.isActive, true)),
 		)
-		.where(sentTeamInviteFilter(userId))
-		.orderBy(desc(invites.invitedAt), invites.id)
-		.limit(page === undefined ? 2147483647 : SENT_TEAM_INVITES_PAGE_SIZE)
-		.offset((page ?? 0) * SENT_TEAM_INVITES_PAGE_SIZE)
+		.where(and(sentTeamInviteFilter(userId), keys ? inArray(invites.id, keys.ids) : undefined))
+		.orderBy(inviteOrder, desc(invites.invitedAt), invites.id)
+		.limit(size)
+		.offset(page * size)
+	if (keys) {
+		const order = new Map(keys.ids.map((id, index) => [id, index]))
+		sentInviteRows.sort((a, b) => (order.get(a.inviteId) ?? 0) - (order.get(b.inviteId) ?? 0))
+	}
 	return sentInviteRows.map((inviteRow) => ({
 		inviteId: inviteRow.inviteId,
 		teamId: inviteRow.teamId,
 		name: inviteRow.name,
 		avatarVersion: toAvatarKeyVersion(inviteRow.teamAvatarKey),
+		acceptedCount: keys?.accepted ?? inviteRow.acceptedCount,
+		rowCount: keys?.total ?? inviteRow.rowCount,
 		inviteeEmail: inviteRow.inviteeEmail,
 		invitee: toProfileIdentity(inviteRow.invitee),
 		invitedAt: inviteRow.invitedAt.toISOString(),

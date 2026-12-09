@@ -51,11 +51,15 @@ export function toTopicDetails({ topic, findingCount, commentCount, noteCount }:
 	// the latest season's podcast episodes, and the ones with a film if the topic has a film the user may watch
 	const podcastEpisodes = topic.podcast?.seasons.length ? topic.podcast.latestSeasonPodcastEpisodes.podcastEpisodes : []
 	const topicVideoCount = topic.podcast?.topicPodcastEpisodeVideoSection
-		? podcastEpisodes.filter((podcastEpisode) => podcastEpisode.video).length
+		? (topic.podcast.episodeCounts?.latestSeasonTopicVideoCount ??
+			podcastEpisodes.filter((podcastEpisode) => podcastEpisode.video).length)
 		: 0
 	return toCountDetails([
 		{ count: topicVideoCount, noun: "film" },
-		{ count: podcastEpisodes.length, noun: "podcast episode" },
+		{
+			count: topic.podcast?.episodeCounts?.latestSeasonEpisodeCount ?? podcastEpisodes.length,
+			noun: "podcast episode",
+		},
 		{ count: findingCount, noun: "finding" },
 		{ count: commentCount ?? topic.commentThread?.commentCount, noun: "hot take" },
 		{ count: topic.topicPosts?.topicPosts.length, noun: "post" },

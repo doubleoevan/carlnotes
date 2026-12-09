@@ -6,6 +6,7 @@ import {
 	inviteAcceptResponse,
 	inviteCreateResponse,
 } from "@carlnotes/contracts/invites"
+import { pendingTopicInviteEmails } from "@carlnotes/contracts/routeShapes"
 import { MANUAL_SCAN_PAUSED_LABEL } from "@carlnotes/contracts/scanFailure"
 import { EMPTY_SCAN_NOTE, type ScanNote, scanNote } from "@carlnotes/contracts/scanSourceResults"
 import type { SuggestSourcesPayload, UpdateTopicPayload } from "@carlnotes/contracts/topicPayloads"
@@ -17,7 +18,7 @@ import {
 	relatedTopicsResponse,
 	type SuggestSourcesResponse,
 	suggestSourcesResponse,
-	type TopicFeedPageIndexes,
+	type TopicFeedQuery,
 	type TopicFeedResponse,
 	type TopicResponse,
 	type TopicScansPage,
@@ -77,16 +78,21 @@ export async function sendAcceptInvite(token: string): Promise<InviteAcceptRespo
 }
 
 // fetch the topic feed, rejecting a failed read. includeConsumed adds already consumed topic findings
-export async function fetchTopicFeed(
-	includeConsumed: boolean,
-	pages?: TopicFeedPageIndexes,
-): Promise<TopicFeedResponse> {
+export async function fetchTopicFeed(includeConsumed: boolean, pages?: TopicFeedQuery): Promise<TopicFeedResponse> {
 	return readPageResponse(
 		topicFeedResponse,
 		apiClient().api["topic-feed"].$get({
 			query: {
 				all: includeConsumed ? "true" : undefined,
-				...(pages ? { yours: String(pages.yours), subscribed: String(pages.subscribed) } : {}),
+				...(pages
+					? {
+							yours: String(pages.yours),
+							subscribed: String(pages.subscribed),
+							tags: pages.tags,
+							mode: pages.tagMatchMode,
+							trending: pages.isTrending ? ("1" as const) : undefined,
+						}
+					: {}),
 			},
 		}),
 		"topic feed",
@@ -121,6 +127,7 @@ export type FetchTopicPageOptions = {
 	isPoll?: boolean
 	isRelatedTopicsSeparate?: boolean
 	isNewestScans?: boolean
+	shouldLoadAllPendingInviteEmails?: boolean
 	isPaged?: boolean
 }
 
@@ -133,6 +140,7 @@ export async function fetchTopicPage(
 		isPoll = false,
 		isRelatedTopicsSeparate = false,
 		isNewestScans = true,
+		shouldLoadAllPendingInviteEmails = false,
 		signal,
 		isPaged = false,
 	}: FetchTopicPageOptions = {},
@@ -150,7 +158,20 @@ export async function fetchTopicPage(
 		{ init: { signal } },
 	)
 	if (response.ok) {
-		return { status: "visible", topic: await readApiResponse(topicResponse, response) }
+		// the owner editor needs every pending address before saving changes
+		const topic = await readApiResponse(topicResponse, response)
+		if (topic.inviteCursor && !shouldLoadAllPendingInviteEmails) {
+			topic.areInvitesDeferred = true
+			return { status: "visible", topic }
+		}
+		if (topic.inviteCursor) {
+			topic.inviteEmails = await readPageResponse(
+				pendingTopicInviteEmails,
+				apiClient().api.topics[":id"]["invite-emails"].$get({ param: { id: topicId } }, { init: { signal } }),
+				"pending invitations",
+			)
+		}
+		return { status: "visible", topic }
 	}
 	// reject failed reads before replacing a saved topic with an access result
 	if (response.status !== 403 && response.status !== 404) {

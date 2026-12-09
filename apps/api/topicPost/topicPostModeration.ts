@@ -1,6 +1,7 @@
 // a Topic Post's moderation: the texts a reader sees in its body, and the classification of a title and those texts
 import { toHtmlText } from "@carlnotes/contracts/text"
 import { MODERATION_TEXT_MAX_CHARS } from "@carlnotes/models/moderation"
+import { reportError } from "@carlnotes/server/monitoring"
 import { toObjectionableCategory } from "../moderation"
 
 // the end of each block in a body's html, where one paragraph's text stops
@@ -32,16 +33,33 @@ export async function toObjectionableTopicPostCategory(
 	topicPostId: string,
 ): ReturnType<typeof toObjectionableCategory> {
 	const text = texts.join("\n\n")
-	for (let pieceStart = 0; pieceStart < text.length; pieceStart += MODERATION_TEXT_MAX_CHARS) {
-		// classify one piece, and stop at a violation
-		const objectionableCategory = await toObjectionableCategory({
-			text: text.slice(pieceStart, pieceStart + MODERATION_TEXT_MAX_CHARS),
-			textKind: "a public post about a topic",
-			subjectKind: "topicPost",
-			subjectId: topicPostId,
-		})
-		if (objectionableCategory) {
-			return objectionableCategory
+	const batchSize = 4 * MODERATION_TEXT_MAX_CHARS
+	for (let start = 0; start < text.length; start += batchSize) {
+		// keep the classifications in document order even when a later piece finishes first
+		const pieces = []
+		for (let offset = start; offset < Math.min(start + batchSize, text.length); offset += MODERATION_TEXT_MAX_CHARS) {
+			pieces.push(
+				toObjectionableCategory({
+					text: text.slice(offset, offset + MODERATION_TEXT_MAX_CHARS),
+					textKind: "a public post about a topic",
+					subjectKind: "topicPost",
+					subjectId: topicPostId,
+				}),
+			)
+		}
+		// Decide in document order after all started calls settle.
+		const outcomes = await Promise.allSettled(pieces)
+		const decision = outcomes.find((outcome) => outcome.status === "rejected" || outcome.value)
+		for (const result of outcomes) {
+			if (result.status === "rejected" && result !== decision) {
+				reportError(result.reason, "api-route", { topicPostId })
+			}
+		}
+		if (decision?.status === "rejected") {
+			throw decision.reason
+		}
+		if (decision) {
+			return decision.value
 		}
 	}
 	return null

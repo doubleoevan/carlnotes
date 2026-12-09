@@ -173,29 +173,30 @@ test("a topic page read holds every Topic Post unless it asks for pages, and the
 // a visitor's copy holds the newest page of scans. a released read with no flag gets the whole history, read past the
 // copy's page if the history lists more, and a flagged read gets the copy's page with the count
 test("a visitor's read past the copy's newest scans gets the whole history unless it asks for the newest", async () => {
-	// a copy that holds one scan of a history of three, and the whole history's read
+	// a released reader needs the 51st scan even when the visitor copy holds only 50
 	const toScan = (id: string): TopicScan => ({ id }) as TopicScan
+	const history = Array.from({ length: 51 }, (_, i) => toScan(String(i)))
 	spyOn(visitorPageCaches, "readVisitorPage").mockResolvedValue({
 		head: toTestPageHead("Coffee"),
-		topic: { id: "topic-1", scans: [toScan("scan-1")], scansPage: { page: 0, totalCount: 3 } } as TopicResponse,
+		topic: { id: "topic-1", scans: history.slice(0, 50), scansPage: { page: 0, totalCount: 51 } } as TopicResponse,
 		topicGate: null,
 	})
 	spyOn(accessibleFindings, "loadViewableTopic").mockResolvedValue(toTableRow(topics, {}) as never)
 	const loadTopicScansPageSpy = spyOn(topicScansPage, "loadTopicScansPage").mockResolvedValue({
-		scans: ["scan-1", "scan-2", "scan-3"].map(toScan),
-		totalCount: 3,
+		scans: history,
+		totalCount: 51,
 	})
 
-	// a read with no flag holds the three scans and no page
+	// a read with no flag holds all 51 scans and no page
 	const wholeTopicPage = (await (await topicsRoute.request("/topics/topic-1")).json()) as TopicResponse
-	expect(wholeTopicPage.scans.map(({ id }) => id)).toEqual(["scan-1", "scan-2", "scan-3"])
+	expect(wholeTopicPage.scans).toEqual(history)
 	expect(wholeTopicPage.scansPage).toBeUndefined()
 	expect(loadTopicScansPageSpy.mock.calls[0]?.[0].page).toBeUndefined()
 
 	// a flagged read holds the copy's page and the count, with no scan read
 	const newestTopicPage = (await (await topicsRoute.request("/topics/topic-1?scans=newest")).json()) as TopicResponse
-	expect(newestTopicPage.scans.map(({ id }) => id)).toEqual(["scan-1"])
-	expect(newestTopicPage.scansPage).toEqual({ page: 0, totalCount: 3 })
+	expect(newestTopicPage.scans).toEqual(history.slice(0, 50))
+	expect(newestTopicPage.scansPage).toEqual({ page: 0, totalCount: 51 })
 	expect(loadTopicScansPageSpy).toHaveBeenCalledTimes(1)
 })
 

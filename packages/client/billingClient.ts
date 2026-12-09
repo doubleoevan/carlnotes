@@ -5,6 +5,7 @@ import type {
 	AdminInspectionContext,
 	AdminInspectionRow,
 	AdminInspectionWeekRow,
+	AdminRolePickerUser,
 	AdminTopicSubscriberPage,
 } from "@carlnotes/contracts/admin"
 import type { MobilePlatform } from "@carlnotes/contracts/clientTelemetry"
@@ -26,6 +27,7 @@ import {
 	type InspectionRepositoryChoices,
 	inspectionRepositoryChoices,
 } from "@carlnotes/contracts/inspectionRepositoryChoices"
+import { DEFAULT_PAGE_SIZE, type TableQuery, toTableQuery } from "@carlnotes/contracts/pagination"
 import type { CheckoutPayload, SpendControlSettingsPayload, StoreCheckoutPayload } from "@carlnotes/contracts/payloads"
 import type { Plan } from "@carlnotes/contracts/plans"
 import { type BillingState, billingWireState, fromBillingWireState } from "@carlnotes/contracts/profiles"
@@ -113,52 +115,42 @@ export async function fetchBillingState(userId?: string): Promise<BillingState> 
 }
 
 // the admin console payload: the users table and the totals summaries throws an error when the user is not an admin
-export async function fetchAdminConsole(signal?: AbortSignal): Promise<AdminConsoleResponse> {
-	const response = await apiClient().api.admin.console.$get({ query: { paged: "1" } }, { init: { signal } })
-	if (!response.ok) {
-		throw new Error(`admin console failed: ${response.status}`)
-	}
-	// The full client-side table drives cross-page sorting, block filtering and administrator search.
-	const result = (await response.json()) as AdminConsoleResponse & {
-		userPageCursor?: string | null
-		teamPageCursor?: string | null
-	}
-	await Promise.all([loadUsers(), loadTeams()])
-	return result
 
-	async function loadUsers(): Promise<void> {
-		let after = result.userPageCursor
-		while (after) {
-			const page = await apiClient().api.admin.console.users.$get({ query: { after } }, { init: { signal } })
-			if (!page.ok) {
-				throw new Error("Could not load admin users")
-			}
-			const { users, userPageCursor } = await page.json()
-			for (const user of users) {
-				// The first response has already applied fixed costs and net revenue exactly once.
-				result.users.push(user)
-				result.totals.attributedBytes += user.attributedBytes
-				result.totals.monthVariableCostCents += user.monthVariableCostCents ?? 0
-				if (result.totals.contributionCents !== null) {
-					result.totals.contributionCents -= user.monthVariableCostCents ?? 0
-				}
-			}
-			after = userPageCursor
-		}
+export async function fetchAdminConsole(
+	signal?: AbortSignal,
+	users: TableQuery = { pageSize: DEFAULT_PAGE_SIZE },
+	teams: TableQuery = { pageSize: DEFAULT_PAGE_SIZE },
+	isBlockedOnly = false,
+): Promise<AdminConsoleResponse> {
+	const team = toTableQuery(teams)
+	const response = await apiClient().api.admin.console.$get(
+		{
+			query: {
+				...toTableQuery(users),
+				blocked: isBlockedOnly ? "1" : undefined,
+				teamPage: team.page,
+				teamPageSize: team.pageSize,
+				teamSortKey: team.sortKey,
+				teamDescending: team.descending,
+			},
+		},
+		{ init: { signal } },
+	)
+	if (!response.ok) {
+		throw new Error("Could not load the admin console")
 	}
-	// Assemble bounded team pages for the existing global sorts.
-	async function loadTeams(): Promise<void> {
-		let after = result.teamPageCursor
-		while (after) {
-			const page = await apiClient().api.admin.console.teams.$get({ query: { after } }, { init: { signal } })
-			if (!page.ok) {
-				throw new Error("Could not load admin teams")
-			}
-			const { teams, teamPageCursor } = await page.json()
-			result.teams.push(...teams)
-			after = teamPageCursor
-		}
+	return response.json()
+}
+
+/**
+ * Loads users when the admin role picker opens.
+ */
+export async function fetchAdminRolePickerUsers(signal: AbortSignal): Promise<AdminRolePickerUser[]> {
+	const response = await apiClient().api.admin.console.accounts.$get({}, { init: { signal } })
+	if (!response.ok) {
+		throw new Error("Could not load users")
 	}
+	return response.json()
 }
 
 // change a user's role from the admin table. returns false if the api rejects the change

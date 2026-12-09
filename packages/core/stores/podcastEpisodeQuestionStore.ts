@@ -155,7 +155,9 @@ export async function loadPodcastEpisodeQuestionConversation(): Promise<boolean>
 	}
 
 	// the conversation, or the chat's failure if it cannot load. a question ended while it loaded asks nothing
-	const chatConversation = await fetchChatConversation({ topicId: question.podcastEpisode.topicId }).catch(() => null)
+	const chatConversation = await fetchChatConversation({ topicId: question.podcastEpisode.topicId }, {}).catch(
+		() => null,
+	)
 	if (podcastEpisodeQuestion !== question) {
 		return false
 	}

@@ -124,11 +124,16 @@ export function useAllChatMentions(): ChatMention[] {
 	)
 }
 
-/** The earliest user's chat mention that they haven't seen in a chat room. */
+/**
+ * Returns the user’s earliest unseen chat mention across the supplied chat rooms.
+ */
 export function toFirstChatMention(chatMentions: ChatMention[]): ChatMention | undefined {
-	return chatMentions.reduce<ChatMention | undefined>(
-		(firstChatMention, chatMention) =>
-			!firstChatMention || chatMention.chatMessageId < firstChatMention.chatMessageId ? chatMention : firstChatMention,
-		undefined,
-	)
+	let firstChatMention: ChatMention | undefined
+	for (const chatMention of chatMentions) {
+		const chatMessageId = chatMention.firstUnseenChatMessageId ?? chatMention.chatMessageId
+		if (!firstChatMention || chatMessageId < firstChatMention.chatMessageId) {
+			firstChatMention = chatMessageId === chatMention.chatMessageId ? chatMention : { ...chatMention, chatMessageId }
+		}
+	}
+	return firstChatMention
 }

@@ -94,11 +94,10 @@ async function loadChatConversationPage(
 	page: ChatPage,
 	query: { paged?: "1"; before?: string },
 ): Promise<Pick<ChatConversation, "chatTurns" | "chatHistoryCursor">> {
-	// Return a cursor only to clients with paged history.
-	const history: { before?: string; chatHistoryCursor?: string } | undefined =
-		query.paged || query.before ? { before: query.before } : undefined
+	// A default request can continue past the first window too.
+	const history: { before?: string; chatHistoryCursor?: string } = { before: query.before }
 	const chatTurns = await loadChatTurns(userId, page, history)
-	return { chatTurns, chatHistoryCursor: history?.chatHistoryCursor }
+	return { chatTurns, chatHistoryCursor: history.chatHistoryCursor }
 }
 
 // Readers who reach the cutoff can still open the chat. The rollout controls suggested replies.

@@ -43,7 +43,9 @@ export async function loadOpenedNoteMcpViewMeta({
 	visibleNote: VisibleNote
 	openedNote: NoteResponse
 }): Promise<Record<string, unknown> | undefined> {
-	const notesResponse = await loadNotesPayload(visibleNote.userId, visibleNote.page)
+	const notesResponse = await loadNotesPayload(visibleNote.userId, visibleNote.page, {
+		shouldLoadAllNotesForMcpView: true,
+	})
 	return notesResponse
 		? await toNoteMcpViewMeta({ toolCaller, page: visibleNote.page, notesResponse, openedNote })
 		: undefined

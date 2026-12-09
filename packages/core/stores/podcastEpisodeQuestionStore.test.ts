@@ -219,7 +219,7 @@ test("loadPodcastEpisodeQuestionConversation says a failed load and returns true
 	expect(notices).toEqual([CHAT_FAILED_NOTICE])
 	fetchChatConversationSpy.mockResolvedValue(chatConversation)
 	expect(await loadPodcastEpisodeQuestionConversation()).toBe(true)
-	expect(fetchChatConversationSpy).toHaveBeenLastCalledWith({ topicId: "topic-1" })
+	expect(fetchChatConversationSpy).toHaveBeenLastCalledWith({ topicId: "topic-1" }, {})
 })
 
 // the chat turn reaches a chat panel as it is sent, once the reply names vienna, as the answer grows, and finished

@@ -110,3 +110,13 @@ test("a topic page's podcast lists the cards of its ready films, newest first", 
 		"episode-1",
 	])
 })
+
+test("a season page past the end still reports its full visible count", async () => {
+	// The window cannot supply a count after another reader has removed its last episode.
+	spyOn(episodeRows, "loadPublishedPodcastEpisodeRows").mockResolvedValue([])
+	const count = spyOn(episodeRows, "loadSeasonEpisodeCount").mockResolvedValue(5)
+	stubConnectionPool(() => [])
+	const result = await loadSeasonPodcastEpisodes({ topic, season: 2026, page: 1, userId: null })
+	expect(count).toHaveBeenCalledWith(topic, null, 2026)
+	expect(result).toEqual({ podcastEpisodes: [], totalCount: 5 })
+})

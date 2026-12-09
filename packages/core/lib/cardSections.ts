@@ -93,7 +93,7 @@ export function toCardsPageRows<ListKey extends string>(
  */
 export function toTeamTopicPostCardPages(teamPage: TeamPageResponse): ServerCardPages<TopicPostCard> | undefined {
 	const { teamId, topicPostCards, topicPostCardsPage } = teamPage
-	if (!topicPostCardsPage) {
+	if (!topicPostCardsPage || topicPostCardsPage.totalCount === topicPostCards.length) {
 		return undefined
 	}
 	return {

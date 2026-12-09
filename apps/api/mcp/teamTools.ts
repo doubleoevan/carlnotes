@@ -80,7 +80,7 @@ export function registerTeamTools({ mcpServer, toolCaller, routeTopicId }: Regis
 				team: { id: teamPage.teamId, isPublic: teamPage.isPublic, name: teamPage.name },
 			}
 			const [notesResponse, chatMessagePage, session] = await Promise.all([
-				loadNotesPayload(userId, notePage),
+				loadNotesPayload(userId, notePage, { shouldLoadAllNotesForMcpView: true }),
 				teamPage.role
 					? loadChatRoomMessagePage({
 							userId,

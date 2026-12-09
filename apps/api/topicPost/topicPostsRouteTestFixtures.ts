@@ -5,6 +5,7 @@ import { toTopicPostBodyImagePath } from "@carlnotes/contracts/topicPostBodyImag
 import { ADMIN_USER_ACCESS_ROW, FREE_USER_ACCESS_ROW, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import * as redis from "@carlnotes/db/redis"
 import * as socialLimits from "@carlnotes/db/socialLimits"
+import * as dashboards from "@carlnotes/pipeline/dashboardRebuild"
 import * as temporalClient from "@carlnotes/pipeline/temporalClient"
 import * as analytics from "@carlnotes/server/analytics"
 import * as edgePurge from "@carlnotes/server/edgePurge"
@@ -97,7 +98,9 @@ export function stubTopicPostRoutes(topicPostRow: TopicPostRow | null): {
 	spyOn(socialLimits, "countSocialWriteToday").mockResolvedValue(true)
 	spyOn(moderation, "toObjectionableCategory").mockResolvedValue(null)
 
-	// the workflows a publish and an edit start
+	// keep dashboard rebuilds and the publishing workflows local to this test
+	spyOn(dashboards, "rebuildTopicDashboardsAfterPublication").mockResolvedValue(undefined)
+	spyOn(dashboards, "rebuildTopicDashboardsById").mockResolvedValue(undefined)
 	spyOn(temporalClient, "startTopicPostPublishWorkflow").mockResolvedValue()
 	spyOn(temporalClient, "startTopicPostSummaryWorkflow").mockResolvedValue()
 	return {

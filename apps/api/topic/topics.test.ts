@@ -71,9 +71,7 @@ test("a poll's scan read reads one recap, and a head read reads two", () => {
 	expect(toScanSummaryColumnCount(headQuerySql)).toBe(4)
 })
 
-// a read that asks for a page of scans reads one page of the history and counts its scans, and a read that asks for none
-// reads every scan
-test("a paged scan read reads one page of the history with its count, and an unpaged one reads every scan", () => {
+test("a paged scan read is bounded and a legacy unpaged read retains the full history", () => {
 	// a paged read leaves out a stopped scan, counts the history's scans, and reads its page's limit and offset
 	const topic = { id: "topic-1", visibility: "public" as const }
 	const pagedQuery = toTopicScanRowsQuery({ topic, userId: null, isHeadRead: false, scansPage: 2 }).toSQL()
@@ -82,8 +80,9 @@ test("a paged scan read reads one page of the history with its count, and an unp
 	expect(pagedQuery.sql).toMatch(/limit \$\d+ offset \$\d+$/)
 	expect(pagedQuery.params.slice(-2)).toEqual([TOPIC_SCANS_PAGE_SIZE, 2 * TOPIC_SCANS_PAGE_SIZE])
 
-	// a read with no page reads every scan with no count
+	// A released caller without a page reads every scan.
 	const wholeQuerySql = toTopicScanRowsQuery({ topic, userId: null, isHeadRead: false }).toSQL().sql
+	expect(wholeQuerySql).not.toMatch(/limit \$\d+$/)
 	expect(wholeQuerySql).not.toMatch(/offset \$\d+$/)
 	expect(wholeQuerySql).not.toContain("count(*) over ()")
 	expect(wholeQuerySql).not.toContain('"scans"."stopped_at" is null) order by')

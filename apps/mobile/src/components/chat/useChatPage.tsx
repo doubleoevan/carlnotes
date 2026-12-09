@@ -5,6 +5,7 @@ import { fetchTeamPage } from "@carlnotes/client/teamClient"
 import { fetchTopicPage } from "@carlnotes/client/topicClient"
 import { toTeamAvatarImagePath } from "@carlnotes/contracts/avatars"
 import type { ChatRoom } from "@carlnotes/contracts/chat"
+import { toChatMentionCount } from "@carlnotes/contracts/chat"
 import type { TeamPageResponse } from "@carlnotes/contracts/teams"
 import { reloadChatRooms } from "@carlnotes/core/hooks/useUpdateBadges"
 import {
@@ -138,7 +139,11 @@ export function useChatPage({
 	const chatTopicPost = toChatScreenTopicPost(useChatTopicPost(), isPrivateChat)
 	const topics = [
 		...new Map(
-			(topicFeed?.sections.flatMap((section) => section.topics) ?? []).map((topic) => [topic.id, topic]),
+			(
+				topicFeed?.sections.flatMap<{ id: string; name: string }>(
+					(section) => section.topicChoices ?? section.topics,
+				) ?? []
+			).map((topic) => [topic.id, topic]),
 		).values(),
 	]
 	const chatChoices = toChatChoices({
@@ -250,7 +255,7 @@ function toChatChoices({
 			// the room's unread chat mentions, as the web's room list counts them
 			badge:
 				chatRoom.chatMentions.length > 0 ? (
-					<CountBadge count={chatRoom.chatMentions.length} className="text-xs" />
+					<CountBadge count={toChatMentionCount(chatRoom.chatMentions)} className="text-xs" />
 				) : undefined,
 			icon: (
 				<Avatar

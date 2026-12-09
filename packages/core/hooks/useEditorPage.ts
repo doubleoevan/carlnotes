@@ -55,7 +55,7 @@ export function useTopicEditorPage({
 	return useEditorPage({
 		pageKey: isEnabled ? topicId : null,
 		readPage: async (signal) => {
-			const topicPageResult = await fetchTopicPage(topicId, { signal })
+			const topicPageResult = await fetchTopicPage(topicId, { signal, shouldLoadAllPendingInviteEmails: true })
 			return topicPageResult.status === "visible" && topicPageResult.topic.canEdit ? topicPageResult.topic : null
 		},
 		onLoadFailed,

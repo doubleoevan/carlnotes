@@ -1,18 +1,15 @@
 import { authClient } from "@carlnotes/client/authClient"
 import { fetchAdminConsole, fetchFixPromptModelRecommendations } from "@carlnotes/client/billingClient"
 import { fetchAdminReports } from "@carlnotes/client/reportClient"
-import type {
-	AdminConsoleResponse,
-	AdminInspectionWeekRow,
-	AdminTeamRow,
-	AdminTotals,
-	AdminUserRow,
-} from "@carlnotes/contracts/admin"
-import { plans } from "@carlnotes/contracts/enums"
+import type { AdminConsoleResponse, AdminInspectionWeekRow, AdminTotals } from "@carlnotes/contracts/admin"
+import { isAdminRole, isPaidPlan, plans } from "@carlnotes/contracts/enums"
 import type { FixPromptModelRecommendationRow } from "@carlnotes/contracts/fixPrompts"
+import { DEFAULT_PAGE_SIZE } from "@carlnotes/contracts/pagination"
 import { PLAN_NAMES } from "@carlnotes/contracts/plans"
 import { type ProfileIdentity, toSessionProfileIdentity } from "@carlnotes/contracts/profiles"
 import type { AdminReport } from "@carlnotes/contracts/reports"
+import { useStableCallback } from "@carlnotes/core/hooks/useStableCallback"
+import { useTablePage } from "@carlnotes/core/hooks/useTablePage"
 import { toBytesLabel, toCentsLabel, toSectionCountLabel } from "@carlnotes/core/lib/labels"
 import { setOpenReportCount } from "@carlnotes/core/stores/openReportStore"
 import { cn } from "@carlnotes/nightshift/classNames"
@@ -44,6 +41,7 @@ import {
 	PAGE_TITLE_CLASS,
 	SKELETON_SHAPE_CLASS,
 } from "@/lib/styleClasses"
+import { type AdminUserChange, applyAdminUserChange } from "@/lib/userRoleChange"
 
 /**
  * The admin-only console: a totals summary and a per-user table with inline role and budget-override edits.
@@ -70,17 +68,23 @@ export function AdminPage() {
 			.catch(() => toast.error("Couldn't load the Fix Prompt model recommendations."))
 	}, [])
 
-	// load the console payload, the open reports, and the model recommendations, and again after each inline edit or
+	// load the console payload, the open reports, and the model recommendations, and again after a deletion or
 	// resolution
+	const userTable = useTablePage(DEFAULT_PAGE_SIZE)
+	const teamTable = useTablePage(DEFAULT_PAGE_SIZE)
+	const userQuery = userTable.query
+	const teamQuery = teamTable.query
 	const consoleRequest = useRef<AbortController | null>(null)
-	const loadConsole = useCallback(() => {
+	const readTables = useCallback(() => {
 		// A second edit supersedes any remaining pages from the last refresh.
 		consoleRequest.current?.abort()
 		const controller = new AbortController()
 		consoleRequest.current = controller
-		fetchAdminConsole(controller.signal)
+		fetchAdminConsole(controller.signal, userQuery, teamQuery, isShowingAdminBlockedUsers)
 			.then((result) => {
 				if (!controller.signal.aborted) {
+					consoleRequest.current = null
+					setIsForbidden(false)
 					setAdminConsole(result)
 				}
 			})
@@ -89,6 +93,15 @@ export function AdminPage() {
 					setIsForbidden(true)
 				}
 			})
+	}, [userQuery, teamQuery, isShowingAdminBlockedUsers])
+	useEffect(() => {
+		if (session) {
+			readTables()
+		}
+		return () => consoleRequest.current?.abort()
+	}, [readTables, session])
+
+	const loadReportsAndModelRecommendations = useCallback(() => {
 		fetchAdminReports()
 			.then((openReports) => {
 				setReports(openReports)
@@ -100,10 +113,69 @@ export function AdminPage() {
 
 	useEffect(() => {
 		if (session) {
-			loadConsole()
+			loadReportsAndModelRecommendations()
 		}
-		return () => consoleRequest.current?.abort()
-	}, [session, loadConsole])
+	}, [session, loadReportsAndModelRecommendations])
+	// A save can finish after the tables have moved to another page.
+	const loadConsole = useStableCallback((): void => {
+		readTables()
+		loadReportsAndModelRecommendations()
+	})
+
+	// refresh the whole console only when a deletion affects other rows and totals
+	const handleUserChange = useStableCallback((change?: AdminUserChange): void => {
+		if (!change) {
+			loadConsole()
+			return
+		}
+		// A sorted edit or an off-page promotion can change which rows belong on this page.
+		const key = userQuery.sortKey
+		if (
+			consoleRequest.current ||
+			!adminConsole?.users.some((row) => row.id === change.id) ||
+			(isShowingAdminBlockedUsers && change.isAdminBlocked === false) ||
+			(key === "role" && "role" in change) ||
+			(key === "plan" && "plan" in change) ||
+			(key === "override" && change.budgetOverrideCents !== undefined)
+		) {
+			readTables()
+			return
+		}
+		setAdminConsole((current) => {
+			if (!current) {
+				return current
+			}
+			const users = applyAdminUserChange(current.users, change)
+			const index = users.findIndex((row) => row.id === change.id)
+			const before = current.users[index]
+			const after = users[index]
+			if (!before || !after) {
+				return current
+			}
+			const totals = current.userTotals
+			return {
+				...current,
+				users,
+				blockedUserCount: current.blockedUserCount + Number(after.isAdminBlocked) - Number(before.isAdminBlocked),
+				planCounts: plans.map(
+					(_, i) =>
+						(current.planCounts[i] ?? 0) +
+						Number(plans.indexOf(after.plan) === i) -
+						Number(plans.indexOf(before.plan) === i),
+				),
+				userTotals: {
+					...totals,
+					adminCount: totals.adminCount + Number(isAdminRole(after.role)) - Number(isAdminRole(before.role)),
+					paidUserCount: totals.paidUserCount + Number(isPaidPlan(after.plan)) - Number(isPaidPlan(before.plan)),
+					budgetCents: totals.budgetCents + after.budgetCents - before.budgetCents,
+					budgetOverrideCount:
+						totals.budgetOverrideCount +
+						Number(after.budgetOverrideCents !== null) -
+						Number(before.budgetOverrideCents !== null),
+				},
+			}
+		})
+	})
 
 	// render nothing while the session loads
 	if (!session) {
@@ -129,10 +201,7 @@ export function AdminPage() {
 		)
 	}
 
-	// the users under an admin block, which the Blocks card counts and filters to
-	const adminBlockedUsers = adminConsole.users.filter((user) => user.isAdminBlocked)
-	// the users the table lists: everyone, or the ones under an admin block while the Blocks card is pressed
-	const shownUsers = isShowingAdminBlockedUsers ? adminBlockedUsers : adminConsole.users
+	const { userTotals, teamTotals } = adminConsole
 	return (
 		<main className={ADMIN_PAGE_CLASS}>
 			<AdminPageHeader user={toSessionProfileIdentity(session.user)} openReportCount={reports.length}>
@@ -144,11 +213,14 @@ export function AdminPage() {
 			<div className="px-safe">
 				<TotalSummaries
 					totals={adminConsole.totals}
-					users={adminConsole.users}
-					teams={adminConsole.teams}
-					adminBlockedUserCount={adminBlockedUsers.length}
+					planCounts={adminConsole.planCounts}
+					teamCount={teamTotals.teamCount}
+					adminBlockedUserCount={adminConsole.blockedUserCount}
 					isShowingAdminBlockedUsers={isShowingAdminBlockedUsers}
-					onToggleAdminBlockedUsers={() => setIsShowingAdminBlockedUsers((isShowing) => !isShowing)}
+					onToggleAdminBlockedUsers={() => {
+						userTable.controls(userTotals.userCount).pagination.setPage(0)
+						setIsShowingAdminBlockedUsers((isShowing) => !isShowing)
+					}}
 				/>
 				{/* the sections as accordions */}
 				<Accordion type="multiple" defaultValue={["reports", "users", "teams"]} className="mt-4">
@@ -156,15 +228,21 @@ export function AdminPage() {
 					<AccordionSection value="reports" title="Reports" countLabel={toSectionCountLabel(reports.length, "report")}>
 						<AdminReportsTable reports={reports} focusedReportId={focusedReportId} onResolved={loadConsole} />
 					</AccordionSection>
-					<AccordionSection value="users" title="Users" countLabel={toSectionCountLabel(shownUsers.length, "user")}>
-						<AdminUsersTable users={shownUsers} signedInUserId={session.user.id} onReload={loadConsole} />
+					<AccordionSection value="users" title="Users" countLabel={toSectionCountLabel(userTotals.userCount, "user")}>
+						<AdminUsersTable
+							users={adminConsole.users}
+							totals={userTotals}
+							server={userTable.controls(userTotals.userCount)}
+							signedInUserId={session.user.id}
+							onReload={handleUserChange}
+						/>
 					</AccordionSection>
-					<AccordionSection
-						value="teams"
-						title="Teams"
-						countLabel={toSectionCountLabel(adminConsole.teams.length, "team")}
-					>
-						<AdminTeamsTable teams={adminConsole.teams} />
+					<AccordionSection value="teams" title="Teams" countLabel={toSectionCountLabel(teamTotals.teamCount, "team")}>
+						<AdminTeamsTable
+							teams={adminConsole.teams}
+							totals={teamTotals}
+							server={teamTable.controls(teamTotals.teamCount)}
+						/>
 					</AccordionSection>
 					{/* the daily spend cutoffs and the other limits */}
 					<AccordionSection
@@ -204,10 +282,9 @@ export function AdminPage() {
 			</div>
 			{isManagingAdmins && (
 				<ManageAdminsModal
-					users={adminConsole.users}
 					signedInUserId={session.user.id}
 					onClose={() => setIsManagingAdmins(false)}
-					onChanged={loadConsole}
+					onChanged={handleUserChange}
 				/>
 			)}
 		</main>
@@ -250,25 +327,23 @@ function AdminPageHeader({
 // the platform totals: user counts per plan, the team count, storage, this month's cost, net revenue, and contribution
 function TotalSummaries({
 	totals,
-	users,
-	teams,
+	planCounts,
+	teamCount,
 	adminBlockedUserCount,
 	isShowingAdminBlockedUsers,
 	onToggleAdminBlockedUsers,
 }: {
 	totals: AdminTotals
-	users: AdminUserRow[]
-	teams: AdminTeamRow[]
+	planCounts: number[]
+	teamCount: number
 	adminBlockedUserCount: number
 	isShowingAdminBlockedUsers: boolean
 	onToggleAdminBlockedUsers: () => void
 }) {
-	// the users on each plan. a count, not a plan gate
-	const usersByPlan = Map.groupBy(users, (user) => user.plan)
 	return (
 		<div className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-7">
-			<PlanCountCard label="Users" counts={plans.map((countedPlan) => usersByPlan.get(countedPlan)?.length ?? 0)} />
-			<TotalCard label="Teams" figure={String(teams.length)} />
+			<PlanCountCard label="Users" counts={planCounts} />
+			<TotalCard label="Teams" figure={String(teamCount)} />
 			<TotalCard label="Storage" figure={toBytesLabel(totals.attributedBytes)} />
 			<TotalCard label="Cost this month" figure={toCentsLabel(totals.monthVariableCostCents)} />
 			{/* the web billing provider's revenue alone. a store's revenue is read in RevenueCat's dashboard */}

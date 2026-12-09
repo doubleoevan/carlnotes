@@ -198,3 +198,31 @@ test("a teammate's note is not deleted", async () => {
 	expect(toResultText(toolResult)).toBe("Only a note's author or an admin deletes it. The note is unchanged.")
 	expect(toWriteQueries(sentQueries)).toHaveLength(0)
 })
+
+test("the embedded notes list includes every row while the model follows bounded pages", async () => {
+	// One additional row beyond a full page must still be reachable in both representations.
+	spyOn(notePermissions, "loadTopicPage").mockResolvedValue({
+		kind: "topic",
+		topic: { id: "topic-1", name: "Coffee", ownerId: "user-2", visibility: "public", teamId: null },
+	} as never)
+	spyOn(notePermissions, "loadPageAccess").mockResolvedValue({
+		canSeePage: true,
+		isHoldingTeamMember: false,
+		isPageOwner: false,
+		isAdmin: false,
+	})
+	const rows = Array.from({ length: 51 }, (_, i) => toNoteListRow(String(i), "public"))
+	stubConnectionPool(() => rows)
+	const read = toToolHandler("read_notes", VISITOR)
+	const ids: string[] = []
+	let cursor: string | null = null
+	do {
+		const result = await read({ topic_id: "topic-1", cursor: cursor ?? undefined })
+		const page = result.structuredContent as { items: { id: string }[]; nextCursor: string | null }
+		expect(toResultMcpViewData(result)?.notes?.notesResponse.notes).toHaveLength(51)
+		expect(page.items.length).toBeLessThanOrEqual(50)
+		ids.push(...page.items.map((item) => item.id))
+		cursor = page.nextCursor
+	} while (cursor && ids.length <= 51)
+	expect(ids).toEqual(rows.map((_, index) => String(index)))
+})

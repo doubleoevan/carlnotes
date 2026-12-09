@@ -1,4 +1,5 @@
-import { type ComponentType, useState } from "react"
+import { type ComponentType, useContext, useState } from "react"
+import { TablePageContext } from "../hooks/useTablePage"
 import {
 	type SentInviteRow,
 	type SentInvitesTableLabels,
@@ -41,7 +42,9 @@ export function SentInvitesTable({
 	const [inviteToDelete, setInviteToDelete] = useState<SentInviteRow | null>(null)
 
 	// the shared column order, formatting, and totals
+	const table = useContext(TablePageContext)
 	const columns = toSentInvitesTableColumns({
+		table,
 		inviteRows,
 		targetLabel,
 		acceptedLabel,

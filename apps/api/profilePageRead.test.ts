@@ -155,13 +155,20 @@ test("a profile read that asks for no pages holds every Topic Post, and a paged 
 	expect(loadProfileSpy).toHaveBeenCalledTimes(1)
 })
 
-test("the person's own paged read holds every Topic Post, because their rank dialog ranks them all", async () => {
+test("the person's paged read keeps all eight rank choices alongside the first six cards", async () => {
 	spyOn(topicUpdatesCaches, "readCachedTopicUpdates").mockResolvedValue(NEWS)
 	spyOn(profileReadAccess, "loadProfileReadAccess").mockResolvedValue("person")
-	loadProfileSpy.mockResolvedValue(PROFILE_WITH_TOPIC_POSTS)
+	const profileTopicPostRankChoices = PROFILE_TOPIC_POST_IDS.map((id) => ({
+		id,
+		title: id,
+		topicName: "Coffee",
+		isTopicPublic: true,
+	}))
+	loadProfileSpy.mockResolvedValue({ ...PROFILE_WITH_TOPIC_POSTS, profileTopicPostRankChoices })
 	const ownProfile = await readProfileRoute("/profiles/person-1/page?paged=1", "person-1")
-	expect(ownProfile.profileTopicPosts).toHaveLength(8)
-	expect(ownProfile.profileTopicPostsPage).toBeUndefined()
+	expect(ownProfile.profileTopicPosts.map((post) => post.id)).toEqual(PROFILE_TOPIC_POST_IDS.slice(0, 6))
+	expect(ownProfile.profileTopicPostsPage).toEqual({ page: 0, totalCount: 8 })
+	expect(ownProfile.profileTopicPostRankChoices).toEqual(profileTopicPostRankChoices)
 })
 
 test("a visitor's later page of a profile's Topic Posts is cut from the profile's copy", async () => {

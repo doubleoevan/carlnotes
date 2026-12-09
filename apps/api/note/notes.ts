@@ -8,6 +8,7 @@ import {
 	noteCreatePayload,
 	noteUpdatePayload,
 } from "@carlnotes/contracts/payloads"
+import { notesQuery } from "@carlnotes/contracts/routeShapes"
 import { loadNoteBadges, saveNoteRead } from "@carlnotes/db/noteBadges"
 import { trackEvent } from "@carlnotes/server/analytics"
 import { zValidator } from "@hono/zod-validator"
@@ -81,16 +82,16 @@ async function toCreatedNoteResponse(
 
 // the note routes. every access rejection is a 404
 export const notesRoute = new Hono<AppEnv>()
-	.get("/topics/:id/notes", async (context) => {
+	.get("/topics/:id/notes", zValidator("query", notesQuery), async (context) => {
 		// the topic page's notes payload
 		const page = await loadTopicPage(context.req.param("id"))
-		const note = page ? await loadNotesPayload(currentUser(context), page) : null
+		const note = page ? await loadNotesPayload(currentUser(context), page, context.req.valid("query")) : null
 		return note ? context.json(note) : context.json({ error: "not found" }, 404)
 	})
-	.get("/teams/:id/notes", async (context) => {
+	.get("/teams/:id/notes", zValidator("query", notesQuery), async (context) => {
 		// the team page's notes payload
 		const page = await loadTeamPage(context.req.param("id"))
-		const note = page ? await loadNotesPayload(currentUser(context), page) : null
+		const note = page ? await loadNotesPayload(currentUser(context), page, context.req.valid("query")) : null
 		return note ? context.json(note) : context.json({ error: "not found" }, 404)
 	})
 	.post("/topics/:id/notes", toolCallerRateLimiter, zValidator("json", noteCreatePayload), (context) =>

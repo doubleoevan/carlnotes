@@ -22,24 +22,35 @@ test("saving a chat room's chat mentions as seen deletes the user's cached unsee
 	expect(deleteRedisKeySpy).toHaveBeenCalledWith(toUnseenChatMentionCountKey("user-1"))
 })
 
-test("older mentions retain their order and reply flags across the encrypted preview page boundary", async () => {
-	// One mention predates the newest page of 250.
+test("one read obtains the newest previews with the full unseen mention count per chat room", async () => {
+	// only the four newest rows reach decryption
 	const content = encryptChatText("a".repeat(150))
-	let page = 0
 	const queries = stubConnectionPool(({ text, values }) => {
-		expect(text).toContain("mention_excerpt")
-		expect(values.at(-1)).toBe(250)
-		if (page++ > 0) {
-			expect(text).toContain('"room_mentions"."message_id" <')
-			expect(values.at(-2)).toBe(2)
-			return [["topic", "team", 1, "writer", content, "user"]]
-		}
-		return Array.from({ length: 250 }, (_, index) => ["topic", "team", 251 - index, "writer", content, null])
+		expect(text).toContain("row_number() over (partition by")
+		expect(values.at(-1)).toBe(4)
+		return Array.from({ length: 4 }, (_, index) => [
+			"topic",
+			"team",
+			1000 - index,
+			"writer",
+			content,
+			index === 0 ? "user" : null,
+			1000,
+			index + 1,
+			1,
+		])
 	})
 
-	// Each mention is shown once, including the old reply.
+	// the newest preview includes the unseen count beyond this window
 	const mentions = (await loadTopicChatMentions("user", ["topic"])).get("topic")
-	expect(queries).toHaveLength(2)
-	expect(mentions).toHaveLength(251)
-	expect(mentions?.at(-1)).toMatchObject({ chatMessageId: 1, isReply: true, excerpt: "a".repeat(120) })
+	expect(queries).toHaveLength(1)
+	expect(mentions).toHaveLength(4)
+	expect(mentions?.[0]).toMatchObject({
+		chatMessageId: 1000,
+		isReply: true,
+		additionalMentionCount: 996,
+		firstUnseenChatMessageId: 1,
+		excerpt: "a".repeat(120),
+	})
+	expect(mentions?.[1]?.additionalMentionCount).toBeUndefined()
 })

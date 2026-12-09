@@ -2,7 +2,8 @@
 // that names the film, an upload cropped to the film's frame, a flagged upload, an upload saved as unchecked with no
 // rebuild if its check could not run, the poster at the film's current image alone, an unchecked poster to its uploader
 // alone, and a chapter's generated image behind the topic's visibility
-import { afterEach, expect, mock, spyOn, test } from "bun:test"
+
+import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
 import { toTopicVideoChapterImageUrl } from "@carlnotes/contracts/topicImages"
 import {
 	restoreConnectionPool,
@@ -10,6 +11,8 @@ import {
 	stubConnectionPool,
 	toSelectionRow,
 } from "@carlnotes/db/connectionPoolStub"
+import { clearMemoryRateLimitWindows } from "@carlnotes/db/memoryRateLimitWindows"
+import { restoreRedisClient, stubRedisClient } from "@carlnotes/db/redisClientStub"
 import * as storage from "@carlnotes/db/store"
 import * as uncheckedImagesDb from "@carlnotes/db/uncheckedImages"
 import * as moderationModels from "@carlnotes/models/moderation"
@@ -47,8 +50,15 @@ const PRIVATE_TOPIC_ROW = toSelectionRow(namedTopicColumns, {
 	name: "T",
 })
 
+// Keep the shared counter and its memory fallback local to each route case.
+beforeEach(() => {
+	stubRedisClient()
+	clearMemoryRateLimitWindows()
+})
+
 // put the pool and every spy back after each test
 afterEach(() => {
+	restoreRedisClient()
 	restoreConnectionPool()
 	mock.restore()
 })

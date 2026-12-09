@@ -1,7 +1,7 @@
 import { fetchTopicFeed } from "@carlnotes/client/topicClient"
 import { resourceKinds as allResourceKinds } from "@carlnotes/contracts/enums"
 import type { TagMatchMode, TopicFindingFilter, TopicFindingSort } from "@carlnotes/contracts/findings"
-import type { TopicFeedPageIndexes, TopicFeedResponse } from "@carlnotes/contracts/topics"
+import type { TopicFeedQuery, TopicFeedResponse } from "@carlnotes/contracts/topics"
 import { onlineManager, queryOptions, useQuery, useQueryClient } from "@tanstack/react-query"
 import { type Dispatch, type SetStateAction, useCallback, useMemo, useState } from "react"
 import { filterTopicFeed, type ResourceKind, toggleTopicResourceKind } from "../lib/topicFeed"
@@ -13,7 +13,7 @@ export type UseTopicFeedStateOptions = {
 	userId: string | null
 	isEnabled?: boolean
 	visitorInitialData?: TopicFeedResponse
-	pages?: TopicFeedPageIndexes
+	pages?: TopicFeedQuery
 	shouldUpdateOptimistically?: boolean
 }
 export type TopicFeedFilters = {
@@ -42,6 +42,7 @@ export type TopicFeedState = TopicFeedFilters & {
 	reheat: (reloadAdditionalPage?: () => Promise<boolean>) => Promise<void>
 	reheatKey: number
 	isReheating: boolean
+	openTopicFeedPage?: (section: "yours" | "subscribed", pageIndex: number) => void
 	handlers: TopicFeedHandlers
 	pendingChanges: TopicFindingChange[]
 }
@@ -61,11 +62,27 @@ export function useTopicFeedState({
 	const initialData = userId === null ? visitorInitialData : undefined
 	const queryClient = useQueryClient()
 	const filters = useTopicFeedFilters()
-	const requestedTopicFeedPages =
-		userId && !filters.tagFilters.length && filters.sort !== "trending" ? pages : undefined
+	// reset both feed sections as soon as the user or filters change
+	const selection = JSON.stringify([userId, filters.tagFilters, filters.tagMatchMode, filters.sort])
+	const [mobileFeedPageIndexes, setMobileFeedPageIndexes] = useState({ selection, yours: 0, subscribed: 0 })
+	if (mobileFeedPageIndexes.selection !== selection) {
+		setMobileFeedPageIndexes({ selection, yours: 0, subscribed: 0 })
+	}
+	const openTopicFeedPage = useCallback(
+		(section: "yours" | "subscribed", pageIndex: number) =>
+			setMobileFeedPageIndexes((previous) => ({ ...previous, [section]: pageIndex })),
+		[],
+	)
+	const topicFeedRequest = toTopicFeedPageRequest(
+		userId,
+		pages,
+		{ yours: mobileFeedPageIndexes.yours, subscribed: mobileFeedPageIndexes.subscribed },
+		filters,
+	)
 	const query = useQuery({
-		...topicFeedQueryOptions(userId, requestedTopicFeedPages),
+		...topicFeedQueryOptions(userId, topicFeedRequest),
 		enabled: isEnabled,
+		placeholderData: (previous, query) => (query?.queryKey[1] === userId ? previous : undefined),
 		initialData,
 		...(initialData ? { staleTime: 60_000 } : enabledByReader === undefined ? { staleTime: 0 } : {}),
 	})
@@ -96,6 +113,7 @@ export function useTopicFeedState({
 			...filters,
 			...actions,
 			...refresh,
+			openTopicFeedPage,
 			topicFeed,
 			knownTags,
 			isLoading: query.isPending,
@@ -103,7 +121,18 @@ export function useTopicFeedState({
 			isError: query.isError,
 			error: query.error,
 		}),
-		[filters, actions, refresh, topicFeed, knownTags, query.isPending, query.isFetching, query.isError, query.error],
+		[
+			filters,
+			actions,
+			refresh,
+			openTopicFeedPage,
+			topicFeed,
+			knownTags,
+			query.isPending,
+			query.isFetching,
+			query.isError,
+			query.error,
+		],
 	)
 }
 
@@ -155,16 +184,40 @@ export function useTopicFeedFilters(): TopicFeedFilters {
 
 /** The same identity and short freshness window serve intent prefetches and mounted readers. */
 // biome-ignore lint/nursery/useExplicitReturnType: queryOptions tags the key with the inferred response for cache readers.
-export function topicFeedQueryOptions(userId: string | null, pages?: TopicFeedPageIndexes) {
+export function topicFeedQueryOptions(userId: string | null, pages?: TopicFeedQuery) {
 	return queryOptions({
 		queryKey: pages ? ["topic-feed", userId, pages] : ["topic-feed", userId],
 		staleTime: 5_000,
+		// Only the offline snapshot needs to stay in memory after its last reader leaves.
+		...(pages ? { gcTime: 0 } : {}),
 		queryFn: () => loadTopicFeed(pages),
 	})
 }
 
+// Keep the first mobile page on the same key as its offline snapshot.
+function toTopicFeedPageRequest(
+	userId: string | null,
+	pages: TopicFeedQuery | undefined,
+	mobileFeedPageIndexes: TopicFeedQuery,
+	filters: TopicFeedFilters,
+): TopicFeedQuery | undefined {
+	if (!userId) {
+		return undefined
+	}
+	const pageIndexes = pages ?? mobileFeedPageIndexes
+	if (filters.tagFilters.length || filters.sort === "trending") {
+		return {
+			...pageIndexes,
+			tags: filters.tagFilters,
+			tagMatchMode: filters.tagMatchMode,
+			isTrending: filters.sort === "trending",
+		}
+	}
+	return pages || mobileFeedPageIndexes.yours || mobileFeedPageIndexes.subscribed ? pageIndexes : undefined
+}
+
 // log a failed read before Query records its error
-async function loadTopicFeed(pages?: TopicFeedPageIndexes): Promise<TopicFeedResponse> {
+async function loadTopicFeed(pages?: TopicFeedQuery): Promise<TopicFeedResponse> {
 	try {
 		return await fetchTopicFeed(true, pages)
 	} catch (error) {
@@ -183,8 +236,8 @@ function useTopicFeedRefresh(
 	const [reheatKey, setReheatKey] = useState(0)
 	const [isReheating, setIsReheating] = useState(false)
 	const reloadTopicFeed = useCallback(async (): Promise<boolean> => {
+		await invalidate()
 		if (!isEnabled) {
-			await invalidate()
 			return true
 		}
 		return onlineManager.isOnline() && (await refetch()).isSuccess

@@ -1,6 +1,6 @@
 import { CARDS_PAGE_SIZE, type CardsPagePosition } from "@carlnotes/contracts/cardPages"
 import { useQueries } from "@tanstack/react-query"
-import { useState } from "react"
+import { useId, useState } from "react"
 import { toPaginationSlots } from "../lib/paginationSlots"
 import type { PageSelection } from "./usePagination"
 
@@ -47,9 +47,12 @@ export function useServerPagedCards<Row>({
 
 	// the page asked for, which starts at the page the page read holds and starts there again when that page changes
 	const loadedShownPage = loadedPage.page * shownPagesPerFetchedPage
+	const pageReaderId = useId()
+	const [pageGeneration, setPageGeneration] = useState(0)
 	const [requestedPage, setRequestedPage] = useState(loadedShownPage)
 	const [trackedLoadedPage, setTrackedLoadedPage] = useState(loadedPage)
 	if (!isSameLoadedPage(trackedLoadedPage, loadedPage)) {
+		setPageGeneration(pageGeneration + 1)
 		setTrackedLoadedPage(loadedPage)
 		setRequestedPage(loadedShownPage)
 	}
@@ -66,7 +69,7 @@ export function useServerPagedCards<Row>({
 	)
 	const pageQueries = useQueries({
 		queries: readPages.map((fetchedPage) => ({
-			queryKey: [...queryKey, totalCount, fetchedPage],
+			queryKey: [...queryKey, pageReaderId, pageGeneration, totalCount, fetchedPage],
 			queryFn: () => fetchPage(fetchedPage),
 			staleTime: READ_AHEAD_PAGE_FRESH_MS,
 			retry: false,
@@ -92,7 +95,17 @@ export function useServerPagedCards<Row>({
 			shownPagesPerFetchedPage === 1
 				? pageOnScreen.fetchedRows
 				: pageOnScreen.fetchedRows.slice(pageStartIndex, pageStartIndex + pageSize),
-		pagination: { page: pageOnScreen.page, pageCount, setPage: setRequestedPage },
+		pagination: {
+			page: pageOnScreen.page,
+			pageCount,
+			setPage: (page) => {
+				if (page === currentPage && currentPageQuery?.isError) {
+					void currentPageQuery.refetch()
+					return
+				}
+				setRequestedPage(page)
+			},
+		},
 		loadingPage: !requestedFetchedRows && currentPageQuery?.isPending ? currentPage : null,
 	}
 }

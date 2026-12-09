@@ -37,14 +37,16 @@ export function TooltipSection({
 	heading,
 	tooltipLines,
 	listedLineCount,
+	totalLineCount,
 }: {
 	heading?: string
 	tooltipLines: TooltipLine[]
 	listedLineCount?: number
+	totalLineCount?: number
 }) {
 	// a section whose lines have markers shows each marker in place of a bullet, and the rest are counted
 	const hasMarkers = tooltipLines.some((tooltipLine) => tooltipLine.marker)
-	const { listedLines, moreLinesLabel } = toListedLines(tooltipLines, listedLineCount)
+	const { listedLines, moreLinesLabel } = toListedLines(tooltipLines, listedLineCount, totalLineCount)
 	return (
 		<div>
 			{heading ? <p className="font-semibold">{heading}</p> : null}
@@ -137,6 +139,7 @@ export function UpdateCountBadge({
 						key={section.heading}
 						heading={section.heading}
 						tooltipLines={section.lines.map(toTooltipLine)}
+						totalLineCount={section.totalLineCount}
 					/>
 				))}
 			</TooltipContent>

@@ -227,6 +227,10 @@ export const topicResponse = topicDetails.extend({
 	// the topic's pending invites, both the addresses it named and the links it created. empty for anyone but the owner
 	invites: z.array(invite),
 	areInvitesDeferred: z.boolean().optional(),
+	// the next page of pending invitations
+	inviteCursor: z.string().optional(),
+	// every pending address when the owner edits a topic with more than one page of invites
+	inviteEmails: z.array(z.string()).optional(),
 	// number of manual scans left today. null for topics the user does not own
 	manualScansRemaining: z.number().nullable(),
 	// the plan's daily scan limit, which the scan button's tooltip pairs with what is left
@@ -359,6 +363,8 @@ export const topicFeedResponse = z.object({
 			key: displayEnum(topicSectionKeys),
 			position: cardsPagePosition.optional(),
 			allTags: z.array(z.string()).optional(),
+			// every matching topic id and name for chat when the cards span multiple pages
+			topicChoices: z.array(z.object({ id: z.string(), name: z.string() })).optional(),
 			topics: z.array(topicFeed),
 		}),
 	),
@@ -372,7 +378,13 @@ export const topicFeedResponse = z.object({
 })
 
 export const TOPICS_PER_PAGE = 5
-export type TopicFeedPageIndexes = { yours: number; subscribed: number }
+export type TopicFeedQuery = {
+	yours: number
+	subscribed: number
+	tags?: string[]
+	tagMatchMode?: import("./findings").TagMatchMode
+	isTrending?: boolean
+}
 
 export type TopicFeedResponse = z.infer<typeof topicFeedResponse>
 

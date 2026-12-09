@@ -190,7 +190,7 @@ function UpdatesSheet({
 
 // one group of the sheet: its heading, its first listed lines, and the count of the rest
 function UpdatesSheetSection({ section }: { section: UpdateSection }) {
-	const { listedLines, moreLinesLabel } = toListedLines(section.lines)
+	const { listedLines, moreLinesLabel } = toListedLines(section.lines, undefined, section.totalLineCount)
 	return (
 		<View className="gap-1">
 			<Text className="font-semibold">{section.heading}</Text>

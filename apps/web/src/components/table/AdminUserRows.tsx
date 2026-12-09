@@ -26,7 +26,7 @@ import { ConfirmDialog } from "@/components/common/pageDialogs"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/primitives/tooltip"
 import { ADMIN_NUMBER_INPUT_CLASS, STANDALONE_LINK_CLASS } from "@/lib/styleClasses"
 import { SUBTABLE_CARD_CLASS, TABLE_CLASS, TABLE_HEAD_CLASS, TABLE_SCROLL_CLASS } from "@/lib/tableClasses"
-import { changeUserRole } from "@/lib/userRoleChange"
+import { type AdminUserChange, changeUserRole } from "@/lib/userRoleChange"
 import { TopicsSubtableRow } from "./OwnerTopicsTable"
 import { SubtableCountButton } from "./SubtableCountButton"
 import { TableCard } from "./TableCard"
@@ -46,7 +46,7 @@ export function UserRow({
 }: {
 	user: AdminUserRow
 	signedInUserId: string
-	onReloadPage: () => void
+	onReloadPage: (change?: AdminUserChange) => void
 }) {
 	// which of the row's subtables is open, and the rows each loads the first time it opens
 	const [openSubtable, setOpenSubtable] = useState<"topics" | "teams" | null>(null)
@@ -82,14 +82,15 @@ export function UserRow({
 		}
 	}
 
-	// set the user's role on the server with a toast, then reload the console
+	// set the user's role on the server with a toast, then update the row
 	async function handleRoleChange(selectedRole: string): Promise<void> {
 		const role = isAdminRole(selectedRole) ? "admin" : "user"
-		await changeUserRole({ userId: user.id, username: user.username, role })
-		onReloadPage()
+		if (await changeUserRole({ userId: user.id, username: user.username, role })) {
+			onReloadPage({ id: user.id, role })
+		}
 	}
 
-	// set the user's plan on the server with a toast, then reload the console. the options list the plans in order, so
+	// set the user's plan on the server with a toast, then update the row. the options list the plans in order, so
 	// the picked option's index names its plan. a rejection, such as an active paid subscription, shows the api's reason
 	async function handlePlanChange(selectedIndex: number): Promise<void> {
 		const plan = plans[selectedIndex]
@@ -99,22 +100,24 @@ export function UserRow({
 		const rejection = await sendAdminPlanChange(user.id, plan)
 		if (rejection) {
 			toast.error(rejection)
+			return
 		} else {
 			toast(`${user.username} is now on the ${PLAN_NAMES[plan]} plan.`)
 		}
-		onReloadPage()
+		onReloadPage({ id: user.id, plan })
 	}
 
-	// set or clear the admin block from reactions and comments everywhere, then reload the console
+	// set or clear the admin block from reactions and comments everywhere, then update the row
 	async function handleAdminBlockChange(): Promise<void> {
 		const isAdminBlockSet = await sendAdminBlock(user.id, !user.isAdminBlocked)
 		if (!isAdminBlockSet) {
 			toast.error(`${user.username}'s block didn't save.`)
+			return
 		}
-		onReloadPage()
+		onReloadPage({ id: user.id, isAdminBlocked: !user.isAdminBlocked })
 	}
 
-	// set or clear the user's budget override, then reload the console
+	// set or clear the user's budget override, then update the row
 	async function handleBudgetChange(dollarsText: string): Promise<void> {
 		// an empty input clears the override, so the plan's own budget applies again. a non-number changes nothing
 		const dollars = dollarsText.trim()
@@ -137,7 +140,7 @@ export function UserRow({
 			toast.error(`${user.username}'s budget didn't save.`)
 			return
 		}
-		onReloadPage()
+		onReloadPage({ id: user.id, budgetOverrideCents })
 	}
 
 	// this user's topics, loaded the first time the subtable is opened and kept for the rest of the session

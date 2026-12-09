@@ -1,9 +1,9 @@
 // the typed api client for the team routes
 import { isLeaderRole } from "@carlnotes/contracts/enums"
 import { type Invite, type InviteSource, inviteCreateResponse } from "@carlnotes/contracts/invites"
+import { type TableQuery, toTableQuery } from "@carlnotes/contracts/pagination"
 import type { CreateTeamPayload, UpdateTeamPayload } from "@carlnotes/contracts/payloads"
 import {
-	SENT_TEAM_INVITES_PAGE_SIZE,
 	type TeamDeleteResponse,
 	type TeamPageResponse,
 	type TeamSummary,
@@ -67,7 +67,7 @@ type FetchTeamPageOptions = { isUserStateAsked?: boolean; isPaged?: boolean; top
 
 export async function fetchTeamPage(
 	teamId: string,
-	{ isUserStateAsked = false, isPaged = false, topicPostsPage }: FetchTeamPageOptions = {},
+	{ isUserStateAsked = false, isPaged = true, topicPostsPage }: FetchTeamPageOptions = {},
 ): Promise<TeamPageResult> {
 	const response = await apiClient().api.teams[":id"].page.$get({
 		param: { id: teamId },
@@ -291,25 +291,19 @@ export async function sendApproveJoinRequest(teamId: string, userId: string): Pr
 	return response.status === 409 ? "limited" : "failed"
 }
 
-// The invitation table sorts across its history, so load the bounded pages only while it is open.
-export async function fetchSentTeamInvites(signal: AbortSignal): Promise<TeamsPageResponse["sentInvites"]> {
-	const rows: TeamsPageResponse["sentInvites"] = []
-	for (let page = 0; ; page++) {
-		// Each page has its own authentication check.
-		const response = await apiClient().api.teams["sent-invites"].$get(
-			{ query: { page: String(page) } },
-			{ init: { signal } },
-		)
-		if (!response.ok) {
-			throw new Error("Could not load team invitations")
-		}
-		// A malformed entry dropped on mobile still occupies a slot in the server page.
-		const pageRows = await response.json()
-		rows.push(...parseApiResponse(teamsPageResponse.shape.sentInvites, pageRows, response.url))
-		if (pageRows.length < SENT_TEAM_INVITES_PAGE_SIZE) {
-			return rows
-		}
+/** Reads the selected invitation window in the table's order. */
+export async function fetchSentTeamInvites(
+	signal: AbortSignal,
+	table: TableQuery = {},
+): Promise<TeamsPageResponse["sentInvites"]> {
+	const response = await apiClient().api.teams["sent-invites"].$get(
+		{ query: toTableQuery(table) },
+		{ init: { signal } },
+	)
+	if (!response.ok) {
+		throw new Error("Could not load team invitations")
 	}
+	return parseApiResponse(teamsPageResponse.shape.sentInvites, await response.json(), response.url)
 }
 
 // The response counts changes saved before the first rejection.

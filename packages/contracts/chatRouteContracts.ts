@@ -28,6 +28,7 @@ import {
 	chatRoomEventsQuery,
 	chatRoomLinkPreviewsQuery,
 	chatRoomMessagesQuery,
+	chatRoomsQuery,
 	idAndAttachmentParam,
 	idAndTeamParam,
 	idParam,
@@ -134,7 +135,12 @@ export const chatRouteContracts: Record<string, ApiRouteContract> = {
 		query: chatRoomMessagesQuery,
 		response: chatRoomMessagePage,
 	},
-	"chatRoomClient.fetchChatRooms": { method: "GET", path: "/api/rooms", response: chatRoomsResponse },
+	"chatRoomClient.fetchChatRooms": {
+		method: "GET",
+		path: "/api/rooms",
+		query: chatRoomsQuery,
+		response: chatRoomsResponse,
+	},
 	"chatRoomClient.sendDeleteChatRoomAttachment": {
 		method: "DELETE",
 		path: "/api/topics/:id/room/attachments/:attachmentId",

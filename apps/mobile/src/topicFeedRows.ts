@@ -1,5 +1,6 @@
 import type { TopicFinding } from "@carlnotes/contracts/findings"
 import type { TopicDetails, TopicFeedResponse, TopicSectionKey } from "@carlnotes/contracts/topics"
+import { TOPICS_PER_PAGE } from "@carlnotes/contracts/topics"
 import {
 	EMPTY_FILTERED_FINDINGS,
 	EMPTY_TOPIC_FINDINGS,
@@ -9,6 +10,7 @@ import {
 // one recycled list contains headings, finding cards, an inspection Topic's findings list, empty lines, a new topic
 // line, and expansion buttons
 export type TopicFeedRow = { key: string } & (
+	| { kind: "pagination"; sectionKey: "yours" | "subscribed"; pageIndex: number; pageCount: number }
 	| { kind: "section"; sectionKey: TopicSectionKey; topicCount: number; isExpanded: boolean }
 	| { kind: "topic"; topic: TopicDetails; isFirstInSection: boolean }
 	| { kind: "findings"; topic: TopicDetails; findingRows: TopicFindingRow[] }
@@ -52,7 +54,7 @@ export function toTopicFeedRows({ topicFeed, openSection, expandedTopicKeys }: T
 			key: section.key,
 			kind: "section",
 			sectionKey: section.key,
-			topicCount: section.topics.length,
+			topicCount: section.position?.totalCount ?? section.topics.length,
 			isExpanded: section.key === openSection,
 		})
 
@@ -62,11 +64,26 @@ export function toTopicFeedRows({ topicFeed, openSection, expandedTopicKeys }: T
 		}
 
 		// the open section's topics, or its line that starts a new topic
-		if (section.topics.length === 0) {
+		if ((section.position?.totalCount ?? section.topics.length) === 0) {
 			rows.push({ key: `${section.key}:newTopic`, kind: "newTopic" })
 		}
 		for (const [i, topic] of section.topics.entries()) {
 			rows.push(...toTopicPreviewRows({ topic, sectionKey: section.key, isFirstInSection: i === 0, expandedTopicKeys }))
+		}
+		const { key, position } = section
+		if (
+			(key === "yours" || key === "subscribed") &&
+			position &&
+			position.totalCount > 0 &&
+			(position.page > 0 || position.totalCount > TOPICS_PER_PAGE)
+		) {
+			rows.push({
+				key: `${key}:pages`,
+				kind: "pagination",
+				sectionKey: key,
+				pageIndex: position.page,
+				pageCount: Math.max(position.page + 1, Math.ceil(position.totalCount / TOPICS_PER_PAGE)),
+			})
 		}
 	}
 

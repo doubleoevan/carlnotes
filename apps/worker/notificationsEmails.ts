@@ -59,11 +59,24 @@ export async function sendNotificationsEmails(now = new Date()): Promise<number 
 export async function sendDayNotificationsEmails(now: Date): Promise<number> {
 	// the users who may get an email today, whose activity alone is worth a read
 	const sentDay = toUtcDay(now)
-	const recipients = await loadRecipients(sentDay)
-	if (recipients.length === 0) {
-		return 0
+	let afterUserId: string | undefined
+	let sentCount = 0
+	while (true) {
+		// advance past failed sends too, leaving them for the next sweep
+		const recipients = await loadRecipients(sentDay, afterUserId)
+		if (!recipients.length) {
+			return sentCount
+		}
+		sentCount += await sendRecipientEmails(recipients, sentDay, now)
+		if (recipients.length < SEND_ROW_CHUNK_SIZE) {
+			return sentCount
+		}
+		afterUserId = recipients.at(-1)?.userId
 	}
+}
 
+// release a page's activity and quiet-day records before reading the next page
+async function sendRecipientEmails(recipients: Recipient[], sentDay: string, now: Date): Promise<number> {
 	// what happened to them inside the longest time one email covers
 	const activityRows = await loadNotificationsEmailRows(
 		new Date(now.getTime() - MAX_ACTIVITY_MS),
@@ -77,7 +90,7 @@ export async function sendDayNotificationsEmails(now: Date): Promise<number> {
 	for (const recipient of recipients) {
 		const activityStartAt = toActivityStartAt(recipient, now)
 		const recipientActivityRows = (activityRowsByRecipientId.get(recipient.userId) ?? []).filter(
-			(activityRow) => activityRow.createdAt > activityStartAt,
+			(activityRow) => activityRow.createdAt > activityStartAt && activityRow.createdAt <= now,
 		)
 		const sendOutcome = await sendNotificationsEmail({
 			recipient,
@@ -110,7 +123,7 @@ export async function sendDayNotificationsEmails(now: Date): Promise<number> {
 type Recipient = { userId: string; email: string; lastActivityEndAt: Date | null; lastQuietCheckAt: Date | null }
 
 // the users who may get an email today: the switch is on, and today has no row of theirs, an email's or a quiet day's
-async function loadRecipients(sentDay: string): Promise<Recipient[]> {
+async function loadRecipients(sentDay: string, afterUserId?: string): Promise<Recipient[]> {
 	// today's row of a user
 	const todaySends = alias(notificationsEmailSends, "today_sends")
 	const todaySendQuery = db
@@ -129,8 +142,16 @@ async function loadRecipients(sentDay: string): Promise<Recipient[]> {
 		})
 		.from(users)
 		.leftJoin(notificationsEmailSends, eq(notificationsEmailSends.userId, users.id))
-		.where(and(eq(users.isNotificationsEmailEnabled, true), notExists(todaySendQuery)))
+		.where(
+			and(
+				eq(users.isNotificationsEmailEnabled, true),
+				notExists(todaySendQuery),
+				afterUserId ? gt(users.id, afterUserId) : undefined,
+			),
+		)
 		.groupBy(users.id, users.email)
+		.orderBy(users.id)
+		.limit(SEND_ROW_CHUNK_SIZE)
 }
 
 // where a recipient's email starts: the end of their last email. before a first email it is a day back, or their

@@ -1,32 +1,17 @@
-import type { AdminUserRow } from "@carlnotes/contracts/admin"
+import type { AdminUserRow, AdminUserTotals } from "@carlnotes/contracts/admin"
+import { userSortValues } from "@carlnotes/contracts/adminSort"
 import { isAdminRole, isPaidPlan } from "@carlnotes/contracts/enums"
 import { DEFAULT_PAGE_SIZE } from "@carlnotes/contracts/pagination"
 import { toCountLabel } from "@carlnotes/contracts/text"
+import type { TablePage } from "@carlnotes/core/hooks/useTablePage"
 import { toBytesLabel, toCentsLabel } from "@carlnotes/core/lib/labels"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { TABLE_CLASS, TABLE_HEAD_CLASS, TABLE_SCROLL_CLASS } from "@/lib/tableClasses"
+import type { AdminUserChange } from "@/lib/userRoleChange"
 import { UserRow } from "./AdminUserRows"
 import { type RowSort, SortableHeader } from "./SortableHeader"
 import { TableCard } from "./TableCard"
 import { TablePagination, usePaginatedRowSort } from "./TablePagination"
-
-// the sort accessors for the users table columns
-const userSortValues = {
-	user: (user: AdminUserRow) => user.username,
-	email: (user: AdminUserRow) => user.email,
-	role: (user: AdminUserRow) => user.role,
-	plan: (user: AdminUserRow) => user.plan,
-	signup: (user: AdminUserRow) => user.createdAt,
-	lastLogin: (user: AdminUserRow) => user.lastLoginAt ?? "",
-	topics: (user: AdminUserRow) => user.topicCount,
-	teams: (user: AdminUserRow) => user.teamCount,
-	storage: (user: AdminUserRow) => user.attributedBytes,
-	scans: (user: AdminUserRow) => user.scanSpendCents,
-	chat: (user: AdminUserRow) => user.chatSpendCents,
-	inspections: (user: AdminUserRow) => user.inspectionSpendCents,
-	cost: (user: AdminUserRow) => user.monthVariableCostCents,
-	override: (user: AdminUserRow) => user.budgetOverrideCents,
-}
 
 /**
  * The admin console's users table, sortable and scrollable on narrow screens,
@@ -34,20 +19,25 @@ const userSortValues = {
  */
 export function AdminUsersTable({
 	users,
+	server,
+	totals,
 	signedInUserId,
 	onReload,
 }: {
 	users: AdminUserRow[]
+	server?: TablePage
+	totals?: AdminUserTotals
 	signedInUserId: string
-	onReload: () => void
+	onReload: (change?: AdminUserChange) => void
 }) {
 	// sort feeds pagination, so a sorted column reorders across every page
-	const { pageRows, sort, pagination } = usePaginatedRowSort({
+	const local = usePaginatedRowSort({
 		rows: users,
 		valueByKey: userSortValues,
 		initialPageSize: DEFAULT_PAGE_SIZE,
 	})
 
+	const { pageRows, sort, pagination } = server ? { ...server, pageRows: users } : local
 	return (
 		<TableCard>
 			<div className={TABLE_SCROLL_CLASS}>
@@ -64,28 +54,41 @@ export function AdminUsersTable({
 				    so one person on two teams counts twice */}
 					<tfoot>
 						<tr className="text-muted-foreground">
-							<td className="py-2 pr-4">{`Total ${toCountLabel(users.length, "user")}`}</td>
+							<td className="py-2 pr-4">{`Total ${toCountLabel(totals?.userCount ?? users.length, "user")}`}</td>
 							<td className="py-2 pr-4" />
 							<td className="py-2 pr-4">
-								{toCountLabel(users.filter((user) => isAdminRole(user.role)).length, "admin")}
+								{toCountLabel(totals?.adminCount ?? users.filter((user) => isAdminRole(user.role)).length, "admin")}
 							</td>
-							<td className="py-2 pr-4">{`${users.filter((user) => isPaidPlan(user.plan)).length} paid`}</td>
+							<td className="py-2 pr-4">{`${totals?.paidUserCount ?? users.filter((user) => isPaidPlan(user.plan)).length} paid`}</td>
 							{/* signup and last login total nothing, and each still needs its cell to keep the columns lined up */}
 							<td className="py-2 pr-4" />
 							<td className="py-2 pr-4" />
-							<td className="py-2 pr-4">{users.reduce((sum, user) => sum + user.topicCount, 0)}</td>
-							<td className="py-2 pr-4">{users.reduce((sum, user) => sum + user.teamCount, 0)}</td>
-							<td className="py-2 pr-4">{toBytesLabel(users.reduce((sum, user) => sum + user.attributedBytes, 0))}</td>
-							<td className="py-2 pr-4">{toCentsLabel(users.reduce((sum, user) => sum + user.scanSpendCents, 0))}</td>
-							<td className="py-2 pr-4">{toCentsLabel(users.reduce((sum, user) => sum + user.chatSpendCents, 0))}</td>
 							<td className="py-2 pr-4">
-								{toCentsLabel(users.reduce((sum, user) => sum + user.inspectionSpendCents, 0))}
+								{totals?.topicCount ?? users.reduce((sum, user) => sum + user.topicCount, 0)}
+							</td>
+							<td className="py-2 pr-4">{totals?.teamCount ?? users.reduce((sum, user) => sum + user.teamCount, 0)}</td>
+							<td className="py-2 pr-4">
+								{toBytesLabel(totals?.attributedBytes ?? users.reduce((sum, user) => sum + user.attributedBytes, 0))}
 							</td>
 							<td className="py-2 pr-4">
-								{toCentsLabel(users.reduce((sum, user) => sum + (user.monthVariableCostCents ?? 0), 0))} /{" "}
-								{toCentsLabel(users.reduce((sum, user) => sum + user.budgetCents, 0))}
+								{toCentsLabel(totals?.scanSpendCents ?? users.reduce((sum, user) => sum + user.scanSpendCents, 0))}
 							</td>
-							<td className="py-2 pr-4">{`${users.filter((user) => user.budgetOverrideCents !== null).length} set`}</td>
+							<td className="py-2 pr-4">
+								{toCentsLabel(totals?.chatSpendCents ?? users.reduce((sum, user) => sum + user.chatSpendCents, 0))}
+							</td>
+							<td className="py-2 pr-4">
+								{toCentsLabel(
+									totals?.inspectionSpendCents ?? users.reduce((sum, user) => sum + user.inspectionSpendCents, 0),
+								)}
+							</td>
+							<td className="py-2 pr-4">
+								{toCentsLabel(
+									totals?.monthVariableCostCents ??
+										users.reduce((sum, user) => sum + (user.monthVariableCostCents ?? 0), 0),
+								)}{" "}
+								/ {toCentsLabel(totals?.budgetCents ?? users.reduce((sum, user) => sum + user.budgetCents, 0))}
+							</td>
+							<td className="py-2 pr-4">{`${totals?.budgetOverrideCount ?? users.filter((user) => user.budgetOverrideCents !== null).length} set`}</td>
 							<td className="py-2" />
 						</tr>
 					</tfoot>

@@ -119,17 +119,22 @@ export async function toInviteAndScanFields(
 	areInvitesDeferred = false,
 ): Promise<{
 	inviteRows: Invite[]
+	inviteCursor?: string
 	manualScansRemaining: number | null
 	manualScanLimit: number | null
 	isManualScanPaused: boolean
 	isSpendExhausted: boolean
 }> {
 	// the invite list is the owner's alone, and it loads beside the scan fields
-	const [inviteRows, scanFields] = await Promise.all([
-		isTopicOwner && !areInvitesDeferred ? loadPendingTopicInvites(topic.id) : [],
+	const [pendingTopicInvitesPage, scanFields] = await Promise.all([
+		isTopicOwner && !areInvitesDeferred ? loadPendingTopicInvites(topic.id) : null,
 		toScanFields(userId, topic),
 	])
-	return { inviteRows, ...scanFields }
+	return {
+		inviteRows: pendingTopicInvitesPage?.invites ?? [],
+		inviteCursor: pendingTopicInvitesPage?.nextCursor,
+		...scanFields,
+	}
 }
 
 // the manual scan quota and the spend checks, which belong to whoever may scan

@@ -53,7 +53,7 @@ export async function fetchChatConversation(
 	chatPage: ChatPage,
 	history?: { before?: string },
 ): Promise<ChatConversation> {
-	// Keep unpaged history for callers that look up a particular question.
+	// The default read returns recent history. A cursor loads earlier questions.
 	const query = history ? `?paged=1${history.before ? `&before=${encodeURIComponent(history.before)}` : ""}` : ""
 	const response = await fetchApi(toChatUrl(chatPage) + query)
 

@@ -1,5 +1,4 @@
-// a topic's scan rows: the read of its scans newest first, every scan or one page of the history, and the page's scan
-// fields that the newest scan's row holds
+// a page of scans in newest-first order and the fields the newest scan holds
 
 import { TOPIC_SCANS_PAGE_SIZE } from "@carlnotes/contracts/cardPages"
 import type { TopicResponse, TopicScan } from "@carlnotes/contracts/topics"
@@ -12,7 +11,7 @@ import {
 	type VisibleTopicMemoryGroups,
 } from "@carlnotes/db/topicMemories"
 import { and, desc, eq, gt, gte, isNull, type SQL, sql } from "drizzle-orm"
-import { toLastTopicScanFields } from "./helpers"
+import { toLastTopicScanFields, toScanHistory } from "./helpers"
 import { startOfUtcMonth } from "./quotas"
 
 // the scan rows, the scan history built from them, whether the read holds the newest page of scans alone, and whether
@@ -40,7 +39,10 @@ export function toTopicScanFields({
 	return {
 		...toLastTopicScanFields(scanHistory, newestScanRow?.lastScanSummary ?? null),
 		monthCostDollars: canViewOwnerDetails ? (newestScanRow?.monthCost ?? 0) : null,
-		scansPage: isNewestScans ? { page: 0, totalCount: newestScanRow?.scanCount ?? 0 } : undefined,
+		scansPage:
+			isNewestScans || (newestScanRow?.scanCount ?? 0) > scanRows.length
+				? { page: 0, totalCount: newestScanRow?.scanCount ?? 0 }
+				: undefined,
 		topicMemoryCount: toTopicMemoryGroupCount(newestScanRow?.topicMemoryGroups),
 	}
 }
@@ -118,7 +120,7 @@ export type TopicScanRowWithGroups = TopicScanRow & {
 }
 
 // the topic whose scans to read, the reader, whether the page's head reads the topic's shown findings too, and the
-// zero-based page of the history's scans to read, which leaves out a stopped scan, or every scan if it names none
+// zero-based history page. A legacy full read and the metadata fallback also include stopped scans.
 type TopicScanRowsQueryOptions = {
 	topic: Pick<typeof topics.$inferSelect, "id" | "visibility">
 	userId: string | null
@@ -198,7 +200,7 @@ export function toTopicScanRowsQuery({
 		.where(scansPage === undefined ? eq(scans.topicId, topicId) : toHistoryScansFilter(topicId))
 		.orderBy(desc(scans.startedAt), scans.id)
 
-	// every scan, or one page of the history, whose pages hold the same scans the history lists
+	// Released callers without a page need the whole history. The metadata fallback requests one row.
 	return scansPage === undefined
 		? scanRowsQuery.$dynamic()
 		: scanRowsQuery
@@ -218,4 +220,34 @@ export function toHistoryScansFilter(topicId: string): SQL | undefined {
 function toNewestScanSummary(scanCondition: SQL | undefined): SQL {
 	return sql`select ${scans.scanSummary} from ${scans} where ${scanCondition}
 		order by ${scans.startedAt} desc, ${scans.id} limit 1`
+}
+
+/** Look beyond the first page only if it hid the last successful scan. */
+export async function withLastSuccessfulScan(
+	topicId: string,
+	history: TopicScan[],
+	count: number,
+	canViewScanCost: boolean,
+): Promise<TopicScan[]> {
+	if (count <= history.length || history.some((row) => row.status === "succeeded")) {
+		return history
+	}
+	const rows = await db
+		.select({
+			id: scans.id,
+			status: scans.status,
+			startedAt: scans.startedAt,
+			finishedAt: scans.finishedAt,
+			stoppedAt: scans.stoppedAt,
+			foundCount: scans.foundCount,
+			keptCount: scans.keptCount,
+			filteredCount: scans.filteredCount,
+			cost: scans.cost,
+			error: scans.error,
+		})
+		.from(scans)
+		.where(and(toHistoryScansFilter(topicId), eq(scans.status, "succeeded")))
+		.orderBy(desc(scans.startedAt), scans.id)
+		.limit(1)
+	return [...history, ...toScanHistory(rows, canViewScanCost)]
 }

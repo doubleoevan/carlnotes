@@ -269,9 +269,7 @@ export const adminRoute = new Hono<AppEnv>()
 				...options,
 				isDescending: !!descending,
 			})
-			return topicSubscribers
-				? context.json(options.pageSize ? topicSubscribers : { subscribers: topicSubscribers.subscribers })
-				: context.json({ error: "not found" }, 404)
+			return topicSubscribers ? context.json(topicSubscribers) : context.json({ error: "not found" }, 404)
 		},
 	)
 	.get("/admin/reports", async (context) => {

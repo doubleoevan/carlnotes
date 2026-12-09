@@ -195,11 +195,12 @@ test("a post longer than one classification is classified in pieces, up to the f
 	const classifySpy = spyOn(moderation, "toObjectionableCategory")
 		.mockResolvedValueOnce(null)
 		.mockResolvedValueOnce("harassment")
+		.mockResolvedValue(null)
 	const flaggedResponse = await toUserApp("member-1").request("/topic-posts/post-1/publish", { method: "POST" })
 
-	// the third piece is never classified, and the draft stays a draft
+	// the first batch finishes and the draft stays a draft
 	expect(flaggedResponse.status).toBe(422)
-	expect(classifySpy).toHaveBeenCalledTimes(2)
+	expect(classifySpy).toHaveBeenCalledTimes(3)
 	expect(publishSpy).not.toHaveBeenCalled()
 
 	// a clean post has every piece classified, each within the classification's limit

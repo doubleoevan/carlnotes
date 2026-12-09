@@ -1,8 +1,9 @@
+import { fetchSeasonPodcastEpisodes } from "@carlnotes/client/podcastEpisodeClient"
 import type { PodcastEpisode } from "@carlnotes/contracts/podcast"
 import { isPublishedPodcastEpisode } from "@carlnotes/contracts/podcast"
 import { toPodcastEpisodePath, toTopicPath } from "@carlnotes/contracts/seo"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
-import { type ComponentType, type ReactNode, useContext, useState } from "react"
+import { type ComponentType, type ReactNode, useContext, useRef, useState } from "react"
 import { toTopicLoadedPodcastEpisode } from "../hooks/useShownPodcastEpisode"
 import { toSectionCountLabel } from "../lib/labels"
 import { toTopicPodcastName } from "../lib/podcastEpisodeCopy"
@@ -56,6 +57,7 @@ export function PodcastEpisodesCard({
 	topic,
 	shownSeason,
 	episodes,
+	totalCount,
 	isLoading,
 	isError = false,
 	search,
@@ -69,6 +71,7 @@ export function PodcastEpisodesCard({
 	topic: TopicResponse
 	shownSeason: number | undefined
 	episodes: PodcastEpisode[]
+	totalCount?: number
 	isLoading: boolean
 	isError?: boolean
 	search: string
@@ -79,27 +82,26 @@ export function PodcastEpisodesCard({
 	renderRows?: RenderEpisodeRows
 	elements: PodcastEpisodesCardElements
 }) {
-	// reset the page on a season change and clamp it after an episode is removed
-	const [openedPage, setOpenedPage] = useState({ season: shownSeason, number: 1 })
+	// Tie each page to the response that supplied the season and discard late reads.
 	const [episodesToRemove, setEpisodesToRemove] = useState<PodcastEpisode[]>([])
 	const { hiddenEpisodeIds } = useContext(PodcastEpisodeRemovalContext)
-	const visibleEpisodes = hiddenEpisodeIds.size
-		? episodes.filter((episode) => !hiddenEpisodeIds.has(episode.id))
-		: episodes
 	const seasons = topic.podcast?.seasons ?? []
-	const pageCount = Math.ceil(visibleEpisodes.length / 5)
-	const requestedPage = openedPage.season === shownSeason ? openedPage.number : 1
-	const pageNumber = Math.min(requestedPage, Math.max(1, pageCount))
-	const rows = renderRows(visibleEpisodes, { pageNumber, pageSize: 5 })
-
+	const initialEpisodeCount =
+		totalCount ??
+		(shownSeason === seasons[0] ? topic.podcast?.episodeCounts?.latestSeasonEpisodeCount : undefined) ??
+		episodes.length
+	const episodePage = usePodcastEpisodePage(topic.id, shownSeason, episodes, initialEpisodeCount)
+	const isEpisodePageLoading = isLoading || episodePage.isPending
+	const visibleEpisodes = episodePage.episodes.filter((episode) => !hiddenEpisodeIds.has(episode.id))
+	const episodeCount = episodePage.totalCount - (episodePage.episodes.length - visibleEpisodes.length)
+	const pageCount = Math.ceil(episodeCount / 5)
+	const pageNumber = episodePage.pageNumber
+	const rows = renderRows(visibleEpisodes, { pageNumber: episodePage.localPageNumber, pageSize: 5 })
 	if (shownSeason === undefined || !seasons.length) {
 		return null
 	}
 	return (
-		<Section
-			title={`${toTopicPodcastName(topic)} episodes`}
-			countLabel={toSectionCountLabel(visibleEpisodes.length, "episode")}
-		>
+		<Section title={`${toTopicPodcastName(topic)} episodes`} countLabel={toSectionCountLabel(episodeCount, "episode")}>
 			<Card>
 				<Tabs>
 					{seasons.map((season) => (
@@ -114,10 +116,18 @@ export function PodcastEpisodesCard({
 						/>
 					))}
 				</Tabs>
-				{isLoading && <Loading />}
-				{isError && Failure && <Failure onRetry={() => void onReload()} />}
-				{!isLoading && !isError && !rows.length && Empty && <Empty />}
-				<List label={`Season ${shownSeason} episodes`} isLoading={isLoading}>
+				{isEpisodePageLoading && <Loading />}
+				{(isError || episodePage.failedPageNumber > 0) && Failure && (
+					<Failure
+						onRetry={
+							episodePage.failedPageNumber
+								? () => void episodePage.openEpisodePage(episodePage.failedPageNumber)
+								: () => void onReload()
+						}
+					/>
+				)}
+				{!isEpisodePageLoading && !isError && !rows.length && Empty && <Empty />}
+				<List label={`Season ${shownSeason} episodes`} isLoading={isEpisodePageLoading}>
 					{rows.map(({ row: episode, className }) => (
 						<Row
 							key={episode.id}
@@ -143,7 +153,7 @@ export function PodcastEpisodesCard({
 					label={`Season ${shownSeason} episode pages`}
 					pageNumber={pageNumber}
 					pageCount={pageCount}
-					onOpenPage={(number) => setOpenedPage({ season: shownSeason, number })}
+					onOpenPage={episodePage.openEpisodePage}
 				/>
 			)}
 			{episodesToRemove.map((episode) => (
@@ -153,6 +163,7 @@ export function PodcastEpisodesCard({
 					onClose={() => setEpisodesToRemove((current) => current.filter((row) => row.id !== episode.id))}
 					onPodcastEpisodeRemoved={async () => {
 						// reconcile the parent payload before reloading an older season
+						episodePage.resetEpisodePage()
 						await onRemoved()
 						await onReload()
 					}}
@@ -207,3 +218,99 @@ const toPageRows: RenderEpisodeRows = (episodes, { pageNumber, pageSize }) =>
 	episodes
 		.slice((pageNumber - 1) * pageSize, pageNumber * pageSize)
 		.map((row, index) => ({ row, className: index ? "border-t border-dashed border-separator-strong" : "" }))
+
+// keep the current episode page on failure and ignore superseded requests
+function usePodcastEpisodePage(
+	topicId: string,
+	season: number | undefined,
+	firstPageEpisodes: PodcastEpisode[],
+	initialEpisodeCount: number,
+) {
+	const latestRequestId = useRef(0)
+	type PodcastEpisodePageState = {
+		firstPageEpisodes: PodcastEpisode[]
+		initialEpisodeCount: number
+		season: number | undefined
+		topicId: string
+		pageNumber: number
+		episodes: PodcastEpisode[]
+		totalCount: number
+		isPending: boolean
+		failedPageNumber: number
+	}
+	const [loadedEpisodePage, setLoadedEpisodePage] = useState<PodcastEpisodePageState>()
+	const initialEpisodePage = {
+		firstPageEpisodes,
+		initialEpisodeCount,
+		season,
+		topicId,
+		pageNumber: 1,
+		episodes: firstPageEpisodes,
+		totalCount: initialEpisodeCount,
+		isPending: false,
+		failedPageNumber: 0,
+	}
+	const episodePage =
+		loadedEpisodePage?.firstPageEpisodes === firstPageEpisodes &&
+		loadedEpisodePage.initialEpisodeCount === initialEpisodeCount &&
+		loadedEpisodePage.season === season &&
+		loadedEpisodePage.topicId === topicId
+			? loadedEpisodePage
+			: initialEpisodePage
+	function resetEpisodePage(): void {
+		latestRequestId.current++
+		setLoadedEpisodePage(undefined)
+	}
+	async function openEpisodePage(pageNumber: number): Promise<void> {
+		const requestId = ++latestRequestId.current
+		if (pageNumber === 1 || season === undefined || initialEpisodeCount <= firstPageEpisodes.length) {
+			setLoadedEpisodePage({ ...initialEpisodePage, pageNumber })
+			return
+		}
+		// only the latest request can finish loading or report a failure
+		setLoadedEpisodePage({ ...episodePage, isPending: true, failedPageNumber: 0 })
+		try {
+			const episodePageResult = await readPodcastEpisodePage(topicId, season, pageNumber, initialEpisodeCount)
+			if (requestId === latestRequestId.current) {
+				setLoadedEpisodePage({ ...initialEpisodePage, ...episodePageResult })
+			}
+		} catch (error) {
+			if (requestId !== latestRequestId.current) {
+				return
+			}
+			console.error("Podcast episode page read failed", error)
+			setLoadedEpisodePage({ ...episodePage, isPending: false, failedPageNumber: pageNumber })
+		}
+	}
+	return {
+		...episodePage,
+		openEpisodePage,
+		resetEpisodePage,
+		localPageNumber: episodePage.episodes === firstPageEpisodes ? episodePage.pageNumber : 1,
+	}
+}
+
+// refresh the first page and its count if a deletion emptied the requested page
+async function readPodcastEpisodePage(
+	topicId: string,
+	season: number,
+	pageNumber: number,
+	initialEpisodeCount: number,
+) {
+	const readPage = (pageIndex: number) =>
+		fetchSeasonPodcastEpisodes({ topicId, season, page: pageIndex, shouldThrowOnError: true })
+	const requestedEpisodePage = await readPage(pageNumber - 1)
+	if (requestedEpisodePage.podcastEpisodes.length) {
+		return {
+			pageNumber,
+			episodes: requestedEpisodePage.podcastEpisodes,
+			totalCount: requestedEpisodePage.totalCount ?? initialEpisodeCount,
+		}
+	}
+	const firstEpisodePage = await readPage(0)
+	return {
+		pageNumber: 1,
+		episodes: firstEpisodePage.podcastEpisodes,
+		totalCount: firstEpisodePage.totalCount ?? firstEpisodePage.podcastEpisodes.length,
+	}
+}

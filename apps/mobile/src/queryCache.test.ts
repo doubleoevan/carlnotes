@@ -196,6 +196,16 @@ test("denied Topic access removes every retained copy and cancels an older feed 
 	const cache = createQueryCache({ storage, userId: "alice", buster: "build-1" })
 	const allowed = toTestTopicFeed({ id: "allowed" })
 	const feed = toTestTopicFeedResponse([toTestTopicFeed(), allowed])
+	const choices = ["topic-1", "allowed", "b", "c", "d", "e"].map((id) => ({ id, name: id }))
+	const lastFeedKey = ["topic-feed", "alice", { yours: 1 }]
+	cache.client.setQueryData(lastFeedKey, {
+		...feed,
+		sections: feed.sections.map((section) => ({
+			...section,
+			position: { page: 1, totalCount: 6 },
+			topicChoices: choices,
+		})),
+	})
 	cache.client.setQueryData(["topic-feed", "alice"], feed)
 	cache.client.setQueryData(["topic-feed", "bob"], feed)
 	cache.client.setQueryData(["site-search", "alice", "coffee"], {
@@ -224,6 +234,9 @@ test("denied Topic access removes every retained copy and cancels an older feed 
 
 	// neither a late response nor persistence can expose the denied Topic again
 	expect(cache.client.getQueryData(["topic-feed", "alice"])).toEqual(toTestTopicFeedResponse([allowed]))
+	const lastFeedPage = cache.client.getQueryData<typeof feed>(lastFeedKey)
+	expect(lastFeedPage?.sections[0]?.position).toEqual({ page: 1, totalCount: 5 })
+	expect(lastFeedPage?.sections[0]?.topicChoices).toEqual(choices.slice(1))
 	expect(cache.client.getQueryData(["topic-feed", "bob"])).toEqual(feed)
 	expect(cache.client.getQueryData(["site-search", "alice", "coffee"])).toMatchObject({
 		pages: [{ rows: [{ kind: "team", id: "team-1" }] }],

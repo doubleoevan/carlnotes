@@ -1,5 +1,6 @@
 // closing a user account, whether an admin does it from the console or the user does it from their own account page
 
+import { toChunks } from "@carlnotes/contracts/arrays"
 import { inviteAccessPayload, notificationsEmailPayload } from "@carlnotes/contracts/payloads"
 import { db } from "@carlnotes/db"
 import { deleteDashboardSnapshotRows, toPersonalDashboardSubjects } from "@carlnotes/db/dashboardSnapshotRows"
@@ -12,6 +13,7 @@ import { deleteUncheckedImage } from "@carlnotes/db/uncheckedImages"
 import { deleteLiteLLMKey } from "@carlnotes/models/litellmProxy"
 import { rebuildPlatformDashboard, rebuildTopicDashboards } from "@carlnotes/pipeline/dashboardRebuild"
 import { trackEvent } from "@carlnotes/server/analytics"
+import { purgeEdgeCacheTagAfterDeletion } from "@carlnotes/server/edgePurge"
 import { reportError } from "@carlnotes/server/monitoring"
 import { zValidator } from "@hono/zod-validator"
 import { and, asc, count, eq, inArray, ne, sql } from "drizzle-orm"
@@ -124,17 +126,8 @@ export async function deleteUser(
 
 	// each owned topic goes through the topic delete
 	const ownedTopics = await db.select({ id: topics.id }).from(topics).where(eq(topics.ownerId, targetUserId))
-	for (let offset = 0; offset < ownedTopics.length; offset += 4) {
-		// Finish all committed cleanups before account deletion, even if a later topic failed.
-		const batch: DeletedTopicCleanup[] = []
-		try {
-			for (const topic of ownedTopics.slice(offset, offset + 4)) {
-				await deleteTopic(actingUserId, topic.id, analyticsProperties, batch)
-			}
-		} finally {
-			await finishTopicDeletions(batch)
-		}
-	}
+	await deleteOwnedTopics(ownedTopics, actingUserId, analyticsProperties)
+
 	// sign out again any session cached while the account was closing.
 	// the steps above cannot run twice, so a failed sign-out is reported and the close goes on
 	const isUserSessionsRevokedAgain = await revokeUserSessions(targetUserId)
@@ -269,15 +262,49 @@ export const usersRoute = new Hono<AppEnv>()
 		return context.json({ ok: true })
 	})
 
-// Run every committed cleanup even if a later topic could not be deleted.
-async function finishTopicDeletions(batch: DeletedTopicCleanup[]): Promise<void> {
-	if (!batch.length) {
-		return
+// Keep featured-order updates serial. Release the cache work and its snapshots four topics at a time.
+async function deleteOwnedTopics(
+	ownedTopics: { id: string }[],
+	actingUserId: string,
+	analyticsProperties: AnalyticsProperties,
+): Promise<void> {
+	const failures: unknown[] = []
+	const tags = new Set<string>()
+	const subjects = new Map<string, DeletedTopicCleanup["topic"]>()
+	async function attempt(action: () => Promise<unknown>): Promise<void> {
+		try {
+			await action()
+		} catch (error) {
+			failures.push(error)
+		}
 	}
-	const results = await Promise.allSettled(batch.map((item) => item.cleanup()))
-	await rebuildTopicDashboards(...batch.map((item) => item.topic))
-	const failure = results.find((result) => result.status === "rejected")
-	if (failure) {
-		throw failure.reason
+	for (const group of toChunks(ownedTopics, 4)) {
+		const batch: DeletedTopicCleanup[] = []
+		try {
+			for (const topic of group) {
+				await deleteTopic(actingUserId, topic.id, analyticsProperties, batch)
+			}
+		} catch (error) {
+			failures.push(error)
+		}
+		// Finish every committed deletion before propagating failures.
+		for (const entry of batch) {
+			const { ownerId, teamId } = entry.topic
+			subjects.set(JSON.stringify([ownerId, teamId]), entry.topic)
+		}
+		await Promise.all(batch.map((entry) => attempt(() => entry.cleanup(tags))))
+		await attempt(() => deleteStoredObjects(batch.flatMap((entry) => entry.objectKeys)))
+		if (failures.length) {
+			break
+		}
+	}
+	for (const group of toChunks([...tags], 100)) {
+		await attempt(() => purgeEdgeCacheTagAfterDeletion(...group))
+	}
+	if (subjects.size) {
+		await attempt(() => rebuildTopicDashboards(...subjects.values()))
+	}
+	if (failures.length) {
+		throw failures.length === 1 ? failures[0] : new AggregateError(failures, "Account topic deletion failed")
 	}
 }

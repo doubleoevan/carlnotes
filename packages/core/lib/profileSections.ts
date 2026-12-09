@@ -129,7 +129,10 @@ function toPodcastEpisodeCardRankItems(
 }
 
 // the profile fields that hold every Topic Post card and how many of the first are featured
-type ProfileTopicPostCards = Pick<ProfileResponse, "profileTopicPosts" | "pinnedTopicPostCount">
+type ProfileTopicPostCards = Pick<
+	ProfileResponse,
+	"profileTopicPosts" | "pinnedTopicPostCount" | "profileTopicPostRankChoices"
+>
 
 /**
  * Returns the rows of the rank dialog for a profile's Topic Posts: the featured ones, which lead the cards, and every
@@ -137,11 +140,14 @@ type ProfileTopicPostCards = Pick<ProfileResponse, "profileTopicPosts" | "pinned
  */
 export function toProfileTopicPostRankItems({
 	profileTopicPosts,
+	profileTopicPostRankChoices = profileTopicPosts,
 	pinnedTopicPostCount,
 }: ProfileTopicPostCards): ProfileRankItems {
 	return {
-		featuredItems: profileTopicPosts.slice(0, pinnedTopicPostCount).map(toTopicPostRankedItem),
-		candidateItems: profileTopicPosts.filter((topicPost) => topicPost.isTopicPublic).map(toTopicPostRankedItem),
+		featuredItems: profileTopicPostRankChoices.slice(0, pinnedTopicPostCount).map(toTopicPostRankedItem),
+		candidateItems: profileTopicPostRankChoices
+			.filter((topicPost) => topicPost.isTopicPublic)
+			.map(toTopicPostRankedItem),
 	}
 }
 
@@ -154,7 +160,7 @@ export function toProfileTopicPostCardPages(
 	audience: ProfileAudience | undefined,
 ): ServerCardPages<TopicPostCard> | undefined {
 	const { userId, profileTopicPosts, profileTopicPostsPage } = profile
-	if (!profileTopicPostsPage) {
+	if (!profileTopicPostsPage || profileTopicPostsPage.totalCount === profileTopicPosts.length) {
 		return undefined
 	}
 	return {

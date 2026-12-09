@@ -2,6 +2,8 @@
 // keys them by client function
 
 import type { ApiRouteContract } from "./apiRouteContracts"
+import { cardsPageQuery } from "./cardPages"
+import { podcastEpisodeCard } from "./home"
 import { podcastEpisodeListenPayload, ratingPayload } from "./payloads"
 import {
 	nextUnplayedPodcastEpisodeResponse,
@@ -69,6 +71,13 @@ export const podcastRouteContracts: Record<string, ApiRouteContract> = {
 		params: idParam,
 		query: seasonPodcastEpisodesQuery,
 		response: seasonPodcastEpisodes,
+	},
+	"podcastEpisodeClient.fetchTopicVideoCards": {
+		method: "GET",
+		path: "/api/topics/:id/films",
+		params: idParam,
+		query: cardsPageQuery,
+		response: podcastEpisodeCard.array(),
 	},
 	"podcastEpisodeClient.fetchTopicPodcastEpisodeVideo": {
 		method: "GET",

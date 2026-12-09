@@ -5,8 +5,9 @@ import { db } from "@carlnotes/db"
 import { deletePodcastFeedCache } from "@carlnotes/db/podcastFeedCache"
 import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import { deleteStoredObjects, listStoredObjectKeys } from "@carlnotes/db/store"
+import { runWithConcurrency } from "@carlnotes/server/concurrency"
 import { toPodcastCoverObjectKeyPrefix } from "@carlnotes/server/podcastCoverPaths"
-import { and, eq, isNull } from "drizzle-orm"
+import { and, eq, gt, isNull } from "drizzle-orm"
 
 /**
  * Deletes a topic's cached podcast feeds and the stored covers drawn over its image: the show cover and the covers of
@@ -16,21 +17,38 @@ export async function forgetTopicCovers(topicId: string): Promise<void> {
 	// the feeds first, so no podcast app reads a cover url the next render will not serve
 	await deletePodcastFeedCache(topicId)
 
-	// the show cover, and each episode cover drawn over the topic's image
-	const episodeRows = await db
-		.select({ id: podcastEpisodes.id })
-		.from(podcastEpisodes)
-		.where(
-			and(
-				eq(podcastEpisodes.topicId, topicId),
-				eq(podcastEpisodes.status, "published"),
-				isNull(podcastEpisodes.imageHash),
-			),
-		)
-	const coverKeyPrefixes = [
-		toPodcastCoverObjectKeyPrefix("show", topicId),
-		...episodeRows.map((episodeRow) => toPodcastCoverObjectKeyPrefix("episode", episodeRow.id)),
-	]
-	const coverKeys = (await Promise.all(coverKeyPrefixes.map(listStoredObjectKeys))).flat()
+	// Page the ids without keeping a transaction open during storage requests. A failed listing must precede all deletes.
+	const pageSize = 100
+	const coverKeys: string[] = []
+	let after: string | undefined
+	while (true) {
+		const rows: { id: string }[] = await db
+			.select({ id: podcastEpisodes.id })
+			.from(podcastEpisodes)
+			.where(
+				and(
+					eq(podcastEpisodes.topicId, topicId),
+					eq(podcastEpisodes.status, "published"),
+					isNull(podcastEpisodes.imageHash),
+					after ? gt(podcastEpisodes.id, after) : undefined,
+				),
+			)
+			.orderBy(podcastEpisodes.id)
+			.limit(pageSize)
+		const coverKeyPrefixes = rows.map((row) => toPodcastCoverObjectKeyPrefix("episode", row.id))
+		if (!after) {
+			coverKeyPrefixes.unshift(toPodcastCoverObjectKeyPrefix("show", topicId))
+		}
+		const coverKeysByPrefix = await runWithConcurrency(coverKeyPrefixes, 8, (prefix) => listStoredObjectKeys(prefix))
+		for (const keys of coverKeysByPrefix) {
+			for (const key of keys) {
+				coverKeys.push(key)
+			}
+		}
+		if (rows.length < pageSize) {
+			break
+		}
+		after = rows.at(-1)?.id
+	}
 	await deleteStoredObjects(coverKeys)
 }

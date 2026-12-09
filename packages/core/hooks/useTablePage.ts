@@ -1,0 +1,60 @@
+import { TABLE_PAGE_SIZE, type TableQuery } from "@carlnotes/contracts/pagination"
+import { createContext, useState } from "react"
+import type { PaginationState } from "./usePagination"
+import type { RowSort } from "./useRowSort"
+
+export type TablePage = {
+	pagination: PaginationState
+	sort: RowSort
+	visibilityCounts?: Record<"private" | "public" | "team", number>
+	acceptedCount?: number
+}
+export const TablePageContext = createContext<TablePage | null>(null)
+
+/**
+ * Keeps sorting and pagination together and starts each new order on its first page.
+ */
+export function useTablePage(size: number = TABLE_PAGE_SIZE, initialSort?: string) {
+	const [query, setQuery] = useState<TableQuery>({
+		page: 0,
+		pageSize: size,
+		sortKey: initialSort,
+		descending: initialSort ? "1" : undefined,
+	})
+	function controls(rowCount: number, displayedQuery = query): TablePage {
+		// after a failed read, navigate from the last page the table actually displayed
+		const { page: pageIndex = 0, pageSize = size, sortKey, descending } = displayedQuery
+		const toNavigationQuery = (previousQuery: TableQuery) => (displayedQuery === query ? previousQuery : displayedQuery)
+		const pageCount = Math.max(1, Math.ceil(rowCount / pageSize))
+		return {
+			pagination: {
+				page: Math.min(pageIndex, pageCount - 1),
+				pageCount,
+				pageSize,
+				rowCount,
+				setPage: (pageIndex) => setQuery((previousQuery) => ({ ...toNavigationQuery(previousQuery), page: pageIndex })),
+				setPageSize: (pageSize) =>
+					setQuery((previousQuery) => ({
+						...toNavigationQuery(previousQuery),
+						pageSize,
+						page: Math.min(toNavigationQuery(previousQuery).page ?? 0, Math.max(0, Math.ceil(rowCount / pageSize) - 1)),
+					})),
+			},
+			sort: {
+				sortKey: sortKey ?? null,
+				isDescending: !!descending,
+				toggleSort: (key) =>
+					setQuery((previousQuery) => ({
+						...toNavigationQuery(previousQuery),
+						page: 0,
+						sortKey: key,
+						descending:
+							toNavigationQuery(previousQuery).sortKey === key && !toNavigationQuery(previousQuery).descending
+								? "1"
+								: undefined,
+					})),
+			},
+		}
+	}
+	return { query, controls, setQuery }
+}

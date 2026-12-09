@@ -12,7 +12,7 @@ export async function loadAdminTopicSubscribers(
 	topicId: string,
 	{
 		page,
-		pageSize,
+		pageSize = 100,
 		sortKey,
 		isDescending,
 	}: { page: number; pageSize?: number; sortKey?: string; isDescending?: boolean },
@@ -76,7 +76,7 @@ export async function loadAdminTopicSubscribers(
 		.leftJoin(sentEmails, eq(sentEmails.recipientUserId, users.id))
 		.where(and(eq(subscriptions.topicId, topicId), isActiveNonOwnerTopicSubscription))
 		.orderBy(...(order ? [order] : []), desc(subscriptions.createdAt), users.id)
-	const topicSubscriberRows = await subscriberQuery.limit(pageSize ?? 2147483647).offset(page * (pageSize ?? 0))
+	const topicSubscriberRows = await subscriberQuery.limit(pageSize).offset(page * pageSize)
 
 	// each subscriber with their avatar's version in place of its storage key, 0 for one the topic never emailed, and
 	// their dates as iso strings

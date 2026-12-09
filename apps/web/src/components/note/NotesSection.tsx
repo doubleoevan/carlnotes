@@ -1,3 +1,4 @@
+import { TablePageContext, useTablePage } from "@carlnotes/core/hooks/useTablePage"
 // the Tasting Notes section: the header row with its Add note call to action, the note table,
 // the empty state, and the dialog notes open in. the default render is the table alone
 
@@ -46,7 +47,7 @@ export function NotesSection({
 	onNoteCountChange?: (noteCount: number | null) => void
 }) {
 	// the page's notes payload, null before it loads or when the page is not visible
-	const [notes, setNotes] = useState<NotesResponse | null>(null)
+	const [notesSnapshot, setNotesSnapshot] = useState<{ notesReaderKey: string; notes: NotesResponse | null }>()
 
 	// a visitor is sent to the sign-up page instead of the create modal, and returns to this page once signed up
 	const { data: session } = authClient().useSession()
@@ -57,19 +58,34 @@ export function NotesSection({
 	const [openDialog, setOpenDialog] = useState<Note | "create" | null>(null)
 
 	// one fetch per page, repeated after any note change. a slow response never overwrites a newer one
+	const { query: table, controls } = useTablePage(undefined, "updated")
+	const notesReaderKey = JSON.stringify([session?.user.id, pageType, pageId])
+	const notes = notesSnapshot?.notesReaderKey === notesReaderKey ? notesSnapshot.notes : null
 	const reloadTokenRef = useRef(0)
 	const reloadNotes = useCallback(() => {
 		const token = ++reloadTokenRef.current
-		void fetchNotes({ pageType, pageId }).then((payload) => {
-			if (token === reloadTokenRef.current) {
-				setNotes(payload)
-			}
-		})
-	}, [pageType, pageId])
-	useEffect(reloadNotes, [reloadNotes])
+		void fetchNotes({ pageType, pageId }, { table })
+			.then((payload) => {
+				if (token === reloadTokenRef.current) {
+					setNotesSnapshot({ notesReaderKey, notes: payload })
+				}
+			})
+			.catch((error) => {
+				if (token === reloadTokenRef.current) {
+					console.error("Notes read failed", error)
+				}
+			})
+	}, [pageType, pageId, table, notesReaderKey])
+	// A different reader must never see another account's notes during a reload.
+	useEffect(() => {
+		reloadNotes()
+		return () => {
+			reloadTokenRef.current++
+		}
+	}, [reloadNotes])
 
 	// report how many notes the section lists
-	const noteCount = notes ? notes.notes.length : null
+	const noteCount = notes ? (notes.totalCount ?? notes.notes.length) : null
 	useEffect(() => {
 		onNoteCountChange?.(noteCount)
 	}, [noteCount, onNoteCountChange])
@@ -106,14 +122,22 @@ export function NotesSection({
 			}
 		>
 			{/* the note table, or the invitation or the muted line of an empty section */}
-			<NotesList
-				notesResponse={notes}
-				pageType={pageType}
-				emptyText={emptyText}
-				signUpHref={isSignedOut ? signUpHref : null}
-				onOpenNote={setOpenDialog}
-				onCreate={() => setOpenDialog("create")}
-			/>
+			<TablePageContext.Provider
+				value={
+					notes.totalCount === undefined
+						? null
+						: { ...controls(notes.totalCount), visibilityCounts: notes.visibilityCounts }
+				}
+			>
+				<NotesList
+					notesResponse={notes}
+					pageType={pageType}
+					emptyText={emptyText}
+					signUpHref={isSignedOut ? signUpHref : null}
+					onOpenNote={setOpenDialog}
+					onCreate={() => setOpenDialog("create")}
+				/>
+			</TablePageContext.Provider>
 		</NotesSectionItem>
 	)
 	return (

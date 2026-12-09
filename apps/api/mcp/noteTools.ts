@@ -83,7 +83,7 @@ export function registerNoteTools({ mcpServer, toolCaller, routeTopicId, clientA
 
 			// the notes on the page the call names
 			const { page } = notePageCall
-			const notesResponse = await loadNotesPayload(userId, page)
+			const notesResponse = await loadNotesPayload(userId, page, { shouldLoadAllNotesForMcpView: true })
 			if (!notesResponse) {
 				return toTextResult(NOTE_PAGE_MISSING_TEXT, true)
 			}

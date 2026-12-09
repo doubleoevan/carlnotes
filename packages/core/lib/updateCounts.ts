@@ -1,7 +1,9 @@
 // the update count: one number summing unread chat mentions, unseen Comment Mentions, note changes, topic invitations,
 // and an admin's open reports, the labels a screen reader hears, and the groups a tooltip or a long-press sheet lists
 // in that order
+
 import type { ChatMention } from "@carlnotes/contracts/chat"
+import { toChatMentionCount } from "@carlnotes/contracts/chat"
 import type { UnseenCommentMention } from "@carlnotes/contracts/commentMentions"
 import type { TopicInviteBadge } from "@carlnotes/contracts/invites"
 import { type NoteBadge, toNoteCount } from "@carlnotes/contracts/notes"
@@ -17,7 +19,7 @@ type UpdateLinePart = { key: string; text: string; isLabel: boolean }
 // one line of a group, keyed by the thing it names
 export type UpdateLine = { key: string; parts: UpdateLinePart[] }
 // one waiting group: its heading and its lines
-export type UpdateSection = { heading: string; lines: UpdateLine[] }
+export type UpdateSection = { heading: string; lines: UpdateLine[]; totalLineCount?: number }
 
 // the groups a badge sums. only an admin has open reports, and a badge with no thread counts no Comment Mention
 export type UpdateBadges = {
@@ -39,7 +41,13 @@ export function toUpdateCount({
 	invites,
 	openReportCount = 0,
 }: UpdateBadges): number {
-	return chatMentions.length + commentMentions.length + toNoteCount(noteBadges) + invites.length + openReportCount
+	return (
+		toChatMentionCount(chatMentions) +
+		commentMentions.length +
+		toNoteCount(noteBadges) +
+		invites.length +
+		openReportCount
+	)
 }
 
 /**
@@ -91,7 +99,11 @@ export function toUpdateSections({
 	openReportCount = 0,
 }: UpdateBadges): UpdateSection[] {
 	const sections = [
-		chatMentions.length > 0 && { heading: toChatLabel(chatMentions), lines: toChatMentionLines(chatMentions) },
+		chatMentions.length > 0 && {
+			heading: toChatLabel(chatMentions),
+			lines: toChatMentionLines(chatMentions),
+			totalLineCount: toChatMentionCount(chatMentions),
+		},
 		commentMentions.length > 0 && {
 			heading: toCommentMentionLabel(commentMentions.length),
 			lines: toCommentMentionLines(commentMentions),
@@ -109,8 +121,9 @@ export function toUpdateSections({
 export function toListedLines<Line>(
 	lines: Line[],
 	listedLineCount = LISTED_UPDATE_LINE_COUNT,
+	totalLineCount = lines.length,
 ): { listedLines: Line[]; moreLinesLabel: string | null } {
-	const hiddenLineCount = lines.length - listedLineCount
+	const hiddenLineCount = totalLineCount - Math.min(lines.length, listedLineCount)
 	return {
 		listedLines: lines.slice(0, listedLineCount),
 		moreLinesLabel: hiddenLineCount > 0 ? `and ${hiddenLineCount} more` : null,
@@ -167,7 +180,8 @@ function toNoteLines(noteBadges: NoteBadge[]): UpdateLine[] {
 
 // the chat and note groups' headings
 function toChatLabel(chatMentions: ChatMention[]): string {
-	return chatMentions.length === 1 ? "1 chat for you" : `${chatMentions.length} chats for you`
+	const count = toChatMentionCount(chatMentions)
+	return count === 1 ? "1 chat for you" : `${count} chats for you`
 }
 function toNoteLabel(noteCount: number): string {
 	return noteCount === 1 ? "1 unread note change" : `${noteCount} unread note changes`

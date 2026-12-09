@@ -1,11 +1,13 @@
 // the note payloads: a page's note list, one visible note shaped for the api, one opened note with its body and
 // version, and a note created on a page
 import type { Note, NoteResponse, NotesResponse } from "@carlnotes/contracts/notes"
-import { db } from "@carlnotes/db"
+import { type TableQuery, toSortedRows } from "@carlnotes/contracts/pagination"
+import { type DbHandle, db } from "@carlnotes/db"
 import { toUnreportedFilter } from "@carlnotes/db/contentFilters"
 import { notes } from "@carlnotes/db/schema/notes"
 import { users } from "@carlnotes/db/schema/users"
-import { and, eq, ne, or } from "drizzle-orm"
+import { and, asc, count, desc, eq, inArray, or, type SQL, sql } from "drizzle-orm"
+import { parseJsonCursor, timedRowCursor, toCursorTimestamp, toJsonCursor } from "../cursors"
 import { loadUsername } from "../usernames"
 import {
 	canDeleteNote,
@@ -88,39 +90,145 @@ export function toNote(
 	}
 }
 
+export const NOTES_PAGE_SIZE = 50
+
+// Apply the same page access to counts and returned rows.
+function noteFilters(page: NotePage, userId: string | null, pageAccess: PageAccess) {
+	const pageFilter = page.kind === "topic" ? eq(notes.topicId, page.topic.id) : eq(notes.teamId, page.team.id)
+	const visibilityFilter = pageAccess.isAdmin
+		? undefined
+		: or(
+				eq(notes.visibility, "public"),
+				pageAccess.isHoldingTeamMember ? eq(notes.visibility, "team") : undefined,
+				userId ? and(eq(notes.visibility, "private"), eq(notes.ownerUserId, userId)) : undefined,
+			)
+	return { pageFilter, visibilityFilter }
+}
+
+// Count and sort lightweight keys before joining this page's authors.
+async function readNoteIndex(
+	handle: DbHandle,
+	filter: SQL | undefined,
+	pageSize: number,
+	{ page: pageIndex = 0, sortKey, descending }: TableQuery,
+) {
+	const visibilityCounts = { private: 0, team: 0, public: 0 }
+	// Date and visibility use database windows. Names need the shared locale comparator.
+	if (sortKey !== "name") {
+		const counts = await handle
+			.select({ visibility: notes.visibility, value: count() })
+			.from(notes)
+			.where(filter)
+			.groupBy(notes.visibility)
+		for (const row of counts) {
+			visibilityCounts[row.visibility] = row.value
+		}
+		const totalCount = counts.reduce((total, row) => total + row.value, 0)
+		const direction = !sortKey || descending ? desc : asc
+		const column =
+			sortKey === "visibility"
+				? sql`case ${notes.visibility} when 'private' then 0 when 'public' then 1 else 2 end`
+				: sql`date_trunc('milliseconds', ${notes.updatedAt})`
+		return {
+			visibilityCounts,
+			totalCount,
+			order: direction(column),
+			start: toPageOffset(totalCount),
+			orderedNoteIds: undefined,
+		}
+	}
+
+	// Stable ties follow the original newest-first order.
+	const index = await handle
+		.select({ id: notes.id, visibility: notes.visibility, name: notes.name })
+		.from(notes)
+		.where(filter)
+		.orderBy(desc(notes.updatedAt), desc(notes.id))
+	for (const row of index) {
+		visibilityCounts[row.visibility]++
+	}
+	const sortedNoteRows = toSortedRows({ rows: index, valueOfRow: (row) => row.name, isDescending: !!descending })
+	const start = toPageOffset(index.length)
+	const orderedNoteIds = sortedNoteRows.slice(start, start + pageSize).map((row) => row.id)
+	return { orderedNoteIds, totalCount: index.length, visibilityCounts, start: 0, order: undefined }
+
+	function toPageOffset(total: number): number {
+		return Math.min(pageIndex, Math.max(0, Math.ceil(total / pageSize) - 1)) * pageSize
+	}
+}
+
 /**
  * Loads the notes payload for a page, the visible notes newest first, or null if the user may not see the page.
  */
-export async function loadNotesPayload(userId: string | null, page: NotePage): Promise<NotesResponse | null> {
+export async function loadNotesPayload(
+	userId: string | null,
+	page: NotePage,
+	options: TableQuery & { cursor?: string; shouldLoadAllNotesForMcpView?: boolean; noteId?: string } = {},
+): Promise<NotesResponse | null> {
 	// no visible page means no note at all, though an admin still reads one they could not otherwise open
 	const pageAccess = await loadPageAccess(userId, page)
 	if (!pageAccess.canSeePage && !pageAccess.isAdmin) {
 		return null
 	}
 
-	// the page's rows without their bodies. private rows narrow to the user's own in sql, the visibility rules finish
-	// in code
-	const pageFilter = page.kind === "topic" ? eq(notes.topicId, page.topic.id) : eq(notes.teamId, page.team.id)
-	const privateFilter = pageAccess.isAdmin
-		? undefined
-		: or(ne(notes.visibility, "private"), eq(notes.ownerUserId, userId ?? ""))
+	// apply every visibility rule before the limit
+	const { pageFilter, visibilityFilter } = noteFilters(page, userId, pageAccess)
+	const { cursor, shouldLoadAllNotesForMcpView, pageSize, noteId } = options
+	const before = cursor ? parseJsonCursor(timedRowCursor, cursor) : null
+	const beforeCursorFilter = before
+		? sql`(${notes.updatedAt},${notes.id}) < (${before.at}::timestamptz,${before.id})`
+		: undefined
 	// a signed-in user's list leaves out the notes they reported
 	const reportFilter = userId ? toUnreportedFilter(userId, "note", notes.id) : undefined
-	const noteRows = await db
-		.select({ ...noteListColumns, ownerUsername: users.username })
-		.from(notes)
-		.leftJoin(users, eq(users.id, notes.ownerUserId))
-		.where(and(pageFilter, privateFilter, reportFilter))
-	const visibleNotes = noteRows.filter((noteRow) => canSeeNote(userId, noteRow, pageAccess))
-
-	// newest first
-	const sortedNotes = visibleNotes.sort(
-		(firstNote, secondNote) => secondNote.updatedAt.getTime() - firstNote.updatedAt.getTime(),
+	const filter = and(
+		pageFilter,
+		visibilityFilter,
+		reportFilter,
+		beforeCursorFilter,
+		noteId ? eq(notes.id, noteId) : undefined,
 	)
+	// read the counts and visible notes from the same snapshot
+	const loadRows = async (handle: DbHandle) => {
+		const table = pageSize ? await readNoteIndex(handle, filter, pageSize, options) : undefined
+		const orderedNoteIds = table?.orderedNoteIds
+		const query = handle
+			.select({
+				...noteListColumns,
+				ownerUsername: users.username,
+				at: toCursorTimestamp(notes.updatedAt),
+			})
+			.from(notes)
+			.leftJoin(users, eq(users.id, notes.ownerUserId))
+			.where(and(filter, orderedNoteIds ? inArray(notes.id, orderedNoteIds) : undefined))
+			.orderBy(...(table?.order ? [table.order] : []), desc(notes.updatedAt), desc(notes.id))
+		// load every visible note summary for local paging in the MCP view
+		const noteRows = await (shouldLoadAllNotesForMcpView
+			? query
+			: query.limit(pageSize ?? NOTES_PAGE_SIZE + 1).offset(table?.start ?? 0))
+
+		return { table, orderedNoteIds, noteRows }
+	}
+	const { table, orderedNoteIds, noteRows } = pageSize
+		? await db.transaction(loadRows, { isolationLevel: "repeatable read", accessMode: "read only" })
+		: await loadRows(db)
+	// retain database timestamp precision when two edits share a millisecond
+	const visibleNotes = (shouldLoadAllNotesForMcpView ? noteRows : noteRows.slice(0, NOTES_PAGE_SIZE)).filter((row) =>
+		canSeeNote(userId, row, pageAccess),
+	)
+	if (orderedNoteIds) {
+		const order = new Map(orderedNoteIds.map((id, i) => [id, i]))
+		visibleNotes.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0))
+	}
+	const last = visibleNotes.at(-1)
 	return {
+		...(table ? { totalCount: table.totalCount, visibilityCounts: table.visibilityCounts } : {}),
+		nextCursor:
+			!shouldLoadAllNotesForMcpView && noteRows.length > NOTES_PAGE_SIZE && last
+				? toJsonCursor({ at: last.at, id: last.id })
+				: undefined,
 		pageName: page.kind === "topic" ? page.topic.name : page.team.name,
 		creatableVisibilities: creatableNoteVisibilities(userId, pageAccess),
-		notes: sortedNotes.map((noteRow) => toNote(noteRow, userId, pageAccess, noteRow.ownerUsername)),
+		notes: visibleNotes.map((noteRow) => toNote(noteRow, userId, pageAccess, noteRow.ownerUsername)),
 	}
 }
 

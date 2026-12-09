@@ -68,6 +68,7 @@ capability the app will never need, with the reason, or `deferred` for one an ac
 | `billingClient.fetchAdminInspectionContext` | web-only | Admin stays on the web |
 | `billingClient.fetchAdminInspections` | web-only | Admin stays on the web |
 | `billingClient.fetchAdminInspectionCalls` | web-only | Admin stays on the web |
+| `billingClient.fetchAdminRolePickerUsers` | web-only | Admin stays on the web |
 | `billingClient.fetchAdminConsole` | web-only | Admin stays on the web, opened from the menu as an explicit web handoff |
 | `billingClient.fetchAdminTeamMembers` | web-only | Admin stays on the web |
 | `billingClient.fetchAdminTeamTopics` | web-only | Admin stays on the web |

@@ -156,6 +156,7 @@ export function toEditableTopicFields(topicPage: TopicResponse): EditableTopicFi
 		maxTopicFindings: topicPage.maxTopicFindings,
 		podcast: topicPage.podcast,
 		sources: topicPage.sources.map(({ id, sourceKind, summary }) => ({ id, sourceKind, summary })),
+		inviteEmails: topicPage.inviteEmails,
 		invites: topicPage.invites.map(({ email }) => ({ email })),
 	}
 }

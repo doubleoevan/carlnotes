@@ -1,5 +1,7 @@
 // the chat room switcher, a row under the title that opens the chat room list
+
 import type { ChatMention, ChatRoom } from "@carlnotes/contracts/chat"
+import { toChatMentionCount } from "@carlnotes/contracts/chat"
 import type { TeamIdentity } from "@carlnotes/contracts/teamIdentity"
 import { NEW_TOPIC_CHAT_COPY, toPrivateChatLabel } from "@carlnotes/core/lib/chatCopy"
 import { useAllChatMentions } from "@carlnotes/core/stores/chatRoomStore"
@@ -132,7 +134,7 @@ export function ChatOptionsMenu({
 							{currentChatName ?? "Select a chat"}
 						</span>
 						{chatMentions.length > 0 && (
-							<CountBadge count={chatMentions.length} className="h-5 min-w-5 shrink-0 text-xs" />
+							<CountBadge count={toChatMentionCount(chatMentions)} className="h-5 min-w-5 shrink-0 text-xs" />
 						)}
 						<ChevronDown className="text-muted-foreground size-3.5 shrink-0" />
 					</button>

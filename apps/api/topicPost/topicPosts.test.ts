@@ -8,7 +8,6 @@ import { toTopicPostResponse } from "./topicPostResponse"
 import type { TopicPostRow } from "./topicPosts"
 import {
 	loadProfileOrderTopicPostPage,
-	loadProfileOrderTopicPostRows,
 	loadTopicPagePosts,
 	loadTopicPostCardRowsById,
 	loadTopicPostCards,
@@ -158,7 +157,7 @@ test("a list of posts reads the card's columns and never a body or an image prom
 	// a Topic's posts, a profile's posts, and the posts of some ids
 	const sentQueries = stubConnectionPool(() => [])
 	await loadTopicPostCards("member-1", "topic-1")
-	await loadProfileOrderTopicPostRows(undefined)
+	await loadProfileOrderTopicPostPage(undefined, 0)
 	await loadTopicPostCardRowsById(["post-1"])
 
 	// each list reads the title, and neither the body nor the image prompt
@@ -168,7 +167,9 @@ test("a list of posts reads the card's columns and never a body or an image prom
 		expect(text).toContain('"topic_posts"."title"')
 		expect(text).not.toContain('"html"')
 		expect(text).not.toContain('"image_prompt"')
-		expect(text).not.toContain("limit")
+		if (text.includes('profile_order" is null')) {
+			expect(text).toContain("limit")
+		}
 	}
 
 	// the read of one post keeps its body and its image prompt
@@ -208,7 +209,7 @@ test("stale Topic, Profile and Team post links recover the last available page i
 	const topic = await loadTopicPagePosts(null, "topic-1", 2)
 	const profile = await loadProfileOrderTopicPostPage(undefined, 2)
 	expect(topic.position).toEqual({ page: 0, totalCount: 0 })
-	expect(profile.position).toEqual(topic.position)
+	expect(profile.position).toEqual({ page: 0, totalCount: 0 })
 	expect(queries.filter(({ text }) => text.includes("offset"))).toHaveLength(2)
 	expect(transaction).toHaveBeenCalledTimes(2)
 	expect(transaction).toHaveBeenCalledWith(expect.any(Function), {

@@ -70,6 +70,9 @@ export const notesResponse = z.object({
 	// the visibilities the user may create a note in. empty for a visitor
 	creatableVisibilities: z.array(z.enum(noteVisibilities)),
 	notes: z.array(note),
+	totalCount: z.number().optional(),
+	visibilityCounts: z.object({ private: z.number(), team: z.number(), public: z.number() }).optional(),
+	nextCursor: z.string().optional(),
 })
 
 export type NotesResponse = z.infer<typeof notesResponse>

@@ -107,3 +107,21 @@ test("bookmarks keep their rank slot and filtered findings form one continuous c
 	})
 	expect(toTopicFindingRows([])).toEqual([])
 })
+
+test("a partial last topic page retains the full heading count and navigation", () => {
+	const feed = toTestTopicFeedResponse([])
+	feed.sections = [{ key: "yours", topics: [toTestTopicFeed()], position: { page: 2, totalCount: 11 } }]
+	const rows = toTopicFeedRows({ topicFeed: feed, openSection: "yours" })
+	expect(rows[0]).toMatchObject({ kind: "section", topicCount: 11 })
+	expect(rows.at(-1)).toMatchObject({ kind: "pagination", sectionKey: "yours", pageIndex: 2, pageCount: 3 })
+	expect(rows.filter((row) => row.kind === "topic")).toHaveLength(1)
+})
+
+test("an emptied final page keeps a route back to the remaining Topics while offline", () => {
+	// No replacement rows have arrived for the first page yet.
+	const feed = toTestTopicFeedResponse([])
+	feed.sections = [{ key: "yours", topics: [], position: { page: 1, totalCount: 5 } }]
+	const rows = toTopicFeedRows({ topicFeed: feed, openSection: "yours" })
+	expect(rows.some((row) => row.kind === "newTopic")).toBe(false)
+	expect(rows.at(-1)).toMatchObject({ kind: "pagination", pageIndex: 1, pageCount: 2 })
+})

@@ -69,6 +69,10 @@ export const profileResponse = z.object({
 	// the rest newest first, with how many of the first are featured. the person reads every one, and anyone else the
 	// posts of public topics alone
 	profileTopicPosts: z.array(profileTopicPostCard),
+	// all topic post choices for the author’s featured list
+	profileTopicPostRankChoices: z
+		.array(profileTopicPostCard.pick({ id: true, title: true, topicName: true, isTopicPublic: true }))
+		.optional(),
 	pinnedTopicPostCount: z.number().int().nonnegative(),
 	// which page profileTopicPosts holds, if the read asked for pages. absent otherwise, and then it holds every post
 	profileTopicPostsPage: cardsPagePosition.optional(),

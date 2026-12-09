@@ -1,6 +1,7 @@
 import { createHash, createHmac, createSign, randomBytes, timingSafeEqual } from "node:crypto"
 import { z } from "zod"
 import { appUrl } from "./appUrl"
+import { runWithConcurrency } from "./concurrency"
 import { toAuthSecretSignature } from "./hmac"
 
 // GitHub App identity is separate from login and from the public repository token.
@@ -143,20 +144,57 @@ export async function listAuthorizedRepositories(
 		z.object({ id: z.number().int().positive() }),
 		exchange.access_token,
 	)
-	const results: AuthorizedRepository[] = []
-	for (let page = 1; page <= 100; page++) {
-		const url = `https://api.github.com/user/installations/${installationId}/repositories?per_page=100&page=${page}`
-		const { repositories } = await githubJson(
-			url,
-			z.object({ repositories: z.array(repository) }),
+	// read the installation size before scheduling any more requests
+	const repositoryPageSchema = z.object({
+		total_count: z.number().int().nonnegative(),
+		repositories: z.array(repository),
+	})
+	const loadPage = (page: number): Promise<z.infer<typeof repositoryPageSchema>> =>
+		githubJson(
+			`https://api.github.com/user/installations/${installationId}/repositories?per_page=100&page=${page}`,
+			repositoryPageSchema,
 			exchange.access_token,
 		)
-		results.push(...repositories.filter((repository) => !repository.archived && repository.permissions?.pull !== false))
-		if (repositories.length < 100) {
-			return { githubUserId: user.id, authorizedRepositories: results }
-		}
+	const first = await loadPage(1)
+	if (first.total_count >= 10000) {
+		throw new Error("GitHub repository list exceeded the selection limit")
 	}
-	throw new Error("GitHub repository list exceeded the selection limit")
+
+	// retain provider order and reject the entire selection on a failed page
+	const pageCount = Math.max(1, Math.ceil(first.total_count / 100))
+	const remaining = Array.from({ length: pageCount - 1 }, (_, index) => index + 2)
+	const pages = [
+		first,
+		...(await runWithConcurrency(remaining, 4, loadPage).catch((error: unknown) => {
+			// Concurrent access failures still mean the installation is gone. Keep all causes for diagnostics.
+			if (
+				error instanceof AggregateError &&
+				error.errors.every((reason) => reason instanceof GitHubAccessRemovedError)
+			) {
+				throw new GitHubAccessRemovedError("GitHub access unavailable", { cause: error })
+			}
+			throw error
+		})),
+	]
+	// A changing installation or a short page cannot establish a complete selection.
+	if (
+		pages.some(
+			(page, index) =>
+				page.total_count !== first.total_count ||
+				page.repositories.length !== Math.min(100, first.total_count - index * 100),
+		)
+	) {
+		throw new Error("GitHub repository list changed while loading")
+	}
+	// A repository moving between pages can duplicate an id without changing the count.
+	const ids = new Set(pages.flatMap((page) => page.repositories.map((row) => row.id)))
+	if (ids.size !== first.total_count) {
+		throw new Error("GitHub repository list changed while loading")
+	}
+	const authorizedRepositories = pages.flatMap((page) =>
+		page.repositories.filter((row) => !row.archived && row.permissions?.pull !== false),
+	)
+	return { githubUserId: user.id, authorizedRepositories }
 }
 
 // Sign a short-lived App JWT. Only the installation endpoint ever sees it.

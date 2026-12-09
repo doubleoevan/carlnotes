@@ -18,7 +18,7 @@ import { and, asc, desc, eq, inArray, isNotNull, or, type SQL, sql } from "drizz
 import type { AnyPgColumn } from "drizzle-orm/pg-core"
 import { isReadyTopicVideoOfPodcastEpisode } from "./home/homeCardIds"
 import { loadPodcastEpisodeCards, toPodcastEpisodeCardList, toTopicCards } from "./home/topicCards"
-import { loadProfileOrderTopicPostPage, toTopicPostCards } from "./topicPost/topicPosts"
+import { loadProfileOrderTopicPostPage, PROFILE_TOPIC_POST_ORDER, toTopicPostCards } from "./topicPost/topicPosts"
 
 // how many published podcast episodes each section considers
 const PODCAST_EPISODE_CANDIDATE_LIMIT = 500
@@ -130,7 +130,7 @@ export async function loadTeamCards(
 	// the topics' cards in their profile order, the ids of their podcast episodes and Topic Videos, and their Topic Posts' cards
 	const profileOrderTopicRows = topicRows.toSorted(compareTeamTopicProfileOrder)
 	const topicIds = profileOrderTopicRows.map((topicRow) => topicRow.id)
-	const [topicCards, profilePodcastEpisodeIds, profileTopicVideoIds, posts] = await Promise.all([
+	const [topicCards, profilePodcastEpisodeIds, profileTopicVideoIds, topicPostPage] = await Promise.all([
 		toTopicCards(profileOrderTopicRows, userId),
 		loadProfilePodcastEpisodeIds(topicIds),
 		loadProfileTopicVideoIds(topicIds),
@@ -147,8 +147,8 @@ export async function loadTeamCards(
 		topicCards,
 		podcastEpisodeCards: toPodcastEpisodeCardList(podcastEpisodeCards, podcastEpisodeIds),
 		topicVideoCards: toPodcastEpisodeCardList(podcastEpisodeCards, topicVideoPodcastEpisodeIds),
-		topicPostCards: await toTopicPostCards(posts.rows),
-		topicPostCardsPage: posts.position,
+		topicPostCards: await toTopicPostCards(topicPostPage.rows),
+		topicPostCardsPage: topicPostPage.position,
 	}
 }
 
@@ -187,17 +187,19 @@ export function compareTeamTopicProfileOrder(
 type ProfileTopicPostCards = {
 	profileTopicPosts: ProfileTopicPostCard[]
 	pinnedTopicPostCount: number
+	profileTopicPostRankChoices?: Pick<ProfileTopicPostCard, "id" | "title" | "topicName" | "isTopicPublic">[]
 	profileTopicPostsPage?: CardsPagePosition
 }
 
 /**
  * Loads the cards of every published Topic Post of a person: the featured ones in their order, then the rest newest
- * first. The person reads every post, and anyone else the posts of public topics alone.
+ * first. The author reads every Topic Post. Other readers see Topic Posts from public topics.
  */
 export async function loadProfileTopicPostCards(
 	authorUserId: string,
 	isAuthor: boolean,
 	topicPostsPage?: number,
+	shouldIncludeTopicPostRankChoices = true,
 ): Promise<ProfileTopicPostCards> {
 	const {
 		rows: topicPostRows,
@@ -211,6 +213,20 @@ export async function loadProfileTopicPostCards(
 
 	// each card with whether its topic is public, and how many of the rows are featured
 	return {
+		profileTopicPostRankChoices:
+			isAuthor && shouldIncludeTopicPostRankChoices && position && position.totalCount > topicPostCards.length
+				? await db
+						.select({
+							id: topicPosts.id,
+							title: topicPosts.title,
+							topicName: topics.name,
+							isTopicPublic: eq(topics.visibility, "public").mapWith(Boolean),
+						})
+						.from(topicPosts)
+						.innerJoin(topics, eq(topics.id, topicPosts.topicId))
+						.where(and(eq(topicPosts.authorUserId, authorUserId), isNotNull(topicPosts.publishedAt)))
+						.orderBy(...PROFILE_TOPIC_POST_ORDER)
+				: undefined,
 		profileTopicPosts: topicPostCards.map((topicPostCard, index) => ({
 			...topicPostCard,
 			isTopicPublic: topicPostRows[index]?.topic.visibility === "public",

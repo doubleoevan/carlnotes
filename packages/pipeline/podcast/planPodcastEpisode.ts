@@ -277,7 +277,15 @@ async function loadSelectedPodcastEpisodeFindings({
 			})
 			.from(podcastEpisodeChapters)
 			.innerJoin(podcastEpisodes, eq(podcastEpisodeChapters.podcastEpisodeId, podcastEpisodes.id))
-			.where(eq(podcastEpisodes.topicId, topic.id))
+			.where(
+				and(
+					eq(podcastEpisodes.topicId, topic.id),
+					inArray(
+						podcastEpisodeChapters.resourceId,
+						db.select({ resourceId: findings.resourceId }).from(findings).where(eq(findings.topicId, topic.id)),
+					),
+				),
+			)
 			.groupBy(podcastEpisodeChapters.resourceId),
 		loadBookmarkedFindingRows(topic.id, topic),
 		loadUrlSourcePageUrls(topic.id),

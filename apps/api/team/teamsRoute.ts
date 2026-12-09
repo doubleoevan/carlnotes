@@ -82,7 +82,7 @@ export const teamsRoute = new Hono<AppEnv>()
 		if (!userId) {
 			return context.json({ error: "unauthorized" }, 401)
 		}
-		return context.json(await loadSentTeamInvites(userId, context.req.valid("query").page))
+		return context.json(await loadSentTeamInvites(userId, context.req.valid("query").page, context.req.valid("query")))
 	})
 	.get("/teams", zValidator("query", teamsQuery), async (context) => {
 		// reject a signed-out visitor

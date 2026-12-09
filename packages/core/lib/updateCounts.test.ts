@@ -6,6 +6,7 @@ import type { TopicInviteBadge } from "@carlnotes/contracts/invites"
 import type { NoteBadge } from "@carlnotes/contracts/notes"
 import {
 	toCommentMentionLabel,
+	toListedLines,
 	toMenuTriggerLabel,
 	toUpdateAccessibleLabel,
 	toUpdateCount,
@@ -42,6 +43,13 @@ test("the update count sums every group", () => {
 })
 
 // the labels name each waiting group, and skip an empty one
+test("a badge counts the mentions beyond the room previews", () => {
+	const chatMentions = CHAT_MENTIONS.map((row) => ({ ...row, additionalMentionCount: 6 }))
+	const [section] = toUpdateSections({ chatMentions, noteBadges: [], invites: [] })
+	expect(section?.heading).toBe("7 chats for you")
+	expect(toListedLines(section?.lines ?? [], undefined, section?.totalLineCount).moreLinesLabel).toBe("and 6 more")
+})
+
 test("the labels name the waiting groups in order", () => {
 	expect(toUpdateLabel(UPDATE_BADGES)).toBe("1 chat for you, 2 unread note changes, 1 topic invite")
 	expect(toUpdateLabel({ ...UPDATE_BADGES, noteBadges: [] })).toBe("1 chat for you, 1 topic invite")

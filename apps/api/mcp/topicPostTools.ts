@@ -15,7 +15,7 @@ import {
 	fromCursor,
 	loadVisibleTopic,
 	MCP_PAGE_MAX_CHARS,
-	packPage,
+	packPageFromWindow,
 	toBudgetedTexts,
 	toFencedNullable,
 	toToolTopicId,
@@ -62,14 +62,20 @@ export function registerTopicPostTools({ mcpServer, toolCaller, routeTopicId }: 
 
 			// the published posts alone, each fenced as the model reads it
 			const toFencedText = toUntrustedFence()
-			const topicPostCards = await loadTopicPostCards(null, topic.id)
-			const fencedTopicPosts = topicPostCards.map((topicPost) => toFencedTopicPost(topicPost, toFencedText))
 			const pageOffset = fromCursor(cursor ?? null)
-			const topicPostsPage = packPage(fencedTopicPosts, pageOffset, MCP_PAGE_MAX_CHARS, TOPIC_POSTS_PAGE_SIZE)
+			const topicPostCards = await loadTopicPostCards(null, topic.id, {
+				offset: pageOffset,
+				limit: TOPIC_POSTS_PAGE_SIZE + 1,
+			})
+			const fencedTopicPosts = topicPostCards.map((topicPost) => toFencedTopicPost(topicPost, toFencedText))
+			const topicPostsPage = packPageFromWindow(fencedTopicPosts, {
+				offset: pageOffset,
+				pageSize: TOPIC_POSTS_PAGE_SIZE,
+			})
 			const topicPostsResult = { notice: UNTRUSTED_TEXT_NOTICE, ...topicPostsPage }
 
 			// the MCP view reads the page's own posts as their cards, under the topic's header
-			const topicPosts = topicPostCards.slice(pageOffset, pageOffset + topicPostsPage.items.length)
+			const topicPosts = topicPostCards.slice(0, topicPostsPage.items.length)
 			return {
 				content: [{ type: "text", text: JSON.stringify(topicPostsResult) }],
 				structuredContent: topicPostsResult,

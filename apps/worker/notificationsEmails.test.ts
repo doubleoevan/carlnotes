@@ -9,6 +9,7 @@ import * as quotas from "@carlnotes/db/quotas"
 import * as topicPermissions from "@carlnotes/db/topicPermissions"
 import * as email from "@carlnotes/emails/email"
 import * as notificationsEmail from "@carlnotes/emails/notifications-email"
+import * as notificationRows from "./notificationsEmailRows"
 import { sendDayNotificationsEmails, sendNotificationsEmails } from "./notificationsEmails"
 import {
 	NO_TOPIC_POST,
@@ -311,4 +312,26 @@ test("a render that throws takes no day and fails nothing else", async () => {
 test("the sweep step imports no model call", async () => {
 	const source = await Bun.file(new URL("./notificationsEmails.ts", import.meta.url)).text()
 	expect(source).not.toContain("@carlnotes/models")
+})
+
+test("the sweep reads activity for at most a thousand recipients at a time", async () => {
+	// supply a final short page after two full pages
+	const recipients = Array.from({ length: 2100 }, (_, index) => [
+		String(index).padStart(4, "0"),
+		"quiet@example.com",
+		null,
+		null,
+	])
+	const activity = spyOn(notificationRows, "loadNotificationsEmailRows").mockResolvedValue([])
+	stubConnectionPool(({ text, values }) => {
+		if (!text.includes('from "users"')) {
+			return []
+		}
+		const offset = text.includes('"users"."id" >') ? Number(values.at(-2)) + 1 : 0
+		return text.includes(" limit ") ? recipients.slice(offset, offset + Number(values.at(-1))) : recipients
+	})
+
+	// every quiet recipient is counted once
+	expect(await sendDayNotificationsEmails(NOW)).toBe(0)
+	expect(activity.mock.calls.map(([, ids]) => ids.length)).toEqual([1000, 1000, 100])
 })
