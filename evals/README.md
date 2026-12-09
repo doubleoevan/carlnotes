@@ -422,12 +422,13 @@ saves one unit for each of the 40 labels, the cost, whether the bar was met, and
 turns, tokens, and compactions. A run costs dollars, not cents, so it is started by hand and is in neither `bun test`
 nor the Evals workflow.
 
-Run `doppler run -- bun evals/inspection-findings/pairedReadsEval.ts` for the paid comparison. Use `--plan` to check the two synthetic commits without model calls. Performance uses the first commit as the baseline for both the full and incremental reads of the second commit. Check the changed query, its unchanged caller, the corrected export and retained issues. The incremental cost must stay within half the full cost.
+Run `doppler run -- bun evals/inspection-findings/pairedReadsEval.ts` for the paid comparison. Use `--plan` to check the two synthetic commits without model calls. Performance uses the first commit as the baseline for both the full and incremental reads of the second commit. Check the changed query, its unchanged caller, the corrected export and retained issues. For Performance, the incremental read must cost at most half the full read.
 
 The Quality suite uses the pinned quality-store tree with ten planted and ten clean labels. It scores the seven
 subjects separately from Performance, with the same acceptance bar. Module-level naming fingerprints use the
 module path and the top-level symbol. The excluded folder tests selection. Run the paired script with
 `--quality --plan` for an offline comparison of the client workspace. Quality compares a full read of 60d5ef19 with an incremental read of 0bb1f3e5.
+Both Quality reads must finish without compaction. The report shows the cost ratio for planning. It does not affect the Quality result.
 A metered run sends selected repository text to the configured model provider.
 
 Start `bun run eval:inspection-findings` before any change to an inspection prompt, the finding pass, or the model an

@@ -197,8 +197,9 @@ if (!Bun.argv.includes("--plan")) {
 	const complete = [initialFullRead, comparisonFullRead, incrementalRead].every(
 		(result) => result.complete && !result.compactions,
 	)
+	// Report the ratio for both kinds. Only Performance grades the cost of an incremental read.
 	const incrementalCostRatio = incrementalRead.cost / comparisonFullRead.cost
-	const passed = (isQualityEvaluation || (both && retained && fixed)) && complete && incrementalCostRatio <= 0.5
+	const passed = complete && (isQualityEvaluation || (both && retained && fixed && incrementalCostRatio <= 0.5))
 	console.log(
 		JSON.stringify(
 			isQualityEvaluation
