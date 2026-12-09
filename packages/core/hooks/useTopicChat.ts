@@ -377,6 +377,7 @@ export function useTopicChat({
 	async function clear(): Promise<boolean> {
 		const isCurrentChat = toCurrentChatGuard()
 		if ((await sendClearChat(page)) && isCurrentChat()) {
+			chatConversationGates.clearChatHistoryCursor()
 			setChatTurns([])
 			setKeptAttachments([])
 			setReceivedSuggestedReply(null)

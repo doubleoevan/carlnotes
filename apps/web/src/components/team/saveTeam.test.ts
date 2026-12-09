@@ -42,3 +42,27 @@ test("saveTeam shows a failed update and a taken name each as its own reason", a
 	sendUpdateTeamSpy.mockResolvedValue(null)
 	expect(await saveTeam(saveTeamOptions)).toBeNull()
 })
+
+test("a partially accepted team batch updates the draft only for the saved topics", async () => {
+	// A rejected second addition must leave the old topic in place.
+	spyOn(teamClient, "sendUpdateTeam").mockResolvedValue(null)
+	const changes = spyOn(teamClient, "sendTeamTopicChanges").mockResolvedValue({
+		applied: 1,
+		rejection: "Unable to add topic",
+	})
+	const saved: string[][] = []
+	const rejection = await saveTeam({
+		team: { teamId: "team-1" },
+		fields: teamFields,
+		currentTopicIds: ["old"],
+		pendingInvites: [],
+		avatarFile: null,
+		onTeamSaved: () => {},
+		onTopicsSaved: (ids) => saved.push(ids),
+	})
+
+	// Retry only changes that were not saved.
+	expect(changes).toHaveBeenCalledTimes(1)
+	expect(rejection).toBe("Unable to add topic")
+	expect(saved).toEqual([["old", "topic-1"]])
+})

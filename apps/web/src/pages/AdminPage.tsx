@@ -17,7 +17,7 @@ import { toBytesLabel, toCentsLabel, toSectionCountLabel } from "@carlnotes/core
 import { setOpenReportCount } from "@carlnotes/core/stores/openReportStore"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { Settings, ShieldUser } from "lucide-react"
-import { type ReactNode, useCallback, useEffect, useState } from "react"
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 import { DailySpendCutoffsCard } from "@/components/admin/DailySpendCutoffsCard"
 import { FixPromptModelRecommendationsCard } from "@/components/admin/FixPromptModelRecommendationsCard"
@@ -72,10 +72,23 @@ export function AdminPage() {
 
 	// load the console payload, the open reports, and the model recommendations, and again after each inline edit or
 	// resolution
+	const consoleRequest = useRef<AbortController | null>(null)
 	const loadConsole = useCallback(() => {
-		fetchAdminConsole()
-			.then(setAdminConsole)
-			.catch(() => setIsForbidden(true))
+		// A second edit supersedes any remaining pages from the last refresh.
+		consoleRequest.current?.abort()
+		const controller = new AbortController()
+		consoleRequest.current = controller
+		fetchAdminConsole(controller.signal)
+			.then((result) => {
+				if (!controller.signal.aborted) {
+					setAdminConsole(result)
+				}
+			})
+			.catch(() => {
+				if (!controller.signal.aborted) {
+					setIsForbidden(true)
+				}
+			})
 		fetchAdminReports()
 			.then((openReports) => {
 				setReports(openReports)
@@ -89,6 +102,7 @@ export function AdminPage() {
 		if (session) {
 			loadConsole()
 		}
+		return () => consoleRequest.current?.abort()
 	}, [session, loadConsole])
 
 	// render nothing while the session loads

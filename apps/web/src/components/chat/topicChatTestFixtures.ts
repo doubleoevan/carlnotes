@@ -27,6 +27,8 @@ export function toTestTopicChat(overrides: Partial<TopicChat> = {}): TopicChat {
 	return {
 		// the conversation and the empty draft
 		chatTurns: [],
+		firstChatTurnIndex: 0,
+		clearChatHistoryCursor: () => {},
 		question: "",
 		setQuestion: () => {},
 		attachments: [],

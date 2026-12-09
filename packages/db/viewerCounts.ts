@@ -37,9 +37,8 @@ const RESTORE_KEY_PREFIX = "viewer-counts:restoring:"
 const ADD_VIEWER_SCRIPT =
 	"if redis.call('PFADD', KEYS[1], ARGV[1]) == 1 then redis.call('SADD', KEYS[2], ARGV[2]) end return 1"
 
-// return every changed ref and empty the set in one step, so a ref added meanwhile waits for the next take
-const TAKE_CHANGED_REFS_SCRIPT =
-	"local members = redis.call('SMEMBERS', KEYS[1]) redis.call('DEL', KEYS[1]) return members"
+// Bound the live binary counters the worker can hold between a take and its write.
+export const VIEWER_COUNT_BATCH_SIZE = 500
 
 /**
  * Counts the element among a topic's viewers or a podcast episode's listeners. A Redis failure loses the count.
@@ -61,11 +60,11 @@ export async function readViewerEstimate(viewerCountRef: ViewerCountRef): Promis
 }
 
 /**
- * Takes every ref whose counter changed since the last take, or null if Redis fails.
+ * Takes one batch of changed counters, or null if Redis fails.
  */
 export async function takeChangedViewerCountRefs(): Promise<ViewerCountRef[] | null> {
 	const members = await runWithRedis("viewer count take", (client) =>
-		client.send("EVAL", [TAKE_CHANGED_REFS_SCRIPT, "1", CHANGED_REFS_KEY]),
+		client.send("SPOP", [CHANGED_REFS_KEY, String(VIEWER_COUNT_BATCH_SIZE)]),
 	)
 	if (!Array.isArray(members)) {
 		return null
@@ -114,10 +113,10 @@ export async function restoreViewerCounters({
 	savedCounters,
 	viewerCountSeeds,
 }: {
-	savedCounters: SavedViewerCounter[]
-	viewerCountSeeds: ViewerCountSeed[]
+	savedCounters: SavedViewerCounter[] | AsyncIterable<SavedViewerCounter>
+	viewerCountSeeds: ViewerCountSeed[] | AsyncIterable<ViewerCountSeed[]>
 }): Promise<boolean> {
-	for (const { viewerCountRef, counter } of savedCounters) {
+	for await (const { viewerCountRef, counter } of savedCounters) {
 		// write the saved bytes to a temporary key, merge them into the live counter, and drop the temporary key
 		const restoreKey = `${RESTORE_KEY_PREFIX}${toChangedSetMember(viewerCountRef)}`
 		const isMerged = await runWithRedis("viewer counter restore", async (client) => {
@@ -134,8 +133,11 @@ export async function restoreViewerCounters({
 	}
 
 	// add the signed-in people, and stop if Redis fails
-	if (!(await seedViewerCounters(viewerCountSeeds))) {
-		return false
+	const pages = Array.isArray(viewerCountSeeds) ? [viewerCountSeeds] : viewerCountSeeds
+	for await (const page of pages) {
+		if (!(await seedViewerCounters(page))) {
+			return false
+		}
 	}
 
 	// mark the counters restored

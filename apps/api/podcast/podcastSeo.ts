@@ -5,11 +5,8 @@ import { isPublishedPodcastEpisode } from "@carlnotes/contracts/podcast"
 import { FULL_PODCAST_COVER_SIZE, PODCAST_SHOW_NAME } from "@carlnotes/contracts/podcastEpisodes"
 import { toPodcastEpisodePath, toPodcastFeedPath, toTopicPath } from "@carlnotes/contracts/seo"
 import type { PublicTopic } from "@carlnotes/contracts/topics"
-import { db } from "@carlnotes/db"
-import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
+import type { podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import { toPodcastCoverPath } from "@carlnotes/server/podcastCoverPaths"
-import { isPodcastEpisodeRecordingConfigured } from "@carlnotes/server/podcastEpisodeSettings"
-import { and, desc, eq, inArray } from "drizzle-orm"
 import type { TopicPreview } from "../share/topicImage"
 
 // a published podcast episode of a public topic, as the sitemap and llms.txt list it
@@ -43,27 +40,6 @@ type PodcastEpisodeWork = {
 	episodeNumber: number
 	audioUrl: string
 	series: PodcastSeries
-}
-
-/**
- * Loads the published podcast episodes of public topics, newest first, or none if episode recording is not configured.
- */
-export async function loadPublicPodcastEpisodeRows(publicTopicIds: string[]): Promise<PublicPodcastEpisodeRow[]> {
-	if (!isPodcastEpisodeRecordingConfigured() || publicTopicIds.length === 0) {
-		return []
-	}
-	return db
-		.select({
-			topicId: podcastEpisodes.topicId,
-			season: podcastEpisodes.season,
-			episodeNumber: podcastEpisodes.episodeNumber,
-			publishedAt: podcastEpisodes.publishedAt,
-			title: podcastEpisodes.title,
-			description: podcastEpisodes.description,
-		})
-		.from(podcastEpisodes)
-		.where(and(inArray(podcastEpisodes.topicId, publicTopicIds), eq(podcastEpisodes.status, "published")))
-		.orderBy(desc(podcastEpisodes.publishedAt))
 }
 
 /**

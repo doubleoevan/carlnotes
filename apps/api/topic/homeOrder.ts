@@ -22,7 +22,11 @@ export type HomeOrderResult = "ranked" | "missing" | "notPublic"
  * A topic that is already featured moves: it leaves its old position, and the gap closes before it is inserted into its new position.
  * A position the topic already holds changes nothing.
  */
-async function setTopicHomeOrder(topicId: string, position: number): Promise<HomeOrderResult> {
+export async function setTopicHomeOrder(
+	topicId: string,
+	position: number,
+	shouldDeferCacheClear = false,
+): Promise<HomeOrderResult> {
 	// the topic's visibility and the position it holds
 	const [topic] = await db
 		.select({ visibility: topics.visibility, homeOrder: topics.homeOrder })
@@ -47,7 +51,9 @@ async function setTopicHomeOrder(topicId: string, position: number): Promise<Hom
 		await releaseTopicPodcastEpisodeHomeOrders(topicId, transaction)
 		await setHomeOrder({ table: topics, id: topicId, position, transaction })
 	})
-	await clearHomeCaches()
+	if (!shouldDeferCacheClear) {
+		await clearHomeCaches()
+	}
 	return "ranked"
 }
 

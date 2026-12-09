@@ -49,8 +49,13 @@ export type ChatPage =
 /**
  * Loads the user's persisted conversation and its metadata, including whether the user can continue chatting
  */
-export async function fetchChatConversation(chatPage: ChatPage): Promise<ChatConversation> {
-	const response = await fetchApi(toChatUrl(chatPage))
+export async function fetchChatConversation(
+	chatPage: ChatPage,
+	history?: { before?: string },
+): Promise<ChatConversation> {
+	// Keep unpaged history for callers that look up a particular question.
+	const query = history ? `?paged=1${history.before ? `&before=${encodeURIComponent(history.before)}` : ""}` : ""
+	const response = await fetchApi(toChatUrl(chatPage) + query)
 
 	// a failed load raises an error instead of returning an empty conversation
 	if (!response.ok) {

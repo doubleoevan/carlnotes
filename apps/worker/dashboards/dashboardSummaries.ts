@@ -2,14 +2,15 @@
 // with a team's members and its viewers, or its podcasts and published podcast episodes with their plays
 import type { DashboardAccessLevel, DashboardSubject, DashboardSummary } from "@carlnotes/contracts/dashboards"
 import { db } from "@carlnotes/db"
+import { countSketchGroups } from "@carlnotes/db/dailyCountBuffer"
 import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import { findings } from "@carlnotes/db/schema/scans"
 import { topicPosts } from "@carlnotes/db/schema/topicPosts"
 import { topics } from "@carlnotes/db/schema/topics"
 import { countActiveTeamMembers } from "@carlnotes/db/teamMembers"
 import { and, countDistinct, eq, isNotNull, type SQL, sql } from "drizzle-orm"
-import { type DashboardDailyCountRow, toSubjectTopicFilter } from "./dashboardDailyCountRows"
-import { countRowGroups, toPlayCount } from "./dashboardItemCounts"
+import { toSubjectTopicFilter } from "./dashboardDailyCountRows"
+import type { CountedItem } from "./dashboardItemCounts"
 
 // a summary per access level
 type DashboardSummaries = Record<DashboardAccessLevel, DashboardSummary>
@@ -18,37 +19,40 @@ type DashboardSummaries = Record<DashboardAccessLevel, DashboardSummary>
 const IS_PUBLIC_TOPIC = sql`${topics.visibility} = 'public'`
 
 /**
- * Returns the subject's summary at both access levels from its items and its window's daily count rows: the view rows
- * of every item kind for Topic and Team Dashboard, or the play rows of both formats for Podcast Dashboard. Returns null
- * if Redis fails to count the viewers.
+ * Combines the counted plays or merged unique viewer counters with totals for each access level.
  */
 export async function loadDashboardSummaries(
 	subject: DashboardSubject,
-	dailyCountRows: DashboardDailyCountRow[],
+	playItems: CountedItem[],
+	uniqueViewerCounters: Map<boolean, Uint8Array>,
 ): Promise<DashboardSummaries | null> {
 	if (subject.dashboardKind === "podcastDashboard") {
-		return loadPodcastSummaries(subject, dailyCountRows)
+		return loadPodcastSummaries(subject, playItems)
 	}
 
 	// the item counts, and the distinct viewers of the public items and of every item
 	const itemCounts = await loadTopicItemCounts(subject)
-	const viewerCounts = await countRowGroups([dailyCountRows.filter(({ isPublic }) => isPublic), dailyCountRows])
-	if (!viewerCounts) {
+	const accessLevels = [...uniqueViewerCounters.keys()]
+	const viewerEstimates = await countSketchGroups(
+		[...uniqueViewerCounters.values()],
+		[accessLevels.flatMap((visible, index) => (visible ? [index] : [])), accessLevels.map((_, index) => index)],
+	)
+	if (!viewerEstimates) {
 		return null
 	}
-	const [publicViewerCount = 0, fullViewerCount = 0] = viewerCounts
+	const [publicViewerEstimate = 0, fullViewerEstimate = 0] = viewerEstimates
 
 	// a team's summary adds its active members before the viewers
 	if (subject.dashboardKind === "teamDashboard") {
 		const memberCount = await countActiveTeamMembers(subject.subjectId)
 		return {
-			public: { dashboardKind: "teamDashboard", ...itemCounts.public, memberCount, viewerCount: publicViewerCount },
-			full: { dashboardKind: "teamDashboard", ...itemCounts.full, memberCount, viewerCount: fullViewerCount },
+			public: { dashboardKind: "teamDashboard", ...itemCounts.public, memberCount, viewerCount: publicViewerEstimate },
+			full: { dashboardKind: "teamDashboard", ...itemCounts.full, memberCount, viewerCount: fullViewerEstimate },
 		}
 	}
 	return {
-		public: { dashboardKind: "topicDashboard", ...itemCounts.public, viewerCount: publicViewerCount },
-		full: { dashboardKind: "topicDashboard", ...itemCounts.full, viewerCount: fullViewerCount },
+		public: { dashboardKind: "topicDashboard", ...itemCounts.public, viewerCount: publicViewerEstimate },
+		full: { dashboardKind: "topicDashboard", ...itemCounts.full, viewerCount: fullViewerEstimate },
 	}
 }
 
@@ -89,10 +93,7 @@ async function loadTopicItemCounts(subject: DashboardSubject): Promise<Record<Da
 
 // the subject's podcasts, which are its topics with a published podcast episode, its published podcast episodes, and
 // the window's podcast and film plays, all of them and the public ones
-async function loadPodcastSummaries(
-	subject: DashboardSubject,
-	playRows: DashboardDailyCountRow[],
-): Promise<DashboardSummaries> {
+async function loadPodcastSummaries(subject: DashboardSubject, playItems: CountedItem[]): Promise<DashboardSummaries> {
 	const [podcastEpisodeCounts] = await db
 		.select({
 			publicPodcastCount: countDistinct(sql`case when ${IS_PUBLIC_TOPIC} then ${topics.id} end`),
@@ -104,8 +105,13 @@ async function loadPodcastSummaries(
 		.where(and(toSubjectTopicFilter(subject), eq(podcastEpisodes.status, "published")))
 
 	// the plays of each format, for the public podcast episodes and for all of them
-	const toPlayCounts = (rows: DashboardDailyCountRow[]): { podcastPlayCount: number; filmPlayCount: number } => {
-		const { podcastPlayCount = 0, filmPlayCount = 0 } = toPlayCount(rows)
+	const toPlayCounts = (items: CountedItem[]): { filmPlayCount: number; podcastPlayCount: number } => {
+		let podcastPlayCount = 0
+		let filmPlayCount = 0
+		for (const { itemCounts } of items) {
+			podcastPlayCount += itemCounts.podcastPlayCount ?? 0
+			filmPlayCount += itemCounts.filmPlayCount ?? 0
+		}
 		return { podcastPlayCount, filmPlayCount }
 	}
 	return {
@@ -113,13 +119,13 @@ async function loadPodcastSummaries(
 			dashboardKind: "podcastDashboard",
 			podcastCount: podcastEpisodeCounts?.publicPodcastCount ?? 0,
 			podcastEpisodeCount: podcastEpisodeCounts?.publicCount ?? 0,
-			...toPlayCounts(playRows.filter(({ isPublic }) => isPublic)),
+			...toPlayCounts(playItems.filter(({ isPublic }) => isPublic)),
 		},
 		full: {
 			dashboardKind: "podcastDashboard",
 			podcastCount: podcastEpisodeCounts?.podcastCount ?? 0,
 			podcastEpisodeCount: podcastEpisodeCounts?.count ?? 0,
-			...toPlayCounts(playRows),
+			...toPlayCounts(playItems),
 		},
 	}
 }

@@ -1,6 +1,6 @@
 import type { PodcastEpisode } from "@carlnotes/contracts/podcast"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
-import { usePodcastEpisodeEditorPage } from "@carlnotes/core/hooks/useEditorPage"
+import { useEditableTopic, usePodcastEpisodeEditorPage } from "@carlnotes/core/hooks/useEditorPage"
 import { toTopicPageEditablePodcastEpisodes, toTopicVideoEditableImage } from "@carlnotes/core/lib/podcastEpisodeEditor"
 import { type FeaturedOrderMove, toHomeRankDialogLabels } from "@carlnotes/core/lib/rankDialog"
 import { REQUEST_FAILED_TEXT } from "@carlnotes/core/lib/sessionCopy"
@@ -52,6 +52,12 @@ export function TopicDialogs({
 	onRankTopic: (moves: FeaturedOrderMove[]) => Promise<void>
 	onTopicDeleted: () => Promise<void>
 }) {
+	// An edit reconciles every pending invite, so wait for the complete list.
+	const isEditing = openDialog === "edit" || openDialog === "make-public"
+	const editableTopic = useEditableTopic(topic, isEditing, () => {
+		toast.error(REQUEST_FAILED_TEXT)
+		onOpenDialog(null)
+	})
 	// the podcast episodes that Edit film and Edit podcast edit, for a user who may edit them
 	const { topicVideoPodcastEpisode, latestPodcastEpisode } = toTopicPageEditablePodcastEpisodes(topic)
 	return (
@@ -64,10 +70,10 @@ export function TopicDialogs({
 					onClose={() => onOpenDialog(null)}
 				/>
 			)}
-			{(openDialog === "edit" || openDialog === "make-public") && (
+			{isEditing && editableTopic && (
 				<EditTopicModal
 					onTopicImageChanged={onTopicImageChanged}
-					topic={topic}
+					topic={editableTopic}
 					isMakingTopicPublic={openDialog === "make-public"}
 					onClose={() => onOpenDialog(null)}
 					onTopicSaved={onSaveTopic}

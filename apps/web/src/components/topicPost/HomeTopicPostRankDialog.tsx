@@ -45,10 +45,10 @@ export function HomeTopicPostRankDialog({ pageTopicPost, onSaved, onClose }: Hom
 		return null
 	}
 
-	// send the moves one at a time, in order, then tell the page. a rejected move keeps the dialog open
+	// Keep the dialog open if the server rejects a move.
 	const handleSave = async (featuredOrderMoves: FeaturedOrderMove[]): Promise<void> => {
 		try {
-			await sendFeaturedOrderMoves(featuredOrderMoves, sendTopicPostHomeOrder)
+			await sendFeaturedOrderMoves(featuredOrderMoves, sendTopicPostHomeOrder, "posts")
 		} catch (error) {
 			toast.error(REQUEST_FAILED_TEXT)
 			throw error

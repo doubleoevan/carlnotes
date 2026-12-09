@@ -18,25 +18,26 @@ export function runFakeViewerCountCommand(
 		return 1
 	}
 
-	// the take script returns every changed ref and empties the set
-	if (command === "EVAL" && script.includes("SMEMBERS")) {
-		const members = readFakeMembers(storedValueByKey, firstKey)
-		storedValueByKey.delete(firstKey)
-		return members
+	// The fake removes one deterministic batch from the changed set.
+	const [key = "", ...otherKeys] = commandArguments
+	if (command === "SPOP") {
+		const members = readFakeMembers(storedValueByKey, key)
+		const batch = members.splice(0, Number(otherKeys[0]))
+		if (members.length) {
+			storedValueByKey.set(key, JSON.stringify(members))
+		} else {
+			storedValueByKey.delete(key)
+		}
+		return batch
 	}
 
-	// a count reads how many distinct members the keys hold together
-	const [key = "", ...otherKeys] = commandArguments
 	if (command === "PFCOUNT") {
 		return new Set(commandArguments.flatMap((countedKey) => readFakeMembers(storedValueByKey, countedKey))).size
 	}
 
 	// a counter add and a set add each return 1 if the key grew
-	if (command === "PFADD") {
-		return addFakeMembers(storedValueByKey, key, otherKeys) ? 1 : 0
-	}
-	if (command === "SADD") {
-		return addFakeMembers(storedValueByKey, key, otherKeys) ? 1 : 0
+	if (command === "PFADD" || command === "SADD") {
+		return Number(addFakeMembers(storedValueByKey, key, otherKeys))
 	}
 
 	// a merge adds every source counter's members to the first key

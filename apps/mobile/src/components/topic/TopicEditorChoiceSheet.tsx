@@ -1,8 +1,11 @@
+import { showClientError } from "@carlnotes/client/apiClient"
 import { authClient } from "@carlnotes/client/authClient"
 import type { TopicDraftTeam } from "@carlnotes/contracts/topicPayloads"
 import { TopicEditorChoice, type TopicEditorChoiceElements } from "@carlnotes/core/components/TopicEditorChoice"
+import { useEditableTopic } from "@carlnotes/core/hooks/useEditorPage"
 import { isInspectionTopic } from "@carlnotes/core/lib/inspectionTopicPage"
 import { canSessionCreateInspection } from "@carlnotes/core/lib/newInspection"
+import { REQUEST_FAILED_TEXT } from "@carlnotes/core/lib/sessionCopy"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { NOTE_TEXT_CLASS } from "@carlnotes/nightshift/noteText"
 import { router } from "expo-router"
@@ -101,10 +104,19 @@ export function EditTopicDialog({
 }: Required<Pick<ComponentProps<typeof EditTopicModal>, "topic" | "onClose" | "onTopicSaved">> &
 	Pick<ComponentProps<typeof EditTopicModal>, "onTopicImageChanged">) {
 	const [isFormChosen, setIsFormChosen] = useState(false)
-	if (isFormChosen || isInspectionTopic(topic)) {
+	// Wait for the full list before editing to avoid revoking unseen invites.
+	const isEditing = isFormChosen || isInspectionTopic(topic)
+	const editableTopic = useEditableTopic(topic, isEditing, () => {
+		showClientError(REQUEST_FAILED_TEXT)
+		onClose()
+	})
+	if (isEditing) {
+		if (!editableTopic) {
+			return null
+		}
 		return (
 			<EditTopicModal
-				topic={topic}
+				topic={editableTopic}
 				onClose={onClose}
 				onTopicSaved={onTopicSaved}
 				onTopicImageChanged={onTopicImageChanged}

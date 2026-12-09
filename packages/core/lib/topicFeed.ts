@@ -63,7 +63,7 @@ export function filterTopicFeed({
 			...topic,
 			findings: selectTopicFindings({ findings: topic.findings, ...selection }),
 		}))
-		return { key: section.key, topics: toSortedSectionTopics(section.key, selectedTopics, selection.sort) }
+		return { ...section, topics: toSortedSectionTopics(section.key, selectedTopics, selection.sort) }
 	})
 	return { ...topicFeed, sections }
 }
@@ -129,7 +129,8 @@ export function toggleTopicResourceKind({
  * Returns how many topics a section of the feed has, or null while the feed is still loading.
  */
 export function toSectionTopicCount(topicFeed: TopicFeedResponse | null, sectionKey: string): number | null {
-	return topicFeed?.sections.find((section) => section.key === sectionKey)?.topics.length ?? null
+	const section = topicFeed?.sections.find((section) => section.key === sectionKey)
+	return section?.position?.totalCount ?? section?.topics.length ?? null
 }
 
 /**

@@ -39,7 +39,10 @@ export async function lockPersonalSourcesTopic(
 /**
  * Keeps legacy generated text private until its migration completes.
  */
-export async function assertPersonalSourcesConverted(transaction: DbTransaction, topicId: string): Promise<void> {
+export async function assertPersonalSourcesConverted(
+	transaction: DbTransaction,
+	topicId: string | string[],
+): Promise<void> {
 	if (await hasUnconvertedPersonalSources(topicId, transaction)) {
 		throw new PersonalSourcesConversionError()
 	}

@@ -1,6 +1,8 @@
 // the LiteLLM proxy's admin api: create a budgeted key, delete one, read one's spend and budget, and read an alias's
 // per-token prices
 
+import { createHash } from "node:crypto"
+
 // how long a proxy admin call may run before it counts as failed
 const LITELLM_ADMIN_TIMEOUT_MS = 5000
 
@@ -40,9 +42,9 @@ export async function provisionLiteLLMKey(email: string, budgetCents: number): P
 		}),
 		signal: AbortSignal.timeout(LITELLM_ADMIN_TIMEOUT_MS),
 	})
-	// log the proxy's response body and throw an error that names only the status
+	// Keep the proxy response body out of logs.
 	if (!response.ok) {
-		console.error(`litellm key/generate failed: ${response.status}`, await response.text())
+		console.error(`litellm key/generate failed: ${response.status}`)
 		throw new Error(`litellm key/generate failed: ${response.status}`)
 	}
 	const { key } = (await response.json()) as { key: string }
@@ -67,9 +69,9 @@ export async function deleteLiteLLMKey(key: string): Promise<void> {
 		return
 	}
 
-	// log the proxy's response body and throw an error that names only the status
+	// Keep the proxy response body out of logs.
 	if (!response.ok) {
-		console.error(`litellm key/delete failed: ${response.status}`, await response.text())
+		console.error(`litellm key/delete failed: ${response.status}`)
 		throw new Error(`litellm key/delete failed: ${response.status}`)
 	}
 }
@@ -240,4 +242,33 @@ function litellmConfig(): { baseURL: string; masterKey: string } {
 // the master-key auth headers for the proxy admin api
 function authHeaders(masterKey: string): Record<string, string> {
 	return { Authorization: `Bearer ${masterKey}`, "Content-Type": "application/json" }
+}
+
+// Match each spend only to the requested key. A rotated key can share an owner with an older one.
+export async function readLiteLLMSpends(keys: string[]): Promise<Map<string, number> | null> {
+	try {
+		const { baseURL, masterKey } = litellmConfig()
+		const response = await fetch(`${baseURL}/v2/key/info`, {
+			method: "POST",
+			headers: authHeaders(masterKey),
+			signal: AbortSignal.timeout(LITELLM_ADMIN_TIMEOUT_MS),
+			body: JSON.stringify({ keys }),
+		})
+		if (!response.ok) {
+			return null
+		}
+		const { info } = (await response.json()) as { info: { token?: string; key_hash?: string; spend: number }[] }
+		const byHash = new Map(keys.map((key) => [createHash("sha256").update(key).digest("hex"), key]))
+		const spends = new Map<string, number>()
+		for (const row of info) {
+			const key = byHash.get(row.key_hash ?? row.token ?? "")
+			if (!key || !Number.isFinite(row.spend) || spends.has(key)) {
+				return null
+			}
+			spends.set(key, row.spend)
+		}
+		return spends.size === keys.length ? spends : null
+	} catch {
+		return null
+	}
 }

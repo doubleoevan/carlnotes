@@ -178,7 +178,10 @@ export async function retrieveFindings(
 			foundAt: rankedRow.foundAt,
 			relevanceScore: rankedRow.relevanceScore,
 			relevanceExplanation: rankedRow.relevanceExplanation,
-			text: (await readResourceText(rankedRow.contentKey, rankedRow.snippet)).slice(0, MAX_RESOURCE_CHARS),
+			text: (await readResourceText(rankedRow.contentKey, rankedRow.snippet, MAX_RESOURCE_CHARS)).slice(
+				0,
+				MAX_RESOURCE_CHARS,
+			),
 			topicName: topicNameById?.get(rankedRow.topicId),
 		})),
 	)
@@ -295,7 +298,11 @@ export function toRelevanceThenRecencyOrder<Row extends { distance: number; foun
 /**
  * Reads a Resource's stored Markdown, or its snippet if no content was stored or the read failed.
  */
-export async function readResourceText(contentKey: string | null, snippet: string | null): Promise<string> {
+export async function readResourceText(
+	contentKey: string | null,
+	snippet: string | null,
+	maxChars?: number,
+): Promise<string> {
 	// a resource that was never offloaded has only its snippet
 	if (!contentKey) {
 		return snippet ?? ""
@@ -303,7 +310,7 @@ export async function readResourceText(contentKey: string | null, snippet: strin
 
 	// read the object, falling back to the snippet if the object is gone or unreadable
 	try {
-		return await getResourceContent(contentKey)
+		return await getResourceContent(contentKey, maxChars)
 	} catch (error) {
 		// report the failure and return the snippet instead of the stored content
 		console.error(`could not read stored content ${contentKey}`, error)

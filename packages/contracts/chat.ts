@@ -302,6 +302,7 @@ export type KeptChatAttachment = z.infer<typeof keptChatAttachment>
 
 // the stored conversation for a topic
 export const chatConversation = z.object({
+	chatHistoryCursor: z.string().optional(),
 	chatTurns: z.array(chatTurnRow),
 	canChat: z.boolean(),
 	isSignupRequired: z.boolean(),

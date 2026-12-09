@@ -1,10 +1,11 @@
 // the dedupe pass over the relevant Resources: a content hash catches a copy and a near-duplicate embedding catches
 // a rewrite, against what this Scan let through and what the Topic judged in an earlier Scan
+import { toChunks } from "@carlnotes/contracts/arrays"
 import { toOneLineText } from "@carlnotes/contracts/text"
 import { db } from "@carlnotes/db"
 import { resources } from "@carlnotes/db/schema/scans"
 import { cosineSimilarity } from "ai"
-import { and, cosineDistance, eq, isNotNull, lt, notInArray } from "drizzle-orm"
+import { and, eq, notInArray, sql } from "drizzle-orm"
 import { toFallbackTitle } from "../ingest/normalize"
 import type { RelevantResource, Resource } from "./filter"
 import { toJudgedResourceFilter } from "./filteredFindings"
@@ -26,6 +27,8 @@ type DedupeResourcesOptions = {
 	urlSourcePageIds: Set<string>
 }
 
+type StoredResourceMatch = { hasSameHash: boolean; isNearDuplicate: boolean }
+
 // the stored Resources a candidate is compared with: the ones the Topic has judged, without this Scan's candidates
 type StoredDedupeScope = { topicId: string; candidateIds: string[] }
 
@@ -44,6 +47,11 @@ export async function dedupeResources({
 }: DedupeResourcesOptions): Promise<Resource[]> {
 	const dedupeKeys: DedupeKeys = { contentHashes: new Set(), embeddings: [] }
 	const resourcesToScore: Resource[] = []
+	const hashes: { id: string; hash: string }[] = []
+	const storedResourceMatchesById = await loadStoredResourceMatches(
+		relevantResources.filter((item) => !urlSourcePageIds.has(item.resource.id)),
+		{ topicId, candidateIds },
+	)
 
 	// each Resource compares against what came before it, so the dedupe keys grow as the walk goes
 	for (const relevantResource of relevantResources) {
@@ -54,7 +62,11 @@ export async function dedupeResources({
 		}
 
 		// any other Resource is dropped if it duplicates one before it, and kept otherwise
-		const dedupeOutcome = await dedupeResource(relevantResource, { topicId, candidateIds }, dedupeKeys)
+		const dedupeOutcome = dedupeResource(
+			relevantResource,
+			storedResourceMatchesById.get(relevantResource.resource.id),
+			dedupeKeys,
+		)
 		if (dedupeOutcome) {
 			trackOutcomes(reviewOutcome, dedupeOutcome)
 			await reviewOutcome.onResourceConsidered?.(relevantResource.resource.url, {
@@ -63,19 +75,32 @@ export async function dedupeResources({
 			})
 			continue
 		}
-		resourcesToScore.push(toResourceWithContentHash(relevantResource.resource))
+		const resource = toResourceWithContentHash(relevantResource.resource)
+		if (resource.contentHash && hasNativeText(resource)) {
+			hashes.push({ id: resource.id, hash: resource.contentHash })
+		}
+		resourcesToScore.push(resource)
 	}
 
+	// Only winners publish hashes. Keep the ranked walk independent of database result order.
+	for (const batch of toChunks(hashes, 500)) {
+		const rows = batch.map(({ id, hash }) => sql`(${id}::text,${hash}::text)`)
+		await db
+			.update(resources)
+			.set({ contentHash: sql`accepted.hash` })
+			.from(sql`(values ${sql.join(rows, sql`,`)}) as accepted(id,hash)`)
+			.where(eq(resources.id, sql`accepted.id`))
+	}
 	// still best-first, which is the order the paid pass uses for its limit
 	return resourcesToScore
 }
 
 // run one relevant Resource through both dedupe stages, returning a filtered outcome or null when it is no duplicate
-async function dedupeResource(
+function dedupeResource(
 	relevantResource: RelevantResource,
-	storedDedupeScope: StoredDedupeScope,
+	storedResourceMatch: StoredResourceMatch | undefined,
 	dedupeKeys: DedupeKeys,
-): Promise<Extract<ResourceOutcome, { status: "filtered" }> | null> {
+): Extract<ResourceOutcome, { status: "filtered" }> | null {
 	const { resource, embedding } = relevantResource
 	// the content hash over the native text, only when the Resource has content. empty rows must not collapse to one hash
 	const contentHash = hasNativeText(resource) ? toContentHash(resource.title, resource.snippet) : null
@@ -83,8 +108,7 @@ async function dedupeResource(
 	// stage 1 checks for a content-level duplicate, of a candidate this Scan let through or of a Resource that the Topic
 	// judged in an earlier Scan
 	if (contentHash !== null) {
-		const isHashDuplicate =
-			dedupeKeys.contentHashes.has(contentHash) || (await hasStoredHash(contentHash, storedDedupeScope))
+		const isHashDuplicate = dedupeKeys.contentHashes.has(contentHash) || storedResourceMatch?.hasSameHash
 		if (isHashDuplicate) {
 			return { status: "filtered", reason: "duplicate content" }
 		}
@@ -93,16 +117,14 @@ async function dedupeResource(
 	// stage 2 checks for a near-duplicate, of a candidate this Scan let through or of a Resource that the Topic judged
 	// in an earlier Scan
 	const isNearDuplicateResource =
-		embedding !== null &&
-		(hasNearDuplicateKey(dedupeKeys, embedding) || (await hasNearDuplicate(embedding, storedDedupeScope)))
+		embedding !== null && (hasNearDuplicateKey(dedupeKeys, embedding) || storedResourceMatch?.isNearDuplicate)
 	if (isNearDuplicateResource) {
 		return { status: "filtered", reason: "near-duplicate" }
 	}
 
-	// no duplicate. persist the hash for later Scans and remember both keys so a lower-ranked candidate dedupes against this one
+	// Compare lower-ranked candidates with the keys we have already accepted.
 	if (contentHash !== null) {
 		dedupeKeys.contentHashes.add(contentHash)
-		await db.update(resources).set({ contentHash }).where(eq(resources.id, resource.id))
 	}
 
 	// the vector that a lower-ranked candidate is measured against
@@ -113,7 +135,7 @@ async function dedupeResource(
 }
 
 /**
- * Returns the Resource with the content hash the dedupe pass just wrote to its row.
+ * Computes the hash that will be saved with the batch.
  */
 function toResourceWithContentHash(resource: Resource): Resource {
 	return {
@@ -122,36 +144,36 @@ function toResourceWithContentHash(resource: Resource): Resource {
 	}
 }
 
-// a Resource outside this Scan that the Topic judged and that has this content hash makes this a content-level
-// duplicate
-async function hasStoredHash(hash: string, { topicId, candidateIds }: StoredDedupeScope): Promise<boolean> {
-	// look for a judged Resource with the same hash
-	const [duplicate] = await db
-		.select({ id: resources.id })
-		.from(resources)
-		.where(
-			and(eq(resources.contentHash, hash), notInArray(resources.id, candidateIds), toJudgedResourceFilter(topicId)),
-		)
-		.limit(1)
-	return duplicate !== undefined
-}
-
-// whether the Topic judged a Resource outside this Scan whose embedding is close enough to this one to be a duplicate.
-// the distance is measured exactly, over the Topic's judged Resources alone, with no order for an index to walk
-async function hasNearDuplicate(embedding: number[], { topicId, candidateIds }: StoredDedupeScope): Promise<boolean> {
-	const [nearDuplicate] = await db
-		.select({ id: resources.id })
-		.from(resources)
-		.where(
-			and(
-				toJudgedResourceFilter(topicId),
-				notInArray(resources.id, candidateIds),
-				isNotNull(resources.embedding),
-				lt(cosineDistance(resources.embedding, embedding), NEAR_DUPLICATE_DISTANCE),
-			),
-		)
-		.limit(1)
-	return nearDuplicate !== undefined
+// Compare batches to judged rows only. Exact cosine distance and hash precedence stay unchanged.
+async function loadStoredResourceMatches(
+	items: RelevantResource[],
+	{ topicId, candidateIds }: StoredDedupeScope,
+): Promise<Map<string, StoredResourceMatch>> {
+	const matchesByResourceId = new Map<string, StoredResourceMatch>()
+	const judged = and(toJudgedResourceFilter(topicId), notInArray(resources.id, candidateIds))
+	for (const batch of toChunks(items, 100)) {
+		const values = batch.flatMap(({ resource, embedding }) => {
+			const hash = hasNativeText(resource) ? toContentHash(resource.title, resource.snippet) : null
+			if (!hash && !embedding) {
+				return []
+			}
+			return [sql`(${resource.id}::text,${hash}::text,${embedding ? JSON.stringify(embedding) : null}::vector)`]
+		})
+		if (!values.length) {
+			continue
+		}
+		const rows = await db
+			.select({
+				id: sql<string>`candidate.id`,
+				hasSameHash: sql<boolean>`candidate.hash is not null and exists (select 1 from ${resources} where ${judged} and ${resources.contentHash}=candidate.hash)`,
+				isNearDuplicate: sql<boolean>`candidate.embedding is not null and exists (select 1 from ${resources} where ${judged} and ${resources.embedding} <=> candidate.embedding < ${NEAR_DUPLICATE_DISTANCE})`,
+			})
+			.from(sql`(values ${sql.join(values, sql`,`)}) as candidate(id,hash,embedding)`)
+		for (const row of rows) {
+			matchesByResourceId.set(row.id, row)
+		}
+	}
+	return matchesByResourceId
 }
 
 /**

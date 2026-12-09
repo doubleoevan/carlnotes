@@ -8,53 +8,86 @@ import { topicPosts } from "@carlnotes/db/schema/topicPosts"
 import { subscriptions, topics } from "@carlnotes/db/schema/topics"
 import { toChangedSetMember, type ViewerCountRef, type ViewerCountSeed } from "@carlnotes/db/viewerCounts"
 import { toUserViewerElement } from "@carlnotes/server/viewerElements"
-import { eq, isNotNull } from "drizzle-orm"
+import { and, eq, isNotNull, sql } from "drizzle-orm"
 
 // one recorded viewer or listener of a topic, a Topic Post, or a podcast episode
 type RecordedViewer = { viewerCountRef: ViewerCountRef; userId: string }
 
 /**
- * Loads every topic's owner, active subscribers, and users who opened its findings, every published Topic Post's
- * author, and every podcast episode's listeners, as one seed per topic, Topic Post, and podcast episode.
+ * Groups viewers and listeners into seeds for the current page.
  */
-export async function loadViewerCountSeeds(): Promise<ViewerCountSeed[]> {
-	const [ownerRows, subscriberRows, findingOpenerRows, listenerRows, authorRows] = await Promise.all([
-		db.select({ topicId: topics.id, userId: topics.ownerId }).from(topics),
+export async function* loadViewerCountSeeds(): AsyncGenerator<ViewerCountSeed[]> {
+	// Redis deduplicates identical elements across pages and across different sources.
+	yield* seedPages("topic", async (after, limit) =>
 		db
-			.select({ topicId: subscriptions.topicId, userId: subscriptions.subscriberUserId })
+			.select({ id: topics.id, userId: topics.ownerId })
+			.from(topics)
+			.where(after ? sql`${topics.id} > ${after.id}` : undefined)
+			.orderBy(topics.id)
+			.limit(limit),
+	)
+	yield* seedPages("topic", async (after, limit) =>
+		db
+			.select({ id: subscriptions.topicId, userId: subscriptions.subscriberUserId })
 			.from(subscriptions)
-			.where(eq(subscriptions.isActive, true)),
+			.where(
+				and(
+					eq(subscriptions.isActive, true),
+					after
+						? sql`(${subscriptions.topicId},${subscriptions.subscriberUserId}) > (${after.id},${after.userId})`
+						: undefined,
+				),
+			)
+			.orderBy(subscriptions.topicId, subscriptions.subscriberUserId)
+			.limit(limit),
+	)
+	yield* seedPages("topic", async (after, limit) =>
 		db
-			.selectDistinct({ topicId: findings.topicId, userId: findingViews.userId })
+			.select({ id: findings.topicId, userId: findingViews.userId, findingViewId: findingViews.id })
 			.from(findingViews)
 			.innerJoin(findings, eq(findings.id, findingViews.findingId))
-			.where(isNotNull(findingViews.openedAt)),
+			.where(
+				and(isNotNull(findingViews.openedAt), after ? sql`${findingViews.id} > ${after.findingViewId}` : undefined),
+			)
+			.orderBy(findingViews.id)
+			.limit(limit),
+	)
+	yield* seedPages("podcastEpisode", async (after, limit) =>
 		db
-			.selectDistinct({
-				podcastEpisodeId: podcastEpisodeListens.podcastEpisodeId,
-				userId: podcastEpisodeListens.userId,
-			})
-			.from(podcastEpisodeListens),
+			.selectDistinct({ id: podcastEpisodeListens.podcastEpisodeId, userId: podcastEpisodeListens.userId })
+			.from(podcastEpisodeListens)
+			.where(
+				after
+					? sql`(${podcastEpisodeListens.podcastEpisodeId},${podcastEpisodeListens.userId}) > (${after.id},${after.userId})`
+					: undefined,
+			)
+			.orderBy(podcastEpisodeListens.podcastEpisodeId, podcastEpisodeListens.userId)
+			.limit(limit),
+	)
+	yield* seedPages("topicPost", async (after, limit) =>
 		db
-			.select({ topicPostId: topicPosts.id, userId: topicPosts.authorUserId })
+			.select({ id: topicPosts.id, userId: topicPosts.authorUserId })
 			.from(topicPosts)
-			.where(isNotNull(topicPosts.publishedAt)),
-	])
+			.where(and(isNotNull(topicPosts.publishedAt), after ? sql`${topicPosts.id} > ${after.id}` : undefined))
+			.orderBy(topicPosts.id)
+			.limit(limit),
+	)
+}
 
-	// every recorded viewer of a topic and of a Topic Post, and every listener of a podcast episode
-	const topicViewers = [...ownerRows, ...subscriberRows, ...findingOpenerRows].map(
-		({ topicId, userId }): RecordedViewer => ({ viewerCountRef: { kind: "topic", id: topicId }, userId }),
-	)
-	const podcastEpisodeListeners = listenerRows.map(
-		({ podcastEpisodeId, userId }): RecordedViewer => ({
-			viewerCountRef: { kind: "podcastEpisode", id: podcastEpisodeId },
-			userId,
-		}),
-	)
-	const topicPostAuthors = authorRows.map(
-		({ topicPostId, userId }): RecordedViewer => ({ viewerCountRef: { kind: "topicPost", id: topicPostId }, userId }),
-	)
-	return toViewerCountSeeds([...topicViewers, ...topicPostAuthors, ...podcastEpisodeListeners])
+type SeedRow = { id: string; userId: string; findingViewId?: string }
+
+async function* seedPages(
+	kind: ViewerCountRef["kind"],
+	load: (after: SeedRow | undefined, limit: number) => Promise<SeedRow[]>,
+): AsyncGenerator<ViewerCountSeed[]> {
+	// Each source supplies a stable cursor, including the view id for Topic findings.
+	const pageSize = 500
+	let after: SeedRow | undefined
+	do {
+		const rows = await load(after, pageSize)
+		yield toViewerCountSeeds(rows.map(({ id, userId }) => ({ viewerCountRef: { kind, id }, userId })))
+		after = rows.length === pageSize ? rows.at(-1) : undefined
+	} while (after)
 }
 
 /**

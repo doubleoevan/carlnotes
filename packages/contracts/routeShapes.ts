@@ -8,13 +8,18 @@ import { podcastEpisodeSpeakers } from "./enums"
 import { topicInviteBadge } from "./invites"
 import { chatToolCallPayload } from "./payloads"
 import { PODCAST_EPISODE_CHAPTER_POSITION_MAX } from "./podcastEpisodes"
+import { socialId } from "./social"
 import { proposeTopicEditPayload, topicDraftPayload } from "./topicPayloads"
 
 // what a write returns
 export const okResponse = z.object({ ok: z.literal(true) })
 
 // the home feed's query: every finding, or the unread ones
-export const topicFeedQuery = z.object({ all: z.enum(["true", "false"]).optional() })
+export const topicFeedQuery = z.object({
+	all: z.enum(["true", "false"]).optional(),
+	yours: optionalCardsPageNumber,
+	subscribed: optionalCardsPageNumber,
+})
 
 // the topic page read's query: whether the read pages the Topic Posts, with the zero-based page it holds, and whether it
 // holds the newest page of scans alone. a read without them holds both lists whole
@@ -48,6 +53,12 @@ export const podcastEpisodeChapterParam = z.object({
 	position: z.coerce.number().int().min(0).max(PODCAST_EPISODE_CHAPTER_POSITION_MAX),
 })
 export const nextUnplayedPodcastEpisodeQuery = z.object({ topicId: z.string().optional() })
+
+// A cursor alone must never fall back to the legacy full conversation.
+export const chatConversationQuery = z.object({
+	paged: z.literal("1").optional(),
+	before: socialId.optional(),
+})
 
 // the chat room routes' queries: the page before a message id, the ids to preview, and the id to resume after
 export const chatRoomMessagesQuery = z.object({ before: z.string().optional() })

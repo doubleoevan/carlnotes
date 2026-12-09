@@ -364,3 +364,40 @@ function toDailyCountRow(dailyCountField: string): DailyCountRow | null {
 		return null
 	}
 }
+
+// Collapse one batch into one HyperLogLog for the summary. Adding per-page estimates would count returning visitors twice.
+export async function mergeUniqueViewerCounters(uniqueViewerCounters: Uint8Array[]): Promise<Uint8Array | null> {
+	if (uniqueViewerCounters.length < 2) {
+		return uniqueViewerCounters[0] ?? null
+	}
+	// Give each bounded Redis operation its own timeout, carrying only the union to the next chunk.
+	let merged: Uint8Array | null = null
+	for (const chunk of toChunks(uniqueViewerCounters, SKETCH_CHUNK_SIZE - 1)) {
+		merged = await mergeViewerCounterChunk(merged ? [merged, ...chunk] : chunk)
+	}
+	return merged
+}
+
+async function mergeViewerCounterChunk(uniqueViewerCounters: Uint8Array[]): Promise<Uint8Array> {
+	const prefix = `${MERGE_KEY_PREFIX}${crypto.randomUUID()}:`
+	const result = await runWithRedis("dashboard sketch union", async (client) => {
+		const target = `${prefix}union`
+		const keys = uniqueViewerCounters.map((_, index) => prefix + index)
+		try {
+			await Promise.all(
+				uniqueViewerCounters.map((counter, index) =>
+					client.set(prefix + index, counter, "EX", String(TEMPORARY_KEY_SECONDS)),
+				),
+			)
+			await client.send("PFMERGE", [target, ...keys])
+			await client.send("EXPIRE", [target, String(TEMPORARY_KEY_SECONDS)])
+			return await client.getBuffer(target)
+		} finally {
+			await client.del(target, ...keys)
+		}
+	})
+	if (!result) {
+		throw new Error("Could not merge Dashboard visitors")
+	}
+	return result
+}

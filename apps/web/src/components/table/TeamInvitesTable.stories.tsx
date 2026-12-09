@@ -1,9 +1,11 @@
 // the Teams page's team invitations table: who the member invited to their team and whether each one joined
-import { sendDeleteTeamInvite } from "@carlnotes/client/teamClient"
+import { fetchSentTeamInvites, sendDeleteTeamInvite } from "@carlnotes/client/teamClient"
 import type { TeamIdentity } from "@carlnotes/contracts/teamIdentity"
 import type { TeamsPageResponse } from "@carlnotes/contracts/teams"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
 import { fn, mocked } from "storybook/test"
+import { AccordionSection } from "@/components/common/AccordionSection"
+import { Accordion } from "@/components/primitives/accordion"
 import { STORY_PEOPLE, toStoryProfile } from "../../../.storybook/fixtures"
 import { STORY_TEAMS } from "../../../.storybook/fixtures/teams"
 import { SentTeamInvitesTable } from "./TeamInvitesTable"
@@ -87,4 +89,19 @@ export const WithdrawConfirmation: Story = {
 	play: async ({ canvas, userEvent }) => {
 		await userEvent.click(canvas.getByRole("switch", { name: "Withdraw the invite to noor@example.com" }))
 	},
+}
+
+// Hold the same request the Teams page makes when it opens the invitations section.
+export const Loading: Story = {
+	args: { invites: [], sentInviteCount: 3 },
+	beforeEach: () => {
+		mocked(fetchSentTeamInvites).mockReturnValue(new Promise(() => {}))
+	},
+	render: (args) => (
+		<Accordion type="multiple" defaultValue={["invites"]}>
+			<AccordionSection value="invites" title="Your team invites" countLabel="3 invites">
+				<SentTeamInvitesTable {...args} />
+			</AccordionSection>
+		</Accordion>
+	),
 }

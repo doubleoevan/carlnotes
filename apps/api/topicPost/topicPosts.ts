@@ -1,6 +1,6 @@
 // a Topic's Topic Posts as they read: the rows a card and a page read, the cards, and who may read and write one
 
-import { CARDS_PAGE_SIZE } from "@carlnotes/contracts/cardPages"
+import { CARDS_PAGE_SIZE, type CardsPagePosition } from "@carlnotes/contracts/cardPages"
 import { toReactionCount } from "@carlnotes/contracts/home"
 import { toTopicPostPath } from "@carlnotes/contracts/seo"
 import { type ReactionSummary, type SocialTarget, toSocialTargetKey } from "@carlnotes/contracts/social"
@@ -8,7 +8,7 @@ import { toTopicPostImageUrls } from "@carlnotes/contracts/topicImages"
 import { TOPIC_POST_BODY_IMAGES_PATH } from "@carlnotes/contracts/topicPostBodyImages"
 import type { TopicPostCard, TopicPostCardsPage } from "@carlnotes/contracts/topicPosts"
 // the tables, the gate, and the readers the rows join
-import { db } from "@carlnotes/db"
+import { type DbHandle, db } from "@carlnotes/db"
 import { memoizeRowsById } from "@carlnotes/db/requestMemo"
 import { topicPosts } from "@carlnotes/db/schema/topicPosts"
 import { topics } from "@carlnotes/db/schema/topics"
@@ -60,11 +60,16 @@ export type TopicPostCardRow = {
 	author: Omit<TopicPostRow["author"], "image">
 }
 
-// a read of Topic Post card rows with each post's Topic and author, which a caller filters and orders
+// Count each page and its pinned posts in the same snapshot as the cards.
+const topicPostPageCounts = {
+	totalCount: sql<number>`count(*) over ()`.mapWith(Number),
+	pinnedCount: sql<number>`count(${topicPosts.profileOrder}) over ()`.mapWith(Number),
+}
+
 // biome-ignore lint/nursery/useExplicitReturnType: the query's type is drizzle's generated builder type
-function toTopicPostCardRowQuery() {
-	return db
-		.select(topicPostCardRowColumns)
+function toTopicPostCardRowQuery(withTotals = false, handle: DbHandle = db) {
+	return handle
+		.select(withTotals ? { ...topicPostCardRowColumns, ...topicPostPageCounts } : topicPostCardRowColumns)
 		.from(topicPosts)
 		.innerJoin(topics, eq(topics.id, topicPosts.topicId))
 		.innerJoin(users, eq(users.id, topicPosts.authorUserId))
@@ -211,11 +216,17 @@ function toTopicPostListFilter(userId: string | null, topicId: string): SQL | un
  * first among those at one position, then the rest newest first.
  */
 export function loadProfileOrderTopicPostRows(topicPostFilter: SQL | undefined): Promise<TopicPostCardRow[]> {
-	// the published posts with their Topics and authors, the featured ones first
 	return toTopicPostCardRowQuery()
 		.where(and(isNotNull(topicPosts.publishedAt), topicPostFilter))
-		.orderBy(sql`${topicPosts.profileOrder} is null`, asc(topicPosts.profileOrder), desc(topicPosts.publishedAt))
+		.orderBy(...PROFILE_POST_ORDER)
 }
+
+const PROFILE_POST_ORDER = [
+	sql`${topicPosts.profileOrder} is null`,
+	asc(topicPosts.profileOrder),
+	desc(topicPosts.publishedAt),
+	topicPosts.id,
+]
 
 /**
  * Loads the Topic Posts' card rows with their Topics and authors, in the ids' order. A post deleted since its id was
@@ -330,4 +341,83 @@ export async function isTopicPostImageReported(
 		subjectId: topicPost.id,
 		changedAt: topicPost.imageUpdatedAt,
 	})
+}
+
+type TopicPostPageRows = {
+	rows: TopicPostCardRow[]
+	position: CardsPagePosition
+	pinned: number
+}
+
+// Read one page with its totals. Only an out-of-range offset needs to find the last remaining page.
+async function loadClampedTopicPostPage(
+	filter: SQL | undefined,
+	order: (typeof topicPosts.id | SQL)[],
+	page: number,
+): Promise<TopicPostPageRows> {
+	const loadRows = (
+		handle: DbHandle,
+		pageIndex: number,
+	): Promise<(TopicPostCardRow & { totalCount?: number; pinnedCount?: number })[]> =>
+		toTopicPostCardRowQuery(true, handle)
+			.where(filter)
+			.orderBy(...order)
+			.limit(CARDS_PAGE_SIZE)
+			.offset(pageIndex * CARDS_PAGE_SIZE)
+	const rows = await loadRows(db, page)
+	if (rows.length || !page) {
+		return {
+			rows,
+			position: { page, totalCount: rows[0]?.totalCount ?? rows.length },
+			pinned: rows[0]?.pinnedCount ?? 0,
+		}
+	}
+
+	// A second deletion during recovery must not change the last page between its count and selection.
+	return db.transaction(
+		async (transaction) => {
+			const [counts] = await transaction
+				.select({ total: count(), pinned: count(topicPosts.profileOrder) })
+				.from(topicPosts)
+				.innerJoin(topics, eq(topics.id, topicPosts.topicId))
+				.innerJoin(users, eq(users.id, topicPosts.authorUserId))
+				.where(filter)
+			const totalCount = counts?.total ?? 0
+			const pageIndex = Math.min(page, Math.max(0, Math.ceil(totalCount / CARDS_PAGE_SIZE) - 1))
+			return {
+				rows: totalCount ? await loadRows(transaction, pageIndex) : [],
+				position: { page: pageIndex, totalCount },
+				pinned: counts?.pinned ?? 0,
+			}
+		},
+		{ isolationLevel: "repeatable read", accessMode: "read only" },
+	)
+}
+
+export async function loadTopicPagePosts(
+	userId: string | null,
+	topicId: string,
+	page?: number,
+): Promise<{ topicPosts: TopicPostCard[]; position?: CardsPagePosition }> {
+	if (page === undefined) {
+		return { topicPosts: await loadTopicPostCards(userId, topicId), position: undefined }
+	}
+	// Hydrate only the page that the reader will see.
+	const { rows, position } = await loadClampedTopicPostPage(
+		toTopicPostListFilter(userId, topicId),
+		TOPIC_POST_LIST_ORDER,
+		page,
+	)
+	return { topicPosts: await toTopicPostCards(rows), position }
+}
+
+export async function loadProfileOrderTopicPostPage(
+	filter: SQL | undefined,
+	page?: number,
+): Promise<{ rows: TopicPostCardRow[]; position?: CardsPagePosition; pinned: number }> {
+	if (page === undefined) {
+		const rows = await loadProfileOrderTopicPostRows(filter)
+		return { rows, position: undefined, pinned: rows.filter((row) => row.topicPost.profileOrder !== null).length }
+	}
+	return loadClampedTopicPostPage(and(isNotNull(topicPosts.publishedAt), filter), PROFILE_POST_ORDER, page)
 }

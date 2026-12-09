@@ -9,6 +9,7 @@ import {
 	countSketchGroups,
 	deleteTakenDailyCountSketches,
 	mergeTakenDailyCountSketches,
+	mergeUniqueViewerCounters,
 	returnDailyCountEntries,
 	takeDailyCountEntries,
 } from "./dailyCountBuffer"
@@ -124,4 +125,16 @@ test("each group counts the distinct people its sketches hold together, and an e
 		["u:b", "u:c"],
 	].map((members) => new TextEncoder().encode(JSON.stringify(members)))
 	expect(await countSketchGroups(sketches, [[0, 1], [1], []])).toEqual([3, 2, 0])
+})
+
+test("the Dashboard union counts a returning viewer only once across Redis chunks", async () => {
+	// Span three chunks with one viewer common to every counter.
+	stubRedisClient()
+	const uniqueViewerCounters = Array.from({ length: 205 }, (_, index) =>
+		Buffer.from(JSON.stringify(["returning", String(index)])),
+	)
+	const viewers = toSketchPeople(await mergeUniqueViewerCounters(uniqueViewerCounters))
+	expect(viewers).toHaveLength(206)
+	expect(viewers).toContain("returning")
+	expect(viewers).toContain("204")
 })

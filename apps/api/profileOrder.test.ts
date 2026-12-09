@@ -224,3 +224,30 @@ test("a film still rendering, a removed podcast episode's, a private topic's, an
 	}
 	expect(purgeProfileSpy).not.toHaveBeenCalled()
 })
+
+test("a profile batch stops at the first unavailable topic and clears the accepted changes once", async () => {
+	// The first topic belongs to the user and the second one is missing.
+	const purge = spyOn(edgeCache, "clearProfilePage").mockResolvedValue(undefined)
+	const queries = stubConnectionPool(({ text, values }) => {
+		if (text.includes("count(*)")) {
+			return [[0]]
+		}
+		if (text.includes('"profile_order"')) {
+			return text.startsWith("select") ? [[null]] : []
+		}
+		return text.includes('from "topics"') && values.includes("first") ? [["first", "owner-1", "public", null]] : []
+	})
+
+	// The remaining move must never reach the database.
+	const response = await toSignedInApp(profileOrderRoute, "owner-1").request("/profile-order", {
+		method: "PATCH",
+		headers: { "content-type": "application/json" },
+		body: JSON.stringify({
+			section: "topics",
+			moves: ["first", "missing", "last"].map((id, index) => ({ id, position: index + 1 })),
+		}),
+	})
+	expect(response.status).toBe(404)
+	expect(purge).toHaveBeenCalledTimes(1)
+	expect(queries.some(({ values }) => values.includes("last"))).toBe(false)
+})

@@ -1,7 +1,7 @@
 import { fetchTopicFeed } from "@carlnotes/client/topicClient"
 import { resourceKinds as allResourceKinds } from "@carlnotes/contracts/enums"
 import type { TagMatchMode, TopicFindingFilter, TopicFindingSort } from "@carlnotes/contracts/findings"
-import type { TopicFeedResponse } from "@carlnotes/contracts/topics"
+import type { TopicFeedPageIndexes, TopicFeedResponse } from "@carlnotes/contracts/topics"
 import { onlineManager, queryOptions, useQuery, useQueryClient } from "@tanstack/react-query"
 import { type Dispatch, type SetStateAction, useCallback, useMemo, useState } from "react"
 import { filterTopicFeed, type ResourceKind, toggleTopicResourceKind } from "../lib/topicFeed"
@@ -13,6 +13,7 @@ export type UseTopicFeedStateOptions = {
 	userId: string | null
 	isEnabled?: boolean
 	visitorInitialData?: TopicFeedResponse
+	pages?: TopicFeedPageIndexes
 	shouldUpdateOptimistically?: boolean
 }
 export type TopicFeedFilters = {
@@ -51,6 +52,7 @@ export type TopicFeedState = TopicFeedFilters & {
 export function useTopicFeedState({
 	userId,
 	visitorInitialData,
+	pages,
 	isEnabled: enabledByReader,
 	shouldUpdateOptimistically = false,
 }: UseTopicFeedStateOptions): TopicFeedState {
@@ -58,8 +60,11 @@ export function useTopicFeedState({
 	const isEnabled = enabledByReader ?? true
 	const initialData = userId === null ? visitorInitialData : undefined
 	const queryClient = useQueryClient()
+	const filters = useTopicFeedFilters()
+	const requestedTopicFeedPages =
+		userId && !filters.tagFilters.length && filters.sort !== "trending" ? pages : undefined
 	const query = useQuery({
-		...topicFeedQueryOptions(userId),
+		...topicFeedQueryOptions(userId, requestedTopicFeedPages),
 		enabled: isEnabled,
 		initialData,
 		...(initialData ? { staleTime: 60_000 } : enabledByReader === undefined ? { staleTime: 0 } : {}),
@@ -69,7 +74,6 @@ export function useTopicFeedState({
 		() => queryClient.invalidateQueries({ queryKey: topicFeedQueryOptions(userId).queryKey, refetchType: "none" }),
 		[queryClient, userId],
 	)
-	const filters = useTopicFeedFilters()
 	const actions = useTopicFindingActions({ userId, shouldUpdateOptimistically })
 	const refresh = useTopicFeedRefresh(query.refetch, isEnabled, invalidateFeed)
 
@@ -83,8 +87,9 @@ export function useTopicFeedState({
 		[presentedTopicFeed, filters],
 	)
 	const knownTags = useMemo(() => {
-		const topics = query.data?.sections.flatMap((section) => section.topics) ?? []
-		return [...new Set(topics.flatMap((topic) => topic.tags))].sort()
+		const tags =
+			query.data?.sections.flatMap((section) => section.allTags ?? section.topics.flatMap((topic) => topic.tags)) ?? []
+		return [...new Set(tags)].sort()
 	}, [query.data])
 	return useMemo(
 		() => ({
@@ -149,14 +154,19 @@ export function useTopicFeedFilters(): TopicFeedFilters {
 }
 
 /** The same identity and short freshness window serve intent prefetches and mounted readers. */
-export function topicFeedQueryOptions(userId: string | null) {
-	return queryOptions({ queryKey: ["topic-feed", userId], staleTime: 5_000, queryFn: loadTopicFeed })
+// biome-ignore lint/nursery/useExplicitReturnType: queryOptions tags the key with the inferred response for cache readers.
+export function topicFeedQueryOptions(userId: string | null, pages?: TopicFeedPageIndexes) {
+	return queryOptions({
+		queryKey: pages ? ["topic-feed", userId, pages] : ["topic-feed", userId],
+		staleTime: 5_000,
+		queryFn: () => loadTopicFeed(pages),
+	})
 }
 
 // log a failed read before Query records its error
-async function loadTopicFeed(): Promise<TopicFeedResponse> {
+async function loadTopicFeed(pages?: TopicFeedPageIndexes): Promise<TopicFeedResponse> {
 	try {
-		return await fetchTopicFeed(true)
+		return await fetchTopicFeed(true, pages)
 	} catch (error) {
 		console.error("feed load failed", error)
 		throw error

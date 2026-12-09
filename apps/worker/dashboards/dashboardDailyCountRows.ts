@@ -20,7 +20,7 @@ import { findings, resources } from "@carlnotes/db/schema/scans"
 import { teams } from "@carlnotes/db/schema/teams"
 import { topicPosts } from "@carlnotes/db/schema/topicPosts"
 import { topics } from "@carlnotes/db/schema/topics"
-import { and, between, eq, exists, inArray, isNotNull, isNull, ne, or, type SQL } from "drizzle-orm"
+import { and, between, eq, exists, inArray, isNotNull, isNull, ne, or, type SQL, sql } from "drizzle-orm"
 
 // the longest title a chart shows
 const TITLE_MAX_LENGTH = 120
@@ -42,7 +42,14 @@ export type DashboardDailyCountRow = {
 }
 
 // the subject, and the window's first and last completed days
-type LoadDailyCountRowsOptions = { subject: DashboardSubject | "platform"; firstDay: string; lastDay: string }
+const COUNT_PAGE_SIZE = 500
+type DailyCountCursor = Pick<DashboardDailyCountRow, "itemId" | "day" | "placeKey" | "format">
+type LoadDailyCountRowsOptions = {
+	after?: DailyCountCursor
+	subject: DashboardSubject | "platform"
+	firstDay: string
+	lastDay: string
+}
 
 /**
  * Returns the subject's topics as a filter. A person's Dashboard reads every topic they own, on a team or not. A team's
@@ -80,12 +87,15 @@ function toDashboardOwnershipFilter(subject: DashboardSubject | "platform"): SQL
 /**
  * Loads the views of one kind of the subject's items over the window.
  */
-export async function loadDailyViewCountRows(
+async function loadDailyViewCountRows(
 	itemKind: ViewItemKind,
-	{ subject, firstDay, lastDay }: LoadDailyCountRowsOptions,
+	{ subject, firstDay, lastDay, after }: LoadDailyCountRowsOptions,
 ): Promise<DashboardDailyCountRow[]> {
 	const viewFilter = and(
 		eq(dailyViewCounts.itemKind, itemKind),
+		after
+			? sql`(${dailyViewCounts.itemId},${dailyViewCounts.day},${dailyViewCounts.placeKey}) > (${after.itemId},${after.day},${after.placeKey})`
+			: undefined,
 		between(dailyViewCounts.day, firstDay, lastDay),
 		toSubjectTopicFilter(subject),
 	)
@@ -110,11 +120,14 @@ export async function loadDailyViewCountRows(
 
 	// a topic's own views
 	if (itemKind === "topic") {
-		const topicRows = await db
+		const query = db
 			.select(rowColumns)
 			.from(dailyViewCounts)
 			.innerJoin(topics, eq(topics.id, dailyViewCounts.itemId))
 			.where(viewFilter)
+		const topicRows = await query
+			.orderBy(dailyViewCounts.itemId, dailyViewCounts.day, dailyViewCounts.placeKey)
+			.limit(COUNT_PAGE_SIZE)
 
 		// each row titled by its topic
 		return topicRows.map((topicRow) => {
@@ -125,13 +138,16 @@ export async function loadDailyViewCountRows(
 
 	// a finding's views, titled by its resource
 	if (itemKind === "finding") {
-		const findingRows = await db
+		const query = db
 			.select({ ...rowColumns, title: resources.title })
 			.from(dailyViewCounts)
 			.innerJoin(findings, eq(findings.id, dailyViewCounts.itemId))
 			.innerJoin(topics, eq(topics.id, findings.topicId))
 			.innerJoin(resources, eq(resources.id, findings.resourceId))
 			.where(viewFilter)
+		const findingRows = await query
+			.orderBy(dailyViewCounts.itemId, dailyViewCounts.day, dailyViewCounts.placeKey)
+			.limit(COUNT_PAGE_SIZE)
 
 		// each row titled by its finding's resource
 		return findingRows.map((findingRow) => {
@@ -145,12 +161,15 @@ export async function loadDailyViewCountRows(
 	}
 
 	// a published Topic Post's views
-	const topicPostRows = await db
+	const query = db
 		.select({ ...rowColumns, title: topicPosts.title })
 		.from(dailyViewCounts)
 		.innerJoin(topicPosts, eq(topicPosts.id, dailyViewCounts.itemId))
 		.innerJoin(topics, eq(topics.id, topicPosts.topicId))
 		.where(and(viewFilter, isNotNull(topicPosts.publishedAt)))
+	const topicPostRows = await query
+		.orderBy(dailyViewCounts.itemId, dailyViewCounts.day, dailyViewCounts.placeKey)
+		.limit(COUNT_PAGE_SIZE)
 
 	// each row titled by its Topic Post
 	return topicPostRows.map((topicPostRow) => {
@@ -163,12 +182,12 @@ export async function loadDailyViewCountRows(
 /**
  * Loads the plays of the subject's published podcast episodes in the chosen format over the window.
  */
-export async function loadDailyPlayCountRows(
+async function loadDailyPlayCountRows(
 	playFormat: DashboardPlayFormat,
-	{ subject, firstDay, lastDay }: LoadDailyCountRowsOptions,
+	{ subject, firstDay, lastDay, after }: LoadDailyCountRowsOptions,
 ): Promise<DashboardDailyCountRow[]> {
 	const formats = playFormat === "both" ? podcastEpisodeFormats : [playFormat]
-	const playRows = await db
+	const query = db
 		.select({
 			itemId: dailyPlayCounts.podcastEpisodeId,
 			format: dailyPlayCounts.format,
@@ -196,6 +215,9 @@ export async function loadDailyPlayCountRows(
 		.where(
 			and(
 				inArray(dailyPlayCounts.format, [...formats]),
+				after
+					? sql`(${dailyPlayCounts.podcastEpisodeId},${dailyPlayCounts.format},${dailyPlayCounts.day},${dailyPlayCounts.placeKey}) > (${after.itemId},${after.format},${after.day},${after.placeKey})`
+					: undefined,
 				between(dailyPlayCounts.day, firstDay, lastDay),
 				eq(podcastEpisodes.status, "published"),
 				subject === "platform" && playFormat === "video"
@@ -215,6 +237,9 @@ export async function loadDailyPlayCountRows(
 				toSubjectTopicFilter(subject),
 			),
 		)
+	const playRows = await query
+		.orderBy(dailyPlayCounts.podcastEpisodeId, dailyPlayCounts.format, dailyPlayCounts.day, dailyPlayCounts.placeKey)
+		.limit(COUNT_PAGE_SIZE)
 
 	// each play row with its podcast episode's title and path
 	return playRows.map((playRow) => {
@@ -258,5 +283,41 @@ function toDashboardDailyCountRow({ readRow, title, path }: ToDashboardDailyCoun
 		count: readRow.count,
 		sketch: readRow.sketch,
 		format: null,
+	}
+}
+
+// A chart must see every row of an item together to union its viewers correctly. Carry the last item across a page boundary.
+export async function* loadDailyCountPages(
+	selection: ViewItemKind | DashboardPlayFormat,
+	options: LoadDailyCountRowsOptions,
+): AsyncGenerator<DashboardDailyCountRow[]> {
+	let after: DailyCountCursor | undefined
+	let carry: DashboardDailyCountRow[] = []
+	while (true) {
+		const pageOptions: LoadDailyCountRowsOptions = { ...options, after }
+		const page: DashboardDailyCountRow[] =
+			selection === "audio" || selection === "video" || selection === "both"
+				? await loadDailyPlayCountRows(selection, pageOptions)
+				: await loadDailyViewCountRows(selection, pageOptions)
+		after = page.at(-1)
+		if (!after || page.length < COUNT_PAGE_SIZE) {
+			carry.push(...page)
+			if (carry.length) {
+				yield carry
+			}
+			return
+		}
+		// An item can span many pages. Append its next block without copying the earlier blocks.
+		const lastItemId = after.itemId
+		if (carry[0]?.itemId === lastItemId) {
+			carry.push(...page)
+			continue
+		}
+		const split = page.findIndex((row) => row.itemId === lastItemId)
+		carry.push(...page.slice(0, split))
+		if (carry.length) {
+			yield carry
+		}
+		carry = page.slice(split)
 	}
 }

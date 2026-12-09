@@ -153,10 +153,6 @@ const STORY = {
 	similarity: 0.6,
 } as Parameters<typeof dedupeResources>[0]["relevantResources"][number]
 
-// the judged pages of a Topic: the ones it holds a Finding for, and the ones whose Finding its limit removed
-const JUDGED_RESOURCES_FILTER =
-	'"resources"."id" in ((select "resource_id" from "findings" where "findings"."topic_id" = $3) union (select "resource_id" from "filtered_findings" where "filtered_findings"."topic_id" = $4))'
-
 // one Topic never loses a story because another Topic's Scan stored it first
 test("a story that only another Topic stored is still scored for this one", async () => {
 	// no page that this Topic judged has the story's hash or sits near its vector
@@ -170,29 +166,20 @@ test("a story that only another Topic stored is still scored for this one", asyn
 	})
 	expect(resourcesToScore.map((resource) => resource.id)).toEqual(["story"])
 
-	// the hash read looks among the Topic's judged pages alone, without this Scan's candidates
-	const [hashRead, nearDuplicateRead] = sentQueries.filter((sentQuery) => sentQuery.text.startsWith("select"))
-	expect(hashRead?.text).toContain(
-		`where ("resources"."content_hash" = $1 and "resources"."id" not in ($2) and ${JUDGED_RESOURCES_FILTER})`,
-	)
-	expect(hashRead?.values).toEqual([
-		toContentHash("Burr grinders compared", "Twelve grinders."),
-		"story",
-		"topic-1",
-		"topic-1",
-		1,
-	])
-
-	// the near-duplicate read measures the distance over those pages, with no order for an index to walk
-	expect(nearDuplicateRead?.text).toContain('"resources"."id" in ((select "resource_id" from "findings"')
-	expect(nearDuplicateRead?.text).toContain('"resources"."embedding" <=> $')
-	expect(nearDuplicateRead?.text).not.toContain("order by")
+	// Both checks exclude the current candidates and stay scoped to the same Topic.
+	const reads = sentQueries.filter((query) => query.text.startsWith("select"))
+	expect(reads).toHaveLength(1)
+	expect(reads[0]?.text).toContain('from "filtered_findings"')
+	expect(reads[0]?.text).toContain('"resources"."id" not in')
+	expect(reads[0]?.text).toContain('"embedding" <=> candidate.embedding')
+	expect(reads[0]?.values).toContain(toContentHash("Burr grinders compared", "Twelve grinders."))
+	expect(reads[0]?.values).toContain("topic-1")
 })
 
 test("a page that the Topic judged before drops its copy and its near-duplicate", async () => {
 	// the Topic holds a Finding or a filtered finding for a page with the story's hash
 	const reviewOutcome = emptyReviewOutcome()
-	stubConnectionPool(({ text }) => (text.includes('"resources"."content_hash" = $1') ? [["judged-page"]] : []))
+	stubConnectionPool(({ text }) => (text.includes("candidate.hash") ? [["story", true, false]] : []))
 	const dedupeOptions = {
 		topicId: "topic-1",
 		candidateIds: ["story"],
@@ -204,7 +191,7 @@ test("a page that the Topic judged before drops its copy and its near-duplicate"
 
 	// another hash, and a judged page within the near-duplicate distance of the story's vector
 	restoreConnectionPool()
-	stubConnectionPool(({ text }) => (text.includes("<=>") ? [["judged-page"]] : []))
+	stubConnectionPool(({ text }) => (text.includes("<=>") ? [["story", false, true]] : []))
 	expect(await dedupeResources({ ...dedupeOptions, relevantResources: [STORY] })).toEqual([])
 	expect(reviewOutcome.filteredCounts["near-duplicate"]).toBe(1)
 })

@@ -4,6 +4,7 @@ import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { ADMIN_USER_ACCESS_ROW, restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import * as feedCaches from "@carlnotes/db/topicFeedCaches"
 import * as edgeCache from "../edgeCache"
+import { homeRoute } from "../home/homeRoute"
 import { toSignedInApp } from "../testSession"
 import { homeOrderRoute } from "./homeOrder"
 
@@ -73,5 +74,28 @@ test("a new position moves the topic and clears the home's caches", async () => 
 	// the topic leaves its position, then takes the new one
 	const orderWrites = sentQueries.filter(({ text }) => text.startsWith('update "topics" set "feature_order" = $1'))
 	expect(orderWrites.map(({ values }) => values[0])).toEqual([null, 1])
+	expect(clearFeedCachesSpy).toHaveBeenCalledTimes(1)
+})
+
+test("only an admin can reorder Home and the batch clears shared caches once", async () => {
+	// A visitor gets no writes.
+	const { sentQueries, clearFeedCachesSpy } = stubFeaturedTopic(null)
+	const request = {
+		method: "PATCH",
+		headers: { "content-type": "application/json" },
+		body: JSON.stringify({
+			section: "topics",
+			moves: [
+				{ id: "first", position: 1 },
+				{ id: "second", position: 2 },
+			],
+		}),
+	}
+	expect((await homeRoute.request("/home-order", request)).status).toBe(401)
+	expect(sentQueries.some(({ text }) => text.startsWith("update"))).toBe(false)
+
+	// Both moves apply under the admin's identity.
+	const response = await toSignedInApp(homeRoute, "admin-1").request("/home-order", request)
+	expect(response.status).toBe(200)
 	expect(clearFeedCachesSpy).toHaveBeenCalledTimes(1)
 })

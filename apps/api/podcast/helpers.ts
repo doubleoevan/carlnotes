@@ -229,7 +229,10 @@ export async function loadScanPodcastEpisodes({
 	scanIds: ReadonlySet<string>
 }): Promise<Map<string, TopicScan["podcastEpisode"]>> {
 	// the listed scans' published podcast episodes, then their summaries
-	const scanPodcastEpisodeRows = toScanPodcastEpisodeRows(await loadPublishedPodcastEpisodeRows(topic, userId), scanIds)
+	const scanPodcastEpisodeRows = toScanPodcastEpisodeRows(
+		await loadPublishedPodcastEpisodeRows(topic, userId, { scanIds }),
+		scanIds,
+	)
 	const scanPodcastEpisodeSummaries = await loadPodcastEpisodeSummaries(
 		scanPodcastEpisodeRows.map((podcastEpisodeRow) => ({ podcastEpisodeRow, topic })),
 	)
@@ -253,9 +256,9 @@ export async function loadListenablePodcastEpisodes({
 	}
 
 	// the given podcast episodes among the published ones that the user may listen to, then their summaries
-	const podcastEpisodeRows = (await loadPublishedPodcastEpisodeRows(topic, userId)).filter((podcastEpisodeRow) =>
-		podcastEpisodeIds.has(podcastEpisodeRow.id),
-	)
+	const podcastEpisodeRows = (
+		await loadPublishedPodcastEpisodeRows(topic, userId, { episodeIds: podcastEpisodeIds })
+	).filter((podcastEpisodeRow) => podcastEpisodeIds.has(podcastEpisodeRow.id))
 	const podcastEpisodeSummaries = await loadPodcastEpisodeSummaries(
 		podcastEpisodeRows.map((podcastEpisodeRow) => ({ podcastEpisodeRow, topic })),
 	)
@@ -313,7 +316,7 @@ export async function loadSeasonPodcastEpisodes({
 	hasVideo,
 }: LoadSeasonPodcastEpisodesOptions): Promise<SeasonPodcastEpisodes> {
 	// load the topic's published podcast episodes, and keep the season's podcast episodes
-	const publishedPodcastEpisodeRows = await loadPublishedPodcastEpisodeRows(topic, userId)
+	const publishedPodcastEpisodeRows = await loadPublishedPodcastEpisodeRows(topic, userId, { season })
 	const seasonPodcastEpisodes = await toSeasonPodcastEpisodes({ topic, publishedPodcastEpisodeRows, userId, season })
 
 	// a released mobile build's films list asks for the podcast episodes with a ready film

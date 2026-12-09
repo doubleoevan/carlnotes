@@ -3,7 +3,8 @@
 import { toCardsPage } from "@carlnotes/contracts/cardPages"
 import { type ProfilePageRead, profilePageReadQuery, profileTopicPostsQuery } from "@carlnotes/contracts/pageReads"
 import type { ProfileUserState } from "@carlnotes/contracts/pageUserStates"
-import type { ProfileResponse, ProfileTopicPostCard } from "@carlnotes/contracts/profilePage"
+import type { ProfileResponse } from "@carlnotes/contracts/profilePage"
+import type { TopicPostCardsPage } from "@carlnotes/contracts/topicPosts"
 import { loadProfileReadAccess } from "@carlnotes/db/profileReadAccess"
 import { readVisitorPage, toVisitorProfilePageKey } from "@carlnotes/db/visitorPageCaches"
 import { zValidator } from "@hono/zod-validator"
@@ -37,6 +38,7 @@ export const profilePageReadRoute = new Hono<AppEnv>()
 			const profilePageRead = await readProfilePageRead({
 				profileUserId,
 				sessionUserId,
+				topicPostsPage: paged && sessionUserId !== profileUserId ? topicPostsPage : undefined,
 				audienceUserId: currentProfileAudienceUser(context, audience),
 			})
 			if (!profilePageRead) {
@@ -55,17 +57,19 @@ export const profilePageReadRoute = new Hono<AppEnv>()
 	.get("/profiles/:userId/topic-posts", zValidator("query", profileTopicPostsQuery), async (context) => {
 		const { audience, page } = context.req.valid("query")
 		const profileTopicPostCards = await readProfileTopicPostCards({
+			topicPostsPage: page,
 			profileUserId: context.req.param("userId"),
 			sessionUserId: currentUser(context),
 			audienceUserId: currentProfileAudienceUser(context, audience),
 		})
-		return profileTopicPostCards
-			? context.json(toTopicPostCardsPage(profileTopicPostCards, page))
-			: context.json({ error: "not found" }, 404)
+		return profileTopicPostCards ? context.json(profileTopicPostCards) : context.json({ error: "not found" }, 404)
 	})
 
 // the profile with one zero-based page of the person's Topic Posts and where the page sits
 function toPagedProfile(profile: ProfileResponse, topicPostsPage: number): ProfileResponse {
+	if (profile.profileTopicPostsPage) {
+		return profile
+	}
 	const { rows, position } = toCardsPage(profile.profileTopicPosts, topicPostsPage)
 	return { ...profile, profileTopicPosts: rows, profileTopicPostsPage: position }
 }
@@ -79,22 +83,35 @@ async function readProfileTopicPostCards({
 	profileUserId,
 	sessionUserId,
 	audienceUserId,
-}: ReadProfilePageReadOptions): Promise<ProfileTopicPostCard[] | null> {
+	topicPostsPage,
+}: ReadProfilePageReadOptions): Promise<TopicPostCardsPage | null> {
 	if (!sessionUserId) {
-		return (await readVisitorProfilePageRead(profileUserId))?.profile.profileTopicPosts ?? null
+		const profile = (await readVisitorProfilePageRead(profileUserId, topicPostsPage))?.profile
+		if (!profile) {
+			return null
+		}
+		return profile.profileTopicPostsPage
+			? { topicPosts: profile.profileTopicPosts, totalCount: profile.profileTopicPostsPage.totalCount }
+			: toTopicPostCardsPage(profile.profileTopicPosts, topicPostsPage ?? 0)
 	}
-
-	// the person must exist, and the posts are read for the audience the reader reads the profile as
 	if (!(await loadUserAvatarRow(profileUserId))) {
 		return null
 	}
-	const { profileTopicPosts } = await loadProfileTopicPostCards(profileUserId, audienceUserId === profileUserId)
-	return profileTopicPosts
+	const posts = await loadProfileTopicPostCards(profileUserId, audienceUserId === profileUserId, topicPostsPage)
+	return {
+		topicPosts: posts.profileTopicPosts,
+		totalCount: posts.profileTopicPostsPage?.totalCount ?? posts.profileTopicPosts.length,
+	}
 }
 
 // the person whose profile it is, the signed-in reader, and the audience the reader reads it as, null for the visitor
 // audience
-type ReadProfilePageReadOptions = { profileUserId: string; sessionUserId: string | null; audienceUserId: string | null }
+type ReadProfilePageReadOptions = {
+	profileUserId: string
+	sessionUserId: string | null
+	audienceUserId: string | null
+	topicPostsPage?: number
+}
 
 /**
  * Returns a profile's page read, or null if no person has that id. A read with no session is served from the profile's
@@ -106,21 +123,22 @@ export async function readProfilePageRead({
 	profileUserId,
 	sessionUserId,
 	audienceUserId,
+	topicPostsPage,
 }: ReadProfilePageReadOptions): Promise<ProfilePageRead | null> {
 	if (!sessionUserId) {
-		return readVisitorProfilePageRead(profileUserId)
+		return readVisitorProfilePageRead(profileUserId, topicPostsPage)
 	}
 
 	// the visitor audience never fills the copy, and the person and an admin read the profile built for them
 	if (!audienceUserId) {
-		return buildProfilePageRead({ profileUserId, userId: null })
+		return buildProfilePageRead({ profileUserId, topicPostsPage, userId: null })
 	}
 	if ((await loadProfileReadAccess(profileUserId, audienceUserId)) !== "public") {
-		return buildProfilePageRead({ profileUserId, userId: audienceUserId })
+		return buildProfilePageRead({ profileUserId, topicPostsPage, userId: audienceUserId })
 	}
 
 	// anyone else reads the visitors' copy with their own news and their own part
-	const visitorPageRead = await readVisitorProfilePageRead(profileUserId)
+	const visitorPageRead = await readVisitorProfilePageRead(profileUserId, topicPostsPage)
 	if (!visitorPageRead) {
 		return null
 	}
@@ -132,13 +150,31 @@ export async function readProfilePageRead({
 }
 
 // a visitor's page read of a profile, from its copy, which a read whose news failed never fills
-function readVisitorProfilePageRead(profileUserId: string): Promise<ProfilePageRead | null> {
-	return readVisitorPage({
+async function readVisitorProfilePageRead(
+	profileUserId: string,
+	topicPostsPage?: number,
+): Promise<ProfilePageRead | null> {
+	const cached = await readVisitorPage({
 		key: toVisitorProfilePageKey(profileUserId),
 		pageKind: "profile",
-		load: () => buildProfilePageRead({ profileUserId, userId: null }),
+		load: () => buildProfilePageRead({ profileUserId, topicPostsPage: 0, userId: null }),
 		isShared: (profilePageRead) => profilePageRead !== null && profilePageRead.news !== null,
 	})
+	if (!cached?.profile.profileTopicPostsPage || cached.profile.profileTopicPostsPage.page === topicPostsPage) {
+		return cached
+	}
+	// A complete first page also serves clients that still expect all cards.
+	if (cached.profile.profileTopicPostsPage.totalCount === cached.profile.profileTopicPosts.length) {
+		return {
+			...cached,
+			profile: {
+				...cached.profile,
+				profileTopicPostsPage: topicPostsPage === undefined ? undefined : cached.profile.profileTopicPostsPage,
+			},
+		}
+	}
+	const posts = await loadProfileTopicPostCards(profileUserId, false, topicPostsPage)
+	return { ...cached, profile: { ...cached.profile, ...posts } }
 }
 
 // the reader, and the visitors' copy of the profile they read
@@ -157,15 +193,16 @@ async function loadProfileUserState({ userId, profile }: LoadProfileUserStateOpt
 }
 
 // the person whose profile it is, and the reader the profile is built for, null for a visitor
-type BuildProfilePageReadOptions = { profileUserId: string; userId: string | null }
+type BuildProfilePageReadOptions = { profileUserId: string; userId: string | null; topicPostsPage?: number }
 
 // build the profile and the news together, then the head from the profile. the news is null if its own read fails
 async function buildProfilePageRead({
 	profileUserId,
 	userId,
+	topicPostsPage,
 }: BuildProfilePageReadOptions): Promise<ProfilePageRead | null> {
 	const [profile, news] = await Promise.all([
-		loadProfile(profileUserId, userId, { includesOwnTopics: true }),
+		loadProfile(profileUserId, userId, { includesOwnTopics: true, topicPostsPage }),
 		loadFirstTopicUpdatesPage({ profileUserId, userId }),
 	])
 	return profile

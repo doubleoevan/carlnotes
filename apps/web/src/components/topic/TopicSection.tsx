@@ -1,5 +1,5 @@
 import { toCountLabel } from "@carlnotes/contracts/text"
-import type { TopicFeedResponse } from "@carlnotes/contracts/topics"
+import { TOPICS_PER_PAGE, type TopicFeedResponse } from "@carlnotes/contracts/topics"
 import { TOPICS_PAGE_SECTION_TITLES } from "@carlnotes/core/lib/topicFeedLabels"
 import { getRouteApi, Link } from "@tanstack/react-router"
 import type { MouseEvent } from "react"
@@ -8,9 +8,6 @@ import { Pagination } from "@/components/common/Pagination"
 import { toRenderedRows } from "@/lib/renderedRows"
 import { NewTopicEmptyCard } from "./NewTopicEmptyCard"
 import { Topic } from "./Topic"
-
-// every section shows this many topics per page
-const TOPICS_PER_PAGE = 5
 
 // the Topics page's route, whose search says which page each section shows
 const topicsRoute = getRouteApi("/_layout/topics/")
@@ -24,17 +21,19 @@ type TopicSectionProps = { section: TopicFeedResponse["sections"][number]; onNew
 export function TopicSection({ section, onNewTopicChat }: TopicSectionProps) {
 	// the topics the section renders: the page the url names, and the first NO_SCRIPT_ROW_LIMIT topics for a reader without JavaScript.
 	// a page number past the last page stays on the last page
-	const pageCount = Math.max(1, Math.ceil(section.topics.length / TOPICS_PER_PAGE))
+	const rowCount = section.position?.totalCount ?? section.topics.length
+	const pageCount = Math.max(1, Math.ceil(rowCount / TOPICS_PER_PAGE))
 	const pageNumber = Math.min(topicsRoute.useSearch()[section.key] ?? 1, pageCount)
-	const renderedTopics = toRenderedRows(section.topics, { pageNumber, pageSize: TOPICS_PER_PAGE })
+	const localPage = section.position ? 1 : pageNumber
+	const renderedTopics = toRenderedRows(section.topics, { pageNumber: localPage, pageSize: TOPICS_PER_PAGE })
 	// skip the hidden rows retained before the current page's first image
-	const firstTopic = section.topics[(pageNumber - 1) * TOPICS_PER_PAGE]
+	const firstTopic = section.topics[(localPage - 1) * TOPICS_PER_PAGE]
 	return (
 		// a closed section is rendered in the HTML but hidden, so a crawler reaches its topics and its page links
 		<AccordionSection
 			value={section.key}
 			title={TOPICS_PAGE_SECTION_TITLES[section.key]}
-			countLabel={toCountLabel(section.topics.length, "topic")}
+			countLabel={toCountLabel(rowCount, "topic")}
 			countBesideTitleFrom="base"
 			isContentKept
 			onTriggerClick={scrollTriggerToTop}
@@ -58,7 +57,7 @@ export function TopicSection({ section, onNewTopicChat }: TopicSectionProps) {
 					className="pt-4 pb-2"
 					pageNumber={pageNumber}
 					pageCount={pageCount}
-					rowCount={section.topics.length}
+					rowCount={rowCount}
 					renderPageLink={({ linkedPageNumber, label, className, isCurrentPage, onClick }) => (
 						<Link
 							to="/topics"

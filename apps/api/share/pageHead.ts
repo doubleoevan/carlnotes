@@ -97,7 +97,7 @@ export async function loadTopicPageHead(topicId: string): Promise<PageHead | nul
 		lastScan(topicPreview.topicId).then((lastScanRow) => (lastScanRow ? scanFindings(lastScanRow.id) : [])),
 		loadTopicFeedUpdatedAt(topicPreview.topicId),
 		loadTopicRow(topicPreview.topicId).then(async (topic) =>
-			topic ? (await loadPublishedPodcastEpisodeRows(topic, null)).length > 0 : false,
+			topic ? (await loadPublishedPodcastEpisodeRows(topic, null, { first: true })).length > 0 : false,
 		),
 	])
 	return toPublicTopicPageHead({ topicPreview, lastScanFindings, feedUpdatedAt, hasPublishedPodcastEpisode })

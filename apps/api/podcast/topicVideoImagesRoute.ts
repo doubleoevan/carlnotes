@@ -9,7 +9,6 @@ import {
 import { db } from "@carlnotes/db"
 import { podcastEpisodes, topicVideos } from "@carlnotes/db/schema/podcast"
 import { topics } from "@carlnotes/db/schema/topics"
-import { attachmentExists } from "@carlnotes/db/store"
 import {
 	toTopicVideoChapterImageKey,
 	toTopicVideoImageKey,
@@ -104,19 +103,10 @@ export const topicVideoImagesRoute = new Hono<AppEnv>()
 		// the image in the current style, or the first style's for a film not yet rendered again
 		const currentStyleKey = toTopicVideoChapterImageKey(podcastEpisodeId, Number(position))
 		const firstStyleKey = toTopicVideoChapterImageKey(podcastEpisodeId, Number(position), 1)
-		const objectKey = (await attachmentExists(currentStyleKey))
-			? currentStyleKey
-			: (await attachmentExists(firstStyleKey))
-				? firstStyleKey
-				: null
-
-		// a chapter with neither image is not found
-		if (!objectKey) {
-			return context.json({ error: "not found" }, 404)
-		}
 		return serveImageFile(context, {
 			topic: topicVideoTopic.topic,
-			objectKey,
+			objectKey: currentStyleKey,
+			fallbackJpegKey: firstStyleKey,
 			contentType: "image/jpeg",
 			isUrlVersioned: false,
 		})

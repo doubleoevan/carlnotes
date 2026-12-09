@@ -5,7 +5,7 @@ import { type ChatPage, fetchChatConversation } from "@carlnotes/client/chatClie
 import type { ChatConversation, KeptChatAttachment } from "@carlnotes/contracts/chat"
 import type { TopicDraft } from "@carlnotes/contracts/topicPayloads"
 import { EMPTY_TOPIC_DRAFT } from "@carlnotes/contracts/topicPayloads"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { type ChatTurn, toLoadedChatTurn } from "../lib/chatTurns"
 import { toProposedTopicEdit } from "../lib/topicToolCalls"
 import {
@@ -14,6 +14,7 @@ import {
 	toCurrentChatGuard,
 	useChatConversation,
 } from "../stores/chatConversationStore"
+import { FIRST_ITEM_INDEX_START } from "./useChatMessagePages"
 
 // the state that the conversation load fills, which the rest of the chat shares
 type UseChatConversationLoadOptions = {
@@ -46,6 +47,9 @@ export type ChatConversationGates = {
 	// true once the conversation load finishes, so the panel can select its opening state from what came back
 	isLoaded: boolean
 	hasLoadFailed: boolean
+	firstChatTurnIndex: number
+	loadEarlierChatTurns?: () => Promise<void>
+	clearChatHistoryCursor: () => void
 	reload: () => void
 }
 
@@ -74,6 +78,11 @@ export function useChatConversationLoad({
 	const [isLoaded, setIsLoaded] = useState(false)
 	const [hasLoadFailed, setHasLoadFailed] = useState(false)
 	const [loadCount, setLoadCount] = useState(0)
+	const [chatHistoryCursor, setChatHistoryCursor] = useState<string>()
+	// Keep the same virtual index for visible turns when an older page arrives.
+	const [firstChatTurnIndex, setFirstChatTurnIndex] = useState(FIRST_ITEM_INDEX_START)
+	const isLoadingEarlier = useRef(false)
+	const historyVersion = useRef(0)
 	const { accountId } = useChatConversation()
 
 	// the page object is rebuilt each render, so the effect depends on the fields that name the conversation
@@ -86,11 +95,15 @@ export function useChatConversationLoad({
 		setHasLoadFailed(false)
 		setCanChat(false)
 		// the load, applied only while this topic and conversation are still on screen
-		fetchChatConversation(page)
+		setChatHistoryCursor(undefined)
+		isLoadingEarlier.current = false
+		setFirstChatTurnIndex(FIRST_ITEM_INDEX_START)
+		fetchChatConversation(page, {})
 			.then((chatConversation) => {
 				if (!isCurrentTopic || !isCurrentChat()) {
 					return
 				}
+				setChatHistoryCursor(chatConversation.chatHistoryCursor)
 				setChatTurns(chatConversation.chatTurns.map(toLoadedChatTurn))
 				// the gates and the kept attachments update together, so the panel opens in one finished state
 				setCanChat(chatConversation.canChat)
@@ -124,9 +137,46 @@ export function useChatConversationLoad({
 		// leaving this topic discards any request in progress for it
 		return () => {
 			isCurrentTopic = false
+			historyVersion.current++
 		}
 	}, [page.topicId, page.teamId, page.newTopic, setKeptAttachments, accountId, loadCount])
+	async function loadEarlierChatTurns(): Promise<void> {
+		// Several scroll events can reach the boundary before React renders another frame.
+		if (!chatHistoryCursor || isLoadingEarlier.current) {
+			return
+		}
+
+		// Discard pending pages after a clear, reload or account change.
+		const version = historyVersion.current
+		const isCurrentChat = toCurrentChatGuard()
+		isLoadingEarlier.current = true
+		try {
+			const earlierChatConversationPage = await fetchChatConversation(page, { before: chatHistoryCursor })
+			if (version === historyVersion.current && isCurrentChat()) {
+				const earlierTurns = earlierChatConversationPage.chatTurns.map(toLoadedChatTurn)
+				setFirstChatTurnIndex((index) => index - earlierTurns.length)
+				setChatTurns((current) => [...earlierTurns, ...current])
+				setChatHistoryCursor(earlierChatConversationPage.chatHistoryCursor)
+			}
+		} catch {
+			if (version === historyVersion.current && isCurrentChat()) {
+				onLoadError("Couldn't load earlier messages.")
+			}
+		} finally {
+			if (version === historyVersion.current) {
+				isLoadingEarlier.current = false
+			}
+		}
+	}
 	return {
+		clearChatHistoryCursor: () => {
+			historyVersion.current++
+			isLoadingEarlier.current = false
+			setFirstChatTurnIndex(FIRST_ITEM_INDEX_START)
+			setChatHistoryCursor(undefined)
+		},
+		firstChatTurnIndex,
+		loadEarlierChatTurns: chatHistoryCursor ? loadEarlierChatTurns : undefined,
 		canChat,
 		isSignupRequired,
 		isBudgetExhausted,

@@ -3,6 +3,7 @@ import { isLeaderRole } from "@carlnotes/contracts/enums"
 import { type Invite, type InviteSource, inviteCreateResponse } from "@carlnotes/contracts/invites"
 import type { CreateTeamPayload, UpdateTeamPayload } from "@carlnotes/contracts/payloads"
 import {
+	SENT_TEAM_INVITES_PAGE_SIZE,
 	type TeamDeleteResponse,
 	type TeamPageResponse,
 	type TeamSummary,
@@ -18,6 +19,7 @@ import { type TopicPostCardsPage, topicPostCardsPage } from "@carlnotes/contract
 import {
 	apiClient,
 	fetchApi,
+	parseApiResponse,
 	readApiErrorMessage,
 	readApiResponse,
 	readPageResponse,
@@ -30,7 +32,7 @@ export type CreateTeamRejection = "quota" | "name-taken" | "failed"
 
 // fetch the teams the user belongs to, for the teams page
 export async function fetchTeams(): Promise<TeamsPageResponse> {
-	const response = await apiClient().api.teams.$get()
+	const response = await apiClient().api.teams.$get({ query: { deferSentInvites: "1" } })
 	if (!response.ok) {
 		throw new Error(`teams load failed: ${response.status}`)
 	}
@@ -287,4 +289,37 @@ export async function sendApproveJoinRequest(teamId: string, userId: string): Pr
 		return "joined"
 	}
 	return response.status === 409 ? "limited" : "failed"
+}
+
+// The invitation table sorts across its history, so load the bounded pages only while it is open.
+export async function fetchSentTeamInvites(signal: AbortSignal): Promise<TeamsPageResponse["sentInvites"]> {
+	const rows: TeamsPageResponse["sentInvites"] = []
+	for (let page = 0; ; page++) {
+		// Each page has its own authentication check.
+		const response = await apiClient().api.teams["sent-invites"].$get(
+			{ query: { page: String(page) } },
+			{ init: { signal } },
+		)
+		if (!response.ok) {
+			throw new Error("Could not load team invitations")
+		}
+		// A malformed entry dropped on mobile still occupies a slot in the server page.
+		const pageRows = await response.json()
+		rows.push(...parseApiResponse(teamsPageResponse.shape.sentInvites, pageRows, response.url))
+		if (pageRows.length < SENT_TEAM_INVITES_PAGE_SIZE) {
+			return rows
+		}
+	}
+}
+
+// The response counts changes saved before the first rejection.
+export async function sendTeamTopicChanges(
+	teamId: string,
+	changes: { topicId: string; action: "add" | "remove" }[],
+): Promise<{ applied: number; rejection: string | null }> {
+	const response = await apiClient().api.teams[":id"].topics.$patch({ param: { id: teamId }, json: { changes } })
+	if (!response.ok) {
+		throw new Error(`team topics failed: ${response.status}`)
+	}
+	return response.json()
 }

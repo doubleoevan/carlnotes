@@ -1,5 +1,6 @@
 import { inspectionConnectionChange, inspectionConnectionState } from "./inspectionProviders"
 import { inspectionRepositoryChoices, repositoryPriorities } from "./inspectionRepositoryChoices"
+import { featuredOrderBatch } from "./topicPayloads"
 // the account routes the app reaches: activity, the app sign-up gate, billing, profiles and the account, push, and the
 // Terms
 
@@ -124,6 +125,12 @@ export const accountRouteContracts: Record<string, ApiRouteContract> = {
 	},
 
 	// profiles and the account
+	"profileClient.sendProfileOrderBatch": {
+		method: "PATCH",
+		path: "/api/profile-order",
+		body: { json: featuredOrderBatch },
+		response: okResponse,
+	},
 	"profileClient.fetchProfile": {
 		method: "GET",
 		path: "/api/profiles/:userId",

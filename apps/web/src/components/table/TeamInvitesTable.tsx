@@ -1,8 +1,11 @@
 import { sendDeleteTeamInvite } from "@carlnotes/client/teamClient"
 import type { TeamsPageResponse } from "@carlnotes/contracts/teams"
+import { SENT_TEAM_INVITES_ERROR, useSentTeamInvites } from "@carlnotes/core/hooks/useTeams"
 import { TEAM_INVITES_TABLE_LABELS } from "@carlnotes/core/lib/sentInvitesTableColumns"
+import { CoffeeLoading } from "@/components/branding/CoffeeLoading"
 import { TeamLink } from "@/components/team/TeamLink"
 import { type SentInviteRow, SentInvitesTable } from "./SentInvitesTable"
+import { TableCard } from "./TableCard"
 
 export { TEAM_INVITES_TABLE_LABELS } from "@carlnotes/core/lib/sentInvitesTableColumns"
 
@@ -11,12 +14,24 @@ export { TEAM_INVITES_TABLE_LABELS } from "@carlnotes/core/lib/sentInvitesTableC
  * It uses the same table that the Activity page uses for topic invitations.
  */
 export function SentTeamInvitesTable({
-	invites,
+	invites: initialInvites,
+	sentInviteCount,
 	onReload,
 }: {
 	invites: TeamsPageResponse["sentInvites"]
+	sentInviteCount?: number
 	onReload: () => void
 }) {
+	const { data: invites, isError } = useSentTeamInvites(initialInvites, sentInviteCount)
+	if (!invites) {
+		return isError ? (
+			<p>{SENT_TEAM_INVITES_ERROR}</p>
+		) : (
+			<TableCard>
+				<CoffeeLoading className="min-h-24" />
+			</TableCard>
+		)
+	}
 	// team invitations in the shape of invite table rows
 	const inviteRows = invites.map((invite) => ({
 		inviteId: invite.inviteId,

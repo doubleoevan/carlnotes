@@ -91,12 +91,12 @@ function toRateLimitToolCaller(context: Context<AppEnv>): RateLimitToolCaller {
 }
 
 // a limiter's store, which counts each limiter key's hits in a Redis rate limit window under the key prefix
-function toRateLimitStore(keyPrefix: string): Store<AppEnv> {
+function toRateLimitStore(keyPrefix: string, hits = 1): Store<AppEnv> {
 	// the Redis key that one limiter key's hits count under
 	const toRateLimitWindowKey = (rateLimitKey: string): string => `${keyPrefix}:${rateLimitKey}`
 	return {
 		increment: async (key: string): Promise<ClientRateLimitInfo> => {
-			const rateLimitWindowHit = await incrementRateLimitWindow(toRateLimitWindowKey(key), RATE_LIMIT_WINDOW_MS)
+			const rateLimitWindowHit = await incrementRateLimitWindow(toRateLimitWindowKey(key), RATE_LIMIT_WINDOW_MS, hits)
 			return { totalHits: rateLimitWindowHit.count, resetTime: new Date(rateLimitWindowHit.resetAt) }
 		},
 		decrement: (key: string): Promise<void> => decrementRateLimitWindow(toRateLimitWindowKey(key)),
@@ -207,7 +207,8 @@ export const MCP_PROTOCOL_RATE_LIMIT = 600
 
 // the MCP tool calls' limiter and the MCP protocol messages' limiter, each in its own rate limit window apart from the
 // chat posts' window
-export const mcpToolCallRateLimitStore = toRateLimitStore("rate-limit:mcp-tool-call")
+const MCP_TOOL_CALL_PREFIX = "rate-limit:mcp-tool-call"
+export const mcpToolCallRateLimitStore = toRateLimitStore(MCP_TOOL_CALL_PREFIX)
 const mcpToolCallRateLimiter = toRateLimiter({ limit: CALLER_RATE_LIMIT, store: mcpToolCallRateLimitStore })
 const mcpProtocolRateLimiter = toRateLimiter({
 	limit: MCP_PROTOCOL_RATE_LIMIT,
@@ -224,10 +225,15 @@ export const mcpRateLimiter: MiddlewareHandler<AppEnv> = async (context, next) =
 		return mcpProtocolRateLimiter(context, next)
 	}
 
-	// a batch's tool calls past the first count first, and the limiter counts the request itself as the last one
-	const rateLimitKey = toRateLimitKey(toRateLimitToolCaller(context))
-	await Promise.all(Array.from({ length: toolCallCount - 1 }, () => mcpToolCallRateLimitStore.increment(rateLimitKey)))
-	return mcpToolCallRateLimiter(context, next)
+	// Charge and decide the whole batch in one window, including when the counter falls back to memory.
+	const limiter =
+		toolCallCount === 1
+			? mcpToolCallRateLimiter
+			: toRateLimiter({
+					limit: CALLER_RATE_LIMIT,
+					store: toRateLimitStore(MCP_TOOL_CALL_PREFIX, toolCallCount),
+				})
+	return limiter(context, next)
 }
 
 // how many tools/call messages an MCP request's json-rpc body holds, alone or in a batch. a body that is no json holds

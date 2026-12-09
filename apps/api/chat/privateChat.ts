@@ -1,8 +1,9 @@
 // the private chat routes on each page: the conversation, clearing it, and the chat turn, which is authorized before
 // its body is read
 
-import { CHAT_ROOM_ATTACHMENT_ERRORS, type ChatConversation, type ChatTurnRow } from "@carlnotes/contracts/chat"
+import { CHAT_ROOM_ATTACHMENT_ERRORS, type ChatConversation } from "@carlnotes/contracts/chat"
 import { chatTurnPayload, topicChatTurnPayload } from "@carlnotes/contracts/payloads"
+import { chatConversationQuery } from "@carlnotes/contracts/routeShapes"
 import { db } from "@carlnotes/db"
 import { topics } from "@carlnotes/db/schema/topics"
 import { isSuggestedReplyOn } from "@carlnotes/server/suggestedReplySettings"
@@ -88,16 +89,26 @@ async function ownsNoTopic(userId: string | null): Promise<boolean> {
 	return ownedTopic === undefined
 }
 
-// the conversation that every chat page opens with: its chat turns and whether the user may chat on it. a free user
-// the unverified accounts switch limits, or one past the chat cutoff, keeps the chat open, and a chat turn says why
-// carl does not answer. a signed-in user on a chat the rollout setting turns on sees suggested replies
+async function loadChatConversationPage(
+	userId: string | null,
+	page: ChatPage,
+	query: { paged?: "1"; before?: string },
+): Promise<Pick<ChatConversation, "chatTurns" | "chatHistoryCursor">> {
+	// Return a cursor only to clients with paged history.
+	const history: { before?: string; chatHistoryCursor?: string } | undefined =
+		query.paged || query.before ? { before: query.before } : undefined
+	const chatTurns = await loadChatTurns(userId, page, history)
+	return { chatTurns, chatHistoryCursor: history?.chatHistoryCursor }
+}
+
+// Readers who reach the cutoff can still open the chat. The rollout controls suggested replies.
 function toChatConversation(
-	chatTurns: ChatTurnRow[],
+	history: Awaited<ReturnType<typeof loadChatConversationPage>>,
 	authorization: ChatTurnAuthorization,
 	page: ChatPage,
 ): ChatConversation {
 	return {
-		chatTurns,
+		...history,
 		canChat: ["allowed", "emailUnverified", "chatPaused"].includes(authorization.status),
 		isSignupRequired: authorization.status === "signup",
 		isBudgetExhausted: authorization.status === "budget",
@@ -121,19 +132,19 @@ async function clearChatConversation(context: Context, page: ChatPage): Promise<
 
 // the private chat routes on each page: the conversation, clearing it, and the streamed reply
 export const privateChatRoute = new Hono<AppEnv>()
-	.get(TOPIC_CHAT_PATH, async (context) => {
+	.get(TOPIC_CHAT_PATH, zValidator("query", chatConversationQuery), async (context) => {
 		// load what the panel opens with: the user's stored conversation, their kept attachments, and whether they may chat
 		const userId = currentUser(context)
 		const topicId = context.req.param("id")
-		const [chatTurns, authorization, keptAttachments] = await Promise.all([
-			loadChatTurns(userId, { topicId }),
+		const [chatConversationPage, authorization, keptAttachments] = await Promise.all([
+			loadChatConversationPage(userId, { topicId }, context.req.valid("query")),
 			authorizeChatTurn(userId, topicId),
 			loadKeptTopicAttachments(userId, topicId),
 		])
 
 		// return the conversation with its kept attachments
 		const chatConversation: ChatConversation = {
-			...toChatConversation(chatTurns, authorization, { topicId }),
+			...toChatConversation(chatConversationPage, authorization, { topicId }),
 			keptAttachments,
 		}
 		return context.json(chatConversation)
@@ -149,15 +160,15 @@ export const privateChatRoute = new Hono<AppEnv>()
 		zValidator("json", topicChatTurnPayload),
 		(context) => answerAllowedChatTurn(context, context.req.valid("json")),
 	)
-	.get(TEAM_CHAT_PATH, async (context) => {
+	.get(TEAM_CHAT_PATH, zValidator("query", chatConversationQuery), async (context) => {
 		// load the team-wide conversation that the panel opens with. a team chat keeps no attachments of its own
 		const userId = currentUser(context)
 		const teamId = context.req.param("id")
-		const [chatTurns, authorization] = await Promise.all([
-			loadChatTurns(userId, { teamId }),
+		const [chatConversationPage, authorization] = await Promise.all([
+			loadChatConversationPage(userId, { teamId }, context.req.valid("query")),
 			authorizeTeamChatTurn(userId, teamId),
 		])
-		return context.json(toChatConversation(chatTurns, authorization, { teamId }))
+		return context.json(toChatConversation(chatConversationPage, authorization, { teamId }))
 	})
 	.delete(TEAM_CHAT_PATH, (context) => clearChatConversation(context, { teamId: context.req.param("id") }))
 	.post(
@@ -170,11 +181,11 @@ export const privateChatRoute = new Hono<AppEnv>()
 		zValidator("json", chatTurnPayload),
 		(context) => answerAllowedChatTurn(context, context.req.valid("json")),
 	)
-	.get(NEW_TOPIC_CHAT_PATH, async (context) => {
+	.get(NEW_TOPIC_CHAT_PATH, zValidator("query", chatConversationQuery), async (context) => {
 		// load the new-topic conversation and whether this is the user's first topic
 		const userId = currentUser(context)
-		const [chatTurns, authorization, isFirstTopic, planTopicLimit, topicDraft] = await Promise.all([
-			loadChatTurns(userId, { newTopic: true }),
+		const [chatConversationPage, authorization, isFirstTopic, planTopicLimit, topicDraft] = await Promise.all([
+			loadChatConversationPage(userId, { newTopic: true }, context.req.valid("query")),
 			authorizeNewTopicChatTurn(userId),
 			ownsNoTopic(userId),
 			userId ? topicLimit(userId) : Promise.resolve(undefined),
@@ -183,7 +194,7 @@ export const privateChatRoute = new Hono<AppEnv>()
 
 		// return the conversation with how many more topics the plan allows and the topic draft so far
 		const chatConversation: ChatConversation = {
-			...toChatConversation(chatTurns, authorization, { newTopic: true }),
+			...toChatConversation(chatConversationPage, authorization, { newTopic: true }),
 			isFirstTopic,
 			topicsRemaining: authorization.status === "allowed" ? authorization.topicsRemaining : undefined,
 			topicLimit: planTopicLimit,

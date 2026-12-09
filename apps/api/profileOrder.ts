@@ -1,7 +1,7 @@
 // a topic's, a podcast episode's, and a film's position among the rows their topic's owner featured on their profile,
 // and a Topic Post's among the ones its author featured on theirs: the writes and their routes
 
-import { featuredOrderPayload } from "@carlnotes/contracts/topicPayloads"
+import { type FeaturedOrderBatch, featuredOrderBatch, featuredOrderPayload } from "@carlnotes/contracts/topicPayloads"
 import { db } from "@carlnotes/db"
 import {
 	setPodcastEpisodeProfileOrder,
@@ -162,7 +162,7 @@ type ProfileOrderWrite = {
 // answer one profile order request: run the write for the signed-in user, purge their profile, and report the change
 async function respondToProfileOrder(
 	context: Context<AppEnv>,
-	position: number,
+	moves: FeaturedOrderBatch["moves"],
 	{ kind, setProfileOrder }: ProfileOrderWrite,
 ): Promise<Response> {
 	// reject a signed-out visitor
@@ -172,57 +172,82 @@ async function respondToProfileOrder(
 	}
 
 	// position zero clears the row's order. a row that is missing, or is someone else's, reads as not found
-	const id = context.req.param("id") ?? ""
-	const profileOrderResult = await setProfileOrder({ userId, id, position })
-	if (profileOrderResult === "missing") {
-		return context.json({ error: "not found" }, 404)
-	}
+	let hasChanges = false
+	try {
+		for (const { id, position } of moves) {
+			const profileOrderResult = await setProfileOrder({ userId, id, position })
+			if (profileOrderResult === "missing") {
+				return context.json({ error: "not found" }, 404)
+			}
 
-	// each other rejection is a conflict that names its rule
-	if (profileOrderResult === "notPublic") {
-		return context.json(
-			{ error: "only a public topic and its published podcast episodes, ready films, and Topic Posts can be featured" },
-			409,
-		)
-	}
-	if (profileOrderResult === "full") {
-		return context.json({ error: "the profile's featured items are at their limit" }, 409)
-	}
+			// each other rejection is a conflict that names its rule
+			if (profileOrderResult === "notPublic") {
+				return context.json(
+					{
+						error:
+							"only a public topic and its published podcast episodes, ready films, and Topic Posts can be featured",
+					},
+					409,
+				)
+			}
+			if (profileOrderResult === "full") {
+				return context.json({ error: "the profile's featured items are at their limit" }, 409)
+			}
 
-	// the owner's profile page shows the change at once, and the event names ids alone
-	await clearProfilePage(userId)
-	trackEvent("social_profile_order_change", userId, {
-		...toAnalyticsProperties(context),
-		kind,
-		objectId: id,
-		position,
-	})
+			// the owner's profile page shows the change at once, and the event names ids alone
+			hasChanges = true
+			trackEvent("social_profile_order_change", userId, {
+				...toAnalyticsProperties(context),
+				kind,
+				objectId: id,
+				position,
+			})
+		}
+	} finally {
+		if (hasChanges) {
+			await clearProfilePage(userId)
+		}
+	}
 	return context.json({ ok: true })
 }
 
 // the profile order routes, for a topic's owner and a Topic Post's author only
+const profileWrites: Record<FeaturedOrderBatch["section"], ProfileOrderWrite> = {
+	topics: { kind: "topic", setProfileOrder: setTopicProfileOrderForOwner },
+	films: { kind: "topicVideo", setProfileOrder: setTopicVideoProfileOrderForOwner },
+	podcasts: { kind: "podcastEpisode", setProfileOrder: setPodcastEpisodeProfileOrderForOwner },
+	posts: { kind: "topicPost", setProfileOrder: setTopicPostProfileOrderForAuthor },
+}
 export const profileOrderRoute = new Hono<AppEnv>()
+	.patch("/profile-order", zValidator("json", featuredOrderBatch), (context) => {
+		const { moves, section } = context.req.valid("json")
+		return respondToProfileOrder(context, moves, profileWrites[section])
+	})
 	.patch("/topics/:id/profile-order", zValidator("json", featuredOrderPayload), (context) =>
-		respondToProfileOrder(context, context.req.valid("json").position, {
-			kind: "topic",
-			setProfileOrder: setTopicProfileOrderForOwner,
-		}),
+		respondToProfileOrder(
+			context,
+			[{ id: context.req.param("id"), position: context.req.valid("json").position }],
+			profileWrites.topics,
+		),
 	)
 	.patch("/podcast-episodes/:id/profile-order", zValidator("json", featuredOrderPayload), (context) =>
-		respondToProfileOrder(context, context.req.valid("json").position, {
-			kind: "podcastEpisode",
-			setProfileOrder: setPodcastEpisodeProfileOrderForOwner,
-		}),
+		respondToProfileOrder(
+			context,
+			[{ id: context.req.param("id"), position: context.req.valid("json").position }],
+			profileWrites.podcasts,
+		),
 	)
 	.patch("/podcast-episodes/:id/video/profile-order", zValidator("json", featuredOrderPayload), (context) =>
-		respondToProfileOrder(context, context.req.valid("json").position, {
-			kind: "topicVideo",
-			setProfileOrder: setTopicVideoProfileOrderForOwner,
-		}),
+		respondToProfileOrder(
+			context,
+			[{ id: context.req.param("id"), position: context.req.valid("json").position }],
+			profileWrites.films,
+		),
 	)
 	.patch("/topic-posts/:id/profile-order", zValidator("json", featuredOrderPayload), (context) =>
-		respondToProfileOrder(context, context.req.valid("json").position, {
-			kind: "topicPost",
-			setProfileOrder: setTopicPostProfileOrderForAuthor,
-		}),
+		respondToProfileOrder(
+			context,
+			[{ id: context.req.param("id"), position: context.req.valid("json").position }],
+			profileWrites.posts,
+		),
 	)

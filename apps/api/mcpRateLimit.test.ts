@@ -1,6 +1,7 @@
 // MCP rate limit tests: the protocol messages count apart from the tool calls, and a user's tool calls count apart
 // from their chat posts
-import { afterEach, expect, mock, test } from "bun:test"
+import { afterEach, expect, mock, spyOn, test } from "bun:test"
+import * as redis from "@carlnotes/db/redis"
 import { restoreRedisClient, stubRedisClient } from "@carlnotes/db/redisClientStub"
 import { Hono } from "hono"
 import type { SessionUser } from "./auth"
@@ -104,4 +105,21 @@ test("a batch of tool calls spends one tool call each", async () => {
 	})
 	expect(batchResponse.status).toBe(200)
 	expect(await toMcpStatus(mcpLimitedApp, "tools/call")).toBe(429)
+})
+
+test("an oversized MCP batch charges every call in a bounded number of Redis operations", async () => {
+	// One tool budget covers the whole batch for this user.
+	stubRedisClient()
+	const operations = spyOn(redis, "runWithRedis")
+	const app = toMcpLimitedApp("batch-user")
+	const response = await app.request("/mcp", {
+		method: "POST",
+		headers: { "content-type": "application/json" },
+		body: JSON.stringify(Array(10_000).fill({ method: "tools/call" })),
+	})
+
+	// The rejected batch leaves the window exhausted.
+	expect(response.status).toBe(429)
+	expect(operations).toHaveBeenCalledTimes(1)
+	expect(await toMcpStatus(app, "tools/call")).toBe(429)
 })

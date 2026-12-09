@@ -129,6 +129,8 @@ export function PrivateChatPanel({
 					<ChatMessages
 						isEnlarged={isPanelEnlarged}
 						chatTurns={chat.chatTurns}
+						firstChatTurnIndex={chat.firstChatTurnIndex}
+						onLoadEarlier={chat.loadEarlierChatTurns}
 						isStreaming={chat.isStreaming}
 						chatName={chatName}
 						openingLine={page.newTopic ? NEW_TOPIC_CHAT_COPY.openingLine : undefined}

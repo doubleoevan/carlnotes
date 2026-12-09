@@ -175,7 +175,7 @@ test("the sitemap lists the Topic Posts of public topics alone", async () => {
 		// the read keeps public Topics and published posts alone
 		const topicPostQuery = sentQueries.find((sentQuery) => sentQuery.text.includes('from "topic_posts"'))
 		expect(topicPostQuery?.text).toContain('"topics"."visibility" = $1')
-		expect(topicPostQuery?.values).toEqual(["public"])
+		expect(topicPostQuery?.values).toEqual(["public", 500])
 		expect(topicPostQuery?.text).toContain('"topic_posts"."published_at" is not null')
 	} finally {
 		restoreConnectionPool()

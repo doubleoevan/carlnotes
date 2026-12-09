@@ -7,18 +7,24 @@ import {
 } from "@carlnotes/contracts/personalSourcesPayloads"
 import { toAuthSecretSignature } from "@carlnotes/server/hmac"
 import { personalSourcesReceivingFailure } from "@carlnotes/server/personalSourcesSettings"
-import { and, eq } from "drizzle-orm"
+import { encryptPrivateText } from "@carlnotes/server/privateText"
+import { and, eq, inArray, sql } from "drizzle-orm"
 import { type DbTransaction, db } from "./index"
-import { lockPersonalSourcesSender } from "./personalSourcesLocks"
-import { receivePersonalSourceEntry } from "./personalSourcesReceive"
-import { personalSourcesDeliveries } from "./schema/personalSources"
-
-// a refused conversation rolls back all new entries from the selected batch
-class PersonalSourcesImportRefused extends Error {
-	constructor(readonly outcome: Exclude<PersonalSourcesImportResult, { status: "accepted" }>) {
-		super("Personal sources import refused")
-	}
-}
+import { decidePersonalSourcesCapability } from "./personalSourcesAuthority"
+import { decryptPersonalSourceEntry, invalidatePersonalSourcesContext } from "./personalSourcesLifecycle"
+import { toPersonalSourcesLinkFingerprint } from "./personalSourcesLinkQueue"
+import { lockPersonalSourcesSender, lockPersonalSourcesTopic } from "./personalSourcesLocks"
+import {
+	type ReceivePersonalSourceEntryOptions,
+	resolvePersonalSource,
+	toPersonalSourcesPayloadDigest,
+} from "./personalSourcesReceive"
+import {
+	personalSourceEntries,
+	personalSourcesDeliveries,
+	personalSourcesLinks,
+	topicPersonalSourceContexts,
+} from "./schema/personalSources"
 
 /**
  * Accepts an explicit bounded selection without using daily allowance or requiring a connected AI Agent.
@@ -43,17 +49,10 @@ export async function importPersonalSourcesConversations({
 		return { status: "unavailable", reason: receivingFailure }
 	}
 
-	// one transaction commits every selected conversation or none of them
-	try {
-		return await db.transaction((transaction) =>
-			importLockedConversations({ transaction, userId, topicId, payload: normalizedPayload }),
-		)
-	} catch (error) {
-		if (error instanceof PersonalSourcesImportRefused) {
-			return error.outcome
-		}
-		throw error
-	}
+	// All refusals precede the first write. A database failure rolls back the complete selection.
+	return db.transaction((transaction) =>
+		importLockedConversations({ transaction, userId, topicId, payload: normalizedPayload }),
+	)
 }
 
 // the account lock makes batch retry checks and concrete Source creation consistent across replicas
@@ -92,33 +91,38 @@ async function importLockedConversations({
 		return { status: "conflict", reason: "retry_mismatch" }
 	}
 
-	// content fingerprints deduplicate the same conversation even when a later selection has another batch id
-	const entryIds = new Set<string>()
-	const importBatch = {}
-	for (const conversation of payload.conversations) {
-		const confirmation = await receivePersonalSourceEntry(
-			{
-				userId,
-				topicId,
-				senderIdentity: `import:${payload.provider}`,
-				origin: "import",
-				importBatch,
-				requestId: digestImport([topicId, payload.provider, conversation]),
-				config: { delivery: "import", provider: payload.provider },
-				authorizeSender: async () => true,
-				payload: { ...conversation, sender: PERSONAL_SOURCES_IMPORT_LABELS[payload.provider], senderKind: "import" },
-				omittedLinkCount: conversation.omittedLinkCount,
-			},
-			transaction,
-		)
-		if (confirmation.status !== "accepted") {
-			throw new PersonalSourcesImportRefused(
-				confirmation.status === "conflict" ? confirmation : { status: "not_found" },
-			)
-		}
-		entryIds.add(confirmation.entryId)
+	// The sender and destination are locked for the entire selection.
+	const topic = await lockPersonalSourcesTopic(transaction, topicId)
+	if (
+		!topic ||
+		!(await decidePersonalSourcesCapability({ userId, capability: "personalSources:import", topic, transaction }))
+	) {
+		return { status: "not_found" }
 	}
-
+	const senderIdentity = `import:${payload.provider}`
+	const entries = new Map<string, ReceivePersonalSourceEntryOptions>()
+	for (const conversation of payload.conversations) {
+		// Coalesce identical conversations before checking earlier imports.
+		const requestId = digestImport([topicId, payload.provider, conversation])
+		entries.set(requestId, {
+			userId,
+			topicId,
+			senderIdentity,
+			origin: "import",
+			requestId,
+			config: { delivery: "import", provider: payload.provider },
+			authorizeSender: async () => true,
+			payload: { ...conversation, sender: PERSONAL_SOURCES_IMPORT_LABELS[payload.provider], senderKind: "import" },
+			omittedLinkCount: conversation.omittedLinkCount,
+		})
+	}
+	// Validate every delivery before writing any of them.
+	const selection = await checkImportRetries(transaction, userId, topicId, senderIdentity, entries)
+	if ("status" in selection) {
+		return selection
+	}
+	const { entryIds, pending } = selection
+	await insertImportEntries(transaction, userId, topicId, senderIdentity, pending)
 	// the permanent retry record survives entry deletion and contains no transcript or raw fingerprint input
 	const firstEntryId = [...entryIds][0]
 	if (firstEntryId) {
@@ -133,4 +137,107 @@ async function importLockedConversations({
 // fingerprints never reveal low-entropy transcript or conversation ids through an unkeyed hash
 function digestImport(content: unknown): string {
 	return toAuthSecretSignature({ value: JSON.stringify(content), purpose: "personal sources import", encoding: "hex" })
+}
+
+type PendingImportEntry = { entry: ReceivePersonalSourceEntryOptions; entryId: string; payloadDigest: string }
+async function checkImportRetries(
+	transaction: DbTransaction,
+	userId: string,
+	topicId: string,
+	senderIdentity: string,
+	entries: Map<string, ReceivePersonalSourceEntryOptions>,
+): Promise<PersonalSourcesImportResult | { entryIds: Set<string>; pending: PendingImportEntry[] }> {
+	// A deleted or unreadable prior entry still prevents replay. Check all conflicts before writing.
+	const priorRows = await transaction
+		.select({ delivery: personalSourcesDeliveries, encryptedPayload: personalSourceEntries.encryptedPayload })
+		.from(personalSourcesDeliveries)
+		.leftJoin(personalSourceEntries, eq(personalSourceEntries.id, personalSourcesDeliveries.entryId))
+		.where(
+			and(
+				eq(personalSourcesDeliveries.userId, userId),
+				eq(personalSourcesDeliveries.senderIdentity, senderIdentity),
+				inArray(personalSourcesDeliveries.requestId, [...entries.keys()]),
+			),
+		)
+	const priorByRequest = new Map(priorRows.map((row) => [row.delivery.requestId, row]))
+	const entryIds = new Set<string>()
+	const pending = []
+	for (const entry of entries.values()) {
+		// Preserve selection order for both new deliveries and retries.
+		const prior = priorByRequest.get(entry.requestId)
+		const payloadDigest = toPersonalSourcesPayloadDigest(entry)
+		if (prior) {
+			if (prior.delivery.topicId !== topicId || prior.delivery.payloadDigest !== payloadDigest) {
+				return { status: "conflict", reason: "retry_mismatch" }
+			}
+			if (!prior.encryptedPayload || !decryptPersonalSourceEntry(prior.encryptedPayload)) {
+				return { status: "conflict", reason: "removed" }
+			}
+			entryIds.add(prior.delivery.entryId)
+		} else {
+			const entryId = crypto.randomUUID()
+			entryIds.add(entryId)
+			pending.push({ entry, entryId, payloadDigest })
+		}
+	}
+
+	return { entryIds, pending }
+}
+
+async function insertImportEntries(
+	transaction: DbTransaction,
+	userId: string,
+	topicId: string,
+	senderIdentity: string,
+	pending: PendingImportEntry[],
+): Promise<void> {
+	if (pending[0]) {
+		// Each import uses one source and advances the context revision once.
+		const source = await resolvePersonalSource(transaction, pending[0].entry)
+		if (!source) {
+			throw new Error("Could not resolve the import source")
+		}
+		await transaction
+			.insert(topicPersonalSourceContexts)
+			.values({ topicId, userId, publicOutputsVersion: 1 })
+			.onConflictDoNothing()
+		await transaction.insert(personalSourceEntries).values(
+			pending.map(({ entry, entryId }) => ({
+				id: entryId,
+				sourceId: source.id,
+				topicId,
+				userId,
+				origin: entry.origin,
+				encryptedPayload: encryptPrivateText(JSON.stringify(entry.payload)),
+				omittedLinkCount: entry.omittedLinkCount ?? 0,
+				receivedAt: sql`clock_timestamp()`,
+			})),
+		)
+		// Keep large lists of link fingerprints under the database parameter limit.
+		const links = pending.flatMap(({ entry, entryId }) =>
+			entry.payload.links.map((url, position) => ({
+				entryId,
+				position,
+				fingerprint: toPersonalSourcesLinkFingerprint(url),
+			})),
+		)
+		for (let offset = 0; offset < links.length; offset += 1000) {
+			await transaction
+				.insert(personalSourcesLinks)
+				.values(links.slice(offset, offset + 1000))
+				.onConflictDoNothing()
+		}
+		await invalidatePersonalSourcesContext(transaction, { topicId, userId })
+		await transaction.insert(personalSourcesDeliveries).values(
+			pending.map(({ entry, entryId, payloadDigest }) => ({
+				userId,
+				topicId,
+				senderIdentity,
+				requestId: entry.requestId,
+				payloadDigest,
+				entryId,
+				queuedLinkCount: 0,
+			})),
+		)
+	}
 }

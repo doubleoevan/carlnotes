@@ -116,6 +116,7 @@ export async function toInviteAndScanFields(
 	userId: string | null,
 	topic: typeof topics.$inferSelect,
 	isTopicOwner: boolean,
+	areInvitesDeferred = false,
 ): Promise<{
 	inviteRows: Invite[]
 	manualScansRemaining: number | null
@@ -125,7 +126,7 @@ export async function toInviteAndScanFields(
 }> {
 	// the invite list is the owner's alone, and it loads beside the scan fields
 	const [inviteRows, scanFields] = await Promise.all([
-		isTopicOwner ? loadPendingTopicInvites(topic.id) : [],
+		isTopicOwner && !areInvitesDeferred ? loadPendingTopicInvites(topic.id) : [],
 		toScanFields(userId, topic),
 	])
 	return { inviteRows, ...scanFields }

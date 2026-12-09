@@ -1,9 +1,11 @@
 // inspection object expiry tests: a snapshot and a checkpoint older than 90 days are deleted and a younger one is
 // kept, with no table read, and a failed delete or listing is reported while the sweep goes on
-import { afterEach, expect, mock, spyOn, test } from "bun:test"
+
+import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
 import { DAY_MS } from "@carlnotes/contracts/time"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import { INSPECTION_CHECKPOINTS_KEY_PREFIX, INSPECTION_SNAPSHOTS_KEY_PREFIX } from "@carlnotes/db/inspectionObjectKeys"
+import { restoreRedisClient, stubRedisClient } from "@carlnotes/db/redisClientStub"
 import * as store from "@carlnotes/db/store"
 import * as monitoring from "@carlnotes/server/monitoring"
 import { deleteExpiredInspectionObjects } from "./inspectionObjectExpiry"
@@ -12,7 +14,11 @@ import { deleteExpiredInspectionObjects } from "./inspectionObjectExpiry"
 const NOW = new Date("2026-12-04T03:00:00Z")
 
 // put the pool and every spy back after each test
+beforeEach(() => {
+	stubRedisClient()
+})
 afterEach(() => {
+	restoreRedisClient()
 	restoreConnectionPool()
 	mock.restore()
 })
@@ -36,7 +42,9 @@ const LISTED_OBJECTS: Record<string, store.ListedStoredObject[]> = {
 test("objects older than 90 days are deleted and younger ones are kept", async () => {
 	// the two listings and deletes that all succeed
 	const sentQueries = stubConnectionPool(() => [])
-	spyOn(store, "listStoredObjects").mockImplementation(async (keyPrefix) => LISTED_OBJECTS[keyPrefix] ?? [])
+	spyOn(store, "listStoredObjectPage").mockImplementation(async (keyPrefix) => ({
+		objects: LISTED_OBJECTS[keyPrefix] ?? [],
+	}))
 	const deleteSpy = spyOn(store, "deleteListedStoredObjects").mockResolvedValue([])
 	const reportErrorSpy = spyOn(monitoring, "reportError").mockImplementation(() => {})
 
@@ -54,11 +62,11 @@ test("objects older than 90 days are deleted and younger ones are kept", async (
 test("a failed delete and a failed listing are reported and the sweep goes on", async () => {
 	// the snapshot listing throws, and the checkpoint delete fails
 	stubConnectionPool(() => [])
-	spyOn(store, "listStoredObjects").mockImplementation(async (keyPrefix) => {
+	spyOn(store, "listStoredObjectPage").mockImplementation(async (keyPrefix) => {
 		if (keyPrefix === INSPECTION_SNAPSHOTS_KEY_PREFIX) {
 			throw new Error("listing failed")
 		}
-		return LISTED_OBJECTS[keyPrefix] ?? []
+		return { objects: LISTED_OBJECTS[keyPrefix] ?? [] }
 	})
 
 	// every delete fails and returns its keys as failed
@@ -76,7 +84,7 @@ test("a failed delete and a failed listing are reported and the sweep goes on", 
 // a lost lease stops the sweep before any listing
 test("an aborted signal lists nothing", async () => {
 	// a signal aborted before the sweep starts
-	const listSpy = spyOn(store, "listStoredObjects").mockResolvedValue([])
+	const listSpy = spyOn(store, "listStoredObjectPage").mockResolvedValue({ objects: [] })
 	const abortController = new AbortController()
 	abortController.abort()
 

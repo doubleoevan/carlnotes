@@ -5,6 +5,7 @@ import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { readVisitorPage, toVisitorTopicPageKey } from "@carlnotes/db/visitorPageCaches"
 import { traceRequestStage } from "@carlnotes/server/monitoringTracing"
 import { loadTopicPageHead, toTopicPageHeadFromRows } from "../share/pageHead"
+import { loadTopicPagePosts } from "../topicPost/topicPosts"
 import { overlayUncheckedTopicImage } from "../uncheckedImageOverlays"
 import { loadViewableTopic } from "./accessibleFindings"
 import { loadTopicGateResponse } from "./helpers"
@@ -15,7 +16,7 @@ import { loadTopicPageWithHeadRows } from "./topics"
 type ReadTopicPageReadOptions = { userId: string | null; topicId: string }
 
 // whether a user's read holds the newest page of scans alone. a visitor's copy always holds the newest page alone
-type NewestScansOption = { isNewestScans?: boolean }
+type TopicPagePaginationOptions = { isNewestScans?: boolean; topicPostsPage?: number }
 
 /**
  * Returns a topic's page read, or null if no topic has that id. A visitor's read of a topic they may open is served from
@@ -25,16 +26,38 @@ export async function readTopicPageRead({
 	userId,
 	topicId,
 	isNewestScans = false,
-}: ReadTopicPageReadOptions & NewestScansOption): Promise<TopicPageRead | null> {
+	topicPostsPage,
+}: ReadTopicPageReadOptions & TopicPagePaginationOptions): Promise<TopicPageRead | null> {
 	if (userId) {
-		return buildTopicPageRead({ userId, topicId, isNewestScans })
+		return buildTopicPageRead({ userId, topicId, isNewestScans, topicPostsPage })
 	}
-	return readVisitorPage({
+	const cached = await readVisitorPage({
 		key: toVisitorTopicPageKey(topicId),
 		pageKind: "topic",
-		load: () => buildTopicPageRead({ userId: null, topicId, isNewestScans: true }),
+		load: () => buildTopicPageRead({ userId: null, topicId, isNewestScans: true, topicPostsPage: 0 }),
 		isShared: (topicPageRead) => Boolean(topicPageRead?.topic),
 	})
+	// Share the first page under the existing invalidation key. Other pages read just their own posts.
+	const topic = cached?.topic
+	if (!cached || !topic?.topicPosts || topic.topicPostsPage?.page === topicPostsPage) {
+		return cached
+	}
+	// A complete first page needs no second query for legacy readers.
+	if (topic.topicPostsPage?.totalCount === topic.topicPosts.topicPosts.length) {
+		return {
+			...cached,
+			topic: { ...topic, topicPostsPage: topicPostsPage === undefined ? undefined : topic.topicPostsPage },
+		}
+	}
+	const posts = await loadTopicPagePosts(null, topicId, topicPostsPage)
+	return {
+		...cached,
+		topic: {
+			...topic,
+			topicPosts: { ...topic.topicPosts, topicPosts: posts.topicPosts },
+			topicPostsPage: posts.position,
+		},
+	}
 }
 
 /**
@@ -42,7 +65,7 @@ export async function readTopicPageRead({
  * Posts, a poll's, stays as it is.
  */
 export function toPagedTopicPage(topicPage: TopicResponse, topicPostsPage: number): TopicResponse {
-	if (!topicPage.topicPosts) {
+	if (!topicPage.topicPosts || topicPage.topicPostsPage) {
 		return topicPage
 	}
 	const { rows, position } = toCardsPage(topicPage.topicPosts.topicPosts, topicPostsPage)
@@ -55,10 +78,10 @@ export function toPagedTopicPage(topicPage: TopicResponse, topicPostsPage: numbe
  */
 export async function readVisitorTopicPage(
 	topicId: string,
-	{ isNewestScans = false }: NewestScansOption = {},
+	{ isNewestScans = false, topicPostsPage }: TopicPagePaginationOptions = {},
 ): Promise<TopicResponse | null> {
 	// the copy's page, which a read that asks for the newest scans takes as it is
-	const topicPage = (await readTopicPageRead({ userId: null, topicId }))?.topic ?? null
+	const topicPage = (await readTopicPageRead({ userId: null, topicId, topicPostsPage }))?.topic ?? null
 	if (!topicPage?.scansPage || isNewestScans) {
 		return topicPage
 	}
@@ -75,7 +98,7 @@ export async function readVisitorTopicPage(
 // the topic options that a page load takes beside the user and the topic: whether it is a poll reload, whether its
 // reader loads the related topics in a read of their own, and whether it holds the newest page of scans alone
 type LoadTracedTopicPageOptions = ReadTopicPageReadOptions &
-	NewestScansOption & { isPoll?: boolean; isRelatedTopicsSeparate?: boolean }
+	TopicPagePaginationOptions & { isPoll?: boolean; isRelatedTopicsSeparate?: boolean }
 
 /**
  * Loads a topic's page as the user may see it, traced, with a signed-in editor's unchecked upload in the topic image's
@@ -89,6 +112,7 @@ export function loadTracedTopicPageWithHeadRows({
 	isRelatedTopicsSeparate = false,
 	isHeadRead = false,
 	isNewestScans = false,
+	topicPostsPage,
 }: LoadTracedTopicPageOptions & { isHeadRead?: boolean }): ReturnType<typeof loadTopicPageWithHeadRows> {
 	return traceRequestStage("topic_page.load", async () => {
 		const topicPageWithHeadRows = await loadTopicPageWithHeadRows(userId, topicId, {
@@ -96,6 +120,7 @@ export function loadTracedTopicPageWithHeadRows({
 			isRelatedTopicsSeparate,
 			isHeadRead,
 			isNewestScans,
+			topicPostsPage,
 		})
 		if (!topicPageWithHeadRows) {
 			return null
@@ -111,12 +136,14 @@ async function buildTopicPageRead({
 	userId,
 	topicId,
 	isNewestScans = false,
-}: ReadTopicPageReadOptions & NewestScansOption): Promise<TopicPageRead | null> {
+	topicPostsPage,
+}: ReadTopicPageReadOptions & TopicPagePaginationOptions): Promise<TopicPageRead | null> {
 	const topicPageWithHeadRows = await loadTracedTopicPageWithHeadRows({
 		userId,
 		topicId,
 		isHeadRead: true,
 		isNewestScans,
+		topicPostsPage,
 	})
 	if (topicPageWithHeadRows?.topicHeadRows) {
 		const { topicPage, topicHeadRows } = topicPageWithHeadRows

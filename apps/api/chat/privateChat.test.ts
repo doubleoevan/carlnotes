@@ -37,6 +37,15 @@ const CHAT_POSTS = [
 	{ path: "/chat/new-topic", gateName: "authorizeNewTopicChatTurn", page: { newTopic: true } },
 ] as const
 
+test("every private chat rejects invalid history cursors before reading messages", async () => {
+	// All three entry points use the same query.
+	const app = toSignedInApp(privateChatRoute, "user-1")
+	for (const { path } of CHAT_POSTS) {
+		expect((await app.request(`${path}?paged=1&before=bad%00cursor`)).status).toBe(400)
+		expect((await app.request(`${path}?paged=1&before=${"x".repeat(65)}`)).status).toBe(400)
+	}
+})
+
 // each rejection of a signed-in chat turn, with the status and the error of its response
 const CHAT_TURN_REJECTIONS = [
 	{ authorization: { status: "budget", userId: "user-1" }, status: 402, error: "budget exhausted" },

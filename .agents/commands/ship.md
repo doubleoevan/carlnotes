@@ -5,7 +5,13 @@ description: Run the full pre-push ship ritual for the current OpenSpec change. 
 # Ship
 
 Run the pre-push ritual for the current OpenSpec change, strictly in order.
-Stop and report at the first failure. Never skip a step.
+When a check fails, pause at that step, fix the cause, rerun the check and
+continue automatically once it passes. Do not ask for permission to resume.
+If a reviewer or external service cannot finish, record the incomplete check
+and its reason, address any findings it returned, and continue all independent
+work through manual review. Never mark an incomplete check as passed.
+Only ask when a decision or missing access really blocks further work.
+The manual review, commit and push requirements below still apply.
 
 ## 1. Structural audit, conditional
 
@@ -46,7 +52,7 @@ Fix the docs in this change. Never file it as follow-up work.
 
 Follow the /opsx:verify workflow: check the implementation against the
 change's artifacts in `openspec/changes/<name>/`. Report any drift between
-spec and implementation, and stop if drift is found.
+spec and implementation. Fix drift and verify again before continuing.
 
 For each changed browser-loading scenario, record its built-app test, the action or viewport, the expected
 request or element state, and the observed result. Exercise each entry point independently. Cover the first

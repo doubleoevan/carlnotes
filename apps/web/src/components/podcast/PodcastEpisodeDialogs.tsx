@@ -196,7 +196,7 @@ function PodcastEpisodeHomeRankDialog({
 	// send each move, then reload the page
 	const handleSave = async (featuredOrderMoves: FeaturedOrderMove[]): Promise<void> => {
 		try {
-			await sendFeaturedOrderMoves(featuredOrderMoves, sendHomeOrder)
+			await sendFeaturedOrderMoves(featuredOrderMoves, sendHomeOrder, isFilm ? "films" : "podcasts")
 		} catch (error) {
 			console.error("podcast episode home order failed", error)
 			toast.error(SAVE_FAILED_TEXT)

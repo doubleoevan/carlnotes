@@ -1,15 +1,15 @@
 // viewable image signature tests: a tool result signs the image paths of the non-public topics the caller may view,
 // reached through a topic, a podcast episode, or a Topic Post, and leaves unsigned a public topic's path, a path of a
 // topic the caller may not view even inside text someone wrote, and every path for a visitor
-import { afterAll, afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
-import * as authorization from "@carlnotes/db/authorization"
+import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test"
+
 import {
 	restoreConnectionPool,
 	type SentQuery,
 	stubConnectionPool,
 	toSelectionRow,
 } from "@carlnotes/db/connectionPoolStub"
-import { gatedTopicColumns } from "@carlnotes/db/topicPermissions"
+
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import { toResultWithViewableImagesSigned } from "./viewableImageSignatures"
 
@@ -36,7 +36,6 @@ const OWN_TOPIC_POST_PATH = "/api/topic-post-images/own-post/dddd/page.webp"
 // the three topics' gate rows, the podcast episode's and the Topic Post's topic, and a view gate that grants the
 // caller's own topic alone. every query sent is returned
 function stubTopics(): SentQuery[] {
-	spyOn(authorization, "isAllowed").mockImplementation(async (_userId, _capability, topic) => topic?.id === "own-topic")
 	return stubConnectionPool(({ text }) => {
 		// the podcast episode's and the Topic Post's topic
 		if (text.includes('from "episodes"')) {
@@ -45,13 +44,12 @@ function stubTopics(): SentQuery[] {
 		if (text.includes('from "topic_posts"')) {
 			return [toSelectionRow({ id: 1, topicId: 1 }, { id: "own-post", topicId: "own-topic" })]
 		}
-		// the three topics' gate rows
+		// Only the owned topic passes the combined SQL gate.
 		if (text.includes('from "topics"')) {
-			return [
-				toSelectionRow(gatedTopicColumns, { id: "own-topic", ownerId: "user-1", visibility: "private" }),
-				toSelectionRow(gatedTopicColumns, { id: "public-topic", ownerId: "user-2", visibility: "public" }),
-				toSelectionRow(gatedTopicColumns, { id: "removed-topic", ownerId: "user-2", visibility: "invite" }),
-			]
+			expect(text).toContain("public_outputs_version")
+			expect(text).toContain("revoked_at")
+			expect(text).toContain("subscriptions")
+			return [["own-topic"]]
 		}
 		return []
 	})

@@ -7,11 +7,12 @@ import { teamTopics } from "@carlnotes/db/schema/teamTopics"
 import { topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
 import { loadTeamPageAccess, type TeamPageAccess } from "@carlnotes/db/teamPageAccess"
-import { eq, inArray, or, sql } from "drizzle-orm"
+import { and, eq, inArray, or, type SQL, sql } from "drizzle-orm"
 import { isLeaderRole } from "../authorization"
 import { loadTeamChatMentions } from "../chat/mentions"
 import { loadTeamCards } from "../profileCards"
 import { toTopicTableRows } from "../topic/topicTableRows"
+import { loadProfileOrderTopicPostPage, toTopicPostCards } from "../topicPost/topicPosts"
 
 // a team page as one user may see it: the whole page, the gate a private team shows a non-member, or no team at all
 export type TeamPageResult =
@@ -27,6 +28,7 @@ export async function loadTeamPage(
 	userId: string | null,
 	teamId: string,
 	loadedTeamPageAccess?: TeamPageAccess,
+	topicPostsPage?: number,
 ): Promise<TeamPageResult> {
 	// check access before reading the page, unless the caller already did
 	const teamPageAccess = loadedTeamPageAccess ?? (await loadTeamPageAccess(userId, teamId))
@@ -84,7 +86,7 @@ export async function loadTeamPage(
 	// their published Topic Posts
 	const [topicTableRows, { topicVideoCards, ...teamCards }] = await Promise.all([
 		toTopicTableRows(visibleTopics, userId),
-		loadTeamCards(cardTopicRows, userId),
+		loadTeamCards(cardTopicRows, userId, topicPostsPage),
 	])
 
 	// build the page from the members and topics the user may see
@@ -119,16 +121,32 @@ export async function loadTeamPage(
  * Returns the topics a team holds: its own plus the ones shared into it.
  */
 export function loadTeamTopics(teamId: string): Promise<(typeof topics.$inferSelect)[]> {
+	// one read of its own topics and the shared ones, its own first
+	return db
+		.select()
+		.from(topics)
+		.where(toTeamTopicFilter(teamId))
+		.orderBy(sql`${topics.teamId} is not distinct from ${teamId} desc`)
+}
+
+// Share the Topic selection between the page and the dedicated posts read.
+function toTeamTopicFilter(teamId: string): SQL | undefined {
 	// a shared topic is reached through its team_topics row
 	const sharedTopicIds = db
 		.select({ topicId: teamTopics.topicId })
 		.from(teamTopics)
 		.where(eq(teamTopics.teamId, teamId))
 
-	// one read of its own topics and the shared ones, its own first
-	return db
-		.select()
-		.from(topics)
-		.where(or(eq(topics.teamId, teamId), inArray(topics.id, sharedTopicIds)))
-		.orderBy(sql`${topics.teamId} is not distinct from ${teamId} desc`)
+	return or(eq(topics.teamId, teamId), inArray(topics.id, sharedTopicIds))
+}
+
+// Pending invitees can see the list of Topics but only members see cards from nonpublic Topics.
+export async function loadTeamTopicPostCards(
+	teamId: string,
+	isMember: boolean,
+	page?: number,
+): Promise<Pick<TeamPageResponse, "topicPostCards" | "topicPostCardsPage">> {
+	const filter = and(toTeamTopicFilter(teamId), isMember ? undefined : eq(topics.visibility, "public"))
+	const posts = await loadProfileOrderTopicPostPage(filter, page)
+	return { topicPostCards: await toTopicPostCards(posts.rows), topicPostCardsPage: posts.position }
 }

@@ -125,18 +125,18 @@ export function loadClaimedPersonalSourcesLinks({
 }
 
 /**
- * Records consideration for all live claims of one URL, including duplicates across Personal sources.
+ * Records consideration for live claims of the reviewed URLs, including duplicates across Personal sources.
  */
-export async function considerPersonalSourcesLink({
+export async function considerPersonalSourcesLinks({
 	topicId,
 	scanId,
-	url,
+	urls,
 	reviewOutcome = "scored",
 	reviewReason = null,
 }: {
 	topicId: string
 	scanId: string
-	url: string
+	urls: string[]
 	reviewOutcome?: "scored" | "rejected"
 	reviewReason?: string | null
 }): Promise<void> {
@@ -152,7 +152,10 @@ export async function considerPersonalSourcesLink({
 			and(
 				eq(personalSourcesLinks.scanId, scanId),
 				eq(personalSourcesLinks.state, "claimed"),
-				eq(personalSourcesLinks.fingerprint, toPersonalSourcesLinkFingerprint(url)),
+				inArray(
+					personalSourcesLinks.fingerprint,
+					urls.map((url) => toPersonalSourcesLinkFingerprint(url)),
+				),
 				inArray(personalSourcesLinks.entryId, liveEntryIds),
 			),
 		)

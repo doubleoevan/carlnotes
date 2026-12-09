@@ -6,7 +6,7 @@ import { db } from "@carlnotes/db"
 import { releases } from "@carlnotes/db/schema/releases"
 import { appUrl } from "@carlnotes/server/appUrl"
 import { isSameSignature, toHmacDigest } from "@carlnotes/server/hmac"
-import { desc, eq } from "drizzle-orm"
+import { and, desc, eq } from "drizzle-orm"
 import { Hono } from "hono"
 import { toContentHtml, toPageHtml } from "./content"
 
@@ -169,7 +169,11 @@ async function serveReleaseIndex(): Promise<string> {
  * One release's own page, rendered whole, or null for a tag no published release holds.
  */
 async function serveRelease(tag: string): Promise<string | null> {
-	const release = (await loadReleases()).find((row) => row.tag === tag)
+	const [release] = await db
+		.select()
+		.from(releases)
+		.where(and(eq(releases.tag, tag), eq(releases.isPrerelease, false)))
+		.limit(1)
 	if (!release) {
 		return null
 	}

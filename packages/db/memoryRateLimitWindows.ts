@@ -9,15 +9,15 @@ export const MAX_MEMORY_RATE_LIMIT_KEYS = 10_000
 const memoryRateLimitWindowByKey = new Map<string, RateLimitWindowHit>()
 
 /**
- * Counts one hit on a key's memory window and returns the count and the reset time.
+ * Adds the batch to a key's memory window and returns the count and the reset time.
  * An expired window starts over, and the oldest key is evicted once the key limit is reached.
  */
-export function incrementMemoryRateLimitWindow(key: string, rateLimitWindowMs: number): RateLimitWindowHit {
+export function incrementMemoryRateLimitWindow(key: string, rateLimitWindowMs: number, hits = 1): RateLimitWindowHit {
 	// count the hit on the key's open window
 	const now = Date.now()
 	const memoryRateLimitWindow = memoryRateLimitWindowByKey.get(key)
 	if (memoryRateLimitWindow && memoryRateLimitWindow.resetAt > now) {
-		memoryRateLimitWindow.count += 1
+		memoryRateLimitWindow.count += hits
 		return { count: memoryRateLimitWindow.count, resetAt: memoryRateLimitWindow.resetAt }
 	}
 
@@ -28,7 +28,7 @@ export function incrementMemoryRateLimitWindow(key: string, rateLimitWindowMs: n
 	}
 
 	// start the key's window with this hit
-	const startedRateLimitWindow = { count: 1, resetAt: now + rateLimitWindowMs }
+	const startedRateLimitWindow = { count: hits, resetAt: now + rateLimitWindowMs }
 	memoryRateLimitWindowByKey.set(key, startedRateLimitWindow)
 	return { ...startedRateLimitWindow }
 }

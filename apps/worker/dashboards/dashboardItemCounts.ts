@@ -55,7 +55,7 @@ export async function toCountedItems({
  * Returns the distinct people of each group of daily count rows, unioned through the rows' sketches with each sketch
  * written once, or null if Redis fails.
  */
-export function countRowGroups(rowGroups: DashboardDailyCountRow[][]): Promise<number[] | null> {
+function countRowGroups(rowGroups: DashboardDailyCountRow[][]): Promise<number[] | null> {
 	const sketchRows = [...new Set(rowGroups.flat())].filter(({ sketch }) => sketch)
 	const sketchIndexByRow = new Map(sketchRows.map((dailyCountRow, i) => [dailyCountRow, i]))
 	return countSketchGroups(

@@ -250,8 +250,9 @@ export const apiRoute = new Hono<AppEnv>()
 		zValidator("query", topicFeedQuery),
 		async (context) => {
 			// only include consumed topic findings unless the api client asks for the "All" view
-			const isConsumedIncluded = context.req.valid("query").all === "true"
-			return context.json(await loadTopicFeedResponse(currentUser(context), isConsumedIncluded))
+			const { all, yours, subscribed } = context.req.valid("query")
+			const pages = yours !== undefined && subscribed !== undefined ? { yours, subscribed } : undefined
+			return context.json(await loadTopicFeedResponse(currentUser(context), all === "true", pages))
 		},
 	)
 	// the site search, then the topic routes

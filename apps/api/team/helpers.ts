@@ -159,9 +159,10 @@ export async function toSpendByTeamId(
 		chatCentsByTeamId.set(teamRoomRow.teamId, (chatCentsByTeamId.get(teamRoomRow.teamId) ?? 0) + cents)
 	}
 	// one spend entry per team id. zeros where nothing was spent
+	const scanByTeamId = new Map(scanRows.map((row) => [row.teamId, row]))
 	const spendByTeamId = new Map<string, { scanCents: number; chatCents: number }>()
 	for (const teamId of teamIds) {
-		const scanRow = scanRows.find((teamScanRow) => teamScanRow.teamId === teamId)
+		const scanRow = scanByTeamId.get(teamId)
 		spendByTeamId.set(teamId, {
 			scanCents: toCentsFromDollars(Number(scanRow?.dollars ?? 0)),
 			chatCents: chatCentsByTeamId.get(teamId) ?? 0,

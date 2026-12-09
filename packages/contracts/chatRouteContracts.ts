@@ -21,6 +21,7 @@ import {
 	topicChatTurnPayload,
 } from "./payloads"
 import {
+	chatConversationQuery,
 	chatConversationResponse,
 	chatReplyLine,
 	chatRoomEvent,
@@ -41,17 +42,20 @@ export const chatRouteContracts: Record<string, ApiRouteContract> = {
 		method: "GET",
 		path: "/api/topics/:id/chat",
 		params: idParam,
+		query: chatConversationQuery,
 		response: chatConversationResponse,
 	},
 	"chatClient.fetchChatConversation#team": {
 		method: "GET",
 		path: "/api/teams/:id/chat",
 		params: idParam,
+		query: chatConversationQuery,
 		response: chatConversationResponse,
 	},
 	"chatClient.fetchChatConversation#new-topic": {
 		method: "GET",
 		path: "/api/chat/new-topic",
+		query: chatConversationQuery,
 		response: chatConversationResponse,
 	},
 	"chatClient.sendChatTurn": {

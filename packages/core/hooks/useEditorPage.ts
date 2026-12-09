@@ -41,17 +41,21 @@ export function usePodcastEpisodeEditorPage({
 }
 
 // the topic whose page loads, and the call if its page does not load
-type UseTopicEditorPageOptions = { topicId: string; onLoadFailed: () => void }
+type UseTopicEditorPageOptions = { topicId: string; isEnabled?: boolean; onLoadFailed: () => void }
 
 /**
  * Loads a topic's page for the Edit topic form. Returns null until the page loads, and calls onLoadFailed if it does
  * not or if the user may not edit the topic.
  */
-export function useTopicEditorPage({ topicId, onLoadFailed }: UseTopicEditorPageOptions): TopicResponse | null {
+export function useTopicEditorPage({
+	topicId,
+	isEnabled = true,
+	onLoadFailed,
+}: UseTopicEditorPageOptions): TopicResponse | null {
 	return useEditorPage({
-		pageKey: topicId,
-		readPage: async () => {
-			const topicPageResult = await fetchTopicPage(topicId)
+		pageKey: isEnabled ? topicId : null,
+		readPage: async (signal) => {
+			const topicPageResult = await fetchTopicPage(topicId, { signal })
 			return topicPageResult.status === "visible" && topicPageResult.topic.canEdit ? topicPageResult.topic : null
 		},
 		onLoadFailed,
@@ -61,7 +65,7 @@ export function useTopicEditorPage({ topicId, onLoadFailed }: UseTopicEditorPage
 // the key whose change reads the page again, the read, which returns null for a page the user may not edit, and the
 // call if the page does not load
 type UseEditorPageOptions<Page> = {
-	pageKey: string
+	pageKey: string | null
 	readPage: (signal: AbortSignal) => Promise<Page | null>
 	onLoadFailed: () => void
 }
@@ -69,15 +73,18 @@ type UseEditorPageOptions<Page> = {
 // reads the page once for each key and returns it once it loads
 function useEditorPage<Page>({ pageKey, readPage, onLoadFailed }: UseEditorPageOptions<Page>): Page | null {
 	// the page once it loads, and the latest read and failure call, which a new render replaces without a reload
-	const [page, setPage] = useState<Page | null>(null)
+	const [page, setPage] = useState<{ key: string; value: Page } | null>(null)
 	const readPageRef = useRef(readPage)
 	readPageRef.current = readPage
 	const onLoadFailedRef = useRef(onLoadFailed)
 	onLoadFailedRef.current = onLoadFailed
 
 	// read the page, and drop a read that settles after the dialog closes
-	// biome-ignore lint/correctness/useExhaustiveDependencies: the page key is the signal to read the page again
 	useEffect(() => {
+		if (!pageKey) {
+			setPage(null)
+			return
+		}
 		const controller = new AbortController()
 		void readPageRef
 			.current(controller.signal)
@@ -93,9 +100,23 @@ function useEditorPage<Page>({ pageKey, readPage, onLoadFailed }: UseEditorPageO
 					return
 				}
 				// the dialog opens with the loaded page
-				setPage(loadedPage)
+				setPage({ key: pageKey, value: loadedPage })
 			})
 		return () => controller.abort()
 	}, [pageKey])
-	return page
+	return page?.key === pageKey ? page.value : null
+}
+
+// Saving reconciles pending invitations, so the editor needs every invitation even when the page deferred them.
+export function useEditableTopic(
+	topic: TopicResponse,
+	isEditing: boolean,
+	onLoadFailed: () => void,
+): TopicResponse | null {
+	const editorPage = useTopicEditorPage({
+		topicId: topic.id,
+		isEnabled: isEditing && !!topic.areInvitesDeferred,
+		onLoadFailed,
+	})
+	return topic.areInvitesDeferred ? editorPage : topic
 }

@@ -2,7 +2,7 @@
 // non-member of a public team who asks for it from that copy with their own part beside it
 import type { TeamUserState } from "@carlnotes/contracts/pageUserStates"
 import type { TeamPageResponse } from "@carlnotes/contracts/teams"
-import type { TopicPostCard } from "@carlnotes/contracts/topicPosts"
+import type { TopicPostCardsPage } from "@carlnotes/contracts/topicPosts"
 import { loadTeamPageAccess, type TeamPageAccess } from "@carlnotes/db/teamPageAccess"
 import { readVisitorPage, toVisitorTeamPageKey } from "@carlnotes/db/visitorPageCaches"
 import { reportError } from "@carlnotes/server/monitoring"
@@ -12,10 +12,15 @@ import { toTeamPageHeadFromPage } from "../share/pageHead"
 import { loadTopicsUserState } from "../topic/topicsUserState"
 import { overlayUncheckedTeamAvatar } from "../uncheckedImageOverlays"
 import { loadUserBlocksBetween } from "../userBlocks"
-import { loadTeamPage, type TeamPageResult } from "./teamPage"
+import { loadTeamPage, loadTeamTopicPostCards, type TeamPageResult } from "./teamPage"
 
 // the user, null for a visitor, the team, and whether the read asks for the visitors' copy with the user's own part
-type ReadTeamPageReadOptions = { userId: string | null; teamId: string; isUserStateAsked?: boolean }
+type ReadTeamPageReadOptions = {
+	userId: string | null
+	teamId: string
+	isUserStateAsked?: boolean
+	topicPostsPage?: number
+}
 
 /**
  * Returns a team's page read with its head: the whole page, the gate a private team shows a non-member, or no team at
@@ -25,7 +30,7 @@ type ReadTeamPageReadOptions = { userId: string | null; teamId: string; isUserSt
  */
 export async function readTeamPageRead(options: ReadTeamPageReadOptions): Promise<TeamPageResult> {
 	if (!options.userId) {
-		return readVisitorTeamPageRead(options.teamId)
+		return readVisitorTeamPageRead(options.teamId, options.topicPostsPage)
 	}
 	return readTeamWithUpdates(options, await readTeamPageWithoutUpdates(options))
 }
@@ -51,9 +56,10 @@ async function readTeamPageWithoutUpdates({
 	userId,
 	teamId,
 	isUserStateAsked = false,
+	topicPostsPage,
 }: ReadTeamPageReadOptions): Promise<TeamPageResult> {
 	if (!userId) {
-		return readVisitorTeamPageRead(teamId)
+		return readVisitorTeamPageRead(teamId, topicPostsPage)
 	}
 
 	// a member, an invitee, and a reader of a private team read the page built for them, and so does a read that asks
@@ -65,14 +71,14 @@ async function readTeamPageWithoutUpdates({
 
 	// the page built for the reader, with a leader's unchecked avatar
 	if (!isUserStateAsked || !isSharedCopyReader(teamPageAccess)) {
-		const teamPageResult = await buildTeamPageRead({ userId, teamId, teamPageAccess })
+		const teamPageResult = await buildTeamPageRead({ userId, teamId, teamPageAccess, topicPostsPage })
 		return teamPageResult.status === "visible"
 			? { status: "visible", team: await overlayUncheckedTeamAvatar(teamPageResult.team, userId) }
 			: teamPageResult
 	}
 
 	// anyone else reads the visitors' copy with their own part
-	const visitorPageRead = await readVisitorTeamPageRead(teamId)
+	const visitorPageRead = await readVisitorTeamPageRead(teamId, topicPostsPage)
 	if (visitorPageRead.status !== "visible") {
 		return visitorPageRead
 	}
@@ -81,32 +87,19 @@ async function readTeamPageWithoutUpdates({
 }
 
 /**
- * Returns a team's Topic Post cards as the reader may see them, or null for a team they may not open. A visitor and a
- * non-member of a public team with no pending invite read them from the team's copy.
+ * Reads only the requested page of cards, after checking the reader can open the team.
  */
-export async function readTeamTopicPostCards(userId: string | null, teamId: string): Promise<TopicPostCard[] | null> {
-	if (!userId) {
-		return toTopicPostCardsOfVisiblePage(await readVisitorTeamPageRead(teamId))
-	}
-
-	// a team the reader may not open has no posts for them
-	const teamPageAccess = await loadTeamPageAccess(userId, teamId)
-	if (!teamPageAccess) {
+export async function readTeamTopicPostCards(
+	userId: string | null,
+	teamId: string,
+	page: number,
+): Promise<TopicPostCardsPage | null> {
+	const access = await loadTeamPageAccess(userId, teamId)
+	if (!access?.canOpen) {
 		return null
 	}
-
-	// a non-member of a public team reads the copy, and a member and an invitee read the page built for them
-	// ponytail: builds the whole team page for one page of its posts. members are few. read the posts alone if that grows
-	return toTopicPostCardsOfVisiblePage(
-		isSharedCopyReader(teamPageAccess)
-			? await readVisitorTeamPageRead(teamId)
-			: await buildTeamPageRead({ userId, teamId, teamPageAccess }),
-	)
-}
-
-// the Topic Post cards of a team page the reader may see, or null for a gated or missing team
-function toTopicPostCardsOfVisiblePage(teamPageResult: TeamPageResult): TopicPostCard[] | null {
-	return teamPageResult.status === "visible" ? teamPageResult.team.topicPostCards : null
+	const { topicPostCards, topicPostCardsPage } = await loadTeamTopicPostCards(teamId, Boolean(access.role), page)
+	return { topicPosts: topicPostCards, totalCount: topicPostCardsPage?.totalCount ?? topicPostCards.length }
 }
 
 // whether the user reads a public team's page as a visitor does: no member and no invitee
@@ -115,13 +108,37 @@ function isSharedCopyReader(teamPageAccess: TeamPageAccess): boolean {
 }
 
 // a visitor's read of a team's page, from the team's copy, which only a page a visitor may open fills
-function readVisitorTeamPageRead(teamId: string): Promise<TeamPageResult> {
-	return readVisitorPage({
+async function readVisitorTeamPageRead(teamId: string, topicPostsPage?: number): Promise<TeamPageResult> {
+	const cached = await readVisitorPage({
 		key: toVisitorTeamPageKey(teamId),
 		pageKind: "team",
-		load: async () => readTeamWithUpdates({ userId: null, teamId }, await buildTeamPageRead({ userId: null, teamId })),
+		load: async () =>
+			readTeamWithUpdates(
+				{ userId: null, teamId },
+				await buildTeamPageRead({ userId: null, teamId, topicPostsPage: 0 }),
+			),
 		isShared: (teamPageResult) => teamPageResult.status === "visible" && teamPageResult.team.teamTopicUpdates !== null,
 	})
+	if (
+		cached.status !== "visible" ||
+		!cached.team.topicPostCardsPage ||
+		cached.team.topicPostCardsPage.page === topicPostsPage
+	) {
+		return cached
+	}
+	// Reuse a complete first page for unpaged readers and out-of-range requests.
+	if (cached.team.topicPostCardsPage.totalCount === cached.team.topicPostCards.length) {
+		return {
+			...cached,
+			team: {
+				...cached.team,
+				topicPostCardsPage: topicPostsPage === undefined ? undefined : cached.team.topicPostCardsPage,
+			},
+		}
+	}
+	// Preserve the cached members, media and weekly updates when only the post window differs.
+	const cards = await loadTeamTopicPostCards(teamId, false, topicPostsPage)
+	return { ...cached, team: { ...cached.team, ...cards } }
 }
 
 // the user, the visitors' copy of the team page, and what the user is to the team
@@ -148,13 +165,19 @@ async function loadTeamUserState({ userId, team, teamPageAccess }: LoadTeamUserS
 }
 
 // the reader, null for a visitor, the team, and what the reader is to it if it is already loaded
-type BuildTeamPageReadOptions = { userId: string | null; teamId: string; teamPageAccess?: TeamPageAccess }
+type BuildTeamPageReadOptions = {
+	userId: string | null
+	teamId: string
+	teamPageAccess?: TeamPageAccess
+	topicPostsPage?: number
+}
 
 // build the page, then a public team's head from the team's row and the page
 async function buildTeamPageRead({
 	userId,
 	teamId,
 	teamPageAccess,
+	topicPostsPage,
 }: BuildTeamPageReadOptions): Promise<TeamPageResult> {
 	// what the reader is to the team, read here unless the caller already did
 	const loadedTeamPageAccess = teamPageAccess ?? (await loadTeamPageAccess(userId, teamId))
@@ -163,7 +186,7 @@ async function buildTeamPageRead({
 	}
 
 	// the page, and the head only a public team's visible page includes
-	const teamPageResult = await loadTeamPage(userId, teamId, loadedTeamPageAccess)
+	const teamPageResult = await loadTeamPage(userId, teamId, loadedTeamPageAccess, topicPostsPage)
 	const { team } = loadedTeamPageAccess
 	if (teamPageResult.status !== "visible" || !team.isPublic) {
 		return teamPageResult

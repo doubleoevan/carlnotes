@@ -84,9 +84,11 @@ export async function serveImageFile(
 	}
 
 	// Check visibility before opening the object. Only a public fallback may be cached.
-	const sizedImage = fallbackJpegKey ? await openStoredImage(objectKey) : null
-	if (fallbackJpegKey && !sizedImage) {
-		objectKey = fallbackJpegKey
+	const image = await openImageWithFallback(objectKey, contentType, fallbackJpegKey)
+	if (!image) {
+		return context.json({ error: "not found" }, 404)
+	}
+	if (image.isFallback) {
 		contentType = "image/jpeg"
 		isUrlVersioned = false
 	}
@@ -107,7 +109,7 @@ export async function serveImageFile(
 
 	// the file's bytes stream from object storage in its content type
 	context.header("Content-Type", contentType)
-	return stream(context, (responseStream) => responseStream.pipe(sizedImage ?? attachmentStream(objectKey)))
+	return stream(context, (responseStream) => responseStream.pipe(image.stream))
 }
 
 // whether a request may read a non-public topic's file: it is signed for its path, or its session may view the topic
@@ -118,4 +120,21 @@ async function isGatedImageReadAllowed(context: Context<AppEnv>, topic: NamedTop
 		signature: context.req.query("signature"),
 	})
 	return isSigned || isAllowed(currentUser(context), "topic:view", topic)
+}
+
+// A chapter can lack both styles. Poster variants always have their original JPEG.
+async function openImageWithFallback(
+	key: string,
+	contentType: string,
+	fallback?: string,
+): Promise<{ stream: ReadableStream; isFallback: boolean } | null> {
+	if (!fallback) {
+		return { stream: attachmentStream(key), isFallback: false }
+	}
+	const current = await openStoredImage(key)
+	if (current) {
+		return { stream: current, isFallback: false }
+	}
+	const stream = contentType === "image/jpeg" ? await openStoredImage(fallback) : attachmentStream(fallback)
+	return stream ? { stream, isFallback: true } : null
 }

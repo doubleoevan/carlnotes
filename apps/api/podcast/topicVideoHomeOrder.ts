@@ -21,10 +21,10 @@ type SetTopicVideoHomeOrderOptions = { podcastEpisodeId: string; position: numbe
 // set a ready film's position among the home films, with the home podcasts' rules: position 0 clears it, another
 // position inserts it there and pushes the rest down, and a position past the end appends. only the ready film of a
 // published podcast episode of a public shown topic can be featured on the home page
-async function setTopicVideoHomeOrder({
-	podcastEpisodeId,
-	position,
-}: SetTopicVideoHomeOrderOptions): Promise<HomeOrderResult> {
+export async function setTopicVideoHomeOrder(
+	{ podcastEpisodeId, position }: SetTopicVideoHomeOrderOptions,
+	shouldDeferCacheClear = false,
+): Promise<HomeOrderResult> {
 	// the film with its podcast episode's status and its topic, if the topic is public and shown
 	const [filmRow] = await db
 		.select({
@@ -50,7 +50,9 @@ async function setTopicVideoHomeOrder({
 	await db.transaction(async (transaction) => {
 		await setHomeOrder({ table: topicVideos, id: filmRow.id, position, transaction })
 	})
-	await clearHomeCaches()
+	if (!shouldDeferCacheClear) {
+		await clearHomeCaches()
+	}
 	return "ranked"
 }
 

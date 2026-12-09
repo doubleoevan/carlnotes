@@ -11,8 +11,9 @@ import {
 	dashboardPlayFormats,
 	viewItemKinds,
 } from "@carlnotes/contracts/dashboards"
-import { podcastEpisodeFormats } from "@carlnotes/contracts/podcast"
+
 import { db } from "@carlnotes/db"
+import { mergeUniqueViewerCounters } from "@carlnotes/db/dailyCountBuffer"
 import {
 	lockDashboardSnapshots,
 	pickDashboardSnapshotRow,
@@ -24,7 +25,7 @@ import {
 import { dashboardSnapshots } from "@carlnotes/db/schema/dashboards"
 import { toDashboardAiSummaryLines } from "@carlnotes/pipeline/dashboardAiSummary"
 import { inArray } from "drizzle-orm"
-import { type DashboardDailyCountRow, loadDailyPlayCountRows, loadDailyViewCountRows } from "./dashboardDailyCountRows"
+import { type DashboardDailyCountRow, loadDailyCountPages } from "./dashboardDailyCountRows"
 import { type CountedItem, toCountedItems } from "./dashboardItemCounts"
 import { toDashboardSeries, toRangeFirstDay } from "./dashboardSeries"
 import { loadDashboardSummaries } from "./dashboardSummaries"
@@ -53,42 +54,28 @@ export async function buildDashboardSnapshots(
 	const loadOptions = { subject, firstDay, lastDay }
 	const isDailyPlayCount = subject.dashboardKind === "podcastDashboard"
 
-	// every selection's rows: the three item kinds' views, or each format's plays and both
-	const rowsBySelection = new Map<DashboardSelection, DashboardDailyCountRow[]>()
-	if (isDailyPlayCount) {
-		const playRows = await loadDailyPlayCountRows("both", loadOptions)
-		for (const format of podcastEpisodeFormats) {
-			rowsBySelection.set(
-				format,
-				playRows.filter((playRow) => playRow.format === format),
-			)
-		}
-		rowsBySelection.set("both", playRows)
-	} else {
-		for (const itemKind of viewItemKinds) {
-			rowsBySelection.set(itemKind, await loadDailyViewCountRows(itemKind, loadOptions))
-		}
-	}
-
-	// each selection's series at both levels
+	// Summarize each view page before releasing the raw daily rows. Keep separate unions for public and private items.
 	const builtSnapshots: BuiltSnapshot[] = []
-	for (const [selection, dailyCountRows] of rowsBySelection) {
-		// count the items, failing the build if Redis fails
-		const countedItems = await toCountedItems({ dailyCountRows, isDailyPlayCount })
-		if (!countedItems) {
-			throw new Error(`the ${subject.dashboardKind} ${subject.subjectId} sketch count failed`)
+	const playItems: Record<(typeof dashboardPlayFormats)[number], CountedItem[]> = { both: [], audio: [], video: [] }
+	const uniqueViewerCounters = new Map<boolean, Uint8Array>()
+	if (isDailyPlayCount) {
+		await countDashboardPlays(loadOptions, playItems)
+		// Build the charts from the same counts used for the summary.
+		for (const selection of dashboardPlayFormats) {
+			builtSnapshots.push(...toSeriesSnapshots({ selection, countedItems: playItems[selection], lastDay }))
 		}
-		builtSnapshots.push(...toSeriesSnapshots({ selection, countedItems, lastDay }))
+	} else {
+		for (const selection of viewItemKinds) {
+			const countedItems = await countDashboardViews(selection, loadOptions, uniqueViewerCounters)
+			builtSnapshots.push(...toSeriesSnapshots({ selection, countedItems, lastDay }))
+		}
 	}
-
-	// the summary counts every selection's rows once: every view kind, or the plays of both formats
-	const summaryRows = isDailyPlayCount ? (rowsBySelection.get("both") ?? []) : [...rowsBySelection.values()].flat()
-	const summaries = await loadDashboardSummaries(subject, summaryRows)
+	const summaries = await loadDashboardSummaries(subject, playItems.both, uniqueViewerCounters)
 	if (!summaries) {
 		throw new Error(`the ${subject.dashboardKind} ${subject.subjectId} viewer count failed`)
 	}
 	// include ranked titles and places even when the summary counts match
-	const toSummarySnapshot = (accessLevel: DashboardAccessLevel) => {
+	const toSummarySnapshot = (accessLevel: DashboardAccessLevel): BuiltSnapshot => {
 		// hash the facts visible at this access level
 		const summary = summaries[accessLevel]
 		const facts = toDashboardAiSummaryCharts(summary, builtSnapshots, accessLevel)
@@ -236,7 +223,9 @@ async function writeDashboardSnapshots({
 }
 
 /** Reuse an AI summary only while every fact the writer could quote still matches. */
-export function toDashboardAiSummaryReuseHashes(charts: ReturnType<typeof toDashboardAiSummaryCharts>) {
+export function toDashboardAiSummaryReuseHashes(
+	charts: ReturnType<typeof toDashboardAiSummaryCharts>,
+): Record<string, string> {
 	return Object.fromEntries(charts.map((chart) => [chart.selection, toDashboardContentHash(chart)]))
 }
 
@@ -309,4 +298,56 @@ function toSnapshotChanges({ builtSnapshots, savedSnapshots, lastDay }: ToSnapsh
 // a snapshot's selection and access level as one key
 function toSnapshotKey({ selection, accessLevel }: { selection: string; accessLevel: string }): string {
 	return `${selection}:${accessLevel}`
+}
+
+async function countDashboardViews(
+	selection: (typeof viewItemKinds)[number],
+	loadOptions: { subject: DashboardSubject; firstDay: string; lastDay: string },
+	uniqueViewerCounters: Map<boolean, Uint8Array>,
+): Promise<CountedItem[]> {
+	const { subject } = loadOptions
+	const countedItems: CountedItem[] = []
+	for await (const dailyCountRows of loadDailyCountPages(selection, loadOptions)) {
+		const items = await toCountedItems({ dailyCountRows, isDailyPlayCount: false })
+		if (!items) {
+			throw new Error(`the ${subject.dashboardKind} ${subject.subjectId} sketch count failed`)
+		}
+		countedItems.push(...items)
+		await addUniqueViewerCounters(uniqueViewerCounters, dailyCountRows)
+	}
+	return countedItems
+}
+
+async function addUniqueViewerCounters(
+	uniqueViewerCounters: Map<boolean, Uint8Array>,
+	dailyCountRows: DashboardDailyCountRow[],
+): Promise<void> {
+	for (const [isPublic, rows] of Map.groupBy(dailyCountRows, (row) => row.isPublic)) {
+		const pageViewerCounters = rows.flatMap((row) => (row.sketch ? [row.sketch] : []))
+		const prior = uniqueViewerCounters.get(isPublic)
+		if (prior) {
+			pageViewerCounters.push(prior)
+		}
+		const merged = await mergeUniqueViewerCounters(pageViewerCounters)
+		if (merged) {
+			uniqueViewerCounters.set(isPublic, merged)
+		}
+	}
+}
+
+async function countDashboardPlays(
+	loadOptions: { subject: DashboardSubject; firstDay: string; lastDay: string },
+	playItems: Record<(typeof dashboardPlayFormats)[number], CountedItem[]>,
+): Promise<void> {
+	// Fold all three selections while the page is resident. A page contains only complete items.
+	for await (const page of loadDailyCountPages("both", loadOptions)) {
+		for (const selection of dashboardPlayFormats) {
+			const dailyCountRows = selection === "both" ? page : page.filter((row) => row.format === selection)
+			const countedItems = await toCountedItems({ dailyCountRows, isDailyPlayCount: true })
+			if (!countedItems) {
+				throw new Error("Could not count Dashboard plays")
+			}
+			playItems[selection].push(...countedItems)
+		}
+	}
 }

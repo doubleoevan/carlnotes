@@ -1,9 +1,11 @@
+import { toReadableTopicFilter } from "@carlnotes/db/topicViewAccess"
 // the home route: the home topics, Topic Videos, podcast episodes, and Topic Posts as cards for everyone, and a user's own
 // and followed topics as cards
 
 import { CARDS_PAGE_SIZE, cardsPageQuery } from "@carlnotes/contracts/cardPages"
 import { type HomeResponse, homeQuery, type YourTopicsPage } from "@carlnotes/contracts/home"
 import { HOME_VIEWER_HEADER, toHomeViewerKey } from "@carlnotes/contracts/pageReadRequests"
+import { featuredOrderBatch } from "@carlnotes/contracts/topicPayloads"
 import type { TopicPostCard } from "@carlnotes/contracts/topicPosts"
 import { db } from "@carlnotes/db"
 import { loadUserAccess } from "@carlnotes/db/quotas"
@@ -17,13 +19,52 @@ import { toPodcastEpisodeCardsPage, toTopicPostCardsPage } from "../cardPages"
 import { type AppEnv, currentUser } from "../currentUser"
 import { renderedCacheHeaders } from "../edgeCache"
 import { loadFirstTopicUpdatesPage } from "../loadFirstTopicUpdatesPage"
+import { setPodcastEpisodeHomeOrder } from "../podcast/podcastEpisodeHomeOrder"
+import { setTopicVideoHomeOrder } from "../podcast/topicVideoHomeOrder"
 import { activeSubscriptionTopicIdQuery } from "../topic/feeds"
+import { clearHomeCaches, type HomeOrderResult, setTopicHomeOrder, toHomeOrderAdmin } from "../topic/homeOrder"
+import { setTopicPostHomeOrder } from "../topicPost/topicPostHomeOrder"
 import { loadHomeCardIds } from "./homeCardIds"
 import { toPagedHome } from "./homeNewestPages"
 import { loadHomeCards, toPodcastEpisodeCardList, toTopicCards } from "./topicCards"
 
 // the home route
+const homeOrderWrites = {
+	topics: setTopicHomeOrder,
+	posts: setTopicPostHomeOrder,
+	podcasts: setPodcastEpisodeHomeOrder,
+	films: (id: string, position: number, shouldDeferCacheClear: boolean): Promise<HomeOrderResult> =>
+		setTopicVideoHomeOrder({ podcastEpisodeId: id, position }, shouldDeferCacheClear),
+}
 export const homeRoute = new Hono<AppEnv>()
+	.patch("/home-order", zValidator("json", featuredOrderBatch), async (context) => {
+		// No write or purge until the admin gate passes.
+		const admin = await toHomeOrderAdmin(context)
+		if ("response" in admin) {
+			return admin.response
+		}
+
+		// A move can shift later rows. Apply them in order and purge once even on a partial rejection.
+		const { section, moves } = context.req.valid("json")
+		let hasChanges = false
+		try {
+			for (const { id, position } of moves) {
+				const result = await homeOrderWrites[section](id, position, true)
+				if (result === "missing") {
+					return context.json({ error: "not found" }, 404)
+				}
+				if (result !== "ranked") {
+					return context.json({ error: "This item cannot be featured." }, 409)
+				}
+				hasChanges = true
+			}
+			return context.json({ ok: true })
+		} finally {
+			if (hasChanges) {
+				await clearHomeCaches()
+			}
+		}
+	})
 	// public: a visitor's payload is one shared read from the home's copy that the edge caches too, and a user's adds
 	// their topics and, if the query names a window, the first page of their news in it. a query that asks for pages
 	// takes one page of each of the week's new sections
@@ -146,11 +187,14 @@ async function loadYourTopicRowsPage(
 ): Promise<{ topicRows: (typeof topics.$inferSelect)[]; totalCount: number }> {
 	const { isAdmin } = await loadUserAccess(userId)
 	const isOwned = eq(topics.ownerId, userId)
-	const yourTopicsFilter = or(
-		isOwned,
-		and(
-			inArray(topics.id, activeSubscriptionTopicIdQuery(userId)),
-			isAdmin ? undefined : ne(topics.visibility, "private"),
+	const yourTopicsFilter = and(
+		toReadableTopicFilter(userId, isAdmin),
+		or(
+			isOwned,
+			and(
+				inArray(topics.id, activeSubscriptionTopicIdQuery(userId)),
+				isAdmin ? undefined : ne(topics.visibility, "private"),
+			),
 		),
 	)
 

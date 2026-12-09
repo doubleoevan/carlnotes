@@ -282,23 +282,30 @@ async function embedResourcesBatch(
 			label: "embedding",
 		})
 
-		// store each vector and charge its own estimated cost, the same writes the one-at-a-time path made
-		await Promise.all(
-			resourcesBatch.map(async (resource, index) => {
-				// a missing vector means the batch and its results can no longer be paired up
-				const embedding = vectors[index]
-				if (!embedding) {
-					throw new Error(`embed batch returned ${vectors.length} vectors for ${resourcesBatch.length} texts`)
-				}
-				charge(
-					budget,
-					"embedding",
-					tokenCost(toEstimatedTokens((documentTexts[index] ?? "").length), EMBED_COST_PER_MILLION_TOKENS),
-				)
-				await saveResourceEmbedding(resource.id, embedding)
-				embeddedBatch.embeddings.set(resource.id, embedding)
-			}),
-		)
+		// Charge each resource separately before saving the vectors together.
+		const rows = resourcesBatch.map((resource, index) => {
+			// a missing vector means the batch and its results can no longer be paired up
+			const embedding = vectors[index]
+			if (!embedding) {
+				throw new Error(`embed batch returned ${vectors.length} vectors for ${resourcesBatch.length} texts`)
+			}
+			charge(
+				budget,
+				"embedding",
+				tokenCost(toEstimatedTokens((documentTexts[index] ?? "").length), EMBED_COST_PER_MILLION_TOKENS),
+			)
+			return { id: resource.id, embedding }
+		})
+		// Publish the embeddings to the gate only after the complete write succeeds.
+		const values = rows.map((row) => sql`(${row.id}::text,${JSON.stringify(row.embedding)}::vector)`)
+		await db
+			.update(resources)
+			.set({ embedding: sql`batch.embedding`, embeddingModel: EMBED_MODEL_NAME })
+			.from(sql`(values ${sql.join(values, sql`,`)}) as batch(id,embedding)`)
+			.where(eq(resources.id, sql`batch.id`))
+		for (const row of rows) {
+			embeddedBatch.embeddings.set(row.id, row.embedding)
+		}
 	} catch (error) {
 		// a candidate that never got measured is a Finding the user silently never sees
 		for (const resource of resourcesBatch) {
@@ -307,11 +314,6 @@ async function embedResourcesBatch(
 		console.error(`relevance gate embed batch of ${resourcesBatch.length} failed`, error)
 		reportError(error, "embed-filter", { batchSize: String(resourcesBatch.length) })
 	}
-}
-
-// store a Resource's new vector, saved with the model name so a later model or dimension change is a detectable backfill
-async function saveResourceEmbedding(resourceId: string, embedding: number[]): Promise<void> {
-	await db.update(resources).set({ embedding, embeddingModel: EMBED_MODEL_NAME }).where(eq(resources.id, resourceId))
 }
 
 // the document text to embed: the limited title and snippet, falling back to the url when both are empty

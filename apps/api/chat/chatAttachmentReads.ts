@@ -6,7 +6,7 @@ import { type DbHandle, db } from "@carlnotes/db"
 import { chatAttachments } from "@carlnotes/db/schema/chat"
 import { attachmentRangeStream, attachmentStream, toStoredObjectKeys } from "@carlnotes/db/store"
 import { generateAttachmentContext, generateImageContext } from "@carlnotes/pipeline/attach"
-import { and, eq } from "drizzle-orm"
+import { and, eq, inArray } from "drizzle-orm"
 import type { Context } from "hono"
 import { toStoredFileHeaders } from "../topic/attachments"
 import { decryptChatText } from "./encryption"
@@ -69,8 +69,9 @@ export async function loadKeptTopicAttachments(userId: string | null, topicId: s
 export async function loadTopicChatTurnAttachments(
 	userId: string,
 	topicId: string,
+	chatTurnIds?: string[],
 ): Promise<Map<string, ChatMessageAttachment[]>> {
-	// every attachment this user sent on the topic, in one query
+	// Restrict attachments to the requested turns when paging through a conversation.
 	const attachmentRows = await db
 		.select({
 			id: chatAttachments.id,
@@ -79,7 +80,13 @@ export async function loadTopicChatTurnAttachments(
 			name: chatAttachments.name,
 		})
 		.from(chatAttachments)
-		.where(and(eq(chatAttachments.userId, userId), eq(chatAttachments.topicId, topicId)))
+		.where(
+			and(
+				eq(chatAttachments.userId, userId),
+				eq(chatAttachments.topicId, topicId),
+				chatTurnIds ? inArray(chatAttachments.chatTurnId, chatTurnIds) : undefined,
+			),
+		)
 		.orderBy(chatAttachments.createdAt)
 	return toAttachmentsByChatTurnId(attachmentRows)
 }

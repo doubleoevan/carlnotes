@@ -94,7 +94,7 @@ export function toUserSearchQuery({
 export async function loadProfile(
 	profileUserId: string,
 	userId: string | null,
-	{ includesOwnTopics = false }: { includesOwnTopics?: boolean } = {},
+	{ includesOwnTopics = false, topicPostsPage }: { includesOwnTopics?: boolean; topicPostsPage?: number } = {},
 ): Promise<ProfileResponse | null> {
 	// the person, who reads the profile, and whether the signed-in reader has blocked the person
 	const isOwnProfile = userId === profileUserId
@@ -125,7 +125,7 @@ export async function loadProfile(
 		await Promise.all([
 			loadProfileCards({ topicRows, profileUserId: user.id, userId }),
 			// anyone but the person reads the posts of public topics alone
-			loadProfileTopicPostCards(user.id, isOwnProfile),
+			loadProfileTopicPostCards(user.id, isOwnProfile, topicPostsPage),
 			countDistinctSubscribers(user.id),
 			// the same row builder the team page uses
 			toTopicTableRows(oldestFirstTopicRows, userId),

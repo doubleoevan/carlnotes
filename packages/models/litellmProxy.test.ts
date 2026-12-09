@@ -1,8 +1,16 @@
 // an alias's prices read from the proxy's model info: the four costs that litellm-config.yaml sets, kept for minutes,
 // and an alias with no full price refused by name
+
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test"
+import { createHash } from "node:crypto"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
-import { configuredModelId, forgetLiteLLMModelPrices, readLiteLLMModelPrices, toServedAlias } from "./litellmProxy"
+import {
+	configuredModelId,
+	forgetLiteLLMModelPrices,
+	readLiteLLMModelPrices,
+	readLiteLLMSpends,
+	toServedAlias,
+} from "./litellmProxy"
 
 // the proxy's model info: one inspection alias with its four costs, and one alias with no cache write cost
 const MODEL_INFO = {
@@ -103,4 +111,38 @@ test("a call is priced at the alias the proxy says served it, or at the alias it
 	)
 	expect(toServedAlias({}, "code-inspection-model")).toBe("code-inspection-model")
 	expect(toServedAlias(undefined, "code-inspection-model")).toBe("code-inspection-model")
+})
+
+test("bulk spend follows key identity across reordering and falls back for missing identifiers", async () => {
+	// Simulate the two proxy response formats without contacting the service.
+	const hash = (key: string): string => createHash("sha256").update(key).digest("hex")
+	const fetchSpy = spyOn(globalThis, "fetch")
+		.mockResolvedValueOnce(
+			Response.json({
+				info: [
+					{ token: hash("second"), spend: 3 },
+					{ key_hash: hash("first"), spend: 2 },
+				],
+			}),
+		)
+		.mockResolvedValueOnce(
+			Response.json({
+				info: [
+					{ user_id: "first", spend: 2 },
+					{ user_id: "second", spend: 3 },
+				],
+			}),
+		)
+	try {
+		const keys = ["first", "second"]
+		expect(await readLiteLLMSpends(keys)).toEqual(
+			new Map([
+				["first", 2],
+				["second", 3],
+			]),
+		)
+		expect(await readLiteLLMSpends(keys)).toBeNull()
+	} finally {
+		fetchSpy.mockRestore()
+	}
 })

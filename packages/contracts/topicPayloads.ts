@@ -2,6 +2,7 @@
 // the attachments, the podcast switch, and the home order
 import { z } from "zod"
 import { daysOfWeek, frequencies, maxTopicFindingsOptions, visibilities, weeksOfMonth } from "./enums"
+import { socialId } from "./social"
 import { customSourceKeys, defaultSourceKeys } from "./sources"
 import { scheduledTimePayload } from "./time"
 import {
@@ -148,3 +149,15 @@ export const attachmentUrlPayload = z.object({ url: z.string().trim().min(1).max
 // the position a featured topic, podcast episode, or Topic Post takes, in the home's order or its person's profile
 // order. zero clears it
 export const featuredOrderPayload = z.object({ position: z.number().int().min(0) })
+
+export const FEATURED_ORDER_BATCH_SIZE = 100
+
+// Preserve the requested sequence, including removals at position zero.
+export const featuredOrderBatch = z.object({
+	section: z.enum(["topics", "films", "podcasts", "posts"]),
+	moves: z
+		.array(featuredOrderPayload.extend({ id: socialId }))
+		.min(1)
+		.max(FEATURED_ORDER_BATCH_SIZE),
+})
+export type FeaturedOrderBatch = z.infer<typeof featuredOrderBatch>

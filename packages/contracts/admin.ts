@@ -189,3 +189,11 @@ export type AdminConsoleResponse = {
 	dailySpendCutoffs: AdminDailySpendCutoffs
 	inspectionWeeks: AdminInspectionWeekRow[]
 }
+
+// The footer covers every subscriber even when the table loads a single page.
+export type AdminTopicSubscriberPage = {
+	subscribers: AdminTopicSubscriberRow[]
+	rowCount: number
+	emailOnCount: number
+	totalEmailCount: number
+}

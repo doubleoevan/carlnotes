@@ -104,11 +104,13 @@ export function toReadRequestInit({ isPublic, signal }: ToReadRequestInitOptions
 	return { credentials: isPublic ? "omit" : "same-origin", signal }
 }
 
+type ApiFetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
+
 /**
  * Fetches an api path at the configured base url with the configured headers and credentials, and reports a 401.
  */
-export async function fetchApi(path: string, init: RequestInit = {}): Promise<Response> {
-	return fetchWithSettings(`${apiClientSettings.apiBaseUrl}${path}`, init)
+export async function fetchApi(path: string, init: RequestInit = {}, transport: ApiFetch = fetch): Promise<Response> {
+	return fetchWithSettings(`${apiClientSettings.apiBaseUrl}${path}`, init, transport)
 }
 
 /**
@@ -119,9 +121,17 @@ export async function readApiResponse<Schema extends z.ZodType>(
 	schema: Schema,
 	response: ApiResponse & { url?: string },
 ): Promise<z.output<Schema>> {
-	// read the body and parse it with the configured schema
-	const route = toReportedResponsePath(response.url)
 	const body: unknown = await response.json().catch(() => undefined)
+	return parseApiResponse(schema, body, response.url)
+}
+
+// Paged clients also need the original row count before a tolerant read drops malformed entries.
+export function parseApiResponse<Schema extends z.ZodType>(
+	schema: Schema,
+	body: unknown,
+	url?: string,
+): z.output<Schema> {
+	const route = toReportedResponsePath(url)
 	const parseResult = toConfiguredResponseSchema(schema).safeParse(body)
 
 	// take this parse's dropped count before the throw, or a failed parse's drops count against the next route
@@ -225,12 +235,18 @@ export async function readApiErrorMessage(response: ApiResponse): Promise<string
 
 // the typed client at the base url, every call going through fetchWithSettings
 function toConfiguredApiClient(settings: ApiClientSettings): ApiClient {
-	return hc<AppType>(settings.apiBaseUrl, { fetch: fetchWithSettings })
+	return hc<AppType>(settings.apiBaseUrl, {
+		fetch: (input: RequestInfo | URL, init?: RequestInit) => fetchWithSettings(input, init),
+	})
 }
 
 // fetch a request with the configured headers, which the call's own headers override. the configured credentials mode
 // overrides the call's
-async function fetchWithSettings(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
+async function fetchWithSettings(
+	input: RequestInfo | URL,
+	init: RequestInit = {},
+	transport: ApiFetch = fetch,
+): Promise<Response> {
 	// await the configured headers only if an app configured them
 	const settings = apiClientSettings
 	const acceptResponse = (init.method ?? "GET").toUpperCase() === "GET" ? settings.beginRead?.(input) : undefined
@@ -246,14 +262,14 @@ async function fetchWithSettings(input: RequestInfo | URL, init: RequestInit = {
 	init.signal?.throwIfAborted()
 	const credentials = settings.credentials ?? init.credentials
 	const options = { ...init, headers, credentials }
-	const response = await fetchAndHandleRejections(input, options)
+	const response = await fetchAndHandleRejections(input, options, transport)
 	if (!acceptResponse || !response.ok || (await acceptResponse(response))) {
 		return response
 	}
 
 	// The session cookie changed between reads. Retry once and discard any remaining mismatch.
 	await response.body?.cancel()
-	const retry = await fetchAndHandleRejections(input, { ...options, cache: "no-store" })
+	const retry = await fetchAndHandleRejections(input, { ...options, cache: "no-store" }, transport)
 	if (retry.ok && !(await acceptResponse(retry))) {
 		await retry.body?.cancel()
 		throw new Error("The account changed during the read")
@@ -263,8 +279,12 @@ async function fetchWithSettings(input: RequestInfo | URL, init: RequestInit = {
 
 // fetch a request, report a 401 and a 426 to the app, and send a write rejected for the Terms again once they are
 // accepted
-async function fetchAndHandleRejections(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-	const response = await fetch(input, init)
+async function fetchAndHandleRejections(
+	input: RequestInfo | URL,
+	init: RequestInit,
+	transport: ApiFetch,
+): Promise<Response> {
+	const response = await transport(input, init)
 	if (response.status === 401) {
 		apiClientSettings.onUnauthorized?.()
 	}
@@ -288,7 +308,7 @@ async function fetchAndHandleRejections(input: RequestInfo | URL, init?: Request
 	// the terms rejection opens the app's acceptance dialog. the kept draft is sent again once the Terms are accepted,
 	// and the rejection stands if the dialog is dismissed
 	const dialogOutcome = await apiClientSettings.onTermsOutdated()
-	return dialogOutcome === "accepted" ? fetch(input, init) : response
+	return dialogOutcome === "accepted" ? transport(input, init) : response
 }
 
 // a response's json body from a copy, or null when it has none

@@ -1,12 +1,12 @@
 // the teams page read: the user's teams, the team invites waiting for an answer, and the team invites sent
 import { toAvatarKeyVersion } from "@carlnotes/contracts/avatars"
-import type { TeamsPageResponse } from "@carlnotes/contracts/teams"
+import { SENT_TEAM_INVITES_PAGE_SIZE, type TeamsPageResponse } from "@carlnotes/contracts/teams"
 import { db } from "@carlnotes/db"
 import { toNotUserBlockedAuthorFilter } from "@carlnotes/db/contentFilters"
 import { invites } from "@carlnotes/db/schema/invites"
 import { teamMembers, teams } from "@carlnotes/db/schema/teams"
 import { users } from "@carlnotes/db/schema/users"
-import { and, desc, eq, gt, inArray, isNotNull, isNull, or, sql } from "drizzle-orm"
+import { and, count, desc, eq, gt, inArray, isNotNull, isNull, or, type SQL, sql } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
 import { toProfileIdentity } from "../avatars"
 import { verifiedEmailQuery } from "../topic/permissions"
@@ -15,7 +15,7 @@ import { loadTeamSummaries, senders, toCountsByTeamId, toSpendByTeamId } from ".
 /**
  * The teams page sections: the user's teams, the team invites waiting for an answer, and the team invites sent.
  */
-export async function loadTeamsPage(userId: string): Promise<TeamsPageResponse> {
+export async function loadTeamsPage(userId: string, shouldDeferSentTeamInvites = false): Promise<TeamsPageResponse> {
 	// the team ids that the user is a member of
 	const userTeamSummaries = await loadTeamSummaries(userId)
 	const userTeamIds = new Set(userTeamSummaries.map((teamSummary) => teamSummary.teamId))
@@ -80,12 +80,29 @@ export async function loadTeamsPage(userId: string): Promise<TeamsPageResponse> 
 	}))
 
 	// the user sent team invitations showing whether each invitee joined
+	if (shouldDeferSentTeamInvites) {
+		// The collapsed table needs its count, without the account or membership joins.
+		const [total] = await db
+			.select({ value: count() })
+			.from(invites)
+			.innerJoin(teams, eq(teams.id, invites.teamId))
+			.where(sentTeamInviteFilter(userId))
+		return { teams: userTeamSummaries, receivedInvites, sentInvites: [], sentInviteCount: total?.value ?? 0 }
+	}
 	const sentInvites = await loadSentTeamInvites(userId)
 	return { teams: userTeamSummaries, receivedInvites, sentInvites }
 }
 
 // the sent team invitations, matched by email or by account. declined rows stay stored but are hidden here
-async function loadSentTeamInvites(userId: string): Promise<TeamsPageResponse["sentInvites"]> {
+function sentTeamInviteFilter(userId: string): SQL | undefined {
+	return and(
+		eq(invites.invitedByUserId, userId),
+		or(isNotNull(invites.email), isNotNull(invites.invitedUserId)),
+		isNull(invites.declinedAt),
+	)
+}
+
+export async function loadSentTeamInvites(userId: string, page?: number): Promise<TeamsPageResponse["sentInvites"]> {
 	// two single-column joins let each side use its own unique index, then coalesce selects the resolved account first
 	const usersByEmail = alias(users, "users_by_email")
 	const inviteeId = sql<string | null>`coalesce(${users.id}, ${usersByEmail.id})`
@@ -117,15 +134,10 @@ async function loadSentTeamInvites(userId: string): Promise<TeamsPageResponse["s
 			teamMembers,
 			and(eq(teamMembers.teamId, teams.id), eq(teamMembers.userId, inviteeId), eq(teamMembers.isActive, true)),
 		)
-		.where(
-			// only the rows that name a person: a link invitation names nobody and lives on the team page instead
-			and(
-				eq(invites.invitedByUserId, userId),
-				or(isNotNull(invites.email), isNotNull(invites.invitedUserId)),
-				isNull(invites.declinedAt),
-			),
-		)
-		.orderBy(desc(invites.invitedAt))
+		.where(sentTeamInviteFilter(userId))
+		.orderBy(desc(invites.invitedAt), invites.id)
+		.limit(page === undefined ? 2147483647 : SENT_TEAM_INVITES_PAGE_SIZE)
+		.offset((page ?? 0) * SENT_TEAM_INVITES_PAGE_SIZE)
 	return sentInviteRows.map((inviteRow) => ({
 		inviteId: inviteRow.inviteId,
 		teamId: inviteRow.teamId,

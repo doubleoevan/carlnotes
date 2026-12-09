@@ -48,13 +48,14 @@ test("a topic deleted since its view is skipped, and the rest still save", async
 
 	// only topic-1 still has a row to raise, and Postgres has no saved counter to merge back
 	const sentQueries = stubConnectionPool((sentQuery) =>
-		sentQuery.text.startsWith('update "topics"') && sentQuery.values.at(-1) === "topic-1" ? [["topic-1"]] : [],
+		sentQuery.text.startsWith('update "topics"') && sentQuery.values.includes("topic-1") ? [["topic-1"]] : [],
 	)
 	await copyViewerCounts()
 
-	// both count updates are sent, and only the topic that still exists saves its counter
+	// both counts share one update, and only the topic that still exists saves its counter
 	const countUpdates = sentQueries.filter((sentQuery) => sentQuery.text.startsWith('update "topics"'))
-	expect(countUpdates).toHaveLength(2)
+	expect(countUpdates).toHaveLength(1)
+	expect(countUpdates[0]?.values).toContain("topic-gone")
 	const counterInserts = sentQueries.filter((sentQuery) => sentQuery.text.startsWith('insert into "viewer_counters"'))
 	expect(counterInserts.map((counterInsert) => counterInsert.values.includes("topic-1"))).toEqual([true])
 })

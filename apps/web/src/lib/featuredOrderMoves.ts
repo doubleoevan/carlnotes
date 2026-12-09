@@ -1,15 +1,20 @@
-// the send of a rank dialog's moves, shared by the home and profile rank dialogs of every page
-import type { FeaturedOrderMove } from "@carlnotes/core/lib/rankDialog"
+// Submit Home moves in order, preserving the single-item route.
+import { apiClient } from "@carlnotes/client/apiClient"
+import { type FeaturedOrderMove, type RankedNoun, sendRankMoves } from "@carlnotes/core/lib/rankDialog"
 
 /**
- * Sends a rank dialog's moves one at a time, in the order the person arranged them. A rejected move stops the send and
+ * Sends a rank dialog's moves in the order the person arranged them. A rejected move stops the send and
  * throws.
  */
 export async function sendFeaturedOrderMoves(
 	featuredOrderMoves: FeaturedOrderMove[],
 	sendFeaturedOrder: (id: string, position: number) => Promise<unknown>,
+	section: RankedNoun,
 ): Promise<void> {
-	for (const featuredOrderMove of featuredOrderMoves) {
-		await sendFeaturedOrder(featuredOrderMove.id, featuredOrderMove.position)
-	}
+	await sendRankMoves(featuredOrderMoves, sendFeaturedOrder, async (moves) => {
+		const response = await apiClient().api["home-order"].$patch({ json: { section, moves } })
+		if (!response.ok) {
+			throw new Error(`home order update failed: ${response.status}`)
+		}
+	})
 }

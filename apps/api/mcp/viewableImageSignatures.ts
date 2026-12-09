@@ -2,11 +2,10 @@
 // caller may view it now, so a path that reaches a result through text someone wrote opens nothing new
 
 import { db } from "@carlnotes/db"
-import { isAllowed } from "@carlnotes/db/authorization"
+import { loadViewableNonPublicTopicIds } from "@carlnotes/db/authorization"
 import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import { topicPosts } from "@carlnotes/db/schema/topicPosts"
-import { topics } from "@carlnotes/db/schema/topics"
-import { gatedTopicColumns } from "@carlnotes/db/topicPermissions"
+
 import { inArray } from "drizzle-orm"
 import { type GatedImageSubject, toGatedImageSubjects, toSignedGatedImagePaths } from "../signedImagePaths"
 
@@ -64,24 +63,6 @@ async function loadSubjectTopicIds(subjects: GatedImageSubject[]): Promise<Map<s
 		),
 		...topicPostRows.map(({ id, topicId }): [string, string] => [toSubjectKey({ kind: "topicPost", id }), topicId]),
 	])
-}
-
-// the ids of the topics that are not public and that the caller may view now
-async function loadViewableNonPublicTopicIds(userId: string, topicIds: string[]): Promise<Set<string>> {
-	if (topicIds.length === 0) {
-		return new Set()
-	}
-
-	// the non-public topics, each checked by the view gate
-	const topicRows = await db.select(gatedTopicColumns).from(topics).where(inArray(topics.id, topicIds))
-	const nonPublicTopicRows = topicRows.filter((topicRow) => topicRow.visibility !== "public")
-	const viewChecks = await Promise.all(
-		nonPublicTopicRows.map(async (topicRow) => ({
-			topicId: topicRow.id,
-			isViewable: await isAllowed(userId, "topic:view", topicRow),
-		})),
-	)
-	return new Set(viewChecks.filter((viewCheck) => viewCheck.isViewable).map((viewCheck) => viewCheck.topicId))
 }
 
 // one key for a subject, its kind and its id

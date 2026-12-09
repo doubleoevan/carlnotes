@@ -2,6 +2,7 @@
 // user's conversation
 
 import type { ChatTurnRow, ChatTurnTopicPost } from "@carlnotes/contracts/chat"
+import { CHAT_HISTORY_TURNS } from "@carlnotes/contracts/chatTurns"
 import { type ChatTurnKind, conversationChatTurnKinds, type PodcastEpisodeSpeaker } from "@carlnotes/contracts/enums"
 import type { ChatToolCall, PodcastEpisodeChapterRef } from "@carlnotes/contracts/payloads"
 import { toTopicPostPath } from "@carlnotes/contracts/seo"
@@ -10,7 +11,7 @@ import { chatTurns } from "@carlnotes/db/schema/chat"
 import { topicPosts } from "@carlnotes/db/schema/topicPosts"
 import { topics } from "@carlnotes/db/schema/topics"
 import { trackEvent } from "@carlnotes/server/analytics"
-import { and, desc, eq, inArray, isNotNull, isNull, type SQL } from "drizzle-orm"
+import { and, desc, eq, inArray, isNotNull, isNull, type SQL, sql } from "drizzle-orm"
 import { isAllowed } from "../authorization"
 import type { AnalyticsProperties } from "../currentUser"
 import { deleteChatAttachments } from "./attachments"
@@ -127,9 +128,13 @@ function toPrivateChatTurnKind({
 }
 
 /**
- * Loads the user's whole conversation on one page, oldest chat turn first.
+ * Loads a conversation in reading order. Legacy callers can still request the whole history.
  */
-export async function loadChatTurns(userId: string | null, page: ChatPage): Promise<ChatTurnRow[]> {
+export async function loadChatTurns(
+	userId: string | null,
+	page: ChatPage,
+	history?: { before?: string; chatHistoryCursor?: string },
+): Promise<ChatTurnRow[]> {
 	// return nothing for a visitor, or for a user whose chat text the gate does not keep
 	if (!userId || !(await isAllowed(userId, "chat:persist"))) {
 		return []
@@ -137,39 +142,55 @@ export async function loadChatTurns(userId: string | null, page: ChatPage): Prom
 
 	// read the page's conversation rows that kept their text newest first, and the attachments sent with them.
 	// an unpersisted or cleared chat turn has no text. only a topic conversation stores attachments
-	const [chatTurnRows, attachmentsByChatTurnId] = await Promise.all([
-		db
-			.select({
-				id: chatTurns.id,
-				question: chatTurns.question,
-				answer: chatTurns.answer,
-				toolCalls: chatTurns.toolCalls,
-				isSpoken: chatTurns.isSpoken,
-				podcastEpisodeId: chatTurns.podcastEpisodeId,
-				chapterPosition: chatTurns.chapterPosition,
-				podcastAnswerSpeaker: chatTurns.podcastAnswerSpeaker,
-				createdAt: chatTurns.createdAt,
-				// a Topic Post chat turn's kind, and its post's title and topic while the post exists
-				kind: chatTurns.kind,
-				topicPostId: topicPosts.id,
-				topicPostTitle: topicPosts.title,
-				topicPostTopicId: topics.id,
-				topicPostTopicName: topics.name,
-			})
-			.from(chatTurns)
-			.leftJoin(topicPosts, eq(topicPosts.id, chatTurns.topicPostId))
-			.leftJoin(topics, eq(topics.id, topicPosts.topicId))
-			.where(
-				and(
-					eq(chatTurns.userId, userId),
-					toPageFilter(page),
-					isNotNull(chatTurns.question),
-					isNotNull(chatTurns.answer),
-				),
-			)
-			.orderBy(desc(chatTurns.createdAt)),
-		page.topicId ? loadTopicChatTurnAttachments(userId, page.topicId) : new Map<string, never[]>(),
-	])
+	const before = history?.before
+	const chatTurnQuery = db
+		.select({
+			id: chatTurns.id,
+			question: chatTurns.question,
+			answer: chatTurns.answer,
+			toolCalls: chatTurns.toolCalls,
+			isSpoken: chatTurns.isSpoken,
+			podcastEpisodeId: chatTurns.podcastEpisodeId,
+			chapterPosition: chatTurns.chapterPosition,
+			podcastAnswerSpeaker: chatTurns.podcastAnswerSpeaker,
+			createdAt: chatTurns.createdAt,
+			// a Topic Post chat turn's kind, and its post's title and topic while the post exists
+			kind: chatTurns.kind,
+			topicPostId: topicPosts.id,
+			topicPostTitle: topicPosts.title,
+			topicPostTopicId: topics.id,
+			topicPostTopicName: topics.name,
+		})
+		.from(chatTurns)
+		.leftJoin(topicPosts, eq(topicPosts.id, chatTurns.topicPostId))
+		.leftJoin(topics, eq(topics.id, topicPosts.topicId))
+		.where(
+			and(
+				eq(chatTurns.userId, userId),
+				toPageFilter(page),
+				before
+					? sql`(${chatTurns.createdAt}, ${chatTurns.id}) < (select ${chatTurns.createdAt}, ${chatTurns.id} from ${chatTurns} where ${eq(chatTurns.id, before)} and ${eq(chatTurns.userId, userId)} and ${toPageFilter(page)})`
+					: undefined,
+				isNotNull(chatTurns.question),
+				isNotNull(chatTurns.answer),
+			),
+		)
+		.orderBy(desc(chatTurns.createdAt), desc(chatTurns.id))
+	const chatTurnRows = await (history ? chatTurnQuery.limit(CHAT_HISTORY_TURNS + 1) : chatTurnQuery)
+
+	// Page on the raw rows so failed decryptions cannot stop the reader from reaching earlier turns.
+	if (history && chatTurnRows.length > CHAT_HISTORY_TURNS) {
+		chatTurnRows.pop()
+		history.chatHistoryCursor = chatTurnRows.at(-1)?.id
+	}
+	const attachmentsByChatTurnId =
+		page.topicId && chatTurnRows.length
+			? await loadTopicChatTurnAttachments(
+					userId,
+					page.topicId,
+					history ? chatTurnRows.map((row) => row.id) : undefined,
+				)
+			: new Map<string, never[]>()
 
 	// decrypt each stored pair in reading order, dropping any text that fails to verify. the null check narrows the
 	// row's type, the query already kept the text

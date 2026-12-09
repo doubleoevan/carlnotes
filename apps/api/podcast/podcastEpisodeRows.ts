@@ -4,7 +4,7 @@
 import { db } from "@carlnotes/db"
 import { loadUserAccess } from "@carlnotes/db/quotas"
 import { memoizeRowsById } from "@carlnotes/db/requestMemo"
-import { podcastEpisodeListens, podcastEpisodes } from "@carlnotes/db/schema/podcast"
+import { podcastEpisodeListens, podcastEpisodes, topicVideos } from "@carlnotes/db/schema/podcast"
 import { scans } from "@carlnotes/db/schema/scans"
 import { topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
@@ -215,6 +215,7 @@ export async function loadPublishedPodcastEpisodeById(
 export async function loadPublishedPodcastEpisodeRows(
 	topic: TopicRow,
 	userId: string | null,
+	selection?: PublishedEpisodeSelection,
 ): Promise<PodcastEpisodeRow[]> {
 	// return no podcast episodes if episode recording is not configured,
 	// or if the user has no active subscription to an invite topic
@@ -225,9 +226,17 @@ export async function loadPublishedPodcastEpisodeRows(
 		return []
 	}
 
-	// the activation gate keeps only the podcast episodes published after the user's subscription activated, read once
-	// for the user in a request that only reads. ponytail: reads every published podcast episode of the topic. page the
-	// read in sql if a topic's podcast episodes reach the thousands
+	// A page, season or presence check should never fill the memo for a complete feed.
+	if (selection) {
+		const filter = toPublishedEpisodeFilter(selection)
+		const query = db
+			.select(podcastEpisodeColumns)
+			.from(podcastEpisodes)
+			.where(and(toListenableTopicPodcastEpisodeFilter({ topicId: topic.id, subscriberActivatedAt }), filter))
+			.orderBy(desc(podcastEpisodes.publishedAt))
+		return "first" in selection ? query.limit(1) : query
+	}
+	// Only full feeds read the complete history.
 	const podcastEpisodeRowsByTopicId = await memoizeRowsById(
 		`published-podcast-episodes:${userId ?? ""}`,
 		[topic.id],
@@ -267,6 +276,7 @@ export type PublishedAndNewestPodcastEpisodeRows = {
 export async function loadPublishedAndNewestPodcastEpisodeRows(
 	topic: TopicRow,
 	userId: string | null,
+	scanIds?: ReadonlySet<string>,
 ): Promise<PublishedAndNewestPodcastEpisodeRows> {
 	// the published podcast episodes that the user may listen to, none for an invite topic's reader with no active
 	// subscription
@@ -285,7 +295,29 @@ export async function loadPublishedAndNewestPodcastEpisodeRows(
 		.limit(1)
 	const isNewestPodcastEpisode = inArray(podcastEpisodes.id, newestPodcastEpisodeIdQuery)
 
-	// both kinds of row in one read of the topic's podcast episodes, each marked with the kind it is
+	// Keep the newest row per season for the tabs, all rows for the open season and every ready film card.
+	// Earlier audio-only episodes need their full fields only for a visible scan or a legacy whole history.
+	const seasonHeads = db
+		.selectDistinctOn([podcastEpisodes.season], { id: podcastEpisodes.id })
+		.from(podcastEpisodes)
+		.where(listenableFilter)
+		.orderBy(podcastEpisodes.season, desc(podcastEpisodes.publishedAt), podcastEpisodes.id)
+	const latestSeason = db
+		.select({ season: podcastEpisodes.season })
+		.from(podcastEpisodes)
+		.where(and(listenableFilter, sql`${podcastEpisodes.season} is not null`))
+		.orderBy(desc(podcastEpisodes.publishedAt), podcastEpisodes.id)
+		.limit(1)
+	const readyFilm = sql`exists (select 1 from ${topicVideos} where ${topicVideos.podcastEpisodeId} = ${podcastEpisodes.id} and ${topicVideos.status} = 'ready')`
+	const shownEpisodes = scanIds
+		? or(
+				inArray(podcastEpisodes.scanId, [...scanIds]),
+				inArray(podcastEpisodes.id, seasonHeads),
+				inArray(podcastEpisodes.season, latestSeason),
+				readyFilm,
+			)
+		: undefined
+	// The newest recording or failure stays visible even outside the activation window.
 	const podcastEpisodeRows = await db
 		.select({
 			podcastEpisodeRow: podcastEpisodeColumns,
@@ -293,7 +325,7 @@ export async function loadPublishedAndNewestPodcastEpisodeRows(
 			isNewest: sql<boolean>`${isNewestPodcastEpisode}`,
 		})
 		.from(podcastEpisodes)
-		.where(and(eq(podcastEpisodes.topicId, topic.id), or(listenableFilter, isNewestPodcastEpisode)))
+		.where(and(eq(podcastEpisodes.topicId, topic.id), or(and(listenableFilter, shownEpisodes), isNewestPodcastEpisode)))
 		.orderBy(desc(podcastEpisodes.publishedAt))
 	return {
 		publishedPodcastEpisodeRows: podcastEpisodeRows.flatMap((row) => (row.isListenable ? row.podcastEpisodeRow : [])),
@@ -346,4 +378,20 @@ export async function loadPodcastEpisodeListenRows(
 		.where(
 			and(eq(podcastEpisodeListens.userId, userId), inArray(podcastEpisodeListens.podcastEpisodeId, podcastEpisodeIds)),
 		)
+}
+
+type PublishedEpisodeSelection =
+	| { scanIds: ReadonlySet<string> }
+	| { episodeIds: ReadonlySet<string> }
+	| { season: number }
+	| { first: true }
+
+function toPublishedEpisodeFilter(selection: PublishedEpisodeSelection): SQL | undefined {
+	if ("scanIds" in selection) {
+		return inArray(podcastEpisodes.scanId, [...selection.scanIds])
+	}
+	if ("episodeIds" in selection) {
+		return inArray(podcastEpisodes.id, [...selection.episodeIds])
+	}
+	return "season" in selection ? eq(podcastEpisodes.season, selection.season) : undefined
 }

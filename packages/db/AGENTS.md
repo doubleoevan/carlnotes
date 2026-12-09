@@ -111,7 +111,7 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
   model embedded. The api and the worker both apply them. `isScanRunning` and
   `isSourcePending` write their status into the SQL, so the sweep's and the reaper's reads keep the partial indexes
   `scans_running_started_idx` and `sources_pending_topic_idx` under a prepared statement's generic plan too.
-- `attachmentKeys.ts` names files attached to Topics, private chats, and chat rooms. `store.ts` exports those keys.
+- `attachmentKeys.ts` names files attached to Topics, private chats, and chat rooms. `storedObjectKeys.ts` names media, Resource and Dashboard objects. `store.ts` exports both sets of keys.
 - `inspectionMetadata.ts` stores encrypted repository names, replaces the owner’s authorized repository selection for one installation in a transaction and reconnects matching paused private repositories.
 - `inspectionObjectKeys.ts` names a repository's snapshot, which every Topic that inspects a public repository shares
   and which belongs to one Topic for any other repository, and a finding pass's checkpoint, which belongs to one Topic.
@@ -405,7 +405,9 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
   all come after it.
 - Tests: `bun test packages/db`; `*.smoke.ts` run under `doppler run`.
 
-`authorization.ts` owns the shared capability gate. `topicPermissions.ts`, `topicSubscriptions.ts`, and
+`authorization.ts` owns the shared capability gate.
+`topicViewAccess.ts` shares Topic visibility rules between single and paged reads.
+`topicScanAuthorization.ts` checks monthly spend, Topic limits and manual scan eligibility. `topicPermissions.ts`, `topicSubscriptions.ts`, and
 `findingPermissions.ts` supply its existing visibility, subscription, and collection grant rules; the API keeps
 compatibility exports. `toPersonalSourcesTopicFilter` in `topicPermissions.ts` is the editable Topics less every
 inspection Topic, which every Personal sources read files into. `toOwnedDailyTopicFilter` in `quotas.ts` is the one

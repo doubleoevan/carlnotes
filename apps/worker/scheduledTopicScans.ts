@@ -3,7 +3,7 @@
 import { SCHEDULED_SCAN_SPENT_BUDGET_REASON } from "@carlnotes/contracts/scanFailure"
 import { db } from "@carlnotes/db"
 import type { DailySpendCutoffState } from "@carlnotes/db/dailySpendCutoffs"
-import { scansRemainingToday } from "@carlnotes/db/quotas"
+import { loadRemainingScansForOwners, scansRemainingToday } from "@carlnotes/db/quotas"
 import { scans } from "@carlnotes/db/schema/scans"
 import type { topics } from "@carlnotes/db/schema/topics"
 import { clearStatusReads } from "@carlnotes/db/statusReadCaches"
@@ -143,6 +143,15 @@ export async function startScheduledTopicPage({
 	// what the sweep does. each owner's remaining scan count is read once per sweep
 	const topicSweepSummary = emptyTopicSweepSummary(scheduledTopics.length)
 
+	// Prefetch only owners who can enter this page. Reuse the sweep's decremented balances across pages.
+	signal.throwIfAborted()
+	await prefetchScanLimits({
+		scheduledTopics,
+		remainingScanCountByOwner,
+		waitingScanTopicIds,
+		dailySpendCutoffOwnerIds,
+		dispatchableScanCount,
+	})
 	// start a Scan for each scheduled Topic within its owner's quota, daily topic limit, daily scans cutoff, and budget
 	for (const [topicIndex, topic] of scheduledTopics.entries()) {
 		// stop once the sweep's lease is lost
@@ -313,4 +322,39 @@ async function saveFailedScan(topic: Topic): Promise<void> {
 			reportError(error, "scheduled-scan", { topicId: topic.id, ownerId: topic.ownerId })
 		})
 	await clearStatusReads("scan", topic.id)
+}
+
+async function prefetchScanLimits({
+	scheduledTopics,
+	remainingScanCountByOwner,
+	waitingScanTopicIds,
+	dailySpendCutoffOwnerIds,
+	dispatchableScanCount,
+}: Pick<
+	StartScheduledTopicPageOptions,
+	| "scheduledTopics"
+	| "remainingScanCountByOwner"
+	| "waitingScanTopicIds"
+	| "dailySpendCutoffOwnerIds"
+	| "dispatchableScanCount"
+>): Promise<void> {
+	if (dispatchableScanCount > 0) {
+		const ownerIds = [
+			...new Set(
+				scheduledTopics
+					.filter(
+						(topic) =>
+							!remainingScanCountByOwner.has(topic.ownerId) &&
+							!toDailySpendSkip(topic, waitingScanTopicIds, dailySpendCutoffOwnerIds),
+					)
+					.map((topic) => topic.ownerId),
+			),
+		]
+		if (ownerIds.length > 1) {
+			const remaining = await loadRemainingScansForOwners(ownerIds)
+			for (const [ownerId, count] of remaining) {
+				remainingScanCountByOwner.set(ownerId, count)
+			}
+		}
+	}
 }

@@ -5,6 +5,7 @@ import {
 	type ProfileTeamStatus,
 	profileTeamStatusesResponse,
 } from "@carlnotes/contracts/profiles"
+import type { FeaturedOrderBatch } from "@carlnotes/contracts/topicPayloads"
 import { type TopicPostCardsPage, topicPostCardsPage } from "@carlnotes/contracts/topicPosts"
 import { apiClient, fetchApi, readApiErrorMessage, readApiResponse, readPageResponse } from "./apiClient"
 
@@ -120,5 +121,12 @@ export async function sendInviteAccess(inviteAccess: "anyone" | "connected" | "n
 	const response = await apiClient().api.users.me["invite-access"].$post({ json: { inviteAccess } })
 	if (!response.ok) {
 		throw new Error(`invite-access update failed: ${response.status}`)
+	}
+}
+
+export async function sendProfileOrderBatch(json: FeaturedOrderBatch): Promise<void> {
+	const response = await apiClient().api["profile-order"].$patch({ json })
+	if (!response.ok) {
+		throw new Error(`profile order update failed: ${response.status}`)
 	}
 }

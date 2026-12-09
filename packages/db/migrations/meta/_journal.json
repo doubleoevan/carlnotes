@@ -1534,6 +1534,20 @@
       "when": 1796711429337,
       "tag": "0218_concerned_zombie",
       "breakpoints": true
+    },
+    {
+      "idx": 219,
+      "version": "7",
+      "when": 1796765100066,
+      "tag": "0219_shiny_sasquatch",
+      "breakpoints": true
+    },
+    {
+      "idx": 220,
+      "version": "7",
+      "when": 1796769697392,
+      "tag": "0220_mature_dust",
+      "breakpoints": true
     }
   ]
 }

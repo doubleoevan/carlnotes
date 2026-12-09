@@ -1,12 +1,15 @@
 // Topic Post response tests: what the info popup reads beyond the card, its Topic's image and counts, and its
 // discussion's time
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
+import { db } from "@carlnotes/db"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import * as viewerCounts from "../counts/viewerCounts"
 import { toTopicPostResponse } from "./topicPostResponse"
 import type { TopicPostRow } from "./topicPosts"
 import {
+	loadProfileOrderTopicPostPage,
 	loadProfileOrderTopicPostRows,
+	loadTopicPagePosts,
 	loadTopicPostCardRowsById,
 	loadTopicPostCards,
 	loadTopicPostCardsPage,
@@ -15,8 +18,8 @@ import {
 
 // put the pool and every spy back after each test
 afterEach(() => {
-	restoreConnectionPool()
 	mock.restore()
+	restoreConnectionPool()
 })
 
 // a member's published post with no image, on a public Topic that has one
@@ -186,4 +189,30 @@ test("one page of a Topic's posts reads six cards after the pages before it, and
 	expect(pageRead?.values.slice(-2)).toEqual([6, 6])
 	expect(countRead?.text).toContain("count(")
 	expect(countRead?.text).not.toContain("limit")
+})
+
+test("the first Profile post page reads both totals in the card query", async () => {
+	// Both counts must describe the visible cards even if another request unpublishes a post.
+	const queries = stubConnectionPool(() => [])
+	const page = await loadProfileOrderTopicPostPage(undefined, 0)
+	expect(page.position).toEqual({ page: 0, totalCount: 0 })
+	expect(queries).toHaveLength(1)
+	expect(queries[0]?.text).toContain("count(*) over ()")
+	expect(queries[0]?.text).toContain('count("topic_posts"."profile_order") over ()')
+})
+
+test("stale Topic, Profile and Team post links recover the last available page in one snapshot", async () => {
+	// Simulate a request for page two after all posts have been removed.
+	const queries = stubConnectionPool(() => [])
+	const transaction = spyOn(db, "transaction")
+	const topic = await loadTopicPagePosts(null, "topic-1", 2)
+	const profile = await loadProfileOrderTopicPostPage(undefined, 2)
+	expect(topic.position).toEqual({ page: 0, totalCount: 0 })
+	expect(profile.position).toEqual(topic.position)
+	expect(queries.filter(({ text }) => text.includes("offset"))).toHaveLength(2)
+	expect(transaction).toHaveBeenCalledTimes(2)
+	expect(transaction).toHaveBeenCalledWith(expect.any(Function), {
+		isolationLevel: "repeatable read",
+		accessMode: "read only",
+	})
 })

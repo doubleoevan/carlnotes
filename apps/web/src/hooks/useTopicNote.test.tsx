@@ -24,10 +24,10 @@ test("a note reads its Topic once it opens, and a note opened again within a min
 	cleanups.push(harness.close)
 	expect(readUrls).toEqual([])
 
-	// the open note reads the whole Topic page, related topics included, under the Topic page's cache key
+	// the open note reads the newest scans and related topics, under the Topic page's cache key
 	await harness.render(toTopicNote(true))
 	await waitForHook(() => harness.read().topic !== null)
-	expect(readUrls).toEqual(["https://test.example/api/topics/topic-1"])
+	expect(readUrls).toEqual(["https://test.example/api/topics/topic-1?scans=newest"])
 	expect(harness.client.getQueryData(["topic-page", "alice", "topic-1"])).toMatchObject({ status: "visible" })
 
 	// the note closes and opens again on the Topic it already read

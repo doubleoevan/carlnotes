@@ -2,7 +2,7 @@
 // ends its own child process and nothing else. a few child processes run at once, each reading one file. a caller
 // names each file's sender, the user who sent it or the Topic it is attached to. no two child processes read one
 // sender's files at once, and the files that wait are taken in turn by sender
-import { mkdtempSync, rmSync } from "node:fs"
+import { mkdtemp, rm } from "node:fs/promises"
 import { setPriority, tmpdir } from "node:os"
 import { join } from "node:path"
 import { ATTACHMENT_NO_TEXT_REASON, MAX_ATTACHMENT_CONTEXT_CHARS } from "@carlnotes/contracts/topics"
@@ -257,7 +257,7 @@ function takeWaitingExtraction(): WaitingExtraction | undefined {
 async function readInChildProcess({ request, deadline }: WaitingExtraction): Promise<string | ExtractedAttachment> {
 	// a folder of the child process's own for any file a reader writes while it unpacks, removed after the child
 	// process is stopped, because a child process that is killed removes nothing itself
-	const temporaryFolder = mkdtempSync(join(tmpdir(), "attachment-extraction-"))
+	const temporaryFolder = await mkdtemp(join(tmpdir(), "attachment-extraction-"))
 	try {
 		// the child process reads a stranger's file, so of this process's environment, which holds every secret, it
 		// gets its own settings alone
@@ -278,7 +278,7 @@ async function readInChildProcess({ request, deadline }: WaitingExtraction): Pro
 			afterSpawn: (childProcess) => lowerChildProcessPriority(childProcess.pid),
 		})
 	} finally {
-		rmSync(temporaryFolder, { recursive: true, force: true })
+		await rm(temporaryFolder, { recursive: true, force: true })
 	}
 }
 

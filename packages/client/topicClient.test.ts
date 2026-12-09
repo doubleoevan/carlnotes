@@ -102,14 +102,16 @@ test("the topic page's flags name its query, and the related topics read returns
 		return new Response("not found", { status: 404 })
 	}) as typeof fetch
 
-	// no flag sends no query, and each flag sends its own
+	// Callers can opt out of the default window to read every scan.
 	await fetchTopicPage("topic-1")
 	await fetchTopicPage("topic-1", { isPoll: true })
 	await fetchTopicPage("topic-1", { isRelatedTopicsSeparate: true })
+	await fetchTopicPage("topic-1", { isNewestScans: false })
 	expect(requestedUrls).toEqual([
+		"/api/topics/topic-1?scans=newest",
+		"/api/topics/topic-1?poll=1&scans=newest",
+		"/api/topics/topic-1?related=separate&scans=newest",
 		"/api/topics/topic-1",
-		"/api/topics/topic-1?poll=1",
-		"/api/topics/topic-1?related=separate",
 	])
 
 	// the related topics read returns its list, and rejects a failed read

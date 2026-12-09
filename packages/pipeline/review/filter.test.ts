@@ -234,7 +234,7 @@ test("an embedding 503 followed by a success stores every vector in the batch", 
 		])
 	const gateResult = await gateUnembeddedResources()
 	expect(embedSpy).toHaveBeenCalledTimes(2)
-	expect(gateResult).toEqual({ relevantIds: ["first", "second"], embeddingWriteCount: 2 })
+	expect(gateResult).toEqual({ relevantIds: ["first", "second"], embeddingWriteCount: 1 })
 })
 
 test("a spent budget fails the embedding batch after one attempt", async () => {

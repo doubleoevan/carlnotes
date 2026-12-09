@@ -1,7 +1,9 @@
 // what a rank dialog ranks and says: its rows, the moves its save sends, and its words for the home's featured items and for a
 // profile's
 
+import { toChunks } from "@carlnotes/contracts/arrays"
 import { toDotSeparatedText } from "@carlnotes/contracts/text"
+import { FEATURED_ORDER_BATCH_SIZE } from "@carlnotes/contracts/topicPayloads"
 import type { TopicPostCard } from "@carlnotes/contracts/topicPosts"
 
 // one row in the working order: the topic, film, podcast episode, or Topic Post and its label
@@ -101,4 +103,20 @@ export const PROFILE_RANK_OPTION_LABELS: Record<RankedNoun, string> = {
 	films: "Signature films",
 	podcasts: "Signature podcasts",
 	posts: "Signature posts",
+}
+
+// A single move keeps the existing route. Larger saves preserve order across bounded requests.
+export async function sendRankMoves(
+	moves: FeaturedOrderMove[],
+	sendOne: (id: string, position: number) => Promise<unknown>,
+	sendBatch: (batch: FeaturedOrderMove[]) => Promise<unknown>,
+): Promise<void> {
+	const [move] = moves
+	if (move && moves.length === 1) {
+		await sendOne(move.id, move.position)
+		return
+	}
+	for (const batch of toChunks(moves, FEATURED_ORDER_BATCH_SIZE)) {
+		await sendBatch(batch)
+	}
 }

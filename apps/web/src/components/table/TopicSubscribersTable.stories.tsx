@@ -3,7 +3,7 @@
 import { fetchAdminTopicSubscribers } from "@carlnotes/client/billingClient"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
 import { mocked } from "storybook/test"
-import { TOPIC_SUBSCRIBER_FIXTURES } from "../../../.storybook/fixtures/adminUsers"
+import { TOPIC_SUBSCRIBER_PAGE_FIXTURE } from "../../../.storybook/fixtures/adminUsers"
 import { TopicSubscribersTable } from "./TopicSubscribersTable"
 
 const meta = {
@@ -13,7 +13,7 @@ const meta = {
 	parameters: { session: "admin" },
 	// the subscribers load from the mocked billing client
 	beforeEach: () => {
-		mocked(fetchAdminTopicSubscribers).mockResolvedValue(TOPIC_SUBSCRIBER_FIXTURES)
+		mocked(fetchAdminTopicSubscribers).mockResolvedValue(TOPIC_SUBSCRIBER_PAGE_FIXTURE)
 	},
 } satisfies Meta<typeof TopicSubscribersTable>
 

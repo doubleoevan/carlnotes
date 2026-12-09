@@ -79,7 +79,7 @@ export function startTopicScanRowsRead({
 	// the newest page of scans, and its ids once the page is read. a topic whose every scan was stopped has an empty
 	// history, so its stopped scans are read instead, whose newest row holds the month's cost and the Journal groups
 	const scanRowsRead = toTopicScanRowsQuery({ topic, userId, isHeadRead, scansPage: 0 }).then((scanRows) =>
-		scanRows.length > 0 ? scanRows : toTopicScanRowsQuery({ topic, userId, isHeadRead }),
+		scanRows.length > 0 ? scanRows : toTopicScanRowsQuery({ topic, userId, isHeadRead }).limit(1),
 	)
 	const pageScanIds = scanRowsRead.then((scanRows) => new Set(scanRows.map((scanRow) => scanRow.id)))
 	pageScanIds.catch(() => undefined)
@@ -130,6 +130,7 @@ type TopicScanRowsQueryOptions = {
  * Returns the read of a topic's scan history in display order, without the scans' recaps. The newest scan's row reads
  * one recap, and two for a head read.
  */
+// biome-ignore lint/nursery/useExplicitReturnType: callers refine the generated Drizzle query with a limit.
 export function toTopicScanRowsQuery({
 	topic: { id: topicId, visibility },
 	userId,

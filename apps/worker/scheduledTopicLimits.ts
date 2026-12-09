@@ -6,7 +6,7 @@ import { HOUR_MS, MINUTE_MS, toUtcMonth } from "@carlnotes/contracts/time"
 import { db } from "@carlnotes/db"
 import { type DailySpendCutoffState, isDailySpendCutoffPassed } from "@carlnotes/db/dailySpendCutoffs"
 import { isMonthlyBudgetCutoffPassed } from "@carlnotes/db/monthlyBudgetCutoffs"
-import { dailyTopicIdsWithinLimit } from "@carlnotes/db/quotas"
+import { dailyTopicIdsWithinLimit, loadDailyTopicIdsForOwners } from "@carlnotes/db/quotas"
 import { toPlanUserIdQuery } from "@carlnotes/db/recordedSpend"
 import { cacheJson } from "@carlnotes/db/redis"
 import { runWithRequestMemo } from "@carlnotes/db/requestMemo"
@@ -19,9 +19,7 @@ import { and, eq, gte, inArray, sql } from "drizzle-orm"
 import { frequencyWindowMs } from "./scheduledTopicFilter"
 import type { StartScheduledTopicPageOptions, Topic } from "./scheduledTopicScans"
 
-// how many owners' daily topic allowances the sweep reads at once, and how many owners' key budgets or daily scans
-// cutoffs
-const DAILY_TOPIC_IDS_LOAD_CONCURRENCY = 8
+// Limit simultaneous budget and cutoff reads.
 const OWNER_BUDGET_READ_CONCURRENCY = 8
 
 // how long an owner's daily scans cutoff result stays in Redis, so a daily Topic held to weekly reads its owner's cutoff
@@ -40,8 +38,7 @@ export type ScheduledTopicLimits = Pick<
 >
 
 /**
- * Returns the limits that the scheduled Topics' owners' plans and budgets set on the Topics. The loads share one memo,
- * so each owner's access row is read once across them.
+ * Loads plan limits and budget cutoffs for the current page of scheduled Topics.
  */
 export function loadScheduledTopicLimits(scheduledTopics: Topic[], now: Date): Promise<ScheduledTopicLimits> {
 	return runWithRequestMemo(async () => {
@@ -69,12 +66,11 @@ export function isWithinDailyTopicLimit(
 // the daily Topics that each owner's plan can run, keyed by the owner for reuse
 async function loadDailyTopicIdsByOwner(scheduledTopics: Topic[]): Promise<Map<string, Set<string>>> {
 	const { ownerIds } = toDailyTopicOwners(scheduledTopics)
-	const dailyTopicIdsByOwnerEntries = await runWithConcurrency(
-		ownerIds,
-		DAILY_TOPIC_IDS_LOAD_CONCURRENCY,
-		async (ownerId): Promise<[string, Set<string>]> => [ownerId, await dailyTopicIdsWithinLimit(ownerId)],
-	)
-	return new Map(dailyTopicIdsByOwnerEntries)
+	const [ownerId] = ownerIds
+	if (ownerId && ownerIds.length === 1) {
+		return new Map([[ownerId, await dailyTopicIdsWithinLimit(ownerId)]])
+	}
+	return loadDailyTopicIdsForOwners(ownerIds)
 }
 
 /**

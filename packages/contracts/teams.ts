@@ -7,6 +7,7 @@ import { podcastEpisodeCard, topicCard } from "./home"
 import { pageHead } from "./pageHead"
 import { teamUserState } from "./pageUserStates"
 import { profileIdentity, topic } from "./profiles"
+import { socialId } from "./social"
 import { teamIdentity } from "./teamIdentity"
 import { displayEnum } from "./tolerantReads"
 import { topicPostCard } from "./topicPosts"
@@ -126,6 +127,7 @@ export const teamsPageResponse = z.object({
 		}),
 	),
 	// the invitations the user sent, each naming who it reached and whether they joined
+	sentInviteCount: z.number().optional(),
 	sentInvites: z.array(
 		teamIdentity.extend({
 			inviteId: z.string(),
@@ -167,3 +169,14 @@ export function toTeamPageTitle(teamName: string): string {
 export function toAlphabeticalTeams<Team extends { name: string }>(teams: Team[]): Team[] {
 	return [...teams].sort((first, second) => first.name.localeCompare(second.name, undefined, { sensitivity: "base" }))
 }
+
+export const SENT_TEAM_INVITES_PAGE_SIZE = 100
+export const sentTeamInvitesQuery = z.object({ page: z.coerce.number().int().min(0).max(10000000) })
+export const teamsQuery = z.object({ deferSentInvites: z.literal("1").optional() })
+export const TEAM_TOPIC_CHANGE_BATCH_SIZE = 50
+export const teamTopicChanges = z.object({
+	changes: z
+		.array(z.object({ topicId: socialId, action: z.enum(["add", "remove"]) }))
+		.min(1)
+		.max(TEAM_TOPIC_CHANGE_BATCH_SIZE),
+})

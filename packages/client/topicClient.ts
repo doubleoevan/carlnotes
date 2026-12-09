@@ -17,6 +17,7 @@ import {
 	relatedTopicsResponse,
 	type SuggestSourcesResponse,
 	suggestSourcesResponse,
+	type TopicFeedPageIndexes,
 	type TopicFeedResponse,
 	type TopicResponse,
 	type TopicScansPage,
@@ -76,10 +77,18 @@ export async function sendAcceptInvite(token: string): Promise<InviteAcceptRespo
 }
 
 // fetch the topic feed, rejecting a failed read. includeConsumed adds already consumed topic findings
-export async function fetchTopicFeed(includeConsumed: boolean): Promise<TopicFeedResponse> {
+export async function fetchTopicFeed(
+	includeConsumed: boolean,
+	pages?: TopicFeedPageIndexes,
+): Promise<TopicFeedResponse> {
 	return readPageResponse(
 		topicFeedResponse,
-		apiClient().api["topic-feed"].$get({ query: includeConsumed ? { all: "true" } : {} }),
+		apiClient().api["topic-feed"].$get({
+			query: {
+				all: includeConsumed ? "true" : undefined,
+				...(pages ? { yours: String(pages.yours), subscribed: String(pages.subscribed) } : {}),
+			},
+		}),
 		"topic feed",
 	)
 }
@@ -107,23 +116,39 @@ export type TopicPageResult =
 // whether a fetch is the poll that repeats while a scan runs, whether the page comes without its related topics for a
 // signed-in reader who loads them with fetchRelatedTopics, and whether it holds the newest page of scans alone, whose
 // later pages fetchTopicScansPage reads
-export type FetchTopicPageOptions = { isPoll?: boolean; isRelatedTopicsSeparate?: boolean; isNewestScans?: boolean }
+export type FetchTopicPageOptions = {
+	signal?: AbortSignal
+	isPoll?: boolean
+	isRelatedTopicsSeparate?: boolean
+	isNewestScans?: boolean
+	isPaged?: boolean
+}
 
 /**
  * Reads a topic page or its access result, rejecting failed reads.
  */
 export async function fetchTopicPage(
 	topicId: string,
-	{ isPoll = false, isRelatedTopicsSeparate = false, isNewestScans = false }: FetchTopicPageOptions = {},
+	{
+		isPoll = false,
+		isRelatedTopicsSeparate = false,
+		isNewestScans = true,
+		signal,
+		isPaged = false,
+	}: FetchTopicPageOptions = {},
 ): Promise<TopicPageResult> {
-	const response = await apiClient().api.topics[":id"].$get({
-		param: { id: topicId },
-		query: {
-			poll: isPoll ? "1" : undefined,
-			related: isRelatedTopicsSeparate ? "separate" : undefined,
-			scans: isNewestScans ? "newest" : undefined,
+	const response = await apiClient().api.topics[":id"].$get(
+		{
+			param: { id: topicId },
+			query: {
+				poll: isPoll ? "1" : undefined,
+				related: isRelatedTopicsSeparate ? "separate" : undefined,
+				scans: isNewestScans ? "newest" : undefined,
+				paged: isPaged ? "1" : undefined,
+			},
 		},
-	})
+		{ init: { signal } },
+	)
 	if (response.ok) {
 		return { status: "visible", topic: await readApiResponse(topicResponse, response) }
 	}

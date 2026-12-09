@@ -245,34 +245,52 @@ async function addChatRoomSummary(
 		.where(and(toTopicFilter(chatRoomSummaries.topicId, topicId), eq(chatRoomSummaries.teamId, teamId)))
 	const startMessageId = storedSummaryRows?.summarizedThroughMessageId ?? 0
 
-	// the rolled-out rows read by id range, so the roll never loads the window or the covered stretch
-	const earlierChatMessageRows = await transaction
-		.select()
-		.from(chatRoomMessages)
-		.where(
-			and(
-				toTopicFilter(chatRoomMessages.topicId, topicId),
-				eq(chatRoomMessages.teamId, teamId),
-				gt(chatRoomMessages.id, startMessageId),
-				lt(chatRoomMessages.id, endMessageId),
-			),
-		)
-		.orderBy(asc(chatRoomMessages.id))
-	if (earlierChatMessageRows.length === 0) {
+	// Read backwards until older messages cannot change the retained suffix.
+	const summaryLines: string[] = []
+	let summaryChars = 0
+	let beforeMessageId = endMessageId
+	let summarizedThroughChatMessageId = startMessageId
+	while (summaryChars < SUMMARY_MAX_CHARS) {
+		// A short page exhausts the uncovered range, including gaps from deleted messages.
+		const rows = await transaction
+			.select({
+				id: chatRoomMessages.id,
+				authorUsername: chatRoomMessages.authorUsername,
+				content: chatRoomMessages.content,
+			})
+			.from(chatRoomMessages)
+			.where(
+				and(
+					toTopicFilter(chatRoomMessages.topicId, topicId),
+					eq(chatRoomMessages.teamId, teamId),
+					gt(chatRoomMessages.id, startMessageId),
+					lt(chatRoomMessages.id, beforeMessageId),
+				),
+			)
+			.orderBy(desc(chatRoomMessages.id))
+			.limit(64)
+		for (const row of rows) {
+			// Count the separator only between lines already present.
+			const line = `${row.authorUsername}: ${(decryptChatText(row.content) ?? "").slice(0, SUMMARY_MESSAGE_CHARS)}`
+			summaryChars += line.length + Number(summaryLines.length > 0)
+			summaryLines.push(line)
+			summarizedThroughChatMessageId = Math.max(summarizedThroughChatMessageId, row.id)
+			beforeMessageId = row.id
+			if (summaryChars >= SUMMARY_MAX_CHARS) {
+				break
+			}
+		}
+		if (rows.length < 64) {
+			break
+		}
+	}
+	if (!summaryLines.length) {
 		return
 	}
 
-	// each rolled-out chat message keeps its opening, and the whole summary keeps its newest end
-	const earlierChatMessages = earlierChatMessageRows
-		.map(
-			(chatMessageRow) =>
-				`${chatMessageRow.authorUsername}: ${(decryptChatText(chatMessageRow.content) ?? "").slice(0, SUMMARY_MESSAGE_CHARS)}`,
-		)
-		.join("\n")
-	const summary = `${storedSummaryRows?.summary ? `${storedSummaryRows.summary}\n` : ""}${earlierChatMessages}`.slice(
-		-SUMMARY_MAX_CHARS,
-	)
-	const summarizedThroughChatMessageId = earlierChatMessageRows[earlierChatMessageRows.length - 1]?.id ?? startMessageId
+	// Restore chronological order before clipping the first line.
+	const prefix = storedSummaryRows?.summary ? `${storedSummaryRows.summary}\n` : ""
+	const summary = (prefix + summaryLines.reverse().join("\n")).slice(-SUMMARY_MAX_CHARS)
 
 	// save one row per chat room summary, moved forward with what the chat window covers
 	await transaction

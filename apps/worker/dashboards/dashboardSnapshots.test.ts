@@ -354,7 +354,11 @@ test("each selection resolves public and owner-only facts independently before h
 		topicPostCount: 1,
 		viewerCount: 3,
 	} as const
-	const row = (selection: string, title: string, accessLevel: "public" | "full" = "public") => ({
+	const row = (
+		selection: string,
+		title: string,
+		accessLevel: "public" | "full" = "public",
+	): Parameters<typeof toDashboardAiSummaryCharts>[1][number] => ({
 		selection,
 		accessLevel,
 		body: { bars: [{ title, count: 3 }], pins: [], trends: {} },
@@ -419,4 +423,42 @@ test("a pending batch keeps only notes for still-visible rankings and places and
 	expect(shouldWriteDashboardAiSummaries(partial)).toBe(true)
 	expect(toStoredDashboardAiSummaries(null, aiSummaryReuseHashes)).toBeNull()
 	expect(toStoredDashboardAiSummaries("Unverified legacy note.", aiSummaryReuseHashes)).toBeNull()
+})
+
+test("an episode split between play pages keeps both formats and the correct public totals", async () => {
+	// Fill one page with audio from a single episode. Its video and a private episode start the next page.
+	stubRedisClient()
+	const playRow = (id: string, format: string, place: number, visibility: string): unknown[] => [
+		id,
+		format,
+		LAST_DAY,
+		String(place).padStart(3, "0"),
+		null,
+		null,
+		null,
+		null,
+		null,
+		null,
+		null,
+		1,
+		null,
+		id,
+		2026,
+		1,
+		"topic-1",
+		"Topic",
+		visibility,
+	]
+	const pages = [
+		Array.from({ length: 500 }, (_, i) => playRow("one", "audio", i, "public")),
+		[playRow("one", "video", 0, "public"), playRow("two", "video", 0, "private")],
+	]
+	const queries = stubConnectionPool(({ text }) =>
+		text.includes('from "daily_play_counts"') ? (pages.shift() ?? []) : [],
+	)
+	await buildDashboardSnapshots({ dashboardKind: "podcastDashboard", subjectId: "user-1" }, LAST_DAY)
+	const summaries = new Map(toWrittenSnapshots(queries).map(({ key, body }) => [key, body]))
+	expect(summaries.get("summary:public")).toMatchObject({ podcastPlayCount: 500, filmPlayCount: 1 })
+	expect(summaries.get("summary:full")).toMatchObject({ podcastPlayCount: 500, filmPlayCount: 2 })
+	expect(queries.filter(({ text }) => text.includes('from "daily_play_counts"'))).toHaveLength(2)
 })

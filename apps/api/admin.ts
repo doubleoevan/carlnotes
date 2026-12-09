@@ -1,7 +1,5 @@
-import { inspectionKinds } from "@carlnotes/contracts/enums"
-import { inspectionModelCalls, inspections } from "@carlnotes/db/schema/inspections"
-import { and, desc, gte, lt } from "drizzle-orm"
 import { z } from "zod"
+import { adminConsoleRoute, toConsoleAdminId } from "./adminConsoleRoute"
 // the admin writes: a user's role, budget override, admin plan change, a platform's minimum app version, the spend
 // control settings, and the Fix Prompt model recommendations, and the admin console routes
 
@@ -23,17 +21,9 @@ import { replaceUserLiteLLMKey } from "@carlnotes/models/litellm"
 import { changeUserPlan } from "@carlnotes/pipeline/adminPlanChanges"
 import { zValidator } from "@hono/zod-validator"
 import { eq } from "drizzle-orm"
-import { type Context, Hono, type TypedResponse } from "hono"
-import {
-	loadAdminTeamMembers,
-	loadAdminTeams,
-	loadAdminTopicSubscribers,
-	loadAdminTotals,
-	loadAdminUsers,
-	loadAdminUserTeams,
-	loadAdminUserTopics,
-} from "./adminConsole"
-import { loadAdminInspectionContext, loadAdminInspections, loadAdminInspectionWeeks } from "./adminInspectionWeeks"
+import { type Context, Hono } from "hono"
+import { loadAdminTeamMembers, loadAdminUserTeams, loadAdminUserTopics } from "./adminConsole"
+import { loadAdminTopicSubscribers } from "./adminTopicSubscribers"
 import { isAdminRole, isAllowed } from "./authorization"
 import { type AppEnv, currentUser } from "./currentUser"
 import {
@@ -44,9 +34,9 @@ import {
 	saveFixPromptModelRecommendation,
 } from "./fixPromptModelRecommendations"
 import { managePlatformInventory } from "./inspection/platformInspectionInventory"
-import { loadMobileMinimumVersionRows, saveMobileMinimumVersion } from "./mobileMinimumVersions"
+import { saveMobileMinimumVersion } from "./mobileMinimumVersions"
 import { countOpenReports, loadOpenReports, resolveReport } from "./report/adminReports"
-import { loadAdminDailySpendCutoffs, saveSpendControlSettings } from "./spendControlSettings"
+import { saveSpendControlSettings } from "./spendControlSettings"
 import { loadAdminTeamTopics } from "./team/helpers"
 
 /**
@@ -102,20 +92,6 @@ async function setUserBudgetOverride(
 }
 
 /**
- * Returns the signed-in user's id if the gate grants them the admin console, or the response that turns them away.
- */
-async function toConsoleAdminId(
-	context: Context<AppEnv>,
-): Promise<string | (Response & TypedResponse<{ error: string }, 401 | 403, "json">)> {
-	// reject a signed-out visitor, then anyone but an admin
-	const userId = currentUser(context)
-	if (!userId) {
-		return context.json({ error: "unauthorized" }, 401)
-	}
-	return (await isAllowed(userId, "admin:console")) ? userId : context.json({ error: "forbidden" }, 403)
-}
-
-/**
  * Returns a recommendation write's response: the row's id, not found for a missing row, or a conflict for a kind,
  * case, and position that another row holds.
  */
@@ -131,101 +107,14 @@ function toRecommendationWriteResponse(
 		: context.json({ error: "not found" }, 404)
 }
 
-// The week and its model calls both use the inspection's UTC start time.
-const inspectionWeekQuery = z.object({ week: z.iso.date(), kind: z.enum(inspectionKinds) })
-
 // the admin console routes, each re-checking the role through the gate
 export const adminRoute = new Hono<AppEnv>()
-	.get("/admin/inspections/:id/context", async (context) => {
-		// Repository details are available only to an administrator who can open this Topic.
-		context.header("Cache-Control", "private, no-store")
-		const adminId = await toConsoleAdminId(context)
-		if (typeof adminId !== "string") {
-			return adminId
-		}
-		const details = await loadAdminInspectionContext(adminId, context.req.param("id"))
-		return context.json({ details })
-	})
-	.get("/admin/inspections", zValidator("query", inspectionWeekQuery), async (context) => {
-		// The weekly list can include names from private repositories.
-		context.header("Cache-Control", "private, no-store")
-		const adminId = await toConsoleAdminId(context)
-		if (typeof adminId !== "string") {
-			return adminId
-		}
-		const { week, kind } = context.req.valid("query")
-		return context.json({ inspections: await loadAdminInspections(adminId, week, kind) })
-	})
-	.get(
-		"/admin/inspection-calls",
-		zValidator(
-			"query",
-			inspectionWeekQuery.extend({
-				inspectionId: z.string().min(1).max(128).optional(),
-				offset: z.coerce.number().int().min(0).max(10000000).optional(),
-			}),
-		),
-		async (context) => {
-			// Older consoles can still request a week. The subtable loads one inspection at a time.
-			const adminId = await toConsoleAdminId(context)
-			if (typeof adminId !== "string") {
-				return adminId
-			}
-			const { week, kind, inspectionId, offset = 0 } = context.req.valid("query")
-			const start = new Date(week)
-			const end = new Date(start.getTime() + 7 * 86_400_000)
-			const rows = await db
-				.select({ call: inspectionModelCalls.measurement })
-				.from(inspectionModelCalls)
-				.innerJoin(inspections, eq(inspections.id, inspectionModelCalls.inspectionId))
-				.where(
-					and(
-						inspectionId ? eq(inspections.id, inspectionId) : undefined,
-						eq(inspections.inspectionKind, kind),
-						gte(inspections.startedAt, start),
-						lt(inspections.startedAt, end),
-					),
-				)
-				.orderBy(
-					desc(inspections.startedAt),
-					desc(inspections.id),
-					inspectionModelCalls.startedAt,
-					inspectionModelCalls.id,
-				)
-				.offset(offset)
-				.limit(51)
-			return context.json({ calls: rows.slice(0, 50).map((row) => row.call), hasMore: rows.length > 50 })
-		},
-	)
-	.get("/admin/console", async (context) => {
-		// reject a signed-out visitor
-		const userId = currentUser(context)
-		if (!userId) {
-			return context.json({ error: "unauthorized" }, 401)
-		}
-		// the users and teams tables, the totals summary, and the sections, admin only
-		if (!(await isAllowed(userId, "admin:console"))) {
-			return context.json({ error: "forbidden" }, 403)
-		}
-		const users = await loadAdminUsers()
-		const [teams, totals, mobileMinimumVersions, dailySpendCutoffs, inspectionWeeks] = await Promise.all([
-			loadAdminTeams(),
-			loadAdminTotals(users),
-			loadMobileMinimumVersionRows(),
-			loadAdminDailySpendCutoffs(),
-			loadAdminInspectionWeeks(),
-		])
-		return context.json({ users, teams, totals, mobileMinimumVersions, dailySpendCutoffs, inspectionWeeks })
-	})
+	.route("/", adminConsoleRoute)
 	.post("/admin/spend-control-settings", zValidator("json", spendControlSettingsPayload), async (context) => {
 		// reject a signed-out visitor
-		const userId = currentUser(context)
-		if (!userId) {
-			return context.json({ error: "unauthorized" }, 401)
-		}
-		// save the spend control overrides, admin only
-		if (!(await isAllowed(userId, "admin:console"))) {
-			return context.json({ error: "forbidden" }, 403)
+		const userId = await toConsoleAdminId(context)
+		if (typeof userId !== "string") {
+			return userId
 		}
 		await saveSpendControlSettings({ payload: context.req.valid("json"), adminUserId: userId })
 		return context.json({ ok: true })
@@ -235,13 +124,9 @@ export const adminRoute = new Hono<AppEnv>()
 		zValidator("json", mobileMinimumVersionPayload),
 		async (context) => {
 			// reject a signed-out visitor
-			const userId = currentUser(context)
-			if (!userId) {
-				return context.json({ error: "unauthorized" }, 401)
-			}
-			// save or clear a platform's minimum app version, admin only
-			if (!(await isAllowed(userId, "admin:console"))) {
-				return context.json({ error: "forbidden" }, 403)
+			const userId = await toConsoleAdminId(context)
+			if (typeof userId !== "string") {
+				return userId
 			}
 			const platform = context.req.param("platform")
 			if (!isNativePlatform(platform)) {
@@ -327,93 +212,81 @@ export const adminRoute = new Hono<AppEnv>()
 	})
 	.get("/admin/users/:id/topics", async (context) => {
 		// reject a signed-out visitor
-		const userId = currentUser(context)
-		if (!userId) {
-			return context.json({ error: "unauthorized" }, 401)
-		}
-		// one user's owned topics, as the admin console's expandable row shows them, admin only.
-		if (!(await isAllowed(userId, "admin:console"))) {
-			return context.json({ error: "forbidden" }, 403)
+		const userId = await toConsoleAdminId(context)
+		if (typeof userId !== "string") {
+			return userId
 		}
 		const topics = await loadAdminUserTopics({ userId: context.req.param("id"), adminUserId: userId })
 		return topics ? context.json({ topics }) : context.json({ error: "not found" }, 404)
 	})
 	.get("/admin/teams/:id/members", async (context) => {
 		// reject a signed-out visitor
-		const userId = currentUser(context)
-		if (!userId) {
-			return context.json({ error: "unauthorized" }, 401)
-		}
-		// one team's members, as the admin console's expandable row shows it, admin only
-		if (!(await isAllowed(userId, "admin:console"))) {
-			return context.json({ error: "forbidden" }, 403)
+		const userId = await toConsoleAdminId(context)
+		if (typeof userId !== "string") {
+			return userId
 		}
 		const members = await loadAdminTeamMembers(context.req.param("id"))
 		return members ? context.json({ members }) : context.json({ error: "not found" }, 404)
 	})
 	.get("/admin/users/:id/teams", async (context) => {
 		// reject a signed-out visitor
-		const userId = currentUser(context)
-		if (!userId) {
-			return context.json({ error: "unauthorized" }, 401)
-		}
-		// one user's teams, as the admin console's expandable row shows them, admin only
-		if (!(await isAllowed(userId, "admin:console"))) {
-			return context.json({ error: "forbidden" }, 403)
+		const userId = await toConsoleAdminId(context)
+		if (typeof userId !== "string") {
+			return userId
 		}
 		const userTeams = await loadAdminUserTeams(context.req.param("id"))
 		return userTeams ? context.json({ teams: userTeams }) : context.json({ error: "not found" }, 404)
 	})
 	.get("/admin/teams/:id/topics", async (context) => {
 		// reject a signed-out visitor
-		const userId = currentUser(context)
-		if (!userId) {
-			return context.json({ error: "unauthorized" }, 401)
-		}
-		// one team's topics, as the admin console's expandable row shows them, admin only
-		if (!(await isAllowed(userId, "admin:console"))) {
-			return context.json({ error: "forbidden" }, 403)
+		const userId = await toConsoleAdminId(context)
+		if (typeof userId !== "string") {
+			return userId
 		}
 		const teamTopics = await loadAdminTeamTopics({ teamId: context.req.param("id"), adminUserId: userId })
 		return teamTopics ? context.json({ topics: teamTopics }) : context.json({ error: "not found" }, 404)
 	})
-	.get("/admin/topics/:id/subscribers", async (context) => {
-		// reject a signed-out visitor
-		const userId = currentUser(context)
-		if (!userId) {
-			return context.json({ error: "unauthorized" }, 401)
-		}
-		// one topic's subscribers, as the admin console's topics subtable shows them, admin only
-		if (!(await isAllowed(userId, "admin:console"))) {
-			return context.json({ error: "forbidden" }, 403)
-		}
-		// the topic's subscribers, or 404 for a missing topic
-		const topicSubscribers = await loadAdminTopicSubscribers(context.req.param("id"))
-		return topicSubscribers
-			? context.json({ subscribers: topicSubscribers })
-			: context.json({ error: "not found" }, 404)
-	})
+	.get(
+		"/admin/topics/:id/subscribers",
+		zValidator(
+			"query",
+			z.object({
+				page: z.coerce.number().int().min(0).max(10000000).default(0),
+				pageSize: z.coerce.number().int().min(1).max(100).optional(),
+				sortKey: z.string().optional(),
+				descending: z.literal("1").optional(),
+			}),
+		),
+		async (context) => {
+			// reject a signed-out visitor
+			const userId = await toConsoleAdminId(context)
+			if (typeof userId !== "string") {
+				return userId
+			}
+			// the topic's subscribers, or 404 for a missing topic
+			const { descending, ...options } = context.req.valid("query")
+			const topicSubscribers = await loadAdminTopicSubscribers(context.req.param("id"), {
+				...options,
+				isDescending: !!descending,
+			})
+			return topicSubscribers
+				? context.json(options.pageSize ? topicSubscribers : { subscribers: topicSubscribers.subscribers })
+				: context.json({ error: "not found" }, 404)
+		},
+	)
 	.get("/admin/reports", async (context) => {
 		// reject a signed-out visitor
-		const userId = currentUser(context)
-		if (!userId) {
-			return context.json({ error: "unauthorized" }, 401)
-		}
-		// the open reports, newest first, admin only
-		if (!(await isAllowed(userId, "admin:console"))) {
-			return context.json({ error: "forbidden" }, 403)
+		const userId = await toConsoleAdminId(context)
+		if (typeof userId !== "string") {
+			return userId
 		}
 		return context.json({ reports: await loadOpenReports() })
 	})
 	.get("/admin/reports/count", async (context) => {
 		// reject a signed-out visitor
-		const userId = currentUser(context)
-		if (!userId) {
-			return context.json({ error: "unauthorized" }, 401)
-		}
-		// the open report count for the badges, admin only
-		if (!(await isAllowed(userId, "admin:console"))) {
-			return context.json({ error: "forbidden" }, 403)
+		const userId = await toConsoleAdminId(context)
+		if (typeof userId !== "string") {
+			return userId
 		}
 		return context.json({ openReportCount: await countOpenReports() })
 	})

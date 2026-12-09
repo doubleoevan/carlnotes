@@ -136,14 +136,22 @@ export const topicsRoute = new Hono<AppEnv>()
 		const isRelatedTopicsSeparate = related === "separate" && userId !== null
 		const isNewestScans = scans === "newest"
 		const loadUserTopicPage = async (): Promise<TopicResponse | null> =>
-			(await loadTracedTopicPageWithHeadRows({ userId, topicId, isPoll, isRelatedTopicsSeparate, isNewestScans }))
-				?.topicPage ?? null
+			(
+				await loadTracedTopicPageWithHeadRows({
+					userId,
+					topicId,
+					isPoll,
+					isRelatedTopicsSeparate,
+					isNewestScans,
+					topicPostsPage: paged ? topicPostsPage : undefined,
+				})
+			)?.topicPage ?? null
 
 		// read the page, then respond with it if it is visible
 		let topicPage: TopicResponse | null
 		if (isPoll) {
 			// read a poll from a short Redis cache per user, topic, and scan list
-			const pollKey = `${TOPIC_PAGE_KEY_PREFIX}:${userId ?? "visitor"}:${topicId}${isNewestScans ? ":newest-scans" : ""}`
+			const pollKey = topicPollKey(userId, topicId, isNewestScans, !!paged)
 			// Repository grants can disappear between polls. Check them again before returning inspection data.
 			topicPage = await cacheJson({
 				key: pollKey,
@@ -157,7 +165,10 @@ export const topicsRoute = new Hono<AppEnv>()
 			topicPage = await loadUserTopicPage()
 		} else {
 			// read a visitor's page from the topic's visitor copy
-			topicPage = await readVisitorTopicPage(topicId, { isNewestScans })
+			topicPage = await readVisitorTopicPage(topicId, {
+				isNewestScans,
+				topicPostsPage: paged ? topicPostsPage : undefined,
+			})
 		}
 		// a paged read holds one page of the Topic Posts
 		const shownTopicPage = topicPage && paged ? toPagedTopicPage(topicPage, topicPostsPage) : topicPage
@@ -181,6 +192,7 @@ export const topicsRoute = new Hono<AppEnv>()
 			userId: currentUser(context),
 			topicId: context.req.param("id"),
 			isNewestScans: scans === "newest",
+			topicPostsPage: paged ? topicPostsPage : undefined,
 		})
 		if (!topicPageRead) {
 			return context.json({ error: "not found" }, 404)
@@ -308,4 +320,8 @@ export const topicsRoute = new Hono<AppEnv>()
 async function toHiddenTopicResponse(context: Context<AppEnv>, topicId: string): Promise<Response> {
 	const topicGateResponse = await loadTopicGateResponse(topicId)
 	return topicGateResponse ? context.json(topicGateResponse, 403) : context.json({ error: "not found" }, 404)
+}
+
+function topicPollKey(userId: string | null, topicId: string, isNewestScans: boolean, isPaged: boolean): string {
+	return `${TOPIC_PAGE_KEY_PREFIX}:${userId ?? "visitor"}:${topicId}${isNewestScans ? ":newest-scans" : ""}${isPaged ? ":paged" : ""}`
 }

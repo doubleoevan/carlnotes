@@ -1,12 +1,13 @@
 // the team save flow: the create, the save that creates or updates, and what each rejection tells the person saving
 import {
 	type CreateTeamRejection,
-	sendAddTopicTeam,
 	sendCreateTeam,
-	sendRemoveTopicFromTeam,
+	sendTeamTopicChanges,
 	sendUpdateTeam,
 } from "@carlnotes/client/teamClient"
+import { toChunks } from "@carlnotes/contracts/arrays"
 import type { CreateTeamPayload } from "@carlnotes/contracts/payloads"
+import { TEAM_TOPIC_CHANGE_BATCH_SIZE } from "@carlnotes/contracts/teams"
 import { IMAGE_UPLOAD_FAILED_TEXT, toAvatarRejectionText } from "./imageUpload"
 import type { PendingInvite } from "./teamFields"
 
@@ -116,28 +117,30 @@ async function saveTeamTopics({
 	selectedTopicIds: string[]
 	onTopicsSaved?: (topicIds: string[]) => void
 }): Promise<string | null> {
-	// add each newly selected topic, reporting the saved set after each one
+	// Keep additions ahead of removals. A rejected change leaves the rest for the next save.
 	const savedTopicIds = new Set(currentTopicIds)
-	for (const topicId of selectedTopicIds.filter((id) => !savedTopicIds.has(id))) {
-		const rejection = await sendAddTopicTeam(teamId, topicId)
+	const selectedTopicIdSet = new Set(selectedTopicIds)
+	const changes = [
+		...[...selectedTopicIdSet]
+			.filter((id) => !savedTopicIds.has(id))
+			.map((topicId) => ({ topicId, action: "add" as const })),
+		...[...savedTopicIds]
+			.filter((id) => !selectedTopicIdSet.has(id))
+			.map((topicId) => ({ topicId, action: "remove" as const })),
+	]
+	for (const batch of toChunks(changes, TEAM_TOPIC_CHANGE_BATCH_SIZE)) {
+		const { applied, rejection } = await sendTeamTopicChanges(teamId, batch)
+		for (const { action, topicId } of batch.slice(0, applied)) {
+			if (action === "add") {
+				savedTopicIds.add(topicId)
+			} else {
+				savedTopicIds.delete(topicId)
+			}
+			onTopicsSaved?.([...savedTopicIds])
+		}
 		if (rejection) {
 			return rejection
 		}
-
-		// the add saved, so the set includes it now
-		savedTopicIds.add(topicId)
-		onTopicsSaved?.([...savedTopicIds])
-	}
-
-	// remove each topic that is no longer selected, the same way
-	for (const topicId of currentTopicIds.filter((id) => !selectedTopicIds.includes(id))) {
-		if (!(await sendRemoveTopicFromTeam(teamId, topicId))) {
-			return "A topic couldn't be removed. Try saving again."
-		}
-
-		// the removal saved, so the set leaves it out now
-		savedTopicIds.delete(topicId)
-		onTopicsSaved?.([...savedTopicIds])
 	}
 	return null
 }

@@ -1,7 +1,7 @@
 import { authClient } from "@carlnotes/client/authClient"
 import { toSessionProfileIdentity } from "@carlnotes/contracts/profiles"
 import { AvatarHeader, AvatarHeaderSkeleton } from "@carlnotes/core/components/AvatarHeader"
-import { useTeams } from "@carlnotes/core/hooks/useTeams"
+import { useRefreshSentTeamInvites, useTeams } from "@carlnotes/core/hooks/useTeams"
 import { toSectionCountLabel } from "@carlnotes/core/lib/labels"
 import { Plus, Users } from "lucide-react-native"
 import { useState } from "react"
@@ -31,7 +31,9 @@ export default function TeamsScreen() {
 	const { data: session } = authClient().useSession()
 	const [isCreating, setIsCreating] = useState(false)
 	const query = useTeams()
+	const refreshSentInvites = useRefreshSentTeamInvites()
 	const handleReload = (): void => {
+		refreshSentInvites()
 		void query.refetch()
 	}
 	return (
@@ -87,12 +89,16 @@ export default function TeamsScreen() {
 							</EmptyListCard>
 						)}
 					</CollapsibleSection>
-					{query.data.sentInvites.length > 0 && (
+					{(query.data.sentInviteCount ?? query.data.sentInvites.length) > 0 && (
 						<CollapsibleSection
 							title="Your team invites"
-							countLabel={toSectionCountLabel(query.data.sentInvites.length, "invite")}
+							countLabel={toSectionCountLabel(query.data.sentInviteCount ?? query.data.sentInvites.length, "invite")}
 						>
-							<SentTeamInvitesTable invites={query.data.sentInvites} onReload={handleReload} />
+							<SentTeamInvitesTable
+								sentInviteCount={query.data.sentInviteCount}
+								invites={query.data.sentInvites}
+								onReload={handleReload}
+							/>
 						</CollapsibleSection>
 					)}
 				</>

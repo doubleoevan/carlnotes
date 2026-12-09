@@ -5,7 +5,7 @@ import type {
 	AdminInspectionContext,
 	AdminInspectionRow,
 	AdminInspectionWeekRow,
-	AdminTopicSubscriberRow,
+	AdminTopicSubscriberPage,
 } from "@carlnotes/contracts/admin"
 import type { MobilePlatform } from "@carlnotes/contracts/clientTelemetry"
 import {
@@ -113,12 +113,52 @@ export async function fetchBillingState(userId?: string): Promise<BillingState> 
 }
 
 // the admin console payload: the users table and the totals summaries throws an error when the user is not an admin
-export async function fetchAdminConsole(): Promise<AdminConsoleResponse> {
-	const response = await apiClient().api.admin.console.$get()
+export async function fetchAdminConsole(signal?: AbortSignal): Promise<AdminConsoleResponse> {
+	const response = await apiClient().api.admin.console.$get({ query: { paged: "1" } }, { init: { signal } })
 	if (!response.ok) {
 		throw new Error(`admin console failed: ${response.status}`)
 	}
-	return (await response.json()) as AdminConsoleResponse
+	// The full client-side table drives cross-page sorting, block filtering and administrator search.
+	const result = (await response.json()) as AdminConsoleResponse & {
+		userPageCursor?: string | null
+		teamPageCursor?: string | null
+	}
+	await Promise.all([loadUsers(), loadTeams()])
+	return result
+
+	async function loadUsers(): Promise<void> {
+		let after = result.userPageCursor
+		while (after) {
+			const page = await apiClient().api.admin.console.users.$get({ query: { after } }, { init: { signal } })
+			if (!page.ok) {
+				throw new Error("Could not load admin users")
+			}
+			const { users, userPageCursor } = await page.json()
+			for (const user of users) {
+				// The first response has already applied fixed costs and net revenue exactly once.
+				result.users.push(user)
+				result.totals.attributedBytes += user.attributedBytes
+				result.totals.monthVariableCostCents += user.monthVariableCostCents ?? 0
+				if (result.totals.contributionCents !== null) {
+					result.totals.contributionCents -= user.monthVariableCostCents ?? 0
+				}
+			}
+			after = userPageCursor
+		}
+	}
+	// Assemble bounded team pages for the existing global sorts.
+	async function loadTeams(): Promise<void> {
+		let after = result.teamPageCursor
+		while (after) {
+			const page = await apiClient().api.admin.console.teams.$get({ query: { after } }, { init: { signal } })
+			if (!page.ok) {
+				throw new Error("Could not load admin teams")
+			}
+			const { teams, teamPageCursor } = await page.json()
+			result.teams.push(...teams)
+			after = teamPageCursor
+		}
+	}
 }
 
 // change a user's role from the admin table. returns false if the api rejects the change
@@ -177,12 +217,15 @@ export async function fetchAdminTeamMembers(teamId: string): Promise<TeamPageRes
 }
 
 // one topic's subscribers, for the admin console's topics subtable
-export async function fetchAdminTopicSubscribers(topicId: string): Promise<AdminTopicSubscriberRow[]> {
-	const response = await apiClient().api.admin.topics[":id"].subscribers.$get({ param: { id: topicId } })
+export async function fetchAdminTopicSubscribers(
+	topicId: string,
+	query: { page: string; pageSize: string; sortKey?: string; descending?: "1" },
+): Promise<AdminTopicSubscriberPage> {
+	const response = await apiClient().api.admin.topics[":id"].subscribers.$get({ param: { id: topicId }, query })
 	if (!response.ok) {
 		throw new Error(`admin topic subscribers failed: ${response.status}`)
 	}
-	return ((await response.json()) as { subscribers: AdminTopicSubscriberRow[] }).subscribers
+	return (await response.json()) as AdminTopicSubscriberPage
 }
 
 // the teams a user belongs to, for the admin table's expandable row

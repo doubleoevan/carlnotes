@@ -1,5 +1,5 @@
 import { type DbTransaction, db, isUniqueViolation } from "@carlnotes/db"
-import { canCreateTeamToday, loadUserAccess } from "@carlnotes/db/quotas"
+import { assertPersonalSourcesConverted, lockPersonalSourcesTopic } from "@carlnotes/db/personalSourcesLocks"
 import { teamMembers, teams } from "@carlnotes/db/schema/teams"
 import { teamTopics } from "@carlnotes/db/schema/teamTopics"
 import { subscriptions, topics } from "@carlnotes/db/schema/topics"
@@ -10,57 +10,35 @@ import {
 	rebuildPlatformDashboard,
 	rebuildTopicDashboardsById,
 } from "@carlnotes/pipeline/dashboardRebuild"
+import { reportError } from "@carlnotes/server/monitoring"
 import { and, eq, inArray, isNull, notInArray } from "drizzle-orm"
 import { isLeaderRole } from "../authorization"
 import { clearPages } from "../edgeCache"
-import { deletePodcastFeedToken } from "../podcast/podcastFeedTokens"
+import { deleteTopicListenerTokens } from "../podcast/podcastFeedTokens"
 import { toTopicAccessFilter } from "../topic/permissions"
 import { updateTopicSubscriberCount } from "../topic/subscriberCounts"
 import { saveTeamTopicSubscriptions, toTeamRole } from "./members"
 
-/**
- * Create a team with the user as its leader, attaching any unattached topics named. Rejected past
- * the daily creation limit. The page lives at the team id, like a profile's.
- */
-export async function createTeam(
-	userId: string,
-	payload: { name: string; topicIds: string[]; description?: string | null; isPublic?: boolean },
-): Promise<{ status: "created"; teamId: string } | { status: "quota" } | { status: "name-taken" }> {
-	// the daily creation limit is checked before anything is written
-	const { isAdmin } = await loadUserAccess(userId)
-	if (!isAdmin && !(await canCreateTeamToday(userId))) {
-		return { status: "quota" }
-	}
+export { createTeam } from "./createTeam"
 
-	// the team, its leader, and the named topics are written together
-	const teamId = crypto.randomUUID()
+// A save may accept only a prefix. Remember the original teams even for Topics that were detached.
+type TeamDashboardChanges = {
+	topicIds: string[]
+	previousTopics: { ownerId: string; teamId: string }[]
+	platformChanged: boolean
+}
+
+export async function withTeamDashboardChanges<T>(save: (changes: TeamDashboardChanges) => Promise<T>): Promise<T> {
+	const changes: TeamDashboardChanges = { topicIds: [], previousTopics: [], platformChanged: false }
 	try {
-		await db.transaction(async (transaction) => {
-			await transaction.insert(teams).values({
-				id: teamId,
-				name: payload.name,
-				description: payload.description ?? null,
-				isPublic: payload.isPublic ?? false,
-			})
-			await transaction.insert(teamMembers).values({ teamId, userId, role: "leader" })
-			// each named topic attaches through the same write the attach route uses
-			for (const topicId of [...new Set(payload.topicIds)].sort()) {
-				await addTopicInTransaction(transaction, userId, teamId, topicId)
-			}
-		})
-	} catch (error) {
-		// the case-insensitive unique index catches a create racing for a taken name
-		if (isUniqueViolation(error)) {
-			return { status: "name-taken" }
+		return await save(changes)
+	} finally {
+		if (changes.topicIds.length) {
+			await rebuildDashboardsByTopicId({ ...changes, shouldDeleteSnapshots: true }).catch((error) =>
+				reportError(error, "api-route"),
+			)
 		}
-		throw error
 	}
-
-	// drop the visitors' copies of each attached topic's page, which names its teams, and rebuild the Dashboards of the
-	// topics the team now owns
-	await clearVisitorPagesOfTopic(...payload.topicIds)
-	await rebuildTopicDashboardsById(...payload.topicIds)
-	return { status: "created", teamId }
 }
 
 /**
@@ -71,6 +49,7 @@ export async function addTopicToTeam(
 	teamId: string,
 	topicId: string,
 	transaction?: DbTransaction,
+	changes?: TeamDashboardChanges,
 ): Promise<"added" | "forbidden" | "alreadyAdded"> {
 	// attaching is a leader's power
 	if (!isLeaderRole(await toTeamRole(userId, teamId, transaction))) {
@@ -86,8 +65,14 @@ export async function addTopicToTeam(
 		addTopicInTransaction(transaction, userId, teamId, topicId),
 	)
 	if (addTopicResult === "added") {
-		await clearVisitorPagesOfTopic(topicId)
-		await rebuildTopicDashboardsById(topicId)
+		if (changes) {
+			changes.topicIds.push(topicId)
+			changes.platformChanged = true
+			await clearVisitorPagesOfTopic(topicId).catch((error) => reportError(error, "api-route", { teamId }))
+		} else {
+			await clearVisitorPagesOfTopic(topicId)
+			await rebuildTopicDashboardsById(topicId)
+		}
 	}
 	return addTopicResult
 }
@@ -198,7 +183,12 @@ async function addTopicInTransaction(
 /**
  * Detach a topic from the team, ending team access while ownership never moved.
  */
-export async function removeTopicFromTeam(userId: string, teamId: string, topicId: string): Promise<boolean> {
+export async function removeTopicFromTeam(
+	userId: string,
+	teamId: string,
+	topicId: string,
+	changes?: TeamDashboardChanges,
+): Promise<boolean> {
 	// detaching is a leader's power, and the topic's owner may always pull their own topic back
 	const [topic] = await db
 		.select({ ownerId: topics.ownerId, teamId: topics.teamId })
@@ -293,20 +283,34 @@ export async function removeTopicFromTeam(userId: string, teamId: string, topicI
 	// delete the podcast feed token of each member who lost the subscription, drop the visitors' copies of the
 	// topic's pages, which name its teams, and of the team's page, which no longer lists it, and clear the cached
 	// comment mentions of the topic's mentioned users
+	const previousTopic = { ownerId: topic?.ownerId ?? userId, teamId }
+	const platformChanged = topic?.teamId === teamId
+	if (changes) {
+		changes.topicIds.push(topicId)
+		changes.previousTopics.push(previousTopic)
+		changes.platformChanged ||= platformChanged
+	}
+
+	// Standalone writes refresh immediately. The editor refreshes all affected Dashboards together.
 	await Promise.all([
-		...deactivatedSubscriberUserIds.map((deactivatedSubscriberUserId) =>
-			deletePodcastFeedToken({ topicId, userId: deactivatedSubscriberUserId }),
-		),
+		deleteTopicListenerTokens(topicId, deactivatedSubscriberUserIds),
 		clearVisitorPagesOfTopic(topicId),
 		clearVisitorTeamPages(teamId),
 		loadTopicMentionedUserIds(topicId).then(clearUnseenCommentMentions),
-		rebuildDashboardsByTopicId({
-			topicIds: [topicId],
-			previousTopics: [{ ownerId: topic?.ownerId ?? userId, teamId }],
-			shouldDeleteSnapshots: true,
-			platformChanged: topic?.teamId === teamId,
-		}),
-	])
+		changes
+			? undefined
+			: rebuildDashboardsByTopicId({
+					topicIds: [topicId],
+					previousTopics: [previousTopic],
+					shouldDeleteSnapshots: true,
+					platformChanged,
+				}),
+	]).catch((error) => {
+		if (!changes) {
+			throw error
+		}
+		reportError(error, "api-route", { teamId })
+	})
 	return true
 }
 
@@ -356,4 +360,20 @@ export async function updateTeam(
 	return "saved"
 }
 
-import { assertPersonalSourcesConverted, lockPersonalSourcesTopic } from "@carlnotes/db/personalSourcesLocks"
+// Apply one edit with the same checks as the individual routes and return the first rejection to the editor.
+export async function applyTeamTopicChange(
+	userId: string,
+	teamId: string,
+	topicId: string,
+	action: "add" | "remove",
+	changes: TeamDashboardChanges,
+): Promise<string | null> {
+	if (action === "remove") {
+		return (await removeTopicFromTeam(userId, teamId, topicId, changes))
+			? null
+			: "A topic couldn't be removed. Try saving again."
+	}
+	const result = await addTopicToTeam(userId, teamId, topicId, undefined, changes)
+	// A retry after a lost response can find the requested membership already in place.
+	return result === "forbidden" ? "That topic isn't yours to add." : null
+}

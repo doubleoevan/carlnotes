@@ -6,8 +6,8 @@ import { runWithRedis } from "./redis"
 // a script that atomically increments a key and starts the key's expiry on the rate limit window's first hit.
 // the script's reply is the count and the milliseconds left in the rate limit window
 const INCREMENT_RATE_LIMIT_WINDOW_SCRIPT = [
-	"local count = redis.call('INCR', KEYS[1])",
-	"if count == 1 then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end",
+	"local count = redis.call('INCRBY', KEYS[1], ARGV[2])",
+	"if count == tonumber(ARGV[2]) then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end",
 	"return {count, redis.call('PTTL', KEYS[1])}",
 ].join("\n")
 
@@ -31,13 +31,17 @@ export type CountRateLimitHitOptions = { key: string; rateLimitWindowMs: number;
 export type TakeRateLimitSlotOptions = { key: string; slotMs: number }
 
 /**
- * Counts one hit on a fixed rate limit window and returns the count and when the rate limit window resets.
+ * Counts a batch on a fixed rate limit window and returns the count and when the rate limit window resets.
  * A hit that Redis could not count is counted in this process's memory under the same key and window.
  */
-export async function incrementRateLimitWindow(key: string, rateLimitWindowMs: number): Promise<RateLimitWindowHit> {
+export async function incrementRateLimitWindow(
+	key: string,
+	rateLimitWindowMs: number,
+	hits = 1,
+): Promise<RateLimitWindowHit> {
 	return (
-		(await incrementSharedRateLimitWindow(key, rateLimitWindowMs)) ??
-		incrementMemoryRateLimitWindow(key, rateLimitWindowMs)
+		(await incrementSharedRateLimitWindow(key, rateLimitWindowMs, hits)) ??
+		incrementMemoryRateLimitWindow(key, rateLimitWindowMs, hits)
 	)
 }
 
@@ -45,9 +49,10 @@ export async function incrementRateLimitWindow(key: string, rateLimitWindowMs: n
 export async function incrementSharedRateLimitWindow(
 	key: string,
 	rateLimitWindowMs: number,
+	hits = 1,
 ): Promise<RateLimitWindowHit | null> {
 	const scriptReply: unknown = await runWithRedis("incrementRateLimitWindow", (client) =>
-		client.send("EVAL", [INCREMENT_RATE_LIMIT_WINDOW_SCRIPT, "1", key, String(rateLimitWindowMs)]),
+		client.send("EVAL", [INCREMENT_RATE_LIMIT_WINDOW_SCRIPT, "1", key, String(rateLimitWindowMs), String(hits)]),
 	)
 	if (!Array.isArray(scriptReply) || scriptReply.length !== 2) {
 		return null

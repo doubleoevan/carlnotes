@@ -309,8 +309,7 @@ test("the poster serves the film's current image as a jpeg, and no other hash or
 
 test("a chapter's generated image serves as a jpeg, and a chapter or a film with none is not found", async () => {
 	stubTopicVideoReads()
-	const existsSpy = spyOn(storage, "attachmentExists").mockResolvedValue(true)
-	const streamSpy = spyOn(storage, "attachmentStream").mockReturnValue(new Response("jpeg").body as ReadableStream)
+	const streamSpy = spyOn(storage, "openStoredImage").mockImplementation(async () => new Response("jpeg").body)
 	const chapterImagePath = toTopicVideoChapterImageUrl("episode-1", 3).replace("/api", "")
 	const response = await topicVideoImagesRoute.request(chapterImagePath)
 
@@ -323,7 +322,7 @@ test("a chapter's generated image serves as a jpeg, and a chapter or a film with
 	expect(streamSpy).toHaveBeenCalledWith("episodes/episode-1/video/chapter-3-image-s2.jpg")
 
 	// a film not yet rendered again serves its image in the first style
-	existsSpy.mockImplementation(async (objectKey: string) => !objectKey.includes("-s2"))
+	streamSpy.mockImplementation(async (key) => (key.includes("-s2") ? null : new Response("jpeg").body))
 	expect((await topicVideoImagesRoute.request(chapterImagePath)).status).toBe(200)
 	expect(streamSpy).toHaveBeenLastCalledWith("episodes/episode-1/video/chapter-3-image.jpg")
 
@@ -332,16 +331,16 @@ test("a chapter's generated image serves as a jpeg, and a chapter or a film with
 	expect((await topicVideoImagesRoute.request(`${chaptersPath}/first/image.jpg`)).status).toBe(404)
 
 	// a chapter with no generated image, and a podcast episode with no ready film
-	existsSpy.mockResolvedValue(false)
+	streamSpy.mockResolvedValue(null)
 	expect((await topicVideoImagesRoute.request(chapterImagePath)).status).toBe(404)
-	existsSpy.mockResolvedValue(true)
+	streamSpy.mockImplementation(async () => new Response("jpeg").body)
 	stubTopicVideoReads({ hasTopicVideo: false })
 	expect((await topicVideoImagesRoute.request(chapterImagePath)).status).toBe(404)
 })
 
 test("a private topic's chapter image goes to a session the view gate grants, with caching disabled", async () => {
 	stubTopicVideoReads({ topicRow: PRIVATE_TOPIC_ROW })
-	spyOn(storage, "attachmentExists").mockResolvedValue(true)
+	spyOn(storage, "openStoredImage").mockImplementation(async () => new Response("jpeg").body)
 	spyOn(storage, "attachmentStream").mockImplementation(() => new Response("jpeg").body as ReadableStream)
 	const isAllowedSpy = spyOn(authorization, "isAllowed").mockResolvedValue(false)
 	const chapterImagePath = "/topic-podcast-episode-video-images/episode-1/chapters/0/image.jpg"
@@ -358,7 +357,9 @@ test("a private topic's chapter image goes to a session the view gate grants, wi
 test("a film size serves WebP, falls back to its own poster and checks access before probing storage", async () => {
 	const path = "/topic-podcast-episode-video-images/episode-1/hash-current/page@2x.webp"
 	stubTopicVideoReads()
-	const open = spyOn(storage, "openStoredImage").mockImplementation(async () => new Response("WebP").body!)
+	const open = spyOn(storage, "openStoredImage").mockImplementation(
+		async () => new Response("WebP").body as ReadableStream,
+	)
 	const stream = spyOn(storage, "attachmentStream").mockImplementation(
 		() => new Response("fixture").body as ReadableStream,
 	)

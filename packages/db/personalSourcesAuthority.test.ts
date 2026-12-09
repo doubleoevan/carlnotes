@@ -88,3 +88,9 @@ test("Plus can forward email but cannot create agent API keys", async () => {
 	expect(await isAllowed("owner-1", "personalSources:email", personalTopic)).toBe(true)
 	expect(await isAllowed("owner-1", "personalSources:apiKey")).toBe(false)
 })
+
+test("an inspection does not accept personal imports even from its owner", async () => {
+	expect(
+		await isAllowed("owner-1", "personalSources:import", { ...personalTopic, inspectionKind: "performance" }),
+	).toBe(false)
+})

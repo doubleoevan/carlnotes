@@ -3,7 +3,7 @@ import { db } from "@carlnotes/db"
 import { deletePersonalSourceEntry } from "@carlnotes/db/personalSourcesLifecycle"
 import {
 	claimPersonalSourcesLinks,
-	considerPersonalSourcesLink,
+	considerPersonalSourcesLinks,
 	loadClaimedPersonalSourcesLinks,
 } from "@carlnotes/db/personalSourcesLinkQueue"
 import { countWaitingPersonalSourcesLinks, receivePersonalSourceEntry } from "@carlnotes/db/personalSourcesReceive"
@@ -109,7 +109,7 @@ export async function checkPersonalSourcesLinkQueue(): Promise<void> {
 		"stopped or failed Scan releases unfinished links",
 		(await claimPersonalSourcesLinks({ sourceId: entries[1].sourceId, scanId: scanB.id })).length === 1,
 	)
-	await considerPersonalSourcesLink({ topicId: topic.topicId, scanId: scanB.id, url: "https://example.com/coffee" })
+	await considerPersonalSourcesLinks({ topicId: topic.topicId, scanId: scanB.id, urls: ["https://example.com/coffee"] })
 	checkPersonalSources(
 		"one durable outcome settles cross-Source duplicates",
 		(await db.transaction((transaction) =>
@@ -152,10 +152,10 @@ export async function checkPersonalSourcesLinkQueue(): Promise<void> {
 			?.personalSourceScoreBonus === 0.1,
 	)
 	await deletePersonalSourceEntry({ ...topic, entryId: accepted.entryId })
-	await considerPersonalSourcesLink({
+	await considerPersonalSourcesLinks({
 		topicId: topic.topicId,
 		scanId: scanB.id,
-		url: confirmation.payload.links[0] ?? "",
+		urls: [confirmation.payload.links[0] ?? ""],
 	})
 	checkPersonalSources(
 		"deletion during a claim removes its candidate and provenance",

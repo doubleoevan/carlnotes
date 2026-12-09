@@ -42,8 +42,6 @@ export function ChatTurnBlock({
 	const isWaiting = isLast && isStreaming && chatTurn.answer === "" && !chatTurn.rejection
 	return (
 		<Frame>
-			{/* history boundary and question */}
-			{uncompactedChatTurnStart > 0 && index === uncompactedChatTurnStart && <Compaction />}
 			<Question chatTurn={chatTurn} now={now} author={author} />
 			{/* answer state */}
 			{isWaiting ? (
@@ -58,6 +56,8 @@ export function ChatTurnBlock({
 					isStreamingAnswer={isLast && isStreaming && chatTurn.answer !== ""}
 				/>
 			)}
+			{/* Keep the divider with the older page so loading it never resizes the first visible turn. */}
+			{index + 1 === uncompactedChatTurnStart && <Compaction />}
 		</Frame>
 	)
 }

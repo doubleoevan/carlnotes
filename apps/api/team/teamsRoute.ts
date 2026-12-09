@@ -8,16 +8,22 @@ import {
 	memberVisibilityPayload,
 	updateTeamPayload,
 } from "@carlnotes/contracts/payloads"
-import { type TeamPageResponse, teamPageQuery } from "@carlnotes/contracts/teams"
+import {
+	sentTeamInvitesQuery,
+	type TeamPageResponse,
+	teamPageQuery,
+	teamsQuery,
+	teamTopicChanges,
+} from "@carlnotes/contracts/teams"
 import { db } from "@carlnotes/db"
 import { invites } from "@carlnotes/db/schema/invites"
 import { teamMembers, teams } from "@carlnotes/db/schema/teams"
 import { trackEvent } from "@carlnotes/server/analytics"
+import { reportError } from "@carlnotes/server/monitoring"
 import { zValidator } from "@hono/zod-validator"
 import { and, eq, sql } from "drizzle-orm"
 import { Hono } from "hono"
 import { isLeaderRole } from "../authorization"
-import { toTopicPostCardsPage } from "../cardPages"
 import { type AppEnv, currentUser, toAnalyticsProperties } from "../currentUser"
 import { clearTeamMemberPages, renderedPageReadCacheHeaders } from "../edgeCache"
 import { toObjectionableCategory, toObjectionableContentResponse } from "../moderation"
@@ -33,8 +39,15 @@ import {
 	toTeamRole,
 } from "./members"
 import { readTeamPageRead, readTeamTopicPostCards } from "./teamPageRead"
-import { addTopicToTeam, createTeam, removeTopicFromTeam, updateTeam } from "./teams"
-import { loadTeamsPage } from "./teamsPage"
+import {
+	addTopicToTeam,
+	applyTeamTopicChange,
+	createTeam,
+	removeTopicFromTeam,
+	updateTeam,
+	withTeamDashboardChanges,
+} from "./teams"
+import { loadSentTeamInvites, loadTeamsPage } from "./teamsPage"
 
 // the text other people read on a team: its name and its description, if any
 function toTeamText(teamPayload: { name?: string; description?: string | null }): string {
@@ -43,6 +56,9 @@ function toTeamText(teamPayload: { name?: string; description?: string | null })
 
 // the team page with one zero-based page of its Topic Posts and where the page sits
 function toPagedTeamPage(teamPage: TeamPageResponse, topicPostsPage: number): TeamPageResponse {
+	if (teamPage.topicPostCardsPage) {
+		return teamPage
+	}
 	const { rows, position } = toCardsPage(teamPage.topicPostCards, topicPostsPage)
 	return { ...teamPage, topicPostCards: rows, topicPostCardsPage: position }
 }
@@ -61,13 +77,20 @@ export const teamsRoute = new Hono<AppEnv>()
 			: []
 		return context.json({ isTaken: taken !== undefined })
 	})
-	.get("/teams", async (context) => {
+	.get("/teams/sent-invites", zValidator("query", sentTeamInvitesQuery), async (context) => {
+		const userId = currentUser(context)
+		if (!userId) {
+			return context.json({ error: "unauthorized" }, 401)
+		}
+		return context.json(await loadSentTeamInvites(userId, context.req.valid("query").page))
+	})
+	.get("/teams", zValidator("query", teamsQuery), async (context) => {
 		// reject a signed-out visitor
 		const userId = currentUser(context)
 		if (!userId) {
 			return context.json({ error: "unauthorized" }, 401)
 		}
-		return context.json(await loadTeamsPage(userId))
+		return context.json(await loadTeamsPage(userId, !!context.req.valid("query").deferSentInvites))
 	})
 	.post("/teams", toolCallerRateLimiter, zValidator("json", createTeamPayload), async (context) => {
 		// reject a signed-out visitor
@@ -114,6 +137,7 @@ export const teamsRoute = new Hono<AppEnv>()
 			userId: currentUser(context),
 			teamId: context.req.param("id"),
 			isUserStateAsked: userState === "1",
+			topicPostsPage: paged ? topicPostsPage : undefined,
 		})
 		if (teamPageResult.status === "visible") {
 			return context.json(paged ? toPagedTeamPage(teamPageResult.team, topicPostsPage) : teamPageResult.team)
@@ -127,10 +151,12 @@ export const teamsRoute = new Hono<AppEnv>()
 	})
 	.get("/teams/:id/topic-posts", zValidator("query", cardsPageQuery), async (context) => {
 		// one later page of the team's Topic Posts, as the reader may see them, and a 404 for a team they may not open
-		const topicPostCards = await readTeamTopicPostCards(currentUser(context), context.req.param("id"))
-		return topicPostCards
-			? context.json(toTopicPostCardsPage(topicPostCards, context.req.valid("query").page))
-			: context.json({ error: "not found" }, 404)
+		const topicPostCards = await readTeamTopicPostCards(
+			currentUser(context),
+			context.req.param("id"),
+			context.req.valid("query").page,
+		)
+		return topicPostCards ? context.json(topicPostCards) : context.json({ error: "not found" }, 404)
 	})
 	.post("/teams/:id/join-requests", async (context) => {
 		// reject a signed-out visitor
@@ -229,6 +255,35 @@ export const teamsRoute = new Hono<AppEnv>()
 			trackEvent("team_deleted", userId, { ...toAnalyticsProperties(context), teamId: context.req.param("id") })
 		}
 		return context.json(deleteTeamResult)
+	})
+	.patch("/teams/:id/topics", zValidator("json", teamTopicChanges), async (context) => {
+		// Permission and visibility checks stay in the same per-topic writes as the single routes.
+		const userId = currentUser(context)
+		if (!userId) {
+			return context.json({ error: "unauthorized" }, 401)
+		}
+		const teamId = context.req.param("id")
+		const edits = context.req.valid("json").changes
+		return withTeamDashboardChanges(async (changes) => {
+			let applied = 0
+			for (const { action, topicId } of edits) {
+				// Return the accepted prefix so the editor can retry without repeating a successful addition.
+				const rejection = await applyTeamTopicChange(userId, teamId, topicId, action, changes).catch((error) => {
+					reportError(error, "api-route", { teamId })
+					return "That topic couldn't be saved. Try again."
+				})
+				if (rejection) {
+					return context.json({ applied, rejection })
+				}
+				trackEvent(action === "add" ? "team_topic_added" : "team_topic_removed", userId, {
+					...toAnalyticsProperties(context),
+					teamId,
+					topicId,
+				})
+				applied++
+			}
+			return context.json({ applied, rejection: null })
+		})
 	})
 	.post("/teams/:id/topics", zValidator("json", addTopicPayload), async (context) => {
 		// reject a signed-out visitor

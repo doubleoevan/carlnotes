@@ -231,6 +231,8 @@ export const chatRoomMessages = pgTable(
 		replyToMessageId: bigint("reply_to_message_id", { mode: "number" }),
 		// the message text, encrypted at the application layer like the private chat's messages
 		content: text("content").notNull(),
+		// Independently encrypted preview for long messages. Short and legacy rows use the original content.
+		chatMentionExcerpt: text("mention_excerpt"),
 		// whether the message was spoken, set on a member's spoken message and on carl's reply to it
 		isSpoken: boolean("is_spoken").notNull().default(false),
 		createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
@@ -258,6 +260,9 @@ export const chatRoomMentions = pgTable(
 	(table) => [
 		primaryKey({ columns: [table.messageId, table.userId] }),
 		index("room_mentions_user_id_idx").on(table.userId),
+		index("room_mentions_unseen_user_message_idx")
+			.on(table.userId, table.messageId)
+			.where(sql`${table.seenAt} is null`),
 		index("room_mentions_unseen_user_id_idx").on(table.userId).where(sql`${table.seenAt} is null`),
 	],
 )

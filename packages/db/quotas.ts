@@ -8,8 +8,8 @@ import {
 	type UserAccess,
 } from "@carlnotes/contracts/plans"
 import { DAY_MS, toUtcDay } from "@carlnotes/contracts/time"
-import { and, count, eq, gte, inArray, isNull, ne, type SQL } from "drizzle-orm"
-import { type DbHandle, db } from "./index"
+import { and, count, eq, gte, inArray, isNull, ne, type SQL, sql } from "drizzle-orm"
+import { type DbHandle, type DbTransaction, db } from "./index"
 import { countRateLimitHit } from "./redisRateLimits"
 import { memoizeInRequest } from "./requestMemo"
 import { billingSubscriptions } from "./schema/billing"
@@ -148,15 +148,16 @@ export async function dailyScanLimit(userId: string): Promise<number> {
 /**
  * Whether the user may create one more team today. Admins bypass the limit.
  */
-export async function canCreateTeamToday(userId: string): Promise<boolean> {
+export async function canCreateTeamToday(userId: string, transaction: DbTransaction): Promise<boolean> {
 	// an admin has no limit
-	const { isAdmin } = await loadUserAccess(userId)
+	const { isAdmin } = await loadUserAccess(userId, transaction)
 	if (isAdmin) {
 		return true
 	}
 
-	// count how many teams this user created since utc midnight
-	const [teamCountRow] = await db
+	// The next create sees the last committed membership before counting today's Teams.
+	await transaction.execute(sql`select pg_advisory_xact_lock(hashtext(${`team-create:${userId}`}))`)
+	const [teamCountRow] = await transaction
 		.select({ count: count() })
 		.from(teamMembers)
 		.where(
@@ -320,4 +321,89 @@ export async function loadDailyTopicsWithinLimit(
 	// admins bypass the daily topic limit
 	const limit = isAdmin ? dailyTopicRows.length : PLANS[plan].dailyTopicLimit[billingInterval]
 	return dailyTopicRows.slice(0, limit)
+}
+
+// Resolve limits for a sweep page in one join, retaining the defaults for missing accounts and subscriptions.
+async function loadDailyOwnerLimits(
+	ownerIds: string[],
+): Promise<Map<string, { topics: number; scans: number; isAdmin: boolean }>> {
+	const rows = await db
+		.select({ id: users.id, ...userAccessColumns, billingInterval: billingSubscriptions.billingInterval })
+		.from(users)
+		.leftJoin(billingSubscriptions, eq(billingSubscriptions.userId, users.id))
+		.where(inArray(users.id, ownerIds))
+	const byOwner = new Map(rows.map((row) => [row.id, row]))
+	return new Map(
+		ownerIds.map((ownerId) => {
+			const row = byOwner.get(ownerId)
+			const { isAdmin, plan } = toUserAccess(row)
+			const interval = row?.billingInterval ?? "monthly"
+			return [
+				ownerId,
+				{
+					topics: isAdmin ? Infinity : PLANS[plan].dailyTopicLimit[interval],
+					scans: isAdmin ? ADMIN_QUOTA : PLANS[plan].dailyScanLimit[interval],
+					isAdmin,
+				},
+			]
+		}),
+	)
+}
+
+// The oldest eligible daily topics across all owners on the page.
+export async function loadDailyTopicIdsForOwners(ownerIds: string[]): Promise<Map<string, Set<string>>> {
+	const selected = new Map(ownerIds.map((id) => [id, new Set<string>()]))
+	if (!ownerIds.length) {
+		return selected
+	}
+	const [limits, rows] = await Promise.all([
+		loadDailyOwnerLimits(ownerIds),
+		db
+			.select({ id: topics.id, ownerId: topics.ownerId })
+			.from(topics)
+			.where(
+				and(
+					inArray(topics.ownerId, ownerIds),
+					inArray(topics.frequency, [...dailyFrequencies]),
+					isNull(topics.inspectionKind),
+				),
+			)
+			.orderBy(topics.createdAt),
+	])
+	for (const row of rows) {
+		const ids = selected.get(row.ownerId)
+		if (ids && ids.size < (limits.get(row.ownerId)?.topics ?? 0)) {
+			ids.add(row.id)
+		}
+	}
+	return selected
+}
+
+// The same UTC-day exclusions as scansToday, grouped across the page's new owners.
+export async function loadRemainingScansForOwners(ownerIds: string[]): Promise<Map<string, number>> {
+	if (!ownerIds.length) {
+		return new Map()
+	}
+	const [limits, counts] = await Promise.all([
+		loadDailyOwnerLimits(ownerIds),
+		db
+			.select({ ownerId: scans.ownerId, used: count() })
+			.from(scans)
+			.where(
+				and(
+					inArray(scans.ownerId, ownerIds),
+					ne(scans.status, "failed"),
+					isNull(scans.stoppedAt),
+					gte(scans.startedAt, startOfUtcDay(new Date())),
+				),
+			)
+			.groupBy(scans.ownerId),
+	])
+	const usedByOwner = new Map(counts.map((row) => [row.ownerId, row.used]))
+	return new Map(
+		[...limits].map(([id, limit]) => [
+			id,
+			limit.isAdmin ? ADMIN_QUOTA : Math.max(0, limit.scans - (usedByOwner.get(id) ?? 0)),
+		]),
+	)
 }

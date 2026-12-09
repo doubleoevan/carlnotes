@@ -5,7 +5,7 @@ import { fetchScanNote } from "@carlnotes/client/topicClient"
 import { TEST_OWN_PROFILE_TOPICS } from "@carlnotes/contracts/activityTestFixtures"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
 import { fn, mocked } from "storybook/test"
-import { TOPIC_SUBSCRIBER_FIXTURES } from "../../../.storybook/fixtures/adminUsers"
+import { TOPIC_SUBSCRIBER_PAGE_FIXTURE } from "../../../.storybook/fixtures/adminUsers"
 import { OWNER_TOPIC_FIXTURES, SCAN_NOTE_FIXTURE } from "../../../.storybook/fixtures/topics"
 import { toTableBodyDecorator } from "../../../.storybook/tableDecorators"
 import { OwnerTopicsTable, TopicsSubtableRow } from "./OwnerTopicsTable"
@@ -26,7 +26,7 @@ const meta = {
 	// loads its subscribers, from the mocked clients
 	beforeEach: () => {
 		mocked(fetchScanNote).mockResolvedValue(SCAN_NOTE_FIXTURE)
-		mocked(fetchAdminTopicSubscribers).mockResolvedValue(TOPIC_SUBSCRIBER_FIXTURES)
+		mocked(fetchAdminTopicSubscribers).mockResolvedValue(TOPIC_SUBSCRIBER_PAGE_FIXTURE)
 	},
 } satisfies Meta<typeof OwnerTopicsTable>
 

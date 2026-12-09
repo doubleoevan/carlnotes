@@ -119,6 +119,7 @@ export function PrivateChatPanel({
 			{/* chat turns */}
 			<ChatMessageList
 				data={topicChat.chatTurns}
+				onLoadEarlier={topicChat.loadEarlierChatTurns}
 				listRef={listRef}
 				keyExtractor={(chatTurn) => chatTurn.spokenAnswerKey}
 				emptyText={toEmptyText({ page, chatName, isBudgetExhausted: topicChat.isBudgetExhausted })}

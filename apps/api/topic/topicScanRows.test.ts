@@ -9,7 +9,7 @@ afterEach(() => {
 })
 
 // a topic whose every scan was stopped still reads the month's cost from its newest stopped scan's row
-test("the newest page of an empty history reads every scan instead", async () => {
+test("the newest page of an empty history reads only the newest stopped scan instead", async () => {
 	const sentQueries = stubConnectionPool(() => [])
 	const { scanRowsRead } = startTopicScanRowsRead({
 		topic: { id: "topic-1", visibility: "public" },
@@ -19,7 +19,8 @@ test("the newest page of an empty history reads every scan instead", async () =>
 	})
 	expect(await scanRowsRead).toEqual([])
 
-	// the page's read, then the read of every scan with no limit
+	// the page's read, then one row for the metadata
 	const scanReads = sentQueries.filter(({ text }) => text.startsWith("select") && text.includes('from "scans"'))
-	expect(scanReads.map(({ text }) => / limit \$\d+/.test(text))).toEqual([true, false])
+	expect(scanReads.map(({ text }) => / limit \$\d+/.test(text))).toEqual([true, true])
+	expect(scanReads[1]?.values.at(-1)).toBe(1)
 })

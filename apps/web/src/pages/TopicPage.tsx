@@ -193,9 +193,9 @@ export function TopicPage() {
 		toast(isSubscribing ? `Following ${topic.name}.${disclaimer}` : `Unfollowed ${topic.name}.`)
 	}
 
-	// send the rank dialog's moves one at a time, then reload both feeds once
+	// Reload both feeds once after the last move succeeds.
 	const handleRankTopic = async (featuredOrderMoves: FeaturedOrderMove[]): Promise<void> => {
-		await runThenReload(() => sendFeaturedOrderMoves(featuredOrderMoves, sendTopicHomeOrder))
+		await runThenReload(() => sendFeaturedOrderMoves(featuredOrderMoves, sendTopicHomeOrder, "topics"))
 		await reloadHomePage()
 	}
 

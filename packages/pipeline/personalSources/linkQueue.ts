@@ -3,7 +3,7 @@
 import { PERSONAL_SOURCE_SCORE_BONUS, type PersonalSourceScoreBonus } from "@carlnotes/contracts/sourceScoring"
 import {
 	claimPersonalSourcesLinks,
-	considerPersonalSourcesLink,
+	considerPersonalSourcesLinks,
 	loadClaimedPersonalSourcesLinks,
 } from "@carlnotes/db/personalSourcesLinkQueue"
 import { considerCommentLinks, loadWaitingCommentLinkUrls } from "@carlnotes/db/sharedComments"
@@ -53,11 +53,13 @@ export async function ingestSharedCommentLinks(topicId: string, foundUrls: Set<s
 }
 
 /**
- * Marks a reviewed link as considered in both queues that hold one: a sender's Personal sources, and the Topic's
- * shared Comments.
+ * Marks the reviewed URLs as considered in Personal sources and shared Comments.
  */
-export async function considerReviewLink(options: Parameters<typeof considerPersonalSourcesLink>[0]): Promise<void> {
-	await Promise.all([considerPersonalSourcesLink(options), considerCommentLinks(options.topicId, [options.url])])
+export async function considerReviewLinks(options: Parameters<typeof considerPersonalSourcesLinks>[0]): Promise<void> {
+	if (!options.urls.length) {
+		return
+	}
+	await Promise.all([considerPersonalSourcesLinks(options), considerCommentLinks(options.topicId, options.urls)])
 }
 
 /**

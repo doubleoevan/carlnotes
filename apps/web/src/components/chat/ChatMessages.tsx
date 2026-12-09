@@ -1,6 +1,7 @@
 // the private chat's scrollable chat message list, virtualized past a long conversation
 import { CHAT_HISTORY_TURNS, toUncompactedChatTurnStart } from "@carlnotes/contracts/chatTurns"
 import type { VoiceChatPage } from "@carlnotes/contracts/payloads"
+import { FIRST_ITEM_INDEX_START } from "@carlnotes/core/hooks/useChatMessagePages"
 import { useNow } from "@carlnotes/core/hooks/useNow"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { useEffect, useRef } from "react"
@@ -17,6 +18,8 @@ const VIRTUALIZE_FROM_CHAT_TURNS = 30
  */
 export function ChatMessages({
 	chatTurns,
+	firstChatTurnIndex = 0,
+	onLoadEarlier,
 	isStreaming,
 	chatName,
 	isBudgetExhausted,
@@ -27,6 +30,8 @@ export function ChatMessages({
 	openingLine,
 }: {
 	chatTurns: ChatTurn[]
+	firstChatTurnIndex?: number
+	onLoadEarlier?: () => void
 	isStreaming: boolean
 	// whether the panel expands to fill the screen
 	isEnlarged: boolean
@@ -72,7 +77,7 @@ export function ChatMessages({
 
 	// jump back to the newest chat turn, instantly instead of smooth scroll, when the user clicks the scroll to latest button
 	function scrollToLatest(): void {
-		virtuosoRef.current?.scrollToIndex({ index: chatTurns.length - 1, align: "end" })
+		virtuosoRef.current?.scrollToIndex({ index: "LAST", align: "end" })
 		bottomRef.current?.scrollIntoView({ behavior: "auto", block: "end" })
 	}
 
@@ -81,7 +86,9 @@ export function ChatMessages({
 	const uncompactedChatTurnStart = historyStart + toUncompactedChatTurnStart(chatTurns.slice(-CHAT_HISTORY_TURNS))
 
 	// past a long conversation window, the chat message list virtualizes
-	if (chatTurns.length >= VIRTUALIZE_FROM_CHAT_TURNS) {
+	// Keep the scroll container after the last prepend, even if some turns could not be displayed.
+	const hasPrependedTurns = firstChatTurnIndex > 0 && firstChatTurnIndex < FIRST_ITEM_INDEX_START
+	if (chatTurns.length >= VIRTUALIZE_FROM_CHAT_TURNS || onLoadEarlier || hasPrependedTurns) {
 		return (
 			// the virtualizer has no natural height of its own
 			<div className={cn("relative min-h-0", isEnlarged ? "flex-1" : "h-[38dvh] grow sm:h-[55dvh]")}>
@@ -89,7 +96,10 @@ export function ChatMessages({
 					className="overscroll-contain"
 					ref={virtuosoRef}
 					data={chatTurns}
-					initialTopMostItemIndex={chatTurns.length - 1}
+					computeItemKey={(_, chatTurn) => chatTurn.spokenAnswerKey}
+					firstItemIndex={firstChatTurnIndex}
+					initialTopMostItemIndex={{ index: "LAST", align: "end" }}
+					startReached={onLoadEarlier}
 					followOutput="auto"
 					atBottomStateChange={setIsAtBottom}
 					atBottomThreshold={atBottomThreshold}
@@ -97,9 +107,9 @@ export function ChatMessages({
 						<div className="px-3 py-2">
 							<ChatTurnBlock
 								chatTurn={chatTurn}
-								index={index}
+								index={index - firstChatTurnIndex}
 								uncompactedChatTurnStart={uncompactedChatTurnStart}
-								isLast={index === chatTurns.length - 1}
+								isLast={index === firstChatTurnIndex + chatTurns.length - 1}
 								isStreaming={isStreaming}
 								now={now}
 								author={author}
@@ -125,8 +135,7 @@ export function ChatMessages({
 				)}
 				{chatTurns.map((chatTurn, index) => (
 					<ChatTurnBlock
-						// biome-ignore lint/suspicious/noArrayIndexKey: chat turns are append-only and never reordered
-						key={index}
+						key={chatTurn.spokenAnswerKey}
 						chatTurn={chatTurn}
 						index={index}
 						author={author}

@@ -20,18 +20,20 @@ import {
 } from "@carlnotes/db/schema/inspections"
 import { topics } from "@carlnotes/db/schema/topics"
 import { gatedTopicColumns, toTopicViewFilter } from "@carlnotes/db/topicPermissions"
-import { and, desc, eq, exists, gte, isNull, lt, min, or, sql } from "drizzle-orm"
+import { and, count, desc, eq, exists, gte, isNull, lt, min, notExists, or, sql } from "drizzle-orm"
+import { alias } from "drizzle-orm/pg-core"
 import { loadAdminPrivateInspectionNames } from "./inspection/inspectionTopicNames"
 
 // how many UTC weeks the section shows, the current week among them
 const INSPECTION_WEEK_COUNT = 12
 
 // an Inspection's start and cost in dollars, which the database returns as text
-type InspectionCostRow = { inspectionKind: InspectionKind; startedAt: Date; cost: string }
+type InspectionCostRow = { inspectionKind: InspectionKind; startedAt: Date; cost: string; rowCount?: number }
 
 // an Inspection Finding's first reported event and its current status
 type ReportedFindingRow = {
 	inspectionKind: InspectionKind
+	rowCount?: number
 	firstReportedAt: Date | null
 	status: InspectionFindingStatus
 	issueDismissalReason: InspectionDismissalReason | null
@@ -68,8 +70,7 @@ type ToWeekTallyOptions = { tallies: InspectionWeekTallies; inspectionKind: Insp
  * still count, because no read joins the Topic.
  */
 export async function loadAdminInspectionWeeks(now: Date = new Date()): Promise<AdminInspectionWeekRow[]> {
-	// ponytail: the reads return a row for each Inspection and finding of the 12 weeks, and the finding read groups every
-	// reported event. group by week in sql once these tables reach the hundred thousands
+	// Group in UTC before transferring totals to the console.
 	const oldestWeekStart = new Date(toWeekStarts(now).at(-1) ?? toUtcWeekStart(now))
 	const [inspectionCostRows, reportedFindingRows] = await Promise.all([
 		loadInspectionCostRows(oldestWeekStart),
@@ -111,10 +112,10 @@ function toEmptyTallies(now: Date): InspectionWeekTallies {
 // the Inspections started each week with their cost
 function countCosts(tallies: InspectionWeekTallies, { inspectionCostRows }: CountedRows): void {
 	// each Inspection in the week it started
-	for (const { inspectionKind, startedAt, cost } of inspectionCostRows) {
+	for (const { inspectionKind, startedAt, cost, rowCount = 1 } of inspectionCostRows) {
 		const tally = toWeekTally({ tallies, inspectionKind, countedAt: startedAt })
 		if (tally) {
-			tally.inspectionCount += 1
+			tally.inspectionCount += rowCount
 			tally.costDollars += Number(cost)
 		}
 	}
@@ -124,13 +125,13 @@ function countCosts(tallies: InspectionWeekTallies, { inspectionCostRows }: Coun
 // fixed
 function countFindings(tallies: InspectionWeekTallies, { reportedFindingRows }: CountedRows): void {
 	// each finding in the week it was first reported, and the part of it each share counts
-	for (const { inspectionKind, firstReportedAt, status, issueDismissalReason } of reportedFindingRows) {
+	for (const { inspectionKind, firstReportedAt, status, issueDismissalReason, rowCount = 1 } of reportedFindingRows) {
 		const tally = toWeekTally({ tallies, inspectionKind, countedAt: firstReportedAt })
 		if (tally) {
 			// the finding, a false positive, and a confirmed fix
-			tally.reportedFindingCount += 1
-			tally.falsePositiveCount += status === "dismissed" && issueDismissalReason === "falsePositive" ? 1 : 0
-			tally.confirmedFixedCount += status === "fixed" ? 1 : 0
+			tally.reportedFindingCount += rowCount
+			tally.falsePositiveCount += status === "dismissed" && issueDismissalReason === "falsePositive" ? rowCount : 0
+			tally.confirmedFixedCount += status === "fixed" ? rowCount : 0
 		}
 	}
 }
@@ -259,30 +260,64 @@ export async function loadAdminInspections(
 
 // every Inspection started in the weeks shown, whatever its status
 function loadInspectionCostRows(oldestWeekStart: Date): Promise<InspectionCostRow[]> {
-	return db
-		.select({ inspectionKind: inspections.inspectionKind, startedAt: inspections.startedAt, cost: inspections.cost })
-		.from(inspections)
-		.where(gte(inspections.startedAt, oldestWeekStart))
-}
-
-// each Inspection Finding first reported in the weeks shown, by its first reported event, with its current status
-function loadReportedFindingRows(oldestWeekStart: Date): Promise<ReportedFindingRow[]> {
-	const firstReportedAt = min(inspectionFindingEvents.createdAt)
-
-	// the reported events grouped by their finding, with the kind of the Inspection that first reported it
+	// A team can have many inspections in a week.
+	const week = sql<Date>`date_trunc('week',${inspections.startedAt},'UTC')`.mapWith(inspections.startedAt)
 	return db
 		.select({
 			inspectionKind: inspections.inspectionKind,
-			firstReportedAt,
-			status: inspectionFindings.status,
-			issueDismissalReason: inspectionFindings.issueDismissalReason,
+			startedAt: week,
+			cost: sql<string>`sum(${inspections.cost})`,
+			rowCount: count(),
+		})
+		.from(inspections)
+		.where(gte(inspections.startedAt, oldestWeekStart))
+		.groupBy(inspections.inspectionKind, week)
+}
+
+function loadReportedFindingRows(oldestWeekStart: Date): Promise<ReportedFindingRow[]> {
+	// Group only recent events. An older report excludes the finding even if it was reported again.
+	const previous = alias(inspectionFindingEvents, "previous_report")
+	const recent = db
+		.select({
+			findingId: inspectionFindingEvents.inspectionFindingId,
+			firstReportedAt: min(inspectionFindingEvents.createdAt).as("first_reported_at"),
 		})
 		.from(inspectionFindingEvents)
-		.innerJoin(inspectionFindings, eq(inspectionFindings.id, inspectionFindingEvents.inspectionFindingId))
+		.where(
+			and(
+				eq(inspectionFindingEvents.kind, "reported"),
+				gte(inspectionFindingEvents.createdAt, oldestWeekStart),
+				notExists(
+					db
+						.select({ id: previous.id })
+						.from(previous)
+						.where(
+							and(
+								eq(previous.inspectionFindingId, inspectionFindingEvents.inspectionFindingId),
+								eq(previous.kind, "reported"),
+								lt(previous.createdAt, oldestWeekStart),
+							),
+						),
+				),
+			),
+		)
+		.groupBy(inspectionFindingEvents.inspectionFindingId)
+		.as("recent_reports")
+
+	// Keep a finding in the week of its first report while reading its current status.
+	const week = sql<Date>`date_trunc('week',${recent.firstReportedAt},'UTC')`.mapWith(inspectionFindingEvents.createdAt)
+	return db
+		.select({
+			inspectionKind: inspections.inspectionKind,
+			firstReportedAt: week,
+			status: inspectionFindings.status,
+			issueDismissalReason: inspectionFindings.issueDismissalReason,
+			rowCount: count(),
+		})
+		.from(recent)
+		.innerJoin(inspectionFindings, eq(inspectionFindings.id, recent.findingId))
 		.innerJoin(inspections, eq(inspections.id, inspectionFindings.firstInspectionId))
-		.where(eq(inspectionFindingEvents.kind, "reported"))
-		.groupBy(inspectionFindings.id, inspections.inspectionKind)
-		.having(gte(firstReportedAt, oldestWeekStart))
+		.groupBy(inspections.inspectionKind, week, inspectionFindings.status, inspectionFindings.issueDismissalReason)
 }
 
 // the ISO dates of the Mondays that start the weeks shown, the current week first

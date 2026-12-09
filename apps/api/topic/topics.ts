@@ -17,7 +17,7 @@ import type { ScanFinding } from "../jsonLd"
 import { loadTopicPodcast } from "../podcast/helpers"
 import { loadPublishedAndNewestPodcastEpisodeRows } from "../podcast/podcastEpisodeRows"
 import { loadPageCommentThread } from "../social/pageCommentThread"
-import { loadTopicPostCards } from "../topicPost/topicPosts"
+import { loadTopicPagePosts } from "../topicPost/topicPosts"
 import {
 	loadTopicAccessAndFindings,
 	loadTopicWithOwner,
@@ -48,6 +48,7 @@ type LoadTopicPageOptions = {
 	isRelatedTopicsSeparate?: boolean
 	isHeadRead?: boolean
 	isNewestScans?: boolean
+	topicPostsPage?: number
 }
 
 // what a topic page's head reads, from the rows that the page loads: the topic with its owner, its ready Sources, its
@@ -74,7 +75,7 @@ type TopicPageWithHeadRows = { topicPage: TopicResponse; topicHeadRows: TopicPag
 export async function loadTopicPage(
 	userId: string | null,
 	topicId: string,
-	loadTopicPageOptions: LoadTopicPageOptions = {},
+	loadTopicPageOptions: LoadTopicPageOptions = { isNewestScans: true },
 ): Promise<TopicResponse | null> {
 	return (await loadTopicPageWithHeadRows(userId, topicId, loadTopicPageOptions))?.topicPage ?? null
 }
@@ -90,6 +91,7 @@ export async function loadTopicPageWithHeadRows(
 		isRelatedTopicsSeparate = false,
 		isHeadRead = false,
 		isNewestScans = false,
+		topicPostsPage,
 	}: LoadTopicPageOptions = {},
 ): Promise<TopicPageWithHeadRows | null> {
 	// load the topic behind the visibility gate. a hidden topic looks identical to a missing one
@@ -111,6 +113,8 @@ export async function loadTopicPageWithHeadRows(
 
 	// the page's independent reads run together
 	const isTopicOwner = topic.ownerId === userId
+	// Paged clients read every pending invite before mounting the editor.
+	const areInvitesDeferred = shouldDeferInvites(isTopicOwner, topicPostsPage)
 	const [
 		// the user's access with the findings and the topic's own reactions, then the sources, the attachments, and the scans
 		{ isAdmin, topicFindings, reactions },
@@ -153,7 +157,7 @@ export async function loadTopicPageWithHeadRows(
 			userId ? loadDirectSubscription(userId, topic.id) : null,
 			// the owner-only extras: the invite list, the manual scan quota, and whether their spend is past the manual
 			// scans cutoff or used up
-			toInviteAndScanFields(userId, topic, isTopicOwner),
+			toInviteAndScanFields(userId, topic, isTopicOwner, areInvitesDeferred),
 			// the topic with its owner's username, avatar and profile page id, from the gate's read
 			loadTopicWithOwner(topic.id),
 			// the team fields, read once: the badge, the user's membership, and the byline credit all follow from them
@@ -173,7 +177,7 @@ export async function loadTopicPageWithHeadRows(
 			// the image row for its origin and whether the user reported it
 			userId ? loadTopicImageForUser(topic.id, userId) : null,
 			// the topic's published Topic Posts and the user's own drafts, none for a poll reload
-			isPoll ? undefined : loadTopicPostCards(userId, topic.id),
+			isPoll ? undefined : loadTopicPagePosts(userId, topic.id, topicPostsPage),
 			// the editor's regenerations this month, read for an editor alone
 			loadImageRegenerationQuotaForEditor(userId, topic),
 			// the user's unseen chat room mentions, for the count badge on the page's title
@@ -266,6 +270,7 @@ export async function loadTopicPageWithHeadRows(
 		imagePrompt: canEdit ? (topicImageForUser?.topicImage?.imagePrompt ?? null) : null,
 		findings: topicFindings,
 		invites: inviteRows,
+		areInvitesDeferred,
 		manualScansRemaining,
 		manualScanLimit,
 		isManualScanPaused,
@@ -277,7 +282,8 @@ export async function loadTopicPageWithHeadRows(
 		reactions,
 		commentThread,
 		// whoever may edit the topic may publish a Topic Post on it
-		topicPosts: topicPostCards && { topicPosts: topicPostCards, canPublish: canEdit },
+		topicPosts: topicPostCards && { topicPosts: topicPostCards.topicPosts, canPublish: canEdit },
+		topicPostsPage: topicPostCards?.position,
 		...inspectionTopicPageFields,
 	}
 
@@ -318,7 +324,7 @@ function startTopicFindingsAndPodcastReads({
 	// ponytail: every published podcast episode is a target, not just the ones with a ready film, because the films are
 	// read later. narrow the targets if a topic's podcast episodes reach the hundreds
 	const publishedAndNewestPodcastEpisodeRows = isPodcastEpisodeRecordingConfigured()
-		? loadPublishedAndNewestPodcastEpisodeRows(topic, userId)
+		? Promise.resolve(pageScanIds).then((scanIds) => loadPublishedAndNewestPodcastEpisodeRows(topic, userId, scanIds))
 		: undefined
 	const podcastEpisodeReactionTargets = publishedAndNewestPodcastEpisodeRows?.then(
 		({ publishedPodcastEpisodeRows }) =>
@@ -412,4 +418,8 @@ async function loadTopicAttachmentRows(
 		})
 		.from(attachments)
 		.where(eq(attachments.topicId, topicId))
+}
+
+function shouldDeferInvites(isTopicOwner: boolean, topicPostsPage?: number): boolean {
+	return isTopicOwner && topicPostsPage !== undefined
 }

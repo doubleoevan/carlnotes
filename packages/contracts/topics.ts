@@ -226,6 +226,7 @@ export const topicResponse = topicDetails.extend({
 	canRateTopicMemories: z.boolean().optional(),
 	// the topic's pending invites, both the addresses it named and the links it created. empty for anyone but the owner
 	invites: z.array(invite),
+	areInvitesDeferred: z.boolean().optional(),
 	// number of manual scans left today. null for topics the user does not own
 	manualScansRemaining: z.number().nullable(),
 	// the plan's daily scan limit, which the scan button's tooltip pairs with what is left
@@ -356,6 +357,8 @@ export const topicFeedResponse = z.object({
 	sections: z.array(
 		z.object({
 			key: displayEnum(topicSectionKeys),
+			position: cardsPagePosition.optional(),
+			allTags: z.array(z.string()).optional(),
 			topics: z.array(topicFeed),
 		}),
 	),
@@ -367,6 +370,9 @@ export const topicFeedResponse = z.object({
 	dailyTopicLimit: z.number(),
 	dailyTopicsRemaining: z.number(),
 })
+
+export const TOPICS_PER_PAGE = 5
+export type TopicFeedPageIndexes = { yours: number; subscribed: number }
 
 export type TopicFeedResponse = z.infer<typeof topicFeedResponse>
 

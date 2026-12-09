@@ -22,7 +22,11 @@ const CANDIDATE_TOPIC_POST_LIMIT = 100
  * another position inserts it there and pushes the rest down, and a position past the end appends. Only a published
  * post of a public shown topic can be featured on the home page.
  */
-async function setTopicPostHomeOrder(topicPostId: string, position: number): Promise<HomeOrderResult> {
+export async function setTopicPostHomeOrder(
+	topicPostId: string,
+	position: number,
+	shouldDeferCacheClear = false,
+): Promise<HomeOrderResult> {
 	// the Topic Post, with whether it is published
 	const [topicPost] = await db
 		.select({ publishedAt: topicPosts.publishedAt, topicId: topicPosts.topicId })
@@ -46,7 +50,9 @@ async function setTopicPostHomeOrder(topicPostId: string, position: number): Pro
 	await db.transaction(async (transaction) => {
 		await setHomeOrder({ table: topicPosts, id: topicPostId, position, transaction })
 	})
-	await clearHomeCaches()
+	if (!shouldDeferCacheClear) {
+		await clearHomeCaches()
+	}
 	return "ranked"
 }
 

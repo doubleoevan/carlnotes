@@ -109,9 +109,14 @@ function toFakeRedisClient(storedValueByKey: Map<string, string>): RedisConnecti
 	return fakeRedisClient as unknown as RedisConnectionClient
 }
 
-// count one hit on a key and return the count with the window's time left
-function incrementKey(storedValueByKey: Map<string, string>, key: string, rateLimitWindowMs: number): [number, number] {
-	const count = Number(storedValueByKey.get(key) ?? "0") + 1
+// count the hits on a key and return the count with the window's time left
+function incrementKey(
+	storedValueByKey: Map<string, string>,
+	key: string,
+	rateLimitWindowMs: number,
+	hits: number,
+): [number, number] {
+	const count = Number(storedValueByKey.get(key) ?? "0") + hits
 	storedValueByKey.set(key, String(count))
 	return [count, rateLimitWindowMs]
 }
@@ -147,5 +152,5 @@ function runFakeRateLimitScript(
 	if (!script.includes("INCR")) {
 		return decrementKey(storedValueByKey, key)
 	}
-	return incrementKey(storedValueByKey, key, Number(rateLimitWindowMs))
+	return incrementKey(storedValueByKey, key, Number(rateLimitWindowMs), Number(commandArguments[4] ?? 1))
 }

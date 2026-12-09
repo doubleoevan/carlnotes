@@ -45,6 +45,9 @@ function stubPagedSweep(scheduledTopicCount: number, overQuotaOwnerIds: string[]
 		return { dailyTopicIdsByOwner: new Map(), dailyTopicOnWeeklyScanIds: new Set(), budgetExhaustedOwnerIds: new Set() }
 	})
 	spyOn(scheduledTopicLimits, "loadDailySpendCutoffOwnerIds").mockResolvedValue(new Set())
+	spyOn(quotas, "loadRemainingScansForOwners").mockImplementation(
+		async (ownerIds) => new Map(ownerIds.map((id) => [id, overQuotaOwnerIds.includes(id) ? 0 : 1000])),
+	)
 	spyOn(quotas, "scansRemainingToday").mockImplementation(async (ownerId) =>
 		overQuotaOwnerIds.includes(ownerId) ? 0 : 1000,
 	)

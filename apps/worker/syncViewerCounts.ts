@@ -17,11 +17,13 @@ import {
 	restoreViewerCounters,
 	type SavedViewerCounter,
 	takeChangedViewerCountRefs,
+	VIEWER_COUNT_BATCH_SIZE,
 	type ViewerCountKind,
 	type ViewerCountRef,
 } from "@carlnotes/db/viewerCounts"
+import { runWithConcurrency } from "@carlnotes/server/concurrency"
 import { reportError } from "@carlnotes/server/monitoring"
-import { eq, sql } from "drizzle-orm"
+import { gt, inArray, sql } from "drizzle-orm"
 import { saveDailyCounts } from "./saveDailyCounts"
 import { loadViewerCountSeeds } from "./viewerCountSeeds"
 
@@ -32,7 +34,7 @@ const SAVE_BATCH_SIZE = 100
 const VIEWER_COUNT_SYNC_JOB = "viewer-count-sync"
 
 // one ref's estimate and counter, read from Redis
-type ViewerEstimateAndCounter = { viewerCountRef: ViewerCountRef; estimate: number; counter: Uint8Array }
+type ViewerEstimateAndCounter = { viewerCountRef: ViewerCountRef; viewerEstimate: number; counter: Uint8Array }
 
 /**
  * Copies every changed count into Postgres under the sync's lease, restoring the saved counters first after a Redis
@@ -65,28 +67,39 @@ export async function copyViewerCounts(): Promise<void> {
 		return
 	}
 
-	// take the changed refs and read each one's estimate and counter
-	const changedViewerCountRefs = await takeChangedViewerCountRefs()
-	if (!changedViewerCountRefs || changedViewerCountRefs.length === 0) {
-		return
-	}
-	const viewerEstimatesAndCounters = await Promise.all(changedViewerCountRefs.map(readViewerEstimateAndCounter))
-
-	// save what was read, and list a ref as changed again if its read failed, or every ref if the save failed
-	try {
-		const completeReads = viewerEstimatesAndCounters.filter(
-			(viewerEstimateAndCounter) => viewerEstimateAndCounter !== null,
-		)
-		await saveViewerCounts(completeReads)
-		const failedReadRefs = changedViewerCountRefs.filter((_, i) => viewerEstimatesAndCounters[i] === null)
-		if (failedReadRefs.length > 0) {
-			await markViewerCountRefsChanged(failedReadRefs)
+	// Leave untaken refs in Redis and stop on a failed batch to avoid retrying it in a loop.
+	while (true) {
+		const changedViewerCountRefs = await takeChangedViewerCountRefs()
+		if (!changedViewerCountRefs || changedViewerCountRefs.length === 0) {
+			return
 		}
-	} catch (error) {
-		// report the failed save and list every ref as changed again
-		console.error("could not save the viewer counts", error)
-		reportError(error, "database", { changedCount: String(changedViewerCountRefs.length) })
-		await markViewerCountRefsChanged(changedViewerCountRefs)
+
+		// save what was read, and list a ref as changed again if its read failed, or every ref if the save failed
+		try {
+			const viewerEstimatesAndCounters = await runWithConcurrency(
+				changedViewerCountRefs,
+				32,
+				readViewerEstimateAndCounter,
+			)
+			const completeReads = viewerEstimatesAndCounters.filter(
+				(viewerEstimateAndCounter) => viewerEstimateAndCounter !== null,
+			)
+			await saveViewerCounts(completeReads)
+			const failedReadRefs = changedViewerCountRefs.filter((_, i) => viewerEstimatesAndCounters[i] === null)
+			if (failedReadRefs.length > 0) {
+				await markViewerCountRefsChanged(failedReadRefs)
+				return
+			}
+		} catch (error) {
+			// report the failed save and list every ref as changed again
+			console.error("could not save the viewer counts", error)
+			reportError(error, "database", { changedCount: String(changedViewerCountRefs.length) })
+			await markViewerCountRefsChanged(changedViewerCountRefs)
+			return
+		}
+		if (changedViewerCountRefs.length < VIEWER_COUNT_BATCH_SIZE) {
+			return
+		}
 	}
 }
 
@@ -94,8 +107,7 @@ export async function copyViewerCounts(): Promise<void> {
 // rebuild finished
 async function rebuildViewerCounters(): Promise<boolean> {
 	try {
-		const [savedCounters, viewerCountSeeds] = await Promise.all([loadSavedCounters(), loadViewerCountSeeds()])
-		return await restoreViewerCounters({ savedCounters, viewerCountSeeds })
+		return await restoreViewerCounters({ savedCounters: loadSavedCounters(), viewerCountSeeds: loadViewerCountSeeds() })
 	} catch (error) {
 		// report the failed rebuild
 		console.error("could not rebuild the viewer counters", error)
@@ -105,21 +117,30 @@ async function rebuildViewerCounters(): Promise<boolean> {
 }
 
 // every saved counter with the ref it counts
-async function loadSavedCounters(): Promise<SavedViewerCounter[]> {
-	const counterRows = await db
-		.select({
-			topicId: viewerCounters.topicId,
-			podcastEpisodeId: viewerCounters.podcastEpisodeId,
-			profileUserId: viewerCounters.profileUserId,
-			teamId: viewerCounters.teamId,
-			topicPostId: viewerCounters.topicPostId,
-			counter: viewerCounters.counter,
-		})
-		.from(viewerCounters)
-	return counterRows.map((counterRow) => ({
-		viewerCountRef: toSavedViewerCountRef(counterRow),
-		counter: counterRow.counter,
-	}))
+async function* loadSavedCounters(): AsyncGenerator<SavedViewerCounter> {
+	let after: string | undefined
+	do {
+		// Include the row id last for the next page.
+
+		const counterRows = await db
+			.select({
+				topicId: viewerCounters.topicId,
+				podcastEpisodeId: viewerCounters.podcastEpisodeId,
+				profileUserId: viewerCounters.profileUserId,
+				teamId: viewerCounters.teamId,
+				topicPostId: viewerCounters.topicPostId,
+				counter: viewerCounters.counter,
+				id: viewerCounters.id,
+			})
+			.from(viewerCounters)
+			.where(after ? gt(viewerCounters.id, after) : undefined)
+			.orderBy(viewerCounters.id)
+			.limit(SAVE_BATCH_SIZE)
+		for (const row of counterRows) {
+			yield { viewerCountRef: toSavedViewerCountRef(row), counter: row.counter }
+		}
+		after = counterRows.length === SAVE_BATCH_SIZE ? counterRows.at(-1)?.id : undefined
+	} while (after)
 }
 
 // the reference columns of a saved counter's row
@@ -142,8 +163,11 @@ function toSavedViewerCountRef(counterRow: SavedCounterRefColumns): ViewerCountR
 
 // one ref's estimate and counter, or null if Redis fails to read the estimate or the counter
 async function readViewerEstimateAndCounter(viewerCountRef: ViewerCountRef): Promise<ViewerEstimateAndCounter | null> {
-	const [estimate, counter] = await Promise.all([readViewerEstimate(viewerCountRef), readViewerCounter(viewerCountRef)])
-	return estimate !== null && counter !== null ? { viewerCountRef, estimate, counter } : null
+	const [viewerEstimate, counter] = await Promise.all([
+		readViewerEstimate(viewerCountRef),
+		readViewerCounter(viewerCountRef),
+	])
+	return viewerEstimate !== null && counter !== null ? { viewerCountRef, viewerEstimate, counter } : null
 }
 
 // raise each count column and save each counter a batch of refs at a time, in id order. a count and its counter are
@@ -156,33 +180,32 @@ async function saveViewerCounts(viewerEstimatesAndCounters: ViewerEstimateAndCou
 		// one short transaction per batch
 		const readBatch = idOrderedReads.slice(start, start + SAVE_BATCH_SIZE)
 		await db.transaction(async (transaction) => {
-			for (const viewerEstimateAndCounter of readBatch) {
-				await saveViewerCount(transaction, viewerEstimateAndCounter)
+			for (const [kind, reads] of Map.groupBy(readBatch, (read) => read.viewerCountRef.kind)) {
+				await saveViewerCountBatch(transaction, kind, reads)
 			}
 		})
 	}
 }
 
-// raise the ref's count column to the estimate, never lowering it, then save the counter the estimate came from
-async function saveViewerCount(
+// Save only counters whose parent survived until the update.
+async function saveViewerCountBatch(
 	transaction: DbTransaction,
-	{ viewerCountRef, estimate, counter }: ViewerEstimateAndCounter,
+	kind: ViewerCountKind,
+	reads: ViewerEstimateAndCounter[],
 ): Promise<void> {
-	// a ref deleted since its view has no row to raise, so its counter is not saved
-	const raisedRows = await raiseViewerCount(transaction, viewerCountRef, estimate)
-	if (raisedRows.length === 0) {
+	const raised = await raiseViewerCounts(transaction, kind, reads)
+	const survivingIds = new Set(raised.map((row) => row.id))
+	const key = COUNTER_REF_COLUMN_KEYS[kind]
+	const counters = reads
+		.filter((read) => survivingIds.has(read.viewerCountRef.id))
+		.map((read) => ({ [key]: read.viewerCountRef.id, counter: read.counter }))
+	if (!counters.length) {
 		return
 	}
-
-	// save the counter in the row that names the ref
-	const counterRefColumnKey = COUNTER_REF_COLUMN_KEYS[viewerCountRef.kind]
 	await transaction
 		.insert(viewerCounters)
-		.values({ [counterRefColumnKey]: viewerCountRef.id, counter })
-		.onConflictDoUpdate({
-			target: viewerCounters[counterRefColumnKey],
-			set: { counter, updatedAt: new Date() },
-		})
+		.values(counters)
+		.onConflictDoUpdate({ target: viewerCounters[key], set: { counter: sql`excluded.counter`, updatedAt: new Date() } })
 }
 
 // the saved counter's column that names each kind of ref
@@ -195,46 +218,50 @@ const COUNTER_REF_COLUMN_KEYS = {
 } as const satisfies Record<ViewerCountKind, string>
 
 // raise the ref's own count column to the estimate, and return the row it raised, if the ref still exists
-function raiseViewerCount(
+function raiseViewerCounts(
 	transaction: DbTransaction,
-	{ kind, id }: ViewerCountRef,
-	estimate: number,
+	kind: ViewerCountKind,
+	reads: ViewerEstimateAndCounter[],
 ): Promise<{ id: string }[]> {
+	// Use the per-row estimate while preserving the monotonic count on each parent table.
+	const ids = reads.map((read) => read.viewerCountRef.id)
+	const cases = reads.map((read) => sql`when ${read.viewerCountRef.id} then ${read.viewerEstimate}::integer`)
+	const viewerEstimate = sql`case "id" ${sql.join(cases, sql` `)} end`
 	switch (kind) {
 		// a topic's viewers
 		case "topic":
 			return transaction
 				.update(topics)
-				.set({ viewerCount: sql`greatest(${topics.viewerCount}, ${estimate})` })
-				.where(eq(topics.id, id))
+				.set({ viewerCount: sql`greatest(${topics.viewerCount}, ${viewerEstimate})` })
+				.where(inArray(topics.id, ids))
 				.returning({ id: topics.id })
 		// a podcast episode's listeners
 		case "podcastEpisode":
 			return transaction
 				.update(podcastEpisodes)
-				.set({ listenerCount: sql`greatest(${podcastEpisodes.listenerCount}, ${estimate})` })
-				.where(eq(podcastEpisodes.id, id))
+				.set({ listenerCount: sql`greatest(${podcastEpisodes.listenerCount}, ${viewerEstimate})` })
+				.where(inArray(podcastEpisodes.id, ids))
 				.returning({ id: podcastEpisodes.id })
 		// a profile's viewers, on its user's row
 		case "profile":
 			return transaction
 				.update(users)
-				.set({ profileViewerCount: sql`greatest(${users.profileViewerCount}, ${estimate})` })
-				.where(eq(users.id, id))
+				.set({ profileViewerCount: sql`greatest(${users.profileViewerCount}, ${viewerEstimate})` })
+				.where(inArray(users.id, ids))
 				.returning({ id: users.id })
 		// a team's viewers
 		case "team":
 			return transaction
 				.update(teams)
-				.set({ viewerCount: sql`greatest(${teams.viewerCount}, ${estimate})` })
-				.where(eq(teams.id, id))
+				.set({ viewerCount: sql`greatest(${teams.viewerCount}, ${viewerEstimate})` })
+				.where(inArray(teams.id, ids))
 				.returning({ id: teams.id })
 		// a Topic Post's viewers
 		case "topicPost":
 			return transaction
 				.update(topicPosts)
-				.set({ viewerCount: sql`greatest(${topicPosts.viewerCount}, ${estimate})` })
-				.where(eq(topicPosts.id, id))
+				.set({ viewerCount: sql`greatest(${topicPosts.viewerCount}, ${viewerEstimate})` })
+				.where(inArray(topicPosts.id, ids))
 				.returning({ id: topicPosts.id })
 	}
 }

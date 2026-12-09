@@ -9,7 +9,9 @@ import {
 	teamNameTakenResponse,
 	teamPageResponse,
 	teamsPageResponse,
+	teamTopicChanges,
 } from "./teams"
+import { featuredOrderBatch } from "./topicPayloads"
 
 // the Design Guild's leader, as a profile identity and a member row
 const LEADER = { userId: "user-ava", username: "ava", avatarSource: null, avatarVersion: null }
@@ -134,4 +136,13 @@ describe("the small team responses", () => {
 	test("the gate without the team's name is not a gate", () => {
 		expect(teamGateResponse.safeParse({ error: "not found" }).success).toBe(false)
 	})
+})
+
+test("batch payloads bound every Topic identifier", () => {
+	// Component-generated IDs fit both routes. A long ID fails before any write.
+	for (const id of ["topic-1", "x".repeat(65)]) {
+		const valid = id === "topic-1"
+		expect(teamTopicChanges.safeParse({ changes: [{ topicId: id, action: "add" }] }).success).toBe(valid)
+		expect(featuredOrderBatch.safeParse({ section: "topics", moves: [{ id, position: 1 }] }).success).toBe(valid)
+	}
 })

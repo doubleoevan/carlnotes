@@ -15,7 +15,7 @@ import { loadUsername } from "../usernames"
 import { FREE_USER_CHAT_REJECTION_ERRORS, loadFreeUserChatRejection } from "./chatTurnAuthorization"
 import { encryptChatText } from "./encryption"
 import { saveLinkPreviews } from "./linkPreviews"
-import { saveChatMentions } from "./mentions"
+import { CHAT_MENTION_EXCERPT_LENGTH, saveChatMentions } from "./mentions"
 import { loadChatRoom, toTopicFilter } from "./roomAccess"
 import { prepareChatRoomAttachments, storeChatRoomAttachment } from "./roomAttachments"
 import { loadModelRoomQuestionChars } from "./roomQuestion"
@@ -182,6 +182,10 @@ async function storeChatRoomMessage({
 			authorUsername,
 			replyToMessageId: replyToChatMessageId ?? undefined,
 			content: encryptChatText(content),
+			chatMentionExcerpt:
+				content.length > CHAT_MENTION_EXCERPT_LENGTH
+					? encryptChatText(content.slice(0, CHAT_MENTION_EXCERPT_LENGTH))
+					: undefined,
 			isSpoken,
 		})
 		.returning({ id: chatRoomMessages.id })

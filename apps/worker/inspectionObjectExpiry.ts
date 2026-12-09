@@ -3,15 +3,19 @@
 
 import { DAY_MS } from "@carlnotes/contracts/time"
 import { INSPECTION_CHECKPOINTS_KEY_PREFIX, INSPECTION_SNAPSHOTS_KEY_PREFIX } from "@carlnotes/db/inspectionObjectKeys"
-import { deleteListedStoredObjects, listStoredObjects } from "@carlnotes/db/store"
+import { readRedisJson, runWithRedis } from "@carlnotes/db/redis"
+import { deleteListedStoredObjects, listStoredObjectPage } from "@carlnotes/db/store"
 import { reportError } from "@carlnotes/server/monitoring"
 
 // how long a snapshot or a checkpoint object is kept after it was written
 const INSPECTION_OBJECT_LIFETIME_MS = 90 * DAY_MS
 
+// Keep advancing both prefixes on a single worker even during a Redis outage.
+const localCursorByPrefix = new Map<string, string>()
+
 /**
- * Deletes every snapshot and checkpoint object written more than 90 days before now, checking the lease's signal before
- * each prefix. A failed listing or delete is reported and passed over, and the next sweep lists that object again.
+ * Checks one page per prefix for objects written more than 90 days before now, checking the lease's signal before
+ * each prefix. A failed listing or delete is reported and passed over, and a later pass retries the object.
  * Returns how many objects were deleted.
  */
 export async function deleteExpiredInspectionObjects({
@@ -27,13 +31,26 @@ export async function deleteExpiredInspectionObjects({
 		try {
 			// the objects written before the cutoff, an object with no time among them never
 			const cutoffMs = now.getTime() - INSPECTION_OBJECT_LIFETIME_MS
-			const expiredKeys = (await listStoredObjects(keyPrefix))
+			const key = `inspection-expiry:${keyPrefix}`
+			const cursor = (await readRedisJson<string>(key)) ?? localCursorByPrefix.get(keyPrefix)
+			const page = await listStoredObjectPage(keyPrefix, cursor || undefined)
+			signal.throwIfAborted()
+			const expiredKeys = page.objects
 				.filter(({ lastModified }) => lastModified !== null && lastModified.getTime() < cutoffMs)
 				.map(({ key }) => key)
 
 			// the deletes, each failure reported
 			const failedKeys = await deleteListedStoredObjects(expiredKeys)
 			deletedCount += expiredKeys.length - failedKeys.length
+			// Finish the pass even if a delete failed. The next pass retries those keys.
+			signal.throwIfAborted()
+			localCursorByPrefix.set(keyPrefix, page.nextKey ?? "")
+			const saved = await runWithRedis("save inspection expiry cursor", (client) =>
+				client.set(key, JSON.stringify(page.nextKey ?? ""), "PX", 7 * DAY_MS),
+			)
+			if (!saved && (page.nextKey || cursor)) {
+				reportError(new Error("Could not save inspection cleanup progress"), "object-storage", { keyPrefix })
+			}
 			if (failedKeys.length > 0) {
 				reportError(new Error(`${failedKeys.length} expired inspection objects were not deleted`), "object-storage", {
 					keyPrefix,
@@ -41,6 +58,7 @@ export async function deleteExpiredInspectionObjects({
 				})
 			}
 		} catch (error) {
+			signal.throwIfAborted()
 			// a failed listing is reported and the next prefix goes on
 			reportError(error, "object-storage", { keyPrefix })
 		}

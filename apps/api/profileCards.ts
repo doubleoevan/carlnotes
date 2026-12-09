@@ -1,3 +1,4 @@
+import type { CardsPagePosition } from "@carlnotes/contracts/cardPages"
 // profiles and teams share the order of their topic, Topic Video, podcast episode, and Topic Post cards
 
 import type { PodcastEpisodeCard, TopicCard } from "@carlnotes/contracts/home"
@@ -17,7 +18,7 @@ import { and, asc, desc, eq, inArray, isNotNull, or, type SQL, sql } from "drizz
 import type { AnyPgColumn } from "drizzle-orm/pg-core"
 import { isReadyTopicVideoOfPodcastEpisode } from "./home/homeCardIds"
 import { loadPodcastEpisodeCards, toPodcastEpisodeCardList, toTopicCards } from "./home/topicCards"
-import { loadProfileOrderTopicPostRows, toTopicPostCards } from "./topicPost/topicPosts"
+import { loadProfileOrderTopicPostPage, toTopicPostCards } from "./topicPost/topicPosts"
 
 // how many published podcast episodes each section considers
 const PODCAST_EPISODE_CANDIDATE_LIMIT = 500
@@ -107,6 +108,7 @@ type TeamCards = {
 	podcastEpisodeCards: PodcastEpisodeCard[]
 	topicVideoCards: PodcastEpisodeCard[]
 	topicPostCards: TopicPostCard[]
+	topicPostCardsPage?: CardsPagePosition
 }
 
 /**
@@ -119,6 +121,7 @@ type TeamCards = {
 export async function loadTeamCards(
 	topicRows: (typeof topics.$inferSelect)[],
 	userId: string | null,
+	topicPostsPage?: number,
 ): Promise<TeamCards> {
 	if (topicRows.length === 0) {
 		return { topicCards: [], podcastEpisodeCards: [], topicVideoCards: [], topicPostCards: [] }
@@ -127,11 +130,11 @@ export async function loadTeamCards(
 	// the topics' cards in their profile order, the ids of their podcast episodes and Topic Videos, and their Topic Posts' cards
 	const profileOrderTopicRows = topicRows.toSorted(compareTeamTopicProfileOrder)
 	const topicIds = profileOrderTopicRows.map((topicRow) => topicRow.id)
-	const [topicCards, profilePodcastEpisodeIds, profileTopicVideoIds, topicPostCards] = await Promise.all([
+	const [topicCards, profilePodcastEpisodeIds, profileTopicVideoIds, posts] = await Promise.all([
 		toTopicCards(profileOrderTopicRows, userId),
 		loadProfilePodcastEpisodeIds(topicIds),
 		loadProfileTopicVideoIds(topicIds),
-		loadProfileOrderTopicPostRows(inArray(topicPosts.topicId, topicIds)).then(toTopicPostCards),
+		loadProfileOrderTopicPostPage(inArray(topicPosts.topicId, topicIds), topicPostsPage),
 	])
 
 	// one read of both sections' podcast episodes as cards, each podcast episode once
@@ -144,7 +147,8 @@ export async function loadTeamCards(
 		topicCards,
 		podcastEpisodeCards: toPodcastEpisodeCardList(podcastEpisodeCards, podcastEpisodeIds),
 		topicVideoCards: toPodcastEpisodeCardList(podcastEpisodeCards, topicVideoPodcastEpisodeIds),
-		topicPostCards,
+		topicPostCards: await toTopicPostCards(posts.rows),
+		topicPostCardsPage: posts.position,
 	}
 }
 
@@ -180,7 +184,11 @@ export function compareTeamTopicProfileOrder(
 }
 
 // the Topic Post cards of a profile, with how many of the first are featured
-type ProfileTopicPostCards = { profileTopicPosts: ProfileTopicPostCard[]; pinnedTopicPostCount: number }
+type ProfileTopicPostCards = {
+	profileTopicPosts: ProfileTopicPostCard[]
+	pinnedTopicPostCount: number
+	profileTopicPostsPage?: CardsPagePosition
+}
 
 /**
  * Loads the cards of every published Topic Post of a person: the featured ones in their order, then the rest newest
@@ -189,10 +197,15 @@ type ProfileTopicPostCards = { profileTopicPosts: ProfileTopicPostCard[]; pinned
 export async function loadProfileTopicPostCards(
 	authorUserId: string,
 	isAuthor: boolean,
+	topicPostsPage?: number,
 ): Promise<ProfileTopicPostCards> {
-	// ponytail: one read of every post of the person, which the page lists whole. page on the server past hundreds
-	const topicPostRows = await loadProfileOrderTopicPostRows(
+	const {
+		rows: topicPostRows,
+		position,
+		pinned,
+	} = await loadProfileOrderTopicPostPage(
 		and(eq(topicPosts.authorUserId, authorUserId), isAuthor ? undefined : eq(topics.visibility, "public")),
+		topicPostsPage,
 	)
 	const topicPostCards = await toTopicPostCards(topicPostRows)
 
@@ -202,7 +215,8 @@ export async function loadProfileTopicPostCards(
 			...topicPostCard,
 			isTopicPublic: topicPostRows[index]?.topic.visibility === "public",
 		})),
-		pinnedTopicPostCount: topicPostRows.filter(({ topicPost }) => topicPost.profileOrder !== null).length,
+		pinnedTopicPostCount: pinned,
+		profileTopicPostsPage: position,
 	}
 }
 

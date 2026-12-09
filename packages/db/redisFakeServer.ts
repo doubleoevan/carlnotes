@@ -179,7 +179,7 @@ function toFakeRedisClient(fakeRedisServer: FakeRedisServer): FakeRedisClient {
 			}
 
 			// count the hit and return the count with the time left
-			const count = Number(fakeRedisServer.storedValueByKey.get(key) ?? "0") + 1
+			const count = Number(fakeRedisServer.storedValueByKey.get(key) ?? "0") + Number(commandArguments[4] ?? 1)
 			fakeRedisServer.storedValueByKey.set(key, String(count))
 			return [count, count === 1 ? Number(rateLimitWindowMs) : Number(rateLimitWindowMs) - 1]
 		},

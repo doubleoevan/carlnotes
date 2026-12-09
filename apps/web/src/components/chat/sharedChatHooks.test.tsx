@@ -294,3 +294,43 @@ function toChatReplyResponse(text: string): Response {
 		}),
 	)
 }
+
+test("scrolling to the start twice loads one older page and keeps current turns at their virtual indices", async () => {
+	// Start with a cursor and return an earlier page when the list reaches its top.
+	const reads: string[] = []
+	stubChatFetch(async (url) => {
+		const isEarlier = url.includes("before=turn-2")
+		reads.push(url)
+		return Response.json(
+			toChatConversation({
+				chatHistoryCursor: isEarlier ? undefined : "turn-2",
+				chatTurns: [
+					{
+						question: isEarlier ? "older" : "latest",
+						answer: "reply",
+						at: "2026-10-27T12:00:00Z",
+						isSpoken: false,
+						speaker: "host",
+						podcastEpisodeChapter: null,
+						answerLinkPreviews: [],
+						attachments: [],
+						linkPreviews: [],
+					},
+				],
+			}),
+		)
+	})
+	const chat = await mountTopicChat()
+	await waitForHook(() => chat.read().isLoaded)
+
+	// Both notifications can fire in the same frame.
+	const { firstChatTurnIndex, loadEarlierChatTurns, chatTurns } = chat.read()
+	await act(async () => {
+		await Promise.all([loadEarlierChatTurns?.(), loadEarlierChatTurns?.()])
+	})
+	expect(reads.filter((url) => url.includes("before="))).toHaveLength(1)
+	expect(chat.read().chatTurns.map((turn) => turn.question)).toEqual(["older", "latest"])
+	expect(chat.read().chatTurns[1]).toBe(chatTurns[0])
+	expect(chat.read().firstChatTurnIndex).toBe(firstChatTurnIndex - 1)
+	expect(chat.read().loadEarlierChatTurns).toBeUndefined()
+})

@@ -17,12 +17,15 @@ import {
 import { reportedSubjectResponse } from "./reports"
 import { idAndUserParam, idParam, multipartFile, okResponse, teamNameQuery } from "./routeShapes"
 import {
+	sentTeamInvitesQuery,
 	teamCreateResponse,
 	teamDeleteResponse,
 	teamNameTakenResponse,
 	teamPageQuery,
 	teamPageResponse,
 	teamsPageResponse,
+	teamsQuery,
+	teamTopicChanges,
 } from "./teams"
 import { topicPostCardsPage } from "./topicPosts"
 import { userBlocksResponse } from "./userBlocks"
@@ -50,7 +53,20 @@ export const teamRouteContracts: Record<string, ApiRouteContract> = {
 		query: cardsPageQuery,
 		response: topicPostCardsPage,
 	},
-	"teamClient.fetchTeams": { method: "GET", path: "/api/teams", response: teamsPageResponse },
+	"teamClient.fetchTeams": { method: "GET", path: "/api/teams", query: teamsQuery, response: teamsPageResponse },
+	"teamClient.fetchSentTeamInvites": {
+		method: "GET",
+		path: "/api/teams/sent-invites",
+		query: sentTeamInvitesQuery,
+		response: teamsPageResponse.shape.sentInvites,
+	},
+	"teamClient.sendTeamTopicChanges": {
+		method: "PATCH",
+		path: "/api/teams/:id/topics",
+		params: idParam,
+		body: { json: teamTopicChanges },
+		response: z.object({ applied: z.number(), rejection: z.string().nullable() }),
+	},
 	"teamClient.sendAddTopicTeam": {
 		method: "POST",
 		path: "/api/teams/:id/topics",

@@ -7,10 +7,13 @@ import type { TeamPageAccess } from "@carlnotes/db/teamPageAccess"
 import * as teamPageAccess from "@carlnotes/db/teamPageAccess"
 import * as uncheckedImagesDb from "@carlnotes/db/uncheckedImages"
 import { toVisitorTeamPageKey } from "@carlnotes/db/visitorPageCaches"
+import * as dashboardRebuild from "@carlnotes/pipeline/dashboardRebuild"
+import * as monitoring from "@carlnotes/server/monitoring"
 import { toTestPageHead } from "../pageReadTestFixtures"
 import * as pageHead from "../share/pageHead"
 import { toSignedInApp } from "../testSession"
 import * as teamPage from "./teamPage"
+import * as teamEdits from "./teams"
 import { teamsRoute } from "./teamsRoute"
 
 // the team page's head, which these tests do not build from rows, and what each reader is to the public team
@@ -142,22 +145,55 @@ test("a team page read that asks for no pages holds every Topic Post, and a page
 	expect(pagedTeamPage.topicPostCardsPage).toEqual({ page: 1, totalCount: 8 })
 })
 
-test("a later page of a team's Topic Posts is cut from the copy for a visitor and built for a member", async () => {
-	const loadTeamPageSpy = stubTeamPageWithTopicPosts()
-
-	// a visitor's page, and a second page from the copy the first filled
-	const visitorResponse = await teamsRoute.request("/teams/team-1/topic-posts?page=1")
-	expect(await visitorResponse.json()).toEqual({ topicPosts: [{ id: "post-7" }, { id: "post-8" }], totalCount: 8 })
-	await teamsRoute.request("/teams/team-1/topic-posts?page=0")
-	expect(loadTeamPageSpy.mock.calls.map(([userId]: [string | null]) => userId)).toEqual([null])
-
-	// a member's page is built for them
-	const memberResponse = await toSignedInApp(teamsRoute, "member-1").request("/teams/team-1/topic-posts?page=0")
-	expect(((await memberResponse.json()) as { topicPosts: unknown[] }).topicPosts).toHaveLength(6)
-	expect(loadTeamPageSpy.mock.calls.at(-1)?.[0]).toBe("member-1")
+test("paging Team posts only reads the requested cards, with membership passed through", async () => {
+	// The full Team builder must stay idle for both readers.
+	const build = stubTeamPageWithTopicPosts()
+	const loadCards = spyOn(teamPage, "loadTeamTopicPostCards").mockResolvedValue({
+		topicPostCards: [{ id: "post-7" }, { id: "post-8" }] as TeamPageResponse["topicPostCards"],
+		topicPostCardsPage: { page: 1, totalCount: 8 },
+	})
+	const path = "/teams/team-1/topic-posts?page=1"
+	const visitor = await teamsRoute.request(path)
+	expect(await visitor.json()).toEqual({ topicPosts: [{ id: "post-7" }, { id: "post-8" }], totalCount: 8 })
+	const member = await toSignedInApp(teamsRoute, "member-1").request(path)
+	expect(member.status).toBe(200)
+	expect(loadCards.mock.calls).toEqual([
+		["team-1", false, 1],
+		["team-1", true, 1],
+	])
+	expect(build).not.toHaveBeenCalled()
 })
 
 test("a later page of a gated team's Topic Posts is not found", async () => {
-	stubTeamPageWithTopicPosts().mockResolvedValue({ status: "gated", teamName: "Secret", hasRequestedToJoin: false })
+	// Decline before the dedicated read.
+	spyOn(teamPageAccess, "loadTeamPageAccess").mockResolvedValue({ canOpen: false } as TeamPageAccess)
+	const loadCards = spyOn(teamPage, "loadTeamTopicPostCards")
 	expect((await teamsRoute.request("/teams/team-1/topic-posts?page=0")).status).toBe(404)
+	expect(loadCards).not.toHaveBeenCalled()
+})
+
+test("a failed Team edit and dashboard refresh preserve the accepted Topic changes", async () => {
+	// The first change committed. Neither the next write nor the refresh should hide it.
+	const report = spyOn(monitoring, "reportError").mockImplementation(() => {})
+	const rebuild = spyOn(dashboardRebuild, "rebuildDashboardsByTopicId").mockRejectedValue(new Error("refresh failed"))
+	const apply = spyOn(teamEdits, "applyTeamTopicChange").mockImplementation(
+		async (_userId, _teamId, topicId, _action, changes) => {
+			if (topicId === "second") {
+				throw new Error("save failed")
+			}
+			changes.topicIds.push(topicId)
+			return null
+		},
+	)
+
+	// The editor can resume at the second change.
+	const response = await toSignedInApp(teamsRoute, "leader-1").request("/teams/team-1/topics", {
+		method: "PATCH",
+		headers: { "content-type": "application/json" },
+		body: JSON.stringify({ changes: ["first", "second", "third"].map((topicId) => ({ topicId, action: "add" })) }),
+	})
+	expect(await response.json()).toEqual({ applied: 1, rejection: expect.any(String) })
+	expect(apply).toHaveBeenCalledTimes(2)
+	expect(rebuild).toHaveBeenCalledWith(expect.objectContaining({ topicIds: ["first"] }))
+	expect(report).toHaveBeenCalledTimes(2)
 })

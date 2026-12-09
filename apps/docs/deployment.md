@@ -189,6 +189,12 @@ The page reads release holds one more, in `0188_episodes_published_at.sql`:
 CREATE INDEX CONCURRENTLY IF NOT EXISTS "episodes_published_at_idx" ON "episodes" USING btree ("published_at" DESC NULLS LAST) WHERE "episodes"."status" = 'published';
 ```
 
+Before deploying chat pagination, build the index for migration `0220_mature_dust.sql` on the existing mentions table.
+
+```sql
+CREATE INDEX CONCURRENTLY IF NOT EXISTS "room_mentions_unseen_user_message_idx" ON "room_mentions" USING btree ("user_id","message_id") WHERE "room_mentions"."seen_at" IS NULL;
+```
+
 Prompts are a deploy job too, uploaded as candidates instead of promoted. The registry keeps serving the `production`
 wording until someone promotes a candidate in Langfuse:
 

@@ -34,8 +34,8 @@ function ScanNotesCell({ scan, topic }: { scan: ActivityScan; topic: Pick<OwnerT
 	const [isOpen, setIsOpen] = useState(false)
 	const query = useQuery({
 		queryKey: ["scan-note", session?.user.id, scan.id],
-		queryFn: async () => {
-			const page = await fetchTopicPage(topic.id)
+		queryFn: async ({ signal }) => {
+			const page = await fetchTopicPage(topic.id, { isPaged: true, signal })
 			if (page.status !== "visible") {
 				return null
 			}

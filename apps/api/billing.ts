@@ -261,11 +261,28 @@ export async function reportManualScanOverage(userId: string): Promise<void> {
 	}
 }
 
+// Keep only the current reporting window and share in-flight pagination across console requests.
+let revenueRead: { since: number; expiresAt: number; result: Promise<number | null> } | undefined
+
 /**
  * Total web billing revenue in cents since the given time, from balance transactions that already net fees and refunds.
  * Returns null if the web billing provider is unreachable, so the admin totals still render.
  */
-export async function readWebBillingTotalRevenueCents(sinceUnixSeconds: number): Promise<number | null> {
+export function readWebBillingTotalRevenueCents(sinceUnixSeconds: number): Promise<number | null> {
+	if (revenueRead?.since === sinceUnixSeconds && revenueRead.expiresAt > Date.now()) {
+		return revenueRead.result
+	}
+	const result = loadNetRevenue(sinceUnixSeconds)
+	revenueRead = { since: sinceUnixSeconds, expiresAt: Date.now() + 60_000, result }
+	void result.then((value) => {
+		if (value === null && revenueRead?.result === result) {
+			revenueRead = undefined
+		}
+	})
+	return result
+}
+
+async function loadNetRevenue(sinceUnixSeconds: number): Promise<number | null> {
 	try {
 		// sum every balance transaction since the cutoff. the SDK auto-paginates over the async iterator 100 at a time
 		let totalCents = 0

@@ -5,7 +5,7 @@ import {
 	sendPodcastEpisodeProfileOrder,
 	sendTopicPodcastEpisodeVideoProfileOrder,
 } from "@carlnotes/client/podcastEpisodeClient"
-import { fetchProfileTopicPostsPage } from "@carlnotes/client/profileClient"
+import { fetchProfileTopicPostsPage, sendProfileOrderBatch } from "@carlnotes/client/profileClient"
 import { sendTopicProfileOrder } from "@carlnotes/client/topicClient"
 import { sendTopicPostProfileOrder } from "@carlnotes/client/topicPostClient"
 import { toHomePodcastEpisodeLabel } from "@carlnotes/contracts/podcast"
@@ -35,6 +35,7 @@ import {
 	PROFILE_RANK_OPTION_LABELS,
 	type RankedItem,
 	type RankedNoun,
+	sendRankMoves,
 	toTopicPostRankedItem,
 } from "./rankDialog"
 
@@ -172,17 +173,15 @@ const PROFILE_ORDER_SENDS: Record<RankedNoun, (id: string, position: number) => 
 }
 
 /**
- * Sends a profile rank dialog's moves one at a time, in order, for the topics, the films, the podcast episodes, or
- * the Topic Posts. Throws an error on the first move the api rejects.
+ * Sends the requested positions in order, stopping at the first rejection.
  */
 export async function sendProfileOrderMoves(
 	rankedNoun: RankedNoun,
 	featuredOrderMoves: FeaturedOrderMove[],
 ): Promise<void> {
-	const sendProfileOrder = PROFILE_ORDER_SENDS[rankedNoun]
-	for (const featuredOrderMove of featuredOrderMoves) {
-		await sendProfileOrder(featuredOrderMove.id, featuredOrderMove.position)
-	}
+	await sendRankMoves(featuredOrderMoves, PROFILE_ORDER_SENDS[rankedNoun], (moves) =>
+		sendProfileOrderBatch({ section: rankedNoun, moves }),
+	)
 }
 
 // the profile fields that every rank dialog's rows come from

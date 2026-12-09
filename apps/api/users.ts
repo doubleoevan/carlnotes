@@ -10,11 +10,11 @@ import { refreshSessionUser, revokeUserSessions } from "@carlnotes/db/sessions"
 import { deleteStoredObjects, recordPendingObjectDeletions } from "@carlnotes/db/store"
 import { deleteUncheckedImage } from "@carlnotes/db/uncheckedImages"
 import { deleteLiteLLMKey } from "@carlnotes/models/litellmProxy"
-import { rebuildPlatformDashboard } from "@carlnotes/pipeline/dashboardRebuild"
+import { rebuildPlatformDashboard, rebuildTopicDashboards } from "@carlnotes/pipeline/dashboardRebuild"
 import { trackEvent } from "@carlnotes/server/analytics"
 import { reportError } from "@carlnotes/server/monitoring"
 import { zValidator } from "@hono/zod-validator"
-import { and, asc, count, eq, inArray, ne } from "drizzle-orm"
+import { and, asc, count, eq, inArray, ne, sql } from "drizzle-orm"
 import { Hono } from "hono"
 import { revokeAppleTokens } from "./appleProvider"
 import { loadAppleProviderOptions } from "./auth"
@@ -25,7 +25,7 @@ import { type AnalyticsProperties, type AppEnv, currentUser, toAnalyticsProperti
 import { clearPages, toUserAvatarCacheTag } from "./edgeCache"
 import { deleteRevenueCatCustomer } from "./storeBilling"
 import { deleteTeamRow, purgeDeletedTeamAtEdge } from "./team/deleteTeam"
-import { deleteTopic } from "./topic/deleteTopic"
+import { type DeletedTopicCleanup, deleteTopic } from "./topic/deleteTopic"
 import { loadTopicPostObjectKeys } from "./topicPost/topicPostObjectKeys"
 
 // the error that both close routes send with a 503 while Redis is unreachable
@@ -55,20 +55,26 @@ async function setNewTeamLeaders(userId: string): Promise<void> {
 		.groupBy(teamMembers.teamId)
 		.having(eq(count(), 1))
 
-	for (const { teamId } of onlyLeaderTeamRows) {
-		// the longest-standing team member becomes the next team leader
-		const [nextTeamLeaderRow] = await db
-			.select({ userId: teamMembers.userId })
+	// Select the oldest active successor in each team. Keep a stable tie-breaker for equal join times.
+	const promoted = new Set<string>()
+	for (let start = 0; start < onlyLeaderTeamRows.length; start += 500) {
+		const ids = onlyLeaderTeamRows.slice(start, start + 500).map((row) => row.teamId)
+		const successors = db
+			.selectDistinctOn([teamMembers.teamId], { teamId: teamMembers.teamId, userId: teamMembers.userId })
 			.from(teamMembers)
-			.where(and(eq(teamMembers.teamId, teamId), eq(teamMembers.isActive, true), ne(teamMembers.userId, userId)))
-			.orderBy(asc(teamMembers.createdAt))
-			.limit(1)
-		// the longest-standing remaining team member becomes the next leader of the team
-		if (nextTeamLeaderRow) {
-			await db
-				.update(teamMembers)
-				.set({ role: "leader" })
-				.where(and(eq(teamMembers.teamId, teamId), eq(teamMembers.userId, nextTeamLeaderRow.userId)))
+			.where(and(inArray(teamMembers.teamId, ids), eq(teamMembers.isActive, true), ne(teamMembers.userId, userId)))
+			.orderBy(teamMembers.teamId, asc(teamMembers.createdAt), teamMembers.userId)
+		const rows = await db
+			.update(teamMembers)
+			.set({ role: "leader" })
+			.where(sql`(${teamMembers.teamId},${teamMembers.userId}) in ${successors}`)
+			.returning({ teamId: teamMembers.teamId })
+		for (const row of rows) {
+			promoted.add(row.teamId)
+		}
+	}
+	for (const { teamId } of onlyLeaderTeamRows) {
+		if (promoted.has(teamId)) {
 			continue
 		}
 
@@ -118,10 +124,17 @@ export async function deleteUser(
 
 	// each owned topic goes through the topic delete
 	const ownedTopics = await db.select({ id: topics.id }).from(topics).where(eq(topics.ownerId, targetUserId))
-	for (const topic of ownedTopics) {
-		await deleteTopic(actingUserId, topic.id, analyticsProperties)
+	for (let offset = 0; offset < ownedTopics.length; offset += 4) {
+		// Finish all committed cleanups before account deletion, even if a later topic failed.
+		const batch: DeletedTopicCleanup[] = []
+		try {
+			for (const topic of ownedTopics.slice(offset, offset + 4)) {
+				await deleteTopic(actingUserId, topic.id, analyticsProperties, batch)
+			}
+		} finally {
+			await finishTopicDeletions(batch)
+		}
 	}
-
 	// sign out again any session cached while the account was closing.
 	// the steps above cannot run twice, so a failed sign-out is reported and the close goes on
 	const isUserSessionsRevokedAgain = await revokeUserSessions(targetUserId)
@@ -255,3 +268,16 @@ export const usersRoute = new Hono<AppEnv>()
 		}
 		return context.json({ ok: true })
 	})
+
+// Run every committed cleanup even if a later topic could not be deleted.
+async function finishTopicDeletions(batch: DeletedTopicCleanup[]): Promise<void> {
+	if (!batch.length) {
+		return
+	}
+	const results = await Promise.allSettled(batch.map((item) => item.cleanup()))
+	await rebuildTopicDashboards(...batch.map((item) => item.topic))
+	const failure = results.find((result) => result.status === "rejected")
+	if (failure) {
+		throw failure.reason
+	}
+}

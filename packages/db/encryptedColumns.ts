@@ -120,6 +120,7 @@ export const ENCRYPTED_COLUMNS: PgColumn[] = [
 	chatAttachments.rawText,
 	chatRoomAttachments.context,
 	chatRoomMessages.content,
+	chatRoomMessages.chatMentionExcerpt,
 	linkPreviews.title,
 	linkPreviews.description,
 

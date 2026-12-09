@@ -1,6 +1,6 @@
 // personal topic eligibility and the lasting boundary around private received context
 import { PLANS } from "@carlnotes/contracts/plans"
-import { and, eq, notInArray, or, type SQL } from "drizzle-orm"
+import { and, eq, inArray, notInArray, or, type SQL } from "drizzle-orm"
 import { type DbHandle, db } from "./index"
 import { loadUserAccess } from "./quotas"
 import { topicPersonalSourceContexts } from "./schema/personalSources"
@@ -16,7 +16,8 @@ export type PersonalSourcesCapability =
 	| "personalSources:email"
 	| "personalSources:apiKey"
 	| "personalSources:credentials"
-type PersonalTopic = Pick<typeof topics.$inferSelect, "id" | "ownerId" | "visibility" | "teamId">
+type PersonalTopic = Pick<typeof topics.$inferSelect, "id" | "ownerId" | "visibility" | "teamId"> &
+	Partial<Pick<typeof topics.$inferSelect, "inspectionKind">>
 
 /**
  * Decides personal sources authority before any general administrative override.
@@ -105,6 +106,10 @@ export async function isPersonalSourcesTopic({
 	topic: PersonalTopic
 	transaction?: DbHandle
 }): Promise<boolean> {
+	// Inspections cannot receive personal sources, even when the owner can edit the Topic.
+	if (topic.inspectionKind) {
+		return false
+	}
 	const access = await loadUserAccess(userId, transaction)
 	return access.isAdmin || (await toTopicEditRole(userId, topic, transaction)) !== null
 }
@@ -112,12 +117,20 @@ export async function isPersonalSourcesTopic({
 /**
  * Identifies Topics whose legacy generated text still needs private conversion.
  */
-export async function hasUnconvertedPersonalSources(topicId: string, transaction: DbHandle = db): Promise<boolean> {
+export async function hasUnconvertedPersonalSources(
+	topicId: string | string[],
+	transaction: DbHandle = db,
+): Promise<boolean> {
 	const [personalSourcesContext] = await transaction
 		.select({ topicId: topicPersonalSourceContexts.topicId })
 		.from(topicPersonalSourceContexts)
 		.where(
-			and(eq(topicPersonalSourceContexts.topicId, topicId), eq(topicPersonalSourceContexts.publicOutputsVersion, 0)),
+			and(
+				Array.isArray(topicId)
+					? inArray(topicPersonalSourceContexts.topicId, topicId)
+					: eq(topicPersonalSourceContexts.topicId, topicId),
+				eq(topicPersonalSourceContexts.publicOutputsVersion, 0),
+			),
 		)
 		.limit(1)
 	return personalSourcesContext !== undefined

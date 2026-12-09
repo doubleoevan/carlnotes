@@ -14,6 +14,7 @@ export function ChatMessageList<T>({
 	emptyText,
 	header,
 	footer,
+	onLoadEarlier,
 	scrollTarget,
 }: {
 	data: T[]
@@ -23,6 +24,7 @@ export function ChatMessageList<T>({
 	emptyText: string
 	header?: ReactElement
 	footer?: ReactElement
+	onLoadEarlier?: () => void
 	scrollTarget?: { key: string }
 }) {
 	// track the reader's position and the first loaded message independently
@@ -85,6 +87,8 @@ export function ChatMessageList<T>({
 			<FlatList
 				ref={listRef}
 				inverted
+				onEndReached={onLoadEarlier}
+				onEndReachedThreshold={0.3}
 				data={reversedMessages}
 				renderItem={({ item, index }) => <View className="px-3 py-2">{renderItem(item, data.length - 1 - index)}</View>}
 				keyExtractor={keyExtractor}

@@ -6,6 +6,7 @@ import { notifyPersonalSourcesChanged } from "@carlnotes/pipeline/personalSource
 import { trackEvent } from "@carlnotes/server/analytics"
 import { zValidator } from "@hono/zod-validator"
 import { Hono } from "hono"
+import { ZodError } from "zod"
 import { toBodyLimit, uploadSignedOutRejection } from "../bodyLimit"
 import { type AppEnv, currentUser, toAnalyticsProperties } from "../currentUser"
 
@@ -26,7 +27,16 @@ export const personalSourcesImportsRoute = new Hono<AppEnv>().post(
 			userId,
 			topicId: context.req.param("id"),
 			payload: context.req.valid("json"),
+		}).catch((error: unknown) => {
+			// The normalized selection can exceed the payload limit after extracting links.
+			if (error instanceof ZodError) {
+				return null
+			}
+			throw error
 		})
+		if (!imported) {
+			return context.json({ error: "Invalid conversation selection." }, 400)
+		}
 		if (imported.status === "accepted") {
 			await notifyPersonalSourcesChanged(context.req.param("id"))
 			trackEvent("personal_source_entry_received", userId, {

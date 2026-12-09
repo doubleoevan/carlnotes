@@ -215,14 +215,11 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   (`topicPostsPage`, and the home's `newestFilmsPage`, `newestPodcastEpisodesPage`, and `newestTopicPostsPage`), and
   return that page with its position in `profileTopicPostsPage`, `topicPostCardsPage`, `topicPostsPage`, or
   `newestPages`. A read without `paged` returns every list whole, as
-  a released app and a stored MCP view read it. Each page is cut from the read's whole list, the visitor copy's
-  included, with `toCardsPage` from `@carlnotes/contracts/cardPages`. The person's own profile read holds every Topic
-  Post, because their rank dialog ranks them all. The later pages are `GET /api/profiles/:userId/topic-posts`,
-  `GET /api/teams/:id/topic-posts`, and `GET /api/home/newest-films`, `newest-podcast-episodes`, and
-  `newest-topic-posts`, each `?page=N`, cut by `cardPages.ts` from the visitor copy for a visitor and from the
-  reader's own read for anyone else (`readTeamTopicPostCards` in `team/teamPageRead.ts` builds a member's team page).
-  `home/homeNewestPages.ts` cuts the home's three new lists. A topic's later pages of Topic Posts are
-  `GET /api/topics/:id/topic-posts?page=N`, and `toPagedTopicPage` in `topic/topicPageRead.ts` cuts the topic page's.
+  a released app and a stored MCP view read it. Topic, Team and profile post reads page in SQL. A profile owner still receives the
+  whole ranked list. Later post pages use `GET /api/profiles/:userId/topic-posts`, `GET /api/teams/:id/topic-posts`
+  or `GET /api/topics/:id/topic-posts` with `?page=N`. In `team/teamPageRead.ts`, `readTeamTopicPostCards` checks
+  membership and reads the requested cards directly. `team/createTeam.ts` attaches the initial Topics in the creation
+  transaction. `home/homeNewestPages.ts` pages the three newest lists from the Home copy.
 - A topic's scans a page at a time, only if the request asks: a topic read and a topic page read take `scans=newest` and
   hold the newest 50 scans (`TOPIC_SCANS_PAGE_SIZE`) with `scansPage`, which counts the history's scans. A page of the
   history leaves out a stopped scan in its read (`toHistoryScansFilter`), so the pages and the count hold the scans the
@@ -690,9 +687,9 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   a store, a platform's minimum app version, the spend control settings through `POST /admin/spend-control-settings`, and
   the Fix Prompt model recommendations through `/admin/fix-prompt-model-recommendations` over
   `fixPromptModelRecommendations.ts`, which lists, adds, saves, and deletes a row, refuses a kind, case, fix effort, and
-  position another row holds, and drops the cached lines on each write) and the admin console routes, over
-  `adminConsole.ts` (the users and teams tables, the platform totals, and the expandable rows, a topic's subscribers
-  among them), `spendControlSettings.ts` (the console's `dailySpendCutoffs` field read straight from the database: the
+  position another row holds, and drops the cached lines on each write). `adminConsoleRoute.ts` handles the console
+  and inspection reads. `adminConsole.ts` loads users, teams and totals. `adminTopicSubscribers.ts` pages and sorts
+  the subscriber table with full-list totals. Other modules include `spendControlSettings.ts` (the console's `dailySpendCutoffs` field read straight from the database: the
   day's free-plan spend, the worst case monthly spend from `loadWorstCaseMonthlySpend`, each cutoff and whether it is
   passed, the first scan dispatch limit with the waiting scan count from `toWaitingScanFilter`, the signup alert, a
   film's generated image limit, and the four switches: the unverified accounts switch, the pauses on new podcast

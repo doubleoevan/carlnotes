@@ -41,6 +41,7 @@ export const API_ROUTE_HELPERS: readonly string[] = [
 	"apiClient.configureApiClient",
 	"apiClient.fetchApi",
 	"apiClient.readApiErrorMessage",
+	"apiClient.parseApiResponse",
 	"apiClient.readApiResponse",
 	"apiClient.readPageResponse",
 	"apiClient.showClientError",

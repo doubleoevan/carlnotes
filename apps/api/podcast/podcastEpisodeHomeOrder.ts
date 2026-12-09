@@ -20,7 +20,11 @@ import { clearHomeCaches, type HomeOrderResult, toHomeOrderAdmin } from "../topi
  * another position inserts it there and pushes the rest down, and a position past the end appends. Only a published
  * episode of a public shown topic can be featured on the home page.
  */
-async function setPodcastEpisodeHomeOrder(podcastEpisodeId: string, position: number): Promise<HomeOrderResult> {
+export async function setPodcastEpisodeHomeOrder(
+	podcastEpisodeId: string,
+	position: number,
+	shouldDeferCacheClear = false,
+): Promise<HomeOrderResult> {
 	// the podcast episode must be published, on a public shown topic
 	const [podcastEpisode] = await db
 		.select({ status: podcastEpisodes.status, topicId: podcastEpisodes.topicId })
@@ -45,7 +49,9 @@ async function setPodcastEpisodeHomeOrder(podcastEpisodeId: string, position: nu
 	await db.transaction(async (transaction) => {
 		await setHomeOrder({ table: podcastEpisodes, id: podcastEpisodeId, position, transaction })
 	})
-	await clearHomeCaches()
+	if (!shouldDeferCacheClear) {
+		await clearHomeCaches()
+	}
 	return "ranked"
 }
 

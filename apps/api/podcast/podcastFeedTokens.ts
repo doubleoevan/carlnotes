@@ -14,7 +14,7 @@ import { deleteRedisKeys, readRedisJson, saveRedisJson } from "@carlnotes/db/red
 import { podcastFeedTokens } from "@carlnotes/db/schema/podcast"
 import { topics } from "@carlnotes/db/schema/topics"
 import { appUrl } from "@carlnotes/server/appUrl"
-import { and, eq } from "drizzle-orm"
+import { and, eq, inArray } from "drizzle-orm"
 import type { Context } from "hono"
 import { isAllowed } from "../authorization"
 import { type PodcastFeedEpisode, toPodcastFeedXml } from "../share/podcastFeed"
@@ -118,18 +118,41 @@ export async function deletePodcastFeedToken(
 	{ topicId, userId }: PodcastFeedTokenListener,
 	handle: DbHandle = db,
 ): Promise<void> {
-	// delete the token's row, then its cached check and the listener's cached feed in both formats
-	const deletedPodcastFeedTokenRows = await handle
-		.delete(podcastFeedTokens)
-		.where(and(eq(podcastFeedTokens.topicId, topicId), eq(podcastFeedTokens.userId, userId)))
-		.returning({ token: podcastFeedTokens.token })
-	const podcastFeedTokenCheckKeys = deletedPodcastFeedTokenRows.map((deletedPodcastFeedTokenRow) =>
-		toPodcastFeedTokenCheckKey(deletedPodcastFeedTokenRow.token),
-	)
-	const podcastFeedCacheKeys = podcastEpisodeFormats.map((format) =>
-		toPodcastFeedCacheKey({ topicId, listenerUserId: userId, format }),
-	)
-	await deleteRedisKeys(...podcastFeedCacheKeys, ...podcastFeedTokenCheckKeys)
+	return deletePodcastFeedTokens([topicId], userId, handle)
+}
+
+// Delete only the affected listener's tokens. Invalidate both formats even when a token is already absent.
+export async function deletePodcastFeedTokens(topicIds: string[], userId: string, handle: DbHandle): Promise<void> {
+	await deleteListenerTokens(topicIds, [userId], handle)
+}
+
+// A detach removes only listeners whose subscription ended.
+export async function deleteTopicListenerTokens(topicId: string, userIds: string[]): Promise<void> {
+	await deleteListenerTokens([topicId], userIds, db)
+}
+
+// One side always has exactly one id. Bound SQL parameters and Redis command sizes on the other.
+async function deleteListenerTokens(topicIds: string[], userIds: string[], handle: DbHandle): Promise<void> {
+	if (!topicIds.length || !userIds.length) {
+		return
+	}
+	const batchSize = 500
+	for (let offset = 0; offset < Math.max(topicIds.length, userIds.length); offset += batchSize) {
+		// Remove both feed formats even for listeners who never requested a token.
+		const batchTopics = topicIds.length === 1 ? topicIds : topicIds.slice(offset, offset + batchSize)
+		const listeners = userIds.length === 1 ? userIds : userIds.slice(offset, offset + batchSize)
+		const deleted = await handle
+			.delete(podcastFeedTokens)
+			.where(and(inArray(podcastFeedTokens.topicId, batchTopics), inArray(podcastFeedTokens.userId, listeners)))
+			.returning({ token: podcastFeedTokens.token })
+		const keys = deleted.map((row) => toPodcastFeedTokenCheckKey(row.token))
+		for (const topicId of batchTopics) {
+			for (const listenerUserId of listeners) {
+				keys.push(...podcastEpisodeFormats.map((format) => toPodcastFeedCacheKey({ topicId, listenerUserId, format })))
+			}
+		}
+		await deleteRedisKeys(...keys)
+	}
 }
 
 /**

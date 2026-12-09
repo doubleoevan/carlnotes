@@ -1,4 +1,5 @@
 import { authClient } from "@carlnotes/client/authClient"
+import { CARDS_PAGE_MAX } from "@carlnotes/contracts/cardPages"
 import { type TopicFeedState, topicFeedQueryOptions, useTopicFeedState } from "@carlnotes/core/hooks/useTopicFeedState"
 import type { TopicFeedHandlers } from "@carlnotes/core/hooks/useTopicFindingActions"
 import { useQueryClient } from "@tanstack/react-query"
@@ -87,7 +88,7 @@ function useWebTopicFeedState(): TopicFeedValue {
 				event.target instanceof Element &&
 				event.target.closest('a[href="/topics"],a[href="/topics/"],[data-prefetch-topic-feed]')
 			) {
-				void queryClient.prefetchQuery(topicFeedQueryOptions(userId))
+				void queryClient.prefetchQuery(topicFeedQueryOptions(userId, userId ? { yours: 0, subscribed: 0 } : undefined))
 			}
 		}
 		document.addEventListener("pointerover", preload)
@@ -99,12 +100,17 @@ function useWebTopicFeedState(): TopicFeedValue {
 			document.removeEventListener("touchstart", preload)
 		}
 	}, [queryClient, userId, isSessionKnown])
-	const loadedTopicFeed = useMatch({ from: "/_layout/topics/", shouldThrow: false })?.loaderData
+	const topicsMatch = useMatch({ from: "/_layout/topics/", shouldThrow: false })
+	const loadedTopicFeed = topicsMatch?.loaderData
 	const { pathname } = useLocation()
 	const topicFeedState = useTopicFeedState({
 		userId,
 		isEnabled: readerCount > 0 && isSessionKnown,
 		visitorInitialData: loadedTopicFeed ?? undefined,
+		pages: {
+			yours: Math.min(CARDS_PAGE_MAX, (topicsMatch?.search.yours ?? 1) - 1),
+			subscribed: Math.min(CARDS_PAGE_MAX, (topicsMatch?.search.subscribed ?? 1) - 1),
+		},
 	})
 	const { resetFilters } = topicFeedState
 

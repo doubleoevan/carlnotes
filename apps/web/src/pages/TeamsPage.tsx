@@ -4,6 +4,7 @@ import { fetchAddableTopics } from "@carlnotes/client/topicClient"
 import { toSessionProfileIdentity } from "@carlnotes/contracts/profiles"
 import type { TeamSummary, TeamsPageResponse } from "@carlnotes/contracts/teams"
 import { AvatarHeader, AvatarHeaderSkeleton } from "@carlnotes/core/components/AvatarHeader"
+import { useRefreshSentTeamInvites } from "@carlnotes/core/hooks/useTeams"
 import { useUserMenuUpdateBadges } from "@carlnotes/core/hooks/useUpdateCounts"
 import { toLeaveTeamConfirmation } from "@carlnotes/core/lib/confirmationCopy"
 import { toSectionCountLabel } from "@carlnotes/core/lib/labels"
@@ -60,12 +61,14 @@ export function TeamsPage() {
 	const [addableTopics, setAddableTopics] = useState<{ id: string; name: string }[]>([])
 
 	// every team and invitation, reloaded after every change made from this page
+	const refreshSentInvites = useRefreshSentTeamInvites()
 	const reloadTeams = useCallback((): void => {
+		refreshSentInvites()
 		setIsLoadFailed(false)
 		fetchTeams()
 			.then(setTeamsPage)
 			.catch(() => setIsLoadFailed(true))
-	}, [])
+	}, [refreshSentInvites])
 	useEffect(() => reloadTeams(), [reloadTeams])
 
 	// the create modal offers every topic the user may bring: theirs, every public topic, and the invite topics they can read
@@ -165,13 +168,17 @@ export function TeamsPage() {
 						</AccordionSection>
 
 						{/* the invitations the user sent. a received one is a row of the teams table above */}
-						{teamsPage.sentInvites.length > 0 && (
+						{(teamsPage.sentInviteCount ?? teamsPage.sentInvites.length) > 0 && (
 							<AccordionSection
 								value="invites"
 								title="Your team invites"
-								countLabel={toSectionCountLabel(teamsPage.sentInvites.length, "invite")}
+								countLabel={toSectionCountLabel(teamsPage.sentInviteCount ?? teamsPage.sentInvites.length, "invite")}
 							>
-								<SentTeamInvitesTable invites={teamsPage.sentInvites} onReload={reloadTeams} />
+								<SentTeamInvitesTable
+									sentInviteCount={teamsPage.sentInviteCount}
+									invites={teamsPage.sentInvites}
+									onReload={reloadTeams}
+								/>
 							</AccordionSection>
 						)}
 					</Accordion>

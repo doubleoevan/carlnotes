@@ -132,11 +132,11 @@ test("a row before the oldest week shown counts nowhere", () => {
 test("the reads count from the oldest week's Monday, read the first reported event, and never join the Topic", async () => {
 	// the Inspections read returns one row, and the reported findings read returns one false positive
 	const sentQueries = stubConnectionPool(({ text }) => {
-		if (text.startsWith('select "inspection_kind", "started_at", "cost" from "inspections"')) {
-			return [["performance", "2026-12-01 09:00:00+00", "23.000000"]]
+		if (text.includes('from "inspections"')) {
+			return [["performance", "2026-12-01 09:00:00+00", "23.000000", 1]]
 		}
 		return text.includes('from "inspection_finding_events"')
-			? [["performance", "2026-12-01 09:30:00+00", "dismissed", "falsePositive"]]
+			? [["performance", "2026-12-01 09:30:00+00", "dismissed", "falsePositive", 1]]
 			: []
 	})
 
@@ -160,6 +160,6 @@ test("the reads count from the oldest week's Monday, read the first reported eve
 	const [inspectionsRead, reportedFindingsRead] = sentQueries
 	expect(inspectionsRead?.text).toContain('where "inspections"."started_at" >= $1')
 	expect(inspectionsRead?.values).toEqual(["2026-09-14T00:00:00.000Z"])
-	expect(reportedFindingsRead?.text).toContain('having min("inspection_finding_events"."created_at") >= $')
+	expect(reportedFindingsRead?.text).toContain("not exists (select")
 	expect(reportedFindingsRead?.values).toContain("reported")
 })

@@ -150,7 +150,9 @@ test("a user's Your topics stays as it is with the featured-only switch on and t
 		if (text.includes('order by "topics"."owner_id" = ')) {
 			return [ownTopicRow]
 		}
-		return text.startsWith('select count(*) from "topics" where ("topics"."owner_id" = ') ? [[1]] : []
+		return text.startsWith('select count(*) from "topics" where ') && text.includes('"topics"."owner_id" = ')
+			? [[1]]
+			: []
 	})
 	const response = await toSignedInApp(homeRoute, "user-1").request("/home")
 	const home = (await response.json()) as HomeResponse
@@ -160,10 +162,12 @@ test("a user's Your topics stays as it is with the featured-only switch on and t
 	expect(home.homeTopics).toEqual([])
 
 	// the page of the user's topics and their count are read with no home order filter and no admin block filter
-	const yourTopicsReads = sentQueries.filter(({ text }) => text.includes('"topics"."owner_id" = $1 or'))
+	const yourTopicsReads = sentQueries.filter(
+		({ text }) => /"topics"\."owner_id" = \$\d+ or/.test(text) && text.includes('from "topics" where'),
+	)
 	expect(yourTopicsReads).toHaveLength(2)
 	for (const { text } of yourTopicsReads) {
-		expect(text).not.toContain("is not null")
+		expect(text).not.toContain('"topics"."feature_order" is not null')
 		expect(text).not.toContain('"admin_blocked_at"')
 	}
 

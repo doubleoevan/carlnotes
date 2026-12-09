@@ -8,7 +8,7 @@ import { traceStage } from "@carlnotes/models/telemetry"
 import { eq } from "drizzle-orm"
 import { buildTopicScanContext } from "../attach"
 import type { ResourceDiscovery } from "../ingest/ingester"
-import { considerReviewLink, loadPersonalSourcesReviewLinks } from "../personalSources/linkQueue"
+import { considerReviewLinks, loadPersonalSourcesReviewLinks } from "../personalSources/linkQueue"
 import { loadTopicMemoryPrompt } from "../topicMemoryPrompt"
 import { dedupeResources } from "./dedupe"
 import { gateResources, loadResourcesToReview, loadUrlSourcePageUrls, rankBySimilarity } from "./filter"
@@ -80,11 +80,11 @@ export async function reviewScan(
 		}))
 	// existing durable Findings already considered these links against this exact context or an explicit down rating
 	const reviewUrls = new Set(resourcesToReview.map(({ url }) => url))
-	for (const url of personalSourcesReview.claimedUrls) {
-		if (!reviewUrls.has(url)) {
-			await considerReviewLink({ topicId, scanId: scan.id, url })
-		}
-	}
+	await considerReviewLinks({
+		topicId,
+		scanId: scan.id,
+		urls: [...personalSourcesReview.claimedUrls].filter((url) => !reviewUrls.has(url)),
+	})
 	if (resourcesToReview.length === 0) {
 		// filter anyway, so a lowered max topic findings takes effect even when a scan finds nothing new
 		const { filteredFindingCount } = await filterTopicFindings(topicId)
@@ -118,7 +118,7 @@ export async function reviewScan(
 	if (personalSourcesReview.claimedUrls.size > 0) {
 		reviewOutcome.onResourceConsidered = async (url, outcome) => {
 			if (personalSourcesReview.claimedUrls.has(url)) {
-				await considerReviewLink({ topicId, scanId: scan.id, url, ...outcome })
+				await considerReviewLinks({ topicId, scanId: scan.id, urls: [url], ...outcome })
 			}
 		}
 	}

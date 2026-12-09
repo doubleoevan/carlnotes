@@ -2,12 +2,14 @@
 import type { DashboardSeries } from "@carlnotes/contracts/dashboards"
 import {
 	type PlatformDashboardSelection,
+	type PlatformDashboardSummary,
 	type PlatformDashboardWindow,
 	platformDashboardSelections,
 	platformDashboardWindows,
 	toPlatformDashboardWindowBounds,
 } from "@carlnotes/contracts/platformDashboard"
 import { type DbTransaction, db } from "@carlnotes/db"
+import { countSketchGroups, mergeUniqueViewerCounters } from "@carlnotes/db/dailyCountBuffer"
 import { shouldWriteDashboardAiSummaries, toStoredDashboardAiSummaries } from "@carlnotes/db/dashboardSnapshotRows"
 import { lockPlatformDashboardSnapshots } from "@carlnotes/db/platformDashboardSnapshots"
 import { platformDashboardSnapshots as snapshots } from "@carlnotes/db/schema/dashboards"
@@ -19,12 +21,11 @@ import {
 	writePlatformDashboardAiSummaries,
 } from "@carlnotes/pipeline/platformDashboardAiSummary"
 import { and, eq, isNull } from "drizzle-orm"
-import { type DashboardDailyCountRow, loadDailyPlayCountRows, loadDailyViewCountRows } from "./dashboardDailyCountRows"
-import { countRowGroups, toCountedItems, toPlayCount } from "./dashboardItemCounts"
+import { type DashboardDailyCountRow, loadDailyCountPages } from "./dashboardDailyCountRows"
+import { type CountedItem, toCountedItems, toPlayCount } from "./dashboardItemCounts"
 import { toDashboardSeries } from "./dashboardSeries"
 import { toDashboardContentHash } from "./dashboardSnapshots"
 
-type PlatformDashboardRows = Record<PlatformDashboardSelection, DashboardDailyCountRow[]>
 type AiSummaryJob = {
 	window: PlatformDashboardWindow
 	day: string
@@ -34,57 +35,97 @@ type AiSummaryJob = {
 	prompt: PlatformDashboardPrompt
 }
 
-async function summarize(rows: PlatformDashboardRows, firstDay: string, lastDay: string) {
-	const inWindow = (row: DashboardDailyCountRow) => row.day >= firstDay && row.day <= lastDay
-	const counts = await countRowGroups([
-		[...rows.topic.filter(inWindow), ...rows.finding.filter(inWindow), ...rows.topicPost.filter(inWindow)],
+// Keep the two measurement windows separate while sharing each database page.
+type WindowCounts = Omit<PlatformDashboardSummary, "visitorCount"> & { uniqueVisitorCounter: Uint8Array | null }
+type PlatformEdition = {
+	window: PlatformDashboardWindow
+	bounds: ReturnType<typeof toPlatformDashboardWindowBounds>
+	current: WindowCounts
+	prior: WindowCounts
+	series: Record<PlatformDashboardSelection, DashboardSeries>
+}
+type BuiltEdition = Pick<PlatformEdition, "window" | "series"> & {
+	day: string
+	summary: PlatformDashboardSummary
+	facts: AiSummaryJob["facts"]
+	aiSummaryInputHash: string
+	contentHash: string
+}
+
+function emptySummary(): WindowCounts {
+	return { uniqueVisitorCounter: null, filmPlayCount: 0, podcastPlayCount: 0 }
+}
+async function addSummaryRows(summary: WindowCounts, rows: DashboardDailyCountRow[], isPlay: boolean): Promise<void> {
+	if (isPlay) {
+		const plays = toPlayCount(rows)
+		summary.filmPlayCount += plays.filmPlayCount ?? 0
+		summary.podcastPlayCount += plays.podcastPlayCount ?? 0
+	} else {
+		const uniqueVisitorCounters = rows.flatMap((row) => (row.sketch ? [row.sketch] : []))
+		if (summary.uniqueVisitorCounter) {
+			uniqueVisitorCounters.push(summary.uniqueVisitorCounter)
+		}
+		summary.uniqueVisitorCounter = await mergeUniqueViewerCounters(uniqueVisitorCounters)
+	}
+}
+async function finishSummary({ uniqueVisitorCounter, ...plays }: WindowCounts): Promise<PlatformDashboardSummary> {
+	const visitorEstimates = await countSketchGroups(uniqueVisitorCounter ? [uniqueVisitorCounter] : [], [
+		uniqueVisitorCounter ? [0] : [],
 	])
-	if (!counts) {
+	if (!visitorEstimates) {
 		throw new Error("Could not count platform Dashboard visitors")
 	}
-	return {
-		visitorCount: counts[0] ?? 0,
-		filmPlayCount: toPlayCount(rows.video.filter(inWindow)).count,
-		podcastPlayCount: toPlayCount(rows.audio.filter(inWindow)).count,
+	return { ...plays, visitorCount: visitorEstimates[0] ?? 0 }
+}
+
+async function loadPlatformWindows(day: string): Promise<PlatformEdition[]> {
+	const options = {
+		subject: "platform" as const,
+		firstDay: toPlatformDashboardWindowBounds("week", day).previousFirstDay,
+		lastDay: day,
 	}
+	const editions = platformDashboardWindows.map((window) => ({
+		window,
+		bounds: toPlatformDashboardWindowBounds(window, day),
+		current: emptySummary(),
+		prior: emptySummary(),
+		series: {} as Record<PlatformDashboardSelection, DashboardSeries>,
+	}))
+	for (const selection of platformDashboardSelections) {
+		const isDailyPlayCount = selection === "audio" || selection === "video"
+		const charts = editions.map((edition) => ({ edition, items: [] as CountedItem[] }))
+		for await (const rows of loadDailyCountPages(selection, options)) {
+			for (const { edition, items } of charts) {
+				const { bounds } = edition
+				const dailyCountRows = rows.filter((row) => row.day >= bounds.firstDay && row.day <= day)
+				const prior = rows.filter((row) => row.day >= bounds.previousFirstDay && row.day <= bounds.previousLastDay)
+				await addSummaryRows(edition.current, dailyCountRows, isDailyPlayCount)
+				await addSummaryRows(edition.prior, prior, isDailyPlayCount)
+				const counted = await toCountedItems({ dailyCountRows, isDailyPlayCount })
+				if (!counted) {
+					throw new Error("Could not count platform Dashboard items")
+				}
+				items.push(...counted)
+			}
+		}
+		for (const { edition, items } of charts) {
+			edition.series[selection] = toDashboardSeries({
+				itemCounts: items.map((item) => item.itemCounts).sort((a, b) => a.itemId.localeCompare(b.itemId)),
+				isFindingSelection: selection === "finding",
+				lastCompletedDay: day,
+				ranges: [edition.bounds.days],
+			})
+		}
+	}
+	return editions
 }
 
 async function buildWindow(
-	rows: PlatformDashboardRows,
-	window: PlatformDashboardWindow,
+	{ window, current, prior, series }: PlatformEdition,
 	day: string,
 	promptHash: string,
-) {
-	const bounds = toPlatformDashboardWindowBounds(window, day)
-	const [summary, previous] = await Promise.all([
-		summarize(rows, bounds.firstDay, day),
-		summarize(rows, bounds.previousFirstDay, bounds.previousLastDay),
-	])
-	// Every chart shares the visibility filter and uses its own type of count.
-	const selections = await Promise.all(
-		platformDashboardSelections.map(async (selection) => {
-			const dailyCountRows = rows[selection].filter((row) => row.day >= bounds.firstDay && row.day <= day)
-			const items = await toCountedItems({
-				dailyCountRows,
-				isDailyPlayCount: selection === "video" || selection === "audio",
-			})
-			if (!items) {
-				throw new Error("Could not count platform Dashboard items")
-			}
-			return [
-				selection,
-				toDashboardSeries({
-					itemCounts: items
-						.map((item) => item.itemCounts)
-						.sort((first, second) => first.itemId.localeCompare(second.itemId)),
-					isFindingSelection: selection === "finding",
-					lastCompletedDay: day,
-					ranges: [bounds.days],
-				}),
-			] as const
-		}),
-	)
-	const series = Object.fromEntries(selections) as Record<PlatformDashboardSelection, DashboardSeries>
+): Promise<BuiltEdition> {
+	const [summary, previous] = await Promise.all([finishSummary(current), finishSummary(prior)])
 	const facts = toPlatformDashboardFacts(window, summary, previous, series)
 	return {
 		window,
@@ -114,7 +155,7 @@ function canPublish(before: LockedWindows, locked: LockedWindows, day: string, i
 }
 
 // include the day so yesterday's AI summary expires with its window
-function toPlatformDashboardAiSummaryReuseHashes(day: string, facts: AiSummaryJob["facts"]) {
+function toPlatformDashboardAiSummaryReuseHashes(day: string, facts: AiSummaryJob["facts"]): Record<string, string> {
 	return Object.fromEntries(
 		facts.charts.map((chart) => [chart.selection, toDashboardContentHash([day, facts.numbers, chart])]),
 	)
@@ -155,26 +196,10 @@ export async function buildPlatformDashboardActivity(
 	scheduledPrompt?: PlatformDashboardPrompt,
 ): Promise<AiSummaryJob[]> {
 	const before = await db.transaction(lockPlatformDashboardSnapshots)
-	const options = {
-		subject: "platform" as const,
-		firstDay: toPlatformDashboardWindowBounds("week", day).previousFirstDay,
-		lastDay: day,
-	}
-	const rows = Object.fromEntries(
-		await Promise.all(
-			platformDashboardSelections.map(async (selection) => [
-				selection,
-				selection === "audio" || selection === "video"
-					? await loadDailyPlayCountRows(selection, options)
-					: await loadDailyViewCountRows(selection, options),
-			]),
-		),
-	) as PlatformDashboardRows
+	const editions = await loadPlatformWindows(day)
 	// use one prompt for both editions, including when only the wording changed
 	const prompt = scheduledPrompt ?? (await loadPlatformDashboardPrompt())
-	const windows = await Promise.all(
-		platformDashboardWindows.map((window) => buildWindow(rows, window, day, prompt.hash)),
-	)
+	const windows = await Promise.all(editions.map((edition) => buildWindow(edition, day, prompt.hash)))
 	// Writers and withdrawals acquire the same locks, including on first publication.
 	const changedWindows: PlatformDashboardWindow[] = []
 	const jobs = await db.transaction(async (transaction) => {
@@ -215,7 +240,7 @@ export async function buildPlatformDashboardActivity(
 }
 
 /** Saves the AI summaries only if the public snapshot still matches the model inputs. */
-export async function writePlatformDashboardAiSummaryActivity(job: AiSummaryJob) {
+export async function writePlatformDashboardAiSummaryActivity(job: AiSummaryJob): Promise<void> {
 	// skip queued jobs that lack facts for each selection
 	if (!job.aiSummaryInputHash || !job.facts.charts) {
 		return

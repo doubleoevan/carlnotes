@@ -10,6 +10,7 @@ import {
 	readViewerEstimate,
 	restoreViewerCounters,
 	takeChangedViewerCountRefs,
+	VIEWER_COUNT_BATCH_SIZE,
 } from "./viewerCounts"
 
 // the topic every test counts
@@ -78,4 +79,21 @@ test("an unreachable Redis loses the count and reads no estimate, without throwi
 	await addViewer(TOPIC_REF, "u:user-1")
 	expect(await readViewerEstimate(TOPIC_REF)).toBeNull()
 	expect(await takeChangedViewerCountRefs()).toBeNull()
+})
+
+test("a sync batch leaves additional viewer counters for the next read", async () => {
+	// One more than a batch must come back exactly once across the two reads.
+	stubRedisClient()
+	const refs = Array.from({ length: VIEWER_COUNT_BATCH_SIZE + 1 }, (_, index) => ({
+		...TOPIC_REF,
+		id: `topic-${index}`,
+	}))
+	await markViewerCountRefsChanged(refs)
+	const first = await takeChangedViewerCountRefs()
+	const second = await takeChangedViewerCountRefs()
+	expect(first).toHaveLength(VIEWER_COUNT_BATCH_SIZE)
+	expect(second).toHaveLength(1)
+	expect(new Set([...(first ?? []), ...(second ?? [])].map((ref) => ref.id))).toEqual(
+		new Set(refs.map((ref) => ref.id)),
+	)
 })

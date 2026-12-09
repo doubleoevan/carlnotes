@@ -15,8 +15,8 @@ import { isAdminRole, isLeaderRole } from "../authorization"
 import type { AnalyticsProperties } from "../currentUser"
 import { clearTeamMemberPages } from "../edgeCache"
 import { clearOwnTopicUpdates } from "../news/topicUpdatesCaches"
-import { deletePodcastFeedToken } from "../podcast/podcastFeedTokens"
-import { updateTopicSubscriberCount } from "../topic/subscriberCounts"
+import { deletePodcastFeedTokens } from "../podcast/podcastFeedTokens"
+import { updateTopicSubscriberCounts } from "../topic/subscriberCounts"
 
 /**
  * The user's role on a team, or null for a non-member. The one team authority answer routes build on.
@@ -193,9 +193,10 @@ export async function saveTeamTopicSubscriptions(
 		.returning({ topicId: subscriptions.topicId, subscriberUserId: subscriptions.subscriberUserId })
 
 	// update each topic's subscriber count
-	for (const teamTopic of teamTopics) {
-		await updateTopicSubscriberCount(teamTopic.id, transaction)
-	}
+	await updateTopicSubscriberCounts(
+		teamTopics.map((topic) => topic.id),
+		transaction,
+	)
 
 	// report each subscription the team made, keyed to its subscriber
 	for (const savedSubscriptionRow of savedSubscriptionRows) {
@@ -318,15 +319,13 @@ export async function deactivateTeamTopicSubscriptions(
 				),
 			)
 			.returning({ topicId: subscriptions.topicId })
-		await Promise.all(
-			deactivatedSubscriptionRows.map(({ topicId }) => deletePodcastFeedToken({ topicId, userId }, transaction)),
+		await deletePodcastFeedTokens(
+			deactivatedSubscriptionRows.map((row) => row.topicId),
+			userId,
+			transaction,
 		)
 	}
-
-	// update each topic's subscriber count
-	for (const topicId of teamTopicIds) {
-		await updateTopicSubscriberCount(topicId, transaction)
-	}
+	await updateTopicSubscriberCounts(teamTopicIds, transaction)
 }
 
 /**

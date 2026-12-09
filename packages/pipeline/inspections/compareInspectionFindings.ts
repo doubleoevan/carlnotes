@@ -5,12 +5,12 @@
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { StoredInspectionReportCard } from "@carlnotes/contracts/inspectionReportCards"
 import type { InspectionFindingCounts } from "@carlnotes/contracts/inspections"
-import { db } from "@carlnotes/db"
+import { type DbTransaction, db } from "@carlnotes/db"
 import { inspectionFindingEvents, inspectionFindings, inspections } from "@carlnotes/db/schema/inspections"
 import { topics } from "@carlnotes/db/schema/topics"
 import { clearVisitorPagesOfTopic } from "@carlnotes/db/visitorPageCaches"
 import { reportError } from "@carlnotes/server/monitoring"
-import { and, desc, eq, inArray, isNotNull } from "drizzle-orm"
+import { and, desc, eq, getTableColumns, inArray, isNotNull, type SQL, sql } from "drizzle-orm"
 import type { InspectionRecheckResult } from "./inspectionCheckpoint"
 import {
 	type InspectionFindingMarks,
@@ -114,13 +114,8 @@ export async function compareInspectionFindings(
 			await transaction.insert(inspectionFindings).values(insertedRows)
 		}
 
-		// each changed row, one update each
-		for (const update of changes.updates) {
-			await transaction
-				.update(inspectionFindings)
-				.set(toUpdateValues(update, seen))
-				.where(eq(inspectionFindings.id, update.id))
-		}
+		// Write sparse patches without changing untouched fields.
+		await updateInspectionFindings(transaction, changes.updates, seen)
 
 		// the events, each with the Inspection and its commit
 		if (changes.events.length) {
@@ -226,4 +221,43 @@ function toUpdateValues(
 ): Partial<typeof inspectionFindings.$inferInsert> {
 	const { isLastSeen, ...values } = fields
 	return isLastSeen ? { ...values, ...seen, lastSeenAt: new Date() } : values
+}
+
+// The comparison can change two fields of the same finding in separate steps. Last write wins per field.
+async function updateInspectionFindings(
+	transaction: DbTransaction,
+	updates: InspectionFindingUpdate[],
+	seen: { lastSeenInspectionId: string; lastSeenCommitSha: string },
+): Promise<void> {
+	const byId = new Map<string, Partial<typeof inspectionFindings.$inferInsert>>()
+	for (const update of updates) {
+		byId.set(update.id, { ...byId.get(update.id), ...toUpdateValues(update, seen) })
+	}
+
+	// Bound the parameter count even when every field of a finding changes.
+	const rows = [...byId]
+	const columns = getTableColumns(inspectionFindings)
+	for (let offset = 0; offset < rows.length; offset += 100) {
+		// A bound parameter uses the same column encoder as a normal update, including encryption.
+		const batch = rows.slice(offset, offset + 100)
+		const values: Record<string, SQL> = {}
+		for (const name of Object.keys(columns) as (keyof typeof columns)[]) {
+			const column = columns[name]
+			const cases = batch.flatMap(([id, fields]) =>
+				fields[name] === undefined ? [] : [sql`when ${id} then ${sql.param(fields[name], column)}`],
+			)
+			if (cases.length) {
+				values[name] = sql`case ${inspectionFindings.id} ${sql.join(cases, sql` `)} else ${column} end`
+			}
+		}
+		await transaction
+			.update(inspectionFindings)
+			.set(values)
+			.where(
+				inArray(
+					inspectionFindings.id,
+					batch.map(([id]) => id),
+				),
+			)
+	}
 }

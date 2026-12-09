@@ -1,3 +1,4 @@
+import { toReadableTopicFilter } from "@carlnotes/db/topicViewAccess"
 // what list_topics returns: the topics a tool caller may read, each with a prompt preview and its ready sources
 
 import { type TopicImageUrls, toAbsoluteTopicImageUrls, toTopicImageUrlsOrNull } from "@carlnotes/contracts/topicImages"
@@ -8,7 +9,7 @@ import { teamMembers } from "@carlnotes/db/schema/teams"
 import { teamTopics } from "@carlnotes/db/schema/teamTopics"
 import { sources, subscriptions, topics } from "@carlnotes/db/schema/topics"
 import { appUrl } from "@carlnotes/server/appUrl"
-import { and, desc, eq, inArray, or } from "drizzle-orm"
+import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm"
 import { toTopicSourceLabel } from "../tool/topicSourceTools"
 import { loadTopicSectionIds } from "../topic/feeds"
 import { toTopicAccessFilter } from "../topic/permissions"
@@ -73,19 +74,38 @@ export async function listTopics(
 		return { items: [toMcpTopic(boundTopic, sourcesByTopic.get(boundTopic.id) ?? [])], nextCursor: null }
 	}
 
-	// load the public topics with enough findings to be shown, most subscribed first
-	const publicRows = await db
-		.select(topicColumns)
+	// Page the distinct IDs before reading prompts. Public topics are capped before deduplication.
+	const offset = fromCursor(cursor)
+	const publicTopics = db
+		.select({ id: topics.id })
 		.from(topics)
 		.where(isPublicAndShown)
-		.orderBy(desc(topics.subscriberCount), desc(topics.createdAt))
+		.orderBy(desc(topics.subscriberCount), desc(topics.createdAt), topics.id)
 		.limit(MCP_TOPIC_LIST_LIMIT)
-
-	// put a user's own topics first, then the public ones, each topic once
-	const ownRows = toolCaller.kind === "user" ? await loadUserTopicRows(toolCaller.userId) : []
-	const topicRows = [...new Map([...ownRows, ...publicRows].map((topicRow) => [topicRow.id, topicRow])).values()]
-
-	return toMcpTopicPage(topicRows, cursor)
+		.as("popular")
+	const popular = db.select({ id: publicTopics.id, priority: sql<number>`4`.as("priority") }).from(publicTopics)
+	const candidates = (
+		toolCaller.kind === "user" ? toUserTopicCandidates(toolCaller.userId).unionAll(popular) : popular
+	).as("candidates")
+	const ranked = db
+		.select({ id: candidates.id, priority: sql<number>`min(${candidates.priority})`.as("priority") })
+		.from(candidates)
+		.groupBy(candidates.id)
+		.as("ranked")
+	const rows = await db
+		.select(topicColumns)
+		.from(topics)
+		.innerJoin(ranked, eq(topics.id, ranked.id))
+		.where(toReadableTopicFilter(toToolCallerUserId(toolCaller)))
+		.orderBy(
+			asc(ranked.priority),
+			desc(sql`case when ${ranked.priority}=4 then ${topics.subscriberCount} end`),
+			desc(topics.createdAt),
+			topics.id,
+		)
+		.limit(MCP_PAGE_SIZE + 1)
+		.offset(offset)
+	return toMcpTopicWindowPage(rows, offset)
 }
 
 /**
@@ -103,7 +123,10 @@ export async function listTopicSectionTopics(
 	)
 	// the rows of the window past the cursor alone, one topic more than a page holds
 	const offset = fromCursor(cursor)
-	const windowRows = await loadTopicRowsInOrder(topicIds.slice(offset, offset + MCP_PAGE_SIZE + 1))
+	const windowRows = await loadTopicRowsInOrder(
+		toToolCallerUserId(toolCaller),
+		topicIds.slice(offset, offset + MCP_PAGE_SIZE + 1),
+	)
 	return toMcpTopicWindowPage(windowRows, offset)
 }
 
@@ -129,16 +152,22 @@ export async function listSimilarTopics(
 
 	// the related topics the topic's page shows, then the same topics as list_topics returns them
 	const relatedTopics = await loadRelatedTopics(topic, toToolCallerUserId(toolCaller))
-	const topicRows = await loadTopicRowsInOrder(relatedTopics.map((relatedTopic) => relatedTopic.id))
+	const topicRows = await loadTopicRowsInOrder(
+		toToolCallerUserId(toolCaller),
+		relatedTopics.map((relatedTopic) => relatedTopic.id),
+	)
 	return { topicName: topic.name, relatedTopics, mcpPage: await toMcpTopicPage(topicRows, cursor) }
 }
 
 // the topics with these ids, in the order of the ids
-async function loadTopicRowsInOrder(topicIds: string[]): Promise<McpTopicRow[]> {
+async function loadTopicRowsInOrder(userId: string | null, topicIds: string[]): Promise<McpTopicRow[]> {
 	if (topicIds.length === 0) {
 		return []
 	}
-	const topicRows = await db.select(topicColumns).from(topics).where(inArray(topics.id, topicIds))
+	const topicRows = await db
+		.select(topicColumns)
+		.from(topics)
+		.where(and(inArray(topics.id, topicIds), toReadableTopicFilter(userId)))
 	const topicRowsById = new Map(topicRows.map((topicRow) => [topicRow.id, topicRow]))
 	return topicIds.flatMap((topicId) => topicRowsById.get(topicId) ?? [])
 }
@@ -157,39 +186,50 @@ async function toMcpTopicWindowPage(windowRows: McpTopicRow[], offset: number): 
 	return packPageFromWindow(mcpTopics, { offset })
 }
 
-// load the topics a user owns, subscribes to, or holds through a team, all at once
-async function loadUserTopicRows(userId: string): Promise<McpTopicRow[]> {
-	const [ownedRows, subscribedRows, owningTeamRows, sharedTeamRows] = await Promise.all([
-		db.select(topicColumns).from(topics).where(eq(topics.ownerId, userId)),
-		db
-			.select(topicColumns)
-			.from(topics)
-			.innerJoin(
-				subscriptions,
-				and(
-					eq(subscriptions.topicId, topics.id),
-					eq(subscriptions.subscriberUserId, userId),
-					eq(subscriptions.isActive, true),
+// Keep ownership, subscriptions and the two team paths in their original priority order.
+// biome-ignore lint/nursery/useExplicitReturnType: Drizzle infers the union's query builder.
+function toUserTopicCandidates(userId: string) {
+	return db
+		.select({ id: topics.id, priority: sql<number>`0`.as("priority") })
+		.from(topics)
+		.where(eq(topics.ownerId, userId))
+		.unionAll(
+			db
+				.select({ id: topics.id, priority: sql<number>`1`.as("priority") })
+				.from(topics)
+				.innerJoin(
+					subscriptions,
+					and(
+						eq(subscriptions.topicId, topics.id),
+						eq(subscriptions.subscriberUserId, userId),
+						eq(subscriptions.isActive, true),
+					),
+				)
+				.where(or(eq(topics.visibility, "public"), toTopicAccessFilter(userId))),
+		)
+		.unionAll(
+			db
+				.select({ id: topics.id, priority: sql<number>`2`.as("priority") })
+				.from(topics)
+				.innerJoin(
+					teamMembers,
+					and(eq(teamMembers.teamId, topics.teamId), eq(teamMembers.userId, userId), eq(teamMembers.isActive, true)),
 				),
-			)
-			.where(or(eq(topics.visibility, "public"), toTopicAccessFilter(userId))),
-		db
-			.select(topicColumns)
-			.from(topics)
-			.innerJoin(
-				teamMembers,
-				and(eq(teamMembers.teamId, topics.teamId), eq(teamMembers.userId, userId), eq(teamMembers.isActive, true)),
-			),
-		db
-			.select(topicColumns)
-			.from(teamTopics)
-			.innerJoin(topics, eq(topics.id, teamTopics.topicId))
-			.innerJoin(
-				teamMembers,
-				and(eq(teamMembers.teamId, teamTopics.teamId), eq(teamMembers.userId, userId), eq(teamMembers.isActive, true)),
-			),
-	])
-	return [...ownedRows, ...subscribedRows, ...owningTeamRows, ...sharedTeamRows]
+		)
+		.unionAll(
+			db
+				.select({ id: topics.id, priority: sql<number>`3`.as("priority") })
+				.from(teamTopics)
+				.innerJoin(topics, eq(topics.id, teamTopics.topicId))
+				.innerJoin(
+					teamMembers,
+					and(
+						eq(teamMembers.teamId, teamTopics.teamId),
+						eq(teamMembers.userId, userId),
+						eq(teamMembers.isActive, true),
+					),
+				),
+		)
 }
 
 // a topic row with the columns a list reads

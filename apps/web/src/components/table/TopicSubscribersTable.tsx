@@ -1,61 +1,68 @@
 import { fetchAdminTopicSubscribers } from "@carlnotes/client/billingClient"
-import type { AdminTopicSubscriberRow } from "@carlnotes/contracts/admin"
+import { TABLE_PAGE_SIZE } from "@carlnotes/contracts/pagination"
 import { toCountLabel } from "@carlnotes/contracts/text"
-import { MINUTE_MS } from "@carlnotes/contracts/time"
+import { useRowSort } from "@carlnotes/core/hooks/useRowSort"
 import { toDateLabel } from "@carlnotes/core/lib/labels"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { useQuery } from "@tanstack/react-query"
+import { useState } from "react"
 import { CoffeeLoading } from "@/components/branding/CoffeeLoading"
 import { SUBTABLE_CARD_CLASS, TABLE_CLASS, TABLE_HEAD_CLASS, TABLE_SCROLL_CLASS } from "@/lib/tableClasses"
 import { SortableHeader } from "./SortableHeader"
 import { TableCard } from "./TableCard"
-import { TablePagination, usePaginatedRowSort } from "./TablePagination"
+import { TablePagination } from "./TablePagination"
 import { UserEmailLink, UserNameLink, UserPlanLink } from "./UserLinks"
 
-// the sort accessors for the subscribers table columns
-const topicSubscriberSortValues = {
-	subscriber: (topicSubscriber: AdminTopicSubscriberRow) => topicSubscriber.username,
-	email: (topicSubscriber: AdminTopicSubscriberRow) => topicSubscriber.email,
-	plan: (topicSubscriber: AdminTopicSubscriberRow) => topicSubscriber.plan,
-	signup: (topicSubscriber: AdminTopicSubscriberRow) => topicSubscriber.signedUpAt,
-	lastLogin: (topicSubscriber: AdminTopicSubscriberRow) => topicSubscriber.lastLoginAt ?? "",
-	subscribed: (topicSubscriber: AdminTopicSubscriberRow) => topicSubscriber.subscribedAt,
-	emails: (topicSubscriber: AdminTopicSubscriberRow) => (topicSubscriber.isEmailEnabled ? 1 : 0),
-	emailed: (topicSubscriber: AdminTopicSubscriberRow) => topicSubscriber.emailCount,
-	lastEmail: (topicSubscriber: AdminTopicSubscriberRow) => topicSubscriber.lastEmailedAt ?? "",
-}
-
-/**
- * A topic's subscribers in the admin console, read when the table opens. It shows the loading mug until they arrive.
- */
+// Sort and page on the server while retaining totals across all pages.
 export function TopicSubscribersTable({ topicId }: { topicId: string }) {
-	// read the subscribers when the table opens, and reuse them on a reopen within a minute
-	const { data: topicSubscribers, isError } = useQuery({
-		queryKey: ["admin-topic-subscribers", topicId],
-		queryFn: () => fetchAdminTopicSubscribers(topicId),
-		staleTime: MINUTE_MS,
-	})
-
-	// show loaded subscribers even after a failed refetch, then the error message, then the loading mug
-	if (topicSubscribers) {
-		return <LoadedTopicSubscribersTable topicSubscribers={topicSubscribers} />
+	const [page, setPage] = useState(0)
+	const [pageSize, setPageSize] = useState(TABLE_PAGE_SIZE)
+	const rowSort = useRowSort({ rows: [], valueByKey: {} })
+	const sort = {
+		...rowSort,
+		toggleSort: (key: string): void => {
+			rowSort.toggleSort(key)
+			setPage(0)
+		},
 	}
-	if (isError) {
-		return <p className="text-muted-foreground py-2 text-sm">Couldn't load the followers.</p>
+	const query = {
+		page: String(page),
+		pageSize: String(pageSize),
+		sortKey: sort.sortKey ?? undefined,
+		descending: sort.isDescending ? ("1" as const) : undefined,
 	}
-	return <CoffeeLoading className="min-h-0 justify-start py-2 text-sm" />
-}
-
-// a topic's loaded subscribers as a sortable, paged table with email totals
-function LoadedTopicSubscribersTable({ topicSubscribers }: { topicSubscribers: AdminTopicSubscriberRow[] }) {
-	// sort feeds pagination, so a sorted column reorders across every page. rows start in the api's newest-first order
-	const { pageRows, sort, pagination } = usePaginatedRowSort({
-		rows: topicSubscribers,
-		valueByKey: topicSubscriberSortValues,
+	const { data, isError } = useQuery({
+		queryKey: ["admin-topic-subscribers", topicId, query],
+		queryFn: () => fetchAdminTopicSubscribers(topicId, query),
+		staleTime: 0,
 	})
-	// the footer's email totals span every subscriber, not just the visible page
-	const emailOnCount = topicSubscribers.filter((topicSubscriber) => topicSubscriber.isEmailEnabled).length
-	const totalEmailCount = topicSubscribers.reduce((sum, topicSubscriber) => sum + topicSubscriber.emailCount, 0)
+	if (!data) {
+		return isError ? (
+			<p className="text-muted-foreground py-2 text-sm">Couldn't load followers.</p>
+		) : (
+			<CoffeeLoading className="min-h-0 justify-start py-2 text-sm" />
+		)
+	}
+
+	// A subscriber can leave while the last page is loading. Refresh totals from the first page.
+	if (page > 0 && !data.subscribers.length) {
+		setPage(0)
+		return null
+	}
+
+	// Keep the footer and page controls tied to the whole topic.
+	const { subscribers: pageRows, rowCount, emailOnCount, totalEmailCount } = data
+	const pagination = {
+		page,
+		pageSize,
+		rowCount,
+		pageCount: Math.max(1, Math.ceil(rowCount / pageSize)),
+		setPage,
+		setPageSize: (size: number): void => {
+			setPageSize(size)
+			setPage(0)
+		},
+	}
 	return (
 		<TableCard className={SUBTABLE_CARD_CLASS}>
 			<div className={TABLE_SCROLL_CLASS}>
@@ -116,9 +123,9 @@ function LoadedTopicSubscribersTable({ topicSubscribers }: { topicSubscribers: A
 					</tbody>
 					<tfoot>
 						<tr className="text-muted-foreground">
-							<td className="py-2 pr-4">{`Total ${toCountLabel(topicSubscribers.length, "follower")}`}</td>
+							<td className="py-2 pr-4">{`Total ${toCountLabel(rowCount, "follower")}`}</td>
 							<td colSpan={5} />
-							<td className="py-2 pr-4">{`${emailOnCount}/${topicSubscribers.length} on`}</td>
+							<td className="py-2 pr-4">{`${emailOnCount}/${rowCount} on`}</td>
 							<td className="py-2 pr-4">{`${totalEmailCount} sent`}</td>
 							<td />
 						</tr>

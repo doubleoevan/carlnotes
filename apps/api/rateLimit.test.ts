@@ -68,7 +68,7 @@ test("the store maps a counted rate limit window to hits and a reset time", asyn
 		totalHits: 3,
 		resetTime: new Date(resetAt),
 	})
-	expect(incrementRateLimitWindowSpy).toHaveBeenCalledWith("rate-limit:user:user-1", 60_000)
+	expect(incrementRateLimitWindowSpy).toHaveBeenCalledWith("rate-limit:user:user-1", 60_000, 1)
 })
 
 // with Redis unreachable the counter counts in this process's memory, so the 31st request inside a minute is rejected

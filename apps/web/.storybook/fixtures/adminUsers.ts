@@ -1,6 +1,6 @@
 // the invented users the admin console lists: the users table's signed-in admin and three users, and a topic's
 // subscribers
-import type { AdminTopicSubscriberRow, AdminUserRow } from "@carlnotes/contracts/admin"
+import type { AdminTopicSubscriberPage, AdminTopicSubscriberRow, AdminUserRow } from "@carlnotes/contracts/admin"
 import { DAY_MS } from "@carlnotes/contracts/time"
 import { FIXTURE_DATE, STORY_ADMIN, STORY_PEOPLE, toStoryEmail } from "../fixtures"
 
@@ -73,7 +73,7 @@ export const ADMIN_USER_ROW_FIXTURES: AdminUserRow[] = [
  * A topic's subscribers in the admin console: the story people, newest first, one with the topic's emails off and one
  * with no recorded login.
  */
-export const TOPIC_SUBSCRIBER_FIXTURES: AdminTopicSubscriberRow[] = STORY_PEOPLE.map((storyPerson, i) => ({
+const TOPIC_SUBSCRIBER_FIXTURES: AdminTopicSubscriberRow[] = STORY_PEOPLE.map((storyPerson, i) => ({
 	userId: storyPerson.userId,
 	username: storyPerson.username,
 	avatarVersion: null,
@@ -110,4 +110,11 @@ function toAdminUserRow(overrides: Partial<AdminUserRow> & Pick<AdminUserRow, "i
 		budgetCents: 200,
 		...overrides,
 	}
+}
+
+export const TOPIC_SUBSCRIBER_PAGE_FIXTURE: AdminTopicSubscriberPage = {
+	subscribers: TOPIC_SUBSCRIBER_FIXTURES,
+	rowCount: TOPIC_SUBSCRIBER_FIXTURES.length,
+	emailOnCount: TOPIC_SUBSCRIBER_FIXTURES.filter((row) => row.isEmailEnabled).length,
+	totalEmailCount: TOPIC_SUBSCRIBER_FIXTURES.reduce((sum, row) => sum + row.emailCount, 0),
 }

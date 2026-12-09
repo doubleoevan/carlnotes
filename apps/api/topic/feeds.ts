@@ -1,9 +1,16 @@
+import { toReadableTopicFilter } from "@carlnotes/db/topicViewAccess"
 // the topic feed logic for the homepage route. it batches every topic's data in one pass and builds each feed in memory
 
 import type { TopicFinding } from "@carlnotes/contracts/findings"
 import { EMPTY_REACTION_SUMMARY, toSocialTargetKey } from "@carlnotes/contracts/social"
 import { toTopicImageUrlsOrNull } from "@carlnotes/contracts/topicImages"
-import type { TopicFeed, TopicFeedResponse, TopicSectionKey } from "@carlnotes/contracts/topics"
+import {
+	TOPICS_PER_PAGE,
+	type TopicFeed,
+	type TopicFeedPageIndexes,
+	type TopicFeedResponse,
+	type TopicSectionKey,
+} from "@carlnotes/contracts/topics"
 import { db, isPublicAndShown } from "@carlnotes/db"
 import { cacheJson } from "@carlnotes/db/redis"
 import { subscriptions, topics } from "@carlnotes/db/schema/topics"
@@ -94,7 +101,7 @@ async function publicSectionTopics(userId: string | null): Promise<{
 	}
 	// re-checking visibility drops a topic made private inside the cached period
 	// ponytail: a popular topic the user owns shortens their popular list until the cache refreshes, fine at this cached period
-	const idFilter = and(inArray(topics.id, sectionIds), eq(topics.visibility, "public"))
+	const idFilter = and(inArray(topics.id, sectionIds), toReadableTopicFilter(null))
 	const topicRows = await db
 		.select()
 		.from(topics)
@@ -117,7 +124,7 @@ export async function loadTopicSectionIds(userId: string | null, sectionKey: Top
 			return []
 		}
 		// the section's own filter, the same one its feed reads
-		const sectionFilter = sectionKey === "yours" ? eq(topics.ownerId, userId) : toSubscribedSectionFilter(userId)
+		const sectionFilter = toUserTopicSectionFilter(userId, sectionKey)
 		const topicIdRows = await db
 			.select({ id: topics.id })
 			.from(topics)
@@ -131,9 +138,49 @@ export async function loadTopicSectionIds(userId: string | null, sectionKey: Top
 	return (sectionKey === "home" ? homeTopics : popularTopics).map((topic) => topic.id)
 }
 
-// the topics a user actively follows, less the ones they own
-function toSubscribedSectionFilter(userId: string): SQL | undefined {
-	return and(ne(topics.ownerId, userId), inArray(topics.id, activeSubscriptionTopicIdQuery(userId)))
+// A subscription can outlive access. Apply the same predicate to the tag index and the page rows.
+function toUserTopicSectionFilter(userId: string, section: "yours" | "subscribed"): SQL | undefined {
+	const membership =
+		section === "yours"
+			? eq(topics.ownerId, userId)
+			: and(ne(topics.ownerId, userId), inArray(topics.id, activeSubscriptionTopicIdQuery(userId)))
+	return and(membership, toReadableTopicFilter(userId))
+}
+
+// Older clients and global sorting use the whole section. Paged clients need only tags and ids outside the page.
+async function loadUserTopicSection(
+	filter: SQL | undefined,
+	page?: number,
+): Promise<{
+	rows: (typeof topics.$inferSelect)[]
+	position?: { page: number; totalCount: number }
+	allTags?: string[]
+}> {
+	if (page === undefined) {
+		return { rows: await db.select().from(topics).where(filter).orderBy(desc(topics.createdAt), topics.id) }
+	}
+
+	// Keep the tag picker and last-page clamp accurate without hydrating every topic.
+	const index = await db
+		.select({ id: topics.id, tags: topics.tags })
+		.from(topics)
+		.where(filter)
+		.orderBy(desc(topics.createdAt), topics.id)
+	const shownPage = Math.min(page, Math.max(0, Math.ceil(index.length / TOPICS_PER_PAGE) - 1))
+	const start = shownPage * TOPICS_PER_PAGE
+	const ids = index.slice(start, start + TOPICS_PER_PAGE).map((row) => row.id)
+	const rows = ids.length
+		? await db
+				.select()
+				.from(topics)
+				.where(and(filter, inArray(topics.id, ids)))
+				.orderBy(desc(topics.createdAt), topics.id)
+		: []
+	return {
+		rows,
+		position: { page: shownPage, totalCount: index.length },
+		allTags: [...new Set(index.flatMap((row) => row.tags))],
+	}
 }
 
 /**
@@ -142,25 +189,28 @@ function toSubscribedSectionFilter(userId: string): SQL | undefined {
 export async function buildTopicFeeds(
 	userId: string | null,
 	includeConsumedResources: boolean,
+	pages?: TopicFeedPageIndexes,
 ): Promise<Pick<TopicFeedResponse, "sections">> {
 	// the user's own topics, and the topics they subscribe to but don't own. both read newest first.
 	// an unordered select leaves the order to the database, which moves a row after any update to it
-	const [ownersTopics, subscribedTopics, { homeTopics, popularTopics }] = await traceRequestStage(
+	const [ownedSection, subscribedSection, { homeTopics, popularTopics }] = await traceRequestStage(
 		"topic_feed.sections",
 		() =>
 			Promise.all([
 				userId
-					? db.select().from(topics).where(eq(topics.ownerId, userId)).orderBy(desc(topics.createdAt))
-					: Promise.resolve([]),
+					? loadUserTopicSection(toUserTopicSectionFilter(userId, "yours"), pages?.yours)
+					: Promise.resolve({ rows: [], position: undefined, allTags: undefined }),
 				// subscribed topics never include one this user owns
 				userId
-					? db.select().from(topics).where(toSubscribedSectionFilter(userId)).orderBy(desc(topics.createdAt))
-					: Promise.resolve([]),
+					? loadUserTopicSection(toUserTopicSectionFilter(userId, "subscribed"), pages?.subscribed)
+					: Promise.resolve({ rows: [], position: undefined, allTags: undefined }),
 				publicSectionTopics(userId),
 			]),
 	)
 
 	// fetch every loaded topic's feed data in one batch keyed by topic id, then build each feed in memory
+	const { rows: ownersTopics, ...ownedPage } = ownedSection
+	const { rows: subscribedTopics, ...subscribedPage } = subscribedSection
 	const combinedTopics = [...ownersTopics, ...subscribedTopics, ...homeTopics, ...popularTopics]
 	const [topicFeedData, privateNames] = await Promise.all([
 		traceRequestStage("topic_feed.data", () => loadTopicFeedData(combinedTopics, userId)),
@@ -205,8 +255,8 @@ export async function buildTopicFeeds(
 	// only show "yours" and "subscribed" sections to a signed-in visitor
 	const sections: TopicFeedResponse["sections"] = userId
 		? [
-				{ key: "yours", topics: ownerTopicFeeds },
-				{ key: "subscribed", topics: subscribedTopicFeeds },
+				{ key: "yours", topics: ownerTopicFeeds, ...ownedPage },
+				{ key: "subscribed", topics: subscribedTopicFeeds, ...subscribedPage },
 			]
 		: []
 	sections.push({ key: "home", topics: homeTopicFeeds }, { key: "popular", topics: popularTopicFeeds })

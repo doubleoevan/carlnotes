@@ -42,7 +42,7 @@ export type ReceivePersonalSourceEntryOptions = {
 	existingSourceId?: string
 	// a send to several Topics, or one conversation of an import
 	sendBatch?: { topicIds: string[]; isFirstTopic: boolean }
-	importBatch?: { topic?: typeof topics.$inferSelect; sourceId?: string }
+
 	// the adapter's check, under the sender's lock, that the sender is still connected
 	authorizeSender: (transaction: DbTransaction) => Promise<boolean>
 }
@@ -67,7 +67,7 @@ async function receiveLockedPersonalSourceEntry(
 ): Promise<PersonalSourcesSendResult> {
 	// a sender whose connection is gone gets a disconnected result
 	if (
-		(!options.importBatch?.topic && !(await lockPersonalSourcesSender(transaction, options.userId))) ||
+		!(await lockPersonalSourcesSender(transaction, options.userId)) ||
 		!(await options.authorizeSender(transaction))
 	) {
 		return { status: "disconnected" }
@@ -116,7 +116,7 @@ async function acceptIdentifiedEntry(
 	}
 
 	// the Topic must exist
-	const topic = options.importBatch?.topic ?? (await lockPersonalSourcesTopic(transaction, options.topicId))
+	const topic = await lockPersonalSourcesTopic(transaction, options.topicId)
 	if (!topic) {
 		return { status: "not_found" }
 	}
@@ -132,11 +132,6 @@ async function acceptIdentifiedEntry(
 	// a sender without the capability gets the same result as a missing Topic
 	if (!(await decidePersonalSourcesCapability({ userId, capability, topic, transaction }))) {
 		return { status: "not_found" }
-	}
-
-	// an import's later entries reuse the locked Topic
-	if (options.importBatch) {
-		options.importBatch.topic = topic
 	}
 
 	// preserve retry identity independently of deleted content
@@ -166,9 +161,7 @@ async function persistPersonalSourceEntry(
 	},
 ): Promise<PersonalSourcesSendResult> {
 	const encryptedPayload = encryptPrivateText(JSON.stringify(options.payload))
-	const topicSource = options.importBatch?.sourceId
-		? { id: options.importBatch.sourceId }
-		: await resolvePersonalSource(transaction, options)
+	const topicSource = await resolvePersonalSource(transaction, options)
 	if (!topicSource) {
 		return { status: "not_found" }
 	}
@@ -194,13 +187,7 @@ async function persistPersonalSourceEntry(
 		throw new Error("Personal sources entry insertion returned no id")
 	}
 	await persistPersonalSourcesLinks(transaction, entry.id, options.payload.links)
-	// an import transaction changes this sender's revision once, on its first new entry
-	if (!options.importBatch?.sourceId) {
-		await invalidatePersonalSourcesContext(transaction, { topicId: options.topicId, userId: options.userId })
-	}
-	if (options.importBatch) {
-		options.importBatch.sourceId = topicSource.id
-	}
+	await invalidatePersonalSourcesContext(transaction, { topicId: options.topicId, userId: options.userId })
 	await chargePersonalSourcesConfirmation(transaction, options)
 
 	// count distinct waiting links without copying their plaintext into retry metadata
@@ -229,7 +216,7 @@ async function persistPersonalSourceEntry(
 }
 
 // an existing provider confirmation must never recreate a removed Source
-async function resolvePersonalSource(
+export async function resolvePersonalSource(
 	transaction: DbTransaction,
 	options: ReceivePersonalSourceEntryOptions,
 ): Promise<{ id: string } | undefined> {
@@ -339,7 +326,7 @@ async function replayPersonalSourcesDelivery(
 }
 
 // bind a retry digest to the complete accepted content and destination
-function toPersonalSourcesPayloadDigest(options: ReceivePersonalSourceEntryOptions): string {
+export function toPersonalSourcesPayloadDigest(options: ReceivePersonalSourceEntryOptions): string {
 	return toAuthSecretSignature({
 		value: JSON.stringify([
 			options.topicId,
