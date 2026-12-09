@@ -7,7 +7,7 @@ import type { topics } from "@carlnotes/db/schema/topics"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import { loadLatestPodcastEpisodeSummaries, loadLatestPodcastEpisodes } from "./latestPodcastEpisodes"
 import type { PodcastEpisodeRowTopic } from "./podcastEpisodeShapes"
-import { loadPodcastEpisodeSummaries, toPodcastEpisode } from "./podcastEpisodeShapes"
+import { loadPodcastEpisode, loadPodcastEpisodeSummaries, toPodcastEpisode } from "./podcastEpisodeShapes"
 import { toPublishedPodcastEpisodeRow } from "./podcastEpisodeTestFixtures"
 
 // the speech model, which turns podcast episodes on, the transcription model, which turns voice chat on beside it, and
@@ -208,3 +208,34 @@ function toPodcastEpisodeRowTopic(podcastEpisodeId: string, episodeNumber: numbe
 		topic: { id: "topic-1", name: "Agents", visibility: "public", imageHash: null },
 	}
 }
+
+test("an older inspection episode reads current issue statuses in its one chapter query", async () => {
+	// separate the architecture chapter from two Inspection Findings with different outcomes
+	Bun.env.BETTER_AUTH_SECRET = "test-secret"
+	const episode = toPodcastEpisodeRowTopic("episode-1", 1)
+	episode.podcastEpisodeRow.kind = "inspection"
+	const sentQueries = stubConnectionPool(({ text }) => {
+		if (!text.includes('from "episode_chapters"')) {
+			return []
+		}
+		return [null, "dismissed", "fixed"].map((status, position) => [
+			...toTableRow(podcastEpisodeChapters, {
+				podcastEpisodeId: "episode-1",
+				position,
+				title: "Chapter",
+				sourceUrl: "",
+				inspectionFindingId: status ? `issue-${position}` : null,
+			}),
+			status,
+		])
+	})
+
+	// keep the overview and load both statuses in one query
+	const { chapters } = await loadPodcastEpisode({ ...episode, userId: null })
+	expect(chapters.map((chapter) => chapter.inspectionFindingStatus)).toEqual([undefined, "dismissed", "fixed"])
+	const queries = sentQueries.filter(({ text }) => text.includes('from "episode_chapters"'))
+	expect(queries).toHaveLength(1)
+	expect(queries[0]?.text).toContain(
+		'left join "inspection_findings" on "inspection_findings"."id" = "episode_chapters"."inspection_finding_id"',
+	)
+})

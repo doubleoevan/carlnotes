@@ -1,6 +1,7 @@
 import type { TopicFinding } from "@carlnotes/contracts/findings"
 import type { PodcastEpisode, PodcastEpisodeChapter } from "@carlnotes/contracts/podcast"
 import { InspectionFindingThumbs } from "@carlnotes/core/components/InspectionFindingPopup"
+import { PodcastEpisodeChapterStatus } from "@carlnotes/core/components/PodcastEpisodeChapterStatus"
 import {
 	type ChapterTopicFeed,
 	isPodcastEpisodeChapterRatable,
@@ -151,7 +152,7 @@ function PodcastEpisodeChapterRow({
 				{/* the source and times, then the pill that plays the chapter, over the row's click area. the pills wrap
 				under the source on a narrow line */}
 				<div className="text-muted-foreground flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-xs">
-					<ChapterSourceLine chapter={chapter} hasNote={hasNote} />
+					<ChapterSourceLine chapter={chapter} hasNote={hasNote} topicId={chapterTopicFeed.topic.id} />
 					<PodcastEpisodeChapterPill
 						podcastEpisode={podcastEpisode}
 						chapter={chapter}
@@ -201,16 +202,26 @@ function PodcastEpisodeChapterRow({
 	)
 }
 
-// a chapter's source and times, which open its note or popup. without either, a finding chapter's file and lines open
-// the code still's lines on GitHub
-function ChapterSourceLine({ chapter, hasNote }: { chapter: PodcastEpisodeChapter; hasNote: boolean }) {
+// show the status before the source and times. link directly to the code when no popup is available
+function ChapterSourceLine({
+	chapter,
+	hasNote,
+	topicId,
+}: {
+	chapter: PodcastEpisodeChapter
+	hasNote: boolean
+	topicId: string
+}) {
+	// use the same status and source for every way to open a chapter
 	const chapterSourceLabel = toPodcastEpisodeChapterSourceLabel(chapter)
+	const chapterStatusLabel = <PodcastEpisodeChapterStatus topicId={topicId} chapter={chapter} shouldAppendSeparator />
 	const chapterPermalink = toPodcastEpisodeChapterPermalink(chapter)
 	if (hasNote) {
 		return (
 			// the source label, a 24-pixel-tall target that grows down into the row's padding, clear of the title
 			<PopoverTrigger asChild>
 				<button type="button" className="-mb-2 min-w-0 truncate pb-2 text-left">
+					{chapterStatusLabel}
 					{chapterSourceLabel}
 				</button>
 			</PopoverTrigger>
@@ -220,13 +231,17 @@ function ChapterSourceLine({ chapter, hasNote }: { chapter: PodcastEpisodeChapte
 	// the file and lines over the row's click area, then the times, or the source label alone
 	return chapterPermalink ? (
 		<span className="min-w-0 truncate">
+			{chapterStatusLabel}
 			<AnchorLink href={chapterPermalink.url} className="hover:text-foreground relative z-10 underline">
 				{chapterPermalink.label}
 			</AnchorLink>
 			{` · ${toPodcastEpisodeChapterTimesLabel(chapter)}`}
 		</span>
 	) : (
-		<span className="min-w-0 truncate">{chapterSourceLabel}</span>
+		<span className="min-w-0 truncate">
+			{chapterStatusLabel}
+			{chapterSourceLabel}
+		</span>
 	)
 }
 

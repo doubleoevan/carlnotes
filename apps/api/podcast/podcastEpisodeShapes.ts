@@ -13,11 +13,11 @@ import { toPodcastEpisodePath } from "@carlnotes/contracts/seo"
 import { toPodcastEpisodeImageUrls, toTopicVideoPosterUrl } from "@carlnotes/contracts/topicImages"
 import { db } from "@carlnotes/db"
 import { memoizeRowsById } from "@carlnotes/db/requestMemo"
-import { inspections } from "@carlnotes/db/schema/inspections"
+import { inspectionFindings, inspections } from "@carlnotes/db/schema/inspections"
 import { podcastEpisodeChapters, podcastEpisodes, topicVideos } from "@carlnotes/db/schema/podcast"
 import { toPodcastCoverPath } from "@carlnotes/server/podcastCoverPaths"
 import { isVoiceChatConfigured } from "@carlnotes/server/voiceChat"
-import { and, count, eq, inArray, isNotNull } from "drizzle-orm"
+import { and, count, eq, getTableColumns, inArray, isNotNull } from "drizzle-orm"
 import {
 	loadPodcastEpisodeListenRows,
 	type PodcastEpisodeListenRow,
@@ -39,10 +39,15 @@ export type TopicVideos = {
 	videoRenderingPodcastEpisodeIds: Set<string>
 }
 
+// read the current Inspection Finding status even when a later inspection verified the fix
+type PodcastEpisodeChapterRow = typeof podcastEpisodeChapters.$inferSelect & {
+	inspectionFindingStatus?: typeof inspectionFindings.$inferSelect.status | null
+}
+
 // the row, topic, chapter rows if any, listen row, ready film if any, whether the film is rendering, and the
 // workspaces its Inspection read, that a podcast episode is built from
 type ToPodcastEpisodeOptions = PodcastEpisodeRowTopic & {
-	podcastEpisodeChapterRows?: (typeof podcastEpisodeChapters.$inferSelect)[]
+	podcastEpisodeChapterRows?: PodcastEpisodeChapterRow[]
 	podcastEpisodeListenRow?: PodcastEpisodeListenRow
 	readyTopicVideo?: ReadyTopicVideo
 	isVideoRendering?: boolean
@@ -206,7 +211,17 @@ export function toPodcastEpisode({
 		video: toTopicVideo(podcastEpisodeRow.id, readyTopicVideo),
 		isVideoRendering,
 		chapters: podcastEpisodeChapterRows.map(
-			({ position, title, findingId, sourceUrl, rating, startSeconds, endSeconds, inspectionFindingId }) => ({
+			({
+				position,
+				title,
+				findingId,
+				sourceUrl,
+				rating,
+				startSeconds,
+				endSeconds,
+				inspectionFindingId,
+				inspectionFindingStatus,
+			}) => ({
 				position,
 				title,
 				findingId,
@@ -217,6 +232,9 @@ export function toPodcastEpisode({
 				endSeconds,
 				// an inspection chapter names its Inspection Finding, or null, and a Scan's chapter leaves it out
 				...(podcastEpisodeRow.kind === "inspection" ? { inspectionFindingId } : {}),
+				...(podcastEpisodeRow.kind === "inspection" && inspectionFindingId && inspectionFindingStatus
+					? { inspectionFindingStatus }
+					: {}),
 			}),
 		),
 		// the user's progress
@@ -306,14 +324,13 @@ export async function loadTopicVideos(podcastEpisodeIds: string[]): Promise<Topi
 
 // each podcast episode's chapters in their order by its id, each read once in a request. a podcast episode with no
 // chapter has no entry
-function loadChapterRows(
-	podcastEpisodeIds: string[],
-): Promise<Map<string, (typeof podcastEpisodeChapters.$inferSelect)[]>> {
+function loadChapterRows(podcastEpisodeIds: string[]): Promise<Map<string, PodcastEpisodeChapterRow[]>> {
 	return memoizeRowsById("chapter-rows", podcastEpisodeIds, async (missingIds) => {
 		// the chapters of the podcast episodes that no earlier read in the request read, grouped by their podcast episode
 		const chapterRows = await db
-			.select()
+			.select({ ...getTableColumns(podcastEpisodeChapters), inspectionFindingStatus: inspectionFindings.status })
 			.from(podcastEpisodeChapters)
+			.leftJoin(inspectionFindings, eq(inspectionFindings.id, podcastEpisodeChapters.inspectionFindingId))
 			.where(inArray(podcastEpisodeChapters.podcastEpisodeId, missingIds))
 			.orderBy(podcastEpisodeChapters.position)
 		return Map.groupBy(chapterRows, (chapterRow) => chapterRow.podcastEpisodeId)

@@ -10,7 +10,7 @@ import type {
 	RecentUpdatesVideoPlayerElements,
 } from "@carlnotes/core/components/RecentUpdatesVideoPlayer"
 import { TopicVideoPlayer, type TopicVideoPlayerElements } from "@carlnotes/core/components/TopicVideoPlayer"
-import { playTopicVideo } from "@carlnotes/core/stores/podcastEpisodePlayerStore"
+import { playTopicVideo, seekPlaybackTo } from "@carlnotes/core/stores/podcastEpisodePlayerStore"
 import {
 	FILM_PODCAST_EPISODE,
 	resetPodcastEpisodePlayerFixture,
@@ -23,10 +23,11 @@ import { ReturnedTopicVideoDialog } from "./ReturnedTopicVideoDialog"
 import { TOPIC_VIDEO_PLAYER_ELEMENTS } from "./TopicVideoPlayer"
 
 test("stacked pages of the same episode attach its playing film only to the focused page", async () => {
+	// isolate the badge from platform video controls
 	const { renderTestHook } = await import("@/lib/hookTestHarness")
 	const elements: TopicVideoPlayerElements = {
 		...TOPIC_VIDEO_PLAYER_ELEMENTS,
-		Surface: ({ isFilmLoaded }) => (isFilmLoaded ? <span data-film-view /> : null),
+		Surface: ({ isTopicVideoLoaded }) => (isTopicVideoLoaded ? <span data-film-view /> : null),
 		SeekBar: () => null,
 		Controls: () => null,
 		ControlButton: () => null,
@@ -233,5 +234,69 @@ test("reel preloads, seeks, stale clips and skips only report the active chapter
 		plays.mockRestore()
 		consumed.mockRestore()
 		await harness.close()
+	}
+})
+
+test("the film dialog and page follow the issue at the playhead and clear it on an overview", async () => {
+	// isolate the badge from platform video controls
+	const { renderTestHook } = await import("@/lib/hookTestHarness")
+	const elements: TopicVideoPlayerElements = {
+		...TOPIC_VIDEO_PLAYER_ELEMENTS,
+		Surface: () => null,
+		SeekBar: () => null,
+		Controls: () => null,
+		ControlButton: () => null,
+	}
+
+	// play two Inspection Findings followed by an overview without a linked status
+	using _playerFixture = { [Symbol.dispose]: resetPodcastEpisodePlayerFixture }
+	toAudioFixture()
+	toVideoFixture()
+	const chapter = { findingId: null, sourceUrl: "", rating: null, faviconPath: null }
+	const episode = {
+		...FILM_PODCAST_EPISODE,
+		chapters: [
+			{
+				...chapter,
+				position: 0,
+				title: "Slow lookup",
+				startSeconds: 0,
+				endSeconds: 30,
+				inspectionFindingId: "one",
+				inspectionFindingStatus: "open" as const,
+			},
+			{
+				...chapter,
+				position: 1,
+				title: "Extra request",
+				startSeconds: 30,
+				endSeconds: 60,
+				inspectionFindingId: "two",
+				inspectionFindingStatus: "fixed" as const,
+			},
+			{ ...chapter, position: 2, title: "Overview", startSeconds: 60, endSeconds: 90, inspectionFindingId: null },
+		],
+	}
+
+	// start in the first chapter with the dialog open
+	await playTopicVideo(episode, 5)
+	const view = await renderTestHook(
+		() => false,
+		(isCard) => <TopicVideoPlayer podcastEpisode={episode} isCard={isCard} elements={elements} />,
+	)
+	try {
+		// seek forward in the dialog, then back on the page without reloading the episode
+		expect(view.container.textContent).toContain("Chapter 1 · Open")
+		await act(async () => seekPlaybackTo(35))
+		expect(view.container.textContent).toContain("Chapter 2 · Fix verified")
+		expect(view.container.textContent).not.toContain("Chapter 1 · Open")
+		await view.render(() => true)
+		expect(view.container.textContent).toContain("Chapter 2 · Fix verified")
+		await act(async () => seekPlaybackTo(65))
+		expect(view.container.textContent).not.toContain("Chapter 2 · Fix verified")
+		await act(async () => seekPlaybackTo(12))
+		expect(view.container.textContent).toContain("Chapter 1 · Open")
+	} finally {
+		await view.close()
 	}
 })

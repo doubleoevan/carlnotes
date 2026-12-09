@@ -13,9 +13,11 @@ import {
 	playTopicVideo,
 	skipTopicVideoBy,
 	togglePlayback,
+	usePlayerChapter,
 	usePlayerPositionSeconds,
 	usePodcastEpisodePlayer,
 } from "../stores/podcastEpisodePlayerStore"
+import { PodcastEpisodeChapterStatus } from "./PodcastEpisodeChapterStatus"
 import type { PodcastEpisodeSeekBarProps } from "./PodcastEpisodeSeekBar"
 import { useCanShowTopicVideo } from "./TopicVideoDialogProvider"
 
@@ -35,13 +37,13 @@ export type TopicVideoPlayerElements = {
 	Card: ComponentType<{ children: ReactNode }>
 	Title: ComponentType<{ children: string; className: string }>
 	// the card's small details line
-	Text: ComponentType<{ children: string; className: string }>
+	Text: ComponentType<{ children: ReactNode; className: string }>
 	// the film's frame. it shows the poster until this podcast episode's film draws, and reports the controls its
 	// platform supports
 	Surface: ComponentType<{
 		podcastEpisode: PodcastEpisode
 		posterUrl: string | null
-		isFilmLoaded: boolean
+		isTopicVideoLoaded: boolean
 		isCaptionsShown: boolean
 		isMuted: boolean
 		onSurfaceControls: (surfaceControls: TopicVideoSurfaceControls) => void
@@ -93,7 +95,7 @@ export function TopicVideoPlayer({
 	const player = usePodcastEpisodePlayer()
 	const canShow = useCanShowTopicVideo() && isPageFocused
 	const isLoaded = canShow && player.podcastEpisode?.id === podcastEpisode.id
-	const isFilmLoaded = isLoaded && player.format === "video"
+	const isTopicVideoLoaded = isLoaded && player.format === "video"
 	const [surfaceControls, setSurfaceControls] = useState(NO_SURFACE_CONTROLS)
 	const { shown: isCaptionsShown, toggle: toggleCaptions } = useTopicVideoCaptions()
 	const [isMuted, setIsMuted] = useState(isMutedForSession)
@@ -109,29 +111,36 @@ export function TopicVideoPlayer({
 		<TopicVideoPlayback
 			elements={elements}
 			surface={
-				<Surface
-					podcastEpisode={podcastEpisode}
-					posterUrl={toPodcastEpisodePosterUrl(podcastEpisode)}
-					isFilmLoaded={isFilmLoaded}
-					isCaptionsShown={isCaptionsShown}
-					isMuted={isMuted}
-					onSurfaceControls={setSurfaceControls}
-				/>
+				<>
+					<Surface
+						podcastEpisode={podcastEpisode}
+						posterUrl={toPodcastEpisodePosterUrl(podcastEpisode)}
+						isTopicVideoLoaded={isTopicVideoLoaded}
+						isCaptionsShown={isCaptionsShown}
+						isMuted={isMuted}
+						onSurfaceControls={setSurfaceControls}
+					/>
+					<TopicVideoChapterStatusBadge
+						isTopicVideoLoaded={isTopicVideoLoaded}
+						topicId={podcastEpisode.topicId}
+						Text={Text}
+					/>
+				</>
 			}
-			isPlaying={isFilmLoaded && player.isPlaying}
+			isPlaying={isTopicVideoLoaded && player.isPlaying}
 			label={
 				canShow && player.preparingEpisodeId === podcastEpisode.id
 					? "Loading podcast episode"
-					: `${isFilmLoaded && player.isPlaying ? "Pause" : "Play"} ${podcastEpisode.episodeNumber === null ? podcastEpisode.title : `episode ${podcastEpisode.episodeNumber}`}`
+					: `${isTopicVideoLoaded && player.isPlaying ? "Pause" : "Play"} ${podcastEpisode.episodeNumber === null ? podcastEpisode.title : `episode ${podcastEpisode.episodeNumber}`}`
 			}
 			onTogglePlayback={() => {
-				if (isFilmLoaded) {
+				if (isTopicVideoLoaded) {
 					togglePlayback()
 				} else {
 					void playTopicVideo(podcastEpisode)
 				}
 			}}
-			feedback={isFilmLoaded && <Feedback isLoading={player.isLoading} errorMessage={player.errorMessage} />}
+			feedback={isTopicVideoLoaded && <Feedback isLoading={player.isLoading} errorMessage={player.errorMessage} />}
 			seekBar={
 				isLoaded ? (
 					<LoadedFilmSeekBar podcastEpisode={podcastEpisode} SeekBar={SeekBar} />
@@ -174,6 +183,29 @@ export function TopicVideoPlayer({
 		)
 	}
 	return <Group className="flex flex-col gap-3">{topicVideoPlayer}</Group>
+}
+
+// keep the badge visible while paused and let taps reach the video controls
+function TopicVideoChapterStatusBadge({
+	isTopicVideoLoaded,
+	topicId,
+	Text,
+}: {
+	isTopicVideoLoaded: boolean
+	topicId: string
+	Text: TopicVideoPlayerElements["Text"]
+}) {
+	// skip overviews and chapters without a linked Inspection Finding
+	const chapter = usePlayerChapter()
+	if (!isTopicVideoLoaded || !chapter?.inspectionFindingId || !chapter.inspectionFindingStatus) {
+		return null
+	}
+	return (
+		<Text className="pointer-events-none absolute top-2 right-2 rounded-full bg-card/95 px-2.5 py-1 text-xs font-semibold text-foreground shadow-raised">
+			{`Chapter ${chapter.position + 1} · `}
+			<PodcastEpisodeChapterStatus topicId={topicId} chapter={chapter} />
+		</Text>
+	)
 }
 
 // One film frame, seek bar and control row for both an episode and an ordered reel.

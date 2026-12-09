@@ -1,11 +1,12 @@
 import type { TopicFinding } from "@carlnotes/contracts/findings"
 import type { PodcastEpisode, PodcastEpisodeChapter } from "@carlnotes/contracts/podcast"
+import { PodcastEpisodeChapterStatus } from "@carlnotes/core/components/PodcastEpisodeChapterStatus"
 import {
 	toChapterInspectionFindingId,
 	toPodcastEpisodeChapterSourceLink,
 } from "@carlnotes/core/components/PodcastEpisodeChapters"
 import { toClockLabel } from "@carlnotes/core/lib/labels"
-import { toPodcastEpisodeChapterTotals } from "@carlnotes/core/lib/podcastEpisodeChaptersTableColumns"
+import { toPodcastEpisodeChapterTableSummary } from "@carlnotes/core/lib/podcastEpisodeChaptersTableColumns"
 import { togglePodcastEpisodeChapterPlayback } from "@carlnotes/core/stores/podcastEpisodePlayActions"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { Pause, Play } from "lucide-react"
@@ -43,8 +44,9 @@ export function PodcastEpisodeChaptersTable({ podcastEpisode, chapterTopicFeed }
 	const { isPlaying, format } = usePodcastEpisodePlayer()
 	const playerChapterPosition = usePlayerChapterPosition(podcastEpisode.id)
 
-	// how long the chapters run in total, and how many hosts their sources come from or how many are finding chapters
-	const { chapterCountLabel, durationLabel, sourceCountLabel } = toPodcastEpisodeChapterTotals(chapters)
+	// choose the columns and totals from the full episode so they stay stable across pages
+	const { chapterCountLabel, durationLabel, sourceCountLabel, sourceColumnLabel, shouldShowInspectionFindingStatus } =
+		toPodcastEpisodeChapterTableSummary(chapters)
 	return (
 		<TableCard>
 			<div className={TABLE_SCROLL_CLASS}>
@@ -53,9 +55,10 @@ export function PodcastEpisodeChaptersTable({ podcastEpisode, chapterTopicFeed }
 					<thead className={TABLE_HEAD_CLASS}>
 						<tr>
 							<th className={cn(TABLE_WIDE_FIRST_COLUMN_CLASS, "py-2 pr-4 font-normal")}>Chapter</th>
+							{shouldShowInspectionFindingStatus && <th className="py-2 pr-4 font-normal">Status</th>}
 							<th className="py-2 pr-4 font-normal">Starts</th>
 							<th className="py-2 pr-4 font-normal">Length</th>
-							<th className="py-2 font-normal">Topic Finding</th>
+							<th className="py-2 font-normal">{sourceColumnLabel}</th>
 						</tr>
 					</thead>
 					{/* the page's chapters and the first NO_SCRIPT_ROW_LIMIT are in the html.
@@ -64,6 +67,7 @@ export function PodcastEpisodeChaptersTable({ podcastEpisode, chapterTopicFeed }
 						{renderedRows.map(({ row: chapter, className }) => (
 							<PodcastEpisodeChapterRow
 								key={chapter.position}
+								shouldShowInspectionFindingStatus={shouldShowInspectionFindingStatus}
 								chapter={chapter}
 								className={className}
 								topicFinding={chapterTopicFeed.topicFindings.find(
@@ -81,6 +85,7 @@ export function PodcastEpisodeChaptersTable({ podcastEpisode, chapterTopicFeed }
 					<tfoot>
 						<tr className="text-muted-foreground">
 							<td className="py-2 pr-4">{chapterCountLabel}</td>
+							{shouldShowInspectionFindingStatus && <td />}
 							<td className="py-2 pr-4" />
 							<td className="py-2 pr-4 tabular-nums">{durationLabel}</td>
 							<td className="py-2">{sourceCountLabel}</td>
@@ -101,6 +106,7 @@ type PodcastEpisodeChapterRowProps = {
 	chapterTopicFeed: ChapterTopicFeed
 	chapter: PodcastEpisodeChapter
 	topicFinding: TopicFinding | undefined
+	shouldShowInspectionFindingStatus: boolean
 	isPlayerChapter: boolean
 	isChapterPlaying: boolean
 	className?: string
@@ -112,6 +118,7 @@ type PodcastEpisodeChapterRowProps = {
 function PodcastEpisodeChapterRow({
 	chapter,
 	topicFinding,
+	shouldShowInspectionFindingStatus,
 	isPlayerChapter,
 	isChapterPlaying,
 	className,
@@ -149,6 +156,11 @@ function PodcastEpisodeChapterRow({
 					{chapter.title}
 				</div>
 			</td>
+			{shouldShowInspectionFindingStatus && (
+				<td className="text-muted-foreground whitespace-nowrap py-2 pr-4">
+					<PodcastEpisodeChapterStatus topicId={chapterTopicFeed.topic.id} chapter={chapter} />
+				</td>
+			)}
 			{/* the chapter's start and length */}
 			<td className="text-muted-foreground py-2 pr-4 tabular-nums">{toClockLabel(chapter.startSeconds)}</td>
 			<td className="text-muted-foreground py-2 pr-4 tabular-nums">

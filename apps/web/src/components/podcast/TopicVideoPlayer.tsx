@@ -132,14 +132,14 @@ export function TopicVideoPlayer(props: TopicVideoPlayerProps) {
 function TopicVideoSurface({
 	podcastEpisode,
 	posterUrl,
-	isFilmLoaded,
+	isTopicVideoLoaded,
 	isCaptionsShown,
 	isMuted,
 	onSurfaceControls,
 }: {
 	podcastEpisode: PodcastEpisode
 	posterUrl: string | null
-	isFilmLoaded: boolean
+	isTopicVideoLoaded: boolean
 	isCaptionsShown: boolean
 	isMuted: boolean
 	onSurfaceControls: (surfaceControls: TopicVideoSurfaceControls) => void
@@ -152,21 +152,21 @@ function TopicVideoSurface({
 	const canShow = useCanShowTopicVideo()
 	useLayoutEffect(() => {
 		const frameElement = frameRef.current
-		if (!isFilmLoaded || !frameElement) {
+		if (!isTopicVideoLoaded || !frameElement) {
 			return
 		}
 		showTopicVideoElement(frameElement, podcastEpisode.id)
 		return () => hideTopicVideoElement(frameElement, podcastEpisode.id)
-	}, [isFilmLoaded, podcastEpisode.id])
+	}, [isTopicVideoLoaded, podcastEpisode.id])
 
 	// apply the session's captions and sound choices to the film element
 	useEffect(() => {
-		if (!isFilmLoaded) {
+		if (!isTopicVideoLoaded) {
 			return
 		}
 		showTopicVideoCaptions(isCaptionsShown)
 		muteTopicVideo(isMuted)
-	}, [isFilmLoaded, isCaptionsShown, isMuted])
+	}, [isTopicVideoLoaded, isCaptionsShown, isMuted])
 
 	// report the controls this browser supports. each starts this film if it is not the one loaded, and shows the
 	// film element in this frame before it acts

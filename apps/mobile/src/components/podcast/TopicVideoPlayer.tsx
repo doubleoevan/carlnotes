@@ -123,14 +123,14 @@ export function TopicVideoPlayer(props: TopicVideoPlayerProps) {
 function TopicVideoSurface({
 	podcastEpisode,
 	posterUrl,
-	isFilmLoaded,
+	isTopicVideoLoaded,
 	isCaptionsShown,
 	isMuted,
 	onSurfaceControls,
 }: {
 	podcastEpisode: PodcastEpisode
 	posterUrl: string | null
-	isFilmLoaded: boolean
+	isTopicVideoLoaded: boolean
 	isCaptionsShown: boolean
 	isMuted: boolean
 	onSurfaceControls: (surfaceControls: TopicVideoSurfaceControls) => void
@@ -168,14 +168,14 @@ function TopicVideoSurface({
 
 	// turn the film's sound off or on
 	useEffect(() => {
-		if (player && isFilmLoaded) {
+		if (player && isTopicVideoLoaded) {
 			player.muted = isMuted
 		}
-	}, [player, isMuted, isFilmLoaded])
+	}, [player, isMuted, isTopicVideoLoaded])
 
 	// show or hide the film's built-in captions now, and again once a newly loaded film lists its tracks
 	useEffect(() => {
-		if (!player || !isFilmLoaded) {
+		if (!player || !isTopicVideoLoaded) {
 			return
 		}
 		const applyCaptions = (): void => {
@@ -184,15 +184,15 @@ function TopicVideoSurface({
 		applyCaptions()
 		const subscription = player.addListener("availableSubtitleTracksChange", applyCaptions)
 		return () => subscription.remove()
-	}, [player, isCaptionsShown, isFilmLoaded])
+	}, [player, isCaptionsShown, isTopicVideoLoaded])
 
 	// show the poster until this film draws its first frame, and again once it unloads
 	useEffect(() => {
-		if (!isFilmLoaded) {
+		if (!isTopicVideoLoaded) {
 			requestedPresentation.current = null
 			setHasFirstFrame(false)
 		}
-	}, [isFilmLoaded])
+	}, [isTopicVideoLoaded])
 
 	// native controls show only while the film fills the screen. an unchecked poster loads with the session and is
 	// never stored
@@ -200,7 +200,7 @@ function TopicVideoSurface({
 	const posterImageProps = useApiImageProps(posterUrl)
 	return (
 		<View className="aspect-video w-full overflow-hidden rounded-lg bg-hero">
-			{player && isFilmLoaded && (
+			{player && isTopicVideoLoaded && (
 				<VideoView
 					ref={videoViewRef}
 					player={player}
@@ -223,7 +223,7 @@ function TopicVideoSurface({
 				/>
 			)}
 			{/* the poster over the view until the film's first frame. its url is an api path */}
-			{posterImageProps && !(isFilmLoaded && hasFirstFrame) && (
+			{posterImageProps && !(isTopicVideoLoaded && hasFirstFrame) && (
 				<Image
 					{...posterImageProps}
 					contentFit="contain"

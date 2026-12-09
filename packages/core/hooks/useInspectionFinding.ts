@@ -1,7 +1,7 @@
 // one Inspection Finding read by its id, as a podcast chapter's row and popup read it
 import { readInspectionFinding } from "@carlnotes/client/inspectionClient"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { findCachedInspectionFinding, toInspectionFindingsQueryKey } from "./useInspectionFindingActions"
+import { findCachedInspectionFinding, toInspectionFindingQueryKey } from "./useInspectionFindingActions"
 
 // how long a finding read alone stays fresh, because every update on the page writes it in place
 const FINDING_FRESH_MS = 60_000
@@ -22,7 +22,7 @@ export function useInspectionFinding({
 }) {
 	const queryClient = useQueryClient()
 	return useQuery({
-		queryKey: [...toInspectionFindingsQueryKey(topicId), "finding", inspectionFindingId],
+		queryKey: toInspectionFindingQueryKey(topicId, inspectionFindingId),
 		queryFn: () => readInspectionFinding({ topicId, inspectionFindingId }),
 		initialData: () => findCachedInspectionFinding(queryClient, topicId, inspectionFindingId),
 		staleTime: FINDING_FRESH_MS,

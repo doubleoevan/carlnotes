@@ -1,15 +1,31 @@
 import type { InspectionFindingStatus } from "@carlnotes/contracts/inspections"
 import type { DashboardChoice } from "./dashboardCharts"
 
+// share the same status labels across filters, Inspection Findings and podcast chapters
+const INSPECTION_FINDING_STATUS_LABELS: Record<InspectionFindingStatus, string> = {
+	open: "Open",
+	reopened: "Reopened",
+	fixedUnverified: "Fix marked",
+	fixed: "Fix verified",
+	dismissed: "Dismissed",
+}
+
+/**
+ * Returns the status of one Inspection Finding, including reopened issues grouped under Open in the filter.
+ */
+export function toInspectionFindingStatusLabel(status: InspectionFindingStatus): string {
+	return INSPECTION_FINDING_STATUS_LABELS[status]
+}
+
 // the findings list's filters, any of which may be checked: the open findings and each other status
 export type InspectionFindingStatusFilter = "actionable" | "fixedUnverified" | "fixed" | "dismissed"
 
 // the filters in the order the menu shows them, and the statuses each one reads
 export const FINDING_STATUS_FILTER_CHOICES: DashboardChoice<InspectionFindingStatusFilter>[] = [
-	{ value: "actionable", label: "Open" },
-	{ value: "fixedUnverified", label: "Fix marked" },
-	{ value: "fixed", label: "Fix verified" },
-	{ value: "dismissed", label: "Dismissed" },
+	{ value: "actionable", label: INSPECTION_FINDING_STATUS_LABELS.open },
+	{ value: "fixedUnverified", label: INSPECTION_FINDING_STATUS_LABELS.fixedUnverified },
+	{ value: "fixed", label: INSPECTION_FINDING_STATUS_LABELS.fixed },
+	{ value: "dismissed", label: INSPECTION_FINDING_STATUS_LABELS.dismissed },
 ]
 const FILTER_STATUSES: Record<InspectionFindingStatusFilter, InspectionFindingStatus[]> = {
 	actionable: ["open", "reopened"],

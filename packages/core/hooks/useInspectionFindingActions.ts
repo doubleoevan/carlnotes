@@ -16,7 +16,7 @@ import type {
 } from "@carlnotes/contracts/inspections"
 import { type QueryClient, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
-import { toInspectionFindingStatusLabel } from "../lib/inspectionTopicPage"
+import { toInspectionFindingStatusLabel } from "../lib/inspectionFindingFilters"
 
 // an update to one finding: mark it fixed, dismiss it with a reason, or restore it
 export type InspectionFindingUpdate =
@@ -43,23 +43,28 @@ export function toInspectionFindingsQueryKey(topicId: string): string[] {
 	return ["inspection-findings", topicId]
 }
 
+// share the cache entry between the popup and every chapter linked to this Inspection Finding
+export function toInspectionFindingQueryKey(topicId: string, inspectionFindingId: string): string[] {
+	return [...toInspectionFindingsQueryKey(topicId), "finding", inspectionFindingId]
+}
+
 /**
  * Sends one update of a finding to the api: mark it fixed, dismiss it with its reason, or restore it.
  */
-function sendFindingUpdate(
+function sendInspectionFindingUpdate(
 	topicId: string,
-	findingId: string,
-	findingUpdate: InspectionFindingUpdate,
+	inspectionFindingId: string,
+	inspectionFindingUpdate: InspectionFindingUpdate,
 ): Promise<InspectionFindingResponse | InspectionFindingUpdateRefusalResponse> {
-	if (findingUpdate.action === "markFixed") {
-		return sendInspectionFindingMarkFixed(topicId, findingId)
+	if (inspectionFindingUpdate.action === "markFixed") {
+		return sendInspectionFindingMarkFixed(topicId, inspectionFindingId)
 	}
 
 	// a dismissal names its reason, and a restore names none
-	if (findingUpdate.action === "dismiss") {
-		return sendInspectionFindingDismissal(topicId, findingId, findingUpdate.issueDismissalReason)
+	if (inspectionFindingUpdate.action === "dismiss") {
+		return sendInspectionFindingDismissal(topicId, inspectionFindingId, inspectionFindingUpdate.issueDismissalReason)
 	}
-	return sendInspectionFindingRestore(topicId, findingId)
+	return sendInspectionFindingRestore(topicId, inspectionFindingId)
 }
 
 /**
@@ -110,19 +115,24 @@ export function useInspectionFindingActions({ topicId }: { topicId: string }) {
 	const [errorLine, setErrorLine] = useState<string | null>(null)
 
 	// send an update, and keep the finding it returns
-	const updateFinding = async (findingId: string, findingUpdate: InspectionFindingUpdate): Promise<void> => {
-		setUpdatingFindingId(findingId)
+	const updateFinding = async (
+		inspectionFindingId: string,
+		inspectionFindingUpdate: InspectionFindingUpdate,
+	): Promise<void> => {
+		setUpdatingFindingId(inspectionFindingId)
 		setErrorLine(null)
 		try {
 			// a returned finding replaces the one shown
-			const result = await sendFindingUpdate(topicId, findingId, findingUpdate)
+			const result = await sendInspectionFindingUpdate(topicId, inspectionFindingId, inspectionFindingUpdate)
 			if ("finding" in result) {
+				// update the chapter even if its popup has never loaded the Inspection Finding
+				queryClient.setQueryData(toInspectionFindingQueryKey(topicId, inspectionFindingId), result.finding)
 				keepInspectionFinding(queryClient, topicId, result.finding)
 				return
 			}
 
 			// a refusal says the status the finding has now, and reads the findings again to show it
-			setErrorLine(`That issue is ${toInspectionFindingStatusLabel(result.findingStatus).toLowerCase()} now.`)
+			setErrorLine(`The current issue status is “${toInspectionFindingStatusLabel(result.findingStatus)}”.`)
 			void queryClient.invalidateQueries({ queryKey: toInspectionFindingsQueryKey(topicId) })
 		} catch {
 			// any other failure says to try again

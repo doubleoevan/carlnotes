@@ -1,6 +1,7 @@
 // the podcast contracts: an episode, its chapters, summary, transcript, and script, and a topic's podcast
 import { z } from "zod"
 import { ratings, visibilities } from "./enums"
+import { inspectionFindingStatuses } from "./inspections"
 import type { PodcastEpisodeChapterScript, PodcastEpisodeTurn } from "./payloads"
 import { displayEnum } from "./tolerantReads"
 import { topicImageUrls } from "./topicImages"
@@ -27,6 +28,8 @@ const podcastEpisodeChapter = z.object({
 	// an inspection chapter's Inspection Finding, null for its architecture and patterns chapters. a Scan's chapter
 	// leaves it out
 	inspectionFindingId: z.string().nullable().optional(),
+	// the linked Inspection Finding’s status when the episode was read
+	inspectionFindingStatus: z.enum(inspectionFindingStatuses).optional(),
 })
 
 export type PodcastEpisodeChapter = z.infer<typeof podcastEpisodeChapter>

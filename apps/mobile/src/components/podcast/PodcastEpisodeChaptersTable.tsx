@@ -1,5 +1,6 @@
 import type { PodcastEpisode, PodcastEpisodeChapter } from "@carlnotes/contracts/podcast"
 import { toHostWithoutWww } from "@carlnotes/contracts/seo"
+import { PodcastEpisodeChapterStatus } from "@carlnotes/core/components/PodcastEpisodeChapterStatus"
 import {
 	type ChapterTopicFeed,
 	toChapterInspectionFindingId,
@@ -23,7 +24,7 @@ import { useTopicResourceInfo } from "@/providers/TopicResourceInfoProvider"
 import { PodcastEpisodeVideoButton } from "./PodcastEpisodeVideoButton"
 
 /**
- * Adapts the shared chapter columns to the existing table and Finding sheet at tablet width.
+ * Adapts the shared chapter columns to the chapter table and source sheet at tablet width.
  */
 export function PodcastEpisodeChaptersTable({
 	podcastEpisode,
@@ -36,8 +37,13 @@ export function PodcastEpisodeChaptersTable({
 		chapters: podcastEpisode.chapters,
 		renderText: (text) => <Text className="text-sm text-muted-foreground">{text}</Text>,
 		renderTitle: (chapter) => <ChapterTitle podcastEpisode={podcastEpisode} chapter={chapter} />,
-		renderFinding: (chapter) => (
-			<ChapterFinding podcastEpisode={podcastEpisode} chapter={chapter} feed={chapterTopicFeed} />
+		renderInspectionFindingStatus: (chapter) => (
+			<Text className="text-sm text-muted-foreground">
+				<PodcastEpisodeChapterStatus topicId={chapterTopicFeed.topic.id} chapter={chapter} />
+			</Text>
+		),
+		renderChapterSource: (chapter) => (
+			<ChapterSource podcastEpisode={podcastEpisode} chapter={chapter} feed={chapterTopicFeed} />
 		),
 	})
 	return (
@@ -50,7 +56,7 @@ export function PodcastEpisodeChaptersTable({
 	)
 }
 
-// keep chapter playback separate from opening its Finding
+// keep chapter playback separate from opening its source
 function ChapterTitle({ podcastEpisode, chapter }: { podcastEpisode: PodcastEpisode; chapter: PodcastEpisodeChapter }) {
 	const isCurrent = usePlayerChapterPosition(podcastEpisode.id) === chapter.position
 	const { isPlaying, format } = usePodcastEpisodePlayer()
@@ -86,7 +92,7 @@ function ChapterTitle({ podcastEpisode, chapter }: { podcastEpisode: PodcastEpis
 }
 
 // use the same screen-level reader as the chapter list and feed
-function ChapterFinding({
+function ChapterSource({
 	podcastEpisode,
 	chapter,
 	feed,

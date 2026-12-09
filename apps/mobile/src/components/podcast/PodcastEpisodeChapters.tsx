@@ -1,4 +1,4 @@
-import type { PodcastEpisodeChapter } from "@carlnotes/contracts/podcast"
+import { PodcastEpisodeChapterStatus } from "@carlnotes/core/components/PodcastEpisodeChapterStatus"
 import {
 	type ChapterTopicFeed,
 	isPodcastEpisodeChapterRatable,
@@ -67,6 +67,10 @@ function PodcastEpisodeChapterRow({
 	const inspectionFindingId = toChapterInspectionFindingId(chapter, chapterTopicFeed)
 	const hasNote = Boolean(finding || inspectionFindingId)
 	const source = toPodcastEpisodeChapterSourceLabel(chapter)
+	const sourceAccessibilityLabel = inspectionFindingId
+		? undefined
+		: `Open topic finding for chapter ${chapter.position + 1}: ${chapter.title}`
+	const chapterStatusLabel = <PodcastEpisodeChapterStatus topicId={topic.id} chapter={chapter} shouldAppendSeparator />
 	const chapterPermalink = toPodcastEpisodeChapterPermalink(chapter)
 	const canRateChapter = isRatable && isPodcastEpisodeChapterRatable(chapter)
 	const handleOpenFinding = (): void => {
@@ -126,7 +130,7 @@ function PodcastEpisodeChapterRow({
 						<Pressable
 							ref={triggerRef}
 							accessibilityRole="button"
-							accessibilityLabel={`Open finding for chapter ${chapter.position + 1}: ${chapter.title}`}
+							accessibilityLabel={sourceAccessibilityLabel}
 							className="min-w-0 shrink"
 							hitSlop={toTouchTargetHitSlop(20)}
 							onPress={(event) => {
@@ -135,12 +139,14 @@ function PodcastEpisodeChapterRow({
 							}}
 						>
 							<Text numberOfLines={1} className="text-xs text-muted-foreground">
+								{chapterStatusLabel}
 								{source}
 							</Text>
 						</Pressable>
 					) : chapterPermalink ? (
-						// a finding chapter's file and lines, which open the code still's lines on GitHub, then its times
+						// show the status before the file link and chapter times
 						<View className="min-w-0 shrink flex-row items-center">
+							<Text className="text-xs text-muted-foreground">{chapterStatusLabel}</Text>
 							<AnchorLink
 								href={chapterPermalink.url}
 								accessibilityLabel={`Open ${chapterPermalink.label} on GitHub`}
@@ -157,6 +163,7 @@ function PodcastEpisodeChapterRow({
 						</View>
 					) : (
 						<Text numberOfLines={1} className="min-w-0 shrink text-xs text-muted-foreground">
+							{chapterStatusLabel}
 							{source}
 						</Text>
 					)}

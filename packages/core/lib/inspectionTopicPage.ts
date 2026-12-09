@@ -31,6 +31,7 @@ import { toTopicSlug } from "@carlnotes/contracts/seo"
 import { CHANGELOG_TITLE, OPEN_MIC_TITLE } from "@carlnotes/contracts/topicPosts"
 import type { TopicDetails, TopicResponse } from "@carlnotes/contracts/topics"
 import type { DashboardChoice } from "./dashboardCharts"
+import { toInspectionFindingStatusLabel } from "./inspectionFindingFilters"
 import { TOPIC_POST_LABELS } from "./topicPosts"
 
 // a Topic's inspection kind as the page reads it, an unknown one included
@@ -299,22 +300,6 @@ export function toInspectionFindingCommit({
 	const repository = toPermalinkRepository(permalink)
 	const commit = { commitSha: lastSeenCommitSha, commitSubject: lastSeenCommitSubject }
 	return repository ? toRepositoryLineParts({ ...repository, ...commit }).commit : null
-}
-
-// each finding status in customer copy
-const FINDING_STATUS_LABELS: Record<InspectionFindingStatus, string> = {
-	open: "Open",
-	reopened: "Reopened",
-	fixedUnverified: "Marked fixed",
-	fixed: "Verified fixed",
-	dismissed: "Dismissed",
-}
-
-/**
- * Returns a finding status in customer copy.
- */
-export function toInspectionFindingStatusLabel(status: InspectionFindingStatus): string {
-	return FINDING_STATUS_LABELS[status]
 }
 
 // the line beside a finding whose file the latest Inspection left outside what it read, and beside one it first reported
