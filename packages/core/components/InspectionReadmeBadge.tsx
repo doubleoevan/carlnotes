@@ -32,12 +32,12 @@ type InspectionReadmeBadgeProps = {
 }
 
 /**
- * Opens the README formats from a public inspection badge.
+ * Opens the README formats for the inspection badge.
  */
 export function InspectionReadmeBadge({ topic, elements, score, gradedAt }: InspectionReadmeBadgeProps) {
-	// track the dialog across changes to the Topic’s visibility
+	// offer the same badge formats for every Topic visibility
 	const [isOpen, setIsOpen] = useState(false)
-	const readmeBadgeLabel = toInspectionReadmeBadgeLabel(topic)
+	const readmeBadgeLabel = toInspectionReadmeBadgeLabel(topic.inspectionKind)
 	const inspectionKindName = toInspectionBadgeLabel(topic.inspectionKind)
 	if (!readmeBadgeLabel || !inspectionKindName) {
 		return null
@@ -55,7 +55,11 @@ export function InspectionReadmeBadge({ topic, elements, score, gradedAt }: Insp
 			{isOpen && (
 				<InspectionReadmeBadgeDialog
 					key={topic.id}
-					description={`Add a ${inspectionKindName} badge to your README.`}
+					description={
+						topic.visibility === "public"
+							? `Add a ${inspectionKindName} badge to your README.`
+							: "Anyone with the badge URL can see the inspection type and score. The link includes the topic name. Opening the topic still requires access."
+					}
 					formats={toInspectionReadmeBadgeFormats(topic, readmeBadgeLabel)}
 					elements={elements}
 					onClose={() => setIsOpen(false)}

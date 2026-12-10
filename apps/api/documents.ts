@@ -37,7 +37,7 @@ const DOCUMENT_CACHE_TTL_MS = 10 * MINUTE_MS
 // the document routes
 export const documentsRoute = new Hono<AppEnv>()
 	.get("/badge/:file", async (context) => {
-		// look up the public inspection by its stable Topic id
+		// look up the public badge by its stable Topic id
 		const file = context.req.param("file")
 		const svg = file.endsWith(".svg") ? await readInspectionReadmeBadge(file.slice(0, -4)) : null
 		if (!svg) {

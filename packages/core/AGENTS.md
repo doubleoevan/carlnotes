@@ -524,7 +524,7 @@ inspection". `lib/topicScanPages.ts`'s `toDeleteTopicCopy` says "Delete inspecti
 `components/InspectionWorkspacesPopover` is the count of the workspaces an Inspection read, which opens their list: each
 app's popover or sheet, as a link on the repository line, whose list links each workspace to its folder on GitHub, and a
 pill at the top right of an inspection podcast episode's card, film card, player card, and film dialog.
-`components/InspectionReadmeBadge.tsx` opens the four README formats from `lib/inspectionReadmeBadge.ts` beside Issues on public inspection pages. Both apps supply their existing inspection dialog controls and clipboard.
+`components/InspectionReadmeBadge.tsx` opens the four README formats from `lib/inspectionReadmeBadge.ts` beside Issues on public, invite and private inspection pages. Both apps supply their existing inspection dialog controls and clipboard.
 
 `components/InspectionTopicSection` is an inspection Topic's page section in place of the Findings feed:
 `InspectionRepositoryLine`, the "Health Code Inspection" label over GitHub's icon from each app's `HostIcon`, the

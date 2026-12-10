@@ -1,10 +1,14 @@
 import { expect, test } from "bun:test"
 import { configureApiClient } from "@carlnotes/client/apiClient"
-import { InspectionReadmeBadge } from "@carlnotes/core/components/InspectionReadmeBadge"
+import {
+	InspectionReadmeBadge,
+	type InspectionReadmeBadgeElements,
+} from "@carlnotes/core/components/InspectionReadmeBadge"
 import {
 	INSPECTION_REPORT_CARD_STORY_READS,
 	INSPECTION_REPORT_CARD_STORY_TOPIC,
 } from "@carlnotes/core/lib/inspectionReportCardStories"
+import { act } from "react"
 import { renderTestHook, waitForHook } from "@/lib/hookTestHarness"
 import { INSPECTION_README_BADGE_ELEMENTS, InspectionTopicFindings } from "./InspectionTopicSection"
 
@@ -49,20 +53,27 @@ test("the Topics feed offers Report even when the reader has no open issues or e
 	}
 })
 
-test("a mounted badge replaces pending with the refreshed report and hides when access changes", async () => {
+test("a mounted badge replaces pending with the refreshed report and stays visible on invite and private Topics", async () => {
+	// render the dialog inline so the test can read the shared copy without a portal
+	const elements: InspectionReadmeBadgeElements = {
+		...INSPECTION_README_BADGE_ELEMENTS,
+		Frame: ({ description, children }) => (
+			<div>
+				{description}
+				{children}
+			</div>
+		),
+	}
+
 	// keep the badge mounted through the first inspection
 	const topic = { ...INSPECTION_REPORT_CARD_STORY_TOPIC, visibility: "public" as const }
 	const view = await renderTestHook(
-		(): { score: number | null | undefined; visibility: "public" | "invite" } => ({
+		(): { score: number | null | undefined; visibility: "public" | "invite" | "private" } => ({
 			score: null,
 			visibility: "public",
 		}),
 		({ score, visibility }) => (
-			<InspectionReadmeBadge
-				topic={{ ...topic, visibility }}
-				elements={INSPECTION_README_BADGE_ELEMENTS}
-				score={score}
-			/>
+			<InspectionReadmeBadge topic={{ ...topic, visibility }} elements={elements} score={score} />
 		),
 	)
 	try {
@@ -76,8 +87,20 @@ test("a mounted badge replaces pending with the refreshed report and hides when 
 		await view.render(() => ({ score: 88.42, visibility: "public" }))
 		expect(readInspectionBadgeImageUrl()).toContain(">88.42%</text>")
 		expect(readInspectionBadgeImageUrl()).toContain('fill="#95991a"')
-		await view.render(() => ({ score: 88.42, visibility: "invite" }))
-		expect(view.container.querySelector("button")).toBeNull()
+
+		// changing the page audience keeps the same public badge and copy options
+		for (const visibility of ["invite", "private"] as const) {
+			await view.render(() => ({ score: 88.42, visibility }))
+			expect(readInspectionBadgeImageUrl()).toContain(">88.42%</text>")
+			expect(view.container.querySelector("button")?.getAttribute("aria-label")).toBe("Open Performance badge options")
+		}
+
+		// sharing the badge links to the same gated Topic page
+		await act(async () => view.container.querySelector("button")?.click())
+		expect(view.container.textContent).toContain("Anyone with the badge URL")
+		expect(view.container.textContent).toContain(
+			"[![performance](https://carlnotes.com/badge/story-topic.svg)](https://carlnotes.com/topics/story-topic/bean-market-performance-inspection)",
+		)
 	} finally {
 		await view.close()
 	}

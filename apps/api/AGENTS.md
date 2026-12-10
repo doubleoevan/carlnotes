@@ -364,7 +364,8 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   `inspectionReportCardRoute.ts` serves `GET /api/topics/:id/inspection-report-card` to whoever may view an inspection
   Topic, kept by no cache, as the latest report card with whether the reader passes `fixPrompt:read` for Fix all.
   `inspectionReportCardRead.ts` reads it with the score's change against the report card before.
-  `inspectionReadmeBadge.ts` reads the public report for the SVG that `documents.ts` serves at `/badge/<topicId>.svg`.
+  `inspectionReadmeBadge.ts` checks repository grants for every Topic visibility. `documents.ts` serves only the inspection
+  type and score or pending status at `/badge/<topicId>.svg`.
   `inspectionPodcastEpisodePage.ts` adds to an inspection podcast episode's page the
   repository line at its own Inspection's commit, the positions of the chapters whose finding is `open` or `reopened` at
   the read, and the same two permissions for a signed-in user alone. An inspection podcast episode's chapter rating

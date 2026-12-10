@@ -1,15 +1,5 @@
-/**
- * Returns the README label for an eligible public inspection.
- */
-export function toInspectionReadmeBadgeLabel(topic: {
-	visibility: string
-	inspectionKind?: string | null
-}): string | null {
-	if (topic.visibility !== "public") {
-		return null
-	}
-	// map upgrades to its README label
-	const inspectionKind = topic.inspectionKind
+/** Returns the README label for an inspection kind regardless of Topic visibility. */
+export function toInspectionReadmeBadgeLabel(inspectionKind?: string | null): string | null {
 	if (inspectionKind === "upgrades") {
 		return "tech stack"
 	}

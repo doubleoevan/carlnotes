@@ -18,6 +18,7 @@ Carl stays up. You stay informed.
 
 [![codecov](https://codecov.io/gh/doubleoevan/carlnotes/branch/main/graph/badge.svg)](https://codecov.io/gh/doubleoevan/carlnotes)
 [![evals](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fdoubleoevan%2Fcarlnotes%2Fmain%2Fevals%2Fresults%2Fbadge.json)](evals/README.md)
+[![performance](https://carlnotes.com/badge/157298c3-0f85-4acf-9ca0-b667da96f24d.svg)](https://carlnotes.com/topics/157298c3-0f85-4acf-9ca0-b667da96f24d/carlnotes-performance-inspection)
 
 ## Stack
 

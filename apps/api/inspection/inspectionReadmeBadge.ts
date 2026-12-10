@@ -3,13 +3,13 @@ import { toInspectionScoreText } from "@carlnotes/contracts/inspectionReportCard
 import { db } from "@carlnotes/db"
 import { inspections } from "@carlnotes/db/schema/inspections"
 import { topics } from "@carlnotes/db/schema/topics"
-import { toReadableTopicFilter } from "@carlnotes/db/topicViewAccess"
+import { toInspectionRepositoryGrantFilter } from "@carlnotes/db/topicViewAccess"
 import { toInspectionReadmeBadgeSvg } from "@carlnotes/nightshift/inspectionReadmeBadge"
 import { and, eq, exists } from "drizzle-orm"
 import { readInspectionReportCard } from "./inspectionReportCardRead"
 
 /**
- * Reads the inspection badge with visitor access.
+ * Shows the inspection type and score for every Topic visibility while the repository grant is valid.
  */
 export async function readInspectionReadmeBadge(topicId: string): Promise<string | null> {
 	// check for a completed inspection independently of a provisional score
@@ -19,13 +19,12 @@ export async function readInspectionReadmeBadge(topicId: string): Promise<string
 		.where(and(eq(inspections.topicId, topics.id), eq(inspections.status, "succeeded")))
 	const [topic] = await db
 		.select({
-			visibility: topics.visibility,
 			inspectionKind: topics.inspectionKind,
 			hasSuccessfulInspection: exists(successfulInspectionQuery),
 		})
 		.from(topics)
-		.where(and(eq(topics.id, topicId), toReadableTopicFilter(null)))
-	const readmeBadgeLabel = topic && toInspectionReadmeBadgeLabel(topic)
+		.where(and(eq(topics.id, topicId), toInspectionRepositoryGrantFilter()))
+	const readmeBadgeLabel = toInspectionReadmeBadgeLabel(topic?.inspectionKind)
 	if (!topic || !readmeBadgeLabel) {
 		return null
 	}

@@ -190,7 +190,9 @@ each issue's code highlighted, in step with what Carl and Vienna say.
 
 ## README badge
 
-On a public Performance, Code Quality or Tech Stack inspection, tap the badge beside **Issues**. Copy **Markdown** or **HTML** to link the badge to the inspection. **Image URL** copies the image address. **Prompt** gives your coding agent instructions to add the badge to your README.
+On a Performance, Code Quality or Tech Stack inspection, tap the badge beside **Issues**. Copy **Markdown** or **HTML** to link the badge to the inspection. **Image URL** copies the image address. **Prompt** gives your coding agent instructions to add the badge to your README.
+
+Anyone with the badge URL can see the inspection type and score, even for private and invite-only topics. The link includes the topic name. Readers still need access to open the topic and see its issues.
 
 The badge shows **pending** until the first successful inspection. It then shows the overall report score. A cached badge can take up to five minutes to update.
 

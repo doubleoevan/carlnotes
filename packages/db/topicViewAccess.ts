@@ -50,13 +50,18 @@ function revokedInspectionQuery(topic?: GatedTopic) {
 		)
 }
 
+/** Checks the repository grant independently of who may open the Topic. */
+export function toInspectionRepositoryGrantFilter(): SQL {
+	return notExists(revokedInspectionQuery())
+}
+
 // Keep the current grant and private-source rules in the same query as the returned content.
 export function toReadableTopicFilter(userId: string | null, isAdmin = false): SQL | undefined {
 	const access = userId
 		? or(eq(topics.visibility, "public"), toTopicAccessFilter(userId))
 		: eq(topics.visibility, "public")
 	return or(
-		and(isNotNull(topics.inspectionKind), access, notExists(revokedInspectionQuery())),
+		and(isNotNull(topics.inspectionKind), access, toInspectionRepositoryGrantFilter()),
 		and(
 			isNull(topics.inspectionKind),
 			isAdmin ? undefined : access,

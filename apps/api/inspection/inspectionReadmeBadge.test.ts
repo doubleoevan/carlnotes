@@ -1,12 +1,16 @@
+import { Database } from "bun:sqlite"
 import { afterEach, expect, test } from "bun:test"
+import { db } from "@carlnotes/db"
 import { restoreConnectionPool, type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import { topics } from "@carlnotes/db/schema/topics"
+import { toReadableTopicFilter } from "@carlnotes/db/topicViewAccess"
 import { COFFEE_MUG_CUP_PATH, COFFEE_MUG_HANDLE_PATH } from "@carlnotes/nightshift/coffeeMug"
 import { colors } from "@carlnotes/nightshift/colors"
 import { documentsRoute } from "../documents"
 
 afterEach(restoreConnectionPool)
 
-// stub visibility and inspection kind independently of the report rows
+// stub the inspection kind and completion status independently of the report rows
 function stubInspectionReadmeBadgeRead(
 	inspectionKind: string | null,
 	scores: number[],
@@ -14,7 +18,7 @@ function stubInspectionReadmeBadgeRead(
 ): SentQuery[] {
 	return stubConnectionPool(({ text }) => {
 		if (text.includes('from "topics"')) {
-			return [["public", inspectionKind, hasSuccessfulInspection]]
+			return [[inspectionKind, hasSuccessfulInspection]]
 		}
 		return scores.map((score) => [
 			{ score, severityCounts: { critical: 0, high: 0, medium: 0, low: 0 } },
@@ -51,12 +55,42 @@ for (const [inspectionKind, readmeBadgeLabel, scores, scoreText, color] of [
 		expect(svg).toContain(COFFEE_MUG_HANDLE_PATH)
 		expect(svg).toContain(`fill="${color}"`)
 
-		// check the visitor access and inspection status filters
+		// check the repository grant and inspection status filters
 		expect(queries[0]?.values).toContain("succeeded")
 		expect(queries[0]?.values).toContain("topic-1")
 		expect(queries[0]?.text).toContain('"revoked_at"')
 	})
 }
+
+test("private and invite badges stay public while their pages stay gated and a revoked grant hides both", async () => {
+	// execute the badge and visitor queries against the same private repository
+	using fixtures = new Database(":memory:")
+	fixtures.exec(`
+		create table topics (id text, inspection_kind text, visibility text);
+		create table inspections (id text, topic_id text, status text);
+		create table topic_personal_source_contexts (topic_id text, public_outputs_version int);
+		create table topic_repositories (topic_id text, owner_id text, github_repository_id int, github_grant_id text, repository_visibility text);
+		create table github_repository_grants (id text, owner_id text, github_repository_id int, revoked_at text);
+		insert into topics values ('topic', 'performance', 'private');
+		insert into topic_repositories values ('topic', 'owner', 1, 'grant', 'private');
+		insert into github_repository_grants values ('grant', 'owner', 1, null);
+	`)
+	stubConnectionPool(({ text, values }) => {
+		const bindings = Object.fromEntries(values.map((value, index) => [`$${index + 1}`, String(value)]))
+		return fixtures.query(text).values(bindings)
+	})
+
+	// an anonymous visitor can load the badge but cannot follow its link into either Topic
+	for (const visibility of ["private", "invite"]) {
+		fixtures.run("update topics set visibility = ?", [visibility])
+		expect((await documentsRoute.request("/badge/topic.svg")).status).toBe(200)
+		expect(await db.select({ id: topics.id }).from(topics).where(toReadableTopicFilter(null))).toEqual([])
+	}
+
+	// revoking the repository also withdraws the badge
+	fixtures.run("update github_repository_grants set revoked_at = '2026-12-10'")
+	expect((await documentsRoute.request("/badge/topic.svg")).status).toBe(404)
+})
 
 test("before the first success a provisional report still shows gray pending", async () => {
 	// simulate a stored grade before the first inspection finishes
@@ -72,10 +106,8 @@ test("before the first success a provisional report still shows gray pending", a
 
 for (const [name, rows] of [
 	["missing", []],
-	["security", [["public", "security", true]]],
-	["ordinary", [["public", null, true]]],
-	["private", [["private", "performance", true]]],
-	["invite", [["invite", "quality", true]]],
+	["security", [["security", true]]],
+	["ordinary", [[null, true]]],
 ] as const) {
 	test(`a ${name} Topic reads as missing without querying a report`, async () => {
 		// isolate each reason to withhold the badge

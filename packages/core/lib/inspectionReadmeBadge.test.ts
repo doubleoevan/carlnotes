@@ -19,12 +19,12 @@ Badge: ${badgeMarkdown}
 Place it with the existing badges near the top of the README, matching their order and formatting. If there are none, put it on its own line directly under the title. Change nothing else.`)
 })
 
-test("the shared badge hides private, invite, security and ordinary Topics", () => {
-	// check kind and visibility separately
+test("only supported inspection kinds have README badges", () => {
+	// the label depends on the inspection kind alone
+	expect(toInspectionReadmeBadgeLabel("upgrades")).toBe("tech stack")
+	expect(toInspectionReadmeBadgeLabel("performance")).toBe("performance")
+	expect(toInspectionReadmeBadgeLabel("quality")).toBe("quality")
 	for (const inspectionKind of [null, undefined, "security", "unknown"]) {
-		expect(toInspectionReadmeBadgeLabel({ inspectionKind, visibility: "public" })).toBeNull()
-	}
-	for (const visibility of ["private", "invite"]) {
-		expect(toInspectionReadmeBadgeLabel({ inspectionKind: "upgrades", visibility })).toBeNull()
+		expect(toInspectionReadmeBadgeLabel(inspectionKind)).toBeNull()
 	}
 })
