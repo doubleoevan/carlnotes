@@ -348,7 +348,7 @@ bun run smoke:search       # the web search smoke test (context → LLM queries 
 bun run smoke:reddit       # live Reddit listing and search. CI skips this suite when both Reddit OAuth credentials are absent.
 bun run smoke:x            # the X smoke test: one account's tweets and what they cost, plus the lookup that vets a suggested account
 bun run smoke:speech       # the podcast speech smoke test: a two-speaker clip on each Gemini tier
-bun run smoke:inspect-model # the performance kind's aliases' smoke test: cache reads, a resumed read, and a compaction on the full read's alias, and a schema-locked call on the kind's alias, priced at each alias's prices from the proxy's config against the key's spend. needs CODE_INSPECTION_API_KEY on the proxy
+bun run smoke:inspect-model # checks caching, resume, compaction, structured output and cost on the Performance routes. Requires INSPECTION_ANTHROPIC_API_KEY on the proxy
 bun run smoke:podcast-episode  # the podcast episode smoke test: one episode from its plan to its removal. needs ffmpeg
 bun run smoke:review       # the review smoke test: the paid section buys its best survivors, bounded by its limit, and a later Scan scores no page that the Topic's limit removed unless the page changed
 bun run smoke:subscribers  # the subscriber-count smoke test: both subscription paths against real rows, rolled back after

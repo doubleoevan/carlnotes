@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
 import * as rollout from "@carlnotes/contracts/enums"
 import * as authorization from "@carlnotes/db/authorization"
 import { restoreConnectionPool, type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import * as inspectionExecution from "@carlnotes/db/inspectionExecution"
 import * as dispatchInspection from "@carlnotes/pipeline/inspections/dispatchInspection"
 import * as githubRepositoryReader from "@carlnotes/pipeline/inspections/githubRepositoryReader"
 import type { RepositoryMetadata, RepositoryReader } from "@carlnotes/pipeline/inspections/repositoryReader"
@@ -203,11 +204,59 @@ test("a preview returns the repository, its modules, and the estimate of what is
 	// the start gate saw that estimate as a creation's, and nothing was written, reserved, or started
 	expect(startCheckSpy).toHaveBeenLastCalledWith({
 		ownerId: userId,
+		inspectionPayer: "platform",
 		trigger: "creation",
 		inspectionKind: "performance",
 		estimateCents: 4500,
 		isRepositoryPaused: false,
 	})
+	expect(hasWrittenInspectionTopic()).toBe(false)
+	expect(reserveSpy).not.toHaveBeenCalled()
+})
+
+test("the server prices the selected AI model and rejects a mismatched amount or unknown model", async () => {
+	// a three megabyte selection costs $45 on Fable and $18 on Sol
+	const request = { modulePaths: ["apps/api"], inspectionModel: "openaiStandard" }
+	const [, preview] = await postInspectionTopic("/inspection-topics/preview", request)
+	expect(preview).toMatchObject({ estimateCents: 1800 })
+	expect((await postInspectionTopic("/inspection-topics", { ...request, expectedEstimateCents: 4500 }))[0]).toBe(503)
+	expect((await postInspectionTopic("/inspection-topics", { inspectionModel: "unknown" }))[0]).toBe(400)
+	expect(hasWrittenInspectionTopic()).toBe(false)
+
+	// the repository keeps the model and the reservation uses the confirmed estimate
+	expect((await postInspectionTopic("/inspection-topics", { ...request, expectedEstimateCents: 1800 }))[0]).toBe(200)
+	const repository = sentQueries.find(({ text }) => text.startsWith('insert into "topic_repositories"'))
+	expect(repository?.values).toContain("openaiStandard")
+	expect(reserveSpy).toHaveBeenCalledWith(expect.objectContaining({ estimateCents: 1800 }))
+})
+
+test("a connected owner keeps their own model even when the first preview is over budget", async () => {
+	// The model sent by a platform client cannot override the connected provider.
+	spyOn(inspectionExecution, "loadInspectionPayer").mockResolvedValue("customer")
+	const request = { modulePaths: ["apps/api"], inspectionModel: "openaiStandard" }
+	const [, preview] = await postInspectionTopic("/inspection-topics/preview", request)
+	expect(preview).toMatchObject({ isUsingCustomerModel: true, estimateCents: 4500 })
+
+	// A first refusal has no successful preview to tell the picker which provider applies.
+	startCheckSpy.mockResolvedValue({ status: "refused", refusal: "short", shortCents: 50 })
+	expect(await postInspectionTopic("/inspection-topics/preview", request)).toEqual([
+		402,
+		{ refusal: "short", shortCents: 50, isUsingCustomerModel: true },
+	])
+	expect(hasWrittenInspectionTopic()).toBe(false)
+})
+
+test("a different payer requires a new preview even when the estimate stays the same", async () => {
+	// A switch in another tab can change the payer before the server checks the quote.
+	const request = { expectedEstimateCents: 18660, expectedInspectionPayer: "customer" }
+	expect((await postInspectionTopic("/inspection-topics", request))[0]).toBe(503)
+	expect(hasWrittenInspectionTopic()).toBe(false)
+
+	// A switch during creation must also stop before the first write.
+	spyOn(inspectionExecution, "loadInspectionBillingPin").mockResolvedValue({ inspectionPayer: "customer" })
+	expect(
+		(await postInspectionTopic("/inspection-topics", { ...request, expectedInspectionPayer: "platform" }))[0],
+	).toBe(503)
 	expect(hasWrittenInspectionTopic()).toBe(false)
 	expect(reserveSpy).not.toHaveBeenCalled()
 })
@@ -369,6 +418,7 @@ test("a create writes the Topic, its Inspection Repository, and its first Inspec
 	)
 	expect(repositoryInsert?.values).toEqual(expect.arrayContaining([42, "acme", "shop", "main", "public", 14_800_000]))
 	expect(repositoryInsert?.values).toContain('{"apps/api","apps/web"}')
+	expect(repositoryInsert?.values).toContain("anthropicPremium")
 
 	// the first Inspection's running row as a creation, then its reservation and workflow at the estimate
 	const inspectionInsert = sentQueries.find((sentQuery) => sentQuery.text.startsWith('insert into "inspections"'))

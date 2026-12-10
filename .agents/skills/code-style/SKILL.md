@@ -261,6 +261,12 @@ inferred from the surrounding code, the file name, or the function it sits in.
   `topicDraft` never `draft`, and every compound follows: `xTopicSourceId` never
   `xSourceId`, `toTopicSourceLabel` never `toSourceLabel`. The one exception is a
   key the codebase already ships in a contract or a table.
+- **Qualify AI models, payers and findings.** Use `aiModel` and `AiModel` for
+  a general AI model. Keep the domain noun in `inspectionModel`,
+  `inspectionPayer` and `inspectionFinding`, including in callback arguments
+  and compound names such as `expectedInspectionPayer`. Follow domain-model
+  for the distinction between a Topic's Finding and an Inspection Finding.
+  Keep SDK and published keys at the boundary, as in `{ model: aiModel }`.
 - **The loop index `i` is canonical.** It is the one short name that stays.
 
   // wrong

@@ -1,5 +1,5 @@
 import { nonPublicVisibilities, type Visibility, visibilities } from "@carlnotes/contracts/enums"
-import { NEW_INSPECTION_COPY } from "@carlnotes/core/lib/newInspection"
+import { toInspectionVisibilityMessage } from "@carlnotes/core/lib/newInspection"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { View } from "react-native"
 import { ChoiceSelect } from "@/components/common/ChoiceSelect"
@@ -14,6 +14,7 @@ export function VisibilitySelect({
 	isDisabled,
 	isInspection,
 	isPrivateRepository,
+	isSecurityInspection,
 	className,
 	onChange,
 }: {
@@ -21,11 +22,13 @@ export function VisibilitySelect({
 	isDisabled?: boolean
 	isInspection?: boolean
 	isPrivateRepository?: boolean
+	isSecurityInspection?: boolean
 	className?: string
 	onChange: (visibility: Visibility) => void
 }) {
-	const options = isPrivateRepository ? nonPublicVisibilities : visibilities
-	const message = isPrivateRepository ? NEW_INSPECTION_COPY.privateVisibility : NEW_INSPECTION_COPY.publicVisibility
+	// Both restrictions exclude public visibility. The selected kind takes precedence in the note.
+	const options = isPrivateRepository || isSecurityInspection ? nonPublicVisibilities : visibilities
+	const message = toInspectionVisibilityMessage(isPrivateRepository, isSecurityInspection)
 	return (
 		<View className={cn("gap-2", className)}>
 			<Text className="text-sm font-medium">Visibility</Text>

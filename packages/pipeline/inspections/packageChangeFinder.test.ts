@@ -1,5 +1,5 @@
 import { expect, mock, test } from "bun:test"
-import { toFreshFindingPass } from "./inspectionCheckpoint"
+import { toFreshInspectionFindingPass } from "./inspectionCheckpoint"
 import { prepareInspectionGuidance } from "./inspectionGuidance"
 import { stubInspectModel, toStubTextTurn } from "./inspectionModelTestStub"
 import { findPackageChangeFindings } from "./packageChangeFinder"
@@ -17,7 +17,7 @@ test("unproven private names never leave the reader", async () => {
 		snapshotFiles,
 		modulePaths: null,
 		context: { releases: [], pages: [], costDollars: 0 },
-		pass: toFreshFindingPass(10),
+		pass: toFreshInspectionFindingPass(10),
 		savePass: async () => {},
 		packageChangeRead: {
 			isPrivate: true,
@@ -67,7 +67,7 @@ test("the existing inspection alias scores only twenty actions and a refused sco
 			snapshotFiles,
 			modulePaths: null,
 			context: { releases: [], pages: [], costDollars: 0 },
-			pass: toFreshFindingPass(10),
+			pass: toFreshInspectionFindingPass(10),
 			savePass: async () => {},
 			packageChangeRead: {
 				isPrivate: false,
@@ -110,7 +110,7 @@ test("upstream failures leave an explicit coverage gap even when the result is e
 		snapshotFiles,
 		modulePaths: null,
 		context: { releases: [], pages: [], costDollars: 0 },
-		pass: toFreshFindingPass(10),
+		pass: toFreshInspectionFindingPass(10),
 		savePass: async () => {},
 		packageChangeRead: {
 			isPrivate: false,
@@ -150,7 +150,7 @@ test("reuse numeric ranks only for the same authorized evidence and corrected Ta
 			fieldNotes: [note],
 			modulePaths: null,
 			context: { releases: [], pages: [], costDollars: 0 },
-			pass: toFreshFindingPass(10),
+			pass: toFreshInspectionFindingPass(10),
 			savePass: async () => {},
 			packageChangeRead: {
 				rankScope,
@@ -238,7 +238,7 @@ test("the same feature with different workspace checks produces separate prompts
 			snapshotFiles,
 			modulePaths: null,
 			context: { releases: [], pages: [], costDollars: 0 },
-			pass: toFreshFindingPass(10),
+			pass: toFreshInspectionFindingPass(10),
 			savePass: async () => {},
 			packageChangeRead: { isPrivate: false, metadata: new Map(), load: async () => source, save: async () => {} },
 		})
@@ -269,7 +269,7 @@ test("a failed successor request leaves the list incomplete while a known incomp
 			snapshotFiles,
 			modulePaths: null,
 			context: { releases: [], pages: [], costDollars: 0 },
-			pass: toFreshFindingPass(10),
+			pass: toFreshInspectionFindingPass(10),
 			savePass: async () => {},
 			packageChangeRead: {
 				isPrivate: false,
@@ -305,7 +305,7 @@ test("a paid ranking survives a failed list save and a failed completion checkpo
 		JSON.stringify({ engines: { node: ">=20" }, dependencies: { pages: "1.0.0" } }),
 	)
 	const charges: number[] = []
-	let saved = toFreshFindingPass(10)
+	let saved = toFreshInspectionFindingPass(10)
 	let calls = 0
 	const run = (failure?: "list" | "completion"): ReturnType<typeof findPackageChangeFindings> =>
 		findPackageChangeFindings({

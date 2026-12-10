@@ -100,10 +100,10 @@ export async function runTechStackEval(month = 0): Promise<{
 		},
 	})
 	// Score planted, clean and unlabelled findings independently from Performance and Quality.
-	const findingPaths = new Set(findInspectionFindingsResult.findings.map((row) => row.filePath))
+	const inspectionFindingPaths = new Set(findInspectionFindingsResult.inspectionFindings.map((row) => row.filePath))
 	const verifiedPaths = new Set<string>()
 	let unsupportedCount = 0
-	for (const row of findInspectionFindingsResult.findings) {
+	for (const row of findInspectionFindingsResult.inspectionFindings) {
 		// A path alone cannot prove the action, target and citation match the frozen evidence.
 		const expected = fixture.expected[row.filePath]
 		if (!expected) {
@@ -119,8 +119,8 @@ export async function runTechStackEval(month = 0): Promise<{
 		verifiedPaths.add(row.filePath)
 	}
 	const foundCount = fixture.planted.filter((path) => verifiedPaths.has(path)).length
-	const flaggedCount = fixture.clean.filter((path) => findingPaths.has(path)).length
-	const extraCount = findInspectionFindingsResult.findings.filter(
+	const flaggedCount = fixture.clean.filter((path) => inspectionFindingPaths.has(path)).length
+	const extraCount = findInspectionFindingsResult.inspectionFindings.filter(
 		(row) => !fixture.planted.includes(row.filePath) && !fixture.clean.includes(row.filePath),
 	).length
 	const rankingDollars = (await checkpointStore.read())?.pass.spentDollars ?? 0

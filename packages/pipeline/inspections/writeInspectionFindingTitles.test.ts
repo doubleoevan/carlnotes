@@ -192,7 +192,7 @@ test("a Topic with every finding titled makes no call, and a refused call saves 
 test("the prompt fences each finding's id, type, and mechanism, and names the limits outside the fence", async () => {
 	const { prompt } = await buildInspectionFindingTitlesPrompt({
 		inspectionKind: "performance",
-		findings: UNTITLED_FINDINGS,
+		inspectionFindings: UNTITLED_FINDINGS,
 	})
 
 	// one fence holds both findings' lines

@@ -9,12 +9,12 @@ import type {
 	InspectionCreatePayload,
 	InspectionCreateRefusalResponse,
 	InspectionCreateResponse,
-	InspectionPreviewPayload,
 	InspectionPreviewResponse,
 } from "@carlnotes/contracts/inspections"
 import type { TopicDraftTeam } from "@carlnotes/contracts/topicPayloads"
 import { type ComponentType, type ReactNode, useRef, useState } from "react"
 import { type TopicTeamField, useTopicTeamChoice } from "../hooks/useTopicTeamChoice"
+import { canChooseInspectionModel, toInspectionModelField, withInspectionModel } from "../lib/inspectionModelOptions"
 import type { InspectionScheduleFieldProps } from "../lib/inspectionScheduleField"
 import {
 	canCreateInspection,
@@ -64,6 +64,13 @@ export type NewInspectionDialogElements = {
 		onChange: (inspectionKind: string) => void
 		options: typeof INSPECTION_KIND_OPTIONS
 	}>
+	AiModelSelect: ComponentType<
+		ReturnType<typeof toInspectionModelField> & {
+			label: string
+			isDisabled: boolean
+			onChange: (value: string) => void
+		}
+	>
 	// the url field. Right Arrow on the web, or a swipe right in the app, fills an empty field with the fill text
 	UrlField: ComponentType<{
 		label: string
@@ -103,6 +110,7 @@ export type NewInspectionDialogElements = {
 		visibility: Visibility
 		isInspection: true
 		isPrivateRepository?: boolean
+		isSecurityInspection: boolean
 		isDisabled: boolean
 		onChange: (visibility: Visibility) => void
 	}>
@@ -122,9 +130,10 @@ export type NewInspectionDialogElements = {
 
 // the preview and the create, which a story replaces
 export type NewInspectionRequests = {
+	inspectionKindOptions: typeof INSPECTION_KIND_OPTIONS
 	readInstalledRepositories: typeof readInstalledRepositories
-	sendInspectionPreview: (
-		payload: InspectionPreviewPayload,
+	readInspectionPreview: (
+		state: NewInspectionState,
 	) => Promise<InspectionPreviewResponse | InspectionCreateRefusalResponse>
 	sendInspectionCreate: (
 		payload: InspectionCreatePayload,
@@ -132,7 +141,12 @@ export type NewInspectionRequests = {
 }
 
 // The live dialog loads installations before the preview and creation requests.
-const API_REQUESTS: NewInspectionRequests = { readInstalledRepositories, sendInspectionPreview, sendInspectionCreate }
+const API_REQUESTS: NewInspectionRequests = {
+	inspectionKindOptions: INSPECTION_KIND_OPTIONS,
+	readInstalledRepositories,
+	readInspectionPreview: (state) => sendInspectionPreview(toInspectionPreviewPayload(state)),
+	sendInspectionCreate,
+}
 
 // what a request that failed for any other reason shows: the line that says to try again
 const UNKNOWN_REFUSAL: InspectionCreateRefusalResponse = { refusal: "unknown" }
@@ -161,20 +175,22 @@ export function NewInspectionDialog({
 	// the dialog's state, the new Topic's fields, its Teams, the request under way, and the latest preview's number, so
 	// an older answer is dropped
 	const [state, setState] = useState<NewInspectionState>(initialState)
+	const { inspectionKind = "performance" } = state
+	const { inspectionKindOptions } = requests
+	const aiModelField = toInspectionModelField(state)
 	const [settings, setSettings] = useState<NewInspectionSettings>(DEFAULT_NEW_INSPECTION_SETTINGS)
 	const topicTeam = useTopicTeamChoice(undefined, initialTeam)
 	const [pendingAction, setPendingAction] = useState<"previewInspection" | "createInspectionTopic" | null>(null)
 	const inspectionPreviewNumberRef = useRef(0)
-	const { Frame, KindLine, UrlField, Button, Line, Estimate, Row, ModuleTable, ModuleRow, Actions } = elements
+	const { Frame, KindLine, AiModelSelect, UrlField, Button, Line, Estimate, Row, ModuleTable, ModuleRow, Actions } =
+		elements
 
 	// preview the url with the picks given, and keep the answer only if no later preview started
 	const previewInspection = async (previewedState: NewInspectionState): Promise<void> => {
 		const inspectionPreviewNumber = ++inspectionPreviewNumberRef.current
 		setPendingAction("previewInspection")
 		try {
-			const result = await requests
-				.sendInspectionPreview(toInspectionPreviewPayload(previewedState))
-				.catch(() => UNKNOWN_REFUSAL)
+			const result = await requests.readInspectionPreview(previewedState).catch(() => UNKNOWN_REFUSAL)
 			if (inspectionPreviewNumber === inspectionPreviewNumberRef.current) {
 				setState(withInspectionPreviewResult(previewedState, result))
 			}
@@ -251,24 +267,24 @@ export function NewInspectionDialog({
 				start={NEW_INSPECTION_COPY.kindLineStart}
 				end={NEW_INSPECTION_COPY.kindLineEnd}
 				label={NEW_INSPECTION_COPY.kindLabel}
-				value={state.inspectionKind ?? "performance"}
+				value={inspectionKind}
 				onChange={(value) => {
-					if (
-						isCreating ||
-						value === (state.inspectionKind ?? "performance") ||
-						(value !== "performance" && value !== "quality" && value !== "upgrades")
-					) {
+					// Only a kind enabled in this picker can replace the current selection.
+					const selectedInspectionKindOption = inspectionKindOptions.find(
+						(inspectionKindOption) => inspectionKindOption.value === value && !inspectionKindOption.isDisabled,
+					)
+					if (isCreating || !selectedInspectionKindOption || selectedInspectionKindOption.value === inspectionKind) {
 						return
 					}
 					// Refresh in place once the owner has requested a preview. The latest response wins.
-					const selected = withInspectionKind(state, value)
+					const selectedInspectionState = withInspectionKind(state, selectedInspectionKindOption.value)
 					setSettings((current) => ({ ...current, scheduledFrequency: undefined }))
-					setState(selected)
+					setState(selectedInspectionState)
 					if (state.inspectionPreview || state.refusal || pendingAction === "previewInspection") {
-						void previewInspection(selected)
+						void previewInspection(selectedInspectionState)
 					}
 				}}
-				options={INSPECTION_KIND_OPTIONS}
+				options={inspectionKindOptions}
 			/>
 			<InspectionRepositoryPicker
 				loadRepositories={requests.readInstalledRepositories}
@@ -277,15 +293,15 @@ export function NewInspectionDialog({
 				isBusy={isBusy}
 				onWarning={onWarning}
 				onPick={(repository) => {
-					const selected = {
+					const selectedInspectionState = {
 						...withRepositoryUrl(`https://github.com/${repository.fullName}`),
 						githubGrantId: repository.id,
 						inspectionKind: state.inspectionKind,
 						isPrivateRepository: repository.isPrivate,
 					}
 					setSettings(DEFAULT_NEW_INSPECTION_SETTINGS)
-					setState(selected)
-					void previewInspection(selected)
+					setState(selectedInspectionState)
+					void previewInspection(selectedInspectionState)
 				}}
 			/>
 			<UrlField
@@ -310,6 +326,7 @@ export function NewInspectionDialog({
 					canScheduleWeekly={state.inspectionPreview.canScheduleWeekly}
 					frequency={state.inspectionPreview.frequency}
 					isPrivateRepository={state.isPrivateRepository}
+					isSecurityInspection={inspectionKind === "security"}
 					topicName={topicName}
 					settings={settings}
 					topicTeam={topicTeam}
@@ -322,7 +339,7 @@ export function NewInspectionDialog({
 
 			{/* each workspace with its size and its switch, listed for every repository, and under the table the estimate
 			    of what is picked with its size against the limit at the right */}
-			{pickerModules.length > 0 && (
+			{(pickerModules.length > 0 || validPreview) && (
 				<InspectionWorkspacesSection
 					workspaces={{
 						modules: pickerModules,
@@ -335,6 +352,33 @@ export function NewInspectionDialog({
 					}}
 					isDisabled={isCreating}
 					elements={{ Line, Estimate, Row, ModuleTable, ModuleRow }}
+				/>
+			)}
+
+			{/* A lower-cost model may fit the remaining budget. */}
+			{canChooseInspectionModel(state) && (
+				<AiModelSelect
+					label={NEW_INSPECTION_COPY.aiModelLabel}
+					{...aiModelField}
+					isDisabled={isBusy}
+					onChange={(value) => {
+						// Only a budget refusal needs another server check.
+						const selectedInspectionModelOption = aiModelField.options.find(
+							(inspectionModelOption) => inspectionModelOption.value === value && !inspectionModelOption.isDisabled,
+						)
+						if (
+							!selectedInspectionModelOption ||
+							isBusy ||
+							selectedInspectionModelOption.value === aiModelField.value
+						) {
+							return
+						}
+						const selectedInspectionState = withInspectionModel(state, selectedInspectionModelOption.value)
+						setState(selectedInspectionState)
+						if (state.refusal) {
+							void previewInspection(selectedInspectionState)
+						}
+					}}
 				/>
 			)}
 

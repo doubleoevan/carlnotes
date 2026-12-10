@@ -65,6 +65,8 @@ export function useInspectionWorkspaces({
 		pickTotal && succeededInspectionCosts && inspectionKind && inspectionKind !== "unknown"
 			? toInspectionEstimateCents({
 					inspectionKind,
+					inspectionModel:
+						modulesQuery.data && "inspectionModel" in modulesQuery.data ? modulesQuery.data.inspectionModel : undefined,
 					succeededInspectionCosts,
 					inspectableBytes: pickTotal.inspectableBytes,
 				})

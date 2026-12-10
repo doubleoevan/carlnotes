@@ -7,12 +7,12 @@ import type { InspectionFindingUsage } from "@carlnotes/contracts/inspections"
 import { withInspectionStep } from "@carlnotes/models/inspectionModelCalls"
 import {
 	createMemoryCheckpointStore,
-	type FindingPassCheckpoint,
-	type FindingPassEnding,
 	type InspectionCheckpointStore,
-	toFreshFindingPass,
+	type InspectionFindingPassCheckpoint,
+	type InspectionFindingPassEnding,
+	toFreshInspectionFindingPass,
 } from "./inspectionCheckpoint"
-import { toArchitectureAndRecheckLimitCents, toFindingPassBudgetCents } from "./inspectionCost"
+import { toArchitectureAndRecheckLimitCents, toInspectionFindingPassBudgetCents } from "./inspectionCost"
 import { type InspectionFinderOptions, runInspectionFindingPass } from "./inspectionFinder"
 import { isRulebookPath } from "./inspectionRulebook"
 import { findPackageChangeFindings, type PackageChangeRead } from "./packageChangeFinder"
@@ -22,7 +22,7 @@ import type { RepositoryTreeEntry } from "./repositoryReader"
 import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
 
 // a finder: a function from the snapshot and the context to the ended pass with its verified reports
-export type InspectionFinder = (options: InspectionFinderOptions) => Promise<FindingPassCheckpoint>
+export type InspectionFinder = (options: InspectionFinderOptions) => Promise<InspectionFindingPassCheckpoint>
 
 // each inspection kind's finder
 const INSPECTION_FINDERS: Record<InspectionKind, InspectionFinder> = {
@@ -56,8 +56,8 @@ export type FindInspectionFindingsOptions = {
 
 // what the finding work returns: the verified findings, how the pass ended, what it used, and the architecture read
 export type InspectionFindingsResult = {
-	findings: VerifiedInspectionFinding[]
-	passEnding: FindingPassEnding
+	inspectionFindings: VerifiedInspectionFinding[]
+	passEnding: InspectionFindingPassEnding
 	usage: InspectionFindingUsage
 	architecture: InspectionArchitecture
 	// the dollars the architecture read spent of the limit it shares with the rechecks
@@ -75,9 +75,9 @@ export async function findInspectionFindings({
 	// the pass at its stored step, or fresh, run until it ends. a pass that ended is not made again
 	const { inspectionKind, reservedCents, snapshotFiles, treeEntries, context, litellmApiKey, fieldNotes } = options
 	const storedCheckpoint = await checkpointStore.read()
-	const budgetDollars = toFindingPassBudgetCents(inspectionKind, reservedCents) / 100
-	let pass: FindingPassCheckpoint = storedCheckpoint?.pass ?? {
-		...toFreshFindingPass(budgetDollars),
+	const budgetDollars = toInspectionFindingPassBudgetCents(inspectionKind, reservedCents) / 100
+	let pass: InspectionFindingPassCheckpoint = storedCheckpoint?.pass ?? {
+		...toFreshInspectionFindingPass(budgetDollars),
 		subjectIndex: options.readerVersion === 1 ? undefined : 0,
 	}
 	// The database charge precedes the object upload. Recover missing spend without charging those turns again.
@@ -90,7 +90,7 @@ export async function findInspectionFindings({
 		}
 	}
 	if (!pass.ending) {
-		const savePass = (savedPass: FindingPassCheckpoint, stepDollars: number): Promise<void> =>
+		const savePass = (savedPass: InspectionFindingPassCheckpoint, stepDollars: number): Promise<void> =>
 			checkpointStore.write({ pass: savedPass, architecture: null, rechecks: null }, stepDollars)
 		const files = selectedSnapshot(snapshotFiles, options.selectedPaths, inspectionKind)
 		pass = await INSPECTION_FINDERS[inspectionKind]({ ...options, snapshotFiles: files, pass, savePass })
@@ -122,7 +122,7 @@ export async function findInspectionFindings({
 
 	// the verified findings, the pass's ending and usage, and the architecture read with its cost
 	return {
-		findings: pass.findings,
+		inspectionFindings: pass.findings,
 		passEnding: ending.status,
 		usage: pass.usage,
 		architecture: architecture.read,
@@ -138,8 +138,10 @@ function selectedSnapshot(
 	if (!paths || inspectionKind === "upgrades") {
 		return files
 	}
-	const selected = new Set(paths)
+	const selectedInspectionPaths = new Set(paths)
 	return new Map(
-		[...files].filter(([path]) => selected.has(path) || (inspectionKind === "quality" && isRulebookPath(path))),
+		[...files].filter(
+			([path]) => selectedInspectionPaths.has(path) || (inspectionKind === "quality" && isRulebookPath(path)),
+		),
 	)
 }

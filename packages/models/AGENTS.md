@@ -82,19 +82,13 @@ worker, and the evals all start. It imports `@carlnotes/db`, `@carlnotes/server`
   binds tools, and every other pipeline call binds none: an Inspection's finding pass binds four, `listFolder`,
   `readFile`, `searchText`, and `reportInspectionFinding`. Each tool reads the snapshot's files in memory, and none
   reaches a network or writes outside the call's results.
-- `models.ts` `inspectModel(inspectionKind, litellmApiKey, role)` — the Anthropic client and the LiteLLM alias of one
-  inspection kind's role, `health-inspection-performance-full` for its full read, `health-inspection-performance` for
-  its architecture read, rechecks, and field notes, and `health-inspection-finding-titles`, Claude Haiku 5.5 at low
-  effort, for the `findingTitles` role, on the official `@anthropic-ai/sdk` at the proxy's Anthropic Messages route
-  `/v1/messages` with its own request timeout, `INSPECT_MODEL_TIMEOUT_MS`. The finding pass, the architecture read, and
-  the recheck call it, and no other site names an alias. No model name is in code: `litellm-config.yaml` maps each alias
-  to a model and bills every alias to `CODE_INSPECTION_API_KEY`, with no fallback key. `toInspectionKeyResponse`
-  rewrites the proxy's 401 for a missing or rejected key into a line that names `CODE_INSPECTION_API_KEY`.
-  `INSPECTION_OUTPUT_TOKENS` is the 64,000 output tokens every call to those aliases asks for, the room Anthropic
-  advises at xhigh. The config runs the full read at high and the others at xhigh. No call sends an effort: each alias
-  sets its own in the config. `inspectionScriptModel` returns the podcast episode script's alias,
-  `code-inspection-model`, and the alias the proxy falls back to, `code-inspection-model-fallback`, and
-  `litellmProxy.ts` `toServedAlias` reads which of them served a call from the proxy's `x-litellm-model-group` header.
+- `models.ts` `inspectModel(inspectionKind, litellmApiKey, role)` uses the selected model in the activity’s
+  `withInspectionCalls` context. The default Claude Fable 5.2 routes retain their original aliases. Claude Opus 5.5,
+  GPT-6.2 Astra and GPT-6.2 Sol have their own routes in `litellm-config.yaml`. The provider keys are
+  `INSPECTION_ANTHROPIC_API_KEY` and `INSPECTION_OPENAI_API_KEY`. Customer connections use their verified model.
+  The Messages client calls `/v1/messages` with `INSPECT_MODEL_TIMEOUT_MS` and `INSPECTION_OUTPUT_TOKENS`.
+  Only the Claude routes request Anthropic compaction. The full read and podcast script use high effort.
+  `inspectionScriptModel` keeps the original Fable script fallback to Opus. Other scripts use the selected model.
   `readInspectionModelPrices` and `litellmProxy.ts` `readLiteLLMModelPrices` read an alias's four per-token prices from
   the proxy's `/model/info`, kept for 5 minutes, so a model swap in the config swaps its prices too. `budget.ts`
   `inspectModelCost` prices a call at those prices, pass by pass when a call compacted, and `aliasModelCost` prices a

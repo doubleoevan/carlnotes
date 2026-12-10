@@ -1,5 +1,6 @@
-import { inspectionOwnerFrequency } from "@carlnotes/contracts/plans"
+import { type InspectionPayer, inspectionOwnerFrequency } from "@carlnotes/contracts/plans"
 import { loadUserAccess, resolveScheduledInspectionFrequency } from "@carlnotes/db/authorization"
+import { loadInspectionBillingPin } from "@carlnotes/db/inspectionExecution"
 import { protectedModules, protectedRepository } from "@carlnotes/db/inspectionMetadata"
 // The signed-in dialog can estimate a repository before upgrade. The MCP tool and every creation require plan access.
 import {
@@ -45,6 +46,7 @@ import { type ObjectionableRejection, type TermsOutdatedRejection, toTopicSaveRe
 type InspectionCreateRequest = InspectionTopicRequest &
 	Partial<InspectionSchedule> & {
 		confirmedPreview?: { estimateCents: number; githubRepositoryId: number; commitSha?: string }
+		expectedInspectionPayer?: InspectionPayer
 		expectedCommitSha?: string
 		expectedEstimateCents?: number
 		name?: string
@@ -91,6 +93,7 @@ export async function previewInspectionTopic(
 		status: "previewed",
 		githubRepositoryId: repository.githubRepositoryId,
 		inspectionPreview: {
+			...(checked.inspectionPayer === "customer" ? { isUsingCustomerModel: true } : {}),
 			...(repository.visibility !== "public" ? { isPrivateRepository: true } : {}),
 			commitSha: checked.commitSha,
 			frequency: "monthly",
@@ -105,11 +108,12 @@ export async function previewInspectionTopic(
 	}
 }
 
-// A change in price or checked-out code requires another preview before any write.
+// Ask for a new preview if the payer, price or commit changed.
 function matchesInspectionEstimate(request: InspectionCreateRequest, checked: CheckedInspectionTopic): boolean {
-	const { confirmedPreview, expectedCommitSha, expectedEstimateCents } = request
+	const { confirmedPreview, expectedCommitSha, expectedEstimateCents, expectedInspectionPayer } = request
 	const { commitSha, estimateCents, repository } = checked
 	return (
+		(expectedInspectionPayer === undefined || expectedInspectionPayer === checked.inspectionPayer) &&
 		(expectedCommitSha === undefined || expectedCommitSha === commitSha) &&
 		(expectedEstimateCents === undefined || expectedEstimateCents === estimateCents) &&
 		(confirmedPreview?.commitSha === undefined || confirmedPreview.commitSha === commitSha) &&
@@ -150,7 +154,7 @@ export async function createInspectionTopic(request: InspectionCreateRequest): P
 		request.scheduledFrequency,
 	)
 	const topicId = crypto.randomUUID()
-	let written: InspectionCreateRefused | { inspectionId: string }
+	let written: InspectionCreateRefused | InspectionCreateUnavailable | { inspectionId: string }
 	try {
 		written = await db.transaction((transaction) =>
 			writeInspectionTopic({
@@ -228,7 +232,7 @@ type WriteInspectionTopicOptions = Omit<CheckedInspectionTopic, "status"> & {
  */
 async function writeInspectionTopic(
 	options: WriteInspectionTopicOptions,
-): Promise<InspectionCreateRefused | { inspectionId: string }> {
+): Promise<InspectionCreateRefused | InspectionCreateUnavailable | { inspectionId: string }> {
 	// the lock every Topic create takes, then the topic limit, the repository limit, and a duplicate under it
 	const { userId, inspectionKind, repository, topicId, name, tags, prompt, visibility, schedule, modulePaths, handle } =
 		options
@@ -241,6 +245,12 @@ async function writeInspectionTopic(
 	// the Topic is not written past a refusal
 	if (limitRefusal) {
 		return limitRefusal
+	}
+
+	// Use the same billing decision for confirmation and insertion, even when both estimates match.
+	const inspectionBillingPin = await loadInspectionBillingPin(userId, handle, inspectionKind)
+	if (inspectionBillingPin.inspectionPayer !== options.inspectionPayer) {
+		return { status: "unavailable" }
 	}
 
 	// the Topic, invite-only by default, with its tags, its podcast on, no Sources, no Scan, and the schedule asked or the
@@ -274,6 +284,7 @@ async function writeInspectionTopic(
 		...protectedModules(modulePaths, repositoryVisibility),
 		inspectableBytes: options.inspectableBytes,
 		moduleCount: options.modules.length,
+		inspectionModel: options.inspectionModel,
 		scheduledFrequency: schedule.scheduledFrequency,
 		...(schedule.scheduledWeekOfMonth ? { scheduledWeekOfMonth: schedule.scheduledWeekOfMonth } : {}),
 	})
@@ -296,6 +307,7 @@ async function writeInspectionTopic(
 			modulePaths,
 		},
 		handle,
+		inspectionBillingPin,
 	)
 	if (options.teamId) {
 		await attachDraftTeam(handle, userId, options.teamId, topicId)

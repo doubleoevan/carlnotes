@@ -281,6 +281,7 @@ async function toStartAccessStatus(userId: string, topicId: string): Promise<"al
 function toCreateRefusalResponse(context: Context<AppEnv>, refused: InspectionCreateRefused): Response {
 	const { refusal, shortCents, modules, inspectableBytes } = refused
 	const refusalResponse: InspectionCreateRefusalResponse = {
+		isUsingCustomerModel: refused.isUsingCustomerModel,
 		unsupportedWorkspaces: refused.unsupportedWorkspaces,
 		refusal: refusal === "switchedOff" ? "paused" : refusal,
 		shortCents,

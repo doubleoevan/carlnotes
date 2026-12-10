@@ -2,7 +2,7 @@ import {
 	type InspectionPackageChange,
 	selectInspectionPackageChanges,
 } from "@carlnotes/contracts/inspectionPackageChanges"
-import type { FindingPassCheckpoint } from "./inspectionCheckpoint"
+import type { InspectionFindingPassCheckpoint } from "./inspectionCheckpoint"
 import type { InspectionFinderOptions } from "./inspectionFinder"
 import { toInspectionFindingFingerprint } from "./inspectionFindingFingerprint"
 import { isKnownPublicPackageVersion } from "./npmRegistry"
@@ -15,7 +15,7 @@ import {
 } from "./packageReleaseEvidence"
 import { type PerformanceSite, reviewedSource } from "./packageReplacementReviews"
 import { rankPackageFeatureAdoptions } from "./rankPackageFeatureAdoptions"
-import { toPassFindings } from "./verifyInspectionFinding"
+import { toUniqueInspectionFindings } from "./verifyInspectionFinding"
 import { verifyPackageChanges } from "./verifyPackageChanges"
 
 export type PackageChangeRead = {
@@ -34,7 +34,9 @@ export type PackageChangeRead = {
 }
 
 /** Builds a cited list before spending on the first twenty adoptions. */
-export async function findPackageChangeFindings(options: InspectionFinderOptions): Promise<FindingPassCheckpoint> {
+export async function findPackageChangeFindings(
+	options: InspectionFinderOptions,
+): Promise<InspectionFindingPassCheckpoint> {
 	const { packageChangeRead, snapshotFiles, pass, savePass, signal } = options
 	if (!packageChangeRead) {
 		throw new Error("Missing pinned dependency metadata")
@@ -62,7 +64,7 @@ export async function findPackageChangeFindings(options: InspectionFinderOptions
 	remember?.()
 	// Attach verified Inspection Finding fingerprints to the ordered actions.
 	const orderedPackageChanges = selectInspectionPackageChanges(rankedPackageChanges)
-	const { findings, fixGuidanceByPackageChangeActionId } = verifyPackageChanges(
+	const { inspectionFindings, fixGuidanceByPackageChangeActionId } = verifyPackageChanges(
 		orderedPackageChanges,
 		dependencies,
 		packageFiles,
@@ -78,7 +80,7 @@ export async function findPackageChangeFindings(options: InspectionFinderOptions
 		spentDollars,
 		packageFeatureAdoptionRanking: undefined,
 		upgradeRanking: undefined,
-		findings: toPassFindings(findings),
+		findings: toUniqueInspectionFindings(inspectionFindings),
 		ending: { status: "finished" as const, riskPlaces: [] },
 	}
 	await savePass(completedPass, 0)

@@ -55,6 +55,7 @@ export const inspectionRepositoryRoute = new Hono<AppEnv>()
 		}
 		const { modules, modulePaths, inspectableBytes, succeededInspectionCosts } = modulesResult
 		const modulesResponse: InspectionRepositoryModulesResponse = {
+			inspectionModel: editable.inspectionModel,
 			modules,
 			modulePaths,
 			inspectableBytes,
@@ -139,6 +140,7 @@ async function loadEditableInspectionRepository(
 					modulePaths: authorizedRepositoryColumns.modulePaths,
 					pauseReason: inspectionRepositories.pauseReason,
 					repositoryVisibility: inspectionRepositories.repositoryVisibility,
+					inspectionModel: inspectionRepositories.inspectionModel,
 				})
 				.from(inspectionRepositories)
 				.where(eq(inspectionRepositories.topicId, topicId))

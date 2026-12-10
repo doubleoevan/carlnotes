@@ -3,7 +3,7 @@
 // mid-loop resumes from its stored messages, and that a compaction asked for at a low trigger is accepted by the next
 // turn. a schema-locked call on the kind's alias proves that it returns valid output without a forced tool choice. it
 // prices each call at its alias's prices from the proxy's config and compares the sum with the key's spend change
-// run it with: bun run smoke:inspect-model. it needs the proxy from bun run carl-up, with CODE_INSPECTION_API_KEY on
+// run it with: bun run smoke:inspect-model. it needs the proxy from bun run carl-up, with INSPECTION_ANTHROPIC_API_KEY on
 // the proxy
 
 import { inspectModelCost } from "./budget"
@@ -92,9 +92,9 @@ async function sendTurn(
 	isCompacting: boolean,
 ): Promise<Turn> {
 	const prices = await readInspectionModelPrices("performance", "fullRead")
-	const { client, model } = inspectModel("performance", litellmApiKey, "fullRead")
+	const { client, aiModelAlias } = inspectModel("performance", litellmApiKey, "fullRead")
 	const message = await client.beta.messages.create({
-		model,
+		model: aiModelAlias,
 		max_tokens: 16_000,
 		system: SYSTEM_PROMPT,
 		tools: [READ_FILE_TOOL],
@@ -159,11 +159,11 @@ async function runRead(litellmApiKey: string, isCompacting: boolean): Promise<Tu
 async function runSchemaLockedCall(litellmApiKey: string): Promise<Turn> {
 	// one call with no tools, and its output locked to the schema
 	const prices = await readInspectionModelPrices("performance")
-	const { client, model } = inspectModel("performance", litellmApiKey)
+	const { client, aiModelAlias } = inspectModel("performance", litellmApiKey)
 	const config = await Bun.file("litellm-config.yaml").text()
 	const question = "How many model entries does it list, and which output_cost_per_token is the lowest?"
 	const message = await client.beta.messages.create({
-		model,
+		model: aiModelAlias,
 		max_tokens: 4000,
 		output_config: { effort: "low", format: SUMMARY_FORMAT },
 		messages: [{ role: "user", content: `Here is a config:\n${config}\n${question}` }],

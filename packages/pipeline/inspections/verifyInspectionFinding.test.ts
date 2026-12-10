@@ -2,7 +2,11 @@
 // and each refusal with a reason the model can correct
 import { describe, expect, test } from "bun:test"
 import { MODULE_SYMBOL_NAME } from "@carlnotes/contracts/inspections"
-import { toPassFindings, type VerifiedInspectionFinding, verifyInspectionFinding } from "./verifyInspectionFinding"
+import {
+	toUniqueInspectionFindings,
+	type VerifiedInspectionFinding,
+	verifyInspectionFinding,
+} from "./verifyInspectionFinding"
 
 // a file of 300 lines with the method on line 45 and a top-level read on line 5
 const ORDERS_FILE_LINES = Array.from({ length: 300 }, (_, i) => `const value${i + 1} = ${i + 1}`)
@@ -48,7 +52,7 @@ function verify(
 }
 
 // verify a report that has to pass, and return its finding
-function toVerifiedFinding(
+function toVerifiedInspectionFinding(
 	report: Record<string, unknown>,
 	snapshotFiles: Map<string, string> = SNAPSHOT_FILES,
 ): VerifiedInspectionFinding {
@@ -56,15 +60,15 @@ function toVerifiedFinding(
 	if (verification.status !== "verified") {
 		throw new Error(`the report was refused: ${verification.reason}`)
 	}
-	return verification.finding
+	return verification.inspectionFinding
 }
 
 describe("a verified report", () => {
 	// a report inside the file with the symbol in its lines passes, with no sketch as null
 	test("accepts a report whose symbol is in its lines", () => {
-		const finding = toVerifiedFinding(REPORT)
-		expect(finding).toMatchObject({ ...REPORT, fixSketch: null })
-		expect(finding.fingerprint).toMatch(/^[0-9a-f]{64}$/)
+		const inspectionFinding = toVerifiedInspectionFinding(REPORT)
+		expect(inspectionFinding).toMatchObject({ ...REPORT, fixSketch: null })
+		expect(inspectionFinding.fingerprint).toMatch(/^[0-9a-f]{64}$/)
 	})
 
 	// the same finding ten lines lower, after ten lines added above it, has the same fingerprint
@@ -72,8 +76,8 @@ describe("a verified report", () => {
 		const addedLines = Array.from({ length: 10 }, (_, i) => `const added${i} = ${i}`)
 		const movedSnapshotFiles = new Map([["src/orders.ts", [...addedLines, ...ORDERS_FILE_LINES].join("\n")]])
 		const movedReport = { ...REPORT, startLine: 50, endLine: 72, focusLine: 61 }
-		const movedFinding = toVerifiedFinding(movedReport, movedSnapshotFiles)
-		expect(movedFinding.fingerprint).toBe(toVerifiedFinding(REPORT).fingerprint)
+		const movedInspectionFinding = toVerifiedInspectionFinding(movedReport, movedSnapshotFiles)
+		expect(movedInspectionFinding.fingerprint).toBe(toVerifiedInspectionFinding(REPORT).fingerprint)
 	})
 
 	// a top-level report is verified by its file, its range, and its focus line alone
@@ -84,15 +88,17 @@ describe("a verified report", () => {
 	// a sketch of 12 lines passes
 	test("accepts a fix sketch of 12 lines", () => {
 		const fixSketch = Array.from({ length: 12 }, (_, i) => `line ${i}`).join("\n")
-		expect(toVerifiedFinding({ ...REPORT, fixSketch }).fixSketch).toBe(fixSketch)
+		expect(toVerifiedInspectionFinding({ ...REPORT, fixSketch }).fixSketch).toBe(fixSketch)
 	})
 
 	// a repeat report of a fingerprint replaces the first report's fields, and another type stays beside it
 	test("leaves one finding with the later fields for a repeat report", () => {
-		const firstFinding = toVerifiedFinding(MODULE_REPORT)
-		const widenedFinding = toVerifiedFinding({ ...MODULE_REPORT, endLine: 34 })
-		const otherTypeFinding = toVerifiedFinding({ ...MODULE_REPORT, findingType: "unboundedFanOut" })
-		expect(toPassFindings([firstFinding, otherTypeFinding, widenedFinding])).toEqual([widenedFinding, otherTypeFinding])
+		const firstInspectionFinding = toVerifiedInspectionFinding(MODULE_REPORT)
+		const widenedInspectionFinding = toVerifiedInspectionFinding({ ...MODULE_REPORT, endLine: 34 })
+		const otherTypeInspectionFinding = toVerifiedInspectionFinding({ ...MODULE_REPORT, findingType: "unboundedFanOut" })
+		expect(
+			toUniqueInspectionFindings([firstInspectionFinding, otherTypeInspectionFinding, widenedInspectionFinding]),
+		).toEqual([widenedInspectionFinding, otherTypeInspectionFinding])
 	})
 })
 

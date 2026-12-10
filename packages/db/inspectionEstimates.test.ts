@@ -17,7 +17,7 @@ beforeEach(() => {
 create table billing_subscriptions(user_id text,inspection_payer text);
  insert into users(id,plan) values ('owner','enterprise');
  create table topic_repositories (topic_id text, owner_id text, inspection_kind text, inspectable_bytes integer,
-			paused_at text, scheduled_frequency text, scheduled_week_of_month text,github_grant_id text, github_repository_id integer default 1, repository_priority integer);
+			paused_at text, inspection_model text default 'anthropicPremium', scheduled_frequency text, scheduled_week_of_month text,github_grant_id text, github_repository_id integer default 1, repository_priority integer);
 		create table topics (id text, scheduled_time text, scheduled_day_of_week text);
 		create table inspections (id text, topic_id text, trigger text, status text, started_at text, cost numeric,
 			inspectable_bytes integer,read_mode text default 'full',inspection_kind text default 'performance',customer_model_cents integer default 0);
@@ -78,6 +78,10 @@ test("a Topic with no succeeded Inspection is estimated from its measured size, 
 	`)
 	expect(await loadInspectionEstimateCents("topic-1")).toBe(4380)
 	expect(await loadInspectionEstimateCents("topic-2")).toBeNull()
+
+	// The same 2.9 MB selection starts at $17.70 with Sol.
+	fixtures.exec("update topic_repositories set inspection_model = 'openaiStandard' where topic_id = 'topic-1'")
+	expect(await loadInspectionEstimateCents("topic-1")).toBe(1770)
 })
 
 test("Tech Stack averages full and incremental charges without scaling by source size", async () => {

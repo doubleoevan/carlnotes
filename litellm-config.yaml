@@ -113,29 +113,14 @@ model_list:
       max_input_tokens: 1048576
       max_output_tokens: 32768
 
-  # the Health Code Inspection aliases. each role names its own alias, and the app holds no model name, so changing a
-  # role's model is this file and a proxy restart. every alias bills CODE_INSPECTION_API_KEY, the one Anthropic key for
-  # inspections, and no other key: the proxy's environment holds no ANTHROPIC_API_KEY to fall back to.
-  # the app reads each alias's four costs from the proxy's /model/info, so these prices are the only copy and the
-  # spend it records for a call matches what the key is billed.
-  # an inspection's finding pass, which is its full read of the repository, calls the kind's full read alias, and its
-  # architecture read and rechecks call the kind's alias, both at the proxy's Anthropic Messages route /v1/messages,
-  # which resolves the alias and sends Anthropic's own fields through, among them compaction, cache breakpoints, and
-  # the refusal stop reason. the /anthropic pass-through route forwards a body untouched, so it cannot resolve an alias
-  # or bill at these prices.
-  # each turn of a long read can think for minutes, so the timeouts in seconds are long.
-  # each alias sets its reasoning effort here and the app sends none. LiteLLM sends reasoning_effort to Anthropic as
-  # output_config.effort merged into a call's own output_config, which a call's structured output format also sets, so
-  # an output_config here would be replaced and reasoning_effort is not. the full read runs at high, because it is
-  # most of an inspection's cost and its fixture evals score the same at high. the architecture read and the rechecks
-  # run at xhigh, Anthropic's advice for agentic coding work. every call to these aliases asks for 64,000 output
-  # tokens, the room Anthropic advises at xhigh, from INSPECTION_OUTPUT_TOKENS in packages/models/models.ts, because a
-  # call's max_tokens outranks one set here. every model here supports xhigh, as Anthropic's Models API reports.
+  # The app reads billing rates from /model/info. Picker names and estimate ratios follow these deployments.
+  # The Messages route sends full reads at high effort and incremental reads and verification at xhigh.
+  # Claude uses explicit prompt caching and compaction. Each provider has its own inspection key.
   # Anthropic's rates per token: Claude Fable 5.2 at $8/M input, $0.20/M cache read, $10/M cache write, $40/M output
   - model_name: health-inspection-performance-full
     litellm_params:
       model: anthropic/claude-fable-5-2
-      api_key: os.environ/CODE_INSPECTION_API_KEY
+      api_key: os.environ/INSPECTION_ANTHROPIC_API_KEY
       reasoning_effort: high
       timeout: 900
       stream_timeout: 300
@@ -153,7 +138,7 @@ model_list:
   - model_name: health-inspection-performance-incremental
     litellm_params:
       model: anthropic/claude-fable-5-2
-      api_key: os.environ/CODE_INSPECTION_API_KEY
+      api_key: os.environ/INSPECTION_ANTHROPIC_API_KEY
       reasoning_effort: xhigh
       timeout: 900
       stream_timeout: 300
@@ -171,7 +156,7 @@ model_list:
   - model_name: health-inspection-performance
     litellm_params:
       model: anthropic/claude-fable-5-2
-      api_key: os.environ/CODE_INSPECTION_API_KEY
+      api_key: os.environ/INSPECTION_ANTHROPIC_API_KEY
       reasoning_effort: xhigh
       timeout: 900
       stream_timeout: 300
@@ -189,7 +174,7 @@ model_list:
   - model_name: health-inspection-quality-full
     litellm_params:
       model: anthropic/claude-fable-5-2
-      api_key: os.environ/CODE_INSPECTION_API_KEY
+      api_key: os.environ/INSPECTION_ANTHROPIC_API_KEY
       reasoning_effort: high
       timeout: 900
       stream_timeout: 300
@@ -207,7 +192,7 @@ model_list:
   - model_name: health-inspection-quality-incremental
     litellm_params:
       model: anthropic/claude-fable-5-2
-      api_key: os.environ/CODE_INSPECTION_API_KEY
+      api_key: os.environ/INSPECTION_ANTHROPIC_API_KEY
       reasoning_effort: xhigh
       timeout: 900
       stream_timeout: 300
@@ -225,7 +210,7 @@ model_list:
   - model_name: health-inspection-quality
     litellm_params:
       model: anthropic/claude-fable-5-2
-      api_key: os.environ/CODE_INSPECTION_API_KEY
+      api_key: os.environ/INSPECTION_ANTHROPIC_API_KEY
       reasoning_effort: xhigh
       timeout: 900
       stream_timeout: 300
@@ -246,7 +231,7 @@ model_list:
   - model_name: health-inspection-finding-titles
     litellm_params:
       model: anthropic/claude-haiku-5-5
-      api_key: os.environ/CODE_INSPECTION_API_KEY
+      api_key: os.environ/INSPECTION_ANTHROPIC_API_KEY
       reasoning_effort: low
       timeout: 300
       stream_timeout: 120
@@ -266,7 +251,7 @@ model_list:
   - model_name: health-inspection-security
     litellm_params:
       model: anthropic/claude-opus-5-5
-      api_key: os.environ/CODE_INSPECTION_API_KEY
+      api_key: os.environ/INSPECTION_ANTHROPIC_API_KEY
       reasoning_effort: xhigh
       timeout: 900
       stream_timeout: 300
@@ -288,7 +273,7 @@ model_list:
   - model_name: code-inspection-model
     litellm_params:
       model: anthropic/claude-fable-5-2
-      api_key: os.environ/CODE_INSPECTION_API_KEY
+      api_key: os.environ/INSPECTION_ANTHROPIC_API_KEY
       reasoning_effort: high
       timeout: 600
       stream_timeout: 120
@@ -307,7 +292,7 @@ model_list:
   - model_name: code-inspection-model-fallback
     litellm_params:
       model: anthropic/claude-opus-5-5
-      api_key: os.environ/CODE_INSPECTION_API_KEY
+      api_key: os.environ/INSPECTION_ANTHROPIC_API_KEY
       reasoning_effort: high
       timeout: 600
       stream_timeout: 120
@@ -322,11 +307,92 @@ model_list:
       max_input_tokens: 1000000
       max_output_tokens: 128000
 
+  # Full reads and scripts use high effort on the selected model.
+  # verification and incremental reads use xhigh. OpenAI titles stay on the same provider
+  - model_name: health-inspection-standard
+    litellm_params: &standard_params
+      model: anthropic/claude-opus-5-5
+      api_key: os.environ/INSPECTION_ANTHROPIC_API_KEY
+      reasoning_effort: xhigh
+      timeout: 900
+      stream_timeout: 300
+      input_cost_per_token: 0.000004
+      cache_read_input_token_cost: 0.0000002
+      cache_creation_input_token_cost: 0.000005
+      output_cost_per_token: 0.00002
+    model_info: &standard_info
+      friendly_name: "Claude Opus 5.5"
+      supports_function_calling: true
+      supports_prompt_caching: true
+      max_input_tokens: 1000000
+      max_output_tokens: 128000
+  - model_name: health-inspection-standard-full
+    litellm_params:
+      <<: *standard_params
+      reasoning_effort: high
+    model_info: *standard_info
+
+  - model_name: health-inspection-openai-premium
+    litellm_params: &openai_premium_params
+      model: openai/gpt-6.2-astra
+      api_key: os.environ/INSPECTION_OPENAI_API_KEY
+      reasoning_effort: xhigh
+      timeout: 900
+      stream_timeout: 300
+      input_cost_per_token: 0.000008
+      cache_read_input_token_cost: 0.0000004
+      cache_creation_input_token_cost: 0.00001
+      output_cost_per_token: 0.00004
+    model_info: &openai_premium_info
+      friendly_name: "GPT-6.2 Astra"
+      supports_function_calling: true
+      supports_prompt_caching: true
+      max_input_tokens: 922000
+      max_output_tokens: 128000
+  - model_name: health-inspection-openai-premium-full
+    litellm_params:
+      <<: *openai_premium_params
+      reasoning_effort: high
+    model_info: *openai_premium_info
+  - model_name: health-inspection-openai-premium-titles
+    litellm_params:
+      <<: *openai_premium_params
+      reasoning_effort: low
+    model_info: *openai_premium_info
+
+  - model_name: health-inspection-openai-standard
+    litellm_params: &openai_standard_params
+      model: openai/gpt-6.2-sol
+      api_key: os.environ/INSPECTION_OPENAI_API_KEY
+      reasoning_effort: xhigh
+      timeout: 900
+      stream_timeout: 300
+      input_cost_per_token: 0.000002
+      cache_read_input_token_cost: 0.0000001
+      cache_creation_input_token_cost: 0.0000025
+      output_cost_per_token: 0.00001
+    model_info: &openai_standard_info
+      friendly_name: "GPT-6.2 Sol"
+      supports_function_calling: true
+      supports_prompt_caching: true
+      max_input_tokens: 922000
+      max_output_tokens: 128000
+  - model_name: health-inspection-openai-standard-full
+    litellm_params:
+      <<: *openai_standard_params
+      reasoning_effort: high
+    model_info: *openai_standard_info
+  - model_name: health-inspection-openai-standard-titles
+    litellm_params:
+      <<: *openai_standard_params
+      reasoning_effort: low
+    model_info: *openai_standard_info
+
   # image-moderation: OpenAI's free multimodal moderation on the app's master key
   - model_name: image-moderation
     litellm_params:
       model: openai/omni-moderation-latest
-      api_key: os.environ/OPENAI_API_KEY
+      api_key: os.environ/MODERATION_OPENAI_API_KEY
     model_info:
       mode: moderation
 

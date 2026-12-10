@@ -1611,6 +1611,13 @@
       "when": 1796910738879,
       "tag": "0229_inspection_schedule",
       "breakpoints": true
+    },
+    {
+      "idx": 230,
+      "version": "7",
+      "when": 1796910904651,
+      "tag": "0230_inspection_model",
+      "breakpoints": true
     }
   ]
 }

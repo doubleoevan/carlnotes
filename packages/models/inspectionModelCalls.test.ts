@@ -1,7 +1,13 @@
 import { expect, spyOn, test } from "bun:test"
 import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionModelCalls"
+import * as execution from "@carlnotes/db/inspectionExecution"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
-import { applyInspectionReceipt } from "./inspectionModelCalls"
+import {
+	applyInspectionReceipt,
+	isUsingAnthropicInspectionOptions,
+	withInspectionCalls,
+	withInspectionStep,
+} from "./inspectionModelCalls"
 import { forgetLiteLLMModelPrices } from "./litellmProxy"
 
 function receipt(): InspectionModelAttempt {
@@ -33,6 +39,35 @@ function receipt(): InspectionModelAttempt {
 		tools: [],
 	}
 }
+
+test("customer calls use the connected provider for Claude options even with the default platform model", async () => {
+	// Customer grants carry a placeholder platform choice regardless of the connected provider.
+	const load = spyOn(execution, "loadInspectionExecution").mockImplementation(async (inspectionId) => ({
+		inspectionModel: "anthropicPremium",
+		grant: {
+			ownerId: "owner",
+			version: 1,
+			credential: { provider: inspectionId === "claude" ? "anthropic" : "openai", apiKey: "fixture" },
+			modelId: inspectionId,
+			efforts: ["high"],
+			rates: receipt().rates,
+			monthlyLimitCents: 1000,
+		},
+	}))
+	try {
+		await withInspectionCalls("gpt", "finder", async () => {
+			expect(isUsingAnthropicInspectionOptions()).toBe(false)
+			await withInspectionStep("finder", async () => {
+				expect(isUsingAnthropicInspectionOptions()).toBe(false)
+			})
+		})
+		await withInspectionCalls("claude", "finder", async () => {
+			expect(isUsingAnthropicInspectionOptions()).toBe(true)
+		})
+	} finally {
+		load.mockRestore()
+	}
+})
 
 test("the first baseline receipt keeps the measured five-minute writes separate from ordinary input", async () => {
 	const row = receipt()

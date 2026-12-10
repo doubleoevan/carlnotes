@@ -624,7 +624,7 @@ tree's hash as the commit SHA.
 `inspections/verifyInspectionFinding.ts` verifies a reported Inspection Finding against the snapshot with no model: its
 fields and their limits, a finding type of its kind, a file the snapshot holds, a line range inside the file of at most
 200 lines, a `focusLine` in the range, and the symbol name's last segment in the range as a whole word, which a
-`<module>` finding skips. A refusal returns a reason the model can correct, and `toPassFindings` keeps one finding for
+`<module>` finding skips. A refusal returns a reason the model can correct, and `toUniqueInspectionFindings` keeps one Inspection Finding for
 each fingerprint with the latest report's fields. `inspections/inspectionFindingFingerprint.ts` holds the fingerprint,
 the sha256 of the inspection kind, the file path, the full symbol name, and the finding type, and the symbol's lines
 that the stored hash and the recheck read: the whole file up to 600 lines, or 100 lines around each line with the last
@@ -663,11 +663,10 @@ Carl supplies Fix Prompts for coding agents and never writes to GitHub.
 `inspections/packageReplacementReviews.ts` matches reviewed manifest evidence to the selected calls and authorized Performance findings.
 
 `inspections/findInspectionFindings.ts` runs the inspection kind's finder from `INSPECTION_FINDERS`, then the
-architecture read, and both resume from the checkpoint. `inspections/inspectionFinder.ts` runs the shared finding pass for Performance and Quality, an
-agentic read on the kind's model through the proxy's Anthropic Messages route, with the three read tools and
-`reportInspectionFinding`, each tool result fenced under the pass's nonce, the system prompt and the context cached,
-and server-side compaction at the kind's trigger. It has no step limit: at its Budget one last step may call no tool,
-and a refusal ends it. `inspections/inspectionCheckpoint.ts` stores the pass after each step, encrypted and keyed by the
+architecture read, and both resume from the checkpoint. `inspections/inspectionFinder.ts` runs the shared finding pass for Performance and Code Quality.
+`inspections/inspectionFindingTurn.ts` sends each turn through the proxy’s Messages route and counts its usage.
+Claude routes request prompt caching and support server-side compaction. At the budget limit the final turn
+disables tools. `inspections/inspectionCheckpoint.ts` stores the pass after each step, encrypted and keyed by the
 Topic, the commit, and the module paths, and each write charges the step's cost before it uploads.
 `inspections/readInspectionArchitecture.ts` is the architecture read, whose components, edges, and risk places code
 checks against the snapshot and the tree. It and the rechecks send their one schema-locked call with no tools through
@@ -693,7 +692,7 @@ new note that repeats a rejected one. `inspections/inspectionFieldNotes.ts` read
 the finding pass, the architecture read, and the inspection podcast episode script take their texts as background
 through `prompts/inspection-field-notes-background.md`. Customer copy calls the field notes the Binder.
 `inspections/writeInspectionFindingTitles.ts` titles up to 100 of a Topic's untitled findings in one schema-locked call
-on the cheap `findingTitles` role, a title and a shorter title for each, keyed by id. Code keeps the first that is one
+on the `inspectionFindingTitles` role, a title and a shorter title for each, keyed by id. Code keeps the first that is one
 line of at most 8 words and 80 characters with no quotation mark and no file path or file name. A finding whose titles
 both fail stays untitled for the next Inspection, and the caller charges the returned dollars.
 `inspections/rankInspectionFindings.ts` ranks every open and reopened Quality issue by severity, affected modules, affected sites, reopened status and fingerprint. The episode covers the first 30. Fix all uses up to 500 issues the latest inspection read in the default Quality severity ranking.

@@ -1,14 +1,19 @@
-import { inspectionCallPrices, inspectionFetch } from "./inspectionModelCalls"
 // the app's LLM model tiers, all routed through LiteLLM. litellmApiKey bills a call to the key of the call's user.
 // a call with no litellmApiKey uses the master key
 
 import { createOpenAI } from "@ai-sdk/openai"
 import Anthropic from "@anthropic-ai/sdk"
 import { SPENT_BUDGET_LINE } from "@carlnotes/contracts/chat"
-import type { InspectionKind } from "@carlnotes/contracts/enums"
+import type { InspectionKind, InspectionModel } from "@carlnotes/contracts/enums"
 import { EMBED_DIMENSIONS } from "@carlnotes/db/schema/scans"
 import { toPositiveInteger } from "@carlnotes/server/envSettings"
 import { type EmbeddingModel, embed, embedMany, type LanguageModel } from "ai"
+import {
+	currentInspectionModel,
+	inspectionCallPrices,
+	inspectionFetch,
+	isUsingAnthropicInspectionOptions,
+} from "./inspectionModelCalls"
 import { type ModelTokenPrices, readModelIdentity } from "./litellmProxy"
 import { isBudgetExhaustedBody } from "./modelCallFailure"
 import { PRIVATE_MODEL_OPTIONS } from "./privateModelOptions"
@@ -20,16 +25,15 @@ const MODEL_TIMEOUT_MS = toPositiveInteger(Bun.env.MODEL_TIMEOUT_MS, 360000)
 // limit is its own and sits above the proxy's 900 second timeout for the health-inspection aliases
 const INSPECT_MODEL_TIMEOUT_MS = toPositiveInteger(Bun.env.INSPECT_MODEL_TIMEOUT_MS, 1_200_000)
 
-// the roles of an inspection kind's Anthropic calls: the full read of the repository, which is the finding pass, the
-// architecture read and the rechecks, and the cheap call that titles the findings
-export type InspectionModelRole = "fullRead" | "incrementalRead" | "inspection" | "findingTitles"
+// Full and incremental reads, verification and titles can use different reasoning effort.
+export type InspectionModelRole = "fullRead" | "incrementalRead" | "inspection" | "inspectionFindingTitles"
 
-// the LiteLLM alias of each inspection kind's roles. the app names no model: litellm-config.yaml maps each alias to one
+// Performance and Tech Stack share the original Fable routes.
 const sharedInspectionAliases = {
 	fullRead: "health-inspection-performance-full",
 	incrementalRead: "health-inspection-performance-incremental",
 	inspection: "health-inspection-performance",
-	findingTitles: "health-inspection-finding-titles",
+	inspectionFindingTitles: "health-inspection-finding-titles",
 }
 const INSPECTION_KIND_ALIASES: Record<InspectionKind, Record<InspectionModelRole, string>> = {
 	performance: sharedInspectionAliases,
@@ -38,12 +42,38 @@ const INSPECTION_KIND_ALIASES: Record<InspectionKind, Record<InspectionModelRole
 		fullRead: "health-inspection-quality-full",
 		incrementalRead: "health-inspection-quality-incremental",
 		inspection: "health-inspection-quality",
-		findingTitles: "health-inspection-finding-titles",
+		inspectionFindingTitles: "health-inspection-finding-titles",
 	},
 }
 
-// the alias that writes every inspection kind's podcast episode script, and the alias the proxy falls back to if a call
-// to it fails
+// Keep existing Fable aliases stable so incremental reads can reuse their baselines.
+const INSPECTION_MODEL_BASE_ALIASES = {
+	anthropicStandard: "health-inspection-standard",
+	openaiPremium: "health-inspection-openai-premium",
+	openaiStandard: "health-inspection-openai-standard",
+} as const
+
+// Each alternative model shares one route for incremental reads and verification.
+function toInspectionModelAliases(
+	inspectionKind: InspectionKind,
+	inspectionModel: InspectionModel = currentInspectionModel(),
+): Record<InspectionModelRole, string> {
+	if (inspectionModel === "anthropicPremium") {
+		return INSPECTION_KIND_ALIASES[inspectionKind]
+	}
+	const aiModelAlias = INSPECTION_MODEL_BASE_ALIASES[inspectionModel]
+	return {
+		fullRead: `${aiModelAlias}-full`,
+		incrementalRead: aiModelAlias,
+		inspection: aiModelAlias,
+		inspectionFindingTitles:
+			inspectionModel === "anthropicStandard"
+				? sharedInspectionAliases.inspectionFindingTitles
+				: `${aiModelAlias}-titles`,
+	}
+}
+
+// Only Fable scripts fall back to Opus.
 const INSPECTION_SCRIPT_ALIAS = "code-inspection-model"
 const INSPECTION_SCRIPT_FALLBACK_ALIAS = "code-inspection-model-fallback"
 
@@ -54,14 +84,14 @@ const INSPECTION_SCRIPT_FALLBACK_ALIAS = "code-inspection-model-fallback"
  */
 export const INSPECTION_OUTPUT_TOKENS = 64_000
 
-// what an inspection fails with if the proxy has no CODE_INSPECTION_API_KEY, or Anthropic rejects it
+// what an inspection fails with if the proxy has no INSPECTION_ANTHROPIC_API_KEY, or Anthropic rejects it
 const MISSING_INSPECTION_KEY_LINE =
-	"CODE_INSPECTION_API_KEY is not set on the LiteLLM service, so inspections cannot call their models. Set it and restart the proxy."
+	"INSPECTION_ANTHROPIC_API_KEY is not set on the LiteLLM service, so inspections cannot call their models. Set it and restart the proxy."
 const REJECTED_INSPECTION_KEY_LINE =
-	"Anthropic rejected the CODE_INSPECTION_API_KEY on the LiteLLM service, so inspections cannot call their models. Replace it and restart the proxy."
+	"Anthropic rejected the INSPECTION_ANTHROPIC_API_KEY on the LiteLLM service, so inspections cannot call their models. Replace it and restart the proxy."
 
-// an Anthropic client on the proxy, and the alias that its calls name
-export type InspectModel = { client: Anthropic; model: string }
+// LiteLLM accepts Messages requests for both providers.
+export type InspectionModelClient = { client: Anthropic; aiModelAlias: string; isUsingAnthropicOptions: boolean }
 
 // the SDK's rewrite of a JSON Schema into what structured outputs accept: each oneOf as anyOf, every object closed, and
 // each length, count, and range limit moved into its description. the caller's own schema still checks the output
@@ -133,34 +163,34 @@ export function scoreModel(litellmApiKey?: string): LanguageModel {
 }
 
 /**
- * Returns the Anthropic client and the alias that an inspection kind's role calls, at the proxy's Anthropic Messages
- * route on the user's key: its architecture read and rechecks by default, its finding pass's full read, or its Fix
- * Prompt writer.
+ * Returns the Messages client and the selected model's alias for this inspection role.
+ * Both providers use the proxy's Messages endpoint.
  */
 export function inspectModel(
 	inspectionKind: InspectionKind,
 	litellmApiKey?: string,
 	role: InspectionModelRole = "inspection",
-): InspectModel {
+): InspectionModelClient {
 	// the proxy url is always required, and the call bills the user's key or the master key
 	const baseURL = Bun.env.LITELLM_BASE_URL
 	const authToken = litellmApiKey ?? Bun.env.LITELLM_MASTER_KEY
 	if (!baseURL || !authToken) {
 		throw new Error("LITELLM_BASE_URL and LITELLM_MASTER_KEY must be set to route LLM calls through the proxy")
 	}
+	const aiModelAlias = toInspectionModelAliases(inspectionKind)[role]
 	const client = new Anthropic({
 		baseURL,
 		apiKey: null,
 		authToken,
 		fetch: inspectionFetch(
-			INSPECTION_KIND_ALIASES[inspectionKind][role],
-			role === "fullRead" ? "high" : role === "findingTitles" ? "low" : "xhigh",
+			aiModelAlias,
+			role === "fullRead" ? "high" : role === "inspectionFindingTitles" ? "low" : "xhigh",
 			(input, init) => fetchLiteLLMModel(input, init).then(toInspectionKeyResponse),
-			role,
+			role === "inspectionFindingTitles" ? "findingTitles" : role,
 		),
 		timeout: INSPECT_MODEL_TIMEOUT_MS,
 	})
-	return { client, model: INSPECTION_KIND_ALIASES[inspectionKind][role] }
+	return { client, aiModelAlias, isUsingAnthropicOptions: isUsingAnthropicInspectionOptions() }
 }
 
 /**
@@ -171,7 +201,7 @@ export function readInspectionModelPrices(
 	inspectionKind: InspectionKind,
 	role: InspectionModelRole = "inspection",
 ): Promise<ModelTokenPrices> {
-	return inspectionCallPrices(INSPECTION_KIND_ALIASES[inspectionKind][role])
+	return inspectionCallPrices(toInspectionModelAliases(inspectionKind)[role])
 }
 
 /**
@@ -179,38 +209,50 @@ export function readInspectionModelPrices(
  * the proxy falls back to.
  */
 export function inspectionScriptModel(litellmApiKey?: string): {
-	model: LanguageModel
-	alias: string
-	fallbackAlias: string
+	aiModel: LanguageModel
+	aiModelAlias: string
+	fallbackAiModelAlias?: string
 } {
+	// Price the script against the model that served it.
+	const inspectionModel = currentInspectionModel()
+	const aiModelAlias =
+		inspectionModel === "anthropicPremium"
+			? INSPECTION_SCRIPT_ALIAS
+			: `${INSPECTION_MODEL_BASE_ALIASES[inspectionModel]}-full`
+	const fallbackAiModelAlias = inspectionModel === "anthropicPremium" ? INSPECTION_SCRIPT_FALLBACK_ALIAS : undefined
 	const client = createModelProxyClient(
 		litellmApiKey,
 		inspectionFetch(
-			INSPECTION_SCRIPT_ALIAS,
+			aiModelAlias,
 			"high",
 			(input, init) => fetchWithTimeout(input, init).then(toInspectionKeyResponse),
 			"script",
-			INSPECTION_SCRIPT_FALLBACK_ALIAS,
+			fallbackAiModelAlias,
 		),
 	)
-	return {
-		model: client.chat(INSPECTION_SCRIPT_ALIAS),
-		alias: INSPECTION_SCRIPT_ALIAS,
-		fallbackAlias: INSPECTION_SCRIPT_FALLBACK_ALIAS,
-	}
+	return { aiModel: client.chat(aiModelAlias), aiModelAlias, fallbackAiModelAlias }
 }
 
-/**
- * Returns the proxy's response with its error named for CODE_INSPECTION_API_KEY if the proxy has no Anthropic key for an
- * inspection alias or Anthropic rejected the key, and any other response as it came.
- */
+/** Name the missing provider setting only when the upstream service identifies itself. */
 export async function toInspectionKeyResponse(response: Response): Promise<Response> {
 	if (response.status !== 401) {
 		return response
 	}
 
-	// the proxy's own words for a missing key, and Anthropic's for a rejected one, which the proxy relays
+	// The proxy can also reject a user’s virtual key with a 401.
 	const body = await response.clone().text()
+	if (
+		body.includes("Missing OpenAI API Key") ||
+		(body.includes("OpenAIException") && (body.includes("invalid_api_key") || body.includes("Incorrect API key")))
+	) {
+		return Response.json(
+			{
+				type: "error",
+				error: { type: "authentication_error", message: "Check INSPECTION_OPENAI_API_KEY on the LiteLLM service." },
+			},
+			{ status: 401 },
+		)
+	}
 	const line = body.includes("Missing Anthropic API Key")
 		? MISSING_INSPECTION_KEY_LINE
 		: body.includes("AnthropicException") && body.includes("invalid x-api-key")
@@ -346,14 +388,17 @@ function fetchWithTimeout(input: RequestInfo | URL, init?: RequestInit): Promise
 }
 
 /** Identify the deployment behind the existing inspection alias for ranking. */
-export function readInspectionRankIdentity(kind: InspectionKind): Promise<string> {
-	return readModelIdentity(INSPECTION_KIND_ALIASES[kind].inspection)
+export function readInspectionRankIdentity(inspectionKind: InspectionKind): Promise<string> {
+	return readModelIdentity(toInspectionModelAliases(inspectionKind).inspection)
 }
 
 /** Invalidate the next incremental read if either inspection deployment has changed. */
-export async function readInspectionAliasIdentity(kind: InspectionKind): Promise<string> {
-	const aliases = INSPECTION_KIND_ALIASES[kind]
-	return (await Promise.all([readModelIdentity(aliases.fullRead), readModelIdentity(aliases.incrementalRead)])).join(
-		".",
-	)
+export async function readInspectionAliasIdentity(
+	inspectionKind: InspectionKind,
+	inspectionModel?: InspectionModel,
+): Promise<string> {
+	const aiModelAliases = toInspectionModelAliases(inspectionKind, inspectionModel)
+	return (
+		await Promise.all([readModelIdentity(aiModelAliases.fullRead), readModelIdentity(aiModelAliases.incrementalRead)])
+	).join(".")
 }

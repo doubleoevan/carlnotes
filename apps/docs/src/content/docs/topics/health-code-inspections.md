@@ -109,10 +109,13 @@ When you return, search **Connected repositories** and choose a repository.
 4. New inspections default to **Monthly**. Choose **Weekly** if your plan offers it. Pick a weekday and time in UTC. For a monthly inspection, also pick the week of the month. For private repositories, choose **invite** (the default) to share with specific people or **private**.
 5. Switch on workspaces if you want Carl to read less of the repo. The estimate follows what you pick and flashes as it
    changes.
-6. Press **Start inspection**. The first inspection starts right away. **Cancel** closes the dialog.
+6. Choose **AI model** below the estimate. Claude Fable 5.2 is the default. Claude Opus 5.5, GPT-6.2 Astra and
+   GPT-6.2 Sol are also available. The estimate updates when you choose. The topic keeps your choice for later
+   inspections. If you use your own provider, your connected model applies.
+7. Press **Start inspection**. The first inspection starts right away. **Cancel** closes the dialog.
 
 The estimate is free. The topic owner pays for the work the inspection does, even when a teammate starts it.
-Tech Stack starts with a $9 estimate because Carl searches for package usage locally. Later estimates use the
+Tech Stack starts at $9 with Fable or Astra, $7 with Opus and $6 with Sol. Carl searches for package usage locally. Later estimates use the
 average cost of the last three successful checks, with a $5 minimum. Performance and Code Quality also account
 for the size of your selection. A full read includes time for
 the architecture review, checking earlier issues, writing fix guidance and producing the episode and film.

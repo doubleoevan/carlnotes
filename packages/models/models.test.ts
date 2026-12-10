@@ -1,9 +1,11 @@
 // budget-rejection tests: the shapes LiteLLM's rejection arrives in, and what must not be read as a rejection.
 import { expect, spyOn, test } from "bun:test"
+import * as execution from "@carlnotes/db/inspectionExecution"
 import { EMBED_DIMENSIONS } from "@carlnotes/db/schema/scans"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import { generateText, streamText } from "ai"
 import { toChatCompletionResponse } from "./chatCompletionTestFixtures"
+import { withInspectionCalls, withInspectionStep } from "./inspectionModelCalls"
 import {
 	chatModel,
 	cheapModel,
@@ -72,22 +74,22 @@ test("SDK generation, streaming, and embeddings send LiteLLM redaction on the wi
 	const restoreEnv = saveEnvSettings(["LITELLM_BASE_URL", "LITELLM_MASTER_KEY"])
 	Bun.env.LITELLM_BASE_URL = "http://litellm.test/v1"
 	Bun.env.LITELLM_MASTER_KEY = "master"
-	const requests: { model: string; headers: Headers }[] = []
+	const requests: { aiModel: string; headers: Headers }[] = []
 	const stubFetch = (async (_url: RequestInfo | URL, init?: RequestInit) => {
 		// record the sent model and return a response in its endpoint's format
-		const { model, stream, input } = JSON.parse(String(init?.body))
-		requests.push({ model, headers: new Headers(init?.headers) })
+		const { model: aiModel, stream, input } = JSON.parse(String(init?.body))
+		requests.push({ aiModel, headers: new Headers(init?.headers) })
 		if (stream) {
 			const chunk = {
 				id: "chatcmpl-1",
-				model,
+				model: aiModel,
 				choices: [{ index: 0, delta: { content: "hello" }, finish_reason: "stop" }],
 			}
 			return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, {
 				headers: { "Content-Type": "text/event-stream" },
 			})
 		}
-		if (model === "embed-model") {
+		if (aiModel === "embed-model") {
 			return Response.json({
 				data: input.map((_text: string, index: number) => ({ index, embedding: Array(EMBED_DIMENSIONS).fill(1) })),
 				usage: { prompt_tokens: 1, total_tokens: 1 },
@@ -111,7 +113,7 @@ test("SDK generation, streaming, and embeddings send LiteLLM redaction on the wi
 		await embedPrivateVectors(["hello"], { litellmApiKey })
 
 		// verify redaction wins over caller headers and the user's key is preserved
-		expect(requests.map(({ model }) => model)).toEqual([
+		expect(requests.map(({ aiModel }) => aiModel)).toEqual([
 			"cheap-model",
 			"score-model",
 			"chat-model",
@@ -137,14 +139,14 @@ test("inspectModel calls the kind's role alias at the proxy's Anthropic Messages
 	const restoreEnv = saveEnvSettings(["LITELLM_BASE_URL", "LITELLM_MASTER_KEY"])
 	Bun.env.LITELLM_BASE_URL = "http://litellm.test"
 	Bun.env.LITELLM_MASTER_KEY = "master"
-	const requests: { url: string; model: string; headers: Headers }[] = []
+	const requests: { url: string; aiModel: string; headers: Headers }[] = []
 	const fetchSpy = spyOn(globalThis, "fetch").mockImplementation((async (
 		url: RequestInfo | URL,
 		init?: RequestInit,
 	) => {
 		requests.push({
 			url: String(url),
-			model: JSON.parse(String(init?.body)).model,
+			aiModel: JSON.parse(String(init?.body)).model,
 			headers: new Headers(init?.headers),
 		})
 		return Response.json({
@@ -159,15 +161,19 @@ test("inspectModel calls the kind's role alias at the proxy's Anthropic Messages
 	}) as typeof fetch)
 	try {
 		// one call on the performance kind's alias, and its full read's alias apart from it
-		const { client, model } = inspectModel("performance", "sk-user")
-		expect(model).toBe("health-inspection-performance")
-		expect(inspectModel("performance", "sk-user", "fullRead").model).toBe("health-inspection-performance-full")
-		await client.messages.create({ model, max_tokens: 16, messages: [{ role: "user", content: "hello" }] })
+		const { client, aiModelAlias } = inspectModel("performance", "sk-user")
+		expect(aiModelAlias).toBe("health-inspection-performance")
+		expect(inspectModel("performance", "sk-user", "fullRead").aiModelAlias).toBe("health-inspection-performance-full")
+		await client.messages.create({
+			model: aiModelAlias,
+			max_tokens: 16,
+			messages: [{ role: "user", content: "hello" }],
+		})
 
 		// the call reached the proxy's /v1/messages on the user's key, never Anthropic, and asked for redaction
 		expect(requests).toHaveLength(1)
 		expect(requests[0]?.url).toBe("http://litellm.test/v1/messages")
-		expect(requests[0]?.model).toBe("health-inspection-performance")
+		expect(requests[0]?.aiModel).toBe("health-inspection-performance")
 		expect(requests[0]?.headers.get("authorization")).toBe("Bearer sk-user")
 		expect(requests[0]?.headers.get("x-api-key")).toBeNull()
 		expect(requests[0]?.headers.get("x-litellm-enable-message-redaction")).toBe("true")
@@ -185,16 +191,60 @@ test("every inspection kind's podcast episode script is written by the script al
 	Bun.env.LITELLM_MASTER_KEY = "master"
 	try {
 		// the script model names the script alias, and the fallback alias is the one the config routes it to
-		const { model, alias, fallbackAlias } = inspectionScriptModel("sk-user")
-		expect(alias).toBe("code-inspection-model")
-		expect(fallbackAlias).toBe("code-inspection-model-fallback")
-		expect(typeof model === "string" ? model : model.modelId).toBe("code-inspection-model")
+		const { aiModel, aiModelAlias, fallbackAiModelAlias } = inspectionScriptModel("sk-user")
+		expect(aiModelAlias).toBe("code-inspection-model")
+		expect(fallbackAiModelAlias).toBe("code-inspection-model-fallback")
+		expect(typeof aiModel === "string" ? aiModel : aiModel.modelId).toBe("code-inspection-model")
 	} finally {
 		restoreEnv()
 	}
 })
 
-test("a proxy with no Anthropic key for an inspection alias fails naming CODE_INSPECTION_API_KEY", async () => {
+test("concurrent inspection activities keep the selected model for reads, nested calls and scripts", async () => {
+	// simulate two Topics reaching the same worker together
+	const restoreEnv = saveEnvSettings(["LITELLM_BASE_URL", "LITELLM_MASTER_KEY"])
+	Bun.env.LITELLM_BASE_URL = "http://litellm.test"
+	Bun.env.LITELLM_MASTER_KEY = "master"
+	const load = spyOn(execution, "loadInspectionExecution").mockImplementation(async (id) => ({
+		grant: null,
+		inspectionModel: id === "one" ? "anthropicStandard" : "openaiStandard",
+	}))
+	try {
+		await Promise.all(
+			["one", "two"].map((id) =>
+				withInspectionCalls(id, "finder", async () => {
+					// all three kinds share the model choice. full reads have a separate effort
+					const aiModelAlias = id === "one" ? "health-inspection-standard" : "health-inspection-openai-standard"
+					await Promise.resolve()
+					expect(inspectModel("performance", undefined, "fullRead").aiModelAlias).toBe(`${aiModelAlias}-full`)
+					expect(inspectModel("quality", undefined, "incrementalRead").aiModelAlias).toBe(aiModelAlias)
+					const script = inspectionScriptModel()
+					expect(script.aiModelAlias).toBe(`${aiModelAlias}-full`)
+					expect(script.fallbackAiModelAlias).toBeUndefined()
+					await withInspectionStep("architecture", async () => {
+						const inspectionModelClient = inspectModel("upgrades")
+						expect(inspectionModelClient.aiModelAlias).toBe(aiModelAlias)
+						expect(inspectionModelClient.isUsingAnthropicOptions).toBe(id === "one")
+					})
+				}),
+			),
+		)
+		expect(inspectModel("quality").aiModelAlias).toBe("health-inspection-quality")
+	} finally {
+		load.mockRestore()
+		restoreEnv()
+	}
+})
+
+test("only an OpenAI provider failure points to the OpenAI inspection key", async () => {
+	// A virtual key error belongs to the proxy and should pass through unchanged.
+	const failure = new Response("invalid_api_key", { status: 401 })
+	expect(await toInspectionKeyResponse(failure)).toBe(failure)
+	const upstream = new Response("OpenAIException: invalid_api_key", { status: 401 })
+	expect(await (await toInspectionKeyResponse(upstream)).text()).toContain("INSPECTION_OPENAI_API_KEY")
+})
+
+test("a proxy with no Anthropic key for an inspection alias fails naming INSPECTION_ANTHROPIC_API_KEY", async () => {
 	// the proxy's own words for a missing key, Anthropic's relayed words for a rejected one, and a virtual key's rejection
 	const missingKeyBody = JSON.stringify({
 		error: { type: "authentication_error", message: "litellm.AuthenticationError: Missing Anthropic API Key - ..." },
@@ -209,8 +259,10 @@ test("a proxy with no Anthropic key for an inspection alias fails naming CODE_IN
 	)
 
 	// the first two name the key in Anthropic's error shape, and the virtual key's rejection is left as it came
-	expect((await missingKeyResponse.json()).error.message).toStartWith("CODE_INSPECTION_API_KEY is not set")
-	expect((await rejectedKeyResponse.json()).error.message).toStartWith("Anthropic rejected the CODE_INSPECTION_API_KEY")
+	expect((await missingKeyResponse.json()).error.message).toStartWith("INSPECTION_ANTHROPIC_API_KEY is not set")
+	expect((await rejectedKeyResponse.json()).error.message).toStartWith(
+		"Anthropic rejected the INSPECTION_ANTHROPIC_API_KEY",
+	)
 	expect(missingKeyResponse.status).toBe(401)
 	expect(await virtualKeyResponse.text()).toBe('{"error":"Invalid proxy key"}')
 })

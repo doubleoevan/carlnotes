@@ -26,6 +26,7 @@ export const PrivateRepository: Story = {
 	args: { initialState: NEW_INSPECTION_STORY_STATES.privateRepository },
 }
 export const ModulesPicked: Story = { args: { initialState: NEW_INSPECTION_STORY_STATES.modulesPicked } }
+export const Security: Story = { args: { initialState: NEW_INSPECTION_STORY_STATES.security } }
 export const Paused: Story = { args: { initialState: NEW_INSPECTION_STORY_STATES.paused } }
 export const OverRepositoryLimit: Story = { args: { initialState: NEW_INSPECTION_STORY_STATES.overRepositoryLimit } }
 export const Short: Story = { args: { initialState: NEW_INSPECTION_STORY_STATES.short } }

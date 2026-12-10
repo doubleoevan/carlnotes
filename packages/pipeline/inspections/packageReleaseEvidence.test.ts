@@ -1,7 +1,7 @@
 import { expect, spyOn, test } from "bun:test"
 import * as publicFetch from "@carlnotes/server/publicFetch"
 import { createGitHubRepositoryReader } from "./githubRepositoryReader"
-import { toFreshFindingPass } from "./inspectionCheckpoint"
+import { toFreshInspectionFindingPass } from "./inspectionCheckpoint"
 import { isKnownPublicPackageVersion } from "./npmRegistry"
 import { packageChangeCandidates } from "./packageChangeCandidates"
 import { findPackageChangeFindings } from "./packageChangeFinder"
@@ -244,7 +244,7 @@ test("workspace reviews need comparable measurements and a current Performance i
 			snapshotFiles,
 			modulePaths: null,
 			context: { releases: [], pages: [], costDollars: 0 },
-			pass: toFreshFindingPass(10),
+			pass: toFreshInspectionFindingPass(10),
 			savePass: async () => {},
 			packageChangeRead: {
 				isPrivate,

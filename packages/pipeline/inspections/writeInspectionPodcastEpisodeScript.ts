@@ -226,7 +226,7 @@ async function loadInspectionScriptInput({
 }: Omit<InspectionScriptCallOptions, "podcastEpisodeId">): Promise<InspectionScriptInput> {
 	// the pinned Inspection, its checkpoint, its findings, its Topic's field notes, and the key
 	const pinned = await loadPinnedInspection(inspectionId)
-	const [checkpoint, findings, fieldNotes, journal, litellmApiKey] = await Promise.all([
+	const [checkpoint, inspectionFindings, fieldNotes, journal, litellmApiKey] = await Promise.all([
 		toPinnedCheckpointStore(pinned, 0).read(),
 		loadScriptInspectionFindings(pinned, plan),
 		pinned.inspectionKind === "upgrades" ? [] : loadInspectionFieldNoteTexts(pinned.topicId),
@@ -236,7 +236,7 @@ async function loadInspectionScriptInput({
 
 	// the repository as owner/name, and an empty read if the pass stored none
 	const { githubOwner, githubName } = pinned.repository
-	const scopeOnly = pinned.inspectionKind === "upgrades" && !findings.length
+	const scopeOnly = pinned.inspectionKind === "upgrades" && !inspectionFindings.length
 	return {
 		inspectionKind: pinned.inspectionKind,
 		repositoryName: `${githubOwner}/${githubName}`,
@@ -244,7 +244,7 @@ async function loadInspectionScriptInput({
 		isPrivateRepository: pinned.repository.visibility !== "public",
 		architecture: scopeOnly ? EMPTY_ARCHITECTURE : (checkpoint?.architecture?.read ?? EMPTY_ARCHITECTURE),
 		plan,
-		findings,
+		inspectionFindings,
 		fieldNotes: [...fieldNotes, ...journal],
 		litellmApiKey,
 	}

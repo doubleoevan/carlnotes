@@ -18,7 +18,7 @@ import {
 	readWrittenFindingCounts,
 } from "@carlnotes/pipeline/inspections/compareInspectionFindings"
 import { findInspectionFindings } from "@carlnotes/pipeline/inspections/findInspectionFindings"
-import type { FindingPassEnding } from "@carlnotes/pipeline/inspections/inspectionCheckpoint"
+import type { InspectionFindingPassEnding } from "@carlnotes/pipeline/inspections/inspectionCheckpoint"
 import { chargeInspection, toArchitectureAndRecheckLimitCents } from "@carlnotes/pipeline/inspections/inspectionCost"
 import { loadInspectionFieldNoteTexts } from "@carlnotes/pipeline/inspections/inspectionFieldNotes"
 import { prepareInspectionGuidance } from "@carlnotes/pipeline/inspections/inspectionGuidance"
@@ -127,7 +127,7 @@ export async function findInspectionFindingsActivity({
 	inspectionId,
 	reservedCents,
 	context,
-}: InspectionActivityInput & { context: InspectionContext }): Promise<FindingPassEnding> {
+}: InspectionActivityInput & { context: InspectionContext }): Promise<InspectionFindingPassEnding> {
 	// the checkpoint store, whose writes record the step the heartbeat sends
 	let step = 0
 	const pinned = await loadPinnedInspection(inspectionId)
@@ -177,22 +177,24 @@ export async function findInspectionFindingsActivity({
 					snapshotFiles,
 					ownerFull: pinned.readReasons?.includes("owner") ?? false,
 				})
-				if (pinned.readAlias && (plan.alias !== pinned.readAlias || plan.decision.mode !== pinned.readMode)) {
+				if (pinned.readAlias && (plan.aiModelAlias !== pinned.readAlias || plan.decision.mode !== pinned.readMode)) {
 					throw new Error("Inspection estimate changed")
 				}
 				const journal = await repositoryReadContext(pinned.topicId, pinned.ownerId, plan.map, "read")
 				plan.rejectedPaths = journal.rejectedPaths
-				const packageChangeRead =
-					pinned.inspectionKind === "upgrades"
-						? await pinnedPackageChangeRead({
-								pinned,
-								commit: { snapshotFiles, treeEntries },
-								journalScope: journal.rankScope && JSON.stringify([journal.rankScope, plan.payer, plan.alias]),
-							})
-						: undefined
-				signal.throwIfAborted()
-				const findingsResult = await withInspectionCalls(inspectionId, "finder", () =>
-					findInspectionFindings({
+				// Use the selected model for both ranking and its cache key.
+				const findInspectionFindingsResult = await withInspectionCalls(inspectionId, "finder", async () => {
+					const packageChangeRead =
+						pinned.inspectionKind === "upgrades"
+							? await pinnedPackageChangeRead({
+									pinned,
+									commit: { snapshotFiles, treeEntries },
+									journalScope:
+										journal.rankScope && JSON.stringify([journal.rankScope, plan.inspectionPayer, plan.aiModelAlias]),
+								})
+							: undefined
+					signal.throwIfAborted()
+					return findInspectionFindings({
 						packageChangeRead,
 						chargedDollars: Number(pinned.cost),
 						readMode: plan.decision.mode,
@@ -206,13 +208,13 @@ export async function findInspectionFindingsActivity({
 						reservedCents,
 						checkpointStore,
 						signal,
-					}),
-				)
-				if (findingsResult.passEnding === "finished") {
+					})
+				})
+				if (findInspectionFindingsResult.passEnding === "finished") {
 					await saveInspectionUpdate(checkpointStore, inspectionUpdate(plan))
-					await stageInspectionEvidence(pinned, plan, findingsResult.architecture)
+					await stageInspectionEvidence(pinned, plan, findInspectionFindingsResult.architecture)
 				}
-				return findingsResult.passEnding
+				return findInspectionFindingsResult.passEnding
 			},
 			{ toHeartbeatDetails: () => ({ step }) },
 		)

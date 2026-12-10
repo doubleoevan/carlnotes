@@ -59,7 +59,7 @@ export async function chargeInspection({
  * Returns the finding pass's Budget in cents: the lower of the kind's pass limit and the reserved amount less what the
  * architecture read, the rechecks, and the recording keep.
  */
-export function toFindingPassBudgetCents(inspectionKind: InspectionKind, reservedCents: number): number {
+export function toInspectionFindingPassBudgetCents(inspectionKind: InspectionKind, reservedCents: number): number {
 	const { passCentLimit } = INSPECTION_KINDS[inspectionKind]
 	return Math.max(0, Math.min(passCentLimit, reservedCents - toInspectionKeptCents(inspectionKind)))
 }

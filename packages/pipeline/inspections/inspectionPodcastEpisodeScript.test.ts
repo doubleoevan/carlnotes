@@ -34,7 +34,7 @@ const SCRIPT_INPUT: InspectionScriptInput = {
 		dismissedMentionFindingIds: ["finding-2"],
 		leftOutFindingCount: 4,
 	},
-	findings: [
+	inspectionFindings: [
 		{
 			inspectionFindingId: "finding-1",
 			findingType: "nPlusOneQuery",

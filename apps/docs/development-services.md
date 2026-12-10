@@ -87,26 +87,17 @@ Without one, the search returns a message that it needs an account, and every ot
 
 ## Health Code Inspections
 
-Inspections call the `health-inspection-*` LiteLLM aliases, and inspection podcast episode scripts call
-`code-inspection-model`, so they need `CODE_INSPECTION_API_KEY`, a dedicated Anthropic key, on the LiteLLM service.
-Docker Compose passes it to the local proxy and starts the proxy with no `ANTHROPIC_API_KEY`, so LiteLLM has no other
-key to fall back to. The app and the worker never read it. Without it, every inspection call fails with a line that
-names `CODE_INSPECTION_API_KEY`, and the rest of the app works. A Fix Prompt calls no model, so it works without the
-key.
+Set `INSPECTION_ANTHROPIC_API_KEY` for Claude and `INSPECTION_OPENAI_API_KEY` for GPT on the LiteLLM service.
+Docker Compose also accepts `CODE_INSPECTION_API_KEY` during the Anthropic key migration. Keep the source of any
+Doppler reference until you replace the reference with an independent value. The proxy isolates the moderation
+key from inspection calls. A Fix Prompt calls no model.
 
-`litellm-config.yaml` maps each alias to a model and sets the per-token prices that spend reservations use. The
-defaults are Claude Fable 5.2 for `health-inspection-performance-full`, the finding pass's full read, and
-`health-inspection-performance`, Claude Opus 5.5 for `health-inspection-security`, Claude Haiku 5.5 for
-`health-inspection-finding-titles`, which titles findings after an Inspection, and Claude Fable 5.2 for
-`code-inspection-model`, which falls back to Claude Opus 5.5 on `code-inspection-model-fallback`. To swap a model,
-change its `model` and its four `*_cost` lines together, then run `bun run litellm:restart`. The app reads the new
-prices within 5 minutes.
+The default is Claude Fable 5.2. A topic can also use Claude Opus 5.5, GPT-6.2 Astra or GPT-6.2 Sol.
+`litellm-config.yaml` maps the aliases to deployments and their prices. Change the model and its rates together,
+then run `bun run litellm:restart`. The app refreshes its prices within five minutes.
 
-Each alias sets its reasoning effort in the config, as `reasoning_effort`, and the app sends none. LiteLLM sends it to
-Anthropic as `output_config.effort`, merged into a call's own `output_config`. The full read alias,
-`health-inspection-performance-full`, and the script aliases run at `high`, and the finding titles alias at `low`. The
-other `health-inspection-*` aliases run at `xhigh`, and a model that does not support `xhigh` runs at `high`, never
-lower.
+LiteLLM sets reasoning effort for each alias. Full reads and podcast scripts use `high`, titles use `low`,
+and incremental reads and verification use `xhigh`. Claude routes request explicit caching and compaction.
 
 Inspections also need `GITHUB_PUBLIC_TOKEN`, a new GitHub token that is granted no permission. Create a fine-grained
 personal access token with public repository read only and no permissions, and set it in the `.env` or the Doppler dev

@@ -94,10 +94,10 @@ function toQueryRows({ text, values }: { text: string; values: unknown[] }): unk
 	}
 
 	// The reservation rechecks the running row's pinned payer after insertion.
-	if (text.startsWith('select "owner_id", "inspection_payer"') && text.includes('from "inspections"')) {
+	if (text.includes('from "inspections" left join "topic_repositories"') && text.includes('"inspection_payer"')) {
 		return inspectionRows
 			.filter((row) => row.id === values[0])
-			.map((row) => [row.ownerId, "platform", "performance", null, null, null, row.status, null])
+			.map((row) => [row.ownerId, "platform", "performance", null, null, null, row.status, null, "anthropicPremium"])
 	}
 	// the Inspection under way, and the last succeeded Inspection
 	if (text.startsWith("select") && text.includes('from "inspections"')) {

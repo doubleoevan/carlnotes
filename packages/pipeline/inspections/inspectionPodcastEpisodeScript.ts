@@ -61,7 +61,7 @@ export type InspectionScriptInput = {
 	repositoryName: string
 	architecture: InspectionArchitecture
 	plan: InspectionPodcastEpisodePlan
-	findings: ScriptInspectionFinding[]
+	inspectionFindings: ScriptInspectionFinding[]
 	// the background the hosts may draw on, and the key to bill
 	fieldNotes: string[]
 	litellmApiKey?: string
@@ -156,25 +156,35 @@ async function sendScriptCall<Draft>({
 	builtPrompt: BuiltPrompt
 }): Promise<ScriptCallResult<Draft>> {
 	// the aliases and their prices
-	const { model, alias, fallbackAlias } = inspectionScriptModel(litellmApiKey)
-	const [prices, fallbackPrices] = await Promise.all([inspectionCallPrices(alias), inspectionCallPrices(fallbackAlias)])
+	const { aiModel, aiModelAlias, fallbackAiModelAlias } = inspectionScriptModel(litellmApiKey)
+	const [prices, fallbackPrices] = await Promise.all([
+		inspectionCallPrices(aiModelAlias),
+		fallbackAiModelAlias ? inspectionCallPrices(fallbackAiModelAlias) : undefined,
+	])
+
+	// Only the default script route can fall back to a different model.
+	const servedPrices = (headers: Record<string, string> | undefined): typeof prices =>
+		fallbackPrices && toServedAlias(headers, aiModelAlias) === fallbackAiModelAlias ? fallbackPrices : prices
 
 	// the call, priced at the alias that served it
 	const { output, usage, response } = await generateText({
-		model,
+		model: aiModel,
 		output: Output.object({ schema }),
 		prompt: builtPrompt.prompt,
 		...PRIVATE_MODEL_OPTIONS,
 	}).catch(async (error: unknown) => {
 		// A draft with invalid output still used model tokens.
 		if (NoObjectGeneratedError.isInstance(error) && error.usage && onRejectedDraftCost) {
-			const servedPrices = toServedAlias(error.response?.headers, alias) === fallbackAlias ? fallbackPrices : prices
-			await onRejectedDraftCost(inspectionScriptCharge(aliasModelCost(error.usage, servedPrices)))
+			await onRejectedDraftCost(
+				inspectionScriptCharge(aliasModelCost(error.usage, servedPrices(error.response?.headers))),
+			)
 		}
 		return throwScriptDraftError(error)
 	})
-	const servedPrices = toServedAlias(response.headers, alias) === fallbackAlias ? fallbackPrices : prices
-	return { scriptDraft: output, costDollars: inspectionScriptCharge(aliasModelCost(usage, servedPrices)) }
+	return {
+		scriptDraft: output,
+		costDollars: inspectionScriptCharge(aliasModelCost(usage, servedPrices(response.headers))),
+	}
 }
 
 // the inspection hosts prompt written with each host's speaker value and the show's name
@@ -211,7 +221,7 @@ export async function buildInspectionOutlinePrompt({
 	repositoryName,
 	architecture,
 	plan,
-	findings,
+	inspectionFindings,
 	fieldNotes,
 	inspectionUpdate,
 	rejectionReason,
@@ -234,7 +244,7 @@ export async function buildInspectionOutlinePrompt({
 			repositoryName,
 			architectureBlock: toArchitectureBlock(architecture, plan, inspectionKind),
 			inspectionUpdate: inspectionUpdate ? JSON.stringify(inspectionUpdate) : NONE,
-			chaptersBlock: toChaptersBlock(plan, findings),
+			chaptersBlock: toChaptersBlock(plan, inspectionFindings),
 			rejectionReason: rejectionReason ?? NONE,
 		},
 		{
@@ -260,8 +270,16 @@ export async function buildInspectionChapterPrompt(
 	generateInspectionChapterOptions: GenerateInspectionChapterOptions,
 ): Promise<BuiltPrompt> {
 	// fetch the template, the day, the hosts, and the field notes block, empty for a Topic with none
-	const { inspectionKind, repositoryName, architecture, plan, findings, outline, chapterIndex, rejectionReason } =
-		generateInspectionChapterOptions
+	const {
+		inspectionKind,
+		repositoryName,
+		architecture,
+		plan,
+		inspectionFindings,
+		outline,
+		chapterIndex,
+		rejectionReason,
+	} = generateInspectionChapterOptions
 	const showNameValues = toShowNameValues(inspectionKind, repositoryName)
 	const [{ template, name, registryPrompt }, currentDayBlock, hostsBlock, fieldNotesBlock, segmentBlocks] =
 		await Promise.all([
@@ -288,9 +306,9 @@ export async function buildInspectionChapterPrompt(
 			podcastEpisodeTitle: outline.title,
 			outlineBlock: toOutlineBlock(plan, outline),
 			architectureBlock: toArchitectureBlock(architecture, plan, inspectionKind),
-			findingBlock: toChapterFindingBlock(plannedChapter, findings),
-			narratedFindingsBlock: isLastChapter ? toNarratedFindingsBlock(plan, findings) : NONE,
-			dismissedFindingsBlock: isLastChapter ? toDismissedFindingsBlock(plan, findings) : NONE,
+			findingBlock: toChapterInspectionFindingBlock(plannedChapter, inspectionFindings),
+			narratedFindingsBlock: isLastChapter ? toNarratedInspectionFindingsBlock(plan, inspectionFindings) : NONE,
+			dismissedFindingsBlock: isLastChapter ? toDismissedInspectionFindingsBlock(plan, inspectionFindings) : NONE,
 			rejectionReason: rejectionReason ?? NONE,
 		},
 		{
@@ -348,13 +366,15 @@ function toArchitectureBlock(
 }
 
 // the planned chapters in order, each with its kind and minutes, and a finding chapter with its finding
-function toChaptersBlock(plan: InspectionPodcastEpisodePlan, findings: ScriptInspectionFinding[]): string {
+function toChaptersBlock(plan: InspectionPodcastEpisodePlan, inspectionFindings: ScriptInspectionFinding[]): string {
 	return plan.chapters
 		.map((plannedChapter, i) => {
 			// the chapter's line, then its finding's fields under it
 			const chapterLine = `chapter ${i + 1}: ${plannedChapter.chapterKind}, about ${plannedChapter.minutes} minutes`
-			const finding = toPlannedChapterFinding(plannedChapter, findings)
-			return finding ? `${chapterLine}\n${toFindingLines(finding).join("\n")}` : chapterLine
+			const inspectionFinding = toPlannedChapterInspectionFinding(plannedChapter, inspectionFindings)
+			return inspectionFinding
+				? `${chapterLine}\n${toInspectionFindingLines(inspectionFinding).join("\n")}`
+				: chapterLine
 		})
 		.join("\n\n")
 }
@@ -370,57 +390,74 @@ function toOutlineBlock(plan: InspectionPodcastEpisodePlan, outline: InspectionP
 }
 
 // a finding chapter's finding, or none for the architecture chapter
-function toChapterFindingBlock(plannedChapter: PlannedInspectionChapter, findings: ScriptInspectionFinding[]): string {
-	const finding = toPlannedChapterFinding(plannedChapter, findings)
-	return finding ? toFindingLines(finding).join("\n") : NONE
+function toChapterInspectionFindingBlock(
+	plannedChapter: PlannedInspectionChapter,
+	inspectionFindings: ScriptInspectionFinding[],
+): string {
+	const inspectionFinding = toPlannedChapterInspectionFinding(plannedChapter, inspectionFindings)
+	return inspectionFinding ? toInspectionFindingLines(inspectionFinding).join("\n") : NONE
 }
 
 // the narrated findings that the sign-off ties together, one line each
-function toNarratedFindingsBlock(plan: InspectionPodcastEpisodePlan, findings: ScriptInspectionFinding[]): string {
+function toNarratedInspectionFindingsBlock(
+	plan: InspectionPodcastEpisodePlan,
+	inspectionFindings: ScriptInspectionFinding[],
+): string {
 	// one line for each finding chapter's finding
 	const narratedFindingLines = plan.chapters.flatMap((chapter) => {
-		const finding = toPlannedChapterFinding(chapter, findings)
-		return finding
-			? [`- ${finding.impact} impact, ${toFindingTypeWords(finding.findingType)}: ${finding.mechanism}`]
+		const inspectionFinding = toPlannedChapterInspectionFinding(chapter, inspectionFindings)
+		return inspectionFinding
+			? [
+					`- ${inspectionFinding.impact} impact, ${toFindingTypeWords(inspectionFinding.findingType)}: ${inspectionFinding.mechanism}`,
+				]
 			: []
 	})
 	return toListText(narratedFindingLines)
 }
 
 // the dismissed findings that name this Inspection, which the sign-off mentions, one line each
-function toDismissedFindingsBlock(plan: InspectionPodcastEpisodePlan, findings: ScriptInspectionFinding[]): string {
+function toDismissedInspectionFindingsBlock(
+	plan: InspectionPodcastEpisodePlan,
+	inspectionFindings: ScriptInspectionFinding[],
+): string {
 	// one line for each dismissed finding the plan names
 	const dismissedFindingLines = plan.dismissedMentionFindingIds.flatMap((inspectionFindingId) => {
-		const finding = findings.find((listedFinding) => listedFinding.inspectionFindingId === inspectionFindingId)
-		return finding ? [`- ${toFindingTypeWords(finding.findingType)}: ${finding.mechanism}`] : []
+		const inspectionFinding = inspectionFindings.find(
+			(listedInspectionFinding) => listedInspectionFinding.inspectionFindingId === inspectionFindingId,
+		)
+		return inspectionFinding
+			? [`- ${toFindingTypeWords(inspectionFinding.findingType)}: ${inspectionFinding.mechanism}`]
+			: []
 	})
 	return toListText(dismissedFindingLines)
 }
 
 // a finding chapter's finding, or undefined for the architecture chapter
-function toPlannedChapterFinding(
+function toPlannedChapterInspectionFinding(
 	plannedChapter: PlannedInspectionChapter,
-	findings: ScriptInspectionFinding[],
+	inspectionFindings: ScriptInspectionFinding[],
 ): ScriptInspectionFinding | undefined {
 	if (plannedChapter.chapterKind !== "finding") {
 		return undefined
 	}
-	return findings.find((finding) => finding.inspectionFindingId === plannedChapter.inspectionFindingId)
+	return inspectionFindings.find(
+		(inspectionFinding) => inspectionFinding.inspectionFindingId === plannedChapter.inspectionFindingId,
+	)
 }
 
 // a finding's fields, one to a line, with a reopened finding's note
-function toFindingLines(finding: ScriptInspectionFinding): string[] {
+function toInspectionFindingLines(inspectionFinding: ScriptInspectionFinding): string[] {
 	// a new finding says new in place of its open status
-	const statusText = finding.isNew ? "new" : finding.status
+	const statusText = inspectionFinding.isNew ? "new" : inspectionFinding.status
 	return [
-		`impact: ${finding.impact}`,
-		`kind: ${toFindingTypeWords(finding.findingType)}`,
+		`impact: ${inspectionFinding.impact}`,
+		`kind: ${toFindingTypeWords(inspectionFinding.findingType)}`,
 		`status: ${statusText}`,
-		`file path: ${finding.filePath}`,
-		`symbol name: ${finding.symbolName}`,
-		`what goes wrong: ${finding.mechanism}`,
-		`the fix: ${finding.fix}`,
-		...(finding.status === "reopened" && finding.note ? [`note: ${finding.note}`] : []),
+		`file path: ${inspectionFinding.filePath}`,
+		`symbol name: ${inspectionFinding.symbolName}`,
+		`what goes wrong: ${inspectionFinding.mechanism}`,
+		`the fix: ${inspectionFinding.fix}`,
+		...(inspectionFinding.status === "reopened" && inspectionFinding.note ? [`note: ${inspectionFinding.note}`] : []),
 	]
 }
 

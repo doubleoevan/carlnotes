@@ -3,8 +3,8 @@ import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionMode
 import { evaluationVersion, inspectionRoles } from "@carlnotes/contracts/inspectionProviders"
 import { db } from "@carlnotes/db"
 import {
-	inspectionBillingPin,
 	inspectionGrant,
+	loadInspectionBillingPin,
 	pauseInspectionProvider,
 	reserveInspectionModels,
 } from "@carlnotes/db/inspectionExecution"
@@ -44,7 +44,7 @@ async function verifyCustomerHolds(ownerId: string, receipt: InspectionModelAtte
 		checkedAt: new Date(),
 		stale: false,
 	})
-	await expect(inspectionBillingPin(ownerId, db)).rejects.toThrow("provider unavailable")
+	await expect(loadInspectionBillingPin(ownerId, db)).rejects.toThrow("provider unavailable")
 	// Only an exact approved identity authorizes a reservation.
 	await db.insert(inspectionExecutionModels).values({
 		inspectionKind: "performance",
@@ -59,7 +59,7 @@ async function verifyCustomerHolds(ownerId: string, receipt: InspectionModelAtte
 		verifiedAt: new Date(),
 	})
 	try {
-		const pin = await inspectionBillingPin(ownerId, db)
+		const pin = await loadInspectionBillingPin(ownerId, db)
 		const ids = [crypto.randomUUID(), crypto.randomUUID()]
 		for (const id of ids) {
 			await db.insert(inspections).values({

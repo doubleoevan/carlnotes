@@ -191,6 +191,11 @@ export const paidPlans = plans.filter((plan): plan is PaidPlanValue => plan !== 
 export const scheduledInspectionFrequencies = ["monthly", "weekly"] as const
 export type ScheduledInspectionFrequency = (typeof scheduledInspectionFrequencies)[number]
 
+// the platform model selected when an inspection Topic is created
+export const inspectionModels = ["anthropicPremium", "anthropicStandard", "openaiPremium", "openaiStandard"] as const
+export type InspectionModel = (typeof inspectionModels)[number]
+export const DEFAULT_INSPECTION_MODEL: InspectionModel = "anthropicPremium"
+
 // what a Health Code Inspection reads a repository for. each kind names its own model, finding types, and frequency
 export const inspectionKinds = ["performance", "quality", "upgrades"] as const
 export type InspectionKind = (typeof inspectionKinds)[number]

@@ -6,6 +6,7 @@ import {
 	type DayOfWeek,
 	daysOfWeek,
 	type InspectionKind,
+	type InspectionModel,
 	type ScheduledInspectionFrequency,
 	type WeekOfMonth,
 } from "./enums"
@@ -204,15 +205,17 @@ export function toScheduledInspectionCount(scheduleOptions: InspectionScheduleOp
  */
 export function toInspectionEstimateCents({
 	inspectionKind,
+	inspectionModel,
 	succeededInspectionCosts,
 	inspectableBytes,
 }: {
 	inspectionKind: InspectionKind
+	inspectionModel?: InspectionModel
 	succeededInspectionCosts: SucceededInspectionCost[]
 	inspectableBytes: number
 }): number {
 	// a Topic with no succeeded Inspection is estimated at the default for its size
-	const defaultCents = toDefaultInspectionEstimateCents(inspectionKind, inspectableBytes)
+	const defaultCents = toDefaultInspectionEstimateCents(inspectionKind, inspectableBytes, inspectionModel)
 	if (succeededInspectionCosts.length === 0) {
 		return defaultCents
 	}
@@ -222,7 +225,7 @@ export function toInspectionEstimateCents({
 		(sum, succeededInspection) =>
 			sum +
 			(succeededInspection.totalCostDollars * 100) /
-				toDefaultInspectionEstimateCents(inspectionKind, succeededInspection.inspectableBytes),
+				toDefaultInspectionEstimateCents(inspectionKind, succeededInspection.inspectableBytes, inspectionModel),
 		0,
 	)
 	const scaledCents = Number(((defaultCents * costRatioSum) / succeededInspectionCosts.length).toFixed(4))

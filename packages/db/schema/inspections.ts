@@ -1,4 +1,4 @@
-import { scheduledInspectionFrequencies } from "@carlnotes/contracts/enums"
+import { DEFAULT_INSPECTION_MODEL, inspectionModels, scheduledInspectionFrequencies } from "@carlnotes/contracts/enums"
 import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionModelCalls"
 
 // the Health Code Inspection tables: each inspection Topic's Inspection Repository, its Inspections, its Inspection
@@ -234,6 +234,7 @@ export const inspectionRepositories = pgTable(
 		// how many repository modules the repository has, written at the create, at a pick's save, and at each pin.
 		// null for a row from before the count
 		moduleCount: integer("module_count"),
+		inspectionModel: text("inspection_model", { enum: inspectionModels }).notNull().default(DEFAULT_INSPECTION_MODEL),
 		// null keeps the plan schedule of a Topic created before owners could pick a frequency
 		scheduledFrequency: text("scheduled_frequency", { enum: scheduledInspectionFrequencies }),
 		// which of a UTC month's scheduled weekdays a monthly scheduled Inspection starts on

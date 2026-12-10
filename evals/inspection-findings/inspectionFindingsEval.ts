@@ -13,7 +13,7 @@ import {
 	type InspectionFixtureScore,
 	loadInspectionFixture,
 	refuseRepositoryRequests,
-	runFixtureFindingPass,
+	runFixtureInspectionFindingPass,
 	SCORED_FIXTURE_NAMES,
 	scoreInspectionFindings,
 } from "./inspectionFixtures"
@@ -52,10 +52,10 @@ for (const fixtureName of [...SCORED_FIXTURE_NAMES, "quality-store"]) {
 	const fixture = await loadInspectionFixture(join(FIXTURE_REPOSITORIES_PATH, fixtureName))
 	const startedAt = performance.now()
 	const attempts = new Map<string, InspectionModelAttempt>()
-	const result = await withInspectionCalls(
+	const findInspectionFindingsResult = await withInspectionCalls(
 		fixtureName,
 		"finder",
-		() => runFixtureFindingPass(fixture),
+		() => runFixtureInspectionFindingPass(fixture),
 		async (row) => {
 			attempts.set(row.id, row)
 		},
@@ -67,7 +67,7 @@ for (const fixtureName of [...SCORED_FIXTURE_NAMES, "quality-store"]) {
 		...receipts.slice(1).map((entry, index) => entry.startedAt - (receipts[index]?.startedAt ?? entry.startedAt)),
 	)
 	const toolResultBytes = receipts.flatMap((entry) => entry.tools).reduce((sum, tool) => sum + tool.resultBytes, 0)
-	if (Math.abs(receiptDollars + fixture.context.costDollars - result.costDollars) > 0.000001) {
+	if (Math.abs(receiptDollars + fixture.context.costDollars - findInspectionFindingsResult.costDollars) > 0.000001) {
 		throw new Error("Inspection receipts disagree with the fixture charge")
 	}
 
@@ -75,12 +75,14 @@ for (const fixtureName of [...SCORED_FIXTURE_NAMES, "quality-store"]) {
 	// The locked synthetic repositories contain no customer code. Record the exact mechanism behind a disputed label.
 	fixtureReports.push({
 		kind: fixture.labels.inspectionKind ?? "performance",
-		fixtureMechanisms: result.findings.map(({ filePath, symbolName, mechanism, findingType }) => ({
-			filePath,
-			symbolName,
-			mechanism,
-			findingType,
-		})),
+		fixtureMechanisms: findInspectionFindingsResult.inspectionFindings.map(
+			({ filePath, symbolName, mechanism, findingType }) => ({
+				filePath,
+				symbolName,
+				mechanism,
+				findingType,
+			}),
+		),
 		receiptCount: receipts.length,
 		receiptDollars,
 		maxGapMs,
@@ -88,11 +90,11 @@ for (const fixtureName of [...SCORED_FIXTURE_NAMES, "quality-store"]) {
 		unknownReceipts: receipts.filter((row) => row.costDollars === null).length,
 		fixtureName,
 		commitSha: fixture.commitSha,
-		passEnding: result.passEnding,
-		costDollars: result.costDollars,
+		passEnding: findInspectionFindingsResult.passEnding,
+		costDollars: findInspectionFindingsResult.costDollars,
 		durationSeconds: Math.round((performance.now() - startedAt) / 1000),
-		usage: result.usage,
-		...scoreInspectionFindings(fixture.labels, result.findings),
+		usage: findInspectionFindingsResult.usage,
+		...scoreInspectionFindings(fixture.labels, findInspectionFindingsResult.inspectionFindings),
 	})
 }
 
@@ -155,10 +157,10 @@ await saveEvalResult({
 	ranOn: new Date().toISOString().slice(0, 10),
 	...readGitState(),
 	writerModelIds: [
-		inspectModel("performance", undefined, "fullRead").model,
-		inspectModel("performance").model,
-		inspectModel("quality", undefined, "fullRead").model,
-		inspectModel("quality").model,
+		inspectModel("performance", undefined, "fullRead").aiModelAlias,
+		inspectModel("performance").aiModelAlias,
+		inspectModel("quality", undefined, "fullRead").aiModelAlias,
+		inspectModel("quality").aiModelAlias,
 	],
 	graderModelId: "labels",
 	costDollars,

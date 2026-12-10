@@ -1,0 +1,79 @@
+import type { InspectionKind } from "@carlnotes/contracts/enums"
+import { INSPECTION_KINDS, type InspectionFindingUsage } from "@carlnotes/contracts/inspections"
+import { type Anthropic, INSPECTION_OUTPUT_TOKENS, inspectModel } from "@carlnotes/models/models"
+import type { InspectionFindingPassCheckpoint } from "./inspectionCheckpoint"
+import type { InspectionTool } from "./snapshotReadTools"
+
+const COMPACTION_BETA = "compact-2026-01-12"
+
+export type InspectionFindingPassPrompts = {
+	system: Anthropic.Beta.BetaTextBlockParam[]
+	taskLine: string
+	compaction: string
+}
+
+/** Keep the tools stable across turns and disable tool calls on the final step. */
+export function sendInspectionFindingPassTurn({
+	role,
+	inspectionKind,
+	litellmApiKey,
+	prompts,
+	tools,
+	pass,
+	isLastStep,
+	signal,
+}: {
+	role: "fullRead" | "incrementalRead"
+	inspectionKind: InspectionKind
+	litellmApiKey?: string
+	prompts: InspectionFindingPassPrompts
+	tools: InspectionTool[]
+	// the pass, whether this is its last step, and the activity's cancellation
+	pass: InspectionFindingPassCheckpoint
+	isLastStep: boolean
+	signal?: AbortSignal
+}): Promise<Anthropic.Beta.BetaMessage> {
+	// Compaction retains file reads, possible findings and risk places.
+	const compactionEdit = {
+		type: "compact_20260112" as const,
+		trigger: { type: "input_tokens" as const, value: INSPECTION_KINDS[inspectionKind].compactionTriggerTokens },
+		instructions: prompts.compaction,
+	}
+
+	// the turn, with the same tools on every step so the cache holds
+	const { client, aiModelAlias, isUsingAnthropicOptions } = inspectModel(inspectionKind, litellmApiKey, role)
+	return client.beta.messages.create(
+		{
+			model: aiModelAlias,
+			max_tokens: INSPECTION_OUTPUT_TOKENS,
+			system: isUsingAnthropicOptions ? prompts.system : prompts.system.map(({ type, text }) => ({ type, text })),
+			tools: tools.map((tool) => tool.definition),
+			messages: pass.messages,
+			...(isUsingAnthropicOptions ? { cache_control: { type: "ephemeral" as const } } : {}),
+			...(isUsingAnthropicOptions && pass.subjectIndex === undefined
+				? { betas: [COMPACTION_BETA], context_management: { edits: [compactionEdit] } }
+				: {}),
+			...(isLastStep ? { tool_choice: { type: "none" as const } } : {}),
+		},
+		{ signal },
+	)
+}
+
+/** Include the usage of each compaction in the same turn. */
+export function addInspectionFindingTurnUsage(
+	usage: InspectionFindingUsage,
+	message: Anthropic.Beta.BetaMessage,
+): InspectionFindingUsage {
+	// a turn that compacted lists the compaction's own pass among its passes
+	const passes = message.usage.iterations?.length ? message.usage.iterations : [message.usage]
+	const sumTokens = (readTokens: (tokens: (typeof passes)[number]) => number | null | undefined): number =>
+		passes.reduce((sum, tokens) => sum + (readTokens(tokens) ?? 0), 0)
+	return {
+		turnCount: usage.turnCount + 1,
+		compactionCount: usage.compactionCount + message.content.filter((block) => block.type === "compaction").length,
+		inputTokens: usage.inputTokens + sumTokens((tokens) => tokens.input_tokens),
+		cacheReadTokens: usage.cacheReadTokens + sumTokens((tokens) => tokens.cache_read_input_tokens),
+		cacheWriteTokens: usage.cacheWriteTokens + sumTokens((tokens) => tokens.cache_creation_input_tokens),
+		outputTokens: usage.outputTokens + sumTokens((tokens) => tokens.output_tokens),
+	}
+}

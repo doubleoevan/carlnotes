@@ -10,6 +10,7 @@ export function NewInspectionTopicFields({
 	canScheduleWeekly,
 	frequency,
 	isPrivateRepository,
+	isSecurityInspection,
 	topicName,
 	settings,
 	topicTeam,
@@ -20,6 +21,7 @@ export function NewInspectionTopicFields({
 }: {
 	topicName: string
 	isPrivateRepository?: boolean
+	isSecurityInspection: boolean
 	canScheduleWeekly?: boolean
 	frequency?: InspectionFrequency
 	settings: NewInspectionSettings
@@ -30,7 +32,7 @@ export function NewInspectionTopicFields({
 	elements: NewInspectionDialogElements
 }) {
 	// each field writes its own setting
-	const visibility = toInspectionVisibility(settings.visibility, isPrivateRepository)
+	const visibility = toInspectionVisibility(settings.visibility, isPrivateRepository || isSecurityInspection)
 	const setSetting = (changed: Partial<NewInspectionSettings>): void => onSettingsChange({ ...settings, ...changed })
 	return (
 		<>
@@ -56,6 +58,7 @@ export function NewInspectionTopicFields({
 				isInspection
 				visibility={visibility}
 				isPrivateRepository={isPrivateRepository}
+				isSecurityInspection={isSecurityInspection}
 				isDisabled={isDisabled}
 				onChange={(visibility) => setSetting({ visibility })}
 			/>

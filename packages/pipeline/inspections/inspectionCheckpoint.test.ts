@@ -3,7 +3,11 @@
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import * as store from "@carlnotes/db/store"
-import { createStoredCheckpointStore, type InspectionCheckpoint, toFreshFindingPass } from "./inspectionCheckpoint"
+import {
+	createStoredCheckpointStore,
+	type InspectionCheckpoint,
+	toFreshInspectionFindingPass,
+} from "./inspectionCheckpoint"
 import * as inspectionCost from "./inspectionCost"
 
 // one Topic's checkpoint at one commit, and a checkpoint whose pass holds a repository's text
@@ -14,7 +18,10 @@ const CHECKPOINT_OPTIONS = {
 	charge: { inspectionId: "inspection-1", ownerId: "owner-1", reservedCents: 500 },
 }
 const CHECKPOINT: InspectionCheckpoint = {
-	pass: { ...toFreshFindingPass(2), messages: [{ role: "user", content: "export function listOrders() {}" }] },
+	pass: {
+		...toFreshInspectionFindingPass(2),
+		messages: [{ role: "user", content: "export function listOrders() {}" }],
+	},
 	architecture: null,
 	rechecks: null,
 }

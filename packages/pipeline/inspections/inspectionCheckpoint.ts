@@ -19,10 +19,10 @@ import type { InspectionArchitecture, RiskPlace } from "./readInspectionArchitec
 import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
 
 // how a finding pass ended: its final message, its Budget, or the model's refusal
-export type FindingPassEnding = "finished" | "stoppedAtBudget" | "refused"
+export type InspectionFindingPassEnding = "finished" | "stoppedAtBudget" | "refused"
 
 // a finding pass's state after its latest step
-export type FindingPassCheckpoint = {
+export type InspectionFindingPassCheckpoint = {
 	packageFeatureAdoptionRanking?: PackageFeatureAdoptionRanking
 	// Read old checkpoints until their in-flight inspections finish.
 	upgradeRanking?: { digest: string; scores: PackageFeatureAdoptionRanking["scores"] }
@@ -43,7 +43,7 @@ export type FindingPassCheckpoint = {
 	findings: VerifiedInspectionFinding[]
 	usage: InspectionFindingUsage
 	// how the pass ended and the risk places of its final message, or null while it goes on
-	ending: { status: FindingPassEnding; riskPlaces: RiskPlace[] } | null
+	ending: { status: InspectionFindingPassEnding; riskPlaces: RiskPlace[] } | null
 }
 
 // a recheck's result: whether the mechanism is still there, whether the read of the symbol's lines was cut, and the
@@ -70,7 +70,7 @@ export type InspectionCheckpoint = {
 	inspectionUpdate?: { commitCount: number | null; areas: string[] }
 	inspectionId?: string
 	guidanceDollars?: number
-	pass: FindingPassCheckpoint
+	pass: InspectionFindingPassCheckpoint
 	architecture: { read: InspectionArchitecture; dollars: number; sharedLimitDollars: number } | null
 	rechecks: InspectionRechecks | null
 }
@@ -140,7 +140,7 @@ export function createStoredCheckpointStore({
 /**
  * Returns a fresh pass with its Budget and a new nonce. The finder writes its first message.
  */
-export function toFreshFindingPass(budgetDollars: number): FindingPassCheckpoint {
+export function toFreshInspectionFindingPass(budgetDollars: number): InspectionFindingPassCheckpoint {
 	const usage = {
 		turnCount: 0,
 		compactionCount: 0,

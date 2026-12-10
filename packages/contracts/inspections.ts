@@ -34,6 +34,7 @@ import { z } from "zod"
 import {
 	daysOfWeek,
 	inspectionKinds,
+	inspectionModels,
 	ratings,
 	scheduledInspectionFrequencies,
 	type Visibility,
@@ -436,12 +437,14 @@ export const inspectionPreviewPayload = z.object({
 	githubGrantId: z.uuid().optional(),
 	repositoryUrl: z.string().trim().min(1).max(2000),
 	inspectionKind: z.enum(inspectionKinds),
+	inspectionModel: z.enum(inspectionModels).optional(),
 	modulePaths: z.array(z.string().min(1)).max(200).optional(),
 })
 export type InspectionPreviewPayload = z.infer<typeof inspectionPreviewPayload>
 
 // the preview: the repository, its modules, the measured size of what is picked, and the inspection estimate
 export const inspectionPreviewResponse = z.object({
+	isUsingCustomerModel: z.boolean().optional(),
 	isPrivateRepository: z.boolean().optional(),
 	commitSha: z.string().optional(),
 	frequency: z.enum(["weekly", "monthly", "push"]).optional(),
@@ -457,10 +460,13 @@ export const inspectionPreviewResponse = z.object({
 })
 export type InspectionPreviewResponse = z.infer<typeof inspectionPreviewResponse>
 
+const inspectionPayer = z.enum(["platform", "customer"])
+
 // the create's request: the preview's fields, the Topic's title and tags, its visibility, the UTC time, the weekday, and
 // the week of the month of its scheduled Inspections, and the Team that owns it, if any. a create with no title takes
 // the preview's default title
 export const inspectionCreatePayload = z.strictObject({
+	expectedInspectionPayer: inspectionPayer.optional(),
 	// Version 0.1.0 sends this field. The route checks consent before creating a paid inspection.
 	usesFreePublicInspectionAllowance: z.boolean().optional(),
 	...inspectionPreviewPayload.shape,
@@ -484,6 +490,7 @@ export type InspectionCreateResponse = z.infer<typeof inspectionCreateResponse>
 // a refused preview or create: the refusal, the cents short if the start gate refused it, and, for a repository over
 // the limit with no module picked, its modules and measured size, so the dialog opens the picker
 export const inspectionCreateRefusalResponse = z.object({
+	isUsingCustomerModel: z.boolean().optional(),
 	unsupportedWorkspaces: z.array(z.string()).optional(),
 	refusal: inspectionCreateRefusalDisplay,
 	shortCents: z.number().int().positive().optional(),
@@ -519,6 +526,7 @@ export type SucceededInspectionCost = z.infer<typeof succeededInspectionCost>
 // picks, null for the whole repository, the measured size of what is picked, and the Topic's latest succeeded
 // Inspections, which scale its estimate. absent from an api older than the field
 export const inspectionRepositoryModulesResponse = z.object({
+	inspectionModel: z.enum(inspectionModels).optional(),
 	modules: z.array(repositoryModule),
 	modulePaths: z.array(z.string()).nullable(),
 	inspectableBytes: z.number().int().nonnegative(),
@@ -553,7 +561,7 @@ export type InspectionRepositoryCheckResponse = z.infer<typeof inspectionReposit
 /** A signed estimate authorizes one exact branch head, selection and read policy. */
 const inspectionReadEstimate = z.object({
 	baseCommitSha: z.string().nullable().optional(),
-	payer: z.enum(["platform", "customer"]),
+	payer: inspectionPayer,
 	platformHoldCents: z.number().int().nonnegative(),
 	customerHoldCents: z.number().int().nonnegative(),
 	mode: z.enum(["full", "incremental"]),

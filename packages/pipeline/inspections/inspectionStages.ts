@@ -37,7 +37,7 @@ const RECORDING_STAGES = new Set<InspectionStage>(["recording", "rendering"])
 
 // a pinned Inspection as its activities read it
 export type PinnedInspectionRow = {
-	payer?: "platform" | "customer"
+	inspectionPayer?: "platform" | "customer"
 	cost: string
 	hasReadEvidence?: boolean
 	readMode?: "full" | "incremental"
@@ -80,7 +80,7 @@ export async function loadPinnedInspection(inspectionId: string): Promise<Pinned
 			readMode: inspections.readMode,
 			readReasons: inspections.readReasons,
 			readAlias: inspections.readAlias,
-			payer: inspections.inspectionPayer,
+			inspectionPayer: inspections.inspectionPayer,
 		})
 		.from(inspections)
 		.innerJoin(inspectionRepositories, eq(inspectionRepositories.topicId, inspections.topicId))
@@ -162,7 +162,7 @@ export async function writeInspectionStage({
 		topicId: inspections.topicId,
 		ownerId: inspections.ownerId,
 		cost: inspections.cost,
-		payer: inspections.inspectionPayer,
+		inspectionPayer: inspections.inspectionPayer,
 		isPlatformSponsored: inspections.isPlatformSponsored,
 	})
 	if (!stageRow) {
@@ -180,7 +180,7 @@ export async function writeInspectionStage({
 	} else {
 		// what the reserved amount has left before the recording
 		const maxDollars =
-			stageRow.payer === "customer"
+			stageRow.inspectionPayer === "customer"
 				? INSPECTION_RECORDING_RESERVATION_CENTS / 100
 				: Math.max(0, reservedCents / 100 - Number(stageRow.cost))
 		await replaceUserSpendReservation({ userId, kind: "inspection", reservationId, maxDollars })

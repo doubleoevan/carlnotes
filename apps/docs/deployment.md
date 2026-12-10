@@ -265,18 +265,14 @@ both, and the smoke suite runs on the new version before production does.
 Set `OPENAI_API_KEY` on the Northflank `litellm` service before deploying the app that calls the
 `image-moderation` alias. The app also uses `OPENAI_API_KEY` to enable image moderation.
 
-Set `CODE_INSPECTION_API_KEY`, the one dedicated Anthropic key for Health Code Inspections, on the
-Northflank `litellm` service, and in Doppler, before deploying the app that calls the `health-inspection-*` and
-`code-inspection-model` aliases. It
-is a setting of the LiteLLM service alone. Set no `ANTHROPIC_API_KEY` there: the image's entrypoint unsets it anyway, so
-LiteLLM has no other key to fall back to, and a missing `CODE_INSPECTION_API_KEY` fails every inspection call with a
-line that names it. The app and the worker never read an Anthropic key, and every call reaches Anthropic through the
-user's virtual key.
+Set `INSPECTION_ANTHROPIC_API_KEY` and `INSPECTION_OPENAI_API_KEY` on the Northflank `litellm` service before
+deploying the model picker. Keep `CODE_INSPECTION_API_KEY` while any deployment or Doppler reference still uses it.
+Keep `OPENAI_API_KEY` for image moderation. The proxy exposes it to the moderation alias as `MODERATION_OPENAI_API_KEY`.
+The platform inventory uses the inspection keys where configured. The worker calls the proxy.
 
-No inspection model name is in code. `litellm-config.yaml` maps each alias to a model and sets its four per-token
-prices, which the app reads from the proxy's `/model/info` for spend reservations. To swap an inspection model, change
-the alias's `model` and its prices together and push. The path rule rebuilds and restarts the `litellm` service alone,
-with no app deploy, and the app reads the new prices within 5 minutes.
+The app refreshes prices from the proxy’s `/model/info` every five minutes. Update the deployment and its rates
+together in `litellm-config.yaml`. If the model or its relative price changes, update the picker labels in
+`packages/core/lib/inspectionModelOptions.ts` and the estimate ratios in `packages/contracts/inspectionKinds.ts`.
 
 Set `GITHUB_PUBLIC_TOKEN` in Doppler, in both the dev and the prd config, before deploying the app that creates
 inspection Topics. Health Code Inspections require it. It is a new fine-grained GitHub token with public repository read
@@ -582,9 +578,8 @@ filled in by hand.
    - PostHog and Langfuse: the plan's monthly events and traces.
    - Resend: the plan's daily and monthly emails, and its requests a second. The app sends at most nine a second.
    - Fireworks, and Gemini speech and images: the spend limit and the requests a minute on each key.
-   - Anthropic: the organization's monthly spend limit and the input and output tokens a minute for each model
-     `litellm-config.yaml` maps a `health-inspection-*` or `code-inspection-model*` alias to, on the Limits page of the
-     Claude Console. One inspection's finding pass reads for hours on one key at `high` effort.
+   - Anthropic and OpenAI each set spending and throughput limits. Check both providers for the inspection
+     models configured in `litellm-config.yaml`.
    - GitHub: the REST api's rate limit on `GITHUB_PUBLIC_TOKEN`, 5,000 requests an hour, shared by every inspection.
    - Exa and Firecrawl: the plan's monthly searches and scrapes. A spent Firecrawl credit warns once an hour as
      `firecrawl-credit-spent`, and until it is topped up every new page is scored on its snippet and read again by

@@ -1,5 +1,5 @@
 import { nonPublicVisibilities, type Visibility, visibilities } from "@carlnotes/contracts/enums"
-import { NEW_INSPECTION_COPY } from "@carlnotes/core/lib/newInspection"
+import { toInspectionVisibilityMessage } from "@carlnotes/core/lib/newInspection"
 import { useId } from "react"
 import { FieldLabel } from "@/components/common/FieldLabel"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/primitives/select"
@@ -13,17 +13,20 @@ export function VisibilitySelect({
 	isDisabled,
 	isInspection,
 	isPrivateRepository,
+	isSecurityInspection,
 	onChange,
 }: {
 	visibility: Visibility
 	isDisabled?: boolean
 	isInspection?: boolean
 	isPrivateRepository?: boolean
+	isSecurityInspection?: boolean
 	onChange: (visibility: Visibility) => void
 }) {
 	const visibilitySelectId = useId()
-	const options = isPrivateRepository ? nonPublicVisibilities : visibilities
-	const message = isPrivateRepository ? NEW_INSPECTION_COPY.privateVisibility : NEW_INSPECTION_COPY.publicVisibility
+	// Both restrictions exclude public visibility. The selected kind takes precedence in the note.
+	const options = isPrivateRepository || isSecurityInspection ? nonPublicVisibilities : visibilities
+	const message = toInspectionVisibilityMessage(isPrivateRepository, isSecurityInspection)
 	return (
 		<div>
 			<FieldLabel htmlFor={visibilitySelectId}>Visibility</FieldLabel>

@@ -1,4 +1,4 @@
-import type { InspectionKind } from "@carlnotes/contracts/enums"
+import { DEFAULT_INSPECTION_MODEL, type InspectionKind, type InspectionModel } from "@carlnotes/contracts/enums"
 import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionModelCalls"
 import {
 	type ExecutionEvidence,
@@ -15,6 +15,7 @@ import {
 	inspectionModelCalls as calls,
 	inspectionConnections as connections,
 	inspectionConnectionEvents as events,
+	inspectionRepositories,
 	inspections,
 	inspectionExecutionModels as models,
 } from "./schema/inspections"
@@ -29,12 +30,12 @@ type CustomerGrant = {
 	monthlyLimitCents: number
 }
 
-export async function inspectionPayer(ownerId: string, handle: DbHandle = db): Promise<"customer" | "platform"> {
+export async function loadInspectionPayer(ownerId: string, handle: DbHandle = db): Promise<"customer" | "platform"> {
 	const [subscription] = await handle
-		.select({ payer: billingSubscriptions.inspectionPayer })
+		.select({ inspectionPayer: billingSubscriptions.inspectionPayer })
 		.from(billingSubscriptions)
 		.where(eq(billingSubscriptions.userId, ownerId))
-	return subscription?.payer ?? "platform"
+	return subscription?.inspectionPayer ?? "platform"
 }
 
 // Discovery, evaluation and the owner's selection must all agree on the same deployment.
@@ -54,8 +55,8 @@ export async function customerInspectionGrant(
 		return null
 	}
 	const { credential, selectedModel: modelId, monthlyLimitCents, credentialVersion: version } = connection
-	const model = connection.inventory?.find((item) => item.id === modelId)
-	if (!model || credential.provider !== connection.provider) {
+	const aiModel = connection.inventory?.find((item) => item.id === modelId)
+	if (!aiModel || credential.provider !== connection.provider) {
 		return null
 	}
 	const context = providerContext(credential)
@@ -74,7 +75,7 @@ export async function customerInspectionGrant(
 	if (
 		!evidence?.verifiedAt ||
 		!evidence.rates ||
-		!supportsInspectionExecution(model, evidence, credential.provider, context)
+		!supportsInspectionExecution(aiModel, evidence, credential.provider, context)
 	) {
 		return null
 	}
@@ -94,23 +95,23 @@ export async function customerInspectionGrant(
 	return { ownerId, version, credential, modelId, efforts: evidence.efforts, rates, monthlyLimitCents }
 }
 
-export async function inspectionBillingPin(
+export async function loadInspectionBillingPin(
 	ownerId: string,
 	handle: DbHandle,
 	inspectionKind: InspectionKind = "performance",
 ): Promise<
 	Pick<typeof inspections.$inferInsert, "inspectionPayer" | "provider" | "providerModelId" | "credentialVersion">
 > {
-	const payer = await inspectionPayer(ownerId, handle)
-	if (payer === "platform") {
-		return { inspectionPayer: payer }
+	const inspectionPayer = await loadInspectionPayer(ownerId, handle)
+	if (inspectionPayer === "platform") {
+		return { inspectionPayer }
 	}
 	const grant = await customerInspectionGrant(ownerId, handle, inspectionKind)
 	if (!grant) {
 		throw new Error("Inspection provider unavailable")
 	}
 	return {
-		inspectionPayer: payer,
+		inspectionPayer,
 		provider: grant.credential.provider,
 		providerModelId: grant.modelId,
 		credentialVersion: grant.version,
@@ -119,29 +120,39 @@ export async function inspectionBillingPin(
 
 // A stale job must never acquire a different key, model or payer on a retry.
 export async function inspectionGrant(inspectionId: string, handle: DbHandle = db): Promise<CustomerGrant | null> {
+	return (await loadInspectionExecution(inspectionId, handle)).grant
+}
+
+/** Check the payer and load the Topic’s model for this activity. */
+export async function loadInspectionExecution(
+	inspectionId: string,
+	handle: DbHandle = db,
+): Promise<{ grant: CustomerGrant | null; inspectionModel: InspectionModel }> {
 	const [pin] = await handle
 		.select({
 			ownerId: inspections.ownerId,
-			payer: inspections.inspectionPayer,
+			inspectionPayer: inspections.inspectionPayer,
 			inspectionKind: inspections.inspectionKind,
 			provider: inspections.provider,
 			modelId: inspections.providerModelId,
 			version: inspections.credentialVersion,
 			status: inspections.status,
 			paused: inspections.providerPause,
+			inspectionModel: inspectionRepositories.inspectionModel,
 		})
 		.from(inspections)
+		.leftJoin(inspectionRepositories, eq(inspectionRepositories.topicId, inspections.topicId))
 		.where(eq(inspections.id, inspectionId))
 	if (
 		!pin?.ownerId ||
 		pin.paused ||
 		pin.status !== "running" ||
-		(await inspectionPayer(pin.ownerId, handle)) !== pin.payer
+		(await loadInspectionPayer(pin.ownerId, handle)) !== pin.inspectionPayer
 	) {
 		throw new Error("Inspection payer unavailable")
 	}
-	if (pin.payer === "platform") {
-		return null
+	if (pin.inspectionPayer === "platform") {
+		return { grant: null, inspectionModel: pin.inspectionModel ?? DEFAULT_INSPECTION_MODEL }
 	}
 	const grant = await customerInspectionGrant(pin.ownerId, handle, pin.inspectionKind)
 	if (
@@ -152,7 +163,7 @@ export async function inspectionGrant(inspectionId: string, handle: DbHandle = d
 	) {
 		throw new Error("Inspection provider unavailable")
 	}
-	return grant
+	return { grant, inspectionModel: DEFAULT_INSPECTION_MODEL }
 }
 
 // Stop further dispatches atomically. A late error cannot invalidate a newly connected account.

@@ -220,7 +220,7 @@ export async function writeSamplePrompts(): Promise<[string, boolean][]> {
 			dismissedMentionFindingIds: [],
 			leftOutFindingCount: 0,
 		},
-		findings: [
+		inspectionFindings: [
 			{
 				...sampleInspectionFinding,
 				inspectionFindingId: "inspection-finding-1",
@@ -262,7 +262,7 @@ export async function writeSamplePrompts(): Promise<[string, boolean][]> {
 	// the finding titles prompt over the sample finding
 	const inspectionFindingTitlesResult = await buildInspectionFindingTitlesPrompt({
 		inspectionKind: "performance",
-		findings: [{ ...sampleInspectionFinding, id: "finding-1" }],
+		inspectionFindings: [{ ...sampleInspectionFinding, id: "finding-1" }],
 	})
 
 	// the finding ranks prompt over the sample finding, titled

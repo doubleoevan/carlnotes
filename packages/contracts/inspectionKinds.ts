@@ -1,4 +1,4 @@
-import type { InspectionKind } from "./enums"
+import { DEFAULT_INSPECTION_MODEL, type InspectionKind, type InspectionModel } from "./enums"
 
 // the Performance inspection's finding types, a closed list
 const performanceFindingTypes = [
@@ -276,12 +276,36 @@ export function toInspectionStartCents(inspectionKind: InspectionKind, estimateC
 	return Math.max(estimateCents, toInspectionKeptCents(inspectionKind) + MIN_INSPECTION_ESTIMATE_CENTS)
 }
 
+// Fable and Astra share the same base rates. Opus costs half as much and Sol costs a quarter
+const INSPECTION_MODEL_COST_RATIO: Record<InspectionModel, number> = {
+	anthropicPremium: 1,
+	anthropicStandard: 0.5,
+	openaiPremium: 1,
+	openaiStandard: 0.25,
+}
+
 /**
  * Returns the estimate in cents of a Topic with no succeeded Inspection, from its kind and its inspectable bytes,
  * rounded up to a cent and never under the minimum.
  */
-export function toDefaultInspectionEstimateCents(inspectionKind: InspectionKind, inspectableBytes: number): number {
+export function toDefaultInspectionEstimateCents(
+	inspectionKind: InspectionKind,
+	inspectableBytes: number,
+	inspectionModel: InspectionModel = DEFAULT_INSPECTION_MODEL,
+): number {
+	// scale the variable cost by each model’s input and output rates. fixed work and the minimum stay the same
 	const { defaultEstimateFixedCents, defaultEstimateCentsPerMegabyte } = INSPECTION_KINDS[inspectionKind]
-	const cents = defaultEstimateFixedCents + (defaultEstimateCentsPerMegabyte * inspectableBytes) / BYTES_PER_MEGABYTE
+	// Tech Stack scales only the allowance above the minimum. subsequent estimates use actual Topic costs
+	const aiModelCostRatio = INSPECTION_MODEL_COST_RATIO[inspectionModel]
+	if (inspectionKind === "upgrades") {
+		return (
+			MIN_INSPECTION_ESTIMATE_CENTS +
+			Math.ceil((defaultEstimateFixedCents - MIN_INSPECTION_ESTIMATE_CENTS) * aiModelCostRatio)
+		)
+	}
+
+	// source inspections scale with the selected workspaces
+	const centsPerMegabyte = defaultEstimateCentsPerMegabyte * aiModelCostRatio
+	const cents = defaultEstimateFixedCents + (centsPerMegabyte * inspectableBytes) / BYTES_PER_MEGABYTE
 	return Math.max(MIN_INSPECTION_ESTIMATE_CENTS, Math.ceil(cents))
 }

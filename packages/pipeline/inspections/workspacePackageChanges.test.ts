@@ -1,6 +1,6 @@
 import { expect, spyOn, test } from "bun:test"
 import * as publicFetch from "@carlnotes/server/publicFetch"
-import { toFreshFindingPass } from "./inspectionCheckpoint"
+import { toFreshInspectionFindingPass } from "./inspectionCheckpoint"
 import { readNpmMetadata } from "./npmRegistry"
 import { groupPackageChanges, packageChangeCandidates } from "./packageChangeCandidates"
 import { findPackageChangeFindings } from "./packageChangeFinder"
@@ -115,7 +115,7 @@ test.each([true, false])(
 			snapshotFiles,
 			modulePaths: null,
 			context: { releases: [], pages: [], costDollars: 0 },
-			pass: toFreshFindingPass(10),
+			pass: toFreshInspectionFindingPass(10),
 			savePass: async () => {},
 			packageChangeRead: {
 				asOf: new Date("2026-12-10"),

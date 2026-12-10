@@ -25,6 +25,7 @@ import { eq } from "drizzle-orm"
 
 // the Inspection Repository a pick reads: its Topic, GitHub's repository id, its module paths, and its pause
 export type PickedInspectionRepository = {
+	inspectionModel?: import("@carlnotes/contracts/enums").InspectionModel
 	inspectionKind?: import("@carlnotes/contracts/enums").InspectionKind
 	repositoryVisibility?: string
 	topicId: string

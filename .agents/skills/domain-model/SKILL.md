@@ -100,6 +100,8 @@ description: The CarlNotes domain vocabulary. Use whenever naming types, tables,
 | package change action | a verified adoption or replacement within an Inspection Package Change | `packageChangeActionId` selects its own Fix Prompt. Multiple actions can belong to one Inspection Finding. |
 | GitHub App installation | selected repository grant | `GitHubAppInstallation`. Copy says GitHub connection. |
 | Customer model key | the owner’s provider credentials | `CustomerModelKey`. Copy says your own model key. |
+| AI model | the model a request uses | Use `aiModel` or `AiModel` for the general case. The saved choice for an inspection Topic is `inspectionModel` of type `InspectionModel`. Its proxy route is an `aiModelAlias`. Copy says **AI model**. Never use bare `model` for an identifier owned by CarlNotes. |
+| Inspection payer | who pays for the Inspection's AI calls | `inspectionPayer` of type `InspectionPayer` is `platform` or `customer`. Use `loadInspectionPayer` for the lookup and `expectedInspectionPayer` for confirmation. Always qualify the payer with its domain. |
 | Inspection model call | one model attempt, including a failed dispatch | `InspectionModelCall` records one attempt. A later usage update belongs to the same attempt. Count cost by attempt. Store no prompt or response text. |
 | Inspection fix guidance | verified fix advice prepared during inspection | `inspectionFixGuidance` on an Inspection Finding. A Fix Prompt is still assembled locally. |
 | Inspection | one execution of an inspection Topic's read at one commit SHA | `inspections`, `runInspectionWorkflow`. Customer copy says **Health Code Inspection**, or **Health Code** where space is tight. Never run (Temporal's word), audit, or review |

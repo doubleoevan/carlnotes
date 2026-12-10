@@ -12,7 +12,7 @@ import { readInspectionRulebook } from "./inspectionRulebook"
 import { expandQualityReadPaths, readQualityInspectionFindingCandidates } from "./qualityReader"
 import {
 	cappedSeverity,
-	toPassFindings,
+	toUniqueInspectionFindings,
 	type VerifiedInspectionFinding,
 	verifyInspectionFinding,
 } from "./verifyInspectionFinding"
@@ -47,7 +47,7 @@ function verified(fields: Record<string, unknown>): VerifiedInspectionFinding {
 	if (result.status !== "verified") {
 		throw new Error(result.reason)
 	}
-	return result.finding
+	return result.inspectionFinding
 }
 
 test("the 34 Quality checks use seven subjects and one shared type for checks 17 to 23", () => {
@@ -82,7 +82,7 @@ test("module evidence is distinct, stable across anchors and capped at medium", 
 	const next = verified({ filePath: "src/b.ts", endLine: 1, namingEvidence: "contradiction" })
 	expect(first.affectedSites).toBe(3)
 	expect(next.severity).toBe("medium")
-	expect(toPassFindings([first, next])).toHaveLength(1)
+	expect(toUniqueInspectionFindings([first, next])).toHaveLength(1)
 	expect(verified({ namingEvidence: "brokenWrittenRule", relatedSites: [others[0]] }).affectedSites).toBe(2)
 	expect(() => verified({ namingEvidence: "brokenWrittenRule" })).toThrow()
 })
@@ -111,13 +111,13 @@ test("a Quality selection keeps scoped guidance and tests without siblings or ge
 		"apps/cart/a.png",
 	]
 	const treeEntries = paths.map((path) => ({ path, size: 10 }))
-	const selected = toInspectableFiles({
+	const selectedInspectionFiles = toInspectableFiles({
 		treeEntries,
 		inspectionKind: "quality",
 		memberPaths: ["apps/cart", "apps/other"],
 		modulePaths: ["apps/cart"],
 	})
-	expect(selected.files.map((f) => f.path)).toEqual(paths.slice(0, 5))
+	expect(selectedInspectionFiles.files.map((f) => f.path)).toEqual(paths.slice(0, 5))
 	const files = new Map(paths.map((path) => [path, "rule"]))
 	expect(readInspectionRulebook(files, "apps/cart/src/file.unfamiliar").map((rule) => rule.path)).toEqual(
 		paths.slice(0, 3).reverse(),
@@ -159,10 +159,14 @@ test("the isolated pre-pass never loads a config and survives syntax outside its
 })
 
 test("Quality retains the existing grading weights and uses the owner’s plan frequency", () => {
-	const finding = { ...verified({ relatedSites: others }), status: "reopened" as const, isNotInspected: false }
+	const inspectionFinding = {
+		...verified({ relatedSites: others }),
+		status: "reopened" as const,
+		isNotInspected: false,
+	}
 	const report = toInspectionReportCard({
 		inspectionKind: "quality",
-		findings: [finding, { ...finding, isNotInspected: true }],
+		findings: [inspectionFinding, { ...inspectionFinding, isNotInspected: true }],
 		inspectedLineCount: 10000,
 		fixedCount: 0,
 	})
@@ -193,11 +197,11 @@ test("guide references stop after one local hop and digest changes beyond the pr
 	expect(guides.map((g) => g.path)).toEqual(["AGENTS.md", "docs/style.md"])
 	expect(guides[1]?.isTextTruncated).toBe(true)
 	expect(guides[1]?.sections).toEqual([{ heading: "Terms", firstLine: 1, lastLine: 3 }])
-	const finding = verified({ relatedSites: others })
-	const prior = currentGuidanceEvidence(files, finding).digest
+	const inspectionFinding = verified({ relatedSites: others })
+	const prior = currentGuidanceEvidence(files, inspectionFinding).digest
 	const newer = new Map(files)
 	newer.set("docs/style.md", `${files.get("docs/style.md")} updated`)
-	expect(currentGuidanceEvidence(newer, finding).digest).not.toBe(prior)
+	expect(currentGuidanceEvidence(newer, inspectionFinding).digest).not.toBe(prior)
 })
 
 test("the dependency check runs even without a JS entry point", async () => {

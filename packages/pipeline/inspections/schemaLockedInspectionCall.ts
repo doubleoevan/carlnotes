@@ -52,10 +52,10 @@ export async function sendSchemaLockedInspectionCall<Output>({
 	// the role's prices, then the call, with the schema as its output format
 	signal?.throwIfAborted()
 	const prices = await readInspectionModelPrices(inspectionKind, role)
-	const { client, model } = inspectModel(inspectionKind, litellmApiKey, role)
+	const { client, aiModelAlias } = inspectModel(inspectionKind, litellmApiKey, role)
 	const message = await client.beta.messages.create(
 		{
-			model,
+			model: aiModelAlias,
 			max_tokens: INSPECTION_OUTPUT_TOKENS,
 			...(system ? { system } : {}),
 			output_config: { format: { type: "json_schema", schema: toStructuredOutputSchema(toJsonSchema(outputSchema)) } },

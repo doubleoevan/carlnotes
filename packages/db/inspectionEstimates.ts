@@ -1,7 +1,7 @@
 // an inspection Topic's estimate, and the cost of the scheduled Inspections left this month of a user's inspection
 // Topics, which keeps the manual Inspections cutoff below what those Inspections need
 
-import type { InspectionKind } from "@carlnotes/contracts/enums"
+import type { InspectionKind, InspectionModel } from "@carlnotes/contracts/enums"
 import { isActiveRepository } from "@carlnotes/contracts/inspectionRepositoryChoices"
 import {
 	type ScheduledInspectionHistoryRow,
@@ -25,7 +25,12 @@ const ESTIMATE_INSPECTION_COUNT = 3
 const SCHEDULE_INSPECTION_COUNT = 32
 
 // an inspection Topic as its estimate reads it: its id, its kind, and its measured size
-type EstimatedTopic = { topicId: string; inspectionKind: InspectionKind; inspectableBytes: number }
+type EstimatedTopic = {
+	topicId: string
+	inspectionKind: InspectionKind
+	inspectionModel: InspectionModel
+	inspectableBytes: number
+}
 
 /**
  * Returns an inspection Topic's estimate in cents, from its last succeeded Inspections with their podcast episodes and
@@ -37,6 +42,7 @@ export async function loadInspectionEstimateCents(topicId: string, handle: DbHan
 		.select({
 			inspectionKind: inspectionRepositories.inspectionKind,
 			inspectableBytes: inspectionRepositories.inspectableBytes,
+			inspectionModel: inspectionRepositories.inspectionModel,
 		})
 		.from(inspectionRepositories)
 		.where(eq(inspectionRepositories.topicId, topicId))
@@ -59,6 +65,7 @@ export async function loadScheduledInspectionCentsLeft(userId: string, now: Date
 			topicId: inspectionRepositories.topicId,
 			inspectionKind: inspectionRepositories.inspectionKind,
 			inspectableBytes: inspectionRepositories.inspectableBytes,
+			inspectionModel: inspectionRepositories.inspectionModel,
 			scheduledTime: topics.scheduledTime,
 			scheduledDayOfWeek: topics.scheduledDayOfWeek,
 			scheduledWeekOfMonth: inspectionRepositories.scheduledWeekOfMonth,
@@ -67,9 +74,9 @@ export async function loadScheduledInspectionCentsLeft(userId: string, now: Date
 			pausedAt: inspectionRepositories.pausedAt,
 			id: inspectionRepositories.githubRepositoryId,
 			priority: inspectionRepositories.repositoryPriority,
-			payer: billingSubscriptions.inspectionPayer,
-			scheduledFrequency: inspectionRepositories.scheduledFrequency,
+			inspectionPayer: billingSubscriptions.inspectionPayer,
 			githubGrantId: inspectionRepositories.githubGrantId,
+			scheduledFrequency: inspectionRepositories.scheduledFrequency,
 		})
 		.from(inspectionRepositories)
 		.innerJoin(users, eq(users.id, inspectionRepositories.ownerId))
@@ -108,7 +115,7 @@ export async function loadScheduledInspectionCentsLeft(userId: string, now: Date
 			}
 			// An own-key inspection draws only the media reservation from the platform budget.
 			const platformCents =
-				estimatedTopic.payer === "customer"
+				estimatedTopic.inspectionPayer === "customer"
 					? INSPECTION_RECORDING_RESERVATION_CENTS
 					: await toEstimateCents(estimatedTopic)
 			return scheduledInspectionCount * platformCents
@@ -161,6 +168,7 @@ export async function loadInspectionHistories(
 async function toEstimateCents(estimatedTopic: EstimatedTopic, handle: DbHandle = db): Promise<number> {
 	return toInspectionEstimateCents({
 		inspectionKind: estimatedTopic.inspectionKind,
+		inspectionModel: estimatedTopic.inspectionModel,
 		succeededInspectionCosts: await loadSucceededInspectionCosts(estimatedTopic.topicId, handle),
 		inspectableBytes: estimatedTopic.inspectableBytes,
 	})

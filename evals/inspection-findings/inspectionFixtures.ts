@@ -60,7 +60,7 @@ export type InspectionFixture = {
 }
 
 // a finding pass's result on a fixture, with what the pass, the architecture read, and the context cost
-export type FixtureFindingPass = InspectionFindingsResult & { costDollars: number }
+export type FixtureInspectionFindingPass = InspectionFindingsResult & { costDollars: number }
 
 // a finding as the report names it
 type FindingLine = Pick<VerifiedInspectionFinding, "filePath" | "symbolName" | "findingType" | "mechanism">
@@ -148,10 +148,12 @@ export function refuseRepositoryRequests(): void {
  * Runs Performance's finding pass and its architecture read on a fixture with the Performance reservation's Budget, and
  * returns the result with what the pass, the architecture read, and the context cost. It calls the model.
  */
-export async function runFixtureFindingPass(fixture: InspectionFixture): Promise<FixtureFindingPass> {
+export async function runFixtureInspectionFindingPass(
+	fixture: InspectionFixture,
+): Promise<FixtureInspectionFindingPass> {
 	// the pass at the labels' module paths, from a fresh checkpoint
 	const checkpointStore = createMemoryCheckpointStore()
-	const result = await findInspectionFindings({
+	const findInspectionFindingsResult = await findInspectionFindings({
 		inspectionKind: fixture.labels.inspectionKind ?? "performance",
 		snapshotFiles: fixture.snapshotFiles,
 		treeEntries: fixture.treeEntries,
@@ -163,7 +165,10 @@ export async function runFixtureFindingPass(fixture: InspectionFixture): Promise
 
 	// what the pass spent, with the architecture read and the context
 	const passDollars = (await checkpointStore.read())?.pass.spentDollars ?? 0
-	return { ...result, costDollars: passDollars + result.architectureDollars + fixture.context.costDollars }
+	return {
+		...findInspectionFindingsResult,
+		costDollars: passDollars + findInspectionFindingsResult.architectureDollars + fixture.context.costDollars,
+	}
 }
 
 /**
@@ -172,30 +177,42 @@ export async function runFixtureFindingPass(fixture: InspectionFixture): Promise
  */
 export function scoreInspectionFindings(
 	labels: InspectionFixtureLabels,
-	findings: VerifiedInspectionFinding[],
+	inspectionFindings: VerifiedInspectionFinding[],
 ): InspectionFixtureScore {
 	// the planted issues found by fingerprint, and the findings they account for
-	const findingFingerprints = new Set(findings.map((finding) => finding.fingerprint))
-	const foundPlanted = labels.plantedFindings.filter((planted) => findingFingerprints.has(planted.fingerprint))
-	const missedPlanted = labels.plantedFindings.filter((planted) => !findingFingerprints.has(planted.fingerprint))
+	const inspectionFindingFingerprints = new Set(
+		inspectionFindings.map((inspectionFinding) => inspectionFinding.fingerprint),
+	)
+	const foundPlanted = labels.plantedFindings.filter((planted) =>
+		inspectionFindingFingerprints.has(planted.fingerprint),
+	)
+	const missedPlanted = labels.plantedFindings.filter(
+		(planted) => !inspectionFindingFingerprints.has(planted.fingerprint),
+	)
 	const plantedFingerprints = new Set(labels.plantedFindings.map((planted) => planted.fingerprint))
-	const otherFindings = findings.filter((finding) => !plantedFingerprints.has(finding.fingerprint))
+	const otherInspectionFindings = inspectionFindings.filter(
+		(inspectionFinding) => !plantedFingerprints.has(inspectionFinding.fingerprint),
+	)
 
 	// the clean symbols that a finding flags, and the findings in a module the labels left out
 	const flaggedClean = labels.cleanSymbols.filter((clean) =>
-		otherFindings.some((finding) => isCleanSymbolFlagged(clean, finding)),
+		otherInspectionFindings.some((inspectionFinding) => isCleanSymbolFlagged(clean, inspectionFinding)),
 	)
-	const leftOutFindings = otherFindings.filter((finding) => isLeftOut(labels.modulePaths, finding.filePath))
+	const leftOutFindings = otherInspectionFindings.filter((inspectionFinding) =>
+		isLeftOut(labels.modulePaths, inspectionFinding.filePath),
+	)
 
 	// the findings no label names and that sit in a picked module
-	const unlabelledFindings = otherFindings.filter(
-		(finding) =>
-			!isLeftOut(labels.modulePaths, finding.filePath) &&
-			!labels.cleanSymbols.some((clean) => isCleanSymbolFlagged(clean, finding)),
+	const unlabelledFindings = otherInspectionFindings.filter(
+		(inspectionFinding) =>
+			!isLeftOut(labels.modulePaths, inspectionFinding.filePath) &&
+			!labels.cleanSymbols.some((clean) => isCleanSymbolFlagged(clean, inspectionFinding)),
 	)
 
 	// the found planted issues whose finding names another fix effort than the label's
-	const fixEffortByFingerprint = new Map(findings.map((finding) => [finding.fingerprint, finding.fixEffort]))
+	const fixEffortByFingerprint = new Map(
+		inspectionFindings.map((inspectionFinding) => [inspectionFinding.fingerprint, inspectionFinding.fixEffort]),
+	)
 	const fixEffortMisses = foundPlanted.flatMap((planted) => {
 		const reportedFixEffort = fixEffortByFingerprint.get(planted.fingerprint)
 		return reportedFixEffort === planted.fixEffort
@@ -221,16 +238,16 @@ export function scoreInspectionFindings(
 // a clean symbol is flagged by a finding in its file under its name, or by any finding in its file if it is the module
 function isCleanSymbolFlagged(
 	clean: InspectionFixtureLabels["cleanSymbols"][number],
-	finding: VerifiedInspectionFinding,
+	inspectionFinding: VerifiedInspectionFinding,
 ): boolean {
-	if (finding.filePath !== clean.filePath) {
+	if (inspectionFinding.filePath !== clean.filePath) {
 		return false
 	}
 
 	// the module's label flags its whole file, and a named symbol only a finding under its name
 	return (
 		clean.symbolName === MODULE_SYMBOL_NAME ||
-		holdsSymbolName({ text: finding.symbolName, symbolName: clean.symbolName })
+		holdsSymbolName({ text: inspectionFinding.symbolName, symbolName: clean.symbolName })
 	)
 }
 

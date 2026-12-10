@@ -214,6 +214,16 @@ export const NEW_INSPECTION_DIALOG_ELEMENTS: NewInspectionDialogElements = {
 			{text}
 		</Text>
 	),
+	AiModelSelect: ({ description, ...props }) => (
+		<View className="flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1">
+			{/* keep the restriction beside its label when the picker wraps */}
+			<View className="max-w-full flex-row items-center gap-2">
+				<Text className="text-sm text-muted-foreground">{props.label}</Text>
+				{description && <Text className="shrink text-sm text-link">{description}</Text>}
+			</View>
+			<ChoiceSelect {...props} />
+		</View>
+	),
 	Estimate: InspectionEstimate,
 	Row: ({ start, end }) => (
 		<View className="flex-row items-baseline justify-between gap-3">

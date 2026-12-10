@@ -1,7 +1,7 @@
 import { toInspectionWorkflowId } from "@carlnotes/contracts/inspectionWork"
 import { db } from "@carlnotes/db"
 import { hasInspectionPlan } from "@carlnotes/db/authorization"
-import { customerInspectionGrant, inspectionPayer } from "@carlnotes/db/inspectionExecution"
+import { customerInspectionGrant, loadInspectionPayer } from "@carlnotes/db/inspectionExecution"
 import {
 	inspectionModelCalls as calls,
 	inspectionConnections as connections,
@@ -110,7 +110,7 @@ async function resumeVerifiedRun(run: PausedRun): Promise<void> {
 		!pausedAt ||
 		!reason ||
 		!run.customerHoldCents ||
-		(await inspectionPayer(ownerId)) !== "customer" ||
+		(await loadInspectionPayer(ownerId)) !== "customer" ||
 		!(await hasInspectionPlan(ownerId, "execution", repositoryId, run.inspectionKind))
 	) {
 		return

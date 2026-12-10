@@ -1,32 +1,27 @@
-// The shared Performance and Quality finder reads the snapshot on the kind's model through the proxy's Anthropic Messages
-// route. it binds four tools, the three read tools over the snapshot's files held in memory and reportInspectionFinding,
-// fences each tool result under the pass's one nonce with the task after it, caches the system prompt and the context
-// with a breakpoint and the conversation automatically, and compacts on the server at the kind's trigger. it has no step
-// limit: at its Budget it gets one last step that may call no tool, and a refusal ends it as the Budget does
+// Performance and Code Quality share a checkpointed pass over the selected snapshot.
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import {
 	FINDING_TYPE_SUBJECTS,
 	INSPECTION_KINDS,
 	INSPECTION_SUBJECT_NAMES,
-	type InspectionFindingUsage,
 	type InspectionSubject,
 } from "@carlnotes/contracts/inspections"
 import { inspectModelCost } from "@carlnotes/models/budget"
 import { recordInspectionTools, withInspectionStep } from "@carlnotes/models/inspectionModelCalls"
-import {
-	type Anthropic,
-	INSPECTION_OUTPUT_TOKENS,
-	inspectModel,
-	readInspectionModelPrices,
-} from "@carlnotes/models/models"
+import { type Anthropic, INSPECTION_OUTPUT_TOKENS, readInspectionModelPrices } from "@carlnotes/models/models"
 import { type BuiltPrompt, fetchPromptTemplate } from "@carlnotes/models/prompts/fetch"
 import { loadPromptFragment } from "@carlnotes/models/prompts/fragment"
 import { fenceRepositoryText, toToolResultFence, writePrompt } from "@carlnotes/models/prompts/write"
 import { reportErrorName } from "@carlnotes/server/monitoring"
 import { z } from "zod"
-import type { FindingPassCheckpoint } from "./inspectionCheckpoint"
+import type { InspectionFindingPassCheckpoint } from "./inspectionCheckpoint"
 import { createEvidenceTools } from "./inspectionEvidenceTools"
 import { writeInspectionFieldNotesBlock } from "./inspectionFieldNotes"
+import {
+	addInspectionFindingTurnUsage,
+	type InspectionFindingPassPrompts,
+	sendInspectionFindingPassTurn,
+} from "./inspectionFindingTurn"
 import {
 	buildInspectionMap,
 	type InspectionRepositoryMap,
@@ -42,13 +37,10 @@ import { createSnapshotReadTools, type InspectionTool, runToolUses, toInspection
 import {
 	inspectionFindingReport,
 	qualityFindingReport,
-	toPassFindings,
+	toUniqueInspectionFindings,
 	type VerifiedInspectionFinding,
 	verifyInspectionFinding,
 } from "./verifyInspectionFinding"
-
-// the server-side compaction's beta
-const COMPACTION_BETA = "compact-2026-01-12"
 
 // the loop's final message: the risk places of a mechanism that reaches outside the module paths
 const finalMessage = z.object({ riskPlaces: z.array(riskPlace).optional() })
@@ -65,20 +57,19 @@ export type InspectionFinderOptions = {
 	// the Topic's active field notes, newest first, which the context ends with
 	fieldNotes?: string[]
 	// the pass so far, fresh or resumed, and the save after each step with the dollars that step cost
-	pass: FindingPassCheckpoint
-	savePass: (pass: FindingPassCheckpoint, stepDollars: number) => Promise<void>
+	pass: InspectionFindingPassCheckpoint
+	savePass: (pass: InspectionFindingPassCheckpoint, stepDollars: number) => Promise<void>
 	// the activity's cancellation, which stops the pass between steps and aborts a turn under way
 	signal?: AbortSignal
 }
-
-// the prompts of one pass: the system blocks, the task line, and the compaction's instructions
-type FindingPassPrompts = { system: Anthropic.Beta.BetaTextBlockParam[]; taskLine: string; compaction: string }
 
 /**
  * Runs the selected inspection kind’s finding pass from the step it is given until it ends, saving each step, and returns the ended pass
  * with its verified findings, one for each fingerprint, and the risk places of its final message.
  */
-export async function runInspectionFindingPass(options: InspectionFinderOptions): Promise<FindingPassCheckpoint> {
+export async function runInspectionFindingPass(
+	options: InspectionFinderOptions,
+): Promise<InspectionFindingPassCheckpoint> {
 	// the prompts, and the pass, which a fresh pass starts with the task line
 	const { inspectionKind, snapshotFiles, litellmApiKey, savePass, signal } = options
 	const map = options.pass.subjectIndex === undefined ? undefined : buildInspectionMap(snapshotFiles)
@@ -90,16 +81,16 @@ export async function runInspectionFindingPass(options: InspectionFinderOptions)
 		map,
 	)
 	const combined = combineIncrementalSubjects(options.readMode, map)
-	const prompts = await buildFindingPassPrompts({ ...options, map })
+	const prompts = await buildInspectionFindingPassPrompts({ ...options, map })
 	const { template: subjectTemplate } = await fetchPromptTemplate(
 		isQualityInspection ? "read-quality-subject" : "read-inspection-subject",
 	)
 	let pass = options.pass
 
 	// the four tools, where a report adds a verified finding to the findings the next save keeps
-	let reportedFindings = pass.findings
-	const reportTool = toReportTool(inspectionKind, snapshotFiles, (finding) => {
-		reportedFindings = toPassFindings([...reportedFindings, finding])
+	let reportedInspectionFindings = pass.findings
+	const reportTool = toReportTool(inspectionKind, snapshotFiles, (inspectionFinding) => {
+		reportedInspectionFindings = toUniqueInspectionFindings([...reportedInspectionFindings, inspectionFinding])
 	})
 	const tools = [...createSnapshotReadTools(snapshotFiles), reportTool]
 	// A fresh session cannot refer back to evidence in a previous subject or partition.
@@ -151,21 +142,24 @@ export async function runInspectionFindingPass(options: InspectionFinderOptions)
 		await withInspectionStep(
 			"finder",
 			async () => {
-				const message = await sendFindingPassTurn(turn)
+				const message = await sendInspectionFindingPassTurn(turn)
 				const stepDollars = inspectModelCost(message.usage, prices)
 				pass = {
 					...pass,
 					step: pass.step + 1,
 					spentDollars: pass.spentDollars + stepDollars,
 					messages: [...pass.messages, { role: "assistant", content: message.content }],
-					usage: addTurnUsage(pass.usage, message),
+					usage: addInspectionFindingTurnUsage(pass.usage, message),
 				}
 
 				// the turn's tool calls answered or its ending, saved with what the step cost
 				const measurements: { name: string; resultBytes: number }[] = []
 				const answerToolUses = (toolUses: Anthropic.Beta.BetaToolUseBlock[]): Anthropic.Beta.BetaMessageParam =>
 					runToolUses(toolUses, tools, fenceToolResult, measurements)
-				pass = { ...toAnsweredPass({ pass, message, isLastStep, answerToolUses }), findings: reportedFindings }
+				pass = {
+					...toAnsweredPass({ pass, message, isLastStep, answerToolUses }),
+					findings: reportedInspectionFindings,
+				}
 				pass = advanceSubject(
 					pass,
 					message,
@@ -189,12 +183,12 @@ function combineIncrementalSubjects(mode: InspectionFinderOptions["readMode"], m
 }
 
 function finishSubjects(
-	pass: FindingPassCheckpoint,
-	ending: NonNullable<FindingPassCheckpoint["ending"]>,
+	pass: InspectionFindingPassCheckpoint,
+	ending: NonNullable<InspectionFindingPassCheckpoint["ending"]>,
 	subjectIndex: number,
 	combined: boolean,
 	inspectionSubjects: readonly InspectionSubject[],
-): FindingPassCheckpoint {
+): InspectionFindingPassCheckpoint {
 	const risks = [...(pass.completedRisks ?? []), ...ending.riskPlaces]
 	// A completed subject is not a complete inspection when the budget ran out between subjects.
 	const nextSubject = ending.status === "finished" ? subjectIndex + 1 : subjectIndex
@@ -205,12 +199,12 @@ function finishSubjects(
 
 // Keep one cumulative spend and one verified fingerprint set across independent subject histories.
 function advanceSubject(
-	pass: FindingPassCheckpoint,
+	pass: InspectionFindingPassCheckpoint,
 	message: Anthropic.Beta.BetaMessage,
 	resultBytes: number,
 	combined: boolean,
 	inspectionSubjects: readonly InspectionSubject[],
-): FindingPassCheckpoint {
+): InspectionFindingPassCheckpoint {
 	const { subjectIndex, ending } = pass
 	if (subjectIndex === undefined) {
 		return pass
@@ -238,7 +232,10 @@ function advanceSubject(
 
 	return nextPartition(pass, message, resultBytes)
 }
-function trackEvidence(pass: FindingPassCheckpoint, message: Anthropic.Beta.BetaMessage): FindingPassCheckpoint {
+function trackEvidence(
+	pass: InspectionFindingPassCheckpoint,
+	message: Anthropic.Beta.BetaMessage,
+): InspectionFindingPassCheckpoint {
 	const covered = new Set(pass.coveredPaths)
 	const lookups = new Set(pass.indexLookups)
 	for (const block of message.content) {
@@ -262,7 +259,7 @@ function trackEvidence(pass: FindingPassCheckpoint, message: Anthropic.Beta.Beta
 }
 
 function subjectTask(
-	pass: FindingPassCheckpoint,
+	pass: InspectionFindingPassCheckpoint,
 	subject: InspectionSubject,
 	combined: boolean,
 	inspectionFindingCandidatesBySubject:
@@ -287,25 +284,25 @@ function subjectTask(
 				previousLookups: pass.indexLookups ?? [],
 				files: pass.coveredPaths ?? [],
 				reports: inspectionSubjects.includes("structure")
-					? pass.findings.map((finding) => [
-							finding.filePath,
-							finding.symbolName,
-							finding.findingType,
-							finding.mechanism,
+					? pass.findings.map((inspectionFinding) => [
+							inspectionFinding.filePath,
+							inspectionFinding.symbolName,
+							inspectionFinding.findingType,
+							inspectionFinding.mechanism,
 						])
 					: pass.findings
-							.filter((finding) => subjects.includes(finding.subject))
-							.map((finding) => [finding.filePath, finding.symbolName]),
+							.filter((inspectionFinding) => subjects.includes(inspectionFinding.subject))
+							.map((inspectionFinding) => [inspectionFinding.filePath, inspectionFinding.symbolName]),
 			}),
 		},
 		{ subject: subjects.map((subject) => INSPECTION_SUBJECT_NAMES[subject]).join(", ") },
 	)
 }
 function nextPartition(
-	pass: FindingPassCheckpoint,
+	pass: InspectionFindingPassCheckpoint,
 	message: Anthropic.Beta.BetaMessage,
 	resultBytes: number,
-): FindingPassCheckpoint {
+): InspectionFindingPassCheckpoint {
 	// Reported input already includes the cached prefix. Count each new tool byte as at most one token.
 	const usage = message.usage
 	const used =
@@ -328,11 +325,11 @@ function toAnsweredPass({
 	isLastStep,
 	answerToolUses,
 }: {
-	pass: FindingPassCheckpoint
+	pass: InspectionFindingPassCheckpoint
 	message: Anthropic.Beta.BetaMessage
 	isLastStep: boolean
 	answerToolUses: (toolUses: Anthropic.Beta.BetaToolUseBlock[]) => Anthropic.Beta.BetaMessageParam
-}): FindingPassCheckpoint {
+}): InspectionFindingPassCheckpoint {
 	// a refusal ends the pass, and a tool call before the last step is answered
 	const toolUses = message.content.filter((block) => block.type === "tool_use")
 	if (message.stop_reason === "refusal") {
@@ -358,57 +355,9 @@ function toAnsweredPass({
 	return { ...pass, ending: { status: isLastStep ? "stoppedAtBudget" : "finished", riskPlaces: toRiskPlaces(message) } }
 }
 
-// one turn: the system prompt and the context under one cache breakpoint, the conversation cached automatically, the
-// compaction at the kind's trigger, and no tool call on the last step
-function sendFindingPassTurn({
-	role,
-	inspectionKind,
-	litellmApiKey,
-	prompts,
-	tools,
-	pass,
-	isLastStep,
-	signal,
-}: {
-	role: "fullRead" | "incrementalRead"
-	inspectionKind: InspectionKind
-	litellmApiKey?: string
-	prompts: FindingPassPrompts
-	tools: InspectionTool[]
-	// the pass, whether this is its last step, and the activity's cancellation
-	pass: FindingPassCheckpoint
-	isLastStep: boolean
-	signal?: AbortSignal
-}): Promise<Anthropic.Beta.BetaMessage> {
-	// Compaction retains file reads, possible findings and risk places.
-	const compactionEdit = {
-		type: "compact_20260112" as const,
-		trigger: { type: "input_tokens" as const, value: INSPECTION_KINDS[inspectionKind].compactionTriggerTokens },
-		instructions: prompts.compaction,
-	}
-
-	// the turn, with the same tools on every step so the cache holds
-	const { client, model } = inspectModel(inspectionKind, litellmApiKey, role)
-	return client.beta.messages.create(
-		{
-			model,
-			max_tokens: INSPECTION_OUTPUT_TOKENS,
-			system: prompts.system,
-			tools: tools.map((tool) => tool.definition),
-			messages: pass.messages,
-			cache_control: { type: "ephemeral" },
-			...(pass.subjectIndex === undefined
-				? { betas: [COMPACTION_BETA], context_management: { edits: [compactionEdit] } }
-				: {}),
-			...(isLastStep ? { tool_choice: { type: "none" as const } } : {}),
-		},
-		{ signal },
-	)
-}
-
 // the system prompt, then the context and the field notes fenced under the pass's nonce with the cache breakpoint, the
 // task line, and the compaction's instructions
-async function buildFindingPassPrompts({
+async function buildInspectionFindingPassPrompts({
 	inspectionKind,
 	snapshotFiles,
 	context,
@@ -421,7 +370,7 @@ async function buildFindingPassPrompts({
 	"inspectionKind" | "snapshotFiles" | "context" | "modulePaths" | "fieldNotes" | "pass"
 > & {
 	map?: InspectionRepositoryMap
-}): Promise<FindingPassPrompts> {
+}): Promise<InspectionFindingPassPrompts> {
 	// the fragments, the system prompt, and the field notes block, empty for a Topic with none
 	const [taskLine, compaction, { prompt: systemPrompt }, fieldNotesBlock] = await Promise.all([
 		loadPromptFragment(inspectionKind === "quality" ? "inspection-quality-task" : "inspection-performance-task"),
@@ -478,7 +427,7 @@ export async function buildInspectionFindingsPrompt(
 function toReportTool(
 	inspectionKind: InspectionKind,
 	snapshotFiles: Map<string, string>,
-	addFinding: (finding: VerifiedInspectionFinding) => void,
+	addInspectionFinding: (inspectionFinding: VerifiedInspectionFinding) => void,
 ): InspectionTool {
 	return toInspectionTool({
 		name: "reportInspectionFinding",
@@ -489,7 +438,7 @@ function toReportTool(
 			if (verification.status === "refused") {
 				return { text: verification.reason, isError: true }
 			}
-			addFinding(verification.finding)
+			addInspectionFinding(verification.inspectionFinding)
 			return { text: "Recorded.", isError: false }
 		},
 	})
@@ -507,22 +456,6 @@ function toRiskPlaces(message: Anthropic.Beta.BetaMessage): RiskPlace[] {
 	} catch (error) {
 		reportErrorName(error, "inspection", { read: "finalMessage" })
 		return []
-	}
-}
-
-// the usage after one more turn: its tokens, summed over its sampling passes if it lists them, and its compactions
-function addTurnUsage(usage: InspectionFindingUsage, message: Anthropic.Beta.BetaMessage): InspectionFindingUsage {
-	// a turn that compacted lists the compaction's own pass among its passes
-	const passes = message.usage.iterations?.length ? message.usage.iterations : [message.usage]
-	const sumTokens = (readTokens: (tokens: (typeof passes)[number]) => number | null | undefined): number =>
-		passes.reduce((sum, tokens) => sum + (readTokens(tokens) ?? 0), 0)
-	return {
-		turnCount: usage.turnCount + 1,
-		compactionCount: usage.compactionCount + message.content.filter((block) => block.type === "compaction").length,
-		inputTokens: usage.inputTokens + sumTokens((tokens) => tokens.input_tokens),
-		cacheReadTokens: usage.cacheReadTokens + sumTokens((tokens) => tokens.cache_read_input_tokens),
-		cacheWriteTokens: usage.cacheWriteTokens + sumTokens((tokens) => tokens.cache_creation_input_tokens),
-		outputTokens: usage.outputTokens + sumTokens((tokens) => tokens.output_tokens),
 	}
 }
 

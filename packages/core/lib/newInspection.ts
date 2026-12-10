@@ -3,7 +3,14 @@
 // inspection is estimated at, the module picker's running total against the size limit, and the visibility and
 // schedule a new inspection Topic starts with
 
-import { type DayOfWeek, isInspectionEnabled, type Visibility, type WeekOfMonth } from "@carlnotes/contracts/enums"
+import {
+	type DayOfWeek,
+	type InspectionKind,
+	type InspectionModel,
+	isInspectionEnabled,
+	type Visibility,
+	type WeekOfMonth,
+} from "@carlnotes/contracts/enums"
 import {
 	INSPECTABLE_FILE_SIZE_LIMIT_BYTES,
 	INSPECTION_KIND_NAMES,
@@ -27,10 +34,13 @@ import { toCentsLabel } from "./labels"
 export const NEW_INSPECTION_COPY = {
 	privateVisibility: "Private repos can’t have public inspections.",
 	publicVisibility: "Only public repos can have public inspections.",
+	securityVisibilityNotice: "Security inspections can't be public.",
+	securityAiModelNotice: "Security models are restricted.",
 	title: "Health Code Inspection",
 	kindLineStart: "Carl checks the",
 	kindLineEnd: "for your GitHub repository",
 	kindLabel: "Inspection kind",
+	aiModelLabel: "AI model",
 	choiceLabel: "Inspection",
 	enterpriseLine: "Upgrade to Enterprise to start an inspection.",
 	urlLabel: "Enter a GitHub repository",
@@ -54,13 +64,25 @@ export const NEW_INSPECTION_COPY = {
 	teamLine: "It goes on this team:",
 } as const
 
+// Nightshift can preview a kind before the API supports it.
+export type NewInspectionKind = InspectionKind | "security"
+type InspectionKindOption = { value: NewInspectionKind; label: string; isDisabled: boolean }
+
 // Keep unavailable kinds visible while the rollout switch limits new starts.
-export const INSPECTION_KIND_OPTIONS = [
+export const INSPECTION_KIND_OPTIONS: InspectionKindOption[] = [
 	{ value: "performance", label: INSPECTION_KIND_NAMES.performance, isDisabled: false },
 	{ value: "quality", label: INSPECTION_KIND_NAMES.quality, isDisabled: !isInspectionEnabled("quality") },
 	{ value: "security", label: "Security (soon)", isDisabled: true },
 	{ value: "upgrades", label: INSPECTION_KIND_NAMES.upgrades, isDisabled: !isInspectionEnabled("upgrades") },
 ]
+
+/** Explain the active visibility restriction alongside the picker in both apps. */
+export function toInspectionVisibilityMessage(isPrivateRepository = false, isSecurityInspection = false): string {
+	if (isSecurityInspection) {
+		return NEW_INSPECTION_COPY.securityVisibilityNotice
+	}
+	return isPrivateRepository ? NEW_INSPECTION_COPY.privateVisibility : NEW_INSPECTION_COPY.publicVisibility
+}
 
 // what each refusal of a preview or a create says, in place in the dialog
 const REFUSAL_LINES: Record<Exclude<InspectionCreateRefusalResponse["refusal"], "short">, string> = {
@@ -166,7 +188,8 @@ export function toModulePickTotal({
 // the dialog's state: the url typed, the latest preview or refusal, and the module paths picked. a story starts the
 // dialog in any of them
 export type NewInspectionState = {
-	inspectionKind?: InspectionPreviewPayload["inspectionKind"]
+	inspectionModel?: InspectionModel
+	inspectionKind?: NewInspectionKind
 	githubGrantId?: string
 	isPrivateRepository?: boolean
 	repositoryUrl: string
@@ -234,6 +257,7 @@ export function withInspectionPreviewResult(
 	return {
 		...state,
 		...(result.isPrivateRepository ? { isPrivateRepository: true } : {}),
+		...(result.isUsingCustomerModel ? { inspectionModel: undefined } : {}),
 		inspectionPreview: result,
 		refusal: null,
 	}
@@ -242,10 +266,11 @@ export function withInspectionPreviewResult(
 /**
  * Keep the repository and selection while the new type’s estimate is being checked.
  */
-export function withInspectionKind(
-	state: NewInspectionState,
-	inspectionKind: InspectionPreviewPayload["inspectionKind"],
-): NewInspectionState {
+export function withInspectionKind(state: NewInspectionState, inspectionKind: NewInspectionKind): NewInspectionState {
+	// The local Security preview supplies its own suggested title.
+	if (inspectionKind === "security") {
+		return { ...state, inspectionKind }
+	}
 	const { inspectionPreview } = state
 	return {
 		...state,
@@ -297,6 +322,7 @@ export function canCreateInspection(
 	settings: NewInspectionSettings = DEFAULT_NEW_INSPECTION_SETTINGS,
 ): boolean {
 	return (
+		state.inspectionKind !== "security" &&
 		state.inspectionPreview !== null &&
 		state.refusal === null &&
 		!toPickerTotal(state).isOverLimit &&
@@ -332,6 +358,7 @@ export function toInspectionCreatePayload({
 		...toInspectionPreviewPayload(state),
 		...(state.inspectionPreview?.commitSha
 			? {
+					expectedInspectionPayer: state.inspectionPreview.isUsingCustomerModel ? "customer" : "platform",
 					expectedCommitSha: state.inspectionPreview.commitSha,
 					expectedEstimateCents: state.inspectionPreview.estimateCents,
 				}
@@ -350,13 +377,19 @@ export function toInspectionCreatePayload({
  */
 export function toInspectionPreviewPayload({
 	inspectionKind = "performance",
+	inspectionModel,
 	githubGrantId,
 	repositoryUrl,
 	modulePaths,
 }: NewInspectionState): InspectionPreviewPayload {
+	// Security is available only as a local preview in Nightshift.
+	if (inspectionKind === "security") {
+		throw new Error("Security inspections are preview-only.")
+	}
 	return {
 		repositoryUrl: repositoryUrl.trim(),
 		...(githubGrantId ? { githubGrantId } : {}),
+		...(inspectionModel ? { inspectionModel } : {}),
 		inspectionKind,
 		...(modulePaths.length ? { modulePaths } : {}),
 	}

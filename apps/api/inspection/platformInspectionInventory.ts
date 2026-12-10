@@ -17,30 +17,37 @@ import { discoverInspectionModels, providerContext } from "@carlnotes/server/ins
 import { and, eq, sql } from "drizzle-orm"
 
 type Inventory = PlatformInspectionInventory[number]
-type Model = Inventory["models"][number]
+type AiModel = Inventory["models"][number]
 type Evidence = typeof inspectionExecutionModels.$inferSelect
 
 // A platform discovery key stays server-side. Never substitute a billing owner's access.
 function platformCredential(provider: InspectionProvider): ProviderCredential | null {
-	if (provider === "anthropic" && Bun.env.CODE_INSPECTION_API_KEY) {
-		return { provider, apiKey: Bun.env.CODE_INSPECTION_API_KEY }
+	// keep the original Anthropic name available while the inspection key rolls out
+	const anthropicKey = Bun.env.INSPECTION_ANTHROPIC_API_KEY || Bun.env.CODE_INSPECTION_API_KEY
+	if (provider === "anthropic" && anthropicKey) {
+		return { provider, apiKey: anthropicKey }
 	}
-	if (provider === "openai" && Bun.env.OPENAI_API_KEY) {
-		return { provider, apiKey: Bun.env.OPENAI_API_KEY }
+	if (provider === "openai" && Bun.env.INSPECTION_OPENAI_API_KEY) {
+		return { provider, apiKey: Bun.env.INSPECTION_OPENAI_API_KEY }
 	}
 	return null
 }
 
-function platformOption(model: InventoryModel, context: string, provider: InspectionProvider, row?: Evidence): Model {
-	const passed = !!(row?.rates && row.verifiedAt && supportsInspectionExecution(model, row, provider, context))
+function platformOption(
+	aiModel: InventoryModel,
+	context: string,
+	provider: InspectionProvider,
+	row?: Evidence,
+): AiModel {
+	const passed = !!(row?.rates && row.verifiedAt && supportsInspectionExecution(aiModel, row, provider, context))
 	return {
-		id: model.id,
+		id: aiModel.id,
 		context,
 		executionId: row?.id ?? null,
 		version: row?.version ?? null,
 		recommended: row?.recommended ?? false,
 		roles: row?.roles ?? [],
-		efforts: passed ? (row?.efforts ?? null) : model.efforts,
+		efforts: passed ? (row?.efforts ?? null) : aiModel.efforts,
 		status: passed ? "passed" : row?.passed === false ? "failed" : "unverified",
 	}
 }
@@ -53,7 +60,7 @@ async function platformInventory(
 ): Promise<Inventory> {
 	const credential = platformCredential(provider)
 	const context = credential ? providerContext(credential) : provider
-	const models: Model[] = []
+	const aiModels: AiModel[] = []
 	let state: Inventory["state"] = "unconfigured"
 	if (credential) {
 		const digest = createHash("sha256").update(JSON.stringify(credential)).digest("hex")
@@ -72,18 +79,18 @@ async function platformInventory(
 					.filter((row) => row.version === evaluationVersion && row.context === context)
 					.map((row) => [row.modelId, row]),
 			)
-			for (const model of available) {
-				models.push(platformOption(model, context, provider, records.get(model.id)))
+			for (const aiModel of available) {
+				aiModels.push(platformOption(aiModel, context, provider, records.get(aiModel.id)))
 			}
 			state = "current"
 		} catch {
 			state = "stale"
 		}
 	}
-	const visible = new Set(models.map((model) => model.executionId))
+	const visible = new Set(aiModels.map((aiModel) => aiModel.executionId))
 	for (const row of history) {
 		if (!visible.has(row.id)) {
-			models.push({
+			aiModels.push({
 				id: row.modelId,
 				context: row.context,
 				executionId: row.id,
@@ -95,7 +102,7 @@ async function platformInventory(
 			})
 		}
 	}
-	return { provider, state, models }
+	return { provider, state, models: aiModels }
 }
 
 async function readPlatformInventory(
@@ -127,10 +134,10 @@ export async function managePlatformInventory(
 	if (request.action !== "recommend") {
 		return inventory
 	}
-	const selected = inventory
+	const selectedAiModel = inventory
 		.flatMap((entry) => (entry.state === "current" ? entry.models : []))
-		.find((model) => model.executionId === request.executionId && model.status === "passed")
-	if (!selected) {
+		.find((aiModel) => aiModel.executionId === request.executionId && aiModel.status === "passed")
+	if (!selectedAiModel) {
 		return null
 	}
 	const changed = await db.transaction(async (tx) => {
@@ -146,7 +153,12 @@ export async function managePlatformInventory(
 				),
 			)
 			.for("update")
-		if (!row?.verifiedAt || !row.rates || row.modelId !== selected.id || row.context !== selected.context) {
+		if (
+			!row?.verifiedAt ||
+			!row.rates ||
+			row.modelId !== selectedAiModel.id ||
+			row.context !== selectedAiModel.context
+		) {
 			return false
 		}
 		await tx

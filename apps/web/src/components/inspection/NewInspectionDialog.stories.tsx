@@ -70,6 +70,18 @@ export const PrivateRepository: Story = {
 	},
 }
 export const ModulesPicked: Story = { args: { initialState: NEW_INSPECTION_STORY_STATES.modulesPicked } }
+export const Security: Story = {
+	args: { initialState: NEW_INSPECTION_STORY_STATES.security },
+	play: async ({ canvasElement }) => {
+		// Leave the restriction notes and selected model in view for review.
+		const dialog = within(canvasElement.ownerDocument.body)
+		await expect(await dialog.findByRole("combobox", { name: "Inspection kind" })).toHaveTextContent("Security")
+		await expect(dialog.getByText("Security inspections can't be public.")).toBeVisible()
+		await expect(dialog.getByRole("combobox", { name: "AI model" })).toHaveTextContent("Claude Opus 5.5")
+		await expect(dialog.getByText("Security models are restricted.")).toBeVisible()
+		await expect(dialog.getByRole("button", { name: "Start inspection" })).toBeDisabled()
+	},
+}
 export const Paused: Story = { args: { initialState: NEW_INSPECTION_STORY_STATES.paused } }
 export const OverRepositoryLimit: Story = { args: { initialState: NEW_INSPECTION_STORY_STATES.overRepositoryLimit } }
 export const Short: Story = { args: { initialState: NEW_INSPECTION_STORY_STATES.short } }
@@ -115,6 +127,14 @@ export const PickAndStart: Story = {
 		// the title starts on the repository's default title, as the edit form's title field
 		await expect(dialog.getByRole("textbox", { name: /Title/ })).toHaveValue("Bean Market Performance inspection")
 
+		// the model picker updates the price without starting another inspection
+		const aiModel = dialog.getByRole("combobox", { name: "AI model" })
+		await expect(aiModel).toHaveTextContent("Claude Fable 5.2")
+		await userEvent.click(aiModel)
+		await userEvent.click(await dialog.findByRole("option", { name: "GPT-6.2 Sol" }))
+		await expect(await dialog.findByText("$46.20")).toBeVisible()
+		await waitFor(() => expect(dialog.getByRole("combobox", { name: "AI model" })).toHaveTextContent("GPT-6.2 Sol"))
+
 		// Cancel and Start inspection, and nothing is created until the start
 		await expect(dialog.getByRole("button", { name: "Cancel" })).toBeEnabled()
 		await expect(args.onCreated).not.toHaveBeenCalled()
@@ -130,8 +150,8 @@ export const ChangeInspectionKind: Story = {
 		// Keep the existing workspace and title controls mounted.
 		const dialog = within(canvasElement.ownerDocument.body)
 		const title = dialog.getByRole("textbox", { name: /Title/ })
-		const kind = dialog.getByRole("combobox", { name: "Inspection kind" })
-		await userEvent.click(kind)
+		const inspectionKind = dialog.getByRole("combobox", { name: "Inspection kind" })
+		await userEvent.click(inspectionKind)
 		await userEvent.click(await dialog.findByRole("option", { name: "Code Quality" }))
 		await waitFor(() => expect(title).toHaveValue("Bean Market Code Quality inspection"))
 		await expect(await dialog.findByRole("switch", { name: "apps/checkout-api" })).toBeChecked()
@@ -139,7 +159,7 @@ export const ChangeInspectionKind: Story = {
 		// Only the suggested title follows the selection.
 		await userEvent.clear(title)
 		await userEvent.type(title, "Storefront")
-		await userEvent.click(kind)
+		await userEvent.click(inspectionKind)
 		await userEvent.click(await dialog.findByRole("option", { name: "Tech Stack" }))
 		await waitFor(() => expect(dialog.getByRole("combobox", { name: "Frequency" })).toHaveTextContent("Monthly"))
 

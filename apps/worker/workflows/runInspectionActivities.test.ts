@@ -6,7 +6,10 @@ import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connect
 import * as compareModule from "@carlnotes/pipeline/inspections/compareInspectionFindings"
 import * as findModule from "@carlnotes/pipeline/inspections/findInspectionFindings"
 import { ArchiveTooLargeError } from "@carlnotes/pipeline/inspections/inspectionArchive"
-import { createMemoryCheckpointStore, toFreshFindingPass } from "@carlnotes/pipeline/inspections/inspectionCheckpoint"
+import {
+	createMemoryCheckpointStore,
+	toFreshInspectionFindingPass,
+} from "@carlnotes/pipeline/inspections/inspectionCheckpoint"
 import * as snapshotModule from "@carlnotes/pipeline/inspections/inspectionSnapshot"
 import * as inspectionStages from "@carlnotes/pipeline/inspections/inspectionStages"
 import { ApplicationFailure } from "@temporalio/activity"
@@ -38,7 +41,7 @@ const PINNED: inspectionStages.PinnedInspectionRow = {
 test("a finding pass that ended with its architecture read returns its ending and reads and pays for nothing", async () => {
 	// a stored checkpoint whose pass stopped at its Budget, with its architecture read
 	const checkpointStore = createMemoryCheckpointStore()
-	const pass = { ...toFreshFindingPass(10), ending: { status: "stoppedAtBudget" as const, riskPlaces: [] } }
+	const pass = { ...toFreshInspectionFindingPass(10), ending: { status: "stoppedAtBudget" as const, riskPlaces: [] } }
 	const read = { components: [], edges: [], groups: [], riskPlaces: [] }
 	await checkpointStore.write({ pass, architecture: { read, dollars: 0.5, sharedLimitDollars: 2 }, rechecks: null }, 0)
 	spyOn(inspectionStages, "loadPinnedInspection").mockResolvedValue(PINNED)

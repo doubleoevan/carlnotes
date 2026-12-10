@@ -205,9 +205,13 @@ export const NEW_INSPECTION_DIALOG_ELEMENTS: NewInspectionDialogElements = {
 						<SelectValue />
 					</SelectTrigger>
 					<SelectContent>
-						{options.map((option) => (
-							<SelectItem key={option.value} value={option.value} disabled={option.isDisabled}>
-								{option.label}
+						{options.map((inspectionKindOption) => (
+							<SelectItem
+								key={inspectionKindOption.value}
+								value={inspectionKindOption.value}
+								disabled={inspectionKindOption.isDisabled}
+							>
+								{inspectionKindOption.label}
 							</SelectItem>
 						))}
 					</SelectContent>
@@ -215,6 +219,31 @@ export const NEW_INSPECTION_DIALOG_ELEMENTS: NewInspectionDialogElements = {
 				<span>{end}</span>
 			</div>
 		</DialogDescription>
+	),
+	AiModelSelect: ({ label, description, value, options, isDisabled, onChange }) => (
+		<div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+			{/* keep the restriction beside its label when the picker wraps */}
+			<div className="flex items-center gap-2 text-sm">
+				<span className="shrink-0 text-muted-foreground">{label}</span>
+				{description && <span className="text-link">{description}</span>}
+			</div>
+			<Select value={value} disabled={isDisabled} onValueChange={onChange}>
+				<SelectTrigger size="sm" aria-label={label} aria-description={description}>
+					<SelectValue />
+				</SelectTrigger>
+				<SelectContent>
+					{options.map((inspectionModelOption) => (
+						<SelectItem
+							key={inspectionModelOption.value}
+							value={inspectionModelOption.value}
+							disabled={inspectionModelOption.isDisabled}
+						>
+							{inspectionModelOption.label}
+						</SelectItem>
+					))}
+				</SelectContent>
+			</Select>
+		</div>
 	),
 	UrlField,
 	Button: ({ label, onPress, isDisabled, variant }) => (

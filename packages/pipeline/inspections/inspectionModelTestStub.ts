@@ -16,7 +16,7 @@ const STUB_ALIASES: Record<models.InspectionModelRole, string> = {
 	fullRead: "health-inspection-performance-full",
 	incrementalRead: "health-inspection-performance-incremental",
 	inspection: "health-inspection-performance",
-	findingTitles: "health-inspection-finding-titles",
+	inspectionFindingTitles: "health-inspection-finding-titles",
 }
 
 /**
@@ -38,11 +38,15 @@ export function toStubTextTurn(text: string, stopReason = "end_turn"): Partial<m
  * Stubs the inspection model so each request goes to the function, which returns the turn, on the role's alias and at
  * the stubbed prices.
  */
-export function stubInspectModel(create: (request: Record<string, unknown>) => Promise<unknown>): void {
+export function stubInspectModel(
+	create: (request: Record<string, unknown>) => Promise<unknown>,
+	isUsingAnthropicOptions = true,
+): void {
 	const client = { beta: { messages: { create } } } as unknown as models.Anthropic
 	spyOn(models, "inspectModel").mockImplementation((_inspectionKind, _litellmApiKey, role = "inspection") => ({
 		client,
-		model: STUB_ALIASES[role],
+		aiModelAlias: STUB_ALIASES[role],
+		isUsingAnthropicOptions,
 	}))
 	spyOn(models, "readInspectionModelPrices").mockResolvedValue(STUB_PRICES)
 }

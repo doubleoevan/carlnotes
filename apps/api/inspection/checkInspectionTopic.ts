@@ -1,5 +1,10 @@
 // Every preview checks repository access and size. The dialog can estimate before a plan upgrade.
-import { type InspectionKind, isInspectionEnabled } from "@carlnotes/contracts/enums"
+import {
+	DEFAULT_INSPECTION_MODEL,
+	type InspectionKind,
+	type InspectionModel,
+	isInspectionEnabled,
+} from "@carlnotes/contracts/enums"
 import {
 	INSPECTION_SIZE_LIMIT_BYTES,
 	INSPECTION_TREE_LIMIT_BYTES,
@@ -7,7 +12,9 @@ import {
 	type RepositoryModule,
 	toDefaultInspectionEstimateCents,
 } from "@carlnotes/contracts/inspections"
+import type { InspectionPayer } from "@carlnotes/contracts/plans"
 import { type DbHandle, db } from "@carlnotes/db"
+import { loadInspectionPayer } from "@carlnotes/db/inspectionExecution"
 import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
 import {
 	createGitHubRepositoryReader,
@@ -34,6 +41,7 @@ export type InspectionCreateRefused = {
 	status: "refused"
 	refusal: InspectionCreateRefusalKind
 	shortCents?: number
+	isUsingCustomerModel?: boolean
 	modules?: RepositoryModule[]
 	unsupportedWorkspaces?: string[]
 	inspectableBytes?: number
@@ -48,6 +56,7 @@ export type InspectionTopicRequest = {
 	repositoryUrl: string
 	githubGrantId?: string
 	inspectionKind: InspectionKind
+	inspectionModel?: InspectionModel
 	modulePaths?: string[]
 	reader?: RepositoryReader
 }
@@ -55,6 +64,8 @@ export type InspectionTopicRequest = {
 // a request that every refusal passed: the repository, the stored module paths, the measured size, and the estimate
 export type CheckedInspectionTopic = {
 	status: "checked"
+	inspectionModel: InspectionModel
+	inspectionPayer: InspectionPayer
 	commitSha: string
 	githubGrantId?: string
 	repository: RepositoryMetadata
@@ -119,20 +130,33 @@ export async function checkInspectionTopic(
 	if (measured.status !== "measured") {
 		return measured
 	}
-	const estimateCents = toDefaultInspectionEstimateCents(inspectionKind, measured.inspectableBytes)
+
+	// Use one payer lookup for both the estimate and the budget check.
+	const inspectionPayer = await loadInspectionPayer(userId)
+	const inspectionModel = toPlatformInspectionModel(inspectionPayer, request.inspectionModel)
+	const estimateCents = toDefaultInspectionEstimateCents(inspectionKind, measured.inspectableBytes, inspectionModel)
 	const startRefusal =
 		canCreate &&
 		(await checkInspectionStart({
 			ownerId: userId,
+			inspectionPayer,
 			trigger: "creation",
 			inspectionKind,
 			estimateCents,
 			isRepositoryPaused: false,
 		}))
 	if (startRefusal) {
-		return toCreateRefusal(startRefusal)
+		return toCreateRefusal(startRefusal, inspectionPayer)
 	}
-	return { ...measured, status: "checked", githubGrantId, repository, estimateCents }
+	return { ...measured, status: "checked", githubGrantId, repository, estimateCents, inspectionModel, inspectionPayer }
+}
+
+// A customer’s connected model takes precedence over any platform selection.
+function toPlatformInspectionModel(
+	inspectionPayer: InspectionPayer,
+	requestedInspectionModel = DEFAULT_INSPECTION_MODEL,
+): InspectionModel {
+	return inspectionPayer === "customer" ? DEFAULT_INSPECTION_MODEL : requestedInspectionModel
 }
 
 // A failed installation lookup must never fall back to an unauthenticated read.
@@ -298,10 +322,18 @@ async function measurePickedModules({
 /**
  * Maps a creation or conversion start to its refusal. Neither checks for a changed commit or a paused repository.
  */
-function toCreateRefusal({ refusal, shortCents }: InspectionStartRefused): InspectionCreateRefused {
+function toCreateRefusal(
+	{ refusal, shortCents }: InspectionStartRefused,
+	inspectionPayer: InspectionPayer,
+): InspectionCreateRefused {
 	// a refusal a creation's start never asks
 	if (refusal === "unchanged" || refusal === "repositoryPaused") {
 		throw new Error(`the first Inspection's start was refused as ${refusal}`)
 	}
-	return { status: "refused", refusal, ...(shortCents ? { shortCents } : {}) }
+	return {
+		status: "refused",
+		refusal,
+		...(shortCents ? { shortCents } : {}),
+		...(inspectionPayer === "customer" ? { isUsingCustomerModel: true } : {}),
+	}
 }

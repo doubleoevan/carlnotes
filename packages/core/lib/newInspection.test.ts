@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test"
 import type { InspectionPreviewResponse } from "@carlnotes/contracts/inspections"
 import {
+	canChooseInspectionModel,
+	toInspectionModelField,
+	toInspectionModelOptions,
+	withInspectionModel,
+} from "./inspectionModelOptions"
+import {
 	canCreateInspection,
 	DEFAULT_NEW_INSPECTION_SETTINGS,
 	EMPTY_NEW_INSPECTION,
@@ -9,6 +15,7 @@ import {
 	toInspectionEstimateLabel,
 	toInspectionPreviewPayload,
 	toInspectionRefusalLine,
+	toInspectionVisibilityMessage,
 	toModuleLabel,
 	toNewInspectionTopicName,
 	toPickerModules,
@@ -18,6 +25,7 @@ import {
 	withRepositoryUrl,
 	withToggledModule,
 } from "./newInspection"
+import { NEW_INSPECTION_STORY_REQUESTS, NEW_INSPECTION_STORY_STATES } from "./newInspectionStories"
 
 // a repository of two modules, 18.0 MB in all
 const MODULES = [
@@ -33,6 +41,82 @@ const PREVIEW: InspectionPreviewResponse = {
 	estimateCents: 2430,
 }
 const PREVIEWED_STATE = withInspectionPreviewResult(withRepositoryUrl(" https://github.com/acme/shop "), PREVIEW)
+
+test("the AI model reprices a measured selection and sends that price on Start", () => {
+	// the same measured snapshot and title survive each switch
+	const preview = { ...PREVIEW, commitSha: "abc1234" }
+	const initial = withInspectionPreviewResult(PREVIEWED_STATE, preview)
+	const options = toInspectionModelOptions("performance")
+	expect(options.map(({ label }) => label)).toEqual([
+		"Claude Fable 5.2",
+		"Claude Opus 5.5",
+		"GPT-6.2 Astra",
+		"GPT-6.2 Sol",
+	])
+	for (const [index, { value, isDisabled }] of options.entries()) {
+		const state = withInspectionModel(initial, value)
+		const expectedEstimateCents = [22500, 11700, 22500, 6300][index]
+		expect(isDisabled).toBe(false)
+		expect(state.inspectionPreview?.estimateCents).toBe(expectedEstimateCents)
+		expect(
+			toInspectionCreatePayload({ state, settings: DEFAULT_NEW_INSPECTION_SETTINGS, initialTeam: undefined }),
+		).toMatchObject({
+			inspectionModel: value,
+			expectedEstimateCents,
+			expectedCommitSha: "abc1234",
+			expectedInspectionPayer: "platform",
+		})
+	}
+})
+
+test("only Nightshift enables Security and it never sends a live inspection request", async () => {
+	// Switching to Security preserves the previous model for other kinds.
+	const draft = withInspectionModel(NEW_INSPECTION_STORY_STATES.modulesPicked, "openaiStandard")
+	const security = withInspectionKind(draft, "security")
+	const preview = await NEW_INSPECTION_STORY_REQUESTS.readInspectionPreview(security)
+	expect(preview).toMatchObject({ topicName: "Bean Market Security inspection" })
+	expect(NEW_INSPECTION_STORY_REQUESTS.inspectionKindOptions).toContainEqual({
+		value: "security",
+		label: "Security",
+		isDisabled: false,
+	})
+	expect(toInspectionModelField(security)).toMatchObject({
+		value: "anthropicStandard",
+		description: "Security models are restricted.",
+	})
+	expect(toInspectionVisibilityMessage(true, true)).toBe("Security inspections can't be public.")
+	expect(canCreateInspection(security)).toBe(false)
+	expect(() => toInspectionPreviewPayload(security)).toThrow("preview-only")
+
+	// Both restrictions clear when the owner switches back.
+	const performance = withInspectionKind(security, "performance")
+	expect(toInspectionModelField(performance)).toMatchObject({ value: "openaiStandard", description: undefined })
+	expect(toInspectionVisibilityMessage()).toBe("Only public repos can have public inspections.")
+})
+
+test("Security disables the unavailable models without changing their names", () => {
+	// The live picker keeps Security disabled.
+	const options = toInspectionModelOptions("security")
+	expect(options.filter(({ isDisabled }) => !isDisabled).map(({ value }) => value)).toEqual(["anthropicStandard"])
+	expect(INSPECTION_KIND_OPTIONS.find(({ value }) => value === "security")?.isDisabled).toBe(true)
+	expect(options.map((inspectionModelOption) => inspectionModelOption.label)).toEqual(
+		toInspectionModelOptions("performance").map((inspectionModelOption) => inspectionModelOption.label),
+	)
+})
+
+test("only platform owners can switch models after a budget refusal", () => {
+	// A short budget can be the first response to the dialog.
+	const short = { refusal: "short", shortCents: 10 } as const
+	expect(
+		canChooseInspectionModel(
+			withInspectionPreviewResult(EMPTY_NEW_INSPECTION, { ...short, isUsingCustomerModel: true }),
+		),
+	).toBe(false)
+	expect(
+		canChooseInspectionModel(withInspectionPreviewResult(PREVIEWED_STATE, { ...PREVIEW, isUsingCustomerModel: true })),
+	).toBe(false)
+	expect(canChooseInspectionModel(withInspectionPreviewResult(EMPTY_NEW_INSPECTION, short))).toBe(true)
+})
 
 test("a private repository accepts an owner’s title but never publishes the inspection", () => {
 	// The preview can discover a private repository after selection.

@@ -99,7 +99,7 @@ export type VerifiedInspectionFinding = Omit<
 
 // what verification returns: the verified finding, or the reason the report is refused
 export type InspectionFindingVerification =
-	| { status: "verified"; finding: VerifiedInspectionFinding }
+	| { status: "verified"; inspectionFinding: VerifiedInspectionFinding }
 	| { status: "refused"; reason: string }
 
 // the inspection kind, the report as the model sent it, and the snapshot's files as text by path
@@ -156,20 +156,22 @@ export function verifyInspectionFinding({
 	}
 
 	const fingerprint = toInspectionFindingFingerprint({ inspectionKind, filePath, symbolName, findingType })
-	const finding = { ...parsedReport.data, findingType, subject, fixSketch: fixSketch ?? null, fingerprint }
-	return { status: "verified", finding }
+	const inspectionFinding = { ...parsedReport.data, findingType, subject, fixSketch: fixSketch ?? null, fingerprint }
+	return { status: "verified", inspectionFinding }
 }
 
 /**
  * Returns a pass's findings, one for each fingerprint, where a later report replaces the earlier one's fields.
  */
-export function toPassFindings(verifiedFindings: VerifiedInspectionFinding[]): VerifiedInspectionFinding[] {
+export function toUniqueInspectionFindings(
+	verifiedInspectionFindings: VerifiedInspectionFinding[],
+): VerifiedInspectionFinding[] {
 	// a map keeps each fingerprint at its first report's place and takes the last report's fields
-	const findingsByFingerprint = new Map<string, VerifiedInspectionFinding>()
-	for (const finding of verifiedFindings) {
-		findingsByFingerprint.set(finding.fingerprint, finding)
+	const inspectionFindingsByFingerprint = new Map<string, VerifiedInspectionFinding>()
+	for (const inspectionFinding of verifiedInspectionFindings) {
+		inspectionFindingsByFingerprint.set(inspectionFinding.fingerprint, inspectionFinding)
 	}
-	return [...findingsByFingerprint.values()]
+	return [...inspectionFindingsByFingerprint.values()]
 }
 
 // check that a finding type is one of the kind's
@@ -292,7 +294,7 @@ function verifyQuality(
 	})
 	return {
 		status: "verified",
-		finding: {
+		inspectionFinding: {
 			...fields,
 			symbolName,
 			findingType,

@@ -1,19 +1,27 @@
 // Track physical requests below SDK retries. No request, response body, URL or header bag reaches storage.
 import { AsyncLocalStorage } from "node:async_hooks"
 import { createHash, randomUUID } from "node:crypto"
+import { DEFAULT_INSPECTION_MODEL, type InspectionModel } from "@carlnotes/contracts/enums"
 import type {
 	InspectionCallRole,
 	InspectionModelAttempt,
 	InspectionTokenCounts,
 	InspectionToolMeasurement,
 } from "@carlnotes/contracts/inspectionModelCalls"
-import { type InspectionRole, inspectionEffort } from "@carlnotes/contracts/inspectionProviders"
-import { inspectionGrant, pauseInspectionProvider } from "@carlnotes/db/inspectionExecution"
+import {
+	type InspectionProvider,
+	type InspectionRole,
+	inspectionEffort,
+} from "@carlnotes/contracts/inspectionProviders"
+import { inspectionGrant, loadInspectionExecution, pauseInspectionProvider } from "@carlnotes/db/inspectionExecution"
 import { saveInspectionAttempt, saveInspectionTools } from "@carlnotes/db/inspectionModelCalls"
 import { InspectionProviderError, invokeInspectionAdapter } from "@carlnotes/server/inspectionProviderProbe"
 import { configuredModelId, readLiteLLMModelPrices } from "./litellmProxy"
 
-type CallContext = Pick<InspectionModelAttempt, "inspectionId" | "role" | "payer"> & {
+type CallContext = Pick<InspectionModelAttempt, "inspectionId" | "role"> & {
+	inspectionPayer: InspectionModelAttempt["payer"]
+	customerProvider?: InspectionProvider
+	inspectionModel: InspectionModel
 	save: typeof saveInspectionAttempt
 	step?: number
 	subject?: string
@@ -29,8 +37,37 @@ export async function withInspectionCalls<T>(
 	run: () => Promise<T>,
 	save = saveInspectionAttempt,
 ): Promise<T> {
-	const customer = save === saveInspectionAttempt && (await inspectionGrant(inspectionId))
-	return context.run({ inspectionId, role, save, payer: customer ? "customer" : "platform" }, run)
+	// Fixtures supply their own recorder and have no database row.
+	const execution = save === saveInspectionAttempt ? await loadInspectionExecution(inspectionId) : null
+	const inspectionModel = execution?.inspectionModel ?? DEFAULT_INSPECTION_MODEL
+	const customerProvider = execution?.grant?.credential.provider
+	return context.run(
+		{
+			inspectionId,
+			role,
+			save,
+			inspectionModel,
+			customerProvider,
+			inspectionPayer: customerProvider ? "customer" : "platform",
+		},
+		run,
+	)
+}
+
+/** Nested steps and retries use the same model as their activity. */
+export function currentInspectionModel(): InspectionModel {
+	return context.getStore()?.inspectionModel ?? DEFAULT_INSPECTION_MODEL
+}
+
+/** Only Claude routes request explicit caching and compaction. */
+export function isUsingAnthropicInspectionOptions(): boolean {
+	// A customer connection overrides the Topic's platform choice.
+	const customerProvider = context.getStore()?.customerProvider
+	if (customerProvider) {
+		return customerProvider === "anthropic"
+	}
+	const inspectionModel = currentInspectionModel()
+	return inspectionModel === "anthropicPremium" || inspectionModel === "anthropicStandard"
 }
 
 /** A nested step owns its response and tool measurements, even when several steps run in parallel. */
@@ -123,10 +160,10 @@ async function customerRequest(
 	return { body, pendingCents: Math.ceil(100 * (inputCost + limit * rates.outputCostPerToken)) }
 }
 
-export async function inspectionCallPrices(alias: string): Promise<InspectionModelAttempt["rates"]> {
+export async function inspectionCallPrices(aiModelAlias: string): Promise<InspectionModelAttempt["rates"]> {
 	const scope = context.getStore()
-	if (scope?.payer !== "customer") {
-		return readLiteLLMModelPrices(alias)
+	if (scope?.inspectionPayer !== "customer") {
+		return readLiteLLMModelPrices(aiModelAlias)
 	}
 	const grant = await inspectionGrant(scope.inspectionId)
 	if (!grant) {
@@ -137,16 +174,16 @@ export async function inspectionCallPrices(alias: string): Promise<InspectionMod
 
 // The owner ledger already includes customer script usage.
 export function inspectionScriptCharge(dollars: number): number {
-	return context.getStore()?.payer === "customer" ? 0 : dollars
+	return context.getStore()?.inspectionPayer === "customer" ? 0 : dollars
 }
 
 type Dispatch = {
-	alias: string
+	aiModelAlias: string
 	rates: InspectionModelAttempt["rates"]
 	effort: InspectionModelAttempt["effort"]
 	send: Send
 	pendingCents?: number
-	fallbackAlias?: string
+	fallbackAiModelAlias?: string
 }
 async function inspectionDispatch(
 	scope: CallContext,
@@ -155,8 +192,8 @@ async function inspectionDispatch(
 	input: RequestInfo | URL,
 	init?: RequestInit,
 ): Promise<Dispatch> {
-	if (scope.payer === "platform") {
-		return { ...platform, rates: await readLiteLLMModelPrices(platform.alias) }
+	if (scope.inspectionPayer === "platform") {
+		return { ...platform, rates: await readLiteLLMModelPrices(platform.aiModelAlias) }
 	}
 	const grant = await inspectionGrant(scope.inspectionId)
 	if (!grant) {
@@ -165,7 +202,7 @@ async function inspectionDispatch(
 	const { body, pendingCents } = await customerRequest(input, init, grant.rates)
 	const effort = inspectionEffort(modelRole, grant.efforts)
 	return {
-		alias: `customer-${grant.credential.provider}`,
+		aiModelAlias: `customer-${grant.credential.provider}`,
 		rates: grant.rates,
 		effort,
 		pendingCents,
@@ -188,11 +225,11 @@ async function inspectionDispatch(
 
 /** Create one logical call per SDK client. Each retry gets an independent dispatch row. */
 export function inspectionFetch(
-	alias: string,
+	aiModelAlias: string,
 	effort: InspectionModelAttempt["effort"],
 	send: Send,
 	modelRole: InspectionRole,
-	fallbackAlias?: string,
+	fallbackAiModelAlias?: string,
 ): Send {
 	const logicalCallId = randomUUID()
 	let attempt = 0
@@ -202,7 +239,13 @@ export function inspectionFetch(
 			return send(input, init)
 		}
 
-		const dispatch = await inspectionDispatch(scope, modelRole, { alias, effort, send, fallbackAlias }, input, init)
+		const dispatch = await inspectionDispatch(
+			scope,
+			modelRole,
+			{ aiModelAlias, effort, send, fallbackAiModelAlias },
+			input,
+			init,
+		)
 		const row: InspectionModelAttempt = {
 			id: randomUUID(),
 			logicalCallId,
@@ -211,14 +254,14 @@ export function inspectionFetch(
 			role: scope.role,
 			step: scope.step ?? null,
 			subject: scope.subject ?? null,
-			alias: dispatch.alias,
+			alias: dispatch.aiModelAlias,
 			effort: dispatch.effort,
-			payer: scope.payer,
+			payer: scope.inspectionPayer,
 			startedAt: Date.now(),
 			durationMs: null,
 			status: "pending",
 			receipt: null,
-			requestedLifetime: scope.role === "finder" ? "5m" : null,
+			requestedLifetime: scope.role === "finder" && isUsingAnthropicInspectionOptions() ? "5m" : null,
 			effectiveLifetime: null,
 			rates: dispatch.rates,
 			tokens: null,
@@ -228,7 +271,7 @@ export function inspectionFetch(
 		await scope.save({ ...row }, dispatch.pendingCents)
 		try {
 			const response = await dispatch.send(input, init)
-			await applyInspectionReceipt(row, response, dispatch.fallbackAlias)
+			await applyInspectionReceipt(row, response, dispatch.fallbackAiModelAlias)
 			if (response.ok) {
 				scope.completed = row
 			}
@@ -270,7 +313,7 @@ function toInspectionModelId(value: unknown): string | undefined {
 export async function applyInspectionReceipt(
 	row: InspectionModelAttempt,
 	response: Response,
-	fallbackAlias?: string,
+	fallbackAiModelAlias?: string,
 ): Promise<void> {
 	const body = (await response
 		.clone()
@@ -280,9 +323,9 @@ export async function applyInspectionReceipt(
 	if (typeof receipt === "string") {
 		row.receipt = createHash("sha256").update(receipt).digest("hex")
 	}
-	if (fallbackAlias && response.headers.get("x-litellm-model-group") === fallbackAlias) {
-		row.alias = fallbackAlias
-		row.rates = await readLiteLLMModelPrices(fallbackAlias)
+	if (fallbackAiModelAlias && response.headers.get("x-litellm-model-group") === fallbackAiModelAlias) {
+		row.alias = fallbackAiModelAlias
+		row.rates = await readLiteLLMModelPrices(fallbackAiModelAlias)
 	}
 
 	// Resolve the served route after fallback, preferring the provider's returned model.

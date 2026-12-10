@@ -9,7 +9,7 @@ export function verifyPackageChanges(
 	orderedPackageChanges: InspectionPackageChange[],
 	dependencies: PackageDependency[],
 	snapshotFiles: InspectionFinderOptions["snapshotFiles"],
-): { findings: VerifiedInspectionFinding[]; fixGuidanceByPackageChangeActionId: Record<string, string> } {
+): { inspectionFindings: VerifiedInspectionFinding[]; fixGuidanceByPackageChangeActionId: Record<string, string> } {
 	// Group only dependencies that can supply the same installed release.
 	const dependenciesByPackageVersion = Map.groupBy(dependencies, toPackageVersionKey)
 	// The first action in impact order represents the issue. All actions retain their own verified fix.
@@ -17,7 +17,7 @@ export function verifyPackageChanges(
 	const fixGuidanceByPackageChangeActionId: Record<string, string> = {}
 	for (const row of orderedPackageChanges) {
 		// An installed release can be deprecated even when no application code imports it (for example, a linter).
-		const isManifestFinding =
+		const isManifestInspectionFinding =
 			!row.targetPackageVersion &&
 			(row.packageChangeKinds.includes("Deprecations") ||
 				(!!row.replacementPackageName && !row.packageCallSites.length))
@@ -25,14 +25,14 @@ export function verifyPackageChanges(
 		const dependency = dependenciesByPackageVersion
 			.get(toPackageVersionKey(row))
 			?.find((candidate) =>
-				isManifestFinding
+				isManifestInspectionFinding
 					? row.declaringWorkspacePaths.includes(candidate.workspace)
 					: packageCallSite && candidate.packageCallSites.includes(packageCallSite),
 			)
 		if (!dependency) {
 			continue
 		}
-		const report = isManifestFinding
+		const report = isManifestInspectionFinding
 			? toPackageDeclarationReport(row, dependency, snapshotFiles)
 			: toPackageChangeReport(row, dependency)
 		const verifyInspectionFindingResult = verifyInspectionFinding({ inspectionKind: "upgrades", report, snapshotFiles })
@@ -40,14 +40,14 @@ export function verifyPackageChanges(
 			continue
 		}
 		// Two adoptions at the same symbol share status and history, even when the release text changes.
-		const inspectionFinding = verifyInspectionFindingResult.finding
+		const inspectionFinding = verifyInspectionFindingResult.inspectionFinding
 		const { fingerprint } = inspectionFinding
 		if (!inspectionFindingsByFingerprint.has(fingerprint)) {
 			inspectionFindingsByFingerprint.set(fingerprint, inspectionFinding)
 		}
 		// A declaration has one review per package in the manifest. Its stored fix is already specific to that review.
 		row.inspectionFindingFingerprint = fingerprint
-		if (isManifestFinding) {
+		if (isManifestInspectionFinding) {
 			continue
 		}
 		// Keep the workspace checks in the encrypted inspection, outside the public package list.
@@ -65,7 +65,7 @@ export function verifyPackageChanges(
 			.digest("hex")
 		fixGuidanceByPackageChangeActionId[row.packageChangeActionId] = inspectionFinding.fix
 	}
-	return { findings: [...inspectionFindingsByFingerprint.values()], fixGuidanceByPackageChangeActionId }
+	return { inspectionFindings: [...inspectionFindingsByFingerprint.values()], fixGuidanceByPackageChangeActionId }
 }
 
 // A package can also appear under overrides or resolutions. Only direct declarations count.

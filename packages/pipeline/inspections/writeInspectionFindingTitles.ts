@@ -24,10 +24,10 @@ const MAX_SHORTER_TITLE_WORDS = 5
 const QUOTE_PATTERN = /["`“”]/
 
 // the call's output. code checks each title's words, length, and id, which structured outputs do not enforce
-const findingTitlesOutput = z.strictObject({
+const inspectionFindingTitlesOutput = z.strictObject({
 	titles: z.array(z.strictObject({ id: z.string(), title: z.string(), shorterTitle: z.string() })),
 })
-type InspectionFindingTitlesOutput = z.infer<typeof findingTitlesOutput>
+type InspectionFindingTitlesOutput = z.infer<typeof inspectionFindingTitlesOutput>
 
 // one untitled finding as the call reads it and the checks compare its title with
 export type UntitledInspectionFinding = Pick<
@@ -52,27 +52,30 @@ export async function writeInspectionFindingTitles({
 	inspectionKind: InspectionKind
 }): Promise<InspectionFindingTitlesResult> {
 	// the untitled findings, oldest first, or no call
-	const untitledFindings = await loadUntitledFindings(topicId, isBackfill)
-	if (!untitledFindings.length) {
+	const untitledInspectionFindings = await loadUntitledInspectionFindings(topicId, isBackfill)
+	if (!untitledInspectionFindings.length) {
 		return { titledCount: 0, untitledCount: 0, dollars: 0 }
 	}
 
 	// the call over their types and mechanisms
-	const { prompt } = await buildInspectionFindingTitlesPrompt({ inspectionKind, findings: untitledFindings })
+	const { prompt } = await buildInspectionFindingTitlesPrompt({
+		inspectionKind,
+		inspectionFindings: untitledInspectionFindings,
+	})
 	const call = await sendSchemaLockedInspectionCall({
 		inspectionKind,
-		role: "findingTitles",
+		role: "inspectionFindingTitles",
 		prompt,
-		outputSchema: findingTitlesOutput,
+		outputSchema: inspectionFindingTitlesOutput,
 	})
-	const untitledCount = untitledFindings.length
+	const untitledCount = untitledInspectionFindings.length
 	if (!call.output) {
 		return { titledCount: 0, untitledCount, dollars: call.dollars }
 	}
 
 	// the titles that pass their checks, and no visitor's copy of the Topic's page shows the findings untitled
-	const titles = toInspectionFindingTitles(call.output, untitledFindings)
-	const titledCount = await saveFindingTitles(topicId, titles)
+	const titles = toInspectionFindingTitles(call.output, untitledInspectionFindings)
+	const titledCount = await saveInspectionFindingTitles(topicId, titles)
 	if (titledCount) {
 		await clearVisitorPagesOfTopic(topicId)
 	}
@@ -86,21 +89,23 @@ export async function writeInspectionFindingTitles({
  */
 export function toInspectionFindingTitles(
 	output: InspectionFindingTitlesOutput,
-	findings: UntitledInspectionFinding[],
+	inspectionFindings: UntitledInspectionFinding[],
 ): Map<string, string> {
-	const findingById = new Map(findings.map((finding) => [finding.id, finding]))
+	const inspectionFindingById = new Map(
+		inspectionFindings.map((inspectionFinding) => [inspectionFinding.id, inspectionFinding]),
+	)
 	const titles = new Map<string, string>()
 	for (const { id, title, shorterTitle } of output.titles) {
 		// a title of a finding the call was not given, or of one already titled, is left out
-		const finding = findingById.get(id)
-		if (!finding || titles.has(id)) {
+		const inspectionFinding = inspectionFindingById.get(id)
+		if (!inspectionFinding || titles.has(id)) {
 			continue
 		}
 
 		// the first of the two titles that passes its checks, as one line with no trailing period
 		const usableTitle = [title, shorterTitle]
 			.map((proposedTitle) => toOneLineText(proposedTitle).replace(/\.+$/, "").trim())
-			.find((proposedTitle) => isUsableTitle(proposedTitle, finding.filePath))
+			.find((proposedTitle) => isUsableTitle(proposedTitle, inspectionFinding.filePath))
 		if (usableTitle) {
 			titles.set(id, usableTitle)
 		}
@@ -115,17 +120,19 @@ export function toInspectionFindingTitles(
  */
 export async function buildInspectionFindingTitlesPrompt({
 	inspectionKind,
-	findings,
+	inspectionFindings,
 }: {
 	inspectionKind: InspectionKind
-	findings: UntitledInspectionFinding[]
+	inspectionFindings: UntitledInspectionFinding[]
 }): Promise<BuiltPrompt> {
 	// one line for each finding, then the template with the findings fenced
-	const findingLines = findings.map(({ id, findingType, mechanism }) => `- ${id}, ${findingType}: ${mechanism}`)
+	const inspectionFindingLines = inspectionFindings.map(
+		({ id, findingType, mechanism }) => `- ${id}, ${findingType}: ${mechanism}`,
+	)
 	const { template, name, registryPrompt } = await fetchPromptTemplate("inspection-finding-titles")
 	const prompt = writePrompt(
 		template,
-		{ findings: findingLines.join("\n") },
+		{ findings: inspectionFindingLines.join("\n") },
 		{
 			inspectionKindName: INSPECTION_KIND_NAMES[inspectionKind],
 			titleMaxWords: String(MAX_TITLE_WORDS),
@@ -151,7 +158,7 @@ function isUsableTitle(title: string, filePath: string): boolean {
 }
 
 // a Topic's untitled findings, oldest first, up to one call's batch
-function loadUntitledFindings(topicId: string, isBackfill: boolean): Promise<UntitledInspectionFinding[]> {
+function loadUntitledInspectionFindings(topicId: string, isBackfill: boolean): Promise<UntitledInspectionFinding[]> {
 	return db
 		.select({
 			id: inspectionFindings.id,
@@ -182,7 +189,7 @@ function loadUntitledFindings(topicId: string, isBackfill: boolean): Promise<Unt
 }
 
 // Save the batch in one update. A finding titled by another writer keeps its title.
-async function saveFindingTitles(topicId: string, titles: Map<string, string>): Promise<number> {
+async function saveInspectionFindingTitles(topicId: string, titles: Map<string, string>): Promise<number> {
 	if (!titles.size) {
 		return 0
 	}

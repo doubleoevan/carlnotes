@@ -5,11 +5,12 @@ import {
 	type InspectionTrigger,
 	toInspectionStartCents,
 } from "@carlnotes/contracts/inspections"
+import type { InspectionPayer } from "@carlnotes/contracts/plans"
 import { type DbHandle, db } from "@carlnotes/db"
 import { hasInspectionPlan, loadMonthlyBudgetCutoffStatus } from "@carlnotes/db/authorization"
 import { loadSpendControlSettings } from "@carlnotes/db/dailySpendCutoffs"
 import { loadInspectionEstimateCents } from "@carlnotes/db/inspectionEstimates"
-import { inspectionBillingPin, inspectionPayer } from "@carlnotes/db/inspectionExecution"
+import { loadInspectionBillingPin, loadInspectionPayer } from "@carlnotes/db/inspectionExecution"
 import { authorizedRepositoryColumns, pinnedModulePaths, protectedModules } from "@carlnotes/db/inspectionMetadata"
 import { inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
 import { loadUnreservedBudgetCents } from "@carlnotes/models/spendReservations"
@@ -42,6 +43,7 @@ export type InspectionStartResult =
 // what the refusals read of a start: the billed owner, the trigger, the kind and its estimate, the Inspection Repository's
 // pause, and, for a manual start, whether the default branch and the module paths are the last succeeded Inspection's
 export type InspectionStartCheck = {
+	inspectionPayer?: InspectionPayer
 	repositoryId?: number
 	ownerId: string
 	trigger: InspectionTrigger
@@ -141,7 +143,8 @@ export async function startInspection({
 			current.pausedAt !== null ||
 			current.ownerId !== inspectionRepository.ownerId ||
 			(quote &&
-				(!matchesReadQuote(current, quote, startedByUserId) || !(await matchesPayer(current, quote, transaction))))
+				(!matchesReadQuote(current, quote, startedByUserId) ||
+					!(await matchesInspectionPayer(current, quote, transaction))))
 		) {
 			return null
 		}
@@ -189,6 +192,7 @@ export async function startInspection({
  * the estimate.
  */
 export async function checkInspectionStart({
+	inspectionPayer,
 	repositoryId,
 	ownerId,
 	trigger,
@@ -231,7 +235,7 @@ export async function checkInspectionStart({
 
 	// the start gate, the estimate or the least that leaves the finding pass the minimum estimate
 	const startCents =
-		(await inspectionPayer(ownerId)) === "customer"
+		(inspectionPayer ?? (await loadInspectionPayer(ownerId))) === "customer"
 			? INSPECTION_RECORDING_RESERVATION_CENTS
 			: toInspectionStartCents(inspectionKind, estimateCents)
 	const unreservedCents = await loadUnreservedBudgetCents(ownerId)
@@ -247,13 +251,15 @@ export async function checkInspectionStart({
 export async function insertRunningInspection(
 	runningInspectionRow: RunningInspectionRow,
 	handle: DbHandle = db,
+	inspectionBillingPin?: Awaited<ReturnType<typeof loadInspectionBillingPin>>,
 ): Promise<{ inspectionId: string; isAlreadyUnderWay: boolean }> {
 	// the insert, which the partial unique index on a Topic's running row turns into nothing if one is under way
 	const [insertedRow] = await handle
 		.insert(inspections)
 		.values({
 			...runningInspectionRow,
-			...(await inspectionBillingPin(runningInspectionRow.ownerId, handle, runningInspectionRow.inspectionKind)),
+			...(inspectionBillingPin ??
+				(await loadInspectionBillingPin(runningInspectionRow.ownerId, handle, runningInspectionRow.inspectionKind))),
 			...protectedModules(runningInspectionRow.modulePaths, runningInspectionRow.repositoryVisibility),
 			githubOwner:
 				runningInspectionRow.repositoryVisibility === "public" ? runningInspectionRow.githubOwner : "selected",
@@ -270,7 +276,7 @@ export async function insertRunningInspection(
 	if (underWayInspectionId) {
 		return { inspectionId: underWayInspectionId, isAlreadyUnderWay: true }
 	}
-	return insertRunningInspection(runningInspectionRow, handle)
+	return insertRunningInspection(runningInspectionRow, handle, inspectionBillingPin)
 }
 
 /**
@@ -367,6 +373,10 @@ function quotedFields(quote?: InspectionReadQuote): Partial<RunningInspectionRow
 	}
 }
 
-async function matchesPayer(row: { ownerId: string }, quote: InspectionReadQuote, handle: DbHandle): Promise<boolean> {
-	return (await inspectionPayer(row.ownerId, handle)) === quote.payer
+async function matchesInspectionPayer(
+	row: { ownerId: string },
+	quote: InspectionReadQuote,
+	handle: DbHandle,
+): Promise<boolean> {
+	return (await loadInspectionPayer(row.ownerId, handle)) === quote.payer
 }

@@ -61,20 +61,20 @@ async function verifyBaselinePublication(topicId: string, ownerId: string): Prom
 		})
 		const pinned = await loadPinnedInspection(id)
 		const map = buildInspectionMap(new Map([[path, "const value = 42"]]))
-		const alias = "test-identity"
+		const aiModelAlias = "test-identity"
 		const selection = "all"
 		const decision = decideInspectionRead({
 			current: map,
 			first: true,
 			selection,
-			alias,
+			alias: aiModelAlias,
 			isAncestor: false,
 			rules: "snapshot-v1/notes-v1",
 			now: new Date(),
 		})
 		await stageInspectionEvidence(
 			pinned,
-			{ payer: "platform", decision, alias, map, selection, commitCount: null },
+			{ inspectionPayer: "platform", decision, aiModelAlias, map, selection, commitCount: null },
 			EMPTY_ARCHITECTURE,
 		)
 		return pinned

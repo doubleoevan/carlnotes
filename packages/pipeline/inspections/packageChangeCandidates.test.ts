@@ -5,7 +5,7 @@ import {
 	selectInspectionPackageChanges,
 	toStoredPackageChanges,
 } from "@carlnotes/contracts/inspectionPackageChanges"
-import { toFreshFindingPass } from "./inspectionCheckpoint"
+import { toFreshInspectionFindingPass } from "./inspectionCheckpoint"
 import { toInspectionFindingFingerprint } from "./inspectionFindingFingerprint"
 import { stubInspectModel, toStubTextTurn } from "./inspectionModelTestStub"
 import { packageChangeCandidates } from "./packageChangeCandidates"
@@ -64,7 +64,7 @@ test("the tenth distinct call site changes adoption into a migration and a major
 				snapshotFiles,
 				modulePaths: null,
 				context: { releases: [], pages: [], costDollars: 0 },
-				pass: toFreshFindingPass(10),
+				pass: toFreshInspectionFindingPass(10),
 				savePass: async () => {},
 				packageChangeRead: {
 					isPrivate: false,
@@ -262,17 +262,17 @@ test("a deprecated direct dependency without imports gets a review at the declar
 		packageMetadataByVersion: { "1.0.0": { deprecated: "No longer maintained" } },
 		changes: [],
 	})
-	const { findings } = verifyPackageChanges(rows, dependencies, manifest)
-	expect(findings).toHaveLength(1)
-	expect(findings[0]).toMatchObject({
+	const { inspectionFindings } = verifyPackageChanges(rows, dependencies, manifest)
+	expect(inspectionFindings).toHaveLength(1)
+	expect(inspectionFindings[0]).toMatchObject({
 		filePath: "package.json",
 		symbolName: "pages",
 		focusLine: 3,
 		findingType: "reviewPackageChange",
 		fixEffort: "medium",
 	})
-	expect(findings[0]?.fix).toContain("leave the dependency unchanged")
-	expect(rows[0]?.inspectionFindingFingerprint).toBe(findings[0]?.fingerprint)
+	expect(inspectionFindings[0]?.fix).toContain("leave the dependency unchanged")
+	expect(rows[0]?.inspectionFindingFingerprint).toBe(inspectionFindings[0]?.fingerprint)
 	expect(rows[0]?.packageCallSites).toEqual([])
-	expect(verifyPackageChanges(rows, dependencies, new Map()).findings).toEqual([])
+	expect(verifyPackageChanges(rows, dependencies, new Map()).inspectionFindings).toEqual([])
 })

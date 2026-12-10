@@ -77,7 +77,14 @@ async function calculateInspectionReadOptions(
 	if (!row || row.pausedAt || (ownerFull && row.ownerId !== userId)) {
 		return null
 	}
-	const { inspectionKind, githubRepositoryId, modulePaths, ownerId, inspectedCommitSha: baseline } = row
+	const {
+		inspectionKind,
+		inspectionModel,
+		githubRepositoryId,
+		modulePaths,
+		ownerId,
+		inspectedCommitSha: baseline,
+	} = row
 	const reader = await inspectionRepositoryReader(topicId)
 	const repository = await reader.readRepositoryById(githubRepositoryId)
 	if (
@@ -111,7 +118,8 @@ async function calculateInspectionReadOptions(
 	const offerFullInspection = includeFullInspection && !ownerFull && userId === ownerId
 	const fullEstimate =
 		inspectionKind === "upgrades" || mode === "full" || ownerFull || offerFullInspection
-			? ((await loadInspectionEstimateCents(topicId)) ?? toDefaultInspectionEstimateCents(inspectionKind, totalBytes))
+			? ((await loadInspectionEstimateCents(topicId)) ??
+				toDefaultInspectionEstimateCents(inspectionKind, totalBytes, inspectionModel))
 			: null
 	const included = new Set(paths)
 	const bytes = plan.map.files.reduce((sum, file) => sum + (included.has(file.path) ? file.bytes : 0), 0)
@@ -122,11 +130,11 @@ async function calculateInspectionReadOptions(
 		const estimateCents =
 			(inspectionKind === "upgrades" || readMode === "full") && fullEstimate !== null
 				? fullEstimate
-				: toDefaultInspectionEstimateCents(inspectionKind, bytes)
+				: toDefaultInspectionEstimateCents(inspectionKind, bytes, inspectionModel)
 		const minimum = toInspectionStartCents(inspectionKind, estimateCents)
-		const platformHoldCents = plan.payer === "customer" ? INSPECTION_RECORDING_RESERVATION_CENTS : minimum
+		const platformHoldCents = plan.inspectionPayer === "customer" ? INSPECTION_RECORDING_RESERVATION_CENTS : minimum
 		return {
-			payer: plan.payer,
+			payer: plan.inspectionPayer,
 			platformHoldCents,
 			customerHoldCents: minimum - platformHoldCents,
 			topicId,
@@ -139,7 +147,7 @@ async function calculateInspectionReadOptions(
 			changedBytes,
 			totalBytes,
 			selection: plan.selection,
-			alias: plan.alias,
+			alias: plan.aiModelAlias,
 			baseline,
 		}
 	}

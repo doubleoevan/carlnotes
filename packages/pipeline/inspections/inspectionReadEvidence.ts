@@ -2,7 +2,7 @@ import { createHash } from "node:crypto"
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { evaluationVersion } from "@carlnotes/contracts/inspectionProviders"
 import { db } from "@carlnotes/db"
-import { customerInspectionGrant, inspectionPayer } from "@carlnotes/db/inspectionExecution"
+import { customerInspectionGrant, loadInspectionPayer } from "@carlnotes/db/inspectionExecution"
 import { inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
 import { readInspectionAliasIdentity } from "@carlnotes/models/models"
 import { providerContext } from "@carlnotes/server/inspectionInventory"
@@ -39,7 +39,7 @@ type ModuleNote = {
 	citations: number[]
 }
 type PlanInput = {
-	payer?: "platform" | "customer"
+	inspectionPayer?: "platform" | "customer"
 	topicId: string
 	inspectionKind: InspectionKind
 	commitSha: string
@@ -52,10 +52,10 @@ type PlanInput = {
 type EvidencePlan = {
 	rules?: string
 	rejectedPaths?: ReadonlySet<string>
-	payer: "platform" | "customer"
+	inspectionPayer: "platform" | "customer"
 	decision: ReturnType<typeof decideInspectionRead>
 	prior?: ReadEvidence
-	alias: string
+	aiModelAlias: string
 	map: InspectionRepositoryMap
 	selection: string
 	commitCount: number | null
@@ -86,6 +86,7 @@ export async function planInspectionRead(input: PlanInput): Promise<EvidencePlan
 			ownerId: inspectionRepositories.ownerId,
 			baseline: inspectionRepositories.readBaseline,
 			last: inspectionRepositories.inspectedCommitSha,
+			inspectionModel: inspectionRepositories.inspectionModel,
 		})
 		.from(inspectionRepositories)
 		.where(eq(inspectionRepositories.topicId, topicId))
@@ -96,7 +97,7 @@ export async function planInspectionRead(input: PlanInput): Promise<EvidencePlan
 	if (!row) {
 		throw new Error("Missing repository")
 	}
-	const payer = input.payer ?? (await inspectionPayer(row.ownerId))
+	const inspectionPayer = input.inspectionPayer ?? (await loadInspectionPayer(row.ownerId))
 	const rules =
 		inspectionKind === "quality"
 			? createHash("sha256")
@@ -108,10 +109,10 @@ export async function planInspectionRead(input: PlanInput): Promise<EvidencePlan
 					)
 					.digest("hex")
 			: RULES
-	const alias =
-		payer === "customer"
+	const aiModelAlias =
+		inspectionPayer === "customer"
 			? await customerModelIdentity(row.ownerId, inspectionKind)
-			: await readInspectionAliasIdentity(inspectionKind)
+			: await readInspectionAliasIdentity(inspectionKind, row.inspectionModel)
 	const comparison =
 		prior && reader.compareCommits
 			? await reader.compareCommits(repository, prior.commitSha, commitSha).catch(() => null)
@@ -122,7 +123,7 @@ export async function planInspectionRead(input: PlanInput): Promise<EvidencePlan
 		first: !row?.last,
 		ownerFull,
 		selection,
-		alias,
+		alias: aiModelAlias,
 		rules,
 		isAncestor: comparison?.isAncestor === true,
 		now: new Date(),
@@ -137,7 +138,16 @@ export async function planInspectionRead(input: PlanInput): Promise<EvidencePlan
 			decision.paths = [...snapshotFiles.keys()]
 		}
 	}
-	return { rules, decision, prior, alias, payer, map, selection, commitCount: comparison?.commitCount ?? null }
+	return {
+		rules,
+		decision,
+		prior,
+		aiModelAlias,
+		inspectionPayer,
+		map,
+		selection,
+		commitCount: comparison?.commitCount ?? null,
+	}
 }
 
 /** Compute changed areas from both pinned trees. Never narrate the wider follow-up search as a change. */
@@ -272,13 +282,13 @@ export async function stageInspectionEvidence(
 	plan: EvidencePlan,
 	architecture: InspectionArchitecture,
 ): Promise<void> {
-	const { map, selection, alias, prior, decision, commitCount, rules = RULES } = plan
+	const { map, selection, aiModelAlias, prior, decision, commitCount, rules = RULES } = plan
 	const lastFullAt = decision.mode === "incremental" && prior ? prior.lastFullAt : pinned.startedAt.toISOString()
 	const evidence: ReadEvidence = {
 		commitSha: pinned.commitSha,
 		selection,
 		map,
-		alias,
+		alias: aiModelAlias,
 		rules,
 		lastFullAt,
 		architecture,
@@ -290,7 +300,7 @@ export async function stageInspectionEvidence(
 		.set({
 			readMode: decision.mode,
 			baseCommitSha: decision.mode === "incremental" ? prior?.commitSha : null,
-			readAlias: alias,
+			readAlias: aiModelAlias,
 			readReasons: decision.reasons,
 			readEvidence: evidence,
 		})

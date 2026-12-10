@@ -506,6 +506,8 @@ The report shows the score, coverage and any repository recheck. A report link n
 `NewInspectionTopicFields` sets up a new Topic.
 `hooks/useCombobox.ts` handles search and selection for both apps. Choosing a repository closes the list, while
 multi-select fields keep it open. The dialog then shows the schedule, visibility, workspaces, Cancel and Start inspection.
+`lib/inspectionModelOptions.ts` lists the AI model choices and updates the estimate when the selection changes.
+Only Nightshift enables the Security preview. It excludes public visibility, selects Opus and disables Start inspection.
 `lib/newInspection.ts` holds the copy and rules. `lib/newInspectionStories.ts` supplies the stories.
 `components/InspectionWorkspacesSection` is the workspaces table, whose rows read the module `.` as "Everything else"
 through `toModuleLabel`, with the estimate or "Whole repository" under it and the running total against the size limit

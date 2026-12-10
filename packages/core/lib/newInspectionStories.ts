@@ -2,7 +2,6 @@
 // preview, a repository over the limit with its workspaces table, a pick, each refusal the dialog must show in place, and
 // requests that answer at once, and the Inspect button's start and stop
 import {
-	type InspectionPreviewPayload,
 	type InspectionPreviewResponse,
 	type RepositoryModule,
 	toDefaultInspectionEstimateCents,
@@ -10,8 +9,10 @@ import {
 import { toInspectionTopicName } from "@carlnotes/contracts/topics"
 import type { InspectionStartRequests } from "../components/InspectionStartButton"
 import type { NewInspectionRequests } from "../components/NewInspectionDialog"
+import { SECURITY_INSPECTION_MODEL } from "./inspectionModelOptions"
 import {
 	EMPTY_NEW_INSPECTION,
+	INSPECTION_KIND_OPTIONS,
 	type NewInspectionState,
 	withInspectionPreviewResult,
 	withToggledModule,
@@ -35,19 +36,26 @@ const TYPED_STATE: NewInspectionState = {
 // Keep the selected inspection type when the owner changes workspaces.
 function toStoryInspectionPreview(
 	modulePaths: string[],
-	{ inspectionKind }: Pick<InspectionPreviewPayload, "inspectionKind"> = {
-		inspectionKind: "performance",
-	},
+	{
+		inspectionKind = "performance",
+		inspectionModel,
+	}: Pick<NewInspectionState, "inspectionKind" | "inspectionModel"> = {},
 ): InspectionPreviewResponse {
 	const pickedModules = STORY_MODULES.filter((module) => modulePaths.includes(module.path))
 	const inspectableBytes = pickedModules.reduce((sum, module) => sum + module.inspectableBytes, 0)
-	const estimateCents = toDefaultInspectionEstimateCents(inspectionKind, inspectableBytes)
+	// Security has no live pricing. Give the fictional repository a sample Opus estimate.
+	const isSecurityInspection = inspectionKind === "security"
+	const estimateCents = isSecurityInspection
+		? toDefaultInspectionEstimateCents("performance", inspectableBytes, SECURITY_INSPECTION_MODEL)
+		: toDefaultInspectionEstimateCents(inspectionKind, inspectableBytes, inspectionModel)
 	return {
 		githubOwner: "roastery-labs",
 		githubName: "bean-market",
 		frequency: "monthly",
 		canScheduleWeekly: inspectionKind === "upgrades",
-		topicName: toInspectionTopicName({ githubName: "bean-market" }, inspectionKind),
+		topicName: isSecurityInspection
+			? "Bean Market Security inspection"
+			: toInspectionTopicName({ githubName: "bean-market" }, inspectionKind),
 		modules: STORY_MODULES,
 		inspectableBytes,
 		estimateCents,
@@ -78,6 +86,10 @@ export const NEW_INSPECTION_STORY_STATES = {
 		isPrivateRepository: true,
 	}),
 	modulesPicked: withInspectionPreviewResult(PICKED_STATE, toStoryInspectionPreview(PICKED_STATE.modulePaths)),
+	security: withInspectionPreviewResult(
+		{ ...PICKED_STATE, inspectionKind: "security" },
+		toStoryInspectionPreview(PICKED_STATE.modulePaths, { inspectionKind: "security" }),
+	),
 	paused: withInspectionPreviewResult(TYPED_STATE, { refusal: "paused" }),
 	overRepositoryLimit: withInspectionPreviewResult(TYPED_STATE, { refusal: "overRepositoryLimit" }),
 	short: withInspectionPreviewResult(TYPED_STATE, { refusal: "short", shortCents: 1250 }),
@@ -93,10 +105,15 @@ export const NEW_INSPECTION_STORY_TEAM = { teamId: "team-roasters", name: "Roast
  * picked, and a created Topic. Nothing reaches the api.
  */
 export const NEW_INSPECTION_STORY_REQUESTS: NewInspectionRequests = {
+	inspectionKindOptions: INSPECTION_KIND_OPTIONS.map((inspectionKindOption) =>
+		inspectionKindOption.value === "security"
+			? { ...inspectionKindOption, label: "Security", isDisabled: false }
+			: inspectionKindOption,
+	),
 	readInstalledRepositories: async () => [],
-	sendInspectionPreview: async (request) =>
-		request.modulePaths?.length
-			? toStoryInspectionPreview(request.modulePaths, request)
+	readInspectionPreview: async (state) =>
+		state.modulePaths.length
+			? toStoryInspectionPreview(state.modulePaths, state)
 			: { refusal: "overSizeLimit", modules: STORY_MODULES, inspectableBytes: 52_000_000 },
 	sendInspectionCreate: async () => ({ topicId: "topic-bean-market", inspectionId: "inspection-bean-market" }),
 }

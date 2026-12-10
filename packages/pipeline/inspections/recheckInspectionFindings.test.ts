@@ -8,7 +8,7 @@ import {
 	createMemoryCheckpointStore,
 	type InspectionCheckpointStore,
 	type InspectionRechecks,
-	toFreshFindingPass,
+	toFreshInspectionFindingPass,
 } from "./inspectionCheckpoint"
 import { guidanceEvidence, prepareInspectionGuidance } from "./inspectionGuidance"
 import { stubInspectModel, toStubTextTurn } from "./inspectionModelTestStub"
@@ -49,7 +49,10 @@ afterEach(() => {
 })
 
 // a stored finding in a file, with a symbol and a status
-function toStoredFinding(id: string, fields: Partial<RecheckableInspectionFinding> = {}): RecheckableInspectionFinding {
+function toStoredInspectionFinding(
+	id: string,
+	fields: Partial<RecheckableInspectionFinding> = {},
+): RecheckableInspectionFinding {
 	return {
 		id,
 		fingerprint: `fingerprint-${id}`,
@@ -72,7 +75,7 @@ async function toCheckpointStore(
 	rechecks: InspectionRechecks | null = null,
 ): Promise<InspectionCheckpointStore> {
 	const checkpointStore = createMemoryCheckpointStore()
-	const pass = { ...toFreshFindingPass(100), ending: { status: "finished" as const, riskPlaces: [] } }
+	const pass = { ...toFreshInspectionFindingPass(100), ending: { status: "finished" as const, riskPlaces: [] } }
 	const architecture = {
 		read: { components: [], edges: [], groups: [], riskPlaces: [] },
 		dollars: 0,
@@ -99,14 +102,14 @@ function recheckStoredInspectionFindings(
 
 test("at the spending limit a recheck reuses saved guidance but never starts a paid refresh", async () => {
 	// The previous accuracy pass spent the entire allowance.
-	const finding = toStoredFinding("retained", { fixGuidance: "Add a page limit" })
-	const evidenceDigest = guidanceEvidence(SNAPSHOT_FILES, finding).digest
+	const inspectionFinding = toStoredInspectionFinding("retained", { fixGuidance: "Add a page limit" })
+	const evidenceDigest = guidanceEvidence(SNAPSHOT_FILES, inspectionFinding).digest
 	const options = {
 		reservedCents: 53000,
 		inspectionKind: "performance" as const,
 		snapshotFiles: SNAPSHOT_FILES,
 		treeEntries: TREE_ENTRIES,
-		storedFindings: [{ ...finding, evidenceDigest }],
+		storedFindings: [{ ...inspectionFinding, evidenceDigest }],
 	}
 	const atLimit = (): Promise<InspectionCheckpointStore> =>
 		toCheckpointStore(10, {
@@ -119,7 +122,7 @@ test("at the spending limit a recheck reuses saved guidance but never starts a p
 	const checkpointStore = await atLimit()
 	await prepareInspectionGuidance({ ...options, checkpointStore })
 	const saved = await checkpointStore.read()
-	expect(saved?.rechecks?.results.retained?.fixGuidance).toBe(finding.fixGuidance)
+	expect(saved?.rechecks?.results.retained?.fixGuidance).toBe(inspectionFinding.fixGuidance)
 	expect(saved?.guidanceDollars).toBe(0)
 
 	// A changed implementation still requires paid review.
@@ -127,7 +130,7 @@ test("at the spending limit a recheck reuses saved guidance but never starts a p
 		prepareInspectionGuidance({
 			...options,
 			checkpointStore: await atLimit(),
-			storedFindings: [{ ...finding, evidenceDigest: "stale" }],
+			storedFindings: [{ ...inspectionFinding, evidenceDigest: "stale" }],
 		}),
 	).rejects.toThrow("allowance exhausted")
 	expect(sentRequests).toHaveLength(0)
@@ -135,19 +138,19 @@ test("at the spending limit a recheck reuses saved guidance but never starts a p
 
 test("an identical signed-off issue is checked locally, while stale evidence and fix claims get fresh reviews", async () => {
 	mechanismStatus = "absent"
-	const finding = toStoredFinding("retained", { fixGuidance: "Add a page limit" })
-	const digest = guidanceEvidence(SNAPSHOT_FILES, finding).digest
+	const inspectionFinding = toStoredInspectionFinding("retained", { fixGuidance: "Add a page limit" })
+	const digest = guidanceEvidence(SNAPSHOT_FILES, inspectionFinding).digest
 	const results = await recheckInspectionFindings({
 		reservedCents: 53000,
 		inspectionKind: "performance",
 		snapshotFiles: SNAPSHOT_FILES,
 		treeEntries: TREE_ENTRIES,
-		unchangedFiles: new Set([finding.filePath]),
+		unchangedFiles: new Set([inspectionFinding.filePath]),
 		checkpointStore: await toCheckpointStore(),
 		storedFindings: [
-			{ ...finding, evidenceDigest: digest },
-			{ ...finding, id: "edited", evidenceDigest: "stale" },
-			{ ...finding, id: "check", status: "fixedUnverified", evidenceDigest: digest },
+			{ ...inspectionFinding, evidenceDigest: digest },
+			{ ...inspectionFinding, id: "edited", evidenceDigest: "stale" },
+			{ ...inspectionFinding, id: "check", status: "fixedUnverified", evidenceDigest: digest },
 		],
 	})
 	expect(sentRequests).toHaveLength(2)
@@ -159,11 +162,11 @@ test("a gone file and a gone symbol are absent with no call, and a file outside 
 	// a file the tree no longer holds, a file that no longer names the symbol, and a file the snapshot left out
 	const results = await recheckStoredInspectionFindings(
 		[
-			toStoredFinding("goneFile", { filePath: "api/deleted.ts", symbolName: "removedFunction" }),
-			toStoredFinding("moved", { filePath: "api/beforeRename.ts" }),
-			toStoredFinding("movedSymbol", { symbolName: "loadAll" }),
-			toStoredFinding("goneSymbol", { symbolName: "OrderService.listInvoices" }),
-			toStoredFinding("notInspected", { filePath: "vendor/big.ts" }),
+			toStoredInspectionFinding("goneFile", { filePath: "api/deleted.ts", symbolName: "removedFunction" }),
+			toStoredInspectionFinding("moved", { filePath: "api/beforeRename.ts" }),
+			toStoredInspectionFinding("movedSymbol", { symbolName: "loadAll" }),
+			toStoredInspectionFinding("goneSymbol", { symbolName: "OrderService.listInvoices" }),
+			toStoredInspectionFinding("notInspected", { filePath: "vendor/big.ts" }),
 		],
 		await toCheckpointStore(),
 	)
@@ -181,8 +184,8 @@ test("a cut read is stored as cut, a top-level finding makes a call, and no call
 	mechanismStatus = "absent"
 	const results = await recheckStoredInspectionFindings(
 		[
-			toStoredFinding("long", { filePath: "api/long.ts", symbolName: "loadAll" }),
-			toStoredFinding("module", { symbolName: "<module>", startLine: 2, endLine: 40 }),
+			toStoredInspectionFinding("long", { filePath: "api/long.ts", symbolName: "loadAll" }),
+			toStoredInspectionFinding("module", { symbolName: "<module>", startLine: 2, endLine: 40 }),
 		],
 		await toCheckpointStore(),
 	)
@@ -200,7 +203,7 @@ test("fixed unverified findings go first, and the limit leaves the rest unchecke
 	// a limit that one call reaches, and an open finding listed before a fixed unverified one
 	const checkpointStore = await toCheckpointStore(0.000_001)
 	const results = await recheckStoredInspectionFindings(
-		[toStoredFinding("open"), toStoredFinding("fixedUnverified", { status: "fixedUnverified" })],
+		[toStoredInspectionFinding("open"), toStoredInspectionFinding("fixedUnverified", { status: "fixedUnverified" })],
 		checkpointStore,
 	)
 
@@ -220,9 +223,9 @@ test("a retry repeats no stored call, and fixed and dismissed findings are not r
 	})
 	const results = await recheckStoredInspectionFindings(
 		[
-			toStoredFinding("done"),
-			toStoredFinding("fixed", { status: "fixed" }),
-			toStoredFinding("dismissed", { status: "dismissed" }),
+			toStoredInspectionFinding("done"),
+			toStoredInspectionFinding("fixed", { status: "fixed" }),
+			toStoredInspectionFinding("dismissed", { status: "dismissed" }),
 		],
 		checkpointStore,
 	)
