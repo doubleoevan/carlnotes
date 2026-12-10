@@ -1,12 +1,16 @@
-import type { InspectionPackageChange } from "@carlnotes/contracts/inspectionPackageChanges"
+import {
+	type InspectionPackageChange,
+	isPackageEvalFixturePath,
+	type PackageCoverageGap,
+} from "@carlnotes/contracts/inspectionPackageChanges"
 import type { InspectionIssueType, InspectionPackageChangePage } from "@carlnotes/contracts/inspections"
 import { type InspectionFindingStatus, toInspectionFilterCounts } from "@carlnotes/contracts/inspections"
 import { db } from "@carlnotes/db"
 import { inspectionFindings, inspections } from "@carlnotes/db/schema/inspections"
 import { and, desc, eq, inArray, isNotNull, or } from "drizzle-orm"
 
-type PublishedPackageChangePage = Required<Omit<InspectionPackageChangePage, "packageInspectionSnapshot">> &
-	Pick<InspectionPackageChangePage, "packageInspectionSnapshot">
+type PublishedPackageChangePage = InspectionPackageChangePage &
+	Required<Pick<InspectionPackageChangePage, "inspectionPackageChanges" | "isPackageCoverageIncomplete">>
 type PublishedPackageChangeData = {
 	replacedReviewFingerprints?: Set<string>
 	page: PublishedPackageChangePage
@@ -39,12 +43,13 @@ function matchesPackageIssueType(
 	)
 }
 
-/** Reads a single publication so each gated Fix Prompt uses the evidence shown on its action. */
-export async function readPublishedPackageChangeData(
+// Issues use the latest publication, including legacy completed reads.
+async function readLatestPublishedPackageInspection(
 	topicId: string,
-	includeClosedFindings = false,
-): Promise<PublishedPackageChangeData> {
-	// Comparison publishes findings before recording finishes. Match their evidence immediately, including legacy completed reads.
+): Promise<
+	| Pick<typeof inspections.$inferSelect, "startedAt" | "commitSha" | "commitSubject" | "inspectionPackageChanges">
+	| undefined
+> {
 	const [latestInspection] = await db
 		.select({
 			startedAt: inspections.startedAt,
@@ -62,6 +67,42 @@ export async function readPublishedPackageChangeData(
 		)
 		.orderBy(desc(inspections.startedAt))
 		.limit(1)
+	return latestInspection
+}
+
+/** Read coverage from the same inspection that supplied the grade, even during publication. */
+export async function readInspectionPackageCoverage(
+	topicId: string,
+	inspectionId: string,
+): Promise<
+	| {
+			isPackageCoverageIncomplete: boolean
+			packageCoverageGaps?: PackageCoverageGap[]
+	  }
+	| undefined
+> {
+	const [inspection] = await db
+		.select({ publication: inspections.inspectionPackageChanges })
+		.from(inspections)
+		.where(
+			and(
+				eq(inspections.topicId, topicId),
+				eq(inspections.id, inspectionId),
+				eq(inspections.inspectionKind, "upgrades"),
+			),
+		)
+	const publication = inspection?.publication
+	return publication
+		? { isPackageCoverageIncomplete: publication.incomplete, packageCoverageGaps: publication.packageCoverageGaps }
+		: undefined
+}
+
+/** Reads a single publication so each gated Fix Prompt uses the evidence shown on its action. */
+export async function readPublishedPackageChangeData(
+	topicId: string,
+	includeClosedFindings = false,
+): Promise<PublishedPackageChangeData> {
+	const latestInspection = await readLatestPublishedPackageInspection(topicId)
 	if (!latestInspection?.inspectionPackageChanges) {
 		return {
 			page: {
@@ -73,7 +114,15 @@ export async function readPublishedPackageChangeData(
 		}
 	}
 	// Match published actions by fingerprint across inspections.
-	const publishedRows = latestInspection.inspectionPackageChanges.rows
+	const publishedRows = latestInspection.inspectionPackageChanges.rows.flatMap((row) => {
+		// A historical recommendation can span both synthetic and application workspaces.
+		const declaringWorkspacePaths = row.declaringWorkspacePaths.filter((path) => !isPackageEvalFixturePath(path))
+		if (row.declaringWorkspacePaths.length && !declaringWorkspacePaths.length) {
+			return []
+		}
+		const packageCallSites = row.packageCallSites.filter((site) => !isPackageEvalFixturePath(site.filePath))
+		return [{ ...row, declaringWorkspacePaths, packageCallSites }]
+	})
 	const fingerprints = [
 		...new Set(
 			publishedRows.flatMap((row) => (row.inspectionFindingFingerprint ? [row.inspectionFindingFingerprint] : [])),
@@ -85,12 +134,14 @@ export async function readPublishedPackageChangeData(
 					id: inspectionFindings.id,
 					fingerprint: inspectionFindings.fingerprint,
 					status: inspectionFindings.status,
+					filePath: inspectionFindings.filePath,
 				})
 				.from(inspectionFindings)
 				.where(and(eq(inspectionFindings.topicId, topicId), inArray(inspectionFindings.fingerprint, fingerprints)))
 		: []
 	const findingIdsByFingerprint = new Map(
 		matchingFindings
+			.filter((row) => !isPackageEvalFixturePath(row.filePath))
 			.filter((row) => includeClosedFindings || row.status === "open" || row.status === "reopened")
 			.map((row) => [row.fingerprint, row.id]),
 	)

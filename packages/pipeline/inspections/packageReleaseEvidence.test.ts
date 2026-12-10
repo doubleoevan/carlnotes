@@ -11,8 +11,8 @@ import {
 	createPackageReleaseEvidenceReader,
 	type PackageReleaseEvidence,
 	readReleasePages,
-	toPackageReplacementReason,
 } from "./packageReleaseEvidence"
+import { toPackageReplacementReason } from "./packageReleaseSupport"
 
 test("replacement evidence requires a documented trigger and a compatible maintained alternative", () => {
 	const now = new Date()
@@ -227,7 +227,7 @@ test("workspace reviews need comparable measurements and a current Performance i
 		}
 		const rows: ReturnType<typeof packageChangeCandidates> = []
 		const requested: string[] = []
-		const load = async (name: string): Promise<PackageReleaseEvidence> => {
+		const loadPackageEvidence = async (name: string): Promise<PackageReleaseEvidence> => {
 			requested.push(name)
 			return name === "pages"
 				? {
@@ -256,7 +256,7 @@ test("workspace reviews need comparable measurements and a current Performance i
 					}
 					return [{ filePath: packageReplacementBenchmark.benchmarkCallSiteFilePath, line }]
 				},
-				load,
+				loadPackageEvidence,
 				metadata: new Map([
 					[
 						"package-lock.json",
@@ -410,12 +410,12 @@ test("a shared root changelog cannot stand in for the package's release notes", 
 		]
 		expect((await createPackageReleaseEvidenceReader(reader)("pages")).changes).toEqual([])
 		// A sibling uses its own tags while both packages share the upstream request.
-		const load = createPackageReleaseEvidenceReader(reader)
+		const loadPackageEvidence = createPackageReleaseEvidenceReader(reader)
 		const metadata = spyOn(reader, "readRepository")
 		const pages = spyOn(reader, "readReleases")
 		const maintenance = spyOn(reader, "readMaintenanceDate")
-		expect((await load("pages")).changes).toEqual([])
-		expect((await load("other")).changes[0]?.text).toBe("Sibling")
+		expect((await loadPackageEvidence("pages")).changes).toEqual([])
+		expect((await loadPackageEvidence("other")).changes[0]?.text).toBe("Sibling")
 		expect(isKnownPublicPackageVersion("pages", "1.2.0")).toBe(true)
 		expect(isKnownPublicPackageVersion("pages", "3.0.0")).toBe(false)
 		expect(metadata).toHaveBeenCalledTimes(1)
@@ -459,6 +459,7 @@ test("a shared root changelog cannot stand in for the package's release notes", 
 			Array.from({ length: 100 }, () => ({ tagName: "v1.2.0", name: null, publishedAt: "2024-01-03", body: "Sibling" }))
 		const truncated = await createPackageReleaseEvidenceReader(reader)("pages")
 		expect(truncated.incomplete).toBe(true)
+		expect(truncated.packageCoverageReasons).toContain("Reached the GitHub history limit of 300 releases.")
 		expect(truncated.changes).toEqual([])
 		reader.readReleases = async () => [
 			{ tagName: "pages@1.2.0", name: null, publishedAt: "2024-01-03", body: "Add iteration to page" },

@@ -1,13 +1,18 @@
 import { z } from "zod"
 import { createGitHubRepositoryReader, parseGitHubRepositoryUrl } from "./githubRepositoryReader"
 import { type NpmPackageMetadata, readNpmMetadata } from "./npmRegistry"
-import type { PackageDependency } from "./packageDependencies"
-import type { RepositoryName, RepositoryReader, RepositoryRelease } from "./repositoryReader"
+import {
+	type RepositoryName,
+	RepositoryReadError,
+	type RepositoryReader,
+	type RepositoryRelease,
+} from "./repositoryReader"
 
 export type PackageReleaseEvidence = {
 	packageRepositoryUrl?: string
 	latestStablePackageVersion: string
 	incomplete?: boolean
+	packageCoverageReasons?: string[]
 	packageMetadataByVersion: NpmPackageMetadata["versions"]
 	publishedAtByPackageVersion: Record<string, string>
 	url: string
@@ -23,9 +28,20 @@ export type PackageReleaseEvidence = {
 type UpstreamReleases = {
 	archived: boolean
 	incomplete: boolean
+	packageCoverageReasons?: string[]
 	releases: RepositoryRelease[]
 	maintenance?: Promise<string | undefined>
 	rootPackage?: string
+}
+
+// Raw errors can contain provider details. Only reviewed explanations belong in the report.
+function recordPackageCoverageGap(
+	coverage: Pick<PackageReleaseEvidence, "incomplete" | "packageCoverageReasons">,
+	packageCoverageReason: string,
+): void {
+	coverage.incomplete = true
+	coverage.packageCoverageReasons ??= []
+	coverage.packageCoverageReasons.push(packageCoverageReason)
 }
 
 /** Packages from one monorepo share public release pages for this inspection only. */
@@ -37,6 +53,21 @@ export function createPackageReleaseEvidenceReader(
 	return (name) => readPackageReleaseEvidence(name, reader, upstreams, asOf)
 }
 
+function latestStablePackageVersionAt(packageMetadata: NpmPackageMetadata, asOf: Date): string {
+	// A retry may see a newer registry tag than the original inspection.
+	const latestTag = packageMetadata["dist-tags"].latest
+	return !/^\d+\.\d+\.\d+$/.test(latestTag) || !(Date.parse(packageMetadata.time[latestTag] ?? "") <= asOf.getTime())
+		? (Object.keys(packageMetadata.versions)
+				.filter(
+					(packageVersion) =>
+						/^\d+\.\d+\.\d+$/.test(packageVersion) &&
+						Date.parse(packageMetadata.time[packageVersion] ?? "") <= asOf.getTime(),
+				)
+				.sort(Bun.semver.order)
+				.at(-1) ?? latestTag)
+		: latestTag
+}
+
 async function readPackageReleaseEvidence(
 	name: string,
 	reader: RepositoryReader,
@@ -45,19 +76,7 @@ async function readPackageReleaseEvidence(
 ): Promise<PackageReleaseEvidence> {
 	// keep registry requests independent from repository authorization
 	const packageMetadata = await readNpmMetadata(name)
-	// A retry may see a newer registry tag than the original inspection.
-	const latestTag = packageMetadata["dist-tags"].latest
-	const latestStablePackageVersion =
-		!/^\d+\.\d+\.\d+$/.test(latestTag) || !(Date.parse(packageMetadata.time[latestTag] ?? "") <= asOf.getTime())
-			? (Object.keys(packageMetadata.versions)
-					.filter(
-						(packageVersion) =>
-							/^\d+\.\d+\.\d+$/.test(packageVersion) &&
-							Date.parse(packageMetadata.time[packageVersion] ?? "") <= asOf.getTime(),
-					)
-					.sort(Bun.semver.order)
-					.at(-1) ?? latestTag)
-			: latestTag
+	const latestStablePackageVersion = latestStablePackageVersionAt(packageMetadata, asOf)
 	const source: PackageReleaseEvidence = {
 		latestStablePackageVersion,
 		packageMetadataByVersion: packageMetadata.versions,
@@ -95,138 +114,30 @@ async function readPackageReleaseEvidence(
 		source.archived = shared.archived
 		if (shared.incomplete) {
 			source.incomplete = true
+			source.packageCoverageReasons = [...(shared.packageCoverageReasons ?? [])]
 		}
 		const latestDate = Date.parse(source.publishedAtByPackageVersion[source.latestStablePackageVersion] ?? "")
 		if (latestDate < asOf.getTime() - 365 * 86400000) {
 			shared.maintenance ??= reader.readMaintenanceDate?.(repository)
 			source.maintenance = await shared.maintenance?.catch(() => {
-				source.incomplete = true
+				recordPackageCoverageGap(source, "Couldn’t verify the last maintenance commit.")
 				return undefined
 			})
 		}
-		await addReleaseEvidence({ source, reader, repository, shared, name, directory, asOf })
-	} catch {
-		// Keep independently verified npm deprecations if the upstream repository is unavailable.
-		source.incomplete = true
+		await addReleaseEvidence({ source, reader, repository, shared, name, directory, asOf }).catch(() => {
+			recordPackageCoverageGap(source, "Couldn’t read the package changelog at the published commit or tag.")
+		})
+	} catch (error) {
+		// keep independently verified npm deprecations when GitHub cannot supply release evidence
+		recordPackageCoverageGap(
+			source,
+			error instanceof RepositoryReadError && error.failure === "notGitHubRepositoryUrl"
+				? "The listed repository isn’t a supported GitHub URL."
+				: "Couldn’t read the upstream GitHub repository.",
+		)
 	}
 
 	return source
-}
-
-/** Checks support at the repository's minimum runtime and installed peer versions. */
-export function supportsRelease(
-	dependency: PackageDependency,
-	source: PackageReleaseEvidence,
-	targetPackageVersion: string,
-): boolean {
-	const entry = source.packageMetadataByVersion[targetPackageVersion]
-	if (!entry || entry.deprecated || !supportsRuntime(dependency, entry.engines)) {
-		return false
-	}
-	return Object.entries(entry.peerDependencies ?? {}).every(([peer, range]) => {
-		const installed = dependency.peers[peer] ?? dependency.readInstalledPeer?.(peer)
-		if (installed === null) {
-			return false
-		}
-		return installed
-			? Bun.semver.satisfies(installed, range)
-			: entry.peerDependenciesMeta?.[peer]?.optional === true && !dependency.unresolvedPeers?.has(peer)
-	})
-}
-
-// Clamp to the last day of the target month, including leap years.
-function monthsBefore(now: Date, months: number): number {
-	const date = new Date(now)
-	const day = date.getUTCDate()
-	date.setUTCMonth(date.getUTCMonth() - months, 1)
-	const last = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0))
-	return date.setUTCDate(Math.min(day, last.getUTCDate()))
-}
-
-/** Requires the named npm package, a stable supported version and evidence of maintenance at the time of the read. */
-export function selectMaintainedPackageVersion(
-	dependency: PackageDependency,
-	replacementPackageName: string,
-	replacementEvidence: PackageReleaseEvidence,
-	now: Date,
-	canUseEarlierVersion: boolean,
-): string | undefined {
-	if (
-		replacementEvidence.url !== `https://www.npmjs.com/package/${replacementPackageName}` ||
-		replacementPackageName === dependency.packageName ||
-		replacementEvidence.archived ||
-		replacementEvidence.incomplete
-	) {
-		return
-	}
-	// A named successor may still publish a compatible maintenance line alongside its latest major.
-	const latestStablePackageVersion = replacementEvidence.latestStablePackageVersion
-	const lastCommitTime = Date.parse(replacementEvidence.maintenance ?? "")
-	const hasRecentCommit = lastCommitTime >= monthsBefore(now, 6) && lastCommitTime <= now.getTime()
-	const releaseCutoff = monthsBefore(now, 12)
-	const isSupportedVersion = (packageVersion: string): boolean => {
-		const releaseTime = Date.parse(replacementEvidence.publishedAtByPackageVersion[packageVersion] ?? "")
-		return (
-			/^\d+\.\d+\.\d+$/.test(packageVersion) &&
-			releaseTime <= now.getTime() &&
-			(releaseTime >= releaseCutoff || hasRecentCommit) &&
-			supportsRelease(dependency, replacementEvidence, packageVersion)
-		)
-	}
-	if (isSupportedVersion(latestStablePackageVersion)) {
-		return latestStablePackageVersion
-	}
-	if (canUseEarlierVersion && /^\d+\.\d+\.\d+$/.test(latestStablePackageVersion)) {
-		return Object.keys(replacementEvidence.packageMetadataByVersion)
-			.filter(
-				(packageVersion) =>
-					isSupportedVersion(packageVersion) && Bun.semver.order(packageVersion, latestStablePackageVersion) < 0,
-			)
-			.sort(Bun.semver.order)
-			.at(-1)
-	}
-}
-
-/** Requires a documented trigger even when an alternative is already known. */
-export function toPackageReplacementReason(
-	source: PackageReleaseEvidence,
-	installedPackageVersion: string,
-	now: Date,
-): string | null {
-	// compare calendar months at the inspection date
-	const since = (months: number): number => monthsBefore(now, months)
-	const retired = source.packageMetadataByVersion[installedPackageVersion]?.deprecated
-	if (retired) {
-		return `Author deprecation: ${retired}`
-	}
-	if (source.archived) {
-		return "The upstream repository is archived."
-	}
-	const publishedAtByPackageVersion = Object.keys(source.packageMetadataByVersion)
-		.filter((v) => /^\d+\.\d+\.\d+$/.test(v))
-		.map((v) => Date.parse(source.publishedAtByPackageVersion[v] ?? ""))
-		.filter((date) => !(date > now.getTime()))
-	if (
-		!source.incomplete &&
-		publishedAtByPackageVersion.length &&
-		Object.hasOwn(source.packageMetadataByVersion, source.latestStablePackageVersion) &&
-		publishedAtByPackageVersion.every((date) => date <= since(24)) &&
-		source.maintenance &&
-		Date.parse(source.maintenance) <= since(12)
-	) {
-		return `No stable release in 24 months (last released ${new Date(Math.max(...publishedAtByPackageVersion)).toISOString().slice(0, 10)}) and no maintenance commit in 12 months (last commit ${source.maintenance.slice(0, 10)}).`
-	}
-	const cost = source.measurement
-	if (
-		cost?.benchmarkMetric.trim() &&
-		Number.isFinite(cost.installedPackageMeasurement) &&
-		cost.installedPackageMeasurement > 0 &&
-		cost.replacementPackageMeasurement >= 0 &&
-		cost.replacementPackageMeasurement <= 0.9 * cost.installedPackageMeasurement
-	) {
-		return `${cost.benchmarkMetric} improves from ${cost.installedPackageMeasurement} to ${cost.replacementPackageMeasurement}`
-	}
-	return null
 }
 
 const releaseDepth = new Map<string, number>()
@@ -235,7 +146,7 @@ const releaseDepth = new Map<string, number>()
 export async function readReleasePages(
 	reader: RepositoryReader,
 	repository: RepositoryName,
-	coverage?: Pick<PackageReleaseEvidence, "incomplete">,
+	coverage?: Pick<PackageReleaseEvidence, "incomplete" | "packageCoverageReasons">,
 ): Promise<RepositoryRelease[]> {
 	// bound both the number of cached cursors and the work for any one repository
 	const key = JSON.stringify([repository.githubOwner, repository.githubName])
@@ -246,14 +157,14 @@ export async function readReleasePages(
 		const releases = await reader.readReleases(repository, 100, page).catch(() => null)
 		if (!releases) {
 			if (coverage) {
-				coverage.incomplete = true
+				recordPackageCoverageGap(coverage, `Couldn’t read GitHub release page ${page}.`)
 			}
 			break
 		}
 		pages.push(...releases)
 		// Another page could reveal package-specific tags in what looks like a single-package history.
 		if (coverage && page === limit && releases.length === 100) {
-			coverage.incomplete = true
+			recordPackageCoverageGap(coverage, `Reached the GitHub history limit of ${pages.length} releases.`)
 		}
 		if (releases.length < 100) {
 			// Keep the verified depth so an unchanged long history stays visible on the next read.
@@ -280,18 +191,18 @@ async function readUpstreamReleases(
 	base: string,
 ): Promise<UpstreamReleases> {
 	const info = await reader.readRepository(base)
-	const coverage = { incomplete: false }
+	const coverage: Pick<UpstreamReleases, "incomplete" | "packageCoverageReasons"> = { incomplete: false }
 	const releases = await readReleasePages(reader, repository, coverage)
 	// Bare version tags and root changelogs need a matching single-package manifest.
 	const needsRoot =
 		!coverage.incomplete && (releases.length === 0 || releases.some((release) => !release.tagName.includes("@")))
 	const rootPackage = needsRoot
 		? await readRootPackage(reader, info).catch(() => {
-				coverage.incomplete = true
+				recordPackageCoverageGap(coverage, "Couldn’t verify the upstream root package.json for unscoped release tags.")
 				return undefined
 			})
 		: undefined
-	return { archived: info.isArchived, incomplete: coverage.incomplete, releases, rootPackage }
+	return { archived: info.isArchived, ...coverage, releases, rootPackage }
 }
 
 async function readRootPackage(
@@ -411,17 +322,6 @@ async function addChangelog(
 			url: `${base}/blob/${encodeURIComponent(changelogCommitOrTag)}/${path}`,
 		})
 	}
-}
-
-function supportsRuntime(dependency: PackageDependency, engines?: { node?: string; bun?: string }): boolean {
-	if (dependency.bun) {
-		return (!engines?.node || !!engines.bun) && Bun.semver.satisfies(dependency.bun, engines?.bun ?? "*")
-	}
-	return (
-		!!dependency.node &&
-		(!engines?.bun || !!engines.node) &&
-		Bun.semver.satisfies(dependency.node, engines?.node ?? "*")
-	)
 }
 
 function releaseVersion(tag: string, name: string, scoped: boolean): string {

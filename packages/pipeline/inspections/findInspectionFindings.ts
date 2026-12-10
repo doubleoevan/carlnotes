@@ -104,11 +104,18 @@ export async function findInspectionFindings({
 	if (architecture && architecture.sharedLimitDollars > limitCents / 100) {
 		// A smaller reservation also limits the field notes that read this checkpoint later.
 		architecture = { ...architecture, sharedLimitDollars: limitCents / 100 }
-		await checkpointStore.write({ pass, architecture, rechecks: storedCheckpoint?.rechecks ?? null }, 0)
+		await checkpointStore.write(
+			{ ...storedCheckpoint, pass, architecture, rechecks: storedCheckpoint?.rechecks ?? null },
+			0,
+		)
 	}
 	if (!architecture) {
 		const architectureOptions = { inspectionKind, litellmApiKey, treeEntries, snapshotFiles, fieldNotes, limitCents }
-		const { architecture: read, dollars } = await withInspectionStep("architecture", () =>
+		const {
+			architecture: read,
+			dollars,
+			isArchitectureIncomplete,
+		} = await withInspectionStep("architecture", () =>
 			readInspectionArchitecture({
 				...architectureOptions,
 				signal: options.signal,
@@ -116,7 +123,7 @@ export async function findInspectionFindings({
 				riskPlaces: ending.riskPlaces,
 			}),
 		)
-		architecture = { read, dollars, sharedLimitDollars: limitCents / 100 }
+		architecture = { read, dollars, isArchitectureIncomplete, sharedLimitDollars: limitCents / 100 }
 		await checkpointStore.write({ pass, architecture, rechecks: null }, dollars)
 	}
 

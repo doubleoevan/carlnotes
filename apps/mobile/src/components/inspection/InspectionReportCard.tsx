@@ -139,6 +139,12 @@ function RowLine({ trend, line }: { trend?: InspectionScoreTrend | null; line: s
 // export's outline button
 const INSPECTION_REPORT_CARD_ELEMENTS: InspectionReportCardElements = {
 	Frame: FIX_PROMPT_DIALOG_ELEMENTS.Frame,
+	PackageCoverageLine: ({ coverageLabel, packageCoverageReason }) => (
+		<View className="min-w-0">
+			<Text className="text-sm font-semibold">{coverageLabel}</Text>
+			<Text className="text-sm text-muted-foreground">{packageCoverageReason}</Text>
+		</View>
+	),
 	Row: ({ score, scoreColors, name, trend, line, action, isOverall }) => (
 		<View className={cn("flex-row items-center gap-3", isOverall && "pb-2")}>
 			<InspectionScoreBadge score={score} scoreColors={scoreColors} size={isOverall ? "large" : "small"} />

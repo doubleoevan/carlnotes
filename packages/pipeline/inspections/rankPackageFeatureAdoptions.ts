@@ -1,6 +1,7 @@
 import { type InspectionPackageChange, toPackageRankingInput } from "@carlnotes/contracts/inspectionPackageChanges"
 import { fetchPromptTemplate } from "@carlnotes/models/prompts/fetch"
 import { writePrompt } from "@carlnotes/models/prompts/write"
+import { reportErrorName } from "@carlnotes/server/monitoring"
 import { z } from "zod"
 import type { InspectionFinderOptions } from "./inspectionFinder"
 import { sendSchemaLockedInspectionCall } from "./schemaLockedInspectionCall"
@@ -33,8 +34,17 @@ export async function rankPackageFeatureAdoptions(
 	if (!packageFeatureCandidates.length) {
 		return { packageRankingCostDollars: 0 }
 	}
+	// A missing optional prompt costs nothing. Preserve the verified order without hiding a failed charge.
+	const packageRankingPrompt = await fetchPromptTemplate("rank-upgrade-features").catch((error) => {
+		signal?.throwIfAborted()
+		reportErrorName(error, "inspection", { read: "packageRankingPrompt" })
+		return null
+	})
+	if (!packageRankingPrompt) {
+		return { packageRankingCostDollars: 0 }
+	}
 	// A score applies only to the same shortlist, context, payer and prompt.
-	const { template, registryPrompt } = await fetchPromptTemplate("rank-upgrade-features")
+	const { template, registryPrompt } = packageRankingPrompt
 	const scope = options.packageChangeRead?.rankScope
 	const packageRankingInputDigest = new Bun.CryptoHasher("sha256")
 		.update(
@@ -75,6 +85,7 @@ export async function rankPackageFeatureAdoptions(
 		context: options.fieldNotes?.join("\n").slice(0, 4000) ?? "",
 	})
 	const call = await sendSchemaLockedInspectionCall({
+		canSkipFailedInspectionRequest: true,
 		inspectionKind: "upgrades",
 		prompt,
 		outputSchema: scores,

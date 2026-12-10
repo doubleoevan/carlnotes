@@ -1,10 +1,7 @@
-// an Inspection's rechecks, after the finding pass and before the comparison: each stored finding that the pass did not
-// report is checked again at the commit. a file the commit's tree no longer holds, or a file that no longer holds the
-// symbol name's last segment, is absent with no call. a file in the tree but not in the snapshot is not rechecked. any
-// other finding, and every `<module>` finding, gets one schema-locked call with no tools, fixed unverified findings
-// first, under what the architecture read left of the limit they share. the call also checks the stored severity and
-// hot path flag. each result is stored on the checkpoint, so a retry repeats no call
+// Recheck previously reported findings at the pinned commit. Local evidence can prove an absence.
+// Skip files outside the snapshot and keep unresolved findings open. Save each paid result with its cost.
 import type { InspectionKind } from "@carlnotes/contracts/enums"
+import { isPackageEvalFixturePath } from "@carlnotes/contracts/inspectionPackageChanges"
 import {
 	INSPECTION_KIND_NAMES,
 	type InspectionFindingSeverity,
@@ -21,7 +18,12 @@ import { writePrompt } from "@carlnotes/models/prompts/write"
 import { reportError } from "@carlnotes/server/monitoring"
 import { and, eq, inArray } from "drizzle-orm"
 import { z } from "zod"
-import type { InspectionCheckpointStore, InspectionRecheckResult, InspectionRechecks } from "./inspectionCheckpoint"
+import type {
+	InspectionCheckpoint,
+	InspectionCheckpointStore,
+	InspectionRecheckResult,
+	InspectionRechecks,
+} from "./inspectionCheckpoint"
 import { toArchitectureAndRecheckLimitCents } from "./inspectionCost"
 import {
 	holdsSymbolName,
@@ -97,23 +99,7 @@ export async function recheckInspectionFindings({
 	if (!checkpoint?.architecture) {
 		throw new Error("the rechecks need the finding pass's checkpoint with its architecture read")
 	}
-	const { sharedLimitDollars, dollars: architectureDollars } = checkpoint.architecture
-	let rechecks: InspectionRechecks = checkpoint.rechecks ?? {
-		limitDollars: Math.max(0, sharedLimitDollars - architectureDollars),
-		spentDollars: 0,
-		results: {},
-	}
-
-	// Never restore a larger recheck allowance than the current reservation supports.
-	const spentCents = Math.ceil(checkpoint.pass.spentDollars * 100)
-	const limit = toArchitectureAndRecheckLimitCents({ inspectionKind, reservedCents, spentCents }) / 100
-	rechecks = {
-		...rechecks,
-		limitDollars: Math.max(
-			0,
-			Math.min(rechecks.limitDollars, Math.min(limit, sharedLimitDollars) - architectureDollars),
-		),
-	}
+	let rechecks = toBudgetedInspectionRechecks(checkpoint, checkpoint.architecture, inspectionKind, reservedCents)
 
 	// the stored findings to recheck, fixed unverified ones first, with no result stored by an earlier attempt
 	const reports = checkpoint.pass.findings
@@ -141,6 +127,7 @@ export async function recheckInspectionFindings({
 		const symbolLines = recheckLines(fileText, finding, snapshotFiles)
 		const { prompt } = await buildFindingRecheckPrompt({ inspectionKind, finding, symbolLines })
 		const call = await sendSchemaLockedInspectionCall({
+			canSkipFailedInspectionRequest: true,
 			inspectionKind,
 			litellmApiKey,
 			prompt,
@@ -157,10 +144,12 @@ export async function recheckInspectionFindings({
 				isCut: symbolLines.isCut,
 			}
 			rechecks = toRechecksWithResult(rechecks, finding.id, result)
-		} else {
+		} else if (call.dollars) {
 			reportError(new Error(`a recheck returned no result: ${call.stopReason}`), "inspection")
+		} else {
+			// A skipped request changes nothing. Keep earlier results for the next write.
+			continue
 		}
-
 		// the call's cost is charged with the write, and the results before it are saved with it
 		await checkpointStore.write({ ...checkpoint, rechecks }, call.dollars)
 		hasUnsavedResult = false
@@ -176,8 +165,12 @@ export async function recheckInspectionFindings({
 /**
  * Returns a Topic's stored findings in a status a recheck can change, oldest first.
  */
-export function loadRecheckableInspectionFindings(topicId: string): Promise<RecheckableInspectionFinding[]> {
-	return db
+export async function loadRecheckableInspectionFindings(
+	topicId: string,
+	inspectionKind: InspectionKind,
+): Promise<RecheckableInspectionFinding[]> {
+	// Historical fixture findings cannot be verified against the selected files.
+	const storedFindings = await db
 		.select({
 			id: inspectionFindings.id,
 			fingerprint: inspectionFindings.fingerprint,
@@ -197,6 +190,9 @@ export function loadRecheckableInspectionFindings(topicId: string): Promise<Rech
 		.from(inspectionFindings)
 		.where(and(eq(inspectionFindings.topicId, topicId), inArray(inspectionFindings.status, [...RECHECKED_STATUSES])))
 		.orderBy(inspectionFindings.createdAt)
+	return inspectionKind === "upgrades"
+		? storedFindings.filter((row) => !isPackageEvalFixturePath(row.filePath))
+		: storedFindings
 }
 
 /**
@@ -239,13 +235,18 @@ export async function buildFindingRecheckPrompt({
 /** A skipped judgment, even on unchanged code, cannot advance a successful read baseline. */
 export async function hasCompleteRechecks(options: RecheckInspectionFindingsOptions): Promise<boolean> {
 	const checkpoint = await options.checkpointStore.read()
-	if (checkpoint?.pass.ending?.status !== "finished") {
+	if (
+		checkpoint?.pass.ending?.status !== "finished" ||
+		checkpoint.architecture?.isArchitectureIncomplete ||
+		checkpoint.isGuidanceIncomplete
+	) {
 		return false
 	}
 	const { storedFindings } = options
 	const reports = checkpoint.pass.findings
 	const results = checkpoint.rechecks?.results ?? {}
-	if (toRecheckedFindings({ storedFindings, reports, results }).length) {
+	// Tech Stack uses local evidence and the saved package coverage flag, with no model recheck required.
+	if (options.inspectionKind !== "upgrades" && toRecheckedFindings({ storedFindings, reports, results }).length) {
 		return false
 	}
 	return !Object.values(results).some((row) => row.isCut)
@@ -345,4 +346,30 @@ function toRechecksWithResult(
 	result: InspectionRecheckResult,
 ): InspectionRechecks {
 	return { ...rechecks, results: { ...rechecks.results, [findingId]: result } }
+}
+
+// A retry may have a smaller reservation or guidance already charged to this read.
+function toBudgetedInspectionRechecks(
+	{ rechecks: priorRechecks, pass: { spentDollars }, guidanceDollars = 0 }: InspectionCheckpoint,
+	architecture: NonNullable<InspectionCheckpoint["architecture"]>,
+	inspectionKind: InspectionKind,
+	reservedCents: number,
+): InspectionRechecks {
+	const { sharedLimitDollars, dollars: architectureDollars } = architecture
+	const rechecks: InspectionRechecks = priorRechecks ?? {
+		limitDollars: Math.max(0, sharedLimitDollars - architectureDollars),
+		spentDollars: 0,
+		results: {},
+	}
+
+	// Never restore a larger recheck allowance than the current reservation supports.
+	const spentCents = Math.ceil(spentDollars * 100)
+	const limit = toArchitectureAndRecheckLimitCents({ inspectionKind, reservedCents, spentCents }) / 100
+	return {
+		...rechecks,
+		limitDollars: Math.max(
+			0,
+			Math.min(rechecks.limitDollars, Math.min(limit, sharedLimitDollars) - architectureDollars - guidanceDollars),
+		),
+	}
 }

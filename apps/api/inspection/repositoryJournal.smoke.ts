@@ -36,7 +36,7 @@ import {
 import { eq } from "drizzle-orm"
 import { toAcceptedTermsFields } from "../testSession"
 import { readFixPrompt, readFixPromptExport } from "./fixPromptRead"
-import { readInspectionPackageChanges } from "./inspectionPackageChanges"
+import { readInspectionPackageChanges, readInspectionPackageCoverage } from "./inspectionPackageChanges"
 
 async function verifyBaselinePublication(topicId: string, ownerId: string): Promise<void> {
 	// Verify publication through the production transaction and encrypted columns, including retries.
@@ -533,7 +533,11 @@ test("Tech Stack keeps citations through retries and isolates corrections across
 			id: partialId,
 			startedAt: new Date("2026-12-01"),
 			commitSha: "2222222",
-			inspectionPackageChanges: { rows: [], incomplete: true },
+			inspectionPackageChanges: {
+				rows: [],
+				incomplete: true,
+				packageCoverageGaps: [{ packageName: "pages", packageCoverageReason: "The npm metadata request timed out." }],
+			},
 		})
 		const repeat = await scriptJournalBackground(partialId, topicId, ownerId)
 		expect(repeat.join(" ")).toContain('"partialCoverage":true')
@@ -541,10 +545,14 @@ test("Tech Stack keeps citations through retries and isolates corrections across
 		expect(quiet.plan.chapters).toEqual([{ chapterKind: "architecture", minutes: 1 }])
 		expect(quiet.plan.dismissedMentionFindingIds).toEqual([])
 		await succeedInspection(await loadPinnedInspection(partialId))
+		expect((await loadPinnedInspection(partialId)).readReasons).toContain("incomplete")
 		expect(await readInspectionPackageChanges(topicId)).toMatchObject({
 			inspectionPackageChanges: [],
 			isPackageCoverageIncomplete: true,
 		})
+		expect((await readInspectionPackageCoverage(topicId, partialId))?.packageCoverageGaps).toEqual([
+			{ packageName: "pages", packageCoverageReason: "The npm metadata request timed out." },
+		])
 		expect((await readRepositoryJournal(topicId, ownerId, 1, "upgrades"))?.items).toHaveLength(1)
 
 		// Moving pools removes the original evidence. Corrections guide the next read but never the script.

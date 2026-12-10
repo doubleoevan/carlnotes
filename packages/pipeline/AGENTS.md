@@ -599,7 +599,7 @@ The child runs `runQualityStaticChecks` on JS and TS in `inspections/qualityStat
 
 `inspections/inspectableFiles.ts` holds the inspectable file rules as one pure function over a tree listing and the
 picked module paths. It returns the inspectable files, their total size, and the sum of every blob in the tree for the
-1 GB check. Every rule reads a path or a blob size and never a file's content. A change to any rule raises
+1 GB check. Every rule reads a path or a blob size and never a file's content. A file selection change raises the affected kind’s entry in
 `INSPECTABLE_FILE_RULES_VERSION`. `inspections/repositoryModules.ts` detects a repository's modules from the members of
 `package.json`, `pnpm-workspace.yaml`, `go.work`, and `Cargo.toml`, the top-level folders outside them, and the root
 files as `.`. It measures each module by those rules. Each file belongs to one module, so the picked paths read
@@ -656,14 +656,14 @@ the architecture read's limit from the reserved cents.
 `inspections/snapshotReadTools.ts` builds `listFolder`, `readFile`, and `searchText` over the snapshot's files held in
 memory as a map, so a path outside it reads nothing, and `toInspectionTool` makes a tool from a zod input schema.
 For Tech Stack, `inspections/pinnedPackageChangeRead.ts` reads metadata for the authorized commit.
-`inspections/packageLockfiles.ts` indexes the pinned locks once per read. `inspections/packageDependencies.ts` resolves workspace declarations. `inspections/packageCallSites.ts` binds them to source calls. `inspections/npmRegistry.ts` reads npm version metadata. `inspections/packageReleaseEvidence.ts` matches it to public releases.
+`inspections/packageLockfiles.ts` indexes the pinned locks once per read. `inspections/packageDependencies.ts` resolves workspace declarations. `inspections/packageCallSites.ts` binds them to source calls. `inspections/packageCallSites.test.ts` covers imports, aliases and incomplete source reads. `inspections/npmRegistry.ts` reads npm version metadata. `inspections/packageReleaseEvidence.ts` matches it to public releases. `inspections/packageReleaseSupport.ts` checks compatibility and maintenance. `inspections/packageCoverage.ts` explains missing registry or release evidence.
 `inspections/packageChangeCandidates.ts` matches release evidence to workspace calls. `inspections/packageChangeFinder.ts` saves the verified list. `inspections/verifyPackageChanges.ts` keeps one Inspection Finding per fingerprint and saves each action’s verified fix separately in the encrypted inspection. `inspections/rankPackageFeatureAdoptions.ts` scores at most 20 adoptions on the existing inspection alias.
 Its worker cache retains only numeric scores and a digest. Refresh access, release evidence and Takeaway versions before reuse.
 Carl supplies Fix Prompts for coding agents and never writes to GitHub.
 `inspections/packageReplacementReviews.ts` matches reviewed manifest evidence to the selected calls and authorized Performance findings.
 
 `inspections/findInspectionFindings.ts` runs the inspection kind's finder from `INSPECTION_FINDERS`, then the
-architecture read, and both resume from the checkpoint. `inspections/inspectionFinder.ts` runs the shared finding pass for Performance and Code Quality.
+architecture read, and both resume from the checkpoint. `inspections/inspectionFinder.ts` runs the shared finding pass for Performance and Code Quality. `inspections/inspectionSubjectProgress.ts` tracks unfinished subjects and carries verified findings and spend across sessions.
 `inspections/inspectionFindingTurn.ts` sends each turn through the proxy’s Messages route and counts its usage.
 Claude routes request prompt caching and support server-side compaction. At the budget limit the final turn
 disables tools. `inspections/inspectionCheckpoint.ts` stores the pass after each step, encrypted and keyed by the

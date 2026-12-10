@@ -130,3 +130,53 @@ test("optional adoptions cost no points and replacements use standard severity",
 	})
 	expect(card.score).toBe(toInspectionScore(3, 10000))
 })
+
+test("open and reopened deprecations lower both scores once per verified issue", () => {
+	const review = toFinding({ findingType: "reviewPackageChange", severity: "low", subject: "stackHealth" })
+	const statuses = ["open", "reopened", "dismissed", "fixed", "open"] as const
+	const storedFindings = statuses.map((status, index) => ({
+		...review,
+		id: String(index),
+		fingerprint: String(index),
+		status,
+		isNotInspected: index === 4,
+	}))
+	const packageChanges = storedFindings.map((row) => ({
+		inspectionFindingFingerprint: row.fingerprint,
+		packageChangeKinds: ["Deprecations" as const],
+	}))
+	const findings = toWrittenInspectionFindings({
+		storedFindings,
+		changes: { inserts: [], updates: [] },
+		packageChanges: [...packageChanges, ...packageChanges],
+	})
+	const card = toInspectionReportCard({
+		inspectionKind: "upgrades",
+		findings,
+		inspectedLineCount: 10000,
+		fixedCount: 0,
+	})
+	expect(card.score).toBe(toInspectionScore(2.5, 10000))
+	expect(card.subjects[0]?.score).toBe(card.score)
+	expect(card.severityCounts.low).toBe(2)
+	expect(card.dismissedCount).toBe(1)
+})
+
+test("a first inspection grades a new deprecated declaration", () => {
+	const findings = toWrittenInspectionFindings({
+		storedFindings: [],
+		changes: {
+			updates: [],
+			inserts: [
+				{
+					...toFinding({ findingType: "reviewPackageChange", severity: "low", subject: "stackHealth" }),
+					fingerprint: "deprecated",
+				},
+			],
+		} as unknown as Parameters<typeof toWrittenInspectionFindings>[0]["changes"],
+		packageChanges: [{ inspectionFindingFingerprint: "deprecated", packageChangeKinds: ["Deprecations"] }],
+	})
+	expect(
+		toInspectionReportCard({ inspectionKind: "upgrades", findings, inspectedLineCount: 584255, fixedCount: 0 }).score,
+	).toBeLessThan(100)
+})

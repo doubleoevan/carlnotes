@@ -296,8 +296,7 @@ async function loadUnderWayInspectionId(topicId: string, handle: DbHandle = db):
 	return underWayRow?.inspectionId ?? null
 }
 
-// whether the default branch is at the last succeeded Inspection's commit with the module paths it read, unless its
-// pass stopped at its Budget or its step limit. a commit that cannot be read is left to the pin, which pauses for it
+// Only a complete read blocks another manual inspection of the same commit and module paths.
 async function isUnchangedCommit({
 	inspectionRepository,
 	reader,
@@ -311,16 +310,23 @@ async function isUnchangedCommit({
 			commitSha: inspections.commitSha,
 			modulePaths: pinnedModulePaths,
 			isPassStoppedAtBudget: inspections.isPassStoppedAtBudget,
+			readReasons: inspections.readReasons,
+			// Older Tech Stack reports recorded coverage only on the encrypted package list.
+			...(inspectionRepository.inspectionKind === "upgrades"
+				? { inspectionPackageChanges: inspections.inspectionPackageChanges }
+				: {}),
 		})
 		.from(inspections)
 		.where(and(eq(inspections.topicId, inspectionRepository.topicId), eq(inspections.status, "succeeded")))
 		.orderBy(desc(inspections.startedAt))
 		.limit(1)
 
-	// none, a pass that stopped at a limit, and other module paths all read something new
+	// allow another read of the same commit after incomplete checks
 	if (
 		!lastSucceeded?.commitSha ||
 		lastSucceeded.isPassStoppedAtBudget ||
+		lastSucceeded.readReasons?.includes("incomplete") ||
+		lastSucceeded.inspectionPackageChanges?.incomplete ||
 		!isSameModulePaths(lastSucceeded.modulePaths, inspectionRepository.modulePaths)
 	) {
 		return false

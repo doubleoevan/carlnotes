@@ -2,6 +2,7 @@ import { createHash } from "node:crypto"
 import { withInspectionStep } from "@carlnotes/models/inspectionModelCalls"
 import { fetchPromptTemplate } from "@carlnotes/models/prompts/fetch"
 import { writePrompt } from "@carlnotes/models/prompts/write"
+import { reportError } from "@carlnotes/server/monitoring"
 import { z } from "zod"
 import type { InspectionCheckpoint, InspectionRecheckResult } from "./inspectionCheckpoint"
 import { matchStoredInspectionFindings, readSymbolLines } from "./inspectionFindingFingerprint"
@@ -136,7 +137,7 @@ async function judge(
 	}
 	// Reusing signed-off guidance needs no model allowance, even at the recheck limit.
 	if (!canPrepare(checkpoint)) {
-		throw new Error("Inspection guidance allowance exhausted")
+		return { confirmed: null, guidance: "", digest, dollars: 0 }
 	}
 
 	// Send only the cited evidence and proposed mechanism, fenced as repository data.
@@ -156,7 +157,15 @@ async function judge(
 		}),
 	})
 	const call = await withInspectionStep("guidance", () =>
-		sendSchemaLockedInspectionCall({ inspectionKind, litellmApiKey, role: "inspection", prompt, outputSchema, signal }),
+		sendSchemaLockedInspectionCall({
+			canSkipFailedInspectionRequest: true,
+			inspectionKind,
+			litellmApiKey,
+			role: "inspection",
+			prompt,
+			outputSchema,
+			signal,
+		}),
 	)
 	return {
 		failure: call.outputIssues.map((issue) => issue.path.join(".")).join(",") || call.stopReason || "missing output",
@@ -167,17 +176,26 @@ async function judge(
 	}
 }
 
-// An interrupted attempt resumes after each paid judgment, with the same hold.
+// save the charge even when a response cannot confirm this finding
 async function saveJudgment(
 	options: RecheckInspectionFindingsOptions,
 	checkpoint: InspectionCheckpoint,
 	judgment: Judgment,
 ): Promise<void> {
+	// keep the last complete baseline if any judgment was skipped
+	if (judgment.confirmed === null || (judgment.confirmed && !judgment.guidance)) {
+		checkpoint.isGuidanceIncomplete = true
+		if (judgment.failure) {
+			reportError(new Error(`Incomplete guidance response (${judgment.failure})`), "inspection")
+		}
+	}
+
+	// flush skipped judgments together after the loop when no charge or reusable guidance needs saving
+	if (judgment.confirmed === null && !judgment.dollars) {
+		return
+	}
 	checkpoint.guidanceDollars = (checkpoint.guidanceDollars ?? 0) + judgment.dollars
 	await options.checkpointStore.write(checkpoint, judgment.dollars)
-	if (judgment.confirmed === null || (judgment.confirmed && !judgment.guidance)) {
-		throw new Error(`Incomplete guidance response (${judgment.failure ?? "missing text"})`)
-	}
 }
 
 function canPrepare(checkpoint: InspectionCheckpoint): boolean {
@@ -230,7 +248,8 @@ export async function prepareInspectionGuidance(options: RecheckInspectionFindin
 		if (decision.confirmed && decision.guidance) {
 			report.fixGuidance = decision.guidance
 			report.evidenceDigest = decision.digest
-		} else if (decision.confirmed === false) {
+		} else {
+			// publish only confirmed findings with usable guidance
 			checkpoint.pass.findings = checkpoint.pass.findings.filter(
 				(verifiedInspectionFinding) => verifiedInspectionFinding !== report,
 			)
@@ -239,9 +258,15 @@ export async function prepareInspectionGuidance(options: RecheckInspectionFindin
 	}
 	// A recheck without a fresh report may still have changed the affected code.
 	for (const finding of storedFindings) {
+		options.signal?.throwIfAborted()
 		const result = checkpoint.rechecks?.results[finding.id]
 		if (result) {
 			await refreshRecheck(options, checkpoint, finding, result)
 		}
+	}
+
+	// persist any remaining exclusions, including a read that had no guidance budget
+	if (checkpoint.isGuidanceIncomplete) {
+		await checkpointStore.write(checkpoint, 0)
 	}
 }

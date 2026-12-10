@@ -1,5 +1,20 @@
 import { z } from "zod"
 
+/**
+ * Identifies synthetic eval projects whose dependencies belong to a test repository.
+ */
+export function isPackageEvalFixturePath(path: string): boolean {
+	return /(?:^|\/)evals\/(?:[^/]+\/)*(?:repositories|fixtures)(?:\/|$)/.test(path)
+}
+
+// a failed check can identify a package, a file, or both
+export const packageCoverageGap = z.object({
+	packageName: z.string().optional(),
+	filePath: z.string().optional(),
+	packageCoverageReason: z.string(),
+})
+export type PackageCoverageGap = z.infer<typeof packageCoverageGap>
+
 export const packageChangeKinds = ["New features", "Breaking changes", "Replacements", "Deprecations"] as const
 export const packageChangeSortOptions = ["Most impact", "Most workspaces", "Newest release", "Alphabetical"] as const
 const packageCallSite = z.object({

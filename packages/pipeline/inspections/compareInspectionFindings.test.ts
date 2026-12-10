@@ -35,7 +35,11 @@ afterEach(() => {
 })
 
 // the comparison over a pool whose Inspection row has the written time and counts given
-async function compare(writtenRow: unknown[]): Promise<{ sentQueries: SentQuery[]; clearSpy: unknown }> {
+async function compare(
+	writtenRow: unknown[],
+	inspectionKind = "performance",
+	report = REPORT,
+): Promise<{ sentQueries: SentQuery[]; clearSpy: unknown }> {
 	// the Inspection's row, the Topic's lock, and the written time, with no stored finding
 	const sentQueries = stubConnectionPool(({ text }) => {
 		if (text.includes("for no key update")) {
@@ -46,12 +50,14 @@ async function compare(writtenRow: unknown[]): Promise<{ sentQueries: SentQuery[
 		if (text.startsWith('select "findings_written_at"')) {
 			return [writtenRow]
 		}
-		return text.startsWith('select "topic_id"') ? [["topic-1", "performance", "abc1234", "2026-12-02 12:00:00+00"]] : []
+		return text.startsWith('select "topic_id"')
+			? [["topic-1", inspectionKind, null, "abc1234", "2026-12-02 12:00:00+00"]]
+			: []
 	})
 
 	// the page copies' clear, then the comparison
 	const clearSpy = spyOn(visitorPageCaches, "clearVisitorPagesOfTopic").mockResolvedValue(undefined)
-	const options = { inspectionId: "inspection-1", reports: [REPORT], recheckResults: {} }
+	const options = { inspectionId: "inspection-1", reports: [report], recheckResults: {} }
 	await compareInspectionFindings({
 		...options,
 		snapshotFiles: new Map([["api/orders.ts", "x"]]),
@@ -87,4 +93,11 @@ test("a second call finds the written time and writes nothing", async () => {
 	const { sentQueries, clearSpy } = await compare(["2026-12-02 13:00:00+00", counts])
 	expect(sentQueries.some(({ text }) => text.startsWith("insert") || text.startsWith("update"))).toBe(false)
 	expect(clearSpy).not.toHaveBeenCalled()
+})
+
+test("a resumed Tech Stack checkpoint cannot insert a historical fixture finding", async () => {
+	// An older checkpoint may have been written when eval projects were still selected.
+	const report = { ...REPORT, filePath: "evals/inspection-findings/repositories/shop/package.json" }
+	const { sentQueries } = await compare([null, null], "upgrades", report)
+	expect(sentQueries.some(({ text }) => text.startsWith('insert into "inspection_findings"'))).toBe(false)
 })

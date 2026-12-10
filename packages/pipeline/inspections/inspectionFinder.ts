@@ -8,7 +8,7 @@ import {
 } from "@carlnotes/contracts/inspections"
 import { inspectModelCost } from "@carlnotes/models/budget"
 import { recordInspectionTools, withInspectionStep } from "@carlnotes/models/inspectionModelCalls"
-import { type Anthropic, INSPECTION_OUTPUT_TOKENS, readInspectionModelPrices } from "@carlnotes/models/models"
+import { type Anthropic, readInspectionModelPrices } from "@carlnotes/models/models"
 import { type BuiltPrompt, fetchPromptTemplate } from "@carlnotes/models/prompts/fetch"
 import { loadPromptFragment } from "@carlnotes/models/prompts/fragment"
 import { fenceRepositoryText, toToolResultFence, writePrompt } from "@carlnotes/models/prompts/write"
@@ -30,6 +30,7 @@ import {
 } from "./inspectionRepositoryMap"
 import { readInspectionRulebook } from "./inspectionRulebook"
 import { type InspectionFindingCandidate, runPerformanceStaticChecks } from "./inspectionStaticChecks"
+import { advanceInspectionSubject } from "./inspectionSubjectProgress"
 import { readQualityInspectionFindingCandidates } from "./qualityReader"
 import { type RiskPlace, riskPlace } from "./readInspectionArchitecture"
 import { type InspectionContext, toInspectionContextText } from "./readInspectionContext"
@@ -75,17 +76,26 @@ export async function runInspectionFindingPass(
 	const map = options.pass.subjectIndex === undefined ? undefined : buildInspectionMap(snapshotFiles)
 	const inspectionSubjects = INSPECTION_KINDS[inspectionKind].subjects
 	const isQualityInspection = inspectionKind === "quality"
+	let pass = options.pass
+
+	// the model can read the snapshot directly even if the preliminary checks failed
 	const inspectionFindingCandidatesBySubject = await collectInspectionFindingCandidates(
 		isQualityInspection,
 		snapshotFiles,
 		map,
-	)
-	const combined = combineIncrementalSubjects(options.readMode, map)
+	).catch((error) => {
+		signal?.throwIfAborted()
+		reportErrorName(error, "inspection", { read: "staticChecks" })
+		pass = { ...pass, isStaticAnalysisIncomplete: true }
+		return undefined
+	})
+
+	// prepare the shared instructions before the first subject
+	const isCombinedSubjectRead = shouldCombineInspectionSubjects(options.readMode, map)
 	const prompts = await buildInspectionFindingPassPrompts({ ...options, map })
 	const { template: subjectTemplate } = await fetchPromptTemplate(
 		isQualityInspection ? "read-quality-subject" : "read-inspection-subject",
 	)
-	let pass = options.pass
 
 	// the four tools, where a report adds a verified finding to the findings the next save keeps
 	let reportedInspectionFindings = pass.findings
@@ -126,7 +136,7 @@ export async function runInspectionFindingPass(
 				? subjectTask(
 						pass,
 						subject,
-						combined,
+						isCombinedSubjectRead,
 						inspectionFindingCandidatesBySubject,
 						subjectTemplate,
 						inspectionSubjects,
@@ -136,13 +146,37 @@ export async function runInspectionFindingPass(
 		}
 		const isLastStep = pass.spentDollars >= pass.budgetDollars
 		const role = options.readMode === "incremental" ? ("incrementalRead" as const) : ("fullRead" as const)
-		const turn = { role, inspectionKind, litellmApiKey, prompts, tools, pass, isLastStep, signal }
+		const turn = {
+			role,
+			inspectionKind,
+			litellmApiKey,
+			prompts,
+			tools,
+			pass,
+			isLastStep,
+			signal,
+			isCombinedSubjectRead,
+		}
 		const prices = await readInspectionModelPrices(inspectionKind, role)
 		const step = pass.step + 1
 		await withInspectionStep(
 			"finder",
 			async () => {
+				// keep earlier findings when one subject exhausts its request retries
 				const message = await sendInspectionFindingPassTurn(turn)
+				if (!message) {
+					pass = advanceInspectionSubject(
+						{ ...pass, step, ending: { status: "partial", riskPlaces: [] } },
+						null,
+						0,
+						isCombinedSubjectRead,
+						inspectionSubjects,
+					)
+					await savePass(pass, 0)
+					return
+				}
+
+				// count each received turn even if its answer is refused or truncated
 				const stepDollars = inspectModelCost(message.usage, prices)
 				pass = {
 					...pass,
@@ -160,115 +194,42 @@ export async function runInspectionFindingPass(
 					...toAnsweredPass({ pass, message, isLastStep, answerToolUses }),
 					findings: reportedInspectionFindings,
 				}
-				pass = advanceSubject(
+				pass = advanceInspectionSubject(
 					pass,
 					message,
 					measurements.reduce((sum, result) => sum + result.resultBytes, 0),
-					combined,
+					isCombinedSubjectRead,
 					inspectionSubjects,
 				)
 				await recordInspectionTools(measurements)
 				await savePass(pass, stepDollars)
 			},
 			step,
-			combined ? "incremental" : subject,
+			isCombinedSubjectRead ? "incremental" : subject,
 		)
 	}
 	return pass
 }
 
 // Small incremental reads share an evidence window across subjects. Full reads isolate each subject.
-function combineIncrementalSubjects(mode: InspectionFinderOptions["readMode"], map?: InspectionRepositoryMap): boolean {
+function shouldCombineInspectionSubjects(
+	mode: InspectionFinderOptions["readMode"],
+	map?: InspectionRepositoryMap,
+): boolean {
 	return mode === "incremental" && !!map && map.files.reduce((sum, file) => sum + file.bytes, 0) <= 32 * 1024
-}
-
-function finishSubjects(
-	pass: InspectionFindingPassCheckpoint,
-	ending: NonNullable<InspectionFindingPassCheckpoint["ending"]>,
-	subjectIndex: number,
-	combined: boolean,
-	inspectionSubjects: readonly InspectionSubject[],
-): InspectionFindingPassCheckpoint {
-	const risks = [...(pass.completedRisks ?? []), ...ending.riskPlaces]
-	// A completed subject is not a complete inspection when the budget ran out between subjects.
-	const nextSubject = ending.status === "finished" ? subjectIndex + 1 : subjectIndex
-	const unfinishedSubjects = combined && ending.status === "finished" ? [] : inspectionSubjects.slice(nextSubject)
-	const status = unfinishedSubjects.length && ending.status === "finished" ? "stoppedAtBudget" : ending.status
-	return { ...pass, unfinishedSubjects, ending: { ...ending, status, riskPlaces: risks } }
-}
-
-// Keep one cumulative spend and one verified fingerprint set across independent subject histories.
-function advanceSubject(
-	pass: InspectionFindingPassCheckpoint,
-	message: Anthropic.Beta.BetaMessage,
-	resultBytes: number,
-	combined: boolean,
-	inspectionSubjects: readonly InspectionSubject[],
-): InspectionFindingPassCheckpoint {
-	const { subjectIndex, ending } = pass
-	if (subjectIndex === undefined) {
-		return pass
-	}
-	if (ending) {
-		if (
-			combined ||
-			ending.status !== "finished" ||
-			subjectIndex + 1 >= inspectionSubjects.length ||
-			pass.spentDollars >= pass.budgetDollars
-		) {
-			return finishSubjects(pass, ending, subjectIndex, combined, inspectionSubjects)
-		}
-		return {
-			...pass,
-			subjectIndex: subjectIndex + 1,
-			partition: 0,
-			coveredPaths: [],
-			indexLookups: [],
-			completedRisks: [...(pass.completedRisks ?? []), ...ending.riskPlaces],
-			messages: [],
-			ending: null,
-		}
-	}
-
-	return nextPartition(pass, message, resultBytes)
-}
-function trackEvidence(
-	pass: InspectionFindingPassCheckpoint,
-	message: Anthropic.Beta.BetaMessage,
-): InspectionFindingPassCheckpoint {
-	const covered = new Set(pass.coveredPaths)
-	const lookups = new Set(pass.indexLookups)
-	for (const block of message.content) {
-		if (block.type === "tool_use" && block.name === "readMap") {
-			const lookup = block.input as { prefix?: string; start?: number }
-			if (lookup.prefix) {
-				lookups.add(`${lookup.prefix}#${lookup.start ?? 0}`)
-			}
-		}
-		if (block.type !== "tool_use" || block.name !== "readFile") {
-			continue
-		}
-		const file = (block.input as { path?: unknown })?.path
-		if (typeof file === "string") {
-			covered.add(file)
-		}
-	}
-	const next = { ...pass, coveredPaths: [...covered], indexLookups: [...lookups].slice(-60) }
-
-	return next
 }
 
 function subjectTask(
 	pass: InspectionFindingPassCheckpoint,
 	subject: InspectionSubject,
-	combined: boolean,
+	isCombinedSubjectRead: boolean,
 	inspectionFindingCandidatesBySubject:
 		| ReadonlyMap<InspectionSubject, readonly InspectionFindingCandidate[]>
 		| undefined,
 	subjectTemplate: string,
 	inspectionSubjects: readonly InspectionSubject[],
 ): string {
-	const subjects = combined ? inspectionSubjects : [subject]
+	const subjects = isCombinedSubjectRead ? inspectionSubjects : [subject]
 	return writePrompt(
 		subjectTemplate,
 		{
@@ -298,25 +259,6 @@ function subjectTask(
 		{ subject: subjects.map((subject) => INSPECTION_SUBJECT_NAMES[subject]).join(", ") },
 	)
 }
-function nextPartition(
-	pass: InspectionFindingPassCheckpoint,
-	message: Anthropic.Beta.BetaMessage,
-	resultBytes: number,
-): InspectionFindingPassCheckpoint {
-	// Reported input already includes the cached prefix. Count each new tool byte as at most one token.
-	const usage = message.usage
-	const used =
-		usage.input_tokens +
-		(usage.cache_creation_input_tokens ?? 0) +
-		(usage.cache_read_input_tokens ?? 0) +
-		usage.output_tokens
-	const next = trackEvidence(pass, message)
-	if (used + resultBytes + INSPECTION_OUTPUT_TOKENS + 4096 < 240000) {
-		return next
-	}
-	return { ...next, partition: (pass.partition ?? 0) + 1, messages: [] }
-}
-
 // the pass after a turn: a refusal ends it, a tool call before the last step is answered, a paused turn goes on, and
 // any other message is the final one, which ends it with its risk places
 function toAnsweredPass({

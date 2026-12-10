@@ -1,18 +1,17 @@
 import {
 	type InspectionPackageChange,
+	type PackageCoverageGap,
 	selectInspectionPackageChanges,
 } from "@carlnotes/contracts/inspectionPackageChanges"
 import type { InspectionFindingPassCheckpoint } from "./inspectionCheckpoint"
 import type { InspectionFinderOptions } from "./inspectionFinder"
 import { toInspectionFindingFingerprint } from "./inspectionFindingFingerprint"
 import { isKnownPublicPackageVersion } from "./npmRegistry"
-import { groupPackageChanges, isPackageReleaseNoteAvailable, packageChangeCandidates } from "./packageChangeCandidates"
-import { type PackageDependency, readDependencies } from "./packageDependencies"
-import {
-	createPackageReleaseEvidenceReader,
-	type PackageReleaseEvidence,
-	toPackageReplacementReason,
-} from "./packageReleaseEvidence"
+import { groupPackageChanges, packageChangeCandidates } from "./packageChangeCandidates"
+import { packageRegistryFailureReason, packageReleaseCoverageReasons } from "./packageCoverage"
+import { type PackageDependency, readDependencies, toPackageVersionKey } from "./packageDependencies"
+import { createPackageReleaseEvidenceReader, type PackageReleaseEvidence } from "./packageReleaseEvidence"
+import { toPackageReplacementReason } from "./packageReleaseSupport"
 import { type PerformanceSite, reviewedSource } from "./packageReplacementReviews"
 import { rankPackageFeatureAdoptions } from "./rankPackageFeatureAdoptions"
 import { toUniqueInspectionFindings } from "./verifyInspectionFinding"
@@ -25,11 +24,12 @@ export type PackageChangeRead = {
 	asOf?: Date
 	metadata: Map<string, string>
 	isPrivate: boolean
-	load?: (packageName: string) => Promise<PackageReleaseEvidence>
+	loadPackageEvidence?: (packageName: string) => Promise<PackageReleaseEvidence>
 	save: (
 		rows: InspectionPackageChange[],
 		incomplete: boolean,
 		fixGuidanceByPackageChangeActionId: Record<string, string>,
+		packageCoverageGaps: PackageCoverageGap[],
 	) => Promise<void>
 }
 
@@ -43,16 +43,16 @@ export async function findPackageChangeFindings(
 	}
 	// Verify manifest citations against the same commit as dependency resolution.
 	const packageFiles = new Map([...snapshotFiles, ...packageChangeRead.metadata])
-	const { dependencies, incomplete: isMetadataIncomplete } = readDependencies(packageFiles)
-	const { rows, incomplete } = await loadChanges(dependencies, packageChangeRead, signal)
+	const { dependencies, packageCoverageGaps } = readDependencies(packageFiles)
+	if (!dependencies.length && !packageCoverageGaps.length) {
+		packageCoverageGaps.push({ packageCoverageReason: "No direct registry dependencies could be checked." })
+	}
+	const rows = await loadPackageChanges(dependencies, packageChangeRead, packageCoverageGaps, signal)
 	const rankedPackageChanges = groupPackageChanges(rows, dependencies)
 	const { packageRankingCostDollars, ranking, remember } = await rankPackageFeatureAdoptions(
 		rankedPackageChanges,
 		options,
-	).catch(() => {
-		signal?.throwIfAborted()
-		return { packageRankingCostDollars: 0, ranking: undefined, remember: undefined }
-	})
+	)
 	// The charged checkpoint must survive either a list write failure or a lost completion write.
 	const spentDollars = pass.spentDollars + packageRankingCostDollars
 	if (packageRankingCostDollars > 0) {
@@ -69,10 +69,13 @@ export async function findPackageChangeFindings(
 		dependencies,
 		packageFiles,
 	)
+	// collapse identical upstream gaps shared by several workspaces
+	const uniquePackageCoverageGaps = new Map(packageCoverageGaps.map((gap) => [JSON.stringify(gap), gap]))
 	await packageChangeRead.save(
 		orderedPackageChanges,
-		isMetadataIncomplete || incomplete,
+		uniquePackageCoverageGaps.size > 0,
 		fixGuidanceByPackageChangeActionId,
+		[...uniquePackageCoverageGaps.values()],
 	)
 	const completedPass = {
 		...pass,
@@ -87,33 +90,66 @@ export async function findPackageChangeFindings(
 	return completedPass
 }
 
-// Most reads have no benchmarks and need no second lookup.
-async function loadPerformanceSites(
-	dependencies: PackageDependency[],
+function toPackageEvidenceLoader(
 	packageChangeRead: PackageChangeRead,
-): Promise<PerformanceSite[]> {
-	if (
-		!packageChangeRead.performanceSites ||
-		!dependencies.some((dependency) => dependency.review?.packageReplacementBenchmark)
-	) {
-		return []
+	packageCoverageGaps: PackageCoverageGap[],
+	signal?: AbortSignal,
+): (packageName: string) => Promise<PackageReleaseEvidence | null> {
+	const readEvidence =
+		packageChangeRead.loadPackageEvidence ?? createPackageReleaseEvidenceReader(undefined, packageChangeRead.asOf)
+	// retain the first failure for a shared dependency or its proposed successor
+	return async (packageName: string) => {
+		try {
+			return await readEvidence(packageName)
+		} catch (error) {
+			signal?.throwIfAborted()
+			packageCoverageGaps.push({ packageName, packageCoverageReason: packageRegistryFailureReason(error) })
+			return null
+		}
 	}
-	return packageChangeRead.performanceSites()
 }
 
-async function loadChanges(
+async function readPackageBenchmarkSites(
 	dependencies: PackageDependency[],
 	packageChangeRead: PackageChangeRead,
+	packageCoverageGaps: PackageCoverageGap[],
 	signal?: AbortSignal,
-): Promise<{ rows: InspectionPackageChange[]; incomplete: boolean }> {
-	let incomplete = dependencies.length === 0
-	const sources = new Map<string, PackageReleaseEvidence | null>()
-	// Losing optional benchmark evidence must not discard independent release actions.
-	const performanceCallSites = await loadPerformanceSites(dependencies, packageChangeRead).catch(() => {
-		signal?.throwIfAborted()
-		incomplete = true
+): Promise<PerformanceSite[]> {
+	const dependenciesWithBenchmarks = dependencies.filter((dependency) => dependency.review?.packageReplacementBenchmark)
+	if (!packageChangeRead.performanceSites || !dependenciesWithBenchmarks.length) {
 		return []
-	})
+	}
+
+	// Missing benchmark data affects only the packages that use it.
+	try {
+		return await packageChangeRead.performanceSites()
+	} catch {
+		signal?.throwIfAborted()
+		for (const dependency of dependenciesWithBenchmarks) {
+			packageCoverageGaps.push({
+				packageName: dependency.packageName,
+				packageCoverageReason: "Couldn’t read the performance benchmark.",
+			})
+		}
+		return []
+	}
+}
+
+async function loadPackageChanges(
+	dependencies: PackageDependency[],
+	packageChangeRead: PackageChangeRead,
+	packageCoverageGaps: PackageCoverageGap[],
+	signal?: AbortSignal,
+): Promise<InspectionPackageChange[]> {
+	// keep lookup failures local to the affected packages
+	const sources = new Map<string, PackageReleaseEvidence | null>()
+	// preserve independent changes when benchmark evidence is unavailable
+	const performanceCallSites = await readPackageBenchmarkSites(
+		dependencies,
+		packageChangeRead,
+		packageCoverageGaps,
+		signal,
+	)
 	const publicPackageNames = new Set(
 		dependencies
 			.filter(
@@ -125,26 +161,46 @@ async function loadChanges(
 	)
 	const rows: InspectionPackageChange[] = []
 	const packageRenames: InspectionPackageChange[] = []
-	const load = packageChangeRead.load ?? createPackageReleaseEvidenceReader(undefined, packageChangeRead.asOf)
+	const loadPackageEvidence = toPackageEvidenceLoader(packageChangeRead, packageCoverageGaps, signal)
+	const checkedPackageVersions = new Set<string>()
 	// Look up each public package once for the selected commit.
 	for (const dependency of dependencies) {
 		signal?.throwIfAborted()
 		if (packageChangeRead.isPrivate && !publicPackageNames.has(dependency.packageName)) {
-			incomplete = true
+			packageCoverageGaps.push({
+				packageName: dependency.packageName,
+				packageCoverageReason: "Skipped the registry lookup because the package wasn’t verified as public.",
+			})
 			continue
 		}
-		const upstreamEvidence = await loadPackage(dependency.packageName, sources, load)
+		const upstreamEvidence = await loadPackage(dependency.packageName, sources, loadPackageEvidence)
 		if (!upstreamEvidence) {
-			incomplete = true
 			continue
 		}
 		const source = canUseReview(dependency, upstreamEvidence, packageChangeRead.isPrivate, publicPackageNames)
 			? reviewedSource(dependency, upstreamEvidence, performanceCallSites, packageChangeRead.repositoryUrl)
 			: upstreamEvidence
-		incomplete ||= hasMissingRelease(dependency, source, packageChangeRead.asOf)
-		const replacementPackageName = await loadAlternative(dependency, source, sources, load, packageChangeRead.asOf)
+		// Workspaces on the same version share upstream release evidence.
+		const packageVersionKey = toPackageVersionKey(dependency)
+		if (!checkedPackageVersions.has(packageVersionKey)) {
+			checkedPackageVersions.add(packageVersionKey)
+			for (const packageCoverageReason of packageReleaseCoverageReasons(
+				dependency,
+				upstreamEvidence,
+				packageChangeRead.asOf,
+			)) {
+				packageCoverageGaps.push({ packageName: dependency.packageName, packageCoverageReason })
+			}
+		}
+		const replacementPackageName = await loadAlternative(
+			dependency,
+			source,
+			sources,
+			loadPackageEvidence,
+			packageChangeRead.asOf,
+		)
 		const replacementEvidence = sources.get(replacementPackageName ?? "")
-		incomplete ||= replacementEvidence === null || replacementEvidence?.incomplete === true
+		recordReplacementPackageGaps(packageCoverageGaps, replacementPackageName, replacementEvidence)
 		// Collect author-directed migrations separately from workspace-specific comparisons.
 		const packageChanges = packageChangeCandidates(
 			dependency,
@@ -163,7 +219,23 @@ async function loadChanges(
 		)
 	}
 	signal?.throwIfAborted()
-	return { rows: [...rows, ...groupPackageRenames(packageRenames)], incomplete }
+	return [...rows, ...groupPackageRenames(packageRenames)]
+}
+
+function recordReplacementPackageGaps(
+	packageCoverageGaps: PackageCoverageGap[],
+	replacementPackageName: string | undefined,
+	replacementEvidence: PackageReleaseEvidence | null | undefined,
+): void {
+	if (!replacementPackageName || !replacementEvidence?.incomplete) {
+		return
+	}
+
+	// A partial lookup still needs an explanation when the provider supplied no details.
+	const reasons = replacementEvidence.packageCoverageReasons
+	for (const packageCoverageReason of reasons?.length ? reasons : ["Couldn’t verify the replacement package."]) {
+		packageCoverageGaps.push({ packageName: replacementPackageName, packageCoverageReason })
+	}
 }
 
 function appendPackageChanges(
@@ -280,7 +352,7 @@ async function loadAlternative(
 	dependency: PackageDependency,
 	source: PackageReleaseEvidence,
 	sources: Map<string, PackageReleaseEvidence | null>,
-	load: NonNullable<PackageChangeRead["load"]>,
+	loadPackageEvidence: ReturnType<typeof toPackageEvidenceLoader>,
 	now = new Date(),
 ): Promise<string | undefined> {
 	const packageName = readReplacementPackageName(dependency, source) ?? source.replacementPackageName
@@ -292,43 +364,18 @@ async function loadAlternative(
 	) {
 		return
 	}
-	await loadPackage(packageName, sources, load)
+	await loadPackage(packageName, sources, loadPackageEvidence)
 	return packageName
 }
 
 async function loadPackage(
 	packageName: string,
 	sources: Map<string, PackageReleaseEvidence | null>,
-	load: NonNullable<PackageChangeRead["load"]>,
+	loadPackageEvidence: ReturnType<typeof toPackageEvidenceLoader>,
 ): Promise<PackageReleaseEvidence | null> {
 	// A failed lookup also belongs to this read and must not be retried per workspace.
 	if (!sources.has(packageName)) {
-		sources.set(packageName, await load(packageName).catch(() => null))
+		sources.set(packageName, await loadPackageEvidence(packageName))
 	}
 	return sources.get(packageName) ?? null
-}
-
-// Missing releases cannot establish that a repository has no actionable changes.
-function hasMissingRelease(dependency: PackageDependency, source: PackageReleaseEvidence, asOf = new Date()): boolean {
-	if (
-		source.incomplete ||
-		!source.packageMetadataByVersion[dependency.installedPackageVersion] ||
-		!/^\d+\.\d+\.\d+$/.test(source.latestStablePackageVersion)
-	) {
-		return true
-	}
-	const documented = new Set(
-		source.changes
-			.filter((packageChangeSummary) => isPackageReleaseNoteAvailable(packageChangeSummary, asOf))
-			.map((packageChangeSummary) => packageChangeSummary.version),
-	)
-	return Object.keys(source.packageMetadataByVersion).some(
-		(packageVersion) =>
-			/^\d+\.\d+\.\d+$/.test(packageVersion) &&
-			Bun.semver.order(packageVersion, dependency.installedPackageVersion) > 0 &&
-			Bun.semver.order(packageVersion, source.latestStablePackageVersion) <= 0 &&
-			(!Number.isFinite(Date.parse(source.publishedAtByPackageVersion[packageVersion] ?? "")) ||
-				(Date.parse(source.publishedAtByPackageVersion[packageVersion] ?? "") <= asOf.getTime() &&
-					!documented.has(packageVersion))),
-	)
 }

@@ -1,10 +1,12 @@
 import { authorizedRepositoryColumns } from "@carlnotes/db/inspectionMetadata"
+
 // the Inspection Findings read that the web list, the mobile list, and read_inspection_findings call: one page of a
 // Topic's findings in the read's order, each with its title, the reader's thumbs, and its shown lines' GitHub permalink
 // and without its fix sketch, how many findings the statuses match, and the latest compared Inspection's counts. the
 // lists read numbered pages and read_inspection_findings reads by the cursor. its caller checks the Topic's access first
 
 import type { ratings } from "@carlnotes/contracts/enums"
+import { isPackageEvalFixturePath } from "@carlnotes/contracts/inspectionPackageChanges"
 import {
 	FINDING_TYPE_SUBJECTS,
 	INSPECTION_FINDINGS_PAGE_SIZE,
@@ -361,6 +363,7 @@ async function readPackageIssues({
 			.select({
 				id: inspectionFindings.id,
 				status: inspectionFindings.status,
+				filePath: inspectionFindings.filePath,
 				fingerprint: inspectionFindings.fingerprint,
 			})
 			.from(inspectionFindings)
@@ -374,8 +377,9 @@ async function readPackageIssues({
 
 	// Preserve closed history while showing one migration for all active versions.
 	const visibleInspectionFindings = storedInspectionFindings.filter(
-		({ status, fingerprint }) =>
-			(status !== "open" && status !== "reopened") || !replacedReviewFingerprints?.has(fingerprint),
+		({ status, fingerprint, filePath }) =>
+			!isPackageEvalFixturePath(filePath) &&
+			((status !== "open" && status !== "reopened") || !replacedReviewFingerprints?.has(fingerprint)),
 	)
 	// Closed findings retain their evidence but cannot request Fix Prompts.
 	const { ids, inspectionPackageChanges, findingCount } = toPackageIssuePage(

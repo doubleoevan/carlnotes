@@ -12,6 +12,7 @@ import { type InspectionReportCardElements, InspectionReportCardRows } from "./I
 // elements that render nothing, so the test reads the tree the shared rows return
 const ELEMENTS: InspectionReportCardElements = {
 	Frame: () => null,
+	PackageCoverageLine: () => null,
 	Row: () => null,
 	Link: () => null,
 	FixAll: () => null,

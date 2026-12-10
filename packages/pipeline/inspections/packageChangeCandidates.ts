@@ -3,12 +3,12 @@ import {
 	selectInspectionPackageChanges,
 } from "@carlnotes/contracts/inspectionPackageChanges"
 import { type PackageDependency, toPackageVersionKey } from "./packageDependencies"
+import type { PackageReleaseEvidence } from "./packageReleaseEvidence"
 import {
-	type PackageReleaseEvidence,
 	selectMaintainedPackageVersion,
-	supportsRelease,
+	supportsPackageRelease,
 	toPackageReplacementReason,
-} from "./packageReleaseEvidence"
+} from "./packageReleaseSupport"
 
 /** Collects the release changes and replacements supported by this dependency’s call sites. */
 export function packageChangeCandidates(
@@ -351,7 +351,7 @@ function isTargetPackageVersionSupported(
 		Date.parse(source.publishedAtByPackageVersion[targetPackageVersion] ?? "") <= asOf.getTime() &&
 		Bun.semver.order(dependency.installedPackageVersion, targetPackageVersion) < 0 &&
 		Bun.semver.order(targetPackageVersion, source.latestStablePackageVersion) <= 0 &&
-		supportsRelease(dependency, source, targetPackageVersion)
+		supportsPackageRelease(dependency, source, targetPackageVersion)
 	)
 }
 

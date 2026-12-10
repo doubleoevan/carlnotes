@@ -71,15 +71,16 @@ export type ReadInspectionArchitectureOptions = {
  */
 export async function readInspectionArchitecture(
 	options: ReadInspectionArchitectureOptions,
-): Promise<{ architecture: InspectionArchitecture; dollars: number }> {
+): Promise<{ architecture: InspectionArchitecture; dollars: number; isArchitectureIncomplete?: boolean }> {
 	// no cents left makes no call
 	if (options.limitCents <= 0) {
-		return { architecture: EMPTY_ARCHITECTURE, dollars: 0 }
+		return { architecture: EMPTY_ARCHITECTURE, dollars: 0, isArchitectureIncomplete: true }
 	}
 
 	// one call with no tools and the output locked to the schema
 	const { inspectionKind, litellmApiKey, treeEntries, snapshotFiles } = options
 	const { output, stopReason, dollars } = await sendSchemaLockedInspectionCall({
+		canSkipFailedInspectionRequest: true,
 		inspectionKind,
 		litellmApiKey,
 		prompt: (await buildArchitectureReadPrompt(options)).prompt,
@@ -90,7 +91,7 @@ export async function readInspectionArchitecture(
 	// An unreadable architecture leaves the map empty.
 	if (!output) {
 		reportError(new Error(`the architecture read returned no map: ${stopReason}`), "inspection")
-		return { architecture: EMPTY_ARCHITECTURE, dollars }
+		return { architecture: EMPTY_ARCHITECTURE, dollars, isArchitectureIncomplete: true }
 	}
 	const treePaths = new Set(treeEntries.map((treeEntry) => treeEntry.path))
 	return { architecture: toCheckedArchitecture(output, { snapshotFiles, treePaths }), dollars }

@@ -28,6 +28,7 @@ import {
 
 test("the audit log omits the first-inspection explanation and keeps other read reasons", () => {
 	// The first entry needs only the mode. A later change of scope still needs context.
+	expect(toInspectionReadLabel({ readMode: "full", readReasons: ["owner", "incomplete"] })).toBe("Partial read")
 	expect(toInspectionReadLabel({ readMode: "full", readReasons: ["first"] })).toBe("Full read")
 	expect(toInspectionReadLabel({ readMode: "full", readReasons: ["selection"] })).toBe(
 		"Full read · The selected workspaces changed.",

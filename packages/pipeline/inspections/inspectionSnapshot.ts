@@ -53,7 +53,7 @@ export type InspectionSnapshotOptions = {
  */
 export function toModulePathsHash(
 	modulePaths: string[] | null,
-	rulesVersion: number = INSPECTABLE_FILE_RULES_VERSION,
+	rulesVersion: number = INSPECTABLE_FILE_RULES_VERSION.performance,
 ): string {
 	const hashed = JSON.stringify({ modulePaths: modulePaths?.toSorted() ?? null, rulesVersion })
 	return new Bun.CryptoHasher("sha256").update(hashed).digest("hex")
@@ -101,7 +101,9 @@ function toSnapshotKey({
 		commitSha,
 		modulePathsHash: toModulePathsHash(
 			modulePaths,
-			inspectionKind === "quality" ? 3 : inspectionKind === "upgrades" ? 4 : undefined,
+			inspectionKind === "quality" || inspectionKind === "upgrades"
+				? INSPECTABLE_FILE_RULES_VERSION[inspectionKind]
+				: undefined,
 		),
 	})
 }

@@ -440,7 +440,7 @@ async function checkGitHubStatus(response: Response, path: string): Promise<void
 	if (response.status === 404) {
 		throw new RepositoryReadError("notFound", `GitHub found nothing at ${path}`)
 	}
-	throw new RepositoryReadError("failed", `GitHub returned ${response.status} for ${path}`)
+	throw new RepositoryReadError("failed", `GitHub returned ${response.status} for ${path}`, response.status)
 }
 
 // the api host, which alone is sent the token, and the archive host a tarball redirects to

@@ -62,9 +62,11 @@ function yarnVersions(text: string): Map<string, PackageResolution> {
 	// Yarn can map several selectors to a single installed version.
 	const packageMetadataByVersion = new Map<string, PackageResolution>()
 	for (const block of text.split(/\n(?=\S)/)) {
-		const installedPackageVersion = parseExactVersion(block.match(/\n\s+version:?\s+"?([^\s"]+)/)?.[1])
+		// A prerelease is a readable lock entry even though it cannot supply a stable version.
+		const lockedPackageVersion = block.match(/\n\s+version:?\s+"?([^\s"]+)/)?.[1]
+		const installedPackageVersion = parseExactVersion(lockedPackageVersion)
 		const local = /\n\s+resolution:\s*"?[^\s"]+@(?:workspace|link|portal|file):/.test(block)
-		if (!local && !installedPackageVersion) {
+		if (!local && !lockedPackageVersion) {
 			continue
 		}
 		const header = block.slice(0, block.indexOf("\n")).replaceAll('"', "").replace(/:$/, "")
@@ -82,9 +84,13 @@ function yarnVersions(text: string): Map<string, PackageResolution> {
 }
 
 /** Parses a snapshot’s locks once and returns a resolver for its workspaces. */
-export function readPackageLockfiles(files: Map<string, string>): { resolve: ResolvePackageLock; incomplete: boolean } {
+export function readPackageLockfiles(files: Map<string, string>): {
+	resolve: ResolvePackageLock
+	unreadableLockfileNames: string[]
+} {
 	// Parse each file once, even when hundreds of declarations share the same lock.
-	const npmLock = parseLock<NpmLock>(files.get("npm-shrinkwrap.json") ?? files.get("package-lock.json"), JSON.parse)
+	const npmLockName = files.has("npm-shrinkwrap.json") ? "npm-shrinkwrap.json" : "package-lock.json"
+	const npmLock = parseLock<NpmLock>(files.get(npmLockName), JSON.parse)
 	// npm v1 lists root pins by name. Later versions record their full installation paths.
 	const npm =
 		npmLock?.packages ??
@@ -106,11 +112,21 @@ export function readPackageLockfiles(files: Map<string, string>): { resolve: Res
 	const yarn = yarnVersions(files.get("yarn.lock") ?? "")
 
 	// A failed read is different from a repository without a lockfile.
-	const incomplete =
-		((files.has("npm-shrinkwrap.json") || files.has("package-lock.json")) && !npm) ||
-		(files.has("bun.lock") && !bun) ||
-		(files.has("pnpm-lock.yaml") && !pnpm?.importers) ||
-		(files.has("yarn.lock") && !yarn.size)
+	const unreadableLockfileNames = packageLockfileNames.filter((name) => {
+		if (!files.has(name)) {
+			return false
+		}
+		if (name === "bun.lock") {
+			return !bun
+		}
+		if (name === "pnpm-lock.yaml") {
+			return !pnpm?.importers
+		}
+		if (name === "yarn.lock") {
+			return !yarn.size
+		}
+		return name === npmLockName && !npm
+	})
 	const resolve: ResolvePackageLock = (packageManager, workspace, name, range, workspaceName) => {
 		// Use only the lock belonging to the workspace's package manager.
 		if (packageManager === "npm") {
@@ -128,7 +144,7 @@ export function readPackageLockfiles(files: Map<string, string>): { resolve: Res
 		}
 		return { installedPackageVersion: parseExactVersion(range), hasPublicPackageArchive: false }
 	}
-	return { resolve, incomplete }
+	return { resolve, unreadableLockfileNames }
 }
 
 // Only top-level suffixes describe this installer's peers. A peer may have its own peers.

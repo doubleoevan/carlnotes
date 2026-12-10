@@ -25,7 +25,9 @@ Open **Report** for Stack health. If Carl couldn’t verify every dependency or 
 
 Suppose a library adds a page iterator. Your export and sync jobs both follow page tokens by hand. Check the release notes and the two call sites Carl links. Copy **Fix prompt** to ask your agent to adapt both loops, refresh the lockfile and run the checks your project declares. Verify the change in your own CI. Carl gives you a prompt to copy. He never installs packages, edits your repository or creates, updates or merges pull requests.
 
-Carl can recommend a replacement when an author retires a package, maintenance stops or your runtime supports the same operation. Check the linked evidence before you switch. A version gap alone earns no recommendation. Replacements count toward **Stack health**. Optional features leave the score alone. A replacement, a major upgrade or a change across ten or more calls asks your agent for an OpenSpec plan and waits for your approval.
+Carl can recommend a replacement when an author retires a package, maintenance stops or your runtime supports the same operation. Check the linked evidence before you switch. A version gap alone earns no recommendation. Open deprecations and replacements lower **Stack health**. Optional features leave the score alone. A replacement, a major upgrade or a change across ten or more calls asks your agent for an OpenSpec plan and waits for your approval.
+
+If a Tech Stack check fails, Carl continues with the other packages. Open **Report** and choose **Show incomplete checks** to see which packages or files Carl couldn’t verify and why. Older reports may only show a general warning.
 
 ### How Carl checks a replacement
 

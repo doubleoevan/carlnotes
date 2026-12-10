@@ -11,6 +11,7 @@ import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connect
 import type { topics } from "@carlnotes/db/schema/topics"
 import { toSignedInApp } from "../testSession"
 import * as accessibleFindings from "../topic/accessibleFindings"
+import * as inspectionPackageChanges from "./inspectionPackageChanges"
 import { inspectionReportCardRoute } from "./inspectionReportCardRoute"
 
 // a stored report card of a score, with one subject at the same score
@@ -36,8 +37,8 @@ let gradedInspectionRows: unknown[][]
 // two graded Inspections, a Topic an outsider may not view, and the gate, which only the member passes
 beforeEach(() => {
 	gradedInspectionRows = [
-		[toStoredReportCard(88), 48_210, "2026-12-05 12:00:00+00"],
-		[toStoredReportCard(80), 47_900, "2026-12-01 12:00:00+00"],
+		[toStoredReportCard(88), 48_210, "2026-12-05 12:00:00+00", "inspection-88"],
+		[toStoredReportCard(80), 47_900, "2026-12-01 12:00:00+00", "inspection-80"],
 	]
 	stubConnectionPool(({ text }) => (text.includes('from "inspections"') ? gradedInspectionRows : []))
 
@@ -109,4 +110,24 @@ test("an outsider and a Topic that runs Scans read not found", async () => {
 		404,
 		{ error: "not found" },
 	])
+})
+
+test("the Tech Stack report carries specific incomplete checks and respects Topic access", async () => {
+	// A reader without Topic access cannot request the stored coverage details.
+	const packageCoverageGaps = [{ packageName: "pages", packageCoverageReason: "The npm metadata request timed out." }]
+	const lookup = spyOn(inspectionPackageChanges, "readInspectionPackageCoverage").mockResolvedValue({
+		isPackageCoverageIncomplete: true,
+		packageCoverageGaps,
+	})
+	spyOn(accessibleFindings, "loadViewableTopic").mockImplementation(async (userId) =>
+		userId === "outsider" ? null : ({ ...INSPECTION_TOPIC, inspectionKind: "upgrades" } as typeof topics.$inferSelect),
+	)
+	expect((await readReportCard("outsider"))[0]).toBe(404)
+	expect(lookup).not.toHaveBeenCalled()
+
+	// A visitor sees the report and the same package reasons as a member.
+	const [status, body] = await readReportCard(null)
+	expect(status).toBe(200)
+	expect(inspectionReportCardResponse.parse(body).packageCoverageGaps).toEqual(packageCoverageGaps)
+	expect(lookup).toHaveBeenCalledWith("topic-1", "inspection-88")
 })

@@ -56,13 +56,13 @@ export const CODE_QUALITY_STORY_REPORT_CARD: InspectionReportCard = {
 /** The Stack health score stays in Report. Package changes appear in Issues. */
 const TECH_STACK_STORY_REPORT_CARD: InspectionReportCard = {
 	...STORY_REPORT_CARD,
-	score: 100,
+	score: 96.28,
 	scoreChange: null,
-	severityCounts: { critical: 0, high: 0, medium: 0, low: 0 },
-	openCount: 0,
+	severityCounts: { critical: 0, high: 0, medium: 1, low: 1 },
+	openCount: 2,
 	fixedCount: 0,
 	dismissedCount: 0,
-	subjects: [toStorySubject("stackHealth", 100, [0, 0, 0, 0])],
+	subjects: [toStorySubject("stackHealth", 96.28, [0, 0, 1, 1])],
 }
 
 // Keep the report heading and scores aligned with the kind in both apps’ stories.

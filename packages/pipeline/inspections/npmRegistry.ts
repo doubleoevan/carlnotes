@@ -40,6 +40,12 @@ function toNpmPackageUrl(packageName: string): string {
 	return "https://registry.npmjs.org/".concat(encodeURIComponent(packageName))
 }
 
+export class NpmRegistryError extends Error {
+	constructor(readonly status: number) {
+		super("Registry metadata unavailable")
+	}
+}
+
 /** Reads the public package history from npm at most once per entity tag. */
 export async function readNpmMetadata(packageName: string): Promise<NpmPackageMetadata> {
 	// Revalidate the cached document with the registry.
@@ -54,7 +60,8 @@ export async function readNpmMetadata(packageName: string): Promise<NpmPackageMe
 		return cachedMetadata.packageMetadata
 	}
 	if (!response.ok) {
-		throw new Error("Registry metadata unavailable")
+		await response.body?.cancel()
+		throw new NpmRegistryError(response.status)
 	}
 	// Large packages publish thousands of versions in a single npm registry document.
 	const responseText = await readBoundedBody({ response, label: packageUrl, maxBytes: 32_000_000 })

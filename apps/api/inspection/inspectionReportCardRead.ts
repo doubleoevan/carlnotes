@@ -17,12 +17,20 @@ const COMPARED_REPORT_CARD_COUNT = 2
  * Reads an inspection Topic's latest report card with its score's change, or null if no Inspection stored one.
  */
 export async function readInspectionReportCard(topicId: string): Promise<InspectionReportCard | null> {
+	return (await readGradedInspection(topicId))?.reportCard ?? null
+}
+
+/** Keep the report's inspection ID available to reads that also need its package evidence. */
+export async function readGradedInspection(
+	topicId: string,
+): Promise<{ inspectionId: string; reportCard: InspectionReportCard } | null> {
 	// the Topic's latest two Inspections that stored a report card
 	const gradedInspections = await db
 		.select({
 			reportCard: inspections.reportCard,
 			inspectedLineCount: inspections.inspectedLineCount,
 			findingsWrittenAt: inspections.findingsWrittenAt,
+			inspectionId: inspections.id,
 		})
 		.from(inspections)
 		.where(and(eq(inspections.topicId, topicId), isNotNull(inspections.reportCard)))
@@ -36,10 +44,13 @@ export async function readInspectionReportCard(topicId: string): Promise<Inspect
 		return null
 	}
 	return {
-		...reportCard,
-		scoreChange: toInspectionScoreChange(reportCard.score, previous?.reportCard?.score ?? null),
-		openCount: toOpenCount(reportCard.severityCounts),
-		inspectedLineCount: latest.inspectedLineCount ?? 0,
-		gradedAt: (latest.findingsWrittenAt ?? new Date()).toISOString(),
+		inspectionId: latest.inspectionId,
+		reportCard: {
+			...reportCard,
+			scoreChange: toInspectionScoreChange(reportCard.score, previous?.reportCard?.score ?? null),
+			openCount: toOpenCount(reportCard.severityCounts),
+			inspectedLineCount: latest.inspectedLineCount ?? 0,
+			gradedAt: (latest.findingsWrittenAt ?? new Date()).toISOString(),
+		},
 	}
 }

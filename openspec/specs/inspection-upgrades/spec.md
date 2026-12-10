@@ -63,7 +63,7 @@ Web and mobile SHALL show one issue row per package change. Link its package nam
 
 #### Scenario: A deprecated tool has no imports
 - **WHEN** the inspection verifies a deprecated installed version and its direct declaration in the pinned manifest
-- **THEN** publish a review issue at that declaration with the Deprecations label and a compatibility planning prompt with medium effort. Preserve its rating and status across reads. Leave Stack health unchanged and avoid recommending an unverified replacement.
+- **THEN** publish a review issue at that declaration with the Deprecations label and a compatibility planning prompt with medium effort. Preserve its rating and status across reads. Lower Stack health for verified open deprecations and avoid recommending an unverified replacement.
 
 #### Scenario: Compare a recommendation with the latest release
 - **WHEN** a package has a verified feature or a replacement
@@ -76,3 +76,27 @@ Web and mobile SHALL show one issue row per package change. Link its package nam
 #### Scenario: Nothing qualifies
 - **WHEN** every dependency is current and has no relevant news
 - **THEN** show the standard empty Issues table and distinguish this from a failed read or filters with no matches
+
+### Requirement: Explain incomplete package checks
+
+The Tech Stack inspection SHALL exclude synthetic eval fixture repositories and store each observed coverage gap with the affected package or file and a safe reason. The web and mobile report SHALL show these details alongside the grade.
+
+#### Scenario: A dependency has missing release notes
+- **WHEN** an inspection can verify one release but lacks evidence for another
+- **THEN** retain verified changes and name the package and the missing evidence in the report
+
+#### Scenario: A workspace cannot be read
+- **WHEN** a file cannot be parsed or selected
+- **THEN** identify the affected path and reason without guessing a package or revealing raw errors
+
+#### Scenario: A synthetic project is present
+- **WHEN** a repository includes eval fixture projects alongside real workspaces
+- **THEN** their declarations and calls contribute neither findings nor coverage gaps
+
+#### Scenario: An older report only records partial coverage
+- **WHEN** no detailed reasons were stored
+- **THEN** show the general warning without inventing reasons
+
+#### Scenario: A library or optional workspace file cannot be read
+- **WHEN** a package lookup or an optional metadata request fails temporarily
+- **THEN** finish the independent checks, keep verified findings and report the gap without suppressing cancellation or loss of repository access

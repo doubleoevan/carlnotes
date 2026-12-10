@@ -2,6 +2,7 @@ import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { INSPECTION_KINDS, type InspectionFindingUsage } from "@carlnotes/contracts/inspections"
 import { type Anthropic, INSPECTION_OUTPUT_TOKENS, inspectModel } from "@carlnotes/models/models"
 import type { InspectionFindingPassCheckpoint } from "./inspectionCheckpoint"
+import { skipFailedInspectionRequest } from "./schemaLockedInspectionCall"
 import type { InspectionTool } from "./snapshotReadTools"
 
 const COMPACTION_BETA = "compact-2026-01-12"
@@ -22,7 +23,9 @@ export function sendInspectionFindingPassTurn({
 	pass,
 	isLastStep,
 	signal,
+	isCombinedSubjectRead,
 }: {
+	isCombinedSubjectRead: boolean
 	role: "fullRead" | "incrementalRead"
 	inspectionKind: InspectionKind
 	litellmApiKey?: string
@@ -32,7 +35,7 @@ export function sendInspectionFindingPassTurn({
 	pass: InspectionFindingPassCheckpoint
 	isLastStep: boolean
 	signal?: AbortSignal
-}): Promise<Anthropic.Beta.BetaMessage> {
+}): Promise<Anthropic.Beta.BetaMessage | null> {
 	// Compaction retains file reads, possible findings and risk places.
 	const compactionEdit = {
 		type: "compact_20260112" as const,
@@ -42,7 +45,7 @@ export function sendInspectionFindingPassTurn({
 
 	// the turn, with the same tools on every step so the cache holds
 	const { client, aiModelAlias, isUsingAnthropicOptions } = inspectModel(inspectionKind, litellmApiKey, role)
-	return client.beta.messages.create(
+	const request = client.beta.messages.create(
 		{
 			model: aiModelAlias,
 			max_tokens: INSPECTION_OUTPUT_TOKENS,
@@ -57,6 +60,18 @@ export function sendInspectionFindingPassTurn({
 		},
 		{ signal },
 	)
+
+	// keep the normal retry path when no subject got a response and there is no other session to try
+	return request.catch((error) => {
+		const hasNextSubject =
+			!isCombinedSubjectRead &&
+			pass.subjectIndex !== undefined &&
+			pass.subjectIndex + 1 < INSPECTION_KINDS[inspectionKind].subjects.length
+		if (!pass.usage.turnCount && (!hasNextSubject || isLastStep)) {
+			throw error
+		}
+		return skipFailedInspectionRequest(error, signal)
+	})
 }
 
 /** Include the usage of each compaction in the same turn. */

@@ -1277,33 +1277,32 @@ write no `inspections` row, and send no notice. The Topic SHALL stay scheduled.
 
 ### Requirement: A manual Inspection on an unchanged commit is refused
 
-Except for an owner’s confirmed Full re-read, a manual start SHALL be refused if the default branch's commit equals the last succeeded Inspection's commit SHA and
-the module paths are the ones that Inspection read, because it would cost the same and find the same. The refusal
-SHALL write no row and charge nothing. If that Inspection recorded that its finding pass stopped at its Budget, the
-start SHALL NOT be refused as unchanged.
+Except for an owner's confirmed Full re-read, a manual start SHALL be refused without a row or charge when the latest successful inspection fully covered the same commit and module paths. A previous budget stop or incomplete read SHALL allow another inspection. Web and mobile SHALL label incomplete reads **Partial read**.
 
 #### Scenario: Nothing was pushed
 
-- **GIVEN** a Topic whose last succeeded Inspection pinned `abc1234`, with the same module paths
-- **WHEN** an editor asks for an ordinary manual Inspection while the default branch is at `abc1234`
-- **THEN** the start is refused as unchanged, with no row and no charge
+- **WHEN** a completed inspection covered the same commit and module paths
+- **THEN** refuse an ordinary manual start as unchanged without writing a row or charging
 
 #### Scenario: A manual Inspection after a failed one
 
-- **GIVEN** a Topic whose only Inspection at `abc1234` failed
-- **WHEN** an editor asks for an ordinary manual Inspection while the default branch is at `abc1234`
-- **THEN** the start is not refused as unchanged
+- **WHEN** only a failed inspection exists for the current commit
+- **THEN** allow another inspection
 
 #### Scenario: A new commit
 
-- **WHEN** an editor asks for an ordinary manual Inspection and the default branch has a newer commit
-- **THEN** the start is not refused as unchanged
+- **WHEN** the default branch advances
+- **THEN** allow another inspection
 
 #### Scenario: The last pass stopped at a limit
 
-- **GIVEN** a Topic whose last succeeded Inspection pinned `abc1234` and recorded that its pass stopped at its Budget
-- **WHEN** an editor asks for an ordinary manual Inspection while the default branch is at `abc1234`, with the same module paths
-- **THEN** the start is not refused as unchanged
+- **WHEN** the latest successful inspection stopped at its budget
+- **THEN** allow another inspection at the same commit and selection
+
+#### Scenario: Guidance or rechecks were incomplete
+
+- **WHEN** an inspection publishes verified results with an incomplete read
+- **THEN** keep the previous complete baseline and allow a manual inspection at the same commit
 
 ### Requirement: A failed scheduled Inspection is scheduled again a day later, once
 

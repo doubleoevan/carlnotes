@@ -12,12 +12,14 @@ import {
 	readInspectionModelPrices,
 	toStructuredOutputSchema,
 } from "@carlnotes/models/models"
+import { reportErrorName } from "@carlnotes/server/monitoring"
 import type { z } from "zod"
 import { toJsonSchema } from "./snapshotReadTools"
 
 // the call's kind, role, key, prompt with the system prompt before it if it has one, and output schema
 export type SchemaLockedInspectionCallOptions<Output> = {
 	signal?: AbortSignal
+	canSkipFailedInspectionRequest?: boolean
 	inspectionKind: InspectionKind
 	role?: InspectionModelRole
 	litellmApiKey?: string
@@ -37,6 +39,27 @@ export type SchemaLockedInspectionCallResult<Output> = {
 }
 
 /**
+ * Skip a rejected input or server error after the SDK's retries. Keep cancellation, account failures,
+ * unconfirmed charges and errors outside the model request on the normal activity retry path.
+ */
+export function skipFailedInspectionRequest(error: unknown, signal?: AbortSignal): null {
+	signal?.throwIfAborted()
+	if (!(error instanceof Error) || !("status" in error) || typeof error.status !== "number") {
+		throw error
+	}
+
+	// distinguish a single overlong prompt from an invalid model configuration
+	const isPromptTooLong =
+		error.status === 413 ||
+		(error.status === 400 && /prompt is too long|context length exceeded|context_length_exceeded/i.test(error.message))
+	if (!isPromptTooLong && (error.status < 500 || error.status >= 600)) {
+		throw error
+	}
+	reportErrorName(error, "inspection", { read: "modelRequest", status: String(error.status) })
+	return null
+}
+
+/**
  * Makes one call with no tools and the output locked to the schema, and returns the parsed output with its cost. A
  * refusal, or a result the schema does not parse, returns a null output, and the latter returns the schema's issues.
  */
@@ -48,12 +71,13 @@ export async function sendSchemaLockedInspectionCall<Output>({
 	prompt,
 	outputSchema,
 	signal,
+	canSkipFailedInspectionRequest,
 }: SchemaLockedInspectionCallOptions<Output>): Promise<SchemaLockedInspectionCallResult<Output>> {
 	// the role's prices, then the call, with the schema as its output format
 	signal?.throwIfAborted()
 	const prices = await readInspectionModelPrices(inspectionKind, role)
 	const { client, aiModelAlias } = inspectModel(inspectionKind, litellmApiKey, role)
-	const message = await client.beta.messages.create(
+	const request = client.beta.messages.create(
 		{
 			model: aiModelAlias,
 			max_tokens: INSPECTION_OUTPUT_TOKENS,
@@ -63,6 +87,13 @@ export async function sendSchemaLockedInspectionCall<Output>({
 		},
 		{ signal },
 	)
+	// only a failed model request can leave an optional check without a response
+	const message = await (canSkipFailedInspectionRequest
+		? request.catch((error) => skipFailedInspectionRequest(error, signal))
+		: request)
+	if (!message) {
+		return { output: null, outputIssues: [], stopReason: null, dollars: 0 }
+	}
 	const dollars = inspectModelCost(message.usage, prices)
 
 	// the text's JSON parsed by the schema, or null for a refusal or a result that does not parse, with the schema's issues

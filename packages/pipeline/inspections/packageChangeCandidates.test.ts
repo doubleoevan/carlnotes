@@ -69,7 +69,7 @@ test("the tenth distinct call site changes adoption into a migration and a major
 				packageChangeRead: {
 					isPrivate: false,
 					metadata: new Map(),
-					load: async () => ({
+					loadPackageEvidence: async () => ({
 						...source,
 						latestStablePackageVersion: targetPackageVersion,
 						packageMetadataByVersion: { "1.0.0": {}, [targetPackageVersion]: {} },

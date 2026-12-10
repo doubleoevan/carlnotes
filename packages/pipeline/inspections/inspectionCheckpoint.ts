@@ -18,8 +18,8 @@ import type { PackageFeatureAdoptionRanking } from "./rankPackageFeatureAdoption
 import type { InspectionArchitecture, RiskPlace } from "./readInspectionArchitecture"
 import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
 
-// how a finding pass ended: its final message, its Budget, or the model's refusal
-export type InspectionFindingPassEnding = "finished" | "stoppedAtBudget" | "refused"
+// A pass that finishes after skipping a subject or a preliminary check stays partial.
+export type InspectionFindingPassEnding = "finished" | "stoppedAtBudget" | "refused" | "partial"
 
 // a finding pass's state after its latest step
 export type InspectionFindingPassCheckpoint = {
@@ -29,6 +29,7 @@ export type InspectionFindingPassCheckpoint = {
 	// An absent subject index identifies a legacy, single-session checkpoint.
 	subjectIndex?: number
 	unfinishedSubjects?: string[]
+	isStaticAnalysisIncomplete?: boolean
 	completedRisks?: RiskPlace[]
 	coveredPaths?: string[]
 	indexLookups?: string[]
@@ -70,8 +71,14 @@ export type InspectionCheckpoint = {
 	inspectionUpdate?: { commitCount: number | null; areas: string[] }
 	inspectionId?: string
 	guidanceDollars?: number
+	isGuidanceIncomplete?: boolean
 	pass: InspectionFindingPassCheckpoint
-	architecture: { read: InspectionArchitecture; dollars: number; sharedLimitDollars: number } | null
+	architecture: {
+		read: InspectionArchitecture
+		dollars: number
+		sharedLimitDollars: number
+		isArchitectureIncomplete?: boolean
+	} | null
 	rechecks: InspectionRechecks | null
 }
 

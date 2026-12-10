@@ -2,6 +2,7 @@
 // trend against the Inspection before, and the shapes of its reads. code computes every number, and no model does
 
 import { z } from "zod"
+import { packageCoverageGap } from "./inspectionPackageChanges"
 import { inspectionSubjectDisplay } from "./inspections"
 
 // a score as a percent to two decimals, and a count of findings
@@ -53,6 +54,8 @@ export type InspectionReportCard = z.infer<typeof inspectionReportCard>
 export const inspectionReportCardResponse = z.object({
 	reportCard: inspectionReportCard.nullable(),
 	canFixAll: z.boolean(),
+	isPackageCoverageIncomplete: z.boolean().optional(),
+	packageCoverageGaps: z.array(packageCoverageGap).optional(),
 })
 export type InspectionReportCardResponse = z.infer<typeof inspectionReportCardResponse>
 

@@ -121,7 +121,7 @@ test.each([true, false])(
 				asOf: new Date("2026-12-10"),
 				metadata: new Map(),
 				isPrivate: false,
-				load: async (packageName): Promise<PackageReleaseEvidence> =>
+				loadPackageEvidence: async (packageName): Promise<PackageReleaseEvidence> =>
 					packageName === deprecatedPackageName
 						? {
 								...source,

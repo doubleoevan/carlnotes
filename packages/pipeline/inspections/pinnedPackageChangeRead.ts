@@ -1,8 +1,10 @@
 import { posix } from "node:path"
+import type { PackageCoverageGap } from "@carlnotes/contracts/inspectionPackageChanges"
 import { INSPECTION_SIZE_LIMIT_BYTES } from "@carlnotes/contracts/inspections"
 import { db } from "@carlnotes/db"
 import { inspections } from "@carlnotes/db/schema/inspections"
 import { readInspectionRankIdentity } from "@carlnotes/models/models"
+import { isRetryableHttpStatus, OversizedBodyError } from "@carlnotes/server/publicFetch"
 import { eq } from "drizzle-orm"
 import type { InspectionCommit, PinnedInspectionRow } from "./inspectionStages"
 import { inspectionRepositoryReader } from "./installedRepositoryReader"
@@ -10,6 +12,7 @@ import { hasRootManifest, oversizedPackageManifests } from "./measureRepository"
 import type { PackageChangeRead } from "./packageChangeFinder"
 import { packageLockfileNames } from "./packageLockfiles"
 import { performanceSites } from "./repositoryJournal"
+import { type RepositoryName, RepositoryReadError, type RepositoryReader } from "./repositoryReader"
 
 /**
  * Reads bounded lock metadata directly into the finder, outside workflow history.
@@ -33,15 +36,15 @@ export async function pinnedPackageChangeRead({
 		throw new Error("No supported workspace at the pinned commit")
 	}
 	// Keep metadata outside the source snapshot, with the same aggregate byte limit.
-	const { paths, omitted } = selectPackageMetadata(treeEntries, snapshotFiles, includeRootManifest)
-	const metadata = await reader.readFiles(repository, commitSha, paths)
+	const { paths, packageMetadataGaps } = selectPackageMetadata(treeEntries, snapshotFiles, includeRootManifest)
+	const metadata = await readPackageMetadata(reader, repository, commitSha, paths, packageMetadataGaps)
 	// Preserve unread package boundaries for the dependency parser without downloading the oversized file.
 	const oversized = oversizedPackageManifests(treeEntries)
-	const missingMetadata = metadata.size < paths.length
 	for (const path of oversized) {
 		const directory = posix.dirname(path)
 		if (directory === "." || pathsInSnapshot.some((file) => file.startsWith(directory.concat("/")))) {
 			metadata.set(path, "")
+			packageMetadataGaps.push({ filePath: path, packageCoverageReason: "The manifest exceeds the file size limit." })
 		}
 	}
 	// Scope cached scores to the model, permitted journal and pinned repository inputs.
@@ -73,13 +76,21 @@ export async function pinnedPackageChangeRead({
 		asOf: pinned.startedAt,
 		metadata,
 		isPrivate: repository.visibility !== "public",
-		save: async (rows, incomplete, fixGuidanceByPackageChangeActionId) => {
+		save: async (rows, incomplete, fixGuidanceByPackageChangeActionId, dependencyCoverageGaps) => {
+			// prefer the original read failure over a parse error from a missing manifest
+			const unreadableMetadataPaths = new Set(packageMetadataGaps.map((gap) => gap.filePath))
+			const packageCoverageGaps = [
+				...packageMetadataGaps,
+				...dependencyCoverageGaps.filter((gap) => !gap.filePath || !unreadableMetadataPaths.has(gap.filePath)),
+			]
+
 			await db
 				.update(inspections)
 				.set({
 					inspectionPackageChanges: {
 						rows,
-						incomplete: incomplete || omitted || missingMetadata,
+						incomplete: incomplete || packageCoverageGaps.length > 0,
+						packageCoverageGaps,
 						fixGuidanceByPackageChangeActionId,
 					},
 				})
@@ -88,18 +99,85 @@ export async function pinnedPackageChangeRead({
 	}
 }
 
+/**
+ * Preserves independent workspace files after a transient read failure.
+ */
+export async function readPackageMetadata(
+	reader: Pick<RepositoryReader, "readFiles">,
+	repository: RepositoryName,
+	commitSha: string,
+	paths: string[],
+	packageMetadataGaps: PackageCoverageGap[],
+): Promise<Map<string, string>> {
+	// handle each optional file separately so later workspaces can still be read
+	const metadata = new Map<string, string>()
+	for (const path of paths) {
+		try {
+			const files = await reader.readFiles(repository, commitSha, [path])
+			const text = files.get(path)
+			if (text === undefined) {
+				packageMetadataGaps.push({
+					filePath: path,
+					packageCoverageReason: "GitHub didn’t return this file at the inspected commit.",
+				})
+			} else {
+				metadata.set(path, text)
+			}
+		} catch (error) {
+			packageMetadataGaps.push({ filePath: path, packageCoverageReason: packageMetadataFailureReason(error) })
+		}
+	}
+	return metadata
+}
+
+const METADATA_CONNECTION_ERRORS = new Set([
+	"ECONNRESET",
+	"ETIMEDOUT",
+	"EAI_AGAIN",
+	"ConnectionClosed",
+	"SocketClosed",
+	"UND_ERR_SOCKET",
+	"UND_ERR_CONNECT_TIMEOUT",
+])
+
+// Cancellation and lost repository access must stop the read.
+function packageMetadataFailureReason(error: unknown): string {
+	if (
+		error instanceof RepositoryReadError &&
+		error.failure === "failed" &&
+		error.httpStatus !== undefined &&
+		isRetryableHttpStatus(error.httpStatus)
+	) {
+		return `GitHub returned HTTP ${error.httpStatus} when reading this file.`
+	}
+	if (error instanceof Error && error.name === "TimeoutError") {
+		return "The GitHub file request timed out."
+	}
+	if (error instanceof OversizedBodyError) {
+		return "The GitHub response exceeded the file size limit."
+	}
+	// Bun reports a transport code directly. Fetch can wrap the same error as the cause.
+	if (error instanceof Error && error.name !== "AbortError" && !(error instanceof RepositoryReadError)) {
+		const cause = error instanceof TypeError && error.cause instanceof Error ? error.cause : error
+		if ("code" in cause && typeof cause.code === "string" && METADATA_CONNECTION_ERRORS.has(cause.code)) {
+			return "The connection to GitHub failed while reading this file."
+		}
+	}
+	throw error
+}
+
 // Reserve the root manifest before workspace locks. Missing inputs must be visible in report coverage.
 export function selectPackageMetadata(
 	entries: { path: string; size: number }[],
 	snapshotFiles: ReadonlyMap<string, string>,
 	includeRootManifest: boolean,
-): { paths: string[]; omitted: boolean } {
+): { paths: string[]; packageMetadataGaps: PackageCoverageGap[] } {
 	const names = new Set([...packageLockfileNames, ".nvmrc", ".bun-version"])
 	const paths = includeRootManifest ? ["package.json"] : []
 	let remaining =
 		INSPECTION_SIZE_LIMIT_BYTES -
 		(includeRootManifest ? (entries.find((entry) => entry.path === "package.json")?.size ?? 0) : 0)
-	let omitted = false
+	const packageMetadataGaps: PackageCoverageGap[] = []
 	for (const { path, size } of entries) {
 		const directory = posix.dirname(path)
 		if (
@@ -110,11 +188,17 @@ export function selectPackageMetadata(
 		}
 		// GitHub returns each file in a separate request.
 		if (size >= 2_000_000 || size > remaining) {
-			omitted = true
+			packageMetadataGaps.push({
+				filePath: path,
+				packageCoverageReason:
+					size >= 2_000_000
+						? "The file exceeds the metadata size limit."
+						: "The workspace metadata exceeded the inspection size limit.",
+			})
 			continue
 		}
 		paths.push(path)
 		remaining -= size
 	}
-	return { paths, omitted }
+	return { paths, packageMetadataGaps }
 }

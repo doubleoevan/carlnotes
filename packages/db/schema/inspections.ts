@@ -313,6 +313,7 @@ export const inspections = pgTable(
 		selectionBytes: bigint("selection_bytes", { mode: "number" }),
 		inspectionPackageChanges: encryptedPackageChanges("upgrade_rows").$type<{
 			rows: import("@carlnotes/contracts/inspectionPackageChanges").InspectionPackageChange[]
+			packageCoverageGaps?: import("@carlnotes/contracts/inspectionPackageChanges").PackageCoverageGap[]
 			fixGuidanceByPackageChangeActionId?: Record<string, string>
 			incomplete: boolean
 		}>(),

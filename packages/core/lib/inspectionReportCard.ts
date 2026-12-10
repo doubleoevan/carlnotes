@@ -15,7 +15,7 @@ export const INSPECTION_REPORT_CARD_COPY = {
 	description:
 		"Health Code starts at 100%. Each open issue lowers the score based on its severity and the amount of code inspected. Reopened issues and issues in frequently used code count more.",
 	stackHealthDescription:
-		"Open and reopened replacement issues lower Stack health. Optional features leave the score unchanged.",
+		"Deprecations and replacements lower Stack health while they’re open. Optional features don’t affect the score.",
 	overallName: "Overall",
 	fixAllLabel: "Fix all",
 	fixSubjectLabel: "Fix",

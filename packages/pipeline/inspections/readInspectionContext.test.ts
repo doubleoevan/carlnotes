@@ -134,7 +134,7 @@ test("malformed labels, credentials and long links leave only the bounded docs U
 	const links = [
 		"[".repeat(64_000),
 		"[Guide](https://name:secret@shop.example/docs)",
-		"[Manual](https://shop.example/" + "x".repeat(2050) + ")",
+		`[Manual](https://shop.example/${"x".repeat(2050)})`,
 		"[Docs](https://shop.example/start)",
 	]
 	expect(toContextUrls({ homepage, readmeText: links.join(" "), repository: REPOSITORY })).toEqual([
@@ -175,4 +175,23 @@ test("an Inspection whose every context read fails still gets a context for its 
 
 	// the finding pass's prompt says each part is empty
 	expect(toInspectionContextText(context, "nonce-1")).toBe("Releases, newest first:\n\nnone\n\nPages:\n\nnone")
+})
+
+test("a missing README keeps the homepage and missing metadata keeps only repository links", async () => {
+	// a failed file lookup leaves the homepage available
+	const noReadme = toFakeReader()
+	noReadme.readFiles = async () => {
+		throw new Error("README unavailable")
+	}
+	const first = await readInspectionContext({ reader: noReadme, repository: REPOSITORY, commitSha: "abcdef1" })
+	expect(first.pages.map((page) => page.url)).toEqual(["https://shop.example/"])
+
+	// the README alone cannot establish an external homepage domain
+	const noMetadata = toFakeReader()
+	noMetadata.readRepositoryById = async () => {
+		throw new Error("metadata unavailable")
+	}
+	readmeText = "[Docs](https://github.com/acme/shop/docs) [Changelog](https://shop.example/changelog)"
+	const second = await readInspectionContext({ reader: noMetadata, repository: REPOSITORY, commitSha: "abcdef1" })
+	expect(second.pages.map((page) => page.url)).toEqual(["https://github.com/acme/shop/docs"])
 })

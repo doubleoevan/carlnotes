@@ -148,12 +148,13 @@ async function readContextUrls({
 	repository,
 	commitSha,
 }: Omit<InspectionContextOptions, "readContextPage">): Promise<string[]> {
+	// keep the homepage and the repository’s own README links independent
 	const [metadata, readmeFiles] = await Promise.all([
-		reader.readRepositoryById(repository.githubRepositoryId),
-		reader.readFiles(repository, commitSha, README_PATHS),
+		reportReadFailure(() => reader.readRepositoryById(repository.githubRepositoryId), null),
+		reportReadFailure(() => reader.readFiles(repository, commitSha, README_PATHS), new Map<string, string>()),
 	])
 	const readmeText = README_PATHS.map((path) => readmeFiles.get(path)).find((text) => text !== undefined) ?? ""
-	return toContextUrls({ homepage: metadata.homepage, readmeText, repository })
+	return toContextUrls({ homepage: metadata?.homepage ?? null, readmeText, repository })
 }
 
 // every link in a README with its text, markdown links first, each a web url

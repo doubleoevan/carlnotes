@@ -1,7 +1,7 @@
 import { posix } from "node:path"
-import type { InspectionPackageChange } from "@carlnotes/contracts/inspectionPackageChanges"
+import type { InspectionPackageChange, PackageCoverageGap } from "@carlnotes/contracts/inspectionPackageChanges"
 import { z } from "zod"
-import { bindCalls } from "./packageCallSites"
+import { bindPackageCallSites } from "./packageCallSites"
 import { packageLockfileNames, parseExactVersion, readPackageLockfiles } from "./packageLockfiles"
 import { type PackageReplacementReview, packageReplacementReviews } from "./packageReplacementReviews"
 
@@ -91,10 +91,11 @@ function getMinimumNodeVersion(
 export function readDependencies(files: Map<string, string>): {
 	dependencies: PackageDependency[]
 	incomplete: boolean
+	packageCoverageGaps: PackageCoverageGap[]
 } {
 	// index only selected manifests
 	const manifests = new Map<string, Manifest>()
-	let incomplete = false
+	const packageCoverageGaps: PackageCoverageGap[] = []
 	for (const [path, text] of files) {
 		if (posix.basename(path) !== "package.json") {
 			continue
@@ -103,7 +104,7 @@ export function readDependencies(files: Map<string, string>): {
 		if (parsed.success) {
 			manifests.set(posix.dirname(path), parsed.data)
 		} else {
-			incomplete = true
+			packageCoverageGaps.push({ filePath: path, packageCoverageReason: "Couldn’t parse the package manifest." })
 		}
 	}
 	const rootManifest = manifests.get(".") ?? {}
@@ -111,17 +112,18 @@ export function readDependencies(files: Map<string, string>): {
 	const rootLocks = readPackageLockfiles(files)
 	for (const [workspace, workspaceManifest] of manifests) {
 		const locks = resolveWorkspaceLocks(files, workspace, workspaceManifest, rootManifest, rootLocks)
-		if (!resolveWorkspace(files, workspace, workspaceManifest, rootManifest, dependencies, locks)) {
-			incomplete = true
-		}
+		resolveWorkspace(files, workspace, workspaceManifest, rootManifest, dependencies, locks, packageCoverageGaps)
 	}
-	const failedWorkspaces = bindCalls(files, dependencies)
+	// identify files whose calls could not be checked
+	const workspacesWithUnreadableFiles = bindPackageCallSites(files, dependencies, (filePath) =>
+		packageCoverageGaps.push({ filePath, packageCoverageReason: "Couldn’t parse this file to check package usage." }),
+	)
 	for (const dependency of dependencies.values()) {
-		if (failedWorkspaces.has(dependency.workspace)) {
+		if (workspacesWithUnreadableFiles.has(dependency.workspace)) {
 			dependency.isPackageCallCoverageIncomplete = true
 		}
 	}
-	return { dependencies: [...dependencies.values()], incomplete: incomplete || failedWorkspaces.size > 0 }
+	return { dependencies: [...dependencies.values()], incomplete: packageCoverageGaps.length > 0, packageCoverageGaps }
 }
 
 // A registry tag needs a lockfile version. Local paths and other protocols stay out.
@@ -201,18 +203,45 @@ function bunVersion(
 	return pin && ranges.every((range) => !range || Bun.semver.satisfies(pin, range)) ? pin : undefined
 }
 
+function checkWorkspaceMetadata(
+	workspace: string,
+	packageManager: string,
+	lockWorkspace: string,
+	unreadableLockfileNames: string[],
+	packageCoverageGaps: PackageCoverageGap[],
+): boolean {
+	// skip an unsupported package manager without affecting other workspaces
+	const filePath = posix.join(workspace, "package.json")
+	if (!["bun", "npm", "pnpm", "yarn"].includes(packageManager)) {
+		packageCoverageGaps.push({ filePath, packageCoverageReason: "Unsupported package manager." })
+		return false
+	}
+	// report an inherited lock only once, under its own path
+	for (const name of unreadableLockfileNames) {
+		packageCoverageGaps.push({
+			filePath: lockWorkspace === "." ? posix.join(workspace, name) : name,
+			packageCoverageReason: "Couldn’t parse the lockfile.",
+		})
+	}
+
+	return true
+}
+
 function resolveWorkspace(
 	files: Map<string, string>,
 	workspace: string,
 	workspaceManifest: Manifest,
 	rootManifest: Manifest,
 	dependencies: Map<string, PackageDependency>,
-	{ packageManager, locks: { resolve: lockVersion, incomplete }, lockWorkspace }: WorkspaceLocks,
-): boolean {
-	// resolve direct declarations once per workspace
-	if (!["bun", "npm", "pnpm", "yarn"].includes(packageManager)) {
-		return false
+	{ packageManager, locks: { resolve: lockVersion, unreadableLockfileNames }, lockWorkspace }: WorkspaceLocks,
+	packageCoverageGaps: PackageCoverageGap[],
+): void {
+	if (!checkWorkspaceMetadata(workspace, packageManager, lockWorkspace, unreadableLockfileNames, packageCoverageGaps)) {
+		return
 	}
+
+	// resolve direct declarations once per workspace
+	const filePath = posix.join(workspace, "package.json")
 	const workspaceCheckCommands = ["test", "typecheck", "build"]
 		.filter((key) => workspaceManifest.scripts?.[key])
 		.map((key) => `${packageManager} run ${key}`)
@@ -220,7 +249,8 @@ function resolveWorkspace(
 	// Resolve the declared runtime once for every package in the workspace.
 	const node = getMinimumNodeVersion(files, workspace, workspaceManifest, rootManifest)
 	const bun = bunVersion(files, workspace, workspaceManifest, rootManifest)
-	let complete = !incomplete
+	const isRuntimeUnknown = !(node ?? bun)
+
 	const reviews = packageReplacementReviews(workspaceManifest.carlnotes)
 	const peers: Record<string, string> = {}
 	const unresolvedPeers = new Set(Object.keys(declarations))
@@ -247,15 +277,20 @@ function resolveWorkspace(
 		if (local) {
 			continue
 		}
-		if (
-			!installedPackageVersion ||
-			(declaration === "range" && !Bun.semver.satisfies(installedPackageVersion, versionRange))
-		) {
-			complete = false
+		if (!installedPackageVersion || !matchesPackageDeclaration(installedPackageVersion, declaration, versionRange)) {
+			packageCoverageGaps.push({
+				packageName,
+				filePath,
+				packageCoverageReason: packageVersionFailureReason(installedPackageVersion),
+			})
 			continue
 		}
-		if (!node && !bun) {
-			complete = false
+		if (isRuntimeUnknown) {
+			packageCoverageGaps.push({
+				filePath,
+				packageName,
+				packageCoverageReason: "Couldn’t determine the Node.js or Bun version for compatibility checks.",
+			})
 		}
 		peers[packageName] = installedPackageVersion
 		unresolvedPeers.delete(packageName)
@@ -276,7 +311,6 @@ function resolveWorkspace(
 			packageCallSites: [],
 		})
 	}
-	return complete
 }
 
 function managerName(files: Map<string, string>, declared?: string): string {
@@ -329,4 +363,14 @@ function createPeerVersionReader(
 		}
 		return peerResolution.installedPackageVersion
 	}
+}
+
+function matchesPackageDeclaration(version: string, declaration: "range" | "tag", range: string): boolean {
+	return declaration === "tag" || Bun.semver.satisfies(version, range)
+}
+
+function packageVersionFailureReason(installedPackageVersion: string | undefined): string {
+	return installedPackageVersion
+		? "The installed version doesn’t match the declared range."
+		: "Couldn’t resolve the installed version."
 }

@@ -243,7 +243,7 @@ export async function recheckInspectionFindingsActivity({
 	const pinned = await loadPinnedInspection(inspectionId)
 	const [{ snapshotFiles, treeEntries }, storedFindings] = await Promise.all([
 		readInspectionCommit(pinned),
-		loadRecheckableInspectionFindings(pinned.topicId),
+		loadRecheckableInspectionFindings(pinned.topicId, pinned.inspectionKind),
 	])
 	const checkpointStore = toPinnedCheckpointStore(pinned, reservedCents)
 

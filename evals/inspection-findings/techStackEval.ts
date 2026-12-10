@@ -76,7 +76,7 @@ export async function runTechStackEval(month = 0): Promise<{
 			asOf: new Date("2026-12-08T00:00:00Z"),
 			isPrivate: false,
 			metadata: new Map(),
-			load: async (name) => {
+			loadPackageEvidence: async (name) => {
 				const source = fixture.sources[name]
 				if (!source) {
 					throw new Error("Unexpected fixture lookup")

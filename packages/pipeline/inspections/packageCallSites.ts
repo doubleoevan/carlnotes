@@ -371,9 +371,13 @@ function workspaceForFile(files: Map<string, string>, path: string): string {
 }
 
 /** Maps calls to dependencies and returns the workspaces with unreadable source files. */
-export function bindCalls(files: Map<string, string>, dependencies: Map<string, PackageDependency>): Set<string> {
+export function bindPackageCallSites(
+	files: Map<string, string>,
+	dependencies: Map<string, PackageDependency>,
+	onUnreadableFile?: (path: string) => void,
+): Set<string> {
 	// Even an invalid manifest is a boundary. Its imports cannot belong to an ancestor.
-	const failedWorkspaces = new Set<string>()
+	const workspacesWithUnreadableFiles = new Set<string>()
 	for (const [path, text] of files) {
 		if (!canContainPackageCalls(path)) {
 			continue
@@ -395,10 +399,11 @@ export function bindCalls(files: Map<string, string>, dependencies: Map<string, 
 		} catch {
 			// The unread file may use a fetch installation hoisted from a parent.
 			markPackageIncomplete(dependencies, workspaceDirectory, "node-fetch")
-			failedWorkspaces.add(workspaceDirectory)
+			workspacesWithUnreadableFiles.add(workspaceDirectory)
+			onUnreadableFile?.(path)
 		}
 	}
-	return failedWorkspaces
+	return workspacesWithUnreadableFiles
 }
 
 function canContainPackageCalls(path: string): boolean {

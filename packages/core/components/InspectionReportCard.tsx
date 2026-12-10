@@ -4,6 +4,7 @@
 // dialog shows the subject's issues in the issues list. a reader who may read Fix Prompts gets Fix all on the overall
 // row and Fix on each subject row with open issues, and anyone else sees the rows alone
 
+import type { PackageCoverageGap } from "@carlnotes/contracts/inspectionPackageChanges"
 import {
 	type InspectionReportCard as InspectionReportCardFields,
 	toInspectionScoreText,
@@ -12,7 +13,7 @@ import {
 import { actionableInspectionFindingStatuses, type InspectionSubject } from "@carlnotes/contracts/inspections"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { type InspectionScoreColors, toInspectionScoreColors } from "@carlnotes/nightshift/inspectionReadmeBadge"
-import type { ComponentType, ReactNode } from "react"
+import { type ComponentType, type ReactNode, useState } from "react"
 import { useInspectionReportCard } from "../hooks/useInspectionReportCard"
 import {
 	INSPECTION_REPORT_CARD_COPY,
@@ -45,12 +46,14 @@ export type InspectionReportCardProps = {
 	reportCard: InspectionReportCardFields | null
 	repositoryActions?: ReactNode
 	isPackageCoverageIncomplete?: boolean
+	packageCoverageGaps?: PackageCoverageGap[]
 	canFixAll: boolean
 	onOpenSubject: (subject: InspectionSubject) => void
 }
 
 // each app's dialog frame, row, link that shows a subject's issues, and Fix all, the export button under its label
 export type InspectionReportCardElements = {
+	PackageCoverageLine: ComponentType<{ coverageLabel: string; packageCoverageReason: string }>
 	Frame: ComponentType<{ title: string; description: string; onClose: () => void; children: ReactNode }>
 	// one row: its score as a percent, its name, the line under its name after the overall row's trend with its green up
 	// or red down arrow, and the row's Fix all at its right. the overall row is set apart from the subjects' rows
@@ -82,6 +85,7 @@ export function InspectionReportCardDialog({
 	reportCard,
 	repositoryActions,
 	isPackageCoverageIncomplete,
+	packageCoverageGaps,
 	onOpenSubject,
 	onClose,
 	elements,
@@ -98,15 +102,14 @@ export function InspectionReportCardDialog({
 	}
 	const { Frame } = elements
 	const { description, stackHealthDescription } = INSPECTION_REPORT_CARD_COPY
-	const isStackHealth =
-		!!isPackageCoverageIncomplete || reportCard?.subjects.some(({ subject }) => subject === "stackHealth")
+	const hasIncompleteChecks = !!isPackageCoverageIncomplete || !!packageCoverageGaps?.length
+	const isStackHealth = hasIncompleteChecks || reportCard?.subjects.some(({ subject }) => subject === "stackHealth")
 	return (
 		<Frame
 			title={toInspectionReportTitle(rowsProps.topic)}
 			description={[
 				reportCard && (isStackHealth ? stackHealthDescription : description),
-				isPackageCoverageIncomplete &&
-					"Carl couldn’t verify every dependency or release. This report covers only what he could read.",
+				hasIncompleteChecks && "Some checks were incomplete. The score reflects verified issues.",
 			]
 				.filter(Boolean)
 				.join(" ")}
@@ -120,8 +123,51 @@ export function InspectionReportCardDialog({
 					elements={elements}
 				/>
 			)}
+			{!!packageCoverageGaps?.length && (
+				<IncompletePackageChecks packageCoverageGaps={packageCoverageGaps} elements={elements} />
+			)}
 			{repositoryActions}
 		</Frame>
+	)
+}
+
+// keep the grade visible even when many packages lack evidence
+function IncompletePackageChecks({
+	packageCoverageGaps,
+	elements: { Link, PackageCoverageLine },
+}: {
+	packageCoverageGaps: PackageCoverageGap[]
+	elements: InspectionReportCardElements
+}) {
+	const [isExpanded, setIsExpanded] = useState(false)
+	// Group repeated checks by package and file.
+	const coverageReasonsByLabel = new Map<string, Set<string>>()
+	for (const { packageName, filePath, packageCoverageReason } of packageCoverageGaps) {
+		const coverageLabel = [packageName, filePath].filter(Boolean).join(" · ") || "Repository"
+		const coverageReasons = coverageReasonsByLabel.get(coverageLabel) ?? new Set<string>()
+		coverageReasons.add(packageCoverageReason)
+		coverageReasonsByLabel.set(coverageLabel, coverageReasons)
+	}
+
+	// Count distinct explanations, including multiple checks for the same package.
+	const incompleteCheckCount = [...coverageReasonsByLabel.values()].reduce((count, entries) => count + entries.size, 0)
+	const label = `${isExpanded ? "Hide" : "Show"} incomplete checks (${incompleteCheckCount})`
+	return (
+		<>
+			<Link label={label} onOpen={() => setIsExpanded((value) => !value)}>
+				{label}
+			</Link>
+			{isExpanded &&
+				[...coverageReasonsByLabel]
+					.sort(([first], [second]) => first.localeCompare(second))
+					.map(([coverageLabel, coverageReasons]) => (
+						<PackageCoverageLine
+							key={coverageLabel}
+							coverageLabel={coverageLabel}
+							packageCoverageReason={[...coverageReasons].join(" ")}
+						/>
+					))}
+		</>
 	)
 }
 

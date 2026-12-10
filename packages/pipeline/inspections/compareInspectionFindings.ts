@@ -2,7 +2,9 @@
 // dismiss, and restore take it, that reads each stored finding again, applies the table of toInspectionFindingChanges,
 // and writes the rows, the events, the four counts, the report card with the lines it graded, and findings_written_at.
 // the Topic's shared page copies are cleared after it. a second call finds findings_written_at set and writes nothing
+
 import type { InspectionKind } from "@carlnotes/contracts/enums"
+import { type InspectionPackageChange, isPackageEvalFixturePath } from "@carlnotes/contracts/inspectionPackageChanges"
 import type { StoredInspectionReportCard } from "@carlnotes/contracts/inspectionReportCards"
 import type { InspectionFindingCounts } from "@carlnotes/contracts/inspections"
 import { type DbTransaction, db } from "@carlnotes/db"
@@ -47,6 +49,7 @@ export async function compareInspectionFindings(
 		.select({
 			topicId: inspections.topicId,
 			inspectionKind: inspections.inspectionKind,
+			inspectionPackageChanges: inspections.inspectionPackageChanges,
 			commitSha: inspections.commitSha,
 			startedAt: inspections.startedAt,
 		})
@@ -72,10 +75,11 @@ export async function compareInspectionFindings(
 		}
 
 		// each stored finding read again under the lock, and the latest marks of the fixed ones
-		const storedFindings = await transaction
+		const allInspectionFindings = await transaction
 			.select({
 				id: inspectionFindings.id,
 				fingerprint: inspectionFindings.fingerprint,
+				lastSeenInspectionId: inspectionFindings.lastSeenInspectionId,
 				status: inspectionFindings.status,
 				filePath: inspectionFindings.filePath,
 				symbolName: inspectionFindings.symbolName,
@@ -91,6 +95,10 @@ export async function compareInspectionFindings(
 			})
 			.from(inspectionFindings)
 			.where(eq(inspectionFindings.topicId, topicId))
+		// A resumed checkpoint can contain the same historical fixture as a stored finding.
+		const isInspectionFindingInScope = ({ filePath }: { filePath: string }): boolean =>
+			inspectionKind !== "upgrades" || !isPackageEvalFixturePath(filePath)
+		const storedFindings = allInspectionFindings.filter(isInspectionFindingInScope)
 		const fixedIds = storedFindings.flatMap(({ id, status }) =>
 			status === "fixed" || status === "fixedUnverified" ? [id] : [],
 		)
@@ -99,6 +107,7 @@ export async function compareInspectionFindings(
 		// the table's changes, then each write
 		const changes = toInspectionFindingChanges({
 			...options,
+			reports: options.reports.filter(isInspectionFindingInScope),
 			inspection: { id: inspectionId, commitSha, startedAt },
 			storedFindings,
 			marksByFindingId,
@@ -133,7 +142,16 @@ export async function compareInspectionFindings(
 		const inspectedLineCount = countInspectedLines(options.snapshotFiles, inspectionKind)
 		const reportCard = gradeInspection({
 			inspectionKind,
-			findings: toWrittenInspectionFindings({ storedFindings, changes }),
+			findings: toWrittenInspectionFindings({
+				storedFindings,
+				changes,
+				packageChanges: await readPackageChangesForGrading(
+					transaction,
+					topicId,
+					storedFindings,
+					inspection?.inspectionPackageChanges,
+				),
+			}),
 			inspectedLineCount,
 			fixedCount: changes.counts.fixedCount,
 		})
@@ -260,4 +278,61 @@ async function updateInspectionFindings(
 				),
 			)
 	}
+}
+
+// Missing release evidence cannot clear a verified deprecation. Read each affected publication once.
+async function readPackageChangesForGrading(
+	transaction: DbTransaction,
+	topicId: string,
+	storedFindings: Pick<
+		typeof inspectionFindings.$inferSelect,
+		"fingerprint" | "findingType" | "lastSeenInspectionId" | "status"
+	>[],
+	publication: (typeof inspections.$inferSelect)["inspectionPackageChanges"] | undefined,
+): Promise<InspectionPackageChange[]> {
+	if (!publication?.incomplete) {
+		return publication?.rows ?? []
+	}
+	// A verified replacement supersedes the corresponding review of the same declaration.
+	const coveredInspectionFindingFingerprints = new Set(
+		publication.rows.flatMap((row) =>
+			row.inspectionFindingFingerprint
+				? [row.inspectionFindingFingerprint, ...(row.replacedReviewFingerprints ?? [])]
+				: [],
+		),
+	)
+	const missingFingerprintsByInspectionId = new Map<string, Set<string>>()
+	for (const row of storedFindings) {
+		if (
+			row.findingType !== "reviewPackageChange" ||
+			!row.lastSeenInspectionId ||
+			(row.status !== "open" && row.status !== "reopened") ||
+			coveredInspectionFindingFingerprints.has(row.fingerprint)
+		) {
+			continue
+		}
+		const fingerprints = missingFingerprintsByInspectionId.get(row.lastSeenInspectionId) ?? new Set<string>()
+		fingerprints.add(row.fingerprint)
+		missingFingerprintsByInspectionId.set(row.lastSeenInspectionId, fingerprints)
+	}
+	if (!missingFingerprintsByInspectionId.size) {
+		return publication.rows
+	}
+
+	// Pair each finding only with the inspection that last verified it.
+	const previousInspections = await transaction
+		.select({ id: inspections.id, publication: inspections.inspectionPackageChanges })
+		.from(inspections)
+		.where(
+			and(eq(inspections.topicId, topicId), inArray(inspections.id, [...missingFingerprintsByInspectionId.keys()])),
+		)
+	const previousPackageReviews = previousInspections.flatMap(
+		({ id, publication }) =>
+			publication?.rows.filter(
+				(row) =>
+					row.inspectionFindingFingerprint &&
+					missingFingerprintsByInspectionId.get(id)?.has(row.inspectionFindingFingerprint),
+			) ?? [],
+	)
+	return [...publication.rows, ...previousPackageReviews]
 }

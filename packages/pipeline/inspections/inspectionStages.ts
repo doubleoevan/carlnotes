@@ -232,9 +232,19 @@ export async function succeedInspection({ inspectionId, topicId, commitSha }: Pi
 		if (!completed || completed.readReasons?.includes("incomplete")) {
 			return
 		}
+		// A partial package read can publish findings but cannot advance the baseline or retire prior evidence.
+		if (completed.inspectionPackageChanges?.incomplete) {
+			await transaction
+				.update(inspections)
+				.set({
+					readEvidence: null,
+					readReasons: [...(completed.readReasons ?? []), "incomplete"],
+				})
+				.where(eq(inspections.id, inspectionId))
+			return
+		}
 		const evidence = completed.readEvidence as { map?: InspectionRepositoryMap } | null
-		// A partial upstream read cannot retire previously verified library usage.
-		if (evidence?.map && !completed.inspectionPackageChanges?.incomplete) {
+		if (evidence?.map) {
 			await publishRepositoryTakeaways(
 				transaction,
 				topicId,

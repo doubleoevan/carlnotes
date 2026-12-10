@@ -7,7 +7,8 @@ import { isAllowed } from "../authorization"
 import { type AppEnv, currentUser } from "../currentUser"
 import { PRIVATE_NO_STORE_CACHE_CONTROL } from "../edgeCache"
 import { loadViewableTopic } from "../topic/accessibleFindings"
-import { readInspectionReportCard } from "./inspectionReportCardRead"
+import { readInspectionPackageCoverage } from "./inspectionPackageChanges"
+import { readGradedInspection } from "./inspectionReportCardRead"
 
 // the route. a Topic the caller may not view, or one that runs Scans, reads as not found, and the response holds the
 // reader's own access, so no cache shares it
@@ -24,11 +25,20 @@ export const inspectionReportCardRoute = new Hono<AppEnv>().get(
 		}
 
 		// the latest report card, and whether the reader may export its issues
-		const [reportCard, canFixAll] = await Promise.all([
-			readInspectionReportCard(topicId),
+		const [grade, canFixAll] = await Promise.all([
+			readGradedInspection(topicId),
 			userId ? isAllowed(userId, "fixPrompt:read", topic) : false,
 		])
-		const reportCardResponse: InspectionReportCardResponse = { reportCard, canFixAll }
+		// Pin the coverage lookup to this grade rather than asking for the latest inspection twice.
+		const coverage =
+			topic.inspectionKind === "upgrades" && grade
+				? await readInspectionPackageCoverage(topicId, grade.inspectionId)
+				: undefined
+		const reportCardResponse: InspectionReportCardResponse = {
+			reportCard: grade?.reportCard ?? null,
+			canFixAll,
+			...coverage,
+		}
 		return context.json(reportCardResponse)
 	},
 )

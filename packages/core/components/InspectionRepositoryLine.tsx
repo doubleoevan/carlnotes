@@ -56,7 +56,8 @@ export function InspectionRepositoryLine({
 					<Link label={commit.label} href={commit.url} isCode tooltip={commit.subject} />
 				</Part>
 			)}
-			{inspectionRepository.readMode === "incremental" && (
+			{(inspectionRepository.readMode === "incremental" ||
+				inspectionRepository.readReasons?.includes("incomplete")) && (
 				<Text tone="muted" text={toInspectionReadLabel(inspectionRepository)} />
 			)}
 			{inspectionRepository.isProviderPaused && (

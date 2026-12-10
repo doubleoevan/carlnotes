@@ -1,5 +1,6 @@
 import { tmpdir } from "node:os"
 import { runChildProcessRequest, toChildProcessEnvironment } from "@carlnotes/server/childProcessRequest"
+import { reportErrorName } from "@carlnotes/server/monitoring"
 import { readInspectionRulebook } from "./inspectionRulebook"
 import type { InspectionFindingCandidate } from "./inspectionStaticChecks"
 import type { runQualityStaticChecks } from "./qualityStaticChecks"
@@ -34,10 +35,17 @@ export async function expandQualityReadPaths(
 	paths: string[],
 	remainingBytes: number,
 ): Promise<string[] | null> {
-	const { inspectionFindingCandidates, hasCompleteDuplicatePairs } = await readQualityCheckResult(files)
-	if (!hasCompleteDuplicatePairs) {
+	// use the existing full-read estimate when the duplicate check cannot establish a narrower scope
+	const checks = await readQualityCheckResult(files).catch((error) => {
+		reportErrorName(error, "inspection", { read: "duplicatePairs" })
+		return null
+	})
+	if (!checks?.hasCompleteDuplicatePairs) {
 		return null
 	}
+
+	// expand the selection only with verified duplicate pairs
+	const { inspectionFindingCandidates } = checks
 	const included = new Set(paths)
 	const neighbors = indexDuplicatePaths(inspectionFindingCandidates)
 	// Set iteration also visits each newly added counterpart once.

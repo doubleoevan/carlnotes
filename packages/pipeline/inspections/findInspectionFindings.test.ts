@@ -3,6 +3,7 @@
 // compaction block goes back as returned, a risk place outside the tree is dropped, and a stored checkpoint is the
 // Topic's own and charges each row its own calls
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
+import { INSPECTION_KINDS } from "@carlnotes/contracts/inspections"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import * as store from "@carlnotes/db/store"
 import type * as models from "@carlnotes/models/models"
@@ -17,6 +18,8 @@ import {
 } from "./inspectionCheckpoint"
 import { toArchitectureAndRecheckLimitCents, toInspectionFindingPassBudgetCents } from "./inspectionCost"
 import { stubInspectModel, toStubTextTurn, toStubUsage } from "./inspectionModelTestStub"
+import * as qualityReader from "./qualityReader"
+import { hasCompleteRechecks } from "./recheckInspectionFindings"
 
 // a snapshot of one file whose loop reads each order's customer, and the commit's tree, which holds one more file
 const ORDERS_TEXT = [
@@ -77,6 +80,7 @@ beforeEach(() => {
 		return request.tools ? scriptedMessages.shift() : toStubTextTurn(ARCHITECTURE_TEXT)
 	})
 	spyOn(monitoring, "reportError").mockImplementation(() => undefined)
+	spyOn(monitoring, "reportErrorName").mockImplementation(() => undefined)
 })
 
 // put every spy and the pool back
@@ -251,10 +255,19 @@ test("a smaller reservation caps a saved architecture read without repeating it"
 	scriptedMessages = [toStubTextTurn("{}")]
 	await findFixtureInspectionFindings(52500, store)
 	const priorCalls = sentRequests.length
+	const saved = await store.read()
+	if (!saved) {
+		throw new Error("Missing architecture checkpoint")
+	}
+	await store.write({ ...saved, guidanceDollars: 0.4, isGuidanceIncomplete: true }, 0)
 
 	// Reuse the read, but leave no allowance for field notes beyond the new reservation.
 	await findFixtureInspectionFindings(1, store)
-	expect((await store.read())?.architecture?.sharedLimitDollars).toBe(0)
+	expect(await store.read()).toMatchObject({
+		architecture: { sharedLimitDollars: 0 },
+		guidanceDollars: 0.4,
+		isGuidanceIncomplete: true,
+	})
 	expect(sentRequests).toHaveLength(priorCalls)
 })
 
@@ -374,4 +387,118 @@ test("five independent subject histories share one prefix without compaction", a
 	expect(new Set(requests.map((r) => JSON.stringify(r.messages))).size).toBe(5)
 	expect(requests.every((r) => !r.context_management)).toBe(true)
 	expect(findInspectionFindingsResult.usage.compactionCount).toBe(0)
+})
+
+// use the separate subject sessions that new inspections run
+function readInspectionSubjects(
+	inspectionKind: "quality" | "performance",
+	checkpointStore: ReturnType<typeof createMemoryCheckpointStore>,
+	signal?: AbortSignal,
+): ReturnType<typeof findInspectionFindings> {
+	return findInspectionFindings({
+		inspectionKind,
+		snapshotFiles: SNAPSHOT_FILES,
+		treeEntries: TREE_ENTRIES,
+		context: { releases: [], pages: [], costDollars: 0 },
+		modulePaths: null,
+		reservedCents: 53000,
+		checkpointStore,
+		signal,
+	})
+}
+
+for (const inspectionKind of ["performance", "quality"] as const) {
+	test(`${inspectionKind} finishes later subjects after a refusal and repeated truncation`, async () => {
+		// stop the first two subjects for different reasons
+		const store = createMemoryCheckpointStore()
+		const subjects = INSPECTION_KINDS[inspectionKind].subjects
+		scriptedMessages = [
+			toStubTextTurn("", "refusal"),
+			toStubTextTurn("", "max_tokens"),
+			toStubTextTurn("", "max_tokens"),
+			...subjects.slice(2).map(() => toStubTextTurn('{"riskPlaces": []}')),
+		]
+		const result = await readInspectionSubjects(inspectionKind, store)
+
+		// keep a clean conversation for later subjects and record which work remains
+		expect(toLoopRequests()).toHaveLength(subjects.length + 1)
+		expect(readLoopRequestList(3, "messages")).toHaveLength(1)
+		expect(result.passEnding).toBe("partial")
+		expect((await store.read())?.pass.unfinishedSubjects).toEqual(subjects.slice(0, 2))
+		expect(result.architecture.components).toHaveLength(1)
+	})
+}
+
+test("a failed request keeps earlier findings, then reads later subjects", async () => {
+	// answer the first report, reject its next turn, then finish the other subjects
+	const store = createMemoryCheckpointStore()
+	let turns = 0
+	stubInspectModel(async (request) => {
+		if (!request.tools) {
+			return toStubTextTurn(ARCHITECTURE_TEXT)
+		}
+		turns++
+		if (turns === 1) {
+			return toToolTurn("reportInspectionFinding", ORDERS_REPORT)
+		}
+		if (turns === 2) {
+			throw Object.assign(new Error("prompt too large"), { status: 413 })
+		}
+		return toStubTextTurn('{"riskPlaces": []}')
+	})
+
+	// resuming a completed partial read never repeats a paid session
+	const result = await readInspectionSubjects("performance", store)
+	expect(result.inspectionFindings).toHaveLength(1)
+	expect(result.passEnding).toBe("partial")
+	expect(turns).toBe(INSPECTION_KINDS.performance.subjects.length + 1)
+	await readInspectionSubjects("performance", store)
+	expect(turns).toBe(INSPECTION_KINDS.performance.subjects.length + 1)
+})
+
+test("a failed Quality reader still lets the model inspect the approved files", async () => {
+	// omit the unavailable starting hints and leave this read out of the next baseline
+	spyOn(qualityReader, "readQualityInspectionFindingCandidates").mockRejectedValue(new Error("reader stopped"))
+	scriptedMessages = INSPECTION_KINDS.quality.subjects.map(() => toStubTextTurn('{"riskPlaces": []}'))
+	const result = await readInspectionSubjects("quality", createMemoryCheckpointStore())
+	expect(result.passEnding).toBe("partial")
+	expect(toLoopRequests()).toHaveLength(INSPECTION_KINDS.quality.subjects.length)
+})
+
+test("a complete provider outage or cancellation cannot become a successful empty inspection", async () => {
+	// no subject received a usable response
+	stubInspectModel(async () => {
+		throw Object.assign(new Error("model unavailable"), { status: 503 })
+	})
+	await expect(readInspectionSubjects("performance", createMemoryCheckpointStore())).rejects.toThrow(
+		"model unavailable",
+	)
+
+	// cancellation wins even if the server responds with a recoverable error
+	const controller = new AbortController()
+	stubInspectModel(async () => {
+		controller.abort(new Error("cancelled"))
+		throw Object.assign(new Error("failed"), { status: 503 })
+	})
+	await expect(readInspectionSubjects("performance", createMemoryCheckpointStore(), controller.signal)).rejects.toThrow(
+		"cancelled",
+	)
+})
+
+test("a missing architecture response leaves a retryable partial read even when there are no earlier findings", async () => {
+	// Only the architecture request fails after a complete finding pass.
+	const checkpointStore = createMemoryCheckpointStore()
+	stubInspectModel(async (request) => (request.tools ? toStubTextTurn("{}") : toStubTextTurn("invalid")))
+	await findFixtureInspectionFindings(53000, checkpointStore)
+	expect((await checkpointStore.read())?.architecture?.isArchitectureIncomplete).toBe(true)
+	expect(
+		await hasCompleteRechecks({
+			inspectionKind: "performance",
+			storedFindings: [],
+			checkpointStore,
+			reservedCents: 53000,
+			snapshotFiles: SNAPSHOT_FILES,
+			treeEntries: TREE_ENTRIES,
+		}),
+	).toBe(false)
 })

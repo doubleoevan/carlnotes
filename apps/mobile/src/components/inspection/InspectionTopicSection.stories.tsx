@@ -11,6 +11,7 @@ import {
 	INSPECTION_STORY_PAUSED_REPOSITORY,
 	INSPECTION_STORY_REPOSITORY,
 	INSPECTION_STORY_RUNNING_REPOSITORY,
+	STORY_PACKAGE_COVERAGE_GAPS,
 	toStoryFindingsState,
 	useInspectionIssueFiltersStory,
 	useTechStackStoryState,
@@ -133,6 +134,7 @@ function InspectionTopicSectionExample({
 						canFixAll={canReadFixPrompts}
 						onOpenSubject={findingsState.showSubject}
 						isPackageCoverageIncomplete={findingsState.isPackageCoverageIncomplete}
+						packageCoverageGaps={findingsState.isPackageCoverageIncomplete ? STORY_PACKAGE_COVERAGE_GAPS : undefined}
 					/>
 				}
 				elements={INSPECTION_FINDINGS_LIST_ELEMENTS}
@@ -154,7 +156,7 @@ export const TechStackVisitor: Story = {
 }
 export const TechStackPartial: Story = {
 	...TechStack,
-	args: { findingsState: { ...toStoryFindingsState(), isPackageCoverageIncomplete: true } },
+	args: { findingsState: toStoryFindingsState({ isPackageCoverageIncomplete: true }) },
 }
 export const TechStackEmpty: Story = {
 	...TechStack,

@@ -12,7 +12,11 @@ import {
 } from "./inspectionCheckpoint"
 import { guidanceEvidence, prepareInspectionGuidance } from "./inspectionGuidance"
 import { stubInspectModel, toStubTextTurn } from "./inspectionModelTestStub"
-import { type RecheckableInspectionFinding, recheckInspectionFindings } from "./recheckInspectionFindings"
+import {
+	hasCompleteRechecks,
+	type RecheckableInspectionFinding,
+	recheckInspectionFindings,
+} from "./recheckInspectionFindings"
 
 // a short file that still names its symbol, a long file that names it every 100 lines, and the commit's tree, which
 // holds a file the snapshot left out
@@ -41,6 +45,7 @@ beforeEach(() => {
 		return toStubTextTurn(JSON.stringify({ mechanismStatus, severity: "high", isOnHotPath: true }))
 	})
 	spyOn(monitoring, "reportError").mockImplementation(() => undefined)
+	spyOn(monitoring, "reportErrorName").mockImplementation(() => undefined)
 })
 
 // put every spy back
@@ -125,14 +130,15 @@ test("at the spending limit a recheck reuses saved guidance but never starts a p
 	expect(saved?.rechecks?.results.retained?.fixGuidance).toBe(inspectionFinding.fixGuidance)
 	expect(saved?.guidanceDollars).toBe(0)
 
-	// A changed implementation still requires paid review.
-	await expect(
-		prepareInspectionGuidance({
-			...options,
-			checkpointStore: await atLimit(),
-			storedFindings: [{ ...inspectionFinding, evidenceDigest: "stale" }],
-		}),
-	).rejects.toThrow("allowance exhausted")
+	// leave stale guidance unconfirmed without preventing comparison
+	const changed = {
+		...options,
+		checkpointStore: await atLimit(),
+		storedFindings: [{ ...inspectionFinding, evidenceDigest: "stale" }],
+	}
+	await prepareInspectionGuidance(changed)
+	expect(await hasCompleteRechecks(changed)).toBe(false)
+	expect((await changed.checkpointStore.read())?.rechecks?.results.retained?.fixGuidance).toBeUndefined()
 	expect(sentRequests).toHaveLength(0)
 })
 
@@ -232,5 +238,134 @@ test("a retry repeats no stored call, and fixed and dismissed findings are not r
 
 	// the stored result is returned with no call
 	expect(results).toEqual({ done: storedResult })
+	expect(sentRequests).toHaveLength(0)
+})
+
+for (const inspectionKind of ["performance", "quality"] as const) {
+	test(`${inspectionKind} skips a failed recheck and keeps the next result`, async () => {
+		// fail only the first request after the provider retries
+		const checkpointStore = await toCheckpointStore()
+		const storedFindings = [toStoredInspectionFinding("first"), toStoredInspectionFinding("second")]
+		const options = {
+			inspectionKind,
+			storedFindings,
+			checkpointStore,
+			reservedCents: 53000,
+			snapshotFiles: SNAPSHOT_FILES,
+			treeEntries: TREE_ENTRIES,
+		}
+		stubInspectModel(async (request) => {
+			sentRequests.push(request)
+			if (sentRequests.length === 1) {
+				throw Object.assign(new Error("service unavailable"), { status: 503 })
+			}
+			return toStubTextTurn(JSON.stringify({ mechanismStatus: "absent", severity: "low", isOnHotPath: false }))
+		})
+
+		// an unchecked issue keeps its previous status
+		const results = await recheckInspectionFindings(options)
+		expect(results.first).toBeUndefined()
+		expect(results.second?.mechanismStatus).toBe("absent")
+		expect(await hasCompleteRechecks(options)).toBe(false)
+	})
+
+	test(`${inspectionKind} publishes only confirmed findings after invalid and missing guidance`, async () => {
+		// let the model reject some reports while signing off the last one
+		const checkpointStore = await toCheckpointStore()
+		const checkpoint = await checkpointStore.read()
+		if (!checkpoint) {
+			throw new Error("Missing test checkpoint")
+		}
+		checkpoint.pass.findings = ["unreadable", "blank", "rejected", "accepted"].map((fingerprint) => ({
+			...toStoredInspectionFinding(fingerprint),
+			fingerprint,
+			focusLine: 2,
+			impact: "medium",
+			fix: "Page the orders.",
+			subject: "concurrencyAndJobs",
+			fixEffort: "small",
+			fixSketch: null,
+		}))
+		await checkpointStore.write(checkpoint, 0)
+		const replies = [
+			"bad JSON",
+			'{"confirmed":true,"guidance":" "}',
+			'{"confirmed":false,"guidance":""}',
+			'{"confirmed":true,"guidance":"Page orders"}',
+		]
+		stubInspectModel(async () => toStubTextTurn(replies.shift() ?? ""))
+		const options = {
+			inspectionKind,
+			storedFindings: [],
+			checkpointStore,
+			reservedCents: 53000,
+			snapshotFiles: SNAPSHOT_FILES,
+			treeEntries: TREE_ENTRIES,
+		}
+
+		// charge each paid response once and keep the partial flag through a retry
+		await prepareInspectionGuidance(options)
+		const saved = await checkpointStore.read()
+		expect(saved?.pass.findings.map((finding) => finding.fingerprint)).toEqual(["accepted"])
+		expect(saved?.pass.findings[0]?.fixGuidance).toBe("Page orders")
+		expect(await hasCompleteRechecks(options)).toBe(false)
+		const cost = saved?.guidanceDollars
+		expect(cost).toBeGreaterThan(0)
+		await prepareInspectionGuidance(options)
+		expect((await checkpointStore.read())?.guidanceDollars).toBe(cost)
+	})
+}
+
+test("access and checkpoint failures still interrupt rechecks", async () => {
+	// require an authorized provider before continuing
+	const store = await toCheckpointStore()
+	const findings = [toStoredInspectionFinding("one"), toStoredInspectionFinding("two")]
+	stubInspectModel(async () => {
+		throw Object.assign(new Error("authorization failed"), { status: 401 })
+	})
+	await expect(recheckStoredInspectionFindings(findings, store)).rejects.toThrow("authorization failed")
+
+	// a failed write must go through the normal retry path
+	stubInspectModel(async () =>
+		toStubTextTurn(JSON.stringify({ mechanismStatus: "present", severity: "low", isOnHotPath: false })),
+	)
+	store.write = async () => {
+		throw Object.assign(new Error("save failed"), { status: 503 })
+	}
+	await expect(recheckStoredInspectionFindings(findings, store)).rejects.toThrow("save failed")
+})
+
+test("a retry accounts for guidance already paid before dispatching another recheck", async () => {
+	// one earlier confirmation used the last of the shared budget
+	const store = await toCheckpointStore(1)
+	const checkpoint = await store.read()
+	if (!checkpoint) {
+		throw new Error("Missing test checkpoint")
+	}
+	await store.write({ ...checkpoint, guidanceDollars: 1 }, 0)
+
+	// preserve the open issue and still apply a local check that needs no model
+	const results = await recheckStoredInspectionFindings(
+		[toStoredInspectionFinding("open"), toStoredInspectionFinding("gone", { filePath: "gone.ts", symbolName: "gone" })],
+		store,
+	)
+	expect(sentRequests).toHaveLength(0)
+	expect(results.open).toBeUndefined()
+	expect(results.gone?.mechanismStatus).toBe("absent")
+})
+
+test("Tech Stack does not require a model decision for a previously verified package", async () => {
+	// A declaration can still exist when its old release is no longer reported.
+	const checkpointStore = await toCheckpointStore()
+	const options = {
+		inspectionKind: "upgrades" as const,
+		storedFindings: [toStoredInspectionFinding("package-review")],
+		checkpointStore,
+		reservedCents: 53000,
+		snapshotFiles: SNAPSHOT_FILES,
+		treeEntries: TREE_ENTRIES,
+	}
+	expect(await recheckInspectionFindings(options)).toEqual({})
+	expect(await hasCompleteRechecks(options)).toBe(true)
 	expect(sentRequests).toHaveLength(0)
 })

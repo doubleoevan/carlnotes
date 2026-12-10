@@ -125,6 +125,7 @@ test("the changes keep the given outdated ids and the new texts that are one lin
 
 test("the shared limit's dollars left are what the architecture read and the rechecks did not spend", () => {
 	expect(toFieldNotesLimitDollars(CHECKPOINT)).toBe(1)
+	expect(toFieldNotesLimitDollars({ ...CHECKPOINT, guidanceDollars: 2 })).toBe(0)
 	expect(toFieldNotesLimitDollars({ ...CHECKPOINT, rechecks: null })).toBe(1.5)
 	expect(toFieldNotesLimitDollars({ ...CHECKPOINT, architecture: null })).toBe(0)
 })
@@ -164,8 +165,12 @@ test("a step whose notes are already written, or whose limit is spent, makes no 
 	restoreConnectionPool()
 	mock.restore()
 
-	// a shared limit with nothing left
-	const spentCheckpoint = { ...CHECKPOINT, rechecks: { limitDollars: 1.5, spentDollars: 1.5, results: {} } }
+	// guidance spent what the rechecks left of the shared limit
+	const spentCheckpoint = {
+		...CHECKPOINT,
+		guidanceDollars: 1,
+		rechecks: { limitDollars: 1.5, spentDollars: 0.5, results: {} },
+	}
 	const spent = await runFieldNotesStep({ checkpoint: spentCheckpoint })
 	expect(spent.result).toEqual({ status: "limitSpent" })
 	expect(spent.modelRequests).toHaveLength(0)

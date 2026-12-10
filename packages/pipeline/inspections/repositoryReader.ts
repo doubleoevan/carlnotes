@@ -68,7 +68,11 @@ export async function readCommitSubjectOrNull({
 export class RepositoryReadError extends Error {
 	readonly failure: RepositoryReadFailure
 
-	constructor(failure: RepositoryReadFailure, message: string) {
+	constructor(
+		failure: RepositoryReadFailure,
+		message: string,
+		readonly httpStatus?: number,
+	) {
 		super(message)
 		this.name = "RepositoryReadError"
 		this.failure = failure

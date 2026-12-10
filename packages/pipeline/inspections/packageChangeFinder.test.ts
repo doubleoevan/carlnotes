@@ -34,7 +34,7 @@ test("unproven private names never leave the reader", async () => {
 					}),
 				],
 			]),
-			load: async (name) => {
+			loadPackageEvidence: async (name) => {
 				requested.push(name)
 				return source
 			},
@@ -72,7 +72,7 @@ test("the existing inspection alias scores only twenty actions and a refused sco
 			packageChangeRead: {
 				isPrivate: false,
 				metadata: new Map(),
-				load: async () => ({ ...source, changes }),
+				loadPackageEvidence: async () => ({ ...source, changes }),
 				save: async (rows, _incomplete, fixGuidanceByPackageChangeActionId) => {
 					// Every action keeps the evidence for its own prompt, with one shared issue.
 					expect(new Set(rows.map((row) => row.inspectionFindingFingerprint)).size).toBe(1)
@@ -115,7 +115,7 @@ test("upstream failures leave an explicit coverage gap even when the result is e
 		packageChangeRead: {
 			isPrivate: false,
 			metadata: new Map(),
-			load: async () => {
+			loadPackageEvidence: async () => {
 				throw new Error("Unavailable")
 			},
 			save: async (rows, incomplete) => {
@@ -156,7 +156,7 @@ test("reuse numeric ranks only for the same authorized evidence and corrected Ta
 				rankScope,
 				isPrivate: false,
 				metadata: new Map(),
-				load: async () => release,
+				loadPackageEvidence: async () => release,
 				save: async (rows) => {
 					seen.push(rows[0]?.packageChangeImpactScore ?? -1)
 				},
@@ -240,7 +240,12 @@ test("the same feature with different workspace checks produces separate prompts
 			context: { releases: [], pages: [], costDollars: 0 },
 			pass: toFreshInspectionFindingPass(10),
 			savePass: async () => {},
-			packageChangeRead: { isPrivate: false, metadata: new Map(), load: async () => source, save: async () => {} },
+			packageChangeRead: {
+				isPrivate: false,
+				metadata: new Map(),
+				loadPackageEvidence: async () => source,
+				save: async () => {},
+			},
 		})
 		expect(pass.findings).toHaveLength(2)
 		expect(pass.findings.find((row) => row.filePath === "npm/use.ts")?.fix).toContain("npm run test")
@@ -274,7 +279,7 @@ test("a failed successor request leaves the list incomplete while a known incomp
 			packageChangeRead: {
 				isPrivate: false,
 				metadata: new Map(),
-				load: async (name) => {
+				loadPackageEvidence: async (name) => {
 					if (name === "pages") {
 						return retired
 					}
@@ -286,6 +291,7 @@ test("a failed successor request leaves the list incomplete while a known incomp
 						url: "https://www.npmjs.com/package/next-pages",
 						archived: true,
 						incomplete: unavailable === "partial",
+						packageCoverageReasons: [],
 					}
 				},
 				save: async (rows, incomplete) => {
@@ -324,7 +330,7 @@ test("a paid ranking survives a failed list save and a failed completion checkpo
 			packageChangeRead: {
 				isPrivate: false,
 				metadata: new Map(),
-				load: async () => source,
+				loadPackageEvidence: async () => source,
 				save: async () => {
 					expect(saved.spentDollars).toBeGreaterThan(0)
 					if (failure === "list") {
@@ -357,4 +363,52 @@ test("a paid ranking survives a failed list save and a failed completion checkpo
 	} finally {
 		mock.restore()
 	}
+})
+
+test("a failed lookup and missing notes keep their own reasons and leave the next deprecation intact", async () => {
+	const snapshotFiles = new Map(files).set(
+		"package.json",
+		JSON.stringify({
+			engines: { node: ">=20" },
+			dependencies: { broken: "1.0.0", undocumented: "1.0.0", pages: "1.0.0" },
+		}),
+	)
+	const loaded: string[] = []
+	const pass = await findPackageChangeFindings({
+		inspectionKind: "upgrades",
+		snapshotFiles,
+		modulePaths: null,
+		context: { releases: [], pages: [], costDollars: 0 },
+		pass: toFreshInspectionFindingPass(10),
+		savePass: async () => {},
+		packageChangeRead: {
+			isPrivate: false,
+			metadata: new Map(),
+			loadPackageEvidence: async (name) => {
+				loaded.push(name)
+				if (name === "broken") {
+					throw new Error("sensitive upstream response")
+				}
+				if (name === "undocumented") {
+					return { ...source, changes: [] }
+				}
+				return {
+					...source,
+					latestStablePackageVersion: "1.0.0",
+					changes: [],
+					packageMetadataByVersion: { "1.0.0": { deprecated: "retired" } },
+				}
+			},
+			save: async (rows, incomplete, _, packageCoverageGaps) => {
+				expect(incomplete).toBe(true)
+				expect(packageCoverageGaps).toEqual([
+					{ packageName: "broken", packageCoverageReason: "Couldn’t read the package metadata from npm." },
+					{ packageName: "undocumented", packageCoverageReason: "Missing release notes or dates for 1.2.0." },
+				])
+				expect(rows.map((row) => row.packageName)).toEqual(["pages"])
+			},
+		},
+	})
+	expect(loaded).toEqual(["broken", "undocumented", "pages"])
+	expect(pass.findings).toHaveLength(1)
 })

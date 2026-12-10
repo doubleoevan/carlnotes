@@ -205,3 +205,20 @@ function toBlobTreeEntry(treeRecord: string): RepositoryTreeEntry[] {
 	const [, objectType, , sizeText] = objectFields.split(/ +/)
 	return objectType === "blob" ? [{ path, size: Number(sizeText) }] : []
 }
+
+test("Tech Stack ignores eval fixture repositories while keeping application tests and eval tools", () => {
+	const paths = [
+		"evals/inspection-findings/repositories/quality-store/tree/package.json",
+		"evals/example/fixtures/store/index.ts",
+		"apps/store/src/index.test.ts",
+		"evals/inspection-findings/inspectionFixtures.ts",
+		"apps/store/package.json",
+	]
+	const result = toInspectableFiles({
+		treeEntries: paths.map((path) => ({ path, size: 10 })),
+		modulePaths: null,
+		inspectionKind: "upgrades",
+	})
+	expect(result.files.map((row) => row.path)).toEqual(paths.slice(2))
+	expect(result.inspectableBytes).toBe(30)
+})

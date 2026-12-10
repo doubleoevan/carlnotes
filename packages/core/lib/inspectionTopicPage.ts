@@ -229,6 +229,10 @@ export function toInspectionReadLabel(read: {
 	readReasons?: string[] | null
 	baseCommitSha?: string | null
 }): string {
+	// Show an incomplete read before its requested mode.
+	if (read.readReasons?.includes("incomplete")) {
+		return "Partial read"
+	}
 	const mode =
 		read.readMode === "incremental"
 			? read.baseCommitSha

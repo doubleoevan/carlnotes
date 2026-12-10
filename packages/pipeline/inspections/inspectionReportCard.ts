@@ -3,6 +3,7 @@
 // counted in units of 10,000 raised to 0.8, mapped to a score as a percent to two decimals, overall and for each of the
 // kind's subjects. no model computes any of it, and it reads no database
 import type { InspectionKind } from "@carlnotes/contracts/enums"
+import type { InspectionPackageChange } from "@carlnotes/contracts/inspectionPackageChanges"
 import type { InspectionSeverityCounts, StoredInspectionReportCard } from "@carlnotes/contracts/inspectionReportCards"
 import {
 	FINDING_TYPE_SUBJECTS,
@@ -35,6 +36,7 @@ const SCORE_HUNDREDTHS = 100
 // a finding as the score reads it
 export type GradedInspectionFinding = {
 	findingType: InspectionFindingType
+	isPackageDeprecated?: boolean
 	// the subject its report named, null for one from before the subjects, which reads as its finding type's
 	subject: InspectionSubject | null
 	severity: InspectionFindingSeverity
@@ -65,9 +67,10 @@ export function toInspectionReportCard({
 	// the findings that count: open or reopened, in a file the Inspection inspected
 	const graded = findings.filter(
 		(row) =>
-			row.findingType !== "adoptPackageFeature" &&
-			row.findingType !== "adopt" &&
-			row.findingType !== "reviewPackageChange",
+			row.isPackageDeprecated ||
+			(row.findingType !== "adoptPackageFeature" &&
+				row.findingType !== "adopt" &&
+				row.findingType !== "reviewPackageChange"),
 	)
 	const countedFindings = graded.filter(
 		({ status, isNotInspected }) => (status === "open" || status === "reopened") && !isNotInspected,
@@ -112,10 +115,21 @@ export function countInspectedLines(snapshotFiles: Map<string, string>, inspecti
 export function toWrittenInspectionFindings({
 	storedFindings,
 	changes,
+	packageChanges = [],
 }: {
-	storedFindings: (GradedInspectionFinding & { id: string })[]
+	packageChanges?: Pick<InspectionPackageChange, "inspectionFindingFingerprint" | "packageChangeKinds">[]
+	storedFindings: (GradedInspectionFinding & { id: string; fingerprint?: string })[]
 	changes: Pick<InspectionFindingChanges, "inserts" | "updates">
 }): GradedInspectionFinding[] {
+	// a package can have several actions for one finding, including a deprecation alongside a feature
+	const deprecatedPackageFindingFingerprints = new Set(
+		packageChanges.flatMap((row) =>
+			row.inspectionFindingFingerprint && row.packageChangeKinds.includes("Deprecations")
+				? [row.inspectionFindingFingerprint]
+				: [],
+		),
+	)
+
 	// each stored finding with the fields its updates set
 	const findingsById = new Map(storedFindings.map((storedFinding) => [storedFinding.id, storedFinding]))
 	for (const { id, fields } of changes.updates) {
@@ -127,6 +141,7 @@ export function toWrittenInspectionFindings({
 
 	// each inserted finding, with the defaults of a report from before severity
 	const insertedFindings = changes.inserts.map((insert) => ({
+		fingerprint: insert.fingerprint,
 		findingType: insert.findingType,
 		subject: insert.subject ?? null,
 		severity: insert.severity ?? "medium",
@@ -134,7 +149,11 @@ export function toWrittenInspectionFindings({
 		status: "open" as const,
 		isNotInspected: false,
 	}))
-	return [...findingsById.values(), ...insertedFindings]
+	return [...findingsById.values(), ...insertedFindings].map((finding) =>
+		finding.fingerprint && deprecatedPackageFindingFingerprints.has(finding.fingerprint)
+			? { ...finding, isPackageDeprecated: true }
+			: finding,
+	)
 }
 
 // the score and the open findings by severity of a set of counted findings

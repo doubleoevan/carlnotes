@@ -1,10 +1,5 @@
-// an Inspection's field notes, written after its comparison: one schema-locked call on the kind's inspection model,
-// given the architecture read from the checkpoint, the Topic's findings with their statuses, the dismissed ones with
-// their dismissal reasons, the Topic's active field notes with their ids and their raters' thumbs and notes, and the
-// ones raters rejected. one transaction adds the new notes, marks the outdated ones, and records this Inspection as the
-// last to see the rest. the call is charged to the Inspection
-// under what the architecture read and the rechecks left of the limit they share, and an Inspection that already wrote
-// its field notes makes no call
+// Field notes use the shared budget left after architecture, rechecks and fix guidance.
+// Saving the notes once prevents a retry from paying for the same update.
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { INSPECTION_KIND_NAMES, type InspectionDismissalReason } from "@carlnotes/contracts/inspections"
 import { toOneLineText } from "@carlnotes/contracts/text"
@@ -96,7 +91,7 @@ export async function updateInspectionFieldNotes({
 		return { status: "alreadyWritten" }
 	}
 
-	// the architecture read, and what it and the rechecks left of the limit they share
+	// Skip the model call when earlier checks spent the shared budget.
 	const checkpoint = await toPinnedCheckpointStore(pinned, reservedCents).read()
 	if (!checkpoint?.architecture) {
 		return { status: "noArchitecture" }
@@ -145,14 +140,20 @@ export async function updateInspectionFieldNotes({
 }
 
 /**
- * Returns the dollars the field notes call may spend: what the architecture read and the rechecks left of the limit
- * they share.
+ * Returns the dollars the field notes call may spend: what the architecture read, rechecks and guidance left.
  */
-export function toFieldNotesLimitDollars({ architecture, rechecks }: InspectionCheckpoint): number {
+export function toFieldNotesLimitDollars({
+	architecture,
+	rechecks,
+	guidanceDollars = 0,
+}: InspectionCheckpoint): number {
 	if (!architecture) {
 		return 0
 	}
-	return architecture.sharedLimitDollars - architecture.dollars - (rechecks?.spentDollars ?? 0)
+	return Math.max(
+		0,
+		architecture.sharedLimitDollars - architecture.dollars - (rechecks?.spentDollars ?? 0) - guidanceDollars,
+	)
 }
 
 /**

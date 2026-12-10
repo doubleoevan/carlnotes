@@ -220,6 +220,12 @@ export function useInspectionIssueFiltersStory(kind: "performance" | "quality"):
 }
 
 // Both Storybooks render the same adoption and replacement without fetching a repository.
+// The report shows both a package and a workspace with incomplete evidence.
+export const STORY_PACKAGE_COVERAGE_GAPS = [
+	{ packageName: "@babel/parser", packageCoverageReason: "Reached the GitHub history limit of 300 releases." },
+	{ filePath: "packages/ui/package.json", packageCoverageReason: "Couldn’t parse the package manifest." },
+]
+
 const packageFeature: InspectionPackageChange = {
 	packageName: "page-kit",
 	installedPackageVersion: "1.0.0",

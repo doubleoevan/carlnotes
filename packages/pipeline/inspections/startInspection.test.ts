@@ -32,6 +32,7 @@ type StubInspectionRow = {
 	commitSha: string | null
 	modulePaths: string[] | null
 	isPassStoppedAtBudget: boolean
+	readReasons?: string[]
 }
 
 // the Inspection Repository's pause and module paths, and the Inspection rows, which each test sets
@@ -109,6 +110,7 @@ function toQueryRows({ text, values }: { text: string; values: unknown[] }): unk
 					inspectionRow.commitSha,
 					inspectionRow.modulePaths,
 					inspectionRow.isPassStoppedAtBudget,
+					inspectionRow.readReasons ?? null,
 				])
 	}
 
@@ -294,6 +296,10 @@ test("a manual start at the last succeeded Inspection's commit and module paths 
 test("a pass that stopped at its limit, a newer commit, and a failed Inspection are not unchanged", async () => {
 	// the last succeeded pass stopped at its Budget
 	inspectionRows = [toSucceededRow({ isPassStoppedAtBudget: true })]
+	expect((await startManual()).status).toBe("started")
+
+	// an incomplete judgment still needs verification on the same commit
+	inspectionRows = [toSucceededRow({ readReasons: ["first", "incomplete"] })]
 	expect((await startManual()).status).toBe("started")
 
 	// the last succeeded Inspection read an older commit
