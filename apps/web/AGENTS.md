@@ -340,7 +340,7 @@ the browser bundle and renders pages through the server build, behind its own ro
   `inspectionUpsell.ts` opens Plans with an upgrade toast only when Start inspection returns a plan refusal.
   Every signed-in user can open the inspection dialog and see an estimate.
   `InspectionFilter.tsx` renders the shared multiselect for Issues and Codebase checklist.
-  `InspectionTopicSection.tsx` is the inspection Topic page's actions and its findings list in the page's collapsible
+  `InspectionTopicSection.tsx` adapts the shared README badge to the Issues title row and inspection dialog. It is the inspection Topic page's actions and its findings list in the page's collapsible
   section, and `InspectionRepositoryLine.tsx` the repository line's elements, which the page's header, a podcast
   episode's header, and the topic info popover share. The section's list has the status multiselect in a popover and the
   Fix Prompt in each finding's popup for a reader who may read fix prompts. Its `InspectionTopicFindings` is the same
@@ -357,7 +357,7 @@ the browser bundle and renders pages through the server build, behind its own ro
   prompts. The Topics feed and inspection page share the Report button.
   The report's Fix all and Fix actions use `FixPromptExportButton` and `FixPromptExportDialog`, whose Download saves the prompt through `downloadTextFile` in `lib/utils.ts`.
   `InspectionReportCard.tsx` is the Inspection report button, which reads Report, in the top right corner of a graded
-  inspection Topic's issues card, which opens core's report card in a browser dialog, each row with its score in a box.
+  inspection Topic's issues card, which opens core's report card in a browser dialog, each row with its score in an `InspectionScoreBadge`.
   Its `InspectionReportCardInfoSection` shows the same rows in the topic info popover, which ends on `TopicInfo.tsx`'s
   `TopicVisibilityCostRow`, the visibility with this month's cost at its right that the Clipboard card shows too.
 - `components/social/` — the web's adapters of the shared reaction row and comment thread. `socialElements.tsx` is the

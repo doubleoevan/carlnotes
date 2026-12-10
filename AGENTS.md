@@ -21,7 +21,7 @@ Apps, the deployable entry points:
   Topic Posts under `topicPost/`, the news under `news/`, a podcast episode's film beside it under `podcast/`,
   the Dashboard pages' reads under `dashboard/`, inspection Topics, their Inspection Findings, and Fix Prompts under
   `inspection/`, the site search, page head data, viewer and listener counts, the MCP
-  server and its MCP Apps views, and the document routes (the sitemap, the feeds, the llms files, the IndexNow key, and
+  server and its MCP Apps views, and the document routes (public inspection badges, the sitemap, the feeds, the llms files, the IndexNow key, and
   security.txt). Two services start its one entry: `app`, and `web` under the process name `web` (`bun run web`), which
   the public domain's path routes send the pages, documents, and public images to.
 - `apps/worker/` — the Temporal worker, its workflows and their activities under `workflows/`, an Inspection's

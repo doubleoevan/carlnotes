@@ -35,7 +35,7 @@ import { useIsInspectionFindingChapterPlaying } from "./PodcastEpisodePill"
 // drops under it on a narrow screen, and its end at the right, the tag of the subject shown with its button that shows
 // every subject, text, page numbers, and loading line, each finding's row that opens its popup, and the popup's elements
 export type InspectionFindingsListElements = {
-	Section: ComponentType<{ title: string; children: ReactNode; after?: ReactNode }>
+	Section: ComponentType<{ title: string; titleAside?: ReactNode; children: ReactNode; after?: ReactNode }>
 	TopRow: ComponentType<{ start: ReactNode; line?: string; end?: ReactNode }>
 	SubjectTag: ComponentType<{ label: string; clearLabel: string; onClear: () => void }>
 	// the status menu: its button with search's filter icon, which reads out the checked choices, and the choices, any of
@@ -93,11 +93,13 @@ type FindingRowOptions = {
  */
 export function InspectionFindingsList({
 	findingsState,
+	titleAside,
 	reportButton,
 	elements,
 	...findingRowOptions
 }: FindingRowOptions & {
 	findingsState: InspectionFindingsState
+	titleAside?: ReactNode
 	reportButton?: ReactNode
 	elements: InspectionFindingsListElements
 }) {
@@ -121,6 +123,7 @@ export function InspectionFindingsList({
 	return (
 		<Section
 			title={FINDINGS_LIST_COPY.title}
+			titleAside={titleAside}
 			after={
 				pageCount > 1 && (
 					<Pagination

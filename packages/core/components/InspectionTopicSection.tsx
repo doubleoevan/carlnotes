@@ -3,15 +3,17 @@ import type { TopicResponse } from "@carlnotes/contracts/topics"
 import type { ReactNode } from "react"
 import type { RenderFixPrompt } from "./InspectionFindingInfo"
 import type { InspectionFindingsListElements } from "./InspectionFindingsList"
+import { InspectionReadmeBadge, type InspectionReadmeBadgeElements } from "./InspectionReadmeBadge"
 import type { InspectionReportCardProps } from "./InspectionReportCard"
 import { InspectionRepositoryActions, type InspectionRepositoryActionsElements } from "./InspectionRepositoryActions"
 import { type InspectionFeedTopic, InspectionTopicFindings } from "./InspectionTopicFindings"
 
 // the fields of the page read that the section reads
-type InspectionTopic = InspectionFeedTopic & Pick<TopicResponse, "canEdit" | "inspectionRepository">
+type InspectionTopic = InspectionFeedTopic & Pick<TopicResponse, "canEdit" | "inspectionRepository" | "visibility">
 
 // each app's elements for the actions and the findings list
 export type InspectionTopicSectionElements = {
+	readmeBadge: InspectionReadmeBadgeElements
 	repositoryActions: InspectionRepositoryActionsElements
 	findingsList: InspectionFindingsListElements
 }
@@ -53,7 +55,23 @@ export function InspectionTopicSection({
 			{!isPaused && repositoryActions}
 			<InspectionTopicFindings
 				topic={topic}
-				page={{ reloadKey, repositoryActions: isPaused ? repositoryActions : null }}
+				page={{
+					reloadKey,
+					renderReadmeBadge: (reportCard) => {
+						// show pending for an empty report and request the image for unread or provisional grades
+						const score = reportCard === null ? null : reportCard?.score
+						const isInspectionScoreProvisional = reportCard && inspectionRepository?.inspectionStatus !== "succeeded"
+						return (
+							<InspectionReadmeBadge
+								topic={topic}
+								elements={elements.readmeBadge}
+								score={isInspectionScoreProvisional ? undefined : score}
+								gradedAt={reportCard?.gradedAt}
+							/>
+						)
+					},
+					repositoryActions: isPaused ? repositoryActions : null,
+				}}
 				renderChapterPill={renderChapterPill}
 				renderFixPrompt={renderFixPrompt}
 				renderReportButton={renderReportButton}

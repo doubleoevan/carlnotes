@@ -1,3 +1,4 @@
+import { toApiUrl } from "@carlnotes/client/apiClient"
 import { readFixPrompt } from "@carlnotes/client/fixPromptClient"
 // the app's repository line and findings list on an inspection Topic's screen, as the web draws them at phone width:
 // the line as the header's description, and the list in the screen's collapsible section, in a card like the Topic
@@ -8,6 +9,7 @@ import type { PodcastEpisode, PodcastEpisodeChapter } from "@carlnotes/contracts
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import type { RenderFixPrompt } from "@carlnotes/core/components/InspectionFindingInfo"
 import type { InspectionFindingsListElements } from "@carlnotes/core/components/InspectionFindingsList"
+import type { InspectionReadmeBadgeElements } from "@carlnotes/core/components/InspectionReadmeBadge"
 import type { InspectionRepositoryActionsElements } from "@carlnotes/core/components/InspectionRepositoryActions"
 import {
 	type InspectionFeedTopic,
@@ -17,9 +19,13 @@ import {
 	type InspectionTopicSectionElements,
 	InspectionTopicSection as SharedInspectionTopicSection,
 } from "@carlnotes/core/components/InspectionTopicSection"
+import { INSPECTION_README_BADGE_FRAME_CLASS } from "@carlnotes/core/lib/inspectionReadmeBadge"
 import { cn } from "@carlnotes/nightshift/classNames"
+import { Image } from "expo-image"
 import { X } from "lucide-react-native"
+import { useState } from "react"
 import { Pressable, View } from "react-native"
+import { copyText } from "@/clipboard"
 import { CoffeeLoading } from "@/components/branding/CoffeeLoading"
 import { Pagination } from "@/components/common/Pagination"
 import { CardTopRow } from "@/components/dashboard/dashboardElements"
@@ -29,7 +35,7 @@ import { Button, toTouchTargetHitSlop } from "@/components/primitives/button"
 import { Icon } from "@/components/primitives/icon"
 import { Text } from "@/components/primitives/text"
 import { CollapsibleSection } from "@/components/topic/CollapsibleSection"
-import { FixPromptPanel } from "./FixPromptDialog"
+import { FIX_PROMPT_DIALOG_ELEMENTS, FixPromptPanel } from "./FixPromptDialog"
 import { InspectionFilter } from "./InspectionFilter"
 import { InspectionReportButton } from "./InspectionReportCard"
 import { INSPECTION_FINDING_INFO_ELEMENTS, InspectionFindingRow } from "./inspectionFindingElements"
@@ -49,8 +55,8 @@ const FINDINGS_CARD_CLASS = "rounded-lg border border-separator bg-card p-1 shad
  * row opening its popup in a sheet. The section keeps its content mounted while closed, as the web's does.
  */
 export const INSPECTION_FINDINGS_LIST_ELEMENTS: InspectionFindingsListElements = {
-	Section: ({ title, children, after }) => (
-		<CollapsibleSection title={title} isContentKept hasClosedDivider>
+	Section: ({ title, titleAside, children, after }) => (
+		<CollapsibleSection title={title} titleAside={titleAside} isContentKept hasClosedDivider>
 			<View className={FINDINGS_CARD_CLASS}>{children}</View>
 			{after}
 		</CollapsibleSection>
@@ -135,8 +141,48 @@ export const INSPECTION_REPOSITORY_ACTIONS_ELEMENTS: InspectionRepositoryActions
 	Line: NEW_INSPECTION_DIALOG_ELEMENTS.Line,
 }
 
-// every element set
+// the inspection dialog controls and selectable badge snippet
+export const INSPECTION_README_BADGE_ELEMENTS: InspectionReadmeBadgeElements = {
+	...FIX_PROMPT_DIALOG_ELEMENTS,
+	copyToClipboard: copyText,
+	Trigger: function InspectionReadmeBadgeTrigger({ imageUrl, label, onPress }) {
+		// resolve the native image URL and match the target width to the loaded SVG
+		const uri = imageUrl.startsWith("/") ? toApiUrl(imageUrl) : imageUrl
+		const [badgeWidth, setBadgeWidth] = useState(160)
+		return (
+			<Pressable
+				accessibilityRole="button"
+				accessibilityLabel={label}
+				hitSlop={toTouchTargetHitSlop(44)}
+				onPress={onPress}
+				className="h-11 justify-center active:opacity-80"
+			>
+				<View className={INSPECTION_README_BADGE_FRAME_CLASS}>
+					<Image
+						source={{ uri }}
+						style={{ width: badgeWidth, height: 20 }}
+						onLoad={({ source }) => {
+							if (source.width > 0 && source.height > 0) {
+								setBadgeWidth(Math.ceil((20 * source.width) / source.height))
+							}
+						}}
+						contentFit="contain"
+						contentPosition="right"
+						cachePolicy="none"
+					/>
+				</View>
+			</Pressable>
+		)
+	},
+	Snippet: ({ text }) => (
+		<Text selectable className="rounded-md border border-border bg-muted p-3 font-mono text-sm">
+			{text}
+		</Text>
+	),
+}
+
 const INSPECTION_TOPIC_ELEMENTS = {
+	readmeBadge: INSPECTION_README_BADGE_ELEMENTS,
 	repositoryActions: INSPECTION_REPOSITORY_ACTIONS_ELEMENTS,
 	findingsList: INSPECTION_FINDINGS_LIST_ELEMENTS,
 } satisfies InspectionTopicSectionElements

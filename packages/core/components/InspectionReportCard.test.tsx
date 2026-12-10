@@ -63,6 +63,8 @@ test("a member gets Fix all of the counted issues on the overall row and each su
 
 test("a visitor sees every row with its score and no Fix all", () => {
 	const rows = toRows(false)
+	// check the yellow-green band at 88.42%
+	expect(findElementProps(rows, ELEMENTS.Row)[0]?.scoreColors).toMatchObject({ backgroundColor: "#95991a" })
 	expect(findElementProps(rows, ELEMENTS.FixAll)).toHaveLength(0)
 	expect(findElementProps(rows, ELEMENTS.Row).map(({ score }) => score)).toEqual([
 		"88.42%",

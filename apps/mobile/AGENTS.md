@@ -396,11 +396,11 @@ the Health Code Inspection icon as a Lucide icon, from Nightshift's paths.
 `components/inspection/InspectionRepositoryLine.tsx` holds the elements of the inspection Topic screen's
 repository line, which the header, a podcast episode's header, and the topic info sheet share, and
 `components/inspection/InspectionTopicSection.tsx` the elements of its pause and failure lines and its findings list,
-which sit under the podcast in the Topic findings' place. Its `InspectionTopicFindings` is the same list in the card
+which sit under the podcast in the Topic findings' place. Its shared README badge opens the four formats in a sheet from the Issues title row. Its `InspectionTopicFindings` is the same list in the card
 alone, the Topics screen's `inspectionFindings` row under an inspection Topic.
 `components/inspection/InspectionReportCard.tsx` is the Inspection report button, which reads Report, in the top right
 corner of a graded inspection Topic's issues card, which opens core's report card in a sheet, each row with its score in
-a box. Its `InspectionReportCardInfoSection` shows the same rows in the topic info sheet, which ends on
+an `InspectionScoreBadge`. Its `InspectionReportCardInfoSection` shows the same rows in the topic info sheet, which ends on
 `TopicInfo.tsx`'s `TopicVisibilityCostRow`, the visibility with this month's cost at its right that the Clipboard card
 shows too. The topic screen reads the Inspection's stage through core's `useInspectionStatusPoll` while the screen is
 active.

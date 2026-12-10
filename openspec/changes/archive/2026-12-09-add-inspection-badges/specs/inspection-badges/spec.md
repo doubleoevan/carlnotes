@@ -1,0 +1,39 @@
+# Spec Delta
+
+## Purpose
+
+A README can show a public inspection’s current score and link readers back to its Topic.
+
+## ADDED Requirements
+
+### Requirement: Public inspection badge
+
+The site SHALL serve a flat SVG at `/badge/<topicId>.svg` with the orange login mug and white inspection kind on dark gray on the left, the overall report percentage on the right, and `Cache-Control: max-age=300`. The badge SHALL use the report card’s formatting and color rules.
+
+#### Scenario: Public inspection with a score
+- **WHEN** a reader requests a public performance, quality or upgrades badge after a successful inspection
+- **THEN** the label is respectively `performance`, `quality` or `tech stack` and the value agrees with the report card
+
+#### Scenario: Score colors
+- **WHEN** the badge and report display an overall percentage
+- **THEN** both use the Shields coverage colors. Zero is red, positive scores under 80% are yellow, 80% to under 90% are yellow-green, 90% to under 100% are green and 100% is bright green
+
+#### Scenario: Waiting for the first result
+- **WHEN** a public inspection of an eligible kind has no successful inspection yet
+- **THEN** the badge shows `pending` in gray
+
+#### Scenario: Unavailable badge
+- **WHEN** the Topic is missing, non-public, a security inspection or outside the three supported kinds
+- **THEN** the response is identical to a missing Topic’s response
+
+### Requirement: Copy a badge from Issues
+
+The inspection page SHALL show the badge with the button outline and card shadow at the right end of the Issues title row for every viewer of an eligible public Topic.
+
+#### Scenario: Open the badge
+- **WHEN** a reader presses the badge
+- **THEN** a dialog on web or a sheet on mobile says “Add a <inspection kind> badge to your README.” and offers Markdown, HTML, Image URL and Prompt tabs with a bottom-right Copy button for the selected format that briefly shows Copied after a successful copy
+
+#### Scenario: Copy badge text
+- **WHEN** the reader chooses a tab and presses Copy
+- **THEN** Markdown and HTML each link the labeled badge to the Topic, Image URL contains only the SVG URL, and Prompt contains the requested README instruction and the same Markdown

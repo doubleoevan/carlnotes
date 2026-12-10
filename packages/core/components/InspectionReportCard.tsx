@@ -6,16 +6,17 @@
 
 import {
 	type InspectionReportCard as InspectionReportCardFields,
+	toInspectionScoreText,
 	toOpenCount,
 } from "@carlnotes/contracts/inspectionReportCards"
 import { actionableInspectionFindingStatuses, type InspectionSubject } from "@carlnotes/contracts/inspections"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
+import { type InspectionScoreColors, toInspectionScoreColors } from "@carlnotes/nightshift/inspectionReadmeBadge"
 import type { ComponentType, ReactNode } from "react"
 import { useInspectionReportCard } from "../hooks/useInspectionReportCard"
 import {
 	INSPECTION_REPORT_CARD_COPY,
 	type InspectionScoreTrend,
-	toInspectionScoreText,
 	toInspectionScoreTrend,
 	toInspectionSubject,
 	toInspectionSubjectName,
@@ -24,6 +25,12 @@ import {
 } from "../lib/inspectionReportCard"
 import { toTopicInfoTitle } from "../lib/inspectionTopicPage"
 import type { FixPromptExportScope } from "./FixPromptButton"
+
+export type InspectionScoreBadgeProps = {
+	score: string
+	scoreColors?: InspectionScoreColors
+	size: "large" | "small"
+}
 
 // The report heading and export use the same Topic on web and mobile.
 export type ReportCardTopic = Pick<TopicResponse, "id" | "name" | "inspectionKind">
@@ -49,6 +56,7 @@ export type InspectionReportCardElements = {
 	// or red down arrow, and the row's Fix all at its right. the overall row is set apart from the subjects' rows
 	Row: ComponentType<{
 		score: string
+		scoreColors?: InspectionScoreColors
 		name: string
 		trend?: InspectionScoreTrend | null
 		line: ReactNode
@@ -183,6 +191,7 @@ export function InspectionReportCardRows({
 		<>
 			<Row
 				score={toInspectionScoreText(reportCard.score)}
+				scoreColors={toInspectionScoreColors(reportCard.score)}
 				name={INSPECTION_REPORT_CARD_COPY.overallName}
 				trend={toInspectionScoreTrend(reportCard.scoreChange)}
 				line={toOverallLine(reportCard)}

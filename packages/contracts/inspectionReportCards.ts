@@ -70,3 +70,10 @@ export function toInspectionScoreChange(score: number, previousScore: number | n
 export function toOpenCount(severityCounts: InspectionSeverityCounts): number {
 	return severityCounts.critical + severityCounts.high + severityCounts.medium + severityCounts.low
 }
+
+/**
+ * Shows whole scores as "100%" and fractional scores with two decimals, as "99.80%".
+ */
+export function toInspectionScoreText(score: number): string {
+	return `${Number.isInteger(score) ? score : score.toFixed(2)}%`
+}

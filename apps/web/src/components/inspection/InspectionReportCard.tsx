@@ -1,11 +1,12 @@
 // the web's report card: the Inspection report button in the top right corner of a graded inspection Topic's issues
-// card, which opens the shared report card in a browser dialog, with its score boxes, its subject links, and Fix all as
+// card, which opens the shared report card in a browser dialog, with its score badges, its subject links, and Fix all as
 // the export's outline button, and the same report card in the Topic's info popover
 import {
 	type InspectionReportCardElements,
 	InspectionReportCardInfo,
 	type InspectionReportCardInfoElements,
 	type InspectionReportCardProps,
+	type InspectionScoreBadgeProps,
 	type ReportCardTopic,
 	InspectionReportCardDialog as SharedInspectionReportCardDialog,
 } from "@carlnotes/core/components/InspectionReportCard"
@@ -26,8 +27,8 @@ import { FIX_PROMPT_DIALOG_ELEMENTS } from "./FixPromptDialog"
 // each trend's arrow
 const TREND_ARROWS = { up: ArrowUp, down: ArrowDown } as const
 
-// each score box's size: the overall row's, and a subject row's
-const SCORE_BOX_CLASSES = {
+// each score badge's size: the overall row's, and a subject row's
+const INSPECTION_SCORE_BADGE_CLASSES = {
 	large: "h-11 min-w-16 text-lg",
 	small: "h-8 min-w-14 text-sm",
 } as const
@@ -76,13 +77,14 @@ export function InspectionReportCardInfoSection({ topic }: { topic: ReportCardTo
 	)
 }
 
-// a row's score in its box
-function ScoreBox({ score, size }: { score: string; size: keyof typeof SCORE_BOX_CLASSES }) {
+// the row’s score badge
+function InspectionScoreBadge({ score, size, scoreColors }: InspectionScoreBadgeProps) {
 	return (
 		<span
+			style={scoreColors}
 			className={cn(
 				"bg-muted inline-flex shrink-0 items-center justify-center rounded-md px-2 font-semibold tabular-nums",
-				SCORE_BOX_CLASSES[size],
+				INSPECTION_SCORE_BADGE_CLASSES[size],
 			)}
 		>
 			{score}
@@ -104,14 +106,14 @@ function ScoreTrend({ trend: { direction, text } }: { trend: InspectionScoreTren
 	)
 }
 
-// the Fix Prompt dialog's frame, each row as its score box beside its name and line, after the overall row's trend,
+// the Fix Prompt dialog's frame, each row as its score badge beside its name and line, after the overall row's trend,
 // with Fix all at its right, a subject's open issues as a link-styled button that shows them in the issues list, and
 // Fix all as the export's outline button
 const INSPECTION_REPORT_CARD_ELEMENTS: InspectionReportCardElements = {
 	Frame: FIX_PROMPT_DIALOG_ELEMENTS.Frame,
-	Row: ({ score, name, trend, line, action, isOverall }) => (
+	Row: ({ score, scoreColors, name, trend, line, action, isOverall }) => (
 		<div className={cn("flex flex-row items-center gap-3", isOverall && "pb-2")}>
-			<ScoreBox score={score} size={isOverall ? "large" : "small"} />
+			<InspectionScoreBadge score={score} scoreColors={scoreColors} size={isOverall ? "large" : "small"} />
 			<div className="flex min-w-0 flex-1 flex-col">
 				<p className={cn("font-semibold", isOverall ? "text-base" : "text-sm")}>{name}</p>
 				<p className="text-muted-foreground text-sm">

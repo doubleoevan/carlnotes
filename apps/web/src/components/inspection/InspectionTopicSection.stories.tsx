@@ -1,10 +1,11 @@
 import type { InspectionRepositoryLineData } from "@carlnotes/contracts/inspections"
 import { InspectionFindingsList } from "@carlnotes/core/components/InspectionFindingsList"
+import { InspectionReadmeBadge } from "@carlnotes/core/components/InspectionReadmeBadge"
 import { InspectionRepositoryActions } from "@carlnotes/core/components/InspectionRepositoryActions"
 import { InspectionRepositoryLine } from "@carlnotes/core/components/InspectionRepositoryLine"
 import type { InspectionFindingsState } from "@carlnotes/core/hooks/useInspectionFindings"
 import { FIX_PROMPT_STORY_REQUESTS } from "@carlnotes/core/lib/fixPromptDialogStories"
-import { toInspectionStoryReport } from "@carlnotes/core/lib/inspectionReportCardStories"
+import { toInspectionReadmeBadgeStory, toInspectionStoryReport } from "@carlnotes/core/lib/inspectionReportCardStories"
 import {
 	INSPECTION_STORY_FAILED_REPOSITORY,
 	INSPECTION_STORY_PAUSED_REPOSITORY,
@@ -20,7 +21,11 @@ import { findVisibleByRole, findVisibleByText } from "../../../.storybook/play"
 import { FixPromptPanel } from "./FixPromptDialog"
 import { InspectionReportButton } from "./InspectionReportCard"
 import { INSPECTION_REPOSITORY_LINE_ELEMENTS } from "./InspectionRepositoryLine"
-import { INSPECTION_FINDINGS_LIST_ELEMENTS, INSPECTION_REPOSITORY_ACTIONS_ELEMENTS } from "./InspectionTopicSection"
+import {
+	INSPECTION_FINDINGS_LIST_ELEMENTS,
+	INSPECTION_README_BADGE_ELEMENTS,
+	INSPECTION_REPOSITORY_ACTIONS_ELEMENTS,
+} from "./InspectionTopicSection"
 
 // the repository line the header shows, the pause and failure lines, and the findings list as an
 // editor, a member who reads Fix Prompts, and a visitor see them, loading, with no finding under a filter, after a
@@ -155,6 +160,7 @@ export const Visitor: Story = {
 	play: async ({ canvasElement }) => {
 		// a visitor can read issues without any edit or promotion controls
 		const canvas = within(canvasElement)
+		await expect(canvas.getByRole("button", { name: "Open Performance badge options" })).toBeVisible()
 		await expect(canvas.queryByRole("button", { name: "Mark fixed" })).toBeNull()
 		await expect(canvas.queryByRole("button", { name: "Run an inspection on your own repo" })).toBeNull()
 	},
@@ -223,6 +229,12 @@ function InspectionTopicSectionExample({
 				elements={INSPECTION_REPOSITORY_ACTIONS_ELEMENTS}
 			/>
 			<InspectionFindingsList
+				titleAside={
+					<InspectionReadmeBadge
+						{...toInspectionReadmeBadgeStory(inspectionKind)}
+						elements={INSPECTION_README_BADGE_ELEMENTS}
+					/>
+				}
 				findingsState={findingsState}
 				inspectionKind={inspectionKind}
 				canRate={canRate}

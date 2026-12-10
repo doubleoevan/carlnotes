@@ -1,3 +1,4 @@
+import type { InspectionReportCard } from "@carlnotes/contracts/inspectionReportCards"
 import { INSPECTION_FINDINGS_FEED_PAGE_SIZE } from "@carlnotes/contracts/inspections"
 import type { PodcastEpisode, PodcastEpisodeChapter } from "@carlnotes/contracts/podcast"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
@@ -29,7 +30,11 @@ export function InspectionTopicFindings({
 	renderChapterPill?: (podcastEpisode: PodcastEpisode, chapter: PodcastEpisodeChapter) => ReactNode
 	renderFixPrompt?: RenderFixPrompt
 	renderReportButton?: (reportCardProps: InspectionReportCardProps) => ReactNode
-	page?: { reloadKey: string; repositoryActions: ReactNode }
+	page?: {
+		reloadKey: string
+		renderReadmeBadge: (reportCard: InspectionReportCard | null | undefined) => ReactNode
+		repositoryActions: ReactNode
+	}
 	elements: InspectionFindingsListElements
 }) {
 	// Refresh both reads together when an inspection finishes.
@@ -43,6 +48,7 @@ export function InspectionTopicFindings({
 	return (
 		<InspectionFindingsList
 			findingsState={findingsState}
+			titleAside={page?.renderReadmeBadge(report?.reportCard)}
 			inspectionKind={topic.inspectionKind}
 			canRate={topic.canRate}
 			canReadFixPrompts={findingsState.canReadFixPrompts}

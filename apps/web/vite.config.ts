@@ -27,6 +27,7 @@ export default defineConfig({
 		host: true,
 		proxy: {
 			"/api": API_ORIGIN,
+			"/badge/": API_ORIGIN,
 			// a key that starts with ^ is a regular expression. /mcp and /mcp/t/<topic id> go to the api, and the ui keeps
 			// /mcp/consent
 			"^/mcp(/t/|\\?|$)": API_ORIGIN,

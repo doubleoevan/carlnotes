@@ -187,6 +187,12 @@ shows the lines Carl and Vienna talked about, even after the code changes.
 Each podcast episode also gets a film in **Coffee Break Cinema**. It draws the repo's architecture as diagrams and shows
 each issue's code highlighted, in step with what Carl and Vienna say.
 
+## README badge
+
+On a public Performance, Code Quality or Tech Stack inspection, tap the badge beside **Issues**. Copy **Markdown** or **HTML** to link the badge to the inspection. **Image URL** copies the image address. **Prompt** gives your coding agent instructions to add the badge to your README.
+
+The badge shows **pending** until the first successful inspection. It then shows the overall report score. A cached badge can take up to five minutes to update.
+
 ## Report card
 
 Health Code scores the repo from 0% to 100%. A score can include two decimal places, like 98.42%. Once the topic has a score, tap **Report**

@@ -157,7 +157,32 @@ export const FIX_PROMPT_DIALOG_ELEMENTS: FixPromptDialogElements = {
 		</div>
 	),
 	Tab: ({ label, className, isSelected, onSelect }) => (
-		<button type="button" role="tab" aria-selected={isSelected} onClick={onSelect} className={className}>
+		<button
+			type="button"
+			role="tab"
+			aria-selected={isSelected}
+			tabIndex={isSelected ? 0 : -1}
+			onClick={onSelect}
+			className={className}
+			onKeyDown={(event) => {
+				// move focus and selection together and wrap at the ends of the row
+				const tab = event.currentTarget
+				const firstTab = tab.parentElement?.firstElementChild
+				const lastTab = tab.parentElement?.lastElementChild
+				const tabsByKey = {
+					ArrowLeft: tab.previousElementSibling ?? lastTab,
+					ArrowRight: tab.nextElementSibling ?? firstTab,
+					Home: firstTab,
+					End: lastTab,
+				}
+				const targetTab = tabsByKey[event.key as keyof typeof tabsByKey]
+				if (targetTab instanceof HTMLButtonElement) {
+					event.preventDefault()
+					targetTab.focus()
+					targetTab.click()
+				}
+			}}
+		>
 			{label}
 		</button>
 	),

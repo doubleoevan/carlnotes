@@ -1,5 +1,5 @@
 // the documents served beside the pages, and the redirect from the old /pricing path.
-// the documents are the feeds, the sitemap, the llms files, the IndexNow key, and security.txt
+// the documents are public inspection badges, the feeds, the sitemap, the llms files, the IndexNow key, and security.txt
 
 import { toAppleAppSiteAssociation, toAssetLinks } from "@carlnotes/contracts/appLinkPaths"
 import { MOBILE_APP_BUNDLE_IDENTIFIER } from "@carlnotes/contracts/mobileApp"
@@ -20,6 +20,7 @@ import { isAllowed } from "./authorization"
 import { loadPages } from "./content"
 import type { AppEnv } from "./currentUser"
 import { PRIVATE_NO_STORE_CACHE_CONTROL, setRenderedCacheHeaders } from "./edgeCache"
+import { readInspectionReadmeBadge } from "./inspection/inspectionReadmeBadge"
 import {
 	loadPodcastFeedTokenListener,
 	loadRenderedPodcastFeed,
@@ -35,6 +36,17 @@ const DOCUMENT_CACHE_TTL_MS = 10 * MINUTE_MS
 
 // the document routes
 export const documentsRoute = new Hono<AppEnv>()
+	.get("/badge/:file", async (context) => {
+		// look up the public inspection by its stable Topic id
+		const file = context.req.param("file")
+		const svg = file.endsWith(".svg") ? await readInspectionReadmeBadge(file.slice(0, -4)) : null
+		if (!svg) {
+			return context.text("not found", 404)
+		}
+
+		// cache the SVG for five minutes
+		return context.body(svg, 200, { "Content-Type": "image/svg+xml; charset=utf-8", "Cache-Control": "max-age=300" })
+	})
 	// a public Topic's RSS feed, at a path after the Topic's id without its slug
 	.get("/topics/:id/feed.xml", async (context) => {
 		const topicId = context.req.param("id")
@@ -209,9 +221,11 @@ async function toPublicPodcastFeedResponse({
 		return context.text("not found", 404)
 	}
 
-	// respond with a 304 if the request's copy is current, and let the edge share the feed
+	// return 304 for a current feed
 	context.set("analyticsTopic", { topicId, isPublic: true })
 	const podcastFeedResponse = toPodcastFeedResponse({ context, renderedPodcastFeed, routeHeaders: {} })
+
+	// keep Tech Stack feeds out of the shared edge cache
 	if (topic?.inspectionKind === "upgrades") {
 		podcastFeedResponse.headers.set("Cache-Control", PRIVATE_NO_STORE_CACHE_CONTROL)
 	} else {

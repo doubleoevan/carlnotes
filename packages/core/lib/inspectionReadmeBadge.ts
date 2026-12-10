@@ -1,0 +1,31 @@
+import { toInspectionReadmeBadgePath } from "@carlnotes/contracts/inspectionReadmeBadges"
+import { toTopicPath } from "@carlnotes/contracts/seo"
+import { SITE_URL } from "@carlnotes/contracts/site"
+import { FIELD_CLASS } from "@carlnotes/nightshift/field"
+
+// the outline and shadow around the badge on the inspection page
+export const INSPECTION_README_BADGE_FRAME_CLASS = `rounded-xs border shadow-raised ${FIELD_CLASS}`
+
+export const INSPECTION_README_BADGE_FORMATS = ["Markdown", "HTML", "Image URL", "Prompt"] as const
+export type InspectionReadmeBadgeFormat = (typeof INSPECTION_README_BADGE_FORMATS)[number]
+
+/**
+ * Builds the four README formats with public CarlNotes URLs.
+ */
+export function toInspectionReadmeBadgeFormats(
+	topic: { id: string; name: string },
+	readmeBadgeLabel: string,
+): Record<InspectionReadmeBadgeFormat, string> {
+	// reuse the Markdown verbatim in the prompt
+	const badgeUrl = SITE_URL + toInspectionReadmeBadgePath(topic.id)
+	const topicUrl = SITE_URL + toTopicPath(topic)
+	const badgeMarkdown = `[![${readmeBadgeLabel}](${badgeUrl})](${topicUrl})`
+	return {
+		Markdown: badgeMarkdown,
+		HTML: `<a href="${topicUrl}"><img src="${badgeUrl}" alt="${readmeBadgeLabel}"></a>`,
+		"Image URL": badgeUrl,
+		Prompt: `Add the CarlNotes ${readmeBadgeLabel} badge to README.md.
+Badge: ${badgeMarkdown}
+Place it with the existing badges near the top of the README, matching their order and formatting. If there are none, put it on its own line directly under the title. Change nothing else.`,
+	}
+}

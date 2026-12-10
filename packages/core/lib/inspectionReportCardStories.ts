@@ -86,3 +86,14 @@ export function toInspectionStoryReport(inspectionKind: keyof typeof STORY_REPOR
 		reportCard: STORY_REPORT_CARDS[inspectionKind],
 	}
 }
+
+/**
+ * Pairs each public story Topic with its overall score.
+ */
+export function toInspectionReadmeBadgeStory(inspectionKind: keyof typeof STORY_REPORT_CARDS): {
+	topic: ReturnType<typeof toInspectionStoryReport>["topic"] & { visibility: "public" }
+	score: number
+} {
+	const { topic, reportCard } = toInspectionStoryReport(inspectionKind)
+	return { topic: { ...topic, visibility: "public" }, score: reportCard.score }
+}

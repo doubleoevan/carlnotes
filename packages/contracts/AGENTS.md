@@ -238,6 +238,8 @@ and deterministic similarity, cleanup, pin, and recency policy.
 
 `platformDashboard.ts` defines the public Week and Day paths, UTC windows, chart choices, counts and page and series contracts. Both windows follow the existing Dashboard series format.
 
+`inspectionReadmeBadges.ts` selects public inspection labels and builds the badge path. `inspectionReportCards.ts` formats the percentage shared with the report card.
+
 `inspections.ts` holds Health Code Inspections: `INSPECTION_KINDS`, each inspection kind's constants (its schedule, its
 finding types, the finding pass's limits, its default estimate, and its Fix Prompt cases, each with its shape), an
 Inspection's statuses, triggers, stages, pause reasons, and failure reasons, the create and start refusals, an

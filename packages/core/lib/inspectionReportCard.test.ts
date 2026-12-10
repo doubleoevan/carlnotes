@@ -1,8 +1,8 @@
 // the report card's words: each score as a percent, a row's severities, the trend, the overall line, and the subjects
 // this release knows
 import { expect, test } from "bun:test"
+import { toInspectionScoreText } from "@carlnotes/contracts/inspectionReportCards"
 import {
-	toInspectionScoreText,
 	toInspectionScoreTrend,
 	toInspectionSubject,
 	toOverallLine,

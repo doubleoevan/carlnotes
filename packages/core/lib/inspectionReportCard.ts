@@ -45,13 +45,6 @@ export function toSeverityCountsLine(severityCounts: InspectionSeverityCounts): 
 }
 
 /**
- * Shows whole scores as "100%" and fractional scores with two decimals, as "99.80%".
- */
-export function toInspectionScoreText(score: number): string {
-	return `${Number.isInteger(score) ? score : score.toFixed(2)}%`
-}
-
-/**
  * Returns the score's trend since the last inspection, with the change in points to two decimals and no trailing zero,
  * as "Up 10.3%" or "Down 2.43%", or null if it held or there is no inspection before.
  */

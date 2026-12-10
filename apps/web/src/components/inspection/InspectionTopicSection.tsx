@@ -7,6 +7,7 @@ import type { PodcastEpisode, PodcastEpisodeChapter } from "@carlnotes/contracts
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import type { RenderFixPrompt } from "@carlnotes/core/components/InspectionFindingInfo"
 import type { InspectionFindingsListElements } from "@carlnotes/core/components/InspectionFindingsList"
+import type { InspectionReadmeBadgeElements } from "@carlnotes/core/components/InspectionReadmeBadge"
 import type { InspectionRepositoryActionsElements } from "@carlnotes/core/components/InspectionRepositoryActions"
 import {
 	type InspectionFeedTopic,
@@ -16,6 +17,7 @@ import {
 	type InspectionTopicSectionElements,
 	InspectionTopicSection as SharedInspectionTopicSection,
 } from "@carlnotes/core/components/InspectionTopicSection"
+import { INSPECTION_README_BADGE_FRAME_CLASS } from "@carlnotes/core/lib/inspectionReadmeBadge"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { X } from "lucide-react"
 import { CoffeeLoading } from "@/components/branding/CoffeeLoading"
@@ -25,7 +27,8 @@ import { Button } from "@/components/primitives/button"
 import { CollapsibleSection } from "@/components/topic/CollapsibleSection"
 import { useIsVisible } from "@/hooks/useIsVisible"
 import { RESOURCE_LIST_CARD_CLASS } from "@/lib/styleClasses"
-import { FixPromptPanel } from "./FixPromptDialog"
+import { copyToClipboard } from "@/lib/utils"
+import { FIX_PROMPT_DIALOG_ELEMENTS, FixPromptPanel } from "./FixPromptDialog"
 import { InspectionFilter } from "./InspectionFilter"
 import { INSPECTION_LOG_ELEMENTS } from "./InspectionLog"
 import { InspectionReportButton } from "./InspectionReportCard"
@@ -46,8 +49,14 @@ const FINDINGS_CARD_CLASS = cn(RESOURCE_LIST_CARD_CLASS, "flex flex-col p-1")
  * row opening its popup. The section keeps its content in the html while closed, so a crawler reads every finding.
  */
 export const INSPECTION_FINDINGS_LIST_ELEMENTS: InspectionFindingsListElements = {
-	Section: ({ title, children, after }) => (
-		<CollapsibleSection value="inspection-findings" title={title} isContentKept hasClosedDivider>
+	Section: ({ title, titleAside, children, after }) => (
+		<CollapsibleSection
+			value="inspection-findings"
+			title={title}
+			titleAside={titleAside}
+			isContentKept
+			hasClosedDivider
+		>
 			<div className={FINDINGS_CARD_CLASS}>{children}</div>
 			{after}
 		</CollapsibleSection>
@@ -132,8 +141,31 @@ export const INSPECTION_REPOSITORY_ACTIONS_ELEMENTS: InspectionRepositoryActions
 	Line: NEW_INSPECTION_DIALOG_ELEMENTS.Line,
 }
 
-// every element set
+// the inspection dialog controls and selectable badge snippet
+export const INSPECTION_README_BADGE_ELEMENTS: InspectionReadmeBadgeElements = {
+	...FIX_PROMPT_DIALOG_ELEMENTS,
+	copyToClipboard,
+	Trigger: ({ imageUrl, label, onPress }) => (
+		<button
+			type="button"
+			aria-label={label}
+			onClick={onPress}
+			className="shrink-0 cursor-pointer rounded-sm py-2 hover:opacity-80"
+		>
+			<span className={cn("block", INSPECTION_README_BADGE_FRAME_CLASS)}>
+				<img src={imageUrl} alt="" height={20} className="h-5" />
+			</span>
+		</button>
+	),
+	Snippet: ({ text }) => (
+		<pre className="rounded-md border bg-muted p-3 font-mono text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">
+			{text}
+		</pre>
+	),
+}
+
 const INSPECTION_TOPIC_ELEMENTS = {
+	readmeBadge: INSPECTION_README_BADGE_ELEMENTS,
 	repositoryActions: INSPECTION_REPOSITORY_ACTIONS_ELEMENTS,
 	findingsList: INSPECTION_FINDINGS_LIST_ELEMENTS,
 } satisfies InspectionTopicSectionElements

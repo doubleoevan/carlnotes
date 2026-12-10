@@ -66,6 +66,7 @@ read, and the component contracts both apps' implementations build on. `tokens.c
   ones included. Renaming or removing a variant is a change of its own.
 - `assets/` — the shared Carl and Vienna avatar PNGs, imported by both apps through `@carlnotes/nightshift/assets/`.
 - `aiProviderIcons.ts` — the shared monochrome AI platform paths from Lobe Icons, pinned with its MIT attribution. Claude and Claude Code have distinct marks. Both apps use these paths in conversation links and Add to AI.
+- `inspectionReadmeBadge.ts` draws the flat README badge and shares the overall score colors with both report cards.
 - `coffeeCup.ts` — the chat launcher's shared white cup, saucer, and steam paths. Both apps render these paths.
 - `inspectionIcon.ts` — the Health Code Inspection icon, code brackets around a plus, as Lucide paths on its 24 unit
   grid. Each app makes it a Lucide icon with `createLucideIcon`.
