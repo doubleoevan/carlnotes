@@ -715,7 +715,8 @@ private through `refreshChangedTopic` and deletes the repository's snapshots. `c
 again: it clears a pause that no longer holds and sets the one that holds now.
 `inspections/repositoryReaderTestFixtures.ts` holds the repository fixtures the inspection tests share.
 `inspections/inspectionEmailContent.ts` builds the inspection email's subject and shared props from the counts, the
-findings, and the podcast episode its activity loads, with no database read, and `toInspectionMessage` one
+first five findings with their GitHub permalinks, the commit's subject, and the podcast episode with its cover url
+from `toEmailPodcastCoverUrl` in `scanEmailContent.ts`, with no database read, and `toInspectionMessage` one
 recipient's message with their unsubscribe link. Its `toChapterOrderedFindings` is the chapter order the email and the
 inspection podcast episode share: Carl's severity rank, then impact, then the given order, last seen first.
 `inspections/planInspectionPodcastEpisode.ts` plans an inspection podcast episode with no model: one chapter for each

@@ -11,21 +11,26 @@ import { sendInspectionEmail } from "./sendInspectionEmail"
 type QueryRows = { sqlPattern: RegExp; rows: unknown[][] }
 type RecordedWrite = { sql: string; values: unknown[] }
 
-// the Inspection's row in the select's column order: its Topic, its repository, its status, commit, and counts, and
-// its podcast episode's status, title, and numbers
+// the Inspection's row in the select's column order: its Topic, its repository, its status, commit, commit subject,
+// and counts, and its podcast episode's id, status, title, description, numbers, and image hash
 const COUNTS = { newCount: 2, fixedCount: 1, stillOpenCount: 0, reopenedCount: 0 }
 const SUCCEEDED_ROW = [
 	"topic-1",
 	"Shop",
+	null,
 	"acme",
 	"shop",
 	"succeeded",
 	"a".repeat(40),
+	null,
 	COUNTS,
+	"podcast-episode-1",
 	"published",
 	"Two",
+	null,
 	1,
 	3,
+	null,
 	"performance",
 ]
 
@@ -158,8 +163,8 @@ test("a changed subscriber list cannot shift a reader into a second delivery aft
 
 test("an Inspection that failed or whose podcast episode did not publish sends nothing", async () => {
 	// a failed Inspection, and a succeeded one whose podcast episode is still recording
-	const failedRow = SUCCEEDED_ROW.with(4, "failed")
-	const recordingRow = SUCCEEDED_ROW.with(7, "recording")
+	const failedRow = SUCCEEDED_ROW.with(5, "failed")
+	const recordingRow = SUCCEEDED_ROW.with(10, "recording")
 	for (const inspectionRow of [failedRow, recordingRow]) {
 		const { recordedWrites } = stubDatabase([
 			{ sqlPattern: /from "inspections"/, rows: [inspectionRow] },

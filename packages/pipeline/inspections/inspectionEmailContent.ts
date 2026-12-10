@@ -1,11 +1,12 @@
-// what an Inspection's email says: the subject and the props every recipient renders from, with the first three
-// Inspection Findings in chapter order and the podcast episode's page, and one recipient's rendered message with their
-// own unsubscribe link and headers
+// what an Inspection's email says. the subject and the props that every recipient renders from, with the first five
+// Inspection Findings in chapter order and the podcast episode's page and cover, and one recipient's rendered message
+// with their own unsubscribe link and headers
 
 import {
 	type InspectionFinding,
 	type InspectionFindingCounts,
 	inspectionFindingImpacts,
+	toGitHubPermalink,
 } from "@carlnotes/contracts/inspections"
 import { toPodcastEpisodePath, toTopicPath } from "@carlnotes/contracts/seo"
 import type { EmailMessage } from "@carlnotes/emails/email"
@@ -17,29 +18,41 @@ import {
 } from "@carlnotes/emails/inspection-email"
 import { toUnsubscribeHeaders, toUnsubscribeUrl } from "@carlnotes/emails/unsubscribe"
 import { appBaseUrl } from "@carlnotes/server/appUrl"
-import type { Recipient } from "../scanEmailContent"
+import { type Recipient, toEmailPodcastCoverUrl } from "../scanEmailContent"
 
 // how many Inspection Findings the email lists
-const LISTED_FINDING_COUNT = 3
+const LISTED_INSPECTION_FINDING_COUNT = 5
 
-// an Inspection Finding as the comparison and the ranking left it, with the fields its chapter order and the email read
-export type InspectionEmailFindingRow = Pick<
+// an Inspection Finding as the comparison and the ranking left it, with the fields that its chapter order, its GitHub
+// permalink and the email read
+export type EmailInspectionFindingRow = Pick<
 	InspectionFinding,
-	"impact" | "status" | "filePath" | "symbolName" | "mechanism"
-> & { severityRank: number | null }
+	"impact" | "status" | "filePath" | "symbolName" | "mechanism" | "startLine" | "endLine" | "lastSeenCommitSha"
+> & { title: string | null; severityRank: number | null }
 
-// the Topic, the repository and the pinned commit, the comparison's counts and findings, and the published podcast
-// episode
+// the Topic, the repository and the pinned commit with its subject, the comparison's counts and Inspection Findings,
+// and the published podcast episode with what its cover is drawn from
 export type ToInspectionEmailPropsOptions = {
-	topic: { id: string; name: string }
+	topic: { id: string; name: string; imageHash: string | null }
 	inspectionKind: InspectionEmailProps["inspectionKind"]
 	githubOwner: string
 	githubName: string
 	commitSha: string
+	commitSubject: string | null
 	// the comparison's counts, and the Topic's Inspection Findings as it left them
 	counts: InspectionFindingCounts
-	findings: InspectionEmailFindingRow[]
-	podcastEpisode: { title: string; season: number; episodeNumber: number }
+	inspectionFindings: EmailInspectionFindingRow[]
+	podcastEpisode: InspectionEmailPodcastEpisode
+}
+
+// the published podcast episode, with the id and image hash that its cover needs
+type InspectionEmailPodcastEpisode = {
+	id: string
+	title: string
+	description: string | null
+	season: number
+	episodeNumber: number
+	imageHash: string | null
 }
 
 /**
@@ -52,8 +65,9 @@ export function toInspectionEmailProps({
 	githubOwner,
 	githubName,
 	commitSha,
+	commitSubject,
 	counts,
-	findings,
+	inspectionFindings,
 	podcastEpisode,
 }: ToInspectionEmailPropsOptions): { subject: string; sharedProps: InspectionEmailProps } {
 	// the links back into the app, all undefined if no app base url is configured
@@ -61,26 +75,46 @@ export function toInspectionEmailProps({
 	const topicUrl = appUrl ? `${appUrl}${toTopicPath(topic)}` : undefined
 	const podcastEpisodeUrl = appUrl ? `${appUrl}${toPodcastEpisodePath(topic, podcastEpisode)}` : undefined
 
-	// the first Inspection Findings in chapter order, with the fields the email shows
-	const listedFindings = toChapterOrderedFindings(findings).slice(0, LISTED_FINDING_COUNT)
-	const emailFindings = listedFindings.map(({ impact, filePath, symbolName, mechanism }) => ({
-		impact,
-		filePath,
-		symbolName,
-		mechanism,
-	}))
+	// the first Inspection Findings in chapter order, with the fields that the email shows and each one's lines on GitHub
+	// at the commit that last saw it
+	const listedInspectionFindings = toChapterOrderedInspectionFindings(inspectionFindings).slice(
+		0,
+		LISTED_INSPECTION_FINDING_COUNT,
+	)
+	const emailInspectionFindings = listedInspectionFindings.map(
+		({ title, impact, filePath, symbolName, mechanism, startLine, endLine, lastSeenCommitSha }) => ({
+			title,
+			impact,
+			filePath,
+			symbolName,
+			mechanism,
+			permalink: toGitHubPermalink({
+				githubOwner,
+				githubName,
+				commitSha: lastSeenCommitSha,
+				filePath,
+				startLine,
+				endLine,
+			}),
+		}),
+	)
+
+	// the subject and the props that every recipient shares
 	return {
-		subject: toInspectionEmailSubject({ inspectionKind, githubOwner, githubName, counts }),
+		subject: toInspectionEmailSubject({ inspectionKind, githubName, counts }),
 		sharedProps: {
 			inspectionKind,
 			topicName: topic.name,
 			githubOwner,
 			githubName,
 			commitSha,
+			commitSubject: commitSubject ?? undefined,
 			counts,
-			findings: emailFindings,
+			inspectionFindings: emailInspectionFindings,
 			podcastEpisodeTitle: podcastEpisode.title,
+			podcastEpisodeDescription: podcastEpisode.description ?? undefined,
 			podcastEpisodeUrl,
+			podcastEpisodeCoverUrl: toEmailPodcastCoverUrl(podcastEpisode, topic),
 			appUrl,
 			topicUrl,
 		},
@@ -120,23 +154,28 @@ export async function toInspectionMessage({
 	}
 }
 
-// what a finding's place in chapter order reads
-export type ChapterOrderFinding = Pick<InspectionEmailFindingRow, "impact" | "status" | "severityRank">
+// what an Inspection Finding's place in chapter order reads
+export type ChapterOrderInspectionFinding = Pick<EmailInspectionFindingRow, "impact" | "status" | "severityRank">
 
 /**
- * Returns the findings the comparison left open or reopened in chapter order: Carl's severity ranks, 1 first, then
- * the unranked ones by impact. Unranked findings of one impact keep their given order.
+ * Returns the Inspection Findings that the comparison left open or reopened, in chapter order. Carl's severity ranks
+ * come first, from 1, then the unranked ones by impact. Unranked Inspection Findings of one impact keep their given
+ * order.
  */
-export function toChapterOrderedFindings<Finding extends ChapterOrderFinding>(findings: Finding[]): Finding[] {
-	const chapterFindings = findings.filter((finding) => finding.status === "open" || finding.status === "reopened")
-	return chapterFindings.toSorted(
+export function toChapterOrderedInspectionFindings<InspectionFindingRow extends ChapterOrderInspectionFinding>(
+	inspectionFindings: InspectionFindingRow[],
+): InspectionFindingRow[] {
+	const chapterInspectionFindings = inspectionFindings.filter(
+		(inspectionFinding) => inspectionFinding.status === "open" || inspectionFinding.status === "reopened",
+	)
+	return chapterInspectionFindings.toSorted(
 		(first, second) =>
 			toRankKey(first) - toRankKey(second) ||
 			inspectionFindingImpacts.indexOf(first.impact) - inspectionFindingImpacts.indexOf(second.impact),
 	)
 }
 
-// a finding's rank, or a place after every rank if Carl did not rank it
-function toRankKey(finding: ChapterOrderFinding): number {
-	return finding.severityRank ?? Number.MAX_SAFE_INTEGER
+// an Inspection Finding's rank, or a place after every rank if Carl did not rank it
+function toRankKey(inspectionFinding: ChapterOrderInspectionFinding): number {
+	return inspectionFinding.severityRank ?? Number.MAX_SAFE_INTEGER
 }

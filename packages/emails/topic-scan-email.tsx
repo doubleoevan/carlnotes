@@ -19,8 +19,14 @@ import {
 // the urls a recap may link to: this email's own Finding urls
 export type AllowedNoteUrls = ReadonlySet<string>
 
-// a new Finding as the email lists it, and the full set of props that the template renders from
-export type TopicScanEmailFinding = { title: string | null; url: string; relevanceExplanation: string }
+// a new Finding as the email lists it, and the full set of props that the template renders from. the line under a
+// Finding's title is its subtitle, or its url's domain if it has none
+export type TopicScanEmailFinding = {
+	title: string | null
+	url: string
+	relevanceExplanation: string
+	subtitle?: string
+}
 export type TopicScanEmailProps = {
 	topicName: string
 	// how many new Findings this scan surfaced. the summary line and the inbox preheader are both written from it
@@ -137,8 +143,10 @@ export function ScanSummarySection({
  */
 export function PodcastEpisodeSection({
 	podcastEpisode,
+	podcastName = "Coffee Break podcast",
 }: {
 	podcastEpisode?: TopicScanEmailPodcastEpisode
+	podcastName?: string
 }): ReactElement | null {
 	// a scan with no podcast episode is sent without the section
 	if (!podcastEpisode) {
@@ -147,7 +155,7 @@ export function PodcastEpisodeSection({
 	return (
 		<Section style={summaryCard}>
 			{/* the heading and the title line */}
-			<Text style={summaryLabel}>Coffee Break podcast with Carl and Vienna</Text>
+			<Text style={summaryLabel}>{`${podcastName} with Carl and Vienna`}</Text>
 			<Text style={podcastEpisodeTitleLine}>
 				{"Today's episode: "}
 				<LinkOrText href={podcastEpisode.url} style={summaryLink}>
@@ -225,7 +233,7 @@ export function FindingCards({ findings }: { findings: TopicScanEmailFinding[] }
 					{/* link the domain instead of leaving it as text, which a mail client would link to its front page */}
 					<Text style={cardHost}>
 						<Link href={finding.url} style={cardHostLink}>
-							{hostOf(finding.url)}
+							{finding.subtitle ?? hostOf(finding.url)}
 						</Link>
 					</Text>
 					{finding.relevanceExplanation ? <Text style={cardNote}>{finding.relevanceExplanation}</Text> : null}
@@ -325,7 +333,7 @@ export const summaryCard: CSSProperties = {
 	marginTop: "16px",
 	padding: "14px 16px",
 }
-const summaryLabel: CSSProperties = {
+export const summaryLabel: CSSProperties = {
 	color: emailColors.mutedForeground,
 	fontSize: toEmailFontSize("caption"),
 	letterSpacing: "0.06em",

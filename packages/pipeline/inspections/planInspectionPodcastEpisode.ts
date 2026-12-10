@@ -15,7 +15,7 @@ import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import type { SpeechTier } from "@carlnotes/models/budget"
 import { podcastEpisodeSpeechModel } from "@carlnotes/server/podcastEpisodeSettings"
 import { and, asc, count, desc, eq, inArray } from "drizzle-orm"
-import { type ChapterOrderFinding, toChapterOrderedFindings } from "./inspectionEmailContent"
+import { type ChapterOrderInspectionFinding, toChapterOrderedInspectionFindings } from "./inspectionEmailContent"
 import { loadPinnedInspection, type PinnedInspectionRow, toPinnedCheckpointStore } from "./inspectionStages"
 import { inspectionRepositoryReader } from "./installedRepositoryReader"
 import { measureRepository } from "./measureRepository"
@@ -24,10 +24,10 @@ import type { RiskPlace } from "./readInspectionArchitecture"
 // the limits of one inspection podcast episode: its planned chapter minutes, which leave out the theme cues, and its
 // finding chapters, one for each of the Topic's top findings
 const MAX_PLANNED_MINUTES = 150
-const MAX_FINDING_CHAPTERS = INSPECTION_TOP_FINDING_COUNT
+const MAX_INSPECTION_FINDING_CHAPTERS = INSPECTION_TOP_FINDING_COUNT
 
 // a finding chapter's minutes by its finding's impact, inside 2 to 5
-const FINDING_CHAPTER_MINUTES: Record<InspectionFindingImpact, number> = { high: 5, medium: 3, low: 2 }
+const INSPECTION_FINDING_CHAPTER_MINUTES: Record<InspectionFindingImpact, number> = { high: 5, medium: 3, low: 2 }
 
 // one planned chapter, with its minutes. a finding chapter names its Inspection Finding, and the architecture chapter
 // is planned only if no finding is left to narrate, because a podcast episode records at least one chapter
@@ -57,14 +57,15 @@ export type PlannedInspectionPodcastEpisode = {
 }
 
 // one Inspection Finding as the plan reads it
-export type PlanFinding = ChapterOrderFinding & { inspectionFindingId: string }
+export type PlanInspectionFinding = ChapterOrderInspectionFinding & { inspectionFindingId: string }
 
 // what the plan is built from: the kind, the Topic's findings, the counts, the modules left out, and the risk places
 export type ToInspectionPodcastEpisodePlanOptions = {
 	readMode?: "incremental" | "full"
 	inspectionKind: InspectionKind
-	findings: PlanFinding[]
+	inspectionFindings: PlanInspectionFinding[]
 	dismissedMentionFindingIds: string[]
+	// what the cold open names
 	counts: InspectionFindingCounts | null
 	leftOutModulePaths: string[]
 	riskPlaces: RiskPlace[]
@@ -78,7 +79,7 @@ export type ToInspectionPodcastEpisodePlanOptions = {
 export function toInspectionPodcastEpisodePlan({
 	readMode,
 	inspectionKind,
-	findings,
+	inspectionFindings,
 	dismissedMentionFindingIds,
 	counts,
 	leftOutModulePaths,
@@ -89,18 +90,21 @@ export function toInspectionPodcastEpisodePlan({
 		(inspectionKind === "upgrades" || readMode === "incremental") &&
 		counts?.newCount === 0 &&
 		counts.reopenedCount === 0
-	const orderedFindings = quiet ? [] : toChapterOrderedFindings(findings)
-	const findingChapters: PlannedInspectionChapter[] = []
+	const orderedInspectionFindings = quiet ? [] : toChapterOrderedInspectionFindings(inspectionFindings)
+	const inspectionFindingChapters: PlannedInspectionChapter[] = []
 	let plannedMinutes = 0
-	for (const { inspectionFindingId, impact } of orderedFindings) {
+	for (const { inspectionFindingId, impact } of orderedInspectionFindings) {
 		// a chapter that would pass either limit ends the list
-		const minutes = FINDING_CHAPTER_MINUTES[impact]
-		if (plannedMinutes + minutes > MAX_PLANNED_MINUTES || findingChapters.length >= MAX_FINDING_CHAPTERS) {
+		const minutes = INSPECTION_FINDING_CHAPTER_MINUTES[impact]
+		if (
+			plannedMinutes + minutes > MAX_PLANNED_MINUTES ||
+			inspectionFindingChapters.length >= MAX_INSPECTION_FINDING_CHAPTERS
+		) {
 			break
 		}
 
 		// keep the chapter and count its minutes
-		findingChapters.push({ chapterKind: "finding", minutes, inspectionFindingId })
+		inspectionFindingChapters.push({ chapterKind: "finding", minutes, inspectionFindingId })
 		plannedMinutes += minutes
 	}
 
@@ -110,8 +114,8 @@ export function toInspectionPodcastEpisodePlan({
 		chapterKind: "architecture" as const,
 		minutes: quiet || inspectionKind !== "performance" ? 1 : INSPECTION_KINDS[inspectionKind].architectureMinutes.max,
 	}
-	const chapters = findingChapters.length ? findingChapters : [architectureChapter]
-	const leftOutFindingCount = orderedFindings.length - findingChapters.length
+	const chapters = inspectionFindingChapters.length ? inspectionFindingChapters : [architectureChapter]
+	const leftOutFindingCount = orderedInspectionFindings.length - inspectionFindingChapters.length
 	return { chapters, counts, leftOutModulePaths, riskPlaces, dismissedMentionFindingIds, leftOutFindingCount }
 }
 
@@ -126,8 +130,8 @@ export async function planInspectionPodcastEpisode(inspectionId: string): Promis
 		.select({ trigger: inspections.trigger, findingCounts: inspections.findingCounts })
 		.from(inspections)
 		.where(eq(inspections.id, inspectionId))
-	const [planFindings, isTopicFirst, checkpoint, leftOutModulePaths] = await Promise.all([
-		loadPlanFindings(pinned),
+	const [planInspectionFindings, isTopicFirst, checkpoint, leftOutModulePaths] = await Promise.all([
+		loadPlanInspectionFindings(pinned),
 		isTopicFirstInspectionPodcastEpisode(pinned.topicId),
 		toPinnedCheckpointStore(pinned, 0).read(),
 		loadLeftOutModulePaths(pinned),
@@ -137,8 +141,8 @@ export async function planInspectionPodcastEpisode(inspectionId: string): Promis
 	const plan = toInspectionPodcastEpisodePlan({
 		readMode: pinned.readMode,
 		inspectionKind: pinned.inspectionKind,
-		findings: planFindings.chapterFindings,
-		dismissedMentionFindingIds: planFindings.dismissedMentionFindingIds,
+		inspectionFindings: planInspectionFindings.chapterInspectionFindings,
+		dismissedMentionFindingIds: planInspectionFindings.dismissedMentionFindingIds,
 		counts: isTopicFirst ? null : (inspectionRow?.findingCounts ?? null),
 		leftOutModulePaths,
 		riskPlaces: pinned.inspectionKind === "upgrades" ? [] : (checkpoint?.architecture?.read.riskPlaces ?? []),
@@ -158,13 +162,12 @@ function toInspectionSpeechTier(trigger: InspectionTrigger): SpeechTier {
 
 // the Topic's open and reopened findings with their chapter order fields, and the dismissed ones whose changed lines
 // this Inspection saw, which the sign-off mentions
-async function loadPlanFindings({
-	inspectionId,
-	topicId,
-	inspectionKind,
-}: PinnedInspectionRow): Promise<{ chapterFindings: PlanFinding[]; dismissedMentionFindingIds: string[] }> {
+async function loadPlanInspectionFindings({ inspectionId, topicId, inspectionKind }: PinnedInspectionRow): Promise<{
+	chapterInspectionFindings: PlanInspectionFinding[]
+	dismissedMentionFindingIds: string[]
+}> {
 	// the open, reopened, and dismissed rows, the newest last seen first as the findings read orders a tie
-	const findingRows = await db
+	const inspectionFindingRows = await db
 		.select({
 			inspectionFindingId: inspectionFindings.id,
 			impact: inspectionFindings.impact,
@@ -184,16 +187,21 @@ async function loadPlanFindings({
 		.orderBy(desc(inspectionFindings.lastSeenAt), asc(inspectionFindings.id))
 
 	// the chapter findings, which the chapter order filters, and the dismissed ones that name this Inspection
-	const chapterFindings = findingRows.map(({ inspectionFindingId, impact, status, severityRank }) => ({
-		inspectionFindingId,
-		impact,
-		status,
-		severityRank,
-	}))
-	const dismissedMentionFindingIds = findingRows
-		.filter((findingRow) => findingRow.status === "dismissed" && findingRow.lastSeenInspectionId === inspectionId)
-		.map((findingRow) => findingRow.inspectionFindingId)
-	return { chapterFindings, dismissedMentionFindingIds }
+	const chapterInspectionFindings = inspectionFindingRows.map(
+		({ inspectionFindingId, impact, status, severityRank }) => ({
+			inspectionFindingId,
+			impact,
+			status,
+			severityRank,
+		}),
+	)
+	const dismissedMentionFindingIds = inspectionFindingRows
+		.filter(
+			(inspectionFindingRow) =>
+				inspectionFindingRow.status === "dismissed" && inspectionFindingRow.lastSeenInspectionId === inspectionId,
+		)
+		.map((inspectionFindingRow) => inspectionFindingRow.inspectionFindingId)
+	return { chapterInspectionFindings, dismissedMentionFindingIds }
 }
 
 // whether the Topic has never published an inspection podcast episode, counting one since removed

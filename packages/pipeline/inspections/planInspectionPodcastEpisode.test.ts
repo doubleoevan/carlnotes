@@ -9,7 +9,7 @@ import * as inspectionStages from "./inspectionStages"
 import * as measureRepository from "./measureRepository"
 import {
 	type InspectionPodcastEpisodePlan,
-	type PlanFinding,
+	type PlanInspectionFinding,
 	planInspectionPodcastEpisode,
 	toInspectionPodcastEpisodePlan,
 } from "./planInspectionPodcastEpisode"
@@ -18,7 +18,10 @@ import {
 const COUNTS = { newCount: 2, fixedCount: 1, stillOpenCount: 1, reopenedCount: 0 }
 
 // an open finding of the given impact that Carl did not rank
-const toNewFinding = (inspectionFindingId: string, impact: InspectionFindingImpact): PlanFinding => ({
+const toNewInspectionFinding = (
+	inspectionFindingId: string,
+	impact: InspectionFindingImpact,
+): PlanInspectionFinding => ({
 	inspectionFindingId,
 	impact,
 	status: "open",
@@ -26,10 +29,10 @@ const toNewFinding = (inspectionFindingId: string, impact: InspectionFindingImpa
 })
 
 // the plan of the given findings, with nothing else to tell
-const toPlan = (findings: PlanFinding[]): InspectionPodcastEpisodePlan =>
+const toPlan = (inspectionFindings: PlanInspectionFinding[]): InspectionPodcastEpisodePlan =>
 	toInspectionPodcastEpisodePlan({
 		inspectionKind: "performance",
-		findings,
+		inspectionFindings,
 		dismissedMentionFindingIds: [],
 		counts: null,
 		leftOutModulePaths: [],
@@ -47,7 +50,7 @@ describe("the plan's chapters", () => {
 		const counts = { newCount: 0, reopenedCount: 0, stillOpenCount: 1, fixedCount: 1 }
 		const plan = toInspectionPodcastEpisodePlan({
 			inspectionKind: "performance",
-			findings: [toNewFinding("prior", "high")],
+			inspectionFindings: [toNewInspectionFinding("prior", "high")],
 			counts,
 			readMode: "incremental",
 			dismissedMentionFindingIds: [],
@@ -57,6 +60,7 @@ describe("the plan's chapters", () => {
 		expect(plan.chapters).toEqual([{ chapterKind: "architecture", minutes: 1 }])
 		expect(plan.counts).toEqual(counts)
 	})
+
 	test("an Inspection with no finding to narrate is the architecture chapter alone at its longest", () => {
 		const plan = toPlan([])
 		expect(plan.chapters).toEqual([{ chapterKind: "architecture", minutes: 5 }])
@@ -65,9 +69,9 @@ describe("the plan's chapters", () => {
 
 	test("three findings are three chapters by impact and nothing else", () => {
 		const plan = toPlan([
-			toNewFinding("low-1", "low"),
-			toNewFinding("high-1", "high"),
-			toNewFinding("medium-1", "medium"),
+			toNewInspectionFinding("low-1", "low"),
+			toNewInspectionFinding("high-1", "high"),
+			toNewInspectionFinding("medium-1", "medium"),
 		])
 		expect(plan.chapters).toEqual([
 			{ chapterKind: "finding", minutes: 5, inspectionFindingId: "high-1" },
@@ -78,7 +82,10 @@ describe("the plan's chapters", () => {
 
 	test("the inifinichat Inspection's two findings are two chapters, the high one first", () => {
 		// a medium finding and a high one, found by the same Inspection in the order the comparison wrote them
-		const plan = toPlan([toNewFinding("migrateAppointments", "medium"), toNewFinding("readAppointments", "high")])
+		const plan = toPlan([
+			toNewInspectionFinding("migrateAppointments", "medium"),
+			toNewInspectionFinding("readAppointments", "high"),
+		])
 		expect(plan.chapters).toEqual([
 			{ chapterKind: "finding", minutes: 5, inspectionFindingId: "readAppointments" },
 			{ chapterKind: "finding", minutes: 3, inspectionFindingId: "migrateAppointments" },
@@ -87,16 +94,16 @@ describe("the plan's chapters", () => {
 	})
 
 	test("forty low findings stop at 30 finding chapters and count the other 10 as left out", () => {
-		const findings = Array.from({ length: 40 }, (_, i) => toNewFinding(`low-${i + 1}`, "low"))
-		const plan = toPlan(findings)
+		const inspectionFindings = Array.from({ length: 40 }, (_, i) => toNewInspectionFinding(`low-${i + 1}`, "low"))
+		const plan = toPlan(inspectionFindings)
 		expect(plan.chapters.filter((chapter) => chapter.chapterKind === "finding")).toHaveLength(30)
 		expect(plan.leftOutFindingCount).toBe(10)
 	})
 
 	test("thirty high findings fill the 150 planned minutes, and one more is left out", () => {
 		// the 150 minutes hold 30 high chapters of 5
-		const findings = Array.from({ length: 31 }, (_, i) => toNewFinding(`high-${i + 1}`, "high"))
-		const plan = toPlan(findings)
+		const inspectionFindings = Array.from({ length: 31 }, (_, i) => toNewInspectionFinding(`high-${i + 1}`, "high"))
+		const plan = toPlan(inspectionFindings)
 		const plannedMinutes = plan.chapters.reduce((minutes, chapter) => minutes + chapter.minutes, 0)
 		expect(plan.chapters.filter((chapter) => chapter.chapterKind === "finding")).toHaveLength(30)
 		expect(plannedMinutes).toBe(150)
@@ -107,11 +114,11 @@ describe("the plan's chapters", () => {
 		// a low finding Carl ranked first, a high one he ranked second, and unranked ones, with a fixed and a dismissed
 		// finding that get no chapter
 		const plan = toPlan([
-			toNewFinding("unranked-medium", "medium"),
+			toNewInspectionFinding("unranked-medium", "medium"),
 			{ inspectionFindingId: "second", impact: "high", status: "reopened", severityRank: 2 },
 			{ inspectionFindingId: "fixed", impact: "high", status: "fixed", severityRank: null },
 			{ inspectionFindingId: "dismissed", impact: "high", status: "dismissed", severityRank: null },
-			toNewFinding("unranked-high", "high"),
+			toNewInspectionFinding("unranked-high", "high"),
 			{ inspectionFindingId: "first", impact: "low", status: "open", severityRank: 1 },
 		])
 		const findingIds = plan.chapters.flatMap((chapter) =>
@@ -163,6 +170,8 @@ function stubPlanReads(publishedCount: number): SentQuery[] {
 		if (text.startsWith('select "trigger"')) {
 			return [["scheduled", COUNTS]]
 		}
+
+		// the open, reopened, and dismissed Inspection Findings
 		if (text.includes('from "inspection_findings"')) {
 			return [
 				["high-1", "high", "open", 2, "inspection-2"],
@@ -237,7 +246,7 @@ test("a quiet Tech Stack inspection has one short chapter even on a full read", 
 	const plan = toInspectionPodcastEpisodePlan({
 		inspectionKind: "upgrades",
 		readMode: "full",
-		findings: [toNewFinding("previous-adoption", "high")],
+		inspectionFindings: [toNewInspectionFinding("previous-adoption", "high")],
 		counts: { newCount: 0, reopenedCount: 0, stillOpenCount: 1, fixedCount: 0 },
 		dismissedMentionFindingIds: [],
 		leftOutModulePaths: [],

@@ -15,16 +15,19 @@ Inspection's email; it imports
   on a user's things, with fixed lines and at most ten quotes). Each exports its component, a `render<Name>Email` for
   the HTML and a `render<Name>EmailText` for the plain text, and the invite, report, manual scan, and Health Code
   Inspection templates their subject line.
-- The Health Code Inspection templates. Each subject names the repository as `owner/name`. Both templates use the
-  shared sending limit.
-  - `inspection-email.tsx` (kind `inspection`) is an Inspection's email to its Topic's subscribers. The subject, heading
-    and podcast introduction use the inspection kind. The email names the commit, gives the nonzero counts, lists up to three Inspection Findings with their text through
-    `toUnlinkedText`, and links the podcast episode's page and no media. Each copy has its unsubscribe link. Its
+- The Health Code Inspection templates. Both templates use the shared sending limit.
+  - `inspection-email.tsx` (kind `inspection`) is an Inspection's email to its Topic's subscribers, laid out like the
+    topic scan email from that template's `PodcastEpisodeSection` and `FindingCards`. The subject and heading name the
+    inspection kind and the repository's name as capitalized words. The intro gives the nonzero counts and links the
+    Topic. The podcast card shows the podcast episode's cover and description under the Health Code podcast's name.
+    Carl's notes link the repository and the commit on GitHub. Up to five Inspection Findings in chapter order link
+    their lines on GitHub, each with its file path and impact under its title and its text through `toUnlinkedText`. A
+    last line links the podcast episode's page, and no link opens a media file. Each copy has its unsubscribe link. Its
     content builder is `@carlnotes/pipeline/inspections/inspectionEmailContent`.
   - `inspection-notice-email.tsx` (kind `inspection-notice`) is one template for three notices to an inspection
     Topic's owner: a pause as `archived` or `unavailable`, modules or a whole repository over the size limit, and a
-    scheduled Health Code Inspection skipped for budget. Its one link is the Topic's page, and it has no unsubscribe
-    link. `inspectionNoticeEmail.ts` holds `sendInspectionNoticeEmail`, which sends it to the owner's address under a
+    scheduled Health Code Inspection skipped for budget. Its subject names the repository as `owner/name`. Its one
+    link is the Topic's page, and it has no unsubscribe link. `inspectionNoticeEmail.ts` holds `sendInspectionNoticeEmail`, which sends it to the owner's address under a
     stable delivery id, whatever their Subscription's email setting.
 - `emailShell.tsx` — the shell every template renders inside: `EmailShell`, `EmailIntro`, `EmailFooter`, `LinkOrText`,
   and the `summaryLink` and `footerBrandLink` styles.

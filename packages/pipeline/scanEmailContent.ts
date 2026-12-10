@@ -112,19 +112,27 @@ async function toScanEmailPodcastEpisode({
 	}
 
 	// build the Podcast Episode's link and its cover's url
-	const appUrl = appBaseUrl()
 	const { title, topicId, topicName, topicImageHash } = podcastEpisode
-	const podcastCover = toPodcastEpisodeCover(
-		{ ...podcastEpisode, title },
-		{ id: topicId, name: topicName, imageHash: topicImageHash },
-	)
-	const coverPath = toLatestPodcastCoverPath(podcastCover, SMALL_PODCAST_COVER_SIZE)
 	return {
 		title: podcastEpisode.title,
 		description: podcastEpisode.description ?? undefined,
 		url: topicUrl ? `${topicUrl}?episode=${podcastEpisode.id}` : undefined,
-		coverUrl: appUrl ? `${appUrl}${coverPath}` : undefined,
+		coverUrl: toEmailPodcastCoverUrl(
+			{ ...podcastEpisode, title },
+			{ id: topicId, name: topicName, imageHash: topicImageHash },
+		),
 	}
+}
+
+/**
+ * Returns the url of a Podcast Episode's cover at email width, or undefined if no app base url is configured.
+ */
+export function toEmailPodcastCoverUrl(
+	...[podcastEpisode, topic]: Parameters<typeof toPodcastEpisodeCover>
+): string | undefined {
+	const appUrl = appBaseUrl()
+	const coverPath = toLatestPodcastCoverPath(toPodcastEpisodeCover(podcastEpisode, topic), SMALL_PODCAST_COVER_SIZE)
+	return appUrl ? `${appUrl}${coverPath}` : undefined
 }
 
 /**

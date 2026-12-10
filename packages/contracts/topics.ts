@@ -52,9 +52,16 @@ export const MAX_DRAFT_INVITES = 20
 export function toInspectionTopicName(repository: { githubName: string }, inspectionKind: InspectionKind): string {
 	// Keep room for the inspection kind even with a long repository name.
 	const inspectionLabel = `${INSPECTION_KIND_NAMES[inspectionKind]} inspection`
-	const words = repository.githubName.split(/[-_.]+/).filter(Boolean)
-	const name = words.map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" ") || repository.githubName
+	const name = toCapitalizedRepositoryName(repository.githubName)
 	return `${name.slice(0, TOPIC_NAME_CHARS - inspectionLabel.length - 1).trim()} ${inspectionLabel}`
+}
+
+/**
+ * Returns a GitHub repository's name as capitalized words, as "Bean Market" for bean-market.
+ */
+export function toCapitalizedRepositoryName(githubName: string): string {
+	const words = githubName.split(/[-_.]+/).filter(Boolean)
+	return words.map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" ") || githubName
 }
 
 // how many Sources one topic may hold, the same on every plan.

@@ -1,6 +1,7 @@
-// the inspection email: an Inspection's result to the subscribers of its Topic, sent once its podcast episode
-// publishes. it names the repository and the commit, gives the nonzero counts, lists up to three Inspection Findings with
-// their text unlinked, and links the podcast episode's page and no media
+// the inspection email, which an Inspection sends to its Topic's subscribers once its podcast episode publishes. it is
+// laid out like the topic scan email. it shows the counts, the podcast episode with its cover, Carl's summary of the
+// repository and the commit, and up to five Inspection Findings linked to GitHub with their file paths and impacts and
+// their text unlinked. it links no audio or video file
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import {
 	INSPECTION_FINDING_IMPACT_LABELS,
@@ -9,8 +10,8 @@ import {
 	type InspectionFindingImpact,
 	toInspectionFindingCountsText,
 } from "@carlnotes/contracts/inspections"
-import { emailColors, toEmailFontSize } from "@carlnotes/nightshift/email"
-import { Section, Text } from "@react-email/components"
+import { toCapitalizedRepositoryName } from "@carlnotes/contracts/topics"
+import { Link, Section, Text } from "@react-email/components"
 import { render } from "@react-email/render"
 import type { CSSProperties, ReactElement } from "react"
 import {
@@ -23,52 +24,79 @@ import {
 	LinkOrText,
 	summaryLink,
 } from "./emailShell"
+import { FindingCards, PodcastEpisodeSection, summaryCard, summaryLabel } from "./topic-scan-email"
 import { toUnlinkedText } from "./unlinkedText"
 
-// an Inspection Finding as the email lists it. its text is the model's, written from the repository
-type InspectionEmailFinding = {
+// an Inspection Finding as the email lists it, with its GitHub permalink. its text is the model's, written from the
+// repository, and its title is null until a model writes one
+type EmailInspectionFinding = {
+	title: string | null
 	impact: InspectionFindingImpact
 	filePath: string
 	symbolName: string
 	mechanism: string
+	permalink: string
 }
 
-// the props every recipient's copy renders from. the urls are omitted if the app base url isn't configured, and the
-// unsubscribe url is the recipient's own
+// the props that every recipient's copy renders from. the app urls are omitted if the app base url isn't configured, and
+// the unsubscribe url is the recipient's own
 export type InspectionEmailProps = {
 	inspectionKind: InspectionKind
 	topicName: string
 	githubOwner: string
 	githubName: string
 	commitSha: string
+	// the first line of the commit's message, omitted if GitHub did not return it
+	commitSubject?: string
 	counts: InspectionFindingCounts
-	// the first three Inspection Findings in chapter order
-	findings: InspectionEmailFinding[]
+	// the first five Inspection Findings in chapter order
+	inspectionFindings: EmailInspectionFinding[]
 	podcastEpisodeTitle: string
+	podcastEpisodeDescription?: string
 	podcastEpisodeUrl?: string
+	// the podcast episode's cover at email width
+	podcastEpisodeCoverUrl?: string
 	appUrl?: string
 	topicUrl?: string
 	unsubscribeUrl?: string
 }
 
-// the template. the heading, the counts, the findings, the podcast episode's link, and the footer with the unsubscribe
-// link
+// the template. the heading and counts, the podcast episode, Carl's summary, the Inspection Findings, the podcast
+// episode's line, and the footer with the unsubscribe link
 export default function InspectionEmail(props: InspectionEmailProps): ReactElement {
+	// the intro's text on each side of the Topic's name
+	const leadText = toLeadText(props.counts)
+	const closingCountsText = toClosingCountsText(props.counts)
 	return (
-		<EmailShell preview={toLeadText(props)} appUrl={props.appUrl}>
-			{/* the heading, then the repository, the commit, and the counts */}
-			<EmailIntro heading={toInspectionEmailHeading(props)}>{toLeadText(props)}</EmailIntro>
+		<EmailShell preview={`${leadText}${props.topicName}${closingCountsText}`} appUrl={props.appUrl}>
+			{/* the heading, then the counts with the Topic's name linking to its page */}
+			<EmailIntro heading={toInspectionEmailHeading(props)}>
+				{leadText}
+				<LinkOrText href={props.topicUrl} style={summaryLink}>
+					{props.topicName}
+				</LinkOrText>
+				{closingCountsText}
+			</EmailIntro>
 
-			{/* up to three Inspection Findings, each line unlinked and escaped */}
-			{props.findings.map((finding, index) => (
-				<Section key={`${finding.filePath}:${finding.symbolName}`} style={findingCard}>
-					<Text style={findingTitle}>
-						{`${index + 1}. ${toUnlinkedText(finding.symbolName)} in ${toUnlinkedText(finding.filePath)}`}
-					</Text>
-					<Text style={findingImpact}>{INSPECTION_FINDING_IMPACT_LABELS[finding.impact]}</Text>
-					<Text style={findingMechanism}>{toUnlinkedText(finding.mechanism)}</Text>
-				</Section>
-			))}
+			{/* the podcast episode with its cover, Carl's summary, and the Inspection Findings */}
+			<PodcastEpisodeSection
+				podcastName="Health Code podcast"
+				podcastEpisode={{
+					title: props.podcastEpisodeTitle,
+					description: props.podcastEpisodeDescription,
+					url: props.podcastEpisodeUrl,
+					coverUrl: props.podcastEpisodeCoverUrl,
+				}}
+			/>
+			<InspectionSummarySection {...props} />
+			<FindingCards
+				findings={props.inspectionFindings.map((inspectionFinding) => ({
+					title: toUnlinkedText(inspectionFinding.title ?? inspectionFinding.symbolName),
+					url: inspectionFinding.permalink,
+					subtitle: `${inspectionFinding.filePath} · ${INSPECTION_FINDING_IMPACT_LABELS[inspectionFinding.impact]}`,
+					relevanceExplanation: toUnlinkedText(inspectionFinding.mechanism),
+				}))}
+			/>
 
 			{/* the podcast episode's page */}
 			<Text style={podcastEpisodeLine}>
@@ -95,33 +123,104 @@ export default function InspectionEmail(props: InspectionEmailProps): ReactEleme
 	)
 }
 
+// Carl's summary block, labeled Carl's notes. it links the repository and the commit on GitHub and shows the commit's
+// subject unlinked
+function InspectionSummarySection({
+	githubOwner,
+	githubName,
+	commitSha,
+	commitSubject,
+}: InspectionEmailProps): ReactElement {
+	const githubRepositoryUrl = `https://github.com/${githubOwner}/${githubName}`
+	return (
+		<Section style={summaryCard}>
+			<Text style={summaryLabel}>{"Carl's notes"}</Text>
+			<Text style={summaryLine}>
+				{"Carl inspected "}
+				<Link href={githubRepositoryUrl} style={summaryLink}>
+					{toCapitalizedRepositoryName(githubName)}
+				</Link>
+				{" at commit "}
+				<Link href={`${githubRepositoryUrl}/commit/${commitSha}`} style={summaryLink}>
+					{commitSha.slice(0, 7)}
+				</Link>
+				{commitSubject ? `: ${toUnlinkedText(commitSubject)}` : "."}
+			</Text>
+		</Section>
+	)
+}
+
 // sample data the `dev:email` preview renders
 InspectionEmail.PreviewProps = {
 	inspectionKind: "performance",
-	topicName: "acme/shop Performance",
-	githubOwner: "acme",
-	githubName: "shop",
-	commitSha: "abc1234def5678",
-	counts: { newCount: 1, fixedCount: 3, stillOpenCount: 2, reopenedCount: 0 },
-	findings: [
+	topicName: "Carlnotes Performance inspection",
+	githubOwner: "doubleoevan",
+	githubName: "carlnotes",
+	commitSha: "d68c6d2f6f1ed58098915f82b55ae54c039477eb",
+	commitSubject: "docs: show fixed issues in the Health Code release",
+	counts: { newCount: 11, fixedCount: 38, stillOpenCount: 10, reopenedCount: 0 },
+	inspectionFindings: [
 		{
+			title: "Topic page loads every podcast episode row",
 			impact: "high",
-			filePath: "src/orders.ts",
-			symbolName: "loadOrders",
-			mechanism: "Each order loads its lines with its own query, so a page of 500 orders makes 501 queries.",
+			filePath: "apps/api/podcast/podcastEpisodeRows.ts",
+			symbolName: "loadPublishedAndNewestPodcastEpisodeRows",
+			mechanism:
+				"Every topic page read selects, with no limit, all full episode rows of the latest season plus every episode that ever got a ready film, so the rows grow for the Topic's life.",
+			permalink:
+				"https://github.com/doubleoevan/carlnotes/blob/d68c6d2f6f1ed58098915f82b55ae54c039477eb/apps/api/podcast/podcastEpisodeRows.ts#L314-L328",
 		},
 		{
-			impact: "medium",
-			filePath: "src/search.ts",
-			symbolName: "searchProducts",
-			mechanism: "The product search reads every row and filters in memory, with no limit on the query.",
+			title: "Topic page loads every scan ever recorded",
+			impact: "high",
+			filePath: "apps/api/topic/topicScanRows.ts",
+			symbolName: "toTopicScanRowsQuery",
+			mechanism:
+				"When no scans page is passed, the query selects every scan row of the topic with no limit, and a scheduled topic adds a scan on every run.",
+			permalink:
+				"https://github.com/doubleoevan/carlnotes/blob/b9b3b8fc29304a49d360601053b0666f39e129c4/apps/api/topic/topicScanRows.ts#L193-L207",
+		},
+		{
+			title: null,
+			impact: "high",
+			filePath: "apps/api/chat/chatTurns.ts",
+			symbolName: "loadChatTurns",
+			mechanism:
+				"Without the paged query, loadChatTurns selects every stored turn of the conversation with no limit, then decrypts each question, answer, and tool call.",
+			permalink:
+				"https://github.com/doubleoevan/carlnotes/blob/d68c6d2f6f1ed58098915f82b55ae54c039477eb/apps/api/chat/chatTurns.ts#L172-L186",
+		},
+		{
+			title: "Topic feed loads every followed topic",
+			impact: "high",
+			filePath: "apps/api/topic/feeds.ts",
+			symbolName: "buildTopicFeeds",
+			mechanism:
+				"The topic feed selects every topic a signed-in user follows with no limit, then reads findings, sources, and scans for all of them.",
+			permalink:
+				"https://github.com/doubleoevan/carlnotes/blob/b9b3b8fc29304a49d360601053b0666f39e129c4/apps/api/topic/feeds.ts#L150-L164",
+		},
+		{
+			title: "Chat reads every topic per reply",
+			impact: "high",
+			filePath: "packages/pipeline/chat/retrieveTeam.ts",
+			symbolName: "retrieveTeamChatContext",
+			mechanism:
+				"Every team chat reply reads all topics the team owns or shares with full prompts, then every ready source of those topics, with no limit.",
+			permalink:
+				"https://github.com/doubleoevan/carlnotes/blob/d68c6d2f6f1ed58098915f82b55ae54c039477eb/packages/pipeline/chat/retrieveTeam.ts#L32-L46",
 		},
 	],
-	podcastEpisodeTitle: "Five hundred queries for one page",
-	podcastEpisodeUrl: "https://carlnotes.example.com/topics/preview-topic/episodes/2026/3",
-	appUrl: "https://carlnotes.example.com",
-	topicUrl: "https://carlnotes.example.com/topics/preview-topic",
-	unsubscribeUrl: "https://carlnotes.example.com/api/unsubscribe?token=preview",
+	podcastEpisodeTitle: "Topic Pages Load Every Episode and Every Scan",
+	podcastEpisodeDescription:
+		"Carl and Vienna talk about topic pages that load every episode and chat reads that decrypt whole conversations.",
+	podcastEpisodeUrl:
+		"https://carlnotes.com/topics/157298c3-0f85-4acf-9ca0-b667da96f24d/carlnotes-performance-inspection/episodes/2026/2",
+	podcastEpisodeCoverUrl:
+		"https://carlnotes.com/api/podcast-covers/episode/32cccf8e-2813-461b-8423-13e90760a198/f0f6313683c6b19c098590d4fc77b36a-600.jpg",
+	appUrl: "https://carlnotes.com",
+	topicUrl: "https://carlnotes.com/topics/157298c3-0f85-4acf-9ca0-b667da96f24d/carlnotes-performance-inspection",
+	unsubscribeUrl: "https://carlnotes.com/api/unsubscribe?token=preview",
 } satisfies InspectionEmailProps
 
 /**
@@ -138,19 +237,17 @@ export function renderInspectionEmailText(props: InspectionEmailProps): Promise<
 	return render(<InspectionEmail {...props} />, { plainText: true })
 }
 
-// the heading and subject share the inspection kind and repository
-function toInspectionEmailHeading(
-	props: Pick<InspectionEmailProps, "inspectionKind" | "githubOwner" | "githubName">,
-): string {
-	return `Health Code ${INSPECTION_KIND_NAMES[props.inspectionKind]} Inspection of ${toRepositoryName(props)}`
+// the heading and subject share the inspection kind and the repository's name as capitalized words
+function toInspectionEmailHeading(props: Pick<InspectionEmailProps, "inspectionKind" | "githubName">): string {
+	return `Health Code ${INSPECTION_KIND_NAMES[props.inspectionKind]} Inspection of ${toCapitalizedRepositoryName(props.githubName)}`
 }
 
 /**
- * Returns the email's subject, which names the inspection kind, the repository as `owner/name`, and the new and
- * fixed counts.
+ * Returns the email's subject, which names the inspection kind, the repository's name, and the new and fixed
+ * counts.
  */
 export function toInspectionEmailSubject(
-	props: Pick<InspectionEmailProps, "inspectionKind" | "githubOwner" | "githubName" | "counts">,
+	props: Pick<InspectionEmailProps, "inspectionKind" | "githubName" | "counts">,
 ): string {
 	const { newCount, fixedCount } = props.counts
 	const counts = toInspectionFindingCountsText({ newCount, fixedCount }, ", ")
@@ -158,35 +255,28 @@ export function toInspectionEmailSubject(
 	return counts ? `${subject}: ${counts}` : subject
 }
 
-// the repository and commit, followed by any nonzero counts
-function toLeadText(props: InspectionEmailProps): string {
-	const counts = toInspectionFindingCountsText(props.counts, ", ")
-	const lead = `Carl checked ${toRepositoryName(props)} at commit ${props.commitSha.slice(0, 7)}.`
-	return counts ? `${lead} Issues: ${counts}.` : lead
+// the intro's text before the Topic's name, as "Carl's inspection found 1 new issue worth your time on ". the visible
+// intro links the Topic's name, and the preheader does not
+function toLeadText({ newCount }: InspectionFindingCounts): string {
+	const newCountText = newCount === 0 ? "nothing new" : `${newCount} new ${newCount === 1 ? "issue" : "issues"}`
+	return `Carl's inspection found ${newCountText} worth your time on `
 }
 
-// the repository as `owner/name`
-function toRepositoryName({
-	githubOwner,
-	githubName,
-}: Pick<InspectionEmailProps, "githubOwner" | "githubName">): string {
-	return `${githubOwner}/${githubName}`
+// the intro's text after the Topic's name, as " with 2 still open, 1 reopened and 3 fixed." or "." with none
+function toClosingCountsText({ stillOpenCount, reopenedCount, fixedCount }: InspectionFindingCounts): string {
+	const countTexts = [
+		stillOpenCount && `${stillOpenCount} still open`,
+		reopenedCount && `${reopenedCount} reopened`,
+		fixedCount && `${fixedCount} fixed`,
+	].filter(Boolean)
+	if (!countTexts.length) {
+		return "."
+	}
+	const countsText =
+		countTexts.length > 1 ? `${countTexts.slice(0, -1).join(", ")} and ${countTexts.at(-1)}` : countTexts.join("")
+	return ` with ${countsText}.`
 }
 
-// one Inspection Finding's card: its title line, its impact, and its mechanism
-const findingCard: CSSProperties = {
-	backgroundColor: emailColors.card,
-	border: `1px solid ${emailColors.secondary}`,
-	borderRadius: "10px",
-	marginTop: "12px",
-	padding: "14px 16px",
-}
-const findingTitle: CSSProperties = { ...bodyLargeText, fontWeight: 600, margin: "0" }
-const findingImpact: CSSProperties = {
-	color: emailColors.mutedForeground,
-	fontSize: toEmailFontSize("caption"),
-	margin: "2px 0 0",
-}
-const findingMechanism: CSSProperties = { ...bodyText, margin: "8px 0 0" }
-// the line that links the podcast episode's page
+// Carl's summary line, and the line that links the podcast episode's page
+const summaryLine: CSSProperties = { ...bodyText, margin: "0" }
 const podcastEpisodeLine: CSSProperties = { ...bodyLargeText, margin: "20px 0 0" }
