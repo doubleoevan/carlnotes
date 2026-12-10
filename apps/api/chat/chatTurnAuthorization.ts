@@ -123,10 +123,10 @@ export async function authorizeChatTurn(userId: string | null, topicId: string):
 		return freeUserChatRejection
 	}
 
-	// ask the gate whether the chat turn keeps its text and whether the user may edit the topic
+	// Inspection settings stay in the form. Coffee Talk can explain issues without offering scan edits.
 	const [isPersistAllowed, canEditTopic] = await Promise.all([
 		isAllowed(userId, "chat:persist"),
-		isAllowed(userId, "topic:edit", topic),
+		topic.inspectionKind ? false : isAllowed(userId, "topic:edit", topic),
 	])
 	return {
 		status: "allowed",

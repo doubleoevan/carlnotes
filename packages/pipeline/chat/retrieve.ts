@@ -9,13 +9,9 @@ import { attachments, sources, topics } from "@carlnotes/db/schema/topics"
 import { getResourceContent } from "@carlnotes/db/store"
 import { reportError } from "@carlnotes/server/monitoring"
 import { and, desc, eq, inArray, isNotNull, type SQL, sql } from "drizzle-orm"
+import { MAX_RESOURCE_CHARS, MAX_RETRIEVED_FINDINGS } from "./chatRetrievalLimits"
 import { embedRetrievalQuery, readDocsBlock } from "./retrieveDocs"
-
-// how many findings a chat turn sends to the model
-export const MAX_RETRIEVED_FINDINGS = 8
-
-// how much of one resource's text a chat turn includes
-export const MAX_RESOURCE_CHARS = 2000
+import { retrieveInspectionContext } from "./retrieveInspection"
 
 // how many recent scan summaries a chat turn includes, newest first
 export const MAX_SCAN_SUMMARIES = 3
@@ -48,6 +44,8 @@ export type ChatContext = {
 	topicPrompt: string
 	topicSettings: TopicSettings
 	findings: RetrievedFinding[]
+	// An inspection has a report and issues in place of scan findings.
+	inspectionBlock?: string
 	// the places this topic reads, one display line each
 	sources: string[]
 	scanSummaries: string[]
@@ -87,6 +85,7 @@ export async function retrieveChatContext(
 			visibility: topics.visibility,
 			tags: topics.tags,
 			maxTopicFindings: topics.maxTopicFindings,
+			inspectionKind: topics.inspectionKind,
 		})
 		.from(topics)
 		.where(eq(topics.id, topicId))
@@ -97,24 +96,38 @@ export async function retrieveChatContext(
 	// embed the question once. the findings and the docs both rank against it
 	const questionVector = await embedRetrievalQuery(question, litellmApiKey)
 
-	// re-rank the findings against the question and read the sources, scan summaries, attachment contexts, and docs
-	const [retrievedFindings, topicSources, scanSummaries, attachmentContext, chatAttachmentContext, docsBlock] =
-		await Promise.all([
-			retrieveFindings([topicId], questionVector, { scanFilter: toActivatedScanFilter(userId) }),
-			readSources(topicId),
-			readScanSummaries(topicId, userId),
-			// read the topic's attachments for its owner and the user's kept chat attachments. a chat room turn reads no attachments
-			isTopicOwner && shouldIncludeAttachments ? readAttachmentContext(topicId) : Promise.resolve(""),
-			shouldIncludeAttachments && isChatTurn ? readChatAttachmentContext(userId, topicId) : Promise.resolve(""),
-			isChatTurn ? readDocsBlock(questionVector) : Promise.resolve(""),
-		])
-	// the name and prompt fill their own lines, and the rest of the row is the settings block
-	const { name, prompt, ...topicSettings } = topic
+	// Only chat turns read inspection evidence. The separate MCP context read keeps its existing scope.
+	const { name, prompt, inspectionKind, ...topicSettings } = topic
+	const [
+		inspectionBlock,
+		retrievedFindings,
+		topicSources,
+		scanSummaries,
+		attachmentContext,
+		chatAttachmentContext,
+		docsBlock,
+	] = await Promise.all([
+		inspectionKind && isChatTurn
+			? retrieveInspectionContext({ topicId, userId, inspectionKind, question, questionVector, litellmApiKey })
+			: undefined,
+		inspectionKind ? [] : retrieveFindings([topicId], questionVector, { scanFilter: toActivatedScanFilter(userId) }),
+		inspectionKind ? [] : readSources(topicId),
+		inspectionKind ? [] : readScanSummaries(topicId, userId),
+		// read the topic's attachments for its owner and the user's kept chat attachments. a chat room turn reads no attachments
+		isTopicOwner && shouldIncludeAttachments ? readAttachmentContext(topicId) : Promise.resolve(""),
+		shouldIncludeAttachments && isChatTurn ? readChatAttachmentContext(userId, topicId) : Promise.resolve(""),
+		isChatTurn ? readDocsBlock(questionVector) : Promise.resolve(""),
+	])
+	// A repository grant can be revoked between opening Coffee Talk and asking a question.
+	if (inspectionBlock === null) {
+		return null
+	}
 	return {
 		topicName: name,
 		topicPrompt: prompt,
 		topicSettings,
 		findings: retrievedFindings,
+		inspectionBlock,
 		sources: topicSources,
 		scanSummaries,
 		attachmentContext,

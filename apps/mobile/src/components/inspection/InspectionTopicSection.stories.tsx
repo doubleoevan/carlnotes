@@ -4,11 +4,7 @@ import { InspectionRepositoryActions } from "@carlnotes/core/components/Inspecti
 import { InspectionRepositoryLine } from "@carlnotes/core/components/InspectionRepositoryLine"
 import type { InspectionFindingsState } from "@carlnotes/core/hooks/useInspectionFindings"
 import { FIX_PROMPT_STORY_REQUESTS } from "@carlnotes/core/lib/fixPromptDialogStories"
-import {
-	INSPECTION_REPORT_CARD_STORY_READS,
-	INSPECTION_REPORT_CARD_STORY_TOPIC,
-	TECH_STACK_STORY_REPORT_CARD,
-} from "@carlnotes/core/lib/inspectionReportCardStories"
+import { toInspectionStoryReport } from "@carlnotes/core/lib/inspectionReportCardStories"
 import {
 	INSPECTION_STORY_FAILED_REPOSITORY,
 	INSPECTION_STORY_PAUSED_REPOSITORY,
@@ -121,23 +117,12 @@ function InspectionTopicSectionExample({
 					/>
 				)}
 				reportButton={
-					inspectionKind === "upgrades" ? (
-						<InspectionReportButton
-							topic={{ id: "shop", name: "Shop Tech Stack", inspectionKind }}
-							reportCard={TECH_STACK_STORY_REPORT_CARD}
-							canFixAll={canReadFixPrompts}
-							onOpenSubject={findingsState.showSubject}
-							isPackageCoverageIncomplete={findingsState.isPackageCoverageIncomplete}
-						/>
-					) : (
-						inspectionKind === "performance" && (
-							<InspectionReportButton
-								topic={INSPECTION_REPORT_CARD_STORY_TOPIC}
-								{...INSPECTION_REPORT_CARD_STORY_READS[canReadFixPrompts ? "member" : "visitor"]}
-								onOpenSubject={findingsState.showSubject}
-							/>
-						)
-					)
+					<InspectionReportButton
+						{...toInspectionStoryReport(inspectionKind)}
+						canFixAll={canReadFixPrompts}
+						onOpenSubject={findingsState.showSubject}
+						isPackageCoverageIncomplete={findingsState.isPackageCoverageIncomplete}
+					/>
 				}
 				elements={INSPECTION_FINDINGS_LIST_ELEMENTS}
 			/>

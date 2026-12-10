@@ -202,11 +202,16 @@ show only its open issues in the issues list. The overall row has the score, its
 with a green up arrow or **Down 2.43%** with a red down arrow, the open issues, the issues the inspection confirmed
 fixed, and the dismissed issues. The topic's owner and the members of its team also get **Fix all**, which exports the
 open issues the report card counts, and **Fix** on each subject's row, which exports that subject's. Each puts its
-issues in one prompt, up to 500. Performance uses severity with the hot path first. Code Quality uses **Impact** even when you sort by **Newest**. Both leave out issues the latest inspection didn’t read. On a topic's page, Fix all is how you export its issues.
+issues in one prompt, up to 500. Performance uses severity with the hot path first. Code Quality uses **Impact** even when you sort by **Newest**. Both leave out issues the latest inspection didn’t read. You can open the same **Report** from the Topics feed.
 
 The note icon beside an inspection topic's name opens its inspection popup. The repo, workspaces, and commit
 appear above the person who ran the inspection. You can also see the film, podcast episode, report card, and visibility.
 The owner can see this month's cost.
+
+## Ask about an inspection
+
+Open the inspection and tap **Coffee Talk**. Ask about the score, name a file or dependency, or ask why an issue matters.
+Carl uses the report and the issues most relevant to your question. A partial inspection can only explain what Carl checked.
 
 ## Binder
 
@@ -301,8 +306,8 @@ the module’s responsibilities and entry points. Carl skips modules that inheri
 
 ### Export open issues as one prompt
 
-On a topic's page, the report card's **Fix all** exports its open issues. On the Topics page, **Export prompt**, across
-from an inspection topic's **Filter** menu, exports up to 500 open issues in ranked order, regardless of the filters you chose.
+In the Topics feed or on the inspection page, open **Report** and choose **Fix all** to export up to 500 open issues
+in ranked order. The filters on the list don’t change the export.
 The prompt asks your agent to check each issue before fixing it and skip issues that no longer apply. **Copy** copies the prompt, and **Download** saves it as a markdown file named for the topic. In
 the app, **Share** opens your phone's share sheet with the prompt. Carl uses the largest fix to choose a recommendation. Groups of 4 or 10 issues can raise the fix size. Like a fix prompt,
 the export costs nothing, and only the people who see fix prompts see it.

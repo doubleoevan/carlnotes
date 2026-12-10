@@ -354,8 +354,8 @@ the browser bundle and renders pages through the server build, behind its own ro
   the Audit log, and over a Fix Prompt's commit line. `FixPromptDialog.tsx` adapts core's Fix Prompt dialog in a browser dialog, and its
   `FixPromptPanel` core's panel inside a finding's popup. `FixPromptButton.tsx` is the Fix prompt button that opens it,
   which `PodcastEpisodeTranscript.tsx` draws under each actionable chapter's heading for a reader who may read fix
-  prompts. The same two files adapt the export of the Topics page's issues list, `FixPromptExportButton` across from the
-  status menu and `FixPromptExportDialog`, whose Download saves the prompt through `downloadTextFile` in `lib/utils.ts`.
+  prompts. The Topics feed and inspection page share the Report button.
+  The report's Fix all and Fix actions use `FixPromptExportButton` and `FixPromptExportDialog`, whose Download saves the prompt through `downloadTextFile` in `lib/utils.ts`.
   `InspectionReportCard.tsx` is the Inspection report button, which reads Report, in the top right corner of a graded
   inspection Topic's issues card, which opens core's report card in a browser dialog, each row with its score in a box.
   Its `InspectionReportCardInfoSection` shows the same rows in the topic info popover, which ends on `TopicInfo.tsx`'s

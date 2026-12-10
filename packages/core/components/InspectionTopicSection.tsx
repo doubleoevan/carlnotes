@@ -1,25 +1,14 @@
 import type { PodcastEpisode, PodcastEpisodeChapter } from "@carlnotes/contracts/podcast"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import type { ReactNode } from "react"
-import { useInspectionFindings } from "../hooks/useInspectionFindings"
-import { useInspectionReportCard } from "../hooks/useInspectionReportCard"
 import type { RenderFixPrompt } from "./InspectionFindingInfo"
-import { InspectionFindingsList, type InspectionFindingsListElements } from "./InspectionFindingsList"
+import type { InspectionFindingsListElements } from "./InspectionFindingsList"
 import type { InspectionReportCardProps } from "./InspectionReportCard"
 import { InspectionRepositoryActions, type InspectionRepositoryActionsElements } from "./InspectionRepositoryActions"
+import { type InspectionFeedTopic, InspectionTopicFindings } from "./InspectionTopicFindings"
 
 // the fields of the page read that the section reads
-type InspectionTopic = Pick<
-	TopicResponse,
-	| "id"
-	| "canEdit"
-	| "canRate"
-	| "inspectionKind"
-	| "inspectionRepository"
-	| "canReadFixPrompts"
-	| "canUpdateInspectionFindings"
-	| "latestPodcastEpisode"
->
+type InspectionTopic = InspectionFeedTopic & Pick<TopicResponse, "canEdit" | "inspectionRepository">
 
 // each app's elements for the actions and the findings list
 export type InspectionTopicSectionElements = {
@@ -49,8 +38,6 @@ export function InspectionTopicSection({
 	// the findings and the report card, read again once a new commit or status reaches the page
 	const { inspectionRepository } = topic
 	const reloadKey = `${inspectionRepository?.commitSha ?? ""}:${inspectionRepository?.inspectionStatus ?? ""}`
-	const findingsState = useInspectionFindings({ topicId: topic.id, reloadKey })
-	const reportCardResponse = useInspectionReportCard({ topicId: topic.id, reloadKey })
 
 	// Keep repository rechecks beside the report. A failed first run still needs an explanation on the page.
 	const repositoryActions = inspectionRepository && (
@@ -64,25 +51,12 @@ export function InspectionTopicSection({
 	return (
 		<>
 			{!isPaused && repositoryActions}
-			<InspectionFindingsList
-				findingsState={findingsState}
-				inspectionKind={topic.inspectionKind}
-				canRate={topic.canRate}
-				canReadFixPrompts={topic.canReadFixPrompts ?? false}
-				canUpdateInspectionFindings={topic.canUpdateInspectionFindings ?? false}
-				podcastEpisode={topic.latestPodcastEpisode}
+			<InspectionTopicFindings
+				topic={topic}
+				page={{ reloadKey, repositoryActions: isPaused ? repositoryActions : null }}
 				renderChapterPill={renderChapterPill}
 				renderFixPrompt={renderFixPrompt}
-				reportButton={
-					(reportCardResponse?.reportCard || isPaused || findingsState.isPackageCoverageIncomplete) &&
-					renderReportButton?.({
-						reportCard: reportCardResponse?.reportCard ?? null,
-						repositoryActions: isPaused ? repositoryActions : null,
-						isPackageCoverageIncomplete: findingsState.isPackageCoverageIncomplete,
-						canFixAll: reportCardResponse?.canFixAll ?? false,
-						onOpenSubject: findingsState.showSubject,
-					})
-				}
+				renderReportButton={renderReportButton}
 				elements={elements.findingsList}
 			/>
 		</>

@@ -170,7 +170,8 @@ it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carl
   for the chat context and the chapter their tests read) and their retrieval (`retrieve.ts`, whose topic ranking
   collects the topics' findings in a materialized common table expression and ranks that set, `retrieveDocs.ts` for the
   docs sections a question about the app reads and `embedRetrievalQuery`, which embeds a question or a search query with
-  the query instruction, `retrieveTeam.ts` for a team chat room turn's context, and `retrievePodcastEpisodeChapter.ts`
+  the query instruction, `retrieveInspection.ts` for the report and relevant issues on a readable inspection Topic,
+  `chatRetrievalLimits.ts` for the shared result and text limits, `retrieveTeam.ts` for a team chat room turn's context, and `retrievePodcastEpisodeChapter.ts`
   for the chapter a podcast question was asked during, with its lines and its Finding). The prompts the builders fill
   live in `@carlnotes/models/prompts/`, and every model call goes through `@carlnotes/models/models` on a key from
   `@carlnotes/models/litellm`. `favicons.ts` — a host's favicon, fetched once when review reads a page on it.

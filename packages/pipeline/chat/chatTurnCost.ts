@@ -9,9 +9,9 @@ import {
 	tokenCost,
 } from "@carlnotes/models/budget"
 import { toModelMessages } from "./chatMessages"
+import { MAX_RESOURCE_CHARS, MAX_RETRIEVED_FINDINGS } from "./chatRetrievalLimits"
 import { MAX_TURN_OUTPUT_TOKENS, MAX_TURN_STEPS } from "./index"
 import { MAX_PODCAST_REPLY_OUTPUT_TOKENS } from "./podcastReply"
-import { MAX_RESOURCE_CHARS, MAX_RETRIEVED_FINDINGS } from "./retrieve"
 
 // the system prompt's largest template with its blocks, the scan summaries, and the docs sections, in characters
 const MAX_CHAT_PROMPT_TEMPLATE_CHARS = 28_000

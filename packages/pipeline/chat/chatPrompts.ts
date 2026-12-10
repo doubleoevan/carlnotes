@@ -37,6 +37,11 @@ type TopicChatPromptOptions = ChatPromptOptions & {
 // the new-topic chat's options: the spoken flag, and what happened to the last proposal this turn
 type NewTopicChatPromptOptions = ChatPromptOptions & { proposalOutcome?: string }
 
+/** Keep the web search instructions and tool in sync for non-public inspections. */
+export function canSearchWebForTopic(context: ChatContext): boolean {
+	return !context.inspectionBlock || context.topicSettings.visibility === "public"
+}
+
 /**
  * Builds the system prompt from the 'chat-topic.md' template, with everything a user could have written fenced as data.
  */
@@ -65,7 +70,7 @@ export async function buildTopicChatPrompt(
 		loadPromptFragment("chat-conduct"),
 		loadPromptFragment("chat-docs-guide"),
 		loadPromptFragment("chat-open-new-topic"),
-		loadPromptFragment("chat-search-web"),
+		canSearchWebForTopic(chatContext) ? loadPromptFragment("chat-search-web") : "",
 		toSpokenBlock(isSpoken),
 		toPodcastQuestionBlock(podcastEpisodeChapter),
 		toTopicPostQuestionBlock(topicPost),
@@ -77,8 +82,8 @@ export async function buildTopicChatPrompt(
 		{
 			topicName: chatContext.topicName,
 			topicPrompt: chatContext.topicPrompt || "Nothing written down yet.",
-			topicSettingsBlock: toTopicSettingsBlock(chatContext.topicSettings),
-			findingsBlock: toFindingsBlock(chatContext.findings),
+			topicSettingsBlock: toTopicSettingsBlock(chatContext.topicSettings, !!chatContext.inspectionBlock),
+			findingsBlock: chatContext.inspectionBlock ?? toFindingsBlock(chatContext.findings),
 			sourcesBlock: toSourcesBlock(chatContext.sources),
 			scanSummariesBlock: toScanSummariesBlock(chatContext.scanSummaries),
 			attachmentContext: chatContext.attachmentContext || "None.",
@@ -240,13 +245,18 @@ export function toTopicDraftBlock(topicDraft?: TopicDraft): string {
 }
 
 // the topic's settings as carl reads them, one line each, in the words the draft block uses
-function toTopicSettingsBlock(topicSettings: TopicSettings): string {
+function toTopicSettingsBlock(topicSettings: TopicSettings, isInspection: boolean): string {
 	const { frequency, scheduledTime, scheduledDayOfWeek, visibility, tags, maxTopicFindings } = topicSettings
+	// Inspection reports have no scan result limit or brew schedule.
+	const settings = [`Visibility: ${visibility}`, `Tags: ${tags.join(", ") || "(none)"}`]
+	if (isInspection) {
+		return settings.join("\n")
+	}
+
 	// only a weekly scan has a day, and the stored time drops its seconds
 	const scanDay = frequency === "weekly" ? ` on ${scheduledDayOfWeek}` : ""
 	return [
-		`Visibility: ${visibility}`,
-		`Tags: ${tags.join(", ") || "(none)"}`,
+		...settings,
 		`Brews: ${frequency}${scanDay} at ${scheduledTime.slice(0, 5)}, keeping ${maxTopicFindings} findings each`,
 	].join("\n")
 }

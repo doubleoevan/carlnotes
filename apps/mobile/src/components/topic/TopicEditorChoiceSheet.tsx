@@ -86,8 +86,7 @@ export function NewTopicDialog({
 }
 
 /**
- * The Edit topic choice first, then the edit form if the user picks it. An inspection Topic has no private chat, so its
- * edit opens the form at once.
+ * Edit inspection opens the form directly. Other topics also offer editing through chat.
  */
 export function EditTopicDialog({
 	topic,

@@ -1,39 +1,44 @@
 import { INSPECTION_FINDINGS_FEED_PAGE_SIZE } from "@carlnotes/contracts/inspections"
 import type { PodcastEpisode, PodcastEpisodeChapter } from "@carlnotes/contracts/podcast"
-import type { TopicDetails } from "@carlnotes/contracts/topics"
+import type { TopicResponse } from "@carlnotes/contracts/topics"
 import type { ReactNode } from "react"
 import { useInspectionFindings } from "../hooks/useInspectionFindings"
+import { useInspectionReportCard } from "../hooks/useInspectionReportCard"
 import type { RenderFixPrompt } from "./InspectionFindingInfo"
-import {
-	InspectionFindingsList,
-	type InspectionFindingsListElements,
-	type RenderFixPromptExport,
-} from "./InspectionFindingsList"
+import { InspectionFindingsList, type InspectionFindingsListElements } from "./InspectionFindingsList"
+import type { InspectionReportCardProps } from "./InspectionReportCard"
+
+// Both platform adapters need the report title and the current episode alongside the findings.
+export type InspectionFeedTopic = Pick<
+	TopicResponse,
+	"id" | "name" | "inspectionKind" | "canRate" | "latestPodcastEpisode" | "lastScanAt"
+>
 
 /**
- * An inspection Topic's findings in its row on the Topics page, in place of the Topic findings: the list its page shows,
- * with the counts, the status menu, and five issues per page. A row's popup offers what the Topic's page offers. The findings
- * read says whether the reader may read Fix Prompts and update findings, so the topics feed reads no permission, and the
- * app's Fix Prompt loads once its popup opens, as the export does once its dialog opens.
+ * Both inspection views share the report, subject links and issue list. Feed rows load five issues at a time.
  */
 export function InspectionTopicFindings({
 	topic,
 	renderChapterPill,
 	renderFixPrompt,
-	renderFixPromptExport,
+	renderReportButton,
+	page,
 	elements,
 }: {
-	topic: Pick<TopicDetails, "id" | "inspectionKind" | "canRate" | "latestPodcastEpisode">
+	topic: InspectionFeedTopic
 	renderChapterPill?: (podcastEpisode: PodcastEpisode, chapter: PodcastEpisodeChapter) => ReactNode
 	renderFixPrompt?: RenderFixPrompt
-	renderFixPromptExport?: RenderFixPromptExport
+	renderReportButton?: (reportCardProps: InspectionReportCardProps) => ReactNode
+	page?: { reloadKey: string; repositoryActions: ReactNode }
 	elements: InspectionFindingsListElements
 }) {
-	// Read the inspection findings when the Topic approaches the viewport.
+	// Refresh both reads together when an inspection finishes.
+	const reloadKey = page?.reloadKey ?? topic.lastScanAt ?? ""
+	const report = useInspectionReportCard({ topicId: topic.id, reloadKey })
 	const findingsState = useInspectionFindings({
 		topicId: topic.id,
-		reloadKey: "",
-		pageSize: INSPECTION_FINDINGS_FEED_PAGE_SIZE,
+		reloadKey,
+		pageSize: page ? undefined : INSPECTION_FINDINGS_FEED_PAGE_SIZE,
 	})
 	return (
 		<InspectionFindingsList
@@ -45,7 +50,16 @@ export function InspectionTopicFindings({
 			podcastEpisode={topic.latestPodcastEpisode}
 			renderChapterPill={renderChapterPill}
 			renderFixPrompt={renderFixPrompt}
-			renderFixPromptExport={renderFixPromptExport}
+			reportButton={
+				(report?.reportCard || page?.repositoryActions || findingsState.isPackageCoverageIncomplete) &&
+				renderReportButton?.({
+					reportCard: report?.reportCard ?? null,
+					repositoryActions: page?.repositoryActions,
+					isPackageCoverageIncomplete: findingsState.isPackageCoverageIncomplete,
+					canFixAll: report?.canFixAll ?? false,
+					onOpenSubject: findingsState.showSubject,
+				})
+			}
 			elements={elements}
 		/>
 	)

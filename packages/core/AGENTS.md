@@ -480,21 +480,19 @@ at its right, the text, and the tested model table. It shows no price. `hooks/us
 as the dialog opens. `lib/fixPromptDialog.ts` holds the dialog's copy, its states, the format choices, and a format's
 text, and `lib/fixPromptDialogStories.ts` the stories' states and requests. `components/FixPromptButton` is the Fix
 prompt button that opens the dialog, and `PodcastEpisodeTranscript` draws its optional `HeadingAction` element under
-each actionable chapter's heading. The same files hold the export of the issues list: `FixPromptExportButton`, which
-`InspectionFindingsList` draws across from its status menu through `renderFixPromptExport` on the Topics page for a
-reader who may read Fix Prompts while the list shows a finding, and which exports the open issues whatever the filter
-shows, `FixPromptExportDialog` with its count line, the app's save beside Copy, the text, and the model table,
-`useFixPromptExport`, and the export's copy, state, count line, and file name.
+each actionable chapter's heading. Both inspection views open the report with **Report**. Its **Fix all** and **Fix**
+actions open `FixPromptExportDialog` through `FixPromptExportButton`. The export uses `useFixPromptExport` to load
+the issue count, text, model table, and file name.
 
 `components/InspectionReportCard` is an inspection Topic's report card in each app's dialog: the overall row with its
 score as a percent, its trend as the score's change with a green up or red down arrow, open issues, issues the
 inspection confirmed fixed, and dismissed issues, then a row for each subject with its score and open issues by
 severity, whose link shows that subject in the issues list. A reader who passes `fixPrompt:read` gets Fix all, which
 reads Fix on a subject's row, the export's button scoped to the row's subject in severity order, on each row with open
-issues. `hooks/useInspectionReportCard.ts` reads it on an inspection Topic's page, again once a new commit or status
+issues. `hooks/useInspectionReportCard.ts` reads it in the Topics feed and on the inspection page, again once a new commit or status
 reaches the page, `lib/inspectionReportCard.ts` holds its copy, its score text, and its lines, and
-`lib/inspectionReportCardStories.ts` the stories' report card. `InspectionTopicSection` gives the issues list each app's
-`InspectionReportButton` for its top right corner, in place of the export, once the read holds a report card, and
+`lib/inspectionReportCardStories.ts` the stories' report card. `InspectionTopicFindings` gives the issues list each app's
+`InspectionReportButton` for its top right corner once the read holds a report card, and
 `InspectionFilter` renders the choices for Issues and Codebase checklist through each app’s menu and choice elements.
 `InspectionFindingsList` draws the app's `SubjectTag` while the list shows one subject. The list opens with every status
 checked, and a subject row's link checks Open alone. `InspectionReportCardInfo` reads the report card again in an

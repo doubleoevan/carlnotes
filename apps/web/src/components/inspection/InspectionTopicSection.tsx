@@ -4,14 +4,14 @@ import { readFixPrompt } from "@carlnotes/client/fixPromptClient"
 // the status menu at the card's top left, whose rows check like search's filters, and each finding's row opening its
 // popup with its Fix Prompt. the same list shows in an inspection Topic's row on the Topics page, in the card alone
 import type { PodcastEpisode, PodcastEpisodeChapter } from "@carlnotes/contracts/podcast"
-import type { TopicFeed, TopicResponse } from "@carlnotes/contracts/topics"
+import type { TopicResponse } from "@carlnotes/contracts/topics"
 import type { RenderFixPrompt } from "@carlnotes/core/components/InspectionFindingInfo"
-import type {
-	InspectionFindingsListElements,
-	RenderFixPromptExport,
-} from "@carlnotes/core/components/InspectionFindingsList"
+import type { InspectionFindingsListElements } from "@carlnotes/core/components/InspectionFindingsList"
 import type { InspectionRepositoryActionsElements } from "@carlnotes/core/components/InspectionRepositoryActions"
-import { InspectionTopicFindings as SharedInspectionTopicFindings } from "@carlnotes/core/components/InspectionTopicFindings"
+import {
+	type InspectionFeedTopic,
+	InspectionTopicFindings as SharedInspectionTopicFindings,
+} from "@carlnotes/core/components/InspectionTopicFindings"
 import {
 	type InspectionTopicSectionElements,
 	InspectionTopicSection as SharedInspectionTopicSection,
@@ -25,7 +25,6 @@ import { Button } from "@/components/primitives/button"
 import { CollapsibleSection } from "@/components/topic/CollapsibleSection"
 import { useIsVisible } from "@/hooks/useIsVisible"
 import { RESOURCE_LIST_CARD_CLASS } from "@/lib/styleClasses"
-import { FixPromptExportButton } from "./FixPromptButton"
 import { FixPromptPanel } from "./FixPromptDialog"
 import { InspectionFilter } from "./InspectionFilter"
 import { INSPECTION_LOG_ELEMENTS } from "./InspectionLog"
@@ -53,8 +52,7 @@ export const INSPECTION_FINDINGS_LIST_ELEMENTS: InspectionFindingsListElements =
 			{after}
 		</CollapsibleSection>
 	),
-	// the status menu at the left with the counts beside it, which drop under the row on a phone, and the export or the
-	// report button at the right, inset like the rows
+	// Keep Report at the right and move counts below the controls on narrow screens.
 	TopRow: ({ start, line, end }) => (
 		<div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 pt-2 pb-1">
 			{start}
@@ -121,11 +119,6 @@ function toRenderFixPrompt(topicId: string): RenderFixPrompt {
 	)
 }
 
-// the export of every open issue of the subject shown, which loads once its dialog opens
-function toRenderFixPromptExport({ id, name }: Pick<TopicResponse, "id" | "name">): RenderFixPromptExport {
-	return (exportScope) => <FixPromptExportButton topicId={id} topicName={name} {...exportScope} />
-}
-
 /**
  * The web's elements for the lines above the findings: a row of small buttons, and the new inspection dialog's lines.
  */
@@ -170,11 +163,8 @@ export function InspectionTopicSection({
 	)
 }
 
-/**
- * An inspection Topic's findings in its row on the Topics page, with the latest podcast episode's pills on each finding
- * a chapter narrates, and the Fix Prompt in each popup that offers it.
- */
-export function InspectionTopicFindings({ topic }: { topic: TopicFeed }) {
+/** Show the shared Report button and issue list in a Topics feed row. */
+export function InspectionTopicFindings({ topic }: { topic: InspectionFeedTopic }) {
 	// Keep an offscreen feed row from requesting a page of private findings until the reader approaches it.
 	const { ref, isVisible } = useIsVisible<HTMLDivElement>("480px 0px")
 	if (!isVisible) {
@@ -189,7 +179,7 @@ export function InspectionTopicFindings({ topic }: { topic: TopicFeed }) {
 			topic={topic}
 			renderChapterPill={renderChapterPill}
 			renderFixPrompt={toRenderFixPrompt(topic.id)}
-			renderFixPromptExport={toRenderFixPromptExport(topic)}
+			renderReportButton={(reportCardProps) => <InspectionReportButton topic={topic} {...reportCardProps} />}
 			elements={INSPECTION_TOPIC_FINDINGS_ELEMENTS}
 		/>
 	)

@@ -419,8 +419,8 @@ shows the steeping mug in place of the skeleton if the Home feed's preview of th
 and its `FixPromptPanel` is the Fix Prompt inside a finding's popup. `components/inspection/FixPromptButton.tsx` is the
 Fix prompt button that opens the dialog and gets focus back once the sheet closes, which
 `components/podcast/PodcastEpisodeTranscript.tsx` draws under each actionable chapter's heading for a reader who may
-read fix prompts. The same two files adapt the export of the Topics screen's issues list, `FixPromptExportButton` across
-from the status menu and `FixPromptExportDialog`, whose Share opens the share sheet with the prompt through `shareText`
+read fix prompts. The Topics feed and inspection page share the Report button.
+The report's Fix all and Fix actions use `FixPromptExportButton` and `FixPromptExportDialog`, whose Share opens the share sheet with the prompt through `shareText`
 in `components/share/shareSheet.ts` in place of the web's Download.
 `components/topic/TopicNotePopover.tsx` adapts core's
 `TopicNotePopover`, a Topic's note in a sheet under the note icon of a search row and a news row, and

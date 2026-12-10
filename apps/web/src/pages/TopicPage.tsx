@@ -109,8 +109,7 @@ export function TopicPage() {
 	useRegisterChatContext(
 		topic
 			? {
-					// an inspection Topic has no private chat, so the menu offers none
-					topicId: isInspection ? null : topic.id,
+					topicId: topic.id,
 					teamId: null,
 					name: topic.name,
 					joinTeam: joinTeam

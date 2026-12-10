@@ -1,7 +1,7 @@
 // the invented report card the web and mobile report card stories show: the one a member reads with Fix all, and the
 // one a visitor reads without it
 import type { InspectionReportCard, InspectionReportCardSubject } from "@carlnotes/contracts/inspectionReportCards"
-import { INSPECTION_KINDS, type InspectionSubject } from "@carlnotes/contracts/inspections"
+import { INSPECTION_KIND_NAMES, INSPECTION_KINDS, type InspectionSubject } from "@carlnotes/contracts/inspections"
 
 /** The fictional inspection Topic the stories grade. */
 export const INSPECTION_REPORT_CARD_STORY_TOPIC = {
@@ -54,7 +54,7 @@ export const CODE_QUALITY_STORY_REPORT_CARD: InspectionReportCard = {
 }
 
 /** The Stack health score stays in Report. Package changes appear in Issues. */
-export const TECH_STACK_STORY_REPORT_CARD: InspectionReportCard = {
+const TECH_STACK_STORY_REPORT_CARD: InspectionReportCard = {
 	...STORY_REPORT_CARD,
 	score: 100,
 	scoreChange: null,
@@ -63,4 +63,26 @@ export const TECH_STACK_STORY_REPORT_CARD: InspectionReportCard = {
 	fixedCount: 0,
 	dismissedCount: 0,
 	subjects: [toStorySubject("stackHealth", 100, [0, 0, 0, 0])],
+}
+
+// Keep the report heading and scores aligned with the kind in both apps’ stories.
+const STORY_REPORT_CARDS = {
+	performance: STORY_REPORT_CARD,
+	quality: CODE_QUALITY_STORY_REPORT_CARD,
+	upgrades: TECH_STACK_STORY_REPORT_CARD,
+}
+
+/** Pair the inspection story with its report and export scope. */
+export function toInspectionStoryReport(inspectionKind: keyof typeof STORY_REPORT_CARDS): {
+	topic: { id: string; name: string; inspectionKind: keyof typeof STORY_REPORT_CARDS }
+	reportCard: InspectionReportCard
+} {
+	return {
+		topic: {
+			id: INSPECTION_REPORT_CARD_STORY_TOPIC.id,
+			name: `Bean Market ${INSPECTION_KIND_NAMES[inspectionKind]} inspection`,
+			inspectionKind,
+		},
+		reportCard: STORY_REPORT_CARDS[inspectionKind],
+	}
 }

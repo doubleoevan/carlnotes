@@ -157,8 +157,8 @@ async function answerChatRoomTopicEdit({
 	toolCalls,
 	litellmApiKey,
 }: AnswerChatRoomTopicEditOptions): Promise<{ isTopicEditor: boolean; chatProposalResult?: ChatProposalResult }> {
-	// the team's own chat room has no topic, and a member who may not edit gets no preview tools
-	if (!topic || !(await isAllowed(billedUserId, "topic:edit", topic))) {
+	// Only editors of scan Topics can preview changes in a room.
+	if (!topic || topic.inspectionKind || !(await isAllowed(billedUserId, "topic:edit", topic))) {
 		return { isTopicEditor: false }
 	}
 

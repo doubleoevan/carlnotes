@@ -4,11 +4,18 @@ import type { ChatReplyLine } from "@carlnotes/contracts/chatTurns"
 import type { PodcastEpisodeSpeaker } from "@carlnotes/contracts/enums"
 import type { ChatToolCall } from "@carlnotes/contracts/payloads"
 import { chatModel } from "@carlnotes/models/models"
+import { PRIVATE_MODEL_OPTIONS } from "@carlnotes/models/privateModelOptions"
 import { type BuiltPrompt, promptTelemetry } from "@carlnotes/models/prompts/fetch"
 import { reportError, toLoggableError } from "@carlnotes/server/monitoring"
 import { type StreamTextTransform, stepCountIs, streamText, type TextStreamPart, type ToolSet } from "ai"
 import { type ChatTurnInput, toModelMessages } from "./chatMessages"
-import { buildNewTopicChatPrompt, buildTeamChatPrompt, buildTopicChatPrompt, toEditTopicBlock } from "./chatPrompts"
+import {
+	buildNewTopicChatPrompt,
+	buildTeamChatPrompt,
+	buildTopicChatPrompt,
+	canSearchWebForTopic,
+	toEditTopicBlock,
+} from "./chatPrompts"
 import { streamPodcastReply } from "./podcastReply"
 import { type ChatContext, retrieveChatContext } from "./retrieve"
 import { retrieveDocsBlock } from "./retrieveDocs"
@@ -62,13 +69,15 @@ export async function streamChatReply(input: ChatTurnInput): Promise<ChatReplySt
 		reportError(error, "chat", { topicId: input.topicId ?? input.teamId ?? "" })
 		throw error
 	}
+	// Use the same privacy settings for typed and spoken answers.
+	const { telemetryOptions, canSearchWeb } = toChatModelOptions(chatContext, chatPrompt)
 	// a question asked from the podcast player is one structured call with no tools, whose speaker streams first
 	if (input.podcastEpisodeChapter) {
 		return streamPodcastReply({
 			model: chatModel(input.litellmApiKey),
 			system: chatPrompt.prompt,
 			messages: toModelMessages(input.history, input.question, []),
-			telemetryOptions: promptTelemetry(chatPrompt),
+			telemetryOptions,
 		})
 	}
 
@@ -80,7 +89,7 @@ export async function streamChatReply(input: ChatTurnInput): Promise<ChatReplySt
 		system: chatPrompt.prompt,
 		messages: toModelMessages(input.history, input.question, input.chatAttachments ?? [], input.serverToolCalls),
 		tools: {
-			searchWeb: webSearchTool(searchTotal),
+			...(canSearchWeb ? { searchWeb: webSearchTool(searchTotal) } : {}),
 			...(input.openNewTopicChatTool ? { openNewTopicChat: input.openNewTopicChatTool } : {}),
 			...(input.proposeTopicEditTool ? { proposeTopicEdit: input.proposeTopicEditTool } : {}),
 			...(input.cancelTopicEditTool ? { cancelTopicEdit: input.cancelTopicEditTool } : {}),
@@ -92,7 +101,7 @@ export async function streamChatReply(input: ChatTurnInput): Promise<ChatReplySt
 		stopWhen: stepCountIs(MAX_TURN_STEPS),
 		// a paragraph break between text a tool call separates, as the stored answer has it
 		experimental_transform: breakTextAroundToolCalls(),
-		...promptTelemetry(chatPrompt),
+		...telemetryOptions,
 	})
 	// the calls the server made before the reply
 	const serverToolCalls = input.serverToolCalls ?? []
@@ -101,6 +110,17 @@ export async function streamChatReply(input: ChatTurnInput): Promise<ChatReplySt
 	const completion = toCompletion(replyStream, searchTotal, serverToolCalls)
 	completion.catch(() => {})
 	return { replyParts: toReplyParts(replyStream.stream, serverToolCalls), completion }
+}
+
+// Keep repository evidence out of model traces and non-public inspection details out of web searches.
+function toChatModelOptions(
+	context: ChatContext | TeamChatContext | NewTopicChatContext,
+	prompt: BuiltPrompt,
+): { telemetryOptions: ReturnType<typeof promptTelemetry> | typeof PRIVATE_MODEL_OPTIONS; canSearchWeb: boolean } {
+	if ("inspectionBlock" in context && context.inspectionBlock) {
+		return { telemetryOptions: PRIVATE_MODEL_OPTIONS, canSearchWeb: canSearchWebForTopic(context) }
+	}
+	return { telemetryOptions: promptTelemetry(prompt), canSearchWeb: true }
 }
 
 // the calls the server made before the reply, then the text and the tool results out of the model's full stream, in

@@ -1,6 +1,5 @@
 import { type InspectionPackageChange, packageChangeKinds } from "@carlnotes/contracts/inspectionPackageChanges"
 import {
-	actionableInspectionFindingStatuses,
 	INSPECTION_KINDS,
 	type InspectionFinding,
 	type InspectionIssueType,
@@ -23,7 +22,6 @@ import {
 	toInspectionFindingTitle,
 	toInspectionIssueHeading,
 } from "../lib/inspectionTopicPage"
-import type { FixPromptExportScope } from "./FixPromptButton"
 import type { InspectionFilterProps } from "./InspectionFilter"
 import {
 	InspectionFindingInfo,
@@ -90,34 +88,24 @@ type FindingRowOptions = {
 	renderFixPrompt?: RenderFixPrompt
 }
 
-// each app's export of every open issue, whatever the list's filter shows, of the subject shown, every subject if none
-export type RenderFixPromptExport = (exportScope: FixPromptExportScope) => ReactNode
-
 /**
- * An inspection Topic's findings: the status menu's Filter button at the card's top left with the latest Inspection's
- * counts beside it, the export or the report button at its top right, and each finding as a row like a Topic finding's,
- * with its title, its file, its status, and the pills of the chapter that narrates it. A row opens the finding's popup. The findings show ten
- * to a page, numbered across the pages, with the page numbers under the card. The export of the open issues shows if the app gives it, for
- * whoever may read Fix Prompts while the filter shows a finding, and the page gives the report button in its place.
+ * The shared issue list for the Topics feed and inspection page. Report opens the scores and subject links.
  */
 export function InspectionFindingsList({
 	findingsState,
-	renderFixPromptExport,
 	reportButton,
 	elements,
 	...findingRowOptions
 }: FindingRowOptions & {
 	findingsState: InspectionFindingsState
-	renderFixPromptExport?: RenderFixPromptExport
 	reportButton?: ReactNode
 	elements: InspectionFindingsListElements
 }) {
 	const { Section, TopRow, SubjectTag, MultiSelect, Text, Pagination, Loading } = elements
-	const { filters, subject, pageNumber, pageCount, findings, counts, isLoading, errorLine } = findingsState
+	const { filters, subject, pageNumber, pageCount, counts, isLoading, errorLine } = findingsState
 	const { inspectionKind } = findingRowOptions
 	const { issueTypes, statusLabel } = toIssueFilters(inspectionKind, findingsState)
 	const selectedSort = findingsState.sort ?? "rank"
-	const isExportShown = findingRowOptions.canReadFixPrompts && findings.length > 0
 
 	// the number of the page's first finding, counted across the pages
 	const issues = toIssueRows(findingsState)
@@ -144,8 +132,7 @@ export function InspectionFindingsList({
 				)
 			}
 		>
-			{/* the status menu at the card's top left with the latest Inspection's counts, and the export and the report
-			    button at its top right */}
+			{/* Filter, Sort, inspection counts and Report */}
 			<TopRow
 				start={
 					<>
@@ -171,17 +158,7 @@ export function InspectionFindingsList({
 					</>
 				}
 				line={counts ? toInspectionFindingCountsLine(counts) : undefined}
-				end={
-					<>
-						{isExportShown &&
-							renderFixPromptExport?.({
-								statuses: actionableInspectionFindingStatuses,
-								subject,
-								isInspected: subject !== undefined,
-							})}
-						{reportButton}
-					</>
-				}
+				end={reportButton}
 			/>
 			{/* the subject the report card opened, with its button that shows every subject */}
 			{subject && (
