@@ -93,11 +93,14 @@ export async function retrieveChatContext(
 		return null
 	}
 
-	// embed the question once. the findings and the docs both rank against it
-	const questionVector = await embedRetrievalQuery(question, litellmApiKey)
-
-	// Only chat turns read inspection evidence. The separate MCP context read keeps its existing scope.
+	// Only inspection chat can rank exact text matches without a question vector.
 	const { name, prompt, inspectionKind, ...topicSettings } = topic
+	const isInspectionChat = inspectionKind && isChatTurn
+	const questionVector = isInspectionChat
+		? await embedRetrievalQuery(question, litellmApiKey, { maxRetries: 0 }).catch(() => null)
+		: await embedRetrievalQuery(question, litellmApiKey)
+
+	// The separate MCP context read keeps its existing scope.
 	const [
 		inspectionBlock,
 		retrievedFindings,
@@ -107,16 +110,18 @@ export async function retrieveChatContext(
 		chatAttachmentContext,
 		docsBlock,
 	] = await Promise.all([
-		inspectionKind && isChatTurn
+		isInspectionChat
 			? retrieveInspectionContext({ topicId, userId, inspectionKind, question, questionVector, litellmApiKey })
 			: undefined,
-		inspectionKind ? [] : retrieveFindings([topicId], questionVector, { scanFilter: toActivatedScanFilter(userId) }),
+		inspectionKind || !questionVector
+			? []
+			: retrieveFindings([topicId], questionVector, { scanFilter: toActivatedScanFilter(userId) }),
 		inspectionKind ? [] : readSources(topicId),
 		inspectionKind ? [] : readScanSummaries(topicId, userId),
 		// read the topic's attachments for its owner and the user's kept chat attachments. a chat room turn reads no attachments
 		isTopicOwner && shouldIncludeAttachments ? readAttachmentContext(topicId) : Promise.resolve(""),
 		shouldIncludeAttachments && isChatTurn ? readChatAttachmentContext(userId, topicId) : Promise.resolve(""),
-		isChatTurn ? readDocsBlock(questionVector) : Promise.resolve(""),
+		isChatTurn && questionVector ? readDocsBlock(questionVector) : Promise.resolve(""),
 	])
 	// A repository grant can be revoked between opening Coffee Talk and asking a question.
 	if (inspectionBlock === null) {

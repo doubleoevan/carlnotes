@@ -31,7 +31,7 @@ type InspectionChatQuery = {
 	userId: string
 	inspectionKind: InspectionKind
 	question: string
-	questionVector: number[]
+	questionVector: number[] | null
 	litellmApiKey?: string
 }
 
@@ -212,7 +212,7 @@ async function rankInspectionIssues(
 
 	// Reuse the question vector that ranked the docs. A failed embedding still leaves the text matches available.
 	const vectors =
-		litellmApiKey && candidates.length > 1
+		questionVector && litellmApiKey && candidates.length > 1
 			? await embedPrivateVectors(
 					candidates.map(({ text }) => text.slice(0, MAX_INSPECTION_EMBEDDING_CHARS)),
 					{ litellmApiKey, maxRetries: 0, abortSignal: AbortSignal.timeout(INSPECTION_EMBEDDING_TIMEOUT_MS) },
@@ -221,7 +221,7 @@ async function rankInspectionIssues(
 	const ranked = candidates.map(({ text, matches }, index) => {
 		// Words and meaning both count. A missing embedding contributes no similarity.
 		const vector = vectors[index]
-		const similarity = vector ? cosineSimilarity(questionVector, vector) : 0
+		const similarity = questionVector && vector ? cosineSimilarity(questionVector, vector) : 0
 		return { text, score: similarity + EXACT_TERM_WEIGHT * matches }
 	})
 	return ranked

@@ -147,7 +147,7 @@ test("Tech Stack chat includes partial coverage and package evidence without pri
 	expect(context?.inspectionBlock).not.toContain("private guidance")
 })
 
-test("Code Quality chat keeps exact file matches when the embedding service is unavailable", async () => {
+test("Code Quality chat keeps exact file matches when issue embeddings fail", async () => {
 	// Exercise the text fallback with an exact file suffix.
 	stubInspection("quality", { rows: [toIssueRow(1), toIssueRow(5)] })
 	spyOn(models, "embedPrivateVectors").mockRejectedValue(new Error("Embedding unavailable"))
@@ -157,4 +157,20 @@ test("Code Quality chat keeps exact file matches when the embedding service is u
 	const block = context?.inspectionBlock ?? ""
 	expect(block).toContain("Code Quality inspection")
 	expect(block.indexOf("Issue 5")).toBeLessThan(block.indexOf("Issue 1"))
+})
+
+test("a failed question embedding keeps exact matches and skips both vector reads", async () => {
+	// The filename still identifies the issue without a semantic search.
+	const queries = stubInspection("quality", { rows: [toIssueRow(1), toIssueRow(5)] })
+	spyOn(models, "embedVector").mockRejectedValue(new Error("Embedding unavailable"))
+	const embedIssues = spyOn(models, "embedPrivateVectors").mockResolvedValue([])
+	const context = await retrieveChatContext("inspection-1", "Explain 5.ts", "reader", false, {
+		litellmApiKey: "fixture-key",
+	})
+
+	// A missing question vector cannot rank documentation or issue embeddings.
+	expect(context?.inspectionBlock).toMatch(/Issue 5[\s\S]*Issue 1/)
+	expect(context?.docsBlock).toBe("")
+	expect(queries.some((query) => query.text.includes('from "docs_chunks"'))).toBe(false)
+	expect(embedIssues).not.toHaveBeenCalled()
 })
