@@ -2,13 +2,13 @@ import { expect, spyOn, test } from "bun:test"
 import * as publicFetch from "@carlnotes/server/publicFetch"
 import { createGitHubRepositoryReader } from "./githubRepositoryReader"
 import { toFreshFindingPass } from "./inspectionCheckpoint"
+import { isKnownPublicPackageVersion } from "./npmRegistry"
 import { packageChangeCandidates } from "./packageChangeCandidates"
 import { findPackageChangeFindings } from "./packageChangeFinder"
 import { dependency, files, nextPages, source } from "./packageChangeTestFixtures"
 import { readDependencies } from "./packageDependencies"
 import {
 	createPackageReleaseEvidenceReader,
-	isKnownPublicVersion,
 	type PackageReleaseEvidence,
 	readReleasePages,
 	toPackageReplacementReason,
@@ -379,7 +379,7 @@ test("a shared root changelog cannot stand in for the package's release notes", 
 		Response.json(
 			{
 				"dist-tags": { latest: source.latestStablePackageVersion },
-				versions: source.packageMetadataByVersion,
+				versions: { ...source.packageMetadataByVersion, "1.2.0": { gitHead: "a".repeat(40) } },
 				time: { "1.2.0": "2024-01-01" },
 				repository: "https://github.com/example/library",
 			},
@@ -400,7 +400,10 @@ test("a shared root changelog cannot stand in for the package's release notes", 
 		})
 		reader.readDefaultBranchCommit = async () => "abc1234"
 		reader.readFiles = async () => new Map([["package.json", JSON.stringify({ name: "pages" })]])
-		reader.readChangelog = async () => ({ text: "## 1.2.0\nAdd iteration to page", committedAt: "2024-01-04" })
+		reader.readChangelog = async (_, changelogCommitOrTag) => {
+			expect(changelogCommitOrTag).toBe("a".repeat(40))
+			return { text: "## 1.2.0\nAdd iteration to page", committedAt: "2024-01-04" }
+		}
 		reader.readMaintenanceDate = async () => undefined
 		reader.readReleases = async () => [
 			{ tagName: "other@1.2.0", name: null, publishedAt: "2024-01-03", body: "Sibling" },
@@ -413,8 +416,8 @@ test("a shared root changelog cannot stand in for the package's release notes", 
 		const maintenance = spyOn(reader, "readMaintenanceDate")
 		expect((await load("pages")).changes).toEqual([])
 		expect((await load("other")).changes[0]?.text).toBe("Sibling")
-		expect(isKnownPublicVersion("pages", "1.2.0")).toBe(true)
-		expect(isKnownPublicVersion("pages", "3.0.0")).toBe(false)
+		expect(isKnownPublicPackageVersion("pages", "1.2.0")).toBe(true)
+		expect(isKnownPublicPackageVersion("pages", "3.0.0")).toBe(false)
 		expect(metadata).toHaveBeenCalledTimes(1)
 		expect(pages).toHaveBeenCalledTimes(1)
 		expect(maintenance).toHaveBeenCalledTimes(1)
@@ -432,6 +435,14 @@ test("a shared root changelog cannot stand in for the package's release notes", 
 		reader.readReleases = async () => []
 		expect((await createPackageReleaseEvidenceReader(reader)("pages")).changes[0]?.publishedAt).toBe("2024-01-04")
 		expect((await createPackageReleaseEvidenceReader(reader)("other")).changes).toEqual([])
+		// An inaccessible npm commit leaves the release tag available for the same package.
+		reader.readChangelog = async (_, changelogCommitOrTag) => {
+			if (changelogCommitOrTag !== "v1.2.0") {
+				throw new Error("Missing commit")
+			}
+			return { text: "## 1.2.0\nAdd iteration to page", committedAt: "2024-01-04" }
+		}
+		expect((await createPackageReleaseEvidenceReader(reader)("pages")).changes[0]?.url).toContain("/blob/v1.2.0/")
 		// A note added later must not suppress earlier evidence for the same version.
 		reader.readReleases = async () => [
 			{ tagName: "v1.2.0", name: null, publishedAt: "2024-02-01", body: "Later edit" },

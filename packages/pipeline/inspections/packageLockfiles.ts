@@ -18,7 +18,12 @@ type PnpmLock = PnpmImporter & {
 	importers?: Record<string, PnpmImporter>
 	packages?: Record<string, { resolution?: { tarball?: string } }>
 }
-type Resolution = { local?: boolean; installedPackageVersion: string | undefined; hasPublicPackageArchive: boolean }
+type PackageResolution = {
+	peers?: Record<string, string>
+	local?: boolean
+	installedPackageVersion: string | undefined
+	hasPublicPackageArchive: boolean
+}
 
 type ResolvePackageLock = (
 	packageManager: string,
@@ -26,7 +31,7 @@ type ResolvePackageLock = (
 	name: string,
 	range: string,
 	workspaceName?: string,
-) => Resolution
+) => PackageResolution
 
 /** Extracts a pinned release number from an exact declaration or lock entry. */
 export function parseExactVersion(value: unknown): string | undefined {
@@ -43,19 +48,19 @@ function parseLock<T>(text: string | undefined, parse: (input: string) => T): T 
 }
 
 // The default npm registry can be a placeholder. A mirror must name this exact package and version.
-function hasPublicTarball(name: string, version: string | undefined, resolved: unknown): boolean {
-	if (!version || typeof resolved !== "string") {
+function hasPublicTarball(name: string, packageVersion: string | undefined, resolved: unknown): boolean {
+	if (!packageVersion || typeof resolved !== "string") {
 		return false
 	}
 	// Yarn Classic appends the archive's checksum to the download URL.
-	const filename = [name.split("/").at(-1), version].join("-").concat(".tgz")
+	const filename = [name.split("/").at(-1), packageVersion].join("-").concat(".tgz")
 	const tarball = ["https://registry.yarnpkg.com", name, "-", filename].join("/")
 	return resolved.replace(/#[a-f0-9]{40}$/i, "") === tarball
 }
 
-function yarnVersions(text: string): Map<string, Resolution> {
+function yarnVersions(text: string): Map<string, PackageResolution> {
 	// Yarn can map several selectors to a single installed version.
-	const packageMetadataByVersion = new Map<string, Resolution>()
+	const packageMetadataByVersion = new Map<string, PackageResolution>()
 	for (const block of text.split(/\n(?=\S)/)) {
 		const installedPackageVersion = parseExactVersion(block.match(/\n\s+version:?\s+"?([^\s"]+)/)?.[1])
 		const local = /\n\s+resolution:\s*"?[^\s"]+@(?:workspace|link|portal|file):/.test(block)
@@ -126,20 +131,48 @@ export function readPackageLockfiles(files: Map<string, string>): { resolve: Res
 	return { resolve, incomplete }
 }
 
-function pnpmVersion(lock: PnpmLock | undefined, workspace: string, name: string, range: string): Resolution {
+// Only top-level suffixes describe this installer's peers. A peer may have its own peers.
+function parsePnpmPeerVersions(versionSpec: string): Record<string, string> {
+	const peerVersions: Record<string, string> = {}
+	let peerDepth = 0
+	for (const [token, peerName, peerVersion] of versionSpec.matchAll(
+		/\((?:((?:@[\w.-]+\/)?[\w.-]+)@(\d+\.\d+\.\d+(?:-[\w.-]+)?)(?=[()]))?|\)/g,
+	)) {
+		if (token === ")") {
+			peerDepth--
+			continue
+		}
+		if (peerDepth === 0 && peerName && peerVersion) {
+			peerVersions[peerName] = peerVersion
+		}
+		peerDepth++
+	}
+	return peerVersions
+}
+
+function pnpmVersion(lock: PnpmLock | undefined, workspace: string, name: string, range: string): PackageResolution {
 	// A workspace link is conclusive even when its declaration is an exact version.
 	for (const group of ["optionalDependencies", "dependencies", "devDependencies"] as const) {
 		const entry = lock?.importers?.[workspace]?.[group]?.[name]
 		const pin = typeof entry === "string" ? entry : entry?.version
-		if (typeof pin === "string") {
-			// Peer suffixes belong to the importer, while the package record holds the archive URL.
-			const installedPackageVersion = parseExactVersion(pin)
-			const tarball = lock?.packages?.[name.concat("@", installedPackageVersion ?? "")]?.resolution?.tarball
-			return {
-				local: /^(link|workspace|file):/.test(pin),
-				installedPackageVersion,
-				hasPublicPackageArchive: hasPublicTarball(name, installedPackageVersion, tarball),
-			}
+		if (typeof pin !== "string") {
+			continue
+		}
+		// Peer suffixes belong to the importer, while the package record holds the archive URL.
+		const aliasTarget = range.match(/^npm:(.+)@[^@]+$/)?.[1]
+		if (aliasTarget && !pin.startsWith(`${aliasTarget}@`)) {
+			return { installedPackageVersion: undefined, hasPublicPackageArchive: false }
+		}
+		const registryPackageName = aliasTarget ?? name
+		const versionSpec = aliasTarget ? pin.slice(aliasTarget.length + 1) : pin
+		const installedPackageVersion = versionSpec.match(/^(\d+\.\d+\.\d+(?:-[\w.-]+)?)(?:\(|$)/)?.[1]
+		const tarball =
+			lock?.packages?.[registryPackageName.concat("@", installedPackageVersion ?? "")]?.resolution?.tarball
+		return {
+			peers: parsePnpmPeerVersions(versionSpec),
+			local: /^(link|workspace|file):/.test(pin),
+			installedPackageVersion,
+			hasPublicPackageArchive: hasPublicTarball(registryPackageName, installedPackageVersion, tarball),
 		}
 	}
 	// Only undeclared peers can inherit a root pin. A direct dependency needs its own importer.
@@ -149,7 +182,7 @@ function pnpmVersion(lock: PnpmLock | undefined, workspace: string, name: string
 	return { installedPackageVersion: parseExactVersion(range), hasPublicPackageArchive: false }
 }
 
-function npmVersion(packages: NpmLock["packages"], workspace: string, name: string, range: string): Resolution {
+function npmVersion(packages: NpmLock["packages"], workspace: string, name: string, range: string): PackageResolution {
 	// Follow Node resolution from the declaring package up through each enclosing workspace.
 	let directory = workspace
 	let installed = packages?.[posix.join(directory, "node_modules", name)]
@@ -172,7 +205,7 @@ function bunVersion(
 	workspaceName: string | undefined,
 	name: string,
 	range: string,
-): Resolution {
+): PackageResolution {
 	// Bun scopes an override by the package name from the workspace manifest.
 	const nested = workspaceName ? packages?.[`${workspaceName}/${name}`] : undefined
 	const entry = nested ?? packages?.[name]

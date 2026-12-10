@@ -32,7 +32,10 @@ export const inspectionPackageChange = z.object({
 	packageChangeActionId: z.string().optional(),
 	inspectionFindingId: z.string().optional(),
 })
-export type InspectionPackageChange = z.infer<typeof inspectionPackageChange>
+// Only the encrypted publication needs the old manifest reviews covered by a rename.
+export type InspectionPackageChange = z.infer<typeof inspectionPackageChange> & {
+	replacedReviewFingerprints?: string[]
+}
 
 /** Returns matching actions in deterministic order before pagination. */
 export function selectInspectionPackageChanges(

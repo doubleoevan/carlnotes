@@ -264,7 +264,7 @@ test("an eligible owner sees repository and budget refusals in the preview befor
 		{ setUp: () => {}, payload: { modulePaths: ["apps/admin"] }, status: 422, body: { refusal: "unknownModulePath" } },
 		{
 			setUp: () => {
-				tree = [...toFolderFiles("apps/api", 3_000_000), ...toFolderFiles("apps/web", 41_000_000)]
+				tree = [...toFolderFiles("apps/api", 3_000_000), ...toFolderFiles("apps/web", 51_000_000)]
 			},
 			payload: { modulePaths: ["apps/web"] },
 			status: 422,
@@ -309,6 +309,16 @@ test("an eligible owner sees repository and budget refusals in the preview befor
 
 	// no refusal reserved or started anything
 	expect(reserveSpy).not.toHaveBeenCalled()
+})
+
+test("a whole repository at the 50 MB limit can be previewed without picking modules", async () => {
+	// Quality includes tests that can take a monorepo beyond the previous limit.
+	tree = [...toFolderFiles("apps/api", 30_000_000), ...toFolderFiles("apps/web", 20_000_000)]
+	const [previewStatus, preview] = await postInspectionTopic("/inspection-topics/preview", {
+		inspectionKind: "quality",
+	})
+	expect(previewStatus).toBe(200)
+	expect(preview).toMatchObject({ inspectableBytes: 50_000_000 })
 })
 
 test("a repository over the limit with no pick is refused with its modules, so the dialog opens the picker", async () => {

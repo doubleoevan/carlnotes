@@ -656,7 +656,7 @@ the architecture read's limit from the reserved cents.
 `inspections/snapshotReadTools.ts` builds `listFolder`, `readFile`, and `searchText` over the snapshot's files held in
 memory as a map, so a path outside it reads nothing, and `toInspectionTool` makes a tool from a zod input schema.
 For Tech Stack, `inspections/pinnedPackageChangeRead.ts` reads metadata for the authorized commit.
-`inspections/packageLockfiles.ts` indexes the pinned locks once per read. `inspections/packageDependencies.ts` resolves workspace declarations. `inspections/packageCallSites.ts` binds them to source calls. `inspections/packageReleaseEvidence.ts` reads public release evidence.
+`inspections/packageLockfiles.ts` indexes the pinned locks once per read. `inspections/packageDependencies.ts` resolves workspace declarations. `inspections/packageCallSites.ts` binds them to source calls. `inspections/npmRegistry.ts` reads npm version metadata. `inspections/packageReleaseEvidence.ts` matches it to public releases.
 `inspections/packageChangeCandidates.ts` matches release evidence to workspace calls. `inspections/packageChangeFinder.ts` saves the verified list. `inspections/verifyPackageChanges.ts` keeps one Inspection Finding per fingerprint and saves each action’s verified fix separately in the encrypted inspection. `inspections/rankPackageFeatureAdoptions.ts` scores at most 20 adoptions on the existing inspection alias.
 Its worker cache retains only numeric scores and a digest. Refresh access, release evidence and Takeaway versions before reuse.
 Carl supplies Fix Prompts for coding agents and never writes to GitHub.

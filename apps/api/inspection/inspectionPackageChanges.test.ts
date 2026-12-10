@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { InspectionPackageChange } from "@carlnotes/contracts/inspectionPackageChanges"
-import { toPackageFilterCounts, toPackageIssuePage } from "./inspectionPackageChanges"
+import { getReplacedReviewFingerprints, toPackageFilterCounts, toPackageIssuePage } from "./inspectionPackageChanges"
 
 // Two actions share one symbol. The release notice has no code location or finding ID.
 const packageChange: InspectionPackageChange = {
@@ -23,6 +23,20 @@ const packageChanges: InspectionPackageChange[] = [
 	{ ...packageChange, packageChangeSummary: "Stream", packageChangeKinds: ["New features"] },
 	{ ...packageChange, inspectionFindingId: undefined, packageChangeKinds: ["Deprecations"] },
 ]
+
+test("only a linked package rename replaces reviews missing from the current list", () => {
+	const packageRename = {
+		...packageChange,
+		inspectionFindingFingerprint: "rename",
+		replacedReviewFingerprints: ["v1", "v2", "current"],
+	}
+	expect(getReplacedReviewFingerprints([packageRename], new Map())).toEqual(new Set())
+	const findingIdsByFingerprint = new Map([
+		["rename", "id"],
+		["current", "other"],
+	])
+	expect(getReplacedReviewFingerprints([packageRename], findingIdsByFingerprint)).toEqual(new Set(["v1", "v2"]))
+})
 
 test("separate actions sharing a finding are paged once and the notice follows", () => {
 	const first = toPackageIssuePage(["first"], packageChanges, true, 0, 1)

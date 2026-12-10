@@ -99,7 +99,10 @@ function toSnapshotKey({
 		repositoryVisibility: repository.visibility,
 		topicId,
 		commitSha,
-		modulePathsHash: toModulePathsHash(modulePaths, inspectionKind === "quality" ? 3 : undefined),
+		modulePathsHash: toModulePathsHash(
+			modulePaths,
+			inspectionKind === "quality" ? 3 : inspectionKind === "upgrades" ? 4 : undefined,
+		),
 	})
 }
 

@@ -22,6 +22,7 @@ export type PackageDependency = {
 	isPackageCallCoverageIncomplete?: boolean
 	isBenchmarkCallSiteAmbiguous?: boolean
 	packageName: string
+	declaredPackageName?: string
 	installedPackageVersion: string
 	workspace: string
 	packageCallSites: InspectionPackageChange["packageCallSites"]
@@ -43,7 +44,7 @@ function parseManifestJson(text?: string): unknown {
 	}
 }
 
-function nodeMinimum(
+function getMinimumNodeVersion(
 	files: Map<string, string>,
 	workspace: string,
 	workspaceManifest: Manifest,
@@ -58,26 +59,32 @@ function nodeMinimum(
 	) {
 		return null
 	}
-	const pin = (files.get(posix.join(workspace, ".nvmrc")) ?? files.get(".nvmrc"))?.trim().replace(/^v/, "")
-	if (pin !== undefined && !/^\d+(?:\.\d+){0,2}$/.test(pin)) {
+	const nodeSelector = (files.get(posix.join(workspace, ".nvmrc")) ?? files.get(".nvmrc"))?.trim().replace(/^v/, "")
+	if (nodeSelector !== undefined && !/^\d+(?:\.\d+){0,2}$/.test(nodeSelector)) {
 		return null
 	}
-	const ranges = [rootManifest.engines?.node, workspaceManifest.engines?.node].filter(
+	const engineRanges = [rootManifest.engines?.node, workspaceManifest.engines?.node].filter(
 		(nodeRange): nodeRange is string => !!nodeRange,
 	)
 	// A union's first branch may have a higher minimum than another supported branch.
-	if (!pin && ranges.some((range) => range.includes("||"))) {
+	if (!nodeSelector && engineRanges.some((range) => range.includes("||"))) {
 		return null
 	}
-	const minima = (pin ? [pin] : ranges).map((range) => range.match(/^(?:>=\s*|[~^])?(\d+)(?:\.(\d+))?(?:\.(\d+))?/))
-	if (!minima.length || minima.some((versionMatch) => !versionMatch)) {
+	// Intersect a partial .nvmrc selector with the minimum the manifests require.
+	const nodeConstraints = nodeSelector ? [nodeSelector, ...engineRanges] : engineRanges
+	const minimumVersionMatches = (nodeSelector?.split(".").length === 3 ? [nodeSelector] : nodeConstraints).map(
+		(range) => range.match(/^(?:>=\s*|[~^])?(\d+)(?:\.(\d+))?(?:\.(\d+))?/),
+	)
+	if (!minimumVersionMatches.length || minimumVersionMatches.some((versionMatch) => !versionMatch)) {
 		return null
 	}
-	const minimum = minima
+	const minimumNodeVersion = minimumVersionMatches
 		.map((versionMatch) => [versionMatch?.[1], versionMatch?.[2] ?? 0, versionMatch?.[3] ?? 0].join("."))
 		.sort(Bun.semver.order)
 		.at(-1)
-	return minimum && ranges.every((range) => Bun.semver.satisfies(minimum, range)) ? minimum : null
+	return minimumNodeVersion && nodeConstraints.every((range) => Bun.semver.satisfies(minimumNodeVersion, range))
+		? minimumNodeVersion
+		: null
 }
 
 /** Reads direct declarations and binds each use to its nearest selected manifest. */
@@ -210,43 +217,39 @@ function resolveWorkspace(
 		.filter((key) => workspaceManifest.scripts?.[key])
 		.map((key) => `${packageManager} run ${key}`)
 	const declarations = declarationsFor(workspaceManifest)
-	const inherited = lockWorkspace !== "." ? declarationsFor(rootManifest) : undefined
 	// Resolve the declared runtime once for every package in the workspace.
-	const node = nodeMinimum(files, workspace, workspaceManifest, rootManifest)
+	const node = getMinimumNodeVersion(files, workspace, workspaceManifest, rootManifest)
 	const bun = bunVersion(files, workspace, workspaceManifest, rootManifest)
 	let complete = !incomplete
 	const reviews = packageReplacementReviews(workspaceManifest.carlnotes)
 	const peers: Record<string, string> = {}
 	const unresolvedPeers = new Set(Object.keys(declarations))
-	// An undeclared peer may still resolve from an enclosing workspace. A local link has no verifiable version.
-	const readInstalledPeer = (name: string): string | undefined | null => {
-		const selector = packageManager === "yarn" ? inherited?.[name] : undefined
-		const pin = lockVersion(packageManager, lockWorkspace, name, selector ?? "", workspaceManifest.name)
-		const expectsPeer = selector !== undefined || (packageManager === "pnpm" && inherited?.[name] !== undefined)
-		if (pin.local || (expectsPeer && !pin.installedPackageVersion)) {
-			return null
-		}
-		return pin.installedPackageVersion
-	}
+	// Read a hoisted peer only when the importer has no direct pin.
+	const readInstalledPeer = createPeerVersionReader(
+		packageManager,
+		lockWorkspace,
+		rootManifest,
+		workspaceManifest,
+		lockVersion,
+	)
 	for (const [packageName, declared] of Object.entries(declarations)) {
-		const range = declared.replace(/^v(?=\d+\.\d+\.\d+$)/, "")
-		const declaration = registryDeclaration(packageName, range)
+		const { versionRange, registryPackageName, lockfileSpec } = parsePackageSpec(packageManager, declared)
+		const declaration = registryDeclaration(packageName, versionRange)
 		if (!declaration) {
 			continue
 		}
-		const { installedPackageVersion, hasPublicPackageArchive, local } = lockVersion(
-			packageManager,
-			lockWorkspace,
-			packageName,
-			range,
-			workspaceManifest.name,
-		)
+		const {
+			installedPackageVersion,
+			hasPublicPackageArchive,
+			local,
+			peers: lockedPeerVersions,
+		} = lockVersion(packageManager, lockWorkspace, packageName, lockfileSpec, workspaceManifest.name)
 		if (local) {
 			continue
 		}
 		if (
 			!installedPackageVersion ||
-			(declaration === "range" && !Bun.semver.satisfies(installedPackageVersion, range))
+			(declaration === "range" && !Bun.semver.satisfies(installedPackageVersion, versionRange))
 		) {
 			complete = false
 			continue
@@ -257,7 +260,8 @@ function resolveWorkspace(
 		peers[packageName] = installedPackageVersion
 		unresolvedPeers.delete(packageName)
 		dependencies.set(`${workspace}:${packageName}`, {
-			packageName,
+			packageName: registryPackageName ?? packageName,
+			declaredPackageName: packageName,
 			review: reviews.get(packageName),
 			installedPackageVersion,
 			workspace,
@@ -265,7 +269,7 @@ function resolveWorkspace(
 			workspaceCheckCommands,
 			peers,
 			unresolvedPeers,
-			readInstalledPeer,
+			readInstalledPeer: (name) => lockedPeerVersions?.[name] ?? readInstalledPeer(name),
 			hasPublicPackageArchive,
 			node,
 			bun,
@@ -280,4 +284,49 @@ function managerName(files: Map<string, string>, declared?: string): string {
 		declared?.split("@")[0] ??
 		(files.has("bun.lock") ? "bun" : files.has("pnpm-lock.yaml") ? "pnpm" : files.has("yarn.lock") ? "yarn" : "npm")
 	)
+}
+
+/** Identifies a package at one installed version across workspaces. */
+export function toPackageVersionKey({
+	packageName,
+	installedPackageVersion,
+}: Pick<PackageDependency, "packageName" | "installedPackageVersion">): string {
+	return JSON.stringify([packageName, installedPackageVersion])
+}
+
+// Resolve pnpm aliases by their local name and read releases under the registry name.
+function parsePackageSpec(
+	packageManager: string,
+	packageSpec: string,
+): { versionRange: string; registryPackageName?: string; lockfileSpec: string } {
+	const aliasMatch = packageManager === "pnpm" ? packageSpec.match(/^npm:((?:@[\w.-]+\/)?[\w.-]+)@(.+)$/) : undefined
+	const versionRange = (aliasMatch?.[2] ?? packageSpec).replace(/^v(?=\d+\.\d+\.\d+$)/, "")
+	return { versionRange, registryPackageName: aliasMatch?.[1], lockfileSpec: aliasMatch ? packageSpec : versionRange }
+}
+
+function createPeerVersionReader(
+	packageManager: string,
+	lockWorkspace: string,
+	rootManifest: Manifest,
+	workspaceManifest: Manifest,
+	lockVersion: WorkspaceLocks["locks"]["resolve"],
+): NonNullable<PackageDependency["readInstalledPeer"]> {
+	const rootDependencies = lockWorkspace !== "." ? declarationsFor(rootManifest) : undefined
+	// An undeclared peer may still resolve from an enclosing workspace. A local link has no verifiable version.
+	return (peerName) => {
+		const rootVersionRange = packageManager === "yarn" ? rootDependencies?.[peerName] : undefined
+		const peerResolution = lockVersion(
+			packageManager,
+			lockWorkspace,
+			peerName,
+			rootVersionRange ?? "",
+			workspaceManifest.name,
+		)
+		const hasDeclaredPeer =
+			rootVersionRange !== undefined || (packageManager === "pnpm" && rootDependencies?.[peerName] !== undefined)
+		if (peerResolution.local || (hasDeclaredPeer && !peerResolution.installedPackageVersion)) {
+			return null
+		}
+		return peerResolution.installedPackageVersion
+	}
 }

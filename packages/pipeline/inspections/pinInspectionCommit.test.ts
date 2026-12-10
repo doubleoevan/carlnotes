@@ -103,7 +103,7 @@ test("each pause reason pauses the Inspection Repository, releases the reservati
 		[() => (repository = new RepositoryReadError("notFound", "not found")), "unavailable"],
 		[() => (repository = { ...SHOP_REPOSITORY, visibility: "private" }), "unavailable"],
 		[() => (repository = { ...SHOP_REPOSITORY, isArchived: true }), "archived"],
-		[() => (tree = [...tree, ...toFolderFiles("apps/data", 30_000_000)]), "oversized"],
+		[() => (tree = [...tree, ...toFolderFiles("apps/data", 40_000_000)]), "oversized"],
 		[() => (tree = [...tree, { path: "data/dump.bin", size: 1_200_000_000 }]), "oversized"],
 	]
 	for (const [setUpCase, pauseReason] of pausedCases) {

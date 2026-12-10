@@ -69,7 +69,7 @@ describe("refusal lines", () => {
 		expect(toInspectionRefusalLine({ refusal: "overRepositoryLimit" })).toBe(
 			"You already inspect as many repositories as your plan allows.",
 		)
-		expect(toInspectionRefusalLine({ refusal: "overSizeLimit" })).toBe("Pick workspaces that fit within 40.0 MB.")
+		expect(toInspectionRefusalLine({ refusal: "overSizeLimit" })).toBe("Pick workspaces that fit within 50.0 MB.")
 		expect(toInspectionRefusalLine({ refusal: "short", shortCents: 1250 })).toBe(
 			"This month's budget is short by $12.50 for this inspection.",
 		)
@@ -90,13 +90,13 @@ describe("the estimate and the picker", () => {
 
 	test("the total is the whole repository until a module is picked, then the picked modules' sum", () => {
 		expect(toPickerTotal(PREVIEWED_STATE)).toEqual({
-			totalText: "18.0 MB of 40.0 MB",
+			totalText: "18.0 MB of 50.0 MB",
 			isOverLimit: false,
 			inspectableBytes: 18_000_000,
 		})
 		const pickedState = withToggledModule(PREVIEWED_STATE, "apps/api")
 		expect(pickedState.modulePaths).toEqual(["apps/api"])
-		expect(toPickerTotal(pickedState).totalText).toBe("12.4 MB of 40.0 MB")
+		expect(toPickerTotal(pickedState).totalText).toBe("12.4 MB of 50.0 MB")
 
 		// a second pick keeps the modules' order, and a second toggle unpicks
 		const bothPickedState = withToggledModule(withToggledModule(PREVIEWED_STATE, "packages/db"), "apps/api")
@@ -112,7 +112,7 @@ describe("the estimate and the picker", () => {
 		})
 		expect(toPickerModules(refusedState)).toEqual(MODULES)
 		expect(toPickerTotal(refusedState)).toEqual({
-			totalText: "52.0 MB of 40.0 MB",
+			totalText: "52.0 MB of 50.0 MB",
 			isOverLimit: true,
 			inspectableBytes: 52_000_000,
 		})

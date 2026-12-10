@@ -1,30 +1,14 @@
-import { fetchPublicUrl, readLimitedBody } from "@carlnotes/server/publicFetch"
 import { z } from "zod"
 import { createGitHubRepositoryReader, parseGitHubRepositoryUrl } from "./githubRepositoryReader"
+import { type NpmPackageMetadata, readNpmMetadata } from "./npmRegistry"
 import type { PackageDependency } from "./packageDependencies"
 import type { RepositoryName, RepositoryReader, RepositoryRelease } from "./repositoryReader"
 
-const metadata = z.object({
-	"dist-tags": z.object({ latest: z.string() }),
-	time: z.record(z.string(), z.string()),
-	versions: z.record(
-		z.string(),
-		z
-			.object({
-				engines: z.object({ node: z.string().optional(), bun: z.string().optional() }).optional(),
-				deprecated: z.string().optional(),
-				peerDependencies: z.record(z.string(), z.string()).optional(),
-				peerDependenciesMeta: z.record(z.string(), z.object({ optional: z.boolean().optional() })).optional(),
-			})
-			.strip(),
-	),
-	repository: z.union([z.string(), z.object({ url: z.string(), directory: z.string().optional() })]).optional(),
-})
 export type PackageReleaseEvidence = {
 	packageRepositoryUrl?: string
 	latestStablePackageVersion: string
 	incomplete?: boolean
-	packageMetadataByVersion: z.infer<typeof metadata>["versions"]
+	packageMetadataByVersion: NpmPackageMetadata["versions"]
 	publishedAtByPackageVersion: Record<string, string>
 	url: string
 	changes: { version: string; text: string; url: string; publishedAt?: string | null }[]
@@ -60,28 +44,30 @@ async function readPackageReleaseEvidence(
 	asOf: Date,
 ): Promise<PackageReleaseEvidence> {
 	// keep registry requests independent from repository authorization
-	const url = registryUrl(name)
-	const data = await registryMetadata(url)
+	const packageMetadata = await readNpmMetadata(name)
 	// A retry may see a newer registry tag than the original inspection.
-	const current = data["dist-tags"].latest
+	const latestTag = packageMetadata["dist-tags"].latest
 	const latestStablePackageVersion =
-		!/^\d+\.\d+\.\d+$/.test(current) || !(Date.parse(data.time[current] ?? "") <= asOf.getTime())
-			? (Object.keys(data.versions)
+		!/^\d+\.\d+\.\d+$/.test(latestTag) || !(Date.parse(packageMetadata.time[latestTag] ?? "") <= asOf.getTime())
+			? (Object.keys(packageMetadata.versions)
 					.filter(
-						(version) => /^\d+\.\d+\.\d+$/.test(version) && Date.parse(data.time[version] ?? "") <= asOf.getTime(),
+						(packageVersion) =>
+							/^\d+\.\d+\.\d+$/.test(packageVersion) &&
+							Date.parse(packageMetadata.time[packageVersion] ?? "") <= asOf.getTime(),
 					)
 					.sort(Bun.semver.order)
-					.at(-1) ?? current)
-			: current
+					.at(-1) ?? latestTag)
+			: latestTag
 	const source: PackageReleaseEvidence = {
 		latestStablePackageVersion,
-		packageMetadataByVersion: data.versions,
-		publishedAtByPackageVersion: data.time,
+		packageMetadataByVersion: packageMetadata.versions,
+		publishedAtByPackageVersion: packageMetadata.time,
 		url: `https://www.npmjs.com/package/${name}`,
 		changes: [],
 		archived: false,
 	}
-	const upstream = typeof data.repository === "string" ? data.repository : data.repository?.url
+	const upstream =
+		typeof packageMetadata.repository === "string" ? packageMetadata.repository : packageMetadata.repository?.url
 	if (!upstream) {
 		return source
 	}
@@ -90,7 +76,7 @@ async function readPackageReleaseEvidence(
 		.replace(/^git\+/, "")
 		.replace(/^git:\/\//, "https://")
 		.replace(/\.git$/, "")
-	const directory = typeof data.repository === "object" ? data.repository.directory : undefined
+	const directory = typeof packageMetadata.repository === "object" ? packageMetadata.repository.directory : undefined
 	try {
 		const repository = parseGitHubRepositoryUrl(repositoryUrl)
 		const base = `https://github.com/${repository.githubOwner}/${repository.githubName}`
@@ -158,32 +144,47 @@ function monthsBefore(now: Date, months: number): number {
 }
 
 /** Requires the named npm package, a stable supported version and evidence of maintenance at the time of the read. */
-export function maintainedSuccessor(
+export function selectMaintainedPackageVersion(
 	dependency: PackageDependency,
-	name: string,
-	source: PackageReleaseEvidence,
+	replacementPackageName: string,
+	replacementEvidence: PackageReleaseEvidence,
 	now: Date,
-): boolean {
+	canUseEarlierVersion: boolean,
+): string | undefined {
 	if (
-		source.url !== `https://www.npmjs.com/package/${name}` ||
-		name === dependency.packageName ||
-		source.archived ||
-		source.incomplete
+		replacementEvidence.url !== `https://www.npmjs.com/package/${replacementPackageName}` ||
+		replacementPackageName === dependency.packageName ||
+		replacementEvidence.archived ||
+		replacementEvidence.incomplete
 	) {
-		return false
+		return
 	}
-	// A future release cannot be a migration target even when the project is active.
-	const latestPackageVersionPublishedAtMs = Date.parse(
-		source.publishedAtByPackageVersion[source.latestStablePackageVersion] ?? "",
-	)
-	const maintained = Date.parse(source.maintenance ?? "")
-	return (
-		/^\d+\.\d+\.\d+$/.test(source.latestStablePackageVersion) &&
-		latestPackageVersionPublishedAtMs <= now.getTime() &&
-		(latestPackageVersionPublishedAtMs >= monthsBefore(now, 12) ||
-			(maintained >= monthsBefore(now, 6) && maintained <= now.getTime())) &&
-		supportsRelease(dependency, source, source.latestStablePackageVersion)
-	)
+	// A named successor may still publish a compatible maintenance line alongside its latest major.
+	const latestStablePackageVersion = replacementEvidence.latestStablePackageVersion
+	const lastCommitTime = Date.parse(replacementEvidence.maintenance ?? "")
+	const hasRecentCommit = lastCommitTime >= monthsBefore(now, 6) && lastCommitTime <= now.getTime()
+	const releaseCutoff = monthsBefore(now, 12)
+	const isSupportedVersion = (packageVersion: string): boolean => {
+		const releaseTime = Date.parse(replacementEvidence.publishedAtByPackageVersion[packageVersion] ?? "")
+		return (
+			/^\d+\.\d+\.\d+$/.test(packageVersion) &&
+			releaseTime <= now.getTime() &&
+			(releaseTime >= releaseCutoff || hasRecentCommit) &&
+			supportsRelease(dependency, replacementEvidence, packageVersion)
+		)
+	}
+	if (isSupportedVersion(latestStablePackageVersion)) {
+		return latestStablePackageVersion
+	}
+	if (canUseEarlierVersion && /^\d+\.\d+\.\d+$/.test(latestStablePackageVersion)) {
+		return Object.keys(replacementEvidence.packageMetadataByVersion)
+			.filter(
+				(packageVersion) =>
+					isSupportedVersion(packageVersion) && Bun.semver.order(packageVersion, latestStablePackageVersion) < 0,
+			)
+			.sort(Bun.semver.order)
+			.at(-1)
+	}
 }
 
 /** Requires a documented trigger even when an alternative is already known. */
@@ -226,44 +227,6 @@ export function toPackageReplacementReason(
 		return `${cost.benchmarkMetric} improves from ${cost.installedPackageMeasurement} to ${cost.replacementPackageMeasurement}`
 	}
 	return null
-}
-
-// Keep a bounded set of public metadata only. Every lookup revalidates the registry's entity tag.
-const registryCache = new Map<string, { tag: string; data: z.infer<typeof metadata> }>()
-/**
- * Checks previously fetched public metadata without sending a private dependency name to a registry.
- */
-export function isKnownPublicVersion(name: string, version: string): boolean {
-	const published = registryCache.get(registryUrl(name))?.data.versions
-	return !!published && Object.hasOwn(published, version)
-}
-
-function registryUrl(name: string): string {
-	return "https://registry.npmjs.org/".concat(encodeURIComponent(name))
-}
-
-async function registryMetadata(url: string): Promise<z.infer<typeof metadata>> {
-	const cached = registryCache.get(url)
-	const response = await fetchPublicUrl(url, {
-		signal: AbortSignal.timeout(12000),
-		redirect: "error",
-		headers: cached ? { "If-None-Match": cached.tag } : {},
-	})
-	if (response.status === 304 && cached) {
-		return cached.data
-	}
-	if (!response.ok) {
-		throw new Error("Registry metadata unavailable")
-	}
-	const data = metadata.parse(JSON.parse(await readLimitedBody(response, url)))
-	const tag = response.headers.get("etag")
-	if (tag) {
-		if (registryCache.size >= 32) {
-			registryCache.delete(registryCache.keys().next().value ?? "")
-		}
-		registryCache.set(url, { data, tag })
-	}
-	return data
 }
 
 const releaseDepth = new Map<string, number>()
@@ -372,13 +335,13 @@ async function addReleaseEvidence({
 		if (!publishedAt || !(Date.parse(publishedAt) <= asOf.getTime())) {
 			continue
 		}
-		const version = releaseVersion(tag, name, scoped)
-		if (!isPublished(source, version) || !body.trim() || seen.has(version)) {
+		const packageVersion = releaseVersion(tag, name, scoped)
+		if (!isPublished(source, packageVersion) || !body.trim() || seen.has(packageVersion)) {
 			continue
 		}
-		seen.add(version)
+		seen.add(packageVersion)
 		source.changes.push({
-			version,
+			version: packageVersion,
 			publishedAt,
 			text: body.slice(0, 12000),
 			url: `${base}/releases/tag/${encodeURIComponent(tag)}`,
@@ -402,8 +365,8 @@ async function addReleaseEvidence({
 	source.changes.sort((a, b) => Bun.semver.order(a.version, b.version))
 }
 
-function isPublished(source: PackageReleaseEvidence, version: string): boolean {
-	return /^\d+\.\d+\.\d+$/.test(version) && Object.hasOwn(source.packageMetadataByVersion, version)
+function isPublished(source: PackageReleaseEvidence, packageVersion: string): boolean {
+	return /^\d+\.\d+\.\d+$/.test(packageVersion) && Object.hasOwn(source.packageMetadataByVersion, packageVersion)
 }
 
 async function addChangelog(
@@ -422,22 +385,30 @@ async function addChangelog(
 		return
 	}
 	const path = directory ? `${directory}/CHANGELOG.md` : "CHANGELOG.md"
-	const changelog = await reader.readChangelog(repository, tag, path)
+	// Prefer the published commit when the package shares its repository's release tags.
+	const publishedCommitSha = source.packageMetadataByVersion[source.latestStablePackageVersion]?.gitHead
+	const commitChangelog =
+		publishedCommitSha && /^[a-f0-9]{40}$/i.test(publishedCommitSha)
+			? await reader.readChangelog(repository, publishedCommitSha, path).catch(() => undefined)
+			: undefined
+	// A published commit can be missing from the upstream repository. Keep the release tag as a fallback.
+	const changelogCommitOrTag = commitChangelog && publishedCommitSha ? publishedCommitSha : tag
+	const changelog = commitChangelog ?? (await reader.readChangelog(repository, tag, path))
 	if (!changelog) {
 		return
 	}
 	const sections = changelog.text.slice(0, 300000).split(/^#{1,3}\s+(?=\[?v?\d+\.\d+\.\d+)/m)
 	for (const section of sections) {
-		const version = section.match(/^\[?v?(\d+\.\d+\.\d+)(?:\]|\s|$)/)?.[1]
-		if (!version || !isPublished(source, version) || seen.has(version)) {
+		const packageVersion = section.match(/^\[?v?(\d+\.\d+\.\d+)(?:\]|\s|$)/)?.[1]
+		if (!packageVersion || !isPublished(source, packageVersion) || seen.has(packageVersion)) {
 			continue
 		}
-		seen.add(version)
+		seen.add(packageVersion)
 		source.changes.push({
-			version,
+			version: packageVersion,
 			publishedAt: changelog.committedAt,
 			text: section.slice(0, 12000),
-			url: `${base}/blob/${encodeURIComponent(tag)}/${path}`,
+			url: `${base}/blob/${encodeURIComponent(changelogCommitOrTag)}/${path}`,
 		})
 	}
 }

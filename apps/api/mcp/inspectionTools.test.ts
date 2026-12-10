@@ -230,7 +230,7 @@ test("create_inspection previews with a confirmation and fenced module paths, an
 
 	// the estimate, the picked size against the limit, and the fence that closes once around each fenced text
 	expect(previewText).toContain("about $25.00")
-	expect(previewText).toContain("3.0 MB of 40.0 MB")
+	expect(previewText).toContain("3.0 MB of 50.0 MB")
 	expect(previewText).not.toContain("</untrusted-data-0000>")
 	expect(JSON.stringify(modules)).not.toContain("</untrusted-data-0000>")
 	expect(previewText.match(/<\/untrusted-data-[\w-]+>/g)?.length).toBe(2)
@@ -321,9 +321,9 @@ test("create_inspection names each refusal's reason, holds no confirmation, and 
 test("create_inspection over the limit lists the modules, and picked paths over it show their total", async () => {
 	// the whole repository over the limit returns its modules
 	const modules = [
-		{ path: "apps/api", inspectableBytes: 21_000_000 },
+		{ path: "apps/api", inspectableBytes: 31_000_000 },
 		{ path: "apps/web", inspectableBytes: 20_000_000 },
-		{ path: "docs", inspectableBytes: 19_000_000 },
+		{ path: "docs", inspectableBytes: 9_000_000 },
 	]
 	const previewSpy = spyOn(createInspectionTopic, "previewInspectionTopic").mockImplementation(async (request) =>
 		request.modulePaths
@@ -334,7 +334,7 @@ test("create_inspection over the limit lists the modules, and picked paths over 
 		repository_url: REPOSITORY_URL,
 		inspection_kind: "performance",
 	})
-	expect(toResultText(wholeResult)).toContain("60.0 MB of 40.0 MB")
+	expect(toResultText(wholeResult)).toContain("60.0 MB of 50.0 MB")
 	expect(toResultText(wholeResult)).toContain("apps/web: 20.0 MB")
 	expect(toStructured(wholeResult).confirmation).toBeUndefined()
 
@@ -344,8 +344,8 @@ test("create_inspection over the limit lists the modules, and picked paths over 
 		inspection_kind: "performance",
 		module_paths: ["apps/api", "apps/web"],
 	})
-	expect(toResultText(pickedResult)).toContain("41.0 MB of 40.0 MB")
-	expect(toStructured(pickedResult)).toMatchObject({ refusal: "overSizeLimit", inspectableBytes: 41_000_000 })
+	expect(toResultText(pickedResult)).toContain("51.0 MB of 50.0 MB")
+	expect(toStructured(pickedResult)).toMatchObject({ refusal: "overSizeLimit", inspectableBytes: 51_000_000 })
 	expect(previewSpy).toHaveBeenCalledTimes(3)
 })
 

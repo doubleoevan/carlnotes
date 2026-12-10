@@ -173,7 +173,7 @@ export async function readLimitedBody(response: Response, url: string): Promise<
 /**
  * Reads a streamed response up to the caller's byte limit and cancels an oversized body immediately.
  */
-async function readBoundedBody({
+export async function readBoundedBody({
 	response,
 	label,
 	maxBytes,

@@ -129,11 +129,11 @@ test("a save of no module path stores null for a whole repository under the limi
 })
 
 test("a save over the limit is refused with every module and writes nothing", async () => {
-	// a whole repository that grew to 42,000,000 bytes
-	tree = [...toFolderFiles("apps/api", 3_000_000), ...toFolderFiles("apps/web", 39_000_000)]
+	// a whole repository that grew to 52,000,000 bytes
+	tree = [...toFolderFiles("apps/api", 3_000_000), ...toFolderFiles("apps/web", 49_000_000)]
 	const [status, body] = await saveModulePaths([])
 	expect(status).toBe(422)
-	expect(body).toMatchObject({ refusal: "overSizeLimit", inspectableBytes: 42_000_000 })
+	expect(body).toMatchObject({ refusal: "overSizeLimit", inspectableBytes: 52_000_000 })
 	expect(body.modules).toHaveLength(2)
 
 	// a path that names no module is refused too

@@ -159,7 +159,7 @@ export function toInspectableFiles(options: ToInspectableFilesOptions): Inspecta
 			scope !== null && modulePaths?.some((path) => !scope || path === scope || path.startsWith(`${scope}/`))
 		return (
 			(isInheritedGuide || isInPickedModule(treeEntry.path)) &&
-			isInspectableFile({ treeEntry, modulePaths }, isQualityInspection)
+			isInspectableFile({ treeEntry, modulePaths }, options.inspectionKind)
 		)
 	})
 
@@ -175,7 +175,7 @@ type IsInspectableFileOptions = { treeEntry: RepositoryTreeEntry; modulePaths: s
 // check one file against every rule but the module rule, by its path and its size alone
 function isInspectableFile(
 	{ treeEntry, modulePaths }: IsInspectableFileOptions,
-	isQualityInspection: boolean,
+	inspectionKind?: InspectionKind,
 ): boolean {
 	// leave out a file over the size limit
 	if (treeEntry.size > INSPECTABLE_FILE_SIZE_LIMIT_BYTES) {
@@ -184,10 +184,15 @@ function isInspectableFile(
 
 	// leave out a file by its folders, then by its name
 	const splitPath = toSplitPath(treeEntry.path)
-	if (isExcludedByFolder(splitPath, isQualityInspection)) {
+	const isQualityInspection = inspectionKind === "quality"
+	const shouldIncludeTests =
+		isQualityInspection ||
+		(inspectionKind === "upgrades" &&
+			(splitPath.fileName === "package.json" || /\.[cm]?[jt]sx?$/.test(splitPath.fileName)))
+	if (isExcludedByFolder(splitPath, shouldIncludeTests)) {
 		return false
 	}
-	if (isExcludedByName(splitPath, isQualityInspection)) {
+	if (isExcludedByName(splitPath, shouldIncludeTests)) {
 		return false
 	}
 
@@ -256,12 +261,12 @@ function toSplitPath(path: string): SplitPath {
 }
 
 // check for a dependency, build, test, snapshot, or generated folder above the file, or a migration snapshot's json
-function isExcludedByFolder({ folderNames, fileName }: SplitPath, isQualityInspection: boolean): boolean {
+function isExcludedByFolder({ folderNames, fileName }: SplitPath, shouldIncludeTests: boolean): boolean {
 	// leave out a file under any excluded folder
 	const isUnderExcludedFolder = folderNames.some(
 		(folderName) =>
 			EXCLUDED_FOLDER_NAMES.has(folderName) ||
-			(!isQualityInspection && TEST_FOLDER_NAMES.has(folderName)) ||
+			(!shouldIncludeTests && TEST_FOLDER_NAMES.has(folderName)) ||
 			GENERATED_FOLDER_NAMES.has(folderName) ||
 			folderName === SNAPSHOT_FOLDER_NAME,
 	)
@@ -274,14 +279,14 @@ function isExcludedByFolder({ folderNames, fileName }: SplitPath, isQualityInspe
 }
 
 // check for a lockfile, a minified file, a test snapshot, a test file, or generated code by the file's name
-function isExcludedByName({ fileName }: SplitPath, isQualityInspection: boolean): boolean {
+function isExcludedByName({ fileName }: SplitPath, shouldIncludeTests: boolean): boolean {
 	// leave out a lockfile, a minified file, and a test snapshot
 	if (LOCKFILE_NAMES.has(fileName) || fileName.includes(MINIFIED_NAME_PART) || fileName.endsWith(".snap")) {
 		return true
 	}
 
 	// leave out a test file and generated code
-	return [...(isQualityInspection ? [] : TEST_NAME_PARTS), ...GENERATED_NAME_PARTS].some((namePart) =>
+	return [...(shouldIncludeTests ? [] : TEST_NAME_PARTS), ...GENERATED_NAME_PARTS].some((namePart) =>
 		fileName.includes(namePart),
 	)
 }

@@ -4,11 +4,12 @@ import {
 } from "@carlnotes/contracts/inspectionPackageChanges"
 import type { FindingPassCheckpoint } from "./inspectionCheckpoint"
 import type { InspectionFinderOptions } from "./inspectionFinder"
+import { toInspectionFindingFingerprint } from "./inspectionFindingFingerprint"
+import { isKnownPublicPackageVersion } from "./npmRegistry"
 import { groupPackageChanges, isPackageReleaseNoteAvailable, packageChangeCandidates } from "./packageChangeCandidates"
 import { type PackageDependency, readDependencies } from "./packageDependencies"
 import {
 	createPackageReleaseEvidenceReader,
-	isKnownPublicVersion,
 	type PackageReleaseEvidence,
 	toPackageReplacementReason,
 } from "./packageReleaseEvidence"
@@ -111,48 +112,144 @@ async function loadChanges(
 		incomplete = true
 		return []
 	})
-	const knownPublic = new Set(
+	const publicPackageNames = new Set(
 		dependencies
 			.filter(
 				(dependency) =>
 					dependency.hasPublicPackageArchive ||
-					isKnownPublicVersion(dependency.packageName, dependency.installedPackageVersion),
+					isKnownPublicPackageVersion(dependency.packageName, dependency.installedPackageVersion),
 			)
 			.map((dependency) => dependency.packageName),
 	)
 	const rows: InspectionPackageChange[] = []
+	const packageRenames: InspectionPackageChange[] = []
 	const load = packageChangeRead.load ?? createPackageReleaseEvidenceReader(undefined, packageChangeRead.asOf)
 	// Look up each public package once for the selected commit.
 	for (const dependency of dependencies) {
 		signal?.throwIfAborted()
-		if (packageChangeRead.isPrivate && !knownPublic.has(dependency.packageName)) {
+		if (packageChangeRead.isPrivate && !publicPackageNames.has(dependency.packageName)) {
 			incomplete = true
 			continue
 		}
-		const upstream = await loadPackage(dependency.packageName, sources, load)
-		if (!upstream) {
+		const upstreamEvidence = await loadPackage(dependency.packageName, sources, load)
+		if (!upstreamEvidence) {
 			incomplete = true
 			continue
 		}
-		const source = canUseReview(dependency, upstream, packageChangeRead.isPrivate, knownPublic)
-			? reviewedSource(dependency, upstream, performanceCallSites, packageChangeRead.repositoryUrl)
-			: upstream
+		const source = canUseReview(dependency, upstreamEvidence, packageChangeRead.isPrivate, publicPackageNames)
+			? reviewedSource(dependency, upstreamEvidence, performanceCallSites, packageChangeRead.repositoryUrl)
+			: upstreamEvidence
 		incomplete ||= hasMissingRelease(dependency, source, packageChangeRead.asOf)
 		const replacementPackageName = await loadAlternative(dependency, source, sources, load, packageChangeRead.asOf)
-		const successor = sources.get(replacementPackageName ?? "")
-		incomplete ||= successor === null || successor?.incomplete === true
-		rows.push(
-			...packageChangeCandidates(
-				dependency,
-				source,
-				replacementPackageName,
-				successor ?? undefined,
-				packageChangeRead.asOf,
-			).map((change) => ({ ...change, packageRepositoryUrl: upstream.packageRepositoryUrl })),
+		const replacementEvidence = sources.get(replacementPackageName ?? "")
+		incomplete ||= replacementEvidence === null || replacementEvidence?.incomplete === true
+		// Collect author-directed migrations separately from workspace-specific comparisons.
+		const packageChanges = packageChangeCandidates(
+			dependency,
+			source,
+			replacementPackageName,
+			replacementEvidence ?? undefined,
+			packageChangeRead.asOf,
+		)
+		const replacementFromNotice = readReplacementPackageName(dependency, source)
+		appendPackageChanges(
+			rows,
+			packageRenames,
+			packageChanges,
+			replacementFromNotice,
+			upstreamEvidence.packageRepositoryUrl,
 		)
 	}
 	signal?.throwIfAborted()
-	return { rows, incomplete }
+	return { rows: [...rows, ...groupPackageRenames(packageRenames)], incomplete }
+}
+
+function appendPackageChanges(
+	otherChanges: InspectionPackageChange[],
+	packageRenames: InspectionPackageChange[],
+	packageChanges: InspectionPackageChange[],
+	replacementFromNotice?: string,
+	packageRepositoryUrl?: string,
+): void {
+	for (const packageChange of packageChanges) {
+		// Only an explicit author rename can merge different installed releases.
+		packageChange.packageRepositoryUrl = packageRepositoryUrl
+		const destination =
+			replacementFromNotice && packageChange.replacementPackageName === replacementFromNotice
+				? packageRenames
+				: otherChanges
+		destination.push(packageChange)
+	}
+}
+
+// Prefer a verified call, then the oldest affected release and the first workspace alphabetically.
+function comparePackageChanges(
+	firstPackageChange: InspectionPackageChange,
+	secondPackageChange: InspectionPackageChange,
+): number {
+	return (
+		Number(!firstPackageChange.packageCallSites.length) - Number(!secondPackageChange.packageCallSites.length) ||
+		Bun.semver.order(firstPackageChange.installedPackageVersion, secondPackageChange.installedPackageVersion) ||
+		(firstPackageChange.declaringWorkspacePaths[0] ?? "").localeCompare(
+			secondPackageChange.declaringWorkspacePaths[0] ?? "",
+		)
+	)
+}
+
+// Cite one installed version and describe the remaining versions with their own workspaces.
+function groupPackageRenames(packageRenames: InspectionPackageChange[]): InspectionPackageChange[] {
+	const renamesByPackage = Map.groupBy(packageRenames, (packageRename) =>
+		JSON.stringify([packageRename.packageName, packageRename.replacementPackageName]),
+	)
+	const mergedRenames: InspectionPackageChange[] = []
+	for (const matchingPackageChanges of renamesByPackage.values()) {
+		// Pick the citation before merging the workspaces.
+		matchingPackageChanges.sort(comparePackageChanges)
+		const primaryPackageChange = matchingPackageChanges[0]
+		if (!primaryPackageChange) {
+			continue
+		}
+
+		// Keep all call sites and avoid recommending one version across incompatible peer ranges.
+		const replacementPackageVersions = new Set(
+			matchingPackageChanges.map((packageRename) => packageRename.replacementPackageVersion),
+		)
+		const renamesByPackageVersion = Map.groupBy(
+			matchingPackageChanges,
+			(packageRename) => packageRename.installedPackageVersion,
+		)
+		const workspaceDescriptions = Array.from(
+			renamesByPackageVersion,
+			([installedPackageVersion, changesForVersion]) => {
+				const workspacePaths = [
+					...new Set(changesForVersion.flatMap((packageRename) => packageRename.declaringWorkspacePaths)),
+				].sort()
+				return `${installedPackageVersion} in ${workspacePaths.join(", ")}`
+			},
+		)
+		const replacementReason =
+			replacementPackageVersions.size === 1
+				? primaryPackageChange.packageChangeReason
+				: `${primaryPackageChange.packageChangeSummary}. Check peer versions in each workspace.`
+		mergedRenames.push({
+			...primaryPackageChange,
+			replacedReviewFingerprints: matchingPackageChanges.flatMap((packageRename) =>
+				packageRename.declaringWorkspacePaths.map((workspace) =>
+					toInspectionFindingFingerprint({
+						inspectionKind: "upgrades",
+						findingType: "reviewPackageChange",
+						filePath: workspace === "." ? "package.json" : `${workspace}/package.json`,
+						symbolName: packageRename.packageName,
+					}),
+				),
+			),
+			packageCallSites: matchingPackageChanges.flatMap((packageRename) => packageRename.packageCallSites),
+			packageChangeReason: `${replacementReason} ${workspaceDescriptions.join(". ")}.`,
+			replacementPackageVersion:
+				replacementPackageVersions.size === 1 ? primaryPackageChange.replacementPackageVersion : undefined,
+		})
+	}
+	return mergedRenames
 }
 
 // A workspace comparison applies only to its own alternative, after the author's choice.
@@ -160,19 +257,19 @@ function canUseReview(
 	dependency: PackageDependency,
 	source: PackageReleaseEvidence,
 	isPrivate: boolean,
-	knownPublic: Set<string>,
+	publicPackageNames: Set<string>,
 ): boolean {
 	const review = dependency.review
-	if (!review || (isPrivate && !knownPublic.has(review.replacementPackageName))) {
+	if (!review || (isPrivate && !publicPackageNames.has(review.replacementPackageName))) {
 		return false
 	}
-	const named = authorSuccessor(dependency, source)
-	return !named || named === review.replacementPackageName
+	const replacementFromNotice = readReplacementPackageName(dependency, source)
+	return !replacementFromNotice || replacementFromNotice === review.replacementPackageName
 }
 
-function authorSuccessor(dependency: PackageDependency, source: PackageReleaseEvidence): string | undefined {
+function readReplacementPackageName(dependency: PackageDependency, source: PackageReleaseEvidence): string | undefined {
 	return source.packageMetadataByVersion[dependency.installedPackageVersion]?.deprecated?.match(
-		/\b(?:use|migrate to|replaced by)\s+(@?[\w.-]+(?:\/[\w.-]+)?)/i,
+		/\b(?:use|migrate to|replaced by)\s+[`'"]?((?:@[\w.-]+\/)?[\w-]+(?:\.[\w-]+)*)[`'"]?(?=\s|[.,;!)]|$)/i,
 	)?.[1]
 }
 
@@ -184,7 +281,7 @@ async function loadAlternative(
 	load: NonNullable<PackageChangeRead["load"]>,
 	now = new Date(),
 ): Promise<string | undefined> {
-	const packageName = authorSuccessor(dependency, source) ?? source.replacementPackageName
+	const packageName = readReplacementPackageName(dependency, source) ?? source.replacementPackageName
 	if (
 		dependency.isPackageCallCoverageIncomplete ||
 		!packageName ||
@@ -224,11 +321,12 @@ function hasMissingRelease(dependency: PackageDependency, source: PackageRelease
 			.map((packageChangeSummary) => packageChangeSummary.version),
 	)
 	return Object.keys(source.packageMetadataByVersion).some(
-		(version) =>
-			/^\d+\.\d+\.\d+$/.test(version) &&
-			Bun.semver.order(version, dependency.installedPackageVersion) > 0 &&
-			Bun.semver.order(version, source.latestStablePackageVersion) <= 0 &&
-			(!Number.isFinite(Date.parse(source.publishedAtByPackageVersion[version] ?? "")) ||
-				(Date.parse(source.publishedAtByPackageVersion[version] ?? "") <= asOf.getTime() && !documented.has(version))),
+		(packageVersion) =>
+			/^\d+\.\d+\.\d+$/.test(packageVersion) &&
+			Bun.semver.order(packageVersion, dependency.installedPackageVersion) > 0 &&
+			Bun.semver.order(packageVersion, source.latestStablePackageVersion) <= 0 &&
+			(!Number.isFinite(Date.parse(source.publishedAtByPackageVersion[packageVersion] ?? "")) ||
+				(Date.parse(source.publishedAtByPackageVersion[packageVersion] ?? "") <= asOf.getTime() &&
+					!documented.has(packageVersion))),
 	)
 }

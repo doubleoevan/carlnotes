@@ -97,7 +97,7 @@ export const PickAndStart: Story = {
 			"https://github.com/roastery-labs/bean-market",
 		)
 		await userEvent.click(dialog.getByRole("button", { name: "Estimate cost" }))
-		await expect(await dialog.findByText("Pick workspaces that fit within 40.0 MB.")).toBeVisible()
+		await expect(await dialog.findByText("Pick workspaces that fit within 50.0 MB.")).toBeVisible()
 		await expect(dialog.getByRole("columnheader", { name: "Workspace" })).toBeVisible()
 		await expect(dialog.queryByRole("button", { name: "Start inspection" })).toBeNull()
 
@@ -105,7 +105,7 @@ export const PickAndStart: Story = {
 		// the schedule, and the visibility above the table
 		await userEvent.click(dialog.getByRole("switch", { name: "apps/checkout-api" }))
 		await expect(await dialog.findByText("$157.80")).toBeVisible()
-		await expect(dialog.getByText("12.4 MB of 40.0 MB")).toBeVisible()
+		await expect(dialog.getByText("12.4 MB of 50.0 MB")).toBeVisible()
 		await expect(dialog.getByRole("combobox", { name: "Frequency" })).toHaveTextContent("Monthly")
 		await expect(dialog.getByRole("combobox", { name: "Scheduled week" })).toHaveTextContent("First")
 		await expect(dialog.getByRole("combobox", { name: "Scheduled day" })).toHaveTextContent("Monday")

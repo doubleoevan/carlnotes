@@ -14,6 +14,7 @@ function readCalls(
 	const tree = parse(text, {
 		sourceType: "unambiguous",
 		plugins: [
+			"decorators-legacy",
 			...(/\.[cm]?tsx?$/.test(path) ? ["typescript" as const] : []),
 			...(/(?:x|js)$/.test(path) ? ["jsx" as const] : []),
 		],
@@ -122,7 +123,7 @@ function readCalls(
 				}
 			}
 		},
-		"CallExpression|OptionalCallExpression"(call) {
+		"CallExpression|OptionalCallExpression|NewExpression"(call) {
 			unverifiedFetch = unverifiedFetch || untrackedFetchLoad(call)
 			// A benchmark with a line number cannot distinguish neighboring calls.
 			const target = callTarget(call)
@@ -264,7 +265,7 @@ function callTarget(call: NodePath):
 			callArguments: { type: string }[]
 	  }
 	| undefined {
-	if (!call.isCallExpression() && !call.isOptionalCallExpression()) {
+	if (!call.isCallExpression() && !call.isOptionalCallExpression() && !call.isNewExpression()) {
 		return
 	}
 	const { callee, arguments: callArguments } = call.node
@@ -320,6 +321,7 @@ function isSimpleFetch(
 	call: NodePath,
 ): boolean {
 	return (
+		!call.isNewExpression() &&
 		imported.name === "node-fetch" &&
 		imported.api === "default" &&
 		callArguments.length === 1 &&
@@ -373,7 +375,7 @@ export function bindCalls(files: Map<string, string>, dependencies: Map<string, 
 	// Even an invalid manifest is a boundary. Its imports cannot belong to an ancestor.
 	const failedWorkspaces = new Set<string>()
 	for (const [path, text] of files) {
-		if (!/\.[cm]?[jt]sx?$/.test(path)) {
+		if (!canContainPackageCalls(path)) {
 			continue
 		}
 		const workspaceDirectory = workspaceForFile(files, path)
@@ -397,6 +399,10 @@ export function bindCalls(files: Map<string, string>, dependencies: Map<string, 
 		}
 	}
 	return failedWorkspaces
+}
+
+function canContainPackageCalls(path: string): boolean {
+	return /\.[cm]?[jt]sx?$/.test(path) && !/\.d\.[cm]?ts$/.test(path)
 }
 
 // An undeclared import might resolve to a hoisted package. Keep the call out of the parent's evidence.

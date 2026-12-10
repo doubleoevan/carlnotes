@@ -156,7 +156,8 @@ test("a read that fails for another reason throws an error and finds no pause", 
 })
 
 test("a measure over the size limit or a tree over 1 GB is oversized", () => {
-	expect(toMeasurePauseReason({ inspectableBytes: 41_000_000, treeBytes: 50_000_000 })).toBe("oversized")
+	expect(toMeasurePauseReason({ inspectableBytes: 50_000_000, treeBytes: 60_000_000 })).toBeNull()
+	expect(toMeasurePauseReason({ inspectableBytes: 50_000_001, treeBytes: 60_000_000 })).toBe("oversized")
 	expect(toMeasurePauseReason({ inspectableBytes: 400_000, treeBytes: 1_200_000_000 })).toBe("oversized")
 	expect(toMeasurePauseReason({ inspectableBytes: 36_000_000, treeBytes: 300_000_000 })).toBeNull()
 })
@@ -191,11 +192,11 @@ test("an unavailable pause makes the public Topic private and deletes the reposi
 })
 
 test("an oversized pause stores the measured size and its notice says whether modules are picked", async () => {
-	await pauseInspectionRepository({ topicId: "topic-1", pauseReason: "oversized", inspectableBytes: 41_000_000 })
+	await pauseInspectionRepository({ topicId: "topic-1", pauseReason: "oversized", inspectableBytes: 51_000_000 })
 	expect(noticeSpy.mock.calls[0]?.[0].notice).toEqual({
 		noticeKind: "oversized",
 		hasModulePaths: false,
-		inspectableBytes: 41_000_000,
+		inspectableBytes: 51_000_000,
 	})
 	expect(topicVisibility).toBe("public")
 })

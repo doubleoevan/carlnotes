@@ -1,7 +1,7 @@
 import { parseExpression } from "@babel/parser"
 import type { InspectionPackageChange } from "@carlnotes/contracts/inspectionPackageChanges"
 import type { InspectionFinderOptions } from "./inspectionFinder"
-import type { PackageDependency } from "./packageDependencies"
+import { type PackageDependency, toPackageVersionKey } from "./packageDependencies"
 import { type VerifiedInspectionFinding, verifyInspectionFinding } from "./verifyInspectionFinding"
 
 /** Links each action to its workspace checks and a stable Inspection Finding fingerprint. */
@@ -11,28 +11,28 @@ export function verifyPackageChanges(
 	snapshotFiles: InspectionFinderOptions["snapshotFiles"],
 ): { findings: VerifiedInspectionFinding[]; fixGuidanceByPackageChangeActionId: Record<string, string> } {
 	// Group only dependencies that can supply the same installed release.
-	const dependenciesByPackageRelease = Map.groupBy(dependencies, packageReleaseKey)
+	const dependenciesByPackageVersion = Map.groupBy(dependencies, toPackageVersionKey)
 	// The first action in impact order represents the issue. All actions retain their own verified fix.
-	const findingsByFingerprint = new Map<string, VerifiedInspectionFinding>()
+	const inspectionFindingsByFingerprint = new Map<string, VerifiedInspectionFinding>()
 	const fixGuidanceByPackageChangeActionId: Record<string, string> = {}
 	for (const row of orderedPackageChanges) {
 		// An installed release can be deprecated even when no application code imports it (for example, a linter).
-		const isDeclaration =
+		const isManifestFinding =
 			!row.targetPackageVersion &&
-			row.packageChangeKinds.includes("Deprecations") &&
-			!row.packageChangeKinds.includes("Replacements")
+			(row.packageChangeKinds.includes("Deprecations") ||
+				(!!row.replacementPackageName && !row.packageCallSites.length))
 		const packageCallSite = row.packageCallSites[0]
-		const dependency = dependenciesByPackageRelease
-			.get(packageReleaseKey(row))
+		const dependency = dependenciesByPackageVersion
+			.get(toPackageVersionKey(row))
 			?.find((candidate) =>
-				isDeclaration
+				isManifestFinding
 					? row.declaringWorkspacePaths.includes(candidate.workspace)
 					: packageCallSite && candidate.packageCallSites.includes(packageCallSite),
 			)
 		if (!dependency) {
 			continue
 		}
-		const report = isDeclaration
+		const report = isManifestFinding
 			? toPackageDeclarationReport(row, dependency, snapshotFiles)
 			: toPackageChangeReport(row, dependency)
 		const verifyInspectionFindingResult = verifyInspectionFinding({ inspectionKind: "upgrades", report, snapshotFiles })
@@ -42,16 +42,16 @@ export function verifyPackageChanges(
 		// Two adoptions at the same symbol share status and history, even when the release text changes.
 		const inspectionFinding = verifyInspectionFindingResult.finding
 		const { fingerprint } = inspectionFinding
-		if (!findingsByFingerprint.has(fingerprint)) {
-			findingsByFingerprint.set(fingerprint, inspectionFinding)
+		if (!inspectionFindingsByFingerprint.has(fingerprint)) {
+			inspectionFindingsByFingerprint.set(fingerprint, inspectionFinding)
 		}
 		// A declaration has one review per package in the manifest. Its stored fix is already specific to that review.
 		row.inspectionFindingFingerprint = fingerprint
-		if (isDeclaration) {
+		if (isManifestFinding) {
 			continue
 		}
 		// Keep the workspace checks in the encrypted inspection, outside the public package list.
-		const identity = [
+		const packageChangeIdentity = [
 			fingerprint,
 			row.packageName,
 			row.installedPackageVersion,
@@ -60,14 +60,16 @@ export function verifyPackageChanges(
 			row.packageEvidenceUrl,
 			row.packageCallSites,
 		]
-		row.packageChangeActionId = new Bun.CryptoHasher("sha256").update(JSON.stringify(identity)).digest("hex")
+		row.packageChangeActionId = new Bun.CryptoHasher("sha256")
+			.update(JSON.stringify(packageChangeIdentity))
+			.digest("hex")
 		fixGuidanceByPackageChangeActionId[row.packageChangeActionId] = inspectionFinding.fix
 	}
-	return { findings: [...findingsByFingerprint.values()], fixGuidanceByPackageChangeActionId }
+	return { findings: [...inspectionFindingsByFingerprint.values()], fixGuidanceByPackageChangeActionId }
 }
 
 // A package can also appear under overrides or resolutions. Only direct declarations count.
-function declarationLine(text: string, name: string): number | undefined {
+function findDependencyLine(text: string, declaredPackageName: string): number | undefined {
 	try {
 		const manifest = parseExpression(text)
 		if (manifest.type !== "ObjectExpression") {
@@ -87,7 +89,7 @@ function declarationLine(text: string, name: string): number | undefined {
 				if (
 					entry.type === "ObjectProperty" &&
 					entry.key.type === "StringLiteral" &&
-					entry.key.value === name &&
+					entry.key.value === declaredPackageName &&
 					entry.loc
 				) {
 					lines.push(entry.loc.start.line)
@@ -112,25 +114,28 @@ function toPackageDeclarationReport(
 		return null
 	}
 	// The dependency reader already resolved this direct declaration. Skip ambiguous duplicate keys.
-	const pattern = new RegExp(`"${RegExp.escape(row.packageName)}"\\s*:`, "g")
-	const matches = [...text.matchAll(pattern)]
-	const match = matches[0]
+	const declaredPackageName = dependency.declaredPackageName ?? row.packageName
+	const declarationPattern = new RegExp(`"${RegExp.escape(declaredPackageName)}"\\s*:`, "g")
+	const declarationMatches = [...text.matchAll(declarationPattern)]
+	const declarationMatch = declarationMatches[0]
 	const line =
-		match && matches.length === 1
-			? text.slice(0, match.index).split("\n").length
-			: declarationLine(text, row.packageName)
+		declarationMatch && declarationMatches.length === 1
+			? text.slice(0, declarationMatch.index).split("\n").length
+			: findDependencyLine(text, declaredPackageName)
 	if (!line) {
 		return null
 	}
 	return {
 		filePath,
-		symbolName: row.packageName,
+		symbolName: declaredPackageName,
 		startLine: line,
 		endLine: line,
 		focusLine: line,
 		mechanism: row.packageChangeReason.slice(0, 300),
-		fix: `Check the maintainer’s migration guide for ${row.packageName} ${row.installedPackageVersion}. Identify a supported version that fits the repository’s runtime and peer dependencies. Verify the configuration and checks before proposing a package upgrade. If none is compatible, explain the blocker and leave the dependency unchanged.`,
-		findingType: "reviewPackageChange",
+		fix: row.replacementPackageName
+			? `${row.packageChangeSummary}${row.replacementPackageVersion ? ` ${row.replacementPackageVersion}` : ""}. Check the migration guide and verify the workspace checks.`
+			: `Check the maintainer’s migration guide for ${row.packageName} ${row.installedPackageVersion}. Identify a supported version that fits the repository’s runtime and peer dependencies. Verify the configuration and checks before proposing a package upgrade. If none is compatible, explain the blocker and leave the dependency unchanged.`,
+		findingType: row.replacementPackageName ? "replacePackage" : "reviewPackageChange",
 		subject: "stackHealth",
 		impact: "low",
 		severity: "low",
@@ -155,11 +160,15 @@ function toPackageChangeReport(
 			? row.packageChangeSummary
 			: `Move ${row.packageName} to ${row.targetPackageVersion}\n${row.packageChangeSummary}`
 	const workspaceCheckCommands = dependency.workspaceCheckCommands.join(", ") || "Confirm the repository checks in CI"
+	const workspaceCheckGuidance =
+		(row.replacedReviewFingerprints?.length ?? 0) > 1
+			? "Refresh the lockfile and run the checks in each affected workspace."
+			: `Refresh the lockfile with ${dependency.packageManager}. ${workspaceCheckCommands}.`
 	const fix = [
 		action,
 		row.packageEvidenceUrl,
-		`Refresh the lockfile with ${dependency.packageManager}. ${workspaceCheckCommands}.`,
-		row.packageCallSites.map((s) => `${s.filePath}:${s.line}`).join(", "),
+		workspaceCheckGuidance,
+		row.packageCallSites.map((callSite) => `${callSite.filePath}:${callSite.line}`).join(", "),
 	]
 		.join("\n")
 		.slice(0, 1000)
@@ -177,11 +186,4 @@ function toPackageChangeReport(
 		isOnHotPath: false,
 		fixEffort: row.isPackageMigrationPlanRequired ? "large" : needsReview ? "medium" : "small",
 	}
-}
-
-function packageReleaseKey({
-	packageName,
-	installedPackageVersion,
-}: Pick<PackageDependency, "packageName" | "installedPackageVersion">): string {
-	return JSON.stringify([packageName, installedPackageVersion])
 }

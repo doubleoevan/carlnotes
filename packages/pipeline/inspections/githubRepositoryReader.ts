@@ -3,7 +3,7 @@
 // and the token is sent to api.github.com alone
 import { INSPECTION_TREE_LIMIT_BYTES } from "@carlnotes/contracts/inspections"
 import { readGitHubPublicToken } from "@carlnotes/server/githubPublicSettings"
-import { fetchPublicUrl, readLimitedBody } from "@carlnotes/server/publicFetch"
+import { fetchPublicUrl, readBoundedBody, readLimitedBody } from "@carlnotes/server/publicFetch"
 import {
 	type RepositoryMetadata,
 	type RepositoryName,
@@ -405,8 +405,10 @@ async function readReleasePage(fetchUrl: FetchUrl, path: string, installed: bool
 	await checkGitHubStatus(response, path)
 
 	// replace corrected notes and discard an old validator on an untagged response
-	const releases: GitHubRelease[] = JSON.parse(await readLimitedBody(response, path))
-	const rows = releases.map(toRepositoryRelease)
+	// Asset-heavy release pages can exceed the default even when the notes are short.
+	const releasePageText = await readBoundedBody({ response, label: path, maxBytes: 16_000_000 })
+	const githubReleases: GitHubRelease[] = JSON.parse(releasePageText)
+	const rows = githubReleases.map(toRepositoryRelease)
 	if (!installed) {
 		publicPages.delete(path)
 		const tag = response.headers.get("etag")

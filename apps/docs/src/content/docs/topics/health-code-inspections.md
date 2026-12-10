@@ -120,14 +120,15 @@ You can change the schedule and workspaces under **Edit inspection**. All inspec
 ## Pick workspaces
 
 The workspaces table lists the repo's workspaces, each with its size and a switch. Under it the running total against
-the size limit sits at the right of the estimate, as "12.4 MB of 40.0 MB", or at the right of **Whole repository** if
+the size limit sits at the right of the estimate, as "12.4 MB of 50.0 MB", or at the right of **Whole repository** if
 none is picked. A workspace is a folder that the repo's `package.json` workspaces, `pnpm-workspace.yaml`, `go.work`, or
 `Cargo.toml` workspace members name. **Everything else** holds every file outside them, the files at the
 root among them. A repo with none of those has its top-level folders as its workspaces. The size counts the source
-files Carl reads. Tests, dependencies, build output, and generated files don't count.
+files Carl reads. Code Quality includes tests. Tech Stack includes JavaScript and TypeScript tests and their
+package manifests. Performance skips tests. Dependencies, build output, and generated files don't count.
 
-- A repo at or under 40.0 MB is inspected whole unless you switch on workspaces.
-- A repo over 40.0 MB must pick workspaces. The picked workspaces must fit inside 40.0 MB.
+- A repo at or under 50.0 MB is inspected whole unless you switch on workspaces.
+- A repo over 50.0 MB must pick workspaces. The picked workspaces must fit inside 50.0 MB.
 
 The topic's owner and the members of its team can change the pick later in the workspaces table at the bottom of **Edit
 inspection**, in the action menu of the topic's page or of its podcast episodes. The estimate under the table follows
@@ -331,7 +332,7 @@ Carl pauses a topic's inspections in three cases:
 
 - The repo was archived on GitHub.
 - Carl lost access to the repo. The GitHub App may need access again, or the owner may have deleted the repo.
-- The picked workspaces, or the whole repo if none are picked, grew past 40.0 MB at the latest commit.
+- The picked workspaces, or the whole repo if none are picked, grew past 50.0 MB at the latest commit.
 
 The owner gets one email. While the pause lasts, no scheduled inspection starts and **Inspect** is refused. The topic's
 page says why to the topic's owner and the members of its team. Its podcast episodes, issues, and fix prompts stay as

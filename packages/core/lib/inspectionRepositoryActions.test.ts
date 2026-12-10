@@ -11,7 +11,7 @@ import { toModulePickTotal } from "./newInspection"
 // two modules, one over the limit alone
 const MODULES = [
 	{ path: "apps/web", inspectableBytes: 12_400_000 },
-	{ path: "apps/data", inspectableBytes: 45_000_000 },
+	{ path: "apps/data", inspectableBytes: 55_000_000 },
 ]
 
 describe("inspection repository actions", () => {
@@ -63,7 +63,7 @@ describe("inspection repository actions", () => {
 
 	test("a pick totals its modules, and none picked totals the whole repository if its size is known", () => {
 		expect(toModulePickTotal({ modules: MODULES, modulePaths: ["apps/web"], wholeRepositoryBytes: null })).toEqual({
-			totalText: "12.4 MB of 40.0 MB",
+			totalText: "12.4 MB of 50.0 MB",
 			isOverLimit: false,
 			inspectableBytes: 12_400_000,
 		})

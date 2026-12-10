@@ -380,7 +380,8 @@ test("a child import or a re-export prevents an unverified built-in fetch replac
 
 test("a workspace lock overrides the shared version and shrinkwrap takes precedence within the workspace", () => {
 	// The child lock is rooted at the child, even with another version in the repository root.
-	const npmLock = (version: string): string => JSON.stringify({ packages: { "node_modules/pages": { version } } })
+	const npmLock = (packageVersion: string): string =>
+		JSON.stringify({ packages: { "node_modules/pages": { version: packageVersion } } })
 	const project = new Map([
 		["package.json", JSON.stringify({ engines: { node: ">=22" } })],
 		["package-lock.json", npmLock("1.0.0")],
@@ -406,15 +407,18 @@ test("a library Request object cannot establish native fetch compatibility", () 
 		["usage.js", 'import get,{Request} from "node-fetch"\nget(new Request(url,{agent}))'],
 	])
 	const [found] = readDependencies(project).dependencies
-	expect(found?.packageCallSites).toHaveLength(1)
-	expect(found?.packageCallSites[0]?.simpleFetch).toBeFalsy()
+	expect(found?.packageCallSites.map((site) => site.api)).toEqual(["get", "Request"])
+	expect(found?.packageCallSites.some((site) => site.simpleFetch)).toBe(false)
 })
 
 test("Yarn workspace links never become registry pins", () => {
-	for (const version of ["1.0.0", "0.0.0-use.local"]) {
+	for (const packageVersion of ["1.0.0", "0.0.0-use.local"]) {
 		const project = new Map([
 			["package.json", JSON.stringify({ dependencies: { pages: "1.0.0" } })],
-			["yarn.lock", `"pages@npm:1.0.0":\n  version: ${version}\n  resolution: "pages@workspace:packages/pages"\n`],
+			[
+				"yarn.lock",
+				`"pages@npm:1.0.0":\n  version: ${packageVersion}\n  resolution: "pages@workspace:packages/pages"\n`,
+			],
 		])
 		expect(readDependencies(project).dependencies).toEqual([])
 	}

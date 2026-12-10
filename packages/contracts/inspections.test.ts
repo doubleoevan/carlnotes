@@ -50,8 +50,8 @@ test("a start reserves 53,500 cents and needs its estimate, never less than 3,00
 })
 
 test("a measured size reads in megabytes against the limit", () => {
-	expect(toInspectionSizeText(12_400_000)).toBe("12.4 MB of 40.0 MB")
-	expect(toInspectionSizeText(40_000_000)).toBe("40.0 MB of 40.0 MB")
+	expect(toInspectionSizeText(12_400_000)).toBe("12.4 MB of 50.0 MB")
+	expect(toInspectionSizeText(50_000_000)).toBe("50.0 MB of 50.0 MB")
 })
 
 test("the shown lines are 15 around the focus line inside the range", () => {

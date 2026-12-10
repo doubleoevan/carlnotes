@@ -17,7 +17,7 @@ import {
 	withToggledModule,
 } from "./newInspection"
 
-// a fictional repository's modules, its workspaces and everything else last, 52.0 MB in all, over the 40.0 MB limit
+// a fictional repository's modules, its workspaces and everything else last, 52.0 MB in all, over the 50.0 MB limit
 const STORY_MODULES: RepositoryModule[] = [
 	{ path: "apps/storefront", inspectableBytes: 20_700_000 },
 	{ path: "apps/checkout-api", inspectableBytes: 12_400_000 },

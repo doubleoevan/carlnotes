@@ -1,3 +1,4 @@
+import type { InspectionPackageChange } from "@carlnotes/contracts/inspectionPackageChanges"
 import type { InspectionIssueType, InspectionPackageChangePage } from "@carlnotes/contracts/inspections"
 import { type InspectionFindingStatus, toInspectionFilterCounts } from "@carlnotes/contracts/inspections"
 import { db } from "@carlnotes/db"
@@ -7,6 +8,7 @@ import { and, desc, eq, inArray, isNotNull, or } from "drizzle-orm"
 type PublishedPackageChangePage = Required<Omit<InspectionPackageChangePage, "packageInspectionSnapshot">> &
 	Pick<InspectionPackageChangePage, "packageInspectionSnapshot">
 type PublishedPackageChangeData = {
+	replacedReviewFingerprints?: Set<string>
 	page: PublishedPackageChangePage
 	fixGuidanceByPackageChangeActionId: Record<string, string>
 	commitSubject: string | null
@@ -92,8 +94,11 @@ export async function readPublishedPackageChangeData(
 			.filter((row) => includeClosedFindings || row.status === "open" || row.status === "reopened")
 			.map((row) => [row.fingerprint, row.id]),
 	)
+	// Keep prior reviews in history without listing them alongside their verified replacement.
+	const replacedReviewFingerprints = getReplacedReviewFingerprints(publishedRows, findingIdsByFingerprint)
 	// Private fix text and the commit subject never enter the public list.
 	return {
+		replacedReviewFingerprints,
 		fixGuidanceByPackageChangeActionId:
 			latestInspection.inspectionPackageChanges.fixGuidanceByPackageChangeActionId ?? {},
 		commitSubject: latestInspection.commitSubject,
@@ -103,14 +108,38 @@ export async function readPublishedPackageChangeData(
 				commitSha: latestInspection.commitSha,
 			},
 			isPackageCoverageIncomplete: latestInspection.inspectionPackageChanges.incomplete,
-			inspectionPackageChanges: publishedRows.map(({ inspectionFindingFingerprint, ...row }) => ({
-				...row,
-				inspectionFindingId: inspectionFindingFingerprint
-					? findingIdsByFingerprint.get(inspectionFindingFingerprint)
-					: undefined,
-			})),
+			inspectionPackageChanges: publishedRows.map(
+				({ inspectionFindingFingerprint, replacedReviewFingerprints: _, ...row }) => ({
+					...row,
+					inspectionFindingId: inspectionFindingFingerprint
+						? findingIdsByFingerprint.get(inspectionFindingFingerprint)
+						: undefined,
+				}),
+			),
 		},
 	}
+}
+
+/** A failed or unverified replacement cannot hide an earlier manifest review. */
+export function getReplacedReviewFingerprints(
+	packageChanges: InspectionPackageChange[],
+	findingIdsByFingerprint: Map<string, string>,
+): Set<string> {
+	const replacedReviewFingerprints = new Set<string>()
+	for (const packageChange of packageChanges) {
+		if (
+			!packageChange.inspectionFindingFingerprint ||
+			!findingIdsByFingerprint.has(packageChange.inspectionFindingFingerprint)
+		) {
+			continue
+		}
+		for (const reviewFingerprint of packageChange.replacedReviewFingerprints ?? []) {
+			if (!findingIdsByFingerprint.has(reviewFingerprint)) {
+				replacedReviewFingerprints.add(reviewFingerprint)
+			}
+		}
+	}
+	return replacedReviewFingerprints
 }
 
 /** Page the Issues list by change, even when several changes share the same code and status. */

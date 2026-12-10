@@ -356,9 +356,13 @@ async function readPackageIssues({
 	scopeFilter: SQL | undefined
 	issueTypes?: InspectionIssueType[]
 }): Promise<InspectionFindingsResponse> {
-	const [ordered, { page }, context] = await Promise.all([
+	const [storedInspectionFindings, { page, replacedReviewFingerprints }, context] = await Promise.all([
 		db
-			.select({ id: inspectionFindings.id, status: inspectionFindings.status })
+			.select({
+				id: inspectionFindings.id,
+				status: inspectionFindings.status,
+				fingerprint: inspectionFindings.fingerprint,
+			})
 			.from(inspectionFindings)
 			.where(scopeFilter)
 			.orderBy(
@@ -368,9 +372,16 @@ async function readPackageIssues({
 		readFindingContext(topicId),
 	])
 
+	// Preserve closed history while showing one migration for all active versions.
+	const visibleInspectionFindings = storedInspectionFindings.filter(
+		({ status, fingerprint }) =>
+			(status !== "open" && status !== "reopened") || !replacedReviewFingerprints?.has(fingerprint),
+	)
 	// Closed findings retain their evidence but cannot request Fix Prompts.
 	const { ids, inspectionPackageChanges, findingCount } = toPackageIssuePage(
-		ordered.filter(({ status }) => !statuses?.length || statuses.includes(status)).map(({ id }) => id),
+		visibleInspectionFindings
+			.filter(({ status }) => !statuses?.length || statuses.includes(status))
+			.map(({ id }) => id),
 		page.inspectionPackageChanges,
 		includeUnlinkedPackageChanges && (!statuses?.length || statuses.includes("open")),
 		(pageNumber - 1) * pageSize,
@@ -389,7 +400,7 @@ async function readPackageIssues({
 	return {
 		...page,
 		filterCounts: toPackageFilterCounts(
-			ordered,
+			visibleInspectionFindings,
 			page.inspectionPackageChanges,
 			includeUnlinkedPackageChanges,
 			statuses,

@@ -24,7 +24,7 @@ function toNoticeProps(notice: InspectionNotice): InspectionNoticeEmailProps {
 const NOTICES: InspectionNotice[] = [
 	{ noticeKind: "archived" },
 	{ noticeKind: "unavailable" },
-	{ noticeKind: "oversized", hasModulePaths: true, inspectableBytes: 41_200_000 },
+	{ noticeKind: "oversized", hasModulePaths: true, inspectableBytes: 51_200_000 },
 	{ noticeKind: "oversized", hasModulePaths: false, inspectableBytes: 52_000_000 },
 	{ noticeKind: "budgetSkipped" },
 ]
@@ -96,13 +96,13 @@ test("an oversized notice gives the size and asks for workspaces that fit", asyn
 	// picked modules over the limit
 	const pickedModulesText = await renderInspectionNoticeEmailText(toNoticeProps(NOTICES[2] as InspectionNotice))
 	expect(pickedModulesText).toContain(
-		"The workspaces picked in acme/shop are now 41.2 MB, over the 40.0 MB size limit.",
+		"The workspaces picked in acme/shop are now 51.2 MB, over the 50.0 MB size limit.",
 	)
 	expect(pickedModulesText).toContain("pick workspaces that fit")
 
 	// the whole repository over the limit
 	const wholeRepositoryText = await renderInspectionNoticeEmailText(toNoticeProps(NOTICES[3] as InspectionNotice))
-	expect(wholeRepositoryText).toContain("acme/shop is now 52.0 MB, over the 40.0 MB size limit.")
+	expect(wholeRepositoryText).toContain("acme/shop is now 52.0 MB, over the 50.0 MB size limit.")
 })
 
 test("a budget notice says the scheduled Health Code Inspection was skipped", async () => {

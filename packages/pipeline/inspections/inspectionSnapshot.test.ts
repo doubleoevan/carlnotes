@@ -39,6 +39,10 @@ const TREE_FILES = {
 	"packages/orders/dist/orders.js": "export function listOrders(){}\n",
 	"packages/billing/package.json": '{ "name": "billing" }',
 	"packages/billing/src/invoices.ts": "export function listInvoices() {}\n",
+	"packages/test/package.json": '{"name":"test"}',
+	"packages/test/scripts/package.json": '{"name":"scripts"}',
+	"packages/test/src/trace.ts": "export const trace = 1",
+	"packages/orders/src/__tests__/trace.test.ts": "export const testTrace = 1",
 	"packages/billing/logo.png": "\x89PNG\r\n",
 }
 
@@ -102,6 +106,23 @@ test("a snapshot holds the inspectable files that the tree measured, with their 
 test("a snapshot of picked module paths holds those modules' files alone", async () => {
 	const files = await readInspectionSnapshot(await toSnapshotOptions(["packages/orders"]))
 	expect([...files.keys()].toSorted()).toEqual(["packages/orders/package.json", "packages/orders/src/orders.ts"])
+})
+
+test("Tech Stack includes test manifests and calls even after a Performance snapshot of the same commit", async () => {
+	// Read the same public repository under both sets of file rules.
+	const snapshotOptions = await toSnapshotOptions(null)
+	const performanceSnapshot = await readInspectionSnapshot(snapshotOptions)
+	const techStackSnapshot = await readInspectionSnapshot({ ...snapshotOptions, inspectionKind: "upgrades" })
+	for (const path of [
+		"packages/test/package.json",
+		"packages/test/scripts/package.json",
+		"packages/test/src/trace.ts",
+		"packages/orders/src/__tests__/trace.test.ts",
+	]) {
+		expect(performanceSnapshot.has(path)).toBe(false)
+		expect(techStackSnapshot.has(path)).toBe(true)
+	}
+	expect(techStackSnapshot.has("packages/orders/dist/orders.js")).toBe(false)
 })
 
 test("a changed version of the inspectable file rules gives a new key", () => {
