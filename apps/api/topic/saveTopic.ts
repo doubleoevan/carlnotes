@@ -2,6 +2,7 @@
 
 import type { TopicDraft, UpdateTopicPayload } from "@carlnotes/contracts/topicPayloads"
 import { type DbTransaction, db } from "@carlnotes/db"
+import { resolveScheduledInspectionFrequency } from "@carlnotes/db/authorization"
 import { assertPersonalSourcesConverted, lockPersonalSourcesTopic } from "@carlnotes/db/personalSourcesLocks"
 import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
 import { invites } from "@carlnotes/db/schema/invites"
@@ -371,8 +372,8 @@ export async function updateTopic(
 			})
 			.where(eq(topics.id, topicId))
 
-		// an inspection Topic's week of the month, which its Inspection Repository keeps
-		await writeScheduledWeekOfMonth(transaction, topic, payload)
+		// keep the inspection schedule separate from the scan frequency
+		await writeInspectionSchedule(transaction, topic, payload)
 
 		// save a prompt version when the prompt changed
 		await savePromptVersion(transaction, { topicId, prompt, userId, origin: "editor", previousPrompt: topic.prompt })
@@ -463,20 +464,28 @@ export async function updateTopic(
 	return { status: "saved" }
 }
 
-// write an inspection Topic's week of the month to its Inspection Repository, where a Topic that runs Scans has none
-async function writeScheduledWeekOfMonth(
+// older clients can update the week without resetting the saved frequency
+async function writeInspectionSchedule(
 	transaction: DbTransaction,
 	topic: typeof topics.$inferSelect,
 	payload: UpdateTopicPayload,
 ): Promise<void> {
-	if (!(topic.inspectionKind && payload.scheduledWeekOfMonth)) {
+	if (!topic.inspectionKind || (!payload.scheduledFrequency && !payload.scheduledWeekOfMonth)) {
 		return
 	}
 
-	// the week on the Inspection Repository's row
+	// omitted fields keep their stored values
+	const scheduledFrequency = payload.scheduledFrequency
+		? await resolveScheduledInspectionFrequency(
+				topic.ownerId,
+				topic.inspectionKind,
+				payload.scheduledFrequency,
+				transaction,
+			)
+		: undefined
 	await transaction
 		.update(inspectionRepositories)
-		.set({ scheduledWeekOfMonth: payload.scheduledWeekOfMonth })
+		.set({ scheduledFrequency, scheduledWeekOfMonth: payload.scheduledWeekOfMonth })
 		.where(eq(inspectionRepositories.topicId, topic.id))
 }
 

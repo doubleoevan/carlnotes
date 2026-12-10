@@ -93,12 +93,12 @@ describe("toPlanCardLines", () => {
 		for (const plan of ["enterpriseGrowth", "enterpriseScale"] as const) {
 			const lines = toPlanCardLines({ plan, isYearly: false })
 			expect(lines.slice(3, 7).map(({ label }) => label)).toEqual([
-				"Weekly performance inspections",
+				"Monthly or weekly performance inspections",
 				plan === "enterpriseGrowth"
 					? "Weekly security inspections (soon)"
 					: "On every push to the default branch · security inspections (soon)",
-				"Weekly tech stack inspections",
-				"Weekly code quality inspections",
+				"Monthly or weekly tech stack inspections",
+				"Monthly or weekly code quality inspections",
 			])
 		}
 	})
@@ -111,7 +111,7 @@ describe("toPlanCardLines", () => {
 				{ label: "1 repo, public or private" },
 				{ label: "Monthly performance inspections" },
 				{ label: "Monthly security inspections (soon)" },
-				{ label: "Weekly tech stack inspections" },
+				{ label: "Monthly or weekly tech stack inspections" },
 				{ label: "Monthly code quality inspections" },
 				{ label: "Carl learns your codebase over time" },
 				{ label: "Use your own Anthropic, OpenAI, Bedrock or Vertex key" },

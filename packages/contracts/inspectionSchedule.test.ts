@@ -206,6 +206,47 @@ test("the reserve lowers the manual Inspections cutoff and no other", () => {
 	expect(toShare(premiumCutoffs, "manualInspections")).toBeUndefined()
 })
 
+test("monthly schedules use the selected weekday once per month on every inspection plan", () => {
+	// on a plan that allows weekly, monthly must still wait for the last Monday
+	for (const plan of ["enterprise", "enterpriseGrowth", "enterpriseScale"] as const) {
+		for (const inspectionKind of ["upgrades", "quality", "performance"] as const) {
+			const schedule = { ...SCHEDULE, scheduledFrequency: "monthly", scheduledWeekOfMonth: "last" } as const
+			const now = new Date("2026-12-01")
+			const creation = toHistoryRow("creation", "succeeded", "2026-11-30T12:00:00Z")
+			const options = { plan, inspectionKind, schedule, now, inspectionHistory: [creation] }
+			expect(toNextScheduledInspectionAt(options)).toEqual(new Date("2026-12-28T09:00:00Z"))
+			expect(toScheduledInspectionCount(options)).toBe(1)
+
+			// a scheduled success takes the month out of the reserve even if the schedule changes
+			const success = toHistoryRow("scheduled", "succeeded", "2026-12-07T09:00:00Z")
+			const completed = { ...options, inspectionHistory: [success, creation], now: new Date("2026-12-08") }
+			expect(toScheduledInspectionCount(completed)).toBe(0)
+			expect(toNextScheduledInspectionAt(completed)).toEqual(new Date("2027-01-25T09:00:00Z"))
+		}
+	}
+})
+
+test("weekly eligibility follows the owner’s current plan even after a downgrade", () => {
+	// December has four Mondays. Enterprise includes weekly Tech Stack, Growth and Scale include all three
+	for (const plan of ["enterprise", "enterpriseGrowth", "enterpriseScale"] as const) {
+		for (const inspectionKind of ["upgrades", "quality", "performance"] as const) {
+			const options = {
+				plan,
+				inspectionKind,
+				now: new Date("2026-12-01"),
+				inspectionHistory: [toHistoryRow("creation", "succeeded", "2026-11-30T12:00:00Z")],
+			}
+			const count = plan === "enterprise" && inspectionKind !== "upgrades" ? 1 : 4
+			expect(toScheduledInspectionCount({ ...options, schedule: { ...SCHEDULE, scheduledFrequency: "weekly" } })).toBe(
+				count,
+			)
+			expect(toScheduledInspectionCount({ ...options, schedule: { ...SCHEDULE, scheduledFrequency: null } })).toBe(
+				count,
+			)
+		}
+	}
+})
+
 test("Growth and Scale keep the UTC weekday and one retry across a month boundary", () => {
 	for (const plan of ["enterpriseGrowth", "enterpriseScale"] as const) {
 		const options = {

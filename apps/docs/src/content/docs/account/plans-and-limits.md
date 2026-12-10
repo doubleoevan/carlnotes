@@ -34,7 +34,7 @@ a day.
 | Coffee Break Recap regenerations a month | 2 | 10 | 20 | 20 | 20 | 20 |
 
 
-All three Enterprise plans include Premium and [Health Code Inspections](/docs/topics/health-code-inspections/). Choose one public or private GitHub repository on Enterprise, up to three on Growth or up to ten on Scale. Performance and Code Quality inspections run monthly on Enterprise and weekly on Growth and Scale. Tech Stack inspections check for new releases weekly on all three plans.
+All three Enterprise plans include Premium and [Health Code Inspections](/docs/topics/health-code-inspections/). Choose one public or private GitHub repository on Enterprise, up to three on Growth or up to ten on Scale. New inspections default to monthly. All three plans offer weekly Tech Stack inspections. Growth and Scale also offer weekly Performance and Code Quality inspections.
 
 Buy Enterprise on the web. The mobile app shows the prices. With your own key, you pay your model provider directly for inspection model calls. CarlNotes still bills the subscription.
 
@@ -96,10 +96,10 @@ and brews pause last:
 
 | | Free | Plus | Premium | Enterprise | Enterprise Growth | Enterprise Scale |
 | --- | --- | --- | --- | --- | --- | --- |
-| Performance | — | — | — | monthly | weekly | weekly |
+| Performance | — | — | — | monthly | monthly or weekly | monthly or weekly |
 | Security | — | — | — | monthly (soon) | weekly (soon) | on every push to the default branch (soon) |
-| Tech Stack | — | — | — | weekly | weekly | weekly |
-| Code Quality | — | — | — | monthly | weekly | weekly |
+| Tech Stack | — | — | — | monthly or weekly | monthly or weekly | monthly or weekly |
+| Code Quality | — | — | — | monthly | monthly or weekly | monthly or weekly |
 | Speaking with Carl and Vienna pauses. You can still text with Carl | 15% | 40% | 50% | 50% | 50% | 50% |
 | New podcast episodes go short and replace the last short one | Always short | 60% | 70% | 70% | 70% | 70% |
 | New podcast episodes pause | 20% | 75% | 85% | 85% | 85% | 85% |

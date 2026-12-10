@@ -1,22 +1,20 @@
 import type { DayOfWeek, WeekOfMonth } from "@carlnotes/contracts/enums"
-import type { InspectionFrequency } from "@carlnotes/contracts/plans"
 import {
 	INSPECTION_DAY_OPTIONS,
 	INSPECTION_SCHEDULE_COPY,
 	INSPECTION_WEEK_OPTIONS,
-	inspectionFrequencyOptions,
+	type InspectionScheduleFieldProps,
+	toInspectionFrequencyOptions,
 } from "@carlnotes/core/lib/inspectionScheduleField"
 import { View } from "react-native"
 import { ChoiceSelect } from "@/components/common/ChoiceSelect"
 import { Text } from "@/components/primitives/text"
 import { ScheduleRow } from "@/components/topic/EditTopicFields"
 
-/**
- * An inspection Topic's schedule, as the web's: the frequency, set by the owner’s plan,
- * the week of the month, the weekday, and the time on the device's time picker.
- */
+/** Shows a monthly schedule and the weekly option when the owner’s plan allows it. */
 export function InspectionScheduleField({
 	frequency = "monthly",
+	onFrequencyChange,
 	scheduledTime,
 	scheduledDayOfWeek,
 	scheduledWeekOfMonth,
@@ -24,16 +22,7 @@ export function InspectionScheduleField({
 	onScheduledTimeChange,
 	onScheduledDayOfWeekChange,
 	onScheduledWeekOfMonthChange,
-}: {
-	frequency?: InspectionFrequency
-	scheduledTime: string
-	scheduledDayOfWeek: DayOfWeek
-	scheduledWeekOfMonth: WeekOfMonth
-	isDisabled?: boolean
-	onScheduledTimeChange: (scheduledTime: string) => void
-	onScheduledDayOfWeekChange: (scheduledDayOfWeek: DayOfWeek) => void
-	onScheduledWeekOfMonthChange: (scheduledWeekOfMonth: WeekOfMonth) => void
-}) {
+}: InspectionScheduleFieldProps) {
 	return (
 		<View className="gap-2">
 			<Text className="text-sm font-medium">{INSPECTION_SCHEDULE_COPY.frequencyLabel}</Text>
@@ -48,9 +37,13 @@ export function InspectionScheduleField({
 						<ChoiceSelect
 							label={INSPECTION_SCHEDULE_COPY.frequencyLabel}
 							value={frequency}
-							options={inspectionFrequencyOptions(frequency)}
+							options={toInspectionFrequencyOptions(frequency, !!onFrequencyChange)}
 							isDisabled={isDisabled}
-							onChange={() => {}}
+							onChange={(value) => {
+								if (value === "weekly" || value === "monthly") {
+									onFrequencyChange?.(value)
+								}
+							}}
 						/>
 						{frequency === "monthly" && (
 							<ChoiceSelect

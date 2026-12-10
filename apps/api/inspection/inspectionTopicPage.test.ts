@@ -44,8 +44,10 @@ const INSPECTION_LOG_ROWS = [
 // owner-1 leads the owning team on Enterprise and member-1 is a member of it. shared-1 is on a team the Topic is only
 // shared into and subscriber-1 on no team, both on the free plan. the Inspection Repository is paused, and its last
 // Inspection failed at its pinned commit
+let savedFrequency: "monthly" | "weekly" | null
 let isRetiredPublicRun = false
 beforeEach(() => {
+	savedFrequency = null
 	isRetiredPublicRun = false
 	sentQueryTexts = []
 	stubConnectionPool(({ text, values }) => {
@@ -105,6 +107,7 @@ function toInspectionRows(text: string): unknown[][] | null {
 				null,
 				"public",
 				isRetiredPublicRun,
+				savedFrequency,
 			],
 		]
 	}
@@ -125,6 +128,16 @@ function toInspectionRows(text: string): unknown[][] | null {
 afterEach(() => {
 	restoreConnectionPool()
 	mock.restore()
+})
+
+test("a saved monthly schedule shows weekly as an option only to editors", async () => {
+	// changing the frequency does not reveal the owner's plan to visitors
+	savedFrequency = "monthly"
+	const owner = await loadInspectionTopicPageFields("owner-1", INSPECTION_TOPIC)
+	const visitor = await loadInspectionTopicPageFields(null, INSPECTION_TOPIC)
+	expect(owner.inspectionRepository).toMatchObject({ frequency: "monthly", canScheduleWeekly: true })
+	expect(visitor.inspectionRepository?.frequency).toBe("monthly")
+	expect(visitor.inspectionRepository?.canScheduleWeekly).toBeUndefined()
 })
 
 test("the visitors' shared copy holds the repository line and the Audit log with no reason and no permission", async () => {

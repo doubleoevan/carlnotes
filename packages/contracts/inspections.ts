@@ -31,7 +31,15 @@ export {
 } from "./inspectionKinds"
 
 import { z } from "zod"
-import { daysOfWeek, inspectionKinds, ratings, type Visibility, visibilities, weeksOfMonth } from "./enums"
+import {
+	daysOfWeek,
+	inspectionKinds,
+	ratings,
+	scheduledInspectionFrequencies,
+	type Visibility,
+	visibilities,
+	weeksOfMonth,
+} from "./enums"
 import { scheduledTimePayload } from "./time"
 import { displayEnum } from "./tolerantReads"
 
@@ -223,6 +231,7 @@ export const inspectionRepositoryLine = z.object({
 	isPrivateRepository: z.boolean().optional(),
 	...inspectionReadFields,
 	frequency: z.enum(["weekly", "monthly", "push"]).optional(),
+	canScheduleWeekly: z.boolean().optional(),
 	githubOwner: z.string(),
 	githubName: z.string(),
 	commitSha: z.string().nullable(),
@@ -436,6 +445,7 @@ export const inspectionPreviewResponse = z.object({
 	isPrivateRepository: z.boolean().optional(),
 	commitSha: z.string().optional(),
 	frequency: z.enum(["weekly", "monthly", "push"]).optional(),
+	canScheduleWeekly: z.boolean().optional(),
 	githubOwner: z.string(),
 	githubName: z.string(),
 	// the new Topic's default title, the repository's name as capitalized words and the kind's name, as "Bean Market
@@ -461,6 +471,7 @@ export const inspectionCreatePayload = z.strictObject({
 	visibility: z.enum(visibilities).optional(),
 	scheduledTime: scheduledTimePayload.optional(),
 	scheduledDayOfWeek: z.enum(daysOfWeek).optional(),
+	scheduledFrequency: z.enum(scheduledInspectionFrequencies).optional(),
 	scheduledWeekOfMonth: z.enum(weeksOfMonth).optional(),
 	teamId: z.string().min(1).optional(),
 })

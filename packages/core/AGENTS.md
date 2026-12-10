@@ -516,7 +516,7 @@ one, and estimates the pick as the default for its size scaled by the latest suc
 default for the size each read. `components/InspectionStartButton` is the Inspect button at the page's top right, which
 shows the available incremental and full inspection estimates for the same commit. The reader confirms one before
 starting. While it runs, the button shows "Carl is Inspecting…" with the stop control.
-`lib/inspectionScheduleField.ts` holds the schedule field's copy, its frequencies with Daily and Weekly as "(soon)", its
+`lib/inspectionScheduleField.ts` holds the schedule field's copy, the Monthly default and the Weekly option on eligible plans, its
 First, Second, Third, and Last weeks and its weekdays, and `toInspectionScheduleLabel`, the Clipboard's "Monthly on the
 first Monday at 9:00 AM UTC". `lib/inspectionTopicPage.ts`'s `toTopicEditFormCalls` gives an inspection Topic's action
 menu Edit inspection with the pencil icon in place of Edit topic, and `toEditTopicTitle` titles the form "Edit your

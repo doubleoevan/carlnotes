@@ -1604,6 +1604,13 @@
       "when": 1796858490076,
       "tag": "0228_retire_free_inspections",
       "breakpoints": true
+    },
+    {
+      "idx": 229,
+      "version": "7",
+      "when": 1796910738879,
+      "tag": "0229_inspection_schedule",
+      "breakpoints": true
     }
   ]
 }

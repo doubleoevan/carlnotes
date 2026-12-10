@@ -4,7 +4,7 @@ import {
 	sendInspectionPreview,
 } from "@carlnotes/client/inspectionClient"
 import { sendUserInvite } from "@carlnotes/client/topicClient"
-import type { DayOfWeek, Visibility, WeekOfMonth } from "@carlnotes/contracts/enums"
+import type { Visibility } from "@carlnotes/contracts/enums"
 import type {
 	InspectionCreatePayload,
 	InspectionCreateRefusalResponse,
@@ -12,10 +12,10 @@ import type {
 	InspectionPreviewPayload,
 	InspectionPreviewResponse,
 } from "@carlnotes/contracts/inspections"
-import type { InspectionFrequency } from "@carlnotes/contracts/plans"
 import type { TopicDraftTeam } from "@carlnotes/contracts/topicPayloads"
 import { type ComponentType, type ReactNode, useRef, useState } from "react"
 import { type TopicTeamField, useTopicTeamChoice } from "../hooks/useTopicTeamChoice"
+import type { InspectionScheduleFieldProps } from "../lib/inspectionScheduleField"
 import {
 	canCreateInspection,
 	DEFAULT_NEW_INSPECTION_SETTINGS,
@@ -98,17 +98,7 @@ export type NewInspectionDialogElements = {
 		isDisabled: boolean
 		onToggle: () => void
 	}>
-	// The owner's plan sets the frequency. Monthly schedules also choose a week.
-	ScheduleField: ComponentType<{
-		frequency?: InspectionFrequency
-		scheduledTime: string
-		scheduledDayOfWeek: DayOfWeek
-		scheduledWeekOfMonth: WeekOfMonth
-		isDisabled: boolean
-		onScheduledTimeChange: (scheduledTime: string) => void
-		onScheduledDayOfWeekChange: (scheduledDayOfWeek: DayOfWeek) => void
-		onScheduledWeekOfMonthChange: (scheduledWeekOfMonth: WeekOfMonth) => void
-	}>
+	ScheduleField: ComponentType<InspectionScheduleFieldProps>
 	VisibilityField: ComponentType<{
 		visibility: Visibility
 		isInspection: true
@@ -272,6 +262,7 @@ export function NewInspectionDialog({
 					}
 					// Refresh in place once the owner has requested a preview. The latest response wins.
 					const selected = withInspectionKind(state, value)
+					setSettings((current) => ({ ...current, scheduledFrequency: undefined }))
 					setState(selected)
 					if (state.inspectionPreview || state.refusal || pendingAction === "previewInspection") {
 						void previewInspection(selected)
@@ -316,6 +307,7 @@ export function NewInspectionDialog({
 			{/* the new Topic's fields, once a preview came back */}
 			{state.inspectionPreview && (
 				<NewInspectionTopicFields
+					canScheduleWeekly={state.inspectionPreview.canScheduleWeekly}
 					frequency={state.inspectionPreview.frequency}
 					isPrivateRepository={state.isPrivateRepository}
 					topicName={topicName}

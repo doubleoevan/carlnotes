@@ -80,6 +80,7 @@ export async function loadInspectionTopicPageFields(
 		inspectionKind: topic.inspectionKind,
 		inspectionRepository: inspectionRepository && {
 			...inspectionRepository,
+			canScheduleWeekly: canEdit ? inspectionRepository.canScheduleWeekly : undefined,
 			isPrivateRepository: canEdit ? inspectionRepository.isPrivateRepository : undefined,
 			isVisibilityLocked: canEdit ? inspectionRepository.isVisibilityLocked : undefined,
 			isProviderPaused: userId === topic.ownerId ? inspectionRepository.isProviderPaused : undefined,
@@ -148,6 +149,7 @@ async function loadInspectionRepositoryLine(topicId: string): Promise<Inspection
 				grant: inspectionRepositories.githubGrantId,
 				repositoryVisibility: inspectionRepositories.repositoryVisibility,
 				legacyPublicInspection: inspectionRepositories.legacyPublicInspection,
+				scheduledFrequency: inspectionRepositories.scheduledFrequency,
 			})
 			.from(inspectionRepositories)
 			.innerJoin(users, eq(users.id, inspectionRepositories.ownerId))
@@ -172,15 +174,17 @@ async function loadInspectionRepositoryLine(topicId: string): Promise<Inspection
 		return null
 	}
 
-	// Project only the frequency. The owner's plan and installation stay private.
-	const { plan, kind, grant, repositoryVisibility, legacyPublicInspection, ...line } = inspectionRepository
+	// the owner's plan and installation stay private
+	const { plan, kind, grant, repositoryVisibility, legacyPublicInspection, scheduledFrequency, ...line } =
+		inspectionRepository
 	return {
 		...line,
 		// Retired public runs were paused with the old unavailable marker. Their repositories may still be public.
 		pauseReason: legacyPublicInspection && line.pauseReason === "unavailable" ? "unknown" : line.pauseReason,
 		isPrivateRepository: repositoryVisibility !== "public",
 		isVisibilityLocked: line.pauseReason === "unavailable",
-		frequency: inspectionOwnerFrequency(plan, kind, !!grant),
+		frequency: inspectionOwnerFrequency(plan, kind, !!grant, scheduledFrequency),
+		canScheduleWeekly: inspectionOwnerFrequency(plan, kind, !!grant) === "weekly",
 		readMode: lastInspection?.readMode,
 		baseCommitSha: lastInspection?.baseCommitSha,
 		readReasons: lastInspection?.readReasons,

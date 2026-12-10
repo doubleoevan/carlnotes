@@ -173,7 +173,8 @@ export const INSPECTION_KINDS: Record<InspectionKind, InspectionKindConstants> =
 		compactionTriggerTokens: 300000,
 		architectureAndRecheckCentLimit: 1500,
 		defaultEstimateFixedCents: 900,
-		defaultEstimateCentsPerMegabyte: 1200,
+		// dependency resolution and call-site searches run locally. the model ranks a bounded shortlist
+		defaultEstimateCentsPerMegabyte: 0,
 		architectureMinutes: { min: 0.25, max: 1 },
 		fixPromptCases: { default: { shape: "adoptPackageFeature" } },
 	},

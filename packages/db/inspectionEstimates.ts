@@ -10,7 +10,7 @@ import {
 } from "@carlnotes/contracts/inspectionSchedule"
 import { INSPECTION_RECORDING_RESERVATION_CENTS, type SucceededInspectionCost } from "@carlnotes/contracts/inspections"
 import { PLANS } from "@carlnotes/contracts/plans"
-import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm"
+import { and, desc, eq, inArray, isNotNull, or, sql } from "drizzle-orm"
 import { type DbHandle, db } from "./index"
 import { billingSubscriptions } from "./schema/billing"
 import { inspectionRepositories, inspections } from "./schema/inspections"
@@ -68,6 +68,7 @@ export async function loadScheduledInspectionCentsLeft(userId: string, now: Date
 			id: inspectionRepositories.githubRepositoryId,
 			priority: inspectionRepositories.repositoryPriority,
 			payer: billingSubscriptions.inspectionPayer,
+			scheduledFrequency: inspectionRepositories.scheduledFrequency,
 			githubGrantId: inspectionRepositories.githubGrantId,
 		})
 		.from(inspectionRepositories)
@@ -186,7 +187,8 @@ export async function loadSucceededInspectionCosts(
 			and(
 				eq(inspections.topicId, topicId),
 				eq(inspections.status, "succeeded"),
-				eq(inspections.readMode, mode),
+				// Tech Stack checks the same dependency set on full and incremental reads
+				or(eq(inspections.readMode, mode), eq(inspections.inspectionKind, "upgrades")),
 				isNotNull(inspections.inspectableBytes),
 			),
 		)

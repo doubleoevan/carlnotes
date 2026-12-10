@@ -3,6 +3,7 @@
 import {
 	type DayOfWeek,
 	type Frequency,
+	type ScheduledInspectionFrequency,
 	toKnownDayOfWeek,
 	toKnownFrequency,
 	toKnownWeekOfMonth,
@@ -33,7 +34,9 @@ export type TopicFields<Attachment> = {
 	setScheduledTime: (scheduledTime: string) => void
 	scheduledDayOfWeek: DayOfWeek
 	setScheduledDayOfWeek: (scheduledDayOfWeek: DayOfWeek) => void
-	// an inspection Topic's week of the month
+	// the inspection frequency and week of the month
+	scheduledFrequency?: ScheduledInspectionFrequency
+	setScheduledFrequency?: (frequency: ScheduledInspectionFrequency) => void
 	scheduledWeekOfMonth: WeekOfMonth
 	setScheduledWeekOfMonth: (scheduledWeekOfMonth: WeekOfMonth) => void
 	// who may see the topic and how many findings a scan keeps
@@ -86,6 +89,8 @@ export function useTopicFields<Attachment>(
 	const [scheduledDayOfWeek, setScheduledDayOfWeek] = useState<DayOfWeek>(
 		toKnownDayOfWeek(topic?.scheduledDayOfWeek ?? "monday"),
 	)
+	// save the inspection frequency only when the editor changes it
+	const [scheduledFrequency, setScheduledFrequency] = useState<ScheduledInspectionFrequency>()
 	const [scheduledWeekOfMonth, setScheduledWeekOfMonth] = useState<WeekOfMonth>(
 		toKnownWeekOfMonth(topic?.inspectionRepository?.scheduledWeekOfMonth),
 	)
@@ -139,6 +144,8 @@ export function useTopicFields<Attachment>(
 		setScheduledTime,
 		scheduledDayOfWeek,
 		setScheduledDayOfWeek,
+		scheduledFrequency,
+		setScheduledFrequency: topic?.inspectionRepository?.canScheduleWeekly ? setScheduledFrequency : undefined,
 		scheduledWeekOfMonth,
 		setScheduledWeekOfMonth,
 		visibility: topic?.inspectionRepository?.isVisibilityLocked ? "private" : visibility,
@@ -204,6 +211,7 @@ export function toUpdateTopicPayload<Attachment>(fields: TopicFields<Attachment>
 		scheduledTime: fields.scheduledTime,
 		scheduledDayOfWeek: fields.scheduledDayOfWeek,
 		scheduledWeekOfMonth: fields.scheduledWeekOfMonth,
+		...(fields.scheduledFrequency ? { scheduledFrequency: fields.scheduledFrequency } : {}),
 		visibility: fields.visibility,
 		maxTopicFindings: fields.maxTopicFindings,
 		inviteEmails: fields.visibility !== "private" ? fields.emailInvites : [],

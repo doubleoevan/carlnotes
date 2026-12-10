@@ -4,7 +4,7 @@ import {
 	INSPECTION_DAY_OPTIONS,
 	INSPECTION_FREQUENCY_OPTIONS,
 	INSPECTION_WEEK_OPTIONS,
-	inspectionFrequencyOptions,
+	toInspectionFrequencyOptions,
 	toInspectionScheduleLabel,
 } from "./inspectionScheduleField"
 
@@ -33,8 +33,24 @@ describe("inspection schedule field", () => {
 		const fields = { inspectionKind: "performance", scheduledTime: "09:00:00", scheduledDayOfWeek: "monday" } as const
 		expect(toInspectionScheduleLabel({ ...fields, frequency: "weekly" })).toBe("Weekly on Monday at 9:00 AM UTC")
 		expect(toInspectionScheduleLabel({ ...fields, frequency: "push" })).toBe("On push to the default branch")
-		expect(inspectionFrequencyOptions("weekly").map((row) => row.label)).toEqual(["Weekly"])
+		expect(toInspectionFrequencyOptions("weekly").map((row) => row.label)).toEqual(["Weekly"])
 	})
+	test("weekly is optional and a monthly Tech Stack schedule names its week", () => {
+		// both the new and edit fields keep monthly available after switching to weekly
+		for (const frequency of ["monthly", "weekly"] as const) {
+			expect(toInspectionFrequencyOptions(frequency, true).map((row) => row.label)).toEqual(["Monthly", "Weekly"])
+		}
+		expect(
+			toInspectionScheduleLabel({
+				inspectionKind: "upgrades",
+				frequency: "monthly",
+				scheduledDayOfWeek: "friday",
+				scheduledWeekOfMonth: "last",
+				scheduledTime: "09:00",
+			}),
+		).toBe("Monthly on the last Friday at 9:00 AM UTC")
+	})
+
 	test("the monthly schedule includes the week of the month and the weekday", () => {
 		expect(INSPECTION_FREQUENCY_OPTIONS.filter(({ isDisabled }) => !isDisabled).map(({ label }) => label)).toEqual([
 			"Monthly",

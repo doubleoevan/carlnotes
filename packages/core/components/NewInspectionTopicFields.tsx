@@ -7,6 +7,7 @@ import type { NewInspectionDialogElements } from "./NewInspectionDialog"
 
 /** Show the Topic settings available for the selected repository. */
 export function NewInspectionTopicFields({
+	canScheduleWeekly,
 	frequency,
 	isPrivateRepository,
 	topicName,
@@ -19,6 +20,7 @@ export function NewInspectionTopicFields({
 }: {
 	topicName: string
 	isPrivateRepository?: boolean
+	canScheduleWeekly?: boolean
 	frequency?: InspectionFrequency
 	settings: NewInspectionSettings
 	topicTeam: TopicTeamField
@@ -40,7 +42,8 @@ export function NewInspectionTopicFields({
 			/>
 			<TagsField label={NEW_INSPECTION_COPY.tagsLabel} tags={settings.tags} onChange={(tags) => setSetting({ tags })} />
 			<ScheduleField
-				frequency={frequency}
+				frequency={canScheduleWeekly ? (settings.scheduledFrequency ?? frequency) : frequency}
+				onFrequencyChange={canScheduleWeekly ? (scheduledFrequency) => setSetting({ scheduledFrequency }) : undefined}
 				scheduledTime={settings.scheduledTime}
 				scheduledDayOfWeek={settings.scheduledDayOfWeek}
 				scheduledWeekOfMonth={settings.scheduledWeekOfMonth}

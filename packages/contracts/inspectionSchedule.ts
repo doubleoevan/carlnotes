@@ -1,8 +1,14 @@
-import { inspectionFrequency, isEnterprisePlan, type Plan } from "./plans"
+import { type InspectionFrequency, inspectionOwnerFrequency, isEnterprisePlan, type Plan } from "./plans"
 // an inspection Topic's schedule and estimate: when its next scheduled Inspection is due, how many scheduled
 // Inspections the rest of a UTC month holds, and what one Inspection is estimated to cost
 
-import { type DayOfWeek, daysOfWeek, type InspectionKind, type WeekOfMonth } from "./enums"
+import {
+	type DayOfWeek,
+	daysOfWeek,
+	type InspectionKind,
+	type ScheduledInspectionFrequency,
+	type WeekOfMonth,
+} from "./enums"
 import {
 	INSPECTION_KINDS,
 	type InspectionStatus,
@@ -28,6 +34,7 @@ export type ScheduledInspectionHistoryRow = { trigger: InspectionTrigger; status
 // the time of day, HH:MM or HH:MM:SS in UTC, the weekday, and which of that weekday's days in a UTC month a monthly kind
 // starts on
 export type InspectionSchedule = {
+	scheduledFrequency?: ScheduledInspectionFrequency | null
 	scheduledTime: string
 	scheduledDayOfWeek: DayOfWeek
 	scheduledWeekOfMonth: WeekOfMonth
@@ -43,34 +50,35 @@ export type InspectionScheduleOptions = {
 	now: Date
 }
 
-/**
- * Returns when the Topic's next scheduled Inspection is due: for a monthly kind, the scheduled week's weekday of a UTC
- * month at the scheduled time after its last Inspection started, whatever started it, in a month with no scheduled
- * Inspection yet, and for any other kind its frequencyDays after that start. A failed scheduled Inspection that was
- * not itself a retry is due again a day after it started. A Topic with no Inspection is due at once.
- */
-export function toNextScheduledInspectionAt({
+// a schedule without a plan or a saved choice keeps the original interval for older callers
+function effectiveInspectionFrequency({
 	plan,
-	hasInstallation = false,
 	inspectionKind,
+	hasInstallation,
 	schedule,
-	inspectionHistory,
-}: Omit<InspectionScheduleOptions, "now">): Date {
+}: Omit<InspectionScheduleOptions, "now">): InspectionFrequency | undefined {
+	if ((!plan || !isEnterprisePlan(plan)) && !schedule.scheduledFrequency) {
+		return usesLegacyMonthlySchedule(inspectionKind) ? "monthly" : undefined
+	}
+	return inspectionOwnerFrequency(plan ?? "unknown", inspectionKind, !!hasInstallation, schedule.scheduledFrequency)
+}
+
+/** Returns the next scheduled start in UTC, including one retry after a failed scheduled inspection. */
+export function toNextScheduledInspectionAt(options: Omit<InspectionScheduleOptions, "now">): Date {
 	// a Topic with no Inspection is due at once
+	const { inspectionKind, schedule, inspectionHistory } = options
 	const [latestInspection, previousInspection] = inspectionHistory
 	if (!latestInspection) {
 		return new Date(0)
 	}
 
-	// Calendar frequency belongs to the billing owner. A manual start cannot erase the next weekly slot.
-	if (plan && isEnterprisePlan(plan)) {
-		const frequency = inspectionFrequency(plan, inspectionKind, hasInstallation)
-		if (frequency === "push") {
-			return new Date(8_640_000_000_000_000)
-		}
-		if (frequency === "weekly") {
-			return nextWeeklyInspection(inspectionHistory, schedule)
-		}
+	// a manual start cannot erase the next weekly slot
+	const frequency = effectiveInspectionFrequency(options)
+	if (frequency === "push") {
+		return new Date(8_640_000_000_000_000)
+	}
+	if (frequency === "weekly") {
+		return nextWeeklyInspection(inspectionHistory, schedule)
 	}
 
 	// the kind's frequency, and when the latest Inspection started
@@ -81,7 +89,7 @@ export function toNextScheduledInspectionAt({
 	const isRetry =
 		previousInspection !== undefined &&
 		isFailedScheduled(previousInspection) &&
-		(isMonthlyKind(inspectionKind)
+		(frequency === "monthly"
 			? startedMs < toNextMonthlyScheduledMoment(previousInspection.startedAt.getTime(), schedule).getTime()
 			: startedMs - previousInspection.startedAt.getTime() < frequencyMs)
 	if (isFailedScheduled(latestInspection) && !isRetry) {
@@ -90,7 +98,7 @@ export function toNextScheduledInspectionAt({
 
 	// any other Inspection, and a failed retry, wait for the kind's days, or for the next scheduled weekday of a month
 	// that has no scheduled Inspection yet
-	if (!isMonthlyKind(inspectionKind)) {
+	if (frequency !== "monthly") {
 		return new Date(startedMs + frequencyMs)
 	}
 	const nextMoment = toNextMonthlyScheduledMoment(startedMs, schedule)
@@ -139,43 +147,28 @@ function toNextMonthlyScheduledMoment(afterMs: number, schedule: InspectionSched
 }
 
 /**
- * Whether a kind is scheduled once a UTC month, on the scheduled week's weekday.
+ * Whether an older Topic without a saved schedule or plan follows the monthly calendar.
  */
-export function isMonthlyKind(inspectionKind: InspectionKind): boolean {
+export function usesLegacyMonthlySchedule(inspectionKind: InspectionKind): boolean {
 	return INSPECTION_KINDS[inspectionKind].frequencyDays >= MONTHLY_FREQUENCY_DAYS
 }
 
 /**
- * Whether a kind scheduled monthly already has its scheduled Inspection of this UTC month: one that started this month
- * and succeeded or is under way. A failed one leaves the month open.
+ * Whether a monthly Topic has a successful or running scheduled inspection this UTC month.
  */
-export function hasMonthlyScheduledInspection({
-	plan,
-	hasInstallation = false,
-	inspectionKind,
-	inspectionHistory,
-	now,
-}: InspectionScheduleOptions): boolean {
-	// a kind scheduled more often than monthly is never held to one a month
-	if (
-		plan && isEnterprisePlan(plan)
-			? inspectionFrequency(plan, inspectionKind, hasInstallation) !== "monthly"
-			: !isMonthlyKind(inspectionKind)
-	) {
-		return false
-	}
-
-	// a scheduled Inspection that started this UTC month and did not fail
-	return hasScheduledInspectionInMonth(inspectionHistory, now)
+export function hasReachedMonthlyInspectionLimit(options: InspectionScheduleOptions): boolean {
+	return (
+		effectiveInspectionFrequency(options) === "monthly" &&
+		hasScheduledInspectionInMonth(options.inspectionHistory, options.now)
+	)
 }
 
 /**
- * Returns how many scheduled Inspections the Topic still has before the UTC month ends: 0 or 1 for a kind scheduled
- * monthly, such as Performance.
+ * Returns how many scheduled Inspections the Topic still has before the UTC month ends.
  */
 export function toScheduledInspectionCount(scheduleOptions: InspectionScheduleOptions): number {
 	// a month that already has its scheduled Inspection holds no other
-	if (hasMonthlyScheduledInspection(scheduleOptions)) {
+	if (hasReachedMonthlyInspectionLimit(scheduleOptions)) {
 		return 0
 	}
 
@@ -188,19 +181,16 @@ export function toScheduledInspectionCount(scheduleOptions: InspectionScheduleOp
 	}
 
 	// Use the calendar for weekly forecasts, including a due retry and month boundaries.
-	const { plan, schedule } = scheduleOptions
-	if (
-		plan &&
-		isEnterprisePlan(plan) &&
-		inspectionFrequency(plan, inspectionKind, !!scheduleOptions.hasInstallation) === "weekly"
-	) {
+	const { schedule } = scheduleOptions
+	const frequency = effectiveInspectionFrequency(scheduleOptions)
+	if (frequency === "weekly") {
 		const after = Math.max(now.getTime(), nextDueMs)
 		const following = weeklyMoment(after, schedule)
 		return 1 + Math.max(0, Math.ceil((nextMonthStartMs - following) / (7 * DAY_MS)))
 	}
 
 	// a monthly kind has one, and a kind scheduled more often has one for each of its days left in the month
-	if (isMonthlyKind(inspectionKind)) {
+	if (frequency === "monthly") {
 		return 1
 	}
 	const frequencyDays = INSPECTION_KINDS[inspectionKind].frequencyDays

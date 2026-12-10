@@ -5,6 +5,7 @@ import { isPaidPlan } from "@carlnotes/contracts/enums"
 import { INSPECTION_KIND_NAMES } from "@carlnotes/contracts/inspectionKinds"
 import {
 	type BillingInterval,
+	type EnterprisePlan,
 	INSPECTION_FREQUENCY,
 	isEnterprisePlan,
 	PLANS,
@@ -75,14 +76,20 @@ const inspectionFrequencyLabels = {
 } as const
 export const plannedInspectionKinds: PlannedInspectionKind[] = ["performance", "security", "upgrades", "quality"]
 
+// show the available choices on both the plan cards and the budget table
+function inspectionScheduleLabel(plan: EnterprisePlan, inspectionKind: PlannedInspectionKind): string {
+	const frequency = INSPECTION_FREQUENCY[plan][inspectionKind]
+	return frequency === "weekly" && inspectionKind !== "security"
+		? "monthly or weekly"
+		: inspectionFrequencyLabels[frequency]
+}
+
 // Share the schedule with Feature windows without parsing the card's display text.
 export function toInspectionFrequencyLabel(plan: Plan, inspectionKind: PlannedInspectionKind): string {
 	if (!isEnterprisePlan(plan)) {
 		return "—"
 	}
-	return (
-		inspectionFrequencyLabels[INSPECTION_FREQUENCY[plan][inspectionKind]] + inspectionAvailabilitySuffix(inspectionKind)
-	)
+	return inspectionScheduleLabel(plan, inspectionKind) + inspectionAvailabilitySuffix(inspectionKind)
 }
 
 function inspectionAvailabilitySuffix(inspectionKind: PlannedInspectionKind): string {
@@ -97,7 +104,7 @@ function toInspectionPlanLine(plan: Plan, inspectionKind: PlannedInspectionKind)
 
 	// Put the schedule first, including Scale's default-branch push trigger.
 	const frequency = INSPECTION_FREQUENCY[plan][inspectionKind]
-	const label = inspectionFrequencyLabels[frequency]
+	const label = inspectionScheduleLabel(plan, inspectionKind)
 	const frequencyLabel = label.charAt(0).toUpperCase() + label.slice(1) + (frequency === "push" ? " ·" : "")
 	return `${frequencyLabel} ${plannedInspectionNames[inspectionKind].toLowerCase()} inspections${inspectionAvailabilitySuffix(inspectionKind)}`
 }

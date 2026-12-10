@@ -422,7 +422,7 @@ test("a manifest alone never enables an unsupported selection", async () => {
 	expect(hasWrittenInspectionTopic()).toBe(false)
 })
 
-test("an Enterprise owner can preview and start weekly Tech Stack inspections", async () => {
+test("Tech Stack defaults to monthly and an Enterprise owner can choose weekly", async () => {
 	tree = [
 		{ path: "package.json", size: 100 },
 		{ path: "src/export.ts", size: 200 },
@@ -430,11 +430,33 @@ test("an Enterprise owner can preview and start weekly Tech Stack inspections", 
 	const request = { inspectionKind: "upgrades" }
 	const [status, preview] = await postInspectionTopic("/inspection-topics/preview", request)
 	expect(status).toBe(200)
-	expect(preview).toMatchObject({ frequency: "weekly" })
+	expect(preview).toMatchObject({ frequency: "monthly", canScheduleWeekly: true, estimateCents: 900 })
 	expect(repositoryLimitSpy).toHaveBeenCalled()
 	expect(topicsRemainingSpy).toHaveBeenCalled()
-	expect((await postInspectionTopic("/inspection-topics", request))[0]).toBe(200)
-	expect(reserveSpy).toHaveBeenCalledWith(expect.objectContaining({ inspectionKind: "upgrades" }))
+	expect((await postInspectionTopic("/inspection-topics", { ...request, scheduledFrequency: "weekly" }))[0]).toBe(200)
+	const repository = sentQueries.find(({ text }) => text.startsWith('insert into "topic_repositories"'))
+	expect(repository?.values).toContain("weekly")
+	expect(reserveSpy).toHaveBeenCalledWith(expect.objectContaining({ inspectionKind: "upgrades", estimateCents: 900 }))
+})
+
+for (const inspectionKind of ["performance", "quality", "upgrades"]) {
+	test(`a new ${inspectionKind} inspection stores monthly without an explicit choice`, async () => {
+		// the default applies to older clients and to the dialog before any frequency change
+		tree = [
+			{ path: "package.json", size: 100 },
+			{ path: "src/export.ts", size: 200 },
+		]
+		expect((await postInspectionTopic("/inspection-topics", { inspectionKind }))[0]).toBe(200)
+		const repository = sentQueries.find(({ text }) => text.startsWith('insert into "topic_repositories"'))
+		expect(repository?.values).toContain("monthly")
+	})
+}
+
+test("a weekly request cannot exceed the owner's plan", async () => {
+	// weekly Performance requires Growth or Scale
+	expect((await postInspectionTopic("/inspection-topics", { scheduledFrequency: "weekly" }))[0]).toBe(200)
+	const repository = sentQueries.find(({ text }) => text.startsWith('insert into "topic_repositories"'))
+	expect(repository?.values).toContain("monthly")
 })
 
 test("all plans can estimate every inspection kind but only eligible owners can start", async () => {

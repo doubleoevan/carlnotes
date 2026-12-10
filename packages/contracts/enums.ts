@@ -187,6 +187,10 @@ export const paidPlans = plans.filter((plan): plan is PaidPlanValue => plan !== 
 	PaidPlanValue,
 	...PaidPlanValue[],
 ]
+// the calendar choices in the inspection editor
+export const scheduledInspectionFrequencies = ["monthly", "weekly"] as const
+export type ScheduledInspectionFrequency = (typeof scheduledInspectionFrequencies)[number]
+
 // what a Health Code Inspection reads a repository for. each kind names its own model, finding types, and frequency
 export const inspectionKinds = ["performance", "quality", "upgrades"] as const
 export type InspectionKind = (typeof inspectionKinds)[number]

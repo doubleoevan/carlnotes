@@ -17,10 +17,10 @@ beforeEach(() => {
 create table billing_subscriptions(user_id text,inspection_payer text);
  insert into users(id,plan) values ('owner','enterprise');
  create table topic_repositories (topic_id text, owner_id text, inspection_kind text, inspectable_bytes integer,
-			paused_at text, scheduled_week_of_month text,github_grant_id text, github_repository_id integer default 1, repository_priority integer);
+			paused_at text, scheduled_frequency text, scheduled_week_of_month text,github_grant_id text, github_repository_id integer default 1, repository_priority integer);
 		create table topics (id text, scheduled_time text, scheduled_day_of_week text);
 		create table inspections (id text, topic_id text, trigger text, status text, started_at text, cost numeric,
-			inspectable_bytes integer,read_mode text default 'full',customer_model_cents integer default 0);
+			inspectable_bytes integer,read_mode text default 'full',inspection_kind text default 'performance',customer_model_cents integer default 0);
 		create table episodes (id text, inspection_id text, cost numeric);
 		create table topic_videos (id text, episode_id text, cost numeric);
 	`)
@@ -78,6 +78,38 @@ test("a Topic with no succeeded Inspection is estimated from its measured size, 
 	`)
 	expect(await loadInspectionEstimateCents("topic-1")).toBe(4380)
 	expect(await loadInspectionEstimateCents("topic-2")).toBeNull()
+})
+
+test("Tech Stack averages full and incremental charges without scaling by source size", async () => {
+	// changing the size of the selection does not change the cost of a local import search
+	fixtures.exec(`
+		insert into topic_repositories(topic_id,owner_id,inspection_kind,inspectable_bytes)
+			values ('stack','owner','upgrades',24398890);
+	`)
+	expect(await loadInspectionEstimateCents("stack")).toBe(900)
+
+	// the most recent dependency checks cost $8 and $6, despite very different snapshot sizes
+	fixtures.exec(`
+		insert into inspections(id,topic_id,inspection_kind,read_mode,status,cost,inspectable_bytes) values
+			('a','stack','upgrades','full','succeeded',8,100000),
+			('b','stack','upgrades','incremental','succeeded',6,50000000);
+	`)
+	expect(await loadInspectionEstimateCents("stack")).toBe(700)
+})
+
+test("the reserve uses the stored schedule for Tech Stack", async () => {
+	// the same estimate covers one monthly start or four Monday starts
+	fixtures.exec(`
+		insert into topics values ('stack','09:00:00','monday');
+		insert into topic_repositories(topic_id,owner_id,inspection_kind,inspectable_bytes,scheduled_frequency,scheduled_week_of_month)
+			values ('stack','owner','upgrades',1000000,'monthly','first');
+		insert into inspections(id,topic_id,trigger,status,started_at,cost,inspectable_bytes)
+			values ('initial','stack','creation','succeeded','2026-11-30 12:00:00+00',21,1000000);
+	`)
+	const now = new Date("2026-12-01")
+	expect(await loadScheduledInspectionCentsLeft("owner", now)).toBe(2100)
+	fixtures.exec("update topic_repositories set scheduled_frequency='weekly'")
+	expect(await loadScheduledInspectionCentsLeft("owner", now)).toBe(8400)
 })
 
 test("the reserve sums each Topic left to schedule this month, and a paused Topic adds nothing", async () => {

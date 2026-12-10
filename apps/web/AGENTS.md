@@ -334,7 +334,7 @@ the browser bundle and renders pages through the server build, behind its own ro
   connected repositories in `MultiCombobox` or paste a URL. The kind dropdown uses a `Select`. Right
   Arrow in the empty URL field fills in `https://github.com/`. The dialog draws the workspaces table, which
   the module picker draws too. `InspectionScheduleField.tsx` is the schedule field of the dialog and of an inspection
-  Topic's edit form, Monthly with the time in UTC and the month's first weekday, and
+  Topic's edit form, with Monthly by default and Weekly when the owner’s plan allows it, and
   `components/topic/VisibilitySelect.tsx` the visibility select both share.
   `inspectionIcon.ts` is the Health Code Inspection icon as a Lucide icon, from Nightshift's paths.
   `inspectionUpsell.ts` opens Plans with an upgrade toast only when Start inspection returns a plan refusal.

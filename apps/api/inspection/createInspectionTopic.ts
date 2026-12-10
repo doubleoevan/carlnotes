@@ -1,5 +1,5 @@
 import { inspectionOwnerFrequency } from "@carlnotes/contracts/plans"
-import { loadUserAccess } from "@carlnotes/db/authorization"
+import { loadUserAccess, resolveScheduledInspectionFrequency } from "@carlnotes/db/authorization"
 import { protectedModules, protectedRepository } from "@carlnotes/db/inspectionMetadata"
 // The signed-in dialog can estimate a repository before upgrade. The MCP tool and every creation require plan access.
 import {
@@ -13,7 +13,8 @@ import {
 
 export type { InspectionCreateRefusalKind, InspectionCreateRefused } from "./checkInspectionTopic"
 
-import type { DayOfWeek, InspectionKind, Visibility, WeekOfMonth } from "@carlnotes/contracts/enums"
+import type { InspectionKind, Visibility } from "@carlnotes/contracts/enums"
+import type { InspectionSchedule } from "@carlnotes/contracts/inspectionSchedule"
 import {
 	INSPECTION_KIND_NAMES,
 	type InspectionPreviewResponse,
@@ -42,7 +43,7 @@ import { type ObjectionableRejection, type TermsOutdatedRejection, toTopicSaveRe
 // a create's request: the preview's, the Topic's title and tags, its visibility, the UTC time, weekday, and week of the
 // month of its scheduled Inspections, and the Team to add it to
 type InspectionCreateRequest = InspectionTopicRequest &
-	Partial<InspectionTopicSchedule> & {
+	Partial<InspectionSchedule> & {
 		confirmedPreview?: { estimateCents: number; githubRepositoryId: number; commitSha?: string }
 		expectedCommitSha?: string
 		expectedEstimateCents?: number
@@ -51,13 +52,6 @@ type InspectionCreateRequest = InspectionTopicRequest &
 		visibility?: Visibility
 		teamId?: string
 	}
-
-// the UTC time, as HH:MM, the weekday, and the week of the month of an inspection Topic's scheduled Inspections
-type InspectionTopicSchedule = {
-	scheduledTime: string
-	scheduledDayOfWeek: DayOfWeek
-	scheduledWeekOfMonth: WeekOfMonth
-}
 
 // a preview's result
 export type InspectionPreviewResult =
@@ -92,14 +86,15 @@ export async function previewInspectionTopic(
 	const { githubOwner, githubName } = repository
 	const topicName = toInspectionTopicName(repository, request.inspectionKind)
 	const { plan } = await loadUserAccess(request.userId)
-	const frequency = inspectionOwnerFrequency(plan, request.inspectionKind, !!request.githubGrantId)
+	const planFrequency = inspectionOwnerFrequency(plan, request.inspectionKind, !!request.githubGrantId)
 	return {
 		status: "previewed",
 		githubRepositoryId: repository.githubRepositoryId,
 		inspectionPreview: {
 			...(repository.visibility !== "public" ? { isPrivateRepository: true } : {}),
 			commitSha: checked.commitSha,
-			frequency,
+			frequency: "monthly",
+			...(planFrequency === "weekly" ? { canScheduleWeekly: true } : {}),
 			githubOwner,
 			githubName,
 			topicName,
@@ -149,6 +144,11 @@ export async function createInspectionTopic(request: InspectionCreateRequest): P
 	}
 
 	// the Topic, its Inspection Repository, and its first Inspection, where a duplicate that raced past the check is refused
+	const scheduledFrequency = await resolveScheduledInspectionFrequency(
+		userId,
+		inspectionKind,
+		request.scheduledFrequency,
+	)
 	const topicId = crypto.randomUUID()
 	let written: InspectionCreateRefused | { inspectionId: string }
 	try {
@@ -164,6 +164,7 @@ export async function createInspectionTopic(request: InspectionCreateRequest): P
 				prompt,
 				visibility,
 				schedule: {
+					scheduledFrequency,
 					scheduledTime: request.scheduledTime,
 					scheduledDayOfWeek: request.scheduledDayOfWeek,
 					scheduledWeekOfMonth: request.scheduledWeekOfMonth,
@@ -216,7 +217,7 @@ type WriteInspectionTopicOptions = Omit<CheckedInspectionTopic, "status"> & {
 	tags: string[]
 	prompt: string
 	visibility: Visibility
-	schedule: Partial<InspectionTopicSchedule>
+	schedule: Partial<InspectionSchedule>
 	handle: DbTransaction
 }
 
@@ -273,6 +274,7 @@ async function writeInspectionTopic(
 		...protectedModules(modulePaths, repositoryVisibility),
 		inspectableBytes: options.inspectableBytes,
 		moduleCount: options.modules.length,
+		scheduledFrequency: schedule.scheduledFrequency,
 		...(schedule.scheduledWeekOfMonth ? { scheduledWeekOfMonth: schedule.scheduledWeekOfMonth } : {}),
 	})
 

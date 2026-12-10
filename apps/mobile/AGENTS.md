@@ -389,7 +389,7 @@ in the browser and offers connected repositories in a searchable `MultiCombobox`
 in a `ChoiceSelect` and a swipe right on the empty url field filling in `https://github.com/`, through the chat's
 `suggestedReplySwipe.ts` start rule at a threshold of its own below the sheet's pan, and its elements draw the
 workspaces table, which the module picker draws too. `components/inspection/InspectionScheduleField.tsx` is the
-schedule field of the sheet and of an inspection Topic's edit sheet, through `ScheduleRow` in
+schedule field of both inspection sheets, with Monthly by default and Weekly on eligible plans, through `ScheduleRow` in
 `components/topic/EditTopicFields.tsx`, the row with the device's time picker that the Scan schedule shares, and
 `components/topic/VisibilitySelect.tsx` the visibility select both share. `components/inspection/inspectionIcon.ts` is
 the Health Code Inspection icon as a Lucide icon, from Nightshift's paths.

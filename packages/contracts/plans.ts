@@ -2,7 +2,13 @@
 // cutoffs, and price
 
 import { z } from "zod"
-import type { billingIntervals, billingProviders, billingSubscriptionProviders, plans } from "./enums"
+import type {
+	billingIntervals,
+	billingProviders,
+	billingSubscriptionProviders,
+	plans,
+	ScheduledInspectionFrequency,
+} from "./enums"
 import { WEB_BILLING_PROVIDER } from "./enums"
 
 export type Plan = (typeof plans)[number]
@@ -151,7 +157,7 @@ const PREMIUM_PLAN = {
 // Payer is orthogonal to plan rank. All three tiers inherit Premium.
 export type InspectionPayer = "platform" | "customer"
 export type EnterprisePlan = Extract<Plan, `enterprise${string}`>
-export type InspectionFrequency = "monthly" | "weekly" | "push"
+export type InspectionFrequency = ScheduledInspectionFrequency | "push"
 export type PlannedInspectionKind = "performance" | "security" | "upgrades" | "quality"
 export const INSPECTION_FREQUENCY = {
 	enterprise: { performance: "monthly", quality: "monthly", security: "monthly", upgrades: "weekly" },
@@ -164,9 +170,17 @@ export function inspectionOwnerFrequency(
 	plan: Plan | "unknown",
 	inspectionKind: PlannedInspectionKind,
 	hasInstallation: boolean,
+	scheduledFrequency?: ScheduledInspectionFrequency | null,
 ): InspectionFrequency {
-	return inspectionFrequency(isEnterprisePlan(plan) ? plan : "enterprise", inspectionKind, hasInstallation)
+	// a saved monthly choice survives upgrades. a downgrade caps weekly at the owner's current allowance
+	const planFrequency = inspectionFrequency(
+		isEnterprisePlan(plan) ? plan : "enterprise",
+		inspectionKind,
+		hasInstallation,
+	)
+	return scheduledFrequency === "monthly" && planFrequency === "weekly" ? "monthly" : planFrequency
 }
+
 /** Whether a plan includes paid repository inspections. */
 export function isEnterprisePlan(plan: Plan | "unknown"): plan is EnterprisePlan {
 	return Object.hasOwn(INSPECTION_FREQUENCY, plan)

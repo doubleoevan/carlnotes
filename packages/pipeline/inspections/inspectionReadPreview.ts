@@ -110,7 +110,7 @@ async function calculateInspectionReadOptions(
 	// The estimate covers every included file. Rechecks keep their own reservation even when the changed set is empty.
 	const offerFullInspection = includeFullInspection && !ownerFull && userId === ownerId
 	const fullEstimate =
-		mode === "full" || ownerFull || offerFullInspection
+		inspectionKind === "upgrades" || mode === "full" || ownerFull || offerFullInspection
 			? ((await loadInspectionEstimateCents(topicId)) ?? toDefaultInspectionEstimateCents(inspectionKind, totalBytes))
 			: null
 	const included = new Set(paths)
@@ -120,7 +120,7 @@ async function calculateInspectionReadOptions(
 	function toQuote(forceFull: boolean): InspectionReadQuote {
 		const readMode = forceFull ? "full" : mode
 		const estimateCents =
-			readMode === "full" && fullEstimate !== null
+			(inspectionKind === "upgrades" || readMode === "full") && fullEstimate !== null
 				? fullEstimate
 				: toDefaultInspectionEstimateCents(inspectionKind, bytes)
 		const minimum = toInspectionStartCents(inspectionKind, estimateCents)

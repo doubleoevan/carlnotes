@@ -183,8 +183,7 @@ export const EMPTY_NEW_INSPECTION: NewInspectionState = {
 	modulePaths: [],
 }
 
-// the new inspection Topic's title, its tags, its visibility, and the UTC time, weekday, and week of the month of its
-// monthly Inspections, which the create sends, and the invites a Topic that is not private sends once it exists
+// the new inspection Topic's title, tags, visibility, schedule, and invites to send after creation
 export type NewInspectionSettings = {
 	// the title typed, or null for the preview's default title
 	name: string | null
@@ -193,7 +192,8 @@ export type NewInspectionSettings = {
 	usernameInvites: string[]
 	visibility: Visibility
 
-	// the monthly Inspections' UTC time, weekday, and week of the month
+	// the inspection defaults to monthly unless the owner chooses weekly
+	scheduledFrequency?: InspectionCreatePayload["scheduledFrequency"]
 	scheduledTime: string
 	scheduledDayOfWeek: DayOfWeek
 	scheduledWeekOfMonth: WeekOfMonth
@@ -338,6 +338,9 @@ export function toInspectionCreatePayload({
 			: {}),
 		...(name === null ? {} : { name: name.trim() }),
 		...{ tags, visibility, scheduledTime, scheduledDayOfWeek, scheduledWeekOfMonth },
+		...(state.inspectionPreview?.canScheduleWeekly && settings.scheduledFrequency
+			? { scheduledFrequency: settings.scheduledFrequency }
+			: {}),
 		...(teamId ? { teamId } : {}),
 	}
 }

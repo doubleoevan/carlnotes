@@ -1,10 +1,9 @@
-import type { DayOfWeek, WeekOfMonth } from "@carlnotes/contracts/enums"
-import type { InspectionFrequency } from "@carlnotes/contracts/plans"
 import {
 	INSPECTION_DAY_OPTIONS,
 	INSPECTION_SCHEDULE_COPY,
 	INSPECTION_WEEK_OPTIONS,
-	inspectionFrequencyOptions,
+	type InspectionScheduleFieldProps,
+	toInspectionFrequencyOptions,
 } from "@carlnotes/core/lib/inspectionScheduleField"
 import { useId } from "react"
 import { FieldLabel } from "@/components/common/FieldLabel"
@@ -22,12 +21,10 @@ type ScheduleSelectProps<Value extends string> = {
 	onChange?: (value: Value) => void
 }
 
-/**
- * An inspection Topic's schedule: the frequency, set by the owner’s plan, the week of
- * the month, the weekday, and the time.
- */
+/** Shows a monthly schedule and the weekly option when the owner’s plan allows it. */
 export function InspectionScheduleField({
 	frequency = "monthly",
+	onFrequencyChange,
 	scheduledTime,
 	scheduledDayOfWeek,
 	scheduledWeekOfMonth,
@@ -35,16 +32,7 @@ export function InspectionScheduleField({
 	onScheduledTimeChange,
 	onScheduledDayOfWeekChange,
 	onScheduledWeekOfMonthChange,
-}: {
-	frequency?: InspectionFrequency
-	scheduledTime: string
-	scheduledDayOfWeek: DayOfWeek
-	scheduledWeekOfMonth: WeekOfMonth
-	isDisabled?: boolean
-	onScheduledTimeChange: (scheduledTime: string) => void
-	onScheduledDayOfWeekChange: (scheduledDayOfWeek: DayOfWeek) => void
-	onScheduledWeekOfMonthChange: (scheduledWeekOfMonth: WeekOfMonth) => void
-}) {
+}: InspectionScheduleFieldProps) {
 	const frequencySelectId = useId()
 	return (
 		<div>
@@ -56,8 +44,13 @@ export function InspectionScheduleField({
 				<ScheduleSelect
 					id={frequencySelectId}
 					value={frequency}
-					options={inspectionFrequencyOptions(frequency)}
+					options={toInspectionFrequencyOptions(frequency, !!onFrequencyChange)}
 					className="w-25 px-2.5"
+					onChange={(value) => {
+						if (value === "weekly" || value === "monthly") {
+							onFrequencyChange?.(value)
+						}
+					}}
 					isDisabled={isDisabled}
 				/>
 				{frequency === "monthly" && (

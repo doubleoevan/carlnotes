@@ -45,7 +45,8 @@ function toStoryInspectionPreview(
 	return {
 		githubOwner: "roastery-labs",
 		githubName: "bean-market",
-		frequency: inspectionKind === "upgrades" ? "weekly" : "monthly",
+		frequency: "monthly",
+		canScheduleWeekly: inspectionKind === "upgrades",
 		topicName: toInspectionTopicName({ githubName: "bean-market" }, inspectionKind),
 		modules: STORY_MODULES,
 		inspectableBytes,

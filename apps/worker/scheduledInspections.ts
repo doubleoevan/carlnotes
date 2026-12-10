@@ -9,7 +9,7 @@ import { inspectionRepositoryReader } from "@carlnotes/pipeline/inspections/inst
 // gate, whose refusal for budget sends the owner one notice a UTC month. it runs under the sweep's job lease
 
 import {
-	hasMonthlyScheduledInspection,
+	hasReachedMonthlyInspectionLimit,
 	type InspectionSchedule,
 	type ScheduledInspectionHistoryRow,
 	toNextScheduledInspectionAt,
@@ -142,6 +142,7 @@ async function loadScheduledInspectionRepositories(now: Date): Promise<Scheduled
 			firstPushAt: inspectionRepositories.firstPushAt,
 			latestPushAt: inspectionRepositories.latestPushAt,
 			lastPushInspectionAt: inspectionRepositories.lastPushInspectionAt,
+			scheduledFrequency: inspectionRepositories.scheduledFrequency,
 			hasBaseline: sql<boolean>`${inspectionRepositories.readBaseline} is not null`,
 		})
 		.from(inspectionRepositories)
@@ -232,6 +233,7 @@ async function loadScheduledInspectionRepositories(now: Date): Promise<Scheduled
 				inspectionKind,
 				scheduledTime,
 				scheduledDayOfWeek,
+				scheduledFrequency,
 				scheduledWeekOfMonth,
 				inspectionHistory,
 			}) => {
@@ -241,7 +243,7 @@ async function loadScheduledInspectionRepositories(now: Date): Promise<Scheduled
 						isInspectionPushDue({ firstPushAt, latestPushAt, lastPushInspectionAt }, now)
 					)
 				}
-				const schedule = { scheduledTime, scheduledDayOfWeek, scheduledWeekOfMonth }
+				const schedule = { scheduledFrequency, scheduledTime, scheduledDayOfWeek, scheduledWeekOfMonth }
 				const isDue =
 					toNextScheduledInspectionAt({
 						plan,
@@ -252,7 +254,7 @@ async function loadScheduledInspectionRepositories(now: Date): Promise<Scheduled
 					}).getTime() <= now.getTime()
 				return (
 					isDue &&
-					!hasMonthlyScheduledInspection({
+					!hasReachedMonthlyInspectionLimit({
 						plan,
 						hasInstallation: !!githubGrantId,
 						inspectionKind,

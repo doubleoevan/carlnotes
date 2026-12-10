@@ -1,7 +1,14 @@
 // the topic request payloads: the draft, the create, the prompt and field updates, the proposed edit, the sources,
 // the attachments, the podcast switch, and the home order
 import { z } from "zod"
-import { daysOfWeek, frequencies, maxTopicFindingsOptions, visibilities, weeksOfMonth } from "./enums"
+import {
+	daysOfWeek,
+	frequencies,
+	maxTopicFindingsOptions,
+	scheduledInspectionFrequencies,
+	visibilities,
+	weeksOfMonth,
+} from "./enums"
 import { socialId } from "./social"
 import { customSourceKeys, defaultSourceKeys } from "./sources"
 import { scheduledTimePayload } from "./time"
@@ -128,6 +135,7 @@ export const updateTopicPayload = z.object({
 	scheduledTime: scheduledTimePayload,
 	scheduledDayOfWeek: z.enum(daysOfWeek),
 	// an inspection Topic's week of the month, which any other topic leaves out
+	scheduledFrequency: z.enum(scheduledInspectionFrequencies).optional(),
 	scheduledWeekOfMonth: z.enum(weeksOfMonth).optional(),
 	visibility: z.enum(visibilities),
 	// how many findings a scan is set to keep for this topic

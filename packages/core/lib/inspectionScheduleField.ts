@@ -4,14 +4,28 @@ import {
 	type DayOfWeek,
 	daysOfWeek,
 	type InspectionKind,
+	type ScheduledInspectionFrequency,
 	type UnknownCase,
 	type WeekOfMonth,
 	weeksOfMonth,
 } from "@carlnotes/contracts/enums"
-import { isMonthlyKind } from "@carlnotes/contracts/inspectionSchedule"
+import { usesLegacyMonthlySchedule } from "@carlnotes/contracts/inspectionSchedule"
 import { INSPECTION_KINDS } from "@carlnotes/contracts/inspections"
 import type { InspectionFrequency } from "@carlnotes/contracts/plans"
 import { capitalize, toTimeLabel } from "./labels"
+
+// both apps use the same frequency choices for new and existing inspections
+export type InspectionScheduleFieldProps = {
+	frequency?: InspectionFrequency
+	onFrequencyChange?: (frequency: ScheduledInspectionFrequency) => void
+	scheduledTime: string
+	scheduledDayOfWeek: DayOfWeek
+	scheduledWeekOfMonth: WeekOfMonth
+	isDisabled?: boolean
+	onScheduledTimeChange: (scheduledTime: string) => void
+	onScheduledDayOfWeekChange: (scheduledDayOfWeek: DayOfWeek) => void
+	onScheduledWeekOfMonthChange: (scheduledWeekOfMonth: WeekOfMonth) => void
+}
 
 // the field's words: its label, which names the frequency select too, and the week and day selects' names for a
 // screen reader
@@ -21,18 +35,24 @@ export const INSPECTION_SCHEDULE_COPY = {
 	dayLabel: "Scheduled day",
 } as const
 
-// Existing previews from older servers default to the original monthly schedule.
-const INSPECTION_MONTHLY_FREQUENCY = "monthly"
-export const INSPECTION_FREQUENCY_OPTIONS = [
-	{ value: INSPECTION_MONTHLY_FREQUENCY, label: "Monthly", isDisabled: false },
-]
+// older previews omit the frequency and show the monthly schedule
+export const INSPECTION_FREQUENCY_OPTIONS = [{ value: "monthly", label: "Monthly", isDisabled: false }]
+const WEEKLY_OPTION = { value: "weekly", label: "Weekly", isDisabled: false }
 
-export function inspectionFrequencyOptions(frequency: InspectionFrequency): typeof INSPECTION_FREQUENCY_OPTIONS {
+/** Lists the available schedules, including Weekly when the owner's plan allows it. */
+export function toInspectionFrequencyOptions(
+	frequency: InspectionFrequency,
+	canChangeFrequency = false,
+): typeof INSPECTION_FREQUENCY_OPTIONS {
+	if (canChangeFrequency) {
+		return [...INSPECTION_FREQUENCY_OPTIONS, WEEKLY_OPTION]
+	}
 	if (frequency === "monthly") {
 		return INSPECTION_FREQUENCY_OPTIONS
 	}
-	return [{ value: frequency, label: frequency === "weekly" ? "Weekly" : "On push", isDisabled: false }]
+	return frequency === "weekly" ? [WEEKLY_OPTION] : [{ value: frequency, label: "On push", isDisabled: false }]
 }
+
 // which of the month's weekdays a monthly Inspection starts on: First, Second, Third, or Last
 export const INSPECTION_WEEK_OPTIONS = weeksOfMonth.map((week) => ({
 	value: week,
@@ -79,7 +99,7 @@ export function toInspectionScheduleLabel({
 			? `Weekly at ${time}`
 			: `Weekly on ${capitalize(scheduledDayOfWeek)} at ${time}`
 	}
-	if (!isMonthlyKind(inspectionKind)) {
+	if (!frequency && !usesLegacyMonthlySchedule(inspectionKind)) {
 		return `Every ${INSPECTION_KINDS[inspectionKind].frequencyDays} days at ${time}`
 	}
 	return scheduledDayOfWeek === "unknown" || scheduledWeekOfMonth === "unknown"

@@ -121,6 +121,16 @@ describe("the estimate and the picker", () => {
 })
 
 describe("the create", () => {
+	test("only a preview that allows weekly can submit the weekly choice", () => {
+		// a refreshed preview can narrow the allowed frequencies
+		const settings = { ...DEFAULT_NEW_INSPECTION_SETTINGS, scheduledFrequency: "weekly" as const }
+		const state = withInspectionPreviewResult(PREVIEWED_STATE, { ...PREVIEW, canScheduleWeekly: true })
+		expect(toInspectionCreatePayload({ state, settings, initialTeam: undefined }).scheduledFrequency).toBe("weekly")
+		expect(
+			toInspectionCreatePayload({ state: PREVIEWED_STATE, settings, initialTeam: undefined }).scheduledFrequency,
+		).toBeUndefined()
+	})
+
 	test("only a preview with no refusal after it may be created", () => {
 		expect(canCreateInspection(EMPTY_NEW_INSPECTION)).toBe(false)
 		expect(canCreateInspection(PREVIEWED_STATE)).toBe(true)

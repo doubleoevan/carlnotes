@@ -1,5 +1,6 @@
+import type { InspectionKind, ScheduledInspectionFrequency } from "@carlnotes/contracts/enums"
 import { isActiveRepository } from "@carlnotes/contracts/inspectionRepositoryChoices"
-import { canOwnInspectionTopics, PLANS } from "@carlnotes/contracts/plans"
+import { canOwnInspectionTopics, inspectionOwnerFrequency, PLANS } from "@carlnotes/contracts/plans"
 import { eq } from "drizzle-orm"
 import { hasUserBlockBetween } from "./contentFilters"
 import { canRateTopic, canRateTopicMemories } from "./findingPermissions"
@@ -259,6 +260,21 @@ async function decideInspectionCapability(
 	// starting an Inspection also needs an owner whose plan inspects, while reading a Fix Prompt and updating a finding
 	// do not, so an owner who left the plan keeps both
 	return capability === "inspection:start" ? hasInspectionPlan(topic.ownerId) : true
+}
+
+/** Applies the owner's weekly allowance to a schedule chosen by the owner or a team editor. */
+export async function resolveScheduledInspectionFrequency(
+	ownerId: string,
+	inspectionKind: InspectionKind,
+	requestedFrequency: ScheduledInspectionFrequency | null = "monthly",
+	transaction?: DbHandle,
+): Promise<ScheduledInspectionFrequency> {
+	if (requestedFrequency !== "weekly") {
+		return "monthly"
+	}
+	// share the editor’s transaction so a plan lookup needs no second connection
+	const { plan } = await loadUserAccess(ownerId, transaction)
+	return inspectionOwnerFrequency(plan, inspectionKind, false) === "weekly" ? "weekly" : "monthly"
 }
 
 /**

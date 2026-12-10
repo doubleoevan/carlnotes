@@ -16,6 +16,7 @@ import { startScheduledInspections } from "./scheduledInspections"
 // an Inspection Repository as the fake table holds it
 type FakeInspectionRepository = {
 	inspectionKind?: "performance" | "upgrades"
+	scheduledFrequency?: "weekly" | "monthly"
 	topicId: string
 	ownerId: string
 	inspectedCommitSha: string | null
@@ -136,9 +137,10 @@ function answerQuery({ text, values }: SentQuery): unknown[][] {
 						inspectionRepository.push.first.toISOString(),
 						inspectionRepository.push.latest.toISOString(),
 						inspectionRepository.push.lastStart?.toISOString() ?? null,
+						null,
 						false,
 					]
-				: ["enterprise", null, null, null, null, false]),
+				: ["enterprise", null, null, null, null, inspectionRepository.scheduledFrequency ?? null, false]),
 		])
 	}
 	if (text.startsWith('select "topic_id", "trigger"')) {
@@ -260,6 +262,22 @@ test("a moved commit and changed module paths each start a scheduled Inspection"
 	expect(startInspectionModule.startInspection).toHaveBeenCalledWith(
 		expect.objectContaining({ topicId: "topic-2", trigger: "scheduled", startedByUserId: null }),
 	)
+})
+
+test("a monthly Tech Stack inspection skips the next weekly slot and checks an unchanged branch next month", async () => {
+	// after April's first Monday, only the weekly schedule should start on the 13th
+	addDueTopic("topic-1", { inspectionKind: "upgrades", scheduledFrequency: "monthly" })
+	addDueTopic("topic-2", { inspectionKind: "upgrades", scheduledFrequency: "weekly" })
+	for (const inspection of fakeInspections) {
+		inspection.startedAt = new Date("2026-04-06T09:00:00Z")
+	}
+	quietRepositoryIds.add(1)
+	expect(await runStage(new Date("2026-04-13T09:00:00Z"))).toMatchObject({ started: 1 })
+	expect(startedTopicIds).toEqual(["topic-2"])
+
+	// the next first Monday starts both schedules even without a new commit for the monthly Topic
+	await runStage(new Date("2026-05-04T09:00:00Z"))
+	expect(startedTopicIds).toContain("topic-1")
 })
 
 test("a scheduled Tech Stack inspection checks new releases on an unchanged commit", async () => {

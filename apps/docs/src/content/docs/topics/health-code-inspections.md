@@ -106,13 +106,15 @@ When you return, search **Connected repositories** and choose a repository.
    empty url box, the right arrow key fills in `https://github.com/`. In the app,
    swipe right on the empty box.
 3. Keep the suggested title or type your own. For `doubleoevan/chatwar`, the Performance suggestion is **Chatwar Performance inspection**. Changing the inspection type updates only the suggested title. The tags start with **Health Code**. Take it off or add your own.
-4. Pick a weekday and time in UTC. For a monthly inspection, also pick the week of the month. For private repositories, choose **invite** (the default) to share with specific people or **private**.
+4. New inspections default to **Monthly**. Choose **Weekly** if your plan offers it. Pick a weekday and time in UTC. For a monthly inspection, also pick the week of the month. For private repositories, choose **invite** (the default) to share with specific people or **private**.
 5. Switch on workspaces if you want Carl to read less of the repo. The estimate follows what you pick and flashes as it
    changes.
 6. Press **Start inspection**. The first inspection starts right away. **Cancel** closes the dialog.
 
 The estimate is free. The topic owner pays for the work the inspection does, even when a teammate starts it.
-The estimate takes the size of your selection and past inspections into account. A full read includes time for
+Tech Stack starts with a $9 estimate because Carl searches for package usage locally. Later estimates use the
+average cost of the last three successful checks, with a $5 minimum. Performance and Code Quality also account
+for the size of your selection. A full read includes time for
 the architecture review, checking earlier issues, writing fix guidance and producing the episode and film.
 
 You can change the schedule and workspaces under **Edit inspection**. All inspection types default to **invite**. Only inspections of public repositories offer **public**.
@@ -149,7 +151,7 @@ issue there for the same popup as on the topic's page, with its fix prompt and i
 
 ## When an inspection starts
 
-Carl reads the whole selection when you create the topic. On Enterprise, Performance and Code Quality run monthly. On Growth and Scale, they run weekly. Both skip unchanged commits. Tech Stack runs weekly on all Enterprise plans and checks for new releases even on an unchanged commit.
+Carl reads the whole selection when you create the topic. All Enterprise plans offer weekly Tech Stack inspections. Growth and Scale also offer weekly Performance and Code Quality inspections. Change the frequency under **Edit inspection**. Performance and Code Quality skip unchanged commits. Tech Stack checks for new releases even on an unchanged commit.
 
 Choose **Inspect** to check a change sooner. Carl reads the changed files and follows their connections to other
 code. He checks earlier issues, including those you marked fixed. If the change is too broad or the last full
