@@ -11,11 +11,13 @@ import type { InspectionFindingStatus, InspectionSubject } from "@carlnotes/cont
 import { apiClient, readApiErrorMessage, readApiResponse } from "./apiClient"
 
 // the inspection Topic and the Inspection Finding whose Fix Prompt a request reads
-export type FixPromptRequestOptions = { topicId: string; inspectionFindingId: string }
+export type FixPromptRequestOptions = { topicId: string; inspectionFindingId: string; packageChangeActionId?: string }
 
 // the inspection Topic, the statuses to export, every status if none, and a report card row's subject, order by
 // severity, and its findings that the latest Inspection read
 export type FixPromptExportRequestOptions = {
+	packageNameSearch?: string
+	packageChangeFilters?: string
 	topicId: string
 	statuses?: InspectionFindingStatus[]
 	subject?: InspectionSubject
@@ -26,10 +28,17 @@ export type FixPromptExportRequestOptions = {
 /**
  * Reads an Inspection Finding's Fix Prompt. A failure throws an error with the api's reason.
  */
-export async function readFixPrompt({ topicId, inspectionFindingId }: FixPromptRequestOptions): Promise<FixPrompt> {
+export async function readFixPrompt({
+	topicId,
+	inspectionFindingId,
+	packageChangeActionId,
+}: FixPromptRequestOptions): Promise<FixPrompt> {
 	// the read
 	const fixPromptRoute = apiClient().api.topics[":id"]["inspection-findings"][":findingId"]["fix-prompt"]
-	const response = await fixPromptRoute.$get({ param: { id: topicId, findingId: inspectionFindingId } })
+	const response = await fixPromptRoute.$get({
+		param: { id: topicId, findingId: inspectionFindingId },
+		query: { packageChangeActionId },
+	})
 
 	// a failure names its reason, then the body
 	if (!response.ok) {
@@ -47,11 +56,20 @@ export async function readFixPromptExport({
 	subject,
 	order,
 	isInspected,
+	packageNameSearch,
+	packageChangeFilters,
 }: FixPromptExportRequestOptions): Promise<FixPromptExport> {
 	// the read
 	const response = await apiClient().api.topics[":id"]["fix-prompt"].$get({
 		param: { id: topicId },
-		query: { statuses: statuses?.join(","), subject, order, isInspected: isInspected ? "true" : undefined },
+		query: {
+			packageNameSearch,
+			packageChangeFilters,
+			statuses: statuses?.join(","),
+			subject,
+			order,
+			isInspected: isInspected ? "true" : undefined,
+		},
 	})
 
 	// a failure names its reason, then the body

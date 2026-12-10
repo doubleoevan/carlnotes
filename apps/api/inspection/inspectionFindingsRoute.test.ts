@@ -91,7 +91,7 @@ function toFindingRow(finding: StoredFinding, readerId: string | null): unknown[
 	const storedRating = readerId ? storedRatings.get(`${id}:${readerId}`) : undefined
 	const { rating = null, note = null } = storedRating ?? {}
 	return [
-		...[id, "nPlusOneQuery", toStoredText("src/orders.ts"), toStoredText("OrderService.listOrders")],
+		...[id, "nPlusOneQuery", "databaseQueries", toStoredText("src/orders.ts"), toStoredText("OrderService.listOrders")],
 		...[startLine, endLine, focusLine],
 		...[toStoredText("One query runs for each order."), toStoredText("Read the customers in one query.")],
 		...[impact, status, issueDismissalReason],
@@ -256,6 +256,16 @@ function answerFindingQuery(sentQuery: SentQuery): unknown[][] {
 		return []
 	}
 
+	return answerFindingListQuery(sentQuery)
+}
+
+function answerFindingListQuery(sentQuery: SentQuery): unknown[][] {
+	const { text, values } = sentQuery
+	// The menu uses the entire list even when only one page is visible.
+	if (text.includes('from "inspection_findings"') && text.includes("group by")) {
+		return storedFindings.map(({ status }) => [status, "nPlusOneQuery", null, 1])
+	}
+
 	// the count of a page's findings
 	if (text.startsWith('select count(*) from "inspection_findings"')) {
 		return countFindings(sentQuery)
@@ -391,6 +401,7 @@ test("the Topics feed pages through five inspection findings at a time and keeps
 	)
 	expect(pages.map(({ findings }) => findings.length)).toEqual([5, 5, 2])
 	expect(pages.map(({ findingCount }) => findingCount)).toEqual([12, 12, 12])
+	expect(pages.map((page) => page.filterCounts?.databaseQueries)).toEqual([12, 12, 12])
 	expect(pages.flatMap(({ findings }) => findings.map(({ id }) => id))).toEqual(
 		storedFindings.slice(0, 12).map(({ id }) => id),
 	)
@@ -501,7 +512,9 @@ test("a report card row's subject filter reads the subject's findings the latest
 	// the page select and the count both bind the subject and its finding types
 	storedFindings = [toStoredFinding("finding-1")]
 	await readFindings("member-1", "?subject=databaseQueries&isInspected=true&page=1")
-	const findingsReads = sentQueries.filter(({ text }) => /from "inspection_findings"/.test(text))
+	const findingsReads = sentQueries.filter(
+		({ text }) => /from "inspection_findings"/.test(text) && !text.includes("group by"),
+	)
 	expect(findingsReads.length).toBeGreaterThan(0)
 
 	// each read matches the subject, or no subject and one of the subject's finding types, and leaves out a finding whose
@@ -787,4 +800,23 @@ test("thumbs from a visitor, on a hidden Topic, on another Topic's finding, or o
 	)
 	expect(ratingWrites).toEqual([])
 	expect(storedRatings.size).toBe(0)
+})
+
+test("issue types combine with status before counting and sorting the page", async () => {
+	// Both type clauses must reach the page and the total count.
+	storedFindings = [toStoredFinding("finding-1")]
+	const [status] = await readFindings(
+		"member-1",
+		"?page=1&issueTypes=databaseQueries,hotPathIo&statuses=open&sort=recent",
+	)
+	expect(status).toBe(200)
+	const reads = sentQueries.filter(
+		({ text }) => text.includes('from "inspection_findings"') && !text.includes("group by"),
+	)
+	expect(reads.length).toBeGreaterThanOrEqual(2)
+	for (const { values } of reads) {
+		expect(values).toEqual(expect.arrayContaining(["open", "databaseQueries", "hotPathIo"]))
+	}
+	const [invalid] = await readFindings("member-1", "?page=1&issueTypes=databaseQueries,unknown")
+	expect(invalid).toBe(400)
 })

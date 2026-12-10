@@ -46,6 +46,7 @@ import {
 } from "drizzle-orm/pg-core"
 import {
 	encryptedJson,
+	encryptedPackageChanges,
 	encryptedText,
 	inspectionFixEffort,
 	inspectionKind,
@@ -208,7 +209,8 @@ export const inspectionRepositories = pgTable(
 		githubRepositoryId: bigint("github_repository_id", { mode: "number" }).notNull(),
 		githubOwner: text("github_owner").notNull(),
 		githubName: text("github_name").notNull(),
-		usesFreePublicInspectionAllowance: boolean("uses_free_public_inspection_allowance").notNull().default(false),
+		// Retained only for the previous release during a rolling deployment.
+		legacyPublicInspection: boolean("uses_free_public_inspection_allowance").notNull().default(false),
 		readBaseline: encryptedJson("read_baseline"),
 		// An owner's ordered choices survive a canceled plan change. They only limit work above the actual plan capacity.
 		repositoryPriority: integer("repository_priority"),
@@ -233,7 +235,7 @@ export const inspectionRepositories = pgTable(
 		moduleCount: integer("module_count"),
 		// which of a UTC month's scheduled weekdays a monthly scheduled Inspection starts on
 		scheduledWeekOfMonth: weekOfMonth("scheduled_week_of_month").notNull().default("first"),
-		// the last succeeded Inspection's commit, and when the sweep last read the default branch and started nothing
+		// the last succeeded Inspection's commit, and when the sweep last read the default branch
 		inspectedCommitSha: text("inspected_commit_sha"),
 		commitCheckedAt: timestamp("commit_checked_at", { withTimezone: true }),
 		// when the owner was last told that a scheduled Inspection was skipped for budget
@@ -247,10 +249,10 @@ export const inspectionRepositories = pgTable(
 	(table) => [
 		uniqueIndex("free_public_inspection_owner_kind")
 			.on(table.ownerId, table.inspectionKind)
-			.where(sql`${table.usesFreePublicInspectionAllowance}`),
+			.where(sql`${table.legacyPublicInspection}`),
 		check(
 			"free_public_repository",
-			sql`not ${table.usesFreePublicInspectionAllowance} or (${table.githubGrantId} is null and ${table.repositoryVisibility} = 'public')`,
+			sql`not ${table.legacyPublicInspection} or (${table.githubGrantId} is null and ${table.repositoryVisibility} = 'public')`,
 		),
 		check(
 			"topic_repository_private_fields",
@@ -288,7 +290,8 @@ export const inspections = pgTable(
 		// could not read it, and the size that pin measured
 		commitSha: text("commit_sha"),
 		commitSubject: encryptedText("commit_subject"),
-		usesFreePublicInspectionAllowance: boolean("uses_free_public_inspection_allowance").notNull().default(false),
+		// Historical costs remain separate from the owner’s monthly budget.
+		isPlatformSponsored: boolean("uses_free_public_inspection_allowance").notNull().default(false),
 		inspectionPayer: text("inspection_payer").$type<"platform" | "customer">().notNull().default("platform"),
 		provider: text("provider").$type<InspectionProvider>(),
 		providerModelId: encryptedText("provider_model_id"),
@@ -304,6 +307,11 @@ export const inspections = pgTable(
 		readEstimateCents: integer("read_estimate_cents"),
 		changedBytes: bigint("changed_bytes", { mode: "number" }),
 		selectionBytes: bigint("selection_bytes", { mode: "number" }),
+		inspectionPackageChanges: encryptedPackageChanges("upgrade_rows").$type<{
+			rows: import("@carlnotes/contracts/inspectionPackageChanges").InspectionPackageChange[]
+			fixGuidanceByPackageChangeActionId?: Record<string, string>
+			incomplete: boolean
+		}>(),
 		readEvidence: encryptedJson("read_evidence"),
 		readAlias: text("read_alias"),
 

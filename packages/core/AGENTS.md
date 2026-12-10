@@ -500,11 +500,12 @@ reaches the page, `lib/inspectionReportCard.ts` holds its copy, its score text, 
 checked, and a subject row's link checks Open alone. `InspectionReportCardInfo` reads the report card again in an
 inspection Topic's info popup and shows its rows under the app's labeled `Section`, each subject's open issues as text.
 
-`components/NewInspectionDialog` creates an inspection Topic: the line "Carl audits the [kind] for your GitHub
-repository." uses `INSPECTION_KIND_OPTIONS`. Readers can search their connected repositories or enter a GitHub URL
-and choose Estimate cost. `InspectionRepositoryPicker` refreshes installations after GitHub setup.
-`InspectionFundingChoice` switches a public Quality URL between monthly free and paid use.
-`NewInspectionTopicFields` sets up a new Topic. A paid conversion keeps the Topic's settings.
+`components/NewInspectionDialog` creates an inspection Topic. Its inspection kind picker uses `INSPECTION_KIND_OPTIONS`. All signed-in users can search their connected repositories or enter a GitHub URL
+and choose Estimate cost. Start inspection opens Plans on a plan refusal. `InspectionRepositoryPicker` refreshes installations after GitHub setup.
+`InspectionFindingsList` uses the same Filter and Sort controls across all three kinds. Counts cover all pages.
+`InspectionPackageChangeInfo` shows one package change inside the issue popup, with its versions, evidence and workspaces.
+The report shows the score, coverage and any repository recheck. A report link narrows the list to one subject.
+`NewInspectionTopicFields` sets up a new Topic.
 `hooks/useCombobox.ts` handles search and selection for both apps. Choosing a repository closes the list, while
 multi-select fields keep it open. The dialog then shows the schedule, visibility, workspaces, Cancel and Start inspection.
 `lib/newInspection.ts` holds the copy and rules. `lib/newInspectionStories.ts` supplies the stories.

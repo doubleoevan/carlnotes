@@ -1,3 +1,4 @@
+import type { InspectionPackageChange } from "@carlnotes/contracts/inspectionPackageChanges"
 import {
 	type RepositoryTakeawayTag,
 	TOPIC_MEMORY_PAGE_SIZE,
@@ -9,6 +10,7 @@ import { type DbHandle, db } from "@carlnotes/db"
 import { isAllowed } from "@carlnotes/db/authorization"
 import {
 	repositoryTakeaways as facts,
+	inspectionFindings,
 	inspectionRepositories,
 	inspections,
 	repositoryTakeawayFeedback as votes,
@@ -17,6 +19,7 @@ import { topics } from "@carlnotes/db/schema/topics"
 import { gatedTopicColumns, loadTopicRole } from "@carlnotes/db/topicPermissions"
 import { and, desc, eq, inArray, sql } from "drizzle-orm"
 import type { InspectionRepositoryMap } from "./inspectionRepositoryMap"
+import type { PerformanceSite } from "./packageReplacementReviews"
 import { repositoryPool, takeawayIdentity, toRepositoryTakeaways } from "./repositoryTakeaways"
 
 // Recompute all ownership boundaries from current rows, including after a transfer or a grant revocation.
@@ -34,7 +37,7 @@ async function loadJournalScope(handle: DbHandle, topicId: string): Promise<Scop
 			and(eq(topics.id, inspectionRepositories.topicId), eq(topics.ownerId, inspectionRepositories.ownerId)),
 		)
 		.where(eq(topics.id, topicId))
-	if (!row?.inspectionKind || (row.repositoryVisibility !== "public" && row.visibility !== "private")) {
+	if (!row?.inspectionKind || (row.repositoryVisibility !== "public" && row.visibility === "public")) {
 		return null
 	}
 	return { ...row, inspectionKind: row.inspectionKind, pool: repositoryPool(row.ownerId, row.teamId, row.repositoryId) }
@@ -55,16 +58,25 @@ export async function publishRepositoryTakeaways(
 	topicId: string,
 	commitSha: string,
 	map: InspectionRepositoryMap,
+	inspectionPackageChanges?: InspectionPackageChange[] | null,
 ): Promise<void> {
 	const scope = await loadJournalScope(handle, topicId)
 	if (!scope) {
 		return
 	}
 	await lockJournal(handle, scope.pool)
-	const current = await handle.select().from(facts).where(eq(facts.pool, scope.pool))
-	const pendingTakeawaysByIdentity = new Map(
-		toRepositoryTakeaways(map.files, scope.inspectionKind).map((fact) => [takeawayIdentity(fact), fact]),
-	)
+	// Both source inspections publish route facts. A Tech Stack read only replaces package evidence.
+	const tags =
+		scope.inspectionKind === "upgrades"
+			? ([scope.inspectionKind] as const)
+			: (["product", scope.inspectionKind] as const)
+	const current = await handle
+		.select()
+		.from(facts)
+		.where(and(eq(facts.pool, scope.pool), inArray(facts.tag, [...tags])))
+	const claims = scope.inspectionKind === "upgrades" ? [] : toRepositoryTakeaways(map.files, scope.inspectionKind)
+	appendPackageChangeFacts(claims, map, inspectionPackageChanges)
+	const pendingTakeawaysByIdentity = new Map(claims.slice(0, 100).map((fact) => [takeawayIdentity(fact), fact]))
 	const stale: string[] = []
 	for (const prior of current) {
 		if (prior.status === "outdated") {
@@ -125,6 +137,58 @@ async function readableSources(handle: DbHandle, destination: Scope, userId: str
 	}
 	return sources
 }
+
+/** Match only open Performance evidence at this commit in the same authorized repository pool. */
+export async function performanceSites(
+	topicId: string,
+	ownerId: string,
+	commitSha: string,
+): Promise<PerformanceSite[]> {
+	// Resolve current ownership, team and visibility before selecting any encrypted location.
+	const scope = await loadJournalScope(db, topicId)
+	if (
+		!scope ||
+		scope.ownerId !== ownerId ||
+		scope.inspectionKind !== "upgrades" ||
+		!(await isAllowed(ownerId, "topic:view", scope))
+	) {
+		return []
+	}
+	const sources = await readableSources(db, scope, ownerId)
+	if (!sources.length) {
+		return []
+	}
+	// Match the latest successful Performance Inspection to this commit.
+	const [latestPerformanceInspection] = await db
+		.select({ id: inspections.id, commit: inspections.commitSha, topicId: inspections.topicId })
+		.from(inspections)
+		.where(
+			and(
+				inArray(inspections.topicId, sources),
+				eq(inspections.ownerId, ownerId),
+				eq(inspections.inspectionKind, "performance"),
+				eq(inspections.status, "succeeded"),
+			),
+		)
+		.orderBy(desc(inspections.startedAt))
+		.limit(1)
+	if (!latestPerformanceInspection?.topicId || latestPerformanceInspection.commit !== commitSha) {
+		return []
+	}
+	return db
+		.select({ filePath: inspectionFindings.filePath, line: inspectionFindings.focusLine })
+		.from(inspectionFindings)
+		.where(
+			and(
+				eq(inspectionFindings.topicId, latestPerformanceInspection.topicId),
+				eq(inspectionFindings.lastSeenInspectionId, latestPerformanceInspection.id),
+				eq(inspectionFindings.lastSeenCommitSha, commitSha),
+				eq(inspectionFindings.isNotInspected, false),
+				inArray(inspectionFindings.status, ["open", "reopened"]),
+			),
+		)
+}
+
 async function eligibleFacts(
 	handle: DbHandle,
 	scope: Scope,
@@ -157,7 +221,7 @@ export async function repositoryReadContext(
 	ownerId: string,
 	map: InspectionRepositoryMap,
 	purpose: "read" | "script",
-): Promise<{ lines: string[]; rejectedPaths: Set<string> }> {
+): Promise<{ lines: string[]; rejectedPaths: Set<string>; rankScope?: string }> {
 	const empty = { lines: [], rejectedPaths: new Set<string>() }
 	const scope = await loadJournalScope(db, topicId)
 	if (!scope || scope.ownerId !== ownerId || !(await isAllowed(ownerId, "topic:view", scope))) {
@@ -167,7 +231,7 @@ export async function repositoryReadContext(
 	const statuses = purpose === "read" ? (["active", "rejected"] as const) : (["active"] as const)
 	const available = (await eligibleFacts(db, scope, ownerId, [...statuses])).filter((f) => files.has(f.evidence.path))
 	if (!available.length) {
-		return empty
+		return { ...empty, rankScope: JSON.stringify([scope.pool, scope.visibility]) }
 	}
 	const feedback = await db
 		.select()
@@ -202,6 +266,12 @@ export async function repositoryReadContext(
 		.slice(0, 30)
 		.map(({ tag, evidence: { text, path, line } }) => JSON.stringify({ tag, text, path, line }))
 	return {
+		// Even a correction outside the prompt window invalidates prior scores.
+		rankScope: JSON.stringify([
+			scope.pool,
+			scope.visibility,
+			available.map(({ id, version, sourceTopicId }) => [id, version, sourceTopicId]),
+		]),
 		lines: [...corrections.slice(0, 10), ...evidence],
 		rejectedPaths: new Set(available.filter((f) => rejected.has(f.id)).map((f) => f.evidence.path)),
 	}
@@ -222,11 +292,23 @@ export async function scriptJournalBackground(
 	ownerId: string,
 ): Promise<string[]> {
 	const [row] = await db
-		.select({ evidence: inspections.readEvidence })
+		.select({ evidence: inspections.readEvidence, inspectionPackageChanges: inspections.inspectionPackageChanges })
 		.from(inspections)
 		.where(and(eq(inspections.id, inspectionId), eq(inspections.ownerId, ownerId), eq(inspections.topicId, topicId)))
 	const map = (row?.evidence as { map?: InspectionRepositoryMap } | null)?.map
-	return map ? repositoryBackground(topicId, ownerId, map, "script") : []
+	if (!row || !map) {
+		return []
+	}
+	// Read only material the current ownership pool still permits.
+	const context = await repositoryReadContext(topicId, ownerId, map, "script")
+	if (!row.inspectionPackageChanges || !context.rankScope) {
+		return context.lines
+	}
+	const scope = JSON.stringify({
+		packagesWithEvidence: new Set(row.inspectionPackageChanges.rows.map((entry) => entry.packageName)).size,
+		partialCoverage: row.inspectionPackageChanges.incomplete,
+	})
+	return [scope, ...context.lines]
 }
 
 const journalTagLabels = {
@@ -315,4 +397,24 @@ export async function rateRepositoryTakeaway(
 			.where(eq(facts.id, takeawayId))
 		return true
 	})
+}
+
+function appendPackageChangeFacts(
+	claims: ReturnType<typeof toRepositoryTakeaways>,
+	map: InspectionRepositoryMap,
+	inspectionPackageChanges?: InspectionPackageChange[] | null,
+): void {
+	const hashes = new Map(map.files.map((file) => [file.path, file.hash]))
+	for (const row of inspectionPackageChanges ?? []) {
+		for (const site of row.packageCallSites) {
+			const digest = hashes.get(site.filePath)
+			if (!digest || !/^[-\w./@+]+$/.test(site.filePath)) {
+				continue
+			}
+			const text = `${site.filePath} calls ${site.api} from ${row.packageName}.`
+			if (text.length <= 400) {
+				claims.push({ tag: "upgrades", text, path: site.filePath, line: site.line, symbol: site.symbolName, digest })
+			}
+		}
+	}
 }

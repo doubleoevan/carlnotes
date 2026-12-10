@@ -16,6 +16,7 @@ import { Pressable, View } from "react-native"
 import { Button } from "@/components/primitives/button"
 import { Icon } from "@/components/primitives/icon"
 import { Text } from "@/components/primitives/text"
+import { InspectionBadge } from "@/components/primitives/topic-image"
 import { useApiImageProps } from "@/hooks/useApiImageProps"
 import { useTopicVideoPlayer } from "@/useTopicVideoPlayer"
 import {
@@ -67,6 +68,7 @@ export const TOPIC_VIDEO_PLAYER_ELEMENTS: TopicVideoPlayerElements = {
 	),
 	Text: ({ children, className }) => <Text className={className}>{children}</Text>,
 	Surface: TopicVideoSurface,
+	InspectionBadge,
 	PlayButton: ({ label, isPlaying, onPress }) => (
 		<playButtonElements.Button label={label} size="lg" onPress={onPress}>
 			<playButtonElements.Icon isPlaying={isPlaying} size="lg" />

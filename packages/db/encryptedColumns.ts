@@ -73,6 +73,7 @@ export const ENCRYPTED_TYPE_COLUMNS: PgColumn[] = [
 	repositoryTakeawayFeedback.note,
 	inspections.commitSubject,
 	inspections.readEvidence,
+	inspections.inspectionPackageChanges,
 	inspectionRepositories.readBaseline,
 	inspectionRepositories.privateRepository,
 	inspectionRepositories.privateModulePaths,

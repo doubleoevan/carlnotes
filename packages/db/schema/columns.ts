@@ -40,6 +40,7 @@ import {
 	visibilities,
 	weeksOfMonth,
 } from "@carlnotes/contracts/enums"
+import { toStoredPackageChanges } from "@carlnotes/contracts/inspectionPackageChanges"
 import { inspectionFixEfforts } from "@carlnotes/contracts/inspections"
 import { podcastEpisodeFormats } from "@carlnotes/contracts/podcast"
 import { decryptPrivateText, encryptPrivateText } from "@carlnotes/server/privateText"
@@ -171,8 +172,8 @@ export const encryptedText = customType<{ data: string; driverData: string }>({
 
 // a jsonb column whose value is encrypted as json text and stored as one json string, so the column keeps its type.
 // name its value's type with $type
-export const encryptedJson = customType<{ data: unknown; driverData: string }>({
-	dataType() {
+const encryptedJsonCodec = {
+	dataType(): string {
 		return "jsonb"
 	},
 	// the driver parses jsonb, so the value is the ciphertext string. a driver that does not returns its json text
@@ -182,6 +183,15 @@ export const encryptedJson = customType<{ data: unknown; driverData: string }>({
 	},
 	toDriver(value: unknown): string {
 		return JSON.stringify(encryptPrivateText(JSON.stringify(value)))
+	},
+}
+export const encryptedJson = customType<{ data: unknown; driverData: string }>(encryptedJsonCodec)
+
+// Decode old Tech Stack reports at the same boundary as their encrypted content.
+export const encryptedPackageChanges = customType<{ data: unknown; driverData: string }>({
+	...encryptedJsonCodec,
+	fromDriver(value: unknown): unknown {
+		return toStoredPackageChanges(encryptedJsonCodec.fromDriver(value))
 	},
 })
 

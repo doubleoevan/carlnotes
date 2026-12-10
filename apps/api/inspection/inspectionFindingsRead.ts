@@ -12,11 +12,14 @@ import {
 	type InspectionFindingStatus,
 	type InspectionFindingsResponse,
 	type InspectionFixEffort,
+	type InspectionIssueType,
 	type InspectionSubject,
 	inspectionFindingImpacts,
 	inspectionFindingStatuses,
 	inspectionFindingTypes,
+	inspectionSubjects,
 	toGitHubPermalink,
+	toInspectionFilterCounts,
 	toShownLines,
 } from "@carlnotes/contracts/inspections"
 import { db } from "@carlnotes/db"
@@ -30,6 +33,7 @@ import { and, asc, count, desc, eq, inArray, isNotNull, isNull, or, type SQL, sq
 import { alias } from "drizzle-orm/pg-core"
 import { z } from "zod"
 import { parseJsonCursor, toJsonCursor } from "../cursors"
+import { readPublishedPackageChangeData, toPackageFilterCounts, toPackageIssuePage } from "./inspectionPackageChanges"
 
 // a page's cursor: the last finding's status, Carl's rank of it, impact, last seen time in epoch seconds to the
 // microsecond, and id. a cursor from before the ranks reads as unranked
@@ -78,6 +82,7 @@ const lastSeenInspections = alias(inspections, "last_seen_inspections")
 const findingColumns = {
 	id: inspectionFindings.id,
 	findingType: inspectionFindings.findingType,
+	subject: inspectionFindings.subject,
 	filePath: inspectionFindings.filePath,
 	symbolName: inspectionFindings.symbolName,
 	startLine: inspectionFindings.startLine,
@@ -131,7 +136,6 @@ type InspectionFindingRow = Omit<
 	// and the score's fields, which only the report card reads
 	| "severity"
 	| "isOnHotPath"
-	| "subject"
 	// and the last seen Inspection, the symbol lines' hash, and the row's times, which the read never returns
 	| "lastSeenInspectionId"
 	| "symbolLinesHash"
@@ -189,6 +193,8 @@ function selectInspectionFindingRows({
 // what a page read asks for: the reader, null for a visitor, the page after a cursor or a numbered page counted from 1,
 // and the page size, fewer for read_inspection_findings's page that fits fewer
 type ReadInspectionFindingsOptions = {
+	includePackageChanges?: boolean
+	issueTypes?: InspectionIssueType[]
 	topicId: string
 	userId: string | null
 	// the statuses and the subject the page holds, every one if none, and whether it holds only the findings the latest
@@ -210,6 +216,8 @@ type ReadInspectionFindingsOptions = {
  * cursor that does not parse.
  */
 export async function readInspectionFindings({
+	includePackageChanges,
+	issueTypes,
 	topicId,
 	userId,
 	statuses,
@@ -222,18 +230,41 @@ export async function readInspectionFindings({
 }: ReadInspectionFindingsOptions): Promise<InspectionFindingsResponse | null> {
 	// a cursor that does not parse reads nothing
 	const afterCursor = cursor ? parseJsonCursor(inspectionFindingsCursor, cursor) : null
-	const filterKey = JSON.stringify([topicId, subject, !!shouldShowLatestReadOnly, statuses?.toSorted(), sort])
-	if (cursor && (!afterCursor || (afterCursor.scope ? afterCursor.scope !== filterKey : sort === "recent"))) {
+	const scope = [topicId, subject, !!shouldShowLatestReadOnly, statuses?.toSorted(), sort]
+	const filterKey = toFilterKey(scope, issueTypes)
+	if (cursor && !isMatchingCursor(afterCursor, filterKey, sort)) {
 		return null
 	}
 
 	// the Topic's findings of the statuses and the subject, and of those the ones after the cursor
-	const statusFilters = toFindingsFilters({ topicId, statuses, subject, isInspected: shouldShowLatestReadOnly })
+	const statusFilters = toFindingsFilters({
+		topicId,
+		statuses,
+		subject,
+		issueTypes: includePackageChanges ? undefined : issueTypes,
+		isInspected: shouldShowLatestReadOnly,
+	})
 	const pageFilter = afterCursor ? and(...statusFilters, toAfterCursorFilter(afterCursor)) : and(...statusFilters)
+
+	// Numbered Tech Stack pages count package changes before applying the offset. Cursor reads retain finding semantics.
+	if (includePackageChanges && pageNumber) {
+		return readPackageIssues({
+			topicId,
+			userId,
+			pageFilter,
+			sort,
+			pageNumber,
+			pageSize,
+			issueTypes,
+			statuses,
+			scopeFilter: and(...toFindingsFilters({ topicId, subject, isInspected: shouldShowLatestReadOnly })),
+			includeUnlinkedPackageChanges: !subject && !shouldShowLatestReadOnly,
+		})
+	}
 
 	// the page and one more finding, which says whether more remain, beside the count, the repository, and the latest
 	// counts
-	const [findingRows, [findingCountRow], findingContext] = await Promise.all([
+	const [findingRows, [findingCountRow], findingContext, filterCounts] = await Promise.all([
 		selectInspectionFindingRows({
 			filter: pageFilter,
 			order: sort === "recent" ? "recent" : "list",
@@ -247,16 +278,132 @@ export async function readInspectionFindings({
 			.from(inspectionFindings)
 			.where(and(...statusFilters)),
 		readFindingContext(topicId),
+		pageNumber
+			? readInspectionFilterCounts({ topicId, statuses, issueTypes, subject, isInspected: shouldShowLatestReadOnly })
+			: undefined,
 	])
 
 	// the page's findings, the cursor after its last if more remain, the count, and the latest counts
 	const pageRows = findingRows.slice(0, pageSize)
 	const lastRow = findingRows.length > pageSize ? pageRows.at(-1) : undefined
 	return {
+		filterCounts,
 		findings: pageRows.map((findingRow) => toInspectionFinding(findingRow, findingContext)),
 		nextCursor: lastRow ? toJsonCursor({ ...toCursor(lastRow), scope: filterKey, sort }) : null,
 		findingCount: findingCountRow?.findingCount ?? 0,
 		counts: findingContext.counts,
+	}
+}
+
+// Keep existing cursors valid for a reader who selected no specific types.
+function toFilterKey(scope: unknown[], issueTypes?: InspectionIssueType[]): string {
+	return JSON.stringify(issueTypes ? [...scope, issueTypes.toSorted()] : scope)
+}
+
+// Older cursors predate the optional issue type filter.
+function isMatchingCursor(cursor: { scope?: string } | null | undefined, scope: string, sort: string): boolean {
+	return !!cursor && (cursor.scope ? cursor.scope === scope : sort !== "recent")
+}
+
+// Count status and type combinations without loading the issue text or individual rows from other pages.
+async function readInspectionFilterCounts({
+	topicId,
+	statuses,
+	subject,
+	isInspected,
+	issueTypes,
+}: Pick<ReadInspectionFindingsOptions, "topicId" | "statuses" | "subject" | "isInspected" | "issueTypes">): Promise<
+	Record<string, number>
+> {
+	const { status, findingType, subject: storedSubject } = inspectionFindings
+	const groups = await db
+		.select({ status, findingType, subject: storedSubject, count: count() })
+		.from(inspectionFindings)
+		.where(and(...toFindingsFilters({ topicId, isInspected })))
+		.groupBy(status, findingType, storedSubject)
+	return toInspectionFilterCounts(
+		groups.map((group) => ({
+			status: group.status,
+			types: [group.subject ?? FINDING_TYPE_SUBJECTS[group.findingType]],
+			count: group.count,
+		})),
+		statuses,
+		subject ? [subject] : issueTypes,
+	)
+}
+
+// Load ordered IDs before paging. A shared finding can occur on both sides of a page boundary.
+async function readPackageIssues({
+	statuses,
+	scopeFilter,
+	issueTypes,
+	topicId,
+	userId,
+	pageFilter,
+	sort,
+	pageNumber,
+	pageSize,
+	includeUnlinkedPackageChanges,
+}: {
+	topicId: string
+	userId: string | null
+	pageFilter: SQL | undefined
+	sort: "rank" | "recent"
+	pageNumber: number
+	pageSize: number
+	includeUnlinkedPackageChanges: boolean
+	statuses?: InspectionFindingStatus[]
+	scopeFilter: SQL | undefined
+	issueTypes?: InspectionIssueType[]
+}): Promise<InspectionFindingsResponse> {
+	const [ordered, { page }, context] = await Promise.all([
+		db
+			.select({ id: inspectionFindings.id, status: inspectionFindings.status })
+			.from(inspectionFindings)
+			.where(scopeFilter)
+			.orderBy(
+				...(sort === "recent" ? [desc(inspectionFindings.lastSeenAt), asc(inspectionFindings.id)] : FINDINGS_ORDER),
+			),
+		readPublishedPackageChangeData(topicId, true),
+		readFindingContext(topicId),
+	])
+
+	// Closed findings retain their evidence but cannot request Fix Prompts.
+	const { ids, inspectionPackageChanges, findingCount } = toPackageIssuePage(
+		ordered.filter(({ status }) => !statuses?.length || statuses.includes(status)).map(({ id }) => id),
+		page.inspectionPackageChanges,
+		includeUnlinkedPackageChanges && (!statuses?.length || statuses.includes("open")),
+		(pageNumber - 1) * pageSize,
+		pageSize,
+		issueTypes,
+		sort,
+	)
+	const selected = ids.length
+		? await selectInspectionFindingRows({
+				filter: and(pageFilter, inArray(inspectionFindings.id, ids)),
+				limit: ids.length,
+				userId,
+				order: sort === "recent" ? "recent" : "list",
+			})
+		: []
+	return {
+		...page,
+		filterCounts: toPackageFilterCounts(
+			ordered,
+			page.inspectionPackageChanges,
+			includeUnlinkedPackageChanges,
+			statuses,
+			issueTypes,
+		),
+		packageInspectionSnapshot: page.packageInspectionSnapshot && {
+			...page.packageInspectionSnapshot,
+			repository: context.repository,
+		},
+		inspectionPackageChanges,
+		findings: selected.map((row) => toInspectionFinding(row, context)),
+		findingCount,
+		nextCursor: null,
+		counts: context.counts,
 	}
 }
 
@@ -278,7 +425,18 @@ export async function readInspectionFinding({
 		selectInspectionFindingRows({ filter: findingFilter, limit: 1, userId }),
 		readFindingContext(topicId),
 	])
-	return findingRow ? toInspectionFinding(findingRow, findingContext) : null
+	if (!findingRow) {
+		return null
+	}
+	// Podcast chapter popups need the same published dependency evidence as the Issues table.
+	const finding = toInspectionFinding(findingRow, findingContext)
+	if ((findingRow.subject ?? FINDING_TYPE_SUBJECTS[findingRow.findingType]) === "stackHealth") {
+		const { page } = await readPublishedPackageChangeData(topicId, true)
+		finding.packageChange = page.inspectionPackageChanges.find(
+			(packageChange) => packageChange.inspectionFindingId === findingId,
+		)
+	}
+	return finding
 }
 
 // a finding as every read returns it, with the fix sketch only a Fix Prompt quotes and the fix effort whose model lines
@@ -292,6 +450,7 @@ export type FixPromptFinding = {
 
 // what an export's read asks for: the Topic and the reader, then the statuses and the subject, every one if none
 type FixPromptFindingsOptions = {
+	selectedIds?: string[]
 	topicId: string
 	userId: string
 	statuses?: InspectionFindingStatus[]
@@ -313,12 +472,14 @@ export async function readFixPromptFindings({
 	subject,
 	order,
 	isInspected: shouldShowLatestReadOnly,
+	selectedIds,
 	limit,
 }: FixPromptFindingsOptions): Promise<FixPromptFinding[]> {
 	// the Topic's findings of the list's statuses, every status if none, of the subject if one, and only those the latest
 	// Inspection read if asked
 	const findingsFilter = and(
 		...toFindingsFilters({ topicId, statuses, subject, isInspected: shouldShowLatestReadOnly }),
+		selectedIds ? inArray(inspectionFindings.id, selectedIds) : undefined,
 	)
 
 	// Limit decryption to the same ordered findings that the export returns.
@@ -360,11 +521,12 @@ export async function readFixPromptFindings({
 // the filters of a Topic's findings of the statuses, every status if none, of the subject if one, and only those the
 // latest Inspection read if asked
 function toFindingsFilters({
+	issueTypes,
 	topicId,
 	statuses,
 	subject,
 	isInspected: shouldShowLatestReadOnly,
-}: Pick<ReadInspectionFindingsOptions, "topicId" | "statuses" | "subject" | "isInspected">): SQL[] {
+}: Pick<ReadInspectionFindingsOptions, "topicId" | "statuses" | "subject" | "isInspected" | "issueTypes">): SQL[] {
 	// the Topic, then the statuses if given
 	const filters: SQL[] = [eq(inspectionFindings.topicId, topicId)]
 	if (statuses?.length) {
@@ -372,6 +534,10 @@ function toFindingsFilters({
 	}
 
 	// the subject's findings if given, and the findings the latest Inspection read if asked
+	if (issueTypes?.length) {
+		const subjects = inspectionSubjects.filter((value) => issueTypes.includes(value))
+		filters.push(or(...subjects.map(toSubjectFilter)) ?? sql`false`)
+	}
 	if (subject) {
 		filters.push(toSubjectFilter(subject))
 	}

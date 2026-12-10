@@ -67,6 +67,7 @@ const CREATE_REFUSAL_STATUSES: Record<InspectionCreateRefusalKind, ContentfulSta
 	notPublic: 422,
 	archived: 422,
 	overSizeLimit: 422,
+	unsupportedStack: 422,
 	unknownModulePath: 422,
 	overTreeLimit: 422,
 	budgetSpent: 402,
@@ -89,7 +90,7 @@ export const inspectionsRoute = new Hono<AppEnv>()
 			}
 
 			// the preview, which writes nothing
-			const previewResult = await previewInspectionTopic({ userId, ...context.req.valid("json") })
+			const previewResult = await previewInspectionTopic({ userId, ...context.req.valid("json") }, "dialog")
 			if (previewResult.status === "unavailable") {
 				return context.json({ error: INSPECTION_UNAVAILABLE_ERROR }, 503)
 			}
@@ -106,8 +107,12 @@ export const inspectionsRoute = new Hono<AppEnv>()
 			return context.json({ error: "unauthorized" }, 401)
 		}
 
-		// the create, and a GitHub read that failed for a reason other than the repository
-		const createResult = await createInspectionTopic({ userId, ...context.req.valid("json") })
+		// Never turn a request for a free inspection from an older app into a paid one.
+		const { usesFreePublicInspectionAllowance, ...request } = context.req.valid("json")
+		if (usesFreePublicInspectionAllowance) {
+			return context.json({ error: "This offer has ended. Update the app to review the inspection cost." }, 409)
+		}
+		const createResult = await createInspectionTopic({ userId, ...request })
 		if (createResult.status === "unavailable") {
 			return context.json({ error: INSPECTION_UNAVAILABLE_ERROR }, 503)
 		}
@@ -212,11 +217,7 @@ export const inspectionsRoute = new Hono<AppEnv>()
 		// a refusal with its reason, where an admin's pause reads as paused
 		if (startResult.status === "refused") {
 			const refusal: InspectionStartRefusal = startResult.refusal === "switchedOff" ? "paused" : startResult.refusal
-			const refusalResponse: InspectionStartRefusalResponse = {
-				refusal,
-				shortCents: startResult.shortCents,
-				usesFreePublicInspectionAllowance: startResult.usesFreePublicInspectionAllowance,
-			}
+			const refusalResponse: InspectionStartRefusalResponse = { refusal, shortCents: startResult.shortCents }
 			return context.json(refusalResponse, REFUSAL_STATUSES[startResult.refusal])
 		}
 
@@ -280,8 +281,8 @@ async function toStartAccessStatus(userId: string, topicId: string): Promise<"al
 function toCreateRefusalResponse(context: Context<AppEnv>, refused: InspectionCreateRefused): Response {
 	const { refusal, shortCents, modules, inspectableBytes } = refused
 	const refusalResponse: InspectionCreateRefusalResponse = {
+		unsupportedWorkspaces: refused.unsupportedWorkspaces,
 		refusal: refusal === "switchedOff" ? "paused" : refusal,
-		pauseReason: refused.pauseReason,
 		shortCents,
 		modules,
 		inspectableBytes,

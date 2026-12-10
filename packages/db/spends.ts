@@ -28,10 +28,10 @@ export async function recordSpend(
 	handle: DbHandle = db,
 ): Promise<void> {
 	if (dollars > 0) {
-		// Pin sponsorship in the insert so the episode can later be removed without rebilling its owner.
-		const usesFreePublicInspectionAllowance = podcastEpisodeId
+		// Keep the original payer on delayed film charges, even after an episode is removed.
+		const isPlatformSponsored = podcastEpisodeId
 			? sql`exists(select 1 from ${podcastEpisodes} join ${inspections} on ${inspections.id}=${podcastEpisodes.inspectionId}
-			where ${podcastEpisodes.id}=${podcastEpisodeId} and ${inspections.usesFreePublicInspectionAllowance})`
+			where ${podcastEpisodes.id}=${podcastEpisodeId} and ${inspections.isPlatformSponsored})`
 			: undefined
 		const insert = handle.insert(spends).values({
 			id,
@@ -40,7 +40,7 @@ export async function recordSpend(
 			userId,
 			topicId,
 			podcastEpisodeId,
-			usesFreePublicInspectionAllowance,
+			isPlatformSponsored,
 			createdAt: costIncurredAt,
 		})
 		await (id ? insert.onConflictDoNothing({ target: spends.id }) : insert)

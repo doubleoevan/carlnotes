@@ -65,21 +65,22 @@ export const InspectionTopic: Story = {
 	},
 }
 
-// Private repositories have an editable title without visibility or invite controls.
+// The Share action must keep the saved visibility for a private repository.
 export const PrivateInspection: Story = {
 	args: {
 		topic: toTestTopicResponse({
 			name: "Mapstore Performance",
 			inspectionKind: "performance",
 			visibility: "private",
-			inspectionRepository: { ...INSPECTION_STORY_REPOSITORY, isVisibilityLocked: true },
+			inspectionRepository: { ...INSPECTION_STORY_REPOSITORY, isPrivateRepository: true },
 		}),
 		isMakingTopicPublic: true,
 	},
 	play: async () => {
 		const title = await screen.findByDisplayValue("Mapstore Performance")
 		await expect(title).toBeEnabled()
-		await expect(screen.queryByText("Visibility")).not.toBeInTheDocument()
+		await expect(screen.getByRole("combobox", { name: "Visibility" })).toHaveTextContent("private")
+		await expect(screen.getByText("Private repos can’t have public inspections.")).toBeVisible()
 		await expect(screen.queryByText("Invite people")).not.toBeInTheDocument()
 	},
 }

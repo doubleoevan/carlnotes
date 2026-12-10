@@ -76,14 +76,34 @@ const FILE_TEXT = Array.from({ length: 200 }, (_, i) => `line ${i + 1}`).join("\
 
 // stub the Inspection, its architecture read, its saved script, the narrated findings' rows, and the snapshot, and
 // return the publish's spy and the snapshot's
-function stubPublish(savedScript: PodcastEpisodeScript): {
+function stubPublish(
+	savedScript: PodcastEpisodeScript,
+	isPackageChange = false,
+): {
 	publishSpy: ReturnType<typeof spyOn>
 	snapshotSpy: ReturnType<typeof spyOn>
 } {
 	// the pinned Inspection, its architecture read, and its saved script
-	spyOn(inspectionStages, "loadPinnedInspection").mockResolvedValue(PINNED_INSPECTION)
+	spyOn(inspectionStages, "loadPinnedInspection").mockResolvedValue({
+		...PINNED_INSPECTION,
+		inspectionKind: isPackageChange ? "upgrades" : "performance",
+	})
 	spyOn(inspectionStages, "toPinnedCheckpointStore").mockReturnValue({
-		read: async () => ({ architecture: { read: ARCHITECTURE } }),
+		read: async () => ({
+			architecture: { read: ARCHITECTURE },
+			pass: {
+				findings: [
+					{
+						fingerprint: "order",
+						filePath: "src/orders.ts",
+						startLine: 18,
+						endLine: 20,
+						focusLine: 19,
+						fixSketch: "Use the original page API",
+					},
+				],
+			},
+		}),
 	} as never)
 	spyOn(writePodcastEpisodeScript, "loadSavedPodcastEpisodeScript").mockResolvedValue({
 		title: "Orders",
@@ -97,8 +117,17 @@ function stubPublish(savedScript: PodcastEpisodeScript): {
 			? [["owner-1", null, "public", 7]]
 			: text.includes('from "inspection_findings"')
 				? [
-						["finding-1", toStoredText("src/orders.ts"), 130, 169, 150, null],
-						["finding-2", toStoredText("src/gone.ts"), 1, 3, 2, toStoredText("batch the reads")],
+						["finding-1", "order", "inspection-2", toStoredText("src/orders.ts"), 130, 169, 150, null],
+						[
+							"finding-2",
+							"other",
+							"inspection-1",
+							toStoredText("src/gone.ts"),
+							1,
+							3,
+							2,
+							toStoredText("batch the reads"),
+						],
 					]
 				: [],
 	)
@@ -152,4 +181,19 @@ test("a podcast episode of the architecture chapter alone reads no snapshot", as
 	expect(snapshotSpy).not.toHaveBeenCalled()
 	const publishOptions = publishSpy.mock.calls[0]?.[0] as publishPodcastEpisode.PublishPodcastEpisodeOptions
 	expect(publishOptions.inspectionChapterSources?.findingUrls).toEqual({})
+})
+
+test("a newer inspection cannot move a recorded upgrade chapter to different lines", async () => {
+	// The current row moved to line 150. The recording belongs to the earlier commit.
+	const savedScript = toSavedScript([toScriptChapter("finding", "finding-1"), toScriptChapter("finding", "finding-2")])
+	const { publishSpy } = stubPublish(savedScript, true)
+	await publishInspectionPodcastEpisode({ inspectionId: "inspection-1", findingHighlights: {}, ...PUBLISH_OPTIONS })
+	const published = publishSpy.mock.calls[0]?.[0] as publishPodcastEpisode.PublishPodcastEpisodeOptions
+	expect(published.inspectionChapterSources?.findingUrls["finding-1"]).toBe(
+		"https://github.com/acme/shop/blob/abc1234/src/orders.ts#L18-L20",
+	)
+	expect(published.inspectionVisuals?.chapters[0]).toMatchObject({
+		codeLines: { focusSourceLine: 19 },
+		fixSketch: "Use the original page API",
+	})
 })

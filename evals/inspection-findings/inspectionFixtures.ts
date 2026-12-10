@@ -28,7 +28,7 @@ export const SCORED_FIXTURE_NAMES = ["orders-api", "inventory-service", "shop-mo
 export const FIXTURE_REPOSITORIES_PATH = join(import.meta.dir, "repositories")
 
 // the hosts a fixture's reads replace, which a request to fails the run
-const REFUSED_HOSTS = ["github.com", "api.github.com", "codeload.github.com", "api.exa.ai"]
+const REFUSED_HOSTS = ["registry.npmjs.org", "github.com", "api.github.com", "codeload.github.com", "api.exa.ai"]
 
 // a fixture's labels.json: the module paths the evaluation picks, each planted issue by its fingerprint with the fix
 // effort its fix takes, and each clean symbol by its file and name. a clean symbol has no finding type, so a finding of

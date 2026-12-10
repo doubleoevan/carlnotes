@@ -10,7 +10,7 @@ import {
 } from "@carlnotes/db/visitorPageCaches"
 import { isAllowed } from "../authorization"
 import { loadPodcastEpisodePageHead } from "../share/pageHead"
-import { toTopicGateResponse } from "../topic/helpers"
+import { loadTopicGateResponse, toTopicGateResponse } from "../topic/helpers"
 import { overlayUncheckedPodcastEpisodePageImages } from "../uncheckedImageOverlays"
 import { loadPodcastEpisodePage } from "./podcastEpisodePage"
 import { loadPodcastEpisodePageRow } from "./podcastEpisodeRows"
@@ -48,7 +48,13 @@ export async function loadPodcastEpisodePageOrGate({
 	const podcastEpisodeTopic = podcastEpisodePageRow?.topic
 	const isTopicHidden =
 		podcastEpisodeTopic !== undefined && !(await isAllowed(userId, "topic:view", podcastEpisodeTopic))
-	const topicGate = isTopicHidden && podcastEpisodeTopic ? toTopicGateResponse(podcastEpisodeTopic) : null
+	// Inspection titles follow the same repository visibility rules on every invitation page.
+	const topicGate =
+		isTopicHidden && podcastEpisodeTopic
+			? podcastEpisodeTopic.inspectionKind
+				? await loadTopicGateResponse(podcastEpisodeTopic.id)
+				: toTopicGateResponse(podcastEpisodeTopic)
+			: null
 	return { podcastEpisodePage: null, topicGate }
 }
 

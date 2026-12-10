@@ -40,7 +40,7 @@ export const spends = pgTable(
 		topicId: text("topic_id").references(() => topics.id, { onDelete: "set null" }),
 		podcastEpisodeId: text("podcast_episode_id").references(() => podcastEpisodes.id, { onDelete: "set null" }),
 		// Preserve the payer even if deletion clears the episode reference.
-		usesFreePublicInspectionAllowance: boolean("uses_free_public_inspection_allowance").notNull().default(false),
+		isPlatformSponsored: boolean("uses_free_public_inspection_allowance").notNull().default(false),
 		cost: doublePrecision("cost").notNull(),
 		// when the cost was incurred, which the day's and the month's sums filter on
 		createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),

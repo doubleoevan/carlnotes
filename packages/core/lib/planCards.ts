@@ -64,10 +64,9 @@ const PODCAST_QUOTA_LABELS = {
 } as const
 
 // Planned kinds remain visible without offering unimplemented inspection actions.
-const inspectionNames = {
+export const plannedInspectionNames = {
 	...INSPECTION_KIND_NAMES,
 	security: "Security",
-	upgrades: "Tech Stack",
 } as const
 const inspectionFrequencyLabels = {
 	monthly: "monthly",
@@ -79,7 +78,7 @@ export const plannedInspectionKinds: PlannedInspectionKind[] = ["performance", "
 // Share the schedule with Feature windows without parsing the card's display text.
 export function toInspectionFrequencyLabel(plan: Plan, inspectionKind: PlannedInspectionKind): string {
 	if (!isEnterprisePlan(plan)) {
-		return inspectionKind === "quality" ? "1 public repo monthly" : "—"
+		return "—"
 	}
 	return (
 		inspectionFrequencyLabels[INSPECTION_FREQUENCY[plan][inspectionKind]] + inspectionAvailabilitySuffix(inspectionKind)
@@ -100,7 +99,7 @@ function toInspectionPlanLine(plan: Plan, inspectionKind: PlannedInspectionKind)
 	const frequency = INSPECTION_FREQUENCY[plan][inspectionKind]
 	const label = inspectionFrequencyLabels[frequency]
 	const frequencyLabel = label.charAt(0).toUpperCase() + label.slice(1) + (frequency === "push" ? " ·" : "")
-	return `${frequencyLabel} ${inspectionNames[inspectionKind].toLowerCase()} inspections${inspectionAvailabilitySuffix(inspectionKind)}`
+	return `${frequencyLabel} ${plannedInspectionNames[inspectionKind].toLowerCase()} inspections${inspectionAvailabilitySuffix(inspectionKind)}`
 }
 
 function toInspectionPlanLines({ plan }: PlanCardLineOptions): PlanCardLine[] {
@@ -155,7 +154,6 @@ function toBrewPlanCardLines({ plan, isYearly, freeTopicLimit }: PlanCardLineOpt
 			label: `${dailyScanLimit} craft ${toBrewsWord(dailyScanLimit)} a day`,
 			isRaised: isYearly && config.dailyScanLimit.yearly > config.dailyScanLimit.monthly,
 		},
-		{ label: "1 free monthly Quality inspection for a public repo" },
 		{ label: PODCAST_QUOTA_LABELS[isPaid ? "full" : "short"] },
 		{ label: `${config.imageRegenerationLimit} image regenerations a month` },
 		{ label: `${isPaid ? SHARED_COMMENT_SLOTS.full : SHARED_COMMENT_SLOTS.short} hot takes per podcast episode` },

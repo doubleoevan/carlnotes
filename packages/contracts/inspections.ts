@@ -4,6 +4,7 @@
 // value as a label
 
 import { inspectionFindingTypes, inspectionSubjects } from "./inspectionKinds"
+import { inspectionPackageChange, packageChangeKinds } from "./inspectionPackageChanges"
 
 export {
 	FINDING_TYPE_SUBJECTS,
@@ -30,7 +31,7 @@ export {
 } from "./inspectionKinds"
 
 import { z } from "zod"
-import { daysOfWeek, inspectionKinds, ratings, visibilities, weeksOfMonth } from "./enums"
+import { daysOfWeek, inspectionKinds, ratings, type Visibility, visibilities, weeksOfMonth } from "./enums"
 import { scheduledTimePayload } from "./time"
 import { displayEnum } from "./tolerantReads"
 
@@ -93,18 +94,6 @@ export const inspectionFailureReasons = [
 export type InspectionFailureReason = (typeof inspectionFailureReasons)[number]
 
 // why a preview or a create of an inspection Topic is refused
-export const FREE_QUALITY_ALLOWANCE_IN_USE =
-	"You already have a free Quality topic for a public repo. Pausing it keeps your place."
-
-/** Explain the paid frequency only when the preview supplies it. */
-export function toInspectionConversionText(frequency?: InspectionPreviewResponse["frequency"]): string {
-	const frequencyPrefix = frequency === "weekly" || frequency === "monthly" ? `${frequency} ` : ""
-	return `Switch this topic to ${frequencyPrefix}paid inspections and start one now. Your history and visibility stay the same. You can use your free inspection for another public repo.`
-}
-
-export const DAILY_INSPECTION_PAUSE = "Today’s free inspection budget is used up. Try again tomorrow."
-export const MONTHLY_INSPECTION_PAUSE =
-	"Manual inspections are paused until the 1st because the account’s monthly budget is nearly spent."
 export const INSPECTION_START_UNAVAILABLE = "Carl couldn’t start this inspection. Check the topic and try again."
 
 const inspectionCreateRefusals = [
@@ -117,6 +106,7 @@ const inspectionCreateRefusals = [
 	"duplicate",
 	"overTopicLimit",
 	"overSizeLimit",
+	"unsupportedStack",
 	"unknownModulePath",
 	"overTreeLimit",
 	"budgetSpent",
@@ -223,8 +213,14 @@ export const inspectionReadFields = {
 	readReasons: z.array(z.string()).nullable().optional(),
 	isProviderPaused: z.boolean().optional(),
 }
+/** A public selection can outlive a change to a private repository in the picker. */
+export function toInspectionVisibility(visibility: Visibility = "invite", isPrivateRepository = false): Visibility {
+	return isPrivateRepository && visibility === "public" ? "private" : visibility
+}
+
 export const inspectionRepositoryLine = z.object({
 	isVisibilityLocked: z.boolean().optional(),
+	isPrivateRepository: z.boolean().optional(),
 	...inspectionReadFields,
 	frequency: z.enum(["weekly", "monthly", "push"]).optional(),
 	githubOwner: z.string(),
@@ -290,6 +286,9 @@ export function toGitHubPermalink({
 // the module that holds every file outside the workspace members, the files at the root among them
 export const ROOT_MODULE_PATH = "."
 
+// The preview and repository reader use the same per-file limit.
+export const INSPECTABLE_FILE_SIZE_LIMIT_BYTES = 200_000
+
 // a repository module and its inspectable bytes
 const repositoryModule = z.object({ path: z.string(), inspectableBytes: z.number().int().nonnegative() })
 export type RepositoryModule = z.infer<typeof repositoryModule>
@@ -298,6 +297,8 @@ export type RepositoryModule = z.infer<typeof repositoryModule>
 const inspectionFinding = z.object({
 	id: z.string(),
 	findingType: inspectionFindingTypeDisplay,
+	subject: inspectionSubjectDisplay.nullable().optional(),
+	packageChange: inspectionPackageChange.optional(),
 	filePath: z.string(),
 	symbolName: z.string(),
 	startLine: z.number().int().positive(),
@@ -352,7 +353,15 @@ export function toInspectionFindingCountsText(
 
 // the findings read's query: one or more statuses, comma separated, and either the cursor of the page before or the
 // number of a list page, counted from 1
+const issueTypes = [...inspectionSubjects, ...packageChangeKinds] as const
+export type InspectionIssueType = (typeof issueTypes)[number]
 export const inspectionFindingsQuery = z.object({
+	issueTypes: z
+		.string()
+		.max(400)
+		.optional()
+		.transform((value) => value?.split(",").filter(Boolean))
+		.pipe(z.array(z.enum(issueTypes)).max(issueTypes.length).optional()),
 	statuses: z
 		.string()
 		.optional()
@@ -374,6 +383,16 @@ export const inspectionFindingsQuery = z.object({
 // one page of a Topic's Inspection Findings, the next cursor if more remain, how many findings the statuses match, and
 // the latest Inspection's counts
 export const inspectionFindingsResponse = z.object({
+	filterCounts: z.record(z.string(), z.number().int().nonnegative()).optional(),
+	inspectionPackageChanges: z.array(inspectionPackageChange).optional(),
+	isPackageCoverageIncomplete: z.boolean().optional(),
+	packageInspectionSnapshot: z
+		.object({
+			date: z.string(),
+			commitSha: z.string().nullable(),
+			repository: z.object({ githubOwner: z.string(), githubName: z.string() }).optional(),
+		})
+		.optional(),
 	findings: z.array(inspectionFinding),
 	nextCursor: z.string().nullable(),
 	findingCount: z.number().int().nonnegative(),
@@ -384,6 +403,10 @@ export const inspectionFindingsResponse = z.object({
 	canUpdateInspectionFindings: z.boolean().optional(),
 })
 export type InspectionFindingsResponse = z.infer<typeof inspectionFindingsResponse>
+export type InspectionPackageChangePage = Pick<
+	InspectionFindingsResponse,
+	"inspectionPackageChanges" | "isPackageCoverageIncomplete" | "packageInspectionSnapshot"
+>
 
 // a dismissal's request, which names its reason
 export const inspectionFindingDismissPayload = z.object({ issueDismissalReason: z.enum(inspectionDismissalReasons) })
@@ -401,7 +424,6 @@ export type InspectionFindingUpdateRefusalResponse = z.infer<typeof inspectionFi
 
 // the preview's request: a repository url, an inspection kind, and the module paths picked, if any
 export const inspectionPreviewPayload = z.object({
-	usesFreePublicInspectionAllowance: z.boolean().optional(),
 	githubGrantId: z.uuid().optional(),
 	repositoryUrl: z.string().trim().min(1).max(2000),
 	inspectionKind: z.enum(inspectionKinds),
@@ -411,15 +433,13 @@ export type InspectionPreviewPayload = z.infer<typeof inspectionPreviewPayload>
 
 // the preview: the repository, its modules, the measured size of what is picked, and the inspection estimate
 export const inspectionPreviewResponse = z.object({
-	conversionTopicId: z.string().optional(),
-	usesFreePublicInspectionAllowance: z.boolean().optional(),
 	isPrivateRepository: z.boolean().optional(),
 	commitSha: z.string().optional(),
 	frequency: z.enum(["weekly", "monthly", "push"]).optional(),
 	githubOwner: z.string(),
 	githubName: z.string(),
 	// the new Topic's default title, the repository's name as capitalized words and the kind's name, as "Bean Market
-	// Performance" for bean-market
+	// Performance inspection" for bean-market
 	topicName: z.string(),
 	modules: z.array(repositoryModule),
 	inspectableBytes: z.number().int().nonnegative(),
@@ -430,8 +450,10 @@ export type InspectionPreviewResponse = z.infer<typeof inspectionPreviewResponse
 // the create's request: the preview's fields, the Topic's title and tags, its visibility, the UTC time, the weekday, and
 // the week of the month of its scheduled Inspections, and the Team that owns it, if any. a create with no title takes
 // the preview's default title
-export const inspectionCreatePayload = inspectionPreviewPayload.extend({
-	conversionTopicId: z.string().optional(),
+export const inspectionCreatePayload = z.strictObject({
+	// Version 0.1.0 sends this field. The route checks consent before creating a paid inspection.
+	usesFreePublicInspectionAllowance: z.boolean().optional(),
+	...inspectionPreviewPayload.shape,
 	expectedCommitSha: z.string().max(64).optional(),
 	expectedEstimateCents: z.number().int().positive().optional(),
 	name: z.string().trim().min(1).optional(),
@@ -442,7 +464,7 @@ export const inspectionCreatePayload = inspectionPreviewPayload.extend({
 	scheduledWeekOfMonth: z.enum(weeksOfMonth).optional(),
 	teamId: z.string().min(1).optional(),
 })
-export type InspectionCreatePayload = z.infer<typeof inspectionCreatePayload>
+export type InspectionCreatePayload = Omit<z.infer<typeof inspectionCreatePayload>, "usesFreePublicInspectionAllowance">
 
 // the create: the new inspection Topic and its first Inspection
 export const inspectionCreateResponse = z.object({ topicId: z.string(), inspectionId: z.string() })
@@ -451,8 +473,8 @@ export type InspectionCreateResponse = z.infer<typeof inspectionCreateResponse>
 // a refused preview or create: the refusal, the cents short if the start gate refused it, and, for a repository over
 // the limit with no module picked, its modules and measured size, so the dialog opens the picker
 export const inspectionCreateRefusalResponse = z.object({
+	unsupportedWorkspaces: z.array(z.string()).optional(),
 	refusal: inspectionCreateRefusalDisplay,
-	pauseReason: z.enum(["daily", "monthly"]).optional(),
 	shortCents: z.number().int().positive().optional(),
 	modules: z.array(repositoryModule).optional(),
 	inspectableBytes: z.number().int().nonnegative().optional(),
@@ -470,7 +492,6 @@ export type InspectionStopResponse = z.infer<typeof inspectionStopResponse>
 // a refused start: the refusal, and the cents short if the start gate refused it
 export const inspectionStartRefusalResponse = z.object({
 	refusal: inspectionStartRefusalDisplay,
-	usesFreePublicInspectionAllowance: z.boolean().optional(),
 	shortCents: z.number().int().positive().optional(),
 })
 export type InspectionStartRefusalResponse = z.infer<typeof inspectionStartRefusalResponse>
@@ -541,3 +562,25 @@ export const inspectionReadPreview = inspectionReadEstimate.extend({
 export const repositoryPicker = z.object({
 	repositories: z.array(z.object({ id: z.uuid(), fullName: z.string(), isPrivate: z.boolean() })),
 })
+
+/** Count each option across pages, applying only the other group of filters. Reopened issues count as Open. */
+export function toInspectionFilterCounts(
+	groups: { status: InspectionFindingStatus; types: InspectionIssueType[]; count: number }[],
+	statuses?: InspectionFindingStatus[],
+	issueTypes?: InspectionIssueType[],
+): Record<string, number> {
+	const counts: Record<string, number> = {}
+	for (const { status, types, count } of groups) {
+		// An issue matching two checked types still contributes once to its status.
+		if (!issueTypes?.length || types.some((type) => issueTypes.includes(type))) {
+			const key = actionableInspectionFindingStatuses.includes(status) ? "actionable" : status
+			counts[key] = (counts[key] ?? 0) + count
+		}
+		if (!statuses?.length || statuses.includes(status)) {
+			for (const type of new Set(types)) {
+				counts[type] = (counts[type] ?? 0) + count
+			}
+		}
+	}
+	return counts
+}

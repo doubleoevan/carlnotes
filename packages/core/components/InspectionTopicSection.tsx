@@ -28,13 +28,8 @@ export type InspectionTopicSectionElements = {
 }
 
 /**
- * An inspection Topic's pause and failure lines with Check again, and its findings list, under its podcast in place of
- * the Findings feed. The list reads its first page again once a new commit or status reaches the page. The app gives
- * the pills of the latest podcast episode's chapter that narrates a finding through renderChapterPill, the Fix Prompt
- * in a finding's popup through renderFixPrompt, the Inspection report button in the list's top right corner through
- * renderReportButton once the Topic has a report card. The
- * list shows no export, because the report card's Fix all exports. A subject the report card opens shows alone in the
- * list.
+ * Shows Issues below the podcast. Report holds the scores and repository recheck.
+ * A new commit or inspection status refreshes the first page.
  */
 export function InspectionTopicSection({
 	topic,
@@ -42,7 +37,6 @@ export function InspectionTopicSection({
 	renderChapterPill,
 	renderFixPrompt,
 	renderReportButton,
-
 	elements,
 }: {
 	topic: InspectionTopic
@@ -50,7 +44,6 @@ export function InspectionTopicSection({
 	renderChapterPill?: (podcastEpisode: PodcastEpisode, chapter: PodcastEpisodeChapter) => ReactNode
 	renderFixPrompt?: RenderFixPrompt
 	renderReportButton?: (reportCardProps: InspectionReportCardProps) => ReactNode
-
 	elements: InspectionTopicSectionElements
 }) {
 	// the findings and the report card, read again once a new commit or status reaches the page
@@ -58,17 +51,19 @@ export function InspectionTopicSection({
 	const reloadKey = `${inspectionRepository?.commitSha ?? ""}:${inspectionRepository?.inspectionStatus ?? ""}`
 	const findingsState = useInspectionFindings({ topicId: topic.id, reloadKey })
 	const reportCardResponse = useInspectionReportCard({ topicId: topic.id, reloadKey })
+
+	// Keep repository rechecks beside the report. A failed first run still needs an explanation on the page.
+	const repositoryActions = inspectionRepository && (
+		<InspectionRepositoryActions
+			topic={{ ...topic, inspectionRepository }}
+			onReloadTopicPage={onReloadTopicPage}
+			elements={elements.repositoryActions}
+		/>
+	)
+	const isPaused = !!inspectionRepository?.pauseReason
 	return (
 		<>
-			{/* the pause and failure lines with Check again */}
-			{inspectionRepository && (
-				<InspectionRepositoryActions
-					topic={{ ...topic, inspectionRepository }}
-					onReloadTopicPage={onReloadTopicPage}
-					elements={elements.repositoryActions}
-				/>
-			)}
-
+			{!isPaused && repositoryActions}
 			<InspectionFindingsList
 				findingsState={findingsState}
 				inspectionKind={topic.inspectionKind}
@@ -79,10 +74,12 @@ export function InspectionTopicSection({
 				renderChapterPill={renderChapterPill}
 				renderFixPrompt={renderFixPrompt}
 				reportButton={
-					reportCardResponse?.reportCard &&
+					(reportCardResponse?.reportCard || isPaused || findingsState.isPackageCoverageIncomplete) &&
 					renderReportButton?.({
-						reportCard: reportCardResponse.reportCard,
-						canFixAll: reportCardResponse.canFixAll,
+						reportCard: reportCardResponse?.reportCard ?? null,
+						repositoryActions: isPaused ? repositoryActions : null,
+						isPackageCoverageIncomplete: findingsState.isPackageCoverageIncomplete,
+						canFixAll: reportCardResponse?.canFixAll ?? false,
 						onOpenSubject: findingsState.showSubject,
 					})
 				}

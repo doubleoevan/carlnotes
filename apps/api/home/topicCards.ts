@@ -12,7 +12,12 @@ import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import { topics } from "@carlnotes/db/schema/topics"
 import { eq, inArray } from "drizzle-orm"
 import { loadLatestPodcastEpisodeRowTopics, loadLatestPodcastEpisodeSummaries } from "../podcast/latestPodcastEpisodes"
-import { type PodcastEpisodeRow, podcastEpisodeColumns } from "../podcast/podcastEpisodeRows"
+import {
+	type PodcastEpisodeRow,
+	type PodcastEpisodeTopic,
+	podcastEpisodeColumns,
+	podcastEpisodeTopicColumns,
+} from "../podcast/podcastEpisodeRows"
 import { loadPodcastEpisodeSummaries, type TopicVideos } from "../podcast/podcastEpisodeShapes"
 import { loadReactionSummaries } from "../social/reactionRows"
 import { loadTopicOwners, type TopicOwner } from "../topic/topicOwners"
@@ -26,7 +31,7 @@ type TopicCardRow = typeof topics.$inferSelect
  */
 export type PodcastEpisodeCardRow = {
 	podcastEpisodeRow: PodcastEpisodeRow
-	topic: Pick<typeof topics.$inferSelect, "id" | "name" | "visibility" | "imageHash">
+	topic: PodcastEpisodeTopic
 }
 
 // what the topic cards read beside their rows: each topic's owner and team, the reactions, and each topic's latest
@@ -132,7 +137,7 @@ async function loadPodcastEpisodeCardRows(podcastEpisodeIds: string[]): Promise<
 	const podcastEpisodeRows = await db
 		.select({
 			podcastEpisodeRow: podcastEpisodeColumns,
-			topic: { id: topics.id, name: topics.name, visibility: topics.visibility, imageHash: topics.imageHash },
+			topic: podcastEpisodeTopicColumns,
 		})
 		.from(podcastEpisodes)
 		.innerJoin(topics, eq(topics.id, podcastEpisodes.topicId))

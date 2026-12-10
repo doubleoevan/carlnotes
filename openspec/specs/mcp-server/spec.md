@@ -1346,24 +1346,6 @@ error that names the topic page, where the editor regenerates the image.
 - **THEN** no render starts, the image is unchanged, and the error names the topic page's url and the `image_url`
   argument
 
-### Requirement: The five inspection tools follow every existing tool
-
-The server SHALL advertise `create_inspection`, `read_inspection_findings`, `read_fix_prompt`,
-`mark_inspection_finding_fixed`, and `dismiss_inspection_finding`, in that order, after every tool it advertised
-before them. The 45 earlier tools SHALL keep their names and their order. The list SHALL be the same 50 tools for a
-visitor and a user on `/mcp` and on the topic-bound route.
-
-#### Scenario: The inspection tools are the last five
-
-- **WHEN** a client lists tools
-- **THEN** the list holds 50 tools, its first 45 are the tools advertised before in their earlier order, and its last
-  five are the inspection tools in the order above
-
-#### Scenario: A visitor lists the same tools
-
-- **WHEN** a client with no credentials lists tools on `/mcp/t/<topicId>`
-- **THEN** it receives the same 50 tools in the same order as a connected client on `/mcp`
-
 ### Requirement: Each write's hints follow what it changes and what it fetches
 
 `delete_note`, `delete_hot_take`, `save_note`, which can replace a note's body with no history kept, and
@@ -2042,3 +2024,22 @@ The existing MCP tools SHALL support Quality creation, subject and status filter
 
 - **WHEN** a confirmation switches the previewed entitlement, selection or kind
 - **THEN** require a fresh preview before creation
+
+### Requirement: Inspection tools preserve order and expose two read-only package change actions
+
+The server SHALL retain existing names and relative order, including the report card tool. Append read_inspection_upgrades and read_upgrade_fix_prompt on both routes, with identical discovery for all callers. Check Topic visibility, binding, source rights and action ownership on every call. Require Fix Prompt permission for the second tool.
+
+#### Scenario: List and prompt
+
+- **WHEN** a permitted caller selects an action from a filtered page
+- **THEN** return its selected format at the cited commit using the same rules as web and mobile
+
+#### Scenario: Revoked access
+
+- **WHEN** a member loses access after obtaining a cursor or action ID
+- **THEN** return no restricted result, count or evidence on either route
+
+#### Scenario: Bound Topic
+
+- **WHEN** a caller supplies an action from a different Topic
+- **THEN** refuse without disclosing its existence

@@ -89,6 +89,7 @@ const toPodcastEpisodeRow = (id: string, episodeNumber: number): PodcastEpisodeR
 	season: 2026,
 	episodeNumber,
 	audioKey: `audio-${id}`,
+	musicBounds: null,
 	audioByteSize: 1234,
 	durationSeconds: 60,
 	listenerCount: 0,
@@ -152,4 +153,33 @@ test("a token's delete clears its cached check and the listener's cached podcast
 	stubConnectionPool((sentQuery) => (sentQuery.text.startsWith("delete") ? [["token-1"]] : []))
 	await deletePodcastFeedToken({ topicId: "topic-1", userId: "listener" })
 	expect([...storedValueByKey.keys()]).toEqual(["podcast-video-feed:topic-1:other-listener"])
+})
+
+test("Tech Stack feeds ignore earlier cached copies and withhold both formats after a visibility change", async () => {
+	// stale feed XML must never supply a title, path or enclosure after a correction
+	const cache = stubRedisClient()
+	const topic = { ...inviteTopic, visibility: "public" as const, inspectionKind: "upgrades" as const }
+	const current = {
+		...toPodcastEpisodeRow("episode-2", 2),
+		kind: "inspection" as const,
+		scanId: null,
+		title: "Updated package",
+	}
+	const published = spyOn(episodeRows, "loadPublishedPodcastEpisodeRows").mockResolvedValue([current])
+	stubConnectionPool(() => [["episode-2", "ready", 48000000]])
+	for (const format of ["audio", "video"] as const) {
+		const key = format === "audio" ? "podcast-feed:topic-1:public" : "podcast-video-feed:topic-1:public"
+		cache.set(key, JSON.stringify({ ...renderedPodcastFeed, xml: "restricted-marker" }))
+		const result = await loadRenderedPodcastFeed({ topic, listener: null, format })
+		expect(result.xml).toContain("Updated package")
+		expect(result.xml).not.toContain("restricted-marker")
+		expect(cache.get(key)).toContain("restricted-marker")
+	}
+	// a private inspection has no feed, even if a prior public copy remains in Redis
+	const restricted = { ...topic, visibility: "private" as const }
+	expect(await loadOrCreatePodcastFeedUrls("owner", restricted)).toBeNull()
+	for (const format of ["audio", "video"] as const) {
+		await expect(loadRenderedPodcastFeed({ topic: restricted, listener: null, format })).rejects.toThrow("unavailable")
+	}
+	expect(published).toHaveBeenCalledTimes(2)
 })

@@ -219,6 +219,7 @@ const PODCAST_EPISODE_ROW = {
 	season: 2026,
 	episodeNumber: 14,
 	audioKey: "episodes/episode-1/audio.mp3",
+	musicBounds: null,
 	audioByteSize: 3_520_000,
 	durationSeconds: 1690,
 	listenerCount: 0,

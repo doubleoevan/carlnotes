@@ -103,3 +103,30 @@ describe("displayEnum", () => {
 		expect(frequency.parse(value)).toBe(UNKNOWN_CASE)
 	})
 })
+
+test("the installed inspection reader accepts new kinds, finding types and subjects while keeping the row", () => {
+	const installed = toTolerantResponseSchema(
+		z.object({
+			inspectionKind: displayEnum(["performance"]).nullable(),
+			findingType: displayEnum(["unboundedQuery"]),
+			subject: displayEnum(["queries"]),
+		}),
+	)
+	for (const findingType of ["adoptPackageFeature", "replacePackage"]) {
+		expect(installed.parse({ inspectionKind: "upgrades", findingType, subject: "stackHealth" })).toEqual({
+			inspectionKind: "unknown",
+			findingType: "unknown",
+			subject: "unknown",
+		})
+	}
+})
+
+test("a frozen news event keeps the row and falls back to null on an unfamiliar inspection kind", () => {
+	const installed = toTolerantResponseSchema(
+		z.object({ id: z.string(), topicInspectionKind: z.enum(["performance"]).nullable().optional() }),
+	)
+	expect(installed.parse({ id: "topic", topicInspectionKind: "upgrades" })).toEqual({
+		id: "topic",
+		topicInspectionKind: null,
+	})
+})

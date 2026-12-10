@@ -3,7 +3,6 @@
 import type { TopicCard as TopicCardFields } from "@carlnotes/contracts/home"
 import { cardClasses } from "@carlnotes/nightshift/components/card"
 import type { ComponentType } from "react"
-import { isInspectionTopic, toInspectionTopicLabel } from "../lib/inspectionTopicPage"
 import type { CardElements } from "./cardElements"
 
 // the platform's elements over the shared card elements: the name, the byline, and a tag. the name takes the topic's
@@ -19,8 +18,7 @@ export type TopicCardElements = CardElements & {
 export type TopicCardProps = { topic: TopicCardFields; priority?: boolean; onOpen?: () => void }
 
 /**
- * Draws a topic card from the shared fields. The image is the page size, the whole card opens the topic. An inspection
- * Topic's card names it "Health Code" on a badge before its tags.
+ * Draws the topic's image, byline and saved tags as one card.
  */
 export function TopicCard({
 	topic,
@@ -28,14 +26,12 @@ export function TopicCard({
 	onOpen,
 	elements: { Card, Image, Name, Byline, Tag, Reactions, Row },
 }: TopicCardProps & { elements: TopicCardElements }) {
-	// an inspection Topic's badge leads its tags. the reaction count sits at the right of the card's last row: the tags'
-	// row, or the byline's for a topic with no tag
-	const tagLabels = isInspectionTopic(topic) ? [toInspectionTopicLabel(), ...topic.tags] : topic.tags
-	const hasTags = tagLabels.length > 0
+	// Without saved tags, the reaction count sits beside the byline.
+	const hasTags = topic.tags.length > 0
 	const reactions = topic.reactionCount > 0 ? <Reactions count={topic.reactionCount} /> : null
 	return (
 		<Card path={topic.path} label={`Open ${topic.name}`} className={cardClasses.root} onOpen={onOpen}>
-			<Image priority={priority} image={topic.image} name={topic.name} />
+			<Image inspectionKind={topic.inspectionKind} priority={priority} image={topic.image} name={topic.name} />
 			<Row className={cardClasses.body}>
 				<Row className="gap-1">
 					<Name path={topic.path} label={`Open ${topic.name}`} onOpen={onOpen}>
@@ -52,7 +48,7 @@ export function TopicCard({
 				{/* the tags and the reaction count share the last line */}
 				{hasTags && (
 					<Row className="flex-row flex-wrap items-center gap-1">
-						{tagLabels.map((tag) => (
+						{topic.tags.map((tag) => (
 							<Tag key={tag}>{tag}</Tag>
 						))}
 						{reactions}

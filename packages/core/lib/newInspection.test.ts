@@ -1,9 +1,7 @@
 import { describe, expect, test } from "bun:test"
-import { type InspectionPreviewResponse, toInspectionConversionText } from "@carlnotes/contracts/inspections"
+import type { InspectionPreviewResponse } from "@carlnotes/contracts/inspections"
 import {
 	canCreateInspection,
-	canCreatePaidInspection,
-	canSessionCreateInspection,
 	DEFAULT_NEW_INSPECTION_SETTINGS,
 	EMPTY_NEW_INSPECTION,
 	INSPECTION_KIND_OPTIONS,
@@ -15,11 +13,11 @@ import {
 	toNewInspectionTopicName,
 	toPickerModules,
 	toPickerTotal,
+	withInspectionKind,
 	withInspectionPreviewResult,
 	withRepositoryUrl,
 	withToggledModule,
 } from "./newInspection"
-import { NEW_INSPECTION_STORY_REQUESTS, NEW_INSPECTION_STORY_STATES } from "./newInspectionStories"
 
 // a repository of two modules, 18.0 MB in all
 const MODULES = [
@@ -29,7 +27,7 @@ const MODULES = [
 const PREVIEW: InspectionPreviewResponse = {
 	githubOwner: "acme",
 	githubName: "shop",
-	topicName: "Shop Performance",
+	topicName: "Shop Performance inspection",
 	modules: MODULES,
 	inspectableBytes: 18_000_000,
 	estimateCents: 2430,
@@ -41,9 +39,9 @@ test("a private repository accepts an owner’s title but never publishes the in
 	const state = withInspectionPreviewResult(PREVIEWED_STATE, {
 		...PREVIEW,
 		isPrivateRepository: true,
-		topicName: "Shop Performance",
+		topicName: "Shop Performance inspection",
 	})
-	expect(toNewInspectionTopicName(state, DEFAULT_NEW_INSPECTION_SETTINGS)).toBe("Shop Performance")
+	expect(toNewInspectionTopicName(state, DEFAULT_NEW_INSPECTION_SETTINGS)).toBe("Shop Performance inspection")
 
 	// The owner may choose the prefix and the request still stays private.
 	const settings = { ...DEFAULT_NEW_INSPECTION_SETTINGS, name: "Private store review", visibility: "public" as const }
@@ -52,6 +50,15 @@ test("a private repository accepts an owner’s title but never publishes the in
 		name: "Private store review",
 		visibility: "private",
 	})
+
+	// Invite uses the normal sharing fields after creation.
+	expect(
+		toInspectionCreatePayload({
+			state,
+			settings: { ...settings, visibility: "invite" },
+			initialTeam: undefined,
+		}).visibility,
+	).toBe("invite")
 })
 
 describe("refusal lines", () => {
@@ -152,78 +159,53 @@ describe("the create", () => {
 		})
 		expect(untaggedPayload.tags).toEqual([])
 	})
-
-	test("signed-in users can open Quality while only eligible users can start paid inspections", () => {
-		// The free allowance is available without a paid plan.
-		for (const plan of ["free", "plus", "premium", "gold"]) {
-			const user = { role: "user", plan }
-			expect(canSessionCreateInspection(user)).toBe(true)
-			expect(canCreatePaidInspection(user)).toBe(false)
-		}
-
-		// Paid access and signed-out access keep their existing rules.
-		expect(canCreatePaidInspection({ role: "admin", plan: "free" })).toBe(true)
-		expect(canCreatePaidInspection({ role: "user", plan: "enterprise" })).toBe(true)
-		expect(canSessionCreateInspection(undefined)).toBe(false)
-	})
 })
 
-test("a workspace change preserves the free allowance or paid conversion through confirmation", async () => {
-	for (const initial of [NEW_INSPECTION_STORY_STATES.qualityPublic, NEW_INSPECTION_STORY_STATES.qualityConversion]) {
-		// Repick one workspace using the same request adapter as the web and native stories.
-		const changed = withToggledModule(initial, "packages/pricing")
-		const request = toInspectionPreviewPayload(changed)
-		const preview = await NEW_INSPECTION_STORY_REQUESTS.sendInspectionPreview(request)
-		const state = withInspectionPreviewResult(changed, preview)
-		const create = toInspectionCreatePayload({
-			state,
-			settings: DEFAULT_NEW_INSPECTION_SETTINGS,
-			initialTeam: undefined,
-		})
-
-		// A conversion keeps its weekday and time and adopts the plan’s frequency. A free Topic stays monthly.
-		expect(request.modulePaths).toEqual(["apps/checkout-api"])
-		expect(create.inspectionKind).toBe("quality")
-		expect(create.usesFreePublicInspectionAllowance).toBe(initial.usesFreePublicInspectionAllowance)
-		expect(state.inspectionPreview?.usesFreePublicInspectionAllowance).toBe(initial.usesFreePublicInspectionAllowance)
-		expect(state.inspectionPreview?.frequency).toBe(initial.usesFreePublicInspectionAllowance ? "monthly" : "weekly")
-		expect(create.conversionTopicId).toBe(initial.usesFreePublicInspectionAllowance ? undefined : "existing-topic")
-	}
-})
-
-test("clearing a draft title blocks new Topics and still permits conversion of an existing one", () => {
-	const settings = { ...DEFAULT_NEW_INSPECTION_SETTINGS, name: "  " }
-	expect(canCreateInspection(NEW_INSPECTION_STORY_STATES.qualityPublic, settings)).toBe(false)
-	expect(canCreateInspection(NEW_INSPECTION_STORY_STATES.qualityConversion, settings)).toBe(true)
-})
-
-test("paid conversion describes the preview frequency without guessing a missing one", () => {
-	expect(toInspectionConversionText("monthly")).toContain("monthly paid inspections")
-	expect(toInspectionConversionText("weekly")).toContain("weekly paid inspections")
-	expect(toInspectionConversionText()).toContain("to paid inspections and start one now")
-})
-
-test("pause messages explain only confirmed limits and keep the free manual start distinct", async () => {
-	const { toInspectionStartRefusalLine } = await import("./inspectionRepositoryActions")
-	expect(toInspectionRefusalLine({ refusal: "paused", pauseReason: "daily" })).toContain("Try again tomorrow.")
-	expect(toInspectionRefusalLine({ refusal: "paused", pauseReason: "monthly" })).toContain("until the 1st")
-	expect(
-		toInspectionStartRefusalLine({ refusal: "planWithoutInspections", usesFreePublicInspectionAllowance: true }),
-	).toContain("Carl checks this repository monthly.")
-	expect(toInspectionStartRefusalLine({ refusal: "planWithoutInspections" })).toBe(
-		"Paid inspections require an Enterprise plan.",
-	)
-})
-
-test("the picker names both implemented kinds and marks only future ones as coming soon", () => {
+test("the picker names the three implemented kinds and marks only future ones as coming soon", () => {
 	expect(INSPECTION_KIND_OPTIONS.map(({ label }) => label)).toEqual([
 		"Performance",
-		"Quality",
+		"Code Quality",
 		"Security (soon)",
-		"Tech Stack (soon)",
+		"Tech Stack",
 	])
 	expect(INSPECTION_KIND_OPTIONS.filter(({ isDisabled }) => !isDisabled).map(({ value }) => value)).toEqual([
 		"performance",
 		"quality",
+		"upgrades",
 	])
+})
+
+test("Tech Stack previews preserve the selected type and identify unsupported workspaces", () => {
+	const state = { ...EMPTY_NEW_INSPECTION, inspectionKind: "upgrades" as const }
+	expect(toInspectionPreviewPayload(state)).toEqual({ repositoryUrl: "", inspectionKind: "upgrades" })
+	expect(toInspectionRefusalLine({ refusal: "unsupportedStack" })).toContain("200 KB")
+	expect(toInspectionRefusalLine({ refusal: "unsupportedStack", unsupportedWorkspaces: ["apps/legacy"] })).toContain(
+		"apps/legacy",
+	)
+})
+
+test("changing inspection type keeps the draft and workspace selection through a failed refresh", () => {
+	// A private selection and its repository grant belong to the draft.
+	const draft = { ...PREVIEWED_STATE, githubGrantId: "grant", isPrivateRepository: true, modulePaths: ["apps/api"] }
+	const quality = withInspectionKind(draft, "quality")
+	expect(toNewInspectionTopicName(quality, DEFAULT_NEW_INSPECTION_SETTINGS)).toBe("Shop Code Quality inspection")
+	expect(toNewInspectionTopicName(quality, { ...DEFAULT_NEW_INSPECTION_SETTINGS, name: "My own title" })).toBe(
+		"My own title",
+	)
+	expect(toInspectionPreviewPayload(quality)).toEqual({
+		repositoryUrl: "https://github.com/acme/shop",
+		inspectionKind: "quality",
+		githubGrantId: "grant",
+		modulePaths: ["apps/api"],
+	})
+
+	// An unsupported type leaves the controls in place and blocks stale confirmation.
+	const refused = withInspectionPreviewResult(withInspectionKind(quality, "upgrades"), { refusal: "unsupportedStack" })
+	expect(refused.inspectionPreview?.topicName).toBe("Shop Tech Stack inspection")
+	expect(refused.isPrivateRepository).toBe(true)
+	expect(toPickerModules(refused)).toEqual(MODULES)
+	expect(canCreateInspection(refused)).toBe(false)
+	const recovered = withInspectionPreviewResult(withInspectionKind(refused, "performance"), PREVIEW)
+	expect(canCreateInspection(recovered)).toBe(true)
+	expect(recovered.modulePaths).toEqual(["apps/api"])
 })

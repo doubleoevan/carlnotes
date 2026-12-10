@@ -39,6 +39,7 @@ type ModuleNote = {
 	citations: number[]
 }
 type PlanInput = {
+	payer?: "platform" | "customer"
 	topicId: string
 	inspectionKind: InspectionKind
 	commitSha: string
@@ -83,7 +84,6 @@ export async function planInspectionRead(input: PlanInput): Promise<EvidencePlan
 	const [row] = await db
 		.select({
 			ownerId: inspectionRepositories.ownerId,
-			usesFreePublicInspectionAllowance: inspectionRepositories.usesFreePublicInspectionAllowance,
 			baseline: inspectionRepositories.readBaseline,
 			last: inspectionRepositories.inspectedCommitSha,
 		})
@@ -96,7 +96,7 @@ export async function planInspectionRead(input: PlanInput): Promise<EvidencePlan
 	if (!row) {
 		throw new Error("Missing repository")
 	}
-	const payer = row.usesFreePublicInspectionAllowance ? "platform" : await inspectionPayer(row.ownerId)
+	const payer = input.payer ?? (await inspectionPayer(row.ownerId))
 	const rules =
 		inspectionKind === "quality"
 			? createHash("sha256")

@@ -74,16 +74,10 @@ const START_REFUSAL_LINES = {
 }
 
 /**
- * Returns the line a refused Inspect shows. An unspecified pause gives no reset date. A short budget names the cents short.
+ * Returns the line a refused Inspect shows. An admin's pause reads as paused, and a short budget names the cents
+ * short.
  */
-export function toInspectionStartRefusalLine({
-	refusal,
-	shortCents,
-	usesFreePublicInspectionAllowance,
-}: InspectionStartRefusalResponse): string {
-	if (usesFreePublicInspectionAllowance && refusal === "planWithoutInspections") {
-		return "Carl checks this repository monthly. Switch to paid inspections to start one now."
-	}
+export function toInspectionStartRefusalLine({ refusal, shortCents }: InspectionStartRefusalResponse): string {
 	// the start's own refusal, or the line the create shows for the same refusal
 	if (refusal === "unchanged" || refusal === "repositoryPaused") {
 		return START_REFUSAL_LINES[refusal]

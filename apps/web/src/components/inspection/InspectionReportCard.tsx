@@ -6,6 +6,7 @@ import {
 	InspectionReportCardInfo,
 	type InspectionReportCardInfoElements,
 	type InspectionReportCardProps,
+	type ReportCardTopic,
 	InspectionReportCardDialog as SharedInspectionReportCardDialog,
 } from "@carlnotes/core/components/InspectionReportCard"
 import {
@@ -21,9 +22,6 @@ import { TopicInfoSection as InfoSection } from "@/components/topic/TopicInfoSec
 import { STANDALONE_LINK_CLASS } from "@/lib/styleClasses"
 import { FixPromptExportButton } from "./FixPromptButton"
 import { FIX_PROMPT_DIALOG_ELEMENTS } from "./FixPromptDialog"
-
-// the Topic a report card grades
-type ReportCardTopic = { id: string; name: string }
 
 // each trend's arrow
 const TREND_ARROWS = { up: ArrowUp, down: ArrowDown } as const

@@ -4,7 +4,7 @@ import { toGitHubPermalink, toShownLines } from "@carlnotes/contracts/inspection
 import type { InspectionChapterKind } from "@carlnotes/contracts/payloads"
 import { db } from "@carlnotes/db"
 import { inspectionFindings } from "@carlnotes/db/schema/inspections"
-import { inArray } from "drizzle-orm"
+import { and, eq, inArray } from "drizzle-orm"
 import type { InspectionChapterSources } from "../podcast/podcastEpisodeChapterRows"
 import { toRecordedPodcastEpisodeScript } from "../podcast/podcastEpisodeScript"
 import { type PublishPodcastEpisodeOptions, publishPodcastEpisode } from "../podcast/publishPodcastEpisode"
@@ -59,13 +59,28 @@ export async function publishInspectionPodcastEpisode({
 	const inspectionChapters = await loadRecordedInspectionChapters(publishOptions)
 
 	// the architecture read, each narrated finding's lines, and the snapshot that holds their files
-	const inspectionFindingIds = inspectionChapters.flatMap(({ inspectionFindingId }) =>
-		inspectionFindingId ? [inspectionFindingId] : [],
+	const inspectionFindingIds = inspectionChapters.flatMap(({ chapterKind, inspectionFindingId }) =>
+		chapterKind === "finding" && inspectionFindingId ? [inspectionFindingId] : [],
 	)
-	const [checkpoint, findingLinesRows] = await Promise.all([
+	const [checkpoint, currentFindings] = await Promise.all([
 		toPinnedCheckpointStore(pinned, 0).read(),
-		loadFindingLinesRows(inspectionFindingIds),
+		loadFindingLinesRows(pinned, inspectionFindingIds),
 	])
+	// A later inspection can move the same finding. Use the original pass for its pinned lines and sketch.
+	const pinnedFindings = new Map(checkpoint?.pass.findings.map((finding) => [finding.fingerprint, finding]))
+	const findingLinesRows = currentFindings.flatMap((row): FindingLinesRow[] => {
+		if (pinned.inspectionKind !== "upgrades" || row.lastSeenInspectionId === inspectionId) {
+			return [row]
+		}
+		const original = pinnedFindings.get(row.fingerprint)
+		return original
+			? [{ ...original, inspectionFindingId: row.inspectionFindingId, focusSourceLine: original.focusLine }]
+			: []
+	})
+	// A missing Inspection Finding or missing original evidence leaves the recording unpublished.
+	if (findingLinesRows.length !== new Set(inspectionFindingIds).size) {
+		throw new Error("Inspection chapter evidence changed")
+	}
 	const snapshotFiles = findingLinesRows.length > 0 ? await readPinnedSnapshot(pinned) : new Map<string, string>()
 
 	// each chapter's url, and the visuals drawn from the architecture read and the findings' stills
@@ -73,6 +88,7 @@ export async function publishInspectionPodcastEpisode({
 	const inspectionVisuals: InspectionVisuals = toInspectionVisuals({
 		graph: toInspectionGraph(checkpoint?.architecture?.read ?? EMPTY_ARCHITECTURE),
 		chapters: inspectionChapters,
+		hostForScope: pinned.inspectionKind === "upgrades",
 		findingHighlights,
 		findingStills: toFindingStills(findingLinesRows, snapshotFiles),
 	})
@@ -112,13 +128,18 @@ async function loadRecordedInspectionChapters({
 }
 
 // the narrated Inspection Findings' files, lines, and fix sketches
-async function loadFindingLinesRows(inspectionFindingIds: string[]): Promise<FindingLinesRow[]> {
+async function loadFindingLinesRows(
+	{ topicId }: PinnedInspectionRow,
+	inspectionFindingIds: string[],
+): Promise<(FindingLinesRow & { fingerprint: string; lastSeenInspectionId: string | null })[]> {
 	if (inspectionFindingIds.length === 0) {
 		return []
 	}
 	return db
 		.select({
 			inspectionFindingId: inspectionFindings.id,
+			fingerprint: inspectionFindings.fingerprint,
+			lastSeenInspectionId: inspectionFindings.lastSeenInspectionId,
 			filePath: inspectionFindings.filePath,
 			startLine: inspectionFindings.startLine,
 			endLine: inspectionFindings.endLine,
@@ -126,7 +147,7 @@ async function loadFindingLinesRows(inspectionFindingIds: string[]): Promise<Fin
 			fixSketch: inspectionFindings.fixSketch,
 		})
 		.from(inspectionFindings)
-		.where(inArray(inspectionFindings.id, inspectionFindingIds))
+		.where(and(eq(inspectionFindings.topicId, topicId), inArray(inspectionFindings.id, inspectionFindingIds)))
 }
 
 // the pinned commit's stored snapshot of inspectable files

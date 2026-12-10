@@ -1,6 +1,6 @@
 import { isActiveRepository } from "@carlnotes/contracts/inspectionRepositoryChoices"
 import { canOwnInspectionTopics, PLANS } from "@carlnotes/contracts/plans"
-import { and, eq } from "drizzle-orm"
+import { eq } from "drizzle-orm"
 import { hasUserBlockBetween } from "./contentFilters"
 import { canRateTopic, canRateTopicMemories } from "./findingPermissions"
 import { type DbHandle, db } from "./index"
@@ -139,12 +139,7 @@ export async function isAllowed(userId: string | null, capability: Capability, t
 }
 
 // the capabilities of inspection Topics
-type InspectionCapability =
-	| "inspection:createPublicQuality"
-	| "inspection:create"
-	| "inspection:start"
-	| "fixPrompt:read"
-	| "inspectionFinding:update"
+type InspectionCapability = "inspection:create" | "inspection:start" | "fixPrompt:read" | "inspectionFinding:update"
 
 // the capabilities that the admin override does not apply to
 type OwnRuleCapability = "topic:rate" | "topicMemory:rate" | "scan:request" | "profile:setProfileOrder"
@@ -233,7 +228,6 @@ async function decideTopicCapability(
 		case "topicImage:regenerate":
 			return userId ? (await loadTopicImageRegenerationQuota(userId)).remaining > 0 : false
 		// the inspection capabilities
-		case "inspection:createPublicQuality":
 		case "inspection:create":
 		case "inspection:start":
 		case "fixPrompt:read":
@@ -253,9 +247,6 @@ async function decideInspectionCapability(
 ): Promise<boolean> {
 	// creating an inspection Topic needs a plan that inspects a repository. no repository is counted, because the gate
 	// is asked before one is known, and the create refuses a repository past the limit itself
-	if (capability === "inspection:createPublicQuality") {
-		return !!userId
-	}
 	if (capability === "inspection:create") {
 		return userId ? hasInspectionPlan(userId) : false
 	}
@@ -321,12 +312,7 @@ export async function isOverRepositoryLimit(
 	const inspectedRows = await handle
 		.selectDistinct({ githubRepositoryId: inspectionRepositories.githubRepositoryId })
 		.from(inspectionRepositories)
-		.where(
-			and(
-				eq(inspectionRepositories.ownerId, userId),
-				eq(inspectionRepositories.usesFreePublicInspectionAllowance, false),
-			),
-		)
+		.where(eq(inspectionRepositories.ownerId, userId))
 	const isInspected = inspectedRows.some((inspectedRow) => inspectedRow.githubRepositoryId === githubRepositoryId)
 	return !isInspected && inspectedRows.length >= PLANS[plan].repositoryLimit
 }

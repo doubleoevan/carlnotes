@@ -1,4 +1,3 @@
-import { authClient } from "@carlnotes/client/authClient"
 import type { TopicDraftTeam } from "@carlnotes/contracts/topicPayloads"
 import { TOPIC_NAME_CHARS } from "@carlnotes/contracts/topics"
 import {
@@ -7,8 +6,8 @@ import {
 	NewInspectionDialog as SharedNewInspectionDialog,
 } from "@carlnotes/core/components/NewInspectionDialog"
 import type { NewInspectionState } from "@carlnotes/core/lib/newInspection"
-import { canCreatePaidInspection } from "@carlnotes/core/lib/newInspection"
 import { cn } from "@carlnotes/nightshift/classNames"
+import { useNavigate } from "@tanstack/react-router"
 import { type ComponentProps, useEffect, useId } from "react"
 import { toast } from "sonner"
 import { FieldLabel } from "@/components/common/FieldLabel"
@@ -26,6 +25,7 @@ import { VisibilitySelect } from "@/components/topic/VisibilitySelect"
 import { isSuggestionAcceptKey } from "@/lib/suggestionAcceptKey"
 import { useTopicFeedReader } from "@/providers/TopicFeedProvider"
 import { InspectionScheduleField } from "./InspectionScheduleField"
+import { openInspectionUpsell } from "./inspectionUpsell"
 
 /**
  * The new inspection dialog in a browser dialog: the repository url and its preview, then the edit form's fields but
@@ -44,14 +44,14 @@ export function NewInspectionDialog({
 	onCreated: (topicId: string) => void
 	onClose: () => void
 }) {
-	const { data: session } = authClient().useSession()
+	const navigate = useNavigate()
 	return (
 		<SharedNewInspectionDialog
-			canCreatePaidInspection={!!requests || canCreatePaidInspection(session?.user)}
 			initialTeam={initialTeam}
 			initialState={initialState}
 			requests={requests}
 			onCreated={onCreated}
+			onUpgrade={() => openInspectionUpsell(navigate)}
 			onWarning={(message) => toast.error(message)}
 			onClose={onClose}
 			elements={NEW_INSPECTION_DIALOG_ELEMENTS}

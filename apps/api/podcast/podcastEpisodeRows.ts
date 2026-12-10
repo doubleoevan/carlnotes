@@ -37,6 +37,7 @@ export const podcastEpisodeColumns = {
 	publishedAt: podcastEpisodes.publishedAt,
 	// the content hash of the podcast episode's own image
 	imageHash: podcastEpisodes.imageHash,
+	musicBounds: podcastEpisodes.musicBounds,
 }
 
 // a podcast episode row with the columns above, and a topic row
@@ -52,7 +53,14 @@ export type PodcastEpisodeListenRow = Pick<
 >
 
 // the topic fields that a podcast episode's page path is built from
-export type PodcastEpisodeTopic = Pick<TopicRow, "id" | "name" | "visibility" | "imageHash">
+export const podcastEpisodeTopicColumns = {
+	id: topics.id,
+	name: topics.name,
+	visibility: topics.visibility,
+	imageHash: topics.imageHash,
+	inspectionKind: topics.inspectionKind,
+}
+export type PodcastEpisodeTopic = Pick<TopicRow, keyof typeof podcastEpisodeTopicColumns>
 
 // a podcast episode's row and its topic, for a user who may listen to the episode, and when the user's subscription
 // activated if a gate applies
@@ -206,7 +214,7 @@ export async function loadPublishedPodcastEpisodeById(
 		.from(podcastEpisodes)
 		.innerJoin(topics, eq(podcastEpisodes.topicId, topics.id))
 		.where(and(eq(podcastEpisodes.id, podcastEpisodeId), eq(podcastEpisodes.status, "published")))
-	if (publishedPodcastEpisode?.topic.inspectionKind && publishedPodcastEpisode.topic.visibility === "private") {
+	if (publishedPodcastEpisode?.topic.inspectionKind && publishedPodcastEpisode.topic.visibility !== "public") {
 		return null
 	}
 	return isPodcastEpisodeRecordingConfigured() && publishedPodcastEpisode ? publishedPodcastEpisode : null

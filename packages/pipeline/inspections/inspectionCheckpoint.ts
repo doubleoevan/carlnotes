@@ -3,6 +3,7 @@
 // rechecks' results. the stored object is encrypted and keyed by the Topic, the commit, and the module paths, so one
 // owner's Inspection never reads another's, and each write charges the step's cost to the Inspection before the object
 // is written
+
 import type { InspectionFindingSeverity, InspectionFindingUsage } from "@carlnotes/contracts/inspections"
 import { db } from "@carlnotes/db"
 import { toInspectionCheckpointKey } from "@carlnotes/db/inspectionObjectKeys"
@@ -13,6 +14,7 @@ import { decryptPrivateBytes, encryptPrivateBytes } from "@carlnotes/server/priv
 import { eq } from "drizzle-orm"
 import { chargeInspection, type InspectionCharge } from "./inspectionCost"
 import { toModulePathsHash } from "./inspectionSnapshot"
+import type { PackageFeatureAdoptionRanking } from "./rankPackageFeatureAdoptions"
 import type { InspectionArchitecture, RiskPlace } from "./readInspectionArchitecture"
 import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
 
@@ -21,6 +23,9 @@ export type FindingPassEnding = "finished" | "stoppedAtBudget" | "refused"
 
 // a finding pass's state after its latest step
 export type FindingPassCheckpoint = {
+	packageFeatureAdoptionRanking?: PackageFeatureAdoptionRanking
+	// Read old checkpoints until their in-flight inspections finish.
+	upgradeRanking?: { digest: string; scores: PackageFeatureAdoptionRanking["scores"] }
 	// An absent subject index identifies a legacy, single-session checkpoint.
 	subjectIndex?: number
 	unfinishedSubjects?: string[]

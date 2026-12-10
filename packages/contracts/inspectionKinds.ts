@@ -50,7 +50,15 @@ const qualitySubjects = [
 ] as const
 
 // every inspection kind's finding types
-export const inspectionFindingTypes = [...performanceFindingTypes, ...qualityFindingTypes] as const
+export const inspectionFindingTypes = [
+	...performanceFindingTypes,
+	...qualityFindingTypes,
+	"adopt",
+	"replace",
+	"adoptPackageFeature",
+	"replacePackage",
+	"reviewPackageChange",
+] as const
 export type InspectionFindingType = (typeof inspectionFindingTypes)[number]
 
 // the Performance inspection's subjects, the parts of a codebase that its report card grades
@@ -63,11 +71,12 @@ const performanceSubjects = [
 ] as const
 
 // every inspection kind's subjects
-export const inspectionSubjects = [...performanceSubjects, ...qualitySubjects] as const
+export const inspectionSubjects = [...performanceSubjects, ...qualitySubjects, "stackHealth"] as const
 export type InspectionSubject = (typeof inspectionSubjects)[number]
 
 // each subject's name, as the report card shows it
 export const INSPECTION_SUBJECT_NAMES: Record<InspectionSubject, string> = {
+	stackHealth: "Stack health",
 	databaseQueries: "Database queries",
 	duplication: "Duplication",
 	cleanup: "Cleanup",
@@ -85,6 +94,11 @@ export const INSPECTION_SUBJECT_NAMES: Record<InspectionSubject, string> = {
 
 // the subject of a stored finding that no report gave one, by its finding type
 export const FINDING_TYPE_SUBJECTS: Record<InspectionFindingType, InspectionSubject> = {
+	adopt: "stackHealth",
+	replace: "stackHealth",
+	adoptPackageFeature: "stackHealth",
+	replacePackage: "stackHealth",
+	reviewPackageChange: "stackHealth",
 	nPlusOneQuery: "databaseQueries",
 	duplicateLogic: "duplication",
 	duplicateContract: "duplication",
@@ -121,7 +135,7 @@ export const FINDING_TYPE_SUBJECTS: Record<InspectionFindingType, InspectionSubj
 }
 
 // the Fix Prompt shapes, each an order of steps. a later inspection kind adds a shape, and no column
-const fixPromptShapes = ["measureFirst", "quality"] as const
+const fixPromptShapes = ["measureFirst", "quality", "adoptPackageFeature", "planPackageMigration"] as const
 export type FixPromptShape = (typeof fixPromptShapes)[number]
 
 // one Fix Prompt case of an inspection kind: the shape of its steps
@@ -150,6 +164,19 @@ export type InspectionKindConstants = {
 
 // the constants of each inspection kind
 export const INSPECTION_KINDS: Record<InspectionKind, InspectionKindConstants> = {
+	upgrades: {
+		frequencyDays: 7,
+		findingTypes: ["adoptPackageFeature", "replacePackage", "reviewPackageChange"],
+		subjects: ["stackHealth"],
+		passCentLimit: 50000,
+		passStepLimit: null,
+		compactionTriggerTokens: 300000,
+		architectureAndRecheckCentLimit: 1500,
+		defaultEstimateFixedCents: 900,
+		defaultEstimateCentsPerMegabyte: 1200,
+		architectureMinutes: { min: 0.25, max: 1 },
+		fixPromptCases: { default: { shape: "adoptPackageFeature" } },
+	},
 	performance: {
 		frequencyDays: 30,
 		findingTypes: performanceFindingTypes,
@@ -180,8 +207,16 @@ export const INSPECTION_KINDS: Record<InspectionKind, InspectionKindConstants> =
 	},
 }
 
-// each inspection kind's name, as a Topic's default name and its copy show it
-export const INSPECTION_KIND_NAMES: Record<InspectionKind, string> = { performance: "Performance", quality: "Quality" }
+/** Keep an older player's label readable when a newer inspection kind arrives. */
+export function toInspectionBadgeLabel(kind?: InspectionKind | "unknown" | null): string | undefined {
+	return kind === "unknown" ? "Inspection" : kind ? INSPECTION_KIND_NAMES[kind] : undefined
+}
+
+export const INSPECTION_KIND_NAMES: Record<InspectionKind, string> = {
+	performance: "Performance",
+	quality: "Code Quality",
+	upgrades: "Tech Stack",
+}
 
 // every inspection estimate is at least this many cents, above what the smallest repositories' runs cost
 export const MIN_INSPECTION_ESTIMATE_CENTS = 500
@@ -190,7 +225,7 @@ export const MIN_INSPECTION_ESTIMATE_CENTS = 500
 // chapters and its topic video
 export const INSPECTION_RECORDING_RESERVATION_CENTS = 1_500
 
-// Performance saves up to 30 ranks. Quality ranks all eligible issues. Episodes narrate up to 30 for either kind.
+// An inspection episode narrates at most this many findings.
 export const INSPECTION_TOP_FINDING_COUNT = 30
 
 // the inspection size limit, against abuse alone, and the sum of every blob in a tree that a create refuses and a pin

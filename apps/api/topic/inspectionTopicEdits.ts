@@ -18,7 +18,7 @@ export type RepositoryUnavailableRejection = { status: "repositoryUnavailable" }
 
 // the words of that refused change, which the api returns and Carl repeats
 export const REPOSITORY_UNAVAILABLE_VISIBILITY_REFUSAL =
-	"This Topic's repository is private or was deleted, so the Topic stays private until Check again finds the repository public."
+	"Public inspections require a public repository. If access is paused, restore it before inviting anyone."
 
 // the words of a refused edit, which the api returns and Carl repeats
 export const INSPECTION_TOPIC_EDIT_REFUSAL =
@@ -85,7 +85,7 @@ export async function isVisibilityLockedByPause(
 		return false
 	}
 
-	// the Inspection Repository's pause
+	// a private repository can be shared by invitation once access is restored
 	const [inspectionRepository] = await handle
 		.select({
 			pauseReason: inspectionRepositories.pauseReason,
@@ -95,7 +95,7 @@ export async function isVisibilityLockedByPause(
 		.where(eq(inspectionRepositories.topicId, topic.id))
 	return (
 		inspectionRepository?.pauseReason === "unavailable" ||
-		(inspectionRepository !== undefined && inspectionRepository.visibility !== "public")
+		(visibility === "public" && inspectionRepository !== undefined && inspectionRepository.visibility !== "public")
 	)
 }
 

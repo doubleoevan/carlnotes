@@ -1,4 +1,5 @@
 import {
+	CODE_QUALITY_STORY_REPORT_CARD,
 	INSPECTION_REPORT_CARD_STORY_READS,
 	INSPECTION_REPORT_CARD_STORY_TOPIC,
 } from "@carlnotes/core/lib/inspectionReportCardStories"
@@ -26,7 +27,7 @@ type Story = StoryObj<typeof meta>
 // issues, and a link that shows each of those subjects' issues and closes the dialog
 export const Member: Story = {
 	play: async ({ args }) => {
-		const dialog = within(await findVisibleByRole("dialog", { name: "Inspection report" }))
+		const dialog = within(await findVisibleByRole("dialog", { name: "Performance inspection report" }))
 		await expect(dialog.getByText("88.42%")).toBeVisible()
 		await expect(dialog.getByText("Up 10.3%")).toBeVisible()
 		await expect(dialog.getByText("7 open · 4 fixed · 2 dismissed", { exact: false })).toBeVisible()
@@ -42,7 +43,7 @@ export const Member: Story = {
 export const Visitor: Story = {
 	args: INSPECTION_REPORT_CARD_STORY_READS.visitor,
 	play: async () => {
-		const dialog = within(await findVisibleByRole("dialog", { name: "Inspection report" }))
+		const dialog = within(await findVisibleByRole("dialog", { name: "Performance inspection report" }))
 		await expect(dialog.getByText("1 critical · 1 high · 2 medium")).toBeVisible()
 		await expect(dialog.queryByRole("button", { name: /^Fix/ })).toBeNull()
 	},
@@ -54,6 +55,20 @@ export const OpenButton: Story = {
 	render: (args) => <InspectionReportButton {...args} />,
 	play: async ({ canvasElement }) => {
 		await userEvent.click(within(canvasElement).getByRole("button", { name: "Report" }))
-		await expect(await findVisibleByRole("dialog", { name: "Inspection report" })).toBeVisible()
+		await expect(await findVisibleByRole("dialog", { name: "Performance inspection report" })).toBeVisible()
+	},
+}
+
+export const CodeQuality: Story = {
+	args: {
+		topic: {
+			...INSPECTION_REPORT_CARD_STORY_TOPIC,
+			name: "Bean Market Code Quality inspection",
+			inspectionKind: "quality",
+		},
+		reportCard: CODE_QUALITY_STORY_REPORT_CARD,
+	},
+	play: async () => {
+		await expect(await findVisibleByRole("dialog", { name: "Code Quality inspection report" })).toBeVisible()
 	},
 }

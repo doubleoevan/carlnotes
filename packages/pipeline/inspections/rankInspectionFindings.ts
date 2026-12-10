@@ -3,7 +3,7 @@
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { INSPECTION_KIND_NAMES, INSPECTION_TOP_FINDING_COUNT } from "@carlnotes/contracts/inspections"
 import { db } from "@carlnotes/db"
-import { inspectionFindings } from "@carlnotes/db/schema/inspections"
+import { inspectionFindings, inspections } from "@carlnotes/db/schema/inspections"
 import { clearVisitorPagesOfTopic } from "@carlnotes/db/visitorPageCaches"
 import { type BuiltPrompt, fetchPromptTemplate } from "@carlnotes/models/prompts/fetch"
 import { writePrompt } from "@carlnotes/models/prompts/write"
@@ -52,6 +52,31 @@ export async function rankInspectionFindings({
 		return { rankedCount: ranked.rows.filter((row) => row.severity_rank !== null).length, dollars: 0 }
 	}
 
+	// Reuse the saved action order when several actions share an Inspection Finding.
+	if (inspectionKind === "upgrades") {
+		const [latest] = await db
+			.select({ rows: inspections.inspectionPackageChanges })
+			.from(inspections)
+			.where(and(eq(inspections.topicId, topicId), isNotNull(inspections.inspectionPackageChanges)))
+			.orderBy(desc(inspections.startedAt))
+			.limit(1)
+		const actions = await db
+			.select({ id: inspectionFindings.id, fingerprint: inspectionFindings.fingerprint })
+			.from(inspectionFindings)
+			.where(and(eq(inspectionFindings.topicId, topicId), inArray(inspectionFindings.status, ["open", "reopened"])))
+		const inspectionFindingIdByFingerprint = new Map(actions.map((row) => [row.fingerprint, row.id]))
+		const ids = [
+			...new Set(
+				(latest?.rows?.rows ?? []).flatMap(
+					(row) => inspectionFindingIdByFingerprint.get(row.inspectionFindingFingerprint ?? "") ?? [],
+				),
+			),
+		]
+		const top = ids.slice(0, INSPECTION_TOP_FINDING_COUNT)
+		await saveFindingRanks(topicId, top)
+		await clearVisitorPagesOfTopic(topicId)
+		return { rankedCount: top.length, dollars: 0 }
+	}
 	// the open and reopened findings, or no call
 	const findings = await loadRankableFindings(topicId)
 	if (!findings.length) {

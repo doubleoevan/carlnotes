@@ -74,12 +74,7 @@ async function calculateInspectionReadOptions(
 		.select(authorizedRepositoryColumns)
 		.from(inspectionRepositories)
 		.where(eq(inspectionRepositories.topicId, topicId))
-	if (
-		!row ||
-		row.pausedAt ||
-		(userId && row.usesFreePublicInspectionAllowance) ||
-		(ownerFull && row.ownerId !== userId)
-	) {
+	if (!row || row.pausedAt || (ownerFull && row.ownerId !== userId)) {
 		return null
 	}
 	const { inspectionKind, githubRepositoryId, modulePaths, ownerId, inspectedCommitSha: baseline } = row

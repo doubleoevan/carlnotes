@@ -14,12 +14,13 @@ import type { DashboardChoice } from "./dashboardCharts"
 export const FIX_PROMPT_COPY = {
 	buttonLabel: "Fix prompt",
 	title: "Fix prompt",
-	description: "A prompt for your own coding agent that checks this issue still holds, then fixes it.",
+	description: "Copy instructions for your coding agent. For a migration, review the plan before any edits.",
 	tabsLabel: "Fix prompt views",
 	loadingLine: "Reading this issue's fix prompt…",
 	unreadableLine: "Carl couldn't read this fix prompt. Close it and try again.",
 	formatLabel: "Format",
 	textLabel: "Fix prompt text",
+	agentLabel: "The agent",
 	copyAction: "Copy",
 	copiedAction: "Copied",
 } as const
@@ -45,7 +46,7 @@ export const LOADING_FIX_PROMPT_DIALOG = { status: "loading" } as const
 // each format's name in the format choice
 const FORMAT_LABELS: Record<FixPromptFormat, string> = {
 	agentPrompt: "Agent prompt",
-	githubIssue: "GitHub issue",
+	githubIssue: "GitHub issue text",
 }
 
 /**

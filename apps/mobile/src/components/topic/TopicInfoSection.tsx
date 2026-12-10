@@ -11,7 +11,10 @@ const ELEMENTS: TopicInfoSectionElements = {
 	Row: ({ children, className }) => <View className={className}>{children}</View>,
 	Label: ({ children, action }) => (
 		<View className="flex-row items-center gap-1">
-			<Text style={toTypeRoleStyle("sectionLabel")} className="shrink text-muted-foreground">
+			<Text
+				style={toTypeRoleStyle("sectionLabel")}
+				className={action ? "shrink text-muted-foreground" : "flex-1 text-muted-foreground"}
+			>
 				{children}
 			</Text>
 			{action}

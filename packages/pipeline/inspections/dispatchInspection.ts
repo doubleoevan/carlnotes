@@ -24,29 +24,16 @@ import { and, eq } from "drizzle-orm"
 import { isTemporalTransportFailure, readWorkflowStatus, startWorkflowOnce } from "../temporalClient"
 import type { InspectionStartResult, RunningInspectionRow } from "./startInspection"
 
-type StartedInspection = Pick<
-	RunningInspectionRow,
-	"topicId" | "ownerId" | "inspectionKind" | "readMode" | "usesFreePublicInspectionAllowance"
-> & {
+type StartedInspection = Pick<RunningInspectionRow, "topicId" | "ownerId" | "inspectionKind" | "readMode"> & {
 	inspectionId: string
 	estimateCents: number
 }
 
 // The workflow manages a combined limit. Only the platform portion goes into its monthly spend reservation.
 async function holdInspectionSpend(
-	{
-		inspectionId,
-		ownerId,
-		inspectionKind,
-		estimateCents,
-		readMode,
-		usesFreePublicInspectionAllowance,
-	}: StartedInspection,
+	{ inspectionId, ownerId, inspectionKind, estimateCents, readMode }: StartedInspection,
 	reservationId: string,
 ): Promise<{ reservedCents: number; reservation: Awaited<ReturnType<typeof reserveWholeUserSpend>> }> {
-	if (usesFreePublicInspectionAllowance) {
-		return { reservedCents: toInspectionStartCents(inspectionKind, estimateCents), reservation: "reserved" }
-	}
 	const availableCents = await loadUnreservedBudgetCents(ownerId)
 	const minimumStartCents = toInspectionStartCents(inspectionKind, estimateCents)
 	// Fund the changed selection and rechecks without holding the whole monthly fund for a small incremental read.

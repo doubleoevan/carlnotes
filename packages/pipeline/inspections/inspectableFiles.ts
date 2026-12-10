@@ -1,15 +1,14 @@
 // the rules that pick an Inspection's files from a tree listing. every rule reads a path or a blob size and never a
 // file's content, so a measure from the listing and a snapshot from the archive hold the same files
 import type { InspectionKind } from "@carlnotes/contracts/enums"
-import { ROOT_MODULE_PATH } from "@carlnotes/contracts/inspections"
+import { INSPECTABLE_FILE_SIZE_LIMIT_BYTES, ROOT_MODULE_PATH } from "@carlnotes/contracts/inspections"
 import { isRulebookPath, rulebookScope } from "./inspectionRulebook"
 import type { RepositoryTreeEntry } from "./repositoryReader"
 
 // the version of the inspectable file rules. a change to any rule raises it, so no snapshot of the old rules is reused
 export const INSPECTABLE_FILE_RULES_VERSION = 1
 
-// the largest file an Inspection reads, in bytes
-const INSPECTABLE_FILE_SIZE_LIMIT_BYTES = 200_000
+export { INSPECTABLE_FILE_SIZE_LIMIT_BYTES }
 
 // the source, config, and schema extensions an Inspection reads. markdown is left out, except a README
 export const INSPECTABLE_EXTENSIONS = new Set([

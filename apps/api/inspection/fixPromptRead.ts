@@ -5,6 +5,10 @@
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { FixPrompt, FixPromptCaseName, FixPromptExport } from "@carlnotes/contracts/fixPrompts"
 import {
+	type InspectionPackageChange,
+	selectInspectionPackageChanges,
+} from "@carlnotes/contracts/inspectionPackageChanges"
+import {
 	INSPECTION_KINDS,
 	type InspectionFindingStatus,
 	type InspectionSubject,
@@ -17,7 +21,13 @@ import { isAllowed } from "../authorization"
 import { loadViewableTopic } from "../topic/accessibleFindings"
 import { assembleFixPrompt, assembleFixPromptExport } from "./assembleFixPrompt"
 import { toFixPromptExportFixEffort, toFixPromptFixEffort } from "./fixPromptFixEffort"
-import { type InspectionFindingsOrder, readFixPromptFindings, readInspectionFinding } from "./inspectionFindingsRead"
+import {
+	type FixPromptFinding,
+	type InspectionFindingsOrder,
+	readFixPromptFindings,
+	readInspectionFinding,
+} from "./inspectionFindingsRead"
+import { readPublishedPackageChangeData } from "./inspectionPackageChanges"
 
 // Performance uses the default Fix Prompt case.
 const FIX_PROMPT_CASE_NAME: FixPromptCaseName = "default"
@@ -26,7 +36,12 @@ const FIX_PROMPT_CASE_NAME: FixPromptCaseName = "default"
 const MAX_FIX_PROMPT_EXPORT_INSPECTION_FINDINGS = 500
 
 // a read: the signed-in user, the Topic, and the finding
-export type FixPromptReadOptions = { userId: string; topicId: string; inspectionFindingId: string }
+export type FixPromptReadOptions = {
+	userId: string
+	topicId: string
+	inspectionFindingId: string
+	packageChangeActionId?: string
+}
 
 // a Topic the user may not view, not an inspection Topic, or with no such finding, or a gate the user fails
 type FixPromptRefusal = { outcome: "notFound" } | { outcome: "forbidden" }
@@ -40,6 +55,8 @@ type FixPromptExportOptions = {
 	userId: string
 	topicId: string
 	statuses?: InspectionFindingStatus[]
+	packageNameSearch?: string
+	packageChangeFilters?: string
 	subject?: InspectionSubject
 	order?: InspectionFindingsOrder
 	isInspected?: boolean
@@ -56,6 +73,7 @@ export async function readFixPrompt({
 	userId,
 	topicId,
 	inspectionFindingId,
+	packageChangeActionId,
 }: FixPromptReadOptions): Promise<FixPromptReadResult> {
 	// the Topic's inspection kind if the gate passes
 	const gateResult = await passFixPromptGate(userId, topicId)
@@ -80,23 +98,40 @@ export async function readFixPrompt({
 		return { outcome: "notFound" }
 	}
 
+	// A published action must still belong to this issue and Topic after the permission check.
+	let promptFinding: FixPromptFinding = { finding, ...fixFieldRow }
+	if (packageChangeActionId !== undefined) {
+		if (inspectionKind !== "upgrades") {
+			return { outcome: "notFound" }
+		}
+		const publication = await readPublishedPackageChangeData(topicId)
+		const action = publication.page.inspectionPackageChanges.find(
+			(row) => row.inspectionFindingId === inspectionFindingId && row.packageChangeActionId === packageChangeActionId,
+		)
+		const selected = action && toPackageChangePromptFinding(promptFinding, action, publication)
+		if (!selected) {
+			return { outcome: "notFound" }
+		}
+		promptFinding = selected
+	}
+
 	// the model lines of the finding's fix effort, and each format in the shape of the kind's case
 	const modelLines = await loadFixPromptModelLines({
 		inspectionKind,
 		caseName: FIX_PROMPT_CASE_NAME,
-		fixEffort: toFixPromptFixEffort(fixFieldRow.fixEffort),
+		fixEffort: toFixPromptFixEffort(promptFinding.fixEffort, promptFinding.finding),
 	})
 	const { shape } = INSPECTION_KINDS[inspectionKind].fixPromptCases[FIX_PROMPT_CASE_NAME]
 	const formats = assembleFixPrompt({
-		finding,
-		fixGuidance: fixFieldRow.fixGuidance,
-		fixSketch: fixFieldRow.fixSketch,
-		shape,
+		finding: promptFinding.finding,
+		fixGuidance: promptFinding.fixGuidance,
+		fixSketch: promptFinding.fixSketch,
+		shape: inspectionKind === "upgrades" && needsMigrationPlan(promptFinding) ? "planPackageMigration" : shape,
 	})
-	const commitSubject = finding.lastSeenCommitSubject ?? null
+	const commitSubject = promptFinding.finding.lastSeenCommitSubject ?? null
 	return {
 		outcome: "returned",
-		fixPrompt: { commitSha: finding.lastSeenCommitSha, commitSubject, formats, modelLines },
+		fixPrompt: { commitSha: promptFinding.finding.lastSeenCommitSha, commitSubject, formats, modelLines },
 	}
 }
 
@@ -112,6 +147,8 @@ export async function readFixPromptExport({
 	subject,
 	order,
 	isInspected,
+	packageNameSearch,
+	packageChangeFilters,
 }: FixPromptExportOptions): Promise<FixPromptExportResult> {
 	// the Topic's inspection kind if the gate passes
 	const gateResult = await passFixPromptGate(userId, topicId)
@@ -120,9 +157,13 @@ export async function readFixPromptExport({
 	}
 	const { inspectionKind } = gateResult
 
-	// the findings with their fix sketches and fix efforts in the asked order, and the model lines of the export's fix
-	// effort
-	const findings = await readFixPromptFindings({
+	// Select distinct issues before the limit, then restore the requested actions in impact order.
+	const selection =
+		inspectionKind === "upgrades" && (packageNameSearch !== undefined || packageChangeFilters !== undefined)
+			? await selectPackageChangeActions(topicId, packageNameSearch, packageChangeFilters)
+			: undefined
+	const issueFindings = await readFixPromptFindings({
+		selectedIds: selection?.findingIds,
 		topicId,
 		userId,
 		statuses: statuses ?? (order === "severity" ? ["open", "reopened"] : undefined),
@@ -131,16 +172,24 @@ export async function readFixPromptExport({
 		isInspected: inspectionKind === "quality" || order === "severity" ? true : isInspected,
 		limit: MAX_FIX_PROMPT_EXPORT_INSPECTION_FINDINGS,
 	})
+	const findings = selection ? selectedPromptFindings(issueFindings, selection) : issueFindings
+	const issueCount = new Set(findings.map(({ finding }) => finding.id)).size
 	const modelLines = await loadFixPromptModelLines({
 		inspectionKind,
 		caseName: FIX_PROMPT_CASE_NAME,
-		fixEffort: toFixPromptExportFixEffort(findings.map(({ fixEffort }) => fixEffort)),
+		fixEffort: toFixPromptExportFixEffort(
+			findings.map(({ fixEffort, finding }) => toFixPromptFixEffort(fixEffort, finding)),
+		),
 	})
 
 	// one agent prompt in the shape of the kind's case
 	const { shape } = INSPECTION_KINDS[inspectionKind].fixPromptCases[FIX_PROMPT_CASE_NAME]
-	const text = assembleFixPromptExport({ findings, shape })
-	return { outcome: "returned", fixPromptExport: { issueCount: findings.length, text, modelLines } }
+	const text = assembleFixPromptExport({
+		findings,
+		hasSharedIssues: issueCount < findings.length,
+		shape: inspectionKind === "upgrades" && findings.some(needsMigrationPlan) ? "planPackageMigration" : shape,
+	})
+	return { outcome: "returned", fixPromptExport: { issueCount, text, modelLines } }
 }
 
 // a Topic the user may not view or that is not an inspection Topic, then the gate, asked on every read
@@ -157,4 +206,102 @@ async function passFixPromptGate(
 	// the gate
 	const isFixPromptReadAllowed = await isAllowed(userId, "fixPrompt:read", topic)
 	return isFixPromptReadAllowed ? { outcome: "allowed", inspectionKind } : { outcome: "forbidden" }
+}
+
+// A compatibility review asks for a plan before editing, even when the review itself is straightforward.
+function needsMigrationPlan({ finding, fixEffort }: FixPromptFinding): boolean {
+	return finding.findingType === "reviewPackageChange" || fixEffort === "large"
+}
+
+type PackageChangePublication = Awaited<ReturnType<typeof readPublishedPackageChangeData>>
+type PackageChangeSelection = {
+	publication: PackageChangePublication
+	actions: InspectionPackageChange[]
+	findingIds: string[]
+}
+
+async function selectPackageChangeActions(topicId: string, query = "", filters = ""): Promise<PackageChangeSelection> {
+	// The first matching action establishes each issue’s position in the export limit.
+	const publication = await readPublishedPackageChangeData(topicId)
+	const actions = selectInspectionPackageChanges(
+		publication.page.inspectionPackageChanges,
+		query,
+		filters.split(",").filter(Boolean),
+	)
+	const findingIds = actions.flatMap((row) => (row.inspectionFindingId ? [row.inspectionFindingId] : []))
+	return {
+		publication,
+		actions,
+		findingIds: [...new Set(findingIds)].slice(0, MAX_FIX_PROMPT_EXPORT_INSPECTION_FINDINGS),
+	}
+}
+
+function selectedPromptFindings(issues: FixPromptFinding[], selection: PackageChangeSelection): FixPromptFinding[] {
+	// Only expand actions for findings returned by the status, subject and inspection filters.
+	const issuesById = new Map(issues.map((issue) => [issue.finding.id, issue]))
+	const includedActions = new Set<string>()
+	const findings: FixPromptFinding[] = []
+	for (const action of selection.actions) {
+		const issue = action.inspectionFindingId && issuesById.get(action.inspectionFindingId)
+		if (!issue) {
+			continue
+		}
+		const actionId = action.packageChangeActionId ?? issue.finding.id
+		if (includedActions.has(actionId)) {
+			continue
+		}
+		const promptFinding = toPackageChangePromptFinding(issue, action, selection.publication)
+		if (promptFinding) {
+			includedActions.add(actionId)
+			findings.push(promptFinding)
+		}
+	}
+	return findings
+}
+
+function toPackageChangePromptFinding(
+	issue: FixPromptFinding,
+	action: InspectionPackageChange,
+	publication: PackageChangePublication,
+): FixPromptFinding | undefined {
+	// A list saved before action IDs used one finding per action.
+	if (!action.packageChangeActionId) {
+		return issue
+	}
+	const fix = publication.fixGuidanceByPackageChangeActionId[action.packageChangeActionId]
+	const site = action.packageCallSites[0]
+	const commitSha = publication.page.packageInspectionSnapshot?.commitSha
+	if (
+		!fix ||
+		!site ||
+		!commitSha ||
+		site.filePath !== issue.finding.filePath ||
+		site.symbolName !== issue.finding.symbolName
+	) {
+		return
+	}
+	// The next comparison can update the issue while the last successful list is still visible.
+	const permalink = issue.finding.permalink
+		.replace(/\/blob\/[^/]+\//, `/blob/${commitSha}/`)
+		.replace(/#L\d+(?:-L\d+)?$/, `#L${site.line}-L${site.line}`)
+	return {
+		finding: {
+			...issue.finding,
+			fix,
+			title: action.packageChangeSummary,
+			mechanism: action.packageChangeReason,
+			permalink,
+			startLine: site.line,
+			endLine: site.line,
+			focusLine: site.line,
+			lastSeenCommitSha: commitSha,
+			lastSeenCommitSubject: publication.commitSubject,
+		},
+		fixSketch: null,
+		fixEffort: action.isPackageMigrationPlanRequired
+			? "large"
+			: issue.finding.findingType === "reviewPackageChange"
+				? "medium"
+				: "small",
+	}
 }

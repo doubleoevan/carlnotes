@@ -98,11 +98,10 @@ export async function inspectionBillingPin(
 	ownerId: string,
 	handle: DbHandle,
 	inspectionKind: InspectionKind = "performance",
-	usesFreePublicInspectionAllowance = false,
 ): Promise<
 	Pick<typeof inspections.$inferInsert, "inspectionPayer" | "provider" | "providerModelId" | "credentialVersion">
 > {
-	const payer = usesFreePublicInspectionAllowance ? "platform" : await inspectionPayer(ownerId, handle)
+	const payer = await inspectionPayer(ownerId, handle)
 	if (payer === "platform") {
 		return { inspectionPayer: payer }
 	}
@@ -125,7 +124,6 @@ export async function inspectionGrant(inspectionId: string, handle: DbHandle = d
 			ownerId: inspections.ownerId,
 			payer: inspections.inspectionPayer,
 			inspectionKind: inspections.inspectionKind,
-			usesFreePublicInspectionAllowance: inspections.usesFreePublicInspectionAllowance,
 			provider: inspections.provider,
 			modelId: inspections.providerModelId,
 			version: inspections.credentialVersion,
@@ -138,7 +136,7 @@ export async function inspectionGrant(inspectionId: string, handle: DbHandle = d
 		!pin?.ownerId ||
 		pin.paused ||
 		pin.status !== "running" ||
-		(pin.usesFreePublicInspectionAllowance ? "platform" : await inspectionPayer(pin.ownerId, handle)) !== pin.payer
+		(await inspectionPayer(pin.ownerId, handle)) !== pin.payer
 	) {
 		throw new Error("Inspection payer unavailable")
 	}

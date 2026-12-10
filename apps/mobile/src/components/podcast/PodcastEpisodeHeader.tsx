@@ -68,6 +68,7 @@ export function PodcastEpisodeHeader({
 			    under it at full width, as the web header shows them at phone width */}
 			<View className="mt-4 flex-row items-start gap-4">
 				<TopicHeaderImage
+					inspectionKind={topic.inspectionKind}
 					image={podcastEpisode.image}
 					name={podcastEpisode.title ?? topic.name}
 					editLabel={EDIT_IMAGE_DIALOG_TITLES.podcastEpisode}

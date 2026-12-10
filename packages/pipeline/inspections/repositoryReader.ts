@@ -98,5 +98,11 @@ export type RepositoryReader = {
 	// the archive at a commit as a gzipped tar stream
 	readArchive(repository: RepositoryName, commitSha: string): Promise<ReadableStream<Uint8Array>>
 	// the latest releases, newest first
-	readReleases(repository: RepositoryName, limit: number): Promise<RepositoryRelease[]>
+	readMaintenanceDate?(repository: RepositoryName): Promise<string | undefined>
+	readChangelog?(
+		repository: RepositoryName,
+		tag: string,
+		path: string,
+	): Promise<{ text: string; committedAt: string | null } | undefined>
+	readReleases(repository: RepositoryName, limit: number, page?: number): Promise<RepositoryRelease[]>
 }

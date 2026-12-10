@@ -40,7 +40,7 @@ const fixPromptModelLine = z.object({
 })
 export type FixPromptModelLine = z.infer<typeof fixPromptModelLine>
 
-// the model table's heading and its column labels, which the dialog and the MCP result share
+// The MCP result explains the recommendation in its heading. Both views use the same column labels.
 export const FIX_PROMPT_MODEL_TABLE_COPY = {
 	heading: "Recommended model and reasoning effort",
 	codingAgentLabel: "Coding agent",
@@ -147,12 +147,26 @@ export const fixPromptResponse = z.object({
 })
 export type FixPrompt = z.infer<typeof fixPromptResponse>
 
+// A single issue can have more than one verified Tech Stack action.
+const packageChangeActionId = z
+	.string()
+	.regex(/^[a-f0-9]{64}$/)
+	.optional()
+// Older clients can still select an action by its original query key.
+export const fixPromptQuery = z.object({ packageChangeActionId, upgradeActionId: packageChangeActionId })
+
 // the Fix Prompt export's query: the statuses to export, comma separated, every status if none, the subject of a report
 // card's row, the report card's order by severity in place of the list's, and whether it holds only the findings the
 // latest Inspection read, which are the ones the report card counts
 export const fixPromptExportQuery = inspectionFindingsQuery
 	.pick({ statuses: true, subject: true, isInspected: true })
-	.extend({ order: z.enum(["severity"]).optional() })
+	.extend({
+		order: z.enum(["severity"]).optional(),
+		packageNameSearch: z.string().max(200).optional(),
+		packageChangeFilters: z.string().max(250).optional(),
+		upgradeSearch: z.string().max(200).optional(),
+		upgradeFilters: z.string().max(250).optional(),
+	})
 
 // the Fix Prompt export as the read returns it: how many issues it holds, the one agent prompt that works through them,
 // and the model lines read now

@@ -12,7 +12,6 @@ import {
 import { isSameSignature } from "@carlnotes/server/hmac"
 import { and, eq, gt, isNull, lt } from "drizzle-orm"
 import { Hono } from "hono"
-import { isAllowed } from "../authorization"
 import { type AppContext, type AppEnv, currentSessionId, currentUser } from "../currentUser"
 import { githubAppWebhook } from "./githubAppWebhook"
 
@@ -74,7 +73,7 @@ async function connectRepositories(
 	await replaceGitHubRepositoryGrants(ownerId, installationId, authorizedRepositories, githubUserId)
 }
 
-// All browser endpoints check the current session and plan again. The webhook has its own signature.
+// A signed-in owner can connect GitHub before choosing a plan. The webhook has its own signature.
 export const githubAppRoute = new Hono<AppEnv>()
 	.post("/webhooks/github-app", githubAppWebhook)
 	.use("/github-app/*", async (c, next) => {
@@ -83,9 +82,6 @@ export const githubAppRoute = new Hono<AppEnv>()
 		const ownerId = currentUser(c)
 		if (!ownerId || !currentSessionId(c)) {
 			return c.json({ error: "Sign in to connect GitHub." }, 401)
-		}
-		if (!(await isAllowed(ownerId, "inspection:create"))) {
-			return c.json({ error: "Inspections require Enterprise." }, 403)
 		}
 		await next()
 	})

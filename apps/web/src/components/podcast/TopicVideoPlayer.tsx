@@ -14,6 +14,7 @@ import { cn } from "@carlnotes/nightshift/classNames"
 import { Captions, CaptionsOff, Maximize, Pause, PictureInPicture2, Play, Volume2, VolumeX } from "lucide-react"
 import { useEffect, useLayoutEffect, useRef } from "react"
 import { IconButton } from "@/components/common/IconButton"
+import { InspectionBadge } from "@/components/primitives/topic-image"
 import { preconnectMedia } from "@/lib/preconnectMedia"
 import { FILM_CARD_CLASS, PLAY_BUTTON_CLASS, PLAYBACK_CONTROL_BUTTON_CLASS } from "@/lib/styleClasses"
 import {
@@ -77,6 +78,7 @@ export const TOPIC_VIDEO_PLAYER_ELEMENTS: TopicVideoPlayerElements = {
 	Title: ({ children, className }) => <h4 className={className}>{children}</h4>,
 	Text: ({ children, className }) => <p className={className}>{children}</p>,
 	Surface: TopicVideoSurface,
+	InspectionBadge,
 	PlayButton: ({ label, isPlaying, onPress }) => (
 		<playButtonElements.Button label={label} size="lg" onPress={onPress}>
 			<playButtonElements.Icon isPlaying={isPlaying} size="lg" />

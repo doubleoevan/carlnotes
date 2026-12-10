@@ -9,12 +9,11 @@ import {
 	userBudgetCents,
 	userTopicLimit,
 } from "@carlnotes/contracts/plans"
-import { and, count, eq, notExists } from "drizzle-orm"
+import { count, eq } from "drizzle-orm"
 import { type DbHandle, db } from "./index"
 import { isMonthlyBudgetCutoffPassed } from "./monthlyBudgetCutoffs"
 import { loadBillingAccess, loadUserAccess, scansToday, toOwnedDailyTopicFilter } from "./quotas"
 import { monthlySpendDollars, toSpendCents } from "./recordedSpend"
-import { inspectionRepositories } from "./schema/inspections"
 import { topics } from "./schema/topics"
 
 /**
@@ -195,25 +194,7 @@ export function authorizeManualScan({
 
 // how many topics the user owns
 async function ownerTopicCount(userId: string, handle: DbHandle = db): Promise<number> {
-	const [topicCountRow] = await handle
-		.select({ count: count() })
-		.from(topics)
-		.where(
-			and(
-				eq(topics.ownerId, userId),
-				notExists(
-					handle
-						.select({ id: inspectionRepositories.topicId })
-						.from(inspectionRepositories)
-						.where(
-							and(
-								eq(inspectionRepositories.topicId, topics.id),
-								eq(inspectionRepositories.usesFreePublicInspectionAllowance, true),
-							),
-						),
-				),
-			),
-		)
+	const [topicCountRow] = await handle.select({ count: count() }).from(topics).where(eq(topics.ownerId, userId))
 	return topicCountRow?.count ?? 0
 }
 

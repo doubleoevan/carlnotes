@@ -20,6 +20,7 @@ import * as accessibleFindings from "../topic/accessibleFindings"
 import { UNTRUSTED_DATA_PARAGRAPH } from "./assembleFixPrompt"
 import { fixPromptRoute } from "./fixPromptRoute"
 import * as inspectionFindingsRead from "./inspectionFindingsRead"
+import * as inspectionPackageChanges from "./inspectionPackageChanges"
 
 // the commit of the Inspection that last saw the finding, and its subject
 const LAST_SEEN_COMMIT_SHA = "1f9e8d7c6b5a"
@@ -241,4 +242,130 @@ test("the export refuses as the read does, and a status the list does not offer 
 	expect((await requestFixPrompt("member-1", "/topics/topic-1/fix-prompt?statuses=closed"))[0]).toBe(400)
 	const visitorResponse = await new Hono<AppEnv>().route("/", fixPromptRoute).request(FIX_PROMPT_EXPORT_PATH)
 	expect(visitorResponse.status).toBe(401)
+})
+
+test("Tech Stack Fix all filters before the limit, deduplicates actions and preserves migration approval", async () => {
+	spyOn(accessibleFindings, "loadViewableTopic").mockResolvedValue({
+		...INSPECTION_TOPIC,
+		inspectionKind: "upgrades",
+	} as typeof topics.$inferSelect)
+	const row = {
+		packageName: "page-kit",
+		installedPackageVersion: "1.0.0",
+		latestStablePackageVersion: "2.0.0",
+		targetPackageVersion: "2.0.0",
+		packageVersionPublishedAt: "2026-11-11",
+		declaringWorkspacePaths: ["."],
+		packageCallSites: [],
+		packageChangeKinds: ["New features" as const],
+		packageChangeReason: "Page export",
+		packageChangeSummary: "Add iteration",
+		packageEvidenceUrl: "https://www.npmjs.com/package/page-kit",
+		packageChangeImpactScore: 2,
+		isPackageMigrationPlanRequired: true,
+		inspectionFindingId: "finding-2",
+	}
+	spyOn(inspectionPackageChanges, "readPublishedPackageChangeData").mockResolvedValue({
+		fixGuidanceByPackageChangeActionId: {},
+		commitSubject: null,
+		page: {
+			inspectionPackageChanges: [
+				{ ...row, packageName: "other", inspectionFindingId: "excluded" },
+				row,
+				row,
+				{ ...row, packageChangeImpactScore: 1, inspectionFindingId: "finding-1" },
+			],
+			isPackageCoverageIncomplete: false,
+		},
+	})
+	const read = spyOn(inspectionFindingsRead, "readFixPromptFindings").mockResolvedValue([
+		{ finding: FINDING, fixSketch: null, fixEffort: "small" },
+		{ finding: { ...FINDING, id: "finding-2", title: "Upgrade pages" }, fixSketch: null, fixEffort: "large" },
+	])
+	const [status, body] = await requestFixPrompt(
+		"member-1",
+		FIX_PROMPT_EXPORT_PATH.concat("&packageNameSearch=page&packageChangeFilters=New%20features&isInspected=true"),
+	)
+	expect(status).toBe(200)
+	expect(read).toHaveBeenCalledWith(expect.objectContaining({ selectedIds: ["finding-2", "finding-1"], limit: 500 }))
+	const result = fixPromptExportResponse.parse(body)
+	expect(result.text).toContain("Wait for approval before editing code")
+	expect(result.text).toContain("## Issue 1: Upgrade pages")
+	expect(fixPromptModelRecommendations.loadFixPromptModelLines).toHaveBeenCalledWith(
+		expect.objectContaining({ fixEffort: "large" }),
+	)
+})
+
+test("one issue keeps separate adoption and migration prompts and counts once in the filtered export", async () => {
+	// The published list can lag the newest comparison. Both actions share their issue’s status and anchor.
+	spyOn(accessibleFindings, "loadViewableTopic").mockResolvedValue({
+		...INSPECTION_TOPIC,
+		inspectionKind: "upgrades",
+	} as typeof topics.$inferSelect)
+	const adoptionId = "a".repeat(64)
+	const migrationId = "b".repeat(64)
+	const action = {
+		packageName: "page-kit",
+		installedPackageVersion: "1.0.0",
+		latestStablePackageVersion: "2.0.0",
+		targetPackageVersion: "1.1.0",
+		packageVersionPublishedAt: "2026-11-11",
+		declaringWorkspacePaths: ["."],
+		packageCallSites: [{ filePath: FINDING.filePath, symbolName: FINDING.symbolName, api: "page", line: 10 }],
+		packageChangeKinds: ["New features" as const],
+		packageChangeReason: "Export orders",
+		packageChangeSummary: "Page iteration",
+		packageEvidenceUrl: "https://www.npmjs.com/package/page-kit",
+		packageChangeImpactScore: 2,
+		isPackageMigrationPlanRequired: false,
+		inspectionFindingId: FINDING.id,
+		packageChangeActionId: adoptionId,
+	}
+	const packageMigration = {
+		...action,
+		packageChangeSummary: "Change the export",
+		targetPackageVersion: "2.0.0",
+		isPackageMigrationPlanRequired: true,
+		packageChangeImpactScore: 1,
+		packageChangeActionId: migrationId,
+		packageChangeKinds: ["New features" as const, "Breaking changes" as const],
+	}
+	const readPublication = spyOn(inspectionPackageChanges, "readPublishedPackageChangeData").mockResolvedValue({
+		page: {
+			inspectionPackageChanges: [action, packageMigration, action],
+			packageInspectionSnapshot: { commitSha: "1111111", date: "2026-11-11" },
+			isPackageCoverageIncomplete: false,
+		},
+		fixGuidanceByPackageChangeActionId: { [adoptionId]: "Use the page iterator", [migrationId]: "Migrate the export" },
+		commitSubject: "Published change",
+	})
+
+	// The single read chooses its action’s evidence and effort. A missing or unauthorized action reveals nothing.
+	const url = `${FIX_PROMPT_PATH}?packageChangeActionId=`
+	expect((await requestFixPrompt("subscriber-1", url + adoptionId))[0]).toBe(403)
+	expect(readPublication).not.toHaveBeenCalled()
+	expect((await requestFixPrompt("member-1", url + "c".repeat(64)))[0]).toBe(404)
+	expect((await requestFixPrompt("member-1", `${url}bad`))[0]).toBe(400)
+	const [, single] = await requestFixPrompt("member-1", url + adoptionId)
+	const prompt = fixPromptResponse.parse(single)
+	expect(prompt.commitSha).toBe("1111111")
+	expect(prompt.commitSubject).toBe("Published change")
+	for (const format of prompt.formats) {
+		expect(format.text).toContain("Use the page iterator")
+		expect(format.text).toContain("/blob/1111111/src/orders.ts#L10-L10")
+		expect(format.text).not.toContain("Migrate the export")
+		expect(format.text).not.toContain("Wait for approval")
+	}
+	// Retain impact order and count a shared issue once, even if the same citation occurs twice.
+	const exportPath = `${FIX_PROMPT_EXPORT_PATH}&packageNameSearch=page`
+	const [, all] = await requestFixPrompt("member-1", exportPath)
+	const combined = fixPromptExportResponse.parse(all)
+	expect(combined.issueCount).toBe(1)
+	expect(combined.text.match(/Use the page iterator/g)).toHaveLength(1)
+	expect(combined.text.indexOf("Use the page iterator")).toBeLessThan(combined.text.indexOf("Migrate the export"))
+	expect(combined.text).toContain("Wait for approval")
+	const [, filtered] = await requestFixPrompt("member-1", `${exportPath}&packageChangeFilters=Breaking%20changes`)
+	const filteredText = fixPromptExportResponse.parse(filtered).text
+	expect(filteredText).toContain("Migrate the export")
+	expect(filteredText).not.toContain("Use the page iterator")
 })

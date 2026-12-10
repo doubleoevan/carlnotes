@@ -61,6 +61,7 @@ test("each inspection kind has 12 weeks from the current Monday back, with no co
 
 	// the week of 2026-11-30 back to the week of 2026-09-14
 	const weeks = weekRows.filter((row) => row.inspectionKind === "performance").map((row) => row.weekStart)
+	expect(weekRows.filter((row) => row.inspectionKind === "upgrades").map((row) => row.weekStart)).toEqual(weeks)
 	expect(weekRows.filter((row) => row.inspectionKind === "quality").map((row) => row.weekStart)).toEqual(weeks)
 	expect(weeks).toEqual([
 		"2026-11-30",

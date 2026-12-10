@@ -11,15 +11,16 @@ import {
 
 // the words of the report card and of the button that opens it
 export const INSPECTION_REPORT_CARD_COPY = {
-	title: "Inspection report",
 	openButtonLabel: "Report",
 	description:
 		"Health Code starts at 100%. Each open issue lowers the score based on its severity and the amount of code inspected. Reopened issues and issues in frequently used code count more.",
+	stackHealthDescription:
+		"Open and reopened replacement issues lower Stack health. Optional features leave the score unchanged.",
 	overallName: "Overall",
 	fixAllLabel: "Fix all",
 	fixSubjectLabel: "Fix",
 	noOpenIssuesLine: "No open issues",
-	clearSubjectLabel: "Show every subject",
+	clearSubjectLabel: "Show every type",
 } as const
 
 // whether a score rose or fell since the last inspection, which picks its arrow and its color, and its words with the

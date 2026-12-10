@@ -8,5 +8,5 @@ import { type AnyColumn, and, eq, gte, type SQL, sql } from "drizzle-orm"
  */
 export function toInspectionCostSince(topicId: string | AnyColumn, since: Date): SQL<string> {
 	return sql<string>`(select coalesce(sum(${inspections.cost}), 0) from ${inspections}
-		where ${and(eq(inspections.topicId, topicId), eq(inspections.usesFreePublicInspectionAllowance, false), gte(inspections.startedAt, since))})`
+		where ${and(eq(inspections.topicId, topicId), eq(inspections.isPlatformSponsored, false), gte(inspections.startedAt, since))})`
 }

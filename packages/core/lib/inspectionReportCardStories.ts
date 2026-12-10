@@ -1,10 +1,14 @@
 // the invented report card the web and mobile report card stories show: the one a member reads with Fix all, and the
 // one a visitor reads without it
 import type { InspectionReportCard, InspectionReportCardSubject } from "@carlnotes/contracts/inspectionReportCards"
-import type { InspectionSubject } from "@carlnotes/contracts/inspections"
+import { INSPECTION_KINDS, type InspectionSubject } from "@carlnotes/contracts/inspections"
 
 /** The fictional inspection Topic the stories grade. */
-export const INSPECTION_REPORT_CARD_STORY_TOPIC = { id: "story-topic", name: "Bean Market performance" }
+export const INSPECTION_REPORT_CARD_STORY_TOPIC = {
+	id: "story-topic",
+	name: "Bean Market Performance inspection",
+	inspectionKind: "performance" as const,
+}
 
 // one subject's row: its score and its open findings by severity
 function toStorySubject(
@@ -39,3 +43,24 @@ export const INSPECTION_REPORT_CARD_STORY_READS = {
 	member: { reportCard: STORY_REPORT_CARD, canFixAll: true },
 	visitor: { reportCard: STORY_REPORT_CARD, canFixAll: false },
 } as const
+
+// Use the actual Code Quality subjects under the same score and totals.
+export const CODE_QUALITY_STORY_REPORT_CARD: InspectionReportCard = {
+	...STORY_REPORT_CARD,
+	subjects: INSPECTION_KINDS.quality.subjects.map((subject, index) => ({
+		...(STORY_REPORT_CARD.subjects[index] ?? toStorySubject(subject, 100, [0, 0, 0, 0])),
+		subject,
+	})),
+}
+
+/** The Stack health score stays in Report. Package changes appear in Issues. */
+export const TECH_STACK_STORY_REPORT_CARD: InspectionReportCard = {
+	...STORY_REPORT_CARD,
+	score: 100,
+	scoreChange: null,
+	severityCounts: { critical: 0, high: 0, medium: 0, low: 0 },
+	openCount: 0,
+	fixedCount: 0,
+	dismissedCount: 0,
+	subjects: [toStorySubject("stackHealth", 100, [0, 0, 0, 0])],
+}

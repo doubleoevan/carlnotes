@@ -18,7 +18,6 @@ import { useNavigate, useParams } from "@tanstack/react-router"
 import { useCallback, useEffect, useState } from "react"
 import { toast } from "sonner"
 import { CoffeeLoading } from "@/components/branding/CoffeeLoading"
-import { AnchorLink } from "@/components/common/AnchorLink"
 import { INSPECTION_REPOSITORY_LINE_ELEMENTS } from "@/components/inspection/InspectionRepositoryLine"
 import { InspectionStartButton } from "@/components/inspection/InspectionStartButton"
 import { InspectionTopicSection } from "@/components/inspection/InspectionTopicSection"
@@ -271,8 +270,6 @@ export function TopicPage() {
 							onEditImage={() => setOpenDialog("edit-image")}
 						/>
 					</HydrateSection>
-					{/* private inspection signup */}
-					<PrivateInspectionOffer isInspection={isInspection} visibility={topic.visibility} />
 					{/* the topic video section, then the podcast episode player */}
 					<HydrateSection index={1}>
 						<TopicVideoSection topic={topic} onVideoRenderingPoll={() => reloadTopicPage({ isPoll: true })} />
@@ -385,16 +382,5 @@ function TopicPagePlaceholder({
 			<TopicSkeleton topicTitle={topicGate.topicName ?? undefined} />
 			<TopicGateNotice isSignedIn={isSignedIn} returnPath={`/topics/${topicId}`} />
 		</>
-	)
-}
-
-function PrivateInspectionOffer({ isInspection, visibility }: { isInspection: boolean; visibility: string }) {
-	if (!isInspection || visibility !== "public") {
-		return null
-	}
-	return (
-		<AnchorLink className="text-link underline" href="/api/inspect-private">
-			Inspect your private repo
-		</AnchorLink>
 	)
 }

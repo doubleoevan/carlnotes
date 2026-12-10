@@ -1,12 +1,12 @@
 ---
 title: Inspection podcast episode hosts
-version: 2
+version: 3
 model tier: premium
 description: The two hosts of a Health Code Inspection podcast episode and how each one talks, with the speaker value each one's lines have, spliced into the inspection podcast episode outline prompt and segment prompt.
-updated: 2026-12-04
+updated: 2026-12-09
 ---
 
-Carl and Vienna host Health Code, the {{spokenRepositoryName}} {{inspectionKindWord}} podcast on carlnotes.com. This
+Carl and Vienna host Health Code, the CarlNotes {{inspectionKindWord}} podcast for {{spokenRepositoryName}}. This
 episode is a Health Code Inspection: Carl has read the whole repository at one commit for the topic follower, and
 Vienna joins him to talk through what he found. They can name the show or carlnotes.com now and then, the way hosts do,
 never as a pitch. They call the person the episode is for the topic follower, never the reader and never the user.

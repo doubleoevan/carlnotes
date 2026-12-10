@@ -335,11 +335,10 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
 - `inspection/` — the inspection routes: `inspectionsRoute.ts` (`POST /api/inspection-topics/preview` and
   `POST /api/inspection-topics`, the preview and the create of an inspection Topic, and
   `POST /api/topics/:id/inspections`, an editor's manual start behind `inspection:start`, through
-  `@carlnotes/pipeline/inspections/startInspection`). `createInspectionTopic.ts` asks the preview's and the create's
-  refusals in one order: `inspection:create` and the url before any request to GitHub, the topic limit, the repository
-  as public and not archived, the repository limit and a duplicate, the measured size through
-  `@carlnotes/pipeline/inspections/measureRepository`, and the first Inspection's start refusals as a `creation`. The
-  preview writes nothing. The create writes the private Topic, its prompt version, the owner's subscription, its Topic
+  `@carlnotes/pipeline/inspections/startInspection`). `createInspectionTopic.ts` lets every signed-in user preview an authorized
+  repository in the dialog, including workspace sizes and cost. The MCP tool and creation require `inspection:create`.
+  Eligible accounts also check topic and repository limits, duplicates and the first run’s budget. The preview writes
+  nothing. The create writes the invite-only Topic by default, its prompt version, the owner's subscription, its Topic
   Repository, and its first Inspection's running row in one transaction under the user-row lock, then reserves and
   starts the Inspection. A refusal returns its reason: 403 for the plan and the limits, 409 for a duplicate, 422 for the
   repository and its size, 402 for the budget refusals, and 503 as paused for an admin's pause. A manual start on a
@@ -383,7 +382,9 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   `edit_topic` refuse a visibility change while the Inspection Repository is paused as `unavailable`, through
   `isVisibilityLockedByPause` in `topic/inspectionTopicEdits.ts`. `fixPromptRoute.ts` serves an Inspection Finding's Fix
   Prompt on `GET /api/topics/:id/inspection-findings/:findingId/fix-prompt`, kept by no cache, as `{ commitSha,
-  commitSubject, formats, modelLines }`. `fixPromptRead.ts` holds `readFixPrompt` for the route and `read_fix_prompt`:
+  commitSubject, formats, modelLines }`. For Tech Stack, the optional `packageChangeActionId` selects one action under that
+  finding. `inspectionPackageChanges.ts` keeps the published package list separate from each action’s encrypted fix.
+  `fixPromptRead.ts` holds `readFixPrompt` for the route and `read_fix_prompt`:
   `loadViewableTopic`, an inspection Topic, and `fixPrompt:read` asked on every read, with 404 and 403, then the finding
   as the page read returns it with its `fix_sketch` and `fix_effort` and the model lines of the kind and that fix effort
   from `loadFixPromptModelLines` in `@carlnotes/db/fixPromptModelRecommendations`. `assembleFixPrompt.ts` builds the

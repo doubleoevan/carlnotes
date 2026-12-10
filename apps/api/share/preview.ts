@@ -60,7 +60,7 @@ export async function toTopicPreview(topicId: string): Promise<TopicPreview | nu
 			.where(and(eq(sources.topicId, topicId), eq(sources.status, "ready"))),
 	])
 	// A preview has no authenticated reader. Never disclose a private inspection's name, owner or image.
-	if (!topicRow || (topicRow.inspectionKind && topicRow.visibility === "private")) {
+	if (!topicRow || (topicRow.inspectionKind && topicRow.visibility !== "public")) {
 		return null
 	}
 

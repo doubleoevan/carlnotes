@@ -16,7 +16,7 @@ beforeEach(() => {
 		create table users (id text,plan text,role text default 'user');
 create table billing_subscriptions(user_id text,inspection_payer text);
  insert into users(id,plan) values ('owner','enterprise');
- create table topic_repositories (uses_free_public_inspection_allowance text default 'false', topic_id text, owner_id text, inspection_kind text, inspectable_bytes integer,
+ create table topic_repositories (topic_id text, owner_id text, inspection_kind text, inspectable_bytes integer,
 			paused_at text, scheduled_week_of_month text,github_grant_id text, github_repository_id integer default 1, repository_priority integer);
 		create table topics (id text, scheduled_time text, scheduled_day_of_week text);
 		create table inspections (id text, topic_id text, trigger text, status text, started_at text, cost numeric,

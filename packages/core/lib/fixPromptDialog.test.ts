@@ -46,7 +46,7 @@ describe("the dialog's words", () => {
 		}
 		expect(toFixPromptFormatChoices(fixPrompt)).toEqual([
 			{ value: "agentPrompt", label: "Agent prompt" },
-			{ value: "githubIssue", label: "GitHub issue" },
+			{ value: "githubIssue", label: "GitHub issue text" },
 		])
 
 		// each format's text

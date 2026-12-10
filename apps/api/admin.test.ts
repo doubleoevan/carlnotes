@@ -493,6 +493,7 @@ test("an admin's console holds the Inspections section's 12 weeks of each inspec
 	// twelve empty weeks, read from the Inspections, the Fix Prompts, and the finding events
 	expect(response.status).toBe(200)
 	const { inspectionWeeks } = (await response.json()) as AdminConsoleResponse
+	expect(inspectionWeeks.filter((week) => week.inspectionKind === "upgrades")).toHaveLength(12)
 	expect(inspectionWeeks.filter((week) => week.inspectionKind === "quality")).toHaveLength(12)
 	expect(inspectionWeeks.filter((week) => week.inspectionKind === "performance")).toHaveLength(12)
 	expect(inspectionWeeks.every((inspectionWeek) => inspectionWeek.falsePositiveShare === null)).toBe(true)
@@ -660,8 +661,8 @@ test("weekly costs show authorized repository titles, preserve custom names and 
 	)
 	const body = (await response.json()) as { inspections: { topicName: string | null }[] }
 	expect(body.inspections.map((row) => row.topicName)).toEqual([
-		"Mapstore Performance",
-		"Mapstore Performance",
+		"Mapstore Performance inspection",
+		"Mapstore Performance inspection",
 		"Checkout latency",
 		null,
 	])

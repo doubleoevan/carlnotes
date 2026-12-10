@@ -23,6 +23,7 @@ export const personalSourceKinds = ["ai_agent", "email"] as const
 export const sourceKinds = [...fetchedSourceKinds, ...personalSourceKinds] as const
 export const resourceKinds = ["read", "watch", "listen"] as const
 export const visibilities = ["public", "invite", "private"] as const
+export const nonPublicVisibilities = visibilities.filter((visibility) => visibility !== "public")
 export type Visibility = (typeof visibilities)[number]
 // how many findings a public topic needs before it is shown to others
 export const MINIMUM_SHOWN_FINDINGS = 3
@@ -187,13 +188,17 @@ export const paidPlans = plans.filter((plan): plan is PaidPlanValue => plan !== 
 	...PaidPlanValue[],
 ]
 // what a Health Code Inspection reads a repository for. each kind names its own model, finding types, and frequency
-export const inspectionKinds = ["performance", "quality"] as const
+export const inspectionKinds = ["performance", "quality", "upgrades"] as const
 export type InspectionKind = (typeof inspectionKinds)[number]
 
 // This switch controls new Quality work. Stored reports stay readable during rollback.
 const QUALITY_INSPECTIONS_ENABLED: boolean = true
 export function isInspectionEnabled(inspectionKind: string, isQualityEnabled = QUALITY_INSPECTIONS_ENABLED): boolean {
-	return inspectionKind === "performance" || (inspectionKind === "quality" && isQualityEnabled)
+	return (
+		inspectionKind === "performance" ||
+		inspectionKind === "upgrades" ||
+		(inspectionKind === "quality" && isQualityEnabled)
+	)
 }
 // how often a subscription bills
 export const billingIntervals = ["monthly", "yearly"] as const

@@ -27,3 +27,12 @@ test("an export of 4 or more issues shows at least the medium lines, and 10 or m
 	// a large issue keeps the large lines at any count
 	expect(toFixPromptExportFixEffort([...toSmallIssues(4), "large"])).toBe("large")
 })
+
+test("a manifest review gets medium reasoning while a major migration keeps its effort", () => {
+	// Apply the same rule to older declarations, including nested workspaces.
+	const review = { findingType: "reviewPackageChange", filePath: "package.json" } as const
+	expect(toFixPromptFixEffort("large", review)).toBe("medium")
+	expect(toFixPromptFixEffort("large", { ...review, filePath: "apps/web/package.json" })).toBe("medium")
+	expect(toFixPromptFixEffort("large", { ...review, filePath: "src/main.ts" })).toBe("large")
+	expect(toFixPromptFixEffort("large", { ...review, findingType: "replacePackage" })).toBe("large")
+})

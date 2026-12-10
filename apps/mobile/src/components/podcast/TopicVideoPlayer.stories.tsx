@@ -1,4 +1,8 @@
-import { PODCAST_STORY_FILM_EPISODE, PodcastEpisodeStory } from "@carlnotes/core/lib/podcastEpisodeStories"
+import {
+	PODCAST_STORY_FILM_EPISODE,
+	PODCAST_STORY_INSPECTION_FILM,
+	PodcastEpisodeStory,
+} from "@carlnotes/core/lib/podcastEpisodeStories"
 import type { Meta, StoryObj } from "@storybook/react-native"
 import { ScrollView } from "react-native"
 import { TopicVideoPlayer } from "./TopicVideoPlayer"
@@ -28,3 +32,5 @@ export const Poster: Story = {}
 
 // the player in the card that the topic screen and the podcast episode screen show it in
 export const Card: Story = { args: { isCard: true } }
+
+export const InspectionFilm: Story = { args: { isCard: true, podcastEpisode: PODCAST_STORY_INSPECTION_FILM } }

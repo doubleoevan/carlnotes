@@ -39,8 +39,8 @@ function revokedInspectionQuery(topic?: GatedTopic) {
 						or(
 							isNull(repository.githubGrantId),
 							!topic
-								? ne(topics.visibility, "private")
-								: topic.visibility !== "private"
+								? eq(topics.visibility, "public")
+								: topic.visibility === "public"
 									? eq(repository.topicId, topic?.id ?? topics.id)
 									: undefined,
 						),

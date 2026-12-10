@@ -132,7 +132,8 @@ export async function recheckInspectionFindings({
 			hasUnsavedResult = true
 			continue
 		}
-		if (fileText === undefined || rechecks.spentDollars >= rechecks.limitDollars) {
+		// Only verified local evidence can prove that a project adopted a change.
+		if (inspectionKind === "upgrades" || fileText === undefined || rechecks.spentDollars >= rechecks.limitDollars) {
 			continue
 		}
 

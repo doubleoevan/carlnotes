@@ -12,8 +12,9 @@ import {
 	inspectionRepositories,
 } from "@carlnotes/db/schema/inspections"
 import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
-import { topics } from "@carlnotes/db/schema/topics"
+import { subscriptions, topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
+import { loadViewableNonPublicTopicIds } from "@carlnotes/db/topicViewAccess"
 import { eq, inArray } from "drizzle-orm"
 import { Hono } from "hono"
 import { billingRoute } from "../billingRoute"
@@ -89,17 +90,39 @@ async function verifyPrivateReads(ownerId: string, topicId: string): Promise<voi
 		}
 	}
 
-	// The owner who just warmed the caches should see exactly the same denial as a visitor.
-	await db
-		.update(githubRepositoryGrants)
-		.set({ revokedAt: new Date() })
-		.where(eq(githubRepositoryGrants.ownerId, ownerId))
-	for (const app of [visitor, toSignedInApp(visitor, crypto.randomUUID()), owner]) {
-		for (const path of denied) {
-			const response = await app.request(path, { headers: { Range: "bytes=0-31" } })
-			expect(response.status).toBe(404)
-			expect(await response.text()).not.toContain(marker)
+	// Accepting an invitation opens the Topic and its image for the subscriber with a live grant.
+	const readerId = crypto.randomUUID()
+	await db.insert(users).values({
+		id: readerId,
+		name: readerId,
+		email: readerId + "@example.com",
+		username: readerId,
+		usernameNormalized: readerId,
+		...toAcceptedTermsFields(),
+	})
+	try {
+		await db.update(topics).set({ visibility: "invite" }).where(eq(topics.id, topicId))
+		await db.insert(subscriptions).values({ topicId, subscriberUserId: readerId })
+		const reader = toSignedInApp(visitor, readerId)
+		expect((await owner.request(topic)).status).toBe(200)
+		expect((await reader.request(topic)).status).toBe(200)
+		expect(await loadViewableNonPublicTopicIds(readerId, [topicId])).toEqual(new Set([topicId]))
+		expect(await toTextMatchQuery({ ...request, viewFilter: toDiscoverableRepositoryFilter() })).toHaveLength(0)
+		// Revocation closes both individual reads and batched image reads.
+		await db
+			.update(githubRepositoryGrants)
+			.set({ revokedAt: new Date() })
+			.where(eq(githubRepositoryGrants.ownerId, ownerId))
+		expect(await loadViewableNonPublicTopicIds(readerId, [topicId])).toEqual(new Set())
+		for (const app of [visitor, toSignedInApp(visitor, crypto.randomUUID()), owner, reader]) {
+			for (const path of denied) {
+				const response = await app.request(path, { headers: { Range: "bytes=0-31" } })
+				expect(response.status, path).toBe(404)
+				expect(await response.text()).not.toContain(marker)
+			}
 		}
+	} finally {
+		await db.delete(users).where(eq(users.id, readerId))
 	}
 }
 
@@ -111,7 +134,7 @@ async function verifyInspectionReturn(ownerId: string): Promise<void> {
 		"/signup?next=%2Fapi%2Finspect-private",
 	)
 	const start = await app.request("/inspect-private")
-	expect(start.headers.get("location")).toBe("/plans#enterprise")
+	expect(start.headers.get("location")).toBe("/topics?inspect=connected")
 	const cookie = start.headers.get("set-cookie")?.split(";")[0] ?? ""
 	expect(cookie.startsWith("private-inspection=")).toBe(true)
 	const options = { headers: { cookie } }
@@ -314,8 +337,9 @@ test("development GitHub App setup and signed push delivery on isolated storage"
 		...toAcceptedTermsFields(),
 	})
 	try {
-		await verifyInspectionReturn(ownerId)
+		// Connect and select a repository while the owner is still on the free plan.
 		await verifySetup(ownerId)
+		await verifyInspectionReturn(ownerId)
 		const grantId = await verifyGrantSelection(ownerId, secret, ids)
 		await db.insert(topics).values({
 			id: topicId,

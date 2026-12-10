@@ -2,6 +2,7 @@
 // with the play button over it, the seek bar split by chapter, the playback controls, and the captions, mute,
 // picture-in-picture, and fullscreen controls. a page shows it in a card, and the Video dialog in its own frame
 
+import { toInspectionBadgeLabel } from "@carlnotes/contracts/inspectionKinds"
 import type { PodcastEpisode } from "@carlnotes/contracts/podcast"
 import { toDotSeparatedText } from "@carlnotes/contracts/text"
 import { type ComponentType, type ReactNode, useState } from "react"
@@ -19,6 +20,7 @@ import {
 } from "../stores/podcastEpisodePlayerStore"
 import { PodcastEpisodeChapterStatus } from "./PodcastEpisodeChapterStatus"
 import type { PodcastEpisodeSeekBarProps } from "./PodcastEpisodeSeekBar"
+import type { TopicImageElements } from "./TopicImage"
 import { useCanShowTopicVideo } from "./TopicVideoDialogProvider"
 
 // what the film's frame can do on its platform. a null control is hidden
@@ -32,6 +34,7 @@ export type TopicVideoControl = "captions" | "mute" | "pictureInPicture" | "full
 
 // the player layout uses each app's film element and its existing controls
 export type TopicVideoPlayerElements = {
+	InspectionBadge?: TopicImageElements["InspectionBadge"]
 	Group: ComponentType<{ children: ReactNode; className?: string }>
 	// the page's card around the film player, a column with the player's own gap
 	Card: ComponentType<{ children: ReactNode }>
@@ -90,12 +93,15 @@ export function TopicVideoPlayer({
 	cardFooter,
 	elements,
 }: TopicVideoPlayerProps & { elements: TopicVideoPlayerElements }) {
-	const { Group, Card, Title, Text, Surface, SeekBar, Feedback } = elements
+	const { Group, Card, Title, Text, Surface, SeekBar, Feedback, InspectionBadge } = elements
 	// whether this podcast episode is loaded, whether it is loaded as the film, and the controls the frame supports
 	const player = usePodcastEpisodePlayer()
 	const canShow = useCanShowTopicVideo() && isPageFocused
 	const isLoaded = canShow && player.podcastEpisode?.id === podcastEpisode.id
 	const isTopicVideoLoaded = isLoaded && player.format === "video"
+	const isPlaying = isTopicVideoLoaded && player.isPlaying
+	const inspectionLabel = toInspectionBadgeLabel(podcastEpisode.inspectionKind)
+	const episodeLabel = toTopicVideoEpisodeLabel(podcastEpisode)
 	const [surfaceControls, setSurfaceControls] = useState(NO_SURFACE_CONTROLS)
 	const { shown: isCaptionsShown, toggle: toggleCaptions } = useTopicVideoCaptions()
 	const [isMuted, setIsMuted] = useState(isMutedForSession)
@@ -120,18 +126,18 @@ export function TopicVideoPlayer({
 						isMuted={isMuted}
 						onSurfaceControls={setSurfaceControls}
 					/>
-					<TopicVideoChapterStatusBadge
-						isTopicVideoLoaded={isTopicVideoLoaded}
-						topicId={podcastEpisode.topicId}
-						Text={Text}
-					/>
+					{/* Keep the inspection type at the top right, even when the chapter wraps below it. */}
+					<Group className="pointer-events-none absolute inset-x-2 top-2 flex flex-row-reverse flex-wrap items-start gap-1">
+						{inspectionLabel && InspectionBadge && <InspectionBadge label={inspectionLabel} isTopicVideo />}
+						{isTopicVideoLoaded && <TopicVideoChapterStatusBadge podcastEpisode={podcastEpisode} Text={Text} />}
+					</Group>
 				</>
 			}
-			isPlaying={isTopicVideoLoaded && player.isPlaying}
+			isPlaying={isPlaying}
 			label={
 				canShow && player.preparingEpisodeId === podcastEpisode.id
 					? "Loading podcast episode"
-					: `${isTopicVideoLoaded && player.isPlaying ? "Pause" : "Play"} ${podcastEpisode.episodeNumber === null ? podcastEpisode.title : `episode ${podcastEpisode.episodeNumber}`}`
+					: `${isPlaying ? "Pause" : "Play"} ${episodeLabel}`
 			}
 			onTogglePlayback={() => {
 				if (isTopicVideoLoaded) {
@@ -185,25 +191,41 @@ export function TopicVideoPlayer({
 	return <Group className="flex flex-col gap-3">{topicVideoPlayer}</Group>
 }
 
-// keep the badge visible while paused and let taps reach the video controls
+function toTopicVideoEpisodeLabel({ episodeNumber, title }: PodcastEpisode) {
+	return episodeNumber === null ? title?.trim() || "film" : `episode ${episodeNumber}`
+}
+
+// Subscribe only the loaded film's badge to the clock. The player keeps the nearest chapter selected during music.
 function TopicVideoChapterStatusBadge({
-	isTopicVideoLoaded,
-	topicId,
+	podcastEpisode,
 	Text,
 }: {
-	isTopicVideoLoaded: boolean
-	topicId: string
+	podcastEpisode: PodcastEpisode
 	Text: TopicVideoPlayerElements["Text"]
 }) {
-	// skip overviews and chapters without a linked Inspection Finding
+	// The first and last chapter timestamps bound the spoken part of the film.
+	const positionSeconds = usePlayerPositionSeconds()
 	const chapter = usePlayerChapter()
-	if (!isTopicVideoLoaded || !chapter?.inspectionFindingId || !chapter.inspectionFindingStatus) {
+	const first = podcastEpisode.chapters[0]
+	const last = podcastEpisode.chapters.at(-1)
+	// Inspection recordings include the closing cue in the last chapter.
+	const outroStart = podcastEpisode.musicBounds?.closingMusicStartSeconds ?? last?.endSeconds
+	const className = "mr-auto rounded-full bg-card px-2.5 py-1 text-xs font-semibold text-foreground shadow-raised"
+	if (first && positionSeconds < first.startSeconds) {
+		return <Text className={className}>Intro</Text>
+	}
+	if (outroStart !== undefined && positionSeconds >= outroStart && outroStart < (podcastEpisode.durationSeconds ?? 0)) {
+		return <Text className={className}>Outro</Text>
+	}
+
+	// Only a chapter linked to a finding has an issue status.
+	if (!chapter?.inspectionFindingId || !chapter.inspectionFindingStatus) {
 		return null
 	}
 	return (
-		<Text className="pointer-events-none absolute top-2 right-2 rounded-full bg-card/95 px-2.5 py-1 text-xs font-semibold text-foreground shadow-raised">
+		<Text className={className}>
 			{`Chapter ${chapter.position + 1} · `}
-			<PodcastEpisodeChapterStatus topicId={topicId} chapter={chapter} />
+			<PodcastEpisodeChapterStatus topicId={podcastEpisode.topicId} chapter={chapter} />
 		</Text>
 	)
 }

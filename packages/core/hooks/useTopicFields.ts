@@ -219,7 +219,7 @@ export function toUpdateTopicPayload<Attachment>(fields: TopicFields<Attachment>
 
 // the visibility the modal opens on. the Share menu asks for public, and everything else opens on the topic's own
 function toStartingVisibility(topic: TopicResponse | undefined, isMakingTopicPublic?: boolean): Visibility {
-	if (isMakingTopicPublic) {
+	if (isMakingTopicPublic && !topic?.inspectionRepository?.isPrivateRepository) {
 		return "public"
 	}
 	return topic?.visibility ?? "invite"

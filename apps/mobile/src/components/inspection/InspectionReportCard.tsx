@@ -6,6 +6,7 @@ import {
 	InspectionReportCardInfo,
 	type InspectionReportCardInfoElements,
 	type InspectionReportCardProps,
+	type ReportCardTopic,
 	InspectionReportCardDialog as SharedInspectionReportCardDialog,
 } from "@carlnotes/core/components/InspectionReportCard"
 import {
@@ -23,9 +24,6 @@ import { Text } from "@/components/primitives/text"
 import { TopicInfoSection as InfoSection } from "@/components/topic/TopicInfoSection"
 import { FixPromptExportButton } from "./FixPromptButton"
 import { FIX_PROMPT_DIALOG_ELEMENTS, FixPromptSheet } from "./FixPromptDialog"
-
-// the Topic a report card grades
-type ReportCardTopic = { id: string; name: string }
 
 // the button the sheet returns focus to
 type TriggerRef = RefObject<ComponentRef<typeof View> | null>

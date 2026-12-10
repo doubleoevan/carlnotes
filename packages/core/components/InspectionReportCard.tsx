@@ -9,6 +9,7 @@ import {
 	toOpenCount,
 } from "@carlnotes/contracts/inspectionReportCards"
 import { actionableInspectionFindingStatuses, type InspectionSubject } from "@carlnotes/contracts/inspections"
+import type { TopicResponse } from "@carlnotes/contracts/topics"
 import type { ComponentType, ReactNode } from "react"
 import { useInspectionReportCard } from "../hooks/useInspectionReportCard"
 import {
@@ -21,15 +22,22 @@ import {
 	toOverallLine,
 	toSeverityCountsLine,
 } from "../lib/inspectionReportCard"
+import { toTopicInfoTitle } from "../lib/inspectionTopicPage"
 import type { FixPromptExportScope } from "./FixPromptButton"
 
-// the Topic a report card grades: its id, and its name for the export's file
-type ReportCardTopic = { id: string; name: string }
+// The report heading and export use the same Topic on web and mobile.
+export type ReportCardTopic = Pick<TopicResponse, "id" | "name" | "inspectionKind">
+
+function toInspectionReportTitle(topic: ReportCardTopic): string {
+	return topic.inspectionKind ? `${toTopicInfoTitle(topic)} report` : "Inspection report"
+}
 
 // what the report card shows and does: the report card the read returned, whether the reader may export its issues
 // with Fix all, and the call that shows one subject's issues in the issues list under it
 export type InspectionReportCardProps = {
-	reportCard: InspectionReportCardFields
+	reportCard: InspectionReportCardFields | null
+	repositoryActions?: ReactNode
+	isPackageCoverageIncomplete?: boolean
 	canFixAll: boolean
 	onOpenSubject: (subject: InspectionSubject) => void
 }
@@ -63,6 +71,9 @@ export type InspectionReportCardInfoElements = InspectionReportCardRowsElements 
  * The report card dialog. A subject link shows that subject's issues in the issues list and closes the dialog.
  */
 export function InspectionReportCardDialog({
+	reportCard,
+	repositoryActions,
+	isPackageCoverageIncomplete,
 	onOpenSubject,
 	onClose,
 	elements,
@@ -78,10 +89,30 @@ export function InspectionReportCardDialog({
 		onClose()
 	}
 	const { Frame } = elements
-	const { title, description } = INSPECTION_REPORT_CARD_COPY
+	const { description, stackHealthDescription } = INSPECTION_REPORT_CARD_COPY
+	const isStackHealth =
+		!!isPackageCoverageIncomplete || reportCard?.subjects.some(({ subject }) => subject === "stackHealth")
 	return (
-		<Frame title={title} description={description} onClose={onClose}>
-			<InspectionReportCardRows {...rowsProps} onOpenSubject={handleOpenSubject} elements={elements} />
+		<Frame
+			title={toInspectionReportTitle(rowsProps.topic)}
+			description={[
+				reportCard && (isStackHealth ? stackHealthDescription : description),
+				isPackageCoverageIncomplete &&
+					"Carl couldn’t verify every dependency or release. This report covers only what he could read.",
+			]
+				.filter(Boolean)
+				.join(" ")}
+			onClose={onClose}
+		>
+			{reportCard && (
+				<InspectionReportCardRows
+					{...rowsProps}
+					reportCard={reportCard}
+					onOpenSubject={handleOpenSubject}
+					elements={elements}
+				/>
+			)}
+			{repositoryActions}
 		</Frame>
 	)
 }
@@ -105,7 +136,7 @@ export function InspectionReportCardInfo({
 		return null
 	}
 	return (
-		<Section label={INSPECTION_REPORT_CARD_COPY.title}>
+		<Section label={toInspectionReportTitle(topic)}>
 			<InspectionReportCardRows
 				topic={topic}
 				reportCard={reportCardResponse.reportCard}

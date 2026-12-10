@@ -8,7 +8,10 @@ type FixPromptSubjectProps = { topicId: string; inspectionFindingId: string; req
 
 // what an export holds: the open issues of the issues list, or a report card row's subject in its order with only
 // the findings the latest Inspection read
-export type FixPromptExportScope = Pick<FixPromptExportRequestOptions, "statuses" | "subject" | "order" | "isInspected">
+export type FixPromptExportScope = Pick<
+	FixPromptExportRequestOptions,
+	"statuses" | "subject" | "order" | "isInspected" | "packageNameSearch" | "packageChangeFilters"
+>
 
 // the Topic with its name for the file's, the export's scope, and the requests a story gives the dialog
 type FixPromptExportSubjectProps = FixPromptExportScope & {

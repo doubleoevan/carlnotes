@@ -1,23 +1,71 @@
 ---
 title: Health Code Inspections
 description: >-
-  Carl reads a GitHub repo and finds performance and maintenance issues. What an inspection costs, when it runs, what it
+  Carl reads a GitHub repo and finds performance issues, maintenance issues and useful package updates. What an inspection costs, when it runs, what it
   makes, and how a fix prompt turns an issue into a change.
 sidebar:
   order: 9
 ---
 
-Carl reads your GitHub repository for performance issues or changes that take more work than they should. Carl and Vienna explain the findings in the Health Code
+Carl reads your GitHub repository for performance issues, maintenance problems and useful package updates. Carl and Vienna explain the findings in the Health Code
 podcast. Open **Fix** for one issue or **Fix all** for a group. You can copy the prompt into your coding agent
 as often as you like. Carl prepares the guidance during the inspection, so opening or copying it costs nothing.
 
-## Quality inspections
+## Tech Stack inspection
 
-A **Quality inspection** asks what would make your next change hard. For example, two copies of the same shipping
+**What's new in your stack, and where your code can use it.**
+
+Carl checks for new releases every week, even if your repository hasn’t changed. Inspections start invite-only and include a podcast and film.
+
+Each package change has a row in **Issues**. Select the package name to open its GitHub repository. Older reports may link to the manifest at the inspected commit or the original release evidence. Select the issue title for versions, affected workspaces, code links and evidence. The line under the title shows the issue type and links to any podcast or film chapter about it. For a deprecated tool, Carl can link to its declaration in `package.json` even when no file imports it. If you have prompt access, **The prompt** gives your coding agent a fix or a plan to check compatibility. You can rate the issue at the bottom. Choose **GitHub issue text** to copy the text and file an issue yourself.
+
+Open **Report** for Stack health. If Carl couldn’t verify every dependency or release, the report explains the limits of the inspection.
+
+**Installed** is the version in your workspace. **Recommended** is the version that supplies the feature and works with your project. **Latest at inspection** is the newest stable version Carl could verify when he read the repository. For example, you might have 1.0.0 installed and see 1.1.0 recommended because 1.2.0 needs a newer runtime.
+
+Suppose a library adds a page iterator. Your export and sync jobs both follow page tokens by hand. Check the release notes and the two call sites Carl links. Copy **Fix prompt** to ask your agent to adapt both loops, refresh the lockfile and run the checks your project declares. Verify the change in your own CI. Carl gives you a prompt to copy. He never installs packages, edits your repository or creates, updates or merges pull requests.
+
+Carl can recommend a replacement when an author retires a package, maintenance stops or your runtime supports the same operation. Check the linked evidence before you switch. A version gap alone earns no recommendation. Replacements count toward **Stack health**. Optional features leave the score alone. A replacement, a major upgrade or a change across ten or more calls asks your agent for an OpenSpec plan and waits for your approval.
+
+### How Carl checks a replacement
+
+If your team has compared two npm packages, you can record its review in the declaring workspace’s `package.json`. This optional example describes the same export workload before and after switching libraries.
+
+```json
+{
+  "carlnotes": {
+    "replacements": {
+      "page-kit": {
+        "installedPackageVersion": "1.0.0",
+        "replacementPackageName": "batch-kit",
+        "replacementPackageVersion": "2.1.0",
+        "coveredPackageApiNames": ["page"],
+        "packageReplacementBenchmark": {
+          "benchmarkCallSiteFilePath": "src/export.ts",
+          "benchmarkCallSiteLineNumber": 42,
+          "benchmarkWorkload": "export-1000-orders",
+          "benchmarkMetric": "latency",
+          "benchmarkUnit": "ms",
+          "installedPackageMeasurement": 125,
+          "replacementPackageMeasurement": 100
+        }
+      }
+    }
+  }
+}
+```
+
+The review must cover every API Carl sees you call. Check equivalent behavior, module format and licensing before naming the alternative. Carl checks the installed version, the alternative’s current stable release, maintenance, runtime and peer requirements. In a private repository, both names need public registry evidence in the selected dependencies.
+
+Use the same workload and environment for both measurements. Give latency or CPU time in milliseconds (`latency` or `cpuTime`, `ms`) and memory or bundle size in bytes (`memory` or `bundleSize`, `bytes`). Carl takes your measurements as supplied. He requires at least a 10% decrease and a current open or reopened Performance issue at the same commit, file and line, under the same owner, Team and visibility.
+
+## Code Quality inspections
+
+A **Code Quality inspection** asks what would make your next change hard. For example, two copies of the same shipping
 rule can drift apart when you update one. Two calculations for unrelated policies can look identical and still belong
 apart. Carl checks callers and the rule each copy implements.
 
-| Subject | What Carl checks |
+| Type | What Carl checks |
 | --- | --- |
 | Duplication | Repeated logic, contracts, labels, UI patterns and test setup that need the same change |
 | Cleanup | Unused dependencies, obsolete branches and layers that pass work straight through |
@@ -32,17 +80,14 @@ contribution guides, skills, Cursor rules and domain vocabulary as evidence. A l
 general practice. Length, nesting and the number of exports can prompt a closer look. A Structure issue requires
 separate responsibilities and a change they make harder. An accurate comment that restates the code is fine.
 
-Quality issues go up to high. Naming and comments stops at medium and Agent readiness at low. **Report** uses
-the same percentage calculation as Performance. Open **Sort** to change the order. **Severe** ranks issues by severity,
-then by how many modules and places the fix touches. Reopened issues come first on a tie. **Recent**
-puts the issues Carl saw most recently at the top. Use **Subject** to filter the list.
+Code Quality issues go up to high. Naming and comments stops at medium and Agent readiness at low. **Report** uses
+the same percentage calculation as Performance. For issues of equal severity, Carl considers how many modules and places the fix touches. Reopened issues come first on a tie.
 
 ## What you need
 
-Every signed-in account can create one free monthly Quality inspection for a public GitHub repo. The topic starts private.
-The inspection includes the podcast and film. The first read covers the selection. Later reads follow changes and skip an
-unchanged default branch. Daily spending limits can delay a run. Pausing the topic keeps your place. If you switch to paid inspections, the preview shows your plan’s frequency. The topic keeps its history and visibility. This topic uses neither a paid repository slot
-nor a topic slot. **Inspect your private repo** on a public inspection page opens the web setup for paid access.
+On any plan, you can connect GitHub, choose a repository and workspaces, and see the estimated cost.
+When you select **Start inspection**, you need an Enterprise plan or admin access. If you need to upgrade,
+CarlNotes opens **Plans** and shows a message. The inspection hasn’t started and you haven’t been charged.
 
 [Enterprise](/docs/account/plans-and-limits/) includes one active repository. Growth includes three and Scale
 includes ten. If you switch to a smaller plan, choose which repositories stay active. Paused inspections keep
@@ -54,26 +99,23 @@ When you return, search **Connected repositories** and choose a repository.
 
 ## Create an inspection
 
-1. Press **New Topic** and pick **Inspection**. Choose **Performance** or **Quality**.
-   Security and Tech Stack are coming soon.
+1. Press **New Topic** and pick **Inspection**. Choose **Tech Stack**, **Performance** or **Code Quality**.
 2. Select a repository or paste its public GitHub URL and choose **Estimate cost**. Carl reads the repo and shows its title, its tags, when it runs,
    its visibility, and a table of its workspaces at the bottom, with the size at the right.
-   For a paid inspection, the estimate appears below the table, for example "About $24.30". A small selection shows "Minimum $5.00". In an
+   The estimate appears below the table, for example "About $24.30". A small selection shows "Minimum $5.00". In an
    empty url box, the right arrow key fills in `https://github.com/`. In the app,
    swipe right on the empty box.
-3. Keep the title or type your own. It starts as the repo's name and the kind, as "Chatwar Performance" for
-   `doubleoevan/chatwar`. The tags start with **Health Code**. Take it off or add your own.
-4. Pick a weekday and time in UTC. For a monthly inspection, also pick the week of the month. Private repositories stay private.
+3. Keep the suggested title or type your own. For `doubleoevan/chatwar`, the Performance suggestion is **Chatwar Performance inspection**. Changing the inspection type updates only the suggested title. The tags start with **Health Code**. Take it off or add your own.
+4. Pick a weekday and time in UTC. For a monthly inspection, also pick the week of the month. For private repositories, choose **invite** (the default) to share with specific people or **private**.
 5. Switch on workspaces if you want Carl to read less of the repo. The estimate follows what you pick and flashes as it
    changes.
 6. Press **Start inspection**. The first inspection starts right away. **Cancel** closes the dialog.
 
-The estimate is free. For a paid inspection, the topic owner pays for the work the inspection does, even when a teammate starts it.
+The estimate is free. The topic owner pays for the work the inspection does, even when a teammate starts it.
 The estimate takes the size of your selection and past inspections into account. A full read includes time for
 the architecture review, checking earlier issues, writing fix guidance and producing the episode and film.
 
-You can change the schedule and workspaces under **Edit inspection**. A public repository starts with a private
-topic unless you choose another visibility.
+You can change the schedule and workspaces under **Edit inspection**. All inspection types default to **invite**. Only inspections of public repositories offer **public**.
 
 ## Pick workspaces
 
@@ -106,10 +148,9 @@ issue there for the same popup as on the topic's page, with its fix prompt and i
 
 ## When an inspection starts
 
-Carl reads the whole selection when you create the topic. After that, he checks monthly on Enterprise and weekly on
-Growth and Scale. A scheduled inspection skips an unchanged commit.
+Carl reads the whole selection when you create the topic. On Enterprise, Performance and Code Quality run monthly. On Growth and Scale, they run weekly. Both skip unchanged commits. Tech Stack runs weekly on all Enterprise plans and checks for new releases even on an unchanged commit.
 
-On a paid topic, choose **Inspect** to check a change sooner. Carl reads the changed files and follows their connections to other
+Choose **Inspect** to check a change sooner. Carl reads the changed files and follows their connections to other
 code. He checks earlier issues, including those you marked fixed. If the change is too broad or the last full
 read is too old, he needs another full read. Review the cost estimate before you start. As the owner, you can also
 choose **Full inspection** on the same commit.
@@ -149,20 +190,19 @@ each issue's code highlighted, in step with what Carl and Vienna say.
 ## Report card
 
 Health Code scores the repo from 0% to 100%. A score can include two decimal places, like 98.42%. Once the topic has a score, tap **Report**
-in the top right corner of its issues card to open the report card, which shows the score and how far it went up or down
-since the last inspection. The severity of each verified open issue sets its penalty. You lose 20 points
+in the top right corner of **Issues**. The heading names the inspection type, for example **Code Quality inspection report**. The report shows how far the score went up or down since the last inspection. The severity of each verified open issue sets its penalty. You lose 20 points
 for critical, 8 for high, 3 for medium, and 1 for low. An issue costs half again if it sits on a request path or a
 scheduled job, and half again if it came back after a fix. The score falls with the points over the lines the inspection
 read, and a repo ten times larger gets about six times the room, not ten, so a large repo can't hide its issues behind
 its size. One medium issue in 10,000 lines scores 90.48%, and one critical Performance issue on a request path in the same lines
 scores 36.78%. The score rounds down, so only a repo with no counted issue scores 100%. A dismissed issue never
-counts, and neither does an issue in code the latest inspection didn't read. Each inspection kind has its own subjects. For example, Performance grades Database queries, and Quality grades Structure.
+counts, and neither does an issue in code the latest inspection didn't read. Each inspection kind has its own subjects. For example, Performance grades Database queries, and Code Quality grades Structure.
 Each row shows the subject’s score and its open issues by severity. Tap a subject's issues to
 show only its open issues in the issues list. The overall row has the score, its change since last time, as **Up 10.3%**
 with a green up arrow or **Down 2.43%** with a red down arrow, the open issues, the issues the inspection confirmed
 fixed, and the dismissed issues. The topic's owner and the members of its team also get **Fix all**, which exports the
 open issues the report card counts, and **Fix** on each subject's row, which exports that subject's. Each puts its
-issues in one prompt, up to 500. Performance uses severity with the hot path first. Quality uses **Severe** even when you sort by **Recent**. Both leave out issues the latest inspection didn’t read. On a topic's page, Fix all is how you export its issues.
+issues in one prompt, up to 500. Performance uses severity with the hot path first. Code Quality uses **Impact** even when you sort by **Newest**. Both leave out issues the latest inspection didn’t read. On a topic's page, Fix all is how you export its issues.
 
 The note icon beside an inspection topic's name opens its inspection popup. The repo, workspaces, and commit
 appear above the person who ran the inspection. You can also see the film, podcast episode, report card, and visibility.
@@ -185,27 +225,24 @@ The topic owner or a leader of the team that owns the topic can rate an audit no
 
 ## Issues and their statuses
 
-The topic lists ten issues per page. In Quality, **Sort** defaults to **Severe** for all open and reopened
-issues. Choose **Recent** to see what Carl last found. In Performance, the 30 highest-ranked issues come
-first, followed by the other open issues by impact, then issues with other statuses.
+The topic lists ten issues per page. **Sort** starts on **Impact**. Choose **Newest** to see the issues Carl saw most recently.
 
-The **Filter** menu at the list's top left opens with every status checked and can pick any of Open, Fix marked, Fix
-verified, and Dismissed. The counts sit beside it, and under it on a phone. Click an issue to open its popup, headed by
-the inspection's kind, as "Performance issue".
+Open **Filter** to select any combination of statuses and options under **Issue type**. All start checked. An issue must match a checked status and at least one checked type. The numbers cover every page. When you change the types, the status counts update. When you change the statuses, the type counts update. The **Open** count includes reopened issues.
+
+Select an issue title to see the details. For a paused repository, open **Report** to check whether you can run **Check again**.
 
 | Status | What it means |
 | --- | --- |
 | Open | Carl found it, and nobody has acted on it. |
-| Marked fixed | Someone marked it fixed. The next inspection checks the code. |
-| Verified fixed | An inspection confirmed the fix. |
+| Fix marked | Someone marked it fixed. The next inspection checks the code. |
+| Fix verified | An inspection confirmed the fix. |
 | Dismissed | Someone dismissed it as "Won't fix" or "False positive". |
 | Reopened | The problem is back. A note names the date or the commits. |
 
 The topic's owner and the members of its team can mark an issue fixed, dismiss it, and restore it.
 
-**Mark fixed.** The issue reads "Marked fixed" until the next inspection. That inspection sets it to "Verified
-fixed" if the problem is gone. If the problem is still there, it sets the issue to "Reopened" with a note that names
-the date it was marked fixed and the commit it is still in. A "Verified fixed" issue that comes back also reads
+**Mark fixed.** The issue reads "Fix marked" until the next inspection. That inspection sets it to "Fix verified" if the problem is gone. If the problem is still there, it sets the issue to "Reopened" with a note that names
+the date it was marked fixed and the commit it is still in. A "Fix verified" issue that comes back also reads
 "Reopened", with a note that names the commit it was fixed at and the commit it is back at.
 
 **Dismiss.** Pick a reason, "Won't fix" or "False positive". Later podcast episodes leave a dismissed issue out, or
@@ -218,11 +255,13 @@ with a note for Carl in the box beside the thumbs. Your rating and note are your
 
 ## Fix prompts
 
-A fix prompt is a prompt for your own coding agent that checks one issue still holds, then fixes it.
+For Tech Stack, open the issue and select **Copy** under **The prompt**. Paste the prompt into your coding agent. A migration prompt asks the agent to write an OpenSpec plan and wait for your approval before editing code.
+
+Each prompt asks your coding agent to check that the issue still applies before making changes.
 
 ### Who sees fix prompts
 
-The topic's owner and the members of its team see fix prompts in two places. Each podcast episode chapter with
+The topic's owner and the members of its team can read fix prompts. Each podcast episode chapter with
 something to fix has a **Fix prompt** button, which opens the fix prompt in a dialog. Each "Open" or "Reopened" issue's
 popup shows its fix prompt under **The prompt**. Sharing a topic with another team does not give that team access to fix prompts.
 
@@ -242,17 +281,16 @@ the issue still holds.
 Pick a format beside **Copy**.
 
 - **Agent prompt**, the default, to paste into a coding agent.
-- **GitHub issue**, to file in the repo.
+- **GitHub issue text**, to copy and file yourself.
 
 Each format names the issue, its code with a GitHub link at that commit, its impact, what goes wrong, and the fix. A
 Performance fix prompt then tells your agent to check that the issue still holds, capture a baseline, make the change,
 measure again, and report the difference. Carl's sketch of the fix, if the inspection wrote one, comes last as a
 quote. **Copy** copies the chosen format alone.
 
-**Recommended model and reasoning effort.** The table under the fix prompt suggests a model and reasoning effort for each coding
-agent. Carl suggests low reasoning effort for small fixes, medium for medium fixes, and high for large fixes.
+**The agent** shows the suggested model and reasoning effort for each coding agent. Carl bases the recommendation on the work needed to verify and fix the issue. A low-impact dependency change can require more reasoning if your agent needs to check runtime and peer compatibility.
 
-A local Quality fix describes a direct edit. For a coordinated move or split, the prompt asks your agent to propose
+A local Code Quality fix describes a direct edit. For a coordinated move or split, the prompt asks your agent to propose
 an OpenSpec change first and names the destinations and imports. For a Naming and comments issue, **Copy Rule**
 copies instructions for updating the written convention. **Copy Sweep** copies instructions for applying it across the module. Both count
 as one issue in the export.
@@ -288,8 +326,7 @@ The owner gets one email. While the pause lasts, no scheduled inspection starts 
 page says why to the topic's owner and the members of its team. Its podcast episodes, issues, and fix prompts stay as
 they were.
 
-If Carl loses access, the topic stays private during the pause. After you restore access, an inspection that has read
-private code stays private. For a public repo that has never shared private code, the owner can change visibility again.
+If Carl loses access, the topic stays private during the pause. After you restore access, you can choose **private** or **invite** for an inspection that has read private code. For a public repo that has never shared private code, the owner can change visibility again.
 
 If the picked workspaces are over the size limit, open **Edit inspection** from the topic's page and pick workspaces
 that fit.
@@ -302,7 +339,7 @@ owner and the members of its team can press it. For example, unarchive the repo 
 
 Carl uses the GitHub App’s read access to get the selected files at one commit. If you remove the repository from
 the installation, suspend the app or uninstall it, inspections pause. Restore access in GitHub and reconnect the
-repository. Choose **Check again** on the topic to resume. If a public repository turns private, connect it with the GitHub App first. An inspection that reads private code stays private even if the repository later goes public.
+repository. Choose **Check again** on the topic to resume. If a public repository turns private, connect it with the GitHub App first. An inspection that reads private code can’t become public even if the repository later goes public.
 
 An inspection sends relevant code, file names and context to the model provider. Your provider’s data retention
 terms apply. CarlNotes keeps encrypted inspection text, findings and takeaways. Reports, recordings and films can

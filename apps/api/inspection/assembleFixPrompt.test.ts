@@ -149,3 +149,16 @@ test("both Quality formats copy Rule and Sweep separately and export them once",
 	expect(text.match(/Define receipt/g)).toHaveLength(1)
 	expect(text.match(/Rename bill/g)).toHaveLength(1)
 })
+
+test("both Tech Stack formats distinguish direct adoption from an approval-gated migration", () => {
+	for (const format of ["agentPrompt", "githubIssue"] as const) {
+		const direct = toFormatText({ ...OPTIONS, shape: "adoptPackageFeature" }, format)
+		const proposal = toFormatText({ ...OPTIONS, shape: "planPackageMigration" }, format)
+		expect(direct).toContain("Refresh the lockfile")
+		expect(direct).toContain("Do not open, update or merge a pull request.")
+		expect(proposal).toContain("Do not open, update or merge a pull request.")
+		expect(direct).not.toContain("OpenSpec")
+		expect(proposal).toContain("OpenSpec")
+		expect(proposal).toContain("Wait for approval before editing code")
+	}
+})

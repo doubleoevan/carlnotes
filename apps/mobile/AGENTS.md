@@ -384,7 +384,7 @@ the player's place. Core's `useTopicVideoRenderingPoll` reads the film's status 
 the podcast episode screen, and the Topic Post screen enable the film and discussion polls only while
 `useIsScreenActive` says the screen is focused and the app is active, and the scan button polls the Topic's scan status
 read (`GET /api/status/topics/:id/scan`) through core's `useTopicScanStatusPoll` with the web's rates.
-`components/inspection/NewInspectionDialog.tsx` adapts core's new inspection dialog in a sheet. It opens GitHub setup
+`components/inspection/NewInspectionDialog.tsx` adapts the shared inspection dialog for every plan. Only a plan refusal on Start inspection opens native Plans with a notice. It opens GitHub setup
 in the browser and offers connected repositories in a searchable `MultiCombobox` sheet. It shows the kind dropdown
 in a `ChoiceSelect` and a swipe right on the empty url field filling in `https://github.com/`, through the chat's
 `suggestedReplySwipe.ts` start rule at a threshold of its own below the sheet's pan, and its elements draw the

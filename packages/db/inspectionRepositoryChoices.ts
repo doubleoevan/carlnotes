@@ -21,12 +21,7 @@ export async function readRepositoryChoices(
 			visibility: inspectionRepositories.repositoryVisibility,
 		})
 		.from(inspectionRepositories)
-		.where(
-			and(
-				eq(inspectionRepositories.ownerId, ownerId),
-				eq(inspectionRepositories.usesFreePublicInspectionAllowance, false),
-			),
-		)
+		.where(eq(inspectionRepositories.ownerId, ownerId))
 		.orderBy(asc(inspectionRepositories.repositoryPriority), asc(inspectionRepositories.githubRepositoryId))
 	const choices = new Map<number, InspectionRepositoryChoices["repositories"][number]>()
 	for (const row of rows) {
@@ -52,13 +47,7 @@ export async function prioritizeRepositories(ownerId: string, repositoryIds: num
 			await tx
 				.update(inspectionRepositories)
 				.set({ repositoryPriority: index + 1 })
-				.where(
-					and(
-						eq(inspectionRepositories.ownerId, ownerId),
-						eq(inspectionRepositories.usesFreePublicInspectionAllowance, false),
-						eq(inspectionRepositories.githubRepositoryId, id),
-					),
-				)
+				.where(and(eq(inspectionRepositories.ownerId, ownerId), eq(inspectionRepositories.githubRepositoryId, id)))
 		}
 		return true
 	})

@@ -9,11 +9,13 @@ import { Text } from "@/components/primitives/text"
  */
 export function FilterChoice({
 	label,
+	count,
 	icon,
 	isSelected,
 	onSelect,
 }: {
 	label: string
+	count?: number
 	// a Lucide icon, or an emoji in its place
 	icon?: LucideIcon | string
 	isSelected: boolean
@@ -23,6 +25,7 @@ export function FilterChoice({
 		<Button
 			variant={isSelected ? "secondary" : "ghost"}
 			accessibilityLabel={label}
+			accessibilityValue={count === undefined ? undefined : { text: `${count} ${count === 1 ? "issue" : "issues"}` }}
 			accessibilityState={{ selected: isSelected }}
 			onPress={onSelect}
 			className="justify-start min-h-12"
@@ -30,6 +33,7 @@ export function FilterChoice({
 			{typeof icon === "string" ? <Text>{icon}</Text> : null}
 			{icon && typeof icon !== "string" ? <Icon as={icon} className="text-muted-foreground" /> : null}
 			<Text className="flex-1 text-left">{label}</Text>
+			{count !== undefined ? <Text className="text-xs text-muted-foreground tabular-nums">{count}</Text> : null}
 			{isSelected ? <Icon as={Check} /> : null}
 		</Button>
 	)

@@ -15,6 +15,8 @@ export {
 
 import { type InspectionKind, inspectionKinds, type UnknownCase } from "@carlnotes/contracts/enums"
 import {
+	FINDING_TYPE_SUBJECTS,
+	INSPECTION_FINDING_IMPACT_NAMES,
 	INSPECTION_KIND_NAMES,
 	type InspectionDismissalReason,
 	type InspectionFinding,
@@ -32,6 +34,7 @@ import { CHANGELOG_TITLE, OPEN_MIC_TITLE } from "@carlnotes/contracts/topicPosts
 import type { TopicDetails, TopicResponse } from "@carlnotes/contracts/topics"
 import type { DashboardChoice } from "./dashboardCharts"
 import { toInspectionFindingStatusLabel } from "./inspectionFindingFilters"
+import { toInspectionSubject, toInspectionSubjectName } from "./inspectionReportCard"
 import { TOPIC_POST_LABELS } from "./topicPosts"
 
 // a Topic's inspection kind as the page reads it, an unknown one included
@@ -68,14 +71,6 @@ export function toEditTopicTitle(topic: Pick<TopicResponse, "inspectionKind"> | 
 		return "Your new topic"
 	}
 	return isInspectionTopic(topic) ? "Edit your inspection" : "Edit your topic"
-}
-
-/**
- * Returns an inspection Topic's badge label, "Health Code", the same for every kind, so a card never names a kind this
- * release cannot show.
- */
-export function toInspectionTopicLabel(): string {
-	return "Health Code"
 }
 
 /**
@@ -283,7 +278,7 @@ export function toWorkspaceUrl(treeUrl: string, modulePath: string): string {
 const GITHUB_PERMALINK_PATTERN = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/blob\//
 
 // the GitHub repository a finding's permalink opens, or null for a permalink outside GitHub
-function toPermalinkRepository(permalink: string): { githubOwner: string; githubName: string } | null {
+export function toPermalinkRepository(permalink: string): { githubOwner: string; githubName: string } | null {
 	const [, githubOwner, githubName] = GITHUB_PERMALINK_PATTERN.exec(permalink) ?? []
 	return githubOwner && githubName ? { githubOwner, githubName } : null
 }
@@ -424,4 +419,19 @@ export function toInspectionFindingChapter(
 /** Omits the summary line when the latest inspection has no issues to count. */
 export function toInspectionFindingCountsLine(counts: InspectionFindingCounts): string | undefined {
 	return toInspectionFindingCountsText(counts, " · ") || undefined
+}
+
+/** Every issue popup puts the Filter labels between impact and the commit. */
+export function toInspectionPopupMetadata(
+	finding: Pick<
+		InspectionFinding,
+		"status" | "isNew" | "isNotInspected" | "impact" | "subject" | "findingType" | "packageChange"
+	>,
+): string[] {
+	// Old reads have only a finding type. Use the stored subject when the inspector specified one.
+	const subject =
+		toInspectionSubject(finding.subject) ??
+		(finding.findingType !== "unknown" ? FINDING_TYPE_SUBJECTS[finding.findingType] : undefined)
+	const types = finding.packageChange?.packageChangeKinds ?? (subject ? [toInspectionSubjectName(subject)] : [])
+	return [...toInspectionFindingMetadataTexts(finding), INSPECTION_FINDING_IMPACT_NAMES[finding.impact], ...types]
 }

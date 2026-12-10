@@ -20,7 +20,7 @@ test("the monthly budget cutoff table has a row per cutoff and ends with the spe
 		"Performance",
 		"Security",
 		"Tech Stack",
-		"Quality inspections",
+		"Code Quality",
 		"Speaking with Carl and Vienna pauses. You can still text with Carl",
 		"New podcast episodes go short and replace the last short one",
 		"New podcast episodes pause",
@@ -36,9 +36,9 @@ test("the monthly budget cutoff table has a row per cutoff and ends with the spe
 test("each plan's cell is its share, the cutoff's label without a fixed share, or blank", () => {
 	const monthlyBudgetCutoffRows = toMonthlyBudgetCutoffRows()
 	expect(monthlyBudgetCutoffRows[3]?.planCells).toEqual({
-		free: "1 public repo monthly",
-		plus: "1 public repo monthly",
-		premium: "1 public repo monthly",
+		free: "—",
+		plus: "—",
+		premium: "—",
 		enterprise: "monthly",
 		enterpriseGrowth: "weekly",
 		enterpriseScale: "weekly",

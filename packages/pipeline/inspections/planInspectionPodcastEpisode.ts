@@ -85,7 +85,10 @@ export function toInspectionPodcastEpisodePlan({
 	riskPlaces,
 }: ToInspectionPodcastEpisodePlanOptions): InspectionPodcastEpisodePlan {
 	// add finding chapters in order
-	const quiet = readMode === "incremental" && counts?.newCount === 0 && counts.reopenedCount === 0
+	const quiet =
+		(inspectionKind === "upgrades" || readMode === "incremental") &&
+		counts?.newCount === 0 &&
+		counts.reopenedCount === 0
 	const orderedFindings = quiet ? [] : toChapterOrderedFindings(findings)
 	const findingChapters: PlannedInspectionChapter[] = []
 	let plannedMinutes = 0
@@ -105,7 +108,7 @@ export function toInspectionPodcastEpisodePlan({
 	// background, and the sign-off say
 	const architectureChapter = {
 		chapterKind: "architecture" as const,
-		minutes: quiet || inspectionKind === "quality" ? 1 : INSPECTION_KINDS[inspectionKind].architectureMinutes.max,
+		minutes: quiet || inspectionKind !== "performance" ? 1 : INSPECTION_KINDS[inspectionKind].architectureMinutes.max,
 	}
 	const chapters = findingChapters.length ? findingChapters : [architectureChapter]
 	const leftOutFindingCount = orderedFindings.length - findingChapters.length
@@ -138,7 +141,7 @@ export async function planInspectionPodcastEpisode(inspectionId: string): Promis
 		dismissedMentionFindingIds: planFindings.dismissedMentionFindingIds,
 		counts: isTopicFirst ? null : (inspectionRow?.findingCounts ?? null),
 		leftOutModulePaths,
-		riskPlaces: checkpoint?.architecture?.read.riskPlaces ?? [],
+		riskPlaces: pinned.inspectionKind === "upgrades" ? [] : (checkpoint?.architecture?.read.riskPlaces ?? []),
 	})
 
 	// the row, billed to the Topic's owner, on the Flex tier for a scheduled Inspection
@@ -158,6 +161,7 @@ function toInspectionSpeechTier(trigger: InspectionTrigger): SpeechTier {
 async function loadPlanFindings({
 	inspectionId,
 	topicId,
+	inspectionKind,
 }: PinnedInspectionRow): Promise<{ chapterFindings: PlanFinding[]; dismissedMentionFindingIds: string[] }> {
 	// the open, reopened, and dismissed rows, the newest last seen first as the findings read orders a tie
 	const findingRows = await db
@@ -172,6 +176,8 @@ async function loadPlanFindings({
 		.where(
 			and(
 				eq(inspectionFindings.topicId, topicId),
+				// A partial release read leaves old issues open. It cannot supply evidence for another chapter.
+				inspectionKind === "upgrades" ? eq(inspectionFindings.lastSeenInspectionId, inspectionId) : undefined,
 				inArray(inspectionFindings.status, ["open", "reopened", "dismissed"]),
 			),
 		)

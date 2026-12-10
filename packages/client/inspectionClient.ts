@@ -1,3 +1,4 @@
+import type { InspectionIssueType } from "@carlnotes/contracts/inspections"
 import { repositoryPicker } from "@carlnotes/contracts/inspections"
 // the typed Hono RPC api client for the inspection routes: the preview and the create of an inspection Topic, the
 // start and the stop of an Inspection, the read of its Inspection Findings and of one finding, a reader's thumbs, mark
@@ -127,6 +128,7 @@ export async function readInspectionFindings(
 	topicId: string,
 	{
 		statuses,
+		issueTypes,
 		sort,
 		subject,
 		isInspected,
@@ -134,6 +136,7 @@ export async function readInspectionFindings(
 		pageSize,
 	}: {
 		statuses?: InspectionFindingStatus[]
+		issueTypes?: InspectionIssueType[]
 		sort?: "rank" | "recent"
 		subject?: InspectionSubject
 		isInspected?: boolean
@@ -145,6 +148,7 @@ export async function readInspectionFindings(
 		param: { id: topicId },
 		query: {
 			statuses: statuses?.join(","),
+			issueTypes: issueTypes?.join(","),
 			sort,
 			subject,
 			isInspected: isInspected ? "true" : undefined,

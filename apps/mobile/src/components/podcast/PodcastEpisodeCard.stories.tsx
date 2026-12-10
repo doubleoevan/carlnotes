@@ -1,6 +1,6 @@
 // the mobile podcast episode card, with the web stories' names. the ground shows in place of the topic's image
 import type { PodcastEpisodeCard as PodcastEpisodeCardFields } from "@carlnotes/contracts/home"
-import { PODCAST_STORY_FILM_EPISODE } from "@carlnotes/core/lib/podcastEpisodeStories"
+import { PODCAST_STORY_FILM_EPISODE, PODCAST_STORY_INSPECTION_FILM } from "@carlnotes/core/lib/podcastEpisodeStories"
 import type { Meta, StoryObj } from "@storybook/react-native"
 import { View } from "react-native"
 import { STORY_PODCAST_EPISODE } from "@/components/topic/topicPageStories"
@@ -30,6 +30,10 @@ type Story = StoryObj<typeof meta>
 
 // the card as the Home tab shows it
 export const Default: Story = {}
+
+const inspectionCard = { ...PODCAST_EPISODE_CARD, podcastEpisode: PODCAST_STORY_INSPECTION_FILM }
+export const InspectionPodcast: Story = { args: { podcastEpisodeCard: inspectionCard } }
+export const InspectionFilm: Story = { args: { podcastEpisodeCard: inspectionCard, variant: "video" } }
 
 // an episode of a topic whose image has not rendered shows the muted ground
 export const NoImage: Story = {}

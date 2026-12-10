@@ -28,6 +28,8 @@ export function Topic({ topic, isFirstInSection = false }: { topic: TopicDetails
 			    the title beside it */}
 			<View className="flex-row items-start gap-4">
 				<TopicImageLink
+					isInspectionIconOnly
+					inspectionKind={topic.inspectionKind}
 					image={topic.image}
 					size="page"
 					name={topic.name}

@@ -2,7 +2,10 @@ import { fetchPodcastEpisode } from "@carlnotes/client/podcastEpisodeClient"
 import type { PodcastEpisode } from "@carlnotes/contracts/podcast"
 import { toTestTopicFeed } from "@carlnotes/contracts/topicFeedTestFixtures"
 import { TopicPersonalSourcesSectionStory } from "@carlnotes/core/components/TopicPersonalSourcesSectionStory"
-import { INSPECTION_STORY_TOPIC_FIELDS } from "@carlnotes/core/lib/inspectionTopicPageStories"
+import {
+	INSPECTION_STORY_RUNNING_REPOSITORY,
+	INSPECTION_STORY_TOPIC_FIELDS,
+} from "@carlnotes/core/lib/inspectionTopicPageStories"
 import { PODCAST_STORY_EPISODE, PODCAST_STORY_FILM_EPISODE } from "@carlnotes/core/lib/podcastEpisodeStories"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
 import { expect, mocked, screen } from "storybook/test"
@@ -57,7 +60,18 @@ export const InspectionTopic: Story = {
 		await expect(screen.queryByText("Sources")).toBeNull()
 	},
 }
+export const Inspecting: Story = {
+	render: () => <InfoStory isClosed isInspection isInspecting />,
+	play: async () => {
+		// The title, image pill and active status appear together.
+		await findVisibleByText("Code Quality inspection")
+		await expect(screen.getByText("Code Quality")).toBeVisible()
+		await expect(screen.getByText("Steeping…")).toBeVisible()
+	},
+}
+
 function InfoStory({
+	isInspecting = false,
 	isExpanded = false,
 	isEmpty = false,
 	isClosed = false,
@@ -71,6 +85,7 @@ function InfoStory({
 	isPaged?: boolean
 	latestPodcastEpisode?: PodcastEpisode | null
 	isInspection?: boolean
+	isInspecting?: boolean
 }) {
 	// fictional owner data stays local to the story
 	const topic = toTestTopicFeed({
@@ -83,6 +98,13 @@ function InfoStory({
 		...(isInspection
 			? {
 					...INSPECTION_STORY_TOPIC_FIELDS,
+					...(isInspecting
+						? {
+								name: "Bean Market Code Quality",
+								inspectionKind: "quality" as const,
+								inspectionRepository: INSPECTION_STORY_RUNNING_REPOSITORY,
+							}
+						: {}),
 					owner: { userId: "user-1", username: "CoffeeReader", avatarSource: "generated", avatarVersion: null },
 				}
 			: {}),

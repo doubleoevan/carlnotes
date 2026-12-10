@@ -46,3 +46,24 @@ export const NoImage: Story = { args: { topic: { ...TOPIC, image: null, tags: []
 
 // a topic with no tag shows its reaction count at the right of the byline's row, with no row of its own
 export const NoTags: Story = { args: { topic: { ...TOPIC, tags: [] } } }
+
+// Show only the tags the inspection owner saved.
+export const Inspection: Story = {
+	args: { topic: { ...TOPIC, inspectionKind: "quality", tags: ["Health Code", "coffee"] } },
+	play: async ({ canvas }) => {
+		// A card must neither duplicate the default tag nor restore it after removal.
+		await expect(canvas.getByText("Code Quality")).toBeVisible()
+		await expect(canvas.getAllByText("Health Code")).toHaveLength(1)
+		await expect(canvas.getByText("coffee")).toBeVisible()
+	},
+}
+
+// Show only the tags the inspection owner saved.
+export const InspectionWithoutDefaultTag: Story = {
+	args: { topic: { ...TOPIC, inspectionKind: "quality", tags: ["coffee"] } },
+	play: async ({ canvas }) => {
+		// A card must neither duplicate the default tag nor restore it after removal.
+		await expect(canvas.queryByText("Health Code")).toBeNull()
+		await expect(canvas.getByText("coffee")).toBeVisible()
+	},
+}

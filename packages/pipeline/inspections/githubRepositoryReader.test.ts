@@ -343,3 +343,33 @@ async function readFailure(read: () => unknown): Promise<RepositoryReadFailure |
 		throw error
 	}
 }
+
+test("a public release page needs fresh confirmation and cannot cross into an installation", async () => {
+	// only a matching 304 authorizes reuse, even after a caller edits its result
+	const repo = { githubOwner: "fixture", githubName: "corrections" }
+	const tags: (string | null)[] = []
+	const page = (body: string): Response =>
+		Response.json([{ tag_name: "v1.0.0", name: null, published_at: null, body }], { headers: { etag: body } })
+	const responses = [
+		page("first"),
+		new Response(null, { status: 304 }),
+		page("corrected"),
+		new Response(null, { status: 403 }),
+		page("installed"),
+		new Response(null, { status: 304 }),
+	]
+	const fetchUrl = async (_url: string, init: RequestInit): Promise<Response> => {
+		tags.push(new Headers(init.headers).get("if-none-match"))
+		return responses.shift() ?? Response.error()
+	}
+	const reader = createGitHubRepositoryReader({ fetchUrl })
+	const installed = createGitHubRepositoryReader({ fetchUrl, isInstalled: true })
+	const first = await reader.readReleases(repo, 100)
+	first.length = 0
+	expect((await reader.readReleases(repo, 100))[0]?.body).toBe("first")
+	expect((await reader.readReleases(repo, 100))[0]?.body).toBe("corrected")
+	await expect(reader.readReleases(repo, 100)).rejects.toThrow()
+	expect((await installed.readReleases(repo, 100))[0]?.body).toBe("installed")
+	expect((await reader.readReleases(repo, 100))[0]?.body).toBe("corrected")
+	expect(tags).toEqual([null, "first", "first", "corrected", null, "corrected"])
+})

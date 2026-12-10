@@ -1,4 +1,8 @@
-import { PODCAST_STORY_FILM_EPISODE, PodcastEpisodeStory } from "@carlnotes/core/lib/podcastEpisodeStories"
+import {
+	PODCAST_STORY_FILM_EPISODE,
+	PODCAST_STORY_INSPECTION_FILM,
+	PodcastEpisodeStory,
+} from "@carlnotes/core/lib/podcastEpisodeStories"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
 import { expect, waitFor } from "storybook/test"
 import { TopicVideoPlayer } from "./TopicVideoPlayer"
@@ -60,6 +64,8 @@ export const Poster: Story = {
 
 // the player in the card that the topic page and the podcast episode page show it in
 export const Card: Story = { args: { isCard: true } }
+
+export const InspectionFilm: Story = { args: { isCard: true, podcastEpisode: PODCAST_STORY_INSPECTION_FILM } }
 
 // a film started by a press on skip forward, which plays from 30 seconds past its start
 export const StartedBySkipForward: Story = {

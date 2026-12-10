@@ -1,3 +1,4 @@
+import { toInspectionVisibility } from "@carlnotes/contracts/inspections"
 import type { InspectionFrequency } from "@carlnotes/contracts/plans"
 import type { TopicDraftTeam } from "@carlnotes/contracts/topicPayloads"
 import type { TopicTeamField } from "../hooks/useTopicTeamChoice"
@@ -27,6 +28,7 @@ export function NewInspectionTopicFields({
 	elements: NewInspectionDialogElements
 }) {
 	// each field writes its own setting
+	const visibility = toInspectionVisibility(settings.visibility, isPrivateRepository)
 	const setSetting = (changed: Partial<NewInspectionSettings>): void => onSettingsChange({ ...settings, ...changed })
 	return (
 		<>
@@ -47,18 +49,16 @@ export function NewInspectionTopicFields({
 				onScheduledDayOfWeekChange={(scheduledDayOfWeek) => setSetting({ scheduledDayOfWeek })}
 				onScheduledWeekOfMonthChange={(scheduledWeekOfMonth) => setSetting({ scheduledWeekOfMonth })}
 			/>
-			{isPrivateRepository ? (
-				<Line tone="muted" text="This repository’s inspection stays private." />
-			) : (
-				<VisibilityField
-					visibility={settings.visibility}
-					isDisabled={isDisabled}
-					onChange={(visibility) => setSetting({ visibility })}
-				/>
-			)}
+			<VisibilityField
+				isInspection
+				visibility={visibility}
+				isPrivateRepository={isPrivateRepository}
+				isDisabled={isDisabled}
+				onChange={(visibility) => setSetting({ visibility })}
+			/>
 
 			{/* a private Topic names the Team it joins, and any other picks its Teams and its invites */}
-			{isPrivateRepository || settings.visibility === "private" ? (
+			{visibility === "private" ? (
 				initialTeam && <Line tone="muted" text={`${NEW_INSPECTION_COPY.teamLine} ${initialTeam.name}`} />
 			) : (
 				<SharingField

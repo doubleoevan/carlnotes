@@ -5,7 +5,6 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { PodcastEpisodeMusicBounds } from "@carlnotes/contracts/podcast"
 import { db } from "@carlnotes/db"
-import { inspections } from "@carlnotes/db/schema/inspections"
 import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import {
 	downloadPodcastEpisodeFile,
@@ -20,7 +19,7 @@ import { type SpeechTier, speechCost } from "@carlnotes/models/budget"
 import { runFfmpeg } from "@carlnotes/models/ffmpeg"
 import { loadOrProvisionUserLiteLLMKey } from "@carlnotes/models/litellm"
 import { recordSpeech, SPEECH_BYTES_PER_SECOND, WAV_HEADER_BYTES } from "@carlnotes/models/speech"
-import { eq, sql } from "drizzle-orm"
+import { eq } from "drizzle-orm"
 import {
 	type InspectionChapterSpeech,
 	toInspectionEpisodeTimes,
@@ -98,11 +97,7 @@ export async function recordPodcastEpisodeChapter({
 	// read the row's status and the script saved on it. a row that failed or was removed while its workflow went on
 	// records nothing more
 	const [podcastEpisode] = await db
-		.select({
-			status: podcastEpisodes.status,
-			script: podcastEpisodes.script,
-			usesFreePublicInspectionAllowance: sql<boolean>`exists(select 1 from ${inspections} where ${inspections.id}=${podcastEpisodes.inspectionId} and ${inspections.usesFreePublicInspectionAllowance})`,
-		})
+		.select({ status: podcastEpisodes.status, script: podcastEpisodes.script })
 		.from(podcastEpisodes)
 		.where(eq(podcastEpisodes.id, podcastEpisodeId))
 	if (podcastEpisode?.status !== "recording") {
@@ -116,12 +111,7 @@ export async function recordPodcastEpisodeChapter({
 	}
 
 	// an inspection chapter records each of its clips as its own speech call, in order
-	const recordOptions = {
-		podcastEpisodeId,
-		billedUserId,
-		speechTier,
-		usesFreePublicInspectionAllowance: podcastEpisode.usesFreePublicInspectionAllowance,
-	}
+	const recordOptions = { podcastEpisodeId, billedUserId, speechTier }
 	const chapterKey = toPodcastEpisodeChapterKey(podcastEpisodeId, position)
 	const scriptChapter = podcastEpisode.script.segments.flatMap((segment) => segment.chapters)[position]
 	if (scriptChapter?.parts) {
@@ -140,9 +130,7 @@ export async function recordPodcastEpisodeChapter({
 }
 
 // a recording's Podcast Episode, the user it bills, and its speech tier
-type SpeechRecordingOptions = Omit<RecordPodcastEpisodeChapterOptions, "position"> & {
-	usesFreePublicInspectionAllowance: boolean
-}
+type SpeechRecordingOptions = Omit<RecordPodcastEpisodeChapterOptions, "position">
 
 // record each clip in order under its own key, and return each one's key, size, and part
 async function recordChapterClips({
@@ -163,7 +151,6 @@ async function recordChapterClips({
 // record the turns as one speech call on the billed user's key, store the audio under its key, and return its byte
 // size. audio that an earlier attempt stored is returned with no speech call, so a retry pays for no second call
 async function recordStoredSpeech({
-	usesFreePublicInspectionAllowance,
 	podcastEpisodeId,
 	billedUserId,
 	speechTier,
@@ -177,9 +164,7 @@ async function recordStoredSpeech({
 	}
 
 	// record the speech on the billed user's key. only a retryable failure is worth another attempt
-	const litellmApiKey = usesFreePublicInspectionAllowance
-		? undefined
-		: await loadOrProvisionUserLiteLLMKey(billedUserId)
+	const litellmApiKey = await loadOrProvisionUserLiteLLMKey(billedUserId)
 	await assertPodcastPersonalSourcesConverted({ podcastEpisodeId })
 	const recordSpeechResult = await recordSpeech({ turns, speechTier, litellmApiKey })
 	if (recordSpeechResult.outcome !== "recorded") {

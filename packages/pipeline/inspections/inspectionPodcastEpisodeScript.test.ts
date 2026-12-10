@@ -109,11 +109,30 @@ test("the show is Health Code, and chapter 1's cold open starts with its name in
 	// both name the show, its hosts host it, and no prompt names Coffee Break, read as one line of words
 	const [outlineWords, chapterWords] = [outlinePrompt, chapterPrompt].map((prompt) => prompt.replace(/\s+/g, " "))
 	for (const words of [outlineWords, chapterWords]) {
-		expect(words).toContain("one episode of Health Code, the shop performance podcast")
-		expect(words).toContain("Carl and Vienna host Health Code, the shop performance podcast on carlnotes.com.")
+		expect(words).toContain("one episode of Health Code, the CarlNotes performance podcast for shop")
+		expect(words).toContain("Carl and Vienna host Health Code, the CarlNotes performance podcast for shop.")
 		expect(words).not.toContain("Coffee Break")
 	}
-	expect(chapterWords).toContain('exactly this sentence: "This is Health Code: the shop performance podcast."')
+	expect(chapterWords).toContain(
+		'exactly this sentence: "This is Health Code, the CarlNotes Performance podcast for shop."',
+	)
+})
+
+test("the opening names the inspection type before the spoken repository name", async () => {
+	// Use the display name for multiword kinds and omit the repository owner.
+	for (const [inspectionKind, label] of [
+		["quality", "Code Quality"],
+		["upgrades", "Tech Stack"],
+	] as const) {
+		const { prompt } = await buildInspectionChapterPrompt({
+			...SCRIPT_INPUT,
+			inspectionKind,
+			repositoryName: "acme/bean-market",
+			outline: OUTLINE,
+			chapterIndex: 0,
+		})
+		expect(prompt).toContain(`This is Health Code, the CarlNotes ${label} podcast for bean market.`)
+	}
 })
 
 test("the show's repository name drops the owner and reads its punctuation and humps as spaces", () => {

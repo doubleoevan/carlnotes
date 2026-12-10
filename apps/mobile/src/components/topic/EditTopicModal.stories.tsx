@@ -30,6 +30,18 @@ export const InspectionTopic: Story = {
 	},
 }
 
+export const PrivateInspection: Story = {
+	args: {
+		topic: {
+			...STORY_TOPIC_PAGE,
+			name: "Mapstore Performance",
+			inspectionKind: "performance",
+			visibility: "private",
+			inspectionRepository: { ...INSPECTION_STORY_REPOSITORY, isPrivateRepository: true },
+		},
+	},
+}
+
 // mount the sheet from a persistent trigger, so closing it returns focus there
 function EditExample({ topic }: { topic: TopicResponse }) {
 	const [isOpen, setIsOpen] = useState(true)

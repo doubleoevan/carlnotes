@@ -9,6 +9,7 @@ import {
 	editableSourceKinds,
 	fetchedSourceKinds,
 	frequencies,
+	type InspectionKind,
 	scanStatuses,
 	topicImageOrigins,
 	topicSectionKeys,
@@ -18,6 +19,7 @@ import {
 import { topicFinding } from "./findings"
 import { podcastEpisodeCard } from "./home"
 import {
+	INSPECTION_KIND_NAMES,
 	inspectionFailureReasonDisplay,
 	inspectionFindingCounts,
 	inspectionKindDisplay,
@@ -41,6 +43,19 @@ export const TOPIC_PROMPT_CHARS = 2_000
 export const TOPIC_NAME_CHARS = 200
 
 export const MAX_DRAFT_INVITES = 20
+
+/**
+ * Returns an inspection Topic's default name: the repository's name on GitHub with its dashes, underscores, and dots as
+ * spaces and each word capitalized, or the name as it is if it has no words, then the inspection kind's name, as
+ * "Bean Market Performance inspection" for bean-market. A long repository name is cut so the kind's name always fits.
+ */
+export function toInspectionTopicName(repository: { githubName: string }, inspectionKind: InspectionKind): string {
+	// Keep room for the inspection kind even with a long repository name.
+	const inspectionLabel = `${INSPECTION_KIND_NAMES[inspectionKind]} inspection`
+	const words = repository.githubName.split(/[-_.]+/).filter(Boolean)
+	const name = words.map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" ") || repository.githubName
+	return `${name.slice(0, TOPIC_NAME_CHARS - inspectionLabel.length - 1).trim()} ${inspectionLabel}`
+}
 
 // how many Sources one topic may hold, the same on every plan.
 export const MAX_TOPIC_SOURCES = 10

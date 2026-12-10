@@ -1,6 +1,6 @@
 // the recorded spend: a user's month, one plan's users, or every user since a time, summed from each table that bills
 import { type Plan, toCentsFromDollars } from "@carlnotes/contracts/plans"
-import { and, eq, exists, gte, inArray, not, or, type SQL, sql } from "drizzle-orm"
+import { and, eq, exists, gte, inArray, not, type SQL, sql } from "drizzle-orm"
 import type { AnyPgColumn, PgTable } from "drizzle-orm/pg-core"
 import { type DbHandle, db } from "./index"
 import { startOfUtcMonth } from "./quotas"
@@ -63,24 +63,22 @@ export async function loadSpendSince(
 			billedPlan !== undefined ? inArray(billedUserColumn, toPlanUserIdQuery(billedPlan)) : undefined,
 		)
 
-	// Free public inspections count against the daily allowance on every plan.
-	const fundingFilter = (column: AnyPgColumn, usesFreePublicInspectionAllowance: SQL): SQL | undefined => {
+	// Keep historical platform costs out of owner budgets, including deleted Topics.
+	const toOwnerSpendFilter = (column: AnyPgColumn, isPlatformSponsored: SQL): SQL | undefined => {
 		const billed = toBilledUserFilter(column)
 		if (!billed) {
 			return
 		}
-		return billedPlan === "free" && userId === undefined
-			? or(billed, usesFreePublicInspectionAllowance)
-			: and(billed, not(usesFreePublicInspectionAllowance))
+		return and(billed, not(isPlatformSponsored))
 	}
-	const episodeUsesFreePublicInspectionAllowance = (id: AnyPgColumn): SQL =>
+	const episodeIsPlatformSponsored = (id: AnyPgColumn): SQL =>
 		exists(
 			handle
 				.select({ id: inspections.id })
 				.from(inspections)
-				.where(and(eq(inspections.id, id), eq(inspections.usesFreePublicInspectionAllowance, true))),
+				.where(and(eq(inspections.id, id), eq(inspections.isPlatformSponsored, true))),
 		)
-	const mediaUsesFreePublicInspectionAllowance = sql`${spends.usesFreePublicInspectionAllowance}`
+	const mediaIsPlatformSponsored = sql`${spends.isPlatformSponsored}`
 
 	// sum one table's cost since the start time for the users that its user column bills
 	const sumCostSince = async ({ table, userColumn, timeColumn }: SumCostSinceOptions): Promise<{ dollars: string }[]> =>
@@ -90,9 +88,9 @@ export async function loadSpendSince(
 			.where(
 				and(
 					table === inspections
-						? fundingFilter(userColumn, eq(inspections.usesFreePublicInspectionAllowance, true))
+						? toOwnerSpendFilter(userColumn, eq(inspections.isPlatformSponsored, true))
 						: table === podcastEpisodes
-							? fundingFilter(userColumn, episodeUsesFreePublicInspectionAllowance(podcastEpisodes.inspectionId))
+							? toOwnerSpendFilter(userColumn, episodeIsPlatformSponsored(podcastEpisodes.inspectionId))
 							: toBilledUserFilter(userColumn),
 					gte(timeColumn, since),
 				),
@@ -147,10 +145,7 @@ export async function loadSpendSince(
 			.innerJoin(podcastEpisodes, eq(podcastEpisodes.id, topicVideos.podcastEpisodeId))
 			.where(
 				and(
-					fundingFilter(
-						podcastEpisodes.ownerId,
-						episodeUsesFreePublicInspectionAllowance(podcastEpisodes.inspectionId),
-					),
+					toOwnerSpendFilter(podcastEpisodes.ownerId, episodeIsPlatformSponsored(podcastEpisodes.inspectionId)),
 					gte(topicVideos.createdAt, since),
 				),
 			),
@@ -164,7 +159,7 @@ export async function loadSpendSince(
 				datedPodcastEpisodeCostDollars: sql<string>`coalesce(sum(${spends.cost}) filter (where ${spends.userId} is not null and ${isPodcastEpisodeSpend}), 0)`,
 			})
 			.from(spends)
-			.where(and(fundingFilter(spends.userId, mediaUsesFreePublicInspectionAllowance), gte(spends.createdAt, since))),
+			.where(and(toOwnerSpendFilter(spends.userId, mediaIsPlatformSponsored), gte(spends.createdAt, since))),
 	])
 
 	// a discussion is the two hosts recorded, and a film is its podcast episode's, so both count as podcast episode

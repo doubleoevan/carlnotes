@@ -51,7 +51,10 @@ export function toInspectionFindingFingerprint({
 	symbolName,
 	findingType,
 }: InspectionFindingFingerprintParts): string {
-	return toSha256Hex([inspectionKind, filePath, symbolName, findingType].join("\n"))
+	// Preserve the original hash inputs so existing dismissals and history still match.
+	const stableFindingType =
+		findingType === "adoptPackageFeature" ? "adopt" : findingType === "replacePackage" ? "replace" : findingType
+	return toSha256Hex([inspectionKind, filePath, symbolName, stableFindingType].join("\n"))
 }
 
 /**
@@ -65,8 +68,15 @@ export function matchStoredInspectionFindings<Report extends InspectionFindingId
 	// look each report up by the fingerprints already stored
 	const storedFingerprints = new Set(storedFindings.map((storedFinding) => storedFinding.fingerprint))
 	return reports.map((report) => {
-		// a report of a stored fingerprint is that stored row already
-		if (storedFingerprints.has(report.fingerprint)) {
+		// Tech Stack action links reference the exact fingerprint saved during verification.
+		if (
+			report.findingType === "adopt" ||
+			report.findingType === "replace" ||
+			report.findingType === "adoptPackageFeature" ||
+			report.findingType === "replacePackage" ||
+			report.findingType === "reviewPackageChange" ||
+			storedFingerprints.has(report.fingerprint)
+		) {
 			return report
 		}
 

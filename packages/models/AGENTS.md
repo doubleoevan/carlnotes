@@ -162,6 +162,7 @@ gives the active field notes to the finding pass, the architecture read, and the
 `prompts/inspection-finding-titles.md` titles findings in a few plain words, with a shorter title for each.
 `prompts/inspection-finding-ranks.md` ranks the open findings by how often their code runs, how their cost grows with
 the data, and how certain their effect is, and returns the ids of the 30 most severe.
+`prompts/rank-upgrade-features.md` scores benefit and effort for up to 20 verified Tech Stack adoptions on the inspection alias.
 `packages/pipeline/inspections/` builds them.
 
 `prompts/write-platform-dashboard-ai-summary.md` asks Carl to describe public chart leaders, gains and audience locations in his own words. The prompt is built by `packages/pipeline/platformDashboardAiSummary.ts` and exercised in `evals/dashboard-ai-summary/`.

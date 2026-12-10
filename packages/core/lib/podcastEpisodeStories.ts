@@ -68,6 +68,20 @@ export const PODCAST_STORY_FILM_EPISODE: PodcastEpisode = {
 	},
 }
 
+// Share the same chapter state across inspection posters, cards and players.
+export const PODCAST_STORY_INSPECTION_FILM: PodcastEpisode = {
+	...PODCAST_STORY_FILM_EPISODE,
+	inspectionKind: "quality",
+	musicBounds: { openingMusicEndSeconds: 1, closingMusicStartSeconds: 7 },
+	chapters: PODCAST_STORY_FILM_EPISODE.chapters.map((chapter) => ({
+		...chapter,
+		startSeconds: Math.max(1, chapter.startSeconds),
+		inspectionFindingId: "story-finding",
+		inspectionFindingStatus: "open" as const,
+	})),
+	inspectionModulePaths: ["apps/web", "apps/api"],
+}
+
 // eight films of the story topic as cards, newest first, so the topic video section shows two pages
 const PODCAST_STORY_FILM_CARDS: PodcastEpisodeCard[] = Array.from({ length: 8 }, (_, index) => ({
 	podcastEpisode: {

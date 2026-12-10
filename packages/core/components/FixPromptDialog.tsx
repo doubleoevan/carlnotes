@@ -45,8 +45,8 @@ export type FixPromptDialogElements = {
 	Line: ComponentType<{ text: string; tone: "muted" | "error"; tooltip?: string | null }>
 	FixPromptText: ComponentType<{ label: string; text: string }>
 	// the model table under its heading, with each app's table of these columns and one row per model line
+	ModelSection: ComponentType<{ label: string; className: string; children: ReactNode }>
 	ModelTable: ComponentType<{
-		heading: string
 		columns: TableColumn<FixPromptModelLine>[]
 		modelLines: FixPromptModelLine[]
 		getRowId: (modelLine: FixPromptModelLine) => string
@@ -173,7 +173,7 @@ function FixPromptParts({
 	fixPrompt,
 	copyToClipboard,
 	isCommitLineShown,
-	elements: { Line, Button, FixPromptText, ModelTable, Row, Select },
+	elements: { Line, Button, FixPromptText, ModelSection, ModelTable, Row, Select },
 }: {
 	fixPrompt: FixPrompt
 	copyToClipboard: (text: string) => Promise<boolean>
@@ -246,7 +246,7 @@ function FixPromptParts({
 				))}
 			<FixPromptText label={FIX_PROMPT_COPY.textLabel} text={fixPromptText} />
 
-			<FixPromptModelTable modelLines={fixPrompt.modelLines} ModelTable={ModelTable} />
+			<FixPromptModelTable modelLines={fixPrompt.modelLines} ModelSection={ModelSection} ModelTable={ModelTable} />
 		</>
 	)
 }
@@ -275,6 +275,8 @@ export function FixPromptExportDialog({
 	subject,
 	order,
 	isInspected,
+	packageNameSearch,
+	packageChangeFilters,
 	initialState,
 	requests,
 	onClose,
@@ -283,7 +285,10 @@ export function FixPromptExportDialog({
 }: FixPromptExportDialogProps) {
 	// the export's scope, which must name every field of the scope type so that none is left out of the read, and the
 	// export as the read returns it
-	const scope = { statuses, subject, order, isInspected } satisfies Record<keyof FixPromptExportScope, unknown>
+	const scope = { statuses, subject, order, isInspected, packageNameSearch, packageChangeFilters } satisfies Record<
+		keyof FixPromptExportScope,
+		unknown
+	>
 	const dialogState = useFixPromptExport({ topicId, ...scope, initialState, requests })
 	const { Frame, Line } = elements
 	return (
@@ -306,7 +311,7 @@ function FixPromptExportParts({
 	copyToClipboard,
 	saveLabel,
 	saveText,
-	elements: { Line, Button, FixPromptText, ModelTable, Row },
+	elements: { Line, Button, FixPromptText, ModelSection, ModelTable, Row },
 }: Pick<FixPromptExportDialogProps, "fileName" | "copyToClipboard" | "saveLabel" | "saveText" | "elements"> & {
 	fixPromptExport: FixPromptExport
 }) {
@@ -337,29 +342,32 @@ function FixPromptExportParts({
 				}
 			/>
 			<FixPromptText label={FIX_PROMPT_EXPORT_COPY.textLabel} text={text} />
-			<FixPromptModelTable modelLines={modelLines} ModelTable={ModelTable} />
+			<FixPromptModelTable modelLines={modelLines} ModelSection={ModelSection} ModelTable={ModelTable} />
 		</>
 	)
 }
 
 // the model table, alphabetically, absent if there is no model line
 function FixPromptModelTable({
+	ModelSection,
 	modelLines,
 	ModelTable,
 }: {
 	modelLines: FixPromptModelLine[]
+	ModelSection: FixPromptDialogElements["ModelSection"]
 	ModelTable: FixPromptDialogElements["ModelTable"]
 }) {
 	if (modelLines.length === 0) {
 		return null
 	}
 	return (
-		<ModelTable
-			heading={FIX_PROMPT_MODEL_TABLE_COPY.heading}
-			columns={FIX_PROMPT_MODEL_COLUMNS}
-			modelLines={toAlphabeticalFixPromptModelLines(modelLines)}
-			getRowId={toModelLineId}
-		/>
+		<ModelSection label={FIX_PROMPT_COPY.agentLabel} className="py-0">
+			<ModelTable
+				columns={FIX_PROMPT_MODEL_COLUMNS}
+				modelLines={toAlphabeticalFixPromptModelLines(modelLines)}
+				getRowId={toModelLineId}
+			/>
+		</ModelSection>
 	)
 }
 

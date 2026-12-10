@@ -216,10 +216,9 @@ const CHAPTER_OPTIONS = {
 function stubChapterRecording(
 	status: string,
 	storedByteSize: number | null,
-	free = false,
 ): { sentQueries: SentQuery[]; recordSpeechSpy: ReturnType<typeof spyOn>; uploadSpy: ReturnType<typeof spyOn> } {
 	const sentQueries = stubConnectionPool(({ text }) =>
-		text.startsWith('select "status", "script",') ? [[status, toStoredJson(CHAPTER_SCRIPT), free]] : [],
+		text.includes('select "status", "script" from "episodes"') ? [[status, toStoredJson(CHAPTER_SCRIPT)]] : [],
 	)
 	spyOn(store, "loadStoredObjectByteSize").mockResolvedValue(storedByteSize)
 	spyOn(litellm, "loadOrProvisionUserLiteLLMKey").mockResolvedValue("owner-1-key")
@@ -271,11 +270,4 @@ test("a chapter with no stored audio records its speech, adds its cost, and stor
 	expect(sentQueries.filter((sentQuery) => sentQuery.text.startsWith('update "episodes" set "cost"'))).toHaveLength(1)
 	expect(uploadSpy.mock.calls[0]?.[0]).toBe(recordedChapter.chapterKey)
 	expect(recordedChapter.byteSize).toBe(WAV_HEADER_BYTES + 2 * SPEECH_BYTES_PER_SECOND)
-})
-
-test("a free inspection chapter uses platform speech without requesting a personal key", async () => {
-	const { recordSpeechSpy } = stubChapterRecording("recording", null, true)
-	await recordPodcastEpisodeChapter(CHAPTER_OPTIONS)
-	expect(litellm.loadOrProvisionUserLiteLLMKey).not.toHaveBeenCalled()
-	expect(recordSpeechSpy.mock.calls[0]?.[0]).toMatchObject({ speechTier: "standard", litellmApiKey: undefined })
 })

@@ -16,11 +16,11 @@ import { appUrl } from "@carlnotes/server/appUrl"
 import { isPodcastEpisodeRecordingConfigured } from "@carlnotes/server/podcastEpisodeSettings"
 import { and, eq, isNull } from "drizzle-orm"
 import { type Context, Hono } from "hono"
+import { isAllowed } from "./authorization"
 import { loadPages } from "./content"
 import type { AppEnv } from "./currentUser"
 import { PRIVATE_NO_STORE_CACHE_CONTROL, setRenderedCacheHeaders } from "./edgeCache"
 import {
-	isRestrictedInspection,
 	loadPodcastFeedTokenListener,
 	loadRenderedPodcastFeed,
 	toPodcastFeedResponse,
@@ -202,7 +202,9 @@ async function toPublicPodcastFeedResponse({
 
 	// only a public topic with a published podcast episode has a public feed
 	const renderedPodcastFeed =
-		topic?.visibility === "public" ? await loadRenderedPodcastFeed({ topic, listener: null, format }) : null
+		topic?.visibility === "public" && (!topic.inspectionKind || (await isAllowed(null, "topic:view", topic)))
+			? await loadRenderedPodcastFeed({ topic, listener: null, format })
+			: null
 	if (!isPodcastEpisodeRecordingConfigured() || !renderedPodcastFeed?.xml.includes("<item>")) {
 		return context.text("not found", 404)
 	}
@@ -210,7 +212,11 @@ async function toPublicPodcastFeedResponse({
 	// respond with a 304 if the request's copy is current, and let the edge share the feed
 	context.set("analyticsTopic", { topicId, isPublic: true })
 	const podcastFeedResponse = toPodcastFeedResponse({ context, renderedPodcastFeed, routeHeaders: {} })
-	setRenderedCacheHeaders(context.req.raw, podcastFeedResponse)
+	if (topic?.inspectionKind === "upgrades") {
+		podcastFeedResponse.headers.set("Cache-Control", PRIVATE_NO_STORE_CACHE_CONTROL)
+	} else {
+		setRenderedCacheHeaders(context.req.raw, podcastFeedResponse)
+	}
 	return podcastFeedResponse
 }
 
@@ -233,7 +239,7 @@ async function toListenerPodcastFeedResponse({
 	const [topic] = podcastFeedTokenListener
 		? await db.select().from(topics).where(eq(topics.id, podcastFeedTokenListener.topicId))
 		: []
-	if (!podcastFeedTokenListener || !topic || isRestrictedInspection(topic)) {
+	if (!podcastFeedTokenListener || !topic || topic.inspectionKind) {
 		return context.text("not found", 404)
 	}
 	context.set("analyticsTopic", { topicId: topic.id, isPublic: topic.visibility === "public" })

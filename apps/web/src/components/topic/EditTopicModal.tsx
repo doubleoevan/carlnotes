@@ -215,7 +215,7 @@ export function EditTopicModal({
 
 				{/* max findings and visibility side by side. an inspection Topic has its visibility alone */}
 				{!topic?.inspectionRepository?.isVisibilityLocked && (
-					<div className="grid grid-cols-2 gap-3">
+					<div className={isInspection ? undefined : "grid grid-cols-2 gap-3"}>
 						<div hidden={isInspection}>
 							<FieldLabel htmlFor={maxTopicFindingsSelectId}>Max findings</FieldLabel>
 							<Select
@@ -234,7 +234,12 @@ export function EditTopicModal({
 								</SelectContent>
 							</Select>
 						</div>
-						<VisibilitySelect visibility={fields.visibility} onChange={fields.setVisibility} />
+						<VisibilitySelect
+							isInspection={isInspection}
+							isPrivateRepository={topic?.inspectionRepository?.isPrivateRepository}
+							visibility={fields.visibility}
+							onChange={fields.setVisibility}
+						/>
 					</div>
 				)}
 

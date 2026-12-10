@@ -25,13 +25,15 @@ const INSPECT_MODEL_TIMEOUT_MS = toPositiveInteger(Bun.env.INSPECT_MODEL_TIMEOUT
 export type InspectionModelRole = "fullRead" | "incrementalRead" | "inspection" | "findingTitles"
 
 // the LiteLLM alias of each inspection kind's roles. the app names no model: litellm-config.yaml maps each alias to one
+const sharedInspectionAliases = {
+	fullRead: "health-inspection-performance-full",
+	incrementalRead: "health-inspection-performance-incremental",
+	inspection: "health-inspection-performance",
+	findingTitles: "health-inspection-finding-titles",
+}
 const INSPECTION_KIND_ALIASES: Record<InspectionKind, Record<InspectionModelRole, string>> = {
-	performance: {
-		fullRead: "health-inspection-performance-full",
-		incrementalRead: "health-inspection-performance-incremental",
-		inspection: "health-inspection-performance",
-		findingTitles: "health-inspection-finding-titles",
-	},
+	performance: sharedInspectionAliases,
+	upgrades: sharedInspectionAliases,
 	quality: {
 		fullRead: "health-inspection-quality-full",
 		incrementalRead: "health-inspection-quality-incremental",
@@ -341,6 +343,11 @@ function fetchWithTimeout(input: RequestInfo | URL, init?: RequestInit): Promise
 	const timeoutSignal = AbortSignal.timeout(MODEL_TIMEOUT_MS)
 	const signal = init?.signal ? AbortSignal.any([init.signal, timeoutSignal]) : timeoutSignal
 	return fetchLiteLLMModel(input, { ...init, signal })
+}
+
+/** Identify the deployment behind the existing inspection alias for ranking. */
+export function readInspectionRankIdentity(kind: InspectionKind): Promise<string> {
+	return readModelIdentity(INSPECTION_KIND_ALIASES[kind].inspection)
 }
 
 /** Invalidate the next incremental read if either inspection deployment has changed. */

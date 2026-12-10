@@ -1,5 +1,5 @@
 import { showClientError } from "@carlnotes/client/apiClient"
-import { authClient } from "@carlnotes/client/authClient"
+import { PLANS_PATH } from "@carlnotes/contracts/plans"
 import type { TopicDraftTeam } from "@carlnotes/contracts/topicPayloads"
 import { TOPIC_NAME_CHARS } from "@carlnotes/contracts/topics"
 import {
@@ -7,9 +7,10 @@ import {
 	type NewInspectionRequests,
 	NewInspectionDialog as SharedNewInspectionDialog,
 } from "@carlnotes/core/components/NewInspectionDialog"
-import type { NewInspectionState } from "@carlnotes/core/lib/newInspection"
-import { canCreatePaidInspection } from "@carlnotes/core/lib/newInspection"
+import { NEW_INSPECTION_COPY, type NewInspectionState } from "@carlnotes/core/lib/newInspection"
+import { usePurchaseOffers } from "@carlnotes/core/stores/purchaseOffersStore"
 import { cn } from "@carlnotes/nightshift/classNames"
+import { router } from "expo-router"
 import { type ComponentProps, useEffect, useRef } from "react"
 import { Dimensions, Linking, Platform, View } from "react-native"
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler"
@@ -54,14 +55,18 @@ export function NewInspectionDialog({
 	onCreated: (topicId: string) => void
 	onClose: () => void
 }) {
-	const { data: session } = authClient().useSession()
+	const { canPurchase } = usePurchaseOffers()
 	return (
 		<SharedNewInspectionDialog
-			canCreatePaidInspection={!!requests || canCreatePaidInspection(session?.user)}
 			initialTeam={initialTeam}
 			initialState={initialState}
 			requests={requests}
 			onCreated={onCreated}
+			onUpgrade={() => {
+				// Use the native Plans screen and the app’s standard notice.
+				router.push(PLANS_PATH)
+				showClientError(canPurchase ? NEW_INSPECTION_COPY.enterpriseLine : "Enterprise includes inspections.")
+			}}
 			onWarning={showClientError}
 			onClose={onClose}
 			elements={NEW_INSPECTION_DIALOG_ELEMENTS}

@@ -209,6 +209,10 @@ async function refreshRecheck(
 
 /** Confirm new reports at xhigh and refresh existing guidance only when the evidence changes. */
 export async function prepareInspectionGuidance(options: RecheckInspectionFindingsOptions): Promise<void> {
+	// Tech Stack keeps the verified fix from its finder and skips model-generated guidance.
+	if (options.inspectionKind === "upgrades") {
+		return
+	}
 	const { storedFindings, checkpointStore } = options
 	const checkpoint = await checkpointStore.read()
 	if (!checkpoint?.architecture) {

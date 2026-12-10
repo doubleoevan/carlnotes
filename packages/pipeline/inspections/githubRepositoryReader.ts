@@ -75,17 +75,33 @@ export function createGitHubRepositoryReader({
 		listTree: (repository, commitSha) => listTree({ readJson, repository, commitSha }),
 		readFiles: (repository, commitSha, paths) => readFiles({ fetchUrl, repository, commitSha, paths }),
 		readArchive: (repository, commitSha) => readArchive({ fetchUrl, repository, commitSha }),
-		readReleases: async (repository, limit) => {
+		readMaintenanceDate: async (repository) => {
+			const [latest] = await readJson<{ commit: { committer?: { date: string } } }[]>(
+				`${toRepositoryPath(repository)}/commits?per_page=1`,
+			)
+			return latest?.commit.committer?.date
+		},
+		readChangelog: async (repository, tag, path) => {
+			// Resolve the public release tag before reading the package changelog at its immutable commit.
+			const { sha, commit } = await readJson<{ sha: string; commit: { committer?: { date: string } } }>(
+				`${toRepositoryPath(repository)}/commits/${encodeURIComponent(tag)}`,
+			)
+			const files = await readFiles({ repository, fetchUrl, commitSha: sha, paths: [path] })
+			const text = files.get(path)
+			return text ? { text, committedAt: commit.committer?.date ?? null } : undefined
+		},
+		readReleases: async (repository, limit, page = 1) => {
 			// GitHub lists at most 100 releases a page
 			if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
 				throw new RepositoryReadError("failed", `release limit must be 1 to 100: ${limit}`)
 			}
 
 			// read the latest releases, newest first
-			const githubReleases = await readJson<GitHubRelease[]>(
-				`${toRepositoryPath(repository)}/releases?per_page=${limit}`,
-			)
-			return githubReleases.map(toRepositoryRelease)
+			if (!Number.isSafeInteger(page) || page < 1) {
+				throw new RepositoryReadError("failed", "Invalid release page")
+			}
+			const path = `${toRepositoryPath(repository)}/releases?per_page=${limit}${page === 1 ? "" : `&page=${page}`}`
+			return readReleasePage(fetchUrl, path, isInstalled)
 		},
 	}
 }
@@ -377,6 +393,33 @@ function toRepositoryRelease(githubRelease: GitHubRelease): RepositoryRelease {
 	}
 }
 
+// keep only public release pages. an installation must always read through its own grant
+const publicPages = new Map<string, { tag: string; rows: RepositoryRelease[] }>()
+async function readReleasePage(fetchUrl: FetchUrl, path: string, installed: boolean): Promise<RepositoryRelease[]> {
+	// a cached public page is usable only after GitHub confirms it on this request
+	const cached = installed ? undefined : publicPages.get(path)
+	const response = await requestGitHub({ fetchUrl, path, accept: "application/vnd.github+json", tag: cached?.tag })
+	if (response.status === 304 && cached) {
+		return structuredClone(cached.rows)
+	}
+	await checkGitHubStatus(response, path)
+
+	// replace corrected notes and discard an old validator on an untagged response
+	const releases: GitHubRelease[] = JSON.parse(await readLimitedBody(response, path))
+	const rows = releases.map(toRepositoryRelease)
+	if (!installed) {
+		publicPages.delete(path)
+		const tag = response.headers.get("etag")
+		if (tag) {
+			if (publicPages.size >= 32) {
+				publicPages.delete(publicPages.keys().next().value ?? "")
+			}
+			publicPages.set(path, { tag, rows: structuredClone(rows) })
+		}
+	}
+	return rows
+}
+
 // read one api path as json, after checking its status
 async function readGitHubJson<Json>({ fetchUrl, path }: { fetchUrl: FetchUrl; path: string }): Promise<Json> {
 	const response = await requestGitHub({ fetchUrl, path, accept: "application/vnd.github+json" })
@@ -414,7 +457,9 @@ async function requestGitHub({
 	fetchUrl,
 	path,
 	accept,
+	tag,
 }: {
+	tag?: string
 	fetchUrl: FetchUrl
 	path: string
 	accept: string
@@ -426,6 +471,9 @@ async function requestGitHub({
 		// send the token to api.github.com alone
 		const headers = new Headers({ Accept: accept, "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "CarlNotes" })
 
+		if (tag && !redirectCount) {
+			headers.set("If-None-Match", tag)
+		}
 		const response = await fetchUrl(requestUrl.toString(), { headers, redirect: "manual", signal })
 
 		// anything that is not a redirect is the response, and so is a redirect that names nowhere to go

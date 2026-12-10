@@ -5,10 +5,12 @@ import {
 	INSPECTION_FINDINGS_LIST_PAGE_SIZE,
 	type InspectionFinding,
 	type InspectionFindingCounts,
+	type InspectionIssueType,
+	type InspectionPackageChangePage,
 	type InspectionSubject,
 } from "@carlnotes/contracts/inspections"
 import { keepPreviousData, useQuery } from "@tanstack/react-query"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import {
 	DEFAULT_FINDING_STATUS_FILTERS,
 	type InspectionFindingStatusFilter,
@@ -26,9 +28,12 @@ import {
 // the list as the page shows it: the checked filters, the subject shown, the page shown with its findings, the latest
 // Inspection's counts, what the reader may do, what is loading, the line of a failed read or update, and the calls that
 // change them
-export type InspectionFindingsState = {
+export type InspectionFindingsState = InspectionPackageChangePage & {
+	filterCounts?: Record<string, number>
 	filters: InspectionFindingStatusFilter[]
 	// the one subject whose findings show, every subject's if none
+	issueTypes?: InspectionIssueType[]
+	setIssueTypes?: (values: InspectionIssueType[]) => void
 	sort?: "rank" | "recent"
 	setSort?: (sort: "rank" | "recent") => void
 	subject?: InspectionSubject
@@ -74,6 +79,7 @@ export function useInspectionFindings({
 }): InspectionFindingsState {
 	// the checked filters, the subject, the page shown, and the updates and thumbs, which keep each finding the api
 	// returns in the page
+	const [issueTypes, setIssueTypes] = useState<InspectionIssueType[]>([])
 	const [filters, setFilters] = useState(DEFAULT_FINDING_STATUS_FILTERS)
 	const [sort, setSort] = useState<"rank" | "recent">("rank")
 	const [shouldShowLatestReadOnly, setShouldShowLatestReadOnly] = useState(false)
@@ -87,6 +93,7 @@ export function useInspectionFindings({
 		queryKey: [
 			...toInspectionFindingsQueryKey(topicId),
 			reloadKey,
+			issueTypes,
 			filters,
 			subject,
 			shouldShowLatestReadOnly,
@@ -97,6 +104,7 @@ export function useInspectionFindings({
 		queryFn: () =>
 			readInspectionFindings(topicId, {
 				statuses: toFilterStatuses(filters),
+				issueTypes: issueTypes.length ? issueTypes : undefined,
 				subject,
 				isInspected: shouldShowLatestReadOnly,
 				sort,
@@ -108,8 +116,23 @@ export function useInspectionFindings({
 
 	// the page's findings, how many pages the filters' findings fill, the counts, and the permissions
 	const findingsPage = findingsQuery.data
+	const pageCount = Math.ceil((findingsPage?.findingCount ?? 0) / pageSize)
+	// A status change can remove the last issue on this page. Wait for the new filter counts before moving back.
+	useEffect(() => {
+		if (findingsPage && !findingsQuery.isPlaceholderData && pageNumber > Math.max(1, pageCount)) {
+			setPageNumber(Math.max(1, pageCount))
+		}
+	}, [findingsPage, findingsQuery.isPlaceholderData, pageNumber, pageCount])
 	return {
 		filters,
+		issueTypes,
+		setIssueTypes: (values) => {
+			// A manual selection replaces the single subject chosen from Report.
+			setSubject(undefined)
+			setShouldShowLatestReadOnly(false)
+			setIssueTypes(values)
+			setPageNumber(1)
+		},
 		sort,
 		setSort: (value) => {
 			setSort(value)
@@ -118,7 +141,11 @@ export function useInspectionFindings({
 		subject,
 		pageNumber,
 		pageSize,
-		pageCount: Math.ceil((findingsPage?.findingCount ?? 0) / pageSize),
+		filterCounts: findingsPage?.filterCounts,
+		pageCount,
+		inspectionPackageChanges: findingsPage?.inspectionPackageChanges,
+		isPackageCoverageIncomplete: findingsPage?.isPackageCoverageIncomplete,
+		packageInspectionSnapshot: findingsPage?.packageInspectionSnapshot,
 		findings: findingsPage?.findings ?? [],
 		counts: findingsPage?.counts ?? null,
 		canReadFixPrompts: findingsPage?.canReadFixPrompts ?? false,
@@ -135,6 +162,9 @@ export function useInspectionFindings({
 		// filters
 		showSubject: (shownSubject, subjectSelectionSource = "report") => {
 			findingActions.clearErrorLine()
+			if (shownSubject) {
+				setIssueTypes([])
+			}
 			setSubject(shownSubject)
 			setShouldShowLatestReadOnly(!!shownSubject && subjectSelectionSource === "report")
 			if (shownSubject && subjectSelectionSource === "report") {

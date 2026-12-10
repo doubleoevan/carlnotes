@@ -116,3 +116,17 @@ test("the inspected lines are every snapshot file's lines", () => {
 		),
 	).toBe(4)
 })
+
+test("optional adoptions cost no points and replacements use standard severity", () => {
+	const card = toInspectionReportCard({
+		inspectionKind: "upgrades",
+		findings: [
+			toFinding({ findingType: "adoptPackageFeature", severity: "critical" }),
+			toFinding({ findingType: "reviewPackageChange", severity: "critical" }),
+			toFinding({ findingType: "replacePackage" }),
+		],
+		fixedCount: 0,
+		inspectedLineCount: 10000,
+	})
+	expect(card.score).toBe(toInspectionScore(3, 10000))
+})

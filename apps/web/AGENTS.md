@@ -337,8 +337,8 @@ the browser bundle and renders pages through the server build, behind its own ro
   Topic's edit form, Monthly with the time in UTC and the month's first weekday, and
   `components/topic/VisibilitySelect.tsx` the visibility select both share.
   `inspectionIcon.ts` is the Health Code Inspection icon as a Lucide icon, from Nightshift's paths.
-  `inspectionUpsell.ts` opens the plans page with the toast "Inspections come with the Enterprise plan.", which the
-  Inspection choice opens for a user who may not create an inspection.
+  `inspectionUpsell.ts` opens Plans with an upgrade toast only when Start inspection returns a plan refusal.
+  Every signed-in user can open the inspection dialog and see an estimate.
   `InspectionFilter.tsx` renders the shared multiselect for Issues and Codebase checklist.
   `InspectionTopicSection.tsx` is the inspection Topic page's actions and its findings list in the page's collapsible
   section, and `InspectionRepositoryLine.tsx` the repository line's elements, which the page's header, a podcast

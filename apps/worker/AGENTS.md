@@ -34,8 +34,8 @@ content report open past twelve hours through `reportReminders.ts`, sends the da
 `GLOBAL_DAILY_SPEND_ALERT_USD` and warns once the past hour's signups reach the `hourly-signups` threshold from the
 spend control settings, and reports a Firecrawl credit that a review found spent, once, through
 `reportFirecrawlCreditSpent` in `@carlnotes/pipeline/firecrawlCredit`. It starts the due scheduled Inspections
-through `scheduledInspections.ts`, which reads each repository's default branch once a day, starts nothing for an
-unchanged commit, and sends one budget notice a UTC month, and deletes the Inspection snapshots and checkpoints older
+through `scheduledInspections.ts`. Tech Stack checks releases weekly even when the branch is unchanged. The sweep sends one budget notice
+per UTC month and deletes Inspection snapshots and checkpoints older
 than 90 days through `inspectionObjectExpiry.ts`, which reads each object's last modified time and no table. The
 day's spend is read through Redis under
 `daily-spend:<UTC day>` for five minutes, so a sweep that runs again inside five minutes sums nothing, and a failed read

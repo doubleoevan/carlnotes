@@ -1,11 +1,7 @@
-import { toInspectionStartCents } from "@carlnotes/contracts/inspections"
 import { inspectionOwnerFrequency } from "@carlnotes/contracts/plans"
 import { loadUserAccess } from "@carlnotes/db/authorization"
-import { canFundFreePublicInspection } from "@carlnotes/db/dailySpendCutoffs"
 import { protectedModules, protectedRepository } from "@carlnotes/db/inspectionMetadata"
-// Preview and confirmation check the same repository, allowance and estimate. A confirmed creation or conversion
-// writes the Topic and the running Inspection together before starting the workflow.
-
+// The signed-in dialog can estimate a repository before upgrade. The MCP tool and every creation require plan access.
 import {
 	type CheckedInspectionTopic,
 	checkInspectionTopic,
@@ -18,10 +14,14 @@ import {
 export type { InspectionCreateRefusalKind, InspectionCreateRefused } from "./checkInspectionTopic"
 
 import type { DayOfWeek, InspectionKind, Visibility, WeekOfMonth } from "@carlnotes/contracts/enums"
-import { INSPECTION_KIND_NAMES, type InspectionPreviewResponse } from "@carlnotes/contracts/inspections"
-import { TOPIC_PROMPT_CHARS } from "@carlnotes/contracts/topics"
+import {
+	INSPECTION_KIND_NAMES,
+	type InspectionPreviewResponse,
+	toInspectionVisibility,
+} from "@carlnotes/contracts/inspections"
+import { TOPIC_PROMPT_CHARS, toInspectionTopicName } from "@carlnotes/contracts/topics"
 import { type DbTransaction, db, isUniqueViolation } from "@carlnotes/db"
-import { inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
+import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
 import { subscriptions, topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
 import { addViewer } from "@carlnotes/db/viewerCounts"
@@ -33,18 +33,16 @@ import { startTopicImageRender } from "@carlnotes/pipeline/topicImages/topicImag
 import { trackEvent } from "@carlnotes/server/analytics"
 import { reportError } from "@carlnotes/server/monitoring"
 import { toUserViewerElement } from "@carlnotes/server/viewerElements"
-import { and, eq, isNull, notExists } from "drizzle-orm"
+import { eq } from "drizzle-orm"
 import { topicsRemaining } from "../authorization"
 import { savePromptVersion } from "../topic/promptVersions"
 import { attachDraftTeam } from "../topic/saveHelpers"
 import { type ObjectionableRejection, type TermsOutdatedRejection, toTopicSaveRejection } from "../topic/saveTopicGate"
-import { toInspectionTopicName } from "./inspectionTopicNames"
 
 // a create's request: the preview's, the Topic's title and tags, its visibility, the UTC time, weekday, and week of the
 // month of its scheduled Inspections, and the Team to add it to
 type InspectionCreateRequest = InspectionTopicRequest &
 	Partial<InspectionTopicSchedule> & {
-		conversionTopicId?: string
 		confirmedPreview?: { estimateCents: number; githubRepositoryId: number; commitSha?: string }
 		expectedCommitSha?: string
 		expectedEstimateCents?: number
@@ -79,9 +77,12 @@ export type InspectionCreateResult =
  * Previews an inspection Topic: the repository, its modules with their sizes, the measured size of what is picked,
  * and the estimate of that size. It writes, reserves, and charges nothing.
  */
-export async function previewInspectionTopic(request: InspectionTopicRequest): Promise<InspectionPreviewResult> {
-	// every refusal the create asks
-	const checked = await checkInspectionTopic(request)
+export async function previewInspectionTopic(
+	request: InspectionTopicRequest,
+	source: "dialog" | "tool" = "tool",
+): Promise<InspectionPreviewResult> {
+	// A preview reads the selected repository without reserving work.
+	const checked = await checkInspectionTopic(request, source)
 	if (checked.status !== "checked") {
 		return checked
 	}
@@ -91,18 +92,11 @@ export async function previewInspectionTopic(request: InspectionTopicRequest): P
 	const { githubOwner, githubName } = repository
 	const topicName = toInspectionTopicName(repository, request.inspectionKind)
 	const { plan } = await loadUserAccess(request.userId)
-	const frequency = inspectionOwnerFrequency(
-		plan,
-		request.inspectionKind,
-		!!request.githubGrantId,
-		checked.usesFreePublicInspectionAllowance,
-	)
+	const frequency = inspectionOwnerFrequency(plan, request.inspectionKind, !!request.githubGrantId)
 	return {
 		status: "previewed",
 		githubRepositoryId: repository.githubRepositoryId,
 		inspectionPreview: {
-			conversionTopicId: checked.conversionTopicId,
-			...(checked.usesFreePublicInspectionAllowance ? { usesFreePublicInspectionAllowance: true } : {}),
 			...(repository.visibility !== "public" ? { isPrivateRepository: true } : {}),
 			commitSha: checked.commitSha,
 			frequency,
@@ -131,17 +125,17 @@ function matchesInspectionEstimate(request: InspectionCreateRequest, checked: Ch
 }
 
 /**
- * Creates an inspection Topic, private unless the request names a visibility, with its Inspection Repository and its first
+ * Creates an inspection Topic, invite-only unless the request names a visibility, with its Inspection Repository and its first
  * Inspection, then reserves the Inspection's spend and starts its workflow.
  */
 export async function createInspectionTopic(request: InspectionCreateRequest): Promise<InspectionCreateResult> {
-	// every refusal the preview asks
-	const checked = await checkInspectionTopic(request)
+	// Recheck eligibility and repository access before writing or reserving work.
+	const checked = await checkInspectionTopic(request, "create")
 	if (checked.status !== "checked") {
 		return checked
 	}
 
-	if (request.conversionTopicId !== checked.conversionTopicId || !matchesInspectionEstimate(request, checked)) {
+	if (!matchesInspectionEstimate(request, checked)) {
 		return { status: "unavailable" }
 	}
 
@@ -154,8 +148,8 @@ export async function createInspectionTopic(request: InspectionCreateRequest): P
 		return saveRejection
 	}
 
-	// A conversion reuses the Topic. The transaction rechecks duplicates before creating a new one.
-	const topicId = checked.conversionTopicId ?? crypto.randomUUID()
+	// the Topic, its Inspection Repository, and its first Inspection, where a duplicate that raced past the check is refused
+	const topicId = crypto.randomUUID()
 	let written: InspectionCreateRefused | { inspectionId: string }
 	try {
 		written = await db.transaction((transaction) =>
@@ -197,14 +191,11 @@ export async function createInspectionTopic(request: InspectionCreateRequest): P
 		ownerId: userId,
 		inspectionKind,
 		estimateCents: checked.estimateCents,
-		...(checked.usesFreePublicInspectionAllowance ? { usesFreePublicInspectionAllowance: true } : {}),
 	})
 	if (startResult.status === "unavailable") {
-		console.error(`could not start inspection for topic ${topicId}`)
+		console.error(`could not start the first Inspection of topic ${topicId}`)
 	}
-	if (!checked.usesFreePublicInspectionAllowance && !checked.conversionTopicId) {
-		startInspectionTopicExtras({ topicId, userId, inspectionKind })
-	}
+	startInspectionTopicExtras({ topicId, userId, inspectionKind })
 	return {
 		status: "created",
 		topicId,
@@ -241,34 +232,18 @@ async function writeInspectionTopic(
 	const { userId, inspectionKind, repository, topicId, name, tags, prompt, visibility, schedule, modulePaths, handle } =
 		options
 	await handle.select({ id: users.id }).from(users).where(eq(users.id, userId)).for("no key update")
-	if (!options.usesFreePublicInspectionAllowance && (await topicsRemaining(userId, handle)) <= 0) {
+	if ((await topicsRemaining(userId, handle)) <= 0) {
 		return { status: "refused", refusal: "overTopicLimit" }
 	}
-	const limitRefusal = await loadRepositoryRefusal({
-		userId,
-		repository,
-		inspectionKind,
-		handle,
-		usesFreePublicInspectionAllowance: options.usesFreePublicInspectionAllowance,
-		conversionTopicId: options.conversionTopicId,
-	})
+	const limitRefusal = await loadRepositoryRefusal({ userId, repository, inspectionKind, handle })
 
 	// the Topic is not written past a refusal
 	if (limitRefusal) {
 		return limitRefusal
 	}
 
-	// the Topic, private unless asked, with its tags, its podcast on, no Sources, no Scan, and the schedule asked or the
+	// the Topic, invite-only by default, with its tags, its podcast on, no Sources, no Scan, and the schedule asked or the
 	// column's default, and its first prompt version
-	if (
-		options.usesFreePublicInspectionAllowance &&
-		!(await canFundFreePublicInspection(toInspectionStartCents(inspectionKind, options.estimateCents), handle))
-	) {
-		return { status: "refused", refusal: "paused", pauseReason: "daily" }
-	}
-	if (options.conversionTopicId) {
-		return convertFreeTopic(options)
-	}
 	const { scheduledTime, scheduledDayOfWeek } = schedule
 	await handle.insert(topics).values({
 		id: topicId,
@@ -293,7 +268,6 @@ async function writeInspectionTopic(
 		inspectionKind,
 		githubRepositoryId,
 		githubGrantId: options.githubGrantId,
-		usesFreePublicInspectionAllowance: options.usesFreePublicInspectionAllowance,
 		...protectedRepository({ githubOwner, githubName, defaultBranch }, repositoryVisibility),
 		repositoryVisibility,
 		...protectedModules(modulePaths, repositoryVisibility),
@@ -303,7 +277,24 @@ async function writeInspectionTopic(
 	})
 
 	// the first Inspection's running row, and the Team the Topic joins, if any
-	const inspectionId = await insertInspectionForCreationOrConversion(options)
+	const { inspectionId } = await insertRunningInspection(
+		{
+			topicId,
+			ownerId: userId,
+			inspectionKind,
+			trigger: "creation",
+			readReasons: ["first"],
+			confirmedCommitSha: options.commitSha,
+			readEstimateCents: options.estimateCents,
+			changedBytes: options.inspectableBytes,
+			selectionBytes: options.inspectableBytes,
+			startedByUserId: userId,
+			repositoryVisibility,
+			githubOwner,
+			modulePaths,
+		},
+		handle,
+	)
 	if (options.teamId) {
 		await attachDraftTeam(handle, userId, options.teamId, topicId)
 	}
@@ -351,7 +342,7 @@ function inspectionTopicFields(
 ): { name: string; prompt: string; visibility: Visibility } {
 	const { inspectionKind } = request
 	const isPrivate = checked.repository.visibility !== "public"
-	const visibility = isPrivate ? "private" : (request.visibility ?? "private")
+	const visibility = toInspectionVisibility(request.visibility, isPrivate)
 	const { repository } = checked
 	// Keep the generated private name out of plaintext metadata and image prompts.
 	const defaultName = toInspectionTopicName(repository, inspectionKind)
@@ -363,70 +354,4 @@ function inspectionTopicFields(
 		? `Inspect the selected private repository for ${inspectionKind} issues.`
 		: toInspectionTopicPrompt(repository, inspectionKind)
 	return { name, prompt, visibility }
-}
-
-// Conversion keeps the Topic, access, history, weekday and time. The paid plan sets the frequency.
-async function convertFreeTopic(
-	options: WriteInspectionTopicOptions,
-): Promise<InspectionCreateRefused | { inspectionId: string }> {
-	const { handle, userId, topicId, repository } = options
-	const runningInspectionQuery = handle
-		.select({ id: inspections.id })
-		.from(inspections)
-		.where(and(eq(inspections.topicId, topicId), eq(inspections.status, "running")))
-	const [convertedRepository] = await handle
-		.update(inspectionRepositories)
-		.set({
-			usesFreePublicInspectionAllowance: false,
-			modulePaths: options.modulePaths,
-			inspectableBytes: options.inspectableBytes,
-			moduleCount: options.modules.length,
-		})
-		.where(
-			and(
-				eq(inspectionRepositories.topicId, topicId),
-				eq(inspectionRepositories.ownerId, userId),
-				eq(inspectionRepositories.githubRepositoryId, repository.githubRepositoryId),
-				eq(inspectionRepositories.inspectionKind, "quality"),
-				eq(inspectionRepositories.usesFreePublicInspectionAllowance, true),
-				isNull(inspectionRepositories.pausedAt),
-				notExists(runningInspectionQuery),
-			),
-		)
-		.returning({ topicId: inspectionRepositories.topicId })
-	if (!convertedRepository) {
-		return { status: "refused", refusal: "paused" }
-	}
-	return { inspectionId: await insertInspectionForCreationOrConversion(options) }
-}
-
-async function insertInspectionForCreationOrConversion(options: WriteInspectionTopicOptions): Promise<string> {
-	const {
-		handle,
-		userId,
-		topicId,
-		inspectionKind,
-		modulePaths,
-		repository: { githubOwner, visibility: repositoryVisibility },
-	} = options
-	const { inspectionId } = await insertRunningInspection(
-		{
-			topicId,
-			ownerId: userId,
-			inspectionKind,
-			trigger: "creation",
-			usesFreePublicInspectionAllowance: options.usesFreePublicInspectionAllowance,
-			readReasons: ["first"],
-			confirmedCommitSha: options.commitSha,
-			readEstimateCents: options.estimateCents,
-			changedBytes: options.inspectableBytes,
-			selectionBytes: options.inspectableBytes,
-			startedByUserId: userId,
-			repositoryVisibility,
-			githubOwner,
-			modulePaths,
-		},
-		handle,
-	)
-	return inspectionId
 }

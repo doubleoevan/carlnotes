@@ -55,6 +55,7 @@ const finalMessage = z.object({ riskPlaces: z.array(riskPlace).optional() })
 
 // what a finder reads, and the step it starts from
 export type InspectionFinderOptions = {
+	packageChangeRead?: import("./packageChangeFinder").PackageChangeRead
 	readMode?: "full" | "incremental"
 	inspectionKind: InspectionKind
 	snapshotFiles: Map<string, string>

@@ -3,9 +3,11 @@ import { z } from "zod"
 import { fixPromptFormatDisplay } from "./fixPrompts"
 import {
 	INSPECTION_KINDS,
+	inspectionCreatePayload,
 	inspectionFindingsQuery,
 	inspectionKindDisplay,
 	inspectionPauseReasonDisplay,
+	inspectionPreviewPayload,
 	inspectionStageDisplay,
 	toDefaultInspectionEstimateCents,
 	toGitHubPermalink,
@@ -124,4 +126,14 @@ test("a Topic read holds an inspection Topic's fields, which a later value or an
 
 test("an Inspection's workflow id names its row", () => {
 	expect(toInspectionWorkflowId("row-1")).toBe("inspection-row-1")
+})
+
+test("preview ignores retired fields and the create request can read both values sent by 0.1.0", () => {
+	const request = { repositoryUrl: "https://github.com/example/project", inspectionKind: "quality" as const }
+	const olderRequest = { ...request, legacyOption: true }
+	expect(inspectionPreviewPayload.parse(olderRequest)).toEqual(request)
+	expect(inspectionCreatePayload.safeParse(olderRequest).success).toBe(false)
+	expect(inspectionCreatePayload.safeParse(request).success).toBe(true)
+	expect(inspectionCreatePayload.safeParse({ ...request, usesFreePublicInspectionAllowance: false }).success).toBe(true)
+	expect(inspectionCreatePayload.safeParse({ ...request, usesFreePublicInspectionAllowance: true }).success).toBe(true)
 })

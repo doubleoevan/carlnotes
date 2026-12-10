@@ -1,11 +1,12 @@
+import type { InspectionPackageChange } from "@carlnotes/contracts/inspectionPackageChanges"
 // one Inspection Finding's popup, opened from its row in the findings list or from the podcast chapter that narrates
 // it: its title linked to its lines on GitHub, the metadata line with the chapter's pills, the reader's thumbs with the
 // words beside them, the issue, the code, the fix, and its Fix Prompt, with the actions the page read allows
-import {
-	INSPECTION_FINDING_IMPACT_NAMES,
-	type InspectionDismissalReason,
-	type InspectionFinding,
-	type InspectionFindingStatus,
+import type {
+	InspectionDismissalReason,
+	InspectionFinding,
+	InspectionFindingStatus,
+	InspectionPackageChangePage,
 } from "@carlnotes/contracts/inspections"
 import { FINDING_RATING_NOTE_LIMIT } from "@carlnotes/contracts/payloads"
 import { toHostWithoutWww } from "@carlnotes/contracts/seo"
@@ -17,9 +18,11 @@ import {
 	toInspectionFindingActions,
 	toInspectionFindingCodeLabel,
 	toInspectionFindingCommit,
-	toInspectionFindingMetadataTexts,
 	toInspectionFindingTitle,
+	toInspectionPopupMetadata,
+	toPermalinkRepository,
 } from "../lib/inspectionTopicPage"
+import { InspectionPackageChangeInfo } from "./InspectionPackageChangeInfo"
 import { RadioGroup, type RadioGroupElements } from "./RadioGroup"
 import type { Rating } from "./RatingThumbs"
 import { FINDING_RATING_COPY, type RatingWithFeedbackProps, toRatingFeedback } from "./RatingWithFeedback"
@@ -30,14 +33,14 @@ type FindingInfoTextTone = "body" | "muted" | "error"
 // each app's heading, metadata line, divided sections, labelled section, text, link, wrapping row, the update buttons'
 // row, buttons, radio group, the rating, and the dialog that confirms a dismissal
 export type InspectionFindingInfoElements = {
-	// the host's icon and the title linked out to the finding's lines, with the metadata line to the right of the title,
-	// or under it on a narrow screen, and the chapter's pills after the commit if given
+	// the host's icon and the title linked out to the finding's lines, with the metadata line under the title, and the chapter's pills after the commit if given
 	Heading: ComponentType<{ title: string; href: string; host: string; pills?: ReactNode; children: ReactNode }>
 	// the host's icon and the source's name if a host is given, the host unless a file's name is given, then each text,
 	// dot-separated, then "at" and the commit if given, with its subject as a tooltip on the web
 	Metadata: ComponentType<{
 		host?: string
 		sourceName?: string
+		sourceHref?: string
 		texts: string[]
 		commit?: RepositoryCommit | null
 	}>
@@ -67,6 +70,7 @@ const FINDING_INFO_COPY = {
 	issue: "The issue",
 	fix: "The fix",
 	code: "The code",
+	dependency: "The dependency",
 	prompt: "The prompt",
 	note: "Note",
 	markFixed: "Mark fixed",
@@ -81,7 +85,11 @@ const FINDING_INFO_COPY = {
 } as const
 
 // The app places feedback and the update buttons at the end of the Fix Prompt.
-export type RenderFixPrompt = (finding: InspectionFinding, findingActions: ReactNode) => ReactNode
+export type RenderFixPrompt = (
+	finding: InspectionFinding,
+	findingActions: ReactNode,
+	packageChangeActionId?: string,
+) => ReactNode
 
 // the finding, whether an update of it is under way and the line of a failed one, what the reader may do, the chapter's
 // pills, the app's Fix Prompt, the update and the thumbs, and
@@ -101,25 +109,112 @@ export type InspectionFindingInfoProps = {
 	elements: InspectionFindingInfoElements
 }
 
-/**
- * One Inspection Finding's popup: its title linked to its lines, its host, status, and impact with the chapter's
- * pills, the issue, code, fix and optional Fix Prompt. Feedback and update buttons come last.
- */
-export function InspectionFindingInfo({
+// A historical package change can lack a saved finding. It has evidence but no ID for ratings or updates.
+type PackageEvidenceProps = {
+	packageChange: InspectionPackageChange
+	href: string
+	snapshot?: Pick<NonNullable<InspectionPackageChangePage["packageInspectionSnapshot"]>, "repository" | "commitSha">
+	elements: InspectionFindingInfoElements
+}
+
+/** One popup for every inspection kind, from both the Issues list and the chapter that narrates an issue. */
+export function InspectionFindingInfo(props: InspectionFindingInfoProps | PackageEvidenceProps) {
+	// All kinds use the same header, sections and controls. Only their evidence varies.
+	const { elements } = props
+	const { Heading, Metadata, Sections, Section, Text, Link } = elements
+	const saved = "finding" in props ? props : undefined
+	const { title, href, texts, issue, source, evidence } = toIssueDetails(props)
+	const finding = saved?.finding
+	return (
+		<>
+			<Heading title={title} href={href} host={toHostWithoutWww(href)} pills={saved?.chapterPill}>
+				<Metadata texts={texts} commit={finding && toInspectionFindingCommit(finding)} />
+			</Heading>
+			{saved?.errorLine && <Text tone="error" text={saved.errorLine} />}
+			<Sections>
+				{issue && (
+					<Section label={FINDING_INFO_COPY.issue}>
+						<Text tone="body" text={issue} />
+						{evidence}
+					</Section>
+				)}
+				<Section label={source.label}>
+					<Link label={source.name} href={source.href} />
+				</Section>
+				{finding && (
+					<Section label={FINDING_INFO_COPY.fix}>
+						<Text tone="body" text={finding.fix} />
+					</Section>
+				)}
+				{finding?.note && (
+					<Section label={FINDING_INFO_COPY.note}>
+						<Text tone="muted" text={finding.note} />
+					</Section>
+				)}
+				{saved && toIssueControls(saved)}
+			</Sections>
+		</>
+	)
+}
+
+// The type-specific details fill the same two sections in every issue popup.
+function toIssueDetails(props: InspectionFindingInfoProps | PackageEvidenceProps) {
+	if ("packageChange" in props) {
+		return toPackageDetails(props, ["Open", ...props.packageChange.packageChangeKinds])
+	}
+
+	// A saved issue links to the verified declaration or use at the inspected commit.
+	const { finding, elements } = props
+	const texts = toInspectionPopupMetadata(finding)
+	const href = finding.permalink
+	if (finding.packageChange) {
+		const snapshot = { repository: toPermalinkRepository(href) ?? undefined, commitSha: finding.lastSeenCommitSha }
+		return toPackageDetails({ packageChange: finding.packageChange, href, snapshot, elements }, texts)
+	}
+	return {
+		title: toInspectionFindingTitle(finding),
+		href,
+		texts,
+		issue: finding.title ? finding.mechanism : undefined,
+		source: { label: FINDING_INFO_COPY.code, name: toInspectionFindingCodeLabel(finding), href },
+		evidence: null,
+	}
+}
+
+function toPackageDetails({ packageChange, href, snapshot, elements }: PackageEvidenceProps, texts: string[]) {
+	return {
+		title: packageChange.packageChangeSummary,
+		href,
+		texts,
+		issue: packageChange.packageChangeReason,
+		source: {
+			label: FINDING_INFO_COPY.dependency,
+			name: packageChange.packageName,
+			href: packageChange.packageRepositoryUrl ?? packageChange.packageEvidenceUrl,
+		},
+		evidence: (
+			<InspectionPackageChangeInfo
+				packageChange={packageChange}
+				repository={snapshot?.repository}
+				commitSha={snapshot?.commitSha}
+				elements={elements}
+			/>
+		),
+	}
+}
+
+// Place feedback and updates below the optional Fix Prompt, even when it fails to load.
+function toIssueControls({
 	finding,
 	isUpdating,
-	errorLine,
 	canRate,
 	canReadFixPrompts,
 	canUpdateInspectionFindings,
-	chapterPill,
 	renderFixPrompt,
-
 	onUpdate,
 	onRate,
 	elements,
-}: InspectionFindingInfoProps) {
-	const { Heading, Metadata, Sections, Section, Text, Link } = elements
+}: InspectionFindingInfoProps): ReactNode {
 	// Keep each permission independent of the reader’s access to the Fix Prompt.
 	const actions = toInspectionFindingActions({ status: finding.status, canReadFixPrompts, canUpdateInspectionFindings })
 	const updateActions = actions.some((action) => action !== "fixPrompt") && (
@@ -141,53 +236,14 @@ export function InspectionFindingInfo({
 			{updateActions}
 		</>
 	)
-	const isFixPromptShown = actions.includes("fixPrompt") && Boolean(renderFixPrompt)
-	return (
-		<>
-			{/* the host's icon and the title, the way out to the lines on GitHub, beside the status, impact, and the commit
-			where the finding was last seen, then the chapter's pills */}
-			<Heading
-				title={toInspectionFindingTitle(finding)}
-				href={finding.permalink}
-				host={toHostWithoutWww(finding.permalink)}
-				pills={chapterPill}
-			>
-				<Metadata
-					texts={[...toInspectionFindingMetadataTexts(finding), INSPECTION_FINDING_IMPACT_NAMES[finding.impact]]}
-					commit={toInspectionFindingCommit(finding)}
-				/>
-			</Heading>
-			{errorLine && <Text tone="error" text={errorLine} />}
-
-			<Sections>
-				{/* the issue, which the title already reads until a model writes the title */}
-				{finding.title && (
-					<Section label={FINDING_INFO_COPY.issue}>
-						<Text tone="body" text={finding.mechanism} />
-					</Section>
-				)}
-
-				{/* the symbol linked to the lines the permalink opens, or the file and its lines for top-level code, then the fix */}
-				<Section label={FINDING_INFO_COPY.code}>
-					<Link label={toInspectionFindingCodeLabel(finding)} href={finding.permalink} />
-				</Section>
-				<Section label={FINDING_INFO_COPY.fix}>
-					<Text tone="body" text={finding.fix} />
-				</Section>
-				{finding.note && (
-					<Section label={FINDING_INFO_COPY.note}>
-						<Text tone="muted" text={finding.note} />
-					</Section>
-				)}
-
-				{/* Readers without a Fix Prompt still get their permitted actions. */}
-				{isFixPromptShown && renderFixPrompt && (
-					<Section label={FINDING_INFO_COPY.prompt}>{renderFixPrompt(finding, findingActions)}</Section>
-				)}
-				{!isFixPromptShown && findingActions}
-			</Sections>
-		</>
-	)
+	if (actions.includes("fixPrompt") && renderFixPrompt) {
+		return (
+			<elements.Section label={FINDING_INFO_COPY.prompt}>
+				{renderFixPrompt(finding, findingActions, finding.packageChange?.packageChangeActionId)}
+			</elements.Section>
+		)
+	}
+	return findingActions
 }
 
 // dismiss, mark fixed, and restore, as the page read allows: Reopen for a finding marked fixed and Restore for a

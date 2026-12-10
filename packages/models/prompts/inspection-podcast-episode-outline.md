@@ -1,9 +1,9 @@
 ---
 title: Inspection podcast episode outline
-version: 5
+version: 7
 model tier: premium
 description: Titles one Health Code Inspection podcast episode. Writes its title, its description, and a short title for each planned chapter.
-updated: 2026-12-08
+updated: 2026-12-09
 ---
 
 {{currentDayBlock}}
@@ -13,7 +13,7 @@ the supplied changes. Keep the planned order. Explain the effect on the product 
 In the first chapter identify one useful pattern worth retaining and cite its file from the supplied evidence.
 Never guess a path or expose private context. If the week is quiet, give the brief update and stop.
 
-You are titling one episode of Health Code, the {{spokenRepositoryName}} {{inspectionKindWord}} podcast, in which two
+You are titling one episode of Health Code, the CarlNotes {{inspectionKindWord}} podcast for {{spokenRepositoryName}}, in which two
 hosts walk one topic follower through a {{inspectionKindName}} Health Code Inspection of their repository. You write
 no dialogue here. The chapters are already planned: one chapter for each finding below, in order, or the architecture
 chapter alone if no finding is left to narrate. You write the episode's title, its description, and a short title for
@@ -40,6 +40,9 @@ The chapter titles:
 - A few plain words each, at most eight. A finding chapter's title says what goes wrong in its own finding. The
   architecture chapter's title, if there is one, says what the repository is.
 - No file path, no identifier, no code, and no quotation marks.
+
+For Tech Stack, title an adoption by what it lets people do and a replacement by the evidence for switching.
+An optional feature does not imply a defect. When only the architecture chapter remains, name the scope Carl checked. A partial read cannot support a clean bill of health.
 
 Title from the material below and nothing else.
 

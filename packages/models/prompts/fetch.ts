@@ -54,6 +54,7 @@ import podcastTitleLimitTemplate from "./podcast-episode-title-limit.md" with { 
 import prepareInspectionGuidanceTemplate from "./prepare-inspection-guidance.md" with { type: "text" }
 import prepareQualityGuidanceTemplate from "./prepare-quality-guidance.md" with { type: "text" }
 import proposeTopicMemoriesTemplate from "./propose-topic-memories.md" with { type: "text" }
+import packageFeatureAdoptionRanks from "./rank-upgrade-features.md" with { type: "text" }
 import readInspectionSubjectTemplate from "./read-inspection-subject.md" with { type: "text" }
 import readQualitySubjectTemplate from "./read-quality-subject.md" with { type: "text" }
 import reconcileTopicMemoryClaimsTemplate from "./reconcile-topic-memory-claims.md" with { type: "text" }
@@ -161,6 +162,7 @@ export const FALLBACK_PROMPT_TEMPLATES = {
 	"inspection-field-notes-background": inspectionFieldNotesBackgroundTemplate,
 	"inspection-finding-titles": inspectionFindingTitlesTemplate,
 	"inspection-finding-ranks": inspectionFindingRanksTemplate,
+	"rank-upgrade-features": packageFeatureAdoptionRanks,
 	"inspection-podcast-episode-hosts": inspectionPodcastEpisodeHostsTemplate,
 	"inspection-podcast-episode-outline": inspectionPodcastEpisodeOutlineTemplate,
 	"inspection-podcast-episode-segment": inspectionPodcastEpisodeSegmentTemplate,

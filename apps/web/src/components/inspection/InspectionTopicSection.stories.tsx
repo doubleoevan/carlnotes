@@ -7,6 +7,7 @@ import { FIX_PROMPT_STORY_REQUESTS } from "@carlnotes/core/lib/fixPromptDialogSt
 import {
 	INSPECTION_REPORT_CARD_STORY_READS,
 	INSPECTION_REPORT_CARD_STORY_TOPIC,
+	TECH_STACK_STORY_REPORT_CARD,
 } from "@carlnotes/core/lib/inspectionReportCardStories"
 import {
 	INSPECTION_STORY_FAILED_REPOSITORY,
@@ -14,7 +15,8 @@ import {
 	INSPECTION_STORY_REPOSITORY,
 	INSPECTION_STORY_RUNNING_REPOSITORY,
 	toStoryFindingsState,
-	useQualitySortStory,
+	useInspectionIssueFiltersStory,
+	useTechStackStoryState,
 } from "@carlnotes/core/lib/inspectionTopicPageStories"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
 import { expect, screen, userEvent, waitFor, within } from "storybook/test"
@@ -43,20 +45,84 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
+// All three kinds share one popup. Keep its order, feedback and model section covered by the same assertion.
+async function checkIssuePopup(
+	canvasElement: HTMLElement,
+	title: string,
+	issueType: string,
+	evidence = "The code",
+): Promise<void> {
+	const canvas = within(canvasElement)
+	await userEvent.click(canvas.getByRole("button", { name: title }))
+	const agent = await findVisibleByText("The agent")
+	const popup = agent.closest<HTMLElement>('[role="dialog"]')
+	if (!popup) {
+		throw new Error("The agent must appear in the issue popup")
+	}
+	// A closing filter or report can still be present while the issue opens.
+	const dialog = within(popup)
+	await expect(popup).toHaveTextContent(`· ${issueType}`)
+	await expect(dialog.getByText("Reasoning effort")).toBeVisible()
+	await expect(agent.closest(".border-dotted")).toBeNull()
+	if (evidence === "The dependency") {
+		// Versions and evidence stay in the issue. The dependency holds only the package link.
+		const issue = dialog.getByText("The issue").parentElement?.nextElementSibling
+		await expect(issue).toHaveTextContent("Latest at inspection 1.2.0")
+		await expect(issue).toContainElement(dialog.getByRole("link", { name: "Evidence" }))
+		await expect(dialog.getByText(evidence).parentElement?.nextElementSibling).toHaveTextContent(/^page-kit$/)
+	}
+
+	// The agent recommendation follows the prompt. Rating and status controls stay at the bottom.
+	const sections = ["The issue", evidence, "The fix", "The prompt", "The agent"].map((label) => dialog.getByText(label))
+	sections.push(
+		dialog.getByPlaceholderText("Tell Carl why this was good or bad…"),
+		dialog.getByRole("button", { name: "Mark fixed" }),
+	)
+	for (const [index, section] of sections.entries()) {
+		const next = sections[index + 1]
+		if (next) {
+			await expect(section.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+		}
+	}
+	await userEvent.keyboard("{Escape}")
+}
+
+// Exercise status and issue type together without a live repository.
+export const PerformanceFilter: Story = {
+	play: async ({ canvasElement }) => {
+		// Narrow the list by issue type, then restore every type without changing the status filter.
+		const canvas = within(canvasElement)
+		await userEvent.click(canvas.getByRole("button", { name: "Filter: All" }))
+		const group = within(await findVisibleByRole("group", { name: "Issue type" }))
+		await userEvent.click(group.getByText("Hot-path I/O"))
+		await expect(group.getByRole("button", { name: "Database queries" })).toHaveAttribute("aria-pressed", "true")
+		await expect(group.getByRole("button", { name: "Memory and allocation" })).toHaveAttribute("aria-pressed", "true")
+		await expect(canvas.queryByText(/The PDF renders/)).toBeNull()
+		await userEvent.click(group.getByText("Hot-path I/O"))
+		await userEvent.keyboard("{Escape}")
+		await checkIssuePopup(canvasElement, "Cart totals read each product in its own query", "Database queries")
+	},
+	render: function PerformanceFilterExample(args) {
+		const findingsState = useInspectionIssueFiltersStory("performance")
+		return <InspectionTopicSectionExample {...args} inspectionKind="performance" findingsState={findingsState} />
+	},
+}
+
 // the Quality list reuses the same filter menu and issue rows
 export const QualitySort: Story = {
 	render: function QualitySortExample(args) {
-		const findingsState = useQualitySortStory()
+		const findingsState = useInspectionIssueFiltersStory("quality")
 		return <InspectionTopicSectionExample {...args} inspectionKind="quality" findingsState={findingsState} />
 	},
 	play: async ({ canvasElement }) => {
 		// switch to the newer issue and confirm that the selection is announced
 		const canvas = within(canvasElement)
-		await userEvent.click(canvas.getByRole("button", { name: "Sort: Severe" }))
-		await userEvent.click(await findVisibleByRole("button", { name: "Recent" }))
-		await expect(canvas.getByRole("button", { name: "Sort: Recent" })).toBeVisible()
-		await userEvent.click(await findVisibleByRole("button", { name: "Severe" }))
+		await userEvent.click(canvas.getByRole("button", { name: "Sort: Impact" }))
+		await userEvent.click(await findVisibleByRole("button", { name: "Newest" }))
+		await expect(canvas.getByRole("button", { name: "Sort: Newest" })).toBeVisible()
+		await userEvent.click(await findVisibleByRole("button", { name: "Impact" }))
 		await userEvent.keyboard("{Escape}")
+		await checkIssuePopup(canvasElement, "Two checkout paths calculate different totals", "Duplication")
 	},
 }
 
@@ -141,7 +207,7 @@ function InspectionTopicSectionExample({
 	canUpdateInspectionFindings,
 	canEdit,
 }: {
-	inspectionKind?: "performance" | "quality"
+	inspectionKind?: "performance" | "quality" | "upgrades"
 	inspectionRepository: InspectionRepositoryLineData
 	findingsState: InspectionFindingsState
 	canRate: boolean
@@ -175,16 +241,58 @@ function InspectionTopicSectionExample({
 					/>
 				)}
 				reportButton={
-					inspectionKind === "performance" && (
+					inspectionKind === "upgrades" ? (
 						<InspectionReportButton
-							topic={INSPECTION_REPORT_CARD_STORY_TOPIC}
-							{...INSPECTION_REPORT_CARD_STORY_READS[canReadFixPrompts ? "member" : "visitor"]}
+							topic={{ id: "shop", name: "Shop Tech Stack", inspectionKind }}
+							reportCard={TECH_STACK_STORY_REPORT_CARD}
+							canFixAll={canReadFixPrompts}
 							onOpenSubject={findingsState.showSubject}
+							isPackageCoverageIncomplete={findingsState.isPackageCoverageIncomplete}
 						/>
+					) : (
+						inspectionKind === "performance" && (
+							<InspectionReportButton
+								topic={INSPECTION_REPORT_CARD_STORY_TOPIC}
+								{...INSPECTION_REPORT_CARD_STORY_READS[canReadFixPrompts ? "member" : "visitor"]}
+								onOpenSubject={findingsState.showSubject}
+							/>
+						)
 					)
 				}
 				elements={INSPECTION_FINDINGS_LIST_ELEMENTS}
 			/>
 		</div>
 	)
+}
+
+// The same Issues card opens Report even when this read only collected package evidence.
+export const TechStack: Story = {
+	play: async ({ canvasElement, args }) => {
+		// Package changes open in Issues. Report holds the scores.
+		const canvas = within(canvasElement)
+		await expect(canvas.queryByPlaceholderText("Search packages")).toBeNull()
+		await userEvent.click(canvas.getByRole("button", { name: "Report" }))
+		const dialog = within(await findVisibleByRole("dialog", { name: "Tech Stack inspection report" }))
+		await expect(dialog.queryByPlaceholderText("Search packages")).toBeNull()
+		await userEvent.keyboard("{Escape}")
+		if (args.canReadFixPrompts && !args.findingsState.inspectionPackageChanges) {
+			await checkIssuePopup(canvasElement, "page-kit 1.0.0 is deprecated.", "Deprecations", "The dependency")
+		}
+	},
+	render: function TechStackExample(args) {
+		const state = useTechStackStoryState(args.findingsState)
+		return <InspectionTopicSectionExample {...args} inspectionKind="upgrades" findingsState={state} />
+	},
+}
+export const TechStackVisitor: Story = {
+	...TechStack,
+	args: { canReadFixPrompts: false },
+}
+export const TechStackPartial: Story = {
+	...TechStack,
+	args: { findingsState: { ...toStoryFindingsState(), isPackageCoverageIncomplete: true } },
+}
+export const TechStackEmpty: Story = {
+	...TechStack,
+	args: { findingsState: { ...toStoryFindingsState(), inspectionPackageChanges: [] } },
 }

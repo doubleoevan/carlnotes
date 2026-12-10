@@ -24,7 +24,7 @@ import { and, eq, inArray } from "drizzle-orm"
 import { withAvatarVersion } from "../avatars"
 import { loadLatestPodcastEpisodeSummaries } from "../podcast/latestPodcastEpisodes"
 import { toPlayToken } from "../podcast/playTokens"
-import { podcastEpisodeColumns } from "../podcast/podcastEpisodeRows"
+import { podcastEpisodeColumns, podcastEpisodeTopicColumns } from "../podcast/podcastEpisodeRows"
 import { loadPodcastEpisodes } from "../podcast/podcastEpisodeShapes"
 import { attachReactionSummaries } from "../social/findingReactions"
 import { loadTopicAccessAndFindings } from "../topic/accessibleFindings"
@@ -296,7 +296,7 @@ export async function loadMcpViewPodcastEpisodes(
 	const podcastEpisodeRows = await db
 		.select({
 			...podcastEpisodeColumns,
-			topic: { id: topics.id, name: topics.name, visibility: topics.visibility, imageHash: topics.imageHash },
+			topic: podcastEpisodeTopicColumns,
 		})
 		.from(podcastEpisodes)
 		.innerJoin(topics, eq(podcastEpisodes.topicId, topics.id))

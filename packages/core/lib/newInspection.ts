@@ -3,16 +3,9 @@
 // inspection is estimated at, the module picker's running total against the size limit, and the visibility and
 // schedule a new inspection Topic starts with
 
+import { type DayOfWeek, isInspectionEnabled, type Visibility, type WeekOfMonth } from "@carlnotes/contracts/enums"
 import {
-	type DayOfWeek,
-	isAdminRole,
-	isInspectionEnabled,
-	plans,
-	type Visibility,
-	type WeekOfMonth,
-} from "@carlnotes/contracts/enums"
-import {
-	DAILY_INSPECTION_PAUSE,
+	INSPECTABLE_FILE_SIZE_LIMIT_BYTES,
 	INSPECTION_KIND_NAMES,
 	INSPECTION_SIZE_LIMIT_BYTES,
 	INSPECTION_START_UNAVAILABLE,
@@ -21,24 +14,25 @@ import {
 	type InspectionPreviewPayload,
 	type InspectionPreviewResponse,
 	MIN_INSPECTION_ESTIMATE_CENTS,
-	MONTHLY_INSPECTION_PAUSE,
 	type RepositoryModule,
 	ROOT_MODULE_PATH,
 	toInspectionSizeText,
+	toInspectionVisibility,
 	toMegabyteText,
 } from "@carlnotes/contracts/inspections"
-import { canOwnInspectionTopics, type Plan } from "@carlnotes/contracts/plans"
-import { toInspectionTopicLabel } from "./inspectionTopicPage"
+import { toInspectionTopicName } from "@carlnotes/contracts/topics"
 import { toCentsLabel } from "./labels"
 
 // the dialog's words
 export const NEW_INSPECTION_COPY = {
+	privateVisibility: "Private repos can’t have public inspections.",
+	publicVisibility: "Only public repos can have public inspections.",
 	title: "Health Code Inspection",
-	kindLineStart: "Carl audits the",
-	kindLineEnd: "for your GitHub repository.",
+	kindLineStart: "Carl checks the",
+	kindLineEnd: "for your GitHub repository",
 	kindLabel: "Inspection kind",
 	choiceLabel: "Inspection",
-	enterpriseLine: "Paid inspections require an Enterprise plan.",
+	enterpriseLine: "Upgrade to Enterprise to start an inspection.",
 	urlLabel: "Enter a GitHub repository",
 	urlPlaceholder: "https://github.com/owner/name",
 	urlFillText: "https://github.com/",
@@ -65,21 +59,21 @@ export const INSPECTION_KIND_OPTIONS = [
 	{ value: "performance", label: INSPECTION_KIND_NAMES.performance, isDisabled: false },
 	{ value: "quality", label: INSPECTION_KIND_NAMES.quality, isDisabled: !isInspectionEnabled("quality") },
 	{ value: "security", label: "Security (soon)", isDisabled: true },
-	{ value: "upgrades", label: "Tech Stack (soon)", isDisabled: true },
+	{ value: "upgrades", label: INSPECTION_KIND_NAMES.upgrades, isDisabled: !isInspectionEnabled("upgrades") },
 ]
 
 // what each refusal of a preview or a create says, in place in the dialog
 const REFUSAL_LINES: Record<Exclude<InspectionCreateRefusalResponse["refusal"], "short">, string> = {
 	notGitHubRepositoryUrl: "That isn't a GitHub repository url. Paste one like https://github.com/owner/name.",
 	notFound: "Carl couldn't find that repository on GitHub.",
-	notPublic:
-		"For a free inspection, paste a public GitHub URL. To use a connected repository, choose a paid inspection.",
+	notPublic: "Enter a public GitHub repository URL or connect GitHub to choose a private repository.",
 	archived: "That repository is archived, so there's nothing new to inspect.",
 	planWithoutInspections: NEW_INSPECTION_COPY.enterpriseLine,
 	overRepositoryLimit: "You already inspect as many repositories as your plan allows.",
 	duplicate: "You already have this kind of inspection for this repository.",
 	overTopicLimit: "You're at your topic limit. Delete a topic to make room.",
 	overSizeLimit: `Pick workspaces that fit within ${toMegabyteText(INSPECTION_SIZE_LIMIT_BYTES)}.`,
+	unsupportedStack: `Choose a JavaScript or TypeScript workspace with a package.json no larger than ${INSPECTABLE_FILE_SIZE_LIMIT_BYTES / 1000} KB.`,
 	unknownModulePath: "A picked workspace is no longer in the repository. Get a new cost estimate.",
 	overTreeLimit: "This repository is over 1 GB, too large to inspect.",
 	budgetSpent: "This month's budget is spent. Inspections come back on the 1st.",
@@ -93,10 +87,10 @@ const REFUSAL_LINES: Record<Exclude<InspectionCreateRefusalResponse["refusal"], 
 export function toInspectionRefusalLine({
 	refusal,
 	shortCents,
-	pauseReason,
-}: Pick<InspectionCreateRefusalResponse, "refusal" | "shortCents" | "pauseReason">): string {
-	if (refusal === "paused" && pauseReason) {
-		return pauseReason === "daily" ? DAILY_INSPECTION_PAUSE : MONTHLY_INSPECTION_PAUSE
+	unsupportedWorkspaces,
+}: Pick<InspectionCreateRefusalResponse, "refusal" | "shortCents" | "unsupportedWorkspaces">): string {
+	if (refusal === "unsupportedStack" && unsupportedWorkspaces?.length) {
+		return `Leave out ${unsupportedWorkspaces.map(toModuleLabel).join(", ")}. ${REFUSAL_LINES.unsupportedStack}`
 	}
 	if (refusal === "short") {
 		const shortLabel = shortCents ? ` by ${toCentsLabel(shortCents)}` : ""
@@ -173,7 +167,6 @@ export function toModulePickTotal({
 // dialog in any of them
 export type NewInspectionState = {
 	inspectionKind?: InspectionPreviewPayload["inspectionKind"]
-	usesFreePublicInspectionAllowance?: boolean
 	githubGrantId?: string
 	isPrivateRepository?: boolean
 	repositoryUrl: string
@@ -206,14 +199,14 @@ export type NewInspectionSettings = {
 	scheduledWeekOfMonth: WeekOfMonth
 }
 
-// a private Topic with the default title, the Health Code tag, and no invites, inspected on the first Monday of each
+// An invite-only Topic with the default title, the Health Code tag, and no invites, inspected on the first Monday of each
 // month at 9:00 UTC
 export const DEFAULT_NEW_INSPECTION_SETTINGS: NewInspectionSettings = {
 	name: null,
-	tags: [toInspectionTopicLabel()],
+	tags: ["Health Code"],
 	emailInvites: [],
 	usernameInvites: [],
-	visibility: "private",
+	visibility: toInspectionVisibility(),
 	scheduledTime: "09:00",
 	scheduledDayOfWeek: "monday",
 	scheduledWeekOfMonth: "first",
@@ -235,13 +228,32 @@ export function withInspectionPreviewResult(
 	result: InspectionPreviewResponse | InspectionCreateRefusalResponse,
 ): NewInspectionState {
 	if ("refusal" in result) {
-		return { ...state, inspectionPreview: null, refusal: result }
+		// A rejected refresh keeps the form open but can never authorize a start.
+		return { ...state, refusal: result }
 	}
 	return {
 		...state,
 		...(result.isPrivateRepository ? { isPrivateRepository: true } : {}),
 		inspectionPreview: result,
 		refusal: null,
+	}
+}
+
+/**
+ * Keep the repository and selection while the new type’s estimate is being checked.
+ */
+export function withInspectionKind(
+	state: NewInspectionState,
+	inspectionKind: InspectionPreviewPayload["inspectionKind"],
+): NewInspectionState {
+	const { inspectionPreview } = state
+	return {
+		...state,
+		inspectionKind,
+		inspectionPreview: inspectionPreview && {
+			...inspectionPreview,
+			topicName: toInspectionTopicName(inspectionPreview, inspectionKind),
+		},
 	}
 }
 
@@ -256,7 +268,7 @@ export function withToggledModule(state: NewInspectionState, path: string): NewI
  * Returns the modules the picker lists: the preview's, or the ones a refusal for the size limit came with.
  */
 export function toPickerModules({ inspectionPreview, refusal }: NewInspectionState): RepositoryModule[] {
-	return inspectionPreview?.modules ?? refusal?.modules ?? []
+	return refusal?.modules ?? inspectionPreview?.modules ?? []
 }
 
 /**
@@ -264,7 +276,7 @@ export function toPickerModules({ inspectionPreview, refusal }: NewInspectionSta
  * picked modules' sum, or the whole repository's measured size if none is picked.
  */
 export function toPickerTotal(state: NewInspectionState): NonNullable<ReturnType<typeof toModulePickTotal>> {
-	const wholeRepositoryBytes = state.inspectionPreview?.inspectableBytes ?? state.refusal?.inspectableBytes ?? 0
+	const wholeRepositoryBytes = state.refusal?.inspectableBytes ?? state.inspectionPreview?.inspectableBytes ?? 0
 	const pickTotal = toModulePickTotal({
 		modules: toPickerModules(state),
 		modulePaths: state.modulePaths,
@@ -284,24 +296,12 @@ export function canCreateInspection(
 	state: NewInspectionState,
 	settings: NewInspectionSettings = DEFAULT_NEW_INSPECTION_SETTINGS,
 ): boolean {
-	// A conversion retains the saved title even when an earlier draft was cleared.
 	return (
 		state.inspectionPreview !== null &&
 		state.refusal === null &&
 		!toPickerTotal(state).isOverLimit &&
-		(!!state.inspectionPreview.conversionTopicId || !!toNewInspectionTopicName(state, settings).trim())
+		!!toNewInspectionTopicName(state, settings).trim()
 	)
-}
-
-/** Signed-in readers can open the dialog for a free Quality Topic when the allowance is available. */
-export function canSessionCreateInspection(user: { role?: string | null; plan?: string | null } | undefined): boolean {
-	return !!user && (isInspectionEnabled("quality") || canCreatePaidInspection(user))
-}
-
-/** The free public repository allowance covers URL-based reads. */
-export function canCreatePaidInspection(user: { role?: string | null; plan?: string | null } | undefined): boolean {
-	const plan = plans.find((knownPlan) => knownPlan === user?.plan) ?? ("free" satisfies Plan)
-	return canOwnInspectionTopics({ isAdmin: isAdminRole(user?.role), plan })
 }
 
 /**
@@ -325,18 +325,8 @@ export function toInspectionCreatePayload({
 	settings: NewInspectionSettings
 	initialTeam: { teamId: string } | undefined
 }): InspectionCreatePayload {
-	// A conversion keeps the Topic’s chosen day and time. The plan sets its frequency.
-	const preview = state.inspectionPreview
-	if (preview?.conversionTopicId) {
-		return {
-			...toInspectionPreviewPayload(state),
-			conversionTopicId: preview.conversionTopicId,
-			expectedCommitSha: preview.commitSha,
-			expectedEstimateCents: preview.estimateCents,
-		}
-	}
 	const { name, tags, scheduledTime, scheduledDayOfWeek, scheduledWeekOfMonth } = settings
-	const visibility = state.isPrivateRepository ? "private" : settings.visibility
+	const visibility = toInspectionVisibility(settings.visibility, state.isPrivateRepository)
 	const teamId = visibility === "private" ? initialTeam?.teamId : undefined
 	return {
 		...toInspectionPreviewPayload(state),
@@ -353,11 +343,10 @@ export function toInspectionCreatePayload({
 }
 
 /**
- * Preserve the selected kind, funding and workspaces for both preview and confirmation.
+ * Preserve the selected kind and workspaces for both preview and confirmation.
  */
 export function toInspectionPreviewPayload({
 	inspectionKind = "performance",
-	usesFreePublicInspectionAllowance,
 	githubGrantId,
 	repositoryUrl,
 	modulePaths,
@@ -366,9 +355,6 @@ export function toInspectionPreviewPayload({
 		repositoryUrl: repositoryUrl.trim(),
 		...(githubGrantId ? { githubGrantId } : {}),
 		inspectionKind,
-		...(inspectionKind === "quality"
-			? { usesFreePublicInspectionAllowance: !githubGrantId && (usesFreePublicInspectionAllowance ?? true) }
-			: {}),
 		...(modulePaths.length ? { modulePaths } : {}),
 	}
 }

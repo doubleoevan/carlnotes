@@ -69,7 +69,7 @@ export function InspectionRepositoryActions({
 			{actionLine && <Line tone={actionLine.tone} text={actionLine.text} />}
 
 			{/* Check again for an editor of a paused repository */}
-			{topic.canEdit && pauseReason && (
+			{topic.canEdit && pauseReason && pauseReason !== "unknown" && (
 				<Inline>
 					<Button
 						variant="outline"

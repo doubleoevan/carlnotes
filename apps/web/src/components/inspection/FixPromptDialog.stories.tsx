@@ -66,15 +66,15 @@ export const Ready: Story = {
 	play: async ({ canvasElement }) => {
 		// the model table under its heading, a row per model line with the note after its model
 		const dialog = await toOpenDialog(canvasElement)
-		await expect(dialog.getByText("Recommended model and reasoning effort")).toBeVisible()
+		await expect(dialog.getByText("The agent")).toBeVisible()
 		await expect(dialog.getAllByRole("row")).toHaveLength(4)
 		await expect(dialog.getByRole("cell", { name: "Opus 5.5 (without Fable access)" })).toBeVisible()
 
 		// the GitHub issue format, chosen in the select at the top left, reads as rendered markdown, and Copy puts that
 		// format's markdown alone on the clipboard
 		await userEvent.click(dialog.getByRole("combobox", { name: "Format" }))
-		await userEvent.click(await dialog.findByRole("option", { name: "GitHub issue" }))
-		await expect(await dialog.findByRole("combobox", { name: "Format" })).toHaveTextContent("GitHub issue")
+		await userEvent.click(await dialog.findByRole("option", { name: "GitHub issue text" }))
+		await expect(await dialog.findByRole("combobox", { name: "Format" })).toHaveTextContent("GitHub issue text")
 		const fixPromptText = within(dialog.getByLabelText("Fix prompt text"))
 		await expect(fixPromptText.getByRole("heading", { name: "What goes wrong" })).toBeVisible()
 		await userEvent.click(dialog.getByRole("button", { name: "Copy" }))
@@ -91,7 +91,7 @@ export const ReadyWithoutModelLines: Story = {
 	play: async ({ canvasElement }) => {
 		const dialog = await toOpenDialog(canvasElement)
 		await expect(dialog.queryByRole("tablist")).toBeNull()
-		await expect(dialog.queryByText("Recommended model and reasoning effort")).toBeNull()
+		await expect(dialog.queryByText("The agent")).toBeNull()
 	},
 }
 

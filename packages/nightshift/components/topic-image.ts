@@ -33,6 +33,9 @@ export const topicImageBoxVariants = cva("shrink-0 overflow-hidden bg-muted", {
  */
 export const topicImageClasses = {
 	image: "size-full object-cover",
+	inspectionBadge: "bg-card border-transparent absolute right-2 top-2 flex-row gap-1",
+	inspectionTopicVideoBadge: "bg-card border-transparent flex-row gap-1",
+	inspectionIconBadge: "bg-card border-transparent absolute right-1.5 top-1.5 px-1.5 py-1",
 	frame: "shrink-0 border border-separator shadow-raised",
 	placeholder: "absolute inset-0 items-center justify-center opacity-60",
 	placeholderMug: "text-muted-foreground",

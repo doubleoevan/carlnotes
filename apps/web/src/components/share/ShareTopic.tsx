@@ -16,7 +16,7 @@ export type ShareTopicProps = {
 		name: string
 		visibility: Visibility
 		isTopicOwner?: boolean
-		inspectionRepository?: { isVisibilityLocked?: boolean } | null
+		inspectionRepository?: { isVisibilityLocked?: boolean; isPrivateRepository?: boolean } | null
 	}
 	// the topic's Topic Post that is shared in the topic's place: its page, its card, and an invite that opens it
 	topicPost?: SharedTopicPost

@@ -73,6 +73,8 @@ export function Topic({ topic, index, className, hasCompactTopGap }: TopicProps)
 			>
 				{/* the image opens the topic's page as the title does, and its link is no taller than the image */}
 				<TopicImageLink
+					isInspectionIconOnly
+					inspectionKind={topic.inspectionKind}
 					image={topic.image}
 					size="page"
 					name={topic.name}

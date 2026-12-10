@@ -8,6 +8,8 @@ export type InspectionFindingCandidate<Kind extends InspectionKind = InspectionK
 	path: string
 	line: number
 } & {
+	// Tech Stack checks installed packages separately from code structure.
+	upgrades: never
 	performance: { checkName: "loopQuery" | "blockingRequest" | "unboundedRead"; entry: string }
 	quality: {
 		checkName:

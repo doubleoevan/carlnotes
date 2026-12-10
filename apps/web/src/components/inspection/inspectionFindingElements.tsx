@@ -75,11 +75,10 @@ export function InspectionFindingPopoverContent({ heading, children }: { heading
  * dialog that confirms a dismissal.
  */
 export const INSPECTION_FINDING_INFO_ELEMENTS: InspectionFindingInfoElements = {
-	// the metadata line right after the title, or under it at the left if the row runs out, with the pills after the
-	// commit
+	// Keep status, issue type, commit and playback together below the title.
 	Heading: ({ title, href, host, pills, children }) => (
 		<div className="mb-3">
-			<div className="flex flex-wrap items-start gap-x-3">
+			<div className="flex flex-col items-start gap-1">
 				<div className="flex min-w-0 items-start gap-1.5">
 					<span className="mt-px">
 						<RepositoryHostIcon host={host} />
@@ -102,10 +101,23 @@ export const INSPECTION_FINDING_INFO_ELEMENTS: InspectionFindingInfoElements = {
 	),
 	// the host's icon and the source's name if a host is given, and "at" and the commit under its subject's tooltip,
 	// which wrap together after the last text
-	Metadata: ({ host, sourceName = host, texts, commit }) => (
+	Metadata: ({ host, sourceName = host, sourceHref, texts, commit }) => (
 		<>
 			{host && <RepositoryHostIcon host={host} />}
-			<DotSeparatedTexts texts={sourceName ? [sourceName, ...texts] : texts} />
+			{sourceHref && sourceName && (
+				<>
+					<AnchorLink
+						href={sourceHref}
+						isUserContent
+						onClick={(event) => event.stopPropagation()}
+						className="hover:underline"
+					>
+						{sourceName}
+					</AnchorLink>
+					{texts.length > 0 && <span aria-hidden="true">·</span>}
+				</>
+			)}
+			<DotSeparatedTexts texts={sourceName && !sourceHref ? [sourceName, ...texts] : texts} />
 			{commit && (
 				<span className="-ml-0.5 whitespace-nowrap">
 					{"at "}

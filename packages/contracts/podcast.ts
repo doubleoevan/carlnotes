@@ -1,16 +1,17 @@
 // the podcast contracts: an episode, its chapters, summary, transcript, and script, and a topic's podcast
 import { z } from "zod"
 import { ratings, visibilities } from "./enums"
-import { inspectionFindingStatuses } from "./inspections"
+import { inspectionFindingStatuses, inspectionKindDisplay } from "./inspections"
 import type { PodcastEpisodeChapterScript, PodcastEpisodeTurn } from "./payloads"
 import { displayEnum } from "./tolerantReads"
 import { topicImageUrls } from "./topicImages"
 
 // the two music boundaries on the episode clock, each null when that theme was absent
-export type PodcastEpisodeMusicBounds = {
-	openingMusicEndSeconds: number | null
-	closingMusicStartSeconds: number | null
-}
+const podcastEpisodeMusicBounds = z.object({
+	openingMusicEndSeconds: z.number().nullable(),
+	closingMusicStartSeconds: z.number().nullable(),
+})
+export type PodcastEpisodeMusicBounds = z.infer<typeof podcastEpisodeMusicBounds>
 
 // one chapter of a podcast episode, in the shape that the player shows
 const podcastEpisodeChapter = z.object({
@@ -47,6 +48,7 @@ export type TopicVideo = z.infer<typeof topicVideo>
 // a published podcast episode as a table row, its play button, and its tooltip show it: its page, title, and
 // description, its season, number, length, and publish time, and how many chapters it has
 export const podcastEpisodeSummary = z.object({
+	inspectionKind: inspectionKindDisplay.nullable().optional(),
 	// Released builds may omit the counted playback paths.
 	audioUrl: z.string().nullable().optional(),
 	video: topicVideo.nullable().optional(),
@@ -138,6 +140,7 @@ export const podcastEpisode = podcastEpisodeSummary.extend({
 	video: topicVideo.nullable().optional(),
 	// whether the podcast episode's film is rendering. an older api leaves it out
 	isVideoRendering: z.boolean().optional(),
+	musicBounds: podcastEpisodeMusicBounds.optional(),
 	chapters: z.array(podcastEpisodeChapter),
 	// where the user stopped listening and whether the user finished. zero and false for a visitor
 	progressSeconds: z.number(),

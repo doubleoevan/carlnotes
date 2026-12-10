@@ -74,12 +74,7 @@ export async function loadScheduledInspectionCentsLeft(userId: string, now: Date
 		.innerJoin(users, eq(users.id, inspectionRepositories.ownerId))
 		.leftJoin(billingSubscriptions, eq(billingSubscriptions.userId, inspectionRepositories.ownerId))
 		.innerJoin(topics, eq(topics.id, inspectionRepositories.topicId))
-		.where(
-			and(
-				eq(inspectionRepositories.ownerId, userId),
-				eq(inspectionRepositories.usesFreePublicInspectionAllowance, false),
-			),
-		)
+		.where(eq(inspectionRepositories.ownerId, userId))
 
 	// A downgrade can leave more repositories than the owner can run. Count every repository once,
 	// including paused ones, and set aside funds only for the same active choices the sweep admits.

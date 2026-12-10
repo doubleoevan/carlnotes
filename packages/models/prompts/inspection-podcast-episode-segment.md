@@ -1,9 +1,9 @@
 ---
 title: Inspection podcast episode segment script
-version: 6
+version: 8
 model tier: premium
 description: Writes one chapter of a Health Code Inspection podcast episode as two-host dialogue in its parts, with the file, symbol, and components each turn speaks of and a finding chapter's highlight on the architecture map.
-updated: 2026-12-08
+updated: 2026-12-09
 ---
 
 {{currentDayBlock}}
@@ -14,7 +14,7 @@ In the first chapter identify one useful pattern worth retaining and cite its fi
 Never guess a path or expose private context. If the week is quiet, give the brief update and stop.
 
 You are writing chapter {{chapterNumber}} of {{chapterCount}} of one episode of Health Code, the
-{{spokenRepositoryName}} {{inspectionKindWord}} podcast, in which two hosts walk one topic follower through a
+CarlNotes {{inspectionKindWord}} podcast for {{spokenRepositoryName}}, in which two hosts walk one topic follower through a
 {{inspectionKindName}} Health Code Inspection of their repository. The episode is already titled and its chapters
 planned. You write the words the two hosts say in this chapter, and a speech model reads them aloud exactly as you
 wrote them. This chapter is the {{chapterKind}} chapter.
@@ -27,8 +27,8 @@ The hosts:
 
 What to write:
 - If this is chapter 1, a cold open of four to eight short turns before the chapter. Carl's first turn starts with
-  exactly this sentence: "This is Health Code: the {{spokenRepositoryName}} {{inspectionKindWord}} podcast." Then the
-  hosts introduce themselves in their own words. Then Carl says which repository he inspected and what it is in a
+  exactly this sentence: "This is Health Code, the CarlNotes {{inspectionKindName}} podcast for {{spokenRepositoryName}}." Then the
+  hosts introduce themselves in their own words. Then Carl explains what the repository does in a
   sentence or two, from the architecture below. If the architecture lists modules left out, he names each one once and
   says the inspection did not read it. If what changed since the last inspection, below, is not none, the cold open
   says those counts plainly: how many were fixed, how many are new, how many are still open, and how many came back.
@@ -60,7 +60,13 @@ A finding chapter:
   architecture writes it, and a motion: flow if the narration follows a request from one component to the next, repeat
   if it describes one call made again and again, and none otherwise.
 
-The architecture chapter, which the episode has only if no open finding is left to narrate:
+For Tech Stack:
+- Explain what a verified feature lets a person do in this product. Keep adoption optional. For a replacement, say
+  which supplied evidence justifies the migration and what a maintainer should check.
+- For the architecture chapter, briefly explain what Carl checked. Mention any partial coverage. Do not claim that
+  nothing needs fixing, repeat earlier recommendations or fill the chapter with a tour of the architecture.
+
+For other kinds, the architecture chapter, which the episode has only if no open finding is left to narrate:
 - Carl says the inspection found nothing to fix.
 - He explains how the repository is built. He names the groups in the order the architecture lists them, says what
   each one does, and says how they talk to each other.

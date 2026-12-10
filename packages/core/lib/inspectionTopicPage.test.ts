@@ -14,6 +14,7 @@ import {
 	toInspectionFindingLocation,
 	toInspectionFindingStatusFiltersLabel,
 	toInspectionIssueHeading,
+	toInspectionPopupMetadata,
 	toInspectionReadLabel,
 	toPodcastEpisodeKindLabel,
 	toRepositoryLineParts,
@@ -207,4 +208,21 @@ describe("inspection topic page", () => {
 			"2 new · 1 fixed · 5 still open",
 		)
 	})
+})
+
+test("the popup places the issue type after impact for older and current inspection reads", () => {
+	// The saved subject can be more specific than a finding type’s default.
+	const issue = {
+		status: "open",
+		isNew: true,
+		isNotInspected: false,
+		impact: "medium",
+		findingType: "nPlusOneQuery",
+	} as const
+	expect(toInspectionPopupMetadata(issue)).toEqual(["Open", "New", "Medium", "Database queries"])
+	expect(toInspectionPopupMetadata({ ...issue, subject: "frontendRenderingAndBundle" }).at(-1)).toBe(
+		"Frontend rendering and bundle",
+	)
+	expect(toInspectionPopupMetadata({ ...issue, findingType: "duplicateLogic" }).at(-1)).toBe("Duplication")
+	expect(toInspectionPopupMetadata({ ...issue, findingType: "unknown" })).toEqual(["Open", "New", "Medium"])
 })

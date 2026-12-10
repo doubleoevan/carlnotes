@@ -204,8 +204,9 @@ function toPodcastEpisodeRowTopic(podcastEpisodeId: string, episodeNumber: numbe
 			listenerCount: 0,
 			publishedAt: new Date("2026-10-03T12:00:00.000Z"),
 			imageHash: null,
+			musicBounds: null,
 		},
-		topic: { id: "topic-1", name: "Agents", visibility: "public", imageHash: null },
+		topic: { id: "topic-1", name: "Agents", visibility: "public", imageHash: null, inspectionKind: null },
 	}
 }
 
@@ -214,6 +215,8 @@ test("an older inspection episode reads current issue statuses in its one chapte
 	Bun.env.BETTER_AUTH_SECRET = "test-secret"
 	const episode = toPodcastEpisodeRowTopic("episode-1", 1)
 	episode.podcastEpisodeRow.kind = "inspection"
+	episode.topic.inspectionKind = "quality"
+	episode.podcastEpisodeRow.musicBounds = { openingMusicEndSeconds: 6, closingMusicStartSeconds: 592 }
 	const sentQueries = stubConnectionPool(({ text }) => {
 		if (!text.includes('from "episode_chapters"')) {
 			return []
@@ -231,7 +234,9 @@ test("an older inspection episode reads current issue statuses in its one chapte
 	})
 
 	// keep the overview and load both statuses in one query
-	const { chapters } = await loadPodcastEpisode({ ...episode, userId: null })
+	const { chapters, inspectionKind, musicBounds } = await loadPodcastEpisode({ ...episode, userId: null })
+	expect(inspectionKind).toBe("quality")
+	expect(musicBounds).toEqual(episode.podcastEpisodeRow.musicBounds)
 	expect(chapters.map((chapter) => chapter.inspectionFindingStatus)).toEqual([undefined, "dismissed", "fixed"])
 	const queries = sentQueries.filter(({ text }) => text.includes('from "episode_chapters"'))
 	expect(queries).toHaveLength(1)

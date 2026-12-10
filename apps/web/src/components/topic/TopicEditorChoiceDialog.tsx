@@ -1,7 +1,6 @@
 import { authClient } from "@carlnotes/client/authClient"
 import type { TopicDraftTeam } from "@carlnotes/contracts/topicPayloads"
 import { TopicEditorChoice, type TopicEditorChoiceElements } from "@carlnotes/core/components/TopicEditorChoice"
-import { canSessionCreateInspection } from "@carlnotes/core/lib/newInspection"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { NOTE_TEXT_CLASS } from "@carlnotes/nightshift/noteText"
 import { useNavigate } from "@tanstack/react-router"
@@ -10,7 +9,6 @@ import { type ComponentProps, type ReactNode, useEffect, useState } from "react"
 import { CoffeeCup } from "@/components/branding/CoffeeCup"
 import { WordByWordText } from "@/components/common/WordByWordText"
 import { InspectionIcon } from "@/components/inspection/inspectionIcon"
-import { openInspectionUpsell } from "@/components/inspection/inspectionUpsell"
 import { Button } from "@/components/primitives/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "@/components/primitives/dialog"
 import { toSignupNavigation } from "@/components/session/signupPrompts"
@@ -109,11 +107,7 @@ const TOPIC_EDITOR_CHOICE_ELEMENTS: TopicEditorChoiceElements = {
 	),
 }
 
-/**
- * The New Topic button's dialogs: the choice first, then the create form or the new inspection dialog when the user
- * picks one. Every user sees the inspection choice, and one whose plan has no inspections goes to the plans page with a
- * toast that inspections come with the Enterprise plan.
- */
+/** Choose a topic or set up an inspection before checking the plan at confirmation. */
 export function NewTopicDialog({
 	initialTeam,
 	onClose,
@@ -121,20 +115,7 @@ export function NewTopicDialog({
 }: Pick<ComponentProps<typeof EditTopicModal>, "initialTeam" | "onClose"> & {
 	onTopicSaved: (topicId: string) => Promise<void>
 }) {
-	// the router, the session, and the dialog chosen
-	const navigate = useNavigate()
-	const { data: session } = authClient().useSession()
 	const [chosenDialog, setChosenDialog] = useState<"form" | "inspection" | null>(null)
-
-	// the inspection choice opens its dialog, or the Enterprise upsell for a plan without inspections
-	const handleChooseInspection = (): void => {
-		if (canSessionCreateInspection(session?.user)) {
-			setChosenDialog("inspection")
-			return
-		}
-		onClose()
-		openInspectionUpsell(navigate)
-	}
 	if (chosenDialog === "form") {
 		return <EditTopicModal initialTeam={initialTeam} onClose={onClose} onTopicSaved={onTopicSaved} />
 	}
@@ -151,7 +132,7 @@ export function NewTopicDialog({
 		<TopicEditorChoiceDialog
 			initialTeam={initialTeam}
 			onChooseTopicForm={() => setChosenDialog("form")}
-			onChooseInspection={handleChooseInspection}
+			onChooseInspection={() => setChosenDialog("inspection")}
 			onClose={onClose}
 		/>
 	)

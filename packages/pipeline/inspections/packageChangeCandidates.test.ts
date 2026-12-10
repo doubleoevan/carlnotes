@@ -1,0 +1,278 @@
+import { expect, mock, test } from "bun:test"
+import {
+	type InspectionPackageChange,
+	packageChangeKinds,
+	selectInspectionPackageChanges,
+	toStoredPackageChanges,
+} from "@carlnotes/contracts/inspectionPackageChanges"
+import { toFreshFindingPass } from "./inspectionCheckpoint"
+import { toInspectionFindingFingerprint } from "./inspectionFindingFingerprint"
+import { stubInspectModel, toStubTextTurn } from "./inspectionModelTestStub"
+import { packageChangeCandidates } from "./packageChangeCandidates"
+import { findPackageChangeFindings } from "./packageChangeFinder"
+import { dependency, source } from "./packageChangeTestFixtures"
+import { readDependencies } from "./packageDependencies"
+import { packageReplacementReviews } from "./packageReplacementReviews"
+import { verifyPackageChanges } from "./verifyPackageChanges"
+
+test("only cited compatible features survive", () => {
+	const rows = packageChangeCandidates(dependency, source)
+	expect(rows[0]?.packageCallSites).toEqual(dependency.packageCallSites)
+	expect(selectInspectionPackageChanges(rows, "PAG", ["New features"])).toHaveLength(1)
+	expect(selectInspectionPackageChanges(rows, "", ["Replacements"])).toEqual([])
+	expect(packageChangeCandidates({ ...dependency, node: "16.0.0" }, source)).toEqual([])
+	expect(packageChangeCandidates({ ...dependency, installedPackageVersion: "1.2.0" }, source)).toEqual([])
+	expect(packageChangeCandidates({ ...dependency, packageCallSites: [] }, source)).toEqual([])
+})
+
+test("the four release filters rank adoptions before replacements and informational changes", () => {
+	expect(packageChangeKinds).toEqual(["New features", "Breaking changes", "Replacements", "Deprecations"])
+	const [feature] = packageChangeCandidates(dependency, source)
+	if (!feature) {
+		throw new Error("Missing feature fixture")
+	}
+	// A large score cannot move a replacement or an informational change ahead of a verified feature.
+	const replacement: InspectionPackageChange = {
+		...feature,
+		packageChangeKinds: ["Replacements"],
+		packageChangeImpactScore: 100,
+	}
+	const breaking: InspectionPackageChange = {
+		...feature,
+		packageChangeKinds: ["Breaking changes"],
+		packageChangeImpactScore: 200,
+	}
+	expect(selectInspectionPackageChanges([breaking, replacement, feature])).toEqual([feature, replacement, breaking])
+})
+
+test("the tenth distinct call site changes adoption into a migration and a major release always requires one", async () => {
+	try {
+		stubInspectModel(async () => toStubTextTurn("", "refusal"))
+		for (const [count, targetPackageVersion, expected, sameLine] of [
+			[9, "1.2.0", false],
+			[10, "1.2.0", true],
+			[10, "1.2.0", true, true],
+			[1, "2.0.0", true],
+		] as const) {
+			const snapshotFiles = new Map([
+				["package.json", JSON.stringify({ engines: { node: ">=20" }, dependencies: { pages: "1.0.0" } })],
+				["src/export.ts", `import {page} from "pages"\n${(sameLine ? "page(); " : "page()\n").repeat(count)}`],
+			])
+			const result: boolean[] = []
+			await findPackageChangeFindings({
+				inspectionKind: "upgrades",
+				snapshotFiles,
+				modulePaths: null,
+				context: { releases: [], pages: [], costDollars: 0 },
+				pass: toFreshFindingPass(10),
+				savePass: async () => {},
+				packageChangeRead: {
+					isPrivate: false,
+					metadata: new Map(),
+					load: async () => ({
+						...source,
+						latestStablePackageVersion: targetPackageVersion,
+						packageMetadataByVersion: { "1.0.0": {}, [targetPackageVersion]: {} },
+						publishedAtByPackageVersion: { [targetPackageVersion]: "2026-11-01" },
+						changes: [{ version: targetPackageVersion, text: "Add iteration to page", url: source.url }],
+					}),
+					save: async (rows) => {
+						result.push(...rows.map((row) => row.isPackageMigrationPlanRequired))
+					},
+				},
+			})
+			expect(result).toEqual([expected])
+		}
+	} finally {
+		mock.restore()
+	}
+})
+
+test("a feature needs a known publication date at the pinned inspection time", () => {
+	// A worker retry after a release cannot add future evidence.
+	const asOf = new Date("2026-12-08")
+	for (const date of ["", "2026-12-09", "invalid"]) {
+		expect(
+			packageChangeCandidates(
+				dependency,
+				{ ...source, publishedAtByPackageVersion: { "1.2.0": date } },
+				undefined,
+				undefined,
+				asOf,
+			),
+		).toEqual([])
+	}
+	expect(
+		packageChangeCandidates(
+			dependency,
+			{ ...source, publishedAtByPackageVersion: { "1.2.0": "2026-12-08" } },
+			undefined,
+			undefined,
+			asOf,
+		),
+	).toHaveLength(1)
+})
+
+test("a crash fix is not an adoption and an absent optional peer is allowed", () => {
+	// An installed peer still needs to satisfy its declared range.
+	const entry = { peerDependencies: { react: "^19" }, peerDependenciesMeta: { react: { optional: true } } }
+	const release = { ...source, packageMetadataByVersion: { ...source.packageMetadataByVersion, "1.2.0": entry } }
+	expect(packageChangeCandidates(dependency, release)).toHaveLength(1)
+	expect(packageChangeCandidates({ ...dependency, peers: { react: "18.0.0" } }, release)).toEqual([])
+	expect(packageChangeCandidates({ ...dependency, unresolvedPeers: new Set(["react"]) }, release)).toEqual([])
+	expect(
+		packageChangeCandidates(dependency, {
+			...source,
+			changes: [{ version: "1.2.0", url: source.url, text: "Fix a new crash in page." }],
+		}),
+	).toEqual([])
+})
+
+test("earlier encrypted package rows keep their evidence, action and private guidance", () => {
+	// Exercise the old wire names instead of using the current fixture to construct the report.
+	const oldRow = {
+		packageName: "pages",
+		current: "1.0.0",
+		target: "1.0.0",
+		latest: "2.0.0",
+		released: "2026-10-01",
+		sites: [],
+		workspaces: ["apps/web"],
+		kinds: ["Deprecated calls in this repo"],
+		reason: "Use another library.",
+		change: "Retired",
+		releaseUrl: source.url,
+		score: 1,
+		migration: false,
+		fingerprint: "issue",
+		upgradeActionId: "action",
+	}
+	const report = toStoredPackageChanges({
+		rows: [oldRow],
+		actionFixes: { action: "Private guidance" },
+		incomplete: false,
+	})
+	expect(report).toEqual({
+		rows: [
+			{
+				packageName: "pages",
+				installedPackageVersion: "1.0.0",
+				latestStablePackageVersion: "2.0.0",
+				packageVersionPublishedAt: "2026-10-01",
+				packageCallSites: [],
+				declaringWorkspacePaths: ["apps/web"],
+				packageChangeKinds: ["Deprecations"],
+				packageChangeReason: "Use another library.",
+				packageChangeSummary: "Retired",
+				packageEvidenceUrl: source.url,
+				packageChangeImpactScore: 1,
+				isPackageMigrationPlanRequired: false,
+				inspectionFindingFingerprint: "issue",
+				packageChangeActionId: "action",
+			},
+		],
+		fixGuidanceByPackageChangeActionId: { action: "Private guidance" },
+		incomplete: false,
+	})
+	expect(toStoredPackageChanges(report)).toEqual(report)
+	// Preserve the readable row without inventing a category for the damaged row.
+	expect(toStoredPackageChanges({ rows: [{ ...oldRow, kinds: undefined }, oldRow], incomplete: false })).toMatchObject({
+		incomplete: true,
+		rows: [expect.objectContaining({ packageName: "pages", packageChangeKinds: ["Deprecations"] })],
+	})
+})
+
+test("changing package finding names preserves history and replacement evidence", () => {
+	// Existing issue dismissals must also match reports from a new worker.
+	const parts = { inspectionKind: "upgrades" as const, filePath: "src/export.ts", symbolName: "list" }
+	for (const [oldType, findingType] of [
+		["adopt", "adoptPackageFeature"],
+		["replace", "replacePackage"],
+	] as const) {
+		expect(toInspectionFindingFingerprint({ ...parts, findingType })).toBe(
+			toInspectionFindingFingerprint({ ...parts, findingType: oldType }),
+		)
+	}
+	// Old manifests keep their original comparison, but mixing two successor keys is ambiguous.
+	const entry = {
+		installed: "1.0.0",
+		alternative: "next-pages",
+		target: "2.0.0",
+		apis: ["page"],
+		benchmark: {
+			filePath: "src/export.ts",
+			line: 2,
+			workload: "batch",
+			metric: "latency",
+			unit: "ms",
+			before: 10,
+			after: 7,
+		},
+	}
+	const reviews = packageReplacementReviews({
+		replacements: { pages: entry, other: { ...entry, replacementPackageName: "different" } },
+	})
+	expect(reviews.get("pages")).toMatchObject({
+		replacementPackageName: "next-pages",
+		replacementPackageVersion: "2.0.0",
+		packageReplacementBenchmark: {
+			benchmarkCallSiteLineNumber: 2,
+			installedPackageMeasurement: 10,
+			replacementPackageMeasurement: 7,
+		},
+	})
+	expect(reviews.has("other")).toBe(false)
+})
+
+test("a successor names its own version and date without an upgrade target for the original package", () => {
+	// The newer successor release is separate from the original package’s stable release.
+	const successor = {
+		...source,
+		url: "https://www.npmjs.com/package/next-pages",
+		latestStablePackageVersion: "2.0.0",
+		packageMetadataByVersion: { "2.0.0": {} },
+		publishedAtByPackageVersion: { "2.0.0": "2026-10-01" },
+	}
+	const rows = packageChangeCandidates(
+		dependency,
+		{ ...source, archived: true },
+		"next-pages",
+		successor,
+		new Date("2026-11-01"),
+	)
+	const replacement = rows.find((row) => row.packageChangeKinds.includes("Replacements"))
+	expect(replacement).toMatchObject({
+		replacementPackageName: "next-pages",
+		replacementPackageVersion: "2.0.0",
+		packageVersionPublishedAt: "2026-10-01",
+	})
+	expect(replacement?.targetPackageVersion).toBeUndefined()
+})
+
+test("a deprecated direct dependency without imports gets a review at the declaration, never a guessed upgrade", () => {
+	// Resolve the installed version and cite its actual key, even when it is a development tool.
+	const manifest = new Map([["package.json", '{\n "devDependencies": {\n  "pages": "1.0.0"\n }\n}']])
+	const { dependencies } = readDependencies(manifest)
+	const [declared] = dependencies
+	if (!declared) {
+		throw new Error("missing declaration")
+	}
+	const rows = packageChangeCandidates(declared, {
+		...source,
+		packageMetadataByVersion: { "1.0.0": { deprecated: "No longer maintained" } },
+		changes: [],
+	})
+	const { findings } = verifyPackageChanges(rows, dependencies, manifest)
+	expect(findings).toHaveLength(1)
+	expect(findings[0]).toMatchObject({
+		filePath: "package.json",
+		symbolName: "pages",
+		focusLine: 3,
+		findingType: "reviewPackageChange",
+		fixEffort: "medium",
+	})
+	expect(findings[0]?.fix).toContain("leave the dependency unchanged")
+	expect(rows[0]?.inspectionFindingFingerprint).toBe(findings[0]?.fingerprint)
+	expect(rows[0]?.packageCallSites).toEqual([])
+	expect(verifyPackageChanges(rows, dependencies, new Map()).findings).toEqual([])
+})

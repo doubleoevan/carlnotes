@@ -1,3 +1,4 @@
+import { readFixPrompt } from "@carlnotes/client/fixPromptClient"
 // the app's repository line and findings list on an inspection Topic's screen, as the web draws them at phone width:
 // the line as the header's description, and the list in the screen's collapsible section, in a card like the Topic
 // findings' with the page numbers under it, with the status menu at the card's top left, whose sheet's rows check
@@ -109,8 +110,17 @@ function renderChapterPill(podcastEpisode: PodcastEpisode, chapter: PodcastEpiso
 
 // a finding's Fix Prompt in its popup, which loads once the popup opens, with the finding's buttons
 function toRenderFixPrompt(topicId: string): RenderFixPrompt {
-	return (finding, findingActions) => (
-		<FixPromptPanel topicId={topicId} inspectionFindingId={finding.id} findingActions={findingActions} />
+	return (finding, findingActions, packageChangeActionId) => (
+		<FixPromptPanel
+			requests={
+				packageChangeActionId
+					? { readFixPrompt: (options) => readFixPrompt({ ...options, packageChangeActionId }) }
+					: undefined
+			}
+			topicId={topicId}
+			inspectionFindingId={finding.id}
+			findingActions={findingActions}
+		/>
 	)
 }
 
@@ -133,10 +143,10 @@ export const INSPECTION_REPOSITORY_ACTIONS_ELEMENTS: InspectionRepositoryActions
 }
 
 // every element set
-const ELEMENTS: InspectionTopicSectionElements = {
+const INSPECTION_TOPIC_ELEMENTS = {
 	repositoryActions: INSPECTION_REPOSITORY_ACTIONS_ELEMENTS,
 	findingsList: INSPECTION_FINDINGS_LIST_ELEMENTS,
-}
+} satisfies InspectionTopicSectionElements
 
 /**
  * An inspection Topic's pause and failure lines and its findings list on its screen, under its podcast in place of the
@@ -158,7 +168,7 @@ export function InspectionTopicSection({
 			renderChapterPill={renderChapterPill}
 			renderFixPrompt={toRenderFixPrompt(topic.id)}
 			renderReportButton={(reportCardProps) => <InspectionReportButton topic={topic} {...reportCardProps} />}
-			elements={ELEMENTS}
+			elements={INSPECTION_TOPIC_ELEMENTS}
 		/>
 	)
 }

@@ -44,6 +44,7 @@ import {
 } from "@carlnotes/pipeline/inspections/inspectionStages"
 import { inspectionRepositoryReader } from "@carlnotes/pipeline/inspections/installedRepositoryReader"
 import { pinInspectionCommit } from "@carlnotes/pipeline/inspections/pinInspectionCommit"
+import { pinnedPackageChangeRead } from "@carlnotes/pipeline/inspections/pinnedPackageChangeRead"
 import { rankInspectionFindings } from "@carlnotes/pipeline/inspections/rankInspectionFindings"
 import { type InspectionContext, readInspectionContext } from "@carlnotes/pipeline/inspections/readInspectionContext"
 import {
@@ -162,25 +163,37 @@ export async function findInspectionFindingsActivity({
 	// heartbeat's details
 	const activityContext = Context.current()
 	try {
-		const [{ snapshotFiles, treeEntries }, fieldNotes] = await Promise.all([
-			readInspectionCommit(pinned),
-			loadInspectionFieldNoteTexts(pinned.topicId),
-		])
-		const plan = await planInspectionRead({
-			...pinned,
-			reader: await inspectionRepositoryReader(pinned.topicId),
-			snapshotFiles,
-			ownerFull: pinned.readReasons?.includes("owner") ?? false,
-		})
-		if (pinned.readAlias && (plan.alias !== pinned.readAlias || plan.decision.mode !== pinned.readMode)) {
-			throw new Error("Inspection estimate changed")
-		}
-		const journal = await repositoryReadContext(pinned.topicId, pinned.ownerId, plan.map, "read")
-		plan.rejectedPaths = journal.rejectedPaths
-		const findingsResult = await runWithHeartbeat(
-			(signal) =>
-				withInspectionCalls(inspectionId, "finder", () =>
+		// Snapshot and workspace metadata reads can span several heartbeat intervals.
+		return await runWithHeartbeat(
+			async (signal) => {
+				signal.throwIfAborted()
+				const [{ snapshotFiles, treeEntries }, fieldNotes] = await Promise.all([
+					readInspectionCommit(pinned),
+					loadInspectionFieldNoteTexts(pinned.topicId),
+				])
+				const plan = await planInspectionRead({
+					...pinned,
+					reader: await inspectionRepositoryReader(pinned.topicId),
+					snapshotFiles,
+					ownerFull: pinned.readReasons?.includes("owner") ?? false,
+				})
+				if (pinned.readAlias && (plan.alias !== pinned.readAlias || plan.decision.mode !== pinned.readMode)) {
+					throw new Error("Inspection estimate changed")
+				}
+				const journal = await repositoryReadContext(pinned.topicId, pinned.ownerId, plan.map, "read")
+				plan.rejectedPaths = journal.rejectedPaths
+				const packageChangeRead =
+					pinned.inspectionKind === "upgrades"
+						? await pinnedPackageChangeRead({
+								pinned,
+								commit: { snapshotFiles, treeEntries },
+								journalScope: journal.rankScope && JSON.stringify([journal.rankScope, plan.payer, plan.alias]),
+							})
+						: undefined
+				signal.throwIfAborted()
+				const findingsResult = await withInspectionCalls(inspectionId, "finder", () =>
 					findInspectionFindings({
+						packageChangeRead,
 						chargedDollars: Number(pinned.cost),
 						readMode: plan.decision.mode,
 						selectedPaths: plan.decision.mode === "incremental" ? plan.decision.paths : undefined,
@@ -194,14 +207,15 @@ export async function findInspectionFindingsActivity({
 						checkpointStore,
 						signal,
 					}),
-				),
+				)
+				if (findingsResult.passEnding === "finished") {
+					await saveInspectionUpdate(checkpointStore, inspectionUpdate(plan))
+					await stageInspectionEvidence(pinned, plan, findingsResult.architecture)
+				}
+				return findingsResult.passEnding
+			},
 			{ toHeartbeatDetails: () => ({ step }) },
 		)
-		if (findingsResult.passEnding === "finished") {
-			await saveInspectionUpdate(checkpointStore, inspectionUpdate(plan))
-			await stageInspectionEvidence(pinned, plan, findingsResult.architecture)
-		}
-		return findingsResult.passEnding
 	} catch (error) {
 		// a shutdown is no fault of the pass, so the workflow schedules it again and counts no attempt for it
 		if (activityContext.cancellationDetails?.workerShutdown) {
@@ -354,10 +368,8 @@ export async function askInspectionRecordingPauseActivity(inspectionId: string):
 	// Optional analyses may have paused the provider even when the workflow can continue.
 	await pauseUnsettledInspection(inspectionId)
 	await inspectionGrant(inspectionId)
-	const { ownerId, usesFreePublicInspectionAllowance } = await loadPinnedInspection(inspectionId)
-	if (!usesFreePublicInspectionAllowance) {
-		await renewInspectionRecordingReservation({ inspectionId, ownerId })
-	}
+	const { ownerId } = await loadPinnedInspection(inspectionId)
+	await renewInspectionRecordingReservation({ inspectionId, ownerId })
 	return (await loadSpendControlSettings()).isPodcastEpisodeRecordingPaused
 }
 

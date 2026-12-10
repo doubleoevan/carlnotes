@@ -183,7 +183,7 @@ async function toInspectionPodcastEpisodeHostsBlock(showNameValues: ShowNameValu
 	return writePrompt(template, {}, { ...showNameValues, podcastEpisodeSpeakers: toPodcastEpisodeSpeakersSentence() })
 }
 
-// the words of the show's name, Health Code: the <repository> <kind> podcast
+// the words of the show's name, Health Code, the CarlNotes <kind> podcast for <repository>
 type ShowNameValues = { spokenRepositoryName: string; inspectionKindWord: string }
 
 /**

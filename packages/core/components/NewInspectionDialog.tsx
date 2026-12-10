@@ -12,7 +12,6 @@ import type {
 	InspectionPreviewPayload,
 	InspectionPreviewResponse,
 } from "@carlnotes/contracts/inspections"
-import { FREE_QUALITY_ALLOWANCE_IN_USE, toInspectionConversionText } from "@carlnotes/contracts/inspections"
 import type { InspectionFrequency } from "@carlnotes/contracts/plans"
 import type { TopicDraftTeam } from "@carlnotes/contracts/topicPayloads"
 import { type ComponentType, type ReactNode, useRef, useState } from "react"
@@ -31,11 +30,11 @@ import {
 	toNewInspectionTopicName,
 	toPickerModules,
 	toPickerTotal,
+	withInspectionKind,
 	withInspectionPreviewResult,
 	withRepositoryUrl,
 	withToggledModule,
 } from "../lib/newInspection"
-import { InspectionFundingChoice } from "./InspectionFundingChoice"
 import { InspectionRepositoryPicker } from "./InspectionRepositoryPicker"
 import { InspectionWorkspacesSection } from "./InspectionWorkspacesSection"
 import { NewInspectionTopicFields } from "./NewInspectionTopicFields"
@@ -112,6 +111,8 @@ export type NewInspectionDialogElements = {
 	}>
 	VisibilityField: ComponentType<{
 		visibility: Visibility
+		isInspection: true
+		isPrivateRepository?: boolean
 		isDisabled: boolean
 		onChange: (visibility: Visibility) => void
 	}>
@@ -146,13 +147,12 @@ const API_REQUESTS: NewInspectionRequests = { readInstalledRepositories, sendIns
 // what a request that failed for any other reason shows: the line that says to try again
 const UNKNOWN_REFUSAL: InspectionCreateRefusalResponse = { refusal: "unknown" }
 
-/** Preview the repository and funding choice before the owner confirms creation or conversion. */
 export function NewInspectionDialog({
 	initialTeam,
 	initialState = EMPTY_NEW_INSPECTION,
-	canCreatePaidInspection = true,
 	requests = API_REQUESTS,
 	onCreated,
+	onUpgrade,
 	onWarning,
 	onClose,
 	elements,
@@ -160,9 +160,9 @@ export function NewInspectionDialog({
 	// the Team a team page's chooser presets, which the create puts the Topic on
 	initialTeam?: TopicDraftTeam
 	initialState?: NewInspectionState
-	canCreatePaidInspection?: boolean
 	requests?: NewInspectionRequests
 	onCreated: (topicId: string) => void
+	onUpgrade: () => void
 	// a write after the create that failed, such as an invite, which leaves the created Topic in place
 	onWarning: (message: string) => void
 	onClose: () => void
@@ -170,11 +170,7 @@ export function NewInspectionDialog({
 }) {
 	// the dialog's state, the new Topic's fields, its Teams, the request under way, and the latest preview's number, so
 	// an older answer is dropped
-	const [state, setState] = useState<NewInspectionState>(
-		canCreatePaidInspection
-			? initialState
-			: { ...initialState, inspectionKind: "quality", usesFreePublicInspectionAllowance: true },
-	)
+	const [state, setState] = useState<NewInspectionState>(initialState)
 	const [settings, setSettings] = useState<NewInspectionSettings>(DEFAULT_NEW_INSPECTION_SETTINGS)
 	const topicTeam = useTopicTeamChoice(undefined, initialTeam)
 	const [pendingAction, setPendingAction] = useState<"previewInspection" | "createInspectionTopic" | null>(null)
@@ -208,8 +204,8 @@ export function NewInspectionDialog({
 
 	// a Topic that is not private sends its invites and joins the Teams picked, as the edit form's save does. a failure
 	// of either is a warning, because the Topic is created
-	const shareCreatedTopic = async (topicId: string): Promise<void> => {
-		if (state.isPrivateRepository || settings.visibility === "private") {
+	const shareCreatedTopic = async (topicId: string, visibility: Visibility | undefined): Promise<void> => {
+		if (!visibility || visibility === "private") {
 			return
 		}
 		const addresses = [
@@ -232,16 +228,19 @@ export function NewInspectionDialog({
 	const createInspectionTopic = async (): Promise<void> => {
 		setPendingAction("createInspectionTopic")
 		try {
-			const result = await requests
-				.sendInspectionCreate(toInspectionCreatePayload({ state, settings, initialTeam }))
-				.catch(() => UNKNOWN_REFUSAL)
+			const payload = toInspectionCreatePayload({ state, settings, initialTeam })
+			const result = await requests.sendInspectionCreate(payload).catch(() => UNKNOWN_REFUSAL)
 			if ("refusal" in result) {
+				// The server checks the current plan on Start, even if it changed during setup.
+				if (result.refusal === "planWithoutInspections") {
+					onClose()
+					onUpgrade()
+					return
+				}
 				setState(withInspectionPreviewResult(state, result))
 				return
 			}
-			if (!state.inspectionPreview?.conversionTopicId) {
-				await shareCreatedTopic(result.topicId)
-			}
+			await shareCreatedTopic(result.topicId, payload.visibility)
 			onCreated(result.topicId)
 		} finally {
 			setPendingAction(null)
@@ -252,6 +251,8 @@ export function NewInspectionDialog({
 	const pickerModules = toPickerModules(state)
 	const pickerTotal = toPickerTotal(state)
 	const topicName = toNewInspectionTopicName(state, settings)
+	const isPreviewing = pendingAction === "previewInspection"
+	const validPreview = state.refusal ? null : state.inspectionPreview
 	const isBusy = pendingAction !== null
 	const isCreating = pendingAction === "createInspectionTopic"
 	return (
@@ -263,51 +264,39 @@ export function NewInspectionDialog({
 				value={state.inspectionKind ?? "performance"}
 				onChange={(value) => {
 					if (
-						isBusy ||
-						(value !== "performance" && value !== "quality") ||
-						(!canCreatePaidInspection && value === "performance")
+						isCreating ||
+						value === (state.inspectionKind ?? "performance") ||
+						(value !== "performance" && value !== "quality" && value !== "upgrades")
 					) {
 						return
 					}
-					setState({
-						...withRepositoryUrl(state.repositoryUrl),
-						inspectionKind: value,
-						githubGrantId: state.githubGrantId,
-						isPrivateRepository: state.isPrivateRepository,
-					})
-				}}
-				options={INSPECTION_KIND_OPTIONS.map((option) => ({
-					...option,
-					isDisabled: option.isDisabled || (!canCreatePaidInspection && option.value === "performance"),
-				}))}
-			/>
-			<InspectionFundingChoice
-				state={state}
-				onChange={setState}
-				canCreatePaidInspection={canCreatePaidInspection}
-				isBusy={isBusy}
-				elements={elements}
-			/>
-			{canCreatePaidInspection && (
-				<InspectionRepositoryPicker
-					loadRepositories={requests.readInstalledRepositories}
-					selectedGrantId={state.githubGrantId}
-					elements={elements}
-					isBusy={isBusy}
-					onWarning={onWarning}
-					onPick={(repository) => {
-						const selected = {
-							...withRepositoryUrl(`https://github.com/${repository.fullName}`),
-							githubGrantId: repository.id,
-							inspectionKind: state.inspectionKind,
-							isPrivateRepository: repository.isPrivate,
-						}
-						setSettings(DEFAULT_NEW_INSPECTION_SETTINGS)
-						setState(selected)
+					// Refresh in place once the owner has requested a preview. The latest response wins.
+					const selected = withInspectionKind(state, value)
+					setState(selected)
+					if (state.inspectionPreview || state.refusal || pendingAction === "previewInspection") {
 						void previewInspection(selected)
-					}}
-				/>
-			)}
+					}
+				}}
+				options={INSPECTION_KIND_OPTIONS}
+			/>
+			<InspectionRepositoryPicker
+				loadRepositories={requests.readInstalledRepositories}
+				selectedGrantId={state.githubGrantId}
+				elements={elements}
+				isBusy={isBusy}
+				onWarning={onWarning}
+				onPick={(repository) => {
+					const selected = {
+						...withRepositoryUrl(`https://github.com/${repository.fullName}`),
+						githubGrantId: repository.id,
+						inspectionKind: state.inspectionKind,
+						isPrivateRepository: repository.isPrivate,
+					}
+					setSettings(DEFAULT_NEW_INSPECTION_SETTINGS)
+					setState(selected)
+					void previewInspection(selected)
+				}}
+			/>
 			<UrlField
 				label={NEW_INSPECTION_COPY.urlLabel}
 				placeholder={NEW_INSPECTION_COPY.urlPlaceholder}
@@ -318,30 +307,25 @@ export function NewInspectionDialog({
 					setState({
 						...withRepositoryUrl(repositoryUrl),
 						inspectionKind: state.inspectionKind,
-						usesFreePublicInspectionAllowance: state.usesFreePublicInspectionAllowance,
 					})
 				}
 				onSubmit={() => void previewInspection(state)}
 			/>
-			{state.refusal && <Line tone="error" text={refusalLine(state)} />}
+			{!isPreviewing && state.refusal && <Line tone="error" text={toInspectionRefusalLine(state.refusal)} />}
 
 			{/* the new Topic's fields, once a preview came back */}
-			{state.inspectionPreview?.conversionTopicId ? (
-				<Line tone="muted" text={toInspectionConversionText(state.inspectionPreview.frequency)} />
-			) : (
-				state.inspectionPreview && (
-					<NewInspectionTopicFields
-						frequency={state.inspectionPreview.frequency}
-						isPrivateRepository={state.isPrivateRepository}
-						topicName={topicName}
-						settings={settings}
-						topicTeam={topicTeam}
-						initialTeam={initialTeam}
-						isDisabled={isCreating}
-						onSettingsChange={setSettings}
-						elements={elements}
-					/>
-				)
+			{state.inspectionPreview && (
+				<NewInspectionTopicFields
+					frequency={state.inspectionPreview.frequency}
+					isPrivateRepository={state.isPrivateRepository}
+					topicName={topicName}
+					settings={settings}
+					topicTeam={topicTeam}
+					initialTeam={initialTeam}
+					isDisabled={isCreating}
+					onSettingsChange={setSettings}
+					elements={elements}
+				/>
 			)}
 
 			{/* each workspace with its size and its switch, listed for every repository, and under the table the estimate
@@ -352,10 +336,8 @@ export function NewInspectionDialog({
 						modules: pickerModules,
 						modulePaths: state.modulePaths,
 						pickTotal: pickerTotal,
-						estimateCents: state.inspectionPreview?.usesFreePublicInspectionAllowance
-							? null
-							: (state.inspectionPreview?.estimateCents ?? null),
-						isPending: false,
+						estimateCents: isPreviewing ? null : (validPreview?.estimateCents ?? null),
+						isPending: isPreviewing,
 						errorLine: null,
 						togglePath: handleToggleModule,
 					}}
@@ -366,7 +348,7 @@ export function NewInspectionDialog({
 
 			{/* Estimate cost until the repository has been read, then Cancel and Start inspection */}
 			<Actions>
-				{state.inspectionPreview ? (
+				{validPreview ? (
 					<>
 						<Button
 							variant="outline"
@@ -375,7 +357,9 @@ export function NewInspectionDialog({
 							onPress={onClose}
 						/>
 						<Button
-							label={startLabel(state, isCreating)}
+							label={
+								isCreating ? NEW_INSPECTION_COPY.startingInspectionAction : NEW_INSPECTION_COPY.startInspectionAction
+							}
 							isDisabled={isBusy || !canCreateInspection(state, settings)}
 							onPress={() => void createInspectionTopic()}
 						/>
@@ -394,26 +378,4 @@ export function NewInspectionDialog({
 			</Actions>
 		</Frame>
 	)
-}
-
-function startLabel(state: NewInspectionState, isCreating: boolean): string {
-	if (isCreating) {
-		return NEW_INSPECTION_COPY.startingInspectionAction
-	}
-	return state.inspectionPreview?.conversionTopicId
-		? "Switch to paid and start"
-		: NEW_INSPECTION_COPY.startInspectionAction
-}
-
-// An occupied allowance has its own explanation on every plan.
-function refusalLine(state: NewInspectionState): string {
-	if (!state.refusal) {
-		return ""
-	}
-	return state.refusal.refusal === "overRepositoryLimit" &&
-		state.inspectionKind === "quality" &&
-		!state.githubGrantId &&
-		state.usesFreePublicInspectionAllowance !== false
-		? FREE_QUALITY_ALLOWANCE_IN_USE
-		: toInspectionRefusalLine(state.refusal)
 }

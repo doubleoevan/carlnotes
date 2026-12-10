@@ -8,16 +8,13 @@ import { reportError } from "@carlnotes/server/monitoring"
 import { generatedChapterImageLimit } from "@carlnotes/server/podcastEpisodeSettings"
 import { and, eq, gte, isNotNull, isNull, or, type SQL, sql } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
-import { type DbHandle, db } from "./index"
+import { db } from "./index"
 import { loadUserAccess, startOfUtcDay } from "./quotas"
 import { loadSpendSince, toPlanUserIdQuery, toSpendCents } from "./recordedSpend"
 import { cacheJson } from "./redis"
 import { memoizeInRequest } from "./requestMemo"
-import { inspections } from "./schema/inspections"
-import { podcastEpisodes, topicVideos } from "./schema/podcast"
 import { scans } from "./schema/scans"
 import { spendControlSettings } from "./schema/spendControlSettings"
-import { spends } from "./schema/spends"
 import { accounts, users } from "./schema/users"
 
 // the stored overrides. a null value reads as that setting's default. a cached value that a replica wrote before a
@@ -183,8 +180,8 @@ export function toFirstScanDispatchLimit(cutoffState: DailySpendCutoffState): nu
 }
 
 // the stored overrides, or no override for an empty table. a failed read throws an error
-async function loadSpendControlOverrides(handle: DbHandle = db): Promise<SpendControlOverrides> {
-	const [overrides] = await handle.select(SPEND_CONTROL_OVERRIDE_COLUMNS).from(spendControlSettings)
+async function loadSpendControlOverrides(): Promise<SpendControlOverrides> {
+	const [overrides] = await db.select(SPEND_CONTROL_OVERRIDE_COLUMNS).from(spendControlSettings)
 	return overrides ?? NO_SPEND_CONTROL_OVERRIDES
 }
 
@@ -205,8 +202,8 @@ const SPEND_CONTROL_OVERRIDE_COLUMNS = {
 /**
  * Loads the UTC day's recorded spend billed to the users on the free plan who are not admins, in cents.
  */
-export async function loadFreePlanSpendCents(now = new Date(), handle: DbHandle = db): Promise<number> {
-	return toSpendCents(await loadSpendSince({ since: startOfUtcDay(now), billedPlan: "free" }, handle))
+export async function loadFreePlanSpendCents(now = new Date()): Promise<number> {
+	return toSpendCents(await loadSpendSince({ since: startOfUtcDay(now), billedPlan: "free" }))
 }
 
 /**
@@ -422,60 +419,4 @@ function toUnverifiedPasswordUserFilter(userIdColumn: typeof scans.ownerId): SQL
 // the filter that matches a user id with a password sign-in account
 function toPasswordUserFilter(userIdColumn: typeof users.id | typeof scans.ownerId): SQL {
 	return sql`exists (select 1 from ${accounts} where ${accounts.userId} = ${userIdColumn} and ${accounts.providerId} = ${PASSWORD_PROVIDER_ID})`
-}
-
-/** Reserve the unspent balance while an inspection runs or its film is rendering. */
-export async function canFundFreePublicInspection(cents: number, handle?: DbHandle): Promise<boolean> {
-	// The caller holds the transaction through insertion, including across UTC midnight.
-	if (handle) {
-		await handle.execute(sql`select pg_advisory_xact_lock(72371201)`)
-	}
-	const now = new Date()
-	// While holding the lock, read every balance and override on the same connection.
-	const settings = toSpendControlSettings(await loadSpendControlOverrides(handle))
-	const dailyLimitCents = Math.min(settings.scheduledScansCutoffCents, settings.podcastEpisodesCutoffCents)
-	const since = startOfUtcDay(now).toISOString()
-	// Sum today’s spend rows once per inspection while the admission lock is held.
-	const dailyMediaSpend = (handle ?? db)
-		.select({
-			inspectionId: podcastEpisodes.inspectionId,
-			costDollars: sql<number>`sum(${spends.cost})`.as("cost_dollars"),
-		})
-		.from(spends)
-		.innerJoin(podcastEpisodes, eq(podcastEpisodes.id, spends.podcastEpisodeId))
-		.where(and(isNotNull(podcastEpisodes.inspectionId), gte(spends.createdAt, startOfUtcDay(now))))
-		.groupBy(podcastEpisodes.inspectionId)
-		.as("daily_media_spend")
-
-	// Episode and film charges can land on different UTC days.
-	const recordedMedia = sql`(select coalesce(sum(
-		case when ${podcastEpisodes.createdAt} >= ${since} then ${podcastEpisodes.cost} else 0 end
-		+ (select coalesce(sum(${topicVideos.cost}-${topicVideos.costInSpendRows}),0) from ${topicVideos}
-		   where ${topicVideos.podcastEpisodeId}=${podcastEpisodes.id} and ${topicVideos.createdAt}>=${since})
-	),0) from ${podcastEpisodes} where ${podcastEpisodes.inspectionId}=${inspections.id})`
-	// Reserve the unspent balance while an inspection runs or its film is rendering.
-	const [spentCents, [row]] = await Promise.all([
-		loadFreePlanSpendCents(now, handle),
-		(handle ?? db)
-			.select({
-				heldCents: sql<number>`coalesce(sum(greatest(0, ${inspections.readEstimateCents} - floor(100*(${recordedMedia} + coalesce(${dailyMediaSpend.costDollars},0) + case when ${inspections.startedAt} >= ${since} then ${inspections.cost} else 0 end)))),0)`,
-			})
-			.from(inspections)
-			.leftJoin(dailyMediaSpend, eq(dailyMediaSpend.inspectionId, inspections.id))
-			.where(
-				and(
-					eq(inspections.usesFreePublicInspectionAllowance, true),
-					or(
-						eq(inspections.status, "running"),
-						// Publication succeeds before the film finishes. A failed or removed film releases its hold.
-						and(
-							eq(inspections.status, "succeeded"),
-							sql`exists(select 1 from ${podcastEpisodes} join ${topicVideos} on ${topicVideos.podcastEpisodeId}=${podcastEpisodes.id}
-			where ${podcastEpisodes.inspectionId}=${inspections.id} and ${topicVideos.status}='rendering')`,
-						),
-					),
-				),
-			),
-	])
-	return spentCents + Number(row?.heldCents ?? 0) + cents <= dailyLimitCents
 }

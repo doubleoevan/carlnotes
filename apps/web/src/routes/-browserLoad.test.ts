@@ -361,6 +361,54 @@ describe.skipIf(!origin)("built layout on a phone-width browser", () => {
 		}
 	}, 20_000)
 
+	test("a personal plan can finish setup and sees the upgrade prompt only on Start inspection", async () => {
+		// Exercise the signed-in picker with a read-only estimate. The API makes the final plan decision.
+		const { context, page } = await openFixture(true, async () => ({
+			...session,
+			user: { ...session.user, plan: "free" },
+		}))
+		let attempts = 0
+		try {
+			await context.route("**/api/github-app/repositories", (route) => route.fulfill({ json: { repositories: [] } }))
+			await context.route("**/api/inspection-topics/preview", (route) =>
+				route.fulfill({
+					json: {
+						githubOwner: "acme",
+						githubName: "shop",
+						topicName: "Shop Performance inspection",
+						modules: [],
+						inspectableBytes: 1000,
+						estimateCents: 909,
+						frequency: "monthly",
+					},
+				}),
+			)
+			await context.route("**/api/inspection-topics", (route) => {
+				attempts++
+				return route.fulfill({ status: 403, json: { refusal: "planWithoutInspections" } })
+			})
+			await page.goto("/", { waitUntil: "networkidle" })
+			await page.getByRole("button", { name: "New Topic", exact: true }).first().click()
+			const dialog = page.getByRole("dialog")
+			await dialog.getByRole("button", { name: /Inspection/ }).click()
+			await dialog.getByLabel("GitHub repository").fill("https://github.com/acme/shop")
+			await dialog.getByRole("button", { name: "Estimate cost" }).click()
+			await dialog.getByRole("button", { name: "Start inspection" }).waitFor()
+			expect(await dialog.getByLabel("Title", { exact: false }).first().inputValue()).toBe(
+				"Shop Performance inspection",
+			)
+			expect(attempts).toBe(0)
+			expect(new URL(page.url()).pathname).toBe("/")
+			await dialog.getByRole("button", { name: "Start inspection" }).click()
+			await page.waitForURL("**/plans")
+			await page.getByText("Upgrade to Enterprise to start an inspection.", { exact: true }).first().waitFor()
+			expect(attempts).toBe(1)
+			expect(await dialog.count()).toBe(0)
+		} finally {
+			await context.close()
+		}
+	}, 20_000)
+
 	test("an Enterprise reader can open an inspection through New Topic", async () => {
 		// Use the regular creation menu with no inspection page or promotional button.
 		const { context, page } = await openFixture(true, async () => ({

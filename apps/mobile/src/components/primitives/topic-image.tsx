@@ -1,3 +1,7 @@
+import { InspectionIcon } from "@/components/inspection/inspectionIcon"
+import { Badge } from "./badge"
+import { Icon } from "./icon"
+import { Text } from "./text"
 // the mobile implementation of the Nightshift TopicImage: the contract's box as a View, the file through expo-image
 // at the 2x size, and the coffee mug a box with no file shows. an unchecked image's file loads with the session and is
 // never stored
@@ -31,6 +35,21 @@ const ELEMENTS: TopicImageElements = {
 			</SkeletonPulse>
 		),
 	Image: TopicImageFile,
+	InspectionBadge: ({ label, isTopicVideo }) => (
+		<Badge
+			variant="outline"
+			className={
+				isTopicVideo
+					? topicImageClasses.inspectionTopicVideoBadge
+					: label
+						? topicImageClasses.inspectionBadge
+						: topicImageClasses.inspectionIconBadge
+			}
+		>
+			<Icon as={InspectionIcon} className="h-4 w-6 text-foreground" />
+			{label && <Text numberOfLines={1}>{label}</Text>}
+		</Badge>
+	),
 	Placeholder: TopicImagePlaceholder,
 }
 
@@ -88,3 +107,5 @@ export function TopicImage(props: TopicImageProps) {
  * and shadow at the image's corners. The caller adds the width.
  */
 export const TOPIC_IMAGE_FRAME_CLASS = topicImageClasses.frame
+
+export const InspectionBadge = ELEMENTS.InspectionBadge

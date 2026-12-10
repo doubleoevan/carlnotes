@@ -1,3 +1,4 @@
+import type { InspectionIssueType } from "@carlnotes/contracts/inspections"
 import type { ComponentType, ReactNode } from "react"
 import type { DashboardChoice } from "../lib/dashboardCharts"
 
@@ -6,19 +7,34 @@ export type InspectionFilterProps = {
 	label: string
 	buttonLabel: string
 	valueLabel: string
+	counts?: Record<string, number>
 	values: string[]
-	choices: DashboardChoice<string>[]
+	choices: (DashboardChoice<string> & { sortIcon?: "clock" | "🚀" })[]
 	onToggle: (value: string) => void
+	issueTypes?: {
+		choices: { value: InspectionIssueType; label: string }[]
+		selected: InspectionIssueType[]
+		onToggle: (value: InspectionIssueType) => void
+	}
 }
 
 export type InspectionFilterElements = {
 	Menu: ComponentType<Pick<InspectionFilterProps, "label" | "buttonLabel" | "valueLabel"> & { children: ReactNode }>
-	Choice: ComponentType<{ label: string; isSelected: boolean; onSelect: () => void }>
+	Group: ComponentType<{ label: string; children: ReactNode }>
+	Choice: ComponentType<{
+		icon?: "clock" | "🚀"
+		count?: number
+		label: string
+		isSelected: boolean
+		onSelect: () => void
+	}>
 }
 
 /** Keep the Issues and Codebase checklist menus open while changing the checked choices. */
 export function InspectionFilter({
-	elements: { Menu, Choice },
+	elements: { Menu, Choice, Group },
+	issueTypes,
+	counts,
 	choices,
 	values,
 	onToggle,
@@ -29,11 +45,26 @@ export function InspectionFilter({
 			{choices.map((choice) => (
 				<Choice
 					key={choice.value}
+					icon={choice.sortIcon}
+					count={counts ? (counts[choice.value] ?? 0) : undefined}
 					label={choice.label}
 					isSelected={values.includes(choice.value)}
 					onSelect={() => onToggle(choice.value)}
 				/>
 			))}
+			{issueTypes && (
+				<Group label="Issue type">
+					{issueTypes.choices.map(({ value, label }) => (
+						<Choice
+							key={value}
+							count={counts?.[value] ?? 0}
+							label={label}
+							isSelected={!issueTypes.selected.length || issueTypes.selected.includes(value)}
+							onSelect={() => issueTypes.onToggle(value)}
+						/>
+					))}
+				</Group>
+			)}
 		</Menu>
 	)
 }

@@ -20,7 +20,7 @@ import {
 } from "@carlnotes/db/schema/inspections"
 import { topics } from "@carlnotes/db/schema/topics"
 import { gatedTopicColumns, toTopicViewFilter } from "@carlnotes/db/topicPermissions"
-import { and, count, desc, eq, exists, gte, isNull, lt, min, notExists, or, sql } from "drizzle-orm"
+import { and, count, desc, eq, exists, gte, isNull, lt, min, ne, notExists, or, sql } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
 import { loadAdminPrivateInspectionNames } from "./inspection/inspectionTopicNames"
 
@@ -190,7 +190,7 @@ export async function loadAdminInspectionContext(
 						toDiscoverableRepositoryFilter(),
 					),
 					and(
-						eq(topics.visibility, "private"),
+						ne(topics.visibility, "public"),
 						toTopicRoleFilter(adminId),
 						exists(
 							db

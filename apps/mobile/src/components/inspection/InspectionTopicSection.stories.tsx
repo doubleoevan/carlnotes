@@ -7,6 +7,7 @@ import { FIX_PROMPT_STORY_REQUESTS } from "@carlnotes/core/lib/fixPromptDialogSt
 import {
 	INSPECTION_REPORT_CARD_STORY_READS,
 	INSPECTION_REPORT_CARD_STORY_TOPIC,
+	TECH_STACK_STORY_REPORT_CARD,
 } from "@carlnotes/core/lib/inspectionReportCardStories"
 import {
 	INSPECTION_STORY_FAILED_REPOSITORY,
@@ -14,7 +15,8 @@ import {
 	INSPECTION_STORY_REPOSITORY,
 	INSPECTION_STORY_RUNNING_REPOSITORY,
 	toStoryFindingsState,
-	useQualitySortStory,
+	useInspectionIssueFiltersStory,
+	useTechStackStoryState,
 } from "@carlnotes/core/lib/inspectionTopicPageStories"
 import type { Meta, StoryObj } from "@storybook/react-native"
 import { ScrollView } from "react-native"
@@ -43,10 +45,18 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
+// Exercise status and issue type together without a live repository.
+export const PerformanceFilter: Story = {
+	render: function PerformanceFilterExample(args) {
+		const findingsState = useInspectionIssueFiltersStory("performance")
+		return <InspectionTopicSectionExample {...args} inspectionKind="performance" findingsState={findingsState} />
+	},
+}
+
 // the Quality list reuses the same filter menu and issue rows
 export const QualitySort: Story = {
 	render: function QualitySortExample(args) {
-		const findingsState = useQualitySortStory()
+		const findingsState = useInspectionIssueFiltersStory("quality")
 		return <InspectionTopicSectionExample {...args} inspectionKind="quality" findingsState={findingsState} />
 	},
 }
@@ -77,7 +87,7 @@ function InspectionTopicSectionExample({
 	canUpdateInspectionFindings,
 	canEdit,
 }: {
-	inspectionKind?: "performance" | "quality"
+	inspectionKind?: "performance" | "quality" | "upgrades"
 	inspectionRepository: InspectionRepositoryLineData
 	findingsState: InspectionFindingsState
 	canRate: boolean
@@ -111,16 +121,46 @@ function InspectionTopicSectionExample({
 					/>
 				)}
 				reportButton={
-					inspectionKind === "performance" && (
+					inspectionKind === "upgrades" ? (
 						<InspectionReportButton
-							topic={INSPECTION_REPORT_CARD_STORY_TOPIC}
-							{...INSPECTION_REPORT_CARD_STORY_READS[canReadFixPrompts ? "member" : "visitor"]}
+							topic={{ id: "shop", name: "Shop Tech Stack", inspectionKind }}
+							reportCard={TECH_STACK_STORY_REPORT_CARD}
+							canFixAll={canReadFixPrompts}
 							onOpenSubject={findingsState.showSubject}
+							isPackageCoverageIncomplete={findingsState.isPackageCoverageIncomplete}
 						/>
+					) : (
+						inspectionKind === "performance" && (
+							<InspectionReportButton
+								topic={INSPECTION_REPORT_CARD_STORY_TOPIC}
+								{...INSPECTION_REPORT_CARD_STORY_READS[canReadFixPrompts ? "member" : "visitor"]}
+								onOpenSubject={findingsState.showSubject}
+							/>
+						)
 					)
 				}
 				elements={INSPECTION_FINDINGS_LIST_ELEMENTS}
 			/>
 		</ScrollView>
 	)
+}
+
+// The same Issues card opens Report even when this read only collected package evidence.
+export const TechStack: Story = {
+	render: function TechStackExample(args) {
+		const state = useTechStackStoryState(args.findingsState)
+		return <InspectionTopicSectionExample {...args} inspectionKind="upgrades" findingsState={state} />
+	},
+}
+export const TechStackVisitor: Story = {
+	...TechStack,
+	args: { canReadFixPrompts: false },
+}
+export const TechStackPartial: Story = {
+	...TechStack,
+	args: { findingsState: { ...toStoryFindingsState(), isPackageCoverageIncomplete: true } },
+}
+export const TechStackEmpty: Story = {
+	...TechStack,
+	args: { findingsState: { ...toStoryFindingsState(), inspectionPackageChanges: [] } },
 }

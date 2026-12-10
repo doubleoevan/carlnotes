@@ -27,7 +27,7 @@ The system SHALL show and persist mode, reason, base and target commits, measure
 #### Scenario: Unchanged work
 
 - **WHEN** the SHA and selection match the previous success
-- **THEN** skip ordinary completed work but permit a confirmed owner Full re-read
+- **THEN** refresh external evidence for a due weekly Tech Stack inspection and permit a confirmed owner Full re-read
 
 #### Scenario: Stale estimate
 

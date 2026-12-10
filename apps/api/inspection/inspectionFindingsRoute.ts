@@ -19,6 +19,7 @@ import { loadViewableTopic } from "../topic/accessibleFindings"
 import { rateInspectionFinding } from "./inspectionFindingRatings"
 import { readInspectionFinding, readInspectionFindings } from "./inspectionFindingsRead"
 import { type InspectionFindingAction, updateInspectionFinding } from "./inspectionFindingUpdates"
+import { readInspectionPackageChanges } from "./inspectionPackageChanges"
 import { loadInspectionPermissions } from "./inspectionTopicPage"
 
 // the routes. a Topic the caller may not view reads as not found, and a read holds the reader's own thumbs, so no cache
@@ -38,6 +39,7 @@ export const inspectionFindingsRoute = new Hono<AppEnv>()
 		// does not parse. the Topics feed asks for five issues and an individual Topic defaults to ten
 		const {
 			statuses,
+			issueTypes,
 			subject,
 			sort,
 			isInspected,
@@ -48,6 +50,8 @@ export const inspectionFindingsRoute = new Hono<AppEnv>()
 		const pageSize = page && !cursor ? (requestedPageSize ?? INSPECTION_FINDINGS_LIST_PAGE_SIZE) : undefined
 		const [findingsPage, { canReadFixPrompts, canUpdateInspectionFindings }] = await Promise.all([
 			readInspectionFindings({
+				includePackageChanges: topic.inspectionKind === "upgrades" && !!pageSize,
+				issueTypes,
 				topicId,
 				userId,
 				statuses,
@@ -65,6 +69,9 @@ export const inspectionFindingsRoute = new Hono<AppEnv>()
 		}
 		const findingsResponse: InspectionFindingsResponse = {
 			...findingsPage,
+			...(topic.inspectionKind === "upgrades" && !pageSize
+				? await readInspectionPackageChanges(topicId, issueTypes)
+				: {}),
 			canReadFixPrompts,
 			canUpdateInspectionFindings,
 		}

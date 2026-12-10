@@ -125,6 +125,7 @@ export function TopicInfo(props: TopicInfoProps) {
 				{!props.isCard && (
 					<div className="py-3">
 						<TopicImageLink
+							inspectionKind={topic.inspectionKind}
 							image={topic.image}
 							size="page"
 							name={topic.name}
@@ -132,6 +133,11 @@ export function TopicInfo(props: TopicInfoProps) {
 							path={toTopicPath(topic)}
 							label={`Open ${topic.name}`}
 						/>
+						{toInspectionRepositoryLine(topic)?.inspectionStatus === "running" && (
+							<div role="status">
+								<CoffeeLoading className="min-h-12 text-base" />
+							</div>
+						)}
 					</div>
 				)}
 

@@ -1,10 +1,12 @@
-// the six Health Code Inspection tools, registered after every other tool: create_inspection,
-// read_inspection_findings, read_inspection_report_card, read_fix_prompt, mark_inspection_finding_fixed, and
-// dismiss_inspection_finding. each
-// calls the function its web route calls, which asks the gate on every call, and fences what a repository or a model
-// wrote. the creation tool can also convert a free Topic after confirmation
+// Inspection tools share the web routes’ permission checks and mark repository and model text as untrusted.
+
 import { inspectionKinds, isInspectionEnabled } from "@carlnotes/contracts/enums"
-import { fixPromptFormats } from "@carlnotes/contracts/fixPrompts"
+import { fixPromptFormats, fixPromptQuery } from "@carlnotes/contracts/fixPrompts"
+import {
+	packageChangeKinds,
+	packageChangeSortOptions,
+	selectInspectionPackageChanges,
+} from "@carlnotes/contracts/inspectionPackageChanges"
 import {
 	INSPECTION_FINDINGS_PAGE_SIZE,
 	INSPECTION_SIZE_LIMIT_BYTES,
@@ -26,6 +28,7 @@ import { eq } from "drizzle-orm"
 import { z } from "zod"
 import { readInspectionFindings } from "../inspection/inspectionFindingsRead"
 import { type InspectionFindingAction, updateInspectionFinding } from "../inspection/inspectionFindingUpdates"
+import { readInspectionPackageChanges } from "../inspection/inspectionPackageChanges"
 import { callCreateInspection } from "./createInspectionResults"
 import { callReadFixPrompt, MISSING_INSPECTION_FINDING_TEXT } from "./fixPromptResults"
 import { registerReadInspectionReportCardTool } from "./inspectionReportCardTool"
@@ -48,12 +51,12 @@ import {
 	toTextResult,
 } from "./toolShapes"
 
-// an Inspection Finding's id, which read_inspection_findings returns
+// Both inspection lists return the same Inspection Finding ID for an action.
 const inspectionFindingIdArgument = z
 	.string()
 	.max(200)
 	.refine((id) => !CONTROL_CHARACTER_PATTERN.test(id), "Inspection finding ids cannot contain control characters")
-	.describe("The finding's inspectionFindingId, which read_inspection_findings returns.")
+	.describe("The inspectionFindingId from read_inspection_findings or an action in read_inspection_upgrades.")
 
 // an Inspection Finding as a read_inspection_findings item holds it: every field the findings read returns, which
 // leaves out the fix sketch, with what a repository or a model wrote fenced. never an McpFinding, which is a Scan
@@ -76,7 +79,7 @@ type InspectionFindingStatusTexts = {
 const RESTORE_LINE = "It can be restored on the topic page."
 
 /**
- * Registers the six inspection tools, last of every tool.
+ * Registers the inspection tools in discovery order, with the two Tech Stack reads last.
  */
 export function registerInspectionTools(registerToolsOptions: RegisterToolsOptions): void {
 	registerCreateInspectionTool(registerToolsOptions)
@@ -84,30 +87,86 @@ export function registerInspectionTools(registerToolsOptions: RegisterToolsOptio
 	registerReadInspectionReportCardTool(registerToolsOptions)
 	registerReadFixPromptTool(registerToolsOptions)
 	registerInspectionFindingStatusTools(registerToolsOptions)
+	const { mcpServer, toolCaller, routeTopicId } = registerToolsOptions
+	mcpServer.registerTool(
+		"read_inspection_upgrades",
+		{
+			title: "Read Tech Stack changes",
+			description:
+				"List Carl's dependency changes, release notes and adoption actions for a visible CarlNotes Tech Stack Health Code Inspection.",
+			inputSchema: {
+				topic_id: topicIdArgument,
+				search: z.string().max(200).optional(),
+				kinds: z.array(z.enum([...packageChangeKinds, "Deprecated calls in this repo"])).optional(),
+				sort: z.enum(packageChangeSortOptions).optional(),
+				offset: z.number().int().nonnegative().optional(),
+			},
+			annotations: {
+				title: "Read Tech Stack changes",
+				readOnlyHint: true,
+				destructiveHint: false,
+				idempotentHint: true,
+				openWorldHint: false,
+			},
+		},
+		async ({ topic_id, search, kinds, sort, offset = 0 }) => {
+			// recheck the bound Topic on every page
+			const toolTopicId = toToolTopicId(routeTopicId, topic_id ?? null)
+			if ("rejection" in toolTopicId) {
+				return toTextResult(toolTopicId.rejection, true)
+			}
+			const topic = await loadVisibleTopic(toolCaller, toolTopicId.topicId)
+			if (topic?.inspectionKind !== "upgrades") {
+				return toPageResult(null)
+			}
+			const { inspectionPackageChanges, isPackageCoverageIncomplete, packageInspectionSnapshot } =
+				await readInspectionPackageChanges(topic.id)
+			const rows = selectInspectionPackageChanges(inspectionPackageChanges, search, kinds, sort)
+			// Fence every repository and release string before applying the MCP response budget.
+			const fence = toUntrustedFence()
+			const page = rows.slice(offset, offset + 10).map((row) => ({
+				...row,
+				packageName: fence(row.packageName),
+				...(row.replacementPackageName ? { replacementPackageName: fence(row.replacementPackageName) } : {}),
+				packageEvidenceUrl: fence(row.packageEvidenceUrl),
+				...(row.packageRepositoryUrl ? { packageRepositoryUrl: fence(row.packageRepositoryUrl) } : {}),
+				packageChangeSummary: fence(row.packageChangeSummary),
+				packageChangeReason: fence(row.packageChangeReason),
+				declaringWorkspacePaths: row.declaringWorkspacePaths.slice(0, 20).map((path) => fence(path)),
+				packageCallSites: row.packageCallSites.slice(0, 20).map((site) => ({
+					...site,
+					filePath: fence(site.filePath),
+					symbolName: fence(site.symbolName),
+					api: fence(site.api),
+					...(site.subpath ? { subpath: fence(site.subpath) } : {}),
+				})),
+				packageCallSiteCount: row.packageCallSites.length,
+			}))
+			const { items } = packPage(page, 0, MCP_PAGE_MAX_CHARS, 10, 1)
+			return toJsonResult({
+				items,
+				packageInspectionSnapshot,
+				isPackageCoverageIncomplete,
+				notice: REPOSITORY_TEXT_NOTICE,
+				nextOffset: items.length && offset + items.length < rows.length ? offset + items.length : null,
+			})
+		},
+	)
+	registerReadFixPromptTool(registerToolsOptions, true)
 }
 
 // create_inspection, which takes no topic and acts alike on the bound route
 function registerCreateInspectionTool({ mcpServer, toolCaller }: RegisterToolsOptions): void {
 	// Keep the advertised inputs in sync with the available inspection kinds.
-	const isQualityEnabled = isInspectionEnabled("quality")
-	const overview = isQualityEnabled
-		? "Preview a public GitHub repository for a CarlNotes Health Code Inspection. After confirmation, create a private inspection topic or switch the existing free topic to paid inspections. The account can use one free monthly Quality inspection for a public repo."
-		: "Preview a public GitHub repository for a CarlNotes Health Code Inspection. After confirmation, create a private inspection topic."
+	const overview =
+		"Preview a public GitHub repository for a Health Code Inspection. Enterprise users and admins can create an invite-only inspection topic for Performance, Code Quality or Tech Stack after confirmation."
 	mcpServer.registerTool(
 		"create_inspection",
 		{
 			title: "Create an inspection",
-			description: `${overview} The first call creates and spends nothing. It returns the repository's modules with their sizes, what is picked against the ${toMegabyteText(INSPECTION_SIZE_LIMIT_BYTES)} inspection size limit, an estimate in cents, and a confirmation. Show the estimate to the user and wait for them to confirm, then repeat the same fields with that confirmation, which starts the inspection. Paid inspections use the monthly budget. A repository over the limit needs module_paths whose total fits. Use it when the user asks Carl or CarlNotes to inspect a repository, with phrases like inspect my repo or check my repo's performance.`,
+			description: `${overview} The first call creates and spends nothing. It returns the repository's modules with their sizes, what is picked against the ${toMegabyteText(INSPECTION_SIZE_LIMIT_BYTES)} inspection size limit, an estimate in cents, and a confirmation. Show the estimate to the user and wait for them to confirm, then repeat the same fields with that confirmation, which starts the inspection. Inspections use the monthly budget. A repository over the limit needs module_paths whose total fits. Use it when the user asks Carl or CarlNotes to inspect a repository, with phrases like inspect my repo or check my repo's performance.`,
 			inputSchema: {
 				repository_url: z.string().max(2000).describe("The repository's url, as https://github.com/owner/name."),
-				...(isQualityEnabled
-					? {
-							uses_free_public_inspection_allowance: z
-								.boolean()
-								.optional()
-								.describe("Use the free monthly Quality inspection for a public repo. Defaults to true for Quality."),
-						}
-					: {}),
 				inspection_kind: z
 					.enum(inspectionKinds.filter((inspectionKind) => isInspectionEnabled(inspectionKind)))
 					.describe("What to inspect the repository for."),
@@ -130,13 +189,9 @@ function registerCreateInspectionTool({ mcpServer, toolCaller }: RegisterToolsOp
 				openWorldHint: true,
 			},
 		},
-		async ({ repository_url, inspection_kind, module_paths, confirmation, uses_free_public_inspection_allowance }) => {
+		async ({ repository_url, inspection_kind, module_paths, confirmation }) => {
 			if (toolCaller.kind !== "user") {
 				return toTextResult(CONNECT_ACCOUNT_TEXT)
-			}
-			// A free request must never fall through to a paid Performance preview.
-			if (uses_free_public_inspection_allowance === true && inspection_kind !== "quality") {
-				return toTextResult("uses_free_public_inspection_allowance applies only to Quality inspections.", true)
 			}
 			return callCreateInspection({
 				userId: toolCaller.userId,
@@ -144,10 +199,6 @@ function registerCreateInspectionTool({ mcpServer, toolCaller }: RegisterToolsOp
 				clientId: toolCaller.clientId,
 				repositoryUrl: repository_url.trim(),
 				inspectionKind: inspection_kind,
-				usesFreePublicInspectionAllowance:
-					isQualityEnabled && typeof uses_free_public_inspection_allowance === "boolean"
-						? uses_free_public_inspection_allowance
-						: undefined,
 				modulePaths: module_paths,
 				confirmation,
 			})
@@ -202,26 +253,44 @@ function registerReadInspectionFindingsTool({ mcpServer, toolCaller, routeTopicI
 	)
 }
 
-// read_fix_prompt, which asks the gate on every call
-function registerReadFixPromptTool({ mcpServer, toolCaller, routeTopicId }: RegisterToolsOptions): void {
+// Both prompt tools check permission on every call. A package change also needs a published action.
+function registerReadFixPromptTool(
+	{ mcpServer, toolCaller, routeTopicId }: RegisterToolsOptions,
+	isPackageChange = false,
+): void {
 	mcpServer.registerTool(
-		"read_fix_prompt",
+		isPackageChange ? "read_upgrade_fix_prompt" : "read_fix_prompt",
 		{
-			title: "Read a fix prompt",
-			description: `Return a fix prompt for a CarlNotes Health Code Inspection finding: a prompt for the user's own coding agent that checks the finding still holds, then fixes it, with Carl's tested models. It is built from the finding at once and costs nothing. format picks agentPrompt or githubIssue. Use it when the user asks Carl or CarlNotes for a fix prompt or to fix this finding.`,
+			title: isPackageChange ? "Read a package change fix prompt" : "Read a fix prompt",
+			description: isPackageChange
+				? "Return Carl's copyable fix prompt for a published Tech Stack action from a CarlNotes Health Code Inspection. Use its inspectionFindingId and packageChangeActionId from read_inspection_upgrades as inspection_finding_id and package_change_action_id. A migration asks the coding agent to write an OpenSpec plan and wait for approval before editing code. Choose agentPrompt or githubIssue. Reading the prompt is free."
+				: "Return Carl's copyable fix prompt for a CarlNotes Health Code Inspection finding. The prompt asks the coding agent to check the current code before acting. Choose agentPrompt or githubIssue. Reading the prompt is free.",
 			inputSchema: {
 				inspection_finding_id: inspectionFindingIdArgument,
+				...(isPackageChange
+					? {
+							upgrade_action_id: fixPromptQuery.shape.upgradeActionId,
+							package_change_action_id: fixPromptQuery.shape.packageChangeActionId.describe(
+								"The packageChangeActionId from read_inspection_upgrades. Required when the issue has multiple actions.",
+							),
+						}
+					: {}),
 				format: z.enum(fixPromptFormats).optional().describe("The fix prompt's format. Leave out for agentPrompt."),
 			},
 			annotations: {
-				title: "Read a fix prompt",
+				title: isPackageChange ? "Read a package change fix prompt" : "Read a fix prompt",
 				readOnlyHint: true,
 				destructiveHint: false,
 				idempotentHint: true,
 				openWorldHint: false,
 			},
 		},
-		async ({ inspection_finding_id, format }) => {
+		async ({
+			inspection_finding_id,
+			format,
+			upgrade_action_id,
+			package_change_action_id: requestedActionId = upgrade_action_id,
+		}) => {
 			// a visitor reads no Fix Prompt
 			if (toolCaller.kind !== "user") {
 				return toTextResult(CONNECT_ACCOUNT_TEXT)
@@ -232,10 +301,28 @@ function registerReadFixPromptTool({ mcpServer, toolCaller, routeTopicId }: Regi
 			if ("rejection" in findingTopic) {
 				return findingTopic.rejection
 			}
+			let packageChangeActionId: string | undefined
+			if (isPackageChange) {
+				const topic = await loadVisibleTopic(toolCaller, findingTopic.topicId)
+				if (topic?.inspectionKind !== "upgrades") {
+					return toPageResult(null)
+				}
+				const { inspectionPackageChanges } = await readInspectionPackageChanges(topic.id)
+				const actions = inspectionPackageChanges.filter(
+					(row) =>
+						row.inspectionFindingId === inspection_finding_id &&
+						(requestedActionId === undefined || row.packageChangeActionId === requestedActionId),
+				)
+				if (actions.length !== 1) {
+					return toPageResult(null)
+				}
+				packageChangeActionId = actions[0]?.packageChangeActionId
+			}
 			const readOptions = {
 				userId: toolCaller.userId,
 				topicId: findingTopic.topicId,
 				inspectionFindingId: inspection_finding_id,
+				...(packageChangeActionId ? { packageChangeActionId } : {}),
 			}
 			return callReadFixPrompt({ readOptions, format: format ?? "agentPrompt" })
 		},

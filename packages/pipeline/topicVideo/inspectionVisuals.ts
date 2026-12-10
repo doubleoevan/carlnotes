@@ -63,6 +63,7 @@ type VisualChapter = { chapterKind: InspectionChapterKind; title: string; inspec
 
 // the architecture graph, the published chapters in order, and each Inspection Finding's highlight and still by id
 export type ToInspectionVisualsOptions = {
+	hostForScope?: boolean
 	graph: InspectionGraph
 	chapters: VisualChapter[]
 	findingHighlights: Record<string, InspectionFindingHighlight>
@@ -87,6 +88,7 @@ export function toInspectionGraph(architecture: InspectionArchitecture): Inspect
  * Returns the visuals of each published chapter in order, from the graph, the highlights, and the stills.
  */
 export function toInspectionVisuals({
+	hostForScope,
 	graph,
 	chapters,
 	findingHighlights,
@@ -95,6 +97,20 @@ export function toInspectionVisuals({
 	// each chapter's D2 texts, highlight, motion, and a finding chapter's still
 	return {
 		chapters: chapters.map(({ chapterKind, title, inspectionFindingId }) => {
+			// A scope update has no code location to illustrate.
+			if (hostForScope && chapterKind === "architecture") {
+				return {
+					chapterKind,
+					title,
+					inspectionFindingId: null,
+					d2Texts: [],
+					highlight: { nodeNames: [], edges: [] },
+					motion: "none" as const,
+					filePath: null,
+					codeLines: null,
+					fixSketch: null,
+				}
+			}
 			// a finding chapter's own highlight and still, and none for the architecture chapter
 			const findingHighlight = (inspectionFindingId && findingHighlights[inspectionFindingId]) || NO_HIGHLIGHT
 			const findingStill = inspectionFindingId ? findingStills[inspectionFindingId] : undefined

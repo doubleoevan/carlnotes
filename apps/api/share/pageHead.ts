@@ -197,7 +197,7 @@ export async function loadPodcastEpisodePageHead(
 	}
 	// Private inspections have no public card. The page owner still needs the head after a live grant check.
 	const { topic } = podcastEpisodePageRow
-	if (topic.inspectionKind && topic.visibility === "private" && !(await isAllowed(userId, "topic:view", topic))) {
+	if (topic.inspectionKind && topic.visibility !== "public" && !(await isAllowed(userId, "topic:view", topic))) {
 		return null
 	}
 	return toPodcastEpisodePageHead({

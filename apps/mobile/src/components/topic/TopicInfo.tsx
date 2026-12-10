@@ -160,19 +160,7 @@ export function TopicInfoContent({
 			) : null}
 			<TopicBarista topic={topic} isCard={isCard} />
 			{/* the topic's image at full width, in the sheet only. it is the sheet's one link to the topic's screen */}
-			{!isCard && (
-				<View className="py-3">
-					<TopicImageLink
-						image={topic.image}
-						size="page"
-						name={topic.name}
-						className={SHEET_TOPIC_IMAGE_CLASS}
-						path={toTopicPath(topic)}
-						label={`Open ${topic.name}`}
-						onOpen={onClose}
-					/>
-				</View>
-			)}
+			{!isCard && <TopicInfoImage topic={topic} onClose={onClose} />}
 			<TopicPrompt topic={topic} isCard={isCard} />
 			{/* an inspection Topic's report card, in the sheet only */}
 			{!isCard && isInspectionTopic(topic) ? <InspectionReportCardInfoSection topic={topic} /> : null}
@@ -417,5 +405,24 @@ function TopicScanNoteSection({ topic, isCard }: { topic: TopicDetails; isCard: 
 				</Button>
 			) : null}
 		</InfoSection>
+	)
+}
+
+// The sheet opens the Topic and shows progress while its inspection runs.
+function TopicInfoImage({ topic, onClose }: { topic: TopicDetails; onClose?: () => void }) {
+	return (
+		<View className="py-3">
+			<TopicImageLink
+				inspectionKind={topic.inspectionKind}
+				image={topic.image}
+				size="page"
+				name={topic.name}
+				className={SHEET_TOPIC_IMAGE_CLASS}
+				path={toTopicPath(topic)}
+				label={`Open ${topic.name}`}
+				onOpen={onClose}
+			/>
+			{toInspectionRepositoryLine(topic)?.inspectionStatus === "running" && <CoffeeLoading className="py-3" isSmall />}
+		</View>
 	)
 }

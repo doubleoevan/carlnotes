@@ -196,13 +196,18 @@ export async function loadRenderedPodcastFeed({
 	listener,
 	format = "audio",
 }: LoadRenderedPodcastFeedOptions): Promise<RenderedPodcastFeed> {
-	// return the cached feed if there is one
+	// restricted inspections have no feed. Tech Stack must reflect the current published evidence on every read
+	if (isRestrictedInspection(topic)) {
+		throw new Error("Inspection feed unavailable")
+	}
+	const shouldBypassFeedCache = topic.inspectionKind === "upgrades"
+
 	const podcastFeedCacheKey = toPodcastFeedCacheKey({
 		topicId: topic.id,
 		listenerUserId: listener?.userId ?? null,
 		format,
 	})
-	const cachedPodcastFeed = await readRedisJson<RenderedPodcastFeed>(podcastFeedCacheKey)
+	const cachedPodcastFeed = shouldBypassFeedCache ? null : await readRedisJson<RenderedPodcastFeed>(podcastFeedCacheKey)
 	if (cachedPodcastFeed) {
 		return cachedPodcastFeed
 	}
@@ -233,6 +238,9 @@ export async function loadRenderedPodcastFeed({
 
 	// build the feed, and keep the previous build's modified time if the feed's etag is unchanged
 	const builtPodcastFeed = toRenderedPodcastFeed({ topic, listener, format }, formatPodcastFeedEpisodes)
+	if (shouldBypassFeedCache) {
+		return builtPodcastFeed
+	}
 	const podcastFeedVersionKey = `${podcastFeedCacheKey}:version`
 	const previousPodcastFeedVersion = await readRedisJson<Omit<RenderedPodcastFeed, "xml">>(podcastFeedVersionKey)
 	const lastModifiedMs =

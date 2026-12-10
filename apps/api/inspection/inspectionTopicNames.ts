@@ -1,6 +1,5 @@
-import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { INSPECTION_KIND_NAMES } from "@carlnotes/contracts/inspections"
-import { TOPIC_NAME_CHARS } from "@carlnotes/contracts/topics"
+import { toInspectionTopicName } from "@carlnotes/contracts/topics"
 import { db } from "@carlnotes/db"
 import { toTopicRoleFilter } from "@carlnotes/db/contentFilters"
 import { authorizedRepositoryColumns } from "@carlnotes/db/inspectionMetadata"
@@ -9,25 +8,13 @@ import { topics } from "@carlnotes/db/schema/topics"
 import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm"
 
 type InspectionTopicIdentity = Pick<typeof topics.$inferSelect, "id" | "name" | "visibility" | "inspectionKind">
-/**
- * Returns an inspection Topic's default name: the repository's name on GitHub with its dashes, underscores, and dots as
- * spaces and each word capitalized, or the name as it is if it has no words, then the inspection kind's name, as
- * "Bean Market Performance" for bean-market. A long repository name is cut so the kind's name always fits.
- */
-export function toInspectionTopicName(repository: { githubName: string }, inspectionKind: InspectionKind): string {
-	// Keep room for the inspection kind even with a long repository name.
-	const kindName = INSPECTION_KIND_NAMES[inspectionKind]
-	const words = repository.githubName.split(/[-_.]+/).filter(Boolean)
-	const name = words.map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" ") || repository.githubName
-	return `${name.slice(0, TOPIC_NAME_CHARS - kindName.length - 1).trim()} ${kindName}`
-}
-
 // Older private inspections used both forms as automatic titles. Never replace an owner's custom title.
 function hasDefaultInspectionName(topic: InspectionTopicIdentity): boolean {
 	return (
-		topic.visibility === "private" &&
+		topic.visibility !== "public" &&
 		topic.inspectionKind !== null &&
-		((topic.inspectionKind === "performance" && topic.name === "Private performance inspection") ||
+		((topic.inspectionKind === "quality" && topic.name === "Quality inspection") ||
+			(topic.inspectionKind === "performance" && topic.name === "Private performance inspection") ||
 			topic.name === `${INSPECTION_KIND_NAMES[topic.inspectionKind]} inspection`)
 	)
 }
@@ -76,7 +63,7 @@ export async function loadAdminPrivateInspectionNames(
 			inArray(inspectionRepositories.topicId, topicIds),
 			ne(inspectionRepositories.repositoryVisibility, "public"),
 			sql`${inspectionRepositories.pauseReason} is distinct from 'unavailable'`,
-			eq(topics.visibility, "private"),
+			ne(topics.visibility, "public"),
 			toTopicRoleFilter(adminId),
 		),
 	)

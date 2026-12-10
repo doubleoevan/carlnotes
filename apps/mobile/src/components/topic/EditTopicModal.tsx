@@ -189,6 +189,7 @@ export function EditTopicModal({
 				<TopicVisibilityFields
 					fields={fields}
 					isInspection={isInspection}
+					isPrivateRepository={topic?.inspectionRepository?.isPrivateRepository}
 					isVisibilityLocked={topic?.inspectionRepository?.isVisibilityLocked}
 				/>
 				{fields.visibility !== "private" && (
@@ -304,10 +305,12 @@ export function EditTopicModal({
 function TopicVisibilityFields({
 	fields,
 	isInspection,
+	isPrivateRepository,
 	isVisibilityLocked,
 }: {
 	fields: ReturnType<typeof useTopicFields<TopicAttachmentFile>>
 	isInspection: boolean
+	isPrivateRepository?: boolean
 	isVisibilityLocked?: boolean
 }) {
 	if (isVisibilityLocked) {
@@ -329,7 +332,13 @@ function TopicVisibilityFields({
 					/>
 				</View>
 			)}
-			<VisibilitySelect className="min-w-32 flex-1" visibility={fields.visibility} onChange={fields.setVisibility} />
+			<VisibilitySelect
+				isInspection={isInspection}
+				isPrivateRepository={isPrivateRepository}
+				className="min-w-32 flex-1"
+				visibility={fields.visibility}
+				onChange={fields.setVisibility}
+			/>
 		</View>
 	)
 }

@@ -59,7 +59,7 @@ const TOPIC_PREVIEW: TopicPreview = {
 const AUTHOR_AVATAR = { avatarKey: "avatars/member-1.png" }
 
 // the invite Topic's row as the Topic preview's read selects it: the Topic's fields, then its owner's
-const INVITE_TOPIC_PREVIEW_ROW = ["topic-1", "Coffee", null, null, "invite", "topichash", "owner-1", "TopicOwner"]
+const INVITE_TOPIC_PREVIEW_ROW = ["topic-1", "Coffee", null, null, "invite", null, "topichash", "owner-1", "TopicOwner"]
 
 afterEach(() => {
 	mock.restore()

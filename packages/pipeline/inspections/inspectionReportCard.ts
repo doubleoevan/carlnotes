@@ -63,10 +63,16 @@ export function toInspectionReportCard({
 	fixedCount,
 }: InspectionReportCardOptions): StoredInspectionReportCard {
 	// the findings that count: open or reopened, in a file the Inspection inspected
-	const countedFindings = findings.filter(
+	const graded = findings.filter(
+		(row) =>
+			row.findingType !== "adoptPackageFeature" &&
+			row.findingType !== "adopt" &&
+			row.findingType !== "reviewPackageChange",
+	)
+	const countedFindings = graded.filter(
 		({ status, isNotInspected }) => (status === "open" || status === "reopened") && !isNotInspected,
 	)
-	const dismissedCount = findings.filter(({ status }) => status === "dismissed").length
+	const dismissedCount = graded.filter(({ status }) => status === "dismissed").length
 
 	// each subject's row from its own findings over the same lines
 	const subjects = INSPECTION_KINDS[inspectionKind].subjects.map((subject) => {

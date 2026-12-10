@@ -2,12 +2,12 @@
 // preview, a repository over the limit with its workspaces table, a pick, each refusal the dialog must show in place, and
 // requests that answer at once, and the Inspect button's start and stop
 import {
-	INSPECTION_KIND_NAMES,
 	type InspectionPreviewPayload,
 	type InspectionPreviewResponse,
 	type RepositoryModule,
 	toDefaultInspectionEstimateCents,
 } from "@carlnotes/contracts/inspections"
+import { toInspectionTopicName } from "@carlnotes/contracts/topics"
 import type { InspectionStartRequests } from "../components/InspectionStartButton"
 import type { NewInspectionRequests } from "../components/NewInspectionDialog"
 import {
@@ -32,14 +32,10 @@ const TYPED_STATE: NewInspectionState = {
 	repositoryUrl: "https://github.com/roastery-labs/bean-market",
 }
 
-// Keep the selected funding and confirmation when the owner changes workspaces.
+// Keep the selected inspection type when the owner changes workspaces.
 function toStoryInspectionPreview(
 	modulePaths: string[],
-	{
-		inspectionKind,
-		usesFreePublicInspectionAllowance,
-		githubGrantId,
-	}: Pick<InspectionPreviewPayload, "inspectionKind" | "usesFreePublicInspectionAllowance" | "githubGrantId"> = {
+	{ inspectionKind }: Pick<InspectionPreviewPayload, "inspectionKind"> = {
 		inspectionKind: "performance",
 	},
 ): InspectionPreviewResponse {
@@ -49,16 +45,8 @@ function toStoryInspectionPreview(
 	return {
 		githubOwner: "roastery-labs",
 		githubName: "bean-market",
-		topicName: `Bean Market ${INSPECTION_KIND_NAMES[inspectionKind]}`,
-		...(inspectionKind === "quality" && !githubGrantId
-			? usesFreePublicInspectionAllowance === false
-				? {
-						usesFreePublicInspectionAllowance: false,
-						frequency: "weekly" as const,
-						conversionTopicId: "existing-topic",
-					}
-				: { usesFreePublicInspectionAllowance: true, frequency: "monthly" as const }
-			: {}),
+		frequency: inspectionKind === "upgrades" ? "weekly" : "monthly",
+		topicName: toInspectionTopicName({ githubName: "bean-market" }, inspectionKind),
 		modules: STORY_MODULES,
 		inspectableBytes,
 		estimateCents,
@@ -83,21 +71,11 @@ const PICKED_STATE = withToggledModule(
  */
 export const NEW_INSPECTION_STORY_STATES = {
 	empty: EMPTY_NEW_INSPECTION,
-	qualityPublic: withInspectionPreviewResult(
-		{ ...PICKED_STATE, inspectionKind: "quality", usesFreePublicInspectionAllowance: true },
-		toStoryInspectionPreview(PICKED_STATE.modulePaths, {
-			inspectionKind: "quality",
-			usesFreePublicInspectionAllowance: true,
-		}),
-	),
-	qualityConversion: withInspectionPreviewResult(
-		{ ...PICKED_STATE, inspectionKind: "quality", usesFreePublicInspectionAllowance: false },
-		toStoryInspectionPreview(PICKED_STATE.modulePaths, {
-			inspectionKind: "quality",
-			usesFreePublicInspectionAllowance: false,
-		}),
-	),
 	overSizeLimit: OVER_SIZE_LIMIT_STATE,
+	privateRepository: withInspectionPreviewResult(PICKED_STATE, {
+		...toStoryInspectionPreview(PICKED_STATE.modulePaths),
+		isPrivateRepository: true,
+	}),
 	modulesPicked: withInspectionPreviewResult(PICKED_STATE, toStoryInspectionPreview(PICKED_STATE.modulePaths)),
 	paused: withInspectionPreviewResult(TYPED_STATE, { refusal: "paused" }),
 	overRepositoryLimit: withInspectionPreviewResult(TYPED_STATE, { refusal: "overRepositoryLimit" }),

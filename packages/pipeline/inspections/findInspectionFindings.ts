@@ -15,6 +15,7 @@ import {
 import { toArchitectureAndRecheckLimitCents, toFindingPassBudgetCents } from "./inspectionCost"
 import { type InspectionFinderOptions, runInspectionFindingPass } from "./inspectionFinder"
 import { isRulebookPath } from "./inspectionRulebook"
+import { findPackageChangeFindings, type PackageChangeRead } from "./packageChangeFinder"
 import { type InspectionArchitecture, readInspectionArchitecture } from "./readInspectionArchitecture"
 import type { InspectionContext } from "./readInspectionContext"
 import type { RepositoryTreeEntry } from "./repositoryReader"
@@ -27,10 +28,12 @@ export type InspectionFinder = (options: InspectionFinderOptions) => Promise<Fin
 const INSPECTION_FINDERS: Record<InspectionKind, InspectionFinder> = {
 	performance: runInspectionFindingPass,
 	quality: runInspectionFindingPass,
+	upgrades: findPackageChangeFindings,
 }
 
 // what the finding work reads: the snapshot, the commit's tree, the context, the cents reserved, and the store
 export type FindInspectionFindingsOptions = {
+	packageChangeRead?: PackageChangeRead
 	inspectionKind: InspectionKind
 	readerVersion?: 1 | 2
 	readMode?: "full" | "incremental"
@@ -132,7 +135,7 @@ function selectedSnapshot(
 	paths: string[] | undefined,
 	inspectionKind: InspectionKind,
 ): Map<string, string> {
-	if (!paths) {
+	if (!paths || inspectionKind === "upgrades") {
 		return files
 	}
 	const selected = new Set(paths)

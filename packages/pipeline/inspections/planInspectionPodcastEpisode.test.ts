@@ -144,6 +144,7 @@ function stubPlanReads(publishedCount: number): SentQuery[] {
 		],
 		inspectableBytes: 10,
 		treeBytes: 20,
+		supportsPackageChanges: true,
 		unknownModulePaths: [],
 	})
 
@@ -230,4 +231,17 @@ describe("the plan's reads", () => {
 			{ chapterKind: "finding", minutes: 5, inspectionFindingId: "high-1" },
 		])
 	})
+})
+
+test("a quiet Tech Stack inspection has one short chapter even on a full read", () => {
+	const plan = toInspectionPodcastEpisodePlan({
+		inspectionKind: "upgrades",
+		readMode: "full",
+		findings: [toNewFinding("previous-adoption", "high")],
+		counts: { newCount: 0, reopenedCount: 0, stillOpenCount: 1, fixedCount: 0 },
+		dismissedMentionFindingIds: [],
+		leftOutModulePaths: [],
+		riskPlaces: [],
+	})
+	expect(plan.chapters).toEqual([{ chapterKind: "architecture", minutes: 1 }])
 })

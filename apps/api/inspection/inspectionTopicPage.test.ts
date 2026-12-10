@@ -44,7 +44,9 @@ const INSPECTION_LOG_ROWS = [
 // owner-1 leads the owning team on Enterprise and member-1 is a member of it. shared-1 is on a team the Topic is only
 // shared into and subscriber-1 on no team, both on the free plan. the Inspection Repository is paused, and its last
 // Inspection failed at its pinned commit
+let isRetiredPublicRun = false
 beforeEach(() => {
+	isRetiredPublicRun = false
 	sentQueryTexts = []
 	stubConnectionPool(({ text, values }) => {
 		sentQueryTexts.push(text)
@@ -102,6 +104,7 @@ function toInspectionRows(text: string): unknown[][] | null {
 				"performance",
 				null,
 				"public",
+				isRetiredPublicRun,
 			],
 		]
 	}
@@ -179,8 +182,8 @@ test("the visitors' shared copy holds the repository line and the Audit log with
 	})
 })
 
-test("a private installation keeps visibility locked when the inspection is running normally", async () => {
-	// A connected repository needs no pause to keep its inspection private.
+test("the editor receives restricted visibility options for an active private repository", async () => {
+	// A live installation lets the editor choose private or invite.
 	restoreConnectionPool()
 	stubConnectionPool(({ text }) =>
 		text.includes('from "topic_repositories"')
@@ -188,7 +191,7 @@ test("a private installation keeps visibility locked when the inspection is runn
 			: (toInspectionRows(text) ?? []),
 	)
 	const fields = await loadInspectionTopicPageFields("owner-1", { ...INSPECTION_TOPIC, visibility: "private" })
-	expect(fields.inspectionRepository?.isVisibilityLocked).toBe(true)
+	expect(fields.inspectionRepository).toMatchObject({ isVisibilityLocked: false, isPrivateRepository: true })
 })
 
 test("only authorized generated names use the repository and inspection kind", async () => {
@@ -197,8 +200,8 @@ test("only authorized generated names use the repository and inspection kind", a
 	stubConnectionPool(() => [["topic-1", "mapstore", "performance"]])
 	for (const name of ["Private performance inspection", "Performance inspection"]) {
 		const topic = { ...INSPECTION_TOPIC, visibility: "private" as const, name }
-		expect((await loadPrivateInspectionNames([topic])).get(topic.id)).toBe("Mapstore Performance")
-		expect(await toStoredInspectionTopicName(topic, "Mapstore Performance")).toBe(name)
+		expect((await loadPrivateInspectionNames([topic])).get(topic.id)).toBe("Mapstore Performance inspection")
+		expect(await toStoredInspectionTopicName(topic, "Mapstore Performance inspection")).toBe(name)
 		expect(await toStoredInspectionTopicName(topic, "Private store review")).toBe("Private store review")
 	}
 	// A custom title is never replaced. A missing grant cannot yield a repository name.
@@ -272,6 +275,14 @@ test("a subscriber reads no failure reason and no pause reason", async () => {
 	expect(inspectionTopicPageFields.canStartInspection).toBe(false)
 	expect(inspectionTopicPageFields.inspectionCounts).toBeUndefined()
 	expect(inspectionTopicPageFields.monthCostDollars).toBeNull()
+})
+
+test("a retired public inspection shows a neutral pause without attributing it to GitHub", async () => {
+	// The previous release stored this pause under the same reason as a deleted repository.
+	isRetiredPublicRun = true
+	const fields = await loadInspectionTopicPageFields("owner-1", INSPECTION_TOPIC)
+	expect(fields.inspectionRepository?.pauseReason).toBe("unknown")
+	expect(fields.inspectionRepository).not.toHaveProperty("legacyPublicInspection")
 })
 
 test("the owner and a member of the owning team read both reasons, the delete counts, and may do all three", async () => {

@@ -1,6 +1,6 @@
 // the web podcast episode card: the shared card over a browser link, the topic's image, the play button that plays
 // the episode where the card is, a film card's play button over its image, which opens its film in a dialog, and the
-// count of an inspection podcast episode's workspaces at the image's top right
+// count of an inspection podcast episode's workspaces at the image's top left
 
 import {
 	type PodcastEpisodeCardElements,
@@ -33,7 +33,7 @@ export const PODCAST_EPISODE_CARD_ELEMENTS: PodcastEpisodeCardElements = {
 	VideoButton: PodcastEpisodeVideoButton,
 	// the workspaces' pill sits above the stretched link at the image's top right
 	Workspaces: ({ modulePaths }) => (
-		<div className="absolute top-2 right-2">
+		<div className="absolute top-2 left-2">
 			<InspectionWorkspacesPopover modulePaths={modulePaths} variant="pill" />
 		</div>
 	),

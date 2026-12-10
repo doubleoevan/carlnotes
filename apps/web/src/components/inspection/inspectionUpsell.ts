@@ -1,4 +1,4 @@
-// the web's upsell for a user whose plan has no inspections, a visitor among them
+// Only Start inspection can open Plans from the inspection setup.
 import { PLANS_PATH } from "@carlnotes/contracts/plans"
 import { NEW_INSPECTION_COPY } from "@carlnotes/core/lib/newInspection"
 import type { UseNavigateResult } from "@tanstack/react-router"

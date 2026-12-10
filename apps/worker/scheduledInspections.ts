@@ -48,7 +48,6 @@ export type ScheduledInspectionSummary = {
 // the Inspection Repository's columns the schedule reads
 type ScheduledInspectionRepositoryColumns = Pick<
 	typeof inspectionRepositories.$inferSelect,
-	| "usesFreePublicInspectionAllowance"
 	| "topicId"
 	| "ownerId"
 	| "inspectionKind"
@@ -131,7 +130,6 @@ async function loadScheduledInspectionRepositories(now: Date): Promise<Scheduled
 			topicId: inspectionRepositories.topicId,
 			ownerId: inspectionRepositories.ownerId,
 			inspectionKind: inspectionRepositories.inspectionKind,
-			usesFreePublicInspectionAllowance: inspectionRepositories.usesFreePublicInspectionAllowance,
 			githubRepositoryId: inspectionRepositories.githubRepositoryId,
 			modulePaths: authorizedRepositoryColumns.modulePaths,
 			inspectedCommitSha: inspectionRepositories.inspectedCommitSha,
@@ -157,7 +155,6 @@ async function loadScheduledInspectionRepositories(now: Date): Promise<Scheduled
 		.map((row) => ({
 			...row,
 			isPush:
-				!row.usesFreePublicInspectionAllowance &&
 				!!row.plan &&
 				isEnterprisePlan(row.plan) &&
 				inspectionFrequency(row.plan, row.inspectionKind, !!row.githubGrantId) === "push",
@@ -227,7 +224,6 @@ async function loadScheduledInspectionRepositories(now: Date): Promise<Scheduled
 		.filter(
 			({
 				plan,
-				usesFreePublicInspectionAllowance,
 				isPush,
 				firstPushAt,
 				latestPushAt,
@@ -248,7 +244,7 @@ async function loadScheduledInspectionRepositories(now: Date): Promise<Scheduled
 				const schedule = { scheduledTime, scheduledDayOfWeek, scheduledWeekOfMonth }
 				const isDue =
 					toNextScheduledInspectionAt({
-						plan: usesFreePublicInspectionAllowance ? undefined : plan,
+						plan,
 						hasInstallation: !!githubGrantId,
 						inspectionKind,
 						schedule,
@@ -257,7 +253,7 @@ async function loadScheduledInspectionRepositories(now: Date): Promise<Scheduled
 				return (
 					isDue &&
 					!hasMonthlyScheduledInspection({
-						plan: usesFreePublicInspectionAllowance ? undefined : plan,
+						plan,
 						hasInstallation: !!githubGrantId,
 						inspectionKind,
 						schedule,
@@ -281,13 +277,10 @@ async function startScheduledInspection({
 	now: Date
 	reader: RepositoryReader
 }): Promise<ScheduledInspectionOutcome> {
-	if (inspectionRepository.inspectionKind === "quality" && !isInspectionEnabled("quality")) {
-		return "notRead"
-	}
 	// an owner off the plan, and a repository read in the last day, read nothing
 	const { topicId, ownerId, githubRepositoryId, commitCheckedAt } = inspectionRepository
 	if (
-		!inspectionRepository.usesFreePublicInspectionAllowance &&
+		(inspectionRepository.inspectionKind === "quality" && !isInspectionEnabled("quality")) ||
 		!(await hasInspectionPlan(ownerId, "execution", githubRepositoryId, inspectionRepository.inspectionKind))
 	) {
 		return "notRead"
@@ -369,9 +362,13 @@ async function admitScheduledInspection(
 
 // whether the default branch's commit is the last succeeded Inspection's and the module paths are the ones it read
 function isUnchanged(
-	{ inspectedCommitSha, modulePaths, inspectionHistory }: ScheduledInspectionRepository,
+	{ inspectionKind, inspectedCommitSha, modulePaths, inspectionHistory }: ScheduledInspectionRepository,
 	commitSha: string,
 ): boolean {
+	// Package releases can change even when the repository stays still.
+	if (inspectionKind === "upgrades") {
+		return false
+	}
 	const lastSucceeded = inspectionHistory.find(({ status }) => status === "succeeded")
 	return (
 		lastSucceeded !== undefined &&

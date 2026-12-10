@@ -941,3 +941,17 @@ Free, Plus and Premium cards SHALL add “1 free monthly Quality inspection for 
 
 - **WHEN** Quality ships
 - **THEN** show Quality without a suffix in the picker, on cards and in Feature windows. Mark Security and Tech Stack as coming soon and match the plans documentation
+
+### Requirement: Plan cards and estimates match inspection access
+
+The plan cards SHALL list inspections only for Enterprise plans. The setup flow SHALL show one estimate before confirmation and charge the owner’s standard inspection budget.
+
+#### Scenario: Compare plans
+
+- **WHEN** the reader switches billing intervals
+- **THEN** show weekly Tech Stack on Enterprise plans and the plan’s monthly or weekly code quality inspections
+
+#### Scenario: Retired offer
+
+- **WHEN** a previously included inspection Topic exists
+- **THEN** keep the report and its original cost attribution and pause future runs without a paid conversion

@@ -5,6 +5,7 @@ import type { Invite } from "@carlnotes/contracts/invites"
 import type { ProfileIdentity } from "@carlnotes/contracts/profiles"
 import type { TopicGateResponse, TopicResponse, TopicScan } from "@carlnotes/contracts/topics"
 import { db } from "@carlnotes/db"
+import { toDiscoverableRepositoryFilter } from "@carlnotes/db/contentFilters"
 import { isMonthlyBudgetCutoffPassed } from "@carlnotes/db/monthlyBudgetCutoffs"
 import { dailyScanLimit, dailyTopicIdsWithinLimit } from "@carlnotes/db/quotas"
 import { teamMembers, teams } from "@carlnotes/db/schema/teams"
@@ -22,11 +23,11 @@ import { scansRemaining } from "./quotas"
  * Loads the gate response of an invite topic, or null for a public, private, or missing topic.
  */
 export async function loadTopicGateResponse(topicId: string): Promise<TopicGateResponse | null> {
-	// load the topic's visibility and name, and build its gate
+	// The invitation gate includes the title, which may identify a private repository.
 	const [topic] = await db
 		.select({ visibility: topics.visibility, name: topics.name })
 		.from(topics)
-		.where(eq(topics.id, topicId))
+		.where(and(eq(topics.id, topicId), toDiscoverableRepositoryFilter()))
 	return topic ? toTopicGateResponse(topic) : null
 }
 

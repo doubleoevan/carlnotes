@@ -19,6 +19,22 @@ console.log(`${encryptedCount} plaintext values encrypted`)
 
 // drizzle records what it has applied in its own table, so an already-migrated database is a no-op
 await migrate(db, { migrationsFolder })
+// Seed Tech Stack model recommendations once and preserve later admin edits and deletions.
+await db.transaction(async (tx) => {
+	const pending = await tx.execute(sql`select to_regclass('drizzle.pending_tech_stack_recommendations') as marker`)
+	if (!pending.rows[0]?.marker) {
+		return
+	}
+	await tx.execute(sql`insert into fix_prompt_model_recommendations
+ (id,inspection_kind,case_name,fix_effort,position,coding_agent,model_name,effort_name)
+ select gen_random_uuid()::text,'upgrades','default',effort::inspection_fix_effort,position,agent,model,level
+ from (values
+ ('small',1,'Claude Code','Sonnet 5.5','medium'),('small',2,'Codex','GPT-6 Astra','medium'),
+ ('medium',1,'Claude Code','Sonnet 5.5','medium'),('medium',2,'Codex','GPT-6 Astra','medium'),
+ ('large',1,'Claude Code','Opus 5.5','high'),('large',2,'Codex','GPT-6 Astra','high')
+ ) lines(effort,position,agent,model,level) on conflict do nothing`)
+	await tx.execute(sql`drop table if exists drizzle.pending_tech_stack_recommendations`)
+})
 await migratePersonalSourcesPrivacy()
 console.log(`migrations applied from ${migrationsFolder}`)
 

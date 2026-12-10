@@ -210,6 +210,7 @@ export function toPodcastEpisode({
 		// the ready film, and whether the film is rendering
 		video: toTopicVideo(podcastEpisodeRow.id, readyTopicVideo),
 		isVideoRendering,
+		...(podcastEpisodeRow.musicBounds && { musicBounds: podcastEpisodeRow.musicBounds }),
 		chapters: podcastEpisodeChapterRows.map(
 			({
 				position,
@@ -259,6 +260,7 @@ function toPodcastEpisodeSummary({
 	const videoImageHash = readyTopicVideo?.imageHash
 	return {
 		id: podcastEpisodeRow.id,
+		...(topic.inspectionKind ? { inspectionKind: topic.inspectionKind } : {}),
 		title: podcastEpisodeRow.title,
 		description: podcastEpisodeRow.description,
 		// assigned on publish
@@ -406,7 +408,7 @@ async function loadPrivateDetails(
 	rows: PodcastEpisodeRowTopic[],
 ): Promise<Map<string, { title: string; description: string | null }>> {
 	const ids = rows
-		.filter(({ topic, podcastEpisodeRow }) => topic.visibility === "private" && podcastEpisodeRow.kind === "inspection")
+		.filter(({ topic, podcastEpisodeRow }) => topic.visibility !== "public" && podcastEpisodeRow.kind === "inspection")
 		.map(({ podcastEpisodeRow }) => podcastEpisodeRow.id)
 	if (!userId || !ids.length) {
 		return new Map()

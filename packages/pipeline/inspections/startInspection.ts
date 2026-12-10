@@ -7,7 +7,7 @@ import {
 } from "@carlnotes/contracts/inspections"
 import { type DbHandle, db } from "@carlnotes/db"
 import { hasInspectionPlan, loadMonthlyBudgetCutoffStatus } from "@carlnotes/db/authorization"
-import { canFundFreePublicInspection, loadSpendControlSettings } from "@carlnotes/db/dailySpendCutoffs"
+import { loadSpendControlSettings } from "@carlnotes/db/dailySpendCutoffs"
 import { loadInspectionEstimateCents } from "@carlnotes/db/inspectionEstimates"
 import { inspectionBillingPin, inspectionPayer } from "@carlnotes/db/inspectionExecution"
 import { authorizedRepositoryColumns, pinnedModulePaths, protectedModules } from "@carlnotes/db/inspectionMetadata"
@@ -30,7 +30,6 @@ export type InspectionStartRefused = {
 	status: "refused"
 	refusal: InspectionStartRefusalKind
 	shortCents?: number
-	usesFreePublicInspectionAllowance?: boolean
 }
 
 // a start's result: the Inspection it started, the one already under way, a refusal, or a workflow that could not start
@@ -43,7 +42,6 @@ export type InspectionStartResult =
 // what the refusals read of a start: the billed owner, the trigger, the kind and its estimate, the Inspection Repository's
 // pause, and, for a manual start, whether the default branch and the module paths are the last succeeded Inspection's
 export type InspectionStartCheck = {
-	usesFreePublicInspectionAllowance?: boolean
 	repositoryId?: number
 	ownerId: string
 	trigger: InspectionTrigger
@@ -55,7 +53,6 @@ export type InspectionStartCheck = {
 
 // the running row a start inserts, with the Inspection Repository's kind, visibility, owner name, and module paths as now
 export type RunningInspectionRow = {
-	usesFreePublicInspectionAllowance?: boolean
 	readMode?: "full" | "incremental"
 	readReasons?: string[]
 	confirmedCommitSha?: string
@@ -86,7 +83,7 @@ type StartInspectionOptions = {
 
 /**
  * Starts an Inspection of an existing inspection Topic: the Inspection already under way if there is one, then the
- * refusals, the running row, the reservation, and the workflow. Paid inspections bill the Topic’s owner. The platform funds the free monthly read.
+ * refusals, the running row, the reservation, and the workflow. Inspections use the Topic owner’s budget.
  */
 export async function startInspection({
 	topicId,
@@ -117,7 +114,6 @@ export async function startInspection({
 		ownerId: inspectionRepository.ownerId,
 		trigger,
 		inspectionKind: inspectionRepository.inspectionKind,
-		usesFreePublicInspectionAllowance: inspectionRepository.usesFreePublicInspectionAllowance,
 		estimateCents,
 		isRepositoryPaused: inspectionRepository.pausedAt !== null,
 		loadIsUnchanged: async () =>
@@ -144,24 +140,16 @@ export async function startInspection({
 			!current ||
 			current.pausedAt !== null ||
 			current.ownerId !== inspectionRepository.ownerId ||
-			current.usesFreePublicInspectionAllowance !== inspectionRepository.usesFreePublicInspectionAllowance ||
 			(quote &&
 				(!matchesReadQuote(current, quote, startedByUserId) || !(await matchesPayer(current, quote, transaction))))
 		) {
 			return null
-		}
-		if (
-			current.usesFreePublicInspectionAllowance &&
-			!(await canFundFreePublicInspection(toInspectionStartCents(current.inspectionKind, estimateCents), transaction))
-		) {
-			return "daily" as const
 		}
 		return insertRunningInspection(
 			{
 				topicId,
 				ownerId: inspectionRepository.ownerId,
 				inspectionKind: inspectionRepository.inspectionKind,
-				usesFreePublicInspectionAllowance: inspectionRepository.usesFreePublicInspectionAllowance,
 				trigger,
 				startedByUserId,
 				repositoryVisibility: inspectionRepository.repositoryVisibility,
@@ -173,9 +161,6 @@ export async function startInspection({
 			transaction,
 		)
 	})
-	if (insertedInspection === "daily") {
-		return { status: "refused", refusal: "paused" }
-	}
 	if (insertedInspection === "previewRequired") {
 		return { status: insertedInspection }
 	}
@@ -193,7 +178,6 @@ export async function startInspection({
 		topicId,
 		ownerId: inspectionRepository.ownerId,
 		inspectionKind: inspectionRepository.inspectionKind,
-		usesFreePublicInspectionAllowance: inspectionRepository.usesFreePublicInspectionAllowance,
 		estimateCents,
 	})
 }
@@ -206,7 +190,6 @@ export async function startInspection({
  */
 export async function checkInspectionStart({
 	repositoryId,
-	usesFreePublicInspectionAllowance,
 	ownerId,
 	trigger,
 	inspectionKind,
@@ -218,15 +201,10 @@ export async function checkInspectionStart({
 		return { status: "refused", refusal: "switchedOff" }
 	}
 	// an owner whose plan inspects no repository, and a paused Inspection Repository
-	if (
-		usesFreePublicInspectionAllowance
-			? inspectionKind !== "quality" || trigger === "manual"
-			: !(await hasInspectionPlan(ownerId, "execution", repositoryId, inspectionKind))
-	) {
+	if (!(await hasInspectionPlan(ownerId, "execution", repositoryId, inspectionKind))) {
 		return {
 			status: "refused",
 			refusal: "planWithoutInspections",
-			...(usesFreePublicInspectionAllowance ? { usesFreePublicInspectionAllowance } : {}),
 		}
 	}
 	if (isRepositoryPaused) {
@@ -243,19 +221,6 @@ export async function checkInspectionStart({
 		return { status: "refused", refusal: "unchanged" }
 	}
 
-	if (usesFreePublicInspectionAllowance) {
-		return (await canFundFreePublicInspection(toInspectionStartCents(inspectionKind, estimateCents)))
-			? null
-			: { status: "refused", refusal: "paused" }
-	}
-	return paidStartRefusal(ownerId, trigger, inspectionKind, estimateCents)
-}
-async function paidStartRefusal(
-	ownerId: string,
-	trigger: InspectionTrigger,
-	inspectionKind: InspectionKind,
-	estimateCents: number,
-): Promise<InspectionStartRefused | null> {
 	// a spent budget, then the manual Inspections cutoff, for a start a user asked for
 	if (trigger !== "scheduled") {
 		const cutoffStatus = await loadMonthlyBudgetCutoffStatus(ownerId, "manualInspections")
@@ -288,20 +253,7 @@ export async function insertRunningInspection(
 		.insert(inspections)
 		.values({
 			...runningInspectionRow,
-			...(runningInspectionRow.usesFreePublicInspectionAllowance
-				? {
-						readEstimateCents: toInspectionStartCents(
-							runningInspectionRow.inspectionKind,
-							runningInspectionRow.readEstimateCents ?? 0,
-						),
-					}
-				: {}),
-			...(await inspectionBillingPin(
-				runningInspectionRow.ownerId,
-				handle,
-				runningInspectionRow.inspectionKind,
-				runningInspectionRow.usesFreePublicInspectionAllowance,
-			)),
+			...(await inspectionBillingPin(runningInspectionRow.ownerId, handle, runningInspectionRow.inspectionKind)),
 			...protectedModules(runningInspectionRow.modulePaths, runningInspectionRow.repositoryVisibility),
 			githubOwner:
 				runningInspectionRow.repositoryVisibility === "public" ? runningInspectionRow.githubOwner : "selected",
@@ -415,12 +367,6 @@ function quotedFields(quote?: InspectionReadQuote): Partial<RunningInspectionRow
 	}
 }
 
-async function matchesPayer(
-	row: { usesFreePublicInspectionAllowance: boolean; ownerId: string },
-	quote: InspectionReadQuote,
-	handle: DbHandle,
-): Promise<boolean> {
-	return (
-		(row.usesFreePublicInspectionAllowance ? "platform" : await inspectionPayer(row.ownerId, handle)) === quote.payer
-	)
+async function matchesPayer(row: { ownerId: string }, quote: InspectionReadQuote, handle: DbHandle): Promise<boolean> {
+	return (await inspectionPayer(row.ownerId, handle)) === quote.payer
 }

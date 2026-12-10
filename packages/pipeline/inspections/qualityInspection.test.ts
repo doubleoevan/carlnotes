@@ -158,7 +158,7 @@ test("the isolated pre-pass never loads a config and survives syntax outside its
 	}
 })
 
-test("Quality retains the existing grading weights and the free frequency overrides every paid tier", () => {
+test("Quality retains the existing grading weights and uses the owner’s plan frequency", () => {
 	const finding = { ...verified({ relatedSites: others }), status: "reopened" as const, isNotInspected: false }
 	const report = toInspectionReportCard({
 		inspectionKind: "quality",
@@ -168,10 +168,8 @@ test("Quality retains the existing grading weights and the free frequency overri
 	})
 	expect(report.subjects).toHaveLength(7)
 	expect(report.score).toBe(toInspectionScore(3 * 1.5, 10000))
-	for (const plan of ["free", "plus", "premium", "enterprise", "enterpriseGrowth", "enterpriseScale"] as const) {
-		expect(inspectionOwnerFrequency(plan, "quality", false, true)).toBe("monthly")
-		expect(inspectionOwnerFrequency(plan, "upgrades", false, true)).toBe("monthly")
-	}
+	expect(inspectionOwnerFrequency("enterprise", "quality", false)).toBe("monthly")
+	expect(inspectionOwnerFrequency("enterprise", "upgrades", false)).toBe("weekly")
 	expect(inspectionOwnerFrequency("enterpriseGrowth", "quality", false)).toBe("weekly")
 })
 
@@ -181,7 +179,7 @@ test("Performance and Quality are enabled by default and Quality can be rolled b
 	expect(isInspectionEnabled("quality", false)).toBe(false)
 	expect(isInspectionEnabled("performance", false)).toBe(true)
 	expect(isInspectionEnabled("security", true)).toBe(false)
-	expect(isInspectionEnabled("upgrades", true)).toBe(false)
+	expect(isInspectionEnabled("upgrades", false)).toBe(true)
 })
 
 test("guide references stop after one local hop and digest changes beyond the preview invalidate guidance", () => {

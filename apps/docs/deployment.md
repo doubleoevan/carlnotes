@@ -195,6 +195,11 @@ Before deploying chat pagination, build the index for migration `0220_mature_dus
 CREATE INDEX CONCURRENTLY IF NOT EXISTS "room_mentions_unseen_user_message_idx" ON "room_mentions" USING btree ("user_id","message_id") WHERE "room_mentions"."seen_at" IS NULL;
 ```
 
+Migration 0225 adds Tech Stack inspection data. Migration 0226 queues the initial Fix Prompt recommendations.
+Migration 0228 pauses existing promotional inspection topics and removes the unused timestamp introduced by 0227.
+The previous release still reads the original billing columns. Keep those columns through the rolling deployment.
+Historical reports remain accessible and earlier costs stay outside the owner’s budget.
+
 Prompts are a deploy job too, uploaded as candidates instead of promoted. The registry keeps serving the `production`
 wording until someone promotes a candidate in Langfuse:
 

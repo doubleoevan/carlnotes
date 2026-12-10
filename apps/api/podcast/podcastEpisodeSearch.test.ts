@@ -25,6 +25,7 @@ import {
 	toQueryVectorKey,
 	toStoredQueryVector,
 } from "./podcastEpisodeSearch"
+import { toPublishedPodcastEpisodeRow } from "./podcastEpisodeTestFixtures"
 
 // a query vector, and the proxy's spent-budget rejection
 const QUERY_VECTOR = [0.5, 0.75]
@@ -63,21 +64,18 @@ afterEach(() => {
 // time, then its topic's name and visibility
 function toMatchRow(podcastEpisodeId: string, distance?: number): unknown[] {
 	const matchFields = [
-		podcastEpisodeId,
-		"topic-1",
-		"scan-1",
-		"published",
-		"scan",
-		`Episode ${podcastEpisodeId}`,
-		null,
-		2026,
-		1,
-		null,
-		null,
-		600,
-		4,
-		"2026-01-01T00:00:00Z",
-		null,
+		...toPublishedPodcastEpisodeRow({
+			id: podcastEpisodeId,
+			topicId: "topic-1",
+			kind: "scan",
+			title: `Episode ${podcastEpisodeId}`,
+			episodeNumber: 1,
+			audioKey: null,
+			audioByteSize: null,
+			durationSeconds: 600,
+			listenerCount: 4,
+			publishedAt: "2026-01-01T00:00:00Z",
+		}),
 		"Agents",
 		null,
 		"public",

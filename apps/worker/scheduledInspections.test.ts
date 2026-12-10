@@ -15,7 +15,7 @@ import { startScheduledInspections } from "./scheduledInspections"
 
 // an Inspection Repository as the fake table holds it
 type FakeInspectionRepository = {
-	usesFreePublicInspectionAllowance?: boolean
+	inspectionKind?: "performance" | "upgrades"
 	topicId: string
 	ownerId: string
 	inspectedCommitSha: string | null
@@ -120,12 +120,7 @@ function answerQuery({ text, values }: SentQuery): unknown[][] {
 			...[
 				inspectionRepository.topicId,
 				inspectionRepository.ownerId,
-				inspectionRepository.usesFreePublicInspectionAllowance
-					? "quality"
-					: inspectionRepository.push
-						? "security"
-						: "performance",
-				!!inspectionRepository.usesFreePublicInspectionAllowance,
+				inspectionRepository.push ? "security" : (inspectionRepository.inspectionKind ?? "performance"),
 				toRepositoryId(inspectionRepository.topicId),
 			],
 			...[
@@ -265,6 +260,14 @@ test("a moved commit and changed module paths each start a scheduled Inspection"
 	expect(startInspectionModule.startInspection).toHaveBeenCalledWith(
 		expect.objectContaining({ topicId: "topic-2", trigger: "scheduled", startedByUserId: null }),
 	)
+})
+
+test("a scheduled Tech Stack inspection checks new releases on an unchanged commit", async () => {
+	// A weekly package update can arrive without a local commit.
+	addDueTopic("topic-1", { inspectionKind: "upgrades" })
+	quietRepositoryIds.add(1)
+	expect(await runStage()).toMatchObject({ started: 1, unchanged: 0 })
+	expect(startedTopicIds).toEqual(["topic-1"])
 })
 
 test("an unchanged commit writes the check time, asks no gate, and sends no notice even on a short budget", async () => {
@@ -445,14 +448,4 @@ test("a sweep that loses its lease after the first start starts nothing for the 
 	})
 	await expect(runStage(NOW, leaseController.signal)).rejects.toThrow()
 	expect(startedTopicIds).toEqual(["topic-1"])
-})
-
-test("a monthly free Quality schedule skips an unchanged head and needs no paid access", async () => {
-	addDueTopic("topic-1", { ownerId: "off-plan", usesFreePublicInspectionAllowance: true })
-	addDueTopic("topic-2", { ownerId: "off-plan", usesFreePublicInspectionAllowance: true })
-	quietRepositoryIds.add(1)
-	await runStage()
-	expect(readRepositoryIds.toSorted()).toEqual([1, 2])
-	expect(startedTopicIds).toEqual(["topic-2"])
-	expect(toCommitCheckWrites()).toHaveLength(2)
 })

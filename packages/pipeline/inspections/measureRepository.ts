@@ -4,7 +4,7 @@ import type { InspectionKind } from "@carlnotes/contracts/enums"
 // repository, the sum of every blob in the tree, and the picked paths that name no detected repository module
 
 import type { RepositoryModule } from "@carlnotes/contracts/inspections"
-import { toInspectableFiles } from "./inspectableFiles"
+import { INSPECTABLE_FILE_SIZE_LIMIT_BYTES, toFileModulePath, toInspectableFiles } from "./inspectableFiles"
 import {
 	detectRepositoryModules,
 	findWorkspaceMemberPaths,
@@ -23,6 +23,8 @@ type MeasureRepositoryOptions = {
 
 // a repository's measure at a commit
 export type RepositoryMeasure = {
+	supportsPackageChanges: boolean
+	unsupportedWorkspaces?: string[]
 	modules: RepositoryModule[]
 	inspectableBytes: number
 	treeBytes: number
@@ -49,16 +51,26 @@ export async function measureRepository({
 	// the picked paths that name no detected module, and the measured size of what is picked
 	const detectedModulePaths = new Set(modules.map((repositoryModule) => repositoryModule.path))
 	const unknownModulePaths = (modulePaths ?? []).filter((modulePath) => !detectedModulePaths.has(modulePath))
-	const { inspectableBytes, treeBytes } =
-		modulePaths === null
-			? toInspectableFiles({ treeEntries, inspectionKind, modulePaths: null })
-			: toInspectableFiles({
-					inspectionKind,
-					treeEntries,
-					modulePaths,
-					memberPaths: findWorkspaceMemberPaths({ treeEntries, manifestTexts }),
-				})
-	return { modules, inspectableBytes, treeBytes, unknownModulePaths }
+	const memberPaths =
+		modulePaths || inspectionKind === "upgrades" ? findWorkspaceMemberPaths({ treeEntries, manifestTexts }) : []
+	const { files, inspectableBytes, treeBytes } = toInspectableFiles({
+		treeEntries,
+		inspectionKind,
+		modulePaths,
+		memberPaths,
+	})
+	if (inspectionKind !== "upgrades") {
+		return { modules, inspectableBytes, treeBytes, unknownModulePaths, supportsPackageChanges: false }
+	}
+	// Require source and its own manifest in the selected tree.
+	const memberFolders = new Set(memberPaths)
+	const { supportsPackageChanges, unsupportedWorkspaces } = stackSelection(
+		files,
+		memberFolders,
+		hasRootManifest(treeEntries),
+		oversizedPackageManifests(treeEntries),
+	)
+	return { modules, inspectableBytes, treeBytes, unknownModulePaths, supportsPackageChanges, unsupportedWorkspaces }
 }
 
 /**
@@ -69,4 +81,59 @@ export function toStoredModulePaths(modulePaths: string[] | null | undefined): s
 		return null
 	}
 	return [...new Set(modulePaths)].sort()
+}
+
+// A selected source folder can inherit its root manifest even when the folder excludes root files.
+export function hasRootManifest(entries: { path: string; size: number }[]): boolean {
+	return entries.some(({ path, size }) => path === "package.json" && size <= INSPECTABLE_FILE_SIZE_LIMIT_BYTES)
+}
+
+// A manifest in a different workspace cannot establish an importer's package or runtime.
+function stackSelection(
+	files: { path: string }[],
+	memberFolders: Set<string>,
+	hasRoot: boolean,
+	oversized: Set<string>,
+): { supportsPackageChanges: boolean; unsupportedWorkspaces: string[] } {
+	const manifests = new Set(files.filter(({ path }) => /(^|\/)package\.json$/.test(path)).map(({ path }) => path))
+	if (hasRoot && !memberFolders.size) {
+		manifests.add("package.json")
+	}
+	const supported = new Set<string>()
+	const other = new Set<string>()
+	for (const { path } of files) {
+		const workspace = toFileModulePath({ path, memberFolders })
+		if (/\.[cm]?[jt]sx?$/.test(path) && hasManifest(path, manifests, oversized)) {
+			supported.add(workspace)
+		} else if (/\.(?:go|rs|py|rb|java|kt|php|swift|cs|cpp|c|[cm]?[jt]sx?)$/.test(path)) {
+			other.add(workspace)
+		}
+	}
+	// Keep root metadata available when the supported code lives in top-level source folders.
+	const unsupportedWorkspaces = [...other]
+		.filter((path) => !supported.has(path) && !(path === "." && manifests.has("package.json") && !memberFolders.size))
+		.sort()
+	return { supportsPackageChanges: supported.size > 0, unsupportedWorkspaces }
+}
+
+// An unread workspace manifest still prevents its source from inheriting another package's dependencies.
+export function oversizedPackageManifests(entries: { path: string; size: number }[]): Set<string> {
+	return new Set(
+		entries
+			.filter(({ path, size }) => size > INSPECTABLE_FILE_SIZE_LIMIT_BYTES && /(^|\/)package\.json$/.test(path))
+			.map(({ path }) => path),
+	)
+}
+
+function hasManifest(path: string, manifests: Set<string>, oversized: Set<string>): boolean {
+	for (let end = path.lastIndexOf("/"); end > 0; end = path.lastIndexOf("/", end - 1)) {
+		const manifest = path.slice(0, end + 1).concat("package.json")
+		if (oversized.has(manifest)) {
+			return false
+		}
+		if (manifests.has(manifest)) {
+			return true
+		}
+	}
+	return manifests.has("package.json")
 }

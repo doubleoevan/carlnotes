@@ -1,11 +1,9 @@
-// the preview and the create of an inspection Topic through their routes: a visitor and a user without the plan send
-// no request to GitHub, the preview measures and writes nothing, each refusal is named and writes nothing, and the
+// A signed-in reader can estimate on any plan. An ineligible create makes no repository request. The
 // create writes the Topic, its Inspection Repository, and its first Inspection, then starts it
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
 import * as rollout from "@carlnotes/contracts/enums"
 import * as authorization from "@carlnotes/db/authorization"
 import { restoreConnectionPool, type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
-import * as daily from "@carlnotes/db/dailySpendCutoffs"
 import * as dispatchInspection from "@carlnotes/pipeline/inspections/dispatchInspection"
 import * as githubRepositoryReader from "@carlnotes/pipeline/inspections/githubRepositoryReader"
 import type { RepositoryMetadata, RepositoryReader } from "@carlnotes/pipeline/inspections/repositoryReader"
@@ -13,6 +11,8 @@ import { RepositoryReadError } from "@carlnotes/pipeline/inspections/repositoryR
 import { SHOP_REPOSITORY, toFolderFiles } from "@carlnotes/pipeline/inspections/repositoryReaderTestFixtures"
 import * as startInspectionModule from "@carlnotes/pipeline/inspections/startInspection"
 import * as topicImageRenders from "@carlnotes/pipeline/topicImages/topicImageRenders"
+import * as moderation from "../moderation"
+import * as termsAcceptance from "../termsAcceptance"
 import { toSignedInApp } from "../testSession"
 import { inspectionsRoute } from "./inspectionsRoute"
 
@@ -93,13 +93,15 @@ beforeEach(() => {
 		}
 
 		// the duplicate check's rows, and the inspections row's id
-		if (text.startsWith('select "topic_id", "uses_free_public_inspection_allowance" from "topic_repositories"')) {
+		if (text.startsWith('select "topic_id" from "topic_repositories"')) {
 			return duplicateRows
 		}
 		return text.startsWith('insert into "inspections"') ? [["inspection-1"]] : []
 	})
 
 	// the gate, the limits, and the start's refusals pass, and the start starts
+	spyOn(termsAcceptance, "hasAcceptedCurrentTerms").mockResolvedValue(true)
+	spyOn(moderation, "toObjectionableCategory").mockResolvedValue(null)
 	gateSpy = spyOn(authorization, "isAllowed").mockResolvedValue(true)
 	topicsRemainingSpy = spyOn(authorization, "topicsRemaining").mockResolvedValue(3)
 	repositoryLimitSpy = spyOn(authorization, "isOverRepositoryLimit").mockResolvedValue(false)
@@ -136,7 +138,14 @@ function hasWrittenInspectionTopic(): boolean {
 	return sentQueries.some((sentQuery) => writtenTables.some((writtenTable) => sentQuery.text.startsWith(writtenTable)))
 }
 
-test("a visitor, a user without the plan, and a url not on GitHub send no request to GitHub", async () => {
+test("a legacy request for a free inspection cannot start paid work", async () => {
+	const [status] = await postInspectionTopic("/inspection-topics", { usesFreePublicInspectionAllowance: true })
+	expect(status).toBe(409)
+	expect(hasWrittenInspectionTopic()).toBe(false)
+	expect((await postInspectionTopic("/inspection-topics", { usesFreePublicInspectionAllowance: false }))[0]).toBe(200)
+})
+
+test("visitors, ineligible starts and invalid URLs make no GitHub request", async () => {
 	// a visitor is unauthorized
 	const visitorResponse = await inspectionsRoute.request("/inspection-topics/preview", {
 		method: "POST",
@@ -172,7 +181,7 @@ test("a preview returns the repository, its modules, and the estimate of what is
 		{
 			githubOwner: "acme",
 			githubName: "shop",
-			topicName: "Shop Performance",
+			topicName: "Shop Performance inspection",
 			commitSha: "abc1234",
 			frequency: "monthly",
 			modules: shopModules,
@@ -184,7 +193,7 @@ test("a preview returns the repository, its modules, and the estimate of what is
 	// a name with dashes and underscores reads as capitalized words
 	repository = { ...SHOP_REPOSITORY, githubName: "bean-market_v2" }
 	const [, beanMarketPreview] = await postInspectionTopic("/inspection-topics/preview", {})
-	expect(beanMarketPreview).toMatchObject({ topicName: "Bean Market V2 Performance" })
+	expect(beanMarketPreview).toMatchObject({ topicName: "Bean Market V2 Performance inspection" })
 	repository = SHOP_REPOSITORY
 
 	// apps/api alone: 3,000,000 bytes, about $45.00
@@ -212,7 +221,7 @@ test("a changed commit or estimate requires a fresh preview before writes or res
 	}
 })
 
-test("each refusal is named with its status, the preview refuses what the create refuses, and nothing is written", async () => {
+test("an eligible owner sees repository and budget refusals in the preview before any write", async () => {
 	// each refusal's setup and its status and body
 	const refusalCases: { setUp: () => void; payload?: Record<string, unknown>; status: number; body: unknown }[] = [
 		{ setUp: () => topicsRemainingSpy.mockResolvedValue(0), status: 403, body: { refusal: "overTopicLimit" } },
@@ -326,7 +335,7 @@ test("a create with a title and tags writes them in place of the default title",
 	expect(status).toBe(200)
 	const topicInsert = sentQueries.find((sentQuery) => sentQuery.text.startsWith('insert into "topics"'))
 	expect(topicInsert?.values).toEqual(expect.arrayContaining(["Shop speed", '{"perf"}']))
-	expect(topicInsert?.values).not.toContain("Shop Performance")
+	expect(topicInsert?.values).not.toContain("Shop Performance inspection")
 })
 
 test("a create writes the Topic, its Inspection Repository, and its first Inspection together, then starts it", async () => {
@@ -337,9 +346,9 @@ test("a create writes the Topic, its Inspection Repository, and its first Inspec
 	expect(status).toBe(200)
 	expect(body).toEqual({ topicId: expect.any(String), inspectionId: "inspection-1" })
 
-	// the Topic: private, its podcast on, the default name, and the inspection kind
+	// the invite-only Topic, its podcast on, the default name, and the inspection kind
 	const topicInsert = sentQueries.find((sentQuery) => sentQuery.text.startsWith('insert into "topics"'))
-	expect(topicInsert?.values).toEqual(expect.arrayContaining(["Shop Performance", "private", "performance"]))
+	expect(topicInsert?.values).toEqual(expect.arrayContaining(["Shop Performance inspection", "invite", "performance"]))
 	expect(topicInsert?.values).toContain(
 		"A Performance inspection of the GitHub repository acme/shop. The repository describes itself as: A shop",
 	)
@@ -376,6 +385,14 @@ test("a duplicate that raced past the check is refused at the unique index", asy
 	expect(reserveSpy).not.toHaveBeenCalled()
 })
 
+test("the suggested Code Quality title includes the repository name", async () => {
+	// A preview creates no Topic and leaves the owner free to rename it.
+	const [status, preview] = await postInspectionTopic("/inspection-topics/preview", { inspectionKind: "quality" })
+	expect(status).toBe(200)
+	expect(preview).toMatchObject({ topicName: expect.stringMatching(/.+ Code Quality inspection$/) })
+	expect(hasWrittenInspectionTopic()).toBe(false)
+})
+
 test("rolling back Quality refuses requests before repository access", async () => {
 	// Simulate a rollback without changing the production setting.
 	spyOn(rollout, "isInspectionEnabled").mockReturnValue(false)
@@ -385,39 +402,75 @@ test("rolling back Quality refuses requests before repository access", async () 
 	expect(hasWrittenInspectionTopic()).toBe(false)
 })
 
-test("the free public repository allowance bypasses paid capacity and rechecks the daily allowance before writing", async () => {
-	topicsRemainingSpy.mockResolvedValue(0)
-	repositoryLimitSpy.mockResolvedValue(true)
-	const budget = spyOn(daily, "canFundFreePublicInspection").mockResolvedValue(false)
-	const request = { inspectionKind: "quality" }
-	const [status, preview] = await postInspectionTopic("/inspection-topics/preview", request)
-	expect(status).toBe(200)
-	expect(preview).toMatchObject({
-		usesFreePublicInspectionAllowance: true,
-		frequency: "monthly",
-		topicName: "Shop Quality",
-	})
-	expect(topicsRemainingSpy).not.toHaveBeenCalled()
-	expect(repositoryLimitSpy).not.toHaveBeenCalled()
-	const [denied] = await postInspectionTopic("/inspection-topics", request)
-	expect(denied).not.toBe(200)
-	expect(budget).toHaveBeenCalled()
+test("a manifest alone never enables an unsupported selection", async () => {
+	tree = [
+		{ path: "package.json", size: 30 },
+		{ path: "app.py", size: 100 },
+	]
+	const [, refusal] = await postInspectionTopic("/inspection-topics/preview", { inspectionKind: "upgrades" })
+	expect(refusal).toMatchObject({ refusal: "unsupportedStack" })
 	expect(hasWrittenInspectionTopic()).toBe(false)
-	budget.mockResolvedValue(true)
-	const [created] = await postInspectionTopic("/inspection-topics", request)
-	expect(created).toBe(200)
-	expect(reserveSpy).toHaveBeenCalledWith(
-		expect.objectContaining({ usesFreePublicInspectionAllowance: true, inspectionKind: "quality" }),
-	)
 })
 
-test("a private repository cannot use the free public repository allowance", async () => {
-	repository = { ...SHOP_REPOSITORY, visibility: "private" }
-	const [status] = await postInspectionTopic("/inspection-topics/preview", {
-		inspectionKind: "quality",
-		usesFreePublicInspectionAllowance: true,
-	})
-	expect(status).not.toBe(200)
+test("an Enterprise owner can preview and start weekly Tech Stack inspections", async () => {
+	tree = [
+		{ path: "package.json", size: 100 },
+		{ path: "src/export.ts", size: 200 },
+	]
+	const request = { inspectionKind: "upgrades" }
+	const [status, preview] = await postInspectionTopic("/inspection-topics/preview", request)
+	expect(status).toBe(200)
+	expect(preview).toMatchObject({ frequency: "weekly" })
+	expect(repositoryLimitSpy).toHaveBeenCalled()
+	expect(topicsRemainingSpy).toHaveBeenCalled()
+	expect((await postInspectionTopic("/inspection-topics", request))[0]).toBe(200)
+	expect(reserveSpy).toHaveBeenCalledWith(expect.objectContaining({ inspectionKind: "upgrades" }))
+})
+
+test("all plans can estimate every inspection kind but only eligible owners can start", async () => {
+	// Even zero plan limits must allow setup, workspace selection and a fresh estimate.
+	tree = [
+		{ path: "package.json", size: 100 },
+		{ path: "src/export.ts", size: 200 },
+	]
+	gateSpy.mockResolvedValue(false)
+	topicsRemainingSpy.mockResolvedValue(0)
+	repositoryLimitSpy.mockResolvedValue(true)
+	for (const inspectionKind of ["performance", "quality", "upgrades"]) {
+		const request = { inspectionKind }
+		const [status, preview] = await postInspectionTopic("/inspection-topics/preview", request)
+		expect(status).toBe(200)
+		expect(preview).toMatchObject({
+			estimateCents: expect.any(Number),
+			topicName: expect.stringContaining("inspection"),
+		})
+		const reads = readerCalls.length
+		expect(await postInspectionTopic("/inspection-topics", request)).toEqual([
+			403,
+			{ refusal: "planWithoutInspections" },
+		])
+		expect(readerCalls).toHaveLength(reads)
+	}
 	expect(startCheckSpy).not.toHaveBeenCalled()
+	expect(reserveSpy).not.toHaveBeenCalled()
 	expect(hasWrittenInspectionTopic()).toBe(false)
+})
+
+test("mixed repositories require an explicit supported workspace selection before creation", async () => {
+	tree = [
+		{ path: "package.json", size: 31 },
+		{ path: "apps/shop/package.json", size: 100 },
+		{ path: "apps/shop/index.ts", size: 50 },
+		{ path: "apps/legacy/package.json", size: 20 },
+		{ path: "apps/legacy/main.go", size: 300 },
+	]
+	const request = { inspectionKind: "upgrades" }
+	const [status, refusal] = await postInspectionTopic("/inspection-topics", request)
+	expect(status).toBe(422)
+	expect(refusal).toMatchObject({ refusal: "unsupportedStack", unsupportedWorkspaces: ["apps/legacy"] })
+	expect(hasWrittenInspectionTopic()).toBe(false)
+	expect(startCheckSpy).not.toHaveBeenCalled()
+	const supported = { ...request, modulePaths: ["apps/shop"] }
+	expect((await postInspectionTopic("/inspection-topics/preview", supported))[0]).toBe(200)
+	expect((await postInspectionTopic("/inspection-topics", supported))[0]).toBe(200)
 })

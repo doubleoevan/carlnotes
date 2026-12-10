@@ -37,7 +37,7 @@ const RECORDING_STAGES = new Set<InspectionStage>(["recording", "rendering"])
 
 // a pinned Inspection as its activities read it
 export type PinnedInspectionRow = {
-	usesFreePublicInspectionAllowance?: boolean
+	payer?: "platform" | "customer"
 	cost: string
 	hasReadEvidence?: boolean
 	readMode?: "full" | "incremental"
@@ -67,7 +67,6 @@ export async function loadPinnedInspection(inspectionId: string): Promise<Pinned
 		.select({
 			topicId: inspections.topicId,
 			ownerId: inspections.ownerId,
-			usesFreePublicInspectionAllowance: inspections.usesFreePublicInspectionAllowance,
 			inspectionKind: inspections.inspectionKind,
 			commitSha: inspections.commitSha,
 			modulePaths: pinnedModulePaths,
@@ -81,6 +80,7 @@ export async function loadPinnedInspection(inspectionId: string): Promise<Pinned
 			readMode: inspections.readMode,
 			readReasons: inspections.readReasons,
 			readAlias: inspections.readAlias,
+			payer: inspections.inspectionPayer,
 		})
 		.from(inspections)
 		.innerJoin(inspectionRepositories, eq(inspectionRepositories.topicId, inspections.topicId))
@@ -163,19 +163,16 @@ export async function writeInspectionStage({
 		ownerId: inspections.ownerId,
 		cost: inspections.cost,
 		payer: inspections.inspectionPayer,
-		usesFreePublicInspectionAllowance: inspections.usesFreePublicInspectionAllowance,
+		isPlatformSponsored: inspections.isPlatformSponsored,
 	})
-	if (stageRow?.usesFreePublicInspectionAllowance && stageRow.topicId) {
-		await clearStatusReads("inspection", stageRow.topicId)
-	}
-	if (!stageRow || stageRow.usesFreePublicInspectionAllowance) {
+	if (!stageRow) {
 		return
 	}
 
 	// the reservation the stage holds: none once done
 	const reservationId = toInspectionWorkflowId(inspectionId)
 	const userId = stageRow.ownerId
-	if (stage === "done") {
+	if (stage === "done" || stageRow.isPlatformSponsored) {
 		await releaseUserSpendReservation({ userId, reservationId })
 	} else if (RECORDING_STAGES.has(stage)) {
 		// the recording's 1,500 cents from its stage on
@@ -227,13 +224,24 @@ export async function succeedInspection({ inspectionId, topicId, commitSha }: Pi
 			.where(
 				and(eq(inspections.id, inspectionId), eq(inspections.status, "running"), eq(inspections.commitSha, commitSha)),
 			)
-			.returning({ readReasons: inspections.readReasons, readEvidence: inspections.readEvidence })
+			.returning({
+				inspectionPackageChanges: inspections.inspectionPackageChanges,
+				readReasons: inspections.readReasons,
+				readEvidence: inspections.readEvidence,
+			})
 		if (!completed || completed.readReasons?.includes("incomplete")) {
 			return
 		}
 		const evidence = completed.readEvidence as { map?: InspectionRepositoryMap } | null
-		if (evidence?.map) {
-			await publishRepositoryTakeaways(transaction, topicId, commitSha, evidence.map)
+		// A partial upstream read cannot retire previously verified library usage.
+		if (evidence?.map && !completed.inspectionPackageChanges?.incomplete) {
+			await publishRepositoryTakeaways(
+				transaction,
+				topicId,
+				commitSha,
+				evidence.map,
+				completed.inspectionPackageChanges?.rows ?? null,
+			)
 		}
 		await transaction
 			.update(inspectionRepositories)
@@ -334,16 +342,6 @@ export async function restartInspection({
 	// the Budget the workflow reads, which counts what the Inspection already spent
 	const reservationId = toInspectionWorkflowId(inspectionId)
 	const spentCents = Math.ceil(Number(cost) * 100)
-	const [row] = await db
-		.select({
-			usesFreePublicInspectionAllowance: inspections.usesFreePublicInspectionAllowance,
-			heldCents: inspections.readEstimateCents,
-		})
-		.from(inspections)
-		.where(eq(inspections.id, inspectionId))
-	if (row?.usesFreePublicInspectionAllowance) {
-		return resumeFreePublicInspection(inspectionId, row.heldCents, spentCents)
-	}
 	// An own-key restart must still own the same grant and can reserve only media on the platform.
 	if (customerHoldCents) {
 		const grant = await inspectionGrant(inspectionId)
@@ -379,17 +377,5 @@ export async function restartInspection({
 		await releaseUserSpendReservation({ userId: ownerId, reservationId })
 		throw error
 	}
-	return "restarted"
-}
-
-async function resumeFreePublicInspection(
-	inspectionId: string,
-	heldCents: number | null,
-	spentCents: number,
-): Promise<"restarted" | "rejected"> {
-	if (!heldCents || heldCents <= spentCents) {
-		return "rejected"
-	}
-	await startInspectionWorkflow({ inspectionId, reservedCents: heldCents })
 	return "restarted"
 }

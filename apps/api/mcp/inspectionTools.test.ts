@@ -1,6 +1,4 @@
-// the six inspection tools: their place last in the list, a visitor's calls, create_inspection's preview,
-// confirmation, and refusals, read_inspection_findings's whole-finding pages, read_fix_prompt's gate, formats, and
-// fence, the two finding status tools, the bound Topic, and the fences
+// Check discovery order and Topic permissions on both MCP routes, including the Tech Stack list and Fix Prompt.
 
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
 import type { FixPrompt } from "@carlnotes/contracts/fixPrompts"
@@ -20,6 +18,7 @@ import * as createInspectionTopic from "../inspection/createInspectionTopic"
 import * as fixPromptRead from "../inspection/fixPromptRead"
 import * as inspectionFindingsRead from "../inspection/inspectionFindingsRead"
 import * as inspectionFindingUpdates from "../inspection/inspectionFindingUpdates"
+import * as packageChangeReader from "../inspection/inspectionPackageChanges"
 import * as inspectionReportCardRead from "../inspection/inspectionReportCardRead"
 import * as accessibleFindings from "../topic/accessibleFindings"
 import { MISSING_INSPECTION_FINDING_TEXT } from "./fixPromptResults"
@@ -29,7 +28,7 @@ import { BOUND_SERVER_TEXT, CONNECT_ACCOUNT_TEXT, MCP_PAGE_MAX_CHARS } from "./r
 import type { ToolCaller } from "./toolCaller"
 import { toRegisteredTools, toResultText, toToolHandler, USER, VISITOR } from "./toolTestFixtures"
 
-// the six inspection tools, in their order after every other tool
+// the eight inspection tools, in their order after every other tool
 const INSPECTION_TOOL_NAMES = [
 	"create_inspection",
 	"read_inspection_findings",
@@ -37,6 +36,8 @@ const INSPECTION_TOOL_NAMES = [
 	"read_fix_prompt",
 	"mark_inspection_finding_fixed",
 	"dismiss_inspection_finding",
+	"read_inspection_upgrades",
+	"read_upgrade_fix_prompt",
 ]
 
 // a user on the Enterprise plan, and a member of a Team the Topic is only shared into
@@ -153,12 +154,12 @@ function toStructured(toolResult: CallToolResult): Record<string, unknown> {
 	return toolResult.structuredContent as Record<string, unknown>
 }
 
-test("the six inspection tools follow the 45 tools before them, with their titles and hints, and no MCP view", () => {
-	// the list's order: the 45 before, then the six
+test("the eight inspection tools follow the 45 tools before them, with their titles and hints, and no MCP view", () => {
+	// Keep existing tools in order and append the inspection tools.
 	for (const toolCaller of [USER, VISITOR]) {
 		const registeredTools = toRegisteredTools(toolCaller)
 		const toolNames = [...registeredTools.keys()]
-		expect(toolNames).toHaveLength(51)
+		expect(toolNames).toHaveLength(53)
 		expect(toolNames.slice(0, 45).at(-1)).toBe("read_dashboard")
 		expect(toolNames.slice(45)).toEqual(INSPECTION_TOOL_NAMES)
 	}
@@ -168,8 +169,8 @@ test("the six inspection tools follow the 45 tools before them, with their title
 	const listedTools = [...registeredTools].map(([name, { config }]) => ({ name, ...config }))
 	expect(toMcpToolContractIssues(listedTools)).toEqual([])
 	const create = registeredTools.get("create_inspection")?.config
-	expect(create?.description).toContain("free monthly Quality inspection for a public repo")
-	expect(create).toHaveProperty("inputSchema.uses_free_public_inspection_allowance")
+	expect(create?.description).toContain("Tech Stack")
+	expect(create?.description).toContain("Quality")
 	for (const toolName of INSPECTION_TOOL_NAMES) {
 		expect(registeredTools.get(toolName)?.config).not.toHaveProperty("_meta")
 	}
@@ -202,7 +203,7 @@ test("create_inspection previews with a confirmation and fenced module paths, an
 		inspectionPreview: {
 			githubOwner: "octo",
 			githubName: "shop",
-			topicName: "Shop Performance",
+			topicName: "Shop Performance inspection",
 			modules: [
 				{ path: "apps/api", inspectableBytes: 3_000_000 },
 				{ path: FORGED_MODULE_PATH, inspectableBytes: 1_000 },
@@ -234,7 +235,7 @@ test("create_inspection previews with a confirmation and fenced module paths, an
 	expect(JSON.stringify(modules)).not.toContain("</untrusted-data-0000>")
 	expect(previewText.match(/<\/untrusted-data-[\w-]+>/g)?.length).toBe(2)
 
-	// a confirmation for other module paths previews again, and the same fields create the private Topic
+	// a confirmation for other module paths previews again, and the same fields create the invite-only Topic
 	const otherPathsResult = await callTool(
 		"create_inspection",
 		{ ...createArguments, module_paths: ["apps/web"], confirmation },
@@ -249,7 +250,7 @@ test("create_inspection previews with a confirmation and fenced module paths, an
 		inspectionPreview: {
 			githubOwner: "octo",
 			githubName: "shop",
-			topicName: "Shop Performance",
+			topicName: "Shop Performance inspection",
 			modules: [],
 			inspectableBytes: 4_000_000,
 			estimateCents: 3500,
@@ -266,7 +267,7 @@ test("create_inspection previews with a confirmation and fenced module paths, an
 		inspectionPreview: {
 			githubOwner: "octo",
 			githubName: "shop",
-			topicName: "Shop Performance",
+			topicName: "Shop Performance inspection",
 			modules: [],
 			inspectableBytes: 3_000_000,
 			estimateCents: 2500,
@@ -284,74 +285,18 @@ test("create_inspection previews with a confirmation and fenced module paths, an
 	expect(toStructured(createdResult).isConverted).toBeUndefined()
 })
 
-test("free funding cannot request a paid Performance preview", async () => {
-	const preview = spyOn(createInspectionTopic, "previewInspectionTopic")
-	const result = await callTool(
-		"create_inspection",
-		{ repository_url: REPOSITORY_URL, inspection_kind: "performance", uses_free_public_inspection_allowance: true },
-		ENTERPRISE_USER,
-	)
-	expect(toResultText(result)).toContain("uses_free_public_inspection_allowance applies only to Quality")
-	expect(preview).not.toHaveBeenCalled()
-})
-
-test("confirmed paid conversion keeps the existing topic and distinguishes the outcome", async () => {
-	const { callCreateInspection } = await import("./createInspectionResults")
-	// Preview the same existing Topic on both calls, independently of the availability switch.
-	spyOn(createInspectionTopic, "previewInspectionTopic").mockResolvedValue({
-		status: "previewed",
-		githubRepositoryId: 42,
-		inspectionPreview: {
-			githubOwner: "octo",
-			githubName: "shop",
-			topicName: "Shop Quality",
-			modules: [],
-			inspectableBytes: 3000,
-			estimateCents: 2500,
-			conversionTopicId: "topic-new",
-			usesFreePublicInspectionAllowance: false,
-			frequency: "weekly",
-		},
-	})
-	const createSpy = spyOn(createInspectionTopic, "createInspectionTopic").mockResolvedValue({
-		status: "created",
-		isStarted: true,
-		topicId: "topic-new",
-		inspectionId: "inspection-1",
-	})
-	const request = {
-		userId: "user-1",
-		plan: "enterpriseGrowth",
-		clientId: null,
-		repositoryUrl: REPOSITORY_URL,
-		inspectionKind: "quality" as const,
-		usesFreePublicInspectionAllowance: false,
-		modulePaths: undefined,
-	}
-	const preview = await callCreateInspection({ ...request, confirmation: undefined })
-	expect(toResultText(preview)).toContain("weekly paid inspections")
-	expect(createSpy).not.toHaveBeenCalled()
-
-	// Only the confirmed write reports a conversion.
-	const result = await callCreateInspection({ ...request, confirmation: String(toStructured(preview).confirmation) })
-	expect(toStructured(result)).toMatchObject({ status: "created", topicId: "topic-new", isConverted: true })
-	expect(toResultText(result)).toContain("Carl converted")
-})
-
 test("create_inspection names each refusal's reason, holds no confirmation, and creates nothing", async () => {
 	// each refusal and a phrase its result says
 	const refusalCases: [createInspectionTopic.InspectionCreateRefused, string][] = [
-		[{ status: "refused", refusal: "planWithoutInspections" }, "require an Enterprise plan. The plans are at"],
+		[
+			{ status: "refused", refusal: "planWithoutInspections" },
+			"require an Enterprise plan or admin access. The plans are at",
+		],
 		[{ status: "refused", refusal: "overRepositoryLimit" }, "This plan's limit of 1 repository is reached."],
 		[{ status: "refused", refusal: "notPublic" }, "GitHub shows no public repository at that URL."],
 		[{ status: "refused", refusal: "notFound" }, "GitHub shows no public repository at that URL."],
 		[{ status: "refused", refusal: "short", shortCents: 50 }, "budget is 50 cents short of this inspection"],
 		[{ status: "refused", refusal: "paused" }, "Carl couldn’t start this inspection."],
-		[
-			{ status: "refused", refusal: "paused", pauseReason: "daily" },
-			"Today’s free inspection budget is used up. Try again tomorrow.",
-		],
-		[{ status: "refused", refusal: "paused", pauseReason: "monthly" }, "Manual inspections are paused until the 1st"],
 		[{ status: "refused", refusal: "switchedOff" }, "Inspections are paused for now."],
 		[{ status: "refused", refusal: "archived" }, "an archived repository cannot be inspected"],
 		[{ status: "refused", refusal: "overTreeLimit" }, "too large to inspect whatever module paths are picked"],
@@ -601,5 +546,116 @@ test("read_inspection_report_card reads the report card with Fix all for a membe
 	readSpy.mockResolvedValue(null)
 	expect(toResultText(await callTool("read_inspection_report_card", { topic_id: "topic-1" }))).toBe(
 		NO_REPORT_CARD_YET_TEXT,
+	)
+})
+
+// Model a published list with more than one page and an incomplete upstream read.
+function stubPackageChangeList(): {
+	loadViewableTopicSpy: ReturnType<typeof spyOn<typeof accessibleFindings, "loadViewableTopic">>
+	readInspectionPackageChangesSpy: ReturnType<typeof spyOn<typeof packageChangeReader, "readInspectionPackageChanges">>
+} {
+	const topic = { ...INSPECTION_TOPIC, inspectionKind: "upgrades" } as typeof topics.$inferSelect
+	const loadViewableTopicSpy = spyOn(accessibleFindings, "loadViewableTopic").mockResolvedValue(topic)
+	const inspectionPackageChanges = Array.from({ length: 12 }, (_, index) => ({
+		packageName: "page-kit",
+		installedPackageVersion: "1.0.0",
+		latestStablePackageVersion: "1.1.0",
+		targetPackageVersion: "1.1.0",
+		packageVersionPublishedAt: "2026-11-11",
+		declaringWorkspacePaths: [FORGED_MODULE_PATH],
+		packageCallSites: [],
+		packageChangeKinds: ["New features" as const],
+		packageChangeReason: "Cited call",
+		packageChangeSummary: `Page option ${index}`,
+		packageEvidenceUrl: "https://github.com/fixture/pages/releases/tag/v1.1.0",
+		packageRepositoryUrl: "https://github.com/fixture/pages",
+		packageChangeImpactScore: 12 - index,
+		isPackageMigrationPlanRequired: false,
+		inspectionFindingId: `finding-${index}`,
+	}))
+	const readInspectionPackageChangesSpy = spyOn(packageChangeReader, "readInspectionPackageChanges").mockResolvedValue({
+		inspectionPackageChanges,
+		isPackageCoverageIncomplete: true,
+	})
+	return { loadViewableTopicSpy, readInspectionPackageChangesSpy }
+}
+
+test("Tech Stack pages respect the bound Topic, response budget and current access on every request", async () => {
+	const { loadViewableTopicSpy, readInspectionPackageChangesSpy } = stubPackageChangeList()
+	const first = await callTool("read_inspection_upgrades", { topic_id: "topic-1", search: "PAGE" }, USER)
+	expect(toStructured(first)).toMatchObject({ nextOffset: 10, isPackageCoverageIncomplete: true })
+	expect(toStructured(first).items).toHaveLength(10)
+	const [firstPackageChange] = toStructured(first).items as {
+		packageName: string
+		packageEvidenceUrl: string
+		packageRepositoryUrl: string
+	}[]
+	expect(firstPackageChange?.packageName).toMatch(/^<untrusted-data-[\w-]+>\npage-kit\n/)
+	expect(firstPackageChange?.packageRepositoryUrl).toMatch(
+		/^<untrusted-data-[\w-]+>\nhttps:\/\/github.com\/fixture\/pages\n/,
+	)
+	expect(firstPackageChange?.packageEvidenceUrl).toMatch(
+		/^<untrusted-data-[\w-]+>\nhttps:\/\/github.com\/fixture\/pages\//,
+	)
+	expect(toResultText(first).length).toBeLessThanOrEqual(MCP_PAGE_MAX_CHARS)
+	const second = await callTool("read_inspection_upgrades", { offset: 10 }, USER, "topic-1")
+	expect(toStructured(second).items).toHaveLength(2)
+	expect(toStructured(second).nextOffset).toBeNull()
+	const mismatch = await callTool("read_inspection_upgrades", { topic_id: "topic-2" }, USER, "topic-1")
+	expect(toResultText(mismatch)).toBe(BOUND_SERVER_TEXT)
+	loadViewableTopicSpy.mockResolvedValue(null)
+	const revoked = await callTool("read_inspection_upgrades", { offset: 10 }, USER, "topic-1")
+	expect(toResultText(revoked)).not.toContain("page-kit")
+	expect(readInspectionPackageChangesSpy).toHaveBeenCalledTimes(2)
+})
+
+test("package change Fix Prompts require a current action and visible Topic for both formats", async () => {
+	const { loadViewableTopicSpy } = stubPackageChangeList()
+	const readFixPromptSpy = spyOn(fixPromptRead, "readFixPrompt").mockResolvedValue({
+		outcome: "returned",
+		fixPrompt: toFixPrompt(),
+	})
+	for (const format of ["githubIssue", "agentPrompt"]) {
+		const result = await callTool(
+			"read_upgrade_fix_prompt",
+			{ inspection_finding_id: "finding-1", format },
+			USER,
+			"topic-1",
+		)
+		expect(toStructured(result).format).toBe(format)
+	}
+	await callTool("read_upgrade_fix_prompt", { inspection_finding_id: "finding-99" }, USER, "topic-1")
+	loadViewableTopicSpy.mockResolvedValue(null)
+	await callTool("read_upgrade_fix_prompt", { inspection_finding_id: "finding-1" }, USER)
+	expect(readFixPromptSpy).toHaveBeenCalledTimes(2)
+})
+
+test("a package change prompt on a shared issue requires the matching action ID", async () => {
+	// A finding ID alone is ambiguous when two actions share its status.
+	const { readInspectionPackageChangesSpy } = stubPackageChangeList()
+	const publication = await packageChangeReader.readInspectionPackageChanges("topic-1")
+	const row = publication.inspectionPackageChanges[0]
+	if (!row) {
+		throw new Error("Missing action")
+	}
+	const actionId = "b".repeat(64)
+	readInspectionPackageChangesSpy.mockResolvedValue({
+		...publication,
+		inspectionPackageChanges: [
+			{ ...row, packageChangeActionId: "a".repeat(64) },
+			{ ...row, packageChangeActionId: actionId },
+		],
+	})
+	const readFixPromptSpy = spyOn(fixPromptRead, "readFixPrompt").mockResolvedValue({
+		outcome: "returned",
+		fixPrompt: toFixPrompt(),
+	})
+	const toolArguments = { inspection_finding_id: "finding-0" }
+	await callTool("read_upgrade_fix_prompt", toolArguments, USER)
+	await callTool("read_upgrade_fix_prompt", { ...toolArguments, upgrade_action_id: "c".repeat(64) }, USER)
+	expect(readFixPromptSpy).not.toHaveBeenCalled()
+	await callTool("read_upgrade_fix_prompt", { ...toolArguments, package_change_action_id: actionId }, USER)
+	expect(readFixPromptSpy).toHaveBeenCalledWith(
+		expect.objectContaining({ inspectionFindingId: "finding-0", packageChangeActionId: actionId }),
 	)
 })

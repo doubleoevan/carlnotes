@@ -1,0 +1,55 @@
+import type { InspectionPackageChange } from "@carlnotes/contracts/inspectionPackageChanges"
+import { type InspectionPackageChangePage, toGitHubPermalink } from "@carlnotes/contracts/inspections"
+import type { InspectionFindingInfoElements } from "./InspectionFindingInfo"
+
+/** The versions and source evidence for one Tech Stack issue, inside its normal issue popup. */
+export function InspectionPackageChangeInfo({
+	packageChange,
+	repository,
+	commitSha,
+	elements: { Text, Link },
+}: {
+	packageChange: InspectionPackageChange
+	repository?: NonNullable<InspectionPackageChangePage["packageInspectionSnapshot"]>["repository"]
+	commitSha?: string | null
+	elements: InspectionFindingInfoElements
+}) {
+	// Keep the original package’s versions separate from a proposed replacement.
+	const replacement =
+		packageChange.replacementBuiltInApiName ??
+		[packageChange.replacementPackageName, packageChange.replacementPackageVersion].filter(Boolean).join(" ")
+	const versions = [
+		`Installed ${packageChange.installedPackageVersion}`,
+		packageChange.targetPackageVersion && `Recommended ${packageChange.targetPackageVersion}`,
+		`Latest at inspection ${packageChange.latestStablePackageVersion}`,
+		replacement && `Replacement ${replacement}`,
+	].filter(Boolean)
+	return (
+		<>
+			<Text tone="muted" text={versions.join(" · ")} />
+			{packageChange.declaringWorkspacePaths.some((path) => path !== ".") && (
+				<Text
+					tone="muted"
+					text={packageChange.declaringWorkspacePaths
+						.map((path) => (path === "." ? "Repository root" : path))
+						.join(", ")}
+				/>
+			)}
+			<Link
+				href={packageChange.packageEvidenceUrl}
+				label={
+					packageChange.targetPackageVersion ? `Release notes for ${packageChange.targetPackageVersion}` : "Evidence"
+				}
+			/>
+			{repository &&
+				commitSha &&
+				packageChange.packageCallSites.map(({ api, filePath, line }) => (
+					<Link
+						key={`${filePath}:${line}:${api}`}
+						label={`${api} · ${filePath}:${line}`}
+						href={toGitHubPermalink({ ...repository, commitSha, filePath, startLine: line, endLine: line })}
+					/>
+				))}
+		</>
+	)
+}

@@ -162,7 +162,7 @@ describe("a chapter draft", () => {
 	test("an architecture chapter is kept after three drafts with its failing turns removed", async () => {
 		// one turn names a component the read does not list
 		const chapterDraft: InspectionChapterDraft = {
-			coldOpen: [{ speaker: "host", text: "This is Health Code: the shop performance podcast." }],
+			coldOpen: [{ speaker: "host", text: "This is Health Code, the CarlNotes Performance podcast for shop." }],
 			parts: [
 				{
 					turns: [

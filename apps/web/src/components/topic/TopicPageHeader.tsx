@@ -55,6 +55,7 @@ export function TopicHeader({
 			    in its own text so a wrapped title keeps the icon beside its last word */}
 			<div className={toTopicHeaderGridClass({ hasTags: topic.tags.length > 0, hasActions: false })}>
 				<TopicHeaderImage
+					inspectionKind={topic.inspectionKind}
 					image={topic.image}
 					name={topic.name}
 					editLabel={toEditImageDialogTitle({ kind: "topic", inspectionKind: topic.inspectionKind })}

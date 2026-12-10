@@ -1,13 +1,24 @@
 // the stories' inspection Topic page: a repository line in four states, three findings in three statuses, the latest
 // Inspection's counts, and a findings list state whose calls change nothing, so every story renders without the api
+
+import type { InspectionPackageChange } from "@carlnotes/contracts/inspectionPackageChanges"
 import {
+	FINDING_TYPE_SUBJECTS,
 	INSPECTION_FINDINGS_LIST_PAGE_SIZE,
 	type InspectionFinding,
+	type InspectionIssueType,
 	type InspectionRepositoryLineData,
+	type InspectionSubject,
+	toInspectionFilterCounts,
 } from "@carlnotes/contracts/inspections"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { useState } from "react"
 import type { InspectionFindingsState } from "../hooks/useInspectionFindings"
+import {
+	DEFAULT_FINDING_STATUS_FILTERS,
+	toFilterStatuses,
+	toToggledInspectionFindingStatusFilters,
+} from "./inspectionFindingFilters"
 
 // the repository line after an Inspection, with two of its five workspaces picked, and the same repository while one
 // reads its code
@@ -116,6 +127,13 @@ const INSPECTION_STORY_FINDINGS: InspectionFinding[] = [
 export function toStoryFindingsState(fields: Partial<InspectionFindingsState> = {}): InspectionFindingsState {
 	return {
 		filters: ["actionable", "fixedUnverified", "fixed", "dismissed"],
+		filterCounts: toInspectionFilterCounts(
+			(fields.findings ?? INSPECTION_STORY_FINDINGS).map((f) => ({
+				status: f.status,
+				types: f.findingType === "unknown" ? [] : [FINDING_TYPE_SUBJECTS[f.findingType]],
+				count: 1,
+			})),
+		),
 		pageNumber: 1,
 		pageSize: INSPECTION_FINDINGS_LIST_PAGE_SIZE,
 		pageCount: 3,
@@ -137,7 +155,7 @@ export function toStoryFindingsState(fields: Partial<InspectionFindingsState> = 
 }
 
 // the more severe issue was last seen before the smaller one
-const QUALITY_SORT_FINDINGS: InspectionFinding[] = [
+const QUALITY_SORT_FINDINGS = [
 	{
 		...STORY_FINDING,
 		findingType: "duplicateLogic",
@@ -155,17 +173,159 @@ const QUALITY_SORT_FINDINGS: InspectionFinding[] = [
 		impact: "low",
 		lastSeenAt: "2026-12-01T09:00:00.000Z",
 	},
-]
+] satisfies InspectionFinding[]
 
-/** Shows both Quality orders without making an API request. */
-export function useQualitySortStory(): InspectionFindingsState {
-	// change the order while keeping the same two issues
+/** Exercise both issue filters and the shared issue sort without making an API request. */
+export function useInspectionIssueFiltersStory(kind: "performance" | "quality"): InspectionFindingsState {
+	// Apply the status and issue type together before sorting.
+	const [filters, setFilters] = useState(DEFAULT_FINDING_STATUS_FILTERS)
+	const statuses = toFilterStatuses(filters)
+	const issues = kind === "quality" ? QUALITY_SORT_FINDINGS : INSPECTION_STORY_FINDINGS
 	const [sort, setSort] = useState<"rank" | "recent">("rank")
+	const [issueTypes, setIssueTypes] = useState<InspectionIssueType[]>([])
+	const [subject, setSubject] = useState<InspectionSubject>()
+	const findings = issues.filter(
+		({ findingType, status }) =>
+			(!statuses || statuses.includes(status)) &&
+			(!issueTypes.length || (findingType !== "unknown" && issueTypes.includes(FINDING_TYPE_SUBJECTS[findingType]))),
+	)
 	return toStoryFindingsState({
+		filterCounts: toInspectionFilterCounts(
+			issues.map((f) => ({
+				status: f.status,
+				types: f.findingType === "unknown" ? [] : [FINDING_TYPE_SUBJECTS[f.findingType]],
+				count: 1,
+			})),
+			statuses,
+			issueTypes,
+		),
+		filters,
+		toggleFilter: (filter) => setFilters((current) => toToggledInspectionFindingStatusFilters(current, filter)),
 		sort,
 		setSort,
-		findings: sort === "recent" ? [...QUALITY_SORT_FINDINGS].reverse() : QUALITY_SORT_FINDINGS,
+		subject,
+		issueTypes,
+		setIssueTypes: (types) => {
+			setSubject(undefined)
+			setIssueTypes(types)
+		},
+		showSubject: (value) => {
+			setSubject(value)
+			setIssueTypes(value ? [value] : [])
+		},
+		findings: sort === "recent" ? findings.reverse() : findings,
 		pageCount: 1,
 		counts: null,
 	})
+}
+
+// Both Storybooks render the same adoption and replacement without fetching a repository.
+const packageFeature: InspectionPackageChange = {
+	packageName: "page-kit",
+	installedPackageVersion: "1.0.0",
+	latestStablePackageVersion: "1.2.0",
+	targetPackageVersion: "1.1.0",
+	packageVersionPublishedAt: "2026-10-01",
+	declaringWorkspacePaths: ["apps/web", "apps/mobile"],
+	packageCallSites: [
+		{
+			filePath: "apps/web/src/pages/orders/history/exportCustomerOrderHistory.ts",
+			symbolName: "exportOrders",
+			line: 32,
+			api: "page",
+		},
+	],
+	packageChangeKinds: ["New features"],
+	packageChangeReason: "The export can read orders one page at a time.",
+	packageChangeSummary: "Stream results with page()",
+	packageEvidenceUrl: "https://github.com/example/page-kit/releases/tag/v1.1.0",
+	packageChangeImpactScore: 12,
+	isPackageMigrationPlanRequired: false,
+	inspectionFindingId: "feature",
+}
+const INSPECTION_STORY_PACKAGE_CHANGES: InspectionPackageChange[] = [
+	packageFeature,
+	{
+		...packageFeature,
+		packageName: "date-kit",
+		declaringWorkspacePaths: ["apps/web"],
+		installedPackageVersion: "2.0.0",
+		targetPackageVersion: undefined,
+		replacementPackageName: "calendar-kit",
+		replacementPackageVersion: "3.0.0",
+		latestStablePackageVersion: "2.1.0",
+		packageVersionPublishedAt: "2026-11-01",
+		packageChangeKinds: ["Replacements"],
+		isPackageMigrationPlanRequired: true,
+		inspectionFindingId: "replacement",
+		packageCallSites: [{ filePath: "apps/web/src/dates.ts", symbolName: "formatDate", line: 12, api: "format" }],
+		packageChangeSummary: "Replace date-kit with calendar-kit",
+		packageChangeReason: "The maintainer retired date-kit and named calendar-kit as its successor.",
+		packageEvidenceUrl: "https://www.npmjs.com/package/date-kit",
+		packageRepositoryUrl: "https://github.com/example/date-kit",
+	},
+]
+
+/** Exercise package actions and a deprecation verified at its declaration in the same Issues table. */
+export function useTechStackStoryState(state: InspectionFindingsState): InspectionFindingsState {
+	const controls = useInspectionIssueFiltersStory("performance")
+	const types = controls.issueTypes ?? []
+	const changes = state.inspectionPackageChanges ?? [
+		...INSPECTION_STORY_PACKAGE_CHANGES,
+		{
+			...packageFeature,
+			inspectionFindingId: "deprecation",
+			targetPackageVersion: undefined,
+			packageChangeKinds: ["Deprecations"] as InspectionPackageChange["packageChangeKinds"],
+			packageChangeSummary: "page-kit 1.0.0 is deprecated.",
+			packageChangeReason: "The author retired this version.",
+			packageCallSites: [],
+		},
+	]
+	const shown = changes.filter(
+		(row) =>
+			controls.filters.includes("actionable") &&
+			(!types.length || row.packageChangeKinds.some((kind) => types.includes(kind))),
+	)
+	if (controls.sort === "recent") {
+		shown.reverse()
+	}
+	const findings = shown.flatMap((change) =>
+		change.inspectionFindingId
+			? [
+					{
+						...STORY_FINDING,
+						id: change.inspectionFindingId,
+						title: change.packageChangeSummary,
+						mechanism: change.packageChangeReason,
+						fix: change.targetPackageVersion
+							? `Update ${change.packageName} to ${change.targetPackageVersion} and run the workspace tests.`
+							: "Check the migration guide and verify runtime compatibility before changing this dependency.",
+						findingType: change.packageChangeKinds.includes("Deprecations")
+							? ("reviewPackageChange" as const)
+							: change.replacementPackageName
+								? ("replacePackage" as const)
+								: ("adoptPackageFeature" as const),
+					},
+				]
+			: [],
+	)
+	return {
+		...controls,
+		filterCounts: toInspectionFilterCounts(
+			changes.map((change) => ({ status: "open", types: change.packageChangeKinds, count: 1 })),
+			toFilterStatuses(controls.filters),
+			types,
+		),
+		isPackageCoverageIncomplete: state.isPackageCoverageIncomplete,
+		findings,
+		inspectionPackageChanges: shown,
+		packageInspectionSnapshot: {
+			date: "2026-12-08",
+			repository: INSPECTION_STORY_REPOSITORY,
+			commitSha: INSPECTION_STORY_REPOSITORY.commitSha,
+		},
+		counts: null,
+		pageCount: 1,
+	}
 }

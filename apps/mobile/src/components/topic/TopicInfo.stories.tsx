@@ -1,6 +1,9 @@
-import { toTestTopicFeed } from "@carlnotes/contracts/topicFeedTestFixtures"
+import { toTestTopicFeed, toTestTopicResponse } from "@carlnotes/contracts/topicFeedTestFixtures"
 import { TopicPersonalSourcesSectionStory } from "@carlnotes/core/components/TopicPersonalSourcesSectionStory"
-import { INSPECTION_STORY_TOPIC_FIELDS } from "@carlnotes/core/lib/inspectionTopicPageStories"
+import {
+	INSPECTION_STORY_RUNNING_REPOSITORY,
+	INSPECTION_STORY_TOPIC_FIELDS,
+} from "@carlnotes/core/lib/inspectionTopicPageStories"
 import type { Meta, StoryObj } from "@storybook/react-native"
 import { Sheet } from "@/components/common/Sheet"
 import { PERSONAL_SOURCES_ELEMENTS } from "./personalSourcesElements"
@@ -30,7 +33,14 @@ export const WithFilm: Story = { args: { topic: STORY_FILM_TOPIC_PAGE } }
 export const Private: Story = { args: { topic: toTestTopicFeed({ visibility: "private" }) } }
 
 // an inspection Topic, whose info shows no prompt and no Sources
-export const InspectionTopic: Story = { args: { topic: toTestTopicFeed({ ...INSPECTION_STORY_TOPIC_FIELDS }) } }
+export const InspectionTopic: Story = { args: { topic: toTestTopicResponse(INSPECTION_STORY_TOPIC_FIELDS) } }
+const runningTopic = {
+	...INSPECTION_STORY_TOPIC_FIELDS,
+	name: "Bean Market Code Quality",
+	inspectionKind: "quality" as const,
+	inspectionRepository: INSPECTION_STORY_RUNNING_REPOSITORY,
+}
+export const Inspecting: Story = { args: { topic: toTestTopicResponse(runningTopic) } }
 export const Empty: Story = { args: { topic: toTestTopicFeed({ findings: [], scanSummary: null, owner: null }) } }
 export const LongNotes: Story = {
 	args: {

@@ -24,6 +24,7 @@ import { Button, toTouchTargetHitSlop } from "@/components/primitives/button"
 import { Text } from "@/components/primitives/text"
 import { shareText } from "@/components/share/shareSheet"
 import { DataTable } from "@/components/table/DataTable"
+import { TopicInfoSection } from "@/components/topic/TopicInfoSection"
 
 /**
  * The Fix Prompt dialog in a bottom sheet in place of the web's dialog: the tab row and the Fix Prompt, shown as soon as
@@ -204,13 +205,9 @@ export const FIX_PROMPT_DIALOG_ELEMENTS: FixPromptDialogElements = {
 			<ChatMarkdown markdown={text} isSelectable={false} />
 		</ScrollBox>
 	),
-	ModelTable: ({ heading, columns, modelLines, getRowId }) => (
-		<View className="gap-1">
-			<Text accessibilityRole="header" className="text-sm font-semibold">
-				{heading}
-			</Text>
-			<DataTable rows={modelLines} columns={columns} valueByKey={{}} getRowId={getRowId} />
-		</View>
+	ModelSection: TopicInfoSection,
+	ModelTable: ({ columns, modelLines, getRowId }) => (
+		<DataTable rows={modelLines} columns={columns} valueByKey={{}} getRowId={getRowId} />
 	),
 	Row: ({ start, end }) => <CardTopRow line={start} select={end} />,
 	Select: MOBILE_CARD_SELECT,

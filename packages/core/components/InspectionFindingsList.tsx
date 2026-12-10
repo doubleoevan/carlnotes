@@ -1,7 +1,9 @@
+import { type InspectionPackageChange, packageChangeKinds } from "@carlnotes/contracts/inspectionPackageChanges"
 import {
 	actionableInspectionFindingStatuses,
 	INSPECTION_KINDS,
 	type InspectionFinding,
+	type InspectionIssueType,
 	toFileName,
 } from "@carlnotes/contracts/inspections"
 import type { PodcastEpisode, PodcastEpisodeChapter } from "@carlnotes/contracts/podcast"
@@ -70,8 +72,11 @@ const FINDINGS_LIST_COPY = {
 } as const
 
 // the selected label also names the current order for screen readers
-const ISSUE_SORT_LABELS = { rank: "Severe", recent: "Recent" }
-const ISSUE_SORT_CHOICES = Object.entries(ISSUE_SORT_LABELS).map(([value, label]) => ({ value, label }))
+const ISSUE_SORT_LABELS = { rank: "Impact", recent: "Newest" }
+const ISSUE_SORT_CHOICES: InspectionFilterProps["choices"] = [
+	{ value: "rank", label: ISSUE_SORT_LABELS.rank, sortIcon: "🚀" },
+	{ value: "recent", label: ISSUE_SORT_LABELS.recent, sortIcon: "clock" },
+]
 
 // the inspection kind each popup's heading names, what the reader may do, the podcast episode whose chapters narrate
 // the findings with each app's pills for a chapter, and each app's Fix Prompt
@@ -109,10 +114,13 @@ export function InspectionFindingsList({
 }) {
 	const { Section, TopRow, SubjectTag, MultiSelect, Text, Pagination, Loading } = elements
 	const { filters, subject, pageNumber, pageCount, findings, counts, isLoading, errorLine } = findingsState
+	const { inspectionKind } = findingRowOptions
+	const { issueTypes, statusLabel } = toIssueFilters(inspectionKind, findingsState)
 	const selectedSort = findingsState.sort ?? "rank"
 	const isExportShown = findingRowOptions.canReadFixPrompts && findings.length > 0
 
 	// the number of the page's first finding, counted across the pages
+	const issues = toIssueRows(findingsState)
 	const firstRank = (pageNumber - 1) * findingsState.pageSize + 1
 
 	// check or uncheck a status filter the menu offers, which every choice is
@@ -144,41 +152,22 @@ export function InspectionFindingsList({
 						<MultiSelect
 							label={FINDINGS_LIST_COPY.filterLabel}
 							buttonLabel={FINDINGS_LIST_COPY.filterButtonLabel}
-							valueLabel={toInspectionFindingStatusFiltersLabel(filters)}
+							valueLabel={statusLabel}
+							issueTypes={issueTypes}
 							values={filters}
+							counts={findingsState.filterCounts ?? {}}
 							choices={FINDING_STATUS_FILTER_CHOICES}
 							onToggle={handleFilterToggle}
 						/>
-						{findingRowOptions.inspectionKind === "quality" && (
-							<>
-								<MultiSelect
-									label={FINDINGS_LIST_COPY.sortLabel}
-									buttonLabel={FINDINGS_LIST_COPY.sortLabel}
-									valueLabel={ISSUE_SORT_LABELS[selectedSort]}
-									values={[selectedSort]}
-									choices={ISSUE_SORT_CHOICES}
-									onToggle={(value) => findingsState.setSort?.(value === "recent" ? "recent" : "rank")}
-								/>
-								<MultiSelect
-									label="Subject"
-									buttonLabel="Subject"
-									valueLabel={subject ? toInspectionSubjectName(subject) : "All subjects"}
-									values={subject ? [subject] : []}
-									choices={INSPECTION_KINDS.quality.subjects.map((value) => ({
-										value,
-										label: toInspectionSubjectName(value),
-									}))}
-									onToggle={(value) =>
-										findingsState.showSubject(
-											INSPECTION_KINDS.quality.subjects.find(
-												(candidateSubject) => candidateSubject === value && candidateSubject !== subject,
-											),
-											"filter",
-										)
-									}
-								/>
-							</>
-						)}
+
+						<MultiSelect
+							label={FINDINGS_LIST_COPY.sortLabel}
+							buttonLabel={FINDINGS_LIST_COPY.sortLabel}
+							valueLabel={ISSUE_SORT_LABELS[selectedSort]}
+							values={[selectedSort]}
+							choices={ISSUE_SORT_CHOICES}
+							onToggle={(value) => findingsState.setSort?.(value === "recent" ? "recent" : "rank")}
+						/>
 					</>
 				}
 				line={counts ? toInspectionFindingCountsLine(counts) : undefined}
@@ -206,18 +195,72 @@ export function InspectionFindingsList({
 
 			{/* the first page loading, a filter with no finding, or the findings */}
 			{isLoading && <Loading />}
-			{!isLoading && findings.length === 0 && !errorLine && <Text tone="muted" text={toEmptyFilterLine(filters)} />}
-			{findings.map((finding, index) => (
-				<InspectionFindingListRow
-					key={finding.id}
-					rank={firstRank + index}
-					isFirst={index === 0}
-					finding={finding}
-					findingsState={findingsState}
-					elements={elements}
-					{...findingRowOptions}
-				/>
-			))}
+			{!isLoading && issues.length === 0 && !errorLine && <Text tone="muted" text={toEmptyFilterLine(filters)} />}
+			{issues.map(({ finding, packageChange }, index) => {
+				// Keep evidence-only issues readable without offering a write against a made-up finding ID.
+				const key =
+					packageChange?.packageChangeActionId ??
+					(packageChange
+						? JSON.stringify([
+								packageChange.packageName,
+								packageChange.installedPackageVersion,
+								packageChange.packageChangeSummary,
+								packageChange.packageEvidenceUrl,
+								packageChange.packageChangeReason,
+							])
+						: finding?.id)
+				if (finding) {
+					return (
+						<InspectionFindingListRow
+							key={key}
+							rank={firstRank + index}
+							isFirst={index === 0}
+							finding={finding}
+							packageChange={packageChange}
+							findingsState={findingsState}
+							elements={elements}
+							{...findingRowOptions}
+						/>
+					)
+				}
+				if (!packageChange) {
+					return null
+				}
+				const {
+					Row,
+					info: { Metadata },
+				} = elements
+				const href = toPackageSource(packageChange, findingsState)
+				const host = toHostWithoutWww(href)
+				const metadata = (
+					<Metadata
+						host={host}
+						sourceName={packageChange.packageName}
+						sourceHref={href}
+						texts={["Open", ...packageChange.packageChangeKinds]}
+					/>
+				)
+				return (
+					<Row
+						key={key}
+						rank={firstRank + index}
+						isFirst={index === 0}
+						title={packageChange.packageChangeSummary}
+						heading={toInspectionIssueHeading(inspectionKind)}
+						isMuted={false}
+						isHighlighted={false}
+						metadata={metadata}
+						info={
+							<InspectionFindingInfo
+								packageChange={packageChange}
+								href={href}
+								snapshot={findingsState.packageInspectionSnapshot}
+								elements={elements.info}
+							/>
+						}
+					/>
+				)
+			})}
 		</Section>
 	)
 }
@@ -225,6 +268,7 @@ export function InspectionFindingsList({
 // one finding's row: its title, its host and status with its chapter's pills, highlighted while the chapter plays,
 // and its popup
 function InspectionFindingListRow({
+	packageChange,
 	rank,
 	isFirst,
 	finding,
@@ -235,6 +279,7 @@ function InspectionFindingListRow({
 	renderChapterPill,
 	...infoOptions
 }: FindingRowOptions & {
+	packageChange?: InspectionPackageChange
 	rank: number
 	isFirst: boolean
 	finding: InspectionFinding
@@ -242,6 +287,9 @@ function InspectionFindingListRow({
 	elements: InspectionFindingsListElements
 }) {
 	// the chapter that narrates the finding, its pills, and whether it plays
+	const packageSource = packageChange
+		? { name: packageChange.packageName, href: toPackageSource(packageChange, findingsState) }
+		: undefined
 	const chapter = toInspectionFindingChapter(podcastEpisode, finding.id)
 	const chapterPill = podcastEpisode && chapter && renderChapterPill?.(podcastEpisode, chapter)
 	const isChapterPlaying = useIsInspectionFindingChapterPlaying(podcastEpisode, finding.id)
@@ -249,15 +297,16 @@ function InspectionFindingListRow({
 		<Row
 			rank={rank}
 			isFirst={isFirst}
-			title={toInspectionFindingTitle(finding)}
+			title={packageChange?.packageChangeSummary ?? toInspectionFindingTitle(finding)}
 			isMuted={!isActionableInspectionFinding(finding)}
 			isHighlighted={isChapterPlaying}
 			heading={toInspectionIssueHeading(inspectionKind)}
 			metadata={
 				<>
 					<infoElements.Metadata
-						host={toHostWithoutWww(finding.permalink)}
-						sourceName={toFileName(finding.filePath)}
+						host={toHostWithoutWww(packageSource?.href ?? finding.permalink)}
+						sourceHref={packageSource?.href}
+						sourceName={packageChange?.packageName ?? toFileName(finding.filePath)}
 						texts={toInspectionFindingMetadataTexts(finding)}
 					/>
 					{chapterPill}
@@ -265,7 +314,7 @@ function InspectionFindingListRow({
 			}
 			info={
 				<InspectionFindingInfo
-					finding={finding}
+					finding={packageChange ? { ...finding, packageChange } : finding}
 					isUpdating={findingsState.updatingFindingId === finding.id}
 					errorLine={findingsState.errorLine}
 					chapterPill={chapterPill}
@@ -277,4 +326,81 @@ function InspectionFindingListRow({
 			}
 		/>
 	)
+}
+
+// Both menus retain status selections. A report link starts with just the type the reader opened.
+function toIssueFilters(
+	kind: FindingRowOptions["inspectionKind"],
+	state: InspectionFindingsState,
+): { issueTypes?: InspectionFilterProps["issueTypes"]; statusLabel: string } {
+	const statusLabel = toInspectionFindingStatusFiltersLabel(state.filters)
+	const choices: { value: InspectionIssueType; label: string }[] =
+		kind === "upgrades"
+			? packageChangeKinds.map((value) => ({ value, label: value }))
+			: kind === "quality" || kind === "performance"
+				? INSPECTION_KINDS[kind].subjects.map((value) => ({ value, label: toInspectionSubjectName(value) }))
+				: []
+	if (!choices.length) {
+		return { statusLabel }
+	}
+	const selected = state.subject && kind !== "upgrades" ? [state.subject] : (state.issueTypes ?? [])
+	const labels = choices.filter((choice) => selected.includes(choice.value)).map((choice) => choice.label)
+	return {
+		statusLabel: [statusLabel, ...labels].join(", "),
+		issueTypes: {
+			choices,
+			selected,
+			onToggle: (value) => {
+				// All checked and none checked both restore the unrestricted list, just like status.
+				const all = choices.map((choice) => choice.value)
+				const current = selected.length ? selected : all
+				const next = all.filter((type) => current.includes(type) !== (type === value))
+				state.setIssueTypes?.(next.length === all.length ? [] : next)
+			},
+		},
+	}
+}
+
+// Each package action gets its own row. Findings without current package evidence keep their original row.
+function toIssueRows(
+	findingsState: InspectionFindingsState,
+): { finding?: InspectionFinding; packageChange?: InspectionPackageChange }[] {
+	const { findings } = findingsState
+	const packageChanges = findingsState.inspectionPackageChanges ?? []
+	const issues: { finding?: InspectionFinding; packageChange?: InspectionPackageChange }[] = []
+	for (const finding of findings) {
+		const linked = packageChanges.filter((packageChange) => packageChange.inspectionFindingId === finding.id)
+		if (linked.length) {
+			for (const packageChange of linked) {
+				issues.push({ finding, packageChange })
+			}
+		} else {
+			issues.push({ finding })
+		}
+	}
+	for (const packageChange of packageChanges) {
+		if (!packageChange.inspectionFindingId) {
+			issues.push({ packageChange })
+		}
+	}
+
+	return issues
+}
+
+// Older reports retain the release URL or the inspected repository's pinned manifest.
+function toPackageSource(packageChange: InspectionPackageChange, state: InspectionFindingsState): string {
+	const upstream = /^https:\/\/github\.com\/[a-z0-9_.-]+\/[a-z0-9_.-]+(?=\/|$)/i.exec(
+		packageChange.packageRepositoryUrl ?? packageChange.packageEvidenceUrl,
+	)
+	if (upstream) {
+		return upstream[0]
+	}
+	const snapshot = state.packageInspectionSnapshot
+	const workspace = packageChange.declaringWorkspacePaths[0]
+	if (snapshot?.repository && snapshot.commitSha && workspace) {
+		const { githubOwner, githubName } = snapshot.repository
+		const directory = workspace === "." ? "" : `${workspace.split("/").map(encodeURIComponent).join("/")}/`
+		return `https://github.com/${githubOwner}/${githubName}/blob/${snapshot.commitSha}/${directory}package.json`
+	}
+	return packageChange.packageEvidenceUrl
 }

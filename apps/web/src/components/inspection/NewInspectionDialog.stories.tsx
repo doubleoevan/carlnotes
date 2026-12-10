@@ -58,9 +58,17 @@ export const ConnectedRepositories: Story = {
 	},
 }
 
-export const QualityPublic: Story = { args: { initialState: NEW_INSPECTION_STORY_STATES.qualityPublic } }
-export const QualityConversion: Story = { args: { initialState: NEW_INSPECTION_STORY_STATES.qualityConversion } }
 export const OverSizeLimit: Story = { args: { initialState: NEW_INSPECTION_STORY_STATES.overSizeLimit } }
+export const PrivateRepository: Story = {
+	args: { initialState: NEW_INSPECTION_STORY_STATES.privateRepository },
+	play: async ({ canvasElement }) => {
+		// Keep the default visible for manual review.
+		const page = within(canvasElement.ownerDocument.body)
+		const visibility = await page.findByRole("combobox", { name: "Visibility" })
+		await expect(visibility).toHaveTextContent("invite")
+		await expect(page.getByText("Private repos can’t have public inspections.")).toBeVisible()
+	},
+}
 export const ModulesPicked: Story = { args: { initialState: NEW_INSPECTION_STORY_STATES.modulesPicked } }
 export const Paused: Story = { args: { initialState: NEW_INSPECTION_STORY_STATES.paused } }
 export const OverRepositoryLimit: Story = { args: { initialState: NEW_INSPECTION_STORY_STATES.overRepositoryLimit } }
@@ -105,12 +113,37 @@ export const PickAndStart: Story = {
 		await expect(dialog.queryByRole("button", { name: "Estimate cost" })).toBeNull()
 
 		// the title starts on the repository's default title, as the edit form's title field
-		await expect(dialog.getByRole("textbox", { name: /Title/ })).toHaveValue("Bean Market Performance")
+		await expect(dialog.getByRole("textbox", { name: /Title/ })).toHaveValue("Bean Market Performance inspection")
 
 		// Cancel and Start inspection, and nothing is created until the start
 		await expect(dialog.getByRole("button", { name: "Cancel" })).toBeEnabled()
 		await expect(args.onCreated).not.toHaveBeenCalled()
 		await userEvent.click(dialog.getByRole("button", { name: "Start inspection" }))
 		await expect(args.onCreated).toHaveBeenCalledWith("topic-bean-market")
+	},
+}
+
+// Switching types refreshes the estimate in the same form, including when the user has edited the title.
+export const ChangeInspectionKind: Story = {
+	args: { initialState: NEW_INSPECTION_STORY_STATES.modulesPicked },
+	play: async ({ canvasElement, args }) => {
+		// Keep the existing workspace and title controls mounted.
+		const dialog = within(canvasElement.ownerDocument.body)
+		const title = dialog.getByRole("textbox", { name: /Title/ })
+		const kind = dialog.getByRole("combobox", { name: "Inspection kind" })
+		await userEvent.click(kind)
+		await userEvent.click(await dialog.findByRole("option", { name: "Code Quality" }))
+		await waitFor(() => expect(title).toHaveValue("Bean Market Code Quality inspection"))
+		await expect(await dialog.findByRole("switch", { name: "apps/checkout-api" })).toBeChecked()
+
+		// Only the suggested title follows the selection.
+		await userEvent.clear(title)
+		await userEvent.type(title, "Storefront")
+		await userEvent.click(kind)
+		await userEvent.click(await dialog.findByRole("option", { name: "Tech Stack" }))
+		await waitFor(() => expect(dialog.getByRole("combobox", { name: "Frequency" })).toHaveTextContent("Weekly"))
+		await expect(title).toHaveValue("Storefront")
+		await expect(dialog.getByRole("button", { name: "Start inspection" })).toBeEnabled()
+		await expect(args.onCreated).not.toHaveBeenCalled()
 	},
 }

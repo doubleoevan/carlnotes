@@ -164,11 +164,7 @@ export function inspectionOwnerFrequency(
 	plan: Plan | "unknown",
 	inspectionKind: PlannedInspectionKind,
 	hasInstallation: boolean,
-	usesFreePublicInspectionAllowance = false,
 ): InspectionFrequency {
-	if (usesFreePublicInspectionAllowance && (inspectionKind === "quality" || inspectionKind === "upgrades")) {
-		return "monthly"
-	}
 	return inspectionFrequency(isEnterprisePlan(plan) ? plan : "enterprise", inspectionKind, hasInstallation)
 }
 /** Whether a plan includes paid repository inspections. */

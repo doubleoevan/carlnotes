@@ -1,0 +1,211 @@
+import type { InspectionIssueType, InspectionPackageChangePage } from "@carlnotes/contracts/inspections"
+import { type InspectionFindingStatus, toInspectionFilterCounts } from "@carlnotes/contracts/inspections"
+import { db } from "@carlnotes/db"
+import { inspectionFindings, inspections } from "@carlnotes/db/schema/inspections"
+import { and, desc, eq, inArray, isNotNull, or } from "drizzle-orm"
+
+type PublishedPackageChangePage = Required<Omit<InspectionPackageChangePage, "packageInspectionSnapshot">> &
+	Pick<InspectionPackageChangePage, "packageInspectionSnapshot">
+type PublishedPackageChangeData = {
+	page: PublishedPackageChangePage
+	fixGuidanceByPackageChangeActionId: Record<string, string>
+	commitSubject: string | null
+}
+
+/** Returns only the public package list after the caller has checked Topic visibility. */
+export async function readInspectionPackageChanges(
+	topicId: string,
+	issueTypes?: InspectionIssueType[],
+): Promise<PublishedPackageChangePage> {
+	const { page } = await readPublishedPackageChangeData(topicId)
+	return {
+		...page,
+		inspectionPackageChanges: page.inspectionPackageChanges.filter((packageChange) =>
+			matchesPackageIssueType(packageChange, issueTypes),
+		),
+	}
+}
+
+function matchesPackageIssueType(
+	packageChange: PublishedPackageChangePage["inspectionPackageChanges"][number],
+	issueTypes?: InspectionIssueType[],
+): boolean {
+	return (
+		!issueTypes?.length ||
+		issueTypes.includes("stackHealth") ||
+		packageChange.packageChangeKinds.some((kind) => issueTypes.includes(kind))
+	)
+}
+
+/** Reads a single publication so each gated Fix Prompt uses the evidence shown on its action. */
+export async function readPublishedPackageChangeData(
+	topicId: string,
+	includeClosedFindings = false,
+): Promise<PublishedPackageChangeData> {
+	// Comparison publishes findings before recording finishes. Match their evidence immediately, including legacy completed reads.
+	const [latestInspection] = await db
+		.select({
+			startedAt: inspections.startedAt,
+			commitSha: inspections.commitSha,
+			commitSubject: inspections.commitSubject,
+			inspectionPackageChanges: inspections.inspectionPackageChanges,
+		})
+		.from(inspections)
+		.where(
+			and(
+				eq(inspections.topicId, topicId),
+				or(isNotNull(inspections.findingsWrittenAt), eq(inspections.status, "succeeded")),
+				eq(inspections.inspectionKind, "upgrades"),
+			),
+		)
+		.orderBy(desc(inspections.startedAt))
+		.limit(1)
+	if (!latestInspection?.inspectionPackageChanges) {
+		return {
+			page: {
+				inspectionPackageChanges: [],
+				isPackageCoverageIncomplete: true,
+			},
+			fixGuidanceByPackageChangeActionId: {},
+			commitSubject: null,
+		}
+	}
+	// Match published actions by fingerprint across inspections.
+	const publishedRows = latestInspection.inspectionPackageChanges.rows
+	const fingerprints = [
+		...new Set(
+			publishedRows.flatMap((row) => (row.inspectionFindingFingerprint ? [row.inspectionFindingFingerprint] : [])),
+		),
+	]
+	const matchingFindings = fingerprints.length
+		? await db
+				.select({
+					id: inspectionFindings.id,
+					fingerprint: inspectionFindings.fingerprint,
+					status: inspectionFindings.status,
+				})
+				.from(inspectionFindings)
+				.where(and(eq(inspectionFindings.topicId, topicId), inArray(inspectionFindings.fingerprint, fingerprints)))
+		: []
+	const findingIdsByFingerprint = new Map(
+		matchingFindings
+			.filter((row) => includeClosedFindings || row.status === "open" || row.status === "reopened")
+			.map((row) => [row.fingerprint, row.id]),
+	)
+	// Private fix text and the commit subject never enter the public list.
+	return {
+		fixGuidanceByPackageChangeActionId:
+			latestInspection.inspectionPackageChanges.fixGuidanceByPackageChangeActionId ?? {},
+		commitSubject: latestInspection.commitSubject,
+		page: {
+			packageInspectionSnapshot: {
+				date: latestInspection.startedAt.toISOString().slice(0, 10),
+				commitSha: latestInspection.commitSha,
+			},
+			isPackageCoverageIncomplete: latestInspection.inspectionPackageChanges.incomplete,
+			inspectionPackageChanges: publishedRows.map(({ inspectionFindingFingerprint, ...row }) => ({
+				...row,
+				inspectionFindingId: inspectionFindingFingerprint
+					? findingIdsByFingerprint.get(inspectionFindingFingerprint)
+					: undefined,
+			})),
+		},
+	}
+}
+
+/** Page the Issues list by change, even when several changes share the same code and status. */
+export function toPackageIssuePage(
+	findingIds: string[],
+	packageChanges: PublishedPackageChangePage["inspectionPackageChanges"],
+	includeUnlinkedPackageChanges: boolean,
+	offset: number,
+	pageSize: number,
+	issueTypes?: InspectionIssueType[],
+	sort: "rank" | "recent" = "rank",
+): {
+	findingCount: number
+	ids: string[]
+	inspectionPackageChanges: PublishedPackageChangePage["inspectionPackageChanges"]
+} {
+	const { byFinding, unlinkedPackageChanges } = groupPackageChanges(
+		packageChanges,
+		issueTypes,
+		includeUnlinkedPackageChanges,
+	)
+	// Only the selected page needs the full findings, ratings and evidence.
+	const issues: { id?: string; packageChange?: (typeof packageChanges)[number] }[] = []
+	for (const id of findingIds) {
+		const linked = byFinding.get(id)
+		if (linked) {
+			for (const packageChange of linked) {
+				issues.push({ id, packageChange })
+			}
+		} else if (!issueTypes?.length || issueTypes.includes("stackHealth")) {
+			issues.push({ id })
+		}
+	}
+	if (sort === "recent") {
+		unlinkedPackageChanges.sort((a, b) => b.packageVersionPublishedAt.localeCompare(a.packageVersionPublishedAt))
+	}
+	for (const packageChange of unlinkedPackageChanges) {
+		issues.push({ packageChange })
+	}
+	const page = issues.slice(offset, offset + pageSize)
+	return {
+		findingCount: issues.length,
+		ids: [...new Set(page.flatMap(({ id }) => (id ? [id] : [])))],
+		inspectionPackageChanges: page.flatMap(({ packageChange }) => (packageChange ? [packageChange] : [])),
+	}
+}
+
+// Filter linked actions and unlinked package changes before choosing the page.
+function groupPackageChanges(
+	packageChanges: PublishedPackageChangePage["inspectionPackageChanges"],
+	issueTypes: InspectionIssueType[] | undefined,
+	includeUnlinkedPackageChanges: boolean,
+): { byFinding: Map<string, typeof packageChanges>; unlinkedPackageChanges: typeof packageChanges } {
+	// Keep the database's status and rank order. A past issue may no longer have a current package change.
+	const byFinding = new Map<string, typeof packageChanges>()
+	const unlinkedPackageChanges: typeof packageChanges = []
+	for (const packageChange of packageChanges) {
+		if (!matchesPackageIssueType(packageChange, issueTypes)) {
+			continue
+		}
+		if (!packageChange.inspectionFindingId) {
+			if (includeUnlinkedPackageChanges) {
+				unlinkedPackageChanges.push(packageChange)
+			}
+			continue
+		}
+		const linked = byFinding.get(packageChange.inspectionFindingId) ?? []
+		linked.push(packageChange)
+		byFinding.set(packageChange.inspectionFindingId, linked)
+	}
+
+	return { byFinding, unlinkedPackageChanges }
+}
+
+/** Count the same rows the Issues table pages, including separate changes that share a finding. */
+export function toPackageFilterCounts(
+	ordered: { id: string; status: InspectionFindingStatus }[],
+	packageChanges: PublishedPackageChangePage["inspectionPackageChanges"],
+	includeUnlinkedPackageChanges: boolean,
+	statuses?: InspectionFindingStatus[],
+	issueTypes?: InspectionIssueType[],
+): Record<string, number> {
+	const { byFinding, unlinkedPackageChanges } = groupPackageChanges(
+		packageChanges,
+		undefined,
+		includeUnlinkedPackageChanges,
+	)
+	const groups = ordered.flatMap(({ id, status }) => {
+		const linked = byFinding.get(id)
+		return linked
+			? linked.map((row) => ({ status, types: row.packageChangeKinds, count: 1 }))
+			: [{ status, types: [], count: 1 }]
+	})
+	for (const packageChange of unlinkedPackageChanges) {
+		groups.push({ status: "open", types: packageChange.packageChangeKinds, count: 1 })
+	}
+	return toInspectionFilterCounts(groups, statuses, issueTypes?.includes("stackHealth") ? undefined : issueTypes)
+}

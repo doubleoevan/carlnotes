@@ -22,7 +22,7 @@ const ELEMENTS: PodcastEpisodeCardElements = {
 	PlayButton: ({ podcastEpisode }) => <PodcastEpisodePlayButton podcastEpisode={podcastEpisode} size="default" />,
 	VideoButton: PodcastEpisodeVideoButton,
 	Workspaces: ({ modulePaths }) => (
-		<View pointerEvents="box-none" className="absolute top-2 right-2">
+		<View pointerEvents="box-none" className="absolute top-2 left-2">
 			<InspectionWorkspacesPopover modulePaths={modulePaths} variant="pill" />
 		</View>
 	),

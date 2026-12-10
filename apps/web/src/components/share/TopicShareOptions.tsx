@@ -1,4 +1,5 @@
 import { toTopicFeedPath, toTopicPath } from "@carlnotes/contracts/seo"
+import { NEW_INSPECTION_COPY } from "@carlnotes/core/lib/newInspection"
 import { Check, Link, Rss, Share } from "lucide-react"
 import { useIsMounted, useOrigin } from "@/hooks/useBrowserValue"
 import { canOpenShareSheet } from "@/lib/shareSheet"
@@ -119,10 +120,10 @@ export function TopicShareOptions({
 	})
 
 	// a disabled option shows the user why and offers the owner a call-to-action
-	const isVisibilityLocked = topic.inspectionRepository?.isVisibilityLocked
-	const disabledReason = isVisibilityLocked ? "This inspection stays private." : toDisabledReason(isTopicOwner)
+	const restriction = inspectionShareRestriction(topic.inspectionRepository)
+	const disabledReason = restriction ?? toDisabledReason(isTopicOwner)
 	const handleDisabledOptionClick =
-		isTopicOwner && !isVisibilityLocked && onMakeTopicPublic
+		isTopicOwner && !restriction && onMakeTopicPublic
 			? () => {
 					onDismiss()
 					onMakeTopicPublic()
@@ -221,4 +222,12 @@ export function TopicShareOptions({
 			)}
 		</>
 	)
+}
+
+// A disabled share option should only offer publication when the editor permits it.
+function inspectionShareRestriction(repository: ShareTopicProps["topic"]["inspectionRepository"]): string | undefined {
+	if (repository?.isVisibilityLocked) {
+		return "This inspection stays private."
+	}
+	return repository?.isPrivateRepository ? NEW_INSPECTION_COPY.privateVisibility : undefined
 }

@@ -166,7 +166,7 @@ async function checkCreateRefusal(client: SmokeClient, routePath: string): Promi
 	check(
 		`${routePath}: create_inspection names the plan's refusal and creates nothing`,
 		createResult.isError === true &&
-			toResultText(createResult).startsWith("Paid inspections require an Enterprise plan.") &&
+			toResultText(createResult).startsWith("Inspections require an Enterprise plan or admin access.") &&
 			toResultJson<{ confirmation?: string }>(createResult).confirmation === undefined &&
 			ownedRepositories.length === 1,
 		toResultText(createResult),

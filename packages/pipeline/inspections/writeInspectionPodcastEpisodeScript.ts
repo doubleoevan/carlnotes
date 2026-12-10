@@ -6,7 +6,7 @@ import { db } from "@carlnotes/db"
 import { inspectionFindings } from "@carlnotes/db/schema/inspections"
 import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import { loadOrProvisionUserLiteLLMKey } from "@carlnotes/models/litellm"
-import { eq, inArray } from "drizzle-orm"
+import { and, eq, inArray } from "drizzle-orm"
 import { writeCheckedScriptDraft } from "../podcast/generatePodcastEpisodeScript"
 import { RejectedScriptError, toSignOffTurns } from "../podcast/podcastEpisodeScript"
 import { addPodcastEpisodeCost, loadSavedPodcastEpisodeScript } from "../podcast/writePodcastEpisodeScript"
@@ -228,20 +228,21 @@ async function loadInspectionScriptInput({
 	const pinned = await loadPinnedInspection(inspectionId)
 	const [checkpoint, findings, fieldNotes, journal, litellmApiKey] = await Promise.all([
 		toPinnedCheckpointStore(pinned, 0).read(),
-		loadScriptInspectionFindings(inspectionId, plan),
-		loadInspectionFieldNoteTexts(pinned.topicId),
+		loadScriptInspectionFindings(pinned, plan),
+		pinned.inspectionKind === "upgrades" ? [] : loadInspectionFieldNoteTexts(pinned.topicId),
 		scriptJournalBackground(inspectionId, pinned.topicId, pinned.ownerId),
-		pinned.usesFreePublicInspectionAllowance ? undefined : loadOrProvisionUserLiteLLMKey(billedUserId),
+		loadOrProvisionUserLiteLLMKey(billedUserId),
 	])
 
 	// the repository as owner/name, and an empty read if the pass stored none
 	const { githubOwner, githubName } = pinned.repository
+	const scopeOnly = pinned.inspectionKind === "upgrades" && !findings.length
 	return {
 		inspectionKind: pinned.inspectionKind,
 		repositoryName: `${githubOwner}/${githubName}`,
-		inspectionUpdate: checkpoint?.inspectionUpdate,
+		inspectionUpdate: scopeOnly ? undefined : checkpoint?.inspectionUpdate,
 		isPrivateRepository: pinned.repository.visibility !== "public",
-		architecture: checkpoint?.architecture?.read ?? EMPTY_ARCHITECTURE,
+		architecture: scopeOnly ? EMPTY_ARCHITECTURE : (checkpoint?.architecture?.read ?? EMPTY_ARCHITECTURE),
 		plan,
 		findings,
 		fieldNotes: [...fieldNotes, ...journal],
@@ -251,7 +252,7 @@ async function loadInspectionScriptInput({
 
 // the Inspection Findings the plan names: each finding chapter's, and each dismissed one it mentions
 async function loadScriptInspectionFindings(
-	inspectionId: string,
+	{ inspectionId, topicId, inspectionKind }: Awaited<ReturnType<typeof loadPinnedInspection>>,
 	plan: InspectionPodcastEpisodePlan,
 ): Promise<ScriptInspectionFinding[]> {
 	// no finding to read for an Inspection with nothing to narrate and nothing to mention
@@ -278,9 +279,19 @@ async function loadScriptInspectionFindings(
 			firstInspectionId: inspectionFindings.firstInspectionId,
 		})
 		.from(inspectionFindings)
-		.where(inArray(inspectionFindings.id, inspectionFindingIds))
+		.where(
+			and(
+				eq(inspectionFindings.topicId, topicId),
+				inArray(inspectionFindings.id, inspectionFindingIds),
+				inspectionKind === "upgrades" ? eq(inspectionFindings.lastSeenInspectionId, inspectionId) : undefined,
+			),
+		)
+	if (findingRows.length !== new Set(inspectionFindingIds).size) {
+		throw new Error("Inspection chapter evidence changed")
+	}
 	return findingRows.map(({ firstInspectionId, ...findingRow }) => ({
 		...findingRow,
+		note: inspectionKind === "upgrades" ? null : findingRow.note,
 		isNew: firstInspectionId === inspectionId,
 	}))
 }

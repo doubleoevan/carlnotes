@@ -110,25 +110,26 @@ export async function loadLatestPodcastEpisodeRowTopics(
 
 			// each asked-for topic joined to its newest published podcast episode, keyed by the topic
 			const missingPodcastEpisodeRows = await db
-				.select({ podcastEpisodeRow: toSubqueryColumns(latestPodcastEpisodes, PODCAST_EPISODE_COLUMN_NAMES) })
+				.select({
+					podcastEpisodeRow: toSubqueryColumns(latestPodcastEpisodes, PODCAST_EPISODE_COLUMN_NAMES),
+					inspectionKind: topics.inspectionKind,
+				})
 				.from(topics)
 				.innerJoinLateral(latestPodcastEpisodes, sql`true`)
 				.where(inArray(topics.id, missingTopicIds))
-			return new Map(
-				missingPodcastEpisodeRows.map(({ podcastEpisodeRow }) => [podcastEpisodeRow.topicId ?? "", podcastEpisodeRow]),
-			)
+			return new Map(missingPodcastEpisodeRows.map((row) => [row.podcastEpisodeRow.topicId ?? "", row]))
 		}).then((podcastEpisodeRowByTopicId) => [...podcastEpisodeRowByTopicId.values()]),
 		topicSubscriptionStartDates(topicRows, userId),
 	])
 
 	// keep each newest podcast episode that the user may listen to, with its topic
 	const topicById = new Map(topicRows.map((topicRow) => [topicRow.id, topicRow]))
-	return latestPodcastEpisodeRows.flatMap((podcastEpisodeRow) => {
+	return latestPodcastEpisodeRows.flatMap(({ podcastEpisodeRow, inspectionKind }) => {
 		// the episode's topic and the user's activation on it, which the episode's publish time has to pass
 		const topic = podcastEpisodeRow.topicId ? topicById.get(podcastEpisodeRow.topicId) : undefined
 		const subscriberActivatedAt = topic ? subscriberActivatedAtByTopicId.get(topic.id) : null
 		return topic && isAfterSubscriberActivation(podcastEpisodeRow.publishedAt, subscriberActivatedAt)
-			? [{ podcastEpisodeRow, topic }]
+			? [{ podcastEpisodeRow, topic: { ...topic, inspectionKind } }]
 			: []
 	})
 }

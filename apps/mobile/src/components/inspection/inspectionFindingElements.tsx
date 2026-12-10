@@ -92,10 +92,18 @@ export const INSPECTION_FINDING_INFO_ELEMENTS: InspectionFindingInfoElements = {
 	),
 	// the host's icon and the source's name if a host is given, and "at" and the commit, which wrap together after the
 	// last text
-	Metadata: ({ host, sourceName = host, texts, commit }) => (
+	Metadata: ({ host, sourceName = host, sourceHref, texts, commit }) => (
 		<>
 			{host && <RepositoryHostIcon host={host} />}
-			<DotSeparatedTexts texts={sourceName ? [sourceName, ...texts] : texts} />
+			{sourceHref && sourceName && (
+				<>
+					<AnchorLink href={sourceHref} accessibilityLabel={`Open ${sourceName}`} hitSlop={toTouchTargetHitSlop(20)}>
+						<Text className="text-xs text-link">{sourceName}</Text>
+					</AnchorLink>
+					{texts.length > 0 && <Text className="text-xs text-muted-foreground">·</Text>}
+				</>
+			)}
+			<DotSeparatedTexts texts={sourceName && !sourceHref ? [sourceName, ...texts] : texts} />
 			{commit && (
 				<View className="-ml-0.5 flex-row items-center">
 					<Text className="text-xs text-muted-foreground">{"at "}</Text>

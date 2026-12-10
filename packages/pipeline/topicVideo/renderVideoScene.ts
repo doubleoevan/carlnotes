@@ -184,7 +184,14 @@ export async function renderVideoScene({
 }
 
 // Bind each animation loop to its reviewed source and store its file hash in the private plan.
-async function prepareVideoSceneImages(input: VideoSegmentImage[], directory: string, signal?: AbortSignal) {
+async function prepareVideoSceneImages(
+	input: VideoSegmentImage[],
+	directory: string,
+	signal?: AbortSignal,
+): Promise<{
+	images: VideoSegmentImage[]
+	videoSceneImages: NonNullable<import("./videoScenePlan").VideoSceneInput["videoSceneImages"]>
+}> {
 	const videoSceneImages: NonNullable<import("./videoScenePlan").VideoSceneInput["videoSceneImages"]> = []
 	const images: VideoSegmentImage[] = []
 	for (const image of input) {
@@ -240,6 +247,8 @@ export function toVideoSceneBuildHash(fileHash: string): string {
 	// the inspection film's chapter markers, the inspection renderers' dependencies, and the Temporal data converter's
 	// dependencies leave a Scan's frames the same
 	if (
+		// Resolving Tech Stack imports also leaves the renderer unchanged.
+		fileHash === "1eb1a6e5061cffc8f0d151f46e05287e2444c05291d303a83af43e90465451f8" ||
 		// Adding the Quality parser to the pipeline manifest leaves the renderer unchanged.
 		fileHash === "46d6d27a3ce01bca013f4c83a94887e4c634ff68ee0e44f94914a009beed9145" ||
 		fileHash === "d85c69fe1168db3e7e8fe39c0044957341594586d523a7bfe59b20c1e51883a8" ||

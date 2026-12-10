@@ -48,7 +48,8 @@ test("owner film charges count once in the month and UTC day paid, including a r
 		const bindings = Object.fromEntries(
 			values.map((value, index) => [`$${index + 1}`, value === null ? null : String(value)]),
 		)
-		return fixtures.query(text).values(bindings) ?? []
+		// SQLite requires the literal default in a VALUES list.
+		return fixtures.query(text.replace(", default,", ", 0,")).values(bindings) ?? []
 	})
 	try {
 		// rebuild the old film, then charge its image a second later in the next UTC day
@@ -102,20 +103,6 @@ test("owner film charges count once in the month and UTC day paid, including a r
 		const nextDayAll = await loadSpendSince({ since: nextDay })
 		expect(nextDayAll.podcastEpisodeDollars).toBeCloseTo(0.13)
 		expect(nextDayAll.platformDollars).toBeCloseTo(0.17)
-		// The original funding survives the episode foreign key being cleared.
-		fixtures.exec(
-			"insert into inspections values ('sponsored',1); update episodes set inspection_id='sponsored',owner_id='paid' where id='new'",
-		)
-		await saveTopicVideoWithSpend({
-			ownerId: "paid",
-			podcastEpisodeId: "new",
-			kind: "topicVideoRender",
-			dollars: 3,
-			costIncurredAt: nextDay,
-		})
-		fixtures.exec("update spends set podcast_episode_id=null where podcast_episode_id='new'")
-		expect((await loadSpendSince({ since: nextDay, userId: "paid" })).podcastEpisodeDollars).toBe(0)
-		expect((await loadSpendSince({ since: nextDay, billedPlan: "free" })).podcastEpisodeDollars).toBeCloseTo(3.08)
 	} finally {
 		restoreConnectionPool()
 	}
@@ -177,11 +164,11 @@ test("an Inspection counts once for the Topic's owner, even after the Topic is g
 		expect((await loadSpendSince({ since, billedPlan: "enterprise" })).inspectionDollars).toBeCloseTo(3.5)
 		expect((await loadSpendSince({ since, billedPlan: "free" })).inspectionDollars).toBe(0)
 		expect((await loadSpendSince({ since })).inspectionDollars).toBeCloseTo(3.5)
-		// A paid account's free inspection stays in the daily free pool after Topic deletion.
+		// Platform costs survive Topic deletion without billing the owner or a plan.
 		fixtures.exec("update inspections set uses_free_public_inspection_allowance='true' where id='cleared-topic'")
 		expect((await loadSpendSince({ since, userId: "owner" })).inspectionDollars).toBe(1)
 		expect((await loadSpendSince({ since, billedPlan: "enterprise" })).inspectionDollars).toBe(1)
-		expect((await loadSpendSince({ since, billedPlan: "free" })).inspectionDollars).toBe(2.5)
+		expect((await loadSpendSince({ since, billedPlan: "free" })).inspectionDollars).toBe(0)
 		expect((await loadSpendSince({ since })).inspectionDollars).toBe(3.5)
 	} finally {
 		restoreConnectionPool()

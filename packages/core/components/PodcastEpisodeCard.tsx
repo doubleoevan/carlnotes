@@ -1,7 +1,7 @@
 // a podcast episode as a card: its own image, or its topic's until its own is drawn, its title, its topic's name with
 // the season and number, its reaction count at the card's bottom right, and a play control that plays it in place. the
 // film card is its video variant, with the film's own image and a play button over that image that opens the film.
-// an inspection podcast episode of a picked few workspaces counts them at the top right of the image
+// an inspection podcast episode of a picked few workspaces counts them at the top left of the image
 import type { PodcastEpisodeCard as PodcastEpisodeCardFields } from "@carlnotes/contracts/home"
 import type { PodcastEpisodeFormat, PodcastEpisodeSummary } from "@carlnotes/contracts/podcast"
 import { toPodcastEpisodeDetailsLine } from "@carlnotes/contracts/podcastEpisodes"
@@ -16,7 +16,7 @@ import type { PodcastEpisodeVideoButtonProps } from "./PodcastEpisodeVideoButton
 // button that opens a podcast episode's film and reports where it was pressed, and the count of the workspaces its
 // Inspection read. the title takes the episode's path like the card, so the browser stretches the title's link over the
 // card, which keeps the play button outside any link. each app centers the film's play button over the card's image and
-// pins the workspaces' count to the image's top right
+// pins the workspaces' count to the image's top left
 export type PodcastEpisodeCardElements = CardElements & {
 	Title: ComponentType<{ path: string; label: string; onOpen?: () => void; children: string }>
 	Details: ComponentType<{ children: string }>
@@ -58,7 +58,12 @@ export function PodcastEpisodeCard({
 	const modulePaths = podcastEpisode.inspectionModulePaths ?? []
 	return (
 		<Card path={path} label={label} className={cardClasses.root} onOpen={onOpen}>
-			<Image priority={priority} image={image} name={podcastEpisode.title ?? topic.name} />
+			<Image
+				inspectionKind={podcastEpisode.inspectionKind}
+				priority={priority}
+				image={image}
+				name={podcastEpisode.title ?? topic.name}
+			/>
 			<Row className={cardClasses.body}>
 				{/* the title, with the audio's play control beside it on a podcast card */}
 				<Row className="flex-row items-center gap-3">
@@ -79,7 +84,7 @@ export function PodcastEpisodeCard({
 			</Row>
 			{/* a film card's play button, which each app centers over the card's image. it follows the title's link */}
 			{variant === "video" && <VideoButton podcastEpisode={podcastEpisode} label="Play film" surface={videoSurface} />}
-			{/* the workspaces an inspection podcast episode's Inspection read, at the image's top right */}
+			{/* the workspaces an inspection podcast episode's Inspection read, at the image's top left */}
 			{modulePaths.length > 0 && <Workspaces modulePaths={modulePaths} />}
 		</Card>
 	)

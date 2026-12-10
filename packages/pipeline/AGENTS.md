@@ -635,8 +635,7 @@ or shorter name of one stored symbol as that stored row, with the stored fingerp
 order (the owner's plan, a paused Inspection Repository, an admin's pause, an unchanged commit for a manual start, a spent
 budget and the manual Inspections cutoff for a start a user asked for, and the start gate against the estimate), inserts
 the running row through `insertRunningInspection`, which the one-running index turns into the Inspection under way, and
-calls `reserveAndStartInspection` in `inspections/dispatchInspection.ts`. It reserves the owner’s share or uses the
-free public repository allowance and starts workflow `inspection-<inspectionId>`. A rejected reservation or a workflow that does not start fails the row and
+calls `reserveAndStartInspection` in `inspections/dispatchInspection.ts`. It reserves the owner’s share and starts workflow `inspection-<inspectionId>`. A rejected reservation or a workflow that does not start fails the row and
 releases what it held. The create runs the three steps itself around its transaction.
 `inspections/pinInspectionCommit.ts` is an Inspection's first activity: it reads the repository by GitHub's id as
 `readInspectionRepositoryPauseReason` does, stores a renamed repository's owner and name, the visibility, and the measured
@@ -655,6 +654,13 @@ dollars to `inspections.cost` and replaces the reservation by the reserved amoun
 the architecture read's limit from the reserved cents.
 `inspections/snapshotReadTools.ts` builds `listFolder`, `readFile`, and `searchText` over the snapshot's files held in
 memory as a map, so a path outside it reads nothing, and `toInspectionTool` makes a tool from a zod input schema.
+For Tech Stack, `inspections/pinnedPackageChangeRead.ts` reads metadata for the authorized commit.
+`inspections/packageLockfiles.ts` indexes the pinned locks once per read. `inspections/packageDependencies.ts` resolves workspace declarations. `inspections/packageCallSites.ts` binds them to source calls. `inspections/packageReleaseEvidence.ts` reads public release evidence.
+`inspections/packageChangeCandidates.ts` matches release evidence to workspace calls. `inspections/packageChangeFinder.ts` saves the verified list. `inspections/verifyPackageChanges.ts` keeps one Inspection Finding per fingerprint and saves each action’s verified fix separately in the encrypted inspection. `inspections/rankPackageFeatureAdoptions.ts` scores at most 20 adoptions on the existing inspection alias.
+Its worker cache retains only numeric scores and a digest. Refresh access, release evidence and Takeaway versions before reuse.
+Carl supplies Fix Prompts for coding agents and never writes to GitHub.
+`inspections/packageReplacementReviews.ts` matches reviewed manifest evidence to the selected calls and authorized Performance findings.
+
 `inspections/findInspectionFindings.ts` runs the inspection kind's finder from `INSPECTION_FINDERS`, then the
 architecture read, and both resume from the checkpoint. `inspections/inspectionFinder.ts` runs the shared finding pass for Performance and Quality, an
 agentic read on the kind's model through the proxy's Anthropic Messages route, with the three read tools and
@@ -666,8 +672,8 @@ Topic, the commit, and the module paths, and each write charges the step's cost 
 checks against the snapshot and the tree. It and the rechecks send their one schema-locked call with no tools through
 `inspections/schemaLockedInspectionCall.ts`, which returns the parsed output or null, the stop reason, and the dollars.
 `inspections/recheckInspectionFindings.ts` rechecks each stored finding that the pass did not report, after the pass
-and before the comparison: a gone file or symbol is absent with no call, a file outside the snapshot gets no result,
-and each call reads the symbol's lines under the limit the architecture read left, writing its result and its dollars
+and before the comparison. Tech Stack uses local evidence only. A gone file or symbol is absent without a call.
+A file outside the snapshot gets no result. For Performance and Quality, each call reads the symbol's lines under the limit the architecture read left, writing its result and its dollars
 to the checkpoint. `loadRecheckableInspectionFindings` reads the Topic's open, reopened, and fixed unverified findings.
 `inspections/inspectionFindingChanges.ts` is the comparison's table as one pure function over the reports, the
 recheck results, and the stored rows, and `inspections/compareInspectionFindings.ts` applies it in one transaction

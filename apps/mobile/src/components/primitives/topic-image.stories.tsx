@@ -41,3 +41,8 @@ export const NoImageThumbnail: Story = { args: { image: null, size: "thumbnail" 
 
 // A lead image is requested at the high priority of a page header or its first card.
 export const Priority: Story = { ...Page, args: { ...Page.args, priority: true } }
+
+// Compact images keep the inspection type in the accessible name.
+export const InspectionIconOnly: Story = {
+	args: { size: "page", inspectionKind: "upgrades", isInspectionIconOnly: true, className: "w-36" },
+}

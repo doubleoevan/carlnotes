@@ -1,6 +1,10 @@
 // the fix effort whose model lines a Fix Prompt shows: its issue's own, and an export's from its hardest issue and how
 // many issues it holds
-import { type InspectionFixEffort, inspectionFixEfforts } from "@carlnotes/contracts/inspections"
+import {
+	type InspectionFinding,
+	type InspectionFixEffort,
+	inspectionFixEfforts,
+} from "@carlnotes/contracts/inspections"
 
 // the fix effort of an issue that no report has judged yet, which shows the large lines
 const UNJUDGED_FIX_EFFORT: InspectionFixEffort = "large"
@@ -15,7 +19,14 @@ const EXPORT_INSPECTION_FINDING_THRESHOLDS: { minInspectionFindingCount: number;
  * Returns the fix effort whose model lines an issue's Fix Prompt shows: the issue's own, or large if no report has
  * judged it yet.
  */
-export function toFixPromptFixEffort(fixEffort: InspectionFixEffort | null): InspectionFixEffort {
+export function toFixPromptFixEffort(
+	fixEffort: InspectionFixEffort | null,
+	finding?: Pick<InspectionFinding, "findingType" | "filePath">,
+): InspectionFixEffort {
+	// Earlier manifest reviews used the migration plan’s effort even when only compatibility needed checking.
+	if (finding?.findingType === "reviewPackageChange" && /(^|\/)package\.json$/.test(finding.filePath)) {
+		return "medium"
+	}
 	return fixEffort ?? UNJUDGED_FIX_EFFORT
 }
 
@@ -32,7 +43,7 @@ export function toFixPromptExportFixEffort(fixEfforts: (InspectionFixEffort | nu
 
 	// the most work among the count's fix effort and each issue's
 	return fixEfforts
-		.map(toFixPromptFixEffort)
+		.map((effort) => toFixPromptFixEffort(effort))
 		.reduce(
 			(largestFixEffort, fixEffort) =>
 				inspectionFixEfforts.indexOf(fixEffort) > inspectionFixEfforts.indexOf(largestFixEffort)

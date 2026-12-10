@@ -3,7 +3,7 @@ import type { InspectionRepositoryMap } from "./inspectionRepositoryMap"
 
 type RepositoryFile = InspectionRepositoryMap["files"][number]
 type Takeaway = {
-	tag: "performance" | "product" | "quality"
+	tag: "performance" | "product" | "quality" | "upgrades"
 	text: string
 	path: string
 	line: number

@@ -1,6 +1,7 @@
 // the Inspection Findings eval runs each kind's finding pass and verification on each fixture repository, read through
 // the fixture reader with no request to GitHub or Exa, scored against the fixture's labels. it makes real model calls,
 // so it is started by hand before any change to an inspection prompt, the finding pass, or the model a kind calls
+
 import { join } from "node:path"
 import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionModelCalls"
 import type { InspectionFindingUsage } from "@carlnotes/contracts/inspections"
@@ -16,6 +17,7 @@ import {
 	SCORED_FIXTURE_NAMES,
 	scoreInspectionFindings,
 } from "./inspectionFixtures"
+import { runTechStackEval } from "./techStackEval"
 
 // the pass bar: at least 9 of the 10 planted issues found, no clean or left-out flag, and at most 2 unlabelled findings.
 // the fix efforts that differ from their labels are reported, outside the bar
@@ -43,6 +45,7 @@ type FixtureReport = InspectionFixtureScore & {
 }
 
 // run the pass on each fixture in turn, with the Performance reservation's Budget
+const { report: stack } = await runTechStackEval()
 const fixtureReports: FixtureReport[] = []
 for (const fixtureName of [...SCORED_FIXTURE_NAMES, "quality-store"]) {
 	// the fixture, which a changed tree refuses before any call, and the pass on it
@@ -117,7 +120,7 @@ const suites = (["performance", "quality"] as const).map((inspectionKind) => {
 	}
 })
 console.table(suites)
-const isBarMet = suites.every((suite) => suite.passed)
+const isBarMet = stack.isBarMet && suites.every((suite) => suite.passed)
 
 // print each fixture's line, its misses and flags, and every unlabelled finding for a person to read and label
 for (const fixtureReport of fixtureReports) {
@@ -140,15 +143,15 @@ for (const fixtureReport of fixtureReports) {
 }
 
 // the summary line, then the saved result, which the badge counts
-const costDollars = sumOf((fixtureReport) => fixtureReport.costDollars)
+const costDollars = stack.costDollars + sumOf((fixtureReport) => fixtureReport.costDollars)
 const barText = isBarMet ? "meets the bar" : "below the bar"
 console.log(
 	`found ${foundCount}/${plantedCount}, ${flaggedCount} flagged, ${unlabelledCount} unlabelled, fix effort matched ${fixEffortMatchedCount}/${foundCount}: ${barText}`,
 )
 await saveEvalResult({
 	name: "inspection-findings",
-	passedRunCount: sumOf((fixtureReport) => fixtureReport.passedUnitCount),
-	runCount: sumOf((fixtureReport) => fixtureReport.unitCount),
+	passedRunCount: stack.passedUnitCount + sumOf((fixtureReport) => fixtureReport.passedUnitCount),
+	runCount: stack.unitCount + sumOf((fixtureReport) => fixtureReport.unitCount),
 	ranOn: new Date().toISOString().slice(0, 10),
 	...readGitState(),
 	writerModelIds: [
@@ -160,5 +163,5 @@ await saveEvalResult({
 	graderModelId: "labels",
 	costDollars,
 	isBarMet,
-	fixtureReports,
+	fixtureReports: [...fixtureReports, stack],
 })

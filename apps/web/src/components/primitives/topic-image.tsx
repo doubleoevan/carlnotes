@@ -9,7 +9,9 @@ import {
 import { topicImageClasses, topicImagePlaceholderMugHeights } from "@carlnotes/nightshift/components/topic-image"
 import { useState } from "react"
 import { CoffeeMug } from "@/components/branding/CoffeeMug"
+import { InspectionIcon } from "@/components/inspection/inspectionIcon"
 import { useSiteAssetUrl } from "@/hooks/useSiteAssetUrl"
+import { Badge } from "./badge"
 
 // the browser elements: the box is a span, an image with its name when a file is in it and a pulse when none is, the
 // file an img with both densities, and the placeholder the coffee mug centered in the box at the contract's share
@@ -24,6 +26,23 @@ const ELEMENTS: TopicImageElements = {
 			<span className={`relative block animate-pulse motion-reduce:animate-none ${className}`}>{children}</span>
 		),
 	Image: TopicImageFile,
+	InspectionBadge: ({ label, isTopicVideo }) => (
+		<Badge
+			variant="outline"
+			className={
+				isTopicVideo
+					? topicImageClasses.inspectionTopicVideoBadge
+					: label
+						? topicImageClasses.inspectionBadge
+						: topicImageClasses.inspectionIconBadge
+			}
+		>
+			<span aria-hidden="true">
+				<InspectionIcon className="h-4 w-6" />
+			</span>
+			{label}
+		</Badge>
+	),
 	Placeholder: ({ size }) => (
 		<span className={`flex ${topicImageClasses.placeholder}`}>
 			<span className="aspect-square" style={{ height: `${topicImagePlaceholderMugHeights[size] * 100}%` }}>
@@ -69,3 +88,5 @@ export function TopicImage(props: TopicImageProps) {
  * and shadow at the image's corners. The caller adds the width.
  */
 export const TOPIC_IMAGE_FRAME_CLASS = topicImageClasses.frame
+
+export const InspectionBadge = ELEMENTS.InspectionBadge

@@ -1,10 +1,8 @@
 import { showClientError } from "@carlnotes/client/apiClient"
-import { authClient } from "@carlnotes/client/authClient"
 import type { TopicDraftTeam } from "@carlnotes/contracts/topicPayloads"
 import { TopicEditorChoice, type TopicEditorChoiceElements } from "@carlnotes/core/components/TopicEditorChoice"
 import { useEditableTopic } from "@carlnotes/core/hooks/useEditorPage"
 import { isInspectionTopic } from "@carlnotes/core/lib/inspectionTopicPage"
-import { canSessionCreateInspection } from "@carlnotes/core/lib/newInspection"
 import { REQUEST_FAILED_TEXT } from "@carlnotes/core/lib/sessionCopy"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { NOTE_TEXT_CLASS } from "@carlnotes/nightshift/noteText"
@@ -56,10 +54,7 @@ export function TopicEditorChoiceSheet({
 	)
 }
 
-/**
- * The New Topic choice first, then the create form or the new inspection dialog if the user picks one. Only a user who
- * may create an inspection Topic sees the inspection choice, and the app offers no purchase for it.
- */
+/** Every signed-in user can set up an inspection before confirming the cost. */
 export function NewTopicDialog({
 	initialTeam,
 	onClose,
@@ -67,8 +62,6 @@ export function NewTopicDialog({
 }: Pick<ComponentProps<typeof EditTopicModal>, "initialTeam" | "onClose"> & {
 	onTopicSaved: (topicId: string) => void | Promise<void>
 }) {
-	// the session's gate and the dialog chosen
-	const { data: session } = authClient().useSession()
 	const [chosenDialog, setChosenDialog] = useState<"form" | "inspection" | null>(null)
 	if (chosenDialog === "form") {
 		return <EditTopicModal initialTeam={initialTeam} onClose={onClose} onTopicSaved={onTopicSaved} />
@@ -86,7 +79,7 @@ export function NewTopicDialog({
 		<TopicEditorChoiceSheet
 			initialTeam={initialTeam}
 			onChooseTopicForm={() => setChosenDialog("form")}
-			onChooseInspection={canSessionCreateInspection(session?.user) ? () => setChosenDialog("inspection") : undefined}
+			onChooseInspection={() => setChosenDialog("inspection")}
 			onClose={onClose}
 		/>
 	)

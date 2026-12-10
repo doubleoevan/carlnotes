@@ -21,6 +21,7 @@ import { CardTopRow, WEB_CARD_SELECT } from "@/components/dashboard/dashboardEle
 import { Button } from "@/components/primitives/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/primitives/dialog"
 import { DataTable } from "@/components/table/DataTable"
+import { TopicInfoSection } from "@/components/topic/TopicInfoSection"
 import { TABLE_NARROW_FIRST_COLUMN_CLASS } from "@/lib/tableClasses"
 import { copyToClipboard, downloadTextFile } from "@/lib/utils"
 import { CommitTooltip } from "./CommitTooltip"
@@ -174,17 +175,15 @@ export const FIX_PROMPT_DIALOG_ELEMENTS: FixPromptDialogElements = {
 		</CommitTooltip>
 	),
 	FixPromptText,
-	ModelTable: ({ heading, columns, modelLines, getRowId }) => (
-		<section className="flex flex-col gap-1">
-			<h3 className="text-sm font-semibold">{heading}</h3>
-			<DataTable
-				rows={modelLines}
-				columns={columns}
-				valueByKey={{}}
-				getRowId={getRowId}
-				className={cn(TABLE_NARROW_FIRST_COLUMN_CLASS, "[&_tr>:last-child]:whitespace-nowrap")}
-			/>
-		</section>
+	ModelSection: TopicInfoSection,
+	ModelTable: ({ columns, modelLines, getRowId }) => (
+		<DataTable
+			rows={modelLines}
+			columns={columns}
+			valueByKey={{}}
+			getRowId={getRowId}
+			className={cn(TABLE_NARROW_FIRST_COLUMN_CLASS, "[&_tr>:last-child]:whitespace-nowrap")}
+		/>
 	),
 	Row: ({ start, end }) => <CardTopRow line={start} select={end} />,
 	Select: WEB_CARD_SELECT,

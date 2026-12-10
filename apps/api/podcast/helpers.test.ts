@@ -21,6 +21,7 @@ const toPodcastEpisodeRow = (id: string, episodeNumber: number): PodcastEpisodeR
 	season: 2026,
 	episodeNumber,
 	audioKey: `audio-${id}`,
+	musicBounds: null,
 	audioByteSize: 1234,
 	durationSeconds: 60,
 	listenerCount: 0,

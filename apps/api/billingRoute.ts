@@ -65,7 +65,7 @@ export const billingRoute = new Hono<AppEnv>()
 			secure: appUrl().startsWith("https:"),
 			maxAge: 3600,
 		})
-		return c.redirect("/plans#enterprise")
+		return c.redirect("/topics?inspect=connected")
 	})
 	.get("/inspection-return", async (c) => {
 		c.header("Cache-Control", "private, no-store")

@@ -154,13 +154,14 @@ test("a visibility change during an unavailable pause is refused in the api's up
 	const topicFields = { visibility: "public" } as const
 	const toolOptions = { userId: ownerId, topicId: "topic-1", promptVersionOrigin: "chat" } as const
 	expect(await updateTopicFields({ ...toolOptions, topicFields })).toEqual({ status: "repositoryUnavailable" })
+	expect(await isVisibilityLockedByPause(INSPECTION_TOPIC, "invite")).toBe(true)
 	expect(await isVisibilityLockedByPause(INSPECTION_TOPIC, "private")).toBe(false)
 	expect(hasWritten()).toBe(false)
 })
 
-test("a private repository stays locked after a pause clears", async () => {
+test("a private repository allows invitations after access returns and always refuses public visibility", async () => {
 	stubInspectionRepositoryPause(null, "private")
-	expect(await isVisibilityLockedByPause(INSPECTION_TOPIC, "invite")).toBe(true)
+	expect(await isVisibilityLockedByPause(INSPECTION_TOPIC, "invite")).toBe(false)
 	expect(await isVisibilityLockedByPause(INSPECTION_TOPIC, "private")).toBe(false)
 	expect(await isVisibilityLockedByPause(INSPECTION_TOPIC, "public")).toBe(true)
 })

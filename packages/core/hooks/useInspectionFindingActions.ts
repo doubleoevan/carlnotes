@@ -82,7 +82,11 @@ export function findCachedInspectionFinding(
 		const findings = data && "findings" in data ? data.findings : data ? [data] : []
 		const finding = findings.find((cachedFinding) => cachedFinding.id === inspectionFindingId)
 		if (finding) {
-			return finding
+			const packageChange =
+				data &&
+				"findings" in data &&
+				data.inspectionPackageChanges?.find((change) => change.inspectionFindingId === inspectionFindingId)
+			return packageChange ? { ...finding, packageChange } : finding
 		}
 	}
 	return undefined
@@ -128,6 +132,8 @@ export function useInspectionFindingActions({ topicId }: { topicId: string }) {
 				// update the chapter even if its popup has never loaded the Inspection Finding
 				queryClient.setQueryData(toInspectionFindingQueryKey(topicId, inspectionFindingId), result.finding)
 				keepInspectionFinding(queryClient, topicId, result.finding)
+				// A status change also changes the counts and can move this issue off the current page.
+				void queryClient.invalidateQueries({ queryKey: toInspectionFindingsQueryKey(topicId) })
 				return
 			}
 

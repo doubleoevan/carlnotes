@@ -318,3 +318,24 @@ async function runFfprobe(ffprobeArguments: string[]): Promise<string> {
 	const [outputText] = await Promise.all([new Response(ffprobeProcess.stdout).text(), ffprobeProcess.exited])
 	return outputText
 }
+
+test("a Tech Stack scope chapter shows only the host illustration, even with a stale finding reference", () => {
+	// no restricted marker may reach a stored visual or a later rebuild
+	const marker = "restricted-marker"
+	const visuals = toInspectionVisuals({
+		hostForScope: true,
+		graph: { ...GRAPH, nodes: [{ name: marker }] },
+		chapters: [{ chapterKind: "architecture", title: "Package changes", inspectionFindingId: marker }],
+		findingHighlights: { [marker]: { nodeNames: [marker], edges: [], motion: "repeat" } },
+		findingStills: { [marker]: { filePath: marker, codeLines: { startLine: 1, lines: [marker] }, fixSketch: marker } },
+	})
+	expect(JSON.stringify(inspectionVisuals.parse(visuals))).not.toContain(marker)
+	expect(visuals.chapters[0]).toMatchObject({
+		d2Texts: [],
+		filePath: null,
+		codeLines: null,
+		fixSketch: null,
+		motion: "none",
+		inspectionFindingId: null,
+	})
+})
