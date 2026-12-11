@@ -257,6 +257,10 @@ inferred from the surrounding code, the file name, or the function it sits in.
   await addTopicSource(...)`, never `const added` or `const result`.
 - **A count says count.** `failureCount`, `readyTopicSourceCount`, never
   `failures` or `ready`.
+- **A role word names its subject.** `report`, `summary`, `latest`, `first`,
+  `current` say what part a value plays, but not what it belongs to. Add the
+  subject: a role noun comes after it, as in `scanReport` and `topicSummary`,
+  and a position word comes before it, as in `latestScan` and `firstFinding`.
 - **A compound keeps the whole domain noun.** `topicSource` never `source`,
   `topicDraft` never `draft`, and every compound follows: `xTopicSourceId` never
   `xSourceId`, `toTopicSourceLabel` never `toSourceLabel`. The one exception is a
@@ -272,11 +276,15 @@ inferred from the surrounding code, the file name, or the function it sits in.
   // wrong
   const removed = await removeSource({ userId, topicId, sourceId })
   let failures = 0
+  const report = scan.report
+  const latest = scans.at(-1)
   for (const source of draft.sources) { ... }
 
   // right
   const removeTopicSourceResult = await removeTopicSource({ userId, topicId, sourceId })
   let failureCount = 0
+  const scanReport = scan.report
+  const latestScan = scans.at(-1)
   for (const topicSource of topicDraft.sources) { ... }
 
 ### 11. JSDoc for exported functions

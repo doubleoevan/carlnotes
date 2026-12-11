@@ -1,59 +1,63 @@
 {
-  "version": 1,
   "skills": {
     "ai-sdk": {
-      "source": "vercel/ai",
-      "sourceType": "github",
+      "computedHash": "2a7c46dd396ba5c6a2989c4ca18e8ed9611f6871c4e22ee1445921aa7643bceb",
       "skillPath": "skills/use-ai-sdk/SKILL.md",
-      "computedHash": "da25c27a274ef2b71017c255f95a26350d2519765a75cb54ee1a37872b121dab"
+      "source": "vercel/ai",
+      "sourceType": "github"
     },
     "code-style": {
-      "source": "doubleoevan/skills",
-      "sourceType": "github",
+      "commit": "9dff268b209533c9cecb6432479692bfb989f4b7",
+      "computedHash": "7937a475295a05ffed11790ad8dd14272d6eeb2d203b4e6709c836707413cf71",
       "skillPath": "skills/code-style/SKILL.md",
-      "computedHash": "bcc32c089e7af5b452a7fa63519f5cb23cbb17cd630081aec3b453924f64305f"
+      "source": "doubleoevan/skills",
+      "sourceType": "github"
     },
     "git-discipline": {
-      "source": "doubleoevan/skills",
-      "sourceType": "github",
+      "commit": "92f9b99d99e154ae9892a73f908ba25778fa2d18",
+      "computedHash": "c452c2d2d2d057a80c975a270fef7b2e6365d7f6cf0b07c9d289bbe62891bc08",
       "skillPath": "skills/git-discipline/SKILL.md",
-      "computedHash": "653b87637eb44a52146c345015288d983b87f9e3b3dd4e1e24dc0be62fd2863b"
+      "source": "doubleoevan/skills",
+      "sourceType": "github"
     },
     "impeccable": {
-      "source": "pbakaus/impeccable",
-      "sourceType": "github",
+      "computedHash": "059f6d7e044e391bc5f21f0aba60c8dce75d4f825da4cbfa8194ec28e404b96a",
       "skillPath": ".agents/skills/impeccable/SKILL.md",
-      "computedHash": "a80e96114cca1a7324c3b5b72586b93687a12a2a05302563fa81e1e30987a049"
+      "source": "pbakaus/impeccable",
+      "sourceType": "github"
     },
     "jsx-conventions": {
-      "source": "doubleoevan/skills",
-      "sourceType": "github",
+      "commit": "9dff268b209533c9cecb6432479692bfb989f4b7",
+      "computedHash": "d9c0af607a6b80afc41910cf79b5f7c5347ad5012e226b2b9b147c6a887cfb41",
       "skillPath": "skills/jsx-conventions/SKILL.md",
-      "computedHash": "69d7e2e64cd2ba8ac8a92b4205ef238dd9ab582a4c6a644c7af8a6fc702bb30e"
+      "source": "doubleoevan/skills",
+      "sourceType": "github"
     },
     "ponytail": {
-      "source": "DietrichGebert/ponytail",
-      "sourceType": "github",
+      "computedHash": "3af42a29c072819c06c2827b1de7b1f0b8537cb6307e4ae2669010fd17c489bb",
       "skillPath": "skills/ponytail/SKILL.md",
-      "computedHash": "210fa0831f649ce9f8a305f7b7c8cf2a0dd09ac4dd53067109941b96e7811d4e"
+      "source": "DietrichGebert/ponytail",
+      "sourceType": "github"
     },
     "vercel-react-best-practices": {
-      "source": "vercel-labs/agent-skills",
-      "sourceType": "github",
+      "computedHash": "",
       "skillPath": "skills/react-best-practices/SKILL.md",
-      "computedHash": "ca7b0c0c6e5f2750043f7f0cd72d16ac4e2abc48f9b5500d047a4b77a2506212"
+      "source": "vercel-labs/agent-skills",
+      "sourceType": "github"
     },
     "web-design-guidelines": {
-      "source": "vercel-labs/agent-skills",
-      "sourceType": "github",
+      "computedHash": "",
       "skillPath": "skills/web-design-guidelines/SKILL.md",
-      "computedHash": "f3bc47f890f42a44db1007ab390709ec368e4b8c089baee6b0007182236ac474"
+      "source": "vercel-labs/agent-skills",
+      "sourceType": "github"
     },
     "write-docs": {
-      "source": "doubleoevan/skills",
-      "sourceType": "github",
+      "commit": "92f9b99d99e154ae9892a73f908ba25778fa2d18",
+      "computedHash": "08dcace57753334e9d87d34757a75ccbc6d37d980261c11dcdf0bdd87aecd446",
       "skillPath": "skills/write-docs/SKILL.md",
-      "computedHash": "8148d915df5cc47fd8edb6fc9bee5528c6dfb6bb8dcc7a1f4447609f5c93c954"
+      "source": "doubleoevan/skills",
+      "sourceType": "github"
     }
-  }
+  },
+  "version": 2
 }
