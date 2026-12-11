@@ -7,8 +7,11 @@ import {
 	toStoredJson,
 	toStoredText,
 } from "@carlnotes/db/connectionPoolStub"
+import * as litellmProxy from "@carlnotes/models/litellmProxy"
 import * as models from "@carlnotes/models/models"
+import { toFinishStreamPart, toStepsModel, toTextStreamParts } from "./chatModelTestFixtures"
 import { buildTopicChatPrompt } from "./chatPrompts"
+import { type ChatReplyCompletion, streamChatReply } from "./index"
 import { retrieveChatContext } from "./retrieve"
 
 afterEach(() => {
@@ -64,12 +67,16 @@ function stubInspection(
 		if (text.includes('inner join "topic_repositories"')) {
 			return canRead ? [["beans", "market"]] : []
 		}
+
+		// The issues and the latest inspection's report.
 		if (text.includes('from "inspection_findings"')) {
 			return rows
 		}
 		if (text.includes('from "inspections"')) {
 			return [[reportCard, inspectedAt, "abc123", toStoredJson(packageChanges)]]
 		}
+
+		// Every other read finds nothing.
 		return []
 	})
 }
@@ -98,6 +105,8 @@ test("inspection chat ranks across pages, includes the report and fences issue t
 	expect(prompt.indexOf("Issue 12")).toBeLessThan(prompt.indexOf("Issue 0"))
 	expect(prompt.match(/Issue \d+\n/g)).toHaveLength(8)
 	expect(prompt).toMatch(/<untrusted-data[^>]*>[^<]*Issue 12[^<]*<\/untrusted-data/)
+
+	// The shortlist was embedded on the reader's key, and only the inspection tables were read.
 	expect(embed.mock.calls[0]?.[0]).toHaveLength(24)
 	expect(embed.mock.calls[0]?.[1].litellmApiKey).toBe("fixture-key")
 	expect(queries.some((q) => q.text.includes('from "findings"'))).toBe(false)
@@ -163,7 +172,7 @@ test("a failed question embedding keeps exact matches and skips both vector read
 	// The filename still identifies the issue without a semantic search.
 	const queries = stubInspection("quality", { rows: [toIssueRow(1), toIssueRow(5)] })
 	spyOn(models, "embedVector").mockRejectedValue(new Error("Embedding unavailable"))
-	const embedIssues = spyOn(models, "embedPrivateVectors").mockResolvedValue([])
+	const embedPrivateVectorsSpy = spyOn(models, "embedPrivateVectors").mockResolvedValue([])
 	const context = await retrieveChatContext("inspection-1", "Explain 5.ts", "reader", false, {
 		litellmApiKey: "fixture-key",
 	})
@@ -172,5 +181,90 @@ test("a failed question embedding keeps exact matches and skips both vector read
 	expect(context?.inspectionBlock).toMatch(/Issue 5[\s\S]*Issue 1/)
 	expect(context?.docsBlock).toBe("")
 	expect(queries.some((query) => query.text.includes('from "docs_chunks"'))).toBe(false)
-	expect(embedIssues).not.toHaveBeenCalled()
+	expect(embedPrivateVectorsSpy).not.toHaveBeenCalled()
+})
+
+test("Security chat embeds neither the question nor its issues, and ranks the issues by exact terms", async () => {
+	// Two issues, the second named by the question's file.
+	stubInspection("security", { rows: [toIssueRow(1), toIssueRow(5)] })
+	const embedPrivateVectorsSpy = spyOn(models, "embedPrivateVectors").mockResolvedValue([])
+	const context = await retrieveChatContext("inspection-1", "Explain 5.ts", "reader", false, {
+		litellmApiKey: "fixture-key",
+	})
+
+	// The exact match ranks first, and no embedding call left the code.
+	expect(context?.inspectionKind).toBe("security")
+	expect(context?.inspectionBlock).toMatch(/Issue 5[\s\S]*Issue 1/)
+	expect(models.embedVector).not.toHaveBeenCalled()
+	expect(embedPrivateVectorsSpy).not.toHaveBeenCalled()
+
+	// The context read outside a chat turn embeds nothing either.
+	await retrieveChatContext("inspection-1", "Explain 5.ts", "reader", false, { isChatTurn: false })
+	expect(models.embedVector).not.toHaveBeenCalled()
+})
+
+// Claude Opus 5.5's prices, as the proxy lists them for the Security chat alias.
+const SECURITY_CHAT_PRICES = {
+	inputCostPerToken: 0.000004,
+	cacheReadInputTokenCost: 0.0000002,
+	cacheCreationInputTokenCost: 0.000005,
+	outputCostPerToken: 0.00002,
+}
+
+// Stream one inspection Topic's reply from a fake model and return the model's arguments and the completion.
+async function streamInspectionReply(
+	inspectionKind: InspectionKind,
+): Promise<{ chatModelArguments: unknown[]; completion: ChatReplyCompletion }> {
+	// One issue, and a model that writes one sentence.
+	stubInspection(inspectionKind, { rows: [toIssueRow(1)] })
+	const chatModelSpy = spyOn(models, "chatModel").mockImplementation(() =>
+		toStepsModel([[...toTextStreamParts("1", ["Rotate the key."]), toFinishStreamPart("stop")]]),
+	)
+	const completion = await toReplyCompletion()
+	return { chatModelArguments: chatModelSpy.mock.calls[0] ?? [], completion }
+}
+
+// Stream a reply to one question and read it through, the way the chat does.
+async function toReplyCompletion(): Promise<ChatReplyCompletion> {
+	const chatReply = await streamChatReply({
+		topicId: "inspection-1",
+		question: "Explain 1.ts",
+		history: [],
+		userId: "reader",
+		isTopicOwner: false,
+		litellmApiKey: "fixture-key",
+	})
+	if (!chatReply) {
+		throw new Error("Missing inspection reply")
+	}
+	for await (const _replyPart of chatReply.replyParts) {
+		// Read every part so the completion resolves.
+	}
+	return chatReply.completion
+}
+
+test("a Security Topic's reply runs on the Security chat alias and prices its tokens at that alias's prices", async () => {
+	// The proxy's Opus prices for the alias.
+	const readModelPricesSpy = spyOn(litellmProxy, "readLiteLLMModelPrices").mockResolvedValue(SECURITY_CHAT_PRICES)
+	const { chatModelArguments, completion } = await streamInspectionReply("security")
+
+	// The fake model's 40 input and 12 output tokens cost the Opus prices.
+	expect(chatModelArguments).toEqual([{ litellmApiKey: "fixture-key", inspectionKind: "security" }])
+	expect(readModelPricesSpy).toHaveBeenCalledWith(models.SECURITY_CHAT_ALIAS)
+	expect(completion.text).toBe("Rotate the key.")
+	expect(completion.securityChatSpend?.totalTokens).toBe(52)
+	expect(completion.securityChatSpend?.costDollars).toBeCloseTo(40 * 0.000004 + 12 * 0.00002, 9)
+})
+
+test("a Performance Topic's reply keeps the chat model and the chat rate", async () => {
+	// No Security prices are read for another kind.
+	const readModelPricesSpy = spyOn(litellmProxy, "readLiteLLMModelPrices").mockResolvedValue(SECURITY_CHAT_PRICES)
+	const { chatModelArguments, completion } = await streamInspectionReply("performance")
+
+	// The question was embedded, and the reply has no Security spend.
+	expect(chatModelArguments).toEqual([{ litellmApiKey: "fixture-key", inspectionKind: "performance" }])
+	expect(models.embedVector).toHaveBeenCalled()
+	expect(readModelPricesSpy).not.toHaveBeenCalled()
+	expect(completion.totalTokens).toBe(52)
+	expect(completion.securityChatSpend).toBeUndefined()
 })

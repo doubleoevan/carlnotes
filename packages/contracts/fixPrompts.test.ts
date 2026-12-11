@@ -34,3 +34,11 @@ test("the model table lists its lines alphabetically under its heading, and none
 	])
 	expect(toFixPromptModelTableLines([])).toEqual([])
 })
+
+test("a Security row suggests Claude Code on Claude Opus alone", () => {
+	// Claude Code on Opus, then another agent and another model
+	const securityRow = { ...RECOMMENDATION, inspectionKind: "security" }
+	expect(fixPromptModelRecommendationPayload.safeParse(securityRow).success).toBe(true)
+	expect(fixPromptModelRecommendationPayload.safeParse({ ...securityRow, codingAgent: "Codex" }).success).toBe(false)
+	expect(fixPromptModelRecommendationPayload.safeParse({ ...securityRow, modelName: "Fable 5.2" }).success).toBe(false)
+})

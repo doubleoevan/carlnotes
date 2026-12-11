@@ -1,17 +1,15 @@
-// an inspection topic video's code stills: the lines of an Inspection Finding that a still shows, read from its file at
-// the pinned commit, and the still of those lines or of the finding's fix sketch, highlighted by Shiki and drawn as text
-// in the code font, with the lower third that names what the still shows
+// an inspection topic video's code stills: the still of an Inspection Finding's shown lines or of its fix sketch,
+// highlighted by Shiki and drawn as text in the code font, with the lower third that names what the still shows
 
 import { extname } from "node:path"
-import { type LineRange, toShownLines } from "@carlnotes/contracts/inspections"
 import { withTimeLimit } from "@carlnotes/contracts/time"
 import { darkRoast } from "@carlnotes/nightshift/colors"
 import { type BundledLanguage, bundledLanguages, codeToTokens, type ThemeRegistration } from "shiki"
 import { type CardElement, CODE_FONT_FAMILY, toCardElementPng } from "../cardElementPng"
+import { type InspectionSourceLines, toCutSourceLine } from "./inspectionSourceLines"
 import { ESPRESSO, type LowerThirdText, VIDEO_HEIGHT, VIDEO_WIDTH } from "./videoFrames"
 
-// a shown line keeps at most this many characters, and a tab shows as this many spaces
-const MAX_SOURCE_LINE_CHARS = 200
+// a tab shows as this many spaces
 const TAB_SPACES = "  "
 
 // how long Shiki may take to highlight a still's lines before they show as plain text
@@ -49,17 +47,11 @@ const CODE_THEME: ThemeRegistration = {
 	],
 }
 
-// the lines a code still shows: the first one's line number in its file, and each line cut to 200 characters
-export type InspectionSourceLines = { startLine: number; focusSourceLine?: number; lines: string[] }
-
 // a code still at the film's size, and the lower third that shows over it
 export type InspectionCodeStill = { stillPng: Uint8Array; lowerThirdText: LowerThirdText }
 
 // one run of characters in one color
 type CodeToken = { content: string; color: string }
-
-// the file's text at the pinned commit, and the finding's line range with its focus line
-type ToInspectionSourceLinesOptions = LineRange & { fileText: string; focusSourceLine: number }
 
 // the file the lines come from, and the lines
 type DrawInspectionCodeStillsOptions = { filePath: string; sourceLines: InspectionSourceLines }
@@ -73,25 +65,6 @@ type DrawCodePagesOptions = {
 	sourceLines: string[]
 	startLine: number | null
 	focusSourceLine?: number
-}
-
-/**
- * Returns the lines of a file that an Inspection Finding's code still shows: the 7 before its focus line, that line, and
- * the 7 after, in a window that shifts to stay inside the finding's range. A range of fewer than 15 lines shows whole.
- */
-export function toInspectionSourceLines({
-	fileText,
-	startLine,
-	endLine,
-	focusSourceLine,
-}: ToInspectionSourceLinesOptions): InspectionSourceLines {
-	// the window of the finding's range, read from the file's lines, which count from 1
-	const shownSourceLines = toShownLines({ startLine, endLine, focusLine: focusSourceLine })
-	const allSourceLines = fileText.split(/\r?\n/)
-	const sourceLines = allSourceLines
-		.slice(shownSourceLines.startLine - 1, shownSourceLines.endLine)
-		.map(toCutSourceLine)
-	return { startLine: shownSourceLines.startLine, focusSourceLine, lines: sourceLines }
 }
 
 // Draw the selected source window in order. Each page names only the lines on that page.
@@ -108,11 +81,6 @@ export async function drawInspectionFixSketchStills({
 	fixSketch,
 }: DrawInspectionFixSketchStillsOptions): Promise<InspectionCodeStill[]> {
 	return drawCodePages({ filePath, sourceLines: fixSketch.split(/\r?\n/).map(toCutSourceLine), startLine: null })
-}
-
-// a line cut to 200 characters, by characters, so a cut never splits an emoji
-function toCutSourceLine(sourceLine: string): string {
-	return Array.from(sourceLine).slice(0, MAX_SOURCE_LINE_CHARS).join("")
 }
 
 type CodeRow = { tokens: CodeToken[]; isFocusSourceLine: boolean }
@@ -150,6 +118,7 @@ function wrapSourceLine(tokens: CodeToken[], columns: number): CodeToken[][] {
 		// Merge adjacent characters of the same color into a single span.
 		const row: CodeToken[] = [{ content: indent, color: PLAIN_CODE_COLOR }]
 		for (const { text, color } of characters.slice(offset, end)) {
+			// a character of the last span's color joins that span
 			const previous = row.at(-1)
 			if (previous?.color === color) {
 				previous.content += text
@@ -157,6 +126,8 @@ function wrapSourceLine(tokens: CodeToken[], columns: number): CodeToken[][] {
 				row.push({ content: text, color })
 			}
 		}
+
+		// keep the row and move past its characters
 		rows.push(row)
 		offset = end
 	} while (offset < characters.length)
@@ -179,6 +150,8 @@ function toCodePageBreakIndex(
 	let firstPageRows = 0
 	let bestScore = Number.POSITIVE_INFINITY
 	let codePageBreakIndex: number | undefined
+
+	// score each break that leaves both pages within the rows
 	for (const [index, rows] of wrappedSourceLines.entries()) {
 		firstPageRows += rows.length
 		if (firstPageRows > maxRows || total - firstPageRows > maxRows) {
@@ -192,6 +165,8 @@ function toCodePageBreakIndex(
 		const isAwkwardBreak = /^(\/\/|#)/.test(previousSourceLine) || /^\s*($|[})\].])/.test(nextSourceLine)
 		const score =
 			Math.abs(total / 2 - firstPageRows) + indent + (isAwkwardBreak ? maxRows : 0) - (previousSourceLine ? 0 : maxRows)
+
+		// keep the break with the lowest score
 		if (score < bestScore) {
 			bestScore = score
 			codePageBreakIndex = index + 1
@@ -209,6 +184,8 @@ function toCodeRows(
 ): CodeRow[] {
 	const isFocusSourceLine = sourceLineNumber === focusSourceLine
 	const color = isFocusSourceLine ? darkRoast.primary : SOURCE_LINE_NUMBER_COLOR
+
+	// each wrapped row behind the gutter, which holds the line number on the first row only
 	return rows.map((row, index) => {
 		const sourceLineLabel = index === 0 && sourceLineNumber !== null ? String(sourceLineNumber) : ""
 		const content = gutter ? `${sourceLineLabel.padStart(gutter - 2)}  ` : ""
@@ -253,6 +230,8 @@ async function drawCodePages(options: DrawCodePagesOptions): Promise<InspectionC
 		sourceLines.map((sourceLine) => sourceLine.replaceAll("\t", TAB_SPACES)),
 		filePath,
 	)
+
+	// lay the pages out at the largest font size that keeps them to two, each inside the code area
 	let fontSize = MAX_CODE_FONT_SIZE
 	let pages = toCodePages(tokenRows, options, fontSize)
 	while (
@@ -260,6 +239,7 @@ async function drawCodePages(options: DrawCodePagesOptions): Promise<InspectionC
 		(pages.length > 2 ||
 			pages.some((page) => page.rows.length * Math.round(fontSize * CODE_ROW_HEIGHT_RATIO) > CODE_AREA.height))
 	) {
+		// two points smaller, then lay the pages out again
 		fontSize -= 2
 		pages = toCodePages(tokenRows, options, fontSize)
 	}
@@ -271,6 +251,8 @@ async function drawCodePages(options: DrawCodePagesOptions): Promise<InspectionC
 		const rowElements = page.rows.map((row) => toCodeRowElement(row, rowHeight))
 		const cardElement = toCodeFrameElement({ rowElements, fontSize })
 		const stillPng = await toCardElementPng({ cardElement, width: VIDEO_WIDTH, height: VIDEO_HEIGHT })
+
+		// the lower third names the file and the lines on this page, or the sketch
 		const firstSourceLine = (startLine ?? 0) + page.firstSourceLineIndex
 		const lastSourceLine = (startLine ?? 0) + page.lastSourceLineIndex
 		const lowerThirdText =

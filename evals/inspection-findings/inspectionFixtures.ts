@@ -32,10 +32,11 @@ const REFUSED_HOSTS = ["registry.npmjs.org", "github.com", "api.github.com", "co
 
 // a fixture's labels.json: the module paths the evaluation picks, each planted issue by its fingerprint with the fix
 // effort its fix takes, and each clean symbol by its file and name. a clean symbol has no finding type, so a finding of
-// any type there flags it
+// any type there flags it. a fixture with a fake key names the part of the key that no stored text may hold
 const inspectionFixtureLabels = z.object({
-	inspectionKind: z.enum(["performance", "quality"]).optional(),
+	inspectionKind: z.enum(["performance", "quality", "security"]).optional(),
 	modulePaths: z.array(z.string()).nullable(),
+	secretMarker: z.string().optional(),
 	plantedFindings: z.array(
 		z.object({
 			filePath: z.string(),

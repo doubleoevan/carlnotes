@@ -24,7 +24,8 @@ test("only supported inspection kinds have README badges", () => {
 	expect(toInspectionReadmeBadgeLabel("upgrades")).toBe("tech stack")
 	expect(toInspectionReadmeBadgeLabel("performance")).toBe("performance")
 	expect(toInspectionReadmeBadgeLabel("quality")).toBe("quality")
-	for (const inspectionKind of [null, undefined, "security", "unknown"]) {
+	expect(toInspectionReadmeBadgeLabel("security")).toBe("security")
+	for (const inspectionKind of [null, undefined, "unknown"]) {
 		expect(toInspectionReadmeBadgeLabel(inspectionKind)).toBeNull()
 	}
 })

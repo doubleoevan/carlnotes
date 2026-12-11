@@ -240,7 +240,7 @@ export async function generateImageContext(dataUrl: string, litellmApiKey?: stri
 
 	// send the prompt and the image as one user message, linking the registry version to the trace
 	const { text } = await generateText({
-		model: chatModel(litellmApiKey),
+		model: chatModel({ litellmApiKey }),
 		messages: [
 			{
 				role: "user",

@@ -157,7 +157,14 @@ gives the active field notes to the finding pass, the architecture read, and the
 `prompts/inspection-finding-ranks.md` ranks the open findings by how often their code runs, how their cost grows with
 the data, and how certain their effect is, and returns the ids of the 30 most severe.
 `prompts/rank-upgrade-features.md` scores benefit and effort for up to 20 verified Tech Stack adoptions on the inspection alias.
-`packages/pipeline/inspections/` builds them.
+Security has its own defensive prompts, none of which repeats a secret value or writes an exploit:
+`prompts/inspection-security-findings.md` is its finding pass, with the cited path, reach and controls each report
+needs, `inspection-security-task.md` its task line, and `read-security-subject.md` its subject read with the pre-pass
+candidates fenced. `prepare-security-guidance.md` confirms a report and writes test-first guidance, and
+`inspection-security-recheck.md` rechecks a stored finding. Its titles and field notes come from the prompts every kind
+shares. `inspection-security-conduct.md` is the fragment that keeps a secret value and an exploit out of the finding
+pass, the titles and the field notes, and `loadSecurityConductBlock` in `fragment.ts` returns it for a Security
+inspection and an empty block for every other kind. `packages/pipeline/inspections/` builds them.
 
 `prompts/write-platform-dashboard-ai-summary.md` asks Carl to describe public chart leaders, gains and audience locations in his own words. The prompt is built by `packages/pipeline/platformDashboardAiSummary.ts` and exercised in `evals/dashboard-ai-summary/`.
 

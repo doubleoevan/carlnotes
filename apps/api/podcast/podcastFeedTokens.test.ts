@@ -155,6 +155,24 @@ test("a token's delete clears its cached check and the listener's cached podcast
 	expect([...storedValueByKey.keys()]).toEqual(["podcast-video-feed:topic-1:other-listener"])
 })
 
+test.each(["private", "invite"] as const)(
+	"a %s Security Topic has no feed url and no feed in either format",
+	async (topicVisibility) => {
+		// the Security Topic, which is never public, and the podcast episodes a feed would list
+		const securityTopic = { ...inviteTopic, visibility: topicVisibility, inspectionKind: "security" as const }
+		const loadPublishedRowsSpy = spyOn(episodeRows, "loadPublishedPodcastEpisodeRows").mockResolvedValue([])
+
+		// no url for its owner, and no feed built in either format
+		expect(await loadOrCreatePodcastFeedUrls("owner", securityTopic)).toBeNull()
+		for (const podcastEpisodeFormat of ["audio", "video"] as const) {
+			await expect(
+				loadRenderedPodcastFeed({ topic: securityTopic, listener: null, format: podcastEpisodeFormat }),
+			).rejects.toThrow("unavailable")
+		}
+		expect(loadPublishedRowsSpy).not.toHaveBeenCalled()
+	},
+)
+
 test("Tech Stack feeds ignore earlier cached copies and withhold both formats after a visibility change", async () => {
 	// stale feed XML must never supply a title, path or enclosure after a correction
 	const cache = stubRedisClient()
@@ -167,6 +185,8 @@ test("Tech Stack feeds ignore earlier cached copies and withhold both formats af
 	}
 	const published = spyOn(episodeRows, "loadPublishedPodcastEpisodeRows").mockResolvedValue([current])
 	stubConnectionPool(() => [["episode-2", "ready", 48000000]])
+
+	// a public Tech Stack feed is built again over a cached copy in each format
 	for (const format of ["audio", "video"] as const) {
 		const key = format === "audio" ? "podcast-feed:topic-1:public" : "podcast-video-feed:topic-1:public"
 		cache.set(key, JSON.stringify({ ...renderedPodcastFeed, xml: "restricted-marker" }))

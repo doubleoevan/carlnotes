@@ -1,0 +1,27 @@
+{
+	"name": "customer-portal",
+	"version": "2.3.0",
+	"private": true,
+	"type": "commonjs",
+	"scripts": {
+		"build": "tsc",
+		"start": "node dist/server/app.js",
+		"worker": "python worker/main.py"
+	},
+	"dependencies": {
+		"connect-pg-simple": "10.0.0",
+		"cors": "2.8.5",
+		"express": "5.1.0",
+		"express-rate-limit": "7.5.0",
+		"express-session": "1.18.1",
+		"pg": "8.13.1"
+	},
+	"devDependencies": {
+		"@types/connect-pg-simple": "7.0.3",
+		"@types/cors": "2.8.17",
+		"@types/express": "5.0.1",
+		"@types/express-session": "1.18.1",
+		"@types/pg": "8.11.10",
+		"typescript": "5.7.2"
+	}
+}

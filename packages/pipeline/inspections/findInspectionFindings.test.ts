@@ -20,6 +20,7 @@ import { toArchitectureAndRecheckLimitCents, toInspectionFindingPassBudgetCents 
 import { stubInspectModel, toStubTextTurn, toStubUsage } from "./inspectionModelTestStub"
 import * as qualityReader from "./qualityReader"
 import { hasCompleteRechecks } from "./recheckInspectionFindings"
+import * as securityReader from "./securityReader"
 
 // a snapshot of one file whose loop reads each order's customer, and the commit's tree, which holds one more file
 const ORDERS_TEXT = [
@@ -159,6 +160,8 @@ test("GPT reads keep the system text and omit Claude cache and compaction option
 	expect(first?.cache_control).toBeUndefined()
 	expect(first?.context_management).toBeUndefined()
 	expect(first?.betas).toBeUndefined()
+
+	// each system block holds text and no cache option
 	const blocks = readLoopRequestList(0, "system")
 	expect(blocks).toHaveLength(2)
 	for (const block of blocks) {
@@ -251,10 +254,13 @@ test("a paid turn missing from storage still counts against the pass budget", as
 })
 
 test("a smaller reservation caps a saved architecture read without repeating it", async () => {
+	// a finished read and its architecture
 	const store = createMemoryCheckpointStore()
 	scriptedMessages = [toStubTextTurn("{}")]
 	await findFixtureInspectionFindings(52500, store)
 	const priorCalls = sentRequests.length
+
+	// the saved checkpoint with guidance spend
 	const saved = await store.read()
 	if (!saved) {
 		throw new Error("Missing architecture checkpoint")
@@ -370,6 +376,32 @@ test("one small incremental read covers all five subjects without a compaction o
 	expect(requests[0]?.model).toBe("health-inspection-performance-incremental")
 })
 
+test("an incremental read under 64 KiB shares one session, and a larger one reads each subject alone", async () => {
+	// a selection of one file of the given size, read incrementally
+	const readSizedSelection = async (fileBytes: number) => {
+		const fileText = `export const padding = "${"x".repeat(fileBytes - 32)}"\n`
+		await findInspectionFindings({
+			readerVersion: 2,
+			readMode: "incremental",
+			inspectionKind: "performance",
+			snapshotFiles: new Map([["apps/api/padding.ts", fileText]]),
+			treeEntries: [{ path: "apps/api/padding.ts", size: fileText.length }],
+			context: { releases: [], pages: [], costDollars: 0 },
+			modulePaths: null,
+			reservedCents: 53000,
+		})
+	}
+
+	// 40 KiB combines the five subjects, and 70 KiB runs five sessions
+	scriptedMessages = [toStubTextTurn('{"riskPlaces":[]}')]
+	await readSizedSelection(40 * 1024)
+	expect(toLoopRequests()).toHaveLength(1)
+	sentRequests.length = 0
+	scriptedMessages = Array.from({ length: 5 }, () => toStubTextTurn('{"riskPlaces":[]}'))
+	await readSizedSelection(70 * 1024)
+	expect(toLoopRequests()).toHaveLength(5)
+})
+
 test("five independent subject histories share one prefix without compaction", async () => {
 	scriptedMessages = Array.from({ length: 5 }, () => toStubTextTurn('{"riskPlaces":[]}'))
 	const findInspectionFindingsResult = await findInspectionFindings({
@@ -391,7 +423,7 @@ test("five independent subject histories share one prefix without compaction", a
 
 // use the separate subject sessions that new inspections run
 function readInspectionSubjects(
-	inspectionKind: "quality" | "performance",
+	inspectionKind: "quality" | "performance" | "security",
 	checkpointStore: ReturnType<typeof createMemoryCheckpointStore>,
 	signal?: AbortSignal,
 ): ReturnType<typeof findInspectionFindings> {
@@ -407,7 +439,7 @@ function readInspectionSubjects(
 	})
 }
 
-for (const inspectionKind of ["performance", "quality"] as const) {
+for (const inspectionKind of ["performance", "quality", "security"] as const) {
 	test(`${inspectionKind} finishes later subjects after a refusal and repeated truncation`, async () => {
 		// stop the first two subjects for different reasons
 		const store = createMemoryCheckpointStore()
@@ -438,6 +470,8 @@ test("a failed request keeps earlier findings, then reads later subjects", async
 			return toStubTextTurn(ARCHITECTURE_TEXT)
 		}
 		turns++
+
+		// the first turn reports, the second fails, and the rest finish
 		if (turns === 1) {
 			return toToolTurn("reportInspectionFinding", ORDERS_REPORT)
 		}
@@ -463,6 +497,30 @@ test("a failed Quality reader still lets the model inspect the approved files", 
 	const result = await readInspectionSubjects("quality", createMemoryCheckpointStore())
 	expect(result.passEnding).toBe("partial")
 	expect(toLoopRequests()).toHaveLength(INSPECTION_KINDS.quality.subjects.length)
+})
+
+test("a Security read gives each subject its own candidates from the isolated reader", async () => {
+	// one candidate of Injection and one of Secrets
+	spyOn(securityReader, "readSecurityInspectionFindingCandidates").mockResolvedValue([
+		{ subject: "injection", path: "apps/api/orders.ts", line: 2, checkName: "rawQuery", checkObservation: "db.query" },
+		{
+			subject: "secrets",
+			path: "apps/api/orders.ts",
+			line: 1,
+			checkName: "secretShapedValue",
+			checkObservation: "••••",
+		},
+	])
+	scriptedMessages = INSPECTION_KINDS.security.subjects.map(() => toStubTextTurn('{"riskPlaces": []}'))
+	await readInspectionSubjects("security", createMemoryCheckpointStore())
+
+	// each subject's first message holds only its own candidate
+	const firstMessages = toLoopRequests().map((loopRequest) => JSON.stringify(loopRequest.messages))
+	const securitySubjects = INSPECTION_KINDS.security.subjects
+	expect(firstMessages[securitySubjects.indexOf("injection")]).toContain("rawQuery")
+	expect(firstMessages[securitySubjects.indexOf("injection")]).not.toContain("secretShapedValue")
+	expect(firstMessages[securitySubjects.indexOf("secrets")]).toContain("secretShapedValue")
+	expect(firstMessages[securitySubjects.indexOf("configuration")]).not.toContain("checkName")
 })
 
 test("a complete provider outage or cancellation cannot become a successful empty inspection", async () => {

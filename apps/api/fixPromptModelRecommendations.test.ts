@@ -82,7 +82,7 @@ test("each refused add changes no row", async () => {
 	// an unknown kind, a case the kind does not define, an unknown fix effort, a position that is negative or not whole,
 	// and an empty label
 	const refusedPayloads = [
-		{ ...NEW_ROW_PAYLOAD, inspectionKind: "security" },
+		{ ...NEW_ROW_PAYLOAD, inspectionKind: "accessibility" },
 		{ ...NEW_ROW_PAYLOAD, caseName: "secretRotation" },
 		{ ...NEW_ROW_PAYLOAD, fixEffort: "huge" },
 		{ ...NEW_ROW_PAYLOAD, position: -1 },
@@ -195,5 +195,37 @@ test("a read of one fix effort keeps out every other fix effort's lines", async 
 	})
 	expect(smallLines).toEqual([
 		{ codingAgent: "Claude Code", modelName: "Haiku 5.5", modelEffortName: "low", note: null },
+	])
+})
+
+test("a Security row names Claude Code on Opus, and the read returns Security's lines by fix effort", async () => {
+	// a Codex row and a Claude Code row on Fable are refused, with the rows unchanged
+	const securityPayload = { ...NEW_ROW_PAYLOAD, inspectionKind: "security" as const }
+	for (const refusedPayload of [
+		{ ...securityPayload, codingAgent: "Codex", modelName: "GPT-6.2 Astra" },
+		{ ...securityPayload, codingAgent: "Claude Code", modelName: "Fable 5.2" },
+	]) {
+		expect(await requestRecommendations("admin-1", "", toJsonRequest(refusedPayload))).toBe(400)
+		expect(await requestRecommendations("admin-1", "/row-1", toJsonRequest(refusedPayload, "PUT"))).toBe(400)
+	}
+	expect(toRecommendationWrites()).toEqual([])
+
+	// a Claude Code row on Opus is saved
+	const allowedPayload = { ...securityPayload, codingAgent: "Claude Code", modelName: "Opus 5.5" }
+	expect(await requestRecommendations("admin-1", "", toJsonRequest(allowedPayload))).toBe(200)
+
+	// the seeded Security lines: Opus 5.5 at medium for a small fix and at high for a large one
+	tableRows = [
+		...SEEDED_ROWS,
+		["security", "default", "large", 1, "Claude Code", "Opus 5.5", "high", null],
+		["security", "default", "small", 1, "Claude Code", "Opus 5.5", "medium", null],
+	]
+	const toSecurityLines = (fixEffort: "small" | "large"): ReturnType<typeof loadFixPromptModelLines> =>
+		loadFixPromptModelLines({ inspectionKind: "security", caseName: "default", fixEffort })
+	expect(await toSecurityLines("small")).toEqual([
+		{ codingAgent: "Claude Code", modelName: "Opus 5.5", modelEffortName: "medium", note: null },
+	])
+	expect(await toSecurityLines("large")).toEqual([
+		{ codingAgent: "Claude Code", modelName: "Opus 5.5", modelEffortName: "high", note: null },
 	])
 })

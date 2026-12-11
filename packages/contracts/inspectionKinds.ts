@@ -49,10 +49,49 @@ const qualitySubjects = [
 	"agentReadiness",
 ] as const
 
+// the Security inspection's finding types, a closed list of defensive weaknesses
+const securityFindingTypes = [
+	"queryInjection",
+	"commandInjection",
+	"codeInjection",
+	"crossSiteScripting",
+	"missingAuthorization",
+	"insecureDirectObjectReference",
+	"privilegeEscalation",
+	"brokenAuthentication",
+	"crossSiteRequestForgery",
+	"hardcodedSecret",
+	"secretExposure",
+	"pathTraversal",
+	"serverSideRequestForgery",
+	"unsafeDeserialization",
+	"openRedirect",
+	"unrestrictedFileUpload",
+	"prototypePollution",
+	"regexDenialOfService",
+	"weakPasswordHashing",
+	"insecureRandomness",
+	"brokenCryptography",
+	"disabledCertificateVerification",
+	"permissiveCors",
+	"insecureCookie",
+	"debugExposure",
+	"insecureDefault",
+] as const
+const securitySubjects = [
+	"injection",
+	"accessControl",
+	"secrets",
+	"inputHandling",
+	"cryptography",
+	"configuration",
+] as const
+
 // every inspection kind's finding types
 export const inspectionFindingTypes = [
 	...performanceFindingTypes,
 	...qualityFindingTypes,
+	...securityFindingTypes,
 	"adopt",
 	"replace",
 	"adoptPackageFeature",
@@ -71,7 +110,12 @@ const performanceSubjects = [
 ] as const
 
 // every inspection kind's subjects
-export const inspectionSubjects = [...performanceSubjects, ...qualitySubjects, "stackHealth"] as const
+export const inspectionSubjects = [
+	...performanceSubjects,
+	...qualitySubjects,
+	"stackHealth",
+	...securitySubjects,
+] as const
 export type InspectionSubject = (typeof inspectionSubjects)[number]
 
 // each subject's name, as the report card shows it
@@ -90,6 +134,13 @@ export const INSPECTION_SUBJECT_NAMES: Record<InspectionSubject, string> = {
 	memoryAndAllocation: "Memory and allocation",
 	frontendRenderingAndBundle: "Frontend rendering and bundle",
 	concurrencyAndJobs: "Concurrency and jobs",
+
+	injection: "Injection",
+	accessControl: "Access control",
+	secrets: "Secrets in code",
+	inputHandling: "Input handling",
+	cryptography: "Cryptography",
+	configuration: "Configuration",
 }
 
 // the subject of a stored finding that no report gave one, by its finding type
@@ -132,10 +183,37 @@ export const FINDING_TYPE_SUBJECTS: Record<InspectionFindingType, InspectionSubj
 	unboundedQuery: "databaseQueries",
 	synchronousIoOnHotPath: "hotPathIo",
 	unboundedFanOut: "concurrencyAndJobs",
+
+	queryInjection: "injection",
+	commandInjection: "injection",
+	codeInjection: "injection",
+	crossSiteScripting: "injection",
+	missingAuthorization: "accessControl",
+	insecureDirectObjectReference: "accessControl",
+	privilegeEscalation: "accessControl",
+	brokenAuthentication: "accessControl",
+	crossSiteRequestForgery: "accessControl",
+	hardcodedSecret: "secrets",
+	secretExposure: "secrets",
+	pathTraversal: "inputHandling",
+	serverSideRequestForgery: "inputHandling",
+	unsafeDeserialization: "inputHandling",
+	openRedirect: "inputHandling",
+	unrestrictedFileUpload: "inputHandling",
+	prototypePollution: "inputHandling",
+	regexDenialOfService: "inputHandling",
+	weakPasswordHashing: "cryptography",
+	insecureRandomness: "cryptography",
+	brokenCryptography: "cryptography",
+	disabledCertificateVerification: "cryptography",
+	permissiveCors: "configuration",
+	insecureCookie: "configuration",
+	debugExposure: "configuration",
+	insecureDefault: "configuration",
 }
 
 // the Fix Prompt shapes, each an order of steps. a later inspection kind adds a shape, and no column
-const fixPromptShapes = ["measureFirst", "quality", "adoptPackageFeature", "planPackageMigration"] as const
+const fixPromptShapes = ["measureFirst", "quality", "adoptPackageFeature", "planPackageMigration", "testFirst"] as const
 export type FixPromptShape = (typeof fixPromptShapes)[number]
 
 // one Fix Prompt case of an inspection kind: the shape of its steps
@@ -206,6 +284,20 @@ export const INSPECTION_KINDS: Record<InspectionKind, InspectionKindConstants> =
 		architectureMinutes: { min: 3, max: 5 },
 		fixPromptCases: { default: { shape: "quality" } },
 	},
+	security: {
+		frequencyDays: 30,
+		findingTypes: securityFindingTypes,
+		subjects: securitySubjects,
+		passCentLimit: 50_000,
+		passStepLimit: null,
+		compactionTriggerTokens: 300_000,
+		// Keep an additional $5 for accuracy checks and stored fix guidance on top of the recheck allowance.
+		architectureAndRecheckCentLimit: 1_500,
+		defaultEstimateFixedCents: 900,
+		defaultEstimateCentsPerMegabyte: 1_200,
+		architectureMinutes: { min: 3, max: 5 },
+		fixPromptCases: { default: { shape: "testFirst" } },
+	},
 }
 
 /** Keep an older player's label readable when a newer inspection kind arrives. */
@@ -217,6 +309,7 @@ export const INSPECTION_KIND_NAMES: Record<InspectionKind, string> = {
 	performance: "Performance",
 	quality: "Code Quality",
 	upgrades: "Tech Stack",
+	security: "Security",
 }
 
 // every inspection estimate is at least this many cents, above what the smallest repositories' runs cost

@@ -56,7 +56,8 @@ const REFUSAL_STATUSES: Record<InspectionStartRefusalKind, ContentfulStatusCode>
 }
 
 // the status of each create refusal: the plan and the limits are forbidden, a duplicate is a conflict, the repository's
-// refusals are unprocessable, the budget refusals are a 402, and an admin's pause reads as paused with a 503
+// refusals are unprocessable, the budget refusals are a 402, a Security model outside the allowlist is a bad request,
+// and an admin's pause reads as paused with a 503
 const CREATE_REFUSAL_STATUSES: Record<InspectionCreateRefusalKind, ContentfulStatusCode> = {
 	planWithoutInspections: 403,
 	overRepositoryLimit: 403,
@@ -73,6 +74,7 @@ const CREATE_REFUSAL_STATUSES: Record<InspectionCreateRefusalKind, ContentfulSta
 	budgetSpent: 402,
 	paused: 402,
 	short: 402,
+	securityModelUnavailable: 400,
 	switchedOff: 503,
 }
 
@@ -138,14 +140,19 @@ export const inspectionsRoute = new Hono<AppEnv>()
 		return context.json(createResponse)
 	})
 	.post("/topics/:id/inspections/estimate", toolCallerRateLimiter, async (context) => {
+		// reject a signed-out visitor
 		const userId = currentUser(context)
 		if (!userId) {
 			return context.json({ error: "unauthorized" }, 401)
 		}
+
+		// an inspection Topic this user may start Inspections on
 		const topicId = context.req.param("id")
 		if ((await toStartAccessStatus(userId, topicId)) !== "allowed") {
 			return context.json({ error: "forbidden" }, 403)
 		}
+
+		// the quotes for the next read and for a full Inspection
 		const ownerFull = context.req.header("X-Inspection-Full") === "1"
 		const options = await previewInspectionReadOptions(topicId, userId, {
 			ownerFull,
@@ -154,6 +161,8 @@ export const inspectionsRoute = new Hono<AppEnv>()
 		if (!options) {
 			return context.json({ error: "Inspection estimate unavailable." }, 409)
 		}
+
+		// a quote's preview with its signed confirmation
 		const toPreview = (quote: InspectionReadQuote): InspectionReadPreview => {
 			const confirmation = toSignedConfirmation({ purpose: "inspection-read", subject: { userId, ...quote } })
 			const { mode, reasons, commitSha, estimateCents, changedBytes, totalBytes } = quote
@@ -195,6 +204,8 @@ export const inspectionsRoute = new Hono<AppEnv>()
 		const confirmation = context.req.header("X-Inspection-Confirmation")
 		const full = context.req.header("X-Inspection-Full") === "1"
 		const quote = confirmation ? await previewInspectionRead(topicId, userId, full).catch(() => null) : undefined
+
+		// refuse a full or confirmed start whose quote no longer matches its signed confirmation
 		if (
 			(full || confirmation) &&
 			(!quote || !isSignedConfirmation({ purpose: "inspection-read", subject: { userId, ...quote }, confirmation }))

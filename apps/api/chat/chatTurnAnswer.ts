@@ -6,6 +6,7 @@ import type { TopicChatTurnPayload } from "@carlnotes/contracts/payloads"
 import { ADMIN_QUOTA } from "@carlnotes/contracts/plans"
 import { EMPTY_TOPIC_DRAFT, type TopicDraft, type TopicDraftTeam } from "@carlnotes/contracts/topicPayloads"
 import { loadOrProvisionUserLiteLLMKey } from "@carlnotes/models/litellm"
+import { readSecurityChatPrices } from "@carlnotes/models/models"
 import { reserveUserSpend, toReleaseOnFailure } from "@carlnotes/models/spendReservations"
 import type { ChatTurnInput } from "@carlnotes/pipeline/chat/chatMessages"
 import { maxChatTurnDollars, toChatTurnMessageChars } from "@carlnotes/pipeline/chat/chatTurnCost"
@@ -91,14 +92,19 @@ export async function answerChatTurn(
 			})
 		: undefined
 
-	// reserve the chat turn's largest cost from what it sends, and reject the turn once the spend and open reservations
-	// reach the budget
+	// reserve the chat turn's largest cost from what it sends, at the Security chat alias's prices on a Security Topic,
+	// and reject the turn once the spend and open reservations reach the budget
 	const messageChars = toChatTurnMessageChars({
 		question,
 		history,
 		chatAttachments: resolvedChatAttachments.chatAttachments,
 	})
-	const maxDollars = maxChatTurnDollars({ messageChars, isPodcastReply: podcastEpisodeChapter !== undefined })
+	const securityChatPrices = await readSecurityChatPrices(authorization.inspectionKind)
+	const maxDollars = maxChatTurnDollars({
+		messageChars,
+		isPodcastReply: podcastEpisodeChapter !== undefined,
+		securityChatPrices,
+	})
 	const reservation = await reserveUserSpend({ userId, kind: "chatTurn", maxDollars })
 	if (reservation === "rejected") {
 		return rejectChatTurn(context, { authorization: { status: "budget", userId }, page })
@@ -199,6 +205,7 @@ export async function answerChatTurn(
 		litellmApiKey,
 		topicDraft,
 		reservation,
+		inspectionKind: authorization.inspectionKind,
 		// the turns before this one that the suggested reply reads
 		recentChatTurns: history.slice(-2).map((chatTurn) => ({ question: chatTurn.question, answer: chatTurn.answer })),
 	})

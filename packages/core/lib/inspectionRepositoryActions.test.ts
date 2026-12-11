@@ -2,11 +2,12 @@ import { describe, expect, test } from "bun:test"
 import { inspectionFailureReasons } from "@carlnotes/contracts/inspections"
 import {
 	toFailureLine,
+	toInspectionEstimateFailedLine,
 	toInspectionStartRefusalLine,
 	toModulesPicker,
 	toPauseLine,
 } from "./inspectionRepositoryActions"
-import { toModulePickTotal } from "./newInspection"
+import { toModulePickTotal } from "./newInspectionModules"
 
 // two modules, one over the limit alone
 const MODULES = [
@@ -37,6 +38,15 @@ describe("inspection repository actions", () => {
 			"This month's budget is short by $12.50 for this inspection.",
 		)
 		expect(toInspectionStartRefusalLine({ refusal: "unchanged" })).toContain("nothing new to inspect")
+	})
+
+	test("a failed estimate of a paused repository asks for Check again, and any other names repository access", () => {
+		expect(toInspectionEstimateFailedLine("archived")).toBe(
+			"Inspections of this repository are paused. Check it again first.",
+		)
+		expect(toInspectionEstimateFailedLine(null)).toBe(
+			"Couldn’t estimate this inspection. Check repository access and try again.",
+		)
 	})
 
 	test("a saved whole repository keeps its measured size, and a saved pick has none", () => {

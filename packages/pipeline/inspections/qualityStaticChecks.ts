@@ -1,8 +1,12 @@
 import { createHash } from "node:crypto"
-import { parse } from "@babel/parser"
 import type { InspectionSubject } from "@carlnotes/contracts/inspections"
 import { buildInspectionMap } from "./inspectionRepositoryMap"
-import type { InspectionFindingCandidate } from "./inspectionStaticChecks"
+import {
+	type InspectionFindingCandidate,
+	MAX_SUBJECT_CANDIDATES,
+	parseSourceFile,
+	SCRIPT_PATH_PATTERN,
+} from "./inspectionStaticChecks"
 
 const MAX_TOKEN_WINDOWS = 100_000
 
@@ -32,13 +36,16 @@ export function runQualityStaticChecks(files: Map<string, string>): {
 		checkObservation,
 		matchingLocation,
 	) => {
+		// a subject past the candidate limit keeps no more, and leaves the duplicate pairs incomplete
 		const count = counts.get(subject) ?? 0
-		if (count >= 1000) {
+		if (count >= MAX_SUBJECT_CANDIDATES) {
 			if (subject === "duplication") {
 				hasCompleteDuplicatePairs = false
 			}
 			return
 		}
+
+		// the candidate, with a duplicate's matching site
 		counts.set(subject, count + 1)
 		inspectionFindingCandidates.push({
 			subject,
@@ -54,7 +61,7 @@ export function runQualityStaticChecks(files: Map<string, string>): {
 	// compare token windows across source files and trace static imports only
 	const sources = new Map(
 		[...files]
-			.filter(([path]) => /\.[cm]?[jt]sx?$/i.test(path))
+			.filter(([filePath]) => SCRIPT_PATH_PATTERN.test(filePath))
 			.sort(([leftPath], [rightPath]) => leftPath.localeCompare(rightPath)),
 	)
 	// Static checks supply evidence for verification. A missing static reference cannot exclude runtime consumers.
@@ -63,6 +70,8 @@ export function runQualityStaticChecks(files: Map<string, string>): {
 			checkManifestDependencies(path, text, reportInspectionFindingCandidate)
 		}
 	}
+
+	// each mapped source file's size, callers, token windows and functions
 	const windows = new Map<string, { path: string; line: number }>()
 	const map = buildInspectionMap(sources)
 	for (const file of map.files) {
@@ -78,6 +87,8 @@ export function runQualityStaticChecks(files: Map<string, string>): {
 				`${file.lines} lines, ${declared.length} public declarations`,
 			)
 		}
+
+		// a file nothing calls, then its syntax
 		if (!file.callers.length) {
 			reportInspectionFindingCandidate("cleanup", path, 1, "noStaticCallers", "No static callers in selection")
 		}
@@ -91,6 +102,8 @@ export function runQualityStaticChecks(files: Map<string, string>): {
 		if (seen.has(path) || active.size >= 512) {
 			return
 		}
+
+		// an edge back into the active path is a possible cycle
 		seen.add(path)
 		active.add(path)
 		for (const next of edges.get(path) ?? []) {
@@ -108,6 +121,8 @@ export function runQualityStaticChecks(files: Map<string, string>): {
 		}
 		active.delete(path)
 	}
+
+	// every file starts a visit
 	for (const path of edges.keys()) {
 		visit(path)
 	}
@@ -125,6 +140,7 @@ function checkManifestDependencies(
 	reportInspectionFindingCandidate: ReportInspectionFindingCandidate,
 ): void {
 	try {
+		// each declared dependency at its line, at most 250 of each group
 		const manifest = JSON.parse(text)
 		for (const group of ["dependencies", "devDependencies", "optionalDependencies"]) {
 			for (const name of Object.keys(manifest[group] ?? {}).slice(0, 250)) {
@@ -138,15 +154,19 @@ function checkManifestDependencies(
 	}
 }
 
+// report a long function or deep nesting, and walk into each child
 function inspectFunctions(
 	value: unknown,
 	path: string,
 	reportInspectionFindingCandidate: ReportInspectionFindingCandidate,
 	depth: number,
 ): void {
+	// a value that is not an object holds no syntax
 	if (!value || typeof value !== "object") {
 		return
 	}
+
+	// a list's items are walked in turn
 	if (Array.isArray(value)) {
 		for (const child of value) {
 			inspectFunctions(child, path, reportInspectionFindingCandidate, depth)
@@ -158,11 +178,15 @@ function inspectFunctions(
 	if (!node.type || !node.loc) {
 		return
 	}
+
+	// a long function or a fourth nesting level is a candidate
 	const { start, end } = node.loc
 	const nested = depth + Number(/^(If|For|While|Switch|Try|DoWhile).*Statement$/.test(node.type))
 	if ((/Function|Method/.test(node.type) && end.line - start.line + 1 > 80) || (nested === 4 && depth === 3)) {
 		reportInspectionFindingCandidate("structure", path, start.line, "functionStructure", node.type)
 	}
+
+	// each child one nesting level deeper if this node nests
 	for (const child of Object.values(node)) {
 		inspectFunctions(child, path, reportInspectionFindingCandidate, nested)
 	}
@@ -177,15 +201,8 @@ function inspectSource(
 ): void {
 	try {
 		// parse text directly and keep comments out of clone comparison
-		const tree = parse(text, {
-			sourceType: "unambiguous",
-			tokens: true,
-			plugins: [
-				...(/\.[cm]?tsx?$/i.test(path) ? ["typescript" as const] : []),
-				...(/jsx?$|tsx$/i.test(path) ? ["jsx" as const] : []),
-			],
-		})
-		const tokens = (tree.tokens ?? []).filter((token) => typeof token.type !== "string")
+		const syntaxTree = parseSourceFile({ path, text, isTokenListKept: true })
+		const tokens = (syntaxTree.tokens ?? []).filter((token) => typeof token.type !== "string")
 		const words = tokens.map((token) =>
 			token.type.label === "name" ? "identifier" : text.slice(token.start, token.end),
 		)
@@ -196,6 +213,8 @@ function inspectSource(
 				.digest("hex")
 			const prior = windows.get(key)
 			const line = tokens[i]?.loc?.start.line ?? 1
+
+			// a window seen before is a duplicate, and a new one is kept while the index has room
 			if (prior) {
 				reportInspectionFindingCandidate(
 					"duplication",
@@ -210,7 +229,9 @@ function inspectSource(
 				windows.set(key, { path, line })
 			}
 		}
-		inspectFunctions(tree.program, path, reportInspectionFindingCandidate, 0)
+
+		// the functions' length and nesting
+		inspectFunctions(syntaxTree.program, path, reportInspectionFindingCandidate, 0)
 	} catch {
 		return
 	}

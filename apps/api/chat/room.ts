@@ -1,9 +1,15 @@
 import type { ChatRoomAttachmentRejection } from "@carlnotes/contracts/chat"
 import { hasAllMention, hasModelMention, isModelChatMessage } from "@carlnotes/contracts/chatMentions"
+import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { ChatAttachment } from "@carlnotes/contracts/payloads"
 import { db } from "@carlnotes/db"
 import { chatRoomMessages } from "@carlnotes/db/schema/chat"
-import { isBudgetRejection, MODEL_CHAT_TURN_FAILED_REJECTION, SPENT_BUDGET_REJECTION } from "@carlnotes/models/models"
+import {
+	isBudgetRejection,
+	MODEL_CHAT_TURN_FAILED_REJECTION,
+	readSecurityChatPrices,
+	SPENT_BUDGET_REJECTION,
+} from "@carlnotes/models/models"
 import { reserveUserSpend, type SpendReservation, toReleaseOnFailure } from "@carlnotes/models/spendReservations"
 import { maxChatTurnDollars, toAttachmentChars } from "@carlnotes/pipeline/chat/chatTurnCost"
 import { startChatMentionPushWorkflow } from "@carlnotes/pipeline/temporalClient"
@@ -64,7 +70,14 @@ export async function postChatRoomMessage(
 	// the budget gate reserves carl's chat turn's largest cost before anything posts, so a budget that the spend and
 	// open reservations have reached is reported privately and spends nothing
 	const reservation = isModelChatTurn
-		? await reserveModelChatRoomTurn({ userId, topicId, teamId, content, attachments })
+		? await reserveModelChatRoomTurn({
+				userId,
+				topicId,
+				teamId,
+				content,
+				attachments,
+				inspectionKind: chatRoom.topic?.inspectionKind,
+			})
 		: null
 	if (reservation === "rejected") {
 		return { chatMessageId: 0, rejectionReason: SPENT_BUDGET_REJECTION }
@@ -109,27 +122,31 @@ export async function postChatRoomMessage(
 	return { chatMessageId, rejectionReason: null }
 }
 
-// the poster, the chat room, and the chat message that carl's chat turn would answer
+// the poster, the chat room, the chat message that carl's chat turn would answer, and the room topic's inspection kind
 type ReserveModelChatRoomTurnOptions = {
 	userId: string
 	topicId: string | null
 	teamId: string
 	content: string
 	attachments: ChatAttachment[]
+	inspectionKind?: InspectionKind | null
 }
 
 // reserve the largest cost of carl's chat turn on a chat message about to post: the chat room's question as stored
-// now, with the chat message and its attachments added
+// now, with the chat message and its attachments added, at the Security chat alias's prices on a Security Topic
 async function reserveModelChatRoomTurn({
 	userId,
 	topicId,
 	teamId,
 	content,
 	attachments,
+	inspectionKind,
 }: ReserveModelChatRoomTurnOptions): Promise<SpendReservation | "rejected"> {
 	const storedQuestionChars = await loadModelRoomQuestionChars(topicId, teamId)
 	const messageChars = storedQuestionChars + content.length + toAttachmentChars(attachments)
-	return reserveUserSpend({ userId, kind: "chatTurn", maxDollars: maxChatTurnDollars({ messageChars }) })
+	const securityChatPrices = await readSecurityChatPrices(inspectionKind)
+	const maxDollars = maxChatTurnDollars({ messageChars, securityChatPrices })
+	return reserveUserSpend({ userId, kind: "chatTurn", maxDollars })
 }
 
 // one chat message to store: who posted it in which chat room, what it says and answers, its attachments, and what its

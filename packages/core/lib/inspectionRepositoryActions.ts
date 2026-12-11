@@ -85,6 +85,16 @@ export function toInspectionStartRefusalLine({ refusal, shortCents }: Inspection
 	return toInspectionRefusalLine({ refusal, shortCents })
 }
 
+/**
+ * Returns what the Inspect dialog says if its estimate fails: the paused line if the repository is paused, because Check
+ * again has to clear the pause first, and the access line if not.
+ */
+export function toInspectionEstimateFailedLine(pauseReason: string | null | undefined): string {
+	return pauseReason
+		? START_REFUSAL_LINES.repositoryPaused
+		: "Couldn’t estimate this inspection. Check repository access and try again."
+}
+
 // a refused read or save of the modules
 const MODULES_REFUSAL_LINES: Record<InspectionRepositoryModulesRefusal | UnknownCase, string> = {
 	archived: "This repository is archived on GitHub, so its workspaces can't be read.",

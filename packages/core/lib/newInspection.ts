@@ -11,6 +11,7 @@ import {
 	type Visibility,
 	type WeekOfMonth,
 } from "@carlnotes/contracts/enums"
+import { SECURITY_INSPECTION_MODEL, SECURITY_MODEL_UNAVAILABLE_LINE } from "@carlnotes/contracts/inspectionProviders"
 import {
 	INSPECTABLE_FILE_SIZE_LIMIT_BYTES,
 	INSPECTION_KIND_NAMES,
@@ -21,20 +22,21 @@ import {
 	type InspectionPreviewPayload,
 	type InspectionPreviewResponse,
 	MIN_INSPECTION_ESTIMATE_CENTS,
-	type RepositoryModule,
 	ROOT_MODULE_PATH,
-	toInspectionSizeText,
+	SECURITY_VISIBILITY_REFUSAL,
 	toInspectionVisibility,
 	toMegabyteText,
 } from "@carlnotes/contracts/inspections"
 import { toInspectionTopicName } from "@carlnotes/contracts/topics"
 import { toCentsLabel } from "./labels"
+import { toPickerTotal } from "./newInspectionModules"
+import { inspectionAvailabilitySuffix } from "./planCards"
 
 // the dialog's words
 export const NEW_INSPECTION_COPY = {
 	privateVisibility: "Private repos can’t have public inspections.",
 	publicVisibility: "Only public repos can have public inspections.",
-	securityVisibilityNotice: "Security inspections can't be public.",
+	securityVisibilityNotice: SECURITY_VISIBILITY_REFUSAL,
 	securityAiModelNotice: "Security models are restricted.",
 	title: "Health Code Inspection",
 	kindLineStart: "Carl checks the",
@@ -64,17 +66,49 @@ export const NEW_INSPECTION_COPY = {
 	teamLine: "It goes on this team:",
 } as const
 
-// Nightshift can preview a kind before the API supports it.
-export type NewInspectionKind = InspectionKind | "security"
-type InspectionKindOption = { value: NewInspectionKind; label: string; isDisabled: boolean }
+type InspectionKindOption = { value: InspectionKind; label: string; isDisabled: boolean }
 
-// Keep unavailable kinds visible while the rollout switch limits new starts.
-export const INSPECTION_KIND_OPTIONS: InspectionKindOption[] = [
-	{ value: "performance", label: INSPECTION_KIND_NAMES.performance, isDisabled: false },
-	{ value: "quality", label: INSPECTION_KIND_NAMES.quality, isDisabled: !isInspectionEnabled("quality") },
-	{ value: "security", label: "Security (soon)", isDisabled: true },
-	{ value: "upgrades", label: INSPECTION_KIND_NAMES.upgrades, isDisabled: !isInspectionEnabled("upgrades") },
-]
+/**
+ * Returns the kinds the picker lists. Security shows "Security (soon)" and can't be picked until its flag turns on, and
+ * a paused kind stays visible while the rollout switch limits new starts.
+ */
+export function toInspectionKindOptions(isSecurityEnabled = isInspectionEnabled("security")): InspectionKindOption[] {
+	return [
+		{ value: "performance", label: INSPECTION_KIND_NAMES.performance, isDisabled: false },
+		{ value: "quality", label: INSPECTION_KIND_NAMES.quality, isDisabled: !isInspectionEnabled("quality") },
+		{
+			value: "security",
+			label: INSPECTION_KIND_NAMES.security + inspectionAvailabilitySuffix("security", isSecurityEnabled),
+			isDisabled: !isSecurityEnabled,
+		},
+		{ value: "upgrades", label: INSPECTION_KIND_NAMES.upgrades, isDisabled: !isInspectionEnabled("upgrades") },
+	]
+}
+
+// the kinds the live picker lists
+export const INSPECTION_KIND_OPTIONS = toInspectionKindOptions()
+
+/**
+ * Returns the picker's kinds, with Security turned off under its own name once the own key turned out to have no Claude
+ * Opus model.
+ */
+export function toPickableInspectionKindOptions(
+	inspectionKindOptions: InspectionKindOption[],
+	{ isSecurityModelUnavailable }: NewInspectionState,
+): InspectionKindOption[] {
+	return inspectionKindOptions.map((inspectionKindOption) =>
+		isSecurityModelUnavailable && inspectionKindOption.value === "security"
+			? { ...inspectionKindOption, isDisabled: true }
+			: inspectionKindOption,
+	)
+}
+
+/**
+ * Returns the line that names the own-key model a Security inspection runs on.
+ */
+export function toCustomerModelLine(customerModelId: string): string {
+	return `Carl reads with ${customerModelId} on your account.`
+}
 
 /** Explain the active visibility restriction alongside the picker in both apps. */
 export function toInspectionVisibilityMessage(isPrivateRepository = false, isSecurityInspection = false): string {
@@ -100,6 +134,7 @@ const REFUSAL_LINES: Record<Exclude<InspectionCreateRefusalResponse["refusal"], 
 	overTreeLimit: "This repository is over 1 GB, too large to inspect.",
 	budgetSpent: "This month's budget is spent. Inspections come back on the 1st.",
 	paused: INSPECTION_START_UNAVAILABLE,
+	securityModelUnavailable: SECURITY_MODEL_UNAVAILABLE_LINE,
 	unknown: "Carl couldn't start that inspection. Try again.",
 }
 
@@ -111,6 +146,7 @@ export function toInspectionRefusalLine({
 	shortCents,
 	unsupportedWorkspaces,
 }: Pick<InspectionCreateRefusalResponse, "refusal" | "shortCents" | "unsupportedWorkspaces">): string {
+	// the workspaces to leave out, and the cents short
 	if (refusal === "unsupportedStack" && unsupportedWorkspaces?.length) {
 		return `Leave out ${unsupportedWorkspaces.map(toModuleLabel).join(", ")}. ${REFUSAL_LINES.unsupportedStack}`
 	}
@@ -118,6 +154,8 @@ export function toInspectionRefusalLine({
 		const shortLabel = shortCents ? ` by ${toCentsLabel(shortCents)}` : ""
 		return `This month's budget is short${shortLabel} for this inspection.`
 	}
+
+	// every other refusal's own line
 	return REFUSAL_LINES[refusal]
 }
 
@@ -138,60 +176,18 @@ export function toModuleLabel(modulePath: string): string {
 	return modulePath === ROOT_MODULE_PATH ? NEW_INSPECTION_COPY.rootModuleLabel : modulePath
 }
 
-/**
- * Returns the module paths with the path picked or unpicked, in the modules' order.
- */
-export function toToggledModulePaths(modules: RepositoryModule[], modulePaths: string[], path: string): string[] {
-	// unpick a picked path, or pick it
-	const pickedPaths = new Set(modulePaths)
-	if (pickedPaths.has(path)) {
-		pickedPaths.delete(path)
-	} else {
-		pickedPaths.add(path)
-	}
-
-	// keep the modules' order
-	return modules.map((module) => module.path).filter((modulePath) => pickedPaths.has(modulePath))
-}
-
-/**
- * Returns the measured size of a pick against the limit, as "12.4 MB of 50.0 MB", and whether it is over: the picked
- * modules' sum, or the whole repository's measured size if none is picked. A pick of none whose whole size is not
- * known has no total, and its save measures it.
- */
-export function toModulePickTotal({
-	modules,
-	modulePaths,
-	wholeRepositoryBytes,
-}: {
-	modules: RepositoryModule[]
-	modulePaths: string[]
-	wholeRepositoryBytes: number | null
-}): { totalText: string; isOverLimit: boolean; inspectableBytes: number } | null {
-	// the picked modules' bytes, or the whole repository's
-	const pickedPaths = new Set(modulePaths)
-	const pickedBytes = modulePaths.length
-		? modules.reduce((sum, module) => sum + (pickedPaths.has(module.path) ? module.inspectableBytes : 0), 0)
-		: wholeRepositoryBytes
-
-	// a pick of none whose whole size is not known has no total
-	if (pickedBytes === null) {
-		return null
-	}
-	return {
-		totalText: toInspectionSizeText(pickedBytes),
-		isOverLimit: pickedBytes > INSPECTION_SIZE_LIMIT_BYTES,
-		inspectableBytes: pickedBytes,
-	}
-}
-
 // the dialog's state: the url typed, the latest preview or refusal, and the module paths picked. a story starts the
 // dialog in any of them
 export type NewInspectionState = {
 	inspectionModel?: InspectionModel
-	inspectionKind?: NewInspectionKind
+	inspectionKind?: InspectionKind
 	githubGrantId?: string
 	isPrivateRepository?: boolean
+
+	// an own key with no Claude Opus model, which turns Security off in the picker until the dialog closes
+	isSecurityModelUnavailable?: boolean
+
+	// the url and what its latest preview returned
 	repositoryUrl: string
 	inspectionPreview: InspectionPreviewResponse | null
 	refusal: InspectionCreateRefusalResponse | null
@@ -236,10 +232,19 @@ export const DEFAULT_NEW_INSPECTION_SETTINGS: NewInspectionSettings = {
 }
 
 /**
- * Returns the state with a new url, which drops the preview, the refusal, and the picks of the url before it.
+ * Returns the state with a new url, which drops the preview, the refusal, and the picks of the url before it. It keeps
+ * the kind picked and whether the customer model key lacks Claude Opus.
  */
-export function withRepositoryUrl(repositoryUrl: string): NewInspectionState {
-	return { ...EMPTY_NEW_INSPECTION, repositoryUrl }
+export function withRepositoryUrl(
+	repositoryUrl: string,
+	{ inspectionKind, isSecurityModelUnavailable }: Partial<NewInspectionState> = {},
+): NewInspectionState {
+	return {
+		...EMPTY_NEW_INSPECTION,
+		repositoryUrl,
+		...(inspectionKind ? { inspectionKind } : {}),
+		...(isSecurityModelUnavailable ? { isSecurityModelUnavailable } : {}),
+	}
 }
 
 /**
@@ -266,14 +271,13 @@ export function withInspectionPreviewResult(
 /**
  * Keep the repository and selection while the new type’s estimate is being checked.
  */
-export function withInspectionKind(state: NewInspectionState, inspectionKind: NewInspectionKind): NewInspectionState {
-	// The local Security preview supplies its own suggested title.
-	if (inspectionKind === "security") {
-		return { ...state, inspectionKind }
-	}
-	const { inspectionPreview } = state
+export function withInspectionKind(
+	newInspectionState: NewInspectionState,
+	inspectionKind: InspectionKind,
+): NewInspectionState {
+	const { inspectionPreview } = newInspectionState
 	return {
-		...state,
+		...newInspectionState,
 		inspectionKind,
 		inspectionPreview: inspectionPreview && {
 			...inspectionPreview,
@@ -283,37 +287,26 @@ export function withInspectionKind(state: NewInspectionState, inspectionKind: Ne
 }
 
 /**
- * Returns the state with a module picked or unpicked, which the dialog previews again.
+ * Returns whether a Security preview or create was refused because the own key has no Claude Opus model.
  */
-export function withToggledModule(state: NewInspectionState, path: string): NewInspectionState {
-	return { ...state, modulePaths: toToggledModulePaths(toPickerModules(state), state.modulePaths, path) }
-}
-
-/**
- * Returns the modules the picker lists: the preview's, or the ones a refusal for the size limit came with.
- */
-export function toPickerModules({ inspectionPreview, refusal }: NewInspectionState): RepositoryModule[] {
-	return refusal?.modules ?? inspectionPreview?.modules ?? []
-}
-
-/**
- * Returns the measured size of what is picked against the limit, as "12.4 MB of 50.0 MB", and whether it is over: the
- * picked modules' sum, or the whole repository's measured size if none is picked.
- */
-export function toPickerTotal(state: NewInspectionState): NonNullable<ReturnType<typeof toModulePickTotal>> {
-	const wholeRepositoryBytes = state.refusal?.inspectableBytes ?? state.inspectionPreview?.inspectableBytes ?? 0
-	const pickTotal = toModulePickTotal({
-		modules: toPickerModules(state),
-		modulePaths: state.modulePaths,
-		wholeRepositoryBytes,
-	})
+export function isCustomerSecurityRefusal(
+	newInspectionState: NewInspectionState,
+	inspectionPreviewResult: InspectionPreviewResponse | InspectionCreateRefusalResponse,
+): boolean {
 	return (
-		pickTotal ?? {
-			totalText: toInspectionSizeText(wholeRepositoryBytes),
-			isOverLimit: false,
-			inspectableBytes: wholeRepositoryBytes,
-		}
+		newInspectionState.inspectionKind === "security" &&
+		"refusal" in inspectionPreviewResult &&
+		inspectionPreviewResult.refusal === "securityModelUnavailable" &&
+		!!inspectionPreviewResult.isUsingCustomerModel
 	)
+}
+
+/**
+ * Returns the state after an own key without Claude Opus refused Security. Security is off in the picker, and
+ * Performance takes its place with the url and the picks kept, which the dialog previews again.
+ */
+export function withSecurityModelUnavailable(newInspectionState: NewInspectionState): NewInspectionState {
+	return { ...withInspectionKind(newInspectionState, "performance"), isSecurityModelUnavailable: true, refusal: null }
 }
 
 /** Check the confirmed selection and the fields the owner can edit. */
@@ -322,7 +315,6 @@ export function canCreateInspection(
 	settings: NewInspectionSettings = DEFAULT_NEW_INSPECTION_SETTINGS,
 ): boolean {
 	return (
-		state.inspectionKind !== "security" &&
 		state.inspectionPreview !== null &&
 		state.refusal === null &&
 		!toPickerTotal(state).isOverLimit &&
@@ -351,9 +343,16 @@ export function toInspectionCreatePayload({
 	settings: NewInspectionSettings
 	initialTeam: { teamId: string } | undefined
 }): InspectionCreatePayload {
+	// the visibility, which a private repository or a Security inspection keeps off public, and a private Topic's Team
 	const { name, tags, scheduledTime, scheduledDayOfWeek, scheduledWeekOfMonth } = settings
-	const visibility = toInspectionVisibility(settings.visibility, state.isPrivateRepository)
-	const teamId = visibility === "private" ? initialTeam?.teamId : undefined
+	const inspectionTopicVisibility = toInspectionVisibility({
+		visibility: settings.visibility,
+		isPrivateRepository: state.isPrivateRepository,
+		inspectionKind: state.inspectionKind,
+	})
+	const teamId = inspectionTopicVisibility === "private" ? initialTeam?.teamId : undefined
+
+	// the preview's request with the confirmed estimate, then the new Topic's fields
 	return {
 		...toInspectionPreviewPayload(state),
 		...(state.inspectionPreview?.commitSha
@@ -364,7 +363,7 @@ export function toInspectionCreatePayload({
 				}
 			: {}),
 		...(name === null ? {} : { name: name.trim() }),
-		...{ tags, visibility, scheduledTime, scheduledDayOfWeek, scheduledWeekOfMonth },
+		...{ tags, visibility: inspectionTopicVisibility, scheduledTime, scheduledDayOfWeek, scheduledWeekOfMonth },
 		...(state.inspectionPreview?.canScheduleWeekly && settings.scheduledFrequency
 			? { scheduledFrequency: settings.scheduledFrequency }
 			: {}),
@@ -373,19 +372,17 @@ export function toInspectionCreatePayload({
 }
 
 /**
- * Preserve the selected kind and workspaces for both preview and confirmation.
+ * Preserves the selected kind and modules for preview and confirmation. A Security inspection asks for Claude Opus, and
+ * every other kind asks for the owner's model.
  */
 export function toInspectionPreviewPayload({
 	inspectionKind = "performance",
-	inspectionModel,
+	inspectionModel: chosenInspectionModel,
 	githubGrantId,
 	repositoryUrl,
 	modulePaths,
 }: NewInspectionState): InspectionPreviewPayload {
-	// Security is available only as a local preview in Nightshift.
-	if (inspectionKind === "security") {
-		throw new Error("Security inspections are preview-only.")
-	}
+	const inspectionModel = inspectionKind === "security" ? SECURITY_INSPECTION_MODEL : chosenInspectionModel
 	return {
 		repositoryUrl: repositoryUrl.trim(),
 		...(githubGrantId ? { githubGrantId } : {}),

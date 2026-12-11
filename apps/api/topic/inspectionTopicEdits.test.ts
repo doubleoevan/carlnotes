@@ -2,6 +2,7 @@
 // a chapter's rating, a Comment's share with the podcast, and a manual Scan each refuse a change to what code sets and
 // write nothing. a rename with new tags passes, and Personal sources leave every inspection Topic out
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
+import { SECURITY_VISIBILITY_REFUSAL } from "@carlnotes/contracts/inspections"
 import type { UpdateTopicPayload } from "@carlnotes/contracts/topicPayloads"
 import { db } from "@carlnotes/db"
 import { restoreConnectionPool, type SentQuery, stubConnectionPool, toTableRow } from "@carlnotes/db/connectionPoolStub"
@@ -13,11 +14,12 @@ import * as authorization from "../authorization"
 import { podcastEpisodesRoute } from "../podcast/podcastEpisodes"
 import { commentsRoute } from "../social/commentsRoute"
 import { toSignedInApp } from "../testSession"
-import { toRejectionText } from "../tool/chatTools"
+import { toRejectionText, toUpdateTopicFieldsText } from "../tool/chatTools"
 import { addTopicSource, removeTopicSource } from "../tool/topicSourceTools"
 import { updateTopicFields, updateTopicPrompt } from "../tool/topicTools"
 import * as findingPermissions from "./findingPermissions"
 import {
+	checkInspectionTopicEdit,
 	INSPECTION_PODCAST_EPISODE_RATING_REFUSAL,
 	INSPECTION_TOPIC_EDIT_REFUSAL,
 	INSPECTION_TOPIC_SCAN_REFUSAL,
@@ -45,10 +47,14 @@ let ownerId: string
 // the queries each test sent
 let sentQueries: SentQuery[]
 
-// a pool that returns the Topic and its Inspection Repository's pause
-function stubInspectionRepositoryPause(pauseReason: "archived" | "unavailable" | null, visibility = "public"): void {
+// a pool that returns the Topic, of the kind a test asks, and its Inspection Repository's pause
+function stubInspectionRepositoryPause(
+	pauseReason: "archived" | "unavailable" | null,
+	visibility = "public",
+	inspectionKind: "performance" | "security" = "performance",
+): void {
 	restoreConnectionPool()
-	const topicRow = toTableRow(topics, { ...INSPECTION_TOPIC, ownerId })
+	const topicRow = toTableRow(topics, { ...INSPECTION_TOPIC, ownerId, inspectionKind })
 	sentQueries = stubConnectionPool(({ text }) => {
 		// the pause, then the Topic
 		if (text.includes('from "topic_repositories"')) {
@@ -165,11 +171,38 @@ test("a private repository allows invitations after access returns and always re
 	expect(await isVisibilityLockedByPause(INSPECTION_TOPIC, "private")).toBe(false)
 	expect(await isVisibilityLockedByPause(INSPECTION_TOPIC, "public")).toBe(true)
 })
+
 test("an archived pause and a cleared pause let the owner change the visibility again", async () => {
 	for (const pauseReason of ["archived", null] as const) {
 		stubInspectionRepositoryPause(pauseReason)
 		expect(await isVisibilityLockedByPause(INSPECTION_TOPIC, "public")).toBe(false)
 	}
+})
+
+test("a Security Topic is refused public visibility on every edit path and keeps its visibility", async () => {
+	// the api's update from the edit form, which an admin's edit also passes through
+	stubInspectionRepositoryPause(null, "public", "security")
+	const response = await toSignedInApp(topicsRoute, ownerId).request("/topics/topic-1", {
+		method: "PATCH",
+		headers: { "content-type": "application/json" },
+		body: JSON.stringify(toUpdatePayload({ visibility: "public" })),
+	})
+	expect([response.status, await response.json()]).toEqual([409, { error: SECURITY_VISIBILITY_REFUSAL }])
+
+	// the settings tool that edit_topic, the chat, and the room's proposals call, and the words each returns
+	const toolOptions = { userId: ownerId, topicId: "topic-1", promptVersionOrigin: "chat" } as const
+	const fieldsResult = await updateTopicFields({ ...toolOptions, topicFields: { visibility: "public" } })
+	expect(fieldsResult).toEqual({ status: "securityVisibility" })
+	expect(toUpdateTopicFieldsText({ status: "securityVisibility" })).toBe(SECURITY_VISIBILITY_REFUSAL)
+	expect(hasWritten()).toBe(false)
+
+	// private and invite only pass, and another kind keeps its public choice
+	const securityTopic = { ...INSPECTION_TOPIC, inspectionKind: "security" } as const
+	for (const topicVisibility of ["private", "invite", undefined] as const) {
+		expect(await checkInspectionTopicEdit(securityTopic, topicVisibility, false)).toBeNull()
+	}
+	stubInspectionRepositoryPause(null)
+	expect(await checkInspectionTopicEdit(INSPECTION_TOPIC, "public", false)).toBeNull()
 })
 
 test("the settings tool passes a name, visibility, scheduled time and day, and tags and refuses any other field", () => {

@@ -36,6 +36,7 @@ for (const [inspectionKind, readmeBadgeLabel, scores, scoreText, color] of [
 	["quality", "quality", [90, 100], "90%", "#67ac09"],
 	["upgrades", "tech stack", [0, 0], "0%", "#dd4343"],
 	["quality", "quality", [100], "100%", "#4b0"],
+	["security", "security", [90, 100], "90%", "#67ac09"],
 ] as const) {
 	test(`the public ${inspectionKind} badge shows the report's ${scoreText} and color`, async () => {
 		// request the public SVG through the document route
@@ -106,7 +107,6 @@ test("before the first success a provisional report still shows gray pending", a
 
 for (const [name, rows] of [
 	["missing", []],
-	["security", [["security", true]]],
 	["ordinary", [[null, true]]],
 ] as const) {
 	test(`a ${name} Topic reads as missing without querying a report`, async () => {

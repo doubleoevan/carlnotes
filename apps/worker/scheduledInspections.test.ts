@@ -3,6 +3,7 @@
 // UTC month, paused repositories, owners off the plan, and Topics not yet due are left out, an admin's pause reads
 // nothing, a Topic that throws is reported and passed over, and a lost lease starts nothing after it
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
+import * as rollout from "@carlnotes/contracts/enums"
 import * as authorization from "@carlnotes/db/authorization"
 import { restoreConnectionPool, type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import * as inspectionRepositoryPause from "@carlnotes/pipeline/inspections/inspectionRepositoryPause"
@@ -19,10 +20,14 @@ type FakeInspectionRepository = {
 	scheduledFrequency?: "weekly" | "monthly"
 	topicId: string
 	ownerId: string
+
+	// the last read's commit and module paths, when the commit was last checked, and when the budget notice went out
 	inspectedCommitSha: string | null
 	modulePaths: string[] | null
 	commitCheckedAt: Date | null
 	budgetNoticeSentAt: Date | null
+
+	// the first and latest pending pushes, and the last push Inspection's start
 	push?: { first: Date; latest: Date; lastStart: Date | null }
 }
 
@@ -216,6 +221,7 @@ function toCommitCheckWrites(): SentQuery[] {
 
 test("a pending push survives a busy Topic and cooldown, then checks the live head despite a recent daily read", async () => {
 	// Simulate an enabled push kind without authorizing an actual installation or dispatching work.
+	spyOn(rollout, "isInspectionEnabled").mockReturnValue(true)
 	const minute = 60_000
 	const push = {
 		first: new Date(NOW.getTime() - 16 * minute),
@@ -238,15 +244,29 @@ test("a pending push survives a busy Topic and cooldown, then checks the live he
 	startResult = { status: "underWay", inspectionId: "manual-inspection" }
 	await runStage(due)
 	expect(sentQueries.filter((query) => query.text.startsWith('update "topic_repositories"'))).toHaveLength(0)
+
+	// a started push Inspection reads the live head and writes no commit check
 	startResult = { status: "started", inspectionId: "push-inspection" }
 	expect((await runStage(due)).started).toBe(1)
 	expect(readRepositoryIds).toEqual([1, 1])
 	expect(toCommitCheckWrites()).toHaveLength(0)
+
+	// one update clears the observed delivery and starts the cooldown at the start time
 	const writes = sentQueries.filter((query) => query.text.startsWith('update "topic_repositories"'))
 	expect(writes).toHaveLength(1)
 	expect(writes[0]?.text).toContain('"last_push_inspection_at"')
 	expect(writes[0]?.values).toContain(push.latest.toISOString())
 	expect(writes[0]?.values).toContain(due.toISOString())
+})
+
+test("a pending push for a kind that is switched off reads and starts nothing", async () => {
+	// Simulate a push kind that a rollback switched off.
+	spyOn(rollout, "isInspectionEnabled").mockReturnValue(false)
+	addDueTopic("topic-1", { push: { first: new Date(NOW.getTime() - DAY_MS), latest: NOW, lastStart: null } })
+	spyOn(installedReader, "inspectionRepositoryReader").mockResolvedValue(toFakeReader())
+	expect(await runStage(new Date(NOW.getTime() + DAY_MS))).toMatchObject({ started: 0 })
+	expect(readRepositoryIds).toEqual([])
+	expect(startedTopicIds).toEqual([])
 })
 
 test("a moved commit and changed module paths each start a scheduled Inspection", async () => {

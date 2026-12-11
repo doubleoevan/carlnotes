@@ -2,6 +2,8 @@
 // the snapshot and the architecture read, a finding whose file the snapshot lacks, and no snapshot read for a podcast
 // episode with no finding chapter
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
+import type { InspectionKind } from "@carlnotes/contracts/enums"
+import type { InspectionFindingType } from "@carlnotes/contracts/inspections"
 import type { InspectionChapterKind, PodcastEpisodeChapterScript } from "@carlnotes/contracts/payloads"
 import type { PodcastEpisodeScript } from "@carlnotes/contracts/podcast"
 import { restoreConnectionPool, stubConnectionPool, toStoredText } from "@carlnotes/db/connectionPoolStub"
@@ -74,20 +76,30 @@ const PUBLISH_OPTIONS = {
 // a file of 200 lines, each its own line number
 const FILE_TEXT = Array.from({ length: 200 }, (_, i) => `line ${i + 1}`).join("\n")
 
+// what a stubbed publish varies: the kind, the first finding's file text, type, and sketch
+type StubPublishOptions = {
+	inspectionKind?: InspectionKind
+	fileText?: string
+	findingType?: InspectionFindingType
+	fixSketch?: string
+}
+
 // stub the Inspection, its architecture read, its saved script, the narrated findings' rows, and the snapshot, and
 // return the publish's spy and the snapshot's
 function stubPublish(
 	savedScript: PodcastEpisodeScript,
-	isPackageChange = false,
+	{
+		inspectionKind = "performance",
+		fileText = FILE_TEXT,
+		findingType = "nPlusOneQuery",
+		fixSketch,
+	}: StubPublishOptions = {},
 ): {
 	publishSpy: ReturnType<typeof spyOn>
 	snapshotSpy: ReturnType<typeof spyOn>
 } {
 	// the pinned Inspection, its architecture read, and its saved script
-	spyOn(inspectionStages, "loadPinnedInspection").mockResolvedValue({
-		...PINNED_INSPECTION,
-		inspectionKind: isPackageChange ? "upgrades" : "performance",
-	})
+	spyOn(inspectionStages, "loadPinnedInspection").mockResolvedValue({ ...PINNED_INSPECTION, inspectionKind })
 	spyOn(inspectionStages, "toPinnedCheckpointStore").mockReturnValue({
 		read: async () => ({
 			architecture: { read: ARCHITECTURE },
@@ -112,12 +124,23 @@ function stubPublish(
 	})
 
 	// a finding in a 40 line range around line 150, and one in a file the snapshot lacks, with its sketch
+	const firstFixSketch = fixSketch ? toStoredText(fixSketch) : null
 	stubConnectionPool(({ text }) =>
 		text.includes('from "topic_repositories"')
 			? [["owner-1", null, "public", 7]]
 			: text.includes('from "inspection_findings"')
 				? [
-						["finding-1", "order", "inspection-2", toStoredText("src/orders.ts"), 130, 169, 150, null],
+						[
+							"finding-1",
+							"order",
+							"inspection-2",
+							toStoredText("src/orders.ts"),
+							130,
+							169,
+							150,
+							firstFixSketch,
+							findingType,
+						],
 						[
 							"finding-2",
 							"other",
@@ -127,12 +150,13 @@ function stubPublish(
 							3,
 							2,
 							toStoredText("batch the reads"),
+							findingType,
 						],
 					]
 				: [],
 	)
 	const snapshotSpy = spyOn(inspectionSnapshot, "readInspectionSnapshot").mockResolvedValue(
-		new Map([["src/orders.ts", FILE_TEXT]]),
+		new Map([["src/orders.ts", fileText]]),
 	)
 	const publishSpy = spyOn(publishPodcastEpisode, "publishPodcastEpisode").mockResolvedValue(undefined)
 	return { publishSpy, snapshotSpy }
@@ -161,6 +185,8 @@ test("each finding chapter links its shown lines at the pinned commit and draws 
 	expect(visualChapters[0]?.codeLines?.startLine).toBe(143)
 	expect(visualChapters[0]?.codeLines?.focusSourceLine).toBe(150)
 	expect(visualChapters[0]?.codeLines?.lines).toHaveLength(15)
+
+	// the first chapter's highlight, and the second's sketch with no lines
 	expect(visualChapters[0]?.motion).toBe("repeat")
 	expect(visualChapters[0]?.highlight.nodeNames).toEqual(["Order API"])
 	expect(visualChapters[1]).toMatchObject({ filePath: "src/gone.ts", codeLines: null, fixSketch: "batch the reads" })
@@ -186,7 +212,7 @@ test("a podcast episode of the architecture chapter alone reads no snapshot", as
 test("a newer inspection cannot move a recorded upgrade chapter to different lines", async () => {
 	// The current row moved to line 150. The recording belongs to the earlier commit.
 	const savedScript = toSavedScript([toScriptChapter("finding", "finding-1"), toScriptChapter("finding", "finding-2")])
-	const { publishSpy } = stubPublish(savedScript, true)
+	const { publishSpy } = stubPublish(savedScript, { inspectionKind: "upgrades" })
 	await publishInspectionPodcastEpisode({ inspectionId: "inspection-1", findingHighlights: {}, ...PUBLISH_OPTIONS })
 	const published = publishSpy.mock.calls[0]?.[0] as publishPodcastEpisode.PublishPodcastEpisodeOptions
 	expect(published.inspectionChapterSources?.findingUrls["finding-1"]).toBe(
@@ -196,4 +222,33 @@ test("a newer inspection cannot move a recorded upgrade chapter to different lin
 		codeLines: { focusSourceLine: 19 },
 		fixSketch: "Use the original page API",
 	})
+})
+
+test("a Security publish keeps each chapter's link and stores its still and sketch with the key redacted", async () => {
+	// a committed key at line 150 of the first finding's file, and in its sketch
+	const paymentKey = ["sk", "live", "51Hq8ZtLkPq2Vb7XmN3wRcY4"].join("_")
+	const fileLines = FILE_TEXT.split("\n")
+	fileLines[149] = `const PAYMENT_API_KEY = "${paymentKey}"`
+	const savedScript = toSavedScript([toScriptChapter("finding", "finding-1"), toScriptChapter("finding", "finding-2")])
+	const { publishSpy } = stubPublish(savedScript, {
+		inspectionKind: "security",
+		fileText: fileLines.join("\n"),
+		findingType: "hardcodedSecret",
+		fixSketch: `// remove "${paymentKey}" and read the key from the environment`,
+	})
+	await publishInspectionPodcastEpisode({ inspectionId: "inspection-1", findingHighlights: {}, ...PUBLISH_OPTIONS })
+
+	// each narrated issue keeps its link to the shown lines
+	const publishOptions = publishSpy.mock.calls[0]?.[0] as publishPodcastEpisode.PublishPodcastEpisodeOptions
+	expect(publishOptions.inspectionChapterSources?.findingUrls).toEqual({
+		"finding-1": "https://github.com/acme/shop/blob/abc1234/src/orders.ts#L143-L157",
+		"finding-2": "https://github.com/acme/shop/blob/abc1234/src/gone.ts#L1-L3",
+	})
+
+	// the stored still shows the key redacted and every other line as it is, and nothing stored holds the key
+	const [keyChapter] = publishOptions.inspectionVisuals?.chapters ?? []
+	expect(keyChapter?.codeLines?.lines[7]).toBe('const PAYMENT_API_KEY = "••••RcY4"')
+	expect(keyChapter?.codeLines?.lines[6]).toBe("line 149")
+	expect(keyChapter?.fixSketch).toBe('// remove "••••RcY4" and read the key from the environment')
+	expect(JSON.stringify(publishOptions)).not.toContain(paymentKey)
 })

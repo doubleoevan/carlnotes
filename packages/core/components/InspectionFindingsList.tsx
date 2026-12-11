@@ -317,7 +317,7 @@ function toIssueFilters(
 	const choices: { value: InspectionIssueType; label: string }[] =
 		kind === "upgrades"
 			? packageChangeKinds.map((value) => ({ value, label: value }))
-			: kind === "quality" || kind === "performance"
+			: kind === "quality" || kind === "performance" || kind === "security"
 				? INSPECTION_KINDS[kind].subjects.map((value) => ({ value, label: toInspectionSubjectName(value) }))
 				: []
 	if (!choices.length) {

@@ -507,8 +507,11 @@ The report shows the score, coverage and any repository recheck. A report link n
 `hooks/useCombobox.ts` handles search and selection for both apps. Choosing a repository closes the list, while
 multi-select fields keep it open. The dialog then shows the schedule, visibility, workspaces, Cancel and Start inspection.
 `lib/inspectionModelOptions.ts` lists the AI model choices and updates the estimate when the selection changes.
-Only Nightshift enables the Security preview. It excludes public visibility, selects Opus and disables Start inspection.
-`lib/newInspection.ts` holds the copy and rules. `lib/newInspectionStories.ts` supplies the stories.
+Security reads "Security (soon)" and can't be picked until its availability flag is on. A Security inspection offers
+private and invite only and runs on Claude Opus. An own key with no Claude Opus model shows a toast and turns Security
+off in the picker until the dialog closes. `lib/newInspection.ts` holds the copy and rules,
+`lib/newInspectionModules.ts` the module picker and its size against the limit, and `lib/newInspectionStories.ts` the
+stories.
 `components/InspectionWorkspacesSection` is the workspaces table, whose rows read the module `.` as "Everything else"
 through `toModuleLabel`, with the estimate or "Whole repository" under it and the running total against the size limit
 at the right, the estimate a muted "About", or "Minimum" at the minimum estimate through `toInspectionEstimateLabel`,

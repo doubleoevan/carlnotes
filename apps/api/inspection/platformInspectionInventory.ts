@@ -5,6 +5,7 @@ import {
 	type InspectionProvider,
 	type InventoryModel,
 	inspectionProviders,
+	isCustomerInspectionModelAllowed,
 	type PlatformInspectionInventory,
 	type PlatformInspectionRequest,
 	type ProviderCredential,
@@ -27,6 +28,8 @@ function platformCredential(provider: InspectionProvider): ProviderCredential | 
 	if (provider === "anthropic" && anthropicKey) {
 		return { provider, apiKey: anthropicKey }
 	}
+
+	// the OpenAI key, or no credential for a provider without a key
 	if (provider === "openai" && Bun.env.INSPECTION_OPENAI_API_KEY) {
 		return { provider, apiKey: Bun.env.INSPECTION_OPENAI_API_KEY }
 	}
@@ -58,17 +61,21 @@ async function platformInventory(
 	history: Evidence[],
 	refresh: boolean,
 ): Promise<Inventory> {
+	// the platform credential, its context, and the models found so far
 	const credential = platformCredential(provider)
 	const context = credential ? providerContext(credential) : provider
 	const aiModels: AiModel[] = []
 	let state: Inventory["state"] = "unconfigured"
 	if (credential) {
+		// the cache key for the provider, the context, and the credential's digest, which a refresh deletes
 		const digest = createHash("sha256").update(JSON.stringify(credential)).digest("hex")
 		const key = ["inspection-inventory", "platform", provider, context, digest].join(":")
 		try {
 			if (refresh) {
 				await deleteRedisKeys(key)
 			}
+
+			// the provider's discovered models, cached for a day, and this version's evaluations by model
 			const available = await cacheJson({
 				key,
 				ttlMs: 86400000,
@@ -79,14 +86,19 @@ async function platformInventory(
 					.filter((row) => row.version === evaluationVersion && row.context === context)
 					.map((row) => [row.modelId, row]),
 			)
+
+			// each discovered model with its evaluation
 			for (const aiModel of available) {
 				aiModels.push(platformOption(aiModel, context, provider, records.get(aiModel.id)))
 			}
 			state = "current"
 		} catch {
+			// a failed discovery marks the inventory stale
 			state = "stale"
 		}
 	}
+
+	// an evaluated model that discovery no longer lists stays as missing
 	const visible = new Set(aiModels.map((aiModel) => aiModel.executionId))
 	for (const row of history) {
 		if (!visible.has(row.id)) {
@@ -134,12 +146,16 @@ export async function managePlatformInventory(
 	if (request.action !== "recommend") {
 		return inventory
 	}
+
+	// the passed model that a current inventory lists for the evaluation
 	const selectedAiModel = inventory
 		.flatMap((entry) => (entry.state === "current" ? entry.models : []))
 		.find((aiModel) => aiModel.executionId === request.executionId && aiModel.status === "passed")
 	if (!selectedAiModel) {
 		return null
 	}
+
+	// lock the passed evaluation's row
 	const changed = await db.transaction(async (tx) => {
 		const [row] = await tx
 			.select()
@@ -157,10 +173,14 @@ export async function managePlatformInventory(
 			!row?.verifiedAt ||
 			!row.rates ||
 			row.modelId !== selectedAiModel.id ||
-			row.context !== selectedAiModel.context
+			row.context !== selectedAiModel.context ||
+			!isCustomerInspectionModelAllowed(inspectionKind, row.provider, row.modelId)
 		) {
+			// an unverified, unpriced, or mismatched evaluation, or a disallowed Security model, recommends nothing
 			return false
 		}
+
+		// recommend this evaluation and unmark the others with its provider, context, kind, and version
 		await tx
 			.update(inspectionExecutionModels)
 			.set({ recommended: sql`${inspectionExecutionModels.id}=${row.id}` })

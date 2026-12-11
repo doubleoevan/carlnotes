@@ -27,7 +27,7 @@ import {
 import { loadPinnedInspection, toPinnedCheckpointStore } from "./inspectionStages"
 import type { InspectionPodcastEpisodePlan } from "./planInspectionPodcastEpisode"
 import { EMPTY_ARCHITECTURE } from "./readInspectionArchitecture"
-import { scriptJournalBackground } from "./repositoryJournal"
+import { scriptJournalBackground } from "./repositoryJournalReads"
 
 // what a script call needs: the Inspection, its podcast episode, the user the call bills, and the plan
 export type InspectionScriptCallOptions = {

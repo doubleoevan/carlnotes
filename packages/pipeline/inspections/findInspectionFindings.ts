@@ -29,6 +29,7 @@ const INSPECTION_FINDERS: Record<InspectionKind, InspectionFinder> = {
 	performance: runInspectionFindingPass,
 	quality: runInspectionFindingPass,
 	upgrades: findPackageChangeFindings,
+	security: runInspectionFindingPass,
 }
 
 // what the finding work reads: the snapshot, the commit's tree, the context, the cents reserved, and the store
@@ -37,6 +38,7 @@ export type FindInspectionFindingsOptions = {
 	inspectionKind: InspectionKind
 	readerVersion?: 1 | 2
 	readMode?: "full" | "incremental"
+	// the selected files, the commit's tree, the context and the module paths
 	selectedPaths?: string[]
 	snapshotFiles: Map<string, string>
 	treeEntries: RepositoryTreeEntry[]
@@ -89,6 +91,8 @@ export async function findInspectionFindings({
 			pass = { ...pass, ending: { status: "stoppedAtBudget", riskPlaces: [] } }
 		}
 	}
+
+	// the kind's finder over the selected files, saving each step
 	if (!pass.ending) {
 		const savePass = (savedPass: InspectionFindingPassCheckpoint, stepDollars: number): Promise<void> =>
 			checkpointStore.write({ pass: savedPass, architecture: null, rechecks: null }, stepDollars)
@@ -137,7 +141,10 @@ export async function findInspectionFindings({
 	}
 }
 
-function selectedSnapshot(
+/**
+ * Returns the snapshot files that a finder reads: every file, or the selected paths with Quality's rulebook files.
+ */
+export function selectedSnapshot(
 	files: Map<string, string>,
 	paths: string[] | undefined,
 	inspectionKind: InspectionKind,

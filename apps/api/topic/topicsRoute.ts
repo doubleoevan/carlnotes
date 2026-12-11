@@ -22,7 +22,11 @@ import { removeTopicSource } from "../tool/topicSourceTools"
 import { loadViewableTopic } from "./accessibleFindings"
 import { deleteTopic } from "./deleteTopic"
 import { loadTopicGateResponse } from "./helpers"
-import { INSPECTION_TOPIC_EDIT_REFUSAL, REPOSITORY_UNAVAILABLE_VISIBILITY_REFUSAL } from "./inspectionTopicEdits"
+import {
+	INSPECTION_TOPIC_EDIT_REFUSAL,
+	INSPECTION_VISIBILITY_REFUSALS,
+	isInspectionVisibilityRejection,
+} from "./inspectionTopicEdits"
 import { loadRelatedTopics } from "./relatedTopics"
 import { toYoutubeSourceRejectionMessage } from "./saveHelpers"
 import { createTopic, updateTopic } from "./saveTopic"
@@ -262,9 +266,10 @@ export const topicsRoute = new Hono<AppEnv>()
 		if (updateTopicResult.status === "inspectionTopic") {
 			return context.json({ error: INSPECTION_TOPIC_EDIT_REFUSAL }, 409)
 		}
-		// a visibility change while the repository is paused as unavailable is a conflict
-		if (updateTopicResult.status === "repositoryUnavailable") {
-			return context.json({ error: REPOSITORY_UNAVAILABLE_VISIBILITY_REFUSAL }, 409)
+		// a visibility change while the repository is paused as unavailable, or one that would make a Security Topic
+		// public, is a conflict
+		if (isInspectionVisibilityRejection(updateTopicResult)) {
+			return context.json({ error: INSPECTION_VISIBILITY_REFUSALS[updateTopicResult.status] }, 409)
 		}
 		// a YouTube value that names no YouTube channel or playlist, or one YouTube did not respond to, is rejected in
 		// words the editor shows

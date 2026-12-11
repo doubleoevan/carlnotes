@@ -2,7 +2,11 @@ import { sendInspectionReadPreview, sendInspectionStart, sendInspectionStop } fr
 import { INSPECTION_KIND_NAMES, type InspectionReadPreview } from "@carlnotes/contracts/inspections"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { type ComponentProps, type ComponentType, type ReactNode, useState } from "react"
-import { REPOSITORY_ACTIONS_COPY, toInspectionStartRefusalLine } from "../lib/inspectionRepositoryActions"
+import {
+	REPOSITORY_ACTIONS_COPY,
+	toInspectionEstimateFailedLine,
+	toInspectionStartRefusalLine,
+} from "../lib/inspectionRepositoryActions"
 import { inspectionReadReason, toRepositoryLineParts } from "../lib/inspectionTopicPage"
 import { toCentsLabel } from "../lib/labels"
 import type { InspectionRepositoryLineElements } from "./InspectionRepositoryLine"
@@ -183,7 +187,7 @@ function InspectionReadDialog({
 			isEstimating={!estimates && !activeDialog.failed}
 			description={
 				activeDialog.failed ? (
-					"Couldn’t estimate this inspection. Check repository access and try again."
+					toInspectionEstimateFailedLine(repository.pauseReason)
 				) : estimates ? (
 					<InspectionCommitLine estimate={estimates} repository={repository} elements={Repository} />
 				) : (
@@ -254,6 +258,6 @@ function toInspectionReadChoices(estimates?: InspectionEstimates): {
 	const full = estimates?.fullInspection ?? (estimates?.mode === "full" && !unchanged ? estimates : undefined)
 	const reason = unchanged
 		? "No new commits since the last inspection."
-		: (inspectionReadReason(estimates?.reasons) ?? "A full inspection is required.")
+		: (inspectionReadReason(estimates?.reasons) ?? "First full inspection is required.")
 	return { incremental, full, reason }
 }

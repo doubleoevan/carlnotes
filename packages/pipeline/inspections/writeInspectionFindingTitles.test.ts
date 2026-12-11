@@ -2,6 +2,7 @@
 // untitled finding of the Topic, a Topic with no untitled finding making no call, a refused call saving nothing, the
 // call on the finding titles alias, and the prompt's fence
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
+import type { InspectionKind } from "@carlnotes/contracts/enums"
 import {
 	restoreConnectionPool,
 	type SentQuery,
@@ -54,9 +55,11 @@ type FindingTitlesRun = {
 async function runFindingTitlesStep({
 	untitledFindings = UNTITLED_FINDINGS,
 	modelText,
+	inspectionKind = "performance",
 }: {
 	untitledFindings?: UntitledInspectionFinding[]
 	modelText: string
+	inspectionKind?: InspectionKind
 }): Promise<FindingTitlesRun> {
 	// the untitled findings' read, and each title's save, which returns its finding while it has no title
 	const untitledRows = untitledFindings.map(({ id, findingType, filePath, mechanism }) => [
@@ -65,10 +68,14 @@ async function runFindingTitlesStep({
 		toStoredText(filePath),
 		toStoredText(mechanism),
 	])
+
+	// the pool returns those rows to the read
 	const sentQueries = stubConnectionPool(({ text, values }) => {
 		if (text.startsWith('select "id", "finding_type"')) {
 			return untitledRows
 		}
+
+		// a save returns the ids it was given
 		return text.startsWith('update "inspection_findings"')
 			? values
 					.filter((value) => typeof value === "string" && value.startsWith("finding-"))
@@ -86,8 +93,8 @@ async function runFindingTitlesStep({
 	})
 
 	// the step
-	const result = await writeInspectionFindingTitles({ topicId: "topic-1", inspectionKind: "performance" })
-	return { result, sentQueries, modelRequests, clearSpy }
+	const writeTitlesResult = await writeInspectionFindingTitles({ topicId: "topic-1", inspectionKind })
+	return { result: writeTitlesResult, sentQueries, modelRequests, clearSpy }
 }
 
 // a call's two titles of a finding, the shorter one failing its checks unless the test gives one
@@ -204,7 +211,23 @@ test("the prompt fences each finding's id, type, and mechanism, and names the li
 		].join("\n"),
 	])
 
-	// the kind and the limits are written outside it
+	// the kind and the limits are written outside it, with no Security conduct rule
 	expect(prompt).toContain("a Performance Health Code Inspection")
 	expect(prompt).toContain("at most 8 words and 80 characters")
+	expect(prompt).not.toContain("Never write a secret value")
+})
+
+test("a Security title keeps no secret value the model repeats", async () => {
+	// a key joined at run time, which the model repeats in a title
+	const paymentKey = ["sk", "live", "Q7xMarker9Zk2Lw5Pv8"].join("_")
+	const modelText = JSON.stringify({ titles: [toTitlePair("finding-1", `Billing sends ${paymentKey} on charges`)] })
+	const { sentQueries, modelRequests } = await runFindingTitlesStep({ modelText, inspectionKind: "security" })
+
+	// the shared prompt with the Security conduct rule, and a saved title with the key redacted
+	expect(JSON.stringify(modelRequests[0])).toContain("a Security Health Code Inspection")
+	expect(JSON.stringify(modelRequests[0])).toContain("Never write a secret value, an exploit")
+	const titleSaves = sentQueries.filter(({ text }) => text.startsWith('update "inspection_findings"'))
+	const savedValues = titleSaves.flatMap(({ values }) => values.map(toPlainSentValue))
+	expect(savedValues).toContain("Billing sends ••••5Pv8 on charges")
+	expect(JSON.stringify(savedValues)).not.toContain(paymentKey)
 })

@@ -44,14 +44,19 @@ export const INSPECTION_REPORT_CARD_STORY_READS = {
 	visitor: { reportCard: STORY_REPORT_CARD, canFixAll: false },
 } as const
 
-// Use the actual Code Quality subjects under the same score and totals.
-export const CODE_QUALITY_STORY_REPORT_CARD: InspectionReportCard = {
-	...STORY_REPORT_CARD,
-	subjects: INSPECTION_KINDS.quality.subjects.map((subject, index) => ({
-		...(STORY_REPORT_CARD.subjects[index] ?? toStorySubject(subject, 100, [0, 0, 0, 0])),
-		subject,
-	})),
+// a kind's own subjects under the Performance story's score, totals and subject scores
+function toKindStoryReportCard(inspectionKind: "quality" | "security"): InspectionReportCard {
+	return {
+		...STORY_REPORT_CARD,
+		subjects: INSPECTION_KINDS[inspectionKind].subjects.map((inspectionSubject, index) => ({
+			...(STORY_REPORT_CARD.subjects[index] ?? toStorySubject(inspectionSubject, 100, [0, 0, 0, 0])),
+			subject: inspectionSubject,
+		})),
+	}
 }
+
+// Use the actual Code Quality subjects under the same score and totals.
+export const CODE_QUALITY_STORY_REPORT_CARD = toKindStoryReportCard("quality")
 
 /** The Stack health score stays in Report. Package changes appear in Issues. */
 const TECH_STACK_STORY_REPORT_CARD: InspectionReportCard = {
@@ -70,6 +75,7 @@ const STORY_REPORT_CARDS = {
 	performance: STORY_REPORT_CARD,
 	quality: CODE_QUALITY_STORY_REPORT_CARD,
 	upgrades: TECH_STACK_STORY_REPORT_CARD,
+	security: toKindStoryReportCard("security"),
 }
 
 /** Pair the inspection story with its report and export scope. */
@@ -88,12 +94,14 @@ export function toInspectionStoryReport(inspectionKind: keyof typeof STORY_REPOR
 }
 
 /**
- * Pairs each public story Topic with its overall score.
+ * Pairs each story Topic with its overall score. A Security Topic is invite only, because it is never public, and every
+ * other kind's is public.
  */
 export function toInspectionReadmeBadgeStory(inspectionKind: keyof typeof STORY_REPORT_CARDS): {
-	topic: ReturnType<typeof toInspectionStoryReport>["topic"] & { visibility: "public" }
+	topic: ReturnType<typeof toInspectionStoryReport>["topic"] & { visibility: "public" | "invite" }
 	score: number
 } {
 	const { topic, reportCard } = toInspectionStoryReport(inspectionKind)
-	return { topic: { ...topic, visibility: "public" }, score: reportCard.score }
+	const visibility = inspectionKind === "security" ? "invite" : "public"
+	return { topic: { ...topic, visibility }, score: reportCard.score }
 }

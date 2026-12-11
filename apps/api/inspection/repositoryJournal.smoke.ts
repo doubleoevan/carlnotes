@@ -24,15 +24,14 @@ import { buildInspectionMap } from "@carlnotes/pipeline/inspections/inspectionRe
 import { loadPinnedInspection, succeedInspection } from "@carlnotes/pipeline/inspections/inspectionStages"
 import { planInspectionPodcastEpisode } from "@carlnotes/pipeline/inspections/planInspectionPodcastEpisode"
 import { EMPTY_ARCHITECTURE } from "@carlnotes/pipeline/inspections/readInspectionArchitecture"
+import { publishRepositoryTakeaways, rateRepositoryTakeaway } from "@carlnotes/pipeline/inspections/repositoryJournal"
 import {
 	performanceSites,
-	publishRepositoryTakeaways,
-	rateRepositoryTakeaway,
 	readRepositoryJournal,
 	repositoryBackground,
 	repositoryReadContext,
 	scriptJournalBackground,
-} from "@carlnotes/pipeline/inspections/repositoryJournal"
+} from "@carlnotes/pipeline/inspections/repositoryJournalReads"
 import { eq } from "drizzle-orm"
 import { toAcceptedTermsFields } from "../testSession"
 import { readFixPrompt, readFixPromptExport } from "./fixPromptRead"

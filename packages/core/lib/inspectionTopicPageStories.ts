@@ -175,23 +175,56 @@ const QUALITY_SORT_FINDINGS = [
 	},
 ] satisfies InspectionFinding[]
 
+// a Security list of one injection issue and one access control issue
+const SECURITY_FILTER_FINDINGS = [
+	// the injection issue
+	{
+		...STORY_FINDING,
+		findingType: "queryInjection",
+		title: "Order search builds its query from the search text",
+		mechanism: "A signed-in user's search text joins the order query, so it can read another account's orders.",
+		fix: "Pass the search text as a bound parameter and test a search with a quote in it.",
+	},
+	// the access control issue, of medium impact
+	{
+		...STORY_FINDING,
+		id: "finding-2",
+		findingType: "insecureDirectObjectReference",
+		title: "Any signed-in user can open another account's invoice",
+		mechanism: "The invoice route reads the invoice by its id without checking that it belongs to the account.",
+		fix: "Read the invoice by its id and the account's id, and test another account's request.",
+		impact: "medium",
+	},
+] satisfies InspectionFinding[]
+
+// each kind's story list
+const FILTER_STORY_FINDINGS = {
+	performance: INSPECTION_STORY_FINDINGS,
+	quality: QUALITY_SORT_FINDINGS,
+	security: SECURITY_FILTER_FINDINGS,
+}
+
 /** Exercise both issue filters and the shared issue sort without making an API request. */
-export function useInspectionIssueFiltersStory(kind: "performance" | "quality"): InspectionFindingsState {
+export function useInspectionIssueFiltersStory(
+	filterStoryKind: keyof typeof FILTER_STORY_FINDINGS,
+): InspectionFindingsState {
 	// Apply the status and issue type together before sorting.
 	const [filters, setFilters] = useState(DEFAULT_FINDING_STATUS_FILTERS)
 	const statuses = toFilterStatuses(filters)
-	const issues = kind === "quality" ? QUALITY_SORT_FINDINGS : INSPECTION_STORY_FINDINGS
+	const filterStoryFindings: InspectionFinding[] = FILTER_STORY_FINDINGS[filterStoryKind]
+
+	// the sort, the picked issue types, and the subject a report row opens, then the issues they keep
 	const [sort, setSort] = useState<"rank" | "recent">("rank")
 	const [issueTypes, setIssueTypes] = useState<InspectionIssueType[]>([])
 	const [subject, setSubject] = useState<InspectionSubject>()
-	const findings = issues.filter(
+	const findings = filterStoryFindings.filter(
 		({ findingType, status }) =>
 			(!statuses || statuses.includes(status)) &&
 			(!issueTypes.length || (findingType !== "unknown" && issueTypes.includes(FINDING_TYPE_SUBJECTS[findingType]))),
 	)
 	return toStoryFindingsState({
 		filterCounts: toInspectionFilterCounts(
-			issues.map((f) => ({
+			filterStoryFindings.map((f) => ({
 				status: f.status,
 				types: f.findingType === "unknown" ? [] : [FINDING_TYPE_SUBJECTS[f.findingType]],
 				count: 1,

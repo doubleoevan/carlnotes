@@ -31,13 +31,17 @@ import {
 	readSymbolLines,
 	type SymbolLines,
 } from "./inspectionFindingFingerprint"
-import { currentGuidanceEvidence } from "./inspectionGuidance"
+import { currentGuidanceEvidence, readSnapshotMapFiles } from "./inspectionGuidance"
 import type { RepositoryTreeEntry } from "./repositoryReader"
 import { sendSchemaLockedInspectionCall } from "./schemaLockedInspectionCall"
-import { cappedSeverity, type VerifiedInspectionFinding } from "./verifyInspectionFinding"
+import { limitedSeverity, type VerifiedInspectionFinding } from "./verifyInspectionFinding"
 
 // the stored statuses a recheck can change. a fixed or dismissed finding that is not reported stays as it is
 const RECHECKED_STATUSES = new Set<InspectionFindingStatus>(["fixedUnverified", "open", "reopened"])
+
+// the most changed neighbor files a Security recheck reads, and the most lines of each
+const MAX_RECHECK_NEIGHBOR_FILES = 4
+const MAX_RECHECK_NEIGHBOR_LINES = 200
 
 // a recheck's output
 const recheckOutput = z.strictObject({
@@ -73,6 +77,7 @@ export type RecheckInspectionFindingsOptions = {
 	reservedCents: number
 	inspectionKind: InspectionKind
 	litellmApiKey?: string
+	// the commit's files, its tree, the stored findings, and the checkpoint
 	snapshotFiles: Map<string, string>
 	treeEntries: RepositoryTreeEntry[]
 	storedFindings: RecheckableInspectionFinding[]
@@ -103,18 +108,22 @@ export async function recheckInspectionFindings({
 
 	// the stored findings to recheck, fixed unverified ones first, with no result stored by an earlier attempt
 	const reports = checkpoint.pass.findings
-	const findings = toRecheckedFindings({ storedFindings, reports, results: rechecks.results })
+	const recheckedFindings = toRecheckedFindings({ storedFindings, reports, results: rechecks.results, unchangedFiles })
 	const treePaths = new Set(treeEntries.map((treeEntry) => treeEntry.path))
 	let hasUnsavedResult = false
-	for (const finding of findings) {
+
+	for (const finding of recheckedFindings) {
+		// a result from local evidence needs no call, and a possibly moved finding keeps its status
 		signal?.throwIfAborted()
 		const fileText = snapshotFiles.get(finding.filePath)
-		const result = verifyStoredEvidence(finding, fileText, treePaths, snapshotFiles, unchangedFiles)
-		if (result === "possiblyMoved") {
+		const verifyStoredEvidenceResult = verifyStoredEvidence(finding, fileText, treePaths, snapshotFiles, unchangedFiles)
+		if (verifyStoredEvidenceResult === "possiblyMoved") {
 			continue
 		}
-		if (result) {
-			rechecks = toRechecksWithResult(rechecks, finding.id, result)
+
+		// a local result is saved with the next write
+		if (verifyStoredEvidenceResult) {
+			rechecks = toRechecksWithResult(rechecks, finding.id, verifyStoredEvidenceResult)
 			hasUnsavedResult = true
 			continue
 		}
@@ -124,7 +133,7 @@ export async function recheckInspectionFindings({
 		}
 
 		// one call over the symbol's current lines
-		const symbolLines = recheckLines(fileText, finding, snapshotFiles)
+		const symbolLines = toRecheckSymbolLines({ fileText, finding, snapshotFiles, inspectionKind, unchangedFiles })
 		const { prompt } = await buildFindingRecheckPrompt({ inspectionKind, finding, symbolLines })
 		const call = await sendSchemaLockedInspectionCall({
 			canSkipFailedInspectionRequest: true,
@@ -138,12 +147,8 @@ export async function recheckInspectionFindings({
 
 		// a refused or unreadable recheck stores no result, so the finding keeps its status
 		if (call.output) {
-			const result = {
-				...call.output,
-				severity: cappedSeverity(inspectionKind, finding.findingType, call.output.severity),
-				isCut: symbolLines.isCut,
-			}
-			rechecks = toRechecksWithResult(rechecks, finding.id, result)
+			const modelRecheckResult = toModelRecheckResult({ inspectionKind, finding, output: call.output, symbolLines })
+			rechecks = toRechecksWithResult(rechecks, finding.id, modelRecheckResult)
 		} else if (call.dollars) {
 			reportError(new Error(`a recheck returned no result: ${call.stopReason}`), "inspection")
 		} else {
@@ -160,6 +165,28 @@ export async function recheckInspectionFindings({
 		await checkpointStore.write({ ...checkpoint, rechecks }, 0)
 	}
 	return rechecks.results
+}
+
+// a model recheck's result: its severity within the kind's limit, and a Security hot path flag the recheck can clear
+// but never set
+function toModelRecheckResult({
+	inspectionKind,
+	finding: inspectionFinding,
+	output: modelRecheckOutput,
+	symbolLines,
+}: {
+	inspectionKind: InspectionKind
+	finding: RecheckableInspectionFinding
+	output: z.infer<typeof recheckOutput>
+	symbolLines: SymbolLines
+}): InspectionRecheckResult {
+	const findingLines = { filePath: inspectionFinding.filePath, linesText: symbolLines.text }
+	return {
+		...modelRecheckOutput,
+		severity: limitedSeverity(inspectionKind, inspectionFinding.findingType, modelRecheckOutput.severity, findingLines),
+		isOnHotPath: modelRecheckOutput.isOnHotPath && (inspectionKind !== "security" || inspectionFinding.isOnHotPath),
+		isCut: symbolLines.isCut,
+	}
 }
 
 /**
@@ -221,7 +248,7 @@ export async function buildFindingRecheckPrompt({
 		`isOnHotPath: ${isOnHotPath}`,
 	]
 	const [{ template, name, registryPrompt }, inspectionHotPathBlock] = await Promise.all([
-		fetchPromptTemplate("inspection-finding-recheck"),
+		fetchPromptTemplate(inspectionKind === "security" ? "inspection-security-recheck" : "inspection-finding-recheck"),
 		loadPromptFragment("inspection-hot-path"),
 	])
 	const untrustedValues = { finding: findingText.join("\n"), symbolLines: symbolLines.text || "none" }
@@ -234,6 +261,7 @@ export async function buildFindingRecheckPrompt({
 
 /** A skipped judgment, even on unchanged code, cannot advance a successful read baseline. */
 export async function hasCompleteRechecks(options: RecheckInspectionFindingsOptions): Promise<boolean> {
+	// a pass, an architecture read and guidance that all finished
 	const checkpoint = await options.checkpointStore.read()
 	if (
 		checkpoint?.pass.ending?.status !== "finished" ||
@@ -242,6 +270,8 @@ export async function hasCompleteRechecks(options: RecheckInspectionFindingsOpti
 	) {
 		return false
 	}
+
+	// every stored finding has a result, and no result read a cut symbol
 	const { storedFindings } = options
 	const reports = checkpoint.pass.findings
 	const results = checkpoint.rechecks?.results ?? {}
@@ -258,37 +288,97 @@ function toRecheckedFindings({
 	storedFindings,
 	reports,
 	results,
+	unchangedFiles,
 }: {
 	storedFindings: RecheckableInspectionFinding[]
 	reports: VerifiedInspectionFinding[]
 	results: Record<string, InspectionRecheckResult>
+	unchangedFiles?: ReadonlySet<string>
 }): RecheckableInspectionFinding[] {
 	// the fingerprints the pass reported, with each report matched to a stored row
 	const matchedReports = matchStoredInspectionFindings({ storedFindings, reports })
 	const reportedFingerprints = new Set(matchedReports.map((report) => report.fingerprint))
 
-	// the findings left to recheck, in a stable order with fixed unverified ones first
+	// the findings left to recheck, in a stable order: fixed unverified ones first, then the ones with a changed cited
+	// file, which a Security recheck's limit reaches before the ones whose cited files are all unchanged
 	const rechecked = storedFindings.filter(
 		(finding) =>
 			RECHECKED_STATUSES.has(finding.status) && !reportedFingerprints.has(finding.fingerprint) && !results[finding.id],
 	)
-	const isFixedUnverified = (finding: RecheckableInspectionFinding): number =>
-		finding.status === "fixedUnverified" ? 0 : 1
-	return rechecked.toSorted((a, b) => isFixedUnverified(a) - isFixedUnverified(b))
+
+	// the two sort keys, each 0 for a finding that goes first
+	const toFixedUnverifiedOrder = (inspectionFinding: RecheckableInspectionFinding): number =>
+		inspectionFinding.status === "fixedUnverified" ? 0 : 1
+	const toChangedCitedFileOrder = (inspectionFinding: RecheckableInspectionFinding): number => {
+		const citedPaths = [
+			inspectionFinding.filePath,
+			...(inspectionFinding.qualityEvidence?.sites ?? []).map(({ path: citedPath }) => citedPath),
+		]
+		return citedPaths.every((citedPath) => unchangedFiles?.has(citedPath)) ? 1 : 0
+	}
+	return rechecked.toSorted(
+		(firstInspectionFinding, secondInspectionFinding) =>
+			toFixedUnverifiedOrder(firstInspectionFinding) - toFixedUnverifiedOrder(secondInspectionFinding) ||
+			toChangedCitedFileOrder(firstInspectionFinding) - toChangedCitedFileOrder(secondInspectionFinding),
+	)
 }
 
-// Include related sites and rules in the same fenced text as the current symbol.
-function recheckLines(
-	fileText: string,
-	finding: RecheckableInspectionFinding,
-	snapshotFiles: Map<string, string>,
-): SymbolLines {
+// Include related sites and rules in the same fenced text as the current symbol. A Security recheck of an incremental
+// read also includes the changed files beside the finding's file, because a control added there can block its path.
+function toRecheckSymbolLines({
+	fileText,
+	finding,
+	snapshotFiles,
+	inspectionKind,
+	unchangedFiles,
+}: {
+	fileText: string
+	finding: RecheckableInspectionFinding
+	snapshotFiles: Map<string, string>
+	inspectionKind: InspectionKind
+	unchangedFiles?: ReadonlySet<string>
+}): SymbolLines {
+	// the symbol's lines, and a Quality finding's guidance evidence
 	const symbolLines = readSymbolLines({ fileText, ...finding })
 	if (finding.qualityEvidence) {
 		const { quality: qualityGuidanceEvidence } = currentGuidanceEvidence(snapshotFiles, finding)
 		symbolLines.text += `\n${JSON.stringify(qualityGuidanceEvidence)}`
 	}
+
+	// a Security finding's changed neighbor files, which only an incremental read can tell apart
+	if (inspectionKind === "security" && unchangedFiles) {
+		symbolLines.text += toChangedNeighborLines(snapshotFiles, finding.filePath, unchangedFiles)
+	}
 	return symbolLines
+}
+
+// the changed files that import a finding's file and then the ones it imports, up to four, each numbered like the
+// symbol's lines and read to its 200th line
+function toChangedNeighborLines(
+	snapshotFiles: Map<string, string>,
+	findingFilePath: string,
+	unchangedFiles: ReadonlySet<string>,
+): string {
+	// the finding file's callers first, then its references, without the unchanged ones
+	const findingMapFile = readSnapshotMapFiles(snapshotFiles).get(findingFilePath)
+	const neighborPaths = [...(findingMapFile?.callers ?? []), ...(findingMapFile?.references ?? [])]
+	const changedNeighborPaths = [...new Set(neighborPaths)]
+		.filter((neighborPath) => neighborPath !== findingFilePath && !unchangedFiles.has(neighborPath))
+		.slice(0, MAX_RECHECK_NEIGHBOR_FILES)
+
+	// each changed neighbor's first lines under its path
+	return changedNeighborPaths
+		.map((neighborPath) => {
+			const neighborFileText = snapshotFiles.get(neighborPath) ?? ""
+			const neighborLines = readSymbolLines({
+				fileText: neighborFileText,
+				symbolName: MODULE_SYMBOL_NAME,
+				startLine: 1,
+				endLine: MAX_RECHECK_NEIGHBOR_LINES,
+			})
+			return `\n\nchanged file ${neighborPath}:\n${neighborLines.text}`
+		})
+		.join("")
 }
 
 function verifyStoredEvidence(
@@ -302,11 +392,15 @@ function verifyStoredEvidence(
 	if (finding.qualityEvidence?.sites.some((site) => treePaths.has(site.path) && !snapshotFiles.has(site.path))) {
 		return "possiblyMoved"
 	}
+
+	// a gone file or symbol is absent unless a namesake elsewhere may be the same code
 	if (!treePaths.has(finding.filePath) || (fileText !== undefined && !holdsFindingSymbol(fileText, finding))) {
 		// A matching name elsewhere can be a move or an unrelated namesake. Neither proves a fix.
 		if (finding.symbolName === MODULE_SYMBOL_NAME) {
 			return "possiblyMoved"
 		}
+
+		// a namesake in another file may be the moved code
 		for (const text of snapshotFiles.values()) {
 			if (holdsFindingSymbol(text, finding)) {
 				return "possiblyMoved"
@@ -365,11 +459,10 @@ function toBudgetedInspectionRechecks(
 	// Never restore a larger recheck allowance than the current reservation supports.
 	const spentCents = Math.ceil(spentDollars * 100)
 	const limit = toArchitectureAndRecheckLimitCents({ inspectionKind, reservedCents, spentCents }) / 100
-	return {
-		...rechecks,
-		limitDollars: Math.max(
-			0,
-			Math.min(rechecks.limitDollars, Math.min(limit, sharedLimitDollars) - architectureDollars - guidanceDollars),
-		),
-	}
+	const leftDollars = Math.min(limit, sharedLimitDollars) - architectureDollars - guidanceDollars
+
+	// a Security incremental read rechecks its findings whatever file changed, so its rechecks keep half of what is left
+	// for the guidance that the pass's new reports need to publish
+	const recheckDollars = inspectionKind === "security" ? leftDollars / 2 : leftDollars
+	return { ...rechecks, limitDollars: Math.max(0, Math.min(rechecks.limitDollars, recheckDollars)) }
 }

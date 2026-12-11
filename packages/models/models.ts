@@ -5,16 +5,18 @@ import { createOpenAI } from "@ai-sdk/openai"
 import Anthropic from "@anthropic-ai/sdk"
 import { SPENT_BUDGET_LINE } from "@carlnotes/contracts/chat"
 import type { InspectionKind, InspectionModel } from "@carlnotes/contracts/enums"
+import { isInspectionModelAllowed } from "@carlnotes/contracts/inspectionProviders"
 import { EMBED_DIMENSIONS } from "@carlnotes/db/schema/scans"
 import { toPositiveInteger } from "@carlnotes/server/envSettings"
 import { type EmbeddingModel, embed, embedMany, type LanguageModel } from "ai"
 import {
+	currentInspectionKind,
 	currentInspectionModel,
 	inspectionCallPrices,
 	inspectionFetch,
 	isUsingAnthropicInspectionOptions,
 } from "./inspectionModelCalls"
-import { type ModelTokenPrices, readModelIdentity } from "./litellmProxy"
+import { type ModelTokenPrices, readLiteLLMModelPrices, readModelIdentity } from "./litellmProxy"
 import { isBudgetExhaustedBody } from "./modelCallFailure"
 import { PRIVATE_MODEL_OPTIONS } from "./privateModelOptions"
 
@@ -44,6 +46,13 @@ const INSPECTION_KIND_ALIASES: Record<InspectionKind, Record<InspectionModelRole
 		inspection: "health-inspection-quality",
 		inspectionFindingTitles: "health-inspection-finding-titles",
 	},
+	// Security calls Claude Opus alone, titles included, on aliases of its own
+	security: {
+		fullRead: "health-inspection-security-full",
+		incrementalRead: "health-inspection-security-incremental",
+		inspection: "health-inspection-security",
+		inspectionFindingTitles: "health-inspection-security-titles",
+	},
 }
 
 // Keep existing Fable aliases stable so incremental reads can reuse their baselines.
@@ -53,14 +62,34 @@ const INSPECTION_MODEL_BASE_ALIASES = {
 	openaiStandard: "health-inspection-openai-standard",
 } as const
 
+// the alias that a Security Topic's chat reply calls, which the proxy runs on Claude Opus
+export const SECURITY_CHAT_ALIAS = "health-inspection-security-chat"
+
+// every alias a Security call may name, with the standard model's full-read alias that the podcast episode script calls
+// and the Security chat alias
+export const SECURITY_INSPECTION_ALIASES: readonly string[] = [
+	...Object.values(INSPECTION_KIND_ALIASES.security),
+	`${INSPECTION_MODEL_BASE_ALIASES.anthropicStandard}-full`,
+	SECURITY_CHAT_ALIAS,
+]
+
 // Each alternative model shares one route for incremental reads and verification.
-function toInspectionModelAliases(
+export function toInspectionModelAliases(
 	inspectionKind: InspectionKind,
-	inspectionModel: InspectionModel = currentInspectionModel(),
+	inspectionModel: InspectionModel = currentInspectionModel(inspectionKind),
 ): Record<InspectionModelRole, string> {
+	// Security maps every role to its own Claude Opus aliases, and refuses any other bound model
+	if (inspectionKind === "security") {
+		assertSecurityInspectionModel(inspectionModel)
+		return INSPECTION_KIND_ALIASES.security
+	}
+
+	// the premium Anthropic model runs the inspection kind's own aliases
 	if (inspectionModel === "anthropicPremium") {
 		return INSPECTION_KIND_ALIASES[inspectionKind]
 	}
+
+	// every other model runs its own base alias for each role
 	const aiModelAlias = INSPECTION_MODEL_BASE_ALIASES[inspectionModel]
 	return {
 		fullRead: `${aiModelAlias}-full`,
@@ -70,6 +99,13 @@ function toInspectionModelAliases(
 			inspectionModel === "anthropicStandard"
 				? sharedInspectionAliases.inspectionFindingTitles
 				: `${aiModelAlias}-titles`,
+	}
+}
+
+/** Throw before any call if a Security inspection is bound to a model other than Claude Opus. */
+function assertSecurityInspectionModel(inspectionModel: InspectionModel): void {
+	if (!isInspectionModelAllowed("security", inspectionModel)) {
+		throw new Error(`Security inspections run on Claude Opus alone, not ${inspectionModel}`)
 	}
 }
 
@@ -156,6 +192,14 @@ export function cheapModel(litellmApiKey?: string): LanguageModel {
 }
 
 /**
+ * Returns the per-token prices of the Security chat alias from the proxy's config on a Security Topic, or null for any
+ * other chat, whose calls cost the chat rate. Throws an error if the proxy lists no full price for the alias.
+ */
+export async function readSecurityChatPrices(inspectionKind?: InspectionKind | null): Promise<ModelTokenPrices | null> {
+	return inspectionKind === "security" ? readLiteLLMModelPrices(SECURITY_CHAT_ALIAS) : null
+}
+
+/**
  * Returns the premium model, which re-scores promoted Resources and writes relevance explanations and podcast scripts.
  */
 export function scoreModel(litellmApiKey?: string): LanguageModel {
@@ -213,8 +257,13 @@ export function inspectionScriptModel(litellmApiKey?: string): {
 	aiModelAlias: string
 	fallbackAiModelAlias?: string
 } {
-	// Price the script against the model that served it.
+	// Price the script against the model that served it. A Security script runs on Claude Opus with no fallback
 	const inspectionModel = currentInspectionModel()
+	if (currentInspectionKind() === "security") {
+		assertSecurityInspectionModel(inspectionModel)
+	}
+
+	// the premium model writes on the script alias with its fallback, and every other model on its full-read alias
 	const aiModelAlias =
 		inspectionModel === "anthropicPremium"
 			? INSPECTION_SCRIPT_ALIAS
@@ -272,11 +321,15 @@ export const SCORE_OUTPUT_TOKENS = 8192
 // bound reasoning for short structured writing tasks
 export const LOW_REASONING_PROVIDER_OPTIONS = { openai: { reasoningEffort: "low" } }
 
+// the key a chat model call bills, and the inspection kind of the Topic a reply reads, if any
+type ChatModelOptions = { litellmApiKey?: string; inspectionKind?: InspectionKind | null }
+
 /**
- * Returns the chat model, which writes every chat reply and describes the images that a user attaches.
+ * Returns the chat model, which writes every chat reply and describes the images that a user attaches. A reply on a
+ * Security Topic runs on the Security chat alias instead.
  */
-export function chatModel(litellmApiKey?: string): LanguageModel {
-	return createModelProxyClient(litellmApiKey).chat("chat-model")
+export function chatModel({ litellmApiKey, inspectionKind }: ChatModelOptions = {}): LanguageModel {
+	return createModelProxyClient(litellmApiKey).chat(inspectionKind === "security" ? SECURITY_CHAT_ALIAS : "chat-model")
 }
 
 /**

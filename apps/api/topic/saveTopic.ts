@@ -34,6 +34,7 @@ import {
 	isInspectionTopicUpdateChange,
 	isVisibilityLockedByPause,
 	type RepositoryUnavailableRejection,
+	type SecurityVisibilityRejection,
 } from "./inspectionTopicEdits"
 import { type PromptVersionOrigin, savePromptVersion } from "./promptVersions"
 import {
@@ -76,6 +77,7 @@ export type UpdateTopicResult =
 	| { status: "missing" }
 	| InspectionTopicRejection
 	| RepositoryUnavailableRejection
+	| SecurityVisibilityRejection
 	| TopicSaveRejection
 
 // a save stopped by its invitee list: a recipient who is not accepting invites, or the sender's invite limit

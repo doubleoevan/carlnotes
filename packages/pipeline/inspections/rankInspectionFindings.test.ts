@@ -12,6 +12,7 @@ import {
 import * as visitorPageCaches from "@carlnotes/db/visitorPageCaches"
 import { toUntrustedFences } from "@carlnotes/models/prompts/untrustedFenceTestFixtures"
 import * as monitoring from "@carlnotes/server/monitoring"
+import { type ChapterOrderInspectionFinding, toChapterOrderedInspectionFindings } from "./inspectionEmailContent"
 import { stubInspectModel, toStubTextTurn } from "./inspectionModelTestStub"
 import {
 	buildInspectionFindingRanksPrompt,
@@ -96,6 +97,8 @@ async function runFindingRanksStep({
 function toRankedIds(sentQueries: SentQuery[]): unknown[] {
 	const updates = sentQueries.filter(({ text }) => text.startsWith('update "inspection_findings"'))
 	expect(updates).toHaveLength(1)
+
+	// the one update's positions, its clear of old ranks, its Topic, and the ids it ranks
 	const [update] = updates
 	expect(update?.text).toContain("array_position")
 	expect(update?.text).toContain('"severity_rank" is not null')
@@ -166,11 +169,15 @@ test("the prompt fences each finding's line and names the kind and the count out
 })
 
 test("Quality ranks beyond 400, breaks ties by reopening then fingerprint, and clears inactive rows", async () => {
+	// 510 tied open issues
 	using fixtures = new Database(":memory:")
 	fixtures.exec(`
 		create table inspection_findings(id text primary key, topic_id text, severity integer, affected_modules integer, affected_sites integer, status text, fingerprint text, severity_rank integer);
 		with recursive ids(i) as (values(1) union all select i+1 from ids where i<510)
 		insert into inspection_findings select printf('%04d',i),'target',2,1,2,'open',printf('%04d',i),null from ids;
+	`)
+	// rows that each win one tie, a fixed row with a stale rank, and another Topic's row
+	fixtures.exec(`
 		update inspection_findings set status='reopened' where id='0401';
 		update inspection_findings set affected_modules=2 where id='0402';
 		update inspection_findings set affected_sites=4 where id='0403';
@@ -197,4 +204,131 @@ test("Quality ranks beyond 400, breaks ties by reopening then fingerprint, and c
 			.values()
 			.flat(),
 	).toEqual([null, 820, 508])
+})
+
+// a Security Topic's 40 issues: medium off the hot path with one cited site, every other one under Injection, and the
+// changes each test row makes. SQLite numbers severity in the Postgres enum's order, critical first
+const SECURITY_FIXTURES = [
+	"create table inspection_findings(id text primary key, topic_id text, severity integer, is_on_hot_path integer, affected_sites integer, status text, subject text, impact text, fingerprint text, severity_rank integer)",
+	"with recursive ids(i) as (values(1) union all select i+1 from ids where i<40) insert into inspection_findings select printf('%04d',i),'target',2,0,1,'open',case when i%2 then 'injection' else 'secrets' end,'high',printf('%04d',i),null from ids",
+	"update inspection_findings set severity=0,impact='low' where id='0040'",
+	"update inspection_findings set severity=3 where id='0001'",
+	"update inspection_findings set severity=1,affected_sites=5 where id='0010'",
+	"update inspection_findings set severity=1,is_on_hot_path=1 where id='0011'",
+	"update inspection_findings set severity=1,status='reopened' where id='0012'",
+	"update inspection_findings set severity=1,affected_sites=3,fingerprint='z' where id='0013'",
+	"update inspection_findings set severity=1,affected_sites=3,fingerprint='a' where id='0014'",
+	"update inspection_findings set severity=1,is_on_hot_path=1,status='reopened' where id='0015'",
+	"update inspection_findings set status='fixed',severity_rank=3 where id='0020'",
+	"update inspection_findings set status='dismissed',severity_rank=4 where id='0021'",
+	"insert into inspection_findings values('0041','other',0,1,9,'open','secrets','high','0041',820)",
+].join(";\n")
+
+// the critical issue, then the high ones by hot path, reopening, distinct sites, and fingerprint, then the mediums
+const SECURITY_RANK_ORDER_START = ["0040", "0015", "0011", "0012", "0010", "0014", "0013", "0002", "0003"]
+
+// one Security row as the chapter order and the subject filter read it
+type SecurityRankRow = ChapterOrderInspectionFinding & { id: string; subject: string }
+
+test("Security ranks every open issue in code, ties broken in order, and makes no call", async () => {
+	// the production ranking statement over the fixtures
+	using fixtureDatabase = new Database(":memory:")
+	fixtureDatabase.exec(SECURITY_FIXTURES)
+	spyOn(visitorPageCaches, "clearVisitorPagesOfTopic").mockResolvedValue(undefined)
+	stubConnectionPool(({ text, values }) => fixtureDatabase.query(text).all({ $1: String(values[0]) }) as unknown[][])
+
+	// a model that records any call, and the ranking with no call and no cost
+	const modelRequests: unknown[] = []
+	stubInspectModel(async (modelRequest) => {
+		modelRequests.push(modelRequest)
+		return toStubTextTurn("{}")
+	})
+	expect(await rankInspectionFindings({ topicId: "target", inspectionKind: "security" })).toEqual({
+		rankedCount: 38,
+		dollars: 0,
+	})
+	expect(modelRequests).toHaveLength(0)
+
+	// the order, the low issue last, cleared ranks on fixed and dismissed issues, and another Topic's rank kept
+	const rankedIds = fixtureDatabase
+		.query(
+			"select id from inspection_findings where severity_rank is not null and topic_id='target' order by severity_rank",
+		)
+		.values()
+		.flat()
+	expect(rankedIds.slice(0, SECURITY_RANK_ORDER_START.length)).toEqual(SECURITY_RANK_ORDER_START)
+	expect(rankedIds.at(-1)).toBe("0001")
+	expect(
+		fixtureDatabase
+			.query("select severity_rank from inspection_findings where id in ('0020','0021','0041') order by id")
+			.values(),
+	).toEqual([[null], [null], [820]])
+
+	// the first 30 hold the critical issue created last and every high one
+	expect(rankedIds.slice(0, 30)).toEqual(expect.arrayContaining(SECURITY_RANK_ORDER_START.slice(0, 7)))
+})
+
+test("Security ranks a critical issue reported after 450 low ones first, and ranks every one of them", async () => {
+	// 450 low issues, then one critical issue reported last, in the Security table
+	using fixtureDatabase = new Database(":memory:")
+	fixtureDatabase.exec(
+		[
+			SECURITY_FIXTURES.split(";\n")[0],
+			"with recursive ids(i) as (values(1) union all select i+1 from ids where i<451) insert into inspection_findings select printf('%04d',i),'target',3,0,1,'open','injection','low',printf('%04d',i),null from ids",
+			"update inspection_findings set severity=0,impact='high' where id='0451'",
+		].join(";\n"),
+	)
+	spyOn(visitorPageCaches, "clearVisitorPagesOfTopic").mockResolvedValue(undefined)
+	stubConnectionPool(({ text, values }) => fixtureDatabase.query(text).all({ $1: String(values[0]) }) as unknown[][])
+
+	// every issue ranked, the critical one first, and each rank distinct so filters and pages reach every issue
+	expect(await rankInspectionFindings({ topicId: "target", inspectionKind: "security" })).toEqual({
+		rankedCount: 451,
+		dollars: 0,
+	})
+	const severityRanks = fixtureDatabase
+		.query("select id, severity_rank from inspection_findings order by severity_rank")
+		.values() as [string, number][]
+	expect(severityRanks[0]?.[0]).toBe("0451")
+	expect(new Set(severityRanks.map(([, severityRank]) => severityRank)).size).toBe(451)
+})
+
+test("Security ranks are the same on a second ranking, and a subject filter and the chapters keep their order", async () => {
+	// the production ranking statement over the fixtures
+	using fixtureDatabase = new Database(":memory:")
+	fixtureDatabase.exec(SECURITY_FIXTURES)
+	spyOn(visitorPageCaches, "clearVisitorPagesOfTopic").mockResolvedValue(undefined)
+	stubConnectionPool(({ text, values }) => fixtureDatabase.query(text).all({ $1: String(values[0]) }) as unknown[][])
+
+	// rank twice and read the ranks after each ranking
+	const readRanks = (): unknown[][] =>
+		fixtureDatabase
+			.query("select id, severity_rank from inspection_findings where topic_id='target' order by id")
+			.values()
+	await rankInspectionFindings({ topicId: "target", inspectionKind: "security" })
+	const firstRanks = readRanks()
+	await rankInspectionFindings({ topicId: "target", inspectionKind: "security" })
+	expect(readRanks()).toEqual(firstRanks)
+
+	// the Injection filter keeps the full ranking's relative order
+	const findingRows = fixtureDatabase
+		.query(
+			"select id, subject, impact, status, severity_rank as severityRank from inspection_findings where topic_id='target' order by id",
+		)
+		.all() as SecurityRankRow[]
+	const rankOrder = findingRows
+		.filter((findingRow) => findingRow.severityRank !== null)
+		.toSorted((first, second) => (first.severityRank ?? 0) - (second.severityRank ?? 0))
+	const injectionIds = fixtureDatabase
+		.query(
+			"select id from inspection_findings where topic_id='target' and subject='injection' and severity_rank is not null order by severity_rank",
+		)
+		.values()
+		.flat()
+	expect(injectionIds).toEqual(rankOrder.filter((findingRow) => findingRow.subject === "injection").map(({ id }) => id))
+
+	// chapters follow the ranks, even where the critical issue has low impact
+	const chapterIds = toChapterOrderedInspectionFindings(findingRows).map(({ id }) => id)
+	expect(chapterIds.slice(0, SECURITY_RANK_ORDER_START.length)).toEqual(SECURITY_RANK_ORDER_START)
+	expect(chapterIds).toEqual(rankOrder.map(({ id }) => id))
 })

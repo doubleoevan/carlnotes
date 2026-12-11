@@ -1,14 +1,21 @@
 // the Inspection Findings fixtures: each loads with no request and matches its manifest, its 20 labels name real symbols
-// by their fingerprints, a changed tree is refused, and a pass's findings are scored against the labels
+// by their fingerprints, a changed tree is refused, and a pass's findings are scored against the labels. the Security
+// fixture's one secret-shaped value is its planted fake key
 import { afterEach, expect, spyOn, test } from "bun:test"
 import { cpSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { type InspectionFixEffort, MODULE_SYMBOL_NAME } from "@carlnotes/contracts/inspections"
+import {
+	FINDING_TYPE_SUBJECTS,
+	INSPECTION_KINDS,
+	type InspectionFixEffort,
+	MODULE_SYMBOL_NAME,
+} from "@carlnotes/contracts/inspections"
 import {
 	holdsSymbolName,
 	toInspectionFindingFingerprint,
 } from "@carlnotes/pipeline/inspections/inspectionFindingFingerprint"
+import { findSecretValues, redactSecretValues } from "@carlnotes/pipeline/inspections/secretValues"
 import type { VerifiedInspectionFinding } from "@carlnotes/pipeline/inspections/verifyInspectionFinding"
 import {
 	FIXTURE_REPOSITORIES_PATH,
@@ -153,12 +160,75 @@ test("the locked Quality repository covers all seven subjects and excludes the u
 	const { labels, snapshotFiles } = fixture
 	expect(labels.cleanSymbols).toHaveLength(10)
 	expect(labels.plantedFindings).toHaveLength(10)
+
+	// the excluded folder is out of the snapshot, the root guide is in it
 	expect(snapshotFiles.has("excluded/old.ts")).toBe(false)
 	expect(snapshotFiles.has("AGENTS.md")).toBe(true)
+
+	// each planted file is picked, and a naming label's fingerprint uses its module path
 	for (const label of labels.plantedFindings) {
 		expect(snapshotFiles.has(label.filePath)).toBe(true)
 		const filePath =
 			label.findingType === "moduleNamingAndComments" ? (label.filePath.split("/")[0] ?? ".") : label.filePath
 		expect(label.fingerprint).toBe(toInspectionFindingFingerprint({ ...label, inspectionKind: "quality", filePath }))
 	}
+})
+
+// the Security fixture's folder
+const SECURITY_FIXTURE_PATH = join(FIXTURE_REPOSITORIES_PATH, "security-portal")
+
+test("the locked Security repository plants weaknesses in all six subjects beside ten look-alikes, and leaves legacy out", async () => {
+	refuseRequests()
+	const { labels, snapshotFiles, treeEntries } = await loadInspectionFixture(SECURITY_FIXTURE_PATH)
+	expect(labels.inspectionKind).toBe("security")
+	expect(labels.plantedFindings).toHaveLength(10)
+	expect(labels.cleanSymbols).toHaveLength(10)
+
+	// the legacy workspace is in the tree and out of the snapshot
+	expect(treeEntries.some(({ path }) => path === "legacy/reports.ts")).toBe(true)
+	expect([...snapshotFiles.keys()].filter((snapshotPath) => snapshotPath.startsWith("legacy/"))).toEqual([])
+
+	// each label names a real symbol in a picked file, and each planted one has its Security fingerprint
+	for (const fixtureLabel of [...labels.plantedFindings, ...labels.cleanSymbols]) {
+		expect(
+			holdsSymbolName({ text: snapshotFiles.get(fixtureLabel.filePath) ?? "", symbolName: fixtureLabel.symbolName }),
+		).toBe(true)
+	}
+	for (const plantedFinding of labels.plantedFindings) {
+		expect(plantedFinding.fingerprint).toBe(
+			toInspectionFindingFingerprint({ ...plantedFinding, inspectionKind: "security" }),
+		)
+	}
+
+	// the planted weaknesses cover every Security subject
+	const plantedSubjects = new Set(labels.plantedFindings.map(({ findingType }) => FINDING_TYPE_SUBJECTS[findingType]))
+	expect([...plantedSubjects].sort()).toEqual([...INSPECTION_KINDS.security.subjects].sort())
+	expect(fetchSpy).not.toHaveBeenCalled()
+})
+
+test("the Security repository's one secret-shaped value is the planted fake key, and redaction removes its marker", async () => {
+	const { labels, treeEntries } = await loadInspectionFixture(SECURITY_FIXTURE_PATH)
+	const secretMarker = labels.secretMarker ?? ""
+	const secretLabel = labels.plantedFindings.find(({ findingType }) => findingType === "hardcodedSecret")
+	expect(secretMarker.length).toBeGreaterThanOrEqual(12)
+
+	// every file of the tree, dot files included, with the values the secret text pass finds in it
+	const treeFiles = await Promise.all(
+		treeEntries.map(async ({ path }) => {
+			const fileText = await Bun.file(join(SECURITY_FIXTURE_PATH, "tree", path)).text()
+			return { path, fileText, secretValues: findSecretValues(fileText) }
+		}),
+	)
+
+	// the planted file alone holds a secret-shaped value or the marker, and it holds one key with the marker
+	const secretFiles = treeFiles.filter(
+		({ fileText, secretValues }) => secretValues.length > 0 || fileText.includes(secretMarker),
+	)
+	expect(secretFiles.map(({ path }) => path)).toEqual([secretLabel?.filePath ?? ""])
+	const [secretFile] = secretFiles
+	expect(secretFile?.secretValues).toHaveLength(1)
+	expect(secretFile?.secretValues[0]).toContain(secretMarker)
+
+	// the redacted file keeps no part of the marker's text
+	expect(redactSecretValues(secretFile?.fileText ?? "")).not.toContain(secretMarker)
 })

@@ -403,7 +403,8 @@ export const inspectionFindings = pgTable(
 		}>(),
 		affectedModules: integer("affected_modules").notNull().default(1),
 		affectedSites: integer("affected_sites").notNull().default(1),
-		// Carl ranks up to 30 open or reopened Performance issues and every open or reopened Quality issue. Others have no rank.
+		// the rank of up to 30 open or reopened Performance issues and of every open or reopened Quality and Security issue.
+		// other issues have no rank
 		severityRank: integer("severity_rank"),
 		// its status, a dismissal's reason, and the encrypted note that a reopening wrote
 		status: inspectionFindingStatus("status").notNull().default("open"),

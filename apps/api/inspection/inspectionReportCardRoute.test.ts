@@ -6,9 +6,11 @@ import {
 	inspectionReportCardResponse,
 	type StoredInspectionReportCard,
 } from "@carlnotes/contracts/inspectionReportCards"
+import { INSPECTION_KINDS } from "@carlnotes/contracts/inspections"
 import * as dbAuthorization from "@carlnotes/db/authorization"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import type { topics } from "@carlnotes/db/schema/topics"
+import { canSeeTopic } from "@carlnotes/db/topicPermissions"
 import { toSignedInApp } from "../testSession"
 import * as accessibleFindings from "../topic/accessibleFindings"
 import * as inspectionPackageChanges from "./inspectionPackageChanges"
@@ -130,4 +132,38 @@ test("the Tech Stack report carries specific incomplete checks and respects Topi
 	expect(status).toBe(200)
 	expect(inspectionReportCardResponse.parse(body).packageCoverageGaps).toEqual(packageCoverageGaps)
 	expect(lookup).toHaveBeenCalledWith("topic-1", "inspection-88")
+})
+
+test("a Security report card stays inside its Topic, and a visitor and an outsider get the missing Topic's response", async () => {
+	// an invite-only Security Topic that member-1 owns, behind the real view rule
+	const securityTopic = {
+		...INSPECTION_TOPIC,
+		ownerId: "member-1",
+		visibility: "invite",
+		teamId: null,
+		inspectionKind: "security",
+	} as typeof topics.$inferSelect
+	spyOn(accessibleFindings, "loadViewableTopic").mockImplementation(async (userId, topicId) =>
+		topicId === securityTopic.id && (await canSeeTopic(userId, securityTopic)) ? securityTopic : null,
+	)
+
+	// a signed-out visitor and an outsider read what a missing Topic reads
+	const missingTopicRead = await readReportCard(null, "/topics/missing/inspection-report-card")
+	expect(missingTopicRead).toEqual([404, { error: "not found" }])
+	expect(await readReportCard(null)).toEqual(missingTopicRead)
+	expect(await readReportCard("outsider-1")).toEqual(missingTopicRead)
+
+	// the member reads the six Security rows with Fix all
+	const severityCounts = { critical: 0, high: 1, medium: 0, low: 0 }
+	const securitySubjects = INSPECTION_KINDS.security.subjects
+	const securityCard = {
+		...toStoredReportCard(91),
+		subjects: securitySubjects.map((inspectionSubject) => ({ subject: inspectionSubject, score: 91, severityCounts })),
+	}
+	gradedInspectionRows = [[securityCard, 12_000, "2026-12-05 12:00:00+00", "inspection-91"]]
+	const [status, body] = await readReportCard("member-1")
+	expect(status).toBe(200)
+	const { reportCard, canFixAll } = inspectionReportCardResponse.parse(body)
+	expect(canFixAll).toBe(true)
+	expect(reportCard?.subjects.map(({ subject }) => subject)).toEqual([...securitySubjects])
 })

@@ -1,4 +1,8 @@
-import { type InspectionPayer, inspectionOwnerFrequency } from "@carlnotes/contracts/plans"
+import {
+	canScheduleWeeklyInspections,
+	type InspectionPayer,
+	inspectionOwnerFrequency,
+} from "@carlnotes/contracts/plans"
 import { loadUserAccess, resolveScheduledInspectionFrequency } from "@carlnotes/db/authorization"
 import { loadInspectionBillingPin } from "@carlnotes/db/inspectionExecution"
 import { protectedModules, protectedRepository } from "@carlnotes/db/inspectionMetadata"
@@ -9,8 +13,8 @@ import {
 	type InspectionCreateRefused,
 	type InspectionCreateUnavailable,
 	type InspectionTopicRequest,
-	loadRepositoryRefusal,
 } from "./checkInspectionTopic"
+import { loadRepositoryRefusal } from "./inspectionRepositoryChecks"
 
 export type { InspectionCreateRefusalKind, InspectionCreateRefused } from "./checkInspectionTopic"
 
@@ -45,10 +49,12 @@ import { type ObjectionableRejection, type TermsOutdatedRejection, toTopicSaveRe
 // month of its scheduled Inspections, and the Team to add it to
 type InspectionCreateRequest = InspectionTopicRequest &
 	Partial<InspectionSchedule> & {
+		// the confirmed preview, and the payer, commit, and estimate the owner expects
 		confirmedPreview?: { estimateCents: number; githubRepositoryId: number; commitSha?: string }
 		expectedInspectionPayer?: InspectionPayer
 		expectedCommitSha?: string
 		expectedEstimateCents?: number
+		// the Topic's name, tags, visibility, and Team
 		name?: string
 		tags?: string[]
 		visibility?: Visibility
@@ -89,15 +95,18 @@ export async function previewInspectionTopic(
 	const topicName = toInspectionTopicName(repository, request.inspectionKind)
 	const { plan } = await loadUserAccess(request.userId)
 	const planFrequency = inspectionOwnerFrequency(plan, request.inspectionKind, !!request.githubGrantId)
+	const canScheduleWeekly = canScheduleWeeklyInspections(plan, request.inspectionKind, !!request.githubGrantId)
 	return {
 		status: "previewed",
 		githubRepositoryId: repository.githubRepositoryId,
 		inspectionPreview: {
 			...(checked.inspectionPayer === "customer" ? { isUsingCustomerModel: true } : {}),
+			...(checked.customerModelId ? { customerModelId: checked.customerModelId } : {}),
 			...(repository.visibility !== "public" ? { isPrivateRepository: true } : {}),
 			commitSha: checked.commitSha,
-			frequency: "monthly",
-			...(planFrequency === "weekly" ? { canScheduleWeekly: true } : {}),
+			// a new Topic starts monthly if its owner may choose weekly, and otherwise at its plan's frequency
+			frequency: canScheduleWeekly ? "monthly" : planFrequency,
+			...(canScheduleWeekly ? { canScheduleWeekly: true } : {}),
 			githubOwner,
 			githubName,
 			topicName,
@@ -112,10 +121,13 @@ export async function previewInspectionTopic(
 function matchesInspectionEstimate(request: InspectionCreateRequest, checked: CheckedInspectionTopic): boolean {
 	const { confirmedPreview, expectedCommitSha, expectedEstimateCents, expectedInspectionPayer } = request
 	const { commitSha, estimateCents, repository } = checked
+
+	// each expected payer, commit, and estimate the request names must match
 	return (
 		(expectedInspectionPayer === undefined || expectedInspectionPayer === checked.inspectionPayer) &&
 		(expectedCommitSha === undefined || expectedCommitSha === commitSha) &&
 		(expectedEstimateCents === undefined || expectedEstimateCents === estimateCents) &&
+		// and so must a confirmed preview's commit, estimate, and repository
 		(confirmedPreview?.commitSha === undefined || confirmedPreview.commitSha === commitSha) &&
 		(!confirmedPreview ||
 			(confirmedPreview.estimateCents === estimateCents &&
@@ -356,7 +368,11 @@ function inspectionTopicFields(
 ): { name: string; prompt: string; visibility: Visibility } {
 	const { inspectionKind } = request
 	const isPrivate = checked.repository.visibility !== "public"
-	const visibility = toInspectionVisibility(request.visibility, isPrivate)
+	const inspectionTopicVisibility = toInspectionVisibility({
+		visibility: request.visibility,
+		isPrivateRepository: isPrivate,
+		inspectionKind,
+	})
 	const { repository } = checked
 	// Keep the generated private name out of plaintext metadata and image prompts.
 	const defaultName = toInspectionTopicName(repository, inspectionKind)
@@ -364,8 +380,10 @@ function inspectionTopicFields(
 		isPrivate && (!request.name || request.name === defaultName)
 			? `${INSPECTION_KIND_NAMES[inspectionKind]} inspection`
 			: (request.name ?? defaultName)
+
+	// a private repository's prompt names no repository
 	const prompt = isPrivate
 		? `Inspect the selected private repository for ${inspectionKind} issues.`
 		: toInspectionTopicPrompt(repository, inspectionKind)
-	return { name, prompt, visibility }
+	return { name, prompt, visibility: inspectionTopicVisibility }
 }

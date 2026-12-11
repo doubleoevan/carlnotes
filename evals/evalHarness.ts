@@ -51,9 +51,10 @@ type SavedEvalResult = {
 	minimumFiledRelevance?: number
 	formulaReports?: unknown[]
 	minimumRelevanceLines?: string[]
-	// what an inspection eval reports beside its pass count
+	// what an inspection eval reports beside its pass count, with each inspection kind's own result
 	costDollars?: number
 	isBarMet?: boolean
+	suites?: unknown[]
 	fixtureReports?: unknown[]
 }
 

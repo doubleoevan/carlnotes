@@ -18,7 +18,7 @@ Each title:
 - Names what the code does to the reader's data or users, not the category of problem. "N+1 query" alone fits any finding of that type, so it is not a title.
 - Has no file path, no code, and no quotation marks. It names a function or class only if the problem cannot be said without it.
 - Is one line with no period at the end.
-
+{{securityConductBlock}}
 Return for each finding below, with the finding's id exactly as given:
 - title: the title that best says what goes wrong.
 - shorterTitle: another title of at most {{shorterTitleMaxWords}} words, used if the first is too long, such as "Export loads every event".

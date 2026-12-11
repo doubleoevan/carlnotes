@@ -89,7 +89,7 @@ test("a response with an inspection value the app does not know parses it as a l
 		format: fixPromptFormatDisplay,
 	})
 	const parsed = toTolerantResponseSchema(response).parse({
-		inspectionKind: "security",
+		inspectionKind: "accessibility",
 		stage: "planning",
 		pauseReason: "suspended",
 		format: "pullRequest",
@@ -106,7 +106,7 @@ test("a Topic read holds an inspection Topic's fields, which a later value or an
 		canUpdateInspectionFindings: true,
 	})
 	const parsed = toTolerantResponseSchema(inspectionTopicFields).parse({
-		inspectionKind: "security",
+		inspectionKind: "accessibility",
 		inspectionRepository: {
 			githubOwner: "acme",
 			githubName: "shop",
@@ -132,6 +132,8 @@ test("preview ignores retired fields and the create request can read both values
 	const request = { repositoryUrl: "https://github.com/example/project", inspectionKind: "quality" as const }
 	const olderRequest = { ...request, legacyOption: true }
 	expect(inspectionPreviewPayload.parse(olderRequest)).toEqual(request)
+
+	// the create refuses the retired field, and reads both allowance values sent by 0.1.0
 	expect(inspectionCreatePayload.safeParse(olderRequest).success).toBe(false)
 	expect(inspectionCreatePayload.safeParse(request).success).toBe(true)
 	expect(inspectionCreatePayload.safeParse({ ...request, usesFreePublicInspectionAllowance: false }).success).toBe(true)

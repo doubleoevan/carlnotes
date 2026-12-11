@@ -242,15 +242,43 @@ describe("the plan's reads", () => {
 	})
 })
 
-test("a quiet Tech Stack inspection has one short chapter even on a full read", () => {
+test.each(["upgrades", "security"] as const)(
+	"a quiet %s inspection has one short chapter even on a full read",
+	(inspectionKind) => {
+		const podcastEpisodePlan = toInspectionPodcastEpisodePlan({
+			inspectionKind,
+			readMode: "full",
+			inspectionFindings: [toNewInspectionFinding("previous-adoption", "high")],
+			counts: { newCount: 0, reopenedCount: 0, stillOpenCount: 1, fixedCount: 0 },
+			dismissedMentionFindingIds: [],
+			leftOutModulePaths: [],
+			riskPlaces: [],
+		})
+		expect(podcastEpisodePlan.chapters).toEqual([{ chapterKind: "architecture", minutes: 1 }])
+	},
+)
+
+test("an incremental Security inspection with fixed and open issues narrates the open ones in rank order after its counts", () => {
+	// one issue fixed since the last success, one new, and one still open, ranked second
+	const findingCounts = { newCount: 1, fixedCount: 1, stillOpenCount: 1, reopenedCount: 0 }
 	const plan = toInspectionPodcastEpisodePlan({
-		inspectionKind: "upgrades",
-		readMode: "full",
-		inspectionFindings: [toNewInspectionFinding("previous-adoption", "high")],
-		counts: { newCount: 0, reopenedCount: 0, stillOpenCount: 1, fixedCount: 0 },
+		inspectionKind: "security",
+		readMode: "incremental",
+		inspectionFindings: [
+			{ ...toNewInspectionFinding("still-open", "high"), severityRank: 2 },
+			{ ...toNewInspectionFinding("new", "medium"), severityRank: 1 },
+			{ ...toNewInspectionFinding("fixed", "high"), status: "fixed" },
+		],
+		counts: findingCounts,
 		dismissedMentionFindingIds: [],
 		leftOutModulePaths: [],
 		riskPlaces: [],
 	})
-	expect(plan.chapters).toEqual([{ chapterKind: "architecture", minutes: 1 }])
+
+	// the counts open the podcast episode, and each open issue gets its chapter in rank order
+	expect(plan.counts).toEqual(findingCounts)
+	expect(plan.chapters).toEqual([
+		{ chapterKind: "finding", minutes: 3, inspectionFindingId: "new" },
+		{ chapterKind: "finding", minutes: 5, inspectionFindingId: "still-open" },
+	])
 })

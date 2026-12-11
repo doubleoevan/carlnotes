@@ -2,12 +2,8 @@
 
 import type { ChatAttachment, ChatHistoryTurn } from "@carlnotes/contracts/payloads"
 import { MAX_ATTACHMENT_CONTEXT_CHARS } from "@carlnotes/contracts/topics"
-import {
-	CHAT_COST_PER_MILLION_TOKENS,
-	EXA_COST_PER_SEARCH,
-	toEstimatedTokens,
-	tokenCost,
-} from "@carlnotes/models/budget"
+import { EXA_COST_PER_SEARCH, maxChatCallDollars, toEstimatedTokens } from "@carlnotes/models/budget"
+import type { ModelTokenPrices } from "@carlnotes/models/litellmProxy"
 import { toModelMessages } from "./chatMessages"
 import { MAX_RESOURCE_CHARS, MAX_RETRIEVED_FINDINGS } from "./chatRetrievalLimits"
 import { MAX_TURN_OUTPUT_TOKENS, MAX_TURN_STEPS } from "./index"
@@ -24,9 +20,13 @@ const MAX_CHAT_SYSTEM_PROMPT_CHARS =
 // the characters an attached image is priced at, about the tokens a model reads one picture as
 const IMAGE_ATTACHMENT_CHARS = 8000
 
-// the user's words that a chat turn sends beside its system prompt, in characters, and whether the turn is a question
-// asked from the podcast player
-export type MaxChatTurnDollarsOptions = { messageChars: number; isPodcastReply?: boolean }
+// the user's words that a chat turn sends beside its system prompt, in characters, whether the turn is a question
+// asked from the podcast player, and the Security chat alias's prices on a Security Topic
+export type MaxChatTurnDollarsOptions = {
+	messageChars: number
+	isPodcastReply?: boolean
+	securityChatPrices?: ModelTokenPrices | null
+}
 
 // a private chat turn's question, the history it sends, and its attachments
 export type ToChatTurnMessageCharsOptions = {
@@ -36,19 +36,24 @@ export type ToChatTurnMessageCharsOptions = {
 }
 
 /**
- * Returns the largest cost of one chat turn at the chat rates. A turn may take every step, and each step reads the
- * largest system prompt with the user's words and writes its full output. A turn with tools may also run a web search
- * a step and the agreement check before its reply. A question from the podcast player is one call with no tools.
+ * Returns the largest cost of one chat turn at the chat rates, or on a Security Topic at the Security chat alias's
+ * prices. A turn may take every step, and each step reads the largest system prompt with the user's words and writes
+ * its full output. A turn with tools may also run a web search a step and the agreement check before its reply. A
+ * question from the podcast player is one call with no tools.
  */
-export function maxChatTurnDollars({ messageChars, isPodcastReply = false }: MaxChatTurnDollarsOptions): number {
+export function maxChatTurnDollars({
+	messageChars,
+	isPodcastReply = false,
+	securityChatPrices = null,
+}: MaxChatTurnDollarsOptions): number {
 	// a podcast reply is one short call, and any other turn takes every step and the agreement check
 	const callCount = isPodcastReply ? 1 : MAX_TURN_STEPS + 1
 	const outputTokens = isPodcastReply ? MAX_PODCAST_REPLY_OUTPUT_TOKENS : MAX_TURN_OUTPUT_TOKENS
-	const callTokens = toEstimatedTokens(MAX_CHAT_SYSTEM_PROMPT_CHARS + messageChars) + outputTokens
+	const inputTokens = toEstimatedTokens(MAX_CHAT_SYSTEM_PROMPT_CHARS + messageChars)
 
-	// the calls' tokens at the chat rate, plus a web search a step on a turn with tools
+	// the calls' tokens at their prices, plus a web search a step on a turn with tools
 	const searchDollars = isPodcastReply ? 0 : MAX_TURN_STEPS * EXA_COST_PER_SEARCH
-	return tokenCost(callCount * callTokens, CHAT_COST_PER_MILLION_TOKENS) + searchDollars
+	return callCount * maxChatCallDollars({ inputTokens, outputTokens, securityChatPrices }) + searchDollars
 }
 
 /**

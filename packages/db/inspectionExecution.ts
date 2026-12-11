@@ -1,11 +1,13 @@
-import { DEFAULT_INSPECTION_MODEL, type InspectionKind, type InspectionModel } from "@carlnotes/contracts/enums"
+import type { InspectionKind, InspectionModel } from "@carlnotes/contracts/enums"
 import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionModelCalls"
 import {
 	type ExecutionEvidence,
 	evaluationVersion,
 	type InspectionProviderPause,
+	isCustomerInspectionModelAllowed,
 	type ProviderCredential,
 	supportsInspectionExecution,
+	toDefaultInspectionModel,
 } from "@carlnotes/contracts/inspectionProviders"
 import { providerContext } from "@carlnotes/server/inspectionInventory"
 import { and, eq, sql } from "drizzle-orm"
@@ -20,10 +22,12 @@ import {
 	inspectionExecutionModels as models,
 } from "./schema/inspections"
 
+// the grant a customer-paid inspection runs on, with the owner's credential at its version
 type CustomerGrant = {
 	ownerId: string
 	version: number
 	credential: ProviderCredential
+	// the granted model, its efforts and rates, and the monthly limit
 	modelId: string
 	efforts: ExecutionEvidence["efforts"]
 	rates: InspectionModelAttempt["rates"]
@@ -44,55 +48,96 @@ export async function customerInspectionGrant(
 	handle: DbHandle = db,
 	inspectionKind: InspectionKind = "performance",
 ): Promise<CustomerGrant | null> {
+	// the owner's connection, which needs a credential and a selected model
 	const [connection] = await handle.select().from(connections).where(eq(connections.ownerId, ownerId))
 	if (
 		!connection?.credential ||
 		!connection.selectedModel ||
+		// a stale connection, or one checked more than a day ago
 		connection.stale ||
 		!connection.checkedAt ||
 		Date.now() - connection.checkedAt.getTime() >= 86400000
 	) {
 		return null
 	}
-	const { credential, selectedModel: modelId, monthlyLimitCents, credentialVersion: version } = connection
-	const aiModel = connection.inventory?.find((item) => item.id === modelId)
-	if (!aiModel || credential.provider !== connection.provider) {
+
+	// the credential's provider must match the connection's
+	const { credential: inspectionCredential, selectedModel, monthlyLimitCents, credentialVersion } = connection
+	if (inspectionCredential.provider !== connection.provider) {
 		return null
 	}
-	const context = providerContext(credential)
-	const [evidence] = await handle
+
+	// this kind's evidence for every model the account's provider and context reach
+	const context = providerContext(inspectionCredential)
+	const evidenceRows = await handle
 		.select()
 		.from(models)
 		.where(
 			and(
 				eq(models.inspectionKind, inspectionKind),
 				eq(models.version, evaluationVersion),
-				eq(models.provider, credential.provider),
+				eq(models.provider, inspectionCredential.provider),
 				eq(models.context, context),
-				eq(models.modelId, modelId),
 			),
 		)
-	if (
-		!evidence?.verifiedAt ||
-		!evidence.rates ||
-		!supportsInspectionExecution(aiModel, evidence, credential.provider, context)
-	) {
-		return null
+
+	// the selected model, or for Security without a selected Opus model, the account's recommended Opus models in id
+	// order, so every read picks the same one
+	const isSelectedModelAllowed = isCustomerInspectionModelAllowed(
+		inspectionKind,
+		inspectionCredential.provider,
+		selectedModel,
+	)
+	const modelIds = isSelectedModelAllowed
+		? [selectedModel]
+		: evidenceRows
+				.filter(
+					(evidenceRow) =>
+						evidenceRow.recommended &&
+						isCustomerInspectionModelAllowed(inspectionKind, inspectionCredential.provider, evidenceRow.modelId),
+				)
+				.map((evidenceRow) => evidenceRow.modelId)
+				.sort()
+
+	// the first model the inventory lists with passing evidence and chargeable rates
+	for (const modelId of modelIds) {
+		const aiModel = connection.inventory?.find((inventoryModel) => inventoryModel.id === modelId)
+		const modelEvidence = evidenceRows.find((evidenceRow) => evidenceRow.modelId === modelId)
+
+		// the grant for a listed model with verified evidence, chargeable rates, and execution support
+		if (
+			aiModel &&
+			modelEvidence?.verifiedAt &&
+			modelEvidence.rates &&
+			isChargeable(modelEvidence.rates) &&
+			supportsInspectionExecution(aiModel, modelEvidence, inspectionCredential.provider, context)
+		) {
+			return {
+				ownerId,
+				version: credentialVersion,
+				credential: inspectionCredential,
+				modelId,
+				efforts: modelEvidence.efforts,
+				rates: modelEvidence.rates,
+				monthlyLimitCents,
+			}
+		}
 	}
-	const rates = evidence.rates
-	if (
-		![
-			rates.inputCostPerToken,
-			rates.outputCostPerToken,
-			rates.cacheReadInputTokenCost,
-			rates.cacheCreationInputTokenCost,
-		].every((rate) => Number.isFinite(rate) && rate >= 0) ||
-		!rates.inputCostPerToken ||
-		!rates.outputCostPerToken
-	) {
-		return null
-	}
-	return { ownerId, version, credential, modelId, efforts: evidence.efforts, rates, monthlyLimitCents }
+	return null
+}
+
+// whether every rate is a finite non-negative number, with input and output priced
+function isChargeable(modelRates: InspectionModelAttempt["rates"]): boolean {
+	return (
+		[
+			modelRates.inputCostPerToken,
+			modelRates.outputCostPerToken,
+			modelRates.cacheReadInputTokenCost,
+			modelRates.cacheCreationInputTokenCost,
+		].every((tokenRate) => Number.isFinite(tokenRate) && tokenRate >= 0) &&
+		modelRates.inputCostPerToken > 0 &&
+		modelRates.outputCostPerToken > 0
+	)
 }
 
 export async function loadInspectionBillingPin(
@@ -102,10 +147,13 @@ export async function loadInspectionBillingPin(
 ): Promise<
 	Pick<typeof inspections.$inferInsert, "inspectionPayer" | "provider" | "providerModelId" | "credentialVersion">
 > {
+	// a platform payer pins nothing else
 	const inspectionPayer = await loadInspectionPayer(ownerId, handle)
 	if (inspectionPayer === "platform") {
 		return { inspectionPayer }
 	}
+
+	// a customer payer pins the grant's provider, model, and credential version
 	const grant = await customerInspectionGrant(ownerId, handle, inspectionKind)
 	if (!grant) {
 		throw new Error("Inspection provider unavailable")
@@ -127,7 +175,8 @@ export async function inspectionGrant(inspectionId: string, handle: DbHandle = d
 export async function loadInspectionExecution(
 	inspectionId: string,
 	handle: DbHandle = db,
-): Promise<{ grant: CustomerGrant | null; inspectionModel: InspectionModel }> {
+): Promise<{ grant: CustomerGrant | null; inspectionModel: InspectionModel; inspectionKind: InspectionKind }> {
+	// the Inspection's pinned payer, provider, model, and credential version, with its Topic's model
 	const [pin] = await handle
 		.select({
 			ownerId: inspections.ownerId,
@@ -143,6 +192,8 @@ export async function loadInspectionExecution(
 		.from(inspections)
 		.leftJoin(inspectionRepositories, eq(inspectionRepositories.topicId, inspections.topicId))
 		.where(eq(inspections.id, inspectionId))
+
+	// refuse an Inspection that is paused, not running, or whose owner's payer changed
 	if (
 		!pin?.ownerId ||
 		pin.paused ||
@@ -151,27 +202,48 @@ export async function loadInspectionExecution(
 	) {
 		throw new Error("Inspection payer unavailable")
 	}
+	// a platform payer runs the Topic's model
+	const { inspectionKind } = pin
 	if (pin.inspectionPayer === "platform") {
-		return { grant: null, inspectionModel: pin.inspectionModel ?? DEFAULT_INSPECTION_MODEL }
+		return {
+			grant: null,
+			inspectionModel: pin.inspectionModel ?? toDefaultInspectionModel(inspectionKind),
+			inspectionKind,
+		}
 	}
-	const grant = await customerInspectionGrant(pin.ownerId, handle, pin.inspectionKind)
-	if (
-		!grant ||
-		grant.credential.provider !== pin.provider ||
-		grant.version !== pin.version ||
-		grant.modelId !== pin.modelId
-	) {
+
+	// the owner's current grant
+	const ownerInspectionGrant = await customerInspectionGrant(pin.ownerId, handle, inspectionKind)
+
+	// pause a Security Inspection whose account no longer reaches its pinned model, which leaves the credentials valid
+	const isPinnedModelLost =
+		!ownerInspectionGrant ||
+		ownerInspectionGrant.credential.provider !== pin.provider ||
+		ownerInspectionGrant.modelId !== pin.modelId
+	if (inspectionKind === "security" && isPinnedModelLost) {
+		await pauseInspectionProvider(inspectionId, "entitlement", { isConnectionKept: true })
+		throw new Error("Inspection provider paused")
+	}
+
+	// refuse a grant whose provider, credential version, or model differs from the pin
+	if (isPinnedModelLost || ownerInspectionGrant.version !== pin.version) {
 		throw new Error("Inspection provider unavailable")
 	}
-	return { grant, inspectionModel: DEFAULT_INSPECTION_MODEL }
+
+	// Security runs Claude Opus, and every other kind runs the default model
+	return { grant: ownerInspectionGrant, inspectionModel: toDefaultInspectionModel(inspectionKind), inspectionKind }
 }
 
 // Stop further dispatches atomically. A late error cannot invalidate a newly connected account.
-export async function pauseInspectionProvider(inspectionId: string, reason: InspectionProviderPause): Promise<void> {
+export async function pauseInspectionProvider(
+	inspectionId: string,
+	inspectionProviderPause: InspectionProviderPause,
+	{ isConnectionKept = false }: { isConnectionKept?: boolean } = {},
+): Promise<void> {
 	await db.transaction(async (tx) => {
 		const [run] = await tx
 			.update(inspections)
-			.set({ providerPause: reason, providerPausedAt: new Date() })
+			.set({ providerPause: inspectionProviderPause, providerPausedAt: new Date() })
 			.where(
 				and(
 					eq(inspections.id, inspectionId),
@@ -185,10 +257,15 @@ export async function pauseInspectionProvider(inspectionId: string, reason: Insp
 				version: inspections.credentialVersion,
 				provider: inspections.provider,
 			})
-		// Neither a missing receipt nor a local limit proves the credentials are invalid.
-		if (reason === "limit" || reason === "unconfirmed" || !run?.ownerId || !run.version || !run.provider) {
+		// Neither a missing receipt, a local limit, nor a model outside the Security allowlist proves the credentials are
+		// invalid.
+		const isCredentialFailureUnproven =
+			isConnectionKept || inspectionProviderPause === "limit" || inspectionProviderPause === "unconfirmed"
+		if (isCredentialFailureUnproven || !run?.ownerId || !run.version || !run.provider) {
 			return
 		}
+
+		// mark the connection stale at its next version
 		const [changed] = await tx
 			.update(connections)
 			.set({ stale: true, version: sql`${connections.version}+1`, checkedAt: new Date() })
@@ -200,6 +277,8 @@ export async function pauseInspectionProvider(inspectionId: string, reason: Insp
 				),
 			)
 			.returning({ version: connections.version })
+
+		// record a failed event at the connection's new version
 		if (changed) {
 			await tx
 				.insert(events)
@@ -216,6 +295,7 @@ export async function reserveInspectionModels(
 	minimum: number,
 ): Promise<number | null> {
 	return db.transaction(async (tx) => {
+		// take the owner's provider lock and load the grant, which must still belong to the owner
 		await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`inspection-provider:${ownerId}`},0))`)
 		const grant = await inspectionGrant(inspectionId, tx)
 		if (!grant) {
@@ -224,11 +304,15 @@ export async function reserveInspectionModels(
 		if (grant.ownerId !== ownerId) {
 			throw new Error("Inspection owner changed")
 		}
+
+		// hold what is left of the monthly limit up to the maximum, or nothing below the minimum
 		const committed = await customerCommittedCents(tx, ownerId, inspectionId)
 		const cents = Math.min(maximum, grant.monthlyLimitCents - committed)
 		if (cents < minimum) {
 			return 0
 		}
+
+		// save the hold on the running Inspection
 		await tx
 			.update(inspections)
 			.set({ customerHoldCents: cents })
@@ -240,12 +324,16 @@ export async function reserveInspectionModels(
 // Under the owner's provider lock, count settled calls in their own UTC month. Only outstanding obligations
 // cross the month boundary. Pending dispatches use part of a running hold, never an additional reservation.
 export async function customerCommittedCents(handle: DbHandle, ownerId: string, replacingId?: string): Promise<number> {
+	// each Inspection's settled cost this month, its pending cents, and its unused hold
 	const monthStart = sql`date_trunc('month',now(),'UTC')`
 	const settled = sql`(select ceil(coalesce(sum((${calls.measurement}->>'costDollars')::numeric),0)*100)
 		from ${calls} where ${calls.inspectionId}=${inspections.id} and ${calls.startedAt}>=${monthStart})`
 	const pending = sql`(select coalesce(sum(${calls.pendingCents}),0) from ${calls} where ${calls.inspectionId}=${inspections.id})`
 	const remaining = sql`case when ${inspections.status}='running' and ${inspections.id} is distinct from ${replacingId ?? null}
 		then ${inspections.customerHoldCents}-${inspections.customerModelCents} else 0 end`
+
+	// the settled cost plus the larger of the pending cents and the unused hold, over the owner's customer-paid
+	// Inspections
 	const [total] = await handle
 		.select({ cents: sql<number>`coalesce(sum(${settled}+greatest(${pending},${remaining})),0)`.mapWith(Number) })
 		.from(inspections)

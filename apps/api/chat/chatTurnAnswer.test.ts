@@ -6,10 +6,12 @@ import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
 import { toChatReplyLineText } from "@carlnotes/contracts/chatTurns"
 import { restoreRedisClient, stubRedisClient } from "@carlnotes/db/redisClientStub"
 import * as litellm from "@carlnotes/models/litellm"
+import * as models from "@carlnotes/models/models"
 import * as spendReservations from "@carlnotes/models/spendReservations"
 import { stubReservedUserSpend } from "@carlnotes/models/spendReservationTestFixtures"
 import { AttachmentValidationError } from "@carlnotes/pipeline/attachContentType"
 import * as attachExtraction from "@carlnotes/pipeline/attachExtraction"
+import { maxChatTurnDollars } from "@carlnotes/pipeline/chat/chatTurnCost"
 import type { ChatReplyStream } from "@carlnotes/pipeline/chat/index"
 import * as chat from "@carlnotes/pipeline/chat/index"
 import * as analytics from "@carlnotes/server/analytics"
@@ -73,6 +75,39 @@ test("a chat turn is rejected before it posts once the budget is reached", async
 		"user-1",
 		expect.objectContaining({ topicId: "topic-1" }),
 	)
+})
+
+// a Security Topic's turn reserves at the Security chat alias's prices and tells the stream its kind
+test("a Security Topic's chat turn reserves at the Security chat alias's prices", async () => {
+	// a Security Topic, the proxy's Opus prices, and a reply that streams
+	const securityChatPrices = {
+		inputCostPerToken: 0.000004,
+		cacheReadInputTokenCost: 0.0000002,
+		cacheCreationInputTokenCost: 0.000005,
+		outputCostPerToken: 0.00002,
+	}
+	spyOn(chatTurnAuthorization, "authorizeChatTurn").mockResolvedValue({
+		status: "allowed",
+		userId: "user-1",
+		isTopicOwner: false,
+		isPersisted: true,
+		canEditTopic: false,
+		inspectionKind: "security",
+	})
+	const readSecurityChatPrices = spyOn(models, "readSecurityChatPrices").mockResolvedValue(securityChatPrices)
+	const { reserveUserSpendSpy } = stubReservedUserSpend()
+	spyOn(litellm, "loadOrProvisionUserLiteLLMKey").mockResolvedValue("sk-user")
+	spyOn(chat, "streamChatReply").mockResolvedValue({} as never)
+	const streamChatTurnSpy = spyOn(chatTurnStream, "streamChatTurn").mockReturnValue(new Response("streamed"))
+	await postTopicChatTurn("which key leaked?")
+
+	// the reservation priced the turn at the Opus prices, above the chat rate's price for the same words
+	const reservedDollars = reserveUserSpendSpy.mock.calls[0]?.[0].maxDollars ?? 0
+	expect(readSecurityChatPrices).toHaveBeenCalledWith("security")
+	expect(reservedDollars).toBeGreaterThan(maxChatTurnDollars({ messageChars: "which key leaked?".length }))
+
+	// the stream knows the kind, which picks the suggested reply's model
+	expect(streamChatTurnSpy.mock.calls[0]?.[1].inspectionKind).toBe("security")
 })
 
 // a reply that fails before it streams releases the reservation, and a streamed reply takes it to the stream, which

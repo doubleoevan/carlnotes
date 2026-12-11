@@ -85,9 +85,10 @@ export function toInspectionPodcastEpisodePlan({
 	leftOutModulePaths,
 	riskPlaces,
 }: ToInspectionPodcastEpisodePlanOptions): InspectionPodcastEpisodePlan {
-	// add finding chapters in order
+	// add finding chapters in order. a Tech Stack or Security read, or an incremental one, with no new or reopened
+	// finding is quiet and replays no earlier finding
 	const quiet =
-		(inspectionKind === "upgrades" || readMode === "incremental") &&
+		(inspectionKind === "upgrades" || inspectionKind === "security" || readMode === "incremental") &&
 		counts?.newCount === 0 &&
 		counts.reopenedCount === 0
 	const orderedInspectionFindings = quiet ? [] : toChapterOrderedInspectionFindings(inspectionFindings)

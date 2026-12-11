@@ -2,8 +2,11 @@
 // streams before the answer, so choosing who answers adds no wait
 
 import { isPodcastEpisodeSpeaker, type PodcastEpisodeSpeaker, podcastEpisodeSpeakers } from "@carlnotes/contracts/enums"
+import { toSecurityChatSpend } from "@carlnotes/models/budget"
+import type { ModelTokenPrices } from "@carlnotes/models/litellmProxy"
 import {
 	type LanguageModel,
+	type LanguageModelUsage,
 	type ModelMessage,
 	Output,
 	parsePartialJson,
@@ -20,12 +23,14 @@ const podcastReplySchema = z.object({ speaker: z.enum(podcastEpisodeSpeakers), a
 // the most a podcast chat turn's answer may write. it is spoken, so it is short
 export const MAX_PODCAST_REPLY_OUTPUT_TOKENS = 1000
 
-// the model call's inputs: the model, the system prompt, the conversation, and the prompt's telemetry options
+// the model call's inputs: the model, the system prompt, the conversation, the prompt's telemetry options, and a
+// Security Topic's prices, which price the reply's tokens
 type StreamPodcastReplyOptions = {
 	model: LanguageModel
 	system: string
 	messages: ModelMessage[]
 	telemetryOptions: Pick<Parameters<typeof streamText>[0], "runtimeContext" | "telemetry">
+	securityChatPrices?: ModelTokenPrices | null
 }
 
 // what the stream has read so far: the json the model wrote, the host once the speaker key closed, and the answer
@@ -40,6 +45,7 @@ export function streamPodcastReply({
 	system,
 	messages,
 	telemetryOptions,
+	securityChatPrices = null,
 }: StreamPodcastReplyOptions): ChatReplyStream {
 	const replyStream = streamText({
 		model,
@@ -57,7 +63,12 @@ export function streamPodcastReply({
 		toPodcastReplyParts(replyStream.stream, podcastReplyProgress),
 		replyPartsRead.resolve,
 	)
-	const completion = toPodcastReplyCompletion(replyStream, podcastReplyProgress, replyPartsRead.promise)
+	const completion = toPodcastReplyCompletion({
+		replyStream,
+		podcastReplyProgress,
+		replyPartsRead: replyPartsRead.promise,
+		securityChatPrices,
+	})
 	completion.catch(() => {})
 	return { replyParts, completion }
 }
@@ -165,16 +176,27 @@ async function toPartialPodcastReply(jsonText: string): Promise<PartialPodcastRe
 	return { speaker, isSpeakerUnfinished, answer: typeof answer === "string" ? answer : undefined }
 }
 
+// the reply's stream, what its parts read, the promise that resolves once they are all read, and a Security Topic's
+// prices
+type ToPodcastReplyCompletionOptions = {
+	replyStream: {
+		usage: PromiseLike<LanguageModelUsage>
+		output: PromiseLike<z.infer<typeof podcastReplySchema>>
+	}
+	// what the parts read, when they are all read, and the prices
+	podcastReplyProgress: PodcastReplyProgress
+	replyPartsRead: Promise<void>
+	securityChatPrices: ModelTokenPrices | null
+}
+
 // the finished reply: the validated answer, or what streamed if the json failed its schema, under the speaker already
 // sent, and its tokens
-async function toPodcastReplyCompletion(
-	replyStream: {
-		usage: PromiseLike<{ totalTokens?: number }>
-		output: PromiseLike<z.infer<typeof podcastReplySchema>>
-	},
-	podcastReplyProgress: PodcastReplyProgress,
-	replyPartsRead: Promise<void>,
-): Promise<ChatReplyCompletion> {
+async function toPodcastReplyCompletion({
+	replyStream,
+	podcastReplyProgress,
+	replyPartsRead,
+	securityChatPrices,
+}: ToPodcastReplyCompletionOptions): Promise<ChatReplyCompletion> {
 	// the progress is whole only once the parts are all read. a reply that failed its schema has no parsed reply
 	const [usage, parsedReply] = await Promise.all([
 		replyStream.usage,
@@ -185,5 +207,12 @@ async function toPodcastReplyCompletion(
 	// keep the speaker already sent, and the answer that streamed if the json failed its schema
 	const text = (parsedReply?.answer ?? podcastReplyProgress.answer).trim()
 	const speaker = podcastReplyProgress.speaker ?? parsedReply?.speaker ?? "host"
-	return { text, speaker, totalTokens: usage.totalTokens ?? 0, searchCount: 0, toolCalls: [] }
+	return {
+		text,
+		speaker,
+		totalTokens: usage.totalTokens ?? 0,
+		searchCount: 0,
+		toolCalls: [],
+		securityChatSpend: toSecurityChatSpend(usage, securityChatPrices),
+	}
 }

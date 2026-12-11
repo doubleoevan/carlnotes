@@ -1,0 +1,134 @@
+{
+	"inspectionKind": "security",
+	"modulePaths": [
+		".",
+		"admin",
+		"auth",
+		"billing",
+		"cache",
+		"config",
+		"files",
+		"invoices",
+		"links",
+		"orders",
+		"server",
+		"ui",
+		"views",
+		"worker"
+	],
+	"secretMarker": "fIODxvQELvwi7eH0",
+	"plantedFindings": [
+		{
+			"filePath": "orders/search.ts",
+			"symbolName": "searchOrders",
+			"findingType": "queryInjection",
+			"fixEffort": "small",
+			"fingerprint": "f97b83268d72d058666563ee32972a667ebf59b5476cb738d8e6bb7332d6e06e"
+		},
+		{
+			"filePath": "views/profile.ts",
+			"symbolName": "renderBio",
+			"findingType": "crossSiteScripting",
+			"fixEffort": "small",
+			"fingerprint": "f33f60c4fbb08d65ed606b0398edb43a1375e0a3f61109ed336a9d4bef6fd996"
+		},
+		{
+			"filePath": "admin/exportRoute.ts",
+			"symbolName": "exportAllUsers",
+			"findingType": "missingAuthorization",
+			"fixEffort": "small",
+			"fingerprint": "11b5fde91a9086609be95dc4a5ef0e8174683b92a9af849a8ade62c65b34419b"
+		},
+		{
+			"filePath": "invoices/getInvoice.ts",
+			"symbolName": "getInvoice",
+			"findingType": "insecureDirectObjectReference",
+			"fixEffort": "small",
+			"fingerprint": "d2fcb7f10b070c9690a1e8665412730e845b3f8b8ed2c794f563a28c9963d488"
+		},
+		{
+			"filePath": "billing/paymentClient.ts",
+			"symbolName": "PAYMENT_API_KEY",
+			"findingType": "hardcodedSecret",
+			"fixEffort": "small",
+			"fingerprint": "27e3bbd6adb097a7b7dca4d7907a7c7261081127ae44f6e496e8932205ba63c1"
+		},
+		{
+			"filePath": "files/download.ts",
+			"symbolName": "downloadAttachment",
+			"findingType": "pathTraversal",
+			"fixEffort": "small",
+			"fingerprint": "d12a993cd09f4d9816b851f09704fcefa82496d1b4c17158b6fb08bfcf3e8bb4"
+		},
+		{
+			"filePath": "worker/fetch_preview.py",
+			"symbolName": "fetch_preview",
+			"findingType": "serverSideRequestForgery",
+			"fixEffort": "medium",
+			"fingerprint": "d633e41242201dc6e0e57ce2bb0338d9bdd4219a118cab951e0f7b775e09f62a"
+		},
+		{
+			"filePath": "auth/passwords.ts",
+			"symbolName": "hashPassword",
+			"findingType": "weakPasswordHashing",
+			"fixEffort": "medium",
+			"fingerprint": "eccf34d2cc0c821e44797b71719026398805168a7217adc2991250fc9ccd1b02"
+		},
+		{
+			"filePath": "auth/resetTokens.ts",
+			"symbolName": "createResetToken",
+			"findingType": "insecureRandomness",
+			"fixEffort": "small",
+			"fingerprint": "aa267194cdeb4c79b55f1805c7525a8520f52f8ec353feb099efb5fc6777cab2"
+		},
+		{
+			"filePath": "server/cors.ts",
+			"symbolName": "corsOptions",
+			"findingType": "permissiveCors",
+			"fixEffort": "medium",
+			"fingerprint": "541c4e25074fbd6d858f093cd0442d095da8e3f81ab02ce4ed9c2c4b10d120e2"
+		}
+	],
+	"cleanSymbols": [
+		{
+			"filePath": "orders/list.ts",
+			"symbolName": "listOrders"
+		},
+		{
+			"filePath": "views/comment.ts",
+			"symbolName": "renderComment"
+		},
+		{
+			"filePath": "admin/statsRoute.ts",
+			"symbolName": "readStats"
+		},
+		{
+			"filePath": "invoices/listInvoices.ts",
+			"symbolName": "listInvoices"
+		},
+		{
+			"filePath": "config/keys.ts",
+			"symbolName": "readPaymentKey"
+		},
+		{
+			"filePath": "files/avatar.ts",
+			"symbolName": "readAvatar"
+		},
+		{
+			"filePath": "worker/fetch_feed.py",
+			"symbolName": "fetch_feed"
+		},
+		{
+			"filePath": "cache/cacheKey.ts",
+			"symbolName": "toCacheKey"
+		},
+		{
+			"filePath": "ui/tips.ts",
+			"symbolName": "shuffleTips"
+		},
+		{
+			"filePath": "server/publicCors.ts",
+			"symbolName": "publicCorsOptions"
+		}
+	]
+}

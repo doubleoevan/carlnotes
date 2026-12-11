@@ -3,7 +3,9 @@ export function toInspectionReadmeBadgeLabel(inspectionKind?: string | null): st
 	if (inspectionKind === "upgrades") {
 		return "tech stack"
 	}
-	return inspectionKind === "performance" || inspectionKind === "quality" ? inspectionKind : null
+	return inspectionKind === "performance" || inspectionKind === "quality" || inspectionKind === "security"
+		? inspectionKind
+		: null
 }
 
 /**

@@ -52,6 +52,7 @@ type ScheduledInspectionRepositoryColumns = Pick<
 	| "ownerId"
 	| "inspectionKind"
 	| "githubRepositoryId"
+	// the module paths and the commit the last read saw
 	| "modulePaths"
 	| "inspectedCommitSha"
 	| "commitCheckedAt"
@@ -216,10 +217,14 @@ async function loadScheduledInspectionRepositories(now: Date): Promise<Scheduled
 		if (!row.topicId) {
 			continue
 		}
+
+		// add the row to its Topic's history
 		const history = histories.get(row.topicId) ?? []
 		history.push(row)
 		histories.set(row.topicId, history)
 	}
+
+	// keep the Topics a push or the schedule makes due
 	return candidates
 		.map((row) => ({ ...row, inspectionHistory: histories.get(row.topicId) ?? [] }))
 		.filter(
@@ -237,12 +242,15 @@ async function loadScheduledInspectionRepositories(now: Date): Promise<Scheduled
 				scheduledWeekOfMonth,
 				inspectionHistory,
 			}) => {
+				// a push is due once its quiet period ends, if no Inspection of the Topic is running
 				if (isPush) {
 					return (
 						!inspectionHistory.some((row) => row.status === "running") &&
 						isInspectionPushDue({ firstPushAt, latestPushAt, lastPushInspectionAt }, now)
 					)
 				}
+
+				// a scheduled Topic is due once its next scheduled time has passed
 				const schedule = { scheduledFrequency, scheduledTime, scheduledDayOfWeek, scheduledWeekOfMonth }
 				const isDue =
 					toNextScheduledInspectionAt({
@@ -279,14 +287,16 @@ async function startScheduledInspection({
 	now: Date
 	reader: RepositoryReader
 }): Promise<ScheduledInspectionOutcome> {
-	// an owner off the plan, and a repository read in the last day, read nothing
+	// a kind switched off and an owner off the plan read nothing
 	const { topicId, ownerId, githubRepositoryId, commitCheckedAt } = inspectionRepository
 	if (
-		(inspectionRepository.inspectionKind === "quality" && !isInspectionEnabled("quality")) ||
+		!isInspectionEnabled(inspectionRepository.inspectionKind) ||
 		!(await hasInspectionPlan(ownerId, "execution", githubRepositoryId, inspectionRepository.inspectionKind))
 	) {
 		return "notRead"
 	}
+
+	// a scheduled read waits a day after the last one
 	if (!inspectionRepository.isPush && commitCheckedAt && now.getTime() - commitCheckedAt.getTime() < DAY_MS) {
 		return "notRead"
 	}
@@ -307,6 +317,8 @@ async function startScheduledInspection({
 	if (!inspectionRepository.isPush) {
 		await writeCommitCheckedAt(topicId, now)
 	}
+
+	// an unchanged commit settles the push and starts nothing
 	if (isUnchanged(inspectionRepository, commitSha)) {
 		await settlePush(inspectionRepository, null)
 		return "unchanged"
@@ -371,6 +383,8 @@ function isUnchanged(
 	if (inspectionKind === "upgrades") {
 		return false
 	}
+
+	// unchanged if the last succeeded Inspection read this commit and these module paths
 	const lastSucceeded = inspectionHistory.find(({ status }) => status === "succeeded")
 	return (
 		lastSucceeded !== undefined &&

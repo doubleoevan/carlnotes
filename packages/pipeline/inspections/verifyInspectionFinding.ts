@@ -8,68 +8,46 @@ import {
 	type InspectionFindingSeverity,
 	type InspectionFindingType,
 	type InspectionSubject,
-	inspectionFindingImpacts,
-	inspectionFindingSeverities,
-	inspectionFixEfforts,
-	MAX_FINDING_FIX_CHARS,
-	MAX_FINDING_MECHANISM_CHARS,
-	MAX_FIX_SKETCH_LINES,
 	MODULE_SYMBOL_NAME,
 } from "@carlnotes/contracts/inspections"
-import { z } from "zod"
 import { toFileModulePath } from "./inspectableFiles"
 import { holdsSymbolName, toFileLines, toInspectionFindingFingerprint } from "./inspectionFindingFingerprint"
+import {
+	type CitedSite,
+	type InspectionFindingReport,
+	type QualityFindingReport,
+	toCitedSites,
+	toFindingReportSchema,
+} from "./inspectionFindingReports"
 import { findWorkspaceMemberPaths } from "./repositoryModules"
+import { toLimitedSecuritySeverity, verifySecurityInspectionFinding } from "./verifySecurityInspectionFinding"
 
 // the most lines a finding's line range may hold
 const MAX_FINDING_RANGE_LINES = 200
 
-// a report as the model sends it, with each field's limit
-export const inspectionFindingReport = z.object({
-	filePath: z.string().min(1),
-	symbolName: z.string().min(1),
-	findingType: z.string().min(1),
-	startLine: z.number().int().positive(),
-	endLine: z.number().int().positive(),
-	focusLine: z.number().int().positive(),
-	mechanism: z.string().trim().min(1).max(MAX_FINDING_MECHANISM_CHARS),
-	fix: z.string().trim().min(1).max(MAX_FINDING_FIX_CHARS),
-	impact: z.enum(inspectionFindingImpacts),
-	severity: z.enum(inspectionFindingSeverities),
-	isOnHotPath: z.boolean(),
-	subject: z.string().min(1),
-	fixEffort: z.enum(inspectionFixEfforts),
-	fixSketch: z
-		.string()
-		.refine((fixSketch) => toFileLines(fixSketch).length <= MAX_FIX_SKETCH_LINES, {
-			error: `Too big: expected at most ${MAX_FIX_SKETCH_LINES} lines`,
-		})
-		.optional(),
-})
-
-// a parsed report
-export const qualityFindingReport = inspectionFindingReport.extend({
-	relatedSites: z
-		.array(z.object({ path: z.string().min(1), line: z.number().int().positive() }))
-		.max(500)
-		.optional(),
-	responsibilities: z.array(z.string().trim().min(3).max(300)).max(12).optional(),
-	namingEvidence: z.enum(["ordinary", "brokenWrittenRule", "contradiction", "unexplained"]).optional(),
-})
-type InspectionFindingReport = z.infer<typeof qualityFindingReport>
 // The model supplies additional sites. Stored evidence includes the primary citation once and all distinct additional sites.
-type QualityEvidence = { sites: { path: string; line: number }[]; responsibilities?: string[]; namingEvidence?: string }
+type QualityEvidence = { sites: CitedSite[]; responsibilities?: string[]; namingEvidence?: string }
 const modulePathsBySnapshot = new WeakMap<Map<string, string>, Set<string>>()
 
-/** Keeps Quality ceilings identical at admission and recheck. */
-export function cappedSeverity(
+/**
+ * Returns a severity within its kind's limit, the same at admission and at recheck. A Security credential's lines say
+ * whether it is a test credential, which is low at most.
+ */
+export function limitedSeverity(
 	inspectionKind: InspectionKind,
 	findingType: InspectionFindingType,
 	severity: InspectionFindingSeverity,
+	findingLines?: { filePath: string; linesText: string },
 ): InspectionFindingSeverity {
+	// Security keeps the less severe of the report's severity and its finding type's limit
+	if (inspectionKind === "security") {
+		return toLimitedSecuritySeverity(findingType, severity, findingLines)
+	}
 	if (inspectionKind !== "quality") {
 		return severity
 	}
+
+	// Agent readiness is low at most and Naming and comments medium
 	const subject = FINDING_TYPE_SUBJECTS[findingType]
 	if (subject === "agentReadiness") {
 		return "low"
@@ -77,21 +55,21 @@ export function cappedSeverity(
 	if (subject === "namingAndComments" && severity !== "low") {
 		return "medium"
 	}
+
+	// every other Quality subject is high at most
 	return severity === "critical" ? "high" : severity
 }
 
 // a verified finding: the report's fields with one of its kind's finding types and subjects, a missing sketch as null,
 // and its fingerprint
-export type VerifiedInspectionFinding = Omit<
-	z.infer<typeof inspectionFindingReport>,
-	"findingType" | "subject" | "fixSketch"
-> & {
+export type VerifiedInspectionFinding = Omit<InspectionFindingReport, "findingType" | "subject" | "fixSketch"> & {
 	findingType: InspectionFindingType
 	subject: InspectionSubject
 	fixSketch: string | null
 	fixGuidance?: string | null
 	evidenceDigest?: string | null
 	fingerprint: string
+	// the cited sites, which Security stores here too, and the breadth that ranking reads
 	qualityEvidence?: QualityEvidence | null
 	affectedModules?: number
 	affectedSites?: number
@@ -118,7 +96,7 @@ export function verifyInspectionFinding({
 	snapshotFiles,
 }: VerifyInspectionFindingOptions): InspectionFindingVerification {
 	// refuse a missing field or a field past its limit
-	const parsedReport = (inspectionKind === "quality" ? qualityFindingReport : inspectionFindingReport).safeParse(report)
+	const parsedReport = toFindingReportSchema(inspectionKind).safeParse(report)
 	if (!parsedReport.success) {
 		const issueReasons = parsedReport.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`)
 		return { status: "refused", reason: issueReasons.join("\n") }
@@ -149,12 +127,16 @@ export function verifyInspectionFinding({
 		return { status: "refused", reason: locationRefusal }
 	}
 
-	// the verified finding, with its fingerprint
+	// Quality and Security check their own evidence
 	const { symbolName, fixSketch } = parsedReport.data
 	if (inspectionKind === "quality") {
 		return verifyQuality(parsedReport.data, findingType, subject, snapshotFiles)
 	}
+	if (inspectionKind === "security") {
+		return verifySecurityInspectionFinding(parsedReport.data, findingType, subject, snapshotFiles)
+	}
 
+	// the verified finding, with its fingerprint
 	const fingerprint = toInspectionFindingFingerprint({ inspectionKind, filePath, symbolName, findingType })
 	const inspectionFinding = { ...parsedReport.data, findingType, subject, fixSketch: fixSketch ?? null, fingerprint }
 	return { status: "verified", inspectionFinding }
@@ -234,7 +216,7 @@ function readModuleMemberPaths(snapshotFiles: Map<string, string>): Set<string> 
 }
 
 function qualifiesForGroup(
-	namingEvidenceKind: InspectionFindingReport["namingEvidence"],
+	namingEvidenceKind: QualityFindingReport["namingEvidence"],
 	moduleCount: number,
 	siteCount: number,
 	symbol: string,
@@ -246,13 +228,18 @@ function qualifiesForGroup(
 }
 
 function verifyQuality(
-	report: InspectionFindingReport,
+	qualityFindingReport: QualityFindingReport,
 	findingType: InspectionFindingType,
 	subject: InspectionSubject,
 	snapshotFiles: Map<string, string>,
 ): InspectionFindingVerification {
 	const inspectionKind = "quality"
-	const { relatedSites: additionalSites, responsibilities, namingEvidence: namingEvidenceKind, ...fields } = report
+	const {
+		relatedSites: additionalSites,
+		responsibilities,
+		namingEvidence: namingEvidenceKind,
+		...fields
+	} = qualityFindingReport
 	// A file split and a dependency cleanup belong to the file, even when an export first drew attention.
 	const { filePath, fixSketch } = fields
 	const symbolName =
@@ -263,11 +250,15 @@ function verifyQuality(
 	if (FINDING_TYPE_SUBJECTS[findingType] !== subject) {
 		return { status: "refused", reason: "Wrong Quality subject for type" }
 	}
-	const locations = [{ path: filePath, line: fields.focusLine }, ...(additionalSites ?? [])]
-	const allCitedSites = [...new Map(locations.map((site) => [JSON.stringify([site.path, site.line]), site])).values()]
-	if (allCitedSites.some(({ path, line }) => !snapshotFiles.get(path)?.split("\n")[line - 1]?.trim())) {
+	const allCitedSites = toCitedSites(
+		[{ path: filePath, line: fields.focusLine }, ...(additionalSites ?? [])],
+		snapshotFiles,
+	)
+	if (!allCitedSites) {
 		return { status: "refused", reason: "Cite nonempty lines in the snapshot" }
 	}
+
+	// a duplicate needs both copies, and a structure issue its separate responsibilities
 	if (subject === "duplication" && allCitedSites.length < 2) {
 		return { status: "refused", reason: "Cite both copies" }
 	}
@@ -279,6 +270,8 @@ function verifyQuality(
 	const affectedModulePaths = new Set(allCitedSites.map(({ path }) => toFileModulePath({ path, memberFolders })))
 	const affectedSiteCount = allCitedSites.length
 	const affectedModuleCount = affectedModulePaths.size
+
+	// a naming group holds enough evidence in one module
 	const isNamingAndCommentsGroup = subject === "namingAndComments"
 	if (
 		isNamingAndCommentsGroup &&
@@ -286,6 +279,8 @@ function verifyQuality(
 	) {
 		return { status: "refused", reason: "Group qualifying evidence in one module and use <module>" }
 	}
+
+	// a naming group's fingerprint names its module, so a later anchor in the module matches it
 	const fingerprint = toInspectionFindingFingerprint({
 		inspectionKind,
 		filePath: isNamingAndCommentsGroup ? toFileModulePath({ path: filePath, memberFolders }) : filePath,
@@ -301,7 +296,7 @@ function verifyQuality(
 			subject,
 			fixSketch: fixSketch ?? null,
 			fingerprint,
-			severity: cappedSeverity(inspectionKind, findingType, fields.severity),
+			severity: limitedSeverity(inspectionKind, findingType, fields.severity),
 			affectedSites: affectedSiteCount,
 			affectedModules: affectedModuleCount,
 			qualityEvidence: { sites: allCitedSites, responsibilities, namingEvidence: namingEvidenceKind },

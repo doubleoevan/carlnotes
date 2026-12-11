@@ -89,17 +89,42 @@ describe("toPlanCardLines", () => {
 		expect(raisedLabels).toEqual(["7 daily Brews", "40 craft Brews a day"])
 	})
 
-	it("shows the weekly Quality frequency on Growth and Scale and marks only future kinds as coming soon", () => {
+	it("shows the weekly Quality frequency and the Security frequency on Growth and Scale", () => {
 		for (const plan of ["enterpriseGrowth", "enterpriseScale"] as const) {
 			const lines = toPlanCardLines({ plan, isYearly: false })
 			expect(lines.slice(3, 7).map(({ label }) => label)).toEqual([
 				"Monthly or weekly performance inspections",
 				plan === "enterpriseGrowth"
-					? "Weekly security inspections (soon)"
-					: "On every push to the default branch · security inspections (soon)",
+					? "Weekly security inspections"
+					: "On every push to the default branch · security inspections",
 				"Monthly or weekly tech stack inspections",
 				"Monthly or weekly code quality inspections",
 			])
+		}
+	})
+
+	it("keeps (soon) on every Enterprise Security line while its flag is off and drops it once the flag is on", () => {
+		// each Enterprise plan's Security line at both billing intervals
+		const securityLines = {
+			enterprise: "Monthly security inspections",
+			enterpriseGrowth: "Weekly security inspections",
+			enterpriseScale: "On every push to the default branch · security inspections",
+		} as const
+		for (const [plan, securityLine] of Object.entries(securityLines) as [Plan, string][]) {
+			for (const isYearly of [false, true]) {
+				// the flag on by default and when passed, then off
+				const toLabels = (isSecurityEnabled?: boolean): string[] =>
+					toPlanCardLines({ plan, isYearly, isSecurityEnabled }).map(({ label }) => label)
+				expect(toLabels()[4]).toBe(securityLine)
+				expect(toLabels(true)[4]).toBe(securityLine)
+				expect(toLabels(false)[4]).toBe(`${securityLine} (soon)`)
+
+				// no other line carries the suffix either way
+				for (const isSecurityEnabled of [false, true]) {
+					const otherLabels = toLabels(isSecurityEnabled).filter((_, labelIndex) => labelIndex !== 4)
+					expect(otherLabels.filter((planCardLabel) => planCardLabel.includes("(soon)"))).toEqual([])
+				}
+			}
 		}
 	})
 
@@ -110,7 +135,7 @@ describe("toPlanCardLines", () => {
 				{ label: "$250 coffee fund a month", isBold: true },
 				{ label: "1 repo, public or private" },
 				{ label: "Monthly performance inspections" },
-				{ label: "Monthly security inspections (soon)" },
+				{ label: "Monthly security inspections" },
 				{ label: "Monthly or weekly tech stack inspections" },
 				{ label: "Monthly code quality inspections" },
 				{ label: "Carl learns your codebase over time" },

@@ -253,7 +253,9 @@ export function toVideoSceneBuildHash(fileHash: string): string {
 		fileHash === "46d6d27a3ce01bca013f4c83a94887e4c634ff68ee0e44f94914a009beed9145" ||
 		fileHash === "d85c69fe1168db3e7e8fe39c0044957341594586d523a7bfe59b20c1e51883a8" ||
 		fileHash === "4254eacdebc174b98832bd1b65851c1e2174f51c775346e3cbdaa4ada9414820" ||
-		fileHash === "ff19c4160459795bd633e83484d4d4a25a6d5abd22d05170b737914848acbe2e"
+		fileHash === "ff19c4160459795bd633e83484d4d4a25a6d5abd22d05170b737914848acbe2e" ||
+		// Passing the animation planner's key to the chat model as an option leaves the renderer unchanged.
+		fileHash === "a57da395bebf7fd15badeeaa50d98aea04924f502f5237a2b70446f09b282973"
 	) {
 		return "bc35731dab1550e02a3b9d560aa35b7d654663a709539c69d03c267ed339812e"
 	}

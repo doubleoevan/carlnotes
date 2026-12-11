@@ -40,6 +40,10 @@ import inspectionPodcastEpisodeOutlineTemplate from "./inspection-podcast-episod
 import inspectionPodcastEpisodeSegmentTemplate from "./inspection-podcast-episode-segment.md" with { type: "text" }
 import inspectionQualityFindingsTemplate from "./inspection-quality-findings.md" with { type: "text" }
 import inspectionQualityTaskTemplate from "./inspection-quality-task.md" with { type: "text" }
+import inspectionSecurityConductTemplate from "./inspection-security-conduct.md" with { type: "text" }
+import inspectionSecurityFindingsTemplate from "./inspection-security-findings.md" with { type: "text" }
+import inspectionSecurityRecheckTemplate from "./inspection-security-recheck.md" with { type: "text" }
+import inspectionSecurityTaskTemplate from "./inspection-security-task.md" with { type: "text" }
 import judgeTopicMemoryDuplicatesTemplate from "./judge-topic-memory-duplicates.md" with { type: "text" }
 import moderateUserTextTemplate from "./moderate-user-text.md" with { type: "text" }
 import outlinePodcastEpisodeTemplate from "./outline-podcast-episode.md" with { type: "text" }
@@ -53,10 +57,12 @@ import podcastSpeechTemplate from "./podcast-episode-speech.md" with { type: "te
 import podcastTitleLimitTemplate from "./podcast-episode-title-limit.md" with { type: "text" }
 import prepareInspectionGuidanceTemplate from "./prepare-inspection-guidance.md" with { type: "text" }
 import prepareQualityGuidanceTemplate from "./prepare-quality-guidance.md" with { type: "text" }
+import prepareSecurityGuidanceTemplate from "./prepare-security-guidance.md" with { type: "text" }
 import proposeTopicMemoriesTemplate from "./propose-topic-memories.md" with { type: "text" }
 import packageFeatureAdoptionRanks from "./rank-upgrade-features.md" with { type: "text" }
 import readInspectionSubjectTemplate from "./read-inspection-subject.md" with { type: "text" }
 import readQualitySubjectTemplate from "./read-quality-subject.md" with { type: "text" }
+import readSecuritySubjectTemplate from "./read-security-subject.md" with { type: "text" }
 import reconcileTopicMemoryClaimsTemplate from "./reconcile-topic-memory-claims.md" with { type: "text" }
 import scorePersonalSourceResourceTemplate from "./score-personal-source-resource.md" with { type: "text" }
 import searchTopicTemplate from "./search-topic.md" with { type: "text" }
@@ -151,6 +157,12 @@ export const FALLBACK_PROMPT_TEMPLATES = {
 	"read-quality-subject": readQualitySubjectTemplate,
 	"inspection-quality-findings": inspectionQualityFindingsTemplate,
 	"prepare-quality-guidance": prepareQualityGuidanceTemplate,
+	"inspection-security-task": inspectionSecurityTaskTemplate,
+	"read-security-subject": readSecuritySubjectTemplate,
+	"inspection-security-findings": inspectionSecurityFindingsTemplate,
+	"prepare-security-guidance": prepareSecurityGuidanceTemplate,
+	"inspection-security-recheck": inspectionSecurityRecheckTemplate,
+	"inspection-security-conduct": inspectionSecurityConductTemplate,
 	"inspection-performance-task": inspectionPerformanceTaskTemplate,
 	"read-inspection-subject": readInspectionSubjectTemplate,
 	"check-inspection-access": checkInspectionAccessTemplate,

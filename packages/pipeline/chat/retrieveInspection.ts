@@ -192,7 +192,7 @@ function toReportSummary(report?: StoredInspectionReportCard | null): string {
 
 async function rankInspectionIssues(
 	issues: string[],
-	{ question, questionVector, litellmApiKey }: InspectionChatQuery,
+	{ inspectionKind, question, questionVector, litellmApiKey }: InspectionChatQuery,
 ): Promise<string[]> {
 	// Exact terms preserve package names, filenames and symbols that a semantic match can miss.
 	const terms = [...new Set(question.toLowerCase().match(/[\p{L}\p{N}_.@/-]{3,}/gu) ?? [])].slice(
@@ -211,8 +211,9 @@ async function rankInspectionIssues(
 		.slice(0, MAX_INSPECTION_CHAT_EMBEDDINGS)
 
 	// Reuse the question vector that ranked the docs. A failed embedding still leaves the text matches available.
+	// A Security Topic's issues are never embedded, so they stay on Claude Opus.
 	const vectors =
-		questionVector && litellmApiKey && candidates.length > 1
+		inspectionKind !== "security" && questionVector && litellmApiKey && candidates.length > 1
 			? await embedPrivateVectors(
 					candidates.map(({ text }) => text.slice(0, MAX_INSPECTION_EMBEDDING_CHARS)),
 					{ litellmApiKey, maxRetries: 0, abortSignal: AbortSignal.timeout(INSPECTION_EMBEDDING_TIMEOUT_MS) },
@@ -224,6 +225,8 @@ async function rankInspectionIssues(
 		const similarity = questionVector && vector ? cosineSimilarity(questionVector, vector) : 0
 		return { text, score: similarity + EXACT_TERM_WEIGHT * matches }
 	})
+
+	// the best-scored issues first, as many as a chat turn reads
 	return ranked
 		.sort((a, b) => b.score - a.score)
 		.slice(0, MAX_RETRIEVED_FINDINGS)

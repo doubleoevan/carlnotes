@@ -1,4 +1,4 @@
-// Performance and Code Quality share a checkpointed pass over the selected snapshot.
+// Performance, Code Quality and Security share a checkpointed pass over the selected snapshot.
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import {
 	FINDING_TYPE_SUBJECTS,
@@ -9,14 +9,15 @@ import {
 import { inspectModelCost } from "@carlnotes/models/budget"
 import { recordInspectionTools, withInspectionStep } from "@carlnotes/models/inspectionModelCalls"
 import { type Anthropic, readInspectionModelPrices } from "@carlnotes/models/models"
-import { type BuiltPrompt, fetchPromptTemplate } from "@carlnotes/models/prompts/fetch"
-import { loadPromptFragment } from "@carlnotes/models/prompts/fragment"
+import { type BuiltPrompt, fetchPromptTemplate, type PromptName } from "@carlnotes/models/prompts/fetch"
+import { loadPromptFragment, loadSecurityConductBlock } from "@carlnotes/models/prompts/fragment"
 import { fenceRepositoryText, toToolResultFence, writePrompt } from "@carlnotes/models/prompts/write"
 import { reportErrorName } from "@carlnotes/server/monitoring"
 import { z } from "zod"
 import type { InspectionFindingPassCheckpoint } from "./inspectionCheckpoint"
 import { createEvidenceTools } from "./inspectionEvidenceTools"
 import { writeInspectionFieldNotesBlock } from "./inspectionFieldNotes"
+import { toFindingReportSchema } from "./inspectionFindingReports"
 import {
 	addInspectionFindingTurnUsage,
 	type InspectionFindingPassPrompts,
@@ -34,10 +35,9 @@ import { advanceInspectionSubject } from "./inspectionSubjectProgress"
 import { readQualityInspectionFindingCandidates } from "./qualityReader"
 import { type RiskPlace, riskPlace } from "./readInspectionArchitecture"
 import { type InspectionContext, toInspectionContextText } from "./readInspectionContext"
+import { readSecurityInspectionFindingCandidates } from "./securityReader"
 import { createSnapshotReadTools, type InspectionTool, runToolUses, toInspectionTool } from "./snapshotReadTools"
 import {
-	inspectionFindingReport,
-	qualityFindingReport,
 	toUniqueInspectionFindings,
 	type VerifiedInspectionFinding,
 	verifyInspectionFinding,
@@ -45,6 +45,38 @@ import {
 
 // the loop's final message: the risk places of a mechanism that reaches outside the module paths
 const finalMessage = z.object({ riskPlaces: z.array(riskPlace).optional() })
+
+// a kind's finding pass: its system prompt, its task line, its subject read, and the isolated reader of its candidates
+type InspectionFindingPass = {
+	findingsPromptName: PromptName
+	taskPromptName: PromptName
+	subjectPromptName: PromptName
+	readInspectionFindingCandidates?: (snapshotFiles: Map<string, string>) => Promise<InspectionFindingCandidate[]>
+}
+
+// Performance's pass, which reads its candidates from the repository map in process
+const PERFORMANCE_FINDING_PASS: InspectionFindingPass = {
+	findingsPromptName: "inspection-performance-findings",
+	taskPromptName: "inspection-performance-task",
+	subjectPromptName: "read-inspection-subject",
+}
+
+// Quality's and Security's passes, which read their candidates in an isolated child process. each reader is called by
+// its imported name, so a test's stub of the module's export reaches it
+const FINDING_PASSES: Partial<Record<InspectionKind, InspectionFindingPass>> = {
+	quality: {
+		findingsPromptName: "inspection-quality-findings",
+		taskPromptName: "inspection-quality-task",
+		subjectPromptName: "read-quality-subject",
+		readInspectionFindingCandidates: (snapshotFiles) => readQualityInspectionFindingCandidates(snapshotFiles),
+	},
+	security: {
+		findingsPromptName: "inspection-security-findings",
+		taskPromptName: "inspection-security-task",
+		subjectPromptName: "read-security-subject",
+		readInspectionFindingCandidates: (snapshotFiles) => readSecurityInspectionFindingCandidates(snapshotFiles),
+	},
+}
 
 // what a finder reads, and the step it starts from
 export type InspectionFinderOptions = {
@@ -75,12 +107,12 @@ export async function runInspectionFindingPass(
 	const { inspectionKind, snapshotFiles, litellmApiKey, savePass, signal } = options
 	const map = options.pass.subjectIndex === undefined ? undefined : buildInspectionMap(snapshotFiles)
 	const inspectionSubjects = INSPECTION_KINDS[inspectionKind].subjects
-	const isQualityInspection = inspectionKind === "quality"
+	const findingPass = toFindingPass(inspectionKind)
 	let pass = options.pass
 
 	// the model can read the snapshot directly even if the preliminary checks failed
 	const inspectionFindingCandidatesBySubject = await collectInspectionFindingCandidates(
-		isQualityInspection,
+		findingPass,
 		snapshotFiles,
 		map,
 	).catch((error) => {
@@ -93,9 +125,7 @@ export async function runInspectionFindingPass(
 	// prepare the shared instructions before the first subject
 	const isCombinedSubjectRead = shouldCombineInspectionSubjects(options.readMode, map)
 	const prompts = await buildInspectionFindingPassPrompts({ ...options, map })
-	const { template: subjectTemplate } = await fetchPromptTemplate(
-		isQualityInspection ? "read-quality-subject" : "read-inspection-subject",
-	)
+	const { template: subjectTemplate } = await fetchPromptTemplate(findingPass.subjectPromptName)
 
 	// the four tools, where a report adds a verified finding to the findings the next save keeps
 	let reportedInspectionFindings = pass.findings
@@ -110,6 +140,8 @@ export async function runInspectionFindingPass(
 		}
 	}
 	startEvidenceWindow()
+
+	// the map lookup, if the pass reads by subject
 	if (map) {
 		tools.push(
 			toInspectionTool({
@@ -211,12 +243,16 @@ export async function runInspectionFindingPass(
 	return pass
 }
 
+// the most bytes an incremental read's files may hold for its subjects to share one session
+const MAX_COMBINED_SUBJECT_READ_BYTES = 64 * 1024
+
 // Small incremental reads share an evidence window across subjects. Full reads isolate each subject.
 function shouldCombineInspectionSubjects(
 	mode: InspectionFinderOptions["readMode"],
 	map?: InspectionRepositoryMap,
 ): boolean {
-	return mode === "incremental" && !!map && map.files.reduce((sum, file) => sum + file.bytes, 0) <= 32 * 1024
+	const mapBytes = map?.files.reduce((byteSum, mapFile) => byteSum + mapFile.bytes, 0) ?? 0
+	return mode === "incremental" && !!map && mapBytes <= MAX_COMBINED_SUBJECT_READ_BYTES
 }
 
 function subjectTask(
@@ -285,6 +321,8 @@ function toAnsweredPass({
 		}
 		return { ...pass, isRetryingTruncatedTurn: true, messages: completeMessages }
 	}
+
+	// a complete turn's tool calls are answered before the last step
 	pass = { ...pass, isRetryingTruncatedTurn: false }
 	if (toolUses.length && !isLastStep) {
 		return { ...pass, messages: [...pass.messages, answerToolUses(toolUses)] }
@@ -315,7 +353,7 @@ async function buildInspectionFindingPassPrompts({
 }): Promise<InspectionFindingPassPrompts> {
 	// the fragments, the system prompt, and the field notes block, empty for a Topic with none
 	const [taskLine, compaction, { prompt: systemPrompt }, fieldNotesBlock] = await Promise.all([
-		loadPromptFragment(inspectionKind === "quality" ? "inspection-quality-task" : "inspection-performance-task"),
+		loadPromptFragment(toFindingPass(inspectionKind).taskPromptName),
 		loadPromptFragment("inspection-finding-pass-compaction"),
 		buildInspectionFindingsPrompt(modulePaths, inspectionKind),
 		writeInspectionFieldNotesBlock(fieldNotes, pass.nonce),
@@ -346,23 +384,24 @@ export async function buildInspectionFindingsPrompt(
 	modulePaths: string[] | null,
 	inspectionKind: InspectionKind = "performance",
 ): Promise<BuiltPrompt> {
-	const [{ template, name, registryPrompt }, inspectionHotPathBlock] = await Promise.all([
-		fetchPromptTemplate(
-			inspectionKind === "quality" ? "inspection-quality-findings" : "inspection-performance-findings",
-		),
-		loadPromptFragment("inspection-hot-path"),
-	])
+	const [{ template: promptTemplate, name: promptName, registryPrompt }, inspectionHotPathBlock, securityConductBlock] =
+		await Promise.all([
+			fetchPromptTemplate(toFindingPass(inspectionKind).findingsPromptName),
+			loadPromptFragment("inspection-hot-path"),
+			loadSecurityConductBlock(inspectionKind),
+		])
 	const prompt = writePrompt(
-		template,
+		promptTemplate,
 		{ modulePaths: modulePaths?.join("\n") || "none" },
 		{
 			inspectionHotPathBlock,
+			securityConductBlock,
 			checks: INSPECTION_KINDS[inspectionKind].findingTypes
 				.map((findingType) => `${findingType} (${FINDING_TYPE_SUBJECTS[findingType]})`)
 				.join(", "),
 		},
 	)
-	return { prompt, name, registryPrompt }
+	return { prompt, name: promptName, registryPrompt }
 }
 
 // the report tool: a verified report is added to the pass, and a refused one returns its reason to correct
@@ -374,7 +413,7 @@ function toReportTool(
 	return toInspectionTool({
 		name: "reportInspectionFinding",
 		description: "Records one finding. Code checks it against the snapshot and returns why it was refused, if it was.",
-		inputSchema: inspectionKind === "quality" ? qualityFindingReport : inspectionFindingReport,
+		inputSchema: toFindingReportSchema(inspectionKind),
 		run: (report) => {
 			const verification = verifyInspectionFinding({ inspectionKind, report, snapshotFiles })
 			if (verification.status === "refused") {
@@ -401,15 +440,20 @@ function toRiskPlaces(message: Anthropic.Beta.BetaMessage): RiskPlace[] {
 	}
 }
 
+// a kind's own finding pass, or Performance's
+function toFindingPass(inspectionKind: InspectionKind): InspectionFindingPass {
+	return FINDING_PASSES[inspectionKind] ?? PERFORMANCE_FINDING_PASS
+}
+
 // Share the session loop while keeping each possible finding in its subject.
 async function collectInspectionFindingCandidates(
-	isQualityInspection: boolean,
+	{ readInspectionFindingCandidates }: InspectionFindingPass,
 	snapshotFiles: Map<string, string>,
 	map?: InspectionRepositoryMap,
 ): Promise<ReadonlyMap<InspectionSubject, readonly InspectionFindingCandidate[]> | undefined> {
-	return isQualityInspection
+	return readInspectionFindingCandidates
 		? Map.groupBy(
-				await readQualityInspectionFindingCandidates(snapshotFiles),
+				await readInspectionFindingCandidates(snapshotFiles),
 				(inspectionFindingCandidate) => inspectionFindingCandidate.subject,
 			)
 		: map

@@ -1,9 +1,9 @@
 ---
 title: Inspection podcast episode segment script
-version: 8
+version: 9
 model tier: premium
 description: Writes one chapter of a Health Code Inspection podcast episode as two-host dialogue in its parts, with the file, symbol, and components each turn speaks of and a finding chapter's highlight on the architecture map.
-updated: 2026-12-09
+updated: 2026-12-10
 ---
 
 {{currentDayBlock}}
@@ -65,6 +65,13 @@ For Tech Stack:
   which supplied evidence justifies the migration and what a maintainer should check.
 - For the architecture chapter, briefly explain what Carl checked. Mention any partial coverage. Do not claim that
   nothing needs fixing, repeat earlier recommendations or fill the chapter with a tour of the architecture.
+
+For Security:
+- In a finding chapter the problem part says who could reach the weakness and what it would let them read, change or
+  run, in place of how it grows with the data. Vienna asks how likely that is.
+- For the architecture chapter, Carl says briefly what he checked: the code the inspection read, for the weaknesses a
+  Security inspection looks for. He replays no earlier issue. He says the inspection is not a penetration test and
+  never says the code is secure or that nothing needs fixing.
 
 For other kinds, the architecture chapter, which the episode has only if no open finding is left to narrate:
 - Carl says the inspection found nothing to fix.

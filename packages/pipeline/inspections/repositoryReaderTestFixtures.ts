@@ -1,6 +1,60 @@
-// the repository fixtures the inspection tests share: a public repository's metadata as a reader returns it, and a
-// workspace member's files that sum to a size
+// the fixtures the inspection tests share: a public repository's metadata as a reader returns it, a workspace member's
+// files that sum to a size, a checkpoint store that holds a pass, a verified finding, and a config that marks its run
+import { mkdtempSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import {
+	createMemoryCheckpointStore,
+	type InspectionCheckpointStore,
+	type InspectionFindingPassCheckpoint,
+	type InspectionRechecks,
+} from "./inspectionCheckpoint"
+import { EMPTY_ARCHITECTURE } from "./readInspectionArchitecture"
 import type { RepositoryMetadata, RepositoryTreeEntry } from "./repositoryReader"
+import { type VerifiedInspectionFinding, verifyInspectionFinding } from "./verifyInspectionFinding"
+
+/**
+ * Returns a verified finding, or throws an error with the refusal's reason.
+ */
+export function toVerifiedTestFinding(
+	verifyInput: Parameters<typeof verifyInspectionFinding>[0],
+): VerifiedInspectionFinding {
+	const verifyInspectionFindingResult = verifyInspectionFinding(verifyInput)
+	if (verifyInspectionFindingResult.status !== "verified") {
+		throw new Error(verifyInspectionFindingResult.reason)
+	}
+	return verifyInspectionFindingResult.inspectionFinding
+}
+
+/**
+ * Returns a config file's text that writes a marker file if anything runs it, and the marker's path.
+ */
+export function toRunMarkerConfig(markerDirectoryPrefix: string): { marker: string; config: string } {
+	const markerPath = join(mkdtempSync(join(tmpdir(), markerDirectoryPrefix)), "executed")
+	return { marker: markerPath, config: `require('node:fs').writeFileSync(${JSON.stringify(markerPath)},'loaded')` }
+}
+
+/**
+ * Returns a memory checkpoint store that holds a pass, an empty architecture read with its shared limit, and rechecks.
+ */
+export async function toTestCheckpointStore({
+	pass: inspectionFindingPass,
+	sharedLimitDollars = 10,
+	rechecks: checkpointRechecks = null,
+}: {
+	pass: InspectionFindingPassCheckpoint
+	sharedLimitDollars?: number
+	rechecks?: InspectionRechecks | null
+}): Promise<InspectionCheckpointStore> {
+	// a memory store written with the pass, an empty architecture read, and the rechecks
+	const checkpointStore = createMemoryCheckpointStore()
+	const checkpointArchitecture = { read: EMPTY_ARCHITECTURE, dollars: 0, sharedLimitDollars }
+	await checkpointStore.write(
+		{ pass: inspectionFindingPass, architecture: checkpointArchitecture, rechecks: checkpointRechecks },
+		0,
+	)
+	return checkpointStore
+}
 
 // a public repository, as the reader returns it
 export const SHOP_REPOSITORY: RepositoryMetadata = {

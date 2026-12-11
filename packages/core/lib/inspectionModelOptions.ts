@@ -1,6 +1,12 @@
-import { DEFAULT_INSPECTION_MODEL, type InspectionModel, inspectionModels } from "@carlnotes/contracts/enums"
+import {
+	DEFAULT_INSPECTION_MODEL,
+	type InspectionKind,
+	type InspectionModel,
+	inspectionModels,
+} from "@carlnotes/contracts/enums"
+import { isInspectionModelAllowed, SECURITY_INSPECTION_MODEL } from "@carlnotes/contracts/inspectionProviders"
 import { toDefaultInspectionEstimateCents } from "@carlnotes/contracts/inspections"
-import { NEW_INSPECTION_COPY, type NewInspectionKind, type NewInspectionState } from "./newInspection"
+import { NEW_INSPECTION_COPY, type NewInspectionState } from "./newInspection"
 
 const INSPECTION_MODEL_NAMES: Record<InspectionModel, string> = {
 	anthropicPremium: "Claude Fable 5.2",
@@ -9,10 +15,7 @@ const INSPECTION_MODEL_NAMES: Record<InspectionModel, string> = {
 	openaiStandard: "GPT-6.2 Sol",
 }
 
-// Only Opus is available for the Security preview.
-export const SECURITY_INSPECTION_MODEL = "anthropicStandard"
-
-/** Keep the owner's model selection when they switch back from the restricted preview. */
+/** Keep the owner's model selection when they switch back from Security's restricted model. */
 export function toInspectionModelField({ inspectionKind = "performance", inspectionModel }: NewInspectionState): {
 	value: InspectionModel
 	description?: string
@@ -27,7 +30,7 @@ export function toInspectionModelField({ inspectionKind = "performance", inspect
 }
 
 /** Both apps keep unavailable choices visible. */
-export function toInspectionModelOptions(inspectionKind: NewInspectionKind): {
+export function toInspectionModelOptions(inspectionKind: InspectionKind): {
 	value: InspectionModel
 	label: string
 	isDisabled: boolean
@@ -35,7 +38,7 @@ export function toInspectionModelOptions(inspectionKind: NewInspectionKind): {
 	return inspectionModels.map((value) => ({
 		value,
 		label: INSPECTION_MODEL_NAMES[value],
-		isDisabled: inspectionKind === "security" && value !== SECURITY_INSPECTION_MODEL,
+		isDisabled: !isInspectionModelAllowed(inspectionKind, value),
 	}))
 }
 

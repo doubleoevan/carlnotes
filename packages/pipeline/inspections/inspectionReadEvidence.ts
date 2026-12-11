@@ -8,7 +8,7 @@ import { readInspectionAliasIdentity } from "@carlnotes/models/models"
 import { providerContext } from "@carlnotes/server/inspectionInventory"
 import { and, eq } from "drizzle-orm"
 import type { InspectionCheckpointStore } from "./inspectionCheckpoint"
-import { decideInspectionRead } from "./inspectionReadDecision"
+import { decideInspectionRead, expandSecurityReadPaths } from "./inspectionReadDecision"
 import { buildInspectionMap, type InspectionRepositoryMap, unchangedInspectionFiles } from "./inspectionRepositoryMap"
 import { readInspectionRulebook } from "./inspectionRulebook"
 import { toModulePathsHash } from "./inspectionSnapshot"
@@ -128,16 +128,7 @@ export async function planInspectionRead(input: PlanInput): Promise<EvidencePlan
 		isAncestor: comparison?.isAncestor === true,
 		now: new Date(),
 	})
-	if (inspectionKind === "quality" && decision.mode === "incremental") {
-		const expanded = await expandQualityReadPaths(snapshotFiles, decision.paths, decision.remainingBytes)
-		if (expanded) {
-			decision.paths = expanded
-		} else {
-			decision.mode = "full"
-			decision.reasons.push("coverage")
-			decision.paths = [...snapshotFiles.keys()]
-		}
-	}
+	await expandIncrementalReadPaths({ decision, inspectionKind, snapshotFiles, map })
 	return {
 		rules,
 		decision,
@@ -147,6 +138,42 @@ export async function planInspectionRead(input: PlanInput): Promise<EvidencePlan
 		map,
 		selection,
 		commitCount: comparison?.commitCount ?? null,
+	}
+}
+
+// Quality adds its duplicate copies and Security the files its selection imports. If they don't fit, the read turns
+// full.
+async function expandIncrementalReadPaths({
+	decision,
+	inspectionKind,
+	snapshotFiles,
+	map,
+}: {
+	decision: EvidencePlan["decision"]
+	inspectionKind: InspectionKind
+	snapshotFiles: Map<string, string>
+	map: InspectionRepositoryMap
+}): Promise<void> {
+	// a full read already reads every file
+	if (decision.mode !== "incremental") {
+		return
+	}
+
+	// the kind's expanded selection, or undefined for a kind that keeps the planner's
+	const expandedPaths =
+		inspectionKind === "quality"
+			? await expandQualityReadPaths(snapshotFiles, decision.paths, decision.remainingBytes)
+			: inspectionKind === "security"
+				? expandSecurityReadPaths(map, decision.paths, decision.remainingBytes)
+				: undefined
+
+	// an expansion that does not fit turns the read full
+	if (expandedPaths) {
+		decision.paths = expandedPaths
+	} else if (expandedPaths === null) {
+		decision.mode = "full"
+		decision.reasons.push("coverage")
+		decision.paths = [...snapshotFiles.keys()]
 	}
 }
 

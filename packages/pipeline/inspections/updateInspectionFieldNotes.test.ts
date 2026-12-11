@@ -3,7 +3,13 @@
 // refused call writing nothing, the prompt's fences with the raters' notes and the rejected notes, and the background
 // block, which is empty with no field notes
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
-import { restoreConnectionPool, type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import type { InspectionKind } from "@carlnotes/contracts/enums"
+import {
+	restoreConnectionPool,
+	type SentQuery,
+	stubConnectionPool,
+	toPlainSentValue,
+} from "@carlnotes/db/connectionPoolStub"
 import * as visitorPageCaches from "@carlnotes/db/visitorPageCaches"
 import { toUntrustedFences } from "@carlnotes/models/prompts/untrustedFenceTestFixtures"
 import * as monitoring from "@carlnotes/server/monitoring"
@@ -51,10 +57,12 @@ async function runFieldNotesStep({
 	writtenRows = [],
 	checkpoint = CHECKPOINT,
 	modelText = JSON.stringify({ addedFieldNotes: [], outdatedFieldNoteIds: [] }),
+	inspectionKind = "performance",
 }: {
 	writtenRows?: unknown[][]
 	checkpoint?: InspectionCheckpoint | null
 	modelText?: string
+	inspectionKind?: InspectionKind
 }): Promise<{
 	// the step's result, and the queries, model requests, and charges it made
 	result: Awaited<ReturnType<typeof updateInspectionFieldNotes>>
@@ -74,7 +82,7 @@ async function runFieldNotesStep({
 		inspectionId: "inspection-1",
 		topicId: "topic-1",
 		ownerId: "owner-1",
-		inspectionKind: "performance",
+		inspectionKind,
 		commitSha: "abc1234",
 		modulePaths: null,
 		startedAt: new Date("2026-12-04T00:00:00Z"),
@@ -218,8 +226,9 @@ test("the prompt fences the repository, the findings, the dismissals, the field 
 		rejectedFieldNotes: REJECTED_FIELD_NOTES,
 	})
 
-	// every placeholder filled, and each value inside a fence
+	// every placeholder filled with no Security conduct rule, and each value inside a fence
 	expect(prompt).not.toContain("{{")
+	expect(prompt).not.toContain("Never write a secret value")
 	const fencedText = toUntrustedFences(prompt)
 		.map((fence) => fence.value)
 		.join("\n")
@@ -240,4 +249,22 @@ test("the background block is empty with no field notes and fences each note und
 	const block = await inspectionFieldNotes.writeInspectionFieldNotesBlock(["The cache\nholds one hour."], "nonce-1")
 	expect(block).toContain("<untrusted-data-nonce-1>\n- The cache holds one hour.\n</untrusted-data-nonce-1>")
 	expect(block).not.toContain("{{")
+})
+
+test("a Security field note keeps no secret value the model repeats", async () => {
+	// a key joined at run time, which the model repeats in a note
+	const paymentKey = ["sk", "live", "Q7xMarker9Zk2Lw5Pv8"].join("_")
+	const modelText = JSON.stringify({
+		addedFieldNotes: [{ text: `The billing client in src/billing.ts holds ${paymentKey} in source.` }],
+		outdatedFieldNoteIds: [],
+	})
+	const { sentQueries, modelRequests } = await runFieldNotesStep({ modelText, inspectionKind: "security" })
+
+	// the shared prompt with the Security conduct rule, and an inserted note with the key redacted
+	expect(JSON.stringify(modelRequests[0])).toContain("Carl inspects for Security problems")
+	expect(JSON.stringify(modelRequests[0])).toContain("Never write a secret value, an exploit")
+	const fieldNoteInserts = sentQueries.filter(({ text }) => text.startsWith('insert into "inspection_field_notes"'))
+	const insertedValues = fieldNoteInserts.flatMap(({ values }) => values.map(toPlainSentValue))
+	expect(insertedValues).toContain("The billing client in src/billing.ts holds ••••5Pv8 in source.")
+	expect(JSON.stringify(insertedValues)).not.toContain(paymentKey)
 })

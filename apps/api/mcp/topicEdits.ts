@@ -1,6 +1,7 @@
 // the mcp edit_topic tool's flow: read the topic as its page does, preview an edit that needs the user's agreement,
 // and save every other edit, or a confirmed one, through the chat's own save path
 
+import { isSecurityVisibilityRefused, SECURITY_VISIBILITY_REFUSAL } from "@carlnotes/contracts/inspections"
 import type { ChatToolCall } from "@carlnotes/contracts/payloads"
 import { type EditableTopicFields, toEditableTopicDraft } from "@carlnotes/contracts/topicEdits"
 import type { ProposeTopicEditPayload, TopicDraft } from "@carlnotes/contracts/topicPayloads"
@@ -86,8 +87,19 @@ export async function editTopic({
 		return { status: "forbidden" }
 	}
 
-	// an edit that needs the user's agreement returns its preview until a confirmation for it comes back
+	// a Security Topic never goes public, so an edit that asks for it saves nothing and asks for no confirmation
 	const editableTopicFields = toEditableTopicFields(topicPage)
+	if (isSecurityVisibilityRefused(topicPage.inspectionKind, topicEdit.visibility)) {
+		return {
+			status: "saved",
+			...toEditTopicResultTopic(topicPage, toEditableTopicDraft(editableTopicFields)),
+			savedLines: [],
+			rejectedLines: [toRejectionToast("save the settings", SECURITY_VISIBILITY_REFUSAL)],
+			serverToolCallOutputs: [SECURITY_VISIBILITY_REFUSAL],
+		}
+	}
+
+	// an edit that needs the user's agreement returns its preview until a confirmation for it comes back
 	const topicEditConfirmationOptions = { userId, topicId, topicEdit, topicTeamChange, editableTopicFields }
 	const topicEditConfirmationReasons = toTopicEditConfirmationReasons(topicEditConfirmationOptions)
 	const isConfirmed = confirmation !== null && isTopicEditConfirmed(topicEditConfirmationOptions, confirmation)

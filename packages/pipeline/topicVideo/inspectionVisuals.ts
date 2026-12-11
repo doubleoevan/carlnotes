@@ -4,8 +4,8 @@
 import { type InspectionChapterKind, inspectionChapterKinds } from "@carlnotes/contracts/payloads"
 import { z } from "zod"
 import type { InspectionArchitecture } from "../inspections/readInspectionArchitecture"
-import type { InspectionSourceLines } from "./inspectionCodeStills"
 import { type InspectionGraph, toInspectionDiagramD2Text } from "./inspectionDiagrams"
+import type { InspectionSourceLines } from "./inspectionSourceLines"
 
 // how a finding chapter's narration moves: a request flow, a repeated call, or neither
 export const inspectionChapterMotions = ["flow", "repeat", "none"] as const

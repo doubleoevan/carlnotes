@@ -1,7 +1,9 @@
 // create_inspection's call: the preview the web's new inspection dialog shows, with a signed confirmation, and the
 // create a confirmed call runs, both through the functions the dialog's routes call. every refusal names its reason and
 // writes nothing, and the repository's owner, name, and module paths are fenced
+
 import type { InspectionKind } from "@carlnotes/contracts/enums"
+import { SECURITY_MODEL_UNAVAILABLE_LINE } from "@carlnotes/contracts/inspectionProviders"
 import {
 	INSPECTION_SIZE_LIMIT_BYTES,
 	type InspectionPreviewResponse,
@@ -77,6 +79,7 @@ const CREATE_REFUSAL_TEXTS: Record<
 	budgetSpent: "The account's monthly budget is spent. Inspections come back on the 1st.",
 	paused: "Carl couldn’t start this inspection. Check the topic and try again.",
 	switchedOff: "Inspections are paused for now. Try again later.",
+	securityModelUnavailable: SECURITY_MODEL_UNAVAILABLE_LINE,
 }
 
 /**
@@ -103,6 +106,8 @@ export async function callCreateInspection({
 			githubRepositoryId: previewResult.githubRepositoryId,
 		}
 		const signedPreview = { purpose: CREATE_INSPECTION_PURPOSE, subject: { ...subject, ...confirmedPreview } }
+
+		// a confirmation signed for this preview creates the Topic, and otherwise the preview asks for one
 		if (isSignedConfirmation({ ...signedPreview, confirmation })) {
 			const created = await createInspectionTopic({ ...inspectionTopicRequest, confirmedPreview })
 			return toCreateResult(request, created)
@@ -110,6 +115,8 @@ export async function callCreateInspection({
 		const previewConfirmation = toSignedConfirmation(signedPreview)
 		return toPreviewedResult(request, previewResult.inspectionPreview, previewConfirmation)
 	}
+
+	// an unavailable repository read says so, and any other preview result is a refusal
 	return previewResult.status === "unavailable" ? toUnavailableResult() : toRefusedResult(request, previewResult)
 }
 
@@ -162,6 +169,8 @@ async function toCreateResult(
 				.where(eq(topics.id, createResult.topicId))
 			const topicName = createdTopic?.name ?? ""
 			const url = `${SITE_URL}${toTopicPath({ id: createResult.topicId, name: topicName })}`
+
+			// the result fences the Topic's name and says whether its first inspection started
 			const fencedName = request.toFencedText(topicName)
 			const startMessage = createResult.isStarted
 				? "and started its first inspection"

@@ -11,21 +11,24 @@ import {
 	DEFAULT_NEW_INSPECTION_SETTINGS,
 	EMPTY_NEW_INSPECTION,
 	INSPECTION_KIND_OPTIONS,
+	isCustomerSecurityRefusal,
+	toCustomerModelLine,
 	toInspectionCreatePayload,
 	toInspectionEstimateLabel,
+	toInspectionKindOptions,
 	toInspectionPreviewPayload,
 	toInspectionRefusalLine,
 	toInspectionVisibilityMessage,
 	toModuleLabel,
 	toNewInspectionTopicName,
-	toPickerModules,
-	toPickerTotal,
+	toPickableInspectionKindOptions,
 	withInspectionKind,
 	withInspectionPreviewResult,
 	withRepositoryUrl,
-	withToggledModule,
+	withSecurityModelUnavailable,
 } from "./newInspection"
-import { NEW_INSPECTION_STORY_REQUESTS, NEW_INSPECTION_STORY_STATES } from "./newInspectionStories"
+import { toPickerModules, toPickerTotal, withToggledModule } from "./newInspectionModules"
+import { NEW_INSPECTION_STORY_STATES } from "./newInspectionStories"
 
 // a repository of two modules, 18.0 MB in all
 const MODULES = [
@@ -69,39 +72,101 @@ test("the AI model reprices a measured selection and sends that price on Start",
 	}
 })
 
-test("only Nightshift enables Security and it never sends a live inspection request", async () => {
-	// Switching to Security preserves the previous model for other kinds.
+test("Security previews and creates security on Claude Opus and never public, and switching back restores both", () => {
+	// a draft on another model, switched to Security, which shows Opus and its restriction
 	const draft = withInspectionModel(NEW_INSPECTION_STORY_STATES.modulesPicked, "openaiStandard")
 	const security = withInspectionKind(draft, "security")
-	const preview = await NEW_INSPECTION_STORY_REQUESTS.readInspectionPreview(security)
-	expect(preview).toMatchObject({ topicName: "Bean Market Security inspection" })
-	expect(NEW_INSPECTION_STORY_REQUESTS.inspectionKindOptions).toContainEqual({
-		value: "security",
-		label: "Security",
-		isDisabled: false,
-	})
+	expect(security.inspectionPreview?.topicName).toBe("Bean Market Security inspection")
 	expect(toInspectionModelField(security)).toMatchObject({
 		value: "anthropicStandard",
 		description: "Security models are restricted.",
 	})
 	expect(toInspectionVisibilityMessage(true, true)).toBe("Security inspections can't be public.")
-	expect(canCreateInspection(security)).toBe(false)
-	expect(() => toInspectionPreviewPayload(security)).toThrow("preview-only")
 
-	// Both restrictions clear when the owner switches back.
+	// the preview and the create name security and Opus, and a public choice is sent private
+	expect(canCreateInspection(security)).toBe(true)
+	expect(toInspectionPreviewPayload(security)).toMatchObject({
+		inspectionKind: "security",
+		inspectionModel: "anthropicStandard",
+	})
+	const publicSettings = { ...DEFAULT_NEW_INSPECTION_SETTINGS, visibility: "public" as const }
+	expect(
+		toInspectionCreatePayload({ state: security, settings: publicSettings, initialTeam: undefined }),
+	).toMatchObject({
+		inspectionKind: "security",
+		inspectionModel: "anthropicStandard",
+		visibility: "private",
+	})
+	expect(
+		toInspectionCreatePayload({ state: security, settings: DEFAULT_NEW_INSPECTION_SETTINGS, initialTeam: undefined })
+			.visibility,
+	).toBe("invite")
+
+	// both restrictions clear when the owner switches back, and the earlier model returns
 	const performance = withInspectionKind(security, "performance")
 	expect(toInspectionModelField(performance)).toMatchObject({ value: "openaiStandard", description: undefined })
+	expect(toInspectionPreviewPayload(performance)).toMatchObject({ inspectionModel: "openaiStandard" })
+	expect(
+		toInspectionCreatePayload({ state: performance, settings: publicSettings, initialTeam: undefined }).visibility,
+	).toBe("public")
 	expect(toInspectionVisibilityMessage()).toBe("Only public repos can have public inspections.")
 })
 
 test("Security disables the unavailable models without changing their names", () => {
-	// The live picker keeps Security disabled.
 	const options = toInspectionModelOptions("security")
 	expect(options.filter(({ isDisabled }) => !isDisabled).map(({ value }) => value)).toEqual(["anthropicStandard"])
-	expect(INSPECTION_KIND_OPTIONS.find(({ value }) => value === "security")?.isDisabled).toBe(true)
 	expect(options.map((inspectionModelOption) => inspectionModelOption.label)).toEqual(
 		toInspectionModelOptions("performance").map((inspectionModelOption) => inspectionModelOption.label),
 	)
+})
+
+test("an own-key Security preview names the account's Opus model and offers no model choice", () => {
+	const { inspectionPreview } = NEW_INSPECTION_STORY_STATES.securityCustomerModel
+	expect(canChooseInspectionModel(NEW_INSPECTION_STORY_STATES.securityCustomerModel)).toBe(false)
+	expect(toCustomerModelLine(inspectionPreview?.customerModelId ?? "")).toBe(
+		"Carl reads with anthropic.claude-opus-5-5-v1:0 on your account.",
+	)
+})
+
+test("an own key without Claude Opus turns Security off under its own name and picks Performance in its place", () => {
+	// only an own key's refusal of Security counts, never the platform's refusal or another kind's result
+	const securityState = { ...PREVIEWED_STATE, inspectionKind: "security" as const, modulePaths: ["apps/api"] }
+	const customerRefusal = { refusal: "securityModelUnavailable", isUsingCustomerModel: true } as const
+	expect(isCustomerSecurityRefusal(securityState, customerRefusal)).toBe(true)
+	expect(isCustomerSecurityRefusal(securityState, { refusal: "securityModelUnavailable" })).toBe(false)
+	expect(isCustomerSecurityRefusal(securityState, { ...PREVIEW, isUsingCustomerModel: true })).toBe(false)
+	expect(isCustomerSecurityRefusal(PREVIEWED_STATE, customerRefusal)).toBe(false)
+
+	// Performance in Security's place, with the url and the picks kept and the refusal cleared
+	const performanceState = withSecurityModelUnavailable({ ...securityState, refusal: customerRefusal })
+	expect(performanceState).toMatchObject({
+		inspectionKind: "performance",
+		isSecurityModelUnavailable: true,
+		refusal: null,
+		repositoryUrl: PREVIEWED_STATE.repositoryUrl,
+		modulePaths: ["apps/api"],
+	})
+
+	// Security listed under its own name but off, and every other kind as the picker lists it
+	const pickerOptions = toInspectionKindOptions(true)
+	const pickableOptions = toPickableInspectionKindOptions(pickerOptions, performanceState)
+	expect(pickableOptions.find(({ value }) => value === "security")).toEqual({
+		value: "security",
+		label: "Security",
+		isDisabled: true,
+	})
+	expect(pickableOptions.filter(({ value }) => value !== "security")).toEqual(
+		pickerOptions.filter(({ value }) => value !== "security"),
+	)
+	expect(toPickableInspectionKindOptions(pickerOptions, securityState)).toEqual(pickerOptions)
+
+	// a new url keeps the kind picked and Security off
+	expect(withRepositoryUrl("https://github.com/acme/other", performanceState)).toEqual({
+		...EMPTY_NEW_INSPECTION,
+		repositoryUrl: "https://github.com/acme/other",
+		inspectionKind: "performance",
+		isSecurityModelUnavailable: true,
+	})
 })
 
 test("only platform owners can switch models after a budget refusal", () => {
@@ -255,18 +320,37 @@ describe("the create", () => {
 	})
 })
 
-test("the picker names the three implemented kinds and marks only future ones as coming soon", () => {
+test("the picker offers Security with its flag on and shows Security (soon) that can't be picked with it off", () => {
+	// the live flag, which is on
+	expect(INSPECTION_KIND_OPTIONS).toEqual(toInspectionKindOptions(true))
 	expect(INSPECTION_KIND_OPTIONS.map(({ label }) => label)).toEqual([
 		"Performance",
 		"Code Quality",
-		"Security (soon)",
+		"Security",
 		"Tech Stack",
 	])
 	expect(INSPECTION_KIND_OPTIONS.filter(({ isDisabled }) => !isDisabled).map(({ value }) => value)).toEqual([
 		"performance",
 		"quality",
+		"security",
 		"upgrades",
 	])
+
+	// the flag off
+	expect(toInspectionKindOptions(false).map(({ label }) => label)).toEqual([
+		"Performance",
+		"Code Quality",
+		"Security (soon)",
+		"Tech Stack",
+	])
+	expect(toInspectionKindOptions(false).find(({ value }) => value === "security")?.isDisabled).toBe(true)
+
+	// the flag on
+	expect(toInspectionKindOptions(true).find(({ value }) => value === "security")).toEqual({
+		value: "security",
+		label: "Security",
+		isDisabled: false,
+	})
 })
 
 test("Tech Stack previews preserve the selected type and identify unsupported workspaces", () => {
@@ -299,6 +383,8 @@ test("changing inspection type keeps the draft and workspace selection through a
 	expect(refused.isPrivateRepository).toBe(true)
 	expect(toPickerModules(refused)).toEqual(MODULES)
 	expect(canCreateInspection(refused)).toBe(false)
+
+	// A supported type's preview allows the create again with the same workspaces.
 	const recovered = withInspectionPreviewResult(withInspectionKind(refused, "performance"), PREVIEW)
 	expect(canCreateInspection(recovered)).toBe(true)
 	expect(recovered.modulePaths).toEqual(["apps/api"])

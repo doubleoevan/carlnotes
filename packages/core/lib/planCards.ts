@@ -1,7 +1,7 @@
 // the plan cards' rules: which plan the user is on, which badge displays on the plans page cards, the line under the
 // plans page heading, each plan's card lines, and the monthly scan estimate
 
-import { isPaidPlan } from "@carlnotes/contracts/enums"
+import { type InspectionKind, isInspectionEnabled, isPaidPlan } from "@carlnotes/contracts/enums"
 import { INSPECTION_KIND_NAMES } from "@carlnotes/contracts/inspectionKinds"
 import {
 	type BillingInterval,
@@ -10,7 +10,6 @@ import {
 	isEnterprisePlan,
 	PLANS,
 	type Plan,
-	type PlannedInspectionKind,
 	SCAN_COST_CENTS,
 	userTopicLimit,
 } from "@carlnotes/contracts/plans"
@@ -55,8 +54,14 @@ export function toMonthlyScanEstimate(monthlyBudgetCents: number): number {
 // one line of a plan card, and whether it is raised on the yearly interval
 export type PlanCardLine = { label: string; isRaised?: boolean; isBold?: boolean }
 
-// what a plan card's lines read: the interval shown and the user's grandfathered Free topic slots
-type PlanCardLineOptions = { plan: Plan; isYearly: boolean; freeTopicLimit?: number | null }
+// what a plan card's lines read: the interval shown, the user's grandfathered Free topic slots, and whether Security is
+// available, which defaults to its flag
+type PlanCardLineOptions = {
+	plan: Plan
+	isYearly: boolean
+	freeTopicLimit?: number | null
+	isSecurityEnabled?: boolean
+}
 
 // the podcast line, by whether the plan gets full podcast episodes
 const PODCAST_QUOTA_LABELS = {
@@ -64,40 +69,41 @@ const PODCAST_QUOTA_LABELS = {
 	short: "Short podcast for latest brew only",
 } as const
 
-// Planned kinds remain visible without offering unimplemented inspection actions.
-export const plannedInspectionNames = {
-	...INSPECTION_KIND_NAMES,
-	security: "Security",
-} as const
 const inspectionFrequencyLabels = {
 	monthly: "monthly",
 	weekly: "weekly",
 	push: "on every push to the default branch",
 } as const
-export const plannedInspectionKinds: PlannedInspectionKind[] = ["performance", "security", "upgrades", "quality"]
+export const plannedInspectionKinds: InspectionKind[] = ["performance", "security", "upgrades", "quality"]
 
 // show the available choices on both the plan cards and the budget table
-function inspectionScheduleLabel(plan: EnterprisePlan, inspectionKind: PlannedInspectionKind): string {
-	const frequency = INSPECTION_FREQUENCY[plan][inspectionKind]
+function inspectionScheduleLabel(enterprisePlan: EnterprisePlan, inspectionKind: InspectionKind): string {
+	const frequency = INSPECTION_FREQUENCY[enterprisePlan][inspectionKind]
 	return frequency === "weekly" && inspectionKind !== "security"
 		? "monthly or weekly"
 		: inspectionFrequencyLabels[frequency]
 }
 
 // Share the schedule with Feature windows without parsing the card's display text.
-export function toInspectionFrequencyLabel(plan: Plan, inspectionKind: PlannedInspectionKind): string {
+export function toInspectionFrequencyLabel(plan: Plan, inspectionKind: InspectionKind): string {
 	if (!isEnterprisePlan(plan)) {
 		return "—"
 	}
 	return inspectionScheduleLabel(plan, inspectionKind) + inspectionAvailabilitySuffix(inspectionKind)
 }
 
-function inspectionAvailabilitySuffix(inspectionKind: PlannedInspectionKind): string {
-	// Pausing new runs does not change which inspection kinds have shipped.
-	return Object.hasOwn(INSPECTION_KIND_NAMES, inspectionKind) ? "" : " (soon)"
+/**
+ * Returns " (soon)" for Security until its flag turns on, and nothing for every other kind. Pausing new Inspections of
+ * a shipped kind leaves its name unchanged.
+ */
+export function inspectionAvailabilitySuffix(
+	inspectionKind: InspectionKind,
+	isSecurityEnabled = isInspectionEnabled("security"),
+): string {
+	return inspectionKind === "security" && !isSecurityEnabled ? " (soon)" : ""
 }
 
-function toInspectionPlanLine(plan: Plan, inspectionKind: PlannedInspectionKind): string {
+function toInspectionPlanLine(plan: Plan, inspectionKind: InspectionKind, isSecurityEnabled?: boolean): string {
 	if (!isEnterprisePlan(plan)) {
 		return ""
 	}
@@ -106,16 +112,18 @@ function toInspectionPlanLine(plan: Plan, inspectionKind: PlannedInspectionKind)
 	const frequency = INSPECTION_FREQUENCY[plan][inspectionKind]
 	const label = inspectionScheduleLabel(plan, inspectionKind)
 	const frequencyLabel = label.charAt(0).toUpperCase() + label.slice(1) + (frequency === "push" ? " ·" : "")
-	return `${frequencyLabel} ${plannedInspectionNames[inspectionKind].toLowerCase()} inspections${inspectionAvailabilitySuffix(inspectionKind)}`
+	return `${frequencyLabel} ${INSPECTION_KIND_NAMES[inspectionKind].toLowerCase()} inspections${inspectionAvailabilitySuffix(inspectionKind, isSecurityEnabled)}`
 }
 
-function toInspectionPlanLines({ plan }: PlanCardLineOptions): PlanCardLine[] {
+function toInspectionPlanLines({ plan, isSecurityEnabled }: PlanCardLineOptions): PlanCardLine[] {
 	const count = PLANS[plan].repositoryLimit
 	return [
 		{ label: "Health Code Inspections" },
 		toMonthlyBudgetLine(plan),
 		{ label: count === 1 ? "1 repo, public or private" : `Up to ${count} repos, public or private` },
-		...plannedInspectionKinds.map((inspectionKind) => ({ label: toInspectionPlanLine(plan, inspectionKind) })),
+		...plannedInspectionKinds.map((inspectionKind) => ({
+			label: toInspectionPlanLine(plan, inspectionKind, isSecurityEnabled),
+		})),
 		{ label: "Carl learns your codebase over time" },
 		{ label: "Use your own Anthropic, OpenAI, Bedrock or Vertex key" },
 	]

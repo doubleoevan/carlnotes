@@ -10,10 +10,12 @@ import { billingSubscriptions } from "@carlnotes/db/schema/billing"
 import { inspectionFindings, inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
 import { clearVisitorPagesOfTopic } from "@carlnotes/db/visitorPageCaches"
 import { type BuiltPrompt, fetchPromptTemplate } from "@carlnotes/models/prompts/fetch"
+import { loadSecurityConductBlock } from "@carlnotes/models/prompts/fragment"
 import { writePrompt } from "@carlnotes/models/prompts/write"
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm"
 import { z } from "zod"
 import { sendSchemaLockedInspectionCall } from "./schemaLockedInspectionCall"
+import { redactInspectionSecretValues } from "./secretValues"
 
 // the most findings one call titles, the most words a title holds, and the most the shorter title the call adds holds
 const TITLE_BATCH_SIZE = 100
@@ -22,6 +24,16 @@ const MAX_SHORTER_TITLE_WORDS = 5
 
 // a quotation mark or a backtick, which no title holds
 const QUOTE_PATTERN = /["`“”]/
+
+// Legacy backfills have no owner credential. Check both the original charge and current plan before reading text.
+const PLATFORM_PAID_PUBLIC_FINDING = sql`exists (select 1 from ${inspectionRepositories}
+	join ${inspections} on ${inspections.id}=${inspectionFindings.firstInspectionId}
+	join ${billingSubscriptions} on ${billingSubscriptions.userId}=${inspectionRepositories.ownerId}
+	where ${inspectionRepositories.topicId}=${inspectionFindings.topicId}
+	and ${inspections.topicId}=${inspectionRepositories.topicId}
+	and ${inspectionRepositories.repositoryVisibility}='public' and ${inspections.repositoryVisibility}='public'
+	and ${inspectionRepositories.githubGrantId} is null and ${inspectionRepositories.pauseReason} is null
+	and ${billingSubscriptions.inspectionPayer}='platform' and ${inspections.inspectionPayer}='platform')`
 
 // the call's output. code checks each title's words, length, and id, which structured outputs do not enforce
 const inspectionFindingTitlesOutput = z.strictObject({
@@ -57,29 +69,57 @@ export async function writeInspectionFindingTitles({
 		return { titledCount: 0, untitledCount: 0, dollars: 0 }
 	}
 
-	// the call over their types and mechanisms
-	const { prompt } = await buildInspectionFindingTitlesPrompt({
+	// the titles that pass their checks, and what their call cost
+	const { titles: requestedTitles, dollars: titlesDollars } = await requestInspectionFindingTitles({
 		inspectionKind,
 		inspectionFindings: untitledInspectionFindings,
 	})
-	const call = await sendSchemaLockedInspectionCall({
-		inspectionKind,
-		role: "inspectionFindingTitles",
-		prompt,
-		outputSchema: inspectionFindingTitlesOutput,
-	})
 	const untitledCount = untitledInspectionFindings.length
-	if (!call.output) {
-		return { titledCount: 0, untitledCount, dollars: call.dollars }
+	if (!requestedTitles.size) {
+		return { titledCount: 0, untitledCount, dollars: titlesDollars }
 	}
 
-	// the titles that pass their checks, and no visitor's copy of the Topic's page shows the findings untitled
-	const titles = toInspectionFindingTitles(call.output, untitledInspectionFindings)
-	const titledCount = await saveInspectionFindingTitles(topicId, titles)
+	// no visitor's copy of the Topic's page shows the findings untitled
+	const titledCount = await saveInspectionFindingTitles(topicId, requestedTitles)
 	if (titledCount) {
 		await clearVisitorPagesOfTopic(topicId)
 	}
-	return { titledCount, untitledCount, dollars: call.dollars }
+	return { titledCount, untitledCount, dollars: titlesDollars }
+}
+
+/**
+ * Asks the kind's titles model for the findings' titles in one call, and returns the titles that pass their checks,
+ * keyed by finding id, with the call's cost. A Security title has any secret value redacted. A refused or unreadable
+ * result returns no title.
+ */
+export async function requestInspectionFindingTitles({
+	inspectionKind,
+	inspectionFindings,
+}: {
+	inspectionKind: InspectionKind
+	inspectionFindings: UntitledInspectionFinding[]
+}): Promise<{ titles: Map<string, string>; dollars: number }> {
+	// the call over their types and mechanisms
+	const { prompt: titlesPrompt } = await buildInspectionFindingTitlesPrompt({ inspectionKind, inspectionFindings })
+	const call = await sendSchemaLockedInspectionCall({
+		inspectionKind,
+		role: "inspectionFindingTitles",
+		prompt: titlesPrompt,
+		outputSchema: inspectionFindingTitlesOutput,
+	})
+	if (!call.output) {
+		return { titles: new Map(), dollars: call.dollars }
+	}
+
+	// the titles that pass their checks, a Security title with any secret value redacted
+	const checkedTitles = toInspectionFindingTitles(call.output, inspectionFindings)
+	const redactedTitles = new Map(
+		[...checkedTitles].map(([inspectionFindingId, inspectionFindingTitle]) => [
+			inspectionFindingId,
+			redactInspectionSecretValues(inspectionKind, inspectionFindingTitle),
+		]),
+	)
+	return { titles: redactedTitles, dollars: call.dollars }
 }
 
 /**
@@ -125,22 +165,27 @@ export async function buildInspectionFindingTitlesPrompt({
 	inspectionKind: InspectionKind
 	inspectionFindings: UntitledInspectionFinding[]
 }): Promise<BuiltPrompt> {
-	// one line for each finding, then the template with the findings fenced
+	// one line for each finding, then the template with the Security conduct rule for a Security inspection and the
+	// findings fenced
 	const inspectionFindingLines = inspectionFindings.map(
 		({ id, findingType, mechanism }) => `- ${id}, ${findingType}: ${mechanism}`,
 	)
-	const { template, name, registryPrompt } = await fetchPromptTemplate("inspection-finding-titles")
+	const [{ template: promptTemplate, name: promptName, registryPrompt }, securityConductBlock] = await Promise.all([
+		fetchPromptTemplate("inspection-finding-titles"),
+		loadSecurityConductBlock(inspectionKind),
+	])
 	const prompt = writePrompt(
-		template,
+		promptTemplate,
 		{ findings: inspectionFindingLines.join("\n") },
 		{
 			inspectionKindName: INSPECTION_KIND_NAMES[inspectionKind],
+			securityConductBlock,
 			titleMaxWords: String(MAX_TITLE_WORDS),
 			titleMaxChars: String(MAX_FINDING_TITLE_CHARS),
 			shorterTitleMaxWords: String(MAX_SHORTER_TITLE_WORDS),
 		},
 	)
-	return { prompt, name, registryPrompt }
+	return { prompt, name: promptName, registryPrompt }
 }
 
 // whether a title is a few words within the limits, with no quotation mark and no path to the finding's file
@@ -171,17 +216,7 @@ function loadUntitledInspectionFindings(topicId: string, isBackfill: boolean): P
 			and(
 				eq(inspectionFindings.topicId, topicId),
 				isNull(inspectionFindings.title),
-				// Legacy backfills have no owner credential. Check both the original charge and current plan before reading text.
-				isBackfill
-					? sql`exists (select 1 from ${inspectionRepositories}
-				join ${inspections} on ${inspections.id}=${inspectionFindings.firstInspectionId}
-				join ${billingSubscriptions} on ${billingSubscriptions.userId}=${inspectionRepositories.ownerId}
-				where ${inspectionRepositories.topicId}=${inspectionFindings.topicId}
-				and ${inspections.topicId}=${inspectionRepositories.topicId}
-				and ${inspectionRepositories.repositoryVisibility}='public' and ${inspections.repositoryVisibility}='public'
-				and ${inspectionRepositories.githubGrantId} is null and ${inspectionRepositories.pauseReason} is null
-				and ${billingSubscriptions.inspectionPayer}='platform' and ${inspections.inspectionPayer}='platform')`
-					: undefined,
+				isBackfill ? PLATFORM_PAID_PUBLIC_FINDING : undefined,
 			),
 		)
 		.orderBy(asc(inspectionFindings.createdAt), asc(inspectionFindings.id))

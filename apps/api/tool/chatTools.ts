@@ -4,7 +4,11 @@ import type { TopicToolCalls } from "@carlnotes/contracts/chatTurns"
 import { proposeTopicEditPayload } from "@carlnotes/contracts/topicPayloads"
 import { type Tool, tool } from "ai"
 import { z } from "zod"
-import { INSPECTION_TOPIC_EDIT_REFUSAL, REPOSITORY_UNAVAILABLE_VISIBILITY_REFUSAL } from "../topic/inspectionTopicEdits"
+import {
+	INSPECTION_TOPIC_EDIT_REFUSAL,
+	INSPECTION_VISIBILITY_REFUSALS,
+	isInspectionVisibilityRejection,
+} from "../topic/inspectionTopicEdits"
 import { toYoutubeSourceRejectionMessage } from "../topic/saveHelpers"
 import type { CreateTopicFromDraftResult } from "./topicDraftTools"
 import type { addTopicSource, RemoveTopicSourceResult } from "./topicSourceTools"
@@ -168,9 +172,9 @@ export function toUpdateTopicFieldsText(
 		return "Name at least one field: the title, the tags, the visibility, how often it brews, when it brews, or how many findings a brew keeps."
 	}
 
-	// an unavailable repository keeps its inspection Topic private
-	if (updateTopicFieldsResult.status === "repositoryUnavailable") {
-		return REPOSITORY_UNAVAILABLE_VISIBILITY_REFUSAL
+	// an unavailable repository keeps its inspection Topic private, and a Security Topic stays private or invite only
+	if (isInspectionVisibilityRejection(updateTopicFieldsResult)) {
+		return INSPECTION_VISIBILITY_REFUSALS[updateTopicFieldsResult.status]
 	}
 
 	// explain the plan's daily limit or the gate's rejection

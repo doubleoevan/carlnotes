@@ -1,7 +1,5 @@
 import { expect, test } from "bun:test"
-import { existsSync, mkdtempSync } from "node:fs"
-import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { existsSync } from "node:fs"
 import { isInspectionEnabled } from "@carlnotes/contracts/enums"
 import { FINDING_TYPE_SUBJECTS, INSPECTION_KINDS, MODULE_SYMBOL_NAME } from "@carlnotes/contracts/inspections"
 import { inspectionOwnerFrequency } from "@carlnotes/contracts/plans"
@@ -10,12 +8,8 @@ import { currentGuidanceEvidence } from "./inspectionGuidance"
 import { countInspectedLines, toInspectionReportCard, toInspectionScore } from "./inspectionReportCard"
 import { readInspectionRulebook } from "./inspectionRulebook"
 import { expandQualityReadPaths, readQualityInspectionFindingCandidates } from "./qualityReader"
-import {
-	cappedSeverity,
-	toUniqueInspectionFindings,
-	type VerifiedInspectionFinding,
-	verifyInspectionFinding,
-} from "./verifyInspectionFinding"
+import { toRunMarkerConfig, toVerifiedTestFinding } from "./repositoryReaderTestFixtures"
+import { limitedSeverity, toUniqueInspectionFindings, type VerifiedInspectionFinding } from "./verifyInspectionFinding"
 
 const snapshotFiles = new Map([
 	["src/a.ts", "export const x=1\nexport const y=2\nexport const z=3"],
@@ -43,11 +37,7 @@ const others = [
 	{ path: "src/a.ts", line: 3 },
 ]
 function verified(fields: Record<string, unknown>): VerifiedInspectionFinding {
-	const result = verifyInspectionFinding({ inspectionKind: "quality", report: { ...base, ...fields }, snapshotFiles })
-	if (result.status !== "verified") {
-		throw new Error(result.reason)
-	}
-	return result.inspectionFinding
+	return toVerifiedTestFinding({ inspectionKind: "quality", report: { ...base, ...fields }, snapshotFiles })
 }
 
 test("the 34 Quality checks use seven subjects and one shared type for checks 17 to 23", () => {
@@ -56,7 +46,7 @@ test("the 34 Quality checks use seven subjects and one shared type for checks 17
 	expect(findingTypes).toHaveLength(34 - 6)
 	for (const type of findingTypes) {
 		expect(subjects).toContain(FINDING_TYPE_SUBJECTS[type])
-		expect(cappedSeverity("quality", type, "critical")).not.toBe("critical")
+		expect(limitedSeverity("quality", type, "critical")).not.toBe("critical")
 	}
 	// Each renamed finding type still grades the subject whose check produced it.
 	expect(FINDING_TYPE_SUBJECTS).toMatchObject({
@@ -69,15 +59,18 @@ test("the 34 Quality checks use seven subjects and one shared type for checks 17
 		undocumentedDomainVocabulary: "agentReadiness",
 		unclearEntryPointOrUntypedBoundary: "agentReadiness",
 	})
-	expect(cappedSeverity("quality", "missingModuleAgentGuidance", "high")).toBe("low")
-	expect(cappedSeverity("performance", "unboundedQuery", "critical")).toBe("critical")
+	expect(limitedSeverity("quality", "missingModuleAgentGuidance", "high")).toBe("low")
+	expect(limitedSeverity("performance", "unboundedQuery", "critical")).toBe("critical")
 	expect(() => verified({ findingType: "unboundedQuery" })).toThrow()
 	expect(() => verified({ subject: "structure" })).toThrow()
 })
 
-test("module evidence is distinct, stable across anchors and capped at medium", () => {
+test("module evidence is distinct, stable across anchors and limited to medium", () => {
+	// a repeated site and a site in another module are refused
 	expect(() => verified({ relatedSites: [others[0], others[0]] })).toThrow()
 	expect(() => verified({ relatedSites: [...others, { path: "other/c.ts", line: 1 }] })).toThrow()
+
+	// two anchors in one module are one finding, limited to medium
 	const first = verified({ relatedSites: others })
 	const next = verified({ filePath: "src/b.ts", endLine: 1, namingEvidence: "contradiction" })
 	expect(first.affectedSites).toBe(3)
@@ -92,6 +85,8 @@ test("a count cannot establish separate responsibilities, and a duplicate needs 
 	expect(() => verified(structure)).toThrow()
 	expect(() => verified({ ...structure, responsibilities: ["billing", "Billing"] })).toThrow()
 	expect(verified({ ...structure, responsibilities: ["billing", "shipping"] }).severity).toBe("high")
+
+	// a duplicate needs a second real site
 	const repeated = { subject: "duplication", findingType: "duplicateLogic" }
 	expect(() => verified(repeated)).toThrow()
 	expect(() => verified({ ...repeated, relatedSites: [{ path: "src/b.ts", line: 8 }] })).toThrow()
@@ -134,8 +129,7 @@ test("a Quality selection keeps scoped guidance and tests without siblings or ge
 })
 
 test("the isolated pre-pass never loads a config and survives syntax outside its parser", async () => {
-	const marker = join(mkdtempSync(join(tmpdir(), "quality-reader-")), "executed")
-	const config = `require('node:fs').writeFileSync(${JSON.stringify(marker)},'loaded')`
+	const { marker, config } = toRunMarkerConfig("quality-reader-")
 	const files = new Map([
 		["babel.config.js", config],
 		["knip.config.ts", config],
@@ -182,7 +176,7 @@ test("Performance and Quality are enabled by default and Quality can be rolled b
 	expect(isInspectionEnabled("quality")).toBe(true)
 	expect(isInspectionEnabled("quality", false)).toBe(false)
 	expect(isInspectionEnabled("performance", false)).toBe(true)
-	expect(isInspectionEnabled("security", true)).toBe(false)
+	expect(isInspectionEnabled("security", false)).toBe(true)
 	expect(isInspectionEnabled("upgrades", false)).toBe(true)
 })
 
@@ -197,6 +191,8 @@ test("guide references stop after one local hop and digest changes beyond the pr
 	expect(guides.map((g) => g.path)).toEqual(["AGENTS.md", "docs/style.md"])
 	expect(guides[1]?.isTextTruncated).toBe(true)
 	expect(guides[1]?.sections).toEqual([{ heading: "Terms", firstLine: 1, lastLine: 3 }])
+
+	// a changed guide changes the guidance digest
 	const inspectionFinding = verified({ relatedSites: others })
 	const prior = currentGuidanceEvidence(files, inspectionFinding).digest
 	const newer = new Map(files)

@@ -11,7 +11,7 @@ import { inspectionRepositoryReader } from "./installedRepositoryReader"
 import { hasRootManifest, oversizedPackageManifests } from "./measureRepository"
 import type { PackageChangeRead } from "./packageChangeFinder"
 import { packageLockfileNames } from "./packageLockfiles"
-import { performanceSites } from "./repositoryJournal"
+import { performanceSites } from "./repositoryJournalReads"
 import { type RepositoryName, RepositoryReadError, type RepositoryReader } from "./repositoryReader"
 
 /**

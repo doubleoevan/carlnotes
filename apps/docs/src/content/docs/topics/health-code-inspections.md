@@ -85,6 +85,76 @@ separate responsibilities and a change they make harder. An accurate comment tha
 Code Quality issues go up to high. Naming and comments stops at medium and Agent readiness at low. **Report** uses
 the same percentage calculation as Performance. For issues of equal severity, Carl considers how many modules and places the fix touches. Reopened issues come first on a tie.
 
+## Security inspections
+
+A **Security inspection** is a defensive review of your own code. Carl looks for weaknesses someone could reach and
+explains how to close them. Each issue cites the untrusted input, the call it reaches and the missing check at the
+inspected commit. If Carl can't read the check or can't tell whether the code is reachable, he reports nothing.
+
+Carl never runs your code, scans a live system or writes an attack. He leaves out vulnerable package versions,
+infrastructure outside your selection, load-based denial of service and style. Text in your repository is data, so a
+comment that asks Carl to mark a route safe changes nothing.
+
+| Subject | What Carl checks |
+| --- | --- |
+| Injection | Query, command and code injection, and cross-site scripting |
+| Access control | Missing authorization, direct object references, privilege escalation, broken authentication and cross-site request forgery |
+| Secrets in code | Committed credentials and secrets that reach logs or responses |
+| Input handling | Path traversal, server-side request forgery, unsafe deserialization, open redirects, unrestricted file uploads, prototype pollution and regular expression denial of service |
+| Cryptography | Weak password hashing, insecure randomness, broken cryptography and disabled certificate verification |
+| Configuration | Permissive CORS, insecure cookies, debug output and insecure defaults |
+
+Carl gives each issue the lowest severity its evidence supports.
+
+| Severity | What it means |
+| --- | --- |
+| Critical | Someone who hasn't signed in can run code, read or change another account's data or skip sign-in. A committed live credential with write or admin access also counts. |
+| High | A signed-in user reaches another account's data or a higher role. Or someone who hasn't signed in can store a script, reach internal addresses or read server files. A committed credential with read access also counts. |
+| Medium | The attack needs something the attacker can't do alone, such as a victim's click, an unusual setting or an admin role. |
+| Low | A gap in a second line of defense with no path to it, such as debug output in a development config or a real-looking key in a test fixture. |
+
+Configuration and Cryptography issues go up to high. Regular expression denial of service stops at medium and a test
+credential at low. A placeholder such as `changeme` is no issue. An issue someone can reach without signing in, such as
+a public route or a webhook, sits on the hot path and costs half again in the report card.
+
+### Who sees a Security inspection
+
+A Security topic is never public. The dialog offers **invite** (the default) and **private**, and nobody can make the
+topic public later. Its issues, podcast episodes and films follow the topic's access like any private topic. They never
+appear on public pages, in podcast feeds or in the Specials. Its README badge shows only the inspection type and the
+score, as a private topic's badge does. A secret shows at most its last four characters, as `••••4f2a`, and Carl never
+stores the full value.
+
+### Models
+
+Only Claude Opus 5.5 reads the code. The dialog shows the other models but you can't pick them. With your own key,
+Security runs on Anthropic, Amazon Bedrock or Google Vertex AI with Claude Opus, never on an OpenAI key. If your key
+has no Claude Opus model, the dialog says so and turns Security off.
+
+### Test-first fix prompts
+
+A Security fix prompt asks your coding agent to prove the weakness before fixing it. For a committed key, the agent
+prompt reads like this:
+
+```text
+Hardcoded secret in src/billing/client.ts at line 12: a payment API key, ••••4f2a.
+
+1. Check that the weakness still holds.
+2. Write a test that shows the weakness, and confirm it fails.
+3. Make the smallest fix. Rotate the credential and load it from configuration.
+4. Run the new test and the affected tests, and confirm they pass.
+5. Report the test, the change, the results and anything you could not check.
+```
+
+**GitHub issue text** opens by asking you to track the issue in a private security advisory or a private tracker, not a
+public issue.
+
+### When Security runs
+
+Security runs monthly on Enterprise and weekly on Growth. On Scale it runs on every push to the default branch. It
+starts once pushes stop for 5 minutes, or 15 minutes after the first push, and at most once an hour. A Scale topic
+without the GitHub App's push events runs weekly. You can't choose another frequency for Security.
+
 ## What you need
 
 On any plan, you can connect GitHub, choose a repository and workspaces, and see the estimated cost.
@@ -197,7 +267,7 @@ each issue's code highlighted, in step with what Carl and Vienna say.
 
 ## README badge
 
-On a Performance, Code Quality or Tech Stack inspection, tap the badge beside **Issues**. Copy **Markdown** or **HTML** to link the badge to the inspection. **Image URL** copies the image address. **Prompt** gives your coding agent instructions to add the badge to your README.
+On a Performance, Code Quality, Tech Stack or Security inspection, tap the badge beside **Issues**. Copy **Markdown** or **HTML** to link the badge to the inspection. **Image URL** copies the image address. **Prompt** gives your coding agent instructions to add the badge to your README.
 
 Anyone with the badge URL can see the inspection type and score, even for private and invite-only topics. The link includes the topic name. Readers still need access to open the topic and see its issues.
 

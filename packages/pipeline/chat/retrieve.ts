@@ -1,5 +1,6 @@
 // the read side of topic chat
 
+import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { toSourceSummary, toUrlHost } from "@carlnotes/contracts/sources"
 import { db, isCurrentModelEmbedding, isFindingShown } from "@carlnotes/db"
 import { isReadySharedSource, toActivatedScanFilter } from "@carlnotes/db/contentFilters"
@@ -44,6 +45,8 @@ export type ChatContext = {
 	topicPrompt: string
 	topicSettings: TopicSettings
 	findings: RetrievedFinding[]
+	// an inspection Topic's kind, which picks the chat model. null or unset for a scan Topic
+	inspectionKind?: InspectionKind | null
 	// An inspection has a report and issues in place of scan findings.
 	inspectionBlock?: string
 	// the places this topic reads, one display line each
@@ -95,10 +98,8 @@ export async function retrieveChatContext(
 
 	// Only inspection chat can rank exact text matches without a question vector.
 	const { name, prompt, inspectionKind, ...topicSettings } = topic
-	const isInspectionChat = inspectionKind && isChatTurn
-	const questionVector = isInspectionChat
-		? await embedRetrievalQuery(question, litellmApiKey, { maxRetries: 0 }).catch(() => null)
-		: await embedRetrievalQuery(question, litellmApiKey)
+	const isInspectionChat = inspectionKind !== null && isChatTurn
+	const questionVector = await embedTopicQuestion({ question, inspectionKind, isInspectionChat, litellmApiKey })
 
 	// The separate MCP context read keeps its existing scope.
 	const [
@@ -132,6 +133,7 @@ export async function retrieveChatContext(
 		topicPrompt: prompt,
 		topicSettings,
 		findings: retrievedFindings,
+		inspectionKind,
 		inspectionBlock,
 		sources: topicSources,
 		scanSummaries,
@@ -139,6 +141,33 @@ export async function retrieveChatContext(
 		chatAttachmentContext,
 		docsBlock,
 	}
+}
+
+// the question, the topic's inspection kind, whether a chat turn reads its inspection, and the key the embedding bills
+type EmbedTopicQuestionOptions = {
+	question: string
+	inspectionKind: InspectionKind | null
+	isInspectionChat: boolean
+	litellmApiKey?: string
+}
+
+// embed the question for ranking. a Security Topic embeds nothing, so its question and issues stay on Claude Opus and
+// its issues rank by exact terms. an inspection chat turn ranks by exact terms too if its embedding fails
+async function embedTopicQuestion({
+	question,
+	inspectionKind,
+	isInspectionChat,
+	litellmApiKey,
+}: EmbedTopicQuestionOptions): Promise<number[] | null> {
+	if (inspectionKind === "security") {
+		return null
+	}
+
+	// one try on an inspection chat turn, and the usual retries on every other read
+	if (isInspectionChat) {
+		return embedRetrievalQuery(question, litellmApiKey, { maxRetries: 0 }).catch(() => null)
+	}
+	return embedRetrievalQuery(question, litellmApiKey)
 }
 
 // one topic finding as rankTopicFindings returns it

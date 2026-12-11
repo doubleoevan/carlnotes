@@ -8,6 +8,7 @@ import { db } from "@carlnotes/db"
 import { inspectionFieldNotes, inspectionFindingEvents, inspectionFindings } from "@carlnotes/db/schema/inspections"
 import { clearVisitorPagesOfTopic } from "@carlnotes/db/visitorPageCaches"
 import { type BuiltPrompt, fetchPromptTemplate } from "@carlnotes/models/prompts/fetch"
+import { loadSecurityConductBlock } from "@carlnotes/models/prompts/fragment"
 import { writePrompt } from "@carlnotes/models/prompts/write"
 import { reportError } from "@carlnotes/server/monitoring"
 import { and, desc, eq, inArray, ne, or, type SQL, sql } from "drizzle-orm"
@@ -23,6 +24,7 @@ import {
 import { loadPinnedInspection, toPinnedCheckpointStore } from "./inspectionStages"
 import type { InspectionArchitecture } from "./readInspectionArchitecture"
 import { sendSchemaLockedInspectionCall } from "./schemaLockedInspectionCall"
+import { redactInspectionSecretValues } from "./secretValues"
 
 // the most field notes one Inspection adds, and the most active field notes the call reads
 const MAX_ADDED_FIELD_NOTES = 12
@@ -132,11 +134,22 @@ export async function updateInspectionFieldNotes({
 		return { status: "noOutput" }
 	}
 
-	// the notes written, and no visitor's copy of the Topic's page shows the old count
-	const changes = toFieldNoteChanges(call.output, fieldNotes, rejectedFieldNotes)
-	await writeFieldNoteChanges({ inspectionId, topicId: pinned.topicId, ...changes })
+	// the notes written, a Security note with any secret value redacted, and no visitor's copy of the Topic's page shows
+	// the old count
+	const redactedOutput = {
+		...call.output,
+		addedFieldNotes: call.output.addedFieldNotes.map(({ text: fieldNoteText }) => ({
+			text: redactInspectionSecretValues(pinned.inspectionKind, fieldNoteText),
+		})),
+	}
+	const fieldNoteChanges = toFieldNoteChanges(redactedOutput, fieldNotes, rejectedFieldNotes)
+	await writeFieldNoteChanges({ inspectionId, topicId: pinned.topicId, ...fieldNoteChanges })
 	await clearVisitorPagesOfTopic(pinned.topicId)
-	return { status: "written", addedCount: changes.addedTexts.length, outdatedCount: changes.outdatedIds.length }
+	return {
+		status: "written",
+		addedCount: fieldNoteChanges.addedTexts.length,
+		outdatedCount: fieldNoteChanges.outdatedIds.length,
+	}
 }
 
 /**
@@ -213,8 +226,12 @@ export async function buildInspectionFieldNotesPrompt({
 	])
 	const rejectedFieldNoteLines = rejectedFieldNotes.map((text) => `- ${toOneLineText(text)}`)
 
-	// the template, with every repository, owner, and model value fenced
-	const { template, name, registryPrompt } = await fetchPromptTemplate("inspection-field-notes")
+	// the template with the Security conduct rule for a Security inspection, and every repository, owner, and model
+	// value fenced
+	const [{ template: promptTemplate, name: promptName, registryPrompt }, securityConductBlock] = await Promise.all([
+		fetchPromptTemplate("inspection-field-notes"),
+		loadSecurityConductBlock(inspectionKind),
+	])
 	const untrustedValues = {
 		repositoryName,
 		architecture: toArchitectureText(architecture),
@@ -223,8 +240,11 @@ export async function buildInspectionFieldNotesPrompt({
 		fieldNotes: fieldNoteLines.join("\n") || "none",
 		rejectedFieldNotes: rejectedFieldNoteLines.join("\n") || "none",
 	}
-	const prompt = writePrompt(template, untrustedValues, { inspectionKindName: INSPECTION_KIND_NAMES[inspectionKind] })
-	return { prompt, name, registryPrompt }
+	const fieldNotesPrompt = writePrompt(promptTemplate, untrustedValues, {
+		inspectionKindName: INSPECTION_KIND_NAMES[inspectionKind],
+		securityConductBlock,
+	})
+	return { prompt: fieldNotesPrompt, name: promptName, registryPrompt }
 }
 
 // whether a field note names the Inspection as the one that wrote it or the last one that kept it

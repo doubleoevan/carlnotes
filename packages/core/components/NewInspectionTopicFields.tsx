@@ -1,3 +1,4 @@
+import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { toInspectionVisibility } from "@carlnotes/contracts/inspections"
 import type { InspectionFrequency } from "@carlnotes/contracts/plans"
 import type { TopicDraftTeam } from "@carlnotes/contracts/topicPayloads"
@@ -10,7 +11,7 @@ export function NewInspectionTopicFields({
 	canScheduleWeekly,
 	frequency,
 	isPrivateRepository,
-	isSecurityInspection,
+	inspectionKind,
 	topicName,
 	settings,
 	topicTeam,
@@ -21,7 +22,7 @@ export function NewInspectionTopicFields({
 }: {
 	topicName: string
 	isPrivateRepository?: boolean
-	isSecurityInspection: boolean
+	inspectionKind: InspectionKind
 	canScheduleWeekly?: boolean
 	frequency?: InspectionFrequency
 	settings: NewInspectionSettings
@@ -32,7 +33,11 @@ export function NewInspectionTopicFields({
 	elements: NewInspectionDialogElements
 }) {
 	// each field writes its own setting
-	const visibility = toInspectionVisibility(settings.visibility, isPrivateRepository || isSecurityInspection)
+	const inspectionTopicVisibility = toInspectionVisibility({
+		visibility: settings.visibility,
+		isPrivateRepository,
+		inspectionKind,
+	})
 	const setSetting = (changed: Partial<NewInspectionSettings>): void => onSettingsChange({ ...settings, ...changed })
 	return (
 		<>
@@ -56,15 +61,15 @@ export function NewInspectionTopicFields({
 			/>
 			<VisibilityField
 				isInspection
-				visibility={visibility}
+				visibility={inspectionTopicVisibility}
 				isPrivateRepository={isPrivateRepository}
-				isSecurityInspection={isSecurityInspection}
+				isSecurityInspection={inspectionKind === "security"}
 				isDisabled={isDisabled}
 				onChange={(visibility) => setSetting({ visibility })}
 			/>
 
 			{/* a private Topic names the Team it joins, and any other picks its Teams and its invites */}
-			{visibility === "private" ? (
+			{inspectionTopicVisibility === "private" ? (
 				initialTeam && <Line tone="muted" text={`${NEW_INSPECTION_COPY.teamLine} ${initialTeam.name}`} />
 			) : (
 				<SharingField

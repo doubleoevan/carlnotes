@@ -1,4 +1,5 @@
-import { rateRepositoryTakeaway, readRepositoryJournal } from "@carlnotes/pipeline/inspections/repositoryJournal"
+import { rateRepositoryTakeaway } from "@carlnotes/pipeline/inspections/repositoryJournal"
+import { readRepositoryJournal } from "@carlnotes/pipeline/inspections/repositoryJournalReads"
 // the Journal reads and its owner and team lead feedback write. an inspection Topic's Journal is its Binder of field
 // notes, which the same raters rate as they rate topic memories
 

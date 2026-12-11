@@ -1618,6 +1618,13 @@
       "when": 1796910904651,
       "tag": "0230_inspection_model",
       "breakpoints": true
+    },
+    {
+      "idx": 231,
+      "version": "7",
+      "when": 1796933174945,
+      "tag": "0231_security_inspections",
+      "breakpoints": true
     }
   ]
 }

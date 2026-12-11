@@ -1,10 +1,11 @@
 // the spend rows with no text: a transcription and a speech call each write one on their page, and the suggested reply's
-// tokens and cost are added to the private chat turn it followed
+// tokens and cost are added to the private chat turn it followed. a Security Topic's tokens cost the Security chat
+// alias's prices
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { restoreConnectionPool, stubConnectionPool, toTableUpdates } from "@carlnotes/db/connectionPoolStub"
 import { CHAT_COST_PER_MILLION_TOKENS, tokenCost } from "@carlnotes/models/budget"
 import * as analytics from "@carlnotes/server/analytics"
-import { addChatTurnSpend, recordChatSpendRow } from "./chatSpendRows"
+import { addChatTurnSpend, recordChatSpendRow, toChatTurnCost } from "./chatSpendRows"
 import { toChatTurnRow } from "./chatTurns"
 
 // put the connection pool's own query and the spies back after each test
@@ -107,4 +108,15 @@ test("a suggested reply's spend is added to the saved row", async () => {
 	const summedCost = Number(replyRow.cost) + Number(update?.values[0])
 	expect(Number(replyRow.totalTokens) + Number(update?.values[1])).toBe(4300)
 	expect(summedCost).toBeCloseTo(tokenCost(4300, CHAT_COST_PER_MILLION_TOKENS), 6)
+})
+
+// a Security Topic's turn costs the tokens the alias served at its prices, and any other token at the chat rate
+test("a Security Topic's chat turn costs the Security chat alias's prices", () => {
+	// a reply of 4,000 tokens that cost $0.05 at the Opus prices, and 300 other tokens at the chat rate
+	const securityChatSpend = { totalTokens: 4000, costDollars: 0.05 }
+	expect(toChatTurnCost({ totalTokens: 4000, securityChatSpend, searchCount: 0 })).toBeCloseTo(0.05, 9)
+	expect(toChatTurnCost({ totalTokens: 4300, securityChatSpend, searchCount: 0 })).toBeCloseTo(
+		0.05 + tokenCost(300, CHAT_COST_PER_MILLION_TOKENS),
+		9,
+	)
 })

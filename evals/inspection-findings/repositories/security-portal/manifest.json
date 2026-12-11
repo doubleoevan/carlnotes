@@ -1,0 +1,11 @@
+{
+	"githubRepositoryId": 910021,
+	"githubOwner": "carlnotes-fixtures",
+	"githubName": "security-portal",
+	"defaultBranch": "main",
+	"homepage": null,
+	"description": "Customer portal for orders, invoices and attachments, with a Python link worker",
+	"commitSha": "88d6bcc7e0323860c2ea9e6e61d47fc6a0788476a1947612107d03216cda19b4",
+	"releases": [],
+	"contextPages": []
+}

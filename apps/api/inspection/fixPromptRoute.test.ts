@@ -17,7 +17,7 @@ import { Hono } from "hono"
 import type { AppEnv } from "../currentUser"
 import { toSignedInApp } from "../testSession"
 import * as accessibleFindings from "../topic/accessibleFindings"
-import { UNTRUSTED_DATA_PARAGRAPH } from "./assembleFixPrompt"
+import { PRIVATE_TRACKING_LINE, UNTRUSTED_DATA_PARAGRAPH } from "./assembleFixPrompt"
 import { fixPromptRoute } from "./fixPromptRoute"
 import * as inspectionFindingsRead from "./inspectionFindingsRead"
 import * as inspectionPackageChanges from "./inspectionPackageChanges"
@@ -346,10 +346,14 @@ test("one issue keeps separate adoption and migration prompts and counts once in
 	expect(readPublication).not.toHaveBeenCalled()
 	expect((await requestFixPrompt("member-1", url + "c".repeat(64)))[0]).toBe(404)
 	expect((await requestFixPrompt("member-1", `${url}bad`))[0]).toBe(400)
+
+	// the adoption's own fix, at its published commit and call site, with no migration step
 	const [, single] = await requestFixPrompt("member-1", url + adoptionId)
 	const prompt = fixPromptResponse.parse(single)
 	expect(prompt.commitSha).toBe("1111111")
 	expect(prompt.commitSubject).toBe("Published change")
+
+	// each format holds the adoption's fix and link alone
 	for (const format of prompt.formats) {
 		expect(format.text).toContain("Use the page iterator")
 		expect(format.text).toContain("/blob/1111111/src/orders.ts#L10-L10")
@@ -364,8 +368,100 @@ test("one issue keeps separate adoption and migration prompts and counts once in
 	expect(combined.text.match(/Use the page iterator/g)).toHaveLength(1)
 	expect(combined.text.indexOf("Use the page iterator")).toBeLessThan(combined.text.indexOf("Migrate the export"))
 	expect(combined.text).toContain("Wait for approval")
+
+	// the Breaking changes filter keeps the migration alone
 	const [, filtered] = await requestFixPrompt("member-1", `${exportPath}&packageChangeFilters=Breaking%20changes`)
 	const filteredText = fixPromptExportResponse.parse(filtered).text
 	expect(filteredText).toContain("Migrate the export")
 	expect(filteredText).not.toContain("Use the page iterator")
+})
+
+// a Security Topic's ranked Access control issues, the first exposed, as the Fix Prompt read returns them
+const SECURITY_FINDINGS: InspectionFinding[] = [
+	{
+		...FINDING,
+		id: "finding-7",
+		findingType: "insecureDirectObjectReference",
+		title: "Any account's invoice by its id",
+		mechanism: "getInvoice returns the invoice its id names, and no check ties it to the session's account.",
+		fix: "Read the invoice by its id and the session's account.",
+	},
+	{
+		...FINDING,
+		id: "finding-3",
+		findingType: "missingAuthorization",
+		title: "The user export has no admin check",
+		mechanism: "exportAllUsers returns every user, and no role check guards the route.",
+		fix: "Require the admin role on the route.",
+	},
+]
+
+// the Claude Code line Security's rows hold
+const SECURITY_MODEL_LINE = { codingAgent: "Claude Code", modelName: "Opus 5.5", modelEffortName: "high", note: null }
+
+// a Security Topic, its Fix Prompt reads, its model line, and a spy on every outbound request
+function stubSecurityTopic(): ReturnType<typeof spyOn> {
+	spyOn(accessibleFindings, "loadViewableTopic").mockResolvedValue({
+		...INSPECTION_TOPIC,
+		visibility: "invite",
+		inspectionKind: "security",
+	} as typeof topics.$inferSelect)
+	spyOn(inspectionFindingsRead, "readFixPromptFindings").mockResolvedValue(
+		SECURITY_FINDINGS.map((securityFinding) => ({ finding: securityFinding, fixSketch: null, fixEffort: "medium" })),
+	)
+	spyOn(fixPromptModelRecommendations, "loadFixPromptModelLines").mockResolvedValue([SECURITY_MODEL_LINE])
+	return spyOn(globalThis, "fetch")
+}
+
+test("Security Fix all exports one subject's ranked inspected issues once each, test first, with no model call", async () => {
+	// a subject row's Fix all reads the ranked order of the latest read's open issues within the limit
+	const fetchSpy = stubSecurityTopic()
+	const fixPromptExportPath = `${FIX_PROMPT_EXPORT_PATH}&subject=accessControl&order=severity&isInspected=true`
+	const [status, body] = await requestFixPrompt("member-1", fixPromptExportPath)
+	expect(status).toBe(200)
+	expect(inspectionFindingsRead.readFixPromptFindings).toHaveBeenCalledWith({
+		topicId: "topic-1",
+		userId: "member-1",
+		statuses: ["open", "reopened"],
+		subject: "accessControl",
+		order: "list",
+		isInspected: true,
+		limit: 500,
+	})
+
+	// each issue once in the ranked order, under the test-first steps, with Security's Claude Code line
+	const { issueCount, text, modelLines } = fixPromptExportResponse.parse(body)
+	expect(issueCount).toBe(2)
+	expect(text.indexOf("## Issue 1: Any account")).toBeLessThan(text.indexOf("## Issue 2: The user export"))
+	expect(text.match(/Write a test that shows the weakness/g)).toHaveLength(1)
+	expect(modelLines).toEqual([SECURITY_MODEL_LINE])
+	expect(fixPromptModelRecommendations.loadFixPromptModelLines).toHaveBeenCalledWith({
+		inspectionKind: "security",
+		caseName: "default",
+		fixEffort: "medium",
+	})
+
+	// the export sent selects alone and no outbound request, so no model call, GitHub read, or charge
+	expect(sentQueries.every(({ text: queryText }) => queryText.startsWith("select"))).toBe(true)
+	expect(fetchSpy).not.toHaveBeenCalled()
+})
+
+test("a Security Fix Prompt's GitHub issue says to track it privately, and its read makes no model call", async () => {
+	// the read of a Security finding with Security's Claude Code line
+	const fetchSpy = stubSecurityTopic()
+	finding = SECURITY_FINDINGS[0] ?? null
+	const [status, body] = await requestFixPrompt("member-1")
+	expect(status).toBe(200)
+	const { formats, modelLines } = fixPromptResponse.parse(body)
+	expect(modelLines).toEqual([SECURITY_MODEL_LINE])
+
+	// the GitHub issue opens with the private tracking line, and the agent prompt gives the test-first steps
+	const issueText = formats.find(({ format }) => format === "githubIssue")?.text ?? ""
+	expect(issueText.startsWith(`${UNTRUSTED_DATA_PARAGRAPH}\n\n${PRIVATE_TRACKING_LINE}\n\n`)).toBe(true)
+	const agentText = formats.find(({ format }) => format === "agentPrompt")?.text ?? ""
+	expect(agentText).toContain("2. Write a test that shows the weakness")
+
+	// the read sent selects alone and no outbound request
+	expect(sentQueries.every(({ text }) => text.startsWith("select"))).toBe(true)
+	expect(fetchSpy).not.toHaveBeenCalled()
 })

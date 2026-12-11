@@ -121,7 +121,7 @@ test("an MCP view's first audio request reports the play of the user its token n
 	expect(trackEventSpy).not.toHaveBeenCalled()
 })
 
-test.each(["performance", "upgrades"] as const)(
+test.each(["performance", "upgrades", "security"] as const)(
 	"private %s seeks require current access even with an unexpired playback token",
 	async (inspectionKind) => {
 		// Fetch the native playback URL as an authorized reader.
@@ -146,6 +146,8 @@ test.each(["performance", "upgrades"] as const)(
 		expect(slice.status).toBe(206)
 		expect(await slice.text()).toBe("abc")
 		expect(rangeStream).toHaveBeenCalledWith("audio-key", 2, 5)
+
+		// the token reads no new url, and a revoked membership reads no more bytes
 		expect((await podcastEpisodesRoute.request(path, { headers: { Accept: "application/json" } })).status).toBe(404)
 		access.mockResolvedValue(null)
 		expect((await podcastEpisodesRoute.request(path, seek)).status).toBe(404)

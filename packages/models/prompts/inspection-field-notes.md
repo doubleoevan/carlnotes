@@ -18,7 +18,7 @@ A field note is never:
 - A guess. Write only what the architecture, the findings, and the owners' dismissals below show.
 - A fact that a newer field note or the material below contradicts.
 - Advice, a score, or a summary of this inspection.
-
+{{securityConductBlock}}
 The repository's owner and its team's leaders rate the field notes. A thumbs-up note under a field note says what holds or matters about it. A thumbs-down note corrects it: name that field note as outdated, and add the corrected field note if the material below supports the correction. A field note they rejected is wrong, so never write it again, even in other words.
 
 Each field note:

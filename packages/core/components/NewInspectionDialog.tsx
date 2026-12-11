@@ -5,6 +5,7 @@ import {
 } from "@carlnotes/client/inspectionClient"
 import { sendUserInvite } from "@carlnotes/client/topicClient"
 import type { Visibility } from "@carlnotes/contracts/enums"
+import { SECURITY_MODEL_UNAVAILABLE_LINE } from "@carlnotes/contracts/inspectionProviders"
 import type {
 	InspectionCreatePayload,
 	InspectionCreateRefusalResponse,
@@ -21,20 +22,22 @@ import {
 	DEFAULT_NEW_INSPECTION_SETTINGS,
 	EMPTY_NEW_INSPECTION,
 	INSPECTION_KIND_OPTIONS,
+	isCustomerSecurityRefusal,
 	NEW_INSPECTION_COPY,
 	type NewInspectionSettings,
 	type NewInspectionState,
+	toCustomerModelLine,
 	toInspectionCreatePayload,
 	toInspectionPreviewPayload,
 	toInspectionRefusalLine,
 	toNewInspectionTopicName,
-	toPickerModules,
-	toPickerTotal,
+	toPickableInspectionKindOptions,
 	withInspectionKind,
 	withInspectionPreviewResult,
 	withRepositoryUrl,
-	withToggledModule,
+	withSecurityModelUnavailable,
 } from "../lib/newInspection"
+import { toPickerModules, toPickerTotal, withToggledModule } from "../lib/newInspectionModules"
 import { InspectionRepositoryPicker } from "./InspectionRepositoryPicker"
 import { InspectionWorkspacesSection } from "./InspectionWorkspacesSection"
 import { NewInspectionTopicFields } from "./NewInspectionTopicFields"
@@ -167,16 +170,17 @@ export function NewInspectionDialog({
 	requests?: NewInspectionRequests
 	onCreated: (topicId: string) => void
 	onUpgrade: () => void
-	// a write after the create that failed, such as an invite, which leaves the created Topic in place
+	// a toast for a failed write after the create, which leaves the created Topic in place, a failed GitHub connection,
+	// or Security refused for an own key without Claude Opus
 	onWarning: (message: string) => void
 	onClose: () => void
 	elements: NewInspectionDialogElements
 }) {
-	// the dialog's state, the new Topic's fields, its Teams, the request under way, and the latest preview's number, so
-	// an older answer is dropped
+	// the dialog's state, the kinds the owner may pick, the new Topic's fields, its Teams, the request under way, and the
+	// latest preview's number, so an older result is dropped
 	const [state, setState] = useState<NewInspectionState>(initialState)
 	const { inspectionKind = "performance" } = state
-	const { inspectionKindOptions } = requests
+	const inspectionKindOptions = toPickableInspectionKindOptions(requests.inspectionKindOptions, state)
 	const aiModelField = toInspectionModelField(state)
 	const [settings, setSettings] = useState<NewInspectionSettings>(DEFAULT_NEW_INSPECTION_SETTINGS)
 	const topicTeam = useTopicTeamChoice(undefined, initialTeam)
@@ -192,13 +196,30 @@ export function NewInspectionDialog({
 		try {
 			const result = await requests.readInspectionPreview(previewedState).catch(() => UNKNOWN_REFUSAL)
 			if (inspectionPreviewNumber === inspectionPreviewNumberRef.current) {
-				setState(withInspectionPreviewResult(previewedState, result))
+				showInspectionResult(previewedState, result)
 			}
 		} finally {
 			if (inspectionPreviewNumber === inspectionPreviewNumberRef.current) {
 				setPendingAction(null)
 			}
 		}
+	}
+
+	// a result's preview, or its refusal in place. Security refused for an own key without Claude Opus instead toasts
+	// why, turns Security off, and previews Performance in its place
+	const showInspectionResult = (
+		requestedState: NewInspectionState,
+		inspectionPreviewResult: InspectionPreviewResponse | InspectionCreateRefusalResponse,
+	): void => {
+		if (!isCustomerSecurityRefusal(requestedState, inspectionPreviewResult)) {
+			setState(withInspectionPreviewResult(requestedState, inspectionPreviewResult))
+			return
+		}
+		onWarning(SECURITY_MODEL_UNAVAILABLE_LINE)
+		const performanceState = withSecurityModelUnavailable(requestedState)
+		setSettings((currentSettings) => ({ ...currentSettings, scheduledFrequency: undefined }))
+		setState(performanceState)
+		void previewInspection(performanceState)
 	}
 
 	// a pick or an unpick previews again with the new picks
@@ -243,13 +264,16 @@ export function NewInspectionDialog({
 					onUpgrade()
 					return
 				}
-				setState(withInspectionPreviewResult(state, result))
+				showInspectionResult(state, result)
 				return
 			}
 			await shareCreatedTopic(result.topicId, payload.visibility)
 			onCreated(result.topicId)
 		} finally {
-			setPendingAction(null)
+			// a preview that the refusal started stays under way
+			setPendingAction((currentPendingAction) =>
+				currentPendingAction === "createInspectionTopic" ? null : currentPendingAction,
+			)
 		}
 	}
 
@@ -294,9 +318,8 @@ export function NewInspectionDialog({
 				onWarning={onWarning}
 				onPick={(repository) => {
 					const selectedInspectionState = {
-						...withRepositoryUrl(`https://github.com/${repository.fullName}`),
+						...withRepositoryUrl(`https://github.com/${repository.fullName}`, state),
 						githubGrantId: repository.id,
-						inspectionKind: state.inspectionKind,
 						isPrivateRepository: repository.isPrivate,
 					}
 					setSettings(DEFAULT_NEW_INSPECTION_SETTINGS)
@@ -310,12 +333,7 @@ export function NewInspectionDialog({
 				fillText={NEW_INSPECTION_COPY.urlFillText}
 				value={state.repositoryUrl}
 				isDisabled={isBusy}
-				onChange={(repositoryUrl) =>
-					setState({
-						...withRepositoryUrl(repositoryUrl),
-						inspectionKind: state.inspectionKind,
-					})
-				}
+				onChange={(repositoryUrl) => setState(withRepositoryUrl(repositoryUrl, state))}
 				onSubmit={() => void previewInspection(state)}
 			/>
 			{!isPreviewing && state.refusal && <Line tone="error" text={toInspectionRefusalLine(state.refusal)} />}
@@ -326,7 +344,7 @@ export function NewInspectionDialog({
 					canScheduleWeekly={state.inspectionPreview.canScheduleWeekly}
 					frequency={state.inspectionPreview.frequency}
 					isPrivateRepository={state.isPrivateRepository}
-					isSecurityInspection={inspectionKind === "security"}
+					inspectionKind={inspectionKind}
 					topicName={topicName}
 					settings={settings}
 					topicTeam={topicTeam}
@@ -382,6 +400,9 @@ export function NewInspectionDialog({
 				/>
 			)}
 
+			{/* an own key names the Claude Opus model a Security inspection runs on */}
+			<CustomerModelLine customerModelId={validPreview?.customerModelId} Line={Line} />
+
 			{/* Estimate cost until the repository has been read, then Cancel and Start inspection */}
 			<Actions>
 				{validPreview ? (
@@ -414,4 +435,15 @@ export function NewInspectionDialog({
 			</Actions>
 		</Frame>
 	)
+}
+
+// the line that names an own key's model, if the preview names one
+function CustomerModelLine({
+	customerModelId,
+	Line,
+}: {
+	customerModelId: string | undefined
+	Line: NewInspectionDialogElements["Line"]
+}) {
+	return customerModelId ? <Line tone="muted" text={toCustomerModelLine(customerModelId)} /> : null
 }

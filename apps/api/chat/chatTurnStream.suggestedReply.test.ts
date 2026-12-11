@@ -311,3 +311,14 @@ test("the saved line waits until the proposal is recorded", async () => {
 	// the turn's reservation is gone by then, so a quick next question is never held back by it
 	expect(steps).toContain("turn released")
 })
+
+test("a Security Topic's turn gets no suggested reply and makes no call", async () => {
+	// a finished turn on a Security Topic
+	const writeSuggestedReply = stubSuggestion({ suggestedReply: "Which file?", totalTokens: 300 })
+	const lines = await streamLines(toStreamedChatTurn({ page: { topicId: "topic-1" }, inspectionKind: "security" }))
+
+	// the saved line ends the reply, with no reservation and no call
+	expect(lines.map((line) => line.type)).toEqual(["text", "saved"])
+	expect(steps).not.toContain("suggestion reserved")
+	expect(writeSuggestedReply).not.toHaveBeenCalled()
+})

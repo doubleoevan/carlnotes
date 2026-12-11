@@ -1,6 +1,7 @@
 // an inspection podcast episode's publish: each chapter's GitHub url at the pinned commit and the visuals its topic
 // video draws, read once from the snapshot and the architecture read, then the publish every Podcast Episode takes
-import { toGitHubPermalink, toShownLines } from "@carlnotes/contracts/inspections"
+import type { InspectionKind } from "@carlnotes/contracts/enums"
+import { type InspectionFindingType, toGitHubPermalink, toShownLines } from "@carlnotes/contracts/inspections"
 import type { InspectionChapterKind } from "@carlnotes/contracts/payloads"
 import { db } from "@carlnotes/db"
 import { inspectionFindings } from "@carlnotes/db/schema/inspections"
@@ -9,7 +10,7 @@ import type { InspectionChapterSources } from "../podcast/podcastEpisodeChapterR
 import { toRecordedPodcastEpisodeScript } from "../podcast/podcastEpisodeScript"
 import { type PublishPodcastEpisodeOptions, publishPodcastEpisode } from "../podcast/publishPodcastEpisode"
 import { loadSavedPodcastEpisodeScript } from "../podcast/writePodcastEpisodeScript"
-import { toInspectionSourceLines } from "../topicVideo/inspectionCodeStills"
+import { toInspectionSourceLines } from "../topicVideo/inspectionSourceLines"
 import {
 	type InspectionFindingHighlight,
 	type InspectionFindingStill,
@@ -21,6 +22,7 @@ import { readInspectionSnapshot } from "./inspectionSnapshot"
 import { loadPinnedInspection, type PinnedInspectionRow, toPinnedCheckpointStore } from "./inspectionStages"
 import { inspectionRepositoryReader } from "./installedRepositoryReader"
 import { EMPTY_ARCHITECTURE } from "./readInspectionArchitecture"
+import { redactInspectionSecretValues } from "./secretValues"
 
 // a publish of an inspection podcast episode: the Scan publish's options without the Findings, with the Inspection and
 // each narrated finding's highlight that the save returned
@@ -35,10 +37,12 @@ export type PublishInspectionPodcastEpisodeOptions = Omit<
 // a published chapter of an inspection podcast episode, with its kind
 type InspectionChapter = { chapterKind: InspectionChapterKind; title: string; inspectionFindingId?: string }
 
-// a narrated Inspection Finding's file, its lines, and its fix sketch
+// a narrated Inspection Finding's type, file, lines, and fix sketch
 type FindingLinesRow = {
 	inspectionFindingId: string
+	findingType: InspectionFindingType
 	filePath: string
+	// the finding's range, its focus line, and its sketch
 	startLine: number
 	endLine: number
 	focusSourceLine: number
@@ -72,9 +76,18 @@ export async function publishInspectionPodcastEpisode({
 		if (pinned.inspectionKind !== "upgrades" || row.lastSeenInspectionId === inspectionId) {
 			return [row]
 		}
+
+		// the original pass's finding, under the row's id and type
 		const original = pinnedFindings.get(row.fingerprint)
 		return original
-			? [{ ...original, inspectionFindingId: row.inspectionFindingId, focusSourceLine: original.focusLine }]
+			? [
+					{
+						...original,
+						inspectionFindingId: row.inspectionFindingId,
+						findingType: row.findingType,
+						focusSourceLine: original.focusLine,
+					},
+				]
 			: []
 	})
 	// A missing Inspection Finding or missing original evidence leaves the recording unpublished.
@@ -90,7 +103,7 @@ export async function publishInspectionPodcastEpisode({
 		chapters: inspectionChapters,
 		hostForScope: pinned.inspectionKind === "upgrades",
 		findingHighlights,
-		findingStills: toFindingStills(findingLinesRows, snapshotFiles),
+		findingStills: toFindingStills(findingLinesRows, snapshotFiles, pinned.inspectionKind),
 	})
 	await publishPodcastEpisode({ ...publishOptions, plannedFindings: [], inspectionChapterSources, inspectionVisuals })
 }
@@ -127,7 +140,7 @@ async function loadRecordedInspectionChapters({
 	)
 }
 
-// the narrated Inspection Findings' files, lines, and fix sketches
+// the narrated Inspection Findings' types, files, lines, and fix sketches
 async function loadFindingLinesRows(
 	{ topicId }: PinnedInspectionRow,
 	inspectionFindingIds: string[],
@@ -145,6 +158,7 @@ async function loadFindingLinesRows(
 			endLine: inspectionFindings.endLine,
 			focusSourceLine: inspectionFindings.focusLine,
 			fixSketch: inspectionFindings.fixSketch,
+			findingType: inspectionFindings.findingType,
 		})
 		.from(inspectionFindings)
 		.where(and(eq(inspectionFindings.topicId, topicId), inArray(inspectionFindings.id, inspectionFindingIds)))
@@ -169,16 +183,20 @@ async function readPinnedSnapshot({
 }
 
 // each narrated finding's still by its id: its code lines from the snapshot, none if the snapshot lacks the file, and
-// its fix sketch
+// its fix sketch. a Security still stores and shows each secret value redacted
 function toFindingStills(
 	findingLinesRows: FindingLinesRow[],
 	snapshotFiles: Map<string, string>,
+	inspectionKind: InspectionKind,
 ): Record<string, InspectionFindingStill> {
 	return Object.fromEntries(
-		findingLinesRows.map(({ inspectionFindingId, filePath, fixSketch, ...lineRange }) => {
+		findingLinesRows.map(({ inspectionFindingId, findingType, filePath, fixSketch, ...lineRange }) => {
+			// the code lines, and the sketch
 			const fileText = snapshotFiles.get(filePath)
-			const sourceLines = fileText === undefined ? null : toInspectionSourceLines({ fileText, ...lineRange })
-			return [inspectionFindingId, { filePath, codeLines: sourceLines, fixSketch }]
+			const sourceLines =
+				fileText === undefined ? null : toInspectionSourceLines({ fileText, ...lineRange, inspectionKind, findingType })
+			const shownFixSketch = fixSketch && redactInspectionSecretValues(inspectionKind, fixSketch)
+			return [inspectionFindingId, { filePath, codeLines: sourceLines, fixSketch: shownFixSketch }]
 		}),
 	)
 }

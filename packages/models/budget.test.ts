@@ -7,6 +7,7 @@ import {
 	canSpend,
 	charge,
 	inspectModelCost,
+	maxChatCallDollars,
 	newBudget,
 	premiumModelCost,
 	releaseScanSpend,
@@ -14,6 +15,7 @@ import {
 	speechCost,
 	toCheckpointBudget,
 	toResumedBudget,
+	toSecurityChatSpend,
 	transcriptionCost,
 } from "./budget"
 
@@ -322,5 +324,43 @@ describe("an alias's AI SDK call", () => {
 			inputTokenDetails: { noCacheTokens: undefined, cacheReadTokens: undefined, cacheWriteTokens: undefined },
 		}
 		expect(aliasModelCost(plainUsage, sonnetPrices)).toBeCloseTo(6 + 10, 6)
+	})
+})
+
+describe("a chat call", () => {
+	// Claude Opus 5.5 at $4 input, $0.20 cache read, $5 cache write, and $20 output a million tokens
+	const securityChatPrices = {
+		inputCostPerToken: 0.000004,
+		cacheReadInputTokenCost: 0.0000002,
+		cacheCreationInputTokenCost: 0.000005,
+		outputCostPerToken: 0.00002,
+	}
+
+	test("reserves its tokens at the chat rate, or on a Security Topic at the Security chat alias's prices", () => {
+		// a million tokens in and out at the $4 chat rate
+		expect(maxChatCallDollars({ inputTokens: 1_000_000, outputTokens: 1_000_000 })).toBeCloseTo(8, 6)
+
+		// the same tokens with each input token at the cache write price, the higher input price
+		expect(maxChatCallDollars({ inputTokens: 1_000_000, outputTokens: 1_000_000, securityChatPrices })).toBeCloseTo(
+			5 + 20,
+			6,
+		)
+	})
+
+	test("spends its tokens at the Security chat alias's prices, or nothing apart from the chat rate", () => {
+		// one Security call of two million cached reads and a million of output
+		const usage = {
+			inputTokens: 2_000_000,
+			inputTokenDetails: { noCacheTokens: 0, cacheReadTokens: 2_000_000, cacheWriteTokens: 0 },
+			outputTokens: 1_000_000,
+			outputTokenDetails: { textTokens: undefined, reasoningTokens: undefined },
+			totalTokens: 3_000_000,
+		}
+		const securityChatSpend = toSecurityChatSpend(usage, securityChatPrices)
+		expect(securityChatSpend?.totalTokens).toBe(3_000_000)
+		expect(securityChatSpend?.costDollars).toBeCloseTo(0.4 + 20, 6)
+
+		// a call with no Security chat prices has no Security spend
+		expect(toSecurityChatSpend(usage, null)).toBeUndefined()
 	})
 })

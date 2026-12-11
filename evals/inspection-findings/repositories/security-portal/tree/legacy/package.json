@@ -1,0 +1,13 @@
+{
+	"name": "portal-reports-legacy",
+	"version": "0.9.4",
+	"private": true,
+	"type": "commonjs",
+	"scripts": {
+		"start": "node dist/reports.js"
+	},
+	"dependencies": {
+		"express": "4.21.2",
+		"pg": "8.13.1"
+	}
+}

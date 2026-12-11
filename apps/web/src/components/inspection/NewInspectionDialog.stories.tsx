@@ -1,8 +1,11 @@
 import { fetchLeaderTeams } from "@carlnotes/client/teamClient"
+import { SECURITY_MODEL_UNAVAILABLE_LINE } from "@carlnotes/contracts/inspectionProviders"
 import {
+	NEW_INSPECTION_SECURITY_STORY_REQUESTS,
 	NEW_INSPECTION_STORY_REQUESTS,
 	NEW_INSPECTION_STORY_STATES,
 	NEW_INSPECTION_STORY_TEAM,
+	NEW_INSPECTION_WITHOUT_OPUS_STORY_REQUESTS,
 } from "@carlnotes/core/lib/newInspectionStories"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
 import { expect, fn, mocked, userEvent, waitFor, within } from "storybook/test"
@@ -12,8 +15,10 @@ import { showMouseFocus } from "../../../.storybook/play"
 import { NewInspectionDialog } from "./NewInspectionDialog"
 
 // the dialog empty, over the limit with its workspaces table, with workspaces picked and their estimate, the schedule,
-// and the visibility, each refusal shown in place, from a team page's chooser, and Right Arrow filling the empty url
-// field. its requests answer at once and reach no api, and its tags field reads the signed-in user's topic feed
+// and the visibility, a Security inspection with its flag on, on the platform's model and on an own key, an own key
+// without Claude Opus turning Security off, each refusal shown in place, from a team page's chooser, and Right Arrow
+// filling the empty url field. its requests answer at once and reach no api, list the kinds as the live flags do, and
+// its tags field reads the signed-in user's topic feed
 const meta = {
 	title: "Inspection/NewInspectionDialog",
 	component: NewInspectionDialog,
@@ -70,18 +75,64 @@ export const PrivateRepository: Story = {
 	},
 }
 export const ModulesPicked: Story = { args: { initialState: NEW_INSPECTION_STORY_STATES.modulesPicked } }
+
+// Security with its flag on: invite only by default, Claude Opus 5.5 the one model, and Start inspection enabled
 export const Security: Story = {
-	args: { initialState: NEW_INSPECTION_STORY_STATES.security },
+	args: { initialState: NEW_INSPECTION_STORY_STATES.security, requests: NEW_INSPECTION_SECURITY_STORY_REQUESTS },
 	play: async ({ canvasElement }) => {
 		// Leave the restriction notes and selected model in view for review.
 		const dialog = within(canvasElement.ownerDocument.body)
 		await expect(await dialog.findByRole("combobox", { name: "Inspection kind" })).toHaveTextContent("Security")
+		await expect(dialog.getByRole("combobox", { name: "Visibility" })).toHaveTextContent("invite")
 		await expect(dialog.getByText("Security inspections can't be public.")).toBeVisible()
 		await expect(dialog.getByRole("combobox", { name: "AI model" })).toHaveTextContent("Claude Opus 5.5")
 		await expect(dialog.getByText("Security models are restricted.")).toBeVisible()
-		await expect(dialog.getByRole("button", { name: "Start inspection" })).toBeDisabled()
+		await expect(dialog.getByRole("button", { name: "Start inspection" })).toBeEnabled()
 	},
 }
+
+// Security on an own key names the account's Claude Opus model and offers no model choice
+export const SecurityOwnKey: Story = {
+	args: {
+		initialState: NEW_INSPECTION_STORY_STATES.securityCustomerModel,
+		requests: NEW_INSPECTION_SECURITY_STORY_REQUESTS,
+	},
+	play: async ({ canvasElement }) => {
+		// the model line in place of the model choice
+		const dialog = within(canvasElement.ownerDocument.body)
+		await expect(
+			await dialog.findByText("Carl reads with anthropic.claude-opus-5-5-v1:0 on your account."),
+		).toBeVisible()
+		await expect(dialog.queryByRole("combobox", { name: "AI model" })).toBeNull()
+	},
+}
+
+// an own key without Claude Opus, where picking Security toasts why, turns Security off under its own name, and
+// previews Performance again
+export const OwnKeyWithoutOpus: Story = {
+	args: {
+		initialState: NEW_INSPECTION_STORY_STATES.customerModelWithoutOpus,
+		requests: NEW_INSPECTION_WITHOUT_OPUS_STORY_REQUESTS,
+	},
+	play: async ({ canvasElement }) => {
+		// pick Security, which the own key can't run
+		const dialog = within(canvasElement.ownerDocument.body)
+		const inspectionKind = await dialog.findByRole("combobox", { name: "Inspection kind" })
+		await userEvent.click(inspectionKind)
+		await userEvent.click(await dialog.findByRole("option", { name: "Security" }))
+
+		// the toast once it fades in, and Performance back in the kind line
+		await waitFor(() => expect(dialog.getByText(SECURITY_MODEL_UNAVAILABLE_LINE)).toBeVisible())
+		await waitFor(() => expect(inspectionKind).toHaveTextContent("Performance"))
+		await expect(await dialog.findByRole("button", { name: "Start inspection" })).toBeEnabled()
+
+		// Security stays listed under its own name but can't be picked
+		await waitFor(() => expect(getComputedStyle(inspectionKind).pointerEvents).not.toBe("none"))
+		await userEvent.click(inspectionKind)
+		await expect(await dialog.findByRole("option", { name: "Security" })).toHaveAttribute("aria-disabled", "true")
+	},
+}
+
 export const Paused: Story = { args: { initialState: NEW_INSPECTION_STORY_STATES.paused } }
 export const OverRepositoryLimit: Story = { args: { initialState: NEW_INSPECTION_STORY_STATES.overRepositoryLimit } }
 export const Short: Story = { args: { initialState: NEW_INSPECTION_STORY_STATES.short } }

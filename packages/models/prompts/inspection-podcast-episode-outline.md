@@ -1,9 +1,9 @@
 ---
 title: Inspection podcast episode outline
-version: 7
+version: 8
 model tier: premium
 description: Titles one Health Code Inspection podcast episode. Writes its title, its description, and a short title for each planned chapter.
-updated: 2026-12-09
+updated: 2026-12-10
 ---
 
 {{currentDayBlock}}
@@ -43,6 +43,10 @@ The chapter titles:
 
 For Tech Stack, title an adoption by what it lets people do and a replacement by the evidence for switching.
 An optional feature does not imply a defect. When only the architecture chapter remains, name the scope Carl checked. A partial read cannot support a clean bill of health.
+
+For Security, title an issue by who could reach it and what it exposes, never by how to attack it and never with a
+key, token or password. When only the architecture chapter remains, name the scope Carl checked. A Security inspection
+is not a penetration test, so never title it as a clean bill of health.
 
 Title from the material below and nothing else.
 

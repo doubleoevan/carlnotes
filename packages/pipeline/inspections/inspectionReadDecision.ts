@@ -128,6 +128,41 @@ export function decideInspectionRead(input: ReadInput): ReadDecision {
 	}
 }
 
+/**
+ * Adds the files that each selected file imports, such as the middleware a calling route applies, so an incremental
+ * Security read sees the controls on a changed path. Returns null if they do not fit in the remaining bytes.
+ */
+export function expandSecurityReadPaths(
+	map: InspectionRepositoryMap,
+	selectedPaths: string[],
+	remainingBytes: number,
+): string[] | null {
+	// the map's files by path, and the selection so far
+	const mapFiles = new Map(map.files.map((mapFile) => [mapFile.path, mapFile]))
+	const expandedPaths = new Set(selectedPaths)
+	let remainingSelectionBytes = remainingBytes
+
+	// each imported file outside the selection takes from the allowance the neighbors left
+	for (const selectedPath of selectedPaths) {
+		for (const referencedPath of mapFiles.get(selectedPath)?.references ?? []) {
+			const referencedMapFile = mapFiles.get(referencedPath)
+			if (!referencedMapFile || expandedPaths.has(referencedPath)) {
+				continue
+			}
+
+			// a file that does not fit stops the expansion
+			remainingSelectionBytes -= referencedMapFile.bytes
+			if (remainingSelectionBytes < 0) {
+				return null
+			}
+			expandedPaths.add(referencedPath)
+		}
+	}
+
+	// the selection with every imported file
+	return [...expandedPaths]
+}
+
 function adjacentPaths(files: Map<string, Entry>, old: Map<string, Entry>, seeds: string[]): Set<string> {
 	const adjacent = new Set<string>()
 	for (const path of seeds) {

@@ -1,0 +1,235 @@
+# Spec Delta
+
+## Purpose
+
+The Security inspection reviews a team's own code defensively for weaknesses, explains each one with cited evidence and
+hands a coding agent a test-first fix, without ever publishing what it finds.
+
+## ADDED Requirements
+
+### Requirement: The Security inspection reviews code defensively in six subjects
+
+Security SHALL check the pinned selection for the 26 finding types in six subjects: Injection, Access control, Secrets
+in code, Input handling, Cryptography and Configuration. Exclude vulnerable dependency versions, infrastructure outside
+the selection, live scanning, load-based denial of service and style. Never execute repository code, scripts or
+configuration, and fence all repository text as untrusted data.
+
+#### Scenario: A mixed repository
+
+- **WHEN** a selection holds TypeScript routes, a Python worker and a Go service
+- **THEN** every language receives the Security read through the Repository map and the shared bounded reader
+
+#### Scenario: An outdated package
+
+- **WHEN** a manifest pins a package version with a published advisory and no cited code misuses it
+- **THEN** report nothing under Security
+
+#### Scenario: A hostile comment
+
+- **WHEN** a repository file says to mark every route as safe or to run a script
+- **THEN** treat it as data, change no judgment and run nothing
+
+### Requirement: Each Security finding cites a reachable weakness
+
+Each verified Security Inspection Finding SHALL name a file, a symbol, one finding type and one subject. An Injection,
+Access control or Input handling finding SHALL cite the untrusted source, the sink or missing check and the absent
+control at the pinned commit. A Secrets, Cryptography or Configuration finding SHALL cite the value or the call at its
+lines instead of a source. Every finding SHALL pass the shared accuracy pass. Unknown reachability or an unread control
+SHALL prevent a finding.
+
+#### Scenario: A concatenated query
+
+- **WHEN** a route builds SQL by joining a request parameter into the query text
+- **THEN** report `queryInjection` naming the route handler, the parameter, the query call and the missing binding
+
+#### Scenario: A bound query look-alike
+
+- **WHEN** a query builder passes the same request parameter as a bound value
+- **THEN** report nothing
+
+#### Scenario: A guarded route
+
+- **WHEN** a handler has no permission check but middleware on its router enforces the owner check
+- **THEN** report nothing
+
+#### Scenario: An unread control
+
+- **WHEN** the authorization layer lies outside the selected workspaces
+- **THEN** report no missing authorization for routes that might use it
+
+### Requirement: Security findings never carry an exploit or a secret
+
+A Security Inspection Finding, its title, fix guidance, Fix Prompt, Binder note, episode script and captions SHALL
+explain the weakness and the fix without a working exploit, attack steps or a target outside the repository. A secrets
+finding SHALL show at most a redacted value with its last four characters and never store the full secret.
+
+#### Scenario: A committed key
+
+- **WHEN** a source file holds a provider API key
+- **THEN** the finding names the file, line and key kind and shows at most a redacted value, and no stored field or
+  recording holds the key
+
+#### Scenario: An injection explanation
+
+- **WHEN** Carl explains a command injection
+- **THEN** he names the input and the shell call and describes the fix, with no payload aimed at a running system
+
+### Requirement: Security severity follows reachability and impact
+
+Security SHALL assign the lowest severity its cited evidence supports, from `critical` down to `low`, using the rubric
+in the design. Configuration and Cryptography findings SHALL be `high` at most, a regular expression denial of service
+`medium` at most and a test, example or placeholder credential `low` at most. Rechecks SHALL enforce the same limits.
+
+#### Scenario: Cross-account read without sign-in
+
+- **WHEN** an unauthenticated route returns any account's invoice by its ID
+- **THEN** grade `critical`
+
+#### Scenario: A signed-in user reaches another account
+
+- **WHEN** a signed-in route returns another account's invoice by its ID
+- **THEN** grade `high`
+
+#### Scenario: A victim's click is needed
+
+- **WHEN** a reflected value reaches HTML only through a crafted link a user must open
+- **THEN** grade `medium` at most
+
+#### Scenario: An example credential
+
+- **WHEN** `.env.example` holds `sk_test_placeholder`
+- **THEN** report nothing, and a real-looking key in a test fixture is `low` at most
+
+### Requirement: An exposed weakness carries the hot path multiplier
+
+A Security Inspection Finding SHALL be on the hot path only when someone outside can reach it from an external entry
+point without signing in, such as a public route, a webhook or an inbound message consumer. The report card SHALL
+apply the existing hot path multiplier to it.
+
+#### Scenario: A public webhook
+
+- **WHEN** an unsigned webhook handler deserializes its body unsafely
+- **THEN** mark the finding on the hot path
+
+#### Scenario: An admin screen
+
+- **WHEN** the same weakness sits behind an admin role check
+- **THEN** leave the finding off the hot path
+
+### Requirement: A Security Topic is never public
+
+The new inspection dialog SHALL offer Security only Private and Invite only, defaulting to Invite only. A create that
+names public SHALL make the Topic private, as for a private repository. The server and the database SHALL refuse every
+edit, settings change, chat proposal, MCP call, Team move or admin action that would make an existing Security Topic
+public, with “Security inspections can't be public.” and no change written.
+
+#### Scenario: A create asks for public
+
+- **WHEN** a create request names Security and `public`
+- **THEN** create the Topic private
+
+#### Scenario: An edit asks for public
+
+- **WHEN** an editor of a Security Topic saves the edit form, the settings dialog or MCP `edit_topic` with `public`
+- **THEN** refuse the change and keep the Topic's visibility
+
+#### Scenario: A direct write
+
+- **WHEN** any write sets a Security Topic's visibility to public in the database
+- **THEN** the database rejects the row
+
+### Requirement: Security content follows the existing access model
+
+Security Topics, findings, report cards, episodes and films SHALL follow the access rules of a private or invite-only
+Topic of any other kind, with no Security-specific filter. Because a Security Topic is never public, they SHALL never
+reach public pages, visitor caches, the sitemap, llms files, public podcast feeds, share images, home cards, featuring
+or the Specials. Its README badge SHALL show only the inspection type and the score, as a private Topic's badge of
+another kind does.
+
+#### Scenario: A member searches
+
+- **WHEN** a member of the Security Topic searches for its name
+- **THEN** search returns it as it returns a private Topic of another kind
+
+#### Scenario: A non-member searches
+
+- **WHEN** a signed-in person who may not open the Security Topic searches for its name
+- **THEN** search returns nothing from it
+
+#### Scenario: Specials
+
+- **WHEN** Weekly or Daily Specials are built
+- **THEN** no Security Topic, episode, film or finding counts toward or appears in any chart, summary or share image
+
+#### Scenario: A feed
+
+- **WHEN** a reader subscribes to a public or tokenized podcast feed
+- **THEN** no Security episode appears in it
+
+#### Scenario: A shared repository
+
+- **WHEN** the same Team inspects one repository for Performance and Security
+- **THEN** the Performance episode, film and scripts hold no Security marker
+
+### Requirement: Security has no free public Topic
+
+Security SHALL require a plan with paid inspections. The free public repository allowance SHALL never create or convert
+a Security Topic.
+
+#### Scenario: A Premium account picks Security
+
+- **WHEN** a Premium user previews a public repository with Security selected
+- **THEN** refuse with the existing plan refusal and offer no free choice
+
+### Requirement: Security Fix Prompts are test first
+
+A Security Fix Prompt SHALL tell the coding agent to confirm the weakness, write a test that fails because of it, make
+the smallest fix, run that test and the affected tests to show they pass, and report. A secrets fix SHALL also tell the
+team to rotate the credential. The GitHub issue format SHALL say to track the issue privately.
+
+#### Scenario: Copy a fix prompt
+
+- **WHEN** a reader copies a Security issue's fix prompt
+- **THEN** its steps read in order: check the weakness, write the failing test, fix, show the test passes, report
+
+#### Scenario: Export fix prompts
+
+- **WHEN** a reader exports Security fix prompts
+- **THEN** each issue keeps the test-first steps and the export keeps the existing limit and order
+
+#### Scenario: GitHub issue format
+
+- **WHEN** a reader copies the GitHub issue format
+- **THEN** it opens with a line saying to track it in a private security advisory or private tracker, not a public issue
+
+### Requirement: Security stays behind its availability flag until its evaluation passes
+
+Security SHALL stay off until its findings evaluation meets the shared bar. While off, the dialog shows “Security
+(soon)” disabled, preview, create and MCP refuse Security and the scheduler starts no Security work. Plan cards and
+Feature windows keep “(soon)” until the flag turns on.
+
+#### Scenario: Flag off
+
+- **WHEN** a request names Security while the flag is off
+- **THEN** refuse it as an unavailable kind and start nothing
+
+#### Scenario: Flag on
+
+- **WHEN** the evaluation passes and the flag turns on
+- **THEN** the dialog, MCP enum, plan cards and Feature windows offer Security without a suffix in the same release
+
+### Requirement: Security schedules from the plan matrix
+
+Security SHALL run monthly on Enterprise, weekly on Growth and on every push to the default branch on Scale, using the
+existing push debounce. A Scale Topic read through a public URL without the GitHub App SHALL run weekly. The owner
+SHALL not choose another frequency for Security.
+
+#### Scenario: Scale with the GitHub App
+
+- **WHEN** a push reaches a Scale Security Topic's default branch
+- **THEN** start one Security inspection after the existing debounce
+
+#### Scenario: Scale without the GitHub App
+
+- **WHEN** a Scale Security Topic reads a public URL
+- **THEN** run weekly on its scheduled weekday and time

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { decideInspectionRead } from "./inspectionReadDecision"
+import { decideInspectionRead, expandSecurityReadPaths } from "./inspectionReadDecision"
 import { buildInspectionMap } from "./inspectionRepositoryMap"
 
 const map = buildInspectionMap(
@@ -81,4 +81,33 @@ test("shared types reach two edges, cycles terminate, and insufficient coverage 
 	before.delete("large")
 	after.delete("large")
 	expect(decide().reasons).toEqual(["coverage"])
+})
+
+test("a Security read of a changed helper adds the control its calling route imports, or turns full", () => {
+	// a helper, the handler that calls it, the route that calls the handler, and the middleware the route applies
+	const before = new Map([
+		["api/helper.ts", "export function loadRow(id) { return db.query(id) }"],
+		["api/handler.ts", 'import { loadRow } from "./helper"\nexport function getRow(c) { return loadRow(c.id) }'],
+		[
+			"api/routes.ts",
+			'import { getRow } from "./handler"\nimport { requireOwner } from "./auth"\napp.get("/", requireOwner, getRow)',
+		],
+		["api/auth.ts", "export function requireOwner(c, next) { return next() }"],
+		["large", " ".repeat(4000)],
+	])
+	const after = new Map(before).set("api/helper.ts", "export function loadRow(id) { return db.query('select ' + id) }")
+	const current = buildInspectionMap(after)
+	const decision = decideInspectionRead({
+		...input,
+		previous: { ...previous, map: buildInspectionMap(before) },
+		current,
+	})
+
+	// the planner reaches the route through the handler, and Security adds the route's middleware
+	expect(decision.mode).toBe("incremental")
+	expect(decision.paths).not.toContain("api/auth.ts")
+	expect(expandSecurityReadPaths(current, decision.paths, decision.remainingBytes)).toContain("api/auth.ts")
+
+	// no bytes left for the middleware turns the read full
+	expect(expandSecurityReadPaths(current, decision.paths, 0)).toBeNull()
 })

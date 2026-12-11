@@ -6,6 +6,7 @@ import type {
 	billingIntervals,
 	billingProviders,
 	billingSubscriptionProviders,
+	InspectionKind,
 	plans,
 	ScheduledInspectionFrequency,
 } from "./enums"
@@ -158,27 +159,46 @@ const PREMIUM_PLAN = {
 export type InspectionPayer = "platform" | "customer"
 export type EnterprisePlan = Extract<Plan, `enterprise${string}`>
 export type InspectionFrequency = ScheduledInspectionFrequency | "push"
-export type PlannedInspectionKind = "performance" | "security" | "upgrades" | "quality"
 export const INSPECTION_FREQUENCY = {
 	enterprise: { performance: "monthly", quality: "monthly", security: "monthly", upgrades: "weekly" },
 	enterpriseGrowth: { performance: "weekly", quality: "weekly", security: "weekly", upgrades: "weekly" },
 	enterpriseScale: { performance: "weekly", quality: "weekly", security: "push", upgrades: "weekly" },
-} as const satisfies Record<EnterprisePlan, Record<PlannedInspectionKind, InspectionFrequency>>
+} as const satisfies Record<EnterprisePlan, Record<InspectionKind, InspectionFrequency>>
 
 // The inspection owner determines the schedule even when a teammate opens the editor.
 export function inspectionOwnerFrequency(
 	plan: Plan | "unknown",
-	inspectionKind: PlannedInspectionKind,
+	inspectionKind: InspectionKind,
 	hasInstallation: boolean,
 	scheduledFrequency?: ScheduledInspectionFrequency | null,
 ): InspectionFrequency {
-	// a saved monthly choice survives upgrades. a downgrade caps weekly at the owner's current allowance
+	// a saved monthly choice survives upgrades. a downgrade limits weekly to the owner's current allowance
 	const planFrequency = inspectionFrequency(
 		isEnterprisePlan(plan) ? plan : "enterprise",
 		inspectionKind,
 		hasInstallation,
 	)
-	return scheduledFrequency === "monthly" && planFrequency === "weekly" ? "monthly" : planFrequency
+	return scheduledFrequency === "monthly" && planFrequency === "weekly" && hasFrequencyChoice(inspectionKind)
+		? "monthly"
+		: planFrequency
+}
+
+/**
+ * Returns whether the owner may choose between monthly and weekly: a kind with a choice, on a plan that allows weekly.
+ */
+export function canScheduleWeeklyInspections(
+	plan: Plan | "unknown",
+	inspectionKind: InspectionKind,
+	hasInstallation: boolean,
+): boolean {
+	return (
+		hasFrequencyChoice(inspectionKind) && inspectionOwnerFrequency(plan, inspectionKind, hasInstallation) === "weekly"
+	)
+}
+
+// Security always runs at its plan's frequency, so its owner has no monthly or weekly choice
+function hasFrequencyChoice(inspectionKind: InspectionKind): boolean {
+	return inspectionKind !== "security"
 }
 
 /** Whether a plan includes paid repository inspections. */
@@ -189,7 +209,7 @@ export function isEnterprisePlan(plan: Plan | "unknown"): plan is EnterprisePlan
 /** Resolve URL-only push schedules to weekly. Only executable kinds can enter the worker. */
 export function inspectionFrequency(
 	plan: EnterprisePlan,
-	inspectionKind: PlannedInspectionKind,
+	inspectionKind: InspectionKind,
 	hasInstallation: boolean,
 ): InspectionFrequency {
 	const frequency = INSPECTION_FREQUENCY[plan][inspectionKind]

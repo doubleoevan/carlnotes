@@ -1,10 +1,9 @@
-import { tmpdir } from "node:os"
-import { runChildProcessRequest, toChildProcessEnvironment } from "@carlnotes/server/childProcessRequest"
 import { reportErrorName } from "@carlnotes/server/monitoring"
 import { readInspectionRulebook } from "./inspectionRulebook"
-import type { InspectionFindingCandidate } from "./inspectionStaticChecks"
+import { type InspectionFindingCandidate, SCRIPT_PATH_PATTERN } from "./inspectionStaticChecks"
 import type { runQualityStaticChecks } from "./qualityStaticChecks"
 import { REPOSITORY_MODULE_MANIFEST_PATHS } from "./repositoryModules"
+import { readStaticChecksInChildProcess } from "./staticChecksReaderProcess"
 
 /** Analyzes pinned strings in a dedicated reader on both cached and fresh snapshots. */
 export async function readQualityInspectionFindingCandidates(
@@ -13,19 +12,18 @@ export async function readQualityInspectionFindingCandidates(
 	return (await readQualityCheckResult(files)).inspectionFindingCandidates
 }
 
+// the Quality checks' result, with no child process for files that hold no JS, TS or package.json
 async function readQualityCheckResult(files: Map<string, string>): Promise<ReturnType<typeof runQualityStaticChecks>> {
-	if (![...files.keys()].some((path) => /\.[cm]?[jt]sx?$/i.test(path) || path.endsWith("package.json"))) {
+	// files the checks can't read have no candidates
+	if (![...files.keys()].some((filePath) => SCRIPT_PATH_PATTERN.test(filePath) || filePath.endsWith("package.json"))) {
 		return { inspectionFindingCandidates: [], hasCompleteDuplicatePairs: true }
 	}
-	return runChildProcessRequest({
-		scriptPath: Bun.fileURLToPath(new URL("./qualityReaderChild.ts", import.meta.url)),
-		request: files,
-		env: toChildProcessEnvironment(tmpdir(), []),
-		timeLimitMs: 90000,
-		killSignal: "SIGKILL",
-		toResult: (reply: ReturnType<typeof runQualityStaticChecks>) => reply,
-		toTimeLimitError: () => new Error("Quality reader timed out"),
-		toExitError: () => new Error("Quality reader stopped"),
+
+	// the checks in their child process
+	return readStaticChecksInChildProcess({
+		childScriptUrl: new URL("./qualityReaderChild.ts", import.meta.url),
+		files,
+		readerName: "Quality",
 	})
 }
 
@@ -62,6 +60,8 @@ export async function expandQualityReadPaths(
 			included.add(related)
 		}
 	}
+
+	// the rulebook files and the module manifests, then every path in order
 	for (const { path } of readInspectionRulebook(files)) {
 		included.add(path)
 	}
@@ -75,14 +75,18 @@ export async function expandQualityReadPaths(
 function indexDuplicatePaths(
 	inspectionFindingCandidates: InspectionFindingCandidate<"quality">[],
 ): Map<string, Set<string>> {
+	// each matching token sequence's two files, linked both ways
 	const neighbors = new Map<string, Set<string>>()
 	for (const inspectionFindingCandidate of inspectionFindingCandidates) {
+		// a candidate that names no matching file links nothing
 		if (
 			inspectionFindingCandidate.checkName !== "matchingTokenSequence" ||
 			!inspectionFindingCandidate.matchingFilePath
 		) {
 			continue
 		}
+
+		// link the two files each way
 		const matchingFilePath = inspectionFindingCandidate.matchingFilePath
 		for (const [from, to] of [
 			[matchingFilePath, inspectionFindingCandidate.path],

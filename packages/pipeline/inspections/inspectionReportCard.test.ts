@@ -180,3 +180,37 @@ test("a first inspection grades a new deprecated declaration", () => {
 		toInspectionReportCard({ inspectionKind: "upgrades", findings, inspectedLineCount: 584255, fixedCount: 0 }).score,
 	).toBeLessThan(100)
 })
+
+test("Security grades its six subjects with the same points and multipliers, and a clean subject scores 100", () => {
+	// an exposed critical injection, a reopened high access control issue, a high configuration issue, and a fixed secret
+	const reportCard = toInspectionReportCard({
+		inspectionKind: "security",
+		findings: [
+			toFinding({ findingType: "queryInjection", severity: "critical", isOnHotPath: true }),
+			toFinding({
+				findingType: "missingAuthorization",
+				subject: "accessControl",
+				severity: "high",
+				status: "reopened",
+			}),
+			toFinding({ findingType: "permissiveCors", severity: "high" }),
+			toFinding({ findingType: "hardcodedSecret", severity: "critical", status: "fixed" }),
+		],
+		inspectedLineCount: 10_000,
+		fixedCount: 1,
+	})
+
+	// the overall row: 20 times 1.5 on the hot path, 8 times 1.5 once reopened, and 8
+	expect(reportCard.score).toBe(toInspectionScore(50, 10_000))
+	expect(reportCard.severityCounts).toEqual({ critical: 1, high: 2, medium: 0, low: 0 })
+
+	// the six rows in order, each from its own issues, with no open secret leaving Secrets in code at 100
+	expect(reportCard.subjects.map(({ subject, score }) => [subject, score])).toEqual([
+		["injection", toInspectionScore(30, 10_000)],
+		["accessControl", toInspectionScore(12, 10_000)],
+		["secrets", 100],
+		["inputHandling", 100],
+		["cryptography", 100],
+		["configuration", toInspectionScore(8, 10_000)],
+	])
+})

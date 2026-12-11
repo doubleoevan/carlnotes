@@ -246,10 +246,11 @@ model_list:
       max_input_tokens: 1000000
       max_output_tokens: 128000
 
-  # a Security inspection, which no inspection kind calls yet.
+  # a Security inspection's architecture read, verification, rechecks, fix guidance and field notes. Security calls
+  # Claude Opus alone, so every Security alias names it.
   # Claude Opus 5.5 at $4/M input, $0.20/M cache read, $5/M cache write, $20/M output
   - model_name: health-inspection-security
-    litellm_params:
+    litellm_params: &security_params
       model: anthropic/claude-opus-5-5
       api_key: os.environ/INSPECTION_ANTHROPIC_API_KEY
       reasoning_effort: xhigh
@@ -259,12 +260,43 @@ model_list:
       cache_read_input_token_cost: 0.0000002
       cache_creation_input_token_cost: 0.000005
       output_cost_per_token: 0.00002
-    model_info:
+    model_info: &security_info
       friendly_name: "Claude Opus 5.5"
       supports_function_calling: true
       supports_prompt_caching: true
       max_input_tokens: 1000000
       max_output_tokens: 128000
+  # a Security full read, at high effort as every kind's full read runs
+  - model_name: health-inspection-security-full
+    litellm_params:
+      <<: *security_params
+      reasoning_effort: high
+    model_info: *security_info
+  - model_name: health-inspection-security-incremental
+    litellm_params: *security_params
+    model_info: *security_info
+  # a Security inspection's finding titles, on Opus at low effort
+  - model_name: health-inspection-security-titles
+    litellm_params:
+      <<: *security_params
+      reasoning_effort: low
+      timeout: 300
+      stream_timeout: 120
+    model_info: *security_info
+  # a Security Topic's chat replies, on Opus at its default effort. the timeouts are chat-model's
+  - model_name: health-inspection-security-chat
+    litellm_params:
+      model: anthropic/claude-opus-5-5
+      api_key: os.environ/INSPECTION_ANTHROPIC_API_KEY
+      timeout: 120
+      stream_timeout: 45
+      input_cost_per_token: 0.000004
+      cache_read_input_token_cost: 0.0000002
+      cache_creation_input_token_cost: 0.000005
+      output_cost_per_token: 0.00002
+    model_info:
+      <<: *security_info
+      supports_vision: true
 
   # the script of every inspection kind's podcast episode, called at the OpenAI-compatible chat route, which LiteLLM
   # sends with no max_tokens as the model's 128,000. it runs at high effort, the API's own default, because it writes

@@ -52,7 +52,7 @@ import {
 	loadRecheckableInspectionFindings,
 	recheckInspectionFindings,
 } from "@carlnotes/pipeline/inspections/recheckInspectionFindings"
-import { repositoryReadContext } from "@carlnotes/pipeline/inspections/repositoryJournal"
+import { repositoryReadContext } from "@carlnotes/pipeline/inspections/repositoryJournalReads"
 import { sendInspectionEmail } from "@carlnotes/pipeline/inspections/sendInspectionEmail"
 import { updateInspectionFieldNotes } from "@carlnotes/pipeline/inspections/updateInspectionFieldNotes"
 import { writeInspectionFindingTitles } from "@carlnotes/pipeline/inspections/writeInspectionFindingTitles"

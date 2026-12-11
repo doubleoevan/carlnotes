@@ -4,7 +4,7 @@
 // whether the user may rate them
 
 import type { InspectionRepositoryLineData } from "@carlnotes/contracts/inspections"
-import { inspectionOwnerFrequency } from "@carlnotes/contracts/plans"
+import { canScheduleWeeklyInspections, inspectionOwnerFrequency } from "@carlnotes/contracts/plans"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { db } from "@carlnotes/db"
 import { authorizedRepositoryColumns } from "@carlnotes/db/inspectionMetadata"
@@ -184,7 +184,7 @@ async function loadInspectionRepositoryLine(topicId: string): Promise<Inspection
 		isPrivateRepository: repositoryVisibility !== "public",
 		isVisibilityLocked: line.pauseReason === "unavailable",
 		frequency: inspectionOwnerFrequency(plan, kind, !!grant, scheduledFrequency),
-		canScheduleWeekly: inspectionOwnerFrequency(plan, kind, !!grant) === "weekly",
+		canScheduleWeekly: canScheduleWeeklyInspections(plan, kind, !!grant),
 		readMode: lastInspection?.readMode,
 		baseCommitSha: lastInspection?.baseCommitSha,
 		readReasons: lastInspection?.readReasons,

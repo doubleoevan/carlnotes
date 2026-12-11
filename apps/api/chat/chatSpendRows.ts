@@ -5,11 +5,16 @@ import type { ChatTurnKind } from "@carlnotes/contracts/enums"
 import type { VoiceChatPage } from "@carlnotes/contracts/payloads"
 import { db } from "@carlnotes/db"
 import { chatTurns } from "@carlnotes/db/schema/chat"
-import { CHAT_COST_PER_MILLION_TOKENS, EXA_COST_PER_SEARCH, tokenCost } from "@carlnotes/models/budget"
+import {
+	CHAT_COST_PER_MILLION_TOKENS,
+	EXA_COST_PER_SEARCH,
+	type SecurityChatSpend,
+	tokenCost,
+} from "@carlnotes/models/budget"
 import { eq, sql } from "drizzle-orm"
 
-// what a completion spent: its tokens and its web searches
-export type ChatTurnSpend = { totalTokens: number; searchCount: number }
+// what a completion spent: its tokens, the Security chat alias's share of them, and its web searches
+export type ChatTurnSpend = { totalTokens: number; securityChatSpend?: SecurityChatSpend; searchCount: number }
 
 /**
  * Adds tokens and their cost at the chat rate to a saved chat turn's row.
@@ -81,10 +86,14 @@ function toChatRoomPageColumns(
 }
 
 /**
- * Returns what a chat turn's completion cost: its tokens priced as a scan does, plus what the web searches cost.
+ * Returns what a chat turn's completion cost: the tokens the Security chat alias served at its prices, every other
+ * token at the chat rate, and the web searches.
  */
-export function toChatTurnCost({ totalTokens, searchCount }: ChatTurnSpend): number {
-	return tokenCost(totalTokens, CHAT_COST_PER_MILLION_TOKENS) + searchCount * EXA_COST_PER_SEARCH
+export function toChatTurnCost({ totalTokens, securityChatSpend, searchCount }: ChatTurnSpend): number {
+	// the tokens the Security chat alias did not serve cost the chat rate
+	const chatRateTokens = Math.max(0, totalTokens - (securityChatSpend?.totalTokens ?? 0))
+	const modelDollars = tokenCost(chatRateTokens, CHAT_COST_PER_MILLION_TOKENS) + (securityChatSpend?.costDollars ?? 0)
+	return modelDollars + searchCount * EXA_COST_PER_SEARCH
 }
 
 type ToSpendColumnsOptions = { totalTokens: number; cost: number }

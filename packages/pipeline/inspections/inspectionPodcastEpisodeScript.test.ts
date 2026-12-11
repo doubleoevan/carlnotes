@@ -10,6 +10,7 @@ import {
 	buildInspectionOutlinePrompt,
 	generateInspectionPodcastEpisodeOutline,
 	type InspectionScriptInput,
+	toInspectionReadScope,
 	toShowNameValues,
 } from "./inspectionPodcastEpisodeScript"
 
@@ -123,6 +124,7 @@ test("the opening names the inspection type before the spoken repository name", 
 	for (const [inspectionKind, label] of [
 		["quality", "Code Quality"],
 		["upgrades", "Tech Stack"],
+		["security", "Security"],
 	] as const) {
 		const { prompt } = await buildInspectionChapterPrompt({
 			...SCRIPT_INPUT,
@@ -147,6 +149,51 @@ test("the show's repository name drops the owner and reads its punctuation and h
 	// a name of no letter or digit, and the kind's word in lowercase
 	expect(toSpokenName("acme/---")).toBe("repository")
 	expect(toShowNameValues("performance", "acme/shop").inspectionKindWord).toBe("performance")
+})
+
+test("the hosts say Carl read the picked modules if the inspection left a module out, and the whole repository if not", async () => {
+	// an inspection that left a module out
+	const { prompt: pickedModulesPrompt } = await buildInspectionOutlinePrompt(SCRIPT_INPUT)
+	expect(pickedModulesPrompt).toContain("Carl has read only the modules the topic follower picked at one commit")
+
+	// an inspection of the whole repository
+	const wholeRepositoryInput = { ...SCRIPT_INPUT, plan: { ...SCRIPT_INPUT.plan, leftOutModulePaths: [] } }
+	const { prompt: wholeRepositoryPrompt } = await buildInspectionOutlinePrompt(wholeRepositoryInput)
+	expect(wholeRepositoryPrompt).toContain("Carl has read the whole repository at one commit")
+	expect(toInspectionReadScope({ leftOutModulePaths: ["apps/web"] })).not.toBe(
+		toInspectionReadScope({ leftOutModulePaths: [] }),
+	)
+})
+
+test("a Security podcast episode's prompts name each weakness and its fix and forbid attack detail and secret values", async () => {
+	// the outline's and the first chapter's prompts of an incremental Security inspection with its counts
+	const securityInput = {
+		...SCRIPT_INPUT,
+		inspectionKind: "security" as const,
+		inspectionUpdate: { commitCount: 3, areas: ["billing"] },
+	}
+	const [{ prompt: outlinePrompt }, { prompt: chapterPrompt }] = await Promise.all([
+		buildInspectionOutlinePrompt(securityInput),
+		buildInspectionChapterPrompt({ ...securityInput, outline: OUTLINE, chapterIndex: 0 }),
+	])
+
+	// both include the hosts' Security rules, what changed since the last success, and the counts
+	const [outlineWords, chapterWords] = [outlinePrompt, chapterPrompt].map((scriptPrompt) =>
+		scriptPrompt.replace(/\s+/g, " "),
+	)
+	for (const promptWords of [outlineWords, chapterWords]) {
+		expect(promptWords).toContain("In a Security inspection both hosts explain each weakness by who could reach it")
+		expect(promptWords).toContain(
+			"They never give a working exploit, a payload, an attack string or the steps of an attack",
+		)
+		expect(promptWords).toContain("They never say a key, token or password or any part of one, even a redacted one.")
+		expect(promptWords).toContain("fixed: 2, new: 0, still open: 0, reopened: 1")
+		expect(promptWords).toContain('"commitCount":3')
+	}
+
+	// the title rule, and the chapter's rule that a Security inspection never claims the code is secure
+	expect(outlineWords).toContain("never by how to attack it and never with a key, token or password")
+	expect(chapterWords).toContain("He says the inspection is not a penetration test and never says the code is secure")
 })
 
 test("a Topic with no field notes gets no field notes block in either prompt", async () => {

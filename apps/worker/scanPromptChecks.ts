@@ -1,5 +1,6 @@
 import { FULL_PODCAST_EPISODE_MINUTES } from "@carlnotes/contracts/podcastEpisodes"
 import { buildChapterPictureVideoPrompt } from "@carlnotes/models/chapterPictureVideo"
+import { loadSecurityConductBlock } from "@carlnotes/models/prompts/fragment"
 import { toUntrustedFences } from "@carlnotes/models/prompts/untrustedFenceTestFixtures"
 import { buildContextPrompt } from "@carlnotes/pipeline/attach"
 import { buildAgreementPrompt } from "@carlnotes/pipeline/chat/agreement"
@@ -240,23 +241,31 @@ export async function writeSamplePrompts(): Promise<[string, boolean][]> {
 
 	// an Inspection's field notes prompt, over the sample finding, a dismissed one, the sample field note with a rater's
 	// thumbs-down note, and a rejected field note
-	const inspectionFieldNotesResult = await buildInspectionFieldNotesPrompt({
-		inspectionKind: "performance",
+	const inspectionFieldNotesInput = {
 		repositoryName: inspectionScriptInput.repositoryName,
 		architecture: inspectionScriptInput.architecture,
-		findings: [{ ...sampleInspectionFinding, status: "open" }],
+		findings: [{ ...sampleInspectionFinding, status: "open" as const }],
 		dismissedFindings: [
-			{ ...sampleInspectionFinding, issueDismissalReason: "wontFix", note: null, dismissedAt: new Date("2026-12-01") },
+			{
+				...sampleInspectionFinding,
+				issueDismissalReason: "wontFix" as const,
+				note: null,
+				dismissedAt: new Date("2026-12-01"),
+			},
 		],
 		fieldNotes: [
 			{
 				id: "field-note-1",
 				text: sampleFieldNote,
 				correction: null,
-				feedback: [{ rating: "down", note: "Order lists read two pages at once." }],
+				feedback: [{ rating: "down" as const, note: "Order lists read two pages at once." }],
 			},
 		],
 		rejectedFieldNotes: ["Orders are cached in Redis."],
+	}
+	const inspectionFieldNotesResult = await buildInspectionFieldNotesPrompt({
+		...inspectionFieldNotesInput,
+		inspectionKind: "performance",
 	})
 
 	// the finding titles prompt over the sample finding
@@ -264,6 +273,26 @@ export async function writeSamplePrompts(): Promise<[string, boolean][]> {
 		inspectionKind: "performance",
 		inspectionFindings: [{ ...sampleInspectionFinding, id: "finding-1" }],
 	})
+
+	// a Security inspection's finding pass, recheck, field notes, and titles over a Security copy of the sample finding,
+	// each but the recheck with the Security conduct rule spliced
+	const sampleSecurityInspectionFinding = { ...sampleInspectionFinding, findingType: "queryInjection" as const }
+	const securityInspectionFindingsResult = await buildInspectionFindingsPrompt(["apps/api"], "security")
+	const securityFindingRecheckResult = await buildFindingRecheckPrompt({
+		inspectionKind: "security",
+		finding: sampleSecurityInspectionFinding,
+		symbolLines: { ranges: [{ startLine: 1, endLine: 1 }], text: "export function searchOrders() {}", isCut: false },
+	})
+	const securityInspectionFieldNotesResult = await buildInspectionFieldNotesPrompt({
+		...inspectionFieldNotesInput,
+		inspectionKind: "security",
+		findings: [{ ...sampleSecurityInspectionFinding, status: "open" }],
+	})
+	const securityInspectionFindingTitlesResult = await buildInspectionFindingTitlesPrompt({
+		inspectionKind: "security",
+		inspectionFindings: [{ ...sampleSecurityInspectionFinding, id: "finding-1" }],
+	})
+	const securityConductBlock = await loadSecurityConductBlock("security")
 
 	// the finding ranks prompt over the sample finding, titled
 	const inspectionFindingRanksResult = await buildInspectionFindingRanksPrompt({
@@ -298,6 +327,10 @@ export async function writeSamplePrompts(): Promise<[string, boolean][]> {
 		inspectionFieldNotesResult,
 		inspectionFindingTitlesResult,
 		inspectionFindingRanksResult,
+		securityInspectionFindingsResult,
+		securityFindingRecheckResult,
+		securityInspectionFieldNotesResult,
+		securityInspectionFindingTitlesResult,
 	].some((result) => result.registryPrompt && !result.registryPrompt.isFallback)
 	console.log(`registry serving  : ${servedFromRegistry ? "prompts served from Langfuse" : "bundled markdown only"}`)
 
@@ -329,6 +362,10 @@ export async function writeSamplePrompts(): Promise<[string, boolean][]> {
 		["inspection field notes prompt", inspectionFieldNotesResult.prompt],
 		["inspection finding titles prompt", inspectionFindingTitlesResult.prompt],
 		["inspection finding ranks prompt", inspectionFindingRanksResult.prompt],
+		["Security inspection findings prompt", securityInspectionFindingsResult.prompt],
+		["Security inspection finding recheck prompt", securityFindingRecheckResult.prompt],
+		["Security inspection field notes prompt", securityInspectionFieldNotesResult.prompt],
+		["Security inspection finding titles prompt", securityInspectionFindingTitlesResult.prompt],
 	]
 	const builtPromptChecks = builtPrompts.flatMap(([label, prompt]): [string, boolean][] => [
 		[`${label} renders`, prompt.length > 0],
@@ -346,6 +383,15 @@ export async function writeSamplePrompts(): Promise<[string, boolean][]> {
 		[
 			"episode guide excerpts render",
 			outlineResult.prompt.includes(docsBlock) && segmentResult.prompt.includes(docsBlock),
+		],
+		[
+			"Security inspection prompts splice the Security conduct rule",
+			securityConductBlock.length > 0 &&
+				[
+					securityInspectionFindingsResult,
+					securityInspectionFieldNotesResult,
+					securityInspectionFindingTitlesResult,
+				].every(({ prompt: promptText }) => promptText.includes(securityConductBlock)),
 		],
 		["film image prompt renders", topicVideoImagePrompt.trim().length > sampleScene.length],
 		[

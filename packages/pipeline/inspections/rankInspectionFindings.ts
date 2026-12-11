@@ -1,5 +1,5 @@
 // Carl ranks open and reopened issues after writing titles. Performance saves up to 30 model ranks from 400 candidates.
-// Quality ranks every eligible issue by verified severity and breadth. The episode uses the first 30.
+// Quality and Security rank every eligible issue in code, with no model call. The podcast episode uses the first 30.
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { INSPECTION_KIND_NAMES, INSPECTION_TOP_FINDING_COUNT } from "@carlnotes/contracts/inspections"
 import { db } from "@carlnotes/db"
@@ -8,12 +8,26 @@ import { clearVisitorPagesOfTopic } from "@carlnotes/db/visitorPageCaches"
 import { type BuiltPrompt, fetchPromptTemplate } from "@carlnotes/models/prompts/fetch"
 import { writePrompt } from "@carlnotes/models/prompts/write"
 import { reportError } from "@carlnotes/server/monitoring"
-import { and, asc, desc, eq, inArray, isNotNull, or, sql } from "drizzle-orm"
+import { and, asc, desc, eq, inArray, isNotNull, or, type SQL, sql } from "drizzle-orm"
 import { z } from "zod"
 import { sendSchemaLockedInspectionCall } from "./schemaLockedInspectionCall"
 
 // Performance sends up to 400 candidates, selected by impact and recency.
 const RANK_READ_LIMIT = 400
+
+// The kinds ranked in code, each with its order. Quality goes by severity and breadth. Security goes by severity, then
+// exposure on the hot path, then reopening, then distinct cited sites. The fingerprint breaks every remaining tie.
+const CODE_RANK_ORDERS: Partial<Record<InspectionKind, SQL>> = {
+	quality: sql`severity, affected_modules desc, affected_sites desc, (status = 'reopened') desc, fingerprint`,
+	security: sql`severity, is_on_hot_path desc, (status = 'reopened') desc, affected_sites desc, fingerprint`,
+}
+
+/**
+ * Returns whether code ranks a kind's issues: every eligible Quality and Security issue, each kind in its own order.
+ */
+export function isRankedInCode(inspectionKind: InspectionKind): boolean {
+	return inspectionKind in CODE_RANK_ORDERS
+}
 
 // the call's output. code keeps the ids it was given, once each and at most 30, which structured outputs do not enforce
 const findingRanksOutput = z.strictObject({ rankedIds: z.array(z.string()) })
@@ -29,7 +43,7 @@ export type RankableInspectionFinding = Pick<
 export type InspectionFindingRanksResult = { rankedCount: number; dollars: number }
 
 /**
- * Replaces current ranks. Quality uses the database. An unreadable Performance result clears old ranks.
+ * Replaces current ranks. Quality and Security rank in the database. An unreadable Performance result clears old ranks.
  */
 export async function rankInspectionFindings({
 	topicId,
@@ -38,28 +52,34 @@ export async function rankInspectionFindings({
 	topicId: string
 	inspectionKind: InspectionKind
 }): Promise<InspectionFindingRanksResult> {
-	// rank the full Quality set from verified breadth and severity in one database statement
-	if (inspectionKind === "quality") {
+	// a kind ranked in code makes no call
+	const codeRankOrder = CODE_RANK_ORDERS[inspectionKind]
+	if (codeRankOrder) {
+		// number the open and reopened issues from 1 in the kind's order, and clear every other rank, in one statement
 		const ranked = await db.execute(sql`with ranked as (
 			select id, case when status in ('open','reopened') then
-				row_number() over (partition by status in ('open','reopened')
-					order by severity, affected_modules desc, affected_sites desc, (status = 'reopened') desc, fingerprint)
+				row_number() over (partition by status in ('open','reopened') order by ${codeRankOrder})
 				end as position
 			from ${inspectionFindings} where topic_id=${topicId})
 			update ${inspectionFindings} as current_finding set severity_rank=ranked.position
 			from ranked where current_finding.id=ranked.id returning severity_rank`)
+
+		// no visitor's copy of the Topic's page shows the findings in the old order
 		await clearVisitorPagesOfTopic(topicId)
 		return { rankedCount: ranked.rows.filter((row) => row.severity_rank !== null).length, dollars: 0 }
 	}
 
 	// Reuse the saved action order when several actions share an Inspection Finding.
 	if (inspectionKind === "upgrades") {
+		// the latest saved action list
 		const [latest] = await db
 			.select({ rows: inspections.inspectionPackageChanges })
 			.from(inspections)
 			.where(and(eq(inspections.topicId, topicId), isNotNull(inspections.inspectionPackageChanges)))
 			.orderBy(desc(inspections.startedAt))
 			.limit(1)
+
+		// the Topic's open and reopened issues by fingerprint, each once in the action list's order
 		const actions = await db
 			.select({ id: inspectionFindings.id, fingerprint: inspectionFindings.fingerprint })
 			.from(inspectionFindings)
@@ -72,6 +92,8 @@ export async function rankInspectionFindings({
 				),
 			),
 		]
+
+		// the first 30 saved as the ranks
 		const top = ids.slice(0, INSPECTION_TOP_FINDING_COUNT)
 		await saveFindingRanks(topicId, top)
 		await clearVisitorPagesOfTopic(topicId)

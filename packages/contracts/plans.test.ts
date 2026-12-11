@@ -4,6 +4,8 @@
 import { expect, test } from "bun:test"
 import { billingIntervals, plans, WEB_BILLING_PROVIDER } from "./enums"
 import {
+	canScheduleWeeklyInspections,
+	inspectionOwnerFrequency,
 	isOverageBillable,
 	MAX_TOPIC_POST_BODY_IMAGE_BYTES,
 	type MonthlyBudgetCutoff,
@@ -208,6 +210,22 @@ test("a cutoff the reserve lowers is marked lowered, and one at the plan's share
 })
 
 // a fraction of a cent rounds to the nearest cent
+test("Security runs at its plan's frequency whatever was saved, and only the other kinds offer weekly", () => {
+	// Growth's weekly Security ignores a saved monthly choice, while Quality keeps it
+	expect(inspectionOwnerFrequency("enterpriseGrowth", "security", false, "monthly")).toBe("weekly")
+	expect(inspectionOwnerFrequency("enterpriseGrowth", "quality", false, "monthly")).toBe("monthly")
+
+	// Scale reads Security on every push with the GitHub App and weekly without it
+	expect(inspectionOwnerFrequency("enterpriseScale", "security", true, "monthly")).toBe("push")
+	expect(inspectionOwnerFrequency("enterpriseScale", "security", false, "monthly")).toBe("weekly")
+
+	// the weekly choice, which a weekly plan frequency offers for every kind but Security
+	expect(canScheduleWeeklyInspections("enterpriseGrowth", "security", false)).toBe(false)
+	expect(canScheduleWeeklyInspections("enterpriseScale", "security", false)).toBe(false)
+	expect(canScheduleWeeklyInspections("enterpriseGrowth", "quality", false)).toBe(true)
+	expect(canScheduleWeeklyInspections("enterprise", "quality", false)).toBe(false)
+})
+
 test("toCentsFromDollars rounds dollars to whole cents", () => {
 	expect(toCentsFromDollars(0.123456)).toBe(12)
 	expect(toCentsFromDollars(1.2)).toBe(120)

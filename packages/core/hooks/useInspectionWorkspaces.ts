@@ -8,7 +8,7 @@ import type { RepositoryModule } from "@carlnotes/contracts/inspections"
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import { REPOSITORY_ACTIONS_COPY, toModulesPicker, toModulesRefusalLine } from "../lib/inspectionRepositoryActions"
-import { toModulePickTotal, toToggledModulePaths } from "../lib/newInspection"
+import { toModulePickTotal, toToggledModulePaths } from "../lib/newInspectionModules"
 
 // an inspection Topic's workspaces, the pick shown, its total against the limit, the estimate of the pick, the line of
 // a refusal or failure, whether the pick may not be saved, the switch of one workspace, and the save of a changed pick

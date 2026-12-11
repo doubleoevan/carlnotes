@@ -1,0 +1,227 @@
+// the own-key grant a Security inspection runs on: the selected Opus model, or the account's recommended Opus model,
+// and never an OpenAI connection or another model family. A running Security inspection that loses it takes the
+// provider pause
+import { afterEach, expect, test } from "bun:test"
+import {
+	evaluationVersion,
+	type InspectionProvider,
+	inspectionRoles,
+	type ProviderCredential,
+} from "@carlnotes/contracts/inspectionProviders"
+import { providerContext } from "@carlnotes/server/inspectionInventory"
+import type { DbHandle } from "."
+import { restoreConnectionPool, stubConnectionPool, toTableUpdates } from "./connectionPoolStub"
+import { customerInspectionGrant, loadInspectionExecution } from "./inspectionExecution"
+
+// each provider's credential, as the connection stores it
+const CREDENTIALS: Record<Exclude<InspectionProvider, "openai">, ProviderCredential> & { openai: ProviderCredential } =
+	{
+		anthropic: { provider: "anthropic", apiKey: "sk-ant-fixture-key" },
+		openai: { provider: "openai", apiKey: "sk-fixture-openai-key" },
+		bedrock: {
+			provider: "bedrock",
+			region: "us-east-1",
+			access: { accessKeyId: "fixture-access-key-id", secretAccessKey: "fixture-secret-access-key" },
+		} as ProviderCredential,
+		vertex: {
+			provider: "vertex",
+			project: "fixture-project",
+			location: "us-east5",
+			clientEmail: "fixture@fixture-project.iam.gserviceaccount.com",
+			privateKey: "-----BEGIN PRIVATE KEY-----fixture",
+		} as ProviderCredential,
+	}
+
+// each provider's Opus and Fable model IDs, in the forms its inventory lists them
+const MODEL_IDS: Record<InspectionProvider, { opus: string; other: string }> = {
+	anthropic: { opus: "claude-opus-5-5", other: "claude-fable-5-2" },
+	openai: { opus: "gpt-6.2-astra", other: "gpt-6.2-astra" },
+	bedrock: { opus: "anthropic.claude-opus-5-5-v1:0", other: "anthropic.claude-fable-5-2-v1:0" },
+	vertex: { opus: "claude-opus-5-5@20261001", other: "claude-fable-5-2@20261001" },
+}
+
+// a handle that returns each query's rows in turn: the pinned run and the payer if asked, the connection, the evidence
+function toHandle(rowLists: unknown[][]): DbHandle {
+	const queuedRows = [...rowLists]
+	const nextQueuedRows = async () => queuedRows.shift() ?? []
+	return {
+		select: () => ({ from: () => ({ where: nextQueuedRows, leftJoin: () => ({ where: nextQueuedRows }) }) }),
+	} as unknown as DbHandle
+}
+
+// a fresh connection on a provider with a selected model and both models in its inventory
+function toConnection(inspectionProvider: InspectionProvider, selectedModel: string) {
+	const inspectionCredential = CREDENTIALS[inspectionProvider]
+	return {
+		credential: inspectionCredential,
+		provider: inspectionProvider,
+		selectedModel,
+		stale: false,
+		checkedAt: new Date(),
+		monthlyLimitCents: 5000,
+		credentialVersion: 3,
+		inventory: Object.values(MODEL_IDS[inspectionProvider]).map((modelId) => ({ id: modelId, efforts: null })),
+	}
+}
+
+// passing Security evidence for a model on a provider
+function toEvidence(inspectionProvider: InspectionProvider, modelId: string, recommended: boolean) {
+	return {
+		inspectionKind: "security",
+		provider: inspectionProvider,
+		modelId,
+		context: providerContext(CREDENTIALS[inspectionProvider]),
+		version: evaluationVersion,
+		roles: [...inspectionRoles],
+		efforts: ["high", "xhigh"],
+		passed: true,
+		recommended,
+		verifiedAt: new Date(),
+		rates: {
+			inputCostPerToken: 0.000004,
+			outputCostPerToken: 0.00002,
+			cacheReadInputTokenCost: 0.0000002,
+			cacheCreationInputTokenCost: 0.000005,
+		},
+	}
+}
+
+test("a Security grant on Anthropic, Bedrock or Vertex runs the selected Opus model", async () => {
+	// each allowed provider's connection with Opus selected
+	for (const inspectionProvider of ["anthropic", "bedrock", "vertex"] as const) {
+		const { opus } = MODEL_IDS[inspectionProvider]
+		const handle = toHandle([[toConnection(inspectionProvider, opus)], [toEvidence(inspectionProvider, opus, false)]])
+		const securityGrant = await customerInspectionGrant("owner", handle, "security")
+		expect(securityGrant?.modelId).toBe(opus)
+		expect(securityGrant?.credential.provider).toBe(inspectionProvider)
+	}
+})
+
+test("a Security grant with Fable selected falls back to the account's recommended Opus model", async () => {
+	// Fable on Bedrock, with passing evidence for both models and Opus recommended
+	const { opus, other } = MODEL_IDS.bedrock
+	const handle = toHandle([
+		[toConnection("bedrock", other)],
+		[toEvidence("bedrock", other, true), toEvidence("bedrock", opus, true)],
+	])
+	expect((await customerInspectionGrant("owner", handle, "security"))?.modelId).toBe(opus)
+})
+
+test("a Security grant is refused with no recommended Opus model, and on an OpenAI connection", async () => {
+	// Fable selected with Opus evidence that no admin recommends
+	const { opus, other } = MODEL_IDS.anthropic
+	const unrecommendedHandle = toHandle([[toConnection("anthropic", other)], [toEvidence("anthropic", opus, false)]])
+	expect(await customerInspectionGrant("owner", unrecommendedHandle, "security")).toBeNull()
+
+	// an OpenAI connection, whatever its evidence says
+	const openaiModelId = MODEL_IDS.openai.opus
+	const openaiHandle = toHandle([[toConnection("openai", openaiModelId)], [toEvidence("openai", openaiModelId, true)]])
+	expect(await customerInspectionGrant("owner", openaiHandle, "security")).toBeNull()
+})
+
+// a run pinned to Opus on Anthropic, paid by the customer, as the execution read selects it
+function toPinnedRun(inspectionKind: "security" | "performance") {
+	return {
+		ownerId: "owner",
+		inspectionPayer: "customer",
+		inspectionKind,
+		provider: "anthropic",
+		modelId: MODEL_IDS.anthropic.opus,
+		version: 3,
+		status: "running",
+		paused: null,
+		inspectionModel: "anthropicStandard",
+	}
+}
+
+afterEach(() => {
+	restoreConnectionPool()
+})
+
+test("a running Security inspection takes the provider pause once its account loses the pinned Opus model", async () => {
+	// the same account still runs its pinned Opus model
+	const { opus } = MODEL_IDS.anthropic
+	const customerPayer = { inspectionPayer: "customer" }
+	const currentHandle = toHandle([
+		[toPinnedRun("security")],
+		[customerPayer],
+		[toConnection("anthropic", opus)],
+		[toEvidence("anthropic", opus, true)],
+	])
+	expect((await loadInspectionExecution("inspection-1", currentHandle)).grant?.modelId).toBe(opus)
+
+	// the account moved to an OpenAI connection, so the run pauses for its entitlement and runs no other model
+	const sentQueries = stubConnectionPool()
+	const openaiModelId = MODEL_IDS.openai.opus
+	const movedHandle = toHandle([
+		[toPinnedRun("security")],
+		[customerPayer],
+		[toConnection("openai", openaiModelId)],
+		[toEvidence("openai", openaiModelId, true)],
+	])
+	await expect(loadInspectionExecution("inspection-1", movedHandle)).rejects.toThrow("Inspection provider paused")
+	expect(toTableUpdates(sentQueries, "inspections").map(({ values }) => values.includes("entitlement"))).toEqual([true])
+})
+
+test("a Security run whose account selects Fable with no recommended Opus pauses and keeps the connection", async () => {
+	// the same Anthropic connection, now on Fable, with Opus evidence that no admin recommends
+	const sentQueries = stubConnectionPool(({ text }) =>
+		text.startsWith('update "inspections"') ? [["owner", 3, "anthropic"]] : [],
+	)
+	const { opus, other } = MODEL_IDS.anthropic
+	const changedHandle = toHandle([
+		[toPinnedRun("security")],
+		[{ inspectionPayer: "customer" }],
+		[toConnection("anthropic", other)],
+		[toEvidence("anthropic", opus, false)],
+	])
+
+	// the run pauses for its entitlement, and the credentials that every other kind runs on stay current
+	await expect(loadInspectionExecution("inspection-1", changedHandle)).rejects.toThrow("Inspection provider paused")
+	expect(toTableUpdates(sentQueries, "inspections")).toHaveLength(1)
+	expect(toTableUpdates(sentQueries, "inspection_connections")).toEqual([])
+})
+
+test("a Security grant picks the same recommended Opus model whatever order the evidence comes in", async () => {
+	// two recommended Opus models on Bedrock with Fable selected, in both orders
+	const { other } = MODEL_IDS.bedrock
+	const [firstOpusModelId, secondOpusModelId] = ["anthropic.claude-opus-5-5-v1:0", "anthropic.claude-opus-5-v1:0"]
+	for (const evidenceRows of [
+		[toEvidence("bedrock", firstOpusModelId, true), toEvidence("bedrock", secondOpusModelId, true)],
+		[toEvidence("bedrock", secondOpusModelId, true), toEvidence("bedrock", firstOpusModelId, true)],
+	]) {
+		const bedrockConnection = {
+			...toConnection("bedrock", other),
+			inventory: [firstOpusModelId, secondOpusModelId, other].map((modelId) => ({ id: modelId, efforts: null })),
+		}
+		const securityGrant = await customerInspectionGrant(
+			"owner",
+			toHandle([[bedrockConnection], evidenceRows]),
+			"security",
+		)
+		expect(securityGrant?.modelId).toBe(firstOpusModelId)
+	}
+})
+
+test("another kind's run that loses its grant fails as before, with no provider pause", async () => {
+	// a Performance run whose account moved to an OpenAI connection with no Performance evidence
+	const sentQueries = stubConnectionPool()
+	const openaiModelId = MODEL_IDS.openai.opus
+	const movedHandle = toHandle([
+		[toPinnedRun("performance")],
+		[{ inspectionPayer: "customer" }],
+		[toConnection("openai", openaiModelId)],
+		[],
+	])
+	await expect(loadInspectionExecution("inspection-1", movedHandle)).rejects.toThrow("Inspection provider unavailable")
+	expect(toTableUpdates(sentQueries, "inspections")).toEqual([])
+})
+
+test("another kind's grant keeps the selected model, Fable included", async () => {
+	const { other } = MODEL_IDS.anthropic
+	const handle = toHandle([
+		[toConnection("anthropic", other)],
+		[{ ...toEvidence("anthropic", other, false), inspectionKind: "performance" }],
+	])
+	expect((await customerInspectionGrant("owner", handle, "performance"))?.modelId).toBe(other)
+})

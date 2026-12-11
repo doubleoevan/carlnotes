@@ -187,10 +187,31 @@ async function sendScriptCall<Draft>({
 	}
 }
 
-// the inspection hosts prompt written with each host's speaker value and the show's name
-async function toInspectionPodcastEpisodeHostsBlock(showNameValues: ShowNameValues): Promise<string> {
+// the inspection hosts prompt written with each host's speaker value, the show's name, and what the inspection read
+async function toInspectionPodcastEpisodeHostsBlock({
+	showNameValues,
+	plan,
+}: {
+	showNameValues: ShowNameValues
+	plan: InspectionPodcastEpisodePlan
+}): Promise<string> {
 	const { template } = await fetchPromptTemplate("inspection-podcast-episode-hosts")
-	return writePrompt(template, {}, { ...showNameValues, podcastEpisodeSpeakers: toPodcastEpisodeSpeakersSentence() })
+	return writePrompt(
+		template,
+		{},
+		{
+			...showNameValues,
+			inspectionReadScope: toInspectionReadScope(plan),
+			podcastEpisodeSpeakers: toPodcastEpisodeSpeakersSentence(),
+		},
+	)
+}
+
+/**
+ * Returns what the inspection read: the whole repository, or the picked modules if it left any module out.
+ */
+export function toInspectionReadScope(plan: Pick<InspectionPodcastEpisodePlan, "leftOutModulePaths">): string {
+	return plan.leftOutModulePaths.length === 0 ? "the whole repository" : "only the modules the topic follower picked"
 }
 
 // the words of the show's name, Health Code, the CarlNotes <kind> podcast for <repository>
@@ -232,7 +253,7 @@ export async function buildInspectionOutlinePrompt({
 		await Promise.all([
 			fetchPromptTemplate("inspection-podcast-episode-outline"),
 			loadCurrentDayContext(),
-			toInspectionPodcastEpisodeHostsBlock(showNameValues),
+			toInspectionPodcastEpisodeHostsBlock({ showNameValues, plan }),
 			writeInspectionFieldNotesBlock(fieldNotes),
 			loadPodcastEpisodeOutlineBlocks(),
 		])
@@ -285,7 +306,7 @@ export async function buildInspectionChapterPrompt(
 		await Promise.all([
 			fetchPromptTemplate("inspection-podcast-episode-segment"),
 			loadCurrentDayContext(),
-			toInspectionPodcastEpisodeHostsBlock(showNameValues),
+			toInspectionPodcastEpisodeHostsBlock({ showNameValues, plan }),
 			writeInspectionFieldNotesBlock(generateInspectionChapterOptions.fieldNotes),
 			loadPodcastEpisodeSegmentBlocks(toGoodbyeOpeningSentence()),
 		])

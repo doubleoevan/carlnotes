@@ -213,59 +213,76 @@ test("opaque frames can read captions only with a valid play token and continuin
 	}
 })
 
-test("Tech Stack film and captions recheck each private request and never redirect to storage", async () => {
-	// a native player opens a film and its captions while membership is current
-	const original = Bun.env.BETTER_AUTH_SECRET
-	Bun.env.BETTER_AUTH_SECRET = "tech-stack-fixture-only"
-	try {
-		const { count } = spyFilmRequest()
-		const access = spyOn(episodeRows, "loadAccessiblePodcastEpisode").mockResolvedValue({
-			podcastEpisodeRow: { ...podcastEpisodeRow, kind: "inspection", scanId: null },
-			topic: { ...topic, inspectionKind: "upgrades" },
-		})
-		const queries = stubConnectionPool(() => [toReadyFilmRow("image-new")])
-		const range = spyOn(storage, "attachmentRangeStream").mockImplementation(() => new Blob(["abc"]).stream())
-		const stream = spyOn(storage, "attachmentStream").mockImplementation(() => new Blob(["WEBVTT"]).stream())
-		const app = toSignedInApp(topicVideosRoute, "listener")
-		const paths: string[] = []
-		for (const [file, field] of [
-			["video.mp4", "videoUrl"],
-			["captions.vtt", "captionsUrl"],
-		] as const) {
-			const response = await app.request(`/episodes/episode-1/${file}`, jsonRequest)
-			expect(response.headers.get("Cache-Control")).toBe("private, no-store")
-			const url = new URL((await response.json())[field])
-			expect(url.searchParams.has("play")).toBe(true)
-			paths.push(url.pathname + url.search)
-		}
-		const seek = { headers: { Range: "bytes=0-2" } }
-		const video = await topicVideosRoute.request(paths[0] ?? "", seek)
-		expect(video.status).toBe(206)
-		expect(await video.text()).toBe("abc")
-		expect(await (await topicVideosRoute.request(paths[1] ?? "")).text()).toBe("WEBVTT")
+test.each(["upgrades", "security"] as const)(
+	"a %s film and its captions recheck each private request and never redirect to storage",
+	async (inspectionKind) => {
+		// a native player opens a film and its captions while membership is current
+		const originalAuthSecret = Bun.env.BETTER_AUTH_SECRET
+		Bun.env.BETTER_AUTH_SECRET = "tech-stack-fixture-only"
+		try {
+			const { count } = spyFilmRequest()
+			const loadAccessibleSpy = spyOn(episodeRows, "loadAccessiblePodcastEpisode").mockResolvedValue({
+				podcastEpisodeRow: { ...podcastEpisodeRow, kind: "inspection", scanId: null },
+				topic: { ...topic, inspectionKind },
+			})
 
-		// a cached player URL cannot reopen any representation or retrieve a length after revocation
-		const before = queries.length
-		access.mockResolvedValue(null)
-		count.mockClear()
-		for (const path of paths) {
-			for (const init of [seek, jsonRequest, { method: "HEAD" }]) {
-				const denied = await topicVideosRoute.request(path, init)
-				expect(denied.status).toBe(404)
-				expect(denied.headers.get("Cache-Control")).toBe("private, no-store")
-				expect(denied.headers.get("Location")).toBeNull()
+			// the ready film's row, and the bytes storage returns
+			const filmQueries = stubConnectionPool(() => [toReadyFilmRow("image-new")])
+			const rangeStreamSpy = spyOn(storage, "attachmentRangeStream").mockImplementation(() =>
+				new Blob(["abc"]).stream(),
+			)
+			const attachmentStreamSpy = spyOn(storage, "attachmentStream").mockImplementation(() =>
+				new Blob(["WEBVTT"]).stream(),
+			)
+
+			// each file's JSON names a url with a play token and is never cached
+			const listenerApp = toSignedInApp(topicVideosRoute, "listener")
+			const filmPaths: string[] = []
+			for (const [filmFile, urlField] of [
+				["video.mp4", "videoUrl"],
+				["captions.vtt", "captionsUrl"],
+			] as const) {
+				const response = await listenerApp.request(`/episodes/episode-1/${filmFile}`, jsonRequest)
+				expect(response.headers.get("Cache-Control")).toBe("private, no-store")
+				const filmUrl = new URL((await response.json())[urlField])
+				expect(filmUrl.searchParams.has("play")).toBe(true)
+				filmPaths.push(filmUrl.pathname + filmUrl.search)
+			}
+
+			// the play urls seek the film and read the captions
+			const rangeRequest = { headers: { Range: "bytes=0-2" } }
+			const videoResponse = await topicVideosRoute.request(filmPaths[0] ?? "", rangeRequest)
+			expect(videoResponse.status).toBe(206)
+			expect(await videoResponse.text()).toBe("abc")
+			expect(await (await topicVideosRoute.request(filmPaths[1] ?? "")).text()).toBe("WEBVTT")
+
+			// a cached player URL cannot reopen any representation or retrieve a length after revocation
+			const queryCountBefore = filmQueries.length
+			loadAccessibleSpy.mockResolvedValue(null)
+			count.mockClear()
+			for (const filmPath of filmPaths) {
+				// each representation of each url is missing, uncached, and never redirected
+				for (const requestInit of [rangeRequest, jsonRequest, { method: "HEAD" }]) {
+					const deniedResponse = await topicVideosRoute.request(filmPath, requestInit)
+					expect(deniedResponse.status).toBe(404)
+					expect(deniedResponse.headers.get("Cache-Control")).toBe("private, no-store")
+					expect(deniedResponse.headers.get("Location")).toBeNull()
+				}
+			}
+
+			// the denied requests read no film row, count no play, and open no storage
+			expect(filmQueries).toHaveLength(queryCountBefore)
+			expect(count).not.toHaveBeenCalled()
+			expect(storage.toPodcastEpisodeFileUrl).not.toHaveBeenCalled()
+			expect(rangeStreamSpy).toHaveBeenCalledTimes(1)
+			expect(attachmentStreamSpy).toHaveBeenCalledTimes(1)
+		} finally {
+			// put back the auth secret for the tests that follow
+			if (originalAuthSecret === undefined) {
+				delete Bun.env.BETTER_AUTH_SECRET
+			} else {
+				Bun.env.BETTER_AUTH_SECRET = originalAuthSecret
 			}
 		}
-		expect(queries).toHaveLength(before)
-		expect(count).not.toHaveBeenCalled()
-		expect(storage.toPodcastEpisodeFileUrl).not.toHaveBeenCalled()
-		expect(range).toHaveBeenCalledTimes(1)
-		expect(stream).toHaveBeenCalledTimes(1)
-	} finally {
-		if (original === undefined) {
-			delete Bun.env.BETTER_AUTH_SECRET
-		} else {
-			Bun.env.BETTER_AUTH_SECRET = original
-		}
-	}
-})
+	},
+)

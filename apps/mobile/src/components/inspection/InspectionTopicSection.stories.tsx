@@ -62,6 +62,14 @@ export const QualitySort: Story = {
 		return <InspectionTopicSectionExample {...args} inspectionKind="quality" findingsState={findingsState} />
 	},
 }
+
+// the Security list filters by its own subjects with the same menu, and has its README badge
+export const SecurityFilter: Story = {
+	render: function SecurityFilterExample(args) {
+		const findingsState = useInspectionIssueFiltersStory("security")
+		return <InspectionTopicSectionExample {...args} inspectionKind="security" findingsState={findingsState} />
+	},
+}
 export const Editor: Story = {}
 export const FixPromptReader: Story = { args: { canUpdateInspectionFindings: false, canEdit: false } }
 export const Visitor: Story = { args: { canReadFixPrompts: false, canUpdateInspectionFindings: false, canEdit: false } }
@@ -89,7 +97,7 @@ function InspectionTopicSectionExample({
 	canUpdateInspectionFindings,
 	canEdit,
 }: {
-	inspectionKind?: "performance" | "quality" | "upgrades"
+	inspectionKind?: "performance" | "quality" | "upgrades" | "security"
 	inspectionRepository: InspectionRepositoryLineData
 	findingsState: InspectionFindingsState
 	canRate: boolean

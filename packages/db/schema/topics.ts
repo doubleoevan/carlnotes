@@ -92,6 +92,12 @@ export const topics = pgTable(
 			.where(sql`${table.profileOrder} is not null`),
 		index("topics_team_id_idx").on(table.teamId),
 		check("topics_max_results_allowed", sql.raw(`max_results in (${maxTopicFindingsOptions.join(", ")})`)),
+		// a Security Topic is never public. the kind compares as text, so the migration that adds the enum value can add
+		// this check in the same transaction
+		check(
+			"topics_security_never_public",
+			sql`${table.inspectionKind}::text is distinct from 'security' or ${table.visibility} <> 'public'`,
+		),
 	],
 )
 

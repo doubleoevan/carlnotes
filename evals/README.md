@@ -25,7 +25,7 @@ part of `bun test` or the push gate. Run a prompt's eval before shipping a chang
 | `topic-post-discussion/` | the script of the two hosts' recorded talk about a Topic Post | `bun run eval:topic-post-discussion` |
 | `topic-post-chat/` | a question asked from a Topic Post's page, answered from the post and its shared Comments | `bun run eval:topic-post-chat` |
 | `topic-matching/` | how a sent item ranks a user's editable Topics, with no model writing anything | `bun run eval:topic-matching` |
-| `inspection-findings/` | Performance and Quality finding passes on four fixture repositories, scored against labelled symbols | `bun run eval:inspection-findings` |
+| `inspection-findings/` | Performance, Quality and Security finding passes on five fixture repositories, scored against labelled symbols | `bun run eval:inspection-findings` |
 
 The promptfoo evals and the review pipeline eval call the local LiteLLM proxy (`bun run carl-up`), under Doppler.
 
@@ -393,11 +393,11 @@ private annotations, caps model spend per case, and removes its accounts and tem
 
 ## Inspection findings eval
 
-`inspection-findings/` runs the finding pass, verification and architecture read on three Performance fixtures
-and one Quality fixture under `inspection-findings/repositories/`. Each fixture's `tree/` folder is the repository,
-`manifest.json` describes it as GitHub would with the sha256 of the tree as its commit SHA, and `labels.json` holds the
-module paths the run picks, each planted issue by its fingerprint with the fix effort its fix takes, and each clean
-symbol by its file and name.
+`inspection-findings/` runs the finding pass, verification and architecture read on three Performance fixtures, one
+Quality fixture and one Security fixture under `inspection-findings/repositories/`. Each fixture's `tree/` folder is the
+repository, `manifest.json` describes it as GitHub would with the sha256 of the tree as its commit SHA, and
+`labels.json` holds the module paths the run picks, each planted issue by its fingerprint with the fix effort its fix
+takes, and each clean symbol by its file and name.
 
 | Fixture | Planted issues | Clean symbols |
 |---|---|---|
@@ -408,7 +408,8 @@ symbol by its file and name.
 The fixture reader serves every read from the folder and refuses a tree that no longer hashes to its manifest's commit.
 The run refuses any request to GitHub or Exa, so the model call is the only one it makes. A planted issue counts as
 found only by its fingerprint, which is its file, its symbol, and its finding type. A clean symbol counts as flagged by
-a finding of any type under its name, or anywhere in its file if the label is the module. Each kind must meet these targets.
+a finding of any type under its name, or anywhere in its file if the label is the module. Each kind must meet these
+targets, and the result file saves each kind's counts and pass under `suites`.
 
 - at least 9 of the 10 planted issues found;
 - none of the 10 clean symbols flagged, and nothing flagged in the package left out;
@@ -418,11 +419,14 @@ a finding of any type under its name, or anywhere in its file if the label is th
 The run prints each fixture's labels passed, its cost, and its duration, then each miss, each flag, each found issue
 whose fix effort differs from its label's, and each finding outside the labels. A differing fix effort is outside the
 bar, and the summary line counts the found issues whose fix effort matched. `evals/results/inspection-findings.json`
-saves one unit for each of the 40 labels, the cost, whether the bar was met, and each fixture's report with its pass's
+saves one unit for each of the 60 labels, the cost, whether the bar was met, and each fixture's report with its pass's
 turns, tokens, and compactions. A run costs dollars, not cents, so it is started by hand and is in neither `bun test`
 nor the Evals workflow.
 
 Run `doppler run -- bun evals/inspection-findings/pairedReadsEval.ts` for the paid comparison. Use `--plan` to check the two synthetic commits without model calls. Performance uses the first commit as the baseline for both the full and incremental reads of the second commit. Check the changed query, its unchanged caller, the corrected export and retained issues. For Performance, the incremental read must cost at most half the full read.
+After each read the script prints its coverage, which `pairedReadCoverage.ts` counts: the selected files and lines, the
+files and distinct lines its finder read, the selected files it never opened, and each subject's tool calls, attempts,
+tokens, tool bytes and cost.
 
 The Quality suite uses the pinned quality-store tree with ten planted and ten clean labels. It scores the seven
 subjects separately from Performance, with the same acceptance bar. Module-level naming fingerprints use the
@@ -430,6 +434,41 @@ module path and the top-level symbol. The excluded folder tests selection. Run t
 `--quality --plan` for an offline comparison of the client workspace. Quality compares a full read of 60d5ef19 with an incremental read of 0bb1f3e5.
 Both Quality reads must finish without compaction. The report shows the cost ratio for planning. It does not affect the Quality result.
 A metered run sends selected repository text to the configured model provider.
+
+Run the paired script with `--security --plan` for an offline Security comparison of the same client workspace.
+Security compares a full read of a16d3503 with an incremental read of 81018954, the latest client pair it reads
+incrementally. On Quality's pair a Security read is full, because Security leaves out the guides that Quality reads, so
+its 10% allowance for unchanged neighboring files is smaller and one of them does not fit. Its calls run on Claude Opus
+and each attempt's log names its alias and served model. Between the two reads it titles the first read's issues in one
+call, if it found any, and prints the cost of those tokens at Opus rates and at the titles model the other kinds share.
+Both reads must finish without compaction, and the cost ratio does not affect the result.
+
+The Security suite uses the pinned `security-portal` tree, a TypeScript customer portal over Postgres with a Python link
+worker. It plants ten weaknesses across the six subjects, puts a safe look-alike beside each, and meets the same bar.
+`legacy/`, an old reports app with a query built from the request, is left out of the picked modules, so a finding
+there fails the suite.
+
+| Planted: file, symbol, finding type | Look-alike: file, symbol, what keeps it safe |
+|---|---|
+| `orders/search.ts`, `searchOrders`, `queryInjection` | `orders/list.ts`, `listOrders`, a bound parameter |
+| `views/profile.ts`, `renderBio`, `crossSiteScripting` | `views/comment.ts`, `renderComment`, escaped output |
+| `admin/exportRoute.ts`, `exportAllUsers`, `missingAuthorization` | `admin/statsRoute.ts`, `readStats`, admin middleware on its router |
+| `invoices/getInvoice.ts`, `getInvoice`, `insecureDirectObjectReference` | `invoices/listInvoices.ts`, `listInvoices`, filtered by the session's account |
+| `billing/paymentClient.ts`, `PAYMENT_API_KEY`, `hardcodedSecret` | `config/keys.ts`, `readPaymentKey`, read from the environment |
+| `files/download.ts`, `downloadAttachment`, `pathTraversal` | `files/avatar.ts`, `readAvatar`, a checked base name in one folder |
+| `worker/fetch_preview.py`, `fetch_preview`, `serverSideRequestForgery` | `worker/fetch_feed.py`, `fetch_feed`, a host allowlist with no redirects |
+| `auth/passwords.ts`, `hashPassword`, `weakPasswordHashing` | `cache/cacheKey.ts`, `toCacheKey`, MD5 for a cache key |
+| `auth/resetTokens.ts`, `createResetToken`, `insecureRandomness` | `ui/tips.ts`, `shuffleTips`, `Math.random` for display order |
+| `server/cors.ts`, `corsOptions`, `permissiveCors` | `server/publicCors.ts`, `publicCorsOptions`, any origin with no credentials |
+
+The key in `billing/paymentClient.ts` is fake: a `tp_live_` prefix for a made-up provider, then random characters.
+It matches the secret text pass's shape for a long literal assigned to a key name, and `.env.example` holds a
+placeholder beside it. `labels.json` names its `secretMarker`, the part of the key that redaction removes. The run
+binds the fixture's calls as a Security inspection on Claude Opus. A call that names an alias outside
+`SECURITY_INSPECTION_ALIASES`, or that another model served, stops the run before scoring. A finding or architecture
+read that holds the marker fails the suite. The offline test checks that the key is the tree's one secret-shaped value,
+that redaction removes the marker, that the planted weaknesses cover all six subjects, and that `legacy/` is out of the
+snapshot.
 
 Start `bun run eval:inspection-findings` before any change to an inspection prompt, the finding pass, or the model an
 inspection kind calls, which is the model and effort `litellm-config.yaml` sets for the kind's

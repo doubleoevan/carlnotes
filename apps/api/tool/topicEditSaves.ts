@@ -1,12 +1,13 @@
 // a topic edit's saves: the prompt, the settings, and each source removed or added, each through its Topic Tool, which
 // checks edit rights itself
+
 import { toModerationRejectionMessage } from "@carlnotes/contracts/moderation"
 import type { ChatToolCall } from "@carlnotes/contracts/payloads"
 import { KEEP_ONE_SOURCE_MESSAGE } from "@carlnotes/contracts/sources"
 import { TERMS_OUTDATED_LINE } from "@carlnotes/contracts/terms"
 import type { AddTopicSourcePayload, ProposeTopicEditPayload } from "@carlnotes/contracts/topicPayloads"
 import type { AnalyticsProperties } from "../currentUser"
-import { REPOSITORY_UNAVAILABLE_VISIBILITY_REFUSAL } from "../topic/inspectionTopicEdits"
+import { INSPECTION_VISIBILITY_REFUSALS, isInspectionVisibilityRejection } from "../topic/inspectionTopicEdits"
 import type { PromptVersionOrigin } from "../topic/promptVersions"
 import { toYoutubeSourceRejectionMessage } from "../topic/saveHelpers"
 import { toTopicEditRejection } from "../topic/saveTopicGate"
@@ -261,9 +262,9 @@ function toUpdateTopicFieldsReason(
 		return "No setting was named."
 	}
 
-	// an unavailable repository keeps its inspection Topic private
-	if (updateTopicFieldsResult.status === "repositoryUnavailable") {
-		return REPOSITORY_UNAVAILABLE_VISIBILITY_REFUSAL
+	// an unavailable repository keeps its inspection Topic private, and a Security Topic stays private or invite only
+	if (isInspectionVisibilityRejection(updateTopicFieldsResult)) {
+		return INSPECTION_VISIBILITY_REFUSALS[updateTopicFieldsResult.status]
 	}
 
 	// give the reason for the plan's daily limit or the gate's rejection

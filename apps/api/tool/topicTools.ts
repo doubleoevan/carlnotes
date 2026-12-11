@@ -29,6 +29,7 @@ import {
 	isInspectionTopicSettingsEdit,
 	isVisibilityLockedByPause,
 	type RepositoryUnavailableRejection,
+	type SecurityVisibilityRejection,
 } from "../topic/inspectionTopicEdits"
 import { type PromptVersionOrigin, savePromptVersion } from "../topic/promptVersions"
 import { authorizeNewDailyTopic, type DailyFrequencyRejection } from "../topic/saveHelpers"
@@ -44,6 +45,7 @@ export type UpdateTopicPromptResult = TopicToolRejection | { status: "saved"; to
 export type UpdateTopicFieldsResult =
 	| TopicToolRejection
 	| RepositoryUnavailableRejection
+	| SecurityVisibilityRejection
 	| DailyFrequencyRejection
 	| { status: "empty" }
 	| { status: "saved"; topicName: string; defaultTeamName: string | null }

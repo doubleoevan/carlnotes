@@ -64,7 +64,7 @@ export async function planPictureAnimation(
 	const timeout = AbortSignal.timeout(75000)
 	content.push({ type: "text", text: prompt })
 	const { output, usage } = await generateText({
-		model: animationModel(key),
+		model: animationModel({ litellmApiKey: key }),
 		providerOptions: LOW_REASONING_PROVIDER_OPTIONS,
 		messages: [{ role: "user", content }],
 		output: Output.object({ schema: response }),

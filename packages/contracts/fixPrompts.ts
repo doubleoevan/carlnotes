@@ -128,6 +128,12 @@ export const fixPromptModelRecommendationPayload = z
 		message: "the inspection kind defines no such case",
 		path: ["caseName"],
 	})
+	// a Security row suggests Claude Code on Claude Opus alone
+	.refine(
+		({ inspectionKind, codingAgent, modelName }) =>
+			inspectionKind !== "security" || (/^claude code$/i.test(codingAgent) && /\bopus\b/i.test(modelName)),
+		{ message: "Security rows suggest Claude Code on Claude Opus", path: ["modelName"] },
+	)
 export type FixPromptModelRecommendationPayload = z.infer<typeof fixPromptModelRecommendationPayload>
 
 // a Fix Prompt as the read returns it: the commit where its finding was last seen with the first line of that commit's

@@ -1,6 +1,8 @@
-// Check discovery order and Topic permissions on both MCP routes, including the Tech Stack list and Fix Prompt.
+// Check discovery order and Topic permissions on both MCP routes, including the Tech Stack list, the Fix Prompt, and a
+// Security Topic.
 
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
+import * as rollout from "@carlnotes/contracts/enums"
 import type { FixPrompt } from "@carlnotes/contracts/fixPrompts"
 import type { InspectionReportCard } from "@carlnotes/contracts/inspectionReportCards"
 import {
@@ -9,10 +11,12 @@ import {
 	MAX_FINDING_MECHANISM_CHARS,
 	MAX_FINDING_NOTE_CHARS,
 	MAX_FINDING_TITLE_CHARS,
+	SECURITY_VISIBILITY_REFUSAL,
 } from "@carlnotes/contracts/inspections"
+import type { TopicResponse } from "@carlnotes/contracts/topics"
 import * as dbAuthorization from "@carlnotes/db/authorization"
-import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
-import type { topics } from "@carlnotes/db/schema/topics"
+import { restoreConnectionPool, stubConnectionPool, toTableRow } from "@carlnotes/db/connectionPoolStub"
+import { topics } from "@carlnotes/db/schema/topics"
 import type { CallToolResult } from "@modelcontextprotocol/server"
 import * as createInspectionTopic from "../inspection/createInspectionTopic"
 import * as fixPromptRead from "../inspection/fixPromptRead"
@@ -21,6 +25,8 @@ import * as inspectionFindingUpdates from "../inspection/inspectionFindingUpdate
 import * as packageChangeReader from "../inspection/inspectionPackageChanges"
 import * as inspectionReportCardRead from "../inspection/inspectionReportCardRead"
 import * as accessibleFindings from "../topic/accessibleFindings"
+import * as saveTopicGate from "../topic/saveTopicGate"
+import * as topicPages from "../topic/topics"
 import { MISSING_INSPECTION_FINDING_TEXT } from "./fixPromptResults"
 import { NO_INSPECTION_REPORT_CARD_TEXT, NO_REPORT_CARD_YET_TEXT } from "./inspectionReportCardTool"
 import { toMcpToolContractIssues } from "./mcpContractTestFixtures"
@@ -53,6 +59,10 @@ const INSPECTION_TOPIC = {
 	inspectionKind: "performance",
 }
 const PLAIN_TOPIC = { ...INSPECTION_TOPIC, id: "topic-2", inspectionKind: null }
+
+// an invite-only Security Topic, which only its owner may view, and a user who is not a member
+const SECURITY_TOPIC = { ...INSPECTION_TOPIC, id: "topic-3", inspectionKind: "security", visibility: "invite" }
+const OUTSIDER: ToolCaller = { ...CONNECTED_USER, userId: "outsider-1", plan: "free" }
 
 // a repository url, a module path shaped like a closing delimiter, and a quoted line that forges one
 const REPOSITORY_URL = "https://github.com/octo/shop"
@@ -171,6 +181,8 @@ test("the eight inspection tools follow the 45 tools before them, with their tit
 	const create = registeredTools.get("create_inspection")?.config
 	expect(create?.description).toContain("Tech Stack")
 	expect(create?.description).toContain("Quality")
+
+	// no inspection tool has a view, and none restores or starts an existing Topic's Inspection
 	for (const toolName of INSPECTION_TOOL_NAMES) {
 		expect(registeredTools.get(toolName)?.config).not.toHaveProperty("_meta")
 	}
@@ -581,10 +593,13 @@ function stubPackageChangeList(): {
 }
 
 test("Tech Stack pages respect the bound Topic, response budget and current access on every request", async () => {
+	// the first page fences each repository string
 	const { loadViewableTopicSpy, readInspectionPackageChangesSpy } = stubPackageChangeList()
 	const first = await callTool("read_inspection_upgrades", { topic_id: "topic-1", search: "PAGE" }, USER)
 	expect(toStructured(first)).toMatchObject({ nextOffset: 10, isPackageCoverageIncomplete: true })
 	expect(toStructured(first).items).toHaveLength(10)
+
+	// the first package change's name and urls, each fenced
 	const [firstPackageChange] = toStructured(first).items as {
 		packageName: string
 		packageEvidenceUrl: string
@@ -598,11 +613,15 @@ test("Tech Stack pages respect the bound Topic, response budget and current acce
 		/^<untrusted-data-[\w-]+>\nhttps:\/\/github.com\/fixture\/pages\//,
 	)
 	expect(toResultText(first).length).toBeLessThanOrEqual(MCP_PAGE_MAX_CHARS)
+
+	// the second page on the bound route, and another Topic there
 	const second = await callTool("read_inspection_upgrades", { offset: 10 }, USER, "topic-1")
 	expect(toStructured(second).items).toHaveLength(2)
 	expect(toStructured(second).nextOffset).toBeNull()
 	const mismatch = await callTool("read_inspection_upgrades", { topic_id: "topic-2" }, USER, "topic-1")
 	expect(toResultText(mismatch)).toBe(BOUND_SERVER_TEXT)
+
+	// a view revoked since the first page reads nothing
 	loadViewableTopicSpy.mockResolvedValue(null)
 	const revoked = await callTool("read_inspection_upgrades", { offset: 10 }, USER, "topic-1")
 	expect(toResultText(revoked)).not.toContain("page-kit")
@@ -658,4 +677,92 @@ test("a package change prompt on a shared issue requires the matching action ID"
 	expect(readFixPromptSpy).toHaveBeenCalledWith(
 		expect.objectContaining({ inspectionFindingId: "finding-0", packageChangeActionId: actionId }),
 	)
+})
+
+test("create_inspection lists and names Security with its flag on, and neither with the flag off", () => {
+	// create_inspection's inputs and description as the tools register them
+	const toCreateInspectionConfig = () =>
+		toRegisteredTools(USER).get("create_inspection")?.config as
+			| { description: string; inputSchema: { inspection_kind: { options: string[] } } }
+			| undefined
+
+	// the live flag, which is on
+	const createInspectionConfig = toCreateInspectionConfig()
+	expect(createInspectionConfig?.inputSchema.inspection_kind.options).toEqual([
+		"performance",
+		"quality",
+		"upgrades",
+		"security",
+	])
+	expect(createInspectionConfig?.description).toStartWith(
+		"Preview a public GitHub repository for a Health Code Inspection. Enterprise users and admins can create an invite-only inspection topic for Performance, Code Quality, Tech Stack or Security after confirmation.",
+	)
+
+	// a Security rollback
+	spyOn(rollout, "isInspectionEnabled").mockImplementation((inspectionKind) => inspectionKind !== "security")
+	const rolledBack = toCreateInspectionConfig()
+	expect(rolledBack?.inputSchema.inspection_kind.options).toEqual(["performance", "quality", "upgrades"])
+	expect(rolledBack?.description).toStartWith(
+		"Preview a public GitHub repository for a Health Code Inspection. Enterprise users and admins can create an invite-only inspection topic for Performance, Code Quality or Tech Stack after confirmation.",
+	)
+	expect(rolledBack?.description).not.toContain("Security")
+})
+
+test("a user who is not a member reads a Security Topic's findings as a missing Topic, and nothing is read", async () => {
+	// only the owner may view the Security Topic
+	spyOn(accessibleFindings, "loadViewableTopic").mockImplementation(async (userId, topicId) =>
+		userId === "user-1" && topicId === "topic-3" ? (SECURITY_TOPIC as typeof topics.$inferSelect) : null,
+	)
+	const readSpy = spyOn(inspectionFindingsRead, "readInspectionFindings").mockResolvedValue({
+		findings: [toFinding(0)],
+		nextCursor: null,
+		findingCount: 1,
+		counts: null,
+	})
+
+	// the outsider gets the missing Topic's words, and the owner's read goes through
+	const outsiderResult = await callTool("read_inspection_findings", { topic_id: "topic-3" }, OUTSIDER)
+	const missingResult = await callTool("read_inspection_findings", { topic_id: "topic-9" }, OUTSIDER)
+	expect(toResultText(outsiderResult)).toBe(toResultText(missingResult))
+	expect(toResultText(outsiderResult)).toBe("No readable topic has that id.")
+	expect(readSpy).not.toHaveBeenCalled()
+	await callTool("read_inspection_findings", { topic_id: "topic-3" }, USER)
+	expect(readSpy.mock.calls[0]?.[0]).toMatchObject({ topicId: "topic-3" })
+})
+
+test("edit_topic refuses to make a Security Topic public without asking to confirm, and writes nothing", async () => {
+	// the owner's invite-only Security Topic as its page and its row read it
+	const topicPage = {
+		...SECURITY_TOPIC,
+		prompt: "Security",
+		team: null,
+		tags: [],
+		frequency: "monthly",
+		scheduledTime: "09:00",
+		scheduledDayOfWeek: "monday",
+		maxTopicFindings: 10,
+		podcast: { isEnabled: false },
+		sources: [],
+		inviteEmails: [],
+		invites: [],
+		canEdit: true,
+	} as unknown as TopicResponse
+	spyOn(topicPages, "loadTopicPage").mockResolvedValue(topicPage)
+	spyOn(saveTopicGate, "toTopicEditRejection").mockResolvedValue(null)
+	spyOn(dbAuthorization, "isAllowed").mockResolvedValue(true)
+	const sentQueries = stubConnectionPool(({ text }) =>
+		text.includes('from "topics"') ? [toTableRow(topics, SECURITY_TOPIC)] : [],
+	)
+
+	// the first call is refused, with no confirmation to ask for
+	const refusedResult = await callTool("edit_topic", { topic_id: "topic-3", visibility: "public" }, USER)
+	expect(refusedResult.isError).toBe(true)
+	expect(toResultText(refusedResult)).toBe(SECURITY_VISIBILITY_REFUSAL)
+
+	// a call that also renames the Topic and adds it to a team saves none of it
+	const mixedEdit = { topic_id: "topic-3", visibility: "public", name: "Renamed", team_id: "team-1" }
+	const mixedResult = await callTool("edit_topic", mixedEdit, USER)
+	expect(mixedResult.isError).toBe(true)
+	expect(toResultText(mixedResult)).toBe(SECURITY_VISIBILITY_REFUSAL)
+	expect(sentQueries.filter(({ text }) => !text.startsWith("select"))).toEqual([])
 })

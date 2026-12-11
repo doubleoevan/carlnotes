@@ -3,7 +3,7 @@
 
 import { withPodcastEpisodeNote } from "@carlnotes/contracts/chatQuestionNotes"
 import { toChatReplyLineText } from "@carlnotes/contracts/chatTurns"
-import type { PodcastEpisodeSpeaker } from "@carlnotes/contracts/enums"
+import type { InspectionKind, PodcastEpisodeSpeaker } from "@carlnotes/contracts/enums"
 import type { ChatToolCall } from "@carlnotes/contracts/payloads"
 import type { TopicDraft } from "@carlnotes/contracts/topicPayloads"
 import { isBudgetRejection, SPENT_BUDGET_REJECTION } from "@carlnotes/models/models"
@@ -59,6 +59,8 @@ export type StreamedChatTurn = {
 	topicDraft?: TopicDraft
 	// the turn's reservation against the user's budget, released once the turn's spend row is saved
 	reservation: SpendReservation
+	// the inspection kind of the topic the turn is on. a Security Topic's turn gets no suggested reply
+	inspectionKind?: InspectionKind | null
 	// the chat turns before this one that the suggested reply reads, oldest first
 	recentChatTurns?: SuggestedReplyChatTurn[]
 }
@@ -218,13 +220,15 @@ async function saveFinishedChatTurn({
 	try {
 		// save the chat turn, the agreement check's tokens included. a topic save keeps the chat turn's text even if the
 		// gate rejects persistence
-		const { text, totalTokens, searchCount, toolCalls, speaker } = await loadedChatReply.chatReply.completion
+		const { text, totalTokens, searchCount, toolCalls, speaker, securityChatSpend } =
+			await loadedChatReply.chatReply.completion
 		const isChatTurnPersisted = chatTurn.isPersisted || chatTurn.toolCalls.count > 0
 		const savedChatTurnId = await saveChatTurn({
 			userId: chatTurn.userId,
 			page: chatTurn.page,
 			totalTokens: totalTokens + loadedChatReply.agreementTokens,
 			searchCount,
+			securityChatSpend,
 			isPersisted: isChatTurnPersisted,
 			question: toStoredQuestion(chatTurn, speaker),
 			answer: text,
@@ -340,7 +344,9 @@ async function writeSuggestedReplyAndSpend({
 // whether a finished chat turn may have a suggested reply: typed, asked from a private chat the setting turns on, not
 // from the podcast player, and not the turn that created the topic
 function isSuggestedReplyTurn(chatTurn: StreamedChatTurn): boolean {
-	if (chatTurn.isSpoken || chatTurn.podcastEpisodeChapter || chatTurn.toolCalls.createdTopicId) {
+	// a Security Topic's findings reach no model but Claude Opus, which can't write a suggestion in its time limit
+	const isSecurityTopicTurn = chatTurn.inspectionKind === "security"
+	if (isSecurityTopicTurn || chatTurn.isSpoken || chatTurn.podcastEpisodeChapter || chatTurn.toolCalls.createdTopicId) {
 		return false
 	}
 	return isSuggestedReplyOn({ isNewTopicChat: chatTurn.page.newTopic === true })

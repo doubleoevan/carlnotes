@@ -197,16 +197,22 @@ export type InspectionModel = (typeof inspectionModels)[number]
 export const DEFAULT_INSPECTION_MODEL: InspectionModel = "anthropicPremium"
 
 // what a Health Code Inspection reads a repository for. each kind names its own model, finding types, and frequency
-export const inspectionKinds = ["performance", "quality", "upgrades"] as const
+export const inspectionKinds = ["performance", "quality", "upgrades", "security"] as const
 export type InspectionKind = (typeof inspectionKinds)[number]
 
-// This switch controls new Quality work. Stored reports stay readable during rollback.
+// These switches control new Quality and Security work. Stored reports stay readable during rollback.
 const QUALITY_INSPECTIONS_ENABLED: boolean = true
-export function isInspectionEnabled(inspectionKind: string, isQualityEnabled = QUALITY_INSPECTIONS_ENABLED): boolean {
+const SECURITY_INSPECTIONS_ENABLED: boolean = true
+export function isInspectionEnabled(
+	inspectionKind: string,
+	isQualityEnabled = QUALITY_INSPECTIONS_ENABLED,
+	isSecurityEnabled = SECURITY_INSPECTIONS_ENABLED,
+): boolean {
 	return (
 		inspectionKind === "performance" ||
 		inspectionKind === "upgrades" ||
-		(inspectionKind === "quality" && isQualityEnabled)
+		(inspectionKind === "quality" && isQualityEnabled) ||
+		(inspectionKind === "security" && isSecurityEnabled)
 	)
 }
 // how often a subscription bills

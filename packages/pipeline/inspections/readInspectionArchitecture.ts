@@ -12,6 +12,7 @@ import { isReadmePath } from "./inspectableFiles"
 import { writeInspectionFieldNotesBlock } from "./inspectionFieldNotes"
 import type { RepositoryTreeEntry } from "./repositoryReader"
 import { sendSchemaLockedInspectionCall } from "./schemaLockedInspectionCall"
+import { findSecretValues, redactSecretValues } from "./secretValues"
 import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
 
 // the most tree entries, manifest and README files, and characters of each such file the call is given
@@ -94,7 +95,41 @@ export async function readInspectionArchitecture(
 		return { architecture: EMPTY_ARCHITECTURE, dollars, isArchitectureIncomplete: true }
 	}
 	const treePaths = new Set(treeEntries.map((treeEntry) => treeEntry.path))
-	return { architecture: toCheckedArchitecture(output, { snapshotFiles, treePaths }), dollars }
+	const checkedArchitecture = toCheckedArchitecture(output, { snapshotFiles, treePaths })
+
+	// a Security read stores its texts with the secret values of the manifests and READMEs it read redacted
+	const secretValues = inspectionKind === "security" ? findSecretValues(toManifestText(snapshotFiles)) : null
+	return {
+		architecture: secretValues ? toRedactedArchitecture(checkedArchitecture, secretValues) : checkedArchitecture,
+		dollars,
+	}
+}
+
+/**
+ * Returns the architecture read with the given secret values, and each secret-shaped value, redacted in its texts.
+ */
+function toRedactedArchitecture(
+	unredactedArchitecture: InspectionArchitecture,
+	secretValues: string[],
+): InspectionArchitecture {
+	// each component's role, each edge's label and each risk place's description
+	const redactArchitectureText = (architectureText: string): string =>
+		redactSecretValues(architectureText, secretValues)
+	return {
+		...unredactedArchitecture,
+		components: unredactedArchitecture.components.map((architectureComponent) => ({
+			...architectureComponent,
+			role: redactArchitectureText(architectureComponent.role),
+		})),
+		edges: unredactedArchitecture.edges.map((architectureEdge) => ({
+			...architectureEdge,
+			label: redactArchitectureText(architectureEdge.label),
+		})),
+		riskPlaces: unredactedArchitecture.riskPlaces.map((architectureRiskPlace) => ({
+			...architectureRiskPlace,
+			description: redactArchitectureText(architectureRiskPlace.description),
+		})),
+	}
 }
 
 /**

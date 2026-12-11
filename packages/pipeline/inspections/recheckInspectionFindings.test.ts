@@ -1,11 +1,11 @@
 // the rechecks over a stubbed model: a gone file or symbol makes no call, a file outside the snapshot stores no result,
 // a cut read is stored as cut, a top-level finding always makes a call, fixed unverified findings go first, the limit
-// leaves the rest unchecked, a retry repeats no stored call, and no call binds a tool
+// leaves the rest unchecked, a retry repeats no stored call, no call binds a tool, and Security rechecks keep half the
+// allowance, go to findings with a changed cited file first and read the changed files beside the finding's file
 
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
 import * as monitoring from "@carlnotes/server/monitoring"
 import {
-	createMemoryCheckpointStore,
 	type InspectionCheckpointStore,
 	type InspectionRechecks,
 	toFreshInspectionFindingPass,
@@ -17,6 +17,7 @@ import {
 	type RecheckableInspectionFinding,
 	recheckInspectionFindings,
 } from "./recheckInspectionFindings"
+import { toTestCheckpointStore } from "./repositoryReaderTestFixtures"
 
 // a short file that still names its symbol, a long file that names it every 100 lines, and the commit's tree, which
 // holds a file the snapshot left out
@@ -79,15 +80,8 @@ async function toCheckpointStore(
 	sharedLimitDollars = 10,
 	rechecks: InspectionRechecks | null = null,
 ): Promise<InspectionCheckpointStore> {
-	const checkpointStore = createMemoryCheckpointStore()
 	const pass = { ...toFreshInspectionFindingPass(100), ending: { status: "finished" as const, riskPlaces: [] } }
-	const architecture = {
-		read: { components: [], edges: [], groups: [], riskPlaces: [] },
-		dollars: 0,
-		sharedLimitDollars,
-	}
-	await checkpointStore.write({ pass, architecture, rechecks }, 0)
-	return checkpointStore
+	return toTestCheckpointStore({ pass, sharedLimitDollars, rechecks })
 }
 
 // the rechecks of the stored findings over the test's snapshot
@@ -309,6 +303,8 @@ for (const inspectionKind of ["performance", "quality"] as const) {
 		expect(saved?.pass.findings.map((finding) => finding.fingerprint)).toEqual(["accepted"])
 		expect(saved?.pass.findings[0]?.fixGuidance).toBe("Page orders")
 		expect(await hasCompleteRechecks(options)).toBe(false)
+
+		// a retry charges nothing more
 		const cost = saved?.guidanceDollars
 		expect(cost).toBeGreaterThan(0)
 		await prepareInspectionGuidance(options)
@@ -368,4 +364,102 @@ test("Tech Stack does not require a model decision for a previously verified pac
 	expect(await recheckInspectionFindings(options)).toEqual({})
 	expect(await hasCompleteRechecks(options)).toBe(true)
 	expect(sentRequests).toHaveLength(0)
+})
+
+test("a Security finding in an unchanged file keeps its local result, and a changed one keeps its limit", async () => {
+	// a signed-off pattern finding off the hot path, in a file that did not change while another file did
+	const inspectionFinding = toStoredInspectionFinding("pattern", {
+		findingType: "regexDenialOfService",
+		fixGuidance: "Bound the pattern",
+	})
+	const evidenceDigest = guidanceEvidence(SNAPSHOT_FILES, inspectionFinding).digest
+	const recheckOptions = {
+		reservedCents: 53000,
+		inspectionKind: "security" as const,
+		snapshotFiles: SNAPSHOT_FILES,
+		treeEntries: TREE_ENTRIES,
+		storedFindings: [{ ...inspectionFinding, evidenceDigest }],
+	}
+
+	// Security keeps the unchanged evidence with no call, like the other kinds
+	const unchangedResults = await recheckInspectionFindings({
+		...recheckOptions,
+		unchangedFiles: new Set([inspectionFinding.filePath]),
+		checkpointStore: await toCheckpointStore(),
+	})
+	expect(sentRequests).toHaveLength(0)
+	expect(unchangedResults.pattern).toMatchObject({ mechanismStatus: "present", severity: "medium" })
+
+	// a changed file calls the model with the Security prompt, and the result stays medium and off the hot path
+	const changedResults = await recheckInspectionFindings({
+		...recheckOptions,
+		unchangedFiles: new Set(["api/long.ts"]),
+		checkpointStore: await toCheckpointStore(),
+	})
+	expect(sentRequests).toHaveLength(1)
+	expect(JSON.stringify(sentRequests[0])).toContain("an earlier Security inspection")
+	expect(changedResults.pattern).toMatchObject({ mechanismStatus: "present", severity: "medium", isOnHotPath: false })
+})
+
+test("a Security recheck of an incremental read also reads the changed files beside the finding's file", async () => {
+	// a handler that a changed route file imports, beside an unchanged file the handler does not touch
+	const securitySnapshotFiles = new Map([
+		["api/handler.ts", 'export function getRow(c) {\n  return loadRow(c.req.param("id"))\n}'],
+		["api/routes.ts", 'import { getRow } from "./handler"\napp.get("/rows/:id", requireOwner, getRow)'],
+		["api/unrelated.ts", "export const ignoredValue = 1"],
+	])
+	const inspectionFinding = toStoredInspectionFinding("access", {
+		filePath: "api/handler.ts",
+		symbolName: "getRow",
+		findingType: "missingAuthorization",
+	})
+	const recheckOptions = {
+		reservedCents: 53000,
+		inspectionKind: "security" as const,
+		snapshotFiles: securitySnapshotFiles,
+		treeEntries: [...securitySnapshotFiles.keys()].map((path) => ({ path, size: 10 })),
+		storedFindings: [inspectionFinding],
+	}
+
+	// an incremental read sends the changed route's lines with the handler's, and leaves the unrelated file out
+	await recheckInspectionFindings({
+		...recheckOptions,
+		unchangedFiles: new Set(["api/unrelated.ts"]),
+		checkpointStore: await toCheckpointStore(),
+	})
+	const incrementalRequest = JSON.stringify(sentRequests[0])
+	expect(incrementalRequest).toContain("changed file api/routes.ts")
+	expect(incrementalRequest).toContain("requireOwner")
+	expect(incrementalRequest).not.toContain("ignoredValue")
+
+	// a full read sends the handler's lines alone
+	sentRequests.length = 0
+	await recheckInspectionFindings({ ...recheckOptions, checkpointStore: await toCheckpointStore() })
+	expect(JSON.stringify(sentRequests[0])).not.toContain("requireOwner")
+})
+
+test("Security rechecks keep half the allowance for new reports, and go to findings with a changed cited file first", async () => {
+	// an older finding whose file did not change, listed before a finding whose file changed
+	const unchangedFinding = toStoredInspectionFinding("unchanged", {
+		filePath: "api/long.ts",
+		symbolName: "loadAll",
+		findingType: "queryInjection",
+		startLine: 1,
+		endLine: 1,
+	})
+	const changedFinding = toStoredInspectionFinding("changed", { findingType: "queryInjection" })
+	const checkpointStore = await toCheckpointStore()
+	await recheckInspectionFindings({
+		reservedCents: 53000,
+		inspectionKind: "security",
+		snapshotFiles: SNAPSHOT_FILES,
+		treeEntries: TREE_ENTRIES,
+		unchangedFiles: new Set(["api/long.ts"]),
+		storedFindings: [unchangedFinding, changedFinding],
+		checkpointStore,
+	})
+
+	// the changed finding is rechecked first, and the rechecks may spend half of the $10 left after the architecture read
+	expect(JSON.stringify(sentRequests[0])).toContain("listOrders")
+	expect((await checkpointStore.read())?.rechecks?.limitDollars).toBe(5)
 })

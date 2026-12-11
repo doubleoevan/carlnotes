@@ -1099,6 +1099,21 @@ Check for:
      The prelaunch mobile contract and both clients use `inspectionRepository`. The database keeps `topic_repositories`.
    - `packages/server/stripeClient.ts` is now `packages/server/webBillingClient.ts`. The SDK, webhook, provider ID,
      database columns and environment settings retain their integration names.
+   - `cappedSeverity` in `packages/pipeline/inspections/verifyInspectionFinding.ts` (now `limitedSeverity` there),
+     `NewInspectionKind` in `packages/core/lib/newInspection.ts` (now `InspectionKind`, which includes Security), and
+     `plannedInspectionNames` in `packages/core/lib/planCards.ts` (removed: a plan card line reads
+     `INSPECTION_KIND_NAMES`)
+   - `PlannedInspectionKind` in `packages/contracts/plans.ts` (now `InspectionKind`), `SECURITY_INSPECTION_MODEL` in
+     `packages/core/lib/inspectionModelOptions.ts` (now in `packages/contracts/inspectionProviders.ts`), and
+     `inspectionFindingReport` and `qualityFindingReport` in `packages/pipeline/inspections/verifyInspectionFinding.ts`
+     (now private in `inspectionFindingReports.ts`, read through `toFindingReportSchema`)
+   - `loadRepositoryRefusal` in `apps/api/inspection/checkInspectionTopic.ts` (now `inspectionRepositoryChecks.ts`),
+     `toPickerModules`, `toPickerTotal`, `withToggledModule`, `toModulePickTotal`, and `toToggledModulePaths` in
+     `packages/core/lib/newInspection.ts` (now `newInspectionModules.ts`), `readRepositoryJournal`,
+     `repositoryReadContext`, `repositoryBackground`, `scriptJournalBackground`, and `performanceSites` in
+     `packages/pipeline/inspections/repositoryJournal.ts` (now `repositoryJournalReads.ts`), and
+     `toInspectionSourceLines` and `InspectionSourceLines` in
+     `packages/pipeline/topicVideo/inspectionCodeStills.ts` (now `inspectionSourceLines.ts`)
 5. **Cross-harness enforcement parity**: `.claude/settings.json` hooks and
    `.opencode/plugin/guardrails.mjs` must gate the same operations with the
    same scripts. Compare the tool/event coverage of each adapter against the

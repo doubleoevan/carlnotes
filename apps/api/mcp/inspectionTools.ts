@@ -2,6 +2,7 @@
 
 import { inspectionKinds, isInspectionEnabled } from "@carlnotes/contracts/enums"
 import { fixPromptFormats, fixPromptQuery } from "@carlnotes/contracts/fixPrompts"
+import { INSPECTION_KIND_NAMES } from "@carlnotes/contracts/inspectionKinds"
 import {
 	packageChangeKinds,
 	packageChangeSortOptions,
@@ -87,6 +88,8 @@ export function registerInspectionTools(registerToolsOptions: RegisterToolsOptio
 	registerReadInspectionReportCardTool(registerToolsOptions)
 	registerReadFixPromptTool(registerToolsOptions)
 	registerInspectionFindingStatusTools(registerToolsOptions)
+
+	// read_inspection_upgrades, a Tech Stack Topic's package changes a page at a time
 	const { mcpServer, toolCaller, routeTopicId } = registerToolsOptions
 	mcpServer.registerTool(
 		"read_inspection_upgrades",
@@ -119,6 +122,8 @@ export function registerInspectionTools(registerToolsOptions: RegisterToolsOptio
 			if (topic?.inspectionKind !== "upgrades") {
 				return toPageResult(null)
 			}
+
+			// the package changes that match the search, kinds, and sort
 			const { inspectionPackageChanges, isPackageCoverageIncomplete, packageInspectionSnapshot } =
 				await readInspectionPackageChanges(topic.id)
 			const rows = selectInspectionPackageChanges(inspectionPackageChanges, search, kinds, sort)
@@ -157,19 +162,19 @@ export function registerInspectionTools(registerToolsOptions: RegisterToolsOptio
 
 // create_inspection, which takes no topic and acts alike on the bound route
 function registerCreateInspectionTool({ mcpServer, toolCaller }: RegisterToolsOptions): void {
-	// Keep the advertised inputs in sync with the available inspection kinds.
-	const overview =
-		"Preview a public GitHub repository for a Health Code Inspection. Enterprise users and admins can create an invite-only inspection topic for Performance, Code Quality or Tech Stack after confirmation."
+	// the overview and the inspection_kind input list the enabled inspection kinds
+	const enabledInspectionKinds = inspectionKinds.filter((inspectionKind) => isInspectionEnabled(inspectionKind))
+	const inspectionKindNames = enabledInspectionKinds.map((inspectionKind) => INSPECTION_KIND_NAMES[inspectionKind])
+	const inspectionKindsText = new Intl.ListFormat("en-GB", { type: "disjunction" }).format(inspectionKindNames)
+	const createInspectionToolDescription = `Preview a public GitHub repository for a Health Code Inspection. Enterprise users and admins can create an invite-only inspection topic for ${inspectionKindsText} after confirmation.`
 	mcpServer.registerTool(
 		"create_inspection",
 		{
 			title: "Create an inspection",
-			description: `${overview} The first call creates and spends nothing. It returns the repository's modules with their sizes, what is picked against the ${toMegabyteText(INSPECTION_SIZE_LIMIT_BYTES)} inspection size limit, an estimate in cents, and a confirmation. Show the estimate to the user and wait for them to confirm, then repeat the same fields with that confirmation, which starts the inspection. Inspections use the monthly budget. A repository over the limit needs module_paths whose total fits. Use it when the user asks Carl or CarlNotes to inspect a repository, with phrases like inspect my repo or check my repo's performance.`,
+			description: `${createInspectionToolDescription} The first call creates and spends nothing. It returns the repository's modules with their sizes, what is picked against the ${toMegabyteText(INSPECTION_SIZE_LIMIT_BYTES)} inspection size limit, an estimate in cents, and a confirmation. Show the estimate to the user and wait for them to confirm, then repeat the same fields with that confirmation, which starts the inspection. Inspections use the monthly budget. A repository over the limit needs module_paths whose total fits. Use it when the user asks Carl or CarlNotes to inspect a repository, with phrases like inspect my repo or check my repo's performance.`,
 			inputSchema: {
 				repository_url: z.string().max(2000).describe("The repository's url, as https://github.com/owner/name."),
-				inspection_kind: z
-					.enum(inspectionKinds.filter((inspectionKind) => isInspectionEnabled(inspectionKind)))
-					.describe("What to inspect the repository for."),
+				inspection_kind: z.enum(enabledInspectionKinds).describe("What to inspect the repository for."),
 				module_paths: z
 					.array(z.string().max(500))
 					.max(200)
@@ -301,12 +306,15 @@ function registerReadFixPromptTool(
 			if ("rejection" in findingTopic) {
 				return findingTopic.rejection
 			}
+			// a package change's Fix Prompt needs its Tech Stack Topic in view
 			let packageChangeActionId: string | undefined
 			if (isPackageChange) {
 				const topic = await loadVisibleTopic(toolCaller, findingTopic.topicId)
 				if (topic?.inspectionKind !== "upgrades") {
 					return toPageResult(null)
 				}
+
+				// the one package change action the finding names
 				const { inspectionPackageChanges } = await readInspectionPackageChanges(topic.id)
 				const actions = inspectionPackageChanges.filter(
 					(row) =>

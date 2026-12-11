@@ -33,6 +33,7 @@ export {
 import { z } from "zod"
 import {
 	daysOfWeek,
+	type InspectionKind,
 	inspectionKinds,
 	inspectionModels,
 	ratings,
@@ -121,6 +122,7 @@ const inspectionCreateRefusals = [
 	"budgetSpent",
 	"paused",
 	"short",
+	"securityModelUnavailable",
 ] as const
 export type InspectionCreateRefusal = (typeof inspectionCreateRefusals)[number]
 
@@ -222,9 +224,34 @@ export const inspectionReadFields = {
 	readReasons: z.array(z.string()).nullable().optional(),
 	isProviderPaused: z.boolean().optional(),
 }
-/** A public selection can outlive a change to a private repository in the picker. */
-export function toInspectionVisibility(visibility: Visibility = "invite", isPrivateRepository = false): Visibility {
-	return isPrivateRepository && visibility === "public" ? "private" : visibility
+/**
+ * Returns an inspection Topic's visibility, where a public choice becomes private for a private repository, which the
+ * picker's choice can outlive, and for a Security Topic, which is never public.
+ */
+export function toInspectionVisibility({
+	visibility = "invite",
+	isPrivateRepository = false,
+	inspectionKind,
+}: {
+	visibility?: Visibility
+	isPrivateRepository?: boolean
+	inspectionKind?: InspectionKind
+} = {}): Visibility {
+	const isNeverPublic = isPrivateRepository || inspectionKind === "security"
+	return isNeverPublic && visibility === "public" ? "private" : visibility
+}
+
+// what a change that would make a Security Topic public is refused with
+export const SECURITY_VISIBILITY_REFUSAL = "Security inspections can't be public."
+
+/**
+ * Returns whether a change would make a Security Topic public.
+ */
+export function isSecurityVisibilityRefused(
+	inspectionKind: string | null | undefined,
+	visibility: Visibility | null | undefined,
+): boolean {
+	return inspectionKind === "security" && visibility === "public"
 }
 
 export const inspectionRepositoryLine = z.object({
@@ -445,6 +472,8 @@ export type InspectionPreviewPayload = z.infer<typeof inspectionPreviewPayload>
 // the preview: the repository, its modules, the measured size of what is picked, and the inspection estimate
 export const inspectionPreviewResponse = z.object({
 	isUsingCustomerModel: z.boolean().optional(),
+	// the customer model key's model that a Security inspection runs on
+	customerModelId: z.string().optional(),
 	isPrivateRepository: z.boolean().optional(),
 	commitSha: z.string().optional(),
 	frequency: z.enum(["weekly", "monthly", "push"]).optional(),
@@ -588,6 +617,7 @@ export function toInspectionFilterCounts(
 	statuses?: InspectionFindingStatus[],
 	issueTypes?: InspectionIssueType[],
 ): Record<string, number> {
+	// count each group once under its status and once under each of its types
 	const counts: Record<string, number> = {}
 	for (const { status, types, count } of groups) {
 		// An issue matching two checked types still contributes once to its status.
@@ -595,6 +625,7 @@ export function toInspectionFilterCounts(
 			const key = actionableInspectionFindingStatuses.includes(status) ? "actionable" : status
 			counts[key] = (counts[key] ?? 0) + count
 		}
+		// each type counts its group once, under the checked statuses
 		if (!statuses?.length || statuses.includes(status)) {
 			for (const type of new Set(types)) {
 				counts[type] = (counts[type] ?? 0) + count

@@ -31,6 +31,7 @@ let readerCalls: string[]
 let sentQueries: SentQuery[]
 let duplicateRows: unknown[][]
 let failingInsertTable: string | null
+let ownerPlan: string | null
 
 // the spies each test may change
 let gateSpy: ReturnType<typeof spyOn<typeof authorization, "isAllowed">>
@@ -85,6 +86,9 @@ beforeEach(() => {
 	readerCalls = []
 	duplicateRows = []
 	failingInsertTable = null
+	ownerPlan = null
+
+	// the reader serves the test's repository and tree, and records each read
 	spyOn(githubRepositoryReader, "createGitHubRepositoryReader").mockImplementation(toFakeReader)
 
 	// the pool: the duplicate check, the inspections row's id, and an insert that fails for a test that asks
@@ -93,9 +97,12 @@ beforeEach(() => {
 			throw Object.assign(new Error("duplicate key value"), { code: "23505" })
 		}
 
-		// the duplicate check's rows, and the inspections row's id
+		// the duplicate check's rows, the owner's access row for a test that names a plan, and the inspections row's id
 		if (text.startsWith('select "topic_id" from "topic_repositories"')) {
 			return duplicateRows
+		}
+		if (ownerPlan && text.includes('from "users"')) {
+			return [["user", ownerPlan, null, null, null]]
 		}
 		return text.startsWith('insert into "inspections"') ? [["inspection-1"]] : []
 	})
@@ -166,7 +173,7 @@ test("visitors, ineligible starts and invalid URLs make no GitHub request", asyn
 	])
 
 	// an unknown inspection kind fails the payload
-	expect((await postInspectionTopic("/inspection-topics", { inspectionKind: "security" }))[0]).toBe(400)
+	expect((await postInspectionTopic("/inspection-topics", { inspectionKind: "accessibility" }))[0]).toBe(400)
 	expect(readerCalls).toEqual([])
 	expect(hasWrittenInspectionTopic()).toBe(false)
 })
@@ -462,6 +469,100 @@ test("rolling back Quality refuses requests before repository access", async () 
 	expect(hasWrittenInspectionTopic()).toBe(false)
 })
 
+test("rolling back Security refuses requests before repository access", async () => {
+	// Simulate a Security rollback without changing the production setting.
+	spyOn(rollout, "isInspectionEnabled").mockImplementation((inspectionKind) => inspectionKind !== "security")
+	expect((await postInspectionTopic("/inspection-topics/preview", { inspectionKind: "security" }))[0]).toBe(503)
+	expect((await postInspectionTopic("/inspection-topics", { inspectionKind: "security" }))[0]).toBe(503)
+	expect(readerCalls).toHaveLength(0)
+	expect(hasWrittenInspectionTopic()).toBe(false)
+})
+
+test("a public Security request is created private, as a private repository's is", async () => {
+	// Security switched on for the test, and a request that asks for a public Topic
+	spyOn(rollout, "isInspectionEnabled").mockReturnValue(true)
+	const [status] = await postInspectionTopic("/inspection-topics", { inspectionKind: "security", visibility: "public" })
+	expect(status).toBe(200)
+
+	// the Topic row is private and never public
+	const topicInsert = sentQueries.find(({ text }) => text.startsWith('insert into "topics"'))
+	expect(topicInsert?.values).toContain("private")
+	expect(topicInsert?.values).not.toContain("public")
+})
+
+test("a Growth Security preview starts at the plan's weekly frequency and offers no choice", async () => {
+	// an owner on Growth, whose plan reads Security weekly
+	ownerPlan = "enterpriseGrowth"
+	spyOn(rollout, "isInspectionEnabled").mockReturnValue(true)
+	const [status, preview] = await postInspectionTopic("/inspection-topics/preview", { inspectionKind: "security" })
+	expect(status).toBe(200)
+	expect(preview).toMatchObject({ frequency: "weekly" })
+	expect(preview).not.toHaveProperty("canScheduleWeekly")
+
+	// a Growth Performance preview starts monthly with the weekly choice
+	const [, performancePreview] = await postInspectionTopic("/inspection-topics/preview", {})
+	expect(performancePreview).toMatchObject({ frequency: "monthly", canScheduleWeekly: true })
+})
+
+test("Security needs paid inspections even for a preview, while other kinds can estimate", async () => {
+	// an account without paid inspections
+	spyOn(rollout, "isInspectionEnabled").mockReturnValue(true)
+	gateSpy.mockResolvedValue(false)
+	expect(await postInspectionTopic("/inspection-topics/preview", { inspectionKind: "security" })).toEqual([
+		403,
+		{ refusal: "planWithoutInspections" },
+	])
+	expect(readerCalls).toHaveLength(0)
+
+	// a Performance estimate still works without the plan
+	expect((await postInspectionTopic("/inspection-topics/preview", {}))[0]).toBe(200)
+})
+
+test("Security refuses a platform model other than Claude Opus past the admin gate, and stores Opus by default", async () => {
+	// the create gate passes as it does for an admin, and Fable and both OpenAI models are still refused with no write,
+	// by the preview and by the create
+	spyOn(rollout, "isInspectionEnabled").mockReturnValue(true)
+	for (const inspectionTopicPath of ["/inspection-topics/preview", "/inspection-topics"] as const) {
+		for (const inspectionModel of ["anthropicPremium", "openaiStandard", "openaiPremium"]) {
+			const [status, refusal] = await postInspectionTopic(inspectionTopicPath, {
+				inspectionKind: "security",
+				inspectionModel,
+			})
+			expect([status, refusal]).toEqual([400, { refusal: "securityModelUnavailable" }])
+		}
+	}
+
+	// none of them read the repository or wrote a Topic
+	expect(readerCalls).toHaveLength(0)
+	expect(hasWrittenInspectionTopic()).toBe(false)
+
+	// no model named stores Claude Opus on the Inspection Repository
+	expect((await postInspectionTopic("/inspection-topics", { inspectionKind: "security" }))[0]).toBe(200)
+	const repositoryInsert = sentQueries.find(({ text }) => text.startsWith('insert into "topic_repositories"'))
+	expect(repositoryInsert?.values).toContain("anthropicStandard")
+})
+
+test("an own-key Security inspection names the account's Opus model or is refused without one", async () => {
+	// an account whose own key serves Claude Opus
+	spyOn(rollout, "isInspectionEnabled").mockReturnValue(true)
+	spyOn(inspectionExecution, "loadInspectionPayer").mockResolvedValue("customer")
+	const grantSpy = spyOn(inspectionExecution, "customerInspectionGrant").mockResolvedValue({
+		modelId: "claude-opus-5-5",
+	} as Awaited<ReturnType<typeof inspectionExecution.customerInspectionGrant>>)
+	const [, preview] = await postInspectionTopic("/inspection-topics/preview", { inspectionKind: "security" })
+	expect(preview).toMatchObject({ isUsingCustomerModel: true, customerModelId: "claude-opus-5-5" })
+	expect(grantSpy).toHaveBeenCalledWith(userId, expect.anything(), "security")
+
+	// an account with no allowed Opus model, such as an OpenAI key, is refused before any read
+	grantSpy.mockResolvedValue(null)
+	readerCalls = []
+	const [status, refusal] = await postInspectionTopic("/inspection-topics", { inspectionKind: "security" })
+	expect(status).toBe(400)
+	expect(refusal).toMatchObject({ refusal: "securityModelUnavailable" })
+	expect(readerCalls).toHaveLength(0)
+	expect(hasWrittenInspectionTopic()).toBe(false)
+})
+
 test("a manifest alone never enables an unsupported selection", async () => {
 	tree = [
 		{ path: "package.json", size: 30 },
@@ -477,12 +578,16 @@ test("Tech Stack defaults to monthly and an Enterprise owner can choose weekly",
 		{ path: "package.json", size: 100 },
 		{ path: "src/export.ts", size: 200 },
 	]
+
+	// the preview checks the repository and Topic limits, and starts monthly with the weekly choice
 	const request = { inspectionKind: "upgrades" }
 	const [status, preview] = await postInspectionTopic("/inspection-topics/preview", request)
 	expect(status).toBe(200)
 	expect(preview).toMatchObject({ frequency: "monthly", canScheduleWeekly: true, estimateCents: 900 })
 	expect(repositoryLimitSpy).toHaveBeenCalled()
 	expect(topicsRemainingSpy).toHaveBeenCalled()
+
+	// a create that chooses weekly stores it and reserves the estimate
 	expect((await postInspectionTopic("/inspection-topics", { ...request, scheduledFrequency: "weekly" }))[0]).toBe(200)
 	const repository = sentQueries.find(({ text }) => text.startsWith('insert into "topic_repositories"'))
 	expect(repository?.values).toContain("weekly")
@@ -515,10 +620,13 @@ test("all plans can estimate every inspection kind but only eligible owners can 
 		{ path: "package.json", size: 100 },
 		{ path: "src/export.ts", size: 200 },
 	]
+
+	// the plan gate, the Topic limit, and the repository limit all refuse
 	gateSpy.mockResolvedValue(false)
 	topicsRemainingSpy.mockResolvedValue(0)
 	repositoryLimitSpy.mockResolvedValue(true)
 	for (const inspectionKind of ["performance", "quality", "upgrades"]) {
+		// each kind still previews with an estimate
 		const request = { inspectionKind }
 		const [status, preview] = await postInspectionTopic("/inspection-topics/preview", request)
 		expect(status).toBe(200)
@@ -552,6 +660,8 @@ test("mixed repositories require an explicit supported workspace selection befor
 	expect(refusal).toMatchObject({ refusal: "unsupportedStack", unsupportedWorkspaces: ["apps/legacy"] })
 	expect(hasWrittenInspectionTopic()).toBe(false)
 	expect(startCheckSpy).not.toHaveBeenCalled()
+
+	// picking only the supported workspace previews and creates
 	const supported = { ...request, modulePaths: ["apps/shop"] }
 	expect((await postInspectionTopic("/inspection-topics/preview", supported))[0]).toBe(200)
 	expect((await postInspectionTopic("/inspection-topics", supported))[0]).toBe(200)

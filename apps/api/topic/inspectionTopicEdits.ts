@@ -4,6 +4,7 @@
 // refused too, because an inspection Topic has no Scans
 
 import type { Visibility } from "@carlnotes/contracts/enums"
+import { isSecurityVisibilityRefused, SECURITY_VISIBILITY_REFUSAL } from "@carlnotes/contracts/inspections"
 import type { UpdateTopicPayload } from "@carlnotes/contracts/topicPayloads"
 import { type DbHandle, db } from "@carlnotes/db"
 import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
@@ -16,9 +17,28 @@ export type InspectionTopicRejection = { status: "inspectionTopic" }
 // a visibility change refused while the Topic's repository is paused as unavailable
 export type RepositoryUnavailableRejection = { status: "repositoryUnavailable" }
 
+// a change that would make a Security Topic public
+export type SecurityVisibilityRejection = { status: "securityVisibility" }
+
 // the words of that refused change, which the api returns and Carl repeats
 export const REPOSITORY_UNAVAILABLE_VISIBILITY_REFUSAL =
 	"Public inspections require a public repository. If access is paused, restore it before inviting anyone."
+
+// a visibility change refused for an unavailable repository or a Security Topic, and the words of each
+type InspectionVisibilityRejection = RepositoryUnavailableRejection | SecurityVisibilityRejection
+export const INSPECTION_VISIBILITY_REFUSALS: Record<InspectionVisibilityRejection["status"], string> = {
+	repositoryUnavailable: REPOSITORY_UNAVAILABLE_VISIBILITY_REFUSAL,
+	securityVisibility: SECURITY_VISIBILITY_REFUSAL,
+}
+
+/**
+ * Returns whether a save was refused for its visibility: an unavailable repository's or a Security Topic's.
+ */
+export function isInspectionVisibilityRejection(inspectionVisibilityResult: {
+	status: string
+}): inspectionVisibilityResult is InspectionVisibilityRejection {
+	return inspectionVisibilityResult.status in INSPECTION_VISIBILITY_REFUSALS
+}
 
 // the words of a refused edit, which the api returns and Carl repeats
 export const INSPECTION_TOPIC_EDIT_REFUSAL =
@@ -99,14 +119,20 @@ export async function isVisibilityLockedByPause(
 	)
 }
 
-// Refuse protected fields before moderation. Publication rechecks the pause after locking the Topic.
+// Refuse protected fields and a public Security Topic before moderation. Publication rechecks the pause after locking
+// the Topic.
 export async function checkInspectionTopicEdit(
 	topic: Pick<typeof topics.$inferSelect, "id" | "inspectionKind" | "visibility">,
 	visibility: Visibility | undefined,
 	changesProtectedFields: boolean,
-): Promise<InspectionTopicRejection | RepositoryUnavailableRejection | null> {
+): Promise<InspectionTopicRejection | RepositoryUnavailableRejection | SecurityVisibilityRejection | null> {
 	if (changesProtectedFields) {
 		return { status: "inspectionTopic" }
+	}
+
+	// a public Security Topic, then a visibility that the repository's pause locks
+	if (isSecurityVisibilityRefused(topic.inspectionKind, visibility)) {
+		return { status: "securityVisibility" }
 	}
 	return (await isVisibilityLockedByPause(topic, visibility)) ? { status: "repositoryUnavailable" } : null
 }

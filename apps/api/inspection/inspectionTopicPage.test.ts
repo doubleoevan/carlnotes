@@ -45,9 +45,12 @@ const INSPECTION_LOG_ROWS = [
 // shared into and subscriber-1 on no team, both on the free plan. the Inspection Repository is paused, and its last
 // Inspection failed at its pinned commit
 let savedFrequency: "monthly" | "weekly" | null
+let repositoryKind: "performance" | "security" = "performance"
 let isRetiredPublicRun = false
 beforeEach(() => {
+	// a Performance repository with no saved frequency, no retired public run, and no query sent yet
 	savedFrequency = null
+	repositoryKind = "performance"
 	isRetiredPublicRun = false
 	sentQueryTexts = []
 	stubConnectionPool(({ text, values }) => {
@@ -103,7 +106,7 @@ function toInspectionRows(text: string): unknown[][] | null {
 				"second",
 				"unavailable",
 				"enterpriseGrowth",
-				"performance",
+				repositoryKind,
 				null,
 				"public",
 				isRetiredPublicRun,
@@ -138,6 +141,14 @@ test("a saved monthly schedule shows weekly as an option only to editors", async
 	expect(owner.inspectionRepository).toMatchObject({ frequency: "monthly", canScheduleWeekly: true })
 	expect(visitor.inspectionRepository?.frequency).toBe("monthly")
 	expect(visitor.inspectionRepository?.canScheduleWeekly).toBeUndefined()
+})
+
+test("a Growth Security Topic shows its plan's weekly schedule with no choice, whatever was saved", async () => {
+	// a Security Topic that saved a monthly choice
+	repositoryKind = "security"
+	savedFrequency = "monthly"
+	const ownerPageFields = await loadInspectionTopicPageFields("owner-1", INSPECTION_TOPIC)
+	expect(ownerPageFields.inspectionRepository).toMatchObject({ frequency: "weekly", canScheduleWeekly: false })
 })
 
 test("the visitors' shared copy holds the repository line and the Audit log with no reason and no permission", async () => {

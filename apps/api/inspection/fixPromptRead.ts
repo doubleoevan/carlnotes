@@ -16,6 +16,7 @@ import {
 import { db } from "@carlnotes/db"
 import { loadFixPromptModelLines } from "@carlnotes/db/fixPromptModelRecommendations"
 import { inspectionFindings } from "@carlnotes/db/schema/inspections"
+import { isRankedInCode } from "@carlnotes/pipeline/inspections/rankInspectionFindings"
 import { and, eq } from "drizzle-orm"
 import { isAllowed } from "../authorization"
 import { loadViewableTopic } from "../topic/accessibleFindings"
@@ -54,6 +55,7 @@ export type FixPromptReadResult = { outcome: "returned"; fixPrompt: FixPrompt } 
 type FixPromptExportOptions = {
 	userId: string
 	topicId: string
+	// the statuses, the Tech Stack search and filters, the subject, the order, and whether only the latest read counts
 	statuses?: InspectionFindingStatus[]
 	packageNameSearch?: string
 	packageChangeFilters?: string
@@ -162,14 +164,17 @@ export async function readFixPromptExport({
 		inspectionKind === "upgrades" && (packageNameSearch !== undefined || packageChangeFilters !== undefined)
 			? await selectPackageChangeActions(topicId, packageNameSearch, packageChangeFilters)
 			: undefined
+
+	// a kind ranked in code exports the latest read's issues in the order its ranking saved
+	const isCodeRanked = isRankedInCode(inspectionKind)
 	const issueFindings = await readFixPromptFindings({
 		selectedIds: selection?.findingIds,
 		topicId,
 		userId,
 		statuses: statuses ?? (order === "severity" ? ["open", "reopened"] : undefined),
 		subject,
-		order: inspectionKind === "quality" ? "list" : order,
-		isInspected: inspectionKind === "quality" || order === "severity" ? true : isInspected,
+		order: isCodeRanked ? "list" : order,
+		isInspected: isCodeRanked || order === "severity" ? true : isInspected,
 		limit: MAX_FIX_PROMPT_EXPORT_INSPECTION_FINDINGS,
 	})
 	const findings = selection ? selectedPromptFindings(issueFindings, selection) : issueFindings
@@ -241,15 +246,21 @@ function selectedPromptFindings(issues: FixPromptFinding[], selection: PackageCh
 	const issuesById = new Map(issues.map((issue) => [issue.finding.id, issue]))
 	const includedActions = new Set<string>()
 	const findings: FixPromptFinding[] = []
+
+	// each action once, if the filters kept its issue
 	for (const action of selection.actions) {
 		const issue = action.inspectionFindingId && issuesById.get(action.inspectionFindingId)
 		if (!issue) {
 			continue
 		}
+
+		// an action already added is skipped
 		const actionId = action.packageChangeActionId ?? issue.finding.id
 		if (includedActions.has(actionId)) {
 			continue
 		}
+
+		// the action's prompt finding, if its published evidence still matches the issue
 		const promptFinding = toPackageChangePromptFinding(issue, action, selection.publication)
 		if (promptFinding) {
 			includedActions.add(actionId)
@@ -268,16 +279,15 @@ function toPackageChangePromptFinding(
 	if (!action.packageChangeActionId) {
 		return issue
 	}
+
+	// the action's published fix, first call site, and snapshot commit, which must still name the issue's code
 	const fix = publication.fixGuidanceByPackageChangeActionId[action.packageChangeActionId]
 	const site = action.packageCallSites[0]
 	const commitSha = publication.page.packageInspectionSnapshot?.commitSha
-	if (
-		!fix ||
-		!site ||
-		!commitSha ||
-		site.filePath !== issue.finding.filePath ||
-		site.symbolName !== issue.finding.symbolName
-	) {
+
+	// no prompt finding if any is missing or the call site names other code
+	const isIssueCode = site?.filePath === issue.finding.filePath && site?.symbolName === issue.finding.symbolName
+	if (!fix || !site || !commitSha || !isIssueCode) {
 		return
 	}
 	// The next comparison can update the issue while the last successful list is still visible.

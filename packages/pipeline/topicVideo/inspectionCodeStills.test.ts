@@ -1,18 +1,19 @@
 // the inspection code stills' tests: the shown lines of a finding's range, a long line cut and drawn, the lower thirds,
-// and a TypeScript, a Python, and a sketch still at the film's size.
+// a TypeScript, a Python, and a sketch still at the film's size, and a Security still's redacted secret values.
 // set INSPECTION_STILLS_OUTPUT to a folder, such as ui-tests/output/inspectionStills, to write each still there under
 // its lower third for a look
 import { expect, test } from "bun:test"
 import { mkdir } from "node:fs/promises"
 import { join } from "node:path"
+import type { InspectionFindingType } from "@carlnotes/contracts/inspections"
 import { darkRoast, toColorChannels } from "@carlnotes/nightshift/colors"
 import sharp from "sharp"
 import {
 	drawInspectionCodeStills,
 	drawInspectionFixSketchStills,
 	type InspectionCodeStill,
-	toInspectionSourceLines,
 } from "./inspectionCodeStills"
+import { toInspectionSourceLines } from "./inspectionSourceLines"
 import { toLowerThirdPng } from "./videoFrames"
 
 // the folder to write the stills to for a look, if one is set
@@ -64,6 +65,24 @@ const PYTHON_FIXTURE = [
 	"    if digest.hex() != STORED_DIGEST:",
 	'        return {"error": "Invalid token"}, 401',
 	'    return {"ok": True}',
+].join("\n")
+
+// a TypeScript file that commits a payment key at line 4, and a search that builds its query from the request at
+// line 3
+const PAYMENT_KEY = ["sk", "live", "51Hq8ZtLkPq2Vb7XmN3wRcY4"].join("_")
+const COMMITTED_KEY_FIXTURE = [
+	'import { createClient } from "./paymentClient"',
+	"",
+	"// the payment provider's client",
+	`const PAYMENT_API_KEY = "${PAYMENT_KEY}"`,
+	'export const paymentClient = createClient({ apiKey: PAYMENT_API_KEY, region: "us-east-1" })',
+].join("\n")
+const INJECTION_FIXTURE = [
+	"export async function searchOrders(request: Request) {",
+	"\t// read the orders whose status the search names",
+	'\tconst query = "select * from orders where status = \'" + request.query.status + "\'"',
+	"\treturn database.raw(query)",
+	"}",
 ].join("\n")
 
 // a file of numbered lines, each holding its own line number
@@ -164,6 +183,7 @@ test("only the focus line and its continuation change, with an orange line numbe
 	const firstRowTop = 32 + (540 - changedRows.length * rowHeight) / 2
 	const textLeft = 56 + Math.ceil(4 * 36 * 0.6)
 	for (let y = firstRowTop; y < firstRowTop + changedRows.length * rowHeight; y++) {
+		// mark the row of each pixel line whose text differs
 		const start = (y * 1280 + textLeft) * 3
 		const end = (y + 1) * 1280 * 3
 		if (!before.subarray(start, end).equals(after.subarray(start, end))) {
@@ -239,4 +259,90 @@ test("the TypeScript, Python, and sketch stills are drawn at the film's size", a
 			await writeStillForCheck(`code-${name}-${index}.png`, still)
 		}
 	}
+})
+
+// a Security still of a committed key shows the redaction mark and the key's last four characters, and every other line
+// as it is
+test("a Security still of a committed key shows only the redacted key", async () => {
+	// the key's lines, with the key redacted and the region on the next line kept
+	const sourceLines = toInspectionSourceLines({
+		fileText: COMMITTED_KEY_FIXTURE,
+		startLine: 1,
+		endLine: 5,
+		focusSourceLine: 4,
+		inspectionKind: "security",
+		findingType: "hardcodedSecret",
+	})
+	const fixtureLines = COMMITTED_KEY_FIXTURE.split("\n")
+	expect(sourceLines.lines).toEqual([
+		...fixtureLines.slice(0, 3),
+		'const PAYMENT_API_KEY = "••••RcY4"',
+		...fixtureLines.slice(4),
+	])
+
+	// a hardcoded secret's own literal is redacted even if the secret text pass would keep it
+	const headerLines = ['const auth = "Bearer 8f2a91c4d7e3"', 'fetch(ordersUrl, { headers: { "x-auth": auth } })']
+	const toHeaderSourceLines = (findingType: InspectionFindingType): string[] =>
+		toInspectionSourceLines({
+			fileText: headerLines.join("\n"),
+			startLine: 1,
+			endLine: 2,
+			focusSourceLine: 1,
+			inspectionKind: "security",
+			findingType,
+		}).lines
+	expect(toHeaderSourceLines("hardcodedSecret")).toEqual(['const auth = "••••d7e3"', ...headerLines.slice(1)])
+
+	// another issue's line keeps its text, with only the bearer token redacted
+	expect(toHeaderSourceLines("secretExposure")).toEqual(['const auth = "Bearer ••••d7e3"', ...headerLines.slice(1)])
+
+	// a literal after a quote that never closes and a long run of backslashes is still read and redacted
+	const backslashLine = `const note = '${"\\".repeat(80)}; client.login("Qm9vbGVhbjpzZWNyZXQ")`
+	const backslashLines = toInspectionSourceLines({
+		fileText: backslashLine,
+		startLine: 1,
+		endLine: 1,
+		focusSourceLine: 1,
+		inspectionKind: "security",
+		findingType: "hardcodedSecret",
+	}).lines
+	expect(backslashLines.join("\n")).not.toContain("Qm9vbGVhbjpzZWNyZXQ")
+
+	// a key block across lines is redacted on each of its lines, so the line numbers stay
+	const keyBlockLines = toInspectionSourceLines({
+		fileText: [
+			"const privateKey = `-----BEGIN PRIVATE KEY-----",
+			"MIIEvQIBADANBgkqhkiG9w0BAQEFAASC",
+			"-----END PRIVATE KEY-----`",
+			"sign(privateKey)",
+		].join("\n"),
+		startLine: 2,
+		endLine: 4,
+		focusSourceLine: 2,
+		inspectionKind: "security",
+		findingType: "hardcodedSecret",
+	})
+	expect(keyBlockLines).toEqual({ startLine: 2, focusSourceLine: 2, lines: ["••••", "••••`", "sign(privateKey)"] })
+
+	// the stored lines, the frames, and their lower thirds hold no key
+	const codeStills = await drawInspectionCodeStills({ filePath: "src/billing/paymentClient.ts", sourceLines })
+	expect(JSON.stringify([sourceLines, codeStills.map((codeStill) => codeStill.lowerThirdText)])).not.toContain(
+		PAYMENT_KEY,
+	)
+	for (const [stillIndex, codeStill] of codeStills.entries()) {
+		await expectFilmSize(codeStill.stillPng)
+		await writeStillForCheck(`code-security-key-${stillIndex}.png`, codeStill)
+	}
+})
+
+// a Security still of an injection shows its lines exactly as another kind's still does
+test("a Security still of an injection shows its lines unchanged", () => {
+	const injectionLines = { fileText: INJECTION_FIXTURE, startLine: 1, endLine: 5, focusSourceLine: 3 }
+	const securityLines = toInspectionSourceLines({
+		...injectionLines,
+		inspectionKind: "security",
+		findingType: "queryInjection",
+	})
+	expect(securityLines).toEqual(toInspectionSourceLines(injectionLines))
+	expect(securityLines.lines).toEqual(INJECTION_FIXTURE.split("\n"))
 })

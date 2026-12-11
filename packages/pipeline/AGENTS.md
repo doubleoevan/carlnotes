@@ -165,7 +165,8 @@ it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carl
   a 2-second limit, no retry, and its own largest cost in `MAX_SUGGESTED_REPLY_DOLLARS`, that returns none on any
   failure, filtered by `toSafeSuggestedReply` in
   `@carlnotes/contracts/suggestedReplies`, `chatTurnCost.ts` the largest cost of one chat turn, which the api reserves
-  before the turn runs, with `chatModelTestFixtures.ts` for
+  before the turn runs, at the Security chat alias's prices on a Security Topic, whose reply runs on Claude Opus and
+  embeds no question or issue, with `chatModelTestFixtures.ts` for
   the fake models their tests stream from, and `chatContextTestFixtures.ts` and `podcastEpisodeChapterTestFixtures.ts`
   for the chat context and the chapter their tests read) and their retrieval (`retrieve.ts`, whose topic ranking
   collects the topics' findings in a materialized common table expression and ranks that set, `retrieveDocs.ts` for the
@@ -349,10 +350,11 @@ it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carl
   groups alone, and gives each still of one graph one layout by changing styles alone. It renders the D2 text to svg
   through the `@terrastruct/d2` WebAssembly package, pinned in `package.json`, with no network request, and draws the
   svg to a png with resvg in Karla. The package loads under the pinned Bun, so the Dockerfile has no D2 binary.
-  `inspectionCodeStills.ts` reads a finding's shown lines from its file at the pinned commit and draws them, or its fix
-  sketch, highlighted by Shiki in the Nightshift syntax colors and the IBM Plex Mono font, with each still's lower
-  third. `inspectionVisuals.ts` is the shape of `episodes.inspection_visuals`, which an inspection podcast episode's
-  publish stores apart from its script and no route returns: each published chapter's D2 texts, its highlight and
+  `inspectionSourceLines.ts` reads a finding's shown lines from its file at the pinned commit, with a Security finding's
+  secret values redacted, and `inspectionCodeStills.ts` draws them, or the finding's fix sketch, highlighted by Shiki in
+  the Nightshift syntax colors and the IBM Plex Mono font, with each still's lower third.
+  `inspectionVisuals.ts` is the shape of `episodes.inspection_visuals`, which an inspection podcast episode's publish
+  stores apart from its script and no route returns: each published chapter's D2 texts, its highlight and
   motion, and a finding chapter's file, code lines, and fix sketch. A render and a rebuild read them with no snapshot
   and no model call, and visuals that cannot be read leave every chapter on the host illustration. `renderFilmFiles.ts`
   branches on the podcast episode's kind. An inspection's chapters render through `inspectionChapterShots.ts`, which
@@ -594,7 +596,13 @@ access withdraws both windows. `dashboardRebuild.ts` purges the cached copies an
 
 `inspections/qualityReader.ts` sends pinned text over IPC to `inspections/qualityReaderChild.ts`.
 The child runs `runQualityStaticChecks` on JS and TS in `inspections/qualityStaticChecks.ts`.
-`inspections/inspectionStaticChecks.ts` supplies `runPerformanceStaticChecks` and the shared `InspectionFindingCandidate` type.
+`inspections/securityReader.ts` sends pinned text the same way to `inspections/securityReaderChild.ts`. Both readers
+start their child through `inspections/staticChecksReaderProcess.ts`. The Security child's
+`runSecurityStaticChecks` in `inspections/securityStaticChecks.ts` reports JS and TS sinks called with a value that is
+not constant and every file's secret-shaped values, shown only redacted. `inspections/secretValues.ts` finds those
+values and redacts them in every text a Security finding, its guidance, its title and the field notes store.
+`inspections/inspectionStaticChecks.ts` supplies `runPerformanceStaticChecks`, the shared `InspectionFindingCandidate`
+type and the `parseSourceFile` that both readers use.
 `collectInspectionFindingCandidates` groups the results for the shared finding pass. `inspections/inspectionRulebook.ts` scopes written conventions.
 
 `inspections/inspectableFiles.ts` holds the inspectable file rules as one pure function over a tree listing and the
@@ -630,6 +638,14 @@ the sha256 of the inspection kind, the file path, the full symbol name, and the 
 that the stored hash and the recheck read: the whole file up to 600 lines, or 100 lines around each line with the last
 segment as a whole word, cut at 600 lines and marked. Its `matchStoredInspectionFindings` treats a report under a longer
 or shorter name of one stored symbol as that stored row, with the stored fingerprint and symbol name.
+`inspections/inspectionFindingReports.ts` holds each kind's report schema, which `toFindingReportSchema` returns for the
+report tool and verification, and `toCitedSites`, which checks that each cited line is a nonempty line of the snapshot.
+A Security report also cites its source, hops and sink, the controls it read, and its reach.
+`inspections/verifySecurityInspectionFinding.ts` refuses an unknown reach, an unread control, an input weakness with no
+cited source, and a committed credential whose lines hold no value. Its `toLimitedSecuritySeverity`, which
+`limitedSeverity` calls for Security, keeps Configuration and Cryptography high at most, `regexDenialOfService` medium,
+and a test or example credential low, at admission and at recheck. Only a public reach sets `isOnHotPath`, and
+`affectedSites` counts the distinct source, hop and sink lines.
 
 `inspections/startInspection.ts` is the one start of an Inspection, for a manual start, the create, and the sweep.
 `startInspection` returns the Inspection under way if there is one, then asks `checkInspectionStart`'s refusals in
@@ -659,11 +675,17 @@ For Tech Stack, `inspections/pinnedPackageChangeRead.ts` reads metadata for the 
 `inspections/packageLockfiles.ts` indexes the pinned locks once per read. `inspections/packageDependencies.ts` resolves workspace declarations. `inspections/packageCallSites.ts` binds them to source calls. `inspections/packageCallSites.test.ts` covers imports, aliases and incomplete source reads. `inspections/npmRegistry.ts` reads npm version metadata. `inspections/packageReleaseEvidence.ts` matches it to public releases. `inspections/packageReleaseSupport.ts` checks compatibility and maintenance. `inspections/packageCoverage.ts` explains missing registry or release evidence.
 `inspections/packageChangeCandidates.ts` matches release evidence to workspace calls. `inspections/packageChangeFinder.ts` saves the verified list. `inspections/verifyPackageChanges.ts` keeps one Inspection Finding per fingerprint and saves each action’s verified fix separately in the encrypted inspection. `inspections/rankPackageFeatureAdoptions.ts` scores at most 20 adoptions on the existing inspection alias.
 Its worker cache retains only numeric scores and a digest. Refresh access, release evidence and Takeaway versions before reuse.
+`inspections/repositoryJournal.ts` publishes an inspection read's Takeaways and saves a reader's vote, each under the
+pool's lock. `inspections/repositoryJournalReads.ts` returns the Takeaways a read, a script and the Codebase checklist
+include, and `inspections/repositoryJournalScope.ts` resolves a Topic's pool and the source Topics a reader may read.
+Security writes only security Takeaways, and only a Security Topic reads them.
 Carl supplies Fix Prompts for coding agents and never writes to GitHub.
 `inspections/packageReplacementReviews.ts` matches reviewed manifest evidence to the selected calls and authorized Performance findings.
 
 `inspections/findInspectionFindings.ts` runs the inspection kind's finder from `INSPECTION_FINDERS`, then the
-architecture read, and both resume from the checkpoint. `inspections/inspectionFinder.ts` runs the shared finding pass for Performance and Code Quality. `inspections/inspectionSubjectProgress.ts` tracks unfinished subjects and carries verified findings and spend across sessions.
+architecture read, and both resume from the checkpoint. `inspections/inspectionFinder.ts` runs the shared finding pass
+for Performance, Code Quality and Security. `inspections/inspectionSubjectProgress.ts` tracks unfinished subjects and
+keeps verified findings and spend across sessions.
 `inspections/inspectionFindingTurn.ts` sends each turn through the proxy’s Messages route and counts its usage.
 Claude routes request prompt caching and support server-side compaction. At the budget limit the final turn
 disables tools. `inspections/inspectionCheckpoint.ts` stores the pass after each step, encrypted and keyed by the
@@ -673,8 +695,11 @@ checks against the snapshot and the tree. It and the rechecks send their one sch
 `inspections/schemaLockedInspectionCall.ts`, which returns the parsed output or null, the stop reason, and the dollars.
 `inspections/recheckInspectionFindings.ts` rechecks each stored finding that the pass did not report, after the pass
 and before the comparison. Tech Stack uses local evidence only. A gone file or symbol is absent without a call.
-A file outside the snapshot gets no result. For Performance and Quality, each call reads the symbol's lines under the limit the architecture read left, writing its result and its dollars
-to the checkpoint. `loadRecheckableInspectionFindings` reads the Topic's open, reopened, and fixed unverified findings.
+A file outside the snapshot gets no result. For Performance, Quality and Security, each call reads the symbol's lines
+under the limit the architecture read left, writing its result and its dollars to the checkpoint. A Security finding
+keeps its stored evidence like the other kinds, and a Security recheck of an incremental read also reads up to four
+changed files that import the finding's file or that it imports. Its recheck can clear the hot path flag but never set
+it. `loadRecheckableInspectionFindings` reads the Topic's open, reopened, and fixed unverified findings.
 `inspections/inspectionFindingChanges.ts` is the comparison's table as one pure function over the reports, the
 recheck results, and the stored rows, and `inspections/compareInspectionFindings.ts` applies it in one transaction
 under the Topic's row lock: the rows, the events, the four counts, the inspected line count, the report card, and
@@ -695,7 +720,10 @@ through `prompts/inspection-field-notes-background.md`. Customer copy calls the 
 on the `inspectionFindingTitles` role, a title and a shorter title for each, keyed by id. Code keeps the first that is one
 line of at most 8 words and 80 characters with no quotation mark and no file path or file name. A finding whose titles
 both fail stays untitled for the next Inspection, and the caller charges the returned dollars.
-`inspections/rankInspectionFindings.ts` ranks every open and reopened Quality issue by severity, affected modules, affected sites, reopened status and fingerprint. The episode covers the first 30. Fix all uses up to 500 issues the latest inspection read in the default Quality severity ranking.
+`inspections/rankInspectionFindings.ts` ranks every open and reopened Quality issue by severity, affected modules,
+affected sites, reopened status and fingerprint, and every Security issue by severity, hot path, reopened status,
+affected sites and fingerprint. The podcast episode covers the first 30. Fix all uses up to 500 issues the latest
+inspection read in the default Quality severity ranking.
 For Performance, Carl ranks open and reopened findings by severity in one schema-locked
 call on the kind's `inspection` alias, over up to 400 of them, through `prompts/inspection-finding-ranks.md`. Code keeps
 the ids it gave, once each and at most 30, and one transaction replaces the Topic's `severity_rank` values, 1 for the

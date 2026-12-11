@@ -5,6 +5,7 @@ import {
 	type InspectionModel,
 	isInspectionEnabled,
 } from "@carlnotes/contracts/enums"
+import { isInspectionModelAllowed, SECURITY_INSPECTION_MODEL } from "@carlnotes/contracts/inspectionProviders"
 import {
 	INSPECTION_SIZE_LIMIT_BYTES,
 	INSPECTION_TREE_LIMIT_BYTES,
@@ -13,24 +14,19 @@ import {
 	toDefaultInspectionEstimateCents,
 } from "@carlnotes/contracts/inspections"
 import type { InspectionPayer } from "@carlnotes/contracts/plans"
-import { type DbHandle, db } from "@carlnotes/db"
-import { loadInspectionPayer } from "@carlnotes/db/inspectionExecution"
-import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
-import {
-	createGitHubRepositoryReader,
-	parseGitHubRepositoryUrl,
-} from "@carlnotes/pipeline/inspections/githubRepositoryReader"
-import { createInstalledReader } from "@carlnotes/pipeline/inspections/installedRepositoryReader"
+import { db } from "@carlnotes/db"
+import { customerInspectionGrant, loadInspectionPayer } from "@carlnotes/db/inspectionExecution"
 import { measureRepository, toStoredModulePaths } from "@carlnotes/pipeline/inspections/measureRepository"
-import {
-	type RepositoryMetadata,
-	RepositoryReadError,
-	type RepositoryReader,
-} from "@carlnotes/pipeline/inspections/repositoryReader"
+import type { RepositoryMetadata, RepositoryReader } from "@carlnotes/pipeline/inspections/repositoryReader"
 import { checkInspectionStart, type InspectionStartRefused } from "@carlnotes/pipeline/inspections/startInspection"
 import { reportErrorName } from "@carlnotes/server/monitoring"
-import { and, eq } from "drizzle-orm"
-import { isAllowed, isOverRepositoryLimit, topicsRemaining } from "../authorization"
+import { isAllowed, topicsRemaining } from "../authorization"
+import {
+	inspectionReader,
+	isGitHubRepositoryUrl,
+	loadRepositoryRefusal,
+	readSelectedRepository,
+} from "./inspectionRepositoryChecks"
 
 // why a preview or a create is refused: a create refusal, or an admin's pause, which the api reports as paused
 export type InspectionCreateRefusalKind = InspectionCreateRefusal | "switchedOff"
@@ -42,6 +38,7 @@ export type InspectionCreateRefused = {
 	refusal: InspectionCreateRefusalKind
 	shortCents?: number
 	isUsingCustomerModel?: boolean
+	// the modules to pick from, the workspaces an upgrade cannot change, and the measured size
 	modules?: RepositoryModule[]
 	unsupportedWorkspaces?: string[]
 	inspectableBytes?: number
@@ -55,6 +52,7 @@ export type InspectionTopicRequest = {
 	userId: string
 	repositoryUrl: string
 	githubGrantId?: string
+	// the inspection kind, the model asked for, the picked module paths, and an optional reader
 	inspectionKind: InspectionKind
 	inspectionModel?: InspectionModel
 	modulePaths?: string[]
@@ -66,17 +64,17 @@ export type CheckedInspectionTopic = {
 	status: "checked"
 	inspectionModel: InspectionModel
 	inspectionPayer: InspectionPayer
+	// the repository at its default branch's commit and the grant that reads it
 	commitSha: string
 	githubGrantId?: string
 	repository: RepositoryMetadata
+	// what is picked, its measured size, the estimate, and an own key's model id
 	modules: RepositoryModule[]
 	modulePaths: string[] | null
 	inspectableBytes: number
 	estimateCents: number
+	customerModelId?: string
 }
-
-// a refusal, the repository's metadata, or a read that failed for another reason
-type RepositoryReadResult = InspectionCreateRefused | InspectionCreateUnavailable | RepositoryMetadata
 
 /**
  * Returns the first refusal of an inspection Topic's request, or the checked request: the plan, the url, the topic
@@ -91,10 +89,13 @@ export async function checkInspectionTopic(
 	if (!isInspectionEnabled(inspectionKind)) {
 		return { status: "refused", refusal: "switchedOff" }
 	}
-	const canCreate = await isAllowed(userId, "inspection:create")
-	if (!canCreate && action !== "dialog") {
-		return { status: "refused", refusal: "planWithoutInspections" }
+
+	// the plan and the model, which Security never substitutes
+	const checkInspectionPlanResult = await checkInspectionPlan(request, action)
+	if (checkInspectionPlanResult.status === "refused") {
+		return checkInspectionPlanResult
 	}
+	const { canCreate, inspectionPayer, inspectionModel, customerModelId } = checkInspectionPlanResult
 	if (!githubGrantId && !isGitHubRepositoryUrl(repositoryUrl)) {
 		return { status: "refused", refusal: "notGitHubRepositoryUrl" }
 	}
@@ -113,6 +114,8 @@ export async function checkInspectionTopic(
 	if ("status" in repository) {
 		return repository
 	}
+
+	// only a request that can create checks the repository limit and a duplicate
 	const limitRefusal = canCreate ? await loadRepositoryRefusal({ userId, repository, inspectionKind }) : null
 	if (limitRefusal) {
 		return limitRefusal
@@ -131,9 +134,7 @@ export async function checkInspectionTopic(
 		return measured
 	}
 
-	// Use one payer lookup for both the estimate and the budget check.
-	const inspectionPayer = await loadInspectionPayer(userId)
-	const inspectionModel = toPlatformInspectionModel(inspectionPayer, request.inspectionModel)
+	// the estimate, and the start check against the budget
 	const estimateCents = toDefaultInspectionEstimateCents(inspectionKind, measured.inspectableBytes, inspectionModel)
 	const startRefusal =
 		canCreate &&
@@ -148,7 +149,88 @@ export async function checkInspectionTopic(
 	if (startRefusal) {
 		return toCreateRefusal(startRefusal, inspectionPayer)
 	}
-	return { ...measured, status: "checked", githubGrantId, repository, estimateCents, inspectionModel, inspectionPayer }
+	return {
+		...measured,
+		status: "checked",
+		githubGrantId,
+		repository,
+		estimateCents,
+		inspectionModel,
+		inspectionPayer,
+		customerModelId,
+	}
+}
+
+/**
+ * Returns whether the user's plan allows a create, who pays, and the model, or the plan's or the model's refusal. The
+ * dialog estimates before a plan upgrade, except for Security, which needs a plan with paid inspections.
+ */
+async function checkInspectionPlan(
+	inspectionTopicRequest: InspectionTopicRequest,
+	inspectionTopicAction: "dialog" | "tool" | "create",
+): Promise<
+	| {
+			// an allowed plan, whether it can create, who pays, and the model
+			status: "allowed"
+			canCreate: boolean
+			inspectionPayer: InspectionPayer
+			inspectionModel: InspectionModel
+			customerModelId?: string
+	  }
+	| InspectionCreateRefused
+> {
+	// the plan, which the dialog may estimate without
+	const canCreate = await isAllowed(inspectionTopicRequest.userId, "inspection:create")
+	if (!canCreate && (inspectionTopicAction !== "dialog" || inspectionTopicRequest.inspectionKind === "security")) {
+		return { status: "refused", refusal: "planWithoutInspections" }
+	}
+
+	// the payer and the model
+	const inspectionPayer = await loadInspectionPayer(inspectionTopicRequest.userId)
+	const loadInspectionModelResult = await loadInspectionModel(
+		inspectionTopicRequest.userId,
+		inspectionPayer,
+		inspectionTopicRequest,
+	)
+	return loadInspectionModelResult.status === "refused"
+		? loadInspectionModelResult
+		: { ...loadInspectionModelResult, canCreate, inspectionPayer }
+}
+
+/**
+ * Returns the model an inspection runs on. Another kind takes the platform model the request names, or the default
+ * model on an own key. Security runs Claude Opus on the platform or the account's allowed Opus model on an own key,
+ * and refuses a request that names another platform model, or an own-key account with no allowed Opus model.
+ */
+async function loadInspectionModel(
+	userId: string,
+	inspectionPayer: InspectionPayer,
+	{ inspectionKind, inspectionModel: requestedInspectionModel }: InspectionTopicRequest,
+): Promise<
+	{ status: "allowed"; inspectionModel: InspectionModel; customerModelId?: string } | InspectionCreateRefused
+> {
+	// another kind's model, which a customer's connected model takes precedence over
+	if (inspectionKind !== "security") {
+		return { status: "allowed", inspectionModel: toPlatformInspectionModel(inspectionPayer, requestedInspectionModel) }
+	}
+
+	// the platform runs Claude Opus, and refuses a request for any other model
+	const securityModelRefusal: InspectionCreateRefused = { status: "refused", refusal: "securityModelUnavailable" }
+	if (inspectionPayer === "platform") {
+		return isInspectionModelAllowed("security", requestedInspectionModel ?? SECURITY_INSPECTION_MODEL)
+			? { status: "allowed", inspectionModel: SECURITY_INSPECTION_MODEL }
+			: securityModelRefusal
+	}
+
+	// a customer model key runs the account's allowed Opus model
+	const securityInspectionGrant = await customerInspectionGrant(userId, db, "security")
+	return securityInspectionGrant
+		? {
+				status: "allowed",
+				inspectionModel: SECURITY_INSPECTION_MODEL,
+				customerModelId: securityInspectionGrant.modelId,
+			}
+		: { ...securityModelRefusal, isUsingCustomerModel: true }
 }
 
 // A customer’s connected model takes precedence over any platform selection.
@@ -157,105 +239,6 @@ function toPlatformInspectionModel(
 	requestedInspectionModel = DEFAULT_INSPECTION_MODEL,
 ): InspectionModel {
 	return inspectionPayer === "customer" ? DEFAULT_INSPECTION_MODEL : requestedInspectionModel
-}
-
-// A failed installation lookup must never fall back to an unauthenticated read.
-async function inspectionReader({
-	githubGrantId,
-	userId,
-	reader,
-}: InspectionTopicRequest): Promise<RepositoryReader | null> {
-	if (!githubGrantId) {
-		return reader ?? createGitHubRepositoryReader()
-	}
-	return createInstalledReader(userId, githubGrantId).catch(() => null)
-}
-
-// whether a url names one repository on github.com, which asks no request
-function isGitHubRepositoryUrl(repositoryUrl: string): boolean {
-	try {
-		parseGitHubRepositoryUrl(repositoryUrl)
-		return true
-	} catch {
-		return false
-	}
-}
-
-/**
- * Reads a repository by its url, refusing one that is not found, which a private one reads as, one that is archived,
- * and one whose visibility is not public. A read that fails for another reason is reported and is unavailable.
- */
-async function readSelectedRepository(reader: RepositoryReader, repositoryUrl: string): Promise<RepositoryReadResult> {
-	// the read, where a failure about the repository is a refusal
-	let repository: RepositoryMetadata
-	try {
-		repository = reader.installedRepositoryId
-			? await reader.readRepositoryById(reader.installedRepositoryId)
-			: await reader.readRepository(repositoryUrl)
-	} catch (error) {
-		// a repository that is not found, or a url that names none
-		const isRepositoryFailure =
-			error instanceof RepositoryReadError &&
-			(error.failure === "notFound" || error.failure === "notGitHubRepositoryUrl")
-		if (isRepositoryFailure) {
-			return { status: "refused", refusal: error.failure }
-		}
-
-		// any other failure is reported
-		reportErrorName(error, "inspection", { step: "readRepository" })
-		return { status: "unavailable" }
-	}
-
-	// an archived repository and one that is not public
-	if (repository.isArchived) {
-		return { status: "refused", refusal: "archived" }
-	}
-	if (
-		reader.installedRepositoryId
-			? reader.installedRepositoryId !== repository.githubRepositoryId
-			: repository.visibility !== "public"
-	) {
-		return { status: "refused", refusal: "notPublic" }
-	}
-	return repository
-}
-
-// the user, the repository they ask for, its inspection kind, and the handle that reads under the create's lock
-type RepositoryRefusalOptions = {
-	userId: string
-	repository: Pick<RepositoryMetadata, "githubRepositoryId">
-	inspectionKind: InspectionKind
-	handle?: DbHandle
-}
-
-/**
- * Returns the refusal of a repository over the user's repository limit, or of one they already inspect under this
- * inspection kind, or null.
- */
-export async function loadRepositoryRefusal({
-	userId,
-	repository,
-	inspectionKind,
-	handle = db,
-}: RepositoryRefusalOptions): Promise<InspectionCreateRefused | null> {
-	// the repository limit, which an admin is never over
-	const { githubRepositoryId } = repository
-	if (await isOverRepositoryLimit(userId, githubRepositoryId, handle)) {
-		return { status: "refused", refusal: "overRepositoryLimit" }
-	}
-
-	// an inspection Topic the user already owns for this repository and inspection kind
-	const [duplicateRow] = await handle
-		.select({ topicId: inspectionRepositories.topicId })
-		.from(inspectionRepositories)
-		.where(
-			and(
-				eq(inspectionRepositories.ownerId, userId),
-				eq(inspectionRepositories.githubRepositoryId, githubRepositoryId),
-				eq(inspectionRepositories.inspectionKind, inspectionKind),
-			),
-		)
-	return duplicateRow ? { status: "refused", refusal: "duplicate" } : null
 }
 
 // the repository at its default branch, the reader, and the module paths the request picks

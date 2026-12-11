@@ -1,29 +1,77 @@
 import { z } from "zod"
-import { inspectionKinds } from "./enums"
+import { DEFAULT_INSPECTION_MODEL, type InspectionKind, type InspectionModel, inspectionKinds } from "./enums"
 export const inspectionProviders = ["anthropic", "openai", "bedrock", "vertex"] as const
 export type InspectionProvider = (typeof inspectionProviders)[number]
+
+// a Security inspection's only platform model, Claude Opus
+export const SECURITY_INSPECTION_MODEL: InspectionModel = "anthropicStandard"
+// the providers whose keys may run a Security inspection
+const securityInspectionProviders: readonly InspectionProvider[] = ["anthropic", "bedrock", "vertex"]
+// what an owner without Claude Opus on an allowed provider is told when they pick Security
+export const SECURITY_MODEL_UNAVAILABLE_LINE =
+	"Security inspections need Claude Opus on your Anthropic, Bedrock or Vertex account."
+
+/**
+ * Returns whether a model id names Claude Opus, whatever its provider prefix, region prefix or version suffix.
+ */
+export function isSecurityInspectionModelId(modelId: string): boolean {
+	return /(?:^|[./:])claude-opus-\d/i.test(modelId)
+}
+
+/**
+ * Returns the platform model a kind runs if none was chosen: Claude Opus for Security, the default model for the rest.
+ */
+export function toDefaultInspectionModel(inspectionKind?: InspectionKind): InspectionModel {
+	return inspectionKind === "security" ? SECURITY_INSPECTION_MODEL : DEFAULT_INSPECTION_MODEL
+}
+
+/**
+ * Returns whether a kind may call a platform model. Only Security limits it.
+ */
+export function isInspectionModelAllowed(inspectionKind: InspectionKind, inspectionModel: InspectionModel): boolean {
+	return inspectionKind !== "security" || inspectionModel === SECURITY_INSPECTION_MODEL
+}
+
+/**
+ * Returns whether a kind may call a customer's provider and model. Only Security limits it.
+ */
+export function isCustomerInspectionModelAllowed(
+	inspectionKind: InspectionKind,
+	inspectionProvider: InspectionProvider,
+	modelId: string,
+): boolean {
+	return (
+		inspectionKind !== "security" ||
+		(securityInspectionProviders.includes(inspectionProvider) && isSecurityInspectionModelId(modelId))
+	)
+}
 // These are the only provider failure details retained or sent to the owner.
 export type InspectionProviderPause = "access" | "credit" | "rate" | "entitlement" | "unconfirmed" | "limit"
 export function inspectionProviderPause(status?: number): InspectionProviderPause {
 	switch (status) {
+		// a rejected key or an unpaid account
 		case 401:
 			return "access"
 		case 402:
 			return "credit"
+		// a model the account may not reach
 		case 403:
 		case 404:
 			return "entitlement"
+		// a rate limit, or a failure that names no cause
 		case 429:
 			return "rate"
 		default:
 			return "unconfirmed"
 	}
 }
+// the parts of each provider's credential
 const secret = z
 	.string()
 	.min(12)
 	.max(4096)
 	.regex(/^[\x21-\x7E]+$/)
+// a Bedrock region and its keys
 const region = z.string().regex(/^[a-z]{2}(-[a-z]+){1,2}-[1-9]\d?$/)
 const accessKeys = z.strictObject({
 	accessKeyId: z.string().regex(/^[A-Z0-9]{16,32}$/),
@@ -51,6 +99,7 @@ export const providerCredential = z.discriminatedUnion("provider", [
 	vertex,
 ])
 export type ProviderCredential = z.infer<typeof providerCredential>
+// the roles a customer model runs, and a model in the account's inventory
 export const inspectionRoles = ["fullRead", "incrementalRead", "inspection", "findingTitles", "script"] as const
 export type InspectionRole = (typeof inspectionRoles)[number]
 export const inventoryModel = z.object({
@@ -58,16 +107,19 @@ export const inventoryModel = z.object({
 	efforts: z.array(z.enum(["high", "xhigh"])).nullable(),
 })
 export type InventoryModel = z.infer<typeof inventoryModel>
+// an evaluation's result for one provider's model
 export type ExecutionEvidence = {
 	provider: InspectionProvider
 	modelId: string
 	context: string
 	version: string
+	// whether it passed, and whether admins recommend it
 	passed: boolean
 	recommended: boolean
 	roles: InspectionRole[]
 	efforts: ("high" | "xhigh")[]
 }
+// the evaluation whose evidence a customer model needs
 export const evaluationVersion = "inspection-findings/subject-sessions-v1"
 export function supportsInspectionExecution(
 	model: InventoryModel,
@@ -75,24 +127,29 @@ export function supportsInspectionExecution(
 	provider: InspectionProvider,
 	context: string,
 ): boolean {
+	// the evidence must be a pass of this model in this context
 	if (
 		!evidence.passed ||
 		evidence.version !== evaluationVersion ||
+		// for this model, provider and context
 		evidence.modelId !== model.id ||
 		provider !== evidence.provider ||
 		evidence.context !== context
 	) {
 		return false
 	}
+	// every role must pass at high effort, at efforts the model offers
 	if (!evidence.efforts.includes("high") || !inspectionRoles.every((role) => evidence.roles.includes(role))) {
 		return false
 	}
 	return model.efforts === null || evidence.efforts.every((effort) => model.efforts?.includes(effort))
 }
 export function inspectionEffort(role: InspectionRole, efforts: ExecutionEvidence["efforts"]): "high" | "xhigh" {
+	// every role needs high effort
 	if (!efforts.includes("high")) {
 		throw new Error("High reasoning effort is unavailable")
 	}
+	// incremental reads and checks think harder where the model offers it
 	if (role === "incrementalRead" || role === "inspection") {
 		return efforts.includes("xhigh") ? "xhigh" : "high"
 	}

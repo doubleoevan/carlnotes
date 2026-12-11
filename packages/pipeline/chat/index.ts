@@ -1,13 +1,22 @@
 // the streamed chat reply: the context and prompt one chat turn reads, and the text, tool results, and cost its
 // stream yields
 import type { ChatReplyLine } from "@carlnotes/contracts/chatTurns"
-import type { PodcastEpisodeSpeaker } from "@carlnotes/contracts/enums"
+import type { InspectionKind, PodcastEpisodeSpeaker } from "@carlnotes/contracts/enums"
 import type { ChatToolCall } from "@carlnotes/contracts/payloads"
-import { chatModel } from "@carlnotes/models/models"
+import { type SecurityChatSpend, toSecurityChatSpend } from "@carlnotes/models/budget"
+import type { ModelTokenPrices } from "@carlnotes/models/litellmProxy"
+import { chatModel, readSecurityChatPrices } from "@carlnotes/models/models"
 import { PRIVATE_MODEL_OPTIONS } from "@carlnotes/models/privateModelOptions"
 import { type BuiltPrompt, promptTelemetry } from "@carlnotes/models/prompts/fetch"
 import { reportError, toLoggableError } from "@carlnotes/server/monitoring"
-import { type StreamTextTransform, stepCountIs, streamText, type TextStreamPart, type ToolSet } from "ai"
+import {
+	type LanguageModelUsage,
+	type StreamTextTransform,
+	stepCountIs,
+	streamText,
+	type TextStreamPart,
+	type ToolSet,
+} from "ai"
 import { type ChatTurnInput, toModelMessages } from "./chatMessages"
 import {
 	buildNewTopicChatPrompt,
@@ -34,13 +43,15 @@ export type ChatReplyPart =
 	| Extract<ChatReplyLine, { type: "speaker" }>
 	| { type: "tool-result"; toolCall: ChatToolCall }
 
-// what a reply wrote and cost, and on a podcast chat turn the host who answered it
+// what a reply wrote and cost, and on a podcast chat turn the host who answered it. a reply on a Security Topic also
+// has its tokens' cost at the Security chat alias's prices
 export type ChatReplyCompletion = {
 	text: string
 	totalTokens: number
 	searchCount: number
 	toolCalls: ChatToolCall[]
 	speaker?: PodcastEpisodeSpeaker
+	securityChatSpend?: SecurityChatSpend
 }
 
 // the streamed reply plus its completion, resolved once the stream is fully read
@@ -53,6 +64,7 @@ export async function streamChatReply(input: ChatTurnInput): Promise<ChatReplySt
 	// catch a failed read or a template drift here
 	let chatContext: ChatContext | TeamChatContext | NewTopicChatContext | null
 	let chatPrompt: BuiltPrompt
+	let securityChatPrices: ModelTokenPrices | null
 	try {
 		// return null when there is no topic or team to chat about
 		chatContext = await retrieveReplyContext(input)
@@ -60,6 +72,9 @@ export async function streamChatReply(input: ChatTurnInput): Promise<ChatReplySt
 			return null
 		}
 		chatPrompt = await buildReplyPrompt(input, chatContext)
+
+		// a Security Topic's reply is priced before its call, so a reply whose cost cannot be charged never starts
+		securityChatPrices = await readSecurityChatPrices(toChatContextInspectionKind(chatContext))
 	} catch (error) {
 		// report the failure, then rethrow
 		console.error(
@@ -69,15 +84,20 @@ export async function streamChatReply(input: ChatTurnInput): Promise<ChatReplySt
 		reportError(error, "chat", { topicId: input.topicId ?? input.teamId ?? "" })
 		throw error
 	}
-	// Use the same privacy settings for typed and spoken answers.
+	// Use the same privacy settings for typed and spoken answers. A Security Topic's reply runs on Claude Opus.
 	const { telemetryOptions, canSearchWeb } = toChatModelOptions(chatContext, chatPrompt)
+	const replyModel = chatModel({
+		litellmApiKey: input.litellmApiKey,
+		inspectionKind: toChatContextInspectionKind(chatContext),
+	})
 	// a question asked from the podcast player is one structured call with no tools, whose speaker streams first
 	if (input.podcastEpisodeChapter) {
 		return streamPodcastReply({
-			model: chatModel(input.litellmApiKey),
+			model: replyModel,
 			system: chatPrompt.prompt,
 			messages: toModelMessages(input.history, input.question, []),
 			telemetryOptions,
+			securityChatPrices,
 		})
 	}
 
@@ -85,7 +105,7 @@ export async function streamChatReply(input: ChatTurnInput): Promise<ChatReplySt
 	const searchTotal: SearchTotal = { count: 0 }
 	// one streamed completion
 	const replyStream = streamText({
-		model: chatModel(input.litellmApiKey),
+		model: replyModel,
 		system: chatPrompt.prompt,
 		messages: toModelMessages(input.history, input.question, input.chatAttachments ?? [], input.serverToolCalls),
 		tools: {
@@ -107,9 +127,16 @@ export async function streamChatReply(input: ChatTurnInput): Promise<ChatReplySt
 	const serverToolCalls = input.serverToolCalls ?? []
 
 	// stops an early failure here from crashing the process. it's still handled properly further down
-	const completion = toCompletion(replyStream, searchTotal, serverToolCalls)
+	const completion = toChatReplyCompletion({ replyStream, searchTotal, serverToolCalls, securityChatPrices })
 	completion.catch(() => {})
 	return { replyParts: toReplyParts(replyStream.stream, serverToolCalls), completion }
+}
+
+// the inspection kind of the Topic a reply reads, which picks its model. a team or new-topic chat reads no Topic
+function toChatContextInspectionKind(
+	chatContext: ChatContext | TeamChatContext | NewTopicChatContext,
+): InspectionKind | null {
+	return "inspectionKind" in chatContext ? (chatContext.inspectionKind ?? null) : null
 }
 
 // Keep repository evidence out of model traces and non-public inspection details out of web searches.
@@ -247,17 +274,27 @@ export function toStepsText(steps: { text: string }[]): string {
 		.join("\n\n")
 }
 
-// the assembled reply with its token and search counts, all of which resolve only once the chat stream is read.
-// the server's calls lead the tool calls, in the order they ran
-async function toCompletion(
+// the reply's stream, its web searches, the calls the server made before it, and a Security Topic's prices
+type ToChatReplyCompletionOptions = {
 	replyStream: {
 		steps: PromiseLike<{ text: string }[]>
-		usage: PromiseLike<{ totalTokens?: number }>
+		usage: PromiseLike<LanguageModelUsage>
 		toolResults: PromiseLike<{ toolName: string; input: unknown; output: unknown }[]>
-	},
-	searchTotal: SearchTotal,
-	serverToolCalls: ChatToolCall[],
-): Promise<ChatReplyCompletion> {
+	}
+	// the searches, the server's calls, and the prices
+	searchTotal: SearchTotal
+	serverToolCalls: ChatToolCall[]
+	securityChatPrices: ModelTokenPrices | null
+}
+
+// the assembled reply with its token and search counts, all of which resolve only once the chat stream is read.
+// the server's calls lead the tool calls, in the order they ran
+async function toChatReplyCompletion({
+	replyStream,
+	searchTotal,
+	serverToolCalls,
+	securityChatPrices,
+}: ToChatReplyCompletionOptions): Promise<ChatReplyCompletion> {
 	const usage = await replyStream.usage
 	// collect every tool the chat turn called, with its input and output
 	const toolCalls = [...serverToolCalls, ...(await replyStream.toolResults).map(toChatToolCall)]
@@ -266,5 +303,6 @@ async function toCompletion(
 		totalTokens: usage.totalTokens ?? 0,
 		searchCount: searchTotal.count,
 		toolCalls,
+		securityChatSpend: toSecurityChatSpend(usage, securityChatPrices),
 	}
 }

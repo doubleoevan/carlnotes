@@ -1,5 +1,6 @@
 // whether a user may take a chat turn on a topic, in a team chat, or in the new-topic chat, and how it is saved
 import { CHAT_PAUSED_ERROR, EMAIL_UNVERIFIED_ERROR } from "@carlnotes/contracts/chat"
+import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { TopicDraftTeam } from "@carlnotes/contracts/topicPayloads"
 import { db } from "@carlnotes/db"
 import { isUnverifiedAccountLimited, isUserPastDailySpendCutoff } from "@carlnotes/db/dailySpendCutoffs"
@@ -27,6 +28,8 @@ export type ChatTurnAuthorization =
 			// both are set only on the new-topic chat
 			topicsRemaining?: number
 			leaderTeams?: TopicDraftTeam[]
+			// the topic's inspection kind, set only on a topic chat, which picks the chat model and its prices
+			inspectionKind?: InspectionKind | null
 	  }
 	| { status: "signup" }
 	| { status: "forbidden" }
@@ -134,6 +137,7 @@ export async function authorizeChatTurn(userId: string | null, topicId: string):
 		isTopicOwner: topic.ownerId === userId,
 		isPersisted: isPersistAllowed,
 		canEditTopic,
+		inspectionKind: topic.inspectionKind,
 	}
 }
 

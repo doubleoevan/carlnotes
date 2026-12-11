@@ -1,56 +1,29 @@
+// the writes of an inspection Topic's repository journal: the facts an inspection read publishes, and a reader's vote
+// on a fact, each under the pool's lock
 import type { InspectionPackageChange } from "@carlnotes/contracts/inspectionPackageChanges"
-import {
-	type RepositoryTakeawayTag,
-	TOPIC_MEMORY_PAGE_SIZE,
-	type TopicMemoriesPage,
-	type TopicMemoryFeedback,
-	toTopicMemoryPageNumber,
-} from "@carlnotes/contracts/topicMemories"
+import type { RepositoryTakeawayTag, TopicMemoryFeedback } from "@carlnotes/contracts/topicMemories"
 import { type DbHandle, db } from "@carlnotes/db"
 import { isAllowed } from "@carlnotes/db/authorization"
-import {
-	repositoryTakeaways as facts,
-	inspectionFindings,
-	inspectionRepositories,
-	inspections,
-	repositoryTakeawayFeedback as votes,
-} from "@carlnotes/db/schema/inspections"
-import { topics } from "@carlnotes/db/schema/topics"
-import { gatedTopicColumns, loadTopicRole } from "@carlnotes/db/topicPermissions"
-import { and, desc, eq, inArray, sql } from "drizzle-orm"
+import { repositoryTakeaways as facts, repositoryTakeawayFeedback as votes } from "@carlnotes/db/schema/inspections"
+import { loadTopicRole } from "@carlnotes/db/topicPermissions"
+import { and, eq, inArray, sql } from "drizzle-orm"
 import type { InspectionRepositoryMap } from "./inspectionRepositoryMap"
-import type { PerformanceSite } from "./packageReplacementReviews"
-import { repositoryPool, takeawayIdentity, toRepositoryTakeaways } from "./repositoryTakeaways"
+import {
+	eligibleFacts,
+	type JournalScope,
+	loadJournalScope,
+	lockJournal,
+	readableSources,
+} from "./repositoryJournalScope"
+import { takeawayIdentity, toRepositoryTakeaways } from "./repositoryTakeaways"
 
-// Recompute all ownership boundaries from current rows, including after a transfer or a grant revocation.
-async function loadJournalScope(handle: DbHandle, topicId: string): Promise<Scope | null> {
-	const [row] = await handle
-		.select({
-			...gatedTopicColumns,
-			inspectionKind: topics.inspectionKind,
-			repositoryId: inspectionRepositories.githubRepositoryId,
-			repositoryVisibility: inspectionRepositories.repositoryVisibility,
-		})
-		.from(topics)
-		.innerJoin(
-			inspectionRepositories,
-			and(eq(topics.id, inspectionRepositories.topicId), eq(topics.ownerId, inspectionRepositories.ownerId)),
-		)
-		.where(eq(topics.id, topicId))
-	if (!row?.inspectionKind || (row.repositoryVisibility !== "public" && row.visibility === "public")) {
-		return null
-	}
-	return { ...row, inspectionKind: row.inspectionKind, pool: repositoryPool(row.ownerId, row.teamId, row.repositoryId) }
-}
-type Scope = Pick<typeof topics.$inferSelect, "id" | "ownerId" | "teamId" | "visibility"> & {
-	inspectionKind: NonNullable<typeof topics.$inferSelect.inspectionKind>
-	repositoryId: number
-	repositoryVisibility: string
-	pool: string
-}
-async function lockJournal(handle: DbHandle, pool: string): Promise<void> {
-	await handle.execute(sql`select pg_advisory_xact_lock(hashtextextended(${pool}, 0))`)
-}
+// the tags each kind publishes. Performance and Quality also publish route facts, and Security publishes only its own.
+const publishedTags = {
+	performance: ["product", "performance"],
+	quality: ["product", "quality"],
+	upgrades: ["upgrades"],
+	security: ["security"],
+} as const satisfies Record<JournalScope["inspectionKind"], readonly RepositoryTakeawayTag[]>
 
 // Only completed inspections may publish facts. Retain a tombstone when a correction rejects the claim.
 export async function publishRepositoryTakeaways(
@@ -65,40 +38,32 @@ export async function publishRepositoryTakeaways(
 		return
 	}
 	await lockJournal(handle, scope.pool)
-	// Both source inspections publish route facts. A Tech Stack read only replaces package evidence.
-	const tags =
-		scope.inspectionKind === "upgrades"
-			? ([scope.inspectionKind] as const)
-			: (["product", scope.inspectionKind] as const)
+	// read the facts of the tags that this kind publishes
+	const publishedKindTags = publishedTags[scope.inspectionKind]
 	const current = await handle
 		.select()
 		.from(facts)
-		.where(and(eq(facts.pool, scope.pool), inArray(facts.tag, [...tags])))
+		.where(and(eq(facts.pool, scope.pool), inArray(facts.tag, [...publishedKindTags])))
+	// derive this read's claims. A Tech Stack read only replaces package evidence.
 	const claims = scope.inspectionKind === "upgrades" ? [] : toRepositoryTakeaways(map.files, scope.inspectionKind)
 	appendPackageChangeFacts(claims, map, inspectionPackageChanges)
 	const pendingTakeawaysByIdentity = new Map(claims.slice(0, 100).map((fact) => [takeawayIdentity(fact), fact]))
-	const stale: string[] = []
-	for (const prior of current) {
-		if (prior.status === "outdated") {
-			continue
-		}
-		if (prior.status === "rejected" || prior.sourceTopicId !== topicId) {
-			pendingTakeawaysByIdentity.delete(prior.identity)
-			continue
-		}
-		const match = pendingTakeawaysByIdentity.get(prior.identity)
-		if (match && match.digest === prior.evidence.digest && prior.sourceVisibility === scope.visibility) {
-			pendingTakeawaysByIdentity.delete(prior.identity)
-		} else {
-			stale.push(prior.id)
-		}
-	}
-	if (stale.length) {
+	// compare each earlier fact with the claims, reading as the owner
+	const readableSourceIds = new Set(await readableSources(handle, scope, scope.ownerId))
+	const staleJournalFactIds = toStaleFactIds({
+		priorFacts: current,
+		pendingTakeawaysByIdentity,
+		scope,
+		readableSourceIds,
+	})
+	// outdate the changed facts
+	if (staleJournalFactIds.length) {
 		await handle
 			.update(facts)
 			.set({ status: "outdated", outdatedAt: new Date(), outdatedSha: commitSha, version: sql`${facts.version}+1` })
-			.where(inArray(facts.id, stale))
+			.where(inArray(facts.id, staleJournalFactIds))
 	}
+	// write the new claims
 	if (pendingTakeawaysByIdentity.size) {
 		await handle.insert(facts).values(
 			[...pendingTakeawaysByIdentity].map(([identity, { tag, ...evidence }]) => ({
@@ -114,254 +79,57 @@ export async function publishRepositoryTakeaways(
 	}
 }
 
-// Recheck every source before decrypting. A restricted source never contributes to a wider destination.
-async function readableSources(handle: DbHandle, destination: Scope, userId: string | null): Promise<string[]> {
-	const rows = await handle
-		.select({ id: inspectionRepositories.topicId })
-		.from(inspectionRepositories)
-		.where(
-			and(
-				eq(inspectionRepositories.githubRepositoryId, destination.repositoryId),
-				eq(inspectionRepositories.ownerId, destination.ownerId),
-			),
-		)
-	const sources: string[] = []
-	for (const row of rows) {
-		const source = await loadJournalScope(handle, row.id)
-		if (!source || source.pool !== destination.pool || source.visibility !== destination.visibility) {
+// Drop each pending claim that an earlier fact already holds, and return the ids of this Topic's changed facts.
+function toStaleFactIds({
+	priorFacts,
+	pendingTakeawaysByIdentity,
+	scope: journalScope,
+	readableSourceIds,
+}: {
+	priorFacts: (typeof facts.$inferSelect)[]
+	pendingTakeawaysByIdentity: Map<string, { digest: string }>
+	scope: JournalScope
+	readableSourceIds: Set<string>
+}): string[] {
+	// compare each earlier fact that is not outdated
+	const staleJournalFactIds: string[] = []
+	for (const priorJournalFact of priorFacts) {
+		if (priorJournalFact.status === "outdated") {
 			continue
 		}
-		if (await isAllowed(userId, "topic:view", source)) {
-			sources.push(source.id)
-		}
-	}
-	return sources
-}
+		// another Topic's fact keeps a duplicate claim out only if this Topic may read it
+		if (priorJournalFact.sourceTopicId !== journalScope.id) {
+			const isReadableFact =
+				readableSourceIds.has(priorJournalFact.sourceTopicId) &&
+				priorJournalFact.sourceVisibility === journalScope.visibility
 
-/** Match only open Performance evidence at this commit in the same authorized repository pool. */
-export async function performanceSites(
-	topicId: string,
-	ownerId: string,
-	commitSha: string,
-): Promise<PerformanceSite[]> {
-	// Resolve current ownership, team and visibility before selecting any encrypted location.
-	const scope = await loadJournalScope(db, topicId)
-	if (
-		!scope ||
-		scope.ownerId !== ownerId ||
-		scope.inspectionKind !== "upgrades" ||
-		!(await isAllowed(ownerId, "topic:view", scope))
-	) {
-		return []
-	}
-	const sources = await readableSources(db, scope, ownerId)
-	if (!sources.length) {
-		return []
-	}
-	// Match the latest successful Performance Inspection to this commit.
-	const [latestPerformanceInspection] = await db
-		.select({ id: inspections.id, commit: inspections.commitSha, topicId: inspections.topicId })
-		.from(inspections)
-		.where(
-			and(
-				inArray(inspections.topicId, sources),
-				eq(inspections.ownerId, ownerId),
-				eq(inspections.inspectionKind, "performance"),
-				eq(inspections.status, "succeeded"),
-			),
-		)
-		.orderBy(desc(inspections.startedAt))
-		.limit(1)
-	if (!latestPerformanceInspection?.topicId || latestPerformanceInspection.commit !== commitSha) {
-		return []
-	}
-	return db
-		.select({ filePath: inspectionFindings.filePath, line: inspectionFindings.focusLine })
-		.from(inspectionFindings)
-		.where(
-			and(
-				eq(inspectionFindings.topicId, latestPerformanceInspection.topicId),
-				eq(inspectionFindings.lastSeenInspectionId, latestPerformanceInspection.id),
-				eq(inspectionFindings.lastSeenCommitSha, commitSha),
-				eq(inspectionFindings.isNotInspected, false),
-				inArray(inspectionFindings.status, ["open", "reopened"]),
-			),
-		)
-}
-
-async function eligibleFacts(
-	handle: DbHandle,
-	scope: Scope,
-	userId: string | null,
-	statuses: ("active" | "rejected")[] = ["active"],
-): Promise<(typeof facts.$inferSelect)[]> {
-	const sources = await readableSources(handle, scope, userId)
-	if (!sources.length) {
-		return []
-	}
-	return handle
-		.select()
-		.from(facts)
-		.where(
-			and(
-				eq(facts.pool, scope.pool),
-				inArray(facts.status, statuses),
-				eq(facts.sourceVisibility, scope.visibility),
-				inArray(facts.sourceTopicId, sources),
-				// Security claims are never inputs to these reads or scripts.
-				inArray(facts.tag, ["performance", "product", "upgrades", "quality"]),
-			),
-		)
-		.orderBy(desc(facts.createdAt), desc(facts.id))
-}
-
-// Resolve audience and current evidence before ranking. Never reuse rendered Journal text across reads.
-export async function repositoryReadContext(
-	topicId: string,
-	ownerId: string,
-	map: InspectionRepositoryMap,
-	purpose: "read" | "script",
-): Promise<{ lines: string[]; rejectedPaths: Set<string>; rankScope?: string }> {
-	const empty = { lines: [], rejectedPaths: new Set<string>() }
-	const scope = await loadJournalScope(db, topicId)
-	if (!scope || scope.ownerId !== ownerId || !(await isAllowed(ownerId, "topic:view", scope))) {
-		return empty
-	}
-	const files = new Map(map.files.map((file) => [file.path, file.hash]))
-	const statuses = purpose === "read" ? (["active", "rejected"] as const) : (["active"] as const)
-	const available = (await eligibleFacts(db, scope, ownerId, [...statuses])).filter((f) => files.has(f.evidence.path))
-	if (!available.length) {
-		return { ...empty, rankScope: JSON.stringify([scope.pool, scope.visibility]) }
-	}
-	const feedback = await db
-		.select()
-		.from(votes)
-		.where(
-			inArray(
-				votes.takeawayId,
-				available.map((f) => f.id),
-			),
-		)
-		.orderBy(desc(votes.version))
-	const positive = new Set<string>()
-	const seen = new Set<string>()
-	const corrections: string[] = []
-	const rejected = new Set(available.filter((f) => f.status === "rejected").map((f) => f.id))
-	for (const vote of feedback) {
-		const actor = `${vote.takeawayId}:${vote.userId}`
-		if (seen.has(actor)) {
+			// drop the claim that a readable fact already holds
+			if (isReadableFact) {
+				pendingTakeawaysByIdentity.delete(priorJournalFact.identity)
+			}
 			continue
 		}
-		seen.add(actor)
-		if (vote.rating === "up") {
-			positive.add(vote.takeawayId)
+		// a rejected fact of this Topic keeps its claim out
+		if (priorJournalFact.status === "rejected") {
+			pendingTakeawaysByIdentity.delete(priorJournalFact.identity)
+			continue
 		}
-		if (vote.rating === "down" && vote.note && rejected.has(vote.takeawayId) && purpose === "read") {
-			corrections.push(JSON.stringify({ correction: vote.note.slice(0, 800) }))
+		// whether the pending claim matches the fact, unchanged and in this visibility
+		const matchingPendingTakeaway = pendingTakeawaysByIdentity.get(priorJournalFact.identity)
+		const isUnchangedFact =
+			!!matchingPendingTakeaway &&
+			matchingPendingTakeaway.digest === priorJournalFact.evidence.digest &&
+			priorJournalFact.sourceVisibility === journalScope.visibility
+
+		// keep an unchanged fact and outdate a changed one
+		if (isUnchangedFact) {
+			pendingTakeawaysByIdentity.delete(priorJournalFact.identity)
+		} else {
+			staleJournalFactIds.push(priorJournalFact.id)
 		}
 	}
-	const active = available.filter((f) => f.status === "active" && files.get(f.evidence.path) === f.evidence.digest)
-	active.sort((a, b) => Number(positive.has(b.id)) - Number(positive.has(a.id)))
-	const evidence = active
-		.slice(0, 30)
-		.map(({ tag, evidence: { text, path, line } }) => JSON.stringify({ tag, text, path, line }))
-	return {
-		// Even a correction outside the prompt window invalidates prior scores.
-		rankScope: JSON.stringify([
-			scope.pool,
-			scope.visibility,
-			available.map(({ id, version, sourceTopicId }) => [id, version, sourceTopicId]),
-		]),
-		lines: [...corrections.slice(0, 10), ...evidence],
-		rejectedPaths: new Set(available.filter((f) => rejected.has(f.id)).map((f) => f.evidence.path)),
-	}
-}
-
-export async function repositoryBackground(
-	topicId: string,
-	ownerId: string,
-	map: InspectionRepositoryMap,
-	purpose: "read" | "script",
-): Promise<string[]> {
-	return (await repositoryReadContext(topicId, ownerId, map, purpose)).lines
-}
-
-export async function scriptJournalBackground(
-	inspectionId: string,
-	topicId: string,
-	ownerId: string,
-): Promise<string[]> {
-	const [row] = await db
-		.select({ evidence: inspections.readEvidence, inspectionPackageChanges: inspections.inspectionPackageChanges })
-		.from(inspections)
-		.where(and(eq(inspections.id, inspectionId), eq(inspections.ownerId, ownerId), eq(inspections.topicId, topicId)))
-	const map = (row?.evidence as { map?: InspectionRepositoryMap } | null)?.map
-	if (!row || !map) {
-		return []
-	}
-	// Read only material the current ownership pool still permits.
-	const context = await repositoryReadContext(topicId, ownerId, map, "script")
-	if (!row.inspectionPackageChanges || !context.rankScope) {
-		return context.lines
-	}
-	const scope = JSON.stringify({
-		packagesWithEvidence: new Set(row.inspectionPackageChanges.rows.map((entry) => entry.packageName)).size,
-		partialCoverage: row.inspectionPackageChanges.incomplete,
-	})
-	return [scope, ...context.lines]
-}
-
-const journalTagLabels = {
-	product: "Product",
-	performance: "Performance",
-	quality: "Quality",
-	upgrades: "Tech Stack",
-	security: "Security",
-} as const
-export async function readRepositoryJournal(
-	topicId: string,
-	userId: string | null,
-	page: number,
-	tag?: RepositoryTakeawayTag | RepositoryTakeawayTag[],
-): Promise<TopicMemoriesPage | null> {
-	const scope = await loadJournalScope(db, topicId)
-	if (!scope || !(await isAllowed(userId, "topic:view", scope))) {
-		return null
-	}
-	const available = await eligibleFacts(db, scope, userId)
-	const tags = typeof tag === "string" ? [tag] : tag
-	const visible = available.filter((fact) => !tags || tags.includes(fact.tag))
-	const feedback = visible.length
-		? await db
-				.select()
-				.from(votes)
-				.where(
-					inArray(
-						votes.takeawayId,
-						visible.map((f) => f.id),
-					),
-				)
-				.orderBy(votes.version)
-		: []
-	const latest = new Map(feedback.map((vote) => [`${vote.takeawayId}:${vote.userId}`, vote]))
-	const preferred = new Set([...latest.values()].filter((v) => v.rating === "up").map((v) => v.takeawayId))
-	visible.sort((a, b) => Number(preferred.has(b.id)) - Number(preferred.has(a.id)))
-	const pageCount = Math.ceil(visible.length / TOPIC_MEMORY_PAGE_SIZE)
-	const start = (toTopicMemoryPageNumber(page, pageCount) - 1) * TOPIC_MEMORY_PAGE_SIZE
-	const canRate = !!userId && !!(await loadTopicRole({ userId, topic: scope, handle: db }))
-	const items = visible.slice(start, start + TOPIC_MEMORY_PAGE_SIZE).map((fact) => {
-		const own = latest.get(`${fact.id}:${userId}`)
-		return {
-			id: fact.id,
-			kind: "fact" as const,
-			text: `${journalTagLabels[fact.tag]} · ${fact.evidence.text} (${fact.evidence.path}:${fact.evidence.line} at ${fact.learnedSha.slice(0, 7)})`,
-			firstScanAt: fact.createdAt.toISOString(),
-			episodeNumber: null,
-			rating: own?.rating ?? null,
-			note: own?.note ?? null,
-		}
-	})
-	return { items, pageCount, canRate }
+	// return the changed facts of this Topic
+	return staleJournalFactIds
 }
 
 export async function rateRepositoryTakeaway(
@@ -371,12 +139,15 @@ export async function rateRepositoryTakeaway(
 	feedback: TopicMemoryFeedback,
 ): Promise<boolean> {
 	return db.transaction(async (tx) => {
+		// lock the pool of the Topic's scope
 		const scope = await loadJournalScope(tx, topicId)
 		if (!scope) {
 			return false
 		}
 		await lockJournal(tx, scope.pool)
+		// recheck the scope under the lock
 		const current = await loadJournalScope(tx, topicId)
+		// refuse a changed pool, or a rater without a role on the Topic or a view of it
 		if (
 			!current ||
 			current.pool !== scope.pool ||
@@ -385,12 +156,15 @@ export async function rateRepositoryTakeaway(
 		) {
 			return false
 		}
+		// rate only a fact that the rater may read
 		const fact = (await eligibleFacts(tx, current, userId)).find((row) => row.id === takeawayId)
 		if (!fact) {
 			return false
 		}
+		// save the vote
 		const version = fact.version + 1
 		await tx.insert(votes).values({ takeawayId, userId, version, rating: feedback.rating, note: feedback.note || null })
+		// set the fact's status from the vote
 		await tx
 			.update(facts)
 			.set({ version, status: feedback.rating === "down" ? "rejected" : "active" })
@@ -407,10 +181,12 @@ function appendPackageChangeFacts(
 	const hashes = new Map(map.files.map((file) => [file.path, file.hash]))
 	for (const row of inspectionPackageChanges ?? []) {
 		for (const site of row.packageCallSites) {
+			// skip a call site in a file outside the map or with a path a claim cannot cite
 			const digest = hashes.get(site.filePath)
 			if (!digest || !/^[-\w./@+]+$/.test(site.filePath)) {
 				continue
 			}
+			// cite the call as a Tech Stack fact
 			const text = `${site.filePath} calls ${site.api} from ${row.packageName}.`
 			if (text.length <= 400) {
 				claims.push({ tag: "upgrades", text, path: site.filePath, line: site.line, symbol: site.symbolName, digest })

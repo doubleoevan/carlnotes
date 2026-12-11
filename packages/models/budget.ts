@@ -308,6 +308,52 @@ export function aliasModelCost(usage: LanguageModelUsage, prices: ModelTokenPric
 	)
 }
 
+// the tokens of the chat calls that the Security chat alias served, and what they cost at its prices
+export type SecurityChatSpend = { totalTokens: number; costDollars: number }
+
+/**
+ * Returns what a chat call spent at the Security chat alias's prices, or undefined for a call with no Security chat
+ * prices, whose tokens cost the chat rate.
+ */
+export function toSecurityChatSpend(
+	usage: LanguageModelUsage,
+	securityChatPrices: ModelTokenPrices | null,
+): SecurityChatSpend | undefined {
+	if (!securityChatPrices) {
+		return undefined
+	}
+	return { totalTokens: usage.totalTokens ?? 0, costDollars: aliasModelCost(usage, securityChatPrices) }
+}
+
+// one chat call's largest input and output in tokens, and the Security chat alias's prices on a Security Topic
+export type MaxChatCallDollarsOptions = {
+	inputTokens: number
+	outputTokens: number
+	securityChatPrices?: ModelTokenPrices | null
+}
+
+/**
+ * Returns the largest cost of one chat call: its tokens at the chat rate, or at the Security chat alias's prices with
+ * each input token at the higher of the uncached and the cache write price.
+ */
+export function maxChatCallDollars({
+	inputTokens,
+	outputTokens,
+	securityChatPrices,
+}: MaxChatCallDollarsOptions): number {
+	// a call with no Security chat prices costs the chat rate
+	if (!securityChatPrices) {
+		return tokenCost(inputTokens + outputTokens, CHAT_COST_PER_MILLION_TOKENS)
+	}
+
+	// the input at its higher price and the output at its own
+	const inputCostPerToken = Math.max(
+		securityChatPrices.inputCostPerToken,
+		securityChatPrices.cacheCreationInputTokenCost,
+	)
+	return inputTokens * inputCostPerToken + outputTokens * securityChatPrices.outputCostPerToken
+}
+
 /**
  * Whether paid tasks may still run because the Scan is under its spend limit and the user has not stopped it.
  */

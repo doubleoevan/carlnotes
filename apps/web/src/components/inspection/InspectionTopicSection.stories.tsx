@@ -128,6 +128,26 @@ export const QualitySort: Story = {
 	},
 }
 
+// the Security list filters by its own subjects with the same menu, and has its README badge
+export const SecurityFilter: Story = {
+	render: function SecurityFilterExample(args) {
+		const findingsState = useInspectionIssueFiltersStory("security")
+		return <InspectionTopicSectionExample {...args} inspectionKind="security" findingsState={findingsState} />
+	},
+	play: async ({ canvasElement }) => {
+		// the Security badge, then narrow the list to Access control and restore every subject
+		const canvas = within(canvasElement)
+		await expect(canvas.getByRole("button", { name: "Open Security badge options" })).toBeVisible()
+		await userEvent.click(canvas.getByRole("button", { name: "Filter: All" }))
+		const issueTypeGroup = within(await findVisibleByRole("group", { name: "Issue type" }))
+		await userEvent.click(issueTypeGroup.getByText("Injection"))
+		await expect(canvas.queryByText(/Order search builds its query/)).toBeNull()
+		await expect(canvas.getByText(/another account's invoice/)).toBeVisible()
+		await userEvent.click(issueTypeGroup.getByText("Injection"))
+		await userEvent.keyboard("{Escape}")
+	},
+}
+
 // an editor sees each finding's title with GitHub and its status, and the row opens its popup with the thumbs, the
 // fix, Mark fixed, the Dismiss dialog, and the Fix Prompt, and no promotion
 export const Editor: Story = {
@@ -210,7 +230,7 @@ function InspectionTopicSectionExample({
 	canUpdateInspectionFindings,
 	canEdit,
 }: {
-	inspectionKind?: "performance" | "quality" | "upgrades"
+	inspectionKind?: "performance" | "quality" | "upgrades" | "security"
 	inspectionRepository: InspectionRepositoryLineData
 	findingsState: InspectionFindingsState
 	canRate: boolean
