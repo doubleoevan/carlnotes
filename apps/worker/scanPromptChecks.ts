@@ -8,11 +8,12 @@ import { buildSuggestedReplyPrompt } from "@carlnotes/pipeline/chat/suggestedRep
 import { buildDashboardAiSummaryPrompt, toDashboardAiSummaryLines } from "@carlnotes/pipeline/dashboardAiSummary"
 import { buildSearchPrompt } from "@carlnotes/pipeline/ingest/search"
 import { buildTopicMemorySearchPrompt } from "@carlnotes/pipeline/ingest/selectTopicMemorySearchQuery"
-import { buildInspectionFindingsPrompt } from "@carlnotes/pipeline/inspections/inspectionFinder"
+import { buildInspectionFindingsPrompt } from "@carlnotes/pipeline/inspections/inspectionFindingPrompts"
 import {
 	buildInspectionChapterPrompt,
 	buildInspectionOutlinePrompt,
 } from "@carlnotes/pipeline/inspections/inspectionPodcastEpisodeScript"
+import { buildInspectionSubjectContinuationPrompt } from "@carlnotes/pipeline/inspections/inspectionSubjectContinuation"
 import { buildInspectionFindingRanksPrompt } from "@carlnotes/pipeline/inspections/rankInspectionFindings"
 import { buildArchitectureReadPrompt } from "@carlnotes/pipeline/inspections/readInspectionArchitecture"
 import { buildFindingRecheckPrompt } from "@carlnotes/pipeline/inspections/recheckInspectionFindings"
@@ -316,6 +317,13 @@ export async function writeSamplePrompts(): Promise<[string, boolean][]> {
 	})
 	const securityConductBlock = await loadSecurityConductBlock("security")
 
+	// the reminder a finding pass session gets when it ends with a sample file unread
+	const inspectionSubjectContinuationResult = await buildInspectionSubjectContinuationPrompt({
+		subjectName: "Database queries",
+		unreadPaths: ["apps/api/orders.ts"],
+		scopeFileCount: 2,
+	})
+
 	// the finding ranks prompt over the sample finding, titled
 	const inspectionFindingRanksResult = await buildInspectionFindingRanksPrompt({
 		inspectionKind: "performance",
@@ -353,6 +361,7 @@ export async function writeSamplePrompts(): Promise<[string, boolean][]> {
 		securityFindingRecheckResult,
 		securityInspectionFieldNotesResult,
 		securityInspectionFindingTitlesResult,
+		inspectionSubjectContinuationResult,
 	].some((result) => result.registryPrompt && !result.registryPrompt.isFallback)
 	console.log(`registry serving  : ${servedFromRegistry ? "prompts served from Langfuse" : "bundled markdown only"}`)
 
@@ -390,6 +399,7 @@ export async function writeSamplePrompts(): Promise<[string, boolean][]> {
 		["Security inspection finding recheck prompt", securityFindingRecheckResult.prompt],
 		["Security inspection field notes prompt", securityInspectionFieldNotesResult.prompt],
 		["Security inspection finding titles prompt", securityInspectionFindingTitlesResult.prompt],
+		["inspection subject continuation prompt", inspectionSubjectContinuationResult.prompt],
 	]
 	const builtPromptChecks = builtPrompts.flatMap(([label, prompt]): [string, boolean][] => [
 		[`${label} renders`, prompt.length > 0],

@@ -227,6 +227,10 @@ export const INSPECTION_SHORT_ATTEMPTS = 3
 export const INSPECTION_FINDING_TIMEOUT_MS = 8 * HOUR_MS
 export const INSPECTION_FINDING_ATTEMPTS = 3
 
+// the finding pass ends at its time limit as it does at its Budget, which leaves the last attempt's time for the
+// architecture read and for an attempt that failed
+export const INSPECTION_FINDING_PASS_TIME_LIMIT_MS = (INSPECTION_FINDING_ATTEMPTS - 1) * INSPECTION_FINDING_TIMEOUT_MS
+
 // the rechecks get 30 minutes an attempt and heartbeat, the comparison, the field notes, and the finding titles five
 // minutes, the finding ranks ten because the inspection model thinks at length before it ranks, and the email two
 export const INSPECTION_RECHECK_TIMEOUT_MS = 30 * MINUTE_MS

@@ -710,12 +710,20 @@ Carl supplies Fix Prompts for coding agents and never writes to GitHub.
 
 `inspections/findInspectionFindings.ts` runs the inspection kind's finder from `INSPECTION_FINDERS`, then the
 architecture read, and both resume from the checkpoint. `inspections/inspectionFinder.ts` runs the shared finding pass
-for Performance, Code Quality and Security. `inspections/inspectionSubjectProgress.ts` tracks unfinished subjects and
-keeps verified findings and spend across sessions.
+for Performance, Code Quality and Security. `inspections/inspectionFindingPrompts.ts` holds each kind's pass and writes
+its system prompt, its shared context, and each subject session's task. `inspections/inspectionSubjectProgress.ts` gives
+each subject session an equal share of the Budget left, ends the pass at its time limit of two finding attempts from
+`stageTimeouts.ts`, tracks unfinished subjects, and keeps verified findings and spend across sessions. A session's first
+message counts its reads and names the latest ones and the next unread files.
+`inspections/inspectionSubjectContinuation.ts` keeps a session reading until it has read every file in its scope or
+spent its share: a final message with files unread is answered with them, a refused, failed, or twice truncated turn and
+a final message with no text start the session again, and three continuations in a row without a new read in its scope
+end it as unfinished.
 `inspections/inspectionFindingTurn.ts` sends each turn through the proxy’s Messages route and counts its usage.
-Claude routes request prompt caching and support server-side compaction. At the budget limit the final turn
-disables tools. `inspections/inspectionCheckpoint.ts` stores the pass after each step, encrypted and keyed by the
-Topic, the commit, and the module paths, and each write charges the step's cost before it uploads.
+Claude routes request prompt caching and support server-side compaction. At a session's share of the Budget the final
+turn disables tools. `inspections/inspectionCheckpoint.ts` stores the pass after each step, encrypted and keyed by the
+Topic, the commit, and the module paths, and each write charges the step's cost before it uploads. A finding pass
+reuses only a checkpoint its own Inspection wrote.
 `inspections/readInspectionArchitecture.ts` is the architecture read, whose components, edges, and risk places code
 checks against the snapshot and the tree. It and the rechecks send their one schema-locked call with no tools through
 `inspections/schemaLockedInspectionCall.ts`, which returns the parsed output or null, the stop reason, and the dollars.

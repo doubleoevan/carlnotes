@@ -187,7 +187,9 @@ export async function buildArchitectureReadPrompt({
 		(finding) =>
 			`${finding.filePath} ${finding.symbolName} ${finding.findingType} ${finding.impact}: ${finding.mechanism}`,
 	)
-	const riskPlaceLines = toTreeRiskPlaces(riskPlaces, treePaths).map((place) => `${place.path}: ${place.description}`)
+	const riskPlaceLines = [
+		...new Set(toTreeRiskPlaces(riskPlaces, treePaths).map((place) => `${place.path}: ${place.description}`)),
+	]
 
 	// the template and the field notes block, empty for a Topic with none
 	const [{ template, name, registryPrompt }, fieldNotesBlock] = await Promise.all([

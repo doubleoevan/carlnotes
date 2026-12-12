@@ -42,6 +42,8 @@ Check for:
    that introduced it never shipped, so nothing can still reference it.
    - `packages/pipeline/inspections/performanceFinder.ts` (now `inspectionFinder.ts`), `findPerformanceFindings`
      and `buildPerformanceFindingsPrompt` (now `runInspectionFindingPass` and `buildInspectionFindingsPrompt`)
+   - `buildInspectionFindingsPrompt` from `packages/pipeline/inspections/inspectionFinder.ts` (now from
+     `inspectionFindingPrompts.ts`)
    - `apps/web/src/components/common/FeatureRankDialog.tsx`, `apps/web/src/components/admin/FeaturedCard.tsx`,
      `apps/api/topic/featuring.ts`, `apps/api/podcast/podcastEpisodeFeaturing.ts`, `packages/db/featureOrder.ts`, and
      `packages/db/podcastEpisodeFeaturing.ts` (now `HomeRankDialog.tsx`, `HomeOrderCard.tsx`, `homeOrder.ts`,

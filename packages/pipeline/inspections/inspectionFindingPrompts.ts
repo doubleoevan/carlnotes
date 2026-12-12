@@ -1,0 +1,215 @@
+// each inspection kind's finding pass and the prompts it sends: the system prompt, the shared context, and each subject
+// session's task with its record of reads
+import type { InspectionKind } from "@carlnotes/contracts/enums"
+import { FINDING_TYPE_SUBJECTS, INSPECTION_KINDS, type InspectionSubject } from "@carlnotes/contracts/inspections"
+import type { Anthropic } from "@carlnotes/models/models"
+import { type BuiltPrompt, fetchPromptTemplate, type PromptName } from "@carlnotes/models/prompts/fetch"
+import { loadPromptFragment, loadSecurityConductBlock } from "@carlnotes/models/prompts/fragment"
+import { fenceRepositoryText, writePrompt } from "@carlnotes/models/prompts/write"
+import type { InspectionFindingPassCheckpoint } from "./inspectionCheckpoint"
+import { writeInspectionFieldNotesBlock } from "./inspectionFieldNotes"
+import type { InspectionFindingPassPrompts } from "./inspectionFindingTurn"
+import { type InspectionRepositoryMap, inspectionDirectory } from "./inspectionRepositoryMap"
+import { readInspectionRulebook } from "./inspectionRulebook"
+import type { InspectionFindingCandidate } from "./inspectionStaticChecks"
+import {
+	toInspectionSessionSubjectNames,
+	toInspectionSessionSubjects,
+	toUnreadInspectionScopePaths,
+} from "./inspectionSubjectContinuation"
+import { readQualityInspectionFindingCandidates } from "./qualityReader"
+import { type InspectionContext, toInspectionContextText } from "./readInspectionContext"
+import { readSecurityInspectionFindingCandidates } from "./securityReader"
+
+// a kind's finding pass: its system prompt, its task line, its subject read, and the isolated reader of its candidates
+export type InspectionFindingPass = {
+	findingsPromptName: PromptName
+	taskPromptName: PromptName
+	subjectPromptName: PromptName
+	readInspectionFindingCandidates?: (snapshotFiles: Map<string, string>) => Promise<InspectionFindingCandidate[]>
+}
+
+// Performance's pass, which reads its candidates from the repository map in process
+const PERFORMANCE_FINDING_PASS: InspectionFindingPass = {
+	findingsPromptName: "inspection-performance-findings",
+	taskPromptName: "inspection-performance-task",
+	subjectPromptName: "read-inspection-subject",
+}
+
+// Quality's and Security's passes, which read their candidates in an isolated child process. each reader is called by
+// its imported name, so a test's stub of the module's export reaches it
+const FINDING_PASSES: Partial<Record<InspectionKind, InspectionFindingPass>> = {
+	quality: {
+		findingsPromptName: "inspection-quality-findings",
+		taskPromptName: "inspection-quality-task",
+		subjectPromptName: "read-quality-subject",
+		readInspectionFindingCandidates: (snapshotFiles) => readQualityInspectionFindingCandidates(snapshotFiles),
+	},
+	security: {
+		findingsPromptName: "inspection-security-findings",
+		taskPromptName: "inspection-security-task",
+		subjectPromptName: "read-security-subject",
+		readInspectionFindingCandidates: (snapshotFiles) => readSecurityInspectionFindingCandidates(snapshotFiles),
+	},
+}
+
+// what the shared prompts are written from: the kind, the snapshot, its context, the field notes, and the map
+type InspectionFindingPassPromptsOptions = {
+	inspectionKind: InspectionKind
+	snapshotFiles: Map<string, string>
+	context: InspectionContext
+	modulePaths: string[] | null
+	// the Topic's active field notes, the repository map if the pass reads by subject, and the pass's nonce
+	fieldNotes?: string[]
+	map?: InspectionRepositoryMap
+	pass: InspectionFindingPassCheckpoint
+}
+
+// what a subject session's task is written from: the pass so far, its subjects, its scope, and the possible issues of
+// each subject
+type WriteInspectionSubjectTaskOptions = {
+	pass: InspectionFindingPassCheckpoint
+	isCombinedSubjectRead: boolean
+	scopePaths: string[]
+	inspectionFindingCandidatesBySubject?: ReadonlyMap<InspectionSubject, readonly InspectionFindingCandidate[]>
+	// the subject prompt and the rule for when the session ends
+	subjectTemplate: string
+	sessionEndRule: string
+	inspectionSubjects: readonly InspectionSubject[]
+}
+
+// the most unread files and the most recent reads one subject task names
+const SUBJECT_TASK_UNREAD_PATH_COUNT = 100
+const SUBJECT_TASK_RECENT_READ_COUNT = 50
+
+/**
+ * Returns a kind's own finding pass, or Performance's.
+ */
+export function toFindingPass(inspectionKind: InspectionKind): InspectionFindingPass {
+	return FINDING_PASSES[inspectionKind] ?? PERFORMANCE_FINDING_PASS
+}
+
+/**
+ * Builds the system prompt, then the context and the field notes fenced under the pass's nonce with the cache
+ * breakpoint, the task line, and the compaction's instructions.
+ */
+export async function buildInspectionFindingPassPrompts({
+	inspectionKind,
+	snapshotFiles,
+	context,
+	modulePaths,
+	fieldNotes = [],
+	map,
+	pass,
+}: InspectionFindingPassPromptsOptions): Promise<InspectionFindingPassPrompts> {
+	// the fragments, the system prompt, and the field notes block, empty for a Topic with none
+	const [taskLine, compaction, { prompt: systemPrompt }, fieldNotesBlock] = await Promise.all([
+		loadPromptFragment(toFindingPass(inspectionKind).taskPromptName),
+		loadPromptFragment("inspection-finding-pass-compaction"),
+		buildInspectionFindingsPrompt(modulePaths, inspectionKind),
+		writeInspectionFieldNotesBlock(fieldNotes, pass.nonce),
+	])
+
+	// the context with the field notes as its own block, which the breakpoint closes with the system prompt before it
+	const contextBlocks = [
+		inspectionKind === "quality"
+			? fenceRepositoryText(JSON.stringify(readInspectionRulebook(snapshotFiles).slice(0, 20)), pass.nonce)
+			: "",
+		toInspectionContextText(context, pass.nonce),
+		fieldNotesBlock,
+		map ? fenceRepositoryText(inspectionDirectory(map), pass.nonce) : "",
+		taskLine,
+	]
+	const contextText = contextBlocks.filter(Boolean).join("\n\n")
+	const system: Anthropic.Beta.BetaTextBlockParam[] = [
+		{ type: "text", text: systemPrompt },
+		{ type: "text", text: contextText, cache_control: { type: "ephemeral" } },
+	]
+	return { system, taskLine, compaction }
+}
+
+/**
+ * Builds the finding pass's system prompt, with the module paths fenced below its instructions and the task last.
+ */
+export async function buildInspectionFindingsPrompt(
+	modulePaths: string[] | null,
+	inspectionKind: InspectionKind = "performance",
+): Promise<BuiltPrompt> {
+	// the kind's system prompt and the fragments it splices
+	const [{ template: promptTemplate, name: promptName, registryPrompt }, inspectionHotPathBlock, securityConductBlock] =
+		await Promise.all([
+			fetchPromptTemplate(toFindingPass(inspectionKind).findingsPromptName),
+			loadPromptFragment("inspection-hot-path"),
+			loadSecurityConductBlock(inspectionKind),
+		])
+
+	// write it with the module paths fenced as data and the kind's checks named
+	const prompt = writePrompt(
+		promptTemplate,
+		{ modulePaths: modulePaths?.join("\n") || "none" },
+		{
+			inspectionHotPathBlock,
+			securityConductBlock,
+			checks: INSPECTION_KINDS[inspectionKind].findingTypes
+				.map((findingType) => `${findingType} (${FINDING_TYPE_SUBJECTS[findingType]})`)
+				.join(", "),
+		},
+	)
+	return { prompt, name: promptName, registryPrompt }
+}
+
+/**
+ * Writes a subject session's first message: its subject, its unread possible issues, and its record of reads and
+ * reports.
+ */
+export function writeInspectionSubjectTask({
+	pass,
+	isCombinedSubjectRead,
+	scopePaths,
+	inspectionFindingCandidatesBySubject,
+	subjectTemplate,
+	sessionEndRule,
+	inspectionSubjects,
+}: WriteInspectionSubjectTaskOptions): string {
+	// the session's subjects, the files it has read, and the files in its scope it has not
+	const sessionSubjects = toInspectionSessionSubjects({ pass, inspectionSubjects, isCombinedSubjectRead })
+	const coveredPathSet = new Set(pass.coveredPaths)
+	const unreadPaths = toUnreadInspectionScopePaths({
+		pass,
+		sessionSubjects,
+		scopePaths,
+		inspectionFindingCandidatesBySubject,
+	})
+	return writePrompt(
+		subjectTemplate,
+		{
+			coverage: JSON.stringify({
+				inspectionFindingCandidates: sessionSubjects.flatMap(
+					(inspectionSubject) =>
+						inspectionFindingCandidatesBySubject
+							?.get(inspectionSubject)
+							?.filter((inspectionFindingCandidate) => !coveredPathSet.has(inspectionFindingCandidate.path))
+							.slice(0, 100) ?? [],
+				),
+				partition: pass.partition ?? 0,
+				previousLookups: pass.indexLookups ?? [],
+				scopeFileCount: scopePaths.length,
+				readFileCount: coveredPathSet.size,
+				recentReadFiles: (pass.coveredPaths ?? []).slice(-SUBJECT_TASK_RECENT_READ_COUNT),
+				unreadFileCount: unreadPaths.length,
+				unreadFiles: unreadPaths.slice(0, SUBJECT_TASK_UNREAD_PATH_COUNT),
+				reports: inspectionSubjects.includes("structure")
+					? pass.findings.map((inspectionFinding) => [
+							inspectionFinding.filePath,
+							inspectionFinding.symbolName,
+							inspectionFinding.findingType,
+							inspectionFinding.mechanism,
+						])
+					: pass.findings
+							.filter((inspectionFinding) => sessionSubjects.includes(inspectionFinding.subject))
+							.map((inspectionFinding) => [inspectionFinding.filePath, inspectionFinding.symbolName]),
+			}),
+		},
+		{ subject: toInspectionSessionSubjectNames(sessionSubjects), sessionEndRule },
+	)
+}

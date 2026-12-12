@@ -1,21 +1,156 @@
+// a finding pass's progress through its subjects: each session's share of the Budget, the move to the next subject, the
+// files each session reads, and the fresh partition a full context starts
+
 import type { InspectionSubject } from "@carlnotes/contracts/inspections"
 import { type Anthropic, INSPECTION_OUTPUT_TOKENS } from "@carlnotes/models/models"
+import { INSPECTION_FINDING_PASS_TIME_LIMIT_MS } from "../stageTimeouts"
 import type { InspectionFindingPassCheckpoint } from "./inspectionCheckpoint"
+import { toSnapshotPath } from "./snapshotReadTools"
 
-function finishSubjects(
+// what decides a session's subjects and its share: its pass, the kind's subjects, and whether one session reads them all
+export type InspectionSessionSubjectsOptions = {
+	pass: InspectionFindingPassCheckpoint
+	inspectionSubjects: readonly InspectionSubject[]
+	isCombinedSubjectRead: boolean
+}
+
+// a turn's pass and session, its message or null for a failed request, and the bytes its tool results added
+type AdvanceInspectionSubjectOptions = InspectionSessionSubjectsOptions & {
+	message: Anthropic.Beta.BetaMessage | null
+	resultBytes: number
+}
+
+// a pass whose last session ended, with its ending and its subject
+type FinishSubjectsOptions = InspectionSessionSubjectsOptions & {
+	ending: NonNullable<InspectionFindingPassCheckpoint["ending"]>
+	subjectIndex: number
+}
+
+/**
+ * Returns the pass with its session's start spend and its time limit. A checkpoint without them takes the spend at
+ * resume and a limit from now.
+ */
+export function toInspectionFindingPassWithLimits(
 	pass: InspectionFindingPassCheckpoint,
-	ending: NonNullable<InspectionFindingPassCheckpoint["ending"]>,
-	subjectIndex: number,
-	isCombinedSubjectRead: boolean,
-	inspectionSubjects: readonly InspectionSubject[],
 ): InspectionFindingPassCheckpoint {
-	// A combined session completes every subject together. An isolated session advances by one.
+	return {
+		...pass,
+		subjectStartSpentDollars: pass.subjectStartSpentDollars ?? pass.spentDollars,
+		passDeadlineAt: pass.passDeadlineAt ?? Date.now() + INSPECTION_FINDING_PASS_TIME_LIMIT_MS,
+	}
+}
+
+/**
+ * Returns the spend at which the session reaches its share: the Budget left at its start over the subjects left.
+ */
+export function toInspectionSessionShareDollars({
+	pass,
+	inspectionSubjects,
+	isCombinedSubjectRead,
+}: InspectionSessionSubjectsOptions): number {
+	// a combined or single session has the whole Budget, and a subject session an equal part of what is left
+	const subjectStartSpentDollars = pass.subjectStartSpentDollars ?? pass.spentDollars
+	const isWholePassSession = pass.subjectIndex === undefined || isCombinedSubjectRead
+	const subjectsLeftCount = isWholePassSession ? 1 : Math.max(1, inspectionSubjects.length - (pass.subjectIndex ?? 0))
+	return subjectStartSpentDollars + (pass.budgetDollars - subjectStartSpentDollars) / subjectsLeftCount
+}
+
+/**
+ * Returns whether the session has reached its share of the Budget or the pass has run past its time limit.
+ */
+export function isInspectionSessionAtLimit(options: InspectionSessionSubjectsOptions): boolean {
+	return (
+		isInspectionFindingPassPastDeadline(options.pass) ||
+		options.pass.spentDollars >= toInspectionSessionShareDollars(options)
+	)
+}
+
+/**
+ * Returns the pass after a turn: an ended session moves to the next subject or ends the pass, and one that goes on
+ * records the files it read.
+ */
+export function advanceInspectionSubject({
+	pass,
+	message,
+	resultBytes,
+	isCombinedSubjectRead,
+	inspectionSubjects,
+}: AdvanceInspectionSubjectOptions): InspectionFindingPassCheckpoint {
+	// a single session has no next subject
+	const { subjectIndex, ending } = pass
+	if (subjectIndex === undefined) {
+		return advanceSingleSession(pass, message)
+	}
+
+	// a session that goes on records its reads, and starts a fresh partition when its context is full
+	if (!ending) {
+		return message ? nextPartition(pass, message, resultBytes) : pass
+	}
+
+	// the last subject, a combined session, a spent Budget, or the time limit ends the pass
+	const isLastSubject = subjectIndex + 1 >= inspectionSubjects.length
+	const isPassAtLimit = pass.spentDollars >= pass.budgetDollars || isInspectionFindingPassPastDeadline(pass)
+	if (isCombinedSubjectRead || isLastSubject || isPassAtLimit) {
+		return finishSubjects({ pass, ending, subjectIndex, isCombinedSubjectRead, inspectionSubjects })
+	}
+
+	// record a subject that did not finish, keeping any gap across retries
+	const subject = inspectionSubjects[subjectIndex]
+	const isSubjectUnfinished = ending.status !== "finished"
+	const unfinishedSubjects =
+		isSubjectUnfinished && subject ? [...(pass.unfinishedSubjects ?? []), subject] : pass.unfinishedSubjects
+
+	// start the next subject with a clean history, its own share, and no continuation yet
+	return {
+		...pass,
+		unfinishedSubjects,
+		isRetryingTruncatedTurn: false,
+		subjectIndex: subjectIndex + 1,
+		partition: 0,
+		coveredPaths: [],
+		indexLookups: [],
+		completedRisks: [...(pass.completedRisks ?? []), ...ending.riskPlaces],
+		messages: [],
+		ending: null,
+		subjectStartSpentDollars: pass.spentDollars,
+		lastContinuationUnreadFileCount: undefined,
+		stalledContinuationCount: undefined,
+	}
+}
+
+// a single session records its reads until it ends, and then keeps the risk places of its continuations
+function advanceSingleSession(
+	pass: InspectionFindingPassCheckpoint,
+	message: Anthropic.Beta.BetaMessage | null,
+): InspectionFindingPassCheckpoint {
+	// a session that goes on records its reads
+	const { ending } = pass
+	if (!ending) {
+		return message ? trackEvidence(pass, message) : pass
+	}
+
+	// an ended session is partial if its static checks were incomplete
+	const riskPlaces = [...(pass.completedRisks ?? []), ...ending.riskPlaces]
+	const status = pass.isStaticAnalysisIncomplete && ending.status === "finished" ? "partial" : ending.status
+	return { ...pass, ending: { status, riskPlaces } }
+}
+
+// the pass's ending once its last session ends, with every subject it did not finish
+function finishSubjects({
+	pass,
+	ending,
+	subjectIndex,
+	isCombinedSubjectRead,
+	inspectionSubjects,
+}: FinishSubjectsOptions): InspectionFindingPassCheckpoint {
+	// a combined session completes every subject together, and an isolated session advances by one
 	const risks = [...(pass.completedRisks ?? []), ...ending.riskPlaces]
-	// A completed subject is not a complete inspection when the budget ran out between subjects.
 	const nextSubjectIndex = ending.status === "finished" ? subjectIndex + 1 : subjectIndex
-	const remainingSubjects =
-		isCombinedSubjectRead && ending.status === "finished" ? [] : inspectionSubjects.slice(nextSubjectIndex)
+	const isEverySubjectFinished = isCombinedSubjectRead && ending.status === "finished"
+	const remainingSubjects = isEverySubjectFinished ? [] : inspectionSubjects.slice(nextSubjectIndex)
 	const unfinishedSubjects = [...(pass.unfinishedSubjects ?? []), ...remainingSubjects]
+
+	// a finished last subject is not a complete inspection if a subject or the static checks were left unfinished
 	let status = ending.status
 	if (status === "finished" && (unfinishedSubjects.length || pass.isStaticAnalysisIncomplete)) {
 		status = remainingSubjects.length ? "stoppedAtBudget" : "partial"
@@ -23,89 +158,70 @@ function finishSubjects(
 	return { ...pass, unfinishedSubjects, ending: { ...ending, status, riskPlaces: risks } }
 }
 
-/** Start a fresh subject history while retaining verified findings and cumulative spend. */
-export function advanceInspectionSubject(
-	pass: InspectionFindingPassCheckpoint,
-	message: Anthropic.Beta.BetaMessage | null,
-	resultBytes: number,
-	isCombinedSubjectRead: boolean,
-	inspectionSubjects: readonly InspectionSubject[],
-): InspectionFindingPassCheckpoint {
-	const { subjectIndex, ending } = pass
-	// A single-session checkpoint has no next subject.
-	if (subjectIndex === undefined) {
-		return pass.isStaticAnalysisIncomplete && ending?.status === "finished"
-			? { ...pass, ending: { ...ending, status: "partial" } }
-			: pass
-	}
-	if (ending) {
-		if (
-			isCombinedSubjectRead ||
-			subjectIndex + 1 >= inspectionSubjects.length ||
-			pass.spentDollars >= pass.budgetDollars
-		) {
-			return finishSubjects(pass, ending, subjectIndex, isCombinedSubjectRead, inspectionSubjects)
-		}
-		// start the next independent subject with a clean history and retain any gap across retries
-		const subject = inspectionSubjects[subjectIndex]
-		const unfinishedSubjects =
-			ending.status !== "finished" && subject ? [...(pass.unfinishedSubjects ?? []), subject] : pass.unfinishedSubjects
-		return {
-			...pass,
-			unfinishedSubjects,
-			isRetryingTruncatedTurn: false,
-			subjectIndex: subjectIndex + 1,
-			partition: 0,
-			coveredPaths: [],
-			indexLookups: [],
-			completedRisks: [...(pass.completedRisks ?? []), ...ending.riskPlaces],
-			messages: [],
-			ending: null,
-		}
-	}
-
-	return message ? nextPartition(pass, message, resultBytes) : pass
+// whether the pass has run past the time it ends at
+function isInspectionFindingPassPastDeadline(pass: InspectionFindingPassCheckpoint): boolean {
+	return Date.now() >= (pass.passDeadlineAt ?? Number.POSITIVE_INFINITY)
 }
+
+// the pass with the files and the map lookups of the turn's tool calls that ran without an error added to its record
 function trackEvidence(
 	pass: InspectionFindingPassCheckpoint,
 	message: Anthropic.Beta.BetaMessage,
 ): InspectionFindingPassCheckpoint {
-	const covered = new Set(pass.coveredPaths)
-	const lookups = new Set(pass.indexLookups)
+	// each tool call that looked up the map or read a file and has a result that is no error
+	const successfulToolUseIds = toSuccessfulToolUseIds(pass)
+	const coveredPathSet = new Set(pass.coveredPaths)
+	const indexLookupSet = new Set(pass.indexLookups)
 	for (const block of message.content) {
-		if (block.type === "tool_use" && block.name === "readMap") {
-			const lookup = block.input as { prefix?: string; start?: number }
-			if (lookup.prefix) {
-				lookups.add(`${lookup.prefix}#${lookup.start ?? 0}`)
-			}
-		}
-		if (block.type !== "tool_use" || block.name !== "readFile") {
+		if (block.type !== "tool_use" || !successfulToolUseIds.has(block.id)) {
 			continue
 		}
-		const file = (block.input as { path?: unknown })?.path
-		if (typeof file === "string") {
-			covered.add(file)
+
+		// a map lookup is recorded by its prefix and start
+		const toolInput = block.input as { prefix?: string; start?: number; path?: unknown }
+		if (block.name === "readMap" && toolInput.prefix) {
+			indexLookupSet.add(`${toolInput.prefix}#${toolInput.start ?? 0}`)
+		}
+
+		// a file read is recorded by its path as the snapshot keys it
+		if (block.name === "readFile" && typeof toolInput.path === "string") {
+			coveredPathSet.add(toSnapshotPath(toolInput.path))
 		}
 	}
-	// Bound the lookup history sent to the next partition.
-	return { ...pass, coveredPaths: [...covered], indexLookups: [...lookups].slice(-60) }
+
+	// limit the lookup history sent to the next partition
+	return { ...pass, coveredPaths: [...coveredPathSet], indexLookups: [...indexLookupSet].slice(-60) }
 }
 
+// the ids of the tool calls whose results the pass's last message holds without an error. a truncated turn's calls
+// never ran, so it has none
+function toSuccessfulToolUseIds(pass: InspectionFindingPassCheckpoint): Set<string> {
+	// the tool results the turn's calls were answered with
+	const lastMessage = pass.messages.at(-1)
+	if (lastMessage?.role !== "user" || typeof lastMessage.content === "string") {
+		return new Set()
+	}
+
+	// the ones that are no error
+	const successfulToolResults = lastMessage.content.filter((block) => block.type === "tool_result" && !block.is_error)
+	return new Set(successfulToolResults.map((block) => (block.type === "tool_result" ? block.tool_use_id : "")))
+}
+
+// the pass with the turn's reads recorded, in a fresh partition if the next turn would not fit the context
 function nextPartition(
 	pass: InspectionFindingPassCheckpoint,
 	message: Anthropic.Beta.BetaMessage,
 	resultBytes: number,
 ): InspectionFindingPassCheckpoint {
-	// Reported input already includes the cached prefix. Count each new tool byte as at most one token.
+	// reported input already includes the cached prefix. count each new tool byte as at most one token
 	const usage = message.usage
-	const used =
-		usage.input_tokens +
-		(usage.cache_creation_input_tokens ?? 0) +
-		(usage.cache_read_input_tokens ?? 0) +
-		usage.output_tokens
-	const next = trackEvidence(pass, message)
-	if (used + resultBytes + INSPECTION_OUTPUT_TOKENS + 4096 < 240000) {
-		return next
+	const cacheTokenCount = (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0)
+	const usedTokenCount = usage.input_tokens + cacheTokenCount + usage.output_tokens
+	const trackedPass = trackEvidence(pass, message)
+
+	// keep the context while the next turn fits, and start a fresh partition once it does not
+	if (usedTokenCount + resultBytes + INSPECTION_OUTPUT_TOKENS + 4096 < 240000) {
+		return trackedPass
 	}
-	return { ...next, partition: (pass.partition ?? 0) + 1, messages: [] }
+	return { ...trackedPass, partition: (pass.partition ?? 0) + 1, messages: [] }
 }

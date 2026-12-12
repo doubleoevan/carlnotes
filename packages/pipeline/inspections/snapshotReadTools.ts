@@ -135,7 +135,7 @@ export function toJsonSchema(schema: z.ZodType): Record<string, unknown> {
 /**
  * Returns a path as the snapshot's map keys it: no leading "./" or "/", and no trailing "/".
  */
-function toSnapshotPath(path: string): string {
+export function toSnapshotPath(path: string): string {
 	return path
 		.trim()
 		.replace(/^\.?\/+/, "")
@@ -219,6 +219,7 @@ function searchText(
 		// each line of the file that holds the text
 		for (const [i, line] of (snapshotFiles.get(filePath) ?? "").split("\n").entries()) {
 			if (line.includes(text)) {
+				// count every match, and keep the ones up to the limit
 				matchCount++
 				if (matchCount > limit) {
 					continue

@@ -34,6 +34,12 @@ export type InspectionFindingPassCheckpoint = {
 	coveredPaths?: string[]
 	indexLookups?: string[]
 	partition?: number
+	// the spend when the session started, which sets its share of the Budget, and the time the pass ends at
+	subjectStartSpentDollars?: number
+	passDeadlineAt?: number
+	// the unread files in the session's scope at its last continuation, and its continuations in a row without a new read
+	lastContinuationUnreadFileCount?: number
+	stalledContinuationCount?: number
 	step: number
 	isRetryingTruncatedTurn?: boolean
 	budgetDollars: number
@@ -68,11 +74,13 @@ export type InspectionRechecks = {
 // the whole object: the pass, the architecture read with its cost and the limit it shares with the rechecks once it is
 // made, and the rechecks once they start
 export type InspectionCheckpoint = {
+	// the Inspection that wrote it, its update summary, and its guidance spend
 	inspectionUpdate?: { commitCount: number | null; areas: string[] }
 	inspectionId?: string
 	guidanceDollars?: number
 	isGuidanceIncomplete?: boolean
 	pass: InspectionFindingPassCheckpoint
+	// the architecture read, then the rechecks
 	architecture: {
 		read: InspectionArchitecture
 		dollars: number
@@ -121,8 +129,8 @@ export function createStoredCheckpointStore({
 			// a checkpoint stored before checkpoints were encrypted reads as it is
 			const checkpointBytes = decryptPrivateBytes(await getAttachmentBytes(checkpointKey))
 			const saved = JSON.parse(new TextDecoder().decode(checkpointBytes)) as InspectionCheckpoint
-			// Only retries of this run may reuse paid turns. Old checkpoints remain readable for in-flight workflows.
-			return saved.inspectionId && saved.inspectionId !== charge.inspectionId ? null : saved
+			// only retries of this Inspection reuse its paid turns, so a checkpoint with no Inspection id reads as absent
+			return saved.inspectionId === charge.inspectionId ? saved : null
 		},
 		write: async (checkpoint, chargedDollars) => {
 			// the charge comes first, so a write that fails after it repeats a call that was paid for
@@ -132,8 +140,7 @@ export function createStoredCheckpointStore({
 			)
 			await uploadAttachment(checkpointKey, checkpointBytes, "application/octet-stream")
 
-			// the row records whether the pass stopped short of its final message and what it used, once it ended. a refusal
-			// ends the pass as the Budget does, so it is never read as a finished pass
+			// once the pass ends, the row records what it used and whether it ended short of a finished read
 			const { ending, usage } = checkpoint.pass
 			if (ending) {
 				const passFields = { isPassStoppedAtBudget: ending.status !== "finished", findingUsage: usage }
@@ -165,6 +172,7 @@ export function toFreshInspectionFindingPass(budgetDollars: number): InspectionF
 		findings: [],
 		usage,
 		ending: null,
+		subjectStartSpentDollars: 0,
 	}
 }
 

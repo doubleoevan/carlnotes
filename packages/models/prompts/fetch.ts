@@ -24,6 +24,7 @@ import checkAgreementTemplate from "./check-agreement.md" with { type: "text" }
 import checkInspectionAccessTemplate from "./check-inspection-access.md" with { type: "text" }
 import checkTopicMemoryClaimsTemplate from "./check-topic-memory-claims.md" with { type: "text" }
 import confirmTopicMemoryReplacementsTemplate from "./confirm-topic-memory-replacements.md" with { type: "text" }
+import continueInspectionSubjectTemplate from "./continue-inspection-subject.md" with { type: "text" }
 import currentDayContextTemplate from "./current-day-context.md" with { type: "text" }
 import inspectionArchitectureReadTemplate from "./inspection-architecture-read.md" with { type: "text" }
 import inspectionFieldNotesTemplate from "./inspection-field-notes.md" with { type: "text" }
@@ -44,6 +45,7 @@ import inspectionSecurityConductTemplate from "./inspection-security-conduct.md"
 import inspectionSecurityFindingsTemplate from "./inspection-security-findings.md" with { type: "text" }
 import inspectionSecurityRecheckTemplate from "./inspection-security-recheck.md" with { type: "text" }
 import inspectionSecurityTaskTemplate from "./inspection-security-task.md" with { type: "text" }
+import inspectionSessionEndTemplate from "./inspection-session-end.md" with { type: "text" }
 import judgeTopicMemoryDuplicatesTemplate from "./judge-topic-memory-duplicates.md" with { type: "text" }
 import moderateUserTextTemplate from "./moderate-user-text.md" with { type: "text" }
 import outlinePodcastEpisodeTemplate from "./outline-podcast-episode.md" with { type: "text" }
@@ -179,6 +181,8 @@ export const FALLBACK_PROMPT_TEMPLATES = {
 	"prepare-quality-guidance": prepareQualityGuidanceTemplate,
 	"inspection-security-task": inspectionSecurityTaskTemplate,
 	"read-security-subject": readSecuritySubjectTemplate,
+	"continue-inspection-subject": continueInspectionSubjectTemplate,
+	"inspection-session-end": inspectionSessionEndTemplate,
 	"inspection-security-findings": inspectionSecurityFindingsTemplate,
 	"prepare-security-guidance": prepareSecurityGuidanceTemplate,
 	"inspection-security-recheck": inspectionSecurityRecheckTemplate,

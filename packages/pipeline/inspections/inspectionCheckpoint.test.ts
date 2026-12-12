@@ -1,5 +1,5 @@
-// a stored checkpoint is encrypted in object storage and reads back as it was written, and a checkpoint stored before
-// checkpoints were encrypted still reads
+// a stored checkpoint is encrypted in object storage and reads back as it was written, a checkpoint stored before
+// checkpoints were encrypted still reads, and a checkpoint that names no Inspection reads as absent
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import * as store from "@carlnotes/db/store"
@@ -70,6 +70,20 @@ test("a checkpoint stored before checkpoints were encrypted reads as it is", asy
 	const checkpointStore = createStoredCheckpointStore(CHECKPOINT_OPTIONS)
 	await checkpointStore.write(CHECKPOINT, 0.1)
 	const [checkpointKey = ""] = storedObjects.keys()
-	storedObjects.set(checkpointKey, new TextEncoder().encode(JSON.stringify(CHECKPOINT)))
-	expect(await checkpointStore.read()).toEqual(CHECKPOINT)
+	const plainCheckpoint = { ...CHECKPOINT, inspectionId: "inspection-1" }
+	storedObjects.set(checkpointKey, new TextEncoder().encode(JSON.stringify(plainCheckpoint)))
+	expect(await checkpointStore.read()).toEqual(plainCheckpoint)
+})
+
+test("a checkpoint that names no Inspection reads as absent, so a new Inspection reads the repository", async () => {
+	// a checkpoint of the same commit whose pass ended, stored with no Inspection id
+	const checkpointStore = createStoredCheckpointStore(CHECKPOINT_OPTIONS)
+	await checkpointStore.write(CHECKPOINT, 0.1)
+	const [checkpointKey = ""] = storedObjects.keys()
+	const endedPass = { ...CHECKPOINT.pass, ending: { status: "finished" as const, riskPlaces: [] } }
+	const legacyCheckpoint = { ...CHECKPOINT, pass: endedPass }
+	storedObjects.set(checkpointKey, new TextEncoder().encode(JSON.stringify(legacyCheckpoint)))
+
+	// the read finds no checkpoint to resume
+	expect(await checkpointStore.read()).toBeNull()
 })
