@@ -297,6 +297,10 @@ and `components/TopicPostsSection` takes a topic's. `lib/profileSections.ts` hol
 four Featured sections, Featured Films right before Featured
 Podcasts and Featured Posts last with every post of the person, the rows of its rank dialogs for topics, films,
 podcasts, and posts, whose featured items have no limit, the send of their moves, and which of them the action menu offers.
+`lib/searchResultKindCards.ts` returns which card sections and topic cards a page shows for the search result kinds the
+web Filters menu keeps, an inspection Topic under inspections and any other topic under topics.
+`components/ProfileSections` and `TeamSections` take those kinds, every kind if a caller passes none, and a hidden
+section passes `isHidden` to `components/CardsSection`, which keeps it mounted so its page stays.
 `lib/rankDialog.ts` holds a rank dialog's rows, a Topic Post as a row, the moves, and the words for the home's featured items and
 a profile's, and `components/RankDialog` is the list that orders, adds, and removes featured items through each app's frame, rows,
 and picker. `components/ProfileSections` lays out a profile's news, its four card sections, and its topics and teams

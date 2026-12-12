@@ -23,7 +23,12 @@ import { InputClearButton } from "@/components/common/InputClearButton"
 import { Input } from "@/components/primitives/input"
 import { TopicFeedSort } from "@/components/topic/TopicFeedSort"
 import { openInNewTab } from "@/lib/externalLinks"
-import { saveSearchBarPath, useSearchBarClear } from "@/stores/searchBarStore"
+import {
+	saveSearchBarPath,
+	saveSearchBarResultKinds,
+	useSearchBarClear,
+	useSearchBarResultKinds,
+} from "@/stores/searchBarStore"
 import { PageActionMenu } from "./PageActionMenu"
 import { type FindingFilterState, SearchFilters } from "./SearchFilters"
 import { SearchRowOption, SeeAllResultsOption } from "./SearchResultOptions"
@@ -69,7 +74,7 @@ export function SearchBar() {
 	const [suggestionIndex, setSuggestionIndex] = useState(-1)
 
 	// the kinds of results: the search page's url kinds there, and the bar's own everywhere else
-	const [searchBarResultKinds, setSearchBarResultKinds] = useState<SearchResultKind[]>([...SEARCH_RESULT_KINDS])
+	const searchBarResultKinds = useSearchBarResultKinds()
 	const searchResultKinds = pageSearchRequest?.kinds ?? searchBarResultKinds
 	const handleToggleSearchResultKind = (searchResultKind: SearchResultKind): void => {
 		const nextSearchResultKinds = toToggledList({
@@ -80,7 +85,7 @@ export function SearchBar() {
 		if (pageSearchRequest) {
 			openSearchPage({ ...pageSearchRequest, kinds: nextSearchResultKinds, page: 1 })
 		} else {
-			setSearchBarResultKinds(nextSearchResultKinds)
+			saveSearchBarResultKinds(nextSearchResultKinds)
 		}
 	}
 

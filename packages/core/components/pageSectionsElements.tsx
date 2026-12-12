@@ -19,6 +19,7 @@ export type PageSectionsElements = {
 		rows: Row[]
 		serverPages?: ServerCardPages<Row>
 		renderCard: (row: Row) => ReactNode
+		isHidden?: boolean
 	}) => ReactNode
 	TopicCard: ComponentType<{ topic: TopicCardFields }>
 	// a podcast episode card, or a film card that opens its film in the page's dialog

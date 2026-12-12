@@ -16,9 +16,11 @@ import { TeamsMembershipTable } from "@/components/table/TeamsMembershipTable"
 import { TopicsTable } from "@/components/table/TopicsTable"
 import { NewTopicEmptyCard } from "@/components/topic/NewTopicEmptyCard"
 import { FLUSH_FIRST_SECTION_CLASS } from "@/lib/styleClasses"
+import { useSearchBarResultKinds } from "@/stores/searchBarStore"
 
 /**
- * The person's news, their card sections, and their topics and teams tables, each in an accordion section.
+ * The person's news, their card sections, and their topics and teams tables, each in an accordion section. The card
+ * sections show the kinds the search bar's Filters menu keeps.
  */
 export function ProfileSections({
 	profile,
@@ -34,11 +36,13 @@ export function ProfileSections({
 }) {
 	const navigate = useNavigate()
 	const { data: session } = authClient().useSession()
+	const searchResultKinds = useSearchBarResultKinds()
 	return (
 		<div className="mt-2">
 			<SharedProfileSections
 				profile={profile}
 				isOwnProfile={isOwnProfile}
+				searchResultKinds={searchResultKinds}
 				topicUpdatesList={
 					<TopicUpdatesList
 						profileUserId={profile.userId}

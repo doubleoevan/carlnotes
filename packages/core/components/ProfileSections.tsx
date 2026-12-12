@@ -1,9 +1,11 @@
 import type { OwnerTopic } from "@carlnotes/contracts/activity"
 import type { ProfileResponse } from "@carlnotes/contracts/profilePage"
 import type { ProfileAudience } from "@carlnotes/contracts/profiles"
+import { SEARCH_RESULT_KINDS, type SearchResultKind } from "@carlnotes/contracts/search"
 import type { ComponentType, ReactNode } from "react"
 import { toSectionCountLabel } from "../lib/labels"
 import { PROFILE_SECTIONS, toProfileTopicPostCardPages } from "../lib/profileSections"
+import { toShownCardSections, toShownTopicCards } from "../lib/searchResultKindCards"
 import type { PageSectionsElements } from "./pageSectionsElements"
 
 export type ProfileSectionsElements = PageSectionsElements & {
@@ -13,12 +15,13 @@ export type ProfileSectionsElements = PageSectionsElements & {
 
 /**
  * Lays out a profile's sections in order: the news, the topic, film, podcast episode, and Topic Post cards, each
- * hidden while it has none, then the topics table and the teams table.
+ * hidden while it has none or while its kind is left out, then the topics table and the teams table.
  */
 export function ProfileSections({
 	profile,
 	isOwnProfile,
 	audience,
+	searchResultKinds = SEARCH_RESULT_KINDS,
 	topicUpdatesList,
 	renderOwnerTopicsTable,
 	topicsTable,
@@ -38,6 +41,8 @@ export function ProfileSections({
 	isOwnProfile: boolean
 	// the audience the page shows to, which a later page of the Topic Posts is read for
 	audience?: ProfileAudience
+	// the kinds of cards to show, which the web's Filters menu picks. every kind if left out
+	searchResultKinds?: readonly SearchResultKind[]
 	topicUpdatesList: ReactNode
 	renderOwnerTopicsTable: (ownTopics: OwnerTopic[]) => ReactNode
 	// the topics a visitor may read, which show while the profile has any
@@ -46,6 +51,9 @@ export function ProfileSections({
 	teamsTable: ReactNode
 	elements: ProfileSectionsElements
 }) {
+	// which card sections the kept kinds show
+	const { isPodcastEpisodeCardsShown, isTopicPostCardsShown } = toShownCardSections(searchResultKinds)
+
 	// the person's own topics with their owner columns, or the topics anyone else reads
 	const ownTopics = isOwnProfile ? (profile.ownTopics ?? null) : null
 	const toTopicsSectionContent = (): ReactNode => {
@@ -63,10 +71,11 @@ export function ProfileSections({
 				    one */}
 				<PagedCardsSection
 					section={PROFILE_SECTIONS.profileTopics}
-					rows={profile.profileTopics}
+					rows={toShownTopicCards(profile.profileTopics, searchResultKinds)}
 					renderCard={(topic) => <TopicCard topic={topic} />}
 				/>
 				<PagedCardsSection
+					isHidden={!isPodcastEpisodeCardsShown}
 					section={PROFILE_SECTIONS.profileTopicPodcastEpisodeVideos}
 					rows={profile.profileTopicPodcastEpisodeVideos}
 					renderCard={(podcastEpisodeCard) => (
@@ -74,11 +83,13 @@ export function ProfileSections({
 					)}
 				/>
 				<PagedCardsSection
+					isHidden={!isPodcastEpisodeCardsShown}
 					section={PROFILE_SECTIONS.profilePodcastEpisodes}
 					rows={profile.profilePodcastEpisodes}
 					renderCard={(podcastEpisodeCard) => <PodcastEpisodeCard podcastEpisodeCard={podcastEpisodeCard} />}
 				/>
 				<PagedCardsSection
+					isHidden={!isTopicPostCardsShown}
 					section={PROFILE_SECTIONS.profileTopicPosts}
 					rows={profile.profileTopicPosts}
 					serverPages={toProfileTopicPostCardPages(profile, audience)}

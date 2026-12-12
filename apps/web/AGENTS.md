@@ -471,10 +471,11 @@ the browser bundle and renders pages through the server build, behind its own ro
   `chatRoomStore`, `noteBadgeStore`, and `topicInviteStore`, live in `@carlnotes/core/stores/`. The stores here:
   `chatPanelStore.ts` (which chat room or private chat the panel shows), `pageActionsStore.ts` (the search bar's page
   actions menu, with its lucide icons), `searchBarStore.ts` (the search page the bar's text opens, which the header's
-  logo links to from any other page, and the event the logo sends to empty the bar from the search page), and the
-  podcast and spoken answer stores, which drive audio elements and the media session. `spokenAnswerStore.ts`
-  registers the spoken answer audio element as core's spoken answer player: each spoken part plays as a blob url, a
-  tap's silence unlocks the element, and the media session names the host, with its play and pause controls stopping the
+  logo links to from any other page, the event the logo sends to empty the bar from the search page, and the kinds its
+  Filters menu keeps off the search page, which the home, profile, and team card sections filter by), and the podcast
+  and spoken answer stores, which drive audio elements and the media session. `spokenAnswerStore.ts` registers the
+  spoken answer audio element as core's spoken answer player: each spoken part plays as a blob url, a tap's silence
+  unlocks the element, and the media session names the host, with its play and pause controls stopping the
   spoken answer. The queue, its state, its end announcement, and the podcast player question are core's, which the web
   imports from `@carlnotes/core/stores/`. Core's `podcastEpisodeListenStore.ts` keeps whether the user is signed in
   and saves a signed-in user's progress in the loaded podcast episode, its playback start once per load, for the player
@@ -608,7 +609,8 @@ The pending route for `/` and the loading Home page share `components/layout/Hom
 Only the Topics directory uses `components/topic/TopicFeedSkeleton.tsx`.
 
 `pages/HomePage.tsx` is the home's two faces over `GET /api/home`, and `pages/TopicsPage.tsx` the directory at
-`/topics`. `components/topic/TopicTags.tsx` adapts core's `TopicTags` in the tags area of a Topics row's and a topic
+`/topics`. `lib/homeImagePriority.ts` picks the home cards that share the initial image priority, the first three of
+the first open section that shows a card for the Filters menu's kinds. `components/topic/TopicTags.tsx` adapts core's `TopicTags` in the tags area of a Topics row's and a topic
 page's header. `components/topic/TopicCard.tsx`, `components/podcast/PodcastEpisodeCard.tsx`, and
 `components/primitives/topic-image.tsx` adapt the shared cards and image, the last drawing the coffee mug in a box with
 no file and also exporting the contract's frame

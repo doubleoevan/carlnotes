@@ -22,6 +22,7 @@ import {
 	toYourTopicsCardPages,
 } from "@carlnotes/core/lib/homeFaces"
 import { HOME_RANK_OPTION_LABELS } from "@carlnotes/core/lib/rankDialog"
+import { toShownCardSections, toShownTopicCards } from "@carlnotes/core/lib/searchResultKindCards"
 import { useQuery } from "@tanstack/react-query"
 import { getRouteApi } from "@tanstack/react-router"
 import { NotebookPen } from "lucide-react"
@@ -39,32 +40,16 @@ import { NewTopicButton, useNewTopicDialog } from "@/components/topic/TopicEdito
 import { TopicPostCard } from "@/components/topicPost/TopicPostCard"
 import { useHomeSessionKey } from "@/hooks/useHomeSessionKey"
 import { useIsSignedInBeforeSession } from "@/hooks/useIsSignedInBeforeSession"
+import { firstShownCardSection, isLeadingCard } from "@/lib/homeImagePriority"
 import { HOME_ACCORDION_CLASS, PAGE_CLASS } from "@/lib/styleClasses"
 import { captureVisitEvent } from "@/lib/visitAnalytics"
 import { useTopicFeed } from "@/providers/TopicFeedProvider"
 import { openNewTopicChat } from "@/stores/chatPanelStore"
 import { useRegisterPageActions } from "@/stores/pageActionsStore"
+import { useSearchBarResultKinds } from "@/stores/searchBarStore"
 
 // the home route, whose loader holds a visitor's payload from the server
 const homeRoute = getRouteApi("/_layout/")
-
-// The first three cards of the first open, populated section share the browser's initial image priority.
-function firstVisibleCardSection(home: HomeResponse | undefined | null, open: string[], isSignedIn: boolean) {
-	if (!home) {
-		return undefined
-	}
-	for (const key of Object.keys(HOME_SECTIONS) as (keyof typeof HOME_SECTIONS)[]) {
-		const rows = key === "yourTopics" ? (isSignedIn ? home.yourTopics?.topics : []) : home[key]
-		if (rows?.length && open.includes(HOME_SECTIONS[key].value)) {
-			return HOME_SECTIONS[key].value
-		}
-	}
-	return undefined
-}
-
-function isLeadingCard(firstSection: string | undefined, section: string, index: number | null) {
-	return firstSection === section && index !== null && index < 3
-}
 
 // the three steps of how it works: one column until all three fit in one row, so no step sits alone
 const HOW_IT_WORKS_GRID_CLASS = "grid grid-cols-1 gap-4 md:grid-cols-3"
@@ -107,8 +92,14 @@ export function HomePage() {
 	// sections
 	const { openNewTopicDialog, newTopicDialog } = useNewTopicDialog()
 	const [openSections, setOpenSections] = useState(HOME_SECTION_VALUES)
-	const firstSection = firstVisibleCardSection(home, openSections, isSignedIn)
 	const newestCardPages = home ? toHomeNewestCardPages(home) : null
+
+	// the kinds the search bar's Filters menu keeps, which pick the card sections and the home topic cards that show,
+	// and the first section that shows a card
+	const searchResultKinds = useSearchBarResultKinds()
+	const { isTopicCardsShown, isPodcastEpisodeCardsShown, isTopicPostCardsShown } =
+		toShownCardSections(searchResultKinds)
+	const firstSection = firstShownCardSection({ home, openSections, isSignedIn, searchResultKinds })
 	return (
 		<main className={PAGE_CLASS}>
 			{/* both faces open with the headline, the page's h1, beside the New Topic button. a visitor reads how it works
@@ -139,7 +130,7 @@ export function HomePage() {
 				>
 					<PagedCardsSection
 						section={HOME_SECTIONS.homeTopics}
-						rows={home.homeTopics}
+						rows={toShownTopicCards(home.homeTopics, searchResultKinds)}
 						renderCard={(topic, index) => (
 							<TopicCard
 								topic={topic}
@@ -148,12 +139,14 @@ export function HomePage() {
 							/>
 						)}
 					/>
-					{/* the home's and the newest films, right before the home's podcasts, each hidden while it has none */}
+					{/* the home's and the newest films, right before the home's podcasts, each hidden while it has none or
+					    while the Filters menu leaves out podcasts */}
 					<HomePodcastEpisodesSection
 						firstSection={firstSection}
 						section={HOME_SECTIONS.homeTopicPodcastEpisodeVideos}
 						podcastEpisodes={home.homeTopicPodcastEpisodeVideos ?? []}
 						videoSurface="home-videos"
+						isHidden={!isPodcastEpisodeCardsShown}
 					/>
 					<HomePodcastEpisodesSection
 						firstSection={firstSection}
@@ -161,11 +154,13 @@ export function HomePage() {
 						podcastEpisodes={home.newestTopicPodcastEpisodeVideos ?? []}
 						serverPages={newestCardPages?.films}
 						videoSurface="newest-videos"
+						isHidden={!isPodcastEpisodeCardsShown}
 					/>
 					<HomePodcastEpisodesSection
 						firstSection={firstSection}
 						section={HOME_SECTIONS.homePodcastEpisodes}
 						podcastEpisodes={home.homePodcastEpisodes}
+						isHidden={!isPodcastEpisodeCardsShown}
 					/>
 					{/* the week's new podcasts, hidden while the week has none */}
 					<HomePodcastEpisodesSection
@@ -173,20 +168,31 @@ export function HomePage() {
 						section={HOME_SECTIONS.newestPodcastEpisodes}
 						podcastEpisodes={home.newestPodcastEpisodes}
 						serverPages={newestCardPages?.podcastEpisodes}
+						isHidden={!isPodcastEpisodeCardsShown}
 					/>
-					{/* the home's Topic Posts and then the week's new ones, each hidden while it has none */}
+					{/* the home's Topic Posts and then the week's new ones, each hidden while it has none or while the
+					    Filters menu leaves out posts */}
 					<HomeTopicPostsSection
 						firstSection={firstSection}
 						section={HOME_SECTIONS.homeTopicPosts}
 						topicPosts={home.homeTopicPosts}
+						isHidden={!isTopicPostCardsShown}
 					/>
 					<HomeTopicPostsSection
 						firstSection={firstSection}
 						section={HOME_SECTIONS.newestTopicPosts}
 						topicPosts={home.newestTopicPosts ?? []}
 						serverPages={newestCardPages?.topicPosts}
+						isHidden={!isTopicPostCardsShown}
 					/>
-					{isSignedIn && <YourTopicsSection firstSection={firstSection} yourTopics={home.yourTopics ?? null} />}
+					{/* the server pages a user's own topics, so the section shows whole while either topic kind is kept */}
+					{isSignedIn && (
+						<YourTopicsSection
+							firstSection={firstSection}
+							yourTopics={home.yourTopics ?? null}
+							isHidden={!isTopicCardsShown}
+						/>
+					)}
 				</Accordion>
 			) : (
 				<HomeSkeleton />
@@ -208,18 +214,21 @@ function HomePodcastEpisodesSection({
 	podcastEpisodes,
 	serverPages,
 	videoSurface,
+	isHidden,
 }: {
 	firstSection: string | undefined
 	section: CardSection<PodcastEpisodeCardFields>
 	podcastEpisodes: PodcastEpisodeCardFields[]
 	serverPages?: ServerCardPages<PodcastEpisodeCardFields>
 	videoSurface?: TopicVideoDialogSurface
+	isHidden: boolean
 }) {
 	return (
 		<PagedCardsSection
 			section={section}
 			rows={podcastEpisodes}
 			serverPages={serverPages}
+			isHidden={isHidden}
 			renderCard={(podcastEpisodeCard, index) => (
 				<PodcastEpisodeCard
 					priority={isLeadingCard(firstSection, section.value, index)}
@@ -245,17 +254,20 @@ function HomeTopicPostsSection({
 	firstSection,
 	topicPosts,
 	serverPages,
+	isHidden,
 }: {
 	firstSection: string | undefined
 	section: CardSection<TopicPostCardFields>
 	topicPosts: TopicPostCardFields[]
 	serverPages?: ServerCardPages<TopicPostCardFields>
+	isHidden: boolean
 }) {
 	return (
 		<PagedCardsSection
 			section={section}
 			rows={topicPosts}
 			serverPages={serverPages}
+			isHidden={isHidden}
 			renderCard={(topicPost, index) => (
 				<TopicPostCard
 					priority={isLeadingCard(firstSection, section.value, index)}
@@ -314,16 +326,18 @@ function NewsSection({
 }
 
 // a user's own topics as cards five to a page, or the New Topic button with no count for a user with none once the
-// read lands
+// read lands. hidden keeps the cards mounted, so their page stays
 function YourTopicsSection({
 	yourTopics,
 	firstSection,
+	isHidden,
 }: {
 	firstSection: string | undefined
 	yourTopics: YourTopicsPage | null
+	isHidden: boolean
 }) {
 	const { value, title } = HOME_SECTIONS.yourTopics
-	if (!yourTopics) {
+	if (!yourTopics || (isHidden && yourTopics.totalCount === 0)) {
 		return null
 	}
 	if (yourTopics.totalCount === 0) {
@@ -338,6 +352,7 @@ function YourTopicsSection({
 			section={HOME_SECTIONS.yourTopics}
 			rows={yourTopics.topics}
 			serverPages={toYourTopicsCardPages(yourTopics)}
+			isHidden={isHidden}
 			renderCard={(topic, index) => <TopicCard topic={topic} priority={isLeadingCard(firstSection, value, index)} />}
 		/>
 	)

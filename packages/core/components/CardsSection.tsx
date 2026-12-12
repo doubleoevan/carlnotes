@@ -41,6 +41,8 @@ type PagedCardsSectionProps<Row> = {
 	rows: Row[]
 	action?: ReactNode
 	renderCard: (row: Row, visibleIndex: number | null) => ReactNode
+	// hides the section and keeps it mounted, so its page and its read-ahead pages stay
+	isHidden?: boolean
 	elements: CardsSectionElements
 }
 
@@ -63,10 +65,11 @@ function CardsSection<Row>({
 	isPagedOnServer = false,
 	action,
 	renderCard,
+	isHidden = false,
 	elements,
 }: CardsSectionProps<Row>) {
 	const { Section, Grid, Cell, Pagination } = elements
-	if (rowCount === 0) {
+	if (rowCount === 0 || isHidden) {
 		return null
 	}
 
@@ -127,6 +130,7 @@ function ServerPagedCardsSection<Row>({
 	fetchPage,
 	action,
 	renderCard,
+	isHidden,
 	elements,
 }: Omit<PagedCardsSectionProps<Row>, "rows"> & ServerCardPages<Row>) {
 	const { pageRows, pagination } = useServerPagedCards({
@@ -143,13 +147,21 @@ function ServerPagedCardsSection<Row>({
 			isPagedOnServer
 			action={action}
 			renderCard={renderCard}
+			isHidden={isHidden}
 			elements={elements}
 		/>
 	)
 }
 
 // a section that pages through all of its rows by itself
-function ClientPagedCardsSection<Row>({ section, rows, action, renderCard, elements }: PagedCardsSectionProps<Row>) {
+function ClientPagedCardsSection<Row>({
+	section,
+	rows,
+	action,
+	renderCard,
+	isHidden,
+	elements,
+}: PagedCardsSectionProps<Row>) {
 	const { pagination } = usePagination(rows, CARDS_PAGE_SIZE)
 	return (
 		<CardsSection
@@ -159,6 +171,7 @@ function ClientPagedCardsSection<Row>({ section, rows, action, renderCard, eleme
 			pagination={pagination}
 			action={action}
 			renderCard={renderCard}
+			isHidden={isHidden}
 			elements={elements}
 		/>
 	)

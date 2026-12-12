@@ -10,10 +10,12 @@ import { TopicUpdatesList } from "@/components/social/TopicUpdatesList"
 import { TableCard } from "@/components/table/TableCard"
 import { TeamMembersTable } from "@/components/table/TeamMembersTable"
 import { TopicsTable } from "@/components/table/TopicsTable"
+import { useSearchBarResultKinds } from "@/stores/searchBarStore"
 
 /**
  * A team page's sections inside the page's accordion: the card sections, the members, the topics with a leader's
- * remove, and the notes section the page passes.
+ * remove, and the notes section the page passes. The card sections show the kinds the search bar's Filters menu
+ * keeps.
  */
 export function TeamSections({
 	teamPage,
@@ -26,9 +28,11 @@ export function TeamSections({
 }) {
 	const { data: session } = authClient().useSession()
 	const isTeamLeader = isLeaderRole(teamPage.role)
+	const searchResultKinds = useSearchBarResultKinds()
 	return (
 		<SharedTeamSections
 			teamPage={teamPage}
+			searchResultKinds={searchResultKinds}
 			topicUpdatesList={
 				(teamPage.isPublic || teamPage.role) && (
 					<TopicUpdatesList

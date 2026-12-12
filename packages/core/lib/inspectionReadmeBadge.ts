@@ -3,8 +3,8 @@ import { toTopicPath } from "@carlnotes/contracts/seo"
 import { SITE_URL } from "@carlnotes/contracts/site"
 import { FIELD_CLASS } from "@carlnotes/nightshift/field"
 
-// the outline and shadow around the badge on the inspection page
-export const INSPECTION_README_BADGE_FRAME_CLASS = `rounded-xs border shadow-raised ${FIELD_CLASS}`
+// the outline and shadow around the badge on the inspection page, clipping the badge to its rounded corners
+export const INSPECTION_README_BADGE_FRAME_CLASS = `overflow-hidden rounded-sm border shadow-raised ${FIELD_CLASS}`
 
 export const INSPECTION_README_BADGE_FORMATS = ["Markdown", "HTML", "Image URL", "Prompt"] as const
 export type InspectionReadmeBadgeFormat = (typeof INSPECTION_README_BADGE_FORMATS)[number]

@@ -1,10 +1,16 @@
-// the search bar's search page, and the event that empties the bar
+// the search bar's search page, its Filters menu's kinds off the search page, and the event that empties the bar
+import { SEARCH_RESULT_KINDS, type SearchResultKind } from "@carlnotes/contracts/search"
 import { toEventListeners, toStoreListeners } from "@carlnotes/core/stores/storeListeners"
 import { useEffect } from "react"
 
 // the search page the bar's text opens, or null while the bar holds no text long enough to search
 let searchBarPath: string | null = null
 const { publish, useStoreVersion } = toStoreListeners()
+
+// the kinds the bar's Filters menu keeps off the search page, in the menu's order, with their own listeners so a
+// keystroke in the bar never re-renders the pages that filter their cards by them
+let searchBarResultKinds: SearchResultKind[] = [...SEARCH_RESULT_KINDS]
+const searchBarResultKindListeners = toStoreListeners()
 
 // the listeners told to empty the search bar
 const { subscribe, announce } = toEventListeners<void>()
@@ -26,6 +32,23 @@ export function saveSearchBarPath(path: string | null): void {
 export function useSearchBarPath(): string | null {
 	useStoreVersion()
 	return searchBarPath
+}
+
+/**
+ * Saves the kinds the bar's Filters menu keeps off the search page, and tells every listener.
+ */
+export function saveSearchBarResultKinds(searchResultKinds: SearchResultKind[]): void {
+	searchBarResultKinds = searchResultKinds
+	searchBarResultKindListeners.publish()
+}
+
+/**
+ * Returns the kinds the bar's Filters menu keeps off the search page, in the menu's order, re-rendering the caller on
+ * each change.
+ */
+export function useSearchBarResultKinds(): SearchResultKind[] {
+	searchBarResultKindListeners.useStoreVersion()
+	return searchBarResultKinds
 }
 
 /**
