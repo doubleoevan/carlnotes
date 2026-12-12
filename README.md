@@ -21,6 +21,7 @@ Carl stays up. You stay informed.
 [![performance](https://carlnotes.com/badge/157298c3-0f85-4acf-9ca0-b667da96f24d.svg)](https://carlnotes.com/topics/157298c3-0f85-4acf-9ca0-b667da96f24d/carlnotes-performance-inspection)
 [![tech stack](https://carlnotes.com/badge/adffd339-c6bd-4de7-8ce7-8cf4b96c9ace.svg)](https://carlnotes.com/topics/adffd339-c6bd-4de7-8ce7-8cf4b96c9ace/carlnotes-tech-stack-inspection)
 [![quality](https://carlnotes.com/badge/51cbfd28-6e72-4db1-be72-fa0834d585b5.svg)](https://carlnotes.com/topics/51cbfd28-6e72-4db1-be72-fa0834d585b5/carlnotes-code-quality-inspection)
+[![security](https://carlnotes.com/badge/5d24bbf7-268b-4a36-916f-af3739de6074.svg)](https://carlnotes.com/topics/5d24bbf7-268b-4a36-916f-af3739de6074/carlnotes-security-inspection)
 
 ## Stack
 
