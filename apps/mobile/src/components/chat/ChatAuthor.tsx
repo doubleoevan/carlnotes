@@ -1,4 +1,3 @@
-import { toAvatarImagePath } from "@carlnotes/contracts/avatars"
 import { toProfilePath } from "@carlnotes/contracts/seo"
 import {
 	type ChatAuthorElements,
@@ -7,6 +6,7 @@ import {
 } from "@carlnotes/core/components/ChatAuthor"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { View } from "react-native"
+import { toUserAvatarImagePath } from "@/apiImages"
 import { Avatar } from "@/components/branding/Avatar"
 import { HostAvatar } from "@/components/branding/HostAvatar"
 import { AnchorLink } from "@/components/common/AnchorLink"
@@ -35,11 +35,7 @@ const CHAT_AUTHOR_ELEMENTS: ChatAuthorElements = {
 	},
 	Name: ({ children }) => <Text className="text-xs text-muted-foreground">{children}</Text>,
 	UserAvatar: ({ userId, username, avatarVersion }) => (
-		<Avatar
-			ownerId={userId}
-			name={username}
-			imageUrl={avatarVersion ? toAvatarImagePath(userId, avatarVersion) : null}
-		/>
+		<Avatar ownerId={userId} name={username} imageUrl={toUserAvatarImagePath(userId, avatarVersion)} />
 	),
 	HostAvatar,
 }

@@ -6,6 +6,9 @@ import { DAY_MS } from "@carlnotes/contracts/time"
 import type { TopicDetails, TopicScan } from "@carlnotes/contracts/topics"
 import type { UpdatesFinding } from "@carlnotes/contracts/updates"
 
+// the label of a button that has Carl write or draw something again: an image, a discussion, or a take
+export const REGENERATE_LABEL = "Regenerate"
+
 /**
  * An ISO date as its month and year: Jul 2026. Empty for a null date.
  */

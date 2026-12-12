@@ -2,7 +2,7 @@ import { isSafeHref, NEW_TOPIC_CHAT_HREF, toNewTopicChatLinkedMarkdown } from "@
 
 export { isSafeHref, toNewTopicChatLinkedMarkdown } from "@carlnotes/core/lib/safeChatMarkdown"
 
-import { CODE_BLOCK_LANGUAGES, toCodeBlockLanguage } from "@carlnotes/contracts/topicPosts"
+import { CODE_BLOCK_LANGUAGES, toCodeBlockLanguage } from "@carlnotes/contracts/codeBlockLanguages"
 import { cn } from "@carlnotes/nightshift/classNames"
 import type * as React from "react"
 import { type CodeHighlighterPlugin, defaultRehypePlugins, Streamdown } from "streamdown"

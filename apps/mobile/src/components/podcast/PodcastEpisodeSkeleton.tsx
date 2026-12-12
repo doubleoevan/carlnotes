@@ -10,7 +10,7 @@ import {
 	TopicVideoCardSkeleton,
 } from "@/components/topic/TopicSkeleton"
 import { PAGE_BUTTON_ROW_CLASS } from "@/pageButtonClasses"
-import { SKELETON_SHAPE_CLASS } from "@/sectionClasses"
+import { INFO_CARD_CLASS, SKELETON_SHAPE_CLASS } from "@/sectionClasses"
 import { HEADER_TOPIC_IMAGE_CLASS } from "@/topicImageClasses"
 
 // the lines the loading state reserves for the title beside the image and for the transcript
@@ -72,7 +72,7 @@ export function PodcastEpisodeSkeleton() {
 						<View className="min-h-11 justify-center py-2">
 							<View className={cn(SKELETON_SHAPE_CLASS, "h-5 w-40")} />
 						</View>
-						<View className="gap-3 rounded-lg border border-separator bg-card p-5 shadow-raised">
+						<View className={cn(INFO_CARD_CLASS, "gap-3")}>
 							{TRANSCRIPT_LINE_KEYS.map((transcriptLineKey) => (
 								<View key={transcriptLineKey} className={cn(SKELETON_SHAPE_CLASS, "h-4 w-full")} />
 							))}

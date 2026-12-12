@@ -141,7 +141,7 @@ When you invite someone to a topic, they see only findings from scans that run a
 
 Your Café is a public page. It shows your username, your avatar, your public topics and their podcast episodes, the Open Mic posts you published on public topics, and what happened on them lately, such as new findings, hot takes, and reactions. Only you see your private and invite-only topics there, the topics you follow, and a team whose membership you hid.
 
-An Open Mic post is as visible as its topic. A post on a public topic is public, with its image, its summary, its Coffee Break Recap, and its hot takes. A post on any other topic is visible only to the people who can open that topic. A draft is visible only to you.
+An Open Mic post is as visible as its topic. A post on a public topic is public, with its image, its summary, its Coffee Break Discussion, and its hot takes. A post on any other topic is visible only to the people who can open that topic. A draft is visible only to you.
 
 A CarlNotes administrator can open ordinary topics, including private ones, along with their context documents, attachments, and findings for support and debugging. Personal sources items, their summaries, and private Finding annotations are visible only to the sender. Topic ownership and administrative access do not grant access to another sender's private layer. The shared Finding explanation uses linked-page evidence alone.
 

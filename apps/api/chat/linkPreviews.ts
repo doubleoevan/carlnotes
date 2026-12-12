@@ -14,9 +14,10 @@ import {
 	toNormalizedLinkPreviewUrl,
 } from "@carlnotes/pipeline/linkPreview"
 import { toYoutubeVideoId } from "@carlnotes/pipeline/transcripts"
-import { and, eq, gte, inArray } from "drizzle-orm"
+import { decryptChatText } from "@carlnotes/server/privateText"
+import { and, eq, gte, inArray, type SQL } from "drizzle-orm"
 import { attachLinkPreviewFaviconPaths } from "../favicons"
-import { decryptChatText, encryptChatText } from "./encryption"
+import { encryptChatText } from "./encryption"
 
 // how many links one team can fetch in an hour. past this a chat message reuses the cache or goes without a card
 const TEAM_PREVIEW_FETCHES_PER_HOUR = 20
@@ -76,13 +77,27 @@ export async function loadOrFetchLinkPreview(url: string): Promise<ChatLinkPrevi
 	if (!(await isLinkPreviewStored(linkPreviewUrl))) {
 		await fetchAndStoreLinkPreview(linkPreviewUrl, null)
 	}
+	return loadStoredLinkPreviewCard(linkPreviewUrl)
+}
 
+/**
+ * Loads the stored link preview for one url, however old, with no fetch. Returns null if none is stored or the last
+ * fetch failed.
+ */
+export async function loadStoredLinkPreview(url: string): Promise<ChatLinkPreview | null> {
+	const [linkPreviewUrl] = toStorableLinkPreviewUrls(url)
+	return linkPreviewUrl ? loadStoredLinkPreviewCard(linkPreviewUrl) : null
+}
+
+// the card of a stored, ready link preview, with its host's icon if one is stored
+async function loadStoredLinkPreviewCard(linkPreviewUrl: string): Promise<ChatLinkPreview | null> {
 	// only a ready row has a card to show
 	const [linkPreviewRow] = await db
 		.select()
 		.from(linkPreviews)
 		.where(and(eq(linkPreviews.url, linkPreviewUrl), eq(linkPreviews.status, "ready")))
-	// the card, with its host's icon when one is stored
+
+	// the card, with no image for a page a Scan judged unsafe, and its host's icon
 	const unsafeUrls = await loadUnsafeLinkPreviewUrls(linkPreviewRow ? [linkPreviewRow.url] : [])
 	const chatLinkPreview = linkPreviewRow ? toLinkPreviewCard(linkPreviewRow, unsafeUrls) : null
 	if (chatLinkPreview) {
@@ -140,12 +155,29 @@ export async function loadChatLinkPreviews(
 	return linkPreviewsByChatMessageId
 }
 
+// a stored link preview image's object key and content type
+type LinkPreviewImage = { objectKey: string; contentType: string }
+
 /**
  * A stored link preview's image bytes by its id, or null if it holds no image.
  */
-export async function loadLinkPreviewImage(
-	linkPreviewId: string,
-): Promise<{ objectKey: string; contentType: string } | null> {
+export async function loadLinkPreviewImage(linkPreviewId: string): Promise<LinkPreviewImage | null> {
+	return loadShownLinkPreviewImage(eq(linkPreviews.id, linkPreviewId))
+}
+
+/**
+ * Loads the stored image of a url's ready link preview with no fetch, or returns null if the preview holds no image or
+ * its page is unsafe.
+ */
+export async function loadLinkPreviewImageByUrl(url: string): Promise<LinkPreviewImage | null> {
+	const [linkPreviewUrl] = toStorableLinkPreviewUrls(url)
+	return linkPreviewUrl
+		? loadShownLinkPreviewImage(and(eq(linkPreviews.url, linkPreviewUrl), eq(linkPreviews.status, "ready")))
+		: null
+}
+
+// the image of the one link preview a filter names, if it holds one and its page is not unsafe
+async function loadShownLinkPreviewImage(linkPreviewFilter: SQL | undefined): Promise<LinkPreviewImage | null> {
 	const [linkPreviewRow] = await db
 		.select({
 			url: linkPreviews.url,
@@ -153,7 +185,7 @@ export async function loadLinkPreviewImage(
 			imageContentType: linkPreviews.imageContentType,
 		})
 		.from(linkPreviews)
-		.where(eq(linkPreviews.id, linkPreviewId))
+		.where(linkPreviewFilter)
 
 	// a link preview without a stored image, or whose page a Scan judged unsafe, has nothing to show
 	if (!linkPreviewRow?.imageObjectKey || (await loadUnsafeLinkPreviewUrls([linkPreviewRow.url])).size > 0) {

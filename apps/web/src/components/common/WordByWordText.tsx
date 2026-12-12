@@ -12,12 +12,14 @@ export function WordByWordText({
 	children,
 	shouldReserveSpace,
 	isInline,
+	isFullLength,
 	wordIntervalMs,
 	initialDelayMs,
 }: {
 	children: string
 	shouldReserveSpace?: boolean
 	isInline?: boolean
+	isFullLength?: boolean
 	wordIntervalMs?: number
 	initialDelayMs?: number
 }) {
@@ -33,13 +35,19 @@ export function WordByWordText({
 	if (isInline) {
 		return words
 	}
+
+	// a full-length text grows with its words, and any other scrolls in its bounded box
+	const paragraph = <p className={cn(NOTE_TEXT_CLASS, "antialiased")}>{words}</p>
+	if (isFullLength) {
+		return paragraph
+	}
 	return (
 		<ScrollBox
 			shouldShowBorderOnOverflow
 			scrollToTopOn={children}
 			className={cn("news-note", shouldReserveSpace && "news-note-space")}
 		>
-			<p className={cn(NOTE_TEXT_CLASS, "antialiased")}>{words}</p>
+			{paragraph}
 		</ScrollBox>
 	)
 }

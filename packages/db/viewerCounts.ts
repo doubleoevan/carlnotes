@@ -1,15 +1,17 @@
-// the viewers of a topic, a profile, a team, and a Topic Post, and a podcast episode's listeners, counted as unique
-// people in one Redis HyperLogLog counter each. a changed counter is listed in a set that the scheduled sync takes
+// the viewers of a topic, a profile, a team, and a Topic Post, a podcast episode's listeners, and a link Topic Post's
+// Link Clicks, counted as unique people in one Redis HyperLogLog counter each. a changed counter is listed in a set
+// that the scheduled sync takes
 import { runWithRedis } from "./redis"
 
-// what a counter counts: a topic, a podcast episode, a user's profile, a team, or a Topic Post, and the start of each
-// one's Redis key
+// what a counter counts: a topic, a podcast episode, a user's profile, a team, a Topic Post, or a link Topic Post's
+// Link Clicks, and the start of each one's Redis key
 const COUNTER_KEY_PREFIXES = {
 	topic: "viewers:topic:",
 	podcastEpisode: "listeners:podcastEpisode:",
 	profile: "viewers:profile:",
 	team: "viewers:team:",
 	topicPost: "viewers:topicPost:",
+	topicPostLinkClick: "linkClicks:topicPost:",
 } as const
 export type ViewerCountKind = keyof typeof COUNTER_KEY_PREFIXES
 

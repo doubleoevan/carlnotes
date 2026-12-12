@@ -5,10 +5,10 @@ import {
 	toDiscussionTopicPostId,
 	toTopicPostDiscussionAudioPath,
 	toTopicPostDiscussionPodcastEpisode,
-} from "@carlnotes/contracts/topicPosts"
+} from "@carlnotes/contracts/topicPostDiscussions"
 import { toPodcastEpisodeTitleLabel } from "./labels"
 import {
-	isDiscussionRegenerateShown,
+	isDiscussionActionShown,
 	isTopicPostDiscussionShown,
 	toTopicPostDiscussionDetailsText,
 	toTopicPostDiscussionInfoText,
@@ -36,7 +36,7 @@ test("a recording plays in the podcast player under the post's id, with the post
 
 	// its title reads with no episode number, and never shortens the discussion's name
 	expect(toPodcastEpisodeTitleLabel(podcastEpisode ?? { episodeNumber: 1, title: "" })).toBe(
-		`Coffee Break Recap · ${TOPIC_POST_DISCUSSION_STORY.title}`,
+		`Coffee Break Discussion · ${TOPIC_POST_DISCUSSION_STORY.title}`,
 	)
 })
 
@@ -63,10 +63,10 @@ test("the card's line is the length, a recording on its way, or that there is no
 	const firstRecording = { id: null, durationSeconds: null, publishedAt: null, isRecording: true }
 	const nextRecording = { id: "discussion-1", durationSeconds: 184, publishedAt: null, isRecording: true }
 	expect(toTopicPostDiscussionDetailsText({ ...quota, discussion: firstRecording })).toBe(
-		"Carl and Vienna are discussing.",
+		"Carl and Vienna are discussing…",
 	)
 	expect(toTopicPostDiscussionDetailsText({ ...quota, discussion: nextRecording })).toBe(
-		"Carl and Vienna are discussing it again.",
+		"Carl and Vienna are discussing it again…",
 	)
 	expect(toTopicPostDiscussionDetailsText({ ...quota, discussion: null })).toBe("Not recorded yet.")
 })
@@ -99,12 +99,12 @@ test("the card shows to anyone once there is a discussion, and before that to wh
 })
 
 test("Regenerate shows with a regeneration left and nothing recording, and is absent at the limit", () => {
-	expect(isDiscussionRegenerateShown(TOPIC_POST_DISCUSSION_EDITOR_STORY)).toBe(true)
-	expect(isDiscussionRegenerateShown(TOPIC_POST_DISCUSSION_STORY)).toBe(false)
+	expect(isDiscussionActionShown(TOPIC_POST_DISCUSSION_EDITOR_STORY)).toBe(true)
+	expect(isDiscussionActionShown(TOPIC_POST_DISCUSSION_STORY)).toBe(false)
 
 	// the month's limit, and a recording on its way
 	const atLimit = { ...TOPIC_POST_DISCUSSION_EDITOR_STORY, discussionRegenerationQuota: { used: 10, limit: 10 } }
-	expect(isDiscussionRegenerateShown(atLimit)).toBe(false)
+	expect(isDiscussionActionShown(atLimit)).toBe(false)
 	const recording = { id: "discussion-1", durationSeconds: 184, publishedAt: null, isRecording: true }
-	expect(isDiscussionRegenerateShown({ ...TOPIC_POST_DISCUSSION_EDITOR_STORY, discussion: recording })).toBe(false)
+	expect(isDiscussionActionShown({ ...TOPIC_POST_DISCUSSION_EDITOR_STORY, discussion: recording })).toBe(false)
 })

@@ -1,6 +1,6 @@
 import { fetchNextUnplayedPodcastEpisode } from "@carlnotes/client/podcastEpisodeClient"
 import type { PodcastEpisode } from "@carlnotes/contracts/podcast"
-import { toDiscussionTopicPostId } from "@carlnotes/contracts/topicPosts"
+import { toDiscussionTopicPostId } from "@carlnotes/contracts/topicPostDiscussions"
 import type {
 	PodcastEpisodeAudioAdapter,
 	PodcastEpisodeAudioEvent,

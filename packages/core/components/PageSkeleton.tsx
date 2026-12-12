@@ -1,6 +1,6 @@
 import type { ComponentType, ReactNode } from "react"
 import { TEAM_SECTION_VALUES } from "../lib/cardSections"
-import type { TopicPostPageElements } from "./TopicPostPage"
+import { TopicPostSkeleton, type TopicPostSkeletonPageElements } from "./TopicPostSkeleton"
 
 // the portable elements shared by the browser and native renderers
 type Container = ComponentType<{ children: ReactNode; className?: string }>
@@ -14,7 +14,7 @@ export type PageSkeletonElements = {
 	// one open section of the page's accordion, with a placeholder for its title and its count. a flush section
 	// is the first of an accordion whose first title drops its top padding, and a section says if it holds cards
 	Section: ComponentType<{ children: ReactNode; isFlush?: boolean; hasCards?: boolean }>
-	// the raised card a table, the budget, or a Topic Post's body sits in
+	// the raised card a table or the budget sits in
 	Card: Container
 	// the news card while its first page loads
 	News: ComponentType
@@ -25,17 +25,12 @@ export type PageSkeletonElements = {
 	HeaderTitle: ComponentType
 }
 
-// the loaded Topic Post page's own header, byline row, and discussion card, which its loading state is laid out in
-type TopicPostSkeletonPageElements = Pick<TopicPostPageElements, "Header" | "BylineRow"> & {
-	discussionElements: Pick<TopicPostPageElements["discussionElements"], "Card" | "Row">
-}
-
 // the page a loading state reserves. the account names whether its budget lists monthly budget cutoffs, and a Topic
-// Post's page brings its own layout elements
+// Post's page brings its own layout elements and whether the Topic Post is a link Topic Post
 export type PageSkeletonProps =
 	| { kind: "profile" | "teams" | "activity" | "team" }
 	| { kind: "account"; hasMonthlyBudgetCutoffs: boolean }
-	| { kind: "topicPost"; pageElements: TopicPostSkeletonPageElements }
+	| { kind: "topicPost"; pageElements: TopicPostSkeletonPageElements; isLinkTopicPost: boolean }
 
 // the card sections each page opens over its tables: a profile's first, and a team's topics, films, podcast episodes,
 // and Topic Posts
@@ -54,9 +49,8 @@ const PAGE_SECTIONS: Record<"profile" | "teams" | "activity" | "team", string[]>
 	team: ["members", "topics", "notes"],
 }
 
-// the rows a table, a Topic Post's body, and the budget's cutoff list reserve
+// the rows a table and the budget's cutoff list reserve
 const TABLE_ROW_KEYS = ["first", "second", "third", "fourth", "fifth"]
-const BODY_LINE_KEYS = ["first", "second", "third", "fourth", "fifth", "sixth"]
 const CUTOFF_ROW_KEYS = ["first", "second", "third", "fourth", "fifth"]
 
 // the daily scans card's two meters, the scans used and the day's reset
@@ -71,7 +65,11 @@ export function PageSkeleton({ elements, ...props }: PageSkeletonProps & { eleme
 	if (props.kind === "topicPost") {
 		return (
 			<Root label="Loading post">
-				<TopicPostSkeleton elements={elements} pageElements={props.pageElements} />
+				<TopicPostSkeleton
+					elements={elements}
+					pageElements={props.pageElements}
+					isLinkTopicPost={props.isLinkTopicPost}
+				/>
 			</Root>
 		)
 	}
@@ -175,65 +173,6 @@ function TableSectionSkeleton({ elements }: { elements: PageSkeletonElements }) 
 		<Section>
 			<TableSkeletonContent elements={elements} />
 		</Section>
-	)
-}
-
-// reserve a Topic Post's page in its own header: its image beside its title, its byline with the reactions after it,
-// and its details line, then its discussion's card and its body's card
-function TopicPostSkeleton({
-	elements: { Stack, Row, Shape, Card, HeaderImage, HeaderTitle },
-	pageElements: { Header, BylineRow, discussionElements },
-}: {
-	elements: PageSkeletonElements
-	pageElements: TopicPostSkeletonPageElements
-}) {
-	return (
-		<>
-			<Header image={<HeaderImage />} title={<HeaderTitle />}>
-				{/* the byline, which wraps onto a second line on a phone, and the reactions after it */}
-				<BylineRow>
-					<Stack className="w-full sm:w-auto">
-						<Row className="h-6 gap-2">
-							<Shape className="size-6 shrink-0 rounded-full" />
-							<Shape className="h-3.5 w-28" />
-						</Row>
-						<Row className="h-5 sm:hidden">
-							<Shape className="h-3.5 w-44" />
-						</Row>
-					</Stack>
-					<Row className="h-8">
-						<Shape className="h-5 w-36" />
-					</Row>
-				</BylineRow>
-				{/* the details line */}
-				<Row className="mt-1 h-5">
-					<Shape className="h-3 w-56 max-w-full" />
-				</Row>
-			</Header>
-			{/* the discussion's card: its name and its line, which wraps on a phone, with the play button at the right */}
-			<discussionElements.Card>
-				<discussionElements.Row isWrapping={false}>
-					<Stack className="min-w-0 shrink grow basis-52">
-						<Row className="h-[23px]">
-							<Shape className="h-4 w-48 max-w-full" />
-						</Row>
-						<Row className="h-5">
-							<Shape className="h-3 w-40 max-w-full" />
-						</Row>
-						<Row className="h-5 sm:hidden">
-							<Shape className="h-3 w-24" />
-						</Row>
-					</Stack>
-					<Shape className="size-11 shrink-0 rounded-full" />
-				</discussionElements.Row>
-			</discussionElements.Card>
-			{/* the body's card */}
-			<Card className="my-4 gap-3">
-				{BODY_LINE_KEYS.map((lineKey, i) => (
-					<Shape key={lineKey} className={i === BODY_LINE_KEYS.length - 1 ? "h-4 w-2/3" : "h-4 w-full"} />
-				))}
-			</Card>
-		</>
 	)
 }
 

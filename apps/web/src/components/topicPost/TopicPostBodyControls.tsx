@@ -3,14 +3,14 @@
 // the selected image's alt text
 
 import { TOPIC_POST_BODY_IMAGE_ACCEPT } from "@carlnotes/contracts/attachmentTypes"
-import type { TopicPostAlign } from "@carlnotes/contracts/topicPostBodyImages"
-import { TOPIC_POST_BODY_IMAGE_ALT_MAX_CHARS } from "@carlnotes/contracts/topicPostBodyImages"
 import {
 	AUTO_LANGUAGE_LABEL,
 	CODE_BLOCK_LANGUAGES,
 	PLAIN_TEXT_LABEL,
 	PLAIN_TEXT_LANGUAGE,
-} from "@carlnotes/contracts/topicPosts"
+} from "@carlnotes/contracts/codeBlockLanguages"
+import type { TopicPostAlign } from "@carlnotes/contracts/topicPostBodyImages"
+import { TOPIC_POST_BODY_IMAGE_ALT_MAX_CHARS } from "@carlnotes/contracts/topicPostBodyImages"
 import type { TopicPostBodyControlsProps } from "@carlnotes/core/components/TopicPostEditor"
 import {
 	alignTopicPostBody,

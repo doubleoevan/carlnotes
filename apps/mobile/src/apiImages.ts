@@ -28,6 +28,13 @@ export function toApiImageProps(imagePath: string, sessionCookie: string | null)
 	return sessionCookie ? { source: { ...source, headers: { cookie: sessionCookie } }, cachePolicy: "none" } : null
 }
 
+/**
+ * Returns a user's avatar image path for its version, or null for the initials a user with no uploaded image shows.
+ */
+export function toUserAvatarImagePath(userId: string, avatarVersion: string | null | undefined): string | null {
+	return avatarVersion ? toAvatarImagePath(userId, avatarVersion) : null
+}
+
 // what an avatar draws: the path its caller gave, or null for the initials, the avatar's owner, whether the caller
 // says the path is an unchecked upload's, and the signed-in user, if any
 type ToShownAvatarImagePathOptions = {

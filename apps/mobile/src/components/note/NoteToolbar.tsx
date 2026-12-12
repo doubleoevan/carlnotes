@@ -59,6 +59,7 @@ const ELEMENTS = {
 	Button: FormatButton,
 	LinkControl: LinkControl,
 }
+const BORDERLESS_ELEMENTS = { ...ELEMENTS, Container: BorderlessToolbarContainer }
 
 /**
  * Draws the web's shared toolbar with native buttons and a selection-preserving link sheet.
@@ -67,13 +68,31 @@ export function NoteToolbar(props: NoteToolbarProps) {
 	return <SharedNoteToolbar {...props} elements={ELEMENTS} />
 }
 
-// keep focus in the editor and expose overflow with the same orange cue as scrollboxes
+/**
+ * Draws the note toolbar with no box of its own.
+ */
+export function BorderlessNoteToolbar(props: NoteToolbarProps) {
+	return <SharedNoteToolbar {...props} elements={BORDERLESS_ELEMENTS} />
+}
+
+// the toolbar in its own box
 function ToolbarContainer({ children }: PropsWithChildren) {
+	return <ToolbarRow className="rounded-md border border-border bg-card shadow-raised">{children}</ToolbarRow>
+}
+
+// the same row with no box
+function BorderlessToolbarContainer({ children }: PropsWithChildren) {
+	return <ToolbarRow className="-mx-1">{children}</ToolbarRow>
+}
+
+// the buttons in one horizontally scrolling row that keeps focus in the editor, with the same orange overflow cue as
+// scrollboxes
+function ToolbarRow({ className, children }: PropsWithChildren<{ className: string }>) {
 	const scrollX = useRef(new Animated.Value(0)).current
 	const [viewportWidth, setViewportWidth] = useState(0)
 	const [contentWidth, setContentWidth] = useState(0)
 	return (
-		<View className="relative rounded-md border border-border bg-card shadow-raised">
+		<View className={cn("relative", className)}>
 			<Animated.ScrollView
 				horizontal
 				keyboardShouldPersistTaps="always"

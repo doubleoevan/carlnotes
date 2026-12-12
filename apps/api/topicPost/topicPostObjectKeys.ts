@@ -18,11 +18,12 @@ export async function loadTopicPostObjectKeys(
 	filter: TopicPostObjectKeyFilter,
 	handle: DbHandle = db,
 ): Promise<string[]> {
-	// the posts that have an image or a body image, with the body of a post with a body image alone, and the
-	// discussions of the posts that still have audio
+	// the Topic Posts that have an image or a body image, with the body and an unpublished edit's body of a Topic Post
+	// with a body image alone, and the discussions of the Topic Posts that still have audio
 	const isTopicPostNamed = toTopicPostCondition(filter)
-	const hasBodyImage = like(topicPosts.html, `%${TOPIC_POST_BODY_IMAGES_PATH}/%`)
-	const bodyImageHtml = sql<string | null>`case when ${hasBodyImage} then ${topicPosts.html} end`
+	const publishedAndPendingHtml = sql<string>`${topicPosts.html} || coalesce(${topicPosts.pendingEdit} ->> 'html', '')`
+	const hasBodyImage = like(publishedAndPendingHtml, `%${TOPIC_POST_BODY_IMAGES_PATH}/%`)
+	const bodyImageHtml = sql<string | null>`case when ${hasBodyImage} then ${publishedAndPendingHtml} end`
 	const [topicPostImageRows, discussionAudioRows] = await Promise.all([
 		handle
 			.select({ id: topicPosts.id, imageHash: topicPosts.imageHash, html: bodyImageHtml })

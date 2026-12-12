@@ -4,6 +4,7 @@ import { View } from "react-native"
 import { InspectionLog } from "@/components/inspection/InspectionLog"
 import { NotesSection } from "@/components/note/NotesSection"
 import { PodcastEpisodesCard } from "@/components/podcast/PodcastEpisodesCard"
+import { INFO_CARD_CLASS } from "@/sectionClasses"
 import { CollapsibleSection } from "./CollapsibleSection"
 import { RelatedTopicsSection } from "./RelatedTopicsSection"
 import { TopicInfoContent } from "./TopicInfo"
@@ -26,7 +27,7 @@ export function TopicPageCards({ topic, onNoteCountChange, onTopicMemoryRemoved 
 			{/* the prompt and recap precede the read-only configuration, and an inspection Topic's Clipboard holds both */}
 			{!isInspectionTopic(topic) && (
 				<CollapsibleSection title="Topic roast" hasClosedDivider>
-					<View className="rounded-lg border border-separator bg-card p-5 shadow-raised">
+					<View className={INFO_CARD_CLASS}>
 						<TopicInfoContent topic={topic} isCard />
 					</View>
 				</CollapsibleSection>

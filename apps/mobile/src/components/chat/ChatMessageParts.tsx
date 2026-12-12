@@ -1,4 +1,3 @@
-import { toApiUrl } from "@carlnotes/client/apiClient"
 import type { ChatLinkPreview, ChatMessageAttachment } from "@carlnotes/contracts/chat"
 import { PODCAST_EPISODE_SPEAKER_NAMES } from "@carlnotes/contracts/podcastEpisodes"
 import {
@@ -7,15 +6,13 @@ import {
 } from "@carlnotes/core/components/CopyMarkdownButton"
 import { isSafeHref } from "@carlnotes/core/lib/safeChatMarkdown"
 import { cn } from "@carlnotes/nightshift/classNames"
-import { Image } from "expo-image"
 import { Check, Copy, Paperclip } from "lucide-react-native"
 import type { ReactNode } from "react"
 import { Pressable, View } from "react-native"
 import { copyText } from "@/clipboard"
 import { CoffeeMug } from "@/components/branding/CoffeeMug"
-import { AnchorLink } from "@/components/common/AnchorLink"
+import { LinkPreviewCard } from "@/components/common/LinkPreviewCard"
 import { ThinkingLine } from "@/components/common/ThinkingLine"
-import { YoutubePlayer } from "@/components/common/YoutubePlayer"
 import { Icon } from "@/components/primitives/icon"
 import { Text } from "@/components/primitives/text"
 import { ChatAuthor } from "./ChatAuthor"
@@ -82,59 +79,18 @@ export function ChatMessageAttachmentChips({ attachments }: { attachments: ChatM
 }
 
 /**
- * Shows the stored web preview metadata below its message.
+ * Shows the stored web preview metadata below its message, each link's card as the web's chat draws it.
  */
 export function ChatLinkPreviews({ previews }: { previews: ChatLinkPreview[] }) {
 	return (
 		<View className="w-[92%] gap-2">
 			{previews
 				.filter((preview) => isSafeHref(preview.url))
-				.map((preview) =>
-					preview.youtubeVideoId ? (
-						<View key={preview.url} className="mt-1 overflow-hidden rounded-lg border border-border">
-							<YoutubePlayer
-								youtubeVideoId={preview.youtubeVideoId}
-								title={preview.title}
-								thumbnailPath={preview.imagePath}
-							/>
-						</View>
-					) : (
-						<AnchorLink
-							key={preview.url}
-							href={preview.url}
-							accessibilityLabel={preview.title ?? preview.url}
-							className="mt-1 max-w-full overflow-hidden rounded-lg border border-border bg-card"
-						>
-							{preview.imagePath && (
-								<Image
-									source={{ uri: toApiUrl(preview.imagePath) }}
-									style={{ width: "100%", height: 120 }}
-									contentFit="cover"
-								/>
-							)}
-							<View className="gap-1 p-2">
-								<Text className="text-sm font-semibold text-link">{preview.title ?? preview.url}</Text>
-								{preview.description && (
-									<Text className="text-xs text-muted-foreground" numberOfLines={3}>
-										{preview.description}
-									</Text>
-								)}
-								<Text className="text-xs text-muted-foreground">{toPreviewHost(preview.url)}</Text>
-							</View>
-						</AnchorLink>
-					),
-				)}
+				.map((preview) => (
+					<LinkPreviewCard key={preview.url} linkPreview={preview} className="mt-1" />
+				))}
 		</View>
 	)
-}
-
-// fall back to the supplied URL when its host cannot be read
-function toPreviewHost(url: string): string {
-	try {
-		return new URL(url).hostname
-	} catch {
-		return url
-	}
 }
 
 /**

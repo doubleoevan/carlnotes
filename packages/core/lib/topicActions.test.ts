@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { toTestTopicResponse } from "@carlnotes/contracts/topicFeedTestFixtures"
-import { isManualScanShown, toTopicActionLayout } from "./topicActions"
+import { isManualScanShown, toTopicActionLayout, toTopicPostTopicAction } from "./topicActions"
 
 describe("shared Topic actions", () => {
 	test("keeps Brew available to its owner and Team Up on the left", () => {
@@ -34,5 +34,21 @@ describe("shared Topic actions", () => {
 			isAddTopicToTeamOnLeft: false,
 			isAddTopicToTeamInMenu: false,
 		})
+	})
+
+	test("leads a Topic Post's page with Join Team, Team Up, or Follow by the Topic page's rules", () => {
+		// a reader on none of the owning team's rooms may join it
+		const teamLink = { teamId: "team-1", name: "Espresso Club", avatarVersion: null }
+		const joinableTopic = toTestTopicResponse({ isTopicOwner: false, roomTeams: [], teamLink })
+		expect(toTopicPostTopicAction(joinableTopic, true)).toBe("join")
+
+		// a signed-in reader who may share the Topic teams up, and a visitor follows it
+		const publicTopic = toTestTopicResponse({ isTopicOwner: false, visibility: "public", teamLink: null })
+		expect(toTopicPostTopicAction(publicTopic, true)).toBe("team-up")
+		expect(toTopicPostTopicAction(publicTopic, false)).toBe("subscribe")
+
+		// another account's private Topic offers neither
+		const privateTopic = toTestTopicResponse({ isTopicOwner: false, visibility: "private", teamLink: null })
+		expect(toTopicPostTopicAction(privateTopic, true)).toBeNull()
 	})
 })

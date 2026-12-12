@@ -1,15 +1,19 @@
-// a Topic Post's editor: its title over the rich text editor a note has, with the word count and the button that
-// publishes a draft or leaves a published post's edit
-import { publishTopicPost, type saveTopicPost } from "@carlnotes/client/topicPostClient"
+// a Topic Post's editor: its title over the link field, over the rich text editor a note has or a link Topic Post's
+// plain text note, with the word count or the note's length and the Done that saves and leaves the editor
+import type { fetchTopicPostLinkPreview, saveTopicPost } from "@carlnotes/client/topicPostClient"
+import type { ChatLinkPreview } from "@carlnotes/contracts/chat"
 import {
 	isTopicPostComplete,
+	TOPIC_POST_LINK_URL_MAX_CHARS,
 	TOPIC_POST_TITLE_MAX_CHARS,
 	type TopicPostResponse,
 } from "@carlnotes/contracts/topicPosts"
 import { type ComponentType, type PropsWithChildren, type ReactNode, type RefObject, useRef, useState } from "react"
 import { type RichTextEditorInputProps, useRichTextEditor } from "../hooks/useRichTextEditor"
 import { type PickedBodyImage, useTopicPostBodyImageUpload } from "../hooks/useTopicPostBodyImageUpload"
+import { useTopicPostLink } from "../hooks/useTopicPostLink"
 import { useTopicPostSave } from "../hooks/useTopicPostSave"
+import { toLinkCardPreview, toTopicPostNoteLengthLabel } from "../lib/linkTopicPosts"
 import type { NoteFormatState } from "../lib/noteFormats"
 import { NOTE_SAVE_STATUS_LABELS } from "../lib/noteLabels"
 import {
@@ -21,22 +25,23 @@ import {
 	toWidthLimitedImageHtml,
 } from "../lib/topicPostBodyHtml"
 import {
+	isEmptyTopicPostDraft,
 	TOPIC_POST_LABELS,
-	toTopicPostFailureMessage,
 	toTopicPostWordCount,
 	toTopicPostWordCountLabel,
 } from "../lib/topicPosts"
+import { isLinkTopicPostRejection, toTopicPostFailureMessage } from "../lib/topicPostWriteFailures"
 import type { NoteToolbarProps } from "./NoteToolbar"
 import type { NoteEditorInstance } from "./NoteViewer"
 
-// the post, what a publish and a published post's last save do, and how a failure is shown
+// the Topic Post, what Done does after the last save, and how a failure is shown
 export type TopicPostEditorProps = {
 	topicPost: TopicPostResponse
-	onPublished: (topicPost: TopicPostResponse) => void
 	onDone: () => void
 	onError: (message: string) => void
-	// the save request. a story passes a fake
+	// the save and link preview requests. a story passes fakes
 	saveTopicPostDraft?: typeof saveTopicPost
+	fetchLinkPreview?: typeof fetchTopicPostLinkPreview
 }
 
 // the controls only a Topic Post's toolbar has: the Image button with the uploads on their way, the alignment of the
@@ -54,13 +59,45 @@ export type TopicPostBodyControlsProps = {
 	imageAlt: string | null
 }
 
-// where each app places the editor's parts: the title, the toolbar, the body, and the footer
+// where each app places the editor's parts: the header, the title, the link field with its card under it, the
+// toolbar, the body, and the footer. a published written Topic Post has no link field, and link mode has no toolbar. a
+// new draft's form choice shows the link field in a card of its own, then or, then the written form's card
 export type TopicPostEditorLayoutProps = PropsWithChildren<{
+	header: ReactNode
+	formChoice: TopicPostFormChoice | null
 	titleInput: ReactNode
+	linkInput: ReactNode
+	linkCard: ReactNode
 	toolbar: ReactNode
 	footer: ReactNode
 	editorRef: RefObject<NoteEditorInstance | null>
 }>
+
+// a new draft's two forms: the link form's heading, the word between the cards, and the written card's heading
+type TopicPostFormChoice = { linkFormHeading: string; orLabel: string; writtenHeading: string }
+
+// the link field: its value, label, placeholder, and longest url, and its clear button with its label. a kept link has
+// none
+export type TopicPostLinkInputProps = {
+	value: string
+	label: string
+	placeholder: string
+	maxLength: number
+	clearLabel: string
+	onChange: (value: string) => void
+	onClear: (() => void) | null
+}
+
+// the card of the saved link
+export type TopicPostLinkCardProps = { linkPreview: ChatLinkPreview }
+
+// a link Topic Post's plain text note, with its label and placeholder
+export type TopicPostNoteInputProps = {
+	value: string
+	label: string
+	placeholder: string
+	onChange: (noteText: string) => void
+}
 
 // the title's input, limited to the longest title
 export type TopicPostTitleInputProps = {
@@ -71,20 +108,30 @@ export type TopicPostTitleInputProps = {
 	onChange: (title: string) => void
 }
 
-// the footer: the word count, whether it meets the minimum, where the save stands, and the publish or done button
-export type TopicPostEditorFooterProps = {
-	wordCountLabel: string
-	isComplete: boolean
-	saveStatusLabel: string
-	actionLabel: string
-	isActionDisabled: boolean
-	onAction: () => void
+// the header: the editor's title, and its Done, which saves what waits and closes the editor
+export type TopicPostEditorHeaderProps = {
+	title: string
+	doneLabel: string
+	isDoneDisabled: boolean
+	onDone: () => void
 }
 
-// each app's elements: the layout, the title's input, the rich text input and toolbar a note has, the Topic Post's own
-// toolbar controls, and the footer
+// the footer: the word count or a link Topic Post's note length, whether the Topic Post may publish, and where the save
+// stands
+export type TopicPostEditorFooterProps = {
+	lengthLabel: string
+	isComplete: boolean
+	saveStatusLabel: string
+}
+
+// each app's elements: the layout, the link field, the link card, the title's input, the rich text input and toolbar a
+// note has, the Topic Post's own toolbar controls, a link Topic Post's note input, the header, and the footer
 export type TopicPostEditorElements = {
 	Layout: ComponentType<TopicPostEditorLayoutProps>
+	Header: ComponentType<TopicPostEditorHeaderProps>
+	LinkInput: ComponentType<TopicPostLinkInputProps>
+	LinkCard: ComponentType<TopicPostLinkCardProps>
+	NoteInput: ComponentType<TopicPostNoteInputProps>
 	TitleInput: ComponentType<TopicPostTitleInputProps>
 	Input: ComponentType<RichTextEditorInputProps>
 	Toolbar: ComponentType<NoteToolbarProps>
@@ -92,20 +139,25 @@ export type TopicPostEditorElements = {
 	Footer: ComponentType<TopicPostEditorFooterProps>
 }
 
+// the editor's heading: Edit post for a published Topic Post, and New post for a draft
+function toTopicPostEditorTitle(topicPost: TopicPostResponse): string {
+	return topicPost.publishedAt ? TOPIC_POST_LABELS.edit : TOPIC_POST_LABELS.newTopicPost
+}
+
 /**
- * Edits a Topic Post's title and body with a save as its author types, counts its words, and publishes a draft once
- * it has a title and the fewest words. A published post's editor closes on Done.
+ * Edits a Topic Post's title and body, or a link Topic Post's link and note, with a save as its author types. Done
+ * saves what waits and closes the editor.
  */
 export function TopicPostEditor({
 	topicPost,
-	onPublished,
 	onDone,
 	onError,
 	saveTopicPostDraft,
+	fetchLinkPreview,
 	appendImage,
 	keepLostHtml,
 	imageWidthLimit,
-	elements: { Layout, TitleInput, Input, Toolbar, BodyControls, Footer },
+	elements: { Layout, Header, LinkInput, LinkCard, NoteInput, TitleInput, Input, Toolbar, BodyControls, Footer },
 }: TopicPostEditorProps & {
 	elements: TopicPostEditorElements
 	// how the platform puts a local image's bytes in an upload's form
@@ -115,18 +167,23 @@ export function TopicPostEditor({
 	// the widest a platform's editor that draws an image at its stored size shows one. a save puts the stored size back
 	imageWidthLimit?: number
 }) {
-	// the body the editor opened on, with each image on its own line, its word count, and whether the button's work is
-	// on its way
+	// the body the rich text input opens on, with each image on its own line, its word count, and whether Done's save is
+	// on its way. a return to written mode opens it on the note
 	const [initialHtml] = useState(() => toEditorHtml(topicPost.html, imageWidthLimit))
+	const [writtenHtml, setWrittenHtml] = useState(initialHtml)
 	const [wordCount, setWordCount] = useState(topicPost.wordCount)
-	const [isActing, setIsActing] = useState(false)
+	const [isDoneSaving, setIsDoneSaving] = useState(false)
 
-	// the save
+	// the save. a rejected link puts back the link the server holds
 	const topicPostSave = useTopicPostSave({
 		topicPost,
 		saveTopicPostDraft,
-		onSaveError: (topicPostWriteFailure) =>
-			onError(toTopicPostFailureMessage(topicPostWriteFailure, TOPIC_POST_LABELS.saveError)),
+		onSaveError: (topicPostWriteFailure, failedLinkUrl) => {
+			if (isLinkTopicPostRejection(topicPostWriteFailure)) {
+				topicPostLink.restoreSavedLink(failedLinkUrl)
+			}
+			onError(toTopicPostFailureMessage(topicPostWriteFailure, TOPIC_POST_LABELS.saveError))
+		},
 	})
 
 	// the body as last kept at its site paths, from which a platform's editor's losses come back, and each image's
@@ -163,36 +220,85 @@ export function TopicPostEditor({
 		imageWidthLimit,
 		onImageStored: (path, size) => storedImageSizesRef.current.set(path, size),
 	})
-	const isPublished = topicPost.publishedAt !== null
-	const isComplete = isTopicPostComplete(topicPostSave.title, wordCount)
 
-	// save what waits, then publish a draft or leave a published post's editor. a failed save keeps the editor open
-	async function handleAction(): Promise<void> {
-		setIsActing(true)
+	// open the rich text input on a body as it was last kept, with its word count
+	const openWrittenHtml = (html: string): void => {
+		previousHtmlRef.current = html
+		setWrittenHtml(toEditorHtml(html, imageWidthLimit))
+		setWordCount(toTopicPostWordCount(html))
+	}
+
+	// a new draft's form is kept once its first save goes through
+	const [isNewDraft] = useState(() => isEmptyTopicPostDraft(topicPost))
+	const isFormKept = !isNewDraft || topicPostSave.hasSaved
+
+	// the link field, the note, and the card. a return to written mode opens the rich text input on the note
+	const topicPostLink = useTopicPostLink({
+		topicPost,
+		topicPostSave,
+		fetchLinkPreview,
+		readWrittenHtml: () => previousHtmlRef.current,
+		onReturnToWrittenMode: openWrittenHtml,
+		isFormKept,
+	})
+
+	// a new draft shows both forms until a save keeps one, or a link moves it to the link form
+	const { isLinkMode, linkPreview } = topicPostLink
+	const isFormChoiceShown = !isFormKept && !isLinkMode
+
+	// whether the Topic Post may publish: a title and the fewest words, or a title, a link, and a note within its limit
+	const isComplete = isTopicPostComplete(
+		isLinkMode
+			? { kind: "link", title: topicPostSave.title, linkUrl: topicPostLink.linkUrl, noteText: topicPostLink.noteText }
+			: { kind: "written", title: topicPostSave.title, wordCount },
+	)
+
+	// save what waits, then leave the editor. a failed save keeps the editor open
+	async function handleDone(): Promise<void> {
+		setIsDoneSaving(true)
 		try {
-			if (!(await topicPostSave.saveNow())) {
-				return
-			}
-			if (isPublished) {
+			if (await topicPostSave.saveNow()) {
 				onDone()
-				return
-			}
-
-			// the publish returns the post as its readers see it, or why it stayed a draft
-			const topicPostWriteResult = await publishTopicPost(topicPost.id)
-			if (topicPostWriteResult.status === "saved") {
-				onPublished(topicPostWriteResult.topicPost)
-			} else {
-				onError(toTopicPostFailureMessage(topicPostWriteResult, TOPIC_POST_LABELS.publishError))
 			}
 		} finally {
-			setIsActing(false)
+			setIsDoneSaving(false)
 		}
 	}
 
 	return (
 		<Layout
 			editorRef={editorRef}
+			formChoice={
+				isFormChoiceShown
+					? {
+							linkFormHeading: TOPIC_POST_LABELS.linkFormHeading,
+							orLabel: TOPIC_POST_LABELS.formChoiceOr,
+							writtenHeading: TOPIC_POST_LABELS.writtenFormHeading,
+						}
+					: null
+			}
+			header={
+				<Header
+					title={toTopicPostEditorTitle(topicPost)}
+					doneLabel={TOPIC_POST_LABELS.done}
+					isDoneDisabled={isDoneSaving}
+					onDone={() => void handleDone()}
+				/>
+			}
+			linkInput={
+				topicPostLink.isLinkFieldShown && (
+					<LinkInput
+						value={topicPostLink.linkFieldValue}
+						label={TOPIC_POST_LABELS.linkLabel}
+						placeholder={TOPIC_POST_LABELS.linkPlaceholder}
+						maxLength={TOPIC_POST_LINK_URL_MAX_CHARS}
+						clearLabel={TOPIC_POST_LABELS.clearLink}
+						onChange={topicPostLink.changeLinkField}
+						onClear={topicPostLink.isLinkClearable ? topicPostLink.clearLink : null}
+					/>
+				)
+			}
+			linkCard={isLinkMode && linkPreview && <LinkCard linkPreview={toLinkCardPreview(linkPreview)} />}
 			titleInput={
 				<TitleInput
 					value={topicPostSave.title}
@@ -203,35 +309,48 @@ export function TopicPostEditor({
 				/>
 			}
 			toolbar={
-				<Toolbar {...toolbarProps}>
-					<BodyControls
-						editorRef={editorRef}
-						formatState={formatState}
-						previewUris={bodyImageUpload.previewUris}
-						isImageBlocked={formatState?.image?.isBlocking ?? false}
-						onPickImages={bodyImageUpload.uploadImages}
-						codeBlockLanguage={formatState?.codeBlock?.language ?? null}
-						isCodeBlockActive={formatState?.codeBlock?.isActive ?? false}
-						imageAlt={formatState?.image?.isActive ? (formatState.image.alt ?? "") : null}
-					/>
-				</Toolbar>
+				!isLinkMode && (
+					<Toolbar {...toolbarProps}>
+						<BodyControls
+							editorRef={editorRef}
+							formatState={formatState}
+							previewUris={bodyImageUpload.previewUris}
+							isImageBlocked={formatState?.image?.isBlocking ?? false}
+							onPickImages={bodyImageUpload.uploadImages}
+							codeBlockLanguage={formatState?.codeBlock?.language ?? null}
+							isCodeBlockActive={formatState?.codeBlock?.isActive ?? false}
+							imageAlt={formatState?.image?.isActive ? (formatState.image.alt ?? "") : null}
+						/>
+					</Toolbar>
+				)
 			}
 			footer={
 				<Footer
-					wordCountLabel={toTopicPostWordCountLabel(wordCount)}
+					lengthLabel={
+						isLinkMode
+							? toTopicPostNoteLengthLabel(topicPostLink.noteText.trim().length)
+							: toTopicPostWordCountLabel(wordCount)
+					}
 					isComplete={isComplete}
 					saveStatusLabel={NOTE_SAVE_STATUS_LABELS[topicPostSave.status]}
-					actionLabel={toActionLabel(isPublished, isActing)}
-					isActionDisabled={isActing || !isComplete}
-					onAction={() => void handleAction()}
 				/>
 			}
 		>
-			<Input
-				{...inputProps}
-				placeholder={TOPIC_POST_LABELS.bodyPlaceholder}
-				onPasteImages={bodyImageUpload.uploadImages}
-			/>
+			{isLinkMode ? (
+				<NoteInput
+					value={topicPostLink.noteText}
+					label={TOPIC_POST_LABELS.noteHeading}
+					placeholder={TOPIC_POST_LABELS.notePlaceholder}
+					onChange={topicPostLink.changeNote}
+				/>
+			) : (
+				<Input
+					{...inputProps}
+					defaultValue={writtenHtml}
+					placeholder={TOPIC_POST_LABELS.bodyPlaceholder}
+					onPasteImages={bodyImageUpload.uploadImages}
+				/>
+			)}
 		</Layout>
 	)
 }
@@ -241,12 +360,4 @@ export function TopicPostEditor({
 function toEditorHtml(html: string, imageWidthLimit: number | undefined): string {
 	const editorHtml = toBlockImageHtml(toApiBodyImageHtml(html))
 	return imageWidthLimit ? toWidthLimitedImageHtml(editorHtml, imageWidthLimit) : editorHtml
-}
-
-// the button's label: Done on a published post, and Publish on a draft, or Publishing while the publish is on its way
-function toActionLabel(isPublished: boolean, isActing: boolean): string {
-	if (isPublished) {
-		return TOPIC_POST_LABELS.done
-	}
-	return isActing ? TOPIC_POST_LABELS.publishing : TOPIC_POST_LABELS.publish
 }

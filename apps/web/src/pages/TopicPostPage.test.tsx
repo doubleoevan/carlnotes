@@ -1,7 +1,7 @@
 // The Topic Post keeps its reader markup and dimensions from the first server paint.
 import { expect, test } from "bun:test"
 import { renderToStaticMarkup } from "react-dom/server"
-import { TOPIC_POST_PAGE_ELEMENTS } from "./TopicPostPage"
+import { TOPIC_POST_PAGE_ELEMENTS } from "@/components/topicPost/topicPostPageElements"
 
 test("the server renders a Topic Post's body with its stored markup at the rich text's line spacing", () => {
 	// render a body with a heading and a paragraph, as the server does

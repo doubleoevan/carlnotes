@@ -1,11 +1,12 @@
-// Topic Post image replace tests: the post's page and its replaced files leave the edge after a regenerate and an
-// upload, the visitor pages leave the cache after any new image, and a private Topic's post and an unchanged image
-// purge nothing
+// Topic Post image tests: the Topic Post's page and its replaced files leave the edge after a regenerate and an upload,
+// the visitor pages leave the cache after any new image, a private Topic's Topic Post and an unchanged image purge
+// nothing, and a publish draws an image only for a Topic Post that has none
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import * as visitorPageCaches from "@carlnotes/db/visitorPageCaches"
 import * as edgePurge from "@carlnotes/server/edgePurge"
-import { replaceTopicPostImage } from "./topicPostImageRenders"
+import * as topicImageRenders from "../topicImages/topicImageRenders"
+import { replaceTopicPostImage, startTopicPostCreateImageRender } from "./topicPostImageRenders"
 
 // put back the connection pool and the module mocks after each test
 afterEach(() => {
@@ -63,4 +64,51 @@ test("a private Topic's post, and an image that came back under its own hash, pu
 	await replaceTopicPostImage({ ...UPLOAD, hash: "same-hash" })
 	expect(sameHashPurgeSpy).not.toHaveBeenCalled()
 	expect(clearVisitorPagesSpy).not.toHaveBeenCalled()
+})
+
+test("a guarded replace keeps a Topic Post whose image or link changed, and schedules the new files' deletion", async () => {
+	// the Topic Post read inside the replace now has an uploaded image in place of the one the caller read
+	const sentQueries = stubConnectionPool(({ text }) =>
+		text.startsWith("select") ? [["upload-hash", "topic-1", "public", "https://example.com/essay"]] : [],
+	)
+	const purgeSpy = spyOn(edgePurge, "purgeEdgeCacheTagAfterDeletion").mockResolvedValue()
+	const expectedImageAndLink = { imageHash: null, linkUrl: "https://example.com/essay" }
+	expect(
+		await replaceTopicPostImage({ ...UPLOAD, origin: "linkPreview", hash: "page-hash", expectedImageAndLink }),
+	).toBe(false)
+
+	// no image is written and nothing leaves the cache, and the page's files go after the grace
+	expect(sentQueries.some(({ text }) => text.startsWith("update"))).toBe(false)
+	expect(sentQueries.some(({ values }) => values.some((value) => String(value).includes("page-hash")))).toBe(true)
+	expect(purgeSpy).not.toHaveBeenCalled()
+
+	// the same Topic Post with the image and the link the caller read takes the new image
+	stubConnectionPool(({ text }) =>
+		text.startsWith("select") ? [[null, "topic-1", "public", "https://example.com/essay"]] : [],
+	)
+	expect(
+		await replaceTopicPostImage({ ...UPLOAD, origin: "linkPreview", hash: "page-hash", expectedImageAndLink }),
+	).toBe(true)
+	expect(purgeSpy.mock.calls).toEqual([["topic-post:post-1"]])
+})
+
+test("a publish draws an image for a Topic Post with none, and none for a Topic Post whose link page gave it one", async () => {
+	// the Topic Post's row: its Topic, its author, when it was published, and the image it has
+	let imageHash: string | null = null
+	stubConnectionPool(() => [["topic-1", "member-1", new Date(), imageHash]])
+	const renderSpy = spyOn(topicImageRenders, "startTopicImageRender").mockResolvedValue("render-1")
+
+	// no image starts a drawn one billed to the author
+	expect(await startTopicPostCreateImageRender("post-1")).toBe("render-1")
+	expect(renderSpy.mock.calls[0]?.[0]).toMatchObject({
+		topicId: "topic-1",
+		topicPostId: "post-1",
+		userId: "member-1",
+		kind: "create",
+	})
+
+	// an image the publish already set starts nothing
+	imageHash = "link-preview-hash"
+	expect(await startTopicPostCreateImageRender("post-1")).toBeNull()
+	expect(renderSpy).toHaveBeenCalledTimes(1)
 })

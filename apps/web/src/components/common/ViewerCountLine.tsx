@@ -1,7 +1,7 @@
-import type { ViewerCountPage } from "@carlnotes/contracts/viewerCounts"
 import {
 	ViewerCountLine as SharedViewerCountLine,
 	type ViewerCountLineElements,
+	type ViewerCountLineProps,
 } from "@carlnotes/core/components/ViewerCountLine"
 import { AnchorLink } from "@/components/common/AnchorLink"
 import { FlashingCount } from "@/components/common/FlashingCount"
@@ -20,21 +20,11 @@ const VIEWER_COUNT_LINE_ELEMENTS: ViewerCountLineElements = {
 }
 
 /**
- * A profile page's, a team page's, or a Topic Post page's last line on the web, with its Visitors count, empty in the
- * server render. A page whose read saved its count shows that count once it mounts.
+ * Shows a profile page's, a team page's, or a Topic Post page's last line on the web, with its Visitors count and any
+ * extra count, empty in the server render. A page whose read saved its count shows that count once it mounts.
  */
-export function ViewerCountLine({
-	viewerCountPage,
-	savedViewerCount,
-}: {
-	viewerCountPage: ViewerCountPage
-	savedViewerCount?: number
-}) {
-	return (
-		<SharedViewerCountLine
-			viewerCountPage={viewerCountPage}
-			savedViewerCount={savedViewerCount}
-			elements={VIEWER_COUNT_LINE_ELEMENTS}
-		/>
-	)
+export function ViewerCountLine(
+	props: Pick<ViewerCountLineProps, "viewerCountPage" | "savedViewerCount" | "extraCount">,
+) {
+	return <SharedViewerCountLine {...props} elements={VIEWER_COUNT_LINE_ELEMENTS} />
 }

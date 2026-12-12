@@ -1,19 +1,20 @@
-// Topic Post copy tests: the word count's label, when the editor shows, what a failed write says, and what a post's
-// share options take
+// Topic Post copy tests: the word count's label, when the editor shows, a link Topic Post's details, and what a Topic
+// Post's share options take
 import { expect, test } from "bun:test"
 import { toTopicPostBodyImagePath } from "@carlnotes/contracts/topicPostBodyImages"
 import { TOPIC_POST_DISCUSSION_STORY } from "./topicPostStories"
 import {
 	isTopicPostEditorShown,
 	isTopicPostFeaturable,
+	isTopicPostPublishShown,
 	isTopicPostUrlStale,
-	TOPIC_POST_LABELS,
+	toLinkTopicPostDetailsText,
 	toTopicPostBodyImageReports,
 	toTopicPostDetails,
 	toTopicPostDetailsText,
-	toTopicPostFailureMessage,
 	toTopicPostNotesMarkdown,
 	toTopicPostShare,
+	toTopicPostStatusLabel,
 	toTopicPostWordCount,
 	toTopicPostWordCountLabel,
 } from "./topicPosts"
@@ -30,9 +31,10 @@ test("a body's words are counted over its text, not its markup", () => {
 	expect(toTopicPostWordCount("<html><br></html>")).toBe(0)
 })
 
-test("a draft always shows its editor, and a published post only while its author edits it", () => {
-	expect(isTopicPostEditorShown({ publishedAt: null, isAuthor: true }, false)).toBe(true)
-	expect(isTopicPostEditorShown({ publishedAt: "2026-11-01T10:00:00Z", isAuthor: true }, false)).toBe(false)
+test("a draft opens in its editor until its Done, and a published Topic Post shows it only while its author edits it", () => {
+	expect(isTopicPostEditorShown({ publishedAt: null, isAuthor: true }, null)).toBe(true)
+	expect(isTopicPostEditorShown({ publishedAt: null, isAuthor: true }, false)).toBe(false)
+	expect(isTopicPostEditorShown({ publishedAt: "2026-11-01T10:00:00Z", isAuthor: true }, null)).toBe(false)
 	expect(isTopicPostEditorShown({ publishedAt: "2026-11-01T10:00:00Z", isAuthor: true }, true)).toBe(true)
 	expect(isTopicPostEditorShown({ publishedAt: "2026-11-01T10:00:00Z", isAuthor: false }, true)).toBe(false)
 })
@@ -44,33 +46,68 @@ test("a Topic Post can be featured once it is published on a public topic", () =
 	expect(isTopicPostFeaturable({ publishedAt: null, isTopicPublic: true })).toBe(false)
 })
 
-test("a published post's line gives its date and its reading time, and marks an edited post", () => {
-	const publishedPost = { publishedAt: "2026-11-03T16:00:00.000Z", wordCount: 750 }
-	expect(toTopicPostDetailsText(publishedPost)).toBe("Nov 3, 2026 · 3 min read")
-	expect(toTopicPostDetailsText({ ...publishedPost, editedAt: null })).not.toContain("edited")
-	expect(toTopicPostDetailsText({ ...publishedPost, editedAt: publishedPost.publishedAt })).toEndWith(" · edited")
+test("a published Topic Post's line gives its date and its reading time", () => {
+	const publishedTopicPost = { publishedAt: "2026-11-03T16:00:00.000Z", wordCount: 750 }
+	expect(toTopicPostDetailsText(publishedTopicPost)).toBe("Nov 3, 2026 · 3 min read")
 
 	// a short post reads in a minute, and a draft gives no reading time
-	expect(toTopicPostDetailsText({ ...publishedPost, wordCount: 40 })).toBe("Nov 3, 2026 · 1 min read")
+	expect(toTopicPostDetailsText({ ...publishedTopicPost, wordCount: 40 })).toBe("Nov 3, 2026 · 1 min read")
 	expect(toTopicPostDetailsText({ publishedAt: null, wordCount: 750 })).toBe("Draft")
 })
 
-test("a post page's details put its thread's comment count after the reading time and before edited", () => {
-	const editedPost = { publishedAt: "2026-11-03T16:00:00.000Z", wordCount: 750, editedAt: "2026-11-03T16:05:00.000Z" }
-	expect(toTopicPostDetails(editedPost, 4)).toEqual(["Nov 3, 2026", "3 min read", "4 hot takes", "edited"])
-	expect(toTopicPostDetails({ ...editedPost, editedAt: null }, 1)).toEqual(["Nov 3, 2026", "3 min read", "1 hot take"])
+test("a Topic Post page's details put its thread's comment count after the reading time", () => {
+	const publishedTopicPost = { publishedAt: "2026-11-03T16:00:00.000Z", wordCount: 750 }
+	expect(toTopicPostDetails(publishedTopicPost, 4)).toEqual(["Nov 3, 2026", "3 min read", "4 hot takes"])
+	expect(toTopicPostDetails(publishedTopicPost, 1)).toEqual(["Nov 3, 2026", "3 min read", "1 hot take"])
 
 	// a count of zero, a count that was not read, and a card's line all leave the count out
-	expect(toTopicPostDetails(editedPost, 0)).toEqual(["Nov 3, 2026", "3 min read", "edited"])
-	expect(toTopicPostDetails(editedPost, null)).toEqual(["Nov 3, 2026", "3 min read", "edited"])
-	expect(toTopicPostDetailsText(editedPost)).toBe("Nov 3, 2026 · 3 min read · edited")
+	expect(toTopicPostDetails(publishedTopicPost, 0)).toEqual(["Nov 3, 2026", "3 min read"])
+	expect(toTopicPostDetails(publishedTopicPost, null)).toEqual(["Nov 3, 2026", "3 min read"])
+	expect(toTopicPostDetailsText(publishedTopicPost)).toBe("Nov 3, 2026 · 3 min read")
 })
 
-test("a failed write says why, and a failure with no words of its own gets the fallback", () => {
-	expect(toTopicPostFailureMessage({ status: "conflict", version: 3 }, "fallback")).toBe(TOPIC_POST_LABELS.conflict)
-	expect(toTopicPostFailureMessage({ status: "incomplete" }, "fallback")).toBe(TOPIC_POST_LABELS.incompleteError)
-	expect(toTopicPostFailureMessage({ status: "failed", message: "Carl's words" }, "fallback")).toBe("Carl's words")
-	expect(toTopicPostFailureMessage({ status: "failed", message: null }, "fallback")).toBe("fallback")
+test("the author reads Draft or Edited beside Publish, which shows on a draft and an unpublished edit", () => {
+	// a draft, an unpublished edit, and a published Topic Post with none
+	const publishedAt = "2026-11-03T16:00:00.000Z"
+	const topicPostDraft = { publishedAt: null, editedAt: null, isAuthor: true }
+	const editedTopicPost = { publishedAt, editedAt: "2026-11-03T16:05:00.000Z", isAuthor: true }
+	const publishedTopicPost = { publishedAt, editedAt: null, isAuthor: true }
+	expect([topicPostDraft, editedTopicPost, publishedTopicPost].map(toTopicPostStatusLabel)).toEqual([
+		"Draft",
+		"Edited",
+		null,
+	])
+
+	// Publish shows for its author alone, on a draft and an unpublished edit
+	expect(isTopicPostPublishShown(topicPostDraft)).toBe(true)
+	expect(isTopicPostPublishShown(editedTopicPost)).toBe(true)
+	expect(isTopicPostPublishShown(publishedTopicPost)).toBe(false)
+	expect(isTopicPostPublishShown({ ...editedTopicPost, isAuthor: false })).toBe(false)
+})
+
+test("a link Topic Post's details show its article's reading time, or its domain with an arrow until Carl reads it", () => {
+	const linkTopicPost = {
+		publishedAt: "2026-11-03T16:00:00.000Z",
+		wordCount: 12,
+		kind: "link" as const,
+		linkUrl: "https://www.medium.com/@carl/flat-burrs",
+	}
+	expect(toTopicPostDetails(linkTopicPost, 2)).toEqual(["Nov 3, 2026", "medium.com \u2197\uFE0E", "2 hot takes"])
+	expect(toTopicPostDetailsText(linkTopicPost)).toBe("Nov 3, 2026 · medium.com \u2197\uFE0E")
+
+	// a read article shows its own reading time in place of the domain
+	expect(toTopicPostDetails({ ...linkTopicPost, linkWordCount: 2500 }, 1)).toEqual([
+		"Nov 3, 2026",
+		"10 min read",
+		"1 hot take",
+	])
+
+	// a draft shows no domain, and a link Topic Post with no link falls back to the reading time
+	expect(toTopicPostDetailsText({ ...linkTopicPost, publishedAt: null })).toBe("Draft")
+	expect(toTopicPostDetailsText({ ...linkTopicPost, linkUrl: null })).toBe("Nov 3, 2026 · 1 min read")
+
+	// the domain line is the domain with its arrow
+	expect(toLinkTopicPostDetailsText("example.com")).toBe("example.com \u2197\uFE0E")
 })
 
 test("a post page's url moves to the post's titled path, and a url that left for another page is left alone", () => {

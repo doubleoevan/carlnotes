@@ -99,16 +99,19 @@ export type FetchValidators = { etag: string | null; lastModified: string | null
 // what a Resource is: read, watch, or listen
 type ResourceKind = (typeof resourceKinds)[number]
 
+// what a fetch may name beside its url and kind: the transcript the publisher declared, the moment after which no
+// retry wait may end, and the signal that aborts a Firecrawl request
+type FetchContentOptions = { transcriptUrl?: string | null; waitDeadlineAt?: number | null; signal?: AbortSignal }
+
 /**
  * Fetch one Resource's content by the path its kind and url select. A transcript or caption path that produces no text
  * throws an error. A listen Resource that declares no transcript returns empty text at no cost. A scrape that Firecrawl
- * rate limits waits and tries again, and starts no wait that would end after the wait deadline.
+ * rate limits waits and tries again, starts no wait that would end after the wait deadline, and aborts on the signal.
  */
 export async function fetchContent(
 	url: string,
 	resourceKind: ResourceKind,
-	transcriptUrl: string | null = null,
-	waitDeadlineAt: number | null = null,
+	{ transcriptUrl = null, waitDeadlineAt = null, signal }: FetchContentOptions = {},
 ): Promise<FetchResult> {
 	// a transcript that the publisher declared is the page's words without the page, whatever kind of Resource it is
 	if (transcriptUrl) {
@@ -129,7 +132,7 @@ export async function fetchContent(
 
 	// only a video publishes captions worth reading, so anything else is scraped
 	if (resourceKind !== "watch") {
-		return fetchFirecrawlMarkdown(url, waitDeadlineAt)
+		return fetchFirecrawlMarkdown({ url, waitDeadlineAt, signal })
 	}
 
 	// a video's words are published as its caption track, so the url selects which host to ask for it
@@ -139,14 +142,21 @@ export async function fetchContent(
 			return captionHost.fetchTranscript(videoId)
 		}
 	}
-	return fetchFirecrawlMarkdown(url, waitDeadlineAt)
+	return fetchFirecrawlMarkdown({ url, waitDeadlineAt, signal })
 }
 
 // what Firecrawl returns for a scraped page: its Markdown and its metadata
 type FirecrawlScrape = { data?: { markdown?: string; metadata?: Record<string, unknown> } }
 
+// the page a scrape reads, the moment after which no retry wait may end, and the signal that aborts its requests
+type FetchFirecrawlMarkdownOptions = { url: string; waitDeadlineAt: number | null; signal?: AbortSignal }
+
 // scrape one url to Markdown via Firecrawl
-async function fetchFirecrawlMarkdown(url: string, waitDeadlineAt: number | null): Promise<FetchResult> {
+async function fetchFirecrawlMarkdown({
+	url,
+	waitDeadlineAt,
+	signal,
+}: FetchFirecrawlMarkdownOptions): Promise<FetchResult> {
 	// Firecrawl requires a key. throw an error when it isn't set so the review can fall back to the snippet
 	const apiKey = Bun.env.FIRECRAWL_API_KEY
 	if (!apiKey) {
@@ -157,7 +167,7 @@ async function fetchFirecrawlMarkdown(url: string, waitDeadlineAt: number | null
 	// score the snippet instead
 	const payload = await runWithRetries({
 		attempts: SCRAPE_ATTEMPTS,
-		runAttempt: () => requestFirecrawlScrape(url, apiKey),
+		runAttempt: () => requestFirecrawlScrape({ url, apiKey, signal }),
 		isRetryable: isRetryableFirecrawlFault,
 		toDelayMs: (error, attempt) => toScrapeDelayMs({ error, attempt, waitDeadlineAt }),
 	})
@@ -177,13 +187,21 @@ async function fetchFirecrawlMarkdown(url: string, waitDeadlineAt: number | null
 	return { text: markdown, cost: FIRECRAWL_COST_PER_FETCH, etag, lastModified, title, faviconUrl }
 }
 
-// ask Firecrawl for the main-content Markdown of one page, bounded by the fetch timeout
-async function requestFirecrawlScrape(url: string, apiKey: string): Promise<FirecrawlScrape> {
+// the page to scrape, the Firecrawl key, and the caller's signal that aborts the request before its own timeout
+type RequestFirecrawlScrapeOptions = { url: string; apiKey: string; signal?: AbortSignal }
+
+// ask Firecrawl for the main-content Markdown of one page, bounded by the fetch timeout and the caller's signal
+async function requestFirecrawlScrape({
+	url,
+	apiKey,
+	signal,
+}: RequestFirecrawlScrapeOptions): Promise<FirecrawlScrape> {
+	const timeoutSignal = AbortSignal.timeout(SCRAPE_TIMEOUT_MS)
 	const response = await fetch(FIRECRAWL_ENDPOINT, {
 		method: "POST",
 		headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
 		body: JSON.stringify({ url, formats: ["markdown"], onlyMainContent: true }),
-		signal: AbortSignal.timeout(SCRAPE_TIMEOUT_MS),
+		signal: signal ? AbortSignal.any([timeoutSignal, signal]) : timeoutSignal,
 	})
 
 	// Firecrawl's unauthorized, payment required, timeout, rate limit, and server error statuses are faults on its

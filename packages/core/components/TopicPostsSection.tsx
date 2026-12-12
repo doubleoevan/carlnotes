@@ -31,7 +31,7 @@ export type TopicPostsSectionElements = CardsSectionElements & {
 export type TopicPostsSectionProps = TopicPostsResponse & {
 	title?: string
 	emptyText?: string
-	onNewPost: () => void
+	onNewTopicPost: () => void
 	isCreating: boolean
 	serverPages?: ServerCardPages<TopicPostCard>
 }
@@ -45,7 +45,7 @@ export function TopicPostsSection({
 	canPublish,
 	title = OPEN_MIC_TITLE,
 	emptyText = TOPIC_POST_LABELS.empty,
-	onNewPost,
+	onNewTopicPost,
 	isCreating,
 	serverPages,
 	elements,
@@ -54,7 +54,7 @@ export function TopicPostsSection({
 	const topicPostsSection = { ...TOPIC_POSTS_SECTION, title }
 	const hasTopicPosts = topicPosts.length > 0
 	const newPostButton = canPublish ? (
-		<NewPostButton label={TOPIC_POST_LABELS.newPost} isDisabled={isCreating} onPress={onNewPost} />
+		<NewPostButton label={TOPIC_POST_LABELS.newPost} isDisabled={isCreating} onPress={onNewTopicPost} />
 	) : null
 
 	// a section with no Topic Post shows only to a user who may publish, with the button beside the empty line and no

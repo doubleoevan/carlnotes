@@ -30,7 +30,7 @@ test("the topic post MCP view shows the post with its player and its thread, and
 		const bodyImageRequest = page.waitForRequest(TOPIC_POST_BODY_IMAGE_URL)
 		await sendToolResult(toTopicPostToolResult())
 
-		// the image from the site, the title with its author and date, the summary in the info popup, and the body
+		// the image from the site, the title with its author and date, and the body
 		await frame.getByRole("heading", { level: 1, name: TOPIC_POST.title }).waitFor()
 		await frame.locator(`img[src="${TEST_SITE_URL}${TOPIC_POST.image?.page.url}"]`).waitFor()
 		await frame.getByRole("link", { name: TOPIC_POST.author.username }).first().waitFor()
@@ -41,13 +41,11 @@ test("the topic post MCP view shows the post with its player and its thread, and
 		await frame.locator('img[alt="A cupping table"]').waitFor()
 		await bodyImageRequest
 		await frame.locator('codeblock[data-language="typescript"][data-colored] .hljs-keyword').waitFor()
-		await frame.getByRole("button", { name: "About this post" }).click()
-		await frame.getByText(TOPIC_POST.summary ?? "").waitFor()
 
-		// the popup shows the post it was given with no Share, and closes before the page under it is pressed
-		await frame.getByText("Carl's Notes").waitFor()
+		// the summary shows as Carl's Take on the page, with no info popup and no Share
+		await frame.getByText(TOPIC_POST.summary ?? "").waitFor()
+		expect(await frame.getByRole("button", { name: "About this post" }).count()).toBe(0)
 		expect(await frame.getByRole("button", { name: /^Share/ }).count()).toBe(0)
-		await frame.getByRole("button", { name: "Close" }).click()
 
 		// a link in the body opens through the host
 		await frame.getByText("the roast notes").click()
@@ -65,7 +63,7 @@ test("the topic post MCP view shows the post with its player and its thread, and
 		expect(toolCalls).toEqual([])
 
 		// the discussion plays the recording the tool result holds, whose url has the play token
-		await frame.getByRole("button", { name: /^Play Coffee Break Recap/ }).click()
+		await frame.getByRole("button", { name: /^Play Coffee Break Discussion/ }).click()
 		await frame.locator('audio[src^="data:audio/wav"]').waitFor({ state: "attached" })
 		expect(toolCalls).toEqual([])
 	})

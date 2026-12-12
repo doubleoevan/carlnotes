@@ -6,7 +6,7 @@ import { SKELETON_SHAPE_CLASS } from "./styleClasses"
 /**
  * A topic image's width in a page header. It is as tall as a podcast episode cover at 3:2, and smaller on a phone.
  */
-export const HEADER_TOPIC_IMAGE_CLASS = "w-36 rounded-xs sm:w-54"
+export const HEADER_TOPIC_IMAGE_CLASS = "w-36 rounded-lg sm:w-54"
 
 // the topic header grid's layouts from sm up, by whether the topic has tags and whether the row has actions: the
 // title, the byline, and the tags beside the image. the last row stretches to the image's bottom, and the actions

@@ -3,6 +3,7 @@ import {
 	type PodcastEpisodePlayerCardElements,
 	PodcastEpisodePlayerCard as SharedPodcastEpisodePlayerCard,
 } from "@carlnotes/core/components/PodcastEpisodePlayerCard"
+import { cn } from "@carlnotes/nightshift/classNames"
 import { Rss } from "lucide-react-native"
 import { type ComponentProps, type ComponentRef, type RefObject, useMemo } from "react"
 import { View } from "react-native"
@@ -11,6 +12,7 @@ import { Button } from "@/components/primitives/button"
 import { Icon } from "@/components/primitives/icon"
 import { Text } from "@/components/primitives/text"
 import { MoreButton } from "@/components/topic/MoreButton"
+import { INFO_CARD_CLASS } from "@/sectionClasses"
 import {
 	MOBILE_PLAYBACK_CONTROL_BUTTON_CLASS,
 	PlaybackSpeedButton,
@@ -24,9 +26,7 @@ import { PodcastEpisodeSeekBar } from "./PodcastEpisodeSeekBar"
 
 const elements: PodcastEpisodePlayerCardElements<ChapterTopicFeed> = {
 	Group: View,
-	Card: ({ children }) => (
-		<View className="gap-4 rounded-lg border border-separator bg-card p-5 shadow-raised">{children}</View>
-	),
+	Card: ({ children }) => <View className={cn(INFO_CARD_CLASS, "gap-4")}>{children}</View>,
 	PlayButton: PodcastEpisodePlayButton,
 	Details: PodcastEpisodeDetails,
 	Controls: ({ podcastEpisode, playbackRate }) => (

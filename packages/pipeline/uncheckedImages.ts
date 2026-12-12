@@ -92,7 +92,8 @@ export async function publishUploadedImage({
 		case "podcastEpisodeImage":
 			return replacePodcastEpisodeImage({ podcastEpisodeId: subjectId, ...uploadedImageRow, hash: imageHash })
 		case "topicPostImage":
-			return replaceTopicPostImage({ topicPostId: subjectId, ...uploadedImageRow, hash: imageHash })
+			await replaceTopicPostImage({ topicPostId: subjectId, ...uploadedImageRow, hash: imageHash })
+			return
 		// a film's image also starts the rebuild of its intro and sign-off
 		case "topicPodcastEpisodeVideoImage": {
 			if (!topicVideoId) {

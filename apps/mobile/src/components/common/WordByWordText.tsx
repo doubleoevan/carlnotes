@@ -14,11 +14,13 @@ function PendingText({ children }: { children: string }) {
 export function WordByWordText({
 	children,
 	isInline,
+	isFullLength,
 	wordIntervalMs,
 	initialDelayMs,
 }: {
 	children: string
 	isInline?: boolean
+	isFullLength?: boolean
 	wordIntervalMs?: number
 	initialDelayMs?: number
 }) {
@@ -41,11 +43,19 @@ export function WordByWordText({
 	if (isInline) {
 		return words
 	}
+
+	// a full-length text grows with its words, and any other scrolls in its bounded box
+	const paragraph = (
+		<Text accessibilityLabel={children} className={cn(NOTE_TEXT_CLASS, "font-normal")}>
+			{words}
+		</Text>
+	)
+	if (isFullLength) {
+		return paragraph
+	}
 	return (
 		<ScrollBox shouldShowBorderOnOverflow maxHeight={maxHeight} scrollToTopOn={children}>
-			<Text accessibilityLabel={children} className={cn(NOTE_TEXT_CLASS, "font-normal")}>
-				{words}
-			</Text>
+			{paragraph}
 		</ScrollBox>
 	)
 }

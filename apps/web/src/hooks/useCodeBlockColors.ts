@@ -1,6 +1,6 @@
 // a Topic Post's code block colors: the highlighter loads only for a body with a code block to color, and colors a
 // reader's rendered blocks in place and the editor's blocks as they are typed
-import { PLAIN_TEXT_LANGUAGE } from "@carlnotes/contracts/topicPosts"
+import { PLAIN_TEXT_LANGUAGE } from "@carlnotes/contracts/codeBlockLanguages"
 import { type RefObject, useEffect } from "react"
 
 // a code block that is not Plain text, in a body's html

@@ -1,10 +1,20 @@
 // the topic post tables: a topic's posts and the recorded discussions of them
 import type { PodcastEpisodeTurn } from "@carlnotes/contracts/payloads"
 import { sql } from "drizzle-orm"
-import { index, integer, jsonb, numeric, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core"
-import { primaryId, timestamps, topicImageOrigin, topicPostDiscussionKind, topicPostDiscussionStatus } from "./columns"
+import { check, index, integer, jsonb, numeric, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core"
+import {
+	primaryId,
+	timestamps,
+	topicImageOrigin,
+	topicPostDiscussionKind,
+	topicPostDiscussionStatus,
+	topicPostKind,
+} from "./columns"
 import { topics } from "./topics"
 import { users } from "./users"
+
+// a published Topic Post's unpublished edit: the title, the body with its word count, and a link Topic Post's link
+export type TopicPostPendingEdit = { title: string; html: string; wordCount: number; linkUrl: string | null }
 
 // one long-form post on a topic by its owner or a member of a team that holds it. a draft until it is published
 export const topicPosts = pgTable(
@@ -20,12 +30,22 @@ export const topicPosts = pgTable(
 			.references(() => users.id, { onDelete: "cascade" }),
 		// the title, empty until the author writes one
 		title: text("title").notNull().default(""),
-		// the sanitized HTML body, the count of the words in its text, and the version a save that changes it raises
+		// written for the author's own writing, or link for an article on another site with the author's note
+		kind: topicPostKind("kind").notNull().default("written"),
+		// a link Topic Post's canonical article url, and the count of the words in the article's text, null until Carl
+		// reads it
+		linkUrl: text("link_url"),
+		linkWordCount: integer("link_word_count"),
+		// the sanitized HTML body, the count of the words in its text, and the version a save that changes it raises.
+		// a link Topic Post's body is its note
 		html: text("html").notNull().default(""),
 		wordCount: integer("word_count").notNull().default(0),
 		version: integer("version").notNull().default(1),
-		// when the post was published, null for a draft, and when its author last edited it after that
+		// when the Topic Post was published, null for a draft
 		publishedAt: timestamp("published_at", { withTimezone: true }),
+		// a published Topic Post's edit that its readers see once its author publishes it, null while it has none, and when
+		// its author last published an edit
+		pendingEdit: jsonb("pending_edit").$type<TopicPostPendingEdit>(),
 		editedAt: timestamp("edited_at", { withTimezone: true }),
 		// the summary a model wrote on publishing, null until it is written, and what writing it cost in dollars
 		summary: text("summary"),
@@ -42,6 +62,8 @@ export const topicPosts = pgTable(
 		profileOrder: integer("profile_order"),
 		// the unique people who opened the post's page, all time
 		viewerCount: integer("viewer_count").notNull().default(0),
+		// the unique people who opened a link Topic Post's article from its page, all time
+		linkClickCount: integer("link_click_count").notNull().default(0),
 		// created and updated timestamps
 		...timestamps(),
 	},
@@ -55,6 +77,9 @@ export const topicPosts = pgTable(
 		index("topic_posts_author_profile_order_idx")
 			.on(table.authorUserId, table.profileOrder)
 			.where(sql`${table.profileOrder} is not null`),
+		// a link Topic Post names its article, and a written Topic Post names none
+		check("topic_posts_link_shape", sql`${table.kind} <> 'link' or ${table.linkUrl} is not null`),
+		check("topic_posts_written_shape", sql`${table.kind} <> 'written' or ${table.linkUrl} is null`),
 	],
 )
 

@@ -108,6 +108,32 @@ test("toPageFaviconUrl keeps an icon only for a page that stayed on the requeste
 	expect(toPageFaviconUrl({ url: "https://news.example/story" }, "https://news.example/story")).toBeNull()
 })
 
+// a caller's signal aborts the Firecrawl request before the request's own timeout
+test("fetchContent aborts a Firecrawl request once the caller's signal aborts", async () => {
+	// the key, and a request that waits until its signal aborts
+	const restoreEnvSettings = saveEnvSettings(["FIRECRAWL_API_KEY"])
+	Bun.env.FIRECRAWL_API_KEY = "test-key"
+	const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(
+		((_url: string, requestInit: RequestInit) =>
+			new Promise((_resolve, reject) => {
+				requestInit.signal?.addEventListener("abort", () => reject(requestInit.signal?.reason))
+			})) as unknown as typeof fetch,
+	)
+	try {
+		// the caller's signal aborts after a moment, which ends the scrape with no retry
+		const signal = AbortSignal.timeout(10)
+		const scrapeResult = await fetchContent("https://example.com/page", "read", { signal }).catch(
+			(error: unknown) => error,
+		)
+		expect(scrapeResult).toBeInstanceOf(DOMException)
+		expect(fetchSpy).toHaveBeenCalledTimes(1)
+	} finally {
+		// restore the request and the key for the tests that follow
+		fetchSpy.mockRestore()
+		restoreEnvSettings()
+	}
+})
+
 // scrape a page against the given Firecrawl replies, with instant waits, and return the scrape's result or its error
 // with how many requests and waits it made
 async function scrapeWithReplies(
@@ -122,7 +148,7 @@ async function scrapeWithReplies(
 	)
 	const sleepSpy = spyOn(Bun, "sleep").mockResolvedValue(undefined)
 	try {
-		const scrapeResult = await fetchContent("https://example.com/page", "read", null, waitDeadlineAt).catch(
+		const scrapeResult = await fetchContent("https://example.com/page", "read", { waitDeadlineAt }).catch(
 			(error: unknown) => error,
 		)
 		return { scrapeResult, requestCount: fetchSpy.mock.calls.length, waitCount: sleepSpy.mock.calls.length }

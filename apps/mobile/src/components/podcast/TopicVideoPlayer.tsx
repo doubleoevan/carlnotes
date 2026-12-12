@@ -8,6 +8,7 @@ import {
 	type TopicVideoSurfaceControls,
 } from "@carlnotes/core/components/TopicVideoPlayer"
 import { playTopicVideo } from "@carlnotes/core/stores/podcastEpisodePlayerStore"
+import { cn } from "@carlnotes/nightshift/classNames"
 import { Image } from "expo-image"
 import { isPictureInPictureSupported, VideoView } from "expo-video"
 import { Captions, CaptionsOff, Maximize, PictureInPicture2, Play, Volume2, VolumeX } from "lucide-react-native"
@@ -18,6 +19,7 @@ import { Icon } from "@/components/primitives/icon"
 import { Text } from "@/components/primitives/text"
 import { InspectionBadge } from "@/components/primitives/topic-image"
 import { useApiImageProps } from "@/hooks/useApiImageProps"
+import { INFO_CARD_CLASS } from "@/sectionClasses"
 import { useTopicVideoPlayer } from "@/useTopicVideoPlayer"
 import {
 	MOBILE_PLAYBACK_CONTROL_BUTTON_CLASS,
@@ -58,9 +60,7 @@ const playButtonElements: PodcastEpisodePlayButtonElements = {
 
 export const TOPIC_VIDEO_PLAYER_ELEMENTS: TopicVideoPlayerElements = {
 	Group: ({ children, className }) => <View className={className}>{children}</View>,
-	Card: ({ children }) => (
-		<View className="gap-3 rounded-lg border border-separator bg-card p-5 shadow-raised">{children}</View>
-	),
+	Card: ({ children }) => <View className={cn(INFO_CARD_CLASS, "gap-3")}>{children}</View>,
 	Title: ({ children, className }) => (
 		<Text accessibilityRole="header" className={className}>
 			{children}

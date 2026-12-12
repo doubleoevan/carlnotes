@@ -15,8 +15,8 @@ import {
 	loadTeamCards,
 	toProfileSectionRowIds,
 } from "./profileCards"
+import * as topicPostCards from "./topicPost/topicPostCards"
 import type { TopicPostRow } from "./topicPost/topicPosts"
-import * as topicPosts from "./topicPost/topicPosts"
 
 // put the connection pool and the spies back after each test
 afterEach(() => {
@@ -369,9 +369,9 @@ test("a profile's Topic Posts are every one: the featured ones, then the rest ne
 		}) as TopicPostRow
 
 	// the rows in the profile order: the featured post, then the rest newest first
-	spyOn(topicPosts, "loadProfileOrderTopicPostPage").mockResolvedValue({
+	spyOn(topicPostCards, "loadProfileOrderTopicPostPage").mockResolvedValue({
 		position: { page: 0, totalCount: 4 },
-		pinned: 1,
+		featuredCount: 1,
 		rows: [
 			toTopicPostRow("post-a-featured", "topic-a", 1, 1),
 			toTopicPostRow("post-a-new", "topic-a", null, 9),
@@ -379,7 +379,7 @@ test("a profile's Topic Posts are every one: the featured ones, then the rest ne
 			toTopicPostRow("post-b-old", "topic-b", null, 2),
 		],
 	})
-	spyOn(topicPosts, "toTopicPostCards").mockImplementation(async (topicPostRows) =>
+	spyOn(topicPostCards, "toTopicPostCards").mockImplementation(async (topicPostRows) =>
 		topicPostRows.map(
 			({ topicPost }) => ({ id: topicPost.id, publishedAt: topicPost.publishedAt?.toISOString() ?? null }) as never,
 		),
@@ -405,12 +405,12 @@ test("a profile counts featured Topic Posts beyond its first page", async () => 
 		topicPost: { id: `post-${i}`, topicId: "topic-a", profileOrder: i < 14 ? i + 1 : null, publishedAt: new Date() },
 		topic: { id: "topic-a", visibility: "public" },
 	})) as TopicPostRow[]
-	const loadRowsSpy = spyOn(topicPosts, "loadProfileOrderTopicPostPage").mockResolvedValue({
+	const loadRowsSpy = spyOn(topicPostCards, "loadProfileOrderTopicPostPage").mockResolvedValue({
 		rows: topicPostRows.slice(0, 6),
 		position: { page: 0, totalCount: 20 },
-		pinned: 14,
+		featuredCount: 14,
 	})
-	spyOn(topicPosts, "toTopicPostCards").mockImplementation(async (rows) =>
+	spyOn(topicPostCards, "toTopicPostCards").mockImplementation(async (rows) =>
 		rows.map(({ topicPost }) => ({ id: topicPost.id }) as never),
 	)
 
@@ -427,9 +427,9 @@ test("a team's Topic Post cards are every post read, in the order read, from one
 	const toTopicPostRow = (id: string, topicId: string, profileOrder: number | null): TopicPostRow =>
 		({ topicPost: { id, topicId, profileOrder, publishedAt: new Date() }, topic: { id: topicId } }) as TopicPostRow
 	stubConnectionPool(() => [])
-	const loadRowsSpy = spyOn(topicPosts, "loadProfileOrderTopicPostPage").mockResolvedValue({
+	const loadRowsSpy = spyOn(topicPostCards, "loadProfileOrderTopicPostPage").mockResolvedValue({
 		position: { page: 0, totalCount: 4 },
-		pinned: 1,
+		featuredCount: 1,
 		rows: [
 			toTopicPostRow("post-a-featured", "topic-a", 1),
 			toTopicPostRow("post-a-new", "topic-a", null),
@@ -437,13 +437,13 @@ test("a team's Topic Post cards are every post read, in the order read, from one
 			toTopicPostRow("post-b-old", "topic-b", null),
 		],
 	})
-	const toCardsSpy = spyOn(topicPosts, "toTopicPostCards").mockImplementation(async (rows) =>
+	const toCardsSpy = spyOn(topicPostCards, "toTopicPostCards").mockImplementation(async (rows) =>
 		rows.map(({ topicPost }) => ({ id: topicPost.id }) as never),
 	)
 
 	// all four posts in the order read
-	const { topicPostCards } = await loadTeamCards(TEAM_TOPIC_ROWS, "user-1")
-	expect(topicPostCards.map((topicPostCard) => topicPostCard.id)).toEqual([
+	const teamCards = await loadTeamCards(TEAM_TOPIC_ROWS, "user-1")
+	expect(teamCards.topicPostCards.map((topicPostCard) => topicPostCard.id)).toEqual([
 		"post-a-featured",
 		"post-a-new",
 		"post-b-new",

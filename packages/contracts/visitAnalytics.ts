@@ -2,7 +2,7 @@ import type { AnalyticsEventProperties, VisitAnalyticsEvent } from "./analyticsE
 import type { Visibility } from "./enums"
 import type { PodcastEpisodeFormat } from "./podcast"
 import { toReportedPath } from "./reportedPath"
-import { toDiscussionTopicPostId } from "./topicPosts"
+import { toDiscussionTopicPostId } from "./topicPostDiscussions"
 
 // the property of a web vitals event with one metric in it, which repeats the page's url
 const WEB_VITALS_METRIC_PATTERN = /^\$web_vitals_\w+_event$/
@@ -55,9 +55,11 @@ export type TopicVideoDialogSurface =
 	| "profile-videos"
 	| "team-videos"
 	| "topic-videos"
+	// the Video button on a podcast episode's row of the news
 	| "home-news"
 	| "profile-news"
 	| "team-news"
+	// the film button on a podcast episode's chapter pill
 	| "chapter"
 	// the play button over the film's poster in a topic's info
 	| "topic-info"

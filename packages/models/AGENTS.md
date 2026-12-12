@@ -171,3 +171,7 @@ inspection and an empty block for every other kind. `packages/pipeline/inspectio
 Run `bun run smoke:inspect-model` to check the inspection model through `inspectModel.smoke.ts`.
 The finding pass and recheck share the hot path rule in `prompts/inspection-hot-path.md`.
 Both shows use the title, description, audience, speech and sign-off fragments in `prompts/podcast-episode-*.md`.
+The written and link Topic Post summary prompts share `topic-post-summary-length.md` and `topic-post-summary-voice.md`,
+and the two discussion prompts share `topic-post-discussion-opening.md`, `-numbers.md`, `-opinions.md`,
+`-comments-and-note.md`, and `-length.md`. Their builders in `@carlnotes/pipeline/topicPosts` write each fragment with
+the subject noun, post or article, and the limits before they splice it.

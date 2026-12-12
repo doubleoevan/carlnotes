@@ -7,14 +7,14 @@ import type { ReactionSummary, SocialTarget } from "@carlnotes/contracts/social"
 import type { TopicImageUrls } from "@carlnotes/contracts/topicImages"
 import {
 	TOPIC_POST_DISCUSSION_TITLE,
-	type TopicPostResponse,
 	toTopicPostDiscussionPodcastEpisode,
-} from "@carlnotes/contracts/topicPosts"
+} from "@carlnotes/contracts/topicPostDiscussions"
+import type { TopicPostResponse } from "@carlnotes/contracts/topicPosts"
 import { useQuery } from "@tanstack/react-query"
 import { type ComponentType, type PropsWithChildren, type ReactNode, useState } from "react"
 import { toTopicCountsDetails } from "../lib/detailsLine"
 import { toTopicPostDiscussionInfoText } from "../lib/topicPostDiscussions"
-import { TOPIC_POST_LABELS, toTopicPostNotesMarkdown } from "../lib/topicPosts"
+import { TOPIC_POST_LABELS, toTopicPostBylineLabel, toTopicPostNotesMarkdown } from "../lib/topicPosts"
 
 // what the popup opens from: the post's id and its title. a row around the button opens the popup too, through isOpen
 // and onOpenChange, and a page that already read the post passes it, so the popup reads nothing
@@ -131,7 +131,7 @@ function TopicPostInfoSections({
 	return (
 		<>
 			{/* the author, the reactions right after the byline, and Share at the right */}
-			<Section label={TOPIC_POST_LABELS.writtenBy}>
+			<Section label={toTopicPostBylineLabel(topicPost)}>
 				<AuthorRow share={isPublished && <ShareButton topicPost={topicPost} />}>
 					<Byline author={topicPost.author} />
 					{isPublished && (

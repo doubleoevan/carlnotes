@@ -1114,6 +1114,15 @@ Check for:
      `packages/pipeline/inspections/repositoryJournal.ts` (now `repositoryJournalReads.ts`), and
      `toInspectionSourceLines` and `InspectionSourceLines` in
      `packages/pipeline/topicVideo/inspectionCodeStills.ts` (now `inspectionSourceLines.ts`)
+   - `topicFindingLinkPreviewResponse` in `packages/contracts/chat.ts` (now `linkPreviewResponse`), the code block
+     languages and the discussion's title, ids, and regenerate payload in `packages/contracts/topicPosts.ts` (now
+     `codeBlockLanguages.ts` and `topicPostDiscussions.ts`), and "Coffee Break Recap" in customer copy (now "Coffee
+     Break Discussion")
+   - `readStoredPage` in `packages/pipeline/ingest/url.ts` (now `loadStoredPage`), `scoreResource` and
+     `markResourceSafety` in `packages/pipeline/review/score.ts` (now `resourceScoring.ts`), the Resource insert and
+     fetched body store in `packages/pipeline/ingest/index.ts` (now `storeResources.ts`), `decryptChatText` in
+     `apps/api/chat/encryption.ts` (now `packages/server/privateText.ts`), and the Topic Post card reads in
+     `apps/api/topicPost/topicPosts.ts` (now `topicPostCards.ts`)
 5. **Cross-harness enforcement parity**: `.claude/settings.json` hooks and
    `.opencode/plugin/guardrails.mjs` must gate the same operations with the
    same scripts. Compare the tool/event coverage of each adapter against the

@@ -26,6 +26,7 @@ import { apiBaseUrl } from "@/authClient"
 import { isSuggestedReplySwipeStart, SUGGESTED_REPLY_SWIPE_OFFSETS } from "@/components/chat/suggestedReplySwipe"
 import { ChoiceSelect } from "@/components/common/ChoiceSelect"
 import { MultiCombobox } from "@/components/common/MultiCombobox"
+import { OrDivider } from "@/components/common/OrDivider"
 import { PreferenceSwitch } from "@/components/common/PreferenceSwitch"
 import { Sheet } from "@/components/common/Sheet"
 import { Button } from "@/components/primitives/button"
@@ -185,8 +186,8 @@ function InspectionEstimate({ label, priceText }: ComponentProps<NewInspectionDi
 // the sheet, the kind's dropdown in its sentence, the Nightshift text field and buttons, the workspaces as table rows
 // with the native switch on each, and the schedule and visibility fields the Topic's edit sheet shows
 export const NEW_INSPECTION_DIALOG_ELEMENTS: NewInspectionDialogElements = {
-	RepositorySelect: (props) => <MultiCombobox isSingleSelect {...props} />,
-	Alternative: ({ label }) => <Text className="text-center text-sm text-muted-foreground">{label}</Text>,
+	RepositorySelect: (props) => <MultiCombobox isSingleSelect isLabelHidden {...props} />,
+	Alternative: OrDivider,
 	connectGithub: async () => {
 		await Linking.openURL(`${apiBaseUrl}/topics?inspect=connect`)
 	},

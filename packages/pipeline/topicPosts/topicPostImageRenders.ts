@@ -1,7 +1,7 @@
 // a Topic Post image's scene input, the render a publish starts, and the write that makes a stored image the post's
 // current one
 
-import type { TopicImageOrigin } from "@carlnotes/contracts/enums"
+import type { StoredTopicImageOrigin } from "@carlnotes/contracts/enums"
 import { toHtmlText } from "@carlnotes/contracts/text"
 import { type DbTransaction, db } from "@carlnotes/db"
 import { topicPosts } from "@carlnotes/db/schema/topicPosts"
@@ -63,15 +63,22 @@ export async function startTopicPostCreateImageRender(topicPostId: string): Prom
 	if (!topicPost?.publishedAt || topicPost.imageHash) {
 		return null
 	}
+	return startDrawnTopicPostImageRender({ ...topicPost, topicPostId })
+}
 
-	// the render row and its workflow, billed to the author
-	return startTopicImageRender({
-		topicId: topicPost.topicId,
-		topicPostId,
-		userId: topicPost.authorUserId,
-		kind: "create",
-		model: topicImageModel(),
-	})
+// the Topic Post a drawn image is for, its Topic, and its author, who is billed
+type StartDrawnTopicPostImageRenderOptions = { topicPostId: string; topicId: string; authorUserId: string }
+
+/**
+ * Starts the render that draws a Topic Post an image, billed to its author, which replaces its current image once it
+ * is drawn. Returns the render's id.
+ */
+export function startDrawnTopicPostImageRender({
+	topicPostId,
+	topicId,
+	authorUserId,
+}: StartDrawnTopicPostImageRenderOptions): Promise<string> {
+	return startTopicImageRender({ topicId, topicPostId, userId: authorUserId, kind: "create", model: topicImageModel() })
 }
 
 // a stored image to make a Topic Post's current one: the render that drew it or null for an upload, its hash, its
@@ -80,14 +87,18 @@ export type ReplaceTopicPostImageOptions = {
 	topicPostId: string
 	renderId: string | null
 	hash: string
-	origin: TopicImageOrigin
+	origin: StoredTopicImageOrigin
 	imagePrompt: string | null
 	costDollars: number
+	// the image and the link the caller read before it made this image. a Topic Post whose image or link has changed
+	// since keeps its image
+	expectedImageAndLink?: { imageHash: string | null; linkUrl: string }
 }
 
 /**
  * Makes a stored image the Topic Post's current one, schedules the replaced image's objects for deletion after a
- * grace, closes the render row as succeeded with its cost, and purges a public Topic's post page at the edge.
+ * grace, closes the render row as succeeded with its cost, and purges a public Topic's Topic Post page at the edge.
+ * Returns whether the image is the Topic Post's current one.
  */
 export async function replaceTopicPostImage({
 	topicPostId,
@@ -96,16 +107,36 @@ export async function replaceTopicPostImage({
 	origin,
 	imagePrompt,
 	costDollars,
-}: ReplaceTopicPostImageOptions): Promise<void> {
+	expectedImageAndLink,
+}: ReplaceTopicPostImageOptions): Promise<boolean> {
 	// swap the image and close its render in one transaction
 	const replacedImage = await db.transaction(async (transaction) => {
 		// the image this one replaces, and the topic whose visibility decides the edge purge
 		const [topicPost] = await transaction
-			.select({ previousHash: topicPosts.imageHash, topicId: topics.id, visibility: topics.visibility })
+			.select({
+				previousHash: topicPosts.imageHash,
+				topicId: topics.id,
+				visibility: topics.visibility,
+				linkUrl: topicPosts.linkUrl,
+			})
 			.from(topicPosts)
 			.innerJoin(topics, eq(topics.id, topicPosts.topicId))
 			.where(eq(topicPosts.id, topicPostId))
 			.for("no key update", { of: topicPosts })
+
+		// whether the Topic Post's image or link changed since the caller read them
+		const isImageOrLinkChanged =
+			expectedImageAndLink &&
+			(topicPost?.previousHash !== expectedImageAndLink.imageHash ||
+				topicPost?.linkUrl !== expectedImageAndLink.linkUrl)
+
+		// a changed Topic Post keeps its image, and the new files go after the grace
+		if (isImageOrLinkChanged) {
+			if (topicPost?.previousHash !== hash) {
+				await recordReplacedImageDeletions(transaction, toTopicPostImageObjectKeys(topicPostId, hash))
+			}
+			return null
+		}
 
 		// the new image is the current one
 		await transaction
@@ -123,9 +154,12 @@ export async function replaceTopicPostImage({
 		return topicPost
 	})
 
-	// an image that came back under its own hash changes nothing
-	if (!replacedImage || replacedImage.previousHash === hash) {
-		return
+	// a kept image, and an image that came back under its own hash, change nothing
+	if (!replacedImage) {
+		return false
+	}
+	if (replacedImage.previousHash === hash) {
+		return true
 	}
 
 	// the visitor pages that show the post leave the cache. a public topic's post page leaves the edge with the image
@@ -139,6 +173,7 @@ export async function replaceTopicPostImage({
 			await purgeEdgeCacheTagAfterDeletion(toTopicPostCacheTag(topicPostId), ...replacedFileTags)
 		}
 	}
+	return true
 }
 
 /**

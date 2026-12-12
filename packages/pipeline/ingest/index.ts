@@ -4,14 +4,13 @@
 import { SOURCE_RESULT_REASON_CHARS, type StoredSourceResult } from "@carlnotes/contracts/scanSourceResults"
 import { toDefaultSource, toSourceResultLabel } from "@carlnotes/contracts/sources"
 import { db } from "@carlnotes/db"
-import { resources, type scans } from "@carlnotes/db/schema/scans"
+import type { scans } from "@carlnotes/db/schema/scans"
 import { sources } from "@carlnotes/db/schema/topics"
-import { deleteStoredObject, toResourceContentKey, uploadResourceContent } from "@carlnotes/db/store"
 import { type Budget, charge } from "@carlnotes/models/budget"
 import { traceStage } from "@carlnotes/models/telemetry"
 import { reportError } from "@carlnotes/server/monitoring"
 import { isHostRejection } from "@carlnotes/server/publicFetch"
-import { asc, eq, sql } from "drizzle-orm"
+import { asc, eq } from "drizzle-orm"
 import { ingestSharedCommentLinks } from "../personalSources/linkQueue"
 import type { ScannedSource } from "../review/summarize"
 import { aiAgentIngester } from "./aiAgent"
@@ -19,7 +18,6 @@ import { blueskyIngester } from "./bluesky"
 import { emailIngester } from "./email"
 import type {
 	DiscoveredResource,
-	FetchedBody,
 	IngestContext,
 	IngestedResource,
 	IngestResult,
@@ -33,6 +31,7 @@ import { redditIngester } from "./reddit"
 import { rssIngester } from "./rss"
 import { searchOncePerScan } from "./scanSearchResult"
 import { searchIngester } from "./search"
+import { insertResources, storeFetchedBodies } from "./storeResources"
 import { urlIngester } from "./url"
 import { xIngester } from "./x"
 import { youtubeIngester } from "./youtube"
@@ -129,18 +128,13 @@ export async function ingestFromTopicSources({
 	const foundUrls = new Set(ingestOutcome.summary.resources.map((resource) => resource.url))
 	ingestOutcome.summary.resources.push(...(await ingestSharedCommentLinks(topicId, foundUrls)))
 
-	// insert the deduped Resources. a url already stored keeps every field, and its update sets the url to itself only so
-	// the existing row's id comes back beside the new ones
+	// insert the deduped Resources, then store the bodies the ingesters fetched
 	if (ingestOutcome.summary.resources.length > 0) {
-		const resourceRows = await db
-			.insert(resources)
-			.values(
-				ingestOutcome.summary.resources.map(
-					({ fetchedBody, isFromCustomSource, sourceId, isFromPersonalSources, ...resource }) => resource,
-				),
-			)
-			.onConflictDoUpdate({ target: resources.url, set: { url: sql`excluded.url` } })
-			.returning({ id: resources.id, url: resources.url })
+		const resourceRows = await insertResources(
+			ingestOutcome.summary.resources.map(
+				({ fetchedBody, isFromCustomSource, sourceId, isFromPersonalSources, ...resource }) => resource,
+			),
+		)
 		await storeFetchedBodies(
 			ingestOutcome.summary.resources,
 			new Map(resourceRows.map((resourceRow) => [resourceRow.url, resourceRow.id])),
@@ -166,37 +160,6 @@ async function relabelSourceOutcomes(topicId: string, sourceOutcomes: SourceOutc
 		...sourceOutcome,
 		label: labelBySourceId.get(sourceOutcome.sourceId) ?? sourceOutcome.label,
 	}))
-}
-
-// store the bodies the ingesters already fetched, so the review reuses them instead of scraping the same page again
-async function storeFetchedBodies(ingestedResources: IngestedResource[], idByUrl: Map<string, string>): Promise<void> {
-	const resourceBodies = ingestedResources.flatMap((resource) => {
-		const resourceId = idByUrl.get(resource.url)
-		return resource.fetchedBody && resourceId ? [{ resourceId, fetchedBody: resource.fetchedBody }] : []
-	})
-	await Promise.all(resourceBodies.map(({ resourceId, fetchedBody }) => storeFetchedBody(resourceId, fetchedBody)))
-}
-
-// write one resource body to object storage and save what the review's reuse rule reads
-async function storeFetchedBody(resourceId: string, fetchedBody: FetchedBody): Promise<void> {
-	try {
-		const { contentKey, bytes } = await uploadResourceContent(resourceId, fetchedBody.markdown)
-		await db
-			.update(resources)
-			.set({
-				contentKey,
-				contentBytes: bytes,
-				etag: fetchedBody.etag,
-				lastModified: fetchedBody.lastModified,
-				fetchedAt: new Date(),
-			})
-			.where(eq(resources.id, resourceId))
-	} catch (error) {
-		// the row keeps content_key unset, so nothing points at a half-written object, and review refetches
-		console.error(`object-storage write failed for ingested resource ${resourceId}`, error)
-		reportError(error, "object-storage", { resourceId, operation: "write" })
-		await deleteStoredObject(toResourceContentKey(resourceId))
-	}
 }
 
 /**

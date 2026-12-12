@@ -1,9 +1,12 @@
 // the Topic Post routes as the server renders them: the head, the body's text, the newest Comment, the discussion's
-// closed transcript, the redirect to the current slugs, and the 404 a visitor gets for a draft
+// closed transcript, a link Topic Post's article card and takes, the line for a Topic Post a visitor may not read, the
+// redirect to the current slugs, and the 404 a visitor gets for a draft
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import type { PageHead } from "@carlnotes/contracts/pageHead"
 import { EMPTY_REACTION_SUMMARY } from "@carlnotes/contracts/social"
 import type { TopicPostResponse } from "@carlnotes/contracts/topicPosts"
+import { TOPIC_POST_LINK_PREVIEW_STORY, TOPIC_POST_LINK_STORY } from "@carlnotes/core/lib/topicPostStories"
+import { TOPIC_POST_LABELS } from "@carlnotes/core/lib/topicPosts"
 import { RouterProvider } from "@tanstack/react-router"
 import { renderToString } from "react-dom/server"
 import { VIEWER_COUNT_LINE_CLASS } from "@/lib/styleClasses"
@@ -14,6 +17,12 @@ const TOPIC_ID = "60221dfa-df65-44fa-84d4-fbaf10d48e5b"
 const TOPIC_POST_ID = "9b1c2d3e-4f5a-4b6c-8d7e-0f1a2b3c4d5e"
 const DRAFT_ID = "00000000-0000-4000-8000-000000000001"
 const TOPIC_POST_PATH = `/topics/${TOPIC_ID}/agents/posts/${TOPIC_POST_ID}/what-agents-shipped`
+
+// a public Topic's link Topic Post, and a private Topic's Topic Post, which a visitor may not read
+const LINK_TOPIC_POST_ID = "9b1c2d3e-4f5a-4b6c-8d7e-0f1a2b3c4d6f"
+const LINK_TOPIC_POST_PATH = `/topics/${TOPIC_ID}/agents/posts/${LINK_TOPIC_POST_ID}/flat-burrs`
+const PRIVATE_TOPIC_POST_ID = "9b1c2d3e-4f5a-4b6c-8d7e-0f1a2b3c4d70"
+const PRIVATE_TOPIC_POST_PATH = `/topics/${TOPIC_ID}/agents/posts/${PRIVATE_TOPIC_POST_ID}/kept-private`
 
 // the post's page head, as the api returns it
 const TOPIC_POST_HEAD = {
@@ -95,6 +104,28 @@ const TOPIC_POST = {
 	topicImage: null,
 } satisfies TopicPostResponse
 
+// the link Topic Post as the api returns it to a visitor, with its head
+const LINK_TOPIC_POST = {
+	...TOPIC_POST_LINK_STORY,
+	id: LINK_TOPIC_POST_ID,
+	topicId: TOPIC_ID,
+	path: LINK_TOPIC_POST_PATH,
+} satisfies TopicPostResponse
+const LINK_TOPIC_POST_HEAD = {
+	...TOPIC_POST_HEAD,
+	canonicalUrl: `https://carlnotes.com${LINK_TOPIC_POST_PATH}`,
+	cardUrl: `https://carlnotes.com${LINK_TOPIC_POST_PATH}`,
+} satisfies PageHead
+
+// a private Topic's Topic Post head, which keeps the Topic Post out, and no Topic Post for a visitor
+const PRIVATE_TOPIC_POST_HEAD = {
+	...TOPIC_POST_HEAD,
+	canonicalUrl: null,
+	cardUrl: `https://carlnotes.com${PRIVATE_TOPIC_POST_PATH}`,
+	isIndexed: false,
+	jsonLd: null,
+} satisfies PageHead
+
 // the paths the fake fetch was asked for, oldest first
 const requestedPaths: string[] = []
 
@@ -106,6 +137,12 @@ beforeAll(() => {
 		requestedPaths.push(pathname)
 		if (pathname.endsWith(`${TOPIC_POST_ID}/page`)) {
 			return Promise.resolve(Response.json({ head: TOPIC_POST_HEAD, topicPost: TOPIC_POST, userState: null }))
+		}
+		if (pathname.endsWith(`${LINK_TOPIC_POST_ID}/page`)) {
+			return Promise.resolve(Response.json({ head: LINK_TOPIC_POST_HEAD, topicPost: LINK_TOPIC_POST, userState: null }))
+		}
+		if (pathname.endsWith(`${PRIVATE_TOPIC_POST_ID}/page`)) {
+			return Promise.resolve(Response.json({ head: PRIVATE_TOPIC_POST_HEAD, topicPost: null, userState: null }))
 		}
 		return Promise.resolve(Response.json({ error: "not found" }, { status: 404 }))
 	}) as typeof fetch
@@ -142,7 +179,8 @@ test("a post's discussion card renders closed on the server, with its transcript
 	const html = renderToString(<RouterProvider router={router} />)
 
 	// the card's name is the summary of a details element that is not open
-	const [detailsTag = ""] = html.match(/<details[^>]*>(?=<summary[^>]*><h2[^>]*>.*?Coffee Break Recap<\/h2>)/) ?? []
+	const [detailsTag = ""] =
+		html.match(/<details[^>]*>(?=<summary[^>]*><h2[^>]*>.*?Coffee Break Discussion<\/h2>)/) ?? []
 	expect(detailsTag).toStartWith("<details")
 	expect(detailsTag).not.toMatch(/\sopen\b/)
 
@@ -151,6 +189,30 @@ test("a post's discussion card renders closed on the server, with its transcript
 	expect(transcriptBox).toMatch(/^<div class="[^"]*\bhidden\b/)
 	expect(transcriptBox).toMatch(/<span[^>]*>Carl: <\/span>Three releases made the short list\./)
 	expect(transcriptBox).toMatch(/<span[^>]*>Vienna: <\/span>And the second one earned it\./)
+})
+
+// a crawler and a browser without JavaScript read a link Topic Post's article card, Carl's Take, and its author's note
+test("a public topic's link Topic Post renders its article card and its takes on the server", async () => {
+	const { router } = await loadRouter(LINK_TOPIC_POST_PATH)
+	const html = renderToString(<RouterProvider router={router} />)
+
+	// the article card links out as user content, under the Topic Post's own title
+	expect(html).toMatch(/<h1[^>]*>[\s\S]*?Why flat burrs suit light roasts/)
+	expect(html).toContain(`href="${TOPIC_POST_LINK_PREVIEW_STORY.url}"`)
+	expect(html).toContain('rel="noopener ugc"')
+
+	// Carl's Take and the author's note are in the html, and no loading state is
+	expect(html).toContain("grinder test that matters for this Topic")
+	expect(html).toContain("settled a long argument")
+	expect(html).not.toContain("Loading post")
+})
+
+// a visitor who may not read the Topic Post gets its line at once, never a loading state the browser would have to end
+test("a private topic's Topic Post renders the missing line on the server, not the loading state", async () => {
+	const { router } = await loadRouter(PRIVATE_TOPIC_POST_PATH)
+	const html = renderToString(<RouterProvider router={router} />)
+	expect(html).toContain(TOPIC_POST_LABELS.missing.replace("'", "&#x27;"))
+	expect(html).not.toContain("Loading post")
 })
 
 // the id resolves the post, and the url redirects to the current slugs

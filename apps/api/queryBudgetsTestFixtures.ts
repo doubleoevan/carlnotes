@@ -16,7 +16,6 @@ import {
 import { restoreRedisClient } from "@carlnotes/db/redisClientStub"
 import { runWithRequestMemo } from "@carlnotes/db/requestMemo"
 import { teams } from "@carlnotes/db/schema/teams"
-import { topicPosts } from "@carlnotes/db/schema/topicPosts"
 import { topics } from "@carlnotes/db/schema/topics"
 import { gatedTopicColumns, namedTopicColumns } from "@carlnotes/db/topicPermissions"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
@@ -25,6 +24,7 @@ import { FIXTURE_DATE, PODCAST_EPISODE_ROW, toFullPageReadRows } from "./pageRea
 import { signInAs } from "./testSession"
 import { stubRedisClientWithCentroid } from "./topic/relatednessTestFixtures"
 import { isTopicWithOwnerRead, toTopicWithOwnerRow } from "./topic/topicTestFixtures"
+import { topicPostRowColumns } from "./topicPost/topicPosts"
 
 // a public topic owned by someone else
 export const TOPIC_ROW = toTableRow(topics, {
@@ -195,15 +195,13 @@ export function toPageReadFixtureRows(sentQuery: SentQuery): unknown[] {
 		visibility: "public",
 		name: "Agents",
 	})
-	if (
-		text.startsWith('select "topic_posts"."published_at", "topic_posts"."author_user_id", "topic_posts"."viewer_count"')
-	) {
-		return [[FIXTURE_DATE, "owner-1", 0, null, ...topicColumns]]
+	if (text.startsWith('select "topic_posts"."kind", "topic_posts"."published_at", "topic_posts"."author_user_id"')) {
+		return [["written", FIXTURE_DATE, "owner-1", 0, null, ...topicColumns]]
 	}
 
 	// the published Topic Post with its topic, its author with no provider photo, and its topic's saved counts
 	if (text.includes('from "topic_posts" inner join "topics"') && text.includes('"topic_posts"."id" = $1')) {
-		const topicPostRow = toTableRow(topicPosts, {
+		const topicPostRow = toSelectionRow(topicPostRowColumns.topicPost, {
 			id: "post-1",
 			topicId: "topic-1",
 			authorUserId: "owner-1",

@@ -87,3 +87,32 @@ export function useTopicFindingNotePlayback(
 	const topicSpeechPage = useTopicSpeechPage(topicId, isSignedIn)
 	return toTopicFindingNotePlayback(topicSpeechPage, topicFinding)
 }
+
+/**
+ * Returns the playback of a Topic Post's Carl's Take for a signed-in reader whose server speaks, or null.
+ */
+export function useCarlsTakePlayback({
+	topicId,
+	topicPostId,
+	title,
+	summary,
+	isSignedIn,
+}: {
+	topicId: string
+	topicPostId: string
+	title: string
+	summary: string | null
+	isSignedIn: boolean
+}): SpeechPlaybackButtonOptions | null {
+	// the public speech route reads only the notes it can check, so a visitor gets no button
+	const topicSpeechPage = useTopicSpeechPage(topicId, isSignedIn)
+	if (topicSpeechPage?.kind !== "topic" || !summary || toSpokenParts(summary).length === 0) {
+		return null
+	}
+	return {
+		spokenAnswerKey: `carls-take-${topicPostId}-${summary}`,
+		page: topicSpeechPage,
+		text: summary,
+		topicNoteLabel: { kind: "carlsTake", topicNoteTitle: title },
+	}
+}

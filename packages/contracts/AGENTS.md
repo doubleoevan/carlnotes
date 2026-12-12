@@ -1,19 +1,22 @@
 # packages/contracts/
 
-`sourceScoring.ts` owns the custom and Personal sources score bonuses. `PersonalSourceScoreBonus` is the actual addition, not a multiplier, so queue priority and Finding persistence use the same values.
+`sourceScoring.ts` owns the custom and Personal sources score bonuses. `PersonalSourceScoreBonus` is the actual
+addition, not a multiplier, so queue priority and Finding persistence use the same values.
 
 `topicSuggestions.ts` owns ranked editable/follow groups, best-match metadata, and numbered text fallback. The send
 contract accepts one to twenty distinct `topic_ids` or one legacy `topic_id`; confirmations include every destination.
 
 
 `personalSourcesAccounts.ts` also defines connection-nudge dismissal and verified agent-setup payloads.
-`personalSourcesRouteContracts.ts` registers these additive session endpoints. The Topic Personal sources response includes the total
-Source count and server receiving availability; it leaves frozen legacy Topic responses unchanged.
+`personalSourcesRouteContracts.ts` registers these additive session endpoints. The Topic Personal sources response
+includes the total Source count and server receiving availability; it leaves frozen legacy Topic responses unchanged.
 
-`personalSourcesEmail.ts` validates the provider fields receiving uses, excluding raw-message and attachment download URLs.
+`personalSourcesEmail.ts` validates the provider fields receiving uses, excluding raw-message and attachment download
+URLs.
 
-`personalSourcesImportText.ts` normalizes selected transcripts and extracts public links separately from private references.
-`personalSourcesWork.ts` defines content-free workflow metadata and the 30-second quiet period with a five-minute ceiling.
+`personalSourcesImportText.ts` normalizes selected transcripts and extracts public links separately from private
+references. `personalSourcesWork.ts` defines content-free workflow metadata and the 30-second quiet period with a
+five-minute ceiling.
 
 `personalSourcesAccounts.ts` defines connection/key metadata and shared-mailbox guidance. `aiAgentIdentity.ts` derives
 stable app-domain groups without client-advertised names. Its `toUnknownRedirectHost` returns the host of an MCP
@@ -104,19 +107,19 @@ order check that the api and web tests share.
 
 - Universal: the root rule. It imports no `@carlnotes` package.
 - A shape both sides need lives here once. A shape only one module reads stays in that module.
-- `payloads.ts` exports each request payload's zod schema, and the contract modules each response's; the api
-  validates with them through `zValidator` and the web app parses responses with them, so a drifted field fails at the
-  boundary instead of silently. `payloads.ts` imports the contracts for their constants, and the contracts import only
-  types back, so the two never load each other's values. A contract module loads another's values only one way:
-  `chat.ts`, `findings.ts`, and `invites.ts` load `profiles.ts`, `profiles.ts` loads `avatars.ts` and `podcast.ts`,
-  `profilePage.ts` loads `chat.ts` and `profiles.ts`, `teams.ts` loads `home.ts`, `profiles.ts`,
-  `teamIdentity.ts`, and `topicPosts.ts`, `home.ts` loads `teamIdentity.ts` and `topicPosts.ts`, `activity.ts` loads `chat.ts`, `invites.ts`, `plans.ts`,
-  `podcast.ts`, and `profiles.ts`, `topics.ts` loads `podcast.ts`,
-  `findings.ts`, `chat.ts`, `invites.ts`, and `profiles.ts`, `podcastEpisodePage.ts` loads `topics.ts`,
-  `podcast.ts`, and `findings.ts`, `routeShapes.ts` loads `chat.ts`, `invites.ts`, `payloads.ts`, and
-  `topicPayloads.ts`, `home.ts`, `topicPosts.ts`, `profilePage.ts`, `pageReads.ts`, and `teams.ts` load
-  `cardPages.ts`, `chatTurns.ts` loads `chat.ts` and the types of `routeShapes.ts`, and the `*RouteContracts.ts`
-  parts that `apiRouteContracts.ts` spreads load them all, so no two modules load each other.
+- `payloads.ts` exports each request payload's zod schema, and the contract modules each response's; the api validates
+  with them through `zValidator` and the web app parses responses with them, so a drifted field fails at the boundary
+  instead of silently. `payloads.ts` imports the contracts for their constants, and the contracts import only types
+  back, so the two never load each other's values. A contract module loads another's values only one way: `chat.ts`,
+  `findings.ts`, and `invites.ts` load `profiles.ts`, `profiles.ts` loads `avatars.ts` and `podcast.ts`,
+  `profilePage.ts` loads `chat.ts` and `profiles.ts`, `teams.ts` loads `home.ts`, `profiles.ts`, `teamIdentity.ts`, and
+  `topicPosts.ts`, `home.ts` loads `teamIdentity.ts` and `topicPosts.ts`, `activity.ts` loads `chat.ts`, `invites.ts`,
+  `plans.ts`, `podcast.ts`, and `profiles.ts`, `topics.ts` loads `podcast.ts`, `findings.ts`, `chat.ts`, `invites.ts`,
+  and `profiles.ts`, `podcastEpisodePage.ts` loads `topics.ts`, `podcast.ts`, and `findings.ts`, `routeShapes.ts` loads
+  `chat.ts`, `invites.ts`, `payloads.ts`, and `topicPayloads.ts`, `home.ts`, `topicPosts.ts`, `profilePage.ts`,
+  `pageReads.ts`, and `teams.ts` load `cardPages.ts`, `chatTurns.ts` loads `chat.ts` and the types of `routeShapes.ts`,
+  and the `*RouteContracts.ts` parts that `apiRouteContracts.ts` spreads load them all, so no two modules load each
+  other.
 - Nothing here touches the database, the network, or the DOM: the modules are values and their shapes.
 - Tests: `bun test packages/contracts`.
 
@@ -170,38 +173,42 @@ compatibility test skips the new kind. The three `sendChatTurn` contracts set it
 `suggestedReply` lines. The proof is the unknown-kind tests in `packages/client/chatStreaming.test.ts`. Set it on
 another stream only beside a test like those.
 
-The read-only Personal sources email response returns the environment-configured mailbox for the empty-state hint. Finding views show public notes alone. Send and email routing use editable Topics.
+The read-only Personal sources email response returns the environment-configured mailbox for the empty-state hint.
+Finding views show public notes alone. Send and email routing use editable Topics.
 
-`topicImages.ts` holds the topic image sizes' pixels, the original's size, the upload limits, the urls' shape and
-paths, and the regenerate, render, upload, and quota contracts, with the size, origin, render kind, and render status
-enums in `enums.ts` and `imageRegenerationLimit` per plan in `plans.ts`. `home.ts` holds the home payload: the Home topics, Home podcasts, and Home posts
-counts, the topic and podcast episode card shapes, the home's Topic Post cards, and a user's topics. `podcast.ts` adds `homePodcastEpisode`, a
-featured podcast episode as the console and the podcast episode page's rank dialog list it.
+`topicImages.ts` holds the topic image sizes' pixels, the original's size, the upload limits, the urls' shape and paths,
+and the regenerate, render, upload, and quota contracts, with the size, origin, render kind, and render status enums in
+`enums.ts` and `imageRegenerationLimit` per plan in `plans.ts`. `home.ts` holds the home payload: the Home topics, Home
+podcasts, and Home posts counts, the topic and podcast episode card shapes, the home's Topic Post cards, and a user's
+topics. `podcast.ts` adds `homePodcastEpisode`, a featured podcast episode as the console and the podcast episode page's
+rank dialog list it.
 
 `cardPages.ts` holds a card section the server pages: the page size of six, the query of one later page, the
 `paged` flag a page read takes, where a page sits in its whole list, and `toCardsPage`, which cuts one page from a
 whole list, a page past its end being its last page.
 
 `topicPosts.ts` holds a Topic Post's card and page, its save payload, the title and word limits, the word count, the
-body's plain paragraphs, and how a write ends for its editor. A topic's page and a profile's each include their
-Topic Post cards, and a podcast episode card includes its reaction count. A profile's payload holds every Topic
-Post card of its person in `profileTopicPosts`, the featured ones first, with how many of the first are featured, each
-card with whether its topic is public, and a person's featured Topic Posts have no limit. A team page's holds every
-published Topic Post card of its topics in `topicPostCards`, the featured ones first, and their film cards in the
-optional `topicPodcastEpisodeVideoCards`. The home's payload holds `homeTopicPosts` and the optional `newestTopicPosts`, the
-last `NEW_TOPIC_POST_DAYS` days' posts.
-`homeTopicPostsResponse` is the featured Topic Posts and the ones an admin may feature, as an admin's home rank dialog lists
-them.
+body's plain paragraphs, and how a write ends for its editor. A topic's page and a profile's each include their Topic
+Post cards, and a podcast episode card includes its reaction count. A profile's payload holds every Topic Post card of
+its person in `profileTopicPosts`, the featured ones first, with how many of the first are featured, each card with
+whether its topic is public, and a person's featured Topic Posts have no limit. A team page's holds every published
+Topic Post card of its topics in `topicPostCards`, the featured ones first, and their film cards in the optional
+`topicPodcastEpisodeVideoCards`. The home's payload holds `homeTopicPosts` and the optional `newestTopicPosts`, the last
+`NEW_TOPIC_POST_DAYS` days' posts. `homeTopicPostsResponse` is the featured Topic Posts and the ones an admin may
+feature, as an admin's home rank dialog lists them.
 
 `topicPosts.ts` also holds a post's discussion as its page reads it, with its recording's `transcript` in
-`podcastEpisodeTranscriptTurn`s from `podcast.ts`, the reader's discussion regenerations this
-month, the regenerate payload with its note's limit, `TOPIC_POST_DISCUSSION_TITLE`, and the shape the podcast player
-plays a discussion in: `toTopicPostDiscussionPodcastEpisode`, `toDiscussionTopicPostId` for the player's id, and
+`podcastEpisodeTranscriptTurn`s from `podcast.ts`, and the reader's discussion regenerations this month. A link Topic
+Post's helpers are there too: `isLinkTopicPost`, `toLinkTopicPostUrl`, the note's text, the completeness check, and the
+`LinkTopicPostRejection` codes a write is refused with. `topicPostDiscussions.ts` holds the wait before a Topic Post's
+first discussion, the regenerate payload with its note's limit, `TOPIC_POST_DISCUSSION_TITLE`, and the shape the podcast
+player plays a discussion in: `toTopicPostDiscussionPodcastEpisode`, `toDiscussionTopicPostId` for the player's id, and
 `toTopicPostDiscussionAudioPath`. `visitAnalytics.ts` holds `toPlayerVisitEvent`, which reports a discussion's play
 as `social_topic_post_discussion_play`. `reports.ts` has the `topicPostImage` and `topicPostBodyImage` subject kinds,
 `isImageReportSubjectKind`, and the admin report row's `subjectAvatarVersion` and
 `topicVideoPosterUrl`. `topicPostBodyImages.ts` holds a body image's files, its path and its parse, and
-the ids a body names, and `topicPosts.ts` the reading column's width and the code block languages. `plans.ts` holds each
+the ids a body names, `topicPosts.ts` the reading column's width, and `codeBlockLanguages.ts` the code block
+languages. `plans.ts` holds each
 plan's `topicPostBodyImageLimit` and `topicPostBodyImageBytes`. `chat.ts` gives a stored chat turn its `topicPost`,
 and `payloads.ts` lets a topic chat turn name a `topicPostId`, never beside a podcast episode chapter. `chat.ts` also
 holds `EMAIL_UNVERIFIED_ERROR` and `EMAIL_UNVERIFIED_LINE`, the rejection and the line of a chat turn from an
@@ -211,14 +218,14 @@ of image that can be unchecked. `uncheckedImages.ts` is the mark on an unchecked
 path whose parsed query has `unchecked=1`. `topicImages.ts` has `toUncheckedTopicImageUrls`, and the four image uploads'
 responses take an optional `isImageUnchecked`.
 
-`topicUpdates.ts` defines each Topic updates window, its label and duration, and the page size.
-`topicUpdatesQuery` selects a numbered page. Its `topicUpdatesResponse` contains News Events and their playable Podcast Episodes.
-The same module holds the Brews News title and its empty and error messages. `commentMentions.ts` holds a signed-in user's unseen Comment Mentions, the payload that
-marks them seen, and the places a mention badge sits. `topicVideoWork.ts` holds the task queues, the
-workflow names, and the workflow ids of a film's render, its rebuild, and the film backfill, with the backfill's
-summary, for the worker, its workflows, and the Temporal client. `podcastEpisodeWork.ts` holds the same for a podcast
-episode's recording: its task queue, its workflow name, and `toPodcastEpisodeWorkflowId`, which the Scan workflow and
-the sweep's reaper both name a recording by.
+`topicUpdates.ts` defines each Topic updates window, its label and duration, and the page size. `topicUpdatesQuery`
+selects a numbered page. Its `topicUpdatesResponse` contains News Events and their playable Podcast Episodes. The same
+module holds the Brews News title and its empty and error messages. `commentMentions.ts` holds a signed-in user's unseen
+Comment Mentions, the payload that marks them seen, and the places a mention badge sits. `topicVideoWork.ts` holds the
+task queues, the workflow names, and the workflow ids of a film's render, its rebuild, and the film backfill, with the
+backfill's summary, for the worker, its workflows, and the Temporal client. `podcastEpisodeWork.ts` holds the same for a
+podcast episode's recording: its task queue, its workflow name, and `toPodcastEpisodeWorkflowId`, which the Scan
+workflow and the sweep's reaper both name a recording by.
 
 `dashboards.ts` holds a Dashboard, which the page copy calls "Specials": the three kinds and their page names and paths,
 with `toDashboardPageLinks` for a person's three pages and `toDashboardLinks` for a viewer count line's links, the items
@@ -234,11 +241,14 @@ the `read_dashboard` tool's `dashboardKind` value for each Dashboard kind.
 `topicMemories.ts` defines the paginated Journal and feedback contracts. `topicMemoryWork.ts` holds the worker queue
 and deterministic similarity, cleanup, pin, and recency policy.
 
-`topicUpdates.ts` defines read-only home, profile and Team updates. `recentUpdatesVideo.ts` defines the reel’s authorized window, ordered chapters and host bookends.
+`topicUpdates.ts` defines read-only home, profile and Team updates. `recentUpdatesVideo.ts` defines the reel’s
+authorized window, ordered chapters and host bookends.
 
-`platformDashboard.ts` defines the public Week and Day paths, UTC windows, chart choices, counts and page and series contracts. Both windows follow the existing Dashboard series format.
+`platformDashboard.ts` defines the public Week and Day paths, UTC windows, chart choices, counts and page and series
+contracts. Both windows follow the existing Dashboard series format.
 
-`inspectionReadmeBadges.ts` selects inspection labels by kind and builds the badge path. `inspectionReportCards.ts` formats the percentage shared with the report card.
+`inspectionReadmeBadges.ts` selects inspection labels by kind and builds the badge path. `inspectionReportCards.ts`
+formats the percentage shared with the report card.
 
 `inspections.ts` holds Health Code Inspections: `INSPECTION_KINDS`, each inspection kind's constants (its schedule, its
 finding types, the finding pass's limits, its default estimate, and its Fix Prompt cases, each with its shape), an
@@ -256,6 +266,6 @@ worker, its workflows, the api, and the Temporal client.
 kind's on the first scheduled weekday of a UTC month at the scheduled time, and how many are left in the UTC month,
 and `toInspectionEstimateCents`, the estimate from its last succeeded totals.
 
-`inspectionPackageChanges.ts` defines Tech Stack package changes, their filters and sorting, and compatibility with stored evidence.
-`inspectionKinds.ts` defines the inspection kinds, finding types, subjects, size limits, and cost estimates.
-`inspections.ts` exports them alongside the request and response schemas.
+`inspectionPackageChanges.ts` defines Tech Stack package changes, their filters and sorting, and compatibility with
+stored evidence. `inspectionKinds.ts` defines the inspection kinds, finding types, subjects, size limits, and cost
+estimates. `inspections.ts` exports them alongside the request and response schemas.

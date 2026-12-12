@@ -1,5 +1,6 @@
 // Direct QA links prepare one story file so Nightshift can show a film while the full catalog is still loading.
 import { type InitialSelection, start } from "@storybook/react-native"
+import * as linkPreviewCardStories from "@/components/common/LinkPreviewCard.stories"
 import * as dashboardStories from "@/components/dashboard/Dashboard.stories"
 import * as platformDashboardStories from "@/components/dashboard/PlatformDashboardScreen.stories"
 import * as menuStories from "@/components/layout/UserMenu.stories"
@@ -7,6 +8,11 @@ import * as videoButtonStories from "@/components/podcast/PodcastEpisodeVideoBut
 import * as videoStories from "@/components/podcast/TopicVideoDialog.stories"
 import * as updatesStories from "@/components/social/NewsList.stories"
 import * as teamStories from "@/components/team/TeamSections.stories"
+import * as topicPostActionBarStories from "@/components/topicPost/TopicPostActionBar.stories"
+import * as topicPostCardStories from "@/components/topicPost/TopicPostCard.stories"
+import * as topicPostEditorStories from "@/components/topicPost/TopicPostEditor.stories"
+import * as topicPostInfoStories from "@/components/topicPost/TopicPostInfo.stories"
+import * as topicPostPageStories from "@/components/topicPost/TopicPostPage.stories"
 import * as preview from "./preview"
 
 const files = [
@@ -27,13 +33,31 @@ const files = [
 	{ prefix: "layout-usermenu", name: "UserMenu", directory: "layout", stories: menuStories },
 	{ prefix: "social-newslist", name: "NewsList", directory: "social", stories: updatesStories },
 	{ prefix: "team-teamsections", name: "TeamSections", directory: "team", stories: teamStories },
+	{ prefix: "common-linkpreviewcard", name: "LinkPreviewCard", directory: "common", stories: linkPreviewCardStories },
+	{
+		prefix: "topicpost-topicpostactionbar",
+		name: "TopicPostActionBar",
+		directory: "topicPost",
+		stories: topicPostActionBarStories,
+	},
+	{ prefix: "topicpost-topicpostcard", name: "TopicPostCard", directory: "topicPost", stories: topicPostCardStories },
+	{
+		prefix: "topicpost-topicposteditor",
+		name: "TopicPostEditor",
+		directory: "topicPost",
+		stories: topicPostEditorStories,
+	},
+	{ prefix: "topicpost-topicpostinfo", name: "TopicPostInfo", directory: "topicPost", stories: topicPostInfoStories },
+	{ prefix: "topicpost-topicpostpage", name: "TopicPostPage", directory: "topicPost", stories: topicPostPageStories },
 ]
 
 export function createFocusedStorybook(storyId: string, theme: string | undefined) {
+	// the stories file the story id names, or none for another story
 	const file = files.find((file) => storyId.startsWith(`${file.prefix}--`))
 	if (!file) {
 		return null
 	}
+	// a story index of that one file, started in the theme's background
 	const name = `${file.name}.stories.tsx`
 	const req = Object.assign(() => file.stories, { keys: () => [`./${name}`] })
 	return start({

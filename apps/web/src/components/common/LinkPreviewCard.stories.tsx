@@ -1,23 +1,14 @@
-// the link preview card: a linked page's host, title, description, and image under a chat message, and its loading note
-import type { ChatLinkPreview } from "@carlnotes/contracts/chat"
+// the link preview card: a linked page's host, title, description, and image under a chat message, and its loading
+// note
+import { CHAT_STORY_ARTICLE_PREVIEW } from "@carlnotes/core/lib/chatStoryFixtures"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
 import { LinkPreviewCard } from "./LinkPreviewCard"
 import { LinkPreviewLoading } from "./LinkPreviewLoading"
 
-// an article's card, its image and its host's favicon served from this origin
-const ARTICLE_LINK_PREVIEW: ChatLinkPreview = {
-	url: "https://example.com/articles/llm-tooling-for-small-teams",
-	title: "LLM tooling for small teams",
-	description: "Which evaluation, tracing, and prompt tools held up after a quarter of daily use.",
-	imagePath: "/opengraph-image.png",
-	faviconPath: "/favicon-96x96.png",
-	youtubeVideoId: null,
-}
-
 const meta = {
 	title: "Common/LinkPreviewCard",
 	component: LinkPreviewCard,
-	args: { linkPreview: ARTICLE_LINK_PREVIEW, isUserContent: false },
+	args: { linkPreview: CHAT_STORY_ARTICLE_PREVIEW, isUserContent: false },
 	argTypes: {
 		linkPreview: { control: "object" },
 		isUserContent: { control: "boolean" },
@@ -43,7 +34,14 @@ export const Article: Story = {}
 
 // a page with no stored image or favicon, which shows the globe beside its host
 export const TextOnly: Story = {
-	args: { linkPreview: { ...ARTICLE_LINK_PREVIEW, imagePath: null, faviconPath: null } },
+	args: { linkPreview: { ...CHAT_STORY_ARTICLE_PREVIEW, imagePath: null, faviconPath: null } },
+}
+
+// a page that the preview read nothing from, which shows its host alone
+export const DomainOnly: Story = {
+	args: {
+		linkPreview: { ...CHAT_STORY_ARTICLE_PREVIEW, title: null, description: null, imagePath: null, faviconPath: null },
+	},
 }
 
 // a YouTube video, whose thumbnail plays the video in place
@@ -64,7 +62,7 @@ export const YoutubeVideo: Story = {
 export const LongText: Story = {
 	args: {
 		linkPreview: {
-			...ARTICLE_LINK_PREVIEW,
+			...CHAT_STORY_ARTICLE_PREVIEW,
 			imagePath: null,
 			title:
 				"Everything we learned running LLM tooling in production for a year, from evaluation harnesses to tracing, prompt versioning, and the budgets that kept it all affordable",

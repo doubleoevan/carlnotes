@@ -8,8 +8,8 @@ import { chatRoomMentions, chatRoomMessages } from "@carlnotes/db/schema/chat"
 import { teamMembers } from "@carlnotes/db/schema/teams"
 import { users } from "@carlnotes/db/schema/users"
 import { toUnseenChatMentionFilter } from "@carlnotes/db/updateCounts"
+import { decryptChatText } from "@carlnotes/server/privateText"
 import { and, desc, eq, inArray, isNull, lte, type SQL, sql } from "drizzle-orm"
-import { decryptChatText } from "./encryption"
 import { toTopicFilter } from "./roomAccess"
 
 // how much of the chat message the badge tooltip shows
@@ -59,6 +59,7 @@ type UnseenChatMentionRow = {
 	authorUsername: string
 	content: string
 	repliedToUserId: string | null
+	// how many mentions are unseen, where this one sits among them, and the first unseen message
 	unseenMentionCount: number
 	position: number
 	firstUnseenChatMessageId: number

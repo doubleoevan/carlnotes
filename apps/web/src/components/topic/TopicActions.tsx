@@ -11,8 +11,9 @@ import {
 	toTopicPageEditablePodcastEpisodes,
 } from "@carlnotes/core/lib/podcastEpisodeEditor"
 import { HOME_RANK_OPTION_LABELS, PROFILE_RANK_OPTION_LABELS } from "@carlnotes/core/lib/rankDialog"
+import { TOPIC_POST_LABELS } from "@carlnotes/core/lib/topicPosts"
 import { toDeleteTopicCopy } from "@carlnotes/core/lib/topicScanPages"
-import { Clapperboard, Home, ListOrdered, Mic, PawPrint, Pencil, Share, Trash2, Users } from "lucide-react"
+import { Clapperboard, Home, ListOrdered, Mic, PawPrint, Pencil, Share, SquarePen, Trash2, Users } from "lucide-react"
 import type * as React from "react"
 import { ShareTopic } from "@/components/share/ShareTopic"
 import { AddTopicToTeamButton } from "@/components/team/AddTopicToTeamButton"
@@ -30,6 +31,7 @@ export function toTopicActionOptions({
 	topicActionLayout,
 	onAddTopicToTeam,
 	onShareTopic,
+	onNewTopicPost,
 	onToggleFollowTopic,
 	onRankHomeTopic,
 	onRankProfileTopic,
@@ -43,6 +45,7 @@ export function toTopicActionOptions({
 	topicActionLayout: TopicActionLayout
 	onAddTopicToTeam: () => void
 	onShareTopic: () => void
+	onNewTopicPost: () => void
 	onToggleFollowTopic: () => void
 	onRankHomeTopic: () => void
 	onRankProfileTopic: () => void
@@ -72,7 +75,11 @@ export function toTopicActionOptions({
 			: []),
 		// the Add topic to team option opens its dialog if Join Team holds the bar's left
 		...(topicActionLayout.isAddTopicToTeamInMenu ? [toAddTopicToTeamOption(onAddTopicToTeam)] : []),
-		// sharing sits directly above the editing options, and Delete topic, or Delete inspection, follows them
+		// New post for whoever may publish, then sharing directly above the editing options, and Delete topic, or Delete
+		// inspection, follows them
+		...(topic.topicPosts?.canPublish
+			? [{ label: TOPIC_POST_LABELS.newTopicPost, Icon: SquarePen, onSelect: onNewTopicPost }]
+			: []),
 		toShareTopicOption(onShareTopic),
 		...toEditOptions({
 			...toTopicEditFormCalls(topic, topic.canEdit ? onEditTopic : null),

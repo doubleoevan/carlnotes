@@ -9,7 +9,7 @@ import { Text, View } from "react-native"
 import { CardsRowSkeleton } from "@/components/common/CardsSection"
 import { SkeletonPulse } from "@/components/common/SkeletonPulse"
 import { PAGE_BUTTON_ROW_CLASS } from "@/pageButtonClasses"
-import { SKELETON_SHAPE_CLASS } from "@/sectionClasses"
+import { INFO_CARD_CLASS, SKELETON_SHAPE_CLASS } from "@/sectionClasses"
 import { HEADER_TOPIC_IMAGE_CLASS } from "@/topicImageClasses"
 import { toTypeRoleStyle } from "@/typeRoleStyles"
 import { CollapsibleSectionSkeleton } from "./CollapsibleSectionSkeleton"
@@ -126,7 +126,7 @@ const TOPIC_SKELETON_ELEMENTS: TopicSkeletonElements = {
  */
 export function EmptySectionCardSkeleton() {
 	return (
-		<View className="flex-row flex-wrap items-center justify-between gap-x-4 gap-y-3 rounded-lg border border-separator bg-card p-5 shadow-raised">
+		<View className={cn(INFO_CARD_CLASS, "flex-row flex-wrap items-center justify-between gap-x-4 gap-y-3")}>
 			<View className={cn(SKELETON_SHAPE_CLASS, "h-8 w-24 rounded-md")} />
 			<View className={cn(SKELETON_SHAPE_CLASS, "h-4 w-40")} />
 		</View>
@@ -138,7 +138,7 @@ export function EmptySectionCardSkeleton() {
  */
 export function TopicVideoCardSkeleton() {
 	return (
-		<View className="gap-3 rounded-lg border border-separator bg-card p-5 shadow-raised">
+		<View className={cn(INFO_CARD_CLASS, "gap-3")}>
 			<SharedTopicVideoCardSkeleton Box={View} shapeClassName={SKELETON_SHAPE_CLASS} seekBarClassName="h-11" />
 		</View>
 	)
@@ -150,7 +150,7 @@ export function TopicVideoCardSkeleton() {
  */
 export function PodcastEpisodePlayerCardSkeleton({ hasFeedButton = false }: { hasFeedButton?: boolean }) {
 	return (
-		<View className="gap-4 rounded-lg border border-separator bg-card p-5 shadow-raised">
+		<View className={cn(INFO_CARD_CLASS, "gap-4")}>
 			{/* the round play button and the podcast episode's details, with a line's gap under them, where the card's
 			    controls wrap */}
 			<View className="flex-row items-center gap-4 pb-4">
@@ -211,7 +211,7 @@ export function PodcastEpisodePlayerCardSkeleton({ hasFeedButton = false }: { ha
 function InfoCardSkeleton({ kind }: { kind: "info" | "settings" }) {
 	const sectionKeys = kind === "info" ? INFO_KEYS : ["frequency", "findings", "sources", "podcast"]
 	return (
-		<View className="gap-3 rounded-lg border border-separator bg-card p-5 shadow-raised">
+		<View className={cn(INFO_CARD_CLASS, "gap-3")}>
 			{sectionKeys.map((sectionKey) => (
 				<View key={sectionKey} className="gap-2">
 					<View className="h-3.5 w-24 rounded bg-muted" />

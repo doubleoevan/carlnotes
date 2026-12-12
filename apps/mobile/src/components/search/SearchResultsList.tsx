@@ -1,4 +1,4 @@
-import { toAvatarImagePath, toTeamAvatarImagePath } from "@carlnotes/contracts/avatars"
+import { toTeamAvatarImagePath } from "@carlnotes/contracts/avatars"
 import type { FindingSearchRow, SearchResultsPage, SearchRow } from "@carlnotes/contracts/search"
 import { toFindingDisplayDate } from "@carlnotes/contracts/search"
 import { toCountLabel } from "@carlnotes/contracts/text"
@@ -9,6 +9,7 @@ import { applySearchFindingChanges } from "@carlnotes/core/lib/topicFindingChang
 import { cn } from "@carlnotes/nightshift/classNames"
 import { Coffee, type LucideIcon } from "lucide-react-native"
 import { type ReactNode, useState } from "react"
+import { toUserAvatarImagePath } from "@/apiImages"
 import { Avatar } from "@/components/branding/Avatar"
 import { DotSeparatedTexts } from "@/components/common/DotSeparatedTexts"
 import { Icon } from "@/components/primitives/icon"
@@ -169,9 +170,7 @@ function SearchRowIcon({ searchRow }: { searchRow: OtherSearchRow }) {
 				size={16}
 				ownerId={searchRow.user.userId}
 				name={searchRow.user.username}
-				imageUrl={
-					searchRow.user.avatarVersion ? toAvatarImagePath(searchRow.user.userId, searchRow.user.avatarVersion) : null
-				}
+				imageUrl={toUserAvatarImagePath(searchRow.user.userId, searchRow.user.avatarVersion)}
 			/>
 		)
 	}

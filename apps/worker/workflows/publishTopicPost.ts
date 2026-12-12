@@ -1,7 +1,7 @@
 // the Topic Post workflows: what follows a publish, and the summary's rewrite after an edit. every step is best
 // effort, so a failed step leaves the post published as it is
 
-import { TOPIC_POST_DISCUSSION_WAIT_MS } from "@carlnotes/contracts/topicPosts"
+import { TOPIC_POST_DISCUSSION_WAIT_MS } from "@carlnotes/contracts/topicPostDiscussions"
 import { patched, proxyActivities, sleep } from "@temporalio/workflow"
 import type * as activities from "./publishTopicPostActivities"
 

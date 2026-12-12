@@ -1,6 +1,7 @@
 import { sendSpokenEvent } from "@carlnotes/client/voiceClient"
 import type { PodcastEpisodeSpeaker } from "@carlnotes/contracts/enums"
 import { toSpokenParts } from "@carlnotes/contracts/spokenText"
+import { TOPIC_POST_LABELS } from "../lib/topicPosts"
 import type { SpokenAnswerQueue, SpokenAnswerState } from "../stores/spokenAnswerQueue"
 import {
 	pauseSpokenAnswer,
@@ -20,7 +21,7 @@ export type SpeechPlaybackButtonOptions = {
 	// a reply from Vienna keeps her voice on replay
 	speaker?: PodcastEpisodeSpeaker
 	// identify the Topic or Topic Finding in the accessible label without speaking its title
-	topicNoteLabel?: { kind: "topicScanNote" | "topicFindingNote"; topicNoteTitle: string }
+	topicNoteLabel?: { kind: "topicScanNote" | "topicFindingNote" | "carlsTake"; topicNoteTitle: string }
 }
 
 /**
@@ -37,7 +38,11 @@ export function toSpeechPlaybackButtonLabel(
 	}
 
 	// Keep the visible tooltip short and name the specific note for screen readers.
-	const subject = topicNoteLabel.kind === "topicScanNote" ? "summary" : "explanation"
+	const subject = {
+		topicScanNote: "summary",
+		topicFindingNote: "explanation",
+		carlsTake: TOPIC_POST_LABELS.carlsTake,
+	}[topicNoteLabel.kind]
 	const label = `${action} ${subject}`
 	return isTooltip ? label : `${label} for ${topicNoteLabel.topicNoteTitle}`
 }
@@ -64,6 +69,7 @@ export function useSpeechPlaybackButton({
 			pauseSpokenAnswer(spokenAnswerKey)
 			return
 		}
+		// resume a paused answer where it stopped
 		if (spokenAnswerState === "paused") {
 			void resumeSpokenAnswer(spokenAnswerKey)
 			return

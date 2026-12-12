@@ -1,8 +1,10 @@
-// the topic image files: the center crop to 3:2 with its metadata stripped, the six derived sizes, and the object keys
+// the topic image files: the center crop to 3:2 with its metadata stripped, an article's whole image in that frame,
+// the six derived sizes, and the object keys
 import { expect, test } from "bun:test"
 import { TOPIC_IMAGE_ORIGINAL_HEIGHT, TOPIC_IMAGE_ORIGINAL_WIDTH } from "@carlnotes/contracts/topicImages"
 import sharp from "sharp"
 import {
+	toContainedTopicImageOriginal,
 	toTopicImageFiles,
 	toTopicImageHash,
 	toTopicImageObjectKeys,
@@ -31,6 +33,38 @@ test("an original is the center crop at 3:2, resized, as a jpeg with no metadata
 	expect(metadata.format).toBe("jpeg")
 	expect(metadata.width).toBe(TOPIC_IMAGE_ORIGINAL_WIDTH)
 	expect(metadata.exif).toBeUndefined()
+})
+
+test("an article's wide image keeps its edges whole in the 3:2 frame, where the center crop cuts them", async () => {
+	// a wide blue image, as an article's share image is, with a green stripe at its left edge
+	const greenStripe = await sharp({
+		create: { width: 40, height: 630, channels: 3, background: { r: 0, g: 200, b: 0 } },
+	})
+		.png()
+		.toBuffer()
+	const wideImage = await sharp({
+		create: { width: 1200, height: 630, channels: 3, background: { r: 0, g: 0, b: 200 } },
+	})
+		.composite([{ input: greenStripe, left: 0, top: 0 }])
+		.png()
+		.toBuffer()
+
+	// the original at 3:2 still shows the stripe at its left edge, and the center crop does not
+	const toLeftEdgePixel = async (jpegBytes: Uint8Array): Promise<number[]> => {
+		const { data, info } = await sharp(jpegBytes).raw().toBuffer({ resolveWithObject: true })
+		const offset = (Math.floor(info.height / 2) * info.width + 2) * info.channels
+		return [data[offset] ?? 0, data[offset + 1] ?? 0, data[offset + 2] ?? 0]
+	}
+	const containedOriginal = await toContainedTopicImageOriginal(new Uint8Array(wideImage))
+	const croppedOriginal = await toTopicImageOriginal(new Uint8Array(wideImage))
+	expect([containedOriginal.width, containedOriginal.height]).toEqual([
+		TOPIC_IMAGE_ORIGINAL_WIDTH,
+		TOPIC_IMAGE_ORIGINAL_HEIGHT,
+	])
+	const [, containedGreen = 0, containedBlue = 0] = await toLeftEdgePixel(containedOriginal.jpegBytes)
+	const [, croppedGreen = 0, croppedBlue = 0] = await toLeftEdgePixel(croppedOriginal.jpegBytes)
+	expect(containedGreen).toBeGreaterThan(containedBlue)
+	expect(croppedBlue).toBeGreaterThan(croppedGreen)
 })
 
 test("the six derived files are each size at 1x and 2x as webp", async () => {

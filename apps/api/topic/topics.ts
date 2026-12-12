@@ -1,4 +1,4 @@
-import type { TopicFinding } from "@carlnotes/contracts/findings"
+import { toTopicImageOrigin } from "@carlnotes/contracts/enums"
 import { toTopicImageUrlsOrNull } from "@carlnotes/contracts/topicImages"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { toAttachmentFailureMessage } from "@carlnotes/contracts/topics"
@@ -14,17 +14,11 @@ import { loadTopicChatMentions } from "../chat/mentions"
 import { loadPrivateInspectionNames } from "../inspection/inspectionTopicNames"
 import { loadInspectionTopicPageFields } from "../inspection/inspectionTopicPage"
 import { loadPendingTopicInviteEmails } from "../invite/invites"
-import type { ScanFinding } from "../jsonLd"
 import { loadTopicPodcast } from "../podcast/helpers"
 import { loadPublishedAndNewestPodcastEpisodeRows } from "../podcast/podcastEpisodeRows"
 import { loadPageCommentThread } from "../social/pageCommentThread"
-import { loadTopicPagePosts } from "../topicPost/topicPosts"
-import {
-	loadTopicAccessAndFindings,
-	loadTopicWithOwner,
-	loadViewableTopic,
-	type TopicWithOwner,
-} from "./accessibleFindings"
+import { loadTopicPageTopicPosts } from "../topicPost/topicPostCards"
+import { loadTopicAccessAndFindings, loadTopicWithOwner, loadViewableTopic } from "./accessibleFindings"
 import { newTopicFindingCount } from "./findings"
 import {
 	toDailyFrequencyPaused,
@@ -37,12 +31,8 @@ import {
 import { loadEditorImageRegenerationQuota } from "./imageEdits"
 import { loadDirectSubscription } from "./permissions"
 import { loadRelatedTopics } from "./relatedTopics"
-import {
-	startTopicScanRowsRead,
-	type TopicScanRowWithGroups,
-	toTopicScanFields,
-	withLastSuccessfulScan,
-} from "./topicScanRows"
+import { type TopicPageHeadRows, toTopicPageHeadRows } from "./topicPageHeadRows"
+import { startTopicScanRowsRead, toTopicScanFields, withLastSuccessfulScan } from "./topicScanRows"
 import { toTopicSourceSummary } from "./topicSourceSummary"
 
 // whether the load is a poll reload while a scan runs, which leaves out the related topics, whether the page's reader
@@ -55,20 +45,6 @@ type LoadTopicPageOptions = {
 	isHeadRead?: boolean
 	isNewestScans?: boolean
 	topicPostsPage?: number
-}
-
-// what a topic page's head reads, from the rows that the page loads: the topic with its owner, its ready Sources, its
-// shown findings, its last scan summary, its last scan's shown findings, when its feed last changed, and whether it has
-// a published podcast episode
-export type TopicPageHeadRows = {
-	topicWithOwner: TopicWithOwner
-	sourceCount: number
-	keptCount: number
-	// what the description and the structured data read
-	scanSummary: string | null
-	lastScanFindings: ScanFinding[]
-	feedUpdatedAt: Date
-	hasPublishedPodcastEpisode: boolean
 }
 
 // a topic's page, and the rows its head is built from if the load reads them
@@ -188,7 +164,7 @@ export async function loadTopicPageWithHeadRows(
 			// the image row for its origin and whether the user reported it
 			userId ? loadTopicImageForUser(topic.id, userId) : null,
 			// the topic's published Topic Posts and the user's own drafts, none for a poll reload
-			isPoll ? undefined : loadTopicPagePosts(userId, topic.id, topicPostsPage),
+			isPoll ? undefined : loadTopicPageTopicPosts(userId, topic.id, topicPostsPage),
 			// the editor's regenerations this month, read for an editor alone
 			loadImageRegenerationQuotaForEditor(userId, topic),
 			// the user's unseen chat room mentions, for the count badge on the page's title
@@ -287,7 +263,7 @@ export async function loadTopicPageWithHeadRows(
 		// the topic's image urls, null until its first render lands, and null for a user who reported this image
 		image: topicImageForUser?.isReportedByUser ? null : toTopicImageUrlsOrNull(topic.id, topic.imageHash),
 		imageRegenerationQuota,
-		imageOrigin: canEdit ? (topicImageForUser?.topicImage?.origin ?? null) : null,
+		imageOrigin: canEdit ? toTopicImageOrigin(topicImageForUser?.topicImage?.origin ?? null) : null,
 		imagePrompt: canEdit ? (topicImageForUser?.topicImage?.imagePrompt ?? null) : null,
 		findings: topicFindings,
 		invites: inviteRows,
@@ -367,42 +343,6 @@ function startTopicFindingsAndPodcastReads({
 		pageScanIds,
 	})
 	return { topicAccessAndFindings, topicPodcast }
-}
-
-// the rows that a topic page loaded, which its head is built from
-type ToTopicPageHeadRowsOptions = {
-	topicWithOwner: TopicWithOwner
-	topicSourceRows: Pick<typeof sources.$inferSelect, "status">[]
-	scanRows: TopicScanRowWithGroups[]
-	lastScanId?: string
-	topicFindings: TopicFinding[]
-	hasPublishedPodcastEpisode: boolean
-}
-
-// a topic page's head rows, read as toTopicPreview, lastScan, scanFindings, and loadTopicFeedUpdatedAt read them
-function toTopicPageHeadRows({
-	topicWithOwner,
-	topicSourceRows,
-	scanRows,
-	lastScanId,
-	topicFindings,
-	hasPublishedPodcastEpisode,
-}: ToTopicPageHeadRowsOptions): TopicPageHeadRows {
-	// the newest scan's row holds the topic's shown finding count, its newest shown finding's time, and the summary of
-	// the newest succeeded scan that kept findings
-	const [newestScanRow] = scanRows
-	return {
-		topicWithOwner,
-		sourceCount: topicSourceRows.filter((topicSource) => topicSource.status === "ready").length,
-		keptCount: newestScanRow?.shownFindingCount ?? 0,
-		scanSummary: newestScanRow?.headScanSummary ?? null,
-		// the last scan's shown findings, most relevant first
-		lastScanFindings: topicFindings
-			.filter((topicFinding) => topicFinding.scanId === lastScanId && topicFinding.rating !== "down")
-			.map(({ title, url, relevanceExplanation }) => ({ title, url, relevanceExplanation })),
-		feedUpdatedAt: newestScanRow?.newestShownFindingAt ?? topicWithOwner.topic.createdAt,
-		hasPublishedPodcastEpisode,
-	}
 }
 
 // the regenerations this month of a user who may edit the topic, and null for anyone else. the edit check shares the

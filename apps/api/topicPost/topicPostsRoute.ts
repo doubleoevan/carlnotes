@@ -1,16 +1,14 @@
 // the Topic Post routes: a Topic's posts, a draft's create and saves, the publish, the read of one, and the delete
 
 import { NOTE_HTML_MAX_CHARS } from "@carlnotes/contracts/notes"
-import { toHtmlText } from "@carlnotes/contracts/text"
 import { toTopicPostBodyImageIds } from "@carlnotes/contracts/topicPostBodyImages"
 import {
 	isTopicPostComplete,
 	topicPostSavePayload,
 	topicPostsQuery,
-	toWordCount,
+	toTopicPostCompleteness,
 } from "@carlnotes/contracts/topicPosts"
 import { db } from "@carlnotes/db"
-import { loadTopicPostBodyImageLimits } from "@carlnotes/db/quotas"
 import { topics } from "@carlnotes/db/schema/topics"
 import { countSocialWriteToday } from "@carlnotes/db/socialLimits"
 import { clearSharedTopicFeedCaches } from "@carlnotes/db/topicFeedCaches"
@@ -20,40 +18,33 @@ import {
 	rebuildTopicDashboardsAfterPublication,
 	rebuildTopicDashboardsById,
 } from "@carlnotes/pipeline/dashboardRebuild"
-import { startTopicPostPublishWorkflow, startTopicPostSummaryWorkflow } from "@carlnotes/pipeline/temporalClient"
+import { startTopicPostPublishWorkflow } from "@carlnotes/pipeline/temporalClient"
 import { trackEvent } from "@carlnotes/server/analytics"
 import { HOME_PAGE_CACHE_TAG, toTopicPageCacheTag } from "@carlnotes/server/edgePurge"
-import { reportError } from "@carlnotes/server/monitoring"
 import { zValidator } from "@hono/zod-validator"
 import { eq } from "drizzle-orm"
-import { type Context, Hono } from "hono"
+import { Hono } from "hono"
 import { isAllowed } from "../authorization"
 import { toBodyLimit, toSignedOutRejection } from "../bodyLimit"
-import { type AnalyticsProperties, type AppEnv, currentUser, toAnalyticsProperties } from "../currentUser"
+import { type AppEnv, currentUser } from "../currentUser"
 import { clearPages, clearProfilePage, renderedPageReadCacheHeaders } from "../edgeCache"
 import { toObjectionableContentResponse } from "../moderation"
-import { sanitizeTopicPostHtml } from "../noteHtml"
 import { noteBodySaveRateLimiter, socialReadRateLimiter, toolCallerRateLimiter } from "../rateLimit"
 import { toCardResponse } from "../share/cardResponse"
 import { loadTopicPostPreview, toTopicPostPreviewCard } from "../share/preview"
 import { toTermsOutdatedResponse } from "../termsAcceptance"
 import { clearHomeCaches } from "../topic/homeOrder"
-import {
-	loadHtmlWithoutRemovedBodyImages,
-	purgeTopicPostBodyImagesAtEdge,
-	toTopicPostBodyImageCacheTags,
-} from "./topicPostBodyImages"
+import { setLinkTopicPostImage } from "./linkTopicPostImage"
+import { toLinkTopicPostModerationTexts, toTopicPostLinkFields } from "./linkTopicPosts"
+import { purgeTopicPostBodyImagesAtEdge, toTopicPostBodyImageCacheTags } from "./topicPostBodyImages"
+import { loadTopicPostCards, loadTopicPostCardsPage } from "./topicPostCards"
+import { respondWithTopicPostEditPublish, startTopicPostWorkflowBestEffort } from "./topicPostEditPublish"
 import { toObjectionableTopicPostCategory, toTopicPostModerationTexts } from "./topicPostModeration"
 import { loadTopicPostPage, readTopicPostPageRead } from "./topicPostPageRead"
+import { toLimitReachedResponse } from "./topicPostRejections"
 import { toTopicPostResponse } from "./topicPostResponse"
-import {
-	canReadTopicPost,
-	loadAuthoredTopicPost,
-	loadTopicPostCards,
-	loadTopicPostCardsPage,
-	loadTopicPostRow,
-	type TopicPostRow,
-} from "./topicPosts"
+import { toSavedTopicPostBody } from "./topicPostSaveChecks"
+import { canReadTopicPost, loadAuthoredTopicPost, loadTopicPostRow, toTopicPostEventProperties } from "./topicPosts"
 import { createTopicPostDraft, deleteTopicPost, publishTopicPost, saveTopicPost } from "./topicPostWrites"
 
 // the path of a Topic Post's save, after the /api base, with a body limit of its own
@@ -64,32 +55,6 @@ const topicPostBodyLimit = toBodyLimit(NOTE_HTML_MAX_CHARS * 4 + 1024)
 
 // a visitor's save responds like a missing Topic Post, before its body is read
 const topicPostSignedOutRejection = toSignedOutRejection("not found", 404)
-
-// a Topic Post write's event properties: the post's id, its Topic's id, and whether the actor owns the Topic
-function toTopicPostEventProperties(
-	context: Context<AppEnv>,
-	userId: string,
-	{ topicPost, topic }: TopicPostRow,
-): AnalyticsProperties & { objectId: string; topicId: string; isOwner: boolean } {
-	return {
-		...toAnalyticsProperties(context),
-		objectId: topicPost.id,
-		topicId: topic.id,
-		isOwner: topic.ownerId === userId,
-	}
-}
-
-// start a workflow after a write that already stands. a failed start is reported and blocks nothing
-function startBestEffort(startWorkflow: () => Promise<void>, topicPostId: string): void {
-	void startWorkflow().catch((error) =>
-		reportError(error, "api-route", { topicPostId, step: "topic-post-workflow-start" }),
-	)
-}
-
-// the response of a write past the day's limit
-function toLimitReachedResponse(context: Context<AppEnv>): Response {
-	return context.json({ error: "rate limited" }, 429)
-}
 
 /**
  * The Topic Post routes. Every access rejection is a 404, so a draft and a private Topic's post read as missing.
@@ -192,47 +157,38 @@ export const topicPostsRoute = new Hono<AppEnv>()
 				return termsOutdatedResponse
 			}
 
-			// the body is cleaned on every save, keeps out the images an admin removed, and has its words counted over its
-			// text
+			// the kind and the link the save writes. a link the url guard refuses is never stored
 			const { topicPost } = topicPostRow
-			const { title, html, version } = context.req.valid("json")
-			const sanitizedHtml = await loadHtmlWithoutRemovedBodyImages(
-				sanitizeTopicPostHtml(html, topicPost.id),
-				topicPost.id,
-			)
-			const bodyText = toHtmlText(sanitizedHtml)
+			const topicPostSave = context.req.valid("json")
+			const { title, html, version } = topicPostSave
+			const topicPostLinkFieldsResult = toTopicPostLinkFields(topicPost, topicPostSave)
+			if (topicPostLinkFieldsResult.status === "rejected") {
+				return context.json({ error: topicPostLinkFieldsResult.error }, 422)
+			}
+			const { linkFields } = topicPostLinkFieldsResult
 
-			// a body names no more images than the author's plan allows. the plan is read only for a body with an image
-			const imageCount = toTopicPostBodyImageIds(sanitizedHtml, topicPost.id).length
-			if (imageCount > 0 && imageCount > (await loadTopicPostBodyImageLimits(userId)).imageLimit) {
+			// the body is cleaned and counted, and names no more images than the author's plan allows
+			const savedTopicPostBody = await toSavedTopicPostBody({ userId, topicPost, linkFields, html })
+			if (!savedTopicPostBody) {
 				return context.json({ error: "image-limit-reached" }, 422)
 			}
-			const wordCount = toWordCount(bodyText)
-
-			// whether the save changes a published post's title or text. an edit of the formatting alone changes neither
-			const isPublishedTextChanged =
-				topicPost.publishedAt !== null && (title !== topicPost.title || bodyText !== toHtmlText(topicPost.html))
+			const { html: sanitizedHtml, wordCount } = savedTopicPostBody
 
 			// a save at an older version is a conflict before anything is classified
 			if (version !== topicPost.version) {
 				return context.json({ error: "conflict", version: topicPost.version }, 409)
 			}
 
-			// a published post keeps its title and its words, and a changed text is classified again
-			if (topicPost.publishedAt) {
-				const publishedEditRejection = await toPublishedEditRejection(context, {
-					topicPost,
-					title,
-					html: sanitizedHtml,
-					wordCount,
-				})
-				if (publishedEditRejection) {
-					return publishedEditRejection
-				}
-			}
-
-			// write at the version the editor opened at, settling the body's images. a newer version is a conflict
-			const saveOutcome = await saveTopicPost({ topicPost, title, html: sanitizedHtml, wordCount, version })
+			// write a draft, or a published Topic Post's unpublished edit, at the version the editor opened at, settling the
+			// body's images. a newer version is a conflict
+			const saveOutcome = await saveTopicPost({
+				topicPost,
+				linkFields,
+				title,
+				html: sanitizedHtml,
+				wordCount,
+				version,
+			})
 			if (saveOutcome.status === "conflict") {
 				return context.json({ error: "conflict", version: saveOutcome.version }, 409)
 			}
@@ -240,30 +196,15 @@ export const topicPostsRoute = new Hono<AppEnv>()
 			if (saveOutcome.droppedImageIds.length > 0) {
 				await purgeTopicPostBodyImagesAtEdge(topicPostRow)
 			}
-			// an edit of a published post is reported by its ids, and the visitor pages that show the post leave the cache
-			if (topicPost.publishedAt) {
-				trackEvent("social_topic_post_edit", userId, toTopicPostEventProperties(context, userId, topicPostRow))
-				await clearVisitorPagesOfTopic(topicPost.topicId)
-			}
-
-			// a changed text has its summary written again, once for the edits saved close together
-			if (isPublishedTextChanged) {
-				startBestEffort(() => startTopicPostSummaryWorkflow(topicPost.id), topicPost.id)
-			}
 			return context.json({ version: saveOutcome.version })
 		},
 	)
 	.post(`${TOPIC_POST_PATH}/publish`, toolCallerRateLimiter, async (context) => {
-		// publishing is the author's, on a draft alone
+		// publishing is the author's, on a draft or on a published Topic Post's unpublished edit
 		const userId = currentUser(context)
 		const topicPostRow = await loadAuthoredTopicPost(userId, context.req.param("id"))
 		if (!userId || !topicPostRow) {
 			return context.json({ error: "not found" }, 404)
-		}
-		// a post already published has nothing left to publish
-		const { topicPost } = topicPostRow
-		if (topicPost.publishedAt) {
-			return context.json({ error: "conflict", version: topicPost.version }, 409)
 		}
 		// a write waits on the current Terms
 		const termsOutdatedResponse = toTermsOutdatedResponse(context)
@@ -271,17 +212,32 @@ export const topicPostsRoute = new Hono<AppEnv>()
 			return termsOutdatedResponse
 		}
 
-		// a draft short of a title or of its words stays a draft
-		if (!isTopicPostComplete(topicPost.title, topicPost.wordCount)) {
+		// a published Topic Post publishes its unpublished edit
+		const { topicPost } = topicPostRow
+		if (topicPost.publishedAt) {
+			return respondWithTopicPostEditPublish(context, { userId, topicPostRow })
+		}
+
+		// a draft short of a title, or of its words or its link, stays a draft
+		if (!isTopicPostComplete(toTopicPostCompleteness(topicPost))) {
 			return context.json({ error: "incomplete" }, 400)
 		}
 
-		// the publish counts against the day before its text is classified, and a flagged text keeps the draft
+		// the publish counts against the day before a link Topic Post's article page is screened and its text is classified
 		if (!(await countSocialWriteToday(userId, "topicPost"))) {
 			return toLimitReachedResponse(context)
 		}
+
+		// a link Topic Post's unsafe or unchecked page keeps the draft, as does a spent budget, and its card's texts are
+		// classified with the Topic Post's own
+		const linkTopicPostModerationTexts = await toLinkTopicPostModerationTexts(context, userId, topicPost)
+		if (linkTopicPostModerationTexts instanceof Response) {
+			return linkTopicPostModerationTexts
+		}
+
+		// a flagged text keeps the draft
 		const objectionableCategory = await toObjectionableTopicPostCategory(
-			[topicPost.title, ...toTopicPostModerationTexts(topicPost.html)],
+			[topicPost.title, ...toTopicPostModerationTexts(topicPost.html), ...linkTopicPostModerationTexts],
 			topicPost.id,
 		)
 		if (objectionableCategory) {
@@ -291,8 +247,16 @@ export const topicPostsRoute = new Hono<AppEnv>()
 		// publish the version that was classified, at once, with no approval step, and report the publish by its ids
 		const isPublished = await publishTopicPost(topicPost.id, topicPost.version)
 		if (isPublished) {
-			trackEvent("social_topic_post_publish", userId, toTopicPostEventProperties(context, userId, topicPostRow))
-			startBestEffort(() => startTopicPostPublishWorkflow(topicPost.id), topicPost.id)
+			// report the publish, then a link Topic Post takes its page's image in the background before the workflow writes
+			// a summary or draws an image
+			trackEvent("social_topic_post_publish", userId, {
+				...toTopicPostEventProperties(context, userId, topicPostRow),
+				isLinkTopicPost: topicPost.kind === "link",
+			})
+			startTopicPostWorkflowBestEffort(async () => {
+				await setLinkTopicPostImage(topicPost)
+				await startTopicPostPublishWorkflow(topicPost.id)
+			}, topicPost.id)
 
 			// a public topic's new Topic Post joins the home's cards and its author's profile page
 			if (topicPostRow.topic.visibility === "public") {
@@ -360,32 +324,3 @@ export const topicPostsRoute = new Hono<AppEnv>()
 		trackEvent("social_topic_post_delete", userId, toTopicPostEventProperties(context, userId, topicPostRow))
 		return context.json({ ok: true as const })
 	})
-
-// what an edit of a published Topic Post is checked against: the post, and the new title, html, and count
-type PublishedEditOptions = {
-	topicPost: TopicPostRow["topicPost"]
-	title: string
-	html: string
-	wordCount: number
-}
-
-// the rejection of an edit of a published Topic Post, or null for an edit that may be written: short of its title or
-// its words, or flagged. an edit counts toward no daily limit
-async function toPublishedEditRejection(
-	context: Context<AppEnv>,
-	{ topicPost, title, html, wordCount }: PublishedEditOptions,
-): Promise<Response | null> {
-	if (!isTopicPostComplete(title, wordCount)) {
-		return context.json({ error: "incomplete" }, 400)
-	}
-
-	// readers see a changed text once it is saved, so a changed title and the new paragraphs and alt texts pass the
-	// moderation first. an edit of the formatting alone changes none of them
-	const previousTexts = new Set(toTopicPostModerationTexts(topicPost.html))
-	const changedTexts = [
-		...(title === topicPost.title ? [] : [title]),
-		...toTopicPostModerationTexts(html).filter((text) => !previousTexts.has(text)),
-	]
-	const objectionableCategory = await toObjectionableTopicPostCategory(changedTexts, topicPost.id)
-	return objectionableCategory ? toObjectionableContentResponse(context, objectionableCategory) : null
-}

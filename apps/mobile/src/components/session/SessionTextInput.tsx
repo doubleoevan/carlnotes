@@ -7,7 +7,8 @@ import { toTypeRoleStyle } from "@/typeRoleStyles"
 
 /**
  * Shows a Nightshift text field with an optional visible label. Inside a bottom sheet it draws the sheet's own input,
- * which the sheet lifts above the keyboard.
+ * which the sheet lifts above the keyboard. A single-line field ends a value too long for it with an ellipsis on iOS,
+ * which otherwise wraps it out of the field while it is out of focus.
  */
 export function SessionTextInput({
 	label,
@@ -31,6 +32,7 @@ export function SessionTextInput({
 				style={[toTypeRoleStyle("body"), style]}
 				multiline={multiline}
 				textAlignVertical={multiline ? "top" : "center"}
+				lineBreakModeIOS={multiline ? undefined : "tail"}
 				autoCapitalize="none"
 				autoCorrect={false}
 				{...textInputProps}

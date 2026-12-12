@@ -5,6 +5,7 @@ import { Sheet } from "@/components/common/Sheet"
 import { Button } from "@/components/primitives/button"
 import { Text } from "@/components/primitives/text"
 import { useIsKeyboardVisible } from "@/hooks/useIsKeyboardVisible"
+import { CARD_CLASS } from "@/sectionClasses"
 import { NoteComments } from "./NoteComments"
 
 // the measured viewport bounds native caret scrolling below the toolbar
@@ -77,7 +78,7 @@ export function NoteBodyScroll({
 		>
 			{notice}
 			<EditorHeight.Provider value={Math.max(120, Math.min(440, viewportHeight - 32))}>
-				<View className="rounded-lg border border-border bg-card px-4 py-4 shadow-raised">
+				<View className={CARD_CLASS}>
 					{header && <View className="mb-4 border-b border-border pb-4">{header}</View>}
 					{children}
 				</View>

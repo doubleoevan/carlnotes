@@ -15,6 +15,15 @@ export const CHAT_STORY_VIDEO_PREVIEW: ChatLinkPreview = {
 	faviconPath: null,
 	youtubeVideoId: TOPIC_TUTORIAL_VIDEO.youtubeVideoId,
 }
+// an article's link card, its image and its host's favicon served from the site's own files
+export const CHAT_STORY_ARTICLE_PREVIEW: ChatLinkPreview = {
+	url: "https://example.com/articles/llm-tooling-for-small-teams",
+	title: "LLM tooling for small teams",
+	description: "Which evaluation, tracing, and prompt tools held up after a quarter of daily use.",
+	imagePath: "/opengraph-image.png",
+	faviconPath: "/favicon-96x96.png",
+	youtubeVideoId: null,
+}
 export const CHAT_STORY_MARKDOWN = `Two useful changes, with the details kept together.
 
 | Approach | Why it helps |

@@ -1,11 +1,12 @@
 // a topic's byline: the team or the owner of the topic, with its avatar
-import { toAvatarImagePath, toTeamAvatarImagePath } from "@carlnotes/contracts/avatars"
+import { toTeamAvatarImagePath } from "@carlnotes/contracts/avatars"
 import { toProfilePath, toTeamPath } from "@carlnotes/contracts/seo"
 import { SITE_URL } from "@carlnotes/contracts/site"
 import type { TopicDetails, TopicResponse } from "@carlnotes/contracts/topics"
 import { toTopicBylineLabel } from "@carlnotes/core/lib/inspectionTopicPage"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { Text as NativeText } from "react-native"
+import { toUserAvatarImagePath } from "@/apiImages"
 import { Avatar } from "@/components/branding/Avatar"
 import { AnchorLink } from "@/components/common/AnchorLink"
 import { toTouchTargetHitSlop } from "@/components/primitives/button"
@@ -42,8 +43,8 @@ export function TopicByline({
 	let imageUrl: string | null = null
 	if (team?.avatarVersion) {
 		imageUrl = toTeamAvatarImagePath(team.teamId, team.avatarVersion)
-	} else if (!team && owner?.avatarVersion) {
-		imageUrl = toAvatarImagePath(owner.userId, owner.avatarVersion)
+	} else if (!team && owner) {
+		imageUrl = toUserAvatarImagePath(owner.userId, owner.avatarVersion)
 	}
 	return (
 		<AnchorLink

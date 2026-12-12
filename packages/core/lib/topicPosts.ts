@@ -1,28 +1,31 @@
 // a Topic Post's copy and the values both apps read from it: the editor's labels, the word count, the date line, and
 // what its share options share
+
 import type { Visibility } from "@carlnotes/contracts/enums"
-import { isModerationRejectionMessage } from "@carlnotes/contracts/moderation"
+import { toHostWithoutWww } from "@carlnotes/contracts/seo"
 import { READING_WORDS_PER_MINUTE, toCountLabel, toDotSeparatedText, toHtmlText } from "@carlnotes/contracts/text"
 import { toTopicPostBodyImageIds } from "@carlnotes/contracts/topicPostBodyImages"
 import {
+	isLinkTopicPost,
 	TOPIC_POST_MIN_WORDS,
 	type TopicPostCard,
 	type TopicPostResponse,
-	type TopicPostWriteFailure,
+	toLinkTopicPostUrl,
 	toWordCount,
 } from "@carlnotes/contracts/topicPosts"
 import type { EditableImage } from "../components/TopicImageEditor"
 import { toCountDetails } from "./detailsLine"
-import { IMAGE_UPLOAD_FAILED_TEXT, UNREADABLE_IMAGE_TEXT, UNSUPPORTED_IMAGE_TYPE_TEXT } from "./imageUpload"
+import { REGENERATE_LABEL } from "./labels"
 
 // what the editor, the page, and the section say
 export const TOPIC_POST_LABELS = {
 	newPost: "Post",
+	newTopicPost: "New post",
 	draft: "Draft",
 	untitled: "Untitled post",
 	empty: "No one stepped up to the mic yet.",
 	writtenBy: "Written by",
-	edited: "edited",
+	edited: "Edited",
 	titleLabel: "Post title",
 	titlePlaceholder: "Title",
 	bodyPlaceholder: "The mic is yours…",
@@ -38,6 +41,11 @@ export const TOPIC_POST_LABELS = {
 	share: "Share",
 	shareTitle: "Share post",
 	notes: "Carl's Notes",
+	carlsTake: "Carl's Take",
+	carlIsReading: "Carl is reading…",
+	noTake: "Carl has no take on this post yet.",
+	regenerateTake: REGENERATE_LABEL,
+	regenerateTakeError: "Carl couldn't write his take again. Try once more.",
 	noNotes: "No notes yet.",
 	loading: "Warming up the mic…",
 	loadError: "Carl couldn't open that post. Try again in a moment.",
@@ -52,27 +60,37 @@ export const TOPIC_POST_LABELS = {
 	imageAlt: "Alt text",
 	imageAltPlaceholder: "Describe the image",
 	codeBlockLanguage: "Code language",
-}
-
-// what a rejected body image upload shows, by the api's rejection
-const TOPIC_POST_BODY_IMAGE_REJECTIONS: Record<string, string> = {
-	"too-large": "That image is over your plan's size limit.",
-	"unsupported-type": UNSUPPORTED_IMAGE_TYPE_TEXT,
-	unreadable: UNREADABLE_IMAGE_TEXT,
-	"image-limit-reached": "This post holds as many images as your plan allows.",
-	"moderation-unavailable": "Carl couldn't check that image just now. Try again in a moment.",
-	"rate limited": "That's a lot of images at once. Give it a minute.",
+	// a link Topic Post's byline, editor, page, and author's count
+	postedBy: "Posted by",
+	linkLabel: "Share an article",
+	linkPlaceholder: "Paste a link",
+	clearLink: "Clear link",
+	notePlaceholder: "Your take (optional)",
+	noteHeading: "Your take",
+	linkClicks: "Link clicks",
+	unusableLinkError: "Carl can't open this link.",
+	unsafePageError: "Carl can't share this page.",
+	dailyLimitError: "That's a lot of posts for one day. Try again tomorrow.",
+	uncheckedPageError: "Carl couldn't check this page just now. Try again in a minute.",
+	// a new draft's two forms
+	linkFormHeading: "Share a post",
+	formChoiceOr: "or",
+	writtenFormHeading: "Write your own",
 }
 
 /**
- * Returns what a rejected body image upload shows: the rule it broke, Carl's rejection of an image others may not see,
- * or the fallback text.
+ * Returns a link Topic Post's article domain with its arrow, as its details line shows it until Carl reads the article.
  */
-export function toTopicPostBodyImageRejectionText(rejection: string): string {
-	return (
-		TOPIC_POST_BODY_IMAGE_REJECTIONS[rejection] ??
-		(isModerationRejectionMessage(rejection) ? rejection : IMAGE_UPLOAD_FAILED_TEXT)
-	)
+export function toLinkTopicPostDetailsText(domain: string): string {
+	// the arrow with the text presentation selector, which keeps iOS from drawing it as an emoji
+	return `${domain} \u2197\uFE0E`
+}
+
+/**
+ * Returns the label before a Topic Post's author: Posted by for a link Topic Post, and Written by for a written one.
+ */
+export function toTopicPostBylineLabel(topicPost: { kind?: string | null }): string {
+	return isLinkTopicPost(topicPost) ? TOPIC_POST_LABELS.postedBy : TOPIC_POST_LABELS.writtenBy
 }
 
 // both apps confirm a delete of the post and its thread
@@ -83,23 +101,6 @@ export const TOPIC_POST_DELETE = { title: "Delete this post?", confirmLabel: "De
  */
 export function toTopicPostDeleteDescription(title: string): string {
 	return `"${title || "This draft"}" and its hot takes go in the compost. Carl can't fish them back out.`
-}
-
-/**
- * Words why a Topic Post write changed nothing, with the fallback a failure with no words of its own gets.
- */
-export function toTopicPostFailureMessage(topicPostWriteFailure: TopicPostWriteFailure, fallback: string): string {
-	switch (topicPostWriteFailure.status) {
-		// a newer version
-		case "conflict":
-			return TOPIC_POST_LABELS.conflict
-
-		// a post short of a title or of words, and any other failure by its own words
-		case "incomplete":
-			return TOPIC_POST_LABELS.incompleteError
-		case "failed":
-			return topicPostWriteFailure.message ?? fallback
-	}
 }
 
 /**
@@ -137,21 +138,53 @@ function toTopicPostReadingTimeLabel(wordCount: number): string {
 	return `${Math.max(1, Math.round(wordCount / READING_WORDS_PER_MINUTE))} min read`
 }
 
-// what a Topic Post's details read: when it was published, its length, and when its author edited it
-type TopicPostDetailsFields = Pick<TopicPostCard, "publishedAt" | "wordCount"> & { editedAt?: string | null }
+// what a Topic Post's details read: when it was published and its length
+type TopicPostDetailsFields = Pick<TopicPostCard, "publishedAt" | "wordCount" | "kind" | "linkUrl" | "linkWordCount">
 
 /**
  * Returns a Topic Post's details in order, for the details line under its page's byline: when it was published, how
- * long a published post takes to read, how many comments and replies its thread holds if a count above zero is
- * given, and that its author edited it since.
+ * long a published Topic Post takes to read or the domain a link Topic Post shares, and how many comments and replies
+ * its thread holds if a count above zero is given.
  */
 export function toTopicPostDetails(topicPost: TopicPostDetailsFields, commentCount?: number | null): string[] {
 	return [
 		toTopicPostDateLabel(topicPost),
-		...(topicPost.publishedAt ? [toTopicPostReadingTimeLabel(topicPost.wordCount)] : []),
+		...(topicPost.publishedAt ? [toTopicPostLengthDetail(topicPost)] : []),
 		...toCountDetails([{ count: commentCount, noun: "hot take" }]),
-		...(topicPost.editedAt ? [TOPIC_POST_LABELS.edited] : []),
 	]
+}
+
+/**
+ * Returns the status its author reads beside a Topic Post's Publish: Draft before its publish, Edited while its edit
+ * waits to publish, or null.
+ */
+export function toTopicPostStatusLabel(topicPost: Pick<TopicPostResponse, "publishedAt" | "editedAt">): string | null {
+	if (!topicPost.publishedAt) {
+		return TOPIC_POST_LABELS.draft
+	}
+	return topicPost.editedAt ? TOPIC_POST_LABELS.edited : null
+}
+
+/**
+ * Returns whether a Topic Post's page offers its author Publish: on a draft and on an edit that waits to publish.
+ */
+export function isTopicPostPublishShown(
+	topicPost: Pick<TopicPostResponse, "publishedAt" | "editedAt" | "isAuthor">,
+): boolean {
+	return topicPost.isAuthor && (!topicPost.publishedAt || topicPost.editedAt !== null)
+}
+
+// a written Topic Post's reading time, a link Topic Post's article's reading time, or the article's domain with its
+// arrow until Carl reads the article
+function toTopicPostLengthDetail(topicPost: TopicPostDetailsFields): string {
+	const linkUrl = toLinkTopicPostUrl(topicPost)
+	if (!linkUrl) {
+		return toTopicPostReadingTimeLabel(topicPost.wordCount)
+	}
+	// a link Topic Post's article by its reading time once Carl read it, or by its domain until then
+	return topicPost.linkWordCount
+		? toTopicPostReadingTimeLabel(topicPost.linkWordCount)
+		: toLinkTopicPostDetailsText(toHostWithoutWww(linkUrl))
 }
 
 /**
@@ -162,14 +195,23 @@ export function toTopicPostDetailsText(topicPost: TopicPostDetailsFields): strin
 }
 
 /**
- * Whether a Topic Post shows its editor: a draft always does, and a published post does while its author is editing
- * it.
+ * Returns whether a Topic Post is a draft with nothing in it yet: no title, no link, and no words.
+ */
+export function isEmptyTopicPostDraft(
+	topicPost: Pick<TopicPostResponse, "publishedAt" | "title" | "linkUrl" | "wordCount">,
+): boolean {
+	return !topicPost.publishedAt && !topicPost.linkUrl && topicPost.title.trim() === "" && topicPost.wordCount === 0
+}
+
+/**
+ * Returns whether a Topic Post shows its author its editor: while the author edits it, and on a draft's first open
+ * until its Done. null means the author has not opened or closed the editor yet.
  */
 export function isTopicPostEditorShown(
 	topicPost: Pick<TopicPostCard, "publishedAt"> & { isAuthor: boolean },
-	isEditing: boolean,
+	isEditing: boolean | null,
 ): boolean {
-	return !topicPost.publishedAt || (isEditing && topicPost.isAuthor)
+	return topicPost.isAuthor && (isEditing ?? !topicPost.publishedAt)
 }
 
 /**

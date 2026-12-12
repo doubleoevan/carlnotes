@@ -68,7 +68,7 @@ export function TitleAndDetailsRowSkeletonBody({
 				<Shape className="h-4 w-3/4" />
 			</Block>
 			<Block className="mt-0.5 flex h-[54px] flex-row items-start gap-1.5 sm:h-8 sm:items-center">
-				<Shape className="h-8 w-12 shrink-0 rounded-xs" />
+				<Shape className="h-8 w-12 shrink-0 rounded-md" />
 				<Shape className="h-3 w-2/5" />
 			</Block>
 		</>

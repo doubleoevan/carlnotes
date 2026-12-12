@@ -3,6 +3,7 @@
 // phone's editor drops, put back before a save: each code block's language and each image's alt text and alignment. a
 // view that draws an image at its stored size gets each image scaled to its width, and a save puts the stored size back
 import { toApiUrl } from "@carlnotes/client/apiClient"
+import { toEscapedHtmlText } from "@carlnotes/contracts/text"
 import { TOPIC_POST_BODY_IMAGES_PATH } from "@carlnotes/contracts/topicPostBodyImages"
 
 // a code block's opening tag and its body, an img tag, and a paragraph's attributes and body
@@ -46,7 +47,7 @@ const toSizedImg = (img: string, { width, height }: BodyImageSize): string =>
  */
 export function toTopicPostReaderHtml({ html, title }: { html: string; title: string }): string {
 	// the title as an attribute value, its markup characters escaped
-	const alt = title.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+	const alt = toEscapedHtmlText(title)
 	return toBlockImageHtml(toApiBodyImageHtml(html)).replace(IMG_PATTERN, (img) =>
 		toAttribute(img, "alt") !== null ? img : img.replace("<img", () => `<img alt="${alt}"`),
 	)
@@ -229,16 +230,20 @@ type ReaderItem = { start: number; checked: boolean; checkbox: boolean }
 
 /** Gives a web reader the same image boxes, list rows and checkbox labels before and after hydration. */
 export function toTopicPostDisplayHtml(html: string): string {
+	// the html's parts in order, the open lists, the open list rows, and the images seen
 	const parts: string[] = []
 	const lists: ReaderList[] = []
 	const items: ReaderItem[] = []
 	let imageNumber = 0
+	// copy each tag and text, adding each image's loading and each list row's markup
 	for (const token of html.split(/(<\/?(?:ol|ul|li)\b[^>]*>|<img\b[^>]*>)/g)) {
 		const list = lists.at(-1)
 		if (/^<img\b/.test(token)) {
+			// the first image loads at once and the rest as they near the view
 			const loading = imageNumber++ === 0 ? ' loading="eager" fetchpriority="high"' : ' loading="lazy"'
 			parts.push(token.replace("<img", `<img decoding="async"${loading}`))
 		} else if (/^<(ol|ul)\b/.test(token)) {
+			// a list opens, and its rows are counted from here
 			lists.push({
 				tag: token.slice(1, 3),
 				opening: parts.length,
@@ -247,11 +252,14 @@ export function toTopicPostDisplayHtml(html: string): string {
 			})
 			parts.push(token)
 		} else if (/^<li\b/.test(token) && list) {
+			// a row of the open list starts
 			startReaderListItem(token, list, parts, items)
 		} else if (token === "</li>") {
+			// a row ends and takes its label or its paragraph
 			finishReaderListItem(parts, items.pop())
 			parts.push(token)
 		} else {
+			// any other tag or text, which closes a list at its own closing tag
 			closeReaderList(token, lists, parts)
 			parts.push(token)
 		}
@@ -275,10 +283,13 @@ function finishReaderListItem(parts: string[], item: ReaderItem | undefined): vo
 	if (!item) {
 		return
 	}
+	// the row's body since it started
 	const body = parts.splice(item.start).join("")
 	if (item.checkbox) {
+		// a checkbox row's label, and its text as the control's name
 		const label = body.replace(/^<p>([\s\S]*)<\/p>$/, "$1")
 		const name = toBlockText(label).replaceAll('"', "&quot;").replaceAll("<", "&lt;")
+		// the read-only control named by the label's text, then the label
 		parts.push(
 			'<input type="checkbox" ' +
 				(item.checked ? 'checked="" ' : "") +
@@ -289,6 +300,7 @@ function finishReaderListItem(parts: string[], item: ReaderItem | undefined): vo
 				"</label>",
 		)
 	} else {
+		// any other row keeps its nested lists outside the paragraph of its text
 		const nested = body.search(/<(?:ul|ol)\b/)
 		const inline = nested < 0 ? body : body.slice(0, nested)
 		parts.push(
@@ -304,8 +316,10 @@ function closeReaderList(token: string, lists: ReaderList[], parts: string[]): v
 	if (!list || token !== `</${list.tag}>`) {
 		return
 	}
+	// the list closes
 	lists.pop()
 	if (list.tag === "ol") {
+		// an ordered list sizes its numbers' column by its widest number
 		const digits = String(Math.max(1, list.items)).length
 		const opening = parts[list.opening] ?? "<ol>"
 		parts[list.opening] = opening.includes('style="')

@@ -91,7 +91,7 @@ async function fetchPageWithFailedScrape(scrapeError: Error): Promise<{
 		resourceContent,
 		reportCount: consoleErrorSpy.mock.calls.length,
 		markCount: markSpy.mock.calls.length,
-		waitDeadlineAt: fetchContentSpy.mock.calls[0]?.[3],
+		waitDeadlineAt: fetchContentSpy.mock.calls[0]?.[2]?.waitDeadlineAt,
 	}
 }
 

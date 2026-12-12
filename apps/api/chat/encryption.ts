@@ -1,13 +1,11 @@
 // encrypting the chat text that is stored in the database for privacy
 import { readEncryptionKeyRing } from "@carlnotes/server/encryptionKeys"
-import { reportError } from "@carlnotes/server/monitoring"
 import {
-	decryptPrivateText,
+	decryptChatText,
 	encryptPrivateText,
 	LEGACY_PRIVATE_TEXT_PREFIX,
 	PRIVATE_TEXT_OVERHEAD_BYTES,
 	PRIVATE_TEXT_PREFIX,
-	parsePrivateMarker,
 } from "@carlnotes/server/privateText"
 import { type SQL, type SQLWrapper, sql } from "drizzle-orm"
 
@@ -25,24 +23,6 @@ export function encryptChatText(plainText: string): string {
 	}
 
 	return encryptPrivateText(plainText)
-}
-
-/**
- * Decrypt one stored value. A value stored as plaintext passes through unchanged, and one that fails to decrypt returns null,
- * so a bad key or a tampered row does not return the text.
- */
-export function decryptChatText(storedText: string): string | null {
-	// a value without either marker was written as plaintext and reads as it was written
-	if (!parsePrivateMarker(storedText)) {
-		return storedText
-	}
-
-	// report a verification failure without private bytes or key material
-	const plainText = decryptPrivateText(storedText)
-	if (plainText === null) {
-		reportError(new Error("chat text failed to decrypt"), "chat")
-	}
-	return plainText
 }
 
 /**

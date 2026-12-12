@@ -4,10 +4,11 @@ import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { toWordsWithoutModelMention } from "@carlnotes/contracts/chatMentions"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import * as agreement from "@carlnotes/pipeline/chat/agreement"
+import { decryptChatText } from "@carlnotes/server/privateText"
 import { toEmptyChatTurnToolCalls } from "../tool/chatTools"
 import * as topicTools from "../tool/topicTools"
 import * as saveTopicGate from "../topic/saveTopicGate"
-import { decryptChatJson, decryptChatText, encryptChatJson } from "./encryption"
+import { decryptChatJson, encryptChatJson } from "./encryption"
 import { answerChatRoomProposal, recordChatRoomProposal } from "./roomProposals"
 
 // the connection pool's own query, put back after each test along with the spies

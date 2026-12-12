@@ -10,7 +10,7 @@ import { spendControlSettings } from "./schema/spendControlSettings"
 import { teams } from "./schema/teams"
 import { topicEmailSends } from "./schema/topicEmailSends"
 import { topicImageRenders } from "./schema/topicImages"
-import { topicPostDiscussions } from "./schema/topicPosts"
+import { topicPostDiscussions, topicPosts } from "./schema/topicPosts"
 import { attachments, subscriptions, topicPromptVersions, topics } from "./schema/topics"
 import { oauthAccessTokens, oauthClients, oauthRefreshTokens, users } from "./schema/users"
 import { viewerCounters } from "./schema/viewerCounts"
@@ -320,6 +320,21 @@ test("viewer_counters name exactly one of four, and profiles and teams hold a vi
 	expect(viewerCounters.teamId.isUnique).toBe(true)
 	expect(allMigrationsSql()).toContain(
 		`CONSTRAINT "viewer_counters_ref_shape" CHECK (num_nonnulls("viewer_counters"."topic_id", "viewer_counters"."episode_id", "viewer_counters"."profile_user_id", "viewer_counters"."team_id") = 1)`,
+	)
+})
+
+// a Topic Post stores its kind. a link Topic Post names its article, and a written Topic Post names none
+test("topic_posts stores its kind, and check constraints hold a link Topic Post's and a written Topic Post's shape", () => {
+	expect(topicPosts.kind.notNull).toBe(true)
+	expect(topicPosts.kind.default).toBe("written")
+	expect(topicPosts.linkUrl.notNull).toBe(false)
+	expect(topicPosts.linkClickCount.default).toBe(0)
+	expect(allMigrationsSql()).toContain(`CREATE TYPE "public"."topic_post_kind" AS ENUM('written', 'link')`)
+	expect(allMigrationsSql()).toContain(
+		`CONSTRAINT "topic_posts_link_shape" CHECK ("topic_posts"."kind" <> 'link' or "topic_posts"."link_url" is not null)`,
+	)
+	expect(allMigrationsSql()).toContain(
+		`CONSTRAINT "topic_posts_written_shape" CHECK ("topic_posts"."kind" <> 'written' or "topic_posts"."link_url" is null)`,
 	)
 })
 

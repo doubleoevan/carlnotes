@@ -70,6 +70,7 @@ import selectTopicMemorySearchTemplate from "./select-topic-memory-search.md" wi
 import splitTopicMemoryTemplate from "./split-topic-memory.md" with { type: "text" }
 import suggestReplyTemplate from "./suggest-reply.md" with { type: "text" }
 import suggestSourcesTemplate from "./suggest-sources.md" with { type: "text" }
+import summarizeLinkTopicPostTemplate from "./summarize-link-topic-post.md" with { type: "text" }
 import summarizePersonalSourcesContextTemplate from "./summarize-personal-sources-context.md" with { type: "text" }
 import summarizeResourceTemplate from "./summarize-resource.md" with { type: "text" }
 import summarizeTopicPostTemplate from "./summarize-topic-post.md" with { type: "text" }
@@ -82,10 +83,20 @@ import topicMemoryBackgroundTemplate from "./topic-memory-background.md" with { 
 import topicMemoryClaimContextTemplate from "./topic-memory-claim-context.md" with { type: "text" }
 import topicMemoryClaimDatesTemplate from "./topic-memory-claim-dates.md" with { type: "text" }
 import topicMemoryClaimRulesTemplate from "./topic-memory-claim-rules.md" with { type: "text" }
+import topicPostDiscussionCommentsAndNoteTemplate from "./topic-post-discussion-comments-and-note.md" with {
+	type: "text",
+}
+import topicPostDiscussionLengthTemplate from "./topic-post-discussion-length.md" with { type: "text" }
+import topicPostDiscussionNumbersTemplate from "./topic-post-discussion-numbers.md" with { type: "text" }
+import topicPostDiscussionOpeningTemplate from "./topic-post-discussion-opening.md" with { type: "text" }
+import topicPostDiscussionOpinionsTemplate from "./topic-post-discussion-opinions.md" with { type: "text" }
+import topicPostSummaryLengthTemplate from "./topic-post-summary-length.md" with { type: "text" }
+import topicPostSummaryVoiceTemplate from "./topic-post-summary-voice.md" with { type: "text" }
 import topicVideoImageStyleTemplate from "./topic-video-image-style.md" with { type: "text" }
 import updatesRecapTemplate from "./updates-recap.md" with { type: "text" }
 import { stripFrontmatter } from "./write.ts"
 import writeDashboardAiSummaryTemplate from "./write-dashboard-ai-summary.md" with { type: "text" }
+import writeLinkTopicPostDiscussionTemplate from "./write-link-topic-post-discussion.md" with { type: "text" }
 import writePlatformDashboardAiSummaryTemplate from "./write-platform-dashboard-ai-summary.md" with { type: "text" }
 import writePodcastEpisodeSegmentTemplate from "./write-podcast-episode-segment.md" with { type: "text" }
 import writeTopicPostDiscussionTemplate from "./write-topic-post-discussion.md" with { type: "text" }
@@ -115,6 +126,9 @@ export const FALLBACK_PROMPT_TEMPLATES = {
 	"summarize-resource": summarizeResourceTemplate,
 	"summarize-topic-scan": summarizeTopicScanTemplate,
 	"summarize-topic-post": summarizeTopicPostTemplate,
+	"summarize-link-topic-post": summarizeLinkTopicPostTemplate,
+	"topic-post-summary-length": topicPostSummaryLengthTemplate,
+	"topic-post-summary-voice": topicPostSummaryVoiceTemplate,
 	"search-topic": searchTopicTemplate,
 	"select-topic-memory-search": selectTopicMemorySearchTemplate,
 	"attach-context": attachContextTemplate,
@@ -149,6 +163,12 @@ export const FALLBACK_PROMPT_TEMPLATES = {
 	"podcast-episode-hosts": podcastEpisodeHostsTemplate,
 	"outline-podcast-episode": outlinePodcastEpisodeTemplate,
 	"write-podcast-episode-segment": writePodcastEpisodeSegmentTemplate,
+	"write-link-topic-post-discussion": writeLinkTopicPostDiscussionTemplate,
+	"topic-post-discussion-opening": topicPostDiscussionOpeningTemplate,
+	"topic-post-discussion-numbers": topicPostDiscussionNumbersTemplate,
+	"topic-post-discussion-opinions": topicPostDiscussionOpinionsTemplate,
+	"topic-post-discussion-comments-and-note": topicPostDiscussionCommentsAndNoteTemplate,
+	"topic-post-discussion-length": topicPostDiscussionLengthTemplate,
 	"write-topic-post-discussion": writeTopicPostDiscussionTemplate,
 	"write-dashboard-ai-summary": writeDashboardAiSummaryTemplate,
 	"write-platform-dashboard-ai-summary": writePlatformDashboardAiSummaryTemplate,

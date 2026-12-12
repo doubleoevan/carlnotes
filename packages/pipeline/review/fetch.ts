@@ -83,12 +83,10 @@ async function fetchAndStoreContent(resource: Resource, budget: Budget): Promise
 	try {
 		// fetch the content, charge what that fetch spent, then write the body to object storage. a rate-limited scrape
 		// waits inside the review attempt's model call wait deadline
-		const { text, cost, etag, lastModified, title, faviconUrl } = await fetchContent(
-			resource.url,
-			resource.kind,
-			resource.transcriptUrl,
-			budget.modelCallWaitDeadlineAt,
-		)
+		const { text, cost, etag, lastModified, title, faviconUrl } = await fetchContent(resource.url, resource.kind, {
+			transcriptUrl: resource.transcriptUrl,
+			waitDeadlineAt: budget.modelCallWaitDeadlineAt,
+		})
 		charge(budget, "fetch", cost)
 		const stored = text ? await storeResourceContent(resource.id, text) : null
 

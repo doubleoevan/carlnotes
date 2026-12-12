@@ -94,9 +94,11 @@ import { topicImagesRoute } from "./topic/topicImagesRoute"
 import { topicMemoriesRoute } from "./topic/topicMemoriesRoute"
 import { topicsRoute } from "./topic/topicsRoute"
 import { updatesRoute } from "./topic/updatesRoute"
+import { linkTopicPostsRoute } from "./topicPost/linkTopicPostsRoute"
 import { topicPostDiscussionsRoute } from "./topicPost/topicPostDiscussionsRoute"
 import { topicPostHomeOrderRoute } from "./topicPost/topicPostHomeOrder"
 import { TOPIC_POST_BODY_IMAGE_UPLOAD_PATH, topicPostImagesRoute } from "./topicPost/topicPostImagesRoute"
+import { topicPostSummaryRoute } from "./topicPost/topicPostSummaryRoute"
 import { TOPIC_POST_PATH, topicPostsRoute } from "./topicPost/topicPostsRoute"
 import { toAuthRequest } from "./trustedProxies"
 import {
@@ -324,8 +326,10 @@ export const apiRoute = new Hono<AppEnv>()
 	.route("/", commentMentionsRoute)
 	// a topic's posts: their drafts, their publish, and their pages
 	.route("/", topicPostsRoute)
+	.route("/", linkTopicPostsRoute)
 	.route("/", topicPostImagesRoute)
 	.route("/", topicPostDiscussionsRoute)
+	.route("/", topicPostSummaryRoute)
 	// the kept chat attachment routes
 	.route("/", chatAttachmentsRoute)
 	// the subscription routes

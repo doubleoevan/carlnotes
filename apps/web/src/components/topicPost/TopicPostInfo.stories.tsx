@@ -1,7 +1,11 @@
-// a Topic Post's info popup: a published post with every section, its author's draft, a post that is gone, and the
-// notebook and pen tile a row opens it from
+// a Topic Post's info popup: a published Topic Post with every section, a link Topic Post, its author's draft, a Topic
+// Post that is gone, and the notebook and pen tile a row opens it from
 import { fetchTopicPost } from "@carlnotes/client/topicPostClient"
-import { TOPIC_POST_DISCUSSION_STORY, TOPIC_POST_SHORT_DRAFT_STORY } from "@carlnotes/core/lib/topicPostStories"
+import {
+	TOPIC_POST_DISCUSSION_STORY,
+	TOPIC_POST_LINK_STORY,
+	TOPIC_POST_SHORT_DRAFT_STORY,
+} from "@carlnotes/core/lib/topicPostStories"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
 import { expect, mocked, within } from "storybook/test"
 import { findVisibleByText } from "../../../.storybook/play"
@@ -33,8 +37,23 @@ export const Default: Story = {
 		// the Topic's visitors and followers sit under its name
 		await expect(popover.getByText("128 visitors ·")).toBeVisible()
 		await expect(popover.getByText("14 followers")).toBeVisible()
-		await expect(popover.getByText("Coffee Break Recap")).toBeVisible()
+		await expect(popover.getByText("Coffee Break Discussion")).toBeVisible()
 		await expect(popover.getByText(TOPIC_POST_DISCUSSION_STORY.summary ?? "")).toBeVisible()
+	},
+}
+
+// a link Topic Post's popup names its author under Posted by
+export const LinkTopicPost: Story = {
+	args: { topicPostId: TOPIC_POST_LINK_STORY.id, title: TOPIC_POST_LINK_STORY.title },
+	beforeEach: () => {
+		mocked(fetchTopicPost).mockResolvedValue(TOPIC_POST_LINK_STORY)
+	},
+	play: async ({ canvas, canvasElement }) => {
+		await canvas.getByRole("button", { name: "About this post" }).click()
+		const popover = within(canvasElement.ownerDocument.body)
+		await findVisibleByText("Posted by")
+		await expect(popover.queryByText("Written by")).toBeNull()
+		await expect(popover.getByText(TOPIC_POST_LINK_STORY.summary ?? "")).toBeVisible()
 	},
 }
 
@@ -49,7 +68,7 @@ export const Draft: Story = {
 		const popover = within(canvasElement.ownerDocument.body)
 		await findVisibleByText("No notes yet.")
 		await expect(popover.queryByRole("button", { name: /^Share/ })).toBeNull()
-		await expect(popover.queryByText("Coffee Break Recap")).toBeNull()
+		await expect(popover.queryByText("Coffee Break Discussion")).toBeNull()
 	},
 }
 

@@ -1,4 +1,5 @@
-// the viewer count sync: a Redis restart merges the saved counter back before copying, and a column is never lowered
+// the viewer count sync: a Redis restart merges the saved counter back before copying, a column is never lowered, and
+// a link Topic Post's Link Clicks save beside its viewers
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import { restoreRedisClient, stubRedisClient } from "@carlnotes/db/redisClientStub"
@@ -25,7 +26,7 @@ test("after a restart the saved counter merges back, and the copy writes the uni
 	// Postgres holds the saved counter, and the topic's row is there to raise
 	const sentQueries = stubConnectionPool((sentQuery) => {
 		if (sentQuery.text.includes('from "viewer_counters"')) {
-			return [["topic-1", null, null, null, null, SAVED_COUNTER]]
+			return [["topic-1", null, null, null, null, null, SAVED_COUNTER]]
 		}
 		return sentQuery.text.startsWith('update "topics"') ? [["topic-1"]] : []
 	})
@@ -129,7 +130,7 @@ test("after a restart a profile's saved counter merges back before the copy", as
 	// Postgres holds the profile's saved counter, and the user's row is there to raise
 	stubConnectionPool((sentQuery) => {
 		if (sentQuery.text.includes('from "viewer_counters"')) {
-			return [[null, null, "user-1", null, null, SAVED_COUNTER]]
+			return [[null, null, "user-1", null, null, null, SAVED_COUNTER]]
 		}
 		return sentQuery.text.startsWith('update "users"') ? [["user-1"]] : []
 	})
@@ -154,4 +155,22 @@ test("a Topic Post's counter raises its own column and saves in the row that nam
 	expect(countUpdate?.text).toContain("greatest(")
 	const counterInsert = sentQueries.find((sentQuery) => sentQuery.text.startsWith('insert into "viewer_counters"'))
 	expect(counterInsert?.text).toContain('"topic_post_id"')
+})
+
+test("a link Topic Post's Link Clicks raise its own column and save in the row that names their Topic Post", async () => {
+	stubRedisClient()
+	await addViewer({ kind: "topicPostLinkClick", id: "post-1" }, "v:reader")
+
+	// the Topic Post's row is there to raise
+	const sentQueries = stubConnectionPool((sentQuery) =>
+		sentQuery.text.startsWith('update "topic_posts"') ? [["post-1"]] : [],
+	)
+	await copyViewerCounts()
+
+	// the Link Clicks column is raised with greatest, apart from the viewers, and the counter saves in its own column
+	const countUpdate = sentQueries.find((sentQuery) => sentQuery.text.startsWith('update "topic_posts"'))
+	expect(countUpdate?.text).toContain('greatest("topic_posts"."link_click_count"')
+	expect(countUpdate?.text).not.toContain('"viewer_count"')
+	const counterInsert = sentQueries.find((sentQuery) => sentQuery.text.startsWith('insert into "viewer_counters"'))
+	expect(counterInsert?.text).toContain('"topic_post_link_click_id"')
 })

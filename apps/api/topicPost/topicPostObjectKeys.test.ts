@@ -30,8 +30,11 @@ test("a post's keys hold its cover's files, every body image its saved body show
 	expect(objectKeys.some((objectKey) => objectKey.includes("hash-1"))).toBe(true)
 	expect(objectKeys).toContain("discussion-audio.mp3")
 
-	// the posts read is limited to those with a cover or a body image, and the body is read only for a body image
-	const postQuery = sentQueries.find((sentQuery) => sentQuery.text.includes('"image_hash" is not null'))
-	expect(postQuery?.text).toContain(" like ")
-	expect(postQuery?.text).toContain('case when "topic_posts"."html" like')
+	// the Topic Posts read is limited to those with a cover or a body image, and the bodies are read only for a body
+	// image, an unpublished edit's body among them
+	const topicPostImageQuery = sentQueries.find((sentQuery) => sentQuery.text.includes('"image_hash" is not null'))
+	expect(topicPostImageQuery?.text).toContain(" like ")
+	expect(topicPostImageQuery?.text).toContain(
+		`case when "topic_posts"."html" || coalesce("topic_posts"."pending_edit" ->> 'html', '') like`,
+	)
 })

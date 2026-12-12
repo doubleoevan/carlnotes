@@ -1,14 +1,17 @@
-// a prompt fragment that has no variables of its own
+// a prompt fragment, written with any trusted variables of its own
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { fetchPromptTemplate, type PromptName } from "./fetch"
 import { writePrompt } from "./write"
 
 /**
- * Returns a prompt fragment with no variables, written and ready for a parent prompt's trusted variables.
+ * Returns a prompt fragment written with its own trusted variables, ready for a parent prompt's trusted variables.
  */
-export async function loadPromptFragment(fragmentName: PromptName): Promise<string> {
+export async function loadPromptFragment(
+	fragmentName: PromptName,
+	trustedVariables: Record<string, string> = {},
+): Promise<string> {
 	const { template } = await fetchPromptTemplate(fragmentName)
-	return writePrompt(template, {})
+	return writePrompt(template, {}, trustedVariables)
 }
 
 /**

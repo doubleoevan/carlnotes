@@ -103,7 +103,7 @@ function VideoButton({
 					accessibilityRole="button"
 					accessibilityLabel={label}
 					className={cn(
-						"aspect-video w-30 shrink-0 items-center justify-center overflow-hidden rounded-xs bg-hero",
+						"aspect-video w-30 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-hero",
 						cardGlow.className,
 					)}
 					onPress={handlePress}

@@ -12,7 +12,7 @@ import { isLeaderRole } from "../authorization"
 import { loadTeamChatMentions } from "../chat/mentions"
 import { loadTeamCards } from "../profileCards"
 import { toTopicTableRows } from "../topic/topicTableRows"
-import { loadProfileOrderTopicPostPage, toTopicPostCards } from "../topicPost/topicPosts"
+import { loadProfileOrderTopicPostPage, toTopicPostCards } from "../topicPost/topicPostCards"
 
 // a team page as one user may see it: the whole page, the gate a private team shows a non-member, or no team at all
 export type TeamPageResult =

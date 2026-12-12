@@ -38,7 +38,7 @@ export function TopicPostsMcpView({
 				topicPosts={topicPosts}
 				canPublish
 				isCreating={false}
-				onNewPost={ignoreNewPost}
+				onNewTopicPost={ignoreNewTopicPost}
 				elements={MCP_VIEW_TOPIC_POSTS_SECTION_ELEMENTS}
 			/>
 			{/* ponytail: the view shows the tool's first page of posts, and the rest on the Topic's page. page through the
@@ -85,4 +85,4 @@ const MCP_VIEW_TOPIC_POSTS_SECTION_ELEMENTS: TopicPostsSectionElements = {
 }
 
 // an MCP view starts no draft
-function ignoreNewPost(): void {}
+function ignoreNewTopicPost(): void {}

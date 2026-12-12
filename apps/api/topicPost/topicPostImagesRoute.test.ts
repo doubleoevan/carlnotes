@@ -184,7 +184,7 @@ test("an upload whose check could not run is saved as unchecked, and the post's 
 	spyOn(authorization, "isAllowed").mockResolvedValue(true)
 	spyOn(moderation, "toObjectionableImageCategory").mockResolvedValue("unchecked")
 	spyOn(topicImageFiles, "storeTopicPostImageFiles").mockResolvedValue("unchecked-hash")
-	const replaceImageSpy = spyOn(topicPostImageRenders, "replaceTopicPostImage").mockResolvedValue(undefined)
+	const replaceImageSpy = spyOn(topicPostImageRenders, "replaceTopicPostImage").mockResolvedValue(true)
 	const publishOrSaveUncheckedImageSpy = spyOn(uncheckedImages, "publishOrSaveUncheckedImage").mockResolvedValue(
 		"unchecked",
 	)
@@ -225,7 +225,7 @@ function stubUncheckedTopicPostUpload(topicVisibility: "public" | "private"): {
 	spyOn(moderation, "toObjectionableImageCategory").mockResolvedValue("unchecked")
 	spyOn(topicImageFiles, "storeTopicPostImageFiles").mockResolvedValue("new-hash")
 	spyOn(store, "deleteStoredObjects").mockResolvedValue(undefined)
-	const replaceImageSpy = spyOn(topicPostImageRenders, "replaceTopicPostImage").mockResolvedValue(undefined)
+	const replaceImageSpy = spyOn(topicPostImageRenders, "replaceTopicPostImage").mockResolvedValue(true)
 	return { sentQueries, replaceImageSpy }
 }
 
@@ -273,7 +273,7 @@ test("an objectionable upload is rejected with its category, and nothing is stor
 		verdict: { isViolation: true, category: "hate" },
 	})
 	const storeFilesSpy = spyOn(topicImageFiles, "storeTopicPostImageFiles").mockResolvedValue("flagged-hash")
-	const replaceImageSpy = spyOn(topicPostImageRenders, "replaceTopicPostImage").mockResolvedValue(undefined)
+	const replaceImageSpy = spyOn(topicPostImageRenders, "replaceTopicPostImage").mockResolvedValue(true)
 
 	// the upload gets the moderation's 422 with the category, as a Topic image upload does
 	const editorApp = toSignedInApp(topicPostImagesRoute, "flagged-post-image-uploader")

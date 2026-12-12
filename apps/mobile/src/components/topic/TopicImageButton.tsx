@@ -96,7 +96,7 @@ export function TopicHeaderImage({ image, name, inspectionKind, isPending, editL
 			isRendering={isPending}
 			onPress={onEdit}
 			className={HEADER_TOPIC_IMAGE_CLASS}
-			imageClassName="rounded-xs"
+			imageClassName="rounded-lg"
 		/>
 	)
 }

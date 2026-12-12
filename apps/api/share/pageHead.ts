@@ -22,7 +22,7 @@ import {
 import { toPodcastSeries, toPodcastSeriesLd } from "../podcast/podcastSeo"
 import { loadTopicFeedUpdatedAt } from "../seo"
 import { loadTopicRow } from "../topic/accessibleFindings"
-import type { TopicPageHeadRows } from "../topic/topics"
+import type { TopicPageHeadRows } from "../topic/topicPageHeadRows"
 import { toTopicPostPageHead } from "../topicPost/topicPostPageHead"
 import {
 	type PodcastEpisodeTopicPreview,

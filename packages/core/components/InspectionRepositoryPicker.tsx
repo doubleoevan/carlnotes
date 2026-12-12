@@ -61,6 +61,7 @@ export function InspectionRepositoryPicker({
 	}
 	return (
 		<>
+			<Button label="Connect GitHub" variant="outline" isDisabled={isBusy} onPress={connect} />
 			{repositories === undefined && <Line tone="muted" text="Loading repositories…" />}
 			{repositories === null && <Line tone="error" text="Couldn’t load connected repositories." />}
 			{repositories && repositories.length > 0 && (
@@ -82,7 +83,6 @@ export function InspectionRepositoryPicker({
 					emptyLabel="Nothing matches."
 				/>
 			)}
-			<Button label="Connect GitHub" variant="outline" isDisabled={isBusy} onPress={connect} />
 			<Alternative label="or" />
 		</>
 	)

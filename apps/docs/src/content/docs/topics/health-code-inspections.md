@@ -167,7 +167,7 @@ their history.
 
 For a public repository, you can paste its GitHub URL. For a private one, choose **Connect GitHub**.
 On the web, GitHub opens in the same tab. Select the repositories Carl can read and authorize CarlNotes.
-When you return, search **Connected repositories** and choose a repository.
+When you return, open **Choose a repository** under **Connect GitHub** and choose one.
 
 ## Create an inspection
 

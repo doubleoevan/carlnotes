@@ -121,7 +121,10 @@ it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carl
   kind a Resource gets before it is stored, and `toLimitedSnippet`, which cuts a snippet to `MAX_SNIPPET_CHARS`, 8,000.
   `youtubeSourceIds.ts` resolves the handle, url, or id a YouTube Source is written as to the YouTube channel or
   playlist id `youtube.ts` reads, and every save path resolves a new YouTube Source through it.
-  `index.ts` reads a topic's Sources oldest first, runs and times each through its ingester, and stores what they find.
+  `index.ts` reads a topic's Sources oldest first, runs and times each through its ingester, and stores what they find
+  through `storeResources.ts`, which inserts Resources by canonical url and keeps the bodies the ingesters fetched.
+  `url.ts`'s `loadStoredPage` reads a page's stored Resource: whether it is unsafe and its stored text, fresh or at any
+  age.
   Its `toScanSummary` dedupes the Resources by canonical url, credits each to
   the first Source that returned it as the Resource's `sourceId`, and returns one source result per Source in that
   order, labeled by `toSourceResultLabel` from the Source's row as it stands after the ingesters ran. The insert strips
@@ -140,8 +143,9 @@ it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carl
   pass, which compares a candidate with the pages its own Topic has judged and never with a page that only another Topic
   stored, `fetch.ts` the content fetch for a Resource to score, which scores the snippet after a failed fetch and
   marks a fault on Firecrawl's side so the Finding records no context hash and the next Scan reads the page again,
-  `score.ts` the scoring and the finding writes, each
-  Resource reserving its largest cost before its paid section, `maxTopicFindings.ts` the max-results filter that closes
+  `score.ts` the paid stage that fetches, scores, and writes each Finding, each Resource reserving its largest cost
+  before its paid section, `resourceScoring.ts` the cheap and premium scoring calls, a page's safety judgment alone,
+  the score prompt, and the unsafe mark, `maxTopicFindings.ts` the max-results filter that closes
   a Scan and the open places a Scan fills, `filteredFindings.ts` the row a removed Finding leaves and whether it still
   holds, `track.ts` what became of each Resource, `summarize.ts` the scan report, and `index.ts` the stage over them,
   with `reviewTestFixtures.ts` beside their tests). `filterTopicFindings` writes a `filtered_findings` row for each
@@ -429,7 +433,8 @@ it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carl
   ingesters skip a post their platform marks adult or sensitive, and the scorer's `isUnsafe` marks a Resource that gets
   no new Finding. `scrape.ts` reads a reddit thread from reddit's own api and scrapes any other page through Firecrawl,
   trying a 429 or a 5xx four times inside the caller's wait deadline and throwing a `FirecrawlFaultError` for a fault
-  on Firecrawl's side. `firecrawlCredit.ts` marks a spent credit in Redis for the sweep's one report of it.
+  on Firecrawl's side. Its `signal` option aborts a Firecrawl request before the request's own timeout.
+  `firecrawlCredit.ts` marks a spent credit in Redis for the sweep's one report of it.
   `transcripts.ts` reads a video's captions from YouTube, Vimeo, or Dailymotion and a declared transcript over that
   path, and `linkPreview.ts` reads a chat link's preview on it.
 - `suggest.ts` suggests a Topic's Sources, and `suggestedSourceChecks.ts` resolves each suggested Source to the value
@@ -459,30 +464,51 @@ survive the MCP picker outside matching and open from the shared AI sender label
 labels.
 
 - `topicPosts/` — what follows a Topic Post's publish. `summarizeTopicPost.ts` builds the `summarize-topic-post` prompt
-  with the title and the text fenced and writes the summary, `topicPostSummaries.ts` writes it on the author's key and
-  stores it, and `topicPostImageRenders.ts` reads a post's scene input, starts its first render, and replaces its image.
-  `attach.ts` adds a topic's published Topic Posts to a review's context after the attachments, each under its title and
-  cut at the longest extract. `temporalClient.ts` starts the publish and the summary workflows on the `topic-posts`
-  queue. `topicPostBodyImageFiles.ts` reads a body image upload's type by its bytes, rejects one past the pixel limit
-  over every frame before it decodes, one past 128 frames, and one that does not decode whole, re-encodes it as one
-  column-sized WebP with no metadata and still animated, a few uploads at a time, lays every frame the moderation
-  screens on sheets of sixteen, on black as well as white for a transparent image, and stores the file pending deletion
-  until a save names it. `topicPostBodyImageTestFixtures.ts` holds the pngs its tests and the api's share.
+  with the title and the text fenced and writes the summary, or for a link Topic Post the `summarize-link-topic-post`
+  prompt with its Topic, its site, the first 12,000 characters of its page's text, and its note fenced, written once
+  more with the reason if it repeats 10 words in a row of the page outside its title or a page sentence with a word or
+  two changed, which the index that `pageTextRuns.ts` builds once per page finds. Both summary prompts splice the
+  `topic-post-summary-length` and `topic-post-summary-voice` fragments. `topicPostSummaries.ts` writes it on the
+  author's key and stores it, with a link Topic Post's word count from its page text alone. A link Topic Post whose call
+  fails or whose second summary still repeats the page keeps no summary. `linkTopicPostArticleText.ts` gives a link
+  Topic Post's summary and discussion their article: the page's stored text at any age, or the stored link preview's
+  title and description if the page has none, and nothing for a page marked unsafe. `topicPostImageRenders.ts` reads a
+  Topic Post's scene input, starts its first render or a drawn one that replaces a link page's image, and replaces its
+  image. `attach.ts` adds a topic's published Topic Posts to a review's context after the attachments, each under its
+  title and cut at the longest extract, and a link Topic Post as its summary and its note. `linkTopicPostScreen.ts`
+  screens a link Topic Post's page at publish and at a published Topic Post's link change: a Resource already marked
+  unsafe is unsafe with no fetch, and otherwise `loadStoredPage` or a 20 second `fetchContent`, whose Firecrawl request
+  a 20 second signal ends, gives the first 8,000 characters (`MAX_SCORE_CHARS`) that `judgeResourceSafety`, the cheap
+  scoring call alone, judges on the author's key. The page joins the Resources through `ingest/storeResources.ts`'s
+  `insertResources`, and a safe page keeps its body through `storeFetchedBody`. A page with no text or a timeout is
+  unread, a failed judgment is unchecked, and a spent budget is its own outcome. `temporalClient.ts` starts the publish
+  and the summary workflows on the `topic-posts` queue. `topicPostBodyImageFiles.ts` reads a body image upload's type by
+  its bytes, rejects one past the pixel limit over every frame before it decodes, one past 128 frames, and one that does
+  not decode whole, re-encodes it as one column-sized WebP with no metadata and still animated, a few uploads at a time,
+  lays every frame the moderation screens on sheets of sixteen, on black as well as white for a transparent image, and
+  stores the file pending deletion until a save names it. `topicPostBodyImageTestFixtures.ts` holds the pngs its tests
+  and the api's share.
 
 Topic Post Discussions and the Topic Post chat: `topicPosts/topicPostDiscussionScript.ts` builds the
 `write-topic-post-discussion` prompt with the hosts block and the post, its Comments, and the starter's note each
 fenced, asks for a length that follows the post's length and the Comments read (`toDiscussionWordCounts`), writes drafts
 until one passes, and checks a draft in code: both hosts speak, the script stays inside seven minutes, and each Comment
-given is credited by username. `topicPosts/topicPostDiscussions.ts` writes a discussion's row and starts its workflow,
-starts a published post's first discussion once, screens each Comment and the author's username before the script is
-written, and closes a row as failed. `topicPosts/topicPostDiscussionAudio.ts` records the script as one speech call
-encoded with no theme, stores the audio under the post, and publishes the row. The speech is stored under
-`toTopicPostDiscussionSpeechKey` before the encode, with a pending deletion two days out, so a retry after a failed
-encode reads it and makes no second speech call. It is deleted once the row publishes or fails.
-`topicPosts/topicPostImageRenders.ts` also removes an uploaded image and purges a public topic's post page at the edge
-after an image change. `chat/retrieveTopicPost.ts` loads what a chat turn reads of a Topic Post, its text and its shared
-Comments the reader may see, and `chat/topicPostQuestionPrompt.ts` builds the `chat-topic-post` fragment and the fenced
-post block the topic chat prompt splices on that turn alone.
+given is credited by username. A link Topic Post's script comes from the `write-link-topic-post-discussion` prompt with
+its title, its site, the first 16,000 characters of its article from `linkTopicPostArticleText.ts`, and its note fenced.
+Both discussion prompts splice the `topic-post-discussion-opening`, `-numbers`, `-opinions`, `-comments-and-note`, and
+`-length` fragments. A link Topic Post's own share of the script is two minutes whatever its page's length, and a turn
+that repeats 10 words in a row of the page outside its title, or a page sentence with a word or two changed, rejects the
+draft, the last one included. `topicPosts/topicPostDiscussions.ts` writes a discussion's row and starts its workflow,
+reads a link Topic Post's article through `loadLinkTopicPostArticleText`, starts a published Topic Post's first
+discussion once, screens each Comment and the author's username before the script is written, and closes a row as
+failed. `topicPosts/topicPostDiscussionAudio.ts` records the script as one speech call encoded with no theme, stores the
+audio under the Topic Post, and publishes the row. The speech is stored under `toTopicPostDiscussionSpeechKey` before
+the encode, with a pending deletion two days out, so a retry after a failed encode reads it and makes no second speech
+call. It is deleted once the row publishes or fails. `topicPosts/topicPostImageRenders.ts` also removes an uploaded
+image and purges a public topic's post page at the edge after an image change. `chat/retrieveTopicPost.ts` loads what a
+chat turn reads of a Topic Post, its text, or a link Topic Post's link, domain, summary, and note with no page text, and
+its shared Comments the reader may see, and `chat/topicPostQuestionPrompt.ts` builds the `chat-topic-post` fragment and
+the fenced post block the topic chat prompt splices on that turn alone.
 
 `updateTopicMemories.ts` groups similar public Findings and sends them through claim checks and reconciliation. A Topic
 whose saved topic memories and corrections fill its limit gets its Scan marked updated with no model call, because a new

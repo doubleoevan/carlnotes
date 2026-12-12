@@ -4,21 +4,19 @@ import {
 	type UnpublishedPodcastEpisodeCardProps,
 } from "@carlnotes/core/components/UnpublishedPodcastEpisodeCard"
 import type { PodcastEpisodeProgressLine as PodcastEpisodeProgressLineCopy } from "@carlnotes/core/lib/podcastEpisodeCopy"
+import { cn } from "@carlnotes/nightshift/classNames"
 import { View } from "react-native"
 import { ShimmerText } from "@/components/common/ShimmerText"
 import { InspectionWorkspacesPopover } from "@/components/inspection/InspectionWorkspacesPopover"
 import { Text } from "@/components/primitives/text"
+import { INFO_CARD_CLASS } from "@/sectionClasses"
 import { PodcastEpisodeCover } from "./PodcastEpisodeCover"
 
 // a progress line's words and its text size
 type PodcastEpisodeProgressLineProps = PodcastEpisodeProgressLineCopy & { className: string }
 
 const UNPUBLISHED_PODCAST_EPISODE_CARD_ELEMENTS: UnpublishedPodcastEpisodeCardElements = {
-	Frame: ({ children }) => (
-		<View className="flex-row items-center gap-4 rounded-lg border border-separator bg-card p-5 shadow-raised">
-			{children}
-		</View>
-	),
+	Frame: ({ children }) => <View className={cn(INFO_CARD_CLASS, "flex-row items-center gap-4")}>{children}</View>,
 	Group: View,
 	Text,
 	Cover: (props) => (

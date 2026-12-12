@@ -1,6 +1,7 @@
-// the topic posts MCP view through the test host: a Topic's cards, the one hop to a post, a card's info popup, and a
-// Topic with no post
+// the topic posts MCP view through the test host: a Topic's cards, a link Topic Post's card, the one hop to a Topic
+// Post, a card's info popup, and a Topic with no Topic Post
 import { expect, test } from "bun:test"
+import { TOPIC_POST_LINK_CARD_STORY } from "@carlnotes/core/lib/topicPostStories"
 import { TOPIC_POST_LABELS } from "@carlnotes/core/lib/topicPosts"
 import {
 	FINDINGS_TOPIC,
@@ -33,6 +34,15 @@ test("the topic posts MCP view shows the cards under the Topic's header and call
 	})
 })
 
+test("a link Topic Post's card reads Posted by and its domain with an arrow where a written card reads its reading time", async () => {
+	await withMcpView({ mcpView: "topic-posts" }, async ({ frame, sendToolResult }) => {
+		await sendToolResult(toTopicPostsToolResult([TOPIC_POST_CARD, TOPIC_POST_LINK_CARD_STORY]))
+		await frame.getByText("medium.com ↗", { exact: false }).waitFor()
+		await frame.getByText(TOPIC_POST_LABELS.postedBy).waitFor()
+		await frame.getByText(TOPIC_POST_LABELS.writtenBy).waitFor()
+	})
+})
+
 test("a card's press calls read_topic_post and shows that post, and back returns to the cards with no tool call", async () => {
 	const options: OpenMcpViewOptions = { mcpView: "topic-posts", respondToToolCall: () => toTopicPostToolResult() }
 	await withMcpView(options, async ({ frame, toolCalls, sendToolResult }) => {
@@ -41,7 +51,7 @@ test("a card's press calls read_topic_post and shows that post, and back returns
 
 		// the post shows in the topic post MCP view, read through its tool
 		await frame.getByRole("heading", { level: 1, name: TOPIC_POST_CARD.title }).waitFor()
-		await frame.getByText("Coffee Break Recap").waitFor()
+		await frame.getByText("Coffee Break Discussion").waitFor()
 		expect(toolCalls).toEqual([{ name: "read_topic_post", arguments: { topic_post_id: TOPIC_POST_CARD.id } }])
 
 		// back shows the cards it kept
@@ -59,7 +69,7 @@ test("a card's info popup reads its post through read_topic_post and stays on th
 
 		// the popup shows the post the tool returned, with its discussion and its summary
 		await frame.getByText(TOPIC_POST.summary ?? "").waitFor()
-		await frame.getByText("Coffee Break Recap").waitFor()
+		await frame.getByText("Coffee Break Discussion").waitFor()
 		expect(toolCalls).toEqual([{ name: "read_topic_post", arguments: { topic_post_id: TOPIC_POST_CARD.id } }])
 		await frame.getByRole("link", { name: TOPIC_POST_LINK_NAME }).first().waitFor()
 	})

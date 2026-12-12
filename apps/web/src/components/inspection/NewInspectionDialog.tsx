@@ -13,6 +13,7 @@ import { toast } from "sonner"
 import { FieldLabel } from "@/components/common/FieldLabel"
 import { useFlashKey } from "@/components/common/FlashingCount"
 import { MultiCombobox } from "@/components/common/MultiCombobox"
+import { OrDivider } from "@/components/common/OrDivider"
 import { Button } from "@/components/primitives/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "@/components/primitives/dialog"
 import { Input } from "@/components/primitives/input"
@@ -161,7 +162,7 @@ function InspectionEstimate({ label, priceText }: ComponentProps<NewInspectionDi
 // the browser dialog, the kind's dropdown as its description, the standard label, input, and buttons, a table of the
 // workspaces with a switch on each, and the schedule and visibility fields the Topic's edit form shows
 export const NEW_INSPECTION_DIALOG_ELEMENTS: NewInspectionDialogElements = {
-	Alternative: ({ label }) => <p className="text-center text-sm text-muted-foreground">{label}</p>,
+	Alternative: OrDivider,
 	RepositorySelect: ({ label, ...props }) => {
 		// Repositories load after the dialog opens. Leave focus alone if the reader has moved on.
 		const inputId = useId()
@@ -173,7 +174,9 @@ export const NEW_INSPECTION_DIALOG_ELEMENTS: NewInspectionDialogElements = {
 		}, [inputId])
 		return (
 			<div className="grid min-w-0 gap-2">
-				<Label htmlFor={inputId}>{label}</Label>
+				<Label htmlFor={inputId} className="sr-only">
+					{label}
+				</Label>
 				{/* Touch browsers can hide the keyboard focus ring after the picker loads. */}
 				<MultiCombobox
 					id={inputId}

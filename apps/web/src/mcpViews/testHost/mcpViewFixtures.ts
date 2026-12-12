@@ -20,11 +20,8 @@ import { searchRequestPayload } from "@carlnotes/contracts/search"
 import { toTestCommentThread } from "@carlnotes/contracts/socialTestFixtures"
 import { toTestTopicFinding, toTestUpdatesFinding } from "@carlnotes/contracts/topicFeedTestFixtures"
 import { EMPTY_TOPIC_DRAFT } from "@carlnotes/contracts/topicPayloads"
-import {
-	type TopicPostCard,
-	type TopicPostResponse,
-	toTopicPostDiscussionPodcastEpisode,
-} from "@carlnotes/contracts/topicPosts"
+import { toTopicPostDiscussionPodcastEpisode } from "@carlnotes/contracts/topicPostDiscussions"
+import type { TopicPostCard, TopicPostResponse } from "@carlnotes/contracts/topicPosts"
 import type { Updates } from "@carlnotes/contracts/updates"
 import { COMMENT_MENTION_STORIES } from "@carlnotes/core/lib/commentMentionStories"
 import { STORY_PODCAST_DASHBOARD, STORY_TOPIC_DASHBOARD } from "@carlnotes/core/lib/dashboardStories"

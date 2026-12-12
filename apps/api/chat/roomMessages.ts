@@ -4,8 +4,8 @@ import type { ChatLinkPreview, ChatRoomMessage } from "@carlnotes/contracts/chat
 import { db } from "@carlnotes/db"
 import { chatRoomAttachments, chatRoomMessages } from "@carlnotes/db/schema/chat"
 import { users } from "@carlnotes/db/schema/users"
+import { decryptChatText } from "@carlnotes/server/privateText"
 import { and, asc, desc, eq, gt, inArray, lt } from "drizzle-orm"
-import { decryptChatText } from "./encryption"
 import { loadChatLinkPreviews } from "./linkPreviews"
 import { toTopicFilter } from "./roomAccess"
 

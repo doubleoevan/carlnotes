@@ -4,7 +4,8 @@ import type { ProfileIdentity } from "@carlnotes/contracts/profiles"
 import type { TopicPostCard as TopicPostCardFields } from "@carlnotes/contracts/topicPosts"
 import { cardClasses } from "@carlnotes/nightshift/components/card"
 import type { ComponentType, ReactNode } from "react"
-import { TOPIC_POST_LABELS, toTopicPostDetailsText, toTopicPostTitle } from "../lib/topicPosts"
+import { TOPIC_POST_LABELS, toTopicPostBylineLabel, toTopicPostDetailsText, toTopicPostTitle } from "../lib/topicPosts"
+import { keepOpenedTopicPost } from "../stores/openedTopicPostStore"
 import type { CardElements } from "./cardElements"
 import type { TopicPostInfoProps } from "./TopicPostInfo"
 
@@ -15,7 +16,7 @@ import type { TopicPostInfoProps } from "./TopicPostInfo"
 export type TopicPostCardElements = CardElements & {
 	Title: ComponentType<{ path: string; label: string; onOpen?: () => void; aside: ReactNode; children: string }>
 	Info: ComponentType<TopicPostInfoProps>
-	Byline: ComponentType<{ author: ProfileIdentity }>
+	Byline: ComponentType<{ author: ProfileIdentity; label: string }>
 	Details: ComponentType<{ children: string }>
 	DraftMark: ComponentType<{ children: string }>
 }
@@ -35,8 +36,14 @@ export function TopicPostCard({
 }: TopicPostCardProps & { elements: TopicPostCardElements }) {
 	const title = toTopicPostTitle(topicPost)
 	const label = `Open ${title}`
+
+	// keep the opened Topic Post's kind, then call onOpen
+	const handleOpen = (): void => {
+		keepOpenedTopicPost(topicPost)
+		onOpen?.()
+	}
 	return (
-		<Card path={topicPost.path} label={label} className={cardClasses.root} onOpen={onOpen}>
+		<Card path={topicPost.path} label={label} className={cardClasses.root} onOpen={handleOpen}>
 			<Image priority={priority} image={topicPost.image} name={title} isPending={!topicPost.image} />
 			<Row className={cardClasses.body}>
 				<Row className="gap-1">
@@ -44,12 +51,12 @@ export function TopicPostCard({
 					<Title
 						path={topicPost.path}
 						label={label}
-						onOpen={onOpen}
+						onOpen={handleOpen}
 						aside={<Info topicPostId={topicPost.id} title={title} />}
 					>
 						{title}
 					</Title>
-					<Byline author={topicPost.author} />
+					<Byline author={topicPost.author} label={toTopicPostBylineLabel(topicPost)} />
 				</Row>
 				{/* the date of a published Topic Post or the mark on a draft, with the reaction count at the
 				    row's right */}

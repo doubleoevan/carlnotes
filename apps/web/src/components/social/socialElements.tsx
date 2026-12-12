@@ -205,7 +205,7 @@ export const SOCIAL_ELEMENTS: SocialElements = {
 		)
 	},
 	Mention: ({ userId, children }) => (
-		<AnchorLink href={toProfilePath(userId)} className="text-primary font-medium">
+		<AnchorLink href={toProfilePath(userId)} className="text-link font-medium">
 			{children}
 		</AnchorLink>
 	),

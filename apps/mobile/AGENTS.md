@@ -320,155 +320,155 @@ The path from a commit to a store build, in order. Every secret stays in Doppler
 ## Topic images and the home
 
 `components/layout/HomeHeadline.tsx` is the Home headline on both faces, the web's `HomeHeadline` at phone width.
-`components/common/AccordionSection.tsx` is one section of a screen's list of sections, the web's `AccordionSection`.
-It and `components/topic/CollapsibleSection.tsx` draw a section's title in the `sectionTitle` type role with its count
-at the far right, and a caller leaves a count of zero out through `toSectionCountLabel`. An optional icon sits before
-the title, as the account screen's Budget and Settings sections show.
-`components/common/MeterRing.tsx` adapts core's `MeterRing` in two stacked svgs, the account budget cards' rings.
-`components/common/CardsSection.tsx` adapts core's `CardsSection`, the home's, the profile's, and the team screen's
-card sections, Featured Posts right below Featured Podcasts on the profile and the team screen and the profile's
-Featured Films right above them, with this app's accordion section, card column, and page buttons. A section the server
-pages, the home's Your topics and new sections and a topic's, a profile's, and a team's Topic Posts, pages through
-core's `useServerPagedCards` as the web does, with buttons where the web has links, because a screen has no url to link.
-`components/topic/TopicScanHistory.tsx`, the scan history, pages the same way over core's `toTopicScanPages`, with the
-loading mug in its card while a page loads, as the web's does. The Home writes its sections in `HOME_SECTIONS`'
-order, as the web does, with New podcasts this week right below Featured podcasts and New posts this week right below
-Featured posts, each absent with no card. The profile's Featured Posts lists every post
-of its person and is its only Topic Post section. The team screen has the profile's four card sections, Featured
-Films right before Featured Podcasts, and its Featured Posts lists every post of its topics.
-`components/account/ProfileSections.tsx` and `components/team/TeamSections.tsx` adapt core's `ProfileSections` and
-`TeamSections` over `components/common/pageSectionsElements.tsx`. The profile and team screens' card sections are
-`AccordionSection`s and their table sections are `CollapsibleSection`s, as on the Activity, Teams, and topic screens
-and in their loading states. `src/teamTopicRemoval.ts` removes a Topic from a team for the team screen and the add to
-team sheet, and throws the line both show if the remove fails.
-`components/team/TeamHeader.tsx` adapts core's `TeamHeader` with the leader's avatar picker, and
-`components/activity/ActivitySections.tsx` adapts core's `ActivitySections` with the subscriptions and sent invites
-tables, whose delete confirmations `components/table/TableConfirmAlert.tsx` opens as the system alert.
-`components/common/ViewerCountLine.tsx` adapts core's
-Visitors line at the end of the profile, team, and Topic Post screens, with the links to the person's Topic Dashboard
-and Podcast Dashboard and the team's Team Dashboard. `components/dashboard/DashboardScreen.tsx` is a Dashboard screen
-over core's `Dashboard`, with `dashboardElements.tsx` for its sections, cards, controls, and the sheet a tapped point
-opens, and `components/common/avatarHeaderElements.tsx` for core's `AvatarHeader`, `AvatarHeaderSkeleton`, and
-`DashboardSubjectHeader` under the screen's title, which the Teams, Activity, and Account screens share. `dashboardPageIcons.ts` holds each page's icon, which the screen's title, the loading state of
-`teams/specials.tsx`, and the user menu share. `DashboardBarChart.tsx` draws the top ten as native rows,
-`DashboardPieChart.tsx` the pie and `DashboardTrendChart.tsx` the trend with Victory Native on Skia,
+`components/common/AccordionSection.tsx` is one section of a screen's list of sections, the web's `AccordionSection`. It
+and `components/topic/CollapsibleSection.tsx` draw a section's title in the `sectionTitle` type role with its count at
+the far right, and a caller leaves a count of zero out through `toSectionCountLabel`. An optional icon sits before the
+title, as the account screen's Budget and Settings sections show. `components/common/MeterRing.tsx` adapts core's
+`MeterRing` in two stacked svgs, the account budget cards' rings. `components/common/CardsSection.tsx` adapts core's
+`CardsSection`, the home's, the profile's, and the team screen's card sections, Featured Posts right below Featured
+Podcasts on the profile and the team screen and the profile's Featured Films right above them, with this app's accordion
+section, card column, and page buttons. A section the server pages, the home's Your topics and new sections and a
+topic's, a profile's, and a team's Topic Posts, pages through core's `useServerPagedCards` as the web does, with buttons
+where the web has links, because a screen has no url to link. `components/topic/TopicScanHistory.tsx`, the scan history,
+pages the same way over core's `toTopicScanPages`, with the loading mug in its card while a page loads, as the web's
+does. The Home writes its sections in `HOME_SECTIONS`' order, as the web does, with New podcasts this week right below
+Featured podcasts and New posts this week right below Featured posts, each absent with no card. The profile's Featured
+Posts lists every Topic Post of its person and is its only Topic Post section. The team screen has the profile's four
+card sections, Featured Films right before Featured Podcasts, and its Featured Posts lists every Topic Post of its
+topics. `components/account/ProfileSections.tsx` and `components/team/TeamSections.tsx` adapt core's `ProfileSections`
+and `TeamSections` over `components/common/pageSectionsElements.tsx`. The profile and team screens' card sections are
+`AccordionSection`s and their table sections are `CollapsibleSection`s, as on the Activity, Teams, and topic screens and
+in their loading states. `src/teamTopicRemoval.ts` removes a Topic from a team for the team screen and the add to team
+sheet, and throws the line both show if the remove fails. `components/team/TeamHeader.tsx` adapts core's `TeamHeader`
+with the leader's avatar picker, and `components/activity/ActivitySections.tsx` adapts core's `ActivitySections` with
+the subscriptions and sent invites tables, whose delete confirmations `components/table/TableConfirmAlert.tsx` opens as
+the system alert. `components/common/ViewerCountLine.tsx` adapts core's Visitors line at the end of the profile, team,
+and Topic Post screens, with the links to the person's Topic Dashboard and Podcast Dashboard and the team's Team
+Dashboard, and its stories show a link Topic Post's line for its author and for a reader.
+`components/dashboard/DashboardScreen.tsx` is a Dashboard screen over core's `Dashboard`, with `dashboardElements.tsx`
+for its sections, cards, controls, and the sheet a tapped point opens, and `components/common/avatarHeaderElements.tsx`
+for core's `AvatarHeader`, `AvatarHeaderSkeleton`, and `DashboardSubjectHeader` under the screen's title, which the
+Teams, Activity, and Account screens share. `dashboardPageIcons.ts` holds each page's icon, which the screen's title,
+the loading state of `teams/specials.tsx`, and the user menu share. `DashboardBarChart.tsx` draws the top ten as native
+rows, `DashboardPieChart.tsx` the pie and `DashboardTrendChart.tsx` the trend with Victory Native on Skia,
 `DashboardWordCloud.tsx` the word cloud with react-native-svg, and `PlaceMap.tsx` the map with react-native-maps, on
-Google Maps on Android and on iOS if the build has `GOOGLE_MAPS_IOS_API_KEY`, else Apple Maps. An Android build without its Maps key shows tappable places with their counts and detail sheets. Each has a story beside
-it. `components/common/DetailsLine.tsx` adapts core's details
-line, a wrapping row of small muted text: the counts under a topic's byline and reactions, a Topic Post's date,
-reading time, and comment count under its byline's row, the profile's and the team screen's summary line, and the
-Topic's viewers and followers in the Topic Post sheet. `components/common/DotSeparatedTexts.tsx` adapts core's row
-details texts, which the news, search, and finding rows draw on their details lines. `components/common/RankDialog.tsx` adapts core's
-`RankDialog` in a `Sheet`, where step buttons replace the web's drag, for the topics, films, podcast episodes, and
-Topic Posts featured on a person's own profile, opened from the profile and from the screen of one of their topics,
-podcast episodes, or Topic Posts.
+Google Maps on Android and on iOS if the build has `GOOGLE_MAPS_IOS_API_KEY`, else Apple Maps. An Android build without
+its Maps key shows tappable places with their counts and detail sheets. Each has a story beside it.
+`components/common/DetailsLine.tsx` adapts core's details line, a wrapping row of small muted text: the counts under a
+topic's byline and reactions, a Topic Post's date, reading time, and comment count under its byline's row, the profile's
+and the team screen's summary line, and the Topic's viewers and followers in the Topic Post sheet.
+`components/common/DotSeparatedTexts.tsx` adapts core's row details texts, which the news, search, and finding rows draw
+on their details lines. `components/common/RankDialog.tsx` adapts core's `RankDialog` in a `Sheet`, where step buttons
+replace the web's drag, for the topics, films, podcast episodes, and Topic Posts featured on a person's own profile,
+opened from the profile and from the screen of one of their topics, podcast episodes, or Topic Posts.
 `components/topic/TopicByline.tsx` is a topic's byline, the team or the owner of the topic with its avatar, the web's
-`TopicByline`. `components/topic/TopicTags.tsx` adapts core's `TopicTags`, a topic's tags in a wrapping row under its
-image, which the Topics row and the topic screen share. `components/topic/TopicCard.tsx` and
-`components/podcast/PodcastEpisodeCard.tsx` adapt the shared cards over `components/common/cardElements.tsx`, the card
-box, topic image, and text row the two cards share, matching the web's `cardElements`. `components/podcast/PodcastEpisodeVideoButton.tsx` adapts the shared button that opens a film,
-with the Video sheet its press opens: a film card's round play button, `PodcastEpisodePlayButton` centered over the
-card's image, and the Video pill beside the play pill on a `components/social/TopicUpdatesList.tsx` row whose Podcast Episode
-has a film. Its thumbnail size is the play button over the film's poster in `components/topic/TopicInfo.tsx`, whose
-sheet shows the latest film's section, core's `TopicVideoInfoSection`, right above the podcast's, and
-whose Video sheet opens over the Topic roast sheet. `components/podcast/TopicVideoPlayer.tsx` adapts
-core's film player to an `expo-video` view with its captions track, fullscreen, and picture-in-picture, over
-`src/topicVideoAdapter.ts`, which adapts one Expo player to core's playback and keeps the authorized
-film url in memory only. `components/podcast/TopicVideoDialog.tsx` is the Video sheet, and
-`components/podcast/TopicVideoSection.tsx` the topic screen's collapsible film section, the topic's films as the
-home's paged film cards, whose play opens the Video sheet. While a film renders, the topic video section shows the shimmering line "Carl and
-Vienna are filming..." under its title, through `components/podcast/UnpublishedPodcastEpisodeCard.tsx`'s
-`PodcastEpisodeProgressLine`, and the podcast episode screen's film section shows that card with `isVideoRendering` in
-the player's place. Core's `useTopicVideoRenderingPoll` reads the film's status read
-(`GET /api/status/episodes/:id/topic-video`) until the film leaves rendering, then the screen once. The topic screen,
-the podcast episode screen, and the Topic Post screen enable the film and discussion polls only while
-`useIsScreenActive` says the screen is focused and the app is active, and the scan button polls the Topic's scan status
-read (`GET /api/status/topics/:id/scan`) through core's `useTopicScanStatusPoll` with the web's rates.
-`components/inspection/NewInspectionDialog.tsx` adapts the shared inspection dialog for every plan. Only a plan refusal on Start inspection opens native Plans with a notice. It opens GitHub setup
-in the browser and offers connected repositories in a searchable `MultiCombobox` sheet. It shows the kind dropdown
-in a `ChoiceSelect` and a swipe right on the empty url field filling in `https://github.com/`, through the chat's
-`suggestedReplySwipe.ts` start rule at a threshold of its own below the sheet's pan, and its elements draw the
-workspaces table, which the module picker draws too. `components/inspection/InspectionScheduleField.tsx` is the
-schedule field of both inspection sheets, with Monthly by default and Weekly on eligible plans, through `ScheduleRow` in
+`TopicByline`. `components/topic/TopicPageActions.tsx` holds the topic screen's action bar and its actions menu, and
+`components/topic/TopicDialogs.tsx`, the web's file of that name, the sheets the menu opens. Team Up on the topic screen
+and on a Topic Post screen's top row is `components/team/AddTopicToTeamButton.tsx`, which opens `AddTopicToTeamDialog`.
+`components/topic/TopicTags.tsx` adapts core's `TopicTags`, a topic's tags in a wrapping row under its image, which the
+Topics row and the topic screen share. `components/topic/TopicCard.tsx` and `components/podcast/PodcastEpisodeCard.tsx`
+adapt the shared cards over `components/common/cardElements.tsx`, the card box, topic image, and text row the two cards
+share, matching the web's `cardElements`. `components/podcast/PodcastEpisodeVideoButton.tsx` adapts the shared button
+that opens a film, with the Video sheet its press opens: a film card's round play button, `PodcastEpisodePlayButton`
+centered over the card's image, and the Video pill beside the play pill on a `components/social/TopicUpdatesList.tsx`
+row whose Podcast Episode has a film. Its thumbnail size is the play button over the film's poster in
+`components/topic/TopicInfo.tsx`, whose sheet shows the latest film's section, core's `TopicVideoInfoSection`, right
+above the podcast's, and whose Video sheet opens over the Topic roast sheet. `components/podcast/TopicVideoPlayer.tsx`
+adapts core's film player to an `expo-video` view with its captions track, fullscreen, and picture-in-picture, over
+`src/topicVideoAdapter.ts`, which adapts one Expo player to core's playback and keeps the authorized film url in memory
+only. `components/podcast/TopicVideoDialog.tsx` is the Video sheet, and `components/podcast/TopicVideoSection.tsx` the
+topic screen's collapsible film section, the topic's films as the home's paged film cards, whose play opens the Video
+sheet. While a film renders, the topic video section shows the shimmering line "Carl and Vienna are filming..." under
+its title, through `components/podcast/UnpublishedPodcastEpisodeCard.tsx`'s `PodcastEpisodeProgressLine`, and the
+podcast episode screen's film section shows that card with `isVideoRendering` in the player's place. Core's
+`useTopicVideoRenderingPoll` reads the film's status read (`GET /api/status/episodes/:id/topic-video`) until the film
+leaves rendering, then the screen once. The topic screen, the podcast episode screen, and the Topic Post screen enable
+the film and discussion polls only while `useIsScreenActive` says the screen is focused and the app is active, and the
+scan button polls the Topic's scan status read (`GET /api/status/topics/:id/scan`) through core's
+`useTopicScanStatusPoll` with the web's rates. `components/inspection/NewInspectionDialog.tsx` adapts the shared
+inspection dialog for every plan. Only a plan refusal on Start inspection opens native Plans with a notice. It opens
+GitHub setup in the browser and offers connected repositories in a searchable `MultiCombobox` sheet. It shows the kind
+dropdown in a `ChoiceSelect` and a swipe right on the empty url field filling in `https://github.com/`, through the
+chat's `suggestedReplySwipe.ts` start rule at a threshold of its own below the sheet's pan, and its elements draw the
+workspaces table, which the module picker draws too. `components/inspection/InspectionScheduleField.tsx` is the schedule
+field of both inspection sheets, with Monthly by default and Weekly on eligible plans, through `ScheduleRow` in
 `components/topic/EditTopicFields.tsx`, the row with the device's time picker that the Scan schedule shares, and
 `components/topic/VisibilitySelect.tsx` the visibility select both share. `components/inspection/inspectionIcon.ts` is
 the Health Code Inspection icon as a Lucide icon, from Nightshift's paths.
-`components/inspection/InspectionRepositoryLine.tsx` holds the elements of the inspection Topic screen's
-repository line, which the header, a podcast episode's header, and the topic info sheet share, and
+`components/inspection/InspectionRepositoryLine.tsx` holds the elements of the inspection Topic screen's repository
+line, which the header, a podcast episode's header, and the topic info sheet share, and
 `components/inspection/InspectionTopicSection.tsx` the elements of its pause and failure lines and its findings list,
-which sit under the podcast in the Topic findings' place. Its shared README badge opens the four formats in a sheet from the Issues title row. Its `InspectionTopicFindings` is the same list in the card
-alone, the Topics screen's `inspectionFindings` row under an inspection Topic.
-`components/inspection/InspectionReportCard.tsx` is the Inspection report button, which reads Report, in the top right
-corner of a graded inspection Topic's issues card, which opens core's report card in a sheet, each row with its score in
-an `InspectionScoreBadge`. Its `InspectionReportCardInfoSection` shows the same rows in the topic info sheet, which ends on
-`TopicInfo.tsx`'s `TopicVisibilityCostRow`, the visibility with this month's cost at its right that the Clipboard card
-shows too. The topic screen reads the Inspection's stage through core's `useInspectionStatusPoll` while the screen is
-active.
-`components/inspection/inspectionFindingElements.tsx` is a finding's numbered row, which opens the finding's popup in
-a sheet, and the popup's elements, with the host's icon by the title, the Dismiss confirmation in a sheet pushed over
-it, and the rating drawn by the `RatingWithFeedback` primitive with no title. The findings' status multiselect opens a sheet of
-`components/common/FilterChoice.tsx` rows, the feed controls' choice row.
-`components/inspection/InspectionFindingPopup.tsx` is that popup for the finding a podcast chapter narrates, which
-the chapter list's and the chapter table's rows open, under core's heading of the kind's name and issue, as
-"Performance issue". `components/inspection/InspectionStartButton.tsx` is the Inspect
-button in Brew's place in the action bar, with the pause that stops a running Inspection, and `components/inspection/InspectionLog.tsx` is the Audit log with its
-Binder in the Brew diary's place. The Binder opens Inspection checklist first. Codebase checklist and Issues share the `components/inspection/InspectionFilter.tsx` sheet. `components/common/DashedDividers.tsx` draws the dashed lines between the Audit
-log's rows and between the popup's sections. While an inspection Topic loads, `components/topic/TopicFeedStatus.tsx`
-shows the steeping mug in place of the skeleton if the Home feed's preview of the Topic names its inspection kind.
-`components/inspection/FixPromptDialog.tsx` adapts core's Fix Prompt dialog in a sheet in place of the web's dialog,
-and its `FixPromptPanel` is the Fix Prompt inside a finding's popup. `components/inspection/FixPromptButton.tsx` is the
-Fix prompt button that opens the dialog and gets focus back once the sheet closes, which
-`components/podcast/PodcastEpisodeTranscript.tsx` draws under each actionable chapter's heading for a reader who may
-read fix prompts. The Topics feed and inspection page share the Report button.
-The report's Fix all and Fix actions use `FixPromptExportButton` and `FixPromptExportDialog`, whose Share opens the share sheet with the prompt through `shareText`
-in `components/share/shareSheet.ts` in place of the web's Download.
-`components/topic/TopicNotePopover.tsx` adapts core's
-`TopicNotePopover`, a Topic's note in a sheet under the note icon of a search row and a news row, and
-`components/social/CommentMentionBadge.tsx` core's mention badge, a count whose press opens
-`components/social/CommentMentionList.tsx` in a sheet, right after the title of the podcast episode screen and of the
-Topic Post screen. `PageUpdateCountBadge` in `components/common/UpdateCountBadge.tsx` opens the same list on a press
-while a Comment Mention waits and no chat mention does, as the web's does. `components/topic/TopicImageEditor.tsx` adapts the editor's
-image block, with the device's photo picker for its file picker. `components/topic/TopicImageButton.tsx` is the image as
-a button with a camera in its corner, and the screen header's image, which is that button for an editor.
-`components/topic/TopicImageLink.tsx` adapts core's `TopicImageLink`, the image inside an `AnchorLink` to the screen of
-what it shows, the web's `TopicImageLink`: a search row's, a news row's, and a Topics row's image, the Topic's image
-in a Finding's and a Topic Post's sheet, each no accessibility element of its own beside the title that opens the
-same screen, and the full-width image of the Topic roast and Topic Post sheets, each with its name, whose press also
-closes the sheet. It compares the image's path, mapped through `toPlatformPath`, with the open route, and the open
-screen's own image is a plain image.
-`components/topic/EditImageDialog.tsx` is the Edit topic image and Edit podcast image sheet that the header image
-opens, and the Edit film sheet that the Edit film option opens from the action menu of the podcast episode screen and
-of the topic screen, and `components/podcast/EditPodcastEpisodeDialog.tsx` the Edit podcast sheet of both screens'
-menus, the web's dialogs of those names. `toEditOptions` in `components/search/pageActionOptions.ts` lists Edit topic,
-or Edit inspection in its place for an inspection Topic, which opens the edit sheet with its workspaces at the bottom,
-Edit film, and Edit podcast in the web's order, and the file also holds the Add topic to team and Share topic options
-and their labels, as both those screens' menus offer them. `components/podcast/PodcastEpisodeHeader.tsx` holds the
-podcast episode screen's header and
-`components/podcast/PodcastEpisodeSkeleton.tsx` its loading state, the web's files of the same names, and `components/branding/NoteIconButton.tsx` the note tile as the button that opens a
-Topic roast sheet or a Topic Post's info sheet.
-`SearchRowTopicLink` in `components/search/SearchRowTopicLink.tsx` opens a search row's or a news row's Topic without
-opening the surrounding finding sheet, the web's `SearchRowTopicLink`. `src/topicImageClasses.ts` holds the classes of
-a topic image in a header row, a Topics row, and the Topic roast sheet, matching the web's topic images at phone
-width. `src/hooks/useCardGlow.ts` holds the glow while a finger is on a card, a topic image link, a film poster, or a
-header avatar, held for 300 milliseconds so a tap shows it, the counterpart of the web's card glow class.
-`AnchorLink` takes it with `hasCardGlow`. `src/pageButtonClasses.ts` holds the classes of a screen's top row of
-buttons, the counterpart of the web's page button classes. `PLAIN_PAGE_BUTTON_CLASS`
-is the plain button at the row's left, the card's fill and border with a muted label and an icon that alone takes the
-highlight color, and `HIGHLIGHTED_PAGE_BUTTON_CLASS` the one highlighted button at its right and the button of a titled
-header row. Both go on the default `Button`, so the two draw at one size, 36 points tall with the hit slop to the touch
-target. `PAGE_BUTTON_ROW_CLASS` is the row, and each screen adds the margins that keep 16 points above it, from the
-search bar, and 16 points below it. `AVATAR_HEADER_BUTTON_ROW_CLASS` is that row with `PageScreen`'s margins, which
-the screen and its loading state share. `src/components/common/PageHeaderRow.tsx` holds the avatar header's row and
+which sit under the podcast in the Topic findings' place. Its shared README badge opens the four formats in a sheet from
+the Issues title row. Its `InspectionTopicFindings` is the same list in the card alone, the Topics screen's
+`inspectionFindings` row under an inspection Topic. `components/inspection/InspectionReportCard.tsx` is the Inspection
+report button, which reads Report, in the top right corner of a graded inspection Topic's issues card, which opens
+core's report card in a sheet, each row with its score in an `InspectionScoreBadge`. Its
+`InspectionReportCardInfoSection` shows the same rows in the topic info sheet, which ends on `TopicInfo.tsx`'s
+`TopicVisibilityCostRow`, the visibility with this month's cost at its right that the Clipboard card shows too. The
+topic screen reads the Inspection's stage through core's `useInspectionStatusPoll` while the screen is active.
+`components/inspection/inspectionFindingElements.tsx` is a finding's numbered row, which opens the finding's popup in a
+sheet, and the popup's elements, with the host's icon by the title, the Dismiss confirmation in a sheet pushed over it,
+and the rating drawn by the `RatingWithFeedback` primitive with no title. The findings' status multiselect opens a sheet
+of `components/common/FilterChoice.tsx` rows, the feed controls' choice row.
+`components/inspection/InspectionFindingPopup.tsx` is that popup for the finding a podcast chapter narrates, which the
+chapter list's and the chapter table's rows open, under core's heading of the kind's name and issue, as "Performance
+issue". `components/inspection/InspectionStartButton.tsx` is the Inspect button in Brew's place in the action bar, with
+the pause that stops a running Inspection, and `components/inspection/InspectionLog.tsx` is the Audit log with its
+Binder in the Brew diary's place. The Binder opens Inspection checklist first. Codebase checklist and Issues share the
+`components/inspection/InspectionFilter.tsx` sheet. `components/common/DashedDividers.tsx` draws the dashed lines
+between the Audit log's rows and between the popup's sections. While an inspection Topic loads,
+`components/topic/TopicFeedStatus.tsx` shows the steeping mug in place of the skeleton if the Home feed's preview of the
+Topic names its inspection kind. `components/inspection/FixPromptDialog.tsx` adapts core's Fix Prompt dialog in a sheet
+in place of the web's dialog, and its `FixPromptPanel` is the Fix Prompt inside a finding's popup.
+`components/inspection/FixPromptButton.tsx` is the Fix prompt button that opens the dialog and gets focus back once the
+sheet closes, which `components/podcast/PodcastEpisodeTranscript.tsx` draws under each actionable chapter's heading for
+a reader who may read fix prompts. The Topics feed and inspection page share the Report button. The report's Fix all and
+Fix actions use `FixPromptExportButton` and `FixPromptExportDialog`, whose Share opens the share sheet with the prompt
+through `shareText` in `components/share/shareSheet.ts` in place of the web's Download.
+`components/topic/TopicNotePopover.tsx` adapts core's `TopicNotePopover`, a Topic's note in a sheet under the note icon
+of a search row and a news row, and `components/social/CommentMentionBadge.tsx` core's mention badge, a count whose
+press opens `components/social/CommentMentionList.tsx` in a sheet, right after the title of the podcast episode screen
+and of the Topic Post screen. `PageUpdateCountBadge` in `components/common/UpdateCountBadge.tsx` opens the same list on
+a press while a Comment Mention waits and no chat mention does, as the web's does.
+`components/topic/TopicImageEditor.tsx` adapts the editor's image block, with the device's photo picker for its file
+picker. `components/topic/TopicImageButton.tsx` is the image as a button with a camera in its corner, and the screen
+header's image, which is that button for an editor. `components/topic/TopicImageLink.tsx` adapts core's
+`TopicImageLink`, the image inside an `AnchorLink` to the screen of what it shows, the web's `TopicImageLink`: a search
+row's, a news row's, and a Topics row's image, the Topic's image in a Finding's and a Topic Post's sheet, each no
+accessibility element of its own beside the title that opens the same screen, and the full-width image of the Topic
+roast and Topic Post sheets, each with its name, whose press also closes the sheet. It compares the image's path, mapped
+through `toPlatformPath`, with the open route, and the open screen's own image is a plain image.
+`components/topic/EditImageDialog.tsx` is the Edit topic image and Edit podcast image sheet that the header image opens,
+and the Edit film sheet that the Edit film option opens from the action menu of the podcast episode screen and of the
+topic screen, and `components/podcast/EditPodcastEpisodeDialog.tsx` the Edit podcast sheet of both screens' menus, the
+web's dialogs of those names. `toEditOptions` in `components/search/pageActionOptions.ts` lists Edit topic, or Edit
+inspection in its place for an inspection Topic, which opens the edit sheet with its workspaces at the bottom, Edit
+film, and Edit podcast in the web's order, and the file also holds the Add topic to team and Share topic options and
+their labels, as both those screens' menus offer them. `components/podcast/PodcastEpisodeHeader.tsx` holds the podcast
+episode screen's header and `components/podcast/PodcastEpisodeSkeleton.tsx` its loading state, the web's files of the
+same names, and `components/branding/NoteIconButton.tsx` the note tile as the button that opens a Topic roast sheet or a
+Topic Post's info sheet. `SearchRowTopicLink` in `components/search/SearchRowTopicLink.tsx` opens a search row's or a
+news row's Topic without opening the surrounding finding sheet, the web's `SearchRowTopicLink`.
+`src/topicImageClasses.ts` holds the classes of a topic image in a header row, a Topics row, and the Topic roast sheet,
+matching the web's topic images at phone width. `src/hooks/useCardGlow.ts` holds the glow while a finger is on a card, a
+topic image link, a film poster, or a header avatar, held for 300 milliseconds so a tap shows it, the counterpart of the
+web's card glow class. `AnchorLink` takes it with `hasCardGlow`. `src/pageButtonClasses.ts` holds the classes of a
+screen's top row of buttons, the counterpart of the web's page button classes. `PLAIN_PAGE_BUTTON_CLASS` is the plain
+button at the row's left, the card's fill and border with a muted label and an icon that alone takes the highlight
+color, and `HIGHLIGHTED_PAGE_BUTTON_CLASS` the one highlighted button at its right and the button of a titled header
+row. Both go on the default `Button`, so the two draw at one size, 36 points tall with the hit slop to the touch target.
+`PAGE_BUTTON_ROW_CLASS` is the row, and each screen adds the margins that keep 16 points above it, from the search bar,
+and 16 points below it. `AVATAR_HEADER_BUTTON_ROW_CLASS` is that row with `PageScreen`'s margins, which the screen and
+its loading state share. `src/components/common/PageHeaderRow.tsx` holds the avatar header's row and
 `PageHeaderIdentity.tsx` the column beside the avatar that a profile, a team, and a Dashboard screen share, with the
 title and the counts beside the avatar as the web's header draws them at phone width, and below it at a text size too
 large for them to fit beside it. `src/sectionClasses.ts` holds the classes a section and its loading state share:
 `SKELETON_SHAPE_CLASS`, a placeholder's fill, the collapsible section's box and title row, the news card's heading row,
 and `COUNTS_LINE_CLASS`, the visitors and counts line that `ViewerCountLine` and `TopicCountsLine` share. A screen's
-loading state is laid out in the loaded screen's own classes and components, so a section's
-loading state is `AccordionSection` with `isLoading` or `components/topic/CollapsibleSectionSkeleton.tsx`, and the
-news list's is its own loading rows. `components/topic/TopicSkeleton.tsx` is the topic screen's loading state, and
-exports the film card's, the player card's, and the empty section card's loading states that the podcast episode
-screen's loading state shares.
+loading state is laid out in the loaded screen's own classes and components, so a section's loading state is
+`AccordionSection` with `isLoading` or `components/topic/CollapsibleSectionSkeleton.tsx`, and the news list's is its own
+loading rows. `components/topic/TopicSkeleton.tsx` is the topic screen's loading state, and exports the film card's, the
+player card's, and the empty section card's loading states that the podcast episode screen's loading state shares.
 
 ## Personal sources and search
 
@@ -501,53 +501,57 @@ Personal sources items, private summaries, and annotations have no automatic exp
 
 Personal sources conversation metadata links the complete date, platform icon, and name when a real reference is supplied. Both apps consume the shared entry list and platform fixtures. A strict existing-chat Codex URI opens the system app; web references use the existing browser adapter. No entry retention sentence is shown.
 
-Topic Posts: `src/components/topicPost/` holds the app's adapters of the shared `TopicPostCard`, `TopicPostInfo`
-(a sheet in the popover's place, which reads its post by id once it opens, under the notebook-pen tile that
-`src/components/social/TopicUpdatesList.tsx` draws on a published Topic Post's row. The web splits that tile into its own
-`TopicPostInfoButton`, which a sheet needs no second frame for. Its
-Share and the screen's Share open `src/components/share/ShareTopic.tsx` with the post as its `topicPost`, which shares
-the post in the topic's place, and whose invite link opens the post), `TopicPostsSection`, and
-`TopicPostEditor`, whose `TopicPostBodyControls.tsx` adds the Image button from the photo library with each upload's
-preview, and which returns to each save the code block languages and alt texts the native editor drops. The native
-input and reader draw an image at its stored size, so the editor opens and the post's body shows once their width is
-measured, with each image no wider than it, and a save keeps each image's stored size, and
-`TopicPostScreen.tsx`, the screen at `app/topics/[topicId]/posts/[topicPostId].tsx`, with the post's body in
-`TopicPostBody.tsx` and its actions menu's options in `topicPostPageActions.ts`. `ShareTopic.tsx`, `ShareTeam.tsx`,
-and a Dashboard screen's
-Share open the operating system's share sheet through `share/shareSheet.ts`, which shows an error if the sheet does
-not open. `TopicPostScreen.tsx` renders the shared `TopicPostPage`: a
-published post in `PageScreen` with its actions menu, whose Featured posts opens the author's `ProfileRankDialog` on
-a published post of a public topic, image sheet, and comment thread, and a draft or an edit in
-`note/NoteEditorScreen.tsx`, as a note's. `src/platformPath.ts` maps a post's web path to its route.
-`src/components/account/ProfileHeader.tsx` adapts the shared profile header. `note/NoteDetails.tsx` and
-`note/NotesList.tsx` adapt core's open note header and notes list, and `NoteScreen.tsx`'s open note renders the header
-with `note/NoteNameInput.tsx` and `note/NoteFooter.tsx`, the save status, retry, report, and delete.
-`note/NoteLayout.tsx` exports
-`NoteBodyScroll` and `NoteKeyboardDoneButton`, which the note and the Topic Post editor both lay out with, and
-`note/NoteEditorScreen.tsx` is the screen both are edited on: the header over the editor in the keyboard-safe space. A
-disabled page action with a reason stays pressable and says its reason in a dialog.
+Topic Posts: `src/components/topicPost/` holds the app's adapters of the shared `TopicPostCard`, `TopicPostInfo` (a
+sheet in the popover's place, which reads its Topic Post by id once it opens, under the notebook-pen tile that
+`src/components/social/TopicUpdatesList.tsx` draws on a published Topic Post's row. The web splits that tile into its
+own `TopicPostInfoButton`, which a sheet needs no second frame for. Its Share and the screen's Share, which
+`TopicPostActionBar.tsx` draws at the top right, open `src/components/share/ShareTopic.tsx` with the Topic Post as its
+`topicPost`, which shares the Topic Post in the topic's place, and whose invite link opens the Topic Post),
+`TopicPostsSection`, and `TopicPostEditor`, whose `TopicPostBodyControls.tsx` adds the Image button from the photo
+library with each upload's preview, and which returns to each save the code block languages and alt texts the native
+editor drops. The native input and reader draw an image at its stored size, so the editor opens and the Topic Post's
+body shows once their width is measured, with each image no wider than it, and a save keeps each image's stored size,
+and `TopicPostScreen.tsx`, the screen at `app/topics/[topicId]/posts/[topicPostId].tsx`, with the Topic Post's body in
+`TopicPostBody.tsx`, its actions menu's options in `topicPostPageActions.ts`, and the page's and its skeleton's elements
+in `topicPostPageElements.tsx`, the web's file of that name, with the takes card and Carl's no take line.
+`ShareTopic.tsx`, `ShareTeam.tsx`, and a Dashboard screen's Share open the operating system's share sheet through
+`share/shareSheet.ts`, which shows an error if the sheet does not open. `TopicPostScreen.tsx` renders the shared
+`TopicPostPage`: a published Topic Post in `PageScreen` with its actions menu, whose Featured posts opens the author's
+`ProfileRankDialog` on a published Topic Post of a public topic, image sheet, and comment thread, and a draft or an edit
+in `note/NoteEditorScreen.tsx`, as a note's. `src/platformPath.ts` maps a Topic Post's web path to its route.
+`src/components/common/LinkPreviewCard.tsx` draws core's `LinkPreviewCard` with native elements and the host's icon from
+`common/HostFavicon.tsx`: the editor's link card, the card on a link Topic Post's screen, a chat message's cards in
+`chat/ChatMessageParts.tsx`, and a Finding's source in `topic/FindingLinkPreview.tsx`. The editor's link field and the
+search bar clear with `common/InputClearButton.tsx`, the web's × of that name. A screen's raised card is `CARD_CLASS`
+and a section's card is `INFO_CARD_CLASS`, both in `src/sectionClasses.ts`, and a user's avatar path is
+`toUserAvatarImagePath` in `src/apiImages.ts`. `src/components/account/ProfileHeader.tsx` adapts the shared profile
+header. `note/NoteDetails.tsx` and `note/NotesList.tsx` adapt core's open note header and notes list, and
+`NoteScreen.tsx`'s open note renders the header with `note/NoteNameInput.tsx` and `note/NoteFooter.tsx`, the save
+status, retry, report, and delete. `note/NoteLayout.tsx` exports `NoteBodyScroll` and `NoteKeyboardDoneButton`, which
+the note and the Topic Post editor both lay out with, and `note/NoteEditorScreen.tsx` is the screen both are edited on:
+the header over the editor in the keyboard-safe space. A disabled page action with a reason stays pressable and says its
+reason in a dialog.
 
-Topic Post Discussions and the Topic Post chat: `src/components/topicPost/TopicPostDiscussionCard.tsx` adapts the
-shared discussion card with the podcast play button and the session forms' text field. Its name is the button that
-opens and closes the recording's transcript, behind the news card's caret, and the transcript's lines are the podcast
-episode transcript's Text. A discussion plays through the
-shared player and the app's audio adapter, which resolve its audio and its access through the podcast episode client by
-the player's id. `TopicPostScreen` exports `TOPIC_POST_PAGE_ELEMENTS` for the page's stories and names the open post
-to `topicPostChatStore`, again each time the screen takes focus. A chat screen asks about that post only if the
-post's screen opened it (`toChatScreenTopicPost` in `src/components/chat/chatNavigation.ts`), so a Topic screen
-opened above the post's keeps its own chat. On that screen `toChatHref` in `src/components/chat/chatNavigation.ts` sends the chat launcher
-to `/topics/[topicId]/chat` with `privateChat=true`, so the chat screen opens on the topic's private chat, and a
-visitor's press opens the sign-up sheet. `useChatPage` labels the private chat's choice with `toPrivateChatIdLabel`
-on one line, and `PrivateChatPanel` reads its placeholder from `toPrivateChatPlaceholder`. While core's
-`useSuggestedReply` holds a suggested reply, `ChatComposer` shows it on one line over the empty input in the
-placeholder's place, hidden from a screen reader, which hears it once through `AccessibilityInfo` and on the accept
-`Button`'s label. The button and a swipe right across the empty input fill it without sending. The swipe is a
-`usePanGesture` from `react-native-gesture-handler`, with its offsets and Android's edge zone in
-`src/components/chat/suggestedReplySwipe.ts`, attached only while the input is empty. Reduced motion skips its fade,
-and listen mode, a recording, and a visitor show none. Report image is the
-screen's report in its actions sheet, beside a Report image N in post option for each body image a reader may report.
-`src/components/chat/TopicPostTag.tsx` adapts the shared tag to a pressable
-link.
+Topic Post Discussions and the Topic Post chat: `src/components/topicPost/TopicPostDiscussionCard.tsx` adapts the shared
+discussion card with the podcast play button and the session forms' text field. Its name is the button that opens and
+closes the recording's transcript, behind the news card's caret, and the transcript's lines are the podcast episode
+transcript's Text. A discussion plays through the shared player and the app's audio adapter, which resolve its audio and
+its access through the podcast episode client by the player's id. `topicPostPageElements.tsx` exports
+`TOPIC_POST_PAGE_ELEMENTS` for the page's stories, and `TopicPostScreen` names the open post to `topicPostChatStore`,
+again each time the screen takes focus. A chat screen asks about that Topic Post only if the Topic Post's screen opened
+it (`toChatScreenTopicPost` in `src/components/chat/chatNavigation.ts`), so a Topic screen opened above the Topic Post's
+keeps its own chat. On that screen `toChatHref` in `src/components/chat/chatNavigation.ts` sends the chat launcher to
+`/topics/[topicId]/chat` with `privateChat=true`, so the chat screen opens on the topic's private chat, and a visitor's
+press opens the sign-up sheet. `useChatPage` labels the private chat's choice with `toPrivateChatIdLabel` on one line,
+and `PrivateChatPanel` reads its placeholder from `toPrivateChatPlaceholder`. While core's `useSuggestedReply` holds a
+suggested reply, `ChatComposer` shows it on one line over the empty input in the placeholder's place, hidden from a
+screen reader, which hears it once through `AccessibilityInfo` and on the accept `Button`'s label. The button and a
+swipe right across the empty input fill it without sending. The swipe is a `usePanGesture` from
+`react-native-gesture-handler`, with its offsets and Android's edge zone in
+`src/components/chat/suggestedReplySwipe.ts`, attached only while the input is empty. Reduced motion skips its fade, and
+listen mode, a recording, and a visitor show none. Report image is the screen's report in its actions sheet, beside a
+Report image N in post option for each body image a reader may report. `src/components/chat/TopicPostTag.tsx` adapts the
+shared tag to a pressable link.
 
 `src/components/topic/TopicMemoriesDialog.tsx` adds Journal to the Brew diary. It renders the shared Journal
 in the focus-restoring `Sheet` with the Nightshift `topic-memories-list` and a keyboard-aware feedback field.
@@ -560,7 +564,9 @@ The Feed keeps its mobile startup behavior. The Topic image adapter maps first-p
 
 `components/podcast/ChapterPlaylistSlot.tsx` adapts the shared reel player to two Expo video views with embedded captions. A development Nightshift link may select a story by its catalog ID, for example `carlnotes://storybook?story=podcast-topicvideodialog--reel-clips-only`.
 
-Direct Nightshift links for the reel, chapter button, user menu and Team updates use `.rnstorybook/focusedStorybook.ts`. The selected story and theme travel in the `/storybook` query.
+Direct Nightshift links for the reel, chapter button, user menu, Team updates, the link preview card, and the Topic Post
+card, editor, info, and page use `.rnstorybook/focusedStorybook.ts`. The selected story and theme travel in the
+`/storybook` query.
 
 `src/useTopicVideoPlayer.ts` shares one Expo film player between the episode page and the open film sheet as navigation moves its view.
 

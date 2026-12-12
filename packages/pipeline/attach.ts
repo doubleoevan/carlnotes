@@ -143,12 +143,9 @@ export async function ingestUrlAttachment({ topicId, url, userId }: UrlAttachmen
 	// an attached url names a page to read, so it takes the scrape instead of the caption path a video would.
 	// a page its host refuses is the user's to fix, and any other fetch failure is an infrastructure fault that is rethrown
 	const fetchPage = async (): Promise<PaidCallResult<FetchResult>> => {
-		const pageFetchResult = await fetchContent(
-			fetchableUrl.toString(),
-			"read",
-			null,
-			Date.now() + PAGE_FETCH_WAIT_MS,
-		).catch((error: unknown) => {
+		const pageFetchResult = await fetchContent(fetchableUrl.toString(), "read", {
+			waitDeadlineAt: Date.now() + PAGE_FETCH_WAIT_MS,
+		}).catch((error: unknown) => {
 			if (isHostRejection(error)) {
 				throw new AttachmentValidationError(`this page could not be read: ${url}`)
 			}
@@ -318,7 +315,12 @@ async function loadReviewContext(topicId: string, context: string, budget: numbe
 			for (let offset = 0; review.length < budget; ) {
 				// read one batch in stable publication order
 				const rows = await transaction
-					.select({ title: topicPosts.title, html: topicPosts.html })
+					.select({
+						title: topicPosts.title,
+						html: topicPosts.html,
+						kind: topicPosts.kind,
+						summary: topicPosts.summary,
+					})
 					.from(topicPosts)
 					.where(and(eq(topicPosts.topicId, topicId), isNotNull(topicPosts.publishedAt)))
 					.orderBy(desc(topicPosts.publishedAt), topicPosts.id)
@@ -326,12 +328,14 @@ async function loadReviewContext(topicId: string, context: string, budget: numbe
 					.offset(offset)
 				for (const row of rows) {
 					// convert only the bodies that contribute to this review
-					const extract = toCutExtract(toHtmlText(row.html), "post")
+					const extract = toCutExtract(toReviewTopicPostText(row), "post")
 					review = [review, `[topic post: ${toOneLineText(row.title)}]\n${extract}`].filter(Boolean).join("\n\n")
 					if (review.length >= budget) {
 						return review.slice(0, budget)
 					}
 				}
+
+				// a short page is the last one
 				if (rows.length < pageSize) {
 					break
 				}
@@ -344,6 +348,12 @@ async function loadReviewContext(topicId: string, context: string, budget: numbe
 		},
 		{ isolationLevel: "repeatable read", accessMode: "read only" },
 	)
+}
+
+// a published Topic Post's text as a review reads it. a link Topic Post reads as its summary and its note
+function toReviewTopicPostText(topicPostRow: { html: string; kind: string; summary: string | null }): string {
+	const bodyText = toHtmlText(topicPostRow.html)
+	return topicPostRow.kind === "link" ? [topicPostRow.summary, bodyText].filter(Boolean).join(" ") : bodyText
 }
 
 /**

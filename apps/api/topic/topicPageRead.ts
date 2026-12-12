@@ -5,7 +5,7 @@ import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { readVisitorPage, toVisitorTopicPageKey } from "@carlnotes/db/visitorPageCaches"
 import { traceRequestStage } from "@carlnotes/server/monitoringTracing"
 import { loadTopicPageHead, toTopicPageHeadFromRows } from "../share/pageHead"
-import { loadTopicPagePosts } from "../topicPost/topicPosts"
+import { loadTopicPageTopicPosts } from "../topicPost/topicPostCards"
 import { overlayUncheckedTopicImage } from "../uncheckedImageOverlays"
 import { loadViewableTopic } from "./accessibleFindings"
 import { loadTopicGateResponse } from "./helpers"
@@ -37,7 +37,7 @@ export async function readTopicPageRead({
 		load: () => buildTopicPageRead({ userId: null, topicId, isNewestScans: true, topicPostsPage: 0 }),
 		isShared: (topicPageRead) => Boolean(topicPageRead?.topic),
 	})
-	// Share the first page under the existing invalidation key. Other pages read just their own posts.
+	// Share the first page under the existing invalidation key. Other pages read just their own Topic Posts.
 	const topic = cached?.topic
 	if (!cached || !topic?.topicPosts || topic.topicPostsPage?.page === topicPostsPage) {
 		return cached
@@ -49,13 +49,13 @@ export async function readTopicPageRead({
 			topic: { ...topic, topicPostsPage: topicPostsPage === undefined ? undefined : topic.topicPostsPage },
 		}
 	}
-	const posts = await loadTopicPagePosts(null, topicId, topicPostsPage)
+	const topicPostCardsPage = await loadTopicPageTopicPosts(null, topicId, topicPostsPage)
 	return {
 		...cached,
 		topic: {
 			...topic,
-			topicPosts: { ...topic.topicPosts, topicPosts: posts.topicPosts },
-			topicPostsPage: posts.position,
+			topicPosts: { ...topic.topicPosts, topicPosts: topicPostCardsPage.topicPosts },
+			topicPostsPage: topicPostCardsPage.position,
 		},
 	}
 }

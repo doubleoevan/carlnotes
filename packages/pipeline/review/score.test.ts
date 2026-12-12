@@ -11,13 +11,8 @@ import { quietErrorReports } from "@carlnotes/server/monitoringTestFixtures"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import { rankBySimilarity } from "./filter"
 import { findingIdsToFilter } from "./maxTopicFindings"
-import {
-	buildScorePrompt,
-	fetchAndScoreResources,
-	MAX_SCORED_RESOURCE_DOLLARS,
-	reserveScoredResource,
-	scoreResource,
-} from "./score"
+import { buildScorePrompt, scoreResource } from "./resourceScoring"
+import { fetchAndScoreResources, MAX_SCORED_RESOURCE_DOLLARS, reserveScoredResource } from "./score"
 import { isPromoted } from "./scorePolicy"
 import { emptyReviewOutcome } from "./track"
 

@@ -1,5 +1,4 @@
 import { authClient } from "@carlnotes/client/authClient"
-import { toAvatarImagePath } from "@carlnotes/contracts/avatars"
 import { toProfilePath, toTopicPath } from "@carlnotes/contracts/seo"
 import { SITE_URL } from "@carlnotes/contracts/site"
 import { toCountLabel } from "@carlnotes/contracts/text"
@@ -31,6 +30,7 @@ import { useRecyclingState } from "@shopify/flash-list"
 import { Globe, Lock, Mail } from "lucide-react-native"
 import { type ComponentRef, type ReactNode, useRef, useState } from "react"
 import { type LayoutChangeEvent, Text, View } from "react-native"
+import { toUserAvatarImagePath } from "@/apiImages"
 import { Avatar } from "@/components/branding/Avatar"
 import { CoffeeLoading } from "@/components/branding/CoffeeLoading"
 import { NoteIconButton } from "@/components/branding/NoteIconButton"
@@ -314,7 +314,7 @@ function TopicBarista({ topic, isCard }: { topic: TopicDetails; isCard: boolean 
 					size={toInspectionRepositoryLine(topic) ? 16 : undefined}
 					ownerId={owner.userId}
 					name={owner.username}
-					imageUrl={owner.avatarVersion ? toAvatarImagePath(owner.userId, owner.avatarVersion) : null}
+					imageUrl={toUserAvatarImagePath(owner.userId, owner.avatarVersion)}
 				/>
 				<Text style={toTypeRoleStyle("body")} className="shrink text-link">
 					{owner.username}

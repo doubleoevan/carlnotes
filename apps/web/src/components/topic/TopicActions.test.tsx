@@ -34,16 +34,17 @@ function toTopic({ canEdit, hasFilm, hasPodcastEpisode, isInspection = false }: 
 }
 
 // the labels of the options the topic page gives the actions menu, and the dialogs its editing options open
-function toTopicOptions(topic: TopicResponse): { optionLabels: string[]; openedDialogs: string[] } {
+function toTopicOptions(topic: TopicResponse, canPublish = false): { optionLabels: string[]; openedDialogs: string[] } {
 	const topicActionLayout = toTopicActionLayout({ topic, isSignedIn: true, isBookmarkedView: false, isJoinable: false })
 	const noop = (): void => {}
 	const openedDialogs: string[] = []
 	const topicActionOptions = toTopicActionOptions({
-		topic,
+		topic: { ...topic, topicPosts: { topicPosts: [], canPublish } },
 		isAdminUser: false,
 		topicActionLayout,
 		onAddTopicToTeam: noop,
 		onShareTopic: noop,
+		onNewTopicPost: noop,
 		onToggleFollowTopic: noop,
 		onRankHomeTopic: noop,
 		onRankProfileTopic: noop,
@@ -113,4 +114,14 @@ test("the editing options have the pencil, the clapperboard, and the mic on both
 		["Edit film", "Clapperboard"],
 		["Edit podcast", "Mic"],
 	])
+})
+
+test("whoever may publish gets New post right above Share topic, and no one else does", () => {
+	const topic = toTopic({ canEdit: false, hasFilm: false, hasPodcastEpisode: false })
+	const { optionLabels } = toTopicOptions(topic, true)
+	expect(optionLabels.slice(optionLabels.indexOf("New post"), optionLabels.indexOf("New post") + 2)).toEqual([
+		"New post",
+		"Share topic",
+	])
+	expect(toTopicOptions(topic).optionLabels).not.toContain("New post")
 })

@@ -1,23 +1,26 @@
-// a Topic Post's writes: a save at the version its editor opened at, the publish, a draft's create, and the delete
+// a Topic Post's writes: a save at the version its editor opened at, the publish, the publish of an edit, a draft's
+// create, and the delete
 
 import { db } from "@carlnotes/db"
 import { releaseHomeOrder } from "@carlnotes/db/homeOrder"
 import { releaseTopicPostProfileOrder } from "@carlnotes/db/profileOrder"
-import { topicPosts } from "@carlnotes/db/schema/topicPosts"
+import { type TopicPostPendingEdit, topicPosts } from "@carlnotes/db/schema/topicPosts"
 import { recordPendingObjectDeletions } from "@carlnotes/db/store"
 import { clearUnseenCommentMentions, loadTopicPostMentionedUserIds } from "@carlnotes/db/unseenCommentMentions"
 import { addViewer } from "@carlnotes/db/viewerCounts"
 import { toUserViewerElement } from "@carlnotes/server/viewerElements"
 import { and, eq, isNull, sql } from "drizzle-orm"
 import { clearOwnTopicUpdates } from "../news/topicUpdatesCaches"
+import type { TopicPostLinkFields } from "./linkTopicPosts"
 import { settleTopicPostBodyImages } from "./topicPostBodyImages"
 import { loadTopicPostObjectKeys } from "./topicPostObjectKeys"
-import type { TopicPostRow } from "./topicPosts"
+import type { AuthoredTopicPostRow } from "./topicPosts"
 
-// what a save writes: the post as it was read, its cleaned title and body, the body's word count, and the version its
-// editor opened at
+// what a save writes: the Topic Post as it was read, its kind and link, its cleaned title and body, the body's word
+// count, and the version its editor opened at
 type SaveTopicPostOptions = {
-	topicPost: Pick<TopicPostRow["topicPost"], "id" | "publishedAt" | "html">
+	topicPost: Pick<AuthoredTopicPostRow["topicPost"], "id" | "publishedAt" | "html" | "pendingEdit">
+	linkFields: TopicPostLinkFields
 	title: string
 	html: string
 	wordCount: number
@@ -31,42 +34,45 @@ type SaveTopicPostOutcome =
 	| { status: "conflict"; version: number }
 
 /**
- * Writes a Topic Post's title and body at the version its editor opened at, and settles the body's images on the same
- * transaction, so a later save waits on the row until they are settled. Returns the new version and the dropped
- * images, or the stored version if a newer save holds the post.
+ * Writes a draft's title and body, or a published Topic Post's unpublished edit, at the version its editor opened at,
+ * and settles the body's images on the same transaction. Returns the new version and the dropped images, or the stored
+ * version if a newer save holds the Topic Post.
  */
 export async function saveTopicPost({
 	topicPost,
+	linkFields,
 	title,
 	html,
 	wordCount,
 	version,
 }: SaveTopicPostOptions): Promise<SaveTopicPostOutcome> {
 	// the write holds only while the stored version is the one the editor opened at, and a draft's write only while
-	// the post is still a draft. a published post notes its edit
+	// the Topic Post is still a draft. a published Topic Post keeps what its readers see and saves the edit beside it
 	const isDraftFilter = topicPost.publishedAt ? undefined : isNull(topicPosts.publishedAt)
+	const savedFields = topicPost.publishedAt
+		? { pendingEdit: { title, html, wordCount, linkUrl: linkFields.linkUrl } }
+		: { ...linkFields, title, html, wordCount }
+
+	// the conditional write, then the body's images settled in the same transaction
 	const savedOutcome = await db.transaction(async (transaction) => {
 		const [savedRow] = await transaction
 			.update(topicPosts)
-			.set({
-				title,
-				html,
-				wordCount,
-				// the next version, and the edit's time on a published post
-				version: sql`${topicPosts.version} + 1`,
-				...(topicPost.publishedAt ? { editedAt: new Date() } : {}),
-			})
+			.set({ ...savedFields, version: sql`${topicPosts.version} + 1` })
 			.where(and(eq(topicPosts.id, topicPost.id), eq(topicPosts.version, version), isDraftFilter))
 			.returning({ version: topicPosts.version })
+
+		// a stale version or a Topic Post published since writes nothing
 		if (!savedRow) {
 			return null
 		}
 
-		// the images the save names keep their files, and the ones it dropped are queued for deletion
+		// the images the save names keep their files, and the ones it dropped are queued for deletion. a published Topic
+		// Post's own images stay while its readers see them
+		const publishedHtml = topicPost.publishedAt ? topicPost.html : ""
 		const droppedImageIds = await settleTopicPostBodyImages({
 			topicPostId: topicPost.id,
-			previousHtml: topicPost.html,
-			savedHtml: html,
+			previousHtml: (topicPost.pendingEdit?.html ?? topicPost.html) + publishedHtml,
+			savedHtml: html + publishedHtml,
 			handle: transaction,
 		})
 		return { status: "saved" as const, version: savedRow.version, droppedImageIds }
@@ -101,6 +107,45 @@ export async function publishTopicPost(topicPostId: string, version: number): Pr
 		await clearOwnTopicUpdates(publishedRow.authorUserId)
 	}
 	return publishedRow !== undefined
+}
+
+/**
+ * Publishes a Topic Post's unpublished edit at the version that was checked and settles the body's images on the same
+ * transaction. Returns the ids of the body images the edit dropped, or null if the Topic Post was saved again since.
+ */
+export async function publishTopicPostEdit(
+	topicPost: Pick<AuthoredTopicPostRow["topicPost"], "id" | "html" | "version"> & { pendingEdit: TopicPostPendingEdit },
+): Promise<string[] | null> {
+	const { pendingEdit } = topicPost
+	return db.transaction(async (transaction) => {
+		// publish the edit at the checked version. a changed link clears its word count and summary, and an image from
+		// the old page loses its origin
+		const isSameLinkUrl = sql`${topicPosts.linkUrl} is not distinct from ${pendingEdit.linkUrl}`
+		const [publishedRow] = await transaction
+			.update(topicPosts)
+			.set({
+				...pendingEdit,
+				linkWordCount: sql`case when ${isSameLinkUrl} then ${topicPosts.linkWordCount} end`,
+				summary: sql`case when ${isSameLinkUrl} then ${topicPosts.summary} end`,
+				imageOrigin: sql`case when ${isSameLinkUrl} or ${topicPosts.imageOrigin} <> 'linkPreview' then ${topicPosts.imageOrigin} end`,
+				pendingEdit: null,
+				editedAt: new Date(),
+				version: sql`${topicPosts.version} + 1`,
+			})
+			.where(and(eq(topicPosts.id, topicPost.id), eq(topicPosts.version, topicPost.version)))
+			.returning({ id: topicPosts.id })
+		if (!publishedRow) {
+			return null
+		}
+
+		// the images that only the published body named are queued for deletion
+		return settleTopicPostBodyImages({
+			topicPostId: topicPost.id,
+			previousHtml: topicPost.html + pendingEdit.html,
+			savedHtml: pendingEdit.html,
+			handle: transaction,
+		})
+	})
 }
 
 /**

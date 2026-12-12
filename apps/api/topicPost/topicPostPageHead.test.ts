@@ -104,6 +104,22 @@ test("a post with an image names a new card version, and its structured data nam
 	})
 })
 
+test("a link Topic Post's structured data names the article it shares, and a written Topic Post's names none", () => {
+	const linkUrl = "https://example.com/essays/flat-burrs"
+	const linkPageHead = toTestTopicPostPageHead({
+		topicPostRow: { ...TOPIC_POST_ROW, topicPost: { ...TOPIC_POST_ROW.topicPost, kind: "link", linkUrl } },
+		topicPreview: TOPIC_PREVIEW,
+		appUrl: "https://carlnotes.com",
+	})
+	const writtenPageHead = toTestTopicPostPageHead({
+		topicPostRow: TOPIC_POST_ROW,
+		topicPreview: TOPIC_PREVIEW,
+		appUrl: "https://carlnotes.com",
+	})
+	expect(linkPageHead.jsonLd).toMatchObject({ "@type": "BlogPosting", isBasedOn: linkUrl })
+	expect(writtenPageHead.jsonLd).not.toHaveProperty("isBasedOn")
+})
+
 test("a post with no summary yet is described by how its text starts", () => {
 	const pageHead = toTestTopicPostPageHead({
 		topicPostRow: { ...TOPIC_POST_ROW, topicPost: { ...TOPIC_POST_ROW.topicPost, summary: null } },

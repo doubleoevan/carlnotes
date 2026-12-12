@@ -1,11 +1,14 @@
-// the api client for Topic Posts: one post's read, one later page of a Topic's posts, a draft's create and saves, the
-// publish, the delete, the image's regenerate and upload, a body image's upload, and a post's place among its author's
-// featured profile items and the home's featured items. a Topic's first page of posts comes with its page
+// the api client for Topic Posts: one Topic Post's read, one later page of a Topic's Topic Posts, a draft's create and
+// saves, a link post's preview, the publish, the delete, the image's regenerate and upload, a body image's upload, and
+// a Topic Post's place among its author's featured profile items and the home's featured items. a Topic's first page of
+// posts comes with its page
+import { type ChatLinkPreview, linkPreviewResponse } from "@carlnotes/contracts/chat"
 import { regenerateTopicImageResponse, uploadTopicImageResponse } from "@carlnotes/contracts/topicImages"
 import {
 	type TopicPostBodyImageUploadResponse,
 	topicPostBodyImageUploadResponse,
 } from "@carlnotes/contracts/topicPostBodyImages"
+import { topicPostDiscussionRegenerateResponse } from "@carlnotes/contracts/topicPostDiscussions"
 import {
 	type HomeTopicPostsResponse,
 	homeTopicPostsResponse,
@@ -16,7 +19,6 @@ import {
 	type TopicPostWriteFailure,
 	type TopicPostWriteResult,
 	topicPostConflictResponse,
-	topicPostDiscussionRegenerateResponse,
 	topicPostResponse,
 	topicPostSaveResponse,
 	topicPostsResponse,
@@ -97,6 +99,18 @@ export async function saveTopicPost(
 	} catch {
 		return UNSENT_WRITE_FAILURE
 	}
+}
+
+/**
+ * Fetches the link card of a link Topic Post's saved link for its author. Returns null for a Topic Post with no link or
+ * a rejected read.
+ */
+export async function fetchTopicPostLinkPreview(topicPostId: string): Promise<ChatLinkPreview | null> {
+	const response = await apiClient().api["topic-posts"][":id"]["link-preview"].$get({ param: { id: topicPostId } })
+	if (!response.ok) {
+		return null
+	}
+	return (await readApiResponse(linkPreviewResponse, response)).linkPreview
 }
 
 /**
@@ -199,6 +213,16 @@ export async function sendTopicPostDiscussionRegeneration(topicPostId: string, h
 		throw new Error((await readApiErrorMessage(response)) ?? `regenerate failed: ${response.status}`)
 	}
 	return (await readApiResponse(topicPostDiscussionRegenerateResponse, response)).discussionId
+}
+
+/**
+ * Writes a Topic Post's summary again, for its author. Throws an error with the api's words on a rejection.
+ */
+export async function regenerateTopicPostSummary(topicPostId: string): Promise<void> {
+	const response = await apiClient().api["topic-posts"][":id"].summary.regenerate.$post({ param: { id: topicPostId } })
+	if (!response.ok) {
+		throw new Error((await readApiErrorMessage(response)) ?? `regenerate failed: ${response.status}`)
+	}
 }
 
 /**

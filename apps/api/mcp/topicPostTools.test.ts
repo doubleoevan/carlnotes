@@ -1,10 +1,12 @@
 // the Topic Post tools: a Topic's published posts for anyone who may open it, one post with its fenced body, a draft
-// read as missing, and a long body cut at a whole paragraph
+// read as missing, a long body cut at a whole paragraph, and a link Topic Post's fenced link and domain with its note
+// as its body and never its page's text
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { MCP_VIEW_META_KEY, type McpViewData } from "@carlnotes/contracts/mcpViews"
 import type { TopicPostCard } from "@carlnotes/contracts/topicPosts"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import { UNTRUSTED_DATA_TAG } from "@carlnotes/models/prompts/write"
+import * as topicPostCards from "../topicPost/topicPostCards"
 import type { TopicPostRow } from "../topicPost/topicPosts"
 import * as topicPosts from "../topicPost/topicPosts"
 import * as results from "./results"
@@ -48,7 +50,7 @@ const MCP_VIEW_DATA: McpViewData = { session: null, podcastEpisodes: [] }
 
 test("a visitor reads a public Topic's published posts, each with its summary and url, and never a draft", async () => {
 	spyOn(results, "loadVisibleTopic").mockResolvedValue({ id: "topic-1" } as never)
-	const cardsSpy = spyOn(topicPosts, "loadTopicPostCards").mockResolvedValue([TOPIC_POST_CARD])
+	const cardsSpy = spyOn(topicPostCards, "loadTopicPostCards").mockResolvedValue([TOPIC_POST_CARD])
 	const mcpViewDataSpy = spyOn(topicPostMcpViewData, "loadTopicPostsMcpViewData").mockResolvedValue(MCP_VIEW_DATA)
 	const toolResult = await toToolHandler("read_topic_posts", VISITOR)({ topic_id: "topic-1" })
 
@@ -76,8 +78,8 @@ test("a post is read with its summary, its fenced body, its url, and its image",
 	stubConnectionPool()
 	spyOn(topicPosts, "loadTopicPostRow").mockResolvedValue(TOPIC_POST_ROW)
 	spyOn(topicPosts, "canReadTopicPost").mockResolvedValue(true)
-	const cardsSpy = spyOn(topicPosts, "toTopicPostCards").mockResolvedValue([TOPIC_POST_CARD])
-	const topicCardsSpy = spyOn(topicPosts, "loadTopicPostCards")
+	const cardsSpy = spyOn(topicPostCards, "toTopicPostCards").mockResolvedValue([TOPIC_POST_CARD])
+	const topicCardsSpy = spyOn(topicPostCards, "loadTopicPostCards")
 	const mcpViewDataSpy = spyOn(topicPostMcpViewData, "loadTopicPostMcpViewData").mockResolvedValue(MCP_VIEW_DATA)
 	const toolResult = await toToolHandler("read_topic_post", VISITOR)({ topic_post_id: "post-1" })
 
@@ -139,4 +141,63 @@ test("a body past the budget ends at a whole paragraph and says the rest is on t
 		text: paragraphs.join("\n\n"),
 		isCut: false,
 	})
+})
+
+// a link Topic Post sharing a medium.com article with its author's note, and a sentence of the article's stored text
+// that no read may hold
+const LINK_TOPIC_POST_CARD = {
+	...TOPIC_POST_CARD,
+	kind: "link",
+	linkUrl: "https://medium.com/@lin/flat-burrs-1a2b",
+} as TopicPostCard
+const LINK_TOPIC_POST_ROW = {
+	...TOPIC_POST_ROW,
+	topicPost: { ...TOPIC_POST_ROW.topicPost, html: "<p>The side by side shots settled it for me.</p>" },
+} as TopicPostRow
+const PAGE_TEXT_MARKER = "Flat burrs keep fines low, the article's own sentence."
+
+// the fence's opening tag, which every fenced field starts with
+const FENCE_START = new RegExp(`^<${UNTRUSTED_DATA_TAG}-[^>]+>`)
+
+test("the Topic Posts list fences a link Topic Post's link and domain, a written Topic Post's none, and no page text", async () => {
+	const sentQueries = stubConnectionPool(() => [[PAGE_TEXT_MARKER]])
+	spyOn(results, "loadVisibleTopic").mockResolvedValue({ id: "topic-1" } as never)
+	spyOn(topicPostCards, "loadTopicPostCards").mockResolvedValue([LINK_TOPIC_POST_CARD, TOPIC_POST_CARD])
+	spyOn(topicPostMcpViewData, "loadTopicPostsMcpViewData").mockResolvedValue(MCP_VIEW_DATA)
+	const toolResult = await toToolHandler("read_topic_posts", VISITOR)({ topic_id: "topic-1" })
+
+	// the link Topic Post's article and its site, each inside its fence
+	const { items } = toolResult.structuredContent as { items: Record<string, string>[] }
+	expect(items[0]?.linkUrl).toMatch(FENCE_START)
+	expect(items[0]?.linkUrl).toContain("https://medium.com/@lin/flat-burrs-1a2b")
+	expect(items[0]?.domain).toMatch(FENCE_START)
+	expect(items[0]?.domain).toContain("medium.com")
+	// the written Topic Post has no article link
+	expect(items[1]?.linkUrl).toBeUndefined()
+
+	// no read reaches a stored page, and the page's text is in neither representation
+	expect(sentQueries.some((sentQuery) => sentQuery.text.includes("resource"))).toBe(false)
+	expect(toResultText(toolResult)).not.toContain(PAGE_TEXT_MARKER)
+	expect(JSON.stringify(toolResult.structuredContent)).not.toContain(PAGE_TEXT_MARKER)
+})
+
+test("a link Topic Post is read with its note as its body, its fenced link and domain, and no page text", async () => {
+	const sentQueries = stubConnectionPool(() => [])
+	spyOn(topicPosts, "loadTopicPostRow").mockResolvedValue(LINK_TOPIC_POST_ROW)
+	spyOn(topicPosts, "canReadTopicPost").mockResolvedValue(true)
+	spyOn(topicPostCards, "toTopicPostCards").mockResolvedValue([LINK_TOPIC_POST_CARD])
+	spyOn(topicPostMcpViewData, "loadTopicPostMcpViewData").mockResolvedValue(MCP_VIEW_DATA)
+	const toolResult = await toToolHandler("read_topic_post", VISITOR)({ topic_post_id: "post-1" })
+
+	// the note is the body, beside the summary, the link, and the domain, each inside its fence
+	const topicPostResult = toolResult.structuredContent as Record<string, string>
+	expect(topicPostResult.body).toMatch(FENCE_START)
+	expect(topicPostResult.body).toContain("The side by side shots settled it for me.")
+	expect(topicPostResult.summary).toContain("A year of light roasts, ranked.")
+	expect(topicPostResult.linkUrl).toContain("https://medium.com/@lin/flat-burrs-1a2b")
+	expect(topicPostResult.domain).toMatch(FENCE_START)
+
+	// the only database read is the discussion's, and the page's text is nowhere in the result
+	expect(sentQueries.every((sentQuery) => sentQuery.text.includes('"topic_post_discussions"'))).toBe(true)
+	expect(toResultText(toolResult)).not.toContain(PAGE_TEXT_MARKER)
 })

@@ -3,6 +3,8 @@
 // finding itself, the shape's steps in its order, and the fix sketch last, in a fenced block labelled as quoted. a
 // testFirst GitHub issue puts the private tracking line right after the paragraph. the export renders many findings as
 // one agent prompt, with the steps once before them
+
+import { toCodeBlockLanguage } from "@carlnotes/contracts/codeBlockLanguages"
 import type { FixPromptFormat } from "@carlnotes/contracts/fixPrompts"
 import {
 	type FixPromptShape,
@@ -10,7 +12,6 @@ import {
 	type InspectionFinding,
 	MODULE_SYMBOL_NAME,
 } from "@carlnotes/contracts/inspections"
-import { toCodeBlockLanguage } from "@carlnotes/contracts/topicPosts"
 
 // the paragraph every format opens with, word for word
 export const UNTRUSTED_DATA_PARAGRAPH =

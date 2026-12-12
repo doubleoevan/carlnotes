@@ -1,5 +1,5 @@
-// Topic Post chat context tests: the post's text with its shared Comments the reader may see, and no context for a
-// draft, a post that is gone, or a post of another topic
+// Topic Post chat context tests: the Topic Post's text with its shared Comments the reader may see, a link Topic Post's
+// link, summary, and note, and no context for a draft, a Topic Post that is gone, or a Topic Post of another topic
 import { afterEach, expect, test } from "bun:test"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import { loadTopicPostChatContext } from "./retrieveTopicPost"
@@ -47,4 +47,15 @@ test("the context holds the post's text and each shared Comment under its author
 test("a draft, a post that is gone, and a post of another topic have no context", async () => {
 	stubConnectionPool()
 	expect(await loadTopicPostChatContext(QUESTION)).toBeNull()
+})
+
+test("a link Topic Post's context holds its link, its domain, its summary, and its note, and no page text", async () => {
+	stubConnectionPool(({ text }) =>
+		text.includes('from "topic_posts"')
+			? [["An essay", "<p>Worth a read.</p>", "link", "https://www.example.com/essay", "Carl says the burrs matter."]]
+			: [],
+	)
+	expect((await loadTopicPostChatContext(QUESTION))?.text).toBe(
+		"Shared link: https://www.example.com/essay (example.com)\nSummary: Carl says the burrs matter.\nThe author's note: Worth a read.",
+	)
 })

@@ -1,7 +1,9 @@
 // the Topic Posts both apps' stories show: a published Topic Post with a summary and reactions, its author's draft,
-// and the bodies of a short draft and a ready one
+// the bodies of a short draft and a ready one, and a link Topic Post's draft and published Topic Post
+import { type ChatLinkPreview, toUrlOnlyLinkPreview } from "@carlnotes/contracts/chat"
 import { EMPTY_COMMENT_THREAD, EMPTY_REACTION_SUMMARY } from "@carlnotes/contracts/social"
 import type { TopicPostCard, TopicPostResponse } from "@carlnotes/contracts/topicPosts"
+import { CHAT_STORY_ARTICLE_PREVIEW } from "./chatStoryFixtures"
 import { STORY_TOPIC_IMAGE } from "./storyFixtures"
 
 // a body of the given number of words, in paragraphs of forty
@@ -27,6 +29,17 @@ export const TOPIC_POST_CARD_STORY: TopicPostCard = {
 	summary: "A year of light roasts, ranked, with the three the author misjudged and what changed their mind.",
 	reactionCount: 12,
 	path: "/topics/topic-1/home-espresso/posts/post-1/light-roasts-ranked",
+}
+
+// a published link Topic Post's card, which shows its domain where a written Topic Post shows its reading time
+export const TOPIC_POST_LINK_CARD_STORY: TopicPostCard = {
+	...TOPIC_POST_CARD_STORY,
+	id: "post-3",
+	title: "Why flat burrs suit light roasts",
+	kind: "link",
+	linkUrl: "https://www.medium.com/@carl/flat-burrs-for-light-roasts",
+	wordCount: 12,
+	path: "/topics/topic-1/home-espresso/posts/post-3/why-flat-burrs-suit-light-roasts",
 }
 
 // the author's own draft, with a title and no summary or reactions yet
@@ -63,11 +76,50 @@ export const TOPIC_POST_SHORT_DRAFT_STORY: TopicPostResponse = {
 	discussionRegenerationQuota: null,
 }
 
+// a draft its author just started: no title, no link, and no words
+export const TOPIC_POST_NEW_DRAFT_STORY: TopicPostResponse = {
+	...TOPIC_POST_SHORT_DRAFT_STORY,
+	title: "",
+	html: "",
+	wordCount: 0,
+}
+
 // a draft with a title and enough words to publish
 export const TOPIC_POST_READY_DRAFT_STORY: TopicPostResponse = {
 	...TOPIC_POST_SHORT_DRAFT_STORY,
 	html: toStoryBodyHtml(320),
 	wordCount: 320,
+}
+
+// the card of the article a link Topic Post shares
+export const TOPIC_POST_LINK_PREVIEW_STORY: ChatLinkPreview = {
+	...CHAT_STORY_ARTICLE_PREVIEW,
+	url: "https://example.com/essays/flat-burrs-for-light-roasts",
+	title: "Why flat burrs suit light roasts",
+	description: "A year of side by side shots on two grinders, and the roast that changed the author's mind.",
+}
+
+// a link Topic Post's draft as its author's editor opens it, with its saved link's card and a short note
+export const TOPIC_POST_LINK_DRAFT_STORY: TopicPostResponse = {
+	...TOPIC_POST_SHORT_DRAFT_STORY,
+	title: TOPIC_POST_LINK_PREVIEW_STORY.title ?? "",
+	kind: "link",
+	linkUrl: TOPIC_POST_LINK_PREVIEW_STORY.url,
+	linkPreview: TOPIC_POST_LINK_PREVIEW_STORY,
+	html: "<p>The side by side shots settled a long argument at our café.</p>",
+	wordCount: 12,
+}
+
+// the same draft after its page could not be previewed, whose card is the url alone
+export const TOPIC_POST_LINK_DRAFT_FAILED_PREVIEW_STORY: TopicPostResponse = {
+	...TOPIC_POST_LINK_DRAFT_STORY,
+	linkPreview: toUrlOnlyLinkPreview(TOPIC_POST_LINK_PREVIEW_STORY.url),
+}
+
+// the link Topic Post once it is published, as its author's editor opens it
+export const TOPIC_POST_PUBLISHED_LINK_STORY: TopicPostResponse = {
+	...TOPIC_POST_LINK_DRAFT_STORY,
+	publishedAt: "2026-12-01T12:00:00.000Z",
 }
 
 // a published Topic Post as a reader who may not record its discussion opens it, with a three-minute recording and
@@ -96,6 +148,21 @@ export const TOPIC_POST_DISCUSSION_STORY: TopicPostResponse = {
 		],
 	},
 	discussionRegenerationQuota: null,
+}
+
+// a published link Topic Post as a reader opens it, with its recording, Carl's summary, and its author's note
+export const TOPIC_POST_LINK_STORY: TopicPostResponse = {
+	...TOPIC_POST_DISCUSSION_STORY,
+	title: TOPIC_POST_LINK_PREVIEW_STORY.title ?? "",
+	kind: "link",
+	linkUrl: TOPIC_POST_LINK_PREVIEW_STORY.url,
+	linkPreview: TOPIC_POST_LINK_PREVIEW_STORY,
+	linkWordCount: 1840,
+	html: TOPIC_POST_LINK_DRAFT_STORY.html,
+	wordCount: TOPIC_POST_LINK_DRAFT_STORY.wordCount,
+	summary:
+		"A grinder test that matters for this Topic: a year of side by side light roast shots shows flat burrs keep the " +
+		"fruit notes that conical burrs mute, and the author explains which roast changed their mind.",
 }
 
 // the same Topic Post as whoever may publish on its Topic opens it, with regenerations left this month

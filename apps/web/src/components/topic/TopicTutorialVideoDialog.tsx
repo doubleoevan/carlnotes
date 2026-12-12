@@ -86,7 +86,7 @@ export function TopicTutorialVideoDialog({
 					youtubeVideoId={TOPIC_TUTORIAL_VIDEO.youtubeVideoId}
 					title={TOPIC_TUTORIAL_VIDEO.name}
 					thumbnailPath={TOPIC_TUTORIAL_VIDEO.thumbnailPath}
-					className="overflow-hidden rounded-md"
+					className="overflow-hidden rounded-lg"
 					hasYoutubePlayButton
 					onPlay={handlePlay}
 				/>

@@ -1,3 +1,4 @@
+import { toTopicImageOrigin } from "@carlnotes/contracts/enums"
 import type { PodcastEpisodePageResponse } from "@carlnotes/contracts/podcastEpisodePage"
 import { isAllowed, loadUserAccess } from "../authorization"
 import { withAvatarVersion } from "../avatars"
@@ -146,7 +147,7 @@ async function loadPodcastEpisodePageFields({
 		listenerCount: podcastEpisodeRow.listenerCount,
 		canRemovePodcastEpisode,
 		canEditPodcastEpisode,
-		podcastEpisodeImageOrigin: canEditPodcastEpisode ? podcastEpisodePageFields.imageOrigin : null,
+		podcastEpisodeImageOrigin: canEditPodcastEpisode ? toTopicImageOrigin(podcastEpisodePageFields.imageOrigin) : null,
 		podcastEpisodeImagePrompt: canEditPodcastEpisode ? podcastEpisodePageFields.imagePrompt : null,
 		imageRegenerationQuota,
 		...topicVideoImageEdit,

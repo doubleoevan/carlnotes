@@ -226,7 +226,8 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   history lists. A visitor's topic copy always holds the newest page, and `readVisitorTopicPage` in
   `topic/topicPageRead.ts` gives a released read with no flag the whole history, from the copy if it holds every scan or
   with the whole history's read if it does not. `GET /api/topics/:id/scans?page=N` (`topic/topicScansPage.ts`) returns a
-  later page with each scan's podcast episode. `topic/topics.ts` builds the topic page, and `topic/topicScanRows.ts`
+  later page with each scan's podcast episode. `topic/topics.ts` builds the topic page, `topic/topicPageHeadRows.ts`
+  takes the rows its head is built from out of the rows the page loaded, and `topic/topicScanRows.ts`
   holds its scan rows read and the scan fields the newest row holds. Every scan read in `topic/topicScanRows.ts`
   (`toTopicScanRowsQuery`) reads no scan's recap: the newest scan's row holds the newest recap, a head read's recap of
   the newest scan that kept findings, and the month's cost, and the scan to podcast episode map covers the listed scans
@@ -297,18 +298,43 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   first, every post, or with `?page=N` one page of six and the count of every post through `loadTopicPostCardsPage`, and
   `POST` there for a draft behind `topicPost:publish`; `GET /api/topic-posts/:id`, a draft for its author alone; `PUT
   /api/topic-posts/:id` at `TOPIC_POST_PATH`, the save at the version its editor opened at, with the note save's body
-  limit and sanitizer, where a stale version is a 409 before anything is classified and a published post is edited at
-  any time, keeps its title and `TOPIC_POST_MIN_WORDS`, counts toward no daily limit, and has only its changed title and
-  its new paragraphs and alt texts classified; `POST /api/topic-posts/:id/publish`, which counts against the day and
-  classifies the title, the text, and the alt texts; and `DELETE` for the author, the Topic's owner, and an admin.
+  limit, where a stale version is a 409 before anything is classified and a published Topic Post keeps its kind and has
+  the save written unchecked as its unpublished edit; `POST /api/topic-posts/:id/publish`, which counts a draft against
+  the day and classifies its title, its text, and its alt texts, or publishes a published Topic Post's edit through
+  `topicPostEditPublish.ts`; and `DELETE` for the author, the Topic's owner, and an admin. `topicPostSaveChecks.ts`
+  cleans a save's body for its kind and counts it within the author's image limit, and checks a published Topic Post's
+  edit, where a changed link counts against the day before it is screened. `linkTopicPosts.ts` turns a save's optional
+  `kind` and `linkUrl` into the fields it writes: a save with no kind keeps the stored ones, a link the url guard
+  refuses is a 422 `unusable-link`, and a kept link is stored canonical. It reads a link Topic Post's stored card, or
+  its url alone, for the page's response, with the page's image only while the Topic Post's image is its `linkPreview`
+  image. It screens a link at publish and a published Topic Post's changed link: an unsafe page is a 422 `unsafe-page`,
+  a page the screen could not judge a 422 `unchecked-page`, and a spent budget a 429 with `SPENT_BUDGET_LINE`, each with
+  the old link kept. Every screened page's card title and description join the texts the publish classifies.
+  `topicPostRejections.ts` holds the 429 responses for the day's limit and a spent budget. `linkTopicPostImage.ts` gives
+  a link Topic Post its page's stored link preview image as its image after the publish returns, in the background
+  before the publish workflow starts. The image is a jpeg, png, or webp at least 600 pixels wide that
+  `toStrictImageModeration` finds clean, stored as an upload is with origin `linkPreview`. A published Topic Post's
+  changed link takes its new page's image or a drawn one only while its image is a `linkPreview` image, before the
+  summary workflow starts. `linkTopicPostsRoute.ts` serves `GET /api/topic-posts/:id/link-preview`, the saved link's
+  card for the Topic Post's author alone, behind `linkPreviewRateLimiter`. `topicPostSummaryRoute.ts` serves `POST
+  /api/topic-posts/:id/summary/regenerate`, the author's regenerate of the summary on the author's key, for a published
+  Topic Post whose author may still publish on its Topic, with a spent budget a 429 with `SPENT_BUDGET_LINE`.
   `topicPostModeration.ts` holds the texts a reader sees in a body and their classification. An access rejection is a
-  404, a newer version a 409 `conflict` with the version, a short post a 400 `incomplete`, the day's limit a 429, and a
-  flagged text a 422. Each write sends its `social_topic_post_*` event with the two ids and `isOwner`, and no text),
-  `topicPosts.ts` (the row a card and a page read, `canReadTopicPost`, and the cards), `topicPostResponse.ts` (the
-  page's response for one reader), and `topicPostWrites.ts` (the conditional save, the publish, the draft's create, and
-  the delete, which releases the post's home order and its profile order first. A published post's delete clears the
-  home's caches and purges its author's profile page). `topicPostsRoute.test.ts` and `topicPostEditsRoute.test.ts`, the
-  published edits, share the draft and the stubbed reads and writes in `topicPostsRouteTestFixtures.ts`.
+  404, a newer version a 409 `conflict` with the version, a short Topic Post a 400 `incomplete`, the day's limit a 429,
+  and a flagged text a 422. Each write sends its `social_topic_post_*` event with the two ids and `isOwner`, and no
+  text), `topicPosts.ts` (the row a page and a write read, without the unpublished edit, which
+  `loadTopicPostPendingEdit` reads for the author alone, and `canReadTopicPost`), `topicPostCards.ts` (the columns a
+  card and a list read, a Topic's list and its pages, a profile's pages, and the cards), `topicPostResponse.ts` (the
+  page's response for one reader, with a link Topic Post's card and its Link Clicks for its author alone), and
+  `topicPostWrites.ts` (the conditional save, the publish, the draft's create, and the delete, which releases the Topic
+  Post's home order and its profile order first. A published Topic Post's save writes its unpublished edit, and
+  `publishTopicPostEdit` applies that edit). `topicPostEditPublish.ts` checks and publishes an author's unpublished
+  edit: completeness, the changed link's daily limit, the changed link's screen, and moderation, then the edit event,
+  the changed link's image, and the summary. A changed link clears the stored summary and word count until Carl rewrites
+  them, and the origin of an image from its old page. A published Topic Post's delete clears the home's caches and
+  purges its author's profile page). `topicPostsRoute.test.ts`, `topicPostEditsRoute.test.ts`, the published edits, and
+  `linkTopicPostsRoute.test.ts`, a link Topic Post's save and card, share the draft and the stubbed reads and writes in
+  `topicPostsRouteTestFixtures.ts`.
 - `topic/findingsRoute.ts` serves Finding previews, ratings, bookmarks, views and feedback. Search and Brews News use the same Finding read and permissions for their popup rows.
 - `news/` serves Topic updates for Home, profiles and Teams. `newsRoute.ts` also serves the released `GET /api/news`
   and `GET /api/profiles/:userId/news` routes. A profile accepts `audience=visitor` for a public preview.
@@ -897,26 +923,29 @@ labels.
 Topic Posts beyond `topicPost/topicPostsRoute.ts`: `topicPost/topicPostResponse.ts` builds a post's response, which
 holds its Topic's image and its newest discussion's time for the post's info popup. `topicPost/topicPostViewerCounts.ts`
 counts a view of a Topic Post's page, into its viewer count and the day's daily counts, for a sender who may read the
-Topic Post, and reads its viewer count for the page. `news/newsEventRows.ts` reads a person's own published Topic Posts
-into the own group of their news, on any Topic the reader may open, and `news/readTopicUpdates.ts` gives a published Topic
-Post's row the post's id and the post's own image. `topicPost/topicPostImagesRoute.ts` serves one file of a Topic Post's
-image at the post's current hash to whoever may see its topic, and takes an editor's regenerate and upload, for the
-post's author and whoever holds `topicPost:editImage` on its topic. A regenerate counts against the same monthly quota
-as a topic image's. `topicPost/topicPostPageHead.ts` builds a published post's page head, with the post's preview card
-and `BlogPosting` structured data on a public topic, and `share/pageHead.ts` serves it at `GET
-/api/topic-posts/:id/head`. `share/topicPostImage.ts` draws that card, served at `GET /api/topic-posts/:id/preview.png`
-from `topicPost/topicPostsRoute.ts`: a public topic's post shows its own image, or its topic's until it is drawn, its
-title, its author, and its topic's name, and a private or invite topic's post shows its topic's image and owner with the
-post's title. `share/preview.ts` loads and caches it, and an invite that names a published post shows the post's card
-and title on the join page. A publish starts `publishTopicPostWorkflow` and an edit of a published post starts
-`summarizeTopicPostWorkflow`, both best effort. `topic/topics.ts` adds a topic's posts to its page, `profiles.ts` a
-person's published posts to their profile, `seo.ts` a public topic's posts to the sitemap, and `home/topicCards.ts` each
-podcast episode card's reaction count. `mcp/newsTool.ts` registers `read_news`, and `mcp/topicPostTools.ts` registers
-`read_topic_posts` and `read_topic_post`. Each returns fenced json text and structured content, and no tool writes a
-Topic Post. Each names its MCP view: `news`, `topic-posts`, and `topic-post`. `mcp/topicPostMcpViewData.ts` builds the
-two post views' data, with a play token for a post's recording, and `mcpViewData.ts` the news view's.
-`podcast/playTokens.ts` signs a token for a podcast episode or a Topic Post, and the recording's audio route accepts it
-as `?play=`.
+Topic Post, and reads its viewer count for the page. It also counts a Link Click on a published link Topic Post's
+article, through the counts route's same-origin `POST /api/topicPosts/:id/link-click`, which the author alone reads as
+Link clicks. `topicPost/linkTopicPostPrivacy.test.ts` checks that no read of a link Topic Post holds a sentence of its
+page. `news/newsEventRows.ts` reads a person's own published Topic Posts into the own group of their news, on any Topic
+the reader may open, and `news/readTopicUpdates.ts` gives a published Topic Post's row the Topic Post's id and the Topic
+Post's own image. `topicPost/topicPostImagesRoute.ts` serves one file of a Topic Post's image at the Topic Post's
+current hash to whoever may see its topic, and takes an editor's regenerate and upload, for the Topic Post's author and
+whoever holds `topicPost:editImage` on its topic. A regenerate counts against the same monthly quota as a topic image's.
+`topicPost/topicPostPageHead.ts` builds a published Topic Post's page head, with the Topic Post's preview card and
+`BlogPosting` structured data on a public topic, and `share/pageHead.ts` serves it at `GET /api/topic-posts/:id/head`.
+`share/topicPostImage.ts` draws that card, served at `GET /api/topic-posts/:id/preview.png` from
+`topicPost/topicPostsRoute.ts`: a public topic's post shows its own image, or its topic's until it is drawn, its title,
+its author, and its topic's name, and a private or invite topic's post shows its topic's image and owner with the Topic
+Post's title. `share/preview.ts` loads and caches it, and an invite that names a published Topic Post shows the Topic
+Post's card and title on the join page. A publish starts `publishTopicPostWorkflow` and an edit of a published Topic
+Post starts `summarizeTopicPostWorkflow`, both best effort, each after a link Topic Post's image is set.
+`topic/topics.ts` adds a topic's posts to its page, `profiles.ts` a person's published Topic Posts to their profile,
+`seo.ts` a public topic's posts to the sitemap, and `home/topicCards.ts` each podcast episode card's reaction count.
+`mcp/newsTool.ts` registers `read_news`, and `mcp/topicPostTools.ts` registers `read_topic_posts` and `read_topic_post`.
+Each returns fenced json text and structured content, and no tool writes a Topic Post. Each names its MCP view: `news`,
+`topic-posts`, and `topic-post`. `mcp/topicPostMcpViewData.ts` builds the two Topic Post views' data, with a play token
+for a Topic Post's recording, and `mcpViewData.ts` the news view's. `podcast/playTokens.ts` signs a token for a podcast
+episode or a Topic Post, and the recording's audio route accepts it as `?play=`.
 
 Topic Post body images: `topicPost/topicPostImagesRoute.ts` also takes the author's upload at `POST
 /api/topic-posts/:id/body-images` (`TOPIC_POST_BODY_IMAGE_UPLOAD_PATH`, with a body limit of its own at the largest

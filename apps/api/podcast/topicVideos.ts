@@ -1,5 +1,6 @@
 // a ready film's files as the api reads them
 
+import { toTopicImageOrigin } from "@carlnotes/contracts/enums"
 import type { PodcastEpisodePageResponse } from "@carlnotes/contracts/podcastEpisodePage"
 import { db } from "@carlnotes/db"
 import { podcastEpisodes, topicVideos } from "@carlnotes/db/schema/podcast"
@@ -47,7 +48,7 @@ export async function loadTopicVideoImageEdit({
 				.where(eq(topicVideos.podcastEpisodeId, podcastEpisodeId))
 		: []
 	return {
-		topicPodcastEpisodeVideoImageOrigin: topicVideo?.imageOrigin ?? null,
+		topicPodcastEpisodeVideoImageOrigin: toTopicImageOrigin(topicVideo?.imageOrigin ?? null),
 		topicPodcastEpisodeVideoImagePrompt: topicVideo?.imagePrompt ?? null,
 	}
 }

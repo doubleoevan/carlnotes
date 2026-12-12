@@ -1,19 +1,23 @@
-// Topic Post response tests: what the info popup reads beyond the card, its Topic's image and counts, and its
-// discussion's time
+// Topic Post response tests: what the info popup reads beyond the card, its Topic's image and counts, a link Topic
+// Post's card and its page's image, and its discussion's time
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { db } from "@carlnotes/db"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import * as linkPreviews from "../chat/linkPreviews"
 import * as viewerCounts from "../counts/viewerCounts"
-import { toTopicPostResponse } from "./topicPostResponse"
-import type { TopicPostRow } from "./topicPosts"
+import { toReportedSubject } from "../report/reportSubjects"
 import {
 	loadProfileOrderTopicPostPage,
-	loadTopicPagePosts,
+	loadTopicPageTopicPosts,
 	loadTopicPostCardRowsById,
 	loadTopicPostCards,
 	loadTopicPostCardsPage,
-	loadTopicPostRow,
-} from "./topicPosts"
+} from "./topicPostCards"
+import { toTopicPostResponse } from "./topicPostResponse"
+import type { TopicPostRow } from "./topicPosts"
+import * as topicPosts from "./topicPosts"
+import { loadTopicPostRow } from "./topicPosts"
+import { ESSAY_LINK_PREVIEW } from "./topicPostsRouteTestFixtures"
 
 // put the pool and every spy back after each test
 afterEach(() => {
@@ -27,6 +31,9 @@ const TOPIC_POST_ROW = {
 		id: "post-1",
 		topicId: "topic-1",
 		authorUserId: "member-1",
+		kind: "written",
+		linkUrl: null,
+		linkClickCount: 0,
 		title: "Dialing in",
 		html: "<p>Start light.</p>",
 		wordCount: 320,
@@ -84,6 +91,87 @@ test("a post's response includes its Topic's viewers and subscribers from the co
 	// a reader who may not view the Topic reads no counts
 	toTopicCountsFromRow.mockResolvedValue(null)
 	expect((await toTopicPostResponse("reader-1", TOPIC_POST_ROW)).topicCounts).toBeUndefined()
+})
+
+test("a link Topic Post's response includes its stored card, and its Link Clicks for its author alone", async () => {
+	// a published link Topic Post with three Link Clicks, whose preview is stored
+	stubConnectionPool()
+	const linkTopicPostRow = {
+		...TOPIC_POST_ROW,
+		topicPost: { ...TOPIC_POST_ROW.topicPost, kind: "link", linkUrl: "https://example.com/essay", linkClickCount: 3 },
+	} as TopicPostRow
+	const linkPreview = ESSAY_LINK_PREVIEW
+	const loadSpy = spyOn(linkPreviews, "loadStoredLinkPreview").mockResolvedValue(linkPreview)
+
+	// the author reads the card and the clicks, and a reader reads the card alone
+	const authorResponse = await toTopicPostResponse("member-1", linkTopicPostRow)
+	expect(authorResponse).toMatchObject({ kind: "link", linkPreview, linkClickCount: 3 })
+	const readerResponse = await toTopicPostResponse("reader-1", linkTopicPostRow)
+	expect(readerResponse.linkPreview).toEqual(linkPreview)
+	expect(readerResponse.linkClickCount).toBeUndefined()
+
+	// a preview that failed reads as the url alone, and a written Topic Post has no card
+	loadSpy.mockResolvedValue(null)
+	expect((await toTopicPostResponse(null, linkTopicPostRow)).linkPreview).toEqual({ ...linkPreview, title: null })
+	expect((await toTopicPostResponse(null, TOPIC_POST_ROW)).linkPreview).toBeUndefined()
+})
+
+// a published link Topic Post whose image is its page's link preview image
+const LINK_PREVIEW_IMAGE_TOPIC_POST_ROW = {
+	...TOPIC_POST_ROW,
+	topicPost: {
+		...TOPIC_POST_ROW.topicPost,
+		kind: "link",
+		linkUrl: "https://example.com/essay",
+		imageHash: "posthash",
+		imageOrigin: "linkPreview",
+	},
+} as TopicPostRow
+
+test("a link Topic Post's card shows its page's image only while that image is the Topic Post's own", async () => {
+	// the stored card has the page's image
+	stubConnectionPool()
+	const linkPreview = { ...ESSAY_LINK_PREVIEW, imagePath: "/api/link-previews/preview-1/image" }
+	spyOn(linkPreviews, "loadStoredLinkPreview").mockResolvedValue(linkPreview)
+	expect((await toTopicPostResponse(null, LINK_PREVIEW_IMAGE_TOPIC_POST_ROW)).linkPreview).toEqual(linkPreview)
+
+	// a drawn, an uploaded, and a missing image leave the card with no image
+	for (const imageOrigin of ["generated", "uploaded", null] as const) {
+		const imageRow = {
+			...LINK_PREVIEW_IMAGE_TOPIC_POST_ROW,
+			topicPost: { ...LINK_PREVIEW_IMAGE_TOPIC_POST_ROW.topicPost, imageOrigin },
+		}
+		expect((await toTopicPostResponse(null, imageRow)).linkPreview).toEqual({ ...linkPreview, imagePath: null })
+	}
+})
+
+test("a link Topic Post whose page a later Scan marks unsafe stays published with its own image, its card loses the page's image, and it can be reported", async () => {
+	// the page's ready link preview with an image, and the page's Resource marked unsafe by a Scan
+	const linkPreviewRow = [
+		"preview-1",
+		"https://example.com/essay",
+		"An essay",
+		null,
+		"link-previews/preview-1",
+		"image/png",
+	]
+	stubConnectionPool(({ text }) => {
+		if (text.includes('from "link_previews"')) {
+			return [[...linkPreviewRow, "ready", null, new Date("2026-11-09T12:00:00Z")]]
+		}
+		return text.includes('from "resources"') ? [["https://example.com/essay"]] : []
+	})
+
+	// the Topic Post reads as published with its own image, and its card keeps its title with no image
+	const topicPostResponse = await toTopicPostResponse(null, LINK_PREVIEW_IMAGE_TOPIC_POST_ROW)
+	expect(topicPostResponse.publishedAt).toBe("2026-11-09T12:00:00.000Z")
+	expect(topicPostResponse.image?.thumbnail.url).toContain("posthash")
+	expect(topicPostResponse.linkPreview).toMatchObject({ title: "An essay", imagePath: null })
+
+	// a reader of the public Topic can report the Topic Post's image
+	spyOn(topicPosts, "loadTopicPostRow").mockResolvedValue(LINK_PREVIEW_IMAGE_TOPIC_POST_ROW)
+	const reportedSubject = await toReportedSubject("reader-1", { subjectKind: "topicPostImage", subjectId: "post-1" })
+	expect(reportedSubject).toMatchObject({ kind: "topicPostImage", id: "post-1", label: "Dialing in" })
 })
 
 test("a post's response reads its newest discussion with audio and one recording in one read", async () => {
@@ -164,6 +252,7 @@ test("a list of posts reads the card's columns and never a body or an image prom
 	const listReads = sentQueries.filter(({ text }) => text.includes('from "topic_posts"'))
 	expect(listReads).toHaveLength(3)
 	for (const { text } of listReads) {
+		// the title is read, and the body and the image prompt are not
 		expect(text).toContain('"topic_posts"."title"')
 		expect(text).not.toContain('"html"')
 		expect(text).not.toContain('"image_prompt"')
@@ -206,8 +295,10 @@ test("stale Topic, Profile and Team post links recover the last available page i
 	// Simulate a request for page two after all posts have been removed.
 	const queries = stubConnectionPool(() => [])
 	const transaction = spyOn(db, "transaction")
-	const topic = await loadTopicPagePosts(null, "topic-1", 2)
+	const topic = await loadTopicPageTopicPosts(null, "topic-1", 2)
 	const profile = await loadProfileOrderTopicPostPage(undefined, 2)
+
+	// both reads fall back to the first page, each counted and read again in one repeatable read transaction
 	expect(topic.position).toEqual({ page: 0, totalCount: 0 })
 	expect(profile.position).toEqual({ page: 0, totalCount: 0 })
 	expect(queries.filter(({ text }) => text.includes("offset"))).toHaveLength(2)

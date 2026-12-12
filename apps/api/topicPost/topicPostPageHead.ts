@@ -1,9 +1,10 @@
 // a Topic Post page's head: its titles, its description from the summary, its canonical url, its card, and the
-// BlogPosting structured data of a public Topic's post
+// BlogPosting structured data of a public Topic's Topic Post, which names the article a link Topic Post shares
 import type { PageHead } from "@carlnotes/contracts/pageHead"
 import { toPageTitle, toTopicPostPath } from "@carlnotes/contracts/seo"
 import { toCutText, toHtmlText } from "@carlnotes/contracts/text"
 import { toTopicPostImageUrls } from "@carlnotes/contracts/topicImages"
+import { toLinkTopicPostUrl } from "@carlnotes/contracts/topicPosts"
 import { toBlogPostingLd } from "../jsonLd"
 import { toPreviewVersion } from "../share/previewImage"
 import type { TopicPreview } from "../share/topicImage"
@@ -75,6 +76,8 @@ export function toTopicPostPageHead({
 				? `${appUrl}${toTopicPostImageUrls(topicPost.id, topicPost.imageHash).page.url2x}`
 				: imageUrl,
 			appUrl,
+			// a link Topic Post names the article it shares
+			linkUrl: toLinkTopicPostUrl(topicPost),
 		}),
 	}
 }

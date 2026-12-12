@@ -4,6 +4,7 @@ import { isAdminRole } from "@carlnotes/contracts/enums"
 import { InspectionRepositoryLine } from "@carlnotes/core/components/InspectionRepositoryLine"
 import { PodcastEpisodeRemovalProvider } from "@carlnotes/core/components/PodcastEpisodeRemovalProvider"
 import { useInspectionStatusPoll } from "@carlnotes/core/hooks/useInspectionStatusPoll"
+import { useNewTopicPost } from "@carlnotes/core/hooks/useNewTopicPost"
 import { toTopicTopicPostCardPages } from "@carlnotes/core/lib/cardSections"
 import {
 	isInspectionTopic,
@@ -14,6 +15,7 @@ import {
 import { toSavedTopicCounts } from "@carlnotes/core/lib/pageReads"
 import { sendTopicViewOnce } from "@carlnotes/core/lib/pageViews"
 import type { FeaturedOrderMove } from "@carlnotes/core/lib/rankDialog"
+import { isTeamJoinable, SUBSCRIBE_FAILED_TEXT } from "@carlnotes/core/lib/topicActions"
 import { useNavigate, useParams } from "@tanstack/react-router"
 import { useCallback, useEffect, useState } from "react"
 import { toast } from "sonner"
@@ -95,7 +97,7 @@ export function TopicPage() {
 	}, [topicId, loadedTopicId, loadedTopicVisibility])
 
 	// the owning team a user on none of the topic's teams could join
-	const joinTeam = topic?.roomTeams.length === 0 ? topic.teamLink : null
+	const joinTeam = topic && isTeamJoinable(topic) ? topic.teamLink : null
 	// where the action bar puts each control, and the New Topic button's dialog
 	const topicActionLayout = toTopicActionLayout({
 		topic,
@@ -126,6 +128,13 @@ export function TopicPage() {
 			: null,
 	)
 
+	// the New post option's create and open
+	const newTopicPost = useNewTopicPost({
+		topicId: topic?.id ?? "",
+		openPath: (path) => void navigate({ to: path }),
+		onError: toast.error,
+	})
+
 	// the search bar's menu includes this page's options and report option while the topic is on screen
 	useRegisterPageActions(
 		topic
@@ -138,6 +147,7 @@ export function TopicPage() {
 						topicActionLayout,
 						onAddTopicToTeam: () => setOpenDialog("add-topic-to-team"),
 						onShareTopic: () => setOpenDialog("share"),
+						onNewTopicPost: newTopicPost.createTopicPost,
 						onToggleFollowTopic: () => void handleSubscriptionToggle(),
 						onRankHomeTopic: () => setOpenDialog("rank"),
 						onRankProfileTopic: () => setOpenDialog("rank-profile"),
@@ -184,7 +194,7 @@ export function TopicPage() {
 		const isSubscribing = !topic.isSubscribed
 		const isSubscriptionSaved = await runThenReload(() => sendTopicSubscription(topic.id, isSubscribing))
 		if (!isSubscriptionSaved) {
-			toast.error("That didn't go through. Try again.")
+			toast.error(SUBSCRIBE_FAILED_TEXT)
 			return
 		}
 		// an invite topic only shows findings from the next scan onward, which the toast spells out

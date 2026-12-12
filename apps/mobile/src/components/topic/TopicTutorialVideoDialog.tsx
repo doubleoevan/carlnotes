@@ -31,7 +31,7 @@ export function TopicTutorialVideoDialog({
 	return (
 		<Sheet title={TOPIC_TUTORIAL_VIDEO.name} onClose={onClose} triggerRef={triggerRef}>
 			{/* the player stays in a readable column on a tablet */}
-			<View className="overflow-hidden rounded-md">
+			<View className="overflow-hidden rounded-lg">
 				<YoutubePlayer
 					youtubeVideoId={TOPIC_TUTORIAL_VIDEO.youtubeVideoId}
 					title={TOPIC_TUTORIAL_VIDEO.name}

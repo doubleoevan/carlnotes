@@ -1,6 +1,5 @@
 import { showClientError } from "@carlnotes/client/apiClient"
 import { authClient } from "@carlnotes/client/authClient"
-import { toAvatarImagePath } from "@carlnotes/contracts/avatars"
 import type { NoteComment } from "@carlnotes/contracts/notes"
 import { toProfilePath } from "@carlnotes/contracts/seo"
 import { SITE_URL } from "@carlnotes/contracts/site"
@@ -14,6 +13,7 @@ import { toCommentReportProps } from "@carlnotes/core/lib/reportCopy"
 import { Flag, Trash2 } from "lucide-react-native"
 import { useState } from "react"
 import { Alert, TextInput, View } from "react-native"
+import { toUserAvatarImagePath } from "@/apiImages"
 import { Avatar } from "@/components/branding/Avatar"
 import { AnchorLink } from "@/components/common/AnchorLink"
 import { ReportIssueDialog } from "@/components/common/ReportIssueDialog"
@@ -43,7 +43,7 @@ const ELEMENTS: NoteCommentsElements = {
 				<Avatar
 					ownerId={author.userId}
 					name={author.username}
-					imageUrl={author.avatarVersion ? toAvatarImagePath(author.userId, author.avatarVersion) : null}
+					imageUrl={toUserAvatarImagePath(author.userId, author.avatarVersion)}
 				/>
 				<Text className="shrink text-sm font-semibold text-link">{author.username}</Text>
 			</AnchorLink>

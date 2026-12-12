@@ -166,7 +166,7 @@ function VideoButton({
 					aria-label={label}
 					onClick={handlePress}
 					className={cn(
-						"group relative grid aspect-video w-30 shrink-0 cursor-pointer place-items-center overflow-hidden rounded-xs bg-hero",
+						"group relative grid aspect-video w-30 shrink-0 cursor-pointer place-items-center overflow-hidden rounded-lg bg-hero",
 						CARD_GLOW_CLASS,
 					)}
 				>

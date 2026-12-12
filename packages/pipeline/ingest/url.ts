@@ -88,7 +88,7 @@ export function toPageLinks(markdown: string, pageUrl: string): PageLink[] {
 // the page's Markdown, from storage if it isn't stale and from a paid scrape otherwise
 async function readPageBody(pageUrl: string): Promise<PageBody> {
 	// a Resource stored by an earlier Scan and still inside the ttl window is the same page, so return it for free
-	const storedMarkdown = await readStoredPage(pageUrl)
+	const storedMarkdown = (await loadStoredPage(pageUrl))?.markdown ?? null
 	if (storedMarkdown !== null) {
 		return { markdown: storedMarkdown, costDollars: 0 }
 	}
@@ -104,21 +104,48 @@ async function readPageBody(pageUrl: string): Promise<PageBody> {
 	}
 }
 
-// return the page's stored Markdown if a Resource already holds it, and it has not gone stale, otherwise null
-async function readStoredPage(pageUrl: string): Promise<string | null> {
+// what a stored page read takes: whether Markdown past the content ttl is still read, and the most characters to read
+type LoadStoredPageOptions = { isStaleTextAccepted?: boolean; maxChars?: number }
+
+// the stored Resource at a canonical url: its id, whether it is marked unsafe, and its stored Markdown or null
+export type StoredPage = { resourceId: string; isUnsafe: boolean; markdown: string | null }
+
+/**
+ * Loads the stored Resource at a canonical url with its Markdown, or returns null if no Resource holds the url. The
+ * Markdown is null if none is stored, if it has gone stale and stale text is not accepted, and if it cannot be read.
+ */
+export async function loadStoredPage(
+	pageUrl: string,
+	{ isStaleTextAccepted = false, maxChars }: LoadStoredPageOptions = {},
+): Promise<StoredPage | null> {
+	// the Resource's id, its unsafe mark, its content key, and when its content was fetched
 	const [storedResource] = await db
-		.select({ contentKey: resources.contentKey, fetchedAt: resources.fetchedAt })
+		.select({
+			resourceId: resources.id,
+			isUnsafe: resources.isUnsafe,
+			contentKey: resources.contentKey,
+			fetchedAt: resources.fetchedAt,
+		})
 		.from(resources)
 		.where(eq(resources.url, pageUrl))
-	if (!storedResource?.contentKey || isContentStale(storedResource.fetchedAt, new Date(), CONTENT_TTL_MS)) {
+	if (!storedResource) {
 		return null
 	}
 
+	// a Resource with no stored content, or stale content the caller does not accept, has no Markdown
+	const { resourceId, isUnsafe, contentKey, fetchedAt } = storedResource
+	const isTextStale = !isStaleTextAccepted && isContentStale(fetchedAt, new Date(), CONTENT_TTL_MS)
+	if (!contentKey || isTextStale) {
+		return { resourceId, isUnsafe, markdown: null }
+	}
+
+	// the stored Markdown up to the limit, with a failed read left as no Markdown
 	try {
-		return await getResourceContent(storedResource.contentKey)
+		const markdown = await getResourceContent(contentKey, maxChars)
+		return { resourceId, isUnsafe, markdown: markdown.slice(0, maxChars) }
 	} catch (error) {
 		console.error(`url source could not read stored content for ${pageUrl}`, error)
-		return null
+		return { resourceId, isUnsafe, markdown: null }
 	}
 }
 

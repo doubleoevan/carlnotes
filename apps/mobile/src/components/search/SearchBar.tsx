@@ -2,10 +2,10 @@ import { authClient } from "@carlnotes/client/authClient"
 import { SEARCH_LABEL, SEARCH_MAX_CHARS, SEARCH_MIN_CHARS, SEARCH_PLACEHOLDER } from "@carlnotes/contracts/search"
 import { colors } from "@carlnotes/nightshift/colors"
 import { router } from "expo-router"
-import { Search, X } from "lucide-react-native"
+import { Search } from "lucide-react-native"
 import type { ReactNode } from "react"
 import { Keyboard, TextInput, View } from "react-native"
-import { Button } from "@/components/primitives/button"
+import { InputClearButton } from "@/components/common/InputClearButton"
 import { Icon } from "@/components/primitives/icon"
 import { TopicFeedControls, type TopicFeedControlsProps } from "@/components/topic/TopicFeedControls"
 import { useSearchBar } from "@/providers/SearchBarProvider"
@@ -52,11 +52,7 @@ export function SearchBar({
 					style={toTypeRoleStyle("body")}
 					className="min-h-12 min-w-0 flex-1 text-foreground"
 				/>
-				{searchText ? (
-					<Button variant="ghost" size="icon" accessibilityLabel="Clear search" onPress={() => setSearchText("")}>
-						<Icon as={X} className="size-4 text-muted-foreground" />
-					</Button>
-				) : null}
+				{searchText ? <InputClearButton label="Clear search" onClear={() => setSearchText("")} /> : null}
 			</View>
 			{/* the web's filter, sort, and page actions */}
 			<View className="ml-1 border-l border-separator pl-1">

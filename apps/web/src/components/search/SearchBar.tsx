@@ -16,9 +16,10 @@ import {
 	toSearchPath,
 } from "@carlnotes/contracts/search"
 import { useNavigate, useSearch } from "@tanstack/react-router"
-import { Search, X } from "lucide-react"
+import { Search } from "lucide-react"
 import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from "react"
 import { CoffeeLoading } from "@/components/branding/CoffeeLoading"
+import { InputClearButton } from "@/components/common/InputClearButton"
 import { Input } from "@/components/primitives/input"
 import { TopicFeedSort } from "@/components/topic/TopicFeedSort"
 import { openInNewTab } from "@/lib/externalLinks"
@@ -186,16 +187,7 @@ export function SearchBar() {
 					placeholder={SEARCH_PLACEHOLDER}
 					className="h-11 flex-1 border-0 bg-transparent px-0 shadow-none focus-visible:ring-0 sm:h-9"
 				/>
-				{query && (
-					<button
-						type="button"
-						onClick={() => setQuery("")}
-						aria-label="Clear search"
-						className="text-muted-foreground hover:text-foreground grid size-8 shrink-0 place-items-center rounded-md"
-					>
-						<X className="size-4" />
-					</button>
-				)}
+				{query && <InputClearButton label="Clear search" onClear={() => setQuery("")} />}
 				{/* filter, sort, and page action menus sit to the right of the search */}
 				<div className="flex shrink-0 items-center">
 					<div className="bg-border h-6 w-px" />

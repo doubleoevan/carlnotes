@@ -29,12 +29,13 @@ import {
 	scanStatuses,
 	sourceKinds,
 	sourceVisibilities,
+	storedTopicImageOrigins,
 	teamRoles,
-	topicImageOrigins,
 	topicImageRenderKinds,
 	topicImageRenderStatuses,
 	topicPostDiscussionKinds,
 	topicPostDiscussionStatuses,
+	topicPostKinds,
 	topicVideoStatuses,
 	uncheckedImageSubjectKinds,
 	visibilities,
@@ -103,9 +104,11 @@ export const pushPlatform = pgEnum("push_platform", MOBILE_PLATFORMS)
 export const pushNotificationKind = pgEnum("push_notification_kind", pushNotificationKinds)
 export const pushReceiptStatus = pgEnum("push_receipt_status", pushReceiptStatuses)
 // where a topic image came from, why a render ran, and where it stands
-export const topicImageOrigin = pgEnum("topic_image_origin", topicImageOrigins)
+export const topicImageOrigin = pgEnum("topic_image_origin", storedTopicImageOrigins)
 export const topicImageRenderKind = pgEnum("topic_image_render_kind", topicImageRenderKinds)
 export const topicImageRenderStatus = pgEnum("topic_image_render_status", topicImageRenderStatuses)
+// what a topic post holds: the author's writing, or a link to an article
+export const topicPostKind = pgEnum("topic_post_kind", topicPostKinds)
 // why a topic post discussion was recorded, and where it stands
 export const topicPostDiscussionKind = pgEnum("topic_post_discussion_kind", topicPostDiscussionKinds)
 export const topicPostDiscussionStatus = pgEnum("topic_post_discussion_status", topicPostDiscussionStatuses)

@@ -1,5 +1,5 @@
-// the api client for a topic, a profile, a team, and a Topic Post page's view, and the topic, podcast episode, profile,
-// team, and Topic Post counts
+// the api client for a topic, a profile, a team, and a Topic Post page's view, a link Topic Post's article open, and the
+// topic, podcast episode, profile, team, and Topic Post counts
 import {
 	type PodcastEpisodeCounts,
 	podcastEpisodeCounts,
@@ -102,6 +102,15 @@ export async function fetchTeamViewerCounts(
 export function sendTopicPostView(topicPostId: string): void {
 	apiClient()
 		.api.topicPosts[":id"].view.$post({ param: { id: topicPostId } }, { init: { keepalive: true } })
+		.catch(() => {})
+}
+
+/**
+ * Sends an open of a link Topic Post's article, which outlives the page the open leaves. A failure is left alone.
+ */
+export function sendTopicPostLinkClick(topicPostId: string): void {
+	apiClient()
+		.api.topicPosts[":id"]["link-click"].$post({ param: { id: topicPostId } }, { init: { keepalive: true } })
 		.catch(() => {})
 }
 

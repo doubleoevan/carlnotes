@@ -4,19 +4,14 @@ import { deleteTopicPost } from "@carlnotes/client/topicPostClient"
 import { isAdminRole } from "@carlnotes/contracts/enums"
 import { toTopicPath } from "@carlnotes/contracts/seo"
 import type { TopicPostResponse } from "@carlnotes/contracts/topicPosts"
-import {
-	TopicPostPage as SharedTopicPostPage,
-	type TopicPostBodyProps,
-	type TopicPostPageElements,
-} from "@carlnotes/core/components/TopicPostPage"
+import { TopicPostPage as SharedTopicPostPage } from "@carlnotes/core/components/TopicPostPage"
 import { useTopicPostView } from "@carlnotes/core/hooks/useTopicPostView"
-import { toTopicPostWithUserState } from "@carlnotes/core/lib/pageUserStates"
+import { toTopicPostLinkClickExtraCount } from "@carlnotes/core/lib/linkTopicPosts"
 import {
 	HOME_RANK_OPTION_LABELS,
 	PROFILE_RANK_OPTION_LABELS,
 	toTopicPostRankedItem,
 } from "@carlnotes/core/lib/rankDialog"
-import { EDIT_IMAGE_DIALOG_TITLES } from "@carlnotes/core/lib/topicImageEditor"
 import { toTopicPostDiscussionStatusRead } from "@carlnotes/core/lib/topicPostDiscussions"
 import {
 	isTopicPostFeaturable,
@@ -29,14 +24,13 @@ import {
 	toTopicPostShare,
 	toTopicPostTitle,
 } from "@carlnotes/core/lib/topicPosts"
+import { toCreatedTopicPost } from "@carlnotes/core/stores/createdTopicPostStore"
+import { isOpenedLinkTopicPost, toOpenedTopicPost } from "@carlnotes/core/stores/openedTopicPostStore"
 import { useRegisterChatTopicPost } from "@carlnotes/core/stores/topicPostChatStore"
-import { cn } from "@carlnotes/nightshift/classNames"
 import { useLocation, useMatch, useNavigate, useParams } from "@tanstack/react-router"
-import { NotebookPen, Pencil, Share, Trash2 } from "lucide-react"
-import { lazy, Suspense, useCallback, useEffect, useState } from "react"
+import { NotebookPen, Pencil, Trash2 } from "lucide-react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
-import { AnchorLink } from "@/components/common/AnchorLink"
-import { DetailsLine } from "@/components/common/DetailsLine"
 import {
 	ConfirmDialog,
 	EditImageDialog,
@@ -44,81 +38,19 @@ import {
 	ProfileRankDialog,
 	ShareTopic,
 } from "@/components/common/pageDialogs"
-import { UserProfileLink } from "@/components/common/UserProfileLink"
 import { ViewerCountLine } from "@/components/common/ViewerCountLine"
 import { PageSkeleton } from "@/components/layout/PageSkeleton"
-import { CommentMentionBadge } from "@/components/social/CommentMentionBadge"
-import { ReactionRow } from "@/components/social/ReactionRow"
 import { SocialSection } from "@/components/social/SocialSection"
-import { TopicHeaderImage } from "@/components/topic/TopicImageButton"
-import { TOPIC_POST_DISCUSSION_CARD_ELEMENTS } from "@/components/topicPost/TopicPostDiscussionCard"
-import { TopicPostInfo } from "@/components/topicPost/TopicPostInfo"
-import { TopicPostReader } from "@/components/topicPost/TopicPostReader"
+import { TOPIC_POST_ACTION_BAR_ELEMENTS } from "@/components/topicPost/TopicPostActionBar"
+import {
+	TOPIC_POST_COMMENT_THREAD_CLASS,
+	TOPIC_POST_PAGE_ELEMENTS,
+	TOPIC_POST_SKELETON_ELEMENTS,
+} from "@/components/topicPost/topicPostPageElements"
 import { useLoadInBrowser } from "@/hooks/useBrowserValue"
 import { usePageTitle } from "@/hooks/usePageTitle"
-import { PLAIN_TOPIC_HEADER_GRID_CLASS, TOPIC_HEADER_AREA_CLASSES } from "@/lib/pageHeaderClasses"
 import { PAGE_CLASS } from "@/lib/styleClasses"
 import { type PageActionOption, useRegisterPageActions } from "@/stores/pageActionsStore"
-
-// the editor and the reader load with the editor package, in the browser alone
-const TopicPostEditor = lazy(() =>
-	import("@/components/topicPost/TopicPostEditor").then((editorModule) => ({ default: editorModule.TopicPostEditor })),
-)
-
-// the line shown while the Topic Post's editor is on its way
-const LOADING_LINE = <p className="text-muted-foreground mt-6 text-sm">{TOPIC_POST_LABELS.loading}</p>
-
-// the web's elements: the topic header's layout, the note's typography on a page card, and the lazy editor
-export const TOPIC_POST_PAGE_ELEMENTS: TopicPostPageElements = {
-	Header: ({ image, title, children }) => (
-		<header className={PLAIN_TOPIC_HEADER_GRID_CLASS}>
-			{image}
-			{title}
-			<div className={TOPIC_HEADER_AREA_CLASSES.byline}>{children}</div>
-		</header>
-	),
-	Image: ({ image, name, isPending, onEdit }) => (
-		<TopicHeaderImage
-			image={image}
-			name={name}
-			isPending={isPending}
-			editLabel={EDIT_IMAGE_DIALOG_TITLES.topicPost}
-			onEdit={onEdit}
-		/>
-	),
-	Title: ({ info, mentionBadge, children }) => (
-		<h1 className={cn(TOPIC_HEADER_AREA_CLASSES.title, "font-display text-2xl leading-tight text-balance sm:text-3xl")}>
-			{children}
-			<span className="ml-2 inline-flex align-middle">{info}</span>
-			{mentionBadge && <span className="ml-2 inline-flex align-middle">{mentionBadge}</span>}
-		</h1>
-	),
-	Info: TopicPostInfo,
-	MentionBadge: ({ commentMentions }) => <CommentMentionBadge commentMentions={commentMentions} place="title" />,
-	BylineRow: ({ children }) => (
-		<div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 max-sm:clear-left">{children}</div>
-	),
-	Byline: ({ author, topic }) => (
-		<span className="text-muted-foreground inline-flex flex-wrap items-center gap-x-1 text-sm">
-			<UserProfileLink user={author} label={TOPIC_POST_LABELS.writtenBy} className="text-sm" />
-			<span>
-				{"for "}
-				<AnchorLink href={topic.path} className="sentence-link">
-					{topic.name}
-				</AnchorLink>
-			</span>
-		</span>
-	),
-	Reactions: ReactionRow,
-	DetailsLine: (props) => <DetailsLine className="mt-1" {...props} />,
-	discussionElements: TOPIC_POST_DISCUSSION_CARD_ELEMENTS,
-	Body: TopicPostBody,
-	Editor: (props) => (
-		<Suspense fallback={LOADING_LINE}>
-			<TopicPostEditor {...props} />
-		</Suspense>
-	),
-}
 
 /**
  * A Topic Post's own page at /topics/$topicId/$topicSlug/posts/$topicPostId/$postSlug. Its author's draft opens in
@@ -127,17 +59,21 @@ export const TOPIC_POST_PAGE_ELEMENTS: TopicPostPageElements = {
 export function TopicPostPage() {
 	const { topicPostId = "" } = useParams({ strict: false })
 
-	// the Topic Post that the route loads on the server, or undefined after a browser navigation
-	const loadedTopicPost =
-		useMatch({
-			from: "/_layout/topics/$topicId_/$topicSlug_/posts/$topicPostId_/$postSlug",
-			shouldThrow: false,
-			select: (topicPostMatch) => topicPostMatch.loaderData?.topicPost,
-		}) ?? undefined
+	// the Topic Post that the route loads on the server, null if the server read one the user may not read, or
+	// undefined after a browser navigation
+	const loadedTopicPost = useMatch({
+		from: "/_layout/topics/$topicId_/$topicSlug_/posts/$topicPostId_/$postSlug",
+		shouldThrow: false,
+		select: (topicPostMatch) => topicPostMatch.loaderData?.topicPost,
+	})
 
-	// the Topic Post. undefined while loading, and null if it is missing or the user may not read it
-	const [topicPost, setTopicPost] = useState<TopicPostResponse | null | undefined>(loadedTopicPost)
-	const [isEditing, setIsEditing] = useState(false)
+	// the Topic Post, undefined while loading and null if it is missing or the user may not read it, then whether its
+	// author edits it, where null opens a draft in its editor, and the open dialogs. a draft that New post just created
+	// shows at once
+	const [topicPost, setTopicPost] = useState<TopicPostResponse | null | undefined>(() =>
+		loadedTopicPost === undefined ? toCreatedTopicPost(topicPostId) : loadedTopicPost,
+	)
+	const [isEditing, setIsEditing] = useState<boolean | null>(null)
 	const [isDeleteOpen, setIsDeleteOpen] = useState(false)
 	const [isImageDialogOpen, setIsImageDialogOpen] = useState(false)
 	const [isShareOpen, setIsShareOpen] = useState(false)
@@ -148,14 +84,27 @@ export function TopicPostPage() {
 	// the rank dialog that the actions menu opened: the home's, or the author's own profile's
 	const [openRankDialog, setOpenRankDialog] = useState<TopicPostRankDialog | null>(null)
 
+	// the number of the latest browser read. a publish or a newer read drops an older read's result
+	const latestPageReadNumberRef = useRef(0)
+
 	// load the page read in the browser unless the server already loaded this Topic Post, with the user state merged into
-	// the shared copy
+	// the shared copy. its kind is kept for its next loading state
 	const loadTopicPost = useCallback((): void => {
+		latestPageReadNumberRef.current += 1
+		const pageReadNumber = latestPageReadNumberRef.current
 		fetchTopicPostPageRead(topicPostId)
-			.then((topicPostPageRead) => setTopicPost(toTopicPostWithUserState(topicPostPageRead)))
-			.catch(() => setTopicPost(null))
+			.then((topicPostPageRead) => {
+				if (pageReadNumber === latestPageReadNumberRef.current) {
+					setTopicPost(toOpenedTopicPost(topicPostPageRead))
+				}
+			})
+			.catch(() => {
+				if (pageReadNumber === latestPageReadNumberRef.current) {
+					setTopicPost(null)
+				}
+			})
 	}, [topicPostId])
-	useLoadInBrowser({ pageId: topicPostId, isLoadedOnServer: Boolean(loadedTopicPost), loadPage: loadTopicPost })
+	useLoadInBrowser({ pageId: topicPostId, isLoadedOnServer: loadedTopicPost !== undefined, loadPage: loadTopicPost })
 	usePageTitle(topicPost ? toTopicPostTitle(topicPost) : null)
 
 	// the chat launcher opens the private chat of the Topic Post's topic, which asks about this Topic Post, while its
@@ -180,7 +129,6 @@ export function TopicPostPage() {
 	useRegisterTopicPostPageActions({
 		topicPost,
 		isAdminUser: isAdminRole(session?.user.role),
-		onShare: () => setIsShareOpen(true),
 		onEdit: () => setIsEditing(true),
 		onOpenRankDialog: setOpenRankDialog,
 		onDelete: () => setIsDeleteOpen(true),
@@ -190,7 +138,11 @@ export function TopicPostPage() {
 	if (topicPost === undefined) {
 		return (
 			<main className={PAGE_CLASS}>
-				<PageSkeleton kind="topicPost" pageElements={TOPIC_POST_PAGE_ELEMENTS} />
+				<PageSkeleton
+					kind="topicPost"
+					pageElements={TOPIC_POST_SKELETON_ELEMENTS}
+					isLinkTopicPost={isOpenedLinkTopicPost(topicPostId)}
+				/>
 			</main>
 		)
 	}
@@ -217,7 +169,11 @@ export function TopicPostPage() {
 				isSignedIn={Boolean(session)}
 				isEditing={isEditing}
 				commentCount={commentCount}
-				onPublished={setTopicPost}
+				onPublished={(publishedTopicPost) => {
+					latestPageReadNumberRef.current += 1
+					setIsEditing(false)
+					setTopicPost(publishedTopicPost)
+				}}
 				onEditDone={() => {
 					setIsEditing(false)
 					loadTopicPost()
@@ -225,27 +181,38 @@ export function TopicPostPage() {
 				onChanged={loadTopicPost}
 				readDiscussionStatus={toTopicPostDiscussionStatusRead(topicPost)}
 				onEditImage={topicPost.canEditImage ? () => setIsImageDialogOpen(true) : undefined}
+				actionBar={{
+					elements: TOPIC_POST_ACTION_BAR_ELEMENTS,
+					onShare: () => setIsShareOpen(true),
+					onError: toast.error,
+				}}
 				elements={TOPIC_POST_PAGE_ELEMENTS}
 			>
-				{/* the Topic Post's comment thread, whose first page came with the Topic Post */}
-				<SocialSection
-					target={{ kind: "post", id: topicPost.id }}
-					firstPage={topicPost.commentThread}
-					isSignedIn={Boolean(session)}
-					topicId={topicPost.topicId}
-					isTopicOwner={topicPost.isTopicOwner}
-					onCommentCountChange={setCommentCount}
-				/>
-				{/* a published Topic Post's viewer count line, the page's last line */}
+				{/* a published Topic Post's comment thread, whose first page came with the Topic Post */}
+				{topicPost.publishedAt && (
+					<div className={TOPIC_POST_COMMENT_THREAD_CLASS}>
+						<SocialSection
+							target={{ kind: "post", id: topicPost.id }}
+							firstPage={topicPost.commentThread}
+							isSignedIn={Boolean(session)}
+							topicId={topicPost.topicId}
+							isTopicOwner={topicPost.isTopicOwner}
+							onCommentCountChange={setCommentCount}
+						/>
+					</div>
+				)}
+				{/* a published Topic Post's viewer count line with a link Topic Post's Link Clicks for its author, the page's
+				    last line */}
 				{topicPost.publishedAt && (
 					<ViewerCountLine
 						viewerCountPage={{ kind: "topicPost", id: topicPost.id, isPublic: topicPost.isTopicPublic }}
 						savedViewerCount={topicPost.viewerCount}
+						extraCount={toTopicPostLinkClickExtraCount(topicPost)}
 					/>
 				)}
 			</SharedTopicPostPage>
 
-			{/* the actions menu's share dialog, the topic's own with this Topic Post shared in the topic's place */}
+			{/* the top row's share dialog, the topic's own with this Topic Post shared in the topic's place */}
 			{isShareOpen && <ShareTopic {...toTopicPostShare(topicPost)} isDialog onClose={() => setIsShareOpen(false)} />}
 
 			{/* the image dialog that a press on an editor's header image opens */}
@@ -315,25 +282,22 @@ function toTopicPostRankOptions(
 	]
 }
 
-// the loaded Topic Post, whether the user is an admin, and the calls that open its share dialog, its editor, one of
-// its rank dialogs, and its delete confirmation
+// the loaded Topic Post, whether the user is an admin, and the calls that open its editor, one of its rank dialogs,
+// and its delete confirmation
 type UseRegisterTopicPostPageActionsOptions = {
 	topicPost: TopicPostResponse | null | undefined
 	isAdminUser: boolean
-	onShare: () => void
 	onEdit: () => void
 	onOpenRankDialog: (topicPostRankDialog: TopicPostRankDialog) => void
 	onDelete: () => void
 }
 
-// register the actions menu: Share on a published Topic Post, which opens its share dialog as the info popup's Share
-// opens its share options, Edit post for its author, Home posts for an admin and
-// Featured posts for its author on a published Topic Post of a public topic, Delete post for whoever may delete it,
-// and Report image on a published Topic Post
+// register the actions menu: Edit post for its author, Home posts for an admin and Featured posts for its author on a
+// published Topic Post of a public topic, Delete post for whoever may delete it, and Report image on a published
+// Topic Post
 function useRegisterTopicPostPageActions({
 	topicPost,
 	isAdminUser,
-	onShare,
 	onEdit,
 	onOpenRankDialog,
 	onDelete,
@@ -341,8 +305,7 @@ function useRegisterTopicPostPageActions({
 	const isPublished = Boolean(topicPost?.publishedAt)
 	const options: PageActionOption[] = topicPost
 		? [
-				...(isPublished ? [{ label: TOPIC_POST_LABELS.share, Icon: Share, onSelect: onShare }] : []),
-				...(isPublished && topicPost.isAuthor
+				...(topicPost.isAuthor
 					? [
 							{
 								label: TOPIC_POST_LABELS.edit,
@@ -357,14 +320,5 @@ function useRegisterTopicPostPageActions({
 		: []
 	useRegisterPageActions(
 		topicPost ? { page: "Post", options, report: isPublished ? toTopicPostImageReport(topicPost) : undefined } : null,
-	)
-}
-
-// The full reader is present in the server HTML, including its image dimensions.
-function TopicPostBody(props: TopicPostBodyProps) {
-	return (
-		<article className="bg-card my-4 rounded-lg border py-4 shadow-raised sm:py-6">
-			<TopicPostReader {...props} />
-		</article>
 	)
 }

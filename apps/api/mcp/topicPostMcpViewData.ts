@@ -3,10 +3,10 @@
 
 import type { McpViewData } from "@carlnotes/contracts/mcpViews"
 import {
-	type TopicPostCard,
 	toTopicPostDiscussionAudioPath,
 	toTopicPostDiscussionPodcastEpisode,
-} from "@carlnotes/contracts/topicPosts"
+} from "@carlnotes/contracts/topicPostDiscussions"
+import type { TopicPostCard } from "@carlnotes/contracts/topicPosts"
 import type { topics } from "@carlnotes/db/schema/topics"
 import { appUrl } from "@carlnotes/server/appUrl"
 import { toPlayToken } from "../podcast/playTokens"

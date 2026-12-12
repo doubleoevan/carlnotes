@@ -6,7 +6,7 @@ import type { TopicPostBodyImageUploadResponse } from "@carlnotes/contracts/topi
 import { type RefObject, useEffect, useRef, useState } from "react"
 import type { NoteEditorCommands, NoteSelection } from "../lib/noteFormats"
 import { type BodyImageSize, toBodyImageSrcPath, toWidthLimitedSize } from "../lib/topicPostBodyHtml"
-import { toTopicPostBodyImageRejectionText } from "../lib/topicPosts"
+import { toTopicPostBodyImageRejectionText } from "../lib/topicPostWriteFailures"
 
 // a picked or pasted image by the local uri each platform reads it from, and its type
 export type PickedBodyImage = { uri: string; type: string }

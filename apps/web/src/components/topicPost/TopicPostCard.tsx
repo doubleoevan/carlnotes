@@ -5,7 +5,6 @@ import {
 	type TopicPostCardElements,
 	type TopicPostCardProps,
 } from "@carlnotes/core/components/TopicPostCard"
-import { TOPIC_POST_LABELS } from "@carlnotes/core/lib/topicPosts"
 import { AnchorLink } from "@/components/common/AnchorLink"
 import { CARD_ELEMENTS } from "@/components/common/cardElements"
 import { UserProfileLink } from "@/components/common/UserProfileLink"
@@ -33,9 +32,7 @@ export const TOPIC_POST_CARD_ELEMENTS: TopicPostCardElements = {
 		</div>
 	),
 	Info: (props) => <TopicPostInfo {...props} isInline />,
-	Byline: ({ author }) => (
-		<UserProfileLink user={author} label={TOPIC_POST_LABELS.writtenBy} className="relative text-xs" />
-	),
+	Byline: ({ author, label }) => <UserProfileLink user={author} label={label} className="relative text-xs" />,
 	Details: ({ children }) => <p className="text-muted-foreground text-xs">{children}</p>,
 	DraftMark: ({ children }) => <Badge variant="secondary">{children}</Badge>,
 }

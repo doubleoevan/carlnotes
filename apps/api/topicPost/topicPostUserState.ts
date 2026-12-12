@@ -7,7 +7,8 @@ import { loadReactionSummaries } from "../social/reactionRows"
 import type { SocialReader } from "../social/socialRows"
 import { loadUserBlocksBetween } from "../userBlocks"
 import { loadTopicPostHtmlWithoutReportedImages, toTopicPostHtmlForReader } from "./topicPostBodyImages"
-import { isTopicPostImageReported, type TopicPostRow, toTopicPostTarget } from "./topicPosts"
+import { toTopicPostTarget } from "./topicPostCards"
+import { isTopicPostImageReported, type TopicPostRow } from "./topicPosts"
 
 // the user, the post's row, and the visitors' copy of its page
 type LoadTopicPostUserStateOptions = { userId: string; topicPostRow: TopicPostRow; topicPost: TopicPostResponse }

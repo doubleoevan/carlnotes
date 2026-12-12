@@ -17,6 +17,7 @@ import * as monitoring from "@carlnotes/server/monitoring"
 import * as podcastEpisodeAudio from "../podcast/podcastEpisodeAudio"
 import * as temporalClient from "../temporalClient"
 import * as topicMemoryPrompt from "../topicMemoryPrompt"
+import * as linkTopicPostArticleText from "./linkTopicPostArticleText"
 import { recordTopicPostDiscussionAudio } from "./topicPostDiscussionAudio"
 import * as discussionScript from "./topicPostDiscussionScript"
 import {
@@ -33,7 +34,7 @@ afterEach(() => {
 	mock.restore()
 })
 
-// a recording row joined to its published post and its author's name, in the script read's column order
+// a recording row joined to its published written Topic Post and its author's name, in the script read's column order
 const DISCUSSION_ROW = [
 	"member-2",
 	"recording",
@@ -43,6 +44,8 @@ const DISCUSSION_ROW = [
 	false,
 	"Light Roasts",
 	"<p>Start light.</p>",
+	"written",
+	null,
 	new Date(),
 	"Rude-Name",
 ]
@@ -102,6 +105,37 @@ test("a flagged Comment is left out, a flagged author is not named, and the scri
 	const updateQuery = sentQueries.find((sentQuery) => sentQuery.text.startsWith('update "topic_post_discussions"'))
 	expect(JSON.stringify(updateQuery?.values)).toContain("Start light, she says.")
 	expect(JSON.stringify(sentQueries)).not.toContain("the pancake part")
+})
+
+test("a link Topic Post's discussion reads its article's text up to the prompt's limit, from its page or else its link preview", async () => {
+	const { writeSpy } = stubScriptWrite()
+	spyOn(sharedComments, "loadTopicPostSharedCommentTexts").mockResolvedValue([])
+	spyOn(moderation, "classifyUserText").mockResolvedValue(toClassification(false))
+	const linkDiscussionRow = DISCUSSION_ROW.with(8, "link").with(9, "https://example.com/essay")
+	stubConnectionPool(({ text }) => (text.startsWith("select") ? [linkDiscussionRow] : []))
+
+	// the article's text is read up to the prompt's limit
+	const articleTextSpy = spyOn(linkTopicPostArticleText, "loadLinkTopicPostArticleText").mockResolvedValue({
+		kind: "page",
+		text: "Flat burrs cut evenly.",
+	})
+	await writeTopicPostDiscussionScript("discussion-1")
+	expect(articleTextSpy).toHaveBeenCalledWith({ linkUrl: "https://example.com/essay", maxChars: 16_000 })
+	expect(writeSpy.mock.calls[0]?.[0]).toMatchObject({
+		linkPage: { linkUrl: "https://example.com/essay", pageText: "Flat burrs cut evenly." },
+	})
+
+	// an unread page reads its link preview's title and description in place of the page
+	articleTextSpy.mockResolvedValue({ kind: "linkPreview", text: "An essay\n\nOn burrs." })
+	await writeTopicPostDiscussionScript("discussion-1")
+	expect(writeSpy.mock.calls[1]?.[0]).toMatchObject({ linkPage: { pageText: "An essay\n\nOn burrs." } })
+
+	// a written Topic Post reads no article
+	articleTextSpy.mockClear()
+	stubConnectionPool(({ text }) => (text.startsWith("select") ? [DISCUSSION_ROW] : []))
+	await writeTopicPostDiscussionScript("discussion-1")
+	expect(articleTextSpy).not.toHaveBeenCalled()
+	expect(writeSpy.mock.calls[2]?.[0]).toMatchObject({ linkPage: undefined })
 })
 
 test("a public post embeds its own text and sends relevant topic memories to the discussion writer", async () => {

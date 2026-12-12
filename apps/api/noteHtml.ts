@@ -1,13 +1,14 @@
 // the body sanitizers: a note's keeps the editor's own tag set and nothing else, and a Topic Post's adds its own body
 // images, a code block's language, and a block's alignment. each runs on every save before the write
 
+import { isStoredCodeBlockLanguage } from "@carlnotes/contracts/codeBlockLanguages"
 import {
 	fromTopicPostBodyImagePath,
 	isTopicPostAlign,
 	TOPIC_POST_BODY_IMAGE_ALT_MAX_CHARS,
 	TOPIC_POST_BODY_IMAGE_MAX_SIDE,
 } from "@carlnotes/contracts/topicPostBodyImages"
-import { isStoredCodeBlockLanguage, MAX_TOPIC_POST_HTML_DEPTH } from "@carlnotes/contracts/topicPosts"
+import { MAX_TOPIC_POST_HTML_DEPTH } from "@carlnotes/contracts/topicPosts"
 import { appUrl } from "@carlnotes/server/appUrl"
 import sanitizeHtml from "sanitize-html"
 
@@ -115,6 +116,14 @@ export function sanitizeTopicPostHtml(
 		// an img the transform emptied names no image of this post, so it goes whole
 		exclusiveFilter: (frame) => frame.tag === "img" && !frame.attribs.src,
 	})
+}
+
+/**
+ * Returns a link Topic Post's note cleaned to its paragraphs and their text. Every other tag is dropped and an image
+ * goes whole.
+ */
+export function sanitizeTopicPostNoteHtml(html: string): string {
+	return toSanitizedBody(html, { allowedTags: ["p"], allowedAttributes: {} })
 }
 
 // the sanitizer's pass, with a NUL dropped first and an empty document as an empty string

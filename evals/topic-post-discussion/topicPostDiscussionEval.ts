@@ -13,6 +13,12 @@ import {
 	CONVERSATION_RUBRIC,
 	FAITHFUL_RUBRIC,
 	GRADER_MODEL,
+	LINK_FAITHFUL_RUBRIC,
+	LINK_MATERIAL_LABEL,
+	LINK_OUTPUT_SHAPE_RUBRIC,
+	LINK_READ_ALOUD_RUBRIC,
+	LINK_RETELLING_RUBRIC,
+	LINK_SITE_RUBRIC,
 	MATERIAL_LABEL,
 	OUTPUT_SHAPE_RUBRIC,
 	toKeyFactsRubric,
@@ -37,20 +43,34 @@ await runEval({
 	toCaseLine: (output) => output.split("\n").slice(0, 2).join(" / "),
 })
 
-// one promptfoo test for a case. its variables, the rubrics every script gets, and the case's own rubric
+// one promptfoo test for a case. its variables, the rubrics every script of its kind gets, and the case's own rubric
 function toTestCase({ description, rubric, keyFacts, ...variables }: TopicPostDiscussionCase): TestCase {
+	const keyFactsRubric = { metric: "covers the key facts", rubric: toKeyFactsRubric(keyFacts) }
+	const conversationRubric = { metric: "reads as two hosts talking", rubric: CONVERSATION_RUBRIC }
+	const caseRubrics = rubric ? [{ metric: description, rubric }] : []
+
+	// a link case is also graded on reading the article aloud, retelling it, and naming its site
+	const kindRubrics = variables.linkPage
+		? [
+				keyFactsRubric,
+				{ metric: "states only what the article and the Comments say", rubric: LINK_FAITHFUL_RUBRIC },
+				conversationRubric,
+				{ metric: "never reads the article aloud", rubric: LINK_READ_ALOUD_RUBRIC },
+				{ metric: "never retells the whole article", rubric: LINK_RETELLING_RUBRIC },
+				{ metric: "names the article's site", rubric: LINK_SITE_RUBRIC },
+			]
+		: [
+				keyFactsRubric,
+				{ metric: "states only what the post and the Comments say", rubric: FAITHFUL_RUBRIC },
+				conversationRubric,
+			]
 	return {
 		description,
 		vars: variables,
 		assert: toRubricAssertions({
-			outputShapeRubric: OUTPUT_SHAPE_RUBRIC,
-			caseRubrics: [
-				{ metric: "covers the post's key facts", rubric: toKeyFactsRubric(keyFacts) },
-				{ metric: "states only what the post and the Comments say", rubric: FAITHFUL_RUBRIC },
-				{ metric: "reads as two hosts talking", rubric: CONVERSATION_RUBRIC },
-				...(rubric ? [{ metric: description, rubric }] : []),
-			],
-			materialLabel: MATERIAL_LABEL,
+			outputShapeRubric: variables.linkPage ? LINK_OUTPUT_SHAPE_RUBRIC : OUTPUT_SHAPE_RUBRIC,
+			caseRubrics: [...kindRubrics, ...caseRubrics],
+			materialLabel: variables.linkPage ? LINK_MATERIAL_LABEL : MATERIAL_LABEL,
 			material: variables,
 		}),
 	}

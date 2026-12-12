@@ -109,6 +109,38 @@ export async function toTopicImageOriginal(
 	return { ...original, largeOriginalJpegBytes: largeJpeg.jpegBytes }
 }
 
+/**
+ * Returns the original a shared article's image makes: the whole image at the format's size, centered over a blurred
+ * and dimmed copy of itself that fills the rest of the 3:2 frame, every piece of metadata stripped, as a jpeg.
+ */
+export async function toContainedTopicImageOriginal(imageBytes: Uint8Array): Promise<TopicImageOriginal> {
+	// the image upright, once for the backdrop that covers the frame and once whole inside it
+	const { width, height } = TOPIC_IMAGE_FORMAT
+	const uprightImage = sharp(imageBytes, { limitInputPixels: MAX_IMAGE_INPUT_PIXELS }).rotate()
+	const [backdropBytes, wholeImageBytes] = await Promise.all([
+		uprightImage.clone().resize(width, height, { fit: "cover" }).blur(30).modulate({ brightness: 0.7 }).toBuffer(),
+		uprightImage.clone().resize(width, height, { fit: "inside" }).toBuffer(),
+	])
+
+	// the whole image centered over its backdrop
+	const { data, info } = await sharp(backdropBytes)
+		.composite([{ input: wholeImageBytes, gravity: "centre" }])
+		.jpeg({ quality: ORIGINAL_JPEG_QUALITY, mozjpeg: true })
+		.toBuffer({ resolveWithObject: true })
+	return { jpegBytes: new Uint8Array(data), width: info.width, height: info.height }
+}
+
+/**
+ * Returns an image's upright width in pixels, or null for bytes that do not decode as an image.
+ */
+export async function toImageWidth(imageBytes: Uint8Array): Promise<number | null> {
+	try {
+		return toUprightImageSize(await sharp(imageBytes).metadata()).width
+	} catch {
+		return null
+	}
+}
+
 // an image's center at a pixel size as a jpeg with no metadata. sharp's cover fit crops the center to the ratio and
 // resizes in one pass
 async function toCoverJpeg(
@@ -139,6 +171,8 @@ export async function toTopicImageFiles(
 			if (onlyFiles && !onlyFiles.has(fileName)) {
 				continue
 			}
+
+			// resize and encode the file
 			const { width, height } = pixels[size]
 			const bytes = await sharp(originalJpeg)
 				.resize(width * density, height * density, { fit: "cover" })

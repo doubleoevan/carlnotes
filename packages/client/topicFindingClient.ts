@@ -1,4 +1,4 @@
-import { type ChatLinkPreview, topicFindingLinkPreviewResponse } from "@carlnotes/contracts/chat"
+import { type ChatLinkPreview, linkPreviewResponse } from "@carlnotes/contracts/chat"
 import { findingRatingNoteResponse } from "@carlnotes/contracts/payloads"
 import { apiClient, readApiResponse } from "./apiClient"
 import { showFailedWrite } from "./clientWrite"
@@ -30,7 +30,7 @@ export async function fetchTopicFindingLinkPreview(findingId: string): Promise<C
 	if (!response.ok) {
 		return null
 	}
-	const { linkPreview } = await readApiResponse(topicFindingLinkPreviewResponse, response)
+	const { linkPreview } = await readApiResponse(linkPreviewResponse, response)
 	return linkPreview
 }
 

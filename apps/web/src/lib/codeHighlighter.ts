@@ -1,7 +1,7 @@
 // the code highlighter a chat reply's code blocks are colored with: highlight.js in the languages a Topic Post's code
 // block offers, loaded with the first code block to color, and each run's highlight.js classes, which the reply's code
 // block colors read
-import { type CodeBlockLanguage, toCodeBlockLanguage } from "@carlnotes/contracts/topicPosts"
+import { type CodeBlockLanguage, toCodeBlockLanguage } from "@carlnotes/contracts/codeBlockLanguages"
 
 // a code block's lines of runs, each colored run with its highlight.js classes in place of the renderer's own
 type CodeBlockHighlight = { tokens: { content: string; htmlAttrs?: Record<string, string> }[][] }

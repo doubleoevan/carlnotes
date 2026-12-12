@@ -25,7 +25,7 @@ import { zValidator } from "@hono/zod-validator"
 import { type Context, Hono } from "hono"
 import { isAllowed } from "../authorization"
 import { MULTIPART_ENVELOPE_BYTES, toBodyLimit, uploadSignedOutRejection } from "../bodyLimit"
-import { type AppEnv, currentUser, toAnalyticsProperties } from "../currentUser"
+import { type AppEnv, currentUser } from "../currentUser"
 import { toObjectionableContentResponse, toStrictImageModeration } from "../moderation"
 import { toolCallerRateLimiter, topicPostBodyImageRateLimiter } from "../rateLimit"
 import { toTermsOutdatedResponse } from "../termsAcceptance"
@@ -51,6 +51,7 @@ import {
 	loadTopicPostRow,
 	type TopicPostBodyImageAccessRow,
 	type TopicPostRow,
+	toTopicPostEventProperties,
 } from "./topicPosts"
 
 // the path of a body image upload, after the /api base, with a body limit of its own
@@ -313,7 +314,7 @@ export const topicPostImagesRoute = new Hono<AppEnv>()
 			}
 
 			// the file, checked by its size, its type, and the image moderation
-			const { topicPost, topic } = editor.topicPostRow
+			const { topicPost } = editor.topicPostRow
 			const uploadedImage = await readUploadedImageOriginal(context, {
 				subjectKind: "topic post image",
 				subjectId: topicPost.id,
@@ -335,12 +336,11 @@ export const topicPostImagesRoute = new Hono<AppEnv>()
 			})
 
 			// the upload's event by its ids, and the urls that replace the current ones at once
-			trackEvent("social_topic_post_image_upload", editor.userId, {
-				...toAnalyticsProperties(context),
-				objectId: topicPostId,
-				topicId: topic.id,
-				isOwner: topic.ownerId === editor.userId,
-			})
+			trackEvent(
+				"social_topic_post_image_upload",
+				editor.userId,
+				toTopicPostEventProperties(context, editor.userId, editor.topicPostRow),
+			)
 			const image = toTopicPostImageUrls(topicPostId, hash)
 			return context.json(toImageUploadResponse({ image }, uploadedImageOutcome === "unchecked"))
 		},

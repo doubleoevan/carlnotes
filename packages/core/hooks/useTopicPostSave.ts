@@ -1,5 +1,5 @@
-// a Topic Post's save: its title and body go out together once typing stops, one save at a time, at the version the
-// last save returned. a newer version is saved over once
+// a Topic Post's save: its title, body, and link go out together once typing stops, one save at a time, at the
+// version the last save returned. a newer version is saved over once
 import { saveTopicPost } from "@carlnotes/client/topicPostClient"
 import type { TopicPostResponse, TopicPostWriteFailure } from "@carlnotes/contracts/topicPosts"
 import { focusManager } from "@tanstack/react-query"
@@ -19,22 +19,27 @@ export function toTopicPostSaveDebounceMs(topicPost: Pick<TopicPostResponse, "pu
 	return topicPost.publishedAt ? TOPIC_POST_PUBLISHED_SAVE_DEBOUNCE_MS : TOPIC_POST_DRAFT_SAVE_DEBOUNCE_MS
 }
 
-// a Topic Post's title and body as its editor holds them
-type TopicPostDraft = { title: string; html: string }
+// a Topic Post's title, body, and link as its editor holds them. a written Topic Post has no link
+type TopicPostDraft = { title: string; html: string; linkUrl: string | null }
 
-// the post the editor opened on, and what a failed save reports
+// the Topic Post the editor opened on, and what a failed save reports with the link that save sent
 type UseTopicPostSaveOptions = {
-	topicPost: Pick<TopicPostResponse, "id" | "title" | "html" | "version" | "publishedAt">
-	onSaveError: (topicPostWriteFailure: TopicPostWriteFailure) => void
+	topicPost: Pick<TopicPostResponse, "id" | "title" | "html" | "version" | "publishedAt" | "linkUrl">
+	onSaveError: (topicPostWriteFailure: TopicPostWriteFailure, failedLinkUrl: string | null) => void
 	// the save request. a test and a story pass a fake
 	saveTopicPostDraft?: typeof saveTopicPost
 }
 
-// where the post stands, its title, and the calls that feed the save
+// where the Topic Post stands, its title, the link the server holds, whether a save was kept since the editor opened,
+// and the calls that feed the save
 type TopicPostSave = {
 	status: NoteSaveStatus
 	title: string
+	savedLinkUrl: string | null
+	hasSaved: boolean
 	setTitle: (title: string) => void
+	// take a new link, or none, with the body that goes with it, and save them once typing stops
+	setLink: (link: { linkUrl: string | null; html: string }) => void
 	// take the editor's latest body, and save it once typing stops
 	scheduleHtml: (html: string) => void
 	// take the editor's own rendering of the stored body as the saved one
@@ -44,7 +49,7 @@ type TopicPostSave = {
 }
 
 /**
- * Saves a Topic Post's title and body as its author edits them, and sends a waiting save at once as the editor
+ * Saves a Topic Post's title, body, and link as its author edits them, and sends a waiting save at once as the editor
  * unmounts or the app leaves the foreground.
  */
 export function useTopicPostSave({
@@ -52,17 +57,23 @@ export function useTopicPostSave({
 	onSaveError,
 	saveTopicPostDraft = saveTopicPost,
 }: UseTopicPostSaveOptions): TopicPostSave {
-	// what the editor shows: the title and where the post stands
+	// what the editor shows: the title, where the Topic Post stands, and the link the server holds
+	const initialTopicPostDraft = { title: topicPost.title, html: topicPost.html, linkUrl: topicPost.linkUrl ?? null }
 	const [title, setTitleState] = useState(topicPost.title)
 	const [status, setStatus] = useState<NoteSaveStatus>("saved")
+	const [savedLinkUrl, setSavedLinkUrl] = useState(initialTopicPostDraft.linkUrl)
+	const [hasSaved, setHasSaved] = useState(false)
 
-	// the latest draft, the draft the server holds with its version, the save on its way, and the waiting timer
-	const topicPostDraftRef = useRef<TopicPostDraft>({ title: topicPost.title, html: topicPost.html })
-	const savedTopicPostDraftRef = useRef<{ title: string | null; html: string | null; version: number }>({
-		title: topicPost.title,
-		html: topicPost.html,
-		version: topicPost.version,
-	})
+	// the latest draft, and the draft the server holds with its version
+	const topicPostDraftRef = useRef<TopicPostDraft>(initialTopicPostDraft)
+	const savedTopicPostDraftRef = useRef<{
+		title: string | null
+		html: string | null
+		linkUrl: string | null
+		version: number
+	}>({ ...initialTopicPostDraft, version: topicPost.version })
+
+	// the save on its way, the waiting timer, and what a failed save reports
 	const sendingRef = useRef<Promise<boolean> | null>(null)
 	const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 	const handleSaveError = useStableCallback(onSaveError)
@@ -71,7 +82,8 @@ export function useTopicPostSave({
 	function isTopicPostDraftSaved(): boolean {
 		return (
 			topicPostDraftRef.current.title === savedTopicPostDraftRef.current.title &&
-			topicPostDraftRef.current.html === savedTopicPostDraftRef.current.html
+			topicPostDraftRef.current.html === savedTopicPostDraftRef.current.html &&
+			topicPostDraftRef.current.linkUrl === savedTopicPostDraftRef.current.linkUrl
 		)
 	}
 
@@ -83,18 +95,22 @@ export function useTopicPostSave({
 		}
 	}
 
-	// send one draft at the stored version, and keep what the server returns. a newer version, from the author's other
-	// tab or device or an admin's removal of an image, is saved over once, and the server keeps a removed image out
+	// send one draft at the stored version, with the kind its link makes it, and keep what the server returns. a newer
+	// version, from the author's other tab or device or an admin's removal of an image, is saved over once, and the
+	// server keeps a removed image out
 	async function sendTopicPostDraft(topicPostDraft: TopicPostDraft, isRetry = false): Promise<boolean> {
 		setStatus("saving")
 		const topicPostSaveResult = await saveTopicPostDraft(topicPost.id, {
 			...topicPostDraft,
+			kind: topicPostDraft.linkUrl ? "link" : "written",
 			version: savedTopicPostDraftRef.current.version,
 		})
 
-		// a kept save moves the stored draft and its version
+		// a kept save moves the stored draft, its version, and the link the server holds
 		if (topicPostSaveResult.status === "saved") {
 			savedTopicPostDraftRef.current = { ...topicPostDraft, version: topicPostSaveResult.version }
+			setSavedLinkUrl(topicPostDraft.linkUrl)
+			setHasSaved(true)
 			setStatus(isTopicPostDraftSaved() ? "saved" : "saving")
 			return true
 		}
@@ -102,13 +118,13 @@ export function useTopicPostSave({
 		// a newer version is saved over at that version. its text is unknown, so no draft counts as saved until a save
 		// is kept
 		if (topicPostSaveResult.status === "conflict" && topicPostSaveResult.version !== null && !isRetry) {
-			savedTopicPostDraftRef.current = { title: null, html: null, version: topicPostSaveResult.version }
+			savedTopicPostDraftRef.current = { title: null, html: null, linkUrl: null, version: topicPostSaveResult.version }
 			return sendTopicPostDraft(topicPostDraft, true)
 		}
 
-		// any other failure is reported
+		// any other failure is reported with the link it sent
 		setStatus("unsaved")
-		handleSaveError(topicPostSaveResult)
+		handleSaveError(topicPostSaveResult, topicPostDraft.linkUrl)
 		return false
 	}
 
@@ -165,10 +181,13 @@ export function useTopicPostSave({
 	return {
 		status,
 		title,
+		savedLinkUrl,
+		hasSaved,
 		setTitle: (nextTitle) => {
 			setTitleState(nextTitle)
 			scheduleSave({ ...topicPostDraftRef.current, title: nextTitle })
 		},
+		setLink: ({ linkUrl, html }) => scheduleSave({ ...topicPostDraftRef.current, linkUrl, html }),
 		scheduleHtml: (html) => scheduleSave({ ...topicPostDraftRef.current, html }),
 		setSavedHtml: (html) => {
 			// the editor's own rendering of the stored body is no edit

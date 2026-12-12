@@ -5,8 +5,9 @@ import { toTopicPostWithUserState } from "@carlnotes/core/lib/pageUserStates"
 import { notFound, redirect } from "@tanstack/react-router"
 import { loadPageReadOnServer } from "@/lib/loadOnServer"
 
-// the data that a Topic Post route loads: the page head, and the post if a visitor may read it
-export type TopicPostRouteData = { head: PageHead | undefined; topicPost: TopicPostResponse | null }
+// the data that a Topic Post route loads: the page head, and the Topic Post if a visitor may read it. null is a Topic
+// Post the server read that the visitor may not read, and undefined is a Topic Post the browser has yet to read
+export type TopicPostRouteData = { head: PageHead | undefined; topicPost: TopicPostResponse | null | undefined }
 
 // the topic's id and slug and the post's id from the url, and the post's slug if the url has one
 type LoadTopicPostRouteOptions = { topicId: string; topicSlug: string; topicPostId: string; postSlug?: string }
@@ -39,6 +40,6 @@ export async function loadTopicPostRoute({
 	}
 	return {
 		head: topicPostHead,
-		topicPost: toTopicPostWithUserState(topicPostPageRead),
+		topicPost: topicPostPageRead === undefined ? undefined : toTopicPostWithUserState(topicPostPageRead),
 	}
 }

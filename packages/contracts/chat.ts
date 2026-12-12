@@ -25,7 +25,7 @@ const chatMessageAttachment = z.object({
 export type ChatMessageAttachment = z.infer<typeof chatMessageAttachment>
 
 // the link preview card a link in a chat message renders as, below the chat message's own text
-const chatLinkPreview = z.object({
+export const chatLinkPreview = z.object({
 	url: z.string(),
 	title: z.string().nullable(),
 	description: z.string().nullable(),
@@ -38,8 +38,15 @@ const chatLinkPreview = z.object({
 
 export type ChatLinkPreview = z.infer<typeof chatLinkPreview>
 
-// a finding's link preview card, or null for a link with none
-export const topicFindingLinkPreviewResponse = z.object({ linkPreview: chatLinkPreview.nullable() })
+/**
+ * Returns the card a link whose preview could not be fetched shows: its url alone.
+ */
+export function toUrlOnlyLinkPreview(url: string): ChatLinkPreview {
+	return { url, title: null, description: null, imagePath: null, faviconPath: null, youtubeVideoId: null }
+}
+
+// a Topic Finding's or a link Topic Post's link preview card, or null for a link with none
+export const linkPreviewResponse = z.object({ linkPreview: chatLinkPreview.nullable() })
 
 // a chat message in a team topic's chat room, decrypted for the member viewing it
 export const chatRoomMessage = z.object({

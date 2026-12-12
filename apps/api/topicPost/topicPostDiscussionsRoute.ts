@@ -1,28 +1,29 @@
 // the Topic Post Discussion routes: the audio, for whoever may open the post's topic, by a session or by an MCP
-// view's play token, and an editor's regenerate with an optional note for the hosts
+// view's play token, and an editor's Record or regenerate with an optional note for the hosts
 
 import {
 	TOPIC_POST_DISCUSSION_HINT_MAX_CHARS,
 	topicPostDiscussionRegeneratePayload,
-} from "@carlnotes/contracts/topicPosts"
+} from "@carlnotes/contracts/topicPostDiscussions"
 import { isUniqueViolation } from "@carlnotes/db"
 import { loadDiscussionRegenerationQuota } from "@carlnotes/db/quotas"
 import {
 	type StartTopicPostDiscussionOptions,
 	startTopicPostDiscussion,
+	startTopicPostPublishDiscussion,
 } from "@carlnotes/pipeline/topicPosts/topicPostDiscussions"
 import { trackEvent } from "@carlnotes/server/analytics"
 import { zValidator } from "@hono/zod-validator"
 import { Hono } from "hono"
 import { isAllowed } from "../authorization"
-import { type AppEnv, currentUser, toAnalyticsProperties } from "../currentUser"
+import { type AppEnv, currentUser } from "../currentUser"
 import { toObjectionableCategory, toObjectionableContentResponse } from "../moderation"
 import { readPlayToken } from "../podcast/playTokens"
 import { toPodcastEpisodeAudioResponse } from "../podcast/podcastEpisodeFiles"
 import { toolCallerRateLimiter } from "../rateLimit"
 import { toTermsOutdatedResponse } from "../termsAcceptance"
 import { loadTopicPostDiscussion, loadTopicPostDiscussionAudioRow } from "./topicPostDiscussions"
-import { canReadTopicPost, loadTopicPostRow } from "./topicPosts"
+import { canReadTopicPost, loadTopicPostRow, toTopicPostEventProperties } from "./topicPosts"
 
 // what a regenerate reads while the post has a recording under way
 const ALREADY_RECORDING_TEXT = "Carl and Vienna are already recording this one."
@@ -84,6 +85,13 @@ export const topicPostDiscussionsRoute = new Hono<AppEnv>()
 			if (discussion?.isRecording) {
 				return context.json({ error: ALREADY_RECORDING_TEXT }, 409)
 			}
+
+			// a Topic Post that was never recorded starts its first recording now, as its publish would, outside the month's
+			// count. a Topic Post with any discussion row goes on to a regenerate
+			const firstTopicPostDiscussionId = discussion ? null : await startTopicPostPublishDiscussion(topicPost.id)
+			if (firstTopicPostDiscussionId) {
+				return context.json({ discussionId: firstTopicPostDiscussionId }, 202)
+			}
 			if (discussionRegenerationQuota.remaining <= 0) {
 				return context.json({ error: "This month's regenerations are used." }, 429)
 			}
@@ -109,12 +117,11 @@ export const topicPostDiscussionsRoute = new Hono<AppEnv>()
 			}
 
 			// the regenerate's event by its ids, with no note
-			trackEvent("social_topic_post_discussion_regenerate", userId, {
-				...toAnalyticsProperties(context),
-				objectId: topicPost.id,
-				topicId: topic.id,
-				isOwner: topic.ownerId === userId,
-			})
+			trackEvent(
+				"social_topic_post_discussion_regenerate",
+				userId,
+				toTopicPostEventProperties(context, userId, { topicPost, topic }),
+			)
 			return context.json({ discussionId }, 202)
 		},
 	)

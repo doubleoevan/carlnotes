@@ -1,6 +1,6 @@
 // the note sanitizer keeps every tag the editor writes and drops everything else
 import { expect, test } from "bun:test"
-import { sanitizeNoteHtml, sanitizeTopicPostHtml } from "./noteHtml"
+import { sanitizeNoteHtml, sanitizeTopicPostHtml, sanitizeTopicPostNoteHtml } from "./noteHtml"
 
 // the editor's own output, every construct the toolbar offers plus an empty line
 const EDITOR_HTML =
@@ -178,4 +178,17 @@ test("a Tasting Note keeps no img and no code block language", () => {
 	expect(sanitizeNoteHtml(`<p>${KEPT_IMAGE_HTML}</p><codeblock data-language="typescript"><p>x</p></codeblock>`)).toBe(
 		"<p></p><codeblock><p>x</p></codeblock>",
 	)
+})
+
+test("a link Topic Post's note keeps its paragraphs and their text and drops every other mark", () => {
+	// a bold mark, a link, a heading, a list, and a code block each keep their text alone
+	expect(sanitizeTopicPostNoteHtml('<p>Plain <b>bold</b> <a href="https://a.com">link</a></p>')).toBe(
+		"<p>Plain bold link</p>",
+	)
+	expect(sanitizeTopicPostNoteHtml("<h2>Heading</h2><ul><li>item</li></ul><codeblock><p>code</p></codeblock>")).toBe(
+		"Headingitem<p>code</p>",
+	)
+
+	// an image goes whole
+	expect(sanitizeTopicPostNoteHtml('<p>before <img src="/a.webp" alt="a"> after</p>')).toBe("<p>before  after</p>")
 })

@@ -22,6 +22,7 @@ export function MultiCombobox({
 	emptyLabel,
 	onNewOption,
 	newOptionLabel = "New topic",
+	isLabelHidden = false,
 }: {
 	label: string
 	options: { value: string; label: string }[]
@@ -33,6 +34,8 @@ export function MultiCombobox({
 	emptyLabel: string
 	onNewOption?: () => void
 	newOptionLabel?: string
+	// the label names the picker for a screen reader alone
+	isLabelHidden?: boolean
 }) {
 	// The web popover and native sheet share search, selection and closing behavior.
 
@@ -45,7 +48,7 @@ export function MultiCombobox({
 	})
 	return (
 		<View className="gap-2">
-			<Text className="text-sm font-medium">{label}</Text>
+			{!isLabelHidden && <Text className="text-sm font-medium">{label}</Text>}
 			<Button
 				variant="outline"
 				disabled={isDisabled}

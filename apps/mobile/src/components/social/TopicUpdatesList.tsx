@@ -46,7 +46,7 @@ import { TopicFindingResultRow } from "@/components/search/TopicFindingResultRow
 import { TopicImageLink } from "@/components/topic/TopicImageLink"
 import { TopicNotePopover } from "@/components/topic/TopicNotePopover"
 import { TopicPostInfo } from "@/components/topicPost/TopicPostInfo"
-import { NEWS_HEADING_ROW_CLASS, SKELETON_SHAPE_CLASS } from "@/sectionClasses"
+import { INFO_CARD_CLASS, NEWS_HEADING_ROW_CLASS, SKELETON_SHAPE_CLASS } from "@/sectionClasses"
 import { toTypeRoleStyle } from "@/typeRoleStyles"
 import { captureVisitEvent } from "@/visitAnalytics"
 
@@ -72,9 +72,7 @@ export const TOPIC_UPDATES_SKELETON_ELEMENTS: TopicUpdatesSkeletonElements = {
 }
 
 export const TOPIC_UPDATES_LIST_ELEMENTS: TopicUpdatesListElements = {
-	Card: ({ children }) => (
-		<View className="self-stretch rounded-lg border border-separator bg-card p-5 shadow-raised">{children}</View>
-	),
+	Card: ({ children }) => <View className={cn(INFO_CARD_CLASS, "self-stretch")}>{children}</View>,
 	RecentUpdatesVideoDialog: TopicVideoDialog,
 	playButton: {
 		...PODCAST_EPISODE_PLAY_BUTTON_ELEMENTS,

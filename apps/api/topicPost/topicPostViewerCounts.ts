@@ -1,4 +1,5 @@
-// counting the viewers of a Topic Post's page, and reading its count for the page
+// counting the viewers of a Topic Post's page and the Link Clicks of a link Topic Post, and reading its viewers for
+// the page
 import type { ViewerCounts } from "@carlnotes/contracts/viewerCounts"
 import { addDailyView } from "@carlnotes/db/dailyCountBuffer"
 import { addViewer } from "@carlnotes/db/viewerCounts"
@@ -23,6 +24,25 @@ export async function countTopicPostView(requestSender: RequestSender, topicPost
 			addViewer({ kind: "topicPost", id: topicPostId }, element),
 			addDailyView({ itemKind: "topicPost", itemId: topicPostId, element, place: requestSender.place }),
 		])
+	}
+}
+
+/**
+ * Counts an open of a published link Topic Post's article, if the sender may read the Topic Post. A written Topic Post,
+ * a draft, a crawler, a visitor with no address, and a Redis failure all count nothing.
+ */
+export async function countTopicPostLinkClick(requestSender: RequestSender, topicPostId: string): Promise<void> {
+	const element = toCountedElement(requestSender)
+	if (!element) {
+		return
+	}
+
+	// count only an open of a published link Topic Post the sender may read
+	const topicPostAccessRow = await loadTopicPostAccessRow(topicPostId)
+	const isPublishedLinkTopicPost =
+		topicPostAccessRow?.topicPost.kind === "link" && topicPostAccessRow.topicPost.publishedAt !== null
+	if (isPublishedLinkTopicPost && (await canReadTopicPost(requestSender.userId, topicPostAccessRow))) {
+		await addViewer({ kind: "topicPostLinkClick", id: topicPostId }, element)
 	}
 }
 

@@ -6,10 +6,10 @@ import { type DbHandle, db } from "@carlnotes/db"
 import { chatAttachments } from "@carlnotes/db/schema/chat"
 import { attachmentRangeStream, attachmentStream, toStoredObjectKeys } from "@carlnotes/db/store"
 import { generateAttachmentContext, generateImageContext } from "@carlnotes/pipeline/attach"
+import { decryptChatText } from "@carlnotes/server/privateText"
 import { and, eq, inArray } from "drizzle-orm"
 import type { Context } from "hono"
 import { toStoredFileHeaders } from "../topic/attachments"
-import { decryptChatText } from "./encryption"
 import { toVideoRange } from "./videoRange"
 
 /**

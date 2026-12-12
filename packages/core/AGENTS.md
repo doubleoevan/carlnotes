@@ -283,7 +283,9 @@ both apps' scan buttons that reload and the rates for their user.
 `lib/topicSchedule.ts` owns schedule options, daily-slot permission, and allowance copy shared by
 both Topic forms. `lib/pageViews.ts` sends one view per Topic, profile, or team per web tab or native app runtime,
 shared by both apps' Topic, profile, and team screens. `components/ViewerCountLine` reads a profile's or a team's viewer
-count on the counts poll and shows it as Visitors through each app's line and count elements. `lib/cardSections.ts`
+count on the counts poll and shows it as Visitors through each app's line and count elements.
+Its `extraCount` follows the Visitors: a link Topic Post's Link clicks, for its author alone, from
+`toTopicPostLinkClickExtraCount`. `lib/cardSections.ts`
 names the card and the key of a Topic, Podcast Episode, film, or Topic Post card section, the three Featured titles a
 profile and a team share, and a team page's four card sections, Featured Films right before Featured Podcasts, and
 `components/CardsSection` renders one section of cards, paged or whole, through each app's section, grid, and page
@@ -408,7 +410,8 @@ column. The film section reserves a row of film cards.
 page in both apps.
 
 `components/PageSkeleton` owns the Profile, Teams, Activity, Account, Team, and Topic Post loading layouts, including
-shared identity, table, and budget placeholders. Browser and native adapters supply the elements each loaded page is
+shared identity, table, and budget placeholders. The Topic Post's layout is `components/TopicPostSkeleton`, which
+`PageSkeleton` renders for its `topicPost` kind. Browser and native adapters supply the elements each loaded page is
 laid out in: the button row, a section with a placeholder title and count, the card, the news card, a row of cards,
 and a header's image and title. A Topic Post's loading state takes the page's own `Header`, `BylineRow`, and
 discussion card elements, and the Account's says whether its budget lists monthly budget cutoffs. A Team's holds one
@@ -661,42 +664,61 @@ sections leave a profile's titles and order. It reads the profile's and the team
 `components/ProfileSections` and `components/TeamSections`, which both apps render.
 `lib/podcastEpisodeHomeOrder` decides who sees the podcast episode page's Featured podcasts and Featured films.
 
-Topic Posts: `components/TopicPostCard`, `TopicPostInfo`, `TopicPostsSection`, `TopicPostEditor`, and
-`TopicPostPage` are the shared Topic Post components, each over its app's elements. `TopicPostPage` shows the editor
-for a draft and for a published post its author edits, and the post otherwise. `TopicPostInfo`
-is the post's info popup, which follows the Topic's: it takes the post's id and title, reads the post through
-`fetchTopicPost` once it opens, under the mobile screen's `topic-post` cache key, unless its page passes the post, and
-shows the author with the reactions and Share, the post's image, the discussion's play button with the line from
-`toTopicPostDiscussionInfoText`, the Topic, and the summary. A row opens it too, through `isOpen` and `onOpenChange`.
-Its Share element takes the post, and `toTopicPostShare` in `lib/topicPosts` returns the topic and the post that each
-app's `ShareTopic` shares. `toInviteDestination` in `lib/inviteRejections` opens the Topic Post an accepted topic
-invite names.
-`hooks/useRichTextEditor.ts` holds the editor state a note and a Topic Post share: the format state, the selection,
-the link at the caret, and the baseline that tells the editor's first rendering of a stored body from an edit.
-`hooks/useTopicPostSave.ts` saves a post's title and body together once typing stops, one save at a time at the
-version the last save returned, and sends the draft again once at the version a 409 names.
+Topic Posts: `components/TopicPostCard`, `TopicPostInfo`, `TopicPostsSection`, `TopicPostEditor`, and `TopicPostPage`
+are the shared Topic Post components, each over its app's elements. `TopicPostPage` shows the editor for a draft and for
+a published Topic Post its author edits, and the Topic Post otherwise, under `TopicPostActionBar`: the Topic's Join
+Team, Team Up, or Follow at the left, and Draft or Edited beside Publish, or Share, at the right. The page's skeleton
+draws that row in the bar's own `Row` with its `ButtonSkeleton`, then a written Topic Post's or a link Topic Post's
+cards and the Comment thread in each app's own card frames. `stores/openedTopicPostStore.ts` keeps the kind of the Topic
+Post a `TopicPostCard` opened or its page loaded for that skeleton, in an app's storage if the app passes one, and a
+Topic Post never seen loads as written. `stores/createdTopicPostStore.ts` keeps the draft New post created, so its page
+opens the editor without loading it, and `toOpenedTopicPost` in `stores/openedTopicPostStore.ts` turns a page read into
+the Topic Post its page shows: the user state merged into the shared copy in place of that draft, with its kind kept.
+`hooks/useNewTopicPost.ts` is New post on both apps' Topic pages and Topic Posts sections: it creates the draft, keeps
+it, and opens its page through the app's own `openPath`, or shows the failure through the app's `onError`.
+`TopicPostInfo` is the Topic Post's info popup, which follows the Topic's: it takes the Topic Post's id and title, reads
+the Topic Post through `fetchTopicPost` once it opens, under the mobile screen's `topic-post` cache key, unless its page
+passes the Topic Post, and shows the author with the reactions and Share, the Topic Post's image, the discussion's play
+button with the line from `toTopicPostDiscussionInfoText`, the Topic, and the summary. A row opens it too, through
+`isOpen` and `onOpenChange`. Its Share element takes the Topic Post, and `toTopicPostShare` in `lib/topicPosts` returns
+the topic and the Topic Post that each app's `ShareTopic` shares. `toInviteDestination` in `lib/inviteRejections` opens
+the Topic Post an accepted topic invite names. `hooks/useRichTextEditor.ts` holds the editor state a note and a Topic
+Post share: the format state, the selection, the link at the caret, and the baseline that tells the editor's first
+rendering of a stored body from an edit. `hooks/useTopicPostSave.ts` saves a Topic Post's title and body together once
+typing stops, one save at a time at the version the last save returned, and sends the draft again once at the version a
+409 names. `hooks/useTopicPostLink.ts` holds an editor's link: the link field under the title, or in a new draft's share
+card above it, the plain text note a link Topic Post has in place of the rich text body, the saved link's card, and the
+switches between written and link mode. `lib/linkTopicPosts.ts` holds a link Topic Post's article card on its page and
+in its editor, both from `toLinkCardPreview`, which holds no video player, its note's length, and its Link Clicks for
+the Visitors line. `lib/topicPostTakes.ts` holds whether Carl reads, for five minutes after a publish or after the edit
+that changed a published Topic Post's link, the page's reads while he does, 5 seconds, then 10, then 20, and the
+author's take's heading. `TopicPostPage` shows a published Topic Post's author Carl's Take with `noTake` and Regenerate
+if no take came, and its `isTakeReadOnly` leaves Regenerate, the play button, and that card out of an MCP view.
+`lib/topicPostWriteFailures.ts` words a refused write: a link Topic Post's rejection by its code, `unusable-link`,
+`unsafe-page`, or `unchecked-page`, each of which puts back the saved link, the api's own words, such as a spent budget,
+and a rejected body image. `components/LinkPreviewCard` is the link preview card both apps draw: a page's image over its
+host, title, and description, or a YouTube player over them, which a link Topic Post's page shows above its discussion.
 `hooks/useTopicPostBodyImageUpload.ts` uploads the images that a pick or a paste names, one at a time, and inserts each
 by its stored url at the caret where the upload began, or inserts nothing and says why. A closed editor aborts its
-uploads on their way, and each picked or pasted image's blob url is let go once its upload ends. `lib/topicPostBodyHtml.ts`
-puts each image in a paragraph of its own for the readers and the editors, gives a reader's image with no alt text the
-post's title, and returns to an edited body the code block languages and
-image alt texts and places that the phone's editor drops. It also scales each image to a view's width for a view that
-draws an image at its stored size, and puts each image's stored size back before such a view's save. `lib/topicPostAlignment.ts` picks what an alignment button
-sets: a selected image's place, or the alignment of the paragraphs at the caret. `lib/topicPosts.ts` holds
-the Topic Post copy, the word count's label, the post's editable image, and what a report of each body image names, and
-`lib/topicPostStories.ts` the
-fixtures both apps' stories show. `components/ProfileHeader` is the profile page's shared header.
-`components/cardElements` includes the reaction count, which the topic card shows at the right of its tags' row or,
-with no tag, its byline's row, the podcast episode card at the right of its detail line, and the Topic Post card at
-the right of its date row. `TopicImageEditor` edits a third kind of image, a Topic Post's, and a fourth, a film's own
-image (`topicVideo`), in the one layout: its `Image` element takes an `aspectRatio`, 16:9 for a film
-and 3:2 for every other image. `lib/podcastEpisodeEditor` builds the film's editable image from the podcast episode's
-page, and holds the Edit film label, who sees the option on a podcast episode page (`isTopicVideoEditShown`), and
-which podcast episodes a topic page's Edit film and Edit podcast edit (`toTopicPageEditablePodcastEpisodes`).
-`hooks/useEditorPage` reads the page that an editor's dialog needs before it opens: a podcast episode's page for a
-topic page's Edit film and Edit podcast, and a topic's page for a podcast episode page's Edit topic.
-`lib/podcastEpisodeHomeOrder` says who sees the podcast episode page's Home and
-Featured rank options for podcasts and films.
+uploads on their way, and each picked or pasted image's blob url is let go once its upload ends.
+`lib/topicPostBodyHtml.ts` puts each image in a paragraph of its own for the readers and the editors, gives a reader's
+image with no alt text the Topic Post's title, and returns to an edited body the code block languages and image alt
+texts and places that the phone's editor drops. It also scales each image to a view's width for a view that draws an
+image at its stored size, and puts each image's stored size back before such a view's save. `lib/topicPostAlignment.ts`
+picks what an alignment button sets: a selected image's place, or the alignment of the paragraphs at the caret.
+`lib/topicPosts.ts` holds the Topic Post copy, the word count's label, the Topic Post's editable image, and what a
+report of each body image names, and `lib/topicPostStories.ts` the fixtures both apps' stories show.
+`components/ProfileHeader` is the profile page's shared header. `components/cardElements` includes the reaction count,
+which the topic card shows at the right of its tags' row or, with no tag, its byline's row, the podcast episode card at
+the right of its detail line, and the Topic Post card at the right of its date row. `TopicImageEditor` edits a third
+kind of image, a Topic Post's, and a fourth, a film's own image (`topicVideo`), in the one layout: its `Image` element
+takes an `aspectRatio`, 16:9 for a film and 3:2 for every other image. `lib/podcastEpisodeEditor` builds the film's
+editable image from the podcast episode's page, and holds the Edit film label, who sees the option on a podcast episode
+page (`isTopicVideoEditShown`), and which podcast episodes a topic page's Edit film and Edit podcast edit
+(`toTopicPageEditablePodcastEpisodes`). `hooks/useEditorPage` reads the page that an editor's dialog needs before it
+opens: a podcast episode's page for a topic page's Edit film and Edit podcast, and a topic's page for a podcast episode
+page's Edit topic. `lib/podcastEpisodeHomeOrder` says who sees the podcast episode page's Home and Featured rank options
+for podcasts and films.
 
 Topic Post Discussions and the Topic Post chat: `components/TopicPostDiscussionCard` shows a post's discussion on its
 page, with the shared podcast play button, the line from `lib/topicPostDiscussions.ts`, and Regenerate with a note

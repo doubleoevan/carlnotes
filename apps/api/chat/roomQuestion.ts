@@ -5,8 +5,9 @@ import { type DbTransaction, db } from "@carlnotes/db"
 import { chatRoomAttachments, chatRoomMessages, chatRoomSummaries } from "@carlnotes/db/schema/chat"
 import { fetchPromptTemplate } from "@carlnotes/models/prompts/fetch"
 import { writePrompt } from "@carlnotes/models/prompts/write"
+import { decryptChatText } from "@carlnotes/server/privateText"
 import { and, asc, desc, eq, gt, inArray, lt, sql } from "drizzle-orm"
-import { decryptChatText, toDecryptedLengthSql } from "./encryption"
+import { toDecryptedLengthSql } from "./encryption"
 import { toTopicFilter } from "./roomAccess"
 
 // how many chat messages the window includes before the summary takes over
@@ -276,10 +277,14 @@ async function addChatRoomSummary(
 			summaryLines.push(line)
 			summarizedThroughChatMessageId = Math.max(summarizedThroughChatMessageId, row.id)
 			beforeMessageId = row.id
+
+			// stop once the summary reaches SUMMARY_MAX_CHARS
 			if (summaryChars >= SUMMARY_MAX_CHARS) {
 				break
 			}
 		}
+
+		// a short page is the last one
 		if (rows.length < 64) {
 			break
 		}

@@ -5,7 +5,6 @@ import {
 	type TopicPostCardElements,
 	type TopicPostCardProps,
 } from "@carlnotes/core/components/TopicPostCard"
-import { TOPIC_POST_LABELS } from "@carlnotes/core/lib/topicPosts"
 import { View } from "react-native"
 import { CARD_ELEMENTS } from "@/components/common/cardElements"
 import { Badge } from "@/components/primitives/badge"
@@ -27,8 +26,8 @@ const ELEMENTS: TopicPostCardElements = {
 		</View>
 	),
 	Info: TopicPostInfo,
-	Byline: ({ author }) => (
-		<TopicByline topic={{ owner: author, teamLink: null }} label={TOPIC_POST_LABELS.writtenBy} isInset={false} />
+	Byline: ({ author, label }) => (
+		<TopicByline topic={{ owner: author, teamLink: null }} label={label} isInset={false} />
 	),
 	Details: ({ children }) => <Text className="text-xs text-muted-foreground">{children}</Text>,
 	DraftMark: ({ children }) => (

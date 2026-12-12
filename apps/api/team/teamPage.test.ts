@@ -8,8 +8,8 @@ import * as teamPageAccess from "@carlnotes/db/teamPageAccess"
 import * as mentions from "../chat/mentions"
 import * as topicCards from "../home/topicCards"
 import * as topicTableRows from "../topic/topicTableRows"
+import * as topicPostCards from "../topicPost/topicPostCards"
 import type { TopicPostRow } from "../topicPost/topicPosts"
-import * as topicPosts from "../topicPost/topicPosts"
 import { loadTeamPage } from "./teamPage"
 
 // put the connection pool and the spies back after each test
@@ -44,7 +44,7 @@ function stubTeamPage(role: "member" | null, filmRows: unknown[][] = FILM_ROWS, 
 	spyOn(topicCards, "loadPodcastEpisodeCards").mockImplementation(async (podcastEpisodeIds) =>
 		podcastEpisodeIds.map((podcastEpisodeId) => ({ podcastEpisode: { id: podcastEpisodeId } }) as never),
 	)
-	spyOn(topicPosts, "toTopicPostCards").mockImplementation(async (topicPostRows) =>
+	spyOn(topicPostCards, "toTopicPostCards").mockImplementation(async (topicPostRows) =>
 		topicPostRows.map(({ topicPost }) => ({ id: topicPost.id }) as never),
 	)
 
@@ -122,7 +122,7 @@ test("the Topic Posts read takes the topics' published posts, the featured ones 
 	// one read of the topic posts and one of their reactions, in the profile order
 	const topicPostReads = sentQueries.filter(({ text }) => text.includes('from "topic_posts"'))
 	expect(topicPostReads).toHaveLength(1)
-	expect(topicPosts.toTopicPostCards).toHaveBeenCalledTimes(1)
+	expect(topicPostCards.toTopicPostCards).toHaveBeenCalledTimes(1)
 	expect(topicPostReads[0]?.text).toContain('"topic_posts"."published_at" is not null')
 	expect(topicPostReads[0]?.text).toContain('"topic_posts"."topic_id" in ($1, $2)')
 	expect(topicPostReads[0]?.text).toContain(
@@ -137,10 +137,10 @@ test("a team page lists the first six Topic Posts in profile order", async () =>
 	const topicPostRows = Array.from({ length: 20 }, (_, i) => ({
 		topicPost: { id: `post-${i}`, topicId: "topic-public", profileOrder: i < 14 ? i + 1 : null },
 	})) as TopicPostRow[]
-	const loadRowsSpy = spyOn(topicPosts, "loadProfileOrderTopicPostPage").mockResolvedValue({
+	const loadRowsSpy = spyOn(topicPostCards, "loadProfileOrderTopicPostPage").mockResolvedValue({
 		rows: topicPostRows.slice(0, 6),
 		position: { page: 0, totalCount: 20 },
-		pinned: 14,
+		featuredCount: 14,
 	})
 
 	// the page holds six in that order, from one read of the topic posts and one of their reactions
@@ -148,5 +148,5 @@ test("a team page lists the first six Topic Posts in profile order", async () =>
 	const topicPostIds = teamPageResult.status === "visible" ? teamPageResult.team.topicPostCards.map(({ id }) => id) : []
 	expect(topicPostIds).toEqual(topicPostRows.slice(0, 6).map(({ topicPost }) => topicPost.id))
 	expect(loadRowsSpy).toHaveBeenCalledTimes(1)
-	expect(topicPosts.toTopicPostCards).toHaveBeenCalledTimes(1)
+	expect(topicPostCards.toTopicPostCards).toHaveBeenCalledTimes(1)
 })

@@ -1,9 +1,9 @@
-import { toAvatarImagePath } from "@carlnotes/contracts/avatars"
 import { useAvatar } from "@carlnotes/core/hooks/useAvatar"
 import { AVATAR_UPLOAD_FAILED_TEXT, toAvatarRejectionText } from "@carlnotes/core/lib/imageUpload"
 import { Camera } from "lucide-react-native"
 import { useState } from "react"
 import { View } from "react-native"
+import { toUserAvatarImagePath } from "@/apiImages"
 import { Avatar } from "@/components/branding/Avatar"
 import { Button } from "@/components/primitives/button"
 import { Icon } from "@/components/primitives/icon"
@@ -83,12 +83,7 @@ export function UserAvatarPicker({
 				onPress={handlePress}
 				onBlur={() => setIsCameraShown(false)}
 			>
-				<Avatar
-					ownerId={userId}
-					name={username}
-					imageUrl={avatarVersion ? toAvatarImagePath(userId, avatarVersion) : null}
-					size={size}
-				/>
+				<Avatar ownerId={userId} name={username} imageUrl={toUserAvatarImagePath(userId, avatarVersion)} size={size} />
 				{isCameraShown && (
 					<View pointerEvents="none" className="absolute inset-0 items-center justify-center rounded-full bg-black/55">
 						<Icon as={Camera} className="size-5 text-white" />

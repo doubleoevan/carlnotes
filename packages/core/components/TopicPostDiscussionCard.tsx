@@ -1,17 +1,18 @@
 // a Topic Post's discussion on its page: the discussion's name and its line with the play button of the shared podcast
-// player at the row's right, the transcript that the name opens and closes, and, for whoever may record it, Regenerate
-// with a note for the hosts
+// player at the row's right, the transcript that the name opens and closes, and, for whoever may record it, Record
+// for a Topic Post with no recording yet, or Regenerate with a note for the hosts
 import type { PodcastEpisode } from "@carlnotes/contracts/podcast"
 import {
 	TOPIC_POST_DISCUSSION_HINT_MAX_CHARS,
-	type TopicPostResponse,
 	toTopicPostDiscussionPodcastEpisode,
-} from "@carlnotes/contracts/topicPosts"
+} from "@carlnotes/contracts/topicPostDiscussions"
+import type { TopicPostResponse } from "@carlnotes/contracts/topicPosts"
 import { type ComponentType, type PropsWithChildren, useState } from "react"
 import { useTopicPostDiscussion } from "../hooks/useTopicPostDiscussion"
 import { toRegenerationCountLabel } from "../lib/topicImageEditor"
 import {
-	isDiscussionRegenerateShown,
+	isDiscussionActionShown,
+	isDiscussionRecordShown,
 	isTopicPostDiscussionShown,
 	TOPIC_POST_DISCUSSION_LABELS,
 	toTopicPostDiscussionDetailsText,
@@ -53,9 +54,10 @@ export type TopicPostDiscussionCardElements = {
 	Details: ComponentType<{
 		title: string
 		detailsText: string | null
+		isRecording: boolean
 		transcriptToggle: TopicPostDiscussionTranscriptToggle | null
 	}>
-	Action: ComponentType<{ label: string; onPress: () => void }>
+	Action: ComponentType<{ label: string; isRecordShown: boolean; isDisabled: boolean; onPress: () => void }>
 	Form: ComponentType<TopicPostDiscussionFormProps>
 	Transcript: ComponentType<PropsWithChildren<{ isExpanded: boolean }>>
 	transcriptTurnElements: PodcastEpisodeTranscriptTurnElements
@@ -92,16 +94,18 @@ export function TopicPostDiscussionCard({
 	const podcastEpisode = toTopicPostDiscussionPodcastEpisode(topicPost)
 	const quota = topicPost.discussionRegenerationQuota
 	const transcript = toTopicPostDiscussionTranscript(topicPost)
-	const isRegenerateShown = isDiscussionRegenerateShown(topicPost) && !discussion.isFormOpen
+	const isActionShown = isDiscussionActionShown(topicPost) && !discussion.isFormOpen
+	const isRecordShown = isDiscussionRecordShown(topicPost)
 	return (
 		<Card>
 			{/* the name over its line, then the button that opens the form and the play button at the right, which wrap
 			    under the name together. a play button alone stays beside the name. the open form shows the name alone above
 			    its field, and the name opens and closes the transcript */}
-			<Row isWrapping={isRegenerateShown}>
+			<Row isWrapping={isActionShown}>
 				<Details
 					title={TOPIC_POST_DISCUSSION_LABELS.title}
 					detailsText={discussion.isFormOpen ? null : toTopicPostDiscussionDetailsText(topicPost)}
+					isRecording={Boolean(topicPost.discussion?.isRecording)}
 					transcriptToggle={
 						transcript && {
 							isExpanded: isTranscriptExpanded,
@@ -109,10 +113,15 @@ export function TopicPostDiscussionCard({
 						}
 					}
 				/>
-				{(isRegenerateShown || podcastEpisode) && (
+				{(isActionShown || podcastEpisode) && (
 					<Controls>
-						{isRegenerateShown && (
-							<Action label={TOPIC_POST_DISCUSSION_LABELS.regenerate} onPress={discussion.openForm} />
+						{isActionShown && (
+							<Action
+								label={toActionLabel({ isRecordShown, isSending: discussion.isSending })}
+								isRecordShown={isRecordShown}
+								isDisabled={discussion.isSending}
+								onPress={isRecordShown ? () => void discussion.regenerate() : discussion.openForm}
+							/>
 						)}
 						{podcastEpisode && <PlayButton podcastEpisode={podcastEpisode} />}
 					</Controls>
@@ -127,7 +136,7 @@ export function TopicPostDiscussionCard({
 					onHintChange={discussion.setHint}
 					countLabel={toRegenerationCountLabel(quota)}
 					submitLabel={
-						discussion.isSending ? TOPIC_POST_DISCUSSION_LABELS.regenerating : TOPIC_POST_DISCUSSION_LABELS.regenerate
+						discussion.isSending ? TOPIC_POST_DISCUSSION_LABELS.starting : TOPIC_POST_DISCUSSION_LABELS.regenerate
 					}
 					cancelLabel={TOPIC_POST_DISCUSSION_LABELS.cancel}
 					isSending={discussion.isSending}
@@ -143,4 +152,12 @@ export function TopicPostDiscussionCard({
 			)}
 		</Card>
 	)
+}
+
+// the button's label: Record or Regenerate, and Starting… while Record's request is on its way
+function toActionLabel({ isRecordShown, isSending }: { isRecordShown: boolean; isSending: boolean }): string {
+	if (!isRecordShown) {
+		return TOPIC_POST_DISCUSSION_LABELS.regenerate
+	}
+	return isSending ? TOPIC_POST_DISCUSSION_LABELS.starting : TOPIC_POST_DISCUSSION_LABELS.record
 }

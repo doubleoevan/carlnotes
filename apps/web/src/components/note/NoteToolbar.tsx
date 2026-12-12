@@ -55,6 +55,7 @@ const FORMAT_ICONS: Record<NoteFormatKey, LucideIcon> = {
 
 // stable adapters preserve the editor's selection as its format state changes
 const TOOLBAR_ELEMENTS = { Container: ToolbarContainer, Divider: ToolbarDivider, Button: FormatButton, LinkControl }
+const BORDERLESS_TOOLBAR_ELEMENTS = { ...TOOLBAR_ELEMENTS, Container: BorderlessToolbarContainer }
 
 /**
  * Renders the shared note toolbar with web buttons and a link popover.
@@ -63,13 +64,30 @@ export function NoteToolbar(props: NoteToolbarProps) {
 	return <SharedNoteToolbar {...props} elements={TOOLBAR_ELEMENTS} />
 }
 
-// retain the web's compact horizontally scrolling toolbar
+/**
+ * Renders the note toolbar with no box of its own.
+ */
+export function BorderlessNoteToolbar(props: NoteToolbarProps) {
+	return <SharedNoteToolbar {...props} elements={BORDERLESS_TOOLBAR_ELEMENTS} />
+}
+
+// retain the web's compact horizontally scrolling toolbar in its own box
 function ToolbarContainer({ children }: PropsWithChildren) {
+	return <ToolbarRow className="bg-card rounded-md border p-1 shadow-raised">{children}</ToolbarRow>
+}
+
+// the same row with no box
+function BorderlessToolbarContainer({ children }: PropsWithChildren) {
+	return <ToolbarRow className="-mx-1">{children}</ToolbarRow>
+}
+
+// the buttons in one horizontally scrolling row
+function ToolbarRow({ className, children }: PropsWithChildren<{ className: string }>) {
 	return (
 		<div
 			role="toolbar"
 			aria-label="Formatting"
-			className="bg-card scrollbar-none flex items-center gap-0.5 overflow-x-auto rounded-md border p-1 shadow-raised"
+			className={cn("scrollbar-none flex items-center gap-0.5 overflow-x-auto", className)}
 		>
 			{children}
 		</div>

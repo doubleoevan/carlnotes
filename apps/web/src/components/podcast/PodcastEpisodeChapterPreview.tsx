@@ -140,7 +140,7 @@ function ChapterImage({
 		setFailedImageUrls((previousFailedImageUrls) => [...previousFailedImageUrls, failedImage.url])
 	}
 	return (
-		<div className="relative aspect-video overflow-hidden rounded-xs bg-primary-foreground/10">
+		<div className="relative aspect-video overflow-hidden rounded-lg bg-primary-foreground/10">
 			{/* the loading note, until the image has loaded */}
 			{!isImageLoaded && <CoffeeLoading className="absolute inset-0 min-h-0 text-primary-foreground text-xs" />}
 			{/* the image, hidden while it loads */}

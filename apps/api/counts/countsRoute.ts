@@ -1,12 +1,16 @@
-// the count routes. a topic, a profile, a team, and a Topic Post page each post their view, and the topic, podcast
-// episode, profile, team, and Topic Post pages read their counts
+// the count routes. a topic, a profile, a team, and a Topic Post page each post their view, a link Topic Post's
+// page posts its article's opens, and the topic, podcast episode, profile, team, and Topic Post pages read their counts
 import type { PodcastEpisodeCounts, TopicCounts, ViewerCounts } from "@carlnotes/contracts/viewerCounts"
 import type { RequestSender } from "@carlnotes/server/viewerElements"
 import { type Context, Hono } from "hono"
 import { type AppEnv, currentUser } from "../currentUser"
 import { setCountsCacheHeaders } from "../edgeCache"
 import { isSameOriginRequest } from "../sameOrigin"
-import { countTopicPostView, loadTopicPostViewerCounts } from "../topicPost/topicPostViewerCounts"
+import {
+	countTopicPostLinkClick,
+	countTopicPostView,
+	loadTopicPostViewerCounts,
+} from "../topicPost/topicPostViewerCounts"
 import {
 	type CountsResult,
 	countProfileView,
@@ -48,6 +52,13 @@ export const countsRoute = new Hono<AppEnv>()
 		countSameOriginView(context, {
 			rateLimitName: "topic-post-view",
 			count: (requestSender) => countTopicPostView(requestSender, context.req.param("id")),
+		}),
+	)
+	// count an open of a link Topic Post's article the same way
+	.post("/topicPosts/:id/link-click", (context) =>
+		countSameOriginView(context, {
+			rateLimitName: "topic-post-link-click",
+			count: (requestSender) => countTopicPostLinkClick(requestSender, context.req.param("id")),
 		}),
 	)
 	// read a topic's viewer and subscriber counts, shared at the edge if the topic is public

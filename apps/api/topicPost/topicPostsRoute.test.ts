@@ -14,13 +14,15 @@ import * as temporalClient from "@carlnotes/pipeline/temporalClient"
 import * as edgePurge from "@carlnotes/server/edgePurge"
 import * as moderation from "../moderation"
 import { toJsonRequest } from "../testSession"
+import * as topicPostCards from "./topicPostCards"
 import * as topicPostResponse from "./topicPostResponse"
-import * as topicPosts from "./topicPosts"
 import { topicPostsRoute } from "./topicPostsRoute"
 import {
 	DRAFT_ROW,
 	stubTopicPostRoutes,
+	toBodyHtml,
 	toImageDraftRow,
+	toPendingEditRow,
 	toPublishedRow,
 	toSave,
 	toUserApp,
@@ -71,20 +73,20 @@ test("a save that drops an image of a public post purges the post's images from 
 	expect(purgeSpy).toHaveBeenCalledWith("topic-image:topic-1")
 })
 
-test("a published post's save clears its topic's visitor pages, and a draft's save clears none", async () => {
-	// a published post's save
-	stubTopicPostRoutes(toPublishedRow(10))
+test("a published edit's publish clears its topic's visitor pages, and a save clears none", async () => {
+	// a published edit's publish
+	stubTopicPostRoutes(toPendingEditRow(toBodyHtml(330)))
 	const clearVisitorPagesSpy = spyOn(visitorPageCaches, "clearVisitorPagesOfTopic").mockResolvedValue()
-	const publishedResponse = await toUserApp("member-1").request("/topic-posts/post-1", toSave(320))
+	const publishedResponse = await toUserApp("member-1").request("/topic-posts/post-1/publish", { method: "POST" })
 	expect(publishedResponse.status).toBe(200)
 	expect(clearVisitorPagesSpy.mock.calls).toEqual([["topic-1"]])
 
-	// a draft's save shows on no visitor page
+	// a save shows on no visitor page
 	mock.restore()
-	stubTopicPostRoutes(DRAFT_ROW)
-	const draftClearSpy = spyOn(visitorPageCaches, "clearVisitorPagesOfTopic").mockResolvedValue()
+	stubTopicPostRoutes(toPublishedRow(10))
+	const saveClearSpy = spyOn(visitorPageCaches, "clearVisitorPagesOfTopic").mockResolvedValue()
 	await toUserApp("member-1").request("/topic-posts/post-1", toSave(320))
-	expect(draftClearSpy).not.toHaveBeenCalled()
+	expect(saveClearSpy).not.toHaveBeenCalled()
 })
 
 test("a save from an editor opened before an admin removed an image leaves the image out", async () => {
@@ -361,21 +363,21 @@ test("a Topic's posts read whole if the read names no page, and one page with ev
 				]
 			: [],
 	)
-	const topicPostCards = [{ id: "post-1" }, { id: "post-2" }] as never
-	const loadWholeSpy = spyOn(topicPosts, "loadTopicPostCards").mockResolvedValue(topicPostCards)
-	const loadPageSpy = spyOn(topicPosts, "loadTopicPostCardsPage").mockResolvedValue({
-		topicPosts: topicPostCards,
+	const topicPostCardList = [{ id: "post-1" }, { id: "post-2" }] as never
+	const loadWholeSpy = spyOn(topicPostCards, "loadTopicPostCards").mockResolvedValue(topicPostCardList)
+	const loadPageSpy = spyOn(topicPostCards, "loadTopicPostCardsPage").mockResolvedValue({
+		topicPosts: topicPostCardList,
 		totalCount: 8,
 	})
 
 	// a read that names no page, as a released app and an MCP view read it, holds every post and no count
 	const wholeResponse = await topicPostsRoute.request("/topics/topic-1/topic-posts")
-	expect(await wholeResponse.json()).toEqual({ topicPosts: topicPostCards, canPublish: false })
+	expect(await wholeResponse.json()).toEqual({ topicPosts: topicPostCardList, canPublish: false })
 	expect(loadPageSpy).not.toHaveBeenCalled()
 
 	// a read that names a page reads that page alone, with the count of every post
 	const pageResponse = await topicPostsRoute.request("/topics/topic-1/topic-posts?page=1")
-	expect(await pageResponse.json()).toEqual({ topicPosts: topicPostCards, totalCount: 8, canPublish: false })
+	expect(await pageResponse.json()).toEqual({ topicPosts: topicPostCardList, totalCount: 8, canPublish: false })
 	expect(loadPageSpy.mock.calls[0]).toEqual([null, "topic-1", 1])
 	expect(loadWholeSpy).toHaveBeenCalledTimes(1)
 })

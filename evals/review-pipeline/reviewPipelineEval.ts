@@ -10,7 +10,7 @@ import { charge, EMBED_COST_PER_MILLION_TOKENS, newBudget, tokenCost } from "@ca
 import { embedVector } from "@carlnotes/models/models"
 import { shutdownTelemetry, startTelemetry } from "@carlnotes/models/telemetry"
 import { isRelevant, type Resource } from "@carlnotes/pipeline/review/filter"
-import { scoreResource } from "@carlnotes/pipeline/review/score"
+import { scoreResource } from "@carlnotes/pipeline/review/resourceScoring"
 import { isPromoted } from "@carlnotes/pipeline/review/scorePolicy"
 import { embedQuery, type ScoreExamplePage, toScoreContextText } from "@carlnotes/pipeline/review/topicContext"
 import { toPercentLabel } from "../evalLabels"

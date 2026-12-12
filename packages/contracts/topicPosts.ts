@@ -2,23 +2,20 @@
 // published. customer copy calls a Topic's section of them Open Mic
 import { z } from "zod"
 import { optionalCardsPageNumber } from "./cardPages"
-import { topicImageOrigins, visibilities } from "./enums"
+import { chatLinkPreview } from "./chat"
+import { type TopicPostKind, topicImageOrigins, topicPostKinds, visibilities } from "./enums"
 import { NOTE_HTML_MAX_CHARS } from "./notes"
-import { type PodcastEpisode, podcastEpisodeTranscriptTurn } from "./podcast"
+import { podcastEpisodeTranscriptTurn } from "./podcast"
 import { profileIdentity } from "./profiles"
 import { commentThreadResponse, reactionSummary } from "./social"
 import { CONTROL_CHARACTER_PATTERN } from "./socialText"
-import { toHtmlText } from "./text"
-import { MINUTE_MS } from "./time"
+import { toEscapedHtmlText, toHtmlText } from "./text"
+import { displayEnum } from "./tolerantReads"
 import { imageRegenerationQuota, topicImageUrls } from "./topicImages"
 import { topicCounts } from "./viewerCounts"
 
 /** Maximum formatting depth preserved by the Topic Post editor and reader. */
 export const MAX_TOPIC_POST_HTML_DEPTH = 64
-
-// the wait from a Topic Post's publish to its first discussion, which reads the text the author settled on in the
-// first edits
-export const TOPIC_POST_DISCUSSION_WAIT_MS = 15 * MINUTE_MS
 
 // the title of the section that lists Topic Posts, on a Topic's page and on a profile's, and its title on an inspection
 // Topic's page
@@ -29,82 +26,15 @@ export const CHANGELOG_TITLE = "Changelog 🚀"
 export const TOPIC_POST_TITLE_MAX_CHARS = 120
 export const TOPIC_POST_MIN_WORDS = 300
 
-// the longest summary a model writes of a published Topic Post
-export const TOPIC_POST_SUMMARY_MAX_CHARS = 400
+// the longest summary of a published Topic Post: Carl's Take
+export const TOPIC_POST_SUMMARY_MAX_CHARS = 900
+
+// the longest note a link Topic Post's author writes, counted over its text, and the longest article url it takes
+export const TOPIC_POST_NOTE_MAX_CHARS = 500
+export const TOPIC_POST_LINK_URL_MAX_CHARS = 2000
 
 // the widest the Topic Post page's reading column draws, in css pixels. a body image's column copy is twice it
 export const TOPIC_POST_COLUMN_WIDTH = 960
-
-// the languages a code block's menu offers, by the value its data-language stores. a block that stores none has its
-// language guessed for coloring, and Plain text stores its own value
-export const CODE_BLOCK_LANGUAGES = [
-	{ value: "bash", label: "Bash" },
-	{ value: "css", label: "CSS" },
-	{ value: "go", label: "Go" },
-	{ value: "html", label: "HTML" },
-	{ value: "java", label: "Java" },
-	{ value: "javascript", label: "JavaScript" },
-	{ value: "json", label: "JSON" },
-	{ value: "markdown", label: "Markdown" },
-	{ value: "python", label: "Python" },
-	{ value: "rust", label: "Rust" },
-	{ value: "sql", label: "SQL" },
-	{ value: "typescript", label: "TypeScript" },
-	{ value: "yaml", label: "YAML" },
-] as const
-export type CodeBlockLanguage = (typeof CODE_BLOCK_LANGUAGES)[number]["value"]
-
-// the menu's labels for a code block whose language is guessed, and for one kept as plain text, with the value Plain
-// text stores
-export const AUTO_LANGUAGE_LABEL = "Auto"
-export const PLAIN_TEXT_LABEL = "Plain text"
-export const PLAIN_TEXT_LANGUAGE = "plaintext"
-
-/**
- * Returns whether a value is a language a code block may store and color.
- */
-export function isCodeBlockLanguage(value: string): value is CodeBlockLanguage {
-	return CODE_BLOCK_LANGUAGES.some((language) => language.value === value)
-}
-
-// the file extensions and the short names a fence may give, each with the language it stands for
-const CODE_BLOCK_LANGUAGE_ALIASES: Record<string, CodeBlockLanguage> = {
-	cjs: "javascript",
-	cts: "typescript",
-	htm: "html",
-	js: "javascript",
-	jsx: "javascript",
-	md: "markdown",
-	mjs: "javascript",
-	mts: "typescript",
-	py: "python",
-	rs: "rust",
-	sh: "bash",
-	shell: "bash",
-	ts: "typescript",
-	tsx: "typescript",
-	yml: "yaml",
-	zsh: "bash",
-}
-
-/**
- * Returns the code block language a name stands for: the language itself, a file extension, or a fence's short name,
- * in any case, or null for a name off the list.
- */
-export function toCodeBlockLanguage(name: string): CodeBlockLanguage | null {
-	const lowerName = name.toLowerCase()
-	if (isCodeBlockLanguage(lowerName)) {
-		return lowerName
-	}
-	return Object.hasOwn(CODE_BLOCK_LANGUAGE_ALIASES, lowerName) ? (CODE_BLOCK_LANGUAGE_ALIASES[lowerName] ?? null) : null
-}
-
-/**
- * Returns whether a value is one a code block's data-language may store: a language, or Plain text.
- */
-export function isStoredCodeBlockLanguage(value: string): boolean {
-	return value === PLAIN_TEXT_LANGUAGE || isCodeBlockLanguage(value)
-}
 
 // the largest version a save names, the database's integer limit
 const TOPIC_POST_VERSION_MAX = 2_147_483_647
@@ -126,11 +56,99 @@ export function toBodyParagraphs(html: string): string[] {
 	return html.split(BODY_BLOCK_END_PATTERN).map(toHtmlText).filter(Boolean)
 }
 
+// what a Topic Post holds that decides whether it may publish: a written Topic Post's words, or a link Topic Post's
+// link and note
+export type TopicPostCompleteness =
+	| { kind: "written"; title: string; wordCount: number }
+	| { kind: "link"; title: string; linkUrl: string | null; noteText: string }
+
 /**
- * Returns whether a title and a word count are enough to publish, which an edit of a published Topic Post keeps.
+ * Returns whether a Topic Post is enough to publish, which an edit of a published Topic Post keeps: a title, and a
+ * written Topic Post's 300 words or a link Topic Post's link with a note within 500 characters.
  */
-export function isTopicPostComplete(title: string, wordCount: number): boolean {
-	return title.trim().length > 0 && wordCount >= TOPIC_POST_MIN_WORDS
+export function isTopicPostComplete(topicPost: TopicPostCompleteness): boolean {
+	// a Topic Post with no title never publishes
+	if (topicPost.title.trim().length === 0) {
+		return false
+	}
+	// a link Topic Post needs its link and a note within the limit, and a written Topic Post its words
+	if (topicPost.kind === "link") {
+		return Boolean(topicPost.linkUrl) && topicPost.noteText.trim().length <= TOPIC_POST_NOTE_MAX_CHARS
+	}
+	return topicPost.wordCount >= TOPIC_POST_MIN_WORDS
+}
+
+/**
+ * Returns a link Topic Post's note as the paragraphs its body stores, one for each line with text.
+ */
+export function toTopicPostNoteHtml(noteText: string): string {
+	// one escaped paragraph for each line with text
+	const noteLines = noteText
+		.split("\n")
+		.map((noteLine) => noteLine.trim())
+		.filter(Boolean)
+	return noteLines.map((noteLine) => `<p>${toEscapedHtmlText(noteLine)}</p>`).join("")
+}
+
+/**
+ * Returns a link Topic Post's note as its text, one line for each paragraph its body stores, which its 500 character
+ * limit counts.
+ */
+export function toTopicPostNoteText(html: string): string {
+	return toBodyParagraphs(html).join("\n")
+}
+
+/**
+ * Returns what a stored Topic Post holds that decides whether it may publish, read from its kind, title, word count,
+ * link, and body.
+ */
+export function toTopicPostCompleteness(topicPost: {
+	kind: TopicPostKind
+	title: string
+	wordCount: number
+	linkUrl: string | null
+	html: string
+}): TopicPostCompleteness {
+	// a link Topic Post is read by its note, and a written Topic Post by its word count
+	const { kind, title, wordCount, linkUrl, html } = topicPost
+	return kind === "link" ? { kind, title, linkUrl, noteText: toTopicPostNoteText(html) } : { kind, title, wordCount }
+}
+
+/**
+ * Returns whether a Topic Post is a link Topic Post. A Topic Post of an unknown or absent kind reads as written.
+ */
+export function isLinkTopicPost(topicPost: { kind?: string | null }): boolean {
+	return topicPost.kind === "link"
+}
+
+/**
+ * Returns a link Topic Post's link, or null for a written Topic Post and a link Topic Post with no link saved yet.
+ */
+export function toLinkTopicPostUrl(topicPost: { kind?: string | null; linkUrl?: string | null }): string | null {
+	return isLinkTopicPost(topicPost) && topicPost.linkUrl ? topicPost.linkUrl : null
+}
+
+// the codes a link Topic Post's write is refused with: a link that cannot be opened, a page that is unsafe to share,
+// and a page whose safety check failed
+export type LinkTopicPostRejection = "unusable-link" | "unsafe-page" | "unchecked-page"
+
+/**
+ * Returns the http or https url a link field holds, trimmed, or null for a value that does not read as one yet.
+ */
+export function toLinkFieldUrl(linkFieldText: string): string | null {
+	// an http or https url written with its two slashes, which a browser never reads as a path on this site
+	const linkFieldUrl = linkFieldText.trim()
+	if (!/^https?:\/\//i.test(linkFieldUrl)) {
+		return null
+	}
+
+	// null for a value the URL parser rejects
+	try {
+		new URL(linkFieldUrl)
+		return linkFieldUrl
+	} catch {
+		return null
+	}
 }
 
 // one Topic Post as its card shows it: its Topic, its title, who wrote it, when it was published, its word count, its
@@ -141,6 +159,11 @@ export const topicPostCard = z.object({
 	topicId: z.string(),
 	topicName: z.string(),
 	title: z.string(),
+	// written or link, a link Topic Post's article url, and the count of the words in the article, null until Carl reads
+	// it. absent from an api older than the fields, which reads as written
+	kind: displayEnum(topicPostKinds).optional(),
+	linkUrl: z.string().nullable().optional(),
+	linkWordCount: z.number().nullable().optional(),
 	author: profileIdentity,
 	publishedAt: z.string().nullable(),
 	wordCount: z.number(),
@@ -191,7 +214,7 @@ export type TopicPostsResponse = z.infer<typeof topicPostsResponse>
 export const topicPostResponse = topicPostCard.extend({
 	html: z.string(),
 	version: z.number(),
-	// when its author last edited it after publishing
+	// when its author last saved an edit that its readers don't see yet, for its author alone. null without one
 	editedAt: z.string().nullable(),
 	// whether its Topic is public, which its share and its page's indexing read
 	isTopicPublic: z.boolean(),
@@ -240,32 +263,34 @@ export const topicPostResponse = topicPostCard.extend({
 	// whether the image is the caller's own upload, shown to them alone until its image moderation can run. absent
 	// for any other image, and from an api older than the field
 	isImageUnchecked: z.boolean().optional(),
+	// a published link Topic Post's link card, the url alone if its page gave no preview. absent for a written Topic
+	// Post, and from an api older than the field
+	linkPreview: chatLinkPreview.nullable().optional(),
+	// the unique people who opened a link Topic Post's article, for its author alone
+	linkClickCount: z.number().optional(),
 })
 
 export type TopicPostResponse = z.infer<typeof topicPostResponse>
 
-// the longest note a regenerate takes to steer a discussion's hosts
-export const TOPIC_POST_DISCUSSION_HINT_MAX_CHARS = 500
-
-// a regenerate of a Topic Post's discussion, with an optional note for the hosts
-export const topicPostDiscussionRegeneratePayload = z.object({
-	hint: z.string().trim().max(TOPIC_POST_DISCUSSION_HINT_MAX_CHARS).optional(),
-})
-
-// what a regenerate returns: the recording that is under way
-export const topicPostDiscussionRegenerateResponse = z.object({ discussionId: z.string() })
-
-// a save of a Topic Post's title and body at the version its editor opened at. a title with a control character is
-// rejected
-export const topicPostSavePayload = z.object({
-	title: z
-		.string()
-		.trim()
-		.max(TOPIC_POST_TITLE_MAX_CHARS)
-		.refine((title) => !CONTROL_CHARACTER_PATTERN.test(title)),
-	html: z.string().max(NOTE_HTML_MAX_CHARS),
-	version: z.number().int().positive().max(TOPIC_POST_VERSION_MAX),
-})
+// a save of a Topic Post's title, body, kind, and link at its editor's version. no kind keeps the stored kind and link
+// a title with a control character, a link Topic Post with no link, and a written Topic Post with one are rejected
+export const topicPostSavePayload = z
+	.object({
+		kind: z.enum(topicPostKinds).optional(),
+		linkUrl: z.string().trim().min(1).max(TOPIC_POST_LINK_URL_MAX_CHARS).nullable().optional(),
+		title: z
+			.string()
+			.trim()
+			.max(TOPIC_POST_TITLE_MAX_CHARS)
+			.refine((title) => !CONTROL_CHARACTER_PATTERN.test(title)),
+		html: z.string().max(NOTE_HTML_MAX_CHARS),
+		version: z.number().int().positive().max(TOPIC_POST_VERSION_MAX),
+	})
+	.refine((topicPostSave) =>
+		topicPostSave.kind === undefined
+			? topicPostSave.linkUrl === undefined
+			: (topicPostSave.kind === "link") === Boolean(topicPostSave.linkUrl),
+	)
 
 export type TopicPostSavePayload = z.infer<typeof topicPostSavePayload>
 
@@ -285,62 +310,3 @@ export type TopicPostWriteFailure =
 // how a save ends for its editor, and how a draft's create or a publish ends
 export type TopicPostSaveResult = { status: "saved"; version: number } | TopicPostWriteFailure
 export type TopicPostWriteResult = { status: "saved"; topicPost: TopicPostResponse } | TopicPostWriteFailure
-
-// what the two hosts' recorded talk about a Topic Post is called, never shortened
-export const TOPIC_POST_DISCUSSION_TITLE = "Coffee Break Recap"
-
-// the id the podcast player holds a Topic Post's discussion under: this prefix, the post's id, and the recording's id
-const DISCUSSION_PLAYER_ID_PREFIX = "topic-post-discussion:"
-
-/**
- * Returns the id of the Topic Post whose discussion the podcast player holds under an id, or null for a podcast
- * episode's own id.
- */
-export function toDiscussionTopicPostId(podcastEpisodeId: string): string | null {
-	if (!podcastEpisodeId.startsWith(DISCUSSION_PLAYER_ID_PREFIX)) {
-		return null
-	}
-	return podcastEpisodeId.slice(DISCUSSION_PLAYER_ID_PREFIX.length).split(":")[0] || null
-}
-
-/**
- * Returns the path of a Topic Post's discussion audio, which serves its newest recording.
- */
-export function toTopicPostDiscussionAudioPath(topicPostId: string): string {
-	return `/api/topic-posts/${encodeURIComponent(topicPostId)}/discussion/audio.mp3`
-}
-
-/**
- * Returns a Topic Post's discussion in the shape the podcast player plays: the post's title after the discussion's
- * name, the post's page and image, no chapters, and no saved progress. Null for a post with no recording to play.
- */
-export function toTopicPostDiscussionPodcastEpisode(topicPost: TopicPostResponse): PodcastEpisode | null {
-	if (!topicPost.discussion?.id) {
-		return null
-	}
-	return {
-		// the recording under the post's name, with no season and no number
-		id: `${DISCUSSION_PLAYER_ID_PREFIX}${topicPost.id}:${topicPost.discussion.id}`,
-		title: `${TOPIC_POST_DISCUSSION_TITLE} · ${topicPost.title}`,
-		description: topicPost.summary,
-		season: null,
-		episodeNumber: null,
-		durationSeconds: topicPost.discussion.durationSeconds,
-		publishedAt: topicPost.publishedAt,
-		// the post's page, its Topic, and its image as the cover
-		pagePath: topicPost.path,
-		topicId: topicPost.topicId,
-		topicVisibility: topicPost.isTopicPublic ? "public" : "private",
-		image: topicPost.image,
-		coverUrl: topicPost.image?.list.url ?? null,
-		smallCoverUrl: topicPost.image?.thumbnail.url ?? null,
-		// one recording with no chapters, no saved progress, and no question to the hosts
-		status: "published",
-		audioUrl: toTopicPostDiscussionAudioPath(topicPost.id),
-		chapterCount: 0,
-		chapters: [],
-		progressSeconds: 0,
-		isCompleted: false,
-		isVoiceChatConfigured: false,
-	}
-}

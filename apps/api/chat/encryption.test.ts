@@ -1,9 +1,9 @@
 // chat text encryption tests. how stored text is written, read back, and rejected when it fails to verify
 import { expect, test } from "bun:test"
-import { parsePrivateMarker } from "@carlnotes/server/privateText"
+import { decryptChatText, parsePrivateMarker } from "@carlnotes/server/privateText"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import { toChatTurnRow } from "./chatTurns"
-import { decryptChatJson, decryptChatText, encryptChatJson, encryptChatText } from "./encryption"
+import { decryptChatJson, encryptChatJson, encryptChatText } from "./encryption"
 
 // a valid 32-byte key for the encryption cases
 const TEST_KEY = Buffer.alloc(32, 7).toString("base64")

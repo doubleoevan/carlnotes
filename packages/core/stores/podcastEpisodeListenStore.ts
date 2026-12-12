@@ -4,7 +4,7 @@
 import { sendPodcastEpisodeListen } from "@carlnotes/client/podcastEpisodeClient"
 import type { PodcastEpisodeListenPayload } from "@carlnotes/contracts/payloads"
 import type { PodcastEpisode } from "@carlnotes/contracts/podcast"
-import { toDiscussionTopicPostId } from "@carlnotes/contracts/topicPosts"
+import { toDiscussionTopicPostId } from "@carlnotes/contracts/topicPostDiscussions"
 
 import { toPodcastEpisodePlayerState } from "./podcastEpisodePlayerState"
 import { toPodcastEpisodeAudioAdapter } from "./podcastEpisodeSource"

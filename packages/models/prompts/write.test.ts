@@ -65,9 +65,22 @@ test("writePrompt does not interpolate a placeholder that came from a value", ()
 	expect(prompt).toContain("Date: July 30, 2026")
 })
 
+// the one-sentence prompt fragments whose only line fills the app's own values, such as a character limit or the noun
+// a Topic Post is called by, and which a parent splices before its own closing restatement
+const TRUSTED_SENTENCE_FRAGMENT_NAMES = new Set([
+	"topic-post-summary-length",
+	"topic-post-summary-voice",
+	"topic-post-discussion-opening",
+	"topic-post-discussion-numbers",
+	"topic-post-discussion-length",
+])
+
 // every template keeps its untrusted inputs below the instructions and closes with the app's own restatement
 test("every prompt template ends with app-authored text, not an interpolated value", () => {
-	for (const [name, template] of Object.entries(FALLBACK_PROMPT_TEMPLATES)) {
+	const promptTemplates = Object.entries(FALLBACK_PROMPT_TEMPLATES).filter(
+		([name]) => !TRUSTED_SENTENCE_FRAGMENT_NAMES.has(name),
+	)
+	for (const [name, template] of promptTemplates) {
 		// the body's last non-empty line is the restatement, so the model reads our words last
 		const bodyLines = template.trim().split("\n")
 		const lastLine = bodyLines.filter((line) => line.trim().length > 0).at(-1) ?? ""

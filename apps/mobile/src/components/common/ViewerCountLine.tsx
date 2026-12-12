@@ -1,7 +1,7 @@
-import type { ViewerCountPage } from "@carlnotes/contracts/viewerCounts"
 import {
 	ViewerCountLine as SharedViewerCountLine,
 	type ViewerCountLineElements,
+	type ViewerCountLineProps,
 } from "@carlnotes/core/components/ViewerCountLine"
 import { fontFamilies } from "@carlnotes/nightshift/typography"
 import { View } from "react-native"
@@ -25,24 +25,12 @@ const VIEWER_COUNT_LINE_ELEMENTS: ViewerCountLineElements = {
 }
 
 /**
- * Shows the Visitors line at the end of a profile, team, or Topic Post screen. The count is read only while the screen
- * is the active route, and a screen whose read saved its count shows that count first.
+ * Shows the Visitors line at the end of a profile, team, or Topic Post screen, with any extra count. The count is read
+ * only while the screen is the active route, and a screen whose read saved its count shows that count first.
  */
 export function ViewerCountLine({
-	viewerCountPage,
-	savedViewerCount,
 	isActiveRoute,
-}: {
-	viewerCountPage: ViewerCountPage
-	savedViewerCount?: number
-	isActiveRoute: boolean
-}) {
-	return (
-		<SharedViewerCountLine
-			viewerCountPage={viewerCountPage}
-			savedViewerCount={savedViewerCount}
-			isEnabled={isActiveRoute}
-			elements={VIEWER_COUNT_LINE_ELEMENTS}
-		/>
-	)
+	...props
+}: Pick<ViewerCountLineProps, "viewerCountPage" | "savedViewerCount" | "extraCount"> & { isActiveRoute: boolean }) {
+	return <SharedViewerCountLine {...props} isEnabled={isActiveRoute} elements={VIEWER_COUNT_LINE_ELEMENTS} />
 }

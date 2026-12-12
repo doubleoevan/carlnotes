@@ -1,7 +1,6 @@
 // a user menu row: a visitor or account destination with its icon, or the signed-in user's own avatar on the
 // profile row
 import { authClient } from "@carlnotes/client/authClient"
-import { toAvatarImagePath } from "@carlnotes/contracts/avatars"
 import { toValuesByDashboardPageName } from "@carlnotes/contracts/dashboards"
 import { toSessionProfileIdentity } from "@carlnotes/contracts/profiles"
 import { SITE_URL } from "@carlnotes/contracts/site"
@@ -20,6 +19,7 @@ import {
 	Users,
 } from "lucide-react-native"
 import { View } from "react-native"
+import { toUserAvatarImagePath } from "@/apiImages"
 import { Avatar } from "@/components/branding/Avatar"
 import { AnchorLink } from "@/components/common/AnchorLink"
 import { DASHBOARD_PAGE_ICONS } from "@/components/dashboard/dashboardPageIcons"
@@ -82,12 +82,7 @@ function CafeMenuAvatar() {
 	const { userId, username, avatarVersion } = toSessionProfileIdentity(session.user)
 	return (
 		<View className="-m-0.5">
-			<Avatar
-				size={20}
-				ownerId={userId}
-				name={username}
-				imageUrl={avatarVersion ? toAvatarImagePath(userId, avatarVersion) : null}
-			/>
+			<Avatar size={20} ownerId={userId} name={username} imageUrl={toUserAvatarImagePath(userId, avatarVersion)} />
 		</View>
 	)
 }

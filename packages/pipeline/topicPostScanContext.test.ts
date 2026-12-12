@@ -1,5 +1,6 @@
-// scan context tests for Topic Posts: a review reads each published post inside the context under its title, a long
-// post is cut and marked, a draft is never read, and a search reads none
+// scan context tests for Topic Posts: a review reads each published Topic Post inside the context under its title, a
+// link Topic Post as its summary and its note, a long Topic Post is cut and marked, a draft is never read, and a
+// search reads none
 import { afterEach, expect, test } from "bun:test"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import { buildTopicScanContext } from "./attach"
@@ -9,8 +10,8 @@ afterEach(() => {
 	restoreConnectionPool()
 })
 
-// the Topic's name and prompt, no attachment, and the given published posts' titles and bodies
-function stubTopicPosts(topicPostRows: [string, string][]): ReturnType<typeof stubConnectionPool> {
+// the Topic's name and prompt, no attachment, and the given published Topic Posts' rows: title, body, kind, summary
+function stubTopicPosts(topicPostRows: string[][]): ReturnType<typeof stubConnectionPool> {
 	return stubConnectionPool(({ text }) => {
 		if (text.includes('from "topic_posts"')) {
 			return topicPostRows
@@ -34,6 +35,12 @@ test("a review reads a published post under its title, after the topic's prompt"
 	expect(topicPostQuery?.text).toContain('order by "topic_posts"."published_at" desc')
 })
 
+test("a review reads a link Topic Post as its title, its summary, and its note, and never its page's text", async () => {
+	stubTopicPosts([["An essay", "<p>Worth a read.</p>", "link", "Carl says the burrs matter."]])
+	const { context } = await buildTopicScanContext({ topicId: "topic-1", purpose: "review" })
+	expect(context).toBe("Roasts worth the trip.\n\n[topic post: An essay]\nCarl says the burrs matter. Worth a read.")
+})
+
 test("a long post is cut at the extract length, and the cut is marked", async () => {
 	stubTopicPosts([["Long", `<p>${"word ".repeat(3000)}</p>`]])
 	const { context } = await buildTopicScanContext({ topicId: "topic-1", purpose: "review" })
@@ -49,6 +56,8 @@ test("a review stops reading once the posts fill its budget, without skipping a 
 		if (!text.includes('from "topic_posts"')) {
 			return text.includes('from "topics"') ? [["Coffee", "Prompt"]] : []
 		}
+
+		// a page of Topic Posts at the read's offset and limit
 		const offset = text.includes(" offset ") ? Number(values.at(-1)) : 0
 		const limit = Number(values.at(offset ? -2 : -1))
 		reads.push(limit)

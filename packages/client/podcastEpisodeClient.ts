@@ -26,10 +26,10 @@ import {
 } from "@carlnotes/contracts/topicImages"
 import {
 	toDiscussionTopicPostId,
-	topicPostResponse,
 	toTopicPostDiscussionAudioPath,
 	toTopicPostDiscussionPodcastEpisode,
-} from "@carlnotes/contracts/topicPosts"
+} from "@carlnotes/contracts/topicPostDiscussions"
+import { topicPostResponse } from "@carlnotes/contracts/topicPosts"
 import { type ApiResponse, apiClient, fetchApi, readApiErrorMessage, readApiResponse } from "./apiClient"
 import { readTopicGate, type TopicGate } from "./topicClient"
 import type { UploadedTopicImage } from "./topicImageClient"

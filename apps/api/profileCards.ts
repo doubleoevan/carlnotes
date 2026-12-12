@@ -18,7 +18,7 @@ import { and, asc, desc, eq, inArray, isNotNull, or, type SQL, sql } from "drizz
 import type { AnyPgColumn } from "drizzle-orm/pg-core"
 import { isReadyTopicVideoOfPodcastEpisode } from "./home/homeCardIds"
 import { loadPodcastEpisodeCards, toPodcastEpisodeCardList, toTopicCards } from "./home/topicCards"
-import { loadProfileOrderTopicPostPage, PROFILE_TOPIC_POST_ORDER, toTopicPostCards } from "./topicPost/topicPosts"
+import { loadProfileOrderTopicPostPage, PROFILE_TOPIC_POST_ORDER, toTopicPostCards } from "./topicPost/topicPostCards"
 
 // how many published podcast episodes each section considers
 const PODCAST_EPISODE_CANDIDATE_LIMIT = 500
@@ -204,7 +204,7 @@ export async function loadProfileTopicPostCards(
 	const {
 		rows: topicPostRows,
 		position,
-		pinned,
+		featuredCount,
 	} = await loadProfileOrderTopicPostPage(
 		and(eq(topicPosts.authorUserId, authorUserId), isAuthor ? undefined : eq(topics.visibility, "public")),
 		topicPostsPage,
@@ -231,7 +231,7 @@ export async function loadProfileTopicPostCards(
 			...topicPostCard,
 			isTopicPublic: topicPostRows[index]?.topic.visibility === "public",
 		})),
-		pinnedTopicPostCount: pinned,
+		pinnedTopicPostCount: featuredCount,
 		profileTopicPostsPage: position,
 	}
 }

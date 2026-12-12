@@ -1,4 +1,3 @@
-import { toApiUrl } from "@carlnotes/client/apiClient"
 import type { TopicFinding } from "@carlnotes/contracts/findings"
 import type { PodcastEpisode } from "@carlnotes/contracts/podcast"
 import { toPlainText } from "@carlnotes/contracts/spokenText"
@@ -9,11 +8,10 @@ import {
 } from "@carlnotes/core/components/ResourceMetadata"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { fontFamilies } from "@carlnotes/nightshift/typography"
-import { useRecyclingState } from "@shopify/flash-list"
-import { Image } from "expo-image"
-import { Bookmark, Globe } from "lucide-react-native"
+import { Bookmark } from "lucide-react-native"
 import type { ComponentRef, ReactNode, RefObject } from "react"
 import { Pressable, Text, View } from "react-native"
+import { HostFavicon } from "@/components/common/HostFavicon"
 import { FindingChapterPill } from "@/components/podcast/PodcastEpisodePill"
 import { toTouchTargetHitSlop } from "@/components/primitives/button"
 import { Icon } from "@/components/primitives/icon"
@@ -176,23 +174,6 @@ export function ResourceMetadata({
 				</Text>
 			) : null}
 		</View>
-	)
-}
-
-// reset failed favicons when FlashList reuses a cell for another image
-function HostFavicon({ faviconPath }: { faviconPath: string | null }) {
-	const [hasImageError, setHasImageError] = useRecyclingState(false, [faviconPath])
-	return faviconPath && !hasImageError ? (
-		<Image
-			source={{ uri: toApiUrl(faviconPath) }}
-			recyclingKey={faviconPath}
-			style={{ width: 16, height: 16 }}
-			contentFit="contain"
-			onError={() => setHasImageError(true)}
-			accessible={false}
-		/>
-	) : (
-		<Icon as={Globe} className="size-4 text-muted-foreground" />
 	)
 }
 

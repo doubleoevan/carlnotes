@@ -15,6 +15,7 @@ export type TopicActionLayout = {
 	isNewTopicCallToAction: boolean
 	isJoinCallToAction: boolean
 	isJoinOnLeft: boolean
+	// where Follow, Team Up, and Share sit
 	isSubscribeCallToAction: boolean
 	isSubscribeInMenu: boolean
 	isAddTopicToTeamOnLeft: boolean
@@ -75,4 +76,34 @@ export function isAddTopicToTeamShown(
 	isSignedIn: boolean,
 ): boolean {
 	return isSignedIn && !(topic.visibility === "private" && !topic.isTopicOwner)
+}
+
+/**
+ * Returns whether a reader may join the team that owns a Topic: a team owns it and the reader is on none of the teams
+ * that have it.
+ */
+export function isTeamJoinable(topic: Pick<TopicResponse, "roomTeams" | "teamLink">): boolean {
+	return topic.roomTeams.length === 0 && topic.teamLink !== null
+}
+
+// what a follow or an unfollow of a Topic that failed says
+export const SUBSCRIBE_FAILED_TEXT = "That didn't go through. Try again."
+
+// the button a Topic Post's page leads with for its Topic
+export type TopicPostTopicAction = "join" | "team-up" | "subscribe"
+
+/**
+ * Returns the button a Topic Post's page leads with for its Topic, by the Topic page's rules: Join Team for a reader
+ * who may join its team, Team Up for a signed-in reader who may share it, and Follow for anyone else who may follow it.
+ */
+export function toTopicPostTopicAction(topic: TopicResponse, isSignedIn: boolean): TopicPostTopicAction | null {
+	// Join Team for a reader who may join its team
+	if (isTeamJoinable(topic)) {
+		return "join"
+	}
+	// Team Up for a signed-in reader who may share it, and Follow for anyone else who may follow it
+	if (isAddTopicToTeamShown(topic, isSignedIn)) {
+		return "team-up"
+	}
+	return isSubscribeShown(topic) ? "subscribe" : null
 }

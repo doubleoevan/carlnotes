@@ -3,6 +3,7 @@
 
 import type { TopicPostDiscussionKind } from "@carlnotes/contracts/enums"
 import { toHtmlText } from "@carlnotes/contracts/text"
+import { toLinkTopicPostUrl } from "@carlnotes/contracts/topicPosts"
 import { db } from "@carlnotes/db"
 import { isMonthlyBudgetCutoffPassed } from "@carlnotes/db/monthlyBudgetCutoffs"
 import { topicMemories } from "@carlnotes/db/schema/topicMemories"
@@ -22,7 +23,14 @@ import { and, eq, isNotNull, sql } from "drizzle-orm"
 import { isSharedCommentSpeakable, isUsernameSpeakable } from "../podcast/podcastEpisodeSharedComments"
 import { startTopicPostDiscussionWorkflow } from "../temporalClient"
 import { loadTopicMemoryPrompt } from "../topicMemoryPrompt"
-import { type DiscussionComment, MAX_DISCUSSION_COMMENTS, writeTopicPostDiscussion } from "./topicPostDiscussionScript"
+import { loadLinkTopicPostArticleText } from "./linkTopicPostArticleText"
+import {
+	type DiscussionComment,
+	type DiscussionLinkPage,
+	MAX_DISCUSSION_COMMENTS,
+	MAX_DISCUSSION_TOPIC_POST_CHARS,
+	writeTopicPostDiscussion,
+} from "./topicPostDiscussionScript"
 
 // a discussion that cannot be recorded, with whether its user's budget is why
 export class TopicPostDiscussionError extends Error {
@@ -122,6 +130,8 @@ export async function writeTopicPostDiscussionScript(discussionId: string, hint?
 				and ${topicMemories.status} = 'active' and ${topics.visibility} = 'public')`,
 			title: topicPosts.title,
 			html: topicPosts.html,
+			kind: topicPosts.kind,
+			linkUrl: topicPosts.linkUrl,
 			publishedAt: topicPosts.publishedAt,
 			authorUsername: users.username,
 		})
@@ -143,10 +153,11 @@ export async function writeTopicPostDiscussionScript(discussionId: string, hint?
 		throw new TopicPostDiscussionError("the user's podcast budget is spent for this month", true)
 	}
 
-	// the shared Comments the hosts may read, and the author's name if it may be said aloud
-	const [comments, isAuthorSpeakable] = await Promise.all([
+	// the shared Comments the hosts may read, the author's name if it may be said aloud, and a link Topic Post's article
+	const [comments, isAuthorSpeakable, linkPage] = await Promise.all([
 		loadSpeakableComments(discussion.topicPostId),
 		isUsernameSpeakable(discussion.authorUsername),
+		loadDiscussionLinkPage(discussion),
 	])
 
 	// embed a bounded excerpt only when the public Topic has topic memories
@@ -177,11 +188,30 @@ export async function writeTopicPostDiscussionScript(discussionId: string, hint?
 		hint,
 		litellmApiKey,
 		topicMemoryPrompt,
+		linkPage,
 	})
 	await db
 		.update(topicPostDiscussions)
 		.set({ script: turns, cost: sql`${topicPostDiscussions.cost} + ${costDollars}` })
 		.where(eq(topicPostDiscussions.id, discussionId))
+}
+
+// a link Topic Post's article: its link, and the part of its page's stored text, or of its link preview's text, that
+// the prompt reads. a written Topic Post has none
+async function loadDiscussionLinkPage(topicPost: {
+	kind: string
+	linkUrl: string | null
+}): Promise<DiscussionLinkPage | undefined> {
+	// a written Topic Post has no article
+	const linkUrl = toLinkTopicPostUrl(topicPost)
+	if (!linkUrl) {
+		return undefined
+	}
+	const linkTopicPostArticleText = await loadLinkTopicPostArticleText({
+		linkUrl,
+		maxChars: MAX_DISCUSSION_TOPIC_POST_CHARS,
+	})
+	return { linkUrl, pageText: linkTopicPostArticleText?.text ?? null }
 }
 
 // the post's shared Comments that pass the screen, each with its commenter's username. a Comment by a closed account

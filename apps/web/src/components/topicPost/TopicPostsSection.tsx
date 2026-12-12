@@ -1,18 +1,16 @@
 // the web's section of a Topic's Topic Posts, on the topic page: the shared section in the page's collapsible
 // section, in a card like the comment thread's with the button that starts a draft above the Topic Posts, and the page
 // buttons under the card as in the scan history
-import { createTopicPostDraft } from "@carlnotes/client/topicPostClient"
 import type { TopicPostCard as TopicPostCardFields, TopicPostsResponse } from "@carlnotes/contracts/topicPosts"
 import {
 	TopicPostsSection as SharedTopicPostsSection,
 	type TopicPostsSectionElements,
 } from "@carlnotes/core/components/TopicPostsSection"
+import { useNewTopicPost } from "@carlnotes/core/hooks/useNewTopicPost"
 import type { ServerCardPages } from "@carlnotes/core/hooks/useServerPagedCards"
-import { TOPIC_POST_LABELS, toTopicPostFailureMessage } from "@carlnotes/core/lib/topicPosts"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { useNavigate } from "@tanstack/react-router"
 import { NotebookPen } from "lucide-react"
-import { useState } from "react"
 import { toast } from "sonner"
 import { CARDS_SECTION_ELEMENTS } from "@/components/common/CardsSection"
 import { Button } from "@/components/primitives/button"
@@ -67,19 +65,11 @@ export function TopicPostsSection({
 	serverPages?: ServerCardPages<TopicPostCardFields>
 }) {
 	const navigate = useNavigate()
-	const [isCreating, setIsCreating] = useState(false)
-
-	// create the draft, then open its page, which shows its author the editor
-	const handleNewPost = async (): Promise<void> => {
-		setIsCreating(true)
-		const topicPostWriteResult = await createTopicPostDraft(topicId)
-		setIsCreating(false)
-		if (topicPostWriteResult.status === "saved") {
-			void navigate({ to: topicPostWriteResult.topicPost.path })
-		} else {
-			toast.error(toTopicPostFailureMessage(topicPostWriteResult, TOPIC_POST_LABELS.createError))
-		}
-	}
+	const { isCreating, createTopicPost } = useNewTopicPost({
+		topicId,
+		openPath: (path) => void navigate({ to: path }),
+		onError: toast.error,
+	})
 	return (
 		<SharedTopicPostsSection
 			topicPosts={topicPosts}
@@ -87,7 +77,7 @@ export function TopicPostsSection({
 			title={title}
 			emptyText={emptyText}
 			isCreating={isCreating}
-			onNewPost={() => void handleNewPost()}
+			onNewTopicPost={createTopicPost}
 			serverPages={serverPages}
 			elements={TOPIC_POSTS_SECTION_ELEMENTS}
 		/>

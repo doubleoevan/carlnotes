@@ -1,7 +1,7 @@
 // Topic Post publish workflow tests: the steps in order with the wait before the discussion, each step best effort,
 // and an edit's summary after its quiet wait
 import { beforeEach, expect, mock, test } from "bun:test"
-import { TOPIC_POST_DISCUSSION_WAIT_MS } from "@carlnotes/contracts/topicPosts"
+import { TOPIC_POST_DISCUSSION_WAIT_MS } from "@carlnotes/contracts/topicPostDiscussions"
 import * as temporalWorkflow from "@temporalio/workflow"
 
 // what the workflow did, in order, the steps a test makes fail, and whether the workflow runs on the patched code

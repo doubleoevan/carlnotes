@@ -4,6 +4,13 @@
 export const READING_WORDS_PER_MINUTE = 250
 
 /**
+ * Returns text with its markup characters escaped, safe inside an html element or a double-quoted attribute value.
+ */
+export function toEscapedHtmlText(text: string): string {
+	return text.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+}
+
+/**
  * Returns text on one line, with each run of whitespace, line breaks included, as one space and none at either end.
  */
 export function toOneLineText(text: string): string {

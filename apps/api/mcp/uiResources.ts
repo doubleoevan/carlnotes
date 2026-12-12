@@ -32,7 +32,7 @@ const MCP_VIEW_DESCRIPTIONS: Record<McpView, string> = {
 	scan: "A topic's running brew by stage and source, with stop, then its recap and podcast episode.",
 	news: "Brews News: who mentioned the user, then what happened on their topics over a week, a day, or an hour.",
 	"topic-posts": "A topic's Open Mic posts as cards, newest first, each opening its post.",
-	"topic-post": "An Open Mic post with its image, its body, its Coffee Break Recap, and its hot takes.",
+	"topic-post": "An Open Mic post with its image, its body, its Coffee Break Discussion, and its hot takes.",
 	dashboard: "Topic, Podcast, or Team Specials: the summary, Carl's AI summary, and the charts of visitors and plays.",
 	note: "A page's tasting notes, or one note with its body and hot takes, and a link to edit it on CarlNotes.",
 	team: "A team page: its header, cards, members, topics, notes, and the newest messages in its room.",

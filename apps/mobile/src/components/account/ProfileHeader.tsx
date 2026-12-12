@@ -1,12 +1,12 @@
 // the app's profile header: the shared header over the avatar picker with the user menu's Café count, the avatar, and
 // the screen's heading
-import { toAvatarImagePath } from "@carlnotes/contracts/avatars"
 import {
 	type ProfileHeaderElements,
 	type ProfileHeaderProps,
 	ProfileHeader as SharedProfileHeader,
 } from "@carlnotes/core/components/ProfileHeader"
 import { View } from "react-native"
+import { toUserAvatarImagePath } from "@/apiImages"
 import { UserAvatarPicker } from "@/components/avatar/UserAvatarPicker"
 import { Avatar, PAGE_AVATAR_SIZE } from "@/components/branding/Avatar"
 import { AnchorLink } from "@/components/common/AnchorLink"
@@ -39,7 +39,7 @@ const ELEMENTS: ProfileHeaderElements = {
 		<Avatar
 			ownerId={userId}
 			name={username}
-			imageUrl={avatarVersion ? toAvatarImagePath(userId, avatarVersion) : null}
+			imageUrl={toUserAvatarImagePath(userId, avatarVersion)}
 			size={PAGE_AVATAR_SIZE}
 		/>
 	),

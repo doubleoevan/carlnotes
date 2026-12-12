@@ -1,11 +1,11 @@
 // the Topic Post summary eval's promptfoo provider, which runs the summary writer under test
 
-import { summarizeTopicPost } from "@carlnotes/pipeline/topicPosts/summarizeTopicPost"
+import { summarizeTopicPost, type TopicPostSummaryInput } from "@carlnotes/pipeline/topicPosts/summarizeTopicPost"
+import { runWithRetries } from "@carlnotes/server/retry"
 import type { ApiProvider, CallApiContextParams, ProviderResponse } from "promptfoo"
-import type { TopicPostSummaryCase } from "./topicPostSummaryCases"
 
-// the variables that a case gives the writer
-type TopicPostSummaryVariables = Pick<TopicPostSummaryCase, "title" | "html">
+// how many times a case's summary is tried, once more after a timed-out model call
+const SUMMARY_ATTEMPTS = 2
 
 // the writer under test. its output is the summary
 export const topicPostSummaryWriter: ApiProvider = {
@@ -13,10 +13,16 @@ export const topicPostSummaryWriter: ApiProvider = {
 	callApi: writeCaseSummary,
 }
 
-// write one case's summary through the app's own writer
+// write one case's summary through the app's own writer, from the variables the case gives it
 async function writeCaseSummary(_renderedPrompt: string, context?: CallApiContextParams): Promise<ProviderResponse> {
-	const topicPostSummaryVariables = context?.vars as TopicPostSummaryVariables
-	const { title, html } = topicPostSummaryVariables
-	const { summary, costDollars } = await summarizeTopicPost({ title, html })
-	return { output: summary, cost: costDollars }
+	// the summary, written once more after a timed-out model call. a link case's summary that still repeats its page has
+	// none, which shows as an empty output
+	const topicPostSummaryInput = context?.vars as TopicPostSummaryInput
+	const { summary, costDollars } = await runWithRetries({
+		attempts: SUMMARY_ATTEMPTS,
+		delayMs: 0,
+		runAttempt: () => summarizeTopicPost(topicPostSummaryInput),
+		isRetryable: (error) => error instanceof Error && error.name === "TimeoutError",
+	})
+	return { output: summary ?? "", cost: costDollars }
 }

@@ -7,6 +7,17 @@
 export const SKELETON_SHAPE_CLASS = "rounded bg-muted-foreground/20"
 
 /**
+ * A raised card on a screen: the card fill, its border and corner, the raised shadow, and the padding inside. A caller
+ * adds its own margins and gap.
+ */
+export const CARD_CLASS = "rounded-lg border border-border bg-card p-4 shadow-raised"
+
+/**
+ * The card a section's content sits in, as the web's info card draws it: the separator border and the wider padding.
+ */
+export const INFO_CARD_CLASS = "rounded-lg border border-separator bg-card p-5 shadow-raised"
+
+/**
  * A collapsible section's box, with the gap under it.
  */
 export const COLLAPSIBLE_SECTION_CLASS = "mb-3"

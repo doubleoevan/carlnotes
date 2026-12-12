@@ -169,6 +169,11 @@ export const SCROLL_REGION_FOCUS_CLASS =
 
 export const CARD_CLASS = "bg-card rounded-lg border p-4 shadow-raised"
 
+/**
+ * A link preview card that fills its column, in place of the narrower width a chat message's card keeps.
+ */
+export const FULL_WIDTH_LINK_PREVIEW_CLASS = "max-w-none @lg:max-w-none"
+
 // the filled primary color of an icon that shows an active state
 export const ACTIVE_ICON_CLASS = "text-primary fill-current"
 
@@ -356,7 +361,7 @@ export const ROW_AVATAR_SKELETON_CLASS = "bg-muted size-6 shrink-0 animate-pulse
 /**
  * A topic image in a Topics row: a step narrower than the page header's, with the slight corner a small image keeps.
  */
-export const LIST_TOPIC_IMAGE_CLASS = "w-30 rounded-xs sm:w-36"
+export const LIST_TOPIC_IMAGE_CLASS = "w-30 rounded-lg sm:w-36"
 
 /**
  * The h1 of a page shell: the display font, with the icon of the page's header menu item in front.

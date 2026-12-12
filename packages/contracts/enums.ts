@@ -241,9 +241,21 @@ export type UncheckedImageSubjectKind = (typeof uncheckedImageSubjectKinds)[numb
 // the sizes a topic image is derived into: the page and the cards, a directory row, and a search result
 export const topicImageSizes = ["page", "list", "thumbnail"] as const
 export type TopicImageSize = (typeof topicImageSizes)[number]
-// where a topic image came from: a model render, or the owner's upload
+// where a topic image came from, as a response names it: a model render, or the owner's upload
 export const topicImageOrigins = ["generated", "uploaded"] as const
 export type TopicImageOrigin = (typeof topicImageOrigins)[number]
+// where a stored image came from: the two above, or a link Topic Post's article preview, which a response names as an
+// upload
+export const storedTopicImageOrigins = [...topicImageOrigins, "linkPreview"] as const
+export type StoredTopicImageOrigin = (typeof storedTopicImageOrigins)[number]
+
+/**
+ * Returns the origin a response names for a stored image's origin: an article preview's image reads as an upload, and
+ * no image has no origin.
+ */
+export function toTopicImageOrigin(storedTopicImageOrigin: StoredTopicImageOrigin | null): TopicImageOrigin | null {
+	return storedTopicImageOrigin === "linkPreview" ? "uploaded" : storedTopicImageOrigin
+}
 // why a topic image render ran: the topic's creation, the owner's regenerate, an admin's regenerate from a report, the
 // backfill, or a resize pass that derives the sizes again without a model call
 export const topicImageRenderKinds = ["create", "regenerate", "admin", "backfill", "resize"] as const
@@ -266,7 +278,10 @@ export const reportResolutions = ["removed", "cleared", "blocked"] as const
 export const reactionTypes = ["like", "celebrate", "support", "love", "insightful", "funny"] as const
 // what a Comment hangs on. a post is a published Topic Post
 export const commentTargetKinds = ["finding", "podcastEpisode", "topic", "post"] as const
-// why a topic post discussion was recorded: the post's publishing, or an editor's regenerate
+// what a Topic Post holds: the author's own writing, or a link to an article on another site with the author's note
+export const topicPostKinds = ["written", "link"] as const
+export type TopicPostKind = (typeof topicPostKinds)[number]
+// why a topic post discussion was recorded: the Topic Post's publishing, or an editor's regenerate
 export const topicPostDiscussionKinds = ["publish", "regenerate"] as const
 export type TopicPostDiscussionKind = (typeof topicPostDiscussionKinds)[number]
 // where a topic post discussion stands. recording until it publishes or fails

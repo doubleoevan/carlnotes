@@ -20,7 +20,7 @@ import { buildInspectionFieldNotesPrompt } from "@carlnotes/pipeline/inspections
 import { buildInspectionFindingTitlesPrompt } from "@carlnotes/pipeline/inspections/writeInspectionFindingTitles"
 import { buildPersonalSourcesContextPrompt } from "@carlnotes/pipeline/personalSources/contextPrompt"
 import { buildOutlinePrompt, buildSegmentPrompt } from "@carlnotes/pipeline/podcast/generatePodcastEpisodeScript"
-import { buildScorePrompt } from "@carlnotes/pipeline/review/score"
+import { buildScorePrompt } from "@carlnotes/pipeline/review/resourceScoring"
 import { buildScanReportPrompt } from "@carlnotes/pipeline/review/summarize"
 import { toTopicImagePrompt } from "@carlnotes/pipeline/topicImages/writeTopicImageScene"
 import {
@@ -104,6 +104,28 @@ export async function writeSamplePrompts(): Promise<[string, boolean][]> {
 		authorUsername: "sample-author",
 		comments: [{ username: "sample-reader", body: "A sample comment." }],
 		hint: "a sample note",
+	})
+
+	// a link Topic Post's summary and discussion read a sample article, its site, and the author's note
+	const sampleLinkPage = {
+		linkUrl: "https://example.com/sample-article",
+		pageText: "Sample article text.",
+	}
+	const linkTopicPostSummaryResult = await buildTopicPostSummaryPrompt({
+		kind: "link",
+		title: "Sample article",
+		html: "<p>A sample note.</p>",
+		linkUrl: sampleLinkPage.linkUrl,
+		pageText: sampleLinkPage.pageText,
+		topicName: "sample topic",
+		topicPrompt: "sample topic context",
+	})
+	const linkTopicPostDiscussionResult = await buildTopicPostDiscussionPrompt({
+		title: "Sample article",
+		html: "<p>A sample note.</p>",
+		authorUsername: "sample-author",
+		comments: [],
+		linkPage: sampleLinkPage,
 	})
 
 	// the report prompt renders over a minimal sample scan
@@ -351,6 +373,8 @@ export async function writeSamplePrompts(): Promise<[string, boolean][]> {
 		["dashboard AI summary prompt", dashboardAiSummaryResult.prompt],
 		["topic post summary prompt", topicPostSummaryResult.prompt],
 		["topic post discussion prompt", topicPostDiscussionResult.prompt],
+		["link topic post summary prompt", linkTopicPostSummaryResult.prompt],
+		["link topic post discussion prompt", linkTopicPostDiscussionResult.prompt],
 		["scan report prompt", reportResult.prompt],
 		["episode outline prompt", outlineResult.prompt],
 		["episode segment prompt", segmentResult.prompt],

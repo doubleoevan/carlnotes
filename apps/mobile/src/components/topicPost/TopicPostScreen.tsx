@@ -3,14 +3,10 @@ import { authClient } from "@carlnotes/client/authClient"
 import { fetchTopicPostPageRead } from "@carlnotes/client/pageReadClient"
 import { deleteTopicPost } from "@carlnotes/client/topicPostClient"
 import type { TopicPostResponse } from "@carlnotes/contracts/topicPosts"
-import {
-	TopicPostPage as SharedTopicPostPage,
-	type TopicPostPageElements,
-} from "@carlnotes/core/components/TopicPostPage"
+import { TopicPostPage as SharedTopicPostPage } from "@carlnotes/core/components/TopicPostPage"
 import { useTopicPostView } from "@carlnotes/core/hooks/useTopicPostView"
-import { toTopicPostWithUserState } from "@carlnotes/core/lib/pageUserStates"
+import { toTopicPostLinkClickExtraCount } from "@carlnotes/core/lib/linkTopicPosts"
 import { toTopicPostRankedItem } from "@carlnotes/core/lib/rankDialog"
-import { EDIT_IMAGE_DIALOG_TITLES } from "@carlnotes/core/lib/topicImageEditor"
 import { toTopicPostDiscussionStatusRead } from "@carlnotes/core/lib/topicPostDiscussions"
 import {
 	isTopicPostEditorShown,
@@ -23,15 +19,14 @@ import {
 	toTopicPostImageReport,
 	toTopicPostShare,
 } from "@carlnotes/core/lib/topicPosts"
+import { toCreatedTopicPost } from "@carlnotes/core/stores/createdTopicPostStore"
+import { isOpenedLinkTopicPost, toOpenedTopicPost } from "@carlnotes/core/stores/openedTopicPostStore"
 import { registerChatTopicPost, useRegisterChatTopicPost } from "@carlnotes/core/stores/topicPostChatStore"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { router, useFocusEffect, useLocalSearchParams, usePathname } from "expo-router"
-import { X } from "lucide-react-native"
-import { type ReactNode, useCallback, useState } from "react"
+import { useCallback, useState } from "react"
 import { View } from "react-native"
-import { AnchorLink } from "@/components/common/AnchorLink"
 import { ConfirmDialog } from "@/components/common/ConfirmDialog"
-import { DetailsLine } from "@/components/common/DetailsLine"
 import { LoadFailedNotice } from "@/components/common/LoadFailedNotice"
 import { ProfileRankDialog } from "@/components/common/RankDialog"
 import { ReportIssueDialog } from "@/components/common/ReportIssueDialog"
@@ -39,98 +34,40 @@ import { ViewerCountLine } from "@/components/common/ViewerCountLine"
 import { PageScreen } from "@/components/layout/PageScreen"
 import { PageSkeleton } from "@/components/layout/PageSkeleton"
 import { NoteEditorScreen } from "@/components/note/NoteEditorScreen"
-import { Button } from "@/components/primitives/button"
-import { Icon } from "@/components/primitives/icon"
 import { Text } from "@/components/primitives/text"
 import { ShareTopicSheet } from "@/components/share/ShareTopic"
-import { CommentMentionBadge } from "@/components/social/CommentMentionBadge"
-import { ReactionRow } from "@/components/social/ReactionRow"
 import { SocialSection } from "@/components/social/SocialSection"
 import { EditImageDialog } from "@/components/topic/EditImageDialog"
-import { TopicByline } from "@/components/topic/TopicByline"
-import { TopicHeaderImage } from "@/components/topic/TopicImageButton"
 import { useIsScreenActive } from "@/hooks/useIsScreenActive"
-import { TopicPostBody } from "./TopicPostBody"
-import { TOPIC_POST_DISCUSSION_CARD_ELEMENTS } from "./TopicPostDiscussionCard"
-import { TopicPostEditor } from "./TopicPostEditor"
-import { TopicPostInfo } from "./TopicPostInfo"
+import { TOPIC_POST_ACTION_BAR_ELEMENTS } from "./TopicPostActionBar"
 import { toTopicPostPageActionOptions } from "./topicPostPageActions"
-
-// the app's elements: the image beside the title with the byline and the details line under it at full width, as on
-// the podcast episode screen and the web at phone width, the note's typography on a card, and the app's editor
-export const TOPIC_POST_PAGE_ELEMENTS: TopicPostPageElements = {
-	Header: ({ image, title, children }) => (
-		<View className="mt-4">
-			<View className="flex-row items-start gap-4">
-				{image}
-				<View className="min-w-0 flex-1">{title}</View>
-			</View>
-			{children}
-		</View>
-	),
-	Image: ({ image, name, isPending, onEdit }) => (
-		<TopicHeaderImage
-			image={image}
-			name={name}
-			isPending={isPending}
-			editLabel={EDIT_IMAGE_DIALOG_TITLES.topicPost}
-			onEdit={onEdit}
-		/>
-	),
-	Title: ({ info, mentionBadge, children }) => (
-		<View className="min-w-0 flex-row items-start gap-2">
-			<Text accessibilityRole="header" className="min-w-0 flex-1 font-display text-2xl leading-tight">
-				{children}
-			</Text>
-			{info}
-			{mentionBadge}
-		</View>
-	),
-	Info: TopicPostInfo,
-	MentionBadge: ({ commentMentions }) => <CommentMentionBadge commentMentions={commentMentions} place="title" />,
-	BylineRow: ({ children }) => (
-		<View className="mt-1.5 flex-row flex-wrap items-center gap-x-3 gap-y-1">{children}</View>
-	),
-	Byline: ({ author, topic }) => (
-		<View className="min-w-0 shrink flex-row flex-wrap items-center gap-x-1">
-			<TopicByline topic={{ owner: author, teamLink: null }} label={TOPIC_POST_LABELS.writtenBy} isPage />
-			<Text className="text-sm text-muted-foreground">
-				{"for "}
-				<AnchorLink asChild href={topic.path} accessibilityLabel={`Open ${topic.name}`}>
-					<Text className="text-sm text-link">{topic.name}</Text>
-				</AnchorLink>
-			</Text>
-		</View>
-	),
-	Reactions: ReactionRow,
-	DetailsLine: (props) => <DetailsLine className="mt-1" {...props} />,
-	discussionElements: TOPIC_POST_DISCUSSION_CARD_ELEMENTS,
-	Body: TopicPostBody,
-	Editor: TopicPostEditor,
-}
+import { TOPIC_POST_PAGE_ELEMENTS, TOPIC_POST_SKELETON_ELEMENTS } from "./topicPostPageElements"
 
 /**
- * A Topic Post's screen: the published Topic Post with its comment thread, or the editor on its author's draft.
+ * Shows a Topic Post with its comment thread, or its author's editor with Done.
  */
 export function TopicPostScreen() {
 	// scope the Topic Post to its account and route identity
-	const { topicId, topicPostId } = useLocalSearchParams<{ topicId: string; topicPostId: string }>()
+	const { topicPostId } = useLocalSearchParams<{ topicPostId: string }>()
 	const { data: session } = authClient().useSession()
 	const queryClient = useQueryClient()
 	const queryKey = ["topic-post", session?.user.id ?? null, topicPostId]
 	const query = useQuery({
 		queryKey,
 		queryFn: async () => {
-			// the page read with the user state merged into the shared copy
-			const topicPostPageRead = await fetchTopicPostPageRead(topicPostId)
-			return toTopicPostWithUserState(topicPostPageRead)
+			// the page read with the user state merged into the shared copy, which replaces a draft New post just created.
+			// its kind is kept for its next loading state
+			return toOpenedTopicPost(await fetchTopicPostPageRead(topicPostId))
 		},
+		// a draft that New post just created shows at once
+		placeholderData: () => toCreatedTopicPost(topicPostId),
 		gcTime: 0,
 		staleTime: 0,
 		retry: false,
 	})
 	const { refetch } = query
-	const [isEditing, setIsEditing] = useState(false)
+	// whether the author edits the Topic Post, where null opens a draft in its editor, and the open dialogs
+	const [isEditing, setIsEditing] = useState<boolean | null>(null)
 	const [isDeleteOpen, setIsDeleteOpen] = useState(false)
 	const [isImageDialogOpen, setIsImageDialogOpen] = useState(false)
 	const [isShareOpen, setIsShareOpen] = useState(false)
@@ -184,7 +121,13 @@ export function TopicPostScreen() {
 	if (!topicPost) {
 		return (
 			<PageScreen title="Post" contentClassName="mt-0 gap-4" header={<View />}>
-				{query.isPending && <PageSkeleton kind="topicPost" pageElements={TOPIC_POST_PAGE_ELEMENTS} />}
+				{query.isPending && (
+					<PageSkeleton
+						kind="topicPost"
+						pageElements={TOPIC_POST_SKELETON_ELEMENTS}
+						isLinkTopicPost={isOpenedLinkTopicPost(topicPostId)}
+					/>
+				)}
 				{query.isError && (
 					<LoadFailedNotice
 						className="py-4"
@@ -206,7 +149,11 @@ export function TopicPostScreen() {
 			isSignedIn={Boolean(session)}
 			isEditing={isEditing}
 			commentCount={commentCount}
-			onPublished={(publishedTopicPost) => queryClient.setQueryData(queryKey, publishedTopicPost)}
+			onPublished={(publishedTopicPost) => {
+				// close the editor, and cancel a read still loading so it never replaces the published Topic Post
+				setIsEditing(false)
+				void queryClient.cancelQueries({ queryKey }).then(() => queryClient.setQueryData(queryKey, publishedTopicPost))
+			}}
 			onEditDone={() => {
 				setIsEditing(false)
 				void refetch()
@@ -214,31 +161,32 @@ export function TopicPostScreen() {
 			onChanged={() => void refetch()}
 			readDiscussionStatus={toTopicPostDiscussionStatusRead(topicPost, isScreenActive)}
 			onEditImage={topicPost.canEditImage ? () => setIsImageDialogOpen(true) : undefined}
+			actionBar={{
+				elements: TOPIC_POST_ACTION_BAR_ELEMENTS,
+				onShare: () => setIsShareOpen(true),
+				onError: showClientError,
+			}}
 			elements={TOPIC_POST_PAGE_ELEMENTS}
 		>
-			{/* the Topic Post's comment thread, whose first page came with the Topic Post */}
-			<SocialSection
-				target={{ kind: "post", id: topicPost.id }}
-				firstPage={topicPost.commentThread}
+			{/* a published Topic Post's comment thread, whose first page came with the Topic Post */}
+			<TopicPostCommentThread
+				topicPost={topicPost}
 				isSignedIn={Boolean(session)}
-				topicId={topicPost.topicId}
-				isTopicOwner={topicPost.isTopicOwner}
 				onCommentCountChange={setCommentCount}
 			/>
-			{/* a published Topic Post's visitors, the page's last line */}
+			{/* the visitors, with a link Topic Post's Link Clicks for its author, on the page's last line */}
 			<TopicPostVisitorsLine topicPost={topicPost} />
 		</SharedTopicPostPage>
 	)
 	if (isEditorShown) {
-		return <TopicPostEditorScreen closePath={`/topics/${topicId}`}>{topicPostPage}</TopicPostEditorScreen>
+		return <NoteEditorScreen contentClassName="px-4 pt-4">{topicPostPage}</NoteEditorScreen>
 	}
 
-	// the actions menu, whose options open the share sheet, the editor, the rank sheet, the delete confirmation, and
+	// the actions menu, whose options open the editor, the rank sheet, the delete confirmation, and
 	// each body image's report
 	const options = toTopicPostPageActionOptions({
 		topicPost,
 		bodyImageReports: toTopicPostBodyImageReports(topicPost, Boolean(session)),
-		onShare: () => setIsShareOpen(true),
 		onEdit: () => setIsEditing(true),
 		onRankProfile: () => setIsProfileRankDialogOpen(true),
 		onDelete: () => setIsDeleteOpen(true),
@@ -263,7 +211,7 @@ export function TopicPostScreen() {
 			contentClassName="mt-0 gap-2"
 		>
 			{topicPostPage}
-			{/* the actions menu's share sheet, the topic's own with this Topic Post shared in the topic's place */}
+			{/* the top row's share sheet, the topic's own with this Topic Post shared in the topic's place */}
 			{isShareOpen && <ShareTopicSheet {...toTopicPostShare(topicPost)} onClose={() => setIsShareOpen(false)} />}
 			{/* the image sheet that a press on an editor's header image opens */}
 			{isImageDialogOpen && (
@@ -305,23 +253,6 @@ export function TopicPostScreen() {
 	)
 }
 
-// the editor's screen, as the note's, with the close control over the editor
-function TopicPostEditorScreen({ closePath, children }: { closePath: string; children: ReactNode }) {
-	return (
-		<NoteEditorScreen contentClassName="px-4 pt-4">
-			{/* return to the Topic Post's topic. the editor sends a waiting save as it closes */}
-			<View className="mb-2 flex-row items-center justify-end">
-				<AnchorLink href={closePath} shouldDismissTo accessibilityLabel="Close post" asChild>
-					<Button accessibilityLabel="Close post" variant="ghost" size="icon">
-						<Icon as={X} className="size-4 text-foreground" />
-					</Button>
-				</AnchorLink>
-			</View>
-			{children}
-		</NoteEditorScreen>
-	)
-}
-
 // the report sheet of the body image the actions menu chose
 function TopicPostBodyImageReportSheet({
 	report,
@@ -343,7 +274,33 @@ function TopicPostBodyImageReportSheet({
 	)
 }
 
-// a published Topic Post's Visitors line, read while the Topic Post's screen is the active route. a draft has none
+// a published Topic Post's comment thread, whose first page came with the Topic Post. a draft has none
+function TopicPostCommentThread({
+	topicPost,
+	isSignedIn,
+	onCommentCountChange,
+}: {
+	topicPost: TopicPostResponse
+	isSignedIn: boolean
+	onCommentCountChange: (commentCount: number | null) => void
+}) {
+	if (!topicPost.publishedAt) {
+		return null
+	}
+	return (
+		<SocialSection
+			target={{ kind: "post", id: topicPost.id }}
+			firstPage={topicPost.commentThread}
+			isSignedIn={isSignedIn}
+			topicId={topicPost.topicId}
+			isTopicOwner={topicPost.isTopicOwner}
+			onCommentCountChange={onCommentCountChange}
+		/>
+	)
+}
+
+// a published Topic Post's Visitors line with a link Topic Post's Link Clicks for its author, read while the Topic
+// Post's screen is the active route. a draft has none
 function TopicPostVisitorsLine({ topicPost }: { topicPost: TopicPostResponse }) {
 	const pathname = usePathname()
 	if (!topicPost.publishedAt) {
@@ -353,6 +310,7 @@ function TopicPostVisitorsLine({ topicPost }: { topicPost: TopicPostResponse }) 
 		<ViewerCountLine
 			viewerCountPage={{ kind: "topicPost", id: topicPost.id, isPublic: topicPost.isTopicPublic }}
 			savedViewerCount={topicPost.viewerCount}
+			extraCount={toTopicPostLinkClickExtraCount(topicPost)}
 			isActiveRoute={pathname === `/topics/${topicPost.topicId}/posts/${topicPost.id}`}
 		/>
 	)

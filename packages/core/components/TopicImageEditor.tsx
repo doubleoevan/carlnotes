@@ -25,10 +25,10 @@ import {
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { type ComponentType, type ReactNode, useState } from "react"
 import { useTopicImageRender } from "../hooks/useTopicImageRender"
+import { REGENERATE_LABEL } from "../lib/labels"
 import {
 	type EditableImageKind,
 	hasRegenerationLeft,
-	REGENERATE_LABEL,
 	TOPIC_IMAGE_PROMPT_LABEL,
 	TOPIC_IMAGE_RENDERING_TEXT,
 	TOPIC_IMAGE_SAVE_FAILED_TEXT,

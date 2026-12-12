@@ -31,7 +31,7 @@ a day.
 | Members per team you lead | 15 | Unlimited | Unlimited | Unlimited | Unlimited | Unlimited |
 | Coffee Break podcast episodes | Up to 10 minutes per brew, latest kept | Up to 30 minutes per brew, every full one kept | Up to 30 minutes per brew, every full one kept | Up to 30 minutes per brew, every full one kept | Up to 30 minutes per brew, every full one kept | Up to 30 minutes per brew, every full one kept |
 | Image regenerations a month | 2 | 15 | 30 | 30 | 30 | 30 |
-| Coffee Break Recap regenerations a month | 2 | 10 | 20 | 20 | 20 | 20 |
+| Coffee Break Discussion regenerations a month | 2 | 10 | 20 | 20 | 20 | 20 |
 
 
 All three Enterprise plans include Premium and [Health Code Inspections](/docs/topics/health-code-inspections/). Choose one public or private GitHub repository on Enterprise, up to three on Growth or up to ten on Scale. New inspections default to monthly. All three plans offer weekly Tech Stack inspections. Growth and Scale also offer weekly Performance and Code Quality inspections.

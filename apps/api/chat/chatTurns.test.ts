@@ -6,11 +6,12 @@ import { CHAT_HISTORY_TURNS } from "@carlnotes/contracts/chatTurns"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import { CHAT_COST_PER_MILLION_TOKENS, EXA_COST_PER_SEARCH, tokenCost } from "@carlnotes/models/budget"
 import * as analytics from "@carlnotes/server/analytics"
+import { decryptChatText } from "@carlnotes/server/privateText"
 import { TEST_ANALYTICS_PROPERTIES } from "../analyticsTestFixtures"
 import * as authorization from "../authorization"
 import * as chatAttachmentReads from "./chatAttachmentReads"
 import { loadChatTurns, saveChatTurn, type ToChatTurnRowOptions, toChatTurnRow } from "./chatTurns"
-import { decryptChatJson, decryptChatText, encryptChatText } from "./encryption"
+import { decryptChatJson, encryptChatText } from "./encryption"
 import * as linkPreviews from "./linkPreviews"
 
 // put the connection pool's own query and the spies back after each test

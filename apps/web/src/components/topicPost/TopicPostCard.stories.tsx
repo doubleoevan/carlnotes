@@ -1,11 +1,13 @@
-// the Topic Post card: a published Topic Post with its summary and reactions, its author's draft, and a Topic Post
-// with neither
+// the Topic Post card: a published Topic Post with its summary and reactions, a link Topic Post, its author's draft,
+// and a Topic Post with neither
 import { fetchTopicPost } from "@carlnotes/client/topicPostClient"
 import {
 	TOPIC_POST_CARD_STORY,
 	TOPIC_POST_DISCUSSION_STORY,
 	TOPIC_POST_DRAFT_CARD_STORY,
+	TOPIC_POST_LINK_CARD_STORY,
 } from "@carlnotes/core/lib/topicPostStories"
+import { toLinkTopicPostDetailsText } from "@carlnotes/core/lib/topicPosts"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
 import { expect, fn, mocked, within } from "storybook/test"
 import { findVisibleByText } from "../../../.storybook/play"
@@ -34,6 +36,16 @@ export const Default: Story = {
 		await findVisibleByText(TOPIC_POST_CARD_STORY.summary ?? "")
 		await expect(popover.getByText("Carl's Notes")).toBeVisible()
 		await expect(popover.getByRole("link", { name: TOPIC_POST_CARD_STORY.topicName })).toBeVisible()
+	},
+}
+
+// a link Topic Post's card reads Posted by and its domain with an arrow where a written Topic Post reads its reading
+// time
+export const LinkTopicPost: Story = {
+	args: { topicPost: TOPIC_POST_LINK_CARD_STORY },
+	play: async ({ canvas }) => {
+		await expect(canvas.getByText("Posted by")).toBeVisible()
+		await expect(canvas.getByText(`Nov 3, 2026 · ${toLinkTopicPostDetailsText("medium.com")}`)).toBeVisible()
 	},
 }
 

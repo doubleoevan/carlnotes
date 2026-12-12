@@ -1,6 +1,6 @@
-import { toAvatarImagePath } from "@carlnotes/contracts/avatars"
 import type { ProfileIdentity } from "@carlnotes/contracts/profiles"
 import { toProfilePath } from "@carlnotes/contracts/seo"
+import { toUserAvatarImagePath } from "@/apiImages"
 import { Avatar } from "@/components/branding/Avatar"
 import { toTouchTargetHitSlop } from "@/components/primitives/button"
 import { Text } from "@/components/primitives/text"
@@ -26,7 +26,7 @@ export function UserProfileLink({
 			<Avatar
 				ownerId={user.userId}
 				name={user.username}
-				imageUrl={user.avatarVersion ? toAvatarImagePath(user.userId, user.avatarVersion) : null}
+				imageUrl={toUserAvatarImagePath(user.userId, user.avatarVersion)}
 			/>
 			<Text className="shrink text-sm text-link">{displayName}</Text>
 		</AnchorLink>

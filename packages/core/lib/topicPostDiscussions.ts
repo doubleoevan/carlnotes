@@ -1,10 +1,11 @@
 // what a Topic Post's discussion card reads: its copy, its line under the title, its transcript, and whether
-// Regenerate shows
+// Record or Regenerate shows
 import { fetchTopicPostDiscussionStatus } from "@carlnotes/client/statusReadClient"
 import type { PodcastEpisodeTranscriptTurn } from "@carlnotes/contracts/podcast"
 import { STATUS_FIRST_POLL_MS, type TopicPostDiscussionStatusRead } from "@carlnotes/contracts/statusReads"
-import { TOPIC_POST_DISCUSSION_TITLE, type TopicPostResponse } from "@carlnotes/contracts/topicPosts"
-import { toPodcastEpisodeDayAndDurationLabels, toPodcastEpisodeDurationLabel } from "./labels"
+import { TOPIC_POST_DISCUSSION_TITLE } from "@carlnotes/contracts/topicPostDiscussions"
+import type { TopicPostResponse } from "@carlnotes/contracts/topicPosts"
+import { REGENERATE_LABEL, toPodcastEpisodeDayAndDurationLabels, toPodcastEpisodeDurationLabel } from "./labels"
 import { hasRegenerationLeft } from "./topicImageEditor"
 
 // how often a page reads its post again while a discussion records
@@ -30,11 +31,12 @@ export function toTopicPostDiscussionStatusRead(
 export const TOPIC_POST_DISCUSSION_LABELS = {
 	title: TOPIC_POST_DISCUSSION_TITLE,
 	hosts: "Carl and Vienna discuss amongst themselves",
-	recording: "Carl and Vienna are discussing.",
-	recordingAgain: "Carl and Vienna are discussing it again.",
+	recording: "Carl and Vienna are discussing…",
+	recordingAgain: "Carl and Vienna are discussing it again…",
 	notRecorded: "Not recorded yet.",
-	regenerate: "Regenerate",
-	regenerating: "Starting…",
+	record: "Record",
+	regenerate: REGENERATE_LABEL,
+	starting: "Starting…",
 	cancel: "Cancel",
 	hintLabel: "Discussion prompt",
 	regenerateError: "Carl couldn't start that recording. Try again in a moment.",
@@ -93,9 +95,22 @@ export function toTopicPostDiscussionInfoText(
 }
 
 /**
- * Returns whether the reader may start a recording now: one who may publish on the post's Topic, with a regeneration
- * left this month, while none is recording.
+ * Returns whether the reader may start a recording now: one who may publish on the Topic Post's Topic, while none is
+ * recording. A first recording needs no regeneration left this month, and a new one does.
  */
-export function isDiscussionRegenerateShown(topicPost: DiscussionTopicPost): boolean {
-	return hasRegenerationLeft(topicPost.discussionRegenerationQuota) && !topicPost.discussion?.isRecording
+export function isDiscussionActionShown(topicPost: DiscussionTopicPost): boolean {
+	// only whoever may publish, and never over a recording on its way
+	const { discussionRegenerationQuota } = topicPost
+	if (!discussionRegenerationQuota || topicPost.discussion?.isRecording) {
+		return false
+	}
+	return isDiscussionRecordShown(topicPost) || hasRegenerationLeft(discussionRegenerationQuota)
+}
+
+/**
+ * Returns whether the card's button records a Topic Post that has no recording yet, which starts at once with no note,
+ * instead of opening the regenerate form.
+ */
+export function isDiscussionRecordShown(topicPost: Pick<TopicPostResponse, "discussion">): boolean {
+	return !topicPost.discussion?.id
 }

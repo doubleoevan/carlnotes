@@ -10,7 +10,7 @@ import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import { registerTelemetry } from "ai"
 import { buildTopicScanContext } from "../attach"
 import { buildSearchPrompt } from "../ingest/search"
-import { scoreResource } from "../review/score"
+import { scoreResource } from "../review/resourceScoring"
 import { loadTopicContext, toTopicContextText } from "../review/topicContext"
 import { PersonalSourcesReviewError, toPrivateReviewError } from "./reviewContext"
 

@@ -1,9 +1,11 @@
-// the topic post MCP view: a published Topic Post with its discussion's player and its comment thread. its reactions
-// and its thread call their tools through the host. a story has no host
+// the topic post MCP view: a published Topic Post with its discussion's player and its comment thread, and its author's
+// link Topic Post with and without Carl's Take. its reactions and its thread call their tools through the host. a story
+// has no host
 import { MCP_VIEW_META_KEY, type McpViewData } from "@carlnotes/contracts/mcpViews"
 import { toTestCommentThread } from "@carlnotes/contracts/socialTestFixtures"
 import type { TopicPostResponse } from "@carlnotes/contracts/topicPosts"
-import { TOPIC_POST_DISCUSSION_STORY } from "@carlnotes/core/lib/topicPostStories"
+import { TOPIC_POST_DISCUSSION_STORY, TOPIC_POST_LINK_STORY } from "@carlnotes/core/lib/topicPostStories"
+import { TOPIC_POST_LABELS } from "@carlnotes/core/lib/topicPosts"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
 import { expect } from "storybook/test"
 import { setMcpViewData } from "./mcpViewHost"
@@ -35,8 +37,8 @@ export const Visitor: Story = {
 	parameters: { session: "visitor" },
 	play: async ({ canvas }) => {
 		await expect(canvas.getByRole("heading", { level: 1, name: /Light roasts, ranked/ })).toBeVisible()
-		await expect(canvas.getByText("Coffee Break Recap")).toBeVisible()
-		await expect(canvas.queryByRole("button", { name: "Regenerate" })).toBeNull()
+		await expect(canvas.getByText("Coffee Break Discussion")).toBeVisible()
+		await expect(canvas.queryByRole("button", { name: TOPIC_POST_LABELS.regenerateTake })).toBeNull()
 	},
 }
 
@@ -51,6 +53,34 @@ export const WithoutDiscussion: Story = {
 	...SignedIn,
 	args: { topicPost: { ...TOPIC_POST_STORY, discussion: null } },
 	play: async ({ canvas }) => {
-		await expect(canvas.queryByText("Coffee Break Recap")).toBeNull()
+		await expect(canvas.queryByText("Coffee Break Discussion")).toBeNull()
+	},
+}
+
+// the author's link Topic Post: Carl's Take with no Regenerate and no play button
+export const AuthorLinkTopicPost: Story = {
+	...SignedIn,
+	args: { topicPost: { ...TOPIC_POST_LINK_STORY, commentThread: toTestCommentThread(), isAuthor: true } },
+	play: async ({ canvas }) => {
+		await expect(canvas.getByRole("heading", { level: 2, name: TOPIC_POST_LABELS.carlsTake })).toBeVisible()
+		await expect(canvas.queryByRole("button", { name: TOPIC_POST_LABELS.regenerateTake })).toBeNull()
+	},
+}
+
+// the author's link Topic Post whose take never came shows no Carl's Take card, as a reader's page does
+export const AuthorLinkTopicPostNoTake: Story = {
+	...SignedIn,
+	args: {
+		topicPost: {
+			...TOPIC_POST_LINK_STORY,
+			commentThread: toTestCommentThread(),
+			isAuthor: true,
+			summary: null,
+			discussion: null,
+		},
+	},
+	play: async ({ canvas }) => {
+		await expect(canvas.queryByRole("heading", { level: 2, name: TOPIC_POST_LABELS.carlsTake })).toBeNull()
+		await expect(canvas.queryByText(TOPIC_POST_LABELS.noTake)).toBeNull()
 	},
 }

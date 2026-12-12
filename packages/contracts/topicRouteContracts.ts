@@ -4,7 +4,7 @@
 import { z } from "zod"
 import type { ApiRouteContract } from "./apiRouteContracts"
 import { cardsPageQuery } from "./cardPages"
-import { topicFindingLinkPreviewResponse } from "./chat"
+import { linkPreviewResponse } from "./chat"
 import { homeQuery, homeResponse, podcastEpisodeCardsPage, yourTopicsPage } from "./home"
 import { inviteAcceptResponse, inviteCreateResponse } from "./invites"
 import {
@@ -334,7 +334,7 @@ export const topicRouteContracts: Record<string, ApiRouteContract> = {
 		method: "GET",
 		path: "/api/topic-findings/:id/link-preview",
 		params: idParam,
-		response: topicFindingLinkPreviewResponse,
+		response: linkPreviewResponse,
 	},
 	"topicFindingClient.sendFindingFeedback": {
 		method: "POST",
@@ -412,6 +412,11 @@ export const topicRouteContracts: Record<string, ApiRouteContract> = {
 		response: viewerCounts,
 	},
 	"viewerCountsClient.sendTopicPostView": { method: "POST", path: "/api/topicPosts/:id/view", params: idParam },
+	"viewerCountsClient.sendTopicPostLinkClick": {
+		method: "POST",
+		path: "/api/topicPosts/:id/link-click",
+		params: idParam,
+	},
 
 	// notes, on a topic and on a team
 	"noteClient.createNote": {

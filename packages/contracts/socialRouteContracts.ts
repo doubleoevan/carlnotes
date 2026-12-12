@@ -8,6 +8,7 @@ import {
 // the open report count
 
 import type { ApiRouteContract } from "./apiRouteContracts"
+import { linkPreviewResponse } from "./chat"
 import { commentMentionsSeenPayload, unseenCommentMentionsResponse } from "./commentMentions"
 import { adminReportCountResponse } from "./reports"
 import { idParam, multipartFile, okResponse, userIdParam } from "./routeShapes"
@@ -32,9 +33,8 @@ import {
 import { regenerateTopicImagePayload, regenerateTopicImageResponse, uploadTopicImageResponse } from "./topicImages"
 import { featuredOrderPayload } from "./topicPayloads"
 import { topicPostBodyImageUploadResponse } from "./topicPostBodyImages"
+import { topicPostDiscussionRegeneratePayload, topicPostDiscussionRegenerateResponse } from "./topicPostDiscussions"
 import {
-	topicPostDiscussionRegeneratePayload,
-	topicPostDiscussionRegenerateResponse,
 	topicPostResponse,
 	topicPostSavePayload,
 	topicPostSaveResponse,
@@ -187,6 +187,12 @@ export const socialRouteContracts: Record<string, ApiRouteContract> = {
 		query: topicPostsQuery,
 		response: topicPostsResponse,
 	},
+	"topicPostClient.fetchTopicPostLinkPreview": {
+		method: "GET",
+		path: "/api/topic-posts/:id/link-preview",
+		params: idParam,
+		response: linkPreviewResponse,
+	},
 	"topicPostClient.publishTopicPost": {
 		method: "POST",
 		path: "/api/topic-posts/:id/publish",
@@ -213,6 +219,12 @@ export const socialRouteContracts: Record<string, ApiRouteContract> = {
 		params: idParam,
 		body: { json: topicPostDiscussionRegeneratePayload },
 		response: topicPostDiscussionRegenerateResponse,
+	},
+	"topicPostClient.regenerateTopicPostSummary": {
+		method: "POST",
+		path: "/api/topic-posts/:id/summary/regenerate",
+		params: idParam,
+		response: okResponse,
 	},
 	"topicPostClient.uploadTopicPostImageBody": {
 		method: "POST",

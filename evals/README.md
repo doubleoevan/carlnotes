@@ -58,8 +58,9 @@ holds the grading result that every check in code returns, the no-markdown check
 evals run on a spoken answer, and the chat reply checks and case line that the topic chat and team chat evals share.
 `evalReplies.ts` holds what several evals read from a reply: its links, checked against what the chat may link, its
 prose paragraphs, and its markdown markup. `evalLabels.ts` holds a percentage, a word count, a run's writing cost, and a
-chat turn's tool names. None of those three files sets anything up on import, so any eval can import them without the
-harness.
+chat turn's tool names. `linkTopicPostArticles.ts` holds the full article and the paywalled teaser that the Topic Post
+summary and discussion evals share. None of those four files sets anything up on import, so any eval can import them
+without the harness.
 
 Every output gets two kinds of checks:
 

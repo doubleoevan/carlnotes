@@ -22,6 +22,7 @@ const SPEND_KINDS = [
 	"urlAttachmentFetch",
 	"sourceScreenFetch",
 	"sourceSuggestionSearch",
+	"topicPostPageFetch",
 	...TOPIC_VIDEO_SPEND_KINDS,
 	...RECENT_UPDATES_VIDEO_RECORDING_KINDS,
 	"topicMemoryBackfill",

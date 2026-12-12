@@ -1,7 +1,7 @@
 // the code block highlighter, loaded only for a body with a code block to color: highlight.js's core with only the
 // languages a code block's menu offers, the guess of a block's language if it names none, the walk that colors each
 // block's lines in place for readers, and the class ranges the editor colors its blocks with
-import { type CodeBlockLanguage, isCodeBlockLanguage } from "@carlnotes/contracts/topicPosts"
+import { type CodeBlockLanguage, isCodeBlockLanguage } from "@carlnotes/contracts/codeBlockLanguages"
 import hljs from "highlight.js/lib/core"
 import bash from "highlight.js/lib/languages/bash"
 import css from "highlight.js/lib/languages/css"

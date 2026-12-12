@@ -19,8 +19,8 @@ export const topicImageBoxVariants = cva("shrink-0 overflow-hidden bg-muted", {
 	variants: {
 		size: {
 			page: "aspect-[3/2] w-full rounded-lg",
-			list: "h-20 w-30 rounded-xs",
-			thumbnail: "h-8 w-12 rounded-xs",
+			list: "h-20 w-30 rounded-lg",
+			thumbnail: "h-8 w-12 rounded-md",
 		},
 	},
 	defaultVariants: { size: "page" },

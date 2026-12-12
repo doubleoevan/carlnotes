@@ -2,17 +2,16 @@
 // section, in a card like the comment thread's with the button that starts a draft above the Topic Posts, and the page
 // buttons under the card as in the scan history
 import { showClientError } from "@carlnotes/client/apiClient"
-import { createTopicPostDraft } from "@carlnotes/client/topicPostClient"
 import type { TopicPostCard as TopicPostCardFields, TopicPostsResponse } from "@carlnotes/contracts/topicPosts"
 import {
 	TopicPostsSection as SharedTopicPostsSection,
 	type TopicPostsSectionElements,
 } from "@carlnotes/core/components/TopicPostsSection"
+import { useNewTopicPost } from "@carlnotes/core/hooks/useNewTopicPost"
 import type { ServerCardPages } from "@carlnotes/core/hooks/useServerPagedCards"
-import { TOPIC_POST_LABELS, toTopicPostFailureMessage } from "@carlnotes/core/lib/topicPosts"
+import { cn } from "@carlnotes/nightshift/classNames"
 import { router } from "expo-router"
 import { NotebookPen } from "lucide-react-native"
-import { useState } from "react"
 import { View } from "react-native"
 import { CARDS_SECTION_ELEMENTS } from "@/components/common/CardsSection"
 import { Pagination } from "@/components/common/Pagination"
@@ -21,6 +20,7 @@ import { Icon } from "@/components/primitives/icon"
 import { Text } from "@/components/primitives/text"
 import { CollapsibleSection } from "@/components/topic/CollapsibleSection"
 import { toPlatformPath } from "@/platformPath"
+import { INFO_CARD_CLASS } from "@/sectionClasses"
 import { TopicPostCard } from "./TopicPostCard"
 
 // the app's elements. the cards stack in one column, and a card off the page shown is not rendered
@@ -28,7 +28,7 @@ const ELEMENTS: TopicPostsSectionElements = {
 	...CARDS_SECTION_ELEMENTS,
 	Section: ({ title, countLabel, action, pageButtons, children }) => (
 		<CollapsibleSection title={title} countLabel={countLabel || undefined} hasClosedDivider>
-			<View className="gap-4 rounded-lg border border-separator bg-card p-5 shadow-raised">
+			<View className={cn(INFO_CARD_CLASS, "gap-4")}>
 				{action}
 				{children}
 			</View>
@@ -75,19 +75,11 @@ export function TopicPostsSection({
 	emptyText?: string
 	serverPages?: ServerCardPages<TopicPostCardFields>
 }) {
-	const [isCreating, setIsCreating] = useState(false)
-
-	// create the draft, then open its screen, which shows its author the editor
-	const handleNewPost = async (): Promise<void> => {
-		setIsCreating(true)
-		const topicPostWriteResult = await createTopicPostDraft(topicId)
-		setIsCreating(false)
-		if (topicPostWriteResult.status === "saved") {
-			router.push(toPlatformPath(topicPostWriteResult.topicPost.path))
-		} else {
-			showClientError(toTopicPostFailureMessage(topicPostWriteResult, TOPIC_POST_LABELS.createError))
-		}
-	}
+	const { isCreating, createTopicPost } = useNewTopicPost({
+		topicId,
+		openPath: (path) => router.push(toPlatformPath(path)),
+		onError: showClientError,
+	})
 	return (
 		<SharedTopicPostsSection
 			topicPosts={topicPosts}
@@ -95,7 +87,7 @@ export function TopicPostsSection({
 			title={title}
 			emptyText={emptyText}
 			isCreating={isCreating}
-			onNewPost={() => void handleNewPost()}
+			onNewTopicPost={createTopicPost}
 			serverPages={serverPages}
 			elements={ELEMENTS}
 		/>

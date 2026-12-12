@@ -1,9 +1,10 @@
 // counts route tests: a topic view returns 204 and counts only a person who may view the topic, from the app's own
 // origin and within the rate limit, the counts read is shared at the edge for a public topic and private for any
-// other, a Topic Post's view and counts read follow the same rules, and a view or a play counts once into the day's
-// daily count buffer
+// other, a Topic Post's view and counts read follow the same rules, a link Topic Post's Link Click counts each person
+// once, and a view or a play counts once into the day's daily count buffer
 
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
+import type { TopicPostKind } from "@carlnotes/contracts/enums"
 import { ZURICH_PLACE } from "@carlnotes/contracts/placeTestFixtures"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import { takeDailyCountEntries } from "@carlnotes/db/dailyCountBuffer"
@@ -269,6 +270,55 @@ test("a view of a Topic Post the sender may not read returns 204 and counts noth
 	const response = await countsRoute.request("/topicPosts/post-1/view", { method: "POST", headers: BROWSER_HEADERS })
 	expect(response.status).toBe(204)
 	expect(await readViewerEstimate(TOPIC_POST)).toBe(0)
+})
+
+// a link Topic Post's Link Clicks, counted apart from its viewers
+const TOPIC_POST_LINK_CLICK = { kind: "topicPostLinkClick", id: "post-1" } as const
+
+// a published Topic Post's access row of the given kind, on a Topic of the given visibility
+function stubTopicPostOfKind(kind: TopicPostKind, visibility: "public" | "private" = "public"): void {
+	stubConnectionPool()
+	spyOn(topicPosts, "loadTopicPostAccessRow").mockResolvedValue({
+		topicPost: { ...TOPIC_POST_ROW.topicPost, kind },
+		topic: { ...TOPIC_POST_ROW.topic, visibility },
+	})
+}
+
+test("one reader's two opens of a link Topic Post's article count one Link Click and no view", async () => {
+	stubRedisClient()
+	stubTopicPostOfKind("link")
+	for (const _open of ["link card", "Read on"]) {
+		const response = await countsRoute.request("/topicPosts/post-1/link-click", {
+			method: "POST",
+			headers: BROWSER_HEADERS,
+		})
+		expect(response.status).toBe(204)
+	}
+	expect(await readViewerEstimate(TOPIC_POST_LINK_CLICK)).toBe(1)
+	expect(await readViewerEstimate(TOPIC_POST)).toBe(0)
+})
+
+test("a click on a written Topic Post, a Topic Post the sender may not read, or one from another website counts nothing", async () => {
+	stubRedisClient()
+
+	// a written Topic Post
+	stubTopicPostOfKind("written")
+	const writtenResponse = await countsRoute.request("/topicPosts/post-1/link-click", {
+		method: "POST",
+		headers: BROWSER_HEADERS,
+	})
+	expect(writtenResponse.status).toBe(204)
+
+	// a link Topic Post on a private Topic, and a click another website sends
+	mock.restore()
+	stubTopicPostOfKind("link", "private")
+	await countsRoute.request("/topicPosts/post-1/link-click", { method: "POST", headers: BROWSER_HEADERS })
+	stubTopicPostOfKind("link")
+	await countsRoute.request("/topicPosts/post-1/link-click", {
+		method: "POST",
+		headers: { ...BROWSER_HEADERS, "sec-fetch-site": "cross-site" },
+	})
+	expect(await readViewerEstimate(TOPIC_POST_LINK_CLICK)).toBe(0)
 })
 
 test("a public Topic Post's count is shared, and a private Topic Post's reads as missing", async () => {

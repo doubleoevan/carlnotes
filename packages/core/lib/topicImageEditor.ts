@@ -28,7 +28,6 @@ export function toEditImageDialogTitle(
 
 // the block's labels
 export const TOPIC_IMAGE_LABEL = "Image"
-export const REGENERATE_LABEL = "Regenerate"
 export const UPLOAD_IMAGE_LABEL = "Upload an image"
 
 /**

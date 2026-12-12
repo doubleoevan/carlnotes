@@ -13,6 +13,7 @@ import type { ReactNode } from "react"
 import { View } from "react-native"
 import { PlansLink } from "@/components/account/PlansLink"
 import { Text } from "@/components/primitives/text"
+import { INFO_CARD_CLASS } from "@/sectionClasses"
 import { CollapsibleSection } from "./CollapsibleSection"
 import { TopicInfoContent, TopicVisibility, TopicVisibilityCostRow } from "./TopicInfo"
 import { TopicInfoSection as InfoSection } from "./TopicInfoSection"
@@ -33,7 +34,7 @@ export function TopicSettingsCard({ topic, personalSources }: { topic: TopicResp
 	const personalSourcesClassName = hasFooter ? undefined : "border-b border-dashed border-separator-strong"
 	return (
 		<CollapsibleSection title="Artisanal Blend" hasClosedDivider>
-			<View className="rounded-lg border border-separator bg-card p-5 shadow-raised">
+			<View className={INFO_CARD_CLASS}>
 				<InfoSection label="Frequency" isFirst>
 					<Text className="text-sm">
 						{toScheduleLabel(topic.frequency, topic.scheduledTime, topic.scheduledDayOfWeek)}
@@ -117,7 +118,7 @@ function InspectionClipboardCard({
 	]
 	return (
 		<CollapsibleSection title={INSPECTION_CLIPBOARD_COPY.title} hasClosedDivider>
-			<View className="rounded-lg border border-separator bg-card p-5 shadow-raised">
+			<View className={INFO_CARD_CLASS}>
 				<TopicInfoContent topic={topic} isCard clipboard={clipboard} />
 			</View>
 		</CollapsibleSection>

@@ -1,5 +1,5 @@
-// the scheduled copy of the viewers of each topic, profile, team, and Topic Post and of each podcast episode's
-// listeners from Redis into Postgres, the rebuild of Redis from Postgres on the first sync and after a Redis restart,
+// the scheduled copy of the viewers of each topic, profile, team, and Topic Post, of each podcast episode's listeners,
+// and of each link Topic Post's Link Clicks from Redis into Postgres, the rebuild of Redis from Postgres on the first sync and after a Redis restart,
 // and the daily count flush that follows each copy
 import { type DbTransaction, db } from "@carlnotes/db"
 import { runWithJobLease } from "@carlnotes/db/jobLease"
@@ -97,6 +97,8 @@ export async function copyViewerCounts(): Promise<void> {
 			await markViewerCountRefsChanged(changedViewerCountRefs)
 			return
 		}
+
+		// a short batch is the last one
 		if (changedViewerCountRefs.length < VIEWER_COUNT_BATCH_SIZE) {
 			return
 		}
@@ -121,7 +123,6 @@ async function* loadSavedCounters(): AsyncGenerator<SavedViewerCounter> {
 	let after: string | undefined
 	do {
 		// Include the row id last for the next page.
-
 		const counterRows = await db
 			.select({
 				topicId: viewerCounters.topicId,
@@ -129,6 +130,7 @@ async function* loadSavedCounters(): AsyncGenerator<SavedViewerCounter> {
 				profileUserId: viewerCounters.profileUserId,
 				teamId: viewerCounters.teamId,
 				topicPostId: viewerCounters.topicPostId,
+				topicPostLinkClickId: viewerCounters.topicPostLinkClickId,
 				counter: viewerCounters.counter,
 				id: viewerCounters.id,
 			})
@@ -136,6 +138,8 @@ async function* loadSavedCounters(): AsyncGenerator<SavedViewerCounter> {
 			.where(after ? gt(viewerCounters.id, after) : undefined)
 			.orderBy(viewerCounters.id)
 			.limit(SAVE_BATCH_SIZE)
+
+		// each saved counter, then the id the next page starts after
 		for (const row of counterRows) {
 			yield { viewerCountRef: toSavedViewerCountRef(row), counter: row.counter }
 		}
@@ -150,6 +154,7 @@ type SavedCounterRefColumns = {
 	profileUserId: string | null
 	teamId: string | null
 	topicPostId: string | null
+	topicPostLinkClickId: string | null
 }
 
 // the ref a saved counter's row names. the check constraint sets exactly one column, so the first one set is the ref
@@ -193,8 +198,11 @@ async function saveViewerCountBatch(
 	kind: ViewerCountKind,
 	reads: ViewerEstimateAndCounter[],
 ): Promise<void> {
+	// raise the counts of the refs that still exist
 	const raised = await raiseViewerCounts(transaction, kind, reads)
 	const survivingIds = new Set(raised.map((row) => row.id))
+
+	// the counter of each ref the raise still found
 	const key = COUNTER_REF_COLUMN_KEYS[kind]
 	const counters = reads
 		.filter((read) => survivingIds.has(read.viewerCountRef.id))
@@ -202,6 +210,8 @@ async function saveViewerCountBatch(
 	if (!counters.length) {
 		return
 	}
+
+	// one row per ref, which a later save overwrites
 	await transaction
 		.insert(viewerCounters)
 		.values(counters)
@@ -215,6 +225,7 @@ const COUNTER_REF_COLUMN_KEYS = {
 	profile: "profileUserId",
 	team: "teamId",
 	topicPost: "topicPostId",
+	topicPostLinkClick: "topicPostLinkClickId",
 } as const satisfies Record<ViewerCountKind, string>
 
 // raise the ref's own count column to the estimate, and return the row it raised, if the ref still exists
@@ -261,6 +272,13 @@ function raiseViewerCounts(
 			return transaction
 				.update(topicPosts)
 				.set({ viewerCount: sql`greatest(${topicPosts.viewerCount}, ${viewerEstimate})` })
+				.where(inArray(topicPosts.id, ids))
+				.returning({ id: topicPosts.id })
+		// a link Topic Post's Link Clicks
+		case "topicPostLinkClick":
+			return transaction
+				.update(topicPosts)
+				.set({ linkClickCount: sql`greatest(${topicPosts.linkClickCount}, ${viewerEstimate})` })
 				.where(inArray(topicPosts.id, ids))
 				.returning({ id: topicPosts.id })
 	}

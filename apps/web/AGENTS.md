@@ -33,7 +33,8 @@ shuffle now live in `packages/core/lib/thinkingLines.ts`. Room message deletion 
 core's shared confirmation wording before the existing delete operation.
 
 `ThinkingLine` consumes core's `ThinkingLineProps` through a direct `Pick`; its `ThinkingText` adapter stays at module
-scope. `common/LinkPreviewCard.tsx` owns the link/video card and its private host formatter. Its compact loading note
+scope. `common/LinkPreviewCard.tsx` draws core's `LinkPreviewCard` with the browser's elements, and
+`common/LinkPreviewCard.test.tsx` keeps a chat card's markup and checks the compact card. Its compact loading note
 lives in `common/LinkPreviewLoading.tsx`, with a story beside it; the existing LinkPreviewCard loading story remains.
 Import `hasPreviewableLink` directly from core's `lib/chatLinkPreviews`. These components and `IconButton` are the web
 examples enforced by `bun run check:components`; unrelated feature modules remain in the report-only inventory.
@@ -153,9 +154,10 @@ the browser bundle and renders pages through the server build, behind its own ro
   the page's origin. Both read `window`. `installDeeplinks.ts` holds the Add to AI dialog's providers, their deeplinks
   and paste steps, and the remembered choice, `shareSheet.ts` opens the operating system's share sheet, and
   `staleBundleReload.ts` reloads the page once if a deploy removed a bundle file the open page still asks for.
-  `styleClasses.ts` holds the tailwind class strings pages share. The data tables' classes are in `tableClasses.ts`,
-  the chat panel's in `chatClasses.ts`, and the page headers', a topic header's and the avatar header's, in
-  `pageHeaderClasses.ts`. `tableActionLabel.tsx` builds a table row control's tooltip and accessible name.
+  `openedTopicPostStorage.ts` keeps the link Topic Post ids that a Topic Post page's loading state reads in local
+  storage. `styleClasses.ts` holds the tailwind class strings pages share. The data tables' classes are in
+  `tableClasses.ts`, the chat panel's in `chatClasses.ts`, and the page headers', a topic header's and the avatar
+  header's, in `pageHeaderClasses.ts`. `tableActionLabel.tsx` builds a table row control's tooltip and accessible name.
 - `components/session/` — the login and signup pages' layout and their sign-in pieces. `SessionLayout.tsx` opens the
   Google, GitHub, and Apple sign-ins and says so if one does not open. `VerifyEmailNotice.tsx` is the
   notice the signup page shows after a password signup, with a button straight into the app.
@@ -657,39 +659,45 @@ Featured posts, and a section with no card is absent. The profile's Featured Pos
 is its only Topic Post section. The team page has the profile's four card sections, Featured Films right before
 Featured Podcasts, and its Featured Posts lists every post of its topics.
 
-Topic Posts: `components/topicPost/` holds the web adapters of the shared `TopicPostCard`, `TopicPostInfo` (the
-info popover, which reads its post by id once it opens, and `TopicPostInfoButton`, the same popover under the
-notebook-pen tile for a row, which `components/social/TopicUpdatesList.tsx` draws on a published Topic Post's row. Its Share
-and the page's Share open `components/share/ShareTopic.tsx` with the post as its `topicPost`, which shares the post's
-page, title, and card in the topic's place, and whose invite option creates a link that opens the post),
-`TopicPostsSection` (the Topic Posts section on the topic page, whose button creates a draft), and
-`TopicPostEditor` (the title over the note's rich text input and toolbar, whose `TopicPostBodyControls.tsx` adds the
-Image button with each upload's preview, the code block's language menu, and the selected image's alt text), with
-`TopicPostReader.tsx`, which loads with the editor package in the browser alone, puts a Report image button over each
-body image a reader may report through `TopicPostBodyImageReportButtons.tsx`, and colors a code block in a language
-through `hooks/useCodeBlockColors.ts`. That hook imports `lib/codeBlockColors.ts`, highlight.js's core with the
-languages the menu offers, only for a body with such a block, and the colors come from `CODE_BLOCK_COLORS_CLASS` in
-`noteStyle.ts`. The server and the first render show the body's plain paragraphs at the
-rich text's line spacing until it loads. `pages/TopicPostPage.tsx` is the page at
-`/topics/$topicId/$topicSlug/posts/$topicPostId/$postSlug`: the shared `TopicPostPage` with the web's elements, the
-actions menu's Share, Edit post, and Delete post, Home posts for an admin and Featured posts for the author on a
-published post of a public topic, each a rank dialog with the post offered a place, the image dialog, and the post's
-comment thread. Its body
-renders as plain paragraphs on the server and in the first browser render, and the rich text display replaces them
-once it loads. The routes are `topics.$topicId_.$topicSlug_.posts.$topicPostId.tsx`, the id alone, where an untitled
-draft's editor opens, and `topics.$topicId_.$topicSlug_.posts.$topicPostId_.$postSlug.tsx`, the canonical path, both
-over `-topicPostRoute.ts`, which redirects a stale slug. `components/account/ProfileHeader.tsx` adapts the shared
-profile header, and the profile route reads the first page of the week's news on the server.
-`components/common/cardElements.tsx` holds the reaction count every card shows at the right of its last row.
+Topic Posts: `components/topicPost/` holds the web adapters of the shared `TopicPostCard`, `TopicPostInfo` (the info
+popover, which reads its Topic Post by id once it opens, and `TopicPostInfoButton`, the same popover under the
+notebook-pen tile for a row, which `components/social/TopicUpdatesList.tsx` draws on a published Topic Post's row. Its
+Share and the page's Share, which `TopicPostActionBar.tsx` draws at the top right, open
+`components/share/ShareTopic.tsx` with the Topic Post as its `topicPost`, which shares the Topic Post's page, title, and
+card in the topic's place, and whose invite option creates a link that opens the Topic Post), `TopicPostsSection` (the
+Topic Posts section on the topic page, whose button creates a draft), and `TopicPostEditor` (the title over the note's
+rich text input and toolbar, whose `TopicPostBodyControls.tsx` adds the Image button with each upload's preview, the
+code block's language menu, and the selected image's alt text), with `TopicPostReader.tsx`, which loads with the editor
+package in the browser alone, puts a Report image button over each body image a reader may report through
+`TopicPostBodyImageReportButtons.tsx`, and colors a code block in a language through `hooks/useCodeBlockColors.ts`. That
+hook imports `lib/codeBlockColors.ts`, highlight.js's core with the languages the menu offers, only for a body with such
+a block, and the colors come from `CODE_BLOCK_COLORS_CLASS` in `noteStyle.ts`. The server and the first render show the
+body's plain paragraphs at the rich text's line spacing until it loads. `pages/TopicPostPage.tsx` is the page at
+`/topics/$topicId/$topicSlug/posts/$topicPostId/$postSlug`: the shared `TopicPostPage` with the web's elements from
+`components/topicPost/topicPostPageElements.tsx`, which holds the page's and its skeleton's elements, its cards built on
+`CARD_CLASS`, and the takes card with Carl's no take line, the actions menu's Share, Edit post, and Delete post, Home
+posts for an admin and Featured posts for the author on a published Topic Post of a public topic, each a rank dialog
+with the Topic Post offered a place, the image dialog, and the Topic Post's comment thread. Its body renders as plain
+paragraphs on the server and in the first browser render, and the rich text display replaces them once it loads. The
+routes are `topics.$topicId_.$topicSlug_.posts.$topicPostId.tsx`, the id alone, where an untitled draft's editor opens,
+and `topics.$topicId_.$topicSlug_.posts.$topicPostId_.$postSlug.tsx`, the canonical path, both over
+`-topicPostRoute.ts`, which redirects a stale slug. `components/account/ProfileHeader.tsx` adapts the shared profile
+header, and the profile route reads the first page of the week's news on the server.
+`components/common/cardElements.tsx` holds the reaction count every card shows at the right of its last row. The
+editor's link field clears with `components/common/InputClearButton.tsx`, the × the search bar draws too.
+`topicPost/topicPostEditorLink.test.tsx` and `topicPost/topicPostPageLink.test.tsx` test the shared editor's link mode
+and the shared page's link branch with stub elements.
 
 Topic Post Discussions and the Topic Post chat: `components/topicPost/TopicPostDiscussionCard.tsx` adapts the shared
 discussion card to a page card with the podcast play button and the account forms' label, input, and buttons. The
 card's name is the summary of a details element behind the news card's caret (`EXPANDER_CARET_CLASS` in
 `lib/styleClasses.ts`), and the transcript stays in the html, hidden until that element opens, so the card is closed
 at first and opens with and without JavaScript. Its lines are the podcast episode transcript's Text and Strong.
-`pages/TopicPostPage.tsx` exports `TOPIC_POST_PAGE_ELEMENTS` for the page's stories, names the open post to
-`topicPostChatStore`, and offers Report image in the page's actions menu. While a post is named,
-`components/chat/AppChatPanel.tsx` opens the chat launcher on the topic's private chat for a user, through
+`components/topicPost/topicPostPageElements.tsx` exports `TOPIC_POST_PAGE_ELEMENTS` for the page's stories, the MCP
+view, and `pages/TopicPostPage.test.tsx`, and `pages/TopicPostPage.tsx` names the open post to `topicPostChatStore` and
+offers Report image in the page's actions menu. The topic post MCP view passes `isTakeReadOnly`, so Carl's Take has
+no Regenerate and no play button there, and its author sees no card for a take that never came. While a Topic Post is
+named, `components/chat/AppChatPanel.tsx` opens the chat launcher on the topic's private chat for a user, through
 `toDefaultChatId`, and shows a visitor the sign-up panel. `PrivateChatPanel` reads its question box's line from
 `toPrivateChatPlaceholder`, and the row that names the open chat and the menu's private chat option read
 `toPrivateChatIdLabel`, each on one line with the whole label as its title. `components/chat/TopicPostTag.tsx` adapts

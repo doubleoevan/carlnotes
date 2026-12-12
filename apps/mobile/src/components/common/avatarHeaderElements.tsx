@@ -2,11 +2,12 @@
 // the name in the display font, or the team dropdown in the team's name's place, over the details line. the avatar's
 // link glows like a card while pressed, and leaves the screen reader to the name's link beside it, which opens the
 // same page, unless the team dropdown shows in the name's place
-import { toAvatarImagePath, toTeamAvatarImagePath } from "@carlnotes/contracts/avatars"
+import { toTeamAvatarImagePath } from "@carlnotes/contracts/avatars"
 import { toDashboardSubjectName } from "@carlnotes/contracts/dashboards"
 import type { AvatarHeaderElements, AvatarHeaderSkeletonElements } from "@carlnotes/core/components/AvatarHeader"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { View } from "react-native"
+import { toUserAvatarImagePath } from "@/apiImages"
 import { Avatar, PAGE_AVATAR_SIZE } from "@/components/branding/Avatar"
 import { AnchorLink } from "@/components/common/AnchorLink"
 import { PageHeaderIdentity } from "@/components/common/PageHeaderIdentity"
@@ -37,9 +38,7 @@ export const MOBILE_AVATAR_HEADER_ELEMENTS: AvatarHeaderElements = {
 				<Avatar
 					ownerId={subject.user.userId}
 					name={subject.user.username}
-					imageUrl={
-						subject.user.avatarVersion ? toAvatarImagePath(subject.user.userId, subject.user.avatarVersion) : null
-					}
+					imageUrl={toUserAvatarImagePath(subject.user.userId, subject.user.avatarVersion)}
 					size={PAGE_AVATAR_SIZE}
 				/>
 			) : (

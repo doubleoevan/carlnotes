@@ -41,6 +41,7 @@ import { Icon } from "@/components/primitives/icon"
 import { Text } from "@/components/primitives/text"
 import { MoreButton } from "@/components/topic/MoreButton"
 import { isHalfInWindow, subscribeScrollEnd } from "@/hooks/useSectionTargetScroll"
+import { INFO_CARD_CLASS } from "@/sectionClasses"
 import { toTypeRoleStyle } from "@/typeRoleStyles"
 import { ReactionOption, ROW_CONTROL_HEIGHT } from "./ReactionOption"
 
@@ -67,9 +68,7 @@ export const COMMENT_ELEMENTS: CommentElements = {
 // the mobile app's elements. the composer opens in a bottom sheet, which keeps it above the keyboard
 export const SOCIAL_ELEMENTS: SocialElements = {
 	...COMMENT_ELEMENTS,
-	Container: ({ children }) => (
-		<View className="gap-3 rounded-lg border border-separator bg-card p-5 shadow-raised">{children}</View>
-	),
+	Container: ({ children }) => <View className={cn(INFO_CARD_CLASS, "gap-3")}>{children}</View>,
 	Loading: () => <CoffeeLoading className="justify-start py-2" isSmall />,
 	Header: ({ children }) => <View className="flex-row flex-wrap items-center gap-2">{children}</View>,
 	Author: ({ author }) =>

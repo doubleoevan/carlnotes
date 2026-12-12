@@ -3,6 +3,7 @@
 // from before key ids is enc1:, which key 1 encrypted with no additional data
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto"
 import { findEncryptionKey, MAX_ENCRYPTION_KEY_ID_LENGTH, requireCurrentEncryptionKey } from "./encryptionKeys"
+import { reportError } from "./monitoring"
 
 // the marker of a value from before key ids, and the start of every newer value's marker
 export const LEGACY_PRIVATE_TEXT_PREFIX = "enc1:"
@@ -50,6 +51,24 @@ export function decryptPrivateText(storedText: string): string | null {
 	const key = findEncryptionKey(privateMarker.keyId)
 	const plainBytes = key ? openPrivateBytes(key, storedBytes, privateMarker.additionalData) : null
 	return plainBytes?.toString("utf8") ?? null
+}
+
+/**
+ * Decrypts a stored chat text, which a keyless stack writes as plaintext. A value with no marker reads as it was
+ * written, and one that fails to decrypt returns null.
+ */
+export function decryptChatText(storedText: string): string | null {
+	// a value without either marker was written as plaintext and reads as it was written
+	if (!parsePrivateMarker(storedText)) {
+		return storedText
+	}
+
+	// report a verification failure without private bytes or key material
+	const plainText = decryptPrivateText(storedText)
+	if (plainText === null) {
+		reportError(new Error("chat text failed to decrypt"), "chat")
+	}
+	return plainText
 }
 
 /**

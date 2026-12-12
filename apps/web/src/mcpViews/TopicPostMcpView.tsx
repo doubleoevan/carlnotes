@@ -3,17 +3,17 @@ import { SocialSection, type SocialSectionElements } from "@carlnotes/core/compo
 import { TopicPostPage, type TopicPostPageElements } from "@carlnotes/core/components/TopicPostPage"
 import { useState } from "react"
 import { SOCIAL_SECTION_ELEMENTS } from "@/components/social/SocialSection"
-import { TopicPostInfo } from "@/components/topicPost/TopicPostInfo"
-import { TOPIC_POST_PAGE_ELEMENTS } from "@/pages/TopicPostPage"
+import { TOPIC_POST_PAGE_ELEMENTS } from "@/components/topicPost/topicPostPageElements"
 import { McpViewCommentThread } from "./McpViewCommentThread"
 import { McpViewReactionRow } from "./McpViewReactionRow"
-import { MCP_VIEW_TOPIC_POST_INFO_ELEMENTS, McpViewDiscussionPlayButton } from "./mcpViewElements"
+import { McpViewDiscussionPlayButton } from "./mcpViewElements"
 import { useMcpViewData } from "./mcpViewHost"
 
 /**
- * The topic post MCP view: one published Topic Post as the site's own page shows it, with its image, its title with
- * the info popup, its byline and reactions, its discussion's player, its body, and its comment thread. The view has
- * no editor, no Regenerate, and no image editing, and it makes no tool call on load.
+ * Shows one published Topic Post as the site's own page shows it, with its title, its byline and reactions, a link
+ * Topic Post's article card, its discussion's player, Carl's Take, a written Topic Post's image and body, and its
+ * comment thread. The view has no editor, no Regenerate, no image editing, and no Carl's Take play button, and it makes
+ * no tool call on load. Its author sees no card for a take that never came.
  */
 export function TopicPostMcpView({ topicPost }: { topicPost: TopicPostResponse }) {
 	const isSignedIn = useMcpViewData().session !== null
@@ -28,6 +28,7 @@ export function TopicPostMcpView({ topicPost }: { topicPost: TopicPostResponse }
 			onPublished={ignoreChange}
 			onEditDone={ignoreChange}
 			onChanged={ignoreChange}
+			isTakeReadOnly
 			elements={MCP_VIEW_TOPIC_POST_PAGE_ELEMENTS}
 		>
 			{/* the post's comment thread, whose first page came with the tool result */}
@@ -44,15 +45,13 @@ export function TopicPostMcpView({ topicPost }: { topicPost: TopicPostResponse }
 	)
 }
 
-// the web's elements of the page, with the MCP view's info popup, reactions that save through their tool, the
-// discussion's play button that plays the tool result's recording, and a body with no Report image button, which has
-// no tool
+// the web's elements of the page, with reactions that save through their tool, the discussion's play button that
+// plays the tool result's recording, and a body with no Report image button
 const MCP_VIEW_TOPIC_POST_PAGE_ELEMENTS: TopicPostPageElements = {
 	...TOPIC_POST_PAGE_ELEMENTS,
 	Body: ({ html }) => (
 		<TOPIC_POST_PAGE_ELEMENTS.Body html={html} bodyImageReports={[]} onBodyImageReportClosed={ignoreChange} />
 	),
-	Info: (props) => <TopicPostInfo {...props} elements={MCP_VIEW_TOPIC_POST_INFO_ELEMENTS} />,
 	Reactions: (props) => <McpViewReactionRow {...props} className="flex flex-col gap-1" />,
 	discussionElements: { ...TOPIC_POST_PAGE_ELEMENTS.discussionElements, PlayButton: McpViewDiscussionPlayButton },
 }

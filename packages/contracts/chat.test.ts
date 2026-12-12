@@ -8,7 +8,7 @@ import {
 	chatRoomMessagePage,
 	chatRoomMessagePostResponse,
 	chatRoomsResponse,
-	topicFindingLinkPreviewResponse,
+	linkPreviewResponse,
 } from "./chat"
 import { UNKNOWN_CASE } from "./enums"
 import { takeDroppedEntryCount, toTolerantResponseSchema } from "./tolerantReads"
@@ -100,7 +100,7 @@ describe("the chat response contracts", () => {
 		expect(chatRoomMessageLinkPreviewsResponse.parse({ linkPreviews: { 1: [linkPreview] } })).toEqual({
 			linkPreviews: { "1": [linkPreview] },
 		})
-		expect(topicFindingLinkPreviewResponse.parse({ linkPreview: null })).toEqual({ linkPreview: null })
+		expect(linkPreviewResponse.parse({ linkPreview: null })).toEqual({ linkPreview: null })
 	})
 
 	test("the tolerant page keeps an unknown attachment kind and drops a malformed chat message", () => {

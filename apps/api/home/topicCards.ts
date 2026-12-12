@@ -21,7 +21,7 @@ import {
 import { loadPodcastEpisodeSummaries, type TopicVideos } from "../podcast/podcastEpisodeShapes"
 import { loadReactionSummaries } from "../social/reactionRows"
 import { loadTopicOwners, type TopicOwner } from "../topic/topicOwners"
-import { loadTopicPostCardRowsById, toTopicPostCardList, toTopicPostTarget } from "../topicPost/topicPosts"
+import { loadTopicPostCardRowsById, toTopicPostCardList, toTopicPostTarget } from "../topicPost/topicPostCards"
 
 // the topic row a card is built from
 type TopicCardRow = typeof topics.$inferSelect

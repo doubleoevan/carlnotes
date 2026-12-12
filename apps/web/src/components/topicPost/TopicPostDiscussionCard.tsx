@@ -6,7 +6,7 @@ import {
 	type TopicPostDiscussionCardProps,
 } from "@carlnotes/core/components/TopicPostDiscussionCard"
 import { cn } from "@carlnotes/nightshift/classNames"
-import { ChevronRight, RefreshCw } from "lucide-react"
+import { ChevronRight, Mic, RefreshCw } from "lucide-react"
 import { PodcastEpisodePlayButton } from "@/components/podcast/PodcastEpisodePlayButton"
 import { PODCAST_EPISODE_TRANSCRIPT_ELEMENTS } from "@/components/podcast/PodcastEpisodeTranscript"
 import { Button } from "@/components/primitives/button"
@@ -31,14 +31,20 @@ export const TOPIC_POST_DISCUSSION_CARD_ELEMENTS: TopicPostDiscussionCardElement
 	PlayButton: ({ podcastEpisode }) => (
 		<PodcastEpisodePlayButton podcastEpisode={podcastEpisode} size="default" className="ml-auto" />
 	),
-	Details: ({ title, detailsText, transcriptToggle }) => (
+	Details: ({ title, detailsText, isRecording, transcriptToggle }) => (
 		<div className="min-w-0 grow-[999] basis-52">
 			{transcriptToggle ? (
-				// the name behind the caret that the news card's title opens and closes with
+				// the name behind the caret that the news card's title opens and closes with. the caret's glyph lines up
+				// with the line under the name
 				<details className="group/transcript">
 					<summary className="focus-visible:ring-ring/50 w-fit cursor-pointer list-none rounded-md outline-none focus-visible:ring-[3px] [&::-webkit-details-marker]:hidden">
 						<h2 className={cn(TITLE_CLASS, "flex items-center gap-2")}>
-							<ChevronRight className={cn(EXPANDER_CARET_CLASS, "group-open/transcript:rotate-90")} />
+							<ChevronRight
+								className={cn(
+									EXPANDER_CARET_CLASS,
+									"-ml-1.5 group-open/transcript:-ml-1 group-open/transcript:rotate-90",
+								)}
+							/>
 							{title}
 						</h2>
 					</summary>
@@ -46,7 +52,10 @@ export const TOPIC_POST_DISCUSSION_CARD_ELEMENTS: TopicPostDiscussionCardElement
 			) : (
 				<h2 className={TITLE_CLASS}>{title}</h2>
 			)}
-			{detailsText && <p className="text-muted-foreground text-sm">{detailsText}</p>}
+			{/* the line under the name, shimmering while Carl and Vienna record */}
+			{detailsText && (
+				<p className={cn("text-muted-foreground text-sm", isRecording && "shimmer-text w-fit")}>{detailsText}</p>
+			)}
 		</div>
 	),
 	// shown once the name's details element is open
@@ -54,9 +63,9 @@ export const TOPIC_POST_DISCUSSION_CARD_ELEMENTS: TopicPostDiscussionCardElement
 		<div className="mt-4 hidden group-has-[details[open]]/discussion:block">{children}</div>
 	),
 	transcriptTurnElements: PODCAST_EPISODE_TRANSCRIPT_ELEMENTS,
-	Action: ({ label, onPress }) => (
-		<Button type="button" variant="outline" size="sm" onClick={onPress}>
-			<RefreshCw className="size-4" />
+	Action: ({ label, isRecordShown, isDisabled, onPress }) => (
+		<Button type="button" variant="outline" size="sm" disabled={isDisabled} onClick={onPress}>
+			{isRecordShown ? <Mic className="size-4" /> : <RefreshCw className="size-4" />}
 			{label}
 		</Button>
 	),
