@@ -42,11 +42,11 @@ export const LINK_OUTPUT_SHAPE_RUBRIC =
 
 // the label of a link case's material after each rubric
 export const LINK_MATERIAL_LABEL =
-	"The article's title, link, and text, the sharer's username and note, and the Comments the hosts were given, as the script's writer was given them"
+	"The article's title, link, and text, the username and note of the reader who shared it, and the Comments the hosts were given, as the script's writer was given them"
 
 // the rubric that fails a link script that adds to the article or misstates it
 export const LINK_FAITHFUL_RUBRIC = [
-	"The hosts state as fact only what the article, the sharer's note, or a Comment says.",
+	"The hosts state as fact only what the article, the reader's note, or a Comment says.",
 	"Fail the output if a host states a number, a quote, or a claim as coming from the article that the article does not state, or contradicts it.",
 	"Never fail the output for a host's own reaction, opinion, joke, or question that is clearly the host's own, or for saying the article is only a preview.",
 ].join(" ")

@@ -2,8 +2,8 @@
 	"name": "topic-post-summary",
 	"passedRunCount": 26,
 	"runCount": 30,
-	"ranOn": "2026-12-11",
-	"commit": "6ca053c2",
+	"ranOn": "2026-12-12",
+	"commit": "d38bc63e",
 	"hasUncommittedChanges": true,
 	"writerModelIds": [
 		"cheap-model"
