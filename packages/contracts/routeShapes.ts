@@ -2,7 +2,7 @@
 // the api validates with, the one-field bodies a write returns, and the lines and events the chat streams send
 
 import { z } from "zod"
-import { optionalCardsPageNumber, pagedQuery } from "./cardPages"
+import { cardsPageQuery, optionalCardsPageNumber, pagedQuery } from "./cardPages"
 import { chatConversation, chatRoomMessage, SUGGESTED_REPLY_CHARS } from "./chat"
 import { podcastEpisodeSpeakers } from "./enums"
 import { TAG_MATCH_MODES } from "./findings"
@@ -34,6 +34,9 @@ export const topicFeedQuery = z.object({
 	trending: z.literal("1").optional(),
 	topicKind: z.enum(TOPIC_FEED_KINDS).optional(),
 })
+
+// the home's Your topics query: one page, and the one kind of topic it keeps
+export const yourTopicsQuery = cardsPageQuery.extend({ topicKind: z.enum(TOPIC_FEED_KINDS).optional() })
 
 // the topic page read's query: whether the read pages the Topic Posts, with the zero-based page it holds, and whether it
 // holds the newest page of scans alone. a read without them holds both lists whole

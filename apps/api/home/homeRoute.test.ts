@@ -154,6 +154,7 @@ test("a user's Your topics stays as it is with the featured-only switch on and t
 			? [[1]]
 			: []
 	})
+	// the user's home
 	const response = await toSignedInApp(homeRoute, "user-1").request("/home")
 	const home = (await response.json()) as HomeResponse
 
@@ -174,6 +175,40 @@ test("a user's Your topics stays as it is with the featured-only switch on and t
 	// the user's own unfeatured topic is listed
 	expect(home.yourTopics?.totalCount).toBe(1)
 	expect(home.yourTopics?.topics.map(({ id }) => id)).toEqual(["topic-own"])
+})
+
+test("a Your topics page of one kind reads and counts only that kind", async () => {
+	stubRedisClient()
+	const sentQueries = stubConnectionPool(({ text }) => {
+		// the user's access row
+		if (text.includes('"admin_blocked_at" from "users"')) {
+			return [["user", "free", null, null, null]]
+		}
+		// no topics, and a count of none
+		return text.startsWith('select count(*) from "topics" where ') ? [[0]] : []
+	})
+
+	// the page and count reads of one request, each with how many times it names a condition
+	const readYourTopicsConditionCounts = async (query: string, condition: string): Promise<number[]> => {
+		sentQueries.length = 0
+		const response = await toSignedInApp(homeRoute, "user-1").request(`/home/your-topics?page=0${query}`)
+		expect(response.status).toBe(200)
+		return sentQueries
+			.filter(({ text }) => /"topics"\."owner_id" = \$\d+ or/.test(text))
+			.map(({ text }) => text.split(condition).length - 1)
+	}
+
+	// the page and its count each add the kind's condition to what a page of every kind reads
+	for (const [topicKind, condition] of [
+		["inspections", '"topics"."inspection_kind" is not null'],
+		["topics", '"topics"."inspection_kind" is null'],
+	] as const) {
+		const everyKindConditionCounts = await readYourTopicsConditionCounts("", condition)
+		expect(everyKindConditionCounts).toHaveLength(2)
+		expect(await readYourTopicsConditionCounts(`&topicKind=${topicKind}`, condition)).toEqual(
+			everyKindConditionCounts.map((conditionCount) => conditionCount + 1),
+		)
+	}
 })
 
 // a signed-in home asks for its first news page in the same read, and leaves it out if it names no window

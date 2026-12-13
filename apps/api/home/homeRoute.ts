@@ -5,15 +5,17 @@ import { toReadableTopicFilter } from "@carlnotes/db/topicViewAccess"
 import { CARDS_PAGE_SIZE, cardsPageQuery } from "@carlnotes/contracts/cardPages"
 import { type HomeResponse, homeQuery, type YourTopicsPage } from "@carlnotes/contracts/home"
 import { HOME_VIEWER_HEADER, toHomeViewerKey } from "@carlnotes/contracts/pageReadRequests"
+import { yourTopicsQuery } from "@carlnotes/contracts/routeShapes"
 import { featuredOrderBatch } from "@carlnotes/contracts/topicPayloads"
 import type { TopicPostCard } from "@carlnotes/contracts/topicPosts"
+import type { TopicFeedKind } from "@carlnotes/contracts/topics"
 import { db } from "@carlnotes/db"
 import { loadUserAccess } from "@carlnotes/db/quotas"
 import { topics } from "@carlnotes/db/schema/topics"
 import { readVisitorPage, toVisitorHomePageKey } from "@carlnotes/db/visitorPageCaches"
 import { traceRequestStage } from "@carlnotes/server/monitoringTracing"
 import { zValidator } from "@hono/zod-validator"
-import { and, count, desc, eq, inArray, ne, or, sql } from "drizzle-orm"
+import { and, count, desc, eq, inArray, isNotNull, isNull, ne, or, type SQL, sql } from "drizzle-orm"
 import { Hono } from "hono"
 import { toPodcastEpisodeCardsPage, toTopicPostCardsPage } from "../cardPages"
 import { type AppEnv, currentUser } from "../currentUser"
@@ -49,6 +51,7 @@ export const homeRoute = new Hono<AppEnv>()
 		let hasChanges = false
 		try {
 			for (const { id, position } of moves) {
+				// stop at the first move that names a missing item or one that cannot be featured
 				const result = await homeOrderWrites[section](id, position, true)
 				if (result === "missing") {
 					return context.json({ error: "not found" }, 404)
@@ -56,10 +59,13 @@ export const homeRoute = new Hono<AppEnv>()
 				if (result !== "ranked") {
 					return context.json({ error: "This item cannot be featured." }, 409)
 				}
+				// this move applied, so the copies need a purge
 				hasChanges = true
 			}
+			// every move applied
 			return context.json({ ok: true })
 		} finally {
+			// purge the home's copies once if any move applied
 			if (hasChanges) {
 				await clearHomeCaches()
 			}
@@ -103,12 +109,13 @@ export const homeRoute = new Hono<AppEnv>()
 		return context.json(toTopicPostCardsPage(newestTopicPosts, context.req.valid("query").page))
 	})
 	// signed-in: one page of the user's own and followed topics, after the first page the home payload holds
-	.get("/home/your-topics", zValidator("query", cardsPageQuery), async (context) => {
+	.get("/home/your-topics", zValidator("query", yourTopicsQuery), async (context) => {
 		const userId = currentUser(context)
 		if (!userId) {
 			return context.json({ error: "unauthorized" }, 401)
 		}
-		return context.json(await loadYourTopicsPage(userId, context.req.valid("query").page))
+		const { page, topicKind } = context.req.valid("query")
+		return context.json(await loadYourTopicsPage(userId, page, topicKind))
 	})
 
 // the home every visitor shares, from the home's copy, built once a minute across every replica
@@ -172,21 +179,23 @@ async function loadHome(userId: string | null): Promise<HomeResponse> {
 }
 
 // one page of the user's own topics newest first, then the ones they follow newest first, as cards, with how many
-// there are in all
-async function loadYourTopicsPage(userId: string, page: number): Promise<YourTopicsPage> {
-	const { topicRows, totalCount } = await loadYourTopicRowsPage(userId, page)
+// there are in all. a topic kind keeps only that kind
+async function loadYourTopicsPage(userId: string, page: number, topicKind?: TopicFeedKind): Promise<YourTopicsPage> {
+	const { topicRows, totalCount } = await loadYourTopicRowsPage(userId, page, topicKind)
 	return { topics: await toTopicCards(topicRows, userId), totalCount }
 }
 
 // one page of the user's own topic rows newest first, then the ones they follow newest first, with how many there are
 // in all. a followed topic that went private is one the user may not open, so it leaves their cards, unless an admin
-// reads
+// reads. a topic kind keeps only that kind
 async function loadYourTopicRowsPage(
 	userId: string,
 	page: number,
+	topicKind?: TopicFeedKind,
 ): Promise<{ topicRows: (typeof topics.$inferSelect)[]; totalCount: number }> {
 	const { isAdmin } = await loadUserAccess(userId)
 	const isOwned = eq(topics.ownerId, userId)
+	// the topics the user owns or follows and may read, of the kind kept
 	const yourTopicsFilter = and(
 		toReadableTopicFilter(userId, isAdmin),
 		or(
@@ -196,6 +205,7 @@ async function loadYourTopicRowsPage(
 				isAdmin ? undefined : ne(topics.visibility, "private"),
 			),
 		),
+		toTopicFeedKindFilter(topicKind),
 	)
 
 	// the page's rows, owned first and then newest first with the id breaking ties, beside the count of every row
@@ -210,4 +220,12 @@ async function loadYourTopicRowsPage(
 		db.select({ totalCount: count() }).from(topics).where(yourTopicsFilter),
 	])
 	return { topicRows, totalCount: countRow?.totalCount ?? 0 }
+}
+
+// the inspection Topics for inspections, the topics that run Scans for topics, and every topic for no kind
+function toTopicFeedKindFilter(topicKind: TopicFeedKind | undefined): SQL | undefined {
+	if (!topicKind) {
+		return undefined
+	}
+	return topicKind === "inspections" ? isNotNull(topics.inspectionKind) : isNull(topics.inspectionKind)
 }

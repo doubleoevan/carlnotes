@@ -44,6 +44,7 @@ import {
 	topicFeedQuery,
 	topicPageQuery,
 	userIdParam,
+	yourTopicsQuery,
 } from "./routeShapes"
 import { scanNote } from "./scanSourceResults"
 import { searchRequestPayload, searchResultsPage } from "./search"
@@ -287,7 +288,7 @@ export const topicRouteContracts: Record<string, ApiRouteContract> = {
 	"homeClient.fetchYourTopicsPage": {
 		method: "GET",
 		path: "/api/home/your-topics",
-		query: cardsPageQuery,
+		query: yourTopicsQuery,
 		response: yourTopicsPage,
 	},
 	"homeClient.fetchNewestFilmsPage": {

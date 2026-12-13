@@ -298,7 +298,8 @@ four Featured sections, Featured Films right before Featured
 Podcasts and Featured Posts last with every post of the person, the rows of its rank dialogs for topics, films,
 podcasts, and posts, whose featured items have no limit, the send of their moves, and which of them the action menu offers.
 `lib/searchResultKindCards.ts` returns which card sections and topic cards a page shows for the search result kinds the
-web Filters menu keeps, an inspection Topic under inspections and any other topic under topics.
+web Filters menu keeps, an inspection Topic under inspections and any other topic under topics, and the one topic kind a
+server-paged topic read keeps.
 `components/ProfileSections` and `TeamSections` take those kinds, every kind if a caller passes none, and a hidden
 section passes `isHidden` to `components/CardsSection`, which keeps it mounted so its page stays.
 `lib/rankDialog.ts` holds a rank dialog's rows, a Topic Post as a row, the moves, and the words for the home's featured items and
@@ -660,8 +661,8 @@ check. `hooks/usePodcastEpisodeFields` is the Edit podcast form's title, descrip
 `lib/podcastEpisodeEditor` its labels and the podcast episode's image as the block edits it. `lib/homeFaces` holds the
 home's sections in the order both homes show them, each week's new cards right after their Featured cards, the three
 steps, the empty payload, the url keys of the new sections' pages, the options of a home read that pages them, and the
-server pages of the new sections and of Your topics. `lib/sectionOrder.test.ts` fails if a film section leaves its place
-right before the
+server pages of the new sections and of Your topics, of one topic kind if a caller names one.
+`lib/sectionOrder.test.ts` fails if a film section leaves its place right before the
 podcast section it pairs with, on the home or either app's profile, team, or topic page, if `HOME_SECTIONS` or either
 app's home leaves the home's order, if a profile page writes a second Topic Post section, or if a team page's card
 sections leave a profile's titles and order. It reads the profile's and the team's sections in

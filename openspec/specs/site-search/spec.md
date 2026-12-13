@@ -477,7 +477,9 @@ of "Podcast". The MCP `search` tool SHALL take `inspections` among its kinds.
 Off the search page, the kinds the web Filters menu's Search for group keeps SHALL pick the cards the home page, a
 profile page, and a team page show. A topic card SHALL show while Inspections is kept for an inspection Topic, and
 while Topics is kept for any other topic. Film and podcast sections SHALL show while Podcasts is kept, and Topic Post
-sections while Posts is kept. A section the server pages SHALL show whole while its kinds are kept and hide otherwise.
+sections while Posts is kept. The home's Your topics, which the server pages, SHALL read only the one topic kind kept,
+so its pages and its count match the topics it shows, and SHALL hide while that kind has none. Any other section the
+server pages SHALL show whole while its kind is kept and hide otherwise.
 
 #### Scenario: Podcasts turned off on the home page
 
@@ -492,7 +494,8 @@ sections while Posts is kept. A section the server pages SHALL show whole while 
 #### Scenario: Your topics with one topic kind kept
 
 - **WHEN** a user keeps Inspections and turns Topics off on the home page
-- **THEN** the Your topics section shows whole
+- **THEN** the Your topics section lists only the user's inspection Topics, and its count and page links count only
+  them
 
 ### Requirement: The card filters last until a reload and touch only cards
 

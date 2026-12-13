@@ -10,6 +10,7 @@ import {
 } from "@carlnotes/client/homeClient"
 import type { HomeResponse, PodcastEpisodeCard, TopicCard, YourTopicsPage } from "@carlnotes/contracts/home"
 import type { TopicPostCard } from "@carlnotes/contracts/topicPosts"
+import type { TopicFeedKind } from "@carlnotes/contracts/topics"
 import type { ServerCardPages } from "../hooks/useServerPagedCards"
 import {
 	type CardSection,
@@ -152,12 +153,16 @@ export function toHomeNewestCardPages(home: HomeResponse): HomeNewestCardPages |
 }
 
 /**
- * Returns the pages of a user's own and followed topics: the first, which the home holds, and the read of any other.
+ * Returns the pages of a user's own and followed topics: the first, which the home or a read of one kind holds, and the
+ * read of any other, of that kind if it names one.
  */
-export function toYourTopicsCardPages(yourTopics: YourTopicsPage): ServerCardPages<TopicCard> {
+export function toYourTopicsCardPages(
+	yourTopics: YourTopicsPage,
+	topicKind?: TopicFeedKind,
+): ServerCardPages<TopicCard> {
 	return {
-		queryKey: ["your-topics"],
+		queryKey: ["your-topics", topicKind],
 		loadedPage: { rows: yourTopics.topics, page: 0, totalCount: yourTopics.totalCount },
-		fetchPage: (page) => fetchYourTopicsPage(page).then(toCardsPageRows("topics")),
+		fetchPage: (page) => fetchYourTopicsPage(page, topicKind).then(toCardsPageRows("topics")),
 	}
 }
