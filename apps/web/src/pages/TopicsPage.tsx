@@ -1,5 +1,6 @@
 import { authClient } from "@carlnotes/client/authClient"
 import { startGithubInstallation } from "@carlnotes/client/inspectionClient"
+import { toKeptTopicFeedKind, toShownCardSections, toShownTopicCards } from "@carlnotes/core/lib/searchResultKindCards"
 import { isUserTopicFeedEmpty, toSectionTopicCount } from "@carlnotes/core/lib/topicFeed"
 import { toTopicsPageSections } from "@carlnotes/core/lib/topicFeedLabels"
 import { useNavigate } from "@tanstack/react-router"
@@ -16,6 +17,7 @@ import { PAGE_CLASS } from "@/lib/styleClasses"
 import { useTopicFeedReader } from "@/providers/TopicFeedProvider"
 import { openNewTopicChat, useRegisterChatContext } from "@/stores/chatPanelStore"
 import { useRegisterPageActions } from "@/stores/pageActionsStore"
+import { useSearchBarResultKinds } from "@/stores/searchBarStore"
 
 const { Dialog: NewInspectionDialog } = lazyDialog(
 	async () => (await import("@/components/inspection/NewInspectionDialog")).NewInspectionDialog,
@@ -63,6 +65,16 @@ export function TopicsPage() {
 	} = useTopicFeedReader()
 	// the section the user opened, or null while none has been opened and the default still applies
 	const [openedSection, setOpenedSection] = useState<string | null>(null)
+	// the kinds of topic the Filters menu keeps. the server filters the paged sections, and this page filters the rest
+	const searchResultKinds = useSearchBarResultKinds()
+	const topicKind = toKeptTopicFeedKind(searchResultKinds)
+	const isEveryTopicKindKept = toShownCardSections(searchResultKinds).isTopicCardsShown && !topicKind
+	// each section with the topics of the kept kinds. a section the filter leaves with no topic hides
+	const shownSections = topicFeed
+		? toTopicsPageSections(topicFeed.sections)
+				.map((section) => ({ ...section, topics: toShownTopicCards(section.topics, searchResultKinds) }))
+				.filter((section) => isEveryTopicKindKept || section.topics.length > 0)
+		: []
 
 	// the search bar's menu includes this page's reheat option, and leaves out New topic
 	useRegisterPageActions({
@@ -98,7 +110,17 @@ export function TopicsPage() {
 	// the remount key changes on a reheat or any filter change so that the updated content animates in
 	const resourceKindsKey = [...resourceKinds].sort().join()
 	const tagFiltersKey = [...tagFilters].sort().join("|")
-	const viewKey = [reheatKey, findingFilter, sort, resourceKindsKey, tagMatchMode, tagFiltersKey, isSignedIn].join("-")
+	const viewKey = [
+		reheatKey,
+		findingFilter,
+		sort,
+		resourceKindsKey,
+		tagMatchMode,
+		tagFiltersKey,
+		topicKind,
+		isEveryTopicKindKept,
+		isSignedIn,
+	].join("-")
 	// the section that opens first
 	const defaultOpenSection = toDefaultOpenSection(isSignedIn, ownTopicCount, followedTopicCount)
 	const openSection = openedSection ?? defaultOpenSection
@@ -134,7 +156,7 @@ export function TopicsPage() {
 						onValueChange={setOpenedSection}
 						className="[&_[data-slot=accordion-trigger][data-state=open]]:pb-0 [&>*:first-child_[data-slot=accordion-trigger]]:pt-0"
 					>
-						{toTopicsPageSections(topicFeed.sections).map((section) => (
+						{shownSections.map((section) => (
 							<TopicSection key={section.key} section={section} onNewTopicChat={handleNewTopicChat} />
 						))}
 					</Accordion>

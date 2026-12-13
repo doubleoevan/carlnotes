@@ -6,7 +6,7 @@ import * as platformDashboardStories from "@/components/dashboard/PlatformDashbo
 import * as menuStories from "@/components/layout/UserMenu.stories"
 import * as videoButtonStories from "@/components/podcast/PodcastEpisodeVideoButton.stories"
 import * as videoStories from "@/components/podcast/TopicVideoDialog.stories"
-import * as updatesStories from "@/components/social/NewsList.stories"
+import * as topicUpdatesListStories from "@/components/social/TopicUpdatesList.stories"
 import * as teamStories from "@/components/team/TeamSections.stories"
 import * as topicPostActionBarStories from "@/components/topicPost/TopicPostActionBar.stories"
 import * as topicPostCardStories from "@/components/topicPost/TopicPostCard.stories"
@@ -31,7 +31,12 @@ const files = [
 		stories: videoButtonStories,
 	},
 	{ prefix: "layout-usermenu", name: "UserMenu", directory: "layout", stories: menuStories },
-	{ prefix: "social-newslist", name: "NewsList", directory: "social", stories: updatesStories },
+	{
+		prefix: "social-topicupdateslist",
+		name: "TopicUpdatesList",
+		directory: "social",
+		stories: topicUpdatesListStories,
+	},
 	{ prefix: "team-teamsections", name: "TeamSections", directory: "team", stories: teamStories },
 	{ prefix: "common-linkpreviewcard", name: "LinkPreviewCard", directory: "common", stories: linkPreviewCardStories },
 	{

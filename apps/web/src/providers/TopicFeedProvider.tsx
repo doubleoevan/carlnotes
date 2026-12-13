@@ -2,9 +2,11 @@ import { authClient } from "@carlnotes/client/authClient"
 import { CARDS_PAGE_MAX } from "@carlnotes/contracts/cardPages"
 import { type TopicFeedState, topicFeedQueryOptions, useTopicFeedState } from "@carlnotes/core/hooks/useTopicFeedState"
 import type { TopicFeedHandlers } from "@carlnotes/core/hooks/useTopicFindingActions"
+import { toKeptTopicFeedKind } from "@carlnotes/core/lib/searchResultKindCards"
 import { useQueryClient } from "@tanstack/react-query"
 import { getRouteApi, useLocation, useMatch } from "@tanstack/react-router"
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from "react"
+import { useSearchBarResultKinds } from "@/stores/searchBarStore"
 
 export type { TopicFeedHandlers } from "@carlnotes/core/hooks/useTopicFindingActions"
 export { usePageTopicFeedHandlers } from "@carlnotes/core/hooks/useTopicFindingActions"
@@ -103,6 +105,8 @@ function useWebTopicFeedState(): TopicFeedValue {
 	const topicsMatch = useMatch({ from: "/_layout/topics/", shouldThrow: false })
 	const loadedTopicFeed = topicsMatch?.loaderData
 	const { pathname } = useLocation()
+	// the Topics page's server-paged sections keep the one kind of topic the Filters menu keeps
+	const searchResultKinds = useSearchBarResultKinds()
 	const topicFeedState = useTopicFeedState({
 		userId,
 		isEnabled: readerCount > 0 && isSessionKnown,
@@ -110,6 +114,7 @@ function useWebTopicFeedState(): TopicFeedValue {
 		pages: {
 			yours: Math.min(CARDS_PAGE_MAX, (topicsMatch?.search.yours ?? 1) - 1),
 			subscribed: Math.min(CARDS_PAGE_MAX, (topicsMatch?.search.subscribed ?? 1) - 1),
+			topicKind: topicsMatch ? toKeptTopicFeedKind(searchResultKinds) : undefined,
 		},
 	})
 	const { resetFilters } = topicFeedState

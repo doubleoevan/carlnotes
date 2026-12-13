@@ -11,6 +11,7 @@ import {
 	type TopicFeedQuery,
 	type TopicFeedResponse,
 	type TopicSectionKey,
+	toTopicFeedKind,
 } from "@carlnotes/contracts/topics"
 import { db, isFindingShown, isPublicAndShown } from "@carlnotes/db"
 import { cacheJson } from "@carlnotes/db/redis"
@@ -181,20 +182,26 @@ async function loadUserTopicSection(
 		.from(topics)
 		.where(filter)
 		.orderBy(desc(topics.createdAt), topics.id)
-	// filter and sort the section before reading the visible topic previews
-	const matchingTopics = topicIndex.filter((row) =>
-		matchesTagFilters({
-			topicTags: row.tags,
-			tagFilters: options?.tags ?? [],
-			tagMatchMode: options?.tagMatchMode ?? "any",
-		}),
+	// filter by tag and kind of topic, and sort the section before reading the visible topic previews
+	const topicKind = options?.topicKind
+	const matchingTopics = topicIndex.filter(
+		(row) =>
+			matchesTagFilters({
+				topicTags: row.tags,
+				tagFilters: options?.tags ?? [],
+				tagMatchMode: options?.tagMatchMode ?? "any",
+			}) &&
+			// every kind of topic while the query names none
+			(!topicKind || toTopicFeedKind(row.inspectionKind) === topicKind),
 	)
+	// the trending sort, then the page to read
 	const orderedTopics = options?.isTrending
 		? toTrendingTopics(matchingTopics.map((row) => ({ ...row, feedUpdatedAt: row.updatedAt.toISOString() })))
 		: matchingTopics
 	const displayedPageIndex = Math.min(pageIndex, Math.max(0, Math.ceil(orderedTopics.length / TOPICS_PER_PAGE) - 1))
 	const start = displayedPageIndex * TOPICS_PER_PAGE
 	const pageTopicIds = orderedTopics.slice(start, start + TOPICS_PER_PAGE).map((row) => row.id)
+	// the page's full topic rows
 	const rows = pageTopicIds.length
 		? await db
 				.select()

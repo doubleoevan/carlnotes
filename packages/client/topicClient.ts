@@ -91,6 +91,7 @@ export async function fetchTopicFeed(includeConsumed: boolean, pages?: TopicFeed
 							tags: pages.tags,
 							mode: pages.tagMatchMode,
 							trending: pages.isTrending ? ("1" as const) : undefined,
+							topicKind: pages.topicKind,
 						}
 					: {}),
 			},

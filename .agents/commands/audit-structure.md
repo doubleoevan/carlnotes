@@ -937,9 +937,7 @@ Check for:
      `packages/core/components/NewsList.tsx`, `packages/core/hooks/useNews.ts`, `useNewsList.ts`, and
      `useUpdatesOpener.ts`, `fetchUpdatesOpener`, and `GET /api/updates/opener`).
      `packages/core/components/UpdatesList.tsx` stays as the updates MCP view's list
-   - `apps/web/src/components/topic/TopicResourceWithTopicLink.tsx` (removed), and
-     `apps/mobile/src/components/search/SearchRowTopicLink.tsx` (now `SearchRowTopicLink` in
-     `apps/mobile/src/components/search/SearchResultsList.tsx`)
+   - `apps/web/src/components/topic/TopicResourceWithTopicLink.tsx` (removed)
    - `packages/core/lib/topicViews.ts` and `topicViews.test.ts` (now `pageViews.ts` and `pageViews.test.ts` there)
    - `ModelCallFailure`, `toModelCallFailure`, and `toRetryableModelCallFailure` in `packages/models/speech.ts` (now
      `packages/models/modelCallFailure.ts`), `REPORT_MAX_RETRIES` in `packages/pipeline/review/summarize.ts` (now
@@ -1094,6 +1092,8 @@ Check for:
      `apps/web/src/hooks/useNewsList.test.tsx` became `topicUpdates.ts`, `useTopicUpdates.ts`,
      `useTopicUpdatesList.ts` and `useTopicUpdatesList.test.tsx`. The profile determines its reader's audience
      without the former `packages/core/hooks/useProfileAudience.ts` hook.
+   - `NewsList.stories.tsx` and the `Social/NewsList` stories in `apps/web/src/components/social/` and
+     `apps/mobile/src/components/social/` (now `TopicUpdatesList.stories.tsx` and `Social/TopicUpdatesList` there)
 
    - `apps/api/inspection/topicRepositoryModules.ts`, `apps/api/inspection/topicRepositoryRoute.ts` and its test,
      `packages/core/lib/topicRepositoryActions.ts` and its test, and

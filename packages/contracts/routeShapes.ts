@@ -12,6 +12,7 @@ import { chatToolCallPayload } from "./payloads"
 import { PODCAST_EPISODE_CHAPTER_POSITION_MAX } from "./podcastEpisodes"
 import { socialId } from "./social"
 import { proposeTopicEditPayload, topicDraftPayload } from "./topicPayloads"
+import { TOPIC_FEED_KINDS } from "./topics"
 
 // every pending invitation address for the topic editor
 export const pendingTopicInviteEmails = z.array(z.string())
@@ -22,7 +23,8 @@ export const notesQuery = tableQuery.extend({ cursor: z.string().optional(), not
 // what a write returns
 export const okResponse = z.object({ ok: z.literal(true) })
 
-// the home feed's query: every finding, or the unread ones
+// the topic feed's query: every finding or the unread ones, each paged section's page, the tag filters, the trending
+// sort, and the one kind of topic it keeps
 export const topicFeedQuery = z.object({
 	all: z.enum(["true", "false"]).optional(),
 	yours: optionalCardsPageNumber,
@@ -30,6 +32,7 @@ export const topicFeedQuery = z.object({
 	tags: z.union([z.string(), z.array(z.string())]).optional(),
 	mode: z.enum(TAG_MATCH_MODES).optional(),
 	trending: z.literal("1").optional(),
+	topicKind: z.enum(TOPIC_FEED_KINDS).optional(),
 })
 
 // the topic page read's query: whether the read pages the Topic Posts, with the zero-based page it holds, and whether it

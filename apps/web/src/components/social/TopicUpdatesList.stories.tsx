@@ -1,5 +1,5 @@
 import { toApiUrl } from "@carlnotes/client/apiClient"
-// the news list: a full week in numbered pages, a Podcast Episode with a film, a quiet hour, a closed list, a profile's
+// the Topic updates list: a full week in numbered pages, a Podcast Episode with a film, a quiet hour, a closed list, a profile's
 // rows as another reader, and an admin reading another person's profile
 
 import { fetchPodcastEpisode } from "@carlnotes/client/podcastEpisodeClient"
@@ -20,7 +20,7 @@ import { findVisibleByText } from "../../../.storybook/play"
 import { TopicUpdatesList } from "./TopicUpdatesList"
 
 const meta = {
-	title: "Social/NewsList",
+	title: "Social/TopicUpdatesList",
 	component: TopicUpdatesList,
 	args: {
 		profileUserId: null,

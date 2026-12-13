@@ -400,12 +400,26 @@ export const topicFeedResponse = z.object({
 })
 
 export const TOPICS_PER_PAGE = 5
+
+// the one kind of topic a topic feed keeps: inspection Topics, or the topics that run Scans
+export const TOPIC_FEED_KINDS = ["topics", "inspections"] as const
+export type TopicFeedKind = (typeof TOPIC_FEED_KINDS)[number]
+
+/**
+ * Returns a topic's kind in a topic feed: inspections for an inspection Topic, and topics for any other topic.
+ */
+export function toTopicFeedKind(inspectionKind: string | null | undefined): TopicFeedKind {
+	return inspectionKind ? "inspections" : "topics"
+}
+
 export type TopicFeedQuery = {
 	yours: number
 	subscribed: number
 	tags?: string[]
 	tagMatchMode?: import("./findings").TagMatchMode
 	isTrending?: boolean
+	// every kind of topic while absent
+	topicKind?: TopicFeedKind
 }
 
 export type TopicFeedResponse = z.infer<typeof topicFeedResponse>

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { toShownCardSections, toShownTopicCards } from "./searchResultKindCards"
+import { toKeptTopicFeedKind, toShownCardSections, toShownTopicCards } from "./searchResultKindCards"
 
 // a scan topic and an inspection Topic
 const scanTopic = { id: "scan", inspectionKind: null }
@@ -10,6 +10,15 @@ describe("toShownTopicCards", () => {
 		expect(toShownTopicCards([scanTopic, inspectionTopic], ["topics"])).toEqual([scanTopic])
 		expect(toShownTopicCards([scanTopic, inspectionTopic], ["inspections"])).toEqual([inspectionTopic])
 		expect(toShownTopicCards([scanTopic, inspectionTopic], ["teams"])).toEqual([])
+	})
+})
+
+describe("toKeptTopicFeedKind", () => {
+	test("names a kind of topic only while exactly one is kept", () => {
+		expect(toKeptTopicFeedKind(["inspections", "teams"])).toBe("inspections")
+		expect(toKeptTopicFeedKind(["topics"])).toBe("topics")
+		expect(toKeptTopicFeedKind(["topics", "inspections"])).toBeUndefined()
+		expect(toKeptTopicFeedKind(["teams"])).toBeUndefined()
 	})
 })
 

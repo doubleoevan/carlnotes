@@ -732,7 +732,7 @@ independently. Run it against the locally served production build with
 
 The profile page uses `useProfileTeamStatuses` to keep team names scoped to the signed-in account and the profile being viewed.
 
-`src/components/podcast/ChapterPlaylistSlot.tsx` adapts the shared reel player to inline video elements. One plays while the next seeks to its first frame. The reel shares the existing film dialog, playback controls and NewsList stories.
+`src/components/podcast/ChapterPlaylistSlot.tsx` adapts the shared reel player to inline video elements. One plays while the next seeks to its first frame. The reel shares the existing film dialog, playback controls and TopicUpdatesList stories.
 
 Search and Brews News render Findings with the same `TopicFindingResultRow` and load their lists with `TitleAndDetailsRowsSkeleton`. Episodes and Topic Posts share the complete `PublishedResultRow` with Topic updates. The thumbnail and title of a Finding open its Topic Finding popup. The film and audio pills have independent actions.
 

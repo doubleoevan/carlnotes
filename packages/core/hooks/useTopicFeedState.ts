@@ -16,28 +16,35 @@ export type UseTopicFeedStateOptions = {
 	pages?: TopicFeedQuery
 	shouldUpdateOptimistically?: boolean
 }
+// the feed's filter controls and their setters
 export type TopicFeedFilters = {
+	// which findings show, and their order
 	findingFilter: TopicFindingFilter
 	setFindingFilter: Dispatch<SetStateAction<TopicFindingFilter>>
 	sort: TopicFindingSort
 	setSort: Dispatch<SetStateAction<TopicFindingSort>>
+	// the kinds of resource shown, and whose bookmarks
 	resourceKinds: Set<ResourceKind>
 	toggleResourceKind: (resourceKind: ResourceKind) => void
 	bookmarkScope: "mine" | "team"
 	setBookmarkScope: Dispatch<SetStateAction<"mine" | "team">>
+	// the tags a topic must have and how they match, and the reset of every filter
 	tagFilters: string[]
 	setTagFilters: Dispatch<SetStateAction<string[]>>
 	tagMatchMode: TagMatchMode
 	setTagMatchMode: Dispatch<SetStateAction<TagMatchMode>>
 	resetFilters: () => void
 }
+// the filters with the feed, its read status, its refresh, and its finding actions
 export type TopicFeedState = TopicFeedFilters & {
+	// the feed, every tag its topics have, and its read status
 	topicFeed: TopicFeedResponse | null
 	knownTags: string[]
 	isLoading: boolean
 	isError: boolean
 	isFetching: boolean
 	error: Error | null
+	// the reload and reheat, the page a section opens, and the finding actions with their pending changes
 	reloadTopicFeed: () => Promise<boolean>
 	reheat: (reloadAdditionalPage?: () => Promise<boolean>) => Promise<void>
 	reheatKey: number
@@ -157,6 +164,7 @@ export function useTopicFeedFilters(): TopicFeedFilters {
 		setTagFilters([])
 		setTagMatchMode("any")
 	}, [])
+	// turn one kind of resource on or off
 	const toggleResourceKind = useCallback((resourceKind: ResourceKind): void => {
 		setResourceKinds((currentResourceKinds) =>
 			toggleTopicResourceKind({ resourceKinds: currentResourceKinds, resourceKind }),
@@ -205,7 +213,7 @@ function toTopicFeedPageRequest(
 		return undefined
 	}
 	const pageIndexes = pages ?? mobileFeedPageIndexes
-	if (filters.tagFilters.length || filters.sort === "trending") {
+	if (filters.tagFilters.length || filters.sort === "trending" || pageIndexes.topicKind) {
 		return {
 			...pageIndexes,
 			tags: filters.tagFilters,
@@ -235,6 +243,7 @@ function useTopicFeedRefresh(
 	// report offline immediately instead of awaiting a paused query
 	const [reheatKey, setReheatKey] = useState(0)
 	const [isReheating, setIsReheating] = useState(false)
+	// mark the feed stale, then read it again while a reader has it open and the app is online
 	const reloadTopicFeed = useCallback(async (): Promise<boolean> => {
 		await invalidate()
 		if (!isEnabled) {
@@ -242,18 +251,22 @@ function useTopicFeedRefresh(
 		}
 		return onlineManager.isOnline() && (await refetch()).isSuccess
 	}, [refetch, isEnabled, invalidate])
+	// reload the feed and any other page, and replay the animation once every read succeeds
 	const reheat = useCallback(
 		async (reloadAdditionalPage?: () => Promise<boolean>): Promise<void> => {
 			if (!onlineManager.isOnline()) {
 				return
 			}
+			// the skeleton shows while the reads run
 			setIsReheating(true)
+			// a failed read keeps the current animation key
 			try {
 				const refreshResults = await Promise.all([reloadTopicFeed(), reloadAdditionalPage?.() ?? true])
 				if (refreshResults.every(Boolean)) {
 					setReheatKey((previousKey) => previousKey + 1)
 				}
 			} catch (error) {
+				// log a failed read, then hide the skeleton either way
 				console.error("feed refresh failed", error)
 			} finally {
 				setIsReheating(false)

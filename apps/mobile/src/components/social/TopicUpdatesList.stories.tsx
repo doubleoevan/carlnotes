@@ -25,14 +25,14 @@ function toStoryQueryClient(
 
 // the same full week, film, empty window and profile reads as the web stories
 const meta: Meta<typeof TopicUpdatesList> = {
-	title: "Social/NewsList",
+	title: "Social/TopicUpdatesList",
 	component: TopicUpdatesList,
 	args: {
 		profileUserId: null,
 		userId: "user-evan",
 		recap: "Espresso had a loud week, and the burr debate is not over.",
 	},
-	parameters: { webReference: "social-newslist--full-week" },
+	parameters: { webReference: "social-topicupdateslist--full-week" },
 	decorators: [
 		(Story, { args, parameters }) => (
 			<QueryClientProvider
@@ -59,7 +59,7 @@ export const FullWeek: Story = {}
 // a Podcast Episode with a film shows the Video pill beside its play pill, which opens the Video sheet
 export const WithFilm: Story = {
 	parameters: {
-		webReference: "social-newslist--with-film",
+		webReference: "social-topicupdateslist--with-film",
 		newsPage: toTopicUpdatesStoryPage(1, PODCAST_STORY_FILM_EPISODE),
 	},
 }
