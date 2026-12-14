@@ -10,7 +10,7 @@ import { SITE_HOST } from "@carlnotes/contracts/site"
 import { colors } from "@carlnotes/nightshift/colors"
 import { withSentry } from "@sentry/react-native/expo"
 import type { ExpoConfig } from "expo/config"
-import { withAndroidManifest } from "expo/config-plugins"
+import { AndroidConfig, withAndroidManifest, withAndroidStyles } from "expo/config-plugins"
 
 // the EAS project the app links to. eas init cannot write into a dynamic config, so the id lives here
 const EAS_PROJECT_ID = "7b874ce7-cb2a-4d50-a8d7-fb89e078b247"
@@ -129,22 +129,23 @@ const expoConfig: ExpoConfig = {
 
 // sentry wraps the config. an EAS release build then uploads its bundles and source maps, reading SENTRY_AUTH_TOKEN
 // from the EAS environment. the organization and project are not secrets and live here instead of Doppler
-export default withSentry(withPodcastAppQueries(expoConfig), {
+export default withSentry(withAndroidTextLineBreaks(withPodcastAppQueries(expoConfig)), {
 	url: "https://sentry.io/",
 	organization: "carlnotes",
 	project: "carlnotes-mobile",
 })
 
-// query only apps that handle podcast feeds, preserving other plugins' manifest entries
-function withPodcastAppQueries(config: ExpoConfig): ExpoConfig {
-	return withAndroidManifest(config, (result) => {
-		const manifest = result.modResults.manifest
-		const queries = manifest.queries ?? []
-		const hasPodcastQuery = queries.some((query) =>
-			query.intent?.some((intent) => intent.data?.some((data) => data.$["android:scheme"] === "pcast")),
+// let Android discover apps that can open podcast feeds
+function withPodcastAppQueries(appConfig: ExpoConfig): ExpoConfig {
+	return withAndroidManifest(appConfig, (androidManifestConfig) => {
+		// keep queries from other plugins and add the podcast scheme only once
+		const androidManifest = androidManifestConfig.modResults.manifest
+		const manifestQueries = androidManifest.queries ?? []
+		const hasPodcastQuery = manifestQueries.some((manifestQuery) =>
+			manifestQuery.intent?.some((intent) => intent.data?.some((data) => data.$["android:scheme"] === "pcast")),
 		)
 		if (!hasPodcastQuery) {
-			queries.push({
+			manifestQueries.push({
 				intent: [
 					{
 						action: [{ $: { "android:name": "android.intent.action.VIEW" } }],
@@ -153,7 +154,24 @@ function withPodcastAppQueries(config: ExpoConfig): ExpoConfig {
 				],
 			})
 		}
-		manifest.queries = queries
-		return result
+
+		// attach the list when the manifest had no queries
+		androidManifest.queries = manifestQueries
+		return androidManifestConfig
+	})
+}
+
+// remove once React Native includes the Android 15+ fix in PR #58280 for https://github.com/react/react-native/issues/56402
+function withAndroidTextLineBreaks(appConfig: ExpoConfig): ExpoConfig {
+	return withAndroidStyles(appConfig, (androidStylesConfig) => {
+		// use glyph advance widths for line breaks so the last word fits in the height React Native measured
+		androidStylesConfig.modResults = AndroidConfig.Styles.assignStylesValue(androidStylesConfig.modResults, {
+			parent: AndroidConfig.Styles.getAppThemeGroup(),
+			add: true,
+			targetApi: "35",
+			name: "android:useBoundsForWidth",
+			value: "false",
+		})
+		return androidStylesConfig
 	})
 }
