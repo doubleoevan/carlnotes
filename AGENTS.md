@@ -74,7 +74,7 @@ Beside them at the root:
   its GHSA id, package, reason, and review date. `bun run check:advisories` reads it in CI's `advisories` job.
 - `patches/` — the dependency patches `bun install` applies, named in the root package.json's `patchedDependencies`.
 - `evals/` — the evals that measure the model-facing prompts, their graders, and the review pipeline, one folder each,
-  the inspection findings eval under `inspection-findings/` with its fixture repositories among them,
+  the inspection findings eval under `inspection-findings/` with its fixture repositories, including `model-calls` and `worker-deploys`, and its pinned `--dogfood-carlnotes` check,
   and `evalHarness.ts`, which the promptfoo evals share. They make real model calls, so no eval runs in `bun test`.
   The Evals workflow runs the promptfoo evals in CI, report-only.
 - `contracts/` — the frozen api contracts: `<app-version>.json`, every route the mobile app reaches at that version as

@@ -33,6 +33,14 @@ const storedInspectionReportCard = z.object({
 	fixedCount: findingCount,
 	dismissedCount: findingCount,
 	subjects: z.array(storedSubjectGrade),
+	ungradedSubjects: z
+		.array(
+			z.object({
+				subject: inspectionSubjectDisplay,
+				reason: z.enum(["noEvidence", "incomplete"]),
+			}),
+		)
+		.optional(),
 })
 export type StoredInspectionReportCard = z.infer<typeof storedInspectionReportCard>
 

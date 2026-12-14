@@ -55,3 +55,5 @@ function ReportCardExample(props: Pick<ComponentProps<typeof InspectionReportCar
 		</View>
 	)
 }
+
+export const Partial: Story = { args: INSPECTION_REPORT_CARD_STORY_READS.partial }

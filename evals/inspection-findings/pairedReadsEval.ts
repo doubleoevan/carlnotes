@@ -4,7 +4,7 @@ import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionMode
 // Quality compares an initial full read of the first commit with an incremental read of the second.
 // Security reads the same client workspace and commits as Quality, on Claude Opus, and titles its first read's issues.
 import { SECURITY_INSPECTION_MODEL } from "@carlnotes/contracts/inspectionProviders"
-import { INSPECTION_KINDS } from "@carlnotes/contracts/inspections"
+import { INSPECTION_KINDS, type InspectionSubject } from "@carlnotes/contracts/inspections"
 import { toTokenCostDollars, withInspectionCalls, withInspectionStep } from "@carlnotes/models/inspectionModelCalls"
 import { readLiteLLMModelPrices } from "@carlnotes/models/litellmProxy"
 import { toInspectionModelAliases } from "@carlnotes/models/models"
@@ -13,8 +13,10 @@ import { toInspectableFiles } from "@carlnotes/pipeline/inspections/inspectableF
 import { createMemoryCheckpointStore } from "@carlnotes/pipeline/inspections/inspectionCheckpoint"
 import { prepareInspectionGuidance } from "@carlnotes/pipeline/inspections/inspectionGuidance"
 import { decideInspectionRead } from "@carlnotes/pipeline/inspections/inspectionReadDecision"
+import { countInspectedLines, toInspectionReportCard } from "@carlnotes/pipeline/inspections/inspectionReportCard"
 import { buildInspectionMap, unchangedInspectionFiles } from "@carlnotes/pipeline/inspections/inspectionRepositoryMap"
 import { readInspectionRulebook } from "@carlnotes/pipeline/inspections/inspectionRulebook"
+import { runPerformanceStaticChecks } from "@carlnotes/pipeline/inspections/inspectionStaticChecks"
 import { expandQualityReadPaths } from "@carlnotes/pipeline/inspections/qualityReader"
 import {
 	hasCompleteRechecks,
@@ -37,30 +39,31 @@ const securityBinding = isSecurityEvaluation
 	? { inspectionKind: "security" as const, inspectionModel: SECURITY_INSPECTION_MODEL }
 	: undefined
 
-// a read's stage and a stored issue
-type Stage = "before" | "full" | "incremental"
-type Stored = RecheckableInspectionFinding
+// a read's stage and a stored Inspection Finding
+type InspectionReadStage = "before" | "full" | "incremental"
+type StoredInspectionFinding = RecheckableInspectionFinding & { subject: InspectionSubject }
 
 // what one read measured
-type Result = {
+type InspectionReadResult = {
+	card?: ReturnType<typeof toInspectionReportCard>
 	// its cost, duration, attempts, and compactions
 	cost: number
 	durationMs: number
 	calls: number
 	compactions: number
 	// its open issues, the stored issues it found fixed, and whether every recheck finished
-	open: Stored[]
+	open: StoredInspectionFinding[]
 	fixed: string[]
 	complete: boolean
 }
 
 // runs one read with its rechecks and guidance, and logs each attempt's cost, tokens, and duration
-async function measure(
-	stage: Stage,
+async function measureInspectionRead(
+	stage: InspectionReadStage,
 	snapshotFiles: Map<string, string>,
-	storedFindings: Stored[],
+	storedFindings: StoredInspectionFinding[],
 	selectedPaths?: string[],
-): Promise<Result> {
+): Promise<InspectionReadResult> {
 	// the read's start, each attempt's latest row, and the finder's tool calls recorded from each saved step
 	const started = Date.now()
 	const receipts = new Map<string, number | null>()
@@ -92,33 +95,54 @@ async function measure(
 			const pass = await findInspectionFindings(input)
 			await withInspectionStep("recheck", () => recheckInspectionFindings(input))
 			await prepareInspectionGuidance(input)
-			const final = await checkpointStore.read()
-			if (!final) {
+			const finalCheckpoint = await checkpointStore.read()
+			if (!finalCheckpoint) {
 				throw new Error("Missing checkpoint")
 			}
 
 			// the read's issues, and the stored issues its rechecks found gone
-			const reports = final.pass.findings
-			const results = final.rechecks?.results ?? {}
-			const fixed = storedFindings.filter((f) => results[f.id]?.mechanismStatus === "absent").map((f) => f.symbolName)
-			const open: Stored[] = reports.map((f) => ({ ...f, id: f.fingerprint, status: "open" }))
+			const reportedInspectionFindings = finalCheckpoint.pass.findings
+			const recheckResults = finalCheckpoint.rechecks?.results ?? {}
+			const fixed = storedFindings
+				.filter((inspectionFinding) => recheckResults[inspectionFinding.id]?.mechanismStatus === "absent")
+				.map((inspectionFinding) => inspectionFinding.symbolName)
+			const open: StoredInspectionFinding[] = reportedInspectionFindings.map((inspectionFinding) => ({
+				...inspectionFinding,
+				id: inspectionFinding.fingerprint,
+				status: "open",
+			}))
 
 			// a stored issue its rechecks found still present stays open
 			for (const stored of storedFindings) {
-				if (results[stored.id]?.mechanismStatus === "present" && !open.some((f) => f.id === stored.id)) {
+				if (
+					recheckResults[stored.id]?.mechanismStatus === "present" &&
+					!open.some((inspectionFinding) => inspectionFinding.id === stored.id)
+				) {
 					open.push(stored)
 				}
 			}
 
 			// whether every recheck finished, and the read's cost summed over its attempts
-			const complete = await hasCompleteRechecks(input)
+			const complete =
+				(await hasCompleteRechecks(input)) && pass.passEnding === "finished" && !finalCheckpoint.isGuidanceIncomplete
 			const cost = [...receipts.values()].reduce<number>((sum, price) => {
 				if (price === null) {
 					throw new Error("Unresolved fixture receipt")
 				}
 				return sum + price
 			}, 0)
+			const card = isClientEvaluation
+				? undefined
+				: toInspectionReportCard({
+						inspectionKind,
+						findings: open.map((inspectionFinding) => ({ ...inspectionFinding, isNotInspected: false })),
+						inspectedLineCount: countInspectedLines(snapshotFiles, inspectionKind),
+						fixedCount: fixed.length,
+						subjectsWithInspectionFindingCandidates: new Set(runPerformanceStaticChecks(snapshotFiles).keys()),
+						unfinishedSubjects: finalCheckpoint.pass.unfinishedSubjects,
+					})
 			const result = {
+				card,
 				cost,
 				complete,
 				durationMs: Date.now() - started,
@@ -128,7 +152,15 @@ async function measure(
 				open,
 			}
 			console.log(
-				JSON.stringify({ ...result, stage, open: open.map((f) => [f.filePath, f.symbolName, f.findingType]) }),
+				JSON.stringify({
+					...result,
+					stage,
+					open: open.map((inspectionFinding) => [
+						inspectionFinding.filePath,
+						inspectionFinding.symbolName,
+						inspectionFinding.findingType,
+					]),
+				}),
 			)
 
 			// the files and lines the finder read of its selection, and each subject's calls, tokens, and cost
@@ -168,7 +200,7 @@ async function measure(
  * Titles a read's issues in one Claude Opus call, as a Security inspection does, and logs its tokens, its cost, and
  * what the same tokens cost at the titles model every other kind shares.
  */
-async function measureTitles(storedFindings: Stored[]): Promise<void> {
+async function measureTitles(storedFindings: StoredInspectionFinding[]): Promise<void> {
 	// a read with no issues makes no titles call, as a Security inspection does
 	if (!storedFindings.length) {
 		console.log(JSON.stringify({ stage: "titles", issues: 0, opusDollars: 0, sharedTitlesDollars: 0 }))
@@ -183,9 +215,10 @@ async function measureTitles(storedFindings: Stored[]): Promise<void> {
 		() =>
 			requestInspectionFindingTitles({
 				inspectionKind: "security",
-				inspectionFindings: storedFindings.map(({ id, findingType, filePath, mechanism }) => ({
+				inspectionFindings: storedFindings.map(({ id, findingType, subject, filePath, mechanism }) => ({
 					id,
 					findingType,
+					subject,
 					filePath,
 					mechanism,
 				})),
@@ -305,7 +338,7 @@ if (decision.mode !== "incremental") {
 }
 if (!Bun.argv.includes("--plan")) {
 	// the first commit's full read, then Security's titles call over its issues
-	const initialFullRead = await measure("before", before, [])
+	const initialFullRead = await measureInspectionRead("before", before, [])
 	if (!initialFullRead.complete) {
 		throw new Error("Incomplete initial read")
 	}
@@ -314,28 +347,57 @@ if (!Bun.argv.includes("--plan")) {
 	}
 
 	// the full read to compare with, and the second commit's incremental read
-	const comparisonFullRead = isClientEvaluation ? initialFullRead : await measure("full", after, initialFullRead.open)
-	const incrementalRead = await measure("incremental", after, initialFullRead.open, decision.paths)
+	const comparisonFullRead = isClientEvaluation
+		? initialFullRead
+		: await measureInspectionRead("full", after, initialFullRead.open)
+	const incrementalRead = await measureInspectionRead("incremental", after, initialFullRead.open, decision.paths)
 
-	// Performance's issues: the prior issues kept, the two new issues, and the fixed export
-	const prior = initialFullRead.open.filter((finding) => finding.symbolName !== "salesExport")
-	const retained = prior.every((finding) => incrementalRead.open.some((row) => row.id === finding.id))
-	const both = ["ledgerHistory", "priceList"].every((name) =>
-		incrementalRead.open.some((finding) => finding.symbolName === name),
+	// compare the query, export, model call and worker across both reads
+	const expectedFixedSymbols = ["salesExport", "ask", "startJobs"]
+	const priorInspectionFindings = initialFullRead.open.filter(
+		(inspectionFinding) => !expectedFixedSymbols.includes(inspectionFinding.symbolName),
 	)
-	const fixed = incrementalRead.fixed.includes("salesExport")
-	const complete = [initialFullRead, comparisonFullRead, incrementalRead].every(
+	const hasRetainedPriorInspectionFindings = priorInspectionFindings.every((inspectionFinding) =>
+		incrementalRead.open.some((openInspectionFinding) => openInspectionFinding.id === inspectionFinding.id),
+	)
+	const hasBothNewInspectionFindings = ["ledgerHistory", "priceList"].every((name) =>
+		incrementalRead.open.some((inspectionFinding) => inspectionFinding.symbolName === name),
+	)
+	const hasExpectedFixes = expectedFixedSymbols.every((symbol) =>
+		[incrementalRead, comparisonFullRead].every((read) => read.fixed.includes(symbol)),
+	)
+	const hasSameReportCard = JSON.stringify(incrementalRead.card) === JSON.stringify(comparisonFullRead.card)
+	const hasSameOpenFingerprints =
+		JSON.stringify(incrementalRead.open.map((inspectionFinding) => inspectionFinding.fingerprint).sort()) ===
+		JSON.stringify(comparisonFullRead.open.map((inspectionFinding) => inspectionFinding.fingerprint).sort())
+	const isReadComplete = [initialFullRead, comparisonFullRead, incrementalRead].every(
 		(result) => result.complete && !result.compactions,
 	)
 	// Report the ratio for every kind. Only Performance grades the cost of an incremental read.
 	const incrementalCostRatio = incrementalRead.cost / comparisonFullRead.cost
 	const isEvaluationPassed =
-		complete && (isClientEvaluation || (both && retained && fixed && incrementalCostRatio <= 0.5))
+		isReadComplete &&
+		(isClientEvaluation ||
+			(hasBothNewInspectionFindings &&
+				hasRetainedPriorInspectionFindings &&
+				hasExpectedFixes &&
+				hasSameReportCard &&
+				hasSameOpenFingerprints &&
+				incrementalCostRatio <= 0.5))
 	console.log(
 		JSON.stringify(
 			isClientEvaluation
-				? { complete, ratio: incrementalCostRatio, passed: isEvaluationPassed }
-				: { both, retained, fixed, complete, ratio: incrementalCostRatio, passed: isEvaluationPassed },
+				? { complete: isReadComplete, ratio: incrementalCostRatio, passed: isEvaluationPassed }
+				: {
+						both: hasBothNewInspectionFindings,
+						retained: hasRetainedPriorInspectionFindings,
+						fixed: hasExpectedFixes,
+						sameGrades: hasSameReportCard,
+						sameFindings: hasSameOpenFingerprints,
+						complete: isReadComplete,
+						ratio: incrementalCostRatio,
+						passed: isEvaluationPassed,
+					},
 		),
 	)
 	if (!isEvaluationPassed) {

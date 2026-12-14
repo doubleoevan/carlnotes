@@ -1,10 +1,15 @@
-import { expect, test } from "bun:test"
-import { guidanceEvidence } from "./inspectionGuidance"
+import { afterEach, expect, mock, test } from "bun:test"
+import { toFreshInspectionFindingPass } from "./inspectionCheckpoint"
+import { currentGuidanceEvidence, guidanceEvidence, prepareInspectionGuidance } from "./inspectionGuidance"
+import { stubInspectModel, toStubTextTurn } from "./inspectionModelTestStub"
+import { toTestCheckpointStore } from "./repositoryReaderTestFixtures"
+
+afterEach(() => mock.restore())
 
 test("refresh guidance for changed implementations and reuse it for unrelated edits", () => {
 	const caller = 'import {load} from "./load"\nexport function list(){return load()}\nexport function other(){return 1}'
 	const finding = { filePath: "entry.ts", symbolName: "list", startLine: 2, endLine: 2 }
-	const evidence = (source: string, helper: string) =>
+	const evidence = (source: string, helper: string): ReturnType<typeof guidanceEvidence> =>
 		guidanceEvidence(
 			new Map([
 				["entry.ts", source],
@@ -18,4 +23,170 @@ test("refresh guidance for changed implementations and reuse it for unrelated ed
 	expect(evidence(caller.replace("return 1", "return 0"), "export function load(){return 2}").digest).toBe(
 		original.digest,
 	)
+})
+
+test("a caller, proxy, retry policy or worker change invalidates an unchanged operation", () => {
+	// Reuse the shared encrypted site representation.
+	const modelSpendInspectionFinding = {
+		id: "1",
+		status: "open" as const,
+		fingerprint: "f",
+		filePath: "ask.ts",
+		symbolName: "ask",
+		startLine: 1,
+		endLine: 1,
+		findingType: "unboundedModelSpend" as const,
+		mechanism: "No budget",
+		severity: "medium" as const,
+		isOnHotPath: false,
+		qualityEvidence: { sites: [{ path: "ask.ts", line: 1 }] },
+	}
+	const files = new Map([
+		["ask.ts", 'export function ask(){return generateText(options)}\nimport {log} from "./log"'],
+		["log.ts", "export function log(value){return value}"],
+		["other.ts", 'import {log} from "./log"\nlog(1)'],
+		["job.ts", 'import {ask} from "./ask"\nask()'],
+		["proxy.yaml", "model: paid"],
+	])
+	const original = currentGuidanceEvidence(files, modelSpendInspectionFinding)
+	const unrelated = new Map([
+		...files,
+		["other.ts", 'import {log} from "./log"\nlog(2)'],
+		["deploy.yaml", "kind: Deployment"],
+	] as [string, string][])
+	expect(currentGuidanceEvidence(unrelated, modelSpendInspectionFinding).digest).toBe(original.digest)
+	for (const [path, source] of [
+		["proxy.yaml", "budget: 100"],
+		["job.ts", 'import {ask} from "./ask"\nreserveBudget()'],
+		["retry.ts", "if(nonRetryable) return"],
+		["worker.ts", "limit(1)"],
+	] as const) {
+		const updated = currentGuidanceEvidence(new Map([...files, [path, source]]), modelSpendInspectionFinding)
+		expect(updated.digest).not.toBe(original.digest)
+		expect(JSON.stringify(updated.inspectionGuidanceEvidence)).toContain(source.split("\n").at(-1) ?? source)
+	}
+})
+
+test("independent guidance sees inherited guards and a bypass, and skips missing control sites", async () => {
+	// The exceptional caller bypasses a reservation. Other controls are implemented outside the client.
+	const exampleValue = "demoPassphraseForTests"
+	const snapshotFiles = new Map([
+		["workerSettings.ts", `const password = "${exampleValue}" // queue limit`],
+		["ask.ts", "export function ask(){return generateText(options)}"],
+		["service.ts", 'import {ask} from "./ask"\nexport function run(){return ask()}'],
+		["caller.ts", 'import {run} from "./service"\nexport function submit(){reserveBudget();return run()}'],
+		["manual.ts", 'import {ask} from "./ask"\nexport function manual(){return ask()}'],
+		["proxy.yml", "caching: unknown\nrate_limit_recovery: bounded\nretry: transient_only"],
+	])
+	const pass = toFreshInspectionFindingPass(100)
+	pass.ending = { status: "finished", riskPlaces: [] }
+	pass.findings = (
+		["unboundedModelSpend", "uncachedRepeatedPrompt", "unboundedModelConcurrency", "modelCallWithoutDeadline"] as const
+	).map((findingType) => ({
+		findingType,
+		subject: "aiCalls",
+		fingerprint: findingType,
+		filePath: "ask.ts",
+		symbolName: "ask",
+		startLine: 1,
+		endLine: 1,
+		focusLine: 1,
+		severity: "medium",
+		impact: "medium",
+		isOnHotPath: false,
+		mechanism: "Check the unguarded path.",
+		fix: "Enforce the control.",
+		fixEffort: "small",
+		fixSketch: null,
+		qualityEvidence: {
+			sites: [
+				{ path: "ask.ts", line: 1 },
+				{ path: findingType === "modelCallWithoutDeadline" ? "removed.yml" : "manual.ts", line: 2 },
+			],
+		},
+	}))
+	const checkpointStore = await toTestCheckpointStore({ pass })
+
+	// Exercise the bundled confirmation prompt and accept only the bypass in these scripted verdicts.
+	const inputs: string[] = []
+	stubInspectModel(async (request) => {
+		const input = JSON.stringify(request)
+		inputs.push(input)
+		const confirmed = input.includes("unboundedModelSpend")
+		return toStubTextTurn(
+			JSON.stringify({
+				confirmed,
+				guidance: confirmed ? `Reserve before manual calls. Test exhaustion. ${exampleValue}` : "",
+			}),
+		)
+	})
+	await prepareInspectionGuidance({
+		inspectionKind: "performance",
+		snapshotFiles,
+		checkpointStore,
+		storedFindings: [],
+		reservedCents: 53000,
+		treeEntries: [],
+	})
+	const saved = await checkpointStore.read()
+	expect(inputs).toHaveLength(3)
+	expect(JSON.stringify(inputs)).not.toContain(exampleValue)
+	expect(saved?.pass.findings[0]?.fixGuidance).not.toContain(exampleValue)
+	for (const input of inputs) {
+		expect(input).toContain("inspectionGuidanceEvidence")
+		for (const control of [
+			"reserveBudget",
+			"manual",
+			"caching: unknown",
+			"rate_limit_recovery: bounded",
+			"retry: transient_only",
+		]) {
+			expect(input).toContain(control)
+		}
+	}
+	expect(saved?.pass.findings.map((row) => row.findingType)).toEqual(["unboundedModelSpend"])
+	expect(saved?.isGuidanceIncomplete).toBe(true)
+})
+
+test("a marked fix stays unverified on a rejected, missing or cut confirmation", async () => {
+	// Each stored row has an initial positive verdict but lacks a complete second check.
+	const pass = toFreshInspectionFindingPass(10)
+	const storedFindings = ["rejected", "missing", "cut"].map((id) => ({
+		id,
+		fingerprint: id,
+		status: "fixedUnverified" as const,
+		filePath: "call.ts",
+		symbolName: "ask",
+		findingType: "unboundedModelSpend" as const,
+		qualityEvidence: { sites: [{ path: id === "missing" ? "gone.ts" : "call.ts", line: 1 }] },
+		startLine: 1,
+		endLine: 1,
+		mechanism: "Missing budget",
+		severity: "high" as const,
+		isOnHotPath: true,
+	}))
+	const checkpointStore = await toTestCheckpointStore({
+		pass,
+		rechecks: {
+			limitDollars: 10,
+			spentDollars: 0,
+			results: Object.fromEntries(
+				storedFindings.map(({ id }) => [id, { mechanismStatus: "present" as const, isCut: id === "cut" }]),
+			),
+		},
+	})
+	stubInspectModel(async () => toStubTextTurn(JSON.stringify({ confirmed: false, guidance: "" })))
+	await prepareInspectionGuidance({
+		inspectionKind: "performance",
+		snapshotFiles: new Map([["call.ts", "function ask(){return generateText({})}"]]),
+		checkpointStore,
+		storedFindings,
+		reservedCents: 53000,
+		treeEntries: [],
+	})
+
+	// Comparison can reopen a fix only when a confirmed result survives.
+	const saved = await checkpointStore.read()
+	expect(saved?.rechecks?.results).toEqual({})
+	expect(saved?.isGuidanceIncomplete).toBe(true)
 })

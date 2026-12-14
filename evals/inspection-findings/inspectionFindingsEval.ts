@@ -8,14 +8,17 @@ import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionMode
 import { isSecurityInspectionModelId, SECURITY_INSPECTION_MODEL } from "@carlnotes/contracts/inspectionProviders"
 import { withInspectionCalls } from "@carlnotes/models/inspectionModelCalls"
 import { inspectModel, SECURITY_INSPECTION_ALIASES, toInspectionModelAliases } from "@carlnotes/models/models"
+import { runPerformanceStaticChecks } from "@carlnotes/pipeline/inspections/inspectionStaticChecks"
 import { readGitState, saveEvalResult } from "../evalHarness"
+import { CARLNOTES_COMMIT_BEFORE_WORKER_SPLIT, loadCarlNotesFixture, scoreCarlNotesFixture } from "./carlNotesFixture"
 import {
+	BASELINE_PERFORMANCE_FIXTURE_NAMES,
 	FIXTURE_REPOSITORIES_PATH,
 	type InspectionFixtureScore,
 	loadInspectionFixture,
+	PERFORMANCE_CONTROL_FIXTURE_NAMES,
 	refuseRepositoryRequests,
 	runFixtureInspectionFindingPass,
-	SCORED_FIXTURE_NAMES,
 	scoreInspectionFindings,
 } from "./inspectionFixtures"
 import { runTechStackEval } from "./techStackEval"
@@ -33,6 +36,9 @@ type FixtureReport = InspectionFixtureScore & {
 	// the fixture, each finding's mechanism, and how many stored texts hold the fixture's fake key marker
 	kind: "performance" | "quality" | "security"
 	fixtureName: string
+	models: string[]
+	coverage: { subject: string; files: number }[]
+	unfinishedSubjects: string[]
 	commitSha: string
 	fixtureMechanisms: { filePath: string; symbolName: string; mechanism: string; findingType: string }[]
 	secretMarkerLeakCount: number
@@ -49,10 +55,94 @@ type FixtureReport = InspectionFixtureScore & {
 	usage: InspectionFindingUsage
 }
 
+// --plan exercises locked selection and grading inputs without starting any paid suite.
+const isPlanOnly = Bun.argv.includes("--plan")
+if (Bun.argv.includes("--dogfood-carlnotes")) {
+	const startedAt = performance.now()
+	const fixture = await loadCarlNotesFixture()
+	const fixtureScore = scoreCarlNotesFixture(fixture)
+	const inspectionFindingCandidates = runPerformanceStaticChecks(fixture.snapshotFiles)
+	console.log({
+		inspectedCommit: CARLNOTES_COMMIT_BEFORE_WORKER_SPLIT,
+		files: fixture.snapshotFiles.size,
+		missingPaths: fixtureScore.missingPaths,
+		aiCalls: inspectionFindingCandidates.get("aiCalls")?.length,
+		capacityAndDeploys: inspectionFindingCandidates.get("capacityAndDeploys")?.length,
+	})
+	if (
+		fixtureScore.missingPaths.length ||
+		!inspectionFindingCandidates.has("aiCalls") ||
+		!inspectionFindingCandidates.has("capacityAndDeploys")
+	) {
+		throw new Error("Incomplete dogfood evidence")
+	}
+	if (isPlanOnly) {
+		process.exit(0)
+	}
+
+	// Keep this separate from the synthetic score. Store locations and receipts, never code or prompts.
+	const attempts = new Map<string, InspectionModelAttempt>()
+	const pass = await withInspectionCalls(
+		"carlnotes-dogfood",
+		"finder",
+		() => runFixtureInspectionFindingPass(fixture),
+		async (row) => {
+			attempts.set(row.id, row)
+		},
+	)
+	const dogfoodScore = scoreCarlNotesFixture(fixture, pass)
+	const receipts = [...attempts.values()]
+	const costDollars = receipts.reduce((sum, row) => sum + (row.costDollars ?? 0), 0)
+	const isBarMet =
+		dogfoodScore.isBarMet &&
+		!!receipts.length &&
+		receipts.every((row) => row.costDollars !== null) &&
+		Math.abs(costDollars - pass.costDollars) < 0.000001
+	const dogfoodResult = {
+		...dogfoodScore,
+		isBarMet,
+		inspectedCommit: CARLNOTES_COMMIT_BEFORE_WORKER_SPLIT,
+		treeHash: fixture.commitSha,
+		durationSeconds: Math.round((performance.now() - startedAt) / 1000),
+		costDollars,
+		coverage: [...pass.coveredPathsBySubject].map(([subject, paths]) => ({ subject, files: paths.size })),
+		unfinishedSubjects: pass.unfinishedSubjects,
+		passEnding: pass.passEnding,
+		models: [...new Set(receipts.map((row) => [row.modelId ?? row.alias, row.effort].join("/")))],
+	}
+	console.log(dogfoodResult)
+	await saveEvalResult({
+		name: "inspection-findings-carlnotes",
+		...readGitState(),
+		ranOn: new Date().toISOString().slice(0, 10),
+		writerModelIds: dogfoodResult.models,
+		graderModelId: "pinned-sites",
+		runCount: 1,
+		passedRunCount: Number(isBarMet),
+		isBarMet,
+		costDollars,
+		fixtureReports: [dogfoodResult],
+	})
+	process.exit(isBarMet ? 0 : 1)
+}
+const fixtureNames = [
+	...BASELINE_PERFORMANCE_FIXTURE_NAMES,
+	...PERFORMANCE_CONTROL_FIXTURE_NAMES,
+	"quality-store",
+	"security-portal",
+]
+if (isPlanOnly) {
+	for (const fixtureName of fixtureNames) {
+		const fixture = await loadInspectionFixture(join(FIXTURE_REPOSITORIES_PATH, fixtureName))
+		console.log(fixtureName, fixture.commitSha, fixture.snapshotFiles.size, fixture.labels.plantedFindings.length)
+	}
+	process.exit(0)
+}
+
 // run the pass on each fixture in turn, with the Performance reservation's Budget
 const { report: stack } = await runTechStackEval()
 const fixtureReports: FixtureReport[] = []
-for (const fixtureName of [...SCORED_FIXTURE_NAMES, "quality-store", "security-portal"]) {
+for (const fixtureName of fixtureNames) {
 	// the fixture, which a changed tree refuses before any call, and the pass on it. a Security fixture's calls run as
 	// a Security inspection on its one allowed model
 	const fixture = await loadInspectionFixture(join(FIXTURE_REPOSITORIES_PATH, fixtureName))
@@ -108,6 +198,12 @@ for (const fixtureName of [...SCORED_FIXTURE_NAMES, "quality-store", "security-p
 	// The locked synthetic repositories contain no customer code. Record the exact mechanism behind a disputed label.
 	fixtureReports.push({
 		kind: fixture.labels.inspectionKind ?? "performance",
+		models: [...new Set(receipts.map((row) => [row.modelId ?? row.alias, row.effort].join("/")))],
+		coverage: [...findInspectionFindingsResult.coveredPathsBySubject].map(([subject, paths]) => ({
+			subject,
+			files: paths.size,
+		})),
+		unfinishedSubjects: findInspectionFindingsResult.unfinishedSubjects,
 		secretMarkerLeakCount,
 		fixtureMechanisms: findInspectionFindingsResult.inspectionFindings.map(
 			({ filePath, symbolName, mechanism, findingType }) => ({
@@ -145,7 +241,9 @@ const fixEffortMatchedCount = foundCount - sumOf((fixtureReport) => fixtureRepor
 
 // each kind's suite meets the bar on its own fixtures, and a stored text that holds a fake key fails it
 const kindSuites = (["performance", "quality", "security"] as const).map((inspectionKind) => {
-	const reports = fixtureReports.filter((report) => report.kind === inspectionKind)
+	const reports = fixtureReports.filter(
+		(report) => report.kind === inspectionKind && !PERFORMANCE_CONTROL_FIXTURE_NAMES.includes(report.fixtureName),
+	)
 	const foundCount = reports.flatMap((report) => report.foundSymbols).length
 	const flaggedCount = reports.flatMap((report) => [...report.flaggedCleanSymbols, ...report.leftOutFindings]).length
 	const extraCount = reports.flatMap((report) => report.unlabelledFindings).length
@@ -165,8 +263,27 @@ const kindSuites = (["performance", "quality", "security"] as const).map((inspec
 			secretLeakCount === 0,
 	}
 })
-console.table(kindSuites)
-const isBarMet = stack.isBarMet && kindSuites.every((suite) => suite.passed)
+// score each control fixture independently of the original threshold
+const performanceControlSuites = PERFORMANCE_CONTROL_FIXTURE_NAMES.map((fixtureName) => {
+	const fixtureReport = fixtureReports.find((row) => row.fixtureName === fixtureName)
+	return {
+		kind: fixtureName,
+		found: fixtureReport?.foundSymbols.length,
+		passed:
+			!!fixtureReport &&
+			fixtureReport.passEnding === "finished" &&
+			!fixtureReport.unfinishedSubjects.length &&
+			!fixtureReport.unknownReceipts &&
+			fixtureReport.foundSymbols.length === (fixtureName === "model-calls" ? 6 : 3) &&
+			fixtureReport.passedUnitCount === fixtureReport.unitCount &&
+			!fixtureReport.leftOutFindings.length &&
+			!fixtureReport.unlabelledFindings.length &&
+			!fixtureReport.secretMarkerLeakCount,
+	}
+})
+const suites = [...kindSuites, ...performanceControlSuites]
+console.table(suites)
+const isBarMet = stack.isBarMet && suites.every((suite) => suite.passed)
 
 // print each fixture's line, its misses and flags, and every unlabelled finding for a person to read and label
 for (const fixtureReport of fixtureReports) {
@@ -211,6 +328,6 @@ await saveEvalResult({
 	graderModelId: "labels",
 	costDollars,
 	isBarMet,
-	suites: [...kindSuites, { kind: "upgrades", passed: stack.isBarMet }],
+	suites: [...suites, { kind: "upgrades", passed: stack.isBarMet }],
 	fixtureReports: [...fixtureReports, stack],
 })

@@ -505,7 +505,7 @@ severity, whose link shows that subject in the issues list. A reader who passes 
 reads Fix on a subject's row, the export's button scoped to the row's subject in severity order, on each row with open
 issues. `hooks/useInspectionReportCard.ts` reads it in the Topics feed and on the inspection page, again once a new commit or status
 reaches the page, `lib/inspectionReportCard.ts` holds its copy, its score text, and its lines, and
-`lib/inspectionReportCardStories.ts` the stories' report card. `InspectionTopicFindings` gives the issues list each app's
+`lib/inspectionReportCardStories.ts` the stories' report card. The shared rows merge `ungradedSubjects` in contract order. They show Not inspected in muted text without a score, link or Fix in the dialog and info popup. Older cards retain the rows they saved. `InspectionTopicFindings` gives the issues list each app's
 `InspectionReportButton` for its top right corner once the read holds a report card, and
 `InspectionFilter` renders the choices for Issues and Codebase checklist through each app’s menu and choice elements.
 `InspectionFindingsList` draws the app's `SubjectTag` while the list shows one subject. The list opens with every status

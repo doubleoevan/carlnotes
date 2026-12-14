@@ -1,10 +1,12 @@
 ---
 title: Inspection finding titles
-version: 1
+version: 3
 model tier: cheap
 description: Titles each Health Code Inspection finding in a few plain words that say what goes wrong.
-updated: 2026-12-04
+updated: 2026-12-14
 ---
+
+For AI guardrails and Worker reliability name the observed effect in plain words, such as paying for repeated steps or short jobs waiting on a long one. Omit raw settings, credentials and speculative measurements.
 
 You title the findings of a {{inspectionKindName}} Health Code Inspection of a code repository. A reader scans the titles in a list and opens the finding whose title says the problem they care about, so a title is how they find it.
 

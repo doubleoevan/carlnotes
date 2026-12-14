@@ -126,12 +126,12 @@ export async function readInspectionCommit(
  * Returns the pinned Inspection's checkpoint store, whose writes charge it against the cents its start reserved.
  */
 export function toPinnedCheckpointStore(
-	{ inspectionId, ownerId, topicId, commitSha, modulePaths }: PinnedInspectionRow,
+	{ inspectionId, ownerId, topicId, commitSha, modulePaths, inspectionKind }: PinnedInspectionRow,
 	reservedCents: number,
 	heartbeat?: (step: number) => void,
 ): InspectionCheckpointStore {
 	const charge = { inspectionId, ownerId, reservedCents }
-	return createStoredCheckpointStore({ topicId, commitSha, modulePaths, charge, heartbeat })
+	return createStoredCheckpointStore({ inspectionKind, topicId, commitSha, modulePaths, charge, heartbeat })
 }
 
 /**

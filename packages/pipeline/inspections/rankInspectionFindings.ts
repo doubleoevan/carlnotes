@@ -1,7 +1,12 @@
 // Carl ranks open and reopened issues after writing titles. Performance saves up to 30 model ranks from 400 candidates.
 // Quality and Security rank every eligible issue in code, with no model call. The podcast episode uses the first 30.
 import type { InspectionKind } from "@carlnotes/contracts/enums"
-import { INSPECTION_KIND_NAMES, INSPECTION_TOP_FINDING_COUNT } from "@carlnotes/contracts/inspections"
+import {
+	INSPECTION_KIND_NAMES,
+	INSPECTION_SUBJECT_NAMES,
+	INSPECTION_TOP_FINDING_COUNT,
+	toInspectionFindingSubject,
+} from "@carlnotes/contracts/inspections"
 import { db } from "@carlnotes/db"
 import { inspectionFindings, inspections } from "@carlnotes/db/schema/inspections"
 import { clearVisitorPagesOfTopic } from "@carlnotes/db/visitorPageCaches"
@@ -36,7 +41,7 @@ type InspectionFindingRanksOutput = z.infer<typeof findingRanksOutput>
 // one open or reopened finding as the call reads it
 export type RankableInspectionFinding = Pick<
 	typeof inspectionFindings.$inferSelect,
-	"id" | "impact" | "findingType" | "title" | "filePath" | "symbolName" | "mechanism"
+	"id" | "impact" | "findingType" | "subject" | "title" | "filePath" | "symbolName" | "mechanism"
 >
 
 // how many findings the ranking holds, and what its call cost
@@ -144,8 +149,8 @@ export async function buildInspectionFindingRanksPrompt({
 }): Promise<BuiltPrompt> {
 	// one line for each finding, then the template with the findings fenced
 	const findingLines = findings.map(
-		({ id, impact, findingType, title, filePath, symbolName, mechanism }) =>
-			`- ${id}, ${impact} impact ${findingType}${title ? ` "${title}"` : ""} in ${symbolName} at ${filePath}: ${mechanism}`,
+		({ id, impact, findingType, subject, title, filePath, symbolName, mechanism }) =>
+			`- ${id}, ${impact} impact ${findingType} (${INSPECTION_SUBJECT_NAMES[toInspectionFindingSubject({ findingType, subject })]})${title ? ` "${title}"` : ""} in ${symbolName} at ${filePath}: ${mechanism}`,
 	)
 	const { template, name, registryPrompt } = await fetchPromptTemplate("inspection-finding-ranks")
 	const prompt = writePrompt(
@@ -166,6 +171,7 @@ function loadRankableFindings(topicId: string): Promise<RankableInspectionFindin
 			id: inspectionFindings.id,
 			impact: inspectionFindings.impact,
 			findingType: inspectionFindings.findingType,
+			subject: inspectionFindings.subject,
 			title: inspectionFindings.title,
 			filePath: inspectionFindings.filePath,
 			symbolName: inspectionFindings.symbolName,

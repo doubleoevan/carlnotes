@@ -4,7 +4,11 @@
 // for again on each attempt. the long ones run on the `inspections` queue, and the comparison, the field notes, the
 // finding titles, the finding ranks, and the short writes on `inspection-writes`
 import type { InspectionFindingCounts } from "@carlnotes/contracts/inspectionFindings"
-import type { InspectionFailureReason, InspectionStage } from "@carlnotes/contracts/inspections"
+import {
+	type InspectionFailureReason,
+	type InspectionStage,
+	performanceControlSubjects,
+} from "@carlnotes/contracts/inspections"
 import { WORKER_SHUTDOWN_FAILURE_TYPE } from "@carlnotes/contracts/scanFailure"
 import { loadSpendControlSettings } from "@carlnotes/db/dailySpendCutoffs"
 import { inspectionGrant } from "@carlnotes/db/inspectionExecution"
@@ -289,9 +293,16 @@ export async function compareInspectionFindingsActivity({
 	if (!checkpoint) {
 		throw new Error(`inspection ${inspectionId} has no checkpoint to compare`)
 	}
+	// keep partial reads from advancing the baseline
+	if (pinned.hasReadEvidence && checkpoint.pass.ending?.status === "partial") {
+		await markPartialRead(pinned)
+	}
 	return compareInspectionFindings({
 		inspectionId,
 		reports: checkpoint.pass.findings,
+		unfinishedSubjects:
+			checkpoint.pass.unfinishedSubjects ??
+			(checkpoint.pass.ending?.status === "finished" ? [] : [...performanceControlSubjects]),
 		recheckResults: checkpoint.rechecks?.results ?? {},
 		snapshotFiles,
 		treePaths: new Set(treeEntries.map((treeEntry) => treeEntry.path)),

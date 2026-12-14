@@ -1,10 +1,12 @@
 ---
 title: Inspection finding ranks
-version: 1
+version: 3
 model tier: inspect
 description: Ranks a repository's open Health Code Inspection findings by severity and returns the most severe ones in order.
-updated: 2026-12-04
+updated: 2026-12-14
 ---
+
+For AI guardrails and Worker reliability rank the demonstrated effect on waiting, repeated work and resource use alongside the other issues. Give neither subject an automatic boost. Keep configuration values private.
 
 You rank the open findings of a {{inspectionKindName}} Health Code Inspection of a code repository by severity. The reader sees only the {{rankedCount}} most severe findings, in your order, on the repository's page, in their email, and in the podcast episode about them. So your ranking decides what the reader fixes first.
 

@@ -33,7 +33,9 @@ import inspectionFindingPassCompactionTemplate from "./inspection-finding-pass-c
 import inspectionFindingRanksTemplate from "./inspection-finding-ranks.md" with { type: "text" }
 import inspectionFindingRecheckTemplate from "./inspection-finding-recheck.md" with { type: "text" }
 import inspectionFindingTitlesTemplate from "./inspection-finding-titles.md" with { type: "text" }
+import inspectionFixGuidanceTemplate from "./inspection-fix-guidance.md" with { type: "text" }
 import inspectionHotPathTemplate from "./inspection-hot-path.md" with { type: "text" }
+import inspectionPerformanceControlsTemplate from "./inspection-performance-controls.md" with { type: "text" }
 import inspectionPerformanceFindingsTemplate from "./inspection-performance-findings.md" with { type: "text" }
 import inspectionPerformanceTaskTemplate from "./inspection-performance-task.md" with { type: "text" }
 import inspectionPodcastEpisodeHostsTemplate from "./inspection-podcast-episode-hosts.md" with { type: "text" }
@@ -110,6 +112,8 @@ export const FALLBACK_PROMPT_TEMPLATES = {
 	"podcast-episode-title-limit": podcastTitleLimitTemplate,
 	"podcast-episode-speech": podcastSpeechTemplate,
 	"podcast-episode-audience": podcastAudienceTemplate,
+	"inspection-fix-guidance": inspectionFixGuidanceTemplate,
+	"inspection-performance-controls": inspectionPerformanceControlsTemplate,
 	"inspection-hot-path": inspectionHotPathTemplate,
 	"current-day-context": currentDayContextTemplate,
 	"topic-memory-background": topicMemoryBackgroundTemplate,

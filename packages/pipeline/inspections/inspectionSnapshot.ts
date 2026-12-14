@@ -15,6 +15,22 @@ import { type ArchiveReadLimits, ArchiveTooLargeError, INSPECTION_ARCHIVE_LIMITS
 import { readInspectionRulebook } from "./inspectionRulebook"
 import { findWorkspaceMemberPaths, REPOSITORY_MODULE_MANIFEST_PATHS } from "./repositoryModules"
 import type { RepositoryName, RepositoryReader } from "./repositoryReader"
+import { redactSecretValues } from "./secretValues"
+
+// configuration files that may supply excerpts to prompts and films
+const PERFORMANCE_CONFIG_PATH =
+	/(?:\.(?:jsonc?|ya?ml|toml|tf|ini|conf|cfg|properties|xml)|(?:Dockerfile|Procfile|Jenkinsfile)(?:\.[^/]*)?)$/i
+
+/**
+ * Redacts configuration secrets before the snapshot supplies excerpts.
+ */
+export function redactPerformanceConfigSecrets(files: Map<string, string>): void {
+	for (const [path, text] of files) {
+		if (PERFORMANCE_CONFIG_PATH.test(path)) {
+			files.set(path, redactSecretValues(text))
+		}
+	}
+}
 
 // the most resident memory the child process may take. it holds the kept files' text, which the inspection size limit
 // bounds, beside the tar reader's buffers
@@ -51,10 +67,10 @@ export type InspectionSnapshotOptions = {
  * Returns the hash a snapshot's key holds: of the sorted module paths and the version of the inspectable file rules, so
  * that a change to either writes a new snapshot.
  */
-export function toModulePathsHash(
-	modulePaths: string[] | null,
-	rulesVersion: number = INSPECTABLE_FILE_RULES_VERSION.performance,
-): string {
+export function toModulePathsHash(modulePaths: string[] | null, policy: number | InspectionKind = 1): string {
+	// Quote, baseline and checkpoint keys for other kinds retain their original selection version.
+	const rulesVersion =
+		typeof policy === "number" ? policy : policy === "performance" ? INSPECTABLE_FILE_RULES_VERSION.performance : 1
 	const hashed = JSON.stringify({ modulePaths: modulePaths?.toSorted() ?? null, rulesVersion })
 	return new Bun.CryptoHasher("sha256").update(hashed).digest("hex")
 }
@@ -101,9 +117,7 @@ function toSnapshotKey({
 		commitSha,
 		modulePathsHash: toModulePathsHash(
 			modulePaths,
-			inspectionKind === "quality" || inspectionKind === "upgrades"
-				? INSPECTABLE_FILE_RULES_VERSION[inspectionKind]
-				: undefined,
+			inspectionKind && inspectionKind !== "security" ? INSPECTABLE_FILE_RULES_VERSION[inspectionKind] : undefined,
 		),
 	})
 }
@@ -131,6 +145,11 @@ async function writeInspectionSnapshot(snapshotOptions: InspectionSnapshotOption
 			}
 		}
 	}
+	// Mask configuration once before the snapshot feeds any excerpt, prompt, report or film.
+	if (snapshotOptions.inspectionKind === "performance") {
+		redactPerformanceConfigSecrets(files)
+	}
+
 	// pack the kept files in memory and store them encrypted
 	const snapshotBytes = await new Bun.Archive(Object.fromEntries(files), { compress: "gzip" }).bytes()
 	await uploadAttachment(toSnapshotKey(snapshotOptions), encryptPrivateBytes(snapshotBytes), "application/octet-stream")

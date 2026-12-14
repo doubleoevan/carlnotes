@@ -14,7 +14,9 @@ afterEach(() => {
 })
 
 // the read of a repository whose README holds the token, over a model that echoes it in each text it returns
-async function readArchitectureEchoingToken(inspectionKind: InspectionKind) {
+async function readArchitectureEchoingToken(
+	inspectionKind: InspectionKind,
+): ReturnType<typeof readInspectionArchitecture> {
 	// the model's map, with the token in a role, an edge label and a risk place
 	const echoedArchitecture = {
 		components: [
@@ -47,13 +49,16 @@ async function readArchitectureEchoingToken(inspectionKind: InspectionKind) {
 	})
 }
 
-test("a Security read stores its texts with the README's secret values redacted", async () => {
-	const { architecture } = await readArchitectureEchoingToken("security")
-	expect(JSON.stringify(architecture)).not.toContain(README_TOKEN)
-	expect(architecture.components[0]?.role).toBe(`Serves orders with ••••${README_TOKEN.slice(-4)}`)
-	expect(architecture.edges[0]?.label).toBe(`writes with ••••${README_TOKEN.slice(-4)}`)
-	expect(architecture.riskPlaces[0]?.description).toBe(`reads ••••${README_TOKEN.slice(-4)} at start`)
-})
+test.each(["security", "performance"] as const)(
+	"%s redacts repeated values in the architecture",
+	async (inspectionKind) => {
+		const { architecture } = await readArchitectureEchoingToken(inspectionKind)
+		expect(JSON.stringify(architecture)).not.toContain(README_TOKEN)
+		expect(architecture.components[0]?.role).toBe(`Serves orders with ••••${README_TOKEN.slice(-4)}`)
+		expect(architecture.edges[0]?.label).toBe(`writes with ••••${README_TOKEN.slice(-4)}`)
+		expect(architecture.riskPlaces[0]?.description).toBe(`reads ••••${README_TOKEN.slice(-4)} at start`)
+	},
+)
 
 test("another kind's read stores its texts as returned", async () => {
 	const { architecture } = await readArchitectureEchoingToken("quality")

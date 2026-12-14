@@ -11,6 +11,9 @@ import * as dbAuthorization from "@carlnotes/db/authorization"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import type { topics } from "@carlnotes/db/schema/topics"
 import { canSeeTopic } from "@carlnotes/db/topicPermissions"
+import { toInspectionReportCard } from "@carlnotes/pipeline/inspections/inspectionReportCard"
+import { runPerformanceStaticChecks } from "@carlnotes/pipeline/inspections/inspectionStaticChecks"
+import { toToolHandler, VISITOR } from "../mcp/toolTestFixtures"
 import { toSignedInApp } from "../testSession"
 import * as accessibleFindings from "../topic/accessibleFindings"
 import * as inspectionPackageChanges from "./inspectionPackageChanges"
@@ -166,4 +169,84 @@ test("a Security report card stays inside its Topic, and a visitor and an outsid
 	const { reportCard, canFixAll } = inspectionReportCardResponse.parse(body)
 	expect(canFixAll).toBe(true)
 	expect(reportCard?.subjects.map(({ subject }) => subject)).toEqual([...securitySubjects])
+})
+
+test("ungraded subjects survive the report read and do not change the previous score or gate", async () => {
+	const latestReportCard = {
+		...toStoredReportCard(88),
+		ungradedSubjects: [
+			{ subject: "aiCalls", reason: "noEvidence" },
+			{ subject: "capacityAndDeploys", reason: "incomplete" },
+		],
+	}
+	gradedInspectionRows[0] = [latestReportCard, 48210, "2026-12-05 12:00:00+00", "inspection-88"]
+	for (const user of ["member-1", null]) {
+		const [, body] = await readReportCard(user)
+		const { reportCard, canFixAll } = inspectionReportCardResponse.parse(body)
+		expect(reportCard).toMatchObject({ ...latestReportCard, openCount: 3, scoreChange: 8 })
+		expect(canFixAll).toBe(!!user)
+	}
+})
+
+test("the route and MCP read the same stored five rows, seven grades and config-only recovery", async () => {
+	// keep both operations unchanged across the proxy update
+	const files = new Map([
+		["ask.ts", "generateText(options)"],
+		["job.ts", "new Worker(queue)"],
+		["proxy.yml", "budget: null"],
+	])
+	const options = {
+		inspectionKind: "performance" as const,
+		subjectsWithInspectionFindingCandidates: new Set(runPerformanceStaticChecks(files).keys()),
+		inspectedLineCount: 10000,
+		fixedCount: 0,
+	}
+	const cleanReportCard = toInspectionReportCard({ ...options, findings: [] })
+	const legacyReportCard = { ...cleanReportCard, subjects: cleanReportCard.subjects.slice(0, 5) }
+	const modelSpendInspectionFinding = {
+		findingType: "unboundedModelSpend",
+		subject: "aiCalls",
+		status: "open",
+		severity: "medium",
+		isOnHotPath: true,
+		isNotInspected: false,
+	} as const
+	const sharedWorkerInspectionFinding = {
+		findingType: "sharedWorkerPool",
+		subject: "capacityAndDeploys",
+		status: "open",
+		severity: "high",
+		isOnHotPath: false,
+		isNotInspected: false,
+	} as const
+	const fullReportCard = toInspectionReportCard({
+		...options,
+		findings: [modelSpendInspectionFinding, sharedWorkerInspectionFinding],
+	})
+
+	// model the confirmed proxy fix on the next report card
+	files.set("proxy.yml", "budget: 10")
+	const incrementalReportCard = toInspectionReportCard({
+		...options,
+		subjectsWithInspectionFindingCandidates: new Set(runPerformanceStaticChecks(files).keys()),
+		findings: [{ ...modelSpendInspectionFinding, status: "fixed" }, sharedWorkerInspectionFinding],
+		fixedCount: 1,
+	})
+	const readTool = toToolHandler("read_inspection_report_card", VISITOR)
+	gradedInspectionRows = []
+	for (const [card, scoreChange, openCount] of [
+		[legacyReportCard, null, 0],
+		[fullReportCard, -34.08, 2],
+		[incrementalReportCard, 10.67, 1],
+	] as const) {
+		gradedInspectionRows.unshift([card, 10000, "2026-12-14 12:00:00+00", `inspection-${openCount}`])
+		const [, body] = await readReportCard(null)
+		const readReportToolResult = await readTool({ topic_id: "topic-1" })
+		expect(readReportToolResult.structuredContent).toEqual(body)
+		const read = inspectionReportCardResponse.parse(body)
+		expect(read.canFixAll).toBe(false)
+		expect(read.reportCard).toMatchObject({ ...card, scoreChange, openCount })
+	}
+	expect(incrementalReportCard.subjects.at(-2)?.score).toBe(100)
+	expect(incrementalReportCard.subjects.at(-1)?.score).toBe(76.59)
 })

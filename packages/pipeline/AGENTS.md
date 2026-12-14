@@ -632,13 +632,17 @@ start their child through `inspections/staticChecksReaderProcess.ts`. The Securi
 not constant and every file's secret-shaped values, shown only redacted. `inspections/secretValues.ts` finds those
 values and redacts them in every text a Security finding, its guidance, its title and the field notes store.
 `inspections/inspectionStaticChecks.ts` supplies `runPerformanceStaticChecks`, the shared `InspectionFindingCandidate`
-type and the `parseSourceFile` that both readers use.
+type and the `parseSourceFile` that both readers use. Performance caps hints at 100 per subject. The AI guardrails check starts at
+model invocations. The Worker reliability check starts at worker, queue and release definitions. The finder traces callers,
+helpers and config. Supporting sites use the same range and symbol checks as the primary and the existing encrypted
+sites field. The report recomputes candidates from the entire selection and reads `unfinishedSubjects` from the pass.
+`inspectionReadDecision.ts` follows old and new edges and settings. An expansion over the allowance needs a full read.
 `collectInspectionFindingCandidates` groups the results for the shared finding pass. `inspections/inspectionRulebook.ts` scopes written conventions.
 
 `inspections/inspectableFiles.ts` holds the inspectable file rules as one pure function over a tree listing and the
 picked module paths. It returns the inspectable files, their total size, and the sum of every blob in the tree for the
 1 GB check. Every rule reads a path or a blob size and never a file's content. A file selection change raises the affected kind’s entry in
-`INSPECTABLE_FILE_RULES_VERSION`. `inspections/repositoryModules.ts` detects a repository's modules from the members of
+`INSPECTABLE_FILE_RULES_VERSION`. Performance v2 adds Dockerfiles, Procfiles, Jenkinsfiles and Terraform to the existing source and config selection. Include worker setup, CI and releases, Northflank, Kubernetes, Fly and Render within the same module, file and 50 MB limits. Mask config with the shared secret redaction before caching it. `inspections/repositoryModules.ts` detects a repository's modules from the members of
 `package.json`, `pnpm-workspace.yaml`, `go.work`, and `Cargo.toml`, the top-level folders outside them, and the root
 files as `.`. It measures each module by those rules. Each file belongs to one module, so the picked paths read
 only their own files, and a caller passes the workspace member paths with them. `inspections/measureRepository.ts`

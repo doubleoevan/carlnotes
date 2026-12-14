@@ -35,6 +35,23 @@ const inspectionFindingReport = z.object({
 		.optional(),
 })
 
+// Reuse the primary location contract for supporting control sites.
+const performanceFindingReport = inspectionFindingReport.extend({
+	supportingSites: z
+		.array(
+			inspectionFindingReport.pick({
+				filePath: true,
+				symbolName: true,
+				startLine: true,
+				endLine: true,
+				focusLine: true,
+			}),
+		)
+		.max(20)
+		.optional(),
+	controlCheckExplanation: z.string().trim().min(1).max(2000).optional(),
+})
+
 // one line of the snapshot that a report cites
 const citedSite = z.object({ path: z.string().min(1), line: z.number().int().positive() })
 
@@ -57,6 +74,7 @@ const securityFindingReport = inspectionFindingReport.extend({
 // a cited line, and the parsed reports of every kind, of Quality, and of Security
 export type CitedSite = z.infer<typeof citedSite>
 export type InspectionFindingReport = z.infer<typeof inspectionFindingReport>
+export type PerformanceFindingReport = z.infer<typeof performanceFindingReport>
 export type QualityFindingReport = z.infer<typeof qualityFindingReport>
 export type SecurityFindingReport = z.infer<typeof securityFindingReport>
 
@@ -65,7 +83,14 @@ export type SecurityFindingReport = z.infer<typeof securityFindingReport>
  */
 export function toFindingReportSchema(
 	inspectionKind: InspectionKind,
-): typeof inspectionFindingReport | typeof qualityFindingReport | typeof securityFindingReport {
+):
+	| typeof inspectionFindingReport
+	| typeof performanceFindingReport
+	| typeof qualityFindingReport
+	| typeof securityFindingReport {
+	if (inspectionKind === "performance") {
+		return performanceFindingReport
+	}
 	if (inspectionKind === "quality") {
 		return qualityFindingReport
 	}

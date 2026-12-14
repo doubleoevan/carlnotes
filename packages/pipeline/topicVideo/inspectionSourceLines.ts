@@ -1,5 +1,5 @@
 // the lines of an Inspection Finding that a code still shows, read from its file at the pinned commit and cut to the
-// still's width. a Security still redacts secret values
+// still's width. a Security or Performance still redacts secret values
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { type LineRange, toShownLines } from "@carlnotes/contracts/inspectionFindings"
 import type { InspectionFindingType } from "@carlnotes/contracts/inspections"
@@ -19,7 +19,7 @@ const MIN_SECRET_LITERAL_CHARS = 6
 export type InspectionSourceLines = { startLine: number; focusSourceLine?: number; lines: string[] }
 
 // the file's text at the pinned commit, the finding's line range with its focus line, and its kind and type, which
-// decide which values a Security still redacts
+// decide which values a Security or Performance still redacts
 type ToInspectionSourceLinesOptions = LineRange & {
 	fileText: string
 	focusSourceLine: number
@@ -38,7 +38,7 @@ type ToRedactedSourceLinesOptions = {
 /**
  * Returns the lines of a file that an Inspection Finding's code still shows: the 7 before its focus line, that line,
  * and the 7 after, in a window that shifts to stay inside the finding's range. A range of fewer than 15 lines shows
- * whole. A Security finding's lines show each secret value redacted and every other character as it is.
+ * whole. Performance and Security lines show each secret value redacted and every other character as it is.
  */
 export function toInspectionSourceLines({
 	fileText,
@@ -53,10 +53,10 @@ export function toInspectionSourceLines({
 	const allSourceLines = fileText.split(/\r?\n/)
 	const windowSourceLines = allSourceLines.slice(shownSourceLines.startLine - 1, shownSourceLines.endLine)
 
-	// a Security still redacts before the cut, so the cut never leaves part of a secret value
+	// a Security or Performance still redacts before the cut, so the cut never leaves part of a secret value
 	const focusLine = allSourceLines[focusSourceLine - 1] ?? ""
 	const sourceLines =
-		inspectionKind === "security"
+		inspectionKind === "security" || inspectionKind === "performance"
 			? toRedactedSourceLines({ sourceLines: windowSourceLines, fileText, focusLine, findingType })
 			: windowSourceLines
 	return { startLine: shownSourceLines.startLine, focusSourceLine, lines: sourceLines.map(toCutSourceLine) }
@@ -69,7 +69,7 @@ export function toCutSourceLine(sourceLine: string): string {
 	return Array.from(sourceLine).slice(0, MAX_SOURCE_LINE_CHARS).join("")
 }
 
-// a Security still's lines with each secret value redacted: a hardcoded secret's own literal on its focus line, and
+// a Security or Performance still's lines with each secret value redacted: a hardcoded secret's own literal on its focus line, and
 // every key, token or password the secret text pass finds in the file. a value that runs across lines, such as a
 // private key block, is redacted on each of its lines, so the still keeps its line numbers
 function toRedactedSourceLines({

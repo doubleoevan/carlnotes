@@ -203,6 +203,7 @@ test("the prompt fences the repository, the findings, the dismissals, the field 
 			{
 				status: "open",
 				findingType: "nPlusOneQuery",
+				subject: "concurrencyAndJobs",
 				impact: "high",
 				filePath: "src/orders.ts",
 				symbolName: "listOrders",
@@ -214,6 +215,7 @@ test("the prompt fences the repository, the findings, the dismissals, the field 
 		dismissedFindings: [
 			{
 				findingType: "unboundedQuery",
+				subject: null,
 				filePath: "admin/users.ts",
 				symbolName: "listUsers",
 				mechanism: "Loads every user.",
@@ -235,7 +237,9 @@ test("the prompt fences the repository, the findings, the dismissals, the field 
 
 	// the repository, the finding, the dismissal, a field note with its id, and the rater's note under the first one
 	expect(fencedText).toContain("acme/shop")
-	expect(fencedText).toContain("- open, high impact nPlusOneQuery in listOrders at src/orders.ts lines 4 to 9")
+	expect(fencedText).toContain(
+		"- open, high impact nPlusOneQuery (Concurrency and jobs) in listOrders at src/orders.ts lines 4 to 9",
+	)
 	expect(fencedText).toContain("dismissed as won't fix on 2026-12-01: Loads every user.")
 	expect(fencedText).toContain("- note-2: Background jobs run through the queue in worker/jobs.ts.")
 	expect(fencedText).toContain("per page.\n  Thumbs down note: Order lists read two pages at once.\n- note-2")
@@ -251,20 +255,25 @@ test("the background block is empty with no field notes and fences each note und
 	expect(block).not.toContain("{{")
 })
 
-test("a Security field note keeps no secret value the model repeats", async () => {
-	// a key joined at run time, which the model repeats in a note
-	const paymentKey = ["sk", "live", "Q7xMarker9Zk2Lw5Pv8"].join("_")
-	const modelText = JSON.stringify({
-		addedFieldNotes: [{ text: `The billing client in src/billing.ts holds ${paymentKey} in source.` }],
-		outdatedFieldNoteIds: [],
-	})
-	const { sentQueries, modelRequests } = await runFieldNotesStep({ modelText, inspectionKind: "security" })
+test.each(["security", "performance"] as const)(
+	"%s field notes keep no secret value the model repeats",
+	async (inspectionKind) => {
+		// a key joined at run time, which the model repeats in a note
+		const paymentKey = ["sk", "live", "Q7xMarker9Zk2Lw5Pv8"].join("_")
+		const modelText = JSON.stringify({
+			addedFieldNotes: [{ text: `The billing client in src/billing.ts holds ${paymentKey} in source.` }],
+			outdatedFieldNoteIds: [],
+		})
+		const { sentQueries, modelRequests } = await runFieldNotesStep({ modelText, inspectionKind })
 
-	// the shared prompt with the Security conduct rule, and an inserted note with the key redacted
-	expect(JSON.stringify(modelRequests[0])).toContain("Carl inspects for Security problems")
-	expect(JSON.stringify(modelRequests[0])).toContain("Never write a secret value, an exploit")
-	const fieldNoteInserts = sentQueries.filter(({ text }) => text.startsWith('insert into "inspection_field_notes"'))
-	const insertedValues = fieldNoteInserts.flatMap(({ values }) => values.map(toPlainSentValue))
-	expect(insertedValues).toContain("The billing client in src/billing.ts holds ••••5Pv8 in source.")
-	expect(JSON.stringify(insertedValues)).not.toContain(paymentKey)
-})
+		// the shared prompt with the Security conduct rule, and an inserted note with the key redacted
+		if (inspectionKind === "security") {
+			expect(JSON.stringify(modelRequests[0])).toContain("Carl inspects for Security problems")
+			expect(JSON.stringify(modelRequests[0])).toContain("Never write a secret value, an exploit")
+		}
+		const fieldNoteInserts = sentQueries.filter(({ text }) => text.startsWith('insert into "inspection_field_notes"'))
+		const insertedValues = fieldNoteInserts.flatMap(({ values }) => values.map(toPlainSentValue))
+		expect(insertedValues).toContain("The billing client in src/billing.ts holds ••••5Pv8 in source.")
+		expect(JSON.stringify(insertedValues)).not.toContain(paymentKey)
+	},
+)

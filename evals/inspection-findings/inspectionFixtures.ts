@@ -3,7 +3,14 @@
 // the finding pass calls the model
 import { join } from "node:path"
 import { inspectionFixEfforts, MODULE_SYMBOL_NAME } from "@carlnotes/contracts/inspectionFindings"
-import { inspectionFindingTypes, toInspectionReservationCents } from "@carlnotes/contracts/inspections"
+import {
+	INSPECTION_KINDS,
+	inspectionFindingTypes,
+	inspectionSubjects,
+	isPerformanceControlSubject,
+	toInspectionReservationCents,
+} from "@carlnotes/contracts/inspections"
+import { withInspectionStep } from "@carlnotes/models/inspectionModelCalls"
 import {
 	findInspectionFindings,
 	type InspectionFindingsResult,
@@ -11,14 +18,20 @@ import {
 import { createFixtureRepositoryReader } from "@carlnotes/pipeline/inspections/fixtureRepositoryReader"
 import { createMemoryCheckpointStore } from "@carlnotes/pipeline/inspections/inspectionCheckpoint"
 import { holdsSymbolName } from "@carlnotes/pipeline/inspections/inspectionFindingFingerprint"
-import { listSnapshotFilePaths } from "@carlnotes/pipeline/inspections/inspectionSnapshot"
+import { prepareInspectionGuidance } from "@carlnotes/pipeline/inspections/inspectionGuidance"
+import {
+	listSnapshotFilePaths,
+	redactPerformanceConfigSecrets,
+} from "@carlnotes/pipeline/inspections/inspectionSnapshot"
 import { type InspectionContext, readInspectionContext } from "@carlnotes/pipeline/inspections/readInspectionContext"
+import { recheckInspectionFindings } from "@carlnotes/pipeline/inspections/recheckInspectionFindings"
 import type { RepositoryName, RepositoryTreeEntry } from "@carlnotes/pipeline/inspections/repositoryReader"
 import type { VerifiedInspectionFinding } from "@carlnotes/pipeline/inspections/verifyInspectionFinding"
 import { z } from "zod"
 
-// the scored fixtures, each a folder under repositories/
-export const SCORED_FIXTURE_NAMES = ["orders-api", "inventory-service", "shop-monorepo"] as const
+// keep the original detection threshold separate from the two control suites
+export const PERFORMANCE_CONTROL_FIXTURE_NAMES = ["model-calls", "worker-deploys"]
+export const BASELINE_PERFORMANCE_FIXTURE_NAMES = ["orders-api", "inventory-service", "shop-monorepo"] as const
 
 // the folder that holds every fixture
 export const FIXTURE_REPOSITORIES_PATH = join(import.meta.dir, "repositories")
@@ -39,6 +52,8 @@ const inspectionFixtureLabels = z.object({
 			symbolName: z.string(),
 			findingType: z.enum(inspectionFindingTypes),
 			fixEffort: z.enum(inspectionFixEfforts),
+			focusLine: z.number().int().positive().optional(),
+			subject: z.enum(inspectionSubjects).optional(),
 			fingerprint: z.string(),
 		}),
 	),
@@ -57,7 +72,11 @@ export type InspectionFixture = {
 }
 
 // a finding pass's result on a fixture, with what the pass, the architecture read, and the context cost
-export type FixtureInspectionFindingPass = InspectionFindingsResult & { costDollars: number }
+export type FixtureInspectionFindingPass = InspectionFindingsResult & {
+	costDollars: number
+	coveredPathsBySubject: Map<string, Set<string>>
+	unfinishedSubjects: string[]
+}
 
 // a finding as the report names it
 type FindingLine = Pick<VerifiedInspectionFinding, "filePath" | "symbolName" | "findingType" | "mechanism">
@@ -102,9 +121,12 @@ export async function loadInspectionFixture(folderPath: string): Promise<Inspect
 		repository,
 		commitSha,
 		modulePaths: labels.modulePaths,
-		inspectionKind: labels.inspectionKind,
+		inspectionKind: labels.inspectionKind ?? "performance",
 	})
 	const snapshotFiles = await reader.readFiles(repository, commitSha, snapshotPaths)
+	if ((labels.inspectionKind ?? "performance") === "performance") {
+		redactPerformanceConfigSecrets(snapshotFiles)
+	}
 
 	// the context, each page served from the fixture. a page the manifest does not list is a failed read
 	const context = await readInspectionContext({
@@ -150,20 +172,59 @@ export async function runFixtureInspectionFindingPass(
 ): Promise<FixtureInspectionFindingPass> {
 	// the pass at the labels' module paths, from a fresh checkpoint
 	const checkpointStore = createMemoryCheckpointStore()
-	const findInspectionFindingsResult = await findInspectionFindings({
-		inspectionKind: fixture.labels.inspectionKind ?? "performance",
+	const inspectionKind = fixture.labels.inspectionKind ?? "performance"
+	const shouldVerifyPerformanceControls = fixture.labels.plantedFindings.some((inspectionFinding) =>
+		isPerformanceControlSubject(inspectionFinding.subject),
+	)
+	const coveredPathsBySubject = new Map<string, Set<string>>()
+	if (shouldVerifyPerformanceControls) {
+		// collect covered paths before each subject resets them
+		const writeCheckpoint = checkpointStore.write
+		checkpointStore.write = async (checkpoint, dollars) => {
+			const subject = INSPECTION_KINDS[inspectionKind].subjects[checkpoint.pass.subjectIndex ?? -1]
+			if (isPerformanceControlSubject(subject)) {
+				const paths = coveredPathsBySubject.get(subject) ?? new Set<string>()
+				for (const path of checkpoint.pass.coveredPaths ?? []) {
+					paths.add(path)
+				}
+				coveredPathsBySubject.set(subject, paths)
+			}
+			await writeCheckpoint(checkpoint, dollars)
+		}
+	}
+	const inspectionOptions = {
+		inspectionKind,
 		snapshotFiles: fixture.snapshotFiles,
 		treeEntries: fixture.treeEntries,
 		context: fixture.context,
 		modulePaths: fixture.labels.modulePaths,
-		reservedCents: toInspectionReservationCents(fixture.labels.inspectionKind ?? "performance"),
+		reservedCents: toInspectionReservationCents(inspectionKind),
 		checkpointStore,
-	})
+		storedFindings: [],
+	}
+	const findInspectionFindingsResult = await findInspectionFindings(inspectionOptions)
+	if (shouldVerifyPerformanceControls) {
+		await withInspectionStep("recheck", () => recheckInspectionFindings(inspectionOptions))
+		await prepareInspectionGuidance(inspectionOptions)
+	}
 
 	// what the pass spent, with the architecture read and the context
-	const passDollars = (await checkpointStore.read())?.pass.spentDollars ?? 0
+	const finalCheckpoint = await checkpointStore.read()
+	if (!finalCheckpoint) {
+		throw new Error("Missing inspection checkpoint")
+	}
+	const passDollars =
+		finalCheckpoint.pass.spentDollars +
+		(finalCheckpoint.guidanceDollars ?? 0) +
+		(finalCheckpoint.rechecks?.spentDollars ?? 0)
 	return {
 		...findInspectionFindingsResult,
+		coveredPathsBySubject,
+		unfinishedSubjects: finalCheckpoint.pass.unfinishedSubjects ?? [],
+		inspectionFindings: shouldVerifyPerformanceControls
+			? finalCheckpoint.pass.findings
+			: findInspectionFindingsResult.inspectionFindings,
+		passEnding: finalCheckpoint.isGuidanceIncomplete ? "partial" : findInspectionFindingsResult.passEnding,
 		costDollars: passDollars + findInspectionFindingsResult.architectureDollars + fixture.context.costDollars,
 	}
 }
@@ -177,18 +238,26 @@ export function scoreInspectionFindings(
 	inspectionFindings: VerifiedInspectionFinding[],
 ): InspectionFixtureScore {
 	// the planted issues found by fingerprint, and the findings they account for
-	const inspectionFindingFingerprints = new Set(
-		inspectionFindings.map((inspectionFinding) => inspectionFinding.fingerprint),
-	)
-	const foundPlanted = labels.plantedFindings.filter((planted) =>
-		inspectionFindingFingerprints.has(planted.fingerprint),
-	)
-	const missedPlanted = labels.plantedFindings.filter(
-		(planted) => !inspectionFindingFingerprints.has(planted.fingerprint),
-	)
-	const plantedFingerprints = new Set(labels.plantedFindings.map((planted) => planted.fingerprint))
+	const matchedInspectionFindings = new Set<VerifiedInspectionFinding>()
+	const foundPlantedFindings = labels.plantedFindings.filter((planted) => {
+		const matchingInspectionFinding = inspectionFindings.find(
+			(inspectionFinding) =>
+				inspectionFinding.fingerprint === planted.fingerprint &&
+				(!planted.subject ||
+					(inspectionFinding.findingType === planted.findingType &&
+						inspectionFinding.subject === planted.subject &&
+						inspectionFinding.filePath === planted.filePath &&
+						inspectionFinding.symbolName === planted.symbolName)) &&
+				(!planted.focusLine || inspectionFinding.focusLine === planted.focusLine),
+		)
+		if (matchingInspectionFinding) {
+			matchedInspectionFindings.add(matchingInspectionFinding)
+		}
+		return !!matchingInspectionFinding
+	})
+	const missedPlantedFindings = labels.plantedFindings.filter((planted) => !foundPlantedFindings.includes(planted))
 	const otherInspectionFindings = inspectionFindings.filter(
-		(inspectionFinding) => !plantedFingerprints.has(inspectionFinding.fingerprint),
+		(inspectionFinding) => !matchedInspectionFindings.delete(inspectionFinding),
 	)
 
 	// the clean symbols that a finding flags, and the findings in a module the labels left out
@@ -210,7 +279,7 @@ export function scoreInspectionFindings(
 	const fixEffortByFingerprint = new Map(
 		inspectionFindings.map((inspectionFinding) => [inspectionFinding.fingerprint, inspectionFinding.fixEffort]),
 	)
-	const fixEffortMisses = foundPlanted.flatMap((planted) => {
+	const fixEffortMisses = foundPlantedFindings.flatMap((planted) => {
 		const reportedFixEffort = fixEffortByFingerprint.get(planted.fingerprint)
 		return reportedFixEffort === planted.fixEffort
 			? []
@@ -221,13 +290,13 @@ export function scoreInspectionFindings(
 
 	// one unit for each labelled symbol: a planted one passes if found, a clean one if not flagged
 	return {
-		foundSymbols: foundPlanted.map(toSymbolLabel),
-		missedSymbols: missedPlanted.map(toSymbolLabel),
+		foundSymbols: foundPlantedFindings.map(toSymbolLabel),
+		missedSymbols: missedPlantedFindings.map(toSymbolLabel),
 		flaggedCleanSymbols: flaggedClean.map(toSymbolLabel),
 		leftOutFindings: leftOutFindings.map(toFindingLine),
 		unlabelledFindings: unlabelledFindings.map(toFindingLine),
 		fixEffortMisses,
-		passedUnitCount: foundPlanted.length + labels.cleanSymbols.length - flaggedClean.length,
+		passedUnitCount: foundPlantedFindings.length + labels.cleanSymbols.length - flaggedClean.length,
 		unitCount: labels.plantedFindings.length + labels.cleanSymbols.length,
 	}
 }

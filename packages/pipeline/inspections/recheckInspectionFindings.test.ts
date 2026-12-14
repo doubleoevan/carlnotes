@@ -33,7 +33,7 @@ const TREE_ENTRIES = [...SNAPSHOT_FILES.keys(), "vendor/big.ts"].map((path) => (
 
 // each request the stubbed model was sent, and the status it returns
 let sentRequests: Record<string, unknown>[]
-let mechanismStatus: "present" | "absent"
+let mechanismStatus: "present" | "absent" | "uncertain"
 
 // the stubbed model, and the error reports
 beforeEach(() => {
@@ -462,4 +462,41 @@ test("Security rechecks keep half the allowance for new reports, and go to findi
 	// the changed finding is rechecked first, and the rechecks may spend half of the $10 left after the architecture read
 	expect(JSON.stringify(sentRequests[0])).toContain("listOrders")
 	expect((await checkpointStore.read())?.rechecks?.limitDollars).toBe(5)
+})
+
+test("a config-only guard update rechecks unchanged work and an uncertain verdict cannot advance coverage", async () => {
+	for (const findingType of ["unboundedModelSpend", "sharedWorkerPool"] as const) {
+		const source = findingType === "sharedWorkerPool" ? "new Worker(queue)" : "generateText(options)"
+		const snapshotFiles = new Map([
+			["api/orders.ts", `function listOrders(){\n${source}\n}`],
+			["proxy.yaml", "budget: 20\nworker: isolated"],
+		])
+		const stored = toStoredInspectionFinding("one", {
+			findingType,
+			qualityEvidence: { sites: [{ path: "api/orders.ts", line: 2 }] },
+			fixGuidance: "Stale advice",
+			evidenceDigest: "old",
+		})
+		for (const status of ["present", "absent", "uncertain"] as const) {
+			mechanismStatus = status
+			const checkpointStore = await toCheckpointStore()
+			const options = {
+				storedFindings: [stored],
+				snapshotFiles,
+				treeEntries: [...snapshotFiles.keys()].map((path) => ({ path, size: 10 })),
+				checkpointStore,
+				inspectionKind: "performance" as const,
+				reservedCents: 52500,
+				unchangedFiles: new Set(["api/orders.ts"]),
+			}
+			await recheckInspectionFindings(options)
+			const result = (await checkpointStore.read())?.rechecks?.results.one
+			expect(JSON.stringify(sentRequests.at(-1))).toContain("worker: isolated")
+			expect(result?.mechanismStatus).toBe(status === "uncertain" ? undefined : status)
+			expect(await hasCompleteRechecks(options)).toBe(status !== "uncertain")
+			if (status === "present") {
+				expect(result).toMatchObject({ severity: "high", isOnHotPath: true })
+			}
+		}
+	}
 })

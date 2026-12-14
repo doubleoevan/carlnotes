@@ -1,4 +1,7 @@
+import { type InspectionSubject, performanceControlSubjects } from "@carlnotes/contracts/inspections"
 import type { InspectionRepositoryMap } from "./inspectionRepositoryMap"
+
+import { isPerformanceControlPath, runPerformanceStaticChecks } from "./inspectionStaticChecks"
 
 type Entry = InspectionRepositoryMap["files"][number]
 type Baseline = { selection: string; rules: string; alias: string; lastFullAt: string; map: InspectionRepositoryMap }
@@ -227,4 +230,85 @@ function canUseBaseline(input: ReadInput, prior: InspectionRepositoryMap): boole
 		prior.version === input.current.version &&
 		Number.isFinite(Date.parse(input.previous.lastFullAt))
 	)
+}
+
+/**
+ * Follows callers and their helpers without returning through common dependencies to unrelated entry points.
+ */
+export function collectPerformanceCallPaths(
+	seeds: Iterable<string>,
+	entries: Map<string, Entry>,
+	previous?: Map<string, Entry>,
+): Set<string> {
+	const paths = new Set(seeds)
+	for (const direction of ["callers", "references"] as const) {
+		// Each pass follows one direction across both revisions, including removed edges.
+		for (const path of paths) {
+			for (const entry of [entries.get(path), previous?.get(path)]) {
+				for (const neighbor of entry?.[direction] ?? []) {
+					paths.add(neighbor)
+				}
+			}
+		}
+	}
+	return paths
+}
+
+/**
+ * Adds the calls, workers and policies affected by a change or returns null when they exceed the allowance.
+ */
+export function expandPerformanceReadPaths(
+	files: Map<string, string>,
+	current: InspectionRepositoryMap,
+	previous: InspectionRepositoryMap | undefined,
+	decision: Pick<ReturnType<typeof decideInspectionRead>, "paths" | "removed" | "remainingBytes">,
+): string[] | null {
+	// follow both revisions so a removed control reaches the callers it used to protect
+	const previousEntries = new Map(previous?.files.map((file) => [file.path, file]))
+	const entries = new Map(current.files.map((file) => [file.path, file]))
+	// start from actual edits to avoid expanding an unrelated neighbor
+	const changedFilePaths = new Set([
+		...decision.paths.filter((path) => !previous || entries.get(path)?.hash !== previousEntries.get(path)?.hash),
+		...decision.removed,
+	])
+	const reachablePaths = collectPerformanceCallPaths(changedFilePaths, entries, previousEntries)
+	const inspectionFindingCandidatePathsBySubject = new Map<InspectionSubject, Set<string>>(
+		performanceControlSubjects.map((subject) => [subject, new Set<string>()]),
+	)
+	runPerformanceStaticChecks(files, current, inspectionFindingCandidatePathsBySubject)
+
+	// revisit every operation under a changed policy and only connected operations after a source edit
+	const paths = new Set<string>()
+	for (const subject of performanceControlSubjects) {
+		const inspectionFindingCandidatePaths = inspectionFindingCandidatePathsBySubject.get(subject)
+		if (!inspectionFindingCandidatePaths?.size) {
+			continue
+		}
+		const performanceControlPaths = [...entries.keys()].filter((path) =>
+			isPerformanceControlPath(path, subject, files.get(path)),
+		)
+		const hasChangedPerformanceControl = [...changedFilePaths].some((path) =>
+			isPerformanceControlPath(path, subject, files.get(path)),
+		)
+		const affectedPaths = hasChangedPerformanceControl
+			? [...inspectionFindingCandidatePaths]
+			: [...inspectionFindingCandidatePaths].filter((path) => reachablePaths.has(path))
+		if (!affectedPaths.length) {
+			continue
+		}
+		for (const path of collectPerformanceCallPaths(affectedPaths, entries, previousEntries)) {
+			paths.add(path)
+		}
+		for (const path of performanceControlPaths) {
+			paths.add(path)
+		}
+	}
+
+	// request a full estimate if even one required file exceeds the allowance
+	const selectedPaths = new Set(decision.paths)
+	const additionalFiles = current.files.filter((file) => paths.has(file.path) && !selectedPaths.has(file.path))
+	if (additionalFiles.reduce((sum, file) => sum + file.bytes, 0) > decision.remainingBytes) {
+		return null
+	}
+	return [...selectedPaths, ...additionalFiles.map((file) => file.path)]
 }

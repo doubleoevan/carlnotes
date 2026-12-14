@@ -403,11 +403,7 @@ praise. The grader calibration eval SHALL include cases for both rubrics.
 
 ### Requirement: A script scores the finding pass on three fixture repositories
 
-The script `bun run eval:inspection-findings` SHALL start the finding pass and its verification on each of three
-fixture repositories under `evals/inspection-findings/repositories/`: `orders-api`, `inventory-service`, and
-`shop-monorepo`. It SHALL read them through the fixture repository reader, with no network and no GitHub. It SHALL
-write `evals/results/inspection-findings.json` with the planted issues found, the planted issues missed, the findings
-wrongly flagged, and the cost.
+The script `bun run eval:inspection-findings` SHALL keep the original Performance suite of `orders-api`, `inventory-service` and `shop-monorepo` and score the new Performance fixtures separately. Each uses the real finder and verification with local repository and context reads. Write `evals/results/inspection-findings.json` with detected issues, misses, wrong flags and cost.
 
 #### Scenario: The result file holds the four numbers
 
@@ -444,10 +440,7 @@ request to GitHub and no Exa call for either.
 
 ### Requirement: Each fixture repository plants issues by fingerprint beside labelled clean code
 
-Each fixture SHALL plant issues in three symbols, each issue one of the four Performance finding types and labelled by
-its fingerprint and the fix effort its fix takes. Each fixture SHALL also hold clean code that looks like a planted
-issue, labelled by symbol as code that must not be flagged. The three fixtures SHALL hold 10 planted fingerprints and 10
-labelled clean symbols. The `shop-monorepo` fixture SHALL be a workspace of three packages with two picked.
+Each original Performance fixture SHALL plant issues in three symbols using the four original types. Label each by fingerprint and fix effort. Include look-alike clean symbols that must stay unflagged. Across those three fixtures keep 10 planted fingerprints and 10 labelled clean symbols. The `shop-monorepo` fixture remains a workspace of three packages with two picked.
 
 #### Scenario: The orders-api fixture
 
@@ -602,20 +595,17 @@ changes, and the ids of the models it called, as every saved result does.
 
 ### Requirement: The finding evaluation counts one unit for each label
 
-One counted unit of the finding evaluation SHALL be one label, a planted fingerprint or a labelled clean symbol, so its
-`runCount` SHALL be 20. A planted fingerprint SHALL pass if the finding pass finds it, and a labelled clean symbol SHALL
-pass if it is not flagged. `passedRunCount` SHALL be the units that passed. The evaluation's own pass or fail SHALL be
-its bar of 9 of 10 planted fingerprints with no clean code flagged, whatever `passedRunCount` holds.
+One evaluation unit SHALL be one planted fingerprint found or missed, or one labelled clean symbol flagged or spared. Sum actual labels into `runCount` and passing labels into `passedRunCount`. Keep the original Performance suite’s 20 units and its independent detection bar. Report each additional suite separately. Aggregate counts SHALL NOT overrule a failed suite.
 
 #### Scenario: Nine found and no clean symbol flagged saves 19 of 20
 
 - **WHEN** the pass finds 9 of the 10 planted fingerprints and flags none of the 10 labelled clean symbols
-- **THEN** the result file holds a `passedRunCount` of 19 and a `runCount` of 20, and the evaluation passes
+- **THEN** the original suite contributes 19 of 20 passing units and passes its bar
 
 #### Scenario: A flagged clean symbol saves 19 of 20 and still fails
 
 - **WHEN** the pass finds all 10 planted fingerprints and flags one labelled clean symbol
-- **THEN** the result file holds a `passedRunCount` of 19 and a `runCount` of 20, and the evaluation fails
+- **THEN** the original suite contributes 19 of 20 passing units and fails its bar
 
 ### Requirement: The finding evaluation lists each found issue whose fix effort differs from its label
 
@@ -748,3 +738,55 @@ The Security availability flag SHALL turn on only in a change that commits a pas
 
 - **WHEN** the Security suite finds eight of ten planted weaknesses
 - **THEN** the flag stays off and the result is committed as failing
+
+### Requirement: New Performance cases test both detection and restraint
+
+The new fixture repositories SHALL pair each new mechanism with a guarded or isolated counterpart at a pinned tree hash. A positive case requires the verified type, subject and fingerprint at the expected operation. A negative case requires no report against the protected operation. Report misses, false positives, duplicates, excluded paths, fix effort differences and model cost separately from the original suites.
+
+#### Scenario: Protected and unprotected model calls
+
+- **WHEN** the AI guardrails fixture goes through the finder and independent confirmation
+- **THEN** find the six planted mechanisms at their call sites, including an uncapped fan-out counted once
+- **AND** flag no protected call, including controls in a caller, wrapper, worker, proxy or SDK options
+- **AND** an unclear caching policy or an excluded helper cannot prove a missing guard
+
+#### Scenario: A shared queue and a separate deployment
+
+- **WHEN** the capacity fixture combines a long job on a latency-sensitive queue, an unwatched queue and a release that loses work
+- **THEN** find all three mechanisms at the planted registrations or release lines
+- **AND** leave isolated workers, watched queues, drained jobs and resumable jobs unflagged for their respective mechanisms
+
+#### Scenario: A fixture fails without changing the original bar
+
+- **WHEN** a new planted mechanism is missed or a protected, excluded or duplicate case is flagged
+- **THEN** the new suite fails even if the original suite passes
+- **AND** a hit in either new subject cannot rescue eight detections out of the ten original planted issues
+- **AND** fix effort differences remain diagnostic and the other inspection kinds retain their own bars
+
+#### Scenario: Incremental and full judgments agree
+
+- **WHEN** only a proxy guard or worker assignment changes between two fixture commits
+- **THEN** both read modes agree on the affected sites, statuses, coverage and scores
+- **AND** the original paired-read accuracy and cost checks still pass independently
+
+### Requirement: The pre-split CarlNotes Inspection catches the shared worker without accusing guarded calls
+
+A separate dogfood evaluation SHALL inspect the full selected CarlNotes tree at `8cd417dd119cd248a5e4966e0bc768099d32e9af` through the existing fixture repository reader after a temporary `git archive` export. Use production finding and confirmation. Require a verified `sharedWorkerPool` for Inspections and Scans under Worker reliability. Require zero reports against guarded model calls. Record the commit, coverage, evidence locations, outcome and cost without storing source or prompts.
+
+#### Scenario: One process polls distinct queues
+
+- **WHEN** the finder reads the main worker registrations, task durations, demand gauges and release definition at that commit
+- **THEN** require an Inspection Finding at the long-work registration in `apps/worker/temporalWorkers.ts` that traces both workloads to the same replica
+- **AND** a static hint, an unwatched queue alone or a claim that both workloads use the same queue cannot pass
+
+#### Scenario: Protected calls are checked
+
+- **WHEN** the evaluation examines the finding pass, structured model requests, Scan scoring and chat call paths
+- **THEN** require evidence of the applicable inherited controls and fail on a report against any protected path
+- **AND** distinguish shared process restarts from losing completed steps in a checkpointed pass
+
+#### Scenario: Missing coverage cannot pass
+
+- **WHEN** the commit is unavailable, either session remains unfinished or the source selection omits a protected call path
+- **THEN** report incomplete dogfood evidence and withhold a passing result
+- **AND** never substitute a different commit, an empty report or a copied fixture

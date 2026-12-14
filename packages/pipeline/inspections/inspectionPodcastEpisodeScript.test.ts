@@ -324,3 +324,25 @@ test("an outline call is priced at the script alias, or at the fallback's prices
 	expect(await toOutlineCostDollars("code-inspection-model")).toBeCloseTo(0.048, 6)
 	expect(await toOutlineCostDollars("code-inspection-model-fallback")).toBeCloseTo(0.024, 6)
 })
+
+test("the outline and both planned chapters carry the verified Performance subject names", async () => {
+	const input: InspectionScriptInput = {
+		...SCRIPT_INPUT,
+		inspectionFindings: SCRIPT_INPUT.inspectionFindings.map((finding, index) => ({
+			...finding,
+			findingType: index === 0 ? "unboundedModelConcurrency" : index === 1 ? "sharedWorkerPool" : finding.findingType,
+		})),
+	}
+	const outline = await buildInspectionOutlinePrompt(input)
+	for (const [chapterIndex, name] of ["AI guardrails", "Worker reliability"].entries()) {
+		const segment = await buildInspectionChapterPrompt({ ...input, chapterIndex, outline: OUTLINE })
+		for (const { prompt } of [outline, segment]) {
+			expect(
+				toUntrustedFences(prompt)
+					.map((fence) => fence.value)
+					.join("\n"),
+			).toContain(name)
+			expect(prompt).not.toContain("{{")
+		}
+	}
+})

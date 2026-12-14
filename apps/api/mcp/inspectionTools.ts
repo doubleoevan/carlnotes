@@ -10,7 +10,7 @@ import {
 	inspectionDismissalReasons,
 	inspectionFindingStatuses,
 } from "@carlnotes/contracts/inspectionFindings"
-import { INSPECTION_KIND_NAMES } from "@carlnotes/contracts/inspectionKinds"
+import { INSPECTION_KIND_NAMES, INSPECTION_SUBJECT_NAMES } from "@carlnotes/contracts/inspectionKinds"
 import {
 	packageChangeKinds,
 	packageChangeSortOptions,
@@ -219,7 +219,7 @@ function registerReadInspectionFindingsTool({ mcpServer, toolCaller, routeTopicI
 		"read_inspection_findings",
 		{
 			title: "Read inspection findings",
-			description: `Read the findings of a CarlNotes Health Code Inspection topic, with the most severe open issues first by default. Use recent for the issues most recently seen first and subject to filter the results. Each finding includes its inspectionFindingId, title, file, symbol, lines, mechanism, fix, impact, status, dismissal reason, note, and GitHub permalink, with the latest inspection's counts of new, fixed, still open, and reopened. A page holds up to ${INSPECTION_FINDINGS_PAGE_SIZE} whole findings. Pass its nextCursor for the next. statuses narrows the page. Use it when the user asks Carl or CarlNotes what did the inspection find, or what Carl found in their repository.`,
+			description: `Read the findings of a CarlNotes Health Code Inspection topic, with the most severe open issues first by default. Use recent for the issues most recently seen first and subject to filter the results. Use aiCalls for ${INSPECTION_SUBJECT_NAMES.aiCalls} or capacityAndDeploys for ${INSPECTION_SUBJECT_NAMES.capacityAndDeploys}. Each finding includes its inspectionFindingId, title, file, symbol, lines, mechanism, fix, impact, status, dismissal reason, note, and GitHub permalink, with the latest inspection's counts of new, fixed, still open, and reopened. A page holds up to ${INSPECTION_FINDINGS_PAGE_SIZE} whole findings. Pass its nextCursor for the next. statuses narrows the page. Use it when the user asks Carl or CarlNotes what did the inspection find, or what Carl found in their repository.`,
 			inputSchema: {
 				topic_id: topicIdArgument,
 				subject: z.enum(inspectionSubjects).optional(),

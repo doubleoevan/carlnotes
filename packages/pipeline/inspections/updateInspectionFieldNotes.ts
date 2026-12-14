@@ -2,7 +2,11 @@
 // Saving the notes once prevents a retry from paying for the same update.
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { InspectionDismissalReason } from "@carlnotes/contracts/inspectionFindings"
-import { INSPECTION_KIND_NAMES } from "@carlnotes/contracts/inspections"
+import {
+	INSPECTION_KIND_NAMES,
+	INSPECTION_SUBJECT_NAMES,
+	toInspectionFindingSubject,
+} from "@carlnotes/contracts/inspections"
 import { toOneLineText } from "@carlnotes/contracts/text"
 import { TOPIC_MEMORY_TEXT_LIMIT } from "@carlnotes/contracts/topicMemories"
 import { db } from "@carlnotes/db"
@@ -56,13 +60,13 @@ export type InspectionFieldNotesUpdate =
 // one finding as the prompt lists it
 type InspectionFieldNotePromptFinding = Pick<
 	typeof inspectionFindings.$inferSelect,
-	"status" | "findingType" | "impact" | "filePath" | "symbolName" | "startLine" | "endLine" | "mechanism"
+	"status" | "findingType" | "subject" | "impact" | "filePath" | "symbolName" | "startLine" | "endLine" | "mechanism"
 >
 
 // one dismissed finding as the prompt lists it, with the reason, the note, and when it was last dismissed
 type PromptDismissedFinding = Pick<
 	typeof inspectionFindings.$inferSelect,
-	"findingType" | "filePath" | "symbolName" | "mechanism" | "issueDismissalReason" | "note"
+	"findingType" | "subject" | "filePath" | "symbolName" | "mechanism" | "issueDismissalReason" | "note"
 > & { dismissedAt: Date | null }
 
 // what the prompt is written from
@@ -218,7 +222,7 @@ export async function buildInspectionFieldNotesPrompt({
 	// one line for each finding, dismissed finding, field note with its raters' notes under it, and rejected note
 	const findingLines = findings.map(
 		(finding) =>
-			`- ${finding.status}, ${finding.impact} impact ${finding.findingType} in ${finding.symbolName} at ${finding.filePath} lines ${finding.startLine} to ${finding.endLine}: ${finding.mechanism}`,
+			`- ${finding.status}, ${finding.impact} impact ${finding.findingType} (${INSPECTION_SUBJECT_NAMES[toInspectionFindingSubject(finding)]}) in ${finding.symbolName} at ${finding.filePath} lines ${finding.startLine} to ${finding.endLine}: ${finding.mechanism}`,
 	)
 	const dismissedFindingLines = dismissedFindings.map(toDismissedFindingLine)
 	const fieldNoteLines = fieldNotes.flatMap(({ id, text, feedback }) => [
@@ -306,6 +310,7 @@ function loadPromptFindings(topicId: string): Promise<InspectionFieldNotePromptF
 			// the status, what the finding is, and where
 			status: inspectionFindings.status,
 			findingType: inspectionFindings.findingType,
+			subject: inspectionFindings.subject,
 			impact: inspectionFindings.impact,
 			filePath: inspectionFindings.filePath,
 			symbolName: inspectionFindings.symbolName,
@@ -332,6 +337,7 @@ function loadPromptDismissedFindings(topicId: string): Promise<PromptDismissedFi
 		.select({
 			// what and where the finding is
 			findingType: inspectionFindings.findingType,
+			subject: inspectionFindings.subject,
 			filePath: inspectionFindings.filePath,
 			symbolName: inspectionFindings.symbolName,
 			mechanism: inspectionFindings.mechanism,
@@ -353,7 +359,7 @@ function toDismissedFindingLine(finding: PromptDismissedFinding): string {
 		: "no reason given"
 	const dayWords = finding.dismissedAt ? ` on ${finding.dismissedAt.toISOString().slice(0, 10)}` : ""
 	const noteWords = finding.note ? ` Note: ${finding.note}` : ""
-	return `- ${finding.findingType} in ${finding.symbolName} at ${finding.filePath}, dismissed as ${reasonWords}${dayWords}: ${finding.mechanism}${noteWords}`
+	return `- ${finding.findingType} (${INSPECTION_SUBJECT_NAMES[toInspectionFindingSubject(finding)]}) in ${finding.symbolName} at ${finding.filePath}, dismissed as ${reasonWords}${dayWords}: ${finding.mechanism}${noteWords}`
 }
 
 // the architecture read as lines: each component with its role and files, each edge, and each risk place

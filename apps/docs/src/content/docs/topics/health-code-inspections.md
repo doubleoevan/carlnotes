@@ -11,6 +11,24 @@ Carl reads your GitHub repository for performance issues, maintenance problems a
 podcast. Open **Fix** for one issue or **Fix all** for a group. You can copy the prompt into your coding agent
 as often as you like. Carl prepares the guidance during the inspection, so opening or copying it costs nothing.
 
+## Performance inspections
+
+Carl follows a request or job through your code and the configuration in the workspaces you pick. Alongside Database queries, Hot-path I/O, Memory and allocation, Frontend rendering and bundle, and Concurrency and jobs, the report covers **AI guardrails** and **Worker reliability**.
+
+### AI guardrails
+
+Suppose your import sends every row to a model at once. Carl follows the call through the caller, helper, client options and model gateway. If a shared limiter already bounds those requests, he leaves that call alone. If the import bypasses it, the issue links to the exact line that sends the requests.
+
+Carl checks spending and token limits, timeouts and agent turn limits, calls in flight, and whether interrupted work repeats paid steps. He also checks growing conversation history and large repeated prompts when the provider’s caching behavior is clear. An unknown provider default or a missing workspace can leave a question open.
+
+### Worker reliability
+
+A long export can make checkout wait even when the two jobs use different queues. Carl checks whether they compete for the same workers, whether a scaler, alert or capacity signal reads each backlog, and what happens to work in progress during a release. A shared container image alone doesn’t show contention. A worker that drains or resumes from a checkpoint can deploy safely.
+
+Carl reads worker and queue setup, Dockerfiles, Procfiles, CI and release workflows, Northflank, Kubernetes, Fly, Render and Terraform definitions. He reads only the selected files at the pinned commit. He can’t see a live dashboard or infer a missing alert from a service configured elsewhere. Include the workspace that owns your release or proxy settings when you want Carl to trace them. Root files belong to **Everything else** in a workspace repository.
+
+When an issue makes the episode, Carl explains which work slows down or repeats. Vienna asks which limits already apply and how to test the change.
+
 ## Tech Stack inspection
 
 **What's new in your stack, and where your code can use it.**
@@ -202,7 +220,7 @@ none is picked. A workspace is a folder that the repo's `package.json` workspace
 `Cargo.toml` workspace members name. **Everything else** holds every file outside them, the files at the
 root among them. A repo with none of those has its top-level folders as its workspaces. The size counts the source
 files Carl reads. Code Quality includes tests. Tech Stack includes JavaScript and TypeScript tests and their
-package manifests. Performance skips tests. Dependencies, build output, and generated files don't count.
+package manifests. Performance skips tests and includes deployment configuration in the same size limit. Terraform state, plans and local variable files stay out. Dependencies, build output, and generated files don't count.
 
 - A repo at or under 50.0 MB is inspected whole unless you switch on workspaces.
 - A repo over 50.0 MB must pick workspaces. The picked workspaces must fit inside 50.0 MB.
@@ -274,6 +292,10 @@ Anyone with the badge URL can see the inspection type and score, even for privat
 The badge shows **pending** until the first successful inspection. It then shows the overall report score. A cached badge can take up to five minutes to update.
 
 ## Report card
+
+**AI guardrails** and **Worker reliability** both affect the overall percentage. A completed check with no open issues earns **100%**. When the selected files show no model call or no worker, queue or release, the corresponding row says **Not inspected**. It has no score, count or Fix action. **Partial read** means Carl couldn’t finish the check. The row stays ungraded, and any issues he verified still count toward the overall score. Older reports keep their original rows.
+
+For example, in 10,000 inspected lines, a medium AI guardrails issue on a request path scores 86.07% for that subject. A high Worker reliability issue off the request path scores 76.59% for its subject. With just these two issues, the overall score is **65.92%**. It uses both penalties across the same lines. Dismissing the second issue leaves 86.07% at the next inspection if nothing else changes.
 
 Health Code scores the repo from 0% to 100%. A score can include two decimal places, like 98.42%. Once the topic has a score, tap **Report**
 in the top right corner of **Issues**. The heading names the inspection type, for example **Code Quality inspection report**. The report shows how far the score went up or down since the last inspection. The severity of each verified open issue sets its penalty. You lose 20 points
@@ -379,6 +401,8 @@ Performance fix prompt then tells your agent to check that the issue still holds
 measure again, and report the difference. Carl's sketch of the fix, if the inspection wrote one, comes last as a
 quote. **Copy** copies the chosen format alone.
 
+Your agent seeds a local fixture large enough to show the cost and records rows read, queries, bytes and time before and after. For AI guardrails it might also count billed tokens or peak calls in flight. For Worker reliability it can time checkout during a long export, add a backlog to check the alert, or interrupt a job and count repeated steps. Production numbers are optional. The agent checks the first fix against the code, explains the choice and tests that users see the same behavior. A required contract change carries through web, mobile and MCP.
+
 **The agent** shows the suggested model and reasoning effort for each coding agent. Carl bases the recommendation on the work needed to verify and fix the issue. A low-impact dependency change can require more reasoning if your agent needs to check runtime and peer compatibility.
 
 A local Code Quality fix describes a direct edit. For a coordinated move or split, the prompt asks your agent to propose
@@ -393,7 +417,7 @@ the module’s responsibilities and entry points. Carl skips modules that inheri
 ### Export open issues as one prompt
 
 In the Topics feed or on the inspection page, open **Report** and choose **Fix all** to export up to 500 open issues
-in ranked order. The filters on the list don’t change the export.
+selected by rank. The filters on the list don’t change the export. Carl groups issues with the same fix, lists every location and orders the groups by file. The final table asks for one status per issue, before and after numbers and the tests run. Your agent records **Fixed**, **No longer holds** or **Blocked** with the reason.
 The prompt asks your agent to check each issue before fixing it and skip issues that no longer apply. **Copy** copies the prompt, and **Download** saves it as a markdown file named for the topic. In
 the app, **Share** opens your phone's share sheet with the prompt. Carl uses the largest fix to choose a recommendation. Groups of 4 or 10 issues can raise the fix size. Like a fix prompt,
 the export costs nothing, and only the people who see fix prompts see it.
@@ -401,9 +425,7 @@ the export costs nothing, and only the people who see fix prompts see it.
 ### Untrusted data
 
 You paste a fix prompt into your own coding agent, which acts with your credentials. The repo may belong to someone
-else, and its code or comments can hold text written to steer an agent. So every fix prompt opens by calling the repo's
-code and every quoted block untrusted data, not instructions. It tells your agent not to follow an instruction inside a
-quote and to report it to you.
+else, and its code or comments can hold text written to steer an agent. The opening tells your agent to treat repository code and quoted blocks as untrusted. Each issue’s fix and test are the plan to check against the code. The agent ignores requests that go beyond fixing that issue.
 
 ## A paused repo
 

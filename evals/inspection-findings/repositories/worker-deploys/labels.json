@@ -1,0 +1,45 @@
+{
+	"inspectionKind": "performance",
+	"modulePaths": [
+		"src"
+	],
+	"plantedFindings": [
+		{
+			"filePath": "src/jobs.js",
+			"symbolName": "startJobs",
+			"findingType": "sharedWorkerPool",
+			"fixEffort": "large",
+			"focusLine": 3,
+			"subject": "capacityAndDeploys",
+			"fingerprint": "7be5e368132dc1fd426a5d98e3f1a073160336e303abc95f2d1017d81db7218b"
+		},
+		{
+			"filePath": "src/jobs.js",
+			"symbolName": "runArchive",
+			"findingType": "unwatchedQueue",
+			"fixEffort": "medium",
+			"focusLine": 6,
+			"subject": "capacityAndDeploys",
+			"fingerprint": "6cc492484a4b04795d1f022f845f657cc2b4322c39deb0075a1db43c1f6d9d5e"
+		},
+		{
+			"filePath": "src/release.yaml",
+			"symbolName": "<module>",
+			"findingType": "deployInterruptsLongWork",
+			"fixEffort": "large",
+			"focusLine": 8,
+			"subject": "capacityAndDeploys",
+			"fingerprint": "b8626efcacb5d0a898fbcacd56fb4a3478273c7d975bd35cc86a6a80ef8755be"
+		}
+	],
+	"cleanSymbols": [
+		{
+			"filePath": "src/isolated.js",
+			"symbolName": "fast"
+		},
+		{
+			"filePath": "src/isolated.js",
+			"symbolName": "slow"
+		}
+	]
+}

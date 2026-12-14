@@ -538,6 +538,10 @@ test("read_inspection_report_card reads the report card with Fix all for a membe
 		inspectedLineCount: 48_210,
 		gradedAt: "2026-12-05T12:00:00.000Z",
 		subjects: [],
+		ungradedSubjects: [
+			{ subject: "aiCalls", reason: "noEvidence" },
+			{ subject: "capacityAndDeploys", reason: "incomplete" },
+		],
 	}
 	const readSpy = spyOn(inspectionReportCardRead, "readInspectionReportCard").mockResolvedValue(reportCard)
 	spyOn(dbAuthorization, "isAllowed").mockImplementation(
@@ -681,10 +685,9 @@ test("a package change prompt on a shared issue requires the matching action ID"
 
 test("create_inspection lists and names Security with its flag on, and neither with the flag off", () => {
 	// create_inspection's inputs and description as the tools register them
-	const toCreateInspectionConfig = () =>
-		toRegisteredTools(USER).get("create_inspection")?.config as
-			| { description: string; inputSchema: { inspection_kind: { options: string[] } } }
-			| undefined
+	type CreateInspectionConfig = { description: string; inputSchema: { inspection_kind: { options: string[] } } }
+	const toCreateInspectionConfig = (): CreateInspectionConfig | undefined =>
+		toRegisteredTools(USER).get("create_inspection")?.config as CreateInspectionConfig | undefined
 
 	// the live flag, which is on
 	const createInspectionConfig = toCreateInspectionConfig()

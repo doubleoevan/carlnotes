@@ -21,7 +21,12 @@ delete Bun.env.LANGFUSE_PUBLIC_KEY
 // how many times each case runs, from --repeat. a model's output varies, so several runs show how often a check passes
 const { values: evalFlags } = parseArgs({
 	args: Bun.argv.slice(2),
-	options: { repeat: { type: "string", default: "1" } },
+	options: {
+		repeat: { type: "string", default: "1" },
+		...(Bun.main.endsWith("inspectionFindingsEval.ts")
+			? { plan: { type: "boolean" as const }, "dogfood-carlnotes": { type: "boolean" as const } }
+			: {}),
+	},
 })
 const REPEAT_COUNT = Number(evalFlags.repeat)
 

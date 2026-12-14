@@ -3,7 +3,6 @@
 // and writes the rows, the events, the four counts, the report card with the lines it graded, and findings_written_at.
 // the Topic's shared page copies are cleared after it. a second call finds findings_written_at set and writes nothing
 
-import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { InspectionFindingCounts } from "@carlnotes/contracts/inspectionFindings"
 import { type InspectionPackageChange, isPackageEvalFixturePath } from "@carlnotes/contracts/inspectionPackageChanges"
 import type { StoredInspectionReportCard } from "@carlnotes/contracts/inspectionReportCards"
@@ -19,16 +18,13 @@ import {
 	type InspectionFindingUpdate,
 	toInspectionFindingChanges,
 } from "./inspectionFindingChanges"
-import {
-	countInspectedLines,
-	type GradedInspectionFinding,
-	toInspectionReportCard,
-	toWrittenInspectionFindings,
-} from "./inspectionReportCard"
+import { countInspectedLines, toInspectionReportCard, toWrittenInspectionFindings } from "./inspectionReportCard"
+import { runPerformanceStaticChecks } from "./inspectionStaticChecks"
 import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
 
 // what the comparison reads beside the Inspection's row
 export type CompareInspectionFindingsOptions = {
+	unfinishedSubjects?: string[]
 	inspectionId: string
 	reports: VerifiedInspectionFinding[]
 	recheckResults: Record<string, InspectionRecheckResult>
@@ -61,6 +57,10 @@ export async function compareInspectionFindings(
 	if (!topicId || !inspectionKind || !commitSha || !startedAt) {
 		throw new Error(`inspection ${inspectionId} has no Topic or no pinned commit to compare`)
 	}
+
+	// Recompute applicability over the whole selection, including unchanged files outside an incremental session.
+	const subjectsWithInspectionFindingCandidates =
+		inspectionKind === "performance" ? new Set(runPerformanceStaticChecks(options.snapshotFiles).keys()) : undefined
 
 	// one transaction, and the page copies cleared once it wrote
 	const { counts, isWritten } = await db.transaction(async (transaction) => {
@@ -141,6 +141,8 @@ export async function compareInspectionFindings(
 		// the counts and the report card, with findings_written_at, which a second call finds
 		const inspectedLineCount = countInspectedLines(options.snapshotFiles, inspectionKind)
 		const reportCard = gradeInspection({
+			subjectsWithInspectionFindingCandidates,
+			unfinishedSubjects: options.unfinishedSubjects,
 			inspectionKind,
 			findings: toWrittenInspectionFindings({
 				storedFindings,
@@ -181,12 +183,7 @@ export async function readWrittenFindingCounts(inspectionId: string): Promise<In
 }
 
 // the report card of the findings as written, or null and reported if grading fails, so the Inspection goes on
-function gradeInspection(options: {
-	inspectionKind: InspectionKind
-	findings: GradedInspectionFinding[]
-	inspectedLineCount: number
-	fixedCount: number
-}): StoredInspectionReportCard | null {
+function gradeInspection(options: Parameters<typeof toInspectionReportCard>[0]): StoredInspectionReportCard | null {
 	// a thrown error is reported and leaves the report card null
 	try {
 		return toInspectionReportCard(options)

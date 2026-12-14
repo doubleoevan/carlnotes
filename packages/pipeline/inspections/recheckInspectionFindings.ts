@@ -12,7 +12,7 @@ import { INSPECTION_KIND_NAMES, type InspectionFindingType } from "@carlnotes/co
 import { db } from "@carlnotes/db"
 import { inspectionFindings } from "@carlnotes/db/schema/inspections"
 import { type BuiltPrompt, fetchPromptTemplate } from "@carlnotes/models/prompts/fetch"
-import { loadPromptFragment } from "@carlnotes/models/prompts/fragment"
+import { loadPerformanceControlsBlock, loadPromptFragment } from "@carlnotes/models/prompts/fragment"
 import { writePrompt } from "@carlnotes/models/prompts/write"
 import { reportError } from "@carlnotes/server/monitoring"
 import { and, eq, inArray } from "drizzle-orm"
@@ -44,7 +44,7 @@ const MAX_RECHECK_NEIGHBOR_LINES = 200
 
 // a recheck's output
 const recheckOutput = z.strictObject({
-	mechanismStatus: z.enum(["present", "absent"]),
+	mechanismStatus: z.enum(["present", "absent", "uncertain"]),
 	severity: z.enum(inspectionFindingSeverities),
 	isOnHotPath: z.boolean(),
 })
@@ -178,10 +178,14 @@ function toModelRecheckResult({
 	finding: RecheckableInspectionFinding
 	output: z.infer<typeof recheckOutput>
 	symbolLines: SymbolLines
-}): InspectionRecheckResult {
+}): InspectionRecheckResult | undefined {
+	// leave uncertain findings unchanged and keep the last complete baseline
+	if (modelRecheckOutput.mechanismStatus === "uncertain") {
+		return undefined
+	}
 	const findingLines = { filePath: inspectionFinding.filePath, linesText: symbolLines.text }
 	return {
-		...modelRecheckOutput,
+		mechanismStatus: modelRecheckOutput.mechanismStatus,
 		severity: limitedSeverity(inspectionKind, inspectionFinding.findingType, modelRecheckOutput.severity, findingLines),
 		isOnHotPath: modelRecheckOutput.isOnHotPath && (inspectionKind !== "security" || inspectionFinding.isOnHotPath),
 		isCut: symbolLines.isCut,
@@ -246,13 +250,15 @@ export async function buildFindingRecheckPrompt({
 		`severity: ${severity}`,
 		`isOnHotPath: ${isOnHotPath}`,
 	]
-	const [{ template, name, registryPrompt }, inspectionHotPathBlock] = await Promise.all([
+	const [{ template, name, registryPrompt }, inspectionHotPathBlock, performanceControlsBlock] = await Promise.all([
 		fetchPromptTemplate(inspectionKind === "security" ? "inspection-security-recheck" : "inspection-finding-recheck"),
 		loadPromptFragment("inspection-hot-path"),
+		loadPerformanceControlsBlock(inspectionKind),
 	])
 	const untrustedValues = { finding: findingText.join("\n"), symbolLines: symbolLines.text || "none" }
 	const prompt = writePrompt(template, untrustedValues, {
 		inspectionHotPathBlock,
+		performanceControlsBlock,
 		inspectionKindName: INSPECTION_KIND_NAMES[inspectionKind],
 	})
 	return { prompt, name, registryPrompt }
@@ -337,15 +343,21 @@ function toRecheckSymbolLines({
 	inspectionKind: InspectionKind
 	unchangedFiles?: ReadonlySet<string>
 }): SymbolLines {
-	// the symbol's lines, and a Quality finding's guidance evidence
+	// include the current supporting evidence in the same fence as the primary symbol
 	const symbolLines = readSymbolLines({ fileText, ...finding })
 	if (finding.qualityEvidence) {
-		const { quality: qualityGuidanceEvidence } = currentGuidanceEvidence(snapshotFiles, finding)
-		symbolLines.text += `\n${JSON.stringify(qualityGuidanceEvidence)}`
+		const { inspectionGuidanceEvidence, dependencies } = currentGuidanceEvidence(snapshotFiles, finding)
+		if (inspectionKind === "performance") {
+			symbolLines.text += `\n${JSON.stringify(dependencies)}`
+		}
+		symbolLines.text += `\n${JSON.stringify(inspectionGuidanceEvidence)}`
 	}
 
 	// a Security finding's changed neighbor files, which only an incremental read can tell apart
-	if (inspectionKind === "security" && unchangedFiles) {
+	if (
+		(inspectionKind === "security" || (inspectionKind === "performance" && finding.qualityEvidence)) &&
+		unchangedFiles
+	) {
 		symbolLines.text += toChangedNeighborLines(snapshotFiles, finding.filePath, unchangedFiles)
 	}
 	return symbolLines
@@ -436,8 +448,11 @@ function holdsFindingSymbol(fileText: string, finding: RecheckableInspectionFind
 function toRechecksWithResult(
 	rechecks: InspectionRechecks,
 	findingId: string,
-	result: InspectionRecheckResult,
+	result: InspectionRecheckResult | undefined,
 ): InspectionRechecks {
+	if (!result) {
+		return rechecks
+	}
 	return { ...rechecks, results: { ...rechecks.results, [findingId]: result } }
 }
 

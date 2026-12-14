@@ -4,7 +4,11 @@ import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { FINDING_TYPE_SUBJECTS, INSPECTION_KINDS, type InspectionSubject } from "@carlnotes/contracts/inspections"
 import type { Anthropic } from "@carlnotes/models/models"
 import { type BuiltPrompt, fetchPromptTemplate, type PromptName } from "@carlnotes/models/prompts/fetch"
-import { loadPromptFragment, loadSecurityConductBlock } from "@carlnotes/models/prompts/fragment"
+import {
+	loadPerformanceControlsBlock,
+	loadPromptFragment,
+	loadSecurityConductBlock,
+} from "@carlnotes/models/prompts/fragment"
 import { fenceRepositoryText, writePrompt } from "@carlnotes/models/prompts/write"
 import type { InspectionFindingPassCheckpoint } from "./inspectionCheckpoint"
 import { writeInspectionFieldNotesBlock } from "./inspectionFieldNotes"
@@ -136,12 +140,17 @@ export async function buildInspectionFindingsPrompt(
 	inspectionKind: InspectionKind = "performance",
 ): Promise<BuiltPrompt> {
 	// the kind's system prompt and the fragments it splices
-	const [{ template: promptTemplate, name: promptName, registryPrompt }, inspectionHotPathBlock, securityConductBlock] =
-		await Promise.all([
-			fetchPromptTemplate(toFindingPass(inspectionKind).findingsPromptName),
-			loadPromptFragment("inspection-hot-path"),
-			loadSecurityConductBlock(inspectionKind),
-		])
+	const [
+		{ template: promptTemplate, name: promptName, registryPrompt },
+		inspectionHotPathBlock,
+		securityConductBlock,
+		performanceControlsBlock,
+	] = await Promise.all([
+		fetchPromptTemplate(toFindingPass(inspectionKind).findingsPromptName),
+		loadPromptFragment("inspection-hot-path"),
+		loadSecurityConductBlock(inspectionKind),
+		loadPerformanceControlsBlock(inspectionKind),
+	])
 
 	// write it with the module paths fenced as data and the kind's checks named
 	const prompt = writePrompt(
@@ -150,6 +159,7 @@ export async function buildInspectionFindingsPrompt(
 		{
 			inspectionHotPathBlock,
 			securityConductBlock,
+			performanceControlsBlock,
 			checks: INSPECTION_KINDS[inspectionKind].findingTypes
 				.map((findingType) => `${findingType} (${FINDING_TYPE_SUBJECTS[findingType]})`)
 				.join(", "),

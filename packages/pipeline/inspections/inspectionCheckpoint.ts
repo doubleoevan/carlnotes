@@ -4,7 +4,9 @@
 // owner's Inspection never reads another's, and each write charges the step's cost to the Inspection before the object
 // is written
 
+import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { InspectionFindingSeverity, InspectionFindingUsage } from "@carlnotes/contracts/inspectionFindings"
+import { performanceControlSubjects } from "@carlnotes/contracts/inspections"
 import { db } from "@carlnotes/db"
 import { toInspectionCheckpointKey } from "@carlnotes/db/inspectionObjectKeys"
 import { inspections } from "@carlnotes/db/schema/inspections"
@@ -98,6 +100,7 @@ export type InspectionCheckpointStore = {
 
 // a stored checkpoint's Topic, commit, and module paths, the Inspection its writes charge, and the activity's heartbeat
 export type StoredCheckpointOptions = {
+	inspectionKind?: InspectionKind
 	topicId: string
 	commitSha: string
 	modulePaths: string[] | null
@@ -110,6 +113,7 @@ export type StoredCheckpointOptions = {
  * reservation, writes the object, records the pass's ending on the row once it has one, and beats the heartbeat.
  */
 export function createStoredCheckpointStore({
+	inspectionKind,
 	topicId,
 	commitSha,
 	modulePaths,
@@ -119,18 +123,42 @@ export function createStoredCheckpointStore({
 	const checkpointKey = toInspectionCheckpointKey({
 		topicId,
 		commitSha,
-		modulePathsHash: toModulePathsHash(modulePaths),
+		modulePathsHash: toModulePathsHash(modulePaths, inspectionKind),
 	})
+	// A retry can reuse only paid turns from this exact Inspection.
+	const readCheckpoint = async (key: string): Promise<InspectionCheckpoint | null> => {
+		if (!(await attachmentExists(key))) {
+			return null
+		}
+		const bytes = decryptPrivateBytes(await getAttachmentBytes(key))
+		const savedCheckpoint = JSON.parse(new TextDecoder().decode(bytes)) as InspectionCheckpoint
+		return savedCheckpoint.inspectionId === charge.inspectionId ? savedCheckpoint : null
+	}
 	return {
 		read: async () => {
-			if (!(await attachmentExists(checkpointKey))) {
+			const checkpoint = await readCheckpoint(checkpointKey)
+			if (checkpoint || inspectionKind !== "performance") {
+				return checkpoint
+			}
+
+			// mark both unchecked subjects incomplete on a finished five-subject pass
+			const previousCheckpoint = await readCheckpoint(
+				toInspectionCheckpointKey({
+					topicId,
+					commitSha,
+					modulePathsHash: toModulePathsHash(modulePaths, 1),
+				}),
+			)
+			if (!previousCheckpoint?.pass.ending || !previousCheckpoint.architecture) {
 				return null
 			}
-			// a checkpoint stored before checkpoints were encrypted reads as it is
-			const checkpointBytes = decryptPrivateBytes(await getAttachmentBytes(checkpointKey))
-			const saved = JSON.parse(new TextDecoder().decode(checkpointBytes)) as InspectionCheckpoint
-			// only retries of this Inspection reuse its paid turns, so a checkpoint with no Inspection id reads as absent
-			return saved.inspectionId === charge.inspectionId ? saved : null
+			previousCheckpoint.pass.unfinishedSubjects = [
+				...new Set([...(previousCheckpoint.pass.unfinishedSubjects ?? []), ...performanceControlSubjects]),
+			]
+			if (previousCheckpoint.pass.ending.status === "finished") {
+				previousCheckpoint.pass.ending.status = "partial"
+			}
+			return previousCheckpoint
 		},
 		write: async (checkpoint, chargedDollars) => {
 			// the charge comes first, so a write that fails after it repeats a call that was paid for

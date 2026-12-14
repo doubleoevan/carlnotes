@@ -8,16 +8,29 @@ import { join } from "node:path"
 import { type InspectionFixEffort, MODULE_SYMBOL_NAME } from "@carlnotes/contracts/inspectionFindings"
 import { FINDING_TYPE_SUBJECTS, INSPECTION_KINDS } from "@carlnotes/contracts/inspections"
 import {
+	ARCHITECTURE_TEXT,
+	restoreInspectionFindingModel,
+	toReadFileTurn,
+	toToolTurn,
+} from "@carlnotes/pipeline/inspections/findInspectionFindingsTestFixtures"
+import {
 	holdsSymbolName,
 	toInspectionFindingFingerprint,
 } from "@carlnotes/pipeline/inspections/inspectionFindingFingerprint"
+import { stubInspectModel, toStubTextTurn } from "@carlnotes/pipeline/inspections/inspectionModelTestStub"
 import { findSecretValues, redactSecretValues } from "@carlnotes/pipeline/inspections/secretValues"
-import type { VerifiedInspectionFinding } from "@carlnotes/pipeline/inspections/verifyInspectionFinding"
 import {
+	type VerifiedInspectionFinding,
+	verifyInspectionFinding,
+} from "@carlnotes/pipeline/inspections/verifyInspectionFinding"
+import { scoreCarlNotesFixture } from "./carlNotesFixture"
+import {
+	BASELINE_PERFORMANCE_FIXTURE_NAMES,
 	FIXTURE_REPOSITORIES_PATH,
 	type InspectionFixtureLabels,
 	loadInspectionFixture,
-	SCORED_FIXTURE_NAMES,
+	PERFORMANCE_CONTROL_FIXTURE_NAMES,
+	runFixtureInspectionFindingPass,
 	scoreInspectionFindings,
 } from "./inspectionFixtures"
 
@@ -38,7 +51,7 @@ function refuseRequests(): void {
 test("each fixture loads with no request, and its labels name real symbols by their fingerprints", async () => {
 	refuseRequests()
 	let unitCount = 0
-	for (const fixtureName of SCORED_FIXTURE_NAMES) {
+	for (const fixtureName of BASELINE_PERFORMANCE_FIXTURE_NAMES) {
 		// the tree matches its manifest, and the snapshot holds every picked labelled file
 		const { labels, snapshotFiles } = await loadInspectionFixture(join(FIXTURE_REPOSITORIES_PATH, fixtureName))
 		for (const planted of labels.plantedFindings) {
@@ -227,4 +240,164 @@ test("the Security repository's one secret-shaped value is the planted fake key,
 
 	// the redacted file keeps no part of the marker's text
 	expect(redactSecretValues(secretFile?.fileText ?? "")).not.toContain(secretMarker)
+})
+
+test("each Performance control label verifies at its exact operation and a miss, duplicate or guarded flag fails", async () => {
+	refuseRequests()
+	for (const name of PERFORMANCE_CONTROL_FIXTURE_NAMES) {
+		// The tests use only the existing fixture reader and verifier.
+		const { labels, snapshotFiles } = await loadInspectionFixture(join(FIXTURE_REPOSITORIES_PATH, name))
+		expect(snapshotFiles.has("excluded/demo.js")).toBe(false)
+		expect(snapshotFiles.has("excluded/preview.js")).toBe(false)
+		expect(labels.plantedFindings).toHaveLength(name === "model-calls" ? 6 : 3)
+		const reports = labels.plantedFindings.map((label) => {
+			const result = verifyInspectionFinding({
+				inspectionKind: "performance",
+				snapshotFiles,
+				report: {
+					...label,
+					startLine: 1,
+					endLine: label.focusLine,
+					controlCheckExplanation: "Checked call sites and options",
+					mechanism: "Verified operation",
+					fix: "Enforce a bound",
+					impact: "medium",
+					severity: "medium",
+					isOnHotPath: false,
+				},
+			})
+			if (result.status !== "verified") {
+				throw new Error(result.reason)
+			}
+			expect(result.inspectionFinding.fingerprint).toBe(label.fingerprint)
+			expect(result.inspectionFinding.subject).toBe(FINDING_TYPE_SUBJECTS[label.findingType])
+			return result.inspectionFinding
+		})
+		const score = scoreInspectionFindings(labels, reports)
+		expect(score.missedSymbols).toEqual([])
+		expect(score.fixEffortMisses).toEqual([])
+		expect(score.passedUnitCount).toBe(score.unitCount)
+		for (const report of reports) {
+			const others = reports.filter((item) => item !== report)
+			expect(scoreInspectionFindings(labels, others).missedSymbols).toHaveLength(1)
+			expect(scoreInspectionFindings(labels, [...others, { ...report, focusLine: 1000 }]).missedSymbols).toHaveLength(1)
+			expect(scoreInspectionFindings(labels, [...reports, report]).unlabelledFindings).toHaveLength(1)
+		}
+		for (const clean of labels.cleanSymbols) {
+			expect(snapshotFiles.get(clean.filePath)).toContain(clean.symbolName)
+			expect(
+				scoreInspectionFindings(labels, [...reports, toFinding(clean.filePath, clean.symbolName)]).flaggedCleanSymbols,
+			).toHaveLength(1)
+		}
+	}
+})
+
+test("dogfood requires the pinned registration, both completed sessions and no guarded flags", () => {
+	// A dry plan never implies the finder read the expected paths.
+	const requiredPaths = scoreCarlNotesFixture({ snapshotFiles: new Map() }).missingPaths
+	expect(requiredPaths).toContain("apps/worker/temporalWorkers.ts")
+	const fixture = { snapshotFiles: new Map(requiredPaths.map((path) => [path, "synthetic"])) }
+	expect(scoreCarlNotesFixture(fixture).isBarMet).toBe(false)
+
+	// require the registration that runs both kinds of work
+	const worker: VerifiedInspectionFinding = {
+		...toFinding("apps/worker/temporalWorkers.ts", "createMainWorkers"),
+		findingType: "sharedWorkerPool",
+		subject: "capacityAndDeploys",
+		focusLine: 262,
+	}
+	const pass = {
+		inspectionFindings: [worker],
+		passEnding: "finished" as const,
+		unfinishedSubjects: [],
+		coveredPathsBySubject: new Map([
+			["aiCalls", new Set(requiredPaths)],
+			["capacityAndDeploys", new Set(requiredPaths)],
+		]),
+	}
+	expect(scoreCarlNotesFixture(fixture, pass).isBarMet).toBe(true)
+	for (const inspectionFindings of [[], [worker, worker], [{ ...worker, focusLine: 118 }]]) {
+		expect(scoreCarlNotesFixture(fixture, { ...pass, inspectionFindings }).isBarMet).toBe(false)
+	}
+	expect(scoreCarlNotesFixture(fixture, { ...pass, unfinishedSubjects: ["aiCalls"] }).isBarMet).toBe(false)
+
+	// A generic duplicate on a protected call fails just like the specific finding.
+	const filePath = "packages/pipeline/inspections/inspectionFindingTurn.ts"
+	for (const findingType of ["unboundedModelConcurrency", "unboundedFanOut"] as const) {
+		const guardedCallInspectionFinding = {
+			...worker,
+			filePath,
+			findingType,
+			subject: FINDING_TYPE_SUBJECTS[findingType],
+		}
+		expect(
+			scoreCarlNotesFixture(fixture, { ...pass, inspectionFindings: [worker, guardedCallInspectionFinding] }),
+		).toMatchObject({
+			guardedModelCallFindingCount: 1,
+			isBarMet: false,
+		})
+	}
+	pass.coveredPathsBySubject.get("aiCalls")?.delete(filePath)
+	expect(scoreCarlNotesFixture(fixture, pass)).toMatchObject({ missingPaths: [filePath], isBarMet: false })
+})
+
+test("a scripted pass covers both control fixtures and keeps only independently confirmed reports", async () => {
+	// Service calls are refused. Scripted answers exercise the finder, verifier and guidance boundaries only.
+	refuseRequests()
+	try {
+		for (const name of PERFORMANCE_CONTROL_FIXTURE_NAMES) {
+			const fixture = await loadInspectionFixture(join(FIXTURE_REPOSITORIES_PATH, name))
+			const { labels, snapshotFiles } = fixture
+			const turns = INSPECTION_KINDS.performance.subjects.flatMap((subject) => [
+				...[...snapshotFiles.keys()].map((path) => toReadFileTurn(path)),
+				...labels.plantedFindings
+					.filter((item) => item.subject === subject)
+					.map(({ filePath, symbolName, findingType, focusLine, fixEffort }) =>
+						toToolTurn("reportInspectionFinding", {
+							filePath,
+							symbolName,
+							findingType,
+							focusLine,
+							fixEffort,
+							subject,
+							startLine: 1,
+							endLine: focusLine,
+							controlCheckExplanation: "Checked the caller, guard and proxy.",
+							mechanism: "Missing control.",
+							fix: "Apply the bound.",
+							impact: "medium",
+							severity: "medium",
+							isOnHotPath: false,
+						}),
+					),
+				toStubTextTurn('{"riskPlaces":[]}'),
+			])
+			let confirmationCount = 0
+			stubInspectModel(async (request) => {
+				if (request.tools) {
+					return turns.shift()
+				}
+				if (JSON.stringify(request).includes("Check whether this specific performance issue")) {
+					confirmationCount++
+					return toStubTextTurn('{"confirmed":true,"guidance":"Set the bound and test both sides."}')
+				}
+				return toStubTextTurn(ARCHITECTURE_TEXT)
+			})
+			const pass = await runFixtureInspectionFindingPass(fixture)
+			expect(pass.passEnding).toBe("finished")
+			expect(pass.unfinishedSubjects).toHaveLength(0)
+			expect(confirmationCount).toBe(labels.plantedFindings.length)
+			expect(
+				pass.inspectionFindings.every(
+					(inspectionFinding) => inspectionFinding.evidenceDigest && inspectionFinding.fixGuidance,
+				),
+			).toBe(true)
+			expect(scoreInspectionFindings(labels, pass.inspectionFindings).missedSymbols).toEqual([])
+			for (const label of labels.plantedFindings) {
+				expect(pass.coveredPathsBySubject.get(label.subject ?? "")?.has(label.filePath)).toBe(true)
+			}
+		}
+	} finally {
+		restoreInspectionFindingModel()
+	}
 })

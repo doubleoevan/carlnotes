@@ -7,8 +7,9 @@ import { inspectionRepositories, inspections } from "@carlnotes/db/schema/inspec
 import { readInspectionAliasIdentity } from "@carlnotes/models/models"
 import { providerContext } from "@carlnotes/server/inspectionInventory"
 import { and, eq } from "drizzle-orm"
+import { INSPECTABLE_FILE_RULES_VERSION } from "./inspectableFiles"
 import type { InspectionCheckpointStore } from "./inspectionCheckpoint"
-import { decideInspectionRead, expandSecurityReadPaths } from "./inspectionReadDecision"
+import { decideInspectionRead, expandPerformanceReadPaths, expandSecurityReadPaths } from "./inspectionReadDecision"
 import { buildInspectionMap, type InspectionRepositoryMap, unchangedInspectionFiles } from "./inspectionRepositoryMap"
 import { readInspectionRulebook } from "./inspectionRulebook"
 import { toModulePathsHash } from "./inspectionSnapshot"
@@ -92,7 +93,7 @@ export async function planInspectionRead(input: PlanInput): Promise<EvidencePlan
 		.where(eq(inspectionRepositories.topicId, topicId))
 	const saved = row?.baseline as ReadEvidence | undefined
 	const prior = saved?.commitSha === row?.last && saved?.map?.version === 1 ? saved : undefined
-	const selection = toModulePathsHash(modulePaths)
+	const selection = toModulePathsHash(modulePaths, inspectionKind)
 	const map = buildInspectionMap(snapshotFiles, prior?.map)
 	if (!row) {
 		throw new Error("Missing repository")
@@ -108,7 +109,9 @@ export async function planInspectionRead(input: PlanInput): Promise<EvidencePlan
 						]),
 					)
 					.digest("hex")
-			: RULES
+			: inspectionKind === "performance"
+				? `${RULES}:performance-v${INSPECTABLE_FILE_RULES_VERSION.performance}`
+				: RULES
 	const aiModelAlias =
 		inspectionPayer === "customer"
 			? await customerModelIdentity(row.ownerId, inspectionKind)
@@ -128,7 +131,7 @@ export async function planInspectionRead(input: PlanInput): Promise<EvidencePlan
 		isAncestor: comparison?.isAncestor === true,
 		now: new Date(),
 	})
-	await expandIncrementalReadPaths({ decision, inspectionKind, snapshotFiles, map })
+	await expandIncrementalReadPaths({ decision, inspectionKind, snapshotFiles, map, previous: prior?.map })
 	return {
 		rules,
 		decision,
@@ -141,14 +144,15 @@ export async function planInspectionRead(input: PlanInput): Promise<EvidencePlan
 	}
 }
 
-// Quality adds its duplicate copies and Security the files its selection imports. If they don't fit, the read turns
-// full.
+// Include affected Performance controls, Quality duplicates or Security imports within the priced allowance.
 async function expandIncrementalReadPaths({
+	previous,
 	decision,
 	inspectionKind,
 	snapshotFiles,
 	map,
 }: {
+	previous?: InspectionRepositoryMap
 	decision: EvidencePlan["decision"]
 	inspectionKind: InspectionKind
 	snapshotFiles: Map<string, string>
@@ -161,11 +165,13 @@ async function expandIncrementalReadPaths({
 
 	// the kind's expanded selection, or undefined for a kind that keeps the planner's
 	const expandedPaths =
-		inspectionKind === "quality"
-			? await expandQualityReadPaths(snapshotFiles, decision.paths, decision.remainingBytes)
-			: inspectionKind === "security"
-				? expandSecurityReadPaths(map, decision.paths, decision.remainingBytes)
-				: undefined
+		inspectionKind === "performance"
+			? expandPerformanceReadPaths(snapshotFiles, map, previous, decision)
+			: inspectionKind === "quality"
+				? await expandQualityReadPaths(snapshotFiles, decision.paths, decision.remainingBytes)
+				: inspectionKind === "security"
+					? expandSecurityReadPaths(map, decision.paths, decision.remainingBytes)
+					: undefined
 
 	// an expansion that does not fit turns the read full
 	if (expandedPaths) {

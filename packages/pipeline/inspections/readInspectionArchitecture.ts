@@ -3,7 +3,11 @@
 // returns the components, the edges between them, the ordered groups, and the risk places. code drops a file path that
 // is not in the snapshot, a component with none left, and a risk place whose path is not in the tree
 import type { InspectionKind } from "@carlnotes/contracts/enums"
-import { INSPECTION_KIND_NAMES } from "@carlnotes/contracts/inspections"
+import {
+	INSPECTION_KIND_NAMES,
+	INSPECTION_SUBJECT_NAMES,
+	toInspectionFindingSubject,
+} from "@carlnotes/contracts/inspections"
 import { type BuiltPrompt, fetchPromptTemplate } from "@carlnotes/models/prompts/fetch"
 import { writePrompt } from "@carlnotes/models/prompts/write"
 import { reportError } from "@carlnotes/server/monitoring"
@@ -97,8 +101,11 @@ export async function readInspectionArchitecture(
 	const treePaths = new Set(treeEntries.map((treeEntry) => treeEntry.path))
 	const checkedArchitecture = toCheckedArchitecture(output, { snapshotFiles, treePaths })
 
-	// a Security read stores its texts with the secret values of the manifests and READMEs it read redacted
-	const secretValues = inspectionKind === "security" ? findSecretValues(toManifestText(snapshotFiles)) : null
+	// redact manifest and README secrets from the architecture
+	const secretValues =
+		inspectionKind === "security" || inspectionKind === "performance"
+			? findSecretValues(toManifestText(snapshotFiles))
+			: null
 	return {
 		architecture: secretValues ? toRedactedArchitecture(checkedArchitecture, secretValues) : checkedArchitecture,
 		dollars,
@@ -185,7 +192,7 @@ export async function buildArchitectureReadPrompt({
 	const treePaths = new Set(treeEntries.map((treeEntry) => treeEntry.path))
 	const findingLines = findings.map(
 		(finding) =>
-			`${finding.filePath} ${finding.symbolName} ${finding.findingType} ${finding.impact}: ${finding.mechanism}`,
+			`${finding.filePath} ${finding.symbolName} ${finding.findingType} (${INSPECTION_SUBJECT_NAMES[toInspectionFindingSubject(finding)]}) ${finding.impact}: ${finding.mechanism}`,
 	)
 	const riskPlaceLines = [
 		...new Set(toTreeRiskPlaces(riskPlaces, treePaths).map((place) => `${place.path}: ${place.description}`)),

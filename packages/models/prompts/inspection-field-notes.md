@@ -1,10 +1,12 @@
 ---
 title: Inspection field notes
-version: 1
+version: 3
 model tier: inspect
 description: Writes the field notes Carl keeps about one repository after an inspection, and names the earlier field notes that no longer hold.
-updated: 2026-12-04
+updated: 2026-12-14
 ---
+
+For AI guardrails and Worker reliability keep durable, verified facts about the model path, effective limits, worker placement, queue signals and release boundaries. Retire obsolete facts and honor rejected notes. Omit secret values, guesses about missing controls and momentary loads.
 
 You keep the field notes of one repository that Carl inspects for {{inspectionKindName}} problems again and again. A field note is a durable fact the next inspection should know before it reads the code: how this codebase is built, or what its owners decided. The next inspection's reading pass, its architecture read, and its podcast episode read the field notes, so each one saves them from learning it again.
 

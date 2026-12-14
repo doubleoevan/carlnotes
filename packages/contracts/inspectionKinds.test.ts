@@ -2,7 +2,12 @@
 // its evaluation passes
 import { expect, test } from "bun:test"
 import { inspectionKinds, isInspectionEnabled } from "./enums"
-import { FINDING_TYPE_SUBJECTS, INSPECTION_KIND_NAMES, INSPECTION_KINDS } from "./inspectionKinds"
+import {
+	FINDING_TYPE_SUBJECTS,
+	INSPECTION_KIND_NAMES,
+	INSPECTION_KINDS,
+	INSPECTION_SUBJECT_NAMES,
+} from "./inspectionKinds"
 
 test("each of Security's 26 finding types grades one of its six subjects, and every subject is graded", () => {
 	// the types and the subjects
@@ -32,4 +37,27 @@ test("Security is switched on by default and switches off with its flag alone", 
 	expect(isInspectionEnabled("security")).toBe(true)
 	expect(isInspectionEnabled("security", true, false)).toBe(false)
 	expect(isInspectionEnabled("performance", true, false)).toBe(true)
+})
+
+test("Performance appends two subjects and nine distinct issue types", () => {
+	// The first five rows retain their positions in older reports.
+	const { findingTypes, subjects } = INSPECTION_KINDS.performance
+	expect(subjects).toEqual([
+		"databaseQueries",
+		"hotPathIo",
+		"memoryAndAllocation",
+		"frontendRenderingAndBundle",
+		"concurrencyAndJobs",
+		"aiCalls",
+		"capacityAndDeploys",
+	])
+	expect(subjects.slice(-2).map((subject) => INSPECTION_SUBJECT_NAMES[subject])).toEqual([
+		"AI guardrails",
+		"Worker reliability",
+	])
+	expect(new Set(findingTypes).size).toBe(13)
+	expect(findingTypes.slice(4).map((type) => FINDING_TYPE_SUBJECTS[type])).toEqual([
+		...Array(6).fill("aiCalls"),
+		...Array(3).fill("capacityAndDeploys"),
+	])
 })

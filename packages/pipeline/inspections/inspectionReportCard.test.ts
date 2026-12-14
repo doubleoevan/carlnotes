@@ -1,7 +1,10 @@
 // the report card's score: penalty points by severity, the hot path's and a reopening's multipliers, the density over the
 // lines in units of 10,000 raised to 0.8, which findings count, the dismissed ones, each subject's row, and the findings as the comparison writes them
 import { expect, test } from "bun:test"
-import type { StoredInspectionReportCard } from "@carlnotes/contracts/inspectionReportCards"
+import {
+	inspectionReportCardResponse,
+	type StoredInspectionReportCard,
+} from "@carlnotes/contracts/inspectionReportCards"
 import {
 	countInspectedLines,
 	type GradedInspectionFinding,
@@ -213,4 +216,44 @@ test("Security grades its six subjects with the same points and multipliers, and
 		["cryptography", 100],
 		["configuration", toInspectionScore(8, 10_000)],
 	])
+})
+
+test("both new subjects affect the percent and ungraded rows keep their reason across a read", () => {
+	// Use the full snapshot candidates even after an incremental read.
+	const findings = [
+		toFinding({ findingType: "unboundedModelSpend", isOnHotPath: true }),
+		toFinding({ findingType: "sharedWorkerPool", severity: "high" }),
+	]
+	const options = {
+		inspectionKind: "performance" as const,
+		findings,
+		inspectedLineCount: 10000,
+		fixedCount: 0,
+		subjectsWithInspectionFindingCandidates: new Set(["aiCalls", "capacityAndDeploys"] as const),
+	}
+	const graded = toInspectionReportCard(options)
+	expect(graded.subjects.slice(-2).map((row) => row.score)).toEqual([86.07, 76.59])
+	expect(graded.score).toBe(65.92)
+	expect(
+		toInspectionReportCard({
+			...options,
+			findings: [
+				toFinding({ findingType: "unboundedModelSpend", isOnHotPath: true }),
+				toFinding({ findingType: "sharedWorkerPool", status: "dismissed" }),
+			],
+		}).score,
+	).toBe(86.07)
+	expect(toInspectionReportCard({ ...options, findings: [] }).subjects.at(-2)?.score).toBe(100)
+
+	// A partial session keeps the verified penalty but no numeric row. Legacy cards keep five rows.
+	const partial = toInspectionReportCard({ ...options, unfinishedSubjects: ["aiCalls"] })
+	expect(partial.score).toBe(graded.score)
+	expect(partial.ungradedSubjects).toEqual([{ subject: "aiCalls", reason: "incomplete" }])
+	const empty = toReportCard([])
+	expect(empty.ungradedSubjects?.map((row) => row.reason)).toEqual(["noEvidence", "noEvidence"])
+	const legacy = { ...empty, ungradedSubjects: undefined }
+	for (const card of [legacy, partial, graded, empty]) {
+		const reportCard = { ...card, scoreChange: null, openCount: 0, inspectedLineCount: 10000, gradedAt: "2026-12-14" }
+		expect(inspectionReportCardResponse.parse({ reportCard, canFixAll: false }).reportCard).toEqual(reportCard)
+	}
 })

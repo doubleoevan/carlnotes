@@ -1,10 +1,12 @@
 ---
 title: Verify Quality evidence and prepare a fix
-version: 3
+version: 4
 model tier: inspect
 description: Verify Quality evidence and prepare a fix for the pinned repository selection.
-updated: 2026-12-09
+updated: 2026-12-14
 ---
+
+{{fixGuidanceBlock}}
 
 Check the proposed change cost against the cited source, related sites and governing conventions. Reject unsupported reports, compliant code, lookalike policies and size alone. Structure requires verified separate responsibilities. Never guess missing evidence.
 

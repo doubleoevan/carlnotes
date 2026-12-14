@@ -224,31 +224,37 @@ test("a newer inspection cannot move a recorded upgrade chapter to different lin
 	})
 })
 
-test("a Security publish keeps each chapter's link and stores its still and sketch with the key redacted", async () => {
-	// a committed key at line 150 of the first finding's file, and in its sketch
-	const paymentKey = ["sk", "live", "51Hq8ZtLkPq2Vb7XmN3wRcY4"].join("_")
-	const fileLines = FILE_TEXT.split("\n")
-	fileLines[149] = `const PAYMENT_API_KEY = "${paymentKey}"`
-	const savedScript = toSavedScript([toScriptChapter("finding", "finding-1"), toScriptChapter("finding", "finding-2")])
-	const { publishSpy } = stubPublish(savedScript, {
-		inspectionKind: "security",
-		fileText: fileLines.join("\n"),
-		findingType: "hardcodedSecret",
-		fixSketch: `// remove "${paymentKey}" and read the key from the environment`,
-	})
-	await publishInspectionPodcastEpisode({ inspectionId: "inspection-1", findingHighlights: {}, ...PUBLISH_OPTIONS })
+test.each(["security", "performance"] as const)(
+	"%s publishes the chapter links with a redacted still and sketch",
+	async (inspectionKind) => {
+		// a committed key at line 150 of the first finding's file, and in its sketch
+		const paymentKey = ["sk", "live", "51Hq8ZtLkPq2Vb7XmN3wRcY4"].join("_")
+		const fileLines = FILE_TEXT.split("\n")
+		fileLines[149] = `const PAYMENT_API_KEY = "${paymentKey}"`
+		const savedScript = toSavedScript([
+			toScriptChapter("finding", "finding-1"),
+			toScriptChapter("finding", "finding-2"),
+		])
+		const { publishSpy } = stubPublish(savedScript, {
+			inspectionKind,
+			fileText: fileLines.join("\n"),
+			findingType: inspectionKind === "security" ? "hardcodedSecret" : "modelCallWithoutDeadline",
+			fixSketch: `// remove "${paymentKey}" and read the key from the environment`,
+		})
+		await publishInspectionPodcastEpisode({ inspectionId: "inspection-1", findingHighlights: {}, ...PUBLISH_OPTIONS })
 
-	// each narrated issue keeps its link to the shown lines
-	const publishOptions = publishSpy.mock.calls[0]?.[0] as publishPodcastEpisode.PublishPodcastEpisodeOptions
-	expect(publishOptions.inspectionChapterSources?.findingUrls).toEqual({
-		"finding-1": "https://github.com/acme/shop/blob/abc1234/src/orders.ts#L143-L157",
-		"finding-2": "https://github.com/acme/shop/blob/abc1234/src/gone.ts#L1-L3",
-	})
+		// each narrated issue keeps its link to the shown lines
+		const publishOptions = publishSpy.mock.calls[0]?.[0] as publishPodcastEpisode.PublishPodcastEpisodeOptions
+		expect(publishOptions.inspectionChapterSources?.findingUrls).toEqual({
+			"finding-1": "https://github.com/acme/shop/blob/abc1234/src/orders.ts#L143-L157",
+			"finding-2": "https://github.com/acme/shop/blob/abc1234/src/gone.ts#L1-L3",
+		})
 
-	// the stored still shows the key redacted and every other line as it is, and nothing stored holds the key
-	const [keyChapter] = publishOptions.inspectionVisuals?.chapters ?? []
-	expect(keyChapter?.codeLines?.lines[7]).toBe('const PAYMENT_API_KEY = "••••RcY4"')
-	expect(keyChapter?.codeLines?.lines[6]).toBe("line 149")
-	expect(keyChapter?.fixSketch).toBe('// remove "••••RcY4" and read the key from the environment')
-	expect(JSON.stringify(publishOptions)).not.toContain(paymentKey)
-})
+		// the stored still shows the key redacted and every other line as it is, and nothing stored holds the key
+		const [keyChapter] = publishOptions.inspectionVisuals?.chapters ?? []
+		expect(keyChapter?.codeLines?.lines[7]).toBe('const PAYMENT_API_KEY = "••••RcY4"')
+		expect(keyChapter?.codeLines?.lines[6]).toBe("line 149")
+		expect(keyChapter?.fixSketch).toBe('// remove "••••RcY4" and read the key from the environment')
+		expect(JSON.stringify(publishOptions)).not.toContain(paymentKey)
+	},
+)

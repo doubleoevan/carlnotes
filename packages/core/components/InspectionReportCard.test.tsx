@@ -74,6 +74,8 @@ test("a visitor sees every row with its score and no Fix all", () => {
 		"100%",
 		"100%",
 		"100%",
+		"100%",
+		"100%",
 	])
 })
 
@@ -85,4 +87,54 @@ test("a subject row links to its issues only while it has open ones, and the lin
 		handleOpen()
 	}
 	expect(openedSubjects).toEqual(["databaseQueries", "hotPathIo"])
+})
+
+test("the dialog and info popup pass only the name and explanation to ungraded rows and keep older cards intact", () => {
+	// exercise both the linked dialog and the read-only info popup
+	for (const onOpenSubject of [undefined, () => {}]) {
+		const options = {
+			topic: INSPECTION_REPORT_CARD_STORY_TOPIC,
+			...INSPECTION_REPORT_CARD_STORY_READS.partial,
+			onOpenSubject,
+			elements: ELEMENTS,
+		}
+		const tree = InspectionReportCardRows(options)
+		expect(findElementProps(tree, ELEMENTS.Row).slice(-2)).toEqual([
+			{ name: "AI guardrails", line: "Not inspected" },
+			{ name: "Worker reliability", line: "Not inspected · Partial read" },
+		])
+		expect(findElementProps(tree, ELEMENTS.FixAll)).toHaveLength(3)
+		expect(findElementProps(tree, ELEMENTS.Link)).toHaveLength(onOpenSubject ? 2 : 0)
+		const legacyReportRows = InspectionReportCardRows({
+			...options,
+			reportCard: { ...options.reportCard, ungradedSubjects: undefined },
+		})
+		expect(findElementProps(legacyReportRows, ELEMENTS.Row)).toHaveLength(6)
+	}
+})
+
+test("a graded AI guardrails row links to its issues and has a Fix action before an ungraded Worker reliability row", () => {
+	const aiCallsGrade = {
+		score: 86.07,
+		severityCounts: { critical: 0, high: 0, medium: 1, low: 0 },
+		subject: "aiCalls" as const,
+	}
+	const openedSubjects: string[] = []
+	const reportRows = InspectionReportCardRows({
+		topic: INSPECTION_REPORT_CARD_STORY_TOPIC,
+		reportCard: {
+			...reportCard,
+			subjects: [...reportCard.subjects.slice(0, 5), aiCallsGrade],
+			ungradedSubjects: [{ subject: "capacityAndDeploys", reason: "noEvidence" }],
+		},
+		canFixAll: true,
+		onOpenSubject: (subject) => openedSubjects.push(subject),
+		elements: ELEMENTS,
+	})
+	expect(findElementProps(reportRows, ELEMENTS.FixAll).at(-1)?.subject).toBe("aiCalls")
+	const subjectLink = findElementProps(reportRows, ELEMENTS.Link).at(-1)
+	expect(subjectLink?.label).toBe("Open issues for AI guardrails")
+	const openSubject = subjectLink?.onOpen as () => void
+	openSubject()
+	expect(openedSubjects).toEqual(["aiCalls"])
 })

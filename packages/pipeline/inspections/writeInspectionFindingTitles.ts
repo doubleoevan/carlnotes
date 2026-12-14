@@ -4,7 +4,11 @@
 // a finding whose titles both fail their checks stays untitled, and the next Inspection tries it again
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { MAX_FINDING_TITLE_CHARS, toFileName } from "@carlnotes/contracts/inspectionFindings"
-import { INSPECTION_KIND_NAMES } from "@carlnotes/contracts/inspections"
+import {
+	INSPECTION_KIND_NAMES,
+	INSPECTION_SUBJECT_NAMES,
+	toInspectionFindingSubject,
+} from "@carlnotes/contracts/inspections"
 import { toOneLineText } from "@carlnotes/contracts/text"
 import { db } from "@carlnotes/db"
 import { billingSubscriptions } from "@carlnotes/db/schema/billing"
@@ -45,7 +49,7 @@ type InspectionFindingTitlesOutput = z.infer<typeof inspectionFindingTitlesOutpu
 // one untitled finding as the call reads it and the checks compare its title with
 export type UntitledInspectionFinding = Pick<
 	typeof inspectionFindings.$inferSelect,
-	"id" | "findingType" | "filePath" | "mechanism"
+	"id" | "findingType" | "subject" | "filePath" | "mechanism"
 >
 
 // how many findings the call titled, how many it was given, and what it cost
@@ -169,7 +173,8 @@ export async function buildInspectionFindingTitlesPrompt({
 	// one line for each finding, then the template with the Security conduct rule for a Security inspection and the
 	// findings fenced
 	const inspectionFindingLines = inspectionFindings.map(
-		({ id, findingType, mechanism }) => `- ${id}, ${findingType}: ${mechanism}`,
+		({ id, findingType, subject, mechanism }) =>
+			`- ${id}, ${findingType} (${INSPECTION_SUBJECT_NAMES[toInspectionFindingSubject({ findingType, subject })]}): ${mechanism}`,
 	)
 	const [{ template: promptTemplate, name: promptName, registryPrompt }, securityConductBlock] = await Promise.all([
 		fetchPromptTemplate("inspection-finding-titles"),
@@ -209,6 +214,7 @@ function loadUntitledInspectionFindings(topicId: string, isBackfill: boolean): P
 		.select({
 			id: inspectionFindings.id,
 			findingType: inspectionFindings.findingType,
+			subject: inspectionFindings.subject,
 			filePath: inspectionFindings.filePath,
 			mechanism: inspectionFindings.mechanism,
 		})

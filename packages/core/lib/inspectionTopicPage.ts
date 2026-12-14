@@ -302,7 +302,7 @@ export function toInspectionFindingCommit({
 }
 
 // the line beside a finding whose file the latest Inspection left outside what it read, and beside one it first reported
-const NOT_INSPECTED_LABEL = "Not inspected"
+export const NOT_INSPECTED_LABEL = "Not inspected"
 const NEW_FINDING_LABEL = "New"
 
 // the dismissal's reasons in customer copy

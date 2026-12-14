@@ -170,7 +170,7 @@ test("a compaction block is sent back as returned and stored on the checkpoint",
 	expect(findInspectionFindingsResult.usage.compactionCount).toBe(1)
 })
 
-test("one small incremental read covers all five subjects without a compaction or a lower effort", async () => {
+test("one small incremental read covers all seven subjects without a compaction or a lower effort", async () => {
 	scriptTurns(toReadAndFinishTurns())
 	await findInspectionFindings({
 		readerVersion: 2,
@@ -186,7 +186,7 @@ test("one small incremental read covers all five subjects without a compaction o
 	expect(requests).toHaveLength(2)
 	expect(requests[0]?.context_management).toBeUndefined()
 	expect(JSON.stringify(requests[0]?.messages)).toContain(
-		"Database queries, Hot-path I/O, Memory and allocation, Frontend rendering and bundle, Concurrency and jobs",
+		"Database queries, Hot-path I/O, Memory and allocation, Frontend rendering and bundle, Concurrency and jobs, AI guardrails, Worker reliability",
 	)
 	expect(JSON.stringify(requests[0]?.messages)).toContain("inspectionFindingCandidates")
 	expect(requests[0]?.model).toBe("health-inspection-performance-incremental")
@@ -214,18 +214,18 @@ test("an incremental read under 64 KiB shares one session, and a larger one read
 		toStubTextTurn('{"riskPlaces":[]}'),
 	]
 
-	// 40 KiB combines the five subjects, and 70 KiB runs five sessions
+	// 40 KiB combines the seven subjects, and 70 KiB runs seven sessions
 	scriptTurns(toPaddingReadTurns())
 	await readSizedSelection(40 * 1024)
 	expect(toLoopRequests()).toHaveLength(2)
 	sentRequests.length = 0
-	scriptTurns(Array.from({ length: 5 }, toPaddingReadTurns).flat())
+	scriptTurns(Array.from({ length: 7 }, toPaddingReadTurns).flat())
 	await readSizedSelection(70 * 1024)
-	expect(toLoopRequests()).toHaveLength(10)
+	expect(toLoopRequests()).toHaveLength(14)
 })
 
-test("five independent subject histories share one prefix without compaction", async () => {
-	scriptTurns(Array.from({ length: 5 }, toReadAndFinishTurns).flat())
+test("seven independent subject histories share one prefix without compaction", async () => {
+	scriptTurns(Array.from({ length: 7 }, toReadAndFinishTurns).flat())
 	const findInspectionFindingsResult = await findInspectionFindings({
 		readerVersion: 2,
 		inspectionKind: "performance",
@@ -238,9 +238,9 @@ test("five independent subject histories share one prefix without compaction", a
 	// two requests a subject, each subject's first request a conversation of its own
 	const requests = toLoopRequests()
 	const firstSubjectRequests = requests.filter((_request, i) => i % 2 === 0)
-	expect(requests).toHaveLength(10)
+	expect(requests).toHaveLength(14)
 	expect(new Set(requests.map((r) => JSON.stringify(r.system))).size).toBe(1)
-	expect(new Set(firstSubjectRequests.map((r) => JSON.stringify(r.messages))).size).toBe(5)
+	expect(new Set(firstSubjectRequests.map((r) => JSON.stringify(r.messages))).size).toBe(7)
 	expect(requests.every((r) => !r.context_management)).toBe(true)
 	expect(findInspectionFindingsResult.usage.compactionCount).toBe(0)
 })
@@ -270,7 +270,7 @@ for (const inspectionKind of ["performance", "quality", "security"] as const) {
 }
 
 test("each subject session stops at its share of the Budget, and the next subject takes what is left", async () => {
-	// a reservation of 3,500 cents gives a Budget of $5, so each of the five subjects starts with a $1 share
+	// a reservation of 3,700 cents gives a Budget of $7, so each of the seven subjects starts with a $1 share
 	const store = createMemoryCheckpointStore()
 	const subjects = INSPECTION_KINDS.performance.subjects
 	scriptTurns([
@@ -284,7 +284,7 @@ test("each subject session stops at its share of the Budget, and the next subjec
 		treeEntries: TREE_ENTRIES,
 		context: { releases: [], pages: [], costDollars: 0 },
 		modulePaths: null,
-		reservedCents: 3500,
+		reservedCents: 3700,
 		checkpointStore: store,
 	})
 
@@ -357,4 +357,32 @@ test("a Security read gives each subject its own candidates from the isolated re
 	expect(firstMessages[securitySubjects.indexOf("injection")]).not.toContain("secretShapedValue")
 	expect(firstMessages[securitySubjects.indexOf("secrets")]).toContain("secretShapedValue")
 	expect(firstMessages[securitySubjects.indexOf("configuration")]).not.toContain("checkName")
+})
+
+test("the AI guardrails and Worker reliability sessions receive their own pre-pass candidates", async () => {
+	// The same source contains two operations. Each session gets its own starting point.
+	const source = "new Worker('jobs', async () => {\nreturn generateText(options)\n})"
+	scriptTurns(INSPECTION_KINDS.performance.subjects.flatMap(() => toReadAndFinishTurns()))
+	const result = await findInspectionFindings({
+		readerVersion: 2,
+		inspectionKind: "performance",
+		snapshotFiles: new Map([["apps/api/orders.ts", source]]),
+		treeEntries: TREE_ENTRIES,
+		context: { releases: [], pages: [], costDollars: 0 },
+		modulePaths: null,
+		reservedCents: 52500,
+	})
+	expect(result.passEnding).toBe("finished")
+
+	// verify that the finder and the reporting tool agree on the required explanation
+	expect(JSON.stringify(sentRequests[0]?.system)).toContain("controlCheckExplanation")
+	expect(JSON.stringify(readLoopRequestList(0, "tools"))).toContain("controlCheckExplanation")
+
+	// each session takes a read turn and a finish turn
+	const aiCallsMessages = JSON.stringify(readLoopRequestList(10, "messages"))
+	const capacityAndDeploysMessages = JSON.stringify(readLoopRequestList(12, "messages"))
+	expect(aiCallsMessages).toContain("modelCall")
+	expect(aiCallsMessages).not.toContain("workerQueue")
+	expect(capacityAndDeploysMessages).toContain("workerQueue")
+	expect(capacityAndDeploysMessages).not.toContain("modelCall")
 })

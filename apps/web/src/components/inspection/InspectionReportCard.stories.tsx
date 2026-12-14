@@ -72,3 +72,16 @@ export const CodeQuality: Story = {
 		await expect(await findVisibleByRole("dialog", { name: "Code Quality inspection report" })).toBeVisible()
 	},
 }
+
+export const Partial: Story = {
+	args: INSPECTION_REPORT_CARD_STORY_READS.partial,
+	play: async () => {
+		// Reuse the normal rows without grades or actions.
+		const dialog = within(await findVisibleByRole("dialog", { name: "Performance inspection report" }))
+		await expect(dialog.getByText("AI guardrails")).toBeVisible()
+		await expect(dialog.getByText("Worker reliability")).toBeVisible()
+		await expect(dialog.getByText("Not inspected")).toBeVisible()
+		await expect(dialog.getByText("Not inspected · Partial read")).toBeVisible()
+		await expect(dialog.getAllByRole("button", { name: "Fix" })).toHaveLength(2)
+	},
+}

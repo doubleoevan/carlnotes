@@ -25,12 +25,14 @@ const UNTITLED_FINDINGS: UntitledInspectionFinding[] = [
 	{
 		id: "finding-1",
 		findingType: "nPlusOneQuery",
+		subject: "concurrencyAndJobs",
 		filePath: "src/orders.ts",
 		mechanism: "Reads each order's customer in its own query.",
 	},
 	{
 		id: "finding-2",
 		findingType: "unboundedQuery",
+		subject: null,
 		filePath: "app/reports/stock.py",
 		mechanism: "Loads every warehouse row on each report.",
 	},
@@ -62,9 +64,10 @@ async function runFindingTitlesStep({
 	inspectionKind?: InspectionKind
 }): Promise<FindingTitlesRun> {
 	// the untitled findings' read, and each title's save, which returns its finding while it has no title
-	const untitledRows = untitledFindings.map(({ id, findingType, filePath, mechanism }) => [
+	const untitledRows = untitledFindings.map(({ id, findingType, subject, filePath, mechanism }) => [
 		id,
 		findingType,
+		subject,
 		toStoredText(filePath),
 		toStoredText(mechanism),
 	])
@@ -206,8 +209,8 @@ test("the prompt fences each finding's id, type, and mechanism, and names the li
 	const fences = toUntrustedFences(prompt)
 	expect(fences.map(({ value }) => value)).toEqual([
 		[
-			"- finding-1, nPlusOneQuery: Reads each order's customer in its own query.",
-			"- finding-2, unboundedQuery: Loads every warehouse row on each report.",
+			"- finding-1, nPlusOneQuery (Concurrency and jobs): Reads each order's customer in its own query.",
+			"- finding-2, unboundedQuery (Database queries): Loads every warehouse row on each report.",
 		].join("\n"),
 	])
 
@@ -217,17 +220,22 @@ test("the prompt fences each finding's id, type, and mechanism, and names the li
 	expect(prompt).not.toContain("Never write a secret value")
 })
 
-test("a Security title keeps no secret value the model repeats", async () => {
-	// a key joined at run time, which the model repeats in a title
-	const paymentKey = ["sk", "live", "Q7xMarker9Zk2Lw5Pv8"].join("_")
-	const modelText = JSON.stringify({ titles: [toTitlePair("finding-1", `Billing sends ${paymentKey} on charges`)] })
-	const { sentQueries, modelRequests } = await runFindingTitlesStep({ modelText, inspectionKind: "security" })
+test.each(["security", "performance"] as const)(
+	"%s titles keep no secret value the model repeats",
+	async (inspectionKind) => {
+		// a key joined at run time, which the model repeats in a title
+		const paymentKey = ["sk", "live", "Q7xMarker9Zk2Lw5Pv8"].join("_")
+		const modelText = JSON.stringify({ titles: [toTitlePair("finding-1", `Billing sends ${paymentKey} on charges`)] })
+		const { sentQueries, modelRequests } = await runFindingTitlesStep({ modelText, inspectionKind })
 
-	// the shared prompt with the Security conduct rule, and a saved title with the key redacted
-	expect(JSON.stringify(modelRequests[0])).toContain("a Security Health Code Inspection")
-	expect(JSON.stringify(modelRequests[0])).toContain("Never write a secret value, an exploit")
-	const titleSaves = sentQueries.filter(({ text }) => text.startsWith('update "inspection_findings"'))
-	const savedValues = titleSaves.flatMap(({ values }) => values.map(toPlainSentValue))
-	expect(savedValues).toContain("Billing sends ••••5Pv8 on charges")
-	expect(JSON.stringify(savedValues)).not.toContain(paymentKey)
-})
+		// the shared prompt with the Security conduct rule, and a saved title with the key redacted
+		if (inspectionKind === "security") {
+			expect(JSON.stringify(modelRequests[0])).toContain("a Security Health Code Inspection")
+			expect(JSON.stringify(modelRequests[0])).toContain("Never write a secret value, an exploit")
+		}
+		const titleSaves = sentQueries.filter(({ text }) => text.startsWith('update "inspection_findings"'))
+		const savedValues = titleSaves.flatMap(({ values }) => values.map(toPlainSentValue))
+		expect(savedValues).toContain("Billing sends ••••5Pv8 on charges")
+		expect(JSON.stringify(savedValues)).not.toContain(paymentKey)
+	},
+)

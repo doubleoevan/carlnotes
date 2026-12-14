@@ -274,7 +274,7 @@ in to their Sentry cron monitors from `CRON_MONITOR_CONFIGS` at start and with t
   Worker polls it again. `isTopicPodcastEpisodeVideoEnabled` in `workflows/recordPodcastEpisodeActivities.ts` is false
   at a concurrency of 0 and while the spend control settings pause new films. The backfill and the rebuild never ask it.
 - An Inspection runs in `workflows/runInspection.ts` under the workflow id `inspection-<inspectionId>`, with its
-  activities in `workflows/runInspectionActivities.ts` and the steps in `@carlnotes/pipeline/inspections/`. The pin,
+  activities in `workflows/runInspectionActivities.ts` and the steps in `@carlnotes/pipeline/inspections/`. The comparison passes the checkpoint’s unfinished subjects alongside the complete selected snapshot. Performance uses seven subjects and the existing Budget, heartbeat and resume behavior. The pin,
   the snapshot, the context, the finding pass, and the rechecks run on the `inspections` queue, two slots on a replica.
   The stage writes, the comparison, the field notes, the finding titles and ranks, the recording pause's asks, the
   success, the email, the topic video's status, and the failure run on `inspection-writes`, a Worker with no workflow

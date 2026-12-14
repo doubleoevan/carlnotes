@@ -21,3 +21,10 @@ export async function loadPromptFragment(
 export async function loadSecurityConductBlock(inspectionKind: InspectionKind): Promise<string> {
 	return inspectionKind === "security" ? loadPromptFragment("inspection-security-conduct") : ""
 }
+
+/**
+ * Loads the control checks shared by the Performance finder, recheck and confirmation.
+ */
+export async function loadPerformanceControlsBlock(inspectionKind: InspectionKind): Promise<string> {
+	return inspectionKind === "performance" ? loadPromptFragment("inspection-performance-controls") : ""
+}

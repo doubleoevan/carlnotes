@@ -1,10 +1,12 @@
 ---
 title: Read one performance subject
-version: 8
+version: 11
 model tier: inspect
 description: Starts one bounded subject read after the shared repository context.
-updated: 2026-12-12
+updated: 2026-12-14
 ---
+
+For AI guardrails and Worker reliability, start at the candidate lines, then trace the effective controls and callers. For the same model calls, prefer unboundedModelConcurrency over unboundedFanOut. Continue beyond the hints.
 
 Inspect only {{subject}} in this session. Follow the paths that can prove or disprove a problem in that subject. Start at the entry points for your assigned subject, then read every other file in scope. {{sessionEndRule}} Do not repeat other subjects’ audits. Before reporting fan-out, trace the operation inside each task. A semaphore or worker pool can bound the expensive work even when the caller creates all the tasks at once. Check what actually runs concurrently. For a collection read, establish why its size can grow with the workload. Do not infer a defect just because a bound is not visible locally. For an offline job whose contract requires processing the entire input, distinguish necessary linear work from a demonstrated scaling defect. Check input cardinality, batching and the caller's contract. If the risk depends on unproven data volume, describe it in riskPlaces instead of reporting an issue. Use the report tool only for supported mechanisms. Return other concrete risks in riskPlaces.
 

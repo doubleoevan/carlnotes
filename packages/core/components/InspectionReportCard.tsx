@@ -11,7 +11,11 @@ import {
 	toInspectionScoreText,
 	toOpenCount,
 } from "@carlnotes/contracts/inspectionReportCards"
-import type { InspectionSubject } from "@carlnotes/contracts/inspections"
+import {
+	type InspectionSubject,
+	inspectionSubjects,
+	isPerformanceControlSubject,
+} from "@carlnotes/contracts/inspections"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { type InspectionScoreColors, toInspectionScoreColors } from "@carlnotes/nightshift/inspectionReadmeBadge"
 import { type ComponentType, type ReactNode, useState } from "react"
@@ -25,7 +29,7 @@ import {
 	toOverallLine,
 	toSeverityCountsLine,
 } from "../lib/inspectionReportCard"
-import { toTopicInfoTitle } from "../lib/inspectionTopicPage"
+import { NOT_INSPECTED_LABEL, toInspectionReadLabel, toTopicInfoTitle } from "../lib/inspectionTopicPage"
 import type { FixPromptExportScope } from "./FixPromptButton"
 
 export type InspectionScoreBadgeProps = {
@@ -59,7 +63,7 @@ export type InspectionReportCardElements = {
 	// one row: its score as a percent, its name, the line under its name after the overall row's trend with its green up
 	// or red down arrow, and the row's Fix all at its right. the overall row is set apart from the subjects' rows
 	Row: ComponentType<{
-		score: string
+		score?: string
 		scoreColors?: InspectionScoreColors
 		name: string
 		trend?: InspectionScoreTrend | null
@@ -219,6 +223,13 @@ export function InspectionReportCardRows({
 	onOpenSubject?: (subject: InspectionSubject) => void
 	elements: InspectionReportCardRowsElements
 }) {
+	// merge saved grades and ungraded subjects in contract order
+	const subjectRows = [...reportCard.subjects, ...(reportCard.ungradedSubjects ?? [])]
+	const subjectOrder: readonly string[] = inspectionSubjects
+	subjectRows.sort(
+		(firstRow, secondRow) => subjectOrder.indexOf(firstRow.subject) - subjectOrder.indexOf(secondRow.subject),
+	)
+
 	// Fix all of the open and reopened issues the report card counts, which the latest Inspection read, in severity order,
 	// for a row with open issues and a reader who may use it, reading Fix all on the overall row and Fix on a subject's
 	const renderFixAll = (openCount: number, subject?: InspectionSubject): ReactNode =>
@@ -245,11 +256,26 @@ export function InspectionReportCardRows({
 				action={renderFixAll(reportCard.openCount)}
 				isOverall
 			/>
-			{reportCard.subjects.map((subjectRow) => {
+			{subjectRows.map((subjectRow) => {
 				// a subject this release does not know shows no row
 				const subject = toInspectionSubject(subjectRow.subject)
 				if (!subject) {
 					return null
+				}
+
+				// show only the coverage explanation for an ungraded subject
+				if ("reason" in subjectRow) {
+					return (
+						<Row
+							key={subject}
+							name={toInspectionSubjectName(subject)}
+							line={
+								subjectRow.reason === "incomplete"
+									? `${NOT_INSPECTED_LABEL} · ${toInspectionReadLabel({ readReasons: [subjectRow.reason] })}`
+									: NOT_INSPECTED_LABEL
+							}
+						/>
+					)
 				}
 
 				// the open issues by severity, a link to them if there are any and a call shows them
@@ -263,7 +289,14 @@ export function InspectionReportCardRows({
 						name={subjectName}
 						line={
 							openCount > 0 && onOpenSubject ? (
-								<Link label={`Open the ${subjectName.toLowerCase()} issues`} onOpen={() => onOpenSubject(subject)}>
+								<Link
+									label={
+										isPerformanceControlSubject(subject)
+											? `Open issues for ${subjectName}`
+											: `Open the ${subjectName.toLowerCase()} issues`
+									}
+									onOpen={() => onOpenSubject(subject)}
+								>
 									{severityLine}
 								</Link>
 							) : (

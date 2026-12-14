@@ -26,6 +26,7 @@ const LOW_FINDING: RankableInspectionFinding = {
 	id: "finding-1",
 	impact: "low",
 	findingType: "nPlusOneQuery",
+	subject: "concurrencyAndJobs",
 	title: "Each order queries its customer",
 	filePath: "src/orders.ts",
 	symbolName: "listOrders",
@@ -37,6 +38,7 @@ const OPEN_FINDINGS: RankableInspectionFinding[] = [
 		id: "finding-2",
 		impact: "high",
 		findingType: "unboundedQuery",
+		subject: null,
 		title: null,
 		filePath: "app/reports/stock.py",
 		symbolName: "stock_report",
@@ -68,10 +70,11 @@ async function runFindingRanksStep({
 	modelText: string
 }): Promise<FindingRanksRun> {
 	// the open findings' read, in its column order, with each repository text stored encrypted
-	const openRows = openFindings.map(({ id, impact, findingType, title, filePath, symbolName, mechanism }) => [
+	const openRows = openFindings.map(({ id, impact, findingType, subject, title, filePath, symbolName, mechanism }) => [
 		id,
 		impact,
 		findingType,
+		subject,
 		toStoredText(title),
 		toStoredText(filePath),
 		toStoredText(symbolName),
@@ -158,8 +161,8 @@ test("the prompt fences each finding's line and names the kind and the count out
 	const fences = toUntrustedFences(prompt)
 	expect(fences.map(({ value }) => value)).toEqual([
 		[
-			'- finding-1, low impact nPlusOneQuery "Each order queries its customer" in listOrders at src/orders.ts: Reads each order\'s customer in its own query.',
-			"- finding-2, high impact unboundedQuery in stock_report at app/reports/stock.py: Loads every warehouse row on each report.",
+			'- finding-1, low impact nPlusOneQuery (Concurrency and jobs) "Each order queries its customer" in listOrders at src/orders.ts: Reads each order\'s customer in its own query.',
+			"- finding-2, high impact unboundedQuery (Database queries) in stock_report at app/reports/stock.py: Loads every warehouse row on each report.",
 		].join("\n"),
 	])
 

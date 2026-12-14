@@ -1,4 +1,4 @@
-// The Security inspection's secret text pass: values in source text that look like a credential, and their redacted
+// The shared inspection secret text pass: values in source text that look like a credential, and their redacted
 // form.
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 
@@ -51,7 +51,7 @@ export function findFileSecretValues(snapshotFiles: Map<string, string>, filePat
 }
 
 /**
- * Returns a Security inspection's text with the given secret values, and each secret-shaped value, redacted, and any
+ * Returns a Security or Performance inspection's text with the given secret values, and each secret-shaped value, redacted, and any
  * other kind's text as it is.
  */
 export function redactInspectionSecretValues(
@@ -59,7 +59,9 @@ export function redactInspectionSecretValues(
 	unredactedText: string,
 	knownSecretValues: readonly string[] = [],
 ): string {
-	return inspectionKind === "security" ? redactSecretValues(unredactedText, knownSecretValues) : unredactedText
+	return inspectionKind === "security" || inspectionKind === "performance"
+		? redactSecretValues(unredactedText, knownSecretValues)
+		: unredactedText
 }
 
 /**
@@ -145,10 +147,11 @@ export function redactSecretValues(unredactedText: string, knownSecretValues: re
 	const sortedValues = [...allValues]
 		.filter(Boolean)
 		.sort((firstSecretValue, secondSecretValue) => secondSecretValue.length - firstSecretValue.length)
-	return sortedValues.reduce(
-		(redactedText, secretValue) => redactedText.split(secretValue).join(toRedactedSecret(secretValue)),
-		unredactedText,
-	)
+	return sortedValues.reduce((redactedText, secretValue) => {
+		// Preserve source positions after a multiline private key.
+		const redactedValue = toRedactedSecret(secretValue)
+		return redactedText.split(secretValue).join(secretValue.replace(/[^\r\n]+/g, () => redactedValue))
+	}, unredactedText)
 }
 
 // the Shannon entropy of a value in bits a character, which separates random keys from words

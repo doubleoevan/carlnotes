@@ -358,7 +358,7 @@ function matchesReadQuote(
 		quote.topicId === row.topicId &&
 		quote.ownerId === row.ownerId &&
 		(!quote.ownerFull || row.ownerId === userId) &&
-		quote.selection === toModulePathsHash(row.modulePaths) &&
+		quote.selection === toModulePathsHash(row.modulePaths, row.inspectionKind) &&
 		quote.baseline === row.inspectedCommitSha
 	)
 }

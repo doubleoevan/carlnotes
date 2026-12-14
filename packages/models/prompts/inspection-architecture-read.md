@@ -1,10 +1,12 @@
 ---
 title: Inspection architecture read
-version: 2
+version: 4
 model tier: inspect
 description: Maps a repository's components, their edges, their ordered groups, and the places an inspection kind's risk lives, from its tree, manifests, READMEs, findings, risk places, and field notes.
-updated: 2026-12-04
+updated: 2026-12-14
 ---
+
+When supported by verified Performance evidence, link AI guardrails to the model client and gateway, and Worker reliability to the workers, queues, signals and rollout boundaries. Keep config values private. A candidate alone establishes no issue.
 
 You map one repository's architecture for a {{inspectionKindName}} inspection. A diagram and a podcast episode's architecture chapter are built from your map, so it names the parts a reader would point to, in plain words.
 

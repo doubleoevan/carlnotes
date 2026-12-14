@@ -47,7 +47,7 @@ const FINDING: InspectionFinding = {
 	lastSeenCommitSha: LAST_SEEN_COMMIT_SHA,
 	lastSeenCommitSubject: LAST_SEEN_COMMIT_SUBJECT,
 	lastSeenAt: "2026-12-01T00:00:00.000Z",
-	permalink: "https://github.com/acme/shop/blob/1f9e8d7c6b5a/src/orders.ts#L45-L59",
+	permalink: "https://github.com/acme/shop/blob/1f9e8d7c6b5a/src/orders.ts#L40-L60",
 	title: "One select per order",
 }
 
@@ -84,7 +84,7 @@ beforeEach(() => {
 	spyOn(fixPromptFindingsRead, "readFixPromptFindings").mockResolvedValue([
 		{ finding: FINDING, fixSketch: "const customers = await loadCustomers(customerIds)", fixEffort: "small" },
 		{
-			finding: { ...FINDING, id: "finding-2", title: "Every cart line priced alone" },
+			finding: { ...FINDING, id: "finding-2", title: "Every cart line priced alone", fix: "Batch cart pricing." },
 			fixSketch: null,
 			fixEffort: "medium",
 		},
@@ -182,6 +182,12 @@ test("a report card row's Fix all exports one subject's inspected open issues in
 	const subjectPath =
 		"/topics/topic-1/fix-prompt?statuses=reopened,open&subject=databaseQueries&order=severity&isInspected=true"
 	expect((await requestFixPrompt("member-1", subjectPath))[0]).toBe(200)
+	for (const subject of ["aiCalls", "capacityAndDeploys"]) {
+		expect((await requestFixPrompt("member-1", subjectPath.replace("databaseQueries", subject)))[0]).toBe(200)
+		expect(fixPromptFindingsRead.readFixPromptFindings).toHaveBeenCalledWith(
+			expect.objectContaining({ subject, order: "severity", isInspected: true }),
+		)
+	}
 	expect(fixPromptFindingsRead.readFixPromptFindings).toHaveBeenCalledWith({
 		topicId: "topic-1",
 		userId: "member-1",

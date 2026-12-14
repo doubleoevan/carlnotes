@@ -144,9 +144,9 @@ the three that the propose and split prompts splice.
 
 `chapterPictureVideo.ts` sends one approved illustration through LiteLLM’s Gemini Interactions route with message redaction and provider storage disabled. `prompts/animate-chapter-picture.md` describes the motion selected for that illustration.
 
-`prompts/inspection-performance-findings.md` is Performance's finding pass: its tools, its four finding types, how to
+`prompts/inspection-performance-findings.md` is Performance's finding pass: its tools, its thirteen finding types and seven subjects, how to
 read and report, and the final message's `riskPlaces`, with the module paths fenced below the instructions.
-`inspection-performance-task.md` is the task line that opens the pass and follows each fenced tool result, through
+The AI guardrails and Worker reliability checks require a trace through callers, helpers and configuration before an issue is reported. Guidance chooses a default fix and a test, with conditional alternatives only. `inspection-performance-task.md` is the task line that opens the pass and follows each fenced tool result, through
 `toToolResultFence` in `write.ts`, and `inspection-finding-pass-compaction.md` says what a compaction keeps.
 `prompts/inspection-architecture-read.md` reads the architecture from the tree, the manifests, the findings, and the
 risk places, all fenced. `prompts/inspection-finding-recheck.md` asks whether a stored finding's mechanism is still in
@@ -175,3 +175,7 @@ The written and link Topic Post summary prompts share `topic-post-summary-length
 and the two discussion prompts share `topic-post-discussion-opening.md`, `-numbers.md`, `-opinions.md`,
 `-comments-and-note.md`, and `-length.md`. Their builders in `@carlnotes/pipeline/topicPosts` write each fragment with
 the subject noun, post or article, and the limits before they splice it.
+
+The Performance finder, recheck and confirmation share `inspection-performance-controls.md` through
+`loadPerformanceControlsBlock`. The three guidance prompts share `inspection-fix-guidance.md`.
+Both use the existing fragment loader. The episode hosts fragment holds the shared update and Quality rules.

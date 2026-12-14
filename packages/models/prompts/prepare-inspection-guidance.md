@@ -1,10 +1,16 @@
 ---
 title: Verify an inspection issue and prepare fix guidance
-version: 2
+version: 4
 model tier: inspect
 description: Checks a candidate against its current code and prepares instructions for the owner's coding agent.
-updated: 2026-12-07
+updated: 2026-12-14
 ---
+
+{{performanceControlsBlock}}
+
+Reject unsupported or incomplete evidence. Verify the current route, bounded fan-out, caching eligibility, history limits and what survives a retry or deploy. Specify a seeded local test at a size that shows the cost, record rows read, queries, bytes and time, then repeat it. Production numbers are optional and never a reason to stop.
+
+{{fixGuidanceBlock}}
 
 Check whether this specific performance issue follows from the evidence. Trace the operation and its bounds, including limits inside called functions, semaphores, worker pools, pagination and batching. Reject an unsupported diagnosis. A large collection alone does not show unbounded concurrent requests. A real issue can remain even when one part of the work is bounded.
 

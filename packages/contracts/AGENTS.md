@@ -254,7 +254,7 @@ authorized window, ordered chapters and host bookends.
 contracts. Both windows follow the existing Dashboard series format.
 
 `inspectionReadmeBadges.ts` selects inspection labels by kind and builds the badge path. `inspectionReportCards.ts`
-formats the percentage shared with the report card.
+formats the percentage shared with the report card. Optional `ungradedSubjects` preserves numeric grades and records `noEvidence` or `incomplete` for AI guardrails and Worker reliability. `inspectionKinds.ts` owns the seven Performance subjects and thirteen finding types.
 
 `inspections.ts` holds Health Code Inspections: `INSPECTION_KINDS`, each inspection kind's constants (its schedule, its
 finding types, the finding pass's limits, its default estimate, and its Fix Prompt cases, each with its shape), an

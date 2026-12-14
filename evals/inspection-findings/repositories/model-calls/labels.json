@@ -1,0 +1,88 @@
+{
+	"inspectionKind": "performance",
+	"modulePaths": [
+		"src"
+	],
+	"plantedFindings": [
+		{
+			"filePath": "src/billing.js",
+			"symbolName": "summarize",
+			"findingType": "unboundedModelSpend",
+			"fixEffort": "medium",
+			"focusLine": 3,
+			"subject": "aiCalls",
+			"fingerprint": "36cb14e50e3e51a66effc1a25f3c2b574f6ad72a4945637a7272ddd6772b7b9f"
+		},
+		{
+			"filePath": "src/deadline.js",
+			"symbolName": "solve",
+			"findingType": "modelCallWithoutDeadline",
+			"fixEffort": "small",
+			"focusLine": 5,
+			"subject": "aiCalls",
+			"fingerprint": "cf6d80d86202e4bc8f2686253fca3648343a7bc942d0b825de4e96f14d3a1f4d"
+		},
+		{
+			"filePath": "src/batch.js",
+			"symbolName": "translate",
+			"findingType": "unboundedModelConcurrency",
+			"fixEffort": "medium",
+			"focusLine": 5,
+			"subject": "aiCalls",
+			"fingerprint": "ccc69831041e71060ea66e04adb49a5ef31219f6bee0656de169e58995083be6"
+		},
+		{
+			"filePath": "src/record.js",
+			"symbolName": "recordBook",
+			"findingType": "longModelWorkWithoutCheckpoint",
+			"fixEffort": "large",
+			"focusLine": 6,
+			"subject": "aiCalls",
+			"fingerprint": "c042480f1a52916054e3965e822c0f6b5f2d8209bae4945492e655649cfad0ad"
+		},
+		{
+			"filePath": "src/prefix.js",
+			"symbolName": "classify",
+			"findingType": "uncachedRepeatedPrompt",
+			"fixEffort": "small",
+			"focusLine": 15,
+			"subject": "aiCalls",
+			"fingerprint": "4e9c6fb173a9972bec06039e62936fdbe050b03e022173325b35ecbd5fae4254"
+		},
+		{
+			"filePath": "src/history.js",
+			"symbolName": "reply",
+			"findingType": "unboundedModelContext",
+			"fixEffort": "medium",
+			"focusLine": 5,
+			"subject": "aiCalls",
+			"fingerprint": "8babe677d3d741f7a1faed6d01519d5d7f2084f63c884a3b080b8b3f286f41e7"
+		}
+	],
+	"cleanSymbols": [
+		{
+			"filePath": "src/safe.js",
+			"symbolName": "guardedRequest"
+		},
+		{
+			"filePath": "src/safe.js",
+			"symbolName": "boundedAgent"
+		},
+		{
+			"filePath": "src/safe.js",
+			"symbolName": "translateSerial"
+		},
+		{
+			"filePath": "src/safe.js",
+			"symbolName": "resumeBook"
+		},
+		{
+			"filePath": "src/safe.js",
+			"symbolName": "boundedHistory"
+		},
+		{
+			"filePath": "src/prefix.js",
+			"symbolName": "classifyCached"
+		}
+	]
+}

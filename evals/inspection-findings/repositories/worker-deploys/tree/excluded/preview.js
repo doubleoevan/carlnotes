@@ -1,0 +1,1 @@
+new Worker('preview', preview)

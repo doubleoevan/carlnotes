@@ -8,7 +8,7 @@ import { isRulebookPath, rulebookScope } from "./inspectionRulebook"
 import type { RepositoryTreeEntry } from "./repositoryReader"
 
 // Change only the affected snapshot keys when an inspection kind changes its file selection.
-export const INSPECTABLE_FILE_RULES_VERSION = { performance: 1, quality: 3, upgrades: 5 } as const
+export const INSPECTABLE_FILE_RULES_VERSION = { performance: 2, quality: 3, upgrades: 5 } as const
 
 export { INSPECTABLE_FILE_SIZE_LIMIT_BYTES }
 
@@ -203,6 +203,11 @@ function isInspectableFile(
 		return false
 	}
 
+	// Keep the Performance additions behind the same module and size checks.
+	if (inspectionKind === "performance") {
+		return isPerformanceFile(splitPath, modulePaths)
+	}
+
 	// keep a file of a listed extension, or a README at the root or at a picked module's root
 	return (
 		(isQualityInspection &&
@@ -345,5 +350,18 @@ function isPotentialSource(fileName: string): boolean {
 		!/\.(?:md|mdx|txt|rst|pdf|zip|tar|gz|br|xz|7z|png|ico|gif|jpe?g|webp|avif|svg|mov|mp[34]|ogg|wav|webm|ttf|otf|woff2?|wasm|bin|exe|dll|o|so|a|class|jar|pyc|sqlite|db|map|pem|key|env)$/i.test(
 			fileName,
 		)
+	)
+}
+
+function isPerformanceFile(splitPath: SplitPath, modulePaths: string[] | null): boolean {
+	// Exclude local inputs, state and provider caches before matching config extensions.
+	const { folderNames, fileName } = splitPath
+	if (folderNames.includes(".terraform") || /(?:^|\.)tf(?:state|vars|plan)(?:\.|$)|^\.env(?:\.|$)/i.test(fileName)) {
+		return false
+	}
+	return (
+		/^(?:(?:Dockerfile|Procfile|Jenkinsfile)(?:\.[\w.-]+)?|[\w.-]+\.Dockerfile|.+\.tf)$/i.test(fileName) ||
+		hasInspectableExtension(fileName) ||
+		isRootReadme({ splitPath, modulePaths })
 	)
 }

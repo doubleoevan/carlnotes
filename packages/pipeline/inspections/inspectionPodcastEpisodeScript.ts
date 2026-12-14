@@ -7,7 +7,13 @@ import type {
 	InspectionFindingImpact,
 	InspectionFindingStatus,
 } from "@carlnotes/contracts/inspectionFindings"
-import { INSPECTION_KIND_NAMES, type InspectionFindingType } from "@carlnotes/contracts/inspections"
+import {
+	FINDING_TYPE_SUBJECTS,
+	INSPECTION_KIND_NAMES,
+	INSPECTION_SUBJECT_NAMES,
+	type InspectionFindingType,
+	isPerformanceControlSubject,
+} from "@carlnotes/contracts/inspections"
 import { podcastEpisodeTurnPayload } from "@carlnotes/contracts/payloads"
 import { toPodcastEpisodeSpeakersSentence } from "@carlnotes/contracts/podcastEpisodes"
 import { aliasModelCost } from "@carlnotes/models/budget"
@@ -483,7 +489,9 @@ function toInspectionFindingLines(inspectionFinding: ScriptInspectionFinding): s
 
 // a finding type in plain lowercase words, so a host never reads the camelCase name
 function toFindingTypeWords(findingType: InspectionFindingType): string {
-	return findingType.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase()
+	const words = findingType.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase()
+	const subject = FINDING_TYPE_SUBJECTS[findingType]
+	return isPerformanceControlSubject(subject) ? `${INSPECTION_SUBJECT_NAMES[subject]} · ${words}` : words
 }
 
 // lines as a list, or none if empty

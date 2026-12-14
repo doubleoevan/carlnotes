@@ -1,0 +1,11 @@
+kind: Deployment
+metadata:
+  name: render
+spec:
+  template:
+    spec:
+      terminationGracePeriodSeconds: 10
+      containers:
+        - name: render
+          image: renderer
+          command: [node, run.js, startRender]

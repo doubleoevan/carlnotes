@@ -19,7 +19,7 @@ function toStorySubject(
 	return { subject, score, severityCounts: { critical, high, medium, low } }
 }
 
-// the report card: two subjects with open findings, three with none
+// the report card: two subjects with open findings and five with none
 const STORY_REPORT_CARD: InspectionReportCard = {
 	score: 88.42,
 	scoreChange: 10.3,
@@ -35,12 +35,25 @@ const STORY_REPORT_CARD: InspectionReportCard = {
 		toStorySubject("memoryAndAllocation", 100, [0, 0, 0, 0]),
 		toStorySubject("frontendRenderingAndBundle", 100, [0, 0, 0, 0]),
 		toStorySubject("concurrencyAndJobs", 100, [0, 0, 0, 0]),
+		toStorySubject("aiCalls", 100, [0, 0, 0, 0]),
+		toStorySubject("capacityAndDeploys", 100, [0, 0, 0, 0]),
 	],
 }
 
 /** The report card as a member and as a visitor read it. */
 export const INSPECTION_REPORT_CARD_STORY_READS = {
 	member: { reportCard: STORY_REPORT_CARD, canFixAll: true },
+	partial: {
+		reportCard: {
+			...STORY_REPORT_CARD,
+			subjects: STORY_REPORT_CARD.subjects.slice(0, 5),
+			ungradedSubjects: [
+				{ subject: "aiCalls", reason: "noEvidence" as const },
+				{ subject: "capacityAndDeploys", reason: "incomplete" as const },
+			],
+		} as InspectionReportCard,
+		canFixAll: true,
+	},
 	visitor: { reportCard: STORY_REPORT_CARD, canFixAll: false },
 } as const
 

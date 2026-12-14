@@ -1,0 +1,6 @@
+scaler:
+  onlyMetric: queue.waiting
+  targets: [interactive, checkout, bulk, render]
+alerts:
+  - metric: queue.waiting
+    threshold: 100

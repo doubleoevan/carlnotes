@@ -106,7 +106,7 @@ describe("a refused report", () => {
 	// each refused report and a word its reason names
 	const refusedReports: [string, Record<string, unknown>, string][] = [
 		["a missing field", { ...REPORT, symbolName: undefined }, "symbolName"],
-		["a finding type outside the kind's four", { ...REPORT, findingType: "hardToFollow" }, "unboundedFanOut"],
+		["a finding type outside the kind's list", { ...REPORT, findingType: "hardToFollow" }, "unboundedFanOut"],
 		["a missing file", { ...REPORT, filePath: "src/missing.ts" }, "src/missing.ts"],
 		["a range past the file's end", { ...REPORT, startLine: 290, endLine: 320, focusLine: 300 }, "300 lines"],
 		["a range over 200 lines", { ...REPORT, startLine: 1, endLine: 240, focusLine: 45 }, "200 lines"],
@@ -138,4 +138,58 @@ describe("a refused report", () => {
 		}
 		expect(verifyInspectionFinding({ inspectionKind: "performance", report, snapshotFiles }).status).toBe("refused")
 	})
+})
+
+test("Performance checks supporting sites with the primary range and symbol rules", () => {
+	// One call and a proxy at module scope.
+	const files = new Map([
+		...SNAPSHOT_FILES,
+		["call.ts", "function ask(){\nreturn generateText(options)\n}"],
+		["proxy.yml", "model: paid"],
+	])
+	const support = { filePath: "proxy.yml", symbolName: MODULE_SYMBOL_NAME, startLine: 1, endLine: 1, focusLine: 1 }
+	const call = {
+		...REPORT,
+		subject: "aiCalls",
+		findingType: "unboundedModelSpend",
+		filePath: "call.ts",
+		symbolName: "ask",
+		startLine: 1,
+		endLine: 3,
+		focusLine: 2,
+		controlCheckExplanation: "No budget enforced by the caller or proxy",
+		supportingSites: [support],
+	}
+	const finding = toVerifiedInspectionFinding(call, files)
+	expect(finding.qualityEvidence?.sites).toEqual([
+		{ path: "call.ts", line: 2 },
+		{ path: "proxy.yml", line: 1 },
+	])
+	expect(toUniqueInspectionFindings([finding, finding])).toHaveLength(1)
+
+	// Never retain copied credentials in a verified report or its suggested code.
+	const marker = ["sk", "test", "artificial9876543210"].join("_")
+	const masked = toVerifiedInspectionFinding({ ...call, mechanism: marker, fix: marker, fixSketch: marker }, files)
+	expect(JSON.stringify(masked)).not.toContain(marker)
+	for (const invalid of [
+		{ filePath: "missing" },
+		{ symbolName: "wrong" },
+		{ focusLine: 3 },
+		{ endLine: 0 },
+		{ endLine: 2 },
+		{ filePath: "src/orders.ts", endLine: 201 },
+	]) {
+		expect(verify({ ...call, supportingSites: [{ ...support, ...invalid }] }, files).status).toBe("refused")
+	}
+	for (const invalid of [
+		{ controlCheckExplanation: "" },
+		{ focusLine: 1 },
+		{ focusLine: 3 },
+		{ subject: "capacityAndDeploys" },
+		{ findingType: "unboundedFanOut" },
+		{ focusLine: 4 },
+	]) {
+		expect(verify({ ...call, ...invalid }, files).status).toBe("refused")
+	}
+	expect(verify({ ...REPORT, subject: "frontendRenderingAndBundle" }).status).toBe("verified")
 })

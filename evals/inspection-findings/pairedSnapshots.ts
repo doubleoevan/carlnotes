@@ -1,9 +1,16 @@
 // The three original locked repositories form the unchanged portion of this fixture.
 // The second commit changes a pricing query and introduces per-product I/O in its unchanged caller.
 import { join } from "node:path"
-import { decideInspectionRead } from "@carlnotes/pipeline/inspections/inspectionReadDecision"
+import {
+	decideInspectionRead,
+	expandPerformanceReadPaths,
+} from "@carlnotes/pipeline/inspections/inspectionReadDecision"
 import { buildInspectionMap } from "@carlnotes/pipeline/inspections/inspectionRepositoryMap"
-import { FIXTURE_REPOSITORIES_PATH, loadInspectionFixture, SCORED_FIXTURE_NAMES } from "./inspectionFixtures"
+import {
+	BASELINE_PERFORMANCE_FIXTURE_NAMES,
+	FIXTURE_REPOSITORIES_PATH,
+	loadInspectionFixture,
+} from "./inspectionFixtures"
 
 const caller = `import express from "express"
 import { loadPrice, listProducts, salesExport } from "./pricing"
@@ -46,9 +53,18 @@ export async function ledgerHistory(accountId:string){
 }
 app.get("/ledger",async(req,res)=>res.json(await ledgerHistory(req.user.id)))
 `
-export async function pairedSnapshots() {
+/**
+ * Builds the paired fixture trees and selects the incremental read with the production planner.
+ */
+export async function pairedSnapshots(): Promise<{
+	before: Map<string, string>
+	after: Map<string, string>
+	decision: ReturnType<typeof decideInspectionRead>
+	map: ReturnType<typeof buildInspectionMap>
+	current: ReturnType<typeof buildInspectionMap>
+}> {
 	const before = new Map<string, string>()
-	for (const name of SCORED_FIXTURE_NAMES) {
+	for (const name of BASELINE_PERFORMANCE_FIXTURE_NAMES) {
 		const fixture = await loadInspectionFixture(join(FIXTURE_REPOSITORIES_PATH, name))
 		for (const [path, source] of fixture.snapshotFiles) {
 			before.set(`${name}/${path}`, source)
@@ -57,12 +73,31 @@ export async function pairedSnapshots() {
 	before.set("pricing/routes.ts", caller)
 	before.set("pricing/pricing.ts", pricing)
 	before.set("pricing/db.ts", "export { query } from '../orders-api/src/db'")
+	// Only the gateway policy and process placement change at these two operations.
+	before.set(
+		"chat/call.ts",
+		'export function ask(query){ return fetch("https://proxy.test/v1/responses",{method:"POST",body:query,signal:AbortSignal.timeout(1000)}) }',
+	)
+	before.set(
+		"chat/proxy.yaml",
+		"endpoint: https://proxy.test/v1/responses\nbillable: true\nspendLimit: null\ntokenLimit: null",
+	)
+	before.set(
+		"jobs/start.js",
+		"export function startJobs(queues){return new Worker(queues,{checkout:serve,export:eightHourExport},{concurrency:1})}",
+	)
+	before.set("jobs/worker.yaml", "processes:\n  main: [checkout, export]\nslots: 1\nwatch: [checkout, export]")
 	const after = new Map(before)
+	after.set(
+		"chat/proxy.yaml",
+		"endpoint: https://proxy.test/v1/responses\nbillable: true\nreserveBeforeCall: true\nspendLimit: 25\ntokenLimit: 500",
+	)
+	after.set("jobs/worker.yaml", "processes:\n  web: [checkout]\n  batch: [export]\nslots: 1\nwatch: [checkout, export]")
 	after.set("pricing/pricing.ts", changed)
 	after.set("pricing/ledger.ts", ledger)
 	const map = buildInspectionMap(before)
 	const current = buildInspectionMap(after, map)
-	const identity = { rules: "1", alias: "paired", selection: "all" }
+	const identity = { rules: "2", alias: "paired", selection: "all" }
 	const previous = { map, ...identity, lastFullAt: "2026-11-01T00:00:00Z" }
 	const decision = decideInspectionRead({
 		...identity,
@@ -72,5 +107,11 @@ export async function pairedSnapshots() {
 		isAncestor: true,
 		now: new Date("2026-11-08T00:00:00Z"),
 	})
+	// Exercise the same added files and byte allowance as a customer read.
+	const paths = expandPerformanceReadPaths(after, current, map, decision)
+	if (!paths) {
+		throw new Error("Insufficient paired read allowance for control evidence")
+	}
+	decision.paths = paths
 	return { before, after, decision, map, current }
 }

@@ -9,6 +9,7 @@ import {
 	toFreshInspectionFindingPass,
 } from "./inspectionCheckpoint"
 import * as inspectionCost from "./inspectionCost"
+import { toTestCheckpointStore } from "./repositoryReaderTestFixtures"
 
 // one Topic's checkpoint at one commit, and a checkpoint whose pass holds a repository's text
 const CHECKPOINT_OPTIONS = {
@@ -86,4 +87,34 @@ test("a checkpoint that names no Inspection reads as absent, so a new Inspection
 
 	// the read finds no checkpoint to resume
 	expect(await checkpointStore.read()).toBeNull()
+})
+
+test("a paid five-subject pass stays partial for downstream retries of the same Inspection", async () => {
+	// A detached in-progress pass has no compatible session index.
+	const previous = createStoredCheckpointStore(CHECKPOINT_OPTIONS)
+	const current = createStoredCheckpointStore({ ...CHECKPOINT_OPTIONS, inspectionKind: "performance" })
+	await previous.write(CHECKPOINT, 0)
+	expect(await current.read()).toBeNull()
+
+	// A completed pass preserves the paid work while withholding grades for the added subjects.
+	const pass = { ...CHECKPOINT.pass, ending: { status: "finished" as const, riskPlaces: [] } }
+	const completed = await (await toTestCheckpointStore({ pass })).read()
+	if (!completed) {
+		throw new Error("Missing fixture checkpoint")
+	}
+	await previous.write(completed, 0)
+	const resumed = await current.read()
+	expect(resumed?.pass.ending?.status).toBe("partial")
+	expect(resumed?.pass.unfinishedSubjects).toEqual(["aiCalls", "capacityAndDeploys"])
+	expect(resumed?.pass.nonce).toBe(pass.nonce)
+
+	// A new Inspection of the same commit starts fresh.
+	const fresh = createStoredCheckpointStore({
+		...CHECKPOINT_OPTIONS,
+		inspectionKind: "performance",
+		charge: { ...CHECKPOINT_OPTIONS.charge, inspectionId: "other" },
+	})
+	expect(await fresh.read()).toBeNull()
+	await current.write(completed, 0)
+	expect((await current.read())?.pass.ending?.status).toBe("finished")
 })

@@ -449,7 +449,7 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   /api/topics/:id/fix-prompt?statuses=`, as `{ issueCount, text, modelLines }`: `readFixPromptExport` passes the same
   gate and reads at most 500 findings of the issues list's statuses in its order with their fix sketches and fix
   efforts, through `readFixPromptFindings` in `fixPromptFindingsRead.ts`, and `assembleFixPromptExport` builds one
-  agent prompt from them, the steps once and then each finding under its numbered heading. No MCP tool returns it.
+  agent prompt with the steps once, identical fixes grouped with all their locations in file order and one results table. Only excerpts and sketches are quoted. The code label and permalink use the same range. No MCP tool returns the combined Fix Prompt export. The report route and `read_inspection_report_card` both return `ungradedSubjects` without scores.
   `fixPromptFixEffort.ts` picks the fix effort whose model lines show: a finding's own, `large` if no report judged it,
   and an export's hardest issue's, raised to `medium` at 4 issues and `large` at 10.
 - `dashboard/` — the Dashboard pages' reads: `dashboardsRoute.ts` (`GET /api/dashboards/:dashboardKind/:subjectId`, one

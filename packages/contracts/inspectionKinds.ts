@@ -6,6 +6,15 @@ const performanceFindingTypes = [
 	"unboundedQuery",
 	"synchronousIoOnHotPath",
 	"unboundedFanOut",
+	"unboundedModelSpend",
+	"modelCallWithoutDeadline",
+	"unboundedModelConcurrency",
+	"longModelWorkWithoutCheckpoint",
+	"uncachedRepeatedPrompt",
+	"unboundedModelContext",
+	"sharedWorkerPool",
+	"unwatchedQueue",
+	"deployInterruptsLongWork",
 ] as const
 
 // the Quality checks share one type for a module’s naming and comment evidence
@@ -100,6 +109,18 @@ export const inspectionFindingTypes = [
 ] as const
 export type InspectionFindingType = (typeof inspectionFindingTypes)[number]
 
+// the subjects graded only when the snapshot contains an applicable operation
+export const performanceControlSubjects = ["aiCalls", "capacityAndDeploys"] as const
+
+/**
+ * Checks whether a Performance subject requires a model call, worker, queue or release candidate.
+ */
+export function isPerformanceControlSubject(
+	subject: string | undefined,
+): subject is (typeof performanceControlSubjects)[number] {
+	return performanceControlSubjects.some((candidate) => candidate === subject)
+}
+
 // the Performance inspection's subjects, the parts of a codebase that its report card grades
 const performanceSubjects = [
 	"databaseQueries",
@@ -107,6 +128,7 @@ const performanceSubjects = [
 	"memoryAndAllocation",
 	"frontendRenderingAndBundle",
 	"concurrencyAndJobs",
+	...performanceControlSubjects,
 ] as const
 
 // every inspection kind's subjects
@@ -134,6 +156,8 @@ export const INSPECTION_SUBJECT_NAMES: Record<InspectionSubject, string> = {
 	memoryAndAllocation: "Memory and allocation",
 	frontendRenderingAndBundle: "Frontend rendering and bundle",
 	concurrencyAndJobs: "Concurrency and jobs",
+	aiCalls: "AI guardrails",
+	capacityAndDeploys: "Worker reliability",
 
 	injection: "Injection",
 	accessControl: "Access control",
@@ -183,6 +207,15 @@ export const FINDING_TYPE_SUBJECTS: Record<InspectionFindingType, InspectionSubj
 	unboundedQuery: "databaseQueries",
 	synchronousIoOnHotPath: "hotPathIo",
 	unboundedFanOut: "concurrencyAndJobs",
+	unboundedModelSpend: "aiCalls",
+	modelCallWithoutDeadline: "aiCalls",
+	unboundedModelConcurrency: "aiCalls",
+	longModelWorkWithoutCheckpoint: "aiCalls",
+	uncachedRepeatedPrompt: "aiCalls",
+	unboundedModelContext: "aiCalls",
+	sharedWorkerPool: "capacityAndDeploys",
+	unwatchedQueue: "capacityAndDeploys",
+	deployInterruptsLongWork: "capacityAndDeploys",
 
 	queryInjection: "injection",
 	commandInjection: "injection",
@@ -210,6 +243,19 @@ export const FINDING_TYPE_SUBJECTS: Record<InspectionFindingType, InspectionSubj
 	insecureCookie: "configuration",
 	debugExposure: "configuration",
 	insecureDefault: "configuration",
+}
+
+/**
+ * Returns the reported subject or the type’s default for an older Inspection Finding.
+ */
+export function toInspectionFindingSubject({
+	subject,
+	findingType,
+}: {
+	subject?: InspectionSubject | null
+	findingType: InspectionFindingType
+}): InspectionSubject {
+	return subject ?? FINDING_TYPE_SUBJECTS[findingType]
 }
 
 // the Fix Prompt shapes, each an order of steps. a later inspection kind adds a shape, and no column

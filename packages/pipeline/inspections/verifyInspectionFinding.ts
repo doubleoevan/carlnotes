@@ -8,17 +8,20 @@ import {
 	INSPECTION_KINDS,
 	type InspectionFindingType,
 	type InspectionSubject,
+	isPerformanceControlSubject,
 } from "@carlnotes/contracts/inspections"
 import { toFileModulePath } from "./inspectableFiles"
 import { holdsSymbolName, toFileLines, toInspectionFindingFingerprint } from "./inspectionFindingFingerprint"
 import {
 	type CitedSite,
 	type InspectionFindingReport,
+	type PerformanceFindingReport,
 	type QualityFindingReport,
 	toCitedSites,
 	toFindingReportSchema,
 } from "./inspectionFindingReports"
 import { findWorkspaceMemberPaths } from "./repositoryModules"
+import { findFileSecretValues, redactInspectionSecretValues } from "./secretValues"
 import { toLimitedSecuritySeverity, verifySecurityInspectionFinding } from "./verifySecurityInspectionFinding"
 
 // the most lines a finding's line range may hold
@@ -127,7 +130,6 @@ export function verifyInspectionFinding({
 	}
 
 	// Quality and Security check their own evidence
-	const { symbolName, fixSketch } = parsedReport.data
 	if (inspectionKind === "quality") {
 		return verifyQuality(parsedReport.data, findingType, subject, snapshotFiles)
 	}
@@ -135,9 +137,74 @@ export function verifyInspectionFinding({
 		return verifySecurityInspectionFinding(parsedReport.data, findingType, subject, snapshotFiles)
 	}
 
+	return verifyPerformance(parsedReport.data, findingType, subject, snapshotFiles, fileText, inspectionKind)
+}
+
+// Reuse the primary verifier for every cited location. The model traces controls, not the static patterns.
+function verifyPerformance(
+	report: PerformanceFindingReport,
+	findingType: InspectionFindingType,
+	subject: InspectionSubject,
+	snapshotFiles: Map<string, string>,
+	fileText: string,
+	inspectionKind: InspectionKind,
+): InspectionFindingVerification {
+	const { filePath, symbolName, fixSketch } = report
+	// A new subject and its types must match in both directions. Legacy types keep their original flexibility.
+	const expectedSubject = FINDING_TYPE_SUBJECTS[findingType]
+	const requiresPerformanceControlEvidence = isPerformanceControlSubject(expectedSubject)
+	if ((requiresPerformanceControlEvidence || isPerformanceControlSubject(subject)) && expectedSubject !== subject) {
+		return { status: "refused", reason: "Wrong Performance subject for type" }
+	}
+
+	// Validate every supporting location using the same bounds and symbol check as the primary.
+	const { supportingSites = [], controlCheckExplanation, ...fields } = report
+	if (requiresPerformanceControlEvidence && !controlCheckExplanation) {
+		return { status: "refused", reason: "Explain the applicable controls checked and why they fail on this path" }
+	}
+	const supportingSiteRefusal = toSupportingSiteRefusal(supportingSites, snapshotFiles)
+	if (supportingSiteRefusal) {
+		return supportingSiteRefusal
+	}
+
+	// Store only the verified citations in the existing encrypted field. A direct call can stand alone.
+	const sites = toCitedSites(
+		[fields, ...supportingSites].map((site) => ({ path: site.filePath, line: site.focusLine })),
+		snapshotFiles,
+	)
+	const focusLineText = (toFileLines(fileText)[fields.focusLine - 1] ?? "").trim()
+	const functionDeclarationPattern =
+		/^(?:(?:export|default|async|public|private|static)\s+)*(?:function|def|func|fn)\s+\w+\s*\([^)]*\)\s*(?:[:{;]|$)\s*$/
+	if (
+		requiresPerformanceControlEvidence &&
+		(!sites ||
+			!focusLineText ||
+			functionDeclarationPattern.test(focusLineText) ||
+			/^[{}()[\],;]+$/.test(focusLineText) ||
+			/^\s*(?:\/\/|#|\/\*|\*|(?:export\s+)?(?:const|let|class|function|import)\s+\w+\s*(?:[;{]|$))/.test(focusLineText))
+	) {
+		return {
+			status: "refused",
+			reason: "Focus on the actual call, registration or release instruction and cite nonempty control sites",
+		}
+	}
+
 	// the verified finding, with its fingerprint
 	const fingerprint = toInspectionFindingFingerprint({ inspectionKind, filePath, symbolName, findingType })
-	const inspectionFinding = { ...parsedReport.data, findingType, subject, fixSketch: fixSketch ?? null, fingerprint }
+	const knownSecrets = findFileSecretValues(
+		snapshotFiles,
+		(sites ?? []).map((site) => site.path),
+	)
+	const inspectionFinding = {
+		...fields,
+		mechanism: redactInspectionSecretValues(inspectionKind, fields.mechanism, knownSecrets),
+		fix: redactInspectionSecretValues(inspectionKind, fields.fix, knownSecrets),
+		...(requiresPerformanceControlEvidence && sites ? { qualityEvidence: { sites } } : {}),
+		findingType,
+		subject,
+		fixSketch: fixSketch == null ? null : redactInspectionSecretValues(inspectionKind, fixSketch, knownSecrets),
+		fingerprint,
+	}
 	return { status: "verified", inspectionFinding }
 }
 
@@ -169,7 +236,13 @@ function isInspectionSubject(subject: string, kindSubjects: readonly string[]): 
 }
 
 // the reason a report's range, focus line, or symbol fails its file, or null if they pass
-function toLocationRefusal({ fileText, report }: { fileText: string; report: InspectionFindingReport }): string | null {
+function toLocationRefusal({
+	fileText,
+	report,
+}: {
+	fileText: string
+	report: Pick<InspectionFindingReport, "filePath" | "symbolName" | "startLine" | "endLine" | "focusLine">
+}): string | null {
 	// the report's place, and the file's lines
 	const { filePath, symbolName, startLine, endLine, focusLine } = report
 	const lines = `lines ${startLine} to ${endLine}`
@@ -300,5 +373,22 @@ function verifyQuality(
 			affectedModules: affectedModuleCount,
 			qualityEvidence: { sites: allCitedSites, responsibilities, namingEvidence: namingEvidenceKind },
 		},
+	}
+}
+
+// Check each caller or config location against the pinned snapshot.
+function toSupportingSiteRefusal(
+	supportingSites: NonNullable<PerformanceFindingReport["supportingSites"]>,
+	snapshotFiles: Map<string, string>,
+): InspectionFindingVerification | undefined {
+	for (const site of supportingSites) {
+		const supportingText = snapshotFiles.get(site.filePath)
+		if (supportingText === undefined) {
+			return { status: "refused", reason: `the snapshot holds no file at ${site.filePath}` }
+		}
+		const refusal = toLocationRefusal({ fileText: supportingText, report: site })
+		if (refusal) {
+			return { status: "refused", reason: refusal }
+		}
 	}
 }

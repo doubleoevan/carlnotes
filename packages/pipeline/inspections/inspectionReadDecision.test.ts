@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { decideInspectionRead, expandSecurityReadPaths } from "./inspectionReadDecision"
+import { decideInspectionRead, expandPerformanceReadPaths, expandSecurityReadPaths } from "./inspectionReadDecision"
 import { buildInspectionMap } from "./inspectionRepositoryMap"
 
 const map = buildInspectionMap(
@@ -110,4 +110,64 @@ test("a Security read of a changed helper adds the control its calling route imp
 
 	// no bytes left for the middleware turns the read full
 	expect(expandSecurityReadPaths(current, decision.paths, 0)).toBeNull()
+})
+
+test("a changed or removed proxy or rollout reaches callers and consumers within the remaining bytes", () => {
+	// The proxy and deployment have no source imports.
+	const files = new Map([
+		["caller.ts", 'import {ask} from "./helper"'],
+		["helper.ts", "export function ask(){return generateText({})}"],
+		["queue.ts", 'new Worker("jobs")'],
+		["proxy.yml", "timeout: 8"],
+		["deploy.yaml", "kind: Deployment"],
+		["other.ts", "const color=1"],
+	])
+	const previous = buildInspectionMap(files)
+	for (const path of ["proxy.yml", "deploy.yaml"]) {
+		const after = new Map(files)
+		after.delete(path)
+		const map = buildInspectionMap(after)
+		const selection = { paths: [], removed: [path], remainingBytes: 5000 }
+		const expanded = expandPerformanceReadPaths(after, map, previous, selection)
+		expect(expanded).toContain(path === "proxy.yml" ? "caller.ts" : "queue.ts")
+		expect(expanded).not.toContain(path === "proxy.yml" ? "queue.ts" : "caller.ts")
+		expect(expanded).not.toContain(path)
+		expect(expandPerformanceReadPaths(after, map, previous, { ...selection, remainingBytes: 0 })).toBeNull()
+	}
+
+	// A new config matters, an unrelated change remains local.
+	const expand = (path: string): string[] | null =>
+		expandPerformanceReadPaths(files, previous, undefined, { paths: [path], removed: [], remainingBytes: 5000 })
+	expect(expand("proxy.yml")).toContain("helper.ts")
+	expect(expand("other.ts")).toEqual(["other.ts"])
+})
+
+test("a proxy change reaches operations beyond the finder hint limit without pulling in unrelated callers of a logger", () => {
+	// A separate model call starts after the first file exhausts the hint allowance.
+	const files = new Map([
+		["a.ts", "generateText({})\n".repeat(100)],
+		["z.ts", 'import {log} from "./log"\nlog(generateText({}))'],
+		["log.ts", "export function log(value){return value}"],
+		["other.ts", 'import {log} from "./log"\nlog(1)'],
+		["proxy.yml", "timeout: 2"],
+		["deploy.yaml", "kind: Deployment"],
+	])
+	const previous = buildInspectionMap(files)
+	files.set("proxy.yml", "timeout: null")
+	const expanded = expandPerformanceReadPaths(files, buildInspectionMap(files), previous, {
+		paths: ["proxy.yml"],
+		removed: [],
+		remainingBytes: 5000,
+	})
+	expect(expanded).toContain("z.ts")
+	expect(expanded).not.toContain("other.ts")
+	expect(expanded).not.toContain("deploy.yaml")
+
+	// The immediate neighborhood contains the logger, even though only the unrelated route changed.
+	const prior = buildInspectionMap(files)
+	files.set("other.ts", 'import {log} from "./log"\nlog(2)')
+	const paths = ["other.ts", "log.ts"]
+	expect(
+		expandPerformanceReadPaths(files, buildInspectionMap(files), prior, { paths, removed: [], remainingBytes: 0 }),
+	).toEqual(paths)
 })

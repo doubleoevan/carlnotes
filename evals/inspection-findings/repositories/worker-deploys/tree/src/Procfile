@@ -1,0 +1,4 @@
+orders: node run.js startJobs
+archive: node run.js runArchive
+checkout: node run.js fast
+bulk: node run.js slow

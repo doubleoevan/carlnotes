@@ -7,10 +7,11 @@ import type { InspectionFindingSeverity, InspectionFindingStatus } from "@carlno
 import type { InspectionPackageChange } from "@carlnotes/contracts/inspectionPackageChanges"
 import type { InspectionSeverityCounts, StoredInspectionReportCard } from "@carlnotes/contracts/inspectionReportCards"
 import {
-	FINDING_TYPE_SUBJECTS,
 	INSPECTION_KINDS,
 	type InspectionFindingType,
 	type InspectionSubject,
+	isPerformanceControlSubject,
+	toInspectionFindingSubject,
 } from "@carlnotes/contracts/inspections"
 import { isGuideCandidate } from "./inspectableFiles"
 import type { InspectionFindingChanges } from "./inspectionFindingChanges"
@@ -47,6 +48,8 @@ export type GradedInspectionFinding = {
 // what the score reads: the inspection kind, the Topic's findings as written, the lines the snapshot held, and how many
 // findings the comparison confirmed fixed
 type InspectionReportCardOptions = {
+	subjectsWithInspectionFindingCandidates?: ReadonlySet<InspectionSubject>
+	unfinishedSubjects?: readonly string[]
 	inspectionKind: InspectionKind
 	findings: GradedInspectionFinding[]
 	inspectedLineCount: number
@@ -58,6 +61,8 @@ type InspectionReportCardOptions = {
  * of the kind's subjects, the findings confirmed fixed, and the findings dismissed.
  */
 export function toInspectionReportCard({
+	subjectsWithInspectionFindingCandidates,
+	unfinishedSubjects = [],
 	inspectionKind,
 	findings,
 	inspectedLineCount,
@@ -77,11 +82,29 @@ export function toInspectionReportCard({
 	const dismissedCount = graded.filter(({ status }) => status === "dismissed").length
 
 	// each subject's row from its own findings over the same lines
-	const subjects = INSPECTION_KINDS[inspectionKind].subjects.map((subject) => {
-		const subjectFindings = countedFindings.filter((finding) => toFindingSubject(finding) === subject)
-		return { subject, ...toGrade(subjectFindings, inspectedLineCount) }
+	const ungradedSubjects: NonNullable<StoredInspectionReportCard["ungradedSubjects"]> = []
+	const subjects = INSPECTION_KINDS[inspectionKind].subjects.flatMap((subject) => {
+		if (isPerformanceControlSubject(subject)) {
+			const isApplicable = subjectsWithInspectionFindingCandidates?.has(subject)
+			if (!isApplicable || unfinishedSubjects.includes(subject)) {
+				ungradedSubjects.push({ subject, reason: isApplicable ? "incomplete" : "noEvidence" })
+				return []
+			}
+		}
+
+		// The overall grade still counts verified findings from an incomplete subject.
+		const subjectInspectionFindings = countedFindings.filter(
+			(inspectionFinding) => toInspectionFindingSubject(inspectionFinding) === subject,
+		)
+		return { subject, ...toGrade(subjectInspectionFindings, inspectedLineCount) }
 	})
-	return { ...toGrade(countedFindings, inspectedLineCount), fixedCount, dismissedCount, subjects }
+	return {
+		...toGrade(countedFindings, inspectedLineCount),
+		fixedCount,
+		dismissedCount,
+		subjects,
+		...(ungradedSubjects.length ? { ungradedSubjects } : {}),
+	}
 }
 
 /**
@@ -176,11 +199,6 @@ function toFindingPoints({ severity, isOnHotPath, status }: GradedInspectionFind
 	const hotPathMultiplier = isOnHotPath ? HOT_PATH_MULTIPLIER : 1
 	const reopenedMultiplier = status === "reopened" ? REOPENED_MULTIPLIER : 1
 	return SEVERITY_POINTS[severity] * hotPathMultiplier * reopenedMultiplier
-}
-
-// the subject a finding counts under: its own, or its finding type's if it names none
-function toFindingSubject({ subject, findingType }: GradedInspectionFinding): InspectionSubject {
-	return subject ?? FINDING_TYPE_SUBJECTS[findingType]
 }
 
 // the fields of an update that the score reads, without the ones it leaves unset

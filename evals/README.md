@@ -25,7 +25,7 @@ part of `bun test` or the push gate. Run a prompt's eval before shipping a chang
 | `topic-post-discussion/` | the script of the two hosts' recorded talk about a Topic Post | `bun run eval:topic-post-discussion` |
 | `topic-post-chat/` | a question asked from a Topic Post's page, answered from the post and its shared Comments | `bun run eval:topic-post-chat` |
 | `topic-matching/` | how a sent item ranks a user's editable Topics, with no model writing anything | `bun run eval:topic-matching` |
-| `inspection-findings/` | Performance, Quality and Security finding passes on five fixture repositories, scored against labelled symbols | `bun run eval:inspection-findings` |
+| `inspection-findings/` | Performance, Quality and Security finding passes on seven fixture repositories, scored against labelled symbols | `bun run eval:inspection-findings` |
 
 The promptfoo evals and the review pipeline eval call the local LiteLLM proxy (`bun run carl-up`), under Doppler.
 
@@ -394,7 +394,7 @@ private annotations, caps model spend per case, and removes its accounts and tem
 
 ## Inspection findings eval
 
-`inspection-findings/` runs the finding pass, verification and architecture read on three Performance fixtures, one
+`inspection-findings/` runs the finding pass, verification and architecture read on five Performance fixtures, one
 Quality fixture and one Security fixture under `inspection-findings/repositories/`. Each fixture's `tree/` folder is the
 repository, `manifest.json` describes it as GitHub would with the sha256 of the tree as its commit SHA, and
 `labels.json` holds the module paths the run picks, each planted issue by its fingerprint with the fix effort its fix
@@ -405,11 +405,13 @@ takes, and each clean symbol by its file and name.
 | `orders-api`, TypeScript over Postgres | a customer query for each order, an export with no limit, a template read on every request | a loader that queries once, a paged list, a template read at module load |
 | `inventory-service`, Python over SQLAlchemy | a lazy relationship read in a loop and a select of every stock item with no limit in one report, a gather over every warehouse, a blocking `requests.get` in an async route | an eager load, a gather behind a semaphore, an async http client |
 | `shop-monorepo`, a workspace with two of three packages picked | a query for each cart line inside `Promise.all`, a product list with no page size, `pbkdf2Sync` on the request path | a batched loader, a paged route, a hash at startup, and a loop query in the package left out |
+| `model-calls` | Missing spend, deadline, concurrency, checkpoint, prompt caching and history controls | Reserved and bounded calls, sequential fan-out, durable resume, cached input and a rolling window |
+| `worker-deploys` | One interactive queue for checkout and eight-hour exports, a backlog omitted from demand, a release that interrupts a render | Separate processes with monitored queues and durable resumption |
 
 The fixture reader serves every read from the folder and refuses a tree that no longer hashes to its manifest's commit.
 The run refuses any request to GitHub or Exa, so the model call is the only one it makes. A planted issue counts as
 found only by its fingerprint, which is its file, its symbol, and its finding type. A clean symbol counts as flagged by
-a finding of any type under its name, or anywhere in its file if the label is the module. Each kind must meet these
+a finding of any type under its name, or anywhere in its file if the label is the module. The three original Performance fixtures together, Quality and Security must each meet these
 targets, and the result file saves each kind's counts and pass under `suites`.
 
 - at least 9 of the 10 planted issues found;
@@ -420,11 +422,17 @@ targets, and the result file saves each kind's counts and pass under `suites`.
 The run prints each fixture's labels passed, its cost, and its duration, then each miss, each flag, each found issue
 whose fix effort differs from its label's, and each finding outside the labels. A differing fix effort is outside the
 bar, and the summary line counts the found issues whose fix effort matched. `evals/results/inspection-findings.json`
-saves one unit for each of the 60 labels, the cost, whether the bar was met, and each fixture's report with its pass's
+saves one unit for each label, the cost, whether the bar was met, and each fixture's report with its pass's
 turns, tokens, and compactions. A run costs dollars, not cents, so it is started by hand and is in neither `bun test`
 nor the Evals workflow.
 
-Run `doppler run -- bun evals/inspection-findings/pairedReadsEval.ts` for the paid comparison. Use `--plan` to check the two synthetic commits without model calls. Performance uses the first commit as the baseline for both the full and incremental reads of the second commit. Check the changed query, its unchanged caller, the corrected export and retained issues. For Performance, the incremental read must cost at most half the full read.
+The two new Performance suites independently require all six and all three types after verification and independent guidance. Match the exact subject, fingerprint and focus line. Fail on a protected site, a duplicate, an extra, an excluded file, incomplete coverage or an unresolved charge. The original Performance bar remains 9 of 10. Fix effort differences are reported separately.
+
+`inspection-findings/carlNotesFixture.ts` holds the pinned commit, its temporary export and the checks for the shared worker and guarded calls. It loads the export with `loadInspectionFixture`.
+
+Run `bun evals/inspection-findings/inspectionFindingsEval.ts --plan` for an offline check of all seven locked trees. Add `--dogfood-carlnotes` to verify the historical input alone. The paid command is `bun run eval:inspection-findings --dogfood-carlnotes`. It exports `8cd417dd119cd248a5e4966e0bc768099d32e9af` with `git archive`, opens the temporary tree with the same fixture reader and removes it. The registration in `createMainWorkers` must yield one verified shared worker. Inspections and Scans used separate queues on the same replica. Require complete evidence for the guarded finding, schema, scoring and chat calls and zero flags against them. Save the result separately in `inspection-findings-carlnotes.json` with commits, models, effort, cost, duration, locations and coverage. No customer Topic is created. A plan makes no model calls and cannot establish a passing verdict.
+
+Run `doppler run -- bun evals/inspection-findings/pairedReadsEval.ts` for the paid comparison. Use `--plan` to check the two synthetic commits without model calls. Performance uses the first commit as the baseline for both the full and incremental reads of the second commit. Check the changed query, its unchanged caller, the corrected export and retained issues. The proxy now enforces a budget and separate processes run the long and interactive jobs. The unchanged call and worker must be reconsidered and both fixes confirmed. Compare open fingerprints, report grades and completeness. For Performance, the incremental read must cost at most half the full read.
 After each read the script prints its coverage, which `pairedReadCoverage.ts` counts: the selected files and lines, the
 files and distinct lines its finder read, the selected files it never opened, and each subject's tool calls, attempts,
 tokens, tool bytes and cost.

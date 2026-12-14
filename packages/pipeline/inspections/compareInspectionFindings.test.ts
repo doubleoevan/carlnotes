@@ -1,7 +1,9 @@
 // the comparison's transaction over a stubbed pool: it takes the Topic's row lock for no key update before it reads,
 // writes a new finding, its event, and the counts, clears the Topic's page copies, and a second call writes nothing
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
+import { INSPECTION_KINDS } from "@carlnotes/contracts/inspections"
 import { restoreConnectionPool, type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import { inspectionFindings } from "@carlnotes/db/schema/inspections"
 import * as visitorPageCaches from "@carlnotes/db/visitorPageCaches"
 import { compareInspectionFindings } from "./compareInspectionFindings"
 import { toInspectionFindingFingerprint } from "./inspectionFindingFingerprint"
@@ -100,4 +102,26 @@ test("a resumed Tech Stack checkpoint cannot insert a historical fixture finding
 	const report = { ...REPORT, filePath: "evals/inspection-findings/repositories/shop/package.json" }
 	const { sentQueries } = await compare([null, null], "upgrades", report)
 	expect(sentQueries.some(({ text }) => text.startsWith('insert into "inspection_findings"'))).toBe(false)
+})
+
+test("Performance types and supporting sites round-trip with the existing encrypted columns", () => {
+	// Text enum values follow the contract without rewriting historical data.
+	for (const type of INSPECTION_KINDS.performance.findingTypes) {
+		expect(inspectionFindings.findingType.enumValues).toContain(type)
+	}
+	for (const subject of INSPECTION_KINDS.performance.subjects) {
+		expect(inspectionFindings.subject.enumValues).toContain(subject)
+	}
+
+	// The stored evidence contains file and line only, never the cited source.
+	const evidence = {
+		sites: [
+			{ path: "src/ask.ts", line: 9 },
+			{ path: "infra/proxy.yml", line: 4 },
+		],
+	}
+	const column = inspectionFindings.qualityEvidence
+	const encrypted = column.mapToDriverValue(evidence)
+	expect(String(encrypted)).not.toContain("src/ask.ts")
+	expect(column.mapFromDriverValue(encrypted)).toEqual(evidence)
 })

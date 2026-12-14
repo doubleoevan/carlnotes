@@ -12,7 +12,7 @@ import {
 	type FixtureRepositoryReader,
 	toFixtureTreeHash,
 } from "./fixtureRepositoryReader"
-import { toInspectableFiles } from "./inspectableFiles"
+import { INSPECTABLE_FILE_SIZE_LIMIT_BYTES, toInspectableFiles } from "./inspectableFiles"
 import { readInspectionRulebook } from "./inspectionRulebook"
 import {
 	type InspectionSnapshotOptions,
@@ -28,6 +28,7 @@ const CHILD_PROCESS_PATH = Bun.fileURLToPath(new URL("./inspectionSnapshotChild.
 // a workspace of two members with an install script, a lockfile, a built file, and a binary image, which a snapshot
 // leaves out
 const TREE_FILES = {
+	"deploy/worker.yaml": `key: |\n  -----BEGIN PRIVATE KEY-----\n  sampleContent43B\n  -----END PRIVATE KEY-----\nkind: Deployment\nPAYMENT_API_KEY: "${["sk", "live", "51Hq8ZtLkPq2Vb7XmN3wRcY4"].join("_")}"\n`,
 	"package.json": JSON.stringify({ workspaces: ["packages/*"], scripts: { postinstall: "node install.js" } }),
 	"install.js": 'require("fs").writeFileSync("installed.txt", "ran")\n',
 	"bun.lock": "{}\n",
@@ -242,5 +243,70 @@ test("fresh and cached Quality reads omit invalid guides and their links", async
 		expect(files.has("AGENTS.md")).toBe(false)
 		expect(files.has("docs/style.md")).toBe(false)
 		expect(readInspectionRulebook(files)).toEqual([])
+	}
+})
+
+test("Performance v2 measures release definitions once and keeps module, byte and file exclusions", () => {
+	// Existing config extensions and new process files share the same selection.
+	const paths = [
+		"Dockerfile",
+		"Dockerfile.worker",
+		"api.Dockerfile",
+		"Procfile",
+		"Procfile.production",
+		"Jenkinsfile",
+		".github/workflows/release.yml",
+		".gitlab-ci.yml",
+		"infra/northflank/release-main.json",
+		"k8s/deployment.yaml",
+		"fly.toml",
+		"render.yaml",
+		"main.tf",
+		"worker.tf.json",
+		"worker.ts",
+		"queue.py",
+	]
+	const treeEntries = [
+		...paths,
+		".terraform/cache.tf",
+		"prod.tfvars.json",
+		"terraform.tfstate.json",
+		"test/Procfile",
+		"dist/Dockerfile",
+		"thing.tfplan",
+		"node_modules/x/service.tf",
+	].map((path) => ({ path: `app/${path}`, size: 10 }))
+	treeEntries.push(
+		{ path: "other/Dockerfile", size: 9 },
+		{ path: "app/large.tf", size: INSPECTABLE_FILE_SIZE_LIMIT_BYTES + 1 },
+		{ path: "Dockerfile", size: 2 },
+	)
+	const selection = { treeEntries, modulePaths: ["app"], memberPaths: ["app", "other"] }
+	const result = toInspectableFiles({ ...selection, inspectionKind: "performance" })
+	expect(result.files.map((row) => row.path)).toEqual(paths.map((path) => `app/${path}`))
+	expect(result.inspectableBytes).toBe(paths.length * 10)
+	expect(toInspectableFiles({ ...selection, inspectionKind: "performance", modulePaths: ["."] }).files).toEqual([
+		{ path: "Dockerfile", size: 2 },
+	])
+	expect(
+		toInspectableFiles({ ...selection, inspectionKind: "security" }).files.some((row) => row.path === "app/Procfile"),
+	).toBe(false)
+
+	// A quote and checkpoint for Performance change, while all other selection hashes stay stable.
+	expect(toModulePathsHash(null, "performance")).toBe(toModulePathsHash(null, 2))
+	for (const kind of ["quality", "security", "upgrades"] as const) {
+		expect(toModulePathsHash(null, kind)).toBe(toModulePathsHash(null, 1))
+	}
+})
+
+test("Performance masks the same configuration on fresh and cached reads before any derivative sees it", async () => {
+	const options = { ...(await toSnapshotOptions(null)), inspectionKind: "performance" as const }
+	for (const files of [await readInspectionSnapshot(options), await readInspectionSnapshot(options)]) {
+		const yaml = files.get("deploy/worker.yaml")
+		expect(yaml?.split("\n")[4]).toBe("kind: Deployment")
+		expect(yaml).not.toContain("sampleContent43B")
+		expect(yaml).toContain("••••RcY4")
+		expect(yaml).not.toContain("51Hq8ZtLkPq")
+		expect(yaml?.split("\n")).toHaveLength(TREE_FILES["deploy/worker.yaml"].split("\n").length)
 	}
 })

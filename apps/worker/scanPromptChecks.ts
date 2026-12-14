@@ -1,6 +1,10 @@
 import { FULL_PODCAST_EPISODE_MINUTES } from "@carlnotes/contracts/podcastEpisodes"
 import { buildChapterPictureVideoPrompt } from "@carlnotes/models/chapterPictureVideo"
-import { loadSecurityConductBlock } from "@carlnotes/models/prompts/fragment"
+import {
+	loadPerformanceControlsBlock,
+	loadPromptFragment,
+	loadSecurityConductBlock,
+} from "@carlnotes/models/prompts/fragment"
 import { toUntrustedFences } from "@carlnotes/models/prompts/untrustedFenceTestFixtures"
 import { buildContextPrompt } from "@carlnotes/pipeline/attach"
 import { buildAgreementPrompt } from "@carlnotes/pipeline/chat/agreement"
@@ -299,7 +303,11 @@ export async function writeSamplePrompts(): Promise<[string, boolean][]> {
 
 	// a Security inspection's finding pass, recheck, field notes, and titles over a Security copy of the sample finding,
 	// each but the recheck with the Security conduct rule spliced
-	const sampleSecurityInspectionFinding = { ...sampleInspectionFinding, findingType: "queryInjection" as const }
+	const sampleSecurityInspectionFinding = {
+		...sampleInspectionFinding,
+		findingType: "queryInjection" as const,
+		subject: "injection" as const,
+	}
 	const securityInspectionFindingsResult = await buildInspectionFindingsPrompt(["apps/api"], "security")
 	const securityFindingRecheckResult = await buildFindingRecheckPrompt({
 		inspectionKind: "security",
@@ -315,7 +323,11 @@ export async function writeSamplePrompts(): Promise<[string, boolean][]> {
 		inspectionKind: "security",
 		inspectionFindings: [{ ...sampleSecurityInspectionFinding, id: "finding-1" }],
 	})
-	const securityConductBlock = await loadSecurityConductBlock("security")
+	const [securityConductBlock, performanceControlsBlock, fixGuidanceBlock] = await Promise.all([
+		loadSecurityConductBlock("security"),
+		loadPerformanceControlsBlock("performance"),
+		loadPromptFragment("inspection-fix-guidance"),
+	])
 
 	// the reminder a finding pass session gets when it ends with a sample file unread
 	const inspectionSubjectContinuationResult = await buildInspectionSubjectContinuationPrompt({
@@ -414,6 +426,17 @@ export async function writeSamplePrompts(): Promise<[string, boolean][]> {
 	const animationPrompt = await buildChapterPictureVideoPrompt("foliage", "100, 200, 350, 400")
 	return [
 		...builtPromptChecks,
+		[
+			"the Performance finder and recheck share the control checks",
+			performanceControlsBlock.length > 0 &&
+				[inspectionFindingsResult, findingRecheckResult].every(({ prompt }) =>
+					prompt.includes(performanceControlsBlock),
+				),
+		],
+		[
+			"the fix guidance fragment has no unresolved placeholders",
+			fixGuidanceBlock.length > 0 && !fixGuidanceBlock.includes("{{"),
+		],
 		[
 			"episode guide excerpts render",
 			outlineResult.prompt.includes(docsBlock) && segmentResult.prompt.includes(docsBlock),

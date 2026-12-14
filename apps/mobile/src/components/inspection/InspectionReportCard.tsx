@@ -147,9 +147,11 @@ const INSPECTION_REPORT_CARD_ELEMENTS: InspectionReportCardElements = {
 	),
 	Row: ({ score, scoreColors, name, trend, line, action, isOverall }) => (
 		<View className={cn("flex-row items-center gap-3", isOverall && "pb-2")}>
-			<InspectionScoreBadge score={score} scoreColors={scoreColors} size={isOverall ? "large" : "small"} />
+			{score && <InspectionScoreBadge score={score} scoreColors={scoreColors} size={isOverall ? "large" : "small"} />}
 			<View className="min-w-0 flex-1">
-				<Text className={cn("font-semibold", isOverall ? "text-base" : "text-sm")}>{name}</Text>
+				<Text className={cn("font-semibold", !score && "text-muted-foreground", isOverall ? "text-base" : "text-sm")}>
+					{name}
+				</Text>
 				{typeof line === "string" ? <RowLine trend={trend} line={line} /> : line}
 			</View>
 			{action}

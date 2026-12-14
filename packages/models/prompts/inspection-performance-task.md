@@ -1,9 +1,9 @@
 ---
 title: Performance inspection task
-version: 1
+version: 3
 model tier: inspect
 description: The one-sentence task that the performance finding pass restates after its prompt and after each fenced tool result.
-updated: 2026-12-03
+updated: 2026-12-14
 ---
 
-Your task is to read this repository through your tools and report each performance problem the code shows, through reportInspectionFinding.
+Read the assigned Performance subjects, including AI guardrails and Worker reliability when assigned, trace the controls beyond each hint, and use reportInspectionFinding only at the verified operation.
