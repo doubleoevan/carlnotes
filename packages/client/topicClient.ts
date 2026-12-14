@@ -121,13 +121,13 @@ export type TopicPageResult =
 	| { status: "missing" }
 
 // whether a fetch is the poll that repeats while a scan runs, whether the page comes without its related topics for a
-// signed-in reader who loads them with fetchRelatedTopics, and whether it holds the newest page of scans alone, whose
-// later pages fetchTopicScansPage reads
+// signed-in reader who loads them with fetchRelatedTopics, whether an owner's pending invites are read whole, and
+// whether the read leaves them for a read of their own. every page holds the newest page of scans, whose later pages
+// fetchTopicScansPage reads, and the first page of the Topic Posts, whose later pages fetchTopicPostsPage reads
 export type FetchTopicPageOptions = {
 	signal?: AbortSignal
 	isPoll?: boolean
 	isRelatedTopicsSeparate?: boolean
-	isNewestScans?: boolean
 	shouldLoadAllPendingInviteEmails?: boolean
 	isPaged?: boolean
 }
@@ -140,7 +140,6 @@ export async function fetchTopicPage(
 	{
 		isPoll = false,
 		isRelatedTopicsSeparate = false,
-		isNewestScans = true,
 		shouldLoadAllPendingInviteEmails = false,
 		signal,
 		isPaged = false,
@@ -152,7 +151,6 @@ export async function fetchTopicPage(
 			query: {
 				poll: isPoll ? "1" : undefined,
 				related: isRelatedTopicsSeparate ? "separate" : undefined,
-				scans: isNewestScans ? "newest" : undefined,
 				paged: isPaged ? "1" : undefined,
 			},
 		},

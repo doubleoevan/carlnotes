@@ -174,6 +174,7 @@ export type AdminInspectionRow = {
 	topicName: string | null
 	startedAt: string
 	trigger: InspectionTrigger
+	// how much of the repository it read, where it ended, and its cost in cents
 	readMode: "full" | "incremental"
 	status: InspectionStatus | "stopped"
 	costCents: number
@@ -181,6 +182,21 @@ export type AdminInspectionRow = {
 
 // the admin-console payload: the users and teams tables with the totals summary, and the Inspections section's weeks,
 // newest first
+export type AdminConsoleResponse = {
+	userTotals: AdminUserTotals
+	teamTotals: AdminTeamTotals
+	planCounts: number[]
+	blockedUserCount: number
+	users: AdminUserRow[]
+	teams: AdminTeamRow[]
+	// the cost totals, the mobile minimum versions, the daily spend cutoffs, and the Inspections section's weeks
+	totals: AdminTotals
+	mobileMinimumVersions: MobileMinimumVersionRow[]
+	dailySpendCutoffs: AdminDailySpendCutoffs
+	inspectionWeeks: AdminInspectionWeekRow[]
+}
+
+// the users table's totals summary: its counts, then this month's spend and the budgets
 export type AdminUserTotals = {
 	userCount: number
 	adminCount: number
@@ -188,6 +204,7 @@ export type AdminUserTotals = {
 	topicCount: number
 	teamCount: number
 	attributedBytes: number
+	// this month's spend and the budgets in cents, and how many users have a budget override
 	scanSpendCents: number
 	chatSpendCents: number
 	inspectionSpendCents: number
@@ -195,6 +212,8 @@ export type AdminUserTotals = {
 	budgetCents: number
 	budgetOverrideCount: number
 }
+
+// the teams table's totals summary
 export type AdminTeamTotals = {
 	teamCount: number
 	publicCount: number
@@ -203,24 +222,19 @@ export type AdminTeamTotals = {
 	scanSpendCents: number
 	chatSpendCents: number
 }
-export type AdminRolePickerUser = Pick<AdminUserRow, "id" | "username" | "email" | "avatarVersion" | "role">
-export type AdminConsoleResponse = {
-	userTotals: AdminUserTotals
-	teamTotals: AdminTeamTotals
-	planCounts: number[]
-	blockedUserCount: number
-	users: AdminUserRow[]
-	teams: AdminTeamRow[]
-	totals: AdminTotals
-	mobileMinimumVersions: MobileMinimumVersionRow[]
-	dailySpendCutoffs: AdminDailySpendCutoffs
-	inspectionWeeks: AdminInspectionWeekRow[]
-}
 
-// The footer covers every subscriber even when the table loads a single page.
+// a user as the Manage admins dialog's role picker shows them
+export type AdminRolePickerUser = Pick<AdminUserRow, "id" | "username" | "email" | "avatarVersion" | "role">
+
+// one page of the role picker's users in id order, and the cursor of the next page, null after the last
+export type AdminRolePickerPage = { users: AdminRolePickerUser[]; userPageCursor: string | null }
+
+// a topic's subscriber totals across every page: how many subscribe, how many receive its emails, and the emails sent
+export type AdminTopicSubscriberTotals = { rowCount: number; emailOnCount: number; totalEmailCount: number }
+
+// one page of a topic's subscribers in the order the table sorts by, and the totals, which the default order's first
+// page alone reads
 export type AdminTopicSubscriberPage = {
 	subscribers: AdminTopicSubscriberRow[]
-	rowCount: number
-	emailOnCount: number
-	totalEmailCount: number
+	totals: AdminTopicSubscriberTotals | null
 }

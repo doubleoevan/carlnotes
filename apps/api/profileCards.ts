@@ -1,99 +1,113 @@
-import type { CardsPagePosition } from "@carlnotes/contracts/cardPages"
-// profiles and teams share the order of their topic, Topic Video, podcast episode, and Topic Post cards
+// profiles and teams share the order of their topic cards: a profile's card sections, a page of a profile's topic table
+// and of a team's topic cards, a profile's Topic Post cards, and the topics of a person's cards and table
 
-import type { PodcastEpisodeCard, TopicCard } from "@carlnotes/contracts/home"
+import { CARDS_PAGE_SIZE, type CardsPagePosition, TOPIC_TABLE_PAGE_SIZE } from "@carlnotes/contracts/cardPages"
 import type {
 	ProfilePodcastEpisodeCard,
+	ProfileResponse,
 	ProfileTopicCard,
 	ProfileTopicPostCard,
 } from "@carlnotes/contracts/profilePage"
-import type { TopicPostCard } from "@carlnotes/contracts/topicPosts"
 import { db, isPublicAndShown } from "@carlnotes/db"
 import { toMemberTeamIdsQuery, toTeamTopicFilter } from "@carlnotes/db/memberTeamTopics"
 import { type ProfileReadAccess, toOwnTopicFilter } from "@carlnotes/db/profileReadAccess"
-import { podcastEpisodes, topicVideos } from "@carlnotes/db/schema/podcast"
 import { topicPosts } from "@carlnotes/db/schema/topicPosts"
 import { topics } from "@carlnotes/db/schema/topics"
-import { and, asc, desc, eq, inArray, isNotNull, or, type SQL, sql } from "drizzle-orm"
+import { and, asc, desc, eq, isNotNull, type SQL, sql } from "drizzle-orm"
 import type { AnyPgColumn } from "drizzle-orm/pg-core"
-import { isReadyTopicVideoOfPodcastEpisode } from "./home/homeCardIds"
 import { loadPodcastEpisodeCards, toPodcastEpisodeCardList, toTopicCards } from "./home/topicCards"
+import {
+	loadProfilePodcastEpisodeIds,
+	loadProfileTopicVideoIds,
+	toFeaturePosition,
+} from "./profilePodcastEpisodeSections"
 import { loadProfileOrderTopicPostPage, PROFILE_TOPIC_POST_ORDER, toTopicPostCards } from "./topicPost/topicPostCards"
-
-// how many published podcast episodes each section considers
-const PODCAST_EPISODE_CANDIDATE_LIMIT = 500
-
-// fill small Topic Video and podcast sections without dropping a featured pick or a topic's only card
-const PROFILE_SECTION_TARGET_CARD_COUNT = 12
+import { loadTopicRowPage, type TopicRowPage, toEitherTopicFilter } from "./topicRowPages"
 
 // whose profile it is, and who reads it
-type LoadProfileTopicRowsOptions = { profileUserId: string; profileReadAccess: ProfileReadAccess }
+type ProfileTopicFilterOptions = { profileUserId: string; profileReadAccess: ProfileReadAccess }
 
-// the topics that the profile's cards show, in the profile's order, whose profile it is, and who reads them
+// the filter of the topics that the profile's cards show, whose profile it is, the reader, and the zero-based page of
+// the topic cards
 type LoadProfileCardsOptions = {
-	topicRows: (typeof topics.$inferSelect)[]
+	topicFilter: SQL | undefined
 	profileUserId: string
 	userId: string | null
+	topicCardsPage: number
 }
 
-// the cards of a profile's topic, Topic Video, and podcast episode sections, each with how many of its first cards are featured
-type ProfileCards = {
-	profileTopics: ProfileTopicCard[]
-	pinnedTopicCount: number
-	profileTopicPodcastEpisodeVideos: ProfilePodcastEpisodeCard[]
-	pinnedTopicPodcastEpisodeVideoCount: number
-	profilePodcastEpisodes: ProfilePodcastEpisodeCard[]
-	pinnedPodcastEpisodeCount: number
-}
+// the cards of a profile's topic, Topic Video, and podcast episode sections, each with how many of the section are
+// featured, the page of topic cards, and every topic of the section for the person's featured list
+type ProfileCards = Pick<
+	ProfileResponse,
+	// the topic cards
+	| "profileTopics"
+	| "pinnedTopicCount"
+	| "profileTopicsPage"
+	| "profileTopicRankChoices"
+	// the film and podcast episode cards
+	| "profileTopicPodcastEpisodeVideos"
+	| "pinnedTopicPodcastEpisodeVideoCount"
+	| "profilePodcastEpisodes"
+	| "pinnedPodcastEpisodeCount"
+>
 
 /**
  * Loads the cards of a profile's topic, Topic Video, and podcast episode sections for the user or a visitor, from the
- * person's topics that the reader sees, in the profile's order.
+ * person's topics that the reader sees, in the profile's order: one page of topic cards, and the films and podcast
+ * episodes of every one of those topics.
  */
 export async function loadProfileCards({
-	topicRows,
+	topicFilter,
 	profileUserId,
 	userId,
+	topicCardsPage,
 }: LoadProfileCardsOptions): Promise<ProfileCards> {
-	// the ids of the topics' podcast episodes and of their Topic Videos that the sections show, read together. only the
+	// the page of topics, and the ids of the podcast episodes and Topic Videos of every topic, read together. only the
 	// person's own featured items lead
-	const topicIds = topicRows.map((topicRow) => topicRow.id)
-	const [profilePodcastEpisodeIds, profileTopicVideoIds] = await Promise.all([
-		loadProfilePodcastEpisodeIds(topicIds, profileUserId),
-		loadProfileTopicVideoIds(topicIds, profileUserId),
+	const [topicRowPage, profilePodcastEpisodeIds, profileTopicVideoIds] = await Promise.all([
+		loadProfileTopicCardRowPage({ topicFilter, profileUserId, page: topicCardsPage }),
+		loadProfilePodcastEpisodeIds(topicFilter, profileUserId),
+		loadProfileTopicVideoIds(topicFilter, profileUserId),
 	])
 
-	// the topics' cards, beside one read of the cards of both sections' podcast episodes, each podcast episode once
+	// the page's cards, one read of the cards of both sections' podcast episodes, each podcast episode once, and every
+	// topic of the section for the person's featured list on their own profile if there is more than one page
+	const isRankChoicesRead = userId === profileUserId
 	const sectionPodcastEpisodeIds = [
 		...profileTopicVideoIds.podcastEpisodeIds,
 		...profilePodcastEpisodeIds.podcastEpisodeIds,
 	]
-	const [topicCards, podcastEpisodeCards] = await Promise.all([
-		toTopicCards(topicRows, userId),
+	const { rows: topicRows, position: topicCardsPagePosition, featuredCount } = topicRowPage
+	const [profileTopicCards, podcastEpisodeCards, profileTopicRankChoices] = await Promise.all([
+		toProfileTopicCards({ topicRows, profileUserId, userId }),
 		loadPodcastEpisodeCards([...new Set(sectionPodcastEpisodeIds)]),
+		isRankChoicesRead && topicCardsPagePosition.totalCount > topicRows.length
+			? loadProfileTopicRankChoices(topicFilter, profileUserId)
+			: undefined,
 	])
 
 	// each section's cards in its ids' order, each with whether its topic is public and whether the person owns it
-	const publicTopicIds = new Set(
-		topicRows.filter((topicRow) => topicRow.visibility === "public").map((topicRow) => topicRow.id),
-	)
-	const ownedTopicIds = new Set(
-		topicRows.filter((topicRow) => topicRow.ownerId === profileUserId).map((topicRow) => topicRow.id),
-	)
+	const sectionTopicById = new Map([
+		...profileTopicVideoIds.sectionTopicById,
+		...profilePodcastEpisodeIds.sectionTopicById,
+	])
 	const toProfilePodcastEpisodeCards = (podcastEpisodeIds: string[]): ProfilePodcastEpisodeCard[] =>
-		toPodcastEpisodeCardList(podcastEpisodeCards, podcastEpisodeIds).map((podcastEpisodeCard) => ({
-			...podcastEpisodeCard,
-			isTopicPublic: publicTopicIds.has(podcastEpisodeCard.topic.id),
-			isTopicOwned: ownedTopicIds.has(podcastEpisodeCard.topic.id),
-		}))
+		toPodcastEpisodeCardList(podcastEpisodeCards, podcastEpisodeIds).map((podcastEpisodeCard) => {
+			const sectionTopic = sectionTopicById.get(podcastEpisodeCard.topic.id)
+			return {
+				...podcastEpisodeCard,
+				isTopicPublic: sectionTopic?.isTopicPublic ?? false,
+				isTopicOwned: sectionTopic?.topicOwnerId === profileUserId,
+			}
+		})
 
+	// the topic cards, then the film and podcast episode cards
 	return {
-		profileTopics: topicCards.map((topicCard) => ({
-			...topicCard,
-			isPublic: publicTopicIds.has(topicCard.id),
-			isOwned: ownedTopicIds.has(topicCard.id),
-		})),
-		pinnedTopicCount: topicRows.filter((topicRow) => toOwnFeaturePosition(topicRow, profileUserId) !== null).length,
+		profileTopics: profileTopicCards,
+		pinnedTopicCount: featuredCount,
+		profileTopicsPage: topicCardsPagePosition,
+		profileTopicRankChoices,
 		// the Topic Video cards, right before the podcast episode cards
 		profileTopicPodcastEpisodeVideos: toProfilePodcastEpisodeCards(profileTopicVideoIds.podcastEpisodeIds),
 		pinnedTopicPodcastEpisodeVideoCount: profileTopicVideoIds.pinnedTopicPodcastEpisodeVideoCount,
@@ -102,103 +116,105 @@ export async function loadProfileCards({
 	}
 }
 
-// the cards of a team's topic, podcast episode, Topic Video, and Topic Post sections
-type TeamCards = {
-	topicCards: TopicCard[]
-	podcastEpisodeCards: PodcastEpisodeCard[]
-	topicVideoCards: PodcastEpisodeCard[]
-	topicPostCards: TopicPostCard[]
-	topicPostCardsPage?: CardsPagePosition
+// the topic rows of a profile's cards, whose profile it is, and the reader, null for a visitor
+type ToProfileTopicCardsOptions = { topicRows: TopicRowPage["rows"]; profileUserId: string; userId: string | null }
+
+/**
+ * Returns the topic rows as a profile's topic cards for the reader, each with whether its topic is public and whether
+ * the person owns it.
+ */
+export async function toProfileTopicCards({
+	topicRows,
+	profileUserId,
+	userId,
+}: ToProfileTopicCardsOptions): Promise<ProfileTopicCard[]> {
+	// each card with its own row's visibility and owner
+	const topicCards = await toTopicCards(topicRows, userId)
+	const topicRowById = new Map(topicRows.map((topicRow) => [topicRow.id, topicRow]))
+	return topicCards.map((topicCard) => ({
+		...topicCard,
+		isPublic: topicRowById.get(topicCard.id)?.visibility === "public",
+		isOwned: topicRowById.get(topicCard.id)?.ownerId === profileUserId,
+	}))
+}
+
+// the filter of the profile's card topics, whose profile it is, and the zero-based page of topic cards
+type LoadProfileTopicCardRowPageOptions = { topicFilter: SQL | undefined; profileUserId: string; page: number }
+
+/**
+ * Loads one zero-based page of the topics of a profile's cards in the profile's order, with where the page sits and how
+ * many of every one of those topics the person featured. Only the person's own topics keep their featured position.
+ */
+export function loadProfileTopicCardRowPage({
+	topicFilter,
+	profileUserId,
+	page,
+}: LoadProfileTopicCardRowPageOptions): Promise<TopicRowPage> {
+	const ownFeaturePosition = toFeaturePosition(topics.profileOrder, profileUserId)
+	return loadTopicRowPage({
+		topicFilter,
+		order: toProfileTopicOrder(ownFeaturePosition),
+		page,
+		pageSize: CARDS_PAGE_SIZE,
+		featurePosition: ownFeaturePosition,
+	})
+}
+
+// every topic of a profile's cards in the profile's order, with whether it is public and whether the person owns it,
+// which the person's featured list chooses from
+function loadProfileTopicRankChoices(
+	topicFilter: SQL | undefined,
+	profileUserId: string,
+): Promise<NonNullable<ProfileResponse["profileTopicRankChoices"]>> {
+	return db
+		.select({
+			id: topics.id,
+			name: topics.name,
+			isPublic: eq(topics.visibility, "public").mapWith(Boolean),
+			isOwned: eq(topics.ownerId, profileUserId).mapWith(Boolean),
+		})
+		.from(topics)
+		.where(topicFilter)
+		.orderBy(...toOwnProfileTopicOrder(profileUserId))
 }
 
 /**
- * Loads the cards of a team's topic, podcast episode, Topic Video, and Topic Post sections from its topic rows that the reader
- * may open. The topics that their owners featured lead in their profile order, the newer first where two owners
- * featured at one position, and the rest follow in the home's trending order. The podcast episodes and the Topic Videos of
- * those topics follow the same rule, both read as cards at once. Every published Topic Post of those topics is listed,
- * the ones that their authors featured first in their profile order, then the rest newest first.
+ * Loads one zero-based page of a profile's topic table, oldest first, with where the page sits.
  */
-export async function loadTeamCards(
-	topicRows: (typeof topics.$inferSelect)[],
-	userId: string | null,
-	topicPostsPage?: number,
-): Promise<TeamCards> {
-	if (topicRows.length === 0) {
-		return { topicCards: [], podcastEpisodeCards: [], topicVideoCards: [], topicPostCards: [] }
-	}
-
-	// the topics' cards in their profile order, the ids of their podcast episodes and Topic Videos, and their Topic Posts' cards
-	const profileOrderTopicRows = topicRows.toSorted(compareTeamTopicProfileOrder)
-	const topicIds = profileOrderTopicRows.map((topicRow) => topicRow.id)
-	const [topicCards, profilePodcastEpisodeIds, profileTopicVideoIds, topicPostPage] = await Promise.all([
-		toTopicCards(profileOrderTopicRows, userId),
-		loadProfilePodcastEpisodeIds(topicIds),
-		loadProfileTopicVideoIds(topicIds),
-		loadProfileOrderTopicPostPage(inArray(topicPosts.topicId, topicIds), topicPostsPage),
-	])
-
-	// one read of both sections' podcast episodes as cards, each podcast episode once
-	const { podcastEpisodeIds } = profilePodcastEpisodeIds
-	const topicVideoPodcastEpisodeIds = profileTopicVideoIds.podcastEpisodeIds
-	const podcastEpisodeCards = await loadPodcastEpisodeCards([
-		...new Set([...podcastEpisodeIds, ...topicVideoPodcastEpisodeIds]),
-	])
-	return {
-		topicCards,
-		podcastEpisodeCards: toPodcastEpisodeCardList(podcastEpisodeCards, podcastEpisodeIds),
-		topicVideoCards: toPodcastEpisodeCardList(podcastEpisodeCards, topicVideoPodcastEpisodeIds),
-		topicPostCards: await toTopicPostCards(topicPostPage.rows),
-		topicPostCardsPage: topicPostPage.position,
-	}
+export function loadProfileTopicTableRowPage(topicFilter: SQL | undefined, page: number): Promise<TopicRowPage> {
+	return loadTopicRowPage({ topicFilter, order: [asc(topics.createdAt)], page, pageSize: TOPIC_TABLE_PAGE_SIZE })
 }
 
 /**
- * Compares two of a team's topics in their profile order, as the profile order's sql sorts them: each owner's
- * featured topics first by position, then the rest most viewed, then most followed, and the newest first last.
+ * Loads one zero-based page of the topics of a team's cards in their profile order: each owner's featured topics first
+ * by position, the newer first at one position, then the rest most viewed, then most followed, then newest.
  */
-export function compareTeamTopicProfileOrder(
-	topicRowA: Pick<typeof topics.$inferSelect, "profileOrder" | "viewerCount" | "subscriberCount" | "createdAt">,
-	topicRowB: Pick<typeof topics.$inferSelect, "profileOrder" | "viewerCount" | "subscriberCount" | "createdAt">,
-): number {
-	// a featured topic leads, by its position
-	const [positionA, positionB] = [topicRowA.profileOrder, topicRowB.profileOrder]
-	if ((positionA === null) !== (positionB === null)) {
-		return positionA === null ? 1 : -1
-	}
-	if (positionA !== null && positionB !== null && positionA !== positionB) {
-		return positionA - positionB
-	}
-
-	// an unfeatured topic by its views, then its followers
-	if (positionA === null) {
-		const trendingDifference =
-			Number(topicRowB.viewerCount) - Number(topicRowA.viewerCount) ||
-			topicRowB.subscriberCount - topicRowA.subscriberCount
-		if (trendingDifference !== 0) {
-			return trendingDifference
-		}
-	}
-
-	// the newer first among the rest
-	return topicRowB.createdAt.getTime() - topicRowA.createdAt.getTime()
+export function loadTeamTopicCardRowPage(topicFilter: SQL | undefined, page: number): Promise<TopicRowPage> {
+	return loadTopicRowPage({
+		topicFilter,
+		order: toProfileTopicOrder(sql`${topics.profileOrder}`),
+		page,
+		pageSize: CARDS_PAGE_SIZE,
+	})
 }
 
-// the Topic Post cards of a profile, with how many of the first are featured
+// one page of the Topic Post cards of a profile, with how many of every one are featured
 type ProfileTopicPostCards = {
 	profileTopicPosts: ProfileTopicPostCard[]
 	pinnedTopicPostCount: number
 	profileTopicPostRankChoices?: Pick<ProfileTopicPostCard, "id" | "title" | "topicName" | "isTopicPublic">[]
-	profileTopicPostsPage?: CardsPagePosition
+	profileTopicPostsPage: CardsPagePosition
 }
 
 /**
- * Loads the cards of every published Topic Post of a person: the featured ones in their order, then the rest newest
- * first. The author reads every Topic Post. Other readers see Topic Posts from public topics.
+ * Loads one zero-based page of the cards of a person's published Topic Posts: the featured ones in their order, then
+ * the rest newest first, with how many of every one are featured. The author reads every Topic Post, with every one of
+ * them for the featured list if there is more than one page. Other readers see Topic Posts from public topics.
  */
 export async function loadProfileTopicPostCards(
 	authorUserId: string,
 	isAuthor: boolean,
-	topicPostsPage?: number,
+	topicPostsPage = 0,
 	shouldIncludeTopicPostRankChoices = true,
 ): Promise<ProfileTopicPostCards> {
 	const {
@@ -214,7 +230,7 @@ export async function loadProfileTopicPostCards(
 	// each card with whether its topic is public, and how many of the rows are featured
 	return {
 		profileTopicPostRankChoices:
-			isAuthor && shouldIncludeTopicPostRankChoices && position && position.totalCount > topicPostCards.length
+			isAuthor && shouldIncludeTopicPostRankChoices && position.totalCount > topicPostCards.length
 				? await db
 						.select({
 							id: topicPosts.id,
@@ -248,211 +264,55 @@ function toProfileTopicOrder(featurePosition: SQL | AnyPgColumn): SQL[] {
 	]
 }
 
-// a topic's featured position on a profile, which counts only on a topic that the person owns
-function toOwnFeaturePosition(topicRow: typeof topics.$inferSelect, profileUserId: string): number | null {
-	return topicRow.ownerId === profileUserId ? topicRow.profileOrder : null
+// the profile order of every topic of a person's cards, where only the person's own featured positions count, with the
+// topic id breaking ties
+function toOwnProfileTopicOrder(profileUserId: string): SQL[] {
+	return [...toProfileTopicOrder(toFeaturePosition(topics.profileOrder, profileUserId)), asc(topics.id)]
 }
 
 /**
- * Loads the topics of a person's card sections in their profile's order: the topics they own, and the topics held by
- * the teams they lead. A reader who sees only public topics gets the shown public ones alone, as every public list
- * does, and a team's only if the team is public and shows the person's membership. A private topic another member owns stays out until its Personal
- * sources text is converted. The person's own featured items lead in their order, then the home's trending order, most viewed,
- * then most followed, then newest.
+ * Returns the filter of the topics of a person's card sections: the topics they own, and the topics held by the teams
+ * they lead. A reader who sees only public topics gets the shown public ones alone, as every public list does, and a
+ * team's only if the team is public and shows the person's membership. A private topic another member owns stays out
+ * until its Personal sources text is converted.
  */
-export function loadProfileTopicRows({
+export function toProfileCardTopicFilter({
 	profileUserId,
 	profileReadAccess,
-}: LoadProfileTopicRowsOptions): Promise<(typeof topics.$inferSelect)[]> {
+}: ProfileTopicFilterOptions): SQL | undefined {
+	// the person's own topics and their led teams' topics as one list of ids
 	const isPublicOnly = profileReadAccess === "public"
 	const ledTeamIds = toMemberTeamIdsQuery({ profileUserId, isLeaderOnly: true, isPublicOnly })
-	return loadTopicRowsInProfileOrder({
-		profileUserId,
-		topicFilter: and(
-			or(toOwnTopicFilter(profileUserId, profileReadAccess), toTeamTopicFilter({ teamIds: ledTeamIds, isPublicOnly })),
-			isPublicOnly ? isPublicAndShown : undefined,
-		),
+	const ownOrTeamTopicFilter = toEitherTopicFilter({
+		topicFilter: toOwnTopicFilter(profileUserId, profileReadAccess),
+		otherTopicFilter: toTeamTopicFilter({ teamIds: ledTeamIds, isPublicOnly }),
+	})
+	return and(ownOrTeamTopicFilter, isPublicOnly ? isPublicAndShown : undefined)
+}
+
+/**
+ * Returns the filter of the topics of the All Topics table on the person's own profile: every topic they own, and
+ * every topic held by a team they are an active member of, at every visibility, each once. A private topic another
+ * member owns stays out until its Personal sources text is converted.
+ */
+export function toProfileTableTopicFilter(profileUserId: string): SQL | undefined {
+	// the person's own topics and their teams' topics as one list of ids
+	const memberTeamIds = toMemberTeamIdsQuery({ profileUserId, isLeaderOnly: false, isPublicOnly: false })
+	return toEitherTopicFilter({
+		topicFilter: eq(topics.ownerId, profileUserId),
+		otherTopicFilter: toTeamTopicFilter({ teamIds: memberTeamIds, isPublicOnly: false }),
 	})
 }
 
 /**
- * Loads the topics of the All Topics table on the person's own profile: every topic they own, and every topic held
- * by a team they are an active member of, at every visibility, each once. A private topic another member owns stays
- * out until its Personal sources text is converted.
+ * Loads every topic of a person's card sections in their profile's order, for a check that reads the whole list. The
+ * person's own featured items lead in their order, then the home's trending order, most viewed, then most followed,
+ * then newest.
  */
-export function loadProfileTableTopicRows(profileUserId: string): Promise<(typeof topics.$inferSelect)[]> {
-	const memberTeamIds = toMemberTeamIdsQuery({ profileUserId, isLeaderOnly: false, isPublicOnly: false })
-	return loadTopicRowsInProfileOrder({
-		profileUserId,
-		topicFilter: or(
-			eq(topics.ownerId, profileUserId),
-			toTeamTopicFilter({ teamIds: memberTeamIds, isPublicOnly: false }),
-		),
-	})
-}
-
-// the topics that match a filter, each once, with the person's own featured items leading and the rest in the trending order
-function loadTopicRowsInProfileOrder({
-	profileUserId,
-	topicFilter,
-}: {
-	profileUserId: string
-	topicFilter: SQL | undefined
-}): Promise<(typeof topics.$inferSelect)[]> {
-	// only the person's own topics keep their featured position
-	const ownFeaturePosition = sql`case when ${topics.ownerId} = ${profileUserId} then ${topics.profileOrder} end`
+export function loadProfileTopicRows(options: ProfileTopicFilterOptions): Promise<(typeof topics.$inferSelect)[]> {
 	return db
 		.select()
 		.from(topics)
-		.where(topicFilter)
-		.orderBy(...toProfileTopicOrder(ownFeaturePosition))
-}
-
-/**
- * Loads published podcast episodes for a profile or team. Only the profile owner's own picks count on a profile.
- */
-export async function loadProfilePodcastEpisodeIds(
-	topicIds: string[],
-	featureOwnerUserId?: string,
-): Promise<{ podcastEpisodeIds: string[]; pinnedPodcastEpisodeCount: number }> {
-	if (topicIds.length === 0) {
-		return { podcastEpisodeIds: [], pinnedPodcastEpisodeCount: 0 }
-	}
-
-	// the podcast section includes episodes without a Topic Video
-	const { rowIds, featuredCount } = await loadProfileSectionRowIds({
-		topicIds,
-		featureOwnerUserId,
-		isTopicVideoSection: false,
-	})
-	return { podcastEpisodeIds: rowIds, pinnedPodcastEpisodeCount: featuredCount }
-}
-
-/**
- * Loads the published podcast episodes with ready Topic Videos for a profile or team, using the Topic Videos' own featured order.
- */
-export async function loadProfileTopicVideoIds(
-	topicIds: string[],
-	featureOwnerUserId?: string,
-): Promise<{ podcastEpisodeIds: string[]; pinnedTopicPodcastEpisodeVideoCount: number }> {
-	if (topicIds.length === 0) {
-		return { podcastEpisodeIds: [], pinnedTopicPodcastEpisodeVideoCount: 0 }
-	}
-
-	// the Topic Video section follows its own featured order
-	const { rowIds, featuredCount } = await loadProfileSectionRowIds({
-		topicIds,
-		featureOwnerUserId,
-		isTopicVideoSection: true,
-	})
-	return { podcastEpisodeIds: rowIds, pinnedTopicPodcastEpisodeVideoCount: featuredCount }
-}
-
-type LoadProfileSectionRowIdsOptions = {
-	topicIds: string[]
-	isTopicVideoSection: boolean
-	featureOwnerUserId?: string
-}
-
-type ProfileSectionRowIds = { rowIds: string[]; featuredCount: number }
-
-// both sections rank published episodes, with the ready Topic Video join only for Topic Videos
-async function loadProfileSectionRowIds({
-	topicIds,
-	isTopicVideoSection,
-	featureOwnerUserId,
-}: LoadProfileSectionRowIdsOptions): Promise<ProfileSectionRowIds> {
-	// on a profile only the person's own featured positions count
-	const featurePosition = toFeaturePosition(
-		isTopicVideoSection ? topicVideos.profileOrder : podcastEpisodes.profileOrder,
-		featureOwnerUserId,
-	)
-	const podcastEpisodeQuery = db
-		.select({ id: podcastEpisodes.id, topicId: podcastEpisodes.topicId, profileOrder: featurePosition })
-		.from(podcastEpisodes)
-		.innerJoin(topics, eq(topics.id, podcastEpisodes.topicId))
-	const sectionQuery = isTopicVideoSection
-		? podcastEpisodeQuery.innerJoin(topicVideos, isReadyTopicVideoOfPodcastEpisode)
-		: podcastEpisodeQuery
-
-	// rank each topic's leading card before applying the candidate limit
-	const profileSectionRows = await sectionQuery
-		.where(toPublishedPodcastEpisodeFilter(topicIds))
-		.orderBy(...toProfilePodcastEpisodeOrder(featurePosition))
-		.limit(PODCAST_EPISODE_CANDIDATE_LIMIT)
-	return toProfileSectionRowIds(profileSectionRows)
-}
-
-// the filter for the published podcast episodes of some topics
-function toPublishedPodcastEpisodeFilter(topicIds: string[]): SQL | undefined {
-	return and(
-		inArray(podcastEpisodes.topicId, topicIds),
-		eq(podcastEpisodes.status, "published"),
-		isNotNull(podcastEpisodes.publishedAt),
-	)
-}
-
-// a podcast episode's or a Topic Video's featured position, which on a profile counts only on a topic that the person owns
-function toFeaturePosition(
-	profileOrderColumn: AnyPgColumn,
-	featureOwnerUserId: string | undefined,
-): SQL<number | null> {
-	return featureOwnerUserId
-		? sql<number | null>`case when ${topics.ownerId} = ${featureOwnerUserId} then ${profileOrderColumn} end`
-		: sql<number | null>`${profileOrderColumn}`
-}
-
-// the profile order of podcast episodes by their own featured positions or by their Topic Videos' featured positions: the
-// featured ones by their position, then the most listened, newest first among ties
-function toProfilePodcastEpisodeOrder(profileOrderColumn: SQL): SQL[] {
-	// a long-running podcast must leave room for another topic's first episode
-	const episodeRankWithinTopic = sql`row_number() over (partition by ${podcastEpisodes.topicId}
-		order by ${profileOrderColumn} asc nulls last, ${podcastEpisodes.listenerCount} desc,
-		${podcastEpisodes.publishedAt} desc, ${podcastEpisodes.id})`
-	return [
-		sql`${profileOrderColumn} is null`,
-		asc(profileOrderColumn),
-		sql`case when ${profileOrderColumn} is null then ${episodeRankWithinTopic} > 1 end`,
-		sql`case when ${profileOrderColumn} is null then ${podcastEpisodes.listenerCount} end desc`,
-		desc(podcastEpisodes.publishedAt),
-		asc(podcastEpisodes.id),
-	]
-}
-
-// a published podcast episode or Topic Video of a topic, with its profile order if it is featured
-type ProfileSectionRow = { id: string; topicId: string | null; profileOrder: number | null }
-
-/**
- * Keeps every featured pick and the highest-ranked card from each remaining topic. More cards from those topics
- * fill a short section in the original ranking order.
- */
-export function toProfileSectionRowIds(profileSectionRows: ProfileSectionRow[]): ProfileSectionRowIds {
-	// keep the ranked alternatives separate until every topic has had a turn
-	const shownTopicIds = new Set<string>()
-	const rowIds: string[] = []
-	const additionalPodcastEpisodeIds: string[] = []
-	let featuredCount = 0
-	for (const { id, topicId, profileOrder } of profileSectionRows) {
-		if (!topicId) {
-			continue
-		}
-
-		// a topic with a featured card already has a place in the section
-		const isFeatured = profileOrder !== null
-		if (!isFeatured && shownTopicIds.has(topicId)) {
-			additionalPodcastEpisodeIds.push(id)
-			continue
-		}
-
-		// keep the row and mark its topic as shown
-		shownTopicIds.add(topicId)
-		rowIds.push(id)
-		featuredCount += isFeatured ? 1 : 0
-	}
-
-	// a section with enough picks keeps its full list
-	if (rowIds.length < PROFILE_SECTION_TARGET_CARD_COUNT) {
-		rowIds.push(...additionalPodcastEpisodeIds.slice(0, PROFILE_SECTION_TARGET_CARD_COUNT - rowIds.length))
-	}
-	return { rowIds, featuredCount }
+		.where(toProfileCardTopicFilter(options))
+		.orderBy(...toOwnProfileTopicOrder(options.profileUserId))
 }

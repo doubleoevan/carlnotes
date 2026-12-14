@@ -1,10 +1,12 @@
+import { fetchTeamTopicCardsPage } from "@carlnotes/client/teamClient"
 import { SEARCH_RESULT_KINDS, type SearchResultKind } from "@carlnotes/contracts/search"
 import type { TeamPageResponse } from "@carlnotes/contracts/teams"
 import { toCountLabel } from "@carlnotes/contracts/text"
 import type { ComponentType, ReactNode } from "react"
-import { TEAM_SECTIONS, toTeamTopicPostCardPages } from "../lib/cardSections"
+import { useTopicCardPages } from "../hooks/useTopicCardPages"
+import { TEAM_SECTIONS, toCardsPageRows, toTeamTopicPostCardPages, toTopicTableCount } from "../lib/cardSections"
 import { toSectionCountLabel } from "../lib/labels"
-import { toShownCardSections, toShownTopicCards } from "../lib/searchResultKindCards"
+import { toShownCardSections } from "../lib/searchResultKindCards"
 import type { PageSectionsElements } from "./pageSectionsElements"
 
 export type TeamSectionsElements = PageSectionsElements & {
@@ -47,8 +49,16 @@ export function TeamSections({
 	// the active members, shown or not, as the header counts them
 	const { hiddenMemberCount } = teamPage
 	const memberCount = teamPage.members.filter((member) => member.isActive).length + hiddenMemberCount
-	// which card sections the kept kinds show
+	// which card sections the kept kinds show, and the topic cards of the kept kinds, which the server pages
 	const { isPodcastEpisodeCardsShown, isTopicPostCardsShown } = toShownCardSections(searchResultKinds)
+	const topicCards = useTopicCardPages({
+		queryKey: ["team-topic-cards", teamPage.teamId],
+		rows: teamPage.topicCards,
+		position: teamPage.topicCardsPage,
+		searchResultKinds,
+		fetchPage: (page, topicKind) =>
+			fetchTeamTopicCardsPage(teamPage.teamId, page, topicKind).then(toCardsPageRows("topicCards")),
+	})
 	return (
 		<>
 			{topicUpdatesList}
@@ -56,7 +66,8 @@ export function TeamSections({
 				{/* the films sit right before the podcast episodes */}
 				<PagedCardsSection
 					section={TEAM_SECTIONS.topicCards}
-					rows={toShownTopicCards(teamPage.topicCards, searchResultKinds)}
+					rows={topicCards.rows}
+					serverPages={topicCards.serverPages}
 					renderCard={(topic) => <TopicCard topic={topic} />}
 				/>
 				<PagedCardsSection
@@ -90,7 +101,11 @@ export function TeamSections({
 				</Section>
 
 				{/* the team's topics */}
-				<Section value="topics" title="All Topics" countLabel={toSectionCountLabel(teamPage.topics.length, "topic")}>
+				<Section
+					value="topics"
+					title="All Topics"
+					countLabel={toSectionCountLabel(toTopicTableCount(teamPage), "topic")}
+				>
 					{teamPage.topics.length === 0 ? <EmptyCard text="No topics on this team yet." /> : topicsTable}
 				</Section>
 			</SectionsGroup>

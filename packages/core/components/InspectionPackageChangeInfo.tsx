@@ -1,5 +1,5 @@
+import { type InspectionPackageChangePage, toGitHubPermalink } from "@carlnotes/contracts/inspectionFindings"
 import type { InspectionPackageChange } from "@carlnotes/contracts/inspectionPackageChanges"
-import { type InspectionPackageChangePage, toGitHubPermalink } from "@carlnotes/contracts/inspections"
 import type { InspectionFindingInfoElements } from "./InspectionFindingInfo"
 
 /** The versions and source evidence for one Tech Stack issue, inside its normal issue popup. */

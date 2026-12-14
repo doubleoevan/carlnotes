@@ -1,13 +1,18 @@
-// a profile page's card sections, as both apps head them, under the profile payload's field names, and the rows of
-// the rank dialogs that feature items on them
+// a profile page's card sections, as both apps head them, under the profile payload's field names, the rows of the
+// rank dialogs that feature items on them, and the server's pages of its Topic Post cards and topic tables
 
 import {
 	sendPodcastEpisodeProfileOrder,
 	sendTopicPodcastEpisodeVideoProfileOrder,
 } from "@carlnotes/client/podcastEpisodeClient"
-import { fetchProfileTopicPostsPage, sendProfileOrderBatch } from "@carlnotes/client/profileClient"
+import {
+	fetchProfileTopicPostsPage,
+	fetchProfileTopicsPage,
+	sendProfileOrderBatch,
+} from "@carlnotes/client/profileClient"
 import { sendTopicProfileOrder } from "@carlnotes/client/topicClient"
 import { sendTopicPostProfileOrder } from "@carlnotes/client/topicPostClient"
+import type { OwnerTopic } from "@carlnotes/contracts/activity"
 import { toHomePodcastEpisodeLabel } from "@carlnotes/contracts/podcast"
 import {
 	PROFILE_PODCAST_EPISODE_LIMIT,
@@ -17,10 +22,11 @@ import {
 	type ProfileResponse,
 	type ProfileTopicCard,
 	type ProfileTopicPostCard,
+	type ProfileTopicsPage,
 } from "@carlnotes/contracts/profilePage"
-import type { ProfileAudience } from "@carlnotes/contracts/profiles"
+import type { ProfileAudience, Topic } from "@carlnotes/contracts/profiles"
 import type { TopicPostCard } from "@carlnotes/contracts/topicPosts"
-import type { ServerCardPages } from "../hooks/useServerPagedCards"
+import { type ServerCardPages, toServerCardPages } from "../hooks/useServerPagedCards"
 import {
 	type CardSection,
 	PODCAST_EPISODE_CARD_SECTION,
@@ -72,8 +78,9 @@ export const PROFILE_SECTION_VALUES = Object.values(PROFILE_SECTIONS).map((profi
 // the rows of a profile's rank dialog: the featured ones in their order, and every one its person may feature
 type ProfileRankItems = { featuredItems: RankedItem[]; candidateItems: RankedItem[] }
 
-// the profile fields that hold the topic cards and how many of the first are featured
-type ProfileTopicCards = Pick<ProfileResponse, "profileTopics" | "pinnedTopicCount">
+// the profile fields that hold the topic cards, how many of the first are featured, and every topic the rank dialog
+// lists if the cards hold one page of them
+type ProfileTopicCards = Pick<ProfileResponse, "profileTopics" | "pinnedTopicCount" | "profileTopicRankChoices">
 
 // the profile fields that hold the film cards and how many of the first are featured
 type ProfileTopicVideoCards = Pick<
@@ -86,14 +93,19 @@ type ProfilePodcastEpisodeCards = Pick<ProfileResponse, "profilePodcastEpisodes"
 
 /**
  * Returns the rows of the rank dialog for a profile's topics: the featured topics, which lead the cards, and every
- * public topic the person owns, which is what they may feature.
+ * public topic the person owns, which is what they may feature. A profile whose cards hold one page of its topics
+ * lists every topic from its rank choices.
  */
-export function toProfileTopicRankItems({ profileTopics, pinnedTopicCount }: ProfileTopicCards): ProfileRankItems {
-	const rankedItems = profileTopics.map((profileTopic) => ({ id: profileTopic.id, label: profileTopic.name }))
+export function toProfileTopicRankItems({
+	profileTopics,
+	profileTopicRankChoices = profileTopics,
+	pinnedTopicCount,
+}: ProfileTopicCards): ProfileRankItems {
+	const rankedItems = profileTopicRankChoices.map((profileTopic) => ({ id: profileTopic.id, label: profileTopic.name }))
 	return {
 		featuredItems: rankedItems.slice(0, pinnedTopicCount),
 		candidateItems: rankedItems.filter((_rankedItem, index) => {
-			const profileTopic = profileTopics[index]
+			const profileTopic = profileTopicRankChoices[index]
 			return profileTopic?.isPublic && profileTopic.isOwned
 		}),
 	}
@@ -152,22 +164,72 @@ export function toProfileTopicPostRankItems({
 }
 
 /**
- * Returns the pages of a profile's Topic Post cards if its read asked for pages, or undefined for a read that holds
- * them whole. A later page is read for the audience the page shows to.
+ * Returns the server's pages of a profile's Topic Post cards, or undefined if the profile holds them whole. A later page
+ * is read for the audience the page shows to.
  */
 export function toProfileTopicPostCardPages(
 	profile: Pick<ProfileResponse, "userId" | "profileTopicPosts" | "profileTopicPostsPage">,
 	audience: ProfileAudience | undefined,
 ): ServerCardPages<TopicPostCard> | undefined {
-	const { userId, profileTopicPosts, profileTopicPostsPage } = profile
-	if (!profileTopicPostsPage || profileTopicPostsPage.totalCount === profileTopicPosts.length) {
-		return undefined
-	}
-	return {
+	const { userId } = profile
+	return toServerCardPages({
 		queryKey: ["profile-topic-posts", userId, audience ?? null],
-		loadedPage: { rows: profileTopicPosts, ...profileTopicPostsPage },
+		rows: profile.profileTopicPosts,
+		position: profile.profileTopicPostsPage,
 		fetchPage: (page) => fetchProfileTopicPostsPage(userId, page, audience).then(toCardsPageRows("topicPosts")),
-	}
+	})
+}
+
+/**
+ * Returns the server's pages of a profile's topics table, or undefined if the profile holds every topic.
+ */
+export function toProfileTopicTablePages(
+	profile: Pick<ProfileResponse, "userId" | "topics" | "topicsPage">,
+): ServerCardPages<Topic> | undefined {
+	return toProfileTablePages({
+		profile,
+		rows: profile.topics,
+		toPageRows: (profileTopicsPage) => profileTopicsPage.topics,
+	})
+}
+
+/**
+ * Returns the server's pages of the owner's topics table on the person's own profile, or undefined if the profile holds
+ * every topic.
+ */
+export function toProfileOwnTopicTablePages(
+	profile: Pick<ProfileResponse, "userId" | "topicsPage">,
+	ownTopics: OwnerTopic[],
+): ServerCardPages<OwnerTopic> | undefined {
+	return toProfileTablePages({
+		profile,
+		rows: ownTopics,
+		toPageRows: (profileTopicsPage) => profileTopicsPage.ownTopics ?? [],
+	})
+}
+
+// the server's pages of one of a profile's topic tables, whose page read rows are the rows given, or undefined if the
+// profile holds every topic
+function toProfileTablePages<Row>({
+	profile: { userId, topicsPage },
+	rows,
+	toPageRows,
+}: {
+	profile: Pick<ProfileResponse, "userId" | "topicsPage">
+	rows: Row[]
+	toPageRows: (profileTopicsPage: ProfileTopicsPage) => Row[]
+}): ServerCardPages<Row> | undefined {
+	// the table's pages, each later page read from the server
+	return toServerCardPages({
+		queryKey: ["profile-topics", userId],
+		rows,
+		position: topicsPage,
+		fetchPage: (page) =>
+			fetchProfileTopicsPage(userId, page).then((profileTopicsPage) => ({
+				rows: toPageRows(profileTopicsPage),
+				totalCount: profileTopicsPage.totalCount,
+			})),
+	})
 }
 
 // the client write that sets a profile order, for what each rank dialog ranks

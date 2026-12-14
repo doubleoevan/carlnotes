@@ -2,7 +2,7 @@
 // finding left unchecked, a cut read, a mark fixed after the start, a file outside the snapshot, a report under a
 // shorter name, a moved file, a top-level finding, and a dismissed finding's mentions
 import { describe, expect, test } from "bun:test"
-import type { InspectionFindingStatus } from "@carlnotes/contracts/inspections"
+import type { InspectionFindingStatus } from "@carlnotes/contracts/inspectionFindings"
 import type { InspectionRecheckResult } from "./inspectionCheckpoint"
 import {
 	type InspectionFindingChanges,

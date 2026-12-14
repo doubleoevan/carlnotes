@@ -1,25 +1,32 @@
-import { inspectionReadPreview, repositoryPicker } from "./inspections"
+import { repositoryPicker } from "./inspectionRepositories"
+import { inspectionReadPreview } from "./inspections"
 // the inspection routes the app reaches: the preview and the create of an inspection Topic, the start and the stop of
-// an Inspection of an inspection Topic, the read of its Inspection Findings and of one finding, a reader's thumbs, mark
-// fixed, dismiss, and restore, an editor's module picker and Check again of its Inspection Repository, and an Inspection
-// Finding's Fix Prompt, and an inspection Topic's report card
+// an Inspection of an inspection Topic, the read of its Inspection Findings, of one finding, and of the findings of a
+// list of ids, a reader's thumbs, mark fixed, dismiss, and restore, an editor's module picker and Check again of its
+// Inspection Repository, and an Inspection Finding's Fix Prompt, and an inspection Topic's report card
 
 import type { ApiRouteContract } from "./apiRouteContracts"
 import { fixPromptExportQuery, fixPromptExportResponse, fixPromptResponse } from "./fixPrompts"
-import { inspectionReportCardResponse } from "./inspectionReportCards"
 import {
-	inspectionCreatePayload,
-	inspectionCreateResponse,
 	inspectionFindingDismissPayload,
 	inspectionFindingResponse,
+	inspectionFindingsByIdQuery,
+	inspectionFindingsByIdResponse,
 	inspectionFindingsQuery,
 	inspectionFindingsResponse,
-	inspectionPreviewPayload,
-	inspectionPreviewResponse,
+} from "./inspectionFindings"
+import { inspectionReportCardResponse } from "./inspectionReportCards"
+import {
 	inspectionRepositoryCheckResponse,
 	inspectionRepositoryModulePathsPayload,
 	inspectionRepositoryModulePathsResponse,
 	inspectionRepositoryModulesResponse,
+} from "./inspectionRepositories"
+import {
+	inspectionCreatePayload,
+	inspectionCreateResponse,
+	inspectionPreviewPayload,
+	inspectionPreviewResponse,
 	inspectionStartResponse,
 	inspectionStopResponse,
 } from "./inspections"
@@ -75,6 +82,13 @@ export const inspectionRouteContracts: Record<string, ApiRouteContract> = {
 		path: "/api/topics/:id/inspection-findings/:findingId",
 		params: idAndFindingParam,
 		response: inspectionFindingResponse,
+	},
+	"inspectionClient.readInspectionFindingsById": {
+		method: "GET",
+		path: "/api/topics/:id/inspection-findings/by-id",
+		params: idParam,
+		query: inspectionFindingsByIdQuery,
+		response: inspectionFindingsByIdResponse,
 	},
 	"inspectionClient.sendInspectionFindingRating": {
 		method: "POST",

@@ -1,7 +1,7 @@
 // the home page's payload: the home topics, films, podcast episodes, and Topic Posts and a user's own topics as
 // cards, and the card shapes both apps draw
 import { z } from "zod"
-import { cardsPagePosition, optionalCardsPageNumber, pagedQuery } from "./cardPages"
+import { cardsPagePosition, optionalCardsPageNumber, pagedQuery, toCardsListPage } from "./cardPages"
 import { inspectionKindDisplay } from "./inspections"
 import { podcastEpisodeSummary } from "./podcast"
 import { profileIdentity } from "./profiles"
@@ -48,15 +48,12 @@ export const podcastEpisodeCard = z.object({
 export type PodcastEpisodeCard = z.infer<typeof podcastEpisodeCard>
 
 // one page of a user's own and followed topics as cards, and how many topics all the pages hold
-export const yourTopicsPage = z.object({ topics: z.array(topicCard), totalCount: z.number().int().nonnegative() })
+export const yourTopicsPage = toCardsListPage("topics", topicCard)
 
 export type YourTopicsPage = z.infer<typeof yourTopicsPage>
 
 // one page of the week's new films or new podcast episodes as cards, and how many the whole week holds
-export const podcastEpisodeCardsPage = z.object({
-	podcastEpisodes: z.array(podcastEpisodeCard),
-	totalCount: z.number().int().nonnegative(),
-})
+export const podcastEpisodeCardsPage = toCardsListPage("podcastEpisodes", podcastEpisodeCard)
 
 export type PodcastEpisodeCardsPage = z.infer<typeof podcastEpisodeCardsPage>
 

@@ -1,6 +1,6 @@
 // the team routes: the pages, create, update, delete, the topic attach and detach, the members, and the join requests
 
-import { cardsPageQuery, toCardsPage } from "@carlnotes/contracts/cardPages"
+import { cardsPageQuery } from "@carlnotes/contracts/cardPages"
 import {
 	addTopicPayload,
 	createTeamPayload,
@@ -8,13 +8,8 @@ import {
 	memberVisibilityPayload,
 	updateTeamPayload,
 } from "@carlnotes/contracts/payloads"
-import {
-	sentTeamInvitesQuery,
-	type TeamPageResponse,
-	teamPageQuery,
-	teamsQuery,
-	teamTopicChanges,
-} from "@carlnotes/contracts/teams"
+import { topicCardsPageQuery } from "@carlnotes/contracts/routeShapes"
+import { sentTeamInvitesQuery, teamPageQuery, teamsQuery, teamTopicChanges } from "@carlnotes/contracts/teams"
 import { db } from "@carlnotes/db"
 import { invites } from "@carlnotes/db/schema/invites"
 import { teamMembers, teams } from "@carlnotes/db/schema/teams"
@@ -38,7 +33,7 @@ import {
 	setTeamMemberRole,
 	toTeamRole,
 } from "./members"
-import { readTeamPageRead, readTeamTopicPostCards } from "./teamPageRead"
+import { readTeamPageRead, readTeamTopicCards, readTeamTopicPostCards, readTeamTopics } from "./teamPageRead"
 import {
 	addTopicToTeam,
 	applyTeamTopicChange,
@@ -52,15 +47,6 @@ import { loadSentTeamInvites, loadTeamsPage } from "./teamsPage"
 // the text other people read on a team: its name and its description, if any
 function toTeamText(teamPayload: { name?: string; description?: string | null }): string {
 	return [teamPayload.name, teamPayload.description].filter(Boolean).join("\n")
-}
-
-// the team page with one zero-based page of its Topic Posts and where the page sits
-function toPagedTeamPage(teamPage: TeamPageResponse, topicPostsPage: number): TeamPageResponse {
-	if (teamPage.topicPostCardsPage) {
-		return teamPage
-	}
-	const { rows, position } = toCardsPage(teamPage.topicPostCards, topicPostsPage)
-	return { ...teamPage, topicPostCards: rows, topicPostCardsPage: position }
 }
 
 // the team routes. reads return a 404 for anything the user may not know exists
@@ -78,6 +64,7 @@ export const teamsRoute = new Hono<AppEnv>()
 		return context.json({ isTaken: taken !== undefined })
 	})
 	.get("/teams/sent-invites", zValidator("query", sentTeamInvitesQuery), async (context) => {
+		// a page of the invites a signed-in user sent
 		const userId = currentUser(context)
 		if (!userId) {
 			return context.json({ error: "unauthorized" }, 401)
@@ -130,17 +117,17 @@ export const teamsRoute = new Hono<AppEnv>()
 	})
 	.get("/teams/:id/page", renderedPageReadCacheHeaders, zValidator("query", teamPageQuery), async (context) => {
 		// the team page with its head, or the gate a private team shows a non-member with the team's name and the user's
-		// join request. a read that asks for it takes the visitors' copy with the user's own part beside it, and a read
-		// that asks for pages takes one page of the team's Topic Posts
-		const { userState, paged, topicPostsPage = 0 } = context.req.valid("query")
+		// join request. a read that asks for it takes the visitors' copy with the user's own part beside it. every read
+		// takes the first page of the topic cards and the topic table, and one page of the team's Topic Posts
+		const { userState, topicPostsPage = 0 } = context.req.valid("query")
 		const teamPageResult = await readTeamPageRead({
 			userId: currentUser(context),
 			teamId: context.req.param("id"),
 			isUserStateAsked: userState === "1",
-			topicPostsPage: paged ? topicPostsPage : undefined,
+			topicPostsPage,
 		})
 		if (teamPageResult.status === "visible") {
-			return context.json(paged ? toPagedTeamPage(teamPageResult.team, topicPostsPage) : teamPageResult.team)
+			return context.json(teamPageResult.team)
 		}
 		if (teamPageResult.status === "gated") {
 			const { teamName, hasRequestedToJoin } = teamPageResult
@@ -157,6 +144,27 @@ export const teamsRoute = new Hono<AppEnv>()
 			context.req.valid("query").page,
 		)
 		return topicPostCards ? context.json(topicPostCards) : context.json({ error: "not found" }, 404)
+	})
+	.get("/teams/:id/topic-cards", zValidator("query", topicCardsPageQuery), async (context) => {
+		// one later page of the team's topic cards, of one topic kind if the read names one, as the reader may see them,
+		// and a 404 for a team they may not open
+		const { page, topicKind } = context.req.valid("query")
+		const topicCards = await readTeamTopicCards({
+			userId: currentUser(context),
+			teamId: context.req.param("id"),
+			page,
+			topicKind,
+		})
+		return topicCards ? context.json(topicCards) : context.json({ error: "not found" }, 404)
+	})
+	.get("/teams/:id/topics", zValidator("query", cardsPageQuery), async (context) => {
+		// one later page of the team's topic table, as the reader may see it, and a 404 for a team they may not open
+		const teamTopics = await readTeamTopics(
+			currentUser(context),
+			context.req.param("id"),
+			context.req.valid("query").page,
+		)
+		return teamTopics ? context.json(teamTopics) : context.json({ error: "not found" }, 404)
 	})
 	.post("/teams/:id/join-requests", async (context) => {
 		// reject a signed-out visitor
@@ -262,6 +270,7 @@ export const teamsRoute = new Hono<AppEnv>()
 		if (!userId) {
 			return context.json({ error: "unauthorized" }, 401)
 		}
+		// apply the changes in order, stopping at the first rejection
 		const teamId = context.req.param("id")
 		const edits = context.req.valid("json").changes
 		return withTeamDashboardChanges(async (changes) => {

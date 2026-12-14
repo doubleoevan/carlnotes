@@ -9,7 +9,7 @@ import {
 	type InspectionRepositoryModulesRefusalResponse,
 	type InspectionRepositoryModulesResponse,
 	inspectionRepositoryModulePathsPayload,
-} from "@carlnotes/contracts/inspections"
+} from "@carlnotes/contracts/inspectionRepositories"
 import { db } from "@carlnotes/db"
 import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
 import { checkInspectionRepositoryPause } from "@carlnotes/pipeline/inspections/inspectionRepositoryPause"

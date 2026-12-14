@@ -5,6 +5,7 @@ import {
 	type OwnerTopicsTableElements,
 	OwnerTopicsTable as SharedOwnerTopicsTable,
 } from "@carlnotes/core/components/OwnerTopicsTable"
+import type { ServerCardPages } from "@carlnotes/core/hooks/useServerPagedCards"
 import { toCentsLabel } from "@carlnotes/core/lib/labels"
 import { ownerTopicSortValues } from "@carlnotes/core/lib/ownerTopicsTableColumns"
 import { cn } from "@carlnotes/nightshift/classNames"
@@ -35,12 +36,15 @@ const VISIBILITY_METADATA = {
  */
 export function OwnerTopicsTable({
 	topics,
+	tablePages,
 	profileUserId,
 	onReloadPage,
 	canListSubscribers = false,
 	className,
 }: {
 	topics: OwnerTopic[]
+	// the server's pages of the topics, or undefined for a table that holds every topic
+	tablePages?: ServerCardPages<OwnerTopic>
 	// on a profile, the person whose rows show the owner's controls
 	profileUserId?: string
 	onReloadPage: () => void
@@ -55,6 +59,7 @@ export function OwnerTopicsTable({
 	return (
 		<SharedOwnerTopicsTable
 			topics={topics}
+			tablePages={tablePages}
 			profileUserId={profileUserId}
 			canListSubscribers={canListSubscribers}
 			className={className}

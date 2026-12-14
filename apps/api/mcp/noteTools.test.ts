@@ -1,10 +1,12 @@
 // the tasting note tools: a visitor reads a public topic's public notes alone, a member opens a team note with its html
 // and version, a long note is cut at a whole block with no version, and save_note and delete_note reject a stale
 // version, a visibility the page does not allow, an objectionable name, an account behind on the Terms, and a
-// teammate's note
+// teammate's note. read_notes returns one page of notes at a time to the model and the MCP view alike
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
 import { MCP_VIEW_META_KEY, type McpViewData } from "@carlnotes/contracts/mcpViews"
 import { toModerationRejectionMessage } from "@carlnotes/contracts/moderation"
+import { NOTE_NAME_MAX_CHARS } from "@carlnotes/contracts/notes"
+import { USERNAME_MAX_LENGTH } from "@carlnotes/contracts/usernames"
 import { restoreConnectionPool, type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import * as moderation from "../moderation"
 import {
@@ -12,14 +14,16 @@ import {
 	TEST_NOTE_ID,
 	TEST_NOTE_VERSION,
 	TEST_PUBLIC_TEAM_ROW,
+	type TestListedNote,
+	toListedNoteRows,
 	toNoteQueryRows,
 } from "../note/noteTestFixtures"
 import * as notePermissions from "../note/permissions"
 import * as rateLimit from "../rateLimit"
 import * as termsAcceptance from "../termsAcceptance"
 import * as mcpViewData from "./mcpViewData"
-import { toHtmlBlocks, toMcpOpenedNote } from "./noteResults"
-import { TERMS_REJECTION_TEXT } from "./results"
+import { toHtmlBlocks, toMcpNotesPage, toMcpOpenedNote } from "./noteResults"
+import { MCP_PAGE_MAX_CHARS, MCP_PAGE_SIZE, TERMS_REJECTION_TEXT } from "./results"
 import { toResultText, toToolHandler, VISITOR } from "./toolTestFixtures"
 
 // an account that accepted the Terms and has body saves left
@@ -199,8 +203,8 @@ test("a teammate's note is not deleted", async () => {
 	expect(toWriteQueries(sentQueries)).toHaveLength(0)
 })
 
-test("the embedded notes list includes every row while the model follows bounded pages", async () => {
-	// One additional row beyond a full page must still be reachable in both representations.
+test("the model and the MCP view read one page of notes at a time, and the cursors reach every note once", async () => {
+	// a public topic holding forty-five public notes, a second apart
 	spyOn(notePermissions, "loadTopicPage").mockResolvedValue({
 		kind: "topic",
 		topic: { id: "topic-1", name: "Coffee", ownerId: "user-2", visibility: "public", teamId: null },
@@ -211,18 +215,77 @@ test("the embedded notes list includes every row while the model follows bounded
 		isPageOwner: false,
 		isAdmin: false,
 	})
-	const rows = Array.from({ length: 51 }, (_, i) => toNoteListRow(String(i), "public"))
-	stubConnectionPool(() => rows)
-	const read = toToolHandler("read_notes", VISITOR)
-	const ids: string[] = []
-	let cursor: string | null = null
-	do {
-		const result = await read({ topic_id: "topic-1", cursor: cursor ?? undefined })
-		const page = result.structuredContent as { items: { id: string }[]; nextCursor: string | null }
-		expect(toResultMcpViewData(result)?.notes?.notesResponse.notes).toHaveLength(51)
-		expect(page.items.length).toBeLessThanOrEqual(50)
-		ids.push(...page.items.map((item) => item.id))
-		cursor = page.nextCursor
-	} while (cursor && ids.length <= 51)
-	expect(ids).toEqual(rows.map((_, index) => String(index)))
+	const listedNotes: TestListedNote[] = Array.from({ length: 45 }, (_, i) => ({
+		id: `note-${String(i).padStart(2, "0")}`,
+		visibility: "public",
+		at: `2026-11-01T00:00:${String(i).padStart(2, "0")}.000000Z`,
+	}))
+	stubConnectionPool((sentQuery) => toListedNoteRows(sentQuery, listedNotes))
+
+	// the first page counts every note for the MCP view
+	const readNotes = toToolHandler("read_notes", VISITOR)
+	const firstResult = await readNotes({ topic_id: "topic-1" })
+	expect(toResultMcpViewData(firstResult)?.notes?.notesResponse.totalCount).toBe(45)
+
+	// the model and the MCP view read the same page of notes and the same cursor
+	const noteIds: string[] = []
+	let toolResult = firstResult
+	for (;;) {
+		const notesPage = toolResult.structuredContent as { items: { id: string }[]; nextCursor: string | null }
+		const mcpViewNotesResponse = toResultMcpViewData(toolResult)?.notes?.notesResponse
+		expect(notesPage.items.map((note) => note.id)).toEqual(mcpViewNotesResponse?.notes.map((note) => note.id) ?? [])
+		expect(notesPage.items.length).toBeLessThanOrEqual(MCP_PAGE_SIZE)
+		expect(notesPage.nextCursor).toBe(mcpViewNotesResponse?.nextCursor ?? null)
+
+		// keep the page's notes, and read the next page if there is one
+		noteIds.push(...notesPage.items.map((note) => note.id))
+		if (!notesPage.nextCursor) {
+			break
+		}
+		toolResult = await readNotes({ topic_id: "topic-1", cursor: notesPage.nextCursor })
+	}
+
+	// every note once, newest first
+	expect(noteIds).toEqual(listedNotes.map((listedNote) => listedNote.id).toReversed())
+})
+
+test("read_notes rejects a cursor that no page returned, a year zero one included, and reads nothing", async () => {
+	const sentQueries = stubConnectionPool(() => [])
+	const readNotes = toToolHandler("read_notes", VISITOR)
+
+	// a cursor that is not base64url json, and one at a time Postgres cannot read
+	const yearZeroCursor = Buffer.from(JSON.stringify({ at: "0000-01-01T00:00:00.000000Z", id: "note-1" })).toString(
+		"base64url",
+	)
+	for (const cursor of ["not-a-cursor", yearZeroCursor]) {
+		const toolResult = await readNotes({ topic_id: "topic-1", cursor })
+		expect(toolResult.isError).toBe(true)
+		expect(toResultText(toolResult)).toBe("That cursor is not one read_notes returned. Call again with no cursor.")
+	}
+	expect(sentQueries).toHaveLength(0)
+})
+
+test("a page of notes at the longest names and usernames fits one result", () => {
+	// the longest name, every character one that JSON spells out at six characters, and the longest username
+	const longestNote = {
+		id: crypto.randomUUID(),
+		name: "\u0001".repeat(NOTE_NAME_MAX_CHARS),
+		visibility: "private" as const,
+		createdAt: "2026-11-01T00:00:00.000Z",
+		updatedAt: "2026-11-01T00:00:00.000Z",
+		canEdit: true,
+		isNoteOwner: true,
+		canDelete: true,
+		owner: { id: crypto.randomUUID(), username: "w".repeat(USERNAME_MAX_LENGTH) },
+	}
+	const notesResponse = {
+		pageName: "x".repeat(200),
+		creatableVisibilities: [],
+		notes: Array(MCP_PAGE_SIZE).fill(longestNote),
+	}
+
+	// the whole page goes in the result
+	const notesPage = toMcpNotesPage(notesResponse, { kind: "topic", id: "topic-1", name: "Coffee" })
+	expect(notesPage.items).toHaveLength(MCP_PAGE_SIZE)
+	expect(JSON.stringify(notesPage).length).toBeLessThan(MCP_PAGE_MAX_CHARS)
 })

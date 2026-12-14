@@ -117,5 +117,8 @@ export const noteComment = z.object({
 
 export type NoteComment = z.infer<typeof noteComment>
 
-// the comment thread payload, oldest first
-export const noteCommentsResponse = z.object({ comments: z.array(noteComment) })
+// one page of the comment thread, oldest first, and the cursor of the older comments before it, null at the first
+// comment
+export const noteCommentsResponse = z.object({ comments: z.array(noteComment), nextCursor: z.string().nullable() })
+
+export type NoteCommentsResponse = z.infer<typeof noteCommentsResponse>

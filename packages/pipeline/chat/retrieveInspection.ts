@@ -1,12 +1,11 @@
 import type { InspectionKind } from "@carlnotes/contracts/enums"
+import { toGitHubPermalink, toShownLines } from "@carlnotes/contracts/inspectionFindings"
 import type { InspectionPackageChange } from "@carlnotes/contracts/inspectionPackageChanges"
 import { type StoredInspectionReportCard, toOpenCount } from "@carlnotes/contracts/inspectionReportCards"
 import {
 	FINDING_TYPE_SUBJECTS,
 	INSPECTION_KIND_NAMES,
 	INSPECTION_SUBJECT_NAMES,
-	toGitHubPermalink,
-	toShownLines,
 } from "@carlnotes/contracts/inspections"
 import { db } from "@carlnotes/db"
 import { authorizedRepositoryColumns } from "@carlnotes/db/inspectionMetadata"

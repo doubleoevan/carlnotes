@@ -1,7 +1,7 @@
 // topic route tests: a visitor's hidden topic page responds 403 with the gate for an invite topic alone, and 404 for a
 // private or missing one. the related topics read returns the list the page holds, a signed-in page that asks for the
 // separate read leaves the list out, and a hidden topic's related topics read responds as its page does. a page read
-// holds every Topic Post unless it asks for pages, and a visitor's read with no flag holds the whole history. an
+// holds one page of the Topic Posts and the newest page of scans, whatever flags it sends. an
 // unchecked upload on a topic shows on the topic's page to the editor who uploaded it alone, and never in another
 // user's poll or the visitors' cached page
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
@@ -22,7 +22,7 @@ import * as visitorPageCaches from "@carlnotes/db/visitorPageCaches"
 import { toTestPageHead } from "../pageReadTestFixtures"
 import * as pageHead from "../share/pageHead"
 import { toSignedInApp } from "../testSession"
-import * as accessibleFindings from "./accessibleFindings"
+import * as topicPostCardsModule from "../topicPost/topicPostCards"
 import * as helpers from "./helpers"
 import { stubRedisClientWithCentroid } from "./relatednessTestFixtures"
 import * as topicPageRead from "./topicPageRead"
@@ -149,31 +149,40 @@ test("the related topics read returns the page's list, which a signed-in page le
 	)
 })
 
-// a request that asks for pages holds one page of the Topic Posts, and one that does not holds every post
-test("a topic page read holds every Topic Post unless it asks for pages, and then one page with where it sits", async () => {
-	// a visitor's topic page with eight Topic Posts
+// every topic page read holds one page of the Topic Posts, the first unless it names another, and never the whole list
+test("a topic page read holds one page of its Topic Posts whether or not it asks for pages", async () => {
+	// a visitor's copy of a topic page whose first page holds six of its eight Topic Posts
 	const topicPostCards = Array.from({ length: 8 }, (_, i) => ({ id: `post-${i}` }) as TopicPostCard)
-	spyOn(topicPageRead, "readVisitorTopicPage").mockResolvedValue({
-		id: "topic-1",
-		topicPosts: { topicPosts: topicPostCards, canPublish: false },
-	} as TopicResponse)
+	spyOn(visitorPageCaches, "readVisitorPage").mockResolvedValue({
+		head: toTestPageHead("Coffee"),
+		topic: {
+			id: "topic-1",
+			topicPosts: { topicPosts: topicPostCards.slice(0, 6), canPublish: false },
+			topicPostsPage: { page: 0, totalCount: 8 },
+		} as TopicResponse,
+		topicGate: null,
+	})
+	const loadTopicPageTopicPostsSpy = spyOn(topicPostCardsModule, "loadTopicPageTopicPosts").mockResolvedValue({
+		topicPosts: topicPostCards.slice(6),
+		position: { page: 1, totalCount: 8 },
+	})
 
-	// a request with no pages holds every post and no position
-	const wholeTopicPage = (await (await topicsRoute.request("/topics/topic-1")).json()) as TopicResponse
-	expect(wholeTopicPage.topicPosts?.topicPosts).toHaveLength(8)
-	expect(wholeTopicPage.topicPostsPage).toBeUndefined()
+	// a read that names no page holds the copy's first page and where it sits, with no read of every post
+	const firstTopicPage = (await (await topicsRoute.request("/topics/topic-1")).json()) as TopicResponse
+	expect(firstTopicPage.topicPosts?.topicPosts).toHaveLength(6)
+	expect(firstTopicPage.topicPostsPage).toEqual({ page: 0, totalCount: 8 })
+	expect(loadTopicPageTopicPostsSpy).not.toHaveBeenCalled()
 
-	// a paged request holds the page it names and where that page sits
-	const pagedResponse = await topicsRoute.request("/topics/topic-1?paged=1&topicPostsPage=1")
-	const pagedTopicPage = (await pagedResponse.json()) as TopicResponse
-	expect(pagedTopicPage.topicPosts?.topicPosts.map(({ id }) => id)).toEqual(["post-6", "post-7"])
-	expect(pagedTopicPage.topicPostsPage).toEqual({ page: 1, totalCount: 8 })
+	// a read that names a later page reads just that page
+	const laterTopicPage = (await (await topicsRoute.request("/topics/topic-1?topicPostsPage=1")).json()) as TopicResponse
+	expect(laterTopicPage.topicPosts?.topicPosts.map(({ id }) => id)).toEqual(["post-6", "post-7"])
+	expect(laterTopicPage.topicPostsPage).toEqual({ page: 1, totalCount: 8 })
+	expect(loadTopicPageTopicPostsSpy.mock.calls[0]?.[2]).toBe(1)
 })
 
-// a visitor's copy holds the newest page of scans. a released read with no flag gets the whole history, read past the
-// copy's page if the history lists more, and a flagged read gets the copy's page with the count
-test("a visitor's read past the copy's newest scans gets the whole history unless it asks for the newest", async () => {
-	// a released reader needs the 51st scan even when the visitor copy holds only 50
+// a visitor's copy holds the newest page of scans, and a read without the newest-scans flag gets that page too
+test("a visitor's read without the newest-scans flag holds the copy's newest page of scans alone", async () => {
+	// a history of 51 scans, whose newest 50 the copy holds
 	const toScan = (id: string): TopicScan => ({ id }) as TopicScan
 	const history = Array.from({ length: 51 }, (_, i) => toScan(String(i)))
 	spyOn(visitorPageCaches, "readVisitorPage").mockResolvedValue({
@@ -181,23 +190,15 @@ test("a visitor's read past the copy's newest scans gets the whole history unles
 		topic: { id: "topic-1", scans: history.slice(0, 50), scansPage: { page: 0, totalCount: 51 } } as TopicResponse,
 		topicGate: null,
 	})
-	spyOn(accessibleFindings, "loadViewableTopic").mockResolvedValue(toTableRow(topics, {}) as never)
-	const loadTopicScansPageSpy = spyOn(topicScansPage, "loadTopicScansPage").mockResolvedValue({
-		scans: history,
-		totalCount: 51,
-	})
+	const loadTopicScansPageSpy = spyOn(topicScansPage, "loadTopicScansPage")
 
-	// a read with no flag holds all 51 scans and no page
-	const wholeTopicPage = (await (await topicsRoute.request("/topics/topic-1")).json()) as TopicResponse
-	expect(wholeTopicPage.scans).toEqual(history)
-	expect(wholeTopicPage.scansPage).toBeUndefined()
-	expect(loadTopicScansPageSpy.mock.calls[0]?.[0].page).toBeUndefined()
-
-	// a flagged read holds the copy's page and the count, with no scan read
-	const newestTopicPage = (await (await topicsRoute.request("/topics/topic-1?scans=newest")).json()) as TopicResponse
-	expect(newestTopicPage.scans).toEqual(history.slice(0, 50))
-	expect(newestTopicPage.scansPage).toEqual({ page: 0, totalCount: 51 })
-	expect(loadTopicScansPageSpy).toHaveBeenCalledTimes(1)
+	// a read with no flag, and one with it, each hold the copy's page and the count, with no scan read
+	for (const topicPagePath of ["/topics/topic-1", "/topics/topic-1?scans=newest"]) {
+		const topicPage = (await (await topicsRoute.request(topicPagePath)).json()) as TopicResponse
+		expect(topicPage.scans).toEqual(history.slice(0, 50))
+		expect(topicPage.scansPage).toEqual({ page: 0, totalCount: 51 })
+	}
+	expect(loadTopicScansPageSpy).not.toHaveBeenCalled()
 })
 
 // a topic the reader may not see gets the same response from its related topics read as from its page

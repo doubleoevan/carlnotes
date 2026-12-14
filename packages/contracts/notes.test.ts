@@ -56,11 +56,20 @@ test("the opened note and the save responses parse", () => {
 	)
 })
 
-// a comment parses alone and in its thread, with or without an author
+// a comment parses alone and in its thread, with or without an author, and a thread holds its earlier page's cursor
 test("a comment and the comment thread parse", () => {
+	// a comment alone, and the first comment's thread, which has no earlier page
 	expect(noteComment.parse(TEST_COMMENT)).toEqual(TEST_COMMENT)
-	const thread = { comments: [TEST_COMMENT, { ...TEST_COMMENT, id: "comment-2", author: null }] }
-	expect(noteCommentsResponse.parse(thread)).toEqual(thread)
+	const noteCommentThread = {
+		comments: [TEST_COMMENT, { ...TEST_COMMENT, id: "comment-2", author: null }],
+		nextCursor: null,
+	}
+	expect(noteCommentsResponse.parse(noteCommentThread)).toEqual(noteCommentThread)
+
+	// a later page's thread holds the cursor of the comments before it, and a thread without one is rejected
+	const laterNoteCommentThread = { ...noteCommentThread, nextCursor: "cursor-before-comment-1" }
+	expect(noteCommentsResponse.parse(laterNoteCommentThread)).toEqual(laterNoteCommentThread)
+	expect(noteCommentsResponse.safeParse({ comments: [] }).success).toBe(false)
 })
 
 // the badges parse, and an empty list is a valid payload

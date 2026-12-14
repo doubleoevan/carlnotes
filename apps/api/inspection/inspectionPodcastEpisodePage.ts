@@ -1,10 +1,8 @@
 // what an inspection podcast episode's page reads beside every podcast episode's: the repository line at the podcast
 // episode's commit, which chapters are actionable, and what the signed-in user may do with the Topic's Fix Prompts and
 // its Inspection Findings
-import {
-	actionableInspectionFindingStatuses,
-	type InspectionRepositoryLineData,
-} from "@carlnotes/contracts/inspections"
+import { actionableInspectionFindingStatuses } from "@carlnotes/contracts/inspectionFindings"
+import type { InspectionRepositoryLineData } from "@carlnotes/contracts/inspectionRepositories"
 import type { PodcastEpisodePageResponse } from "@carlnotes/contracts/podcastEpisodePage"
 import { db } from "@carlnotes/db"
 import { authorizedRepositoryColumns } from "@carlnotes/db/inspectionMetadata"

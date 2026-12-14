@@ -1,7 +1,8 @@
 // the team MCP view through the test host: the header and sections, the room's load earlier through read_team with the
-// cursor, and the link to the team page on the site
+// cursor, Load more notes through read_notes with the cursor, and the link to the team page on the site
 import { expect, test } from "bun:test"
 import type { McpViewTeam } from "@carlnotes/contracts/mcpViews"
+import { TEST_NOTES } from "@carlnotes/contracts/noteTestFixtures"
 import { toTeamPath } from "@carlnotes/contracts/seo"
 import { toTestTeamPage } from "@carlnotes/contracts/teamTestFixtures"
 import { toTestChatRoomMessage } from "@/components/chat/chatRoomTestFixtures"
@@ -61,8 +62,8 @@ test("the team MCP view shows the header, the sections, and a member's room, and
 })
 
 test("load earlier calls read_team with the oldest message's cursor and shows the older page above", async () => {
-	const options: OpenMcpViewOptions = { mcpView: "team", respondToToolCall: () => EARLIER_TOOL_RESULT }
-	await withMcpView(options, async ({ frame, toolCalls, sendToolResult }) => {
+	const openMcpViewOptions: OpenMcpViewOptions = { mcpView: "team", respondToToolCall: () => EARLIER_TOOL_RESULT }
+	await withMcpView(openMcpViewOptions, async ({ frame, toolCalls, sendToolResult }) => {
 		await sendToolResult(toTeamToolResult())
 		await frame.getByRole("button", { name: "Load earlier messages" }).click()
 
@@ -72,6 +73,67 @@ test("load earlier calls read_team with the oldest message's cursor and shows th
 			{ name: "read_team", arguments: { team_id: TEAM_PAGE.teamId, cursor: String(NEWEST_MESSAGE.id) } },
 		])
 		expect(await frame.getByRole("button", { name: "Load earlier messages" }).count()).toBe(0)
+	})
+})
+
+test("Load more notes keeps the team's notes after a failed read, and the next read adds the next page's notes", async () => {
+	// a team whose first page of notes has a cursor, and a next page of one more note with none
+	const [firstNote, , , nextPageNote] = TEST_NOTES
+	const firstPageNotes = TEST_NOTES.slice(0, 3)
+	const teamToolResult = toMcpViewToolResult({
+		mcpViewData: {
+			...USER_MCP_VIEW_DATA,
+			team: {
+				teamPage: TEAM_PAGE,
+				notesResponse: {
+					pageName: TEAM_PAGE.name,
+					creatableVisibilities: [],
+					notes: firstPageNotes,
+					nextCursor: "notes-2",
+				},
+				chatMessagePage: null,
+			},
+		},
+	})
+	const nextNotesToolResult = toMcpViewToolResult({
+		mcpViewData: {
+			...USER_MCP_VIEW_DATA,
+			notes: {
+				pageType: "team",
+				pageId: TEAM_PAGE.teamId,
+				notesResponse: {
+					pageName: TEAM_PAGE.name,
+					creatableVisibilities: [],
+					notes: nextPageNote ? [nextPageNote] : [],
+				},
+				openedNote: null,
+			},
+		},
+	})
+
+	// the first read fails, and the next returns the next page
+	const toolResults: McpViewToolResult[] = [{ content: [], isError: true }, nextNotesToolResult]
+	const openMcpViewOptions: OpenMcpViewOptions = {
+		mcpView: "team",
+		respondToToolCall: () => toolResults.shift() ?? nextNotesToolResult,
+	}
+	await withMcpView(openMcpViewOptions, async ({ frame, toolCalls, sendToolResult }) => {
+		await sendToolResult(teamToolResult)
+
+		// a failed read says so, and the notes shown stay
+		await frame.getByRole("button", { name: "Load more notes" }).click()
+		await frame.getByRole("alert").getByText("That page didn't load.").waitFor()
+		await frame.getByRole("button", { name: firstNote?.name }).waitFor()
+
+		// the next read adds its note, clears the failure line, and the button goes with the last page
+		await frame.getByRole("button", { name: "Load more notes" }).click()
+		await frame.getByRole("button", { name: nextPageNote?.name }).waitFor()
+		expect(await frame.getByText("That page didn't load.").count()).toBe(0)
+		expect(await frame.getByRole("button", { name: "Load more notes" }).count()).toBe(0)
+
+		// both reads called read_notes with the team and the cursor
+		const readNotesCall = { name: "read_notes", arguments: { team_id: TEAM_PAGE.teamId, cursor: "notes-2" } }
+		expect(toolCalls).toEqual([readNotesCall, readNotesCall])
 	})
 })
 

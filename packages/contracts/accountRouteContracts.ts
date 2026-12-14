@@ -9,7 +9,7 @@ import { activityResponse } from "./activity"
 import type { ApiRouteContract } from "./apiRouteContracts"
 import { badgesResponse } from "./badges"
 import { inviteAcceptResponse } from "./invites"
-import { profileTopicPostsQuery } from "./pageReads"
+import { profilePageQuery, profileTopicCardsQuery } from "./pageReads"
 import {
 	inviteAccessPayload,
 	inviteDeletePayload,
@@ -18,7 +18,7 @@ import {
 	storeSubscriptionSyncPayload,
 	usernamePayload,
 } from "./payloads"
-import { profileResponse } from "./profilePage"
+import { profileResponse, profileTopicCardsPage, profileTopicsPage } from "./profilePage"
 import { billingWireState, profileQuery, profileTeamStatusesResponse } from "./profiles"
 import { pushDeviceDeletePayload, pushDevicePayload, pushPreferencePayload } from "./pushDevices"
 import {
@@ -142,8 +142,22 @@ export const accountRouteContracts: Record<string, ApiRouteContract> = {
 		method: "GET",
 		path: "/api/profiles/:userId/topic-posts",
 		params: userIdParam,
-		query: profileTopicPostsQuery,
+		query: profilePageQuery,
 		response: topicPostCardsPage,
+	},
+	"profileClient.fetchProfileTopicCardsPage": {
+		method: "GET",
+		path: "/api/profiles/:userId/topic-cards",
+		params: userIdParam,
+		query: profileTopicCardsQuery,
+		response: profileTopicCardsPage,
+	},
+	"profileClient.fetchProfileTopicsPage": {
+		method: "GET",
+		path: "/api/profiles/:userId/topics",
+		params: userIdParam,
+		query: profilePageQuery,
+		response: profileTopicsPage,
 	},
 	"profileClient.fetchProfileTeamStatuses": {
 		method: "GET",

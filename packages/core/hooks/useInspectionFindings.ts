@@ -7,8 +7,8 @@ import {
 	type InspectionFindingCounts,
 	type InspectionIssueType,
 	type InspectionPackageChangePage,
-	type InspectionSubject,
-} from "@carlnotes/contracts/inspections"
+} from "@carlnotes/contracts/inspectionFindings"
+import type { InspectionSubject } from "@carlnotes/contracts/inspections"
 import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { useEffect, useState } from "react"
 import {
@@ -161,10 +161,12 @@ export function useInspectionFindings({
 		// a subject from a report card's row shows its open findings, the ones the row counts, and clearing it keeps the
 		// filters
 		showSubject: (shownSubject, subjectSelectionSource = "report") => {
+			// clear the error line, and the issue types for a shown subject
 			findingActions.clearErrorLine()
 			if (shownSubject) {
 				setIssueTypes([])
 			}
+			// show the subject, with the latest read's open findings for a report card's row, from the first page
 			setSubject(shownSubject)
 			setShouldShowLatestReadOnly(!!shownSubject && subjectSelectionSource === "report")
 			if (shownSubject && subjectSelectionSource === "report") {

@@ -4,12 +4,12 @@
 import { toUntrustedFence } from "@carlnotes/models/prompts/write"
 import { z } from "zod"
 import { loadChatRoomMessagePage, toBeforeChatMessageId } from "../chat/roomReads"
-import { loadNotesPayload } from "../note/notePayloads"
 import type { NotePage } from "../note/permissions"
 import { loadTeamSummaries } from "../team/helpers"
 import { loadTeamPage, type TeamPageResult } from "../team/teamPage"
 import { readTeamPageRead } from "../team/teamPageRead"
 import { loadMcpViewCardPodcastEpisodes, loadMcpViewSession, toMcpViewMeta } from "./mcpViewData"
+import { loadMcpNotesPayload } from "./noteMcpViewData"
 import { BOUND_SERVER_TEXT, CONNECT_ACCOUNT_TEXT, fromCursor, UNTRUSTED_TEXT_NOTICE } from "./results"
 import { toMcpTeamPage, toMcpTeamsPage } from "./teamResults"
 import { toToolCallerUserId } from "./toolCaller"
@@ -80,7 +80,7 @@ export function registerTeamTools({ mcpServer, toolCaller, routeTopicId }: Regis
 				team: { id: teamPage.teamId, isPublic: teamPage.isPublic, name: teamPage.name },
 			}
 			const [notesResponse, chatMessagePage, session] = await Promise.all([
-				loadNotesPayload(userId, notePage, { shouldLoadAllNotesForMcpView: true }),
+				loadMcpNotesPayload({ userId, page: notePage }),
 				teamPage.role
 					? loadChatRoomMessagePage({
 							userId,

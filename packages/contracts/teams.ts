@@ -1,6 +1,6 @@
 // the team contracts: the teams page rows, the team page, and the responses its write routes return
 import { z } from "zod"
-import { cardsPagePosition, optionalCardsPageNumber, pagedQuery } from "./cardPages"
+import { cardsPagePosition, optionalCardsPageNumber, pagedQuery, toCardsListPage } from "./cardPages"
 import { chatMention } from "./chat"
 import { avatarSources, teamRoles } from "./enums"
 import { podcastEpisodeCard, topicCard } from "./home"
@@ -76,11 +76,16 @@ export const teamPageResponse = teamIdentity.extend({
 	hiddenMemberCount: z.number(),
 	// the user's unseen chat mentions in the team's chat room, latest first, for the title badge and the pill
 	chatMentions: z.array(chatMention),
-	// the same profile-shaped rows the profile page's topic table renders
+	// one page of the same profile-shaped rows the profile page's topic table renders, its own topics first, then oldest
+	// first, and which page it is with how many the whole table holds. the position is absent from an api older than
+	// the field, whose rows were the whole table
 	topics: z.array(topic),
-	// those topics as cards: the ones their owners featured on their profiles first, then the rest in the home's
-	// trending order
+	topicsPage: cardsPagePosition.optional(),
+	// one page of those topics as cards, member or public, the ones their owners featured on their profiles first, then
+	// the rest in the home's trending order, and which page it is with how many cards the whole section holds. the
+	// position is absent from an api older than the field, whose cards were the whole section
 	topicCards: z.array(topicCard),
+	topicCardsPage: cardsPagePosition.optional(),
 	// the published podcast episodes of those topics that have a ready film, as film cards: the films their topics'
 	// owners featured on their profiles first, then the most listened one of each other topic. optional, so a released app
 	// reads a payload without them. the field's name must not change, because the frozen api contract reads it
@@ -88,10 +93,10 @@ export const teamPageResponse = teamIdentity.extend({
 	// the published podcast episodes of those topics as cards: the featured ones first, then the most listened one of
 	// each other topic
 	podcastEpisodeCards: z.array(podcastEpisodeCard),
-	// every published Topic Post of those topics as cards: the ones their authors featured on their profiles first in
-	// their order, then the rest newest first
+	// one page of the published Topic Posts of those topics as cards: the ones their authors featured on their profiles
+	// first in their order, then the rest newest first
 	topicPostCards: z.array(topicPostCard),
-	// which page topicPostCards holds, if the read asked for pages. absent otherwise, and then it holds every post
+	// which page topicPostCards holds, and how many the whole section holds. absent from an api older than the field
 	topicPostCardsPage: cardsPagePosition.optional(),
 	// the team page's head, which a public team's page renders, and the team's saved Visitors count. absent from an
 	// api older than the fields
@@ -104,9 +109,19 @@ export const teamPageResponse = teamIdentity.extend({
 
 export type TeamPageResponse = z.infer<typeof teamPageResponse>
 
+// one later page of a team's topic cards, and how many cards the whole section holds
+export const teamTopicCardsPage = toCardsListPage("topicCards", topicCard)
+
+export type TeamTopicCardsPage = z.infer<typeof teamTopicCardsPage>
+
+// one later page of a team's topic table, and how many rows the whole table holds
+export const teamTopicsPage = toCardsListPage("topics", topic)
+
+export type TeamTopicsPage = z.infer<typeof teamTopicsPage>
+
 // a team page read's query: a read that asks for the visitors' shared copy with the user state beside it, which the
-// apps merge into the copy. a read without it, a released app's, takes the page built for the user. a read may also
-// page the team's Topic Posts, with the zero-based page it holds
+// apps merge into the copy. a read without it, a released app's, takes the page built for the user. a read holds one
+// zero-based page of the team's Topic Posts, the first unless it names another
 export const teamPageQuery = z.object({
 	userState: z.literal("1").optional(),
 	...pagedQuery.shape,

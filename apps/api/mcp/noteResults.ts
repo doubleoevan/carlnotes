@@ -4,16 +4,7 @@ import type { Note, NoteResponse, NotesResponse } from "@carlnotes/contracts/not
 import { type NotePageLink, toNotePagePath } from "@carlnotes/contracts/seo"
 import { SITE_URL } from "@carlnotes/contracts/site"
 import { toUntrustedFence } from "@carlnotes/models/prompts/write"
-import { NOTES_PAGE_SIZE } from "../note/notePayloads"
-import {
-	MCP_PAGE_MAX_CHARS,
-	type McpPage,
-	packPage,
-	toBudgetedTexts,
-	toCursor,
-	toFencedUsername,
-	UNTRUSTED_TEXT_NOTICE,
-} from "./results"
+import { MCP_PAGE_MAX_CHARS, type McpPage, toBudgetedTexts, toFencedUsername, UNTRUSTED_TEXT_NOTICE } from "./results"
 
 // a tag's name and whether it closes, in the html the note editor saves
 const HTML_TAG_PATTERN = /<(\/?)([a-z][a-z0-9]*)\b[^>]*?(\/?)>/gi
@@ -43,29 +34,25 @@ export function toNotePageUrl(notePageLink: NotePageLink): string {
 }
 
 /**
- * Returns a page's notes as the model reads them, paged under the result limit, with their names fenced.
+ * Returns one page of a page's notes as the model reads them, with their names fenced and the cursor of the next page.
+ * A page of MCP_PAGE_SIZE notes fits the result limit at the longest names, so the page goes whole.
  */
 export function toMcpNotesPage(
 	notesResponse: NotesResponse,
 	notePageLink: NotePageLink,
-	offset: number,
 ): { notice: string; pageName: string; pageUrl: string; creatableVisibilities: string[] } & McpPage<McpNote> {
 	// each note's name and owner are someone's words
 	const toFencedText = toUntrustedFence()
-	const mcpNotes = notesResponse.notes
-		.slice(offset, offset + NOTES_PAGE_SIZE)
-		.map((note) => toMcpNote(note, toFencedText))
+	const mcpNotes = notesResponse.notes.map((note) => toMcpNote(note, toFencedText))
 
-	const page = packPage(mcpNotes, 0, MCP_PAGE_MAX_CHARS)
-
-	// the page's name and link, the visibilities the caller may create, and a page of the notes
+	// the page's name and link, the visibilities the caller may create, and the page of notes
 	return {
 		notice: UNTRUSTED_TEXT_NOTICE,
 		pageName: toFencedText(notesResponse.pageName),
 		pageUrl: toNotePageUrl(notePageLink),
 		creatableVisibilities: notesResponse.creatableVisibilities,
-		items: page.items,
-		nextCursor: offset + page.items.length < notesResponse.notes.length ? toCursor(offset + page.items.length) : null,
+		items: mcpNotes,
+		nextCursor: notesResponse.nextCursor ?? null,
 	}
 }
 

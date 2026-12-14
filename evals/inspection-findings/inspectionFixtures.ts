@@ -2,12 +2,8 @@
 // finding pass reads it, the finding pass run on one, and a pass's findings scored against the fixture's labels. only
 // the finding pass calls the model
 import { join } from "node:path"
-import {
-	inspectionFindingTypes,
-	inspectionFixEfforts,
-	MODULE_SYMBOL_NAME,
-	toInspectionReservationCents,
-} from "@carlnotes/contracts/inspections"
+import { inspectionFixEfforts, MODULE_SYMBOL_NAME } from "@carlnotes/contracts/inspectionFindings"
+import { inspectionFindingTypes, toInspectionReservationCents } from "@carlnotes/contracts/inspections"
 import {
 	findInspectionFindings,
 	type InspectionFindingsResult,

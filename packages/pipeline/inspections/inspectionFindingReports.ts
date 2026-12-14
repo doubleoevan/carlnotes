@@ -8,7 +8,7 @@ import {
 	MAX_FINDING_FIX_CHARS,
 	MAX_FINDING_MECHANISM_CHARS,
 	MAX_FIX_SKETCH_LINES,
-} from "@carlnotes/contracts/inspections"
+} from "@carlnotes/contracts/inspectionFindings"
 import { z } from "zod"
 import { toFileLines } from "./inspectionFindingFingerprint"
 

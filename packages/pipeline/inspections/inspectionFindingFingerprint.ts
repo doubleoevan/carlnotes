@@ -2,7 +2,8 @@
 // recheck read, and the match that treats a report under a longer or shorter name of one stored symbol as that stored
 // row. pure functions with no model
 import type { InspectionKind } from "@carlnotes/contracts/enums"
-import { type InspectionFindingType, type LineRange, MODULE_SYMBOL_NAME } from "@carlnotes/contracts/inspections"
+import { type LineRange, MODULE_SYMBOL_NAME } from "@carlnotes/contracts/inspectionFindings"
+import type { InspectionFindingType } from "@carlnotes/contracts/inspections"
 
 // a file of at most this many lines is read whole, and the windows of a longer file are cut at this many lines
 const SYMBOL_LINES_LIMIT = 600
@@ -77,6 +78,7 @@ export function matchStoredInspectionFindings<Report extends InspectionFindingId
 			report.findingType === "reviewPackageChange" ||
 			storedFingerprints.has(report.fingerprint)
 		) {
+			// the report as it is, with its own fingerprint
 			return report
 		}
 

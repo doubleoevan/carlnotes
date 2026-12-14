@@ -9,7 +9,9 @@ import * as uncheckedImagesDb from "@carlnotes/db/uncheckedImages"
 import { toVisitorTeamPageKey } from "@carlnotes/db/visitorPageCaches"
 import * as dashboardRebuild from "@carlnotes/pipeline/dashboardRebuild"
 import * as monitoring from "@carlnotes/server/monitoring"
+import * as topicCards from "../home/topicCards"
 import { toTestPageHead } from "../pageReadTestFixtures"
+import * as profileCards from "../profileCards"
 import * as pageHead from "../share/pageHead"
 import { toSignedInApp } from "../testSession"
 import * as teamPage from "./teamPage"
@@ -118,31 +120,79 @@ test("a visitor's team page read is built once into the team's copy, and a user'
 	expect(storedValueByKey.has(toVisitorTeamPageKey("team-1"))).toBe(false)
 })
 
-// a public team with eight Topic Posts: one full page of six and a second page of two
+// a public team with eight Topic Posts, whose page build holds the first page of six and where it sits
 const TEAM_TOPIC_POST_IDS = ["post-1", "post-2", "post-3", "post-4", "post-5", "post-6", "post-7", "post-8"]
 
-// stub team-1's page build with its eight Topic Posts, returning the build's spy
+// stub team-1's page build with the first page of its eight Topic Posts, returning the build's spy
 function stubTeamPageWithTopicPosts(): ReturnType<typeof spyOn> {
 	stubRedisClient()
 	return spyOn(teamPage, "loadTeamPage").mockResolvedValue({
 		status: "visible",
-		team: { teamId: "team-1", topicPostCards: TEAM_TOPIC_POST_IDS.map((id) => ({ id })) } as TeamPageResponse,
+		team: {
+			teamId: "team-1",
+			topicPostCards: TEAM_TOPIC_POST_IDS.slice(0, 6).map((topicPostId) => ({ id: topicPostId })),
+			topicPostCardsPage: { page: 0, totalCount: 8 },
+		} as TeamPageResponse,
 	})
 }
 
-test("a team page read that asks for no pages holds every Topic Post, and a paged read holds the page it names", async () => {
-	stubTeamPageWithTopicPosts()
+test("every team page read holds one page of Topic Posts, the first unless it names another", async () => {
+	const loadTeamPageSpy = stubTeamPageWithTopicPosts()
+	const loadCardsSpy = spyOn(teamPage, "loadTeamTopicPostCards").mockResolvedValue({
+		topicPostCards: [{ id: "post-7" }, { id: "post-8" }] as TeamPageResponse["topicPostCards"],
+		topicPostCardsPage: { page: 1, totalCount: 8 },
+	})
 
-	// the whole list, as a released app reads it
-	const wholeTeamPage = (await (await teamsRoute.request("/teams/team-1/page")).json()) as TeamPageResponse
-	expect(wholeTeamPage.topicPostCards.map(({ id }) => id)).toEqual(TEAM_TOPIC_POST_IDS)
-	expect(wholeTeamPage.topicPostCardsPage).toBeUndefined()
+	// a read that names no page, as a released app reads it, holds the first page and where it sits
+	const firstTeamPage = (await (await teamsRoute.request("/teams/team-1/page")).json()) as TeamPageResponse
+	expect(firstTeamPage.topicPostCards.map(({ id }) => id)).toEqual(TEAM_TOPIC_POST_IDS.slice(0, 6))
+	expect(firstTeamPage.topicPostCardsPage).toEqual({ page: 0, totalCount: 8 })
+	expect(loadTeamPageSpy.mock.calls[0]?.[3]).toEqual({ topicPostsPage: 0 })
 
-	// the second page, with where it sits
+	// the second page reads its own Topic Posts beside the visitors' copy
 	const pagedResponse = await teamsRoute.request("/teams/team-1/page?paged=1&topicPostsPage=1")
 	const pagedTeamPage = (await pagedResponse.json()) as TeamPageResponse
 	expect(pagedTeamPage.topicPostCards.map(({ id }) => id)).toEqual(["post-7", "post-8"])
 	expect(pagedTeamPage.topicPostCardsPage).toEqual({ page: 1, totalCount: 8 })
+	expect(loadCardsSpy.mock.calls).toEqual([["team-1", false, 1]])
+	expect(loadTeamPageSpy).toHaveBeenCalledTimes(1)
+})
+
+test("a later page of a team's topic cards and of its topic table reads that page alone, as the reader may see it", async () => {
+	// a team whose later pages hold one topic each, and whose page build stays idle
+	const loadTeamPageSpy = spyOn(teamPage, "loadTeamPage")
+	const loadCardRowPageSpy = spyOn(profileCards, "loadTeamTopicCardRowPage").mockResolvedValue({
+		rows: [{ id: "topic-7" }] as never,
+		position: { page: 1, totalCount: 7 },
+		featuredCount: 0,
+	})
+	spyOn(topicCards, "toTopicCards").mockImplementation(async (topicRows) =>
+		topicRows.map((topicRow) => ({ id: topicRow.id }) as never),
+	)
+	const loadTopicsPageSpy = spyOn(teamPage, "loadTeamTopicsPage").mockResolvedValue({
+		topics: [{ id: "topic-51" }] as never,
+		page: 1,
+		totalCount: 51,
+	})
+
+	// a visitor's page of inspection cards, and a member's page of the table
+	const cardsResponse = await teamsRoute.request("/teams/team-1/topic-cards?page=1&topicKind=inspections")
+	expect(await cardsResponse.json()).toEqual({ topicCards: [{ id: "topic-7" }], totalCount: 7 })
+	expect(loadCardRowPageSpy.mock.calls[0]?.[1]).toBe(1)
+	const topicsResponse = await toSignedInApp(teamsRoute, "member-1").request("/teams/team-1/topics?page=1")
+	expect(await topicsResponse.json()).toEqual({ topics: [{ id: "topic-51" }], totalCount: 51 })
+	expect(loadTopicsPageSpy.mock.calls[0]?.[0]).toEqual({
+		userId: "member-1",
+		teamId: "team-1",
+		isAllTopicsShown: true,
+		page: 1,
+	})
+	expect(loadTeamPageSpy).not.toHaveBeenCalled()
+
+	// a team the reader may not open is not found
+	spyOn(teamPageAccess, "loadTeamPageAccess").mockResolvedValue({ canOpen: false } as TeamPageAccess)
+	expect((await teamsRoute.request("/teams/team-1/topic-cards?page=1")).status).toBe(404)
+	expect((await teamsRoute.request("/teams/team-1/topics?page=1")).status).toBe(404)
 })
 
 test("paging Team posts only reads the requested cards, with membership passed through", async () => {
@@ -181,6 +231,7 @@ test("a failed Team edit and dashboard refresh preserve the accepted Topic chang
 			if (topicId === "second") {
 				throw new Error("save failed")
 			}
+			// the first change commits
 			changes.topicIds.push(topicId)
 			return null
 		},

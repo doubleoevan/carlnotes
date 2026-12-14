@@ -71,7 +71,7 @@ number within that season.
 An episode reaches listeners three ways:
 
 - A public Topic has a public RSS feed at `/topics/:id/podcast.xml`. A private or invite Topic gives each listener
-  their own feed at `/podcast-feeds/:token.xml`. Redis caches each feed while it lists up to 100 episodes.
+  their own feed at `/podcast-feeds/:token.xml`. Redis caches each feed while its XML is at most 256 KiB.
 - The topic page has the player, and a docked player follows the listener from page to page. When an episode ends, the
   next unplayed episode from the listener's other Topics starts.
 - Each published episode has its own page with its transcript, rendered on the server for a public Topic.

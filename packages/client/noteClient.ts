@@ -6,6 +6,7 @@ import {
 	type NoteBadge,
 	type NoteBodySaveResult,
 	type NoteComment,
+	type NoteCommentsResponse,
 	type NoteResponse,
 	type NotesResponse,
 	note,
@@ -154,15 +155,22 @@ export async function saveNoteBody(
 }
 
 /**
- * Reads the oldest-first comment thread and rejects failed requests.
+ * Reads one page of the comment thread, oldest first: the newest comments, or the ones before a cursor. Rejects failed
+ * requests.
  */
-export async function fetchNoteComments(noteId: string): Promise<NoteComment[]> {
+export async function fetchNoteComments(
+	noteId: string,
+	{ noteCommentCursor }: { noteCommentCursor?: string } = {},
+): Promise<NoteCommentsResponse> {
 	// a failed read must not look like an empty thread
-	const response = await apiClient().api.notes[":id"].comments.$get({ param: { id: noteId } })
+	const response = await apiClient().api.notes[":id"].comments.$get({
+		param: { id: noteId },
+		query: { cursor: noteCommentCursor },
+	})
 	if (!response.ok) {
 		throw new NoteReadError(response.status)
 	}
-	return (await readApiResponse(noteCommentsResponse, response)).comments
+	return readApiResponse(noteCommentsResponse, response)
 }
 
 /**

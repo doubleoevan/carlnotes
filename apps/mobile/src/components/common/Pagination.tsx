@@ -8,18 +8,21 @@ import { Icon } from "@/components/primitives/icon"
 import { Text } from "@/components/primitives/text"
 
 /**
- * Renders the web's page slots with native touch targets and selected-page announcements.
+ * Renders the web's page slots with native touch targets and selected-page announcements. A list the server pages
+ * starts reading a page once a finger touches its control, before the press opens it.
  */
 export function Pagination({
 	label,
 	pageNumber,
 	pageCount,
 	onOpenPage,
+	onReadAheadPage,
 }: {
 	label: string
 	pageNumber: number
 	pageCount: number
 	onOpenPage: (pageNumber: number) => void
+	onReadAheadPage?: (pageNumber: number) => void
 }) {
 	if (pageCount <= 1) {
 		return null
@@ -42,6 +45,7 @@ export function Pagination({
 								accessibilityLabel={controlLabel}
 								accessibilityState={{ selected: isCurrentPage }}
 								disabled={isDisabled}
+								onPressIn={() => onReadAheadPage?.(targetPage)}
 								onPress={() => onOpenPage(targetPage)}
 							>
 								{kind === "page" ? (

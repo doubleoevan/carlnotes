@@ -3,11 +3,13 @@ import type { Topic } from "@carlnotes/contracts/profiles"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { DataTable } from "@carlnotes/core/components/DataTable"
 import { TopicsTable as SharedTopicsTable, type TopicsTableElements } from "@carlnotes/core/components/TopicsTable"
+import type { ServerCardPages } from "@carlnotes/core/hooks/useServerPagedCards"
+import { TablePageContext } from "@carlnotes/core/hooks/useTablePage"
 import { toRemoveTopicConfirmation } from "@carlnotes/core/lib/confirmationCopy"
 import { toKeptOverSeenLabel, topicSortValues } from "@carlnotes/core/lib/topicsTableColumns"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { X } from "lucide-react"
-import { type ComponentProps, useState } from "react"
+import { type ComponentProps, useContext, useState } from "react"
 import { CoffeeLoading } from "@/components/branding/CoffeeLoading"
 import { NoteIcon } from "@/components/branding/NoteIcon"
 import { UserProfileLink } from "@/components/common/UserProfileLink"
@@ -18,6 +20,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/primitives
 import { TeamLink } from "@/components/team/TeamLink"
 import { TopicInfo } from "@/components/topic/TopicInfo"
 import { useConfirmDialog } from "@/hooks/useConfirmDialog"
+import { toRenderedRows } from "@/lib/renderedRows"
 import { POPOVER_PANEL_CLASS, STANDALONE_LINK_CLASS } from "@/lib/styleClasses"
 import { DATA_TABLE_ELEMENTS } from "./DataTable"
 import { TopicVisibility } from "./OwnerTopicsTable"
@@ -30,6 +33,7 @@ import { TopicNameLink } from "./TopicNameLink"
  */
 export function TopicsTable({
 	topics,
+	tablePages,
 	includesNonPublicTopics,
 	isOwnerShown,
 	topicTooltip,
@@ -37,6 +41,8 @@ export function TopicsTable({
 	className,
 }: {
 	topics: Topic[]
+	// the server's pages of the topics, or undefined for a table that holds every topic
+	tablePages?: ServerCardPages<Topic>
 	includesNonPublicTopics: boolean
 	isOwnerShown?: boolean
 	topicTooltip?: string
@@ -52,6 +58,7 @@ export function TopicsTable({
 		<>
 			<SharedTopicsTable
 				topics={topics}
+				tablePages={tablePages}
 				includesNonPublicTopics={includesNonPublicTopics}
 				isOwnerShown={isOwnerShown}
 				topicTooltip={topicTooltip}
@@ -64,19 +71,37 @@ export function TopicsTable({
 	)
 }
 
-// the table card with the sorted page of rows and the pagination under it
-function TopicsTableCard({ topics, columns, className, children }: ComponentProps<TopicsTableElements["Table"]>) {
-	const { renderedRows, sort, pagination } = usePaginatedRowSort({ rows: topics, valueByKey: topicSortValues })
+// the table card with the sorted page of rows and the pagination under it. a table the server pages renders the page
+// it is given, and a table of every topic renders its first rows, each with the topics a browser without JavaScript
+// shows after them
+function TopicsTableCard({
+	topics,
+	noScriptTopics = [],
+	columns,
+	className,
+	children,
+}: ComponentProps<TopicsTableElements["Table"]>) {
+	const { pageRows, renderedRows, sort, pagination } = usePaginatedRowSort({
+		rows: topics,
+		valueByKey: topicSortValues,
+	})
+
+	// a table the server pages shows its page, and hides the later topics with JavaScript
+	const isServerPaged = useContext(TablePageContext) !== null
+	const serverRenderedRows = toRenderedRows([...pageRows, ...noScriptTopics], {
+		pageNumber: 1,
+		pageSize: pageRows.length,
+	})
 	return (
 		<TableCard className={cn("mb-4", className)}>
 			<DataTable
 				columns={columns}
-				renderedRows={renderedRows}
+				renderedRows={isServerPaged ? serverRenderedRows : renderedRows}
 				getRowId={(topic) => topic.id}
 				sort={sort}
 				elements={DATA_TABLE_ELEMENTS}
 			/>
-			{topics.length > SMALLEST_PAGE_SIZE && <TablePagination {...pagination} />}
+			{pagination.rowCount > SMALLEST_PAGE_SIZE && <TablePagination {...pagination} />}
 			{children}
 		</TableCard>
 	)

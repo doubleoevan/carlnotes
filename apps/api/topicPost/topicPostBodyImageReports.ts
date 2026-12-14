@@ -5,7 +5,7 @@ import { topicPosts } from "@carlnotes/db/schema/topicPosts"
 import { recordPendingObjectDeletions } from "@carlnotes/db/store"
 import { clearVisitorPagesOfTopic } from "@carlnotes/db/visitorPageCaches"
 import { toTopicPostBodyImageObjectKeys } from "@carlnotes/pipeline/topicPosts/topicPostBodyImageFiles"
-import { purgeEdgeCacheTagAfterDeletion, toTopicPostCacheTag } from "@carlnotes/server/edgePurge"
+import { purgeEdgeCacheTagsWithDeferredRetry, toTopicPostCacheTag } from "@carlnotes/server/edgePurge"
 import { and, eq, sql } from "drizzle-orm"
 import { sanitizeTopicPostHtml } from "../noteHtml"
 import { isTopicPostPublic, purgeTopicPostBodyImagesAtEdge } from "./topicPostBodyImages"
@@ -32,7 +32,7 @@ export async function removeReportedTopicPostBodyImage(subjectId: string): Promi
 	// edge
 	await clearVisitorPagesOfTopic(topicPostRow.topic.id)
 	if (isTopicPostPublic(topicPostRow)) {
-		await purgeEdgeCacheTagAfterDeletion(toTopicPostCacheTag(topicPostId))
+		await purgeEdgeCacheTagsWithDeferredRetry(toTopicPostCacheTag(topicPostId))
 	}
 	await purgeTopicPostBodyImagesAtEdge(topicPostRow)
 }

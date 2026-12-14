@@ -22,9 +22,11 @@ built-in, or a server SDK, and the package every server package imports. `@carln
 `pipeline`, `apps/api`, and `apps/worker` import it; it imports `@carlnotes/contracts`, `@sentry/bun`, and
 `posthog-node`.
 
-`edgePurge.ts` is the Cloudflare purge by cache tag that the api sends after an account close, a team deletion, a topic
-deletion, or a visibility change, and the worker after a public topic's image changes. A missing zone id or token skips
-it, and a failed purge is reported and never fails the write.
+`edgePurge.ts` is the Cloudflare purge by cache tag that the api sends after a team deletion, a topic deletion, or a
+visibility change, and the worker after an account close or a public topic's image changes. A missing zone id or token
+skips it, and a failed purge is reported and never fails the write. `toUserAvatarCacheTag` and `toTeamAvatarCacheTag`
+name an avatar's tag. `purgeEdgeCacheTagsWithDeferredRetry` sends a rate-limited purge's retry in the background, and
+`waitForPendingPurgeRetries` is how a stopping process waits for it.
 
 `monitoring.ts` starts Sentry in the api and the worker and sends the error reports and the threshold warnings.
 `monitoringTracing.ts` defines what tracing reads and writes: the traces sampler, a request's transaction name and

@@ -3,6 +3,7 @@
 import { readPoolGauges, sizeConnectionPool } from "@carlnotes/db"
 import { shutdownTelemetry, startTelemetry } from "@carlnotes/models/telemetry"
 import { shutdownAnalytics } from "@carlnotes/server/analytics"
+import { waitForPendingPurgeRetries } from "@carlnotes/server/edgePurge"
 import { exitOnFatalError, shutdownMonitoring, startMonitoring } from "@carlnotes/server/monitoring"
 import { validatePersonalSourcesEmailSettings } from "@carlnotes/server/personalSourcesSettings"
 import { runWithRetries } from "@carlnotes/server/retry"
@@ -93,8 +94,12 @@ async function run(): Promise<void> {
 			} catch {}
 		}
 
-		// drain every worker before the connection and everything they report go away
+		// drain every worker and the rate-limited edge purges' retries before the connection and everything they report
+		// go away
 		await Promise.allSettled(runningWorkers)
+		await waitForPendingPurgeRetries()
+
+		// stop the gauges, close the connection, and flush what the process reports
 		stopServingDemandGauges()
 		await connection.close()
 		await shutdownTelemetry()

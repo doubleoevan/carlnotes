@@ -1,15 +1,14 @@
 // Recheck previously reported findings at the pinned commit. Local evidence can prove an absence.
 // Skip files outside the snapshot and keep unresolved findings open. Save each paid result with its cost.
 import type { InspectionKind } from "@carlnotes/contracts/enums"
-import { isPackageEvalFixturePath } from "@carlnotes/contracts/inspectionPackageChanges"
 import {
-	INSPECTION_KIND_NAMES,
 	type InspectionFindingSeverity,
 	type InspectionFindingStatus,
-	type InspectionFindingType,
 	inspectionFindingSeverities,
 	MODULE_SYMBOL_NAME,
-} from "@carlnotes/contracts/inspections"
+} from "@carlnotes/contracts/inspectionFindings"
+import { isPackageEvalFixturePath } from "@carlnotes/contracts/inspectionPackageChanges"
+import { INSPECTION_KIND_NAMES, type InspectionFindingType } from "@carlnotes/contracts/inspections"
 import { db } from "@carlnotes/db"
 import { inspectionFindings } from "@carlnotes/db/schema/inspections"
 import { type BuiltPrompt, fetchPromptTemplate } from "@carlnotes/models/prompts/fetch"

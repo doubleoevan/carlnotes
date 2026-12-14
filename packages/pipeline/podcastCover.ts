@@ -49,6 +49,19 @@ const pendingCoverDrawByObjectKey = new Map<string, Promise<PodcastCoverJpegs>>(
 // child process, so this process draws one cover at a time
 let lastCoverDraw: Promise<unknown> = Promise.resolve()
 
+// the most draws that may be waiting or under way before a request for another uncached cover is rejected
+export const MAX_QUEUED_PODCAST_COVER_DRAWS = 4
+
+/**
+ * Thrown for a request whose uncached cover would wait behind too many draws.
+ */
+export class PodcastCoverBusyError extends Error {
+	constructor() {
+		super(`${MAX_QUEUED_PODCAST_COVER_DRAWS} podcast cover draws are already waiting or under way`)
+		this.name = "PodcastCoverBusyError"
+	}
+}
+
 /**
  * Returns how many cover draws this process has waiting or under way.
  */
@@ -58,6 +71,8 @@ export function readPodcastCoverChainLength(): number {
 
 /**
  * Returns a cover's JPEG at the given size, read from storage, or drawn and stored at both sizes if it is not there.
+ * An uncached cover joins its draw if one is under way, and otherwise this throws a PodcastCoverBusyError if
+ * MAX_QUEUED_PODCAST_COVER_DRAWS draws are waiting or under way.
  */
 export async function toCachedPodcastCoverJpeg(
 	podcastCover: PodcastCover,
@@ -68,6 +83,13 @@ export async function toCachedPodcastCoverJpeg(
 	if (await attachmentExists(coverObjectKey)) {
 		return getAttachmentBytes(coverObjectKey)
 	}
+
+	// reject a new draw behind a full chain, unless a draw of the same cover is under way to join
+	const drawKey = toPodcastCoverObjectKey(podcastCover, FULL_PODCAST_COVER_SIZE)
+	const isChainFull = readPodcastCoverChainLength() >= MAX_QUEUED_PODCAST_COVER_DRAWS
+	if (isChainFull && !pendingCoverDrawByObjectKey.has(drawKey)) {
+		throw new PodcastCoverBusyError()
+	}
 	return (await drawAndStorePodcastCovers(podcastCover))[size]
 }
 
@@ -75,7 +97,7 @@ export async function toCachedPodcastCoverJpeg(
  * Draws a cover once and stores it at both sizes, after the draws that this process started before it. A cover whose
  * draw is under way joins that draw.
  */
-export function drawAndStorePodcastCovers(podcastCover: PodcastCover): Promise<PodcastCoverJpegs> {
+function drawAndStorePodcastCovers(podcastCover: PodcastCover): Promise<PodcastCoverJpegs> {
 	const drawKey = toPodcastCoverObjectKey(podcastCover, FULL_PODCAST_COVER_SIZE)
 	const pendingCoverDraw = pendingCoverDrawByObjectKey.get(drawKey)
 	if (pendingCoverDraw) {

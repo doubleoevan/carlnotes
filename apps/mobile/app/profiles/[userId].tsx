@@ -1,7 +1,7 @@
 import { showClientError } from "@carlnotes/client/apiClient"
 import { authClient } from "@carlnotes/client/authClient"
 import { fetchProfilePageRead } from "@carlnotes/client/pageReadClient"
-import { toTopicPostsPageOptions } from "@carlnotes/core/lib/cardSections"
+import { toTopicPostsPageOptions, toTopicTableCount } from "@carlnotes/core/lib/cardSections"
 import { toProfileWithUserState } from "@carlnotes/core/lib/pageUserStates"
 import { sendProfileViewOnce } from "@carlnotes/core/lib/pageViews"
 import {
@@ -154,7 +154,7 @@ export default function ProfileScreen() {
 				query.isPending
 					? false
 					: profile && (
-							<ProfileHeader profile={profile} isOwnProfile={isOwnProfile} topicCount={profile.topics.length} />
+							<ProfileHeader profile={profile} isOwnProfile={isOwnProfile} topicCount={toTopicTableCount(profile)} />
 						)
 			}
 			// the owner starts a team, and a different user invites the profile user to one, in the plain style with the

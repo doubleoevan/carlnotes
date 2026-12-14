@@ -107,7 +107,7 @@ const FULL_PAGE_READS: FullPageRead[] = [
 	// the related topic and its row
 	{ isRead: ({ text }) => text.startsWith('with "related_topic_candidates"'), toRows: () => [["topic-2", 0.2]] },
 	{
-		isRead: ({ text }) => text.includes('from "topics" where ("topics"."id" in ('),
+		isRead: ({ text }) => text.includes('from "topics" where ("topics"."id" in ($'),
 		toRows: () => [["topic-2", "Espresso", "owner-2", "public", null]],
 	},
 	// the related podcast episode and its row with its topic

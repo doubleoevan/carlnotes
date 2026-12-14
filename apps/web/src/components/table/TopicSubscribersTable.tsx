@@ -13,7 +13,9 @@ import { TableCard } from "./TableCard"
 import { TablePagination } from "./TablePagination"
 import { UserEmailLink, UserNameLink, UserPlanLink } from "./UserLinks"
 
-// Sort and page on the server while retaining totals across all pages.
+/**
+ * A topic's followers for the admin console, sorted and paged on the server, with the totals across every page.
+ */
 export function TopicSubscribersTable({ topicId }: { topicId: string }) {
 	const [page, setPage] = useState(0)
 	const [pageSize, setPageSize] = useState(TABLE_PAGE_SIZE)
@@ -25,33 +27,44 @@ export function TopicSubscribersTable({ topicId }: { topicId: string }) {
 			setPage(0)
 		},
 	}
+	// the page on view, and the default order's first page, which holds the totals and is the page on view when the
+	// table opens, so the totals are read once
 	const query = {
 		page: String(page),
 		pageSize: String(pageSize),
 		sortKey: sort.sortKey ?? undefined,
 		descending: sort.isDescending ? ("1" as const) : undefined,
 	}
+	const totalsQuery = { page: "0", pageSize: String(TABLE_PAGE_SIZE) }
+	const totalsPage = useQuery({
+		queryKey: ["admin-topic-subscribers", topicId, totalsQuery],
+		queryFn: () => fetchAdminTopicSubscribers(topicId, totalsQuery),
+		staleTime: Number.POSITIVE_INFINITY,
+	})
 	const { data, isError } = useQuery({
 		queryKey: ["admin-topic-subscribers", topicId, query],
 		queryFn: () => fetchAdminTopicSubscribers(topicId, query),
-		staleTime: 0,
+		staleTime: Number.POSITIVE_INFINITY,
 	})
-	if (!data) {
-		return isError ? (
+	const subscriberTotals = totalsPage.data?.totals
+	if (!data || !subscriberTotals) {
+		return isError || totalsPage.isError ? (
 			<p className="text-muted-foreground py-2 text-sm">Couldn't load followers.</p>
 		) : (
 			<CoffeeLoading className="min-h-0 justify-start py-2 text-sm" />
 		)
 	}
 
-	// A subscriber can leave while the last page is loading. Refresh totals from the first page.
+	// A subscriber can leave while the last page is loading. Refresh the totals and go back to the first page.
 	if (page > 0 && !data.subscribers.length) {
+		void totalsPage.refetch()
 		setPage(0)
 		return null
 	}
 
 	// Keep the footer and page controls tied to the whole topic.
-	const { subscribers: pageRows, rowCount, emailOnCount, totalEmailCount } = data
+	const { rowCount, emailOnCount, totalEmailCount } = subscriberTotals
+	const pageRows = data.subscribers
 	const pagination = {
 		page,
 		pageSize,

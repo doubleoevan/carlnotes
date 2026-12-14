@@ -3,8 +3,59 @@
 import { type Column, type SQL, sql } from "drizzle-orm"
 import { z } from "zod"
 
-// timestamps in a page boundary keep every microsecond from Postgres
-export const timedRowCursor = z.object({ at: z.iso.datetime({ precision: 6 }), id: z.string() })
+// timestamps in a page boundary keep every microsecond from Postgres. Postgres has no year zero, so a cursor in it is not
+// one a page returned
+export const timedRowCursor = z.object({
+	at: z.iso.datetime({ precision: 6 }).refine((at) => !at.startsWith("0000-")),
+	id: z.string(),
+})
+
+// a page boundary's time and row id, as a page read returns it in its cursor
+type TimedRowCursor = z.infer<typeof timedRowCursor>
+
+// the cursor a page reads from, null for the first page, the time and id columns the page is ordered by, and whether
+// the page holds the rows before the cursor or after it
+type TimedRowCursorFilterOptions = {
+	timedRowCursor: TimedRowCursor | null
+	timeColumn: Column
+	idColumn: Column
+	direction: "before" | "after"
+}
+
+/**
+ * Returns the filter of the rows before or after a cursor in the time then id order, or undefined for the first page.
+ */
+export function toTimedRowCursorFilter({
+	timedRowCursor,
+	timeColumn,
+	idColumn,
+	direction,
+}: TimedRowCursorFilterOptions): SQL | undefined {
+	if (!timedRowCursor) {
+		return undefined
+	}
+	const comparison = sql.raw(direction === "before" ? "<" : ">")
+	return sql`(${timeColumn},${idColumn}) ${comparison} (${timedRowCursor.at}::timestamptz,${timedRowCursor.id})`
+}
+
+// the rows a page read returned, one past the page if more remain, and how many rows a page holds
+type TimedRowPageOptions<Row extends TimedRowCursor> = { lookaheadRows: Row[]; pageSize: number }
+
+/**
+ * Returns a page's rows without the row read past it, and the cursor at the page's last row if more rows remain.
+ */
+export function toTimedRowPage<Row extends TimedRowCursor>({
+	lookaheadRows,
+	pageSize,
+}: TimedRowPageOptions<Row>): { pageRows: Row[]; nextCursor: string | null } {
+	// the page, and no cursor if no row was read past it
+	const pageRows = lookaheadRows.slice(0, pageSize)
+	const lastPageRow = pageRows.at(-1)
+	if (lookaheadRows.length <= pageSize || !lastPageRow) {
+		return { pageRows, nextCursor: null }
+	}
+	return { pageRows, nextCursor: toJsonCursor({ at: lastPageRow.at, id: lastPageRow.id }) }
+}
 
 /** Formats a database timestamp for a stable page boundary. */
 export function toCursorTimestamp(column: Column): SQL<string> {

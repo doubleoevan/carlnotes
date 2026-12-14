@@ -1,4 +1,5 @@
 import { type DbTransaction, db, isUniqueViolation } from "@carlnotes/db"
+import { clearPages } from "@carlnotes/db/clearPages"
 import { assertPersonalSourcesConverted, lockPersonalSourcesTopic } from "@carlnotes/db/personalSourcesLocks"
 import { teamMembers, teams } from "@carlnotes/db/schema/teams"
 import { teamTopics } from "@carlnotes/db/schema/teamTopics"
@@ -13,7 +14,6 @@ import {
 import { reportError } from "@carlnotes/server/monitoring"
 import { and, eq, inArray, isNull, notInArray } from "drizzle-orm"
 import { isLeaderRole } from "../authorization"
-import { clearPages } from "../edgeCache"
 import { deleteTopicListenerTokens } from "../podcast/podcastFeedTokens"
 import { toTopicAccessFilter } from "../topic/permissions"
 import { updateTopicSubscriberCount } from "../topic/subscriberCounts"
@@ -66,10 +66,12 @@ export async function addTopicToTeam(
 	)
 	if (addTopicResult === "added") {
 		if (changes) {
+			// rebuild the Topic's and the platform's Dashboards after the save, and clear the visitor pages now
 			changes.topicIds.push(topicId)
 			changes.platformChanged = true
 			await clearVisitorPagesOfTopic(topicId).catch((error) => reportError(error, "api-route", { teamId }))
 		} else {
+			// clear the Topic's visitor pages and rebuild its Dashboards now
 			await clearVisitorPagesOfTopic(topicId)
 			await rebuildTopicDashboardsById(topicId)
 		}

@@ -2,14 +2,16 @@
 // this topic before any model call, the turn takes no topic tool, and its stored turn names the post. a team's chat
 // ignores the post
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
-import { restoreRedisClient, stubRedisClient } from "@carlnotes/db/redisClientStub"
-import * as litellm from "@carlnotes/models/litellm"
-import { stubReservedUserSpend } from "@carlnotes/models/spendReservationTestFixtures"
+import { restoreRedisClient } from "@carlnotes/db/redisClientStub"
 import * as chat from "@carlnotes/pipeline/chat/index"
 import * as retrieveTopicPost from "@carlnotes/pipeline/chat/retrieveTopicPost"
 import { toJsonRequest, toSignedInApp } from "../testSession"
 import * as chatProposals from "./chatProposals"
-import * as chatTurnAuthorization from "./chatTurnAuthorization"
+import {
+	type AllowedChatTurnSpies,
+	type StubAllowedChatTurnOptions,
+	stubAllowedChatTurn,
+} from "./chatTurnAuthorizationTestFixtures"
 import * as chatTurnStream from "./chatTurnStream"
 import { privateChatRoute } from "./privateChat"
 
@@ -27,26 +29,13 @@ const TOPIC_POST = {
 	comments: [{ username: "roastfan", body: "The pancake part is right." }],
 }
 
-// stub user-1 as the topic's owner, allowed to chat and to edit under the given gate, with the turn's largest cost
-// reserved and sk-user as the key, and return the spies the cases read
-function stubAllowedChatTurn(gateName: "authorizeChatTurn" | "authorizeTeamChatTurn"): {
-	loadKeySpy: ReturnType<typeof spyOn>
+// stub user-1 as the topic's owner, allowed to chat and to edit under the given gate, and return the spies on the key
+// load and the post's load
+function stubAllowedTopicPostChatTurn(gateName: StubAllowedChatTurnOptions["gateName"]): AllowedChatTurnSpies & {
 	loadTopicPostSpy: ReturnType<typeof spyOn<typeof retrieveTopicPost, "loadTopicPostChatContext">>
 } {
-	// user-1 may chat and edit under the gate, over a fake Redis
-	stubRedisClient()
-	spyOn(chatTurnAuthorization, gateName).mockResolvedValue({
-		status: "allowed",
-		userId: "user-1",
-		isTopicOwner: true,
-		isPersisted: true,
-		canEditTopic: true,
-	})
-
-	// every turn's largest cost is reserved, the key load returns sk-user, and the post's load is spied
-	stubReservedUserSpend()
 	return {
-		loadKeySpy: spyOn(litellm, "loadOrProvisionUserLiteLLMKey").mockResolvedValue("sk-user"),
+		...stubAllowedChatTurn({ gateName, isTopicOwner: true, canEditTopic: true }),
 		loadTopicPostSpy: spyOn(retrieveTopicPost, "loadTopicPostChatContext"),
 	}
 }
@@ -63,15 +52,15 @@ function askAboutTopicPost(body: Record<string, unknown> = {}): Promise<Response
 
 // a draft, a post that is gone, and a post of another topic all load as no post
 test("a question naming a post this topic does not show is rejected before any model call", async () => {
-	const { loadKeySpy, loadTopicPostSpy } = stubAllowedChatTurn("authorizeChatTurn")
+	const { loadOrProvisionUserLiteLLMKeySpy, loadTopicPostSpy } = stubAllowedTopicPostChatTurn("authorizeChatTurn")
 	loadTopicPostSpy.mockResolvedValue(null)
 	expect((await askAboutTopicPost()).status).toBe(404)
 	expect(loadTopicPostSpy).toHaveBeenCalledWith({ topicId: "topic-1", topicPostId: "post-1", userId: "user-1" })
-	expect(loadKeySpy).not.toHaveBeenCalled()
+	expect(loadOrProvisionUserLiteLLMKeySpy).not.toHaveBeenCalled()
 })
 
 test("a question is never asked from the podcast player and from a post's page at once", async () => {
-	const { loadTopicPostSpy } = stubAllowedChatTurn("authorizeChatTurn")
+	const { loadTopicPostSpy } = stubAllowedTopicPostChatTurn("authorizeChatTurn")
 	const response = await askAboutTopicPost({
 		isSpoken: true,
 		podcastEpisodeChapter: { podcastEpisodeId: "episode-1", chapterPosition: 0 },
@@ -82,7 +71,7 @@ test("a question is never asked from the podcast player and from a post's page a
 
 // the owner may edit the topic, and the post's chat still binds no topic tool and answers no proposal
 test("an owner's question about a post reads the post, binds no topic tool, and stores the post on its turn", async () => {
-	const { loadTopicPostSpy } = stubAllowedChatTurn("authorizeChatTurn")
+	const { loadTopicPostSpy } = stubAllowedTopicPostChatTurn("authorizeChatTurn")
 	loadTopicPostSpy.mockResolvedValue(TOPIC_POST)
 	const answerChatProposalSpy = spyOn(chatProposals, "answerChatProposal")
 	const streamChatReplySpy = spyOn(chat, "streamChatReply").mockResolvedValue({} as never)
@@ -103,7 +92,7 @@ test("an owner's question about a post reads the post, binds no topic tool, and 
 })
 
 test("a team chat turn naming a post is answered as an ordinary team chat turn", async () => {
-	const { loadTopicPostSpy } = stubAllowedChatTurn("authorizeTeamChatTurn")
+	const { loadTopicPostSpy } = stubAllowedTopicPostChatTurn("authorizeTeamChatTurn")
 	const streamChatReplySpy = spyOn(chat, "streamChatReply").mockResolvedValue({} as never)
 	const streamChatTurnSpy = spyOn(chatTurnStream, "streamChatTurn").mockReturnValue(new Response("streamed"))
 	const response = await toSignedInApp(privateChatRoute, "user-1").request(

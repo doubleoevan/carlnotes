@@ -4,9 +4,9 @@
 // the Topic's shared page copies are cleared after it. a second call finds findings_written_at set and writes nothing
 
 import type { InspectionKind } from "@carlnotes/contracts/enums"
+import type { InspectionFindingCounts } from "@carlnotes/contracts/inspectionFindings"
 import { type InspectionPackageChange, isPackageEvalFixturePath } from "@carlnotes/contracts/inspectionPackageChanges"
 import type { StoredInspectionReportCard } from "@carlnotes/contracts/inspectionReportCards"
-import type { InspectionFindingCounts } from "@carlnotes/contracts/inspections"
 import { type DbTransaction, db } from "@carlnotes/db"
 import { inspectionFindingEvents, inspectionFindings, inspections } from "@carlnotes/db/schema/inspections"
 import { topics } from "@carlnotes/db/schema/topics"
@@ -268,6 +268,7 @@ async function updateInspectionFindings(
 				values[name] = sql`case ${inspectionFindings.id} ${sql.join(cases, sql` `)} else ${column} end`
 			}
 		}
+		// update the batch's findings in one statement
 		await transaction
 			.update(inspectionFindings)
 			.set(values)
@@ -301,8 +302,10 @@ async function readPackageChangesForGrading(
 				: [],
 		),
 	)
+	// each open package review the publication does not cover, by the Inspection that last saw it
 	const missingFingerprintsByInspectionId = new Map<string, Set<string>>()
 	for (const row of storedFindings) {
+		// skip a finding that is not an open package review, or one the publication covers
 		if (
 			row.findingType !== "reviewPackageChange" ||
 			!row.lastSeenInspectionId ||
@@ -311,10 +314,12 @@ async function readPackageChangesForGrading(
 		) {
 			continue
 		}
+		// add the review's fingerprint to its Inspection's set
 		const fingerprints = missingFingerprintsByInspectionId.get(row.lastSeenInspectionId) ?? new Set<string>()
 		fingerprints.add(row.fingerprint)
 		missingFingerprintsByInspectionId.set(row.lastSeenInspectionId, fingerprints)
 	}
+	// the publication's rows as they are if no review is missing
 	if (!missingFingerprintsByInspectionId.size) {
 		return publication.rows
 	}

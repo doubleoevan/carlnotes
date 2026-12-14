@@ -58,7 +58,7 @@ test("a replaced image deletes the visitor copy of the topic page, so the next r
 	const storedValueByKey = stubRedisClient()
 	storedValueByKey.set(toVisitorTopicPageKey("topic-1"), JSON.stringify({ imageHash: "old-hash" }))
 	spyOn(topicCovers, "forgetTopicCovers").mockResolvedValue(undefined)
-	const purgeSpy = spyOn(edgePurge, "purgeEdgeCacheTagAfterDeletion").mockResolvedValue(undefined)
+	const purgeSpy = spyOn(edgePurge, "purgeEdgeCacheTagsAndWait").mockResolvedValue(undefined)
 
 	// the new image is the current one, and the copy that named the old one is gone
 	await replaceTopicImage({
@@ -78,34 +78,40 @@ test("a replaced image deletes the visitor copy of the topic page, so the next r
 })
 
 test("cover cleanup bounds listings and deletes only after every prefix succeeds", async () => {
-	// list the show and three hundred episode covers
+	// list the show and three hundred podcast episode covers
 	spyOn(podcastFeedCache, "deletePodcastFeedCache").mockResolvedValue(undefined)
-	const ids = Array.from({ length: 300 }, (_, index) => String(index).padStart(3, "0"))
+	const podcastEpisodeIds = Array.from({ length: 300 }, (_, index) => String(index).padStart(3, "0"))
+
+	// each read of a page of podcast episode ids returns the next hundred after its cursor
 	stubConnectionPool(({ text, values }) => {
 		expect(values.at(-1)).toBe(100)
-		const after = text.includes(" > ") ? String(values.at(-2)) : ""
-		return ids
-			.filter((id) => id > after)
+		const afterPodcastEpisodeId = text.includes(" > ") ? String(values.at(-2)) : ""
+		return podcastEpisodeIds
+			.filter((podcastEpisodeId) => podcastEpisodeId > afterPodcastEpisodeId)
 			.slice(0, 100)
-			.map((id) => [id])
+			.map((podcastEpisodeId) => [podcastEpisodeId])
 	})
-	const remove = spyOn(store, "deleteStoredObjects").mockResolvedValue(undefined)
-	let active = 0
+
+	// count the listings that run at once, and keep the deletes
+	const deleteStoredObjectsSpy = spyOn(store, "deleteStoredObjects").mockResolvedValue(undefined)
+	let runningListingCount = 0
 	let peakRequestCount = 0
-	const list = spyOn(store, "listStoredObjectKeys").mockImplementation(async (prefix) => {
+	const listStoredObjectKeysSpy = spyOn(store, "listStoredObjectKeys").mockImplementation(async (objectKeyPrefix) => {
 		// let every available slot fill
-		active++
-		peakRequestCount = Math.max(peakRequestCount, active)
+		runningListingCount++
+		peakRequestCount = Math.max(peakRequestCount, runningListingCount)
 		await Promise.resolve()
-		active--
-		return [prefix]
+		runningListingCount--
+		return [objectKeyPrefix]
 	})
+
+	// at most eight listings run at once, and every cover's key is deleted
 	await topicCovers.forgetTopicCovers("topic")
 	expect(peakRequestCount).toBeLessThanOrEqual(8)
-	expect(new Set(remove.mock.calls[0]?.[0]).size).toBe(301)
+	expect(new Set(deleteStoredObjectsSpy.mock.calls[0]?.[0]).size).toBe(301)
 
 	// a failed listing leaves every stored cover in place
-	list.mockRejectedValueOnce(new Error("listing failed"))
+	listStoredObjectKeysSpy.mockRejectedValueOnce(new Error("listing failed"))
 	await expect(topicCovers.forgetTopicCovers("topic")).rejects.toThrow("listing failed")
-	expect(remove).toHaveBeenCalledTimes(1)
+	expect(deleteStoredObjectsSpy).toHaveBeenCalledTimes(1)
 })

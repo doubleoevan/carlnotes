@@ -4,13 +4,14 @@
 // dialog shows the subject's issues in the issues list. a reader who may read Fix Prompts gets Fix all on the overall
 // row and Fix on each subject row with open issues, and anyone else sees the rows alone
 
+import { actionableInspectionFindingStatuses } from "@carlnotes/contracts/inspectionFindings"
 import type { PackageCoverageGap } from "@carlnotes/contracts/inspectionPackageChanges"
 import {
 	type InspectionReportCard as InspectionReportCardFields,
 	toInspectionScoreText,
 	toOpenCount,
 } from "@carlnotes/contracts/inspectionReportCards"
-import { actionableInspectionFindingStatuses, type InspectionSubject } from "@carlnotes/contracts/inspections"
+import type { InspectionSubject } from "@carlnotes/contracts/inspections"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { type InspectionScoreColors, toInspectionScoreColors } from "@carlnotes/nightshift/inspectionReadmeBadge"
 import { type ComponentType, type ReactNode, useState } from "react"

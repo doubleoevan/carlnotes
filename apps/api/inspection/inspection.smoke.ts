@@ -17,7 +17,7 @@ import { deleteUserLiteLLMKey } from "@carlnotes/models/litellm"
 import { and, eq } from "drizzle-orm"
 import { TEST_ANALYTICS_PROPERTIES } from "../analyticsTestFixtures"
 import { toAcceptedTermsFields } from "../testSession"
-import { deleteUser } from "../users"
+import { startAccountClose } from "../users"
 import { createInspectionTopic } from "./createInspectionTopic"
 import { readFixPrompt } from "./fixPromptRead"
 
@@ -145,12 +145,13 @@ async function checkPodcastEpisodeAndFilm(topicId: string): Promise<void> {
 
 // the Fix Prompt comes back at once in both formats
 async function checkFixPrompt(topicId: string, inspectionFindingId: string, inspectionId: string): Promise<void> {
-	// Check the actual receipt ledger on either side of the export.
+	// the Inspection's model call rows, read before and after the export
 	const attempts = (): Promise<{ id: string }[]> =>
 		db
 			.select({ id: inspectionModelCalls.id })
 			.from(inspectionModelCalls)
 			.where(eq(inspectionModelCalls.inspectionId, inspectionId))
+	// read the Fix Prompt between two counts of the Inspection's model calls
 	const before = await attempts()
 	const readResult = await readFixPrompt({ userId: ownerId, topicId, inspectionFindingId })
 	const formats = readResult.outcome === "returned" ? readResult.fixPrompt.formats.map(({ format }) => format) : []
@@ -196,8 +197,9 @@ try {
 		}
 	}
 } finally {
-	// the account and everything it owns, its stored files included, then its LiteLLM key
-	await deleteUser(ownerId, ownerId, TEST_ANALYTICS_PROPERTIES)
+	// the account and everything it owns, its stored files included, which the worker's account close deletes, then its
+	// LiteLLM key
+	await startAccountClose(ownerId, ownerId, TEST_ANALYTICS_PROPERTIES)
 	await deleteUserLiteLLMKey(ownerId)
 }
 

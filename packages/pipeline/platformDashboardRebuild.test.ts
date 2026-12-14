@@ -18,6 +18,7 @@ afterEach(() => {
 test.each([true, false])(
 	"a failed rebuild preserves each window's withdrawal or publication state (withdraw=%p)",
 	async (withdraw) => {
+		// both windows' public copies cached, both rows locked and updated, and a worker that cannot be reached
 		const windows = ["day", "week"] as const
 		const keys = windows.map(toVisitorPlatformDashboardPageKey)
 		const cache = stubRedisClient(new Map(keys.map((key) => [key, "public copy"])))
@@ -28,12 +29,13 @@ test.each([true, false])(
 					? windows.map((window) => [window])
 					: [],
 		)
-		const purge = spyOn(edge, "purgeEdgeCacheTagAfterDeletion").mockResolvedValue()
+		const purgeSpy = spyOn(edge, "purgeEdgeCacheTagsWithDeferredRetry").mockResolvedValue()
 		const signal = spyOn(dashboardWorkflows, "startPlatformDashboardWorkflow").mockRejectedValue(
 			new Error("worker offline"),
 		)
 		spyOn(monitoring, "reportError").mockImplementation(() => {})
 		await rebuildPlatformDashboard(withdraw)
+
 		// Both durable rows advance under the same lock even when the worker cannot be reached.
 		expect(queries.some(({ text }) => text.includes("order by") && text.endsWith("for update"))).toBe(true)
 		const update = queries.find(({ text }) => text.startsWith("update"))
@@ -41,16 +43,20 @@ test.each([true, false])(
 			expect(update?.text).toContain('"generation"+1')
 		}
 
+		// nothing is deleted, and the rebuild is asked for once
 		expect(queries.some(({ text }) => text.startsWith("delete"))).toBe(false)
 		expect(signal).toHaveBeenCalledTimes(1)
+
+		// a withdrawal clears both windows at the origin and the edge
 		if (withdraw) {
 			expect(update).toBeUndefined()
 			expect(keys.every((key) => !cache.has(key))).toBe(true)
-			expect(purge.mock.calls).toEqual([windows.map(edge.toPlatformDashboardCacheTag)])
+			expect(purgeSpy.mock.calls).toEqual([windows.map(edge.toPlatformDashboardCacheTag)])
 		} else {
+			// a publication leaves the series, the cached copies, and the edge alone
 			expect(update?.text).not.toContain('"series" =')
 			expect(keys.every((key) => cache.has(key))).toBe(true)
-			expect(purge).not.toHaveBeenCalled()
+			expect(purgeSpy).not.toHaveBeenCalled()
 		}
 	},
 )

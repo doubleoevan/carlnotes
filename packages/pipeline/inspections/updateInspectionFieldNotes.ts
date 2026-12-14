@@ -1,7 +1,8 @@
 // Field notes use the shared budget left after architecture, rechecks and fix guidance.
 // Saving the notes once prevents a retry from paying for the same update.
 import type { InspectionKind } from "@carlnotes/contracts/enums"
-import { INSPECTION_KIND_NAMES, type InspectionDismissalReason } from "@carlnotes/contracts/inspections"
+import type { InspectionDismissalReason } from "@carlnotes/contracts/inspectionFindings"
+import { INSPECTION_KIND_NAMES } from "@carlnotes/contracts/inspections"
 import { toOneLineText } from "@carlnotes/contracts/text"
 import { TOPIC_MEMORY_TEXT_LIMIT } from "@carlnotes/contracts/topicMemories"
 import { db } from "@carlnotes/db"

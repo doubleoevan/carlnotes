@@ -2,11 +2,10 @@
 // order up to the limits, or the architecture chapter alone if no finding is left to narrate, with what the cold open,
 // the chapters' background, and the sign-off say. it reads no podcast cutoff and no podcast switch
 import type { InspectionKind } from "@carlnotes/contracts/enums"
+import type { InspectionFindingCounts, InspectionFindingImpact } from "@carlnotes/contracts/inspectionFindings"
 import {
 	INSPECTION_KINDS,
 	INSPECTION_TOP_FINDING_COUNT,
-	type InspectionFindingCounts,
-	type InspectionFindingImpact,
 	type InspectionTrigger,
 } from "@carlnotes/contracts/inspections"
 import { db } from "@carlnotes/db"

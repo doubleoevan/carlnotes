@@ -8,6 +8,8 @@ import {
 	FREE_USER_ACCESS_ROW,
 	restoreConnectionPool,
 	stubConnectionPool,
+	toAccessRows,
+	toAdminGateRows,
 } from "@carlnotes/db/connectionPoolStub"
 import { listSourceFiles } from "@carlnotes/server/sourceFileTestFixtures"
 import {
@@ -165,7 +167,7 @@ test("only the topic owner and an admin may view the owner details", async () =>
 		if (text.includes('from "team_members"')) {
 			return [["member-1", "member"]]
 		}
-		return values.includes("admin-1") ? [ADMIN_USER_ACCESS_ROW] : [FREE_USER_ACCESS_ROW]
+		return toAccessRows(values)
 	})
 	const teamTopic = { id: "topic-1", ownerId: "owner-1", visibility: "public", teamId: "team-1" } as const
 
@@ -211,7 +213,7 @@ test("the gate decides who posts and who moderates reactions and comments", asyn
 		if (values.includes("blocked-1")) {
 			return [["user", "free", null, 1, new Date()]]
 		}
-		return values.includes("admin-1") ? [ADMIN_USER_ACCESS_ROW] : [FREE_USER_ACCESS_ROW]
+		return toAccessRows(values)
 	})
 	const publicTopic = { id: "topic-1", ownerId: "owner-1", visibility: "public", teamId: null } as const
 	const privateTopic = { ...publicTopic, id: "topic-2", visibility: "private" } as const
@@ -271,11 +273,8 @@ test("a post on a private Topic with Personal sources left to convert is closed 
 			return [["topic-2"]]
 		}
 
-		// each user's access row
-		if (!text.includes('from "users"')) {
-			return []
-		}
-		return values.includes("admin-1") ? [ADMIN_USER_ACCESS_ROW] : [FREE_USER_ACCESS_ROW]
+		// each user's access row, and no rows for any other query
+		return toAdminGateRows({ text, values })
 	})
 
 	// the owner posts, and an admin and a team member do not

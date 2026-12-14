@@ -1,5 +1,5 @@
 import { sendInspectionRepositoryCheck } from "@carlnotes/client/inspectionClient"
-import type { InspectionRepositoryLineData } from "@carlnotes/contracts/inspections"
+import type { InspectionRepositoryLineData } from "@carlnotes/contracts/inspectionRepositories"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { type ComponentType, type ReactNode, useState } from "react"
 import { REPOSITORY_ACTIONS_COPY, toFailureLine, toPauseLine } from "../lib/inspectionRepositoryActions"

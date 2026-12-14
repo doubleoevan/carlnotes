@@ -6,20 +6,31 @@ import { ChevronLeft, ChevronRight } from "lucide-react"
 import { type MouseEvent, type ReactNode, useLayoutEffect, useRef } from "react"
 import { MENU_BUTTON_CLASS } from "@/lib/styleClasses"
 
-// one control in the row. its onClick saves where the control sits on screen
+// the handlers that read a control's page ahead once a pointer moves onto it or it takes focus
+type ReadAheadProps = { onMouseEnter: () => void; onFocus: () => void }
+
+// one control in the row. its onClick saves where the control sits on screen, and its readAheadProps go on the control
 type PageControl = {
 	linkedPageNumber: number
 	label: ReactNode
 	className: string
 	isCurrentPage: boolean
 	onClick: (event: MouseEvent<HTMLElement>) => void
+	readAheadProps: ReadAheadProps
 }
 
 // the row's accessible name, the current page from 1, and how many pages the list has.
 // a row of buttons takes the callback that opens a page, and a row of links takes the callback that renders one link.
 // a row of links also takes how many rows the list has, and whether the server pages the list, so its html holds one
-// page alone. a className replaces the row's spacing
-type PaginationProps = { ariaLabel: string; pageNumber: number; pageCount: number; className?: string } & (
+// page alone. a list the server pages may read a page ahead once a reader points at its control. a className replaces
+// the row's spacing
+type PaginationProps = {
+	ariaLabel: string
+	pageNumber: number
+	pageCount: number
+	onReadAheadPage?: (pageNumber: number) => void
+	className?: string
+} & (
 	| {
 			onOpenPage: (pageNumber: number) => void
 			renderPageLink?: undefined
@@ -43,6 +54,7 @@ export function Pagination({
 	pageNumber,
 	pageCount,
 	onOpenPage,
+	onReadAheadPage,
 	renderPageLink,
 	rowCount,
 	isPagedOnServer = false,
@@ -71,7 +83,14 @@ export function Pagination({
 	}, [pageNumber])
 
 	// a page control as a button that opens its page
-	const renderPageButton = ({ linkedPageNumber, label, className, isCurrentPage, onClick }: PageControl) => (
+	const renderPageButton = ({
+		linkedPageNumber,
+		label,
+		className,
+		isCurrentPage,
+		onClick,
+		readAheadProps,
+	}: PageControl) => (
 		<button
 			type="button"
 			aria-current={isCurrentPage ? "page" : undefined}
@@ -80,6 +99,7 @@ export function Pagination({
 				onClick(event)
 				onOpenPage?.(linkedPageNumber)
 			}}
+			{...readAheadProps}
 			className={className}
 		>
 			{label}
@@ -113,6 +133,7 @@ export function Pagination({
 				className: toPageControlClass({ isCurrentPage }),
 				isCurrentPage,
 				onClick: (event) => saveClickedControlTop(event, linkedPageNumber),
+				readAheadProps: toReadAheadProps(() => onReadAheadPage?.(linkedPageNumber)),
 			})
 		)
 	// a row of links shows without JavaScript only for a list the html does not hold whole: one the server pages, or one
@@ -150,6 +171,11 @@ export function Pagination({
 			</ul>
 		</nav>
 	)
+}
+
+// the handlers that read a page ahead once a pointer moves onto its control or the control takes focus
+function toReadAheadProps(readAhead: () => void): ReadAheadProps {
+	return { onMouseEnter: readAhead, onFocus: readAhead }
 }
 
 // every slot in the row is one width, gaps included, so a row of a given length never shifts sideways

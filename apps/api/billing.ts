@@ -261,25 +261,44 @@ export async function reportManualScanOverage(userId: string): Promise<void> {
 	}
 }
 
+// how long a revenue total stays fresh after its read settles
+const REVENUE_FRESH_MS = 60_000
+
+// the current reporting window's revenue: its last settled total, when that total goes stale, and the read in progress
+type RevenueRead = { since: number; totalCents?: number; expiresAt: number; refresh?: Promise<number | null> }
+
 // Keep only the current reporting window and share in-flight pagination across console requests.
-let revenueRead: { since: number; expiresAt: number; result: Promise<number | null> } | undefined
+let revenueRead: RevenueRead | undefined
 
 /**
  * Total web billing revenue in cents since the given time, from balance transactions that already net fees and refunds.
- * Returns null if the web billing provider is unreachable, so the admin totals still render.
+ * A stale total returns at once while one shared read refreshes it in the background, so only a reporting window's
+ * first read waits on the pages. Returns null if that first read finds the web billing provider unreachable.
  */
 export function readWebBillingTotalRevenueCents(sinceUnixSeconds: number): Promise<number | null> {
-	if (revenueRead?.since === sinceUnixSeconds && revenueRead.expiresAt > Date.now()) {
-		return revenueRead.result
+	// a new reporting window starts with no total
+	if (revenueRead?.since !== sinceUnixSeconds) {
+		revenueRead = { since: sinceUnixSeconds, expiresAt: 0 }
 	}
-	const result = loadNetRevenue(sinceUnixSeconds)
-	revenueRead = { since: sinceUnixSeconds, expiresAt: Date.now() + 60_000, result }
-	void result.then((value) => {
-		if (value === null && revenueRead?.result === result) {
-			revenueRead = undefined
+	const currentRevenueRead = revenueRead
+	if (currentRevenueRead.totalCents !== undefined && currentRevenueRead.expiresAt > Date.now()) {
+		return Promise.resolve(currentRevenueRead.totalCents)
+	}
+
+	// start one shared read, which keeps a total for a minute from when it settles and never keeps a failure
+	currentRevenueRead.refresh ??= loadNetRevenue(sinceUnixSeconds).then((totalCents) => {
+		currentRevenueRead.refresh = undefined
+		if (totalCents !== null) {
+			currentRevenueRead.totalCents = totalCents
+			currentRevenueRead.expiresAt = Date.now() + REVENUE_FRESH_MS
 		}
+		return totalCents
 	})
-	return result
+
+	// a stale total returns at once, and a first read waits on the shared one
+	return currentRevenueRead.totalCents === undefined
+		? currentRevenueRead.refresh
+		: Promise.resolve(currentRevenueRead.totalCents)
 }
 
 async function loadNetRevenue(sinceUnixSeconds: number): Promise<number | null> {
@@ -322,12 +341,15 @@ async function reconcileWebSubscription(
 	subscriptionId: string,
 	storedSubscriptionId?: string,
 ): Promise<BillingProjection | null | undefined> {
+	// read the subscription as the provider holds it now, and reject one that belongs to another user
 	const client = webBillingClient()
 	const options = { timeout: 4000, maxNetworkRetries: 0 }
 	const current = await client.subscriptions.retrieve(subscriptionId, {}, options)
 	if (current.metadata.userId !== userId || current.id !== subscriptionId) {
 		throw new Error("Subscription ownership mismatch")
 	}
+
+	// a paid subscription needs one configured price, and an unpaid one clears only the subscription the row stores
 	const projection = toPaidSubscription(current)
 	if (!projection && ENTITLED_WEB_BILLING_STATUSES.has(current.status)) {
 		throw new Error("Web subscription has no unique configured price")
@@ -356,8 +378,13 @@ export async function cancelUserSubscription(userId: string): Promise<void> {
 	if (!webBillingSubscription) {
 		return
 	}
-	// cancel immediately instead of at the period end. the account it belongs to is going away
-	await webBillingClient().subscriptions.cancel(webBillingSubscription.providerSubscriptionId)
+	// cancel immediately instead of at the period end, because the account it belongs to is going away. a subscription
+	// that an earlier close canceled is left
+	const providerSubscriptions = webBillingClient().subscriptions
+	const providerSubscription = await providerSubscriptions.retrieve(webBillingSubscription.providerSubscriptionId)
+	if (providerSubscription.status !== "canceled") {
+		await providerSubscriptions.cancel(webBillingSubscription.providerSubscriptionId)
+	}
 }
 
 // a web subscriber's customer and subscription ids

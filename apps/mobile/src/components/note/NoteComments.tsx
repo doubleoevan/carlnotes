@@ -31,6 +31,7 @@ const ELEMENTS: NoteCommentsElements = {
 			<Text>Try again</Text>
 		</Button>
 	),
+	More: SOCIAL_ELEMENTS.More,
 	Header: SOCIAL_ELEMENTS.Header,
 	Author: ({ author }) =>
 		author ? (

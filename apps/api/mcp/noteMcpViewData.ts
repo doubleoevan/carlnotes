@@ -1,11 +1,27 @@
-// the note MCP view's data: a page's notes in the site's shape, and the note a call opened or saved, beside the
-// caller's identity
+// the note MCP view's data: one page of a page's notes in the site's shape, and the note a call opened or saved,
+// beside the caller's identity
 
 import type { NoteResponse, NotesResponse } from "@carlnotes/contracts/notes"
 import { loadNotesPayload, loadVisibleNote, toNoteResponse, type VisibleNote } from "../note/notePayloads"
 import { type NotePage, toNotePageLink } from "../note/permissions"
 import { loadMcpViewSession, toMcpViewMeta } from "./mcpViewData"
+import { MCP_PAGE_SIZE } from "./results"
 import type { ToolCaller } from "./toolCaller"
+
+/**
+ * Loads one page of a page's notes as the note tools and MCP views read them, after the cursor if one is given.
+ */
+export function loadMcpNotesPayload({
+	userId,
+	page,
+	noteCursorText,
+}: {
+	userId: string | null
+	page: NotePage
+	noteCursorText?: string
+}): Promise<NotesResponse | null> {
+	return loadNotesPayload(userId, page, { cursor: noteCursorText, cursorPageSize: MCP_PAGE_SIZE })
+}
 
 /**
  * Returns a page's notes as the note MCP view reads them, with the note it opens or null for the list.
@@ -43,9 +59,7 @@ export async function loadOpenedNoteMcpViewMeta({
 	visibleNote: VisibleNote
 	openedNote: NoteResponse
 }): Promise<Record<string, unknown> | undefined> {
-	const notesResponse = await loadNotesPayload(visibleNote.userId, visibleNote.page, {
-		shouldLoadAllNotesForMcpView: true,
-	})
+	const notesResponse = await loadMcpNotesPayload({ userId: visibleNote.userId, page: visibleNote.page })
 	return notesResponse
 		? await toNoteMcpViewMeta({ toolCaller, page: visibleNote.page, notesResponse, openedNote })
 		: undefined

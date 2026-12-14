@@ -47,7 +47,8 @@ type PodcastEpisodeChaptersProps = {
 /**
  * A podcast episode's chapters as a list. A row opens its topic finding's note, or the popup of the Inspection Finding
  * it narrates, and its title and its pill play the chapter.
- * Its thumbs rate the finding, or the chapter itself once its finding was filtered out.
+ * Its thumbs rate the finding, or the chapter itself once its finding was filtered out. A reader who rates reads the
+ * shown chapters' Inspection Findings in one request.
  */
 export function PodcastEpisodeChapters({
 	podcastEpisode,
@@ -61,6 +62,9 @@ export function PodcastEpisodeChapters({
 			playerChapterIndex={playerChapterIndex}
 			isExpanded={isExpanded}
 			chapterTopicFeed={chapterTopicFeed}
+			inspectionTopicId={
+				chapterTopicFeed.isRatable && chapterTopicFeed.topic.inspectionKind ? chapterTopicFeed.topic.id : undefined
+			}
 			List={ChapterList}
 			Row={PodcastEpisodeChapterRow}
 		/>

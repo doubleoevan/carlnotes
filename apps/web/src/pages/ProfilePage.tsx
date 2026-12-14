@@ -3,7 +3,7 @@ import { fetchProfilePageRead } from "@carlnotes/client/pageReadClient"
 import { fetchAddableTopics } from "@carlnotes/client/topicClient"
 import { type ProfileResponse, toProfilePageTitle } from "@carlnotes/contracts/profilePage"
 import type { ProfileTeamStatus } from "@carlnotes/contracts/profiles"
-import { toTopicPostsPageOptions } from "@carlnotes/core/lib/cardSections"
+import { toTopicPostsPageOptions, toTopicTableCount } from "@carlnotes/core/lib/cardSections"
 import { toProfileChatContext } from "@carlnotes/core/lib/chatConversations"
 import { toProfileWithUserState } from "@carlnotes/core/lib/pageUserStates"
 import { sendProfileViewOnce } from "@carlnotes/core/lib/pageViews"
@@ -265,7 +265,7 @@ export function ProfilePage() {
 			    user to one */}
 			<ProfilePageHeader
 				profile={profile}
-				topicCount={profile.topics.length}
+				topicCount={toTopicTableCount(profile)}
 				profileTeamStatuses={profileTeamStatuses}
 				onLoadProfileTeamStatuses={handleLoadProfileTeamStatuses}
 				onNewTopic={openNewTopicDialog}

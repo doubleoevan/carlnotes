@@ -5,8 +5,8 @@ import type {
 	InspectionFindingCounts,
 	InspectionFindingEventKind,
 	InspectionFindingStatus,
-	InspectionFindingType,
-} from "@carlnotes/contracts/inspections"
+} from "@carlnotes/contracts/inspectionFindings"
+import type { InspectionFindingType } from "@carlnotes/contracts/inspections"
 import type { InspectionRecheckResult } from "./inspectionCheckpoint"
 import { matchStoredInspectionFindings, readSymbolLines, toSymbolLinesHash } from "./inspectionFindingFingerprint"
 import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"

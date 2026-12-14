@@ -8,6 +8,7 @@ import { runWithRequestMemo, runWithRowMemo } from "@carlnotes/db/requestMemo"
 import { FetchedSourceLimitError } from "@carlnotes/db/topicSourceCapacity"
 import { shutdownTelemetry, startTelemetry } from "@carlnotes/models/telemetry"
 import { shutdownAnalytics } from "@carlnotes/server/analytics"
+import { waitForPendingPurgeRetries } from "@carlnotes/server/edgePurge"
 import { reportError, shutdownMonitoring, startMonitoring } from "@carlnotes/server/monitoring"
 import { validatePersonalSourcesEmailSettings } from "@carlnotes/server/personalSourcesSettings"
 import { startRuntimeGauges } from "@carlnotes/server/runtimeGauges"
@@ -386,12 +387,13 @@ async function flushProcess(): Promise<void> {
 	await connectionPool.end().catch(() => undefined)
 }
 
-// the platform stops a replica with SIGTERM on every deploy. drain it, so a request in flight finishes and a stream's
-// client reconnects elsewhere, then exit. the api and the web service both start this entry, and a test that imports
-// it installs no handler
+// the platform stops a replica with SIGTERM on every deploy. drain it, so that a request in progress and a rate-limited
+// edge purge's retry finish, and a stream's client reconnects elsewhere, then exit. the api and the web service both
+// start this entry, and a test that imports it installs no handler
 if (import.meta.main) {
 	process.once("SIGTERM", () => {
-		void drain({ ...readDrainSettings(), flush: flushProcess }).finally(() => process.exit(0))
+		const drainOptions = { ...readDrainSettings(), waitForBackgroundWork: waitForPendingPurgeRetries }
+		void drain({ ...drainOptions, flush: flushProcess }).finally(() => process.exit(0))
 	})
 }
 

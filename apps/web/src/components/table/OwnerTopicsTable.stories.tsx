@@ -4,7 +4,7 @@ import { fetchAdminTopicSubscribers } from "@carlnotes/client/billingClient"
 import { fetchScanNote } from "@carlnotes/client/topicClient"
 import { TEST_OWN_PROFILE_TOPICS } from "@carlnotes/contracts/activityTestFixtures"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
-import { fn, mocked } from "storybook/test"
+import { expect, fn, mocked } from "storybook/test"
 import { TOPIC_SUBSCRIBER_PAGE_FIXTURE } from "../../../.storybook/fixtures/adminUsers"
 import { OWNER_TOPIC_FIXTURES, SCAN_NOTE_FIXTURE } from "../../../.storybook/fixtures/topics"
 import { toTableBodyDecorator } from "../../../.storybook/tableDecorators"
@@ -40,12 +40,20 @@ export const Default: Story = {}
 // controls
 export const OnProfile: Story = { args: { topics: TEST_OWN_PROFILE_TOPICS, profileUserId: "user-carl" } }
 
-// in the admin console, the first topic's subscribers, opened by a click on its subscriber count
+// in the admin console, the first topic's subscribers, read only once a click on its subscriber count opens them under
+// the row with the count marked open
 export const SubscribersOpen: Story = {
 	args: { canListSubscribers: true },
 	play: async ({ canvas, userEvent }) => {
-		await userEvent.click(canvas.getByRole("button", { name: /followers, 12$/ }))
+		// no subscriber is read before the count opens them
+		const subscriberCountButton = canvas.getByRole("button", { name: /followers, 12$/ })
+		await expect(fetchAdminTopicSubscribers).not.toHaveBeenCalled()
+
+		// the click reads the subscribers, shows them, and marks the count open
+		await userEvent.click(subscriberCountButton)
 		await canvas.findByText("carlos@example.com")
+		await expect(fetchAdminTopicSubscribers).toHaveBeenCalledTimes(1)
+		await expect(subscriberCountButton).toHaveAttribute("aria-expanded", "true")
 	},
 }
 

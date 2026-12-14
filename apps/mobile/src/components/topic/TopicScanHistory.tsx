@@ -33,7 +33,8 @@ export function TopicScanHistory({
 	topic: TopicResponse
 	onTopicMemoryRemoved?: () => void
 }) {
-	// the web's five-row pages, each later page read ahead from the server, while keeping each scan's note lazy
+	// the web's five-row pages, each later page read from the server once its page button is touched, while keeping each
+	// scan's note lazy
 	const scanPages = toTopicScanPages(topic)
 	const { pageRows: scans, pagination, loadingPage } = useServerPagedCards(scanPages)
 	return (
@@ -65,6 +66,7 @@ export function TopicScanHistory({
 				pageNumber={(loadingPage ?? pagination.page) + 1}
 				pageCount={pagination.pageCount}
 				onOpenPage={(page) => pagination.setPage(page - 1)}
+				onReadAheadPage={(pageNumber) => pagination.readAheadPage(pageNumber - 1)}
 			/>
 		</CollapsibleSection>
 	)

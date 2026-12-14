@@ -14,24 +14,21 @@ import { and, desc, eq, gt, gte, isNull, type SQL, sql } from "drizzle-orm"
 import { toLastTopicScanFields, toScanHistory } from "./helpers"
 import { startOfUtcMonth } from "./quotas"
 
-// the scan rows, the scan history built from them, whether the read holds the newest page of scans alone, and whether
-// the user sees what the scans cost
+// the scan rows, the scan history built from them, and whether the user sees what the scans cost
 type ToTopicScanFieldsOptions = {
 	scanRows: TopicScanRowWithGroups[]
 	scanHistory: TopicScan[]
-	isNewestScans: boolean
 	canViewOwnerDetails: boolean
 }
 
 /**
- * Returns the latest succeeded scan, its recap and duration, the month's cost for a user who sees it, the page of scans
- * for a read that holds one, and the reader's Journal count. The newest scan's row holds the recap, the month's cost,
- * the scan count, and the Journal groups.
+ * Returns the latest succeeded scan, its recap and duration, the month's cost for a user who sees it, the newest page of
+ * scans with how many the history lists, and the reader's Journal count. The newest scan's row holds the recap, the
+ * month's cost, the scan count, and the Journal groups.
  */
 export function toTopicScanFields({
 	scanRows,
 	scanHistory,
-	isNewestScans,
 	canViewOwnerDetails,
 }: ToTopicScanFieldsOptions): ReturnType<typeof toLastTopicScanFields> &
 	Pick<TopicResponse, "monthCostDollars" | "scansPage" | "topicMemoryCount"> {
@@ -39,49 +36,34 @@ export function toTopicScanFields({
 	return {
 		...toLastTopicScanFields(scanHistory, newestScanRow?.lastScanSummary ?? null),
 		monthCostDollars: canViewOwnerDetails ? (newestScanRow?.monthCost ?? 0) : null,
-		scansPage:
-			isNewestScans || (newestScanRow?.scanCount ?? 0) > scanRows.length
-				? { page: 0, totalCount: newestScanRow?.scanCount ?? 0 }
-				: undefined,
+		scansPage: { page: 0, totalCount: newestScanRow?.scanCount ?? 0 },
 		topicMemoryCount: toTopicMemoryGroupCount(newestScanRow?.topicMemoryGroups),
 	}
 }
 
-// the topic, the user, whether the read builds the head, and whether it holds the newest page of scans alone
-type StartTopicScanRowsReadOptions = Pick<TopicScanRowsQueryOptions, "topic" | "userId" | "isHeadRead"> & {
-	isNewestScans: boolean
-}
+// the topic, the user, and whether the read builds the head
+type StartTopicScanRowsReadOptions = Pick<TopicScanRowsQueryOptions, "topic" | "userId" | "isHeadRead">
 
-// the started read of a topic's scans, and the ids of the scans that a page of the scan history lists if the read holds
-// one page
+// the started read of a topic's newest page of scans, and the ids of the scans that the page lists
 type TopicScanRowsReads = {
 	scanRowsRead: Promise<TopicScanRowWithGroups[]>
-	pageScanIds: Promise<ReadonlySet<string>> | undefined
+	pageScanIds: Promise<ReadonlySet<string>>
 }
 
 /**
- * Starts the read of a topic's scans, the whole history or its newest page, with the page's scan ids for its podcast
- * episodes. A failed scan read fails the page through its own read, and the page's scan ids catch that same
- * failure so it is never left unhandled.
+ * Starts the read of a topic's newest page of scans, with the page's scan ids for its podcast episodes. A failed scan
+ * read fails the page through its own read, and the page's scan ids catch that same failure so it is never left
+ * unhandled.
  */
 export function startTopicScanRowsRead({
 	topic,
 	userId,
 	isHeadRead,
-	isNewestScans,
 }: StartTopicScanRowsReadOptions): TopicScanRowsReads {
-	// the whole history needs no page's ids
-	if (!isNewestScans) {
-		return {
-			scanRowsRead: Promise.resolve(toTopicScanRowsQuery({ topic, userId, isHeadRead })),
-			pageScanIds: undefined,
-		}
-	}
-
 	// the newest page of scans, and its ids once the page is read. a topic whose every scan was stopped has an empty
-	// history, so its stopped scans are read instead, whose newest row holds the month's cost and the Journal groups
+	// history, so its newest stopped scan is read instead, whose row holds the month's cost and the Journal groups
 	const scanRowsRead = toTopicScanRowsQuery({ topic, userId, isHeadRead, scansPage: 0 }).then((scanRows) =>
-		scanRows.length > 0 ? scanRows : toTopicScanRowsQuery({ topic, userId, isHeadRead }).limit(1),
+		scanRows.length > 0 ? scanRows : toNewestStoppedScanRowQuery({ topic, userId, isHeadRead }),
 	)
 	const pageScanIds = scanRowsRead.then((scanRows) => new Set(scanRows.map((scanRow) => scanRow.id)))
 	pageScanIds.catch(() => undefined)
@@ -120,25 +102,47 @@ export type TopicScanRowWithGroups = TopicScanRow & {
 }
 
 // the topic whose scans to read, the reader, whether the page's head reads the topic's shown findings too, and the
-// zero-based history page. A legacy full read and the metadata fallback also include stopped scans.
+// zero-based history page
 type TopicScanRowsQueryOptions = {
 	topic: Pick<typeof topics.$inferSelect, "id" | "visibility">
 	userId: string | null
 	isHeadRead: boolean
-	scansPage?: number
+	scansPage: number
 }
 
 /**
- * Returns the read of a topic's scan history in display order, without the scans' recaps. The newest scan's row reads
- * one recap, and two for a head read.
+ * Returns the read of one zero-based page of a topic's scan history in display order, with how many scans the history
+ * lists, without the scans' recaps. The newest scan's row reads one recap, and two for a head read.
  */
-// biome-ignore lint/nursery/useExplicitReturnType: callers refine the generated Drizzle query with a limit.
-export function toTopicScanRowsQuery({
+// biome-ignore lint/nursery/useExplicitReturnType: the query's type is drizzle's generated builder type
+export function toTopicScanRowsQuery({ topic, userId, isHeadRead, scansPage }: TopicScanRowsQueryOptions) {
+	return toScanRowsSelect({ topic, userId, isHeadRead, isScanCountRead: true })
+		.where(toHistoryScansFilter(topic.id))
+		.orderBy(desc(scans.startedAt), scans.id)
+		.limit(TOPIC_SCANS_PAGE_SIZE)
+		.offset(scansPage * TOPIC_SCANS_PAGE_SIZE)
+}
+
+// the read of a topic's newest scan, stopped or not, for a topic whose history lists none
+// biome-ignore lint/nursery/useExplicitReturnType: the query's type is drizzle's generated builder type
+function toNewestStoppedScanRowQuery({ topic, userId, isHeadRead }: Omit<TopicScanRowsQueryOptions, "scansPage">) {
+	return toScanRowsSelect({ topic, userId, isHeadRead, isScanCountRead: false })
+		.where(eq(scans.topicId, topic.id))
+		.orderBy(desc(scans.startedAt), scans.id)
+		.limit(1)
+}
+
+// the topic, the reader, whether the read is a head read, and whether each row counts the rows the filter matches
+type ScanRowsSelectOptions = Omit<TopicScanRowsQueryOptions, "scansPage"> & { isScanCountRead: boolean }
+
+// the select of a topic's scan rows, with what the newest row also holds
+// biome-ignore lint/nursery/useExplicitReturnType: the query's type is drizzle's generated builder type
+function toScanRowsSelect({
 	topic: { id: topicId, visibility },
 	userId,
 	isHeadRead,
-	scansPage,
-}: TopicScanRowsQueryOptions) {
+	isScanCountRead,
+}: ScanRowsSelectOptions) {
 	// read the visible group inputs once with the newest scan
 	const isNewestScan = sql`row_number() over (order by ${scans.startedAt} desc, ${scans.id}) = 1`
 	const topicMemoryGroups = sql<VisibleTopicMemoryGroups | null>`case when ${isNewestScan}
@@ -175,8 +179,8 @@ export function toTopicScanRowsQuery({
 	const monthCost = sql<number | null>`case when ${isNewestScan}
 		then (select coalesce(sum(${scans.cost}), 0) from ${scans}
 			where ${and(eq(scans.topicId, topicId), gte(scans.startedAt, startOfUtcMonth(new Date())))}) end`.mapWith(Number)
-	const scanCount = scansPage === undefined ? sql<null>`null` : sql<number>`count(*) over ()`.mapWith(Number)
-	const scanRowsQuery = db
+	const scanCount = isScanCountRead ? sql<number>`count(*) over ()`.mapWith(Number) : sql<null>`null`
+	return db
 		.select({
 			id: scans.id,
 			status: scans.status,
@@ -197,16 +201,7 @@ export function toTopicScanRowsQuery({
 			scanCount,
 		})
 		.from(scans)
-		.where(scansPage === undefined ? eq(scans.topicId, topicId) : toHistoryScansFilter(topicId))
-		.orderBy(desc(scans.startedAt), scans.id)
-
-	// Released callers without a page need the whole history. The metadata fallback requests one row.
-	return scansPage === undefined
-		? scanRowsQuery.$dynamic()
-		: scanRowsQuery
-				.$dynamic()
-				.limit(TOPIC_SCANS_PAGE_SIZE)
-				.offset(scansPage * TOPIC_SCANS_PAGE_SIZE)
+		.$dynamic()
 }
 
 /**

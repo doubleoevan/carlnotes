@@ -3,7 +3,7 @@
 // them to the pick, and the reserve skips a paused Topic
 import { Database } from "bun:sqlite"
 import { afterEach, beforeEach, expect, test } from "bun:test"
-import { restoreConnectionPool, stubConnectionPool } from "./connectionPoolStub"
+import { restoreConnectionPool, stubConnectionPool, toSqliteRows } from "./connectionPoolStub"
 import { loadInspectionEstimateCents, loadScheduledInspectionCentsLeft } from "./inspectionEstimates"
 
 // the fixture database each test reads
@@ -25,13 +25,8 @@ create table billing_subscriptions(user_id text,inspection_payer text);
 		create table topic_videos (id text, episode_id text, cost numeric);
 	`)
 
-	// bind each value as text, as the connection pool sends it
-	stubConnectionPool(({ text, values }) => {
-		const bindings = Object.fromEntries(
-			values.map((value, index) => [`$${index + 1}`, value === null ? null : String(value)]),
-		)
-		return fixtures.query(text).values(bindings) ?? []
-	})
+	// run each query on the fixture database
+	stubConnectionPool((sentQuery) => toSqliteRows(fixtures, sentQuery))
 })
 
 // close the fixtures and put the connection pool back
@@ -110,6 +105,8 @@ test("the reserve uses the stored schedule for Tech Stack", async () => {
 		insert into inspections(id,topic_id,trigger,status,started_at,cost,inspectable_bytes)
 			values ('initial','stack','creation','succeeded','2026-11-30 12:00:00+00',21,1000000);
 	`)
+
+	// the monthly schedule reserves one start, and the weekly one four
 	const now = new Date("2026-12-01")
 	expect(await loadScheduledInspectionCentsLeft("owner", now)).toBe(2100)
 	fixtures.exec("update topic_repositories set scheduled_frequency='weekly'")

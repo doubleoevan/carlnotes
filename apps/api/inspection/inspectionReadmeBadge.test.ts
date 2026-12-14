@@ -1,7 +1,12 @@
 import { Database } from "bun:sqlite"
 import { afterEach, expect, test } from "bun:test"
 import { db } from "@carlnotes/db"
-import { restoreConnectionPool, type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import {
+	restoreConnectionPool,
+	type SentQuery,
+	stubConnectionPool,
+	toSqliteRows,
+} from "@carlnotes/db/connectionPoolStub"
 import { topics } from "@carlnotes/db/schema/topics"
 import { toReadableTopicFilter } from "@carlnotes/db/topicViewAccess"
 import { COFFEE_MUG_CUP_PATH, COFFEE_MUG_HANDLE_PATH } from "@carlnotes/nightshift/coffeeMug"
@@ -72,14 +77,17 @@ test("private and invite badges stay public while their pages stay gated and a r
 		create table topic_personal_source_contexts (topic_id text, public_outputs_version int);
 		create table topic_repositories (topic_id text, owner_id text, github_repository_id int, github_grant_id text, repository_visibility text);
 		create table github_repository_grants (id text, owner_id text, github_repository_id int, revoked_at text);
+	`)
+
+	// the private topic, its repository, and the repository's grant
+	fixtures.exec(`
 		insert into topics values ('topic', 'performance', 'private');
 		insert into topic_repositories values ('topic', 'owner', 1, 'grant', 'private');
 		insert into github_repository_grants values ('grant', 'owner', 1, null);
 	`)
-	stubConnectionPool(({ text, values }) => {
-		const bindings = Object.fromEntries(values.map((value, index) => [`$${index + 1}`, String(value)]))
-		return fixtures.query(text).values(bindings)
-	})
+
+	// run each query on the fixture database
+	stubConnectionPool((sentQuery) => toSqliteRows(fixtures, sentQuery))
 
 	// an anonymous visitor can load the badge but cannot follow its link into either Topic
 	for (const visibility of ["private", "invite"]) {

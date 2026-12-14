@@ -1,19 +1,25 @@
 // profile section tests: a rank dialog's featured rows are the first cards, only a public topic's rows may be featured,
-// only the person's own action menu offers the featured items, and the card sections end with one Topic Posts section
+// only the person's own action menu offers the featured items, the card sections end with one Topic Posts section, and
+// a profile that holds one page of its topics reads the others
 import { expect, test } from "bun:test"
+import type { OwnerTopic } from "@carlnotes/contracts/activity"
 import type {
 	ProfilePodcastEpisodeCard,
 	ProfileTopicCard,
 	ProfileTopicPostCard,
 } from "@carlnotes/contracts/profilePage"
+import type { Topic } from "@carlnotes/contracts/profiles"
+import { toTopicTableCount } from "./cardSections"
 import {
 	PROFILE_SECTIONS,
+	toProfileOwnTopicTablePages,
 	toProfilePodcastEpisodeRankItems,
 	toProfileRankDialogItems,
 	toProfileRankedNouns,
 	toProfileTopicPostCardPages,
 	toProfileTopicPostRankItems,
 	toProfileTopicRankItems,
+	toProfileTopicTablePages,
 } from "./profileSections"
 import {
 	HOME_RANK_OPTION_LABELS,
@@ -51,6 +57,22 @@ test("the featured topics are the first cards, and a private topic or a team top
 	})
 	expect(profileTopicRankItems.featuredItems).toEqual([{ id: "a", label: "Topic a" }])
 	expect(profileTopicRankItems.candidateItems.map((candidateItem) => candidateItem.id)).toEqual(["a", "b"])
+})
+
+test("a profile whose cards hold one page of its topics lists every topic from its rank choices", () => {
+	// the cards hold the first page, and the rank choices hold every topic, the featured ones first
+	const profileTopicRankItems = toProfileTopicRankItems({
+		profileTopics: [toProfileTopicCard("a", true)],
+		profileTopicRankChoices: [
+			toProfileTopicCard("a", true),
+			toProfileTopicCard("b", true),
+			toProfileTopicCard("c", false),
+			toProfileTopicCard("d", true),
+		],
+		pinnedTopicCount: 2,
+	})
+	expect(profileTopicRankItems.featuredItems.map((featuredItem) => featuredItem.id)).toEqual(["a", "b"])
+	expect(profileTopicRankItems.candidateItems.map((candidateItem) => candidateItem.id)).toEqual(["a", "b", "d"])
 })
 
 // a podcast episode card or a film card with its title, whether its topic is public, and whether the person owns its
@@ -180,4 +202,20 @@ test("a complete embedded post list pages locally and a partial profile requests
 		toProfileTopicPostCardPages({ ...profile, profileTopicPosts: profileTopicPosts.slice(0, 6) }, undefined)?.loadedPage
 			.rows,
 	).toHaveLength(6)
+})
+
+test("a profile that holds one page of its topics table reads its other pages, and counts every topic", () => {
+	// fifty topics of the table's sixty, and the owner's rows of them
+	const topics = Array.from({ length: 50 }, (_, i) => ({ id: String(i) }) as Topic)
+	const ownTopics = Array.from({ length: 50 }, (_, i) => ({ id: String(i) }) as OwnerTopic)
+	const profile = { userId: "owner", topics, topicsPage: { page: 0, totalCount: 60 } }
+	expect(toProfileTopicTablePages(profile)?.loadedPage).toEqual({ rows: topics, page: 0, totalCount: 60 })
+	expect(toProfileOwnTopicTablePages(profile, ownTopics)?.loadedPage.rows).toBe(ownTopics)
+	expect(toTopicTableCount(profile)).toBe(60)
+
+	// a table that holds every topic pages them by itself
+	const wholeProfile = { ...profile, topicsPage: { page: 0, totalCount: 50 } }
+	expect(toProfileTopicTablePages(wholeProfile)).toBeUndefined()
+	expect(toProfileOwnTopicTablePages(wholeProfile, ownTopics)).toBeUndefined()
+	expect(toTopicTableCount({ topics })).toBe(50)
 })

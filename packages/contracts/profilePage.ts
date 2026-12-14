@@ -1,7 +1,7 @@
 // the profile page contract: the user, their topic table, and the teams they belong to
 import { z } from "zod"
 import { ownerTopic } from "./activity"
-import { cardsPagePosition } from "./cardPages"
+import { cardsPagePosition, toCardsListPage } from "./cardPages"
 import { podcastEpisodeCard, topicCard } from "./home"
 import { topic } from "./profiles"
 import { teamSummary } from "./teams"
@@ -46,16 +46,27 @@ export const profileResponse = z.object({
 	includesNonPublicTopics: z.boolean(),
 	// whether the signed-in user has blocked this person. false for a visitor and on the user's own profile
 	isBlocked: z.boolean(),
+	// one page of the topic table's rows, oldest first, and which page it is with how many the whole table holds. the
+	// position is absent from an api older than the field, whose rows were the whole table
 	topics: z.array(topic),
-	// on the person's own profile, the table's topics with the owner's columns, and null for anyone else
+	topicsPage: cardsPagePosition.optional(),
+	// on the person's own profile, the table page's topics with the owner's columns, and null for anyone else
 	ownTopics: z.array(ownerTopic).nullable().optional(),
 	// the teams this user belongs to, as the teams summary rows them. their own profile lists them all
 	teams: z.array(teamSummary),
-	// the person's topics the user may open, as cards: the featured ones in their order, then the rest in the home's
-	// trending order, with how many of the first are featured. each count below keeps the pinned name, because the frozen
-	// api contract reads it
+	// one page of the person's topics the user may open, as cards: the featured ones in their order, then the rest in
+	// the home's trending order, with how many of the whole section are featured. each count below keeps the pinned
+	// name, because the frozen api contract reads it
 	profileTopics: z.array(profileTopicCard),
 	pinnedTopicCount: z.number().int().nonnegative(),
+	// which page profileTopics holds, and how many cards the whole section holds. absent from an api older than the
+	// field, whose cards were the whole section
+	profileTopicsPage: cardsPagePosition.optional(),
+	// on the person's own profile with more topics than one page, every topic of the section for the featured list, in
+	// the section's order. absent otherwise
+	profileTopicRankChoices: z
+		.array(profileTopicCard.pick({ id: true, name: true, isPublic: true, isOwned: true }))
+		.optional(),
 	// the published podcast episodes of those topics that have a ready film, as film cards: the featured films in their
 	// order, then the most listened one of each other topic, with how many of the first are featured. the field's name
 	// must not change, because the frozen api contract reads it
@@ -65,20 +76,31 @@ export const profileResponse = z.object({
 	// one of each other topic, with how many of the first are featured
 	profilePodcastEpisodes: z.array(profilePodcastEpisodeCard),
 	pinnedPodcastEpisodeCount: z.number().int().nonnegative(),
-	// every published Topic Post of the person that the user may read, as cards: the featured ones in their order, then
-	// the rest newest first, with how many of the first are featured. the person reads every one, and anyone else the
-	// posts of public topics alone
+	// one page of the published Topic Posts of the person that the user may read, as cards: the featured ones in their
+	// order, then the rest newest first, with how many of the whole section are featured. the person reads every one,
+	// and anyone else the posts of public topics alone
 	profileTopicPosts: z.array(profileTopicPostCard),
-	// all topic post choices for the author’s featured list
+	// on the person's own profile with more posts than one page, every post for the featured list
 	profileTopicPostRankChoices: z
 		.array(profileTopicPostCard.pick({ id: true, title: true, topicName: true, isTopicPublic: true }))
 		.optional(),
 	pinnedTopicPostCount: z.number().int().nonnegative(),
-	// which page profileTopicPosts holds, if the read asked for pages. absent otherwise, and then it holds every post
+	// which page profileTopicPosts holds, and how many the whole section holds. absent from an api older than the field
 	profileTopicPostsPage: cardsPagePosition.optional(),
 })
 
 export type ProfileResponse = z.infer<typeof profileResponse>
+
+// one later page of a person's topic cards, and how many cards the whole section holds
+export const profileTopicCardsPage = toCardsListPage("profileTopics", profileTopicCard)
+
+export type ProfileTopicCardsPage = z.infer<typeof profileTopicCardsPage>
+
+// one later page of a person's topic table, with the owner's columns on their own profile, and how many rows the whole
+// table holds
+export const profileTopicsPage = toCardsListPage("topics", topic).extend({ ownTopics: z.array(ownerTopic).nullable() })
+
+export type ProfileTopicsPage = z.infer<typeof profileTopicsPage>
 
 /**
  * Returns a profile page's title: the person's username, then Café.

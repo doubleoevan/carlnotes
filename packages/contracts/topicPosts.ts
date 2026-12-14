@@ -1,7 +1,7 @@
 // a Topic Post: long-form writing on a Topic by its owner or a member of a team that holds it, a draft until it is
 // published. customer copy calls a Topic's section of them Open Mic
 import { z } from "zod"
-import { optionalCardsPageNumber } from "./cardPages"
+import { optionalCardsPageNumber, toCardsListPage } from "./cardPages"
 import { chatLinkPreview } from "./chat"
 import { type TopicPostKind, topicImageOrigins, topicPostKinds, visibilities } from "./enums"
 import { NOTE_HTML_MAX_CHARS } from "./notes"
@@ -189,22 +189,19 @@ export const homeTopicPostsResponse = z.object({
 
 export type HomeTopicPostsResponse = z.infer<typeof homeTopicPostsResponse>
 
-// a Topic's Topic Posts: the caller's own drafts first, then the published ones newest first, and whether the caller
-// may write one. a read that asks for one page holds that page and how many the whole list holds
+// one page of a Topic's Topic Posts: the caller's own drafts first, then the published ones newest first, how many the
+// whole list holds, and whether the caller may write one
 export const topicPostsResponse = z.object({
 	topicPosts: z.array(topicPostCard),
 	canPublish: z.boolean(),
 	totalCount: z.number().int().nonnegative().optional(),
 })
 
-// the query of a Topic's Topic Posts: one zero-based page, or every post if it names none
+// the query of a Topic's Topic Posts: one zero-based page, the first if it names none
 export const topicPostsQuery = z.object({ page: optionalCardsPageNumber })
 
 // one page of a person's, a team's, or the home's Topic Posts as cards, and how many the whole list holds
-export const topicPostCardsPage = z.object({
-	topicPosts: z.array(topicPostCard),
-	totalCount: z.number().int().nonnegative(),
-})
+export const topicPostCardsPage = toCardsListPage("topicPosts", topicPostCard)
 
 export type TopicPostCardsPage = z.infer<typeof topicPostCardsPage>
 

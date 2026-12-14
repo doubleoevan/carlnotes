@@ -67,7 +67,7 @@ export async function toCardResponse<Preview>({
 
 	// the png at its current version, which never changes
 	const bytes = await toCachedPng(previewCard)
-	const response = context.body(bytes as unknown as ArrayBuffer, 200, {
+	const response = context.body(Buffer.from(bytes), 200, {
 		"Content-Type": "image/png",
 		...toVersionedImageHeaders(true),
 	})

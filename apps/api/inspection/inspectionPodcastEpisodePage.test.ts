@@ -3,7 +3,7 @@
 // copy never holds
 import { afterEach, beforeEach, expect, test } from "bun:test"
 import { join } from "node:path"
-import type { InspectionFindingStatus } from "@carlnotes/contracts/inspections"
+import type { InspectionFindingStatus } from "@carlnotes/contracts/inspectionFindings"
 import {
 	FREE_USER_ACCESS_ROW,
 	restoreConnectionPool,

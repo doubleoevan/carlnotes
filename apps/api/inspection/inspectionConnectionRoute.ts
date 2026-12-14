@@ -5,6 +5,7 @@ import {
 	changeInspectionConnection,
 	inspectionConnectionStateFor,
 } from "@carlnotes/pipeline/inspections/inspectionConnection"
+import { zValidator } from "@hono/zod-validator"
 import { eq } from "drizzle-orm"
 import { Hono } from "hono"
 import { isAllowed } from "../authorization"
@@ -13,46 +14,67 @@ import { storeBillingRateLimiter } from "../rateLimit"
 
 // Session-only access. No URL, request field or admin override can choose another billing owner.
 export const inspectionConnectionRoute = new Hono<AppEnv>()
-	.use("/inspection-provider", async (c, next) => {
-		c.header("Cache-Control", "private, no-store")
-		if (!currentUser(c) || !currentSessionId(c)) {
-			return c.json({ error: "Sign in to manage model access." }, 401)
+	// every response stays out of caches, and a request needs a signed-in session
+	.use("/inspection-provider", async (context, next) => {
+		context.header("Cache-Control", "private, no-store")
+		if (!currentUser(context) || !currentSessionId(context)) {
+			return context.json({ error: "Sign in to manage model access." }, 401)
 		}
 		await next()
 	})
-	.get("/inspection-provider", async (c) => {
-		const ownerId = currentUser(c)
+	// the signed-in user's connection state
+	.get("/inspection-provider", async (context) => {
+		const ownerId = currentUser(context)
 		if (!ownerId) {
-			return c.json({ error: "Sign in to manage model access." }, 401)
+			return context.json({ error: "Sign in to manage model access." }, 401)
 		}
-		return c.json(await inspectionConnectionStateFor(ownerId))
+		return context.json(await inspectionConnectionStateFor(ownerId))
 	})
-	.post("/inspection-provider", storeBillingRateLimiter, async (c) => {
-		const ownerId = currentUser(c)
-		if (!ownerId) {
-			return c.json({ error: "Sign in to manage model access." }, 401)
-		}
-		// Never return validation details for credential-bearing requests.
-		if (!c.req.header("Content-Type")?.startsWith("application/json")) {
-			return c.json({ error: "Use JSON." }, 415)
-		}
-		const input = inspectionConnectionChange.safeParse(await c.req.json().catch(() => null))
-		if (!input.success) {
-			return c.json({ error: "Check your provider settings." }, 400)
-		}
-		if (input.data.action !== "remove") {
-			const [billing] = await db
-				.select({ payer: billingSubscriptions.inspectionPayer })
-				.from(billingSubscriptions)
-				.where(eq(billingSubscriptions.userId, ownerId))
-			if (billing?.payer !== "customer" || !(await isAllowed(ownerId, "inspection:create"))) {
-				return c.json({ error: "Use your own model key plan to connect." }, 403)
+	// a change to the signed-in user's connection, sent as JSON under the store billing rate limit
+	.post(
+		"/inspection-provider",
+		storeBillingRateLimiter,
+		async (context, next) => {
+			if (!context.req.header("Content-Type")?.toLowerCase().startsWith("application/json")) {
+				return context.json({ error: "Use JSON." }, 415)
 			}
-		}
-		try {
-			await changeInspectionConnection(ownerId, input.data)
-			return c.json({ saved: true })
-		} catch {
-			return c.json({ error: "Could not verify this change. Refresh your settings and check provider access." }, 409)
-		}
-	})
+			await next()
+		},
+		// Never return validation details for credential-bearing requests.
+		zValidator("json", inspectionConnectionChange, (validationResult, context) => {
+			if (!validationResult.success) {
+				return context.json({ error: "Check your provider settings." }, 400)
+			}
+		}),
+		async (context) => {
+			const ownerId = currentUser(context)
+			if (!ownerId) {
+				return context.json({ error: "Sign in to manage model access." }, 401)
+			}
+
+			// every change but a removal needs your own model key plan and the right to create an Inspection
+			const connectionChange = context.req.valid("json")
+			if (connectionChange.action !== "remove") {
+				const [billingSubscription] = await db
+					.select({ payer: billingSubscriptions.inspectionPayer })
+					.from(billingSubscriptions)
+					.where(eq(billingSubscriptions.userId, ownerId))
+
+				// reject a plan that does not bill the model provider to the customer, or a user without the Inspection permission
+				if (billingSubscription?.payer !== "customer" || !(await isAllowed(ownerId, "inspection:create"))) {
+					return context.json({ error: "Use your own model key plan to connect." }, 403)
+				}
+			}
+
+			// save the change, and turn any failure into a conflict
+			try {
+				await changeInspectionConnection(ownerId, connectionChange)
+				return context.json({ saved: true })
+			} catch {
+				return context.json(
+					{ error: "Could not verify this change. Refresh your settings and check provider access." },
+					409,
+				)
+			}
+		},
+	)

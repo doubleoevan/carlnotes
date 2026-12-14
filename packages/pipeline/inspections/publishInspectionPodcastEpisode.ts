@@ -1,7 +1,8 @@
 // an inspection podcast episode's publish: each chapter's GitHub url at the pinned commit and the visuals its topic
 // video draws, read once from the snapshot and the architecture read, then the publish every Podcast Episode takes
 import type { InspectionKind } from "@carlnotes/contracts/enums"
-import { type InspectionFindingType, toGitHubPermalink, toShownLines } from "@carlnotes/contracts/inspections"
+import { toGitHubPermalink, toShownLines } from "@carlnotes/contracts/inspectionFindings"
+import type { InspectionFindingType } from "@carlnotes/contracts/inspections"
 import type { InspectionChapterKind } from "@carlnotes/contracts/payloads"
 import { db } from "@carlnotes/db"
 import { inspectionFindings } from "@carlnotes/db/schema/inspections"

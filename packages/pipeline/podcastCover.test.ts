@@ -1,9 +1,10 @@
 // podcast cover tests: a show title's three-line limit, the top band's line, the bands' gradients and palettes over a
-// topic image, the url's key, the rendered files' sizes, the one draw that stores both sizes, and a stored cover that
-// is served with no draw
+// topic image, the url's key, the rendered files' sizes, the one draw that stores both sizes, a stored cover that
+// is served with no draw, and a request rejected past the draw limit
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import * as store from "@carlnotes/db/store"
+import * as ffmpeg from "@carlnotes/models/ffmpeg"
 import { darkRoast, latte } from "@carlnotes/nightshift/colors"
 import {
 	toLatestPodcastCoverKey,
@@ -16,6 +17,8 @@ import type { CardElement } from "./cardElementPng"
 import * as cardElementPngProcess from "./cardElementPngProcess"
 import {
 	MAX_PODCAST_COVER_BYTES,
+	MAX_QUEUED_PODCAST_COVER_DRAWS,
+	PodcastCoverBusyError,
 	readPodcastCoverChainLength,
 	storePodcastEpisodeCovers,
 	toCachedPodcastCoverJpeg,
@@ -36,7 +39,7 @@ Bun.env.BETTER_AUTH_SECRET ??= "podcast-cover-test-secret"
 // a podcast episode's cover with no image of its own or of its topic's
 const PODCAST_EPISODE_COVER = {
 	kind: "episode" as const,
-	id: "episode-1",
+	id: "podcast-episode-1",
 	title: "A quieter grinder",
 	topicId: "topic-1",
 	topicImageHash: null,
@@ -92,7 +95,7 @@ test("a new title, image, or detail line is a new key and a new url, and the sam
 
 	// the path names the kind, the id, the key, and the size
 	const coverPath = toPodcastCoverPath(podcastCover, 600)
-	expect(coverPath).toBe(`/api/podcast-covers/episode/episode-1/${toPodcastCoverKey(podcastCover)}-600.jpg`)
+	expect(coverPath).toBe(`/api/podcast-covers/episode/podcast-episode-1/${toPodcastCoverKey(podcastCover)}-600.jpg`)
 })
 
 test("a cover's latest key stays through a new title, image, or detail line, and differs from its current key", () => {
@@ -102,10 +105,10 @@ test("a cover's latest key stays through a new title, image, or detail line, and
 	expect(toLatestPodcastCoverPath(recordingCover, 600)).toBe(toLatestPodcastCoverPath(publishedCover, 600))
 
 	// the latest key is its own key, and the path names it like the current one
-	const latestKey = toLatestPodcastCoverKey("episode", "episode-1")
+	const latestKey = toLatestPodcastCoverKey("episode", "podcast-episode-1")
 	expect(latestKey).not.toBe(toPodcastCoverKey(recordingCover))
 	expect(toLatestPodcastCoverPath(recordingCover, 600)).toBe(
-		`/api/podcast-covers/episode/episode-1/${latestKey}-600.jpg`,
+		`/api/podcast-covers/episode/podcast-episode-1/${latestKey}-600.jpg`,
 	)
 })
 
@@ -237,7 +240,7 @@ test.skipIf(!Bun.which("ffmpeg"))(
 		stubConnectionPool(() => [PUBLISHED_EPISODE_ROW])
 		const uploadedObjectKeys = stubCoverStorage([])
 		const drawSpy = spyOn(cardElementPngProcess, "toCardElementPngInChildProcess")
-		const whenStored = storePodcastEpisodeCovers("episode-1")
+		const whenStored = storePodcastEpisodeCovers("podcast-episode-1")
 
 		// the draw counts in the chain while it runs, and leaves it once it has stored both sizes
 		await Bun.sleep(50)
@@ -249,9 +252,9 @@ test.skipIf(!Bun.which("ffmpeg"))(
 			"3000",
 			"600",
 		])
-		expect(uploadedObjectKeys.every((objectKey) => objectKey.startsWith("podcast-covers/v7/episode/episode-1/"))).toBe(
-			true,
-		)
+		expect(
+			uploadedObjectKeys.every((objectKey) => objectKey.startsWith("podcast-covers/v7/episode/podcast-episode-1/")),
+		).toBe(true)
 
 		// with both sizes stored, the step draws nothing and the route reads the stored bytes
 		restoreConnectionPool()
@@ -259,7 +262,7 @@ test.skipIf(!Bun.which("ffmpeg"))(
 		mock.restore()
 		stubCoverStorage(uploadedObjectKeys)
 		const noDrawSpy = spyOn(cardElementPngProcess, "toCardElementPngInChildProcess")
-		expect(await storePodcastEpisodeCovers("episode-1")).toBe(false)
+		expect(await storePodcastEpisodeCovers("podcast-episode-1")).toBe(false)
 
 		// the route's read of the same cover returns the stored bytes
 		const podcastCover = { ...PODCAST_EPISODE_COVER, details: "Home espresso · 2026 · E4" }
@@ -280,10 +283,45 @@ test("a podcast episode that is gone, removed, or untitled has no cover to store
 	for (const podcastEpisodeRows of [[], [removedEpisodeRow], [untitledEpisodeRow]]) {
 		restoreConnectionPool()
 		stubConnectionPool(() => podcastEpisodeRows)
-		expect(await storePodcastEpisodeCovers("episode-1")).toBe(false)
+		expect(await storePodcastEpisodeCovers("podcast-episode-1")).toBe(false)
 	}
 
 	// nothing was drawn or uploaded
 	expect(drawSpy).not.toHaveBeenCalled()
 	expect(uploadedObjectKeys).toEqual([])
+})
+
+// stub storage as empty, a draw that takes the given milliseconds, and an encode that returns a small JPEG at once
+function stubSlowCoverDraws(drawMs: number): ReturnType<typeof spyOn> {
+	stubCoverStorage([])
+	spyOn(ffmpeg, "runFfmpeg").mockResolvedValue(new Uint8Array([0xff, 0xd8, 0x02]))
+	return spyOn(cardElementPngProcess, "toCardElementPngInChildProcess").mockImplementation(async () => {
+		await Bun.sleep(drawMs)
+		return new Uint8Array([0x89])
+	})
+}
+
+test("a request past the draw limit is rejected at once, and two requests for one cover draw it once", async () => {
+	// fill the chain with draws of MAX_QUEUED_PODCAST_COVER_DRAWS covers, each taking a tenth of a second
+	const drawSpy = stubSlowCoverDraws(100)
+	const toPodcastEpisodeCover = (i: number): typeof PODCAST_EPISODE_COVER => ({
+		...PODCAST_EPISODE_COVER,
+		id: `podcast-episode-${i}`,
+	})
+	const queuedDraws = Array.from({ length: MAX_QUEUED_PODCAST_COVER_DRAWS }, (_, i) =>
+		toCachedPodcastCoverJpeg(toPodcastEpisodeCover(i), 600),
+	)
+	await Bun.sleep(10)
+	expect(readPodcastCoverChainLength()).toBe(MAX_QUEUED_PODCAST_COVER_DRAWS)
+
+	// another cover is rejected before any queued draw finishes, and a queued cover's second request joins its draw
+	const rejectedStartMs = performance.now()
+	await expect(toCachedPodcastCoverJpeg(toPodcastEpisodeCover(99), 600)).rejects.toBeInstanceOf(PodcastCoverBusyError)
+	expect(performance.now() - rejectedStartMs).toBeLessThan(50)
+	const joinedDraw = toCachedPodcastCoverJpeg(toPodcastEpisodeCover(0), 3000)
+
+	// every queued draw finishes, each cover drawn once, and the chain empties
+	expect(await Promise.all([...queuedDraws, joinedDraw])).toHaveLength(MAX_QUEUED_PODCAST_COVER_DRAWS + 1)
+	expect(drawSpy).toHaveBeenCalledTimes(MAX_QUEUED_PODCAST_COVER_DRAWS)
+	expect(readPodcastCoverChainLength()).toBe(0)
 })

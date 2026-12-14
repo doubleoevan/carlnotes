@@ -1,209 +1,33 @@
-// billing tests for the Enterprise checkout's prices, the plan read off a subscription's configured price, the
-// subscription projection that the webhook applies to billing_subscriptions, the webhook's
-// responses: a 400 for a bad signature and a 500 for a verified event that could not be applied, the LiteLLM key
-// that a plan change or a stale key budget reissues, the 404 a non-admin gets for another user's billing state, and
-// the account closing that cancels only a web subscription
+// billing tests for the plan and billing interval read off a subscription's configured price, the subscription
+// projection that the webhook applies to billing_subscriptions, the account closing that cancels only a web
+// subscription, the Enterprise checkout's prices, a blank overage price, and the revenue total's cached read
 
-import { afterEach, beforeEach, expect, type Mock, mock, spyOn, test } from "bun:test"
+import { afterEach, beforeEach, expect, mock, setSystemTime, spyOn, test } from "bun:test"
 import { WEB_BILLING_PROVIDER } from "@carlnotes/contracts/enums"
-import { type Plan, userBudgetCents } from "@carlnotes/contracts/plans"
-import { FREE_USER_ACCESS_ROW, restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
-import { toEveryTimerInstantSetTimeout } from "@carlnotes/db/redisFakeServer"
-import * as litellm from "@carlnotes/models/litellm"
-import { toHmacDigest } from "@carlnotes/server/hmac"
-import type * as monitoring from "@carlnotes/server/monitoring"
-import { quietErrorReports } from "@carlnotes/server/monitoringTestFixtures"
+import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import * as webBillingClientModule from "@carlnotes/server/webBillingClient"
-import { cancelUserSubscription, createCheckoutSession, toPaidSubscription } from "./billing"
-import { billingRoute } from "./billingRoute"
-import { toSignedInApp } from "./testSession"
+import {
+	cancelUserSubscription,
+	createCheckoutSession,
+	readWebBillingTotalRevenueCents,
+	toPaidSubscription,
+} from "./billing"
+import { configurePlanPrices, PLAN_PRICE_IDS, toSubscriptionWithPrices } from "./billingTestFixtures"
 import { checkoutOptions } from "./webBillingPrices"
 
-// the webhook's secret and the web billing key, put back after each test with the pool and the spies
-const restoreEnvSettings = saveEnvSettings(["STRIPE_WEBHOOK_SECRET", "STRIPE_SECRET_KEY"])
+// the web billing key, put back after each test with the connection pool and the spies
+const restoreEnvSettings = saveEnvSettings(["STRIPE_SECRET_KEY"])
 afterEach(() => {
 	restoreEnvSettings()
 	restoreConnectionPool()
 	mock.restore()
 })
 
-// the web billing provider's signature header for a payload: the timestamp and the HMAC of "<timestamp>.<payload>" under the secret
-function toWebBillingSignature(payload: string, secret: string): string {
-	const timestamp = Math.floor(Date.now() / 1000)
-	return `t=${timestamp},v1=${toHmacDigest({ value: `${timestamp}.${payload}`, secret, encoding: "hex" })}`
-}
-
-// configure the webhook, silence the route's log, and return the spy on the report
-function configureWebhook(currentPrice = "price_plus_monthly", status = "active"): Mock<typeof monitoring.reportError> {
-	Bun.env.STRIPE_SECRET_KEY = "sk_test_key"
-	Bun.env.STRIPE_WEBHOOK_SECRET = "whsec_test"
-	// Exercise real event signature verification and isolate the subsequent subscription lookup.
-	const client = webBillingClientModule.webBillingClient()
-	spyOn(client.subscriptions, "retrieve").mockResolvedValue({
-		...toSubscriptionWithPrices([currentPrice], "plus"),
-		status,
-	} as never)
-	spyOn(webBillingClientModule, "webBillingClient").mockReturnValue(client)
-	return quietErrorReports()
-}
-
-// post one webhook body, with a signature header if one is given
-async function postWebhook(body: string, signature?: string): Promise<Response> {
-	return await billingRoute.request("/webhooks/stripe", {
-		method: "POST",
-		headers: { "content-type": "application/json", ...(signature ? { "stripe-signature": signature } : {}) },
-		body,
-	})
-}
-
-// post a signed active subscription event on the plus plan for user-1. a renewal and an upgrade both arrive as
-// customer.subscription.updated
-async function postSignedPlusSubscriptionUpdate(): Promise<Response> {
-	// the event, signed with the webhook's secret
-	const payload = JSON.stringify({
-		id: "evt_1",
-		object: "event",
-		type: "customer.subscription.updated",
-		data: {
-			object: {
-				id: "sub_1",
-				status: "active",
-				customer: "cus_1",
-				items: { data: [{ price: { id: PLAN_PRICE_IDS.STRIPE_PRICE_PLUS_MONTHLY } }] },
-				metadata: { userId: "user-1", plan: "plus" },
-			},
-		},
-	})
-	return await postWebhook(payload, toWebBillingSignature(payload, "whsec_test"))
-}
-
-// an unsigned or badly signed event is rejected with a 400, and the rejection is reported
-test("an unsigned or badly signed webhook is rejected with a 400 and reported", async () => {
-	const reportErrorSpy = configureWebhook()
-	const unsignedResponse = await postWebhook("{}")
-	const badlySignedResponse = await postWebhook("{}", "t=1,v1=00")
-
-	// both are rejected, and each rejection is reported
-	expect(unsignedResponse.status).toBe(400)
-	expect(badlySignedResponse.status).toBe(400)
-	expect(reportErrorSpy).toHaveBeenCalledTimes(2)
-	expect(reportErrorSpy.mock.calls[0]?.[2]).toEqual({ outcome: "rejected" })
-})
-
-// an unset webhook secret responds 500 and is reported as failed, not rejected
-test("a webhook with no secret configured responds 500 and is reported as failed", async () => {
-	const reportErrorSpy = configureWebhook()
-	delete Bun.env.STRIPE_WEBHOOK_SECRET
-	const response = await postWebhook("{}", "t=1,v1=00")
-	expect(response.status).toBe(500)
-	expect(reportErrorSpy.mock.calls[0]?.[2]).toEqual({ outcome: "failed" })
-})
-
-// a verified event whose apply fails responds 500, and the failure is reported
-test("a verified webhook whose apply fails responds 500 and is reported", async () => {
-	const reportErrorSpy = configureWebhook()
-	stubConnectionPool(() => {
-		throw new Error("database unreachable")
-	})
-
-	// a subscription event for a user, signed with the secret
-	const response = await postSignedPlusSubscriptionUpdate()
-	expect(response.status).toBe(500)
-	expect(await response.json()).toEqual({ error: "webhook failed" })
-	expect(reportErrorSpy).toHaveBeenCalledTimes(1)
-	expect(reportErrorSpy.mock.calls[0]?.[2]).toEqual({ outcome: "failed" })
-})
-
-// the plan the user was on before the event, whether the key's budget is stale, and whether a key reissue succeeds
-type PostPlusSubscriptionEventOptions = { planBeforeEvent: Plan; isKeyBudgetStale?: boolean; isKeyReissued?: boolean }
-
-// the webhook's response, and the spies on the key's budget check and the key reissue
-type PostPlusSubscriptionEventResult = {
-	response: Response
-	reportErrorSpy: Mock<typeof monitoring.reportError>
-	isUserLiteLLMKeyBudgetStaleSpy: Mock<typeof litellm.isUserLiteLLMKeyBudgetStale>
-	replaceUserLiteLLMKeySpy: Mock<typeof litellm.replaceUserLiteLLMKey>
-}
-
-// post a signed active subscription event on the plus plan for a user who was on planBeforeEvent, and return the response
-// and the spies
-async function postPlusSubscriptionEvent({
-	planBeforeEvent,
-	isKeyBudgetStale = false,
-	isKeyReissued = true,
-}: PostPlusSubscriptionEventOptions): Promise<PostPlusSubscriptionEventResult> {
-	// the user's plan before the event, and nothing for every other query
-	const reportErrorSpy = configureWebhook()
-	stubConnectionPool((sentQuery) =>
-		sentQuery.text.startsWith('select "plan" from "users"') ? [[planBeforeEvent]] : [],
-	)
-
-	// the key's budget check, the key reissue, and a reissue backoff that waits no time
-	const isUserLiteLLMKeyBudgetStaleSpy = spyOn(litellm, "isUserLiteLLMKeyBudgetStale").mockResolvedValue(
-		isKeyBudgetStale,
-	)
-	const replaceUserLiteLLMKeySpy = spyOn(litellm, "replaceUserLiteLLMKey").mockResolvedValue(isKeyReissued)
-	spyOn(globalThis, "setTimeout").mockImplementation(toEveryTimerInstantSetTimeout())
-
-	// the signed event, and the response with the spies
-	const response = await postSignedPlusSubscriptionUpdate()
-	return { response, reportErrorSpy, isUserLiteLLMKeyBudgetStaleSpy, replaceUserLiteLLMKeySpy }
-}
-
-// a renewal on the same plan with a matching key keeps the LiteLLM key, so the key's spend keeps counting the whole month
-test("a subscription event on the user's current plan with a matching key keeps the LiteLLM key", async () => {
-	const { response, isUserLiteLLMKeyBudgetStaleSpy, replaceUserLiteLLMKeySpy } = await postPlusSubscriptionEvent({
-		planBeforeEvent: "plus",
-	})
-	expect(response.status).toBe(200)
-	expect(isUserLiteLLMKeyBudgetStaleSpy).toHaveBeenCalledWith("user-1")
-	expect(replaceUserLiteLLMKeySpy).not.toHaveBeenCalled()
-})
-
-// a key left at an old budget by an earlier failed reissue is reissued on the next event, even on the same plan
-test("a subscription event on the user's current plan with a stale key reissues the LiteLLM key", async () => {
-	const { response, replaceUserLiteLLMKeySpy } = await postPlusSubscriptionEvent({
-		planBeforeEvent: "plus",
-		isKeyBudgetStale: true,
-	})
-	expect(response.status).toBe(200)
-	expect(replaceUserLiteLLMKeySpy).toHaveBeenCalledWith("user-1")
-})
-
-// a plan change reissues the LiteLLM key at the new plan's budget without reading the key's budget
-test("a subscription event that changes the plan reissues the LiteLLM key", async () => {
-	const { response, isUserLiteLLMKeyBudgetStaleSpy, replaceUserLiteLLMKeySpy } = await postPlusSubscriptionEvent({
-		planBeforeEvent: "free",
-	})
-	expect(response.status).toBe(200)
-	expect(isUserLiteLLMKeyBudgetStaleSpy).not.toHaveBeenCalled()
-	expect(replaceUserLiteLLMKeySpy).toHaveBeenCalledWith("user-1")
-})
-
-// a reissue that fails every attempt is reported, and the webhook responds 500 so the web billing provider sends the event again
-test("a subscription event whose key reissue fails every attempt responds 500 and is reported", async () => {
-	const { response, reportErrorSpy, replaceUserLiteLLMKeySpy } = await postPlusSubscriptionEvent({
-		planBeforeEvent: "free",
-		isKeyReissued: false,
-	})
-
-	// every attempt ran, and the failure was reported with the user, then as a failed webhook
-	expect(response.status).toBe(500)
-	expect(replaceUserLiteLLMKeySpy).toHaveBeenCalledTimes(3)
-	expect(reportErrorSpy.mock.calls.map((reportErrorCall) => reportErrorCall[2])).toEqual([
-		{ userId: "user-1" },
-		{ outcome: "failed" },
-	])
-})
-
-// another user's billing state is a private read, so a non-admin reads it as missing
-test("a non-admin asking for another user's billing state gets a 404", async () => {
-	stubConnectionPool(() => [FREE_USER_ACCESS_ROW])
-	const response = await toSignedInApp(billingRoute, "user-1").request("/billing/state?userId=user-2")
-	expect(response.status).toBe(404)
-	expect(await response.json()).toEqual({ error: "not found" })
-})
+// the configured plan prices, set before each test and put back after it
+const restorePriceSettings = saveEnvSettings(Object.keys(PLAN_PRICE_IDS))
+beforeEach(configurePlanPrices)
+afterEach(restorePriceSettings)
 
 // an active paid subscription holds the plan, status, customer, period end, and card-on-file flag
 test("toPaidSubscription maps an active paid subscription", () => {
@@ -229,7 +53,7 @@ test("toPaidSubscription maps an active paid subscription", () => {
 	})
 })
 
-// the billing interval is saved at checkout, and it decides
+// a yearly subscription records its yearly billing interval and its card on file
 test("toPaidSubscription records a yearly subscription's billing interval", () => {
 	const yearlySubscription = toPaidSubscription({
 		items: { data: [{ price: { id: PLAN_PRICE_IDS.STRIPE_PRICE_PLUS_YEARLY } }] },
@@ -322,7 +146,7 @@ test("toPaidSubscription reads a monthly subscription including its overage pric
 	expect(monthlyWithOverage?.billingInterval).toBe("monthly")
 })
 
-// every subscription created before the billing interval column existed is monthly
+// plan metadata with no configured price grants no plan
 test("toPaidSubscription rejects plan metadata without a configured price", () => {
 	const legacySubscription = toPaidSubscription({
 		id: "sub_1",
@@ -367,23 +191,23 @@ test("cancelUserSubscription reads only a web billing row and leaves a store sub
 	expect(sentQueries[0]?.values).toEqual(["user-1", WEB_BILLING_PROVIDER])
 })
 
-// the four configured plan prices and the overage price these tests read
-const PLAN_PRICE_IDS = {
-	STRIPE_PRICE_PLUS_MONTHLY: "price_plus_monthly",
-	STRIPE_PRICE_PLUS_YEARLY: "price_plus_yearly",
-	STRIPE_PRICE_PREMIUM_MONTHLY: "price_premium_monthly",
-	STRIPE_PRICE_ENTERPRISE_MONTHLY: "price_enterprise_monthly",
-	STRIPE_PRICE_ENTERPRISE_YEARLY: "price_enterprise_yearly",
-	STRIPE_PRICE_MANUAL_SCAN_OVERAGE: "price_overage",
-}
-const restorePriceSettings = saveEnvSettings(Object.keys(PLAN_PRICE_IDS))
-beforeEach(configurePlanPrices)
-afterEach(restorePriceSettings)
+// a second close finds the subscription that the first canceled, and cancels only one that is still active
+test("cancelUserSubscription cancels an active web subscription and leaves a canceled one", async () => {
+	// a web billing row, and a provider whose subscription reads as each status in turn
+	stubConnectionPool(() => [["cus_1", "sub_1"]])
+	const cancel = mock(async (_subscriptionId: string) => ({}))
+	const retrieveSubscriptionSpy = mock(async (_subscriptionId: string) => ({ status: "canceled" }))
+	spyOn(webBillingClientModule, "webBillingClient").mockReturnValue({
+		subscriptions: { retrieve: retrieveSubscriptionSpy, cancel },
+	} as never)
 
-// configure the plan prices for one test
-function configurePlanPrices(): void {
-	Object.assign(Bun.env, PLAN_PRICE_IDS)
-}
+	// the canceled subscription is left, and the active one is canceled
+	await cancelUserSubscription("user-1")
+	expect(cancel).not.toHaveBeenCalled()
+	retrieveSubscriptionSpy.mockResolvedValueOnce({ status: "active" })
+	await cancelUserSubscription("user-1")
+	expect(cancel.mock.calls).toEqual([["sub_1"]])
+})
 
 // a monthly Enterprise checkout bills the overage line beside the plan's price, and a yearly one bills the price alone
 test("an Enterprise checkout uses its own prices, with the overage line on monthly alone", async () => {
@@ -409,17 +233,6 @@ test("an Enterprise checkout uses its own prices, with the overage line on month
 	expect(yearlyParams?.line_items).toEqual([{ price: "price_enterprise_yearly", quantity: 1 }])
 })
 
-// a subscription's fields with the given price ids and the plan checkout saved
-function toSubscriptionWithPrices(priceIds: string[], metadataPlan: string): Parameters<typeof toPaidSubscription>[0] {
-	return {
-		id: "sub_1",
-		status: "active",
-		customer: "cus_1",
-		metadata: { userId: "user-1", plan: metadataPlan, interval: "monthly" },
-		items: { data: priceIds.map((id) => ({ price: { id, recurring: { interval: "month" } } })) },
-	}
-}
-
 // a switch in the Customer Portal rewrites the prices and not the metadata, so the configured price names the plan
 test("toPaidSubscription reads the plan off the configured price the subscription includes", () => {
 	configurePlanPrices()
@@ -435,56 +248,7 @@ test("toPaidSubscription reads the plan off the configured price the subscriptio
 	expect(toPaidSubscription(toSubscriptionWithPrices(["price_unknown", "price_overage"], "plus"))).toBeNull()
 })
 
-// the webhook for a portal switch from the Premium price to the Enterprise price writes enterprise and reissues the key
-test("a portal switch to the Enterprise price sets the plan and reissues the key at that plan's budget", async () => {
-	configurePlanPrices()
-	configureWebhook("price_enterprise_monthly")
-
-	// the user was on premium, and every write is recorded
-	const sentQueries: { text: string; values: unknown[] }[] = []
-	stubConnectionPool((sentQuery) => {
-		sentQueries.push({ text: sentQuery.text, values: sentQuery.values ?? [] })
-		return sentQuery.text.startsWith('select "plan" from "users"') ? [["premium"]] : []
-	})
-	const replaceUserLiteLLMKeySpy = spyOn(litellm, "replaceUserLiteLLMKey").mockResolvedValue(true)
-
-	// a delayed Premium event arrives after the portal switched the active plan to Enterprise
-	const payload = JSON.stringify({
-		id: "evt_2",
-		object: "event",
-		type: "customer.subscription.updated",
-		data: { object: toSubscriptionWithPrices(["price_premium_monthly", "price_overage"], "premium") },
-	})
-	const response = await postWebhook(payload, toWebBillingSignature(payload, "whsec_test"))
-
-	// the billing row and the user row both take enterprise, and the key is reissued at the Enterprise budget
-	expect(response.status).toBe(200)
-	const planWrites = sentQueries.filter(
-		({ text }) =>
-			(text.startsWith('insert into "billing_subscriptions"') || text.startsWith('update "users"')) &&
-			text.includes('"plan"'),
-	)
-	expect(planWrites.length).toBe(2)
-	expect(planWrites.every(({ values }) => values.includes("enterprise"))).toBe(true)
-	expect(replaceUserLiteLLMKeySpy).toHaveBeenCalledWith("user-1")
-	expect(userBudgetCents({ isAdmin: false, plan: "enterprise", budgetOverrideCents: null })).toBe(25000)
-})
-
-test("a canceled subscription cannot clear a newer web subscription", async () => {
-	configureWebhook("price_plus_monthly", "canceled")
-	const sent = stubConnectionPool(({ text }) => {
-		if (text.startsWith('select "plan" from "users"')) {
-			return [["enterprise"]]
-		}
-		if (text.startsWith('select "provider", "plan"')) {
-			return [[WEB_BILLING_PROVIDER, "enterprise", "sub_new"]]
-		}
-		return []
-	})
-	expect((await postSignedPlusSubscriptionUpdate()).status).toBe(200)
-	expect(sent.some(({ text }) => /^(delete|update|insert)/i.test(text))).toBe(false)
-})
-
+// a blank overage price stops monthly checkouts alone, and a subscription on a monthly price keeps its plan
 test("a blank overage setting disables monthly sales alone and preserves existing plans", async () => {
 	Bun.env.STRIPE_PRICE_MANUAL_SCAN_OVERAGE = "  "
 	const options = checkoutOptions()
@@ -492,4 +256,101 @@ test("a blank overage setting disables monthly sales alone and preserves existin
 	expect(options.some((option) => option.billingInterval === "yearly")).toBe(true)
 	expect(await createCheckoutSession("user-1", "test@example.com", "plus", "monthly")).toBeNull()
 	expect(toPaidSubscription(toSubscriptionWithPrices(["price_plus_monthly"], "plus"))?.plan).toBe("plus")
+})
+
+// a stubbed balance transaction list of three pages that each wait until the test releases the list, counting its
+// list calls, with each list summing to the total set before it
+function stubSlowRevenueList(): {
+	listCount: () => number
+	releaseList: () => void
+	setNextTotalCents: (totalCents: number | Error) => void
+} {
+	// the list calls so far, the total the next one pages to, and the releases of the lists still waiting
+	let listCount = 0
+	let nextTotalCents: number | Error = 0
+	const pendingReleases: (() => void)[] = []
+
+	// one list call: its own release and the total set before it, yielded as three pages
+	const listBalanceTransactions = (): AsyncIterable<{ net: number }> => {
+		listCount += 1
+		const totalCents = nextTotalCents
+		const listRelease = new Promise<void>((resolve) => pendingReleases.push(resolve))
+		return (async function* () {
+			// three pages, each waiting on the release
+			for (let pageIndex = 0; pageIndex < 3; pageIndex += 1) {
+				await listRelease
+
+				// a failed read throws on its first page
+				if (totalCents instanceof Error) {
+					throw totalCents
+				}
+				yield { net: totalCents / 3 }
+			}
+		})()
+	}
+
+	// the client lists through the stub, and the test reads the count, releases a list, and sets the next total
+	spyOn(webBillingClientModule, "webBillingClient").mockReturnValue({
+		balanceTransactions: { list: listBalanceTransactions },
+	} as never)
+	return {
+		listCount: () => listCount,
+		releaseList: () => pendingReleases.shift()?.(),
+		setNextTotalCents: (totalCents) => {
+			nextTotalCents = totalCents
+		},
+	}
+}
+
+// whether the promise resolves before the next macrotask
+async function isResolvedNow(pendingRead: Promise<unknown>): Promise<boolean> {
+	return Promise.race([
+		pendingRead.then(() => true),
+		new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 0)),
+	])
+}
+
+// a month's revenue total stays fresh for a minute, then returns at once while one shared read refreshes it
+test("an expired revenue total returns at once while one shared read refreshes it in the background", async () => {
+	// the first read of a month waits on its pages
+	const { listCount, releaseList, setNextTotalCents } = stubSlowRevenueList()
+	spyOn(console, "error").mockImplementation(() => {})
+	setSystemTime(new Date("2026-12-01T00:10:00Z"))
+	setNextTotalCents(300)
+	const firstRead = readWebBillingTotalRevenueCents(1_000)
+	expect(await isResolvedNow(firstRead)).toBe(false)
+
+	// the pages load, and the total stays fresh for the minute
+	releaseList()
+	expect(await firstRead).toBe(300)
+	expect(await readWebBillingTotalRevenueCents(1_000)).toBe(300)
+	expect(listCount()).toBe(1)
+
+	// after the minute the last total returns at once, and the reads during the refresh share one list
+	setSystemTime(new Date("2026-12-01T00:11:01Z"))
+	setNextTotalCents(600)
+	expect(await isResolvedNow(readWebBillingTotalRevenueCents(1_000))).toBe(true)
+	expect(await readWebBillingTotalRevenueCents(1_000)).toBe(300)
+	expect(listCount()).toBe(2)
+
+	// the refreshed total returns once its pages load, with no further list
+	releaseList()
+	await new Promise((resolve) => setTimeout(resolve, 0))
+	expect(await readWebBillingTotalRevenueCents(1_000)).toBe(600)
+	expect(listCount()).toBe(2)
+
+	// a new month never reads the last month's total, and its failed read returns null without being cached
+	setNextTotalCents(new Error("unreachable"))
+	const newMonthRead = readWebBillingTotalRevenueCents(2_000)
+	expect(await isResolvedNow(newMonthRead)).toBe(false)
+	releaseList()
+	expect(await newMonthRead).toBeNull()
+
+	// the next read of the new month reads its pages again
+	setNextTotalCents(900)
+	const retriedRead = readWebBillingTotalRevenueCents(2_000)
+	releaseList()
+	expect(await retriedRead).toBe(900)
+	expect(listCount()).toBe(4)
+	setSystemTime()
 })

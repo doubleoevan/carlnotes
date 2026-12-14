@@ -4,7 +4,7 @@ import {
 	type InspectionFinding,
 	type InspectionFixEffort,
 	inspectionFixEfforts,
-} from "@carlnotes/contracts/inspections"
+} from "@carlnotes/contracts/inspectionFindings"
 
 // the fix effort of an issue that no report has judged yet, which shows the large lines
 const UNJUDGED_FIX_EFFORT: InspectionFixEffort = "large"

@@ -1,6 +1,9 @@
-// the topics table's footer lines up with its header in every column layout, the Emails column included
+// the topics table's footer lines up with its header in every column layout, the Emails column included, and a table
+// the server pages shows one page of its rows with the page read's later rows for a browser without JavaScript, counts
+// every row, and shows no footer totals
 import { expect, test } from "bun:test"
 import type { Topic } from "@carlnotes/contracts/profiles"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { renderWithRouter } from "@/components/chat/renderWithRouter"
 import { TopicsTable } from "./TopicsTable"
 
@@ -60,4 +63,28 @@ test("the footer spans every column without the Emails and Active columns", asyn
 	const { headerColumnCount, footerColumnCount } = toColumnCounts(tableHtml)
 	expect(headerColumnCount).toBe(5)
 	expect(footerColumnCount).toBe(headerColumnCount)
+})
+
+// a team page that holds the first fifty of its sixty topics shows five of them, pages through all sixty, and leaves
+// out the totals of the fifty
+// a table of 60 topics whose page read holds the first 50 shows five, hides the other 45 with JavaScript, and counts 60
+test("a table the server pages shows one page of its rows and pages through every row", async () => {
+	const topics = Array.from({ length: 50 }, (_, i) => toTopic(`topic-${i}`, null))
+	const tableHtml = await renderWithRouter(
+		<QueryClientProvider client={new QueryClient()}>
+			<TopicsTable
+				topics={topics}
+				tablePages={{
+					queryKey: ["team-topics", "team-1"],
+					loadedPage: { rows: topics, page: 0, totalCount: 60 },
+					fetchPage: async () => ({ rows: [], totalCount: 60 }),
+				}}
+				includesNonPublicTopics={false}
+			/>
+		</QueryClientProvider>,
+	)
+	expect(tableHtml.match(/>Topic topic-\d+</g)).toHaveLength(50)
+	expect(tableHtml.match(/<tr[^>]*scripted:hidden/g)).toHaveLength(45)
+	expect(tableHtml).toContain("Page 1 of 12")
+	expect(tableHtml).not.toContain("<tfoot")
 })

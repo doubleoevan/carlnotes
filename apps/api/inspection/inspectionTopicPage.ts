@@ -3,7 +3,7 @@
 // month's cost for whoever sees the owner's details, its Audit log, and its Binder's count of field notes with
 // whether the user may rate them
 
-import type { InspectionRepositoryLineData } from "@carlnotes/contracts/inspections"
+import type { InspectionRepositoryLineData } from "@carlnotes/contracts/inspectionRepositories"
 import { canScheduleWeeklyInspections, inspectionOwnerFrequency } from "@carlnotes/contracts/plans"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { db } from "@carlnotes/db"

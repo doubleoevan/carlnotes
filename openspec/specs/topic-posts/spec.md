@@ -1078,30 +1078,6 @@ as it is.
 - **WHEN** an author reads the page read of their own draft
 - **THEN** it is read from the database for the author alone, and no copy of it is stored
 
-### Requirement: A list of Topic Posts pages on the server if the request asks
-
-A read of a Topic's, a person's, or a team's Topic Posts that asks for pages SHALL get the first page of six cards and
-the count of all of them, and each later page SHALL be requested from the server. A read that does not ask SHALL get the
-whole list as before, so a released app, an MCP tool, and a stored MCP view show what they showed. The web SHALL ask. No
-list read SHALL hold a post's body. The server MAY read the whole list without bodies and send one page of it.
-
-#### Scenario: A Topic's page read holds one page of posts
-
-- **GIVEN** a Topic with 30 published Topic Posts
-- **WHEN** the web reads the Topic's page
-- **THEN** the payload holds six Topic Post cards and a count of 30, and the section's title counts 30
-
-#### Scenario: A profile's Signature posts keeps its whole count
-
-- **WHEN** the web reads the profile of a person with fourteen published Topic Posts
-- **THEN** Signature posts holds the first six cards, featured ones first, reads "14 posts", and requests each later page
-  from the server
-
-#### Scenario: A released app still gets every post
-
-- **WHEN** a read that does not ask for pages lists a Topic's Topic Posts
-- **THEN** it holds every card, and none holds a body
-
 ### Requirement: A Topic Post's counts read and view count read no body
 
 The Topic Post counts read and the Topic Post view count SHALL check access through a read of the post's access columns
@@ -1230,3 +1206,27 @@ and anyone else SHALL see no card.
 
 - **WHEN** the author opens their link Topic Post an hour after publishing, and Carl wrote no take
 - **THEN** Carl's Take reads "Carl has no take on this post yet." with Regenerate, and a reader sees no Carl's Take
+
+### Requirement: Every list read of Topic Posts holds one page
+
+A read of a Topic's, a person's, or a team's Topic Posts SHALL get one page of six cards and the count of all of them,
+the first page if the read names none, and each later page SHALL be requested from the server. No list read SHALL hold
+a post's body, and no list read SHALL select more than one page of rows.
+
+#### Scenario: A Topic's page read holds one page of posts
+
+- **GIVEN** a Topic with 30 published Topic Posts
+- **WHEN** the web reads the Topic's page
+- **THEN** the payload holds six Topic Post cards and a count of 30, and the section's title counts 30
+
+#### Scenario: A profile's Signature posts keeps its whole count
+
+- **WHEN** the web reads the profile of a person with fourteen published Topic Posts
+- **THEN** Signature posts holds the first six cards, featured ones first, reads "14 posts", and requests each later
+  page from the server
+
+#### Scenario: A read that names no page holds the first page
+
+- **GIVEN** a Topic with 30 published Topic Posts
+- **WHEN** a released app lists the Topic's Topic Posts without asking for pages
+- **THEN** it holds the first six cards and a count of 30, and none holds a body

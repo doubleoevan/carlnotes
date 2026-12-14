@@ -5,6 +5,7 @@ import {
 	type ProfileSectionsElements,
 	ProfileSections as SharedProfileSections,
 } from "@carlnotes/core/components/ProfileSections"
+import { toProfileOwnTopicTablePages, toProfileTopicTablePages } from "@carlnotes/core/lib/profileSections"
 import { PAGE_SECTIONS_ELEMENTS } from "@/components/common/pageSectionsElements"
 import { TopicUpdatesList } from "@/components/social/TopicUpdatesList"
 import { OwnerTopicsTable } from "@/components/table/OwnerTopicsTable"
@@ -36,10 +37,20 @@ export function ProfileSections({
 				<TopicUpdatesList profileUserId={profile.userId} userId={session?.user.id ?? null} firstPage={firstNewsPage} />
 			}
 			renderOwnerTopicsTable={(loadedOwnTopics) => (
-				<OwnerTopicsTable topics={loadedOwnTopics} profileUserId={profile.userId} onReloadPage={onReload} />
+				<OwnerTopicsTable
+					topics={loadedOwnTopics}
+					tablePages={toProfileOwnTopicTablePages(profile, loadedOwnTopics)}
+					profileUserId={profile.userId}
+					onReloadPage={onReload}
+				/>
 			)}
 			topicsTable={
-				<TopicsTable topics={profile.topics} includesNonPublicTopics={profile.includesNonPublicTopics} isOwnerShown />
+				<TopicsTable
+					topics={profile.topics}
+					tablePages={toProfileTopicTablePages(profile)}
+					includesNonPublicTopics={profile.includesNonPublicTopics}
+					isOwnerShown
+				/>
 			}
 			teamsTable={<TeamsMembershipTable teams={profile.teams} isReadOnly={!isOwnProfile} onChanged={onReload} />}
 			elements={PROFILE_SECTIONS_ELEMENTS}

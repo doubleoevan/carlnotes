@@ -15,7 +15,7 @@ import {
 	updateTeamPayload,
 } from "./payloads"
 import { reportedSubjectResponse } from "./reports"
-import { idAndUserParam, idParam, multipartFile, okResponse, teamNameQuery } from "./routeShapes"
+import { idAndUserParam, idParam, multipartFile, okResponse, teamNameQuery, topicCardsPageQuery } from "./routeShapes"
 import {
 	sentTeamInvitesQuery,
 	teamCreateResponse,
@@ -25,7 +25,9 @@ import {
 	teamPageResponse,
 	teamsPageResponse,
 	teamsQuery,
+	teamTopicCardsPage,
 	teamTopicChanges,
+	teamTopicsPage,
 } from "./teams"
 import { topicPostCardsPage } from "./topicPosts"
 import { userBlocksResponse } from "./userBlocks"
@@ -52,6 +54,20 @@ export const teamRouteContracts: Record<string, ApiRouteContract> = {
 		params: idParam,
 		query: cardsPageQuery,
 		response: topicPostCardsPage,
+	},
+	"teamClient.fetchTeamTopicCardsPage": {
+		method: "GET",
+		path: "/api/teams/:id/topic-cards",
+		params: idParam,
+		query: topicCardsPageQuery,
+		response: teamTopicCardsPage,
+	},
+	"teamClient.fetchTeamTopicsPage": {
+		method: "GET",
+		path: "/api/teams/:id/topics",
+		params: idParam,
+		query: cardsPageQuery,
+		response: teamTopicsPage,
 	},
 	"teamClient.fetchTeams": { method: "GET", path: "/api/teams", query: teamsQuery, response: teamsPageResponse },
 	"teamClient.fetchSentTeamInvites": {

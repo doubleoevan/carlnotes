@@ -135,6 +135,7 @@ export function TopicScanHistory({
 					pageNumber={pagination.page + 1}
 					pageCount={pagination.pageCount}
 					onOpenPage={(pageNumber) => pagination.setPage(pageNumber - 1)}
+					onReadAheadPage={(pageNumber) => pagination.readAheadPage(pageNumber - 1)}
 				/>
 			)}
 			{/* the confirmation a chart's trash button opens */}

@@ -11,8 +11,11 @@ export type PaginationState = {
 	setPageSize: (pageSize: number) => void
 }
 
-// the page shown, how many pages there are, and how to open another, which page buttons read
-export type PageSelection = Pick<PaginationState, "page" | "pageCount" | "setPage">
+// the page shown, how many pages there are, and how to open another, which page buttons read. a list the server pages
+// may also read a page ahead once a reader points at its page button
+export type PageSelection = Pick<PaginationState, "page" | "pageCount" | "setPage"> & {
+	readAheadPage?: (page: number) => void
+}
 
 /**
  * Selects a table's page and clamps it when its rows or page size change.

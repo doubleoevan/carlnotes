@@ -1,7 +1,7 @@
 // fingerprint tests: one fingerprint for each symbol name, the match of a longer or shorter name of one stored symbol,
 // and the symbol's lines of a short file, a long file, a cut read, and top-level code
 import { describe, expect, test } from "bun:test"
-import { MODULE_SYMBOL_NAME } from "@carlnotes/contracts/inspections"
+import { MODULE_SYMBOL_NAME } from "@carlnotes/contracts/inspectionFindings"
 import {
 	type InspectionFindingIdentity,
 	matchStoredInspectionFindings,

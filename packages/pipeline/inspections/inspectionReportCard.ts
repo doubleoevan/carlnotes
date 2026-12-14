@@ -3,13 +3,12 @@
 // counted in units of 10,000 raised to 0.8, mapped to a score as a percent to two decimals, overall and for each of the
 // kind's subjects. no model computes any of it, and it reads no database
 import type { InspectionKind } from "@carlnotes/contracts/enums"
+import type { InspectionFindingSeverity, InspectionFindingStatus } from "@carlnotes/contracts/inspectionFindings"
 import type { InspectionPackageChange } from "@carlnotes/contracts/inspectionPackageChanges"
 import type { InspectionSeverityCounts, StoredInspectionReportCard } from "@carlnotes/contracts/inspectionReportCards"
 import {
 	FINDING_TYPE_SUBJECTS,
 	INSPECTION_KINDS,
-	type InspectionFindingSeverity,
-	type InspectionFindingStatus,
 	type InspectionFindingType,
 	type InspectionSubject,
 } from "@carlnotes/contracts/inspections"
@@ -100,6 +99,7 @@ export function toInspectionScore(points: number, inspectedLineCount: number): n
 export function countInspectedLines(snapshotFiles: Map<string, string>, inspectionKind?: InspectionKind): number {
 	let lineCount = 0
 	for (const [path, fileText] of snapshotFiles) {
+		// a Quality Inspection does not count the rulebook and guide files
 		if (inspectionKind === "quality" && (isRulebookPath(path) || isGuideCandidate(path))) {
 			continue
 		}

@@ -8,12 +8,8 @@ import {
 	type FixPromptModelRecommendationRow,
 	fixPromptModelRecommendationPayload,
 } from "@carlnotes/contracts/fixPrompts"
-import {
-	INSPECTION_KIND_NAMES,
-	INSPECTION_KINDS,
-	type InspectionFixEffort,
-	inspectionFixEfforts,
-} from "@carlnotes/contracts/inspections"
+import { type InspectionFixEffort, inspectionFixEfforts } from "@carlnotes/contracts/inspectionFindings"
+import { INSPECTION_KIND_NAMES, INSPECTION_KINDS } from "@carlnotes/contracts/inspections"
 import type { ConfirmationCopy } from "@carlnotes/core/lib/confirmationCopy"
 import { toDateLabel } from "@carlnotes/core/lib/labels"
 import { cn } from "@carlnotes/nightshift/classNames"

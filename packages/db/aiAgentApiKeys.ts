@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto"
 import { AI_AGENT_API_KEY_LIMIT } from "@carlnotes/contracts/personalSources"
 import type { AiAgentApiKey } from "@carlnotes/contracts/personalSourcesAccounts"
 import { isSameSignature } from "@carlnotes/server/hmac"
-import { and, count, desc, eq } from "drizzle-orm"
+import { and, count, desc, eq, isNull } from "drizzle-orm"
 import { type DbHandle, db } from "./index"
 import { decidePersonalSourcesCapability } from "./personalSourcesAuthority"
 import { aiAgentApiKeys } from "./schema/personalSources"
@@ -96,8 +96,18 @@ export async function authenticateAiAgentApiKey(
 		return null
 	}
 
-	// the key's digest must match
-	const [key] = await transaction.select().from(aiAgentApiKeys).where(eq(aiAgentApiKeys.id, keyId)).limit(1)
+	// the key, whose digest must match, read only if its account is not closing
+	const [key] = await transaction
+		.select({
+			id: aiAgentApiKeys.id,
+			userId: aiAgentApiKeys.userId,
+			label: aiAgentApiKeys.label,
+			secretDigest: aiAgentApiKeys.secretDigest,
+		})
+		.from(aiAgentApiKeys)
+		.innerJoin(users, and(eq(users.id, aiAgentApiKeys.userId), isNull(users.closingAt)))
+		.where(eq(aiAgentApiKeys.id, keyId))
+		.limit(1)
 	if (!key || !isSameSignature({ expectedSignature: key.secretDigest, signature: digestAiAgentApiKey(secret) })) {
 		return null
 	}

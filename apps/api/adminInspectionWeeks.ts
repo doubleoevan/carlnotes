@@ -4,7 +4,7 @@
 
 import type { AdminInspectionContext, AdminInspectionRow, AdminInspectionWeekRow } from "@carlnotes/contracts/admin"
 import { type InspectionKind, inspectionKinds } from "@carlnotes/contracts/enums"
-import type { InspectionDismissalReason, InspectionFindingStatus } from "@carlnotes/contracts/inspections"
+import type { InspectionDismissalReason, InspectionFindingStatus } from "@carlnotes/contracts/inspectionFindings"
 import { toCentsFromDollars } from "@carlnotes/contracts/plans"
 import { DAY_MS, toUtcDay } from "@carlnotes/contracts/time"
 import { db } from "@carlnotes/db"

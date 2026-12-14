@@ -91,7 +91,7 @@ export default function TopicScreen() {
 
 		// a poll leaves out the related topics, the reactions, and the comment thread, so the page keeps its own. the poll
 		// holds the newest page of scans, as the page read does
-		const polledTopicPage = await fetchTopicPage(topicId, { isPoll, isNewestScans: true })
+		const polledTopicPage = await fetchTopicPage(topicId, { isPoll })
 		queryClient.setQueryData<TopicPageResult>(topicPageKey, (topicPage) =>
 			toPolledTopicPageResult(topicPage, polledTopicPage),
 		)

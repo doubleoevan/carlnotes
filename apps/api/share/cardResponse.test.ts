@@ -72,6 +72,7 @@ test("a card at its current version is immutable", async () => {
 	expect(response.headers.get("Content-Type")).toBe("image/png")
 	expect(response.headers.get("Cache-Control")).toBe("public, max-age=31536000, immutable")
 	expect(response.headers.get("CDN-Cache-Control")).toBe("max-age=86400")
+	expect(new Uint8Array(await response.arrayBuffer())).toEqual(CARD_BYTES)
 })
 
 // a link shared without a version, an unknown query, or an old version redirects to the current version, so a changing

@@ -1,0 +1,193 @@
+// the scheduled Inspection Repositories the sweep reads: a due Topic is read once a day, a pending push waits out a
+// busy Topic and its cooldown, owners off the plan and Topics not yet due are left out, a manual Inspection moves the
+// next scheduled one, and the repositories and their Inspections are read a page of Topics at a time
+import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
+import * as rollout from "@carlnotes/contracts/enums"
+import { DAY_MS, MINUTE_MS } from "@carlnotes/contracts/time"
+import * as authorization from "@carlnotes/db/authorization"
+import { restoreConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import * as installedReader from "@carlnotes/pipeline/inspections/installedRepositoryReader"
+import {
+	addDueInspectionRepository,
+	type FakeInspection,
+	fakeInspections,
+	NOW,
+	quietRepositoryIds,
+	readRepositoryIds,
+	runScheduledInspectionsStage,
+	sentQueries,
+	setInspectionStartResult,
+	startedTopicIds,
+	stubScheduledInspectionStage,
+	toCommitCheckWrites,
+	toFakeRepositoryReader,
+} from "./scheduledInspectionsTestFixtures"
+
+// empty fake tables, an owner on the plan unless off-plan, a start that starts, and no admin's pause
+beforeEach(stubScheduledInspectionStage)
+
+// put the connection pool and the spies back
+afterEach(() => {
+	restoreConnectionPool()
+	mock.restore()
+})
+
+test("a pending push survives a busy Topic and cooldown, then checks the live head despite a recent daily read", async () => {
+	// a push kind switched on, with no installation and no dispatch
+	spyOn(rollout, "isInspectionEnabled").mockReturnValue(true)
+	const pendingPush = {
+		first: new Date(NOW.getTime() - 16 * MINUTE_MS),
+		latest: NOW,
+		lastStart: new Date(NOW.getTime() - 59 * MINUTE_MS),
+	}
+	addDueInspectionRepository("topic-1", { push: pendingPush, commitCheckedAt: NOW })
+	spyOn(installedReader, "inspectionRepositoryReader").mockResolvedValue(toFakeRepositoryReader())
+	expect((await runScheduledInspectionsStage()).scheduled).toBe(0)
+
+	// at the end of the cooldown a running manual Inspection still holds the Topic
+	const cooldownEndAt = new Date(NOW.getTime() + MINUTE_MS)
+	fakeInspections.push({ topicId: "topic-1", trigger: "manual", status: "running", startedAt: NOW, modulePaths: null })
+	expect((await runScheduledInspectionsStage(cooldownEndAt)).scheduled).toBe(0)
+	expect(readRepositoryIds).toEqual([])
+	expect(sentQueries.some((sentQuery) => sentQuery.text.startsWith('update "topic_repositories"'))).toBe(false)
+
+	// only a started Inspection clears the pending push and starts a new hourly cooldown
+	fakeInspections.pop()
+	setInspectionStartResult({ status: "underWay", inspectionId: "manual-inspection" })
+	await runScheduledInspectionsStage(cooldownEndAt)
+	expect(sentQueries.filter((query) => query.text.startsWith('update "topic_repositories"'))).toHaveLength(0)
+
+	// a started push Inspection reads the live head and writes no commit check
+	setInspectionStartResult({ status: "started", inspectionId: "push-inspection" })
+	expect((await runScheduledInspectionsStage(cooldownEndAt)).started).toBe(1)
+	expect(readRepositoryIds).toEqual([1, 1])
+	expect(toCommitCheckWrites()).toHaveLength(0)
+
+	// one update clears the observed delivery and starts the cooldown at the start time
+	const topicRepositoryUpdates = sentQueries.filter((query) => query.text.startsWith('update "topic_repositories"'))
+	expect(topicRepositoryUpdates).toHaveLength(1)
+	expect(topicRepositoryUpdates[0]?.text).toContain('"last_push_inspection_at"')
+	expect(topicRepositoryUpdates[0]?.values).toContain(pendingPush.latest.toISOString())
+	expect(topicRepositoryUpdates[0]?.values).toContain(cooldownEndAt.toISOString())
+})
+
+test("a pending push for a kind that is switched off reads and starts nothing", async () => {
+	// a push kind switched off
+	spyOn(rollout, "isInspectionEnabled").mockReturnValue(false)
+	addDueInspectionRepository("topic-1", {
+		push: { first: new Date(NOW.getTime() - DAY_MS), latest: NOW, lastStart: null },
+	})
+	spyOn(installedReader, "inspectionRepositoryReader").mockResolvedValue(toFakeRepositoryReader())
+	expect(await runScheduledInspectionsStage(new Date(NOW.getTime() + DAY_MS))).toMatchObject({ started: 0 })
+	expect(readRepositoryIds).toEqual([])
+	expect(startedTopicIds).toEqual([])
+})
+
+test("a monthly Tech Stack inspection skips the next weekly slot and checks an unchanged branch next month", async () => {
+	// after April's first Monday, only the weekly schedule should start on the 13th
+	addDueInspectionRepository("topic-1", { inspectionKind: "upgrades", scheduledFrequency: "monthly" })
+	addDueInspectionRepository("topic-2", { inspectionKind: "upgrades", scheduledFrequency: "weekly" })
+	for (const inspection of fakeInspections) {
+		inspection.startedAt = new Date("2026-04-06T09:00:00Z")
+	}
+	quietRepositoryIds.add(1)
+	expect(await runScheduledInspectionsStage(new Date("2026-04-13T09:00:00Z"))).toMatchObject({ started: 1 })
+	expect(startedTopicIds).toEqual(["topic-2"])
+
+	// the next first Monday starts both schedules even without a new commit for the monthly Topic
+	await runScheduledInspectionsStage(new Date("2026-05-04T09:00:00Z"))
+	expect(startedTopicIds).toContain("topic-1")
+})
+
+test("a repository read in the last day is not read again", async () => {
+	addDueInspectionRepository("topic-1", { commitCheckedAt: new Date(NOW.getTime() - 2 * 60 * 60 * 1000) })
+	addDueInspectionRepository("topic-2", { commitCheckedAt: new Date(NOW.getTime() - 25 * 60 * 60 * 1000) })
+	await runScheduledInspectionsStage()
+	expect(readRepositoryIds).toEqual([2])
+})
+
+test("an owner off the plan and a Topic not yet due are left out, with no read", async () => {
+	// an owner who left the plan, and a Topic whose Inspection started after April's first Monday
+	addDueInspectionRepository("topic-1", { ownerId: "off-plan" })
+	addDueInspectionRepository("topic-2")
+	const recentInspection = fakeInspections[1] as FakeInspection
+	recentInspection.startedAt = new Date(NOW.getTime() - 3 * DAY_MS)
+
+	// the off-plan owner's Topic is counted due and never read, and topic-2 is not due
+	const stageSummary = await runScheduledInspectionsStage()
+	expect(stageSummary.scheduled).toBe(1)
+	expect(readRepositoryIds).toEqual([])
+	expect(startedTopicIds).toEqual([])
+})
+
+test("a manual Inspection after the month's first Monday moves the next scheduled one to May's", async () => {
+	// a scheduled Inspection 31 days ago and a manual one after April's first Monday
+	addDueInspectionRepository("topic-1")
+	fakeInspections.push({
+		topicId: "topic-1",
+		trigger: "manual",
+		status: "succeeded",
+		startedAt: new Date(NOW.getTime() - 3 * DAY_MS),
+		modulePaths: null,
+	})
+
+	// not due now, and due on May's first Monday, the 4th, at 9:00
+	expect((await runScheduledInspectionsStage()).scheduled).toBe(0)
+	await runScheduledInspectionsStage(new Date("2026-05-04T09:30:00Z"))
+	expect(startedTopicIds).toEqual(["topic-1"])
+})
+
+test("a scheduled Inspection on March's first Monday holds the Topic until April's at its time", async () => {
+	addDueInspectionRepository("topic-1")
+	const marchScheduledInspection = fakeInspections[0] as FakeInspection
+	marchScheduledInspection.startedAt = new Date("2026-03-02T09:00:00Z")
+
+	// not due on April's first Monday before 9:00, and due after it
+	expect((await runScheduledInspectionsStage(new Date("2026-04-06T08:30:00Z"))).scheduled).toBe(0)
+	await runScheduledInspectionsStage(new Date("2026-04-06T09:30:00Z"))
+	expect(startedTopicIds).toEqual(["topic-1"])
+})
+
+test("a repository read in the last day asks no plan, and an unread or stale one asks once", async () => {
+	// topic-1 was read two hours ago, topic-2 a day and an hour ago, and topic-3 never
+	addDueInspectionRepository("topic-1", { commitCheckedAt: new Date(NOW.getTime() - 2 * 60 * 60 * 1000) })
+	addDueInspectionRepository("topic-2", { commitCheckedAt: new Date(NOW.getTime() - 25 * 60 * 60 * 1000) })
+	addDueInspectionRepository("topic-3")
+	await runScheduledInspectionsStage()
+
+	// the plan is asked of the two repositories the sweep reads, once each
+	const hasInspectionPlanSpy = authorization.hasInspectionPlan as unknown as { mock: { calls: unknown[][] } }
+	expect(hasInspectionPlanSpy.mock.calls.map((hasInspectionPlanCall) => hasInspectionPlanCall[2])).toEqual([2, 3])
+	expect(readRepositoryIds).toEqual([2, 3])
+})
+
+test("a pending push read in the last day still asks the plan once", async () => {
+	// a push kind that is switched on, with a daily read an hour ago
+	spyOn(rollout, "isInspectionEnabled").mockReturnValue(true)
+	addDueInspectionRepository("topic-1", {
+		push: { first: new Date(NOW.getTime() - DAY_MS), latest: NOW, lastStart: null },
+		commitCheckedAt: NOW,
+	})
+	spyOn(installedReader, "inspectionRepositoryReader").mockResolvedValue(toFakeRepositoryReader())
+	await runScheduledInspectionsStage(new Date(NOW.getTime() + DAY_MS))
+	expect(authorization.hasInspectionPlan).toHaveBeenCalledTimes(1)
+})
+
+test("the sweep reads Inspection Repositories and their histories a page of 500 Topics at a time", async () => {
+	// 1201 Topics, where only the last page's last one is due
+	for (let i = 0; i < 1201; i++) {
+		addDueInspectionRepository(`topic-${String(i).padStart(4, "0")}`)
+		const lastInspection = fakeInspections.at(-1) as FakeInspection
+		lastInspection.startedAt = new Date(NOW.getTime() - (i === 1200 ? 31 : 3) * DAY_MS)
+	}
+	expect((await runScheduledInspectionsStage()).scheduled).toBe(1)
+	expect(startedTopicIds).toEqual(["topic-1200"])
+
+	// three pages of repositories, and each history read binds no more than its page's Topics
+	const repositoryReads = sentQueries.filter(({ text }) => text.startsWith('select "topic_repositories"."topic_id"'))
+	const historyReadTopicBindCounts = sentQueries
+		.filter(({ text }) => text.startsWith('select "topic_id", "trigger"'))
+		.map(({ values }) => values.filter((boundValue) => String(boundValue).startsWith("topic-")).length)
+	expect(repositoryReads).toHaveLength(3)
+	expect(historyReadTopicBindCounts).toEqual([500, 500, 201])
+})

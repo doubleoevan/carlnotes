@@ -3,7 +3,7 @@
 import { spyOn } from "bun:test"
 import type { ChatLinkPreview } from "@carlnotes/contracts/chat"
 import { toTopicPostBodyImagePath } from "@carlnotes/contracts/topicPostBodyImages"
-import { ADMIN_USER_ACCESS_ROW, FREE_USER_ACCESS_ROW, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import { stubConnectionPool, toAccessRows } from "@carlnotes/db/connectionPoolStub"
 import * as redis from "@carlnotes/db/redis"
 import * as socialLimits from "@carlnotes/db/socialLimits"
 import * as dashboards from "@carlnotes/pipeline/dashboardRebuild"
@@ -140,7 +140,7 @@ export function stubTopicPostRoutes(topicPostRow: AuthoredTopicPostRow | null): 
 			const memberId = values.find((value) => value === "member-1" || value === "member-2")
 			return memberId ? [[memberId, "member"], ownerMembership] : [ownerMembership]
 		}
-		return values.includes("admin-1") ? [ADMIN_USER_ACCESS_ROW] : [FREE_USER_ACCESS_ROW]
+		return toAccessRows(values)
 	})
 
 	// the Topic Post's read with its unpublished edit, its page, the day's limit, and a clean classification
@@ -170,7 +170,7 @@ export function stubTopicPostRoutes(topicPostRow: AuthoredTopicPostRow | null): 
 		clearHomeSpy: spyOn(homeOrder, "clearHomeCaches").mockResolvedValue(),
 		purgeProfileSpy: spyOn(edgeCache, "clearProfilePage").mockResolvedValue(undefined),
 		deleteRedisKeysSpy: spyOn(redis, "deleteRedisKeys").mockResolvedValue(0),
-		purgeTagSpy: spyOn(edgePurge, "purgeEdgeCacheTagAfterDeletion").mockResolvedValue(),
+		purgeTagSpy: spyOn(edgePurge, "purgeEdgeCacheTagsWithDeferredRetry").mockResolvedValue(),
 		trackEventSpy: spyOn(analytics, "trackEvent").mockImplementation(() => {}),
 	}
 }

@@ -31,12 +31,7 @@ import { loadRelatedTopics } from "./relatedTopics"
 import { toYoutubeSourceRejectionMessage } from "./saveHelpers"
 import { createTopic, updateTopic } from "./saveTopic"
 import { loadTeamTopicOptions } from "./teamTopicOptions"
-import {
-	loadTracedTopicPageWithHeadRows,
-	readTopicPageRead,
-	readVisitorTopicPage,
-	toPagedTopicPage,
-} from "./topicPageRead"
+import { loadTracedTopicPageWithHeadRows, readTopicPageRead, readVisitorTopicPage } from "./topicPageRead"
 import { loadTopicScansPage } from "./topicScansPage"
 
 // how long Redis caches a topic page for poll reloads
@@ -133,12 +128,13 @@ export const topicsRoute = new Hono<AppEnv>()
 		// the topic detail payload's traced loader, gated by visibility. a signed-out visitor may only view a public topic
 		const userId = currentUser(context)
 		const topicId = context.req.param("id")
-		const { poll, related, paged, topicPostsPage = 0, scans } = context.req.valid("query")
+		const { poll, related, paged, topicPostsPage = 0 } = context.req.valid("query")
 		const isPoll = poll === "1"
 		// a signed-in client that reads the related topics in a read of their own gets the page without them. a visitor's
-		// page always holds them. a page that asks for the newest scans alone holds the newest page of them
+		// page always holds them. every page holds the newest page of scans and one page of the Topic Posts, and a paged
+		// read leaves an owner's invite list for a read of its own
 		const isRelatedTopicsSeparate = related === "separate" && userId !== null
-		const isNewestScans = scans === "newest"
+		const areInvitesDeferred = Boolean(paged)
 		const loadUserTopicPage = async (): Promise<TopicResponse | null> =>
 			(
 				await loadTracedTopicPageWithHeadRows({
@@ -146,16 +142,16 @@ export const topicsRoute = new Hono<AppEnv>()
 					topicId,
 					isPoll,
 					isRelatedTopicsSeparate,
-					isNewestScans,
-					topicPostsPage: paged ? topicPostsPage : undefined,
+					topicPostsPage,
+					areInvitesDeferred,
 				})
 			)?.topicPage ?? null
 
 		// read the page, then respond with it if it is visible
 		let topicPage: TopicResponse | null
 		if (isPoll) {
-			// read a poll from a short Redis cache per user, topic, and scan list
-			const pollKey = topicPollKey(userId, topicId, isNewestScans, !!paged)
+			// read a poll from a short Redis cache per user, topic, and invite list
+			const pollKey = topicPollKey({ userId, topicId, areInvitesDeferred })
 			// Repository grants can disappear between polls. Check them again before returning inspection data.
 			topicPage = await cacheJson({
 				key: pollKey,
@@ -169,14 +165,9 @@ export const topicsRoute = new Hono<AppEnv>()
 			topicPage = await loadUserTopicPage()
 		} else {
 			// read a visitor's page from the topic's visitor copy
-			topicPage = await readVisitorTopicPage(topicId, {
-				isNewestScans,
-				topicPostsPage: paged ? topicPostsPage : undefined,
-			})
+			topicPage = await readVisitorTopicPage(topicId, { topicPostsPage })
 		}
-		// a paged read holds one page of the Topic Posts
-		const shownTopicPage = topicPage && paged ? toPagedTopicPage(topicPage, topicPostsPage) : topicPage
-		const response = shownTopicPage ? context.json(shownTopicPage) : await toHiddenTopicResponse(context, topicId)
+		const response = topicPage ? context.json(topicPage) : await toHiddenTopicResponse(context, topicId)
 
 		// a visitor's poll of a public topic is shared at the edge for three seconds
 		if (topicPage?.inspectionKind && topicPage.visibility !== "public") {
@@ -189,23 +180,16 @@ export const topicsRoute = new Hono<AppEnv>()
 	// the topic's page read: the head with the page, or with the gate of an invite topic, served to visitors from the
 	// topic's copy
 	.get("/topics/:id/page", renderedPageReadCacheHeaders, zValidator("query", topicPageReadQuery), async (context) => {
-		// a user's read may hold the newest page of scans alone, as a visitor's copy always does, and a paged read holds
-		// one page of the Topic Posts
-		const { paged, topicPostsPage = 0, scans } = context.req.valid("query")
+		// every read holds the newest page of scans and one page of the Topic Posts, and a paged read leaves an owner's
+		// invite list for a read of its own
+		const { paged, topicPostsPage = 0 } = context.req.valid("query")
 		const topicPageRead = await readTopicPageRead({
 			userId: currentUser(context),
 			topicId: context.req.param("id"),
-			isNewestScans: scans === "newest",
-			topicPostsPage: paged ? topicPostsPage : undefined,
+			topicPostsPage,
+			areInvitesDeferred: Boolean(paged),
 		})
-		if (!topicPageRead) {
-			return context.json({ error: "not found" }, 404)
-		}
-		return context.json(
-			paged && topicPageRead.topic
-				? { ...topicPageRead, topic: toPagedTopicPage(topicPageRead.topic, topicPostsPage) }
-				: topicPageRead,
-		)
+		return topicPageRead ? context.json(topicPageRead) : context.json({ error: "not found" }, 404)
 	})
 	// one later page of the topic's scan history, gated by the page's own visibility rule
 	.get("/topics/:id/scans", socialReadRateLimiter, zValidator("query", cardsPageQuery), async (context) => {
@@ -327,6 +311,15 @@ async function toHiddenTopicResponse(context: Context<AppEnv>, topicId: string):
 	return topicGateResponse ? context.json(topicGateResponse, 403) : context.json({ error: "not found" }, 404)
 }
 
-function topicPollKey(userId: string | null, topicId: string, isNewestScans: boolean, isPaged: boolean): string {
-	return `${TOPIC_PAGE_KEY_PREFIX}:${userId ?? "visitor"}:${topicId}${isNewestScans ? ":newest-scans" : ""}${isPaged ? ":paged" : ""}`
+// the poll cache key of a user's read of a topic, apart for a read that leaves the owner's invite list for later
+function topicPollKey({
+	userId,
+	topicId,
+	areInvitesDeferred,
+}: {
+	userId: string | null
+	topicId: string
+	areInvitesDeferred: boolean
+}): string {
+	return `${TOPIC_PAGE_KEY_PREFIX}:${userId ?? "visitor"}:${topicId}${areInvitesDeferred ? ":paged" : ""}`
 }

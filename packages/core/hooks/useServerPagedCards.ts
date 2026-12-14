@@ -1,7 +1,6 @@
-import { CARDS_PAGE_SIZE, type CardsPagePosition } from "@carlnotes/contracts/cardPages"
-import { useQueries } from "@tanstack/react-query"
+import { CARDS_PAGE_SIZE, type CardsPagePosition, toShownPageIndex } from "@carlnotes/contracts/cardPages"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useId, useState } from "react"
-import { toPaginationSlots } from "../lib/paginationSlots"
 import type { PageSelection } from "./usePagination"
 
 // one page of a section's cards, and how many cards the whole section holds
@@ -22,13 +21,45 @@ export type ServerCardPages<Row> = {
 	fetchedPageSize?: number
 }
 
+// a section's key in the query cache, the rows its page read holds, where that page sits if the read names it, and the
+// read of any other page
+type ServerCardPagesOptions<Row> = Pick<ServerCardPages<Row>, "queryKey" | "fetchPage"> & {
+	rows: Row[]
+	position: CardsPagePosition | undefined
+}
+
+/**
+ * Returns the server's pages of a section whose page read holds one page of it, or undefined if the read names no page
+ * or holds the whole section. The server pages a section whose total is more than the rows its page read holds.
+ */
+export function toServerCardPages<Row>({
+	queryKey,
+	rows,
+	position,
+	fetchPage,
+}: ServerCardPagesOptions<Row>): ServerCardPages<Row> | undefined {
+	if (!position || position.totalCount <= rows.length) {
+		return undefined
+	}
+	return { queryKey, loadedPage: { rows, ...position }, fetchPage }
+}
+
 // how long a page read ahead stays fresh, so opening it sends no request
 const READ_AHEAD_PAGE_FRESH_MS = 60_000
 
+// the query options of one server page's read, which the page asked for and a page read ahead share
+type PageQuery<Row> = {
+	queryKey: unknown[]
+	queryFn: () => Promise<CardsPageRows<Row>>
+	staleTime: number
+	retry: false
+}
+
 /**
  * Pages through a card section the server pages, six cards at a time unless the section names its sizes. The page read
- * holds one page, and every page that a visible page button opens is read ahead, so opening it shows at once. The page
- * shown stays on screen until the page asked for has loaded, and loadingPage names the page asked for while it loads.
+ * holds one page, and pagination.readAheadPage reads another page ahead once a reader points at its page button, so
+ * opening it shows at once. The page shown stays on screen until the page asked for has loaded, and loadingPage names
+ * the page asked for while it loads. loadedShownPage is the page on screen that starts the page read's rows.
  */
 export function useServerPagedCards<Row>({
 	queryKey,
@@ -38,8 +69,9 @@ export function useServerPagedCards<Row>({
 	fetchedPageSize = pageSize,
 }: ServerCardPages<Row>): {
 	pageRows: Row[]
-	pagination: PageSelection
+	pagination: Required<PageSelection>
 	loadingPage: number | null
+	loadedShownPage: number
 } {
 	// how many pages on screen one server page holds, and the server page that holds a page on screen
 	const shownPagesPerFetchedPage = Math.max(1, Math.floor(fetchedPageSize / pageSize))
@@ -51,6 +83,8 @@ export function useServerPagedCards<Row>({
 	const [pageGeneration, setPageGeneration] = useState(0)
 	const [requestedPage, setRequestedPage] = useState(loadedShownPage)
 	const [trackedLoadedPage, setTrackedLoadedPage] = useState(loadedPage)
+
+	// a replaced page read starts a new generation of page reads, back at the page it holds
 	if (!isSameLoadedPage(trackedLoadedPage, loadedPage)) {
 		setPageGeneration(pageGeneration + 1)
 		setTrackedLoadedPage(loadedPage)
@@ -60,26 +94,22 @@ export function useServerPagedCards<Row>({
 	// the page asked for, kept inside the pages the total holds
 	const { totalCount } = loadedPage
 	const pageCount = Math.max(1, Math.ceil(totalCount / pageSize))
-	const currentPage = Math.min(requestedPage, pageCount - 1)
+	const currentPage = toShownPageIndex({ page: requestedPage, totalCount, pageSize })
 
-	// the server pages that hold the page asked for and every page a visible page button opens, each read once and kept
-	// fresh. a changed total reads them again
-	const readPages = [...new Set(toLinkedPages(currentPage, pageCount).map(toFetchedPage))].filter(
-		(fetchedPage) => fetchedPage !== loadedPage.page,
-	)
-	const pageQueries = useQueries({
-		queries: readPages.map((fetchedPage) => ({
-			queryKey: [...queryKey, pageReaderId, pageGeneration, totalCount, fetchedPage],
-			queryFn: () => fetchPage(fetchedPage),
-			staleTime: READ_AHEAD_PAGE_FRESH_MS,
-			retry: false,
-		})),
+	// the read of one server page, kept fresh, which a changed total or a replaced loaded page reads again
+	const toPageQuery = (fetchedPage: number): PageQuery<Row> => ({
+		queryKey: [...queryKey, pageReaderId, pageGeneration, totalCount, fetchedPage],
+		queryFn: () => fetchPage(fetchedPage),
+		staleTime: READ_AHEAD_PAGE_FRESH_MS,
+		retry: false,
 	})
 
-	// the server page that holds the page asked for, once it has loaded
+	// the server page that holds the page asked for, read unless the page read holds it, once it has loaded
 	const currentFetchedPage = toFetchedPage(currentPage)
-	const currentPageQuery = pageQueries[readPages.indexOf(currentFetchedPage)]
-	const requestedFetchedRows = currentFetchedPage === loadedPage.page ? loadedPage.rows : currentPageQuery?.data?.rows
+	const isCurrentPageLoaded = currentFetchedPage === loadedPage.page
+	const currentPageQuery = useQuery({ ...toPageQuery(currentFetchedPage), enabled: !isCurrentPageLoaded })
+	const requestedFetchedRows = isCurrentPageLoaded ? loadedPage.rows : currentPageQuery.data?.rows
+	const queryClient = useQueryClient()
 
 	// the page on screen: the page asked for once its server page has loaded, and the page shown before until then
 	const [shownPage, setShownPage] = useState({ page: loadedShownPage, fetchedRows: loadedPage.rows })
@@ -98,15 +128,24 @@ export function useServerPagedCards<Row>({
 		pagination: {
 			page: pageOnScreen.page,
 			pageCount,
+			// asking again for a page whose read failed reads it again, and another page is asked for
 			setPage: (page) => {
-				if (page === currentPage && currentPageQuery?.isError) {
+				if (page === currentPage && currentPageQuery.isError) {
 					void currentPageQuery.refetch()
 					return
 				}
 				setRequestedPage(page)
 			},
+			// read the server page that holds a page ahead, once, unless the page read holds it
+			readAheadPage: (page) => {
+				const fetchedPage = toFetchedPage(page)
+				if (page >= 0 && page < pageCount && fetchedPage !== loadedPage.page) {
+					void queryClient.prefetchQuery(toPageQuery(fetchedPage))
+				}
+			},
 		},
-		loadingPage: !requestedFetchedRows && currentPageQuery?.isPending ? currentPage : null,
+		loadingPage: !requestedFetchedRows && currentPageQuery.isPending ? currentPage : null,
+		loadedShownPage,
 	}
 }
 
@@ -117,19 +156,4 @@ function isSameLoadedPage<Row>(loadedPageA: LoadedCardsPage<Row>, loadedPageB: L
 		loadedPageA.page === loadedPageB.page &&
 		loadedPageA.totalCount === loadedPageB.totalCount
 	)
-}
-
-// the zero-based pages that the page buttons shown on a page open: the page itself, each numbered page, and the pages
-// the previous and next arrows open
-function toLinkedPages(page: number, pageCount: number): number[] {
-	if (pageCount <= 1) {
-		return []
-	}
-
-	// the numbered pages, from 1, and the arrows' pages around the current one, each once and inside the list
-	const numberedPages = toPaginationSlots({ pageNumber: page + 1, pageCount }).flatMap((slot) =>
-		typeof slot === "number" ? [slot - 1] : [],
-	)
-	const linkedPages = new Set([page - 1, page, page + 1, ...numberedPages])
-	return [...linkedPages].filter((linkedPage) => linkedPage >= 0 && linkedPage < pageCount).sort((a, b) => a - b)
 }

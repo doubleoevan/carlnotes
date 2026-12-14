@@ -1,9 +1,10 @@
 import type { TopicFinding } from "@carlnotes/contracts/findings"
-import { toFileName } from "@carlnotes/contracts/inspections"
+import { toFileName } from "@carlnotes/contracts/inspectionFindings"
 import type { PodcastEpisode, PodcastEpisodeChapter } from "@carlnotes/contracts/podcast"
 import { toHostWithoutWww } from "@carlnotes/contracts/seo"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import type { ComponentType, ReactNode } from "react"
+import { ChapterInspectionFindingsReadContext, useChapterInspectionFindingsRead } from "../hooks/useInspectionFinding"
 import type { TopicFeedHandlers } from "../hooks/useTopicFindingActions"
 import { toInspectionFindingLocation } from "../lib/inspectionTopicPage"
 import { toClockLabel } from "../lib/labels"
@@ -25,39 +26,51 @@ export type PodcastEpisodeChaptersProps<T> = {
 }
 
 /**
- * Composes chapter rows with shared expansion, stable identity, and current-chapter selection.
+ * Composes chapter rows with shared expansion, stable identity, and current-chapter selection. Rows that read the
+ * Inspection Findings their chapters narrate read them in one request for the shown chapters.
  */
 export function PodcastEpisodeChapters<T>({
 	podcastEpisode,
 	playerChapterIndex,
 	isExpanded,
 	chapterTopicFeed,
+	inspectionTopicId,
 	List,
 	Row,
 }: PodcastEpisodeChaptersProps<T> & {
+	// the inspection Topic whose findings the rows read, if they read them
+	inspectionTopicId?: string
 	List: ComponentType<{ children: ReactNode }>
 	Row: ComponentType<PodcastEpisodeChapterRowProps<T>>
 }) {
+	// the findings the shown chapters narrate, read in one request that holds each row's own read
+	const shownChapters = isExpanded ? podcastEpisode.chapters : podcastEpisode.chapters.slice(0, SHOWN_CHAPTER_COUNT)
+	const inspectionFindingIds = shownChapters.flatMap((chapter) =>
+		chapter.inspectionFindingId ? [chapter.inspectionFindingId] : [],
+	)
+	const isHeldByChapterRead = useChapterInspectionFindingsRead({ topicId: inspectionTopicId, inspectionFindingIds })
 	return (
-		<List>
-			{podcastEpisode.chapters.map((chapter, index) => (
-				<Row
-					key={`${podcastEpisode.id}-${chapter.position}`}
-					podcastEpisode={podcastEpisode}
-					chapter={chapter}
-					isPlayerChapter={index === playerChapterIndex}
-					isHiddenUntilExpanded={index >= SHOWN_CHAPTER_COUNT && !isExpanded}
-					isLastVisible={
-						index ===
-						(isExpanded
-							? podcastEpisode.chapters.length
-							: Math.min(SHOWN_CHAPTER_COUNT, podcastEpisode.chapters.length)) -
-							1
-					}
-					chapterTopicFeed={chapterTopicFeed}
-				/>
-			))}
-		</List>
+		<ChapterInspectionFindingsReadContext.Provider value={isHeldByChapterRead}>
+			<List>
+				{podcastEpisode.chapters.map((chapter, index) => (
+					<Row
+						key={`${podcastEpisode.id}-${chapter.position}`}
+						podcastEpisode={podcastEpisode}
+						chapter={chapter}
+						isPlayerChapter={index === playerChapterIndex}
+						isHiddenUntilExpanded={index >= SHOWN_CHAPTER_COUNT && !isExpanded}
+						isLastVisible={
+							index ===
+							(isExpanded
+								? podcastEpisode.chapters.length
+								: Math.min(SHOWN_CHAPTER_COUNT, podcastEpisode.chapters.length)) -
+								1
+						}
+						chapterTopicFeed={chapterTopicFeed}
+					/>
+				))}
+			</List>
+		</ChapterInspectionFindingsReadContext.Provider>
 	)
 }
 

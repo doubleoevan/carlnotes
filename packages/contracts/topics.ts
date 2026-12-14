@@ -1,7 +1,7 @@
 // the topic contracts: the feed and page payloads, scans, the gate, sources, attachments, and the draft limits
 
 import { z } from "zod"
-import { cardsPagePosition } from "./cardPages"
+import { cardsPagePosition, toCardsListPage } from "./cardPages"
 import { chatMention } from "./chat"
 import {
 	attachmentStatuses,
@@ -18,13 +18,12 @@ import {
 } from "./enums"
 import { topicFinding } from "./findings"
 import { podcastEpisodeCard } from "./home"
+import { inspectionFindingCounts } from "./inspectionFindings"
+import { inspectionReadFields, inspectionRepositoryLine } from "./inspectionRepositories"
 import {
 	INSPECTION_KIND_NAMES,
 	inspectionFailureReasonDisplay,
-	inspectionFindingCounts,
 	inspectionKindDisplay,
-	inspectionReadFields,
-	inspectionRepositoryLine,
 	inspectionStatuses,
 } from "./inspections"
 import { invite } from "./invites"
@@ -318,10 +317,7 @@ export type TopicResponse = z.infer<typeof topicResponse>
 
 // one later page of a topic's scan history, newest first with a stopped scan left out, and how many scans the history
 // lists
-export const topicScansPage = z.object({
-	scans: z.array(topicScan),
-	totalCount: z.number().int().nonnegative(),
-})
+export const topicScansPage = toCardsListPage("scans", topicScan)
 
 export type TopicScansPage = z.infer<typeof topicScansPage>
 

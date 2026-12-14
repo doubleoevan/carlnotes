@@ -1,12 +1,7 @@
-import { githubAppRoute } from "./inspection/githubAppRoute"
-import { inspectionConnectionRoute } from "./inspection/inspectionConnectionRoute"
 // the JSON endpoints the ui fetches, served under /api by the basePath
 
 import { signupGatePayload } from "@carlnotes/contracts/payloads"
-import { chatRoomsQuery, topicFeedQuery } from "@carlnotes/contracts/routeShapes"
 import { GATE_COOKIE_NAME } from "@carlnotes/contracts/signupGate"
-import { toDeviceProperties } from "@carlnotes/contracts/userAgent"
-import { appUrl } from "@carlnotes/server/appUrl"
 import { zValidator } from "@hono/zod-validator"
 import { isAPIError } from "better-auth/api"
 import { Hono } from "hono"
@@ -18,26 +13,27 @@ import { adminBlocksRoute } from "./adminBlocks"
 import { appSignupGateRoute } from "./appSignupGate"
 import { auth, MCP_RESOURCE_URL } from "./auth"
 import { AVATAR_UPLOAD_PATH, avatarsRoute, TEAM_AVATAR_UPLOAD_PATH } from "./avatarsRoute"
-import { badgesRoute, loadChatMentionCount } from "./badges"
+import { badgesRoute } from "./badges"
 import { billingRoute } from "./billingRoute"
 import { defaultBodyLimit } from "./bodyLimit"
 import { chatAttachmentsRoute } from "./chat/attachments"
 import { NEW_TOPIC_CHAT_PATH, privateChatRoute, TEAM_CHAT_PATH, TOPIC_CHAT_PATH } from "./chat/privateChat"
 import { chatRoomRoute, TEAM_ROOM_PATH, TOPIC_ROOM_PATH } from "./chat/roomRoute"
-import { loadChatRooms } from "./chat/rooms"
 import { VOICE_TRANSCRIPTION_PATH, voiceRoute } from "./chat/voiceRoute"
 import { countsRoute } from "./counts/countsRoute"
-import { type AppEnv, currentUser } from "./currentUser"
+import type { AppEnv } from "./currentUser"
 import { dashboardsRoute } from "./dashboard/dashboardsRoute"
 import { platformDashboardRoute } from "./dashboard/platformDashboardRoute"
-import { renderedCacheHeaders } from "./edgeCache"
+import { PRIVATE_NO_STORE_CACHE_CONTROL } from "./edgeCache"
 import { homeRoute } from "./home/homeRoute"
 import { fixPromptRoute } from "./inspection/fixPromptRoute"
+import { githubAppRoute } from "./inspection/githubAppRoute"
+import { inspectionConnectionRoute } from "./inspection/inspectionConnectionRoute"
 import { inspectionFindingsRoute } from "./inspection/inspectionFindingsRoute"
 import { inspectionReportCardRoute } from "./inspection/inspectionReportCardRoute"
 import { inspectionRepositoryRoute } from "./inspection/inspectionRepositoryRoute"
 import { inspectionsRoute } from "./inspection/inspectionsRoute"
-import { invitesRoute, toInviteTarget } from "./invite/invites"
+import { invitesRoute } from "./invite/invites"
 import { receivedInvitesRoute } from "./invite/receivedInvites"
 import { userInvitesRoute } from "./invite/userInvites"
 import { mcpClientsRoute } from "./mcp/server"
@@ -62,21 +58,11 @@ import { profileOrderRoute } from "./profileOrder"
 import { profilePageReadRoute } from "./profilePageRead"
 import { profilesRoute } from "./profiles"
 import { pushDevicesRoute } from "./pushDevices"
-import { apiRateLimiter, topicFeedRateLimiter } from "./rateLimit"
+import { apiRateLimiter } from "./rateLimit"
 import { flagContentRoute } from "./report/flagContent"
 import { searchRoute } from "./search/search"
-import { toCardResponse } from "./share/cardResponse"
 import { pageHeadRoute } from "./share/pageHead"
-import {
-	loadInvitePreview,
-	toInvitePreviewCard,
-	toProfilePreview,
-	toProfilePreviewCard,
-	toTeamPreview,
-	toTeamPreviewCard,
-	toTopicPreview,
-	toTopicPreviewCard,
-} from "./share/preview"
+import { previewCardsRoute } from "./share/previewCardsRoute"
 import { setGateCookie, signGateToken, verifyGateToken, verifyTurnstileToken } from "./signupGate"
 import { commentMentionsRoute } from "./social/commentMentionsRoute"
 import { commentsRoute } from "./social/commentsRoute"
@@ -89,7 +75,7 @@ import { findingsRoute } from "./topic/findingsRoute"
 import { homeOrderRoute } from "./topic/homeOrder"
 import { scansRoute } from "./topic/scans"
 import { subscriptionsRoute } from "./topic/subscriptions"
-import { loadTopicFeedResponse } from "./topic/topicFeedResponse"
+import { topicFeedRoute } from "./topic/topicFeedRoute"
 import { topicImagesRoute } from "./topic/topicImagesRoute"
 import { topicMemoriesRoute } from "./topic/topicMemoriesRoute"
 import { topicsRoute } from "./topic/topicsRoute"
@@ -101,13 +87,7 @@ import { TOPIC_POST_BODY_IMAGE_UPLOAD_PATH, topicPostImagesRoute } from "./topic
 import { topicPostSummaryRoute } from "./topicPost/topicPostSummaryRoute"
 import { TOPIC_POST_PATH, topicPostsRoute } from "./topicPost/topicPostsRoute"
 import { toAuthRequest } from "./trustedProxies"
-import {
-	confirmUnsubscribePage,
-	invalidUnsubscribePage,
-	readUnsubscribeEmails,
-	unsubscribe,
-	unsubscribedPage,
-} from "./unsubscribe"
+import { unsubscribeRoute } from "./unsubscribeRoute"
 import { userBlocksRoute } from "./userBlocks"
 import { usernamesRoute } from "./usernames"
 import { usersRoute } from "./users"
@@ -160,6 +140,11 @@ export const apiRoute = new Hono<AppEnv>()
 	.use("*", apiRateLimiter)
 	// bound every body on the routes with no limit of their own
 	.use("*", except(OWN_BODY_LIMIT_PATHS, defaultBodyLimit))
+	// an admin response holds other users' data, so neither a browser nor a shared cache keeps a copy
+	.use("/admin/*", async (context, next) => {
+		await next()
+		context.res.headers.set("Cache-Control", PRIVATE_NO_STORE_CACHE_CONTROL)
+	})
 	.on(["POST", "GET"], "/auth/*", async (context) => {
 		// redirect a form post to authorize to the same request by get, so it goes through the consent page too
 		if (context.req.method === "POST" && context.req.path.endsWith(MCP_AUTHORIZE_PATH)) {
@@ -208,64 +193,10 @@ export const apiRoute = new Hono<AppEnv>()
 	.route("/", personalSourcesSendsRoute)
 	.route("/", personalSourcesEmailSetupRoute)
 	.route("/", personalSourcesInboundRoute)
-	// the unsubscribe link of a topic scan email or a notifications email. the signed token in the url is the auth, so
-	// no session is needed, and a fetch of the link changes nothing, so a mail provider or a scanner that checks the link
-	// unsubscribes nobody
-	.get("/unsubscribe", async (context) => {
-		const unsubscribeToken = context.req.query("token")
-		const unsubscribeEmails = await readUnsubscribeEmails(unsubscribeToken)
-		return unsubscribeEmails
-			? context.html(confirmUnsubscribePage(unsubscribeEmails, unsubscribeToken ?? "", appUrl()))
-			: context.html(invalidUnsubscribePage(appUrl()), 400)
-	})
-	// the page's button and a provider's RFC 8058 one-click both post here. the one-click sends the List-Unsubscribe
-	// form field and gets 200 with no body, and the button gets the confirmation page
-	.post("/unsubscribe", async (context) => {
-		const formBody = await context.req.parseBody()
-		const isOneClick = formBody["List-Unsubscribe"] === "One-Click"
-		const unsubscribedEmails = await unsubscribe(context.req.query("token"), {
-			entryPoint: isOneClick ? "one-click" : "page",
-			deviceProperties: toDeviceProperties(context.req.header("user-agent")),
-		})
-		if (isOneClick) {
-			return context.body(null, 200)
-		}
-		return unsubscribedEmails
-			? context.html(unsubscribedPage(unsubscribedEmails, appUrl()))
-			: context.html(invalidUnsubscribePage(appUrl()), 400)
-	})
-	// every chat room the user may open, for the chat panel that the app shell mounts once
-	.get("/rooms", zValidator("query", chatRoomsQuery), async (context) => {
-		const userId = currentUser(context)
-		return context.json({
-			rooms: userId ? await loadChatRooms(userId, !!context.req.valid("query").sharedMembers) : [],
-		})
-	})
-	// the unseen chat mention count alone, from one indexed select that Redis caches briefly
-	.get("/rooms/mention-count", async (context) => {
-		const userId = currentUser(context)
-		return context.json({ count: userId ? await loadChatMentionCount(userId) : 0 })
-	})
-	// public: a signed-out visitor gets home and popular, just no "yours"
-	.get(
-		"/topic-feed",
-		topicFeedRateLimiter,
-		renderedCacheHeaders,
-		zValidator("query", topicFeedQuery),
-		async (context) => {
-			// only include consumed topic findings unless the api client asks for the "All" view
-			const { all, yours = 0, subscribed = 0, tags, mode, trending, topicKind } = context.req.valid("query")
-			const pages = {
-				yours,
-				subscribed,
-				tags: typeof tags === "string" ? [tags] : tags,
-				tagMatchMode: mode,
-				isTrending: !!trending,
-				topicKind,
-			}
-			return context.json(await loadTopicFeedResponse(currentUser(context), all === "true", pages))
-		},
-	)
+	// the unsubscribe link of a topic scan email or a notifications email, and its one-click post
+	.route("/", unsubscribeRoute)
+	// public: the home's and the topics page's sections. a signed-out visitor gets home and popular, just no "yours"
+	.route("/", topicFeedRoute)
 	// the site search, then the topic routes
 	.route("/", searchRoute)
 	.route("/", topicsRoute)
@@ -313,7 +244,7 @@ export const apiRoute = new Hono<AppEnv>()
 	.route("/", podcastFeedsRoute)
 	// the chat routes
 	.route("/", privateChatRoute)
-	// the team chat routes
+	// the chat room list, its mention count, and the team chat routes
 	.route("/", chatRoomRoute)
 	// the voice routes: a spoken question's transcription, a reply's speech, and the spoken events
 	.route("/", voiceRoute)
@@ -352,63 +283,8 @@ export const apiRoute = new Hono<AppEnv>()
 	.route("/", avatarsRoute)
 	// the page head routes
 	.route("/", pageHeadRoute)
-	// the link-preview card that a social platform fetches for topic links
-	.get("/topics/:id/preview.png", async (context) => {
-		const topicId = context.req.param("id")
-		const topicCardResponse = await toCardResponse({
-			context,
-			cardKey: `topic:${topicId}`,
-			loadPreview: () => toTopicPreview(topicId),
-			toPreviewCard: toTopicPreviewCard,
-		})
-		if (!topicCardResponse) {
-			return context.json({ error: "not found" }, 404)
-		}
-		// name the topic this card shows, for the bot analytics
-		context.set("analyticsTopic", {
-			topicId: topicCardResponse.preview.topicId,
-			isPublic: topicCardResponse.preview.visibility === "public",
-		})
-		return topicCardResponse.response
-	})
-	// the link-preview card that a social platform fetches for profile links
-	.get("/profiles/:userId/preview.png", async (context) => {
-		const profileUserId = context.req.param("userId")
-		const profileCardResponse = await toCardResponse({
-			context,
-			cardKey: `profile:${profileUserId}`,
-			loadPreview: () => toProfilePreview(profileUserId),
-			toPreviewCard: toProfilePreviewCard,
-		})
-		return profileCardResponse?.response ?? context.json({ error: "not found" }, 404)
-	})
-	// the link-preview card that a social platform fetches for team links
-	.get("/teams/:teamId/preview.png", async (context) => {
-		const teamId = context.req.param("teamId")
-		const teamCardResponse = await toCardResponse({
-			context,
-			cardKey: `team:${teamId}`,
-			loadPreview: () => toTeamPreview(teamId),
-			toPreviewCard: toTeamPreviewCard,
-		})
-		return teamCardResponse?.response ?? context.json({ error: "not found" }, 404)
-	})
-	// the card an invitation shows, addressed by its token so a private team still gets one.
-	// the token already opens the team, so its card discloses less than the link it came on
-	.get("/invites/:token/preview.png", async (context) => {
-		// the token's target, a team, a Topic Post, or a topic, decides which card is rendered, at any visibility
-		const inviteToken = context.req.param("token")
-		const inviteCardResponse = await toCardResponse({
-			context,
-			cardKey: `invite:${inviteToken}`,
-			loadPreview: async () => {
-				const inviteTarget = await toInviteTarget(inviteToken)
-				return inviteTarget ? loadInvitePreview(inviteTarget) : null
-			},
-			toPreviewCard: toInvitePreviewCard,
-		})
-		return inviteCardResponse?.response ?? context.json({ error: "not found" }, 404)
-	})
+	// the link-preview cards for topic, profile, team, and invite links
+	.route("/", previewCardsRoute)
 	// the public profile routes, and the profile's page read
 	.route("/", profilesRoute)
 	.route("/", profilePageReadRoute)

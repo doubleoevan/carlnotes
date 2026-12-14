@@ -5,11 +5,11 @@
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import {
 	INSPECTION_FINDING_IMPACT_LABELS,
-	INSPECTION_KIND_NAMES,
 	type InspectionFindingCounts,
 	type InspectionFindingImpact,
 	toInspectionFindingCountsText,
-} from "@carlnotes/contracts/inspections"
+} from "@carlnotes/contracts/inspectionFindings"
+import { INSPECTION_KIND_NAMES } from "@carlnotes/contracts/inspections"
 import { toCapitalizedRepositoryName } from "@carlnotes/contracts/topics"
 import { Link, Section, Text } from "@react-email/components"
 import { render } from "@react-email/render"

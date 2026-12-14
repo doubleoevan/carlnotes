@@ -2,7 +2,7 @@
 import type { Visibility } from "@carlnotes/contracts/enums"
 import {
 	HOME_PAGE_CACHE_TAG,
-	purgeEdgeCacheTagAfterDeletion,
+	purgeEdgeCacheTagsWithDeferredRetry,
 	toProfilePageCacheTag,
 	toTeamPageCacheTag,
 	toTopicImageCacheTag,
@@ -106,14 +106,18 @@ export async function clearVisitorTopicCaches({
 		profileUserIds,
 		teamIds,
 	})
+
+	// a batch gathers the tags to purge once at its end
 	if (pendingCacheTags) {
 		for (const tag of cacheTags) {
 			pendingCacheTags.add(tag)
 		}
 		return
 	}
+
+	// a single change purges its tags now
 	if (cacheTags.size > 0) {
-		await purgeEdgeCacheTagAfterDeletion(...cacheTags)
+		await purgeEdgeCacheTagsWithDeferredRetry(...cacheTags)
 	}
 }
 

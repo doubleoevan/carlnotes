@@ -1,10 +1,10 @@
+import type { InspectionIssueType, InspectionPackageChangePage } from "@carlnotes/contracts/inspectionFindings"
+import { type InspectionFindingStatus, toInspectionFilterCounts } from "@carlnotes/contracts/inspectionFindings"
 import {
 	type InspectionPackageChange,
 	isPackageEvalFixturePath,
 	type PackageCoverageGap,
 } from "@carlnotes/contracts/inspectionPackageChanges"
-import type { InspectionIssueType, InspectionPackageChangePage } from "@carlnotes/contracts/inspections"
-import { type InspectionFindingStatus, toInspectionFilterCounts } from "@carlnotes/contracts/inspections"
 import { db } from "@carlnotes/db"
 import { inspectionFindings, inspections } from "@carlnotes/db/schema/inspections"
 import { and, desc, eq, inArray, isNotNull, or } from "drizzle-orm"
@@ -81,6 +81,7 @@ export async function readInspectionPackageCoverage(
 	  }
 	| undefined
 > {
+	// the package publication of the Topic's upgrades Inspection with this id
 	const [inspection] = await db
 		.select({ publication: inspections.inspectionPackageChanges })
 		.from(inspections)
@@ -123,6 +124,7 @@ export async function readPublishedPackageChangeData(
 		const packageCallSites = row.packageCallSites.filter((site) => !isPackageEvalFixturePath(site.filePath))
 		return [{ ...row, declaringWorkspacePaths, packageCallSites }]
 	})
+	// the published rows' finding fingerprints and the findings that match them
 	const fingerprints = [
 		...new Set(
 			publishedRows.flatMap((row) => (row.inspectionFindingFingerprint ? [row.inspectionFindingFingerprint] : [])),
@@ -178,12 +180,14 @@ export function getReplacedReviewFingerprints(
 ): Set<string> {
 	const replacedReviewFingerprints = new Set<string>()
 	for (const packageChange of packageChanges) {
+		// skip a package change whose own fingerprint has no finding
 		if (
 			!packageChange.inspectionFindingFingerprint ||
 			!findingIdsByFingerprint.has(packageChange.inspectionFindingFingerprint)
 		) {
 			continue
 		}
+		// add each review fingerprint the package change replaces that has no finding of its own
 		for (const reviewFingerprint of packageChange.replacedReviewFingerprints ?? []) {
 			if (!findingIdsByFingerprint.has(reviewFingerprint)) {
 				replacedReviewFingerprints.add(reviewFingerprint)
@@ -215,21 +219,25 @@ export function toPackageIssuePage(
 	// Only the selected page needs the full findings, ratings and evidence.
 	const issues: { id?: string; packageChange?: (typeof packageChanges)[number] }[] = []
 	for (const id of findingIds) {
+		// one issue per package change linked to the finding
 		const linked = byFinding.get(id)
 		if (linked) {
 			for (const packageChange of linked) {
 				issues.push({ id, packageChange })
 			}
 		} else if (!issueTypes?.length || issueTypes.includes("stackHealth")) {
+			// the finding alone as an issue if no issue type or the stack health type is picked
 			issues.push({ id })
 		}
 	}
+	// the unlinked package changes after the findings, newest first for the recent sort
 	if (sort === "recent") {
 		unlinkedPackageChanges.sort((a, b) => b.packageVersionPublishedAt.localeCompare(a.packageVersionPublishedAt))
 	}
 	for (const packageChange of unlinkedPackageChanges) {
 		issues.push({ packageChange })
 	}
+	// the issues on the requested page, with their finding ids and package changes
 	const page = issues.slice(offset, offset + pageSize)
 	return {
 		findingCount: issues.length,
@@ -251,12 +259,14 @@ function groupPackageChanges(
 		if (!matchesPackageIssueType(packageChange, issueTypes)) {
 			continue
 		}
+		// an unlinked package change joins its own list if unlinked package changes are included
 		if (!packageChange.inspectionFindingId) {
 			if (includeUnlinkedPackageChanges) {
 				unlinkedPackageChanges.push(packageChange)
 			}
 			continue
 		}
+		// a linked package change joins its finding's list
 		const linked = byFinding.get(packageChange.inspectionFindingId) ?? []
 		linked.push(packageChange)
 		byFinding.set(packageChange.inspectionFindingId, linked)
@@ -278,12 +288,14 @@ export function toPackageFilterCounts(
 		undefined,
 		includeUnlinkedPackageChanges,
 	)
+	// one group per package change linked to each finding, or one for the finding alone
 	const groups = ordered.flatMap(({ id, status }) => {
 		const linked = byFinding.get(id)
 		return linked
 			? linked.map((row) => ({ status, types: row.packageChangeKinds, count: 1 }))
 			: [{ status, types: [], count: 1 }]
 	})
+	// each unlinked package change counts as open
 	for (const packageChange of unlinkedPackageChanges) {
 		groups.push({ status: "open", types: packageChange.packageChangeKinds, count: 1 })
 	}

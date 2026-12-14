@@ -18,6 +18,7 @@ export const Loading: Story = { args: { comments: [], isLoading: true } }
 export const Failed: Story = { args: { hasError: true } }
 export const Empty: Story = { args: { comments: [] } }
 export const FailedPost: Story = { args: { postNoteComment: async () => false } }
+export const EarlierComments: Story = { args: { hasEarlierComments: true } }
 export const LongThread: Story = {
 	args: {
 		comments: Array.from({ length: 24 }, (_, index) => ({

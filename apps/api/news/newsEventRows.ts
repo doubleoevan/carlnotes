@@ -2,7 +2,12 @@
 // inside a window, read together newest first with the group's row count
 
 import { db, isFindingShown } from "@carlnotes/db"
-import { toActivatedAfterFilter, toActivatedScanFilter, toVisibleAuthorFilter } from "@carlnotes/db/contentFilters"
+import {
+	toActivatedAfterFilter,
+	toActivatedScanFilter,
+	toPlatformAdminFilter,
+	toVisibleAuthorFilter,
+} from "@carlnotes/db/contentFilters"
 import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import { findings, resources, scans } from "@carlnotes/db/schema/scans"
 import { comments, reactions } from "@carlnotes/db/schema/social"
@@ -11,22 +16,7 @@ import { topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
 import { toTopicAccessFilter } from "@carlnotes/db/topicPermissions"
 import type { TopicIdsByUpdatesGroup, TopicUpdatesGroup } from "@carlnotes/db/topicUpdatesGroups"
-import {
-	and,
-	asc,
-	type Column,
-	count,
-	desc,
-	eq,
-	exists,
-	inArray,
-	isNotNull,
-	isNull,
-	max,
-	or,
-	type SQL,
-	sql,
-} from "drizzle-orm"
+import { and, asc, type Column, count, desc, eq, inArray, isNotNull, isNull, max, or, type SQL, sql } from "drizzle-orm"
 import { alias, unionAll } from "drizzle-orm/pg-core"
 import {
 	SOCIAL_TARGET_JOIN_COLUMNS,
@@ -159,19 +149,9 @@ function toGroupScopeFilter(
 	const isPublicTopic = eq(topics.visibility, "public")
 	const isOpenTopic =
 		readerUserId === profileUserId
-			? or(toTopicAccessFilter(readerUserId), isPublicTopic, toAdminFilter(readerUserId))
+			? or(toTopicAccessFilter(readerUserId), isPublicTopic, toPlatformAdminFilter(readerUserId))
 			: isPublicTopic
 	return or(groupTopicFilter, and(isOnPersonTarget, isOpenTopic))
-}
-
-// whether a user is an admin, who may open every Topic
-function toAdminFilter(userId: string): SQL {
-	return exists(
-		db
-			.select({ id: users.id })
-			.from(users)
-			.where(and(eq(users.id, userId), eq(users.role, "admin"))),
-	)
 }
 
 // the group's Podcast Episodes published in the window that the reader may listen to

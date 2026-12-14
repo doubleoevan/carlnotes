@@ -36,7 +36,7 @@ test("failed comment loads can retry, posts append once, and rejected deletes re
 		if (init?.method === "DELETE") {
 			return new Response(null, { status: failsDelete ? 503 : 204 })
 		}
-		return failsRead ? Response.json({}, { status: 503 }) : Response.json({ comments: [COMMENT] })
+		return failsRead ? Response.json({}, { status: 503 }) : Response.json({ comments: [COMMENT], nextCursor: null })
 	}) as typeof fetch
 	const harness = await renderTestHook(() => useNoteComments("note-one"))
 	cleanups.push(harness.close)
@@ -66,7 +66,7 @@ test("a previous note's late load and post cannot populate a replacement thread"
 	let noteId = "first"
 	const posting = Promise.withResolvers<Response>()
 	globalThis.fetch = (async (_input, init) =>
-		init?.method === "POST" ? posting.promise : Response.json({ comments: [] })) as typeof fetch
+		init?.method === "POST" ? posting.promise : Response.json({ comments: [], nextCursor: null })) as typeof fetch
 	const harness = await renderTestHook(() => useNoteComments(noteId))
 	cleanups.push(harness.close)
 	await waitForHook(() => !harness.read().isLoading)
@@ -78,4 +78,43 @@ test("a previous note's late load and post cannot populate a replacement thread"
 		expect(await pending).toBe(false)
 	})
 	expect(harness.read().comments).toEqual([])
+})
+
+test("earlier comments load above the thread a page at a time, and a failed read keeps the thread", async () => {
+	// the newest page, then one earlier page that fails once, then the first comment with no cursor before it
+	configureApiClient({ apiBaseUrl: "https://notes.test", showError: () => {} })
+	let isEarlierReadFailing = true
+	const requestedCursors: (string | null)[] = []
+	globalThis.fetch = (async (requestInput: Request | string | URL) => {
+		const requestedCursor = new URL(
+			requestInput instanceof Request ? requestInput.url : String(requestInput),
+		).searchParams.get("cursor")
+		requestedCursors.push(requestedCursor)
+		if (!requestedCursor) {
+			return Response.json({ comments: [{ ...COMMENT, id: "two", body: "Second" }], nextCursor: "before-two" })
+		}
+		return isEarlierReadFailing
+			? Response.json({}, { status: 503 })
+			: Response.json({ comments: [COMMENT], nextCursor: null })
+	}) as typeof fetch
+	const noteCommentsHarness = await renderTestHook(() => useNoteComments("note-one"))
+	cleanups.push(noteCommentsHarness.close)
+	await waitForHook(() => !noteCommentsHarness.read().isLoading)
+	expect(noteCommentsHarness.read().hasEarlierComments).toBe(true)
+
+	// a failed earlier read returns false and keeps the newest page and its cursor
+	await act(async () => {
+		expect(await noteCommentsHarness.read().loadEarlierComments()).toBe(false)
+	})
+	expect(noteCommentsHarness.read().comments.map((comment) => comment.id)).toEqual(["two"])
+	expect(noteCommentsHarness.read().hasEarlierComments).toBe(true)
+
+	// the earlier page goes above the thread, and no cursor remains before the first comment
+	isEarlierReadFailing = false
+	await act(async () => {
+		expect(await noteCommentsHarness.read().loadEarlierComments()).toBe(true)
+	})
+	expect(noteCommentsHarness.read().comments.map((comment) => comment.id)).toEqual(["one", "two"])
+	expect(noteCommentsHarness.read().hasEarlierComments).toBe(false)
+	expect(requestedCursors).toEqual([null, "before-two", "before-two"])
 })

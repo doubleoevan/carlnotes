@@ -3,7 +3,7 @@ import { publicTopicSpeechPayload } from "@carlnotes/contracts/chat"
 import { SPOKEN_PART_PACKED_CHARS } from "@carlnotes/contracts/spokenText"
 import { DAY_MS, HOUR_MS } from "@carlnotes/contracts/time"
 import { cacheJson, readRedisJson, runWithRedis } from "@carlnotes/db/redis"
-import { incrementSharedRateLimitWindow } from "@carlnotes/db/redisRateLimits"
+import { decrementRateLimitWindow, incrementSharedRateLimitWindow } from "@carlnotes/db/redisRateLimits"
 import { maxSpokenAnswerDollars, recordSpokenAnswer } from "@carlnotes/models/speech"
 import { isVoiceChatConfigured, publicTopicSpeechDailyDollars } from "@carlnotes/server/voiceChat"
 import { zValidator } from "@hono/zod-validator"
@@ -11,6 +11,7 @@ import { Hono } from "hono"
 import { toBodyLimit } from "../bodyLimit"
 import { type AppEnv, currentUser } from "../currentUser"
 import { speechRateLimiter } from "../rateLimit"
+import { reportModelCallFailure } from "./modelCallFailureReport"
 import { loadPublicTopicSpeechText } from "./publicTopicSpeech"
 
 export const PUBLIC_TOPIC_SPEECH_PATH = "/chat/public-topic-speech"
@@ -18,12 +19,15 @@ export const PUBLIC_TOPIC_SPEECH_PATH = "/chat/public-topic-speech"
 const RELEASE_PUBLIC_TOPIC_SPEECH_LEASE_SCRIPT =
 	"if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0"
 
+// The Redis key of the shared daily rate limit window that counts visitor recordings.
+const PUBLIC_TOPIC_SPEECH_RATE_LIMIT_WINDOW_KEY = "rate-limit:public-topic-speech:recordings"
+
 // Bound model calls and audio encodes across all visitors on this process.
 const PUBLIC_TOPIC_SPEECH_CONCURRENCY_LIMIT = 3
 let publicTopicSpeechCallsInProgress = 0
 
 type PublicTopicSpeechAudio = { audioBase64: string; contentType: string }
-type PublicTopicSpeechResult = PublicTopicSpeechAudio | "busy" | "limited" | "failed"
+type PublicTopicSpeechResult = PublicTopicSpeechAudio | "busy" | "unavailable" | "limited" | "failed"
 
 /** Visitors have no access to the free-text chat endpoint or a choice of voice. */
 export const publicTopicSpeechRoute = new Hono<AppEnv>().post(
@@ -47,9 +51,16 @@ export const publicTopicSpeechRoute = new Hono<AppEnv>().post(
 		// Concurrent reads in one process share generated speech. Only successful audio enters the cache.
 		const audioCacheKey = `public-topic-speech:${createHash("sha256").update(text).digest("hex")}`
 		const publicTopicSpeech = await loadPublicTopicSpeechAudio(audioCacheKey, text)
+
+		// A busy recording and a retryable model failure ask the visitor to retry in a moment.
 		if (publicTopicSpeech === "busy") {
 			return context.json({ error: "speech busy" }, 503, { "Retry-After": "5" })
 		}
+		if (publicTopicSpeech === "unavailable") {
+			return context.json({ error: "speech unavailable" }, 503, { "Retry-After": "5" })
+		}
+
+		// A spent daily allowance and any other failure are final for this request.
 		if (publicTopicSpeech === "limited") {
 			return context.json({ error: "rate limited" }, 429)
 		}
@@ -130,12 +141,14 @@ async function recordPublicTopicSpeech(text: string): Promise<PublicTopicSpeechR
 	try {
 		// Reserve a full part against the shared allowance before calling the model.
 		const publicTopicSpeechBudgetWindow = await incrementSharedRateLimitWindow(
-			"rate-limit:public-topic-speech:recordings",
+			PUBLIC_TOPIC_SPEECH_RATE_LIMIT_WINDOW_KEY,
 			DAY_MS,
 		)
 		if (!publicTopicSpeechBudgetWindow) {
 			return "busy"
 		}
+
+		// Reservations that pass the daily dollars return limited.
 		if (
 			publicTopicSpeechBudgetWindow.count * maxSpokenAnswerDollars(SPOKEN_PART_PACKED_CHARS) >
 			publicTopicSpeechDailyDollars()
@@ -143,11 +156,20 @@ async function recordPublicTopicSpeech(text: string): Promise<PublicTopicSpeechR
 			return "limited"
 		}
 
-		// Only server-selected words go to the host voice using the platform allowance.
+		// Only server-selected words go to the host voice using the platform allowance. A retryable error status means the
+		// provider did no billed work, so its reservation goes back. A response without audio and a timeout keep theirs.
 		const result = await recordSpokenAnswer({ text })
 		if (result.outcome !== "recorded") {
-			return "failed"
+			if (result.outcome === "retryable" && result.httpStatus !== null && result.httpStatus >= 400) {
+				await decrementRateLimitWindow(PUBLIC_TOPIC_SPEECH_RATE_LIMIT_WINDOW_KEY)
+			}
+
+			// Log and report the failure, and return unavailable for a retryable failure and failed for the rest.
+			reportModelCallFailure(result, "public topic speech")
+			return result.outcome === "retryable" ? "unavailable" : "failed"
 		}
+
+		// Return the recorded audio as base64 with its content type.
 		return { audioBase64: Buffer.from(result.audioBytes).toString("base64"), contentType: result.audioContentType }
 	} finally {
 		publicTopicSpeechCallsInProgress -= 1

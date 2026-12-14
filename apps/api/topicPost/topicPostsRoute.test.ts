@@ -62,7 +62,7 @@ test("a save that drops an image of a public post purges the post's images from 
 		topicPost: { ...publishedRow.topicPost, id: topicPostId },
 	})
 	saveSpy.mockResolvedValue({ status: "saved", version: 4, droppedImageIds: [crypto.randomUUID()] })
-	const purgeSpy = spyOn(edgePurge, "purgeEdgeCacheTagAfterDeletion").mockResolvedValue()
+	const purgeSpy = spyOn(edgePurge, "purgeEdgeCacheTagsWithDeferredRetry").mockResolvedValue()
 
 	// the save sends the post as it was read, so its images settle on the save's own transaction
 	const response = await toUserApp("member-1").request(`/topic-posts/${topicPostId}`, toSave(320))
@@ -349,8 +349,8 @@ test("an unchecked Topic Post image shows on the post's page to its uploader alo
 	expect(loadUncheckedImageSpy.mock.calls.map(([, userId]) => userId)).toEqual(["member-1", "owner-1"])
 })
 
-test("a Topic's posts read whole if the read names no page, and one page with every post's count if it names one", async () => {
-	// a public Topic, and its posts read whole or a page at a time
+test("a Topic's posts read one page with every post's count, the first if the read names no page", async () => {
+	// a public Topic, and its posts read a page at a time
 	stubConnectionPool(({ text }) =>
 		text.includes('from "topics"')
 			? [
@@ -364,20 +364,20 @@ test("a Topic's posts read whole if the read names no page, and one page with ev
 			: [],
 	)
 	const topicPostCardList = [{ id: "post-1" }, { id: "post-2" }] as never
-	const loadWholeSpy = spyOn(topicPostCards, "loadTopicPostCards").mockResolvedValue(topicPostCardList)
+	const loadWholeSpy = spyOn(topicPostCards, "loadTopicPostCards")
 	const loadPageSpy = spyOn(topicPostCards, "loadTopicPostCardsPage").mockResolvedValue({
 		topicPosts: topicPostCardList,
 		totalCount: 8,
 	})
 
-	// a read that names no page, as a released app and an MCP view read it, holds every post and no count
-	const wholeResponse = await topicPostsRoute.request("/topics/topic-1/topic-posts")
-	expect(await wholeResponse.json()).toEqual({ topicPosts: topicPostCardList, canPublish: false })
-	expect(loadPageSpy).not.toHaveBeenCalled()
+	// a read that names no page, as a released app and an MCP view read it, holds the first page and every post's count
+	const firstPageResponse = await topicPostsRoute.request("/topics/topic-1/topic-posts")
+	expect(await firstPageResponse.json()).toEqual({ topicPosts: topicPostCardList, totalCount: 8, canPublish: false })
+	expect(loadPageSpy.mock.calls[0]).toEqual([null, "topic-1", 0])
 
-	// a read that names a page reads that page alone, with the count of every post
+	// a read that names a page reads that page alone, and no read takes every post
 	const pageResponse = await topicPostsRoute.request("/topics/topic-1/topic-posts?page=1")
 	expect(await pageResponse.json()).toEqual({ topicPosts: topicPostCardList, totalCount: 8, canPublish: false })
-	expect(loadPageSpy.mock.calls[0]).toEqual([null, "topic-1", 1])
-	expect(loadWholeSpy).toHaveBeenCalledTimes(1)
+	expect(loadPageSpy.mock.calls[1]).toEqual([null, "topic-1", 1])
+	expect(loadWholeSpy).not.toHaveBeenCalled()
 })

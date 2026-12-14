@@ -1,19 +1,21 @@
-// profile and team cards preserve visibility, featured order, topic variety, and the full list of published Topic Posts
+// profile and team topic cards preserve visibility and featured order, and read one page of topics and of published
+// Topic Posts at a time with the counts of the whole list. the podcast episode sections and the person's rank choices
+// still read every topic
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
+import { CARDS_PAGE_SIZE, TOPIC_TABLE_PAGE_SIZE } from "@carlnotes/contracts/cardPages"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import type { ProfileReadAccess } from "@carlnotes/db/profileReadAccess"
 import { topics } from "@carlnotes/db/schema/topics"
-import { getTableColumns } from "drizzle-orm"
+import { eq, getTableColumns } from "drizzle-orm"
 import * as topicCards from "./home/topicCards"
 import {
-	compareTeamTopicProfileOrder,
 	loadProfileCards,
-	loadProfilePodcastEpisodeIds,
-	loadProfileTableTopicRows,
 	loadProfileTopicPostCards,
 	loadProfileTopicRows,
-	loadProfileTopicVideoIds,
-	loadTeamCards,
-	toProfileSectionRowIds,
+	loadProfileTopicTableRowPage,
+	loadTeamTopicCardRowPage,
+	toProfileCardTopicFilter,
+	toProfileTableTopicFilter,
 } from "./profileCards"
 import * as topicPostCards from "./topicPost/topicPostCards"
 import type { TopicPostRow } from "./topicPost/topicPosts"
@@ -29,12 +31,13 @@ test("a visitor's tiles take public topics of the person and of public teams tha
 	await loadProfileTopicRows({ profileUserId: "user-1", profileReadAccess: "public" })
 	await loadProfileTopicRows({ profileUserId: "user-1", profileReadAccess: "person" })
 
-	// both reads take the topics the person owns, and the ones that teams they lead own or have shared in
+	// both reads take the topics the person owns, and the ones that teams they lead own or have shared in, as one list
 	for (const sentQuery of sentQueries) {
 		expect(sentQuery.text).toContain('"topics"."owner_id" = $1')
 		expect(sentQuery.text).toContain('"topics"."team_id" in (select "team_members"."team_id"')
-		expect(sentQuery.text).toContain('"topics"."id" in (select "topic_id" from "team_topics"')
+		expect(sentQuery.text).toContain(') union all (select "topic_id" from "team_topics"')
 		expect(sentQuery.text).toContain('"team_members"."role" =')
+		expectOneTopicIdList(sentQuery.text)
 	}
 
 	// the visitor's read keeps shown public topics, and public teams that show the membership. an inspection Topic is
@@ -55,6 +58,12 @@ test("a visitor's tiles take public topics of the person and of public teams tha
 	)
 })
 
+// a topic filter read as one list of topic ids, which an index reads, with no OR between two IN lists
+function expectOneTopicIdList(queryText: string): void {
+	expect(queryText).toContain('"topics"."id" in ((select "id" from "topics" where')
+	expect(queryText).not.toMatch(/ or "topics"\."(id|team_id)" in \(/)
+}
+
 test("an admin's tiles take the person's own private topic only once its Personal sources text is converted", async () => {
 	const sentQueries = stubConnectionPool(() => [])
 	await loadProfileTopicRows({ profileUserId: "user-1", profileReadAccess: "admin" })
@@ -68,14 +77,22 @@ test("an admin's tiles take the person's own private topic only once its Persona
 
 test("the person's own table takes every topic of every team they are an active member of", async () => {
 	const sentQueries = stubConnectionPool(() => [])
-	await loadProfileTableTopicRows("user-1")
+	await loadProfileTopicTableRowPage(toProfileTableTopicFilter("user-1"), 0)
 
-	// the owned topics and every team's, leader or not, but another member's unconverted private topic
-	expect(sentQueries[0]?.text).toContain('"topics"."owner_id" = $1 or')
+	// the owned topics and every team's as one list, leader or not, but another member's unconverted private topic
+	expect(sentQueries[0]?.text).toContain(
+		'where "topics"."id" in ((select "id" from "topics" where "topics"."owner_id" = $1) union all',
+	)
+	expectOneTopicIdList(sentQueries[0]?.text ?? "")
 	expect(sentQueries[0]?.text).toContain('"team_members"."is_active" =')
 	expect(sentQueries[0]?.text).not.toContain('"team_members"."role"')
 	expect(sentQueries[0]?.text).toContain('"topics"."visibility" <>')
 	expect(sentQueries[0]?.text).toContain('"topic_personal_source_contexts"')
+
+	// one page of them, oldest first, with the count of every one
+	expect(sentQueries[0]?.text).toContain("count(*) over ()")
+	expect(sentQueries[0]?.text).toMatch(/order by "topics"\."created_at" asc, "topics"\."id" asc limit \$\d+$/)
+	expect(sentQueries[0]?.values.at(-1)).toBe(TOPIC_TABLE_PAGE_SIZE)
 })
 
 test("topics read the person's own featured items first in their order, then most viewed, most followed, and newest", async () => {
@@ -88,144 +105,69 @@ test("topics read the person's own featured items first in their order, then mos
 	expect(sentQueries[0]?.values.slice(16, 20)).toEqual(["user-1", "user-1", "user-1", "user-1"])
 })
 
-// a team topic row named by its id, with its featured position, its views, its followers, and the day of November it was created. the
-// test reads only these fields
-function toTeamTopicRow(
+// a topic row in the table's column order, with its id and its visibility, and the whole list's counts after it. every
+// other column is null
+function toTopicPageRowValues(
 	id: string,
-	{ profileOrder = null, viewerCount = 0, subscriberCount = 0, day = 1 }: Partial<Record<string, number | null>> = {},
-): typeof topics.$inferSelect {
-	return {
-		id,
-		name: id,
-		profileOrder,
-		viewerCount,
-		subscriberCount,
-		createdAt: new Date(Date.UTC(2026, 10, day ?? 1)),
-	} as typeof topics.$inferSelect
+	visibility: "public" | "private",
+	{ totalCount = 1, featuredCount = 0 }: { totalCount?: number; featuredCount?: number } = {},
+): unknown[] {
+	return [...toTopicRowValues(id, visibility), totalCount, featuredCount]
 }
 
-// two topics the reader may open
-const TEAM_TOPIC_ROWS = [toTeamTopicRow("topic-a"), toTeamTopicRow("topic-b")]
-
-test("a team with no topic reads nothing for its cards", async () => {
-	const sentQueries = stubConnectionPool(() => [])
-	expect(await loadTeamCards([], "user-1")).toEqual({
-		topicCards: [],
-		podcastEpisodeCards: [],
-		topicVideoCards: [],
-		topicPostCards: [],
-	})
-	expect(sentQueries).toHaveLength(0)
-})
-
-test("a team's topics sort as the profile order's sql does: featured by position and newest, then views, followers, newest", () => {
-	const topicRows = [
-		toTeamTopicRow("unfeatured-old", { day: 1 }),
-		toTeamTopicRow("unfeatured-followed", { subscriberCount: 3 }),
-		toTeamTopicRow("featured-2", { profileOrder: 2 }),
-		toTeamTopicRow("unfeatured-viewed", { viewerCount: 9 }),
-		toTeamTopicRow("featured-1-old", { profileOrder: 1, day: 1 }),
-		toTeamTopicRow("featured-1-new", { profileOrder: 1, day: 5 }),
-		toTeamTopicRow("unfeatured-new", { day: 7 }),
-	]
-	expect(topicRows.toSorted(compareTeamTopicProfileOrder).map((topicRow) => topicRow.id)).toEqual([
-		"featured-1-new",
-		"featured-1-old",
-		"featured-2",
-		"unfeatured-viewed",
-		"unfeatured-followed",
-		"unfeatured-new",
-		"unfeatured-old",
-	])
-})
-
-test("each topic gets its first card before the remaining cards fill the section in rank order", () => {
-	// the second episode of the leading topic outranks the first episode of the other topic
-	const profileSectionRowIds = toProfileSectionRowIds([
-		{ id: "episode-a2", topicId: "topic-a", profileOrder: null },
-		{ id: "episode-a1", topicId: "topic-a", profileOrder: null },
-		{ id: "missing", topicId: null, profileOrder: null },
-		{ id: "episode-b1", topicId: "topic-b", profileOrder: null },
-		{ id: "episode-b2", topicId: "topic-b", profileOrder: null },
-	])
-	expect(profileSectionRowIds).toEqual({
-		rowIds: ["episode-a2", "episode-b1", "episode-a1", "episode-b2"],
-		featuredCount: 0,
-	})
-})
-
-test("two featured cards from one topic lead, and its extra card fills a place without counting as featured", () => {
-	// featured picks retain their positions above the unfeatured topics
-	const profileSectionRowIds = toProfileSectionRowIds([
-		{ id: "episode-a1", topicId: "topic-a", profileOrder: 1 },
-		{ id: "episode-a2", topicId: "topic-a", profileOrder: 2 },
-		{ id: "episode-a3", topicId: "topic-a", profileOrder: null },
-		{ id: "episode-b1", topicId: "topic-b", profileOrder: null },
-	])
-	expect(profileSectionRowIds).toEqual({
-		rowIds: ["episode-a1", "episode-a2", "episode-b1", "episode-a3"],
-		featuredCount: 2,
-	})
-})
-
-test("a single topic fills twelve places and a shorter catalog shows every card once", () => {
-	// the same ranked list feeds either the Topic Video or the podcast section
-	const profileSectionRows = Array.from({ length: 15 }, (_, index) => ({
-		id: String(index),
-		topicId: "topic",
-		profileOrder: null,
-	}))
-	for (const episodeCount of [6, 12, 15]) {
-		expect(toProfileSectionRowIds(profileSectionRows.slice(0, episodeCount)).rowIds).toEqual(
-			profileSectionRows.slice(0, Math.min(12, episodeCount)).map(({ id }) => id),
+test("a profile's topic cards are one page in the profile's order, with the featured count of every topic", async () => {
+	// nine public topics, two of them featured, of which the read returns the page it names
+	const sentQueries = stubConnectionPool(({ text, values }) => {
+		if (!text.includes('from "topics"')) {
+			return []
+		}
+		const topicPageOffset = / offset \$\d+$/.test(text) ? Number(values.at(-1)) : 0
+		return Array.from({ length: Math.min(CARDS_PAGE_SIZE, 9 - topicPageOffset) }, (_, i) =>
+			toTopicPageRowValues(`topic-${topicPageOffset + i}`, "public", { totalCount: 9, featuredCount: 2 }),
 		)
-	}
-})
-
-test("more than twelve topics keep their leading cards and need no extra cards", () => {
-	// the last topic still gets its first card even when the first topic has another high-ranking card
-	const profileSectionRows = Array.from({ length: 13 }, (_, index) => ({
-		id: String(index),
-		topicId: String(index),
-		profileOrder: null,
-	}))
-	const additionalEpisodeRow = { id: "extra", topicId: "0", profileOrder: null }
-	expect(toProfileSectionRowIds(profileSectionRows.toSpliced(1, 0, additionalEpisodeRow)).rowIds).toEqual(
-		profileSectionRows.map(({ id }) => id),
-	)
-})
-
-test("a person with no topic reads no podcast episode", async () => {
-	const sentQueries = stubConnectionPool(() => [])
-	expect(await loadProfilePodcastEpisodeIds([])).toEqual({ podcastEpisodeIds: [], pinnedPodcastEpisodeCount: 0 })
-	expect(sentQueries).toHaveLength(0)
-})
-
-test("the Topic Video section lists ready videos of published podcast episodes, featured videos first", async () => {
-	// a person with no topic reads no Topic Video
-	const sentQueries = stubConnectionPool(() => [])
-	expect(await loadProfileTopicVideoIds([])).toEqual({
-		podcastEpisodeIds: [],
-		pinnedTopicPodcastEpisodeVideoCount: 0,
 	})
-	expect(sentQueries).toHaveLength(0)
+	spyOn(topicCards, "toTopicCards").mockImplementation(async (topicRows) =>
+		topicRows.map((topicRow) => ({ id: topicRow.id }) as never),
+	)
+	spyOn(topicCards, "loadPodcastEpisodeCards").mockResolvedValue([])
 
-	// the read joins the ready Topic Videos of the topics' published podcast episodes
-	await loadProfileTopicVideoIds(["topic-a", "topic-b"])
-	const [topicVideoQuery] = sentQueries
-	expect(topicVideoQuery?.text).toContain(
-		'inner join "topic_videos" on ("topic_videos"."episode_id" = "episodes"."id" and "topic_videos"."status" = $1)',
-	)
-	expect(topicVideoQuery?.text).toContain('"episodes"."topic_id" in ($2, $3)')
-	expect(topicVideoQuery?.values.slice(0, 4)).toEqual(["ready", "topic-a", "topic-b", "published"])
+	// the first and second pages of a visitor's cards
+	const topicFilter = toProfileCardTopicFilter({ profileUserId: "user-1", profileReadAccess: "public" })
+	const toProfileCards = (topicCardsPage: number): ReturnType<typeof loadProfileCards> =>
+		loadProfileCards({ topicFilter, profileUserId: "user-1", userId: null, topicCardsPage })
+	const firstPage = await toProfileCards(0)
+	const secondPage = await toProfileCards(1)
 
-	// every topic competes for a place before a prolific podcast can fill the candidate limit
-	expect(topicVideoQuery?.text).toContain(
-		'order by "topic_videos"."profile_order" is null, "topic_videos"."profile_order" asc, case when "topic_videos"."profile_order" is null then row_number() over (partition by "episodes"."topic_id"',
+	// each page holds six cards at most, the second continues where the first ended, and the counts cover all nine
+	expect(firstPage.profileTopics.map(({ id }) => id)).toEqual(Array.from({ length: 6 }, (_, i) => `topic-${i}`))
+	expect(secondPage.profileTopics.map(({ id }) => id)).toEqual(["topic-6", "topic-7", "topic-8"])
+	expect(firstPage.profileTopicsPage).toEqual({ page: 0, totalCount: 9 })
+	expect(secondPage.profileTopicsPage).toEqual({ page: 1, totalCount: 9 })
+	expect(firstPage.pinnedTopicCount).toBe(2)
+	expect(secondPage.pinnedTopicCount).toBe(2)
+
+	// the reads are limited, put the person's own featured topics first, and break ties by id so no card repeats
+	const topicReads = sentQueries.filter(({ text }) => text.includes('from "topics"') && text.includes("over ()"))
+	expect(topicReads).toHaveLength(2)
+	for (const { text } of topicReads) {
+		expect(text).toContain('order by case when "topics"."owner_id" = $')
+		expect(text).toContain('"topics"."created_at" desc, "topics"."id" asc limit')
+		expect(text).toContain('count(case when "topics"."owner_id" = $')
+	}
+
+	// the second page's read starts right after the first page
+	expect(topicReads[1]?.values.slice(-2)).toEqual([CARDS_PAGE_SIZE, CARDS_PAGE_SIZE])
+})
+
+test("a team's topic cards are one page, featured by position and newest, then views, followers, newest", async () => {
+	const sentQueries = stubConnectionPool(() => [])
+	await loadTeamTopicCardRowPage(eq(topics.teamId, "team-1"), 2)
+
+	// one limited read in the profile order of every owner's featured positions, with the id breaking ties
+	expect(sentQueries[0]?.text).toContain(
+		'order by "topics"."profile_order" is null, "topics"."profile_order" asc, case when "topics"."profile_order" is null then "topics"."viewer_count" end desc, case when "topics"."profile_order" is null then "topics"."subscriber_count" end desc, "topics"."created_at" desc, "topics"."id" asc limit',
 	)
-	expect(topicVideoQuery?.text).toContain(
-		'> 1 end, case when "topic_videos"."profile_order" is null then "episodes"."listener_count" end desc, "episodes"."published_at" desc',
-	)
+	expect(sentQueries[0]?.values.slice(-2)).toEqual([CARDS_PAGE_SIZE, 2 * CARDS_PAGE_SIZE])
 })
 
 // a topic row in the table's column order, with its id and its visibility. every other column is null
@@ -234,28 +176,29 @@ function toTopicRowValues(id: string, visibility: "public" | "private"): unknown
 	return Object.keys(getTableColumns(topics)).map((columnKey) => topicValues[columnKey] ?? null)
 }
 
-// a person with a featured Topic Video on a public topic and a Topic Video on a private topic. a read that filters on visibility
-// gets the public topic alone, and the video query reads only the named topics
+// a person with a featured Topic Video on a public topic and a Topic Video on a private topic. a visitor's read gets the
+// public topic and its Topic Video alone
 function stubProfileTopicVideos(): void {
-	stubConnectionPool(({ text, values }) => {
-		// the person's topics
-		if (text.includes('from "topics"')) {
-			const isPublicRead = text.includes('"topics"."visibility" =')
+	stubConnectionPool(({ text }) => {
+		// the page of the person's topics. only a visitor's read keeps public teams alone
+		const isPublicRead = text.includes('"teams"."is_public" =')
+		if (text.includes("over ()")) {
 			return [
-				toTopicRowValues("topic-public", "public"),
-				...(isPublicRead ? [] : [toTopicRowValues("topic-private", "private")]),
+				toTopicPageRowValues("topic-public", "public", { totalCount: isPublicRead ? 1 : 2 }),
+				...(isPublicRead ? [] : [toTopicPageRowValues("topic-private", "private", { totalCount: 2 })]),
 			]
 		}
 
-		// the Topic Videos of the topics the read names, and no podcast episode beside them
+		// the Topic Videos of the topics the filter keeps, each with its topic's visibility and owner, and no podcast
+		// episode beside them
 		if (!text.includes('inner join "topic_videos"')) {
 			return []
 		}
 		const topicVideoRows = [
-			["episode-public", "topic-public", 1],
-			["episode-private", "topic-private", null],
+			["episode-public", "topic-public", 1, true, "user-1"],
+			["episode-private", "topic-private", null, false, "user-1"],
 		]
-		return topicVideoRows.filter(([, topicId]) => values.includes(topicId))
+		return isPublicRead ? topicVideoRows.slice(0, 1) : topicVideoRows
 	})
 
 	// each topic's card by its id, and each podcast episode's card by its id and its topic's
@@ -273,12 +216,23 @@ function stubProfileTopicVideos(): void {
 	)
 }
 
+// the first page of a profile's cards for a reader, with no featured list
+function loadFirstProfileCards(
+	profileReadAccess: ProfileReadAccess,
+	userId: string | null,
+): ReturnType<typeof loadProfileCards> {
+	return loadProfileCards({
+		topicFilter: toProfileCardTopicFilter({ profileUserId: "user-1", profileReadAccess }),
+		profileUserId: "user-1",
+		userId,
+		topicCardsPage: 0,
+	})
+}
+
 test("a visitor sees a person's Topic Videos on public topics alone, and the person sees every Topic Video", async () => {
 	stubProfileTopicVideos()
-	const visitorTopicRows = await loadProfileTopicRows({ profileUserId: "user-1", profileReadAccess: "public" })
-	const visitorCards = await loadProfileCards({ topicRows: visitorTopicRows, profileUserId: "user-1", userId: null })
-	const ownTopicRows = await loadProfileTopicRows({ profileUserId: "user-1", profileReadAccess: "person" })
-	const ownCards = await loadProfileCards({ topicRows: ownTopicRows, profileUserId: "user-1", userId: "user-1" })
+	const visitorCards = await loadFirstProfileCards("public", null)
+	const ownCards = await loadFirstProfileCards("person", "user-1")
 
 	// the visitor's section holds the public topic's Topic Video alone
 	expect(
@@ -286,33 +240,41 @@ test("a visitor sees a person's Topic Videos on public topics alone, and the per
 	).toEqual(["episode-public"])
 	expect(visitorCards.pinnedTopicPodcastEpisodeVideoCount).toBe(1)
 
-	// the person's holds both, the featured Topic Video first, each with whether its topic is public
+	// the person's holds both, the featured Topic Video first, each with whether its topic is public and owned
 	expect(
 		ownCards.profileTopicPodcastEpisodeVideos.map((topicVideoCard) => [
 			topicVideoCard.podcastEpisode.id,
 			topicVideoCard.isTopicPublic,
+			topicVideoCard.isTopicOwned,
 		]),
 	).toEqual([
-		["episode-public", true],
-		["episode-private", false],
+		["episode-public", true, true],
+		["episode-private", false, true],
 	])
 	expect(ownCards.pinnedTopicPodcastEpisodeVideoCount).toBe(1)
+
+	// the person's topic cards say whether each topic is public and owned
+	expect(ownCards.profileTopics.map(({ id, isPublic, isOwned }) => [id, isPublic, isOwned])).toEqual([
+		["topic-public", true, false],
+		["topic-private", false, false],
+	])
 })
 
 test("a podcast episode in both sections is read once, and each section keeps its own order", async () => {
-	// the Topic Video read returns a featured Topic Video and another topic's, and the podcast episode read the same two the other way
+	// the Topic Video read returns a featured Topic Video and another topic's, and the podcast episode read the same two
+	// the other way
 	stubProfileTopicVideos()
 	restoreConnectionPool()
 	stubConnectionPool(({ text }) => {
 		const isTopicVideoSection = text.includes('inner join "topic_videos"')
 		const topicVideoRows = [
-			["episode-public", "topic-public", 1],
-			["episode-private", "topic-private", null],
+			["episode-public", "topic-public", 1, true, "user-1"],
+			["episode-private", "topic-private", null, false, "user-1"],
 		]
-		return text.includes('from "episodes"') ? (isTopicVideoSection ? topicVideoRows : topicVideoRows.toReversed()) : []
+		const isPodcastEpisodeRead = text.startsWith('select "episodes"."id"')
+		return isPodcastEpisodeRead ? (isTopicVideoSection ? topicVideoRows : topicVideoRows.toReversed()) : []
 	})
-	const topicRows = [{ id: "topic-public", visibility: "public", profileOrder: null }] as never
-	const profileCards = await loadProfileCards({ topicRows, profileUserId: "user-1", userId: null })
+	const profileCards = await loadFirstProfileCards("public", null)
 
 	// one read of the cards, each podcast episode once
 	expect(topicCards.loadPodcastEpisodeCards).toHaveBeenCalledTimes(1)
@@ -326,6 +288,75 @@ test("a podcast episode in both sections is read once, and each section keeps it
 		"episode-private",
 	])
 	expect(toPodcastEpisodeIds(profileCards.profilePodcastEpisodes)).toEqual(["episode-private", "episode-public"])
+})
+
+// the first page of cards of a person's twenty public topics, each card by its topic's id
+function toFirstOfTwentyTopicPageRows(): unknown[] {
+	return Array.from({ length: CARDS_PAGE_SIZE }, (_, i) =>
+		toTopicPageRowValues(`topic-${i}`, "public", { totalCount: 20 }),
+	)
+}
+
+test("signature podcasts show a podcast episode of the twentieth topic, past the first page of cards", async () => {
+	// the first page of six of twenty topics, and one published podcast episode on the twentieth topic. a podcast read of
+	// the page's topics alone would name topic-0 and find nothing
+	stubConnectionPool(({ text, values }) => {
+		if (text.includes("over ()")) {
+			return toFirstOfTwentyTopicPageRows()
+		}
+		const isPodcastSectionRead = text.startsWith('select "episodes"."id"') && !text.includes('"topic_videos"')
+		return isPodcastSectionRead && !values.includes("topic-0") ? [["episode-19", "topic-19", null, true, "user-1"]] : []
+	})
+
+	// each topic's card and each podcast episode's card by its id
+	spyOn(topicCards, "toTopicCards").mockImplementation(async (topicRows) =>
+		topicRows.map((topicRow) => ({ id: topicRow.id }) as never),
+	)
+	spyOn(topicCards, "loadPodcastEpisodeCards").mockImplementation(async (podcastEpisodeIds) =>
+		podcastEpisodeIds.map(
+			(podcastEpisodeId) => ({ podcastEpisode: { id: podcastEpisodeId }, topic: { id: "topic-19" } }) as never,
+		),
+	)
+
+	// a visitor's first page leaves out the twentieth topic, and its podcast episode still shows
+	const visitorCards = await loadFirstProfileCards("public", null)
+	expect(visitorCards.profileTopics.map(({ id }) => id)).not.toContain("topic-19")
+	expect(visitorCards.profilePodcastEpisodes.map(({ podcastEpisode }) => podcastEpisode.id)).toEqual(["episode-19"])
+})
+
+test("the person's own cards hold every topic as a rank choice past the first page, and another reader's hold none", async () => {
+	// the first page of six of twenty topics, and every topic of the section for the rank choice read
+	const sentQueries = stubConnectionPool(({ text }) => {
+		if (text.includes("over ()")) {
+			return toFirstOfTwentyTopicPageRows()
+		}
+		return text.startsWith('select "id", "name"')
+			? Array.from({ length: 20 }, (_, i) => [`topic-${i}`, `Topic ${i}`, true, true])
+			: []
+	})
+
+	// each topic's card by its id, and no podcast episode
+	spyOn(topicCards, "toTopicCards").mockImplementation(async (topicRows) =>
+		topicRows.map((topicRow) => ({ id: topicRow.id }) as never),
+	)
+	spyOn(topicCards, "loadPodcastEpisodeCards").mockResolvedValue([])
+
+	// the person's read holds six cards and all twenty rank choices
+	const ownCards = await loadProfileCards({
+		topicFilter: toProfileCardTopicFilter({ profileUserId: "user-1", profileReadAccess: "person" }),
+		profileUserId: "user-1",
+		userId: "user-1",
+		topicCardsPage: 0,
+	})
+	expect(ownCards.profileTopics).toHaveLength(CARDS_PAGE_SIZE)
+	expect(ownCards.profileTopicRankChoices?.map(({ id }) => id)).toEqual(
+		Array.from({ length: 20 }, (_, i) => `topic-${i}`),
+	)
+
+	// a visitor's read holds no rank choices and sends no read for them
+	sentQueries.length = 0
+	expect((await loadFirstProfileCards("public", null)).profileTopicRankChoices).toBeUndefined()
+	expect(sentQueries.some(({ text }) => text.startsWith('select "id", "name"'))).toBe(false)
 })
 
 // the profile order of Topic Posts: the featured ones by their position, then the newest first
@@ -343,23 +374,17 @@ test("a visitor reads a person's published Topic Posts of public topics alone, a
 	expect(sentQueries[0]?.text).toContain('"topics"."visibility" = $2')
 	expect(sentQueries[0]?.text).toContain(TOPIC_POST_ORDER_SQL)
 	expect(sentQueries[1]?.text).not.toContain('"topics"."visibility" =')
+
+	// a read that names no page reads the first page of six, with the count of every post and of the featured ones
+	for (const sentQuery of sentQueries) {
+		expect(sentQuery.text).toContain("count(*) over ()")
+		expect(sentQuery.text).toContain('count("topic_posts"."profile_order") over ()')
+		expect(sentQuery.text).toMatch(/ limit \$\d+$/)
+		expect(sentQuery.values.at(-1)).toBe(CARDS_PAGE_SIZE)
+	}
 })
 
-test("a team's Topic Post cards read the published posts of its topics once, in the profile order, one page at a time", async () => {
-	const sentQueries = stubConnectionPool(() => [])
-	await loadTeamCards(TEAM_TOPIC_ROWS, "user-1", 0)
-
-	// one read of the posts among the queries sent
-	const topicPostReads = sentQueries.filter(({ text }) => text.includes('from "topic_posts"'))
-	expect(topicPostReads).toHaveLength(1)
-	expect(topicPostReads[0]?.text).toContain('"topic_posts"."topic_id" in ($1, $2)')
-	expect(topicPostReads[0]?.text).toContain('"topic_posts"."published_at" is not null')
-	expect(topicPostReads[0]?.text).toContain(TOPIC_POST_ORDER_SQL)
-	expect(topicPostReads[0]?.text).toContain("limit")
-	expect(topicPostReads[0]?.values.at(-1)).toBe(6)
-})
-
-test("a profile's Topic Posts are every one: the featured ones, then the rest newest first, one page at a time", async () => {
+test("a profile's Topic Posts are one page: the featured ones, then the rest newest first", async () => {
 	// a row with its topic, its visibility, its profile order, and the day of November it was published. the test reads
 	// only the fields below
 	const toTopicPostRow = (id: string, topicId: string, profileOrder: number | null, day: number): TopicPostRow =>
@@ -386,7 +411,7 @@ test("a profile's Topic Posts are every one: the featured ones, then the rest ne
 	)
 	const profileTopicPostCards = await loadProfileTopicPostCards("user-1", true)
 
-	// every post in the order read, each with whether its topic is public, and the featured one counted
+	// every post of the page in the order read, each with whether its topic is public, and the featured one counted
 	expect(
 		profileTopicPostCards.profileTopicPosts.map((topicPostCard) => [topicPostCard.id, topicPostCard.isTopicPublic]),
 	).toEqual([
@@ -420,37 +445,4 @@ test("a profile counts featured Topic Posts beyond its first page", async () => 
 	expect(profileTopicPostCards.profileTopicPostsPage?.totalCount).toBe(20)
 	expect(profileTopicPostCards.pinnedTopicPostCount).toBe(14)
 	expect(loadRowsSpy).toHaveBeenCalledTimes(1)
-})
-
-test("a team's Topic Post cards are every post read, in the order read, from one read of the posts and their reactions", async () => {
-	// a featured post and a newer one on topic a, and two on topic b. the test reads only the fields below
-	const toTopicPostRow = (id: string, topicId: string, profileOrder: number | null): TopicPostRow =>
-		({ topicPost: { id, topicId, profileOrder, publishedAt: new Date() }, topic: { id: topicId } }) as TopicPostRow
-	stubConnectionPool(() => [])
-	const loadRowsSpy = spyOn(topicPostCards, "loadProfileOrderTopicPostPage").mockResolvedValue({
-		position: { page: 0, totalCount: 4 },
-		featuredCount: 1,
-		rows: [
-			toTopicPostRow("post-a-featured", "topic-a", 1),
-			toTopicPostRow("post-a-new", "topic-a", null),
-			toTopicPostRow("post-b-new", "topic-b", null),
-			toTopicPostRow("post-b-old", "topic-b", null),
-		],
-	})
-	const toCardsSpy = spyOn(topicPostCards, "toTopicPostCards").mockImplementation(async (rows) =>
-		rows.map(({ topicPost }) => ({ id: topicPost.id }) as never),
-	)
-
-	// all four posts in the order read
-	const teamCards = await loadTeamCards(TEAM_TOPIC_ROWS, "user-1")
-	expect(teamCards.topicPostCards.map((topicPostCard) => topicPostCard.id)).toEqual([
-		"post-a-featured",
-		"post-a-new",
-		"post-b-new",
-		"post-b-old",
-	])
-
-	// one read of the rows, and one call for their cards, which reads their reactions once
-	expect(loadRowsSpy).toHaveBeenCalledTimes(1)
-	expect(toCardsSpy).toHaveBeenCalledTimes(1)
 })

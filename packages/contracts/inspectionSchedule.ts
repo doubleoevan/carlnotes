@@ -10,12 +10,12 @@ import {
 	type ScheduledInspectionFrequency,
 	type WeekOfMonth,
 } from "./enums"
+import type { SucceededInspectionCost } from "./inspectionRepositories"
 import {
 	INSPECTION_KINDS,
 	type InspectionStatus,
 	type InspectionTrigger,
 	MIN_INSPECTION_ESTIMATE_CENTS,
-	type SucceededInspectionCost,
 	toDefaultInspectionEstimateCents,
 } from "./inspections"
 import { DAY_MS } from "./time"
@@ -93,6 +93,7 @@ export function toNextScheduledInspectionAt(options: Omit<InspectionScheduleOpti
 		(frequency === "monthly"
 			? startedMs < toNextMonthlyScheduledMoment(previousInspection.startedAt.getTime(), schedule).getTime()
 			: startedMs - previousInspection.startedAt.getTime() < frequencyMs)
+	// the retry starts a day after the failed Inspection
 	if (isFailedScheduled(latestInspection) && !isRetry) {
 		return new Date(startedMs + SCHEDULED_RETRY_MS)
 	}
@@ -259,16 +260,19 @@ function weeklyMoment(after: number, schedule: InspectionSchedule): number {
 
 // Retry at most once per scheduled slot. Ignore interleaved manual starts for retry identity.
 function nextWeeklyInspection(history: ScheduledInspectionHistoryRow[], schedule: InspectionSchedule): Date {
+	// the latest two scheduled Inspections, or the latest Inspection if none was scheduled
 	const [latest, previous] = history.filter((entry) => entry.trigger === "scheduled")
 	const anchor = latest ?? history[0]
 	if (!anchor) {
 		return new Date(0)
 	}
+	// retry a failed scheduled Inspection a day later unless it was the retry itself
 	const start = anchor.startedAt.getTime()
 	const retried =
 		previous && isFailedScheduled(previous) && start < weeklyMoment(previous.startedAt.getTime(), schedule)
 	if (latest && isFailedScheduled(latest) && !retried) {
 		return new Date(start + SCHEDULED_RETRY_MS)
 	}
+	// otherwise the next weekly slot after the latest start
 	return new Date(weeklyMoment(start, schedule))
 }

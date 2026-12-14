@@ -69,3 +69,23 @@ test("fetchChatRooms throws on a rejected status and returns the rooms otherwise
 	stubFetch(Response.json({ rooms: [] }))
 	expect(await fetchChatRooms()).toEqual([])
 })
+
+// the list names each team's members once, on the team's own chat room
+test("fetchChatRooms gives each topic chat room its team's member list", async () => {
+	// a team's own chat room with one member, and a topic chat room of that team with none listed
+	const chatRoomMember = { userId: "user-1", username: "ana", avatarSource: null, avatarVersion: null }
+	const teamChatRoom = {
+		teamId: "team-1",
+		topicId: null,
+		name: "Roasters",
+		teamName: "Roasters",
+		teamAvatarVersion: null,
+		chatMentions: [],
+		chatRoomMembers: [chatRoomMember],
+	}
+	const topicChatRoom = { ...teamChatRoom, topicId: "topic-1", name: "Beans", chatRoomMembers: [] }
+	stubFetch(Response.json({ rooms: [topicChatRoom, teamChatRoom] }))
+
+	// the topic chat room reads the team's member list
+	expect(await fetchChatRooms()).toEqual([{ ...topicChatRoom, chatRoomMembers: [chatRoomMember] }, teamChatRoom])
+})

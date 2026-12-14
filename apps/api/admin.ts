@@ -1,5 +1,3 @@
-import { z } from "zod"
-import { adminConsoleRoute, toConsoleAdminId } from "./adminConsoleRoute"
 // the admin writes: a user's role, budget override, admin plan change, a platform's minimum app version, the spend
 // control settings, and the Fix Prompt model recommendations, and the admin console routes
 
@@ -22,10 +20,12 @@ import { changeUserPlan } from "@carlnotes/pipeline/adminPlanChanges"
 import { zValidator } from "@hono/zod-validator"
 import { eq } from "drizzle-orm"
 import { type Context, Hono } from "hono"
+import { z } from "zod"
 import { loadAdminTeamMembers, loadAdminUserTeams, loadAdminUserTopics } from "./adminConsole"
-import { loadAdminTopicSubscribers } from "./adminTopicSubscribers"
-import { isAdminRole, isAllowed } from "./authorization"
-import { type AppEnv, currentUser } from "./currentUser"
+import { adminConsoleRoute } from "./adminConsoleRoute"
+import { ADMIN_TOPIC_SUBSCRIBER_PAGE_SIZE, loadAdminTopicSubscribers } from "./adminTopicSubscribers"
+import { isAdminRole, toAllowedUserId } from "./authorization"
+import type { AppEnv } from "./currentUser"
 import {
 	addFixPromptModelRecommendation,
 	deleteFixPromptModelRecommendation,
@@ -111,8 +111,8 @@ function toRecommendationWriteResponse(
 export const adminRoute = new Hono<AppEnv>()
 	.route("/", adminConsoleRoute)
 	.post("/admin/spend-control-settings", zValidator("json", spendControlSettingsPayload), async (context) => {
-		// reject a signed-out visitor
-		const userId = await toConsoleAdminId(context)
+		// reject a signed-out visitor and anyone but an admin
+		const userId = await toAllowedUserId(context, "admin:console")
 		if (typeof userId !== "string") {
 			return userId
 		}
@@ -123,11 +123,13 @@ export const adminRoute = new Hono<AppEnv>()
 		"/admin/mobile-minimum-versions/:platform",
 		zValidator("json", mobileMinimumVersionPayload),
 		async (context) => {
-			// reject a signed-out visitor
-			const userId = await toConsoleAdminId(context)
+			// reject a signed-out visitor and anyone but an admin
+			const userId = await toAllowedUserId(context, "admin:console")
 			if (typeof userId !== "string") {
 				return userId
 			}
+
+			// save the minimum for a platform the app ships on
 			const platform = context.req.param("platform")
 			if (!isNativePlatform(platform)) {
 				return context.json({ error: "unknown platform" }, 400)
@@ -141,10 +143,13 @@ export const adminRoute = new Hono<AppEnv>()
 		},
 	)
 	.post("/admin/inspection-models", zValidator("json", platformInspectionRequest), async (context) => {
-		const admin = await toConsoleAdminId(context)
-		if (admin instanceof Response) {
-			return admin
+		// reject a signed-out visitor and anyone but an admin
+		const adminUserId = await toAllowedUserId(context, "admin:console")
+		if (adminUserId instanceof Response) {
+			return adminUserId
 		}
+
+		// discover a provider's models or recommend one, which needs a current passing evaluation
 		const result = await managePlatformInventory(context.req.valid("json"))
 		return result
 			? context.json(result)
@@ -152,7 +157,7 @@ export const adminRoute = new Hono<AppEnv>()
 	})
 	.get("/admin/fix-prompt-model-recommendations", async (context) => {
 		// every recommendation row with who last saved it, admin only
-		const adminUserId = await toConsoleAdminId(context)
+		const adminUserId = await toAllowedUserId(context, "admin:console")
 		if (adminUserId instanceof Response) {
 			return adminUserId
 		}
@@ -163,7 +168,7 @@ export const adminRoute = new Hono<AppEnv>()
 		zValidator("json", fixPromptModelRecommendationPayload),
 		async (context) => {
 			// add a recommendation row, admin only
-			const adminUserId = await toConsoleAdminId(context)
+			const adminUserId = await toAllowedUserId(context, "admin:console")
 			if (adminUserId instanceof Response) {
 				return adminUserId
 			}
@@ -176,7 +181,7 @@ export const adminRoute = new Hono<AppEnv>()
 		zValidator("json", fixPromptModelRecommendationPayload),
 		async (context) => {
 			// save a recommendation row, admin only
-			const adminUserId = await toConsoleAdminId(context)
+			const adminUserId = await toAllowedUserId(context, "admin:console")
 			if (adminUserId instanceof Response) {
 				return adminUserId
 			}
@@ -186,7 +191,7 @@ export const adminRoute = new Hono<AppEnv>()
 	)
 	.delete("/admin/fix-prompt-model-recommendations/:id", async (context) => {
 		// delete a recommendation row, admin only. deleting every row of a case is allowed
-		const adminUserId = await toConsoleAdminId(context)
+		const adminUserId = await toAllowedUserId(context, "admin:console")
 		if (adminUserId instanceof Response) {
 			return adminUserId
 		}
@@ -194,15 +199,12 @@ export const adminRoute = new Hono<AppEnv>()
 		return isDeleted ? context.json({ ok: true }) : context.json({ error: "not found" }, 404)
 	})
 	.post("/admin/users/:id/role", zValidator("json", setRolePayload), async (context) => {
-		// reject a signed-out visitor
-		const userId = currentUser(context)
-		if (!userId) {
-			return context.json({ error: "unauthorized" }, 401)
+		// change a user's role, rejecting an admin's own self-demotion. admin only
+		const userId = await toAllowedUserId(context, "admin:setRole")
+		if (typeof userId !== "string") {
+			return userId
 		}
-		// change a user's role, rejecting an admin's own self-demotion. admin only.
-		if (!(await isAllowed(userId, "admin:setRole"))) {
-			return context.json({ error: "forbidden" }, 403)
-		}
+
 		// each rejection gives a reason: a self-demotion is rejected, a made-up user id is not found
 		const roleResult = await setUserRole(userId, context.req.param("id"), context.req.valid("json").role)
 		if (roleResult === "selfDemotion") {
@@ -211,8 +213,8 @@ export const adminRoute = new Hono<AppEnv>()
 		return roleResult === "set" ? context.json({ ok: true }) : context.json({ error: "not found" }, 404)
 	})
 	.get("/admin/users/:id/topics", async (context) => {
-		// reject a signed-out visitor
-		const userId = await toConsoleAdminId(context)
+		// reject a signed-out visitor and anyone but an admin
+		const userId = await toAllowedUserId(context, "admin:console")
 		if (typeof userId !== "string") {
 			return userId
 		}
@@ -220,8 +222,8 @@ export const adminRoute = new Hono<AppEnv>()
 		return topics ? context.json({ topics }) : context.json({ error: "not found" }, 404)
 	})
 	.get("/admin/teams/:id/members", async (context) => {
-		// reject a signed-out visitor
-		const userId = await toConsoleAdminId(context)
+		// reject a signed-out visitor and anyone but an admin
+		const userId = await toAllowedUserId(context, "admin:console")
 		if (typeof userId !== "string") {
 			return userId
 		}
@@ -229,8 +231,8 @@ export const adminRoute = new Hono<AppEnv>()
 		return members ? context.json({ members }) : context.json({ error: "not found" }, 404)
 	})
 	.get("/admin/users/:id/teams", async (context) => {
-		// reject a signed-out visitor
-		const userId = await toConsoleAdminId(context)
+		// reject a signed-out visitor and anyone but an admin
+		const userId = await toAllowedUserId(context, "admin:console")
 		if (typeof userId !== "string") {
 			return userId
 		}
@@ -238,8 +240,8 @@ export const adminRoute = new Hono<AppEnv>()
 		return userTeams ? context.json({ teams: userTeams }) : context.json({ error: "not found" }, 404)
 	})
 	.get("/admin/teams/:id/topics", async (context) => {
-		// reject a signed-out visitor
-		const userId = await toConsoleAdminId(context)
+		// reject a signed-out visitor and anyone but an admin
+		const userId = await toAllowedUserId(context, "admin:console")
 		if (typeof userId !== "string") {
 			return userId
 		}
@@ -252,53 +254,50 @@ export const adminRoute = new Hono<AppEnv>()
 			"query",
 			z.object({
 				page: z.coerce.number().int().min(0).max(10000000).default(0),
-				pageSize: z.coerce.number().int().min(1).max(100).optional(),
+				pageSize: z.coerce.number().int().min(1).max(ADMIN_TOPIC_SUBSCRIBER_PAGE_SIZE).optional(),
 				sortKey: z.string().optional(),
 				descending: z.literal("1").optional(),
 			}),
 		),
 		async (context) => {
-			// reject a signed-out visitor
-			const userId = await toConsoleAdminId(context)
+			// reject a signed-out visitor and anyone but an admin
+			const userId = await toAllowedUserId(context, "admin:console")
 			if (typeof userId !== "string") {
 				return userId
 			}
-			// the topic's subscribers, or 404 for a missing topic
+
+			// the topic's page of subscribers in the order asked for, or 404 for a missing topic
 			const { descending, ...options } = context.req.valid("query")
 			const topicSubscribers = await loadAdminTopicSubscribers(context.req.param("id"), {
 				...options,
-				isDescending: !!descending,
+				isDescending: Boolean(descending),
 			})
 			return topicSubscribers ? context.json(topicSubscribers) : context.json({ error: "not found" }, 404)
 		},
 	)
 	.get("/admin/reports", async (context) => {
-		// reject a signed-out visitor
-		const userId = await toConsoleAdminId(context)
+		// reject a signed-out visitor and anyone but an admin
+		const userId = await toAllowedUserId(context, "admin:console")
 		if (typeof userId !== "string") {
 			return userId
 		}
 		return context.json({ reports: await loadOpenReports() })
 	})
 	.get("/admin/reports/count", async (context) => {
-		// reject a signed-out visitor
-		const userId = await toConsoleAdminId(context)
+		// reject a signed-out visitor and anyone but an admin
+		const userId = await toAllowedUserId(context, "admin:console")
 		if (typeof userId !== "string") {
 			return userId
 		}
 		return context.json({ openReportCount: await countOpenReports() })
 	})
 	.post("/admin/reports/:id/resolve", zValidator("json", resolveReportPayload), async (context) => {
-		// reject a signed-out visitor
-		const userId = currentUser(context)
-		if (!userId) {
-			return context.json({ error: "unauthorized" }, 401)
-		}
 		// remove the reported content, clear it, or put an admin block on its author, and close the report, admin only
 		const { resolution } = context.req.valid("json")
 		const capability = resolution === "blocked" ? "admin:setAdminBlock" : "admin:console"
-		if (!(await isAllowed(userId, capability))) {
-			return context.json({ error: "forbidden" }, 403)
+		const userId = await toAllowedUserId(context, capability)
+		if (typeof userId !== "string") {
+			return userId
 		}
 		const isResolved = await resolveReport({
 			context,
@@ -309,14 +308,10 @@ export const adminRoute = new Hono<AppEnv>()
 		return isResolved ? context.json({ ok: true }) : context.json({ error: "not found" }, 404)
 	})
 	.post("/admin/users/:id/plan", zValidator("json", adminPlanChangePayload), async (context) => {
-		// reject a signed-out visitor
-		const userId = currentUser(context)
-		if (!userId) {
-			return context.json({ error: "unauthorized" }, 401)
-		}
 		// set a user's plan without billing, admin only
-		if (!(await isAllowed(userId, "admin:changePlan"))) {
-			return context.json({ error: "forbidden" }, 403)
+		const userId = await toAllowedUserId(context, "admin:changePlan")
+		if (typeof userId !== "string") {
+			return userId
 		}
 
 		// a user billed through the web billing provider or a store keeps their plan, and a made-up user id is not found
@@ -334,14 +329,10 @@ export const adminRoute = new Hono<AppEnv>()
 		return planChangeResult === "changed" ? context.json({ ok: true }) : context.json({ error: "not found" }, 404)
 	})
 	.post("/admin/users/:id/budget", zValidator("json", budgetOverridePayload), async (context) => {
-		// reject a signed-out visitor
-		const userId = currentUser(context)
-		if (!userId) {
-			return context.json({ error: "unauthorized" }, 401)
-		}
-		// set or clear a user's budget override and resize their key to the new budget, admin only.
-		if (!(await isAllowed(userId, "admin:setBudget"))) {
-			return context.json({ error: "forbidden" }, 403)
+		// set or clear a user's budget override and resize their key to the new budget, admin only
+		const userId = await toAllowedUserId(context, "admin:setBudget")
+		if (typeof userId !== "string") {
+			return userId
 		}
 		const budgetOverrideOutcome = await setUserBudgetOverride(
 			context.req.param("id"),

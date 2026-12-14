@@ -4,7 +4,7 @@
 // owner's Inspection never reads another's, and each write charges the step's cost to the Inspection before the object
 // is written
 
-import type { InspectionFindingSeverity, InspectionFindingUsage } from "@carlnotes/contracts/inspections"
+import type { InspectionFindingSeverity, InspectionFindingUsage } from "@carlnotes/contracts/inspectionFindings"
 import { db } from "@carlnotes/db"
 import { toInspectionCheckpointKey } from "@carlnotes/db/inspectionObjectKeys"
 import { inspections } from "@carlnotes/db/schema/inspections"

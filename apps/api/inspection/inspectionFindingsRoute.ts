@@ -1,15 +1,17 @@
-// the Inspection Findings routes: the read of a Topic's findings and of one finding for whoever may view it, the thumbs
-// of any signed-in user who may view it, and mark fixed, dismiss, and restore for whoever passes
-// inspectionFinding:update
+// the Inspection Findings routes: the read of a Topic's findings, of one finding, and of the findings of a list of ids
+// for whoever may view it, the thumbs of any signed-in user who may view it, and mark fixed, dismiss, and restore for
+// whoever passes inspectionFinding:update
 
 import {
 	INSPECTION_FINDINGS_LIST_PAGE_SIZE,
 	type InspectionFindingResponse,
+	type InspectionFindingsByIdResponse,
 	type InspectionFindingsResponse,
 	type InspectionFindingUpdateRefusalResponse,
 	inspectionFindingDismissPayload,
+	inspectionFindingsByIdQuery,
 	inspectionFindingsQuery,
-} from "@carlnotes/contracts/inspections"
+} from "@carlnotes/contracts/inspectionFindings"
 import { findingRatingPayload } from "@carlnotes/contracts/payloads"
 import { zValidator } from "@hono/zod-validator"
 import { type Context, Hono } from "hono"
@@ -17,7 +19,7 @@ import { type AppEnv, currentUser } from "../currentUser"
 import { PRIVATE_NO_STORE_CACHE_CONTROL } from "../edgeCache"
 import { loadViewableTopic } from "../topic/accessibleFindings"
 import { rateInspectionFinding } from "./inspectionFindingRatings"
-import { readInspectionFinding, readInspectionFindings } from "./inspectionFindingsRead"
+import { readInspectionFinding, readInspectionFindings, readInspectionFindingsById } from "./inspectionFindingsRead"
 import { type InspectionFindingAction, updateInspectionFinding } from "./inspectionFindingUpdates"
 import { readInspectionPackageChanges } from "./inspectionPackageChanges"
 import { loadInspectionPermissions } from "./inspectionTopicPage"
@@ -76,6 +78,22 @@ export const inspectionFindingsRoute = new Hono<AppEnv>()
 			canUpdateInspectionFindings,
 		}
 		return context.json(findingsResponse)
+	})
+	.get("/topics/:id/inspection-findings/by-id", zValidator("query", inspectionFindingsByIdQuery), async (context) => {
+		// a Topic the caller may not view returns nothing
+		const userId = currentUser(context)
+		const topicId = context.req.param("id")
+		context.header("Cache-Control", PRIVATE_NO_STORE_CACHE_CONTROL)
+		if (!(await loadViewableTopic(userId, topicId))) {
+			return context.json({ error: "not found" }, 404)
+		}
+
+		// the findings of those ids that the Topic holds, an id it does not hold left out
+		const findingIds = context.req.valid("query").ids
+		const findingsByIdResponse: InspectionFindingsByIdResponse = {
+			findings: await readInspectionFindingsById({ topicId, findingIds, userId }),
+		}
+		return context.json(findingsByIdResponse)
 	})
 	.get("/topics/:id/inspection-findings/:findingId", async (context) => {
 		// a Topic the caller may not view returns nothing

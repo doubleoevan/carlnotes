@@ -1,4 +1,4 @@
-import type { InspectionRepositoryLineData } from "@carlnotes/contracts/inspections"
+import type { InspectionRepositoryLineData } from "@carlnotes/contracts/inspectionRepositories"
 import { InspectionFindingsList } from "@carlnotes/core/components/InspectionFindingsList"
 import { InspectionReadmeBadge } from "@carlnotes/core/components/InspectionReadmeBadge"
 import { InspectionRepositoryActions } from "@carlnotes/core/components/InspectionRepositoryActions"

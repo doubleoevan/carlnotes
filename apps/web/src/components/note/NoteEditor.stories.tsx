@@ -43,6 +43,8 @@ const meta = {
 			isLoading: false,
 			hasError: false,
 			retry: fn(),
+			hasEarlierComments: false,
+			loadEarlierComments: fn(async () => true),
 			postNoteComment: fn(async () => true),
 			deleteNoteComment: fn(async () => true),
 		},

@@ -8,12 +8,12 @@ import { type TopicPostPendingEdit, topicPosts } from "@carlnotes/db/schema/topi
 import { recordPendingObjectDeletions } from "@carlnotes/db/store"
 import { clearUnseenCommentMentions, loadTopicPostMentionedUserIds } from "@carlnotes/db/unseenCommentMentions"
 import { addViewer } from "@carlnotes/db/viewerCounts"
+import { loadTopicPostObjectKeys } from "@carlnotes/pipeline/topicPosts/topicPostObjectKeys"
 import { toUserViewerElement } from "@carlnotes/server/viewerElements"
 import { and, eq, isNull, sql } from "drizzle-orm"
 import { clearOwnTopicUpdates } from "../news/topicUpdatesCaches"
 import type { TopicPostLinkFields } from "./linkTopicPosts"
 import { settleTopicPostBodyImages } from "./topicPostBodyImages"
-import { loadTopicPostObjectKeys } from "./topicPostObjectKeys"
 import type { AuthoredTopicPostRow } from "./topicPosts"
 
 // what a save writes: the Topic Post as it was read, its kind and link, its cleaned title and body, the body's word

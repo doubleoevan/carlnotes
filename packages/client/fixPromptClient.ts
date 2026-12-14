@@ -7,7 +7,8 @@ import {
 	fixPromptExportResponse,
 	fixPromptResponse,
 } from "@carlnotes/contracts/fixPrompts"
-import type { InspectionFindingStatus, InspectionSubject } from "@carlnotes/contracts/inspections"
+import type { InspectionFindingStatus } from "@carlnotes/contracts/inspectionFindings"
+import type { InspectionSubject } from "@carlnotes/contracts/inspections"
 import { apiClient, readApiErrorMessage, readApiResponse } from "./apiClient"
 
 // the inspection Topic and the Inspection Finding whose Fix Prompt a request reads
@@ -16,6 +17,7 @@ export type FixPromptRequestOptions = { topicId: string; inspectionFindingId: st
 // the inspection Topic, the statuses to export, every status if none, and a report card row's subject, order by
 // severity, and its findings that the latest Inspection read
 export type FixPromptExportRequestOptions = {
+	// the issues list's package name search and package change filters
 	packageNameSearch?: string
 	packageChangeFilters?: string
 	topicId: string

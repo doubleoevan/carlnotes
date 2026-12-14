@@ -2,13 +2,15 @@
 // published podcast episode before any model call, and the payload must be a spoken question with no attachment. a
 // team's chat ignores the chapter
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
-import { restoreRedisClient, stubRedisClient } from "@carlnotes/db/redisClientStub"
-import * as litellm from "@carlnotes/models/litellm"
-import { stubReservedUserSpend } from "@carlnotes/models/spendReservationTestFixtures"
+import { restoreRedisClient } from "@carlnotes/db/redisClientStub"
 import * as chat from "@carlnotes/pipeline/chat/index"
 import * as retrievePodcastEpisodeChapter from "@carlnotes/pipeline/chat/retrievePodcastEpisodeChapter"
 import { toJsonRequest, toSignedInApp } from "../testSession"
-import * as chatTurnAuthorization from "./chatTurnAuthorization"
+import {
+	type AllowedChatTurnSpies,
+	type StubAllowedChatTurnOptions,
+	stubAllowedChatTurn,
+} from "./chatTurnAuthorizationTestFixtures"
 import * as chatTurnStream from "./chatTurnStream"
 import { privateChatRoute } from "./privateChat"
 
@@ -19,40 +21,26 @@ afterEach(() => {
 })
 
 // the spies on the key load and the chapter load, which the cases read
-type AllowedChatTurnSpies = {
-	loadOrProvisionUserLiteLLMKeySpy: ReturnType<typeof spyOn<typeof litellm, "loadOrProvisionUserLiteLLMKey">>
+type AllowedPodcastChatTurnSpies = AllowedChatTurnSpies & {
 	loadPodcastEpisodeChapterContextSpy: ReturnType<
 		typeof spyOn<typeof retrievePodcastEpisodeChapter, "loadPodcastEpisodeChapterContext">
 	>
 }
 
-// stub user-1 as allowed to chat under the given gate, as a persisted chat turn that may not edit the topic, with
-// its largest cost reserved and sk-user as the key, and return the spies the cases read
-function stubAllowedChatTurn(gateName: "authorizeChatTurn" | "authorizeTeamChatTurn"): AllowedChatTurnSpies {
-	// user-1 may chat under the gate, over a fake Redis
-	stubRedisClient()
-	spyOn(chatTurnAuthorization, gateName).mockResolvedValue({
-		status: "allowed",
-		userId: "user-1",
-		isTopicOwner: false,
-		isPersisted: true,
-		canEditTopic: false,
-	})
-
-	// every turn's largest cost is reserved, the key load returns sk-user, and the chapter load is spied
-	stubReservedUserSpend()
+// stub user-1 as allowed to chat under the given gate, and return the spies on the key load and the chapter load
+function stubAllowedPodcastChatTurn(gateName: StubAllowedChatTurnOptions["gateName"]): AllowedPodcastChatTurnSpies {
 	return {
-		loadOrProvisionUserLiteLLMKeySpy: spyOn(litellm, "loadOrProvisionUserLiteLLMKey").mockResolvedValue("sk-user"),
+		...stubAllowedChatTurn({ gateName }),
 		loadPodcastEpisodeChapterContextSpy: spyOn(retrievePodcastEpisodeChapter, "loadPodcastEpisodeChapterContext"),
 	}
 }
 
 // the topic chat route with user-1 signed in and allowed to chat on topic-1, and the spies the cases read
-function toAllowedTopicChatApp(): AllowedChatTurnSpies & { request: (body: unknown) => Promise<Response> } {
+function toAllowedTopicChatApp(): AllowedPodcastChatTurnSpies & { request: (body: unknown) => Promise<Response> } {
 	// user-1 signed in, allowed on the topic chat's gate, posting to topic-1
 	const app = toSignedInApp(privateChatRoute, "user-1")
 	return {
-		...stubAllowedChatTurn("authorizeChatTurn"),
+		...stubAllowedPodcastChatTurn("authorizeChatTurn"),
 		request: async (body) => app.request("/topics/topic-1/chat", toJsonRequest(body)),
 	}
 }
@@ -96,7 +84,7 @@ test("a podcast question must be spoken and send no attachment", async () => {
 // as an ordinary team chat turn with the team's tools and no podcast episode chapter
 test("a team chat turn naming a podcast episode chapter is answered as an ordinary team chat turn", async () => {
 	// user-1 is a member of team-1 and may chat there
-	const { loadPodcastEpisodeChapterContextSpy } = stubAllowedChatTurn("authorizeTeamChatTurn")
+	const { loadPodcastEpisodeChapterContextSpy } = stubAllowedPodcastChatTurn("authorizeTeamChatTurn")
 
 	// the reply and its stream are stubbed, so the test reads what each was asked for
 	const streamChatReplySpy = spyOn(chat, "streamChatReply").mockResolvedValue({} as never)

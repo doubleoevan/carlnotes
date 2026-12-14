@@ -4,15 +4,12 @@
 
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { FixPrompt, FixPromptCaseName, FixPromptExport } from "@carlnotes/contracts/fixPrompts"
+import type { InspectionFindingStatus } from "@carlnotes/contracts/inspectionFindings"
 import {
 	type InspectionPackageChange,
 	selectInspectionPackageChanges,
 } from "@carlnotes/contracts/inspectionPackageChanges"
-import {
-	INSPECTION_KINDS,
-	type InspectionFindingStatus,
-	type InspectionSubject,
-} from "@carlnotes/contracts/inspections"
+import { INSPECTION_KINDS, type InspectionSubject } from "@carlnotes/contracts/inspections"
 import { db } from "@carlnotes/db"
 import { loadFixPromptModelLines } from "@carlnotes/db/fixPromptModelRecommendations"
 import { inspectionFindings } from "@carlnotes/db/schema/inspections"
@@ -21,13 +18,10 @@ import { and, eq } from "drizzle-orm"
 import { isAllowed } from "../authorization"
 import { loadViewableTopic } from "../topic/accessibleFindings"
 import { assembleFixPrompt, assembleFixPromptExport } from "./assembleFixPrompt"
+import { type FixPromptFinding, readFixPromptFindings } from "./fixPromptFindingsRead"
 import { toFixPromptExportFixEffort, toFixPromptFixEffort } from "./fixPromptFixEffort"
-import {
-	type FixPromptFinding,
-	type InspectionFindingsOrder,
-	readFixPromptFindings,
-	readInspectionFinding,
-} from "./inspectionFindingsRead"
+import type { InspectionFindingsOrder } from "./inspectionFindingRows"
+import { readInspectionFinding } from "./inspectionFindingsRead"
 import { readPublishedPackageChangeData } from "./inspectionPackageChanges"
 
 // Performance uses the default Fix Prompt case.

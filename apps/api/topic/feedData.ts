@@ -1,6 +1,5 @@
 // the batched reads behind a topic feed: the findings, sources, attachments, last scans, month costs, owners, and
 // teams of every topic in one feed, each read once for the whole batch
-import { toAvatarKeyVersion } from "@carlnotes/contracts/avatars"
 import { db, isFindingShown } from "@carlnotes/db"
 import { bookmarks, consumptions, findings, resources, scans } from "@carlnotes/db/schema/scans"
 import { teamMembers, teams } from "@carlnotes/db/schema/teams"
@@ -10,6 +9,7 @@ import { users } from "@carlnotes/db/schema/users"
 import { and, count, desc, eq, gte, inArray, lte, sql } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
 import { memberTopicIds, subscribedTopicIds } from "../authorization"
+import { toTeamIdentity } from "../avatars"
 import { loadTopicChatMentions } from "../chat/mentions"
 import { toInspectionCostSince } from "../inspection/inspectionMonthCost"
 import { loadLatestPodcastEpisodes } from "../podcast/latestPodcastEpisodes"
@@ -93,14 +93,15 @@ async function loadTopicBylines(topicIds: string[], userId: string | null): Prom
 
 // each topic's team link by topic id: its owning team, which a private team shows only to its own members
 function toTeamLinkByTopic(teamRows: FeedTeamRow[]): TopicBylines["teamLinkByTopic"] {
-	return new Map(
-		teamRows
-			.filter((teamRow) => teamRow.isPublic || teamRow.memberUserId !== null)
-			.map((teamRow) => [
-				teamRow.topicId,
-				{ teamId: teamRow.teamId, name: teamRow.name, avatarVersion: toAvatarKeyVersion(teamRow.avatarKey) },
-			]),
-	)
+	const teamLinkByTopic: TopicBylines["teamLinkByTopic"] = new Map()
+	for (const teamRow of teamRows) {
+		// a private team's identity, only for its active members
+		const teamIdentity = toTeamIdentity(teamRow)
+		if (teamIdentity) {
+			teamLinkByTopic.set(teamRow.topicId, teamIdentity)
+		}
+	}
+	return teamLinkByTopic
 }
 
 // each topic's findings joined with their resources, at most MAX_FEED_FINDINGS_PER_TOPIC per topic by relevance

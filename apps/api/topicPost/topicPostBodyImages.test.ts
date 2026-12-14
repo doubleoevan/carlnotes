@@ -272,7 +272,7 @@ test("an admin's removal takes a reported image out of the body at the next vers
 	)
 	spyOn(topicPosts, "loadTopicPostRow").mockResolvedValue(TOPIC_POST_ROW)
 	const recordSpy = spyOn(store, "recordPendingObjectDeletions").mockResolvedValue()
-	const purgeSpy = spyOn(edgePurge, "purgeEdgeCacheTagAfterDeletion").mockResolvedValue()
+	const purgeSpy = spyOn(edgePurge, "purgeEdgeCacheTagsWithDeferredRetry").mockResolvedValue()
 	await removeReportedTopicPostBodyImage(`${TOPIC_POST_ID}/${IMAGE_ID}`)
 
 	// the body keeps its text and loses the image, at the next version, written only at the version that was read
@@ -303,7 +303,7 @@ test("a save that lands between a removal's read and its write sends the removal
 	// the post's reads, the queue, and the purges
 	const loadSpy = spyOn(topicPosts, "loadTopicPostRow").mockResolvedValue(TOPIC_POST_ROW)
 	spyOn(store, "recordPendingObjectDeletions").mockResolvedValue()
-	spyOn(edgePurge, "purgeEdgeCacheTagAfterDeletion").mockResolvedValue()
+	spyOn(edgePurge, "purgeEdgeCacheTagsWithDeferredRetry").mockResolvedValue()
 
 	// the removal, then the post read again before the second write
 	await removeReportedTopicPostBodyImage(`${TOPIC_POST_ID}/${IMAGE_ID}`)
@@ -314,7 +314,7 @@ test("a save that lands between a removal's read and its write sends the removal
 test("a removal whose post or image is already gone writes nothing, and an image already gone is purged again", async () => {
 	const sentQueries = stubConnectionPool()
 	const recordSpy = spyOn(store, "recordPendingObjectDeletions").mockResolvedValue()
-	const purgeSpy = spyOn(edgePurge, "purgeEdgeCacheTagAfterDeletion").mockResolvedValue()
+	const purgeSpy = spyOn(edgePurge, "purgeEdgeCacheTagsWithDeferredRetry").mockResolvedValue()
 	const clearVisitorPagesSpy = spyOn(visitorPageCaches, "clearVisitorPagesOfTopic").mockResolvedValue()
 
 	// a post that is gone, then an image its body no longer shows

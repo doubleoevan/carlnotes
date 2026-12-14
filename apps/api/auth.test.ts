@@ -71,6 +71,41 @@ test("a signup with a provider photo keeps the generated avatar", async () => {
 	).toBeNull()
 })
 
+// a closing account's sign-in creates no session while its close runs, and an open account's sign-in goes on
+test("the session create hook rejects a closing account's sign-in", async () => {
+	// the first user row read finds the account closing, and the next finds it open
+	const sentQueries = stubConnectionPool(({ text }) =>
+		text.includes('"closing_at" is not null') && sentQueries.length === 1 ? [["user-1"]] : [],
+	)
+	const runSessionCreateHook = async (): Promise<unknown> =>
+		auth.options.databaseHooks?.session?.create?.before?.({ userId: "user-1" } as never)
+
+	// the closing account is rejected, and the open account is not
+	await expect(runSessionCreateHook()).rejects.toMatchObject({
+		status: "FORBIDDEN",
+		message: "this account is closing",
+	})
+	await expect(runSessionCreateHook()).resolves.toBeUndefined()
+	expect(sentQueries.every(({ values }) => values.includes("user-1"))).toBe(true)
+})
+
+// a sign-in that passed the before check while the close marked the account keeps no session
+test("the session create after hook deletes a session that a closing account was given", async () => {
+	// the user row read finds the account closing, and the session delete is recorded
+	const sentQueries = stubConnectionPool(({ text }) => (text.includes('"closing_at" is not null') ? [["user-1"]] : []))
+	const deleteRedisKeySpy = spyOn(redis, "deleteRedisKeys").mockResolvedValue(1)
+	await auth.options.databaseHooks?.session?.create?.after?.({
+		id: "session-1",
+		userId: "user-1",
+		token: "token-a",
+	} as never)
+
+	// the session row and its Redis copy are deleted, and no login time is saved
+	expect(sentQueries.some(({ text }) => text.startsWith('delete from "sessions"'))).toBe(true)
+	expect(sentQueries.some(({ text }) => text.includes('"last_login_at"'))).toBe(false)
+	expect(deleteRedisKeySpy).toHaveBeenCalledWith("token-a")
+})
+
 // a session that Better Auth deletes from Postgres is deleted from Redis by its token
 test("the session delete hook deletes the token from Redis", async () => {
 	const deleteRedisKeySpy = spyOn(redis, "deleteRedisKeys").mockResolvedValue(1)

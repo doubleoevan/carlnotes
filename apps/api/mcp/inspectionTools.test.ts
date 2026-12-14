@@ -4,15 +4,15 @@
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
 import * as rollout from "@carlnotes/contracts/enums"
 import type { FixPrompt } from "@carlnotes/contracts/fixPrompts"
-import type { InspectionReportCard } from "@carlnotes/contracts/inspectionReportCards"
 import {
 	type InspectionFinding,
 	MAX_FINDING_FIX_CHARS,
 	MAX_FINDING_MECHANISM_CHARS,
 	MAX_FINDING_NOTE_CHARS,
 	MAX_FINDING_TITLE_CHARS,
-	SECURITY_VISIBILITY_REFUSAL,
-} from "@carlnotes/contracts/inspections"
+} from "@carlnotes/contracts/inspectionFindings"
+import type { InspectionReportCard } from "@carlnotes/contracts/inspectionReportCards"
+import { SECURITY_VISIBILITY_REFUSAL } from "@carlnotes/contracts/inspections"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import * as dbAuthorization from "@carlnotes/db/authorization"
 import { restoreConnectionPool, stubConnectionPool, toTableRow } from "@carlnotes/db/connectionPoolStub"

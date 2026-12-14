@@ -1,15 +1,60 @@
-// the chat turn authorization tests' shared setup: the stored settings rows, and the stubbed database that returns
-// owner-1's topic, access row, and spend, and whether owner-1 is an unverified password account. only tests import it
+// the chat turn authorization tests' shared setup: the stored settings rows, the stubbed database that returns
+// owner-1's topic, access row, and spend, whether owner-1 is an unverified password account, and user-1's allowed chat
+// turn with its reserved spend and key. only tests import it
+import { spyOn } from "bun:test"
 import { PLUS_USER_ACCESS_ROW, stubConnectionPool, toSpendSumRows, toTableRow } from "@carlnotes/db/connectionPoolStub"
 import { toSpendControlOverridesRow } from "@carlnotes/db/dailySpendCutoffTestFixtures"
 import { stubRedisClient } from "@carlnotes/db/redisClientStub"
 import { topics } from "@carlnotes/db/schema/topics"
+import * as litellm from "@carlnotes/models/litellm"
+import { stubReservedUserSpend } from "@carlnotes/models/spendReservationTestFixtures"
+import * as chatTurnAuthorization from "./chatTurnAuthorization"
 
 // the stored settings row with a chat cutoff of 50 cents and every other setting at its default
 export const CHAT_CUTOFF_OVERRIDES_ROW = toSpendControlOverridesRow({ chatCutoffCents: 50 })
 
 // the stored settings row with the unverified accounts switch on and every cutoff at its default
 export const UNVERIFIED_SWITCH_ON_ROW = toSpendControlOverridesRow({ isUnverifiedFirstScanLimitOn: true })
+
+// user-1 allowed to chat, as a persisted chat turn that may not edit the topic
+export const ALLOWED_CHAT_TURN = {
+	status: "allowed",
+	userId: "user-1",
+	isTopicOwner: false,
+	isPersisted: true,
+	canEditTopic: false,
+} as const
+
+// the gate that allows the chat turn, and whether user-1 owns and may edit the topic, neither by default
+export type StubAllowedChatTurnOptions = {
+	gateName: "authorizeChatTurn" | "authorizeTeamChatTurn"
+	isTopicOwner?: boolean
+	canEditTopic?: boolean
+}
+
+// the spy on the key load, which the cases read
+export type AllowedChatTurnSpies = {
+	loadOrProvisionUserLiteLLMKeySpy: ReturnType<typeof spyOn<typeof litellm, "loadOrProvisionUserLiteLLMKey">>
+}
+
+/**
+ * Stubs an empty Redis, user-1 allowed under the given gate, every turn's largest cost reserved, and sk-user as the key.
+ */
+export function stubAllowedChatTurn({
+	gateName,
+	isTopicOwner = false,
+	canEditTopic = false,
+}: StubAllowedChatTurnOptions): AllowedChatTurnSpies {
+	// user-1 may chat under the gate, over a fake Redis
+	stubRedisClient()
+	spyOn(chatTurnAuthorization, gateName).mockResolvedValue({ ...ALLOWED_CHAT_TURN, isTopicOwner, canEditTopic })
+
+	// every turn's largest cost is reserved, and the key load returns sk-user
+	stubReservedUserSpend()
+	return {
+		loadOrProvisionUserLiteLLMKeySpy: spyOn(litellm, "loadOrProvisionUserLiteLLMKey").mockResolvedValue("sk-user"),
+	}
+}
 
 // the rows the stubbed database returns for owner-1's chat turn
 type OwnerTopicRows = {

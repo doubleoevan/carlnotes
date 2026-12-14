@@ -1125,6 +1125,28 @@ Check for:
      fetched body store in `packages/pipeline/ingest/index.ts` (now `storeResources.ts`), `decryptChatText` in
      `apps/api/chat/encryption.ts` (now `packages/server/privateText.ts`), and the Topic Post card reads in
      `apps/api/topicPost/topicPosts.ts` (now `topicPostCards.ts`)
+   - `purgeEdgeCacheTagAfterDeletion` in `packages/server/edgePurge.ts` (now `purgeEdgeCacheTagsAndWait`),
+     `clearPages` in `apps/api/edgeCache.ts` (now `packages/db/clearPages.ts`), `toUserAvatarCacheTag` and
+     `toTeamAvatarCacheTag` there (now `packages/server/edgePurge.ts`), `loadChatAttachmentObjectKeys` in
+     `apps/api/chat/chatAttachmentReads.ts` (now `packages/pipeline/chat/chatAttachmentObjectKeys.ts`),
+     `apps/api/topicPost/topicPostObjectKeys.ts` and its test (now `packages/pipeline/topicPosts/`), the topic delete
+     inside `deleteTopic` in `apps/api/topic/deleteTopic.ts` (now `deleteAllowedTopic` in
+     `packages/pipeline/topicDeletion.ts`), and the `/unsubscribe`, `/topic-feed`, and preview image routes in
+     `apps/api/api.ts` (now `unsubscribeRoute.ts`, `topic/topicFeedRoute.ts`, and `share/previewCardsRoute.ts`)
+   - the Inspection Finding exports of `packages/contracts/inspections.ts`: the finding statuses, impacts, severities,
+     fix efforts, dismissal reasons, event kinds, field limits, page sizes, `LineRange`, `toShownLines`, `toFileName`,
+     `toGitHubPermalink`, the finding schemas, counts, query, response, by-id read, dismissal, update refusal, and
+     `toInspectionFilterCounts` (now `packages/contracts/inspectionFindings.ts`), and `inspectionReadFields`,
+     `inspectionRepositoryLine`, the module picker shapes, Check again, `SucceededInspectionCost`, and
+     `repositoryPicker` there (now `packages/contracts/inspectionRepositories.ts`); `InspectionFindingsOrder` and the
+     row select, filters, and finding shape in `apps/api/inspection/inspectionFindingsRead.ts` (now
+     `inspectionFindingRows.ts` beside it), and `FixPromptFinding` and `readFixPromptFindings` there (now
+     `fixPromptFindingsRead.ts`)
+   - `loadTeamCards` in `apps/api/profileCards.ts` (now `apps/api/team/teamCards.ts`), and `loadProfileTopicVideoIds`,
+     `loadProfilePodcastEpisodeIds`, `toProfileSectionRowIds`, and `toFeaturePosition` there (now
+     `apps/api/profilePodcastEpisodeSections.ts`), with their tests in `profileCards.test.ts` (now `teamCards.test.ts`
+     and `profilePodcastEpisodeSections.test.ts`), and `toOwnFeaturePosition` there (now `toFeaturePosition` with the
+     profile order column)
 5. **Cross-harness enforcement parity**: `.claude/settings.json` hooks and
    `.opencode/plugin/guardrails.mjs` must gate the same operations with the
    same scripts. Compare the tool/event coverage of each adapter against the

@@ -327,6 +327,8 @@ test("the sweep reads activity for at most a thousand recipients at a time", asy
 		if (!text.includes('from "users"')) {
 			return []
 		}
+
+		// the page after the cursor, up to the limit
 		const offset = text.includes('"users"."id" >') ? Number(values.at(-2)) + 1 : 0
 		return text.includes(" limit ") ? recipients.slice(offset, offset + Number(values.at(-1))) : recipients
 	})
@@ -334,4 +336,62 @@ test("the sweep reads activity for at most a thousand recipients at a time", asy
 	// every quiet recipient is counted once
 	expect(await sendDayNotificationsEmails(NOW)).toBe(0)
 	expect(activity.mock.calls.map(([, ids]) => ids.length)).toEqual([1000, 1000, 100])
+})
+
+test("a recipient's access is read once however many Podcast Episodes their activity names", async () => {
+	// a mention on each of three Podcast Episodes of an invite Topic the recipient subscribes to
+	const toPodcastEpisodeRow = (podcastEpisodeId: string): unknown[] => [
+		"mentioned-1",
+		"cupper",
+		"a take",
+		toCreatedAt(60),
+		"topic-2",
+		"owner-2",
+		"invite",
+		null,
+		null,
+		"Tea",
+		null,
+		null,
+		podcastEpisodeId,
+		"A podcast episode",
+		1,
+		1,
+		new Date("2026-11-01T00:00:00Z"),
+		...NO_TOPIC_POST,
+	]
+	const mentionRows = ["podcast-episode-1", "podcast-episode-2", "podcast-episode-3"].map(toPodcastEpisodeRow)
+
+	// the real permission reads, answered from a recipient with a subscription since June
+	const sentQueries = stubConnectionPool(({ text }) => {
+		if (text.includes('from "comment_mentions"')) {
+			return mentionRows
+		}
+
+		// the recipient and their access
+		if (text.startsWith('select "users"."id"')) {
+			return [["mentioned-1", "mentioned@example.com", null, null]]
+		}
+		if (text.startsWith('select "role", "plan"')) {
+			return [["user", "free", null, null, null]]
+		}
+
+		// an active subscription, which activated in June
+		if (text.includes('from "subscriptions"')) {
+			return text.includes("min(") ? [["topic-2", "2026-06-01T00:00:00Z"]] : [["subscription-1"]]
+		}
+
+		// the day's row
+		return text.startsWith('insert into "notifications_email_sends"') ? [["mentioned-1"]] : []
+	})
+
+	// every Podcast Episode published after the subscription, so one email
+	expect(await sendDayNotificationsEmails(NOW)).toBe(1)
+
+	// one access read and one team role read for the recipient
+	const accessReads = sentQueries.filter(({ text }) => text.startsWith('select "role", "plan"'))
+	const teamRoleReads = sentQueries.filter(({ text }) => text.startsWith('select "role" from "team_members"'))
+	expect(accessReads).toHaveLength(1)
+	expect(teamRoleReads).toHaveLength(1)
+	expect(sentQueries).toHaveLength(21)
 })

@@ -99,3 +99,33 @@ test("only an admin can reorder Home and the batch clears shared caches once", a
 	expect(response.status).toBe(200)
 	expect(clearFeedCachesSpy).toHaveBeenCalledTimes(1)
 })
+
+test("a batch of film moves writes each film and clears shared caches once", async () => {
+	// a ready film of a public topic for every move, and the admin's access row
+	const sentQueries = stubConnectionPool(({ text }) => {
+		if (text.startsWith('select "topic_videos"."id"')) {
+			return [["film-1", "ready", "published", "topic-1"]]
+		}
+		return text.includes('from "users"') ? [ADMIN_USER_ACCESS_ROW] : [[0]]
+	})
+	spyOn(edgeCache, "purgeHomeAtEdge").mockResolvedValue(undefined)
+	const clearFeedCachesSpy = spyOn(feedCaches, "clearSharedTopicFeedCaches").mockResolvedValue()
+
+	// both moves in one batch, as the admin
+	const homeOrderResponse = await toSignedInApp(homeRoute, "admin-1").request("/home-order", {
+		method: "PATCH",
+		headers: { "content-type": "application/json" },
+		body: JSON.stringify({
+			section: "films",
+			moves: [
+				{ id: "episode-1", position: 1 },
+				{ id: "episode-2", position: 2 },
+			],
+		}),
+	})
+
+	// each film takes its position, and the shared caches are cleared after the batch alone
+	expect(homeOrderResponse.status).toBe(200)
+	expect(sentQueries.some(({ text }) => text.startsWith('update "topic_videos" set "home_order" = $1'))).toBe(true)
+	expect(clearFeedCachesSpy).toHaveBeenCalledTimes(1)
+})

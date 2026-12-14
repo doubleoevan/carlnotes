@@ -2,6 +2,7 @@ import { authClient } from "@carlnotes/client/authClient"
 import { isLeaderRole } from "@carlnotes/contracts/enums"
 import type { TeamPageResponse } from "@carlnotes/contracts/teams"
 import { TeamSections as SharedTeamSections, type TeamSectionsElements } from "@carlnotes/core/components/TeamSections"
+import { toTeamTopicTablePages } from "@carlnotes/core/lib/cardSections"
 import type { ReactNode } from "react"
 import { PAGE_SECTIONS_ELEMENTS } from "@/components/common/pageSectionsElements"
 import { Text } from "@/components/primitives/text"
@@ -55,6 +56,7 @@ export function TeamSections({
 				topicsTable={
 					<TopicsTable
 						topics={teamPage.topics}
+						tablePages={toTeamTopicTablePages(teamPage)}
 						includesNonPublicTopics={Boolean(teamPage.role)}
 						onRemoveTopic={
 							isTeamLeader

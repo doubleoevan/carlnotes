@@ -37,7 +37,14 @@ test("a session read that fails otherwise fails the request", async () => {
 	expect(response.status).toBe(500)
 })
 
-// a body past a megabyte is rejected before the route reads it, on every route with no limit of its own
+// every admin response holds other users' data, so even a rejected admin read is kept by no cache
+test("an admin route's response is never stored, a signed-out rejection included", async () => {
+	spyOn(auth.api, "getSession").mockResolvedValue(null)
+	const response = await apiRoute.request("/api/admin/reports/count")
+	expect(response.status).toBe(401)
+	expect(response.headers.get("Cache-Control")).toBe("private, no-store")
+})
+
 // Postgres text rejects a NUL byte, so a url that holds one stops here and not at a query
 test("a url with a NUL byte is rejected with a 400 before the session read", async () => {
 	const getSession = spyOn(auth.api, "getSession")
@@ -46,6 +53,7 @@ test("a url with a NUL byte is rejected with a 400 before the session read", asy
 	expect(getSession).not.toHaveBeenCalled()
 })
 
+// a body past a megabyte is rejected before the route reads it, on every route with no limit of its own
 test("an oversized body is rejected with a 413 before the route reads it", async () => {
 	signInAs(null)
 	const response = await apiRoute.request(

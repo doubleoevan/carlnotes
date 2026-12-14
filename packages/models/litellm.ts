@@ -19,7 +19,7 @@ const MONTHLY_BUDGET_RESET_CONCURRENCY = 4
 // and the role, plan, and budget override that the budget is computed from
 type LiteLLMKeyOwner = Pick<
 	typeof users.$inferSelect,
-	"email" | "litellmVirtualKey" | "role" | "plan" | "budgetOverrideCents"
+	"email" | "litellmVirtualKey" | "role" | "plan" | "budgetOverrideCents" | "closingAt"
 > & { budgetCents: number }
 
 /**
@@ -32,14 +32,19 @@ export async function loadUserOrPublicLiteLLMKey(userId: string | null): Promise
 
 /**
  * Loads the key billed for a user's model calls. Creates and stores a key at the user's budget if the user has none.
- * Throws an error if the user is gone, or if the key cannot be created or stored.
+ * Throws an error if the user is gone, if the user's account is closing, or if the key cannot be created or stored.
  */
 export async function loadOrProvisionUserLiteLLMKey(userId: string): Promise<string> {
-	// throw an error if the user is gone, and return the stored key if the user has a key
+	// throw an error if the user is gone or closing
 	const litellmKeyOwner = await loadLiteLLMKeyOwner(userId)
 	if (!litellmKeyOwner) {
 		throw new Error(`user ${userId} not found`)
 	}
+	if (litellmKeyOwner.closingAt) {
+		throw new Error(`user ${userId} is closing their account`)
+	}
+
+	// return the stored key if the user has a key
 	if (litellmKeyOwner.litellmVirtualKey) {
 		return litellmKeyOwner.litellmVirtualKey
 	}
@@ -47,8 +52,8 @@ export async function loadOrProvisionUserLiteLLMKey(userId: string): Promise<str
 	// create a key at the user's budget
 	const provisionedLiteLLMKey = await provisionLiteLLMKey(litellmKeyOwner.email, litellmKeyOwner.budgetCents)
 
-	// store the key only if the user still has no key and still has the budget that the key was created at.
-	// the creation time keeps the key out of this month's reset
+	// store the key only if the user still has no key, is not closing, and still has the budget that the key was
+	// created at. the creation time keeps the key out of this month's reset
 	const updatedUserIds = await db
 		.update(users)
 		.set({ litellmVirtualKey: provisionedLiteLLMKey, litellmKeyCreatedAt: new Date() })
@@ -56,6 +61,7 @@ export async function loadOrProvisionUserLiteLLMKey(userId: string): Promise<str
 			and(
 				eq(users.id, userId),
 				isNull(users.litellmVirtualKey),
+				isNull(users.closingAt),
 				eq(users.role, litellmKeyOwner.role),
 				eq(users.plan, litellmKeyOwner.plan),
 				sql`${users.budgetOverrideCents} is not distinct from ${litellmKeyOwner.budgetOverrideCents}`,
@@ -67,7 +73,8 @@ export async function loadOrProvisionUserLiteLLMKey(userId: string): Promise<str
 		return provisionedLiteLLMKey
 	}
 
-	// another call stored a key first, or the user's budget changed. delete this call's key and load the key again
+	// another call stored a key first, the user's budget changed, or the account started closing. delete this call's
+	// key and load the key again
 	await deleteUnstoredLiteLLMKey(userId, provisionedLiteLLMKey)
 	return loadOrProvisionUserLiteLLMKey(userId)
 }
@@ -280,6 +287,8 @@ async function loadLiteLLMKeyOwner(userId: string): Promise<LiteLLMKeyOwner | un
 			role: users.role,
 			plan: users.plan,
 			budgetOverrideCents: users.budgetOverrideCents,
+			// a closing account's model calls stop
+			closingAt: users.closingAt,
 		})
 		.from(users)
 		.where(eq(users.id, userId))

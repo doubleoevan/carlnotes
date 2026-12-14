@@ -87,11 +87,15 @@ the in-place section fixtures. Personal sources stay outside the fetched Source 
   loads, `useTopicUpdates.ts`, one page of Topic updates for Home, a profile or a Team, and `useTopicUpdatesList.ts`,
   the list's window, page and open state. A change of profile, Team, session or audience reopens the first page.
   `useUpdatesRecap.ts` reads the signed-in user's daily Home recap and the selected window's recap on a profile or Team.
-  `useServerPagedCards.ts`, a card section the server pages six cards at a time: the page read's page, every page a
-  visible page button opens read ahead, and the page shown kept until the page asked for loads, which the home's Your
-  topics and new sections and a topic's, a profile's, and a team's Topic Posts share. A section with shorter pages
-  than the server's names both sizes and slices each page from the server page that holds it, as the scan history's
-  five-scan pages do over `lib/topicScanPages.ts`, and `loadingPage` names a page while it loads;
+  `useServerPagedCards.ts`, a card section the server pages six cards at a time: the page read's page, a page read
+  ahead once a reader points at or touches its page button, and the page shown kept until the page asked for loads,
+  which the home's Your topics and new sections and a topic's, a profile's, and a team's Topic Posts share. A section
+  with shorter pages than the server's names both sizes and slices each page from the server page that holds it, as the
+  scan history's five-scan pages do over `lib/topicScanPages.ts`, and `loadingPage` names a page while it loads.
+  Its `toServerCardPages` builds a section's server pages only if the list's total is more than the rows loaded;
+  `useTopicCardPages.ts`, a profile's or a team's topic cards in `useServerPagedCards`' pages, of the Filters menu's
+  topic kind; `useServerTablePage.ts`, a table the server pages 50 rows at a time, shown at the reader's page size and
+  sorted within the page on screen, which `components/ServerPagedTable.tsx` renders;
   `useUserBlocks.ts`, the user's user block list and the unblock that shortens the list once the server
   accepts; `useNow.ts`, the current time re-read on a tick for relative labels, one clock per list; `useAvatar.ts`, the
   avatar setting read from the session and updated through it; `useUsernameChange.ts`, changing the signed-in user's
@@ -555,7 +559,9 @@ may read Fix Prompts and update findings, so the topics feed reads no permission
 popup opens. `RepositoryModulesDialog` is the module picker an editor opens at any time. `hooks/useInspectionStatusPoll.ts`
 reads the Inspection's status every 10 seconds while it runs and the page once after, and
 `hooks/useInspectionFindings.ts` reads one numbered page of the findings at a time with its permissions and the count
-that numbers the pages, and sends each finding's update. `lib/inspectionTopicPage.ts` holds `isInspectionTopic`, the one
+that numbers the pages, and sends each finding's update. `hooks/useInspectionFinding.ts` also exports
+`useChapterInspectionFindingsRead`, a chapter list's one read of its shown chapters' findings, and the context that
+holds each row's own read while that read loads. `lib/inspectionTopicPage.ts` holds `isInspectionTopic`, the one
 branch both apps' pages take, `toTopicInfoTitle`, the info popup's title, as Performance inspection or Topic roast,
 `toInspectionRepositoryLine`, the repository line a Topic's read holds, which the popup shows over the owner and reactions,
 `toWorkspaceUrl`, a workspace's folder on GitHub, and the page's labels, among them `toClipboardWorkspaces`, the

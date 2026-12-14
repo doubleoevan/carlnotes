@@ -186,7 +186,7 @@ async function loadSpendControlOverrides(): Promise<SpendControlOverrides> {
 }
 
 // the columns that hold the overrides
-const SPEND_CONTROL_OVERRIDE_COLUMNS = {
+export const SPEND_CONTROL_OVERRIDE_COLUMNS = {
 	podcastEpisodesCutoffCents: spendControlSettings.podcastEpisodesCutoffCents,
 	scheduledScansCutoffCents: spendControlSettings.scheduledScansCutoffCents,
 	chatCutoffCents: spendControlSettings.chatCutoffCents,

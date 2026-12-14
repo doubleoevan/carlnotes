@@ -149,6 +149,12 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
   shows the topic in one delete; a delete reads the keys first through `loadVisitorPagesOfTopic`, which also returns
   the people and teams whose pages show the topic, so the api purges their edge tags. The api, the pipeline, and
   `avatars.ts` call it and the profile, team, team member, Topic Post, and Dashboard clears beside it.
+- `clearPages.ts` — `clearPages` deletes the named profiles', team pages', Topic Post pages', and Dashboards' visitor
+  copies and purges their edge tags in one request, for the api and the account close's worker.
+- `accountClosing.ts` — an account's close mark: `markAccountClosing`, `clearAccountClosing`, and `isAccountClosing`
+  on `users.closing_at`, `toOpenAccountFilter`, the filter of the users whose account is not closing,
+  `deleteAccountCredentials`, which deletes the account's sessions, API keys, OAuth tokens, and
+  podcast feed tokens, and `clearAccountPages`, which clears its profile and Dashboard copies.
 - `topicFeedCaches.ts` — the Redis keys that the Topic feeds are cached under: the home and popular Topic id lists, the
   home's card ids, the visitors' feeds, a Topic page's poll reload, and a public Topic's RSS feed.
   `clearVisitorTopicCaches` deletes the copies of every page that shows a Topic and its RSS feed, the shared feeds and
@@ -341,8 +347,10 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
   transaction's callback on the stubbed client. `restoreConnectionPool` puts the pool's own query and the client's own
   transaction back, `toTableRow` builds a row in a table's column order, and `toTableUpdates` picks one table's
   updates among the queries sent. The free, plus, and admin access rows
-  and `toSpendSumRows`, a spend sum's row from the dollars given for each table, are what the spend tests return. Only
-  tests import it.
+  and `toSpendSumRows`, a spend sum's row from the dollars given for each table, are what the spend tests return.
+  `toAdminGateRows` returns the access row for the admin gate's users read, `toAccessRows` returns admin-1's row as an
+  admin's and anyone else's as a free user's, and `toSqliteRows` runs a stubbed query on an in-memory SQLite database.
+  Only tests import it.
 - `contentFilters.ts` — the read filters that decide what one user sees: `toNotUserBlockedAuthorFilter` for rows by a
   user they blocked, `toUnreportedFilter` with `OPEN_OR_CLEARED_REPORT_FILTER` for subjects they reported, and
   `toTopicRoleFilter` for the topics they own or a team of theirs holds, and `toTeamHoldsTopicFilter` for whether a

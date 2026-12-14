@@ -15,7 +15,7 @@ import { IconButton } from "@/components/common/IconButton"
 import { ConfirmDialog, ReportIssueDialog } from "@/components/common/pageDialogs"
 import { UserProfileLink } from "@/components/common/UserProfileLink"
 import { Button } from "@/components/primitives/button"
-import { COMMENT_ELEMENTS } from "@/components/social/socialElements"
+import { COMMENT_ELEMENTS, SOCIAL_ELEMENTS } from "@/components/social/socialElements"
 import { ROW_CONTROL_CLASS } from "@/lib/styleClasses"
 
 // retain the web thread's exact spacing and author controls around shared behavior
@@ -27,6 +27,7 @@ const ELEMENTS: NoteCommentsElements = {
 			Try again
 		</Button>
 	),
+	More: SOCIAL_ELEMENTS.More,
 	Header: ({ children }) => <div className="flex items-center gap-2">{children}</div>,
 	Author: ({ author }) =>
 		author ? (

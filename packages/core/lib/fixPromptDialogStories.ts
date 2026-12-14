@@ -2,7 +2,7 @@
 // read that failed, the Fix Prompt with and without model lines, a second tab, a transcript with actionable chapters,
 // and requests that return at once. the export's states and requests follow
 import type { FixPrompt, FixPromptExport } from "@carlnotes/contracts/fixPrompts"
-import type { InspectionFindingStatus } from "@carlnotes/contracts/inspections"
+import type { InspectionFindingStatus } from "@carlnotes/contracts/inspectionFindings"
 import type { PodcastEpisodeTranscriptBlock } from "@carlnotes/contracts/podcast"
 import type { FixPromptExportRequests, FixPromptRequests } from "../hooks/useFixPrompt"
 import {

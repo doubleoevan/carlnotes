@@ -1,13 +1,22 @@
 import type { ProfileIdentity, Topic } from "@carlnotes/contracts/profiles"
 import type { TeamIdentity } from "@carlnotes/contracts/teamIdentity"
 import type { ComponentType, ReactNode } from "react"
+import type { ServerCardPages } from "../hooks/useServerPagedCards"
 import { useTopicEmails } from "../hooks/useTopicEmails"
-import { toTopicsTableColumns } from "../lib/topicsTableColumns"
+import { topicSortValues, toTopicsTableColumns } from "../lib/topicsTableColumns"
 import type { TableColumn } from "./DataTable"
+import { ServerPagedTable } from "./ServerPagedTable"
 
 export type TopicsTableElements = {
-	// the sorted, paginated table around the columns, with the error line under it
-	Table: ComponentType<{ topics: Topic[]; columns: TableColumn<Topic>[]; className?: string; children?: ReactNode }>
+	// the sorted, paginated table around the columns, with the error line under it. a table the server pages is given
+	// the page on screen, and the page read's later topics that a browser without JavaScript shows
+	Table: ComponentType<{
+		topics: Topic[]
+		noScriptTopics?: Topic[]
+		columns: TableColumn<Topic>[]
+		className?: string
+		children?: ReactNode
+	}>
 	Text: ComponentType<{ children: string }>
 	ErrorText: ComponentType<{ children: string }>
 	NameLink: ComponentType<{ topic: Topic }>
@@ -23,10 +32,12 @@ export type TopicsTableElements = {
 
 /**
  * Renders a profile's or a team's topics with their dates, followers, kept findings, and email switches, on a profile
- * each one's team or owner, and on a team the active switch and the remove button.
+ * each one's team or owner, and on a team the active switch and the remove button. A table the server pages shows one
+ * page of its server's pages at a time.
  */
 export function TopicsTable({
 	topics,
+	tablePages,
 	includesNonPublicTopics,
 	isOwnerShown = false,
 	topicTooltip,
@@ -46,6 +57,8 @@ export function TopicsTable({
 	},
 }: {
 	topics: Topic[]
+	// the server's pages of the topics, or undefined for a table that holds every topic
+	tablePages?: ServerCardPages<Topic>
 	includesNonPublicTopics: boolean
 	// a profile's table names each topic's team or owner
 	isOwnerShown?: boolean
@@ -90,8 +103,16 @@ export function TopicsTable({
 		return null
 	}
 	return (
-		<Table topics={topics} columns={columns} className={className}>
-			{topicEmails.error && <ErrorText>{topicEmails.error}</ErrorText>}
-		</Table>
+		<ServerPagedTable
+			tablePages={tablePages}
+			rows={topics}
+			columns={columns}
+			valueByKey={topicSortValues}
+			renderTable={(pageTopics, pageColumns, noScriptTopics) => (
+				<Table topics={pageTopics} noScriptTopics={noScriptTopics} columns={pageColumns} className={className}>
+					{topicEmails.error && <ErrorText>{topicEmails.error}</ErrorText>}
+				</Table>
+			)}
+		/>
 	)
 }

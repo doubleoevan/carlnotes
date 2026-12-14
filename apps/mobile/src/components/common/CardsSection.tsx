@@ -44,9 +44,15 @@ export const CARDS_SECTION_ELEMENTS: CardsSectionElements = {
 	Section: CardsSectionFrame,
 	Grid: ({ children }) => <View className={CARD_GRID_CLASS}>{children}</View>,
 	Cell: ({ isOnPage, children }) => (isOnPage ? <View>{children}</View> : null),
-	Pagination: ({ label, pageNumber, pageCount, onOpenPage }) => (
+	Pagination: ({ label, pageNumber, pageCount, onOpenPage, onReadAheadPage }) => (
 		<View className="mx-4 pt-1 pb-2">
-			<Pagination label={label} pageNumber={pageNumber} pageCount={pageCount} onOpenPage={onOpenPage} />
+			<Pagination
+				label={label}
+				pageNumber={pageNumber}
+				pageCount={pageCount}
+				onOpenPage={onOpenPage}
+				onReadAheadPage={onReadAheadPage}
+			/>
 		</View>
 	),
 }

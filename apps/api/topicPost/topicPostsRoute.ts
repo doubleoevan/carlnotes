@@ -9,6 +9,7 @@ import {
 	toTopicPostCompleteness,
 } from "@carlnotes/contracts/topicPosts"
 import { db } from "@carlnotes/db"
+import { clearPages } from "@carlnotes/db/clearPages"
 import { topics } from "@carlnotes/db/schema/topics"
 import { countSocialWriteToday } from "@carlnotes/db/socialLimits"
 import { clearSharedTopicFeedCaches } from "@carlnotes/db/topicFeedCaches"
@@ -27,7 +28,7 @@ import { Hono } from "hono"
 import { isAllowed } from "../authorization"
 import { toBodyLimit, toSignedOutRejection } from "../bodyLimit"
 import { type AppEnv, currentUser } from "../currentUser"
-import { clearPages, clearProfilePage, renderedPageReadCacheHeaders } from "../edgeCache"
+import { clearProfilePage, renderedPageReadCacheHeaders } from "../edgeCache"
 import { toObjectionableContentResponse } from "../moderation"
 import { noteBodySaveRateLimiter, socialReadRateLimiter, toolCallerRateLimiter } from "../rateLimit"
 import { toCardResponse } from "../share/cardResponse"
@@ -37,7 +38,7 @@ import { clearHomeCaches } from "../topic/homeOrder"
 import { setLinkTopicPostImage } from "./linkTopicPostImage"
 import { toLinkTopicPostModerationTexts, toTopicPostLinkFields } from "./linkTopicPosts"
 import { purgeTopicPostBodyImagesAtEdge, toTopicPostBodyImageCacheTags } from "./topicPostBodyImages"
-import { loadTopicPostCards, loadTopicPostCardsPage } from "./topicPostCards"
+import { loadTopicPostCardsPage } from "./topicPostCards"
 import { respondWithTopicPostEditPublish, startTopicPostWorkflowBestEffort } from "./topicPostEditPublish"
 import { toObjectionableTopicPostCategory, toTopicPostModerationTexts } from "./topicPostModeration"
 import { loadTopicPostPage, readTopicPostPageRead } from "./topicPostPageRead"
@@ -61,8 +62,8 @@ const topicPostSignedOutRejection = toSignedOutRejection("not found", 404)
  */
 export const topicPostsRoute = new Hono<AppEnv>()
 	.get("/topics/:id/topic-posts", socialReadRateLimiter, zValidator("query", topicPostsQuery), async (context) => {
-		// the Topic's posts for whoever may open the Topic, with the caller's own drafts first. a read that names a page
-		// takes that page and the count of every post, and one that names none takes every post
+		// one page of the Topic's posts for whoever may open the Topic, with the caller's own drafts first, and the count
+		// of every post. a read that names no page takes the first
 		const userId = currentUser(context)
 		const [topic] = await db
 			.select(namedTopicColumns)
@@ -72,11 +73,9 @@ export const topicPostsRoute = new Hono<AppEnv>()
 			return context.json({ error: "not found" }, 404)
 		}
 		// the topic's cards for this reader, and whether they may publish
-		const { page } = context.req.valid("query")
+		const { page = 0 } = context.req.valid("query")
 		const [topicPostCards, canPublish] = await Promise.all([
-			page === undefined
-				? loadTopicPostCards(userId, topic.id).then((topicPosts) => ({ topicPosts }))
-				: loadTopicPostCardsPage(userId, topic.id, page),
+			loadTopicPostCardsPage(userId, topic.id, page),
 			isAllowed(userId, "topicPost:publish", topic),
 		])
 		return context.json({ ...topicPostCards, canPublish })

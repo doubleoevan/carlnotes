@@ -1,6 +1,6 @@
 // the drain in a process of its own, because a drain is once for a process: at SIGTERM readiness fails, a request in
 // flight finishes, an event stream ends so its client reconnects, the flush runs, and the process exits. a request
-// still in flight at the drain limit is closed
+// still in progress at the drain limit is closed
 import { afterEach, expect, test } from "bun:test"
 
 // the server processes the tests started, each stopped after its test
@@ -52,7 +52,7 @@ async function startDrainTestServer(drainSettings: {
 	throw new Error("the drain test server did not start")
 }
 
-test("at SIGTERM readiness fails, a request in flight finishes, a stream ends, and the process flushes and exits", async () => {
+test("at SIGTERM readiness fails, a request in progress and background work finish, a stream ends, and the process flushes and exits", async () => {
 	// a server that keeps answering for 400 ms after SIGTERM, with an open event stream and a request of 1.2 seconds
 	const { serverProcess, origin } = await startDrainTestServer({ routingGraceMs: 400, drainLimitMs: 10_000 })
 	const eventsResponse = await fetch(`${origin}/events`)
@@ -72,19 +72,22 @@ test("at SIGTERM readiness fails, a request in flight finishes, a stream ends, a
 	const lastChunk = await eventsReader?.read()
 	expect(lastChunk?.done).toBe(true)
 
-	// the request that was in flight when the server stopped listening finishes
+	// the request that was in progress when the server stopped listening finishes
 	const slowResponse = await whenSlowResponse
 	expect([slowResponse.status, await slowResponse.text()]).toEqual([200, "finished"])
 
-	// the process flushes, exits cleanly, and listens no longer
+	// the process waits for the background work that the request in progress started as it ended, flushes, exits
+	// cleanly, and listens no longer
 	expect(await serverProcess.exited).toBe(0)
 	const output = await new Response(serverProcess.stdout).text()
 	expect(output).toContain("flushed")
+	expect(output.indexOf("background work done")).toBeGreaterThan(-1)
+	expect(output.indexOf("background work done")).toBeLessThan(output.indexOf("flushed"))
 	expect(output.indexOf("flushed")).toBeLessThan(output.indexOf("draining: done"))
 	expect(await fetch(`${origin}/ready`).catch(() => "refused")).toBe("refused")
 }, 20_000)
 
-test("a request still in flight at the drain limit is closed, and the process still flushes and exits", async () => {
+test("a request still in progress at the drain limit is closed, and the process still flushes and exits", async () => {
 	// a request of 30 seconds against a drain limit of 300 ms
 	const { serverProcess, origin } = await startDrainTestServer({ routingGraceMs: 0, drainLimitMs: 300 })
 	const whenSlowResponse = fetch(`${origin}/slow?ms=30000`).then(
@@ -98,5 +101,5 @@ test("a request still in flight at the drain limit is closed, and the process st
 	expect(await whenSlowResponse).toBe("closed")
 	expect(await serverProcess.exited).toBe(0)
 	expect(await new Response(serverProcess.stdout).text()).toContain("flushed")
-	expect(await new Response(serverProcess.stderr).text()).toContain("were still in flight after 300 ms")
+	expect(await new Response(serverProcess.stderr).text()).toContain("were still in progress after 300 ms")
 }, 20_000)

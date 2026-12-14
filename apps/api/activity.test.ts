@@ -8,7 +8,7 @@ import {
 	type SentQuery,
 	stubConnectionPool,
 } from "@carlnotes/db/connectionPoolStub"
-import { activityRoute, loadInvitedTopicSubscriptions, toSubscriptionRows } from "./activity"
+import { activityRoute, loadActivity, loadInvitedTopicSubscriptions, toSubscriptionRows } from "./activity"
 import { toActivityTopics, toCents } from "./activityTopics"
 import { toSignedInApp } from "./testSession"
 
@@ -184,6 +184,81 @@ test("loadInvitedTopicSubscriptions matches an email invitation only for a verif
 	const unverifiedQuery = await readPendingInvitationsQuery(false)
 	expect(unverifiedQuery?.values).not.toContain("someone@example.com")
 	expect(unverifiedQuery?.text).toContain('"invites"."email" is null')
+})
+
+// the owner's and the owning team's columns, in the order that the subscriptions query and the invites query select
+// them. topic-public has a public team, and topic-private a private team that names user-1 as an active member only
+// if memberUserId is set
+function toOwnerAndTeamColumns(topicId: string, memberUserId: string | null): unknown[] {
+	const ownerColumns = ["owner-1", "owner", "generated", null]
+	return topicId === "topic-public"
+		? [...ownerColumns, "team-public", "Roasters", "teams/team-public/v1.png", true, null]
+		: [...ownerColumns, "team-private", "Back room", null, false, memberUserId]
+}
+
+// the subscriptions query's row and the invites query's row for one topic each, and every other query empty but the
+// user's verified address
+function stubSubscriptionAndInviteRows(memberUserId: string | null): SentQuery[] {
+	return stubConnectionPool(({ text }) => {
+		// the user's verified address, which the pending invitations read needs
+		if (text.includes('"email_verified"')) {
+			return [["someone@example.com", true]]
+		}
+		// a subscription to the public team's topic
+		if (text.includes('from "subscriptions" inner join "topics"')) {
+			return [
+				[
+					"topic-public",
+					"Espresso",
+					...toOwnerAndTeamColumns("topic-public", memberUserId),
+					"public",
+					null,
+					"2026-07-01 00:00:00+00",
+					true,
+					true,
+					null,
+				],
+			]
+		}
+		// a pending invitation to the private team's topic
+		if (text.includes('from "invites" inner join "topics" on "topics"."id"')) {
+			return [
+				[
+					"invite-1",
+					"topic-private",
+					"Pour over",
+					...toOwnerAndTeamColumns("topic-private", memberUserId),
+					"private",
+					null,
+					"2026-07-02 00:00:00+00",
+					null,
+				],
+			]
+		}
+		return []
+	})
+}
+
+// a subscription and a pending invitation name a public team to anyone and a private team to its active members alone
+test("loadActivity names a private team on a subscription row only for its active members", async () => {
+	// a non-member of the private team sees its invitation with no team
+	stubSubscriptionAndInviteRows(null)
+	const nonMemberActivity = await loadActivity("user-1", "user-1")
+	expect(nonMemberActivity.subscriptions.map(({ topicId, team }) => ({ topicId, team }))).toEqual([
+		{ topicId: "topic-public", team: { teamId: "team-public", name: "Roasters", avatarVersion: "v1" } },
+		{ topicId: "topic-private", team: null },
+	])
+
+	// an active member sees the private team, and both queries join the membership on the user's active row
+	const sentQueries = stubSubscriptionAndInviteRows("user-1")
+	const memberActivity = await loadActivity("user-1", "user-1")
+	expect(memberActivity.subscriptions.map(({ topicId, team }) => ({ topicId, team }))).toEqual([
+		{ topicId: "topic-public", team: { teamId: "team-public", name: "Roasters", avatarVersion: "v1" } },
+		{ topicId: "topic-private", team: { teamId: "team-private", name: "Back room", avatarVersion: null } },
+	])
+	const membershipJoin =
+		'left join "team_members" on ("team_members"."team_id" = "teams"."id" and "team_members"."user_id" = $'
+	expect(sentQueries.filter(({ text }) => text.includes(membershipJoin))).toHaveLength(2)
 })
 
 // another user's activity is a private read, so a non-admin reads it as missing

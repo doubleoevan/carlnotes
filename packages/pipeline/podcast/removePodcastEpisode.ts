@@ -22,7 +22,7 @@ import {
 import { toTopicVideoKeys } from "@carlnotes/db/topicVideoKeys"
 import { clearUnseenCommentMentions, loadPodcastEpisodeMentionedUserIds } from "@carlnotes/db/unseenCommentMentions"
 import { clearVisitorPagesOfTopic } from "@carlnotes/db/visitorPageCaches"
-import { eq, inArray } from "drizzle-orm"
+import { and, asc, eq, gt, inArray } from "drizzle-orm"
 import { rebuildTopicDashboardsById } from "../dashboardRebuild"
 import { deletePodcastEpisodeVectors } from "../meanVectors"
 import { toPodcastEpisodeImageObjectKeys } from "../topicImages/topicImageFiles"
@@ -163,26 +163,45 @@ const TOPIC_VIDEO_KEY_COLUMNS = {
 	imageHash: topicVideos.imageHash,
 }
 
+// the most Podcast Episodes, each with its script, that one read of a Topic's object keys holds at once
+const TOPIC_PODCAST_EPISODE_KEYS_PAGE_SIZE = 50
+
 /**
  * Returns the keys of the stored audio and films of every Podcast Episode of a Topic, finished audio and chapter audio
  * alike, for a Topic's delete to record while the rows still hold their scripts.
  */
 export async function loadTopicPodcastEpisodeObjectKeys(topicId: string, handle: DbHandle = db): Promise<string[]> {
-	// read the Topic's Podcast Episodes with their films' keys
-	const podcastEpisodeRows = await handle
-		.select({ id: podcastEpisodes.id, script: podcastEpisodes.script, ...TOPIC_VIDEO_KEY_COLUMNS })
-		.from(podcastEpisodes)
-		.leftJoin(topicVideos, eq(topicVideos.podcastEpisodeId, podcastEpisodes.id))
-		.where(eq(podcastEpisodes.topicId, topicId))
+	// the keys so far, and the id that the next page starts after
+	const objectKeys: string[] = []
+	let afterPodcastEpisodeId: string | null = null
+	while (true) {
+		// read the next page of the Topic's Podcast Episodes by id with their films' keys. a Podcast Episode has at most
+		// one film, so the join keeps one row for each Podcast Episode
+		const topicFilter = eq(podcastEpisodes.topicId, topicId)
+		const podcastEpisodeRows = await handle
+			.select({ id: podcastEpisodes.id, script: podcastEpisodes.script, ...TOPIC_VIDEO_KEY_COLUMNS })
+			.from(podcastEpisodes)
+			.leftJoin(topicVideos, eq(topicVideos.podcastEpisodeId, podcastEpisodes.id))
+			.where(afterPodcastEpisodeId ? and(topicFilter, gt(podcastEpisodes.id, afterPodcastEpisodeId)) : topicFilter)
+			.orderBy(asc(podcastEpisodes.id))
+			.limit(TOPIC_PODCAST_EPISODE_KEYS_PAGE_SIZE)
 
-	// list each one's audio keys and film keys
-	return podcastEpisodeRows.flatMap((podcastEpisodeRow) => [
-		...toPodcastEpisodeAudioKeys(podcastEpisodeRow),
-		...toTopicVideoKeys({
-			...podcastEpisodeRow,
-			chapterCount: toChapterCount(podcastEpisodeRow.script),
-		}),
-	])
+		// list each one's audio keys and film keys
+		for (const podcastEpisodeRow of podcastEpisodeRows) {
+			const chapterCount = toChapterCount(podcastEpisodeRow.script)
+			objectKeys.push(
+				...toPodcastEpisodeAudioKeys(podcastEpisodeRow),
+				...toTopicVideoKeys({ ...podcastEpisodeRow, chapterCount }),
+			)
+		}
+
+		// stop after a short page, or read the page after the last id
+		const lastPodcastEpisodeRow = podcastEpisodeRows.at(-1)
+		if (!lastPodcastEpisodeRow || podcastEpisodeRows.length < TOPIC_PODCAST_EPISODE_KEYS_PAGE_SIZE) {
+			return objectKeys
+		}
+		afterPodcastEpisodeId = lastPodcastEpisodeRow.id
+	}
 }
 
 /**

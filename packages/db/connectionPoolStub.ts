@@ -1,5 +1,7 @@
-// the connection pool stub that the tests share, and the table row builder for the rows that the stub returns
+// the connection pool stub that the tests share, the table row builder for the rows that the stub returns, and the
+// rows of the admin gate and of an in-memory SQLite database that a test runs the stub's queries on. only tests import it
 
+import type { Database } from "bun:sqlite"
 import { decryptPrivateText, encryptPrivateText } from "@carlnotes/server/privateText"
 import { type Column, getTableColumns, is, type Table } from "drizzle-orm"
 import { PgCustomColumn } from "drizzle-orm/pg-core"
@@ -18,6 +20,33 @@ export type SentQuery = { text: string; values: unknown[] }
 export const FREE_USER_ACCESS_ROW = ["user", "free", null]
 export const PLUS_USER_ACCESS_ROW = ["user", "plus", null]
 export const ADMIN_USER_ACCESS_ROW = ["admin", "free", null]
+
+/**
+ * Returns the access row for the admin gate's read of the users table, and nothing for any other query.
+ */
+export function toAdminGateRows({ text, values }: SentQuery): unknown[][] {
+	return text.includes('from "users"') ? toAccessRows(values) : []
+}
+
+/**
+ * Returns the access row of the user that a query's values name, admin-1's as an admin's and anyone else's as a free
+ * user's.
+ */
+export function toAccessRows(values: unknown[]): unknown[][] {
+	return values.includes("admin-1") ? [ADMIN_USER_ACCESS_ROW] : [FREE_USER_ACCESS_ROW]
+}
+
+/**
+ * Returns the rows a query returns when it runs on the SQLite database, with its numbered values bound by name and a
+ * date bound as its ISO text.
+ */
+export function toSqliteRows(sqliteDatabase: Database, { text, values }: SentQuery): unknown[][] {
+	// bind each numbered value by its name, then run the query
+	const sqliteBindings: Record<string, string | number | boolean | null> = Object.fromEntries(
+		values.map((value, i) => [`$${i + 1}`, value instanceof Date ? value.toISOString() : (value as string | null)]),
+	)
+	return sqliteDatabase.query(text).values(sqliteBindings) ?? []
+}
 
 /**
  * Returns the updates of the named table among the queries that a test sent.

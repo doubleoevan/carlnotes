@@ -36,7 +36,7 @@ export function toTopicCountsDetails(topicCounts: TopicCounts | null | undefined
 // the topic's page payload, how many findings the page's findings section lists under the user's feed filters, and
 // the counts its comment thread and its notes section report once they load
 type ToTopicDetailsOptions = {
-	topic: Pick<TopicResponse, "podcast" | "commentThread" | "topicPosts" | "relatedTopics">
+	topic: Pick<TopicResponse, "podcast" | "commentThread" | "topicPosts" | "topicPostsPage" | "relatedTopics">
 	findingCount: number
 	commentCount: number | null | undefined
 	noteCount: number | null | undefined
@@ -62,7 +62,7 @@ export function toTopicDetails({ topic, findingCount, commentCount, noteCount }:
 		},
 		{ count: findingCount, noun: "finding" },
 		{ count: commentCount ?? topic.commentThread?.commentCount, noun: "hot take" },
-		{ count: topic.topicPosts?.topicPosts.length, noun: "post" },
+		{ count: topic.topicPostsPage?.totalCount ?? topic.topicPosts?.topicPosts.length, noun: "post" },
 		{ count: noteCount, noun: "note" },
 		{ count: topic.relatedTopics.length, noun: "similar topic" },
 	])

@@ -15,6 +15,8 @@ export const NOTE_STORY_THREAD: NoteCommentThread = {
 	isLoading: false,
 	hasError: false,
 	retry: () => {},
+	hasEarlierComments: false,
+	loadEarlierComments: async () => true,
 	postNoteComment: async () => true,
 	deleteNoteComment: async () => true,
 }

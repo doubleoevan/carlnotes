@@ -1,10 +1,6 @@
+import { type InspectionFinding, type InspectionIssueType, toFileName } from "@carlnotes/contracts/inspectionFindings"
 import { type InspectionPackageChange, packageChangeKinds } from "@carlnotes/contracts/inspectionPackageChanges"
-import {
-	INSPECTION_KINDS,
-	type InspectionFinding,
-	type InspectionIssueType,
-	toFileName,
-} from "@carlnotes/contracts/inspections"
+import { INSPECTION_KINDS } from "@carlnotes/contracts/inspections"
 import type { PodcastEpisode, PodcastEpisodeChapter } from "@carlnotes/contracts/podcast"
 import { toHostWithoutWww } from "@carlnotes/contracts/seo"
 import type { TopicResponse } from "@carlnotes/contracts/topics"

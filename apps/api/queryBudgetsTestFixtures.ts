@@ -139,13 +139,14 @@ export function toPageReadFixtureRows(sentQuery: SentQuery): unknown[] {
 	}
 
 	// the person, by the profile's and the Dashboard's shared user row
-	if (text.includes('"profile_viewer_count" from "users" where "users"."id" = $1')) {
+	if (text.includes('"profile_viewer_count" from "users" where ("users"."id" = $1')) {
 		return [["owner-1", "Owner", FIXTURE_DATE, null, null, null, 0]]
 	}
 
-	// the person's topics, the team's topics, and the team with no membership of a visitor
-	if (text.includes('from "topics" where (("topics"."owner_id" = $1') || text.includes('"topics"."team_id" = $1 or')) {
-		return [TOPIC_ROW]
+	// the person's topics and the team's topics, and the team with no membership of a visitor
+	const personOrTeamTopicRows = toPersonOrTeamTopicRows(text)
+	if (personOrTeamTopicRows) {
+		return personOrTeamTopicRows
 	}
 	if (text.includes('from "teams" left join "team_members"')) {
 		return [
@@ -253,4 +254,22 @@ export function trackMostConcurrentQueries(): () => number {
 
 	// the most queries in flight at once so far
 	return () => mostConcurrentQueryCount
+}
+
+// the person's or the team's topic row, with the whole list's counts on a read of one page of them, or undefined for
+// any other read
+function toPersonOrTeamTopicRows(queryText: string): unknown[] | undefined {
+	// only a read of the person's or the team's topics returns the topic row: a read of the topics whose filter starts
+	// with the person's own topics or the team's, as one list of topic ids
+	const outerQueryText = queryText.slice(queryText.indexOf(' from "'))
+	const topicIdListStart = ' from "topics" where ("topics"."id" in ((select "id" from "topics" where '
+	const isPersonOrTeamTopicRead =
+		outerQueryText.startsWith(`${topicIdListStart}("topics"."owner_id" = $1`) ||
+		outerQueryText.startsWith(`${topicIdListStart}"topics"."team_id" in ($1)`)
+	if (!isPersonOrTeamTopicRead) {
+		return undefined
+	}
+
+	// the topic row, with the whole list's counts on a page read
+	return queryText.includes("count(*) over ()") ? [[...TOPIC_ROW, 1, 0]] : [TOPIC_ROW]
 }

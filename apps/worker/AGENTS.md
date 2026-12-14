@@ -19,7 +19,7 @@ set by `SCAN_CONCURRENCY`, a second scan Worker on `topic-scans-scheduled` for t
 `SCHEDULED_SCAN_CONCURRENCY` slots, 8 by default, so a person's first or manual Scan never waits behind them, the
 concurrency of each of its attachment and Source screening Workers by `SCREEN_CONCURRENCY`, and a
 Worker of its own for the `scan-closing` queue that records a scan's outcome apart from the scan slots. The main queue
-group starts 17 Workers and the film group three. A failure that stops it is reported in the `startup` stage before its
+group starts 18 Workers and the film group three. A failure that stops it is reported in the `startup` stage before its
 Workers poll and in `worker` after, and the process exits once the report sends. It starts only as the process's entry,
 so a test imports it without starting a worker), `schedule.ts` (the sweep, `bun run schedule`, or `bun run dev:worker`
 on a minute's interval: it reads the daily spend cutoffs once through `@carlnotes/db/dailySpendCutoffs`, starts as many
@@ -34,11 +34,14 @@ content report open past twelve hours through `reportReminders.ts`, sends the da
 `GLOBAL_DAILY_SPEND_ALERT_USD` and warns once the past hour's signups reach the `hourly-signups` threshold from the
 spend control settings, and reports a Firecrawl credit that a review found spent, once, through
 `reportFirecrawlCreditSpent` in `@carlnotes/pipeline/firecrawlCredit`. It starts the due scheduled Inspections
-through `scheduledInspections.ts`. Tech Stack checks releases on the selected schedule even when the branch is unchanged. The sweep sends one budget notice
-per UTC month and deletes Inspection snapshots and checkpoints older
-than 90 days through `inspectionObjectExpiry.ts`, which reads each object's last modified time and no table. The
-day's spend is read through Redis under
-`daily-spend:<UTC day>` for five minutes, so a sweep that runs again inside five minutes sums nothing, and a failed read
+through `scheduledInspections.ts`, which reads the due Inspection Repositories a page of 500 Topics at a time through
+`scheduledInspectionRepositories.ts`, tested in `scheduledInspections.test.ts` for the starts and
+`scheduledInspectionRepositories.test.ts` for which repositories are read and when, with the fake tables, reader, and
+stubs in `scheduledInspectionsTestFixtures.ts`. Tech Stack checks releases on the selected schedule even if
+the branch is unchanged. The sweep sends one budget notice per UTC month and deletes Inspection snapshots
+and checkpoints older than 90 days through `inspectionObjectExpiry.ts`, which reads each object's last
+modified time and no table. The day's spend is read through Redis under `daily-spend:<UTC day>` for five
+minutes, so a sweep that runs again inside five minutes sums nothing, and a failed read
 stores nothing. Each stage runs in its own try: a stage that throws is reported under its stage with the stage's name,
 and the stages after it still run. A cron run with a failed stage exits with code 1 once its reports are sent, so its
 `scan-sweep` cron monitor counts the run as failed. A sweep that could not read the scan queue reports the read and
@@ -173,12 +176,15 @@ in to their Sentry cron monitors from `CRON_MONITOR_CONFIGS` at start and with t
   `deliveryRetryPolicy.ts` holding the send retry policy that the email and push workflows share. Temporal bundles a
   workflow file with webpack, so a workflow file imports only `@carlnotes/contracts/scanFailure`,
   `@carlnotes/contracts/podcastEpisodeWork`, `@carlnotes/contracts/topicVideoWork`,
-  `@carlnotes/contracts/topicMemoryWork`,
+  `@carlnotes/contracts/topicMemoryWork`, `@carlnotes/contracts/accountCloseWork`,
   `@carlnotes/pipeline/stageTimeouts`, `@carlnotes/pipeline/pushWorkflows`, types, and its sibling files, and the
   activities file beside it imports the rest. `temporalWorkers.ts` resolves each workflow by
   `new URL("./workflows/<name>.ts", import.meta.url)` and gives every Worker the data converter of
   `@carlnotes/pipeline/temporalDataConverter`, which encrypts each payload and bundles its failure converter into each
   workflow. `scripts/check-workflow-bundles.ts` bundles every workflow with that failure converter in preflight.
+- `workflows/closeAccount.ts` closes an account on the `account-closes` queue: its owned topics four at a time, each
+  group a retried, heartbeating activity in `closeAccountActivities.ts`, then the edge purges 100 tags at a time, one
+  Dashboard rebuild, and the user row's delete. A failure is reported and clears the account's `closing_at`.
 - `workflows/renderTopicImage.ts` and `renderTopicImageActivities.ts` run on the `topic-images` queue: the scene, then
   the render and the store, with a spent budget and a rejection non-retryable, and a failure recorded on the row so the
   drawn covers stay. `workflows/backfillTopicImages.ts` is the one-off `topic-image-backfill` workflow that

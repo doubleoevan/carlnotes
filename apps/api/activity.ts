@@ -11,7 +11,7 @@ import { invites } from "@carlnotes/db/schema/invites"
 import { teamMembers, teams } from "@carlnotes/db/schema/teams"
 import { subscriptions, topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
-import { and, desc, eq, isNotNull, isNull, ne, or, sql } from "drizzle-orm"
+import { and, desc, eq, isNotNull, isNull, ne, or, type SQL, sql } from "drizzle-orm"
 import { Hono } from "hono"
 import { loadOwnedTopics } from "./activityTopics"
 import { isAllowed, loadUserAccess, monthlySpendDollars, userBudgetCents } from "./authorization"
@@ -120,6 +120,29 @@ type SubscriptionJoinRow = {
 	inviteId: string | null
 }
 
+// the owner's and the owning team's columns that a subscription row and a pending invitation row both select
+const OWNER_AND_TEAM_COLUMNS = {
+	owner: {
+		userId: users.id,
+		username: users.username,
+		avatarSource: users.avatarSource,
+		avatarKey: users.avatarKey,
+	},
+	team: {
+		teamId: teams.id,
+		name: teams.name,
+		avatarKey: teams.avatarKey,
+		isPublic: teams.isPublic,
+		memberUserId: teamMembers.userId,
+	},
+}
+
+// the join condition that matches the user's team_members row in the owning team only while the user is an
+// active member
+function toActiveMembershipJoinCondition(userId: string): SQL | undefined {
+	return and(eq(teamMembers.teamId, teams.id), eq(teamMembers.userId, userId), eq(teamMembers.isActive, true))
+}
+
 // the user's subscriptions on topics they do not own, both active and inactive alike
 function loadSubscriptionRows(userId: string): Promise<SubscriptionJoinRow[]> {
 	return (
@@ -127,19 +150,7 @@ function loadSubscriptionRows(userId: string): Promise<SubscriptionJoinRow[]> {
 			.select({
 				topicId: topics.id,
 				name: topics.name,
-				owner: {
-					userId: users.id,
-					username: users.username,
-					avatarSource: users.avatarSource,
-					avatarKey: users.avatarKey,
-				},
-				team: {
-					teamId: teams.id,
-					name: teams.name,
-					avatarKey: teams.avatarKey,
-					isPublic: teams.isPublic,
-					memberUserId: teamMembers.userId,
-				},
+				...OWNER_AND_TEAM_COLUMNS,
 				visibility: topics.visibility,
 				imageHash: topics.imageHash,
 				subscribedAt: subscriptions.createdAt,
@@ -153,10 +164,7 @@ function loadSubscriptionRows(userId: string): Promise<SubscriptionJoinRow[]> {
 			.innerJoin(users, eq(topics.ownerId, users.id))
 			.leftJoin(teams, eq(teams.id, topics.teamId))
 			// whether this user belongs to the owning team, which decides if a private one may be named
-			.leftJoin(
-				teamMembers,
-				and(eq(teamMembers.teamId, teams.id), eq(teamMembers.userId, userId), eq(teamMembers.isActive, true)),
-			)
+			.leftJoin(teamMembers, toActiveMembershipJoinCondition(userId))
 			.where(and(ne(topics.ownerId, userId), eq(subscriptions.subscriberUserId, userId)))
 	)
 }
@@ -259,19 +267,7 @@ export async function loadPendingTopicInviteRows(
 			inviteId: invites.id,
 			topicId: topics.id,
 			name: topics.name,
-			owner: {
-				userId: users.id,
-				username: users.username,
-				avatarSource: users.avatarSource,
-				avatarKey: users.avatarKey,
-			},
-			team: {
-				teamId: teams.id,
-				name: teams.name,
-				avatarKey: teams.avatarKey,
-				isPublic: teams.isPublic,
-				memberUserId: teamMembers.userId,
-			},
+			...OWNER_AND_TEAM_COLUMNS,
 			visibility: topics.visibility,
 			imageHash: topics.imageHash,
 			invitedAt: invites.invitedAt,
@@ -282,10 +278,7 @@ export async function loadPendingTopicInviteRows(
 		.innerJoin(users, eq(users.id, topics.ownerId))
 		.leftJoin(teams, eq(teams.id, topics.teamId))
 		// whether this user belongs to the owning team, which decides if a private one may be named
-		.leftJoin(
-			teamMembers,
-			and(eq(teamMembers.teamId, teams.id), eq(teamMembers.userId, userId), eq(teamMembers.isActive, true)),
-		)
+		.leftJoin(teamMembers, toActiveMembershipJoinCondition(userId))
 		.where(toPendingTopicInviteFilter({ userId, ...userEmail }))
 		.orderBy(desc(invites.invitedAt))
 

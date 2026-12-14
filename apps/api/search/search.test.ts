@@ -52,6 +52,12 @@ test("every kind is read by default, each up to the per-kind limit", async () =>
 	}
 })
 
+test("the profile search leaves out a closing account", async () => {
+	const sentQueries = stubConnectionPool()
+	await searchSite(toVisitorSearch("orbit", ["users"]))
+	expect(findReadFrom(sentQueries, "users")?.text).toContain('"closing_at" is null')
+})
+
 test("a kind filter reads only those kinds", async () => {
 	// a search for teams and users
 	const sentQueries = stubConnectionPool()

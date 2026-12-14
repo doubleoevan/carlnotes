@@ -3,11 +3,20 @@
 import type { DashboardSubject } from "@carlnotes/contracts/dashboards"
 import { reportError } from "./monitoring"
 
-// the tags to purge, with the zone id and api token the purge request uses
-export type PurgeEdgeCacheTagsOptions = { tags: string[]; zoneId: string | undefined; apiToken: string | undefined }
+// the tags to purge, with the zone id and api token the purge request uses, and whether a rate-limited purge returns at
+// once with its wait for the caller to retry in the background, instead of waiting and retrying before it returns
+export type PurgeEdgeCacheTagsOptions = {
+	tags: string[]
+	zoneId: string | undefined
+	apiToken: string | undefined
+	isRetryDeferred?: boolean
+}
 
-// what one purge did
-export type EdgePurgeResult = { status: "purged" } | { status: "skipped" } | { status: "failed"; reason: string }
+// what one purge did. a rate-limited purge whose retry is deferred fails with the wait before its retry beside it
+export type EdgePurgeResult =
+	| { status: "purged" }
+	| { status: "skipped" }
+	| { status: "failed"; reason: string; deferredRetryWaitMs?: number }
 
 // how long one purge request may take before it counts as failed
 const PURGE_TIMEOUT_MS = 10_000
@@ -51,6 +60,20 @@ export function toProfilePageCacheTag(profileUserId: string): string {
 	return `profile:${profileUserId}`
 }
 
+/**
+ * Returns the tag a user's avatar responses are cached under at the edge.
+ */
+export function toUserAvatarCacheTag(userId: string): string {
+	return `user-avatar:${userId}`
+}
+
+/**
+ * Returns the tag a team's avatar responses are cached under at the edge.
+ */
+export function toTeamAvatarCacheTag(teamId: string): string {
+	return `team-avatar:${teamId}`
+}
+
 // the tag the home page and its payload are cached under at the edge
 export const HOME_PAGE_CACHE_TAG = "home"
 
@@ -74,9 +97,10 @@ const DEFAULT_PURGE_RETRY_WAIT_MS = 1000
 /**
  * Purges every response cached under the tags from the edge and returns whether it was purged, skipped, or failed. A
  * purge that Cloudflare rate limits waits as long as its Retry-After names, at most a minute, and is sent once more.
+ * With isRetryDeferred, it returns the 429 at once instead, with that wait as deferredRetryWaitMs.
  */
 export async function purgeEdgeCacheTags(
-	{ tags, zoneId, apiToken }: PurgeEdgeCacheTagsOptions,
+	{ tags, zoneId, apiToken, isRetryDeferred = false }: PurgeEdgeCacheTagsOptions,
 	sendPurgeRequest: (url: string, requestInit: RequestInit) => Promise<Response> = fetch,
 ): Promise<EdgePurgeResult> {
 	// skip the purge without both settings
@@ -94,20 +118,39 @@ export async function purgeEdgeCacheTags(
 				body: JSON.stringify({ tags }),
 				signal: AbortSignal.timeout(PURGE_TIMEOUT_MS),
 			})
-		let response = await sendPurge()
-		if (response.status === 429) {
-			await Bun.sleep(toPurgeRetryWaitMs(response.headers.get("Retry-After")))
-			response = await sendPurge()
+
+		// a purge that is not rate limited returns what Cloudflare did with it
+		const response = await sendPurge()
+		if (response.status !== 429) {
+			return await toEdgePurgeResult(response)
 		}
 
-		// a rejected purge returns Cloudflare's status and message
-		if (!response.ok) {
-			return { status: "failed", reason: `${response.status} ${(await response.text()).slice(0, 500)}` }
+		// a deferred retry returns the 429 now with its reason and its wait, the status alone if its body cannot be read
+		const retryWaitMs = toPurgeRetryWaitMs(response.headers.get("Retry-After"))
+		if (isRetryDeferred) {
+			const rateLimitedPurgeReason = await toRejectedPurgeReason(response).catch(() => String(response.status))
+			return { status: "failed", reason: rateLimitedPurgeReason, deferredRetryWaitMs: retryWaitMs }
 		}
-		return { status: "purged" }
+
+		// any other retry waits here and sends the purge once more
+		await Bun.sleep(retryWaitMs)
+		return await toEdgePurgeResult(await sendPurge())
 	} catch (error) {
 		return { status: "failed", reason: error instanceof Error ? error.message : String(error) }
 	}
+}
+
+// a purged result for an accepted purge, and a failure for a rejected one
+async function toEdgePurgeResult(response: Response): Promise<EdgePurgeResult> {
+	if (!response.ok) {
+		return { status: "failed", reason: await toRejectedPurgeReason(response) }
+	}
+	return { status: "purged" }
+}
+
+// a rejected purge's reason is Cloudflare's status and message
+async function toRejectedPurgeReason(response: Response): Promise<string> {
+	return `${response.status} ${(await response.text()).slice(0, 500)}`
 }
 
 // how long to wait before the retry: the seconds or the date a Retry-After names, at most a minute
@@ -127,23 +170,111 @@ function toPurgeRetryWaitMs(retryAfter: string | null): number {
 
 /**
  * Purges the tags from the edge in one request after a write or a deletion, reporting a failed purge and logging a
- * skipped one.
+ * skipped one. A rate-limited purge waits out its Retry-After before this returns.
  */
-export async function purgeEdgeCacheTagAfterDeletion(...cacheTags: string[]): Promise<void> {
+export function purgeEdgeCacheTagsAndWait(...cacheTags: string[]): Promise<void> {
+	return purgeAndReport({ cacheTags, isRetryDeferred: false })
+}
+
+/**
+ * Purges the tags from the edge like purgeEdgeCacheTagsAndWait, without waiting on a rate limit: a rate-limited
+ * purge returns at once and sends its retry after the Retry-After in the background. A tag whose retry is still waiting
+ * joins that retry instead of scheduling another.
+ */
+export function purgeEdgeCacheTagsWithDeferredRetry(...cacheTags: string[]): Promise<void> {
+	return purgeAndReport({ cacheTags, isRetryDeferred: true })
+}
+
+/**
+ * Returns once every background retry of a rate-limited purge has been sent and reported.
+ */
+export async function waitForPendingPurgeRetries(): Promise<void> {
+	await Promise.all(pendingPurgeRetries)
+}
+
+// the background retries of rate-limited purges that have not settled
+const pendingPurgeRetries = new Set<Promise<void>>()
+
+// the tags whose background retry is still waiting out its Retry-After, each with the time that retry is sent. a later
+// rate-limited purge of one joins it, unless it must wait longer
+const waitingRetryDeadlines = new Map<string, number>()
+
+// Retry-After names whole seconds, so a waiting retry sent within a second of a later one's time covers it
+const RETRY_DEADLINE_SLACK_MS = 1_000
+
+// the tags of one purge, and whether a rate-limited purge's retry runs in the background
+type PurgeAndReportOptions = { cacheTags: string[]; isRetryDeferred: boolean }
+
+// purge the tags with the settings read from the environment, then report a failure and log a skip
+async function purgeAndReport({ cacheTags, isRetryDeferred }: PurgeAndReportOptions): Promise<void> {
 	// no tags have nothing to purge
 	if (cacheTags.length === 0) {
 		return
 	}
 
 	// send the purge with the settings read from the environment
-	const edgePurgeResult = await purgeEdgeCacheTags({
-		tags: cacheTags,
-		zoneId: Bun.env.CLOUDFLARE_ZONE_ID,
-		apiToken: Bun.env.CLOUDFLARE_API_TOKEN,
-	})
+	const edgePurgeSettings = { zoneId: Bun.env.CLOUDFLARE_ZONE_ID, apiToken: Bun.env.CLOUDFLARE_API_TOKEN }
+	const edgePurgeResult = await purgeEdgeCacheTags({ ...edgePurgeSettings, tags: cacheTags, isRetryDeferred })
 
-	// report a failure under one fixed message with the tags and the reason beside it, so repeated failures count as one
-	// report under the report limit, and log a skip
+	// a deferred retry is reported once it settles, and the 429 before it is not reported
+	if (edgePurgeResult.status === "failed" && edgePurgeResult.deferredRetryWaitMs !== undefined) {
+		deferPurgeRetry({ cacheTags, edgePurgeSettings, retryWaitMs: edgePurgeResult.deferredRetryWaitMs })
+		return
+	}
+
+	// any other result is reported now
+	reportEdgePurgeResult(cacheTags, edgePurgeResult)
+}
+
+// the tags of a rate-limited purge, the settings it was sent with, and the wait its Retry-After names
+type DeferPurgeRetryOptions = {
+	cacheTags: string[]
+	edgePurgeSettings: Pick<PurgeEdgeCacheTagsOptions, "zoneId" | "apiToken">
+	retryWaitMs: number
+}
+
+// schedule one background retry for the tags that no waiting retry will purge, and keep it in pendingPurgeRetries
+// until it settles
+function deferPurgeRetry({ cacheTags, edgePurgeSettings, retryWaitMs }: DeferPurgeRetryOptions): void {
+	// a tag whose waiting retry is sent about when this one's wait ends, or later, joins that retry
+	const retryDeadline = Date.now() + retryWaitMs
+	const retryCacheTags = cacheTags.filter(
+		(cacheTag) =>
+			(waitingRetryDeadlines.get(cacheTag) ?? Number.NEGATIVE_INFINITY) + RETRY_DEADLINE_SLACK_MS < retryDeadline,
+	)
+	if (retryCacheTags.length === 0) {
+		return
+	}
+
+	// the rest wait for this retry
+	for (const retryCacheTag of retryCacheTags) {
+		waitingRetryDeadlines.set(retryCacheTag, retryDeadline)
+	}
+
+	// after the wait, a later purge of these tags schedules its own retry, and a tag a later retry took over keeps that
+	// retry's time. the retry is sent once, so a second 429 fails
+	const sendPurgeRetry = async (): Promise<EdgePurgeResult> => {
+		await Bun.sleep(retryWaitMs)
+
+		// let go of the tags this retry still holds, then send it
+		for (const retryCacheTag of retryCacheTags) {
+			if (waitingRetryDeadlines.get(retryCacheTag) === retryDeadline) {
+				waitingRetryDeadlines.delete(retryCacheTag)
+			}
+		}
+		return purgeEdgeCacheTags({ ...edgePurgeSettings, tags: retryCacheTags, isRetryDeferred: true })
+	}
+
+	// report the retry's result once it settles
+	const pendingPurgeRetry: Promise<void> = sendPurgeRetry()
+		.then((retryResult) => reportEdgePurgeResult(retryCacheTags, retryResult))
+		.finally(() => pendingPurgeRetries.delete(pendingPurgeRetry))
+	pendingPurgeRetries.add(pendingPurgeRetry)
+}
+
+// report a failure under one fixed message with the tags and the reason beside it, so repeated failures count as one
+// report under the report limit, and log a skip
+function reportEdgePurgeResult(cacheTags: string[], edgePurgeResult: EdgePurgeResult): void {
 	const cacheTagList = cacheTags.join(", ")
 	if (edgePurgeResult.status === "failed") {
 		reportError(new Error(EDGE_PURGE_FAILED_MESSAGE), "api-route", {

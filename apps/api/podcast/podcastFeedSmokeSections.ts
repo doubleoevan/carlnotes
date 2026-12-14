@@ -21,7 +21,7 @@ import {
 } from "./podcastEpisodeSmokeFixtures"
 
 /**
- * Checks the public feed, the 304 a current copy gets, and the Redis cache that a long feed skips.
+ * Checks the public feed, the 304 a current copy gets, and the Redis cache that a feed past the byte limit skips.
  */
 export async function checkPublicPodcastFeed(): Promise<void> {
 	// the public feed, and the 304 that a current copy gets
@@ -43,9 +43,11 @@ export async function checkPublicPodcastFeed(): Promise<void> {
 		(await request({ path: `/topics/${inviteTopicId}/podcast.xml`, userId: null })).status === 404,
 	)
 
-	// a feed within the limit is cached in Redis. a feed past the limit lists every podcast episode and is not cached
+	// a feed within the byte limit is cached in Redis. a feed past the limit lists every podcast episode and is not
+	// cached. 100 older podcast episodes with long descriptions take the feed past a megabyte of xml
 	const podcastFeedCacheKey = toPodcastFeedCacheKey({ topicId: publicTopicId, listenerUserId: null })
 	check("a short feed is cached in Redis", (await readRedisJson(podcastFeedCacheKey)) !== null)
+	const longDescription = "Carl and Vienna read the week's findings. ".repeat(300)
 	const olderPodcastEpisodeRows = await db
 		.insert(podcastEpisodes)
 		.values(
@@ -54,7 +56,8 @@ export async function checkPublicPodcastFeed(): Promise<void> {
 				ownerId,
 				model: "smoke-speech-model",
 				status: "published" as const,
-				title: `Older episode ${i + 1}`,
+				title: `Older podcast episode ${i + 1}`,
+				description: longDescription,
 				season: 2025,
 				episodeNumber: i + 1,
 				durationSeconds: 60,
@@ -63,9 +66,12 @@ export async function checkPublicPodcastFeed(): Promise<void> {
 		)
 		.returning({ id: podcastEpisodes.id })
 	await deletePodcastFeedCache(publicTopicId)
-	const longFeedXml = await (await request({ path: `/topics/${publicTopicId}/podcast.xml`, userId: null })).text()
-	check("a feed of 101 episodes lists every one", longFeedXml.split("<item>").length - 1 === 101)
-	check("a feed past 100 episodes is not cached in Redis", (await readRedisJson(podcastFeedCacheKey)) === null)
+	const largeFeedXml = await (await request({ path: `/topics/${publicTopicId}/podcast.xml`, userId: null })).text()
+	check(
+		"a feed past a megabyte lists every podcast episode",
+		Buffer.byteLength(largeFeedXml) > 1024 * 1024 && largeFeedXml.split("<item>").length - 1 === 101,
+	)
+	check("a feed past the byte limit is not cached in Redis", (await readRedisJson(podcastFeedCacheKey)) === null)
 
 	// delete the older podcast episodes again, so the checks below see the topic's one episode
 	const olderPodcastEpisodeIds = olderPodcastEpisodeRows.map((olderPodcastEpisodeRow) => olderPodcastEpisodeRow.id)

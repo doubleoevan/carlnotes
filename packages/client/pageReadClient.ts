@@ -40,17 +40,18 @@ export function fetchProfilePageRead(
 /**
  * Returns a topic's page read, or null if no topic has that id. A private topic's read holds its head alone, and an
  * invite topic's its head and its gate. The read holds the newest page of scans, whose later pages
- * fetchTopicScansPage reads, and a paged read holds one page of the topic's Topic Posts.
+ * fetchTopicScansPage reads, and one page of the topic's Topic Posts. A paged read leaves an owner's invite list for a
+ * read of its own.
  */
 export function fetchTopicPageRead(
 	topicId: string,
 	{ isPaged = false, topicPostsPage }: { isPaged?: boolean; topicPostsPage?: number } = {},
 ): Promise<TopicPageRead | null> {
-	// a paged read holds one zero-based page of the topic's Topic Posts
+	// a paged read names its zero-based page of the topic's Topic Posts, and any other read holds the first
 	const pageQuery = toTopicPostsPagedQuery({ isPaged, topicPostsPage })
 	return readPageRead(
 		topicPageRead,
-		apiClient().api.topics[":id"].page.$get({ param: { id: topicId }, query: { ...pageQuery, scans: "newest" } }),
+		apiClient().api.topics[":id"].page.$get({ param: { id: topicId }, query: pageQuery }),
 	)
 }
 

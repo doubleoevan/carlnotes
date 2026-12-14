@@ -36,15 +36,16 @@ import {
 	addableTopicsQuery,
 	idParam,
 	multipartFile,
+	noteCommentsQuery,
 	notesQuery,
 	okResponse,
 	pendingTopicInviteEmails,
 	stopScanResponse,
 	topicAttachmentUploadResponse,
+	topicCardsPageQuery,
 	topicFeedQuery,
 	topicPageQuery,
 	userIdParam,
-	yourTopicsQuery,
 } from "./routeShapes"
 import { scanNote } from "./scanSourceResults"
 import { searchRequestPayload, searchResultsPage } from "./search"
@@ -288,7 +289,7 @@ export const topicRouteContracts: Record<string, ApiRouteContract> = {
 	"homeClient.fetchYourTopicsPage": {
 		method: "GET",
 		path: "/api/home/your-topics",
-		query: yourTopicsQuery,
+		query: topicCardsPageQuery,
 		response: yourTopicsPage,
 	},
 	"homeClient.fetchNewestFilmsPage": {
@@ -447,6 +448,7 @@ export const topicRouteContracts: Record<string, ApiRouteContract> = {
 		method: "GET",
 		path: "/api/notes/:id/comments",
 		params: idParam,
+		query: noteCommentsQuery,
 		response: noteCommentsResponse,
 	},
 	"noteClient.fetchNotes": {

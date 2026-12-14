@@ -34,6 +34,8 @@ const THREAD = {
 	isLoading: false,
 	hasError: false,
 	retry: () => {},
+	hasEarlierComments: false,
+	loadEarlierComments: async () => true,
 	postNoteComment: async () => true,
 	deleteNoteComment: async () => true,
 }
@@ -293,6 +295,7 @@ test("shared comments retain failed drafts, prevent duplicate posts and only off
 		Age: Wrap,
 		Body: Wrap,
 		Retry: () => null,
+		More: () => null,
 		Report: () => null,
 		Author: () => <span>Closed account</span>,
 		Delete: ({ onPress }) => {
@@ -346,4 +349,52 @@ test("shared comments retain failed drafts, prevent duplicate posts and only off
 	await act(async () => composer?.onSubmit())
 	expect(composer?.value).toBe("")
 	expect(errors).toHaveLength(2)
+})
+
+test("shared comments offer the earlier page only while one remains, and say so if its read fails", async () => {
+	// a thread with earlier comments whose read fails
+	let showEarlierComments: (() => void) | undefined
+	const noteCommentErrors: string[] = []
+	const WrapElement = ({ children }: React.PropsWithChildren) => <div>{children}</div>
+	const noteCommentsElements: NoteCommentsElements = {
+		Container: WrapElement,
+		Message: WrapElement,
+		List: WrapElement,
+		Row: WrapElement,
+		Header: WrapElement,
+		Age: WrapElement,
+		Body: WrapElement,
+		Retry: () => null,
+		More: ({ label, onPress }) => {
+			showEarlierComments = onPress
+			return <button type="button">{label}</button>
+		},
+		Report: () => null,
+		Author: () => null,
+		Delete: () => null,
+		Composer: () => null,
+	}
+	const toThread = (hasEarlierComments: boolean) => (
+		<NoteComments
+			{...THREAD}
+			hasEarlierComments={hasEarlierComments}
+			loadEarlierComments={async () => false}
+			canComment={false}
+			onError={(error) => noteCommentErrors.push(error)}
+			elements={noteCommentsElements}
+		/>
+	)
+
+	// the control shows only while earlier comments remain
+	expect(renderToStaticMarkup(toThread(false))).not.toContain("Show earlier comments")
+	const noteCommentsHarness = await renderTestHook(
+		() => null,
+		() => toThread(true),
+	)
+	cleanups.push(noteCommentsHarness.close)
+	expect(noteCommentsHarness.container.textContent).toContain("Show earlier comments")
+
+	// a failed read says so
+	await act(async () => showEarlierComments?.())
+	expect(noteCommentErrors).toEqual(["Carl couldn't load the earlier comments. Try again in a moment."])
 })

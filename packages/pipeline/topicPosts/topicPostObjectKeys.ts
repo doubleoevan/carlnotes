@@ -3,9 +3,9 @@
 import { TOPIC_POST_BODY_IMAGES_PATH, toTopicPostBodyImageIds } from "@carlnotes/contracts/topicPostBodyImages"
 import { type DbHandle, db } from "@carlnotes/db"
 import { topicPostDiscussions, topicPosts } from "@carlnotes/db/schema/topicPosts"
-import { toTopicPostImageObjectKeys } from "@carlnotes/pipeline/topicImages/topicImageFiles"
-import { toTopicPostBodyImageObjectKeys } from "@carlnotes/pipeline/topicPosts/topicPostBodyImageFiles"
 import { and, eq, isNotNull, like, or, type SQL, sql } from "drizzle-orm"
+import { toTopicPostImageObjectKeys } from "../topicImages/topicImageFiles"
+import { toTopicPostBodyImageObjectKeys } from "./topicPostBodyImageFiles"
 
 // whose Topic Posts: one post, every post on a Topic, or every post an author wrote
 export type TopicPostObjectKeyFilter = { topicPostId: string } | { topicId: string } | { authorUserId: string }

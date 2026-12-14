@@ -13,6 +13,7 @@ import {
 	isDailySpendCutoffPassed,
 	loadFreePlanSpendCents,
 	NO_SPEND_CONTROL_OVERRIDES,
+	SPEND_CONTROL_OVERRIDE_COLUMNS,
 	SPEND_CONTROL_SETTINGS_KEY,
 	type SpendControlOverrides,
 	toFreePlanSpendKey,
@@ -95,16 +96,7 @@ type StoredSpendControlRow = SpendControlOverrides & { updatedAt: Date; updatedB
 async function loadStoredSpendControlRow(): Promise<StoredSpendControlRow | undefined> {
 	const [storedRow] = await db
 		.select({
-			podcastEpisodesCutoffCents: spendControlSettings.podcastEpisodesCutoffCents,
-			scheduledScansCutoffCents: spendControlSettings.scheduledScansCutoffCents,
-			chatCutoffCents: spendControlSettings.chatCutoffCents,
-			firstScanDispatchLimit: spendControlSettings.firstScanDispatchLimit,
-			hourlySignupAlertCount: spendControlSettings.hourlySignupAlertCount,
-			isUnverifiedFirstScanLimitOn: spendControlSettings.isUnverifiedFirstScanLimitOn,
-			generatedChapterImageLimit: spendControlSettings.generatedChapterImageLimit,
-			isPodcastEpisodeRecordingPaused: spendControlSettings.isPodcastEpisodeRecordingPaused,
-			isTopicVideoRenderingPaused: spendControlSettings.isTopicVideoRenderingPaused,
-			isHomeFeaturedOnly: spendControlSettings.isHomeFeaturedOnly,
+			...SPEND_CONTROL_OVERRIDE_COLUMNS,
 			updatedAt: spendControlSettings.updatedAt,
 			updatedByUsername: users.username,
 		})

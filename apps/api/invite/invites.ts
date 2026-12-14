@@ -18,7 +18,7 @@ import { Hono } from "hono"
 import { isAllowed } from "../authorization"
 import type { AnalyticsProperties } from "../currentUser"
 import { type AppEnv, currentUser, toAnalyticsProperties } from "../currentUser"
-import { parseJsonCursor, timedRowCursor, toCursorTimestamp, toJsonCursor } from "../cursors"
+import { parseJsonCursor, timedRowCursor, toCursorTimestamp, toTimedRowCursorFilter, toTimedRowPage } from "../cursors"
 import { toTeamRole } from "../team/members"
 import { loadTopicPostRow } from "../topicPost/topicPosts"
 import { acceptInviteToken, toTokenRejection } from "./inviteAcceptance"
@@ -179,8 +179,10 @@ function pendingTopicInviteFilter(topicId: string) {
 }
 
 export async function loadPendingTopicInvites(topicId: string, cursor?: string): Promise<PendingTopicInvitesPage> {
+	// the invite the page starts after, and how many invites a page holds
 	const after = cursor ? parseJsonCursor(timedRowCursor, cursor) : null
 	const pageSize = 50
+
 	// a declined, expired, or used up invite cannot be handed out, so none of them are listed
 	const inviteRows = await db
 		.select({
@@ -193,21 +195,24 @@ export async function loadPendingTopicInvites(topicId: string, cursor?: string):
 			at: toCursorTimestamp(invites.invitedAt),
 		})
 		.from(invites)
+		// the topic's pending invites after the cursor's invite, oldest first
 		.where(
 			and(
 				pendingTopicInviteFilter(topicId),
-				after ? sql`(${invites.invitedAt},${invites.id}) > (${after.at}::timestamptz,${after.id})` : undefined,
+				toTimedRowCursorFilter({
+					timedRowCursor: after,
+					timeColumn: invites.invitedAt,
+					idColumn: invites.id,
+					direction: "after",
+				}),
 			),
 		)
 		.orderBy(invites.invitedAt, invites.id)
 		.limit(pageSize + 1)
 
 	// keep the lookahead row for the next request
-	const last = inviteRows[pageSize - 1]
-	return {
-		invites: inviteRows.slice(0, pageSize).map(toInvite),
-		nextCursor: last && inviteRows.length > pageSize ? toJsonCursor({ at: last.at, id: last.id }) : undefined,
-	}
+	const { pageRows: pageInviteRows, nextCursor } = toTimedRowPage({ lookaheadRows: inviteRows, pageSize })
+	return { invites: pageInviteRows.map(toInvite), nextCursor: nextCursor ?? undefined }
 }
 
 // the caller's newest link invite for the target that can still be handed out, or null when none is live.
@@ -270,6 +275,8 @@ export const invitesRoute = new Hono<AppEnv>()
 		if (!userId) {
 			return context.json({ error: "unauthorized" }, 401)
 		}
+
+		// the topic the user owns, or a 404
 		const topicId = context.req.param("id")
 		const [owned] = await db
 			.select({ id: topics.id })
@@ -278,6 +285,8 @@ export const invitesRoute = new Hono<AppEnv>()
 		if (!owned) {
 			return context.json({ error: "not found" }, 404)
 		}
+
+		// the topic's pending invite emails, never cached
 		context.header("Cache-Control", "private, no-store")
 		return context.json(await loadPendingTopicInviteEmails(topicId))
 	})

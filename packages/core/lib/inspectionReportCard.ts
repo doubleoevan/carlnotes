@@ -1,13 +1,9 @@
 // an inspection Topic's report card, the same on the web and in the app: its words, each score's text, the line of each
 // row, and the subjects this release knows
+
+import { type InspectionFindingSeverity, inspectionFindingSeverities } from "@carlnotes/contracts/inspectionFindings"
 import type { InspectionReportCard, InspectionSeverityCounts } from "@carlnotes/contracts/inspectionReportCards"
-import {
-	INSPECTION_SUBJECT_NAMES,
-	type InspectionFindingSeverity,
-	type InspectionSubject,
-	inspectionFindingSeverities,
-	inspectionSubjects,
-} from "@carlnotes/contracts/inspections"
+import { INSPECTION_SUBJECT_NAMES, type InspectionSubject, inspectionSubjects } from "@carlnotes/contracts/inspections"
 
 // the words of the report card and of the button that opens it
 export const INSPECTION_REPORT_CARD_COPY = {

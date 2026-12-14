@@ -2,6 +2,7 @@ import { authClient } from "@carlnotes/client/authClient"
 import { fetchTopicPage } from "@carlnotes/client/topicClient"
 import type { Topic } from "@carlnotes/contracts/profiles"
 import { TopicsTable as SharedTopicsTable, type TopicsTableElements } from "@carlnotes/core/components/TopicsTable"
+import type { ServerCardPages } from "@carlnotes/core/hooks/useServerPagedCards"
 import { toRemoveTopicConfirmation } from "@carlnotes/core/lib/confirmationCopy"
 import { toTopicInfoTitle } from "@carlnotes/core/lib/inspectionTopicPage"
 import { toKeptOverSeenLabel, topicSortValues } from "@carlnotes/core/lib/topicsTableColumns"
@@ -28,11 +29,14 @@ import { TopicNameLink } from "./TopicNameLink"
  */
 export function TopicsTable({
 	topics,
+	tablePages,
 	includesNonPublicTopics,
 	isOwnerShown,
 	onRemoveTopic,
 }: {
 	topics: Topic[]
+	// the server's pages of the topics, or undefined for a table that holds every topic
+	tablePages?: ServerCardPages<Topic>
 	includesNonPublicTopics: boolean
 	isOwnerShown?: boolean
 	onRemoveTopic?: (topic: Topic) => void
@@ -47,6 +51,7 @@ export function TopicsTable({
 	return (
 		<SharedTopicsTable
 			topics={topics}
+			tablePages={tablePages}
 			includesNonPublicTopics={includesNonPublicTopics}
 			isOwnerShown={isOwnerShown}
 			onRemoveTopic={onRemoveTopic && handleRemoveTopic}

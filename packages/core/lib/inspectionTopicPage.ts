@@ -15,19 +15,17 @@ export {
 
 import { type InspectionKind, inspectionKinds, type UnknownCase } from "@carlnotes/contracts/enums"
 import {
-	FINDING_TYPE_SUBJECTS,
 	INSPECTION_FINDING_IMPACT_NAMES,
-	INSPECTION_KIND_NAMES,
 	type InspectionDismissalReason,
 	type InspectionFinding,
 	type InspectionFindingCounts,
 	type InspectionFindingStatus,
-	type InspectionRepositoryLineData,
 	MODULE_SYMBOL_NAME,
-	ROOT_MODULE_PATH,
 	toInspectionFindingCountsText,
 	toShownLines,
-} from "@carlnotes/contracts/inspections"
+} from "@carlnotes/contracts/inspectionFindings"
+import type { InspectionRepositoryLineData } from "@carlnotes/contracts/inspectionRepositories"
+import { FINDING_TYPE_SUBJECTS, INSPECTION_KIND_NAMES, ROOT_MODULE_PATH } from "@carlnotes/contracts/inspections"
 import type { PodcastEpisode, PodcastEpisodeChapter } from "@carlnotes/contracts/podcast"
 import { toTopicSlug } from "@carlnotes/contracts/seo"
 import { CHANGELOG_TITLE, OPEN_MIC_TITLE } from "@carlnotes/contracts/topicPosts"
@@ -233,12 +231,14 @@ export function toInspectionReadLabel(read: {
 	if (read.readReasons?.includes("incomplete")) {
 		return "Partial read"
 	}
+	// the read's mode, with the base commit of an incremental read
 	const mode =
 		read.readMode === "incremental"
 			? read.baseCommitSha
 				? `Incremental read from ${read.baseCommitSha.slice(0, 7)}`
 				: "Incremental read"
 			: "Full read"
+	// the mode with the read's first known reason
 	const reason = inspectionReadReason(read.readReasons)
 	return reason ? `${mode} · ${reason}` : mode
 }

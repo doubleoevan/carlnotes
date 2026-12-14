@@ -424,7 +424,9 @@ the browser bundle and renders pages through the server build, behind its own ro
   components, `McpViewSubscribeButton.tsx` and `McpViewPodcastPlayer.tsx` beside them. `SearchResultsTable.tsx` and
   `FindingsTable.tsx` lay those components out as tables over `mcpViewElements.tsx` and `McpViewFindingCells.tsx`,
   `useMcpViewFindings.ts` keeps an MCP view's rows as its tool calls change them, `useFindingPages.ts` pages the
-  findings through the tool's cursor, and `useScanStatus.ts` polls `read_scan_status` at its own 10 and 30 second rates.
+  findings through the tool's cursor, `McpViewNotesList.tsx` shows a page's notes for the note and team MCP views and
+  adds the next page through `read_notes`'s cursor, and `useScanStatus.ts` polls `read_scan_status` at its own 10 and
+  30 second rates.
   `TopicMemoriesMcpView.tsx` uses the Journal's Nightshift list and calls `read_topic_memories` for each page.
   `McpViewReactionRow.tsx` renders the shared reaction row in a finding's details where the tool result came with its
   reactions, saving through `save_reaction`. `mcpViewHost.ts` holds the connected app, the MCP view data a tool result

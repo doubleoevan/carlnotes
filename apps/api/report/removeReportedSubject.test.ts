@@ -39,7 +39,7 @@ function spyAvatarResetSideEffects(): { purgeSpy: ReturnType<typeof spyOn>; dele
 	})
 
 	// the purge, which a reset sends once
-	const purgeSpy = spyOn(edgePurge, "purgeEdgeCacheTagAfterDeletion").mockResolvedValue()
+	const purgeSpy = spyOn(edgePurge, "purgeEdgeCacheTagsWithDeferredRetry").mockResolvedValue()
 	return { purgeSpy, deletedObjectKeys }
 }
 

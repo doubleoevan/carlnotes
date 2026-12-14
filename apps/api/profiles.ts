@@ -2,26 +2,29 @@
 
 import type { OwnerTopic } from "@carlnotes/contracts/activity"
 import { toAvatarVersion } from "@carlnotes/contracts/avatars"
-import type { ProfileResponse } from "@carlnotes/contracts/profilePage"
+import type { CardsPagePosition } from "@carlnotes/contracts/cardPages"
+import type { ProfileResponse, ProfileTopicsPage } from "@carlnotes/contracts/profilePage"
 import { profileQuery } from "@carlnotes/contracts/profiles"
 import { SEARCH_MIN_CHARS, type UserSearchRow } from "@carlnotes/contracts/search"
 import { toNormalizedUsername } from "@carlnotes/contracts/usernames"
 import { type DbHandle, db } from "@carlnotes/db"
+import { toOpenAccountFilter } from "@carlnotes/db/accountClosing"
 import { toNotUserBlockedAuthorFilter } from "@carlnotes/db/contentFilters"
 import { loadProfileReadAccess } from "@carlnotes/db/profileReadAccess"
 import { subscriptions, topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
 import { zValidator } from "@hono/zod-validator"
-import { and, countDistinct, eq, isNotNull, like, ne, sql } from "drizzle-orm"
+import { and, countDistinct, eq, isNotNull, like, ne, type SQL, sql } from "drizzle-orm"
 import { Hono } from "hono"
 import { loadTopics } from "./activityTopics"
 import { loadUserAvatarRow, withAvatarVersion } from "./avatars"
 import { type AppEnv, currentProfileAudienceUser, currentUser } from "./currentUser"
 import {
 	loadProfileCards,
-	loadProfileTableTopicRows,
 	loadProfileTopicPostCards,
-	loadProfileTopicRows,
+	loadProfileTopicTableRowPage,
+	toProfileCardTopicFilter,
+	toProfileTableTopicFilter,
 } from "./profileCards"
 import { loadProfileTeamStatuses, loadPublicTeams, loadTeamSummaries } from "./team/helpers"
 import { toTopicTableRows } from "./topic/topicTableRows"
@@ -71,7 +74,7 @@ export function toUserSearchQuery({
 	limit: number
 	userId: string | null
 }) {
-	// a signed-in user's results leave out the people they blocked
+	// a signed-in user's results leave out the people they blocked, and everyone's leave out a closing account
 	const userBlockFilter = userId ? toNotUserBlockedAuthorFilter(userId, users.id) : undefined
 	return db
 		.select({
@@ -81,20 +84,27 @@ export function toUserSearchQuery({
 			avatarKey: users.avatarKey,
 		})
 		.from(users)
-		.where(and(like(users.usernameNormalized, `%${normalizedUsername}%`), userBlockFilter))
+		.where(and(like(users.usernameNormalized, `%${normalizedUsername}%`), userBlockFilter, toOpenAccountFilter()))
 		.orderBy(sql`length(${users.usernameNormalized})`, users.id)
 		.limit(limit)
 }
 
+// whether the person's own profile also returns their table rows with the owner's columns, and the zero-based page of
+// the Topic Posts
+type LoadProfileOptions = {
+	includesOwnTopics?: boolean
+	topicPostsPage?: number
+}
+
 /**
- * A user's public profile by id, or null if there is no such user.
+ * A user's public profile by id, with one page of each list it pages, or null if there is no such user.
  * An owner viewing their own profile sees their private and invite topics, which are hidden for everyone else except an admin.
  * With includesOwnTopics, the person's own profile also returns their table rows with the owner's columns.
  */
 export async function loadProfile(
 	profileUserId: string,
 	userId: string | null,
-	{ includesOwnTopics = false, topicPostsPage }: { includesOwnTopics?: boolean; topicPostsPage?: number } = {},
+	{ includesOwnTopics = false, topicPostsPage = 0 }: LoadProfileOptions = {},
 ): Promise<ProfileResponse | null> {
 	// the person, who reads the profile, and whether the signed-in reader has blocked the person
 	const isOwnProfile = userId === profileUserId
@@ -107,33 +117,31 @@ export async function loadProfile(
 		return null
 	}
 
-	// the topics of the person's cards, and of their table. on their own profile the table lists every topic they own
-	// or a team of theirs holds. for anyone else it lists the cards' topics. the table lists them oldest first
-	const [topicRows, ownTableTopicRows] = await Promise.all([
-		loadProfileTopicRows({ profileUserId: user.id, profileReadAccess }),
-		isOwnProfile ? loadProfileTableTopicRows(user.id) : null,
+	// the page's independent reads together: one page of the topic cards with every film and podcast episode of their
+	// topics, one page of the person's published Topic Posts, the subscriber count, one page of the topic table, and the
+	// teams
+	const cardTopicFilter = toProfileCardTopicFilter({ profileUserId: user.id, profileReadAccess })
+	const [profileCards, profileTopicPostCards, subscriberCount, profileTopicsPage, profileTeams] = await Promise.all([
+		loadProfileCards({
+			topicFilter: cardTopicFilter,
+			profileUserId: user.id,
+			userId,
+			topicCardsPage: 0,
+		}),
+		// anyone but the person reads the posts of public topics alone
+		loadProfileTopicPostCards(user.id, isOwnProfile, topicPostsPage),
+		countDistinctSubscribers(user.id),
+		loadProfileTopicsPage({
+			profileUserId: user.id,
+			userId,
+			cardTopicFilter,
+			page: 0,
+			isOwnTopicsRead: includesOwnTopics,
+		}),
+		// a user's own profile shows every team they belong to.
+		// other users only see the public teams they are a member of.
+		isOwnProfile ? loadTeamSummaries(user.id) : loadPublicTeams(user.id),
 	])
-	const oldestFirstTopicRows = (ownTableTopicRows ?? topicRows).toSorted(
-		(topicRowA, topicRowB) => topicRowA.createdAt.getTime() - topicRowB.createdAt.getTime(),
-	)
-
-	// the page's independent reads together: the cards of the topic, film, and podcast episode sections, the cards of
-	// every published Topic Post of the person, the subscriber count, the topic table, the teams, and the person's own
-	// table rows
-	const ownTopicIds = includesOwnTopics && isOwnProfile ? oldestFirstTopicRows.map((topicRow) => topicRow.id) : null
-	const [profileCards, profileTopicPostCards, subscriberCount, profileTopics, profileTeams, ownTopics] =
-		await Promise.all([
-			loadProfileCards({ topicRows, profileUserId: user.id, userId }),
-			// anyone but the person reads the posts of public topics alone
-			loadProfileTopicPostCards(user.id, isOwnProfile, topicPostsPage),
-			countDistinctSubscribers(user.id),
-			// the same row builder the team page uses
-			toTopicTableRows(oldestFirstTopicRows, userId),
-			// a user's own profile shows every team they belong to.
-			// other users only see the public teams they are a member of.
-			isOwnProfile ? loadTeamSummaries(user.id) : loadPublicTeams(user.id),
-			ownTopicIds && userId ? loadOwnProfileTopics(ownTopicIds, userId) : null,
-		])
 	return {
 		userId: user.id,
 		username: user.username,
@@ -144,12 +152,52 @@ export async function loadProfile(
 		viewerCount: user.profileViewerCount,
 		includesNonPublicTopics: profileReadAccess !== "public",
 		isBlocked: isUserBlocked,
-		topics: profileTopics,
-		ownTopics,
+		topics: profileTopicsPage.topics,
+		topicsPage: { page: profileTopicsPage.page, totalCount: profileTopicsPage.totalCount },
+		ownTopics: profileTopicsPage.ownTopics,
 		teams: profileTeams,
 		...profileCards,
 		...profileTopicPostCards,
 	}
+}
+
+// whose profile it is, the reader, the filter of the profile's card topics, the zero-based page of the table, and
+// whether the person's own read adds the owner's columns
+type LoadProfileTopicsPageOptions = {
+	profileUserId: string
+	userId: string | null
+	cardTopicFilter: SQL | undefined
+	page: number
+	isOwnTopicsRead: boolean
+}
+
+/**
+ * Loads one zero-based page of a profile's topic table, oldest first, with where the page sits. On the person's own
+ * profile the table lists every topic they own or a team of theirs holds, with the owner's columns if the read asks
+ * for them, and for anyone else it lists the cards' topics.
+ */
+export async function loadProfileTopicsPage({
+	profileUserId,
+	userId,
+	cardTopicFilter,
+	page,
+	isOwnTopicsRead,
+}: LoadProfileTopicsPageOptions): Promise<ProfileTopicsPage & CardsPagePosition> {
+	// the page of the table's topics
+	const isOwnProfile = userId === profileUserId
+	const { rows: topicRows, position: topicsPagePosition } = await loadProfileTopicTableRowPage(
+		isOwnProfile ? toProfileTableTopicFilter(profileUserId) : cardTopicFilter,
+		page,
+	)
+
+	// the page's rows, and the person's own rows with the owner's columns
+	const topicIds = topicRows.map((topicRow) => topicRow.id)
+	const [topicTableRows, ownTopics] = await Promise.all([
+		// the same row builder the team page uses
+		toTopicTableRows(topicRows, userId),
+		isOwnTopicsRead && isOwnProfile && userId ? loadOwnProfileTopics(topicIds, userId) : null,
+	])
+	return { topics: topicTableRows, ownTopics, ...topicsPagePosition }
 }
 
 // the person's own table rows in the table's order, oldest first. the topics they don't own show no month's cost or

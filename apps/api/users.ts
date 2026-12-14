@@ -1,34 +1,38 @@
-// closing a user account, whether an admin does it from the console or the user does it from their own account page
+// closing a user account, whether an admin does it from the console or the user does it from their own account page.
+// the request cancels what can spend money and signs the account out, and the account close's workflow deletes the rest
 
-import { toChunks } from "@carlnotes/contracts/arrays"
+import {
+	ACCOUNT_CLOSE_TASK_QUEUE,
+	ACCOUNT_CLOSE_WORKFLOW,
+	type AccountCloseInput,
+	toAccountCloseWorkflowId,
+} from "@carlnotes/contracts/accountCloseWork"
 import { inviteAccessPayload, notificationsEmailPayload } from "@carlnotes/contracts/payloads"
 import { db } from "@carlnotes/db"
-import { deleteDashboardSnapshotRows, toPersonalDashboardSubjects } from "@carlnotes/db/dashboardSnapshotRows"
+import {
+	clearAccountClosing,
+	clearAccountPages,
+	deleteAccountCredentials,
+	markAccountClosing,
+} from "@carlnotes/db/accountClosing"
+import { runWithJobLease } from "@carlnotes/db/jobLease"
 import { teamMembers } from "@carlnotes/db/schema/teams"
-import { topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
 import { refreshSessionUser, revokeUserSessions } from "@carlnotes/db/sessions"
-import { deleteStoredObjects, recordPendingObjectDeletions } from "@carlnotes/db/store"
-import { deleteUncheckedImage } from "@carlnotes/db/uncheckedImages"
+import { deleteStoredObjects } from "@carlnotes/db/store"
 import { deleteLiteLLMKey } from "@carlnotes/models/litellmProxy"
-import { rebuildPlatformDashboard, rebuildTopicDashboards } from "@carlnotes/pipeline/dashboardRebuild"
-import { trackEvent } from "@carlnotes/server/analytics"
-import { purgeEdgeCacheTagAfterDeletion } from "@carlnotes/server/edgePurge"
+import { startWorkflowOnce } from "@carlnotes/pipeline/temporalClient"
 import { reportError } from "@carlnotes/server/monitoring"
 import { zValidator } from "@hono/zod-validator"
 import { and, asc, count, eq, inArray, ne, sql } from "drizzle-orm"
 import { Hono } from "hono"
 import { revokeAppleTokens } from "./appleProvider"
 import { loadAppleProviderOptions } from "./auth"
-import { isAllowed } from "./authorization"
+import { toAllowedUserId } from "./authorization"
 import { cancelUserSubscription } from "./billing"
-import { loadChatAttachmentObjectKeys } from "./chat/chatAttachmentReads"
 import { type AnalyticsProperties, type AppEnv, currentUser, toAnalyticsProperties } from "./currentUser"
-import { clearPages, toUserAvatarCacheTag } from "./edgeCache"
 import { deleteRevenueCatCustomer } from "./storeBilling"
 import { deleteTeamRow, purgeDeletedTeamAtEdge } from "./team/deleteTeam"
-import { type DeletedTopicCleanup, deleteTopic } from "./topic/deleteTopic"
-import { loadTopicPostObjectKeys } from "./topicPost/topicPostObjectKeys"
 
 // the error that both close routes send with a 503 while Redis is unreachable
 const ACCOUNT_CLOSE_UNAVAILABLE_TEXT = "closing an account is unavailable for a moment. try again"
@@ -60,21 +64,28 @@ async function setNewTeamLeaders(userId: string): Promise<void> {
 	// Select the oldest active successor in each team. Keep a stable tie-breaker for equal join times.
 	const promoted = new Set<string>()
 	for (let start = 0; start < onlyLeaderTeamRows.length; start += 500) {
+		// this batch's team ids and their successors
 		const ids = onlyLeaderTeamRows.slice(start, start + 500).map((row) => row.teamId)
 		const successors = db
 			.selectDistinctOn([teamMembers.teamId], { teamId: teamMembers.teamId, userId: teamMembers.userId })
 			.from(teamMembers)
 			.where(and(inArray(teamMembers.teamId, ids), eq(teamMembers.isActive, true), ne(teamMembers.userId, userId)))
 			.orderBy(teamMembers.teamId, asc(teamMembers.createdAt), teamMembers.userId)
+
+		// promote each team's successor to leader
 		const rows = await db
 			.update(teamMembers)
 			.set({ role: "leader" })
 			.where(sql`(${teamMembers.teamId},${teamMembers.userId}) in ${successors}`)
 			.returning({ teamId: teamMembers.teamId })
+
+		// keep the teams that got a new leader
 		for (const row of rows) {
 			promoted.add(row.teamId)
 		}
 	}
+
+	// a team with nobody to promote is deleted
 	for (const { teamId } of onlyLeaderTeamRows) {
 		if (promoted.has(teamId)) {
 			continue
@@ -91,138 +102,158 @@ async function setNewTeamLeaders(userId: string): Promise<void> {
 }
 
 /**
- * Closes an account and everything it owns, or returns "missing" if there is no such user.
- * Returns "unavailable" with nothing deleted if a configured Redis is unreachable at the first sign-out.
- * Whatever can still spend money is canceled first, so a user cannot get charged without a row to explain it.
+ * Starts closing an account, or returns "missing" if there is no such user. Returns "unavailable" with nothing changed
+ * if a configured Redis is unreachable at the first sign-out. The account is marked as closing, so no credential works,
+ * then whatever can still spend money is canceled before anything is deleted. Its teams are settled, it is signed out
+ * everywhere, and the account close's workflow deletes its topics and its row. A step that fails clears the mark, so the
+ * user can sign in and close the account again. One start of an account's close runs at a time, and a close requested
+ * while one runs starts nothing. A close of an account already closing runs every step again.
  */
-export async function deleteUser(
+export async function startAccountClose(
 	actingUserId: string,
 	targetUserId: string,
 	analyticsProperties: AnalyticsProperties,
-): Promise<"deleted" | "missing" | "unavailable"> {
-	// sign the account out of Redis before anything else and stop if a configured Redis is unreachable.
-	// the user row's cascade deletes the Postgres sessions and never the Redis sessions
+): Promise<"started" | "missing" | "unavailable"> {
+	// sign the account out of Redis before anything else and stop if a configured Redis is unreachable
 	const isUserSessionsRevoked = await revokeUserSessions(targetUserId)
 	if (!isUserSessionsRevoked && Bun.env.REDIS_URL) {
 		return "unavailable"
 	}
 
-	// a team this user leads alone is settled before the row is deleted, so the deletion is never held up
-	await setNewTeamLeaders(targetUserId)
+	// run the start under the account's lease. a close requested while another start runs starts nothing
+	const startResult = await runWithJobLease({
+		jobName: `account-close:${targetUserId}`,
+		runTask: () => runAccountCloseStart(actingUserId, targetUserId, analyticsProperties),
+	})
+	return startResult ?? "started"
+}
 
+// mark the account as closing, cancel its services, settle its teams, sign it out, and start the account close's
+// workflow. an account an earlier start marked runs every step again, because that start may have stopped partway and
+// each step cancels or deletes nothing twice
+async function runAccountCloseStart(
+	actingUserId: string,
+	targetUserId: string,
+	analyticsProperties: AnalyticsProperties,
+): Promise<"started" | "missing"> {
+	// the account, or "missing" if it is gone
 	const [user] = await db
-		.select({ id: users.id, litellmVirtualKey: users.litellmVirtualKey })
+		.select({ id: users.id, litellmVirtualKey: users.litellmVirtualKey, closingAt: users.closingAt })
 		.from(users)
 		.where(eq(users.id, targetUserId))
 	if (!user) {
 		return "missing"
 	}
 
-	// the two things that can still spend money go first, while the account is whole
-	await cancelUserSubscription(targetUserId)
-	if (user.litellmVirtualKey) {
-		await deleteLiteLLMKey(user.litellmVirtualKey)
+	// the workflow's input
+	const accountCloseInput: AccountCloseInput = {
+		userId: targetUserId,
+		actingUserId,
+		deletedLiteLLMVirtualKey: user.litellmVirtualKey,
+		analyticsProperties,
 	}
 
-	// each owned topic goes through the topic delete
-	const ownedTopics = await db.select({ id: topics.id }).from(topics).where(eq(topics.ownerId, targetUserId))
-	await deleteOwnedTopics(ownedTopics, actingUserId, analyticsProperties)
-
-	// sign out again any session cached while the account was closing.
-	// the steps above cannot run twice, so a failed sign-out is reported and the close goes on
-	const isUserSessionsRevokedAgain = await revokeUserSessions(targetUserId)
-	if (!isUserSessionsRevokedAgain && Bun.env.REDIS_URL) {
-		reportError(new Error("could not sign a closing account out of redis"), "api-route", { userId: targetUserId })
+	// mark the account as closing first, so no session or credential works while its services are canceled
+	const isMarkedByEarlierStart = user.closingAt !== null
+	if (!isMarkedByEarlierStart) {
+		await markAccountClosing(targetUserId)
 	}
+	try {
+		// cancel what can still spend money while the account is whole, then the account's other providers
+		await cancelAccountServices({ userId: targetUserId, litellmVirtualKey: user.litellmVirtualKey })
 
-	// revoke the account's Sign in with Apple tokens while its accounts rows still exist.
-	// a failed revoke is reported, and the close goes on
-	await revokeAppleTokens(await loadAppleProviderOptions(), targetUserId)
+		// settle a team this user leads alone before the row is deleted, so the deletion is never held up, then sign the
+		// account out everywhere
+		await setNewTeamLeaders(targetUserId)
+		await signOutClosingAccount(targetUserId)
 
-	// delete the account's RevenueCat customer while its users row still names it.
-	// a failed delete is reported, and the close goes on
-	await deleteRevenueCatCustomer(targetUserId).catch((error: unknown) => {
-		reportError(error, "api-route", { userId: targetUserId })
-	})
-
-	// record the keys of everything kept in chat, on any topic, of the topic posts written on other users' topics, of
-	// the Dashboards' share images, of the avatar, and of the user's unchecked avatar, then delete the user row
-	// and the unchecked image's row in one transaction, so the keys survive the cascade
-	const { deletedUserRow, objectKeys } = await db.transaction(async (transaction) => {
-		const chatAttachmentObjectKeys = await loadChatAttachmentObjectKeys({ userId: targetUserId }, transaction)
-		const topicPostObjectKeys = await loadTopicPostObjectKeys({ authorUserId: targetUserId }, transaction)
-		const dashboardImageKeys = await deleteDashboardSnapshotRows(transaction, toPersonalDashboardSubjects(targetUserId))
-		const [deletedUserRow] = await transaction.delete(users).where(eq(users.id, targetUserId)).returning({
-			litellmVirtualKey: users.litellmVirtualKey,
-			avatarKey: users.avatarKey,
-			uncheckedAvatarKey: users.uncheckedAvatarKey,
-		})
-		await deleteUncheckedImage(transaction, { subjectKind: "userAvatar", subjectId: targetUserId })
-
-		// every key as pending
-		const objectKeys = [
-			...chatAttachmentObjectKeys,
-			...topicPostObjectKeys,
-			...dashboardImageKeys,
-			...(deletedUserRow?.avatarKey ? [deletedUserRow.avatarKey] : []),
-			...(deletedUserRow?.uncheckedAvatarKey ? [deletedUserRow.uncheckedAvatarKey] : []),
-		]
-		await recordPendingObjectDeletions({ handle: transaction, objectKeys })
-		return { deletedUserRow, objectKeys }
-	})
-
-	// delete the objects once the row is gone
-	await rebuildPlatformDashboard(true)
-	await deleteStoredObjects(objectKeys)
-
-	// delete a LiteLLM key that was stored while the account was closing.
-	// a failed delete is reported, and the close goes on
-	if (deletedUserRow?.litellmVirtualKey && deletedUserRow.litellmVirtualKey !== user.litellmVirtualKey) {
-		await deleteLiteLLMKey(deletedUserRow.litellmVirtualKey).catch((error: unknown) => {
-			console.error(`could not delete the litellm key stored while closing the account of user ${targetUserId}`, error)
-			reportError(error, "api-route", { userId: targetUserId })
-		})
+		// start the workflow that deletes the topics and the row
+		await startAccountCloseWorkflow(accountCloseInput)
+	} catch (error) {
+		// a failed first start clears its mark. an earlier start's workflow may be running, so its mark stays
+		if (!isMarkedByEarlierStart) {
+			await clearAccountClosing(targetUserId)
+		}
+		throw error
 	}
-
-	// clear the profile and the Topic and Podcast Dashboards, with the account's avatar at the edge, now that the row
-	// is gone
-	await clearPages({
-		profileUserIds: [targetUserId],
-		dashboardSubjects: toPersonalDashboardSubjects(targetUserId),
-		extraCacheTags: [toUserAvatarCacheTag(targetUserId)],
-	})
-
-	// the row is gone, so this analytics event is the only record of who closed it
-	trackEvent("account_deleted", actingUserId, {
-		...analyticsProperties,
-		targetUserId,
-		isSelf: actingUserId === targetUserId,
-	})
-	return "deleted"
+	return "started"
 }
 
-// closing an account: an admin closing someone else's, and a user closing their own
+// the account to cancel the services of, and its LiteLLM key
+type CancelAccountServicesOptions = { userId: string; litellmVirtualKey: string | null }
+
+// cancel the two things that can still spend money, then revoke the account's Sign in with Apple tokens and delete its
+// RevenueCat customer while its rows still name them
+async function cancelAccountServices({ userId, litellmVirtualKey }: CancelAccountServicesOptions): Promise<void> {
+	// the subscription and the LiteLLM key. a failure of either stops the close with the account whole
+	await cancelUserSubscription(userId)
+	if (litellmVirtualKey) {
+		await deleteLiteLLMKey(litellmVirtualKey)
+	}
+
+	// a failed Apple revoke or RevenueCat delete is reported, and the close goes on
+	await revokeAppleTokens(await loadAppleProviderOptions(), userId).catch((error: unknown) => {
+		reportError(error, "auth", { userId })
+	})
+	await deleteRevenueCatCustomer(userId).catch((error: unknown) => {
+		reportError(error, "api-route", { userId })
+	})
+}
+
+// sign a closing account out everywhere: Redis's session copies, then every credential it holds in Postgres, which a
+// session read falls back to and a bearer token or API key authenticates with. then clear its pages, so they read as
+// missing at once
+async function signOutClosingAccount(userId: string): Promise<void> {
+	// sign out of Redis again, for a session cached since the first sign-out. the steps before cannot run twice, so a
+	// failed sign-out is reported and the close goes on
+	const isUserSessionsRevoked = await revokeUserSessions(userId)
+	if (!isUserSessionsRevoked && Bun.env.REDIS_URL) {
+		reportError(new Error("could not sign a closing account out of redis"), "api-route", { userId })
+	}
+
+	// delete the credentials, then the pages' copies
+	await deleteAccountCredentials(userId)
+	await clearAccountPages(userId)
+}
+
+// start the account close's workflow under the account's id, which a second close joins. a failed close may start again
+function startAccountCloseWorkflow(accountCloseInput: AccountCloseInput): Promise<void> {
+	return startWorkflowOnce({
+		workflow: ACCOUNT_CLOSE_WORKFLOW,
+		taskQueue: ACCOUNT_CLOSE_TASK_QUEUE,
+		workflowId: toAccountCloseWorkflowId(accountCloseInput.userId),
+		args: [accountCloseInput],
+		workflowIdReusePolicy: "ALLOW_DUPLICATE_FAILED_ONLY",
+	})
+}
+
+// closing an account: an admin closing someone else's, and a user closing their own. each responds 202 once the
+// account close's workflow has started
 export const usersRoute = new Hono<AppEnv>()
 	.delete("/admin/users/:id", async (context) => {
-		// reject a signed-out visitor
-		const userId = currentUser(context)
-		if (!userId) {
-			return context.json({ error: "unauthorized" }, 401)
-		}
 		// closing someone else's account is admin only
-		if (!(await isAllowed(userId, "admin:deleteUser"))) {
-			return context.json({ error: "forbidden" }, 403)
+		const userId = await toAllowedUserId(context, "admin:deleteUser")
+		if (typeof userId !== "string") {
+			return userId
 		}
 		// an admin closes their own account from their account page. the admin console never deletes the current user
 		if (context.req.param("id") === userId) {
 			return context.json({ error: "close your own account from the account page" }, 409)
 		}
-		// close the account or send a 503 if a configured Redis is unreachable
-		const deleteUserResult = await deleteUser(userId, context.req.param("id"), toAnalyticsProperties(context))
-		if (deleteUserResult === "unavailable") {
+		// start the close or send a 503 if a configured Redis is unreachable
+		const startAccountCloseResult = await startAccountClose(
+			userId,
+			context.req.param("id"),
+			toAnalyticsProperties(context),
+		)
+		if (startAccountCloseResult === "unavailable") {
 			return context.json({ error: ACCOUNT_CLOSE_UNAVAILABLE_TEXT }, 503)
 		}
-		return deleteUserResult === "deleted" ? context.json({ ok: true }) : context.json({ error: "not found" }, 404)
+
+		// accept a close that started, and reject a user who is gone
+		return startAccountCloseResult === "started"
+			? context.json({ ok: true }, 202)
+			: context.json({ error: "not found" }, 404)
 	})
 	.post("/users/me/invite-access", zValidator("json", inviteAccessPayload), async (context) => {
 		// reject a signed-out visitor
@@ -253,58 +284,11 @@ export const usersRoute = new Hono<AppEnv>()
 		if (!userId) {
 			return context.json({ error: "unauthorized" }, 401)
 		}
-		// close the user's own account or send a 503 if a configured Redis is unreachable.
+		// start closing the user's own account or send a 503 if a configured Redis is unreachable.
 		// an account already gone counts as closed
-		const deleteUserResult = await deleteUser(userId, userId, toAnalyticsProperties(context))
-		if (deleteUserResult === "unavailable") {
+		const startAccountCloseResult = await startAccountClose(userId, userId, toAnalyticsProperties(context))
+		if (startAccountCloseResult === "unavailable") {
 			return context.json({ error: ACCOUNT_CLOSE_UNAVAILABLE_TEXT }, 503)
 		}
-		return context.json({ ok: true })
+		return context.json({ ok: true }, 202)
 	})
-
-// Keep featured-order updates serial. Release the cache work and its snapshots four topics at a time.
-async function deleteOwnedTopics(
-	ownedTopics: { id: string }[],
-	actingUserId: string,
-	analyticsProperties: AnalyticsProperties,
-): Promise<void> {
-	const failures: unknown[] = []
-	const tags = new Set<string>()
-	const subjects = new Map<string, DeletedTopicCleanup["topic"]>()
-	async function attempt(action: () => Promise<unknown>): Promise<void> {
-		try {
-			await action()
-		} catch (error) {
-			failures.push(error)
-		}
-	}
-	for (const group of toChunks(ownedTopics, 4)) {
-		const batch: DeletedTopicCleanup[] = []
-		try {
-			for (const topic of group) {
-				await deleteTopic(actingUserId, topic.id, analyticsProperties, batch)
-			}
-		} catch (error) {
-			failures.push(error)
-		}
-		// Finish every committed deletion before propagating failures.
-		for (const entry of batch) {
-			const { ownerId, teamId } = entry.topic
-			subjects.set(JSON.stringify([ownerId, teamId]), entry.topic)
-		}
-		await Promise.all(batch.map((entry) => attempt(() => entry.cleanup(tags))))
-		await attempt(() => deleteStoredObjects(batch.flatMap((entry) => entry.objectKeys)))
-		if (failures.length) {
-			break
-		}
-	}
-	for (const group of toChunks([...tags], 100)) {
-		await attempt(() => purgeEdgeCacheTagAfterDeletion(...group))
-	}
-	if (subjects.size) {
-		await attempt(() => rebuildTopicDashboards(...subjects.values()))
-	}
-	if (failures.length) {
-		throw failures.length === 1 ? failures[0] : new AggregateError(failures, "Account topic deletion failed")
-	}
-}

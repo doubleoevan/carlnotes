@@ -7,7 +7,7 @@ import {
 	MAX_FINDING_MECHANISM_CHARS,
 	MAX_FINDING_NOTE_CHARS,
 	MAX_FIX_SKETCH_LINES,
-} from "@carlnotes/contracts/inspections"
+} from "@carlnotes/contracts/inspectionFindings"
 import { db } from "@carlnotes/db"
 import {
 	inspectionFindingEvents,

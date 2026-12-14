@@ -1,13 +1,15 @@
 // an inspection Topic's actions, the same on the web and in the app: the words of the Inspect button, its running label
 // and stop, Check again, and the line of each pause, failure, and refusal
 import type { UnknownCase } from "@carlnotes/contracts/enums"
+import type {
+	InspectionRepositoryModulesRefusal,
+	InspectionRepositoryModulesRefusalResponse,
+	InspectionRepositoryModulesResponse,
+} from "@carlnotes/contracts/inspectionRepositories"
 import {
 	INSPECTION_SIZE_LIMIT_BYTES,
 	type InspectionFailureReason,
 	type InspectionPauseReason,
-	type InspectionRepositoryModulesRefusal,
-	type InspectionRepositoryModulesRefusalResponse,
-	type InspectionRepositoryModulesResponse,
 	type InspectionStartRefusalResponse,
 	type RepositoryModule,
 	toMegabyteText,

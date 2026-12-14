@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { MODULE_SYMBOL_NAME } from "@carlnotes/contracts/inspections"
+import { MODULE_SYMBOL_NAME } from "@carlnotes/contracts/inspectionFindings"
 import { findSecretValues } from "@carlnotes/pipeline/inspections/secretValues"
 import {
 	type AssembleFixPromptOptions,

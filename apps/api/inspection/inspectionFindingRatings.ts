@@ -2,7 +2,7 @@
 // its Topic sets or clears. the ratings are stored, and nothing reads them into the finder yet
 
 import type { ratings } from "@carlnotes/contracts/enums"
-import type { InspectionFinding } from "@carlnotes/contracts/inspections"
+import type { InspectionFinding } from "@carlnotes/contracts/inspectionFindings"
 import { db } from "@carlnotes/db"
 import { inspectionFindingRatings, inspectionFindings } from "@carlnotes/db/schema/inspections"
 import { and, eq } from "drizzle-orm"

@@ -463,6 +463,10 @@ until explicit deletion. Released read contracts retain nullable expiry fields a
 survive the MCP picker outside matching and open from the shared AI sender label; missing references remain plain
 labels.
 
+- `topicDeletion.ts` — `deleteAllowedTopic`, the api's topic delete of a topic and everything it includes, with its
+  cleanup and object deletes, over `deleteTopicWithDeferredCleanup`, which the worker's account close runs to return the
+  cleanup and the object keys for later. `chat/chatAttachmentObjectKeys.ts` lists a user's or a topic's chat attachment
+  files, and `topicPosts/topicPostObjectKeys.ts` a Topic Post's stored objects, for the deletes that schedule them.
 - `topicPosts/` — what follows a Topic Post's publish. `summarizeTopicPost.ts` builds the `summarize-topic-post` prompt
   with the title and the text fenced and writes the summary, or for a link Topic Post the `summarize-link-topic-post`
   prompt with its Topic, its site, the first 12,000 characters of its page's text, and its note fenced, written once

@@ -1,7 +1,7 @@
 // inspection email content tests: the first five Inspection Findings in chapter order, the podcast episode's page, and each
 // recipient's unsubscribe link and headers
 import { afterEach, beforeEach, expect, test } from "bun:test"
-import type { InspectionFindingImpact, InspectionFindingStatus } from "@carlnotes/contracts/inspections"
+import type { InspectionFindingImpact, InspectionFindingStatus } from "@carlnotes/contracts/inspectionFindings"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import {
 	type EmailInspectionFindingRow,

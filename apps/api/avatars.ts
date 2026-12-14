@@ -7,6 +7,7 @@ import type { ModerationCategory } from "@carlnotes/contracts/moderation"
 import type { ProfileIdentity } from "@carlnotes/contracts/profiles"
 import type { TeamIdentity } from "@carlnotes/contracts/teamIdentity"
 import { db } from "@carlnotes/db"
+import { toOpenAccountFilter } from "@carlnotes/db/accountClosing"
 import {
 	AVATAR_EXTENSIONS,
 	replaceAvatar,
@@ -19,7 +20,7 @@ import { users } from "@carlnotes/db/schema/users"
 import { recordPendingObjectDeletionBeforeUpload, uploadAttachment } from "@carlnotes/db/store"
 import { type StoredAvatar, toStoredAvatar } from "@carlnotes/pipeline/avatarImages"
 import { toDataUrl } from "@carlnotes/server/dataUrl"
-import { eq } from "drizzle-orm"
+import { and, eq } from "drizzle-orm"
 import { toObjectionableImageCategory } from "./moderation"
 
 // an avatar is shown at 64 pixels and under, so a large file buys nothing and costs storage on every account
@@ -200,11 +201,11 @@ type UserAvatarRow = Pick<
 
 /**
  * Loads a user's id, name, join time, avatar columns, and saved profile viewer count, read once in a request that only
- * reads, or undefined for no such user.
+ * reads, or undefined for no such user or a closing one.
  */
 export async function loadUserAvatarRow(userId: string): Promise<UserAvatarRow | undefined> {
 	const userRowById = await memoizeRowsById("user-avatar-rows", [userId], async () => {
-		// the user's row by its id
+		// the user's row by its id, unless the account is closing
 		const userRows = await db
 			.select({
 				id: users.id,
@@ -214,7 +215,7 @@ export async function loadUserAvatarRow(userId: string): Promise<UserAvatarRow |
 				profileViewerCount: users.profileViewerCount,
 			})
 			.from(users)
-			.where(eq(users.id, userId))
+			.where(and(eq(users.id, userId), toOpenAccountFilter()))
 		return new Map(userRows.map((userRow) => [userRow.id, userRow]))
 	})
 	return userRowById.get(userId)

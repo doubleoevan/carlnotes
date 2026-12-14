@@ -2,8 +2,10 @@ import type { OwnerTopic } from "@carlnotes/contracts/activity"
 import type { ProfileIdentity } from "@carlnotes/contracts/profiles"
 import type { TeamIdentity } from "@carlnotes/contracts/teamIdentity"
 import { type ComponentType, type ReactNode, useState } from "react"
-import { toOwnerTopicsTableColumns } from "../lib/ownerTopicsTableColumns"
+import type { ServerCardPages } from "../hooks/useServerPagedCards"
+import { ownerTopicSortValues, toOwnerTopicsTableColumns } from "../lib/ownerTopicsTableColumns"
 import type { TableColumn } from "./DataTable"
+import { ServerPagedTable } from "./ServerPagedTable"
 
 // the detail a topic row opens: its scans this month, or, in the admin console, its followers
 export type OwnerTopicDetail = "scans" | "subscribers"
@@ -37,6 +39,7 @@ export type OwnerTopicsTableElements = {
  */
 export function OwnerTopicsTable({
 	topics,
+	tablePages,
 	profileUserId,
 	canListSubscribers = false,
 	isPending = false,
@@ -57,6 +60,8 @@ export function OwnerTopicsTable({
 	},
 }: {
 	topics: OwnerTopic[]
+	// the server's pages of the topics, or undefined for a table that holds every topic
+	tablePages?: ServerCardPages<OwnerTopic>
 	// on a profile, the person whose rows show the email switch and the month's cost. the rows of topics they don't
 	// own show neither, and every row names its team or owner
 	profileUserId?: string
@@ -121,14 +126,22 @@ export function OwnerTopicsTable({
 		return <EmptyCard text="No topics yet." className={className} />
 	}
 	return (
-		<Table
-			className={className}
-			topics={topics}
+		<ServerPagedTable
+			tablePages={tablePages}
+			rows={topics}
 			columns={columns}
-			renderDetail={(topic) => {
-				const detail = openDetailByTopicId[topic.id]
-				return detail ? <Detail topic={topic} detail={detail} onClose={() => closeDetail(topic.id)} /> : null
-			}}
+			valueByKey={ownerTopicSortValues}
+			renderTable={(pageTopics, pageColumns) => (
+				<Table
+					className={className}
+					topics={pageTopics}
+					columns={pageColumns}
+					renderDetail={(topic) => {
+						const detail = openDetailByTopicId[topic.id]
+						return detail ? <Detail topic={topic} detail={detail} onClose={() => closeDetail(topic.id)} /> : null
+					}}
+				/>
+			)}
 		/>
 	)
 }

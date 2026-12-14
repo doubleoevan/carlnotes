@@ -6,7 +6,8 @@ import { DAY_MS, isUtcWeekend } from "@carlnotes/contracts/time"
 import { db } from "@carlnotes/db"
 import { scans } from "@carlnotes/db/schema/scans"
 import { topics } from "@carlnotes/db/schema/topics"
-import { and, eq, inArray, isNull, lt, max, or, type SQL, sql } from "drizzle-orm"
+import { users } from "@carlnotes/db/schema/users"
+import { and, eq, inArray, isNotNull, isNull, lt, max, notExists, or, type SQL, sql } from "drizzle-orm"
 
 /**
  * Returns the start of each Topic's last completed Scan, as a subquery that a query joins laterally to its Topics, so
@@ -29,7 +30,8 @@ export function toLastCompletedScans() {
  * Scan.
  * A Topic is scheduled if it has no completed Scan, or if its last completed Scan is older than its frequency window.
  * A failed Scan counts as completed.
- * A scanned weekdays Topic is never scheduled on a UTC weekend, and an inspection Topic is never scheduled.
+ * A scanned weekdays Topic is never scheduled on a UTC weekend, and an inspection Topic or a closing account's Topic is
+ * never scheduled.
  */
 export function toScheduledTopicFilter(
 	now: Date,
@@ -50,8 +52,16 @@ export function toScheduledTopicFilter(
 		),
 	)
 
+	// a closing account's Topics wait for its close to delete them, so none of them is scheduled
+	const openOwnerFilter = notExists(
+		db
+			.select({ id: users.id })
+			.from(users)
+			.where(and(eq(users.id, topics.ownerId), isNotNull(users.closingAt))),
+	)
+
 	// an inspection Topic runs Inspections on its own schedule and never a Scan
-	return and(isNull(topics.inspectionKind), scheduledFrequencyFilter)
+	return and(isNull(topics.inspectionKind), openOwnerFilter, scheduledFrequencyFilter)
 }
 
 // how long a Topic's frequency keeps it from re-scanning. daily and weekdays rescan after a day, weekly after a week

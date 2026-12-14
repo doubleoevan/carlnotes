@@ -1,7 +1,7 @@
 // verification tests: a report that passes, a top-level report, the fingerprint of a moved finding, a repeat report,
 // and each refusal with a reason the model can correct
 import { describe, expect, test } from "bun:test"
-import { MODULE_SYMBOL_NAME } from "@carlnotes/contracts/inspections"
+import { MODULE_SYMBOL_NAME } from "@carlnotes/contracts/inspectionFindings"
 import {
 	toUniqueInspectionFindings,
 	type VerifiedInspectionFinding,

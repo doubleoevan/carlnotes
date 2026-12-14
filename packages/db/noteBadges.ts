@@ -1,6 +1,20 @@
 // the unread note badge counts. what changed in a note since a user last opened it, and the read that clears it
 import type { NoteBadge } from "@carlnotes/contracts/notes"
-import { and, count, eq, gt, inArray, isNotNull, isNull, ne, or, type SQL, type SQLWrapper, sql } from "drizzle-orm"
+import {
+	and,
+	count,
+	eq,
+	exists,
+	gt,
+	inArray,
+	isNotNull,
+	isNull,
+	ne,
+	or,
+	type SQL,
+	type SQLWrapper,
+	sql,
+} from "drizzle-orm"
 import { union } from "drizzle-orm/pg-core"
 import { readBadgeCache } from "./badgeCache"
 import { toNotUserBlockedAuthorFilter } from "./contentFilters"
@@ -33,13 +47,28 @@ async function loadPageNoteBadges(
 		return []
 	}
 
-	// every note on those pages the user may see, with their own read time beside it.
-	// a private note is its owner's alone, so it never reaches anybody else's badge
+	// the notes on those pages the user may see. a private note is its owner's alone, so it never reaches anybody
+	// else's badge
 	const pageFilter = or(
 		topicIds.length > 0 ? inArray(notes.topicId, topicIds) : undefined,
 		inArray(notes.teamId, teamIds),
 	)
-	const viewableNotes = await db
+	const isViewable = or(ne(notes.visibility, "private"), eq(notes.ownerUserId, userId))
+
+	// only a note with an unread edit or an unread comment can hold a badge
+	const unreadEditFilter = toUnreadEditFilter({
+		userId: sql`${userId}`,
+		bodyEditedAt: notes.bodyEditedAt,
+		lastEditorUserId: notes.lastEditorUserId,
+	})
+	const unreadCommentQuery = db
+		.select({ noteId: noteComments.noteId })
+		.from(noteComments)
+		.where(and(eq(noteComments.noteId, notes.id), toUnreadCommentFilter(userId)))
+	const hasUnreadChange = or(unreadEditFilter, exists(unreadCommentQuery))
+
+	// the notes that hold something unread, with the user's own read time beside each
+	const unreadNotes = await db
 		.select({
 			id: notes.id,
 			name: notes.name,
@@ -55,29 +84,29 @@ async function loadPageNoteBadges(
 		.leftJoin(noteReads, and(eq(noteReads.noteId, notes.id), eq(noteReads.userId, userId)))
 		.leftJoin(topics, eq(topics.id, notes.topicId))
 		.leftJoin(teams, eq(teams.id, notes.teamId))
-		.where(and(pageFilter, or(ne(notes.visibility, "private"), eq(notes.ownerUserId, userId))))
+		.where(and(pageFilter, isViewable, hasUnreadChange))
 
 	// the comments each note received since this user last read it
 	const unreadCommentsByNoteId = await loadUnreadCommentCounts(
 		userId,
-		viewableNotes.map((viewableNote) => viewableNote.id),
+		unreadNotes.map((unreadNote) => unreadNote.id),
 	)
 
 	// a note with no updates is filtered out
 	const noteBadges: NoteBadge[] = []
-	for (const viewableNote of viewableNotes) {
-		const unreadEdits = toUnreadEdits(userId, viewableNote)
-		const unreadComments = unreadCommentsByNoteId.get(viewableNote.id) ?? 0
+	for (const unreadNote of unreadNotes) {
+		const unreadEdits = toUnreadEdits(userId, unreadNote)
+		const unreadComments = unreadCommentsByNoteId.get(unreadNote.id) ?? 0
 		if (unreadEdits === 0 && unreadComments === 0) {
 			continue
 		}
 		noteBadges.push({
-			noteId: viewableNote.id,
-			topicId: viewableNote.topicId,
-			teamId: viewableNote.teamId,
-			teamIds: toPageTeamIds(viewableNote, teamIdsByTopicId),
-			noteName: viewableNote.name,
-			pageName: viewableNote.topicName ?? viewableNote.teamName ?? "",
+			noteId: unreadNote.id,
+			topicId: unreadNote.topicId,
+			teamId: unreadNote.teamId,
+			teamIds: toPageTeamIds(unreadNote, teamIdsByTopicId),
+			noteName: unreadNote.name,
+			pageName: unreadNote.topicName ?? unreadNote.teamName ?? "",
 			unreadEdits,
 			unreadComments,
 		})
@@ -165,19 +194,11 @@ export async function loadNoteCounts(userIds: string[]): Promise<Map<string, num
 			),
 		)
 
-	// the comments a note received from somebody else since the user last read it, a blocked person's left out. a
-	// closed account leaves a null author
+	// the comments a note received from somebody else since the user last read it
 	const unreadCommentCountQuery = db
 		.select({ unreadCommentCount: count() })
 		.from(noteComments)
-		.where(
-			and(
-				eq(noteComments.noteId, viewableNotes.noteId),
-				or(isNull(noteComments.authorUserId), ne(noteComments.authorUserId, viewableNotes.userId)),
-				toNotUserBlockedAuthorFilter(viewableNotes.userId, noteComments.authorUserId),
-				or(isNull(noteReads.readAt), gt(noteComments.createdAt, noteReads.readAt)),
-			),
-		)
+		.where(and(eq(noteComments.noteId, viewableNotes.noteId), toUnreadCommentFilter(viewableNotes.userId)))
 
 	// a user's count: their notes with an unread edit, plus every note's unread comments
 	const unreadEditCount = sql`count(*) filter (where ${toUnreadEditFilter(viewableNotes)})`
@@ -265,19 +286,22 @@ async function loadUnreadCommentCounts(userId: string, noteIds: string[]): Promi
 		return new Map()
 	}
 
-	// count each note's comments from somebody else after the read time. a closed account leaves a null author
+	// count each note's comments from somebody else after the read time
 	const commentRows = await db
 		.select({ noteId: noteComments.noteId, unread: count() })
 		.from(noteComments)
 		.leftJoin(noteReads, and(eq(noteReads.noteId, noteComments.noteId), eq(noteReads.userId, userId)))
-		.where(
-			and(
-				inArray(noteComments.noteId, noteIds),
-				or(isNull(noteComments.authorUserId), ne(noteComments.authorUserId, userId)),
-				toNotUserBlockedAuthorFilter(userId, noteComments.authorUserId),
-				or(isNull(noteReads.readAt), gt(noteComments.createdAt, noteReads.readAt)),
-			),
-		)
+		.where(and(inArray(noteComments.noteId, noteIds), toUnreadCommentFilter(userId)))
 		.groupBy(noteComments.noteId)
 	return new Map(commentRows.map((commentRow) => [commentRow.noteId, commentRow.unread]))
+}
+
+// a comment by somebody other than the user after their read of its note, a blocked person's left out. a closed
+// account leaves a null author, which counts. the read time is the note_reads row that the query joins
+function toUnreadCommentFilter(userId: string | SQLWrapper): SQL | undefined {
+	return and(
+		or(isNull(noteComments.authorUserId), ne(noteComments.authorUserId, userId)),
+		toNotUserBlockedAuthorFilter(userId, noteComments.authorUserId),
+		or(isNull(noteReads.readAt), gt(noteComments.createdAt, noteReads.readAt)),
+	)
 }

@@ -12,6 +12,7 @@ import { tool } from "ai"
 import { z } from "zod"
 import { SPOKEN_BLOCK_START, toTestChatContext } from "./chatContextTestFixtures"
 import { buildNewTopicChatPrompt, buildTeamChatPrompt, buildTopicChatPrompt, toEditTopicBlock } from "./chatPrompts"
+import type { RetrievedFinding } from "./retrieve"
 
 // the settings block names the visibility, the tags, and the scan schedule with its weekly day
 test("the chat prompt states the topic's settings and its weekly scan day", async () => {
@@ -130,6 +131,35 @@ const EMPTY_TEAM_CONTEXT = {
 	scanSummaries: [],
 	docsBlock: "",
 }
+
+// the team chat room's prompt lists every topic the team holds with its prompt, and labels each finding with its topic
+test("the team chat prompt lists every held topic and labels each finding with its topic", async () => {
+	// two topics, with one finding of each
+	const toFinding = (topicName: string, title: string): RetrievedFinding => ({
+		findingId: title,
+		title,
+		url: `https://example.com/${title}`,
+		foundAt: new Date("2026-12-01T00:00:00.000Z"),
+		relevanceScore: 0.9,
+		relevanceExplanation: "on topic",
+		text: "finding text",
+		topicName,
+	})
+	const { prompt } = await buildTeamChatPrompt({
+		...EMPTY_TEAM_CONTEXT,
+		topics: [
+			{ name: "Espresso", prompt: "about espresso" },
+			{ name: "Pour over", prompt: "about pour over" },
+		],
+		findings: [toFinding("Espresso", "crema"), toFinding("Pour over", "bloom")],
+	})
+
+	// both topics with their prompts, and each finding under its topic's name
+	expect(prompt).toContain("### Espresso\nabout espresso")
+	expect(prompt).toContain("### Pour over\nabout pour over")
+	expect(prompt).toContain("### [Espresso] crema")
+	expect(prompt).toContain("### [Pour over] bloom")
+})
 
 // the line every chat's closing rules open with
 const CLOSING_RULES_START = "Voice: first person"

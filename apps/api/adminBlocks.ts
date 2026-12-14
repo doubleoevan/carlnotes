@@ -4,9 +4,9 @@ import { comments } from "@carlnotes/db/schema/social"
 import { users } from "@carlnotes/db/schema/users"
 import { clearUnseenCommentMentions, loadAuthorMentionedUserIds } from "@carlnotes/db/unseenCommentMentions"
 import { and, eq, isNotNull } from "drizzle-orm"
-import { type Context, Hono } from "hono"
-import { isAllowed } from "./authorization"
-import { type AppEnv, currentUser } from "./currentUser"
+import { Hono } from "hono"
+import { toAllowedUserId } from "./authorization"
+import type { AppContext, AppEnv } from "./currentUser"
 import { clearTopicPostPages } from "./edgeCache"
 
 /**
@@ -36,19 +36,11 @@ export async function setAdminBlock(userId: string, blockingAdminUserId: string 
 }
 
 // sets or clears the admin block on a user as the signed-in admin. clearing it restores what it hid
-async function toAdminBlockResponse(
-	context: Context<AppEnv>,
-	userId: string,
-	isAdminBlocked: boolean,
-): Promise<Response> {
-	const adminUserId = currentUser(context)
-	if (!adminUserId) {
-		return context.json({ error: "unauthorized" }, 401)
-	}
-
+async function toAdminBlockResponse(context: AppContext, userId: string, isAdminBlocked: boolean): Promise<Response> {
 	// only an admin blocks a user everywhere
-	if (!(await isAllowed(adminUserId, "admin:setAdminBlock"))) {
-		return context.json({ error: "forbidden" }, 403)
+	const adminUserId = await toAllowedUserId(context, "admin:setAdminBlock")
+	if (typeof adminUserId !== "string") {
+		return adminUserId
 	}
 	const isUserFound = await setAdminBlock(userId, isAdminBlocked ? adminUserId : null)
 	return isUserFound ? context.json({ ok: true }) : context.json({ error: "not found" }, 404)

@@ -2,6 +2,14 @@
 
 import { inspectionKinds, isInspectionEnabled } from "@carlnotes/contracts/enums"
 import { fixPromptFormats, fixPromptQuery } from "@carlnotes/contracts/fixPrompts"
+import {
+	INSPECTION_FINDINGS_PAGE_SIZE,
+	type InspectionFinding,
+	type InspectionFindingStatus,
+	type InspectionFindingsResponse,
+	inspectionDismissalReasons,
+	inspectionFindingStatuses,
+} from "@carlnotes/contracts/inspectionFindings"
 import { INSPECTION_KIND_NAMES } from "@carlnotes/contracts/inspectionKinds"
 import {
 	packageChangeKinds,
@@ -9,14 +17,8 @@ import {
 	selectInspectionPackageChanges,
 } from "@carlnotes/contracts/inspectionPackageChanges"
 import {
-	INSPECTION_FINDINGS_PAGE_SIZE,
 	INSPECTION_SIZE_LIMIT_BYTES,
-	type InspectionFinding,
-	type InspectionFindingStatus,
-	type InspectionFindingsResponse,
 	type InspectionSubject,
-	inspectionDismissalReasons,
-	inspectionFindingStatuses,
 	inspectionSubjects,
 	toMegabyteText,
 } from "@carlnotes/contracts/inspections"

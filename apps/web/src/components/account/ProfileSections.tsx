@@ -5,7 +5,11 @@ import {
 	type ProfileSectionsElements,
 	ProfileSections as SharedProfileSections,
 } from "@carlnotes/core/components/ProfileSections"
-import { PROFILE_SECTION_VALUES } from "@carlnotes/core/lib/profileSections"
+import {
+	PROFILE_SECTION_VALUES,
+	toProfileOwnTopicTablePages,
+	toProfileTopicTablePages,
+} from "@carlnotes/core/lib/profileSections"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { useNavigate } from "@tanstack/react-router"
 import { PAGE_SECTIONS_ELEMENTS } from "@/components/common/pageSectionsElements"
@@ -51,10 +55,20 @@ export function ProfileSections({
 					/>
 				}
 				renderOwnerTopicsTable={(ownTopics) => (
-					<OwnerTopicsTable topics={ownTopics} profileUserId={profile.userId} onReloadPage={onReloadProfile} />
+					<OwnerTopicsTable
+						topics={ownTopics}
+						tablePages={toProfileOwnTopicTablePages(profile, ownTopics)}
+						profileUserId={profile.userId}
+						onReloadPage={onReloadProfile}
+					/>
 				)}
 				topicsTable={
-					<TopicsTable topics={profile.topics} includesNonPublicTopics={profile.includesNonPublicTopics} isOwnerShown />
+					<TopicsTable
+						topics={profile.topics}
+						tablePages={toProfileTopicTablePages(profile)}
+						includesNonPublicTopics={profile.includesNonPublicTopics}
+						isOwnerShown
+					/>
 				}
 				teamsTable={
 					<TeamsMembershipTable

@@ -3,11 +3,8 @@
 // a field note that names the Inspection, a finding's title, and the email's sent rows. the finding ranks are asked
 // for again on each attempt. the long ones run on the `inspections` queue, and the comparison, the field notes, the
 // finding titles, the finding ranks, and the short writes on `inspection-writes`
-import type {
-	InspectionFailureReason,
-	InspectionFindingCounts,
-	InspectionStage,
-} from "@carlnotes/contracts/inspections"
+import type { InspectionFindingCounts } from "@carlnotes/contracts/inspectionFindings"
+import type { InspectionFailureReason, InspectionStage } from "@carlnotes/contracts/inspections"
 import { WORKER_SHUTDOWN_FAILURE_TYPE } from "@carlnotes/contracts/scanFailure"
 import { loadSpendControlSettings } from "@carlnotes/db/dailySpendCutoffs"
 import { inspectionGrant } from "@carlnotes/db/inspectionExecution"
@@ -135,13 +132,14 @@ export async function findInspectionFindingsActivity({
 		step = savedStep
 	})
 
-	// Restore the pass fields on this row and cap later work without reading the repository again.
+	// restore the pass fields on this row and limit later work without reading the repository again
 	const storedCheckpoint = await checkpointStore.read()
 	if (
 		storedCheckpoint?.pass.ending &&
 		storedCheckpoint.architecture &&
 		(pinned.hasReadEvidence !== false || storedCheckpoint.pass.ending.status !== "finished")
 	) {
+		// the cost spent before the architecture read, the larger of the saved and the charged cost
 		const { pass, architecture } = storedCheckpoint
 		const savedCost = pass.spentDollars + context.costDollars
 		const chargedCost =
@@ -149,6 +147,7 @@ export async function findInspectionFindingsActivity({
 			architecture.dollars -
 			(storedCheckpoint.rechecks?.spentDollars ?? 0) -
 			(storedCheckpoint.guidanceDollars ?? 0)
+		// lower the architecture read's shared limit to what the reservation leaves, and return the pass's ending
 		const limitCents = toArchitectureAndRecheckLimitCents({
 			inspectionKind: pinned.inspectionKind,
 			reservedCents,
@@ -260,6 +259,7 @@ export async function recheckInspectionFindingsActivity({
 			const options = { ...recheckOptions, checkpointStore, signal, reservedCents }
 			await recheckInspectionFindings(options)
 			await prepareInspectionGuidance(options)
+			// mark the read partial if the rechecks are not complete
 			if (!(await hasCompleteRechecks(options))) {
 				await markPartialRead(pinned)
 			}
@@ -418,11 +418,13 @@ export async function failInspectionActivity({
 	inspectionId: string
 	failureReason: InspectionFailureReason
 }): Promise<void> {
+	// on an error, pause the Inspection if a model call is unsettled, and keep its checkpoint if the provider paused it
 	if (failureReason === "error") {
 		await pauseUnsettledInspection(inspectionId)
 		if (await preserveProviderCheckpoint(inspectionId)) {
 			return
 		}
 	}
+	// end the Inspection as failed
 	await endFailedInspection({ inspectionId, failureReason })
 }

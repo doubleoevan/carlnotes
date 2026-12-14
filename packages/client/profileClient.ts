@@ -1,5 +1,12 @@
 // the user profile api client
-import { type ProfileResponse, profileResponse } from "@carlnotes/contracts/profilePage"
+import {
+	type ProfileResponse,
+	type ProfileTopicCardsPage,
+	type ProfileTopicsPage,
+	profileResponse,
+	profileTopicCardsPage,
+	profileTopicsPage,
+} from "@carlnotes/contracts/profilePage"
 import {
 	type ProfileAudience,
 	type ProfileTeamStatus,
@@ -7,6 +14,7 @@ import {
 } from "@carlnotes/contracts/profiles"
 import type { FeaturedOrderBatch } from "@carlnotes/contracts/topicPayloads"
 import { type TopicPostCardsPage, topicPostCardsPage } from "@carlnotes/contracts/topicPosts"
+import type { TopicFeedKind } from "@carlnotes/contracts/topics"
 import { apiClient, fetchApi, readApiErrorMessage, readApiResponse, readPageResponse } from "./apiClient"
 
 // a user's public profile by id, read for the user audience unless the visitor audience is named, or null if there is
@@ -37,6 +45,36 @@ export async function fetchProfileTopicPostsPage(
 			query: { page: String(page), audience },
 		}),
 		"profile topic posts",
+	)
+}
+
+/**
+ * Fetches one zero-based page of a person's topic cards as the user reads them, in the user audience unless the visitor
+ * audience is named, of one topic kind if the read names one, rejecting a failed read.
+ */
+export async function fetchProfileTopicCardsPage(
+	userId: string,
+	page: number,
+	{ audience, topicKind }: { audience?: ProfileAudience; topicKind?: TopicFeedKind } = {},
+): Promise<ProfileTopicCardsPage> {
+	return readPageResponse(
+		profileTopicCardsPage,
+		apiClient().api.profiles[":userId"]["topic-cards"].$get({
+			param: { userId },
+			query: { page: String(page), audience, topicKind },
+		}),
+		"profile topic cards",
+	)
+}
+
+/**
+ * Fetches one zero-based page of a person's topic table as the user reads it, rejecting a failed read.
+ */
+export async function fetchProfileTopicsPage(userId: string, page: number): Promise<ProfileTopicsPage> {
+	return readPageResponse(
+		profileTopicsPage,
+		apiClient().api.profiles[":userId"].topics.$get({ param: { userId }, query: { page: String(page) } }),
+		"profile topics",
 	)
 }
 

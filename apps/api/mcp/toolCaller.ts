@@ -1,6 +1,8 @@
 // who is calling the mcp server: a visitor, or the user a bearer token resolves to, and the app each one calls from
+
 import { toDeviceProperties, toUserAgentProduct } from "@carlnotes/contracts/userAgent"
 import { db } from "@carlnotes/db"
+import { toOpenAccountFilter } from "@carlnotes/db/accountClosing"
 import { users } from "@carlnotes/db/schema/users"
 import { appUrl } from "@carlnotes/server/appUrl"
 import {
@@ -9,7 +11,7 @@ import {
 	parseAccessTokenAuthorization,
 	verifyJwsAccessToken,
 } from "better-auth/oauth2"
-import { eq } from "drizzle-orm"
+import { and, eq } from "drizzle-orm"
 import { auth, MCP_RESOURCE_URL } from "../auth"
 import type { AnalyticsProperties } from "../currentUser"
 import { loadOAuthClientName } from "./oauthClientNames"
@@ -44,13 +46,18 @@ export async function resolveToolCaller(request: Request): Promise<ToolCaller> {
 		return visitor
 	}
 
-	// read the user's plan, and the registered name of the app the token was issued to
+	// the app the token was issued to
 	const clientId = typeof accessTokenClaims?.azp === "string" ? accessTokenClaims.azp : null
+
+	// read the user's plan, unless the account is closing, and the registered name of the app
 	const [[user], clientName] = await Promise.all([
-		db.select({ plan: users.plan }).from(users).where(eq(users.id, userId)),
+		db
+			.select({ plan: users.plan })
+			.from(users)
+			.where(and(eq(users.id, userId), toOpenAccountFilter())),
 		clientId ? loadOAuthClientName(clientId) : null,
 	])
-	// treat a token whose user is gone as a visitor
+	// treat a token whose user is gone or closing as a visitor
 	if (!user) {
 		return visitor
 	}
@@ -67,10 +74,13 @@ const MCP_JWKS_CACHE_KEY = {}
 // plugin in-process. a DPoP-bound token must come with its proof, checked against the app's public url, since the
 // request reaches the api through a proxy, and against a replay store in the database that every replica shares
 async function verifyMcpAccessToken(request: Request): Promise<AccessTokenClaims | null> {
+	// a request with no bearer or DPoP token has no claims
 	const authorization = parseAccessTokenAuthorization(request.headers.get("authorization"))
 	if (!authorization?.token || authorization.scheme === "Unknown") {
 		return null
 	}
+
+	// verify the signature, then the DPoP proof
 	const { baseURL, internalAdapter } = await auth.$context
 	const requestUrl = new URL(request.url)
 	try {

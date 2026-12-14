@@ -31,17 +31,24 @@ export const CARDS_SECTION_ELEMENTS: CardsSectionElements = {
 	),
 	Grid: ({ children }) => <div className={CARD_GRID_CLASS}>{children}</div>,
 	Cell: ({ isOnPage, children }) => <div className={cn("grid", !isOnPage && SCRIPTED_HIDDEN_CLASS)}>{children}</div>,
-	Pagination: ({ label, pageNumber, pageCount, onOpenPage, pageSearchKey }) =>
+	Pagination: ({ label, pageNumber, pageCount, onOpenPage, onReadAheadPage, pageSearchKey }) =>
 		pageSearchKey ? (
 			<PageLinksPagination
 				label={label}
 				pageNumber={pageNumber}
 				pageCount={pageCount}
 				onOpenPage={onOpenPage}
+				onReadAheadPage={onReadAheadPage}
 				pageSearchKey={pageSearchKey}
 			/>
 		) : (
-			<Pagination ariaLabel={label} pageNumber={pageNumber} pageCount={pageCount} onOpenPage={onOpenPage} />
+			<Pagination
+				ariaLabel={label}
+				pageNumber={pageNumber}
+				pageCount={pageCount}
+				onOpenPage={onOpenPage}
+				onReadAheadPage={onReadAheadPage}
+			/>
 		),
 }
 
@@ -50,15 +57,23 @@ type PageLinksPaginationProps = ComponentProps<CardsSectionElements["Pagination"
 
 // the page buttons of a section the server pages, as links to the page's url at each page, which a reader without
 // JavaScript follows to the server's render of that page. with JavaScript a primary click opens its page in place
-function PageLinksPagination({ label, pageNumber, pageCount, onOpenPage, pageSearchKey }: PageLinksPaginationProps) {
+function PageLinksPagination({
+	label,
+	pageNumber,
+	pageCount,
+	onOpenPage,
+	onReadAheadPage,
+	pageSearchKey,
+}: PageLinksPaginationProps) {
 	const { pathname, searchStr } = useLocation()
 	return (
 		<Pagination
 			ariaLabel={label}
 			pageNumber={pageNumber}
 			pageCount={pageCount}
+			onReadAheadPage={onReadAheadPage}
 			isPagedOnServer
-			renderPageLink={({ linkedPageNumber, label: linkLabel, className, isCurrentPage, onClick }) => (
+			renderPageLink={({ linkedPageNumber, label: linkLabel, className, isCurrentPage, onClick, readAheadProps }) => (
 				<a
 					href={toPageHref({ pathname, searchStr, pageSearchKey, pageNumber: linkedPageNumber })}
 					aria-current={isCurrentPage ? "page" : undefined}
@@ -74,6 +89,7 @@ function PageLinksPagination({ label, pageNumber, pageCount, onOpenPage, pageSea
 						onClick(event)
 						onOpenPage(linkedPageNumber)
 					}}
+					{...readAheadProps}
 				>
 					{linkLabel}
 				</a>

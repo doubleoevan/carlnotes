@@ -2,13 +2,12 @@
 // limits, its finding type, its subject, its file, its line range, its focus line, and its symbol. a refusal returns a
 // reason the model can correct, and a repeat report of a fingerprint replaces the first report's fields
 import type { InspectionKind } from "@carlnotes/contracts/enums"
+import { type InspectionFindingSeverity, MODULE_SYMBOL_NAME } from "@carlnotes/contracts/inspectionFindings"
 import {
 	FINDING_TYPE_SUBJECTS,
 	INSPECTION_KINDS,
-	type InspectionFindingSeverity,
 	type InspectionFindingType,
 	type InspectionSubject,
-	MODULE_SYMBOL_NAME,
 } from "@carlnotes/contracts/inspections"
 import { toFileModulePath } from "./inspectableFiles"
 import { holdsSymbolName, toFileLines, toInspectionFindingFingerprint } from "./inspectionFindingFingerprint"

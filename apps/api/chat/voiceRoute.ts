@@ -27,6 +27,7 @@ import { speechRateLimiter, spokenEventRateLimiter, toolCallerRateLimiter } from
 import { toChatKind } from "./chatPages"
 import { type RecordChatSpendRowOptions, recordChatSpendRow, type VoiceSpendChatTurnKind } from "./chatSpendRows"
 import { toChatRejection } from "./chatTurnAuthorization"
+import { reportModelCallFailure } from "./modelCallFailureReport"
 import { chatSignedOutRejection } from "./privateChat"
 import { publicTopicSpeechRoute } from "./publicTopicSpeechRoute"
 import {
@@ -71,19 +72,12 @@ function rejectVoiceRequest(
 // the response for a model call that failed: a spent key is 402, a failure a retry can fix is 503 with a retry,
 // and any other rejection is 502. the proxy's reason is logged and reported, and never sent
 function rejectModelCall(context: Context, failure: ModelCallFailure, modelCall: VoiceSpendChatTurnKind): Response {
-	console.error(`${modelCall} failed: ${failure.reason}`)
-	// a spent key reads as the chat turn's budget rejection, and is never reported
+	reportModelCallFailure(failure, modelCall)
+	// a spent key reads as the chat turn's budget rejection
 	if (failure.outcome === "budget-spent") {
 		return toChatRejection(context, "budget")
 	}
 
-	// report the failure under a fixed message per model call and outcome, with the reason in the extra fields
-	reportError(new Error(`${modelCall} ${failure.outcome}`), "chat", {
-		modelCall,
-		outcome: failure.outcome,
-		httpStatus: String(failure.httpStatus ?? "none"),
-		reason: failure.reason,
-	})
 	// a rate limit or a failing proxy is worth another attempt in a moment
 	if (failure.outcome === "retryable") {
 		return context.json({ error: `${modelCall} unavailable` }, 503, {
@@ -337,7 +331,7 @@ export const voiceRoute = new Hono<AppEnv>()
 						cost: speechCost({ speechTier: SPOKEN_ANSWER_SPEECH_TIER, inputTokens, audioTokens }),
 						totalTokens: inputTokens + audioTokens,
 					})
-					return context.body(audioBytes as unknown as ArrayBuffer, 200, {
+					return context.body(Buffer.from(audioBytes), 200, {
 						"Content-Type": audioContentType,
 						"Cache-Control": "private, no-store",
 					})

@@ -62,10 +62,24 @@ test("legacy note reads return null while strict transport failures reject", asy
 
 test("empty comments and badges are successful responses", async () => {
 	// only an accepted empty response clears confirmed content
-	stubFetch(Response.json({ comments: [] }))
-	expect(await fetchNoteComments("note-1")).toEqual([])
+	stubFetch(Response.json({ comments: [], nextCursor: null }))
+	expect(await fetchNoteComments("note-1")).toEqual({ comments: [], nextCursor: null })
 	stubFetch(Response.json({ badges: [] }))
 	expect(await fetchNoteBadges()).toEqual([])
+})
+
+test("an earlier comment page sends its cursor and returns the cursor before it", async () => {
+	// the read names the cursor in its query
+	const requestedUrls: string[] = []
+	globalThis.fetch = (async (input: Request | string | URL) => {
+		requestedUrls.push(input instanceof Request ? input.url : String(input))
+		return Response.json({ comments: [], nextCursor: "cursor-3" })
+	}) as unknown as typeof fetch
+	expect(await fetchNoteComments("note-1", { noteCommentCursor: "cursor-2" })).toEqual({
+		comments: [],
+		nextCursor: "cursor-3",
+	})
+	expect(new URL(requestedUrls[0] ?? "", "http://test").searchParams.get("cursor")).toBe("cursor-2")
 })
 
 test.each([403, 404, 500])("comments and badges reject status %i", async (status) => {

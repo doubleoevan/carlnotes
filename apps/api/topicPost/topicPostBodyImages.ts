@@ -15,7 +15,7 @@ import {
 	toTopicPostBodyImageKeyPrefix,
 	toTopicPostBodyImageObjectKeys,
 } from "@carlnotes/pipeline/topicPosts/topicPostBodyImageFiles"
-import { purgeEdgeCacheTagAfterDeletion, toTopicImageCacheTag } from "@carlnotes/server/edgePurge"
+import { purgeEdgeCacheTagsWithDeferredRetry, toTopicImageCacheTag } from "@carlnotes/server/edgePurge"
 import { sanitizeTopicPostHtml } from "../noteHtml"
 import { isValidPathSignature, type SignedPathCheckOptions, toSignedPath } from "../signedImagePaths"
 import type { TopicPostAccessRow, TopicPostRow } from "./topicPosts"
@@ -175,7 +175,7 @@ export async function purgeTopicPostBodyImagesAtEdge(
 ): Promise<void> {
 	const bodyImageCacheTags = toTopicPostBodyImageCacheTags(topicPostRow)
 	if (bodyImageCacheTags.length > 0) {
-		await purgeEdgeCacheTagAfterDeletion(...bodyImageCacheTags)
+		await purgeEdgeCacheTagsWithDeferredRetry(...bodyImageCacheTags)
 	}
 }
 

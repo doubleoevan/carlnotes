@@ -7,31 +7,35 @@ import { toAvatarKeyVersion, toAvatarVersion } from "@carlnotes/contracts/avatar
 import { toCentsFromDollars } from "@carlnotes/contracts/plans"
 import type { TeamPageResponse, TeamSummary } from "@carlnotes/contracts/teams"
 import { db } from "@carlnotes/db"
-import { chatAttachments, chatTurns } from "@carlnotes/db/schema/chat"
-import { inspections } from "@carlnotes/db/schema/inspections"
-import { EMBED_DIMENSIONS, findings, resources, scans } from "@carlnotes/db/schema/scans"
+import { toOpenAccountFilter } from "@carlnotes/db/accountClosing"
+import { loadSpendByUserSince } from "@carlnotes/db/recordedSpend"
+import { chatAttachments } from "@carlnotes/db/schema/chat"
+import { EMBED_DIMENSIONS, findings, resources } from "@carlnotes/db/schema/scans"
 import { teamMembers, teams } from "@carlnotes/db/schema/teams"
 import { attachments, topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
 import { readLiteLLMKeySpend, readLiteLLMSpends } from "@carlnotes/models/litellmProxy"
 import { createConcurrencyLimiter } from "@carlnotes/server/concurrency"
 import { toPositiveInteger } from "@carlnotes/server/envSettings"
-import { and, count, eq, gt, gte, inArray, sql } from "drizzle-orm"
+import { and, count, eq, gt, inArray, sql } from "drizzle-orm"
 import { loadOwnedTopics } from "./activityTopics"
 import { isAdminRole, userBudgetCents } from "./authorization"
 import { withAvatarVersion } from "./avatars"
 import { readWebBillingTotalRevenueCents } from "./billing"
-import { loadTeamSummaries, toSpendByTeamId } from "./team/helpers"
+import { loadTeamSummaries, toCountsByTeamId, toSpendByTeamId } from "./team/helpers"
 import { startOfUtcMonth } from "./topic/quotas"
 
 // Concurrent console reads share pending key lookups and a single proxy request limit.
 const limitSpendReads = createConcurrencyLimiter(8)
 const pendingSpendReads = new Map<string, Promise<number | null>>()
 function readAdminSpend(key: string): Promise<number | null> {
+	// join a read of the same key already in progress
 	const pending = pendingSpendReads.get(key)
 	if (pending) {
 		return pending
 	}
+
+	// start a read under the shared limit, and keep it in the map until it settles
 	const read = limitSpendReads(() => readLiteLLMKeySpend(key)).finally(() => pendingSpendReads.delete(key))
 	pendingSpendReads.set(key, read)
 	return read
@@ -40,15 +44,20 @@ function readAdminSpend(key: string): Promise<number | null> {
 // Coalesce identical pages across concurrent console loads. On older proxies or incomplete key identifiers use bounded single reads.
 const pendingSpendPages = new Map<string, Promise<Map<string, number> | null>>()
 function readSpendPage(rows: { litellmVirtualKey: string | null }[]): Promise<Map<string, number> | null> {
+	// a page of fewer than two keys returns null
 	const keys = rows.flatMap((row) => row.litellmVirtualKey ?? [])
 	if (keys.length < 2) {
 		return Promise.resolve(null)
 	}
+
+	// join a read of the same page already in progress
 	const page = JSON.stringify(keys)
 	const pending = pendingSpendPages.get(page)
 	if (pending) {
 		return pending
 	}
+
+	// start a page read under the shared limit, and keep it in the map until it settles
 	const read = limitSpendReads(() => readLiteLLMSpends(keys)).finally(() => pendingSpendPages.delete(page))
 	pendingSpendPages.set(page, read)
 	return read
@@ -83,8 +92,7 @@ export async function loadAdminUserTopics({
  * One row per user for the admin table: status, topic and team counts, attributed storage, and month-to-date variable cost against their budget.
  */
 export async function loadAdminUsers(after?: string): Promise<AdminUserRow[]> {
-	// the base user rows, the per-user topic and team counts, the attributed storage
-	const monthStart = startOfUtcMonth(new Date())
+	// the page of base user rows
 	const userRows = await db
 		.select({
 			// identity and status
@@ -103,7 +111,8 @@ export async function loadAdminUsers(after?: string): Promise<AdminUserRow[]> {
 			litellmVirtualKey: users.litellmVirtualKey,
 		})
 		.from(users)
-		.where(after ? gt(users.id, after) : undefined)
+		// a closing account leaves the list once its close starts
+		.where(and(after ? gt(users.id, after) : undefined, toOpenAccountFilter()))
 		.orderBy(users.id)
 		.limit(after ? ADMIN_CONSOLE_CONTINUATION_PAGE_SIZE : ADMIN_CONSOLE_FIRST_PAGE_SIZE)
 	if (!userRows.length) {
@@ -111,36 +120,23 @@ export async function loadAdminUsers(after?: string): Promise<AdminUserRow[]> {
 	}
 	// Restrict the grouped reads to this stable user window.
 	const userIds = userRows.map((row) => row.id)
-	const [topicCountRows, teamCountRows, storageByUser, scanSpendRows, chatSpendRows, inspectionSpendRows] =
-		await Promise.all([
-			db
-				.select({ ownerId: topics.ownerId, count: count() })
-				.from(topics)
-				.where(inArray(topics.ownerId, userIds))
-				.groupBy(topics.ownerId),
-			db
-				.select({ userId: teamMembers.userId, count: count() })
-				.from(teamMembers)
-				.where(and(eq(teamMembers.isActive, true), inArray(teamMembers.userId, userIds)))
-				.groupBy(teamMembers.userId),
-			loadAttributedStorage(userIds),
-			db
-				.select({ ownerId: scans.ownerId, dollars: sql<string>`coalesce(sum(${scans.cost}), 0)` })
-				.from(scans)
-				.where(and(gte(scans.startedAt, monthStart), inArray(scans.ownerId, userIds)))
-				.groupBy(scans.ownerId),
-			db
-				.select({ userId: chatTurns.userId, dollars: sql<string>`coalesce(sum(${chatTurns.cost}), 0)` })
-				.from(chatTurns)
-				.where(and(gte(chatTurns.createdAt, monthStart), inArray(chatTurns.userId, userIds)))
-				.groupBy(chatTurns.userId),
-			// an Inspection bills the Topic's owner, and keeps counting after the Topic is deleted
-			db
-				.select({ ownerId: inspections.ownerId, dollars: sql<string>`coalesce(sum(${inspections.cost}), 0)` })
-				.from(inspections)
-				.where(and(gte(inspections.startedAt, monthStart), inArray(inspections.ownerId, userIds)))
-				.groupBy(inspections.ownerId),
-		])
+
+	// the per-user topic and team counts, the attributed storage, and the month's recorded spend
+	const [topicCountRows, teamCountRows, storageByUser, recordedSpendByUser] = await Promise.all([
+		db
+			.select({ ownerId: topics.ownerId, count: count() })
+			.from(topics)
+			.where(inArray(topics.ownerId, userIds))
+			.groupBy(topics.ownerId),
+		db
+			.select({ userId: teamMembers.userId, count: count() })
+			.from(teamMembers)
+			.where(and(eq(teamMembers.isActive, true), inArray(teamMembers.userId, userIds)))
+			.groupBy(teamMembers.userId),
+		loadAttributedStorage(userIds),
+		// the month's recorded scan, chat, and Inspection spend by user
+		loadSpendByUserSince({ since: startOfUtcMonth(new Date()), userIds }),
+	])
 
 	// Read the current window together and fall back only if it could not be matched safely.
 	const spends = await readSpendPage(userRows)
@@ -156,20 +152,10 @@ export async function loadAdminUsers(after?: string): Promise<AdminUserRow[]> {
 	const topicCountByUser = new Map(topicCountRows.map((topicCountRow) => [topicCountRow.ownerId, topicCountRow.count]))
 	const teamCountByUser = new Map(teamCountRows.map((teamCountRow) => [teamCountRow.userId, teamCountRow.count]))
 
-	// the app's own totals keyed by user, in cents
-	const scanSpendByUser = new Map(
-		scanSpendRows.map((scanSpendRow) => [scanSpendRow.ownerId, toCentsFromDollars(Number(scanSpendRow.dollars))]),
-	)
-	const chatSpendByUser = new Map(
-		chatSpendRows.map((chatSpendRow) => [chatSpendRow.userId, toCentsFromDollars(Number(chatSpendRow.dollars))]),
-	)
-	const inspectionSpendByUser = new Map(
-		inspectionSpendRows.map(({ ownerId, dollars }) => [ownerId, toCentsFromDollars(Number(dollars))]),
-	)
-
 	// assemble each row, converting the observed dollar spend to cents and resolving the budget
 	return userRows.map((user) => {
 		const spendDollars = spendByUser.get(user.id) ?? null
+		const recordedSpend = recordedSpendByUser.get(user.id)
 		return {
 			// identity and status
 			id: user.id,
@@ -187,9 +173,9 @@ export async function loadAdminUsers(after?: string): Promise<AdminUserRow[]> {
 			// the attributed storage, observed monthly cost, the app's own split totals, and budget
 			attributedBytes: storageByUser.get(user.id) ?? 0,
 			monthVariableCostCents: spendDollars === null ? null : toCentsFromDollars(spendDollars),
-			scanSpendCents: scanSpendByUser.get(user.id) ?? 0,
-			chatSpendCents: chatSpendByUser.get(user.id) ?? 0,
-			inspectionSpendCents: inspectionSpendByUser.get(user.id) ?? 0,
+			scanSpendCents: toCentsFromDollars(recordedSpend?.scanDollars ?? 0),
+			chatSpendCents: toCentsFromDollars(recordedSpend?.chatDollars ?? 0),
+			inspectionSpendCents: toCentsFromDollars(recordedSpend?.inspectionDollars ?? 0),
 			budgetOverrideCents: user.budgetOverrideCents,
 			budgetCents: userBudgetCents({
 				isAdmin: isAdminRole(user.role),
@@ -239,7 +225,7 @@ export async function loadAdminUserTeams(userId: string): Promise<TeamSummary[] 
  * Teams are never billed: each cost here was already billed to its topic's owner or chatting member.
  */
 export async function loadAdminTeams(after?: string): Promise<AdminTeamRow[]> {
-	// the team rows, the active member count, and each team's topic count, all in parallel
+	// the page of team rows
 	const teamRows = await db
 		.select({
 			teamId: teams.id,
@@ -252,32 +238,15 @@ export async function loadAdminTeams(after?: string): Promise<AdminTeamRow[]> {
 		.where(after ? gt(teams.id, after) : undefined)
 		.orderBy(teams.id)
 		.limit(after ? ADMIN_CONSOLE_CONTINUATION_PAGE_SIZE : ADMIN_CONSOLE_FIRST_PAGE_SIZE)
+
+	// an empty page has nothing to count
 	const teamIds = teamRows.map((team) => team.teamId)
 	if (!teamIds.length) {
 		return []
 	}
 
-	// Read counts and spend only for the current page.
-	const [memberCountRows, topicCountRows, spendByTeam] = await Promise.all([
-		// each team's active member count
-		db
-			.select({ teamId: teamMembers.teamId, count: count() })
-			.from(teamMembers)
-			.where(and(inArray(teamMembers.teamId, teamIds), eq(teamMembers.isActive, true)))
-			.groupBy(teamMembers.teamId),
-		db
-			.select({ teamId: topics.teamId, count: count() })
-			.from(topics)
-			.where(inArray(topics.teamId, teamIds))
-			.groupBy(topics.teamId),
-		toSpendByTeamId(teamIds),
-	])
-
-	// member and topic counts are mapped to team id
-	const memberCountByTeam = new Map(
-		memberCountRows.map((memberCountRow) => [memberCountRow.teamId, memberCountRow.count]),
-	)
-	const topicCountByTeam = new Map(topicCountRows.map((topicCountRow) => [topicCountRow.teamId, topicCountRow.count]))
+	// the member and topic counts and the spend of this page's teams
+	const [countsByTeam, spendByTeam] = await Promise.all([toCountsByTeamId(teamIds), toSpendByTeamId(teamIds)])
 
 	// return the rows of the teams table
 	return teamRows.map((team) => {
@@ -287,8 +256,8 @@ export async function loadAdminTeams(after?: string): Promise<AdminTeamRow[]> {
 			isPublic: team.isPublic,
 			createdAt: team.createdAt.toISOString(),
 			avatarVersion: toAvatarKeyVersion(team.avatarKey),
-			memberCount: memberCountByTeam.get(team.teamId) ?? 0,
-			topicCount: topicCountByTeam.get(team.teamId) ?? 0,
+			memberCount: countsByTeam.get(team.teamId)?.memberCount ?? 0,
+			topicCount: countsByTeam.get(team.teamId)?.topicCount ?? 0,
 			scanSpendCents: spendByTeam.get(team.teamId)?.scanCents ?? 0,
 			chatSpendCents: spendByTeam.get(team.teamId)?.chatCents ?? 0,
 		}

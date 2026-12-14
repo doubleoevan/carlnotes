@@ -28,8 +28,9 @@ const PODCAST_FEED_CACHE_TTL_MS = 15 * 60 * 1000
 // how long a feed's etag and its modified time stay in Redis, so a rebuilt feed with the same etag keeps its time
 const PODCAST_FEED_VERSION_TTL_MS = 30 * DAY_MS
 
-// the most Podcast Episodes that a feed may list and still be cached in Redis. a longer feed is built for each request
-const MAX_CACHED_PODCAST_FEED_EPISODES = 100
+// the most bytes of xml that a feed may have and still be cached in Redis. a larger feed is built for each request.
+// each listener's feed is cached under its own key, so this limit times the listeners bounds the feeds' memory
+const MAX_CACHED_PODCAST_FEED_BYTES = 256 * 1024
 
 // how long a token's passing check stays in Redis. a feed works this long at most after its listener loses access
 const PODCAST_FEED_TOKEN_CHECK_TTL_MS = 60 * 1000
@@ -145,12 +146,16 @@ async function deleteListenerTokens(topicIds: string[], userIds: string[], handl
 			.delete(podcastFeedTokens)
 			.where(and(inArray(podcastFeedTokens.topicId, batchTopics), inArray(podcastFeedTokens.userId, listeners)))
 			.returning({ token: podcastFeedTokens.token })
+
+		// collect the deleted tokens' cached checks and each listener's cached feeds in both formats
 		const keys = deleted.map((row) => toPodcastFeedTokenCheckKey(row.token))
 		for (const topicId of batchTopics) {
 			for (const listenerUserId of listeners) {
 				keys.push(...podcastEpisodeFormats.map((format) => toPodcastFeedCacheKey({ topicId, listenerUserId, format })))
 			}
 		}
+
+		// delete those keys from Redis
 		await deleteRedisKeys(...keys)
 	}
 }
@@ -188,8 +193,8 @@ export async function loadPodcastFeedTokenListener(podcastFeedToken: string): Pr
 }
 
 /**
- * Loads a Topic's rendered podcast feed or film feed from Redis, or builds the feed and caches it if it is within the
- * episode limit. The film feed lists only the podcast episodes with a ready film.
+ * Loads a Topic's rendered podcast feed or film feed from Redis, or builds the feed and caches it if its xml is within
+ * the byte limit. The film feed lists only the podcast episodes with a ready film.
  */
 export async function loadRenderedPodcastFeed({
 	topic,
@@ -236,11 +241,13 @@ export async function loadRenderedPodcastFeed({
 	const formatPodcastFeedEpisodes =
 		format === "video" ? await toFilmPodcastFeedEpisodes(podcastFeedEpisodes) : podcastFeedEpisodes
 
-	// build the feed, and keep the previous build's modified time if the feed's etag is unchanged
+	// build the feed, and return it as built if it bypasses the cache
 	const builtPodcastFeed = toRenderedPodcastFeed({ topic, listener, format }, formatPodcastFeedEpisodes)
 	if (shouldBypassFeedCache) {
 		return builtPodcastFeed
 	}
+
+	// keep the modified time stored under the feed's version key if its etag is unchanged
 	const podcastFeedVersionKey = `${podcastFeedCacheKey}:version`
 	const previousPodcastFeedVersion = await readRedisJson<Omit<RenderedPodcastFeed, "xml">>(podcastFeedVersionKey)
 	const lastModifiedMs =
@@ -249,10 +256,10 @@ export async function loadRenderedPodcastFeed({
 			: builtPodcastFeed.lastModifiedMs
 	const renderedPodcastFeed = { ...builtPodcastFeed, lastModifiedMs }
 
-	// save the etag with its modified time, and cache a feed of no more podcast episodes than the limit
+	// save the etag with its modified time, and cache a feed whose xml is no larger than the limit
 	const podcastFeedVersion = { etag: renderedPodcastFeed.etag, lastModifiedMs }
 	await saveRedisJson({ key: podcastFeedVersionKey, value: podcastFeedVersion, ttlMs: PODCAST_FEED_VERSION_TTL_MS })
-	if (formatPodcastFeedEpisodes.length <= MAX_CACHED_PODCAST_FEED_EPISODES) {
+	if (Buffer.byteLength(renderedPodcastFeed.xml) <= MAX_CACHED_PODCAST_FEED_BYTES) {
 		await saveRedisJson({ key: podcastFeedCacheKey, value: renderedPodcastFeed, ttlMs: PODCAST_FEED_CACHE_TTL_MS })
 	}
 	return renderedPodcastFeed

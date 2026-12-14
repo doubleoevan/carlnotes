@@ -2,7 +2,7 @@
 // chapter alone for none, the order inside one impact, the counts after the Topic's first inspection podcast episode,
 // and a plan that reads no podcast cutoff
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test"
-import type { InspectionFindingImpact } from "@carlnotes/contracts/inspections"
+import type { InspectionFindingImpact } from "@carlnotes/contracts/inspectionFindings"
 import { restoreConnectionPool, type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import type { InspectionCheckpointStore } from "./inspectionCheckpoint"
 import * as inspectionStages from "./inspectionStages"

@@ -1,15 +1,10 @@
 // home Topic Post route tests: only an admin reads the lists and featured items, only a published post of a public shown topic
 // is featured, and each rejection changes nothing
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
-import {
-	ADMIN_USER_ACCESS_ROW,
-	FREE_USER_ACCESS_ROW,
-	restoreConnectionPool,
-	stubConnectionPool,
-} from "@carlnotes/db/connectionPoolStub"
+import { restoreConnectionPool, stubConnectionPool, toAccessRows } from "@carlnotes/db/connectionPoolStub"
 import { toSignedInApp } from "../testSession"
 import * as homeOrder from "../topic/homeOrder"
-import { topicPostHomeOrderRoute } from "./topicPostHomeOrder"
+import { setTopicPostHomeOrder, topicPostHomeOrderRoute } from "./topicPostHomeOrder"
 
 // put the connection pool and the spies back after each test
 afterEach(() => {
@@ -65,7 +60,7 @@ function stubTopicPost({
 		}
 
 		// an admin's access row, or a free user's
-		return values.includes("admin-1") ? [ADMIN_USER_ACCESS_ROW] : [FREE_USER_ACCESS_ROW]
+		return toAccessRows(values)
 	})
 	return { sentQueries, clearHomeSpy: spyOn(homeOrder, "clearHomeCaches").mockResolvedValue() }
 }
@@ -134,4 +129,10 @@ test("an admin reads the featured Topic Posts in their order and the newest ones
 				text.includes('order by "topic_posts"."published_at" desc'),
 		),
 	).toBe(true)
+})
+
+test("position 0 clears a hidden topic's Topic Post, and another position is not public", async () => {
+	stubTopicPost({ isTopicShown: false })
+	expect(await setTopicPostHomeOrder({ topicPostId: "post-1", position: 0 })).toBe("ranked")
+	expect(await setTopicPostHomeOrder({ topicPostId: "post-1", position: 1 })).toBe("notPublic")
 })

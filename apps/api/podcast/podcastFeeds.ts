@@ -6,7 +6,7 @@ import { PODCAST_COVER_SIZES } from "@carlnotes/contracts/podcastEpisodes"
 import { db } from "@carlnotes/db"
 import { podcastEpisodeListens } from "@carlnotes/db/schema/podcast"
 import { topics } from "@carlnotes/db/schema/topics"
-import { toCachedPodcastCoverJpeg } from "@carlnotes/pipeline/podcastCover"
+import { PodcastCoverBusyError, toCachedPodcastCoverJpeg } from "@carlnotes/pipeline/podcastCover"
 import { loadPodcastCover } from "@carlnotes/pipeline/podcastCoverRows"
 import { trackEvent } from "@carlnotes/server/analytics"
 import { toLatestPodcastCoverKey, toPodcastCoverKey } from "@carlnotes/server/podcastCoverPaths"
@@ -43,6 +43,9 @@ const PODCAST_EPISODE_FORMAT_BY_FILE_NAME: Record<string, PodcastEpisodeFormat |
 
 // a cover's file name, made of its key and its size
 const PODCAST_COVER_FILE_NAME_PATTERN = /^([0-9a-f]{32})-(\d+)\.jpg$/
+
+// how long a cover request rejected for a busy draw chain waits before asking again
+const PODCAST_COVER_BUSY_RETRY_AFTER_SECONDS = 2
 
 // the podcast feed and cover routes
 export const podcastFeedsRoute = new Hono<AppEnv>()
@@ -179,11 +182,25 @@ export const podcastFeedsRoute = new Hono<AppEnv>()
 			return context.json({ error: "not found" }, 404)
 		}
 
+		// draw the cover if storage misses it. a busy draw chain reads as null
+		const coverJpeg = await toCachedPodcastCoverJpeg(podcastCover, podcastCoverSize).catch((error: unknown) => {
+			if (error instanceof PodcastCoverBusyError) {
+				return null
+			}
+			throw error
+		})
+
+		// a busy draw chain responds 503 with a Retry-After
+		if (!coverJpeg) {
+			return context.json({ error: "cover busy" }, 503, {
+				"Retry-After": String(PODCAST_COVER_BUSY_RETRY_AFTER_SECONDS),
+			})
+		}
+
 		// respond with the cover's JPEG. the current key's url never changes what it serves, and the latest key's does
-		const coverJpeg = await toCachedPodcastCoverJpeg(podcastCover, podcastCoverSize)
 		const latestHeaders = isPublic ? toVersionedImageHeaders(false) : LATEST_PRIVATE_IMAGE_HEADERS
 		const currentHeaders = isPublic ? toVersionedImageHeaders(true) : PRIVATE_IMAGE_HEADERS
-		return context.body(coverJpeg as unknown as ArrayBuffer, 200, {
+		return context.body(Buffer.from(coverJpeg), 200, {
 			"Content-Type": "image/jpeg",
 			...(isCurrentKey ? currentHeaders : latestHeaders),
 		})

@@ -6,12 +6,7 @@
 import { afterEach, expect, type Mock, spyOn, test } from "bun:test"
 import { MANUAL_SCAN_PAUSED_LABEL, SCAN_SPENT_BUDGET_LABEL } from "@carlnotes/contracts/scanFailure"
 import type { StoredScanSourceResults, StoredSourceResult } from "@carlnotes/contracts/scanSourceResults"
-import {
-	ADMIN_USER_ACCESS_ROW,
-	FREE_USER_ACCESS_ROW,
-	stubConnectionPool,
-	toTableRow,
-} from "@carlnotes/db/connectionPoolStub"
+import { stubConnectionPool, toAdminGateRows, toTableRow } from "@carlnotes/db/connectionPoolStub"
 import * as dailySpendCutoffs from "@carlnotes/db/dailySpendCutoffs"
 import * as monthlyBudgetCutoffs from "@carlnotes/db/monthlyBudgetCutoffs"
 import { topics } from "@carlnotes/db/schema/topics"
@@ -337,17 +332,14 @@ const STORED_SOURCE_RESULTS: StoredScanSourceResults = {
 // the access row of admin-1 as an admin's and of every other user as a free user's
 function stubScanNoteRows(storedSourceResults: unknown): void {
 	const topicRow = toTableRow(topics, { id: "topic-1", ownerId: "owner-1", visibility: "public" })
-	stubConnectionPool(({ text, values }) => {
+	stubConnectionPool((sentQuery) => {
 		// the scan row with its topic's columns
-		if (text.includes('from "scans" inner join "topics"')) {
+		if (sentQuery.text.includes('from "scans" inner join "topics"')) {
 			return [["Carl's notes", storedSourceResults, ...topicRow]]
 		}
 
 		// each user's access row, and no rows for any other query
-		if (text.includes('from "users"')) {
-			return values.includes("admin-1") ? [ADMIN_USER_ACCESS_ROW] : [FREE_USER_ACCESS_ROW]
-		}
-		return []
+		return toAdminGateRows(sentQuery)
 	})
 }
 

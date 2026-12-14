@@ -12,6 +12,7 @@ import { GATE_COOKIE_NAME, MIN_PASSWORD_LENGTH } from "@carlnotes/contracts/sign
 import { TERMS_VERSION } from "@carlnotes/contracts/terms"
 import { toNormalizedUsername, toProviderUsername } from "@carlnotes/contracts/usernames"
 import { db, schema } from "@carlnotes/db"
+import { isAccountClosing } from "@carlnotes/db/accountClosing"
 import { deleteRedisKeys, runWithRedis } from "@carlnotes/db/redis"
 import { incrementRateLimitWindow } from "@carlnotes/db/redisRateLimits"
 import { cacheSession } from "@carlnotes/db/sessions"
@@ -48,6 +49,9 @@ import { saveDefaultUsername, toAssignedUsername, toFreeUsernames } from "./user
 
 // how long a password-reset link stays valid
 const RESET_TOKEN_LIFETIME_SECONDS = 60 * 60
+
+// the error a sign-in of a closing account fails with
+const ACCOUNT_CLOSING_TEXT = "this account is closing"
 
 // how hard the credential endpoints are rate-limited
 const CREDENTIAL_RATE_LIMIT_WINDOW_SECONDS = 60
@@ -324,9 +328,24 @@ export const auth = betterAuth({
 		},
 		session: {
 			create: {
+				// a closing account starts no session, so its user cannot sign in while its close runs
+				before: async (startingSession) => {
+					if (await isAccountClosing(startingSession.userId)) {
+						throw new APIError("FORBIDDEN", { message: ACCOUNT_CLOSING_TEXT })
+					}
+				},
 				// a session is created by a sign-in, so its time is the user's last login.
 				// a failed write must not fail the sign-in, so it is logged and left
 				after: async (session) => {
+					// a close that marked the account after the before check revoked the sessions it found, so a session
+					// inserted after that revocation is deleted here
+					if (await isAccountClosing(session.userId)) {
+						await db.delete(schema.sessions).where(eq(schema.sessions.id, session.id))
+						await deleteRedisKeys(session.token)
+						return
+					}
+
+					// save the login time
 					await db
 						.update(schema.users)
 						.set({ lastLoginAt: new Date() })

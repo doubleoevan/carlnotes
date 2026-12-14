@@ -44,16 +44,23 @@ export function toTeamTopicFilter({
 	teamIds: MemberTeamIdsQuery | string[]
 	isPublicOnly: boolean
 }): SQL | undefined {
-	// a Topic a Team owns, or one shared into it
-	const sharedTopicIds = db
-		.select({ topicId: teamTopics.topicId })
-		.from(teamTopics)
-		.where(inArray(teamTopics.teamId, teamIds))
-	const heldTopicFilter = or(inArray(topics.teamId, teamIds), inArray(topics.id, sharedTopicIds))
-
 	// at the visibility the reader sees
 	const visibleTopicFilter = isPublicOnly
 		? eq(topics.visibility, "public")
 		: or(ne(topics.visibility, "private"), toConvertedPersonalSourcesFilter())
-	return and(heldTopicFilter, visibleTopicFilter)
+	return and(toOwnedOrSharedTopicFilter(teamIds), visibleTopicFilter)
+}
+
+/**
+ * Returns the filter of the Topics some Teams own or have shared in, as one list of Topic ids. Each half of the list
+ * reads its own table's team index. An IN list inside an OR would scan every Topic instead.
+ */
+export function toOwnedOrSharedTopicFilter(teamIds: MemberTeamIdsQuery | string[]): SQL {
+	// the Topics the Teams own, then the ones shared into them
+	const ownedTopicIds = db.select({ topicId: topics.id }).from(topics).where(inArray(topics.teamId, teamIds))
+	const sharedTopicIds = db
+		.select({ topicId: teamTopics.topicId })
+		.from(teamTopics)
+		.where(inArray(teamTopics.teamId, teamIds))
+	return inArray(topics.id, ownedTopicIds.unionAll(sharedTopicIds))
 }

@@ -1,12 +1,11 @@
 // code's check of a Security report's path evidence against the snapshot, with no model: its subject, who can reach the
 // weakness, every control on it read, a committed credential's value, the secret values no stored text may hold, and
 // each Security finding type's severity limit
+import { type InspectionFindingSeverity, inspectionFindingSeverities } from "@carlnotes/contracts/inspectionFindings"
 import {
 	FINDING_TYPE_SUBJECTS,
-	type InspectionFindingSeverity,
 	type InspectionFindingType,
 	type InspectionSubject,
-	inspectionFindingSeverities,
 } from "@carlnotes/contracts/inspections"
 import { toFileLines, toInspectionFindingFingerprint } from "./inspectionFindingFingerprint"
 import {

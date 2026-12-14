@@ -1,3 +1,4 @@
+import { toShownPageIndex } from "@carlnotes/contracts/cardPages"
 import { TABLE_PAGE_SIZE, type TableQuery } from "@carlnotes/contracts/pagination"
 import { createContext, useState } from "react"
 import type { PaginationState } from "./usePagination"
@@ -37,7 +38,11 @@ export function useTablePage(size: number = TABLE_PAGE_SIZE, initialSort?: strin
 					setQuery((previousQuery) => ({
 						...toNavigationQuery(previousQuery),
 						pageSize,
-						page: Math.min(toNavigationQuery(previousQuery).page ?? 0, Math.max(0, Math.ceil(rowCount / pageSize) - 1)),
+						page: toShownPageIndex({
+							page: toNavigationQuery(previousQuery).page ?? 0,
+							totalCount: rowCount,
+							pageSize,
+						}),
 					})),
 			},
 			sort: {

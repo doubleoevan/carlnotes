@@ -6,13 +6,13 @@ import type { NoteCommentThread } from "@carlnotes/core/hooks/useNoteComments"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { AnchorLink } from "@/components/common/AnchorLink"
 import { NOTE_DETAILS_ELEMENTS } from "@/components/note/NoteDetails"
-import { NotesList } from "@/components/note/NotesList"
 import { AddNoteLink, NotesSectionItem } from "@/components/note/NotesSectionItem"
 import { NoteViewer } from "@/components/note/NoteViewer"
 import { NoteVisibilityIcon } from "@/components/note/NoteVisibilitySelect"
 import { Accordion } from "@/components/primitives/accordion"
 import { toSignupHref } from "@/components/session/signupPrompts"
 import { STANDALONE_LINK_CLASS } from "@/lib/styleClasses"
+import { McpViewNotesList } from "./McpViewNotesList"
 import { moveMcpViewOneHop } from "./mcpViewHop"
 import { openMcpViewLink, toMcpViewSiteUrl, useMcpViewData } from "./mcpViewHost"
 
@@ -25,7 +25,7 @@ const EDIT_ON_SITE_LABEL = "Edit on CarlNotes"
 
 /**
  * The note MCP view: a page's Tasting Notes section as the site shows it, or one opened note as its dialog reads it.
- * A row's press opens the note through the host. The MCP view writes nothing: Add Note and Edit on CarlNotes open the
+ * A row's press opens the note through the host, and Load more notes reads the next page of notes. The MCP view writes nothing: Add Note and Edit on CarlNotes open the
  * page on the site, and the opened note shows no comment thread.
  */
 export function NoteMcpView({ mcpViewNotes }: { mcpViewNotes: McpViewNotes }) {
@@ -42,7 +42,7 @@ export function NoteMcpView({ mcpViewNotes }: { mcpViewNotes: McpViewNotes }) {
 // the page's Tasting Notes section, open, with Add Note opening the page or sign-up on the site
 function McpViewNotesSection({ mcpViewNotes, pageHref }: { mcpViewNotes: McpViewNotes; pageHref: string }) {
 	// a visitor's invitation and Add Note open sign-up, and a creator's open the page
-	const { pageType, notesResponse } = mcpViewNotes
+	const { pageType, pageId, notesResponse } = mcpViewNotes
 	const isSignedOut = useMcpViewData().session === null
 	const canCreate = notesResponse.creatableVisibilities.length > 0
 	const signUpHref = toSignupHref("note", pageHref)
@@ -59,13 +59,14 @@ function McpViewNotesSection({ mcpViewNotes, pageHref }: { mcpViewNotes: McpView
 		<Accordion type="multiple" defaultValue={["notes"]}>
 			<NotesSectionItem
 				pageType={pageType}
-				noteCount={notesResponse.notes.length}
+				noteCount={notesResponse.totalCount ?? notesResponse.notes.length}
 				titleClassName="font-display text-xl"
 				hasCompactHeader
 				actions={(canCreate || isSignedOut) && <AddNoteLink href={canCreate ? pageHref : signUpHref} />}
 			>
-				{/* the note table, or the invitation or the muted line of an empty section */}
-				<NotesList
+				{/* the note table with its next page, or the invitation or the muted line of an empty section */}
+				<McpViewNotesList
+					pageId={pageId}
 					notesResponse={notesResponse}
 					pageType={pageType}
 					signUpHref={isSignedOut ? signUpHref : null}
@@ -108,6 +109,8 @@ const NO_NOTE_COMMENT_THREAD: NoteCommentThread = {
 	isLoading: false,
 	hasError: false,
 	retry: ignoreCommentThreadAction,
+	hasEarlierComments: false,
+	loadEarlierComments: async () => true,
 	postNoteComment: async () => false,
 	deleteNoteComment: async () => false,
 }

@@ -1,8 +1,8 @@
 // the feed card's read of each topic's last succeeded scan: the schedule's columns from the latest one, and the recap
-// from the newest one that wrote a recap
+// from the newest one that wrote a recap, and the byline's owning team, which a private team shows only to its members
 import { afterEach, expect, test } from "bun:test"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
-import { loadLastSucceededScanRows } from "./feedData"
+import { loadLastSucceededScanRows, loadTopicFeedData } from "./feedData"
 
 // put the connection pool back after each test
 afterEach(() => {
@@ -36,4 +36,40 @@ test("the feed card reads the newest recap that was written beside the latest su
 	expect(text).toContain(
 		'order by "scans"."started_at" desc limit $2) "latest_scans" on true where "topics"."id" in ($3)',
 	)
+})
+
+// each topic's owning team as the feed's team query returns it: a public team, and a private team that the user is an
+// active member of only if memberUserId is set
+function toTeamRows(memberUserId: string | null): unknown[][] {
+	return [
+		["topic-public", "team-public", "Roasters", "teams/team-public/v1.png", true, null],
+		["topic-private", "team-private", "Back room", null, false, memberUserId],
+	]
+}
+
+// reads the feed data with the team query's rows and every other query empty, and returns the team links
+async function readTeamLinkByTopic(
+	userId: string | null,
+	teamRows: unknown[][],
+): Promise<Awaited<ReturnType<typeof loadTopicFeedData>>["teamLinkByTopic"]> {
+	// the team query is the one that joins the owning team's row
+	stubConnectionPool(({ text }) => (text.includes('inner join "teams"') ? teamRows : []))
+	const topicRows = [{ id: "topic-public" }, { id: "topic-private" }] as Parameters<typeof loadTopicFeedData>[0]
+	return (await loadTopicFeedData(topicRows, userId)).teamLinkByTopic
+}
+
+// a public team is named to anyone, and a private team only to its active members
+test("the feed byline names a public team for anyone and a private team for its active members alone", async () => {
+	// a signed-out visitor sees the public team alone
+	const visitorTeamLinks = await readTeamLinkByTopic(null, toTeamRows(null))
+	expect([...visitorTeamLinks]).toEqual([
+		["topic-public", { teamId: "team-public", name: "Roasters", avatarVersion: "v1" }],
+	])
+
+	// an active member of the private team sees both teams
+	const memberTeamLinks = await readTeamLinkByTopic("user-1", toTeamRows("user-1"))
+	expect([...memberTeamLinks]).toEqual([
+		["topic-public", { teamId: "team-public", name: "Roasters", avatarVersion: "v1" }],
+		["topic-private", { teamId: "team-private", name: "Back room", avatarVersion: null }],
+	])
 })

@@ -3,7 +3,7 @@
 // status the list does not offer, and a visitor
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
 import { fixPromptExportResponse, fixPromptResponse } from "@carlnotes/contracts/fixPrompts"
-import type { InspectionFinding } from "@carlnotes/contracts/inspections"
+import type { InspectionFinding } from "@carlnotes/contracts/inspectionFindings"
 import * as dbAuthorization from "@carlnotes/db/authorization"
 import {
 	restoreConnectionPool,
@@ -18,6 +18,7 @@ import type { AppEnv } from "../currentUser"
 import { toSignedInApp } from "../testSession"
 import * as accessibleFindings from "../topic/accessibleFindings"
 import { PRIVATE_TRACKING_LINE, UNTRUSTED_DATA_PARAGRAPH } from "./assembleFixPrompt"
+import * as fixPromptFindingsRead from "./fixPromptFindingsRead"
 import { fixPromptRoute } from "./fixPromptRoute"
 import * as inspectionFindingsRead from "./inspectionFindingsRead"
 import * as inspectionPackageChanges from "./inspectionPackageChanges"
@@ -80,7 +81,7 @@ beforeEach(() => {
 
 	// the finding reads and the model lines
 	spyOn(inspectionFindingsRead, "readInspectionFinding").mockImplementation(async () => finding)
-	spyOn(inspectionFindingsRead, "readFixPromptFindings").mockResolvedValue([
+	spyOn(fixPromptFindingsRead, "readFixPromptFindings").mockResolvedValue([
 		{ finding: FINDING, fixSketch: "const customers = await loadCustomers(customerIds)", fixEffort: "small" },
 		{
 			finding: { ...FINDING, id: "finding-2", title: "Every cart line priced alone" },
@@ -166,7 +167,7 @@ test("a member reads the export of the list's statuses as one agent prompt in th
 	)
 
 	// the read asked for the list's statuses within the export's limit, and sent selects alone
-	expect(inspectionFindingsRead.readFixPromptFindings).toHaveBeenCalledWith({
+	expect(fixPromptFindingsRead.readFixPromptFindings).toHaveBeenCalledWith({
 		topicId: "topic-1",
 		userId: "member-1",
 		statuses: ["open", "reopened"],
@@ -181,7 +182,7 @@ test("a report card row's Fix all exports one subject's inspected open issues in
 	const subjectPath =
 		"/topics/topic-1/fix-prompt?statuses=reopened,open&subject=databaseQueries&order=severity&isInspected=true"
 	expect((await requestFixPrompt("member-1", subjectPath))[0]).toBe(200)
-	expect(inspectionFindingsRead.readFixPromptFindings).toHaveBeenCalledWith({
+	expect(fixPromptFindingsRead.readFixPromptFindings).toHaveBeenCalledWith({
 		topicId: "topic-1",
 		userId: "member-1",
 		statuses: ["reopened", "open"],
@@ -203,7 +204,7 @@ test("Quality Fix all keeps the most severe issues first and counts a Rule and S
 		...INSPECTION_TOPIC,
 		inspectionKind: "quality",
 	} as typeof topics.$inferSelect)
-	spyOn(inspectionFindingsRead, "readFixPromptFindings").mockResolvedValue([
+	spyOn(fixPromptFindingsRead, "readFixPromptFindings").mockResolvedValue([
 		{
 			finding: { ...FINDING, findingType: "moduleNamingAndComments", title: "Two names for a receipt" },
 			fixGuidance: "## Rule\nDefine receipt in AGENTS.md.\n## Sweep\nRename bill in orders.",
@@ -215,10 +216,10 @@ test("Quality Fix all keeps the most severe issues first and counts a Rule and S
 	// Authorization comes before any findings read. The latest selection still applies when the caller omits it.
 	const path = `${FIX_PROMPT_EXPORT_PATH}&subject=namingAndComments&order=severity`
 	expect((await requestFixPrompt("subscriber-1", path))[0]).toBe(403)
-	expect(inspectionFindingsRead.readFixPromptFindings).not.toHaveBeenCalled()
+	expect(fixPromptFindingsRead.readFixPromptFindings).not.toHaveBeenCalled()
 	const [status, body] = await requestFixPrompt("member-1", path)
 	expect(status).toBe(200)
-	expect(inspectionFindingsRead.readFixPromptFindings).toHaveBeenCalledWith({
+	expect(fixPromptFindingsRead.readFixPromptFindings).toHaveBeenCalledWith({
 		topicId: "topic-1",
 		userId: "member-1",
 		statuses: ["open", "reopened"],
@@ -278,7 +279,7 @@ test("Tech Stack Fix all filters before the limit, deduplicates actions and pres
 			isPackageCoverageIncomplete: false,
 		},
 	})
-	const read = spyOn(inspectionFindingsRead, "readFixPromptFindings").mockResolvedValue([
+	const readFixPromptFindingsSpy = spyOn(fixPromptFindingsRead, "readFixPromptFindings").mockResolvedValue([
 		{ finding: FINDING, fixSketch: null, fixEffort: "small" },
 		{ finding: { ...FINDING, id: "finding-2", title: "Upgrade pages" }, fixSketch: null, fixEffort: "large" },
 	])
@@ -287,7 +288,9 @@ test("Tech Stack Fix all filters before the limit, deduplicates actions and pres
 		FIX_PROMPT_EXPORT_PATH.concat("&packageNameSearch=page&packageChangeFilters=New%20features&isInspected=true"),
 	)
 	expect(status).toBe(200)
-	expect(read).toHaveBeenCalledWith(expect.objectContaining({ selectedIds: ["finding-2", "finding-1"], limit: 500 }))
+	expect(readFixPromptFindingsSpy).toHaveBeenCalledWith(
+		expect.objectContaining({ selectedIds: ["finding-2", "finding-1"], limit: 500 }),
+	)
 	const result = fixPromptExportResponse.parse(body)
 	expect(result.text).toContain("Wait for approval before editing code")
 	expect(result.text).toContain("## Issue 1: Upgrade pages")
@@ -406,7 +409,7 @@ function stubSecurityTopic(): ReturnType<typeof spyOn> {
 		visibility: "invite",
 		inspectionKind: "security",
 	} as typeof topics.$inferSelect)
-	spyOn(inspectionFindingsRead, "readFixPromptFindings").mockResolvedValue(
+	spyOn(fixPromptFindingsRead, "readFixPromptFindings").mockResolvedValue(
 		SECURITY_FINDINGS.map((securityFinding) => ({ finding: securityFinding, fixSketch: null, fixEffort: "medium" })),
 	)
 	spyOn(fixPromptModelRecommendations, "loadFixPromptModelLines").mockResolvedValue([SECURITY_MODEL_LINE])
@@ -419,7 +422,7 @@ test("Security Fix all exports one subject's ranked inspected issues once each, 
 	const fixPromptExportPath = `${FIX_PROMPT_EXPORT_PATH}&subject=accessControl&order=severity&isInspected=true`
 	const [status, body] = await requestFixPrompt("member-1", fixPromptExportPath)
 	expect(status).toBe(200)
-	expect(inspectionFindingsRead.readFixPromptFindings).toHaveBeenCalledWith({
+	expect(fixPromptFindingsRead.readFixPromptFindings).toHaveBeenCalledWith({
 		topicId: "topic-1",
 		userId: "member-1",
 		statuses: ["open", "reopened"],

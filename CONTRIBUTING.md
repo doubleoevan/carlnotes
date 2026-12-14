@@ -39,9 +39,10 @@ carl-up to start, carl-down to stop.
 ### Gates
 
 Every push runs `scripts/preflight.sh` through the pre-push hook: Biome, the
-package boundary check, the Knip dead-code check, the component parity check,
-the client parity check, the purchase path check, the contract freeze check,
-the type check, the workflow bundle check, and the test suite, all green or the
+adopted component conventions, the package boundary check, the dependency pin
+check, the Knip dead-code check, the component parity check, the client parity
+check, the purchase path check, the contract freeze check, the type check, the
+workflow bundle check, the test suite, and the MCP view tests, all green or the
 push is rejected. Knip fails on a file, export, type, or dependency nothing
 uses. Declare a file that only a script or a `new URL(...)` loads as an entry
 in `knip.jsonc`, with a comment naming its loader. The hook then uploads the

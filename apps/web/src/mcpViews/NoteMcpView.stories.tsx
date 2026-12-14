@@ -80,6 +80,15 @@ export const SignedIn: Story = {
 	},
 }
 
+// a page with more notes than read_notes returns at once shows Load more notes below the table
+export const MoreNotes: Story = {
+	...SignedIn,
+	args: { mcpViewNotes: { ...USER_NOTES, notesResponse: { ...USER_NOTES.notesResponse, nextCursor: "notes-page-2" } } },
+	play: async ({ canvas }) => {
+		await expect(canvas.getByRole("button", { name: "Load more notes" })).toBeEnabled()
+	},
+}
+
 // a page with no note shows the creator's invitation
 export const Empty: Story = {
 	...SignedIn,

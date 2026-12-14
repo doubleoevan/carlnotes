@@ -20,6 +20,9 @@ export const pendingTopicInviteEmails = z.array(z.string())
 // continue a notes page by cursor or select a linked note by id
 export const notesQuery = tableQuery.extend({ cursor: z.string().optional(), noteId: z.string().optional() })
 
+// a note comment thread's page: the cursor of the older comments it reads
+export const noteCommentsQuery = z.object({ cursor: z.string().optional() })
+
 // what a write returns
 export const okResponse = z.object({ ok: z.literal(true) })
 
@@ -35,11 +38,13 @@ export const topicFeedQuery = z.object({
 	topicKind: z.enum(TOPIC_FEED_KINDS).optional(),
 })
 
-// the home's Your topics query: one page, and the one kind of topic it keeps
-export const yourTopicsQuery = cardsPageQuery.extend({ topicKind: z.enum(TOPIC_FEED_KINDS).optional() })
+// the query of one page of topic cards, as the home's Your topics, a profile, and a team read them, and the one kind of
+// topic it keeps
+export const topicCardsPageQuery = cardsPageQuery.extend({ topicKind: z.enum(TOPIC_FEED_KINDS).optional() })
 
-// the topic page read's query: whether the read pages the Topic Posts, with the zero-based page it holds, and whether it
-// holds the newest page of scans alone. a read without them holds both lists whole
+// the topic page read's query: the zero-based page of the Topic Posts it holds, the first if it names none, and whether
+// the read leaves an owner's invite list for a read of its own. every read holds the newest page of scans, so the
+// scans flag changes nothing
 export const topicPageReadQuery = z.object({
 	...pagedQuery.shape,
 	topicPostsPage: optionalCardsPageNumber,
@@ -78,8 +83,10 @@ export const chatConversationQuery = z.object({
 	before: socialId.optional(),
 })
 
-// the chat room routes' queries: the page before a message id, the ids to preview, and the id to resume after
+// the chat room list's query, a flag that app version 0.1.0 sends and the list ignores
 export const chatRoomsQuery = z.object({ sharedMembers: z.literal("1").optional() })
+
+// the chat room routes' queries: the page before a message id, the ids to preview, and the id to resume after
 export const chatRoomMessagesQuery = z.object({ before: z.string().optional() })
 export const chatRoomLinkPreviewsQuery = z.object({ ids: z.string() })
 export const chatRoomEventsQuery = z.object({ after: z.string().optional() })

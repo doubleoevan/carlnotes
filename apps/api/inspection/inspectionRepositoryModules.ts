@@ -1,18 +1,20 @@
-import { protectedModules } from "@carlnotes/db/inspectionMetadata"
-// an editor's pick of an Inspection Repository's modules: the picker's read of its modules at the default branch's commit,
-// and the save of its module paths, which clears an `oversized` pause unless the tree is over 1 GB
+// an editor's pick of an Inspection Repository's modules: the picker's read of its modules at the default branch's
+// commit, and the save of its module paths, which clears an `oversized` pause unless the tree is over 1 GB
 
+import type {
+	InspectionRepositoryModulePathsResponse,
+	InspectionRepositoryModulesRefusal,
+	InspectionRepositoryModulesResponse,
+} from "@carlnotes/contracts/inspectionRepositories"
 import {
 	INSPECTION_SIZE_LIMIT_BYTES,
 	INSPECTION_TREE_LIMIT_BYTES,
 	type InspectionPauseReason,
-	type InspectionRepositoryModulePathsResponse,
-	type InspectionRepositoryModulesRefusal,
-	type InspectionRepositoryModulesResponse,
 	type RepositoryModule,
 } from "@carlnotes/contracts/inspections"
 import { db } from "@carlnotes/db"
 import { loadSucceededInspectionCosts } from "@carlnotes/db/inspectionEstimates"
+import { protectedModules } from "@carlnotes/db/inspectionMetadata"
 import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
 import { readRepositoryOrPauseReason } from "@carlnotes/pipeline/inspections/inspectionRepositoryPause"
 import {
@@ -25,6 +27,7 @@ import { eq } from "drizzle-orm"
 
 // the Inspection Repository a pick reads: its Topic, GitHub's repository id, its module paths, and its pause
 export type PickedInspectionRepository = {
+	// the Inspection Repository's inspection model, inspection kind, and repository visibility
 	inspectionModel?: import("@carlnotes/contracts/enums").InspectionModel
 	inspectionKind?: import("@carlnotes/contracts/enums").InspectionKind
 	repositoryVisibility?: string
@@ -85,9 +88,11 @@ export async function saveInspectionRepositoryModulePaths(
 
 	// a path that is no module, then a pick over the limit, which returns every module so the picker stays open
 	const { modules, inspectableBytes, treeBytes, unknownModulePaths } = measure
+	// a tree over 1 GB, unless the repository is already paused as oversized
 	if (treeBytes > INSPECTION_TREE_LIMIT_BYTES && inspectionRepository.pauseReason !== "oversized") {
 		return { status: "refused", refusal: "overTreeLimit" }
 	}
+	// then a path that is no module, and a pick over the size limit
 	if (unknownModulePaths.length > 0) {
 		return { status: "refused", refusal: "unknownModulePath" }
 	}

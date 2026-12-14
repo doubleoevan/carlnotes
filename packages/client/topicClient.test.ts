@@ -102,16 +102,17 @@ test("the topic page's flags name its query, and the related topics read returns
 		return new Response("not found", { status: 404 })
 	}) as typeof fetch
 
-	// Callers can opt out of the default window to read every scan.
+	// every read holds the newest page of scans and one page of the Topic Posts without asking, and a paged read leaves
+	// an owner's invite list for later
 	await fetchTopicPage("topic-1")
 	await fetchTopicPage("topic-1", { isPoll: true })
 	await fetchTopicPage("topic-1", { isRelatedTopicsSeparate: true })
-	await fetchTopicPage("topic-1", { isNewestScans: false })
+	await fetchTopicPage("topic-1", { isPaged: true })
 	expect(requestedUrls).toEqual([
-		"/api/topics/topic-1?scans=newest",
-		"/api/topics/topic-1?poll=1&scans=newest",
-		"/api/topics/topic-1?related=separate&scans=newest",
 		"/api/topics/topic-1",
+		"/api/topics/topic-1?poll=1",
+		"/api/topics/topic-1?related=separate",
+		"/api/topics/topic-1?paged=1",
 	])
 
 	// the related topics read returns its list, and rejects a failed read

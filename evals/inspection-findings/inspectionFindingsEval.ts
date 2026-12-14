@@ -3,9 +3,9 @@
 // so it is started by hand before any change to an inspection prompt, the finding pass, or the model a kind calls
 
 import { join } from "node:path"
+import type { InspectionFindingUsage } from "@carlnotes/contracts/inspectionFindings"
 import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionModelCalls"
 import { isSecurityInspectionModelId, SECURITY_INSPECTION_MODEL } from "@carlnotes/contracts/inspectionProviders"
-import type { InspectionFindingUsage } from "@carlnotes/contracts/inspections"
 import { withInspectionCalls } from "@carlnotes/models/inspectionModelCalls"
 import { inspectModel, SECURITY_INSPECTION_ALIASES, toInspectionModelAliases } from "@carlnotes/models/models"
 import { readGitState, saveEvalResult } from "../evalHarness"

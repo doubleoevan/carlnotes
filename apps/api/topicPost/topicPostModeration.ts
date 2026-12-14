@@ -1,6 +1,7 @@
 // a Topic Post's moderation: the texts a reader sees in its body, and the classification of a title and those texts
 import { toHtmlText } from "@carlnotes/contracts/text"
 import { MODERATION_TEXT_MAX_CHARS } from "@carlnotes/models/moderation"
+import { runWithConcurrency } from "@carlnotes/server/concurrency"
 import { reportError } from "@carlnotes/server/monitoring"
 import { toObjectionableCategory } from "../moderation"
 
@@ -24,43 +25,57 @@ export function toTopicPostModerationTexts(html: string): string[] {
 		.filter(Boolean)
 }
 
+// how many pieces are classified at once
+const MODERATION_PIECE_CONCURRENCY = 4
+
 /**
  * Returns the category that a Topic Post's texts violate, or null. The texts are joined and classified in pieces of
- * the classification's limit, in order, up to the first violation.
+ * the classification's limit, a few at once and started in order, up to the earliest violation.
  */
 export async function toObjectionableTopicPostCategory(
 	texts: string[],
 	topicPostId: string,
 ): ReturnType<typeof toObjectionableCategory> {
+	// the joined text's piece offsets, in document order
 	const text = texts.join("\n\n")
-	const batchSize = 4 * MODERATION_TEXT_MAX_CHARS
-	for (let start = 0; start < text.length; start += batchSize) {
-		// keep the classifications in document order even when a later piece finishes first
-		const pieces = []
-		for (let offset = start; offset < Math.min(start + batchSize, text.length); offset += MODERATION_TEXT_MAX_CHARS) {
-			pieces.push(
-				toObjectionableCategory({
-					text: text.slice(offset, offset + MODERATION_TEXT_MAX_CHARS),
-					textKind: "a public post about a topic",
-					subjectKind: "topicPost",
-					subjectId: topicPostId,
-				}),
-			)
+	const pieceOffsets = Array.from(
+		{ length: Math.ceil(text.length / MODERATION_TEXT_MAX_CHARS) },
+		(_, pieceIndex) => pieceIndex * MODERATION_TEXT_MAX_CHARS,
+	)
+
+	// each free slot starts the next piece, and once a piece violates or fails no later piece starts
+	let isDecided = false
+	const pieceOutcomes = await runWithConcurrency(pieceOffsets, MODERATION_PIECE_CONCURRENCY, async (pieceOffset) => {
+		if (isDecided) {
+			return null
 		}
-		// Decide in document order after all started calls settle.
-		const outcomes = await Promise.allSettled(pieces)
-		const decision = outcomes.find((outcome) => outcome.status === "rejected" || outcome.value)
-		for (const result of outcomes) {
-			if (result.status === "rejected" && result !== decision) {
-				reportError(result.reason, "api-route", { topicPostId })
-			}
-		}
-		if (decision?.status === "rejected") {
-			throw decision.reason
-		}
-		if (decision) {
-			return decision.value
+
+		// classify the piece, keeping a failure as its outcome so the pieces still running can settle
+		const [pieceOutcome] = await Promise.allSettled([
+			toObjectionableCategory({
+				text: text.slice(pieceOffset, pieceOffset + MODERATION_TEXT_MAX_CHARS),
+				textKind: "a public post about a topic",
+				subjectKind: "topicPost",
+				subjectId: topicPostId,
+			}),
+		])
+		isDecided ||= pieceOutcome.status === "rejected" || Boolean(pieceOutcome.value)
+		return pieceOutcome
+	})
+
+	// decide in document order after every started piece settles, and report the failures that do not decide
+	const decidingPieceOutcome = pieceOutcomes.find(
+		(pieceOutcome) => pieceOutcome && (pieceOutcome.status === "rejected" || pieceOutcome.value),
+	)
+	for (const pieceOutcome of pieceOutcomes) {
+		if (pieceOutcome?.status === "rejected" && pieceOutcome !== decidingPieceOutcome) {
+			reportError(pieceOutcome.reason, "api-route", { topicPostId })
 		}
 	}
-	return null
+
+	// a deciding failure is thrown, and a deciding violation is returned
+	if (decidingPieceOutcome?.status === "rejected") {
+		throw decidingPieceOutcome.reason
+	}
+	return decidingPieceOutcome?.value ?? null
 }

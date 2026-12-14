@@ -3,7 +3,8 @@
 // up to 100 of the Topic's untitled findings, keyed by id, with a shorter title for each in case the first is too long.
 // a finding whose titles both fail their checks stays untitled, and the next Inspection tries it again
 import type { InspectionKind } from "@carlnotes/contracts/enums"
-import { INSPECTION_KIND_NAMES, MAX_FINDING_TITLE_CHARS, toFileName } from "@carlnotes/contracts/inspections"
+import { MAX_FINDING_TITLE_CHARS, toFileName } from "@carlnotes/contracts/inspectionFindings"
+import { INSPECTION_KIND_NAMES } from "@carlnotes/contracts/inspections"
 import { toOneLineText } from "@carlnotes/contracts/text"
 import { db } from "@carlnotes/db"
 import { billingSubscriptions } from "@carlnotes/db/schema/billing"

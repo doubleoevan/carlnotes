@@ -1,7 +1,8 @@
 // the podcast contracts: an episode, its chapters, summary, transcript, and script, and a topic's podcast
 import { z } from "zod"
 import { ratings, visibilities } from "./enums"
-import { inspectionFindingStatuses, inspectionKindDisplay } from "./inspections"
+import { inspectionFindingStatuses } from "./inspectionFindings"
+import { inspectionKindDisplay } from "./inspections"
 import type { PodcastEpisodeChapterScript, PodcastEpisodeTurn } from "./payloads"
 import { displayEnum } from "./tolerantReads"
 import { topicImageUrls } from "./topicImages"

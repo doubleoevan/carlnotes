@@ -15,6 +15,7 @@ import { users } from "@carlnotes/db/schema/users"
 import { and, asc, count, desc, eq, inArray, isNotNull, isNull, type SQL, sql } from "drizzle-orm"
 import { toProfileIdentity } from "../avatars"
 import { loadReactionSummaries } from "../social/reactionRows"
+import { loadClampedPage, type RowPage } from "../topicRowPages"
 import { type TopicPostRow, topicPostRowColumns } from "./topicPosts"
 
 // the Topic Post columns a card and a list read, without the body and the image prompt
@@ -57,22 +58,20 @@ function toTopicPostCardRowQuery(shouldIncludeTotals = false, handle: DbHandle =
 }
 
 /**
- * Loads a Topic's Topic Posts as cards: the user's own drafts first, newest saved first, then the published ones,
- * newest first.
+ * Loads a window of a Topic's Topic Posts as cards: the user's own drafts first, newest saved first, then the published
+ * ones, newest first.
  */
 export async function loadTopicPostCards(
 	userId: string | null,
 	topicId: string,
-	window?: { offset: number; limit: number },
+	topicPostWindow: { offset: number; limit: number },
 ): Promise<TopicPostCard[]> {
-	// the drafts sort first. a draft has no published time
-	const topicPostCardRowQuery = toTopicPostCardRowQuery()
+	// the drafts sort first. a draft has no published time. reactions are read for the window's rows alone
+	const topicPostRows = await toTopicPostCardRowQuery()
 		.where(toTopicPostListFilter(userId, topicId))
 		.orderBy(...TOPIC_POST_LIST_ORDER)
-	// read reactions only for the requested offset and limit
-	const topicPostRows = await (window
-		? topicPostCardRowQuery.limit(window.limit).offset(window.offset)
-		: topicPostCardRowQuery)
+		.limit(topicPostWindow.limit)
+		.offset(topicPostWindow.offset)
 	return toTopicPostCards(topicPostRows)
 }
 
@@ -199,72 +198,50 @@ export function toTopicPostCard({ topicPost, topic, author }: TopicPostCardRow, 
 	}
 }
 
-type TopicPostPageRows = {
-	rows: TopicPostCardRow[]
-	position: CardsPagePosition
-	featuredCount: number
-}
+// one page of Topic Post rows, where it sits, and how many of the whole list are featured
+type TopicPostPageRows = RowPage<TopicPostCardRow>
 
 // load one page of rows with the list's counts, or the last page that still has rows for a page past the end
-async function loadClampedTopicPostPage(
+function loadClampedTopicPostPage(
 	filter: SQL | undefined,
 	order: (typeof topicPosts.id | SQL)[],
 	page: number,
 ): Promise<TopicPostPageRows> {
-	const loadRows = (
-		handle: DbHandle,
-		pageIndex: number,
-	): Promise<(TopicPostCardRow & { totalCount?: number; featuredCount?: number })[]> =>
-		toTopicPostCardRowQuery(true, handle)
-			.where(filter)
-			.orderBy(...order)
-			.limit(CARDS_PAGE_SIZE)
-			.offset(pageIndex * CARDS_PAGE_SIZE)
-
-	// the requested page, or the first page, as read
-	const rows = await loadRows(db, page)
-	if (rows.length || !page) {
-		return {
-			rows,
-			position: { page, totalCount: rows[0]?.totalCount ?? rows.length },
-			featuredCount: rows[0]?.featuredCount ?? 0,
-		}
-	}
-
-	// a deletion between the count and the read must not change the last page
-	return db.transaction(
-		async (transaction) => {
-			const [counts] = await transaction
-				.select({ total: count(), featuredCount: count(topicPosts.profileOrder) })
+	return loadClampedPage({
+		page,
+		pageSize: CARDS_PAGE_SIZE,
+		// one page of the list's rows in its order, each with the whole list's counts
+		loadPageRows: (
+			handle,
+			pageIndex,
+		): Promise<(TopicPostCardRow & { totalCount?: number; featuredCount?: number })[]> =>
+			toTopicPostCardRowQuery(true, handle)
+				.where(filter)
+				.orderBy(...order)
+				.limit(CARDS_PAGE_SIZE)
+				.offset(pageIndex * CARDS_PAGE_SIZE),
+		// the whole list's counts, over the same joins as its rows
+		loadListCounts: async (handle) => {
+			const [topicPostCounts] = await handle
+				.select({ totalCount: count(), featuredCount: count(topicPosts.profileOrder) })
 				.from(topicPosts)
 				.innerJoin(topics, eq(topics.id, topicPosts.topicId))
 				.innerJoin(users, eq(users.id, topicPosts.authorUserId))
 				.where(filter)
-
-			// the last page that still holds a Topic Post
-			const totalCount = counts?.total ?? 0
-			const pageIndex = Math.min(page, Math.max(0, Math.ceil(totalCount / CARDS_PAGE_SIZE) - 1))
-			return {
-				rows: totalCount ? await loadRows(transaction, pageIndex) : [],
-				position: { page: pageIndex, totalCount },
-				featuredCount: counts?.featuredCount ?? 0,
-			}
+			return topicPostCounts
 		},
-		{ isolationLevel: "repeatable read", accessMode: "read only" },
-	)
+	})
 }
 
 /**
- * Loads a Topic page's Topic Posts as cards: the requested page with its position, or every card if no page is given.
+ * Loads one zero-based page of a Topic page's Topic Posts as cards, with where the page sits. A page past the end is the
+ * last page.
  */
 export async function loadTopicPageTopicPosts(
 	userId: string | null,
 	topicId: string,
-	page?: number,
-): Promise<{ topicPosts: TopicPostCard[]; position?: CardsPagePosition }> {
-	if (page === undefined) {
-		return { topicPosts: await loadTopicPostCards(userId, topicId), position: undefined }
-	}
+	page: number,
+): Promise<{ topicPosts: TopicPostCard[]; position: CardsPagePosition }> {
 	// load the cards of only the page the reader sees
 	const { rows, position } = await loadClampedTopicPostPage(
 		toTopicPostListFilter(userId, topicId),
@@ -275,21 +252,9 @@ export async function loadTopicPageTopicPosts(
 }
 
 /**
- * Loads the requested page in profile order, or the complete list for an unpaged caller.
+ * Loads one zero-based page of the published Topic Posts that match the filter in profile order, with where the page
+ * sits and how many of the whole list are featured. A page past the end is the last page.
  */
-export async function loadProfileOrderTopicPostPage(
-	filter: SQL | undefined,
-	page?: number,
-): Promise<{ rows: TopicPostCardRow[]; position?: CardsPagePosition; featuredCount: number }> {
-	if (page === undefined) {
-		const rows = await toTopicPostCardRowQuery()
-			.where(and(isNotNull(topicPosts.publishedAt), filter))
-			.orderBy(...PROFILE_TOPIC_POST_ORDER)
-		return {
-			rows,
-			position: undefined,
-			featuredCount: rows.filter((row) => row.topicPost.profileOrder !== null).length,
-		}
-	}
+export async function loadProfileOrderTopicPostPage(filter: SQL | undefined, page: number): Promise<TopicPostPageRows> {
 	return loadClampedTopicPostPage(and(isNotNull(topicPosts.publishedAt), filter), PROFILE_TOPIC_POST_ORDER, page)
 }

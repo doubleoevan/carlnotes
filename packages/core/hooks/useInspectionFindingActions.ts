@@ -13,8 +13,8 @@ import type {
 	InspectionFindingResponse,
 	InspectionFindingsResponse,
 	InspectionFindingUpdateRefusalResponse,
-} from "@carlnotes/contracts/inspections"
-import { type QueryClient, useQueryClient } from "@tanstack/react-query"
+} from "@carlnotes/contracts/inspectionFindings"
+import { type Query, type QueryClient, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { toInspectionFindingStatusLabel } from "../lib/inspectionFindingFilters"
 
@@ -29,8 +29,19 @@ export type InspectionFindingUpdate =
 // a reader's thumbs on a finding, null once cleared
 export type InspectionFindingRating = (typeof ratings)[number] | null
 
-// a findings read the cache holds: a list's page, or one finding read alone
+// a findings read the cache holds: a list's page or a chapter list's read, which both hold findings, or one finding
+// read alone
 type CachedFindingsRead = InspectionFindingsResponse | InspectionFinding | null
+
+// the finding an update is under way for, the line of a failed update, and the calls that clear the line, update a
+// finding, and rate one
+type InspectionFindingActions = {
+	updatingFindingId: string | null
+	errorLine: string | null
+	clearErrorLine: () => void
+	updateFinding: (inspectionFindingId: string, inspectionFindingUpdate: InspectionFindingUpdate) => Promise<void>
+	rateFinding: (finding: InspectionFinding, rating: InspectionFindingRating, note?: string) => Promise<void>
+}
 
 // what a failed update says
 const UPDATE_FAILED_LINE = "That didn't go through. Try again."
@@ -43,9 +54,25 @@ export function toInspectionFindingsQueryKey(topicId: string): string[] {
 	return ["inspection-findings", topicId]
 }
 
+// the key segments of a finding read alone and of a chapter list's read, beside the list's pages under the Topic's key
+const FINDING_KEY_SEGMENT = "finding"
+const CHAPTER_FINDINGS_KEY_SEGMENT = "chapter-findings"
+
 // share the cache entry between the popup and every chapter linked to this Inspection Finding
 export function toInspectionFindingQueryKey(topicId: string, inspectionFindingId: string): string[] {
-	return [...toInspectionFindingsQueryKey(topicId), "finding", inspectionFindingId]
+	return [...toInspectionFindingsQueryKey(topicId), FINDING_KEY_SEGMENT, inspectionFindingId]
+}
+
+/**
+ * Returns the key of a chapter list's read of the findings its chapters narrate.
+ */
+export function toChapterInspectionFindingsQueryKey(topicId: string, inspectionFindingIds: string[]): string[] {
+	return [...toInspectionFindingsQueryKey(topicId), CHAPTER_FINDINGS_KEY_SEGMENT, ...inspectionFindingIds]
+}
+
+// whether a cached findings read is one of the list's pages, not a finding read alone or a chapter list's read
+function isFindingsListPageQuery({ queryKey }: Query): boolean {
+	return queryKey[2] !== FINDING_KEY_SEGMENT && queryKey[2] !== CHAPTER_FINDINGS_KEY_SEGMENT
 }
 
 /**
@@ -78,18 +105,27 @@ export function findCachedInspectionFinding(
 	for (const [, data] of queryClient.getQueriesData<CachedFindingsRead>({
 		queryKey: toInspectionFindingsQueryKey(topicId),
 	})) {
-		// a finding read alone, or a list's page
-		const findings = data && "findings" in data ? data.findings : data ? [data] : []
-		const finding = findings.find((cachedFinding) => cachedFinding.id === inspectionFindingId)
-		if (finding) {
-			const packageChange =
-				data &&
-				"findings" in data &&
-				data.inspectionPackageChanges?.find((change) => change.inspectionFindingId === inspectionFindingId)
-			return packageChange ? { ...finding, packageChange } : finding
+		// the finding, if the read holds it
+		const finding = toCachedFindings(data).find((cachedFinding) => cachedFinding.id === inspectionFindingId)
+		if (!finding) {
+			continue
 		}
+
+		// the finding, with the package change a list's page holds for it
+		const packageChanges = data && "findings" in data ? data.inspectionPackageChanges : undefined
+		const packageChange = packageChanges?.find((change) => change.inspectionFindingId === inspectionFindingId)
+		return packageChange ? { ...finding, packageChange } : finding
 	}
 	return undefined
+}
+
+// the findings a cached findings read holds: a list's page or a chapter list's read holds many, and a finding read
+// alone holds one
+function toCachedFindings(cachedFindingsRead: CachedFindingsRead | undefined): InspectionFinding[] {
+	if (!cachedFindingsRead) {
+		return []
+	}
+	return "findings" in cachedFindingsRead ? cachedFindingsRead.findings : [cachedFindingsRead]
 }
 
 // put the finding in place of its older copy in every findings read of the Topic
@@ -112,7 +148,7 @@ function keepInspectionFinding(queryClient: QueryClient, topicId: string, findin
  * Updates and rates an inspection Topic's findings. An update shows the finding as it now is, or the status that
  * refused it with a line that names it. The thumbs show at once and go back if the write fails.
  */
-export function useInspectionFindingActions({ topicId }: { topicId: string }) {
+export function useInspectionFindingActions({ topicId }: { topicId: string }): InspectionFindingActions {
 	// the finding an update is under way for, and the line of a failed update
 	const queryClient = useQueryClient()
 	const [updatingFindingId, setUpdatingFindingId] = useState<string | null>(null)
@@ -132,8 +168,13 @@ export function useInspectionFindingActions({ topicId }: { topicId: string }) {
 				// update the chapter even if its popup has never loaded the Inspection Finding
 				queryClient.setQueryData(toInspectionFindingQueryKey(topicId, inspectionFindingId), result.finding)
 				keepInspectionFinding(queryClient, topicId, result.finding)
-				// A status change also changes the counts and can move this issue off the current page.
-				void queryClient.invalidateQueries({ queryKey: toInspectionFindingsQueryKey(topicId) })
+
+				// read the list's pages again, whose counts change and which the finding can leave. every other finding keeps
+				// its own read
+				void queryClient.invalidateQueries({
+					queryKey: toInspectionFindingsQueryKey(topicId),
+					predicate: isFindingsListPageQuery,
+				})
 				return
 			}
 

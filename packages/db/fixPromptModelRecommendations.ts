@@ -2,7 +2,7 @@
 // read through a one minute cache across replicas when a Fix Prompt is shown, and dropped by each admin save and delete
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { FixPromptModelLine } from "@carlnotes/contracts/fixPrompts"
-import type { InspectionFixEffort } from "@carlnotes/contracts/inspections"
+import type { InspectionFixEffort } from "@carlnotes/contracts/inspectionFindings"
 import { reportError } from "@carlnotes/server/monitoring"
 import { asc } from "drizzle-orm"
 import { db } from "./index"

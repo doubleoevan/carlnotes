@@ -76,6 +76,21 @@ test("carl's reply to a spoken chat message is spoken too", async () => {
 	expect(notifyChatRoomMessageSpy).toHaveBeenCalledWith(null, "team-1", 44, expect.anything())
 })
 
+// carl's reply in the team's own chat room reads every topic the team holds, and the chat turn row names the team
+test("carl's reply in the team's own chat room reads the team's topics and its chat turn row names the team", async () => {
+	const { sentQueries, streamChatReplySpy } = stubChatRoomTurn({ promptContent: "@carl what is new?" })
+	await runModelChatRoomTurn("member-1", null, "team-1", 7)
+
+	// the reply reads the team's material, with no one topic named
+	const [chatTurnInput] = streamChatReplySpy.mock.calls[0] ?? []
+	expect(chatTurnInput?.teamId).toBe("team-1")
+	expect(chatTurnInput?.topicId).toBeUndefined()
+
+	// the chat turn row names the team and bills the member who addressed carl
+	const chatTurnInsert = sentQueries.find((sentQuery) => sentQuery.text.startsWith('insert into "chat_turns"'))
+	expect(chatTurnInsert?.values).toEqual(expect.arrayContaining(["team-1", "member-1"]))
+})
+
 // a chat room turn never gets a suggested reply, whatever the rollout setting says
 test("a chat room turn makes no suggested reply call", async () => {
 	stubChatRoomTurn({ promptContent: "@carl who is hiring?" })

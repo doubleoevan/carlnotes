@@ -12,12 +12,15 @@ const meta = {
 		isLoading: false,
 		hasError: false,
 		retry: fn(),
+		hasEarlierComments: false,
+		loadEarlierComments: fn(async () => true),
 		canComment: true,
 		postNoteComment: fn(async () => true),
 		deleteNoteComment: fn(async () => true),
 	},
 	argTypes: {
 		isLoading: { control: "boolean" },
+		hasEarlierComments: { control: "boolean" },
 		canComment: { control: "boolean" },
 		comments: { control: false },
 		postNoteComment: { control: false },
@@ -95,5 +98,15 @@ export const Failed: Story = {
 		await userEvent.click(canvas.getByRole("button", { name: "Try again" }))
 		await expect(args.retry).toHaveBeenCalledOnce()
 		await expect(canvas.queryByText("No comments yet.")).not.toBeInTheDocument()
+	},
+}
+
+// a long thread shows its newest comments, and Show earlier comments reads the page before them
+export const EarlierComments: Story = {
+	args: { hasEarlierComments: true },
+	play: async ({ canvas, args }) => {
+		// a press reads the earlier page
+		await userEvent.click(canvas.getByRole("button", { name: "Show earlier comments" }))
+		await expect(args.loadEarlierComments).toHaveBeenCalledOnce()
 	},
 }

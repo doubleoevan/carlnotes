@@ -1,5 +1,6 @@
 // the Temporal Workers that a worker replica creates, one per task queue, each with its activities and its slots
 
+import { ACCOUNT_CLOSE_TASK_QUEUE } from "@carlnotes/contracts/accountCloseWork"
 import { INSPECTION_TASK_QUEUE, INSPECTION_WRITE_TASK_QUEUE } from "@carlnotes/contracts/inspectionWork"
 import {
 	PERSONAL_SOURCES_EMAIL_TASK_QUEUE,
@@ -42,6 +43,7 @@ import { type NativeConnection, Worker, type WorkerOptions } from "@temporalio/w
 import { readWorkerQueueGroup } from "./workerQueueGroup"
 import * as topicVideoBackfillActivities from "./workflows/backfillTopicVideosActivities"
 import * as dashboardActivities from "./workflows/buildDashboardSnapshotsActivities"
+import * as accountCloseActivities from "./workflows/closeAccountActivities"
 import * as attachmentActivities from "./workflows/processAttachmentActivities"
 import * as topicPostActivities from "./workflows/publishTopicPostActivities"
 import * as personalSourcesEmailActivities from "./workflows/receivePersonalSourcesEmailActivities"
@@ -118,6 +120,10 @@ const INSPECTION_CONCURRENCY = 2
 
 // how many of an Inspection's short writes may run at once on this replica: the stages, the comparison, and the email
 const INSPECTION_WRITE_CONCURRENCY = 8
+
+// how many account close activities run at once on this replica. each topic group activity deletes its topics one at
+// a time
+const ACCOUNT_CLOSE_CONCURRENCY = 2
 
 // how many films render at once on this replica, and how many the backfill renders
 const TOPIC_VIDEO_CONCURRENCY = topicVideoConcurrency()
@@ -272,6 +278,13 @@ export function createMainWorkers(connection: NativeConnection): Promise<Worker>
 			activities: dashboardActivities,
 			taskQueue: DASHBOARD_TASK_QUEUE,
 			maxConcurrentActivityTaskExecutions: DASHBOARD_CONCURRENCY,
+		}),
+		// closes an account: its owned topics a group of four at a time, their pages and Dashboards, then its row
+		createWorker(connection, {
+			workflowFile: "closeAccount.ts",
+			activities: accountCloseActivities,
+			taskQueue: ACCOUNT_CLOSE_TASK_QUEUE,
+			maxConcurrentActivityTaskExecutions: ACCOUNT_CLOSE_CONCURRENCY,
 		}),
 	]
 }

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import type { InspectionFinding } from "@carlnotes/contracts/inspections"
+import type { InspectionFinding } from "@carlnotes/contracts/inspectionFindings"
 import {
 	DEFAULT_FINDING_STATUS_FILTERS,
 	isInspectionTopic,

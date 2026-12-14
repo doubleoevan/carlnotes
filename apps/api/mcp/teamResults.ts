@@ -114,14 +114,22 @@ export function toMcpTeamPage({
 			TEAM_SECTION_MAX_CHARS,
 		),
 		hiddenMemberCount: teamPage.hiddenMemberCount,
-		topics: toMcpSection(
-			teamPage.topics.map((topic) => toMcpTopicTableRow(topic, toFencedText)),
-			TEAM_SECTION_MAX_CHARS,
-		),
-		notes: toMcpSection(
-			(notesResponse?.notes ?? []).map((note) => toMcpNote(note, toFencedText)),
-			TEAM_SECTION_MAX_CHARS,
-		),
+		// the topics of the table's first page, counted across its pages
+		topics: {
+			...toMcpSection(
+				teamPage.topics.map((topic) => toMcpTopicTableRow(topic, toFencedText)),
+				TEAM_SECTION_MAX_CHARS,
+			),
+			totalCount: teamPage.topicsPage?.totalCount ?? teamPage.topics.length,
+		},
+		// the notes come from the first page of the team's notes, which counts them all
+		notes: {
+			...toMcpSection(
+				(notesResponse?.notes ?? []).map((note) => toMcpNote(note, toFencedText)),
+				TEAM_SECTION_MAX_CHARS,
+			),
+			totalCount: notesResponse?.totalCount ?? notesResponse?.notes.length ?? 0,
+		},
 		room: null,
 	}
 

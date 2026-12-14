@@ -1,10 +1,9 @@
-// reading chat attachments: the kept ones and their context for a chat turn, a chat turn's own, a download, and the
-// object keys behind a user's or a topic's
+// reading chat attachments: the kept ones and their context for a chat turn, a chat turn's own, and a download
 import type { ChatMessageAttachment, KeptChatAttachment } from "@carlnotes/contracts/chat"
 import type { ChatAttachment } from "@carlnotes/contracts/payloads"
-import { type DbHandle, db } from "@carlnotes/db"
+import { db } from "@carlnotes/db"
 import { chatAttachments } from "@carlnotes/db/schema/chat"
-import { attachmentRangeStream, attachmentStream, toStoredObjectKeys } from "@carlnotes/db/store"
+import { attachmentRangeStream, attachmentStream } from "@carlnotes/db/store"
 import { generateAttachmentContext, generateImageContext } from "@carlnotes/pipeline/attach"
 import { decryptChatText } from "@carlnotes/server/privateText"
 import { and, eq, inArray } from "drizzle-orm"
@@ -164,26 +163,6 @@ export async function loadDownloadableChatAttachment(
 		contentType: chatAttachment.contentType ?? "application/octet-stream",
 		byteSize: chatAttachment.byteSize,
 	}
-}
-
-// the chat attachments to read the stored object keys of: every one of a user's, on every topic, or every one of a topic's
-export type LoadChatAttachmentObjectKeysOptions = { userId: string } | { topicId: string }
-
-/**
- * Returns the keys of the stored objects behind a user's chat attachments on every topic, or behind a topic's.
- */
-export async function loadChatAttachmentObjectKeys(
-	options: LoadChatAttachmentObjectKeysOptions,
-	handle: DbHandle = db,
-): Promise<string[]> {
-	// read the rows and keep the keys among them
-	const chatAttachmentRows = await handle
-		.select({ objectKey: chatAttachments.objectKey })
-		.from(chatAttachments)
-		.where(
-			"userId" in options ? eq(chatAttachments.userId, options.userId) : eq(chatAttachments.topicId, options.topicId),
-		)
-	return toStoredObjectKeys(chatAttachmentRows)
 }
 
 /**

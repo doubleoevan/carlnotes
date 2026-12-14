@@ -1,10 +1,12 @@
 // the chat room routes: the page, the stream, posting, the shared files, and the deletes
 
 import { chatRoomMessagePayload } from "@carlnotes/contracts/payloads"
+import { chatRoomsQuery } from "@carlnotes/contracts/routeShapes"
 import { attachmentStream } from "@carlnotes/db/store"
 import { zValidator } from "@hono/zod-validator"
 import { type Context, Hono } from "hono"
 import type { z } from "zod"
+import { loadChatMentionCount } from "../badges"
 import { toSignedOutRejection } from "../bodyLimit"
 import { type AppEnv, currentUser, toAnalyticsProperties } from "../currentUser"
 import { toObjectionableContentResponse } from "../moderation"
@@ -27,6 +29,7 @@ import { streamChatRoomEvents } from "./roomEvents"
 import { loadChatRoomMessageLinkPreviews, toChatMessageIds } from "./roomMessages"
 import { postCheckedChatRoomMessage } from "./roomPosts"
 import { loadChatRoomMessagePage, toBeforeChatMessageId } from "./roomReads"
+import { loadChatRooms } from "./rooms"
 
 // how long a cache may keep a link preview image. the bytes for one link preview id never change,
 // and one stored image is the same for everyone who loads it
@@ -86,6 +89,16 @@ async function postChatRoomMessageRoute(
 
 // the chat room routes. every access rejection is a 404, so a chat room's existence follows the team's
 export const chatRoomRoute = new Hono<AppEnv>()
+	// every chat room the user may open, for the chat panel that the app shell mounts once
+	.get("/rooms", zValidator("query", chatRoomsQuery), async (context) => {
+		const userId = currentUser(context)
+		return context.json({ rooms: userId ? await loadChatRooms(userId) : [] })
+	})
+	// the unseen chat mention count alone, from one indexed select that Redis caches briefly
+	.get("/rooms/mention-count", async (context) => {
+		const userId = currentUser(context)
+		return context.json({ count: userId ? await loadChatMentionCount(userId) : 0 })
+	})
 	// a link preview's image, served from this origin so no user's browser reaches the page's own host.
 	// the id is a random uuid, only assigned with a finding or message the user was already allowed
 	.get("/link-previews/:linkPreviewId/image", async (context) => {

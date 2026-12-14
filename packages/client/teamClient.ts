@@ -8,14 +8,19 @@ import {
 	type TeamPageResponse,
 	type TeamSummary,
 	type TeamsPageResponse,
+	type TeamTopicCardsPage,
+	type TeamTopicsPage,
 	teamCreateResponse,
 	teamDeleteResponse,
 	teamGateResponse,
 	teamNameTakenResponse,
 	teamPageResponse,
 	teamsPageResponse,
+	teamTopicCardsPage,
+	teamTopicsPage,
 } from "@carlnotes/contracts/teams"
 import { type TopicPostCardsPage, topicPostCardsPage } from "@carlnotes/contracts/topicPosts"
+import type { TopicFeedKind } from "@carlnotes/contracts/topics"
 import {
 	apiClient,
 	fetchApi,
@@ -102,6 +107,36 @@ export async function fetchTeamTopicPostsPage(teamId: string, page: number): Pro
 			query: { page: String(page) },
 		}),
 		"team topic posts",
+	)
+}
+
+/**
+ * Fetches one zero-based page of a team's topic cards as the user may see them, of one topic kind if the read names
+ * one, rejecting a failed read.
+ */
+export async function fetchTeamTopicCardsPage(
+	teamId: string,
+	page: number,
+	topicKind?: TopicFeedKind,
+): Promise<TeamTopicCardsPage> {
+	return readPageResponse(
+		teamTopicCardsPage,
+		apiClient().api.teams[":id"]["topic-cards"].$get({
+			param: { id: teamId },
+			query: { page: String(page), topicKind },
+		}),
+		"team topic cards",
+	)
+}
+
+/**
+ * Fetches one zero-based page of a team's topic table as the user may see it, rejecting a failed read.
+ */
+export async function fetchTeamTopicsPage(teamId: string, page: number): Promise<TeamTopicsPage> {
+	return readPageResponse(
+		teamTopicsPage,
+		apiClient().api.teams[":id"].topics.$get({ param: { id: teamId }, query: { page: String(page) } }),
+		"team topics",
 	)
 }
 

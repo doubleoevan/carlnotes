@@ -26,6 +26,9 @@ export const NOTE_COMMENT_DELETE = {
 	cancelLabel: "Keep it",
 }
 
+// the control above a note thread that reads the comments before the oldest one it shows
+export const EARLIER_NOTE_COMMENTS_LABEL = "Show earlier comments"
+
 // the note thread's composer: its box, its submit button, and what the button says during a post
 export const NOTE_COMMENT_COMPOSER_LABELS = {
 	placeholder: "Add a comment",

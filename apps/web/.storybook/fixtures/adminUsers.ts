@@ -114,7 +114,9 @@ function toAdminUserRow(overrides: Partial<AdminUserRow> & Pick<AdminUserRow, "i
 
 export const TOPIC_SUBSCRIBER_PAGE_FIXTURE: AdminTopicSubscriberPage = {
 	subscribers: TOPIC_SUBSCRIBER_FIXTURES,
-	rowCount: TOPIC_SUBSCRIBER_FIXTURES.length,
-	emailOnCount: TOPIC_SUBSCRIBER_FIXTURES.filter((row) => row.isEmailEnabled).length,
-	totalEmailCount: TOPIC_SUBSCRIBER_FIXTURES.reduce((sum, row) => sum + row.emailCount, 0),
+	totals: {
+		rowCount: TOPIC_SUBSCRIBER_FIXTURES.length,
+		emailOnCount: TOPIC_SUBSCRIBER_FIXTURES.filter((row) => row.isEmailEnabled).length,
+		totalEmailCount: TOPIC_SUBSCRIBER_FIXTURES.reduce((sum, row) => sum + row.emailCount, 0),
+	},
 }

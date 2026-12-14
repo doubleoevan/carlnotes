@@ -1,13 +1,16 @@
-// a section of cards as both apps head it, what each kind of card section counts and keys by, and the server's pages
-// of a team's and a topic's Topic Post cards
+// a section of cards as both apps head it, what each kind of card section counts and keys by, the server's pages of a
+// team's and a topic's Topic Post cards and of a team's topics table, and how many topics a profile's or a team's
+// topics table lists
 
-import { fetchTeamTopicPostsPage } from "@carlnotes/client/teamClient"
+import { fetchTeamTopicPostsPage, fetchTeamTopicsPage } from "@carlnotes/client/teamClient"
 import { fetchTopicPostsPage } from "@carlnotes/client/topicPostClient"
+import type { CardsListPage, CardsPagePosition } from "@carlnotes/contracts/cardPages"
 import type { PodcastEpisodeCard, TopicCard } from "@carlnotes/contracts/home"
+import type { Topic } from "@carlnotes/contracts/profiles"
 import type { TeamPageResponse } from "@carlnotes/contracts/teams"
 import type { TopicPostCard } from "@carlnotes/contracts/topicPosts"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
-import type { CardsPageRows, ServerCardPages } from "../hooks/useServerPagedCards"
+import { type CardsPageRows, type ServerCardPages, toServerCardPages } from "../hooks/useServerPagedCards"
 
 // a card section: its accordion value, its title, the noun its count counts, and each row's key. a section the server
 // pages names its page in the web's url under its page search key
@@ -74,9 +77,6 @@ export const TEAM_PAGE_SECTION_VALUES = [...TEAM_SECTION_VALUES, "members", "top
 // the tooltip over the team page's topics table
 export const TEAM_TOPICS_TOOLTIP = "Topics on this team"
 
-// a fetched page that holds its cards under the list key, and how many cards the whole section holds
-type CardsListPage<ListKey extends string, Row> = Record<ListKey, Row[]> & { totalCount: number }
-
 /**
  * Returns a function that turns a fetched page, which holds its cards under the list key, into a section's rows and
  * total count.
@@ -88,38 +88,59 @@ export function toCardsPageRows<ListKey extends string>(
 }
 
 /**
- * Returns the pages of a team's Topic Post cards if its read asked for pages, or undefined for a read that holds them
- * whole.
+ * Returns the server's pages of a team's Topic Post cards, or undefined if the team page holds them whole.
  */
 export function toTeamTopicPostCardPages(teamPage: TeamPageResponse): ServerCardPages<TopicPostCard> | undefined {
-	const { teamId, topicPostCards, topicPostCardsPage } = teamPage
-	if (!topicPostCardsPage || topicPostCardsPage.totalCount === topicPostCards.length) {
-		return undefined
-	}
-	return {
+	const { teamId } = teamPage
+	return toServerCardPages({
 		queryKey: ["team-topic-posts", teamId],
-		loadedPage: { rows: topicPostCards, ...topicPostCardsPage },
+		rows: teamPage.topicPostCards,
+		position: teamPage.topicPostCardsPage,
 		fetchPage: (page) => fetchTeamTopicPostsPage(teamId, page).then(toCardsPageRows("topicPosts")),
-	}
+	})
+}
+
+// a profile's or a team's topics table: the rows its read holds, and where they sit if the read names a page
+type TopicTableRead = { topics: unknown[]; topicsPage?: CardsPagePosition }
+
+/**
+ * Returns how many topics a profile's or a team's topics table lists in all, across the server's pages.
+ */
+export function toTopicTableCount(topicTableRead: TopicTableRead): number {
+	return topicTableRead.topicsPage?.totalCount ?? topicTableRead.topics.length
 }
 
 /**
- * Returns the server's pages of a topic's Topic Posts, or undefined if the topic page holds them whole.
+ * Returns the server's pages of a team's topics table, or undefined if the team page holds every topic.
+ */
+export function toTeamTopicTablePages(teamPage: TeamPageResponse): ServerCardPages<Topic> | undefined {
+	const { teamId } = teamPage
+	return toServerCardPages({
+		queryKey: ["team-topics", teamId],
+		rows: teamPage.topics,
+		position: teamPage.topicsPage,
+		fetchPage: (page) => fetchTeamTopicsPage(teamId, page).then(toCardsPageRows("topics")),
+	})
+}
+
+/**
+ * Returns the server's pages of a topic's Topic Posts, or undefined if the topic page holds them whole or holds none.
  */
 export function toTopicTopicPostCardPages(topicPage: TopicResponse): ServerCardPages<TopicPostCard> | undefined {
-	const { id: topicId, topicPosts, topicPostsPage } = topicPage
-	if (!topicPosts || !topicPostsPage) {
+	const { id: topicId, topicPosts } = topicPage
+	if (!topicPosts) {
 		return undefined
 	}
-	return {
+	return toServerCardPages({
 		queryKey: ["topic-topic-posts", topicId],
-		loadedPage: { rows: topicPosts.topicPosts, ...topicPostsPage },
+		rows: topicPosts.topicPosts,
+		position: topicPage.topicPostsPage,
 		fetchPage: (page) =>
 			fetchTopicPostsPage(topicId, page).then(({ topicPosts: pageTopicPosts, totalCount }) => ({
 				rows: pageTopicPosts,
 				totalCount: totalCount ?? pageTopicPosts.length,
 			})),
-	}
+	})
 }
 
 /**

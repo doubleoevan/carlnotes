@@ -1,17 +1,11 @@
 // how long the edge and the browser may cache a response, and the purge by tag that clears a response early
 
-import { type DashboardKind, type DashboardSubject, dashboardKinds } from "@carlnotes/contracts/dashboards"
+import { type DashboardKind, dashboardKinds } from "@carlnotes/contracts/dashboards"
 import { toPlatformDashboardWindow } from "@carlnotes/contracts/platformDashboard"
-import { deleteRedisKeys } from "@carlnotes/db/redis"
-import {
-	toVisitorDashboardPageKey,
-	toVisitorProfilePageKey,
-	toVisitorTeamPageKey,
-	toVisitorTopicPostPageKey,
-} from "@carlnotes/db/visitorPageCaches"
+import { clearPages } from "@carlnotes/db/clearPages"
 import {
 	HOME_PAGE_CACHE_TAG,
-	purgeEdgeCacheTagAfterDeletion,
+	purgeEdgeCacheTagsWithDeferredRetry,
 	toDashboardCacheTag,
 	toPlatformDashboardCacheTag,
 	toProfilePageCacheTag,
@@ -105,6 +99,7 @@ const TOPIC_PATH_PATTERN = /^\/(?:api\/)?topics\/([^/]+)(?:\/|$)/
 // read, and a topic's own for its page, its podcast episode pages, and their page reads, with a Topic Post's own for
 // its page and its page read, whose route adds its topic's
 function toPageCacheTags(request: Request): string[] {
+	// a platform Dashboard window's page or payloads
 	const { pathname } = new URL(request.url)
 	const platformWindow =
 		toPlatformDashboardWindow(pathname) ??
@@ -112,6 +107,8 @@ function toPageCacheTags(request: Request): string[] {
 	if (platformWindow === "week" || platformWindow === "day") {
 		return [toPlatformDashboardCacheTag(platformWindow)]
 	}
+
+	// the home page or its payload
 	if (pathname === "/" || pathname === "/api/home") {
 		return [HOME_PAGE_CACHE_TAG]
 	}
@@ -151,48 +148,6 @@ function isDashboardKind(pathSegment: string): pathSegment is DashboardKind {
 	return (dashboardKinds as readonly string[]).includes(pathSegment)
 }
 
-// the pages a change left stale, by kind, and any further edge tags to purge with them, such as an avatar's
-type ClearPagesOptions = {
-	profileUserIds?: string[]
-	teamIds?: string[]
-	topicPostIds?: string[]
-	dashboardSubjects?: DashboardSubject[]
-	extraCacheTags?: string[]
-}
-
-/**
- * Deletes the visitor copies of the named profiles, team pages, Topic Post pages, and Dashboards, then purges them and
- * the further tags at the edge in one request.
- */
-export async function clearPages({
-	profileUserIds = [],
-	teamIds = [],
-	topicPostIds = [],
-	dashboardSubjects = [],
-	extraCacheTags = [],
-}: ClearPagesOptions): Promise<void> {
-	// the visitor copies first in one delete, so the edge's next fill reads fresh pages
-	const pageKeys = [
-		...profileUserIds.map(toVisitorProfilePageKey),
-		...teamIds.map(toVisitorTeamPageKey),
-		...topicPostIds.map(toVisitorTopicPostPageKey),
-		...dashboardSubjects.map(toVisitorDashboardPageKey),
-	]
-	if (pageKeys.length > 0) {
-		await deleteRedisKeys(...pageKeys)
-	}
-
-	// one purge for every page's tag and the further tags
-	const cacheTags = [
-		...extraCacheTags,
-		...profileUserIds.map(toProfilePageCacheTag),
-		...teamIds.map(toTeamPageCacheTag),
-		...topicPostIds.map(toTopicPostCacheTag),
-		...dashboardSubjects.map(toDashboardCacheTag),
-	]
-	await purgeEdgeCacheTagAfterDeletion(...cacheTags)
-}
-
 /**
  * Clears a user's profile page, after the profile or the topics, podcast episodes, or Topic Posts featured to it change.
  */
@@ -218,7 +173,7 @@ export function clearTeamMemberPages({ teamId, userId }: { teamId: string; userI
  * Purges the home page and its payload at the edge, after the home topics, podcast episodes, or Topic Posts change.
  */
 export function purgeHomeAtEdge(): Promise<unknown> {
-	return purgeEdgeCacheTagAfterDeletion(HOME_PAGE_CACHE_TAG)
+	return purgeEdgeCacheTagsWithDeferredRetry(HOME_PAGE_CACHE_TAG)
 }
 
 /**
@@ -372,18 +327,4 @@ export const PUBLIC_FILE_HEADERS: Record<string, string> = {
 	"Cache-Control": UNVERSIONED_CACHE_CONTROL,
 	"CDN-Cache-Control": FILE_EDGE_CACHE_CONTROL,
 	"Cache-Tag": RENDERED_CACHE_TAG,
-}
-
-/**
- * Returns the tag a user's avatar responses are cached under at the edge.
- */
-export function toUserAvatarCacheTag(userId: string): string {
-	return `user-avatar:${userId}`
-}
-
-/**
- * Returns the tag a team's avatar responses are cached under at the edge.
- */
-export function toTeamAvatarCacheTag(teamId: string): string {
-	return `team-avatar:${teamId}`
 }

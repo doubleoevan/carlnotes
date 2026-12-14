@@ -288,7 +288,7 @@ export async function toCountsByTeamId(
 	if (teamIds.length === 0) {
 		return new Map()
 	}
-	// the active members, the team owned topics, and the shared team topics
+	// the active members, the team owned topics, and the topics shared in that the team does not own
 	const [memberRows, ownedTopicRows, sharedTopicRows] = await Promise.all([
 		db
 			.select({ teamId: teamMembers.teamId, memberCount: count() })
@@ -303,11 +303,12 @@ export async function toCountsByTeamId(
 		db
 			.select({ teamId: teamTopics.teamId, topicCount: count() })
 			.from(teamTopics)
-			.where(inArray(teamTopics.teamId, teamIds))
+			.innerJoin(topics, eq(topics.id, teamTopics.topicId))
+			.where(and(inArray(teamTopics.teamId, teamIds), sql`${topics.teamId} is distinct from ${teamTopics.teamId}`))
 			.groupBy(teamTopics.teamId),
 	])
 
-	// the team topics are the owned ones plus the shared ones
+	// the team topics are the owned ones plus the shared ones, each topic once
 	const topicCountByTeamId = new Map(
 		ownedTopicRows.map((ownedTopicRow) => [ownedTopicRow.teamId, ownedTopicRow.topicCount]),
 	)

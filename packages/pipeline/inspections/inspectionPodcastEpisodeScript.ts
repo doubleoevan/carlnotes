@@ -2,13 +2,12 @@
 // which titles the episode and its planned chapters, and one segment call for each chapter, which writes the chapter's
 // turns in its parts. a call returns its draft unchecked, with its cost
 import type { InspectionKind } from "@carlnotes/contracts/enums"
-import {
-	INSPECTION_KIND_NAMES,
-	type InspectionFindingCounts,
-	type InspectionFindingImpact,
-	type InspectionFindingStatus,
-	type InspectionFindingType,
-} from "@carlnotes/contracts/inspections"
+import type {
+	InspectionFindingCounts,
+	InspectionFindingImpact,
+	InspectionFindingStatus,
+} from "@carlnotes/contracts/inspectionFindings"
+import { INSPECTION_KIND_NAMES, type InspectionFindingType } from "@carlnotes/contracts/inspections"
 import { podcastEpisodeTurnPayload } from "@carlnotes/contracts/payloads"
 import { toPodcastEpisodeSpeakersSentence } from "@carlnotes/contracts/podcastEpisodes"
 import { aliasModelCost } from "@carlnotes/models/budget"

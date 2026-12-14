@@ -1,7 +1,7 @@
 // the one-finding read and the thumbs write of an Inspection Finding: each request's method, path, and body, the
 // finding each returns, a finding the reader may not see as null, and a failed write shown and returned as null
 import { afterAll, afterEach, beforeEach, expect, spyOn, test } from "bun:test"
-import type { InspectionFinding } from "@carlnotes/contracts/inspections"
+import type { InspectionFinding } from "@carlnotes/contracts/inspectionFindings"
 import { configureApiClient } from "./apiClient"
 import { stubFailingFetch, stubFetch } from "./fetchTestFixtures"
 import { readInspectionFinding, sendInspectionFindingRating } from "./inspectionClient"

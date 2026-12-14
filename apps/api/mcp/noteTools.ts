@@ -6,7 +6,8 @@ import type { NoteVisibility } from "@carlnotes/contracts/notes"
 import { noteBodyPayload, noteUpdatePayload } from "@carlnotes/contracts/payloads"
 import type { CallToolResult } from "@modelcontextprotocol/server"
 import { z } from "zod"
-import { loadNotesPayload, loadVisibleNote, toNoteResponse, type VisibleNote } from "../note/notePayloads"
+import { parseJsonCursor, timedRowCursor } from "../cursors"
+import { loadVisibleNote, toNoteResponse, type VisibleNote } from "../note/notePayloads"
 import { createPageNote, deleteNote, type NoteWriteRejection, saveNoteBodyEdit, updateNote } from "../note/noteWrites"
 import {
 	creatableNoteVisibilities,
@@ -18,9 +19,14 @@ import {
 } from "../note/permissions"
 import { countNoteBodySaveRateLimitHit } from "../rateLimit"
 import { hasAcceptedCurrentTerms } from "../termsAcceptance"
-import { loadOpenedNoteMcpViewMeta, loadSavedNoteMcpViewMeta, toNoteMcpViewMeta } from "./noteMcpViewData"
+import {
+	loadMcpNotesPayload,
+	loadOpenedNoteMcpViewMeta,
+	loadSavedNoteMcpViewMeta,
+	toNoteMcpViewMeta,
+} from "./noteMcpViewData"
 import { toMcpNotesPage, toMcpOpenedNote, toNotePageUrl } from "./noteResults"
-import { BOUND_SERVER_TEXT, CONNECT_ACCOUNT_TEXT, fromCursor, TERMS_REJECTION_TEXT, toToolTopicId } from "./results"
+import { BOUND_SERVER_TEXT, CONNECT_ACCOUNT_TEXT, TERMS_REJECTION_TEXT, toToolTopicId } from "./results"
 import { type ToolCaller, toToolCallerUserId } from "./toolCaller"
 import { type RegisterToolsOptions, toJsonResult, topicIdArgument, toStatusResult, toTextResult } from "./toolShapes"
 import { toMcpViewToolMeta } from "./uiResources"
@@ -34,6 +40,7 @@ const notePageArguments = {
 // what a tool says about a note or a page the caller may not reach
 const NOTE_MISSING_TEXT = "No note you may open has that id."
 const NOTE_PAGE_MISSING_TEXT = "No topic or team page you may open has that id."
+const NOTES_CURSOR_REJECTION_TEXT = "That cursor is not one read_notes returned. Call again with no cursor."
 
 // what save_note says about a note it may not change, and about too many body saves
 const NOTE_NOT_EDITABLE_TEXT = "No note you may make that change to has that id. Nothing was saved."
@@ -52,7 +59,7 @@ export function registerNoteTools({ mcpServer, toolCaller, routeTopicId, clientA
 			inputSchema: z.object({
 				...notePageArguments,
 				note_id: z.string().min(1).optional().describe("One note to open, with its html and version."),
-				cursor: z.string().optional().describe("The cursor a previous page returned."),
+				cursor: z.string().max(2000).optional().describe("The cursor a previous page returned."),
 			}),
 			annotations: { title: "Read tasting notes", readOnlyHint: true, destructiveHint: false },
 			_meta: toMcpViewToolMeta("note"),
@@ -75,22 +82,27 @@ export function registerNoteTools({ mcpServer, toolCaller, routeTopicId, clientA
 				}
 			}
 
+			// a cursor that no page of notes returned reads nothing
+			if (cursor && !parseJsonCursor(timedRowCursor, cursor)) {
+				return toTextResult(NOTES_CURSOR_REJECTION_TEXT, true)
+			}
+
 			// the page's notes the caller may see, a page at a time
 			const notePageCall = await loadNotePageCall({ routeTopicId, topicId: topic_id, teamId: team_id })
 			if ("rejection" in notePageCall) {
 				return toTextResult(notePageCall.rejection, true)
 			}
 
-			// the notes on the page the call names
+			// one page of the notes on the page the call names, after the cursor if the call gives one
 			const { page } = notePageCall
-			const notesResponse = await loadNotesPayload(userId, page, { shouldLoadAllNotesForMcpView: true })
+			const notesResponse = await loadMcpNotesPayload({ userId, page, noteCursorText: cursor })
 			if (!notesResponse) {
 				return toTextResult(NOTE_PAGE_MISSING_TEXT, true)
 			}
 
 			// the page's notes as the model reads them, and as the MCP view shows them
 			return {
-				...toJsonResult(toMcpNotesPage(notesResponse, toNotePageLink(page), fromCursor(cursor ?? null))),
+				...toJsonResult(toMcpNotesPage(notesResponse, toNotePageLink(page))),
 				_meta: await toNoteMcpViewMeta({ toolCaller, page, notesResponse, openedNote: null }),
 			}
 		},

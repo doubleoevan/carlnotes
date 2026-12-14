@@ -3,12 +3,8 @@
 
 import { z } from "zod"
 import { type InspectionKind, inspectionKinds } from "./enums"
-import {
-	INSPECTION_KINDS,
-	type InspectionKindConstants,
-	inspectionFindingsQuery,
-	inspectionFixEfforts,
-} from "./inspections"
+import { inspectionFindingsQuery, inspectionFixEfforts } from "./inspectionFindings"
+import { INSPECTION_KINDS, type InspectionKindConstants } from "./inspections"
 import { displayEnum } from "./tolerantReads"
 
 // the formats code builds from one finding, the first being the default

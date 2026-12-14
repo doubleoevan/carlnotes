@@ -22,7 +22,7 @@ function stubTopicPost(previousHash: string | null, visibility: "public" | "priv
 	stubConnectionPool(({ text }) => (text.startsWith("select") ? [[previousHash, "topic-1", visibility]] : []))
 	clearVisitorPagesSpy = spyOn(visitorPageCaches, "clearVisitorPagesOfTopic").mockResolvedValue(undefined)
 	clearVisitorPagesSpy.mockClear()
-	return spyOn(edgePurge, "purgeEdgeCacheTagAfterDeletion").mockResolvedValue()
+	return spyOn(edgePurge, "purgeEdgeCacheTagsAndWait").mockResolvedValue()
 }
 
 // a regenerate's replace, which closes its render, and an upload's, which has none
@@ -71,7 +71,7 @@ test("a guarded replace keeps a Topic Post whose image or link changed, and sche
 	const sentQueries = stubConnectionPool(({ text }) =>
 		text.startsWith("select") ? [["upload-hash", "topic-1", "public", "https://example.com/essay"]] : [],
 	)
-	const purgeSpy = spyOn(edgePurge, "purgeEdgeCacheTagAfterDeletion").mockResolvedValue()
+	const purgeSpy = spyOn(edgePurge, "purgeEdgeCacheTagsAndWait").mockResolvedValue()
 	const expectedImageAndLink = { imageHash: null, linkUrl: "https://example.com/essay" }
 	expect(
 		await replaceTopicPostImage({ ...UPLOAD, origin: "linkPreview", hash: "page-hash", expectedImageAndLink }),

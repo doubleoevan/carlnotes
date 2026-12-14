@@ -184,8 +184,9 @@ topics. `podcast.ts` adds `homePodcastEpisode`, a featured podcast episode as th
 rank dialog list it.
 
 `cardPages.ts` holds a card section the server pages: the page size of six, the query of one later page, the
-`paged` flag a page read takes, where a page sits in its whole list, and `toCardsPage`, which cuts one page from a
-whole list, a page past its end being its last page.
+`paged` flag a page read takes, where a page sits in its whole list, `toCardsPage`, which cuts one page from a whole
+list, a page past its end being its last page, through `toShownPageIndex`, and `toCardsListPage`, the schema of one
+page of a list under its own key.
 
 `topicPosts.ts` holds a Topic Post's card and page, its save payload, the title and word limits, the word count, the
 body's plain paragraphs, and how a write ends for its editor. A topic's page and a profile's each include their Topic
@@ -225,7 +226,9 @@ Comment Mentions, the payload that marks them seen, and the places a mention bad
 task queues, the workflow names, and the workflow ids of a film's render, its rebuild, and the film backfill, with the
 backfill's summary, for the worker, its workflows, and the Temporal client. `podcastEpisodeWork.ts` holds the same for a
 podcast episode's recording: its task queue, its workflow name, and `toPodcastEpisodeWorkflowId`, which the Scan
-workflow and the sweep's reaper both name a recording by.
+workflow and the sweep's reaper both name a recording by. `accountCloseWork.ts` holds the account close's task
+queue, its workflow name, its topic group attempts, `toAccountCloseWorkflowId`, and `toAccountCloseFailureMessage`,
+the text a failed step reports, which the workflow and its activities share.
 
 `dashboards.ts` holds a Dashboard, which the page copy calls "Specials": the three kinds and their page names and paths,
 with `toDashboardPageLinks` for a person's three pages and `toDashboardLinks` for a viewer count line's links, the items
@@ -252,12 +255,15 @@ formats the percentage shared with the report card.
 
 `inspections.ts` holds Health Code Inspections: `INSPECTION_KINDS`, each inspection kind's constants (its schedule, its
 finding types, the finding pass's limits, its default estimate, and its Fix Prompt cases, each with its shape), an
-Inspection's statuses, triggers, stages, pause reasons, and failure reasons, the create and start refusals, an
-Inspection Finding's statuses, impacts, dismissal reasons, and event kinds, `INSPECTION_SIZE_LIMIT_BYTES` with its
-megabyte text, `toDefaultInspectionEstimateCents`, `toInspectionReservationCents`, the most a start reserves,
-`toShownLines` and `toGitHubPermalink` for a finding's shown lines, and the shapes of the findings read, the preview,
-the create, and the start. Each response enum a later kind extends is a `displayEnum`. `inspectionRouteContracts.ts`
-holds the inspection routes the app reaches, the Fix Prompt read among them.
+Inspection's statuses, triggers, stages, pause reasons, and failure reasons, the create and start refusals,
+`INSPECTION_SIZE_LIMIT_BYTES` with its megabyte text, `toDefaultInspectionEstimateCents`,
+`toInspectionReservationCents`, the most a start reserves, a repository's modules, and the shapes of the preview, the
+create, the start, and the stop. `inspectionFindings.ts` holds an Inspection Finding's statuses, impacts, severities,
+fix efforts, dismissal reasons, and event kinds, its field limits and page sizes, `toShownLines` and `toGitHubPermalink`
+for a finding's shown lines, and the shapes of the findings read, the by-id read, the dismissal, and the update refusal.
+`inspectionRepositories.ts` holds an Inspection Repository's read fields and repository line, the module picker's
+shapes, Check again, and the repository picker. Each response enum a later kind extends is a `displayEnum`.
+`inspectionRouteContracts.ts` holds the inspection routes the app reaches, the Fix Prompt read among them.
 `fixPrompts.ts` holds a Fix Prompt's two formats, `agentPrompt` and `githubIssue`, its case names, the model lines with
 the model table's text, an admin's save of one, the read's response, and `toFixPromptCommitLine`. `inspectionWork.ts`
 holds the task queues, the workflow names, and the workflow ids of an Inspection and its podcast episode, for the

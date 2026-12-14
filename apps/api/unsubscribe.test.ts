@@ -96,6 +96,23 @@ test("a forged token unsubscribes nothing", async () => {
 	expect(sentQueries).toHaveLength(0)
 })
 
+// a body that cannot be parsed shows the invalid page and writes nothing
+test("a post with a malformed body unsubscribes nothing", async () => {
+	// a multipart post with no boundary, which the form parser rejects
+	const sentQueries = stubUnsubscribePool()
+	const unsubscribeToken = await signUnsubscribeToken({ userId: "user-1", topicId: "topic-1" })
+	const response = await requestUnsubscribe(`/api/unsubscribe?token=${encodeURIComponent(unsubscribeToken)}`, {
+		method: "POST",
+		headers: { "content-type": "multipart/form-data" },
+		body: "List-Unsubscribe=One-Click",
+	})
+
+	// rejected with the invalid page, and nothing sent
+	expect(response.status).toBe(400)
+	expect(await response.text()).toContain("This link didn't work")
+	expect(sentQueries).toHaveLength(0)
+})
+
 // the confirmation page states the outcome, names the topic, escapes HTML-significant characters, and links to the topic
 test("unsubscribedPage names the topic and links to it", () => {
 	const page = unsubscribedPage({ kind: "topic", id: "t1", name: "A & B <topic>" }, "https://carlnotes.example.com")

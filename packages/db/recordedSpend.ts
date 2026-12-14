@@ -1,4 +1,5 @@
-// the recorded spend: a user's month, one plan's users, or every user since a time, summed from each table that bills
+// the recorded spend: a user's month, a page of users, one plan's users, or every user since a time, summed from each
+// table that bills
 import { type Plan, toCentsFromDollars } from "@carlnotes/contracts/plans"
 import { and, eq, exists, gte, inArray, not, type SQL, sql } from "drizzle-orm"
 import type { AnyPgColumn, PgTable } from "drizzle-orm/pg-core"
@@ -30,12 +31,41 @@ export type RecordedSpend = {
 	platformDollars: number
 }
 
+// a user's scan, chat, and Inspection dollars
+export type UserSpendByKind = Pick<RecordedSpend, "scanDollars" | "chatDollars" | "inspectionDollars">
+
 // a table that bills, the column of the user it bills, and the column of the time it is summed from
 type SumCostSinceOptions = { table: PgTable & { cost: AnyPgColumn }; userColumn: AnyPgColumn; timeColumn: AnyPgColumn }
+
+// the users whose spend a sum keeps: one user, a page of users, or a plan's users without admins. every user if all
+// are unset
+type BilledUsers = { userId?: string; userIds?: string[]; billedPlan?: Plan }
+
+// one table's cost sum: the table and its scope. the scope is when the spend to sum starts, the users it keeps, and
+// the handle that reads it
+type CostSumQuery = SumCostSinceOptions & { since: Date; billedUsers: BilledUsers; handle: DbHandle }
+
+// a sum's dollars, and the user that the dollars bill in a sum per user
+type CostSumRow = { dollars: string }
+type UserCostSumRow = CostSumRow & { userId: string }
 
 // when the spend to sum starts, the one user whose spend to sum, and the plan whose users to sum without admins.
 // every user if both are unset
 export type LoadSpendSinceOptions = { since: Date; userId?: string; billedPlan?: Plan }
+
+// the scans, chat turns, and Inspections, each with the user column it bills and the time it is summed from
+const SCAN_COST_OPTIONS: SumCostSinceOptions = { table: scans, userColumn: scans.ownerId, timeColumn: scans.startedAt }
+const CHAT_TURN_COST_OPTIONS: SumCostSinceOptions = {
+	table: chatTurns,
+	userColumn: chatTurns.userId,
+	timeColumn: chatTurns.createdAt,
+}
+// an Inspection bills the Topic's owner and keeps its row after the Topic is deleted
+const INSPECTION_COST_OPTIONS: SumCostSinceOptions = {
+	table: inspections,
+	userColumn: inspections.ownerId,
+	timeColumn: inspections.startedAt,
+}
 
 /**
  * Returns this month's recorded spend for the user, split into scans, chat, and podcast episodes, read at most once per
@@ -56,45 +86,9 @@ export async function loadSpendSince(
 	{ since, userId, billedPlan }: LoadSpendSinceOptions,
 	handle: DbHandle = db,
 ): Promise<RecordedSpend> {
-	// filter each sum by the user column it bills, for the one user if one is given, even an empty user id
-	const toBilledUserFilter = (billedUserColumn: AnyPgColumn): SQL | undefined =>
-		and(
-			userId !== undefined ? eq(billedUserColumn, userId) : undefined,
-			billedPlan !== undefined ? inArray(billedUserColumn, toPlanUserIdQuery(billedPlan)) : undefined,
-		)
-
-	// Keep historical platform costs out of owner budgets, including deleted Topics.
-	const toOwnerSpendFilter = (column: AnyPgColumn, isPlatformSponsored: SQL): SQL | undefined => {
-		const billed = toBilledUserFilter(column)
-		if (!billed) {
-			return
-		}
-		return and(billed, not(isPlatformSponsored))
-	}
-	const episodeIsPlatformSponsored = (id: AnyPgColumn): SQL =>
-		exists(
-			handle
-				.select({ id: inspections.id })
-				.from(inspections)
-				.where(and(eq(inspections.id, id), eq(inspections.isPlatformSponsored, true))),
-		)
-	const mediaIsPlatformSponsored = sql`${spends.isPlatformSponsored}`
-
-	// sum one table's cost since the start time for the users that its user column bills
-	const sumCostSince = async ({ table, userColumn, timeColumn }: SumCostSinceOptions): Promise<{ dollars: string }[]> =>
-		handle
-			.select({ dollars: sql<string>`coalesce(sum(${table.cost}), 0)` })
-			.from(table)
-			.where(
-				and(
-					table === inspections
-						? toOwnerSpendFilter(userColumn, eq(inspections.isPlatformSponsored, true))
-						: table === podcastEpisodes
-							? toOwnerSpendFilter(userColumn, episodeIsPlatformSponsored(podcastEpisodes.inspectionId))
-							: toBilledUserFilter(userColumn),
-					gte(timeColumn, since),
-				),
-			)
+	// sum each table's cost since the start time for the users that its user column bills
+	const billedUsers = { userId, billedPlan }
+	const costSumScope = { since, billedUsers, handle }
 
 	// count film and reel charges by kind, including charges whose episode has been deleted
 	const isPodcastEpisodeSpend = inArray(spends.kind, [
@@ -114,29 +108,33 @@ export async function loadSpendSince(
 		[inspectionSpendRow],
 		[spendTotalsRow],
 	] = await Promise.all([
-		sumCostSince({ table: scans, userColumn: scans.ownerId, timeColumn: scans.startedAt }),
-		sumCostSince({ table: chatTurns, userColumn: chatTurns.userId, timeColumn: chatTurns.createdAt }),
+		sumCostSince({ ...SCAN_COST_OPTIONS, ...costSumScope }),
+		sumCostSince({ ...CHAT_TURN_COST_OPTIONS, ...costSumScope }),
 		sumCostSince({
 			table: podcastEpisodes,
 			userColumn: podcastEpisodes.ownerId,
 			timeColumn: podcastEpisodes.createdAt,
+			...costSumScope,
 		}),
 		sumCostSince({
 			table: personalSourcesSummarySpends,
 			userColumn: personalSourcesSummarySpends.userId,
 			timeColumn: personalSourcesSummarySpends.createdAt,
+			...costSumScope,
 		}),
 		// the topic image renders bill the user that asked for them
 		sumCostSince({
 			table: topicImageRenders,
 			userColumn: topicImageRenders.userId,
 			timeColumn: topicImageRenders.createdAt,
+			...costSumScope,
 		}),
 		// the Topic Post Discussions bill the user that started them
 		sumCostSince({
 			table: topicPostDiscussions,
 			userColumn: topicPostDiscussions.userId,
 			timeColumn: topicPostDiscussions.createdAt,
+			...costSumScope,
 		}),
 		// subtract the cost in spend rows to get the pre-release film cost
 		handle
@@ -145,12 +143,15 @@ export async function loadSpendSince(
 			.innerJoin(podcastEpisodes, eq(podcastEpisodes.id, topicVideos.podcastEpisodeId))
 			.where(
 				and(
-					toOwnerSpendFilter(podcastEpisodes.ownerId, episodeIsPlatformSponsored(podcastEpisodes.inspectionId)),
+					toOwnerSpendFilter({
+						billedUserColumn: podcastEpisodes.ownerId,
+						isPlatformSponsored: toPlatformSponsoredPodcastEpisodeFilter(handle, podcastEpisodes.inspectionId),
+						billedUsers,
+					}),
 					gte(topicVideos.createdAt, since),
 				),
 			),
-		// an Inspection bills the Topic's owner and keeps its row after the Topic is deleted
-		sumCostSince({ table: inspections, userColumn: inspections.ownerId, timeColumn: inspections.startedAt }),
+		sumCostSince({ ...INSPECTION_COST_OPTIONS, ...costSumScope }),
 		// split dated rows between the owner's other calls, the platform, and the owner's films
 		handle
 			.select({
@@ -159,7 +160,16 @@ export async function loadSpendSince(
 				datedPodcastEpisodeCostDollars: sql<string>`coalesce(sum(${spends.cost}) filter (where ${spends.userId} is not null and ${isPodcastEpisodeSpend}), 0)`,
 			})
 			.from(spends)
-			.where(and(toOwnerSpendFilter(spends.userId, mediaIsPlatformSponsored), gte(spends.createdAt, since))),
+			.where(
+				and(
+					toOwnerSpendFilter({
+						billedUserColumn: spends.userId,
+						isPlatformSponsored: sql`${spends.isPlatformSponsored}`,
+						billedUsers,
+					}),
+					gte(spends.createdAt, since),
+				),
+			),
 	])
 
 	// a discussion is the two hosts recorded, and a film is its podcast episode's, so both count as podcast episode
@@ -179,6 +189,140 @@ export async function loadSpendSince(
 		otherDollars: Number(spendTotalsRow?.userDollars ?? 0),
 		platformDollars: Number(spendTotalsRow?.platformDollars ?? 0),
 	}
+}
+
+/**
+ * Returns each user's scan, chat, and Inspection spend recorded since a time, keyed by user id, for a page of users. It
+ * keeps the filters of loadSpendSince, so a user's figures match their own monthly spend. A user with no spend has no
+ * entry.
+ */
+export async function loadSpendByUserSince(
+	{ since, userIds }: { since: Date; userIds: string[] },
+	handle: DbHandle = db,
+): Promise<Map<string, UserSpendByKind>> {
+	if (userIds.length === 0) {
+		return new Map()
+	}
+
+	// sum each table's cost since the start time for each of the users, grouped by the user column it bills
+	const costSumScope = { since, billedUsers: { userIds }, handle }
+	const [scanRows, chatRows, inspectionRows] = await Promise.all([
+		sumCostSince({ ...SCAN_COST_OPTIONS, ...costSumScope, isGroupedByUser: true }),
+		sumCostSince({ ...CHAT_TURN_COST_OPTIONS, ...costSumScope, isGroupedByUser: true }),
+		sumCostSince({ ...INSPECTION_COST_OPTIONS, ...costSumScope, isGroupedByUser: true }),
+	])
+
+	// one entry per user with any spend, read from each kind's grouped sums
+	const spendByUserId = new Map<string, UserSpendByKind>()
+	const spendRowsByKind = [
+		["scanDollars", scanRows],
+		["chatDollars", chatRows],
+		["inspectionDollars", inspectionRows],
+	] as const
+
+	// set each kind's dollars on its users' entries
+	for (const [spendKind, spendRows] of spendRowsByKind) {
+		for (const spendRow of spendRows) {
+			// the user's entry, zeros if the user has none yet
+			const userSpend = spendByUserId.get(spendRow.userId) ?? { scanDollars: 0, chatDollars: 0, inspectionDollars: 0 }
+			userSpend[spendKind] = Number(spendRow.dollars)
+			spendByUserId.set(spendRow.userId, userSpend)
+		}
+	}
+	return spendByUserId
+}
+
+// sum one table's cost since the start time for the billed users: one sum in all, or one sum per user if grouped by
+// the user column it bills
+function sumCostSince(costSumQuery: CostSumQuery & { isGroupedByUser: true }): Promise<UserCostSumRow[]>
+function sumCostSince(costSumQuery: CostSumQuery): Promise<CostSumRow[]>
+function sumCostSince({
+	isGroupedByUser = false,
+	...costSumQuery
+}: CostSumQuery & { isGroupedByUser?: boolean }): Promise<CostSumRow[]> {
+	// the table's summed cost, kept to the billed users since the start time
+	const { table, userColumn, handle } = costSumQuery
+	const dollars = sql<string>`coalesce(sum(${table.cost}), 0)`
+	const costSinceFilter = toCostSinceFilter(costSumQuery)
+	if (!isGroupedByUser) {
+		return handle.select({ dollars }).from(table).where(costSinceFilter)
+	}
+
+	// select and group by the user column in a sum per user
+	return handle
+		.select({ userId: sql<string>`${userColumn}`, dollars })
+		.from(table)
+		.where(costSinceFilter)
+		.groupBy(userColumn)
+}
+
+// filter a table's cost to the billed users and the time since. an Inspection or a podcast episode the platform
+// sponsored is left out of a sum that names users
+function toCostSinceFilter({
+	table,
+	userColumn,
+	timeColumn,
+	since,
+	billedUsers,
+	handle,
+}: CostSumQuery): SQL | undefined {
+	return and(
+		table === inspections
+			? toOwnerSpendFilter({
+					billedUserColumn: userColumn,
+					isPlatformSponsored: eq(inspections.isPlatformSponsored, true),
+					billedUsers,
+				})
+			: table === podcastEpisodes
+				? toOwnerSpendFilter({
+						billedUserColumn: userColumn,
+						isPlatformSponsored: toPlatformSponsoredPodcastEpisodeFilter(handle, podcastEpisodes.inspectionId),
+						billedUsers,
+					})
+				: toBilledUserFilter(userColumn, billedUsers),
+		gte(timeColumn, since),
+	)
+}
+
+// filter a sum by the user column it bills: the one user if one is given, even an empty user id, the page of users,
+// and the plan's users
+function toBilledUserFilter(
+	billedUserColumn: AnyPgColumn,
+	{ userId, userIds, billedPlan }: BilledUsers,
+): SQL | undefined {
+	return and(
+		userId !== undefined ? eq(billedUserColumn, userId) : undefined,
+		userIds !== undefined ? inArray(billedUserColumn, userIds) : undefined,
+		billedPlan !== undefined ? inArray(billedUserColumn, toPlanUserIdQuery(billedPlan)) : undefined,
+	)
+}
+
+// filter a sum to the billed users, leaving out what the platform sponsored if the sum names users
+function toOwnerSpendFilter({
+	billedUserColumn,
+	isPlatformSponsored,
+	billedUsers,
+}: {
+	billedUserColumn: AnyPgColumn
+	isPlatformSponsored: SQL
+	billedUsers: BilledUsers
+}): SQL | undefined {
+	// a sum for every user keeps the platform's own costs
+	const billedUserFilter = toBilledUserFilter(billedUserColumn, billedUsers)
+	if (!billedUserFilter) {
+		return
+	}
+	return and(billedUserFilter, not(isPlatformSponsored))
+}
+
+// whether the Inspection a podcast episode records was sponsored by the platform
+function toPlatformSponsoredPodcastEpisodeFilter(handle: DbHandle, inspectionIdColumn: AnyPgColumn): SQL {
+	return exists(
+		handle
+			.select({ id: inspections.id })
+			.from(inspections)
+			.where(and(eq(inspections.id, inspectionIdColumn), eq(inspections.isPlatformSponsored, true))),
+	)
 }
 
 /**

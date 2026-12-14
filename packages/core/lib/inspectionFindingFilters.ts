@@ -1,4 +1,4 @@
-import type { InspectionFindingStatus } from "@carlnotes/contracts/inspections"
+import type { InspectionFindingStatus } from "@carlnotes/contracts/inspectionFindings"
 import type { DashboardChoice } from "./dashboardCharts"
 
 // share the same status labels across filters, Inspection Findings and podcast chapters

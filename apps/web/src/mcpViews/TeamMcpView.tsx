@@ -24,7 +24,6 @@ import {
 	scrollToPlainListChatMessage,
 } from "@/components/chat/chatRoomMessageListElements"
 import { AccordionSection } from "@/components/common/AccordionSection"
-import { NotesList } from "@/components/note/NotesList"
 import { NotesSectionItem } from "@/components/note/NotesSectionItem"
 import { Accordion } from "@/components/primitives/accordion"
 import { Button } from "@/components/primitives/button"
@@ -33,6 +32,7 @@ import { TeamMembersTable } from "@/components/table/TeamMembersTable"
 import { TEAM_HEADER_ELEMENTS } from "@/components/team/TeamHeader"
 import { TEAM_SECTIONS_ELEMENTS } from "@/components/team/TeamSections"
 import { PAGE_AVATAR_CLASS } from "@/lib/pageHeaderClasses"
+import { McpViewNotesList } from "./McpViewNotesList"
 import { MCP_VIEW_TOPICS_TABLE_ELEMENTS, McpViewSiteLink } from "./mcpViewElements"
 import {
 	callMcpViewTool,
@@ -48,19 +48,21 @@ import { MCP_VIEW_PAGE_CARD_ELEMENTS } from "./mcpViewPageCardElements"
 const READ_TEAM_TOOL = "read_team"
 
 /**
- * The team MCP view: the team page's header, its card sections, members, topics, and notes in the page's accordion,
- * and for a member the room's newest messages with a Load earlier messages button that reads the older ones through
- * the tool. The MCP view only reads. A table changes nothing, a note and the invitation to write one open the team
+ * The team MCP view: the team page's header, its card sections, members, topics, and the first page of notes with
+ * Load more notes in the page's accordion, and for a member the room's newest messages with a Load earlier messages
+ * button that reads the older ones through the tool. The MCP view only reads. A table changes nothing, a note and the invitation to write one open the team
  * page on the site, and the room sends nothing.
  */
 export function TeamMcpView({ mcpViewTeam }: { mcpViewTeam: McpViewTeam }) {
+	// the team's whole note count, which the first page of notes includes
 	const { teamPage, notesResponse, chatMessagePage } = mcpViewTeam
+	const noteCount = notesResponse ? (notesResponse.totalCount ?? notesResponse.notes.length) : null
 	return (
 		<div>
 			<header>
 				<TeamHeader
 					teamPage={teamPage}
-					noteCount={notesResponse?.notes.length ?? null}
+					noteCount={noteCount}
 					avatar={<TeamAvatar team={teamPage} className={PAGE_AVATAR_CLASS} />}
 					elements={TEAM_HEADER_ELEMENTS}
 				/>
@@ -90,7 +92,11 @@ export function TeamMcpView({ mcpViewTeam }: { mcpViewTeam: McpViewTeam }) {
 								elements={MCP_VIEW_TOPICS_TABLE_ELEMENTS}
 							/>
 						}
-						notesSection={notesResponse && <McpViewTeamNotes teamPage={teamPage} notesResponse={notesResponse} />}
+						notesSection={
+							notesResponse && (
+								<McpViewTeamNotes teamPage={teamPage} notesResponse={notesResponse} noteCount={noteCount ?? 0} />
+							)
+						}
 						elements={MCP_VIEW_TEAM_SECTIONS_ELEMENTS}
 					/>
 					{chatMessagePage && <McpViewTeamRoom teamPage={teamPage} chatMessagePage={chatMessagePage} />}
@@ -101,18 +107,28 @@ export function TeamMcpView({ mcpViewTeam }: { mcpViewTeam: McpViewTeam }) {
 	)
 }
 
-// the team notes as the team page's notes item, with no Add Note button and no dialog. a note opens the team page
-function McpViewTeamNotes({ teamPage, notesResponse }: { teamPage: TeamPageResponse; notesResponse: NotesResponse }) {
+// the team notes as the team page's notes item, with no Add Note button and no dialog, and Load more notes below the
+// first page. a note opens the team page
+function McpViewTeamNotes({
+	teamPage,
+	notesResponse,
+	noteCount,
+}: {
+	teamPage: TeamPageResponse
+	notesResponse: NotesResponse
+	noteCount: number
+}) {
 	const handleOpenTeamPage = (): void => void openMcpViewLink(toMcpViewSiteUrl(toTeamPath(teamPage.teamId)))
 	return (
 		<NotesSectionItem
 			pageType="team"
-			noteCount={notesResponse.notes.length}
+			noteCount={noteCount}
 			titleClassName="font-display text-xl"
 			hasCompactHeader={false}
 			actions={null}
 		>
-			<NotesList
+			<McpViewNotesList
+				pageId={teamPage.teamId}
 				notesResponse={notesResponse}
 				pageType="team"
 				signUpHref={null}

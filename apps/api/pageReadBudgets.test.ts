@@ -44,7 +44,7 @@ afterEach(() => {
 // each page read's most queries on a visitor's cold read of this fixture, and the most of them in flight at once
 const PAGE_READ_BUDGETS: Record<PageReadKind, { maxQueries: number; maxConcurrentQueries: number }> = {
 	profile: { maxQueries: 15, maxConcurrentQueries: 10 },
-	team: { maxQueries: 11, maxConcurrentQueries: 8 },
+	team: { maxQueries: 12, maxConcurrentQueries: 9 },
 	home: { maxQueries: 10, maxConcurrentQueries: 9 },
 	topic: { maxQueries: 24, maxConcurrentQueries: 9 },
 	podcastEpisode: { maxQueries: 19, maxConcurrentQueries: 5 },

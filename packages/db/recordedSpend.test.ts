@@ -1,19 +1,21 @@
-// recorded spend tests: the month's spend and its per-request read, the platform's own spend, and the user, plan, and
-// film filters of each sum
+// recorded spend tests: the month's spend and its per-request read, a page of users' spend, the platform's own spend,
+// and the user, plan, and film filters of each sum
 import { Database } from "bun:sqlite"
 import { expect, test } from "bun:test"
 import { sql } from "drizzle-orm"
-import { PLUS_USER_ACCESS_ROW, restoreConnectionPool, stubConnectionPool } from "./connectionPoolStub"
+import { PLUS_USER_ACCESS_ROW, restoreConnectionPool, stubConnectionPool, toSqliteRows } from "./connectionPoolStub"
 import { db } from "./index"
 import { isMonthlyBudgetCutoffPassed } from "./monthlyBudgetCutoffs"
 import { type SpendQueryRows, withSpendQueryRows } from "./quotaTestFixtures"
-import { loadSpendSince, monthlySpendDollars, toSpendCents } from "./recordedSpend"
+import { loadSpendByUserSince, loadSpendSince, monthlySpendDollars, toSpendCents } from "./recordedSpend"
 import { runWithRequestMemo } from "./requestMemo"
 import { saveTopicVideoWithSpend } from "./spends"
 
 // execute the film and dated spend queries against rows on both sides of release and midnight UTC
 test("owner film charges count once in the month and UTC day paid, including a rebuild of last month's film", async () => {
 	using fixtures = new Database(":memory:")
+
+	// the tables that the film writes and the sums read
 	fixtures.exec(`
 		create table users (id text, plan text, role text);
 		create table inspections (id text, uses_free_public_inspection_allowance integer);
@@ -45,11 +47,8 @@ test("owner film charges count once in the month and UTC day paid, including a r
 		if (!text.includes('"topic_videos"') && !text.includes('"spends"')) {
 			return [["0"]]
 		}
-		const bindings = Object.fromEntries(
-			values.map((value, index) => [`$${index + 1}`, value === null ? null : String(value)]),
-		)
 		// SQLite requires the literal default in a VALUES list.
-		return fixtures.query(text.replace(", default,", ", 0,")).values(bindings) ?? []
+		return toSqliteRows(fixtures, { text: text.replace(", default,", ", 0,"), values })
 	})
 	try {
 		// rebuild the old film, then charge its image a second later in the next UTC day
@@ -82,10 +81,10 @@ test("owner film charges count once in the month and UTC day paid, including a r
 		}
 
 		// include the paid and admin film charges and the platform's animation only in the all-user read
-		const since = new Date("2026-11-13")
-		const free = await loadSpendSince({ since, billedPlan: "free" })
+		const spendSince = new Date("2026-11-13")
+		const free = await loadSpendSince({ since: spendSince, billedPlan: "free" })
 		expect(free).toMatchObject({ podcastEpisodeDollars: 2.5, otherDollars: 0.25, platformDollars: 0 })
-		const all = await loadSpendSince({ since })
+		const all = await loadSpendSince({ since: spendSince })
 		expect(all).toMatchObject({ podcastEpisodeDollars: 16.5, otherDollars: 0.25, platformDollars: 0.75 })
 		expect(toSpendCents(all)).toBe(1750)
 
@@ -134,7 +133,7 @@ test("an Inspection counts once for the Topic's owner, even after the Topic is g
 	using fixtures = new Database(":memory:")
 	fixtures.exec(`
 		create table users (id text, plan text, role text);
-		create table inspections (uses_free_public_inspection_allowance text default 'false',id text, topic_id text, owner_id text, started_by_user_id text, started_at text, cost numeric);
+		create table inspections (uses_free_public_inspection_allowance integer default 0,id text, topic_id text, owner_id text, started_by_user_id text, started_at text, cost numeric);
 		insert into users values ('owner', 'enterprise', 'user'), ('member', 'free', 'user');
 		insert into inspections(id,topic_id,owner_id,started_by_user_id,started_at,cost) values
 			('kept', 'topic-1', 'owner', 'owner', '2026-11-05T10:00:00.000Z', 1),
@@ -143,33 +142,80 @@ test("an Inspection counts once for the Topic's owner, even after the Topic is g
 	`)
 
 	// run the production SQL of the sum against the rows, and read every other sum as zero
-	stubConnectionPool(({ text, values }) => {
-		if (!text.startsWith('select coalesce(sum("cost"), 0) from "inspections"')) {
+	stubConnectionPool((sentQuery) => {
+		if (!sentQuery.text.startsWith('select coalesce(sum("cost"), 0) from "inspections"')) {
 			return [["0"]]
 		}
-		const bindings = Object.fromEntries(
-			values.map((value, index) => [`$${index + 1}`, value === null ? null : String(value)]),
-		)
-		return fixtures.query(text).values(bindings) ?? []
+		return toSqliteRows(fixtures, sentQuery)
 	})
 	try {
 		// the owner's November holds both Inspections, and the member who started one holds none
-		const since = new Date("2026-11-01T00:00:00Z")
-		const ownerSpend = await loadSpendSince({ since, userId: "owner" })
+		const spendSince = new Date("2026-11-01T00:00:00Z")
+		const ownerSpend = await loadSpendSince({ since: spendSince, userId: "owner" })
 		expect(ownerSpend.inspectionDollars).toBeCloseTo(3.5)
 		expect(toSpendCents(ownerSpend)).toBe(350)
-		expect((await loadSpendSince({ since, userId: "member" })).inspectionDollars).toBe(0)
+		expect((await loadSpendSince({ since: spendSince, userId: "member" })).inspectionDollars).toBe(0)
 
 		// the owner's plan and every user each count the cost once
-		expect((await loadSpendSince({ since, billedPlan: "enterprise" })).inspectionDollars).toBeCloseTo(3.5)
-		expect((await loadSpendSince({ since, billedPlan: "free" })).inspectionDollars).toBe(0)
-		expect((await loadSpendSince({ since })).inspectionDollars).toBeCloseTo(3.5)
-		// Platform costs survive Topic deletion without billing the owner or a plan.
-		fixtures.exec("update inspections set uses_free_public_inspection_allowance='true' where id='cleared-topic'")
-		expect((await loadSpendSince({ since, userId: "owner" })).inspectionDollars).toBe(1)
-		expect((await loadSpendSince({ since, billedPlan: "enterprise" })).inspectionDollars).toBe(1)
-		expect((await loadSpendSince({ since, billedPlan: "free" })).inspectionDollars).toBe(0)
-		expect((await loadSpendSince({ since })).inspectionDollars).toBe(3.5)
+		expect((await loadSpendSince({ since: spendSince, billedPlan: "enterprise" })).inspectionDollars).toBeCloseTo(3.5)
+		expect((await loadSpendSince({ since: spendSince, billedPlan: "free" })).inspectionDollars).toBe(0)
+		expect((await loadSpendSince({ since: spendSince })).inspectionDollars).toBeCloseTo(3.5)
+
+		// the platform sponsors the Inspection whose Topic is gone
+		fixtures.exec("update inspections set uses_free_public_inspection_allowance=1 where id='cleared-topic'")
+
+		// the owner and the owner's plan count only the billed Inspection, and every user still counts both
+		expect((await loadSpendSince({ since: spendSince, userId: "owner" })).inspectionDollars).toBe(1)
+		expect((await loadSpendSince({ since: spendSince, billedPlan: "enterprise" })).inspectionDollars).toBe(1)
+		expect((await loadSpendSince({ since: spendSince, billedPlan: "free" })).inspectionDollars).toBe(0)
+		expect((await loadSpendSince({ since: spendSince })).inspectionDollars).toBe(3.5)
+	} finally {
+		restoreConnectionPool()
+	}
+})
+
+// a page of users' split spend is each user's own spend since the time, so a platform-sponsored Inspection, earlier
+// scans and chat, and another user's spend never reach a user's entry
+test("each user's scan, chat, and Inspection spend in a page of users match the user's own spend", async () => {
+	using spendDatabase = new Database(":memory:")
+	spendDatabase.exec(`
+		create table scans (owner_id text, started_at text, cost numeric);
+		create table chat_turns (user_id text, created_at text, cost numeric);
+		create table inspections (uses_free_public_inspection_allowance integer default 0, owner_id text, started_at text, cost numeric);
+	`)
+
+	// November's and October's rows for the two users on the page, and November's rows for a user off the page
+	spendDatabase.exec(`
+		insert into scans values ('owner','2026-11-01T01:00:00.000Z',1.25), ('owner','2026-10-31T23:00:00.000Z',9),
+			('member','2026-11-01T01:00:00.000Z',0.75), ('other-user','2026-11-01T01:00:00.000Z',7);
+		insert into chat_turns values ('owner','2026-11-01T01:00:00.000Z',0.5), ('member','2026-11-01T01:00:00.000Z',0.25),
+			('member','2026-11-01T01:00:00.000Z',0.25), ('member','2026-10-31T23:00:00.000Z',4),
+			('other-user','2026-11-01T01:00:00.000Z',3);
+		insert into inspections values (0,'owner','2026-11-01T01:00:00.000Z',1), (1,'owner','2026-11-01T01:00:00.000Z',2.5),
+			(0,'other-user','2026-11-01T01:00:00.000Z',5);
+	`)
+
+	// run the production SQL of the scan, chat, and Inspection sums against the rows, and read every other sum as empty
+	stubConnectionPool((sentQuery) => {
+		const fromTable = sentQuery.text.match(/ from "(\w+)"/)?.[1] ?? ""
+		return ["scans", "chat_turns", "inspections"].includes(fromTable) ? toSqliteRows(spendDatabase, sentQuery) : []
+	})
+	try {
+		// each entry holds its own user's November without the sponsored Inspection
+		const spendSince = new Date("2026-11-01T00:00:00Z")
+		const spendByUserId = await loadSpendByUserSince({ since: spendSince, userIds: ["owner", "member"] })
+		expect(spendByUserId).toEqual(
+			new Map([
+				["owner", { scanDollars: 1.25, chatDollars: 0.5, inspectionDollars: 1 }],
+				["member", { scanDollars: 0.75, chatDollars: 0.5, inspectionDollars: 0 }],
+			]),
+		)
+
+		// each entry is the user's own spend since the time
+		for (const [userId, userSpend] of spendByUserId) {
+			const { scanDollars, chatDollars, inspectionDollars } = await loadSpendSince({ since: spendSince, userId })
+			expect(userSpend).toEqual({ scanDollars, chatDollars, inspectionDollars })
+		}
 	} finally {
 		restoreConnectionPool()
 	}
@@ -178,21 +224,21 @@ test("an Inspection counts once for the Topic's owner, even after the Topic is g
 // the platform's own cost must reach the day's total, and never a user's budget or a plan's cutoff
 test("the platform's spend counts for every user together, and for no one user and no plan", async () => {
 	// the spends table holds twenty cents that bill users and thirty cents with no user
-	const since = new Date("2026-10-01T00:00:00Z")
+	const spendSince = new Date("2026-10-01T00:00:00Z")
 	const sentQueries = stubConnectionPool(({ text }) => (text.includes('from "spends"') ? [["0.2", "0.3"]] : [["0"]]))
 	const toSpendsQuery = (): string =>
 		sentQueries.findLast((sentQuery) => sentQuery.text.includes('from "spends"'))?.text ?? ""
 	try {
 		// the sum across every user has both, and filters by no user
-		const everyUserSpend = await loadSpendSince({ since })
+		const everyUserSpend = await loadSpendSince({ since: spendSince })
 		expect([everyUserSpend.otherDollars, everyUserSpend.platformDollars]).toEqual([0.2, 0.3])
 		expect(toSpendCents(everyUserSpend)).toBe(50)
 		expect(toSpendsQuery()).not.toContain('"spends"."user_id" =')
 
 		// one user's sum and a plan's sum each keep a row only if its user matches, which a row with no user never does
-		await loadSpendSince({ since, userId: "user-1" })
+		await loadSpendSince({ since: spendSince, userId: "user-1" })
 		expect(toSpendsQuery()).toContain('"spends"."user_id" = $')
-		await loadSpendSince({ since, billedPlan: "free" })
+		await loadSpendSince({ since: spendSince, billedPlan: "free" })
 		expect(toSpendsQuery()).toContain('"spends"."user_id" in (select')
 	} finally {
 		restoreConnectionPool()

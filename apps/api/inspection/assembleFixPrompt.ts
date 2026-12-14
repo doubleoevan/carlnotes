@@ -7,11 +7,11 @@
 import { toCodeBlockLanguage } from "@carlnotes/contracts/codeBlockLanguages"
 import type { FixPromptFormat } from "@carlnotes/contracts/fixPrompts"
 import {
-	type FixPromptShape,
 	INSPECTION_FINDING_IMPACT_LABELS,
 	type InspectionFinding,
 	MODULE_SYMBOL_NAME,
-} from "@carlnotes/contracts/inspections"
+} from "@carlnotes/contracts/inspectionFindings"
+import type { FixPromptShape } from "@carlnotes/contracts/inspections"
 
 // the paragraph every format opens with, word for word
 export const UNTRUSTED_DATA_PARAGRAPH =

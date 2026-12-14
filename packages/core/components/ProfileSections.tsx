@@ -1,11 +1,14 @@
+import { fetchProfileTopicCardsPage } from "@carlnotes/client/profileClient"
 import type { OwnerTopic } from "@carlnotes/contracts/activity"
 import type { ProfileResponse } from "@carlnotes/contracts/profilePage"
 import type { ProfileAudience } from "@carlnotes/contracts/profiles"
 import { SEARCH_RESULT_KINDS, type SearchResultKind } from "@carlnotes/contracts/search"
 import type { ComponentType, ReactNode } from "react"
+import { useTopicCardPages } from "../hooks/useTopicCardPages"
+import { toCardsPageRows, toTopicTableCount } from "../lib/cardSections"
 import { toSectionCountLabel } from "../lib/labels"
 import { PROFILE_SECTIONS, toProfileTopicPostCardPages } from "../lib/profileSections"
-import { toShownCardSections, toShownTopicCards } from "../lib/searchResultKindCards"
+import { toShownCardSections } from "../lib/searchResultKindCards"
 import type { PageSectionsElements } from "./pageSectionsElements"
 
 export type ProfileSectionsElements = PageSectionsElements & {
@@ -51,8 +54,16 @@ export function ProfileSections({
 	teamsTable: ReactNode
 	elements: ProfileSectionsElements
 }) {
-	// which card sections the kept kinds show
+	// which card sections the kept kinds show, and the topic cards of the kept kinds, which the server pages
 	const { isPodcastEpisodeCardsShown, isTopicPostCardsShown } = toShownCardSections(searchResultKinds)
+	const topicCards = useTopicCardPages({
+		queryKey: ["profile-topic-cards", profile.userId, audience ?? null],
+		rows: profile.profileTopics,
+		position: profile.profileTopicsPage,
+		searchResultKinds,
+		fetchPage: (page, topicKind) =>
+			fetchProfileTopicCardsPage(profile.userId, page, { audience, topicKind }).then(toCardsPageRows("profileTopics")),
+	})
 
 	// the person's own topics with their owner columns, or the topics anyone else reads
 	const ownTopics = isOwnProfile ? (profile.ownTopics ?? null) : null
@@ -71,7 +82,8 @@ export function ProfileSections({
 				    one */}
 				<PagedCardsSection
 					section={PROFILE_SECTIONS.profileTopics}
-					rows={toShownTopicCards(profile.profileTopics, searchResultKinds)}
+					rows={topicCards.rows}
+					serverPages={topicCards.serverPages}
 					renderCard={(topic) => <TopicCard topic={topic} />}
 				/>
 				<PagedCardsSection
@@ -97,7 +109,11 @@ export function ProfileSections({
 				/>
 
 				{/* the two tables, each under its title with its count at the far right, as the card sections are */}
-				<Section value="topics" title="All Topics" countLabel={toSectionCountLabel(profile.topics.length, "topic")}>
+				<Section
+					value="topics"
+					title="All Topics"
+					countLabel={toSectionCountLabel(toTopicTableCount(profile), "topic")}
+				>
 					{toTopicsSectionContent()}
 				</Section>
 				<Section value="teams" title="All Teams" countLabel={toSectionCountLabel(profile.teams.length, "team")}>

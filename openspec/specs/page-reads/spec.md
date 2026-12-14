@@ -33,8 +33,9 @@ everything its first screen shows. `GET /api/home` SHALL stay the home's one rea
 ### Requirement: What sits past the first screen stays a read of its own
 
 A page read SHALL NOT hold a comment thread past its first page, a later page of a list, a chart selection other than
-the default, a team's notes, or the day's recap. Each SHALL stay a read of its own, started if the reader reaches it.
-The counts that a page refreshes on a timer, the layout's reads, and the page's view count SHALL stay their own requests
+the default, a team's notes, or the day's recap. Each SHALL stay a read of its own, started if the reader reaches it. A
+page read SHALL hold one page of each long list it pages, and SHALL NOT select more rows of that list than the page. The
+counts that a page refreshes on a timer, the layout's reads, and the page's view count SHALL stay their own requests
 too.
 
 #### Scenario: A later page of comments is its own read
@@ -46,6 +47,11 @@ too.
 
 - **WHEN** a signed-in user's home loads while the day's recap waits on its model call
 - **THEN** the home's read returns without the recap, and the recap arrives from its own read
+
+#### Scenario: A later page of a team's or a profile's Topics is its own read
+
+- **WHEN** a reader opens the second page of a team's or a profile's topic cards or topics table
+- **THEN** the page sends that list's page read alone, and the page read is not sent again
 
 ### Requirement: The server render sends one page read and hydration fetches nothing again
 
@@ -281,7 +287,7 @@ of a replica's connection pool.
 #### Scenario: The profile, the team page, and the home
 
 - **WHEN** the budget test reads each cold as a visitor
-- **THEN** the profile sends at most 15 statements, the team page 11, and the home 10
+- **THEN** the profile sends at most 15 statements, the team page 12, and the home 10
 
 #### Scenario: The topic, the podcast episode, and the Topic Post pages
 

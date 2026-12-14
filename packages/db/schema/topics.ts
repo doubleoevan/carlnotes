@@ -128,6 +128,8 @@ export const sources = pgTable(
 		// the async screening status and its failure reason
 		status: sourceStatus("status").notNull().default("pending"),
 		error: text("error"),
+		// when a screen was last started for this Source. null until the first start
+		screenStartedAt: timestamp("screen_started_at", { withTimezone: true }),
 		// created and updated timestamps
 		...timestamps(),
 	},
@@ -226,9 +228,14 @@ export const subscriptions = pgTable(
 		// created and updated timestamps
 		...timestamps(),
 	},
-	// one row per user and topic
+	// one row per user and topic, and a topic's follows newest first for the admin console's follower pages
 	(table) => [
 		uniqueIndex("subscriptions_topic_subscriber_unique").on(table.topicId, table.subscriberUserId),
 		index("subscriptions_subscriber_active_idx").on(table.subscriberUserId, table.isActive),
+		index("subscriptions_topic_created_subscriber_idx").on(
+			table.topicId,
+			table.createdAt.desc(),
+			table.subscriberUserId,
+		),
 	],
 )

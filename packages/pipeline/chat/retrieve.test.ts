@@ -98,41 +98,106 @@ test("recency breaks a near-tie in similarity but never beats a clearly better m
 	expect(toRelevanceThenRecencyOrder(clearWinner)[0]?.distance).toBe(0.2)
 })
 
-test("team context keeps every prompt and ready source across bounded reads", async () => {
-	// Keep each context entry distinguishable, including prompts beyond the old cutoff.
+test("team context keeps the full prompts of the first topics and their first sources, and warns of the rest", async () => {
+	// 250 topics with 2,000-character prompts, and 11 ready sources for each of the first 100, more than a turn reads
 	spyOn(models, "embedVector").mockResolvedValue([0.1, 0.2, 0.3])
-	const prompts = Array.from({ length: 201 }, (_, i): [string, string, string] => [
-		String(i),
-		`Topic ${i}`,
-		"p".repeat(1024) + i,
+	const warnSpy = spyOn(console, "warn").mockImplementation(() => {})
+	const topicRows = Array.from({ length: 250 }, (_, i) => ({
+		id: String(i),
+		name: `Topic ${i}`,
+		prompt: "p".repeat(2000) + i,
+	}))
+	const sourceRows = topicRows
+		.slice(0, 100)
+		.flatMap(({ id }) => Array.from({ length: 11 }, () => ({ topicId: id, sourceKind: "search", config: {} })))
+
+	// read the context through a pool that holds those rows
+	const { contextBatchSizes } = stubTeamContextDatabase({ topicRows, sourceRows })
+	const teamChatContext = await retrieveTeamChatContext("team", "Coffee")
+
+	// the first 100 topics with their whole prompts, the first 1,000 sources, and one warning for each read cut short
+	expect(teamChatContext?.topics).toEqual(topicRows.slice(0, 100).map(({ name, prompt }) => ({ name, prompt })))
+	expect(teamChatContext?.sources).toEqual(
+		sourceRows
+			.slice(0, 1000)
+			.map(({ topicId }) => `Topic ${topicId}: web search — Carl searches the live web for this topic`),
+	)
+	expect(contextBatchSizes).toEqual([100, 1, ...Array(10).fill(100), 1])
+	expect(warnSpy.mock.calls).toEqual([
+		["a team chat context read only its first 100 topics"],
+		["a team chat context read only its first 1000 sources"],
 	])
+})
+
+test("team context reads a small team's every topic and source, owned topics first, without a warning", async () => {
+	// three topics with one ready source each
+	spyOn(models, "embedVector").mockResolvedValue([0.1, 0.2, 0.3])
+	const warnSpy = spyOn(console, "warn").mockImplementation(() => {})
+	const topicRows = ["a", "b", "c"].map((topicId) => ({
+		id: topicId,
+		name: `Topic ${topicId}`,
+		prompt: `about ${topicId}`,
+	}))
+	const sourceRows = topicRows.map(({ id }) => ({ topicId: id, sourceKind: "search", config: {} }))
+
+	// read the context through a pool that holds those rows
+	const { declaredStatements } = stubTeamContextDatabase({ topicRows, sourceRows })
+	const teamChatContext = await retrieveTeamChatContext("team", "Coffee")
+
+	// every topic and source, the owned topics ordered first, and no warning
+	expect(teamChatContext?.topics).toEqual(topicRows.map(({ name, prompt }) => ({ name, prompt })))
+	expect(teamChatContext?.sources).toHaveLength(3)
+	expect(declaredStatements[0]).toMatch(
+		/order by case when "topics"\."team_id" = \$\d+ then 0 else 1 end, "topics"\."id" limit 101$/,
+	)
+
+	// the owned and the shared topics are one list of ids, with no OR between two IN lists
+	expect(declaredStatements[0]).toContain('where "topics"."id" in ((select "id" from "topics" where "topics"."team_id"')
+	expect(declaredStatements[0]).toContain(') union all (select "topic_id" from "team_topics" where')
+	expect(declaredStatements[0]).not.toContain(" or ")
+	expect(declaredStatements[1]).toEndWith('order by "sources"."id" limit 1001')
+	expect(warnSpy).not.toHaveBeenCalled()
+})
+
+// the topic and source rows a stubbed team context query holds
+type StubTeamContextDatabaseOptions = {
+	topicRows: { id: string; name: string; prompt: string }[]
+	sourceRows: { topicId: string; sourceKind: string; config: Record<string, unknown> }[]
+}
+
+// a pool that runs each ordered team context query once, stops at its limit, and advances its cursor across fetches
+function stubTeamContextDatabase({ topicRows, sourceRows }: StubTeamContextDatabaseOptions): {
+	contextBatchSizes: number[]
+	declaredStatements: string[]
+} {
+	// the fetch sizes and declared statements the pool records, and the rows its open cursor holds
 	const contextBatchSizes: number[] = []
-	let remaining: unknown[] = []
-	let declarations = 0
+	const declaredStatements: string[] = []
+	let cursorRows: unknown[] = []
+
+	// return the team's name for the team read
 	stubConnectionPool(({ text }) => {
 		if (text.includes('from "teams"')) {
 			return [["Coffee"]]
 		}
-		// The database runs each ordered query once and advances its cursor across fetches.
+
+		// a cursor holds the rows its statement's limit leaves
 		if (text.startsWith("declare team_context")) {
-			declarations++
 			expect(text).not.toContain(" offset ")
-			remaining = text.includes('from "sources"')
-				? prompts.map(([topicId]) => ({ topicId, sourceKind: "search", config: {} }))
-				: prompts.map(([id, name, prompt]) => ({ id, name, prompt }))
+			declaredStatements.push(text)
+			const statementRows = text.includes('from "sources"') ? sourceRows : topicRows
+			cursorRows = statementRows.slice(0, Number(text.match(/ limit (\d+)$/)?.[1] ?? statementRows.length))
 		}
+
+		// each fetch takes the cursor's next page
 		if (text.startsWith("fetch forward 100")) {
-			const page = remaining.splice(0, 100)
-			contextBatchSizes.push(page.length)
-			return page
+			const fetchedRows = cursorRows.splice(0, 100)
+			contextBatchSizes.push(fetchedRows.length)
+			return fetchedRows
 		}
+
+		// every other statement reads no rows
 		return []
 	})
-	const context = await retrieveTeamChatContext("team", "Coffee")
-	expect(context?.topics).toEqual(prompts.map(([, name, prompt]) => ({ name, prompt })))
-	expect(context?.sources).toEqual(
-		prompts.map(([, name]) => `${name}: web search — Carl searches the live web for this topic`),
-	)
-	expect(declarations).toBe(2)
-	expect(contextBatchSizes).toEqual([100, 100, 1, 100, 100, 1])
-})
+	return { contextBatchSizes, declaredStatements }
+}

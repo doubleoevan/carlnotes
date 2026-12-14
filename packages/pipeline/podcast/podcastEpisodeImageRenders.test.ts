@@ -34,7 +34,7 @@ function toImageRemovalWrites(sentQueries: SentQuery[]): {
 
 test("removing a podcast episode's uploaded image clears its hash, records its files as pending deletions, and returns its topic's id", async () => {
 	// the podcast episode of a public topic shows an upload
-	const purgeEdgeCacheTagSpy = spyOn(edgePurge, "purgeEdgeCacheTagAfterDeletion").mockResolvedValue(undefined)
+	const purgeEdgeCacheTagSpy = spyOn(edgePurge, "purgeEdgeCacheTagsAndWait").mockResolvedValue(undefined)
 	const clearVisitorPagesSpy = spyOn(visitorPageCaches, "clearVisitorPagesOfTopic").mockResolvedValue(undefined)
 	const sentQueries = stubPodcastEpisodeImage(["hash-upload", "uploaded", "topic-1", "public"])
 	expect(await removePodcastEpisodeImageUpload("episode-1")).toBe("topic-1")
@@ -63,7 +63,7 @@ test("removing a podcast episode's uploaded image clears its hash, records its f
 
 test("a podcast episode whose image is generated, or that has no image, keeps its row and its files", async () => {
 	// a podcast episode of a public topic with a generated image, then one with no image
-	const purgeEdgeCacheTagSpy = spyOn(edgePurge, "purgeEdgeCacheTagAfterDeletion").mockResolvedValue(undefined)
+	const purgeEdgeCacheTagSpy = spyOn(edgePurge, "purgeEdgeCacheTagsAndWait").mockResolvedValue(undefined)
 	for (const podcastEpisodeImageRow of [
 		["hash-generated", "generated", "topic-1", "public"],
 		[null, null, "topic-1", "public"],

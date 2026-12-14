@@ -9,6 +9,7 @@ import { isAllowed } from "@carlnotes/db/authorization"
 import { isTopicFindingVisible } from "@carlnotes/db/findingPermissions"
 import { runWithJobLease } from "@carlnotes/db/jobLease"
 import { loadUserAccess } from "@carlnotes/db/quotas"
+import { runWithRequestMemo } from "@carlnotes/db/requestMemo"
 import { notificationsEmailSends } from "@carlnotes/db/schema/notificationsEmailSends"
 import { users } from "@carlnotes/db/schema/users"
 import { topicSubscriptionStartDate } from "@carlnotes/db/topicPermissions"
@@ -68,6 +69,8 @@ export async function sendDayNotificationsEmails(now: Date): Promise<number> {
 			return sentCount
 		}
 		sentCount += await sendRecipientEmails(recipients, sentDay, now)
+
+		// a short page is the last one
 		if (recipients.length < SEND_ROW_CHUNK_SIZE) {
 			return sentCount
 		}
@@ -285,8 +288,10 @@ async function sendNotificationsEmail({
 	sentDay,
 	now,
 }: SendNotificationsEmailOptions): Promise<SendOutcome> {
+	// the recipient's permission reads share one memo, so their access and each Topic role are read once
+	const readableActivityRows = await runWithRequestMemo(() => toReadableActivityRows(recipient.userId, activityRows))
+
 	// a quiet day sends nothing
-	const readableActivityRows = await toReadableActivityRows(recipient.userId, activityRows)
 	if (readableActivityRows.length === 0) {
 		return "quiet"
 	}

@@ -8,7 +8,7 @@ import type {
 	InspectionFinding,
 	InspectionFindingEventKind,
 	InspectionFindingStatus,
-} from "@carlnotes/contracts/inspections"
+} from "@carlnotes/contracts/inspectionFindings"
 import { db } from "@carlnotes/db"
 import { inspectionFindingEvents, inspectionFindings, inspections } from "@carlnotes/db/schema/inspections"
 import { topics } from "@carlnotes/db/schema/topics"

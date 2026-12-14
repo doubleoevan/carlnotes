@@ -2,14 +2,12 @@
 
 import { afterEach, expect, test } from "bun:test"
 import { TOPIC_SCANS_PAGE_SIZE } from "@carlnotes/contracts/cardPages"
-import type { TopicPostCard } from "@carlnotes/contracts/topicPosts"
-import type { TopicResponse, TopicScan } from "@carlnotes/contracts/topics"
+import type { TopicScan } from "@carlnotes/contracts/topics"
 import { notifyIndexNowOfTopicChange } from "@carlnotes/pipeline/topicIndexing"
 import { appUrl } from "@carlnotes/server/appUrl"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import { toLastSucceededTopicScan, toLastTopicScanFields } from "./helpers"
 import { isTakingDailySlot } from "./saveHelpers"
-import { toPagedTopicPage } from "./topicPageRead"
 import { toTopicScanRowsQuery } from "./topicScanRows"
 
 // a scan history row, varied only by the status and id each test needs
@@ -61,45 +59,25 @@ function toScanSummaryColumnCount(querySql: string): number {
 // a poll's cache miss reads no scan's recap as a row column, and one recap in the newest row's subquery
 test("a poll's scan read reads one recap, and a head read reads two", () => {
 	const topic = { id: "topic-1", visibility: "public" as const }
-	const pollQuerySql = toTopicScanRowsQuery({ topic, userId: "user-1", isHeadRead: false }).toSQL().sql
+	const pollQuerySql = toTopicScanRowsQuery({ topic, userId: "user-1", isHeadRead: false, scansPage: 0 }).toSQL().sql
 	expect(toScanSummaryColumnCount(pollQuerySql)).toBe(2)
 	expect(pollQuerySql).toContain('select "scans"."scan_summary" from "scans" where')
 	expect(pollQuerySql).not.toMatch(/"scans"\."scan_summary",/)
 
 	// the newest succeeded scan that kept findings adds the head's one recap
-	const headQuerySql = toTopicScanRowsQuery({ topic, userId: null, isHeadRead: true }).toSQL().sql
+	const headQuerySql = toTopicScanRowsQuery({ topic, userId: null, isHeadRead: true, scansPage: 0 }).toSQL().sql
 	expect(toScanSummaryColumnCount(headQuerySql)).toBe(4)
 })
 
-test("a paged scan read is bounded and a legacy unpaged read retains the full history", () => {
-	// a paged read leaves out a stopped scan, counts the history's scans, and reads its page's limit and offset
+// every scan read names a page, so none reads the whole history
+test("a scan read is one bounded page of the history, with the history's count", () => {
+	// a read leaves out a stopped scan, counts the history's scans, and reads its page's limit and offset
 	const topic = { id: "topic-1", visibility: "public" as const }
 	const pagedQuery = toTopicScanRowsQuery({ topic, userId: null, isHeadRead: false, scansPage: 2 }).toSQL()
 	expect(pagedQuery.sql).toContain("count(*) over ()")
 	expect(pagedQuery.sql).toContain('"scans"."stopped_at" is null) order by')
 	expect(pagedQuery.sql).toMatch(/limit \$\d+ offset \$\d+$/)
 	expect(pagedQuery.params.slice(-2)).toEqual([TOPIC_SCANS_PAGE_SIZE, 2 * TOPIC_SCANS_PAGE_SIZE])
-
-	// A released caller without a page reads every scan.
-	const wholeQuerySql = toTopicScanRowsQuery({ topic, userId: null, isHeadRead: false }).toSQL().sql
-	expect(wholeQuerySql).not.toMatch(/limit \$\d+$/)
-	expect(wholeQuerySql).not.toMatch(/offset \$\d+$/)
-	expect(wholeQuerySql).not.toContain("count(*) over ()")
-	expect(wholeQuerySql).not.toContain('"scans"."stopped_at" is null) order by')
-})
-
-// a paged read holds one page of the Topic Posts with where it sits, and a poll's page, which has none, stays whole
-test("a paged topic page holds one page of its Topic Posts, and a poll's page stays as it is", () => {
-	const topicPostCards = Array.from({ length: 8 }, (_, i) => ({ id: `post-${i}` }) as TopicPostCard)
-	const topicPage = { id: "topic-1", topicPosts: { topicPosts: topicPostCards, canPublish: true } } as TopicResponse
-	const pagedTopicPage = toPagedTopicPage(topicPage, 1)
-	expect(pagedTopicPage.topicPosts?.topicPosts.map(({ id }) => id)).toEqual(["post-6", "post-7"])
-	expect(pagedTopicPage.topicPosts?.canPublish).toBe(true)
-	expect(pagedTopicPage.topicPostsPage).toEqual({ page: 1, totalCount: 8 })
-
-	// a poll's page has no Topic Posts to page
-	const pollTopicPage = { id: "topic-1" } as TopicResponse
-	expect(toPagedTopicPage(pollTopicPage, 1)).toBe(pollTopicPage)
 })
 
 // only a move to a daily frequency takes one of the plan's daily slots

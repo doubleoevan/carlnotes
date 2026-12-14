@@ -1,10 +1,16 @@
 // the home films' order route: only an admin may feature, and only a ready film of a public topic
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
-import { restoreConnectionPool, type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import {
+	restoreConnectionPool,
+	type SentQuery,
+	stubConnectionPool,
+	toSqliteRows,
+} from "@carlnotes/db/connectionPoolStub"
 import * as analytics from "@carlnotes/server/analytics"
 import * as authorization from "../authorization"
 import { toSignedInApp } from "../testSession"
 import * as topicHomeOrder from "../topic/homeOrder"
+import { toHomeOrderById, toHomeOrderDatabase } from "../topic/homeOrderTestDatabase"
 import { topicVideoHomeOrderRoute } from "./topicVideoHomeOrder"
 
 // the film read's row in its select order: the film's id, its status, its podcast episode's status, and its topic's id
@@ -86,4 +92,60 @@ test("a film that is not ready stays off the home", async () => {
 test("a podcast episode with no film is not found", async () => {
 	const { status } = await sendFeature({ isAdmin: true, filmRow: null })
 	expect(status).toBe(404)
+})
+
+// two featured films, in the table and column that hold their home order
+const FEATURED_FILM_HOME_ORDERS = { "film-1": 1, "film-2": 2 }
+const FILM_HOME_ORDER_TABLE = { tableName: "topic_videos", columnName: "home_order" }
+
+// the film rows that may not be featured: still rendering, failed, a podcast episode not published, and a hidden topic's
+// film
+const NOT_FEATURABLE_FILM_ROWS = [
+	["film-1", "rendering", "published", "topic-1"],
+	["film-1", "failed", "published", "topic-1"],
+	["film-1", "ready", "draft", "topic-1"],
+	["film-1", "ready", "published", null],
+]
+
+// send a position for the first film as the admin the test allows, with its row as given and the home orders in an
+// in-memory database
+async function sendFilmPosition({
+	filmRow,
+	position,
+}: {
+	filmRow: unknown[]
+	position: number
+}): Promise<{ homeOrderResponse: Response; homeOrderById: Record<string, number | null> }> {
+	// the film read returns the row, and every home order read and write runs on the database
+	const homeOrderDatabase = toHomeOrderDatabase({ ...FILM_HOME_ORDER_TABLE, homeOrderById: FEATURED_FILM_HOME_ORDERS })
+	stubConnectionPool((sentQuery) =>
+		sentQuery.text.startsWith('select "topic_videos"."id"') ? [filmRow] : toSqliteRows(homeOrderDatabase, sentQuery),
+	)
+
+	// the request, then each film's home order after it
+	const homeOrderResponse = await toSignedInApp(topicVideoHomeOrderRoute, "user-1").request(
+		"/podcast-episodes/episode-1/video/home-order",
+		{ method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ position }) },
+	)
+	return { homeOrderResponse, homeOrderById: toHomeOrderById({ homeOrderDatabase, ...FILM_HOME_ORDER_TABLE }) }
+}
+
+test("position 0 clears a film that may not be featured, and the film below it moves up", async () => {
+	// the gate allows the admin, and no analytics event is sent
+	spyOn(authorization, "isAllowed").mockResolvedValue(true)
+	spyOn(analytics, "trackEvent").mockReturnValue(undefined)
+	for (const filmRow of NOT_FEATURABLE_FILM_ROWS) {
+		const { homeOrderResponse, homeOrderById } = await sendFilmPosition({ filmRow, position: 0 })
+		expect(homeOrderResponse.status).toBe(200)
+		expect(homeOrderById).toEqual({ "film-1": null, "film-2": 1 })
+	}
+})
+
+test("another position on a film that may not be featured is a conflict and changes nothing", async () => {
+	spyOn(authorization, "isAllowed").mockResolvedValue(true)
+	for (const filmRow of NOT_FEATURABLE_FILM_ROWS) {
+		const { homeOrderResponse, homeOrderById } = await sendFilmPosition({ filmRow, position: 1 })
+		expect(homeOrderResponse.status).toBe(409)
+		expect(homeOrderById).toEqual(FEATURED_FILM_HOME_ORDERS)
+	}
 })

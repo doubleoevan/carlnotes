@@ -1,4 +1,4 @@
-import type { InspectionRepositoryLineData } from "@carlnotes/contracts/inspections"
+import type { InspectionRepositoryLineData } from "@carlnotes/contracts/inspectionRepositories"
 import { toHostWithoutWww } from "@carlnotes/contracts/seo"
 import type { ComponentType, ReactNode } from "react"
 import { toInspectionReadLabel, toRepositoryLineParts } from "../lib/inspectionTopicPage"

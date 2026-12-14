@@ -1,0 +1,228 @@
+// the fake Inspection Repositories and Inspections, the fake reader, the stubbed plan, start, pause, and notice, and
+// the stage run that the scheduled Inspection tests share
+import { spyOn } from "bun:test"
+import { DAY_MS } from "@carlnotes/contracts/time"
+import * as authorization from "@carlnotes/db/authorization"
+import { type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import * as inspectionRepositoryPause from "@carlnotes/pipeline/inspections/inspectionRepositoryPause"
+import type { RepositoryReader } from "@carlnotes/pipeline/inspections/repositoryReader"
+import * as startInspectionModule from "@carlnotes/pipeline/inspections/startInspection"
+import * as monitoring from "@carlnotes/server/monitoring"
+import { startScheduledInspections } from "./scheduledInspections"
+
+// an Inspection Repository as the fake table holds it
+type FakeInspectionRepository = {
+	inspectionKind?: "performance" | "upgrades"
+	scheduledFrequency?: "weekly" | "monthly"
+	topicId: string
+	ownerId: string
+
+	// the last read's commit and module paths, when the commit was last checked, and when the budget notice went out
+	inspectedCommitSha: string | null
+	modulePaths: string[] | null
+	commitCheckedAt: Date | null
+	budgetNoticeSentAt: Date | null
+
+	// the first and latest pending pushes, and the last push Inspection's start
+	push?: { first: Date; latest: Date; lastStart: Date | null }
+}
+
+// one of a Topic's Inspections as the fake table holds it
+export type FakeInspection = {
+	topicId: string
+	trigger: "scheduled" | "manual" | "creation"
+	status: "running" | "succeeded" | "failed"
+	startedAt: Date
+	modulePaths: string[] | null
+}
+
+// the sweep's moment, after April's first Monday, the 6th, at 9:00 UTC, which each fake Topic is scheduled for, and
+// the commit a quiet repository's default branch is still at
+export const NOW = new Date("2026-04-10T12:00:00Z")
+const INSPECTED_SHA = "a".repeat(40)
+
+// the fake tables, the repositories each read named, the starts, the notices, and the queries sent
+let fakeInspectionRepositories: FakeInspectionRepository[]
+export let fakeInspections: FakeInspection[]
+export let readRepositoryIds: number[]
+export let quietRepositoryIds: Set<number>
+export let startedTopicIds: string[]
+export let startResult: startInspectionModule.InspectionStartResult
+export let noticeDeliveryIds: string[]
+export let sentQueries: SentQuery[]
+
+// set what the stubbed start returns
+export function setInspectionStartResult(inspectionStartResult: startInspectionModule.InspectionStartResult): void {
+	startResult = inspectionStartResult
+}
+
+// an Inspection Repository due for its scheduled Inspection: its last scheduled one succeeded 31 days ago at the
+// inspected commit, with the module paths it still has
+export function addDueInspectionRepository(topicId: string, fields: Partial<FakeInspectionRepository> = {}): void {
+	fakeInspectionRepositories.push({
+		topicId,
+		ownerId: "owner-1",
+		inspectedCommitSha: INSPECTED_SHA,
+		modulePaths: null,
+		commitCheckedAt: null,
+		budgetNoticeSentAt: null,
+		...fields,
+	})
+	fakeInspections.push({
+		topicId,
+		trigger: "scheduled",
+		status: "succeeded",
+		startedAt: new Date(NOW.getTime() - 31 * DAY_MS),
+		modulePaths: null,
+	})
+}
+
+// the repository id a Topic's fake reads under, from the number in its id
+function toRepositoryId(topicId: string): number {
+	return Number(topicId.replace(/\D/g, ""))
+}
+
+// a reader whose repositories are public, each at a new commit unless it is quiet, recording each metadata read
+export function toFakeRepositoryReader(): RepositoryReader {
+	const fakeReader = {
+		readRepositoryById: async (githubRepositoryId: number) => {
+			readRepositoryIds.push(githubRepositoryId)
+			return {
+				githubRepositoryId,
+				githubOwner: "acme",
+				githubName: `shop-${githubRepositoryId}`,
+				defaultBranch: "main",
+				visibility: "public",
+				isArchived: false,
+				homepage: null,
+			}
+		},
+		readDefaultBranchCommit: async ({ githubName }: { githubName: string }) =>
+			quietRepositoryIds.has(toRepositoryId(githubName)) ? INSPECTED_SHA : "b".repeat(40),
+	}
+	return fakeReader as unknown as RepositoryReader
+}
+
+// a fake reader whose metadata read of one repository throws an error
+export function toReaderFailingFor(failingRepositoryId: number, error: Error): RepositoryReader {
+	const fakeReader = toFakeRepositoryReader()
+	const readRepositoryById = fakeReader.readRepositoryById.bind(fakeReader)
+
+	// the one repository throws, and every other reads as before
+	fakeReader.readRepositoryById = async (githubRepositoryId) => {
+		if (githubRepositoryId === failingRepositoryId) {
+			throw error
+		}
+		return readRepositoryById(githubRepositoryId)
+	}
+	return fakeReader
+}
+
+// the Inspection Repositories after a read's cursor, by topic id, up to the read's limit if the query has one
+function toRepositoryPage(text: string, values: unknown[]): FakeInspectionRepository[] {
+	const sortedRepositories = fakeInspectionRepositories.toSorted((left, right) =>
+		left.topicId.localeCompare(right.topicId),
+	)
+	const afterTopicId = text.includes('"topic_repositories"."topic_id" >') ? String(values[0]) : ""
+	const pageRepositories = sortedRepositories.filter(({ topicId }) => topicId > afterTopicId)
+	return text.includes(" limit ") ? pageRepositories.slice(0, Number(values.at(-1))) : pageRepositories
+}
+
+// the queries of the stage, answered from the fake tables
+function answerQuery({ text, values }: SentQuery): unknown[][] {
+	// the Inspection Repositories that are not paused, and every Inspection of them
+	if (text.startsWith('select "topic_repositories"."topic_id", "topic_repositories"."owner_id"')) {
+		return toRepositoryPage(text, values).map((inspectionRepository) => [
+			...[
+				inspectionRepository.topicId,
+				inspectionRepository.ownerId,
+				inspectionRepository.push ? "security" : (inspectionRepository.inspectionKind ?? "performance"),
+				toRepositoryId(inspectionRepository.topicId),
+			],
+			...[
+				inspectionRepository.modulePaths,
+				inspectionRepository.inspectedCommitSha,
+				inspectionRepository.commitCheckedAt?.toISOString(),
+			],
+			...["09:00:00", "monday", "first"],
+			...(inspectionRepository.push
+				? [
+						"enterpriseScale",
+						"grant-1",
+						inspectionRepository.push.first.toISOString(),
+						inspectionRepository.push.latest.toISOString(),
+						inspectionRepository.push.lastStart?.toISOString() ?? null,
+						null,
+						false,
+					]
+				: ["enterprise", null, null, null, null, inspectionRepository.scheduledFrequency ?? null, false]),
+		])
+	}
+	if (text.startsWith('select "topic_id", "trigger"')) {
+		return fakeInspections
+			.filter(({ topicId }) => values.includes(topicId))
+			.toSorted((left, right) => right.startedAt.getTime() - left.startedAt.getTime())
+			.map(({ topicId, trigger, status, startedAt, modulePaths }) => [
+				...[topicId, trigger, status, startedAt.toISOString(), modulePaths],
+			])
+	}
+
+	// the month's notice time, written only if none was written this month, which returns the repository
+	if (text.startsWith('update "topic_repositories" set "budget_notice_sent_at"')) {
+		const [sentAt, , topicId, monthStart] = values as [string, string, string, string]
+		const inspectionRepository = fakeInspectionRepositories.find(
+			(fakeInspectionRepository) => fakeInspectionRepository.topicId === topicId,
+		)
+		const lastSentAt = inspectionRepository?.budgetNoticeSentAt
+		if (!inspectionRepository || (lastSentAt && lastSentAt >= new Date(monthStart))) {
+			return []
+		}
+
+		// the notice time is written and the repository returned
+		inspectionRepository.budgetNoticeSentAt = new Date(sentAt)
+		return [["acme", "shop"]]
+	}
+	return []
+}
+
+// empty fake tables, an owner on the plan unless off-plan, a start that starts, and no admin's pause
+export function stubScheduledInspectionStage(): void {
+	fakeInspectionRepositories = []
+	fakeInspections = []
+	readRepositoryIds = []
+	quietRepositoryIds = new Set()
+	startedTopicIds = []
+
+	// a start that starts, and the queries answered from the fake tables
+	startResult = { status: "started", inspectionId: "inspection-new" }
+	noticeDeliveryIds = []
+	sentQueries = stubConnectionPool(answerQuery)
+
+	// the plan, the admin's pause, and the start, each stubbed
+	spyOn(authorization, "hasInspectionPlan").mockImplementation(async (userId) => userId !== "off-plan")
+	spyOn(startInspectionModule, "isInspectionSwitchedOff").mockResolvedValue(false)
+	spyOn(startInspectionModule, "startInspection").mockImplementation(async ({ topicId }) => {
+		startedTopicIds.push(topicId)
+		return startResult
+	})
+
+	// the pause and the notice, recorded
+	spyOn(inspectionRepositoryPause, "pauseInspectionRepository").mockResolvedValue(true)
+	spyOn(inspectionRepositoryPause, "sendInspectionRepositoryNotice").mockImplementation(async ({ deliveryId }) => {
+		noticeDeliveryIds.push(deliveryId)
+	})
+	spyOn(monitoring, "reportError").mockImplementation(() => {})
+}
+
+// run the stage at a moment, with a signal that stays live unless a test gives one
+export function runScheduledInspectionsStage(
+	now = NOW,
+	signal = new AbortController().signal,
+): ReturnType<typeof startScheduledInspections> {
+	return startScheduledInspections({ now, signal, reader: toFakeRepositoryReader() })
+}
+
+// the writes of the commit check time
+export function toCommitCheckWrites(): SentQuery[] {
+	return sentQueries.filter(({ text }) => text.startsWith('update "topic_repositories" set "commit_checked_at"'))
+}

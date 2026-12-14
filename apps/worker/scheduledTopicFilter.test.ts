@@ -91,5 +91,13 @@ test("the sweep runs only the daily Topics inside their owner's allowance", () =
 // an inspection Topic runs Inspections, so the sweep never schedules a Scan for it, whatever its frequency holds
 test("the scheduled topic filter leaves out every inspection Topic", () => {
 	const { sql } = toScheduledTopicQuery(new Date("2026-07-22T12:00:00Z"))
-	expect(sql).toContain('where ("topics"."inspection_kind" is null and (')
+	expect(sql).toContain('where ("topics"."inspection_kind" is null and ')
+})
+
+// a closing account's Topics wait for its close to delete them, so the sweep starts no Scan of them
+test("the scheduled topic filter leaves out every Topic whose owner's account is closing", () => {
+	const { sql } = toScheduledTopicQuery(new Date("2026-07-22T12:00:00Z"))
+	expect(sql).toContain(
+		'not exists (select "id" from "users" where ("users"."id" = "topics"."owner_id" and "users"."closing_at" is not null))',
+	)
 })

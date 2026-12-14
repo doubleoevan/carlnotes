@@ -2,16 +2,17 @@
 // delete, and the edge purge
 
 import { type DbTransaction, db } from "@carlnotes/db"
+import { clearPages } from "@carlnotes/db/clearPages"
 import { deleteDashboardSnapshotRows } from "@carlnotes/db/dashboardSnapshotRows"
 import { chatRoomAttachments } from "@carlnotes/db/schema/chat"
 import { teamMembers, teams } from "@carlnotes/db/schema/teams"
 import { deleteStoredObjects, recordPendingObjectDeletions } from "@carlnotes/db/store"
 import { clearUnseenCommentMentions } from "@carlnotes/db/unseenCommentMentions"
 import { rebuildPlatformDashboard } from "@carlnotes/pipeline/dashboardRebuild"
+import { toTeamAvatarCacheTag } from "@carlnotes/server/edgePurge"
 import { and, eq } from "drizzle-orm"
 import { isLeaderRole } from "../authorization"
 import { deleteChatRoomAttachmentRows } from "../chat/roomAttachments"
-import { clearPages, toTeamAvatarCacheTag } from "../edgeCache"
 import { clearOwnTopicUpdates } from "../news/topicUpdatesCaches"
 import { loadUsername } from "../usernames"
 import { deactivateTeamTopicSubscriptions, removeTeamMemberInTransaction, toTeamRole } from "./members"

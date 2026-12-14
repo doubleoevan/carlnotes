@@ -25,12 +25,13 @@ export type CardsSectionElements = {
 	Grid: ComponentType<{ children: ReactNode }>
 	Cell: ComponentType<{ isOnPage: boolean; children: ReactNode }>
 	// a section the server pages names its page in the web's url under its page search key, so the web draws each
-	// page button as a link to its page
+	// page button as a link to its page, and reads a page ahead once a reader points at its page button
 	Pagination: ComponentType<{
 		label: string
 		pageNumber: number
 		pageCount: number
 		onOpenPage: (pageNumber: number) => void
+		onReadAheadPage?: (pageNumber: number) => void
 		pageSearchKey?: string
 	}>
 }
@@ -68,7 +69,9 @@ function CardsSection<Row>({
 	isHidden = false,
 	elements,
 }: CardsSectionProps<Row>) {
+	// the section's elements, and the read ahead of a section the server pages
 	const { Section, Grid, Cell, Pagination } = elements
+	const { readAheadPage } = pagination
 	if (rowCount === 0 || isHidden) {
 		return null
 	}
@@ -91,6 +94,7 @@ function CardsSection<Row>({
 						pageNumber={pagination.page + 1}
 						pageCount={pagination.pageCount}
 						onOpenPage={(pageNumber) => pagination.setPage(pageNumber - 1)}
+						onReadAheadPage={readAheadPage && ((pageNumber) => readAheadPage(pageNumber - 1))}
 						pageSearchKey={isPagedOnServer ? section.pageSearchKey : undefined}
 					/>
 				)
@@ -109,7 +113,8 @@ function CardsSection<Row>({
 
 /**
  * Shows a section of cards six to a page. A section the server pages shows the page its page read holds first and
- * reads ahead every page that a page button opens. Any other section pages through all of its rows by itself.
+ * reads a page ahead once a reader points at its page button. Any other section pages through all of its rows by
+ * itself.
  */
 export function PagedCardsSection<Row>({
 	serverPages,

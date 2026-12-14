@@ -7,6 +7,7 @@ import { profileUserState, topicPostUserState } from "./pageUserStates"
 import { podcastEpisodePageResponse } from "./podcastEpisodePage"
 import { profileResponse } from "./profilePage"
 import { profileQuery } from "./profiles"
+import { topicCardsPageQuery } from "./routeShapes"
 import { topicPostResponse } from "./topicPosts"
 import { topicGateResponse, topicResponse } from "./topics"
 import { topicUpdatesResponse } from "./topicUpdates"
@@ -23,15 +24,19 @@ export const profilePageRead = z.object({
 
 export type ProfilePageRead = z.infer<typeof profilePageRead>
 
-// a profile page read's query: the audience an admin reads someone else's profile as, and whether the read pages the
-// person's Topic Posts, with the zero-based page it holds
+// a profile page read's query: the audience an admin reads someone else's profile as, the paged flag that the profile
+// read ignores, and the zero-based page of the person's Topic Posts it holds
 export const profilePageReadQuery = profileQuery.extend({
 	...pagedQuery.shape,
 	topicPostsPage: optionalCardsPageNumber,
 })
 
-// the query of one later page of a person's Topic Posts, in the audience the profile is read as
-export const profileTopicPostsQuery = profileQuery.extend(cardsPageQuery.shape)
+// the query of one later page of a person's Topic Posts or topic table, in the audience the profile is read as
+export const profilePageQuery = profileQuery.extend(cardsPageQuery.shape)
+
+// the query of one later page of a person's topic cards, of one topic kind if it names one, in the audience the profile
+// is read as
+export const profileTopicCardsQuery = profileQuery.extend(topicCardsPageQuery.shape)
 
 // a topic's page read: the head, and the page if the reader may open the topic, or the gate of an invite topic. a
 // private topic's read holds its head alone

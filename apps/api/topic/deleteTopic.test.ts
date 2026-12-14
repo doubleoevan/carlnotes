@@ -1,6 +1,6 @@
 // Topic delete tests for an inspection Topic: the Inspections keep their rows, the finding pass's checkpoint objects
-// and the Topic's own snapshots are recorded and deleted, no shared snapshot is touched, and a Topic of any other kind
-// lists no checkpoint
+// and the Topic's own snapshots are recorded and deleted, no shared snapshot is touched, a Topic of any other kind
+// lists no checkpoint, and the delete returns before its objects are deleted
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
 import {
 	ADMIN_USER_ACCESS_ROW,
@@ -129,4 +129,12 @@ test("a Topic of no inspection kind lists no checkpoint", async () => {
 	const sentQueries = await deleteTopicAsAdmin(null)
 	expect(listStoredObjectKeysSpy).not.toHaveBeenCalled()
 	expect(toQueryIndex(sentQueries, 'delete from "topics"')).toBeGreaterThan(-1)
+})
+
+// the delete returns while the object deletes still run
+test("a Topic delete returns before its objects are deleted", async () => {
+	// object deletes that never finish still let the delete return
+	deleteStoredObjectsSpy.mockReturnValue(new Promise<void>(() => {}))
+	await deleteTopicAsAdmin("performance")
+	expect(deleteStoredObjectsSpy).toHaveBeenCalledTimes(1)
 })

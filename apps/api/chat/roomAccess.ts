@@ -1,11 +1,12 @@
 // one chat room and the member's access to it, read before a message is posted, streamed, or deleted
 
 import { db } from "@carlnotes/db"
-import { teamMembers, teams } from "@carlnotes/db/schema/teams"
-import { teamTopics } from "@carlnotes/db/schema/teamTopics"
+import { toTeamHoldsTopicFilter } from "@carlnotes/db/contentFilters"
+import { teams } from "@carlnotes/db/schema/teams"
 import { topics } from "@carlnotes/db/schema/topics"
 import { and, eq, isNull, type SQL } from "drizzle-orm"
 import type { PgColumn } from "drizzle-orm/pg-core"
+import { toTeamRole } from "../team/members"
 
 /**
  * Returns the chat room a user may use, or null if it must answer like a missing one.
@@ -27,34 +28,27 @@ export async function loadChatRoom(
 			return null
 		}
 	} else {
-		// a topic chat room resolves its topic first
-		const [topicRow] = await db.select().from(topics).where(eq(topics.id, topicId))
+		// a topic chat room needs a topic that the team owns or holds a share of
+		const teamHoldsTopicFilter = toTeamHoldsTopicFilter(teamId, topicId)
+		if (!teamHoldsTopicFilter) {
+			return null
+		}
+
+		// the topic, read only if the team holds it
+		const [topicRow] = await db
+			.select()
+			.from(topics)
+			.where(and(eq(topics.id, topicId), teamHoldsTopicFilter))
+
+		// a topic the team does not hold opens no chat room
 		if (!topicRow) {
 			return null
 		}
 		topic = topicRow
-		// the team must have the topic, as its owning team or as one it was shared into
-		if (topicRow.teamId !== teamId) {
-			const [teamRow] = await db
-				.select({ teamId: teamTopics.teamId })
-				.from(teamTopics)
-				.where(and(eq(teamTopics.topicId, topicId), eq(teamTopics.teamId, teamId)))
-				.limit(1)
-
-			// no share row means this team has no chat room here
-			if (!teamRow) {
-				return null
-			}
-		}
 	}
 
 	// team membership alone opens the chat room. ownership without membership does not
-	const [membershipRow] = await db
-		.select({ userId: teamMembers.userId })
-		.from(teamMembers)
-		.where(and(eq(teamMembers.teamId, teamId), eq(teamMembers.userId, userId), eq(teamMembers.isActive, true)))
-		.limit(1)
-	return membershipRow ? { topic, teamId } : null
+	return (await toTeamRole(userId, teamId)) ? { topic, teamId } : null
 }
 
 // the chat room's topic side of a filter: one topic's chat room, or the team's own chat room stored with no topic

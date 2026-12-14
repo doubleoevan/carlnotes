@@ -154,6 +154,8 @@ async function listStoredObjects(keyPrefix: string): Promise<ListedStoredObject[
 	// Full listings remain available for explicit deletions.
 	const objects: ListedStoredObject[] = []
 	let startAfter: string | undefined
+
+	// read one page at a time until a page names no next key
 	do {
 		const page = await listStoredObjectPage(keyPrefix, startAfter)
 		objects.push(...page.objects)
@@ -191,7 +193,7 @@ export async function deleteListedStoredObjects(objectKeys: string[]): Promise<s
 }
 
 /**
- * Deletes stored objects a few at a time.
+ * Deletes stored objects a few at a time, without rejecting. A failed delete is logged and written to its pending row.
  */
 export async function deleteStoredObjects(objectKeys: string[]): Promise<void> {
 	await runWithConcurrency(objectKeys, OBJECT_DELETE_CONCURRENCY, deleteStoredObject)

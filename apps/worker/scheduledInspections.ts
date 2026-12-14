@@ -1,24 +1,12 @@
-import { isInspectionEnabled } from "@carlnotes/contracts/enums"
-import { isInspectionPushDue } from "@carlnotes/contracts/inspectionPush"
-import { inspectionFrequency, isEnterprisePlan } from "@carlnotes/contracts/plans"
-import { authorizedRepositoryColumns, pinnedModulePaths } from "@carlnotes/db/inspectionMetadata"
-import { users } from "@carlnotes/db/schema/users"
-import { inspectionRepositoryReader } from "@carlnotes/pipeline/inspections/installedRepositoryReader"
 // the sweep's scheduled Inspections: each inspection Topic whose kind's frequencyDays have passed is read once a day at
 // its default branch, a quiet repository starts nothing, and a moved commit or changed module paths ask the start
 // gate, whose refusal for budget sends the owner one notice a UTC month. it runs under the sweep's job lease
 
-import {
-	hasReachedMonthlyInspectionLimit,
-	type InspectionSchedule,
-	type ScheduledInspectionHistoryRow,
-	toNextScheduledInspectionAt,
-} from "@carlnotes/contracts/inspectionSchedule"
+import { isInspectionEnabled } from "@carlnotes/contracts/enums"
 import { DAY_MS } from "@carlnotes/contracts/time"
 import { db } from "@carlnotes/db"
 import { hasInspectionPlan } from "@carlnotes/db/authorization"
-import { inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
-import { topics } from "@carlnotes/db/schema/topics"
+import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
 import { createGitHubRepositoryReader } from "@carlnotes/pipeline/inspections/githubRepositoryReader"
 import { previewInspectionRead } from "@carlnotes/pipeline/inspections/inspectionReadPreview"
 import {
@@ -26,6 +14,7 @@ import {
 	readRepositoryOrPauseReason,
 	sendInspectionRepositoryNotice,
 } from "@carlnotes/pipeline/inspections/inspectionRepositoryPause"
+import { inspectionRepositoryReader } from "@carlnotes/pipeline/inspections/installedRepositoryReader"
 import type { RepositoryReader } from "@carlnotes/pipeline/inspections/repositoryReader"
 import {
 	isInspectionSwitchedOff,
@@ -33,7 +22,11 @@ import {
 	startInspection,
 } from "@carlnotes/pipeline/inspections/startInspection"
 import { reportError } from "@carlnotes/server/monitoring"
-import { and, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm"
+import { and, eq, isNull, lt, or, sql } from "drizzle-orm"
+import {
+	loadScheduledInspectionRepositories,
+	type ScheduledInspectionRepository,
+} from "./scheduledInspectionRepositories"
 
 // what one sweep did with the scheduled inspection Topics
 export type ScheduledInspectionSummary = {
@@ -44,31 +37,6 @@ export type ScheduledInspectionSummary = {
 	skippedForBudget: number
 	failed: number
 }
-
-// the Inspection Repository's columns the schedule reads
-type ScheduledInspectionRepositoryColumns = Pick<
-	typeof inspectionRepositories.$inferSelect,
-	| "topicId"
-	| "ownerId"
-	| "inspectionKind"
-	| "githubRepositoryId"
-	// the module paths and the commit the last read saw
-	| "modulePaths"
-	| "inspectedCommitSha"
-	| "commitCheckedAt"
-	| "githubGrantId"
-	| "firstPushAt"
-	| "latestPushAt"
-	| "lastPushInspectionAt"
->
-
-// an Inspection Repository the schedule reads, its Topic's schedule, and its Inspections newest first
-type ScheduledInspectionRepository = ScheduledInspectionRepositoryColumns &
-	InspectionSchedule & {
-		isPush: boolean
-		hasBaseline: boolean
-		inspectionHistory: (ScheduledInspectionHistoryRow & { modulePaths: string[] | null })[]
-	}
 
 // what the sweep did with one Topic
 type ScheduledInspectionOutcome = "started" | "unchanged" | "paused" | "skippedForBudget" | "notRead" | "notStarted"
@@ -123,158 +91,6 @@ export async function startScheduledInspections({
 	return summary
 }
 
-// read the Inspection Repositories that are not paused and whose scheduled Inspection is due, with their Inspections
-async function loadScheduledInspectionRepositories(now: Date): Promise<ScheduledInspectionRepository[]> {
-	// the Inspection Repositories that are not paused, with their scheduled time, weekday, and week of the month
-	const inspectionRepositoryRows = await db
-		.select({
-			topicId: inspectionRepositories.topicId,
-			ownerId: inspectionRepositories.ownerId,
-			inspectionKind: inspectionRepositories.inspectionKind,
-			githubRepositoryId: inspectionRepositories.githubRepositoryId,
-			modulePaths: authorizedRepositoryColumns.modulePaths,
-			inspectedCommitSha: inspectionRepositories.inspectedCommitSha,
-			commitCheckedAt: inspectionRepositories.commitCheckedAt,
-			scheduledTime: topics.scheduledTime,
-			scheduledDayOfWeek: topics.scheduledDayOfWeek,
-			scheduledWeekOfMonth: inspectionRepositories.scheduledWeekOfMonth,
-			plan: users.plan,
-			githubGrantId: inspectionRepositories.githubGrantId,
-			firstPushAt: inspectionRepositories.firstPushAt,
-			latestPushAt: inspectionRepositories.latestPushAt,
-			lastPushInspectionAt: inspectionRepositories.lastPushInspectionAt,
-			scheduledFrequency: inspectionRepositories.scheduledFrequency,
-			hasBaseline: sql<boolean>`${inspectionRepositories.readBaseline} is not null`,
-		})
-		.from(inspectionRepositories)
-		.innerJoin(users, eq(users.id, inspectionRepositories.ownerId))
-		.innerJoin(topics, eq(topics.id, inspectionRepositories.topicId))
-		.where(isNull(inspectionRepositories.pausedAt))
-
-	// with no Inspection Repository, there are no Inspections to read
-	// Eliminate idle push schedules before reading any inspection history.
-	const candidates = inspectionRepositoryRows
-		.map((row) => ({
-			...row,
-			isPush:
-				!!row.plan &&
-				isEnterprisePlan(row.plan) &&
-				inspectionFrequency(row.plan, row.inspectionKind, !!row.githubGrantId) === "push",
-		}))
-		.filter((row) => !row.isPush || isInspectionPushDue(row, now))
-	if (candidates.length === 0) {
-		return []
-	}
-
-	// The two most recent starts drive retry rules. Calendar checks also need the last scheduled success and latest selected modules.
-	const recentIds = db
-		.select({
-			id: inspections.id,
-			recent:
-				sql<number>`row_number() over(partition by ${inspections.topicId} order by ${inspections.startedAt} desc,${inspections.id} desc)`.as(
-					"recent",
-				),
-			byTrigger:
-				sql<number>`row_number() over(partition by ${inspections.topicId},${inspections.trigger} order by ${inspections.startedAt} desc,${inspections.id} desc)`.as(
-					"by_trigger",
-				),
-			byStatus:
-				sql<number>`row_number() over(partition by ${inspections.topicId},${inspections.status},${inspections.trigger} order by ${inspections.startedAt} desc,${inspections.id} desc)`.as(
-					"by_status",
-				),
-		})
-		.from(inspections)
-		.where(
-			inArray(
-				inspections.topicId,
-				candidates.map((row) => row.topicId),
-			),
-		)
-		.as("recent_inspections")
-	const inspectionRows = await db
-		.select({
-			topicId: inspections.topicId,
-			trigger: inspections.trigger,
-			status: inspections.status,
-			startedAt: inspections.startedAt,
-			modulePaths: pinnedModulePaths,
-		})
-		.from(inspections)
-		.where(
-			inArray(
-				inspections.id,
-				db
-					.select({ id: recentIds.id })
-					.from(recentIds)
-					.where(or(lt(recentIds.recent, 3), lt(recentIds.byTrigger, 3), eq(recentIds.byStatus, 1))),
-			),
-		)
-		.orderBy(desc(inspections.startedAt), desc(inspections.id))
-
-	// Preserve descending start order while grouping once for every eligible Topic.
-	const histories = new Map<string, typeof inspectionRows>()
-	for (const row of inspectionRows) {
-		if (!row.topicId) {
-			continue
-		}
-
-		// add the row to its Topic's history
-		const history = histories.get(row.topicId) ?? []
-		history.push(row)
-		histories.set(row.topicId, history)
-	}
-
-	// keep the Topics a push or the schedule makes due
-	return candidates
-		.map((row) => ({ ...row, inspectionHistory: histories.get(row.topicId) ?? [] }))
-		.filter(
-			({
-				plan,
-				isPush,
-				firstPushAt,
-				latestPushAt,
-				lastPushInspectionAt,
-				githubGrantId,
-				inspectionKind,
-				scheduledTime,
-				scheduledDayOfWeek,
-				scheduledFrequency,
-				scheduledWeekOfMonth,
-				inspectionHistory,
-			}) => {
-				// a push is due once its quiet period ends, if no Inspection of the Topic is running
-				if (isPush) {
-					return (
-						!inspectionHistory.some((row) => row.status === "running") &&
-						isInspectionPushDue({ firstPushAt, latestPushAt, lastPushInspectionAt }, now)
-					)
-				}
-
-				// a scheduled Topic is due once its next scheduled time has passed
-				const schedule = { scheduledFrequency, scheduledTime, scheduledDayOfWeek, scheduledWeekOfMonth }
-				const isDue =
-					toNextScheduledInspectionAt({
-						plan,
-						hasInstallation: !!githubGrantId,
-						inspectionKind,
-						schedule,
-						inspectionHistory,
-					}).getTime() <= now.getTime()
-				return (
-					isDue &&
-					!hasReachedMonthlyInspectionLimit({
-						plan,
-						hasInstallation: !!githubGrantId,
-						inspectionKind,
-						schedule,
-						inspectionHistory,
-						now,
-					})
-				)
-			},
-		)
-}
-
 // read one due Topic's repository once a day and start its scheduled Inspection if its commit or module paths moved
 async function startScheduledInspection({
 	inspectionRepository,
@@ -287,17 +103,16 @@ async function startScheduledInspection({
 	now: Date
 	reader: RepositoryReader
 }): Promise<ScheduledInspectionOutcome> {
-	// a kind switched off and an owner off the plan read nothing
+	// a kind switched off, and a scheduled read within a day of the last one, read nothing and ask no plan
 	const { topicId, ownerId, githubRepositoryId, commitCheckedAt } = inspectionRepository
-	if (
-		!isInspectionEnabled(inspectionRepository.inspectionKind) ||
-		!(await hasInspectionPlan(ownerId, "execution", githubRepositoryId, inspectionRepository.inspectionKind))
-	) {
+	const isReadInLastDay =
+		!inspectionRepository.isPush && !!commitCheckedAt && now.getTime() - commitCheckedAt.getTime() < DAY_MS
+	if (!isInspectionEnabled(inspectionRepository.inspectionKind) || isReadInLastDay) {
 		return "notRead"
 	}
 
-	// a scheduled read waits a day after the last one
-	if (!inspectionRepository.isPush && commitCheckedAt && now.getTime() - commitCheckedAt.getTime() < DAY_MS) {
+	// an owner off the plan reads nothing
+	if (!(await hasInspectionPlan(ownerId, "execution", githubRepositoryId, inspectionRepository.inspectionKind))) {
 		return "notRead"
 	}
 

@@ -66,6 +66,9 @@ export const users = pgTable(
 			.defaultNow()
 			.$onUpdate(() => new Date())
 			.notNull(),
+		// when the account's close started. a closing user cannot sign in while the close's workflow deletes the account,
+		// and a close that fails clears it. null while the account is open
+		closingAt: timestamp("closing_at", { withTimezone: true }),
 	},
 	// enforces username uniqueness, compared on the normalized form
 	(table) => [
@@ -76,6 +79,8 @@ export const users = pgTable(
 		index("users_username_normalized_trgm").using("gin", table.usernameNormalized.op("gin_trgm_ops")),
 		// the sweep counts the day's and the past hour's signups by when each account was created
 		index("users_created_idx").on(table.createdAt),
+		// the admin console's role picker pages the admins by id
+		index("users_admin_role_idx").on(table.id).where(sql`${table.role} = 'admin'`),
 	],
 )
 

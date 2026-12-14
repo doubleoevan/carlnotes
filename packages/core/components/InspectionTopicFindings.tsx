@@ -1,5 +1,5 @@
+import { INSPECTION_FINDINGS_FEED_PAGE_SIZE } from "@carlnotes/contracts/inspectionFindings"
 import type { InspectionReportCard } from "@carlnotes/contracts/inspectionReportCards"
-import { INSPECTION_FINDINGS_FEED_PAGE_SIZE } from "@carlnotes/contracts/inspections"
 import type { PodcastEpisode, PodcastEpisodeChapter } from "@carlnotes/contracts/podcast"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import type { ReactNode } from "react"

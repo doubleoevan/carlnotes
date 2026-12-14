@@ -1,12 +1,16 @@
 // podcast feed tests: a 304 for a current copy, by its etag or by its modified time, the film feed's items, one feed
-// token behind both feed urls, and a token's delete clearing both cached feeds
+// token behind both feed urls, a token's delete clearing both cached feeds, and the feeds that Redis stores by size
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
-import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import { restoreConnectionPool, stubConnectionPool, toSelectionRow } from "@carlnotes/db/connectionPoolStub"
+import { deletePodcastFeedCache } from "@carlnotes/db/podcastFeedCache"
+import * as quotas from "@carlnotes/db/quotas"
 import { restoreRedisClient, stubRedisClient } from "@carlnotes/db/redisClientStub"
+import * as topicPermissions from "@carlnotes/db/topicPermissions"
+import * as podcastEpisodeSettings from "@carlnotes/server/podcastEpisodeSettings"
 import { Hono } from "hono"
 import * as authorization from "../authorization"
-import type { PodcastEpisodeRow, TopicRow } from "./podcastEpisodeRows"
 import * as episodeRows from "./podcastEpisodeRows"
+import { type PodcastEpisodeRow, podcastEpisodeColumns, type TopicRow } from "./podcastEpisodeRows"
 import {
 	deletePodcastFeedToken,
 	loadOrCreatePodcastFeedUrls,
@@ -98,20 +102,20 @@ const toPodcastEpisodeRow = (id: string, episodeNumber: number): PodcastEpisodeR
 })
 
 test("the film feed lists only the podcast episodes with a ready film, and the podcast feed lists them all", async () => {
-	// two podcast episodes, and only episode-2 has a ready film
+	// two podcast episodes, and only podcast-episode-2 has a ready film
 	spyOn(episodeRows, "loadPublishedPodcastEpisodeRows").mockResolvedValue([
-		toPodcastEpisodeRow("episode-2", 2),
-		toPodcastEpisodeRow("episode-1", 1),
+		toPodcastEpisodeRow("podcast-episode-2", 2),
+		toPodcastEpisodeRow("podcast-episode-1", 1),
 	])
 	stubConnectionPool((sentQuery) =>
-		sentQuery.text.includes('from "topic_videos"') ? [["episode-2", "ready", 48_000_000]] : [],
+		sentQuery.text.includes('from "topic_videos"') ? [["podcast-episode-2", "ready", 48_000_000]] : [],
 	)
 	const listener = { userId: "listener", token: "token-1" }
 
 	// the film feed has the one film, and the podcast feed has both podcast episodes
 	const filmFeed = await loadRenderedPodcastFeed({ topic: inviteTopic, listener, format: "video" })
 	expect(filmFeed.xml.match(/<item>/g)).toHaveLength(1)
-	expect(filmFeed.xml).toContain("/api/podcast-feeds/token-1/episodes/episode-2/video.mp4")
+	expect(filmFeed.xml).toContain("/api/podcast-feeds/token-1/episodes/podcast-episode-2/video.mp4")
 	expect(filmFeed.xml).toContain("/podcast-video-feeds/token-1.xml")
 	const podcastFeed = await loadRenderedPodcastFeed({ topic: inviteTopic, listener })
 	expect(podcastFeed.xml.match(/<item>/g)).toHaveLength(2)
@@ -178,13 +182,13 @@ test("Tech Stack feeds ignore earlier cached copies and withhold both formats af
 	const cache = stubRedisClient()
 	const topic = { ...inviteTopic, visibility: "public" as const, inspectionKind: "upgrades" as const }
 	const current = {
-		...toPodcastEpisodeRow("episode-2", 2),
+		...toPodcastEpisodeRow("podcast-episode-2", 2),
 		kind: "inspection" as const,
 		scanId: null,
 		title: "Updated package",
 	}
 	const published = spyOn(episodeRows, "loadPublishedPodcastEpisodeRows").mockResolvedValue([current])
-	stubConnectionPool(() => [["episode-2", "ready", 48000000]])
+	stubConnectionPool(() => [["podcast-episode-2", "ready", 48000000]])
 
 	// a public Tech Stack feed is built again over a cached copy in each format
 	for (const format of ["audio", "video"] as const) {
@@ -202,4 +206,130 @@ test("Tech Stack feeds ignore earlier cached copies and withhold both formats af
 		await expect(loadRenderedPodcastFeed({ topic: restricted, listener: null, format })).rejects.toThrow("unavailable")
 	}
 	expect(published).toHaveBeenCalledTimes(2)
+})
+
+// a public topic, and its podcast episodes newest first, one published each day before the first
+const publicTopic = { ...inviteTopic, visibility: "public" as const }
+const toDailyPodcastEpisodeRows = (podcastEpisodeCount: number, firstPublishedAt: Date): PodcastEpisodeRow[] =>
+	Array.from({ length: podcastEpisodeCount }, (_, i) => ({
+		...toPodcastEpisodeRow(`podcast-episode-${podcastEpisodeCount - i}`, podcastEpisodeCount - i),
+		publishedAt: new Date(firstPublishedAt.getTime() - i * 24 * 60 * 60 * 1000),
+	}))
+
+test("a feed of 101 podcast episodes is cached, so a second request reads no rows and keeps its etag", async () => {
+	// a listener's feed of 101 podcast episodes, requested twice
+	const storedValueByKey = stubRedisClient()
+	const loadPublishedRowsSpy = spyOn(episodeRows, "loadPublishedPodcastEpisodeRows").mockResolvedValue(
+		toDailyPodcastEpisodeRows(101, new Date("2026-10-01T09:00:00Z")),
+	)
+	const feedListener = { userId: "listener", token: "token-1" }
+	const firstPodcastFeed = await loadRenderedPodcastFeed({ topic: inviteTopic, listener: feedListener })
+	const secondPodcastFeed = await loadRenderedPodcastFeed({ topic: inviteTopic, listener: feedListener })
+
+	// the second request reads the listener's own cached feed, with every item and the same validators
+	expect(loadPublishedRowsSpy).toHaveBeenCalledTimes(1)
+	expect(secondPodcastFeed).toEqual(firstPodcastFeed)
+	expect(secondPodcastFeed.xml.match(/<item>/g)).toHaveLength(101)
+	expect(storedValueByKey.has("podcast-feed:topic-1:listener")).toBe(true)
+	expect(storedValueByKey.has("podcast-feed:topic-1:public")).toBe(false)
+})
+
+test("a feed whose xml is larger than the byte limit lists every podcast episode and is not stored", async () => {
+	// 300 podcast episodes with long descriptions, between 256 KiB and 1 MiB of xml, requested twice
+	const storedValueByKey = stubRedisClient()
+	const podcastEpisodeDescription = "Carl and Vienna read the week's findings on espresso grinders. ".repeat(8)
+	const loadPublishedRowsSpy = spyOn(episodeRows, "loadPublishedPodcastEpisodeRows").mockResolvedValue(
+		toDailyPodcastEpisodeRows(300, new Date("2026-10-01T09:00:00Z")).map((podcastEpisodeRow) => ({
+			...podcastEpisodeRow,
+			description: podcastEpisodeDescription,
+		})),
+	)
+	const largePodcastFeed = await loadRenderedPodcastFeed({ topic: publicTopic, listener: null })
+	const rebuiltPodcastFeed = await loadRenderedPodcastFeed({ topic: publicTopic, listener: null })
+
+	// each request builds the feed, the etag and its modified time stay, and only the version is stored
+	expect(Buffer.byteLength(largePodcastFeed.xml)).toBeGreaterThan(256 * 1024)
+	expect(Buffer.byteLength(largePodcastFeed.xml)).toBeLessThan(1024 * 1024)
+	expect(largePodcastFeed.xml.match(/<item>/g)).toHaveLength(300)
+	expect(loadPublishedRowsSpy).toHaveBeenCalledTimes(2)
+	expect(rebuiltPodcastFeed.etag).toBe(largePodcastFeed.etag)
+	expect(rebuiltPodcastFeed.lastModifiedMs).toBe(largePodcastFeed.lastModifiedMs)
+	expect([...storedValueByKey.keys()]).toEqual(["podcast-feed:topic-1:public:version"])
+})
+
+test("publishing a podcast episode refreshes a cached feed of 101 podcast episodes", async () => {
+	// a cached public feed of 101 podcast episodes, which a request reads until a publish
+	const loadPublishedRowsSpy = spyOn(episodeRows, "loadPublishedPodcastEpisodeRows").mockResolvedValue(
+		toDailyPodcastEpisodeRows(101, new Date("2026-10-01T09:00:00Z")),
+	)
+	const cachedPodcastFeed = await loadRenderedPodcastFeed({ topic: publicTopic, listener: null })
+	loadPublishedRowsSpy.mockResolvedValue(toDailyPodcastEpisodeRows(102, new Date("2026-10-02T09:00:00Z")))
+	expect(await loadRenderedPodcastFeed({ topic: publicTopic, listener: null })).toEqual(cachedPodcastFeed)
+
+	// a publish deletes the topic's cached feeds
+	stubConnectionPool()
+	await deletePodcastFeedCache(publicTopic.id)
+
+	// the next request lists the new podcast episode with a new etag
+	const refreshedPodcastFeed = await loadRenderedPodcastFeed({ topic: publicTopic, listener: null })
+	expect(loadPublishedRowsSpy).toHaveBeenCalledTimes(2)
+	expect(refreshedPodcastFeed.etag).not.toBe(cachedPodcastFeed.etag)
+	expect(refreshedPodcastFeed.xml.match(/<item>/g)).toHaveLength(102)
+	expect(refreshedPodcastFeed.xml).toContain("Episode 102")
+})
+
+test("a gated subscriber's cached feed lists only the podcast episodes published after their subscription", async () => {
+	// 101 podcast episodes, and a subscriber whose subscription activated before the newest five
+	const podcastEpisodeRows = toDailyPodcastEpisodeRows(101, new Date("2026-10-01T09:00:00Z"))
+	const subscriberActivatedAt = new Date("2026-09-26T12:00:00Z")
+	spyOn(podcastEpisodeSettings, "isPodcastEpisodeRecordingConfigured").mockReturnValue(true)
+	spyOn(quotas, "loadUserAccess").mockResolvedValue({ isAdmin: false } as Awaited<
+		ReturnType<typeof quotas.loadUserAccess>
+	>)
+	spyOn(topicPermissions, "topicSubscriptionStartDate").mockImplementation(async (_topic, userId) =>
+		userId === "subscriber" ? subscriberActivatedAt : undefined,
+	)
+
+	// the podcast episode read returns the rows published after the gate that the query sends
+	const sentQueries = stubConnectionPool((sentQuery) => {
+		if (!sentQuery.text.includes('from "episodes"')) {
+			return []
+		}
+
+		// the gate is the query's last value, and each row is returned as the driver reads it
+		const gatedAfter = sentQuery.text.includes('"published_at" >') ? new Date(String(sentQuery.values.at(-1))) : null
+		return podcastEpisodeRows
+			.filter((podcastEpisodeRow) => !gatedAfter || (podcastEpisodeRow.publishedAt ?? 0) > gatedAfter)
+			.map((podcastEpisodeRow) =>
+				toSelectionRow(podcastEpisodeColumns, {
+					...podcastEpisodeRow,
+					publishedAt: podcastEpisodeRow.publishedAt?.toISOString(),
+				}),
+			)
+	})
+
+	// a member's feed and the subscriber's own feed, each requested twice
+	const loadListenerPodcastFeed = (userId: string): Promise<RenderedPodcastFeed> =>
+		loadRenderedPodcastFeed({ topic: inviteTopic, listener: { userId, token: `token-${userId}` } })
+	const memberPodcastFeed = await loadListenerPodcastFeed("member")
+	expect(await loadListenerPodcastFeed("member")).toEqual(memberPodcastFeed)
+	const subscriberPodcastFeed = await loadListenerPodcastFeed("subscriber")
+	expect(await loadListenerPodcastFeed("subscriber")).toEqual(subscriberPodcastFeed)
+
+	// the member's feed lists all 101, the subscriber's lists the newest five, and each listener's feed was read once
+	expect(memberPodcastFeed.xml.match(/<item>/g)).toHaveLength(101)
+	expect(subscriberPodcastFeed.xml.match(/<item>/g)).toHaveLength(5)
+	expect(subscriberPodcastFeed.xml).not.toContain("Episode 96<")
+	expect(sentQueries.filter((sentQuery) => sentQuery.text.includes('from "episodes"'))).toHaveLength(2)
+})
+
+test("a Tech Stack feed of 101 podcast episodes is built for each request", async () => {
+	// a public Tech Stack topic's feed, requested twice
+	const loadPublishedRowsSpy = spyOn(episodeRows, "loadPublishedPodcastEpisodeRows").mockResolvedValue(
+		toDailyPodcastEpisodeRows(101, new Date("2026-10-01T09:00:00Z")),
+	)
+	const upgradesTopic = { ...publicTopic, inspectionKind: "upgrades" as const }
+	await loadRenderedPodcastFeed({ topic: upgradesTopic, listener: null })
+	await loadRenderedPodcastFeed({ topic: upgradesTopic, listener: null })
+	expect(loadPublishedRowsSpy).toHaveBeenCalledTimes(2)
 })

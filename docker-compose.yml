@@ -14,8 +14,9 @@ services:
   # the same image and digest as production's infra/litellm/Dockerfile, so a proxy change shows up in dev first
   litellm:
     image: ghcr.io/berriai/litellm-database:v1.106.4@sha256:db36453d25e76c9eb689d7d51b8e5fa48843243d7a86ed1284cf574ce0107b3f
+    # loopback only. the proxy holds the model provider keys and must not answer the local network
     ports:
-      - "4000:4000"
+      - "127.0.0.1:4000:4000"
     volumes:
       - ./litellm-config.yaml:/app/config.yaml
     # keep moderation separate and prevent provider SDKs from falling back to a general key
@@ -46,6 +47,7 @@ services:
   temporal:
     image: temporalio/admin-tools:1.31
     command: ["temporal", "server", "start-dev", "--ip", "0.0.0.0", "--namespace", "default"]
+    # loopback only. the dev server has no authentication and must not answer the local network
     ports:
-      - "7233:7233"
-      - "8233:8233"
+      - "127.0.0.1:7233:7233"
+      - "127.0.0.1:8233:8233"

@@ -20,6 +20,8 @@ import { notifyPersonalSourcesChanged } from "./work"
 export type PersonalSourcesSender =
 	| { kind: "oauth"; userId: string; clientId: string }
 	| { kind: "api_key"; secret: string }
+
+// a sender resolved from its live grant or key, with the recheck the acceptance transaction runs
 type ResolvedSender = {
 	userId: string
 	identity: string
@@ -48,6 +50,9 @@ export async function sendToPersonalSources({
 	if (routeTopicId && topicIds.some((topicId) => topicId !== routeTopicId)) {
 		return { status: "not_found" }
 	}
+
+	// a sender with no live grant or key is disconnected, and receiving that is switched off or has no encryption key
+	// returns unavailable
 	const identity = await resolvePersonalSourcesSender(sender)
 	if (!identity) {
 		return { status: "disconnected" }
@@ -56,6 +61,8 @@ export async function sendToPersonalSources({
 	if (receivingFailure) {
 		return { status: "unavailable", reason: receivingFailure }
 	}
+
+	// save the send to its one Topic, or to every Topic it names in one transaction
 	const delivery = {
 		userId: identity.userId,
 		senderIdentity: identity.identity,
@@ -75,12 +82,14 @@ export async function sendToPersonalSources({
 		? await receivePersonalSourceEntry({ ...delivery, topicId: input.topic_id, origin: "send" })
 		: await receivePersonalSourcesSend({ ...delivery, topicIds })
 
-	// report the send, and notify each Topic that saved it
+	// report the send, and notify every Topic that saved it in parallel
 	trackPersonalSourcesSend({ userId: identity.userId, confirmation, analyticsProperties })
 	if (confirmation.status === "accepted") {
-		for (const savedConfirmation of confirmation.confirmations ?? [confirmation]) {
-			await notifyPersonalSourcesChanged(savedConfirmation.topic.id)
-		}
+		await Promise.all(
+			(confirmation.confirmations ?? [confirmation]).map((savedConfirmation) =>
+				notifyPersonalSourcesChanged(savedConfirmation.topic.id),
+			),
+		)
 	}
 	return confirmation
 }
@@ -132,6 +141,8 @@ async function resolvePersonalSourcesSender(sender: PersonalSourcesSender): Prom
 				}
 			: null
 	}
+
+	// an api key sender is its key's owner, and each acceptance marks the key used
 	const key = await authenticateAiAgentApiKey(sender.secret)
 	return key
 		? {
@@ -144,6 +155,8 @@ async function resolvePersonalSourcesSender(sender: PersonalSourcesSender): Prom
 					if (!liveKey || liveKey.userId !== key.userId) {
 						return false
 					}
+
+					// the live key is marked used inside the acceptance transaction
 					await transaction
 						.update(aiAgentApiKeys)
 						.set({ lastUsedAt: new Date() })

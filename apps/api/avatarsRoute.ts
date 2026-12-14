@@ -11,6 +11,7 @@ import { countRateLimitHit } from "@carlnotes/db/redisRateLimits"
 import { teams } from "@carlnotes/db/schema/teams"
 import { attachmentStream } from "@carlnotes/db/store"
 import { loadUncheckedImageForUploader } from "@carlnotes/db/uncheckedImages"
+import { toTeamAvatarCacheTag, toUserAvatarCacheTag } from "@carlnotes/server/edgePurge"
 import { reportError } from "@carlnotes/server/monitoring"
 import { zValidator } from "@hono/zod-validator"
 import { eq } from "drizzle-orm"
@@ -28,13 +29,7 @@ import {
 } from "./avatars"
 import { MULTIPART_ENVELOPE_BYTES, toBodyLimit, uploadSignedOutRejection } from "./bodyLimit"
 import { type AppEnv, currentUser } from "./currentUser"
-import {
-	PRIVATE_NO_STORE_CACHE_CONTROL,
-	toTeamAvatarCacheTag,
-	toUserAvatarCacheTag,
-	toVersionedImageHeaders,
-	UNVERSIONED_CACHE_CONTROL,
-} from "./edgeCache"
+import { PRIVATE_NO_STORE_CACHE_CONTROL, toVersionedImageHeaders, UNVERSIONED_CACHE_CONTROL } from "./edgeCache"
 import { toObjectionableContentResponse } from "./moderation"
 import { toolCallerRateLimiter } from "./rateLimit"
 import { toTeamRole } from "./team/members"

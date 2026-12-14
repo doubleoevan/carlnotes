@@ -5,12 +5,8 @@ import { afterEach, expect, spyOn, test } from "bun:test"
 import { cpSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import {
-	FINDING_TYPE_SUBJECTS,
-	INSPECTION_KINDS,
-	type InspectionFixEffort,
-	MODULE_SYMBOL_NAME,
-} from "@carlnotes/contracts/inspections"
+import { type InspectionFixEffort, MODULE_SYMBOL_NAME } from "@carlnotes/contracts/inspectionFindings"
+import { FINDING_TYPE_SUBJECTS, INSPECTION_KINDS } from "@carlnotes/contracts/inspections"
 import {
 	holdsSymbolName,
 	toInspectionFindingFingerprint,

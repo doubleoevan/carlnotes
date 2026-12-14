@@ -161,14 +161,17 @@ test.each([ORIGINAL_HASH, "different-hash"])(
 			}
 			return text.startsWith("select") ? [[null, "owner-1"]] : []
 		})
+		// the write only takes a film that still has no image, and nothing is charged
 		expect(await generateTopicVideoImage({ podcastEpisodeId: "episode-1" })).toBeNull()
 		expect(toTopicVideoRowUpdate(sentQueries)?.text).toContain('"image_hash" is null')
 		expect(sentQueries.some(({ text }) => text.startsWith('insert into "spends"'))).toBe(false)
-		const pending = toPendingObjectDeletionInsert(sentQueries)
+
+		// the generated files wait for deletion, unless the competing image is the same file
+		const pendingObjectDeletion = toPendingObjectDeletionInsert(sentQueries)
 		if (winningHash === ORIGINAL_HASH) {
-			expect(pending).toBeUndefined()
+			expect(pendingObjectDeletion).toBeUndefined()
 		} else {
-			expect(pending?.values).toContain(ORIGINAL_KEY)
+			expect(pendingObjectDeletion?.values).toContain(ORIGINAL_KEY)
 		}
 	},
 )
@@ -301,7 +304,7 @@ test("a regenerated or uploaded image with a larger original stores both files",
 test("removing a film's uploaded image clears its hash, records its files as pending deletions, and returns the film's id", async () => {
 	// the film of episode-1 shows an upload on a public topic. the read selects the film's id, the image's hash, its
 	// origin, the topic's id, and the topic's visibility
-	const purgeEdgeCacheTagSpy = spyOn(edgePurge, "purgeEdgeCacheTagAfterDeletion").mockResolvedValue(undefined)
+	const purgeEdgeCacheTagSpy = spyOn(edgePurge, "purgeEdgeCacheTagsAndWait").mockResolvedValue(undefined)
 	const clearVisitorPagesSpy = spyOn(visitorPageCaches, "clearVisitorPagesOfTopic").mockResolvedValue(undefined)
 	const sentQueries = stubConnectionPool(({ text }) =>
 		text.startsWith("select") ? [["film-1", "hash-upload", "uploaded", "topic-1", "public"]] : [],
@@ -328,7 +331,7 @@ test("removing a film's uploaded image clears its hash, records its files as pen
 
 test("a film whose image is generated, or that has no image of its own, keeps its row and its files", async () => {
 	// a film of a public topic with a generated image, then one with no image of its own
-	const purgeEdgeCacheTagSpy = spyOn(edgePurge, "purgeEdgeCacheTagAfterDeletion").mockResolvedValue(undefined)
+	const purgeEdgeCacheTagSpy = spyOn(edgePurge, "purgeEdgeCacheTagsAndWait").mockResolvedValue(undefined)
 	for (const topicVideoImageRow of [
 		["film-1", "hash-generated", "generated", "topic-1", "public"],
 		["film-1", null, null, "topic-1", "public"],

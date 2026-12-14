@@ -20,7 +20,7 @@ import { topics } from "@carlnotes/db/schema/topics"
 import { deleteStoredObjects } from "@carlnotes/db/store"
 import { clearVisitorDashboardPages, toVisitorPlatformDashboardPageKey } from "@carlnotes/db/visitorPageCaches"
 import {
-	purgeEdgeCacheTagAfterDeletion,
+	purgeEdgeCacheTagsWithDeferredRetry,
 	toDashboardCacheTag,
 	toPlatformDashboardCacheTag,
 } from "@carlnotes/server/edgePurge"
@@ -141,12 +141,13 @@ async function deleteDashboardSnapshots(subject: DashboardSubject): Promise<void
 	const imageKeys = await db.transaction((transaction) => deleteDashboardSnapshotRows(transaction, [subject]))
 	await deleteStoredObjects(imageKeys)
 	await clearVisitorDashboardPages(subject)
-	await purgeEdgeCacheTagAfterDeletion(toDashboardCacheTag(subject))
+	await purgeEdgeCacheTagsWithDeferredRetry(toDashboardCacheTag(subject))
 }
 
 /** Purges withdrawn windows and schedules one rebuild for both periods. */
 export async function rebuildPlatformDashboard(withdraw: boolean): Promise<void> {
-	const reportFailure = (error: unknown) => reportError(error, "dashboard", { dashboardKind: "platformDashboard" })
+	const reportFailure = (error: unknown): void =>
+		reportError(error, "dashboard", { dashboardKind: "platformDashboard" })
 	try {
 		// The source transaction already withdrew any content that lost public visibility.
 		const windows = await invalidatePlatformDashboardSnapshots(withdraw)
@@ -158,6 +159,8 @@ export async function rebuildPlatformDashboard(withdraw: boolean): Promise<void>
 		if (withdrawn.length) {
 			await purgePlatformDashboardWindows(withdrawn).catch(reportFailure)
 		}
+
+		// one rebuild of both periods from the last completed day
 		await startPlatformDashboardWorkflow(toLastCompletedUtcDay(), false)
 	} catch (error) {
 		reportFailure(error)
@@ -167,5 +170,5 @@ export async function rebuildPlatformDashboard(withdraw: boolean): Promise<void>
 /** Drops each changed window's public origin and edge copies after its transaction commits. */
 export async function purgePlatformDashboardWindows(windows: PlatformDashboardWindow[]): Promise<void> {
 	await deleteRedisKeys(...windows.map(toVisitorPlatformDashboardPageKey))
-	await purgeEdgeCacheTagAfterDeletion(...windows.map(toPlatformDashboardCacheTag))
+	await purgeEdgeCacheTagsWithDeferredRetry(...windows.map(toPlatformDashboardCacheTag))
 }

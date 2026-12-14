@@ -1,45 +1,51 @@
-import type { InspectionIssueType } from "@carlnotes/contracts/inspections"
-import { repositoryPicker } from "@carlnotes/contracts/inspections"
+import type { InspectionIssueType } from "@carlnotes/contracts/inspectionFindings"
+import { repositoryPicker } from "@carlnotes/contracts/inspectionRepositories"
+
 // the typed Hono RPC api client for the inspection routes: the preview and the create of an inspection Topic, the
 // start and the stop of an Inspection, the read of its Inspection Findings and of one finding, a reader's thumbs, mark
 // fixed, dismiss, and restore, an editor's module picker and Check again of its Inspection Repository, and its report card
 
 import {
-	type InspectionReportCardResponse,
-	inspectionReportCardResponse,
-} from "@carlnotes/contracts/inspectionReportCards"
-import {
-	type InspectionCreatePayload,
-	type InspectionCreateRefusalResponse,
-	type InspectionCreateResponse,
 	type InspectionDismissalReason,
 	type InspectionFinding,
 	type InspectionFindingResponse,
 	type InspectionFindingStatus,
 	type InspectionFindingsResponse,
 	type InspectionFindingUpdateRefusalResponse,
-	type InspectionPreviewPayload,
-	type InspectionPreviewResponse,
-	type InspectionReadPreview,
+	inspectionFindingResponse,
+	inspectionFindingsByIdResponse,
+	inspectionFindingsResponse,
+	inspectionFindingUpdateRefusalResponse,
+} from "@carlnotes/contracts/inspectionFindings"
+import {
+	type InspectionReportCardResponse,
+	inspectionReportCardResponse,
+} from "@carlnotes/contracts/inspectionReportCards"
+import {
 	type InspectionRepositoryCheckResponse,
 	type InspectionRepositoryModulePathsResponse,
 	type InspectionRepositoryModulesRefusalResponse,
 	type InspectionRepositoryModulesResponse,
+	inspectionRepositoryCheckResponse,
+	inspectionRepositoryModulePathsResponse,
+	inspectionRepositoryModulesRefusalResponse,
+	inspectionRepositoryModulesResponse,
+} from "@carlnotes/contracts/inspectionRepositories"
+import {
+	type InspectionCreatePayload,
+	type InspectionCreateRefusalResponse,
+	type InspectionCreateResponse,
+	type InspectionPreviewPayload,
+	type InspectionPreviewResponse,
+	type InspectionReadPreview,
 	type InspectionStartRefusalResponse,
 	type InspectionStartResponse,
 	type InspectionStopResponse,
 	type InspectionSubject,
 	inspectionCreateRefusalResponse,
 	inspectionCreateResponse,
-	inspectionFindingResponse,
-	inspectionFindingsResponse,
-	inspectionFindingUpdateRefusalResponse,
 	inspectionPreviewResponse,
 	inspectionReadPreview,
-	inspectionRepositoryCheckResponse,
-	inspectionRepositoryModulePathsResponse,
-	inspectionRepositoryModulesRefusalResponse,
-	inspectionRepositoryModulesResponse,
 	inspectionStartRefusalResponse,
 	inspectionStartResponse,
 	inspectionStopResponse,
@@ -197,6 +203,26 @@ export async function readInspectionFinding({
 		throw new Error((await readApiErrorMessage(response)) ?? `inspection finding read failed: ${response.status}`)
 	}
 	return (await readApiResponse(inspectionFindingResponse, response)).finding
+}
+
+/**
+ * Reads the Inspection Findings of those ids that a Topic holds in one request, each with the reader's thumbs, leaving
+ * out an id the Topic does not hold. A failure throws an error with the api's reason.
+ */
+export async function readInspectionFindingsById({
+	topicId,
+	inspectionFindingIds,
+}: {
+	topicId: string
+	inspectionFindingIds: string[]
+}): Promise<InspectionFinding[]> {
+	// the read, whose failure throws an error
+	const findingsRoute = apiClient().api.topics[":id"]["inspection-findings"]["by-id"]
+	const response = await findingsRoute.$get({ param: { id: topicId }, query: { ids: inspectionFindingIds.join(",") } })
+	if (!response.ok) {
+		throw new Error((await readApiErrorMessage(response)) ?? `inspection findings read failed: ${response.status}`)
+	}
+	return (await readApiResponse(inspectionFindingsByIdResponse, response)).findings
 }
 
 /**

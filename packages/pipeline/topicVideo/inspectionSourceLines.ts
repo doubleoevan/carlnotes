@@ -1,7 +1,8 @@
 // the lines of an Inspection Finding that a code still shows, read from its file at the pinned commit and cut to the
 // still's width. a Security still redacts secret values
 import type { InspectionKind } from "@carlnotes/contracts/enums"
-import { type InspectionFindingType, type LineRange, toShownLines } from "@carlnotes/contracts/inspections"
+import { type LineRange, toShownLines } from "@carlnotes/contracts/inspectionFindings"
+import type { InspectionFindingType } from "@carlnotes/contracts/inspections"
 import { findSecretValues, toRedactedSecret } from "../inspections/secretValues"
 
 // a shown line keeps at most this many characters

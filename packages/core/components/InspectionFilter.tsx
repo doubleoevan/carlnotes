@@ -1,4 +1,4 @@
-import type { InspectionIssueType } from "@carlnotes/contracts/inspections"
+import type { InspectionIssueType } from "@carlnotes/contracts/inspectionFindings"
 import type { ComponentType, ReactNode } from "react"
 import type { DashboardChoice } from "../lib/dashboardCharts"
 

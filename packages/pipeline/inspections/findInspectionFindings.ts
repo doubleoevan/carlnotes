@@ -3,7 +3,7 @@
 // architecture read on the checkpoint is not read again. the finder takes its checkpoint store from its caller, and the
 // evaluation scripts pass none
 import type { InspectionKind } from "@carlnotes/contracts/enums"
-import type { InspectionFindingUsage } from "@carlnotes/contracts/inspections"
+import type { InspectionFindingUsage } from "@carlnotes/contracts/inspectionFindings"
 import { withInspectionStep } from "@carlnotes/models/inspectionModelCalls"
 import {
 	createMemoryCheckpointStore,

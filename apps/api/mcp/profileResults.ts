@@ -57,7 +57,11 @@ type McpProfile = {
 export function toMcpProfile(profile: ProfileResponse, newsPage: TopicUpdatesResponse | null): McpProfile {
 	// the names, titles, and lines are someone's words
 	const toFencedText = toUntrustedFence()
-	const toSection = <Item>(items: Item[]): McpSection<Item> => toMcpSection(items, PROFILE_SECTION_MAX_CHARS)
+	// a section the profile holds one page of counts every item across its pages
+	const toSection = <Item>(sectionItems: Item[], totalCount = sectionItems.length): McpSection<Item> => ({
+		...toMcpSection(sectionItems, PROFILE_SECTION_MAX_CHARS),
+		totalCount,
+	})
 	const toMcpPodcastEpisode = ({
 		podcastEpisode,
 		topic,
@@ -91,6 +95,7 @@ export function toMcpProfile(profile: ProfileResponse, newsPage: TopicUpdatesRes
 				reactionCount: topicCard.reactionCount,
 				url: `${SITE_URL}${topicCard.path}`,
 			})),
+			profile.profileTopicsPage?.totalCount,
 		),
 		films: toSection(profile.profileTopicPodcastEpisodeVideos.map(toMcpPodcastEpisode)),
 		podcastEpisodes: toSection(profile.profilePodcastEpisodes.map(toMcpPodcastEpisode)),
@@ -102,9 +107,13 @@ export function toMcpProfile(profile: ProfileResponse, newsPage: TopicUpdatesRes
 				publishedAt: topicPostCard.publishedAt,
 				url: `${SITE_URL}${topicPostCard.path}`,
 			})),
+			profile.profileTopicPostsPage?.totalCount,
 		),
 		// the topic table and the teams
-		topicTable: toSection(profile.topics.map((topic) => toMcpTopicTableRow(topic, toFencedText))),
+		topicTable: toSection(
+			profile.topics.map((topic) => toMcpTopicTableRow(topic, toFencedText)),
+			profile.topicsPage?.totalCount,
+		),
 		teams: toSection(
 			profile.teams.map((team) => ({
 				teamId: team.teamId,

@@ -1,5 +1,6 @@
 import type { InspectionKind } from "@carlnotes/contracts/enums"
-import { INSPECTION_KINDS, type InspectionFindingUsage } from "@carlnotes/contracts/inspections"
+import type { InspectionFindingUsage } from "@carlnotes/contracts/inspectionFindings"
+import { INSPECTION_KINDS } from "@carlnotes/contracts/inspections"
 import { type Anthropic, INSPECTION_OUTPUT_TOKENS, inspectModel } from "@carlnotes/models/models"
 import type { InspectionFindingPassCheckpoint } from "./inspectionCheckpoint"
 import { skipFailedInspectionRequest } from "./schemaLockedInspectionCall"
@@ -63,6 +64,7 @@ export function sendInspectionFindingPassTurn({
 
 	// keep the normal retry path when no subject got a response and there is no other session to try
 	return request.catch((error) => {
+		// whether another subject's session remains, if the subjects are read one at a time
 		const hasNextSubject =
 			!isCombinedSubjectRead &&
 			pass.subjectIndex !== undefined &&
@@ -70,6 +72,7 @@ export function sendInspectionFindingPassTurn({
 		if (!pass.usage.turnCount && (!hasNextSubject || isLastStep)) {
 			throw error
 		}
+		// otherwise skip a prompt that is too long or a server error, and rethrow any other failure
 		return skipFailedInspectionRequest(error, signal)
 	})
 }

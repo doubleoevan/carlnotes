@@ -244,7 +244,7 @@ test("a post's response includes its newest recording's script as a transcript, 
 test("a list of posts reads the card's columns and never a body or an image prompt, and one post's read keeps both", async () => {
 	// a Topic's posts, a profile's posts, and the posts of some ids
 	const sentQueries = stubConnectionPool(() => [])
-	await loadTopicPostCards("member-1", "topic-1")
+	await loadTopicPostCards("member-1", "topic-1", { offset: 0, limit: 10 })
 	await loadProfileOrderTopicPostPage(undefined, 0)
 	await loadTopicPostCardRowsById(["post-1"])
 

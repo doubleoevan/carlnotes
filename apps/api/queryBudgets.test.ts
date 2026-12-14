@@ -44,10 +44,10 @@ const MAX_TOPIC_PAGE_WITHOUT_RELATED_TOPICS_QUERIES = 21
 const MAX_TOPIC_PAGE_QUERIES = MAX_TOPIC_PAGE_WITHOUT_RELATED_TOPICS_QUERIES + 4
 const MAX_RELATED_TOPICS_QUERIES = 7
 
-// one visitor's profile load of a person with one public topic sends 15 reads on this fixture: the person, their
-// topics, the ids of the topics' podcast episodes and of their films, the Topic Posts, the subscriber count, the
-// teams, the topic table's kept and seen counts, latest podcast episodes, and owners, and the topic cards' owners, team
-// links, reactions, and latest podcast episodes
+// one visitor's profile load of a person with one public topic stays within 15 reads on this fixture: the person, a
+// page of their topics for the cards and one for the topic table, the ids of the topics' podcast episodes and of their
+// films, the Topic Posts, the subscriber count, the teams, the topic table's kept and seen counts, latest podcast
+// episodes, and owners, and the topic cards' owners, team links, reactions, and latest podcast episodes
 const MAX_PROFILE_QUERIES = 15
 
 // the queries the stubbed pool was sent, from the start of the test
@@ -171,21 +171,20 @@ test("a visitor's page keeps its related topics with the flag", async () => {
 	expect(sentQueries.filter(isRelatedTopicsRead).length).toBeGreaterThanOrEqual(1)
 })
 
-// a read that asks for pages holds one page of the Topic Posts and the newest scans with their count, in no more reads
-// than a whole read, and a read that asks for none holds both lists whole
-test("a paged topic read holds one page of each list inside the whole read's count", async () => {
-	const wholeRequest = await requestAsUser("/api/topics/topic-1", "user-1")
-	const pagedRequest = await requestAsUser("/api/topics/topic-1?paged=1&topicPostsPage=0&scans=newest", "user-1")
+// every topic read holds one page of the Topic Posts and the newest scans with their count, and a read that asks for
+// pages sends no more reads than one that does not
+test("a topic read holds one page of each list whether or not it asks for pages", async () => {
+	const unpagedRequest = await requestAsUser("/api/topics/topic-1", "user-1")
+	const pagedRequest = await requestAsUser("/api/topics/topic-1?paged=1&topicPostsPage=0", "user-1")
 	expect(pagedRequest.response.status).toBe(200)
-	expect(pagedRequest.queryCount).toBeLessThanOrEqual(wholeRequest.queryCount)
+	expect(pagedRequest.queryCount).toBeLessThanOrEqual(unpagedRequest.queryCount)
 
-	// the paged read says where its pages sit, and the whole read has no page
-	const pagedTopic = (await pagedRequest.response.json()) as Record<string, unknown>
-	expect(pagedTopic.topicPostsPage).toEqual({ page: 0, totalCount: 0 })
-	expect(pagedTopic.scansPage).toEqual({ page: 0, totalCount: 0 })
-	const wholeTopic = (await wholeRequest.response.json()) as Record<string, unknown>
-	expect(wholeTopic.topicPostsPage).toBeUndefined()
-	expect(wholeTopic.scansPage).toBeUndefined()
+	// both reads say where their pages sit
+	for (const topicRequest of [pagedRequest, unpagedRequest]) {
+		const topicPage = (await topicRequest.response.json()) as Record<string, unknown>
+		expect(topicPage.topicPostsPage).toEqual({ page: 0, totalCount: 0 })
+		expect(topicPage.scansPage).toEqual({ page: 0, totalCount: 0 })
+	}
 })
 
 // a visitor's paged page read is cut from the topic's copy, so the warm read still sends no query, and the copy holds
@@ -195,7 +194,7 @@ test("a visitor's paged topic page read is cut from the warm copy", async () => 
 	sentQueries = stubPageReadFixture()
 	spyOn(pageHead, "loadTopicPageHead").mockResolvedValue(toTestPageHead("Agents"))
 	await requestAsUser("/api/topics/topic-1/page", null)
-	const warmRequest = await requestAsUser("/api/topics/topic-1/page?paged=1&scans=newest", null)
+	const warmRequest = await requestAsUser("/api/topics/topic-1/page?paged=1", null)
 	expect(warmRequest.response.status).toBe(200)
 	expect(warmRequest.queryCount).toBe(0)
 
@@ -205,28 +204,21 @@ test("a visitor's paged topic page read is cut from the warm copy", async () => 
 	expect(topic.scansPage).toEqual({ page: 0, totalCount: 1 })
 })
 
-// a visitor's released topic read that does not ask for the newest scans alone holds the whole history, from the copy
-// with no query if the copy holds every scan
-test("a visitor's topic read without the newest-scans flag holds the whole history", async () => {
-	// the copy holds the history's one scan, so the read is served from it whole
+// a visitor's released topic read that does not ask for the newest scans gets the copy's newest page anyway, with no
+// query
+test("a visitor's topic read without the newest-scans flag holds the copy's newest page of scans", async () => {
+	// a cold visitor read stores the copy of a topic with one scan
 	sentQueries = stubPageReadFixture()
 	spyOn(pageHead, "loadTopicPageHead").mockResolvedValue(toTestPageHead("Agents"))
 	await requestAsUser("/api/topics/topic-1/page", null)
 
-	// the released read with no flag holds the one scan and no page
-	const wholeRequest = await requestAsUser("/api/topics/topic-1", null)
-	expect(wholeRequest.response.status).toBe(200)
-	expect(wholeRequest.queryCount).toBe(0)
-	const wholeTopic = (await wholeRequest.response.json()) as { scans: unknown[]; scansPage?: unknown }
-	expect(wholeTopic.scans).toHaveLength(1)
-	expect(wholeTopic.scansPage).toBeUndefined()
-
-	// a flagged read gets the copy's page and count
-	const newestRequest = await requestAsUser("/api/topics/topic-1?scans=newest", null)
-	expect(((await newestRequest.response.json()) as { scansPage?: unknown }).scansPage).toEqual({
-		page: 0,
-		totalCount: 1,
-	})
+	// the released read with no flag holds the copy's page and the history's count, with no query
+	const unflaggedRequest = await requestAsUser("/api/topics/topic-1", null)
+	expect(unflaggedRequest.response.status).toBe(200)
+	expect(unflaggedRequest.queryCount).toBe(0)
+	const unflaggedTopic = (await unflaggedRequest.response.json()) as { scans: unknown[]; scansPage?: unknown }
+	expect(unflaggedTopic.scans).toHaveLength(1)
+	expect(unflaggedTopic.scansPage).toEqual({ page: 0, totalCount: 1 })
 })
 
 // a later page of the scan history reads its own page of scans, and counts the topic's scans if the page is empty
@@ -272,7 +264,7 @@ test("the related topics read stays inside its maximum", async () => {
 })
 
 // a topic with published podcast episodes reads their ready and rendering films once for every list on the page
-test.each([true, false])("the topic page reads films once with newest scans requested = %s", async (newest) => {
+test("the topic page reads films once", async () => {
 	// speech is on, cover urls can be signed, and the topic has two published podcast episodes
 	Bun.env.PODCAST_SPEECH_MODEL = "test-speech-model"
 	Bun.env.BETTER_AUTH_SECRET = "test-secret"
@@ -286,19 +278,14 @@ test.each([true, false])("the topic page reads films once with newest scans requ
 			: toBudgetQueryRows(sentQuery),
 	)
 
-	// The current client asks for a page. Legacy clients omit the flag and need full history.
-	const { response } = await requestAsUser(
-		newest ? "/api/topics/topic-1?scans=newest" : "/api/topics/topic-1",
-		"user-1",
-	)
-	// check topic video readiness by id before loading the topic video rows
+	// the page reads the podcast episodes of its newest page of scans, checking each film's readiness by id before the
+	// film rows
+	const { response } = await requestAsUser("/api/topics/topic-1", "user-1")
 	const episodeQueries = sentQueries.filter(
 		(query) => query.text.includes("json_build_object(") && query.text.includes("'latestSeasonTopicVideoCount'"),
 	)
-	expect(episodeQueries).toHaveLength(newest ? 1 : 0)
-	if (newest) {
-		expect(episodeQueries[0]?.values).toEqual(expect.arrayContaining([5, 6]))
-	}
+	expect(episodeQueries).toHaveLength(1)
+	expect(episodeQueries[0]?.values).toEqual(expect.arrayContaining([5, 6]))
 	const filmReads = sentQueries.filter(
 		(query) => query.text.includes('from "topic_videos"') && !query.text.includes('from "episodes"'),
 	)
@@ -313,24 +300,28 @@ test.each([true, false])("the topic page reads films once with newest scans requ
 	expect(reactionReads[0]?.values).toEqual(expect.arrayContaining(["topic-1", "episode-2", "episode-1"]))
 })
 
-// a profile reads the person's topics once, for the cards and the topic table, and stays inside its maximum
-test("a profile reads the person's topics once inside its maximum", async () => {
+// a profile reads one bounded page of the person's topics for the cards and one for the topic table, and stays inside
+// its maximum
+// the start of a read of the person's topics, whose filter starts with the topics they own, as one list of topic ids
+const PERSON_TOPIC_READ_START =
+	'from "topics" where ("topics"."id" in ((select "id" from "topics" where ("topics"."owner_id"'
+
+test("a profile reads one page of the person's topics for each list inside its maximum", async () => {
 	// the person, and the one public topic they own or a team they lead holds
 	restoreConnectionPool()
 	sentQueries = stubBudgetConnectionPool((sentQuery) => {
-		if (sentQuery.text.includes('"profile_viewer_count" from "users" where "users"."id" = $1')) {
+		if (sentQuery.text.includes('"profile_viewer_count" from "users" where ("users"."id" = $1')) {
 			return [["owner-1", "Owner", new Date("2026-10-01T00:00:00Z"), null, null, null, 0]]
 		}
-		return sentQuery.text.includes('from "topics" where ((("topics"."owner_id" = $1') ? [TOPIC_ROW] : []
+		return sentQuery.text.includes(`${PERSON_TOPIC_READ_START} = $1`) ? [TOPIC_ROW] : []
 	})
 
-	// a visitor's load, with one read of the topics among its queries
+	// a visitor's load, with two limited reads of the topics among its queries: the cards' page and the table's
 	const { response, queryCount } = await requestAsUser("/api/profiles/owner-1", null)
-	const topicReads = sentQueries.filter((sentQuery) =>
-		sentQuery.text.includes('from "topics" where ((("topics"."owner_id"'),
-	)
+	const topicReads = sentQueries.filter((sentQuery) => sentQuery.text.includes(PERSON_TOPIC_READ_START))
 	expect(response.status).toBe(200)
-	expect(topicReads).toHaveLength(1)
+	expect(topicReads).toHaveLength(2)
+	expect(topicReads.every(({ text }) => / limit \$\d+$/.test(text))).toBe(true)
 	expect(queryCount).toBeLessThanOrEqual(MAX_PROFILE_QUERIES)
 })
 

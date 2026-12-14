@@ -37,34 +37,31 @@ import { toTopicSourceSummary } from "./topicSourceSummary"
 
 // whether the load is a poll reload while a scan runs, which leaves out the related topics, whether the page's reader
 // loads the related topics in a read of their own, which leaves them out too, whether the page's head is built from
-// the page's rows, which then also read the topic's shown finding count and when its feed last changed, and whether the
-// page holds the newest page of scans alone
+// the page's rows, which then also read the topic's shown finding count and when its feed last changed, the zero-based
+// page of the Topic Posts the page holds or null for none, and whether an owner's invite list is left for a read of
+// its own
 type LoadTopicPageOptions = {
 	isPoll?: boolean
 	isRelatedTopicsSeparate?: boolean
 	isHeadRead?: boolean
-	isNewestScans?: boolean
-	topicPostsPage?: number
+	topicPostsPage?: number | null
+	areInvitesDeferred?: boolean
 }
 
 // a topic's page, and the rows its head is built from if the load reads them
 type TopicPageWithHeadRows = { topicPage: TopicResponse; topicHeadRows: TopicPageHeadRows | null }
 
 /**
- * Loads one topic's page or null if the topic is missing or not visible to this user.
+ * Loads one topic's page, without its Topic Posts, or null if the topic is missing or not visible to this user.
  * A signed-out visitor may view a public topic, with no consumed state and no owner extras.
  */
-export async function loadTopicPage(
-	userId: string | null,
-	topicId: string,
-	loadTopicPageOptions: LoadTopicPageOptions = { isNewestScans: true },
-): Promise<TopicResponse | null> {
-	const page = (await loadTopicPageWithHeadRows(userId, topicId, loadTopicPageOptions))?.topicPage ?? null
+export async function loadTopicPage(userId: string | null, topicId: string): Promise<TopicResponse | null> {
+	const topicPage = (await loadTopicPageWithHeadRows(userId, topicId, { topicPostsPage: null }))?.topicPage ?? null
 	// Internal editor reads reconcile every pending address when saving.
-	if (page?.isTopicOwner && page.inviteCursor) {
-		page.inviteEmails = await loadPendingTopicInviteEmails(topicId)
+	if (topicPage?.isTopicOwner && topicPage.inviteCursor) {
+		topicPage.inviteEmails = await loadPendingTopicInviteEmails(topicId)
 	}
-	return page
+	return topicPage
 }
 
 /**
@@ -77,8 +74,8 @@ export async function loadTopicPageWithHeadRows(
 		isPoll = false,
 		isRelatedTopicsSeparate = false,
 		isHeadRead = false,
-		isNewestScans = true,
-		topicPostsPage,
+		topicPostsPage = 0,
+		areInvitesDeferred = false,
 	}: LoadTopicPageOptions = {},
 ): Promise<TopicPageWithHeadRows | null> {
 	// load the topic behind the visibility gate. a hidden topic looks identical to a missing one
@@ -88,7 +85,7 @@ export async function loadTopicPageWithHeadRows(
 	}
 
 	// the newest page of scans and the scan ids for its podcast episodes
-	const { scanRowsRead, pageScanIds } = startTopicScanRowsRead({ topic, userId, isHeadRead, isNewestScans })
+	const { scanRowsRead, pageScanIds } = startTopicScanRowsRead({ topic, userId, isHeadRead })
 
 	// the user's access with the findings and the page's reactions, and the podcast, which shares the reactions read
 	const { topicAccessAndFindings, topicPodcast } = startTopicFindingsAndPodcastReads({
@@ -98,10 +95,9 @@ export async function loadTopicPageWithHeadRows(
 		pageScanIds,
 	})
 
-	// the page's independent reads run together
+	// the page's independent reads run together. an owner's deferred invite list is read before the editor opens
 	const isTopicOwner = topic.ownerId === userId
-	// Paged clients read every pending invite before mounting the editor.
-	const areInvitesDeferred = shouldDeferInvites(isTopicOwner, topicPostsPage)
+	const areOwnerInvitesDeferred = areTopicOwnerInvitesDeferred({ isTopicOwner, areInvitesDeferred })
 	const [
 		// the user's access with the findings and the topic's own reactions, then the sources, the attachments, and the scans
 		{ isAdmin, topicFindings, reactions },
@@ -144,7 +140,7 @@ export async function loadTopicPageWithHeadRows(
 			userId ? loadDirectSubscription(userId, topic.id) : null,
 			// the owner-only extras: the invite list, the manual scan quota, and whether their spend is past the manual
 			// scans cutoff or used up
-			toInviteAndScanFields(userId, topic, isTopicOwner, areInvitesDeferred),
+			toInviteAndScanFields(userId, topic, isTopicOwner, areOwnerInvitesDeferred),
 			// the topic with its owner's username, avatar and profile page id, from the gate's read
 			loadTopicWithOwner(topic.id),
 			// the team fields, read once: the badge, the user's membership, and the byline credit all follow from them
@@ -163,8 +159,8 @@ export async function loadTopicPageWithHeadRows(
 			isPoll ? undefined : loadPageCommentThread({ userId, topic, target: { kind: "topic", id: topic.id } }),
 			// the image row for its origin and whether the user reported it
 			userId ? loadTopicImageForUser(topic.id, userId) : null,
-			// the topic's published Topic Posts and the user's own drafts, none for a poll reload
-			isPoll ? undefined : loadTopicPageTopicPosts(userId, topic.id, topicPostsPage),
+			// one page of the topic's published Topic Posts and the user's own drafts
+			loadTopicPostsPageUnlessSkipped({ userId, topicId: topic.id, isPoll, topicPostsPage }),
 			// the editor's regenerations this month, read for an editor alone
 			loadImageRegenerationQuotaForEditor(userId, topic),
 			// the user's unseen chat room mentions, for the count badge on the page's title
@@ -204,7 +200,6 @@ export async function loadTopicPageWithHeadRows(
 				scanRows[0]?.scanCount ?? 0,
 				canViewOwnerDetails,
 			),
-			isNewestScans,
 			canViewOwnerDetails,
 		})
 
@@ -268,7 +263,7 @@ export async function loadTopicPageWithHeadRows(
 		findings: topicFindings,
 		invites: inviteRows,
 		inviteCursor,
-		areInvitesDeferred,
+		areInvitesDeferred: areOwnerInvitesDeferred,
 		manualScansRemaining,
 		manualScanLimit,
 		isManualScanPaused,
@@ -381,6 +376,29 @@ async function loadTopicAttachmentRows(
 		.where(eq(attachments.topicId, topicId))
 }
 
-function shouldDeferInvites(isTopicOwner: boolean, topicPostsPage?: number): boolean {
-	return isTopicOwner && topicPostsPage !== undefined
+// one page of a topic's published Topic Posts and the user's own drafts, none for a poll reload or a read that asks for
+// none
+function loadTopicPostsPageUnlessSkipped({
+	userId,
+	topicId,
+	isPoll,
+	topicPostsPage,
+}: {
+	userId: string | null
+	topicId: string
+	isPoll: boolean
+	topicPostsPage: number | null
+}): ReturnType<typeof loadTopicPageTopicPosts> | undefined {
+	return isPoll || topicPostsPage === null ? undefined : loadTopicPageTopicPosts(userId, topicId, topicPostsPage)
+}
+
+// whether the owner's invite list is left for a read of its own, which only the owner's read asks
+function areTopicOwnerInvitesDeferred({
+	isTopicOwner,
+	areInvitesDeferred,
+}: {
+	isTopicOwner: boolean
+	areInvitesDeferred: boolean
+}): boolean {
+	return isTopicOwner && areInvitesDeferred
 }

@@ -5,27 +5,34 @@ import type { PodcastEpisodePageResponse } from "@carlnotes/contracts/podcastEpi
 import { toPodcastEpisodePath } from "@carlnotes/contracts/seo"
 import { featuredOrderPayload } from "@carlnotes/contracts/topicPayloads"
 import { db, isPublicAndShown } from "@carlnotes/db"
-import { setHomeOrder } from "@carlnotes/db/homeOrder"
 import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import { topics } from "@carlnotes/db/schema/topics"
 import { zValidator } from "@hono/zod-validator"
 import { and, asc, eq, isNotNull } from "drizzle-orm"
 import type { AnyPgColumn } from "drizzle-orm/pg-core"
 import { Hono } from "hono"
+import { toAllowedUserId } from "../authorization"
 import type { AppEnv } from "../currentUser"
-import { clearHomeCaches, type HomeOrderResult, toHomeOrderAdmin } from "../topic/homeOrder"
+import { type HomeOrderResult, writeHomeOrder } from "../topic/homeOrder"
+
+// the podcast episode, the position an admin chose, and whether the caller clears the home's caches itself
+type SetPodcastEpisodeHomeOrderOptions = {
+	podcastEpisodeId: string
+	position: number
+	shouldDeferCacheClear?: boolean
+}
 
 /**
- * Sets a published podcast episode's position among the home podcast episodes, with the topic rules: position 0 clears it,
- * another position inserts it there and pushes the rest down, and a position past the end appends. Only a published
- * episode of a public shown topic can be featured on the home page.
+ * Sets a podcast episode's position among the home podcast episodes, with the topic rules: position 0 clears any
+ * podcast episode's position, another position inserts it there and pushes the rest down, and a position past the end
+ * appends. Only a published podcast episode of a public shown topic can be featured on the home page.
  */
-export async function setPodcastEpisodeHomeOrder(
-	podcastEpisodeId: string,
-	position: number,
+export async function setPodcastEpisodeHomeOrder({
+	podcastEpisodeId,
+	position,
 	shouldDeferCacheClear = false,
-): Promise<HomeOrderResult> {
-	// the podcast episode must be published, on a public shown topic
+}: SetPodcastEpisodeHomeOrderOptions): Promise<HomeOrderResult> {
+	// the podcast episode's status and topic
 	const [podcastEpisode] = await db
 		.select({ status: podcastEpisodes.status, topicId: podcastEpisodes.topicId })
 		.from(podcastEpisodes)
@@ -33,6 +40,7 @@ export async function setPodcastEpisodeHomeOrder(
 	if (!podcastEpisode) {
 		return "missing"
 	}
+
 	// the topic, if it is public and shown
 	const [publicTopic] = podcastEpisode.topicId
 		? await db
@@ -40,19 +48,15 @@ export async function setPodcastEpisodeHomeOrder(
 				.from(topics)
 				.where(and(eq(topics.id, podcastEpisode.topicId), isPublicAndShown))
 		: []
-	// a draft, a removed episode, and a hidden topic's episode stay off the home
-	if (podcastEpisode.status !== "published" || !publicTopic) {
-		return "notPublic"
-	}
 
-	// the episode leaves its old position and takes the new one, then the home reads its cards again
-	await db.transaction(async (transaction) => {
-		await setHomeOrder({ table: podcastEpisodes, id: podcastEpisodeId, position, transaction })
+	// a draft, a removed podcast episode, and a hidden topic's podcast episode cannot be featured but can be cleared
+	return writeHomeOrder({
+		homeOrderTable: podcastEpisodes,
+		homeOrderRowId: podcastEpisodeId,
+		position,
+		isFeaturable: podcastEpisode.status === "published" && Boolean(publicTopic),
+		shouldDeferCacheClear,
 	})
-	if (!shouldDeferCacheClear) {
-		await clearHomeCaches()
-	}
-	return "ranked"
 }
 
 // load the home podcast episodes in their order, each with its topic's name and its page
@@ -134,16 +138,16 @@ export const podcastEpisodeHomeOrderRoute = new Hono<AppEnv>().patch(
 	zValidator("json", featuredOrderPayload),
 	async (context) => {
 		// reject a signed-out visitor, and anyone but an admin
-		const admin = await toHomeOrderAdmin(context)
-		if ("response" in admin) {
-			return admin.response
+		const adminUserId = await toAllowedUserId(context, "admin:setHomeOrder")
+		if (typeof adminUserId !== "string") {
+			return adminUserId
 		}
 
 		// position zero clears the episode's order, and the rejection names the rule
-		const homeOrderResult = await setPodcastEpisodeHomeOrder(
-			context.req.param("id"),
-			context.req.valid("json").position,
-		)
+		const homeOrderResult = await setPodcastEpisodeHomeOrder({
+			podcastEpisodeId: context.req.param("id"),
+			position: context.req.valid("json").position,
+		})
 		if (homeOrderResult === "missing") {
 			return context.json({ error: "not found" }, 404)
 		}

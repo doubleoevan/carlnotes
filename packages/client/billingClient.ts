@@ -5,7 +5,7 @@ import type {
 	AdminInspectionContext,
 	AdminInspectionRow,
 	AdminInspectionWeekRow,
-	AdminRolePickerUser,
+	AdminRolePickerPage,
 	AdminTopicSubscriberPage,
 } from "@carlnotes/contracts/admin"
 import type { MobilePlatform } from "@carlnotes/contracts/clientTelemetry"
@@ -40,10 +40,7 @@ export async function fetchInspectionConnection(): Promise<InspectionConnectionS
 }
 
 export async function saveInspectionConnection(change: InspectionConnectionChange): Promise<void> {
-	const response = await apiClient().api["inspection-provider"].$post(
-		{},
-		{ init: { body: JSON.stringify(change), headers: { "Content-Type": "application/json" } } },
-	)
+	const response = await apiClient().api["inspection-provider"].$post({ json: change })
 	if (!response.ok) {
 		throw new Error("Check your connection and refresh your settings.")
 	}
@@ -143,10 +140,24 @@ export async function fetchAdminConsole(
 }
 
 /**
- * Loads users when the admin role picker opens.
+ * Loads a page of the admin role picker's admins or other users whose email or username contains the search, after the
+ * cursor of the page before it.
  */
-export async function fetchAdminRolePickerUsers(signal: AbortSignal): Promise<AdminRolePickerUser[]> {
-	const response = await apiClient().api.admin.console.accounts.$get({}, { init: { signal } })
+export async function fetchAdminRolePickerUsers({
+	role,
+	search,
+	userPageCursor,
+	signal,
+}: {
+	role: "admin" | "user"
+	search?: string
+	userPageCursor?: string
+	signal: AbortSignal
+}): Promise<AdminRolePickerPage> {
+	const response = await apiClient().api.admin.console.accounts.$get(
+		{ query: { role, search: search || undefined, after: userPageCursor } },
+		{ init: { signal } },
+	)
 	if (!response.ok) {
 		throw new Error("Could not load users")
 	}
@@ -208,7 +219,8 @@ export async function fetchAdminTeamMembers(teamId: string): Promise<TeamPageRes
 	return ((await response.json()) as { members: TeamPageResponse["members"] }).members
 }
 
-// one topic's subscribers, for the admin console's topics subtable
+// a page of one topic's subscribers in the order asked for, with the totals on the default order's first page, for the
+// admin console's topics subtable
 export async function fetchAdminTopicSubscribers(
 	topicId: string,
 	query: { page: string; pageSize: string; sortKey?: string; descending?: "1" },

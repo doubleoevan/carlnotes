@@ -14,11 +14,14 @@ import {
 	regenerateRemovedTopicVideoImage,
 } from "@carlnotes/pipeline/topicImages/removedImageUploads"
 import { dropUncheckedImage } from "@carlnotes/pipeline/uncheckedImages"
-import { purgeEdgeCacheTagAfterDeletion } from "@carlnotes/server/edgePurge"
+import {
+	purgeEdgeCacheTagsWithDeferredRetry,
+	toTeamAvatarCacheTag,
+	toUserAvatarCacheTag,
+} from "@carlnotes/server/edgePurge"
 import { eq } from "drizzle-orm"
 import type { Context } from "hono"
 import { deleteChatRoomMessage } from "../chat/roomDeletes"
-import { toTeamAvatarCacheTag, toUserAvatarCacheTag } from "../edgeCache"
 import { deleteNoteComment } from "../note/noteComments"
 import { deleteCommentThread } from "../social/comments"
 import { removeReportedTopicPostBodyImage } from "../topicPost/topicPostBodyImageReports"
@@ -99,13 +102,13 @@ export async function removeReportedSubjectImages({ subjectKind, subjectId }: Re
 	// deleted
 	if (subjectKind === "profile") {
 		await replaceAvatar(subjectId, "generated", null)
-		await purgeEdgeCacheTagAfterDeletion(toUserAvatarCacheTag(subjectId))
+		await purgeEdgeCacheTagsWithDeferredRetry(toUserAvatarCacheTag(subjectId))
 	}
 
 	// a team is left with no avatar, and its stored upload and an unchecked upload for it are deleted
 	if (subjectKind === "team") {
 		await replaceTeamAvatar(subjectId, null)
-		await purgeEdgeCacheTagAfterDeletion(toTeamAvatarCacheTag(subjectId))
+		await purgeEdgeCacheTagsWithDeferredRetry(toTeamAvatarCacheTag(subjectId))
 	}
 
 	// a podcast episode's image is drawn again on the platform's budget, and its film's uploaded image with it. an

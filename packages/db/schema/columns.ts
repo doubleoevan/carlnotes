@@ -41,8 +41,8 @@ import {
 	visibilities,
 	weeksOfMonth,
 } from "@carlnotes/contracts/enums"
+import { inspectionFixEfforts } from "@carlnotes/contracts/inspectionFindings"
 import { toStoredPackageChanges } from "@carlnotes/contracts/inspectionPackageChanges"
-import { inspectionFixEfforts } from "@carlnotes/contracts/inspections"
 import { podcastEpisodeFormats } from "@carlnotes/contracts/podcast"
 import { decryptPrivateText, encryptPrivateText } from "@carlnotes/server/privateText"
 import { type SQL, type SQLWrapper, sql } from "drizzle-orm"

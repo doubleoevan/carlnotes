@@ -48,8 +48,8 @@ export async function clearChatRoom(context: Context, topicId: string | null, te
 		return objectKeys
 	})
 
-	// delete the objects once the rows are gone
-	await deleteStoredObjects(objectKeys)
+	// delete the objects once the rows are gone, without holding the response
+	void deleteStoredObjects(objectKeys)
 	return context.json({ ok: true })
 }
 

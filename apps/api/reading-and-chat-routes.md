@@ -70,20 +70,22 @@
   Source by its page's host.
 - `topic/feeds.ts` — the topic feed's sections and the visitors' feed, read through one Redis copy for half a minute;
   `topic/topicPageRead.ts` — the topic's page read, whose visitor copy lives in `@carlnotes/db/visitorPageCaches`;
-  `topic/feedCaches.ts` — the feed copies' keys, and `clearVisitorTopicCaches`, which a topic's edit and delete and a
-  Source added or removed call to drop the copy of every page that shows the topic, purge its `topic:<id>` tag on a
-  visibility change or a delete, and drop the visitors' feed copies if the listing changed; `clearVisitorPagesOfTopic`
-  in `@carlnotes/db/visitorPageCaches`, which a team attach, a podcast episode edit, and a Topic Post write call; and
-  `clearSharedTopicFeedCaches`, which drops the feed copies with the home and popular topic id lists and the visitors'
-  home; `topic/feedData.ts` — the batched reads behind every topic in a feed, each table read once for the whole batch;
-  `topic/topicFeedResponse.ts` — `loadTopicFeedResponse`, the feed's sections with the user's topic quotas merged in,
-  which `GET /api/topic-feed` returns.
+  `@carlnotes/db/topicFeedCaches` — the feed copies' keys, and `clearVisitorTopicCaches`, which a topic's edit and
+  delete and a Source added or removed call to drop the copy of every page that shows the topic, purge its `topic:<id>`
+  tag on a visibility change or a delete, and drop the visitors' feed copies if the listing changed;
+  `clearVisitorPagesOfTopic` in `@carlnotes/db/visitorPageCaches`, which a team attach, a podcast episode edit, and a
+  Topic Post write call; and `clearSharedTopicFeedCaches`, which drops the feed copies with the home and popular topic
+  id lists and the visitors' home; `topic/feedData.ts` — the batched reads behind every topic in a feed, each table read
+  once for the whole batch; `topic/topicFeedResponse.ts` — `loadTopicFeedResponse`, the feed's sections with the user's
+  topic quotas merged in, which `GET /api/topic-feed` in `topic/topicFeedRoute.ts` returns.
 - `chat/room.ts` — posting to a chat room and its stream. A chat message that addresses Carl from a free user past the
   chat cutoff is rejected privately before anything posts. Otherwise it reserves his turn's largest cost before it
   posts, priced from the room's stored question by `loadModelRoomQuestionChars` in `chat/roomQuestion.ts`, which sums
   stored lengths in the database through `toDecryptedLengthSql` in `chat/encryption.ts`, and a budget that the spend and
   open reservations have reached is rejected privately. Both post routes are under the tool callers' rate limit;
-  `chat/roomRoute.ts` — the chat room routes; `chat/roomReads.ts` — `loadChatRoomMessagePage`, one page of a room's
+  `chat/roomRoute.ts` — the chat room routes, with `GET /api/rooms`, every room the user may open from
+  `loadChatRooms` in `chat/rooms.ts`, each team's members listed once on its team room, and
+  `GET /api/rooms/mention-count`; `chat/roomReads.ts` — `loadChatRoomMessagePage`, one page of a room's
   messages for a member less the ones they reported or blocked, which the routes and `read_team` return;
   `chat/roomPosts.ts` — `postCheckedChatRoomMessage`, the post after the Terms, the room's access, and the text and
   image moderation, which the routes and `post_to_team_room` call; `chat/roomAccess.ts` — one chat room, the member's
@@ -121,12 +123,13 @@
   WAV if the encode failed; `POST /chat/spoken-events` counts a spoken question's timings and a play tap, under the
   spoken events rate limit. The transcription and each spoken part reserve their own largest cost before the model is
   called, are rejected with a 402 once the spend and open reservations reach the budget, and release it after the spend
-  row. A failed model call other than a spent budget is reported to Sentry under a fixed message per model call and
-  outcome. `chat/voiceAuthorization.ts` — whether a user may talk to Carl on that page: a private page asks its chat
-  turn's gate, and a chat room asks membership and the monthly spend gate; and the access check that a spoken event
-  asks, which reads the page's visibility or membership and no spend sum. The voice route tests share their pages,
-  transcription request builder, spies, and recorded spoken answer through `chat/voiceRouteTestFixtures.ts`, and
-  `chat/voiceRoute.reservations.test.ts` holds the voice calls' reservation cases.
+  row. A failed model call is logged, and one other than a spent budget is reported to Sentry under a fixed message per
+  model call and outcome, through `chat/modelCallFailureReport.ts`, which public Topic speech shares. A retryable
+  failure responds 503 with a Retry-After on both routes. `chat/voiceAuthorization.ts` — whether a user may talk to Carl
+  on that page: a private page asks its chat turn's gate, and a chat room asks membership and the monthly spend gate;
+  and the access check that a spoken event asks, which reads the page's visibility or membership and no spend sum. The
+  voice route tests share their pages, transcription request builder, spies, and recorded spoken answer through
+  `chat/voiceRouteTestFixtures.ts`, and `chat/voiceRoute.reservations.test.ts` holds the voice calls' reservation cases.
 -  `chat/chatAttachmentParts.ts` — `resolveChatAttachments`, which resolves a chat turn's attachments into what the
   model reads, and the data url helpers; `chat/attachments.ts` — storing the rest and deleting them, with the routes.
   `chat/roomAttachments.ts` prepares a shared file before a post stores and fills an image's description after it, and

@@ -12,7 +12,7 @@ import { toSignedInApp } from "../testSession"
 import * as chatAttachmentReads from "./chatAttachmentReads"
 import * as chatTurnAnswer from "./chatTurnAnswer"
 import * as chatTurnAuthorization from "./chatTurnAuthorization"
-import { stubOwnerTopicRows, UNVERIFIED_SWITCH_ON_ROW } from "./chatTurnAuthorizationTestFixtures"
+import { ALLOWED_CHAT_TURN, stubOwnerTopicRows, UNVERIFIED_SWITCH_ON_ROW } from "./chatTurnAuthorizationTestFixtures"
 import * as chatTurns from "./chatTurns"
 import { CHAT_BODY_BYTES_IN_PROGRESS_LIMIT, LARGE_CHAT_BODY_BYTES, privateChatRoute } from "./privateChat"
 
@@ -53,15 +53,6 @@ const CHAT_TURN_REJECTIONS = [
 	{ authorization: { status: "emailUnverified", userId: "user-1" }, status: 403, error: EMAIL_UNVERIFIED_ERROR },
 	{ authorization: { status: "forbidden" }, status: 403, error: "forbidden" },
 ] as const
-
-// user-1 allowed to chat, as a persisted chat turn that may not edit the topic
-const ALLOWED_CHAT_TURN = {
-	status: "allowed",
-	userId: "user-1",
-	isTopicOwner: false,
-	isPersisted: true,
-	canEditTopic: false,
-} as const
 
 // a chat post's body with a question and no attachment
 const QUESTION_BODY = JSON.stringify({ question: "what changed this week?" })

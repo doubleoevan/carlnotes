@@ -7,7 +7,7 @@ import {
 	type InspectionFindingCounts,
 	inspectionFindingImpacts,
 	toGitHubPermalink,
-} from "@carlnotes/contracts/inspections"
+} from "@carlnotes/contracts/inspectionFindings"
 import { toPodcastEpisodePath, toTopicPath } from "@carlnotes/contracts/seo"
 import type { EmailMessage } from "@carlnotes/emails/email"
 import {

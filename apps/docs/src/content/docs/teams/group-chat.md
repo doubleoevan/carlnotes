@@ -27,7 +27,7 @@ team holding the same topic](../../../assets/screenshots/teams-chat-menu.png)
 ![The team room: members talking, Carl answering the room from the topic's own
 findings](../../../assets/screenshots/teams-room.png)
 
-A team also has a room of its own, which covers every topic the team has added.
+A team also has a room of its own, which covers the topics the team has added, up to 100.
 
 ![The team's own room: members talking across the team's topics, Carl answering from all of
 them](../../../assets/screenshots/teams-team-room.png)

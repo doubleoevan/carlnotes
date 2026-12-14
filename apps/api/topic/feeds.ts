@@ -1,6 +1,7 @@
 import { toReadableTopicFilter } from "@carlnotes/db/topicViewAccess"
 // the topic feed logic for the homepage route. it batches every topic's data in one pass and builds each feed in memory
 
+import { toShownPageIndex } from "@carlnotes/contracts/cardPages"
 import type { TopicFinding } from "@carlnotes/contracts/findings"
 import { EMPTY_REACTION_SUMMARY, toSocialTargetKey } from "@carlnotes/contracts/social"
 import { matchesTagFilters, toTrendingTopics } from "@carlnotes/contracts/topicFeedOrder"
@@ -198,7 +199,11 @@ async function loadUserTopicSection(
 	const orderedTopics = options?.isTrending
 		? toTrendingTopics(matchingTopics.map((row) => ({ ...row, feedUpdatedAt: row.updatedAt.toISOString() })))
 		: matchingTopics
-	const displayedPageIndex = Math.min(pageIndex, Math.max(0, Math.ceil(orderedTopics.length / TOPICS_PER_PAGE) - 1))
+	const displayedPageIndex = toShownPageIndex({
+		page: pageIndex,
+		totalCount: orderedTopics.length,
+		pageSize: TOPICS_PER_PAGE,
+	})
 	const start = displayedPageIndex * TOPICS_PER_PAGE
 	const pageTopicIds = orderedTopics.slice(start, start + TOPICS_PER_PAGE).map((row) => row.id)
 	// the page's full topic rows

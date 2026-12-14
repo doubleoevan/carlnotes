@@ -37,9 +37,15 @@ const ELEMENTS: TopicPostsSectionElements = {
 	),
 	// the section's card insets the cards, and the page buttons under the section's card keep the column's own inset
 	Grid: ({ children }) => <View className="gap-3">{children}</View>,
-	Pagination: ({ label, pageNumber, pageCount, onOpenPage }) => (
+	Pagination: ({ label, pageNumber, pageCount, onOpenPage, onReadAheadPage }) => (
 		<View className="pt-2">
-			<Pagination label={label} pageNumber={pageNumber} pageCount={pageCount} onOpenPage={onOpenPage} />
+			<Pagination
+				label={label}
+				pageNumber={pageNumber}
+				pageCount={pageCount}
+				onOpenPage={onOpenPage}
+				onReadAheadPage={onReadAheadPage}
+			/>
 		</View>
 	),
 	Card: TopicPostCard,

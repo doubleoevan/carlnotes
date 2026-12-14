@@ -1,6 +1,7 @@
 // the teams page read: the user's teams, the team invites waiting for an answer, and the team invites sent
 import { toAvatarKeyVersion } from "@carlnotes/contracts/avatars"
-import { type TableQuery, toSortedRows } from "@carlnotes/contracts/pagination"
+import { toShownPageIndex } from "@carlnotes/contracts/cardPages"
+import type { TableQuery } from "@carlnotes/contracts/pagination"
 import { SENT_TEAM_INVITES_PAGE_SIZE, type TeamsPageResponse } from "@carlnotes/contracts/teams"
 import { type DbHandle, db } from "@carlnotes/db"
 import { toNotUserBlockedAuthorFilter } from "@carlnotes/db/contentFilters"
@@ -120,6 +121,7 @@ export async function loadSentTeamInvites(
 				if (rows.length) {
 					return rows
 				}
+				// read the last page instead
 				const [total] = await transaction
 					.select({ value: count() })
 					.from(invites)
@@ -134,14 +136,24 @@ export async function loadSentTeamInvites(
 	return readSentTeamInvites(db, userId, page, table)
 }
 
-// Compare names with the same case-insensitive collation as the shared table on both platforms.
-async function readSentTeamInviteKeys(handle: DbHandle, userId: string, page: number, table: TableQuery) {
+// one page of sent invitation ids in the name order, the count of sent invitations, and the count whose invitee joined
+type SentTeamInviteKeys = { ids: string[]; total: number; accepted: number }
+
+// Read one page of sent invitation ids by the target or invitee name, with the invitation and joined counts.
+async function readSentTeamInviteKeys(
+	handle: DbHandle,
+	userId: string,
+	page: number,
+	table: TableQuery,
+): Promise<SentTeamInviteKeys> {
+	// the sent invitations with the sorted name and the invitee's join time
 	const usersByEmail = alias(users, "users_by_email")
 	const invited = sql<string | null>`coalesce(${users.username},${usersByEmail.username},${invites.email})`
-	const rows = await handle
+	const sentTeamInviteRows = handle
 		.select({
 			id: invites.id,
-			value: table.sortKey === "target" ? teams.name : invited,
+			invitedAt: invites.invitedAt,
+			value: sql<string | null>`${table.sortKey === "target" ? teams.name : invited}`.as("sort_value"),
 			joinedAt: teamMembers.createdAt,
 		})
 		.from(invites)
@@ -157,14 +169,33 @@ async function readSentTeamInviteKeys(handle: DbHandle, userId: string, page: nu
 			),
 		)
 		.where(sentTeamInviteFilter(userId))
-		.orderBy(desc(invites.invitedAt), invites.id)
-	const sortedInviteRows = toSortedRows({ rows, valueOfRow: (row) => row.value, isDescending: !!table.descending })
+		.as("sent_team_invites")
+
+	// count the invitations and the joined invitees, and clamp the page to the last one
+	const [sentTeamInviteCounts] = await handle
+		.select({ total: count(), accepted: count(sentTeamInviteRows.joinedAt) })
+		.from(sentTeamInviteRows)
+	const sentTeamInviteTotal = sentTeamInviteCounts?.total ?? 0
 	const size = table.pageSize ?? SENT_TEAM_INVITES_PAGE_SIZE
-	const start = Math.min(page, Math.max(0, Math.ceil(rows.length / size) - 1)) * size
+	const pageStartOffset = toShownPageIndex({ page, totalCount: sentTeamInviteTotal, pageSize: size }) * size
+
+	// read the page's ids by the lowercased name in the root ICU collation, which ignores case like the shared table.
+	// names that differ only by accent sort by accent before the sent time
+	const sortValue = sql`lower(${sentTeamInviteRows.value} collate "und-x-icu")`
+	const pageInviteIdRows = await handle
+		.select({ id: sentTeamInviteRows.id })
+		.from(sentTeamInviteRows)
+		.orderBy(
+			table.descending ? sql`${sortValue} desc nulls last` : sql`${sortValue} asc nulls last`,
+			desc(sentTeamInviteRows.invitedAt),
+			asc(sentTeamInviteRows.id),
+		)
+		.limit(size)
+		.offset(pageStartOffset)
 	return {
-		ids: sortedInviteRows.slice(start, start + size).map((row) => row.id),
-		total: rows.length,
-		accepted: rows.filter((row) => row.joinedAt).length,
+		ids: pageInviteIdRows.map((pageInviteIdRow) => pageInviteIdRow.id),
+		total: sentTeamInviteTotal,
+		accepted: sentTeamInviteCounts?.accepted ?? 0,
 	}
 }
 
@@ -174,11 +205,14 @@ async function readSentTeamInvites(
 	userId: string,
 	page: number,
 	table: TableQuery,
-	keys?: Awaited<ReturnType<typeof readSentTeamInviteKeys>>,
+	keys?: SentTeamInviteKeys,
 ): Promise<TeamsPageResponse["sentInvites"]> {
+	// the invitee's account by id or by email, and the page size
 	const usersByEmail = alias(users, "users_by_email")
 	const inviteeId = sql<string | null>`coalesce(${users.id}, ${usersByEmail.id})`
 	const size = table.pageSize ?? SENT_TEAM_INVITES_PAGE_SIZE
+
+	// the requested column's order
 	const sort = table.descending ? desc : asc
 	const inviteOrder =
 		table.sortKey === "accepted"
@@ -186,6 +220,8 @@ async function readSentTeamInvites(
 			: table.sortKey === "invited" && !table.descending
 				? asc(sql`date_trunc('milliseconds',${invites.invitedAt})`)
 				: desc(invites.invitedAt)
+
+	// one page of the sent invitations with their team, invitee, and join time
 	const sentInviteRows = await handle
 		.select({
 			inviteId: invites.id,
@@ -224,6 +260,8 @@ async function readSentTeamInvites(
 		.orderBy(inviteOrder, desc(invites.invitedAt), invites.id)
 		.limit(size)
 		.offset(page * size)
+
+	// keep the order of the ids that the name sort read
 	if (keys) {
 		const order = new Map(keys.ids.map((id, index) => [id, index]))
 		sentInviteRows.sort((a, b) => (order.get(a.inviteId) ?? 0) - (order.get(b.inviteId) ?? 0))

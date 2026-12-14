@@ -3,7 +3,7 @@ import { sendRemoveTopicFromTeam } from "@carlnotes/client/teamClient"
 import { isLeaderRole } from "@carlnotes/contracts/enums"
 import type { TeamPageResponse } from "@carlnotes/contracts/teams"
 import { TeamSections as SharedTeamSections, type TeamSectionsElements } from "@carlnotes/core/components/TeamSections"
-import { TEAM_TOPICS_TOOLTIP } from "@carlnotes/core/lib/cardSections"
+import { TEAM_TOPICS_TOOLTIP, toTeamTopicTablePages } from "@carlnotes/core/lib/cardSections"
 import type { ReactNode } from "react"
 import { PAGE_SECTIONS_ELEMENTS } from "@/components/common/pageSectionsElements"
 import { TopicUpdatesList } from "@/components/social/TopicUpdatesList"
@@ -58,6 +58,7 @@ export function TeamSections({
 			topicsTable={
 				<TopicsTable
 					topics={teamPage.topics}
+					tablePages={toTeamTopicTablePages(teamPage)}
 					includesNonPublicTopics={Boolean(teamPage.role)}
 					topicTooltip={TEAM_TOPICS_TOOLTIP}
 					onRemoveTopic={

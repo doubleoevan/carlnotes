@@ -1,40 +1,38 @@
-import { authorizedRepositoryColumns } from "@carlnotes/db/inspectionMetadata"
-
 // the Inspection Findings read that the web list, the mobile list, and read_inspection_findings call: one page of a
 // Topic's findings in the read's order, each with its title, the reader's thumbs, and its shown lines' GitHub permalink
 // and without its fix sketch, how many findings the statuses match, and the latest compared Inspection's counts. the
 // lists read numbered pages and read_inspection_findings reads by the cursor. its caller checks the Topic's access first
 
-import type { ratings } from "@carlnotes/contracts/enums"
-import { isPackageEvalFixturePath } from "@carlnotes/contracts/inspectionPackageChanges"
 import {
-	FINDING_TYPE_SUBJECTS,
 	INSPECTION_FINDINGS_PAGE_SIZE,
 	type InspectionFinding,
 	type InspectionFindingStatus,
 	type InspectionFindingsResponse,
-	type InspectionFixEffort,
 	type InspectionIssueType,
-	type InspectionSubject,
 	inspectionFindingImpacts,
 	inspectionFindingStatuses,
-	inspectionFindingTypes,
-	inspectionSubjects,
-	toGitHubPermalink,
 	toInspectionFilterCounts,
-	toShownLines,
-} from "@carlnotes/contracts/inspections"
+} from "@carlnotes/contracts/inspectionFindings"
+import { isPackageEvalFixturePath } from "@carlnotes/contracts/inspectionPackageChanges"
+import { FINDING_TYPE_SUBJECTS } from "@carlnotes/contracts/inspections"
 import { db } from "@carlnotes/db"
-import {
-	inspectionFindingRatings,
-	inspectionFindings,
-	inspectionRepositories,
-	inspections,
-} from "@carlnotes/db/schema/inspections"
-import { and, asc, count, desc, eq, inArray, isNotNull, isNull, or, type SQL, sql } from "drizzle-orm"
-import { alias } from "drizzle-orm/pg-core"
+import { inspectionFindings } from "@carlnotes/db/schema/inspections"
+import { and, asc, count, desc, eq, inArray, type SQL, sql } from "drizzle-orm"
 import { z } from "zod"
 import { parseJsonCursor, toJsonCursor } from "../cursors"
+import {
+	INSPECTION_FINDING_STATUS_KEYS,
+	INSPECTION_FINDINGS_ORDER,
+	type InspectionFindingRow,
+	type InspectionFindingsFilter,
+	inspectionFindingRankKey,
+	inspectionFindingStatusKey,
+	readFindingContext,
+	selectInspectionFindingRows,
+	toFindingsFilters,
+	toInspectionFinding,
+	UNRANKED_INSPECTION_FINDING_KEY,
+} from "./inspectionFindingRows"
 import { readPublishedPackageChangeData, toPackageFilterCounts, toPackageIssuePage } from "./inspectionPackageChanges"
 
 // a page's cursor: the last finding's status, Carl's rank of it, impact, last seen time in epoch seconds to the
@@ -57,153 +55,11 @@ type InspectionFindingsCursor = z.infer<typeof inspectionFindingsCursor>
 // the statuses Carl ranks, which the read keeps together
 const RANKED_STATUSES: InspectionFindingStatus[] = ["reopened", "open"]
 
-// each status's place in the read: open and reopened together, then fixed but unverified, fixed, and dismissed
-const STATUS_KEYS: Record<InspectionFindingStatus, number> = {
-	reopened: 0,
-	open: 0,
-	fixedUnverified: 1,
-	fixed: 2,
-	dismissed: 3,
-}
-
-// the rank key of a finding with no rank, or of one whose status Carl does not rank, after every rank
-const UNRANKED_KEY = 2_147_483_647
-
-// the status key and the rank key as the query computes them
-const statusKey = sql<number>`case ${inspectionFindings.status} ${sql.raw(
-	Object.entries(STATUS_KEYS)
-		.map(([status, key]) => `when '${status}' then ${key}`)
-		.join(" "),
-)} end`
-const rankKey = sql<number>`case when ${inspectionFindings.status} in ('reopened', 'open') then coalesce(${inspectionFindings.severityRank}, ${sql.raw(String(UNRANKED_KEY))}) else ${sql.raw(String(UNRANKED_KEY))} end`
-
-// the Inspection that last saw a finding, whose commit's subject the finding returns
-const lastSeenInspections = alias(inspections, "last_seen_inspections")
-
-// the columns a finding is returned from, with its last seen time as exact text for the cursor and the reader's thumbs
-const findingColumns = {
-	id: inspectionFindings.id,
-	findingType: inspectionFindings.findingType,
-	subject: inspectionFindings.subject,
-	filePath: inspectionFindings.filePath,
-	symbolName: inspectionFindings.symbolName,
-	startLine: inspectionFindings.startLine,
-	endLine: inspectionFindings.endLine,
-	focusLine: inspectionFindings.focusLine,
-	mechanism: inspectionFindings.mechanism,
-	fix: inspectionFindings.fix,
-	impact: inspectionFindings.impact,
-	status: inspectionFindings.status,
-	issueDismissalReason: inspectionFindings.issueDismissalReason,
-	note: inspectionFindings.note,
-	isNotInspected: inspectionFindings.isNotInspected,
-	firstInspectionId: inspectionFindings.firstInspectionId,
-	lastSeenCommitSha: inspectionFindings.lastSeenCommitSha,
-	lastSeenCommitSubject: lastSeenInspections.commitSubject,
-	lastSeenAt: inspectionFindings.lastSeenAt,
-	lastSeenEpoch: sql<string>`extract(epoch from ${inspectionFindings.lastSeenAt})::text`,
-	title: inspectionFindings.title,
-	severityRank: inspectionFindings.severityRank,
-	rating: inspectionFindingRatings.rating,
-	ratingNote: inspectionFindingRatings.note,
-}
-
-// the read's order: the status key, Carl's ranks with the unranked after them, impact from high to low, the newest last
-// seen first, and id. the impact enum is declared in its order, and the cursor's tuple compares in the same order
-const FINDINGS_ORDER = [
-	asc(statusKey),
-	asc(rankKey),
-	asc(inspectionFindings.impact),
-	desc(inspectionFindings.lastSeenAt),
-	asc(inspectionFindings.id),
-]
-
-// the report card's Fix all order: severity from critical, declared in that order, hot path findings first among
-// equals, then the read's order
-const SEVERITY_ORDER = [asc(inspectionFindings.severity), desc(inspectionFindings.isOnHotPath), ...FINDINGS_ORDER]
-
-// the order a read of findings asks for: the issues list's, or the report card's by severity
-export type InspectionFindingsOrder = "list" | "severity" | "recent"
-
-// a finding's row as the read selects it: every column but the Topic, the fingerprint, and the fix fields that only a
-// Fix Prompt reads
-type InspectionFindingRow = Omit<
-	typeof inspectionFindings.$inferSelect,
-	| "topicId"
-	| "fingerprint"
-	| "fixSketch"
-	| "fixGuidance"
-	| "evidenceDigest"
-	| "fixEffort"
-	// and the score's fields, which only the report card reads
-	| "severity"
-	| "isOnHotPath"
-	// and the last seen Inspection, the symbol lines' hash, and the row's times, which the read never returns
-	| "lastSeenInspectionId"
-	| "symbolLinesHash"
-	| "qualityEvidence"
-	| "affectedModules"
-	| "affectedSites"
-	| "createdAt"
-	| "updatedAt"
-> & {
-	// the joined commit subject, the cursor's epoch, and the reader's rating
-	lastSeenCommitSubject: string | null
-	lastSeenEpoch: string
-	rating: (typeof ratings)[number] | null
-	ratingNote: string | null
-}
-
-// select up to a limit of the findings a filter matches past an offset, in the read's order, each with the reader's
-// thumbs and note. a visitor joins no rating
-function selectInspectionFindingRows({
-	filter,
-	limit,
-	offset = 0,
-	userId,
-	order = "list",
-}: {
-	filter: SQL | undefined
-	limit: number
-	offset?: number
-	userId: string | null
-	order?: InspectionFindingsOrder
-}): Promise<InspectionFindingRow[]> {
-	const readerRatingFilter = userId ? eq(inspectionFindingRatings.userId, userId) : sql`false`
-
-	// the findings with the commit subject that last saw each and the reader's rating, in the read's order
-	return db
-		.select(findingColumns)
-		.from(inspectionFindings)
-		.leftJoin(lastSeenInspections, eq(lastSeenInspections.id, inspectionFindings.lastSeenInspectionId))
-		.leftJoin(
-			inspectionFindingRatings,
-			and(eq(inspectionFindingRatings.inspectionFindingId, inspectionFindings.id), readerRatingFilter),
-		)
-		.where(filter)
-		.orderBy(
-			...(order === "recent"
-				? [desc(inspectionFindings.lastSeenAt), asc(inspectionFindings.id)]
-				: order === "severity"
-					? SEVERITY_ORDER
-					: FINDINGS_ORDER),
-		)
-		.limit(limit)
-		.offset(offset)
-}
-
-// what a page read asks for: the reader, null for a visitor, the page after a cursor or a numbered page counted from 1,
-// and the page size, fewer for read_inspection_findings's page that fits fewer
-type ReadInspectionFindingsOptions = {
+// what a page read asks for: the findings it filters to, the reader, null for a visitor, the page after a cursor or a
+// numbered page counted from 1, and the page size, fewer for read_inspection_findings's page that fits fewer
+type ReadInspectionFindingsOptions = InspectionFindingsFilter & {
 	includePackageChanges?: boolean
-	issueTypes?: InspectionIssueType[]
-	topicId: string
 	userId: string | null
-	// the statuses and the subject the page holds, every one if none, and whether it holds only the findings the latest
-	// Inspection read
-	statuses?: InspectionFindingStatus[]
-	subject?: InspectionSubject
-	isInspected?: boolean
 	// the page after a cursor or the numbered page, and its size
 	sort?: "rank" | "recent"
 	cursor?: string
@@ -314,15 +170,16 @@ async function readInspectionFilterCounts({
 	subject,
 	isInspected,
 	issueTypes,
-}: Pick<ReadInspectionFindingsOptions, "topicId" | "statuses" | "subject" | "isInspected" | "issueTypes">): Promise<
-	Record<string, number>
-> {
+}: InspectionFindingsFilter): Promise<Record<string, number>> {
+	// each status, finding type, and subject's count of the Topic's findings
 	const { status, findingType, subject: storedSubject } = inspectionFindings
 	const groups = await db
 		.select({ status, findingType, subject: storedSubject, count: count() })
 		.from(inspectionFindings)
 		.where(and(...toFindingsFilters({ topicId, isInspected })))
 		.groupBy(status, findingType, storedSubject)
+
+	// the counts of the statuses and of the subject or issue types
 	return toInspectionFilterCounts(
 		groups.map((group) => ({
 			status: group.status,
@@ -347,17 +204,20 @@ async function readPackageIssues({
 	pageSize,
 	includeUnlinkedPackageChanges,
 }: {
+	// the Topic and the reader, and the page's filter, order, number, and size
 	topicId: string
 	userId: string | null
 	pageFilter: SQL | undefined
 	sort: "rank" | "recent"
 	pageNumber: number
 	pageSize: number
+	// whether the page holds package changes no finding links, and the statuses, scope, and issue types it holds
 	includeUnlinkedPackageChanges: boolean
 	statuses?: InspectionFindingStatus[]
 	scopeFilter: SQL | undefined
 	issueTypes?: InspectionIssueType[]
 }): Promise<InspectionFindingsResponse> {
+	// the Topic's findings, its published package changes, and its repository and latest compared Inspection
 	const [storedInspectionFindings, { page, replacedReviewFingerprints }, context] = await Promise.all([
 		db
 			.select({
@@ -369,7 +229,9 @@ async function readPackageIssues({
 			.from(inspectionFindings)
 			.where(scopeFilter)
 			.orderBy(
-				...(sort === "recent" ? [desc(inspectionFindings.lastSeenAt), asc(inspectionFindings.id)] : FINDINGS_ORDER),
+				...(sort === "recent"
+					? [desc(inspectionFindings.lastSeenAt), asc(inspectionFindings.id)]
+					: INSPECTION_FINDINGS_ORDER),
 			),
 		readPublishedPackageChangeData(topicId, true),
 		readFindingContext(topicId),
@@ -435,173 +297,48 @@ export async function readInspectionFinding({
 	findingId: string
 	userId: string | null
 }): Promise<InspectionFinding | null> {
-	const findingFilter = and(eq(inspectionFindings.topicId, topicId), eq(inspectionFindings.id, findingId))
-	const [[findingRow], findingContext] = await Promise.all([
-		selectInspectionFindingRows({ filter: findingFilter, limit: 1, userId }),
-		readFindingContext(topicId),
-	])
-	if (!findingRow) {
-		return null
-	}
-	// Podcast chapter popups need the same published dependency evidence as the Issues table.
-	const finding = toInspectionFinding(findingRow, findingContext)
-	if ((findingRow.subject ?? FINDING_TYPE_SUBJECTS[findingRow.findingType]) === "stackHealth") {
-		const { page } = await readPublishedPackageChangeData(topicId, true)
-		finding.packageChange = page.inspectionPackageChanges.find(
-			(packageChange) => packageChange.inspectionFindingId === findingId,
-		)
-	}
-	return finding
-}
-
-// a finding as every read returns it, with the fix sketch only a Fix Prompt quotes and the fix effort whose model lines
-// it shows
-export type FixPromptFinding = {
-	finding: InspectionFinding
-	fixSketch: string | null
-	fixGuidance?: string | null
-	fixEffort: InspectionFixEffort | null
-}
-
-// what an export's read asks for: the Topic and the reader, then the statuses and the subject, every one if none
-type FixPromptFindingsOptions = {
-	selectedIds?: string[]
-	topicId: string
-	userId: string
-	statuses?: InspectionFindingStatus[]
-	subject?: InspectionSubject
-	// the read's order, whether it keeps only the findings the latest Inspection read, and how many it reads at most
-	order?: InspectionFindingsOrder
-	isInspected?: boolean
-	limit: number
+	const [inspectionFinding] = await readInspectionFindingsById({ topicId, findingIds: [findingId], userId })
+	return inspectionFinding ?? null
 }
 
 /**
- * Reads up to a limit of a Topic's Inspection Findings of the statuses, every status if none, in the read's order, each
- * with its fix sketch and the reader's thumbs. `isInspected` keeps only the findings the latest Inspection read.
+ * Reads the Inspection Findings of those ids that a Topic holds, each as the page read returns it, with the reader's
+ * thumbs. An id the Topic does not hold reads nothing.
  */
-export async function readFixPromptFindings({
+export async function readInspectionFindingsById({
 	topicId,
+	findingIds,
 	userId,
-	statuses,
-	subject,
-	order,
-	isInspected: shouldShowLatestReadOnly,
-	selectedIds,
-	limit,
-}: FixPromptFindingsOptions): Promise<FixPromptFinding[]> {
-	// the Topic's findings of the list's statuses, every status if none, of the subject if one, and only those the latest
-	// Inspection read if asked
-	const findingsFilter = and(
-		...toFindingsFilters({ topicId, statuses, subject, isInspected: shouldShowLatestReadOnly }),
-		selectedIds ? inArray(inspectionFindings.id, selectedIds) : undefined,
-	)
-
-	// Limit decryption to the same ordered findings that the export returns.
+}: {
+	topicId: string
+	findingIds: string[]
+	userId: string | null
+}): Promise<InspectionFinding[]> {
+	// the findings, with the Topic's repository and latest compared Inspection
+	const findingsFilter = and(eq(inspectionFindings.topicId, topicId), inArray(inspectionFindings.id, findingIds))
 	const [findingRows, findingContext] = await Promise.all([
-		selectInspectionFindingRows({ filter: findingsFilter, limit, userId, order }),
+		selectInspectionFindingRows({ filter: findingsFilter, limit: findingIds.length, userId }),
 		readFindingContext(topicId),
 	])
-	if (!findingRows.length) {
-		return []
-	}
-	const fixFieldRows = await db
-		.select({
-			id: inspectionFindings.id,
-			fixSketch: inspectionFindings.fixSketch,
-			fixEffort: inspectionFindings.fixEffort,
-			fixGuidance: inspectionFindings.fixGuidance,
-		})
-		.from(inspectionFindings)
-		.where(
-			and(
-				eq(inspectionFindings.topicId, topicId),
-				inArray(
-					inspectionFindings.id,
-					findingRows.map((row) => row.id),
-				),
-			),
-		)
 
-	// each finding with its fix sketch and fix effort
-	const fixFieldsById = new Map(fixFieldRows.map((fixFieldRow) => [fixFieldRow.id, fixFieldRow]))
-	return findingRows.map((findingRow) => ({
-		finding: toInspectionFinding(findingRow, findingContext),
-		fixSketch: fixFieldsById.get(findingRow.id)?.fixSketch ?? null,
-		fixGuidance: fixFieldsById.get(findingRow.id)?.fixGuidance,
-		fixEffort: fixFieldsById.get(findingRow.id)?.fixEffort ?? null,
-	}))
-}
+	// the published package changes, read once if any finding is a dependency finding
+	const isStackHealthRow = ({ subject, findingType }: InspectionFindingRow): boolean =>
+		(subject ?? FINDING_TYPE_SUBJECTS[findingType]) === "stackHealth"
+	const packageChanges = findingRows.some(isStackHealthRow)
+		? (await readPublishedPackageChangeData(topicId, true)).page.inspectionPackageChanges
+		: []
 
-// the filters of a Topic's findings of the statuses, every status if none, of the subject if one, and only those the
-// latest Inspection read if asked
-function toFindingsFilters({
-	issueTypes,
-	topicId,
-	statuses,
-	subject,
-	isInspected: shouldShowLatestReadOnly,
-}: Pick<ReadInspectionFindingsOptions, "topicId" | "statuses" | "subject" | "isInspected" | "issueTypes">): SQL[] {
-	// the Topic, then the statuses if given
-	const filters: SQL[] = [eq(inspectionFindings.topicId, topicId)]
-	if (statuses?.length) {
-		filters.push(inArray(inspectionFindings.status, statuses))
-	}
-
-	// the subject's findings if given, and the findings the latest Inspection read if asked
-	if (issueTypes?.length) {
-		const subjects = inspectionSubjects.filter((value) => issueTypes.includes(value))
-		filters.push(or(...subjects.map(toSubjectFilter)) ?? sql`false`)
-	}
-	if (subject) {
-		filters.push(toSubjectFilter(subject))
-	}
-	if (shouldShowLatestReadOnly) {
-		filters.push(eq(inspectionFindings.isNotInspected, false))
-	}
-	return filters
-}
-
-// the findings of a subject: those that name it, and those that name none whose finding type reads as it
-function toSubjectFilter(subject: InspectionSubject): SQL {
-	const subjectFindingTypes = inspectionFindingTypes.filter(
-		(findingType) => FINDING_TYPE_SUBJECTS[findingType] === subject,
-	)
-	const defaultFilter = subjectFindingTypes.length
-		? and(isNull(inspectionFindings.subject), inArray(inspectionFindings.findingType, subjectFindingTypes))
-		: undefined
-	return or(eq(inspectionFindings.subject, subject), defaultFilter) ?? eq(inspectionFindings.subject, subject)
-}
-
-// the Inspection Repository a permalink names, and the latest Inspection whose comparison wrote its counts
-type FindingContext = {
-	repository: { githubOwner: string; githubName: string } | undefined
-	latestInspectionId: string | null
-	counts: InspectionFindingsResponse["counts"]
-}
-
-// read the Topic's repository and its latest compared Inspection, whose counts every page returns
-async function readFindingContext(topicId: string): Promise<FindingContext> {
-	const [[repository], [latestInspection]] = await Promise.all([
-		db
-			.select({
-				githubOwner: authorizedRepositoryColumns.githubOwner,
-				githubName: authorizedRepositoryColumns.githubName,
-			})
-			.from(inspectionRepositories)
-			.where(eq(inspectionRepositories.topicId, topicId)),
-		db
-			.select({ id: inspections.id, findingCounts: inspections.findingCounts })
-			.from(inspections)
-			.where(and(eq(inspections.topicId, topicId), isNotNull(inspections.findingsWrittenAt)))
-			.orderBy(desc(inspections.startedAt))
-			.limit(1),
-	])
-	return {
-		repository,
-		latestInspectionId: latestInspection?.id ?? null,
-		counts: latestInspection?.findingCounts ?? null,
-	}
+	// each finding as the page read returns it. a dependency finding has the package change that the Issues table and a
+	// podcast chapter's popup show
+	return findingRows.map((findingRow) => {
+		const inspectionFinding = toInspectionFinding(findingRow, findingContext)
+		if (isStackHealthRow(findingRow)) {
+			inspectionFinding.packageChange = packageChanges.find(
+				(packageChange) => packageChange.inspectionFindingId === inspectionFinding.id,
+			)
+		}
+		return inspectionFinding
+	})
 }
 
 // the findings after the cursor in the read's order: the last seen time negated so the tuple compares ascending
@@ -611,48 +348,21 @@ function toAfterCursorFilter(afterCursor: InspectionFindingsCursor): SQL {
 	if (afterCursor.sort === "recent") {
 		return sql`(-extract(epoch from ${lastSeenAt}), ${idColumn}) > (-(${lastSeenEpoch}::numeric), ${id})`
 	}
-	const cursorStatusKey = STATUS_KEYS[afterCursor.status]
+
+	// the list's order compares the status, the rank, the impact, the last seen time, and the id
+	const cursorStatusKey = INSPECTION_FINDING_STATUS_KEYS[afterCursor.status]
 	const cursorRankKey = toRankKey(afterCursor)
-	return sql`(${statusKey}, ${rankKey}, ${impactColumn}, -extract(epoch from ${lastSeenAt}), ${idColumn}) > (${cursorStatusKey}::int, ${cursorRankKey}::int, ${impact}::inspection_finding_impact, -(${lastSeenEpoch}::numeric), ${id})`
+	return sql`(${inspectionFindingStatusKey}, ${inspectionFindingRankKey}, ${impactColumn}, -extract(epoch from ${lastSeenAt}), ${idColumn}) > (${cursorStatusKey}::int, ${cursorRankKey}::int, ${impact}::inspection_finding_impact, -(${lastSeenEpoch}::numeric), ${id})`
 }
 
 // a finding's rank key as the query computes it: its rank if Carl ranks its status and ranked it, or after every rank
 function toRankKey({ status, severityRank }: Pick<InspectionFindingRow, "status" | "severityRank">): number {
-	return RANKED_STATUSES.includes(status) ? (severityRank ?? UNRANKED_KEY) : UNRANKED_KEY
+	return RANKED_STATUSES.includes(status)
+		? (severityRank ?? UNRANKED_INSPECTION_FINDING_KEY)
+		: UNRANKED_INSPECTION_FINDING_KEY
 }
 
 // the cursor after a finding
 function toCursor({ status, severityRank, impact, lastSeenEpoch, id }: InspectionFindingRow): InspectionFindingsCursor {
 	return { status, severityRank, impact, lastSeenEpoch, id }
-}
-
-// a finding as every read returns it: new if the latest compared Inspection first reported it, and its permalink at the
-// commit of the Inspection that last saw it
-function toInspectionFinding(
-	findingRow: InspectionFindingRow,
-	{ repository, latestInspectionId }: FindingContext,
-): InspectionFinding {
-	// a finding always belongs to an inspection Topic, whose repository its permalink names
-	if (!repository) {
-		throw new Error(`inspection finding ${findingRow.id} has no Inspection Repository`)
-	}
-	const {
-		firstInspectionId,
-		lastSeenEpoch: _lastSeenEpoch,
-		severityRank: _severityRank,
-		lastSeenAt,
-		...finding
-	} = findingRow
-	const permalink = toGitHubPermalink({
-		...repository,
-		commitSha: findingRow.lastSeenCommitSha,
-		filePath: findingRow.filePath,
-		...toShownLines(findingRow),
-	})
-	return {
-		...finding,
-		isNew: firstInspectionId !== null && firstInspectionId === latestInspectionId,
-		lastSeenAt: lastSeenAt.toISOString(),
-		permalink,
-	}
 }

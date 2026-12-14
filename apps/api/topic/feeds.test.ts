@@ -162,7 +162,7 @@ test("clearVisitorTopicCaches keeps the home copy for a public topic's plain edi
 test("clearVisitorTopicCaches purges a topic made private in one call with its owner's profile and the home", async () => {
 	stubRedisClient()
 	stubConnectionPool(() => [])
-	const purgeSpy = spyOn(edgePurge, "purgeEdgeCacheTagAfterDeletion").mockResolvedValue()
+	const purgeSpy = spyOn(edgePurge, "purgeEdgeCacheTagsWithDeferredRetry").mockResolvedValue()
 	await clearVisitorTopicCaches({
 		topicId: "t1",
 		ownerId: "owner-1",
@@ -182,7 +182,7 @@ test("clearVisitorTopicCaches purges a topic made private in one call with its o
 // a deleted topic also leaves its posts' authors' profiles and the pages of the teams that held it at the edge
 test("clearVisitorTopicCaches purges a deleted topic's authors' profiles and teams' pages", async () => {
 	stubRedisClient()
-	const purgeSpy = spyOn(edgePurge, "purgeEdgeCacheTagAfterDeletion").mockResolvedValue()
+	const purgeSpy = spyOn(edgePurge, "purgeEdgeCacheTagsWithDeferredRetry").mockResolvedValue()
 	await clearVisitorTopicCaches({
 		topicId: "t1",
 		ownerId: "owner-1",

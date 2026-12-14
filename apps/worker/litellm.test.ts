@@ -152,6 +152,19 @@ test("a stored key is returned without a proxy call", async () => {
 	expect(proxyRequests).toHaveLength(0)
 })
 
+// a closing account's model calls stop, so its stored key is not returned and no key is created for it
+test("a closing account's key is neither returned nor created", async () => {
+	// a closing user with a stored key, and a proxy that would create one
+	stubConnectionPoolInCallOrder(() => [
+		["carl@example.com", "sk-stored", "user", "free", 1234, new Date().toISOString()],
+	])
+	const proxyRequests = stubProxy(() => Response.json({ key: "sk-new" }))
+
+	// the load throws an error and sends nothing to the proxy
+	await expect(loadOrProvisionUserLiteLLMKey("user-1")).rejects.toThrow("is closing their account")
+	expect(proxyRequests).toHaveLength(0)
+})
+
 // a user with no key has a key created at the user's budget.
 // the key and its creation time are stored on the user's row only if that row still has no key
 test("a missing key is created at the user's budget and stored with its creation time", async () => {
@@ -171,6 +184,7 @@ test("a missing key is created at the user's budget and stored with its creation
 	expect(keyUpdate?.text).toContain('"litellm_key_created_at"')
 	expect(keyUpdate?.text).toContain('"users"."id" = $')
 	expect(keyUpdate?.text).toContain('"litellm_virtual_key" is null')
+	expect(keyUpdate?.text).toContain('"closing_at" is null')
 
 	// and only if the row still has the role, plan, and budget override that the budget was computed from
 	expect(keyUpdate?.text).toContain('"users"."role" = $')

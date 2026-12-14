@@ -19,6 +19,15 @@ const analyticsProperties = { entryPoint: "mcp", plan: "premium" }
 // the confirmation an accepted send returns for each Topic
 type SendConfirmation = { topic: { id: string; name: string; url: string }; entryId: string; queuedLinkCount: number }
 
+// one Topic's confirmation, with the Topic name that no event may include
+function toConfirmation(topicId: string, queuedLinkCount: number): SendConfirmation {
+	return {
+		topic: { id: topicId, name: "private-topic-name", url: `https://carlnotes.com/topics/${topicId}` },
+		entryId: `entry-${topicId}`,
+		queuedLinkCount,
+	}
+}
+
 // each test sets its env settings
 beforeEach(() => {
 	restoreEnvSettings = saveEnvSettings(["ENCRYPTION_KEYS", "PERSONAL_SOURCES_RECEIVING_ENABLED"])
@@ -131,13 +140,6 @@ test("an accepted send reports its counts, and no event holds its title, text, o
 	spyOn(work, "notifyPersonalSourcesChanged").mockResolvedValue()
 	const trackEventSpy = spyOn(analytics, "trackEvent")
 
-	// one Topic's confirmation, with the Topic name that no event may include
-	const toConfirmation = (topicId: string, queuedLinkCount: number): SendConfirmation => ({
-		topic: { id: topicId, name: "private-topic-name", url: `https://carlnotes.com/topics/${topicId}` },
-		entryId: `entry-${topicId}`,
-		queuedLinkCount,
-	})
-
 	// a send to one Topic
 	const oneTopic = { status: "accepted", title: "private-title", ...toConfirmation("bound", 2) } as const
 	spyOn(confirmation, "receivePersonalSourceEntry").mockResolvedValue(oneTopic)
@@ -187,4 +189,37 @@ test("a send past the daily limit and a rejected send each report why, and a los
 	spyOn(connections, "loadLiveAiAgent").mockResolvedValue(null)
 	await sendToPersonalSources({ sender, analyticsProperties, payload })
 	expect(trackEventSpy).not.toHaveBeenCalled()
+})
+
+test("an accepted send notifies every saved Topic at once, after the send is reported", async () => {
+	connectAiAgent()
+	const trackEventSpy = spyOn(analytics, "trackEvent")
+
+	// each notification waits until the test lets it finish
+	const notificationResolvers = Promise.withResolvers<void>()
+	const notifySpy = spyOn(work, "notifyPersonalSourcesChanged").mockImplementation(() => {
+		expect(trackEventSpy).toHaveBeenCalledTimes(1)
+		return notificationResolvers.promise
+	})
+
+	// a send that three Topics saved
+	const acceptedSend = {
+		status: "accepted",
+		title: "A title",
+		...toConfirmation("one", 0),
+		confirmations: ["one", "two", "three"].map((topicId) => toConfirmation(topicId, 0)),
+	} as const
+	spyOn(batch, "receivePersonalSourcesSend").mockResolvedValue(acceptedSend)
+	const { topic_id: _topicId, ...payloadWithoutTopicId } = payload
+	const pendingSend = sendToPersonalSources({
+		sender,
+		analyticsProperties,
+		payload: { ...payloadWithoutTopicId, topic_ids: ["one", "two", "three"] },
+	})
+
+	// every notification starts before any finishes, and the send returns its confirmation once they finish
+	await Bun.sleep(0)
+	expect(notifySpy.mock.calls.map(([topicId]) => topicId)).toEqual(["one", "two", "three"])
+	notificationResolvers.resolve()
+	expect(await pendingSend).toEqual(acceptedSend)
 })

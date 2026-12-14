@@ -1,12 +1,12 @@
 // the drain a replica runs when the platform stops it: readiness fails, the platform gets a moment to stop routing to
 // the replica, the event streams end so their clients reconnect to a replica that is staying up, the server stops
-// listening while the requests in flight finish, and the process flushes what it has buffered
+// listening while the requests in progress finish, and the process flushes what it has buffered
 
 import { isDoneWithin } from "@carlnotes/contracts/time"
 import { toWholeNumber } from "@carlnotes/server/envSettings"
 
 // how long a production replica keeps responding after readiness fails, so the platform stops routing to it before it
-// stops listening, and how long the requests in flight then get to finish. together they fit a 150-second
+// stops listening, and how long the requests in progress then get to finish. together they fit a 150-second
 // termination grace with time left for the flush
 const DEFAULT_ROUTING_GRACE_MS = 5000
 const DEFAULT_DRAIN_LIMIT_MS = 120_000
@@ -25,9 +25,14 @@ let hasEndedEventStreams = false
 let listeningServer: ListeningServer | undefined
 const streamEnds = new Set<() => void>()
 
-// how long a drain waits before it stops listening, how long the requests in flight get, and the flush that the
-// drain ends with
-type DrainOptions = { routingGraceMs: number; drainLimitMs: number; flush: () => Promise<unknown> }
+// how long a drain waits before it stops listening, how long the requests in progress and their background work
+// get, the wait for that background work, and the flush that the drain ends with
+type DrainOptions = {
+	routingGraceMs: number
+	drainLimitMs: number
+	waitForBackgroundWork: () => Promise<unknown>
+	flush: () => Promise<unknown>
+}
 
 /**
  * Returns whether the replica is draining.
@@ -70,9 +75,15 @@ export function readDrainSettings(): Pick<DrainOptions, "routingGraceMs" | "drai
 
 /**
  * Drains the replica once: fails readiness, waits out the routing grace, ends the event streams, stops listening and
- * waits for the requests in flight up to the drain limit, closes any that are left, and runs the flush.
+ * waits for the requests in progress and their background work up to the drain limit, closes any requests that are left,
+ * and runs the flush.
  */
-export async function drain({ routingGraceMs, drainLimitMs, flush }: DrainOptions): Promise<void> {
+export async function drain({
+	routingGraceMs,
+	drainLimitMs,
+	waitForBackgroundWork,
+	flush,
+}: DrainOptions): Promise<void> {
 	if (isDrainStarted) {
 		return
 	}
@@ -89,10 +100,12 @@ export async function drain({ routingGraceMs, drainLimitMs, flush }: DrainOption
 	}
 	streamEnds.clear()
 
-	// stop listening and wait for the requests in flight, then close the ones still open at the limit
-	const isDrained = await isDoneWithin(listeningServer?.stop() ?? Promise.resolve(), drainLimitMs)
+	// stop listening and wait for the requests in progress, then for the background work they started, and close the
+	// requests still open at the limit
+	const serverStop = listeningServer?.stop() ?? Promise.resolve()
+	const isDrained = await isDoneWithin(serverStop.then(waitForBackgroundWork), drainLimitMs)
 	if (!isDrained) {
-		console.warn(`draining: requests were still in flight after ${drainLimitMs} ms and were closed`)
+		console.warn(`draining: requests were still in progress after ${drainLimitMs} ms and were closed`)
 		await listeningServer?.stop(true)
 	}
 

@@ -153,7 +153,7 @@ function fetchReloadedTopicPage(
 ): Promise<TopicPageResult> {
 	return isPageRead
 		? fetchTopicPageRead(topicId, { isPaged: true }).then(toTopicPageResult)
-		: fetchTopicPage(topicId, { ...fetchTopicPageOptions, isNewestScans: true, isPaged: true })
+		: fetchTopicPage(topicId, { ...fetchTopicPageOptions, isPaged: true })
 }
 
 // a topic's related topics from their own read, or null if the read fails

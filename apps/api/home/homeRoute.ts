@@ -1,22 +1,23 @@
-import { toReadableTopicFilter } from "@carlnotes/db/topicViewAccess"
 // the home route: the home topics, Topic Videos, podcast episodes, and Topic Posts as cards for everyone, and a user's own
 // and followed topics as cards
 
 import { CARDS_PAGE_SIZE, cardsPageQuery } from "@carlnotes/contracts/cardPages"
 import { type HomeResponse, homeQuery, type YourTopicsPage } from "@carlnotes/contracts/home"
 import { HOME_VIEWER_HEADER, toHomeViewerKey } from "@carlnotes/contracts/pageReadRequests"
-import { yourTopicsQuery } from "@carlnotes/contracts/routeShapes"
+import { topicCardsPageQuery } from "@carlnotes/contracts/routeShapes"
 import { featuredOrderBatch } from "@carlnotes/contracts/topicPayloads"
 import type { TopicPostCard } from "@carlnotes/contracts/topicPosts"
 import type { TopicFeedKind } from "@carlnotes/contracts/topics"
 import { db } from "@carlnotes/db"
 import { loadUserAccess } from "@carlnotes/db/quotas"
 import { topics } from "@carlnotes/db/schema/topics"
+import { toReadableTopicFilter } from "@carlnotes/db/topicViewAccess"
 import { readVisitorPage, toVisitorHomePageKey } from "@carlnotes/db/visitorPageCaches"
 import { traceRequestStage } from "@carlnotes/server/monitoringTracing"
 import { zValidator } from "@hono/zod-validator"
-import { and, count, desc, eq, inArray, isNotNull, isNull, ne, or, type SQL, sql } from "drizzle-orm"
+import { and, count, desc, eq, inArray, ne, sql } from "drizzle-orm"
 import { Hono } from "hono"
+import { toAllowedUserId } from "../authorization"
 import { toPodcastEpisodeCardsPage, toTopicPostCardsPage } from "../cardPages"
 import { type AppEnv, currentUser } from "../currentUser"
 import { renderedCacheHeaders } from "../edgeCache"
@@ -24,26 +25,30 @@ import { loadFirstTopicUpdatesPage } from "../loadFirstTopicUpdatesPage"
 import { setPodcastEpisodeHomeOrder } from "../podcast/podcastEpisodeHomeOrder"
 import { setTopicVideoHomeOrder } from "../podcast/topicVideoHomeOrder"
 import { activeSubscriptionTopicIdQuery } from "../topic/feeds"
-import { clearHomeCaches, type HomeOrderResult, setTopicHomeOrder, toHomeOrderAdmin } from "../topic/homeOrder"
+import { clearHomeCaches, type HomeOrderResult, setTopicHomeOrder } from "../topic/homeOrder"
 import { setTopicPostHomeOrder } from "../topicPost/topicPostHomeOrder"
+import { toEitherTopicFilter, toTopicFeedKindFilter } from "../topicRowPages"
 import { loadHomeCardIds } from "./homeCardIds"
 import { toPagedHome } from "./homeNewestPages"
 import { loadHomeCards, toPodcastEpisodeCardList, toTopicCards } from "./topicCards"
 
-// the home route
+// each section's home order write, which leaves the cache clear to the route's one clear after the batch
 const homeOrderWrites = {
-	topics: setTopicHomeOrder,
-	posts: setTopicPostHomeOrder,
-	podcasts: setPodcastEpisodeHomeOrder,
-	films: (id: string, position: number, shouldDeferCacheClear: boolean): Promise<HomeOrderResult> =>
-		setTopicVideoHomeOrder({ podcastEpisodeId: id, position }, shouldDeferCacheClear),
-}
+	topics: (topicId, position) => setTopicHomeOrder({ topicId, position, shouldDeferCacheClear: true }),
+	posts: (topicPostId, position) => setTopicPostHomeOrder({ topicPostId, position, shouldDeferCacheClear: true }),
+	podcasts: (podcastEpisodeId, position) =>
+		setPodcastEpisodeHomeOrder({ podcastEpisodeId, position, shouldDeferCacheClear: true }),
+	films: (podcastEpisodeId, position) =>
+		setTopicVideoHomeOrder({ podcastEpisodeId, position, shouldDeferCacheClear: true }),
+} satisfies Record<string, (sectionItemId: string, position: number) => Promise<HomeOrderResult>>
+
+// the home route
 export const homeRoute = new Hono<AppEnv>()
 	.patch("/home-order", zValidator("json", featuredOrderBatch), async (context) => {
 		// No write or purge until the admin gate passes.
-		const admin = await toHomeOrderAdmin(context)
-		if ("response" in admin) {
-			return admin.response
+		const adminUserId = await toAllowedUserId(context, "admin:setHomeOrder")
+		if (typeof adminUserId !== "string") {
+			return adminUserId
 		}
 
 		// A move can shift later rows. Apply them in order and purge once even on a partial rejection.
@@ -52,11 +57,11 @@ export const homeRoute = new Hono<AppEnv>()
 		try {
 			for (const { id, position } of moves) {
 				// stop at the first move that names a missing item or one that cannot be featured
-				const result = await homeOrderWrites[section](id, position, true)
-				if (result === "missing") {
+				const homeOrderWriteResult = await homeOrderWrites[section](id, position)
+				if (homeOrderWriteResult === "missing") {
 					return context.json({ error: "not found" }, 404)
 				}
-				if (result !== "ranked") {
+				if (homeOrderWriteResult !== "ranked") {
 					return context.json({ error: "This item cannot be featured." }, 409)
 				}
 				// this move applied, so the copies need a purge
@@ -109,7 +114,7 @@ export const homeRoute = new Hono<AppEnv>()
 		return context.json(toTopicPostCardsPage(newestTopicPosts, context.req.valid("query").page))
 	})
 	// signed-in: one page of the user's own and followed topics, after the first page the home payload holds
-	.get("/home/your-topics", zValidator("query", yourTopicsQuery), async (context) => {
+	.get("/home/your-topics", zValidator("query", topicCardsPageQuery), async (context) => {
 		const userId = currentUser(context)
 		if (!userId) {
 			return context.json({ error: "unauthorized" }, 401)
@@ -193,18 +198,18 @@ async function loadYourTopicRowsPage(
 	page: number,
 	topicKind?: TopicFeedKind,
 ): Promise<{ topicRows: (typeof topics.$inferSelect)[]; totalCount: number }> {
+	// the topics the user owns or follows and may read, of the kind kept
 	const { isAdmin } = await loadUserAccess(userId)
 	const isOwned = eq(topics.ownerId, userId)
-	// the topics the user owns or follows and may read, of the kind kept
 	const yourTopicsFilter = and(
 		toReadableTopicFilter(userId, isAdmin),
-		or(
-			isOwned,
-			and(
+		toEitherTopicFilter({
+			topicFilter: isOwned,
+			otherTopicFilter: and(
 				inArray(topics.id, activeSubscriptionTopicIdQuery(userId)),
 				isAdmin ? undefined : ne(topics.visibility, "private"),
 			),
-		),
+		}),
 		toTopicFeedKindFilter(topicKind),
 	)
 
@@ -220,12 +225,4 @@ async function loadYourTopicRowsPage(
 		db.select({ totalCount: count() }).from(topics).where(yourTopicsFilter),
 	])
 	return { topicRows, totalCount: countRow?.totalCount ?? 0 }
-}
-
-// the inspection Topics for inspections, the topics that run Scans for topics, and every topic for no kind
-function toTopicFeedKindFilter(topicKind: TopicFeedKind | undefined): SQL | undefined {
-	if (!topicKind) {
-		return undefined
-	}
-	return topicKind === "inspections" ? isNotNull(topics.inspectionKind) : isNull(topics.inspectionKind)
 }

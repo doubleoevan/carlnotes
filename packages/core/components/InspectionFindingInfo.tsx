@@ -1,4 +1,3 @@
-import type { InspectionPackageChange } from "@carlnotes/contracts/inspectionPackageChanges"
 // one Inspection Finding's popup, opened from its row in the findings list or from the podcast chapter that narrates
 // it: its title linked to its lines on GitHub, the metadata line with the chapter's pills, the reader's thumbs with the
 // words beside them, the issue, the code, the fix, and its Fix Prompt, with the actions the page read allows
@@ -7,7 +6,8 @@ import type {
 	InspectionFinding,
 	InspectionFindingStatus,
 	InspectionPackageChangePage,
-} from "@carlnotes/contracts/inspections"
+} from "@carlnotes/contracts/inspectionFindings"
+import type { InspectionPackageChange } from "@carlnotes/contracts/inspectionPackageChanges"
 import { FINDING_RATING_NOTE_LIMIT } from "@carlnotes/contracts/payloads"
 import { toHostWithoutWww } from "@carlnotes/contracts/seo"
 import { type ComponentType, type ReactNode, useState } from "react"

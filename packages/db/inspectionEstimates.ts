@@ -2,13 +2,14 @@
 // Topics, which keeps the manual Inspections cutoff below what those Inspections need
 
 import type { InspectionKind, InspectionModel } from "@carlnotes/contracts/enums"
+import type { SucceededInspectionCost } from "@carlnotes/contracts/inspectionRepositories"
 import { isActiveRepository } from "@carlnotes/contracts/inspectionRepositoryChoices"
 import {
 	type ScheduledInspectionHistoryRow,
 	toInspectionEstimateCents,
 	toScheduledInspectionCount,
 } from "@carlnotes/contracts/inspectionSchedule"
-import { INSPECTION_RECORDING_RESERVATION_CENTS, type SucceededInspectionCost } from "@carlnotes/contracts/inspections"
+import { INSPECTION_RECORDING_RESERVATION_CENTS } from "@carlnotes/contracts/inspections"
 import { PLANS } from "@carlnotes/contracts/plans"
 import { and, desc, eq, inArray, isNotNull, or, sql } from "drizzle-orm"
 import { type DbHandle, db } from "./index"

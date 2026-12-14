@@ -5,6 +5,15 @@ import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionMode
 // Findings with each reader's thumbs on them, its field notes with each rater's thumbs on them, and the Inspection
 // Finding Events. no table tracks a snapshot or a read of one
 
+import {
+	type InspectionFindingCounts,
+	type InspectionFindingUsage,
+	inspectionDismissalReasons,
+	inspectionFindingEventKinds,
+	inspectionFindingImpacts,
+	inspectionFindingSeverities,
+	inspectionFindingStatuses,
+} from "@carlnotes/contracts/inspectionFindings"
 import type {
 	InspectionProvider,
 	InspectionProviderPause,
@@ -15,13 +24,6 @@ import type {
 import type { StoredInspectionReportCard } from "@carlnotes/contracts/inspectionReportCards"
 import {
 	type InspectionFailureReason,
-	type InspectionFindingCounts,
-	type InspectionFindingUsage,
-	inspectionDismissalReasons,
-	inspectionFindingEventKinds,
-	inspectionFindingImpacts,
-	inspectionFindingSeverities,
-	inspectionFindingStatuses,
 	inspectionFindingTypes,
 	inspectionPauseReasons,
 	inspectionStages,

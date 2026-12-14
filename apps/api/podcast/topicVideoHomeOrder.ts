@@ -4,27 +4,28 @@ import type { HomePodcastEpisode } from "@carlnotes/contracts/podcast"
 import type { PodcastEpisodePageResponse } from "@carlnotes/contracts/podcastEpisodePage"
 import { featuredOrderPayload } from "@carlnotes/contracts/topicPayloads"
 import { db, isPublicAndShown } from "@carlnotes/db"
-import { setHomeOrder } from "@carlnotes/db/homeOrder"
 import { podcastEpisodes, topicVideos } from "@carlnotes/db/schema/podcast"
 import { topics } from "@carlnotes/db/schema/topics"
 import { trackEvent } from "@carlnotes/server/analytics"
 import { zValidator } from "@hono/zod-validator"
 import { and, asc, eq, isNotNull } from "drizzle-orm"
 import { Hono } from "hono"
+import { toAllowedUserId } from "../authorization"
 import type { AppEnv } from "../currentUser"
-import { clearHomeCaches, type HomeOrderResult, toHomeOrderAdmin } from "../topic/homeOrder"
+import { type HomeOrderResult, writeHomeOrder } from "../topic/homeOrder"
 import { toHomePodcastEpisode, toHomePodcastEpisodeColumns } from "./podcastEpisodeHomeOrder"
 
-// the film's podcast episode and the position an admin chose
-type SetTopicVideoHomeOrderOptions = { podcastEpisodeId: string; position: number }
+// the film's podcast episode, the position an admin chose, and whether the caller clears the home's caches itself
+type SetTopicVideoHomeOrderOptions = { podcastEpisodeId: string; position: number; shouldDeferCacheClear?: boolean }
 
-// set a ready film's position among the home films, with the home podcasts' rules: position 0 clears it, another
-// position inserts it there and pushes the rest down, and a position past the end appends. only the ready film of a
-// published podcast episode of a public shown topic can be featured on the home page
-export async function setTopicVideoHomeOrder(
-	{ podcastEpisodeId, position }: SetTopicVideoHomeOrderOptions,
+// set a film's position among the home films, with the home podcasts' rules: position 0 clears any film's position,
+// another position inserts it there and pushes the rest down, and a position past the end appends. only the ready film
+// of a published podcast episode of a public shown topic can be featured on the home page
+export async function setTopicVideoHomeOrder({
+	podcastEpisodeId,
+	position,
 	shouldDeferCacheClear = false,
-): Promise<HomeOrderResult> {
+}: SetTopicVideoHomeOrderOptions): Promise<HomeOrderResult> {
 	// the film with its podcast episode's status and its topic, if the topic is public and shown
 	const [filmRow] = await db
 		.select({
@@ -41,19 +42,15 @@ export async function setTopicVideoHomeOrder(
 		return "missing"
 	}
 
-	// a film still rendering, a failed one, and a hidden topic's film stay off the home
-	if (filmRow.status !== "ready" || filmRow.podcastEpisodeStatus !== "published" || !filmRow.publicTopicId) {
-		return "notPublic"
-	}
-
-	// the film leaves its old position and takes the new one, then the home reads its cards again
-	await db.transaction(async (transaction) => {
-		await setHomeOrder({ table: topicVideos, id: filmRow.id, position, transaction })
+	// a film still rendering, a failed one, and a hidden topic's film cannot be featured but can be cleared
+	return writeHomeOrder({
+		homeOrderTable: topicVideos,
+		homeOrderRowId: filmRow.id,
+		position,
+		isFeaturable:
+			filmRow.status === "ready" && filmRow.podcastEpisodeStatus === "published" && Boolean(filmRow.publicTopicId),
+		shouldDeferCacheClear,
 	})
-	if (!shouldDeferCacheClear) {
-		await clearHomeCaches()
-	}
-	return "ranked"
 }
 
 // load the home films in their order, each named by its podcast episode, with its topic's name and its page
@@ -99,9 +96,9 @@ export const topicVideoHomeOrderRoute = new Hono<AppEnv>().patch(
 	zValidator("json", featuredOrderPayload),
 	async (context) => {
 		// reject a signed-out visitor, and anyone but an admin
-		const admin = await toHomeOrderAdmin(context)
-		if ("response" in admin) {
-			return admin.response
+		const adminUserId = await toAllowedUserId(context, "admin:setHomeOrder")
+		if (typeof adminUserId !== "string") {
+			return adminUserId
 		}
 
 		// position zero clears the film's order, and the rejection names the rule
@@ -118,7 +115,7 @@ export const topicVideoHomeOrderRoute = new Hono<AppEnv>().patch(
 		}
 
 		// report the change by ids only
-		trackEvent("episode_video_home_order_change", admin.userId, { podcastEpisodeId, position })
+		trackEvent("episode_video_home_order_change", adminUserId, { podcastEpisodeId, position })
 		return context.json({ ok: true })
 	},
 )
