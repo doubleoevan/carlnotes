@@ -54,8 +54,14 @@ the browser bundle and renders pages through the server build, behind its own ro
   sign-in pages set `ssr: false`. The signed-in pages sit under the pathless `_layout/_signedIn.tsx` layout, which
   renders them in the browser and runs `requireSession` before they load. A public page's loader reads its head and page
   data from the api. The route generator skips a file whose name starts with `-`, such as the loader both topic routes
-  share, the route tests' router in `-loadRouter.ts`, or a route test.
-- `pages/` — one file per route, `SearchPage.tsx` among them, the `/search` page over the site search in its url, with
+  share, the route tests' router in `-loadRouter.ts`, or a route test. `embed.topics.$topicId.tsx` is the topic widget
+  that another site frames, outside `_layout`, with its theme script and the not-found line for every topic it may not
+  show. `__root.tsx` reads the session on every path but an `/embed` path, which renders as a visitor, and
+  `-rootSession.test.tsx` checks both branches.
+- `pages/` — one file per route, `SearchPage.tsx` among them, the `/search` page over the site search in its url,
+  `TopicWidgetPage.tsx`, the topic widget built from the MCP views' shell, header, finding title, and podcast player
+  with the topic popover's latest film and podcast rows,
+  whose links open in a new tab through `LinkOpenerContext` with the ref `LinkRefContext` in `AnchorLink` adds, with
   `legalMarkdownOptions.ts`, the Markdown options that the terms and privacy pages share; `components/<area>/` —
   components by domain area. `components/markupTestFixtures.ts` holds `toElementClassNames`, which returns the class
   attribute of each element with a tag name in rendered markup, for the render tests.
@@ -125,37 +131,38 @@ the browser bundle and renders pages through the server build, behind its own ro
   core's turn helpers. `chatRoomTestFixtures.ts` and `chatMessagesTestFixtures.tsx` hold the chat fixtures the chat
   tests share.
 - `lib/` — `utils.ts` and small client-side helpers that read the browser. `externalLinks.ts` opens a url in a new tab
-  with no handle back to the page. `toastActions.ts` builds the See plans and See account toast actions.
-  `suggestionAcceptKey.ts` says whether a key press accepts a suggestion: Right Arrow with no modifier and no input
-  method composition, for the chat's suggested reply and the url field's `https://github.com/`.
-  `appStoreBanner.ts` builds the App Store smart banner meta tag a page's head includes once `APP_STORE_ID` is set, with
-  the page's own url as the app argument. `visiblePoll.ts` is the poll that runs only while the page is visible, one
-  request at a time, used by the scan poll and the counts poll. `@carlnotes/core/lib/pageViews` sends a topic, profile,
-  or team page's view once per page per tab, keeping the sent pages in memory only. `podcastEpisodePlayback.ts` adapts core's
-  playback rules and metadata to the lock screen's media session, with `isMediaSessionAvailable`, which
-  `stores/spokenAnswerStore.ts` uses. `voiceRecorder.ts` records the microphone, reads its level through an analyser,
-  ends the recording once the user stops or the limit passes, and releases the microphone at every end, a rejected
-  request included, with `@carlnotes/core/lib/voiceRecordingDecisions` for what it decides from each frame.
-  `voiceActivity.ts` wraps `@ricky0123/vad-web`, the on-device voice activity detector that ends a podcast player
-  question, loaded on the first question and made once per page. Its worklet, model, and WebAssembly runtime are served
-  from `/assets/voice-activity-<versions>/` by `apps/web/voiceActivityAssetsPlugin.ts`, the Vite plugin that copies them
-  out of the installed packages' folders into the client build and serves them in dev. `@carlnotes/core/lib/pageHead`
-  turns a `PageHead`, or a fixed title and path, into the tags a route's `head()` returns. `loadOnServer.ts` runs a
-  route loader's read on the server only, where the profile, team, topic, podcast episode, Topic Post, and Dashboard
-  routes each send their one page read from `@carlnotes/client/pageReadClient`; browser navigation reads the page's own
-  routes as before. Its `readWithDegradedFallback` returns a fallback for a failed read and marks the response, so the
-  api responds 503.
-  `requireSession.ts` is the sign-in guard the `_signedIn` layout runs before its pages load. `sessionCookie.ts` reads
-  on the server whether the request brings a session cookie. `visitAnalytics.ts` starts the browser's analytics, reports
-  a page view per route change, and captures the named visit events, their urls rewritten like every other event's.
-  `renderedRows.ts` picks the rows a paged list renders: the page shown and the list's first fifty.
-  `billingRedirects.ts` sends the browser to the web billing portal at the url `@carlnotes/client/billingClient`
-  returns, and the plans page opens Checkout the same way, and `inviteUrl.ts` builds an invite token's absolute url on
-  the page's origin. Both read `window`. `installDeeplinks.ts` holds the Add to AI dialog's providers, their deeplinks
-  and paste steps, and the remembered choice, `shareSheet.ts` opens the operating system's share sheet, and
-  `staleBundleReload.ts` reloads the page once if a deploy removed a bundle file the open page still asks for.
-  `openedTopicPostStorage.ts` keeps the link Topic Post ids that a Topic Post page's loading state reads in local
-  storage. `styleClasses.ts` holds the tailwind class strings pages share. The data tables' classes are in
+  with no handle back to the page. `tabStorage.ts` reads and writes the tab's session storage, where a blocked storage
+  reads as empty, for the stale-bundle reload and the pending follow. `notesMarkdown.ts` writes a note's Markdown for
+  the copy button with this browser's origin, apart from the scan recap's components. `toastActions.ts` builds the See
+  plans and See account toast actions. `suggestionAcceptKey.ts` says whether a key press accepts a suggestion: Right
+  Arrow with no modifier and no input method composition, for the chat's suggested reply and the url field's
+  `https://github.com/`. `appStoreBanner.ts` builds the App Store smart banner meta tag a page's head includes once
+  `APP_STORE_ID` is set, with the page's own url as the app argument. `visiblePoll.ts` is the poll that runs only while
+  the page is visible, one request at a time, used by the scan poll and the counts poll. `@carlnotes/core/lib/pageViews`
+  sends a topic, profile, or team page's view once per page per tab, keeping the sent pages in memory only.
+  `podcastEpisodePlayback.ts` adapts core's playback rules and metadata to the lock screen's media session, with
+  `isMediaSessionAvailable`, which `stores/spokenAnswerStore.ts` uses. `voiceRecorder.ts` records the microphone, reads
+  its level through an analyser, ends the recording once the user stops or the limit passes, and releases the microphone
+  at every end, a rejected request included, with `@carlnotes/core/lib/voiceRecordingDecisions` for what it decides from
+  each frame. `voiceActivity.ts` wraps `@ricky0123/vad-web`, the on-device voice activity detector that ends a podcast
+  player question, loaded on the first question and made once per page. Its worklet, model, and WebAssembly runtime are
+  served from `/assets/voice-activity-<versions>/` by `apps/web/voiceActivityAssetsPlugin.ts`, the Vite plugin that
+  copies them out of the installed packages' folders into the client build and serves them in dev.
+  `@carlnotes/core/lib/pageHead` turns a `PageHead`, or a fixed title and path, into the tags a route's `head()`
+  returns. `loadOnServer.ts` runs a route loader's read on the server only, where the profile, team, topic, podcast
+  episode, Topic Post, and Dashboard routes each send their one page read from `@carlnotes/client/pageReadClient`;
+  browser navigation reads the page's own routes as before. Its `readWithDegradedFallback` returns a fallback for a
+  failed read and marks the response, so the api responds 503. `requireSession.ts` is the sign-in guard the `_signedIn`
+  layout runs before its pages load. `sessionCookie.ts` reads on the server whether the request brings a session cookie.
+  `visitAnalytics.ts` starts the browser's analytics, reports a page view per route change, and captures the named visit
+  events, their urls rewritten like every other event's. `renderedRows.ts` picks the rows a paged list renders: the page
+  shown and the list's first fifty. `billingRedirects.ts` sends the browser to the web billing portal at the url
+  `@carlnotes/client/billingClient` returns, and the plans page opens Checkout the same way, and `inviteUrl.ts` builds
+  an invite token's absolute url on the page's origin. Both read `window`. `installDeeplinks.ts` holds the Add to AI
+  dialog's providers, their deeplinks and paste steps, and the remembered choice, `shareSheet.ts` opens the operating
+  system's share sheet, and `staleBundleReload.ts` reloads the page once if a deploy removed a bundle file the open page
+  still asks for. `openedTopicPostStorage.ts` keeps the link Topic Post ids that a Topic Post page's loading state reads
+  in local storage. `styleClasses.ts` holds the tailwind class strings pages share. The data tables' classes are in
   `tableClasses.ts`, the chat panel's in `chatClasses.ts`, and the page headers', a topic header's and the avatar
   header's, in `pageHeaderClasses.ts`. `tableActionLabel.tsx` builds a table row control's tooltip and accessible name.
 - `components/session/` — the login and signup pages' layout and their sign-in pieces. `SessionLayout.tsx` opens the
@@ -211,7 +218,10 @@ the browser bundle and renders pages through the server build, behind its own ro
   a `topicPost` to share a Topic Post in its topic's place. `ShareDashboard.tsx` shares a Dashboard page and
   `ShareTeam.tsx` a team, both through the option list in `PageShareDialog.tsx`, and `usePageShare.ts` holds the page's
   title and url, the copy, the device's share sheet that falls back to the copy, and each option's report by its
-  channel.
+  channel. `TopicShareOptions.tsx` adds the Add topic widget option, and `ShareTopic.tsx` opens
+  `TopicWidgetShareDialog.tsx`, core's `TopicWidgetDialog` over `common/copyFormatsDialogElements.tsx` with the live
+  widget's frame, in the menu's place. `TopicShareOptions.test.tsx` and `TopicWidgetDialog.test.tsx` test the row and
+  the dialog.
 - `components/dashboard/` — the Dashboard pages' pieces. `DashboardHeader.tsx` is the header the page and the MCP view
   share, with core's `DashboardSubjectHeader` and `AvatarHeaderSkeleton` through `common/avatarHeaderElements.tsx`,
   the profile page's floated-avatar layout, which the Teams, Activity, and Account pages' `AvatarHeader` shares. `dashboardPageIcons.ts` holds each page's icon. `dashboardElements.tsx` adapts core's `Dashboard` with the
@@ -440,33 +450,32 @@ the browser bundle and renders pages through the server build, behind its own ro
   `mcpViewVoiceActivity.ts`, which never starts, and `mcpViewFetch.ts` returns a podcast episode read from the tool
   result, sends a finding's feedback, a comment thread's read and post, a reaction, and a Topic Post's read through
   their tools, and fails every other request, so an MCP view reaches the api only through a tool call.
-  `mcpViewElements.tsx` holds every element more than one MCP view replaces in the site's components: the tables'
-  narrow layout, the topics table with its kept count as text and its email switches disabled, a Topic Post's info
-  popup with reactions through their tool, no Share, and the discussion's play button that plays a tool result's
-  recording, the comment thread with no control a tool lacks, and `McpViewSiteLink`, the link under a view's list that
-  opens its page on the site. `NewsMcpView.tsx`
-  renders the shared news list with the mentions above it, paging past the tool's rows through `read_news`.
-  `TopicPostsMcpView.tsx`
-  renders a Topic's posts as the site's cards with no publish button, and `TopicPostMcpView.tsx` one post with its
-  image, its recording, and its comments in `McpViewCommentThread.tsx`, which has no edit, delete, or report control.
-  `McpViewTopicHeader.tsx` is the Topic's header the findings and posts MCP views share, and `mcpViewHop.ts` the
-  one hop a link or a post card takes. The build also aliases the Topic Post editor to `mcpViewTopicPostEditor.ts`,
-  which keeps the editor out of the bundle, a post body's links to `mcpViewExternalLinks.ts`, which opens them
-  through the host, chat Markdown to `mcpViewChatMarkdown.tsx`, which renders Carl's room messages through
-  `SafeNoteText`, and the HEIC decoder to `mcpViewHeicTo.ts`, which rejects a file. The note views import
-  `note/NotesSectionItem.tsx` and the team view `chat/chatRoomMessageListElements.tsx`, which keep the note dialog's
-  editor and the virtualized room list out of the bundle. `DashboardMcpView.tsx` renders the shared Dashboard from a `read_dashboard` result with the outline
-  map and links to the caller's three Dashboard pages, and another chart selection reads through the tool.
-  `NoteMcpView.tsx` renders a page's notes with the site's notes item and list, and one opened note read-only through
-  `read_notes`. `TeamMcpView.tsx` renders the team page's header, sections, members, topics, and notes, and a member's
-  room, whose earlier messages read through `read_team`'s cursor. `ProfileMcpView.tsx` renders a Café's header, news,
-  sections, and tables, `ActivityMcpView.tsx` the Activity sections, whose Active switch and invite answers call
-  `follow_topic` and `respond_to_invite`, and `AccountMcpView.tsx` the Budget section, whose plan and payment actions
-  link to the site. `TopicsMcpView.tsx` renders a `list_topics` section as the home's topic cards, or a topic's
-  similar topics. `McpViewTopicCard.tsx` is a Topic's card that takes the one hop to its findings, `McpViewCardLink.tsx`
-  the stretched title link of a card that opens in the MCP view, and `mcpViewPageCardElements.tsx` the cards the
-  profile and team MCP views' sections share. `McpViewPodcastPlayer.tsx` plays a film in the frame with
-  `mcpViewElements.tsx`'s film player elements while the tool result includes the film's files.
+  `mcpViewElements.tsx` holds every element more than one MCP view replaces in the site's components: the tables' narrow
+  layout, the topics table with its kept count as text and its email switches disabled, a Topic Post's info popup with
+  reactions through their tool, no Share, and the discussion's play button that plays a tool result's recording, the
+  comment thread with no control a tool lacks, and `McpViewSiteLink`, the link under a view's list that opens its page
+  on the site. `NewsMcpView.tsx` renders the shared news list with the mentions above it, paging past the tool's rows
+  through `read_news`. `TopicPostsMcpView.tsx` renders a Topic's posts as the site's cards with no publish button, and
+  `TopicPostMcpView.tsx` one post with its image, its recording, and its comments in `McpViewCommentThread.tsx`, which
+  has no edit, delete, or report control. `McpViewTopicHeader.tsx` is the Topic's header the findings and posts MCP
+  views share, and `mcpViewHop.ts` the one hop a link or a post card takes. The build also aliases the Topic Post editor
+  to `mcpViewTopicPostEditor.ts`, which keeps the editor out of the bundle, a post body's links to
+  `mcpViewExternalLinks.ts`, which opens them through the host, chat Markdown to `mcpViewChatMarkdown.tsx`, which
+  renders Carl's room messages through `SafeNoteText`, and the HEIC decoder to `mcpViewHeicTo.ts`, which rejects a file.
+  The note views import `note/NotesSectionItem.tsx` and the team view `chat/chatRoomMessageListElements.tsx`, which keep
+  the note dialog's editor and the virtualized room list out of the bundle. `DashboardMcpView.tsx` renders the shared
+  Dashboard from a `read_dashboard` result with the outline map and links to the caller's three Dashboard pages, and
+  another chart selection reads through the tool. `NoteMcpView.tsx` renders a page's notes with the site's notes item
+  and list, and one opened note read-only through `read_notes`. `TeamMcpView.tsx` renders the team page's header,
+  sections, members, topics, and notes, and a member's room, whose earlier messages read through `read_team`'s cursor.
+  `ProfileMcpView.tsx` renders a Café's header, news, sections, and tables, `ActivityMcpView.tsx` the Activity sections,
+  whose Active switch and invite answers call `follow_topic` and `respond_to_invite`, and `AccountMcpView.tsx` the
+  Budget section, whose plan and payment actions link to the site. `TopicsMcpView.tsx` renders a `list_topics` section
+  as the home's topic cards, or a topic's similar topics. `McpViewTopicCard.tsx` is a Topic's card that takes the one
+  hop to its findings, `McpViewCardLink.tsx` the stretched title link of a card that opens in the MCP view, and
+  `mcpViewPageCardElements.tsx` the cards the profile and team MCP views' sections share. `McpViewPodcastPlayer.tsx`
+  plays a film in the frame with `mcpViewFilmPlayerElements.tsx`'s film player elements, kept apart so the topic widget
+  loads none of the tables, while the tool result includes the film's files.
 - `stores/` — the stores that reach the browser or a component library, named `<thing>Store.ts` and built the way
   `packages/core/AGENTS.md` describes, on `@carlnotes/core/stores/storeListeners`. Reach for a store only when state
   outlives a page or crosses the tree; `useState` and `providers/` cover everything else. The DOM-free stores,
@@ -474,7 +483,9 @@ the browser bundle and renders pages through the server build, behind its own ro
   `chatPanelStore.ts` (which chat room or private chat the panel shows), `pageActionsStore.ts` (the search bar's page
   actions menu, with its lucide icons), `searchBarStore.ts` (the search page the bar's text opens, which the header's
   logo links to from any other page, the event the logo sends to empty the bar from the search page, and the kinds its
-  Filters menu keeps off the search page, which the home, profile, and team card sections filter by), and the podcast
+  Filters menu keeps off the search page, which the home, profile, and team card sections filter by),
+  `pendingTopicFollowStore.ts` (the topic a signed-out visitor clicked Follow on, kept in the tab's session storage
+  until the topic page follows it on their return signed in), and the podcast
   and spoken answer stores, which drive audio elements and the media session. `spokenAnswerStore.ts` registers the
   spoken answer audio element as core's spoken answer player: each spoken part plays as a blob url, a tap's silence
   unlocks the element, and the media session names the host, with its play and pause controls stopping the
@@ -622,8 +633,8 @@ text row the two cards share, over core's `CardElements`, with a story beside it
 its press opens: a film card's round play button, `PodcastEpisodePlayButton` centered over the card's image, and the
 Video pill beside the play pill on a `components/social/TopicUpdatesList.tsx` row whose Podcast Episode has a film. The news
 MCP view's row shows none. Its thumbnail size is the play button over the film's poster in
-`components/topic/TopicInfo.tsx`, whose popover shows the latest film's section, core's
-`TopicVideoInfoSection`, right above the podcast's.
+`components/topic/TopicInfo.tsx`, whose popover shows `TopicLatestPodcastEpisodeSections.tsx`: the latest film's
+section, core's `TopicVideoInfoSection`, right above the podcast's. The topic widget shows the same two sections.
 `components/topic/TopicScanNoteSection.tsx` shows the latest scan summary and ranked Topic finding notes in the Topic
 popup and card. Visitors can play public passages. The controls share a selection with the Topic Finding popup and offer Replay beside Pause.
 `components/topic/TopicImageEditor.tsx` adapts the editor's image block, with the browser's file input as its picker.

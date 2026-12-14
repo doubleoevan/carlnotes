@@ -28,12 +28,21 @@ export type PodcastFeedState = Omit<FeedState, "key"> & {
 }
 
 /**
- * Loads a permitted podcast feed and film feed and confirms resets while retiring old account and dialog requests.
+ * Loads a permitted podcast feed and film feed, starting on the given one, and confirms resets while retiring old
+ * account and dialog requests.
  */
-export function usePodcastFeed({ topicId, userId }: { topicId: string; userId: string | null }): PodcastFeedState {
+export function usePodcastFeed({
+	topicId,
+	userId,
+	initialFormat = "audio",
+}: {
+	topicId: string
+	userId: string | null
+	initialFormat?: PodcastEpisodeFormat
+}): PodcastFeedState {
 	// bind the private link and outstanding requests to this account and Topic
 	const key = `${userId ?? "visitor"}:${topicId}`
-	const [state, setState] = useState<FeedState>(() => toEmptyFeed(key))
+	const [state, setState] = useState<FeedState>(() => toEmptyFeed(key, initialFormat))
 	const request = useRef<AbortController | null>(null)
 	const isResetting = useRef(false)
 	useEffect(() => {
@@ -41,23 +50,23 @@ export function usePodcastFeed({ topicId, userId }: { topicId: string; userId: s
 		const controller = new AbortController()
 		request.current = controller
 		isResetting.current = false
-		setState(toEmptyFeed(key))
+		setState(toEmptyFeed(key, initialFormat))
 
 		// load the feed urls, and drop a result that settles after the request is aborted
 		void fetchPodcastFeedUrl(topicId, { shouldThrowOnError: true, signal: controller.signal })
 			.then((podcastFeedUrls) => {
 				if (!controller.signal.aborted) {
-					setState({ ...toEmptyFeed(key), ...toFeedUrls(podcastFeedUrls), isLoading: false })
+					setState({ ...toEmptyFeed(key, initialFormat), ...toFeedUrls(podcastFeedUrls), isLoading: false })
 				}
 			})
 			// a failed load shows no link
 			.catch(() => {
 				if (!controller.signal.aborted) {
-					setState({ ...toEmptyFeed(key), isLoading: false })
+					setState({ ...toEmptyFeed(key, initialFormat), isLoading: false })
 				}
 			})
 		return () => controller.abort()
-	}, [key, topicId])
+	}, [key, topicId, initialFormat])
 
 	// freeze the confirm action synchronously so a second tap cannot reset twice
 	const reset = async (): Promise<void> => {
@@ -113,7 +122,7 @@ export function usePodcastFeed({ topicId, userId }: { topicId: string; userId: s
 		}
 	}
 	// the current account's feed, and the film feed's url once the listener chooses Films
-	const currentState = state.key === key ? state : toEmptyFeed(key)
+	const currentState = state.key === key ? state : toEmptyFeed(key, initialFormat)
 	const chosenFeedUrl =
 		currentState.format === "video" && currentState.videoUrl ? currentState.videoUrl : currentState.url
 	return {
@@ -130,12 +139,12 @@ export function usePodcastFeed({ topicId, userId }: { topicId: string; userId: s
 	}
 }
 
-function toEmptyFeed(key: string): FeedState {
+function toEmptyFeed(key: string, format: PodcastEpisodeFormat): FeedState {
 	return {
 		key,
 		url: null,
 		videoUrl: null,
-		format: "audio",
+		format,
 		isLoading: true,
 		isResetting: false,
 		isConfirmingReset: false,

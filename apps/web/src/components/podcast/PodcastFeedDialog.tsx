@@ -1,4 +1,5 @@
 import { authClient } from "@carlnotes/client/authClient"
+import type { PodcastEpisodeFormat } from "@carlnotes/contracts/podcast"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { toBrowserPlatform } from "@carlnotes/contracts/userAgent"
 import {
@@ -36,18 +37,21 @@ export const podcastFeedDialogElements: PodcastFeedDialogElements = {
 }
 
 /**
- * Adapts shared feed state and composition to the browser dialog, clipboard, and podcast app links.
+ * Adapts shared feed state and composition to the browser dialog, clipboard, and podcast app links, opening on the
+ * given feed or else the podcast feed.
  */
 export function PodcastFeedDialog({
 	topic,
+	initialFormat,
 	onClose,
 }: {
 	topic: Pick<TopicResponse, "id" | "name" | "visibility">
+	initialFormat?: PodcastEpisodeFormat
 	onClose: () => void
 }) {
 	// load this account’s feed and the browser’s supported podcast app
 	const { data: session } = authClient().useSession()
-	const feed = usePodcastFeed({ topicId: topic.id, userId: session?.user.id ?? null })
+	const feed = usePodcastFeed({ topicId: topic.id, userId: session?.user.id ?? null, initialFormat })
 	const platform = useBrowserValue(readBrowserPlatform, "other")
 	const appLink = feed.chosenFeedUrl ? toPodcastAppLink({ platform, feedUrl: feed.chosenFeedUrl }) : null
 

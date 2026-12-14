@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { toPlayerVisitEvent, toPublicPodcastEpisodeProperties } from "./visitAnalytics"
+import { toPlayerVisitEvent, toPublicPodcastEpisodeProperties, toReportedEvent, toVisitRef } from "./visitAnalytics"
 
 // keep protected identifiers out of playback and feed analytics on both platforms
 test("podcast analytics attribute only public episodes", () => {
@@ -33,5 +33,22 @@ test("a Topic Post Discussion's play is its own event by ids, and its finish rep
 	expect(toPlayerVisitEvent("visit_episode_completed", episode)).toEqual({
 		event: "visit_episode_completed",
 		properties: { episodeId: "episode-1", topicId: "topic-1" },
+	})
+})
+
+test("a page view reports a known ref alone", () => {
+	expect(toVisitRef("?ref=topic-widget")).toBe("topic-widget")
+	expect(toVisitRef("?theme=dark&ref=topic-widget")).toBe("topic-widget")
+	expect(toVisitRef("?ref=somewhere-else")).toBeUndefined()
+	expect(toVisitRef("")).toBeUndefined()
+})
+
+test("a widget ref's landing url reports no query string", () => {
+	const reportedEvent = toReportedEvent({
+		properties: { $current_url: "https://carlnotes.com/topics/topic-1/coffee?ref=topic-widget", ref: "topic-widget" },
+	})
+	expect(reportedEvent?.properties).toEqual({
+		$current_url: "https://carlnotes.com/topics/:id/:slug",
+		ref: "topic-widget",
 	})
 })

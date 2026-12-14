@@ -16,22 +16,25 @@ import { McpViewReactionRow } from "./McpViewReactionRow"
 import { useMcpViewData } from "./mcpViewHost"
 
 /**
- * A finding's title as a link only, with the pill of the chapter that narrates it, and whatever line goes under it.
+ * A finding's title as a link only, to its Resource or to the given href, with the pill of the chapter that narrates
+ * it, and whatever line goes under it.
  */
 export function McpViewFindingTitle({
 	topicFinding,
 	podcastEpisode,
+	href,
 	children,
 }: {
 	topicFinding: TopicFinding
 	podcastEpisode?: PodcastEpisode | null
+	href?: string
 	children?: ReactNode
 }) {
 	return (
 		<div className="min-w-0">
 			<AnchorLink
-				href={topicFinding.url}
-				isUserContent
+				href={href ?? topicFinding.url}
+				isUserContent={!href}
 				className={cn("text-sm hover:underline", toTopicFindingTitleClass(topicFinding.isConsumed))}
 			>
 				{topicFinding.title ?? topicFinding.url}

@@ -9,7 +9,7 @@ import { subscriptions, topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
 import { trackEvent } from "@carlnotes/server/analytics"
 import { zValidator } from "@hono/zod-validator"
-import { and, eq, inArray, or } from "drizzle-orm"
+import { and, eq, inArray, or, sql } from "drizzle-orm"
 import { Hono } from "hono"
 import { isAllowed } from "../authorization"
 import { type AnalyticsProperties, type AppEnv, currentUser, toAnalyticsProperties } from "../currentUser"
@@ -18,14 +18,15 @@ import { deletePodcastFeedToken } from "../podcast/podcastFeedTokens"
 import { loadOwnedTopic, verifiedEmailQuery } from "./permissions"
 import { updateTopicSubscriberCount } from "./subscriberCounts"
 
-// the user, the topic, whether to subscribe or unsubscribe, the request's analytics properties, and where the change
-// came from: the topic page unless it names the mcp server
+// the user, the topic, whether to subscribe or unsubscribe, the request's analytics properties, where the change came
+// from (the topic page unless it names the mcp server), and whether a reactivation keeps the email preference off
 type SetTopicSubscriptionOptions = {
 	userId: string
 	topicId: string
 	isSubscribed: boolean
 	analyticsProperties: AnalyticsProperties
 	subscriptionSource?: "page" | "mcp"
+	isEmailPreferenceKept?: boolean
 }
 
 /**
@@ -38,6 +39,7 @@ export async function setTopicSubscription({
 	isSubscribed,
 	analyticsProperties,
 	subscriptionSource = "page",
+	isEmailPreferenceKept = false,
 }: SetTopicSubscriptionOptions): Promise<boolean> {
 	// only a visible topic can be subscribed to
 	const [topic] = await db.select().from(topics).where(eq(topics.id, topicId))
@@ -81,7 +83,7 @@ export async function setTopicSubscription({
 	}
 
 	// subscribing reactivates an existing subscription row or inserts a new one, and the user's own news reads the Topic
-	await activateSubscription({ userId, topicId })
+	await activateSubscription({ userId, topicId, isEmailRestored: !isEmailPreferenceKept })
 	await clearOwnTopicUpdates(userId)
 	trackEvent("topic_subscribed", userId, subscriptionProperties)
 	return true
@@ -176,19 +178,22 @@ export async function setSubscriptionEmailEnabled(
 
 /**
  * Reactivate an existing subscription row or insert a new one. Accepting an invite token joins through here too.
+ * Reactivating an inactive row turns its email back on, unless the caller keeps the email preference.
  */
 export async function activateSubscription({
 	userId,
 	topicId,
+	isEmailRestored = true,
 	transaction,
 }: {
 	userId: string
 	topicId: string
+	isEmailRestored?: boolean
 	transaction?: DbTransaction
 }): Promise<void> {
 	if (!transaction) {
 		return db.transaction((lockedTransaction) =>
-			activateSubscription({ userId, topicId, transaction: lockedTransaction }),
+			activateSubscription({ userId, topicId, isEmailRestored, transaction: lockedTransaction }),
 		)
 	}
 
@@ -198,13 +203,18 @@ export async function activateSubscription({
 		throw new PersonalSourcesConversionError()
 	}
 
+	// an unfollow turned the email off, so a follow after it turns the email back on. an active row keeps its preference
+	const restoredEmail = isEmailRestored
+		? { isEmailEnabled: sql`case when ${subscriptions.isActive} then ${subscriptions.isEmailEnabled} else true end` }
+		: {}
+
 	// restore the subscription and its delivery frequency in the same transaction as the count
 	await transaction
 		.insert(subscriptions)
 		.values({ topicId, subscriberUserId: userId, frequency: topic.frequency })
 		.onConflictDoUpdate({
 			target: [subscriptions.topicId, subscriptions.subscriberUserId],
-			set: { isActive: true, frequency: topic.frequency },
+			set: { isActive: true, frequency: topic.frequency, ...restoredEmail },
 		})
 	await updateTopicSubscriberCount(topicId, transaction)
 }
@@ -218,11 +228,12 @@ export const subscriptionsRoute = new Hono<AppEnv>()
 			return context.json({ error: "unauthorized" }, 401)
 		}
 		// subscribe, reactivate, or deactivate the current user's subscription to a public or invite topic
-		const { isSubscribed } = context.req.valid("json")
+		const { isSubscribed, isEmailPreferenceKept } = context.req.valid("json")
 		const isTopicSubscriptionSet = await setTopicSubscription({
 			userId,
 			topicId: context.req.param("id"),
 			isSubscribed,
+			isEmailPreferenceKept,
 			analyticsProperties: toAnalyticsProperties(context),
 		})
 		return isTopicSubscriptionSet ? context.json({ ok: true }) : context.json({ error: "forbidden" }, 403)

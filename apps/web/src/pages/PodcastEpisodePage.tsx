@@ -1,7 +1,12 @@
 import { authClient } from "@carlnotes/client/authClient"
 import { fetchPodcastEpisodePageRead } from "@carlnotes/client/pageReadClient"
 import { fetchPodcastEpisodePage } from "@carlnotes/client/podcastEpisodeClient"
-import { isPublishedPodcastEpisode, type PodcastEpisode } from "@carlnotes/contracts/podcast"
+import {
+	isPublishedPodcastEpisode,
+	PODCAST_FEED_DIALOG_KEY,
+	type PodcastEpisode,
+	toPodcastFeedDialogFormat,
+} from "@carlnotes/contracts/podcast"
 import type { PodcastEpisodePageResponse } from "@carlnotes/contracts/podcastEpisodePage"
 import { FILM_ANCHOR_ID } from "@carlnotes/contracts/podcastEpisodes"
 import { isTopicSlugStale, toPodcastEpisodePath, toTopicPath } from "@carlnotes/contracts/seo"
@@ -34,6 +39,7 @@ import { NewTopicButton, useNewTopicDialog } from "@/components/topic/TopicEdito
 import { TopicGateNotice } from "@/components/topic/TopicGateNotice"
 import { useLoadInBrowser } from "@/hooks/useBrowserValue"
 import { usePageTitle } from "@/hooks/usePageTitle"
+import { useSearchParams } from "@/hooks/useSearchParams"
 import {
 	NARROW_SCREEN_HIDDEN_CLASS,
 	PAGE_BUTTON_ROW_CLASS,
@@ -63,10 +69,19 @@ export function PodcastEpisodePage() {
 	// whether the episode's topic is an invite topic the user may not see
 	const [isTopicGated, setIsTopicGated] = useState(false)
 
-	// the podcast feed dialog's open state, the actions menu's open dialog, and the New Topic button's dialog
-	const [isPodcastFeedDialogOpen, setIsPodcastFeedDialogOpen] = useState(false)
+	// the podcast feed dialog's open state, open on arrival on the feed a url's Subscribe names, the actions menu's open
+	// dialog, and the New Topic button's dialog
+	const podcastFeedDialogFormat = toPodcastFeedDialogFormat(useSearchParams().get(PODCAST_FEED_DIALOG_KEY))
+	const [isPodcastFeedDialogOpen, setIsPodcastFeedDialogOpen] = useState(podcastFeedDialogFormat !== null)
 	const [openDialog, setOpenDialog] = useState<PodcastEpisodeDialog | null>(null)
 	const { openNewTopicDialog, newTopicDialog } = useNewTopicDialog()
+
+	// open the feed dialog if the url comes to name a feed while the page stays open, as a back navigation can
+	useEffect(() => {
+		if (podcastFeedDialogFormat) {
+			setIsPodcastFeedDialogOpen(true)
+		}
+	}, [podcastFeedDialogFormat])
 
 	// load the page read in the browser unless the server already loaded this podcast episode page and set the page title
 	const loadPodcastEpisodePage = useCallback((): void => {
@@ -263,6 +278,7 @@ export function PodcastEpisodePage() {
 			{isPodcastFeedDialogOpen && (
 				<PodcastFeedDialog
 					topic={{ id: topic.id, name: topic.name, visibility: topic.visibility }}
+					initialFormat={podcastFeedDialogFormat ?? undefined}
 					onClose={() => setIsPodcastFeedDialogOpen(false)}
 				/>
 			)}

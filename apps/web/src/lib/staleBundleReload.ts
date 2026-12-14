@@ -1,4 +1,5 @@
 // reloads the page once if a deploy removed a chunk that the open page still asks for, so the page loads the new build
+import { readTabValue, writeTabValue } from "./tabStorage"
 
 // where the time of the last reload is kept for this tab, and how soon a second failure counts as a missing chunk
 const STALE_BUNDLE_RELOAD_KEY = "carlnotes:stale-bundle-reload-at"
@@ -33,22 +34,13 @@ export function shouldReloadForStaleBundle(lastReloadAt: number | null, now: num
 
 // the time of this tab's last reload for a stale chunk, or null if there was none or storage is blocked
 function readLastReloadAt(): number | null {
-	try {
-		const storedReloadAt = Number(sessionStorage.getItem(STALE_BUNDLE_RELOAD_KEY))
-		return storedReloadAt > 0 ? storedReloadAt : null
-	} catch {
-		return null
-	}
+	const storedReloadAt = Number(readTabValue(STALE_BUNDLE_RELOAD_KEY))
+	return storedReloadAt > 0 ? storedReloadAt : null
 }
 
 // keep the time of this reload for the tab, and return whether storage kept it
 function writeLastReloadAt(reloadAt: number): boolean {
-	try {
-		sessionStorage.setItem(STALE_BUNDLE_RELOAD_KEY, String(reloadAt))
-		return true
-	} catch {
-		return false
-	}
+	return writeTabValue(STALE_BUNDLE_RELOAD_KEY, String(reloadAt))
 }
 
 // the messages Chrome, Safari, and Firefox give a dynamic import whose file the server no longer has

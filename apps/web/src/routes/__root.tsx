@@ -1,6 +1,7 @@
 import { authClient } from "@carlnotes/client/authClient"
 import { SITE_TITLE } from "@carlnotes/contracts/seo"
 import { SITE_URL } from "@carlnotes/contracts/site"
+import { isEmbedPath } from "@carlnotes/contracts/topicWidgets"
 import { TopicVideoDialogProvider } from "@carlnotes/core/components/TopicVideoDialogProvider"
 import { useTopicUpdatesWriteInvalidation } from "@carlnotes/core/hooks/useTopicUpdates"
 import { DARK_CLASS_SCRIPT } from "@carlnotes/nightshift/theme"
@@ -93,9 +94,22 @@ function RootShell({ children }: { children: ReactNode }) {
 	)
 }
 
-// the routed page inside the query client every page shares, beside the visit analytics and the toast host
+// the routed page, which reads the session on every path but a widget's. a widget renders as a visitor in a frame on
+// another site, so it never asks for a session
 function RootComponent() {
+	// select the one fact the root needs, so a navigation inside the app does not render the root again
+	const isTopicWidgetPage = useLocation({ select: (location) => isEmbedPath(location.pathname) })
+	return isTopicWidgetPage ? <RootPage userId={null} /> : <SessionRootPage />
+}
+
+// the routed page with the signed-in user's id, or none for a visitor
+function SessionRootPage() {
 	const { data: session } = authClient().useSession()
+	return <RootPage userId={session?.user.id ?? null} />
+}
+
+// the routed page inside the query client every page shares, beside the visit analytics and the toast host
+function RootPage({ userId }: { userId: string | null }) {
 	// create one query client for each server request and each page load in the browser, with no focus re-fetch and no
 	// automatic retry
 	const [queryClient] = useState(
@@ -106,7 +120,7 @@ function RootComponent() {
 	return (
 		<QueryClientProvider client={queryClient}>
 			<VisitAnalytics />
-			<TopicVideoDialogProvider viewerId={session?.user.id ?? null}>
+			<TopicVideoDialogProvider viewerId={userId}>
 				<Outlet />
 			</TopicVideoDialogProvider>
 			{/* the toast host for every route */}

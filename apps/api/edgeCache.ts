@@ -2,6 +2,7 @@
 
 import { type DashboardKind, dashboardKinds } from "@carlnotes/contracts/dashboards"
 import { toPlatformDashboardWindow } from "@carlnotes/contracts/platformDashboard"
+import { isEmbedPath } from "@carlnotes/contracts/topicWidgets"
 import { clearPages } from "@carlnotes/db/clearPages"
 import {
 	HOME_PAGE_CACHE_TAG,
@@ -54,8 +55,11 @@ const OLD_IMAGE_CACHE_CONTROL = "public, max-age=60"
  */
 export function setRenderedCacheHeaders(request: Request, response: Response, routeCacheTags: string[] = []): void {
 	// mark the response private if the request has a session cookie or an authorization header, or if the response is
-	// not a page or a permanent redirect, or sets a cookie
-	const isShareableStatus = response.status === 200 || response.status === 301 || response.status === 308
+	// not a page, a permanent redirect, or a widget's not-found page, or sets a cookie. a widget's not-found page is
+	// shared under its topic's tag, because a frame on another site asks for it on every view until the topic's purge
+	const isWidgetNotFound = response.status === 404 && isEmbedPath(new URL(request.url).pathname)
+	const isShareableStatus =
+		response.status === 200 || response.status === 301 || response.status === 308 || isWidgetNotFound
 	const isShared = isShareableStatus && !hasCredentials(request) && !response.headers.has("Set-Cookie")
 	if (!isShared) {
 		response.headers.set("Cache-Control", PRIVATE_CACHE_CONTROL)
@@ -90,9 +94,9 @@ const TOPIC_POST_PAGE_READ_PATH_PATTERN = /^\/api\/topic-posts\/([^/]+)\/page$/
 // a Dashboard's page read's path, with the Dashboard's kind and its person's or team's id
 const DASHBOARD_PAGE_READ_PATH_PATTERN = /^\/api\/dashboards\/([^/]+)\/([^/]+)\/page$/
 
-// a topic page's path, with or without its slug, a podcast episode page's or a Topic Post page's after it, or the
-// topic's or its podcast episode's page read, with the topic's id
-const TOPIC_PATH_PATTERN = /^\/(?:api\/)?topics\/([^/]+)(?:\/|$)/
+// a topic page's path, with or without its slug, a podcast episode page's or a Topic Post page's after it, the
+// topic's or its podcast episode's page read, or the topic's widget, with the topic's id
+const TOPIC_PATH_PATTERN = /^\/(?:api\/|embed\/)?topics\/([^/]+)(?:\/|$)/
 
 // the tags a page carries beside the rendered tag: the home's for the home page and its payload, a profile's own for
 // a profile page and its payloads, a team's own for a team page and its page read, a Dashboard's own for its page

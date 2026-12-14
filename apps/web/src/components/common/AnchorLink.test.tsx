@@ -3,7 +3,7 @@ import { expect, mock, test } from "bun:test"
 import { act } from "react"
 import { renderWithRouter } from "@/components/chat/renderWithRouter"
 import { renderTestHook } from "@/lib/hookTestHarness"
-import { AnchorLink, LinkBaseUrlContext, LinkOpenerContext } from "./AnchorLink"
+import { AnchorLink, LinkBaseUrlContext, LinkOpenerContext, LinkRefContext } from "./AnchorLink"
 
 // a scheme link and a server path are plain anchors with no target and no rel, and an api file keeps its download
 test("a scheme link and a server path render plain anchors", async () => {
@@ -100,6 +100,9 @@ test("host links resolve against the connected site when the sandbox rejects a d
 			["http://localhost:5173/topics/terrarium"],
 			["https://en.wikipedia.org/wiki/Terrarium"],
 		])
+
+		// each link opens a new tab on its own too, so a click before the page hydrates never loads it in the frame
+		expect(links.map((link) => link.target)).toEqual(["_blank", "_blank"])
 	} finally {
 		await hook.close()
 	}
@@ -118,4 +121,47 @@ test("Codex chat links open the app while action links remain inert", async () =
 	expect(html).toContain(`<a href="${reference}">Conversation</a>`)
 	expect(html).not.toContain('href="codex://threads/new')
 	expect(html).not.toContain('href="codex://settings')
+})
+
+// under a ref, a link on the site's own origin includes it in its href and its opened url, before the fragment, and a
+// link to another origin and a link with no ref stay as they are
+test("a link under a ref includes it on the site's origin alone", async () => {
+	const openLink = mock((_url: string) => {})
+	const hook = await renderTestHook(
+		() => null,
+		() => (
+			<LinkBaseUrlContext.Provider value="https://carlnotes.com">
+				<LinkOpenerContext.Provider value={openLink}>
+					<LinkRefContext.Provider value="topic-widget">
+						<AnchorLink href="/topics/topic-1/coffee/episodes/1#film">Watch</AnchorLink>
+						<AnchorLink href="https://example.com/article">Article</AnchorLink>
+					</LinkRefContext.Provider>
+					<AnchorLink href="/topics/topic-1/coffee">Topic</AnchorLink>
+				</LinkOpenerContext.Provider>
+			</LinkBaseUrlContext.Provider>
+		),
+	)
+	try {
+		// each href, which a middle click or a copied address reads
+		const links = [...hook.container.querySelectorAll<HTMLAnchorElement>("a")]
+		expect(links.map((link) => link.getAttribute("href"))).toEqual([
+			"https://carlnotes.com/topics/topic-1/coffee/episodes/1?ref=topic-widget#film",
+			"https://example.com/article",
+			"https://carlnotes.com/topics/topic-1/coffee",
+		])
+
+		// the urls a click opens
+		await act(async () => {
+			for (const link of links) {
+				link.click()
+			}
+		})
+		expect(openLink.mock.calls).toEqual([
+			["https://carlnotes.com/topics/topic-1/coffee/episodes/1?ref=topic-widget#film"],
+			["https://example.com/article"],
+			["https://carlnotes.com/topics/topic-1/coffee"],
+		])
+	} finally {
+		await hook.close()
+	}
 })

@@ -425,38 +425,42 @@ sheet closes, which `components/podcast/PodcastEpisodeTranscript.tsx` draws unde
 a reader who may read fix prompts. The Topics feed and inspection page share the Report button. The report's Fix all and
 Fix actions use `FixPromptExportButton` and `FixPromptExportDialog`, whose Share opens the share sheet with the prompt
 through `shareText` in `components/share/shareSheet.ts` in place of the web's Download.
-`components/topic/TopicNotePopover.tsx` adapts core's `TopicNotePopover`, a Topic's note in a sheet under the note icon
-of a search row and a news row, and `components/social/CommentMentionBadge.tsx` core's mention badge, a count whose
-press opens `components/social/CommentMentionList.tsx` in a sheet, right after the title of the podcast episode screen
-and of the Topic Post screen. `PageUpdateCountBadge` in `components/common/UpdateCountBadge.tsx` opens the same list on
-a press while a Comment Mention waits and no chat mention does, as the web's does.
-`components/topic/TopicImageEditor.tsx` adapts the editor's image block, with the device's photo picker for its file
-picker. `components/topic/TopicImageButton.tsx` is the image as a button with a camera in its corner, and the screen
-header's image, which is that button for an editor. `components/topic/TopicImageLink.tsx` adapts core's
-`TopicImageLink`, the image inside an `AnchorLink` to the screen of what it shows, the web's `TopicImageLink`: a search
-row's, a news row's, and a Topics row's image, the Topic's image in a Finding's and a Topic Post's sheet, each no
-accessibility element of its own beside the title that opens the same screen, and the full-width image of the Topic
-roast and Topic Post sheets, each with its name, whose press also closes the sheet. It compares the image's path, mapped
-through `toPlatformPath`, with the open route, and the open screen's own image is a plain image.
-`components/topic/EditImageDialog.tsx` is the Edit topic image and Edit podcast image sheet that the header image opens,
-and the Edit film sheet that the Edit film option opens from the action menu of the podcast episode screen and of the
-topic screen, and `components/podcast/EditPodcastEpisodeDialog.tsx` the Edit podcast sheet of both screens' menus, the
-web's dialogs of those names. `toEditOptions` in `components/search/pageActionOptions.ts` lists Edit topic, or Edit
-inspection in its place for an inspection Topic, which opens the edit sheet with its workspaces at the bottom, Edit
-film, and Edit podcast in the web's order, and the file also holds the Add topic to team and Share topic options and
-their labels, as both those screens' menus offer them. `components/podcast/PodcastEpisodeHeader.tsx` holds the podcast
-episode screen's header and `components/podcast/PodcastEpisodeSkeleton.tsx` its loading state, the web's files of the
-same names, and `components/branding/NoteIconButton.tsx` the note tile as the button that opens a Topic roast sheet or a
-Topic Post's info sheet. `SearchRowTopicLink` in `components/search/SearchRowTopicLink.tsx` opens a search row's or a
-news row's Topic without opening the surrounding finding sheet, the web's `SearchRowTopicLink`.
-`src/topicImageClasses.ts` holds the classes of a topic image in a header row, a Topics row, and the Topic roast sheet,
-matching the web's topic images at phone width. `src/hooks/useCardGlow.ts` holds the glow while a finger is on a card, a
-topic image link, a film poster, or a header avatar, held for 300 milliseconds so a tap shows it, the counterpart of the
-web's card glow class. `AnchorLink` takes it with `hasCardGlow`. `src/pageButtonClasses.ts` holds the classes of a
-screen's top row of buttons, the counterpart of the web's page button classes. `PLAIN_PAGE_BUTTON_CLASS` is the plain
-button at the row's left, the card's fill and border with a muted label and an icon that alone takes the highlight
-color, and `HIGHLIGHTED_PAGE_BUTTON_CLASS` the one highlighted button at its right and the button of a titled header
-row. Both go on the default `Button`, so the two draw at one size, 36 points tall with the hit slop to the touch target.
+`components/share/ShareTopic.tsx`'s sheet adds the Add topic widget option, which turns the sheet into core's
+`TopicWidgetDialog` with the elements of `components/common/copyFormatsDialogElements.tsx`, whose
+`useCopyFormatsDialogElements` returns focus to the share trigger, and its own `TopicWidgetPreview`, the live widget in
+a `react-native-webview`. The inspection README badge uses the same elements. `components/topic/TopicNotePopover.tsx`
+adapts core's `TopicNotePopover`, a Topic's note in a sheet under the note icon of a search row and a news row, and
+`components/social/CommentMentionBadge.tsx` core's mention badge, a count whose press opens
+`components/social/CommentMentionList.tsx` in a sheet, right after the title of the podcast episode screen and of the
+Topic Post screen. `PageUpdateCountBadge` in `components/common/UpdateCountBadge.tsx` opens the same list on a press
+while a Comment Mention waits and no chat mention does, as the web's does. `components/topic/TopicImageEditor.tsx`
+adapts the editor's image block, with the device's photo picker for its file picker.
+`components/topic/TopicImageButton.tsx` is the image as a button with a camera in its corner, and the screen header's
+image, which is that button for an editor. `components/topic/TopicImageLink.tsx` adapts core's `TopicImageLink`, the
+image inside an `AnchorLink` to the screen of what it shows, the web's `TopicImageLink`: a search row's, a news row's,
+and a Topics row's image, the Topic's image in a Finding's and a Topic Post's sheet, each no accessibility element of
+its own beside the title that opens the same screen, and the full-width image of the Topic roast and Topic Post sheets,
+each with its name, whose press also closes the sheet. It compares the image's path, mapped through `toPlatformPath`,
+with the open route, and the open screen's own image is a plain image. `components/topic/EditImageDialog.tsx` is the
+Edit topic image and Edit podcast image sheet that the header image opens, and the Edit film sheet that the Edit film
+option opens from the action menu of the podcast episode screen and of the topic screen, and
+`components/podcast/EditPodcastEpisodeDialog.tsx` the Edit podcast sheet of both screens' menus, the web's dialogs of
+those names. `toEditOptions` in `components/search/pageActionOptions.ts` lists Edit topic, or Edit inspection in its
+place for an inspection Topic, which opens the edit sheet with its workspaces at the bottom, Edit film, and Edit podcast
+in the web's order, and the file also holds the Add topic to team and Share topic options and their labels, as both
+those screens' menus offer them. `components/podcast/PodcastEpisodeHeader.tsx` holds the podcast episode screen's header
+and `components/podcast/PodcastEpisodeSkeleton.tsx` its loading state, the web's files of the same names, and
+`components/branding/NoteIconButton.tsx` the note tile as the button that opens a Topic roast sheet or a Topic Post's
+info sheet. `SearchRowTopicLink` in `components/search/SearchRowTopicLink.tsx` opens a search row's or a news row's
+Topic without opening the surrounding finding sheet, the web's `SearchRowTopicLink`. `src/topicImageClasses.ts` holds
+the classes of a topic image in a header row, a Topics row, and the Topic roast sheet, matching the web's topic images
+at phone width. `src/hooks/useCardGlow.ts` holds the glow while a finger is on a card, a topic image link, a film
+poster, or a header avatar, held for 300 milliseconds so a tap shows it, the counterpart of the web's card glow class.
+`AnchorLink` takes it with `hasCardGlow`. `src/pageButtonClasses.ts` holds the classes of a screen's top row of buttons,
+the counterpart of the web's page button classes. `PLAIN_PAGE_BUTTON_CLASS` is the plain button at the row's left, the
+card's fill and border with a muted label and an icon that alone takes the highlight color, and
+`HIGHLIGHTED_PAGE_BUTTON_CLASS` the one highlighted button at its right and the button of a titled header row. Both go
+on the default `Button`, so the two draw at one size, 36 points tall with the hit slop to the touch target.
 `PAGE_BUTTON_ROW_CLASS` is the row, and each screen adds the margins that keep 16 points above it, from the search bar,
 and 16 points below it. `AVATAR_HEADER_BUTTON_ROW_CLASS` is that row with `PageScreen`'s margins, which the screen and
 its loading state share. `src/components/common/PageHeaderRow.tsx` holds the avatar header's row and

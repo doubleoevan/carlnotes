@@ -3,12 +3,24 @@ import type { Visibility } from "./enums"
 import type { PodcastEpisodeFormat } from "./podcast"
 import { toReportedPath } from "./reportedPath"
 import { toDiscussionTopicPostId } from "./topicPostDiscussions"
+import { TOPIC_WIDGET_REF } from "./topicWidgets"
 
 // the property of a web vitals event with one metric in it, which repeats the page's url
 const WEB_VITALS_METRIC_PATTERN = /^\$web_vitals_\w+_event$/
 
 // a value that reads as an absolute url
 const ABSOLUTE_URL_PATTERN = /^https?:\/\//
+
+// the refs a page view reports, each naming where the link that opened the page came from
+const VISIT_REFS: ReadonlySet<string> = new Set([TOPIC_WIDGET_REF])
+
+/**
+ * Returns the ref a page's query names if it is a known one, for its page view to report.
+ */
+export function toVisitRef(search: string): string | undefined {
+	const ref = new URLSearchParams(search).get("ref")
+	return ref && VISIT_REFS.has(ref) ? ref : undefined
+}
 
 /**
  * Shapes recognized route IDs and slugs and removes query strings and fragments from reported paths and URLs.

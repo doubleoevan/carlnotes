@@ -37,6 +37,9 @@ profile through `toTestProfile`, to both apps' stories and shared-component test
 slots, the write payloads, the edit time, and `toSocialEventTarget` and `toCommentEventTarget`, how a kind reads in an
 analytics event's name. `socialText.ts` holds the body limit, the plain-text schema, the mention parsing, and the urls a
 shared Comment's body holds. `socialRouteContracts.ts` holds the routes the social client reaches.
+`topicWidgets.ts` holds the topic widget's shared names: its themes, its path, its ref, its resize script's path, the
+height message a widget posts, the request the script sends for it, the font message the script sends a sized widget,
+and `isEmbedPath`, which the web root reads to skip the session on a framed page.
 `statusReads.ts` holds the status reads a page's poll sends, a film's, a Topic Post Discussion's, a Topic's latest
 Scan's with its counts and its newest podcast episode's status, and an inspection Topic's latest Inspection's with its
 stage as a display enum, and `statusReadRouteContracts.ts` their routes after `/api/status/`.

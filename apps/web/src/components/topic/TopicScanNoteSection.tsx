@@ -6,8 +6,9 @@ import {
 	toTopicScanNoteMarkdownOptions,
 } from "@carlnotes/core/lib/topicScanRecap"
 import { SpeechPlaybackButton } from "@/components/chat/SpeechPlaybackButton"
+import { toNotesMarkdown } from "@/lib/notesMarkdown"
 import { TopicInfoSection as InfoSection } from "./TopicInfoSection"
-import { NumberedTopicFindingList, ScrollNote, TopicScanNote, toNotesMarkdown } from "./TopicScanRecap"
+import { NumberedTopicFindingList, ScrollNote, TopicScanNote } from "./TopicScanRecap"
 
 /**
  * Keeps the opening playback control outside the clipped preview.

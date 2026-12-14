@@ -16,7 +16,6 @@ import {
 	type TopicScanRecapProps,
 } from "@carlnotes/core/components/TopicScanRecap"
 import { toSafeNoteMarkdown } from "@carlnotes/core/lib/safeNoteMarkdown"
-import { toNotesMarkdown as toSharedNotesMarkdown } from "@carlnotes/core/lib/topicScanRecap"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { astToJSX } from "markdown-to-jsx/react"
 import type * as React from "react"
@@ -103,13 +102,6 @@ export function ScrollNote({
 			{children}
 		</ScrollBox>
 	)
-}
-
-/**
- * Copies note Markdown with this browser's origin, or relative links during server rendering.
- */
-export function toNotesMarkdown(options: Parameters<typeof toSharedNotesMarkdown>[0]): string {
-	return toSharedNotesMarkdown({ ...options, origin: typeof window === "undefined" ? "" : window.location.origin })
 }
 
 /**

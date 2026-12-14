@@ -19,12 +19,12 @@ import { LinkPreviewCard } from "@/components/common/LinkPreviewCard"
 import { LinkPreviewLoading } from "@/components/common/LinkPreviewLoading"
 import { ScrollBox } from "@/components/common/ScrollBox"
 import { PodcastEpisodePlayButton } from "@/components/podcast/PodcastEpisodePlayButton"
+import { toNotesMarkdown } from "@/lib/notesMarkdown"
 import { SECTION_LABEL_CLASS, STANDALONE_LINK_CLASS } from "@/lib/styleClasses"
 import { TopicByline } from "./TopicByline"
 import { TopicImageLink } from "./TopicImageLink"
 import { TopicInfoSection as InfoSection } from "./TopicInfoSection"
 import type { TopicResourceInfoTopic } from "./TopicResourceInfo"
-import { toNotesMarkdown } from "./TopicScanRecap"
 
 /**
  * A topic finding's link preview, the Topic finding note in a scroll box, the sender's private annotation, its topic linked

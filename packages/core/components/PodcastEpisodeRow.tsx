@@ -13,6 +13,9 @@ export type PodcastEpisodeRowProps = {
 	onRemovePodcastEpisode?: () => void
 	// the row's own play control, drawn in place of the play button
 	playButton?: ReactNode
+	// the Subscribe button of a film row or of a podcast row
+	filmSubscribeButton?: ReactNode
+	podcastSubscribeButton?: ReactNode
 }
 export type PodcastEpisodeRowElements = {
 	Row: ComponentType<{ children: ReactNode; className?: string }>
@@ -30,7 +33,8 @@ export type PodcastEpisodeRowElements = {
 }
 
 /**
- * Composes the episode row's distinct play, title, metadata, and permitted removal controls.
+ * Composes the episode row's distinct play, title, metadata, and permitted removal controls, with any control given
+ * under the details or at the row's end.
  */
 export function PodcastEpisodeRow({
 	podcastEpisode,
@@ -40,6 +44,8 @@ export function PodcastEpisodeRow({
 	className,
 	onRemovePodcastEpisode,
 	playButton,
+	filmSubscribeButton,
+	podcastSubscribeButton,
 	elements: { Row, Group, Play, Title, Metadata, Remove },
 }: PodcastEpisodeRowProps & { elements: PodcastEpisodeRowElements }) {
 	// combine playback state with the row metadata
@@ -64,7 +70,9 @@ export function PodcastEpisodeRow({
 					{toPodcastEpisodeTitleLabel(podcastEpisode)}
 				</Title>
 				<Metadata>{details.join(" · ")}</Metadata>
+				{filmSubscribeButton}
 			</Group>
+			{podcastSubscribeButton}
 			{onRemovePodcastEpisode && (
 				<Remove episodeNumber={podcastEpisode.episodeNumber} onRemovePodcastEpisode={onRemovePodcastEpisode} />
 			)}

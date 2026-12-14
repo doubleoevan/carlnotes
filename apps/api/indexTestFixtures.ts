@@ -53,7 +53,11 @@ export async function removeTestDirectories(): Promise<void> {
 
 // whether the fake server entry pauses its first render until a test resumes it, and how many of its first renders
 // throw an error
-export type CreateBundleDirectoryOptions = { isFirstRenderPaused?: boolean; failingRenderCount?: number }
+export type CreateBundleDirectoryOptions = {
+	isFirstRenderPaused?: boolean
+	failingRenderCount?: number
+	isCookieEchoed?: boolean
+}
 
 /**
  * Creates a fake directory with a bundle shaped like the one build:ui writes, whose server entry renders PAGE_HTML.
@@ -61,6 +65,7 @@ export type CreateBundleDirectoryOptions = { isFirstRenderPaused?: boolean; fail
 export async function createBundleDirectory({
 	isFirstRenderPaused = false,
 	failingRenderCount = 0,
+	isCookieEchoed = false,
 }: CreateBundleDirectoryOptions = {}): Promise<string> {
 	const root = await createTestDirectory("carl-bundle-")
 	await mkdir(join(root, UI_CLIENT_ROOT, "assets"), { recursive: true })
@@ -75,11 +80,14 @@ export async function createBundleDirectory({
 		"const firstRenderResume = Promise.withResolvers()",
 		"export const firstRenderStarted = firstRenderStart.promise",
 		"export const resumeFirstRender = firstRenderResume.resolve",
-		"export default { fetch: async () => {",
+		"export default { fetch: async (request) => {",
 		`if (++renderCount <= ${failingRenderCount}) { throw new Error("the render failed") }`,
 		"firstRenderStart.resolve()",
 		`if (${isFirstRenderPaused} && renderCount === 1) { await firstRenderResume.promise }`,
-		`return new Response(${JSON.stringify(PAGE_HTML)}, { headers: { "content-type": "text/html" } })`,
+		// a render that echoes the cookie it received in its body and sets a cookie of its own
+		isCookieEchoed
+			? `return new Response("cookie:" + (request.headers.get("cookie") ?? ""), { headers: { "content-type": "text/html", "set-cookie": "rendered=1" } })`
+			: `return new Response(${JSON.stringify(PAGE_HTML)}, { headers: { "content-type": "text/html" } })`,
 		"} }",
 	].join("\n")
 	await writeFile(join(root, UI_SERVER_ENTRY), serverEntryText)

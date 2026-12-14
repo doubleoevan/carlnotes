@@ -1,19 +1,24 @@
-import { showClientError } from "@carlnotes/client/apiClient"
+import { showClientError, toApiUrl } from "@carlnotes/client/apiClient"
 import { sendCreateTopicInvite } from "@carlnotes/client/topicClient"
 import { toInvitePath, toTopicFeedPath, toTopicPath } from "@carlnotes/contracts/seo"
 import { SITE_URL } from "@carlnotes/contracts/site"
 import type { TopicDetails } from "@carlnotes/contracts/topics"
+import { TopicWidgetDialog } from "@carlnotes/core/components/TopicWidgetDialog"
 import { useSubjectReportFlag } from "@carlnotes/core/hooks/useSubjectReport"
 import { toReportDialogTitle } from "@carlnotes/core/lib/reportCopy"
 import { toReportImageLabel } from "@carlnotes/core/lib/socialLabels"
 import { type SharedTopicPost, TOPIC_POST_LABELS } from "@carlnotes/core/lib/topicPosts"
+import { type TopicWidgetShareOptionState, toTopicWidgetShareOptionState } from "@carlnotes/core/lib/topicWidget"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { ICON_ACTION_CLASS } from "@carlnotes/nightshift/iconAction"
 import { useRecyclingState } from "@shopify/flash-list"
-import { Check, Flag, Link, Rss, Share as ShareIcon } from "lucide-react-native"
+import { Check, CodeXml, Flag, Link, Rss, Share as ShareIcon } from "lucide-react-native"
 import { type ComponentRef, useRef, useState } from "react"
 import { Pressable, View } from "react-native"
+import { WebView } from "react-native-webview"
 import { toActiveIconProps } from "@/activeIconProps"
+import { openExternalLink } from "@/components/common/AnchorLink"
+import { useCopyFormatsDialogElements } from "@/components/common/copyFormatsDialogElements"
 import { ReportIssueForm } from "@/components/common/ReportIssueDialog"
 import { Sheet, type SheetProps } from "@/components/common/Sheet"
 import { Button, toTouchTargetHitSlop } from "@/components/primitives/button"
@@ -106,6 +111,17 @@ export function ShareTopicSheet({
 	// the sheet turns into the report form for the topic or its image once either report option is pressed
 	const reportingSubjectKind = reportFlag.isReporting ? "topic" : imageReportFlag.isReporting ? "topicImage" : null
 	const reportingSubjectLabel = reportingSubjectKind === "topicImage" ? `the image of ${topic.name}` : topic.name
+
+	// the Add topic widget option, and its copy dialog, which takes the sheet's place because a sheet and a dialog never
+	// stack on a phone
+	const topicWidgetShareOptionState = toTopicWidgetShareOptionState({
+		visibility: topic.visibility,
+		isTopicPost: Boolean(topicPost),
+	})
+	const [isTopicWidgetOpen, setIsTopicWidgetOpen] = useState(false)
+	if (isTopicWidgetOpen) {
+		return <TopicWidgetSheet topic={topic} {...sheetProps} />
+	}
 	return (
 		<Sheet
 			title={reportingSubjectKind ? toReportDialogTitle(reportingSubjectLabel) : actions.shareTitle}
@@ -178,14 +194,15 @@ export function ShareTopicSheet({
 							}}
 						/>
 					)}
-					{actions.copyFallback ? (
-						<View className="gap-2 p-2">
-							<Text className="text-sm text-muted-foreground">Touch and hold the link to copy.</Text>
-							<Text selectable className="text-sm text-link">
-								{actions.copyFallback}
-							</Text>
-						</View>
-					) : null}
+					{/* the topic widget's copy dialog, live for a public topic. a post has no widget */}
+					<TopicWidgetShareOption
+						topicWidgetShareOptionState={topicWidgetShareOptionState}
+						onPress={() => {
+							handleShare("topic-widget")
+							setIsTopicWidgetOpen(true)
+						}}
+					/>
+					<CopyFallback url={actions.copyFallback} />
 					{/* the topic's report options, which a post's share leaves out */}
 					{!topicPost && (
 						<>
@@ -207,6 +224,70 @@ export function ShareTopicSheet({
 				</>
 			)}
 		</Sheet>
+	)
+}
+
+// the Add topic widget option, disabled off a public topic, and none in a post's share
+function TopicWidgetShareOption({
+	topicWidgetShareOptionState,
+	onPress,
+}: {
+	topicWidgetShareOptionState: TopicWidgetShareOptionState
+	onPress: () => void
+}) {
+	if (!topicWidgetShareOptionState) {
+		return null
+	}
+	return (
+		<ShareOption
+			label="Add topic widget"
+			icon={CodeXml}
+			isDisabled={topicWidgetShareOptionState === "disabled"}
+			onPress={onPress}
+		/>
+	)
+}
+
+// the link to copy by hand if the clipboard refused it
+function CopyFallback({ url }: { url: string | null | undefined }) {
+	if (!url) {
+		return null
+	}
+	return (
+		<View className="gap-2 p-2">
+			<Text className="text-sm text-muted-foreground">Touch and hold the link to copy.</Text>
+			<Text selectable className="text-sm text-link">
+				{url}
+			</Text>
+		</View>
+	)
+}
+
+// the topic widget's copy dialog in a sheet that returns focus to the share trigger
+function TopicWidgetSheet({
+	topic,
+	triggerRef,
+	onClose,
+}: { topic: ShareTopicDetails } & Pick<SheetProps, "triggerRef" | "onClose">) {
+	const elements = useCopyFormatsDialogElements(triggerRef)
+	return <TopicWidgetDialog topic={topic} elements={{ ...elements, Preview: TopicWidgetPreview }} onClose={onClose} />
+}
+
+/**
+ * The live topic widget from the api's origin, which scrolls inside a fixed height in the widget's copy dialog. A link
+ * the widget opens in a new tab opens in the app's browser.
+ */
+export function TopicWidgetPreview({ path, title }: { path: string; title: string }) {
+	return (
+		<View className="h-96 overflow-hidden rounded-md border border-border">
+			<WebView
+				source={{ uri: toApiUrl(path) }}
+				accessibilityLabel={title}
+				nestedScrollEnabled
+				onOpenWindow={(event) => void openExternalLink(event.nativeEvent.targetUrl)}
+				style={{ flex: 1, backgroundColor: "transparent" }}
+			/>
+		</View>
 	)
 }
 

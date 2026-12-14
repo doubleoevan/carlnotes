@@ -51,3 +51,8 @@ test("a route named like an object key is reported unchanged", () => {
 test("a podcast feed token reports as its route's shape", () => {
 	expect(toReportedPath("/podcast-feeds/Zm9vYmFyLXRva2Vu.xml")).toBe("/podcast-feeds/:token")
 })
+
+test("a topic widget's path reports its id by the topic route's shape", () => {
+	expect(toReportedPath("/embed/topics/topic-1")).toBe("/embed/topics/:id")
+	expect(toReportedPath("/embed/topics/topic-1?theme=dark")).toBe("/embed/topics/:id")
+})

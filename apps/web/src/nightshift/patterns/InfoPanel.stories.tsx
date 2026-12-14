@@ -8,7 +8,7 @@ import { Popover, PopoverAnchor, PopoverCloseButton, PopoverContent } from "@/co
 import { TopicFindingStats } from "@/components/topic/TopicFindingDetails"
 import { ResourceMetadata, TopicFindingSummary } from "@/components/topic/TopicFindingSummary"
 import { TopicFindingHeading } from "@/components/topic/TopicResourceInfo"
-import { toNotesMarkdown } from "@/components/topic/TopicScanRecap"
+import { toNotesMarkdown } from "@/lib/notesMarkdown"
 import {
 	DASHED_ROW_CLASS,
 	LIST_ROW_HOVER_CLASS,

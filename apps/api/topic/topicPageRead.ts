@@ -6,6 +6,7 @@ import { traceRequestStage } from "@carlnotes/server/monitoringTracing"
 import { loadTopicPageHead, toTopicPageHeadFromRows } from "../share/pageHead"
 import { loadTopicPageTopicPosts } from "../topicPost/topicPostCards"
 import { overlayUncheckedTopicImage } from "../uncheckedImageOverlays"
+import { loadTopicWithOwner } from "./accessibleFindings"
 import { loadTopicGateResponse } from "./helpers"
 import { loadTopicPageWithHeadRows } from "./topics"
 
@@ -119,10 +120,18 @@ async function buildTopicPageRead({
 	})
 	if (topicPageWithHeadRows?.topicHeadRows) {
 		const { topicPage, topicHeadRows } = topicPageWithHeadRows
-		return { head: toTopicPageHeadFromRows(topicHeadRows), topic: topicPage, topicGate: null }
+		const isTopicWidgetShown = topicPage.visibility === "public" && !(await isTopicOwnerAdminBlocked(topicId))
+		return { head: toTopicPageHeadFromRows(topicHeadRows), topic: topicPage, topicGate: null, isTopicWidgetShown }
 	}
 
 	// a topic the user may not open, or no topic
 	const head = await loadTopicPageHead(topicId)
-	return head ? { head, topic: null, topicGate: await loadTopicGateResponse(topicId) } : null
+	return head ? { head, topic: null, topicGate: await loadTopicGateResponse(topicId), isTopicWidgetShown: false } : null
+}
+
+// read whether the topic's owner is under an admin block, from the request's memoized read of the topic with its owner
+// that the page's load already sent
+async function isTopicOwnerAdminBlocked(topicId: string): Promise<boolean> {
+	const topicWithOwner = await loadTopicWithOwner(topicId)
+	return Boolean(topicWithOwner?.owner.adminBlockedAt)
 }

@@ -47,6 +47,8 @@ import { readApiProcessName } from "./processName"
 import { mcpRateLimiter, pageRenderRateLimiter } from "./rateLimit"
 import { RELEASE_PATH, RELEASES_PATH, releasesRoute } from "./releases"
 import { traceRequest } from "./requestTracing"
+import { renderTopicWidgetPage } from "./topicWidget/renderTopicWidgetPage"
+import { topicWidgetScriptRoute } from "./topicWidget/topicWidgetScript"
 import { checkTrustedProxies, toAuthRequest } from "./trustedProxies"
 import { checkRenderReadiness, importUiServerAtStartup, renderUiPage } from "./uiServer"
 
@@ -124,14 +126,18 @@ startRuntimeGauges({ processName, readPoolGauges, readExtraGauges: readApiExtraG
 const GOOGLE_MAPS_IMAGE_ORIGINS =
 	"https://*.googleapis.com https://*.gstatic.com https://*.google.com https://*.googleusercontent.com"
 
-// the default policy, used unless a route sets its own. images may come from a composer's local preview,
-// github, an avatar's photo host, and Google Maps' tiles, icons, and cursors. frames may come from the shared frame
-// sources
-const CONTENT_SECURITY_POLICY = toContentSecurityPolicy([
+// the directives of every page's policy. images may come from a composer's local preview, github, an avatar's photo
+// host, and Google Maps' tiles, icons, and cursors. frames may come from the shared frame sources
+const PAGE_POLICY_DIRECTIVES = [
 	`img-src 'self' blob: data: https://raw.githubusercontent.com ${GOOGLE_MAPS_IMAGE_ORIGINS} ${[...PROVIDER_PHOTO_ORIGINS].join(" ")}`,
 	FRAME_SOURCE_DIRECTIVE,
-	"frame-ancestors 'none'",
-])
+]
+
+// the default policy, used unless a route sets its own, which no other site may frame
+const CONTENT_SECURITY_POLICY = toContentSecurityPolicy([...PAGE_POLICY_DIRECTIVES, "frame-ancestors 'none'"])
+
+// the topic widget's policy, the default's with any site allowed to frame it
+const TOPIC_WIDGET_CONTENT_SECURITY_POLICY = toContentSecurityPolicy([...PAGE_POLICY_DIRECTIVES, "frame-ancestors *"])
 
 // the headers every response includes unless its route set its own: the policy, the referrer a cross-origin link sees
 // as the origin alone, and a browser that never sniffs a response's type
@@ -215,6 +221,8 @@ const server = new Hono<AppEnv>()
 	.route("/", contentRoute)
 	// the documents built per request, and the redirect from the old /pricing path
 	.route("/", documentsRoute)
+	// the script that sizes each topic widget frame on another site
+	.route("/", topicWidgetScriptRoute)
 	// the statically built docs site, which owns every /docs path. the docs assets under _astro have a content hash in
 	// their name, so they get cached like the ui bundle's
 	.on(
@@ -237,6 +245,10 @@ const server = new Hono<AppEnv>()
 	})
 	// the statically built Nightshift component browser, which owns every /nightshift path
 	.route("/", nightshiftRoute)
+	// the topic widget, the one page another site may frame, rendered as a visitor after the page guards
+	.on(["GET", "HEAD"], "/embed/topics/:topicId", ...PAGE_GUARDS, (context) =>
+		renderTopicWidgetPage(context.req.raw, TOPIC_WIDGET_CONTENT_SECURITY_POLICY),
+	)
 	// the built ui's files: hashed assets and whatever vite copied from the public folder
 	.on(["GET", "HEAD"], "*", serveStatic({ root: UI_CLIENT_ROOT, onFound: setBundleCacheControl }))
 	// a bundle file the build does not have is a plain 404, never a rendered page, so a stale asset url costs no render

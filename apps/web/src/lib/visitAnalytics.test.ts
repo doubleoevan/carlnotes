@@ -147,6 +147,8 @@ test("a film visit event sends only its ids, and nothing without a PostHog key",
 		captureVisitEvent("chat_suggested_reply_shown", { source: "local" })
 		captureVisitEvent("chat_suggested_reply_accepted", { source: "local" })
 		expect(capture).not.toHaveBeenCalled()
+
+		// the client's load sends the queued events in order
 		await startVisitAnalytics()
 		expect(capture.mock.calls.map(([name]) => name)).toEqual([
 			"visit_episode_video_section_toggled",
@@ -160,6 +162,37 @@ test("a film visit event sends only its ids, and nothing without a PostHog key",
 		])
 	} finally {
 		// restore the key and the spy
+		Bun.env.VITE_POSTHOG_KEY = previousKey
+		capture.mockRestore()
+		init.mockRestore()
+		register.mockRestore()
+	}
+})
+
+// a page opened from a topic widget link reports the widget's ref beside its url without the query
+test("a page view reports the widget ref and drops the query from its url", async () => {
+	const { startVisitAnalytics, captureVisit } = await import("./visitAnalytics")
+	const init = spyOn(posthog, "init").mockImplementation(() => posthog)
+	const register = spyOn(posthog, "register").mockImplementation(() => {})
+	const capture = spyOn(posthog, "capture").mockReturnValue(undefined)
+	const previousKey = Bun.env.VITE_POSTHOG_KEY
+	Bun.env.VITE_POSTHOG_KEY = "test-key"
+
+	// a window whose landing url names the widget ref, then an unknown ref
+	const location = { origin: "https://carlnotes.com", pathname: "/topics/topic-1/coffee", search: "?ref=topic-widget" }
+	Object.assign(globalThis, { window: { location } })
+	try {
+		await startVisitAnalytics()
+		captureVisit()
+		location.search = "?ref=elsewhere"
+		captureVisit()
+		expect(capture.mock.calls.map(([, properties]) => properties)).toEqual([
+			{ $current_url: "https://carlnotes.com/topics/topic-1/coffee", ref: "topic-widget" },
+			{ $current_url: "https://carlnotes.com/topics/topic-1/coffee" },
+		])
+	} finally {
+		// remove the window, then restore the key and the spies
+		Reflect.deleteProperty(globalThis, "window")
 		Bun.env.VITE_POSTHOG_KEY = previousKey
 		capture.mockRestore()
 		init.mockRestore()

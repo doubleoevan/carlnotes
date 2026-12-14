@@ -2,10 +2,6 @@ import { toTopicPath } from "@carlnotes/contracts/seo"
 import { toCountLabel } from "@carlnotes/contracts/text"
 import type { TopicDetails, TopicResponse } from "@carlnotes/contracts/topics"
 import { InspectionRepositoryLine } from "@carlnotes/core/components/InspectionRepositoryLine"
-import {
-	TopicVideoInfoSection,
-	type TopicVideoInfoSectionElements,
-} from "@carlnotes/core/components/TopicVideoInfoSection"
 import { TOPIC_NOTE_UNAVAILABLE_TEXT, useTopicPopup } from "@carlnotes/core/hooks/useTopicNote"
 import {
 	isInspectionTopic,
@@ -14,7 +10,6 @@ import {
 	toTopicOwnerLabel,
 } from "@carlnotes/core/lib/inspectionTopicPage"
 import { toDollarLabel } from "@carlnotes/core/lib/labels"
-import { toTopicPodcastName } from "@carlnotes/core/lib/podcastEpisodeCopy"
 import { toTopicFindingUrls } from "@carlnotes/core/lib/topicScanRecap"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { Download, ExternalLink, Globe, Lock, Mail } from "lucide-react"
@@ -24,8 +19,6 @@ import { AnchorLink } from "@/components/common/AnchorLink"
 import { ScrollBox } from "@/components/common/ScrollBox"
 import { InspectionReportCardInfoSection } from "@/components/inspection/InspectionReportCard"
 import { INSPECTION_REPOSITORY_LINE_ELEMENTS } from "@/components/inspection/InspectionRepositoryLine"
-import { PodcastEpisodeRow } from "@/components/podcast/PodcastEpisodeRow"
-import { PodcastEpisodeVideoButton } from "@/components/podcast/PodcastEpisodeVideoButton"
 import { TOPIC_IMAGE_FRAME_CLASS } from "@/components/primitives/topic-image"
 import { ShareTopic } from "@/components/share/ShareTopic"
 import { ReactionRow } from "@/components/social/ReactionRow"
@@ -40,6 +33,7 @@ import { useIsSignedIn } from "@/providers/TopicFeedProvider"
 import { TopicByline } from "./TopicByline"
 import { TopicImageLink } from "./TopicImageLink"
 import { TopicInfoSection as InfoSection } from "./TopicInfoSection"
+import { TopicLatestPodcastEpisodeSections } from "./TopicLatestPodcastEpisodeSections"
 import { TopicScanFailure } from "./TopicScanFailure"
 import { TopicScanNoteSection } from "./TopicScanNoteSection"
 import { type AllowedScanNoteUrls, SafeNoteText } from "./TopicScanRecap"
@@ -64,17 +58,6 @@ const SCROLLING_PROMPT_CHARS = 900
 
 // a dashed separator between two sections
 const DASHED_SEPARATOR_CLASS = "border-separator-strong border-t border-dashed"
-
-// the film section's elements: the info section, the row at the podcast row's padding, and the Video button
-const TOPIC_VIDEO_INFO_SECTION_ELEMENTS: TopicVideoInfoSectionElements = {
-	Section: InfoSection,
-	Row: (props) => (
-		<ul>
-			<PodcastEpisodeRow {...props} className="py-1 pl-0 hover:before:bg-transparent" />
-		</ul>
-	),
-	VideoButton: PodcastEpisodeVideoButton,
-}
 
 // Mount the page read inside the open popover, never on every row in the feed.
 export function TopicPopupContent({ topic }: { topic: TopicDetails }) {
@@ -142,27 +125,7 @@ export function TopicInfo(props: TopicInfoProps) {
 				)}
 
 				{/* the latest podcast episode's film above its row, in the popover only */}
-				{!props.isCard && (
-					<TopicVideoInfoSection
-						podcastEpisode={topic.latestPodcastEpisode}
-						elements={TOPIC_VIDEO_INFO_SECTION_ELEMENTS}
-					/>
-				)}
-
-				{/* the latest podcast episode's row, in the popover only */}
-				{!props.isCard && topic.latestPodcastEpisode?.pagePath && (
-					<InfoSection label={toTopicPodcastName(topic)}>
-						<ul>
-							<PodcastEpisodeRow
-								podcastEpisode={topic.latestPodcastEpisode}
-								podcastEpisodePath={topic.latestPodcastEpisode.pagePath}
-								isLatestPodcastEpisode
-								// less padding than the episodes card gives the row, inside the section's own, and no hover highlight
-								className="py-1 pl-0 hover:before:bg-transparent"
-							/>
-						</ul>
-					</InfoSection>
-				)}
+				{!props.isCard && <TopicLatestPodcastEpisodeSections topic={topic} />}
 
 				{/* an inspection Topic's report card, in the popover only */}
 				{!props.isCard && isInspection && <InspectionReportCardInfoSection topic={topic} />}

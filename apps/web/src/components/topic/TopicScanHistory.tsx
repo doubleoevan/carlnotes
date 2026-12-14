@@ -26,6 +26,7 @@ import {
 } from "@/components/primitives/popover"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/primitives/tooltip"
 import { useScanNote } from "@/hooks/useScanNote"
+import { toNotesMarkdown } from "@/lib/notesMarkdown"
 import { toRenderedRows } from "@/lib/renderedRows"
 import {
 	DASHED_ROW_CLASS,
@@ -37,7 +38,7 @@ import {
 import { CollapsibleSection } from "./CollapsibleSection"
 import { TopicJournalButton } from "./TopicJournalButton"
 import { TopicScanFailure } from "./TopicScanFailure"
-import { type AllowedScanNoteUrls, TopicScanRecap, toNotesMarkdown } from "./TopicScanRecap"
+import { type AllowedScanNoteUrls, TopicScanRecap } from "./TopicScanRecap"
 
 // a Source that a scan's chart offers to remove, named by its full label
 type RemovableTopicSource = { sourceId: string; label: string }

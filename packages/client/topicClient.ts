@@ -329,10 +329,17 @@ export async function sendDeleteTopic(topicId: string): Promise<void> {
 }
 
 // activate, reactivate or deactivate the current user's subscription on a topic, and read the user's news again.
-// deactivating keeps the row
-export async function sendTopicSubscription(topicId: string, isSubscribed: boolean): Promise<void> {
+// deactivating keeps the row. a reactivation turns the email back on unless the email preference is kept
+export async function sendTopicSubscription(
+	topicId: string,
+	isSubscribed: boolean,
+	{ isEmailPreferenceKept }: { isEmailPreferenceKept?: boolean } = {},
+): Promise<void> {
 	const isSaved = await showFailedWrite({
-		request: apiClient().api.topics[":id"].subscription.$post({ param: { id: topicId }, json: { isSubscribed } }),
+		request: apiClient().api.topics[":id"].subscription.$post({
+			param: { id: topicId },
+			json: { isSubscribed, isEmailPreferenceKept },
+		}),
 		action: "update topic subscription",
 	})
 	if (isSaved) {

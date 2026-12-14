@@ -1,7 +1,8 @@
 // the hover copy button on a notes scroll box, which copies the box's content as Markdown for an AI
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
 import { expect, screen, spyOn } from "storybook/test"
-import { ScrollNote, toNotesMarkdown } from "@/components/topic/TopicScanRecap"
+import { ScrollNote } from "@/components/topic/TopicScanRecap"
+import { toNotesMarkdown } from "@/lib/notesMarkdown"
 import { LLM_TOOLING_TOPIC_FIXTURE } from "../../../.storybook/fixtures"
 import { toOwnFrameDocs } from "../../../.storybook/parameters"
 import { COPIED_FEEDBACK_MS, CopyMarkdownButton } from "./CopyMarkdownButton"

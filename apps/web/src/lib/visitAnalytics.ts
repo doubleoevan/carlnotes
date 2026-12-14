@@ -7,6 +7,7 @@ import {
 	type FilmVisitEvents,
 	toPlayerVisitEvent,
 	toReportedEvent as toReportedVisitEvent,
+	toVisitRef,
 } from "@carlnotes/contracts/visitAnalytics"
 import type { CaptureResult, PostHog } from "posthog-js"
 
@@ -14,13 +15,17 @@ let client: PostHog | undefined
 let starting: Promise<void> | undefined
 const queued: { event: string; properties: AnalyticsEventProperties; timestamp: Date }[] = []
 
+// send a visit event, or queue it with its page and time until the client loads. no key sends nothing
 function sendVisit(event: string, properties?: AnalyticsEventProperties): void {
 	if (!import.meta.env.VITE_POSTHOG_KEY) {
 		return
 	}
+
+	// a loaded client sends at once
 	if (client) {
 		client.capture(event, properties)
 	} else {
+		// before the load, queue the event with the page it happened on
 		const queuedProperties: AnalyticsEventProperties = { ...properties }
 		if (typeof window !== "undefined") {
 			queuedProperties.$pathname = window.location.pathname
@@ -37,15 +42,20 @@ export function startVisitAnalytics(): Promise<void> {
 	if (!projectKey) {
 		return Promise.resolve()
 	}
+
+	// load the client once, then send the queued events at their own times. a failed load drops the queue
 	starting ??= import("posthog-js")
 		.then(({ default: posthog }) => {
 			initializeVisitAnalytics(posthog, projectKey)
 			client = posthog
+
+			// the queued events, sent at the times they happened
 			for (const { event, properties, timestamp } of queued.splice(0)) {
 				posthog.capture(event, properties, { timestamp })
 			}
 		})
 		.catch(() => {
+			// a failed load drops the queue and lets a later start try again
 			queued.length = 0
 			starting = undefined
 		})
@@ -85,13 +95,20 @@ function initializeVisitAnalytics(posthog: PostHog, projectKey: string): void {
 }
 
 /**
- * Reports one page view. The path it reports is rewritten with every other event's.
+ * Reports one page view, with the known ref its url names. The path it reports is rewritten with every other event's.
  */
 export function captureVisit(): void {
-	sendVisit(
-		"$pageview",
-		typeof window === "undefined" ? undefined : { $current_url: window.location.origin + window.location.pathname },
-	)
+	if (typeof window === "undefined") {
+		sendVisit("$pageview")
+		return
+	}
+
+	// the page's url without its query, and the ref that opened it if it is a known one
+	const visitRef = toVisitRef(window.location.search)
+	sendVisit("$pageview", {
+		$current_url: window.location.origin + window.location.pathname,
+		...(visitRef ? { ref: visitRef } : {}),
+	})
 }
 
 /**

@@ -1,6 +1,7 @@
 import { toTopicFeedPath, toTopicPath } from "@carlnotes/contracts/seo"
 import { NEW_INSPECTION_COPY } from "@carlnotes/core/lib/newInspection"
-import { Check, Link, Rss, Share } from "lucide-react"
+import { type TopicWidgetShareOptionState, toTopicWidgetShareOptionState } from "@carlnotes/core/lib/topicWidget"
+import { Check, CodeXml, Link, Rss, Share } from "lucide-react"
 import { useIsMounted, useOrigin } from "@/hooks/useBrowserValue"
 import { canOpenShareSheet } from "@/lib/shareSheet"
 import { MENU_DIVIDER_CLASS } from "@/lib/styleClasses"
@@ -20,6 +21,9 @@ import {
 } from "./ShareOptions"
 import type { ShareTopicProps } from "./ShareTopic"
 import { useShareTopicActions } from "./useShareTopicActions"
+
+// the share menu option that opens the topic widget's copy dialog
+const ADD_TOPIC_WIDGET_LABEL = "Add topic widget"
 
 // what a disabled share option shows, which names the owner's way to fix it
 function toDisabledReason(isTopicOwner?: boolean): string {
@@ -79,6 +83,37 @@ function CopyRssOption({
 	)
 }
 
+// the row that opens the topic widget's copy dialog: live for a public topic, disabled like the posting options
+// otherwise, and none in a Topic Post's share
+function TopicWidgetShareOption({
+	topicWidgetShareOptionState,
+	disabledReason,
+	onClick,
+	onDisabledOptionClick,
+}: {
+	topicWidgetShareOptionState: TopicWidgetShareOptionState
+	disabledReason: string
+	onClick: () => void
+	onDisabledOptionClick?: () => void
+}) {
+	if (topicWidgetShareOptionState === "disabled") {
+		return (
+			<DisabledShareOption
+				label={ADD_TOPIC_WIDGET_LABEL}
+				icon={<CodeXml className={SHARE_OPTION_ICON_CLASS} />}
+				disabledReason={disabledReason}
+				onClick={onDisabledOptionClick}
+			/>
+		)
+	}
+	return topicWidgetShareOptionState === "live" ? (
+		<button type="button" onClick={onClick} className={SHARE_OPTION_CLASS}>
+			<CodeXml className={SHARE_OPTION_ICON_CLASS} />
+			{ADD_TOPIC_WIDGET_LABEL}
+		</button>
+	) : null
+}
+
 /** Renders the options after the share button or page menu opens. */
 export function TopicShareOptions({
 	topic,
@@ -88,9 +123,11 @@ export function TopicShareOptions({
 	onMakeTopicPublic,
 	onDismiss,
 	onReport: handleReport,
+	onAddTopicWidget,
 }: ShareTopicProps & {
 	onDismiss: () => void
 	onReport: (kind: ReportedTopicSubjectKind) => void
+	onAddTopicWidget: () => void
 }) {
 	const { id: topicId, isTopicOwner } = topic
 	const isPublic = topic.visibility === "public"
@@ -215,6 +252,19 @@ export function TopicShareOptions({
 					onDisabledOptionClick={handleDisabledOptionClick}
 				/>
 			)}
+			{/* the topic widget's copy dialog, live for a public topic. a Topic Post has no widget */}
+			<TopicWidgetShareOption
+				topicWidgetShareOptionState={toTopicWidgetShareOptionState({
+					visibility: topic.visibility,
+					isTopicPost: Boolean(topicPost),
+				})}
+				disabledReason={disabledReason}
+				onClick={() => {
+					handleShareOptionClick("topic-widget")
+					onAddTopicWidget()
+				}}
+				onDisabledOptionClick={handleDisabledOptionClick}
+			/>
 			{/* the report options: the topic's report option shows on the feed card's icon alone, and the image's shows on
 			    both. a Topic Post's share has neither, since its page's menu reports its image */}
 			{(isIcon || isDialog) && !topicPost && (

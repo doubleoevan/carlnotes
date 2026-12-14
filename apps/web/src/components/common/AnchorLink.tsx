@@ -29,6 +29,11 @@ export const LinkBaseUrlContext = createContext<string | null>(null)
 export const LinkOpenerContext = createContext<((url: string) => void) | null>(null)
 
 /**
+ * Names the ref that every link opened through the link opener adds to a url on the site's own origin.
+ */
+export const LinkRefContext = createContext<string | null>(null)
+
+/**
  * The component that every link in feature code goes through
  * the href decides how it renders
  */
@@ -52,8 +57,10 @@ export function AnchorLink({
 	// document's base url is the site that served it. web urls and existing Codex chat references use the host
 	const openLink = useContext(LinkOpenerContext)
 	const linkBaseUrl = useContext(LinkBaseUrlContext)
+	const linkRef = useContext(LinkRefContext)
 	if (openLink) {
-		const absoluteUrl = new URL(href, linkBaseUrl ?? globalThis.document?.baseURI ?? SITE_URL).toString()
+		const baseUrl = linkBaseUrl ?? globalThis.document?.baseURI ?? SITE_URL
+		const absoluteUrl = toAbsoluteLinkUrl({ href, baseUrl, linkRef })
 		if (
 			!absoluteUrl.startsWith("https://") &&
 			!absoluteUrl.startsWith("http://") &&
@@ -66,8 +73,10 @@ export function AnchorLink({
 			event.preventDefault()
 			openLink(absoluteUrl)
 		}
+		// the new tab's target opens the link before the page hydrates too, so a click in a frame never loads the page in
+		// the frame
 		return (
-			<a href={absoluteUrl} {...props} onClick={handleOpenerClick}>
+			<a href={absoluteUrl} {...NEW_TAB_PROPS} {...props} onClick={handleOpenerClick}>
 				{children}
 			</a>
 		)
@@ -138,4 +147,16 @@ export function AnchorLink({
 			{children}
 		</a>
 	)
+}
+
+// the link, the base url it resolves against, and the ref to add if it stays on the base url's origin
+type ToAbsoluteLinkUrlOptions = { href: string; baseUrl: string; linkRef: string | null }
+
+// resolve a link to its absolute url, with the ref in its query if it stays on the base url's origin
+function toAbsoluteLinkUrl({ href, baseUrl, linkRef }: ToAbsoluteLinkUrlOptions): string {
+	const linkUrl = new URL(href, baseUrl)
+	if (linkRef && linkUrl.origin === new URL(baseUrl).origin) {
+		linkUrl.searchParams.set("ref", linkRef)
+	}
+	return linkUrl.toString()
 }

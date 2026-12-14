@@ -127,7 +127,14 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   holds `FRAME_SOURCE_DIRECTIVE`, the frames a page may load: this origin, YouTube's privacy-enhanced player, and
   Cloudflare's Turnstile challenge. The default policy and the component browser's policy both use it, so a story frames
   what the app frames. `responseHeaders.ts` holds `NOINDEX_HEADER`, the `X-Robots-Tag: noindex` header that
-  `documents.ts` and `nightshift.ts` set.
+  `documents.ts`, `nightshift.ts`, and the topic widget set.
+- `topicWidget/` — the topic widget, the one page another site may frame. `index.ts` sends `/embed/topics/:topicId`
+  through the page guards to `renderTopicWidgetPage.ts`, which renders it through `uiServer.ts` without the request's
+  cookie or authorization, so every viewer gets the visitor's card, then sets the default policy with
+  `frame-ancestors *`, `noindex`, and no `Set-Cookie`. `edgeCache.ts` tags it with its topic's page tag.
+  `topicWidgetScript.ts` serves `/topic-widget.js`, the script that sizes each widget frame on another site to the
+  height its widget posts, from this app's origin alone, cached for an hour. `renderTopicWidgetPage.test.ts` and
+  `topicWidgetScript.test.ts` test them.
 - Domain folders: `topic/`, `team/`, `chat/`, `invite/`, `note/`, `podcast/`, `social/`, `share/`, `tool/`, `mcp/`,
   `home/`, `dashboard/`, `inspection/`. Root files serve more than one domain (auth, billing, admin, avatars, favicons, profiles, SEO,
   `likePattern.ts` for the contains pattern the name and text searches match with, `canonicalJson.ts` for the json a

@@ -53,6 +53,18 @@ test("an authorization header, a status other than 200, or a Set-Cookie makes th
 })
 
 // a permanent redirect, such as a topic's old slug, is shared like a page, and a temporary redirect stays private
+// a widget's not-found page is shared under its topic's tag, and any other not-found page stays private
+test("a widget's not-found page is shared under its topic's tag, and a topic page's is private", () => {
+	// the same 404, on the widget's path and on the topic page's
+	const widgetResponse = new Response("not found", { status: 404 })
+	setRenderedCacheHeaders(new Request("http://localhost/embed/topics/t1"), widgetResponse)
+	const topicPageResponse = new Response("not found", { status: 404 })
+	setRenderedCacheHeaders(new Request("http://localhost/topics/t1"), topicPageResponse)
+	expect(widgetResponse.headers.get("CDN-Cache-Control")).toBe(RENDERED_EDGE_CACHE_CONTROL)
+	expect(widgetResponse.headers.get("Cache-Tag")).toBe(`${RENDERED_CACHE_TAG},topic:t1`)
+	expect(topicPageResponse.headers.get("Cache-Control")).toBe("private, no-cache")
+})
+
 test("a permanent redirect for a signed-out request is shared, and a temporary one is private", () => {
 	for (const status of [301, 308]) {
 		const redirectHeaders = toRenderedCacheHeaders(

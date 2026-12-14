@@ -30,7 +30,7 @@ export function TopicSubscriptionsTable({
 	// an admin reading another user's page sees disabled controls and no delete button
 	isReadOnly?: boolean
 }) {
-	// flip a subscription's active state on the server, or accept a pending invite
+	// flip a subscription's active state on the server, leaving its Emails switch as it is, or accept a pending invite
 	async function handleActiveChange(row: SubscriptionRow, isActive: boolean): Promise<void> {
 		if (row.inviteId) {
 			await sendAcceptInvite(row.inviteId)
@@ -39,7 +39,7 @@ export function TopicSubscriptionsTable({
 			onReloadPage()
 			return
 		}
-		await sendTopicSubscription(row.topicId, isActive)
+		await sendTopicSubscription(row.topicId, isActive, { isEmailPreferenceKept: true })
 
 		// an "invite" topic gates findings on when the subscription was activated
 		if (isActive && row.visibility === "invite") {

@@ -391,8 +391,12 @@ export const podcastEpisodeListenPayload = z.object({
 
 export type PodcastEpisodeListenPayload = z.infer<typeof podcastEpisodeListenPayload>
 
-// the subscription toggle body. true subscribes the current user and false unsubscribes them
-export const subscriptionPayload = z.object({ isSubscribed: z.boolean() })
+// the subscription toggle body. true subscribes the current user and false unsubscribes them. a follow after an
+// unfollow turns the email back on, and the Activity page's Active switch keeps the email preference as it was
+export const subscriptionPayload = z.object({
+	isSubscribed: z.boolean(),
+	isEmailPreferenceKept: z.boolean().optional(),
+})
 
 // the largest postgres integer, the bound on a version a payload names, so an oversized one is a 400
 const POSTGRES_INTEGER_MAX = 2_147_483_647

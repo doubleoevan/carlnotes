@@ -243,7 +243,7 @@ working and a `/nightshift` request SHALL respond 404.
 
 #### Scenario: Every other page still blocks framing
 
-- **WHEN** any page outside `/nightshift` responds
+- **WHEN** any page outside `/nightshift` and the topic widget's route after `/embed/topics/` responds
 - **THEN** its policy still sends `frame-ancestors 'none'`
 
 #### Scenario: The component browser is not indexed

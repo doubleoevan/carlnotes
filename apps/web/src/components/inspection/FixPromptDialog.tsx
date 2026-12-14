@@ -151,8 +151,9 @@ export const FIX_PROMPT_DIALOG_ELEMENTS: FixPromptDialogElements = {
 			</DialogContent>
 		</Dialog>
 	),
+	// a tab row that wraps at large text sizes, as the mobile one does
 	Tabs: ({ label, children }) => (
-		<div role="tablist" aria-label={label} className="flex flex-row gap-1 border-b">
+		<div role="tablist" aria-label={label} className="flex flex-row flex-wrap gap-1 border-b">
 			{children}
 		</div>
 	),

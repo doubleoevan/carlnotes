@@ -36,6 +36,11 @@ const { Dialog: TopicShareOptions, preload: preloadShareTopic } = lazyDialog(
 	async () => (await import("./TopicShareOptions")).TopicShareOptions,
 )
 
+// the topic widget's copy dialog, loaded once its share option opens it
+const { Dialog: TopicWidgetShareDialog } = lazyDialog(
+	async () => (await import("./TopicWidgetShareDialog")).TopicWidgetShareDialog,
+)
+
 export { preloadShareTopic }
 /**
  * The Share dialog for a Topic, opened from the actions menu or its own share button. It shares the topic's page,
@@ -65,6 +70,24 @@ export function ShareTopic({
 		<ReportTopicDialog topic={topic} subjectKind={reportingSubjectKind} onClose={() => setReportingSubjectKind(null)} />
 	)
 
+	// the topic widget's copy dialog replaces the share menu, and closing it closes a share dialog too
+	const [isTopicWidgetOpen, setIsTopicWidgetOpen] = useState(false)
+	const handleAddTopicWidget = (): void => {
+		setIsOpen(false)
+		setIsTopicWidgetOpen(true)
+	}
+	const topicWidgetDialog = isTopicWidgetOpen && (
+		<TopicWidgetShareDialog
+			topic={topic}
+			onClose={() => {
+				setIsTopicWidgetOpen(false)
+				if (isDialog) {
+					onClose?.()
+				}
+			}}
+		/>
+	)
+
 	const shareOptions = (isOpen || isDialog) && (
 		<TopicShareOptions
 			topic={topic}
@@ -74,13 +97,14 @@ export function ShareTopic({
 			onMakeTopicPublic={onMakeTopicPublic}
 			onDismiss={() => setIsOpen(false)}
 			onReport={handleReport}
+			onAddTopicWidget={handleAddTopicWidget}
 		/>
 	)
 
 	if (isDialog) {
 		return (
 			<>
-				<Dialog open onOpenChange={onClose}>
+				<Dialog open={!isTopicWidgetOpen} onOpenChange={onClose}>
 					{/* the tighter padding and gap keep the dialog to the popover's own density */}
 					<DialogContent className="gap-2 p-4 sm:max-w-xs">
 						<DialogTitle>{topicPost ? TOPIC_POST_LABELS.shareTitle : "Share topic"}</DialogTitle>
@@ -88,8 +112,9 @@ export function ShareTopic({
 						<div className="grid">{shareOptions}</div>
 					</DialogContent>
 				</Dialog>
-				{/* the report dialog mounted when a report option is clicked */}
+				{/* the report dialog and the topic widget's dialog, mounted when their options are clicked */}
 				{reportTopicDialog}
+				{topicWidgetDialog}
 			</>
 		)
 	}
@@ -116,6 +141,7 @@ export function ShareTopic({
 				{shareOptions}
 			</PopoverContent>
 			{reportTopicDialog}
+			{topicWidgetDialog}
 		</Popover>
 	)
 }

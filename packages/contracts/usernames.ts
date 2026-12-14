@@ -54,6 +54,7 @@ export const RESERVED_USERNAMES = new Set([
 	"podcastfeeds",
 	"podcastvideofeeds",
 	"stories",
+	"embed",
 	// reserved ahead of need
 	"settings",
 	"t",

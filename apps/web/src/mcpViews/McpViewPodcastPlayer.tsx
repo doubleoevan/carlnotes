@@ -11,15 +11,22 @@ import {
 	useIsPodcastPlayerShown,
 	usePodcastEpisodePlayer,
 } from "@/stores/podcastEpisodePlayerStore"
-import { MCP_VIEW_FILM_PLAYER_ELEMENTS } from "./mcpViewElements"
+import { MCP_VIEW_FILM_PLAYER_ELEMENTS } from "./mcpViewFilmPlayerElements"
 
 /**
  * A MCP view's one podcast player, the site's own, which every play button in the MCP view plays through. If the host's
  * frame blocks the audio, or its play token has expired, the player gives way to a link to the podcast episode's page.
  * A loaded podcast episode with a film plays it in the frame while films play there, and otherwise links to the film
- * player on its page.
+ * player on its page. With isFilmShown false it shows neither. With isVisitorOnly the player never reads the
+ * session.
  */
-export function McpViewPodcastPlayer() {
+export function McpViewPodcastPlayer({
+	isFilmShown = true,
+	isVisitorOnly = false,
+}: {
+	isFilmShown?: boolean
+	isVisitorOnly?: boolean
+}) {
 	// the podcast episode whose audio failed, which the link names
 	const [blockedPodcastEpisode, setBlockedPodcastEpisode] = useState<PodcastEpisode | null>(null)
 	const isPlayerShown = useIsPodcastPlayerShown()
@@ -40,15 +47,16 @@ export function McpViewPodcastPlayer() {
 	}, [])
 	return (
 		<>
-			<PodcastEpisodeAudio />
+			<PodcastEpisodeAudio isVisitorOnly={isVisitorOnly} />
 			{/* the film in the frame, while the MCP view's data includes its files */}
-			{isPlayerShown && loadedPodcastEpisode?.video && (
+			{isFilmShown && isPlayerShown && loadedPodcastEpisode?.video && (
 				<div className="mt-3">
 					<TopicVideoPlayer podcastEpisode={loadedPodcastEpisode} isCard elements={MCP_VIEW_FILM_PLAYER_ELEMENTS} />
 				</div>
 			)}
 			{/* the film player on the loaded podcast episode's page, while films play outside the frame */}
-			{isPlayerShown &&
+			{isFilmShown &&
+				isPlayerShown &&
 				!loadedPodcastEpisode?.video &&
 				loadedPodcastEpisode?.hasVideo &&
 				loadedPodcastEpisode.pagePath && (

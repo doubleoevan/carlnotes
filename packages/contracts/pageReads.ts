@@ -39,11 +39,13 @@ export const profilePageQuery = profileQuery.extend(cardsPageQuery.shape)
 export const profileTopicCardsQuery = profileQuery.extend(topicCardsPageQuery.shape)
 
 // a topic's page read: the head, and the page if the reader may open the topic, or the gate of an invite topic. a
-// private topic's read holds its head alone
+// private topic's read holds its head alone. isTopicWidgetShown is true for a public topic whose owner is under no admin
+// block, and a client from before the topic widget leaves it unread
 export const topicPageRead = z.object({
 	head: pageHead,
 	topic: topicResponse.nullable(),
 	topicGate: topicGateResponse.nullable(),
+	isTopicWidgetShown: z.boolean().optional(),
 })
 
 export type TopicPageRead = z.infer<typeof topicPageRead>

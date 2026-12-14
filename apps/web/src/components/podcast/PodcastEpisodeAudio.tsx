@@ -22,24 +22,29 @@ import {
 
 /**
  * The audio element that the player store drives, with the podcast player that shows while a podcast episode is loaded.
+ * With isVisitorOnly, as in a topic widget, every listen counts as a visitor's and the session is never read.
  */
-export function PodcastEpisodeAudio() {
+export function PodcastEpisodeAudio({ isVisitorOnly = false }: { isVisitorOnly?: boolean }) {
 	// register the audio element with the player store
 	const audioRef = useRef<HTMLAudioElement>(null)
 	useEffect(() => (audioRef.current ? registerPodcastEpisodeAudio(audioRef.current) : undefined), [])
-
-	// tell the player store whether the user is signed in
-	const { data: session } = authClient().useSession()
-	const userId = session?.user.id ?? null
-	useEffect(() => setPodcastEpisodeListenAccount(userId), [userId])
 	return (
 		<>
+			{!isVisitorOnly && <PodcastEpisodeListenAccountSync />}
 			{/* biome-ignore lint/a11y/useMediaCaption: each podcast episode's transcript is on its own page */}
 			<audio ref={audioRef} preload="none" />
 			{/* the podcast player */}
 			<PodcastPlayer />
 		</>
 	)
+}
+
+// tell the player store whether the user is signed in
+function PodcastEpisodeListenAccountSync(): null {
+	const { data: session } = authClient().useSession()
+	const userId = session?.user.id ?? null
+	useEffect(() => setPodcastEpisodeListenAccount(userId), [userId])
+	return null
 }
 
 // adapt the shared mini player while preserving browser voice controls

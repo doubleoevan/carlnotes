@@ -33,7 +33,7 @@ export function TopicSubscriptionsTable({
 	// one change at a time, with a failed one kept on screen
 	const mutation = usePageMutation(onReloadPage)
 
-	// accept a pending invite or flip a follow, and explain the notifications a followed topic can send
+	// accept a pending invite or flip a follow, leaving its Emails switch as it is, and explain the notifications a followed topic can send
 	async function handleActiveChange(row: SubscriptionRow, isActive: boolean): Promise<void> {
 		if (row.inviteId) {
 			const acceptedInvite = await sendAcceptInvite(row.inviteId)
@@ -42,7 +42,7 @@ export function TopicSubscriptionsTable({
 			}
 			refreshTopicInviteBadges()
 		} else {
-			await sendTopicSubscription(row.topicId, isActive)
+			await sendTopicSubscription(row.topicId, isActive, { isEmailPreferenceKept: true })
 		}
 		if (isActive) {
 			void offerPushPermission()

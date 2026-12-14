@@ -29,6 +29,7 @@ import { Route as LayoutSpecialsDayRouteImport } from './routes/_layout/specials
 import { Route as LayoutTeamsTeamIdRouteImport } from './routes/_layout/teams.$teamId'
 import { Route as LayoutTopicsIndexRouteImport } from './routes/_layout/topics.index'
 import { Route as LayoutTopicsTopicIdRouteImport } from './routes/_layout/topics.$topicId'
+import { Route as EmbedTopicsTopicIdRouteImport } from './routes/embed.topics.$topicId'
 import { Route as LayoutSignedInMcpConsentRouteImport } from './routes/_layout/_signedIn/mcp.consent'
 import { Route as LayoutSignedInTeamsIndexRouteImport } from './routes/_layout/_signedIn/teams.index'
 import { Route as LayoutSignedInTeamsSpecialsRouteImport } from './routes/_layout/_signedIn/teams.specials'
@@ -138,6 +139,11 @@ const LayoutTopicsTopicIdRoute = LayoutTopicsTopicIdRouteImport.update({
   path: '/topics/$topicId',
   getParentRoute: () => LayoutRoute,
 } as any)
+const EmbedTopicsTopicIdRoute = EmbedTopicsTopicIdRouteImport.update({
+  id: '/embed/topics/$topicId',
+  path: '/embed/topics/$topicId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const LayoutSignedInMcpConsentRoute =
   LayoutSignedInMcpConsentRouteImport.update({
     id: '/mcp/consent',
@@ -217,6 +223,7 @@ export interface FileRoutesByFullPath {
   '/specials/day': typeof LayoutSpecialsDayRoute
   '/teams/$teamId': typeof LayoutTeamsTeamIdRoute
   '/topics/$topicId': typeof LayoutTopicsTopicIdRoute
+  '/embed/topics/$topicId': typeof EmbedTopicsTopicIdRoute
   '/topics/': typeof LayoutTopicsIndexRoute
   '/mcp/consent': typeof LayoutSignedInMcpConsentRoute
   '/teams/specials': typeof LayoutSignedInTeamsSpecialsRoute
@@ -247,6 +254,7 @@ export interface FileRoutesByTo {
   '/specials/day': typeof LayoutSpecialsDayRoute
   '/teams/$teamId': typeof LayoutTeamsTeamIdRoute
   '/topics/$topicId': typeof LayoutTopicsTopicIdRoute
+  '/embed/topics/$topicId': typeof EmbedTopicsTopicIdRoute
   '/topics': typeof LayoutTopicsIndexRoute
   '/mcp/consent': typeof LayoutSignedInMcpConsentRoute
   '/teams/specials': typeof LayoutSignedInTeamsSpecialsRoute
@@ -280,6 +288,7 @@ export interface FileRoutesById {
   '/_layout/specials_/day': typeof LayoutSpecialsDayRoute
   '/_layout/teams/$teamId': typeof LayoutTeamsTeamIdRoute
   '/_layout/topics/$topicId': typeof LayoutTopicsTopicIdRoute
+  '/embed/topics/$topicId': typeof EmbedTopicsTopicIdRoute
   '/_layout/topics/': typeof LayoutTopicsIndexRoute
   '/_layout/_signedIn/mcp/consent': typeof LayoutSignedInMcpConsentRoute
   '/_layout/_signedIn/teams/specials': typeof LayoutSignedInTeamsSpecialsRoute
@@ -312,6 +321,7 @@ export interface FileRouteTypes {
     | '/specials/day'
     | '/teams/$teamId'
     | '/topics/$topicId'
+    | '/embed/topics/$topicId'
     | '/topics/'
     | '/mcp/consent'
     | '/teams/specials'
@@ -342,6 +352,7 @@ export interface FileRouteTypes {
     | '/specials/day'
     | '/teams/$teamId'
     | '/topics/$topicId'
+    | '/embed/topics/$topicId'
     | '/topics'
     | '/mcp/consent'
     | '/teams/specials'
@@ -374,6 +385,7 @@ export interface FileRouteTypes {
     | '/_layout/specials_/day'
     | '/_layout/teams/$teamId'
     | '/_layout/topics/$topicId'
+    | '/embed/topics/$topicId'
     | '/_layout/topics/'
     | '/_layout/_signedIn/mcp/consent'
     | '/_layout/_signedIn/teams/specials'
@@ -393,6 +405,7 @@ export interface RootRouteChildren {
   ResetPasswordRoute: typeof ResetPasswordRoute
   SignupRoute: typeof SignupRoute
   InviteTokenRoute: typeof InviteTokenRoute
+  EmbedTopicsTopicIdRoute: typeof EmbedTopicsTopicIdRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -536,6 +549,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/topics/$topicId'
       preLoaderRoute: typeof LayoutTopicsTopicIdRouteImport
       parentRoute: typeof LayoutRoute
+    }
+    '/embed/topics/$topicId': {
+      id: '/embed/topics/$topicId'
+      path: '/embed/topics/$topicId'
+      fullPath: '/embed/topics/$topicId'
+      preLoaderRoute: typeof EmbedTopicsTopicIdRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/_layout/_signedIn/mcp/consent': {
       id: '/_layout/_signedIn/mcp/consent'
@@ -690,6 +710,7 @@ const rootRouteChildren: RootRouteChildren = {
   ResetPasswordRoute: ResetPasswordRoute,
   SignupRoute: SignupRoute,
   InviteTokenRoute: InviteTokenRoute,
+  EmbedTopicsTopicIdRoute: EmbedTopicsTopicIdRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

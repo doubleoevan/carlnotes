@@ -25,8 +25,8 @@ import { Image } from "expo-image"
 import { X } from "lucide-react-native"
 import { useState } from "react"
 import { Pressable, View } from "react-native"
-import { copyText } from "@/clipboard"
 import { CoffeeLoading } from "@/components/branding/CoffeeLoading"
+import { COPY_FORMATS_DIALOG_ELEMENTS } from "@/components/common/copyFormatsDialogElements"
 import { Pagination } from "@/components/common/Pagination"
 import { CardTopRow } from "@/components/dashboard/dashboardElements"
 import { PodcastEpisodeChapterPill } from "@/components/podcast/PodcastEpisodePill"
@@ -35,7 +35,7 @@ import { Button, toTouchTargetHitSlop } from "@/components/primitives/button"
 import { Icon } from "@/components/primitives/icon"
 import { Text } from "@/components/primitives/text"
 import { CollapsibleSection } from "@/components/topic/CollapsibleSection"
-import { FIX_PROMPT_DIALOG_ELEMENTS, FixPromptPanel } from "./FixPromptDialog"
+import { FixPromptPanel } from "./FixPromptDialog"
 import { InspectionFilter } from "./InspectionFilter"
 import { InspectionReportButton } from "./InspectionReportCard"
 import { INSPECTION_FINDING_INFO_ELEMENTS, InspectionFindingRow } from "./inspectionFindingElements"
@@ -143,8 +143,7 @@ export const INSPECTION_REPOSITORY_ACTIONS_ELEMENTS: InspectionRepositoryActions
 
 // the inspection dialog controls and selectable badge snippet
 export const INSPECTION_README_BADGE_ELEMENTS: InspectionReadmeBadgeElements = {
-	...FIX_PROMPT_DIALOG_ELEMENTS,
-	copyToClipboard: copyText,
+	...COPY_FORMATS_DIALOG_ELEMENTS,
 	Trigger: function InspectionReadmeBadgeTrigger({ imageUrl, label, onPress }) {
 		// resolve the native image URL and match the target width to the loaded SVG
 		const uri = imageUrl.startsWith("/") ? toApiUrl(imageUrl) : imageUrl
@@ -174,11 +173,6 @@ export const INSPECTION_README_BADGE_ELEMENTS: InspectionReadmeBadgeElements = {
 			</Pressable>
 		)
 	},
-	Snippet: ({ text }) => (
-		<Text selectable className="rounded-md border border-border bg-muted p-3 font-mono text-sm">
-			{text}
-		</Text>
-	),
 }
 
 const INSPECTION_TOPIC_ELEMENTS = {

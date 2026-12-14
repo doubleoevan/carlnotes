@@ -21,14 +21,14 @@ import { INSPECTION_README_BADGE_FRAME_CLASS } from "@carlnotes/core/lib/inspect
 import { cn } from "@carlnotes/nightshift/classNames"
 import { X } from "lucide-react"
 import { CoffeeLoading } from "@/components/branding/CoffeeLoading"
+import { COPY_FORMATS_DIALOG_ELEMENTS } from "@/components/common/copyFormatsDialogElements"
 import { PodcastEpisodeChapterPill } from "@/components/podcast/PodcastEpisodePill"
 import { Badge } from "@/components/primitives/badge"
 import { Button } from "@/components/primitives/button"
 import { CollapsibleSection } from "@/components/topic/CollapsibleSection"
 import { useIsVisible } from "@/hooks/useIsVisible"
 import { RESOURCE_LIST_CARD_CLASS } from "@/lib/styleClasses"
-import { copyToClipboard } from "@/lib/utils"
-import { FIX_PROMPT_DIALOG_ELEMENTS, FixPromptPanel } from "./FixPromptDialog"
+import { FixPromptPanel } from "./FixPromptDialog"
 import { InspectionFilter } from "./InspectionFilter"
 import { INSPECTION_LOG_ELEMENTS } from "./InspectionLog"
 import { InspectionReportButton } from "./InspectionReportCard"
@@ -141,10 +141,9 @@ export const INSPECTION_REPOSITORY_ACTIONS_ELEMENTS: InspectionRepositoryActions
 	Line: NEW_INSPECTION_DIALOG_ELEMENTS.Line,
 }
 
-// the inspection dialog controls and selectable badge snippet
+// the copy dialog's elements and the badge that opens it
 export const INSPECTION_README_BADGE_ELEMENTS: InspectionReadmeBadgeElements = {
-	...FIX_PROMPT_DIALOG_ELEMENTS,
-	copyToClipboard,
+	...COPY_FORMATS_DIALOG_ELEMENTS,
 	Trigger: ({ imageUrl, label, onPress }) => (
 		<button
 			type="button"
@@ -156,11 +155,6 @@ export const INSPECTION_README_BADGE_ELEMENTS: InspectionReadmeBadgeElements = {
 				<img src={imageUrl} alt="" height={20} className="h-5" />
 			</span>
 		</button>
-	),
-	Snippet: ({ text }) => (
-		<pre className="rounded-md border bg-muted p-3 font-mono text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">
-			{text}
-		</pre>
 	),
 }
 

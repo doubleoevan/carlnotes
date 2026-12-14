@@ -1,5 +1,6 @@
 import { cn } from "@carlnotes/nightshift/classNames"
 import { Outlet, useLocation } from "@tanstack/react-router"
+import type { ReactNode } from "react"
 import { AnchorLink } from "@/components/common/AnchorLink"
 import { BackButton } from "@/components/common/BackButton"
 import { BrandLink } from "@/components/common/BrandLink"
@@ -19,13 +20,18 @@ import {
 import { useMcpViewData, useMcpViewDisplayModes, useMcpViewLinkError } from "./mcpViewHost"
 import { toMcpViewRouteHeading } from "./mcpViewRouteHeading"
 
+// the content that replaces the routed MCP view, such as the topic widget's card, whether a loaded podcast episode's
+// film plays in the frame or links out, whether every listen counts as a visitor's, and a class that changes the
+// shell's margin
+type McpViewShellProps = { children?: ReactNode; isFilmShown?: boolean; isVisitorOnly?: boolean; className?: string }
+
 /**
- * The root of every MCP view: a slim brand bar, with back once the MCP view has moved, above the route. It keeps the one
- * podcast player, so audio survives a move. A host frames an MCP view edge to edge, so the shell keeps its own margin.
- * Fullscreen adds the route's title and its page to the brand bar. Picture in picture shows only the brand bar and
- * the player.
+ * The root of every MCP view: a slim brand bar, with back once the MCP view has moved, above the route or the children
+ * given in its place. It keeps the one podcast player, so audio survives a move. A host frames an MCP view edge to edge,
+ * so the shell keeps its own margin. Fullscreen adds the route's title and its page to the brand bar. Picture in
+ * picture shows only the brand bar and the player.
  */
-export function McpViewShell() {
+export function McpViewShell({ children, isFilmShown = true, isVisitorOnly = false, className }: McpViewShellProps) {
 	// the route's history entry, which a new tool call replaces, and what it shows
 	const location = useLocation()
 	const toolResult = toMcpViewToolCall(location.state)?.toolResult
@@ -46,7 +52,7 @@ export function McpViewShell() {
 	const isPictureInPicture = displayMode === "pip"
 	const isPodcastPlayerShown = useIsPodcastPlayerShown()
 	return (
-		<div className="@container min-w-0 p-3 wrap-anywhere">
+		<div className={cn("@container min-w-0 p-3 wrap-anywhere", className)}>
 			{/* the brand bar */}
 			<div className="mb-2 flex min-h-9 items-center gap-2">
 				{mcpViewHistory.canGoBack() && <BackButton onClick={() => mcpViewHistory.back()} />}
@@ -69,16 +75,18 @@ export function McpViewShell() {
 					{isFullscreenOffered && <McpViewDisplayModeButton displayMode="fullscreen" />}
 				</div>
 			</div>
-			{/* the tool's own words for a call that returned only text, or the route, which stays mounted behind the player */}
+			{/* the children, or the tool's own words for a call that returned only text, or the route, which stays mounted
+			behind the player */}
 			<div className={cn(isPictureInPicture && "hidden")}>
-				{isToolTextShown ? <McpViewToolText toolResult={toolResult} /> : <Outlet key={location.state.__TSR_key} />}
+				{children ??
+					(isToolTextShown ? <McpViewToolText toolResult={toolResult} /> : <Outlet key={location.state.__TSR_key} />)}
 			</div>
 			{linkError && (
 				<p role="alert" className="text-muted-foreground mt-3 text-sm">
 					{linkError}
 				</p>
 			)}
-			<McpViewPodcastPlayer />
+			<McpViewPodcastPlayer isFilmShown={isFilmShown} isVisitorOnly={isVisitorOnly} />
 		</div>
 	)
 }

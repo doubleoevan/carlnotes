@@ -473,7 +473,9 @@ a film, which the shared `PublishedResultRow` determines from the episode. A fil
 summary's `videoPosterUrl`, and only the title in its title row. Its thumbnail size is a play button over the film's
 poster, which `lib/podcastEpisodePlayback`'s `toPodcastEpisodePosterUrl` returns for it and for the film player.
 `TopicVideoInfoSection` is the film's section of a Topic's info, only for a latest Podcast Episode with a
-ready film: a `PodcastEpisodeRow` with that thumbnail as its `playButton`, in its play button's place. Apps inject
+ready film: a `PodcastEpisodeRow` with that thumbnail as its `playButton`, in its play button's place.
+`PodcastEpisodeRow` also takes a `filmSubscribeButton` and a `podcastSubscribeButton`, which the topic widget's
+Subscribe links fill. Apps inject
 controls, links, images, scroll containers, and confirmation renderers; core owns ordering, labels, formatting,
 visibility, expansion, and action selection. `lib/podcastEpisodeStories.ts` supplies fictional shared fixtures and an
 inert player for both component browsers, without account writes or audio downloads. The season card owns five-row
@@ -542,6 +544,12 @@ inspection". `lib/topicScanPages.ts`'s `toDeleteTopicCopy` says "Delete inspecti
 app's popover or sheet, as a link on the repository line, whose list links each workspace to its folder on GitHub, and a
 pill at the top right of an inspection podcast episode's card, film card, player card, and film dialog.
 `components/InspectionReadmeBadge.tsx` opens the four README formats from `lib/inspectionReadmeBadge.ts` beside Issues on public, invite and private inspection pages. Both apps supply their existing inspection dialog controls and clipboard.
+`components/CopyFormatsDialog.tsx` is the dialog both copy one of several formats of a snippet through, with
+`FormatTabs` for its rows of choices, over each app's `components/common/copyFormatsDialogElements.tsx`.
+`components/TopicWidgetDialog.tsx` is the topic widget's copy dialog the share menu's Add topic widget option opens: the
+live widget from each app's `Preview` element over a Theme row over the HTML, Embed URL, and Prompt formats from
+`lib/topicWidget.ts`, which also holds `toTopicWidgetShareOptionState`, the row's live, disabled, or absent state.
+`lib/topicCopy.ts` holds the topic not-found line the topic page and the widget share.
 
 `components/InspectionTopicSection` is an inspection Topic's page section in place of the Findings feed:
 `InspectionRepositoryLine`, the "Health Code Inspection" label over GitHub's icon from each app's `HostIcon`, the

@@ -163,12 +163,16 @@ const LINE_TONE_CLASSES = {
 	error: "text-sm text-destructive",
 } as const
 
-// the sheet, a tab row of pressables, the Nightshift button or its outline variant, the markdown rendered as a chat reply in the web's scroll
+// the sheet, a tab row of pressables that wraps at large text sizes, the Nightshift button or its outline variant, the markdown rendered as a chat reply in the web's scroll
 // box, the model table in the standard table card, the card's top row, and the Dashboard's select for the format
 export const FIX_PROMPT_DIALOG_ELEMENTS: FixPromptDialogElements = {
 	Frame: FixPromptSheet,
 	Tabs: ({ label, children }) => (
-		<View accessibilityRole="tablist" accessibilityLabel={label} className="flex-row gap-1 border-b border-border">
+		<View
+			accessibilityRole="tablist"
+			accessibilityLabel={label}
+			className="flex-row flex-wrap gap-1 border-b border-border"
+		>
 			{children}
 		</View>
 	),

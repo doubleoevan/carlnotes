@@ -125,6 +125,23 @@ export const podcastEpisodeFormats = ["audio", "video"] as const
 
 export type PodcastEpisodeFormat = (typeof podcastEpisodeFormats)[number]
 
+// the url query key that opens a podcast episode page's Subscribe dialog on the feed it names
+export const PODCAST_FEED_DIALOG_KEY = "subscribe"
+
+/**
+ * Returns a podcast episode page's path with its Subscribe dialog open on the podcast feed or the film feed.
+ */
+export function toPodcastFeedDialogPath(podcastEpisodePath: string, format: PodcastEpisodeFormat): string {
+	return `${podcastEpisodePath}?${PODCAST_FEED_DIALOG_KEY}=${format}`
+}
+
+/**
+ * Returns the feed a url's Subscribe value names, or null for none or an unknown value.
+ */
+export function toPodcastFeedDialogFormat(value: string | null): PodcastEpisodeFormat | null {
+	return podcastEpisodeFormats.find((format) => format === value) ?? null
+}
+
 // a podcast episode in the shape that the player shows: its summary, its topic, its status, its audio and covers, its
 // chapters, and the user's progress. a recording or failed episode has its status and its title once written
 export const podcastEpisode = podcastEpisodeSummary.extend({

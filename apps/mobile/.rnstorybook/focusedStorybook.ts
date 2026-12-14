@@ -3,9 +3,11 @@ import { type InitialSelection, start } from "@storybook/react-native"
 import * as linkPreviewCardStories from "@/components/common/LinkPreviewCard.stories"
 import * as dashboardStories from "@/components/dashboard/Dashboard.stories"
 import * as platformDashboardStories from "@/components/dashboard/PlatformDashboardScreen.stories"
+import * as inspectionTopicSectionStories from "@/components/inspection/InspectionTopicSection.stories"
 import * as menuStories from "@/components/layout/UserMenu.stories"
 import * as videoButtonStories from "@/components/podcast/PodcastEpisodeVideoButton.stories"
 import * as videoStories from "@/components/podcast/TopicVideoDialog.stories"
+import * as shareTopicStories from "@/components/share/ShareTopic.stories"
 import * as topicUpdatesListStories from "@/components/social/TopicUpdatesList.stories"
 import * as teamStories from "@/components/team/TeamSections.stories"
 import * as topicPostActionBarStories from "@/components/topicPost/TopicPostActionBar.stories"
@@ -30,6 +32,13 @@ const files = [
 		directory: "podcast",
 		stories: videoButtonStories,
 	},
+	{
+		prefix: "inspection-inspectiontopicsection",
+		name: "InspectionTopicSection",
+		directory: "inspection",
+		stories: inspectionTopicSectionStories,
+	},
+	{ prefix: "share-sharetopic", name: "ShareTopic", directory: "share", stories: shareTopicStories },
 	{ prefix: "layout-usermenu", name: "UserMenu", directory: "layout", stories: menuStories },
 	{
 		prefix: "social-topicupdateslist",

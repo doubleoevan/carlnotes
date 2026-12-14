@@ -16,6 +16,7 @@ import { toSavedTopicCounts } from "@carlnotes/core/lib/pageReads"
 import { sendTopicViewOnce } from "@carlnotes/core/lib/pageViews"
 import type { FeaturedOrderMove } from "@carlnotes/core/lib/rankDialog"
 import { isTeamJoinable, SUBSCRIBE_FAILED_TEXT } from "@carlnotes/core/lib/topicActions"
+import { TOPIC_NOT_FOUND_LINE } from "@carlnotes/core/lib/topicCopy"
 import { useNavigate, useParams } from "@tanstack/react-router"
 import { useCallback, useEffect, useState } from "react"
 import { toast } from "sonner"
@@ -51,6 +52,7 @@ import { captureVisitEvent, toPublicTopicProperties } from "@/lib/visitAnalytics
 import { usePageTopicFeedHandlers, useTopicFeed } from "@/providers/TopicFeedProvider"
 import { useRegisterChatContext } from "@/stores/chatPanelStore"
 import { useRegisterPageActions } from "@/stores/pageActionsStore"
+import { savePendingTopicFollow, takePendingTopicFollow } from "@/stores/pendingTopicFollowStore"
 
 /**
  * The topic page at /topics/$topicId/$topicSlug: header with owner actions, findings, scan history, and the info card.
@@ -186,8 +188,9 @@ export function TopicPage() {
 		if (!topic) {
 			return
 		}
-		// a visitor has to sign up before subscribing
+		// a visitor has to sign up before subscribing, and the tab keeps the follow for their return
 		if (!session) {
+			savePendingTopicFollow(topic.id)
 			void navigate(toSignupNavigation("subscribe"))
 			return
 		}
@@ -201,6 +204,16 @@ export function TopicPage() {
 		const disclaimer = isSubscribing && topic.visibility === "invite" ? `\n${NEXT_SCAN_DISCLAIMER}` : ""
 		toast(isSubscribing ? `Following ${topic.name}.${disclaimer}` : `Unfollowed ${topic.name}.`)
 	}
+
+	// follow the topic a visitor clicked Follow on before signing up, once they return signed in, if they do not follow
+	// it already
+	const isTopicLoaded = topic?.id === topicId
+	// biome-ignore lint/correctness/useExhaustiveDependencies: the session and the loaded topic are the trigger
+	useEffect(() => {
+		if (session && isTopicLoaded && takePendingTopicFollow(topicId) && topic && !topic.isSubscribed) {
+			void handleSubscriptionToggle()
+		}
+	}, [Boolean(session), isTopicLoaded, topicId])
 
 	// Reload both feeds once after the last move succeeds.
 	const handleRankTopic = async (featuredOrderMoves: FeaturedOrderMove[]): Promise<void> => {
@@ -383,7 +396,7 @@ function TopicPagePlaceholder({
 		return isInspectionTopicSlug(topicSlug) ? <CoffeeLoading className="min-h-64 text-base" /> : <TopicSkeleton />
 	}
 	if (!topicGate) {
-		return <p className="text-muted-foreground mt-6 text-sm">{"Carl couldn't find this topic. He checked twice."}</p>
+		return <p className="text-muted-foreground mt-6 text-sm">{TOPIC_NOT_FOUND_LINE}</p>
 	}
 	// the page's skeleton behind the notice, titled with an invite topic's name
 	return (

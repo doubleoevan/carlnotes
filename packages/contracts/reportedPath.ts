@@ -18,6 +18,10 @@ const ROUTE_SLUG_SHAPES = new Map([["topics", ":slug"]])
 export function toReportedPath(pathname: string): string {
 	// strip search text, sign-in codes, and fragments before shaping any route
 	const path = pathname.split(/[?#]/, 1)[0] ?? "/"
+	// a topic widget's path reports as the topic's route after its embed prefix
+	if (path.startsWith("/embed/")) {
+		return `/embed${toReportedPath(path.slice("/embed".length))}`
+	}
 	// read the route and what follows it, leaving a path with neither alone
 	const [, route, idSegment, ...restSegments] = path.split("/")
 	const idShape = route ? ROUTE_ID_SHAPES.get(route) : undefined
