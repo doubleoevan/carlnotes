@@ -43,8 +43,9 @@ import { validateMcpOrigin } from "./mcp/origins"
 import { mcpRoute } from "./mcp/server"
 import { resolveToolCaller } from "./mcp/toolCaller"
 import { nightshiftRoute } from "./nightshift"
+import { pageRenderRateLimiter, topicWidgetRateLimiter } from "./pageRenderRateLimit"
 import { readApiProcessName } from "./processName"
-import { mcpRateLimiter, pageRenderRateLimiter } from "./rateLimit"
+import { mcpRateLimiter } from "./rateLimit"
 import { RELEASE_PATH, RELEASES_PATH, releasesRoute } from "./releases"
 import { traceRequest } from "./requestTracing"
 import { renderTopicWidgetPage } from "./topicWidget/renderTopicWidgetPage"
@@ -150,6 +151,8 @@ const DEFAULT_RESPONSE_HEADERS = {
 // the page guards every rendered page passes ahead of its route: the rendered cache headers, the page render limit,
 // and the click id redirect
 const PAGE_GUARDS = [renderedCacheHeaders, pageRenderRateLimiter, redirectClickIdUrl] as const
+// the topic widget's page guards, whose limit no session skips
+const TOPIC_WIDGET_PAGE_GUARDS = [renderedCacheHeaders, topicWidgetRateLimiter, redirectClickIdUrl] as const
 
 // one server serves the api, the pages, and the built ui
 const server = new Hono<AppEnv>()
@@ -246,7 +249,7 @@ const server = new Hono<AppEnv>()
 	// the statically built Nightshift component browser, which owns every /nightshift path
 	.route("/", nightshiftRoute)
 	// the topic widget, the one page another site may frame, rendered as a visitor after the page guards
-	.on(["GET", "HEAD"], "/embed/topics/:topicId", ...PAGE_GUARDS, (context) =>
+	.on(["GET", "HEAD"], "/embed/topics/:topicId", ...TOPIC_WIDGET_PAGE_GUARDS, (context) =>
 		renderTopicWidgetPage(context.req.raw, TOPIC_WIDGET_CONTENT_SECURITY_POLICY),
 	)
 	// the built ui's files: hashed assets and whatever vite copied from the public folder

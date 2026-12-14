@@ -1,10 +1,9 @@
 // the rate limits per user or address, counted in Redis so every api replica shares one rate limit window: the general
-// limit over the api, one for tool callers, one for the visitors' requests that reach the origin past the edge cache,
-// one for the search bar, the topic feed, the link preview, the spoken parts of a reply, and the spoken events
+// limit over the api, one for tool callers, one for the search bar, the topic feed, the link preview, the spoken parts
+// of a reply, and the spoken events
 
 import { deleteRedisKeys } from "@carlnotes/db/redis"
 import { decrementRateLimitWindow, incrementRateLimitWindow } from "@carlnotes/db/redisRateLimits"
-import { getSessionCookie } from "better-auth/cookies"
 import type { Context, MiddlewareHandler } from "hono"
 import { type ClientRateLimitInfo, rateLimiter, type Store } from "hono-rate-limiter"
 import type { AppEnv } from "./currentUser"
@@ -12,10 +11,7 @@ import { isExternalAddress, resolveClientAddress } from "./trustedProxies"
 
 // how many requests one tool caller may make in one rate limit window, and how long the rate limit window is
 export const CALLER_RATE_LIMIT = 30
-const RATE_LIMIT_WINDOW_MS = 60_000
-
-// how many page renders one visitor address may ask the origin for in one rate limit window
-export const PAGE_RENDER_RATE_LIMIT = 120
+export const RATE_LIMIT_WINDOW_MS = 60_000
 
 // how many searches one user or address may send in one rate limit window
 export const SEARCH_RATE_LIMIT = 60
@@ -91,7 +87,7 @@ function toRateLimitToolCaller(context: Context<AppEnv>): RateLimitToolCaller {
 }
 
 // a limiter's store, which counts each limiter key's hits in a Redis rate limit window under the key prefix
-function toRateLimitStore(keyPrefix: string, hits = 1): Store<AppEnv> {
+export function toRateLimitStore(keyPrefix: string, hits = 1): Store<AppEnv> {
 	// the Redis key that one limiter key's hits count under
 	const toRateLimitWindowKey = (rateLimitKey: string): string => `${keyPrefix}:${rateLimitKey}`
 	return {
@@ -266,23 +262,6 @@ const noteBodySaveRateLimitStore = toRateLimitStore("rate-limit:note-body")
 export const noteBodySaveRateLimiter = toRateLimiter({
 	limit: NOTE_BODY_SAVE_RATE_LIMIT,
 	store: noteBodySaveRateLimitStore,
-})
-
-// the visitors' page render limiter, keyed by the client address. a request with a session cookie, or with an unknown
-// or internal address, which a missed proxy hop gives every visitor, is skipped. it sets no rate limit headers on the
-// pages the edge shares
-export const pageRenderRateLimiter = rateLimiter<AppEnv>({
-	windowMs: RATE_LIMIT_WINDOW_MS,
-	limit: PAGE_RENDER_RATE_LIMIT,
-	standardHeaders: false,
-	keyGenerator: (context) => toRateLimitKey({ userId: null, clientAddress: resolveClientAddress(context.req.raw) }),
-	skip: (context) =>
-		Boolean(getSessionCookie(context.req.raw)) || !isExternalAddress(resolveClientAddress(context.req.raw)),
-	handler: (context) =>
-		context.text("too many requests, try again in a minute", 429, {
-			"Retry-After": String(RATE_LIMIT_WINDOW_MS / 1000),
-		}),
-	store: toRateLimitStore("rate-limit:page-render"),
 })
 
 // the search limiter, keyed by the user else the address, over the search route a visitor may call without a session.

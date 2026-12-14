@@ -333,6 +333,9 @@ versioned public files come third.
      The cookie names match every name `getSessionCookie` accepts, the `__Secure-` names production uses included. The
      `Authorization` clause keeps a bearer token's request from reading a visitor's stored copy. Confirm the rule
      editor accepts it, because a zone's plan limits which header fields a cache rule reads.
+     The rule bypasses on any session cookie, a forged one included, so the origin's page render limit is the guard: it
+     counts a request as signed in only if its cookie names a valid session, and a cookie that names none gets the
+     visitor limit of 120 page renders a minute per address.
    - Cache eligibility: Bypass cache.
 3. **Cache versioned public files whatever the cookie**
    - Expression:

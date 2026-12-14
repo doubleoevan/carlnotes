@@ -235,7 +235,8 @@ The api writes the address it resolves into a header of its own before it calls 
 and the api's limiters name the same client. None of Cloudflare's own settings live in this repo. The cache rules, the
 session cookie bypass, SSL, and the rule that lets Northflank renew its certificate are recorded in the deployment
 guide's Edge cache section, and `bun run check:edge` reads after a release whether each shared path is stored at the
-edge.
+edge. The bypass lets any session cookie through, so the origin's page render limit and visitor render limit count a
+request as signed in only if its cookie names a valid session.
 
 ## Deploy safety
 

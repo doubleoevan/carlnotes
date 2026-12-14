@@ -110,24 +110,24 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   the entry in `uiServer.test.ts`. A page render sets the `DEGRADED_RENDER_HEADER` from `@carlnotes/contracts/seo` if a
   required read fails, and that page returns a 503 with a `Retry-After`, is reported, and is never cached at the edge.
   Any other page rendered with a 5xx status is reported in the `page-render` stage too. Ahead of a page render,
-  `index.ts` limits a visitor's origin requests by address through `rateLimit.ts` and redirects a page url with a click
-  id (`fbclid`, `gclid`, the email platforms' `_hsenc` and `mkt_tok`, and the like) permanently to the url without it,
-  which is the one the edge caches. A GET after `/assets/` that matches no built file responds with a plain 404 ahead of
-  the page guards, so a bundle url an old page names never renders a page. `uiServer.ts` holds a visitor's render past
-  `RENDER_CONCURRENCY` for up to `RENDER_SLOT_WAIT_MS` (2 seconds) in a line for a free slot, and sheds it only if none
-  frees, with a 503 and a small page that asks for the same address again after two to six seconds, while the edge
-  serves its stale copy; a signed-in render never waits and is never shed. It counts the renders a minute started,
-  waited, and shed, which `apiGauges.ts` puts in the minute line as `renders` beside Redis and `coverChainLength`, the
-  podcast cover draws waiting in the process, and a minute with a shed render crosses the `render-shed` threshold. Every
-  response includes the content security policy, `Referrer-Policy`, and `X-Content-Type-Options`, and an unhashed public
-  file from the ui bundle is cached an hour in the browser and a day at the edge under the `rendered` tag.
-  `contentSecurityPolicy.ts` holds `BASELINE_POLICY_DIRECTIVES`, the directives every policy ends with: `object-src
-  'none'`, and `base-uri` and `form-action` on this origin. Its `toContentSecurityPolicy` builds a policy from a route's
-  own directives and the baseline, for the default policy in `index.ts`, `nightshift.ts`, and `favicons.ts`. It also
-  holds `FRAME_SOURCE_DIRECTIVE`, the frames a page may load: this origin, YouTube's privacy-enhanced player, and
-  Cloudflare's Turnstile challenge. The default policy and the component browser's policy both use it, so a story frames
-  what the app frames. `responseHeaders.ts` holds `NOINDEX_HEADER`, the `X-Robots-Tag: noindex` header that
-  `documents.ts`, `nightshift.ts`, and the topic widget set.
+  `index.ts` limits a visitor's origin requests by address through `pageRenderRateLimit.ts` and redirects a page url
+  with a click id (`fbclid`, `gclid`, the email platforms' `_hsenc` and `mkt_tok`, and the like) permanently to the url
+  without it, which is the one the edge caches. A GET after `/assets/` that matches no built file responds with a plain
+  404 ahead of the page guards, so a bundle url an old page names never renders a page. `uiServer.ts` holds a visitor's
+  render past `RENDER_CONCURRENCY` for up to `RENDER_SLOT_WAIT_MS` (2 seconds) in a line for a free slot, and sheds it
+  only if none frees, with a 503 and a small page that asks for the same address again after two to six seconds, while
+  the edge serves its stale copy; a render with a valid session never waits and is never shed. It counts the renders a
+  minute started, waited, and shed, which `apiGauges.ts` puts in the minute line as `renders` beside Redis and
+  `coverChainLength`, the podcast cover draws waiting in the process, and a minute with a shed render crosses the
+  `render-shed` threshold. Every response includes the content security policy, `Referrer-Policy`, and
+  `X-Content-Type-Options`, and an unhashed public file from the ui bundle is cached an hour in the browser and a day at
+  the edge under the `rendered` tag. `contentSecurityPolicy.ts` holds `BASELINE_POLICY_DIRECTIVES`, the directives every
+  policy ends with: `object-src 'none'`, and `base-uri` and `form-action` on this origin. Its `toContentSecurityPolicy`
+  builds a policy from a route's own directives and the baseline, for the default policy in `index.ts`, `nightshift.ts`,
+  and `favicons.ts`. It also holds `FRAME_SOURCE_DIRECTIVE`, the frames a page may load: this origin, YouTube's
+  privacy-enhanced player, and Cloudflare's Turnstile challenge. The default policy and the component browser's policy
+  both use it, so a story frames what the app frames. `responseHeaders.ts` holds `NOINDEX_HEADER`, the `X-Robots-Tag:
+  noindex` header that `documents.ts`, `nightshift.ts`, and the topic widget set.
 - `topicWidget/` — the topic widget, the one page another site may frame. `index.ts` sends `/embed/topics/:topicId`
   through the page guards to `renderTopicWidgetPage.ts`, which renders it through `uiServer.ts` without the request's
   cookie or authorization, so every viewer gets the visitor's card, then sets the default policy with
@@ -675,9 +675,7 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   suggestions, keyed by the user or by the client address; the mcp limits, which `index.ts` mounts after the body
   limit, keyed the same way: 30 a minute for a request that holds a `tools/call` message, in a bucket apart from the
   chat turns, and 600 a minute for the protocol messages (`initialize`, the notifications, `tools/list`,
-  `resources/list`, and `resources/read`); the page render limit on a visitor's page
-  renders, which `index.ts` mounts ahead of the blog, release, and ui page renders, keyed by address and skipped for a
-  session cookie or an untrusted address; the search limit on the search bar's three routes; the speech limit on the
+  `resources/list`, and `resources/read`); the search limit on the search bar's three routes; the speech limit on the
   spoken parts of a reply, in its own rate limit window; the spoken events limit, in its own rate limit window; the
   social read limit on the paged reads of reactions and comments, on the mention suggestions, and on a topic's related
   topics, keyed by the user or by the client address; and the note body save, app signup challenge and gate, push
@@ -696,6 +694,15 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   this replica's memory, so a caller stays bounded per replica. `rateLimit.test.ts` tests the limiter keys, the store,
   and the limiters, `mcpRateLimit.test.ts` the mcp limits, and `trustedProxies.test.ts` the client address behind
   Cloudflare, sharing `rateLimitTestFixtures.ts`.
+- `pageRenderRateLimit.ts` — the page render limit on a visitor's page renders, 120 a minute, which `index.ts` mounts
+  ahead of the blog, release, and ui page renders, keyed by address and skipped for an untrusted address or a valid
+  session. A missing, malformed, expired, or forged session cookie is counted like a visitor's, so the edge bypass on
+  any session cookie is safe. The topic widget's route mounts `topicWidgetRateLimiter`, the same count with no session
+  skip, because the widget renders as a visitor for every request. `pageRenderRateLimit.test.ts` tests each case.
+- `signedInRequest.ts` — `isSignedInRequest`, whether a request's session cookie names a valid session, read once per
+  request through Better Auth's session lookup without refreshing the session, within one second. A failed or slow
+  lookup is reported by its error's name and counts as a visitor's. The page render limit and the visitor render limit
+  in `uiServer.ts` both read it.
 - `avatars.ts` — the user and team avatar uploads, the published avatar, `toTeamIdentity` for a topic's team as a
   reader may see it, and `avatarsRoute.ts` their routes, with
   `POST /api/avatars/decode-failures`, which reports a chosen avatar file that could not be decoded, by its content

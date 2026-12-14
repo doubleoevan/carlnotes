@@ -140,5 +140,8 @@
       "Edit(~/.bashrc)",
       "Edit(~/.gitconfig)"
     ]
+  },
+  "skillOverrides": {
+    "ship-local": "off"
   }
 }

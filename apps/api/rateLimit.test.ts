@@ -16,8 +16,6 @@ import {
 	dashboardReadRateLimiter,
 	LINK_PREVIEW_RATE_LIMIT,
 	linkPreviewRateLimiter,
-	PAGE_RENDER_RATE_LIMIT,
-	pageRenderRateLimiter,
 	SEARCH_RATE_LIMIT,
 	SPEECH_RATE_LIMIT,
 	SPOKEN_EVENT_RATE_LIMIT,
@@ -38,7 +36,6 @@ import {
 	toLimitedStatuses,
 	withCloudflareTrustedProxies,
 } from "./rateLimitTestFixtures"
-import { SESSION_COOKIE } from "./testSession"
 
 // put the spied Redis functions and the Redis client back after each test
 afterEach(() => {
@@ -96,44 +93,6 @@ test("the store refunds and resets the limiter key's Redis key", async () => {
 	await toolCallerRateLimitStore.resetKey("shared")
 	expect(decrementRateLimitWindowSpy).toHaveBeenCalledWith("rate-limit:shared")
 	expect(deleteRedisKeySpy).toHaveBeenCalledWith("rate-limit:shared")
-})
-
-// a visitor's page renders past the page render limit respond 429 with a retry. a request with a session cookie and a
-// request with no trusted address are never counted
-test("the page render limiter counts a visitor's address and skips a session and an internal address", async () => {
-	stubRedisClient()
-	const limitedApp = new Hono<AppEnv>().use(pageRenderRateLimiter).get("/topics/t1", (context) => context.text("page"))
-	const visitorHeaders = { "x-forwarded-for": "203.0.113.9" }
-
-	// the visitor's page requests up to the limit pass
-	const statuses: number[] = []
-	for (let i = 0; i < PAGE_RENDER_RATE_LIMIT; i++) {
-		statuses.push((await limitedApp.request("/topics/t1", { headers: visitorHeaders })).status)
-	}
-	expect(new Set(statuses)).toEqual(new Set([200]))
-
-	// the next request is limited
-	const limitedPageResponse = await limitedApp.request("/topics/t1", { headers: visitorHeaders })
-	expect(limitedPageResponse.status).toBe(429)
-	expect(limitedPageResponse.headers.get("Retry-After")).toBe("60")
-	expect(limitedPageResponse.headers.get("Content-Type")).toContain("text/plain")
-
-	// a signed-in request passes, and so does an internal address past the limit, which a missed proxy hop would give
-	// every visitor
-	const signedInResponse = await limitedApp.request("/topics/t1", {
-		headers: { ...visitorHeaders, cookie: SESSION_COOKIE },
-	})
-	expect(signedInResponse.status).toBe(200)
-	const internalStatuses = new Set<number>()
-	for (let i = 0; i <= PAGE_RENDER_RATE_LIMIT; i++) {
-		const internalResponse = await limitedApp.request("/topics/t1", { headers: { "x-forwarded-for": "10.0.0.5" } })
-		internalStatuses.add(internalResponse.status)
-	}
-	expect(internalStatuses).toEqual(new Set([200]))
-
-	// no rate limit header reaches a page the edge may share
-	const pageResponse = await limitedApp.request("/topics/t1", { headers: { "x-forwarded-for": "203.0.113.10" } })
-	expect(pageResponse.headers.has("RateLimit-Remaining")).toBe(false)
 })
 
 // the search bar's routes share one limiter, keyed like the tool callers' by the user else the address

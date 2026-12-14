@@ -13,7 +13,7 @@ import {
 	request,
 	withWorkingDirectory,
 } from "./indexTestFixtures"
-import { SESSION_COOKIE } from "./testSession"
+import { SESSION_COOKIE, signInAs } from "./testSession"
 import {
 	BUSY_RENDER_MAX_RETRY_AFTER_SECONDS,
 	BUSY_RENDER_MIN_RETRY_AFTER_SECONDS,
@@ -80,6 +80,7 @@ test("a click id redirect never leaves the site", async () => {
 // copy, and a signed-in render is never shed
 test("a visitor's render past the limit responds 503 with a retry, and a signed-in render is not", async () => {
 	// a visitor render and a signed-in render while the one slot is taken
+	signInAs("user-1")
 	Bun.env.RENDER_CONCURRENCY = "1"
 	Bun.env.RENDER_SLOT_WAIT_MS = "0"
 	const bundleDirectory = await createBundleDirectory({ isFirstRenderPaused: true })
@@ -108,6 +109,7 @@ test("a visitor's render past the limit responds 503 with a retry, and a signed-
 // a bare line of text told a visitor nothing and never tried again, and a shed render was counted nowhere
 test("a shed visitor gets a page that retries after its Retry-After wait, and the minute counts the renders started and shed", async () => {
 	// start the minute's counts over, then shed one of two visitor renders beside a signed-in render
+	signInAs("user-1")
 	Bun.env.RENDER_CONCURRENCY = "1"
 	Bun.env.RENDER_SLOT_WAIT_MS = "0"
 	readAndResetRenderGauges()
@@ -200,6 +202,7 @@ test("a visitor's render whose wait ends before a slot frees is shed, and the ne
 // only a visitor's render counts against the limit, so signed-in renders in progress never shed a visitor
 test("a signed-in render in progress does not count against the visitors' limit", async () => {
 	// a visitor render with no slot wait while a signed-in render is in progress
+	signInAs("user-1")
 	Bun.env.RENDER_CONCURRENCY = "1"
 	Bun.env.RENDER_SLOT_WAIT_MS = "0"
 	const bundleDirectory = await createBundleDirectory({ isFirstRenderPaused: true })
@@ -211,6 +214,23 @@ test("a signed-in render in progress does not count against the visitors' limit"
 
 	// both render
 	expect([signedInResponse.status, visitorResponse.status]).toEqual([200, 200])
+})
+
+// a session cookie that names no valid session, forged or expired, is counted and shed like a visitor's render
+test("a render with a session cookie that names no session is shed like a visitor's", async () => {
+	// the session lookup finds no session, and a cookie render arrives while the one slot is taken
+	signInAs(null)
+	Bun.env.RENDER_CONCURRENCY = "1"
+	Bun.env.RENDER_SLOT_WAIT_MS = "0"
+	const bundleDirectory = await createBundleDirectory({ isFirstRenderPaused: true })
+	const { firstResponse, runResult: cookieResponse } = await pauseFirstRender({
+		bundleDirectory,
+		sendFirstRequest: () => request("/topics/abc123"),
+		runWhilePaused: () => request("/topics/def456", { headers: { cookie: SESSION_COOKIE } }),
+	})
+
+	// the first visitor render runs and the cookie render is shed
+	expect([firstResponse.status, cookieResponse.status]).toEqual([200, 503])
 })
 
 // a render that throws still releases its count, so a failed render never sheds the next visitor

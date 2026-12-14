@@ -6,8 +6,8 @@ import { DEGRADED_RENDER_HEADER } from "@carlnotes/contracts/seo"
 import { withTimeLimit } from "@carlnotes/contracts/time"
 import { toPositiveInteger, toWholeNumber } from "@carlnotes/server/envSettings"
 import { exitOnFatalError, reportError } from "@carlnotes/server/monitoring"
-import { getSessionCookie } from "better-auth/cookies"
 import { UI_SERVER_ENTRY } from "./bundlePaths"
+import { isSignedInRequest } from "./signedInRequest"
 
 // how long a crawler waits before it retries a page rendered without a read it needs
 const DEGRADED_RENDER_RETRY_AFTER_SECONDS = 60
@@ -183,9 +183,9 @@ export async function renderUiPage(request: Request): Promise<Response> {
 	const { uiServer } = uiServerImport
 
 	// a visitor's render past the concurrency limit waits for a slot, and is shed with a page that retries shortly if
-	// none frees in time. a signed-in render is never counted against the limit or shed. the page guards mark the 503
-	// private
-	const isVisitorRender = !getSessionCookie(request)
+	// none frees in time. a render whose session cookie names a valid session is never counted against the limit or
+	// shed. the page guards mark the 503 private
+	const isVisitorRender = !(await isSignedInRequest(request))
 	const renderConcurrency = toPositiveInteger(Bun.env.RENDER_CONCURRENCY, DEFAULT_RENDER_CONCURRENCY)
 	if (isVisitorRender && activeVisitorRenderCount >= renderConcurrency) {
 		// count the wait, then take a freed slot or shed the render

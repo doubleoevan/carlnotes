@@ -80,7 +80,9 @@ the browser bundle and renders pages through the server build, behind its own ro
   MCP view shell and the suggestions MCP view,
   `IconButton.tsx`, the button whose tooltip is also its accessible name, and `FlashingCount.tsx`, a labeled count
   whose highlighted number flashes once when the count changes, and never under reduced motion, with `useFlashKey`,
-  which the inspection estimate's price flashes with too.
+  which the inspection estimate's price flashes with too. `LazyDialogFrame.tsx` is the dialog that `lib/lazyDialog.tsx`
+  shows while a dialog's code loads, and with Cancel and Try again if the load fails. `InlineLazyDialogFrame` shows the
+  failure in place, for content inside a popover or dialog that is already open.
   `ScrollBox.tsx` is the bordered box that scrolls its overflow on the highlight scrollbar with a tab stop, and with
   `copyMarkdown` set it shows a copy button on its corner. `SourceResultsChart.tsx` is the Source footnotes bar chart
   in a scan recap. It fetches nothing, and it shows a trash button on an open row only for a Source id that its caller

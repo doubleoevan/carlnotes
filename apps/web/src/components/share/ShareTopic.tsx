@@ -2,6 +2,7 @@ import type { Visibility } from "@carlnotes/contracts/enums"
 import { type SharedTopicPost, TOPIC_POST_LABELS } from "@carlnotes/core/lib/topicPosts"
 import { Share } from "lucide-react"
 import { useState } from "react"
+import { InlineLazyDialogFrame } from "@/components/common/LazyDialogFrame"
 import { Dialog, DialogContent, DialogTitle } from "@/components/primitives/dialog"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/primitives/popover"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/primitives/tooltip"
@@ -32,8 +33,10 @@ export type ShareTopicProps = {
 	onMakeTopicPublic?: () => void
 }
 
+// the share options, loaded in place inside the share popover or dialog that is already open
 const { Dialog: TopicShareOptions, preload: preloadShareTopic } = lazyDialog(
 	async () => (await import("./TopicShareOptions")).TopicShareOptions,
+	{ Frame: InlineLazyDialogFrame },
 )
 
 // the topic widget's copy dialog, loaded once its share option opens it

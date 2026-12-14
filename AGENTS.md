@@ -246,6 +246,7 @@ package that the web server build leaves external but `apps/web` does not declar
   When asked to push, push to `main` unless the user names another destination. Fetch first and preserve existing
   remote commits; never force-push `main`.
 - Ship via /ship. Archive OpenSpec changes with the CLI (`openspec archive <name> --yes`), never /opsx:archive.
+  Claude Code's built-in ship skill shares the name, so `.claude/settings.json` turns it off under `skillOverrides`.
 - Before any main-spec read, creation, update, or deletion, resolve the candidate path and every existing parent
   against the selected planning root's real `openspec/specs/` directory. Reject traversal and symlinks that escape
   that directory. Apply this check to generated OpenSpec workflows as well as direct file operations.
