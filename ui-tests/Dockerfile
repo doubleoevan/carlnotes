@@ -5,7 +5,7 @@
 # same pixels come out everywhere.
 # build it from the repo root: docker build --platform linux/amd64 -f ui-tests/Dockerfile .
 FROM oven/bun:1.4.4@sha256:1d22548f177f4ff38e0c15baa3c2c46c6c2060ba2d1bc573bb4720b407548f1d AS bun
-FROM mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea
+FROM mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
 
 # the base image every image capture's environment id names. it repeats the FROM line above, and a unit test checks they
 # match
