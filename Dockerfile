@@ -108,6 +108,9 @@ COPY packages ./packages
 COPY apps/api ./apps/api
 COPY apps/worker ./apps/worker
 
+# the Dockerfile and its Bun version, which the inspection worker hash covers beside the source
+COPY Dockerfile .bun-version ./
+
 # the podcast cover and the film's host illustration
 COPY apps/docs/design/podcast/cover-base.png apps/docs/design/podcast/coffee-break-hosts.jpeg ./apps/docs/design/podcast/
 

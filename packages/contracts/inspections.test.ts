@@ -36,6 +36,30 @@ test("the default estimate is 900 cents and 1,200 cents a megabyte, never under 
 	expect(toDefaultInspectionEstimateCents("performance", 1_234_567)).toBe(2382)
 })
 
+test("an OpenAI model's estimate prices the bytes past 272K prompt tokens at its long-context ratio", () => {
+	// 1,088,000 bytes at GPT-6.2 Astra's short ratio of 1 and 912,000 at its long ratio of 2, against Fable's flat 1
+	expect(toDefaultInspectionEstimateCents("performance", 2_000_000, "openaiPremium")).toBe(4395)
+	expect(toDefaultInspectionEstimateCents("performance", 2_000_000, "anthropicPremium")).toBe(3300)
+
+	// GPT-6.2 Sol's quarter in short context and half past it, and a pick under the threshold at the short ratio alone
+	expect(toDefaultInspectionEstimateCents("performance", 2_000_000, "openaiStandard")).toBe(1774)
+	expect(toDefaultInspectionEstimateCents("performance", 1_000_000, "openaiPremium")).toBe(2100)
+})
+
+test("the default estimate prices the podcast episode script at the kind's default model, whatever model was chosen", () => {
+	// a Performance script stays at Claude Fable 5.2's 880 cents on GPT-6.2 Astra and on GPT-6.2 Sol
+	expect(toDefaultInspectionEstimateCents("performance", 1_000_000, "openaiPremium")).toBe(2100)
+	expect(toDefaultInspectionEstimateCents("performance", 1_000_000, "openaiStandard")).toBe(1200)
+
+	// a Security script on Claude Opus at half that: 20 fixed cents, 440 for the script, and 600 for the megabyte
+	expect(toDefaultInspectionEstimateCents("security", 1_000_000, "anthropicStandard")).toBe(1060)
+	expect(toDefaultInspectionEstimateCents("security", 50_000, "anthropicStandard")).toBe(500)
+
+	// Tech Stack on GPT-6.2 Sol: 500, a quarter of the 370 cent allowance, and the 30 cent script at Fable's price
+	expect(toDefaultInspectionEstimateCents("upgrades", 0, "openaiStandard")).toBe(623)
+	expect(toDefaultInspectionEstimateCents("upgrades", 0, "anthropicPremium")).toBe(900)
+})
+
 test("a start reserves 53,500 cents and needs its estimate, never less than 3,000 cents", () => {
 	// the pass's 50,000 cents, the architecture and recheck limit's 1,500, and the recording's 1,500
 	expect(toInspectionReservationCents("performance")).toBe(53_000)

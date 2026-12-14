@@ -276,5 +276,7 @@ kind's on the first scheduled weekday of a UTC month at the scheduled time, and 
 and `toInspectionEstimateCents`, the estimate from its last succeeded totals.
 
 `inspectionPackageChanges.ts` defines Tech Stack package changes, their filters and sorting, and compatibility with
-stored evidence. `inspectionKinds.ts` defines the inspection kinds, finding types, subjects, size limits, and cost
-estimates. `inspections.ts` exports them alongside the request and response schemas.
+stored evidence. `inspectionKinds.ts` defines the inspection kinds, finding types, subjects, and each kind's limits and
+default estimate cents, and `inspectionEstimates.ts` the size limits, the reservation and start cents, each model's
+short- and long-context cost ratios, and the default estimate. `inspections.ts` exports them alongside the request and
+response schemas.

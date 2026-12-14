@@ -1,11 +1,14 @@
-// budget-rejection tests: the shapes LiteLLM's rejection arrives in, and what must not be read as a rejection.
+// the model factories' tests: the shapes a budget rejection arrives in and what is not one, the redaction every SDK
+// transport sends, the inspection Messages client's route and alias, the model each concurrent inspection activity
+// keeps, the Security chat alias, and the inspection key failures
 import { expect, spyOn, test } from "bun:test"
 import * as execution from "@carlnotes/db/inspectionExecution"
 import { EMBED_DIMENSIONS } from "@carlnotes/db/schema/scans"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import { generateText, streamText } from "ai"
 import { toChatCompletionResponse } from "./chatCompletionTestFixtures"
-import { currentInspectionModel, withInspectionCalls, withInspectionStep } from "./inspectionModelCalls"
+import { SECURITY_CHAT_ALIAS } from "./inspectionModelAliases"
+import { withInspectionCalls, withInspectionStep } from "./inspectionModelCalls"
 import {
 	chatModel,
 	cheapModel,
@@ -15,11 +18,8 @@ import {
 	inspectionScriptModel,
 	inspectModel,
 	isBudgetRejection,
-	SECURITY_CHAT_ALIAS,
-	SECURITY_INSPECTION_ALIASES,
 	scoreModel,
 	toInspectionKeyResponse,
-	toInspectionModelAliases,
 } from "./models"
 
 // the body LiteLLM answers a spent key with, as the AI sdk hands it over
@@ -187,23 +187,7 @@ test("inspectModel calls the kind's role alias at the proxy's Anthropic Messages
 	}
 })
 
-test("every inspection kind's podcast episode script is written by the script alias, with its fallback named", () => {
-	// the script calls code-inspection-model, which the proxy's config maps to a model and falls back from
-	const restoreEnv = saveEnvSettings(["LITELLM_BASE_URL", "LITELLM_MASTER_KEY"])
-	Bun.env.LITELLM_BASE_URL = "http://litellm.test"
-	Bun.env.LITELLM_MASTER_KEY = "master"
-	try {
-		// the script model names the script alias, and the fallback alias is the one the config routes it to
-		const { aiModel, aiModelAlias, fallbackAiModelAlias } = inspectionScriptModel("sk-user")
-		expect(aiModelAlias).toBe("code-inspection-model")
-		expect(fallbackAiModelAlias).toBe("code-inspection-model-fallback")
-		expect(typeof aiModel === "string" ? aiModel : aiModel.modelId).toBe("code-inspection-model")
-	} finally {
-		restoreEnv()
-	}
-})
-
-test("concurrent inspection activities keep the selected model for reads, nested calls and scripts", async () => {
+test("concurrent inspection activities keep the selected model for reads and nested calls, not for the script", async () => {
 	// simulate two Topics reaching the same worker together
 	const restoreEnv = saveEnvSettings(["LITELLM_BASE_URL", "LITELLM_MASTER_KEY"])
 	Bun.env.LITELLM_BASE_URL = "http://litellm.test"
@@ -223,10 +207,10 @@ test("concurrent inspection activities keep the selected model for reads, nested
 					expect(inspectModel("performance", undefined, "fullRead").aiModelAlias).toBe(`${aiModelAlias}-full`)
 					expect(inspectModel("quality", undefined, "incrementalRead").aiModelAlias).toBe(aiModelAlias)
 
-					// the script runs on the model's full-read alias with no fallback
+					// the script runs on the kind's default model, Claude Fable 5.2, with its fallback
 					const script = inspectionScriptModel()
-					expect(script.aiModelAlias).toBe(`${aiModelAlias}-full`)
-					expect(script.fallbackAiModelAlias).toBeUndefined()
+					expect(script.aiModelAlias).toBe("code-inspection-model")
+					expect(script.fallbackAiModelAlias).toBe("code-inspection-model-fallback")
 
 					// a nested step keeps the activity's model
 					await withInspectionStep("architecture", async () => {
@@ -241,66 +225,6 @@ test("concurrent inspection activities keep the selected model for reads, nested
 	} finally {
 		load.mockRestore()
 		restoreEnv()
-	}
-})
-
-test("every Security role, the script included, resolves to a Security alias that the proxy runs on Claude Opus", async () => {
-	// a platform-paid Security inspection bound to Claude Opus
-	const restoreEnv = saveEnvSettings(["LITELLM_BASE_URL", "LITELLM_MASTER_KEY"])
-	Bun.env.LITELLM_BASE_URL = "http://litellm.test"
-	Bun.env.LITELLM_MASTER_KEY = "master"
-	const loadExecutionSpy = spyOn(execution, "loadInspectionExecution").mockResolvedValue({
-		grant: null,
-		inspectionModel: "anthropicStandard",
-		inspectionKind: "security",
-	})
-	const litellmConfig = Bun.YAML.parse(await Bun.file("litellm-config.yaml").text()) as {
-		model_list: { model_name: string; litellm_params: { model: string } }[]
-	}
-	try {
-		await withInspectionCalls("security", "finder", async () => {
-			// each role and the script name a Security alias, never the shared Haiku titles or a Fable route
-			const roleAliases = (["fullRead", "incrementalRead", "inspection", "inspectionFindingTitles"] as const).map(
-				(inspectionCallRole) => inspectModel("security", undefined, inspectionCallRole).aiModelAlias,
-			)
-			expect(roleAliases).toEqual([
-				"health-inspection-security-full",
-				"health-inspection-security-incremental",
-				"health-inspection-security",
-				"health-inspection-security-titles",
-			])
-			const scriptModel = inspectionScriptModel()
-			expect(scriptModel.aiModelAlias).toBe("health-inspection-standard-full")
-			expect(scriptModel.fallbackAiModelAlias).toBeUndefined()
-
-			// the proxy's config runs every one of those aliases on Claude Opus
-			for (const aiModelAlias of [...roleAliases, scriptModel.aiModelAlias]) {
-				expect(SECURITY_INSPECTION_ALIASES).toContain(aiModelAlias)
-				const configuredModel = litellmConfig.model_list.find((modelEntry) => modelEntry.model_name === aiModelAlias)
-					?.litellm_params.model
-				expect(configuredModel).toStartWith("anthropic/claude-opus-")
-			}
-		})
-	} finally {
-		// the loader and the env settings put back
-		loadExecutionSpy.mockRestore()
-		restoreEnv()
-	}
-})
-
-test("every Security alias in the proxy's config names Claude Opus", async () => {
-	// an alias that drifts to another model fails here before it serves a call
-	const litellmConfig = Bun.YAML.parse(await Bun.file("litellm-config.yaml").text()) as {
-		model_list: { model_name: string; litellm_params: { model: string } }[]
-	}
-	const securityEntries = litellmConfig.model_list.filter((modelEntry) =>
-		modelEntry.model_name.startsWith("health-inspection-security"),
-	)
-	expect(securityEntries.map((modelEntry) => modelEntry.model_name).sort()).toEqual(
-		SECURITY_INSPECTION_ALIASES.filter((aiModelAlias) => aiModelAlias.startsWith("health-inspection-security")).sort(),
-	)
-	for (const modelEntry of securityEntries) {
-		expect(modelEntry.litellm_params.model).toStartWith("anthropic/claude-opus-")
 	}
 })
 
@@ -327,37 +251,6 @@ test("a Security Topic's chat calls name the Security chat alias, which the prox
 		expect(chatModel({ litellmApiKey: "key" })).toMatchObject({ modelId: "chat-model" })
 	} finally {
 		// the env settings put back
-		restoreEnv()
-	}
-})
-
-test("a Security call with no bound model, as a smoke or an eval makes, runs on Claude Opus", () => {
-	// the kind's default model, Claude Opus, where any other kind gets the premium model
-	expect(currentInspectionModel("security")).toBe("anthropicStandard")
-	expect(currentInspectionModel("performance")).toBe("anthropicPremium")
-	expect(toInspectionModelAliases("security")).toEqual(toInspectionModelAliases("security", "anthropicStandard"))
-})
-
-test("a Security inspection bound to any model but Claude Opus throws before a call", async () => {
-	// each other platform model, on reads and on the script
-	const restoreEnv = saveEnvSettings(["LITELLM_BASE_URL", "LITELLM_MASTER_KEY"])
-	Bun.env.LITELLM_BASE_URL = "http://litellm.test"
-	Bun.env.LITELLM_MASTER_KEY = "master"
-	try {
-		for (const inspectionModel of ["anthropicPremium", "openaiPremium", "openaiStandard"] as const) {
-			expect(() => toInspectionModelAliases("security", inspectionModel)).toThrow("Claude Opus alone")
-			await withInspectionCalls(
-				"fixture",
-				"finder",
-				async () => {
-					expect(() => inspectModel("security", undefined, "fullRead")).toThrow("Claude Opus alone")
-					expect(() => inspectionScriptModel()).toThrow("Claude Opus alone")
-				},
-				async () => {},
-				{ inspectionKind: "security", inspectionModel },
-			)
-		}
-	} finally {
 		restoreEnv()
 	}
 })

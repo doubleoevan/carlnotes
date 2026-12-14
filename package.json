@@ -130,6 +130,7 @@
 		"docs:embed": "doppler run -- bun apps/worker/runMonitoredJob.ts docs-sync -- bun apps/worker/docsSync.ts",
 		"docs:embed:prd": "doppler run --config prd -- bun apps/worker/docsSync.ts",
 		"edge:purge": "doppler run -- bun apps/worker/runMonitoredJob.ts edge-purge -- bun apps/api/edgeCache.purge.ts",
+		"inspections:release": "doppler run -- bun apps/worker/runMonitoredJob.ts inspections-release -- bun apps/worker/inspectionsRelease.ts",
 		"prompts:sync": "doppler run -- bun packages/models/prompts/sync.ts",
 		"prompts:sync:prd": "doppler run --config prd -- bun packages/models/prompts/sync.ts",
 		"carl-up": "bash scripts/carl-up.sh",
@@ -140,6 +141,7 @@
 		"temporal": "doppler run -- bun apps/worker/temporal.ts",
 		"temporal:main": "doppler run -- env WORKER_QUEUE_GROUP=main bun apps/worker/temporal.ts",
 		"temporal:films": "doppler run -- env WORKER_QUEUE_GROUP=films bun apps/worker/temporal.ts",
+		"temporal:inspections": "doppler run -- env WORKER_QUEUE_GROUP=inspections bun apps/worker/temporal.ts",
 		"schedule": "doppler run -- bun apps/worker/runMonitoredJob.ts scan-sweep -- bun apps/worker/schedule.ts",
 		"reset:monthly-budgets": "doppler run -- bun apps/worker/runMonitoredJob.ts reset-monthly-budgets -- bun apps/worker/resetMonthlyBudgets.ts"
 	},

@@ -17,7 +17,8 @@ import { isRankedInCode } from "@carlnotes/pipeline/inspections/rankInspectionFi
 import { and, eq } from "drizzle-orm"
 import { isAllowed } from "../authorization"
 import { loadViewableTopic } from "../topic/accessibleFindings"
-import { assembleFixPrompt, assembleFixPromptExport } from "./assembleFixPrompt"
+import { assembleFixPrompt } from "./assembleFixPrompt"
+import { assembleFixPromptExport, countFixGroups } from "./assembleFixPromptExport"
 import { type FixPromptFinding, readFixPromptFindings } from "./fixPromptFindingsRead"
 import { toFixPromptExportFixEffort, toFixPromptFixEffort } from "./fixPromptFixEffort"
 import type { InspectionFindingsOrder } from "./inspectionFindingRows"
@@ -172,7 +173,7 @@ export async function readFixPromptExport({
 		limit: MAX_FIX_PROMPT_EXPORT_INSPECTION_FINDINGS,
 	})
 	const findings = selection ? selectedPromptFindings(issueFindings, selection) : issueFindings
-	const issueCount = new Set(findings.map(({ finding }) => finding.id)).size
+	const inspectionFindingCount = new Set(findings.map(({ finding }) => finding.id)).size
 	const modelLines = await loadFixPromptModelLines({
 		inspectionKind,
 		caseName: FIX_PROMPT_CASE_NAME,
@@ -181,14 +182,16 @@ export async function readFixPromptExport({
 		),
 	})
 
-	// one agent prompt in the shape of the kind's case
-	const { shape } = INSPECTION_KINDS[inspectionKind].fixPromptCases[FIX_PROMPT_CASE_NAME]
+	// one agent prompt in the shape of the kind's case, and the count of the fix groups it lists
+	const { shape: caseShape } = INSPECTION_KINDS[inspectionKind].fixPromptCases[FIX_PROMPT_CASE_NAME]
+	const shape = inspectionKind === "upgrades" && findings.some(needsMigrationPlan) ? "planPackageMigration" : caseShape
 	const text = assembleFixPromptExport({
 		findings,
-		hasSharedIssues: issueCount < findings.length,
-		shape: inspectionKind === "upgrades" && findings.some(needsMigrationPlan) ? "planPackageMigration" : shape,
+		hasSharedInspectionFindings: inspectionFindingCount < findings.length,
+		shape,
 	})
-	return { outcome: "returned", fixPromptExport: { issueCount, text, modelLines } }
+	const fixGroupCount = countFixGroups({ findings, shape })
+	return { outcome: "returned", fixPromptExport: { issueCount: fixGroupCount, text, modelLines } }
 }
 
 // a Topic the user may not view or that is not an inspection Topic, then the gate, asked on every read
@@ -285,9 +288,7 @@ function toPackageChangePromptFinding(
 		return
 	}
 	// The next comparison can update the issue while the last successful list is still visible.
-	const permalink = issue.finding.permalink
-		.replace(/\/blob\/[^/]+\//, `/blob/${commitSha}/`)
-		.replace(/#L\d+(?:-L\d+)?$/, `#L${site.line}-L${site.line}`)
+	const permalink = issue.finding.permalink.replace(/\/blob\/[^/]+\//, `/blob/${commitSha}/`)
 	return {
 		finding: {
 			...issue.finding,

@@ -5,9 +5,10 @@ import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionMode
 // Security reads the same client workspace and commits as Quality, on Claude Opus, and titles its first read's issues.
 import { SECURITY_INSPECTION_MODEL } from "@carlnotes/contracts/inspectionProviders"
 import { INSPECTION_KINDS, type InspectionSubject } from "@carlnotes/contracts/inspections"
-import { toTokenCostDollars, withInspectionCalls, withInspectionStep } from "@carlnotes/models/inspectionModelCalls"
+import { toInspectionModelAliases } from "@carlnotes/models/inspectionModelAliases"
+import { withInspectionCalls, withInspectionStep } from "@carlnotes/models/inspectionModelCalls"
+import { toTokenCostDollars } from "@carlnotes/models/inspectionModelCallUsage"
 import { readLiteLLMModelPrices } from "@carlnotes/models/litellmProxy"
-import { toInspectionModelAliases } from "@carlnotes/models/models"
 import { findInspectionFindings, selectedSnapshot } from "@carlnotes/pipeline/inspections/findInspectionFindings"
 import { toInspectableFiles } from "@carlnotes/pipeline/inspections/inspectableFiles"
 import { createMemoryCheckpointStore } from "@carlnotes/pipeline/inspections/inspectionCheckpoint"

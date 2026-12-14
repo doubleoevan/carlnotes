@@ -89,12 +89,25 @@ each use an isolated database and proxy. Production connects directly to Neon.
 Migrations are a deploy job, not a start-up step. A push to `main` starts Northflank's `release-main` workflow through
 its GitHub push trigger, without waiting for CI, so a failing or slow check never holds a release back. The workflow
 builds the newest commit on `main` once and runs the migration job against it. Only then does it deploy `app`, then
-`web`, purge the edge, deploy `temporal-films` and `temporal-worker`, and finish with the docs embed. So new code never
-meets an old schema. Each deploy
+`web`, purge the edge, run the `inspections-release` job, deploy `temporal-films` and `temporal-worker`, and finish with
+the docs embed. So new code never meets an old schema. Each deploy
 step waits up to ten minutes for its replicas to run, and a rollout that never runs fails the workflow before the next
 step. The workflow's definition is
 [infra/northflank/release-main.json](../../infra/northflank/release-main.json). To redeploy `main` by hand, run
 `release-main` from the Northflank console.
+
+No deploy step releases `temporal-inspections`. The `inspections-release` job (`bun run inspections:release`) runs on
+the release's build and computes its inspection worker hash: a sha256 over every file the inspection worker reaches from
+`apps/worker/temporal.ts` and `apps/worker/inspectionWorkers.ts`, with `bun.lock`, the `Dockerfile`, `.bun-version`, the
+workspace manifests, the patches, the migrations journal, and the ids of the keys in `ENCRYPTION_KEYS`, never the
+keys. It reads the hash the running replicas serve at `http://temporal-inspections:9464/inspection-worker-hash`. An
+equal hash from a completed deployment skips the deploy, so a push that changes nothing the inspection worker runs never
+stops a finding pass, and a key rotation still deploys. Any other Doppler change that the inspection worker reads needs
+a restart of `temporal-inspections`. Otherwise the job deploys the build's commit through the Northflank API and waits
+up to ten minutes for the deployment to complete and a replica to serve the new commit. A hash that cannot be read
+deploys. A failed deployment or a timeout fails the job, which stops the release before `temporal-films` and
+`temporal-worker`. The job runs after the migration, so a new replica reads the new schema, and before
+`temporal-worker`, so an inspection replica polls `inspections` before the old main workers stop polling it.
 
 The `app` and `web` services share one set of startup, readiness, and liveness checks,
 [infra/northflank/app-health-checks.json](../../infra/northflank/app-health-checks.json), the `healthChecks` body of
@@ -116,6 +129,8 @@ and either serves every path. The public domain's path routes decide which one a
 | `web` | `bun run web` | the same plan and autoscaling as `app` | the base path, and the higher-priority routes below | `app-health-checks.json` |
 | `temporal-worker` | `bun run temporal:main` | 2 vCPU and 4,096 MB, 2 to 4 replicas autoscaled on `carlnotes_scan_demand` at 16 | none | none |
 | `temporal-films` | `bun run temporal:films` | 4 vCPU and 8 GB, 5 GB disk, `TOPIC_VIDEO_CONCURRENCY=2`, 1 to 4 replicas autoscaled on `carlnotes_film_demand` at 2 | none | none |
+| `temporal-inspections` | `bun run temporal:inspections` | 4 vCPU and 8 GB, 4 GB disk, private port 9464, 1 to 4 replicas autoscaled on `carlnotes_inspection_demand` at 2 | none | none |
+| `inspections-release` job | `bun run inspections:release` | 1 vCPU and 1,024 MB, run by `release-main` alone, `NORTHFLANK_API_TOKEN` in its own runtime variables | none | a failed run reported under `job` |
 | `scan-sweep` cron job | `bun run schedule` | 1 vCPU and 1,024 MB | none | the `scan-sweep` cron monitor |
 | `reset-monthly-budgets` cron job | `bun run reset:monthly-budgets` | **Owner** | none | the `reset-monthly-budgets` cron monitor |
 
@@ -236,9 +251,10 @@ bun run edge:purge
 
 The temporal workers are their own services and the scan sweep a cron job, all built from this same image with the
 command overridden. They pick up new code on every deploy, as the api does. `schedule` decides what to scan and
-`temporal` does the scan work. Each starts through a root script, so the command Northflank runs never names a file
-path and survives a file move. `temporal-worker` runs `bun run temporal:main` and `temporal-films` runs
-`bun run temporal:films`. With no queue group set, one process hosts every Worker, as in development:
+`temporal` does the scan work. Each starts through a root script, so the command Northflank runs never names a file path
+and survives a file move. `temporal-worker` runs `bun run temporal:main`, `temporal-films` runs
+`bun run temporal:films`, and `temporal-inspections` runs `bun run temporal:inspections`. With no queue group set, one
+process hosts every Worker, as in development:
 
 ```bash
 doppler run -- bun apps/worker/temporal.ts
@@ -271,8 +287,21 @@ Keep `OPENAI_API_KEY` for image moderation. The proxy exposes it to the moderati
 The platform inventory uses the inspection keys where configured. The worker calls the proxy.
 
 The app refreshes prices from the proxy’s `/model/info` every five minutes. Update the deployment and its rates
-together in `litellm-config.yaml`. If the model or its relative price changes, update the picker labels in
-`packages/core/lib/inspectionModelOptions.ts` and the estimate ratios in `packages/contracts/inspectionKinds.ts`.
+together in `litellm-config.yaml`. An OpenAI route also records OpenAI's prices for a request past 272,000 input tokens
+in the four `_above_272k_tokens` keys, and the estimate's long ratios in `packages/contracts/inspectionEstimates.ts`
+follow them. If the model or its relative price changes, update the picker labels in
+`packages/core/lib/inspectionModelOptions.ts` and the estimate ratios in `packages/contracts/inspectionEstimates.ts`.
+
+**Owner**, after the release that sends the inspection podcast episode's chapter schema strict, confirm that the
+recordings that were retrying finish. Before this release every chapter call on an OpenAI route sent a schema OpenAI
+refused, so `writeInspectionPodcastEpisodeChapter` retried for an hour and then failed the podcast episode and its
+Inspection. Right after the deploy, list the recordings that are still running:
+`temporal workflow list --query 'WorkflowType="recordInspectionPodcastEpisodeWorkflow" AND ExecutionStatus="Running"'`.
+For each one, run `temporal workflow describe --workflow-id <id>` and read its pending activity. A recording whose
+`writeInspectionPodcastEpisodeChapter` shows an attempt above 1 with a last failure that names `Invalid schema` is one
+of them. Its next attempt runs on the new worker. Check that it completes within the hour and that its Inspection
+succeeds in the admin console. If one fails again, its failure now names `InvalidModelRequest` and Sentry reports it
+once.
 
 Set `GITHUB_PUBLIC_TOKEN` in Doppler, in both the dev and the prd config, before deploying the app that creates
 inspection Topics. Health Code Inspections require it. It is a new fine-grained GitHub token with public repository read
@@ -499,7 +528,8 @@ others send nothing. If Redis cannot say, the report is sent. The sweep reports:
   lost.
 - **A stage that threw**, under its own stage, with the stage's name in `sweepStage`.
 
-The release jobs, `migrate`, `docs-sync`, and `edge-purge`, have no schedule for a monitor to miss. A release job that
+The release jobs, `migrate`, `docs-sync`, `edge-purge`, and `inspections-release`, have no schedule for a monitor to
+miss. A release job that
 exits non-zero is reported as an error under the `job` stage. One that fails before its secrets load fails the
 `release-main` workflow. Only a Northflank notification for a failed workflow run reports that. **Owner:** turn it on in
 Northflank's notification settings for the `carlnotes-prd` project, by email.
@@ -540,8 +570,8 @@ filled in by hand.
      20 events an hour, which never reaches the error rate alert's 50 in 5 minutes.
    - No Temporal worker, or a Temporal server that cannot be read: when "The issue is seen more than 0 times in one
      hour", if the event's message contains any of `no temporal worker is polling the scan queue`,
-     `no temporal worker is polling the film queue`, `could not read the scan task queue`, and
-     `could not read a task queue`.
+     `no temporal worker is polling the film queue`, `no temporal worker is polling the inspection queue`,
+     `could not read the scan task queue`, and `could not read a task queue`.
 3. **Set the spend alert.** Set `GLOBAL_DAILY_SPEND_ALERT_USD` in Doppler to the day's spend that should warn you.
    Unset, the sweep logs the day's spend and warns nobody. The sweep reads it at its next run, with no restart.
 4. **Close the origin to everything but the edge.** **Owner:** in Northflank, add an IP policy on the `app` service's
@@ -552,7 +582,8 @@ filled in by hand.
    AI summary's places stop at the country. A view counted before the switch keeps its country alone.
 6. **Read each service's termination grace.** **Owner:** in Northflank, each service's advanced deployment settings. The
    worker gives a running activity two minutes to finish on a stop (`SHUTDOWN_GRACE_MS` in
-   `apps/worker/temporalWorkers.ts`), so `temporal-worker` needs a grace period longer than two minutes. `app` and `web`
+   `apps/worker/temporalWorkers.ts`), so `temporal-worker` and `temporal-inspections` each need a grace period longer
+   than two minutes: 150 seconds, which covers the flush too. `app` and `web`
    drain for up to 125 seconds on a stop: 5 seconds of answering while the platform stops routing to the replica
    (`API_DRAIN_ROUTING_GRACE_MS`), then up to 120 seconds for the requests in flight (`API_DRAIN_LIMIT_MS`), so each
    needs a grace period of 150 seconds, which also covers the flush's 10 seconds. A drain ends as soon as its last
@@ -575,7 +606,26 @@ filled in by hand.
    adds the settings `SCHEDULED_SCAN_CONCURRENCY` (8) and `PODCAST_ENCODE_CONCURRENCY` (2), which need no value in
    Doppler at their defaults, and raises `SCAN_CONCURRENCY`'s default from 8 to 16. If Doppler sets
    `SCAN_CONCURRENCY=8`, remove it to take the new default.
-9. **Read each plan and quota.** **Owner**, each in its own dashboard. The wanted value is room for the wave: a
+9. **Create the inspection service and its release job before the push that adds them.** **Owner:** in Northflank:
+   - `temporal-inspections`: a deployment service from the `build` service on `main` with the command
+     `bun run temporal:inspections`, 4 vCPU and 8 GB, 4 GB of ephemeral storage, a private HTTP port 9464, a
+     termination grace of 150 seconds, and the Doppler token the other workers have. Turn on autoscaling from 1 to 4
+     replicas on the custom metric `carlnotes_inspection_demand` at a target of 2, read from `/metrics` on port 9464,
+     or on cpu at 70% if the plan has no custom metric autoscaling. Northflank has no scale-in delay to set: it lowers
+     the replica count only once every check in its fixed five-minute window allows the lower count.
+   - `inspections-release`: a manual job from the `build` service with the command `bun run inspections:release`, 1
+     vCPU and 1,024 MB, the Doppler token, and the runtime variable `NORTHFLANK_API_TOKEN`: a Northflank API token
+     with access to this project's services alone. Keep the token out of Doppler, so no other process can read it.
+   - Set `DATABASE_POOL_COUNT` in Doppler `prd` from 25 to 29 and restart every service, as How to add capacity says.
+   - Apply `infra/northflank/release-main.json` with `northflank create workflow`, then push. Until that release
+     deploys it, the new service runs the old build, which has no `temporal:inspections` script, and restarts in a
+     loop while the old main workers keep polling `inspections`. The job cannot read a hash from it, so the first
+     release deploys it. After the release, check that `temporal task-queue describe --task-queue inspections` lists
+     only inspection replicas, and that a replica's startup line reads `1 of 29 pool shares` and its inspection
+     worker hash.
+   - To roll back, revert the push and apply the previous `release-main.json`. The old main workers poll
+     `inspections` again once they deploy. Then scale `temporal-inspections` to zero.
+10. **Read each plan and quota.** **Owner**, each in its own dashboard. The wanted value is room for the wave: a
    quota that runs out fails quietly.
    - Sentry: the plan's monthly errors and spans. Past the quota Sentry drops errors and the alerts stop with them.
    - PostHog and Langfuse: the plan's monthly events and traces.
@@ -595,10 +645,10 @@ filled in by hand.
      at 332 MB on 2026-11-13.
    - Neon: the compute's maximum size. The pools were sized from `max_connections` 901 on 2026-11-13.
    - Temporal: the free disk on the `temporal-db` addon, 20 GB on 2026-11-13.
-10. **Freeze deploys if you want none during the wave.** See Rollback below. A docs commit deploys too.
-11. **Check the store links.** The docs' Get the app page (`apps/docs/src/content/docs/get-the-app.md`) links to the
+11. **Freeze deploys if you want none during the wave.** See Rollback below. A docs commit deploys too.
+12. **Check the store links.** The docs' Get the app page (`apps/docs/src/content/docs/get-the-app.md`) links to the
    live App Store and Google Play listings. Its App Store line was still a placeholder on 2026-11-13.
-12. **Check the edge cache.** Run `bun run check:edge` after the release before the wave, once the rules are edited
+13. **Check the edge cache.** Run `bun run check:edge` after the release before the wave, once the rules are edited
    and `PAGE_READS_EDGE_CACHED` is on. Every line must read `ok`. A `DYNAMIC` line names a path the zone's cache rules
    leave out, and a `BYPASS` line on a page read means the setting is off: fix it as Edge cache above says, and run the
    check again.
@@ -665,9 +715,17 @@ place of the scan queues:
 | `topicVideoWriteQueue.oldestBacklogAgeMs` | no lines before this release | `topic-video-write-backlog` past 15 minutes | never: no `temporal-worker` replica polls `episode-video-writes`, and every new film waits at its first step |
 | `topicVideosLeftCount` | no lines before this release | none | never: it is the backfill's work left, each Topic's latest podcast episode with no film and each ready film below the current render version |
 
-The minute lines have the `topic-scans`, `episode-scheduled-chapters`, `topic-memories`, `episode-videos`, and
-`episode-video-writes` queues. Read every other queue's backlog in the Temporal UI, or with `temporal task-queue
-describe --task-queue <name>`.
+A `temporal-inspections` replica's line has the inspection queue alone:
+
+| Field | Normal range | Warning | Add capacity if |
+|---|---|---|---|
+| `inspectionQueue.backlogCount` | no lines before this release | none | it stays above 0 while the replicas are at the autoscaler's maximum: raise the maximum |
+| `inspectionQueue.oldestBacklogAgeMs` | no lines before this release | `inspection-backlog` past an hour | it passes 15 minutes: add a `temporal-inspections` replica |
+| `inspectionQueue.pollerCount` | one for each inspection replica | the sweep's "no temporal worker is polling the inspection queue" error at 0 | never: at 0 no inspection replica runs, and every Inspection waits |
+
+The minute lines have the `topic-scans`, `episode-scheduled-chapters`, `topic-memories`, `episode-videos`,
+`episode-video-writes`, and `inspections` queues. Read every other queue's backlog in the Temporal UI, or with
+`temporal task-queue describe --task-queue <name>`.
 
 The sweep's lines, every 15 minutes:
 
@@ -683,23 +741,25 @@ The sweep's lines, every 15 minutes:
 
 Every process holds a database pool, so the pool count comes first.
 
-1. **Raise the pool count, then restart.** One pool share is the connection pooler's share of `max_connections`
-   divided by `DATABASE_POOL_COUNT`, 10 in production on 2026-11-13 (81 connections a share). An `app` replica, a `web`
-   replica, a `temporal-films` replica, the sweep, and the monthly budget reset each hold one pool share, and a
-   `temporal-worker` replica holds two, because a worker replica peaked at 78 open connections where an `app` replica
-   peaked at 28. Count the pool shares that can be held at once after the change, with every service at its
-   autoscaling maximum, and add three for the replicas a rolling deploy overlaps with and the release jobs: 25 with
-   `app`, `web`, `temporal-worker`, and `temporal-films` at four replicas each. Set `DATABASE_POOL_COUNT` in Doppler
-   to that number and restart every service before adding a replica. A process reads the setting only at its start,
-   and its startup line reads `database pool sized to 64 connections, 2 of 25 pool shares, from max_connections 901`.
+1. **Raise the pool count, then restart.** One pool share is the connection pooler's share of `max_connections` divided
+   by `DATABASE_POOL_COUNT`, 10 in production on 2026-11-13 (81 connections a share). An `app` replica, a `web` replica,
+   a `temporal-films` replica, a `temporal-inspections` replica, the sweep, and the monthly budget reset each hold one
+   pool share, and a `temporal-worker` replica holds two, because a worker replica peaked at 78 open connections where
+   an `app` replica peaked at 28. Count the pool shares that can be held at once after the change, with every service at
+   its autoscaling maximum, and add three for the replicas a rolling deploy overlaps with and the release jobs: 29 with
+   `app`, `web`, `temporal-worker`, `temporal-films`, and `temporal-inspections` at four replicas each. Set
+   `DATABASE_POOL_COUNT` in Doppler to that number and restart every service before adding a replica. A process reads
+   the setting only at its start, and its startup line reads
+   `database pool sized to 54 connections, 2 of 29 pool shares, from max_connections 901`.
 2. **Add the replicas or the size**, in Northflank, from the table below.
 
 | Service | What it runs | Size and replicas | Termination grace | Health checks | To add capacity |
 |---|---|---|---|---|---|
 | `app` | the api, the MCP server, and every stream | 1 vCPU and 2,048 MB, 2 to 4 replicas autoscaled at 70% CPU | 150 seconds | startup and liveness on `/api/health`, readiness on `/api/health/ready` | raise the autoscaler's maximum, then the plan |
 | `web` | every page render, document, and public image, once its routes are added | the same as `app` | 150 seconds | the same as `app` | raise the autoscaler's maximum, then the plan |
-| `temporal-worker` | every Temporal queue but the three that render films, with the films' short writes | 2 vCPU and 4,096 MB, 2 to 4 replicas autoscaled on `carlnotes_scan_demand` at 16, 2 GB disk | 150 seconds | none | raise the autoscaler's maximum, or add replicas by hand |
+| `temporal-worker` | every Temporal queue but the three that render films and `inspections`, with the films' and an Inspection's short writes | 2 vCPU and 4,096 MB, 2 to 4 replicas autoscaled on `carlnotes_scan_demand` at 16, 2 GB disk | 150 seconds | none | raise the autoscaler's maximum, or add replicas by hand |
 | `temporal-films` | the film queue, the rebuild queue, and the backfill's queue | 4 vCPU and 8 GB, 1 to 4 replicas autoscaled on `carlnotes_film_demand` at 2, 5 GB disk, `TOPIC_VIDEO_CONCURRENCY=2` | 180 seconds | none | raise the autoscaler's maximum, or add replicas by hand |
+| `temporal-inspections` | an Inspection's workflow, its long steps, and its podcast episode's child workflow on `inspections` | 4 vCPU and 8 GB, 1 to 4 replicas autoscaled on `carlnotes_inspection_demand` at 2, 4 GB disk, `INSPECTION_CONCURRENCY` 2 by default | 150 seconds | none | raise the autoscaler's maximum, or add replicas by hand. A new `INSPECTION_CONCURRENCY` changes the autoscaling target and the disk with it |
 | `temporal` | the Temporal server | 1 vCPU and 1,024 MB, 1 replica | **Owner** | TCP liveness on 7233 | raise the plan |
 | `litellm` | the proxy in front of every model call | 1 vCPU and 4,096 MB, 2 replicas | **Owner** | liveness on `/health/liveliness` | add replicas |
 | `redis` addon | Redis 8.10.1, eviction `allkeys-lru` | 0.2 vCPU and 512 MB, 1 replica, 6 GB NVMe disk | not applicable | the platform's | raise the plan |
@@ -726,7 +786,8 @@ A post that waits 20 seconds gets "Carl is busy reading other files" and the api
 for its turn and got the busy response". That line is the reading that `app` needs another replica.
 
 A Worker's slots are fixed when the worker starts, so during a wave the way to add scan or recording capacity is to
-add `temporal-worker` replicas, and the way to add film capacity is to add `temporal-films` replicas. Each replica
+add `temporal-worker` replicas, the way to add film capacity is to add `temporal-films` replicas, and the way to add
+Inspection capacity is to add `temporal-inspections` replicas. Each replica
 adds the slots below on each of its service's queues. Changing a setting means a restart. A restart costs a film
 render the shot in progress and none of its three attempts: the render is scheduled again and downloads the shots it
 had stored. It costs a review one of its three attempts, and the next attempt skips the pages already scored. Three
@@ -745,7 +806,7 @@ restarts inside one review fail that Scan.
 | `episode-encodes` | `temporal-worker` | 2, one for each of the replica's cores | `PODCAST_ENCODE_CONCURRENCY` |
 | `topic-memories` | `temporal-worker` | 2 | `TOPIC_MEMORY_CONCURRENCY` |
 | `dashboard-snapshots` | `temporal-worker` | 2 | fixed |
-| `inspections` | `temporal-worker` | 2 | fixed |
+| `inspections` | `temporal-inspections` | 2 | `INSPECTION_CONCURRENCY` |
 | `inspection-writes` | `temporal-worker` | 8 | fixed |
 | `episode-video-writes` | `temporal-worker` | 8 | fixed |
 | `episode-videos` | `temporal-films` | 1, and 2 once `TOPIC_VIDEO_CONCURRENCY=2` is set | `TOPIC_VIDEO_CONCURRENCY` |
@@ -775,11 +836,25 @@ its scheduled starts from the scheduled queue's backlog. A podcast episode's aud
 where encodes that arrive together wait for a core. A container reports its host's cores, so the worker cannot count
 its own: if `temporal-worker` moves to a plan with another vCPU count, set `PODCAST_ENCODE_CONCURRENCY` to it.
 
-An Inspection's long steps run on `inspections`: a finding pass holds its slot for up to 8 hours an attempt, so a
-replica runs two passes at once and a third Inspection waits in the queue. Its stage writes, its comparison, and its
-email run on `inspection-writes`, so none waits behind a finding pass. A restart cuts a finding pass short, and the
-workflow schedules it again from its checkpoint without counting an attempt. An Inspection's podcast episode records
-as a child workflow on `inspections`, and its activities run on the podcast episode queues: its script and publish on
+An Inspection's long steps run on `inspections`, which only `temporal-inspections` polls: a finding pass holds its
+slot for up to 8 hours an attempt, so a replica runs `INSPECTION_CONCURRENCY` passes at once, 2 by default, and the
+next Inspection waits in the queue. Its stage writes, its comparison, and its email run on `inspection-writes` on
+`temporal-worker`, so none waits behind a finding pass. A restart cuts a finding pass short, and the workflow schedules
+it again from its checkpoint without counting an attempt. An inspection replica serves `carlnotes_inspection_demand`:
+the Inspection steps it runs plus its share of the inspection queue's backlog, so a target of 2 is one replica's slots
+in use and nothing waiting. A replica in the middle of a pass counts its own pass, which keeps the average up until
+the backlog is gone. Northflank has no scale-in delay to set: it lowers the replica count only once every check in its
+fixed five-minute window allows the lower count, and a replica it stops mid-pass resumes that pass from its checkpoint
+on another replica. If `INSPECTION_CONCURRENCY` changes, set the autoscaling target to the new slot count and the disk
+from the formula below.
+
+The disk is `slots × (50 MB + 1 GiB + measured peak) × 1.5`, rounded up to the next whole GB: the inspection size limit
+(`INSPECTION_SIZE_LIMIT_BYTES`), the unpacked tree's limit, and the child processes' own files for each slot. On
+2026-12-14, two snapshot children read an archive built to the limits at once (2,000 files, 1,000 MiB unpacked, 78 MB
+gzipped), and the quality and security reader children read the largest eval fixture (`security-portal`, 38 KB) at once.
+Each wrote 0 bytes under its `TMPDIR`, because the archive streams over standard input and the tree stays in memory. So
+the measured peak is 0, two slots give 3.4 GB, and the service gets 4 GB. An Inspection's podcast episode records as a
+child workflow on `inspections`, and its activities run on the podcast episode queues: its script and publish on
 `episode-recordings`, a scheduled Inspection's chapters on `episode-scheduled-chapters`, and its encode of up to 50
 minutes on `episode-encodes`.
 

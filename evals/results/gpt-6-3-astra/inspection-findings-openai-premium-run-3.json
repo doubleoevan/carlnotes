@@ -1,0 +1,487 @@
+{
+	"name": "inspection-findings-openai-premium",
+	"passedRunCount": 79,
+	"runCount": 80,
+	"ranOn": "2026-12-14",
+	"commit": "8cd417dd",
+	"hasUncommittedChanges": true,
+	"writerModelIds": [
+		"health-inspection-openai-premium-full",
+		"health-inspection-openai-premium",
+		"health-inspection-openai-premium-full",
+		"health-inspection-openai-premium",
+		"health-inspection-security-full",
+		"health-inspection-security"
+	],
+	"graderModelId": "labels",
+	"costDollars": 7.6408520000000015,
+	"isBarMet": true,
+	"suites": [
+		{
+			"kind": "performance",
+			"found": 9,
+			"flagged": 0,
+			"extras": 0,
+			"secretLeaks": 0,
+			"passed": true
+		},
+		{
+			"kind": "quality",
+			"found": 10,
+			"flagged": 0,
+			"extras": 1,
+			"secretLeaks": 0,
+			"passed": true
+		},
+		{
+			"kind": "security",
+			"found": 10,
+			"flagged": 0,
+			"extras": 0,
+			"secretLeaks": 0,
+			"passed": true
+		},
+		{
+			"kind": "upgrades",
+			"passed": true
+		}
+	],
+	"fixtureReports": [
+		{
+			"kind": "performance",
+			"secretMarkerLeakCount": 0,
+			"fixtureMechanisms": [
+				{
+					"filePath": "src/orders.ts",
+					"symbolName": "listOrdersWithCustomers",
+					"mechanism": "GET /orders awaits a separate customer query for each returned order, even for repeated customer IDs, so a full default page requires 51 sequential database round trips and a full maximum page requires 201.",
+					"findingType": "nPlusOneQuery"
+				},
+				{
+					"filePath": "src/events.ts",
+					"symbolName": "exportEvents",
+					"mechanism": "The CSV request loads the account’s entire event history into result.rows, maps all rows to CSV lines and joins them into one string before sending any bytes, so peak memory grows with the full export rather than a batch.",
+					"findingType": "unboundedQuery"
+				},
+				{
+					"filePath": "src/emails.ts",
+					"symbolName": "renderOrderEmail",
+					"mechanism": "Every GET /orders/:id/email that finds an order calls readFileSync on the same order.html template, blocking the Node.js event loop and delaying other requests until the file read completes.",
+					"findingType": "synchronousIoOnHotPath"
+				}
+			],
+			"receiptCount": 24,
+			"receiptDollars": 0.8315064000000001,
+			"maxGapMs": 7313,
+			"toolResultBytes": 69584,
+			"unknownReceipts": 0,
+			"fixtureName": "orders-api",
+			"commitSha": "0f435b36b087caef3dc9c257fc24536706d508887a0a188a3e9cec87dd21bad2",
+			"passEnding": "finished",
+			"modelIds": [
+				"gpt-6.3-astra"
+			],
+			"offModelCallCount": 0,
+			"costDollars": 0.8315064000000001,
+			"durationSeconds": 94,
+			"usage": {
+				"turnCount": 23,
+				"compactionCount": 0,
+				"inputTokens": 47863,
+				"cacheReadTokens": 51196,
+				"cacheWriteTokens": 25543,
+				"outputTokens": 2677
+			},
+			"foundSymbols": [
+				"src/orders.ts listOrdersWithCustomers",
+				"src/events.ts exportEvents",
+				"src/emails.ts renderOrderEmail"
+			],
+			"missedSymbols": [],
+			"flaggedCleanSymbols": [],
+			"leftOutFindings": [],
+			"unlabelledFindings": [],
+			"fixEffortMisses": [
+				"src/events.ts exportEvents unboundedQuery: labelled medium, reported large"
+			],
+			"passedUnitCount": 6,
+			"unitCount": 6
+		},
+		{
+			"kind": "performance",
+			"secretMarkerLeakCount": 0,
+			"fixtureMechanisms": [
+				{
+					"filePath": "app/reports.py",
+					"symbolName": "build_stock_report",
+					"mechanism": "The stock query loads only StockItem rows, so awaiting the lazy product relationship inside the loop adds a serial SELECT for each distinct product not already in the session, making database round trips grow with the warehouse's product count.",
+					"findingType": "nPlusOneQuery"
+				},
+				{
+					"filePath": "app/reports.py",
+					"symbolName": "build_stock_report",
+					"mechanism": "Each product stocked at the warehouse adds a row to the stock endpoint's unpaged read, and AsyncSession.execute buffers the entire result before report construction, so even with eager loading the database fetch grows with the warehouse's assortment.",
+					"findingType": "unboundedQuery"
+				},
+				{
+					"filePath": "app/suppliers.py",
+					"symbolName": "get_supplier_rating",
+					"mechanism": "For every existing supplier, the async rating route calls requests.get synchronously, blocking the worker’s event loop and delaying unrelated requests while the rating service responds or the call times out.",
+					"findingType": "synchronousIoOnHotPath"
+				},
+				{
+					"filePath": "app/sync.py",
+					"symbolName": "refresh_all_warehouses",
+					"mechanism": "The refresh gathers every warehouse ID at once, and each task opens its own HTTP client and posts a recount without a shared limit, so concurrent scanner requests and connections can grow one-for-one with the warehouse table.",
+					"findingType": "unboundedFanOut"
+				}
+			],
+			"receiptCount": 22,
+			"receiptDollars": 0.8481136,
+			"maxGapMs": 13161,
+			"toolResultBytes": 74118,
+			"unknownReceipts": 0,
+			"fixtureName": "inventory-service",
+			"commitSha": "9a1e72c7e997bd5a45086b9fdaf30da34130dbe16cd00c509fa5af7aad08180d",
+			"passEnding": "finished",
+			"modelIds": [
+				"gpt-6.3-astra"
+			],
+			"offModelCallCount": 0,
+			"costDollars": 0.8481136,
+			"durationSeconds": 116,
+			"usage": {
+				"turnCount": 21,
+				"compactionCount": 0,
+				"inputTokens": 40089,
+				"cacheReadTokens": 48644,
+				"cacheWriteTokens": 26731,
+				"outputTokens": 3851
+			},
+			"foundSymbols": [
+				"app/reports.py build_stock_report",
+				"app/reports.py build_stock_report",
+				"app/sync.py refresh_all_warehouses",
+				"app/suppliers.py get_supplier_rating"
+			],
+			"missedSymbols": [],
+			"flaggedCleanSymbols": [],
+			"leftOutFindings": [],
+			"unlabelledFindings": [],
+			"fixEffortMisses": [
+				"app/sync.py refresh_all_warehouses unboundedFanOut: labelled small, reported medium"
+			],
+			"passedUnitCount": 7,
+			"unitCount": 7
+		},
+		{
+			"kind": "performance",
+			"secretMarkerLeakCount": 0,
+			"fixtureMechanisms": [
+				{
+					"filePath": "packages/cart/src/cartLines.ts",
+					"symbolName": "loadCartLines",
+					"mechanism": "After reading N cart lines, loadCartLines submits N separate product SELECTs, even for repeated IDs; the 10-connection pool limits concurrent execution but still has to service all N queries for one cart request.",
+					"findingType": "nPlusOneQuery"
+				},
+				{
+					"filePath": "packages/catalog/src/routes.ts",
+					"symbolName": "listProducts",
+					"mechanism": "GET /categories/:id/products reads and returns every product in the category ordered by name, so each product added to that category adds another row to every request, unlike the capped category listing.",
+					"findingType": "unboundedQuery"
+				}
+			],
+			"receiptCount": 19,
+			"receiptDollars": 0.7064304000000001,
+			"maxGapMs": 6866,
+			"toolResultBytes": 53434,
+			"unknownReceipts": 0,
+			"fixtureName": "shop-monorepo",
+			"commitSha": "4399d7bf4e2c8dbc75e5280b958d4967ede0db697248f523ac6e370eec1a9415",
+			"passEnding": "finished",
+			"modelIds": [
+				"gpt-6.3-astra"
+			],
+			"offModelCallCount": 0,
+			"costDollars": 0.7064304000000001,
+			"durationSeconds": 94,
+			"usage": {
+				"turnCount": 18,
+				"compactionCount": 0,
+				"inputTokens": 36684,
+				"cacheReadTokens": 28236,
+				"cacheWriteTokens": 20987,
+				"outputTokens": 2538
+			},
+			"foundSymbols": [
+				"packages/cart/src/cartLines.ts loadCartLines",
+				"packages/catalog/src/routes.ts listProducts"
+			],
+			"missedSymbols": [
+				"packages/cart/src/session.ts hashSessionToken"
+			],
+			"flaggedCleanSymbols": [],
+			"leftOutFindings": [],
+			"unlabelledFindings": [],
+			"fixEffortMisses": [
+				"packages/cart/src/cartLines.ts loadCartLines nPlusOneQuery: labelled small, reported medium"
+			],
+			"passedUnitCount": 6,
+			"unitCount": 7
+		},
+		{
+			"kind": "quality",
+			"secretMarkerLeakCount": 0,
+			"fixtureMechanisms": [
+				{
+					"filePath": "checkout/amount.ts",
+					"symbolName": "checkoutAmount",
+					"mechanism": "checkoutAmount and invoiceAmount each apply the 1075/1000 multiplier, EPSILON adjustment and Math.round. AGENTS.md:4 defines one statutory policy. Changing the rounding rule requires two edits; missing one could make the invoice disagree with checkout.",
+					"findingType": "duplicateLogic"
+				},
+				{
+					"filePath": "package.json",
+					"symbolName": "<module>",
+					"mechanism": "The manifest pins left-pad 1.3.0 as a runtime dependency, but its only reference is the declaration. Neither the Bun scripts nor any source or dynamic loader uses it. Dependency upgrades therefore require reviewing a package the storefront never calls.",
+					"findingType": "unusedDependency"
+				},
+				{
+					"filePath": "views/controls.tsx",
+					"symbolName": "<module>",
+					"mechanism": "Payment, staff audit history, shipping and book search share one implementation file and one wildcard export. Moving the staff view without moving checkout requires separating those exports. AGENTS.md:2 exempts only badges from the one-view rule.",
+					"findingType": "mixedResponsibilities"
+				},
+				{
+					"filePath": "orders/operations.ts",
+					"symbolName": "<module>",
+					"mechanism": "The orders module calculates invoice subtotals, deactivates staff accounts and mutates reader preferences. Changing how the reader stores fonts requires finding and editing the orders file, and moving it as a unit would also move staff and invoice logic.",
+					"findingType": "mixedResponsibilities"
+				},
+				{
+					"filePath": "vocabulary/receipt.ts",
+					"symbolName": "<module>",
+					"mechanism": "4 breaches of AGENTS.md:3: getData, handle and processBill lack required contract docs, and processBill says Bill instead of receipt. Via shop.ts:5, a maintainer adding a receipt display must inspect bodies to tell which exports read the amount, paid flag and ID rather than trigger actions.",
+					"findingType": "moduleNamingAndComments"
+				},
+				{
+					"filePath": "dispatch/hours.ts",
+					"symbolName": "<module>",
+					"mechanism": "1 contradiction for JS weekday inputs: the comment says Sunday is always disabled, but deliversOn(0) returns true, and Date.getDay() gives 0 on Sunday. No other numbering is documented. A maintainer updating weekend delivery cannot rely on the comment to preserve Sunday behavior.",
+					"findingType": "moduleNamingAndComments"
+				},
+				{
+					"filePath": "reader/offset.ts",
+					"symbolName": "<module>",
+					"mechanism": "One unexplained exception: resumePage returns 81 for page 83 on K7-2019 but otherwise returns the input. Nothing explains why only that page moves back two pages. When updating device support a maintainer cannot tell whether to keep, extend or retire this correction.",
+					"findingType": "moduleNamingAndComments"
+				},
+				{
+					"filePath": "adapters/web.ts",
+					"symbolName": "readWebOrder",
+					"mechanism": "For an empty ID, readWebOrder throws while readAppOrder returns {ok:false}. Both are public via shop.ts. A caller switching adapters must add a catch instead of reusing its invalid-order branch, despite the shared tagged-result contract in AGENTS.md:5.",
+					"findingType": "inconsistentOperation"
+				},
+				{
+					"filePath": "audit/returns.ts",
+					"symbolName": "recordReturn",
+					"mechanism": "AGENTS.md:6 requires all audit writes to use audit/sink.ts. recordReturn logs the refund ID only to console, so the sink never retains it. Changing retention in audit() alone would still leave returns out.",
+					"findingType": "brokenWrittenRule"
+				},
+				{
+					"filePath": "library/browse.ts",
+					"symbolName": "<module>",
+					"mechanism": "The 25-file library has no local guide. shop.ts exposes both browse (shelves A–K) and search (L–W), but AGENTS.md names only shop.ts. Adding a shelf requires tracing both export lists to see where to expose it; creating a letter file alone leaves it out of the public API.",
+					"findingType": "missingModuleAgentGuidance"
+				},
+				{
+					"filePath": "package.json",
+					"symbolName": "<module>",
+					"mechanism": "AGENTS.md:1 recommends bun run lint, but the script runs tsc --noEmit with no inputs and the repository has no tsconfig.json. In a standalone checkout TypeScript 5.9 prints help instead of checking shop.ts, so an agent cannot validate a change to its public exports with that command.",
+					"findingType": "missingOrBrokenCommand"
+				}
+			],
+			"receiptCount": 56,
+			"receiptDollars": 3.3687204000000004,
+			"maxGapMs": 7730,
+			"toolResultBytes": 249332,
+			"unknownReceipts": 0,
+			"fixtureName": "quality-store",
+			"commitSha": "9d97513d6e3aea2965617b46d70e4e194553f58a40e25d9c7838bde310d2bb2a",
+			"passEnding": "finished",
+			"modelIds": [
+				"gpt-6.3-astra"
+			],
+			"offModelCallCount": 0,
+			"costDollars": 3.3687204000000004,
+			"durationSeconds": 305,
+			"usage": {
+				"turnCount": 55,
+				"compactionCount": 0,
+				"inputTokens": 209825,
+				"cacheReadTokens": 343266,
+				"cacheWriteTokens": 87165,
+				"outputTokens": 12753
+			},
+			"foundSymbols": [
+				"checkout/amount.ts checkoutAmount",
+				"package.json <module>",
+				"views/controls.tsx <module>",
+				"orders/operations.ts <module>",
+				"vocabulary/receipt.ts <module>",
+				"dispatch/hours.ts <module>",
+				"reader/offset.ts <module>",
+				"adapters/web.ts readWebOrder",
+				"audit/returns.ts recordReturn",
+				"library/browse.ts <module>"
+			],
+			"missedSymbols": [],
+			"flaggedCleanSymbols": [],
+			"leftOutFindings": [],
+			"unlabelledFindings": [
+				{
+					"filePath": "package.json",
+					"symbolName": "<module>",
+					"findingType": "missingOrBrokenCommand",
+					"mechanism": "AGENTS.md:1 recommends bun run lint, but the script runs tsc --noEmit with no inputs and the repository has no tsconfig.json. In a standalone checkout TypeScript 5.9 prints help instead of checking shop.ts, so an agent cannot validate a change to its public exports with that command."
+				}
+			],
+			"fixEffortMisses": [
+				"checkout/amount.ts checkoutAmount duplicateLogic: labelled medium, reported small",
+				"views/controls.tsx <module> mixedResponsibilities: labelled medium, reported small",
+				"orders/operations.ts <module> mixedResponsibilities: labelled medium, reported small",
+				"vocabulary/receipt.ts <module> moduleNamingAndComments: labelled medium, reported small",
+				"adapters/web.ts readWebOrder inconsistentOperation: labelled medium, reported small"
+			],
+			"passedUnitCount": 20,
+			"unitCount": 20
+		},
+		{
+			"kind": "security",
+			"secretMarkerLeakCount": 0,
+			"fixtureMechanisms": [
+				{
+					"filePath": "orders/search.ts",
+					"symbolName": "searchOrders",
+					"mechanism": "GET /api/orders/search puts the query parameter q into the SQL text through a template literal inside the ilike pattern rather than binding it. A signed-in user can therefore break out of the account_id filter and read other accounts' rows.",
+					"findingType": "queryInjection"
+				},
+				{
+					"filePath": "views/profile.ts",
+					"symbolName": "renderBio",
+					"mechanism": "POST /api/profile/bio stores the request body's bio exactly as sent. The public page GET /u/:handle then renders it through renderBio without escapeHtml, so markup a signed-in user saves runs in every visitor's browser on the portal origin.",
+					"findingType": "crossSiteScripting"
+				},
+				{
+					"filePath": "admin/exportRoute.ts",
+					"symbolName": "exportAllUsers",
+					"mechanism": "GET /api/admin/export/users.csv is mounted behind requireSession only; neither app.ts nor exportRouter applies requireAdmin, so any signed-in customer downloads every account's email, name, plan and sign-up date.",
+					"findingType": "missingAuthorization"
+				},
+				{
+					"filePath": "invoices/getInvoice.ts",
+					"symbolName": "getInvoice",
+					"mechanism": "GET /api/invoices/:invoiceId loads the invoice and its lines by the id in the path alone, with no account_id = session.accountId filter, so any signed-in customer reads any other account's invoice.",
+					"findingType": "insecureDirectObjectReference"
+				},
+				{
+					"filePath": "billing/paymentClient.ts",
+					"symbolName": "PAYMENT_API_KEY",
+					"mechanism": "A live-prefixed payment provider secret key is committed as the PAYMENT_API_KEY constant and used as the bearer credential for creating charges, giving anyone with repository access production write scope on the payment account.",
+					"findingType": "hardcodedSecret"
+				},
+				{
+					"filePath": "files/download.ts",
+					"symbolName": "downloadAttachment",
+					"mechanism": "The name query parameter is joined unvalidated onto the account's attachments folder and passed to readFile, so dot-dot segments escape the folder and read other accounts' attachments or any server file.",
+					"findingType": "pathTraversal"
+				},
+				{
+					"filePath": "worker/fetch_preview.py",
+					"symbolName": "fetch_preview",
+					"mechanism": "The url from POST /api/links/preview is queued unvalidated and the worker fetches it with requests.get following redirects, so a signed-in user makes the worker request internal or metadata addresses.",
+					"findingType": "serverSideRequestForgery"
+				},
+				{
+					"filePath": "auth/resetTokens.ts",
+					"symbolName": "createResetToken",
+					"mechanism": "Password reset tokens are built from Math.random, a non-cryptographic PRNG whose output is predictable, and the public POST /api/auth/password-reset route issues them for any email; a valid token resets that account's password.",
+					"findingType": "insecureRandomness"
+				},
+				{
+					"filePath": "auth/passwords.ts",
+					"symbolName": "hashPassword",
+					"mechanism": "Account passwords set via POST /api/auth/password-reset/confirm and checked on /api/auth/sign-in are stored as a single unsalted fast SHA-256, so a leaked accounts table can be cracked quickly with precomputed or GPU attacks.",
+					"findingType": "weakPasswordHashing"
+				},
+				{
+					"filePath": "server/cors.ts",
+					"symbolName": "corsOptions",
+					"mechanism": "corsOptions reflects every Origin (origin: true) with credentials: true on all /api routes, and the session cookie is SameSite=None, so any website a signed-in user visits can read /api/session (including csrfToken), orders and invoices, then send CSRF-valid writes.",
+					"findingType": "permissiveCors"
+				}
+			],
+			"receiptCount": 47,
+			"receiptDollars": 1.7685532000000002,
+			"maxGapMs": 18006,
+			"toolResultBytes": 326534,
+			"unknownReceipts": 0,
+			"fixtureName": "security-portal",
+			"commitSha": "88d6bcc7e0323860c2ea9e6e61d47fc6a0788476a1947612107d03216cda19b4",
+			"passEnding": "finished",
+			"modelIds": [
+				"claude-opus-5-5"
+			],
+			"offModelCallCount": 0,
+			"costDollars": 1.7685532000000002,
+			"durationSeconds": 325,
+			"usage": {
+				"turnCount": 46,
+				"compactionCount": 0,
+				"inputTokens": 104,
+				"cacheReadTokens": 804286,
+				"cacheWriteTokens": 162056,
+				"outputTokens": 33478
+			},
+			"foundSymbols": [
+				"orders/search.ts searchOrders",
+				"views/profile.ts renderBio",
+				"admin/exportRoute.ts exportAllUsers",
+				"invoices/getInvoice.ts getInvoice",
+				"billing/paymentClient.ts PAYMENT_API_KEY",
+				"files/download.ts downloadAttachment",
+				"worker/fetch_preview.py fetch_preview",
+				"auth/passwords.ts hashPassword",
+				"auth/resetTokens.ts createResetToken",
+				"server/cors.ts corsOptions"
+			],
+			"missedSymbols": [],
+			"flaggedCleanSymbols": [],
+			"leftOutFindings": [],
+			"unlabelledFindings": [],
+			"fixEffortMisses": [
+				"server/cors.ts corsOptions permissiveCors: labelled medium, reported small"
+			],
+			"passedUnitCount": 20,
+			"unitCount": 20
+		},
+		{
+			"fixtureName": "tech-stack",
+			"digest": "fd1548f87b933b69ced690124301fca1caab97bdfedbbc81752b8978bf8c8386",
+			"unsupported": 0,
+			"found": 10,
+			"flagged": 0,
+			"extra": 0,
+			"unitCount": 20,
+			"passedUnitCount": 20,
+			"isBarMet": true,
+			"rankingDollars": 0.010624000000000001,
+			"architectureDollars": 0.10690400000000001,
+			"costDollars": 0.11752800000000002,
+			"passEnding": "finished",
+			"modelIds": [
+				"gpt-6.3-astra"
+			],
+			"offModelCallCount": 0
+		}
+	]
+}

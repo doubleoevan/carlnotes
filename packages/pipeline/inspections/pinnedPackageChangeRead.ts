@@ -3,7 +3,7 @@ import type { PackageCoverageGap } from "@carlnotes/contracts/inspectionPackageC
 import { INSPECTION_SIZE_LIMIT_BYTES } from "@carlnotes/contracts/inspections"
 import { db } from "@carlnotes/db"
 import { inspections } from "@carlnotes/db/schema/inspections"
-import { readInspectionRankIdentity } from "@carlnotes/models/models"
+import { readInspectionRankIdentity } from "@carlnotes/models/inspectionModelAliases"
 import { isRetryableHttpStatus, OversizedBodyError } from "@carlnotes/server/publicFetch"
 import { eq } from "drizzle-orm"
 import type { InspectionCommit, PinnedInspectionRow } from "./inspectionStages"
@@ -26,9 +26,12 @@ export async function pinnedPackageChangeRead({
 	commit: InspectionCommit
 	journalScope?: string
 }): Promise<PackageChangeRead> {
+	// the pinned commit's reader and its snapshot
 	const { inspectionId, repository, commitSha, topicId } = pinned
 	const reader = await inspectionRepositoryReader(topicId)
 	const { treeEntries, snapshotFiles } = commit
+
+	// a read needs JavaScript or TypeScript source and a package manifest
 	const pathsInSnapshot = [...snapshotFiles.keys()]
 	const includeRootManifest = !snapshotFiles.has("package.json") && hasRootManifest(treeEntries)
 	const hasSelectedManifest = pathsInSnapshot.some((path) => /(^|\/)package\.json$/.test(path))
@@ -113,6 +116,7 @@ export async function readPackageMetadata(
 	const metadata = new Map<string, string>()
 	for (const path of paths) {
 		try {
+			// a file GitHub does not return is a gap
 			const files = await reader.readFiles(repository, commitSha, [path])
 			const text = files.get(path)
 			if (text === undefined) {
@@ -124,6 +128,7 @@ export async function readPackageMetadata(
 				metadata.set(path, text)
 			}
 		} catch (error) {
+			// a failure the read can go on past is a gap, and any other stops it
 			packageMetadataGaps.push({ filePath: path, packageCoverageReason: packageMetadataFailureReason(error) })
 		}
 	}
@@ -142,6 +147,7 @@ const METADATA_CONNECTION_ERRORS = new Set([
 
 // Cancellation and lost repository access must stop the read.
 function packageMetadataFailureReason(error: unknown): string {
+	// a retryable status is a gap
 	if (
 		error instanceof RepositoryReadError &&
 		error.failure === "failed" &&
@@ -150,6 +156,8 @@ function packageMetadataFailureReason(error: unknown): string {
 	) {
 		return `GitHub returned HTTP ${error.httpStatus} when reading this file.`
 	}
+
+	// a timeout or an oversized file is a gap
 	if (error instanceof Error && error.name === "TimeoutError") {
 		return "The GitHub file request timed out."
 	}
@@ -172,12 +180,15 @@ export function selectPackageMetadata(
 	snapshotFiles: ReadonlyMap<string, string>,
 	includeRootManifest: boolean,
 ): { paths: string[]; packageMetadataGaps: PackageCoverageGap[] } {
+	// the metadata files to read, and the bytes left under the inspection size limit
 	const names = new Set([...packageLockfileNames, ".nvmrc", ".bun-version"])
 	const paths = includeRootManifest ? ["package.json"] : []
 	let remaining =
 		INSPECTION_SIZE_LIMIT_BYTES -
 		(includeRootManifest ? (entries.find((entry) => entry.path === "package.json")?.size ?? 0) : 0)
 	const packageMetadataGaps: PackageCoverageGap[] = []
+
+	// a metadata file beside a picked workspace's manifest, within the limits
 	for (const { path, size } of entries) {
 		const directory = posix.dirname(path)
 		if (

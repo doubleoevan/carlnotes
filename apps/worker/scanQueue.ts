@@ -1,7 +1,8 @@
 // the scan queue as the sweep sees it: the rows of a caller that exited before dispatching them, the waiting scans the
 // first scan dispatch limit starts, the queue's report, and how many Scans one sweep may hand to Temporal. the sweep's
-// report of a film queue that nothing polls is here beside the scan queue's
+// report of a film or inspection queue that nothing polls is here beside the scan queue's
 
+import { INSPECTION_TASK_QUEUE } from "@carlnotes/contracts/inspectionWork"
 import { SCHEDULED_SCAN_SPENT_BUDGET_REASON } from "@carlnotes/contracts/scanFailure"
 import { TOPIC_VIDEO_TASK_QUEUE } from "@carlnotes/contracts/topicVideoWork"
 import { db, isScanRunning } from "@carlnotes/db"
@@ -17,7 +18,7 @@ import { failUnstartedScan, scanTopic } from "@carlnotes/pipeline/scan"
 import { SCAN_TASK_QUEUE, SCHEDULED_SCAN_TASK_QUEUE, type ScanTrigger } from "@carlnotes/pipeline/scanWorkflowClient"
 import { isTemporalTransportFailure } from "@carlnotes/pipeline/temporalClient"
 import { describeTaskQueue, type TaskQueueDescription } from "@carlnotes/pipeline/temporalTaskQueues"
-import { reportError } from "@carlnotes/server/monitoring"
+import { type ReportedStage, reportError } from "@carlnotes/server/monitoring"
 import { topicVideoConcurrency } from "@carlnotes/server/podcastEpisodeSettings"
 import { scanDispatchLimit } from "@carlnotes/server/scanSettings"
 import { and, asc, eq, getTableColumns, isNotNull, isNull, sql } from "drizzle-orm"
@@ -229,17 +230,55 @@ export async function reportTopicVideoQueue(
 	if (topicVideoConcurrency() === 0) {
 		return
 	}
+	await reportUnpolledQueue({
+		taskQueue: TOPIC_VIDEO_TASK_QUEUE,
+		stage: "topic-video",
+		queueName: "film",
+		consequence: "no film will render",
+		readTaskQueue,
+	})
+}
 
-	// no poller means no film will render
+/**
+ * Reports an inspection queue that nothing polls, where a started Inspection would wait with no error. A failed read
+ * is only logged.
+ */
+export async function reportInspectionQueue(
+	readTaskQueue: (taskQueue: string) => Promise<TaskQueueDescription> = describeTaskQueue,
+): Promise<void> {
+	await reportUnpolledQueue({
+		taskQueue: INSPECTION_TASK_QUEUE,
+		stage: "inspection",
+		queueName: "inspection",
+		consequence: "no Inspection will run",
+		readTaskQueue,
+	})
+}
+
+// log and report a queue that nothing polls, and only log a failed read: the queue, the stage its report goes under,
+// its name in the messages, and what waits with no poller
+async function reportUnpolledQueue({
+	taskQueue,
+	stage,
+	queueName,
+	consequence,
+	readTaskQueue,
+}: {
+	taskQueue: string
+	stage: ReportedStage
+	queueName: string
+	consequence: string
+	readTaskQueue: (taskQueue: string) => Promise<TaskQueueDescription>
+}): Promise<void> {
+	// report a queue with no poller
 	try {
-		const topicVideoQueue = await readTaskQueue(TOPIC_VIDEO_TASK_QUEUE)
-		if (topicVideoQueue.pollerCount === 0) {
-			console.error("no temporal worker is polling the film queue, so no film will render")
-			reportError(new Error("no temporal worker is polling the film queue"), "topic-video", {
-				taskQueue: TOPIC_VIDEO_TASK_QUEUE,
-			})
+		const taskQueueDescription = await readTaskQueue(taskQueue)
+		if (taskQueueDescription.pollerCount === 0) {
+			console.error(`no temporal worker is polling the ${queueName} queue, so ${consequence}`)
+			reportError(new Error(`no temporal worker is polling the ${queueName} queue`), stage, { taskQueue })
 		}
 	} catch (error) {
-		console.error("could not read the film task queue", error)
+		// a failed read is only logged
+		console.error(`could not read the ${queueName} task queue`, error)
 	}
 }

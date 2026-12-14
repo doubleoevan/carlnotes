@@ -1,11 +1,10 @@
 // Track physical requests below SDK retries. No request, response body, URL or header bag reaches storage.
 import { AsyncLocalStorage } from "node:async_hooks"
-import { createHash, randomUUID } from "node:crypto"
+import { randomUUID } from "node:crypto"
 import type { InspectionKind, InspectionModel } from "@carlnotes/contracts/enums"
 import type {
 	InspectionCallRole,
 	InspectionModelAttempt,
-	InspectionTokenCounts,
 	InspectionToolMeasurement,
 } from "@carlnotes/contracts/inspectionModelCalls"
 import {
@@ -19,7 +18,8 @@ import {
 import { inspectionGrant, loadInspectionExecution, pauseInspectionProvider } from "@carlnotes/db/inspectionExecution"
 import { saveInspectionAttempt, saveInspectionTools } from "@carlnotes/db/inspectionModelCalls"
 import { InspectionProviderError, invokeInspectionAdapter } from "@carlnotes/server/inspectionProviderProbe"
-import { configuredModelId, type ModelTokenPrices, readLiteLLMModelPrices } from "./litellmProxy"
+import { applyInspectionReceipt } from "./inspectionModelCallUsage"
+import { configuredModelId, readLiteLLMModelPrices, toCallTokenPrices } from "./litellmProxy"
 
 // The Inspection, role, payer, model, and kind that an activity's calls run under.
 type CallContext = Pick<InspectionModelAttempt, "inspectionId" | "role"> & {
@@ -118,59 +118,6 @@ export async function recordInspectionTools(tools: InspectionToolMeasurement[]):
 	}
 }
 
-// The token counts that a Messages or a Chat response reports.
-type Usage = {
-	input_tokens?: number
-	output_tokens?: number
-	// Chat's counters.
-	prompt_tokens?: number
-	completion_tokens?: number
-	prompt_tokens_details?: { cached_tokens?: number }
-	// The cache counters and the usage of each pass.
-	cache_creation_input_tokens?: number
-	cache_read_input_tokens?: number
-	cache_creation?: { ephemeral_5m_input_tokens?: number; ephemeral_1h_input_tokens?: number }
-	iterations?: Usage[]
-}
-
-// Messages reports exclusive input. Chat reports inclusive input. An absent counter is not a measured zero.
-function toCounts(usage: Usage): InspectionTokenCounts | null {
-	const passes = usage.iterations?.length ? usage.iterations : [usage]
-	// Sum one counter over every pass, or return null if any pass lacks a valid count.
-	const total = (read: (pass: Usage) => number | undefined): number | null => {
-		const counts = passes.map(read)
-		if (
-			!counts.every((value): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0)
-		) {
-			return null
-		}
-
-		// Every pass has a valid count.
-		return counts.reduce((sum, count) => sum + count, 0)
-	}
-
-	// The cache, input, and output counters summed over the passes.
-	const cacheRead = total((p) => p.cache_read_input_tokens ?? p.prompt_tokens_details?.cached_tokens)
-	const cacheWrite = total((p) => p.cache_creation_input_tokens)
-	const ordinary = total((p) => p.input_tokens)
-	const inclusive = total((p) => p.prompt_tokens)
-	const output = total((p) => p.output_tokens ?? p.completion_tokens)
-
-	// Exclusive input is Messages' input, or Chat's inclusive input less the cache counts.
-	const input = ordinary ?? (inclusive === null ? null : inclusive - (cacheRead ?? 0) - (cacheWrite ?? 0))
-	if (input === null || input < 0 || output === null) {
-		return null
-	}
-	return {
-		input,
-		output,
-		cacheRead,
-		cacheWrite,
-		fiveMinuteWrites: total((p) => p.cache_creation?.ephemeral_5m_input_tokens),
-		hourWrites: total((p) => p.cache_creation?.ephemeral_1h_input_tokens),
-	}
-}
-
 // Restrict the adapter to the JSON payload. Never forward SDK authentication or network settings.
 async function customerRequest(
 	input: RequestInfo | URL,
@@ -196,11 +143,14 @@ async function customerRequest(
 	if (!body.max_tokens && !body.max_completion_tokens) {
 		body.max_completion_tokens = limit
 	}
-	// A UTF-8 byte upper bound keeps concurrent requests within the owner's remaining hold.
+	// A UTF-8 byte upper bound keeps concurrent requests within the owner's remaining hold, at the prices a prompt of
+	// that bound pays.
+	const promptTokenBound = Buffer.byteLength(raw) + 4096
+	const callPrices = toCallTokenPrices(rates, promptTokenBound)
 	const inputCost =
-		(Buffer.byteLength(raw) + 4096) *
-		Math.max(rates.inputCostPerToken, rates.cacheCreationInputTokenCost, rates.cacheReadInputTokenCost)
-	return { body, pendingCents: Math.ceil(100 * (inputCost + limit * rates.outputCostPerToken)) }
+		promptTokenBound *
+		Math.max(callPrices.inputCostPerToken, callPrices.cacheCreationInputTokenCost, callPrices.cacheReadInputTokenCost)
+	return { body, pendingCents: Math.ceil(100 * (inputCost + limit * callPrices.outputCostPerToken)) }
 }
 
 export async function inspectionCallPrices(aiModelAlias: string): Promise<InspectionModelAttempt["rates"]> {
@@ -370,70 +320,4 @@ async function rejectAttempt(row: InspectionModelAttempt, error: unknown): Promi
 		throw new Error("Inspection provider paused")
 	}
 	throw error
-}
-
-// Keep provider model identifiers only. Reject credentials, URLs, account paths and private deployment names.
-function toInspectionModelId(value: unknown): string | undefined {
-	if (typeof value !== "string" || value.length > 140) {
-		return undefined
-	}
-	const id = value.replace(/^(?:anthropic|openai)\//, "")
-	return /^(?:claude-|gpt-|o[1-9](?:-|$))[a-z0-9._-]*$/i.test(id) ? id : undefined
-}
-
-// Read a clone so that the SDK still receives the original response.
-export async function applyInspectionReceipt(
-	row: InspectionModelAttempt,
-	response: Response,
-	fallbackAiModelAlias?: string,
-): Promise<void> {
-	const body = (await response
-		.clone()
-		.json()
-		.catch(() => null)) as { id?: string; model?: unknown; usage?: Usage } | null
-
-	// Store only a hash of the response's id or request id.
-	const receipt = body?.id ?? response.headers.get("request-id") ?? response.headers.get("x-request-id")
-	if (typeof receipt === "string") {
-		row.receipt = createHash("sha256").update(receipt).digest("hex")
-	}
-
-	// A call that LiteLLM served from the fallback alias is priced at that alias's rates.
-	if (fallbackAiModelAlias && response.headers.get("x-litellm-model-group") === fallbackAiModelAlias) {
-		row.alias = fallbackAiModelAlias
-		row.rates = await readLiteLLMModelPrices(fallbackAiModelAlias)
-	}
-
-	// Resolve the served route after fallback, preferring the provider's returned model.
-	const reportedId = toInspectionModelId(body?.model)
-	const modelId = reportedId ?? toInspectionModelId(configuredModelId(row.rates))
-	if (modelId) {
-		row.modelId = modelId
-		row.modelSource = reportedId ? "provider" : "configured"
-	}
-
-	// A missing receipt stays unresolved. Never convert an ambiguous timeout to a free call.
-	const tokens = body?.usage ? toCounts(body.usage) : null
-	row.status = response.ok ? (tokens ? "succeeded" : "pending") : "failed"
-	row.tokens = tokens
-	if (tokens) {
-		applyTokenCost(row, tokens)
-	}
-}
-
-// Keep lifetime attribution distinct from requested cache policy.
-function applyTokenCost(row: InspectionModelAttempt, tokens: InspectionTokenCounts): void {
-	const { fiveMinuteWrites, hourWrites } = tokens
-	row.effectiveLifetime = hourWrites ? (fiveMinuteWrites ? "mixed" : "1h") : fiveMinuteWrites ? "5m" : null
-	row.costDollars = toTokenCostDollars(tokens, row.rates)
-}
-
-/** Returns what an attempt's token counts cost, each count at its per-token price. */
-export function toTokenCostDollars(tokenCounts: InspectionTokenCounts, modelTokenPrices: ModelTokenPrices): number {
-	return (
-		tokenCounts.input * modelTokenPrices.inputCostPerToken +
-		(tokenCounts.cacheRead ?? 0) * modelTokenPrices.cacheReadInputTokenCost +
-		(tokenCounts.cacheWrite ?? 0) * modelTokenPrices.cacheCreationInputTokenCost +
-		tokenCounts.output * modelTokenPrices.outputCostPerToken
-	)
 }

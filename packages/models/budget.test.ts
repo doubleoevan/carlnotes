@@ -18,6 +18,7 @@ import {
 	toSecurityChatSpend,
 	transcriptionCost,
 } from "./budget"
+import { ASTRA_PRICES, FABLE_PRICES } from "./modelPriceTestFixtures"
 
 test("premium scoring prices input and output at the configured model rates", () => {
 	expect(premiumModelCost({ inputTokens: 7500, outputTokens: 8192 })).toBeCloseTo(0.0465448, 7)
@@ -256,14 +257,6 @@ describe("a transcription call's cost", () => {
 	})
 })
 
-// Claude Fable 5.2's four prices per token, as the proxy's model info lists them for an inspection alias
-const FABLE_PRICES = {
-	inputCostPerToken: 0.000008,
-	cacheReadInputTokenCost: 0.0000002,
-	cacheCreationInputTokenCost: 0.00001,
-	outputCostPerToken: 0.00004,
-}
-
 describe("an inspection alias's Anthropic call", () => {
 	test("prices a cache read and a cache write apart from the uncached input, at the alias's prices", () => {
 		// a million tokens of each kind at $8 input, $0.20 cache read, $10 cache write, and $40 output
@@ -297,6 +290,34 @@ describe("an inspection alias's Anthropic call", () => {
 			],
 		}
 		expect(inspectModelCost(usage, FABLE_PRICES)).toBeCloseTo(0.06 + 0.2 + 0.16 + 0.2 + 0.04, 6)
+	})
+})
+
+describe("an OpenAI inspection alias's call past 272K prompt tokens", () => {
+	test("prices every token at the long-context prices", () => {
+		// 300,000 prompt tokens: 20,000 uncached and 280,000 cache reads, $0.664 where short prices would charge $0.352
+		const usage = { input_tokens: 20_000, cache_read_input_tokens: 280_000, output_tokens: 2_000 }
+		expect(inspectModelCost(usage, ASTRA_PRICES)).toBeCloseTo(0.32 + 0.224 + 0.12, 6)
+
+		// the same call through the AI SDK's usage
+		const aiSdkUsage = {
+			inputTokens: 300_000,
+			inputTokenDetails: { noCacheTokens: 20_000, cacheReadTokens: 280_000, cacheWriteTokens: 0 },
+			outputTokens: 2_000,
+			outputTokenDetails: { textTokens: undefined, reasoningTokens: undefined },
+			totalTokens: 302_000,
+		}
+		expect(aliasModelCost(aiSdkUsage, ASTRA_PRICES)).toBeCloseTo(0.664, 6)
+	})
+
+	test("keeps the short-context prices at 272,000 prompt tokens, and a Claude alias's one set at any size", () => {
+		// 272,000 prompt tokens are short context
+		const usage = { input_tokens: 2_000, cache_read_input_tokens: 270_000, output_tokens: 1_000 }
+		expect(inspectModelCost(usage, ASTRA_PRICES)).toBeCloseTo(0.016 + 0.108 + 0.04, 6)
+
+		// Claude Fable 5.2 lists no long-context prices, so 900,000 prompt tokens pay its one set
+		const longUsage = { input_tokens: 900_000, output_tokens: 0 }
+		expect(inspectModelCost(longUsage, FABLE_PRICES)).toBeCloseTo(7.2, 6)
 	})
 })
 

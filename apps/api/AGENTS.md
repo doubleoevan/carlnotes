@@ -435,21 +435,26 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   Prompt on `GET /api/topics/:id/inspection-findings/:findingId/fix-prompt`, kept by no cache, as `{ commitSha,
   commitSubject, formats, modelLines }`. For Tech Stack, the optional `packageChangeActionId` selects one action under that
   finding. `inspectionPackageChanges.ts` keeps the published package list separate from each action’s encrypted fix.
-  `fixPromptRead.ts` holds `readFixPrompt` for the route and `read_fix_prompt`:
-  `loadViewableTopic`, an inspection Topic, and `fixPrompt:read` asked on every read, with 404 and 403, then the finding
-  as the page read returns it with its `fix_sketch` and `fix_effort` and the model lines of the kind and that fix effort
-  from `loadFixPromptModelLines` in `@carlnotes/db/fixPromptModelRecommendations`. `assembleFixPrompt.ts` builds the
-  `agentPrompt` and `githubIssue` formats from the finding's stored fields: the untrusted data paragraph first, then the
-  title, the code location with its GitHub permalink at the commit where the finding was last seen, the impact, what
-  goes wrong, the fix, the steps of the kind's shape (Performance's `measureFirst`: check that the issue still holds,
-  capture a baseline, make the change, measure again, and report the difference), and the fix sketch last in a fenced
-  block. The read calls no model, reads nothing from GitHub, and writes and charges nothing. Its commit subject comes
-  from the Inspection that last saw the finding, and the repository line, the Audit log, and each finding return their
-  own commit's from the Inspection that pinned it. The same route file serves the export on `GET
-  /api/topics/:id/fix-prompt?statuses=`, as `{ issueCount, text, modelLines }`: `readFixPromptExport` passes the same
-  gate and reads at most 500 findings of the issues list's statuses in its order with their fix sketches and fix
-  efforts, through `readFixPromptFindings` in `fixPromptFindingsRead.ts`, and `assembleFixPromptExport` builds one
-  agent prompt with the steps once, identical fixes grouped with all their locations in file order and one results table. Only excerpts and sketches are quoted. The code label and permalink use the same range. No MCP tool returns the combined Fix Prompt export. The report route and `read_inspection_report_card` both return `ungradedSubjects` without scores.
+  `fixPromptRead.ts` holds `readFixPrompt` for the route and `read_fix_prompt`: `loadViewableTopic`, an inspection
+  Topic, and `fixPrompt:read` asked on every read, with 404 and 403, then the finding as the page read returns it with
+  its `fix_sketch` and `fix_effort` and the model lines of the kind and that fix effort from `loadFixPromptModelLines`
+  in `@carlnotes/db/fixPromptModelRecommendations`. `assembleFixPrompt.ts` builds the `agentPrompt` and `githubIssue`
+  formats from the finding's stored fields: the untrusted data paragraph first, which makes the fix and test the plan to
+  check against the code and takes a fix's first choice, then the title, the code location with its GitHub permalink to
+  the same lines at the commit where the finding was last seen, the impact, what goes wrong, the fix, all unquoted on
+  one line each with `[`, `]`, `<`, and `>` escaped, the steps of the kind's shape (Performance's `measureFirst`: check
+  that the issue still holds, measure a local fixture, make the change and carry any contract change through every
+  caller, measure again, and report the difference), and the fix sketch last in a fenced block. The read calls no model,
+  reads nothing from GitHub, and writes and charges nothing. Its commit subject comes from the Inspection that last saw
+  the finding, and the repository line, the Audit log, and each finding return their own commit's from the Inspection
+  that pinned it. The same route file serves the export on `GET /api/topics/:id/fix-prompt?statuses=`, as `{ issueCount,
+  text, modelLines }`: `readFixPromptExport` passes the same gate and reads at most 500 findings of the issues list's
+  statuses in its order with their fix sketches and fix efforts, through `readFixPromptFindings` in
+  `fixPromptFindingsRead.ts`, and `assembleFixPromptExport` in `assembleFixPromptExport.ts` builds one agent prompt from
+  them: the steps and a task list once, the findings that share a fix merged into one fix group under a numbered Issue
+  heading, the fix groups in file order, and the status table last. `issueCount` is the count of fix groups from
+  `countFixGroups`. No MCP tool returns the combined Fix Prompt export. The report route and
+  `read_inspection_report_card` both return `ungradedSubjects` without scores.
   `fixPromptFixEffort.ts` picks the fix effort whose model lines show: a finding's own, `large` if no report judged it,
   and an export's hardest issue's, raised to `medium` at 4 issues and `large` at 10.
 - `dashboard/` — the Dashboard pages' reads: `dashboardsRoute.ts` (`GET /api/dashboards/:dashboardKind/:subjectId`, one

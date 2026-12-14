@@ -1,6 +1,7 @@
 // what the worker adds to its minute line: the pollers, the backlog, and the oldest wait of each queue it gauges, with
 // the backlogs that have waited too long, and the Redis gauges
 
+import { INSPECTION_TASK_QUEUE } from "@carlnotes/contracts/inspectionWork"
 import {
 	PODCAST_EPISODE_ENCODE_TASK_QUEUE,
 	PODCAST_EPISODE_SCHEDULED_CHAPTER_TASK_QUEUE,
@@ -24,7 +25,6 @@ import type { ThresholdCrossing } from "@carlnotes/server/monitoring"
 import type { ExtraGaugesReading } from "@carlnotes/server/runtimeGauges"
 import { readReportedTaskQueue } from "./taskQueueReads"
 import { readWorkerQueueGroup, type WorkerQueueGroup } from "./workerQueueGroup"
-import { countTopicVideosLeft } from "./workflows/backfillTopicVideosActivities"
 
 // a queue in the minute line: the field its numbers go under, the queue's name, and the report of a backlog whose
 // oldest task has waited too long, for a queue whose wait is reported
@@ -100,15 +100,33 @@ const FILM_GAUGED_QUEUES: GaugedQueue[] = [
 	},
 ]
 
+// an Inspection's long step waits in its queue only while every inspection replica's slots are taken, and a finding
+// pass holds its slot for hours, so an hour's wait means the inspection service has too few replicas
+const INSPECTION_BACKLOG_CROSSING: BacklogCrossing = {
+	alertMs: HOUR_MS,
+	condition: "inspection-backlog",
+	message: "an Inspection's step waited over an hour for a slot",
+}
+
+// the queue that an inspection replica gauges: an Inspection's workflow and its long steps
+const INSPECTION_GAUGED_QUEUES: GaugedQueue[] = [
+	{ field: "inspectionQueue", taskQueue: INSPECTION_TASK_QUEUE, backlogCrossing: INSPECTION_BACKLOG_CROSSING },
+]
+
+// the queues that each queue group gauges: only the queues its own Workers poll, and every queue for a worker with no
+// queue group, which hosts every Worker
+const GAUGED_QUEUES_BY_QUEUE_GROUP: Record<WorkerQueueGroup, GaugedQueue[]> = {
+	main: MAIN_GAUGED_QUEUES,
+	films: FILM_GAUGED_QUEUES,
+	inspections: INSPECTION_GAUGED_QUEUES,
+	all: [...MAIN_GAUGED_QUEUES, ...FILM_GAUGED_QUEUES, ...INSPECTION_GAUGED_QUEUES],
+}
+
 /**
- * Returns the queues that a worker in a queue group gauges: only the queues its own Workers poll, and every queue for
- * a worker with no queue group, which hosts every Worker.
+ * Returns the queues that a worker in a queue group gauges.
  */
 export function toGaugedQueues(queueGroup: WorkerQueueGroup): GaugedQueue[] {
-	if (queueGroup === "main") {
-		return MAIN_GAUGED_QUEUES
-	}
-	return queueGroup === "films" ? FILM_GAUGED_QUEUES : [...MAIN_GAUGED_QUEUES, ...FILM_GAUGED_QUEUES]
+	return GAUGED_QUEUES_BY_QUEUE_GROUP[queueGroup]
 }
 
 // the worker's queue group, and how a queue and the films left are read
@@ -132,7 +150,7 @@ export async function readWorkerExtraGauges({
 	// read every queue, the films left, and Redis together
 	const [queueReadings, topicVideoGauges, redisExtraGauges] = await Promise.all([
 		Promise.all(toGaugedQueues(queueGroup).map((gaugedQueue) => readGaugedQueue(gaugedQueue, readTaskQueue))),
-		queueGroup === "main" ? {} : readTopicVideoGauges(readTopicVideosLeftCount),
+		queueGroup === "films" || queueGroup === "all" ? readTopicVideoGauges(readTopicVideosLeftCount) : {},
 		readRedisExtraGauges(),
 	])
 
@@ -154,7 +172,8 @@ const TOPIC_VIDEOS_LEFT_READ_MS = 10 * MINUTE_MS
 let topicVideosLeftReading: { topicVideosLeftCount: number; readAt: number } | null = null
 
 // how many films are left to render, counted again at most every ten minutes. a failed count throws and keeps the
-// last reading, so the next minute's line counts again
+// last reading, so the next minute's line counts again. the film backfill's activities load by a dynamic import, so
+// only a worker that renders films loads them
 async function readKeptTopicVideosLeftCount(): Promise<number> {
 	// the last count while it is under ten minutes old
 	if (topicVideosLeftReading && Date.now() - topicVideosLeftReading.readAt < TOPIC_VIDEOS_LEFT_READ_MS) {
@@ -162,6 +181,7 @@ async function readKeptTopicVideosLeftCount(): Promise<number> {
 	}
 
 	// count again, and keep the count with its time
+	const { countTopicVideosLeft } = await import("./workflows/backfillTopicVideosActivities")
 	const topicVideosLeftCount = await countTopicVideosLeft()
 	topicVideosLeftReading = { topicVideosLeftCount, readAt: Date.now() }
 	return topicVideosLeftCount

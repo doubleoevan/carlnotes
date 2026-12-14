@@ -482,6 +482,19 @@ snapshot.
 Start `bun run eval:inspection-findings` before any change to an inspection prompt, the finding pass, or the model an
 inspection kind calls, which is the model and effort `litellm-config.yaml` sets for the kind's
 `health-inspection-<kind>-full` and `health-inspection-<kind>` aliases, and commit its result in that change.
+
+`--inspection-model <model>` runs the Performance and Quality fixtures and the Tech Stack eval on another platform
+model, one of `anthropicPremium`, `anthropicStandard`, `openaiPremium`, and `openaiStandard`. The Security fixture
+keeps Claude Opus. Each fixture's report records how its pass ended, the models that served its calls, and the calls
+on an alias the bound model does not run. The bar also needs every pass to end without a refusal and no call off the
+bound model's aliases. The result saves as `inspection-findings-<model>`, such as
+`evals/results/inspection-findings-openai-premium.json`, so the default model's result stays as it is. Runs kept to
+compare two models behind one alias go in a folder under `results/`, such as `results/gpt-6-3-astra/`, which the badge
+does not count. Add `--dry-run` to list each fixture and the model it binds without a model call:
+
+```bash
+bun run eval:inspection-findings -- --inspection-model openaiPremium --dry-run
+```
 `inspection-findings/inspectionFixtures.test.ts` runs in `bun test` with no model: it checks that every fixture matches
 its manifest, that every label names a real symbol by its fingerprint, that a changed tree is refused, and how findings
 are scored. A changed fixture fails that test, whose message names the tree's new hash and each label's fingerprint to

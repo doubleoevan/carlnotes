@@ -1,8 +1,12 @@
 import { createHash } from "node:crypto"
+import type { InspectionModel } from "@carlnotes/contracts/enums"
+import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionModelCalls"
 import { toInspectionReservationCents } from "@carlnotes/contracts/inspections"
+import { withInspectionCalls } from "@carlnotes/models/inspectionModelCalls"
 import { findInspectionFindings } from "@carlnotes/pipeline/inspections/findInspectionFindings"
 import { createMemoryCheckpointStore } from "@carlnotes/pipeline/inspections/inspectionCheckpoint"
 import type { PackageReleaseEvidence } from "@carlnotes/pipeline/inspections/packageReleaseEvidence"
+import { toInspectionModelCallReport } from "./inspectionModelCallReport"
 
 type Fixture = {
 	files: Record<string, string>
@@ -12,6 +16,7 @@ type Fixture = {
 			PackageReleaseEvidence,
 			"latestStablePackageVersion" | "packageMetadataByVersion" | "publishedAtByPackageVersion" | "measurement"
 		> & {
+			// the frozen evidence's own field names
 			latest: string
 			versions: PackageReleaseEvidence["packageMetadataByVersion"]
 			dates: Record<string, string>
@@ -19,6 +24,7 @@ type Fixture = {
 			measurement?: { before: number; after: number; metric: string }
 		}
 	>
+	// the planted and clean paths, and each planted path's expected action and fix lines
 	planted: string[]
 	clean: string[]
 	expected: Record<string, string[]>
@@ -29,8 +35,11 @@ const fixtureFindingTypes = new Map([
 ])
 const digest = "fd1548f87b933b69ced690124301fca1caab97bdfedbbc81752b8978bf8c8386"
 
-/** Exercise the real inspection alias against an immutable synthetic repository and frozen upstream evidence. */
-export async function runTechStackEval(month = 0): Promise<{
+/**
+ * Exercises the real inspection alias against an immutable synthetic repository and frozen upstream evidence, on the
+ * bound platform model if one is given.
+ */
+export async function runTechStackEval(inspectionModel?: InspectionModel): Promise<{
 	report: {
 		fixtureName: string
 		digest: string
@@ -38,12 +47,18 @@ export async function runTechStackEval(month = 0): Promise<{
 		found: number
 		flagged: number
 		extra: number
+		// the units, those passed, and whether the bar is met
 		unitCount: number
 		passedUnitCount: number
 		isBarMet: boolean
+		// what the ranking and the architecture read cost
 		rankingDollars: number
 		architectureDollars: number
 		costDollars: number
+		// how the pass ended, the models that served its calls, and the calls off the bound model's aliases
+		passEnding: string
+		modelIds: string[]
+		otherModelCallCount: number
 	}
 	result: Awaited<ReturnType<typeof findInspectionFindings>>
 }> {
@@ -56,18 +71,95 @@ export async function runTechStackEval(month = 0): Promise<{
 	) {
 		throw new Error("Tech Stack fixture changed")
 	}
+
+	// the fixture's snapshot, and a checkpoint store in memory
 	const fixture: Fixture = JSON.parse(text)
 	const snapshotFiles = new Map(Object.entries(fixture.files))
-	if (month) {
-		snapshotFiles.set("src/month.ts", `export const deliveryMonth = ${month}`)
-	}
 	const checkpointStore = createMemoryCheckpointStore()
-	// Keep upstream reads in memory.
-	const findInspectionFindingsResult = await findInspectionFindings({
+	// record each call, on the bound model if one is given
+	const attempts = new Map<string, InspectionModelAttempt>()
+	const findInspectionFindingsResult = await withInspectionCalls(
+		"tech-stack",
+		"finder",
+		() => findTechStackFindings({ fixture, snapshotFiles, checkpointStore }),
+		async (row) => {
+			attempts.set(row.id, row)
+		},
+		inspectionModel ? { inspectionKind: "upgrades", inspectionModel } : undefined,
+	)
+	// Score planted, clean and unlabelled findings independently from Performance and Quality.
+	const inspectionFindingPaths = new Set(findInspectionFindingsResult.inspectionFindings.map((row) => row.filePath))
+	const verifiedPaths = new Set<string>()
+	let unsupportedCount = 0
+	for (const row of findInspectionFindingsResult.inspectionFindings) {
+		// A path alone cannot prove the action, target and citation match the frozen evidence.
+		const expected = fixture.expected[row.filePath]
+		if (!expected) {
+			continue
+		}
+
+		// a finding is supported if its action and fix text match the expected ones, once a path
+		const [kind, ...lines] = expected
+		const expectedFix = [...lines, "Refresh the lockfile with npm. npm run test.", row.filePath.concat(":2")].join("\n")
+		const expectedFindingType = kind && fixtureFindingTypes.get(kind)
+		if (expectedFindingType !== row.findingType || row.fix !== expectedFix || verifiedPaths.has(row.filePath)) {
+			unsupportedCount++
+			continue
+		}
+
+		// a supported path counts once
+		verifiedPaths.add(row.filePath)
+	}
+
+	// the planted paths found, the clean paths flagged, and the findings on neither
+	const foundCount = fixture.planted.filter((path) => verifiedPaths.has(path)).length
+	const flaggedCount = fixture.clean.filter((path) => inspectionFindingPaths.has(path)).length
+	const extraCount = findInspectionFindingsResult.inspectionFindings.filter(
+		(row) => !fixture.planted.includes(row.filePath) && !fixture.clean.includes(row.filePath),
+	).length
+	const rankingDollars = (await checkpointStore.read())?.pass.spentDollars ?? 0
+
+	// the models that served the calls, and the calls on an alias the bound model does not run
+	const modelCallReport = toInspectionModelCallReport({
+		attempts: [...attempts.values()],
+		inspectionKind: "upgrades",
+		inspectionModel,
+	})
+	const report = {
+		fixtureName: "tech-stack",
+		digest,
+		unsupported: unsupportedCount,
+		found: foundCount,
+		flagged: flaggedCount,
+		extra: extraCount,
+		unitCount: 20,
+		passedUnitCount: foundCount + 10 - flaggedCount,
+		isBarMet: foundCount >= 9 && !unsupportedCount && !flaggedCount && extraCount <= 2,
+		rankingDollars,
+		architectureDollars: findInspectionFindingsResult.architectureDollars,
+		costDollars: rankingDollars + findInspectionFindingsResult.architectureDollars,
+		passEnding: findInspectionFindingsResult.passEnding,
+		...modelCallReport,
+	}
+	console.log(JSON.stringify(report))
+	return { report, result: findInspectionFindingsResult }
+}
+
+// the Tech Stack pass on the fixture's snapshot, with every upstream read served from the frozen evidence
+function findTechStackFindings({
+	fixture,
+	snapshotFiles,
+	checkpointStore,
+}: {
+	fixture: Fixture
+	snapshotFiles: Map<string, string>
+	checkpointStore: ReturnType<typeof createMemoryCheckpointStore>
+}): ReturnType<typeof findInspectionFindings> {
+	return findInspectionFindings({
 		checkpointStore,
 		inspectionKind: "upgrades",
 		modulePaths: null,
-		readMode: month ? "incremental" : "full",
+		readMode: "full",
 		reservedCents: toInspectionReservationCents("upgrades"),
 		snapshotFiles,
 		treeEntries: [...snapshotFiles].map(([path, body]) => ({ path, size: body.length })),
@@ -99,45 +191,4 @@ export async function runTechStackEval(month = 0): Promise<{
 			save: async () => {},
 		},
 	})
-	// Score planted, clean and unlabelled findings independently from Performance and Quality.
-	const inspectionFindingPaths = new Set(findInspectionFindingsResult.inspectionFindings.map((row) => row.filePath))
-	const verifiedPaths = new Set<string>()
-	let unsupportedCount = 0
-	for (const row of findInspectionFindingsResult.inspectionFindings) {
-		// A path alone cannot prove the action, target and citation match the frozen evidence.
-		const expected = fixture.expected[row.filePath]
-		if (!expected) {
-			continue
-		}
-		const [kind, ...lines] = expected
-		const expectedFix = [...lines, "Refresh the lockfile with npm. npm run test.", row.filePath.concat(":2")].join("\n")
-		const expectedFindingType = kind && fixtureFindingTypes.get(kind)
-		if (expectedFindingType !== row.findingType || row.fix !== expectedFix || verifiedPaths.has(row.filePath)) {
-			unsupportedCount++
-			continue
-		}
-		verifiedPaths.add(row.filePath)
-	}
-	const foundCount = fixture.planted.filter((path) => verifiedPaths.has(path)).length
-	const flaggedCount = fixture.clean.filter((path) => inspectionFindingPaths.has(path)).length
-	const extraCount = findInspectionFindingsResult.inspectionFindings.filter(
-		(row) => !fixture.planted.includes(row.filePath) && !fixture.clean.includes(row.filePath),
-	).length
-	const rankingDollars = (await checkpointStore.read())?.pass.spentDollars ?? 0
-	const report = {
-		fixtureName: "tech-stack",
-		digest,
-		unsupported: unsupportedCount,
-		found: foundCount,
-		flagged: flaggedCount,
-		extra: extraCount,
-		unitCount: 20,
-		passedUnitCount: foundCount + 10 - flaggedCount,
-		isBarMet: foundCount >= 9 && !unsupportedCount && !flaggedCount && extraCount <= 2,
-		rankingDollars,
-		architectureDollars: findInspectionFindingsResult.architectureDollars,
-		costDollars: rankingDollars + findInspectionFindingsResult.architectureDollars,
-	}
-	console.log(JSON.stringify(report))
-	return { report, result: findInspectionFindingsResult }
 }

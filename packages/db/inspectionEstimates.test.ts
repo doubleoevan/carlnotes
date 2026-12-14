@@ -74,9 +74,9 @@ test("a Topic with no succeeded Inspection is estimated from its measured size, 
 	expect(await loadInspectionEstimateCents("topic-1")).toBe(4380)
 	expect(await loadInspectionEstimateCents("topic-2")).toBeNull()
 
-	// The same 2.9 MB selection starts at $17.70 with Sol.
+	// The same 2.9 MB selection starts at $23.14 with Sol, whose bytes past 1,088,000 cost twice as much.
 	fixtures.exec("update topic_repositories set inspection_model = 'openaiStandard' where topic_id = 'topic-1'")
-	expect(await loadInspectionEstimateCents("topic-1")).toBe(1770)
+	expect(await loadInspectionEstimateCents("topic-1")).toBe(2314)
 })
 
 test("Tech Stack averages full and incremental charges without scaling by source size", async () => {

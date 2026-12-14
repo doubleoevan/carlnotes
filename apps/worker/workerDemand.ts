@@ -2,6 +2,7 @@
 // replica holds, and its share of what waits in the queue. the replicas' average is then the whole demand over the
 // replicas, which the autoscaler compares with one replica's slots
 
+import { INSPECTION_TASK_QUEUE } from "@carlnotes/contracts/inspectionWork"
 import { TOPIC_VIDEO_BACKFILL_TASK_QUEUE, TOPIC_VIDEO_TASK_QUEUE } from "@carlnotes/contracts/topicVideoWork"
 import { SCAN_TASK_QUEUE, SCHEDULED_SCAN_TASK_QUEUE } from "@carlnotes/pipeline/scanWorkflowClient"
 import { describeTaskQueue, type TaskQueueDescription } from "@carlnotes/pipeline/temporalTaskQueues"
@@ -9,9 +10,11 @@ import { toPositiveInteger } from "@carlnotes/server/envSettings"
 import { reportError } from "@carlnotes/server/monitoring"
 import type { WorkerQueueGroup } from "./workerQueueGroup"
 
-// the port the gauges are served on if WORKER_METRICS_PORT sets none, and the path a scrape requests
-const DEFAULT_METRICS_PORT = 9464
+// the port the gauges are served on if WORKER_METRICS_PORT sets none, the path a scrape requests, and the path an
+// inspection replica serves its inspection worker hash at
+export const DEFAULT_METRICS_PORT = 9464
 const METRICS_PATH = "/metrics"
+export const INSPECTION_WORKER_HASH_PATH = "/inspection-worker-hash"
 
 // how long scrapes share one read of Temporal, so many scrapes at once make one describe call
 const GAUGES_CACHE_MS = 5000
@@ -39,15 +42,29 @@ const SCAN_DEMAND_GAUGE: DemandGauge = {
 	inFlightTaskQueues: SCAN_TASK_QUEUES,
 }
 
+// inspection demand counts an Inspection's workflow steps and long steps that this replica runs, each of which holds
+// a slot for minutes to hours
+const INSPECTION_DEMAND_GAUGE: DemandGauge = {
+	name: "carlnotes_inspection_demand",
+	help: "The Inspection steps this replica runs, plus its share of the Inspection steps waiting in the inspection queue.",
+	backlogTaskQueues: [INSPECTION_TASK_QUEUE],
+	inFlightTaskQueues: [INSPECTION_TASK_QUEUE],
+}
+
+// the demand gauges each queue group serves, and every gauge from a worker with no queue group
+const DEMAND_GAUGES_BY_QUEUE_GROUP: Record<WorkerQueueGroup, DemandGauge[]> = {
+	main: [SCAN_DEMAND_GAUGE],
+	films: [FILM_DEMAND_GAUGE],
+	inspections: [INSPECTION_DEMAND_GAUGE],
+	all: [SCAN_DEMAND_GAUGE, FILM_DEMAND_GAUGE, INSPECTION_DEMAND_GAUGE],
+}
+
 /**
  * Returns the demand gauges a worker in a queue group serves: film demand from a film replica, scan demand from a main
- * worker, and both from a worker with no queue group.
+ * worker, inspection demand from an inspection replica, and all three from a worker with no queue group.
  */
 export function toDemandGauges(queueGroup: WorkerQueueGroup): DemandGauge[] {
-	if (queueGroup === "films") {
-		return [FILM_DEMAND_GAUGE]
-	}
-	return queueGroup === "main" ? [SCAN_DEMAND_GAUGE] : [SCAN_DEMAND_GAUGE, FILM_DEMAND_GAUGE]
+	return DEMAND_GAUGES_BY_QUEUE_GROUP[queueGroup]
 }
 
 /**
@@ -67,6 +84,10 @@ export type ReadDemandGaugesOptions = {
 	readInFlightCount: (taskQueues: string[]) => number
 	readTaskQueue?: (taskQueue: string) => Promise<TaskQueueDescription>
 }
+
+// what an inspection replica runs: its inspection worker hash and the commit Northflank deployed, null outside
+// Northflank
+export type InspectionWorkerVersion = { hash: string; commit: string | null }
 
 /**
  * Returns the queue group's demand gauges in Prometheus's text format. A queue that cannot be read rejects, so a
@@ -88,18 +109,27 @@ export async function readDemandGaugesText({
 }
 
 /**
- * Serves the queue group's demand gauges at /metrics on WORKER_METRICS_PORT, 9464 if unset, and returns the call that
- * stops the server. Scrapes within the cache time share one read of Temporal. A scrape whose queue read fails gets a
- * 503. A port that cannot be taken is reported and the worker runs on without the gauges.
+ * Serves the queue group's demand gauges at /metrics on WORKER_METRICS_PORT, 9464 if unset, and an inspection
+ * replica's inspection worker hash beside them, and returns the call that stops the server. Scrapes within the cache
+ * time share one read of Temporal. A scrape whose queue read fails gets a 503. A port that cannot be taken is reported
+ * and the worker runs on without the gauges.
  */
 export function serveDemandGauges(
-	readDemandGaugesOptions: ReadDemandGaugesOptions,
+	{
+		inspectionWorkerVersion,
+		...readDemandGaugesOptions
+	}: ReadDemandGaugesOptions & {
+		inspectionWorkerVersion?: InspectionWorkerVersion
+	},
 	gaugesCacheMs = GAUGES_CACHE_MS,
 ): () => void {
 	const port = toPositiveInteger(Bun.env.WORKER_METRICS_PORT, DEFAULT_METRICS_PORT)
 	const readGaugesText = toCachedRead(() => readDemandGaugesText(readDemandGaugesOptions), gaugesCacheMs)
 	try {
-		const metricsServer = Bun.serve({ port, fetch: (request) => respondToScrape(request, readGaugesText) })
+		const metricsServer = Bun.serve({
+			port,
+			fetch: (request) => respondToMetricsServerRequest({ request, readGaugesText, inspectionWorkerVersion }),
+		})
 		return () => void metricsServer.stop()
 	} catch (error) {
 		// the port is taken or cannot be bound
@@ -128,9 +158,23 @@ function toCachedRead(read: () => Promise<string>, cacheMs: number): () => Promi
 	}
 }
 
-// respond to one request to the metrics server: the gauges for the scrape's path, and not found for any other
-async function respondToScrape(request: Request, readGaugesText: () => Promise<string>): Promise<Response> {
-	if (new URL(request.url).pathname !== METRICS_PATH) {
+// respond to one request to the metrics server: the gauges for the scrape's path, an inspection replica's hash for
+// its path, and not found for any other
+async function respondToMetricsServerRequest({
+	request,
+	readGaugesText,
+	inspectionWorkerVersion,
+}: {
+	request: Request
+	readGaugesText: () => Promise<string>
+	inspectionWorkerVersion?: InspectionWorkerVersion
+}): Promise<Response> {
+	// the hash on its path, and not found on any path but the gauges'
+	const { pathname } = new URL(request.url)
+	if (pathname === INSPECTION_WORKER_HASH_PATH && inspectionWorkerVersion) {
+		return Response.json(inspectionWorkerVersion)
+	}
+	if (pathname !== METRICS_PATH) {
 		return new Response("Not found", { status: 404 })
 	}
 

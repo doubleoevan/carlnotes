@@ -70,6 +70,7 @@ function toInspectionStubs(): InspectionRunRecord & {
 			recordStep("compare", { newCount: 1, fixedCount: 0, stillOpenCount: 0, reopenedCount: 0 }),
 		updateInspectionFieldNotesActivity: async () => void record.steps.push("fieldNotes"),
 		writeInspectionFindingTitlesActivity: async () => void record.steps.push("findingTitles"),
+		rankInspectionFindingsActivity: async () => {},
 
 		// the recording, the success, the email, and the topic video
 		askInspectionRecordingPauseActivity: async () => recordStep("ask", false),

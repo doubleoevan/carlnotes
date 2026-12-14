@@ -9,15 +9,11 @@ import { validatePersonalSourcesEmailSettings } from "@carlnotes/server/personal
 import { runWithRetries } from "@carlnotes/server/retry"
 import { startRuntimeGauges } from "@carlnotes/server/runtimeGauges"
 import { NativeConnection, type Worker } from "@temporalio/worker"
-import {
-	createMainWorkers,
-	createTopicVideoWorkers,
-	startTopicVideoBackfill,
-	TOPIC_VIDEO_STARTUP,
-} from "./temporalWorkers"
-import { serveDemandGauges } from "./workerDemand"
+import { readInspectionWorkerHash } from "./inspectionWorkerHash"
+import { type CreateWorkerOptions, createWorker, readTopicVideoStartup } from "./temporalWorkers"
+import { type InspectionWorkerVersion, serveDemandGauges } from "./workerDemand"
 import { readWorkerExtraGauges } from "./workerGauges"
-import { readWorkerQueueGroup } from "./workerQueueGroup"
+import { readWorkerQueueGroup, type WorkerQueueGroup } from "./workerQueueGroup"
 
 // how often and how long to keep retrying the first connection
 const CONNECT_RETRY_DELAY_MS = 3 * 1000
@@ -41,7 +37,9 @@ function connectWithRetry(): Promise<NativeConnection> {
 // connect to Temporal, build a worker per queue, and poll until the process stops
 async function run(): Promise<void> {
 	// A disabled film replica can pass its deployment health check without opening database or queue connections.
-	if (readWorkerQueueGroup() === "films" && !TOPIC_VIDEO_STARTUP.isTopicVideoQueuePolled) {
+	const queueGroup = readWorkerQueueGroup()
+	const topicVideoStartup = readTopicVideoStartup()
+	if (queueGroup === "films" && !topicVideoStartup.isTopicVideoQueuePolled) {
 		console.info("Film worker idle while TOPIC_VIDEO_CONCURRENCY is zero")
 		for (;;) {
 			await Bun.sleep(86_400_000)
@@ -50,21 +48,32 @@ async function run(): Promise<void> {
 
 	// monitoring, then tracing for this worker's model calls, in that order so Langfuse keeps its own provider beside Sentry's.
 	// both do nothing without their keys. then size the connection pool from the database: a worker that runs Scans
-	// takes two pool shares, and a film replica one
+	// takes two pool shares, and a film or inspection replica one
 	startMonitoring()
 	startTelemetry()
-	if (readWorkerQueueGroup() !== "films") {
+	const isMainGroup = queueGroup === "main" || queueGroup === "all"
+	if (isMainGroup) {
 		validatePersonalSourcesEmailSettings()
 	}
-	await sizeConnectionPool(readWorkerQueueGroup() === "films" ? 1 : 2)
+	await sizeConnectionPool(isMainGroup ? 2 : 1)
 
-	// a Worker polls exactly one queue and takes one workflowsPath
+	// an inspection replica computes the hash of what it runs before it polls
+	const inspectionWorkerVersion = readInspectionWorkerVersion(queueGroup)
+
+	// a Worker polls exactly one queue and takes one workflowsPath. each queue group's Workers load only in its group,
+	// so a replica never loads another group's activities
 	const connection = await connectWithRetry()
-	const mainWorkers = readWorkerQueueGroup() === "films" ? [] : createMainWorkers(connection)
-	const workers = await Promise.all([
-		...mainWorkers,
-		...(TOPIC_VIDEO_STARTUP.isTopicVideoQueuePolled ? createTopicVideoWorkers(connection) : []),
-	])
+	const workers = await Promise.all(
+		await createQueueGroupWorkers({
+			queueGroup,
+			topicVideoStartup,
+			createWorker: (workerOptions) => createWorker(connection, workerOptions),
+		}),
+	)
+	console.info(
+		`temporal worker started: ${queueGroup} queue group, ${workers.length} Workers` +
+			(inspectionWorkerVersion ? `, inspection worker hash ${inspectionWorkerVersion.hash}` : ""),
+	)
 
 	// log the pool, the event loop delay, each gauged queue, and Redis once a minute, and warn on a backed-up queue or a
 	// Redis connection that is down. it starts after the workflow bundles build, so building them never reads as a stall
@@ -73,16 +82,20 @@ async function run(): Promise<void> {
 	// serve this replica's demand for the platform's autoscaling: what its Workers have in progress on a gauge's queues,
 	// and its share of the backlog
 	const stopServingDemandGauges = serveDemandGauges({
-		queueGroup: readWorkerQueueGroup(),
+		queueGroup,
 		readInFlightCount: (taskQueues) => toInFlightActivityCount(workers, taskQueues),
+		inspectionWorkerVersion,
 	})
 
 	// any worker stopping ends the process. once the workers poll, the film backfill starts or joins without a wait,
 	// unless the backfill is off
 	hasStartedPolling = true
-	if (TOPIC_VIDEO_STARTUP.isTopicVideoBackfillStarted) {
+	if (topicVideoStartup.isTopicVideoBackfillStarted) {
+		const { startTopicVideoBackfill } = await import("./topicVideoWorkers")
 		startTopicVideoBackfill()
 	}
+
+	// run every worker until the first one stops
 	const runningWorkers = workers.map((worker) => worker.run())
 	try {
 		await Promise.race(runningWorkers)
@@ -106,6 +119,44 @@ async function run(): Promise<void> {
 		await shutdownAnalytics()
 		await shutdownMonitoring()
 	}
+}
+
+/**
+ * Creates the Workers of a queue group through the create function, each group's from its own module: main's, the
+ * film Workers if the replica renders films, and the inspection Worker. A worker with no queue group runs all three.
+ */
+export async function createQueueGroupWorkers<CreatedWorker>({
+	queueGroup,
+	topicVideoStartup: { isTopicVideoQueuePolled, isTopicVideoBackfillStarted },
+	createWorker,
+}: {
+	queueGroup: WorkerQueueGroup
+	topicVideoStartup: ReturnType<typeof readTopicVideoStartup>
+	createWorker: (workerOptions: CreateWorkerOptions) => CreatedWorker
+}): Promise<CreatedWorker[]> {
+	// each group's module, loaded by a dynamic import that the inspection worker hash does not follow
+	const isMainGroup = queueGroup === "main" || queueGroup === "all"
+	const isInspectionGroup = queueGroup === "inspections" || queueGroup === "all"
+	const [mainWorkers, topicVideoWorkers, inspectionWorkers] = await Promise.all([
+		isMainGroup ? import("./mainWorkers").then(({ createMainWorkers }) => createMainWorkers(createWorker)) : [],
+		isTopicVideoQueuePolled
+			? import("./topicVideoWorkers").then(({ createTopicVideoWorkers }) =>
+					createTopicVideoWorkers(createWorker, { isTopicVideoBackfillStarted }),
+				)
+			: [],
+		isInspectionGroup
+			? import("./inspectionWorkers").then(({ createInspectionWorkers }) => createInspectionWorkers(createWorker))
+			: [],
+	])
+	return [...mainWorkers, ...topicVideoWorkers, ...inspectionWorkers]
+}
+
+// the inspection worker hash and the deployed commit that an inspection replica serves, and none for another group
+function readInspectionWorkerVersion(queueGroup: WorkerQueueGroup): InspectionWorkerVersion | undefined {
+	if (queueGroup !== "inspections") {
+		return undefined
+	}
+	return { hash: readInspectionWorkerHash(), commit: Bun.env.NF_DEPLOYMENT_SHA || null }
 }
 
 /**

@@ -1690,13 +1690,16 @@ limit SHALL be a refusal of its own once the repository is known, and its result
 
 ### Requirement: read_inspection_findings returns an inspection Topic's Inspection Findings with their statuses
 
-The server SHALL expose `read_inspection_findings` with `topic_id`, optional `statuses` and `cursor`, and optional Quality `subject` and `sort`. Use the web read function and both apps’ cursor scope. Return one page, a next cursor when more remain, and the latest counts of new, fixed, still open and reopened issues. Anyone who can read the Topic can read the page, including visitors on public Topics.
+The server SHALL expose `read_inspection_findings` with `topic_id`, optional `statuses` and `cursor`, and optional
+Quality `subject` and `sort`. Use the web read function and both apps’ cursor scope. Return one page, a next cursor when
+more remain, and the latest counts of new, fixed, still open and reopened issues. Anyone who can read the Topic can read
+the page, including visitors on public Topics.
 
 #### Scenario: Sorting Quality issues
 
 - **WHEN** a reader chooses Severe (`rank`) or Recent (`recent`)
 - **THEN** rank every open and reopened issue and leave other statuses without a current rank
-- **AND** Fix all keeps severity order for up to 500 eligible issues the latest inspection read
+- **AND** Fix all picks up to 500 eligible issues the latest inspection read in severity order
 
 #### Scenario: A visitor reads a public inspection Topic's findings
 

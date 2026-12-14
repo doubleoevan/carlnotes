@@ -1,4 +1,4 @@
-import { DEFAULT_INSPECTION_MODEL, type InspectionKind, type InspectionModel } from "./enums"
+import type { InspectionKind } from "./enums"
 
 // the Performance inspection's finding types, a closed list
 const performanceFindingTypes = [
@@ -281,6 +281,8 @@ export type InspectionKindConstants = {
 	// the estimate of a Topic with no succeeded Inspection: fixed cents and cents a megabyte of inspectable text
 	defaultEstimateFixedCents: number
 	defaultEstimateCentsPerMegabyte: number
+	// the podcast episode script's share of the fixed cents at Claude Fable 5.2's prices
+	defaultEstimateScriptCents: number
 	// the architecture chapter's length in minutes
 	architectureMinutes: { min: number; max: number }
 	fixPromptCases: Record<"default", FixPromptCase>
@@ -299,6 +301,8 @@ export const INSPECTION_KINDS: Record<InspectionKind, InspectionKindConstants> =
 		defaultEstimateFixedCents: 900,
 		// dependency resolution and call-site searches run locally. the model ranks a bounded shortlist
 		defaultEstimateCentsPerMegabyte: 0,
+		// three measured Tech Stack scripts of two calls each cost 21 to 35 cents
+		defaultEstimateScriptCents: 30,
 		architectureMinutes: { min: 0.25, max: 1 },
 		fixPromptCases: { default: { shape: "adoptPackageFeature" } },
 	},
@@ -313,6 +317,8 @@ export const INSPECTION_KINDS: Record<InspectionKind, InspectionKindConstants> =
 		architectureAndRecheckCentLimit: 1_500,
 		defaultEstimateFixedCents: 900,
 		defaultEstimateCentsPerMegabyte: 1_200,
+		// a measured Performance script of an outline and 30 chapters cost 879 cents
+		defaultEstimateScriptCents: 880,
 		architectureMinutes: { min: 3, max: 5 },
 		fixPromptCases: { default: { shape: "measureFirst" } },
 	},
@@ -327,6 +333,8 @@ export const INSPECTION_KINDS: Record<InspectionKind, InspectionKindConstants> =
 		architectureAndRecheckCentLimit: 1_500,
 		defaultEstimateFixedCents: 900,
 		defaultEstimateCentsPerMegabyte: 1_200,
+		// a measured Performance script of an outline and 30 chapters cost 879 cents
+		defaultEstimateScriptCents: 880,
 		architectureMinutes: { min: 3, max: 5 },
 		fixPromptCases: { default: { shape: "quality" } },
 	},
@@ -341,6 +349,8 @@ export const INSPECTION_KINDS: Record<InspectionKind, InspectionKindConstants> =
 		architectureAndRecheckCentLimit: 1_500,
 		defaultEstimateFixedCents: 900,
 		defaultEstimateCentsPerMegabyte: 1_200,
+		// a measured Performance script of an outline and 30 chapters cost 879 cents
+		defaultEstimateScriptCents: 880,
 		architectureMinutes: { min: 3, max: 5 },
 		fixPromptCases: { default: { shape: "testFirst" } },
 	},
@@ -358,93 +368,5 @@ export const INSPECTION_KIND_NAMES: Record<InspectionKind, string> = {
 	security: "Security",
 }
 
-// every inspection estimate is at least this many cents, above what the smallest repositories' runs cost
-export const MIN_INSPECTION_ESTIMATE_CENTS = 500
-
-// what an Inspection's reservation holds from its recording stage on, for its podcast episode of up to 30 finding
-// chapters and its topic video
-export const INSPECTION_RECORDING_RESERVATION_CENTS = 1_500
-
 // An inspection episode narrates at most this many findings.
 export const INSPECTION_TOP_FINDING_COUNT = 30
-
-// the inspection size limit, against abuse alone, and the sum of every blob in a tree that a create refuses and a pin
-// pauses at
-export const INSPECTION_SIZE_LIMIT_BYTES = 50_000_000
-export const INSPECTION_TREE_LIMIT_BYTES = 1_000_000_000
-
-// a megabyte as the picker shows it
-const BYTES_PER_MEGABYTE = 1_000_000
-
-/**
- * Returns a byte count in megabytes of 1,000,000 bytes to one decimal, as "12.4 MB".
- */
-export function toMegabyteText(bytes: number): string {
-	return `${(bytes / BYTES_PER_MEGABYTE).toFixed(1)} MB`
-}
-
-/**
- * Returns a measured size against the inspection size limit, as "12.4 MB of 50.0 MB".
- */
-export function toInspectionSizeText(bytes: number): string {
-	return `${toMegabyteText(bytes)} of ${toMegabyteText(INSPECTION_SIZE_LIMIT_BYTES)}`
-}
-
-/**
- * Returns the most an Inspection of a kind reserves at its start: its finding pass's limit, its architecture read's and
- * rechecks' limit, and its recording's reservation.
- */
-export function toInspectionReservationCents(inspectionKind: InspectionKind): number {
-	const { passCentLimit, architectureAndRecheckCentLimit } = INSPECTION_KINDS[inspectionKind]
-	return passCentLimit + architectureAndRecheckCentLimit + INSPECTION_RECORDING_RESERVATION_CENTS
-}
-
-/**
- * Returns what an Inspection's reservation keeps back from its finding pass: the limit its architecture read and its
- * rechecks share, and its recording's cents.
- */
-export function toInspectionKeptCents(inspectionKind: InspectionKind): number {
-	return INSPECTION_KINDS[inspectionKind].architectureAndRecheckCentLimit + INSPECTION_RECORDING_RESERVATION_CENTS
-}
-
-/**
- * Returns the unreserved budget an Inspection needs to start: its estimate, and never less than what its reservation
- * keeps back with the minimum estimate left for its finding pass.
- */
-export function toInspectionStartCents(inspectionKind: InspectionKind, estimateCents: number): number {
-	return Math.max(estimateCents, toInspectionKeptCents(inspectionKind) + MIN_INSPECTION_ESTIMATE_CENTS)
-}
-
-// Fable and Astra share the same base rates. Opus costs half as much and Sol costs a quarter
-const INSPECTION_MODEL_COST_RATIO: Record<InspectionModel, number> = {
-	anthropicPremium: 1,
-	anthropicStandard: 0.5,
-	openaiPremium: 1,
-	openaiStandard: 0.25,
-}
-
-/**
- * Returns the estimate in cents of a Topic with no succeeded Inspection, from its kind and its inspectable bytes,
- * rounded up to a cent and never under the minimum.
- */
-export function toDefaultInspectionEstimateCents(
-	inspectionKind: InspectionKind,
-	inspectableBytes: number,
-	inspectionModel: InspectionModel = DEFAULT_INSPECTION_MODEL,
-): number {
-	// scale the variable cost by each model’s input and output rates. fixed work and the minimum stay the same
-	const { defaultEstimateFixedCents, defaultEstimateCentsPerMegabyte } = INSPECTION_KINDS[inspectionKind]
-	// Tech Stack scales only the allowance above the minimum. subsequent estimates use actual Topic costs
-	const aiModelCostRatio = INSPECTION_MODEL_COST_RATIO[inspectionModel]
-	if (inspectionKind === "upgrades") {
-		return (
-			MIN_INSPECTION_ESTIMATE_CENTS +
-			Math.ceil((defaultEstimateFixedCents - MIN_INSPECTION_ESTIMATE_CENTS) * aiModelCostRatio)
-		)
-	}
-
-	// source inspections scale with the selected workspaces
-	const centsPerMegabyte = defaultEstimateCentsPerMegabyte * aiModelCostRatio
-	const cents = defaultEstimateFixedCents + (centsPerMegabyte * inspectableBytes) / BYTES_PER_MEGABYTE
-	return Math.max(MIN_INSPECTION_ESTIMATE_CENTS, Math.ceil(cents))
-}

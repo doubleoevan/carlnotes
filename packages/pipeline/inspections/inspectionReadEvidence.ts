@@ -4,7 +4,7 @@ import { evaluationVersion } from "@carlnotes/contracts/inspectionProviders"
 import { db } from "@carlnotes/db"
 import { customerInspectionGrant, loadInspectionPayer } from "@carlnotes/db/inspectionExecution"
 import { inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
-import { readInspectionAliasIdentity } from "@carlnotes/models/models"
+import { readInspectionAliasIdentity } from "@carlnotes/models/inspectionModelAliases"
 import { providerContext } from "@carlnotes/server/inspectionInventory"
 import { and, eq } from "drizzle-orm"
 import { INSPECTABLE_FILE_RULES_VERSION } from "./inspectableFiles"
@@ -19,43 +19,54 @@ import type { InspectionArchitecture } from "./readInspectionArchitecture"
 import type { RepositoryName, RepositoryReader } from "./repositoryReader"
 
 type ReadEvidence = {
+	// the commit, map, module selection, rules, and alias the read ran on
 	commitSha: string
 	map: InspectionRepositoryMap
 	selection: string
 	rules: string
 	alias: string
+	// what the read found, and how many commits it covered
 	lastFullAt: string
 	architecture: InspectionArchitecture
 	notes: ModuleNote[]
 	commitCount: number | null
 }
+
+// one module's note from a read
 type ModuleNote = {
 	path: string
 	role: string
 	digest: string
 	callers: string[]
 	outputs: string[]
+	// the queries it runs, what the read could not confirm, and the lines it cites
 	queries: number[]
 	uncertain: string[]
 	citations: number[]
 }
+
+// what planning a read takes
 type PlanInput = {
 	inspectionPayer?: "platform" | "customer"
 	topicId: string
 	inspectionKind: InspectionKind
 	commitSha: string
 	modulePaths: string[] | null
+	// the repository, its reader, and the snapshot
 	repository: RepositoryName
 	reader: RepositoryReader
 	snapshotFiles: Map<string, string>
 	ownerFull: boolean
 }
+
+// the planned read, and the inputs its evidence records
 type EvidencePlan = {
 	rules?: string
 	rejectedPaths?: ReadonlySet<string>
 	inspectionPayer: "platform" | "customer"
 	decision: ReturnType<typeof decideInspectionRead>
 	prior?: ReadEvidence
+	// the model identity, the map, the modules, and the commits since the last read
 	aiModelAlias: string
 	map: InspectionRepositoryMap
 	selection: string
@@ -82,6 +93,8 @@ async function customerModelIdentity(ownerId: string, inspectionKind: Inspection
 /** Reconstruct changed edges from complete manifests, independently of the provider's paged compare result. */
 export async function planInspectionRead(input: PlanInput): Promise<EvidencePlan> {
 	const { topicId, snapshotFiles, modulePaths, commitSha, reader, repository, inspectionKind, ownerFull } = input
+
+	// the repository's owner, its last read, and its chosen model
 	const [row] = await db
 		.select({
 			ownerId: inspectionRepositories.ownerId,
@@ -91,6 +104,8 @@ export async function planInspectionRead(input: PlanInput): Promise<EvidencePlan
 		})
 		.from(inspectionRepositories)
 		.where(eq(inspectionRepositories.topicId, topicId))
+
+	// the last read counts only if it read the last inspected commit on this map version
 	const saved = row?.baseline as ReadEvidence | undefined
 	const prior = saved?.commitSha === row?.last && saved?.map?.version === 1 ? saved : undefined
 	const selection = toModulePathsHash(modulePaths, inspectionKind)
@@ -98,6 +113,8 @@ export async function planInspectionRead(input: PlanInput): Promise<EvidencePlan
 	if (!row) {
 		throw new Error("Missing repository")
 	}
+
+	// the payer and the rules identity, which for Quality covers the repository's rulebook
 	const inspectionPayer = input.inspectionPayer ?? (await loadInspectionPayer(row.ownerId))
 	const rules =
 		inspectionKind === "quality"
@@ -112,6 +129,8 @@ export async function planInspectionRead(input: PlanInput): Promise<EvidencePlan
 			: inspectionKind === "performance"
 				? `${RULES}:performance-v${INSPECTABLE_FILE_RULES_VERSION.performance}`
 				: RULES
+
+	// the model identity and the commits since the last read
 	const aiModelAlias =
 		inspectionPayer === "customer"
 			? await customerModelIdentity(row.ownerId, inspectionKind)
@@ -120,6 +139,8 @@ export async function planInspectionRead(input: PlanInput): Promise<EvidencePlan
 		prior && reader.compareCommits
 			? await reader.compareCommits(repository, prior.commitSha, commitSha).catch(() => null)
 			: null
+
+	// a full or incremental read, with the incremental read's paths widened
 	const decision = decideInspectionRead({
 		previous: prior,
 		current: map,
@@ -188,6 +209,8 @@ export function inspectionUpdate(plan: EvidencePlan): { commitCount: number | nu
 	if (plan.decision.mode !== "incremental" || !plan.prior) {
 		return
 	}
+
+	// the changed and removed paths, by their first two folders
 	const old = new Map(plan.prior.map.files.map((file) => [file.path, file.hash]))
 	const changed = plan.map.files.filter((file) => file.hash !== old.get(file.path)).map((file) => file.path)
 	const areas = new Set([...changed, ...plan.decision.removed].map((path) => path.split("/").slice(0, 2).join("/")))
@@ -202,6 +225,8 @@ export async function saveInspectionUpdate(
 	if (!update) {
 		return
 	}
+
+	// the update joins the completed checkpoint
 	const completed = await checkpointStore.read()
 	if (!completed) {
 		throw new Error("Missing inspection checkpoint")
@@ -284,6 +309,8 @@ export async function unchangedInspectionEvidence(pinned: PinnedInspectionRow): 
 	if (pinned.readMode !== "incremental") {
 		return
 	}
+
+	// this Inspection's evidence and the repository's last read
 	const [row] = await db
 		.select({
 			current: inspections.readEvidence,
@@ -293,6 +320,8 @@ export async function unchangedInspectionEvidence(pinned: PinnedInspectionRow): 
 		.from(inspections)
 		.innerJoin(inspectionRepositories, eq(inspectionRepositories.topicId, inspections.topicId))
 		.where(and(eq(inspections.id, pinned.inspectionId), eq(inspections.topicId, pinned.topicId)))
+
+	// the reads compare only on the same last commit, modules, rules, and alias
 	const previous = row?.previous as ReadEvidence | null
 	const current = row?.current as ReadEvidence | null
 	if (
@@ -300,6 +329,7 @@ export async function unchangedInspectionEvidence(pinned: PinnedInspectionRow): 
 		!current ||
 		previous.commitSha !== row?.last ||
 		current.commitSha !== pinned.commitSha ||
+		// or reads on other modules, rules, or a model
 		previous.selection !== current.selection ||
 		previous.rules !== current.rules ||
 		previous.alias !== current.alias

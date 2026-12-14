@@ -1,4 +1,5 @@
-// The inspection ledger deliberately accepts counts and fixed labels only, never prompts or tool content.
+// an Inspection model call holds counts and fixed labels only, never prompts or tool content. the role is the step
+// that made the call
 export type InspectionCallRole =
 	| "finder"
 	| "architecture"
@@ -6,10 +7,14 @@ export type InspectionCallRole =
 	| "fieldNotes"
 	| "findingTitles"
 	| "findingRanks"
+	// the podcast episode script's calls, then the fix guidance
 	| "outline"
 	| "chapter"
 	| "guidance"
+// a tool call's name and the size of its result
 export type InspectionToolMeasurement = { name: string; resultBytes: number }
+
+// an attempt's token counts: the input, the output, and the cache reads and writes, null if the provider reports none
 export type InspectionTokenCounts = {
 	input: number
 	output: number
@@ -19,6 +24,18 @@ export type InspectionTokenCounts = {
 	hourWrites: number | null
 }
 
+// one set of per-token prices in dollars: the uncached input, a cache read, a cache write, and the output
+export type CallTokenPrices = {
+	inputCostPerToken: number
+	cacheReadInputTokenCost: number
+	cacheCreationInputTokenCost: number
+	outputCostPerToken: number
+}
+
+// an alias's prices as litellm-config.yaml sets them, and the prices the provider charges every token of a call whose
+// prompt passes promptTokenThreshold, if the route sets them
+export type ModelTokenPrices = CallTokenPrices & { longContext?: CallTokenPrices & { promptTokenThreshold: number } }
+
 // Null usage and cost mean the provider has yet to supply a receipt.
 export type InspectionModelAttempt = {
 	id: string
@@ -26,6 +43,7 @@ export type InspectionModelAttempt = {
 	role: InspectionCallRole
 	subject: string | null
 	step: number | null
+	// the logical call it is an attempt of, its attempt number, who pays, and the alias it called
 	logicalCallId: string
 	attempt: number
 	payer: "platform" | "customer"
@@ -36,17 +54,15 @@ export type InspectionModelAttempt = {
 	effort: "low" | "high" | "xhigh"
 	startedAt: number
 	durationMs: number | null
+	// the attempt's status, the hash of its response id, its cache lifetimes, and its tokens
 	status: "pending" | "failed" | "succeeded" | "duplicate"
 	receipt: string | null
 	requestedLifetime: "5m" | "1h" | null
 	effectiveLifetime: "5m" | "1h" | "mixed" | null
 	tokens: InspectionTokenCounts | null
-	rates: {
-		inputCostPerToken: number
-		cacheReadInputTokenCost: number
-		cacheCreationInputTokenCost: number
-		outputCostPerToken: number
-	}
+
+	// the alias's prices, what the tokens cost at them, and the attempt's tool calls
+	rates: ModelTokenPrices
 	costDollars: number | null
 	tools: InspectionToolMeasurement[]
 }

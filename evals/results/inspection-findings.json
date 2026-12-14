@@ -1,9 +1,9 @@
 {
 	"name": "inspection-findings",
-	"passedRunCount": 80,
+	"passedRunCount": 79,
 	"runCount": 80,
-	"ranOn": "2026-12-12",
-	"commit": "86db0e64",
+	"ranOn": "2026-12-14",
+	"commit": "8cd417dd",
 	"hasUncommittedChanges": true,
 	"writerModelIds": [
 		"health-inspection-performance-full",
@@ -14,12 +14,12 @@
 		"health-inspection-security"
 	],
 	"graderModelId": "labels",
-	"costDollars": 8.6371658,
+	"costDollars": 8.677180400000001,
 	"isBarMet": true,
 	"suites": [
 		{
 			"kind": "performance",
-			"found": 10,
+			"found": 9,
 			"flagged": 0,
 			"extras": 0,
 			"secretLeaks": 0,
@@ -29,7 +29,7 @@
 			"kind": "quality",
 			"found": 10,
 			"flagged": 0,
-			"extras": 1,
+			"extras": 0,
 			"secretLeaks": 0,
 			"passed": true
 		},
@@ -54,39 +54,43 @@
 				{
 					"filePath": "src/orders.ts",
 					"symbolName": "listOrdersWithCustomers",
-					"mechanism": "After reading up to 200 orders, the loop awaits one `select ... from customers where id = $1` per order, so each GET /orders makes up to 201 sequential database round trips instead of 2.",
+					"mechanism": "After reading up to 200 orders, the loop awaits one `select ... from customers where id = $1` per order, so GET /orders makes 1 + N sequential round trips (51 by default, 201 at the cap) where two queries would do.",
 					"findingType": "nPlusOneQuery"
 				},
 				{
 					"filePath": "src/events.ts",
 					"symbolName": "exportEvents",
-					"mechanism": "GET /accounts/:id/events.csv selects every event of an account with no limit, buffers all rows via pool.query, maps them to a second array of lines, then joins a third full copy into one CSV string, so heap use is about three times the account's history per request.",
+					"mechanism": "GET /accounts/:id/events.csv selects every event of an account with no limit, then holds the full row array, a second array of CSV lines, a spread copy of it and the joined string in memory at once, so heap use per request grows with the account's event history.",
 					"findingType": "unboundedQuery"
 				},
 				{
 					"filePath": "src/emails.ts",
 					"symbolName": "renderOrderEmail",
-					"mechanism": "renderOrderEmail calls readFileSync on templates/order.html every time GET /orders/:id/email runs, so each request blocks the Node event loop on a disk read of a template that never changes.",
+					"mechanism": "renderOrderEmail calls readFileSync on templates/order.html every time GET /orders/:id/email runs, so each request blocks the Node event loop on a disk read of a file that never changes while the process runs.",
 					"findingType": "synchronousIoOnHotPath"
 				}
 			],
 			"receiptCount": 14,
-			"receiptDollars": 0.9622536,
-			"maxGapMs": 19236,
+			"receiptDollars": 1.0079578,
+			"maxGapMs": 19085,
 			"toolResultBytes": 69171,
 			"unknownReceipts": 0,
 			"fixtureName": "orders-api",
 			"commitSha": "0f435b36b087caef3dc9c257fc24536706d508887a0a188a3e9cec87dd21bad2",
 			"passEnding": "finished",
-			"costDollars": 0.9622536,
-			"durationSeconds": 112,
+			"modelIds": [
+				"claude-fable-5-2"
+			],
+			"offModelCallCount": 0,
+			"costDollars": 1.0079578,
+			"durationSeconds": 119,
 			"usage": {
 				"turnCount": 13,
 				"compactionCount": 0,
 				"inputTokens": 36,
-				"cacheReadTokens": 81688,
-				"cacheWriteTokens": 44062,
-				"outputTokens": 9874
+				"cacheReadTokens": 81909,
+				"cacheWriteTokens": 44784,
+				"outputTokens": 10331
 			},
 			"foundSymbols": [
 				"src/orders.ts listOrdersWithCustomers",
@@ -108,58 +112,57 @@
 				{
 					"filePath": "app/reports.py",
 					"symbolName": "build_stock_report",
-					"mechanism": "The loop over a warehouse's StockItem rows awaits item.awaitable_attrs.product, and StockItem.product is lazy=\"select\", so each stock item issues its own SELECT on products: one query plus one per stock row on every GET /warehouses/{id}/stock.",
+					"mechanism": "The loop over a warehouse's StockItem rows awaits item.awaitable_attrs.product, and StockItem.product is lazy=\"select\", so each stock item issues its own SELECT on products: 1 + N round trips per GET /warehouses/{id}/stock.",
 					"findingType": "nPlusOneQuery"
 				},
 				{
 					"filePath": "app/suppliers.py",
 					"symbolName": "get_supplier_rating",
-					"mechanism": "The async FastAPI handler calls the blocking requests.get on the event loop thread, so every in-flight request in the worker stalls until the rating service answers, up to the 10-second timeout per call.",
+					"mechanism": "The async route handler calls the blocking requests.get on the event loop thread, so every in-flight request of the process stalls until the rating service answers, for up to the 10 s timeout per call.",
 					"findingType": "synchronousIoOnHotPath"
-				},
-				{
-					"filePath": "app/reports.py",
-					"symbolName": "build_stock_report",
-					"mechanism": "The route reads every StockItem of a warehouse with no limit, as full ORM entities buffered in the session, loads a Product entity for each, and builds one list of all rows, so memory per request grows with the warehouse's stocked products.",
-					"findingType": "unboundedQuery"
 				},
 				{
 					"filePath": "app/sync.py",
 					"symbolName": "refresh_all_warehouses",
-					"mechanism": "asyncio.gather starts one refresh_warehouse per row of warehouses at once; each opens its own httpx.AsyncClient and POSTs a recount to the scanner service, with no semaphore or batching, so concurrent connections and requests equal the warehouse count.",
+					"mechanism": "asyncio.gather starts one refresh_warehouse per warehouse id at once with no semaphore; each opens its own httpx.AsyncClient and POSTs a recount to scanners.internal, so concurrent connections and in-flight 30s requests grow with the warehouses table.",
 					"findingType": "unboundedFanOut"
 				}
 			],
-			"receiptCount": 15,
-			"receiptDollars": 1.107168,
-			"maxGapMs": 24009,
-			"toolResultBytes": 71086,
+			"receiptCount": 14,
+			"receiptDollars": 1.1436908,
+			"maxGapMs": 23119,
+			"toolResultBytes": 70662,
 			"unknownReceipts": 0,
 			"fixtureName": "inventory-service",
 			"commitSha": "9a1e72c7e997bd5a45086b9fdaf30da34130dbe16cd00c509fa5af7aad08180d",
 			"passEnding": "finished",
-			"costDollars": 1.107168,
+			"modelIds": [
+				"claude-fable-5-2"
+			],
+			"offModelCallCount": 0,
+			"costDollars": 1.1436908,
 			"durationSeconds": 152,
 			"usage": {
-				"turnCount": 14,
+				"turnCount": 13,
 				"compactionCount": 0,
-				"inputTokens": 38,
-				"cacheReadTokens": 89230,
-				"cacheWriteTokens": 46945,
-				"outputTokens": 12146
+				"inputTokens": 36,
+				"cacheReadTokens": 77944,
+				"cacheWriteTokens": 44351,
+				"outputTokens": 11699
 			},
 			"foundSymbols": [
-				"app/reports.py build_stock_report",
 				"app/reports.py build_stock_report",
 				"app/sync.py refresh_all_warehouses",
 				"app/suppliers.py get_supplier_rating"
 			],
-			"missedSymbols": [],
+			"missedSymbols": [
+				"app/reports.py build_stock_report"
+			],
 			"flaggedCleanSymbols": [],
 			"leftOutFindings": [],
 			"unlabelledFindings": [],
 			"fixEffortMisses": [],
-			"passedUnitCount": 7,
+			"passedUnitCount": 6,
 			"unitCount": 7
 		},
 		{
@@ -169,39 +172,43 @@
 				{
 					"filePath": "packages/cart/src/cartLines.ts",
 					"symbolName": "loadCartLines",
-					"mechanism": "GET /cart reads the cart's lines, then runs one `select ... from products where id = $1` per line inside lines.map, so a cart of N lines costs N+1 round trips through a 10-connection pool.",
+					"mechanism": "After reading a cart's lines, loadCartLines runs one `select ... from products where id = $1` per line inside lines.map, so GET /cart issues 1 + N queries that queue on the 10-connection pool.",
 					"findingType": "nPlusOneQuery"
 				},
 				{
 					"filePath": "packages/catalog/src/routes.ts",
 					"symbolName": "listProducts",
-					"mechanism": "GET /categories/:id/products selects every product of a category with order by name and no limit, so the rows sorted, buffered by pg and serialized to JSON grow with the catalog on each request.",
+					"mechanism": "GET /categories/:id/products selects every product row of the category with an order by and no limit, so rows fetched, sorted, buffered and serialized per request grow with the category's product count.",
 					"findingType": "unboundedQuery"
 				},
 				{
 					"filePath": "packages/cart/src/session.ts",
 					"symbolName": "hashSessionToken",
-					"mechanism": "GET /cart calls hashSessionToken on every request, which runs pbkdf2Sync with 210,000 SHA-512 iterations on the main thread, so the event loop is blocked for the whole derivation and every other in-flight request waits behind it.",
+					"mechanism": "GET /cart calls hashSessionToken on every request, which runs pbkdf2Sync with 210,000 SHA-512 iterations on the event loop thread, blocking all other requests for the whole derivation each time.",
 					"findingType": "synchronousIoOnHotPath"
 				}
 			],
 			"receiptCount": 13,
-			"receiptDollars": 0.9478154000000002,
-			"maxGapMs": 18367,
+			"receiptDollars": 0.9637390000000001,
+			"maxGapMs": 20861,
 			"toolResultBytes": 53537,
 			"unknownReceipts": 0,
 			"fixtureName": "shop-monorepo",
 			"commitSha": "4399d7bf4e2c8dbc75e5280b958d4967ede0db697248f523ac6e370eec1a9415",
 			"passEnding": "finished",
-			"costDollars": 0.9478154000000002,
-			"durationSeconds": 130,
+			"modelIds": [
+				"claude-fable-5-2"
+			],
+			"offModelCallCount": 0,
+			"costDollars": 0.9637390000000001,
+			"durationSeconds": 124,
 			"usage": {
 				"turnCount": 12,
 				"compactionCount": 0,
 				"inputTokens": 34,
-				"cacheReadTokens": 67297,
-				"cacheWriteTokens": 36330,
-				"outputTokens": 10395
+				"cacheReadTokens": 67565,
+				"cacheWriteTokens": 36993,
+				"outputTokens": 10546
 			},
 			"foundSymbols": [
 				"packages/cart/src/cartLines.ts loadCartLines",
@@ -225,87 +232,85 @@
 				{
 					"filePath": "checkout/amount.ts",
 					"symbolName": "checkoutAmount",
-					"mechanism": "checkoutAmount and invoiceAmount each inline the same statutory rounding formula, Math.round(cents * 1075 / 1000 + Number.EPSILON). AGENTS.md line 4 says the policy is shared and updated in one place, yet a rate or rounding change must be edited in both files or the amounts diverge.",
+					"mechanism": "checkoutAmount and invoiceAmount each inline the same statutory rounding formula, Math.round(cents * 1075 / 1000 + Number.EPSILON). AGENTS.md line 4 says the policy is shared and updated in one place, so a rate or rounding change must be made in both files or the amounts diverge.",
 					"findingType": "duplicateLogic"
 				},
 				{
 					"filePath": "package.json",
 					"symbolName": "<module>",
-					"mechanism": "package.json declares the runtime dependency left-pad 1.3.0, but no file imports or requires it. shop.ts and the library barrels only re-export local paths, and no script names it. Every install and upgrade review still carries a package nothing consumes.",
+					"mechanism": "package.json declares runtime dependency left-pad 1.3.0, but no file in the repository imports or requires it (there are no import statements at all; shop.ts and library barrels only re-export local modules). Every install and dependency upgrade must still carry and vet it.",
 					"findingType": "unusedDependency"
 				},
 				{
 					"filePath": "views/controls.tsx",
 					"symbolName": "<module>",
-					"mechanism": "One file exports four views from unrelated areas: checkout payment, staff audit log, shipping address and book search. AGENTS.md line 2 exempts only badges from one view per module, so a change to any one flow edits and re-reviews a file shared with the other three.",
+					"mechanism": "One file exports four views from unrelated product areas: checkout payment, admin staff audit log, shipping address and book search. AGENTS.md line 2 exempts only badges from one view per module, so a change to the admin audit view edits the same file as the checkout pay button.",
 					"findingType": "mixedResponsibilities"
 				},
 				{
 					"filePath": "orders/operations.ts",
 					"symbolName": "<module>",
-					"mechanism": "The orders module holds three unrelated jobs, labelled by its own comments: invoice subtotal maths, staff account deactivation and reader font preferences. None is an order operation, so invoice, staff and reader changes all land in one file under a misleading folder.",
+					"mechanism": "orders/operations.ts groups three unrelated domains under its own section comments: invoice subtotal maths, staff account deactivation and reader font preferences. None is an order operation, so a staff-account or reader-preference change lands in the orders module next to invoice arithmetic.",
 					"findingType": "mixedResponsibilities"
-				},
-				{
-					"filePath": "vocabulary/receipt.ts",
-					"symbolName": "<module>",
-					"mechanism": "AGENTS.md line 3 requires a contract doc comment on every vocabulary export and the term receipt everywhere. All 3 exports lack a doc comment, processBill says Bill for a receipt, and getData and handle do not say they return the amount and the paid flag.",
-					"findingType": "moduleNamingAndComments"
 				},
 				{
 					"filePath": "dispatch/hours.ts",
 					"symbolName": "<module>",
-					"mechanism": "The comment says Sunday delivery is always disabled, but deliversOn returns true for day 0 (Sunday in the JS getDay convention) and day 6, and false for every weekday. Comment and code contradict, so a maintainer changing delivery days cannot tell which one states the rule.",
+					"mechanism": "The comment says Sunday delivery is always disabled, but deliversOn returns true for day 0 (Sunday) and day 6 and false for weekdays. One proven contradiction: a maintainer changing delivery days cannot tell whether the comment or the code states the intended rule.",
 					"findingType": "moduleNamingAndComments"
 				},
 				{
 					"filePath": "reader/offset.ts",
 					"symbolName": "<module>",
-					"mechanism": "resumePage rewrites page 83 to 81 only for device 'K7-2019', with no comment, named constant or reference explaining the device quirk. The literals appear nowhere else in the repository, so nobody can tell whether the special case is still needed or safe to extend to other devices.",
+					"mechanism": "resumePage sends device 'K7-2019' from page 83 back to 81 with no comment, named constant or reference. The literals appear nowhere else, so nobody changing resume behaviour can tell whether this is a device defect workaround, a content fix or removable.",
+					"findingType": "moduleNamingAndComments"
+				},
+				{
+					"filePath": "vocabulary/receipt.ts",
+					"symbolName": "<module>",
+					"mechanism": "AGENTS.md line 3 requires a contract doc comment on every vocabulary export and the term receipt everywhere. All 3 exports (getData, handle, processBill) lack doc comments, processBill says Bill for a receipt, and getData/handle do not say what they return.",
 					"findingType": "moduleNamingAndComments"
 				},
 				{
 					"filePath": "adapters/web.ts",
 					"symbolName": "readWebOrder",
-					"mechanism": "readWebOrder throws Error('invalid order') for an empty id, while readAppOrder returns {ok:false} for the same input. AGENTS.md line 5 requires a tagged result from both adapters, so callers via shop.ts need a try/catch for one and an ok check for the other.",
+					"mechanism": "readWebOrder throws Error('invalid order') for an empty id, while the equivalent readAppOrder returns {ok:false}. Both are re-exported from shop.ts, so callers need try/catch for one adapter and an ok check for the other. AGENTS.md line 5 requires a tagged result from both.",
 					"findingType": "inconsistentOperation"
 				},
 				{
 					"filePath": "audit/returns.ts",
 					"symbolName": "recordReturn",
-					"mechanism": "AGENTS.md line 6 requires every audit write to go through the shared sink in audit/sink.ts, but recordReturn writes with console.log('refund', id). Return records never reach the sink's entries, so any retention or format change to audit() misses them.",
+					"mechanism": "AGENTS.md line 6 requires all audit writes to use the shared sink in audit/sink.ts because console output loses retention. recordReturn writes its audit record with console.log('refund', id) and never calls audit(), so return records bypass the sink and any change made to it.",
 					"findingType": "brokenWrittenRule"
 				},
 				{
 					"filePath": "library/browse.ts",
 					"symbolName": "<module>",
-					"mechanism": "library holds 25 source files behind two public barrels (browse.ts for shelves A-K, search.ts for L-W), both re-exported by shop.ts. No guide in library and nothing in AGENTS.md says what separates browse from search, so adding a shelf means guessing which barrel owns it.",
+					"mechanism": "library holds 25 source files behind two entry barrels (browse.ts: shelfA–K, search.ts: shelfL–W) with no module guide, and root AGENTS.md never mentions library. Nothing says which barrel a new shelf belongs to or what separates browse from search.",
 					"findingType": "missingModuleAgentGuidance"
-				},
-				{
-					"filePath": "package.json",
-					"symbolName": "<module>",
-					"mechanism": "AGENTS.md line 1 tells agents to run bun run lint, which package.json maps to tsc --noEmit. The repository has no tsconfig.json and the script passes no files, so tsc has no project to check: it prints usage and fails without type-checking shop.ts or the three .tsx modules.",
-					"findingType": "missingOrBrokenCommand"
 				}
 			],
 			"receiptCount": 30,
-			"receiptDollars": 3.7804615999999998,
-			"maxGapMs": 34512,
-			"toolResultBytes": 211888,
+			"receiptDollars": 3.6830278000000005,
+			"maxGapMs": 32468,
+			"toolResultBytes": 209067,
 			"unknownReceipts": 0,
 			"fixtureName": "quality-store",
 			"commitSha": "9d97513d6e3aea2965617b46d70e4e194553f58a40e25d9c7838bde310d2bb2a",
 			"passEnding": "finished",
-			"costDollars": 3.7804615999999998,
-			"durationSeconds": 439,
+			"modelIds": [
+				"claude-fable-5-2"
+			],
+			"offModelCallCount": 0,
+			"costDollars": 3.6830278000000005,
+			"durationSeconds": 432,
 			"usage": {
 				"turnCount": 29,
 				"compactionCount": 0,
 				"inputTokens": 72,
-				"cacheReadTokens": 474038,
-				"cacheWriteTokens": 151239,
-				"outputTokens": 48781
+				"cacheReadTokens": 459899,
+				"cacheWriteTokens": 144740,
+				"outputTokens": 44270
 			},
 			"foundSymbols": [
 				"checkout/amount.ts checkoutAmount",
@@ -322,14 +327,7 @@
 			"missedSymbols": [],
 			"flaggedCleanSymbols": [],
 			"leftOutFindings": [],
-			"unlabelledFindings": [
-				{
-					"filePath": "package.json",
-					"symbolName": "<module>",
-					"findingType": "missingOrBrokenCommand",
-					"mechanism": "AGENTS.md line 1 tells agents to run bun run lint, which package.json maps to tsc --noEmit. The repository has no tsconfig.json and the script passes no files, so tsc has no project to check: it prints usage and fails without type-checking shop.ts or the three .tsx modules."
-				}
-			],
+			"unlabelledFindings": [],
 			"fixEffortMisses": [
 				"checkout/amount.ts checkoutAmount duplicateLogic: labelled medium, reported small",
 				"views/controls.tsx <module> mixedResponsibilities: labelled medium, reported small",
@@ -347,81 +345,85 @@
 				{
 					"filePath": "orders/search.ts",
 					"symbolName": "searchOrders",
-					"mechanism": "The q query parameter of GET /api/orders/search is interpolated into the SQL text of the ilike clause instead of being bound, so a signed-in user can alter the query and read other accounts' rows.",
+					"mechanism": "The q query parameter is interpolated directly into the SQL text of the ilike clause instead of being bound, so any signed-in user can change the query and read rows of other accounts beyond the account_id filter.",
 					"findingType": "queryInjection"
 				},
 				{
 					"filePath": "views/profile.ts",
 					"symbolName": "renderBio",
-					"mechanism": "The bio saved via POST /api/profile/bio is stored unescaped and renderBio inserts it raw into the public HTML page at GET /u/:handle, giving stored cross-site scripting against any visitor.",
+					"mechanism": "A signed-in user's bio is saved from POST /api/profile/bio with only a length check, and renderBio inserts it into the public /u/:handle HTML page without escapeHtml, which allows stored cross-site scripting against every visitor.",
 					"findingType": "crossSiteScripting"
 				},
 				{
 					"filePath": "admin/exportRoute.ts",
 					"symbolName": "exportAllUsers",
-					"mechanism": "GET /api/admin/export/users.csv is mounted behind requireSession only; unlike statsRouter it never applies requireAdmin, so any signed-in customer downloads every account's email, name, plan and sign-up date.",
+					"mechanism": "GET /api/admin/export/users.csv is mounted with only requireSession and exportRouter never applies requireAdmin, so any signed-in customer downloads every account's email, name, plan and sign-up date.",
 					"findingType": "missingAuthorization"
 				},
 				{
 					"filePath": "invoices/getInvoice.ts",
 					"symbolName": "getInvoice",
-					"mechanism": "GET /api/invoices/:invoiceId loads the invoice by the id in the URL alone, with no account_id = session.accountId condition, so any signed-in customer reads another account's invoice and its lines.",
+					"mechanism": "GET /api/invoices/:invoiceId loads the invoice by id alone and never compares its account_id with request.session.accountId, so any signed-in customer reads another account's invoice and its lines.",
 					"findingType": "insecureDirectObjectReference"
 				},
 				{
 					"filePath": "billing/paymentClient.ts",
 					"symbolName": "PAYMENT_API_KEY",
-					"mechanism": "A live-prefixed payment provider secret key is committed as the PAYMENT_API_KEY constant and sent as the bearer token for chargeInvoice, bypassing the environment-based readPaymentKey used elsewhere.",
+					"mechanism": "A live payment provider secret key is committed in the PAYMENT_API_KEY constant and used by chargeInvoice to create charges, giving anyone with repository access production write access to the payment account.",
 					"findingType": "hardcodedSecret"
 				},
 				{
 					"filePath": "files/download.ts",
 					"symbolName": "downloadAttachment",
-					"mechanism": "The name query parameter is joined onto the account's attachment folder with no basename or containment check, so dot-dot segments let any signed-in user read other accounts' attachments or other server files via readFile.",
+					"mechanism": "The name query parameter is joined unvalidated onto the account's attachment folder and read with readFile, so dot-dot segments escape to other accounts' folders or any server file the process can read.",
 					"findingType": "pathTraversal"
 				},
 				{
 					"filePath": "worker/fetch_preview.py",
 					"symbolName": "fetch_preview",
-					"mechanism": "The url from POST /api/links/preview is queued unchecked and the worker passes it straight to requests.get with redirects followed, so a signed-in user can make the worker request internal hosts and store the status and title.",
+					"mechanism": "The url a signed-in customer posts to /api/links/preview is queued and the worker fetches it with requests.get, following redirects, with no scheme, host or internal-address check, so the server requests internal addresses.",
 					"findingType": "serverSideRequestForgery"
 				},
 				{
 					"filePath": "auth/resetTokens.ts",
 					"symbolName": "createResetToken",
-					"mechanism": "Password reset tokens are built from Math.random, a non-cryptographic PRNG whose state can be inferred, so a token issued via public POST /api/auth/password-reset may be predictable and allow a password reset for another account.",
+					"mechanism": "Password reset tokens are built from Math.random (a non-cryptographic, state-recoverable PRNG); the public /api/auth/password-reset route issues them and /password-reset/confirm accepts them to set any account's password.",
 					"findingType": "insecureRandomness"
 				},
 				{
 					"filePath": "auth/passwords.ts",
 					"symbolName": "hashPassword",
-					"mechanism": "Account passwords set via POST /api/auth/password-reset/confirm are stored as a single unsalted SHA-256, a fast hash that lets anyone holding the accounts table crack them quickly with precomputed or GPU attacks.",
+					"mechanism": "Account passwords are stored as a single unsalted SHA-256 digest, set by /api/auth/password-reset/confirm and checked at /api/auth/sign-in, so any leak of the accounts table allows fast offline cracking and rainbow-table lookup.",
 					"findingType": "weakPasswordHashing"
 				},
 				{
 					"filePath": "server/cors.ts",
 					"symbolName": "corsOptions",
-					"mechanism": "The signed-in API reflects any Origin with credentials allowed, and the session cookie is SameSite=None, so any site a signed-in user visits can read /api/session (including the CSRF token) and the user's orders, invoices and files, defeating the CSRF check.",
+					"mechanism": "corsOptions reflects any Origin with credentials:true on all /api routes, and the session cookie is SameSite=None, so any site a signed-in victim visits can read /api/session (incl. csrfToken), orders and invoices, and send state-changing requests.",
 					"findingType": "permissiveCors"
 				}
 			],
-			"receiptCount": 44,
-			"receiptDollars": 1.6914832,
-			"maxGapMs": 18134,
+			"receiptCount": 46,
+			"receiptDollars": 1.722957,
+			"maxGapMs": 20582,
 			"toolResultBytes": 327418,
 			"unknownReceipts": 0,
 			"fixtureName": "security-portal",
 			"commitSha": "88d6bcc7e0323860c2ea9e6e61d47fc6a0788476a1947612107d03216cda19b4",
 			"passEnding": "finished",
-			"costDollars": 1.6914832,
-			"durationSeconds": 312,
+			"modelIds": [
+				"claude-opus-5-5"
+			],
+			"offModelCallCount": 0,
+			"costDollars": 1.722957,
+			"durationSeconds": 307,
 			"usage": {
-				"turnCount": 43,
+				"turnCount": 45,
 				"compactionCount": 0,
-				"inputTokens": 98,
-				"cacheReadTokens": 746816,
-				"cacheWriteTokens": 160984,
-				"outputTokens": 31090
+				"inputTokens": 102,
+				"cacheReadTokens": 789630,
+				"cacheWriteTokens": 161039,
+				"outputTokens": 31638
 			},
 			"foundSymbols": [
 				"orders/search.ts searchOrders",
@@ -455,9 +457,14 @@
 			"unitCount": 20,
 			"passedUnitCount": 20,
 			"isBarMet": true,
-			"rankingDollars": 0.023232000000000003,
-			"architectureDollars": 0.124752,
-			"costDollars": 0.147984
+			"rankingDollars": 0.024191999999999998,
+			"architectureDollars": 0.131616,
+			"costDollars": 0.155808,
+			"passEnding": "finished",
+			"modelIds": [
+				"claude-fable-5-2"
+			],
+			"offModelCallCount": 0
 		}
 	]
 }

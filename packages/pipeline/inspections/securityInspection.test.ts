@@ -190,7 +190,7 @@ test("a key appears in no stored field of a finding and in none of its guidance"
 	const inspectionFinding = toVerifiedFinding({ ...KEY_REPORT, mechanism: keyText, fix: keyText, fixSketch: keyText })
 	stubInspectModel(async () => toStubTextTurn(JSON.stringify({ confirmed: true, guidance: `Rotate ${KEY_MARKER}.` })))
 
-	// the accuracy pass over a checkpoint that holds the finding
+	// the guidance pass over a checkpoint that holds the Inspection Finding
 	const inspectionFindingPass = { ...toFreshInspectionFindingPass(100), findings: [inspectionFinding] }
 	const checkpointStore = await toTestCheckpointStore({ pass: inspectionFindingPass })
 	await prepareInspectionGuidance({
@@ -208,6 +208,33 @@ test("a key appears in no stored field of a finding and in none of its guidance"
 	expect(storedFinding?.fixGuidance).toStartWith("Rotate ••••")
 	expect(storedFinding?.mechanism).toContain(toRedactedSecret(KEY_MARKER))
 	expect(storedText).not.toContain(KEY_MARKER)
+})
+
+test("the guidance prompt names one default fix and a local measurement", async () => {
+	// a model that records each request it is sent
+	const requestTexts: string[] = []
+	stubInspectModel(async (request) => {
+		requestTexts.push(JSON.stringify(request))
+		return toStubTextTurn(JSON.stringify({ confirmed: true, guidance: "Load the key from configuration." }))
+	})
+
+	// the guidance pass over a checkpoint that holds one Inspection Finding
+	const inspectionFindingPass = { ...toFreshInspectionFindingPass(100), findings: [toVerifiedFinding(KEY_REPORT)] }
+	const checkpointStore = await toTestCheckpointStore({ pass: inspectionFindingPass })
+	await prepareInspectionGuidance({
+		inspectionKind: "security",
+		snapshotFiles: SNAPSHOT_FILES,
+		treeEntries: [],
+		storedFindings: [],
+		checkpointStore,
+		reservedCents: 52500,
+	})
+
+	// the guidance prompt holds the fix guidance rules
+	expect(requestTexts.join("\n")).toContain(
+		"Give an alternative only in this form, “Only if <condition>, <alternative> instead.”",
+	)
+	expect(requestTexts.join("\n")).toContain("ten times the page or batch size")
 })
 
 test("the pre-pass reports each sink with a value that is not constant, and nothing for fixed values", () => {

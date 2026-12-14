@@ -95,6 +95,43 @@ test("a worker with no queue group hosts every Worker and gauges every queue", (
 		"topic-memories",
 		"episode-videos",
 		"episode-video-writes",
+		"inspections",
+	])
+})
+
+// a finding pass holds its slot for hours, so only a step that waited an hour for one is reported
+test("an inspection replica gauges the inspection queue alone, and a step that waited over an hour crosses its threshold", async () => {
+	spyOnRedisGauges()
+	const readQueueNames: string[] = []
+	const toInspectionLine = async (oldestBacklogAgeMs: number | null): ReturnType<typeof readWorkerExtraGauges> => {
+		readQueueNames.length = 0
+		return await readWorkerExtraGauges({
+			queueGroup: "inspections",
+			readTaskQueue: async (taskQueue) => {
+				readQueueNames.push(taskQueue)
+				return { pollerCount: 2, backlogCount: 3, oldestBacklogAgeMs }
+			},
+		})
+	}
+
+	// the line names the group and the inspection queue's numbers, and an hour exactly crosses nothing
+	const hourLine = await toInspectionLine(60 * 60 * 1000)
+	expect(readQueueNames).toEqual(["inspections"])
+	expect(hourLine.gauges).toEqual({
+		queueGroup: "inspections",
+		inspectionQueue: { pollerCount: 2, backlogCount: 3, oldestBacklogAgeMs: 60 * 60 * 1000 },
+		redis: { isConnected: true },
+	})
+	expect(hourLine.thresholdCrossings).toEqual([])
+	expect((await toInspectionLine(null)).thresholdCrossings).toEqual([])
+
+	// a minute past the hour crosses it once
+	expect((await toInspectionLine(61 * 60 * 1000)).thresholdCrossings).toEqual([
+		{
+			condition: "inspection-backlog",
+			message: "an Inspection's step waited over an hour for a slot",
+			values: { backlogCount: 3, oldestBacklogAgeMs: 61 * 60 * 1000 },
+		},
 	])
 })
 

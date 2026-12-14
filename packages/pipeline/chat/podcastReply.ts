@@ -2,8 +2,8 @@
 // streams before the answer, so choosing who answers adds no wait
 
 import { isPodcastEpisodeSpeaker, type PodcastEpisodeSpeaker, podcastEpisodeSpeakers } from "@carlnotes/contracts/enums"
+import type { ModelTokenPrices } from "@carlnotes/contracts/inspectionModelCalls"
 import { toSecurityChatSpend } from "@carlnotes/models/budget"
-import type { ModelTokenPrices } from "@carlnotes/models/litellmProxy"
 import {
 	type LanguageModel,
 	type LanguageModelUsage,

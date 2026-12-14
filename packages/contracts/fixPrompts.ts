@@ -170,8 +170,8 @@ export const fixPromptExportQuery = inspectionFindingsQuery
 		upgradeFilters: z.string().max(250).optional(),
 	})
 
-// the Fix Prompt export as the read returns it: how many issues it holds, the one agent prompt that works through them,
-// and the model lines read now
+// the Fix Prompt export as the read returns it: how many fix groups it holds, the one agent prompt that works through
+// them, and the model lines read now
 export const fixPromptExportResponse = z.object({
 	issueCount: z.number().int().min(0),
 	text: z.string(),

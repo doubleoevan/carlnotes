@@ -49,10 +49,10 @@ const DEFAULT_POOL_MAX = 15
 const DEFAULT_CONNECT_TIMEOUT_MS = 10_000
 
 // how many pool shares the processes that can hold a pool at once take together: two api replicas, two web replicas,
-// two main worker replicas at two pool shares each, one film replica, the sweep, the budget reset, and three more for
-// the replicas a rolling deploy overlaps with and the release jobs. DATABASE_POOL_COUNT overrides it, and production
-// sets it to the sum with every service at its autoscaling maximum
-const DEFAULT_POOL_COUNT = 14
+// two main worker replicas at two pool shares each, one film replica, one inspection replica, the sweep, the budget
+// reset, and three more for the replicas a rolling deploy overlaps with and the release jobs. DATABASE_POOL_COUNT
+// overrides it, and production sets it to the sum with every service at its autoscaling maximum
+const DEFAULT_POOL_COUNT = 15
 
 // the pool shares one process takes: two for a Temporal worker that runs Scans, and one for every other process
 export type PoolShares = 1 | 2

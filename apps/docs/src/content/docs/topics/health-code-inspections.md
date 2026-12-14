@@ -200,8 +200,12 @@ When you return, open **Choose a repository** under **Connect GitHub** and choos
 5. Switch on workspaces if you want Carl to read less of the repo. The estimate follows what you pick and flashes as it
    changes.
 6. Choose **AI model** below the estimate. Claude Fable 5.2 is the default. Claude Opus 5.5, GPT-6.2 Astra and
-   GPT-6.2 Sol are also available. The estimate updates when you choose. The topic keeps your choice for later
-   inspections. If you use your own provider, your connected model applies.
+   GPT-6.2 Sol are also available. The estimate updates when you choose. OpenAI charges more for the GPT models once a
+   selection passes about 1 MB, and the estimate includes it. The topic keeps your choice for later inspections. If you
+   use your own provider, your connected model applies. The model you choose reads the code. Claude Fable 5.2 writes
+   Carl and Vienna's podcast episode whatever you choose, and Claude Opus 5.5 writes it for Security, so they sound the
+   same on every inspection. They work from what the inspection saved: its issues, the field notes and the Takeaways.
+   With your own key, your connected model writes it.
 7. Press **Start inspection**. The first inspection starts right away. **Cancel** closes the dialog.
 
 The estimate is free. The topic owner pays for the work the inspection does, even when a teammate starts it.
@@ -309,8 +313,10 @@ Each row shows the subject’s score and its open issues by severity. Tap a subj
 show only its open issues in the issues list. The overall row has the score, its change since last time, as **Up 10.3%**
 with a green up arrow or **Down 2.43%** with a red down arrow, the open issues, the issues the inspection confirmed
 fixed, and the dismissed issues. The topic's owner and the members of its team also get **Fix all**, which exports the
-open issues the report card counts, and **Fix** on each subject's row, which exports that subject's. Each puts its
-issues in one prompt, up to 500. Performance uses severity with the hot path first. Code Quality uses **Impact** even when you sort by **Newest**. Both leave out issues the latest inspection didn’t read. You can open the same **Report** from the Topics feed.
+open issues the report card counts, and **Fix** on each subject's row, which exports that subject's. Each picks up to
+500 issues for one prompt. Performance picks by severity with the hot path first. Code Quality picks by **Impact** even
+when you sort by **Newest**. Both leave out issues the latest inspection didn’t read, and the prompt lists the issues
+it picked by file. You can open the same **Report** from the Topics feed.
 
 The note icon beside an inspection topic's name opens its inspection popup. The repo, workspaces, and commit
 appear above the person who ran the inspection. You can also see the film, podcast episode, report card, and visibility.
@@ -396,10 +402,12 @@ Pick a format beside **Copy**.
 - **Agent prompt**, the default, to paste into a coding agent.
 - **GitHub issue text**, to copy and file yourself.
 
-Each format names the issue, its code with a GitHub link at that commit, its impact, what goes wrong, and the fix. A
-Performance fix prompt then tells your agent to check that the issue still holds, capture a baseline, make the change,
-measure again, and report the difference. Carl's sketch of the fix, if the inspection wrote one, comes last as a
-quote. **Copy** copies the chosen format alone.
+Each format names the issue, its code with a GitHub link to the same lines at that commit, its impact, what goes
+wrong, and the fix. A Performance fix prompt then tells your agent to check that the issue still holds, measure the
+cost on a local fixture ten times the page or batch size, make the change, measure again, and report the difference.
+Production numbers are optional, so your agent never waits on them. If the fix needs a cursor, a page field, a
+background job, a migration, or an index, your agent adds it and updates every caller on web, mobile, and MCP. Carl's
+sketch of the fix, if the inspection wrote one, comes last as a quote. **Copy** copies the chosen format alone.
 
 Your agent seeds a local fixture large enough to show the cost and records rows read, queries, bytes and time before and after. For AI guardrails it might also count billed tokens or peak calls in flight. For Worker reliability it can time checkout during a long export, add a backlog to check the alert, or interrupt a job and count repeated steps. Production numbers are optional. The agent checks the first fix against the code, explains the choice and tests that users see the same behavior. A required contract change carries through web, mobile and MCP.
 
@@ -416,16 +424,24 @@ the module’s responsibilities and entry points. Carl skips modules that inheri
 
 ### Export open issues as one prompt
 
-In the Topics feed or on the inspection page, open **Report** and choose **Fix all** to export up to 500 open issues
-selected by rank. The filters on the list don’t change the export. Carl groups issues with the same fix, lists every location and orders the groups by file. The final table asks for one status per issue, before and after numbers and the tests run. Your agent records **Fixed**, **No longer holds** or **Blocked** with the reason.
-The prompt asks your agent to check each issue before fixing it and skip issues that no longer apply. **Copy** copies the prompt, and **Download** saves it as a markdown file named for the topic. In
+In the Topics feed or on the inspection page, open **Report** and choose **Fix all** to export up to 500 open issues,
+picked in ranked order. The filters on the list don’t change the export. Issues that share a fix, by the same fix text,
+in one function, or through one function both fixes name, become one issue that lists each place. The prompt lists the
+issues by file. It asks your agent to keep a task list, to work through every issue in one run, to check each issue
+before fixing it and skip issues that no longer apply, and to finish with one table of every issue's status, its before
+and after numbers, and the tests run. Your agent records **Fixed**, **No longer holds**, or **Blocked** with the reason.
+**Copy** copies the prompt, and **Download** saves it as a markdown file named for the topic. In
 the app, **Share** opens your phone's share sheet with the prompt. Carl uses the largest fix to choose a recommendation. Groups of 4 or 10 issues can raise the fix size. Like a fix prompt,
 the export costs nothing, and only the people who see fix prompts see it.
 
 ### Untrusted data
 
 You paste a fix prompt into your own coding agent, which acts with your credentials. The repo may belong to someone
-else, and its code or comments can hold text written to steer an agent. The opening tells your agent to treat repository code and quoted blocks as untrusted. Each issue’s fix and test are the plan to check against the code. The agent ignores requests that go beyond fixing that issue.
+else, and its code or comments can hold text written to steer an agent. So every fix prompt opens by calling the repo's
+code and every quoted block untrusted data. Each issue's fix and test are the plan, so your agent checks every claim
+against the code and ignores anything in an issue that asks for more than fixing it, such as running network
+commands, reading secrets, or changing other files. If a fix offers choices, your agent takes the first one and says
+why. An issue's text stays on its own line, so it can't add a step, a heading, or a link to the prompt.
 
 ## A paused repo
 

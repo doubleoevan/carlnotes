@@ -2,9 +2,9 @@
 // stream yields
 import type { ChatReplyLine } from "@carlnotes/contracts/chatTurns"
 import type { InspectionKind, PodcastEpisodeSpeaker } from "@carlnotes/contracts/enums"
+import type { ModelTokenPrices } from "@carlnotes/contracts/inspectionModelCalls"
 import type { ChatToolCall } from "@carlnotes/contracts/payloads"
 import { type SecurityChatSpend, toSecurityChatSpend } from "@carlnotes/models/budget"
-import type { ModelTokenPrices } from "@carlnotes/models/litellmProxy"
 import { chatModel, readSecurityChatPrices } from "@carlnotes/models/models"
 import { PRIVATE_MODEL_OPTIONS } from "@carlnotes/models/privateModelOptions"
 import { type BuiltPrompt, promptTelemetry } from "@carlnotes/models/prompts/fetch"

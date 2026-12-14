@@ -793,8 +793,10 @@ inspection podcast episode share: Carl's severity rank, then impact, then the gi
 open or reopened finding in chapter order until 150 minutes or 30 chapters, or the architecture chapter alone
 at the kind's longest if no finding is left to narrate, with the counts after the Topic's first inspection podcast
 episode, the modules left out, the risk places, and the dismissed findings the sign-off mentions. It writes the
-`episodes` row of kind `inspection`, never short, keyed by the Inspection. `inspections/inspectionPodcastEpisodeScript.ts` builds the outline
-and chapter prompts and calls the `code-inspection-model` alias, pricing each call at the alias that served it,
+`episodes` row of kind `inspection`, never short, keyed by the Inspection.
+`inspections/inspectionPodcastEpisodePrompts.ts` builds the outline and chapter prompts,
+`inspections/inspectionPodcastEpisodeScript.ts` sends them to `inspectionScriptModel`'s alias for the kind's default
+model, or the customer's model on an own key, pricing each call at the alias that served it,
 `inspections/inspectionScriptChecks.ts` checks each draft's components, its highlight, and the never-read-aloud rule,
 repairs the last draft, and fails a script whose chapters are not the planned ones in order, and
 `inspections/writeInspectionPodcastEpisodeScript.ts` writes the outline, each chapter, and the saved script, one

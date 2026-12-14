@@ -52,7 +52,6 @@ apps/mobile
 # the litellm service builds from its own image, not this context
 infra
 docker-compose.yml
-Dockerfile
 .dockerignore
 
 # macos and editor noise

@@ -14,6 +14,8 @@ import type { PublishInspectionPodcastEpisodeOptions } from "@carlnotes/pipeline
 import type { InspectionFindingHighlight } from "@carlnotes/pipeline/topicVideo/inspectionVisuals"
 import { ApplicationFailure, Context } from "@temporalio/activity"
 import type { TestWorkflowEnvironment } from "@temporalio/testing"
+import { APICallError } from "ai"
+import { withNonRetryableScriptFailures } from "../nonRetryableScriptFailures"
 import type * as recordActivities from "./recordPodcastEpisodeActivities"
 import { createWorkflowTestEnvironment, runTestWorkflow } from "./workflowTestFixtures"
 
@@ -178,6 +180,28 @@ test("a chapter whose speech fails for good fails the podcast episode, because n
 	expect(recordingResult).toBeInstanceOf(Error)
 	expect(failureReasons).toHaveLength(1)
 	expect(steps.some((step) => step.startsWith("encode") || step.startsWith("publish"))).toBe(false)
+}, 60_000)
+
+test("a chapter call the provider refuses with a 400 fails the podcast episode once, with no retry", async () => {
+	// every chapter call is refused as invalid, through the activities' own failure wrapper
+	const { steps, failureReasons, activities } = toRecordingStubs("standard")
+	activities.writeInspectionPodcastEpisodeChapter = () =>
+		withNonRetryableScriptFailures(async () => {
+			steps.push("chapter")
+			throw new APICallError({
+				message: "Invalid schema for response_format",
+				url: "http://litellm.test/v1/chat/completions",
+				requestBodyValues: {},
+				statusCode: 400,
+			})
+		})
+	const recordingResult = await runRecording(activities)
+
+	// each chapter is called once, the failure is written once, and nothing is recorded or published
+	expect(recordingResult).toBeInstanceOf(Error)
+	expect(steps.filter((step) => step === "chapter")).toHaveLength(CHAPTER_TITLES.length)
+	expect(failureReasons).toHaveLength(1)
+	expect(steps.some((step) => step.startsWith("speech") || step.startsWith("publish"))).toBe(false)
 }, 60_000)
 
 test("a script rejected on every draft fails the podcast episode and the recording", async () => {

@@ -1,0 +1,114 @@
+// the inspection aliases the proxy routes: each inspection kind's alias for each call role and model, the aliases a
+// Security call may name, and the deployment behind an alias
+
+import type { InspectionKind, InspectionModel } from "@carlnotes/contracts/enums"
+import { isInspectionModelAllowed } from "@carlnotes/contracts/inspectionProviders"
+import { currentInspectionModel } from "./inspectionModelCalls"
+import { readModelIdentity } from "./litellmProxy"
+
+// Full and incremental reads, verification and titles can use different reasoning effort.
+export type InspectionModelRole = "fullRead" | "incrementalRead" | "inspection" | "inspectionFindingTitles"
+
+// Performance and Tech Stack share the original Fable routes.
+const sharedInspectionAliases = {
+	fullRead: "health-inspection-performance-full",
+	incrementalRead: "health-inspection-performance-incremental",
+	inspection: "health-inspection-performance",
+	inspectionFindingTitles: "health-inspection-finding-titles",
+}
+const INSPECTION_KIND_ALIASES: Record<InspectionKind, Record<InspectionModelRole, string>> = {
+	performance: sharedInspectionAliases,
+	upgrades: sharedInspectionAliases,
+	quality: {
+		fullRead: "health-inspection-quality-full",
+		incrementalRead: "health-inspection-quality-incremental",
+		inspection: "health-inspection-quality",
+		inspectionFindingTitles: "health-inspection-finding-titles",
+	},
+	// Security calls Claude Opus alone, titles included, on aliases of its own
+	security: {
+		fullRead: "health-inspection-security-full",
+		incrementalRead: "health-inspection-security-incremental",
+		inspection: "health-inspection-security",
+		inspectionFindingTitles: "health-inspection-security-titles",
+	},
+}
+
+// Keep existing Fable aliases stable so incremental reads can reuse their baselines.
+export const INSPECTION_MODEL_BASE_ALIASES = {
+	anthropicStandard: "health-inspection-standard",
+	openaiPremium: "health-inspection-openai-premium",
+	openaiStandard: "health-inspection-openai-standard",
+} as const
+
+// the alias that a Security Topic's chat reply calls, which the proxy runs on Claude Opus
+export const SECURITY_CHAT_ALIAS = "health-inspection-security-chat"
+
+// every alias a Security call may name, with the standard model's full-read alias that the podcast episode script calls
+// and the Security chat alias
+export const SECURITY_INSPECTION_ALIASES: readonly string[] = [
+	...Object.values(INSPECTION_KIND_ALIASES.security),
+	`${INSPECTION_MODEL_BASE_ALIASES.anthropicStandard}-full`,
+	SECURITY_CHAT_ALIAS,
+]
+
+/**
+ * Returns the alias of each call role for an inspection kind and model. Each alternative model shares one route for
+ * incremental reads and verification.
+ */
+export function toInspectionModelAliases(
+	inspectionKind: InspectionKind,
+	inspectionModel: InspectionModel = currentInspectionModel(inspectionKind),
+): Record<InspectionModelRole, string> {
+	// Security maps every role to its own Claude Opus aliases, and refuses any other bound model
+	if (inspectionKind === "security") {
+		assertSecurityInspectionModel(inspectionModel)
+		return INSPECTION_KIND_ALIASES.security
+	}
+
+	// the premium Anthropic model runs the inspection kind's own aliases
+	if (inspectionModel === "anthropicPremium") {
+		return INSPECTION_KIND_ALIASES[inspectionKind]
+	}
+
+	// every other model runs its own base alias for each role
+	const aiModelAlias = INSPECTION_MODEL_BASE_ALIASES[inspectionModel]
+	return {
+		fullRead: `${aiModelAlias}-full`,
+		incrementalRead: aiModelAlias,
+		inspection: aiModelAlias,
+		inspectionFindingTitles:
+			inspectionModel === "anthropicStandard"
+				? sharedInspectionAliases.inspectionFindingTitles
+				: `${aiModelAlias}-titles`,
+	}
+}
+
+/**
+ * Throws before any call if a Security inspection is bound to a model other than Claude Opus.
+ */
+export function assertSecurityInspectionModel(inspectionModel: InspectionModel): void {
+	if (!isInspectionModelAllowed("security", inspectionModel)) {
+		throw new Error(`Security inspections run on Claude Opus alone, not ${inspectionModel}`)
+	}
+}
+
+/**
+ * Returns the deployment behind an inspection kind's alias, which identifies the model that ranks.
+ */
+export function readInspectionRankIdentity(inspectionKind: InspectionKind): Promise<string> {
+	return readModelIdentity(toInspectionModelAliases(inspectionKind).inspection)
+}
+
+/**
+ * Returns the deployments behind an inspection kind's full and incremental read aliases, joined into one identity.
+ */
+export async function readInspectionAliasIdentity(
+	inspectionKind: InspectionKind,
+	inspectionModel?: InspectionModel,
+): Promise<string> {
+	const aiModelAliases = toInspectionModelAliases(inspectionKind, inspectionModel)
+	return (
+		await Promise.all([readModelIdentity(aiModelAliases.fullRead), readModelIdentity(aiModelAliases.incrementalRead)])
+	).join(".")
+}

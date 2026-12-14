@@ -1,6 +1,7 @@
 // the stubbed inspection model the inspection tests share: a turn's usage, a turn that ends with text, and the spies
 // that send each request to the test's own function and price it at Claude Fable 5.2's rates
 import { spyOn } from "bun:test"
+import type { InspectionModelRole } from "@carlnotes/models/inspectionModelAliases"
 import * as models from "@carlnotes/models/models"
 
 // Claude Fable 5.2's four prices per token, as the proxy lists them for the health-inspection-performance aliases
@@ -11,8 +12,8 @@ const STUB_PRICES = {
 	outputCostPerToken: 0.00004,
 }
 
-// the performance kind's alias for each role, as models.ts maps them
-const STUB_ALIASES: Record<models.InspectionModelRole, string> = {
+// the performance kind's alias for each role, as inspectionModelAliases.ts maps them
+const STUB_ALIASES: Record<InspectionModelRole, string> = {
 	fullRead: "health-inspection-performance-full",
 	incrementalRead: "health-inspection-performance-incremental",
 	inspection: "health-inspection-performance",

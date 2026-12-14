@@ -92,9 +92,10 @@ Docker Compose also accepts `CODE_INSPECTION_API_KEY` during the Anthropic key m
 Doppler reference until you replace the reference with an independent value. The proxy isolates the moderation
 key from inspection calls. A Fix Prompt calls no model.
 
-The default is Claude Fable 5.2. A topic can also use Claude Opus 5.5, GPT-6.2 Astra or GPT-6.2 Sol.
-`litellm-config.yaml` maps the aliases to deployments and their prices. Change the model and its rates together,
-then run `bun run litellm:restart`. The app refreshes its prices within five minutes.
+The default is Claude Fable 5.2. A topic can also use Claude Opus 5.5, GPT-6.2 Astra or GPT-6.2 Sol. The podcast episode
+script of an inspection the platform pays for stays on the kind's default model, Claude Fable 5.2 or Claude Opus 5.5 for
+Security, whatever the topic chose. `litellm-config.yaml` maps the aliases to deployments and their prices. Change the
+model and its rates together, then run `bun run litellm:restart`. The app refreshes its prices within five minutes.
 
 LiteLLM sets reasoning effort for each alias. Full reads and podcast scripts use `high`, titles use `low`,
 and incremental reads and verification use `xhigh`. Claude routes request explicit caching and compaction.

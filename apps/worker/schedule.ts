@@ -30,7 +30,12 @@ import { sendNotificationsEmails } from "./notificationsEmails"
 import { reapStaleWork } from "./reapedKinds"
 import { remindOpenReports } from "./reportReminders"
 import { retryPendingObjectDeletions } from "./retryPendingObjectDeletions"
-import { readScanDispatchCounts, reportTopicVideoQueue, startUndispatchedScans } from "./scanQueue"
+import {
+	readScanDispatchCounts,
+	reportInspectionQueue,
+	reportTopicVideoQueue,
+	startUndispatchedScans,
+} from "./scanQueue"
 import { startScheduledInspections } from "./scheduledInspections"
 import { startScheduledTopicScanPages, type TopicSweepSummary } from "./scheduledTopicScans"
 import { takeSweepReportSlot } from "./sweepReportSlots"
@@ -61,9 +66,11 @@ async function sweepScheduledTopics(signal: AbortSignal): Promise<TopicSweepSumm
 	signal.throwIfAborted()
 	const { isScanQueueRead, dispatchableScanCount, dispatchableScheduledScanCount } = await readScanDispatchCounts()
 
-	// report a film queue that nothing polls, unless the scan queue's read already found Temporal out of reach
+	// report a film or inspection queue that nothing polls, unless the scan queue's read already found Temporal out of
+	// reach
 	if (isScanQueueRead) {
 		await reportTopicVideoQueue()
+		await reportInspectionQueue()
 	}
 
 	// start what was opened and never dispatched within the dispatch count, then reap what has gone quiet

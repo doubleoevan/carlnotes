@@ -14,18 +14,24 @@ workflows the worker bundles. Nothing imports it. Every process starts through a
 sweep reads live here beside it.
 
 Entries: `temporal.ts` (the worker, run as `bun run temporal` in production and `bun run dev:temporal:watch` in dev,
-whose Workers `temporalWorkers.ts` creates, one per task queue with its activities and slots, with its scan concurrency
-set by `SCAN_CONCURRENCY`, a second scan Worker on `topic-scans-scheduled` for the sweep's scheduled Scans with
-`SCHEDULED_SCAN_CONCURRENCY` slots, 8 by default, so a person's first or manual Scan never waits behind them, the
-concurrency of each of its attachment and Source screening Workers by `SCREEN_CONCURRENCY`, and a
-Worker of its own for the `scan-closing` queue that records a scan's outcome apart from the scan slots. The main queue
-group starts 18 Workers and the film group three. A failure that stops it is reported in the `startup` stage before its
-Workers poll and in `worker` after, and the process exits once the report sends. It starts only as the process's entry,
-so a test imports it without starting a worker), `schedule.ts` (the sweep, `bun run schedule`, or `bun run dev:worker`
-on a minute's interval: it reads the daily spend cutoffs once through `@carlnotes/db/dailySpendCutoffs`, starts as many
-scheduled scans as the backlog allows through `scheduledTopicScans.ts`, a daily topic past its owner's daily scans
-cutoff once a week, and no scheduled scan of a free owner past the scheduled scans cutoff or of a Topic whose first scan
-still waits, then copies the viewer
+which loads its queue group's Workers by `await import(...)` from `mainWorkers.ts`, `topicVideoWorkers.ts`, and
+`inspectionWorkers.ts`, all three for a worker with no queue group, so a replica never loads another group's activities.
+Each group module creates one Worker per task queue, with its activities and slots, through a create function that
+`temporal.ts` points at `createWorker` in `temporalWorkers.ts` and a test points at one that returns the options. The
+main group's scan Worker takes its concurrency from `SCAN_CONCURRENCY`, with a second scan Worker on
+`topic-scans-scheduled` for the sweep's scheduled Scans with `SCHEDULED_SCAN_CONCURRENCY` slots, 8 by default, so a
+person's first or manual Scan never waits behind them, the concurrency of each of its attachment and Source screening
+Workers by `SCREEN_CONCURRENCY`, and a Worker of its own for the `scan-closing` queue that records a scan's outcome
+apart from the scan slots. The main queue group starts 19 Workers, the film group three, and the inspections group one,
+on `INSPECTION_CONCURRENCY` slots (2 by default, read through `@carlnotes/server/inspectionSettings`, which throws on
+anything but a whole number above zero). An inspection replica computes its inspection worker hash through
+`inspectionWorkerHash.ts` before it polls and logs it in its startup line. A failure that stops it is reported in the
+`startup` stage before its Workers poll and in `worker` after, and the process exits once the report sends. It starts
+only as the process's entry, so a test imports it without starting a worker), `schedule.ts` (the sweep, `bun run
+schedule`, or `bun run dev:worker` on a minute's interval: it reads the daily spend cutoffs once through
+`@carlnotes/db/dailySpendCutoffs`, starts as many scheduled scans as the backlog allows through
+`scheduledTopicScans.ts`, a daily topic past its owner's daily scans cutoff once a week, and no scheduled scan of a free
+owner past the scheduled scans cutoff or of a Topic whose first scan still waits, then copies the viewer
 and listener counts through `syncViewerCounts.ts`, retries the pending object deletions through
 `retryPendingObjectDeletions.ts`, checks the unchecked images again through `checkUncheckedImages` in
 `@carlnotes/pipeline/uncheckedImageChecks` for two minutes a sweep, mails the support inbox one reminder for each
@@ -178,8 +184,9 @@ in to their Sentry cron monitors from `CRON_MONITOR_CONFIGS` at start and with t
   `@carlnotes/contracts/podcastEpisodeWork`, `@carlnotes/contracts/topicVideoWork`,
   `@carlnotes/contracts/topicMemoryWork`, `@carlnotes/contracts/accountCloseWork`,
   `@carlnotes/pipeline/stageTimeouts`, `@carlnotes/pipeline/pushWorkflows`, types, and its sibling files, and the
-  activities file beside it imports the rest. `temporalWorkers.ts` resolves each workflow by
-  `new URL("./workflows/<name>.ts", import.meta.url)` and gives every Worker the data converter of
+  activities file beside it imports the rest. Each queue group's module names each workflow by a literal
+  `new URL("./workflows/<name>.ts", import.meta.url)`, and `createWorker` in `temporalWorkers.ts` gives every Worker
+  the data converter of
   `@carlnotes/pipeline/temporalDataConverter`, which encrypts each payload and bundles its failure converter into each
   workflow. `scripts/check-workflow-bundles.ts` bundles every workflow with that failure converter in preflight.
 - `workflows/closeAccount.ts` closes an account on the `account-closes` queue: its owned topics four at a time, each
@@ -209,11 +216,11 @@ in to their Sentry cron monitors from `CRON_MONITOR_CONFIGS` at start and with t
   `runTopicScanActivities.test.ts` tests the ingest and review stages, and `runTopicScanClosingActivities.test.ts` the
   finish, stop, and failure writes.
 - A completed Scan's email runs in its own workflow, `workflows/sendScanEmail.ts`, on the `scan-emails` queue that the
-  file names, with its own Worker in `temporalWorkers.ts`. The scan workflow starts it as a child workflow that outlives
+  file names, with its own Worker in `mainWorkers.ts`. The scan workflow starts it as a child workflow that outlives
   the Scan's own, so a retrying email never holds up or fails the Scan. Each activity sends one batch or one report
   through `@carlnotes/pipeline/notify`.
 - Push notifications run in `workflows/sendPushNotifications.ts` on the `push-notifications` queue that
-  `@carlnotes/pipeline/pushWorkflows` names, with their own Worker in `temporalWorkers.ts`. A succeeded scheduled Scan
+  `@carlnotes/pipeline/pushWorkflows` names, with their own Worker in `mainWorkers.ts`. A succeeded scheduled Scan
   starts `sendScanPushWorkflow` as a child named `scan-push-<scanId>` beside its email, behind
   `patched("scan-push-workflow")`, and the api starts `sendChatMentionPushWorkflow` named
   `chat-mention-push-<roomMessageId>` after a post saved mention
@@ -224,7 +231,7 @@ in to their Sentry cron monitors from `CRON_MONITOR_CONFIGS` at start and with t
   throws a `PushFailure`, final if waiting cannot fix it.
 - A succeeded Scan's podcast episode is recorded in its own workflow, `workflows/recordPodcastEpisode.ts`, on the
   `episode-recordings` queue that `@carlnotes/contracts/podcastEpisodeWork` names, with its own Worker in
-  `temporalWorkers.ts` whose concurrency is set by `PODCAST_RECORDING_CONCURRENCY`. A scheduled Scan's chapters record
+  `mainWorkers.ts` whose concurrency is set by `PODCAST_RECORDING_CONCURRENCY`. A scheduled Scan's chapters record
   on the `episode-scheduled-chapters` queue, behind `patched("scheduled-chapter-queue")`, which an activities-only
   Worker polls
   with `PODCAST_SCHEDULED_CHAPTER_CONCURRENCY` slots, 32 by default, so a chapter that waits hours for speech capacity
@@ -274,8 +281,11 @@ in to their Sentry cron monitors from `CRON_MONITOR_CONFIGS` at start and with t
   Worker polls it again. `isTopicPodcastEpisodeVideoEnabled` in `workflows/recordPodcastEpisodeActivities.ts` is false
   at a concurrency of 0 and while the spend control settings pause new films. The backfill and the rebuild never ask it.
 - An Inspection runs in `workflows/runInspection.ts` under the workflow id `inspection-<inspectionId>`, with its
-  activities in `workflows/runInspectionActivities.ts` and the steps in `@carlnotes/pipeline/inspections/`. The comparison passes the checkpoint’s unfinished subjects alongside the complete selected snapshot. Performance uses seven subjects and the existing Budget, heartbeat and resume behavior. The pin,
-  the snapshot, the context, the finding pass, and the rechecks run on the `inspections` queue, two slots on a replica.
+  activities in `workflows/runInspectionActivities.ts` and the steps in `@carlnotes/pipeline/inspections/`. The
+  comparison passes the checkpoint’s unfinished subjects alongside the complete selected snapshot. Performance uses
+  seven subjects and the existing Budget, heartbeat and resume behavior. The pin, the snapshot, the context, the finding
+  pass, and the rechecks run on the `inspections` queue, which only the inspections queue group polls,
+  `INSPECTION_CONCURRENCY` slots on a replica.
   The stage writes, the comparison, the field notes, the finding titles and ranks, the recording pause's asks, the
   success, the email, the topic video's status, and the failure run on `inspection-writes`, a Worker with no workflow
   bundle, so none waits behind a finding pass. The field notes and the finding titles follow the comparison behind the patches
@@ -297,7 +307,8 @@ in to their Sentry cron monitors from `CRON_MONITOR_CONFIGS` at start and with t
   Inspection's on the standard tier on `episode-recordings`, and the encode with the theme cues and chapter markers on
   `episode-encodes`. Its own activities are in `workflows/recordInspectionPodcastEpisodeActivities.ts`, which
   `recordPodcastEpisodeActivities.ts` exports, and its script failures go through `nonRetryableScriptFailures.ts`
-  beside the Scan's. It starts the topic video unless topic videos are off or paused, and fails the podcast episode and
+  beside the Scan's, which ends a rejected script, a spent budget, and a request the provider rejects with a 400 with
+  no retry. It starts the topic video unless topic videos are off or paused, and fails the podcast episode and
   the Inspection if any activity fails for good, a chapter's speech too, because no finding chapter is left out. `recordInspectionPodcastEpisode.test.ts` runs
   it with stubbed activities on each trigger's queues. Its publish marks the Inspection succeeded and
   stores the inspected commit, the email follows, and an email that fails every attempt is reported and leaves the
@@ -335,15 +346,32 @@ in to their Sentry cron monitors from `CRON_MONITOR_CONFIGS` at start and with t
   `patched` and adds a history recorded before it, so a workflow under way at the deploy goes on.
 - `workerDemand.ts` serves a replica's demand at `/metrics` on `WORKER_METRICS_PORT`, 9464 by default, for the
   platform's autoscaling: `carlnotes_film_demand` on a film replica, the renders its film Workers have taken plus the
-  film queue's backlog divided by its pollers, and `carlnotes_scan_demand` on a main worker, over both scan queues.
-  A queue that cannot be read answers 503 with no number. `workerGauges.ts` chooses the queues in a replica's minute
-  line by its queue
-  group: a film replica gauges `episode-videos` and `episode-video-writes` and counts the films left to render,
-  keeping the count for ten minutes because it is a pass over every Topic.
+  film queue's backlog divided by its pollers, `carlnotes_scan_demand` on a main worker, over both scan queues, and
+  `carlnotes_inspection_demand` on an inspection replica, over the `inspections` queue. A queue that cannot be read
+  answers 503 with no number. An inspection replica also serves its hash and `NF_DEPLOYMENT_SHA` as JSON at
+  `/inspection-worker-hash`, and any other replica answers 404 there. `workerGauges.ts` chooses the queues in a
+  replica's minute line by its queue group: a film replica gauges `episode-videos` and `episode-video-writes` and
+  counts the films left to render, keeping the count for ten minutes because it is a pass over every Topic, loading
+  the count by `await import(...)` so no other group loads film code. An inspection replica gauges `inspectionQueue`
+  and warns with `inspection-backlog` once a step waited over an hour.
+- `inspectionWorkerHash.ts` hashes what the inspections queue group runs: every file that `temporal.ts` and
+  `inspectionWorkers.ts` reach through a static import or a literal `new URL` outside `node_modules`, read with
+  `Bun.Transpiler.scanImports` and `Bun.resolveSync`, with `bun.lock`, `Dockerfile`, `.bun-version`, the root and
+  workspace `package.json` files, the patches, the migrations journal, and the ids of the keys in `ENCRYPTION_KEYS`,
+  never the keys. A file it cannot read or resolve throws, so a hash never covers part of the closure.
+  `inspectionWorkerHash.test.ts` pins what the closure holds.
+- `inspectionsRelease.ts` is the `inspections-release` job, `bun run inspections:release`, which `release-main` runs
+  after the edge purge and before the films and the main worker. It compares this build's hash with the one at
+  `http://temporal-inspections:9464/inspection-worker-hash`, skips an equal hash from a completed deployment, and
+  otherwise deploys `NF_DEPLOYMENT_SHA` to `temporal-inspections` through the Northflank API with
+  `NORTHFLANK_API_TOKEN`, the job's own runtime variable. It waits up to ten minutes for `COMPLETED` and the new commit
+  at the endpoint, and exits with code 1 on a failed deployment or a timeout, which stops the release before the main
+  worker.
 - `temporal.ts` starts Sentry (`@carlnotes/server/monitoring`) before Langfuse's tracer (`@carlnotes/models/telemetry`)
   and logs the connection pool, the event loop delay, the scan queue, and Redis once a minute, and the sweep reports a
   queue it could not read, a queue nothing polls, and a backlog older than 15 minutes, all through `describeScanQueue`
-  in `@carlnotes/pipeline/scanWorkflowClient`.
+  in `@carlnotes/pipeline/scanWorkflowClient`. The sweep reports a film queue and an inspection queue that nothing
+  polls through `reportTopicVideoQueue` and `reportInspectionQueue` in `scanQueue.ts`.
 - Smoke scripts: `scan.smoke.ts` (`bun run smoke:scan`) runs a full Scan, ingest then review, on a seeded topic and
   sends its report to Resend's test inbox; `review.smoke.ts` (`bun run smoke:review`) scans one busy feed four times,
   with the second, third, and fourth checks in `reviewAgainChecks.ts`:
@@ -412,13 +440,14 @@ confirmed effect and its region. A failed selection leaves the montage playable.
 montage and the host illustration’s reviewed steam loop. Encode cancellation uses the activity signal. The film slot's
 deadline starts once the render holds the slot.
 
-`workerQueueGroup.ts` selects the queues. The main queue group runs scans and recordings and dispatches new films.
-The films queue group polls the film queue, the rebuild queue, and the backfill's queue. A replica has
-`TOPIC_VIDEO_CONCURRENCY` render slots, which a new film's render and a backfill's render wait for in one line, oldest
-first. A render gives its slot back while it waits on a provider for an image, a chapter's plan, or a clip. A rebuild
-has a slot of its own. A selected upgrade checks for outstanding new films before admission, and the backfill starts no
-render while a new film waits for a film Worker. A newly arrived film can wait for a backfill render that has already
-started. The automatic backfill stays at version 3.
+`workerQueueGroup.ts` selects the queues. The main queue group runs scans, recordings, and an Inspection's short writes,
+and dispatches new films. The films queue group polls the film queue, the rebuild queue, and the backfill's queue. The
+inspections queue group polls the `inspections` queue alone. A film replica has `TOPIC_VIDEO_CONCURRENCY` render slots,
+which a new film's render and a backfill's render wait for in one line, oldest first. A render gives its slot back while
+it waits on a provider for an image, a chapter's plan, or a clip. A rebuild has a slot of its own. A selected upgrade
+checks for outstanding new films before admission, and the backfill starts no render while a new film waits for a film
+Worker. A newly arrived film can wait for a backfill render that has already started. The automatic backfill stays at
+version 3.
 
 For a new version 4 film, the video model can animate one eligible public Finding’s generated picture for five seconds. Free accounts get one unique picture per UTC month, Plus gets three and Premium gets seven. An admin owner can generate additional pictures on their model key. The platform pays for the first Free picture each month. Optional platform-paid upgrades skip video generation. The worker stops calling the animation model after it selects eight distinct local effects across the film. The reusable host steam uses neither allowance.
 

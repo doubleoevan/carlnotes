@@ -88,10 +88,10 @@ export type FixPromptExportDialogState =
 	| { status: "ready"; fixPromptExport: FixPromptExport }
 
 /**
- * Returns the export's count line, as "148 issues".
+ * Returns the export's count of fix groups as its line, which says issues, as "148 issues".
  */
-export function toFixPromptExportCountLine(issueCount: number): string {
-	return toCountLabel(issueCount, "issue")
+export function toFixPromptExportCountLine(fixGroupCount: number): string {
+	return toCountLabel(fixGroupCount, "issue")
 }
 
 /**

@@ -4,11 +4,19 @@
 import { createOpenAI } from "@ai-sdk/openai"
 import Anthropic from "@anthropic-ai/sdk"
 import { SPENT_BUDGET_LINE } from "@carlnotes/contracts/chat"
-import type { InspectionKind, InspectionModel } from "@carlnotes/contracts/enums"
-import { isInspectionModelAllowed } from "@carlnotes/contracts/inspectionProviders"
+import type { InspectionKind } from "@carlnotes/contracts/enums"
+import type { ModelTokenPrices } from "@carlnotes/contracts/inspectionModelCalls"
+import { toDefaultInspectionModel } from "@carlnotes/contracts/inspectionProviders"
 import { EMBED_DIMENSIONS } from "@carlnotes/db/schema/scans"
 import { toPositiveInteger } from "@carlnotes/server/envSettings"
 import { type EmbeddingModel, embed, embedMany, type LanguageModel } from "ai"
+import {
+	assertSecurityInspectionModel,
+	INSPECTION_MODEL_BASE_ALIASES,
+	type InspectionModelRole,
+	SECURITY_CHAT_ALIAS,
+	toInspectionModelAliases,
+} from "./inspectionModelAliases"
 import {
 	currentInspectionKind,
 	currentInspectionModel,
@@ -16,7 +24,7 @@ import {
 	inspectionFetch,
 	isUsingAnthropicInspectionOptions,
 } from "./inspectionModelCalls"
-import { type ModelTokenPrices, readLiteLLMModelPrices, readModelIdentity } from "./litellmProxy"
+import { readLiteLLMModelPrices } from "./litellmProxy"
 import { isBudgetExhaustedBody } from "./modelCallFailure"
 import { PRIVATE_MODEL_OPTIONS } from "./privateModelOptions"
 
@@ -26,88 +34,6 @@ const MODEL_TIMEOUT_MS = toPositiveInteger(Bun.env.MODEL_TIMEOUT_MS, 360000)
 // how long one inspection model request may run before it aborts. one turn of a long read thinks for minutes, so the
 // limit is its own and sits above the proxy's 900 second timeout for the health-inspection aliases
 const INSPECT_MODEL_TIMEOUT_MS = toPositiveInteger(Bun.env.INSPECT_MODEL_TIMEOUT_MS, 1_200_000)
-
-// Full and incremental reads, verification and titles can use different reasoning effort.
-export type InspectionModelRole = "fullRead" | "incrementalRead" | "inspection" | "inspectionFindingTitles"
-
-// Performance and Tech Stack share the original Fable routes.
-const sharedInspectionAliases = {
-	fullRead: "health-inspection-performance-full",
-	incrementalRead: "health-inspection-performance-incremental",
-	inspection: "health-inspection-performance",
-	inspectionFindingTitles: "health-inspection-finding-titles",
-}
-const INSPECTION_KIND_ALIASES: Record<InspectionKind, Record<InspectionModelRole, string>> = {
-	performance: sharedInspectionAliases,
-	upgrades: sharedInspectionAliases,
-	quality: {
-		fullRead: "health-inspection-quality-full",
-		incrementalRead: "health-inspection-quality-incremental",
-		inspection: "health-inspection-quality",
-		inspectionFindingTitles: "health-inspection-finding-titles",
-	},
-	// Security calls Claude Opus alone, titles included, on aliases of its own
-	security: {
-		fullRead: "health-inspection-security-full",
-		incrementalRead: "health-inspection-security-incremental",
-		inspection: "health-inspection-security",
-		inspectionFindingTitles: "health-inspection-security-titles",
-	},
-}
-
-// Keep existing Fable aliases stable so incremental reads can reuse their baselines.
-const INSPECTION_MODEL_BASE_ALIASES = {
-	anthropicStandard: "health-inspection-standard",
-	openaiPremium: "health-inspection-openai-premium",
-	openaiStandard: "health-inspection-openai-standard",
-} as const
-
-// the alias that a Security Topic's chat reply calls, which the proxy runs on Claude Opus
-export const SECURITY_CHAT_ALIAS = "health-inspection-security-chat"
-
-// every alias a Security call may name, with the standard model's full-read alias that the podcast episode script calls
-// and the Security chat alias
-export const SECURITY_INSPECTION_ALIASES: readonly string[] = [
-	...Object.values(INSPECTION_KIND_ALIASES.security),
-	`${INSPECTION_MODEL_BASE_ALIASES.anthropicStandard}-full`,
-	SECURITY_CHAT_ALIAS,
-]
-
-// Each alternative model shares one route for incremental reads and verification.
-export function toInspectionModelAliases(
-	inspectionKind: InspectionKind,
-	inspectionModel: InspectionModel = currentInspectionModel(inspectionKind),
-): Record<InspectionModelRole, string> {
-	// Security maps every role to its own Claude Opus aliases, and refuses any other bound model
-	if (inspectionKind === "security") {
-		assertSecurityInspectionModel(inspectionModel)
-		return INSPECTION_KIND_ALIASES.security
-	}
-
-	// the premium Anthropic model runs the inspection kind's own aliases
-	if (inspectionModel === "anthropicPremium") {
-		return INSPECTION_KIND_ALIASES[inspectionKind]
-	}
-
-	// every other model runs its own base alias for each role
-	const aiModelAlias = INSPECTION_MODEL_BASE_ALIASES[inspectionModel]
-	return {
-		fullRead: `${aiModelAlias}-full`,
-		incrementalRead: aiModelAlias,
-		inspection: aiModelAlias,
-		inspectionFindingTitles:
-			inspectionModel === "anthropicStandard"
-				? sharedInspectionAliases.inspectionFindingTitles
-				: `${aiModelAlias}-titles`,
-	}
-}
-
-/** Throw before any call if a Security inspection is bound to a model other than Claude Opus. */
-function assertSecurityInspectionModel(inspectionModel: InspectionModel): void {
-	if (!isInspectionModelAllowed("security", inspectionModel)) {
-		throw new Error(`Security inspections run on Claude Opus alone, not ${inspectionModel}`)
-	}
-}
 
 // Only Fable scripts fall back to Opus.
 const INSPECTION_SCRIPT_ALIAS = "code-inspection-model"
@@ -164,6 +90,13 @@ export function isBudgetRejection(error: unknown): boolean {
 /** Detects a gateway authentication rejection without exposing its response body. */
 export function isModelAuthenticationRejection(error: unknown): boolean {
 	return toErrorCauses(error).some((cause) => (cause as { statusCode?: unknown }).statusCode === 401)
+}
+
+/**
+ * Returns whether the proxy rejected this call as invalid with a 400, such as a schema the provider rejects.
+ */
+export function isInvalidModelRequest(error: unknown): boolean {
+	return toErrorCauses(error).some((cause) => (cause as { statusCode?: unknown }).statusCode === 400)
 }
 
 /**
@@ -249,26 +182,30 @@ export function readInspectionModelPrices(
 }
 
 /**
- * Returns the model that writes every inspection kind's podcast episode script, the alias its calls name, and the alias
- * the proxy falls back to.
+ * Returns the model that writes an inspection podcast episode's script, the alias its calls name, and the alias the
+ * proxy falls back to. The kind's default model writes every script the platform pays for, whatever model the
+ * Topic chose, so Carl and Vienna sound the same on every Inspection. A customer's key sends the call to the
+ * customer's model.
  */
 export function inspectionScriptModel(litellmApiKey?: string): {
 	aiModel: LanguageModel
 	aiModelAlias: string
 	fallbackAiModelAlias?: string
 } {
-	// Price the script against the model that served it. A Security script runs on Claude Opus with no fallback
-	const inspectionModel = currentInspectionModel()
-	if (currentInspectionKind() === "security") {
-		assertSecurityInspectionModel(inspectionModel)
+	// a Security Inspection bound to any model but Claude Opus throws before a call
+	const inspectionKind = currentInspectionKind()
+	if (inspectionKind === "security") {
+		assertSecurityInspectionModel(currentInspectionModel())
 	}
 
-	// the premium model writes on the script alias with its fallback, and every other model on its full-read alias
+	// the premium model writes on the script alias with its fallback, and Security's Claude Opus on its full-read alias
+	const scriptInspectionModel = toDefaultInspectionModel(inspectionKind)
 	const aiModelAlias =
-		inspectionModel === "anthropicPremium"
+		scriptInspectionModel === "anthropicPremium"
 			? INSPECTION_SCRIPT_ALIAS
-			: `${INSPECTION_MODEL_BASE_ALIASES[inspectionModel]}-full`
-	const fallbackAiModelAlias = inspectionModel === "anthropicPremium" ? INSPECTION_SCRIPT_FALLBACK_ALIAS : undefined
+			: `${INSPECTION_MODEL_BASE_ALIASES[scriptInspectionModel]}-full`
+	const fallbackAiModelAlias =
+		scriptInspectionModel === "anthropicPremium" ? INSPECTION_SCRIPT_FALLBACK_ALIAS : undefined
 	const client = createModelProxyClient(
 		litellmApiKey,
 		inspectionFetch(
@@ -438,20 +375,4 @@ function fetchWithTimeout(input: RequestInfo | URL, init?: RequestInit): Promise
 	const timeoutSignal = AbortSignal.timeout(MODEL_TIMEOUT_MS)
 	const signal = init?.signal ? AbortSignal.any([init.signal, timeoutSignal]) : timeoutSignal
 	return fetchLiteLLMModel(input, { ...init, signal })
-}
-
-/** Identify the deployment behind the existing inspection alias for ranking. */
-export function readInspectionRankIdentity(inspectionKind: InspectionKind): Promise<string> {
-	return readModelIdentity(toInspectionModelAliases(inspectionKind).inspection)
-}
-
-/** Invalidate the next incremental read if either inspection deployment has changed. */
-export async function readInspectionAliasIdentity(
-	inspectionKind: InspectionKind,
-	inspectionModel?: InspectionModel,
-): Promise<string> {
-	const aiModelAliases = toInspectionModelAliases(inspectionKind, inspectionModel)
-	return (
-		await Promise.all([readModelIdentity(aiModelAliases.fullRead), readModelIdentity(aiModelAliases.incrementalRead)])
-	).join(".")
 }

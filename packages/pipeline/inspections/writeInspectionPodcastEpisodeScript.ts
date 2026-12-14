@@ -218,13 +218,13 @@ function toInspectionPodcastEpisodeScript(writtenChapters: WrittenInspectionChap
 }
 
 // load what a script call reads: the kind, the repository, the architecture read on the checkpoint, the findings the
-// plan names, the Topic's active field notes, and the key to bill
+// plan names, the Topic's active field notes with the repository Journal's Takeaways, and the key to bill
 async function loadInspectionScriptInput({
 	inspectionId,
 	billedUserId,
 	plan,
 }: Omit<InspectionScriptCallOptions, "podcastEpisodeId">): Promise<InspectionScriptInput> {
-	// the pinned Inspection, its checkpoint, its findings, its Topic's field notes, and the key
+	// the pinned Inspection, its checkpoint, its findings, its Topic's field notes, the repository Journal, and the key
 	const pinned = await loadPinnedInspection(inspectionId)
 	const [checkpoint, inspectionFindings, fieldNotes, journal, litellmApiKey] = await Promise.all([
 		toPinnedCheckpointStore(pinned, 0).read(),

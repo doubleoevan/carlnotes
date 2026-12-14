@@ -1,10 +1,10 @@
 // a podcast episode's script call with the failures that no retry can fix marked non-retryable
-import { isBudgetRejection } from "@carlnotes/models/models"
+import { isBudgetRejection, isInvalidModelRequest } from "@carlnotes/models/models"
 import { RejectedScriptError } from "@carlnotes/pipeline/podcast/podcastEpisodeScript"
 import { ApplicationFailure } from "@temporalio/activity"
 
 /**
- * Runs a script call, and marks a rejected script or a spent budget non-retryable.
+ * Runs a script call, and marks a rejected script, a spent budget, or an invalid model request non-retryable.
  */
 export async function withNonRetryableScriptFailures<Result>(runScriptCall: () => Promise<Result>): Promise<Result> {
 	try {
@@ -15,11 +15,15 @@ export async function withNonRetryableScriptFailures<Result>(runScriptCall: () =
 			throw ApplicationFailure.create({ message: error.message, type: "RejectedScript", nonRetryable: true })
 		}
 
-		// a spent budget fails for good too. no retry this month can fix a spent budget
-		if (isBudgetRejection(error)) {
+		// a spent budget or an invalid model request, such as a schema the provider does not take, fails for good
+		const isBudgetSpent = isBudgetRejection(error)
+		if (isBudgetSpent || isInvalidModelRequest(error)) {
 			const message = error instanceof Error ? error.message : String(error)
-			throw ApplicationFailure.create({ message, type: "BudgetSpent", nonRetryable: true })
+			const failureType = isBudgetSpent ? "BudgetSpent" : "InvalidModelRequest"
+			throw ApplicationFailure.create({ message, type: failureType, nonRetryable: true })
 		}
+
+		// any other failure retries
 		throw error
 	}
 }

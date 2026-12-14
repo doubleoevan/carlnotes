@@ -18,11 +18,15 @@ import { toPercentLabel } from "./evalLabels"
 // every eval measures the bundled templates in git
 delete Bun.env.LANGFUSE_PUBLIC_KEY
 
-// how many times each case runs, from --repeat. a model's output varies, so several runs show how often a check passes
-const { values: evalFlags } = parseArgs({
+// the run's flags: --repeat, how many times each case runs, --inspection-model, the platform model to bind, and
+// --dry-run, which lists the bindings without a model call. the inspection findings eval also reads --plan and
+// --dogfood-carlnotes
+export const { values: evalFlags } = parseArgs({
 	args: Bun.argv.slice(2),
 	options: {
 		repeat: { type: "string", default: "1" },
+		"inspection-model": { type: "string" },
+		"dry-run": { type: "boolean", default: false },
 		...(Bun.main.endsWith("inspectionFindingsEval.ts")
 			? { plan: { type: "boolean" as const }, "dogfood-carlnotes": { type: "boolean" as const } }
 			: {}),

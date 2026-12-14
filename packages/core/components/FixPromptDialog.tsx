@@ -304,9 +304,9 @@ export function FixPromptExportDialog({
 }
 
 // the export, in order: its count line at the left of a row with the plain save control and the highlighted copy
-// control at its right, the text, and the model table. an export of no issue shows its line alone
+// control at its right, the text, and the model table. an export of no fix group shows its line alone
 function FixPromptExportParts({
-	fixPromptExport: { issueCount, text, modelLines },
+	fixPromptExport: { issueCount: fixGroupCount, text, modelLines },
 	fileName,
 	copyToClipboard,
 	saveLabel,
@@ -317,7 +317,7 @@ function FixPromptExportParts({
 }) {
 	// the copy's confirmation
 	const { copiedLabel, markCopied } = useCopyFeedback()
-	if (issueCount === 0) {
+	if (fixGroupCount === 0) {
 		return <Line tone="muted" text={FIX_PROMPT_EXPORT_COPY.emptyLine} />
 	}
 
@@ -330,7 +330,7 @@ function FixPromptExportParts({
 	return (
 		<>
 			<Row
-				start={<Line tone="muted" text={toFixPromptExportCountLine(issueCount)} />}
+				start={<Line tone="muted" text={toFixPromptExportCountLine(fixGroupCount)} />}
 				end={
 					<>
 						<Button label={saveLabel} isPlain onPress={() => saveText({ text, fileName })} />

@@ -1,9 +1,17 @@
 // the worker's demand gauges: one replica's work in progress plus its share of the queue's backlog, as Prometheus text
 // for each queue group, served at /metrics
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
+import type { TaskQueueDescription } from "@carlnotes/pipeline/temporalTaskQueues"
 import * as monitoring from "@carlnotes/server/monitoring"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
-import { readDemandGaugesText, serveDemandGauges, toDemand, toDemandGauges } from "./workerDemand"
+import {
+	INSPECTION_WORKER_HASH_PATH,
+	readDemandGaugesText,
+	serveDemandGauges,
+	toDemand,
+	toDemandGauges,
+} from "./workerDemand"
+import type { WorkerQueueGroup } from "./workerQueueGroup"
 
 // put the port setting and the spies back after each test
 const restoreEnvSettings = saveEnvSettings(["WORKER_METRICS_PORT"])
@@ -27,11 +35,11 @@ test("a replica's demand is what it runs plus its share of the backlog", () => {
 	expect(toDemand(3, [scanQueue, scheduledScanQueue])).toBe(18)
 })
 
-test("a film replica serves film demand, a main worker scan demand, and a worker with no queue group both", async () => {
+test("a film replica serves film demand, a main worker scan demand, and a worker with no queue group every gauge", async () => {
 	// three activities in progress on whatever queues are asked about, and five tasks waiting behind one poller
 	const readQueueNames: string[] = []
 	const countedQueues: string[][] = []
-	const readDemandGauges = (queueGroup: "films" | "main" | "all"): Promise<string> =>
+	const readDemandGauges = (queueGroup: WorkerQueueGroup): Promise<string> =>
 		readDemandGaugesText({
 			queueGroup,
 			readInFlightCount: (taskQueues) => {
@@ -58,11 +66,36 @@ test("a film replica serves film demand, a main worker scan demand, and a worker
 	const scanQueueNames = ["topic-scans", "topic-scans-scheduled"]
 	expect([readQueueNames, countedQueues]).toEqual([scanQueueNames, [scanQueueNames]])
 
-	// both gauges with no queue group
+	// every gauge with no queue group
 	expect(toDemandGauges("all").map((demandGauge) => demandGauge.name)).toEqual([
 		"carlnotes_scan_demand",
 		"carlnotes_film_demand",
+		"carlnotes_inspection_demand",
 	])
+})
+
+// an inspection replica's two finding passes and two waiting steps behind its one poller ask for two replicas' slots
+test("an inspection replica serves inspection demand alone, and a main worker serves none", async () => {
+	// two activities in progress, and two tasks waiting behind one poller
+	const readQueueNames: string[] = []
+	const readDemandGauges = (queueGroup: WorkerQueueGroup): Promise<string> =>
+		readDemandGaugesText({
+			queueGroup,
+			readInFlightCount: (taskQueues) => (taskQueues.includes("inspections") ? 2 : 0),
+			readTaskQueue: async (taskQueue) => {
+				readQueueNames.push(taskQueue)
+				return { pollerCount: 1, backlogCount: 2, oldestBacklogAgeMs: null }
+			},
+		})
+
+	// the inspection gauge counts the inspection queue alone
+	const inspectionText = await readDemandGauges("inspections")
+	expect(inspectionText).toContain("# TYPE carlnotes_inspection_demand gauge\ncarlnotes_inspection_demand 4\n")
+	expect(inspectionText).not.toContain("carlnotes_scan_demand")
+	expect(readQueueNames).toEqual(["inspections"])
+
+	// a main worker leaves the inspection queue to the inspection replicas
+	expect(await readDemandGauges("main")).not.toContain("carlnotes_inspection_demand")
 })
 
 test("the gauges are served at /metrics, and a queue that cannot be read gives the scrape no number", async () => {
@@ -119,6 +152,40 @@ test("scrapes within the cache time share one read of Temporal", async () => {
 		expect(queueReadCount).toBe(2)
 	} finally {
 		stopServing()
+	}
+})
+
+// the release job compares the hash of a new build with the hash that the running inspection replicas serve
+test("an inspection replica serves its hash and commit, and a main worker answers not found there", async () => {
+	// an inspection replica and a main replica, each on a port of its own
+	const readIdleTaskQueue = async (): Promise<TaskQueueDescription> => ({
+		pollerCount: 1,
+		backlogCount: 0,
+		oldestBacklogAgeMs: null,
+	})
+	Bun.env.WORKER_METRICS_PORT = "39466"
+	const stopInspectionServer = serveDemandGauges({
+		queueGroup: "inspections",
+		readInFlightCount: () => 0,
+		readTaskQueue: readIdleTaskQueue,
+		inspectionWorkerVersion: { hash: "a1b2", commit: "c3d4" },
+	})
+	Bun.env.WORKER_METRICS_PORT = "39467"
+	const stopMainServer = serveDemandGauges({
+		queueGroup: "main",
+		readInFlightCount: () => 0,
+		readTaskQueue: readIdleTaskQueue,
+	})
+
+	// the inspection replica serves both, and the main replica has no hash to serve
+	try {
+		const hashResponse = await fetch(`http://localhost:39466${INSPECTION_WORKER_HASH_PATH}`)
+		expect(await hashResponse.json()).toEqual({ hash: "a1b2", commit: "c3d4" })
+		expect((await fetch(`http://localhost:39467${INSPECTION_WORKER_HASH_PATH}`)).status).toBe(404)
+	} finally {
+		// both servers stopped
+		stopInspectionServer()
+		stopMainServer()
 	}
 })
 

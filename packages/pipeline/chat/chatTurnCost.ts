@@ -1,9 +1,9 @@
 // the largest cost of one chat turn, which the api reserves against the user's budget before the turn runs
 
+import type { ModelTokenPrices } from "@carlnotes/contracts/inspectionModelCalls"
 import type { ChatAttachment, ChatHistoryTurn } from "@carlnotes/contracts/payloads"
 import { MAX_ATTACHMENT_CONTEXT_CHARS } from "@carlnotes/contracts/topics"
 import { EXA_COST_PER_SEARCH, maxChatCallDollars, toEstimatedTokens } from "@carlnotes/models/budget"
-import type { ModelTokenPrices } from "@carlnotes/models/litellmProxy"
 import { toModelMessages } from "./chatMessages"
 import { MAX_RESOURCE_CHARS, MAX_RETRIEVED_FINDINGS } from "./chatRetrievalLimits"
 import { MAX_TURN_OUTPUT_TOKENS, MAX_TURN_STEPS } from "./index"

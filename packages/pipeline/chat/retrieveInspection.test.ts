@@ -7,6 +7,7 @@ import {
 	toStoredJson,
 	toStoredText,
 } from "@carlnotes/db/connectionPoolStub"
+import { SECURITY_CHAT_ALIAS } from "@carlnotes/models/inspectionModelAliases"
 import * as litellmProxy from "@carlnotes/models/litellmProxy"
 import * as models from "@carlnotes/models/models"
 import { toFinishStreamPart, toStepsModel, toTextStreamParts } from "./chatModelTestFixtures"
@@ -250,7 +251,7 @@ test("a Security Topic's reply runs on the Security chat alias and prices its to
 
 	// The fake model's 40 input and 12 output tokens cost the Opus prices.
 	expect(chatModelArguments).toEqual([{ litellmApiKey: "fixture-key", inspectionKind: "security" }])
-	expect(readModelPricesSpy).toHaveBeenCalledWith(models.SECURITY_CHAT_ALIAS)
+	expect(readModelPricesSpy).toHaveBeenCalledWith(SECURITY_CHAT_ALIAS)
 	expect(completion.text).toBe("Rotate the key.")
 	expect(completion.securityChatSpend?.totalTokens).toBe(52)
 	expect(completion.securityChatSpend?.costDollars).toBeCloseTo(40 * 0.000004 + 12 * 0.00002, 9)

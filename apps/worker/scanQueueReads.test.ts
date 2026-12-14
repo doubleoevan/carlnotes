@@ -8,7 +8,13 @@ import { SCAN_BACKLOG_CROSSING } from "@carlnotes/pipeline/scanWorkflowClient"
 import { type TaskQueueDescription, toBacklogCrossing } from "@carlnotes/pipeline/temporalTaskQueues"
 import * as monitoring from "@carlnotes/server/monitoring"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
-import { readScanDispatchCounts, reportScanQueue, reportTopicVideoQueue, toDispatchableScanCount } from "./scanQueue"
+import {
+	readScanDispatchCounts,
+	reportInspectionQueue,
+	reportScanQueue,
+	reportTopicVideoQueue,
+	toDispatchableScanCount,
+} from "./scanQueue"
 import { startScheduledTestPage, toScheduledTopic } from "./scheduledTopicTestFixtures"
 
 // each test starts with the scan dispatch limit unset
@@ -201,4 +207,26 @@ test("the sweep reports a film queue that nothing polls, unless films are off", 
 	await reportTopicVideoQueue(readUnpolledQueue)
 	expect(reportErrorSpy).toHaveBeenCalledTimes(1)
 	expect(readQueueNames).toHaveLength(1)
+})
+
+// a start against the inspection queue with no inspection replica succeeds, so an Inspection would wait with no error
+test("the sweep reports an inspection queue that nothing polls, and stays quiet with a poller", async () => {
+	spyOn(console, "error").mockImplementation(() => {})
+	const reportErrorSpy = spyOn(monitoring, "reportError").mockImplementation(() => {})
+	const readQueueNames: string[] = []
+
+	// the inspection queue is read by its name and reported in the inspection stage
+	await reportInspectionQueue(async (taskQueue) => {
+		readQueueNames.push(taskQueue)
+		return { pollerCount: 0, backlogCount: 1, oldestBacklogAgeMs: null }
+	})
+	expect(readQueueNames).toEqual(["inspections"])
+	expect(reportErrorSpy.mock.calls.map((reportCall) => reportCall.slice(1))).toEqual([
+		["inspection", { taskQueue: "inspections" }],
+	])
+
+	// a polled queue is quiet, and a failed read is only logged
+	await reportInspectionQueue(async () => ({ pollerCount: 1, backlogCount: 0, oldestBacklogAgeMs: null }))
+	await reportInspectionQueue(() => Promise.reject(new Error("temporal unreachable")))
+	expect(reportErrorSpy).toHaveBeenCalledTimes(1)
 })

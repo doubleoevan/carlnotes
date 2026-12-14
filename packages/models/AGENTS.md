@@ -23,6 +23,8 @@ worker, and the evals all start. It imports `@carlnotes/db`, `@carlnotes/server`
   `litellmTestFixtures.ts` is the stub proxy, the proxy that cannot be reached (`stubUnreachableProxy`, which the api's
   scan route tests and the worker's scheduled topic limit tests share), the connection pool stub that keeps the call
   order, the user row, and the setup and restore that each LiteLLM test file runs around every test.
+  `modelPriceTestFixtures.ts` holds Claude Fable 5.2's and GPT-6.2 Astra's prices per token and `toModelInfoEntry`,
+  the proxy's model info entry for an alias at a model's prices, for the price, budget, and script tests.
 - `modelCallRetry.ts` — `runModelCall`, the runner a Scan's scoring, embedding, and scan report calls go through. A
   rate limit, a 408, a 5xx, or a timeout waits what the response's `Retry-After` names, read in its plain and
   `llm_provider-` forms, or a jittered backoff, and tries again: at most 5 attempts, 30 seconds a wait, 60 seconds in
@@ -83,18 +85,22 @@ worker, and the evals all start. It imports `@carlnotes/db`, `@carlnotes/server`
   `readFile`, `searchText`, and `reportInspectionFinding`. Each tool reads the snapshot's files in memory, and none
   reaches a network or writes outside the call's results.
 - `models.ts` `inspectModel(inspectionKind, litellmApiKey, role)` uses the selected model in the activity’s
-  `withInspectionCalls` context. The default Claude Fable 5.2 routes retain their original aliases. Claude Opus 5.5,
-  GPT-6.2 Astra and GPT-6.2 Sol have their own routes in `litellm-config.yaml`. The provider keys are
-  `INSPECTION_ANTHROPIC_API_KEY` and `INSPECTION_OPENAI_API_KEY`. Customer connections use their verified model.
-  The Messages client calls `/v1/messages` with `INSPECT_MODEL_TIMEOUT_MS` and `INSPECTION_OUTPUT_TOKENS`.
-  Only the Claude routes request Anthropic compaction. The full read and podcast script use high effort.
-  `inspectionScriptModel` keeps the original Fable script fallback to Opus. Other scripts use the selected model.
+  `withInspectionCalls` context, on the alias that `inspectionModelAliases.ts` `toInspectionModelAliases` maps the kind,
+  the model, and the role to. That file also lists the Security aliases and reads the deployment behind an alias. The
+  default Claude Fable 5.2 routes retain their original aliases. Claude Opus 5.5, GPT-6.2 Astra and GPT-6.2 Sol have
+  their own routes in `litellm-config.yaml`. The provider keys are `INSPECTION_ANTHROPIC_API_KEY` and
+  `INSPECTION_OPENAI_API_KEY`. Customer connections use their verified model. The Messages client calls `/v1/messages`
+  with `INSPECT_MODEL_TIMEOUT_MS` and `INSPECTION_OUTPUT_TOKENS`. Only the Claude routes request Anthropic compaction.
+  The full read and podcast script use high effort. `inspectionScriptModel` returns the kind's default model for every
+  platform-paid script, whatever model the Topic chose: Claude Fable 5.2 on `code-inspection-model`, which falls back to
+  Opus, or Claude Opus 5.5 for Security. A customer's key writes the script on the customer's model.
   `readInspectionModelPrices` and `litellmProxy.ts` `readLiteLLMModelPrices` read an alias's four per-token prices from
   the proxy's `/model/info`, kept for 5 minutes, so a model swap in the config swaps its prices too. `budget.ts`
   `inspectModelCost` prices a call at those prices, pass by pass when a call compacted, and `aliasModelCost` prices a
-  script call. `inspectionModelCalls.ts` keeps the returned model ID beside the routing alias on each receipt. A call
-  without a usable provider ID can use its single configured deployment at the time of the request. The admin table
-  labels that value as configured and never resolves an old receipt against the current catalog.
+  script call. `inspectionModelCalls.ts` records each physical call, and `inspectionModelCallUsage.ts` reads its
+  response's token counts and cost and keeps the returned model ID beside the routing alias on each Inspection model
+  call. A call without a usable provider ID can use its single configured deployment at the time of the request. The
+  admin table labels that value as configured and never resolves an old call's model against the current catalog.
 - `userPaidCalls.ts` — `runUserPaidCall`, the gate and the record of a user's paid call that has no row of its own:
   a url attachment's page fetch, a url Source's screening fetch, and a source suggestion's web search. It reserves the
   call's largest cost against the user's monthly budget, returns `budgetSpent` with no call made if the budget is
@@ -177,5 +183,7 @@ and the two discussion prompts share `topic-post-discussion-opening.md`, `-numbe
 the subject noun, post or article, and the limits before they splice it.
 
 The Performance finder, recheck and confirmation share `inspection-performance-controls.md` through
-`loadPerformanceControlsBlock`. The three guidance prompts share `inspection-fix-guidance.md`.
-Both use the existing fragment loader. The episode hosts fragment holds the shared update and Quality rules.
+`loadPerformanceControlsBlock`. The three guidance prompts share `inspection-fix-guidance.md`: the function the fix
+changes, one default fix with an alternative only as "Only if <condition>, <alternative> instead.", and a measurement
+taken on a local fixture. Both use the existing fragment loader. The episode hosts fragment holds the shared update and
+Quality rules.

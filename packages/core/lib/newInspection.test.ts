@@ -58,7 +58,8 @@ test("the AI model reprices a measured selection and sends that price on Start",
 	])
 	for (const [index, { value, isDisabled }] of options.entries()) {
 		const state = withInspectionModel(initial, value)
-		const expectedEstimateCents = [22500, 11700, 22500, 6300][index]
+		// the OpenAI models price the 16,912,000 bytes past 272K prompt tokens at their long-context ratios
+		const expectedEstimateCents = [22500, 11700, 42795, 11374][index]
 		expect(isDisabled).toBe(false)
 		expect(state.inspectionPreview?.estimateCents).toBe(expectedEstimateCents)
 		expect(

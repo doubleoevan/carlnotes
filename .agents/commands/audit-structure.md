@@ -1147,6 +1147,26 @@ Check for:
      `apps/api/profilePodcastEpisodeSections.ts`), with their tests in `profileCards.test.ts` (now `teamCards.test.ts`
      and `profilePodcastEpisodeSections.test.ts`), and `toOwnFeaturePosition` there (now `toFeaturePosition` with the
      profile order column)
+   - `createTopicVideoWorkers`, `createMainWorkers`, `startTopicVideoBackfill`, and `TOPIC_VIDEO_STARTUP` in
+     `apps/worker/temporalWorkers.ts` (now `createTopicVideoWorkers` and `startTopicVideoBackfill` in
+     `apps/worker/topicVideoWorkers.ts`, `createMainWorkers` in `apps/worker/mainWorkers.ts`, and
+     `readTopicVideoStartup()`, read once in `apps/worker/temporal.ts`)
+   - `ModelTokenPrices` in `packages/models/litellmProxy.ts` (now `packages/contracts/inspectionModelCalls.ts`, beside
+     `CallTokenPrices`)
+   - `toInspectionModelAliases` and `SECURITY_INSPECTION_ALIASES` in `packages/models/models.ts` (now
+     `packages/models/inspectionModelAliases.ts`)
+   - `applyInspectionReceipt` and `toTokenCostDollars` in `packages/models/inspectionModelCalls.ts` (now
+     `packages/models/inspectionModelCallUsage.ts`)
+   - `INSPECTION_SIZE_LIMIT_BYTES` and `toDefaultInspectionEstimateCents` in `packages/contracts/inspectionKinds.ts`
+     (now `packages/contracts/inspectionEstimates.ts`)
+   - `assembleFixPromptExport` in `apps/api/inspection/assembleFixPrompt.ts` (now `assembleFixPromptExport.ts`)
+   - `hasSharedIssues` and `toFindingText` in `apps/api/inspection/assembleFixPrompt.ts` (now
+     `hasSharedInspectionFindings` in `assembleFixPromptExport.ts`, and `toFixPromptFieldText`)
+   - `INSPECTION_MODEL_COST_RATIO` in `packages/contracts/inspectionKinds.ts` (now `INSPECTION_MODEL_COST_RATIOS` in
+     `packages/contracts/inspectionEstimates.ts`)
+   - `respondToScrape` in `apps/worker/workerDemand.ts` (now `respondToMetricsServerRequest`)
+   - `buildInspectionOutlinePrompt` and `buildInspectionChapterPrompt` in
+     `packages/pipeline/inspections/inspectionPodcastEpisodeScript.ts` (now `inspectionPodcastEpisodePrompts.ts`)
 5. **Cross-harness enforcement parity**: `.claude/settings.json` hooks and
    `.opencode/plugin/guardrails.mjs` must gate the same operations with the
    same scripts. Compare the tool/event coverage of each adapter against the

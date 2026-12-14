@@ -4,10 +4,10 @@
 // finding titles' call names its own role's alias
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { inspectModelCost } from "@carlnotes/models/budget"
+import type { InspectionModelRole } from "@carlnotes/models/inspectionModelAliases"
 import {
 	type Anthropic,
 	INSPECTION_OUTPUT_TOKENS,
-	type InspectionModelRole,
 	inspectModel,
 	readInspectionModelPrices,
 	toStructuredOutputSchema,
@@ -55,6 +55,8 @@ export function skipFailedInspectionRequest(error: unknown, signal?: AbortSignal
 	if (!isPromptTooLong && (error.status < 500 || error.status >= 600)) {
 		throw error
 	}
+
+	// report the skipped request by its status, and skip it
 	reportErrorName(error, "inspection", { read: "modelRequest", status: String(error.status) })
 	return null
 }

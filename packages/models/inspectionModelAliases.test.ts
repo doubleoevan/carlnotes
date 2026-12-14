@@ -1,0 +1,126 @@
+// the inspection aliases: every Security role and script alias runs Claude Opus in the proxy's config, the OpenAI
+// routes name their long-context prices, and a Security inspection bound to another model throws before a call
+import { expect, spyOn, test } from "bun:test"
+import { LONG_CONTEXT_PROMPT_TOKENS } from "@carlnotes/contracts/inspectionEstimates"
+import * as execution from "@carlnotes/db/inspectionExecution"
+import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
+import { SECURITY_INSPECTION_ALIASES, toInspectionModelAliases } from "./inspectionModelAliases"
+import { currentInspectionModel, withInspectionCalls } from "./inspectionModelCalls"
+import { inspectionScriptModel, inspectModel } from "./models"
+
+test("every Security role, the script included, resolves to a Security alias that the proxy runs on Claude Opus", async () => {
+	// a platform-paid Security inspection bound to Claude Opus
+	const restoreEnv = saveEnvSettings(["LITELLM_BASE_URL", "LITELLM_MASTER_KEY"])
+	Bun.env.LITELLM_BASE_URL = "http://litellm.test"
+	Bun.env.LITELLM_MASTER_KEY = "master"
+	const loadExecutionSpy = spyOn(execution, "loadInspectionExecution").mockResolvedValue({
+		grant: null,
+		inspectionModel: "anthropicStandard",
+		inspectionKind: "security",
+	})
+	const litellmConfig = Bun.YAML.parse(await Bun.file("litellm-config.yaml").text()) as {
+		model_list: { model_name: string; litellm_params: { model: string } }[]
+	}
+	try {
+		await withInspectionCalls("security", "finder", async () => {
+			// each role and the script name a Security alias, never the shared Haiku titles or a Fable route
+			const roleAliases = (["fullRead", "incrementalRead", "inspection", "inspectionFindingTitles"] as const).map(
+				(inspectionCallRole) => inspectModel("security", undefined, inspectionCallRole).aiModelAlias,
+			)
+			expect(roleAliases).toEqual([
+				"health-inspection-security-full",
+				"health-inspection-security-incremental",
+				"health-inspection-security",
+				"health-inspection-security-titles",
+			])
+			const scriptModel = inspectionScriptModel()
+			expect(scriptModel.aiModelAlias).toBe("health-inspection-standard-full")
+			expect(scriptModel.fallbackAiModelAlias).toBeUndefined()
+
+			// the proxy's config runs every one of those aliases on Claude Opus
+			for (const aiModelAlias of [...roleAliases, scriptModel.aiModelAlias]) {
+				expect(SECURITY_INSPECTION_ALIASES).toContain(aiModelAlias)
+				const configuredModel = litellmConfig.model_list.find((modelEntry) => modelEntry.model_name === aiModelAlias)
+					?.litellm_params.model
+				expect(configuredModel).toStartWith("anthropic/claude-opus-")
+			}
+		})
+	} finally {
+		// the loader and the env settings put back
+		loadExecutionSpy.mockRestore()
+		restoreEnv()
+	}
+})
+
+test("every OpenAI inspection route names its four long-context prices at the threshold the estimate uses", async () => {
+	// the inspection routes on an OpenAI model, with their anchors merged
+	const litellmConfig = Bun.YAML.parse(await Bun.file("litellm-config.yaml").text()) as {
+		model_list: { model_name: string; litellm_params: Record<string, unknown> }[]
+	}
+	const openaiEntries = litellmConfig.model_list.filter(
+		(modelEntry) =>
+			modelEntry.model_name.startsWith("health-inspection-") &&
+			String(modelEntry.litellm_params.model).startsWith("openai/"),
+	)
+	expect(openaiEntries.length).toBe(6)
+
+	// each names all four prices past the estimate's threshold, above its short-context price
+	const thresholdSuffix = `_above_${LONG_CONTEXT_PROMPT_TOKENS / 1000}k_tokens`
+	for (const { litellm_params: params } of openaiEntries) {
+		for (const priceKey of [
+			"input_cost_per_token",
+			"cache_read_input_token_cost",
+			"cache_creation_input_token_cost",
+			"output_cost_per_token",
+		]) {
+			expect(params[`${priceKey}${thresholdSuffix}`]).toBeGreaterThan(params[priceKey] as number)
+		}
+	}
+})
+
+test("every Security alias in the proxy's config names Claude Opus", async () => {
+	// an alias that drifts to another model fails here before it serves a call
+	const litellmConfig = Bun.YAML.parse(await Bun.file("litellm-config.yaml").text()) as {
+		model_list: { model_name: string; litellm_params: { model: string } }[]
+	}
+	const securityEntries = litellmConfig.model_list.filter((modelEntry) =>
+		modelEntry.model_name.startsWith("health-inspection-security"),
+	)
+	expect(securityEntries.map((modelEntry) => modelEntry.model_name).sort()).toEqual(
+		SECURITY_INSPECTION_ALIASES.filter((aiModelAlias) => aiModelAlias.startsWith("health-inspection-security")).sort(),
+	)
+	for (const modelEntry of securityEntries) {
+		expect(modelEntry.litellm_params.model).toStartWith("anthropic/claude-opus-")
+	}
+})
+
+test("a Security call with no bound model, as a smoke or an eval makes, runs on Claude Opus", () => {
+	// the kind's default model, Claude Opus, where any other kind gets the premium model
+	expect(currentInspectionModel("security")).toBe("anthropicStandard")
+	expect(currentInspectionModel("performance")).toBe("anthropicPremium")
+	expect(toInspectionModelAliases("security")).toEqual(toInspectionModelAliases("security", "anthropicStandard"))
+})
+
+test("a Security inspection bound to any model but Claude Opus throws before a call", async () => {
+	// each other platform model, on reads and on the script
+	const restoreEnv = saveEnvSettings(["LITELLM_BASE_URL", "LITELLM_MASTER_KEY"])
+	Bun.env.LITELLM_BASE_URL = "http://litellm.test"
+	Bun.env.LITELLM_MASTER_KEY = "master"
+	try {
+		for (const inspectionModel of ["anthropicPremium", "openaiPremium", "openaiStandard"] as const) {
+			expect(() => toInspectionModelAliases("security", inspectionModel)).toThrow("Claude Opus alone")
+			await withInspectionCalls(
+				"fixture",
+				"finder",
+				async () => {
+					expect(() => inspectModel("security", undefined, "fullRead")).toThrow("Claude Opus alone")
+					expect(() => inspectionScriptModel()).toThrow("Claude Opus alone")
+				},
+				async () => {},
+				{ inspectionKind: "security", inspectionModel },
+			)
+		}
+	} finally {
+		restoreEnv()
+	}
+})

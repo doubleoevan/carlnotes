@@ -16,7 +16,7 @@ import { buildInspectionFindingsPrompt } from "@carlnotes/pipeline/inspections/i
 import {
 	buildInspectionChapterPrompt,
 	buildInspectionOutlinePrompt,
-} from "@carlnotes/pipeline/inspections/inspectionPodcastEpisodeScript"
+} from "@carlnotes/pipeline/inspections/inspectionPodcastEpisodePrompts"
 import { buildInspectionSubjectContinuationPrompt } from "@carlnotes/pipeline/inspections/inspectionSubjectContinuation"
 import { buildInspectionFindingRanksPrompt } from "@carlnotes/pipeline/inspections/rankInspectionFindings"
 import { buildArchitectureReadPrompt } from "@carlnotes/pipeline/inspections/readInspectionArchitecture"

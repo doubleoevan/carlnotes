@@ -2,20 +2,13 @@
 // per-token prices
 
 import { createHash } from "node:crypto"
+import type { CallTokenPrices, ModelTokenPrices } from "@carlnotes/contracts/inspectionModelCalls"
 
 // how long a proxy admin call may run before it counts as failed
 const LITELLM_ADMIN_TIMEOUT_MS = 5000
 
 // a key's recorded spend and its maximum budget in dollars. a key with no maximum budget has a null budget
 export type LiteLLMKeyBudget = { spendDollars: number; maxBudgetDollars: number | null }
-
-// an alias's four per-token prices in dollars, as litellm-config.yaml sets them and the proxy bills a key at them
-export type ModelTokenPrices = {
-	inputCostPerToken: number
-	cacheReadInputTokenCost: number
-	cacheCreationInputTokenCost: number
-	outputCostPerToken: number
-}
 
 // how long this process keeps the proxy's prices before it reads them again, so an alias moved to another model in the
 // config and a proxy restart price the next calls at the new model's rates with no deploy
@@ -142,6 +135,45 @@ export async function readLiteLLMModelPrices(alias: string): Promise<ModelTokenP
 	return prices
 }
 
+// a call's token counts: its uncached input, its cache reads and writes, and its output
+export type CallTokenCounts = {
+	uncachedTokens: number
+	cacheReadTokens: number
+	cacheWriteTokens: number
+	outputTokens: number
+}
+
+/**
+ * Returns what a call's tokens cost: each count at its per-token price, at the long-context prices if the prompt
+ * passes their threshold.
+ */
+export function toCallCostDollars(tokenCounts: CallTokenCounts, prices: ModelTokenPrices): number {
+	// the prompt picks the prices
+	const { uncachedTokens, cacheReadTokens, cacheWriteTokens, outputTokens } = tokenCounts
+	const callPrices = toCallTokenPrices(prices, uncachedTokens + cacheReadTokens + cacheWriteTokens)
+
+	// each count at its price
+	return (
+		uncachedTokens * callPrices.inputCostPerToken +
+		cacheReadTokens * callPrices.cacheReadInputTokenCost +
+		cacheWriteTokens * callPrices.cacheCreationInputTokenCost +
+		outputTokens * callPrices.outputCostPerToken
+	)
+}
+
+/**
+ * Returns the prices that a call pays: the long-context prices if its prompt passes their threshold, otherwise the
+ * short-context ones. A call's prompt is its uncached input plus its cache reads and writes, as LiteLLM counts it.
+ */
+export function toCallTokenPrices(prices: ModelTokenPrices, promptTokens: number): CallTokenPrices {
+	const { longContext, ...shortContext } = prices
+	if (!longContext || promptTokens <= longContext.promptTokenThreshold) {
+		return shortContext
+	}
+	const { promptTokenThreshold: _promptTokenThreshold, ...longContextPrices } = longContext
+	return longContextPrices
+}
+
 /**
  * Returns the alias that served a call, which the proxy names in a response header and which is a fallback alias if
  * the proxy fell back, or the alias the call named if the header is missing.
@@ -193,6 +225,8 @@ async function fetchModelPrices(): Promise<Map<string, ModelTokenPrices>> {
 			litellm_params?: { model?: string; reasoning_effort?: string }
 		}[]
 	}
+
+	// each alias's prices, from its routes
 	const pricesByAlias = new Map<string, ModelTokenPrices>()
 	for (const { model_name: alias, model_info: modelInfo, litellm_params: params } of data ?? []) {
 		const prices = toModelTokenPrices(modelInfo)
@@ -217,16 +251,46 @@ async function fetchModelPrices(): Promise<Map<string, ModelTokenPrices>> {
 	return pricesByAlias
 }
 
-// an alias's model info as its four prices, or null if any of them is not a number
+// the threshold in a long-context price's key, such as the 272 of input_cost_per_token_above_272k_tokens
+const LONG_CONTEXT_PRICE_KEY_PATTERN = /^input_cost_per_token_above_(\d+)k_tokens$/
+
+// an alias's model info as its four prices and its long-context prices, or null if any short-context price is not a
+// number. long-context prices count only if all four are numbers at one threshold
 function toModelTokenPrices(modelInfo: unknown): ModelTokenPrices | null {
-	const {
-		input_cost_per_token: inputCostPerToken,
-		cache_read_input_token_cost: cacheReadInputTokenCost,
-		cache_creation_input_token_cost: cacheCreationInputTokenCost,
-		output_cost_per_token: outputCostPerToken,
-	} = (modelInfo ?? {}) as Record<string, unknown>
-	const prices = { inputCostPerToken, cacheReadInputTokenCost, cacheCreationInputTokenCost, outputCostPerToken }
-	return Object.values(prices).every((price) => typeof price === "number") ? (prices as ModelTokenPrices) : null
+	// the four short-context prices
+	const modelInfoFields = (modelInfo ?? {}) as Record<string, unknown>
+	const shortContext = toCallTokenPriceFields(modelInfoFields, "")
+	if (!shortContext) {
+		return null
+	}
+
+	// the long-context prices at the threshold that a numeric input price's key names. the proxy lists null for the
+	// thresholds a model has no price at
+	// ponytail: one threshold a model. LiteLLM charges the highest one a prompt passes, so read every threshold if a
+	// route ever prices two
+	const thresholdThousands = Object.entries(modelInfoFields)
+		.filter(([, price]) => typeof price === "number")
+		.map(([key]) => LONG_CONTEXT_PRICE_KEY_PATTERN.exec(key)?.[1])
+		.find((threshold) => threshold !== undefined)
+
+	// the long-context prices at that threshold, beside the short-context ones
+	const longContext = thresholdThousands
+		? toCallTokenPriceFields(modelInfoFields, `_above_${thresholdThousands}k_tokens`)
+		: null
+	return longContext
+		? { ...shortContext, longContext: { ...longContext, promptTokenThreshold: Number(thresholdThousands) * 1000 } }
+		: shortContext
+}
+
+// the four prices whose keys end in the suffix, or null if any of them is not a number
+function toCallTokenPriceFields(modelInfoFields: Record<string, unknown>, suffix: string): CallTokenPrices | null {
+	const prices = {
+		inputCostPerToken: modelInfoFields[`input_cost_per_token${suffix}`],
+		cacheReadInputTokenCost: modelInfoFields[`cache_read_input_token_cost${suffix}`],
+		cacheCreationInputTokenCost: modelInfoFields[`cache_creation_input_token_cost${suffix}`],
+		outputCostPerToken: modelInfoFields[`output_cost_per_token${suffix}`],
+	}
+	return Object.values(prices).every((price) => typeof price === "number") ? (prices as CallTokenPrices) : null
 }
 
 // the proxy base url and master key, required for every admin call
@@ -257,8 +321,12 @@ export async function readLiteLLMSpends(keys: string[]): Promise<Map<string, num
 		if (!response.ok) {
 			return null
 		}
+
+		// each key by its hash
 		const { info } = (await response.json()) as { info: { token?: string; key_hash?: string; spend: number }[] }
 		const byHash = new Map(keys.map((key) => [createHash("sha256").update(key).digest("hex"), key]))
+
+		// each key's spend, and no answer if a key is missing or listed twice
 		const spends = new Map<string, number>()
 		for (const row of info) {
 			const key = byHash.get(row.key_hash ?? row.token ?? "")
@@ -267,6 +335,8 @@ export async function readLiteLLMSpends(keys: string[]): Promise<Map<string, num
 			}
 			spends.set(key, row.spend)
 		}
+
+		// every key's spend, or none if a key went unanswered
 		return spends.size === keys.length ? spends : null
 	} catch {
 		return null

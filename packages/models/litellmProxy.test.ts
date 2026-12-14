@@ -9,8 +9,10 @@ import {
 	forgetLiteLLMModelPrices,
 	readLiteLLMModelPrices,
 	readLiteLLMSpends,
+	toCallTokenPrices,
 	toServedAlias,
 } from "./litellmProxy"
+import { ASTRA_PRICES, FABLE_PRICES } from "./modelPriceTestFixtures"
 
 // the proxy's model info: one inspection alias with its four costs, and one alias with no cache write cost
 const MODEL_INFO = {
@@ -59,12 +61,7 @@ test("an alias's prices are the four costs the proxy lists, read once for many c
 		const prices = await readLiteLLMModelPrices("health-inspection-performance")
 		expect(configuredModelId(prices)).toBe("anthropic/claude-fable-5-2")
 		await readLiteLLMModelPrices("health-inspection-performance")
-		expect(prices).toEqual({
-			inputCostPerToken: 0.000008,
-			cacheReadInputTokenCost: 0.0000002,
-			cacheCreationInputTokenCost: 0.00001,
-			outputCostPerToken: 0.00004,
-		})
+		expect(prices).toEqual(FABLE_PRICES)
 
 		// the one request went to the proxy's model info on the master key
 		expect(fetchSpy).toHaveBeenCalledTimes(1)
@@ -73,6 +70,47 @@ test("an alias's prices are the four costs the proxy lists, read once for many c
 	} finally {
 		fetchSpy.mockRestore()
 	}
+})
+
+test("an OpenAI route's long-context prices are read at the threshold its numeric keys name", async () => {
+	// the four standard keys at 272K, beside a null threshold and the priority and batch prices LiteLLM adds
+	const openaiModelInfo = {
+		data: [
+			{
+				model_name: "health-inspection-openai-premium",
+				litellm_params: { model: "openai/gpt-6.2-astra" },
+				model_info: {
+					input_cost_per_token: 0.000008,
+					cache_read_input_token_cost: 0.0000004,
+					cache_creation_input_token_cost: 0.00001,
+					output_cost_per_token: 0.00004,
+					input_cost_per_token_above_200k_tokens: null,
+					input_cost_per_token_above_272k_tokens_priority: 0.000032,
+					input_cost_per_token_above_272k_tokens: 0.000016,
+					cache_read_input_token_cost_above_272k_tokens: 0.0000008,
+					cache_creation_input_token_cost_above_272k_tokens: 0.00002,
+					output_cost_per_token_above_272k_tokens: 0.00006,
+				},
+			},
+		],
+	}
+	const fetchSpy = spyOn(globalThis, "fetch").mockResolvedValue(Response.json(openaiModelInfo))
+	try {
+		expect(await readLiteLLMModelPrices("health-inspection-openai-premium")).toEqual(ASTRA_PRICES)
+	} finally {
+		fetchSpy.mockRestore()
+	}
+})
+
+test("a call pays the long-context prices only once its prompt passes the threshold", () => {
+	// 272,000 prompt tokens keep the short-context prices, and one more takes the long-context ones
+	const { longContext: _longContext, ...shortContext } = ASTRA_PRICES
+	const { promptTokenThreshold: _promptTokenThreshold, ...longContext } = ASTRA_PRICES.longContext
+	expect(toCallTokenPrices(ASTRA_PRICES, 272_000)).toEqual(shortContext)
+	expect(toCallTokenPrices(ASTRA_PRICES, 272_001)).toEqual(longContext)
+
+	// a route with no long-context prices charges its one set at any size
+	expect(toCallTokenPrices(FABLE_PRICES, 900_000)).toEqual(FABLE_PRICES)
 })
 
 test("an alias the proxy lists with fewer than four costs, or not at all, is refused by name", async () => {

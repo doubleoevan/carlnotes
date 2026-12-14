@@ -30,7 +30,7 @@ export const CRON_MONITOR_CONFIGS: Record<string, CronMonitorConfig> = {
 }
 
 // the jobs a release runs. they have no schedule for a monitor to miss, so only a failed run is reported
-const RELEASE_JOB_NAMES = new Set(["migrate", "docs-sync", "edge-purge"])
+const RELEASE_JOB_NAMES = new Set(["migrate", "docs-sync", "edge-purge", "inspections-release"])
 
 // the signals Northflank stops a job with, which the job's command receives too
 const STOP_SIGNALS = ["SIGTERM", "SIGINT"] as const

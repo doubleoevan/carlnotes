@@ -1,0 +1,168 @@
+// the inspection podcast episode script's model: the script alias with its fallback, the kind's default model on a
+// platform-paid Inspection whatever model the Topic chose, and the customer's model at the grant's rates on an own key
+import { expect, spyOn, test } from "bun:test"
+import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionModelCalls"
+import * as execution from "@carlnotes/db/inspectionExecution"
+import * as modelCallRows from "@carlnotes/db/inspectionModelCalls"
+import * as inspectionProviderProbe from "@carlnotes/server/inspectionProviderProbe"
+import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
+import { generateText } from "ai"
+import { toChatCompletionResponse } from "./chatCompletionTestFixtures"
+import { inspectionScriptCharge, withInspectionCalls } from "./inspectionModelCalls"
+import { forgetLiteLLMModelPrices } from "./litellmProxy"
+import { ASTRA_PRICES, FABLE_PRICES, toModelInfoEntry } from "./modelPriceTestFixtures"
+import { inspectionScriptModel } from "./models"
+
+test("every inspection kind's podcast episode script is written by the script alias, with its fallback named", () => {
+	// the script calls code-inspection-model, which the proxy's config maps to a model and falls back from
+	const restoreEnv = saveEnvSettings(["LITELLM_BASE_URL", "LITELLM_MASTER_KEY"])
+	Bun.env.LITELLM_BASE_URL = "http://litellm.test"
+	Bun.env.LITELLM_MASTER_KEY = "master"
+	try {
+		// the script model names the script alias, and the fallback alias is the one the config routes it to
+		const { aiModel, aiModelAlias, fallbackAiModelAlias } = inspectionScriptModel("sk-user")
+		expect(aiModelAlias).toBe("code-inspection-model")
+		expect(fallbackAiModelAlias).toBe("code-inspection-model-fallback")
+		expect(typeof aiModel === "string" ? aiModel : aiModel.modelId).toBe("code-inspection-model")
+	} finally {
+		restoreEnv()
+	}
+})
+
+// an own key's rates per token
+const OWN_KEY_RATES = {
+	inputCostPerToken: 0.000002,
+	outputCostPerToken: 0.00001,
+	cacheReadInputTokenCost: 0.0000002,
+	cacheCreationInputTokenCost: 0.0000025,
+}
+
+test("an Inspection the platform pays for on GPT-6.2 Astra writes its script on the kind's default model", async () => {
+	// the proxy lists the script alias on Claude Fable 5.2 and the premium OpenAI route on GPT-6.2 Astra
+	const restoreEnv = saveEnvSettings(["LITELLM_BASE_URL", "LITELLM_MASTER_KEY"])
+	Bun.env.LITELLM_BASE_URL = "http://litellm.test"
+	Bun.env.LITELLM_MASTER_KEY = "master"
+	forgetLiteLLMModelPrices()
+	const requestedAliases: string[] = []
+	const fetchSpy = spyOn(globalThis, "fetch").mockImplementation((async (
+		input: RequestInfo | URL,
+		init?: RequestInit,
+	) => {
+		// the price read, then the script call, whose body names the alias it asks for
+		if (String(input).endsWith("/model/info")) {
+			return Response.json({
+				data: [
+					toModelInfoEntry({
+						alias: "code-inspection-model",
+						prices: FABLE_PRICES,
+						model: "anthropic/claude-fable-5-2",
+					}),
+					toModelInfoEntry({
+						alias: "health-inspection-openai-premium-full",
+						prices: ASTRA_PRICES,
+						model: "openai/gpt-6.2-astra",
+					}),
+				],
+			})
+		}
+		requestedAliases.push((JSON.parse(String(init?.body)) as { model: string }).model)
+		return toChatCompletionResponse("outline")
+	}) as typeof fetch)
+	const attemptRows: InspectionModelAttempt[] = []
+	try {
+		await withInspectionCalls(
+			"fixture",
+			"outline",
+			async () => {
+				const script = inspectionScriptModel()
+				expect(script.aiModelAlias).toBe("code-inspection-model")
+				await generateText({ model: script.aiModel, prompt: "outline" })
+			},
+			async (attemptRow) => {
+				attemptRows.push(attemptRow)
+			},
+			{ inspectionKind: "performance", inspectionModel: "openaiPremium" },
+		)
+
+		// the one call asks for the script alias, and its spend row holds Fable's prices and the cost at them
+		expect(requestedAliases).toEqual(["code-inspection-model"])
+		expect(attemptRows.at(-1)).toMatchObject({
+			alias: "code-inspection-model",
+			payer: "platform",
+			status: "succeeded",
+			modelId: "claude-fable-5-2",
+		})
+		expect(attemptRows.at(-1)?.costDollars).toBeCloseTo(
+			120 * FABLE_PRICES.inputCostPerToken + 6 * FABLE_PRICES.outputCostPerToken,
+			12,
+		)
+	} finally {
+		// the fetch, the prices, and the env put back
+		fetchSpy.mockRestore()
+		forgetLiteLLMModelPrices()
+		restoreEnv()
+	}
+})
+
+test("an own-key OpenAI Inspection writes its script on the customer's model at the grant's rates", async () => {
+	// a customer-paid Quality Inspection whose grant names GPT-6.2 Astra on the owner's OpenAI key
+	const restoreEnv = saveEnvSettings(["LITELLM_BASE_URL", "LITELLM_MASTER_KEY"])
+	Bun.env.LITELLM_BASE_URL = "http://litellm.test"
+	Bun.env.LITELLM_MASTER_KEY = "master"
+	const openaiGrant = {
+		ownerId: "owner",
+		version: 1,
+		credential: { provider: "openai" as const, apiKey: "fixture" },
+		modelId: "gpt-6.2-astra",
+		efforts: ["high" as const],
+		rates: OWN_KEY_RATES,
+		monthlyLimitCents: 1000,
+	}
+	const loadExecutionSpy = spyOn(execution, "loadInspectionExecution").mockResolvedValue({
+		grant: openaiGrant,
+		inspectionModel: "anthropicPremium",
+		inspectionKind: "quality",
+	})
+	const grantSpy = spyOn(execution, "inspectionGrant").mockResolvedValue(openaiGrant)
+
+	// the saved rows
+	const attemptRows: InspectionModelAttempt[] = []
+	const saveSpy = spyOn(modelCallRows, "saveInspectionAttempt").mockImplementation(async (attemptRow) => {
+		attemptRows.push(attemptRow)
+	})
+
+	// the adapter's invocations, and a proxy that no script call reaches
+	const invokedModelIds: string[] = []
+	const adapterSpy = spyOn(inspectionProviderProbe, "invokeInspectionAdapter").mockImplementation(
+		async (invocation) => {
+			invokedModelIds.push(`${invocation.credential.provider}/${invocation.modelId}`)
+			return toChatCompletionResponse("chapter")
+		},
+	)
+	const fetchSpy = spyOn(globalThis, "fetch").mockRejectedValue(new Error("the proxy was called"))
+	try {
+		await withInspectionCalls("inspection", "chapter", async () => {
+			await generateText({ model: inspectionScriptModel().aiModel, prompt: "chapter" })
+
+			// the script costs the platform nothing on a customer key
+			expect(inspectionScriptCharge(1.5)).toBe(0)
+		})
+
+		// the call went to the customer's model, and its spend row holds the grant's rates and the cost at them
+		expect(invokedModelIds).toEqual(["openai/gpt-6.2-astra"])
+		expect(fetchSpy).not.toHaveBeenCalled()
+		expect(attemptRows.at(-1)).toMatchObject({ alias: "customer-openai", payer: "customer", rates: OWN_KEY_RATES })
+		expect(attemptRows.at(-1)?.costDollars).toBeCloseTo(
+			120 * OWN_KEY_RATES.inputCostPerToken + 6 * OWN_KEY_RATES.outputCostPerToken,
+			12,
+		)
+	} finally {
+		// the spies and the env put back
+		loadExecutionSpy.mockRestore()
+		grantSpy.mockRestore()
+		saveSpy.mockRestore()
+		adapterSpy.mockRestore()
+		fetchSpy.mockRestore()
+		restoreEnv()
+	}
+})
